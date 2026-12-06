@@ -30,6 +30,7 @@ from . import switches as switch_file
 from .schema import ITEM_ID
 from .pagedata import NotFound, PageData, PageDataError
 from .talkheadsup import Background as TalkHeadsUp
+from .talkchatwrites import TalkChatWrites
 from .talknextwrites import TalkNextWrites
 from .talkwrites import TalkWrites
 
@@ -37,12 +38,12 @@ DEFAULT_PORT = 8770
 MAX_BODY = 1_000_000  # bytes; the most a write request may carry (a record line is at most this)
 ADDRESSES = ["/api/copies", "/api/changes", "/api/changes/<id>", "/api/helpers", "/api/graph",
              "/api/assistant", "/api/suggestions", "/api/suggestions/<id>", "/api/passkey", "/api/demo", "/api/event",
-             "/api/event/suggest/<id>", "/api/research", "/api/queue", "/api/decided", "/api/switches", "/api/talk", "/api/talk/next", "/api/talk/<id>",
+             "/api/event/suggest/<id>", "/api/research", "/api/queue", "/api/decided", "/api/switches", "/api/talk", "/api/talk/next", "/api/talk/chat", "/api/talk/<id>",
              "/api/questions"]
 WRITE_ADDRESSES = ["/api/drafts", "/api/drafts/<id>", "/api/drafts/<id>/preview",
                    "/api/drafts/<id>/challenge", "/api/drafts/<id>/sign", "/api/admission",
                    "/api/suggestions", "/api/demo/drafts", "/api/demo/runs", "/api/event/suggest",
-                   "/api/event/drafts", "/api/answers/drafts", "/api/judgments/drafts", "/api/overturns/drafts", "/api/research/crew", "/api/research/crew/stop", "/api/research/share", "/api/queue/seen", "/api/talk", "/api/talk/<id>/handout", "/api/talk/<id>/message", "/api/talk/next/dismiss", "/api/talk/next/seen",
+                   "/api/event/drafts", "/api/answers/drafts", "/api/judgments/drafts", "/api/overturns/drafts", "/api/research/crew", "/api/research/crew/stop", "/api/research/share", "/api/queue/seen", "/api/talk", "/api/talk/<id>/handout", "/api/talk/<id>/message", "/api/talk/next/dismiss", "/api/talk/next/seen", "/api/talk/reply", "/api/talk/chat/read",
                    "/api/questions/drafts", "/api/questions/<id>/build"]
 APP_DIR = Path(__file__).resolve().parent / "app"
 SWITCHES_FILE = switch_file.FILE   # the one place a screen is switched on (docs/app-screens.md)
@@ -186,6 +187,10 @@ class Handler(BaseHTTPRequestHandler):
             return ("talk_next_dismiss", None)
         if path == "/api/talk/next/seen" and talk_on():
             return ("talk_next_seen", None)
+        if path == "/api/talk/reply":
+            return ("talk_reply", None)
+        if path == "/api/talk/chat/read":
+            return ("talk_chat_read", None)
         if path == "/api/questions/drafts":
             return ("question_draft", None)
         if len(parts) == 5 and parts[:3] == ["", "api", "questions"] and parts[4] == "build":
@@ -249,6 +254,13 @@ class Handler(BaseHTTPRequestHandler):
             raise WriteError(404, "there is no such question")
         return questionbranches.page_build(w, question_id, body)
 
+    @staticmethod
+    def _talk_chat(ask):
+        """The chat's routes answer 409 with one reason while the switch is off (every other talk address 404s)."""
+        if not talk_on():
+            raise WriteError(409, "the talk box is switched off on this laptop: switches.json")
+        return ask()
+
     def do_POST(self):
         if not self._gate():
             return
@@ -272,6 +284,8 @@ class Handler(BaseHTTPRequestHandler):
                  "talk_message": lambda: self.server.talk.send_message(draft_id, body),
                  "talk_next_dismiss": lambda: self.server.talk_next.dismiss(body),
                  "talk_next_seen": lambda: self.server.talk_next.seen(body),
+                 "talk_reply": lambda: self._talk_chat(lambda: self.server.talk_chat.reply(body)),
+                 "talk_chat_read": lambda: self._talk_chat(lambda: self.server.talk_chat.read(body)),
                  "question_draft": lambda: self._question_draft(w, body),
                  "question_build": lambda: self._question_build(w, draft_id, body),
                  "preview": lambda: w.preview(draft_id), "challenge": lambda: w.challenge(draft_id),
@@ -319,6 +333,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, switches())
             elif path == "/api/talk" and talk_on():
                 self._answer(self.server.talk.list_turns)
+            elif path == "/api/talk/chat":
+                self._answer(lambda: self._talk_chat(self.server.talk_chat.get))
             elif path == "/api/talk/next" and talk_on():
                 self._answer(self.server.talk_next.get)
             elif path.startswith("/api/talk/") and talk_on():
@@ -389,6 +405,7 @@ def make_server(copy_dir, port: int = DEFAULT_PORT, person: str | None = None,
     server.queue = queuestate.QueueWrites(copy_dir, person, data.queue)
     server.talk = TalkWrites(copy_dir, person, data, server.writes)
     server.talk_next = TalkNextWrites(copy_dir, person, data, project)
+    server.talk_chat = TalkChatWrites(copy_dir, person, data, server.talk, server.talk_next, server.writes, project)
     server.person = person
     server.headsup = TalkHeadsUp(copy_dir, person, talk_on, log)   # checks every 30 seconds while the talk switch is on
     server.headsup.start()

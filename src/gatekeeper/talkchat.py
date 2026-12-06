@@ -1,0 +1,586 @@
+"""The talk box as a chat (docs/talk.md): the two conversations, Team and You, one person reads, built from what
+exists. Nothing here is asked of a model and nothing is written to the graph; `talkchatwrites.py` serves the feed
+and does what a tapped reply asks.
+
+The feed is the talk turns (an answer becomes one message for each sentence, each with the lines it rests on; an offer,
+a drafted change and the team's call become messages with a button), the news ("Since you last looked", with the demo
+checks), the one thing at a time, and a count of what AI helpers decided without a person. The program decides what
+comes first and who a message is for; the agent names no pick among the buttons of a question.
+
+Where a new kind of item plugs in: `ITEM_BUILDERS` lists, in order, the functions that may make the one thing that
+waits at the foot of the chat. Each is called with the `Inputs` and answers an `Item` or None; the first that answers
+wins, so a new kind goes in the list at the place it should come in. `take_part` ("Who takes <part>?") is the first;
+the queue's own item (`queue_item`) is the last.
+
+A person's own messages never count as unread. Unread is kept per person and conversation in
+`DIR/talk/chat/<person>.json` (`read_state`, `write_state`), beside the talk box's `DIR/talk/next/<person>.json`.
+"""
+
+import json
+import os
+import re
+import secrets
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+
+from . import handout, sorting, talknext
+from .name import DISPLAY_NAME
+
+STATE_DIR = ("talk", "chat")
+CONVERSATIONS = ("team", "you")
+READ_KEPT = 600          # message ids kept as read for each conversation
+LOCAL_KEPT = 100         # replies and said lines kept in the person's file
+BRIEF_MAX = 2000
+WORDS_MAX = 500
+
+# the words people see; each one is the screen's own constant (screen-talk.js) or the design's words.json, or a stand-in
+# marked below for Jonathan to change
+CHANGED_A = "This rested on “"
+CHANGED_B = "”, which has changed. Now: “"
+GONE_B = "”, which is no longer in the plan."
+HELD_BACK = "This answer looked back through old chat, so it offers nothing to an AI helper. Type what you want sent in your own words."
+KEPT = "Kept on this laptop only"
+NOT_SAID = "The plan does not say."
+WAITING = "Reading the plan…"
+NO_ANSWER = "No answer could be written."
+BRIEF_LABEL = "Brief for the helper"
+MESSAGE_LABEL = "Message for the helper"           # stand-in (the screen has no label over its message box)
+CALL = "The team’s call: "
+ASK_BUTTON = "Ask the team"
+ASKED = "Asked the team: "
+DECIDED = "Decided by "
+DECIDED_TAIL = "Anyone on the team can overturn it."
+WHY = "Why: "
+DECIDED_PROBLEM = " choice could not be written down: "
+OPEN_CHANGE = "Open in New change"
+HAND_IT = "Hand it over"
+HANDED_OVER = "Handed over."
+SENT_TO = "Sent to {name}."
+HEARD = "It heard it at {at}."
+NOT_HEARD = "It has not heard it yet."
+SAID_BACK = "It said back: “{line}”"
+SENT_BY = "{who} sent {name} a message: “{words}”"
+GIVEN = "{who} was given a drafted {what}: “{sentence}”"
+NOT_YET = "Not yet"
+LATER = "Later"
+OPEN_DEMO = "Open the demo"
+OPTIONS = "Options: "                              # stand-in
+DRAFTED = "Drafted: {what}. It waits in New change until a person confirms it."
+MORE_WAIT = "{n} more thing{s} wait{es}."          # stand-in
+AND_MORE = "and {n} more"                          # the design's own words for the news's rest
+UPDATE_BRIEF = "Update the brief"                  # stand-in
+SEE_LOG = "See the choice log"
+NO_KEY = ("Talk is not connected yet. To connect it, start this page with your own Anthropic key in ANTHROPIC_API_KEY. "
+          "Until then you can read what the team has asked, but you cannot ask.")
+NO_PERSON = "Talk is not connected: this page has no Anthropic key, or no person set."
+EVERYONE_SEES = "Everyone on the team sees this"   # stand-in, when no person is admitted yet
+ONLY_YOU = "Only you see this"
+
+# the unbuilt part's item (the partner chat's wording; fixed, no model)
+TAKE_ANSWERS = "{part} answers {n} of the {m} scoring lines, {p} of the {total} points, and no one is building it."
+TAKE_QUESTION = "Who takes {part}?"
+TAKE_BRIEF = "Please build “{part}”. No one is building it yet."   # stand-in for the brief's first words
+TAKE_WHY = "Chosen in Talk: {helper} takes “{part}”"
+TAKE_WHY_RE = re.compile(r"Chosen in Talk: (.+) takes “.*”\Z", re.S)
+TAKE_HANDED = "Handed {part} to {laptop}'s laptop, where {helper} is free."
+
+
+@dataclass
+class Item:
+    """The one thing that waits: `what_happened` (a line or ""), the question's text, note and buttons, and who it
+    is for (`for_people`, `[]` for everyone)."""
+    id: str
+    text: str
+    buttons: list
+    note: str = ""
+    happened: str = ""
+    for_people: list = field(default_factory=list)
+    edit: dict | None = None
+    rests_on: list = field(default_factory=list)
+
+
+@dataclass
+class Inputs:
+    """What the builders read, all worked out by the caller, so the builders here only read these."""
+    person: str | None
+    turns: list                      # talkwrites' shown turns, oldest first, each with `changed`
+    state: dict                      # `read_state`
+    found: dict | None               # talknext.next_thing's answer
+    news: dict | None                # talknext news answer (TalkNextWrites.news)
+    take: dict | None                # `take_part`'s facts, or None
+    handed: list                     # the parts handed out by a tap on "Who takes ...?"
+    people: list                     # the names of the team's people
+    decided: dict
+    local_replies: list = field(default_factory=list)
+
+
+# ---- small words ---------------------------------------------------------------------------------
+
+def who(name) -> str:
+    return talknext._who(name)
+
+
+def join_names(names: list) -> str:
+    names = [str(n) for n in names]
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1] if names else ""
+
+
+def clock(at: str) -> str:
+    """A UTC time as this laptop's own time of day, as the app shows every time."""
+    try:
+        return datetime.strptime(at, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).astimezone().strftime("%H:%M")
+    except (TypeError, ValueError):
+        return str(at or "")
+
+
+_ISO = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
+
+
+def plain_times(text: str) -> str:
+    """The UTC times in a line of the record's own words, as this laptop's time of day (as the app shows every time)."""
+    return _ISO.sub(lambda m: clock(m.group(0)), text or "")
+
+
+def href_of(kind: str, item: str) -> str:
+    if not item:
+        return ""
+    if kind == "Version":
+        return f"#/change/{item}"
+    if kind == "Choice":
+        return f"#/product/{item}"
+    if kind == "Agent":
+        return f"#/helpers/{item}"
+    if kind in ("ScoringLine", "RequiredItem"):
+        return "#/event"
+    if kind == "TalkTurn":
+        return f"#/talk/{item}"
+    return ""
+
+
+def msg(id_, from_, text, at="", by="", to="", status="ready", note="", rests_on=None, buttons=None, edit=None) -> dict:
+    return {"id": id_, "from": from_, "by": by, "at": at or "", "text": text, "to": to, "status": status, "note": note,
+            "rests_on": rests_on or [], "buttons": buttons or [], "edit": edit}
+
+
+def button(id_, label, kind="reply", href="") -> dict:
+    out = {"id": id_, "label": label, "kind": kind}
+    if kind == "open":
+        out["href"] = href
+    return out
+
+
+# ---- the person's own state ----------------------------------------------------------------------
+
+def empty_state() -> dict:
+    return {"read": {c: [] for c in CONVERSATIONS}, "held": {}, "later": [], "replies": [], "said": [], "asked": []}
+
+
+def _state_path(root, person: str) -> Path:
+    return Path(root).joinpath(*STATE_DIR, f"{person}.json")
+
+
+def read_state(root, person: str | None) -> dict:
+    state = empty_state()
+    if person is None:
+        return state
+    try:
+        found = json.loads(_state_path(root, person).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return state
+    if not isinstance(found, dict):
+        return state
+    if isinstance(found.get("read"), dict):
+        for c in CONVERSATIONS:
+            ids = found["read"].get(c)
+            if isinstance(ids, list):
+                state["read"][c] = [i for i in ids if isinstance(i, str)][-READ_KEPT:]
+    if isinstance(found.get("held"), dict):
+        state["held"] = {k: v for k, v in found["held"].items() if isinstance(k, str) and isinstance(v, str)}
+    for name in ("later", "asked"):
+        if isinstance(found.get(name), list):
+            state[name] = [i for i in found[name] if isinstance(i, str)][-LOCAL_KEPT:]
+    for name in ("replies", "said"):
+        if isinstance(found.get(name), list):
+            state[name] = [i for i in found[name] if isinstance(i, dict)][-LOCAL_KEPT:]
+    return state
+
+
+def write_state(root, person: str, state: dict) -> None:
+    folder = Path(root).joinpath(*STATE_DIR)
+    folder.mkdir(parents=True, exist_ok=True)
+    tmp = folder / f".{person}.{secrets.token_hex(4)}.tmp"
+    try:
+        tmp.write_text(json.dumps(state, sort_keys=True), encoding="utf-8")
+        os.replace(tmp, _state_path(root, person))
+    except OSError:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
+# ---- which conversation --------------------------------------------------------------------------
+
+def conversation_of(for_people: list, person: str | None) -> str | None:
+    """`team` for everyone or for more than one person, `you` for this person alone, None for another person alone."""
+    if not for_people:
+        return "team"
+    if len(for_people) > 1:
+        return "team"
+    return "you" if for_people[0] == person else None
+
+
+def to_label(for_people: list) -> str:
+    return "To " + join_names([who(n) for n in for_people]) if for_people else ""
+
+
+# ---- the turns -----------------------------------------------------------------------------------
+
+def _rests(t: dict, indexes) -> list:
+    out = []
+    for i in indexes:
+        if isinstance(i, int) and 0 <= i < len(t.get("rests_on") or []):
+            r = t["rests_on"][i]
+            out.append({"label": r.get("line") or "", "href": href_of(r.get("kind") or "", r.get("item") or "")})
+    return out
+
+
+def _join_note(m: dict, text: str) -> None:
+    m["note"] = (m["note"] + " " + text).strip() if m["note"] else text
+
+
+def turn_messages(t: dict, person: str | None) -> list:
+    """The messages of one talk turn, oldest first. `person` is the one who reads."""
+    tid, at, by = t["id"], t.get("at") or "", t.get("by") or ""
+    kind = t.get("kind") or "asked"
+    to = to_label(t.get("for") or [])
+    out = []
+    asked = t.get("asked") or ""
+    if asked and kind in ("asked", "reply"):
+        out.append(msg(f"{tid}:asked", "me" if by == person else "person", asked, at, by=by, to=to))
+    if kind == "reply":
+        return out
+    status = t.get("status") or "ready"
+    if status == "writing":
+        out.append(msg(f"{tid}:wait", "agent", WAITING, at, status="waiting"))
+        return out
+    if status == "failed":
+        out.append(msg(f"{tid}:fail", "agent", t.get("reason") or NO_ANSWER, at, status="failed"))
+        return out
+    first = len(out)
+    if t.get("answered"):
+        for i, s in enumerate(t.get("sentences") or []):
+            out.append(msg(f"{tid}:s{i}", "agent", s["text"], at, rests_on=_rests(t, s.get("rests") or [])))
+    else:
+        out.append(msg(f"{tid}:s0", "agent", NOT_SAID, at))
+    last = out[-1] if len(out) > first else None
+    if last is not None:
+        for c in t.get("changed") or []:
+            if isinstance(c, dict) and isinstance(c.get("was"), str):
+                now = c.get("now") if isinstance(c.get("now"), str) else ""
+                _join_note(last, CHANGED_A + c["was"] + (CHANGED_B + now + "”." if now else GONE_B))
+        if t.get("offers_held_back") is True:
+            _join_note(last, HELD_BACK)
+        if t.get("shared") is False and t.get("status") == "ready":
+            _join_note(last, KEPT + (": " + t["shared_reason"] if t.get("shared_reason") else "."))
+    out += _drafted(t, person) + _handout(t, person) + _message(t, person) + _whose(t, person)
+    return out
+
+
+def _drafted(t: dict, person) -> list:
+    if not t.get("drafted"):
+        return []
+    draft = t.get("draft")
+    first = draft["first"] if isinstance(draft, dict) and isinstance(draft.get("first"), bool) else not t.get("version")
+    what = "first plan" if first else "change"
+    if isinstance(draft, dict) and draft.get("id") and t.get("mine"):
+        href = f"#/new/{'plan' if first else 'suggested'}/{draft['id']}"
+        return [msg(f"{t['id']}:draft", "agent", f"Drafted {what}: {t['drafted']}", t.get("at"),
+                    note="Nothing changes until someone confirms it.", buttons=[button("open", OPEN_CHANGE, "open", href)])]
+    return [msg(f"{t['id']}:draft", "agent", GIVEN.format(who=who(t.get("by")), what=what, sentence=t["drafted"]), t.get("at"))]
+
+
+def _handout(t: dict, person) -> list:
+    if not t.get("mine"):
+        return []
+    o, h = t.get("offer"), t.get("handout")
+    if isinstance(h, dict) and h.get("id"):
+        line = o.get("line") if isinstance(o, dict) else ""
+        return [msg(f"{t['id']}:handout", "agent", (HANDED_OVER + (" " + line if line else "")), t.get("at"),
+                    note=(BRIEF_LABEL + ": " + h["brief"]) if h.get("brief") else "")]
+    if not isinstance(o, dict) or not o.get("line"):
+        return []
+    edit = ({"label": BRIEF_LABEL, "text": str(o.get("brief") or ""), "max": BRIEF_MAX} if o.get("laptop") else None)
+    return [msg(f"{t['id']}:handout", "agent", o["line"], t.get("at"), buttons=[button("hand", HAND_IT)], edit=edit)]
+
+
+def _message(t: dict, person) -> list:
+    m = t.get("message")
+    at = t.get("at")
+    if isinstance(m, dict) and m.get("id"):
+        name = m.get("name") or m.get("agent") or ""
+        if m.get("by") == person:
+            text = SENT_TO.format(name=name) + " " + str(m.get("words") or "")
+        else:
+            text = SENT_BY.format(who=who(m.get("by")), name=name, words=m.get("words") or "")
+        notes = [HEARD.format(at=clock(m["heard_at"])) if m.get("heard_at") else NOT_HEARD]
+        if m.get("said_back") and m["said_back"].get("line"):
+            notes.append(SAID_BACK.format(line=m["said_back"]["line"]))
+        return [msg(f"{t['id']}:message", "agent", text, at, note=" ".join(notes))]
+    o = t.get("message_offer")
+    if not t.get("mine") or not isinstance(o, dict) or not o.get("agent"):
+        return []
+    return [msg(f"{t['id']}:message", "agent", f"{o.get('name') or o['agent']}: {o.get('words') or ''}", at,
+                buttons=[button("send", f"Send to {o.get('name') or o['agent']}")],
+                edit={"label": MESSAGE_LABEL, "text": str(o.get("words") or ""), "max": WORDS_MAX})]
+
+
+def _whose(t: dict, person) -> list:
+    out, at = [], t.get("at")
+    c, d = t.get("team_call"), t.get("decided")
+    if isinstance(c, dict):
+        label = c.get("label") or c.get("class") or ""
+        a = c.get("ask")
+        if isinstance(a, dict) and a.get("title"):
+            opts = [str(o) for o in a.get("options") or []]
+            note = CALL + label + "." + (" " + OPTIONS + ", ".join(opts) + "." if opts else "")
+            out.append(msg(f"{t['id']}:ask", "agent", str(a["title"]), at, note=note,
+                           buttons=[button("ask", ASK_BUTTON)] if t.get("mine") else []))
+        else:
+            out.append(msg(f"{t['id']}:call", "agent", CALL + label + ".", at))
+    if isinstance(d, dict):
+        out.append(msg(f"{t['id']}:decided", "agent", f"{DECIDED}{DISPLAY_NAME}: {d.get('chose')}.", at,
+                       note=((WHY + str(d["why"]) + " ") if d.get("why") else "") + DECIDED_TAIL))
+    if isinstance(t.get("decided_problem"), str) and t["decided_problem"]:
+        out.append(msg(f"{t['id']}:decidedwhy", "agent", f"{DISPLAY_NAME}’s{DECIDED_PROBLEM}{t['decided_problem']}", at))
+    return out
+
+
+# ---- the unbuilt part: "Who takes <part>?" ---------------------------------------------------------
+
+def current_tasks(helpers: list, live: set) -> dict:
+    """`{helper id: {"work", "parts", "live"}}` for each helper (never the talk box's or the crew's): the helper's
+    current task is its latest claim (the newest `at`, then the id), `parts` the parts it serves and `live` whether
+    any of them is in the current version. A helper with no claim is not in the answer."""
+    out = {}
+    for h in helpers:
+        if h.get("tool") in sorting.NON_HELPER_TOOLS:
+            continue
+        works = [w for w in h.get("works") or [] if w.get("id")]
+        if not works:
+            continue
+        w = max(works, key=lambda w: (w.get("at") or "", w["id"]))
+        parts = [c["id"] for c in w.get("choices") or []]
+        out[h["id"]] = {"work": w["id"], "parts": parts, "live": any(p in live for p in parts)}
+    return out
+
+
+def free_helpers(helpers: list, live: set) -> list:
+    """The helpers that are free, in the record's own order, each `{"id", "name", "laptop", "cut"}`: one with no
+    claim, or whose latest claim serves parts that are none of them in the current version (`cut` true). A claim
+    that serves no part at all is still a task, so its helper is not free."""
+    tasks = current_tasks(helpers, live)
+    out = []
+    for h in helpers:
+        if h.get("tool") in sorting.NON_HELPER_TOOLS:
+            continue
+        t = tasks.get(h["id"])
+        if t is None or (t["parts"] and not t["live"]):
+            out.append({"id": h["id"], "name": h.get("name") or h["id"], "laptop": h.get("laptop") or "", "cut": t is not None})
+    return out
+
+
+def take_part(helpers: list, event: dict | None, handouts: dict, versions: list) -> dict | None:
+    """The part no one builds that answers the most points of the event's scoring lines, with what the item says,
+    or None. Unbuilt: live in the current version, no helper's current task serves it, and no laptop was handed it.
+    Most points: the sum of the points of the lines it answers; a tie goes to the part that comes first in the plan's
+    own order of parts (`event["parts"]`, by id). A part that answers no scoring line is never chosen, and nothing
+    appears with no free helper."""
+    if not event or not event.get("event") or not event.get("lines"):
+        return None
+    parts = list(event.get("parts") or [])
+    live = {p["id"] for p in parts}
+    free = free_helpers(helpers, live)
+    if not free:
+        return None
+    served = {p for t in current_tasks(helpers, live).values() for p in t["parts"]}
+    lines = event["lines"]
+    best = None
+    for p in parts:
+        if p["id"] in served or (handouts.get(p["id"]) or {}).get("laptop"):
+            continue
+        answered = [ln for ln in lines if any(a["id"] == p["id"] for a in ln.get("answered_by") or [])]
+        if not answered:
+            continue
+        points = sum(ln["points"] for ln in answered if isinstance(ln.get("points"), int))
+        if best is None or points > best["p"]:
+            best = {"part": p, "n": len(answered), "p": points}
+    if best is None:
+        return None
+    total = sum(ln["points"] for ln in lines if isinstance(ln.get("points"), int))
+    best.update(m=len(lines), total=total, free=free)
+    best["sig"] = "|".join([best["part"]["id"], ",".join(sorted(f["id"] for f in free)), ",".join(sorted(versions))])
+    return best
+
+
+def free_sentence(free: list) -> str:
+    cut = [f["name"] for f in free if f["cut"]]
+    none = [f["name"] for f in free if not f["cut"]]
+    out = []
+    if cut:
+        out.append(f"{join_names(cut)} {'is' if len(cut) == 1 else 'are'} free, since "
+                   f"{'its part was' if len(cut) == 1 else 'their parts were'} cut.")
+    if none:
+        out.append(f"{join_names(none)} {'is' if len(none) == 1 else 'are'} free.")
+    return " ".join(out)
+
+
+def take_item(inp: Inputs) -> Item | None:
+    take = inp.take
+    if not take or inp.state["held"].get("take:" + take["part"]["id"]) == take["sig"]:
+        return None
+    title = take["part"]["title"] or take["part"]["id"]
+    more = 0
+    if inp.found:
+        more = inp.found["more"] + (1 if inp.found["item"] else 0)
+    note = MORE_WAIT.format(n=more, s="" if more == 1 else "s", es="s" if more == 1 else "") if more else ""
+    buttons = [button("helper:" + f["id"], f["name"]) for f in take["free"]] + [button("notyet", NOT_YET)]
+    return Item(id="take:" + take["part"]["id"], text=free_sentence(take["free"]) + " " + TAKE_QUESTION.format(part=title),
+                buttons=buttons, note=note, happened=TAKE_ANSWERS.format(part=title, n=take["n"], m=take["m"], p=take["p"], total=take["total"]),
+                edit={"label": BRIEF_LABEL, "text": TAKE_BRIEF.format(part=title), "max": BRIEF_MAX})
+
+
+def queue_item(inp: Inputs) -> Item | None:
+    found = inp.found
+    if not found or not found["item"]:
+        return None
+    item = found["item"]
+    q = item.get("question")
+    buttons = []
+    if q and q.get("options"):
+        buttons += [button("opt:" + o["id"], o["title"]) for o in q["options"]]
+    elif isinstance(item.get("opens"), str) and item["opens"].startswith("#/"):
+        buttons.append(button("open", "Open", "open", item["opens"]))
+    buttons.append(button("notyet", NOT_YET))
+    more = found["more"]
+    why = str(item.get("why") or "")
+    tail = MORE_WAIT.format(n=more, s="" if more == 1 else "s", es="s" if more == 1 else "") if more else ""
+    note = " ".join(x for x in ((why if not why or why[-1] in ".?!" else why + "."), tail) if x)
+    return Item(id="next:" + item["key"], text=CALL + str(item.get("title") or ""), buttons=buttons, note=note,
+                happened=plain_times(found.get("happened") or ""), for_people=found.get("for") or [])
+
+
+ITEM_BUILDERS = (take_item, queue_item)
+
+
+def the_item(inp: Inputs) -> Item | None:
+    for build in ITEM_BUILDERS:
+        found = build(inp)
+        if found is not None:
+            return found
+    return None
+
+
+def handed_messages(handed: list) -> list:
+    """What each tap on "Who takes <part>?" left in the record: the hand-off, for everyone, with the brief still
+    editable by the person who handed it."""
+    out = []
+    for h in handed:
+        m = msg(f"handed:{h['part']}", "agent", TAKE_HANDED.format(part=h["title"], laptop=h["laptop"], helper=h["helper"]), h["at"],
+                note=(BRIEF_LABEL + ": " + h["brief"]) if h["brief"] else "")
+        m["_by"], m["_brief"] = h["by"], h["brief"]
+        out.append(m)
+    return out
+
+
+def handed_of(handouts: dict, titles: dict) -> list:
+    out = []
+    for part, h in handouts.items():
+        found = TAKE_WHY_RE.match(h.get("why") or "")
+        if found and h.get("laptop") and part in titles:
+            out.append({"part": part, "title": titles[part], "laptop": h["laptop"], "helper": found.group(1), "at": h["at"],
+                        "by": h["by"], "brief": h["brief"], "handout": h["handout"]})
+    return sorted(out, key=lambda h: (h["at"], h["part"]))
+
+
+# ---- the news --------------------------------------------------------------------------------------
+
+def news_messages(news: dict | None, later: list) -> list:
+    if not news:
+        return []
+    out = []
+    summary = news.get("summary")
+    if isinstance(summary, dict) and summary.get("state") == "ready":
+        for i, s in enumerate(summary.get("sentences") or []):
+            out.append(msg(f"news:summary:{i}", "agent", s["text"], ""))
+        return out
+    for l in news.get("lines") or []:
+        if l["id"] in later:
+            continue
+        buttons = [button("demo", OPEN_DEMO, "open", "#/demo"), button("later", LATER)] if l.get("check") else []
+        out.append(msg(f"news:{l['id']}", "agent", plain_times(l["line"]), l.get("at") or "", note=plain_times(l.get("check") or ""),
+                       buttons=buttons))
+    if news.get("more"):
+        out.append(msg("news:more", "agent", AND_MORE.format(n=news["more"]), ""))
+    return out
+
+
+# ---- the feed --------------------------------------------------------------------------------------
+
+def decided_block(d: dict) -> dict:
+    n = int(d.get("count") or 0)
+    if not n:
+        return {"count": 0, "line": "", "link": ""}
+    return {"count": n, "line": f"AI helpers decided {n} thing{'' if n == 1 else 's'} without a person.", "link": "#/decided"}
+
+
+def build(inp: Inputs) -> dict:
+    """The feed: `{"person", "team", "you", "decided"}` (the route adds `can_ask` and `cannot_ask`)."""
+    person = inp.person
+    convs = {c: [] for c in CONVERSATIONS}
+    turns = list(inp.turns)
+    have = {t["id"] for t in turns}
+    for r in inp.state["replies"]:
+        if r.get("id") and r["id"] not in have:
+            turns.append({"id": r["id"], "at": r.get("at") or "", "by": person, "asked": r.get("text") or "", "kind": "reply",
+                          "for": [] if r.get("conv") == "team" else [person], "status": "ready"})
+    turns.sort(key=lambda t: (t.get("at") or "", t["id"]))
+    for t in turns:
+        conv = conversation_of(t.get("for") or [], person)
+        if conv is not None:
+            made = turn_messages(t, person)
+            for m in made:
+                m["to"] = m["to"] or (to_label(t.get("for") or []) if conv == "team" else "")
+                if m["id"].endswith(":ask") and t["id"] in inp.state["asked"]:
+                    m["buttons"] = []
+                    _join_note(m, ASKED + "“" + m["text"] + "”.")
+            convs[conv] += made
+    for s in inp.state["said"]:
+        if s.get("conv") in CONVERSATIONS and s.get("id"):
+            convs[s["conv"]].append(msg(s["id"], "agent", s.get("text") or "", s.get("at") or "", note=s.get("note") or "",
+                                        buttons=[button(b["id"], b["label"], "open", b["href"]) for b in s.get("buttons") or []]))
+    for m in handed_messages(inp.handed):
+        mine, brief = m.pop("_by") == person, m.pop("_brief")
+        if mine:
+            m["buttons"] = [button("brief", UPDATE_BRIEF)]
+            m["edit"] = {"label": BRIEF_LABEL, "text": brief, "max": BRIEF_MAX}
+        convs["team"].append(m)
+    convs["you"] += news_messages(inp.news, inp.state["later"])
+    item = the_item(inp)
+    if item is not None:
+        conv = conversation_of(item.for_people, person)
+        if conv is not None:
+            to = to_label(item.for_people) if conv == "team" else ""
+            if item.happened:
+                convs[conv].append(msg(item.id + ":happened", "agent", item.happened, "", to=to))
+            convs[conv].append(msg(item.id + ":q", "agent", item.text, "", to=to, note=item.note, buttons=item.buttons,
+                                   edit=item.edit))
+    out = {"person": person}
+    names = [who(n) for n in inp.people]
+    for c in CONVERSATIONS:
+        read = set(inp.state["read"][c])
+        unread = sum(1 for m in convs[c] if m["from"] in ("agent", "person") and m["status"] != "waiting" and m["id"] not in read)
+        out[c] = {"who": (join_names(names) + (" sees this" if len(names) == 1 else " see this")) if c == "team" and names
+                  else EVERYONE_SEES if c == "team" else ONLY_YOU,
+                  "unread": unread, "messages": convs[c]}
+    out["decided"] = decided_block(inp.decided)
+    return out

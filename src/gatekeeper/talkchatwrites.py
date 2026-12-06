@@ -1,0 +1,289 @@
+"""The talk box as a chat on the page (docs/talk.md): `GET /api/talk/chat`, `POST /api/talk/reply` and
+`POST /api/talk/chat/read`, served only while the switch `talk` is on (409 otherwise, the one reason that the switch
+is off; every other `/api/talk` address answers like an unknown address).
+
+The feed is built by `talkchat.py` from what exists. A tapped reply does what the same click does elsewhere, by the
+same code: a hand-off and a message go through `TalkWrites.hand_over` and `send_message` with all their guards, an
+open question's option drafts the pick through `questiondraft.page_draft`, "Ask the team" drafts the open question
+the same way, and a tap on "Who takes <part>?" records a Handout through `handout.record`. Nothing is confirmed
+here: a draft is opened in New change, where a person confirms it. A tap is kept as a `TalkTurn` of kind `reply`
+(`asked` is the button's words), for everyone in Team and for the person alone in You, so every laptop sees it.
+"""
+
+import threading
+from datetime import datetime, timezone
+
+from . import assistant, client, decided, handout, questiondraft, talknext, talkchat, talkrecords
+from .appwrites import WriteError
+from .pagedata import PageDataError
+
+OFF = "the talk box is switched off on this laptop: switches.json"
+NO_PERSON = "this page server was started without --person, so it replies for nobody"
+GONE = "that question is not waiting any more"
+NO_LAPTOP = "{name}'s laptop is not known, so the part cannot be handed to it"
+FIT = 60                 # the longest part title kept in a handout's reason
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+class TalkChatWrites:
+    def __init__(self, copy_dir, person, data, talk, talk_next, writes, project=None):
+        self.root = copy_dir
+        self.person = person
+        self.data = data
+        self.talk = talk              # TalkWrites: the turns, the hand-off and the message send
+        self.talk_next = talk_next    # TalkNextWrites: the news
+        self.writes = writes          # AppWrites: question drafts
+        self.project = project
+        self._lock = threading.Lock()
+
+    # ---- what the feed is built from -------------------------------------------------------------
+
+    def _team_people(self) -> list:
+        from .copy import Copy, load_slipbook
+        try:
+            book, _ = load_slipbook(Copy.open(self.root))
+            return sorted(n for n in book.helpers() if (s := book.current(n)) is not None and s.is_person)
+        except Exception:
+            return []
+
+    def _decided(self) -> dict:
+        try:
+            shown = decided.show(self.root)
+        except Exception:
+            return {"count": 0}
+        return {"count": sum(1 for i in shown.get("decided") or []
+                             if not ((i.get("helper") or {}).get("program") == "talk box"))}
+
+    def _inputs(self):
+        try:
+            turns, _ = self.talk._turns()
+            self.talk._mark_changed(turns)
+            helpers = self.data.helpers()["helpers"]
+            changes = self.data.changes()["changes"]
+            held = handout.current(self.data)
+            nstate = talknext.read_state(self.root, self.person)
+            found = talknext.next_thing(self.data, self.person, nstate) if self.person else None
+            news = self.talk_next.news(nstate["looked_at"]) if self.person else None
+        except PageDataError as e:
+            raise WriteError(503, f"the read-only server could not answer: {e}") from None
+        try:
+            event = self.data.event(None, self.person, self.project)
+        except Exception:
+            event = None
+        versions = [c["id"] for c in changes if c.get("current")]
+        titles = {p["id"]: p["title"] or p["id"] for p in (event or {}).get("parts") or []}
+        return talkchat.Inputs(
+            person=self.person, turns=turns, state=talkchat.read_state(self.root, self.person), found=found, news=news,
+            take=talkchat.take_part(helpers, event, held, versions), handed=talkchat.handed_of(held, titles),
+            people=self._team_people(), decided=self._decided()), helpers, held, nstate
+
+    def _feed(self):
+        inp, helpers, held, nstate = self._inputs()
+        return talkchat.build(inp), inp, helpers, held, nstate
+
+    def _answer(self, feed: dict) -> dict:
+        if self.person is not None and assistant._key():
+            ask = {"can_ask": True, "cannot_ask": ""}
+        else:
+            ask = {"can_ask": False, "cannot_ask": talkchat.NO_PERSON if self.person is None else talkchat.NO_KEY}
+        return {"ok": True, "person": feed["person"], **ask, "team": feed["team"], "you": feed["you"],
+                "decided": feed["decided"]}
+
+    # ---- the routes -------------------------------------------------------------------------------
+
+    def get(self) -> tuple[int, dict]:
+        return 200, self._answer(self._feed()[0])
+
+    def read(self, body: dict) -> tuple[int, dict]:
+        """`POST /api/talk/chat/read {"conversation"}`: every message in it now counts as read for this person."""
+        if self.person is None:
+            raise WriteError(503, NO_PERSON)
+        unknown = sorted(set(body) - {"conversation"})
+        if unknown:
+            raise WriteError(400, f"unknown field {unknown[0]!r}; the field is conversation")
+        conv = body.get("conversation")
+        if conv not in talkchat.CONVERSATIONS:
+            raise WriteError(400, "conversation is team or you")
+        feed, inp, *_ = self._feed()
+        state = inp.state
+        state["read"][conv] = [m["id"] for m in feed[conv]["messages"] if m["status"] != "waiting"][-talkchat.READ_KEPT:]
+        self._write(state)
+        return 200, self._answer(self._feed()[0])
+
+    def _write(self, state: dict) -> None:
+        try:
+            talkchat.write_state(self.root, self.person, state)
+        except OSError as e:
+            raise WriteError(500, f"what you did could not be kept ({e.strerror or e})") from None
+
+    def reply(self, body: dict) -> tuple[int, dict]:
+        """`POST /api/talk/reply {"message", "button", "text"?}`: do what the button asks, keep the tap as the person's
+        own message, and answer the whole feed again; 422 with one plain line when it cannot be done."""
+        if self.person is None:
+            raise WriteError(503, NO_PERSON)
+        unknown = sorted(set(body) - {"message", "button", "text"})
+        if unknown:
+            raise WriteError(400, f"unknown field {unknown[0]!r}; the fields are message, button and text")
+        mid, bid, text = body.get("message"), body.get("button"), body.get("text")
+        if not isinstance(mid, str) or not isinstance(bid, str) or (text is not None and not isinstance(text, str)):
+            raise WriteError(400, "give message and button as text, and text as text")
+        with self._lock:
+            feed, inp, helpers, held, nstate = self._feed()
+            conv, found = next(((c, m) for c in talkchat.CONVERSATIONS for m in feed[c]["messages"] if m["id"] == mid), (None, None))
+            if found is None:
+                raise WriteError(409, GONE)
+            btn = next((b for b in found["buttons"] if b["id"] == bid and b["kind"] == "reply"), None)
+            if btn is None:
+                raise WriteError(404, "that message has no such button")
+            if text is not None and found["edit"] is None:
+                raise WriteError(422, "that message has no words to edit")
+            state = inp.state
+            said = self._do(mid, bid, text, found, conv, inp, helpers, held, nstate, state)
+            self._keep(mid, btn["label"], conv, found, state, said)
+        return 200, self._answer(self._feed()[0])
+
+    # ---- what each button does ----------------------------------------------------------------------
+
+    def _do(self, mid, bid, text, found, conv, inp, helpers, held, nstate, state):
+        """Do the tap's action (raising WriteError with the plain reason when it cannot be done); returns the agent's
+        own line to add (`{"text", "note", "buttons"}`) or None."""
+        edited = found["edit"]["text"] if text is None and found["edit"] else text
+        if mid.endswith(":handout") and bid == "hand":
+            self.talk.hand_over(mid[:-len(":handout")], {} if text is None else {"brief": text})
+            return None
+        if mid.endswith(":message") and bid == "send":
+            self.talk.send_message(mid[:-len(":message")], {"words": edited or ""})
+            return None
+        if mid.endswith(":ask") and bid == "ask":
+            return self._ask_team(mid[:-len(":ask")], inp, state)
+        if mid.startswith("take:") and mid.endswith(":q"):
+            return self._take(mid[5:-2], bid, edited, inp, held, state)
+        if mid.startswith("handed:") and bid == "brief":
+            return self._update_brief(mid[len("handed:"):], edited, inp)
+        if mid.startswith("next:") and mid.endswith(":q"):
+            return self._next(mid[5:-2], bid, nstate)
+        if mid.startswith("news:") and bid == "later":
+            state["later"] = [*state["later"], mid[5:]][-talkchat.LOCAL_KEPT:]
+            return None
+        raise WriteError(404, "that message has no such button")
+
+    def _hand_error(self, e: handout.HandoutError):
+        reason = str(e)
+        code = 409 if "is not a part in the plan now" in reason or "is not a copy name" in reason else 503
+        return WriteError(code, reason)
+
+    def _brief(self, text):
+        try:
+            return handout.clean_brief(text)
+        except handout.HandoutError as e:
+            raise WriteError(422, str(e)) from None
+
+    def _take(self, part, bid, text, inp, held, state):
+        take = inp.take
+        if take is None or take["part"]["id"] != part:
+            raise WriteError(409, GONE)
+        if bid == "notyet":   # nothing in the plan changes; the item is hidden until its sig changes
+            state["held"] = {**state["held"], "take:" + part: take["sig"]}
+            return None
+        if not bid.startswith("helper:"):
+            raise WriteError(404, "that message has no such button")
+        pick = next((f for f in take["free"] if f["id"] == bid[len("helper:"):]), None)
+        if pick is None:
+            raise WriteError(409, GONE)
+        if not pick["laptop"]:
+            raise WriteError(422, NO_LAPTOP.format(name=pick["name"]))
+        title = take["part"]["title"] or part
+        brief = self._brief(text if text is not None else talkchat.TAKE_BRIEF.format(part=title))
+        why = talkchat.TAKE_WHY.format(helper=pick["name"], part=talknext._fit(title, FIT))
+        try:
+            handout.record(self.root, part, pick["laptop"], why, by=self.person,
+                           replaces=(held.get(part) or {}).get("handout"), brief=brief)
+        except handout.HandoutError as e:
+            raise self._hand_error(e) from None
+        return None
+
+    def _update_brief(self, part, text, inp):
+        mine = next((h for h in inp.handed if h["part"] == part and h["by"] == self.person), None)
+        if mine is None:
+            raise WriteError(409, GONE)
+        brief = self._brief(text if text is not None else mine["brief"])
+        why = talkchat.TAKE_WHY.format(helper=mine["helper"], part=talknext._fit(mine["title"], FIT))
+        try:
+            handout.record(self.root, part, mine["laptop"], why, by=self.person, replaces=mine["handout"], brief=brief)
+        except handout.HandoutError as e:
+            raise self._hand_error(e) from None
+        return None
+
+    def _ask_team(self, turn_id, inp, state):
+        t = next((t for t in inp.turns if t["id"] == turn_id), None)
+        a = ((t or {}).get("team_call") or {}).get("ask")
+        if not t or not isinstance(a, dict) or turn_id in state["asked"] or not t.get("mine"):
+            raise WriteError(409, GONE)
+        title = str(a.get("title") or "")
+        draft = {"ask": {"title": title, "options": a.get("options"), "under": a.get("under") or ""},
+                 "idea": a.get("idea") or "", "sentence": "Open question: " + title,
+                 "reason": "Asked in Talk: “" + " ".join(str(t.get("asked") or "").split())[:200] + "”"}
+        made = questiondraft.page_draft(self.writes, draft)[1]
+        state["asked"] = [*state["asked"], turn_id][-talkchat.LOCAL_KEPT:]
+        return self._drafted(made["id"], "“" + title + "”")
+
+    def _next(self, key, bid, nstate):
+        try:
+            found = talknext.next_thing(self.data, self.person, nstate)
+        except PageDataError as e:
+            raise WriteError(503, f"the read-only server could not answer: {e}") from None
+        item = found["item"]
+        if item is None or item["key"] != key:
+            raise WriteError(409, GONE)
+        said = None
+        if bid.startswith("opt:"):
+            q = found["question"]
+            o = next((o for o in (q or {}).get("options") or [] if o["id"] == bid[4:]), None)
+            if o is None:
+                raise WriteError(409, GONE)
+            notes = [n["note"] for n in o.get("evidence") or [] if n.get("stance") == "supports"]
+            spec = {"pick": {"question": q["id"], "option": o["id"], "as": o.get("title") or o["id"],
+                             "rested_on": notes, "best_call": not notes},
+                    "idea": q.get("idea") or "",
+                    "reason": next((n.get("title") for n in o.get("evidence") or [] if n.get("stance") == "supports" and n.get("title")),
+                                   "The team’s best call, picked in Talk")}
+            made = questiondraft.page_draft(self.writes, spec)[1]
+            said = self._drafted(made["id"], o.get("title") or o["id"])
+        elif bid != "notyet":
+            raise WriteError(404, "that message has no such button")
+        nstate["dismissed"][key] = _now()
+        try:
+            talknext.write_state(self.root, self.person, nstate)
+        except OSError as e:
+            raise WriteError(500, f"the answer could not be kept ({e.strerror or e})") from None
+        return said
+
+    @staticmethod
+    def _drafted(draft_id: str, what: str) -> dict:
+        return {"text": talkchat.DRAFTED.format(what=what), "note": "",
+                "buttons": [{"id": "open", "label": talkchat.OPEN_CHANGE, "href": f"#/new/question/{draft_id}"}], "draft": draft_id}
+
+    # ---- keeping the tap ------------------------------------------------------------------------------
+
+    def _keep(self, mid: str, label: str, conv: str, found: dict, state: dict, said) -> None:
+        """The tap is the person's own message (a `reply` turn, for everyone in Team and for the person alone in
+        You); the agent's own line, when there is one, stays here with its button."""
+        at = _now()
+        name = client.copy_name(self.root)
+        rid = talkrecords.turn_id(name) if name else f"talkturn-local-{at.replace(':', '')}"
+        tid = mid.split(":", 1)[0] if mid.startswith("talkturn-") else ""
+        rests = [{"kind": "TalkTurn", "item": tid, "line": " ".join(str(found["text"]).split())[:200]}] if tid else []
+        try:
+            talkrecords.record_turn(self.root, rid, {"at": at, "by": self.person, "asked": label, "answered": False,
+                                                     "sentences": [], "rests_on": rests, "drafted": "", "version": ""},
+                                    self.person, kind="reply", for_people=[] if conv == "team" else [self.person])
+        except Exception:
+            pass   # kept here only: the person's own message still shows
+        state["replies"] = [*state["replies"], {"id": rid, "conv": conv, "at": at, "text": label}][-talkchat.LOCAL_KEPT:]
+        if said:
+            state["said"] = [*state["said"], {"id": "said:" + said["draft"], "conv": conv, "at": at, "text": said["text"],
+                                              "note": said["note"], "buttons": said["buttons"]}][-talkchat.LOCAL_KEPT:]
+        self._write(state)
