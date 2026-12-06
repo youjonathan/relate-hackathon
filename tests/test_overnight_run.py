@@ -1197,6 +1197,7 @@ def test_a_stop_time_that_has_gone_today_says_tomorrow_and_how_far_away_in_the_s
     assert overnight_main(["status", *kitchen.where()]) == 0
     text = say(capsys)
     assert re.search(rf"Stops tomorrow at {gone.strftime('%H:%M')}, in 23 hours \d+ minutes\.", text), text
+    time.sleep(1.1)  # a run's folder is named for its second
     soon = start_in_process(kitchen, monkeypatch, capsys, kitchen.argv(until=(datetime.now() + timedelta(minutes=5)).isoformat(
         timespec="seconds")))
     assert re.search(r"It stops at \d\d:\d\d, at the cap", soon) or "It stops tomorrow at" in soon  # near midnight it is tomorrow
