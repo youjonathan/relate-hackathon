@@ -746,3 +746,33 @@ def test_finds_leading_options_do_not_hide_its_paths(home_outside_the_temp_folde
         assert hit(text) == ["rm-outside"] or hit(text) == ["find-delete"], text
     for text in ("find -L . -name x | xargs rm", "find -H src -name x -delete", "find -D tree -O2 . -name x | xargs rm -f"):
         assert hit(text) == [], text
+
+
+# ---- the `asks` flag: no read of the copy's folder while `up` runs -------------------------------
+
+def test_up_sends_the_asks_flag_and_the_hook_uses_it_without_reading_the_copys_folder(world, ups, monkeypatch):
+    up, _ = started(world, ups)
+    for op in ("start", "unheard"):
+        answer = up.call({"op": op, "agent": agent_id(world), "person": None, "all": False})
+        assert answer["asks"] is True, op
+        again = up.call({"op": op, "agent": agent_id(world), "person": None, "all": False, "since": answer["last_change"]})
+        assert again["unchanged"] is True and again["asks"] is True, op
+    with hooks.State(folder_of(world), SESSION) as st:
+        assert st.data["agents"]["main"]["view"]["asks"] is True  # `hear` saved it in the view
+        monkeypatch.setattr(hooks, "asks_allowed", lambda copy: pytest.fail("the copy's folder was read"))
+        run = type("R", (), {"st": st, "key": "main", "copy": world.laptop})()
+        assert hooks.asks_here(run) is True
+        st.data["agents"]["main"]["view"]["asks"] = False
+        assert hooks.asks_here(run) is False
+        del st.data["agents"]["main"]["view"]["asks"]  # an `up` too old to send it: the copy's folder is read
+        monkeypatch.setattr(hooks, "asks_allowed", lambda copy: True)
+        assert hooks.asks_here(run) is True
+    up.stop()
+
+
+def test_up_says_asks_false_when_its_slip_lacks_the_ask_lines(world, ups):
+    install_slip_without(world, ASK_LINES, version=2)
+    up, _ = started(world, ups)
+    answer = up.call({"op": "start", "agent": agent_id(world), "person": None, "all": False})
+    assert answer["asks"] is False
+    up.stop()

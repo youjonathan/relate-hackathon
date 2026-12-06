@@ -474,16 +474,17 @@ class AlwaysOn:
         sessions = hooks.may_register_sessions(self.gk.copy.kinds, book)
         decided = hooks.may_decide(self.gk.copy.kinds, book)  # the same, for a helper's choices
         kinds = self.gk.copy.kinds
+        asks = hooks.kinds_allow_asks(kinds) and hooks.slip_allows_asks(book)  # whether this copy can take an Ask (the hooks skip the rights check when not)
         overturns = hooks.kinds_allow_overturns(kinds)  # whether a person's overturn of a helper's line can be told
 
         def read(conn, last):
             if since is not None and since == last:
                 return {"ok": True, "last_change": last, "unchanged": True, "sessions": sessions, "decided": decided,
-                        "overturns": overturns}
+                        "asks": asks, "overturns": overturns}
             view = hooks.view_on(conn, agent, person, bool(request.get("all", False)), with_live, kinds)
             return {"ok": True, "last_change": last, "view": view, "say_back": say_back, "say_back_overturn": say_back_overturn,
                     "notes": notes,
-                    "sessions": sessions, "decided": decided, "overturns": overturns}
+                    "sessions": sessions, "decided": decided, "asks": asks, "overturns": overturns}
         return self._read(read)
 
     def _op_unheard(self, request) -> dict:

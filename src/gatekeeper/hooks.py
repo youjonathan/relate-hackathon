@@ -1179,6 +1179,8 @@ class Run:
         if isinstance(answer.get("decided"), bool):
             self.decided_flag = answer["decided"]
         if answer.get("unchanged") and usable:
+            if isinstance(answer.get("asks"), bool):
+                cached["asks"] = answer["asks"]
             return cached
         view = answer.get("view")
         if not isinstance(view, dict):
@@ -1200,7 +1202,8 @@ class Run:
         view.update(last_change=answer.get("last_change"), all=all_versions,
                     say_back=answer.get("say_back") if isinstance(answer.get("say_back"), bool) else None,
                     say_back_overturn=answer.get("say_back_overturn") if isinstance(answer.get("say_back_overturn"), bool) else None,
-                    notes=answer.get("notes") if isinstance(answer.get("notes"), bool) else None)
+                    notes=answer.get("notes") if isinstance(answer.get("notes"), bool) else None,
+                    asks=answer.get("asks") if isinstance(answer.get("asks"), bool) else None)
         ag["view"] = view
         return view
 
@@ -2150,8 +2153,13 @@ def asks_allowed(copy_dir) -> bool:
 
 
 def asks_here(run: Run) -> bool:
-    """`asks_allowed` for this copy, kept a minute in the session state."""
+    """Whether this copy can take an Ask: the `asks` flag of the view `hear` saved (the running gatekeeper's answer, from the
+    kinds and the slip it holds, so nothing is read from the copy's folder), else, when `up` is down or too old to send
+    the flag, `asks_allowed`, kept a minute in the session state."""
     ag = run.st.agent(run.key)
+    flag = (ag.get("view") or {}).get("asks")
+    if isinstance(flag, bool):
+        return flag
     kept = ag.get("asks_ok")
     if isinstance(kept, list) and time.time() - kept[0] < ASKS_KEEP:
         return bool(kept[1])
