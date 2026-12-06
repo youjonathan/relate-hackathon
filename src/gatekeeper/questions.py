@@ -27,7 +27,7 @@ MIN_OPTIONS = 2  # options a question asked in a statement must have in the same
 MAX_OPTIONS = 12  # options one question gets in one statement
 MAX_NOTES = 20  # notes one evidence pick rests on
 RESTED = ("evidence", "best call")
-KEYS = ("asks", "options", "picks", "rested_on")
+KEYS = ("asks", "options", "picks", "rested_on", "asked_from")
 
 
 @dataclass(frozen=True)
@@ -64,6 +64,13 @@ class Rest:
     note: str
 
 
+@dataclass(frozen=True)
+class From:
+    """The raise a question this change asks was asked from (a helper's `Raised` item)."""
+    question: str
+    raised: str
+
+
 def ask_text(a: Ask) -> str:
     return f"{a.id}|{a.part}|{a.title}"
 
@@ -78,6 +85,10 @@ def pick_text(p: Pick) -> str:
 
 def rest_text(r: Rest) -> str:
     return f"{r.question}|{r.note}"
+
+
+def from_text(f: From) -> str:
+    return f"{f.question}|{f.raised}"
 
 
 def pick_item_id(copy: str, version: str, question: str) -> str:
@@ -95,7 +106,7 @@ def raised_item_id(copy_name: str, agent_id: str, version_id: str) -> str:
 
 def has_keys(st) -> bool:
     """Whether a statement carries any of the four keys."""
-    return bool(st.asks or st.options or st.picks or st.rested_on)
+    return bool(st.asks or st.options or st.picks or st.rested_on or st.asked_from)
 
 
 def asked_under(st) -> bool:
@@ -104,8 +115,9 @@ def asked_under(st) -> bool:
 
 
 def notes_named(st) -> tuple[str, ...]:
-    """The research notes the picks rest on, once each."""
-    return tuple(dict.fromkeys(r.note for r in st.rested_on))
+    """The helper-made items the keys point at, once each: the research notes the picks rest on and the
+    raises the questions were asked from."""
+    return tuple(dict.fromkeys([*(r.note for r in st.rested_on), *(f.raised for f in st.asked_from)]))
 
 
 def ids_named(st) -> list[str]:
@@ -113,7 +125,7 @@ def ids_named(st) -> list[str]:
     out = [*(a.id for a in st.asks), *(a.part for a in st.asks if a.part),
            *(o.id for o in st.options), *(o.question for o in st.options),
            *(p.question for p in st.picks), *(p.option for p in st.picks), *(p.part for p in st.picks),
-           *(r.note for r in st.rested_on)]
+           *(r.note for r in st.rested_on), *(f.raised for f in st.asked_from)]
     return list(dict.fromkeys(out))
 
 
@@ -149,8 +161,9 @@ def _title(value: str, what: str) -> str:
     return value
 
 
-def parse_keys(d: dict) -> tuple[tuple[Ask, ...], tuple[Offer, ...], tuple[Pick, ...], tuple[Rest, ...]]:
-    """The four keys of a statement's object, each `()` when left out. Reads each entry alone;
+def parse_keys(d: dict) -> tuple[tuple[Ask, ...], tuple[Offer, ...], tuple[Pick, ...], tuple[Rest, ...],
+                                 tuple[From, ...]]:
+    """The five keys of a statement's object, each `()` when left out. Reads each entry alone;
     `check_statement` checks them against each other and the rest of the statement."""
     asks: list[Ask] = []
     for e in _list(d.get("asks"), "asks") or []:
@@ -185,7 +198,13 @@ def parse_keys(d: dict) -> tuple[tuple[Ask, ...], tuple[Offer, ...], tuple[Pick,
         if len(parts) != 2:
             raise ChangeError("each rested_on is <question id>|<research note id>")
         rested.append(Rest(_id(parts[0], "rested_on"), _id(parts[1], "rested_on")))
-    return tuple(asks), tuple(options), tuple(picks), tuple(rested)
+    froms: list[From] = []
+    for e in _list(d.get("asked_from"), "asked_from") or []:
+        parts = e.split("|")
+        if len(parts) != 2:
+            raise ChangeError("each asked_from is <question id>|<raised id>")
+        froms.append(From(_id(parts[0], "asked_from"), _id(parts[1], "asked_from")))
+    return tuple(asks), tuple(options), tuple(picks), tuple(rested), tuple(froms)
 
 
 def _check_new_id(kind: str, item_id: str, copy: str) -> None:
@@ -237,6 +256,13 @@ def check_statement(st) -> None:
             raise ChangeError(f"part {p.part} is made for two picks")
         picked.add(p.question)
         parts_used.add(p.part)
+    from_of: set[str] = set()
+    for f in st.asked_from:
+        if f.question not in asked:
+            raise ChangeError(f"asked_from names question {f.question}, which this change does not ask")
+        if f.question in from_of:
+            raise ChangeError(f"question {f.question} is asked from two raises")
+        from_of.add(f.question)
     notes: dict[str, int] = {}
     for r in st.rested_on:
         pick = next((p for p in st.picks if p.question == r.question), None)
@@ -275,6 +301,8 @@ def require_kinds(st, kinds: Kinds) -> None:
           ("BECAME", "Pick", "Choice")]),
         (bool(st.rested_on), "rests a pick on notes", ["Question", "Option", "Pick", "ResearchNote"],
          [("RESTED_ON", "Pick", "ResearchNote")]),
+        (bool(st.asked_from), "asks from a helper's raise", ["Question", "Raised"],
+         [("ASKED_FROM", "Question", "Raised")]),
     ]
     for used, verb, kind_names, links in need:
         if not used:
@@ -322,6 +350,11 @@ def check_facts(st, facts, live: set[str]) -> None:
             continue  # a helper's note this copy refused is not a reason to hold a person's pick
         if kind_of.get(r.note) != "ResearchNote":
             raise ChangeError(f"{r.note} is not a research note here, so a pick cannot rest on it")
+    for f in st.asked_from:
+        if kind_of.get(f.raised) is None and f.raised in facts.refused_notes:
+            continue  # a helper's raise this copy refused is not a reason to hold a person's question
+        if kind_of.get(f.raised) != "Raised":
+            raise ChangeError(f"{f.raised} is not a raise here, so a question cannot be asked from it")
 
 
 # ---- what one change writes ------------------------------------------------------------------
@@ -363,6 +396,9 @@ def statements_for(st, person: str, at: str, kinds: Kinds,
         for r in sorted(r.note for r in st.rested_on if r.question == p.question):
             if notes is None or r in notes:
                 link("RESTED_ON", "Pick", pid, "ResearchNote", r)
+    for f in sorted(st.asked_from, key=lambda f: f.question):
+        if notes is None or f.raised in notes:
+            link("ASKED_FROM", "Question", f.question, "Raised", f.raised)
     return out
 
 

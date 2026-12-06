@@ -31,7 +31,7 @@ _BASE_KEYS = {"what", "person", "copy", "version", "idea", "sentence", "reason",
               "stays", "goes", "adds"}
 # keys a statement may also carry; each is written only when it holds something
 _OPTIONAL_KEYS = {"idea_title", "product", "part_notes", "drop_reasons", "needs",
-                  "based_on", "asks", "options", "picks", "rested_on"}
+                  "based_on", "asks", "options", "picks", "rested_on", "asked_from"}
 _SUFFIX = re.compile(r"[a-z0-9]+")
 
 
@@ -94,6 +94,7 @@ class Statement:
     options: tuple = ()
     picks: tuple = ()
     rested_on: tuple = ()
+    asked_from: tuple = ()  # `questions.From`: the helper's raise a question was asked from
 
 
 def _dict(st: Statement) -> dict:
@@ -119,12 +120,13 @@ def _dict(st: Statement) -> dict:
 
 
 def _question_keys(st: Statement, d: dict) -> None:
-    """Put the four question keys in `d`, each only when it holds something."""
+    """Put the five question keys in `d`, each only when it holds something."""
     from . import questions
     for key, entries, text in (("asks", st.asks, questions.ask_text),
                                ("options", st.options, questions.offer_text),
                                ("picks", st.picks, questions.pick_text),
-                               ("rested_on", st.rested_on, questions.rest_text)):
+                               ("rested_on", st.rested_on, questions.rest_text),
+                               ("asked_from", st.asked_from, questions.from_text)):
         if entries:
             d[key] = sorted(text(e) for e in entries)
 
@@ -133,14 +135,14 @@ def build_statement(person: str, copy: str, version: str, idea: str, sentence: s
                     reason: str, replaces: str = "", stays=(), goes=(), adds=(),
                     idea_title: str | None = None, product: str | None = None,
                     part_notes=(), drop_reasons=(), needs=(), based_on=(), asks=(), options=(),
-                    picks=(), rested_on=()) -> str:
+                    picks=(), rested_on=(), asked_from=()) -> str:
     """The canonical text of a change of mind. `adds` is a list of `(id, parent, title)`,
     `part_notes` a list of `(part id, text)` and `drop_reasons` a list of `(part id, reason,
     words)`, `needs` a list of `(part id, part id it needs)`. `stays`, `goes`, `part_notes`,
     `drop_reasons`, `needs` and `based_on` (a list of ResearchNote ids) are written sorted. `asks` is
     a list of `(question id, part id or "", title)`, `options` of `(option id, question id, title)`,
     `picks` of `(question id, option id, new part id, "evidence" or "best call")` and `rested_on` of
-    `(question id, note id)` (`questions.py`), written sorted. Raises
+    `(question id, note id)` and `asked_from` of `(question id, raised id)` (`questions.py`), written sorted. Raises
     `ChangeError` if the arguments are not a well-formed statement."""
     for kind, parts in (("part note", [n[0] for n in part_notes]),
                         ("drop reason", [r[0] for r in drop_reasons]),
@@ -155,16 +157,17 @@ def build_statement(person: str, copy: str, version: str, idea: str, sentence: s
                    tuple(stays), tuple(goes), tuple(NewChoice(*a) for a in adds), product,
                    tuple(PartNote(*n) for n in part_notes),
                    tuple(DropReason(*r) for r in drop_reasons), tuple(Need(*n) for n in needs),
-                   tuple(based_on), *_question_entries(asks, options, picks, rested_on))
+                   tuple(based_on), *_question_entries(asks, options, picks, rested_on, asked_from))
     text = passkeys.canonical_statement(_dict(st)).decode("utf-8")
     parse_statement(text)  # never build a text that no copy would read
     return text
 
 
-def _question_entries(asks, options, picks, rested_on) -> tuple:
+def _question_entries(asks, options, picks, rested_on, asked_from=()) -> tuple:
     from . import questions
     return (tuple(questions.Ask(*a) for a in asks), tuple(questions.Offer(*o) for o in options),
-            tuple(questions.Pick(*p) for p in picks), tuple(questions.Rest(*r) for r in rested_on))
+            tuple(questions.Pick(*p) for p in picks), tuple(questions.Rest(*r) for r in rested_on),
+            tuple(questions.From(*f) for f in asked_from))
 
 
 def _text(value, what: str, limit: bool = True) -> str:
@@ -215,7 +218,7 @@ def parse_statement(text) -> Statement:
     if d.keys() - _OPTIONAL_KEYS != _BASE_KEYS:
         raise ChangeError("a change needs exactly: " + ", ".join(sorted(_BASE_KEYS))
                           + " (and idea_title for an idea's first version; product, part_notes, "
-                          "drop_reasons, needs, based_on, asks, options, picks and rested_on when given)")
+                          "drop_reasons, needs, based_on, asks, options, picks, rested_on and asked_from when given)")
     person, copy = _text(d["person"], "person"), _text(d["copy"], "copy")
     if not HELPER_NAME.fullmatch(person):
         raise ChangeError("the person's name is not a valid name")
@@ -503,7 +506,7 @@ def ids_named(st: Statement) -> list[str]:
            *(a.parent for a in st.adds), *(p for n in st.needs for p in (n.part, n.needs)), *st.based_on]
     if st.replaces:
         out.append(st.replaces)
-    if st.asks or st.options or st.picks or st.rested_on:
+    if st.asks or st.options or st.picks or st.rested_on or st.asked_from:
         from . import questions
         out.extend(questions.ids_named(st))
     return list(dict.fromkeys(out))
