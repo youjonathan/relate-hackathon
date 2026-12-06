@@ -1,7 +1,8 @@
 // "One thing at a time" (docs/talk.md), a block any screen can mount with App.talkNext(el): at the top of Talk the
-// shared agent says what happened, the one call that is the team's with its options and the notes for and against each,
+// shared agent says what happened since the person last looked ("Since you last looked": at most four lines, or a few
+// sentences when there are more, each line's demo check, "and N more" and "Seen"), the one call that is the team's with its options and the notes for and against each,
 // the option it would pick and why, and how many more things wait. It reads GET /api/talk/next every 5 s while el is on
-// the page and writes only POST /api/talk/next/dismiss ("Not now"). It never picks: a person picks on the question's
+// the page and writes only POST /api/talk/next/dismiss ("Not now") and POST /api/talk/next/seen ("Seen"). It never picks: a person picks on the question's
 // own page ("Open the question"). With no item it shows nothing at all. Every text from the server is set as text, never
 // as markup. One block is mounted at a time: a screen that redraws its container calls App.talkNext again with the new
 // element and the block carries on in it. A classic script that registers with window.App.
@@ -14,6 +15,8 @@
   var EVERY_MS = 5000;
   var WAITING = 'All-Nighter is reading the notes…';
   var NOT_NOW_FAILED = 'It could not be set aside. Try again.';
+  var SEEN_FAILED = 'It could not be marked as seen. Try again.';
+  var WRITING = 'All-Nighter is writing it up…';
   var ISO = /\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z/g;
 
   var S = null;           // { el, ans, busy, err, mine } while a block is mounted
@@ -54,11 +57,45 @@
     return '<div class="tn-more t3">' + esc(more === 1 ? '1 more thing waits.' : more + ' more things wait.') + '</div>';
   }
 
+  function checkHtml(c) { return c ? '<div class="tn-chk t3">' + esc(clock(c)) + '</div>' : ''; }
+  function newsLinesHtml(lines) {
+    return lines.map(function (l) {
+      return '<div class="tn-nl"><div class="tn-nt">' + esc(clock(l.line)) + '</div>' + checkHtml(l.check) + '</div>';
+    }).join('');
+  }
+  function newsSentencesHtml(sentences) {
+    return sentences.map(function (s) {
+      var marks = (s.lines || []).map(function (l, i) {
+        return '<span class="tn-m" title="' + esc(clock(l.line + (l.check ? ' ' + l.check : ''))) + '">' + (i + 1) + '</span>';
+      }).join('');
+      var checks = (s.lines || []).map(function (l) { return checkHtml(l.check); }).join('');
+      return '<div class="tn-nl"><div class="tn-nt">' + esc(clock(s.text)) + marks + '</div>' + checks + '</div>';
+    }).join('');
+  }
+  function newsHtml(n) {
+    if (!n || !n.lines || !n.lines.length) return '';
+    var sum = n.summary, ready = sum && sum.state === 'ready' && sum.sentences && sum.sentences.length;
+    var h = '<div class="tn-news"><div class="tn-lab t3">Since you last looked</div>';
+    if (ready) h += newsSentencesHtml(sum.sentences);
+    else {
+      h += newsLinesHtml(n.lines);
+      if (n.more) h += '<div class="tn-more t3">' + esc('and ' + n.more + ' more') + '</div>';
+      if (sum && sum.state === 'working') h += '<div class="tn-wait t3">' + esc(WRITING) + '</div>';
+      else if (sum && sum.state === 'failed') h += '<div class="tn-fail">' + esc(sum.reason || '') + '</div>';
+    }
+    h += '<div class="tn-acts"><span class="btn sm ghost' + (S.busy ? ' off' : '') + '" data-tn="seen">Seen</span></div>';
+    if (S.seenErr) h += '<div class="tn-fail">' + esc(S.seenErr) + '</div>';
+    return h + '</div>';
+  }
+
   function html() {
     var a = S && S.ans;
-    if (!a || !a.item) return '';
+    if (!a) return '';
+    var news = newsHtml(a.news);
+    if (!a.item && !news) return '';
+    var h = '<div class="tn">' + news;
+    if (!a.item) return h + '</div>';
     var it = a.item, q = it.question || null;
-    var h = '<div class="tn">';
     if (a.happened) h += '<div class="tn-said t2">' + esc(clock(a.happened)) + '</div>';
     h += '<div class="tn-call">The team’s call: ' + esc(q ? q.title : it.title) + '</div>';
     if (!q && it.why) h += '<div class="tn-why t2">' + esc(it.why) + '</div>';
@@ -108,9 +145,27 @@
     });
     draw();
   }
+  function seen() {
+    var mine = S;
+    if (!S || S.busy) return;
+    S.busy = true; S.seenErr = null;
+    App.post('/api/talk/next/seen', {}).then(function (r) {
+      if (S !== mine) return;
+      mine.busy = false;
+      if (r.status === 200 && r.body && r.body.ok !== false) mine.ans = r.body;
+      else mine.seenErr = (r.body && r.body.reason) || SEEN_FAILED;
+      draw();
+    }, function () {
+      if (S !== mine) return;
+      mine.busy = false; mine.seenErr = SEEN_FAILED; draw();
+    });
+    draw();
+  }
   function onClick(e) {
-    var t = e && e.target && e.target.closest ? e.target.closest('[data-tn="dismiss"]') : null;
-    if (t && S) dismiss(t.getAttribute('data-item'));
+    var c = e && e.target && e.target.closest ? e.target.closest('[data-tn]') : null;
+    if (!c || !S) return;
+    if (c.getAttribute('data-tn') === 'dismiss') dismiss(c.getAttribute('data-item'));
+    else if (c.getAttribute('data-tn') === 'seen') seen();
   }
 
   // Draws the block into el and keeps it fresh while el is on the page.

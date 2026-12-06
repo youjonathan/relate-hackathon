@@ -183,3 +183,78 @@ def test_the_style_uses_only_the_looks_variables_and_the_script_never_says_signe
     selectors = re.findall(r"^([^{}\n]+)\{", css, re.M)
     assert all(re.match(r"^(\.tn[-\w]*|\.tn-acts \.off)", s.strip()) or s.strip().startswith("/*") for s in selectors), selectors
     assert "signed" not in (APP / "talk-next.js").read_text(encoding="utf-8").lower()
+
+
+# ---- "Since you last looked" ---------------------------------------------------------------------
+
+def nline(id_, line, at="2026-12-06T11:05:00Z", check=""):
+    return {"id": id_, "line": line, "at": at, "check": check}
+
+
+def news(lines, summary=None, more=0, looked_at=""):
+    return {"lines": lines, "summary": summary, "more": more, "looked_at": looked_at}
+
+
+NEWS = news([nline("change:v2", "Priya made a change at 2026-12-06T11:02:00Z: “Drop Google sign-in”", "2026-12-06T11:02:00Z"),
+             nline("claim:w1", "priya-claude-2 started “Text sign-up” at 2026-12-06T11:05:00Z",
+                   check="Its demo step worked at 2026-12-06T11:20:00Z.")])
+
+
+def test_since_you_last_looked_shows_each_line_with_its_check_above_the_decision_and_a_seen_button():
+    html = block(go(nxt(news=NEWS)))
+    said = text(html)
+    assert said.startswith("Since you last looked Priya made a change at 11:02: “Drop Google sign-in” "
+                           "priya-claude-2 started “Text sign-up” at 11:05 Its demo step worked at 11:20. Seen Maya asked the team")
+    assert html.index("Since you last looked") < html.index("The team’s call") and ">Seen<" in html
+    assert 'data-tn="seen"' in html and "and " not in said.split("Seen")[0].split("11:20.")[1]
+
+
+def test_more_than_four_shows_and_n_more_and_a_working_summary_says_so():
+    lines = [nline(f"claim:w{i}", f"priya-claude-2 started “Work {i}” at 2026-12-06T11:0{i}:00Z") for i in range(5, 9)]
+    html = block(go(nxt(news=news(lines, {"state": "working"}, more=3))))
+    assert "and 3 more" in text(html) and "All-Nighter is writing it up…" in text(html) and "Work 8" in text(html)
+    failed = block(go(nxt(news=news(lines, {"state": "failed", "reason": "Anthropic is busy. Try again in a minute."}, more=3))))
+    assert "and 3 more" in text(failed) and 'class="tn-fail">Anthropic is busy. Try again in a minute.<' in failed
+
+
+def test_a_ready_summary_shows_its_sentences_with_marks_and_the_checks_of_the_lines_it_cites_and_not_the_lines():
+    summary = {"state": "ready", "reason": "", "sentences": [
+        {"text": "Priya started Text sign-up at 2026-12-06T11:05:00Z and its demo step worked.", "rests": ["claim:w1"],
+         "lines": [{"line": "priya-claude-2 started “Text sign-up” at 2026-12-06T11:05:00Z", "check": "Its demo step worked at 2026-12-06T11:20:00Z."}]},
+        {"text": "Maya asked for the calendar.", "rests": ["message:m1"], "lines": [{"line": "Maya sent a message", "check": ""}]}]}
+    lines = [nline(f"claim:w{i}", f"line {i}") for i in range(4)]
+    html = block(go(nxt(news=news(lines, summary, more=6))))
+    said = text(html)
+    assert said.startswith("Since you last looked Priya started Text sign-up at 11:05 and its demo step worked. 1 Its demo step worked at 11:20. Maya asked for the calendar. 1 Seen")
+    assert "line 1" not in said and "more" not in said.split("Seen")[0]
+    assert 'title="priya-claude-2 started “Text sign-up” at 11:05 Its demo step worked at 11:20."' in html
+
+
+def test_with_no_news_nothing_of_this_part_shows_and_news_alone_shows_when_no_decision_waits():
+    assert "Since you last looked" not in block(go(nxt(news=news([]))))
+    assert "Since you last looked" not in block(go(nxt()))
+    alone = block(go(nxt(item=None, more=0, happened="", suggestion={"state": "none"}, news=NEWS)))
+    assert text(alone).startswith("Since you last looked Priya made a change") and "team’s call" not in alone and ">Seen<" in alone
+
+
+def test_seen_posts_to_seen_and_the_answer_replaces_the_block():
+    after = nxt(news=news([]))
+    out = go(nxt(news=NEWS), steps=[{"click": {"attrs": {"data-tn": "seen"}}}], extra={"/api/talk/next/seen": after})
+    assert [(p["path"], json.loads(p["body"])) for p in out["posted"]] == [("/api/talk/next/seen", {})]
+    assert "Since you last looked" not in block(out) and "The team’s call" in block(out)
+
+
+def test_a_refused_seen_says_so_and_keeps_the_news():
+    refused = {"$status": 500, "$body": {"ok": False, "reason": "what you saw could not be kept (Disk full)"}}
+    out = go(nxt(news=NEWS), steps=[{"click": {"attrs": {"data-tn": "seen"}}}], extra={"/api/talk/next/seen": refused})
+    assert "Priya made a change" in block(out) and "what you saw could not be kept (Disk full)" in text(block(out))
+
+
+def test_every_news_text_is_escaped():
+    bad = "<img src=x onerror=alert(1)>"
+    summary = {"state": "ready", "reason": "", "sentences": [{"text": bad, "rests": ["a"], "lines": [{"line": bad + '" onmouseover="x', "check": bad}]}]}
+    html = block(go(nxt(news=news([nline("a", bad, check=bad)], summary, more=5))))
+    plain = block(go(nxt(news=news([nline("a", bad, check=bad)]))))
+    for h in (html, plain):
+        assert "<img" not in h and h.count("&lt;img src=x onerror=alert(1)&gt;") >= 2
+    assert 'onmouseover="x' not in html.replace("&quot;", "")
