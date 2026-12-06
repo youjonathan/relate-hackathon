@@ -570,9 +570,13 @@ def test_answers_for_gives_the_latest_answer_to_each_of_an_agents_asks(world):
     got = read(laptop, lambda c: rights.answers_for(c, AGENT))
     assert [(a["ask"], a["answer"], a["words"]) for a in got] == [
         (ASK1, "no", "changed my mind"), (ASK2, "always", "ok")]
-    assert set(got[0]) == {"ask", "action", "match", "answer", "words", "at"}
+    assert set(got[0]) == {"ask", "action", "match", "answer", "words", "at", "team"}
+    assert [a["team"] for a in got] == [False, True]
     assert [(a["action"], a["match"]) for a in got] == [("publish", "git-push")] * 2
-    assert read(laptop, lambda c: rights.answers_for(c, "agent-laptop-ffffffffffffffff")) == []
+    # another session gets the team's always, and neither the once nor the no
+    other = read(laptop, lambda c: rights.answers_for(c, "agent-laptop-ffffffffffffffff"))
+    assert [(a["ask"], a["answer"], a["team"], a["action"], a["match"]) for a in other] == [
+        (ASK2, "always", True, "publish", "git-push")]
 
 
 def test_the_reads_on_a_copy_whose_kinds_lack_them_give_the_starter_and_nothing(tmp_path):
@@ -615,7 +619,8 @@ def test_the_rights_op_gives_the_signed_rights_and_the_agents_answers(world, ups
     assert got["ok"] is True and got["rights"]["source"] == "signed" and got["rights"]["id"] == R1
     assert got["rights"]["lines"]["voice"]["who"] == "ai"
     assert [(a["ask"], a["answer"], a["words"]) for a in got["answers"]] == [(ASK1, "always", "go on")]
-    assert up.call({"op": "rights", "agent": "agent-laptop-ffffffffffffffff"})["answers"] == []
+    other = up.call({"op": "rights", "agent": "agent-laptop-ffffffffffffffff"})["answers"]
+    assert [(a["ask"], a["team"]) for a in other] == [(ASK1, True)]  # the team's always reaches another session
     assert up.stop() == 0
 
 
@@ -664,3 +669,20 @@ def test_a_saved_session_describes_both_statements_instead_of_raising():
                            "credential": "c"}}
     assert session.describe(plain(rights_text())) == f"{MAYA} signs the team's rights"
     assert session.describe(plain(answer_text(answer="no"))) == f"{MAYA} answers ask {ASK1} (no)"
+
+
+def test_once_and_no_stay_with_the_asking_agent_and_an_ended_always_does_not_reach_others(world):
+    laptop = with_ask(world)
+    add_ask(laptop, ASK2, what="git push origin dev")
+    other = "agent-laptop-ffffffffffffffff"
+    assert sign(world, laptop, answer_text(A1, ask=ASK1, answer="once")).outcome == "accepted"
+    assert sign(world, laptop, answer_text(A2, ask=ASK2, answer="no")).outcome == "accepted"
+    assert read(laptop, lambda c: rights.answers_for(c, other)) == []
+    assert [a["answer"] for a in read(laptop, lambda c: rights.answers_for(c, AGENT))] == ["once", "no"]
+    assert sign(world, laptop, answer_text(A3, ask=ASK1, answer="always", replaces=A1)).outcome == "accepted"
+    assert [(a["ask"], a["team"]) for a in read(laptop, lambda c: rights.answers_for(c, other))] == [(ASK1, True)]
+    ended = answer_text("askanswer-laptop-a4", ask=ASK1, answer="no", replaces=A3)
+    assert sign(world, laptop, ended).outcome == "accepted"  # a later no ends the always
+    assert read(laptop, lambda c: rights.answers_for(c, other)) == []
+    mine = read(laptop, lambda c: rights.answers_for(c, AGENT))
+    assert [(a["ask"], a["answer"], a["team"]) for a in mine] == [(ASK1, "no", False), (ASK2, "no", False)]
