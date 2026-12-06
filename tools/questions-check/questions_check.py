@@ -516,6 +516,13 @@ def main():
             time.sleep(3)
             ht, after_hj = helpers_screen("after both helpers stepped past the pick and the later change", "helpers-heard.png",
                                           lambda t: "0 of 2 AI helpers have heard it" not in t)
+            if "0 of 2 AI helpers have heard it" in ht:   # stale, or wrong? a reload tells the two apart
+                page.reload()
+                time.sleep(4)
+                rt = " ".join(page.inner_text("body").split())
+                say("note: after a reload of the page the AI helpers screen says: %s" % rt[rt.find("AI helpers Mine"):][:500])
+                page.screenshot(path=str(out / "helpers-heard-after-reload.png"))
+                check("0 of 2 AI helpers have heard it" not in rt, "6: after a reload the AI helpers screen counts the helpers that heard (the first look was stale)")
             rows = screen_rows(ht)
             newest = api("/api/changes")[1]["changes"][0]["id"]
             check("2 of 2 have heard " + newest in after_hj.get("coverage", "") and all(x["heard"][0]["heard"] for x in after_hj["helpers"]),
