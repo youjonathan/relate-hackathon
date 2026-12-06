@@ -181,13 +181,23 @@
   // an Agent with no program keeps the usual waiting.
   function noHooks(tool, listed) { return !!listed || (tool != null && tool !== '' && HOOKED_PROGRAMS.indexOf(tool) < 0); }
   function appName() { return displayName() || 'This app'; }
-  function noHooksLine(tool) { return appName() + ' has no hooks for ' + programName(tool) + ', so it cannot hear.'; }
-  function noHooksLead(tools) {   // "1 cannot hear: All-Nighter has no hooks for OpenCode." for the programs of the helpers with no hooks
+  // a listed helper whose program has hooks cannot hear because it is listed, not because of its program
+  function listedOnly(tool, listed) { return !!listed && !(tool != null && tool !== '' && HOOKED_PROGRAMS.indexOf(tool) < 0); }
+  function noHooksLine(tool, listed) {
+    if (listedOnly(tool, listed)) return 'It is listed, so ' + appName() + ' cannot tell it about changes.';
+    return appName() + ' has no hooks for ' + programName(tool) + ', so it cannot hear.';
+  }
+  function noHooksLead(tools, listed) {   // "1 cannot hear: All-Nighter has no hooks for OpenCode." for the programs of the helpers with no hooks; `listed` (optional) is a list of flags, one for each tool
     if (!tools.length) return '';
-    var seen = [];
-    tools.forEach(function (t) { var n = programName(t); if (seen.indexOf(n) < 0) seen.push(n); });
-    var list = seen.length === 1 ? seen[0] : seen.slice(0, -1).join(', ') + ' or ' + seen[seen.length - 1];
-    return tools.length + ' cannot hear: ' + appName() + ' has no hooks for ' + list + '.';
+    var seen = [], onlyListed = 0;
+    tools.forEach(function (t, i) {
+      if (listedOnly(t, listed && listed[i])) { onlyListed++; return; }
+      var n = programName(t); if (seen.indexOf(n) < 0) seen.push(n);
+    });
+    var parts = [];
+    if (seen.length) parts.push(appName() + ' has no hooks for ' + (seen.length === 1 ? seen[0] : seen.slice(0, -1).join(', ') + ' or ' + seen[seen.length - 1]));
+    if (onlyListed) parts.push((seen.length ? 'it' : appName()) + ' cannot tell ' + (onlyListed === 1 ? '1 listed helper' : onlyListed + ' listed helpers') + ' about changes');
+    return tools.length + ' cannot hear: ' + parts.join(', and ') + '.';
   }
   function notHeardWords(rows) {   // "1 has not heard yet." for the helpers that wait (not those that cannot hear); '' when none
     var n = rows.filter(function (r) { return r.kind === 'soon' || r.kind === 'late'; }).length;
@@ -198,6 +208,11 @@
   function toolOf(id) {
     var list = helperList();
     for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i].tool;
+    return null;
+  }
+  function listedOf(id) {
+    var list = helperList();
+    for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i].listed_by || null;
     return null;
   }
   function cannotHearId(id) {
@@ -226,7 +241,7 @@
         kind = 'soon'; line = 'Not heard yet'; wait = elapsed;
       }
       views[p.helper] = kind === 'nohooks' ? { kind: 'soon', line: 'Cannot hear' } : { kind: kind, line: line };   // the Graph draws it as one that has not heard
-      rows.push({ helper: p.helper, path: p, kind: kind, wait: wait, line: line, tool: toolOf(p.helper) });
+      rows.push({ helper: p.helper, path: p, kind: kind, wait: wait, line: line, tool: toolOf(p.helper), listed_by: listedOf(p.helper) });
     });
     return { views: views, rows: rows, elapsed: elapsed, lateAfterS: LATE_AFTER_S };
   }
@@ -748,7 +763,7 @@
     var r = resolveRoute();
     var def = screens[r.name];
     var ctx = makeCtx(r);
-    if (window.Sky) guard('sky', function () { window.Sky.update(ctx); });   // the little things: a shooting star when the last helper hears
+    if (window.Sky) guard('sky', function () { window.Sky.update(ctx, cannotHearId); });   // the little things: a shooting star when the last helper hears
     if (current.name !== r.name) enter(r.name, ctx);
     setHtml(els.sb, sidebarHtml(ctx, def ? def.nav : ''));
     if (window.App && window.App.queue) guard('queue', function () { window.App.queue.draw(els.qp, ctx); });

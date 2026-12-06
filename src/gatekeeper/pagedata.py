@@ -91,7 +91,8 @@ def clean_said(line) -> str | None:
 
 def cannot_hear(tool, listed=False) -> bool:
     """A helper that cannot hear: its program has no hooks (not in `hooks.PROGRAMS`) or a person listed it
-    (`docs/listed-helpers.md`). A helper with no program keeps the usual waiting."""
+    (`docs/listed-helpers.md`). A helper with no program keeps the usual waiting. A caller counts it only when the
+    helper has not heard: a helper with a Heard record for the version has heard, whatever its program."""
     return bool(listed) or (bool(tool) and tool not in hooks.PROGRAMS)
 
 
@@ -691,7 +692,7 @@ class PageData:
             raise NotFound(f"no change with the id {version_id!r}") from None
         helpers = [self._helper_answer(a) for a in res["agents"]]
         said, overturned, listed = self._said_back(), self._overturned(), self._listed()
-        cannot = sum(1 for h in helpers if cannot_hear(h["tool"], h["id"] in listed))
+        cannot = sum(1 for h in helpers if not h.get("heard") and cannot_hear(h["tool"], h["id"] in listed))
         for h in helpers:
             h["said"], h["said_at"], h["said_id"] = said.get((h["id"], version_id), (None, None, None))
             h["said_overturned"] = overturned.get(h["said_id"])
@@ -831,7 +832,7 @@ class PageData:
         counts = ", ".join(
             f"{sum(1 for h in out if h['heard'][i]['heard'])} of {len(out)} have heard {v}"
             for i, v in enumerate(current))
-        cannot = sum(1 for h in out if cannot_hear(h["tool"], h["listed_by"] is not None))
+        cannot = sum(1 for h in out if not any(x["heard"] for x in h["heard"]) and cannot_hear(h["tool"], h["listed_by"] is not None))
         if cannot:
             counts += f"; {cannot_hear_words(cannot)}"
         return {"helpers": out,

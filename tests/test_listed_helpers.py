@@ -171,8 +171,9 @@ def test_a_name_any_agent_holds_is_refused(world):
     out = sign(world, laptop, listing())
     assert out.outcome == "invalid" and "a helper named maya-opencode is already here" in out.reason
     assert snap(laptop) == before
-    # a name a listing holds is taken too
-    assert world.laptop and True
+    # the refused listing left nothing behind: the copy holds the other Agent and none of the listing's
+    held = ids(laptop)[0]
+    assert "agent-laptop-0123456789abcdef" in held and AGENT not in held and WORK not in held
 
 
 def test_a_listed_name_is_taken_for_a_second_listing(world):
@@ -286,9 +287,6 @@ def test_hooked_programs_are_one_list_in_python_and_the_screens_copy_agrees():
     js = (ROOT / "src" / "gatekeeper" / "app" / "app.js").read_text(encoding="utf-8")
     mirrored = re.search(r"var HOOKED_PROGRAMS = \[([^\]]*)\]", js).group(1)
     assert tuple(re.findall(r"'([^']+)'", mirrored)) == hooks.PROGRAMS
-    answers_js = (ROOT / "web" / "answers" / "pagedata.js").read_text(encoding="utf-8")
-    web = re.search(r"var HOOK_PROGRAMS = \[([^\]]*)\]", answers_js).group(1)
-    assert tuple(re.findall(r"'([^']+)'", web)) == hooks.PROGRAMS
     answers_js = (ROOT / "web" / "answers" / "pagedata.js").read_text(encoding="utf-8")
     web = re.search(r"var HOOK_PROGRAMS = \[([^\]]*)\]", answers_js).group(1)
     assert tuple(re.findall(r"'([^']+)'", web)) == hooks.PROGRAMS
@@ -427,6 +425,37 @@ def test_cannot_hear_is_one_rule_listed_or_a_program_without_hooks():
     assert not pagedata.cannot_hear(None, False)
 
 
+def test_an_unlisted_helper_of_a_program_with_no_hooks_that_has_heard_counts_as_heard_everywhere(world):
+    """Only raw helper writes can make it (the hooks cover two programs): an Agent of tool aider with a Heard record."""
+    import relate
+    from gatekeeper import sorting, trycmd
+    laptop = with_idea(world)
+    ag, wk, hd, v1 = "agent-laptop-aider0000000001", "work-laptop-aider1", "heard-laptop-aider1", "version-laptop-v1"
+    steps = [("add_item", {"kind": "Agent", "item_id": ag, "fields": {"name": "aider-1", "tool": "aider"}}),
+             ("add_item", {"kind": "Work", "item_id": wk, "fields": {"title": "Matching"}}),
+             ("add_item", {"kind": "Heard", "item_id": hd, "fields": {}}),
+             ("add_link", {"link": "SERVES", "from_id": wk, "to_id": MATCHING}),
+             ("add_link", {"link": "TOOK", "from_id": ag, "to_id": wk}),
+             ("add_link", {"link": "OF", "from_id": hd, "to_id": v1}),
+             ("add_link", {"link": "HEARD", "from_id": ag, "to_id": hd})]
+    for action, body in steps:
+        assert laptop.submit(L, dict(body, action=action)).outcome == "accepted", (action, body)
+    laptop.close()
+    with PageData(world.laptop) as data:
+        change, helpers = data.change(v1), data.helpers()
+    row = next(h for h in change["helpers"] if h["id"] == ag)
+    assert row["heard"] and change["counts"]["cannot_hear"] == 0
+    assert "1 of 1 have heard" in change["coverage"] and "cannot hear" not in change["coverage"]
+    assert "cannot hear" not in helpers["coverage"] and "1 of 1 have heard" in helpers["coverage"]
+    conn = relate.connect(str(Path(world.laptop) / "graph"), read_only=True)
+    try:
+        text = "\n".join(trycmd.report(sorting.sort_version(conn, v1), [], trycmd._listed_ids(conn)))
+    finally:
+        conn.close()
+    assert "NOT HEARD" in text and "CANNOT HEAR" not in text and "cannot hear" not in text
+    assert "1 of 1 have heard" in text
+
+
 def test_the_screens_show_the_real_reads_listed_helper_under_its_laptop_and_in_mine(world, monkeypatch):
     laptop = listed(world)
     laptop.close()
@@ -452,7 +481,9 @@ def test_a_listed_helper_whose_program_has_hooks_still_cannot_hear(monkeypatch):
             h["listed_by"] = "Maya"
     out = hp.go(s)
     t = re.sub(r"\s+", " ", maya_row(out))
-    assert "Cannot hear" in t and "cannot hear" in t and "Waiting for its next step" not in out["screen"]
+    assert "Cannot hear" in t and "Waiting for its next step" not in out["screen"]
+    assert "It is listed, so All-Nighter cannot tell it about changes." in t and "has no hooks for" not in out["screen"]
+    assert "1 cannot hear: All-Nighter cannot tell 1 listed helper about changes." in hp.text(out["screen"])
     late = hp.go(dict(s, now="2026-11-28T13:02:00Z"))
     assert "pill attn" not in late["screen"]
 

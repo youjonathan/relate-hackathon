@@ -124,7 +124,7 @@
       var gone = sort.json.dropped.map(function (d) { return d.title; }).filter(Boolean);
       sub += gone.length ? ' dropped ' + listOf(gone) + '.' : ' drops no part.';
     } else sub += '.';
-    var bare = U.noHooksLead(rows.filter(noHooksRow).map(function (r) { return r.tool; })), waits = U.notHeardWords(rows);
+    var bare = U.noHooksLead(rows.filter(noHooksRow).map(function (r) { return r.tool; }), rows.filter(noHooksRow).map(function (r) { return r.listed_by; })), waits = U.notHeardWords(rows);
     if (rows.length) sub += ' ' + (heard === rows.length ? 'Every AI helper has heard it.' : heard + ' of ' + rows.length + ' AI helpers have heard it.') + (waits ? ' ' + waits : '') + (bare ? ' ' + bare : '');
     return '<div class="hp-lead"><div class="hp-q">' + (ver.sentence ? '“' + esc(ver.sentence) + '”' : '') + '</div><div class="hp-sub">' + esc(sub) + '</div></div>';
   }
@@ -140,7 +140,7 @@
       var by = U.personName(p.person), id = esc(p.id);
       var laptop = ctx.copies && p.laptop === ctx.copies.copy && ctx.thisLaptop ? ctx.thisLaptop : p.laptop;
       var line = 'Confirming records that ' + by + ' lists ' + p.name + ' (' + U.programName(p.program) + ') with the task \u201c' + p.task +
-        '\u201d under the part \u201c' + (p.part_title || p.part) + '\u201d, on the laptop ' + laptop + '. ' + U.noHooksLine(p.program) +
+        '\u201d under the part \u201c' + (p.part_title || p.part) + '\u201d, on the laptop ' + laptop + '. ' + U.noHooksLine(p.program, true) +
         ' Nothing is recorded until it is confirmed.';
       h += '<div class="hp-pr" data-hp-pending="' + id + '"><div class="hp-pt">Listing of ' + esc(p.name) + ' waiting for ' + esc(by) + '</div>' +
         '<div class="hp-ps">' + esc(line) + '</div>';
@@ -215,7 +215,7 @@
       var at = heardAtOf(ctx, h, row, s);
       line = !late && at && ms(at) != null ? 'Heard at ' + clockTime(at) + '.' : '';
     }
-    var told = bare ? U.noHooksLine(row.tool) : late ? (line ? 'Waiting for its next step. It will hear: “' + line + '”' : 'Waiting for its next step.') : line;
+    var told = bare ? U.noHooksLine(row.tool, row.listed_by) : late ? (line ? 'Waiting for its next step. It will hear: “' + line + '”' : 'Waiting for its next step.') : line;
     return '<div class="tr h6 hp-row' + (h.id === selectedId ? ' sel' : '') + '" data-go="#/helpers/' +
       encodeURIComponent(h.id) + '"><span class="nm">' + U.avatar(U.helperLetter(h)) +
       '<span class="hp-name" title="' + esc(h.name) + '">' + esc(h.name) + '</span>' +
@@ -273,7 +273,7 @@
       (row ? pillOf(row) + secsHtml(row, ticks) : '<span class="t3">—</span>') + '</span></div>';
     var bare = noHooksRow(row), wait = notHeard(row);
     if (bare) {
-      out += '<div class="s12 t2 hp-text" style="margin-top:12px">' + esc(U.noHooksLine(row.tool)) + '</div>';
+      out += '<div class="s12 t2 hp-text" style="margin-top:12px">' + esc(U.noHooksLine(row.tool, row.listed_by)) + '</div>';
     } else if (wait) {
       var text = '';
       if (h.last_seen) text += 'No step since ' + clockTime(h.last_seen) + '. ';

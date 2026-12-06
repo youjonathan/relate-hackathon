@@ -472,7 +472,7 @@
     }
     var helpers = res.agents.map(helperAnswer);
     var said = saidBack(ctx), over = overturned(ctx), listedIds = listedBy(ctx);
-    var cannot = helpers.filter(function (h) { return cannotHear(h.tool, listedIds.has(h.id)); }).length;
+    var cannot = helpers.filter(function (h) { return !h.heard && cannotHear(h.tool, listedIds.has(h.id)); }).length;
     helpers.forEach(function (h) {
       var s = saidOf(said, h.id, versionId);
       h.said = s[0];
@@ -734,7 +734,7 @@
     var counts = current.map(function (v, i) {
       return out.filter(function (h) { return h.heard[i].heard; }).length + ' of ' + out.length + ' have heard ' + v;
     }).join(', ');
-    var cannotN = out.filter(function (h) { return cannotHear(h.tool, h.listed_by !== null); }).length;
+    var cannotN = out.filter(function (h) { return !h.heard.some(function (x) { return x.heard; }) && cannotHear(h.tool, h.listed_by !== null); }).length;
     if (cannotN) counts += '; ' + cannotN + ' cannot hear';
     return {
       helpers: out,

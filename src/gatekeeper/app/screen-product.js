@@ -257,7 +257,7 @@
     var n = heardCount(ctx, ver, rows);
     if (!n.total) return h;
     if (n.heard === n.total) return h + '<div style="display:flex">' + U.pill('go', 'Every AI helper has heard') + '</div>';
-    var bare = U.noHooksLead(rows.filter(function (r) { return r.kind === 'nohooks'; }).map(function (r) { return r.tool; }));
+    var bare = U.noHooksLead(rows.filter(function (r) { return r.kind === 'nohooks'; }).map(function (r) { return r.tool; }), rows.filter(function (r) { return r.kind === 'nohooks'; }).map(function (r) { return r.listed_by; }));
     var waits = U.notHeardWords(rows);
     h += '<div class="s12 t2 pr-pre">' + n.heard + ' of ' + n.total + ' AI helpers have heard the last change.' +
       (waits ? ' ' + esc(waits) : '') + (bare ? ' ' + esc(bare) : '') + '</div>';

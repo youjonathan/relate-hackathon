@@ -166,7 +166,7 @@
     h += chainHtml(ctx, ver, row, graph);
     var bare = row.kind === 'nohooks', notHeard = row.kind === 'late' || row.kind === 'soon';
     if (bare) {
-      h += '<div class="gapv"></div><div class="s12 t2" style="margin-top:4px">' + esc(U.noHooksLine(row.tool)) + '</div>';
+      h += '<div class="gapv"></div><div class="s12 t2" style="margin-top:4px">' + esc(U.noHooksLine(row.tool, row.listed_by)) + '</div>';
     }
     if (notHeard) {
       h += '<div class="gapv"></div>';

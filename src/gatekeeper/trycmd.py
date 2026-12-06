@@ -19,7 +19,7 @@ from pathlib import Path
 
 import relate
 
-from . import demostate, eventstate, researchstate, saidback, session, sorting
+from . import demostate, eventstate, hooks, researchstate, saidback, session, sorting
 from .name import DISPLAY_NAME
 from .pagedata import LISTED, cannot_hear, load_kinds_file
 from .sorting import short
@@ -218,7 +218,10 @@ def report(res: dict, said: list[dict] | None = None, listed=frozenset()) -> lis
     if bare:   # a helper whose program has no hooks (or that a person listed) never hears: it is not waiting
         out += ["", f"CANNOT HEAR {label}: {len(bare)} of {len(agents)} helpers"]
         for a in bare:
-            out.append(f"  {a['name']}: {DISPLAY_NAME} has no hooks for {PROGRAM_NAMES.get(a['tool'], a['tool'])}, so it cannot hear.")
+            if a["tool"] in hooks.PROGRAMS:   # listed, but its program has hooks: the listing is why it cannot hear
+                out.append(f"  {a['name']}: It is listed, so {DISPLAY_NAME} cannot tell it about changes.")
+            else:
+                out.append(f"  {a['name']}: {DISPLAY_NAME} has no hooks for {PROGRAM_NAMES.get(a['tool'], a['tool'])}, so it cannot hear.")
     gaps = [(a, _seconds_after(v.get("at"), a["heard_at"])) for a in agents if a["heard"]]
     slow = [(a, g) for a, g in gaps if g is not None and g >= LATE_SECONDS]
     out += ["", f"HEARD LATE {label}: {len(slow)} of {len(agents)} helpers"]

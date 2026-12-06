@@ -128,7 +128,7 @@
     if (!h.heard && U.noHooks(who.tool, who.listed_by)) {   // no hooks: it never hears, so no waiting and no "will hear"
       return '<div class="tr g5 unheard">' + name + taskCell + '<span>' + U.noHooksPill() + '</span>' +
         '<span class="secs"></span><span class="t3">' + U.ico(U.ICON.chevron) + '</span></div>' +
-        '<div class="open"><span>' + esc(U.noHooksLine(who.tool)) + '</span><div class="acts"><span class="btn sm ghost" data-go="#/helpers/' +
+        '<div class="open"><span>' + esc(U.noHooksLine(who.tool, who.listed_by)) + '</span><div class="acts"><span class="btn sm ghost" data-go="#/helpers/' +
         encodeURIComponent(h.id) + '">Open ' + esc(h.name) + '<kbd>↵</kbd></span></div></div>';
     }
     if (!h.heard) {

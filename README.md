@@ -55,7 +55,7 @@ Needs `curl`, and either `uv` or a Python from 3.11 to 3.13. No sudo.
 ./try
 ```
 
-`./setup` makes a `.venv` folder and a `.tools/` folder inside the clone, installs the pinned Python packages and downloads the `relate` 1.3.0 program, checking it against the release's `SHA256SUMS`. Machines it was run on and the steps: [docs/install.md](docs/install.md). `./try` prints the report of what Maya's signed change means for each helper: its first section is `STOP: 2 of 5 helpers`, and its coverage line reads `5 of 5 helpers with work sorted; 5 of 5 have heard version 2`, after which the DEMO section (see "Can we demo right now?") follows. More under "Try it".
+`./setup` makes a `.venv` folder and a `.tools/` folder inside the clone, installs the pinned Python packages and downloads the `relate` 1.3.0 program, checking it against the release's `SHA256SUMS`. Machines it was run on and the steps: [docs/install.md](docs/install.md). `./try` prints the report of what Maya's signed change means for each helper: its first section is `STOP: 2 of 5 helpers`, and its coverage line reads `5 of 5 helpers with work sorted; 4 of 5 have heard version 2; 1 cannot hear`, after which the DEMO section (see "Can we demo right now?") follows. More under "Try it".
 
 ### The desktop app (optional)
 
