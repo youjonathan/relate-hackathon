@@ -252,10 +252,13 @@
   function settledLine(q) {   // "Picked ‘A’; rested on ‘note’" or "...; best call"
     var p = q.pick;
     if (!p) return '';
-    var how = p.rested === 'evidence'
-      ? 'rested on ' + joinNames((p.rested_on || []).map(function (n) { return quoted(n.title); }))
-      : 'best call';
-    return 'Picked ' + quoted(p.option_title) + '; ' + how;
+    var how = p.rested === 'best call' ? 'best call'
+      : p.rested === 'evidence'
+        ? ((p.rested_on || []).length
+          ? 'rested on ' + joinNames(p.rested_on.map(function (n) { return quoted(n.title); }))
+          : 'rested on notes this laptop does not hold')
+        : '';
+    return 'Picked ' + quoted(p.option_title) + (how ? '; ' + how : '');
   }
   function setAside(q) {
     return (q.options || []).filter(function (op) { return op.state === 'set aside'; })

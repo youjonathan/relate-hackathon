@@ -131,7 +131,9 @@
       h += '<div class="qu-det"><span class="t3">Rested on</span><span class="qu-links">' + p.rested_on.map(function (n) {
         return link(noteRoute(n.note), n.title || n.note);
       }).join('') + '</span></div>';
-    } else {
+    } else if (p.rested === 'evidence') {
+      h += '<div class="qu-det"><span class="t3">Rested on notes this laptop does not hold</span></div>';
+    } else if (p.rested === 'best call') {
       h += '<div class="qu-det"><span class="t3">Best call</span><span>nothing clear came back</span></div>';
     }
     var aside = (q.options || []).filter(function (o) { return o.state === 'set aside'; }).map(function (o) { return esc(o.title); });
@@ -188,11 +190,10 @@
   }
 
   // ---- the right column of a question: the build, then the pick panel ----
-  function shq(t) { return '"' + String(t).replace(/(["\\$`])/g, '\\$1') + '"'; }
-  function claimLine(o) {
-    var a = S.ans || {}, copy = a.copy_dir || a.copy_path || (typeof a.copy === 'string' ? a.copy : '') || 'DIR';
-    return 'python -m gatekeeper.hooks claim --copy ' + (/^[\w@%+=:,.\/-]+$/.test(copy) ? copy : shq(copy)) +
-      ' --option ' + o.id + ' ' + shq('Build ' + oneLine(o.title));
+  function claimLine(o) { return o && typeof o.claim === 'string' ? o.claim : ''; }   // the server builds the line
+  function optionTitle(q, id) {   // an option's title by its id; the id when the question has no such option
+    var o = optionOf(q, id);
+    return o && o.title ? String(o.title) : String(id || '');
   }
   function buildHtml(q) {
     var a = S.ans || {}, b = S.build;
@@ -204,7 +205,7 @@
       if (b.foot) h += '<div class="note qu-foot">' + esc(b.foot) + '</div>';
       if (b.records) {
         h += '<div class="qu-recs">' + b.records.map(function (r) {
-          var line = r && typeof r === 'object' ? [r.option_title || r.option, r.branch, r.folder].filter(Boolean).join(' \u00b7 ') : String(r);
+          var line = r && typeof r === 'object' ? [optionTitle(q, r.option), r.branch, r.folder].filter(Boolean).join(' \u00b7 ') : String(r);
           return '<div class="qu-rec qu-mono">' + esc(line) + '</div>';
         }).join('') + '</div>';
       }
@@ -213,6 +214,7 @@
       (q.options || []).forEach(function (o) {
         if (o.state !== 'open') return;
         var line = claimLine(o);
+        if (!line) return;
         h += '<div class="qu-claim"><div class="qu-cn">' + esc(o.title) + '</div><div class="qu-code">' + esc(line) + '</div>' +
           '<div class="acts"><span class="btn sm" role="button" tabindex="0" data-qu="copy" data-option="' + esc(o.id) + '">' +
           (S.copied[o.id] ? 'Copied' : 'Copy') + '</span></div></div>';
@@ -364,6 +366,7 @@
     var v = askValues(ctx), opts = [];
     a.opts.forEach(function (t) { var x = oneLine(t).trim(); if (x) opts.push(x); });
     var body = { ask: { title: v.title, under: v.under, options: opts }, sentence: oneLine(v.sentence).trim(), reason: oneLine(a.reason).trim() };
+    if (ctx && ctx.ver && ctx.ver.idea_id) body.idea = ctx.ver.idea_id;
     writeDraft(a, body, function (s) { return !!questionIdOf(s); }, function (s) {
       a.said = true; a.goTo = questionIdOf(s);
     });
@@ -420,6 +423,7 @@
     var o = q && optionOf(q, optId);
     if (!o) return;
     var line = claimLine(o);
+    if (!line) return;
     try {
       var cb = typeof navigator !== 'undefined' && navigator.clipboard;
       if (cb && cb.writeText) cb.writeText(line).then(function () { if (S) { S.copied[optId] = true; App.redraw(); } }, function () { /* the line stays on the page to copy by hand */ });
@@ -480,6 +484,7 @@
 
   var def = {
     nav: 'product',
+    unknownWhenOff: true,   // with the switch off, its address opens what an unknown address opens
     topbar: function (ctx) {
       if (!ensure(ctx)) return '';
       if (S.id === 'new') return crumb('Ask a question');

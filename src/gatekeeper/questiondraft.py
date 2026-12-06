@@ -76,10 +76,14 @@ def _unpicked(q: dict) -> None:
 
 
 def _current(conn, idea: str, question: str = "") -> tuple[str, str]:
-    """The idea and its one current version. With no idea given, the question's idea, else the one idea there is."""
-    if not idea and question:
-        found = _rows(conn, QUESTION_IDEA, {"q": question})
-        idea = found[0]["idea"] if found else ""
+    """The idea and its one current version. With no idea given, the question's idea, else the one idea there is.
+    An idea and a question that belongs to another idea are refused."""
+    if question:
+        found = [r["idea"] for r in _rows(conn, QUESTION_IDEA, {"q": question})]
+        if idea and found and idea not in found:
+            raise ChangeError(f"the question {question} belongs to the idea {found[0]}, not to the idea {idea}")
+        if not idea:
+            idea = found[0] if found else ""
     rows = _rows(conn, CURRENT)
     if idea:
         rows = [r for r in rows if r["idea"] == idea]
@@ -153,7 +157,7 @@ def draft(conn, copy, person: str, spec: dict) -> tuple[str, str]:
         as_title = _text(body.get("as"), "the new part's title", q["options"][option])
         under = body.get("under")
         if under is None:
-            under = q["part"] if q["part"] in stays else ""
+            under = q["part"] if q["part"] in store._nested(stays) else ""
         parent = _text(under, "the part", "") or None
         part = actions.new_item_id("Choice", name)
         adds = [(part, parent, as_title)]   # no parent: the new version, named below

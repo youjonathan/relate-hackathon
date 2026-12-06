@@ -17,9 +17,8 @@ from gatekeeper.copy import Copy, install_slip
 from test_always_on import ups, wait_for  # noqa: F401  (ups is a fixture)
 from test_app_writes import App, Page
 from test_changes import L, MAYA, World
-from test_question_reads import asked, clock, picked, put, world as cli_world  # noqa: F401  (fixtures)
-from test_question_seam import port_from_8840
-from test_question_statements import IDEA, O1, O2, Q1, TEXTS, V2, V3
+from test_question_reads import asked, clock, other_idea, picked, port_from_8860, put, world as cli_world  # noqa: F401  (fixtures)
+from test_question_statements import IDEA, O1, O2, Q1, Q2, SIGNIN, TEXTS, TOP, V2, V3, asking
 from test_research_notes import NOTE1, helper_slip_text
 
 OFF = "questions are switched off on this laptop: switches.json"
@@ -35,7 +34,7 @@ def home(tmp_path, monkeypatch):
 
 @pytest.fixture
 def world(tmp_path, monkeypatch, home):
-    port = port_from_8840()
+    port = port_from_8860()
     monkeypatch.setattr(test_changes, "ORIGIN", f"http://localhost:{port}")
     w = World(tmp_path)
     w.port = port
@@ -273,8 +272,11 @@ def test_switched_off_answers_409_and_writes_no_draft(world, ups, monkeypatch): 
         a = App(world, up, page)
         a.first_signed()
         before = drafts(a)
-        status, answer = post(a, {"ask": {"title": "Which?", "options": ["a", "b"]}, "reason": "r"})
-        assert (status, answer) == (409, {"ok": False, "reason": OFF})
+        for body in ({"ask": {"title": "Which?", "options": ["a", "b"]}, "reason": "r"},
+                     {"offer": {"question": Q1, "options": ["x"]}, "reason": "r"},
+                     {"pick": {"question": Q1, "option": O1, "best_call": True}, "reason": "r"}):
+            status, answer = post(a, body)
+            assert (status, answer) == (409, {"ok": False, "reason": OFF}), body
         assert drafts(a) == before
     finally:
         page.stop()
@@ -354,6 +356,68 @@ def test_the_commands_refuse_in_one_error_line_and_write_nothing(cli_world, cloc
     refuse("ask", *base, "--title", "t", "--option", "a", "--option", "b", "--reason", "r", line=OFF)
     refuse("offer", *base, "--question", Q1, "--option", "x", "--reason", "r", line=OFF)
     refuse("pick", *base, "--question", Q1, "--option", O2, "--best-call", "--reason", "r", line=OFF)
+
+
+def pick_draft(world, capsys, *extra):
+    assert questions.main(["pick", str(world.laptop), "--person", "maya", "--question", Q1, "--option", O1,
+                           "--best-call", "--reason", "our call", *extra]) == 0
+    capsys.readouterr()
+    return changes.parse_statement(json.loads(saved(world)[-1].read_text())["statement"])
+
+
+def test_a_pick_goes_under_the_questions_part_when_it_is_nested_and_under_the_version_when_it_is_gone(
+        cli_world, clock, on, capsys):
+    world = cli_world
+    gk = world.open(world.laptop)
+    from test_changes import first
+    assert world.submit(gk, first()).outcome == "accepted"
+    nested = "choice-laptop-drag"   # under "Calendar view": live, but not a top-level part
+    assert world.submit(gk, asking(asks=[(Q1, nested, "Which sign-up flow?")])).outcome == "accepted"
+    world.close_all()
+    st = pick_draft(world, capsys)
+    assert st.adds[0].parent == nested and st.picks[0].option == O1
+    # the part is taken out of the plan: the pick's part goes under the version
+    gk = world.open(world.laptop)
+    from gatekeeper.changes import build_statement
+    from test_changes import MAYA
+    gone = build_statement(MAYA, "laptop", V3, IDEA, "Calendar view is dropped", "not needed", V2, (SIGNIN, "choice-laptop-matching"),
+                           ("choice-laptop-calendar",), (), part_notes=(), drop_reasons=())
+    assert world.submit(gk, gone).outcome == "accepted"
+    world.close_all()
+    st = pick_draft(world, capsys)
+    assert st.adds[0].parent == st.version
+
+
+def test_an_idea_and_a_question_of_another_idea_are_refused_with_one_line_and_nothing_is_written(
+        cli_world, clock, on, capsys):
+    world = cli_world
+    gk = asked(world, clock)
+    other_idea(world, gk, clock, "2026-12-06T10:45:00Z")
+    world.close_all()
+    base = [str(world.laptop), "--person", "maya", "--reason", "r"]
+    for sub, args in (("offer", ["--question", Q2, "--option", "x"]),
+                      ("pick", ["--question", Q2, "--option", "option-laptop-o3", "--best-call"])):
+        assert questions.main([sub, *base, *args, "--idea", IDEA]) == 1
+        err = capsys.readouterr().err
+        assert err.startswith("error: ") and err.count("\n") == 1 and "belongs to the idea idea-laptop-i2" in err, err
+        assert not (world.laptop / "drafts").exists() or saved(world) == []
+    # the same questions with no idea, or with their own idea, are drafted
+    assert questions.main(["offer", *base, "--question", Q2, "--option", "x", "--idea", "idea-laptop-i2"]) == 0
+    assert questions.main(["offer", *base, "--question", Q2, "--option", "y"]) == 0
+    capsys.readouterr()
+    assert len(saved(world)) == 2
+
+
+def test_a_copy_with_two_ideas_asks_with_the_idea_it_is_given(cli_world, clock, on, capsys):
+    world = cli_world
+    gk = asked(world, clock)
+    other_idea(world, gk, clock, "2026-12-06T10:45:00Z")
+    world.close_all()
+    args = ["ask", str(world.laptop), "--person", "maya", "--title", "t", "--option", "a", "--option", "b", "--reason", "r"]
+    assert questions.main(args) == 1
+    assert "more than one idea" in capsys.readouterr().err
+    assert questions.main([*args, "--idea", IDEA]) == 0
+    assert changes.parse_statement(json.loads(saved(world)[-1].read_text())["statement"]).idea == IDEA
 
 
 def test_a_copy_with_no_current_version_refuses_in_the_command(cli_world, clock, on, capsys):
