@@ -17,7 +17,7 @@ from pathlib import Path
 
 from . import changes as changes_mod
 from . import labels as labels_mod
-from . import demostate, eventstate, queuestate, researchstate, saidback
+from . import alreadybuilt, builtstate, demostate, eventstate, queuestate, researchstate, saidback
 from . import sorting
 from .copy import CopyError, kinds_in_force
 from .records import RecordError, parse_entry, saw
@@ -483,7 +483,10 @@ class PageData:
                 return self.event(idea, person)
             except (eventstate.EventStateError, PageDataError, NotFound):
                 return None
-        return queuestate.build(self.research(person), answers_of, queuestate.read_state(self.root, person), person)
+        same_kind = []
+        if alreadybuilt.switched_on():
+            same_kind = self._read(lambda: builtstate.same_kind(self.conn))
+        return queuestate.build(self.research(person), answers_of, queuestate.read_state(self.root, person), person, same_kind)
 
     def close(self) -> None:
         self._closed = True
