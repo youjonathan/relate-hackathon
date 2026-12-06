@@ -79,55 +79,20 @@
   }
 
   // ---- the first line a helper hears ----
-  // The same sentence the hooks tell a helper first (hooks.opening_text), worked out here from the version and the
-  // helper's entry in its sorting: who made the change and when, and, for a stopped helper, which dropped part its
-  // task served.
-  function plainName(t) { t = String(t == null ? '' : t).replace(/[\u0000-\u001f\u007f\s]+/g, ' ').trim(); return t.length <= 40 ? t : t.slice(0, 39).replace(/\s+$/, '') + '…'; }
+  // The server works it out with the hooks' own code (the change answer's `opening`, one line for each helper), so the
+  // page shows the words a hook tells and builds none. It is null for a helper that has already heard when the graph
+  // cannot say the line is still the one it heard; the page then shows only when it heard.
+  function openingOf(ctx, h) {   // the line, or null (heard, line not known), or '' (nothing is known for this helper)
+    if (!sort || !ctx.ver || sort.id !== ctx.ver.id || !sort.json || !sort.json.opening) return '';
+    var o = sort.json.opening;
+    return Object.prototype.hasOwnProperty.call(o, h.id) ? o[h.id] : '';
+  }
+  function heardAtOf(ctx, h, row, s) {
+    if (s && s.heard_at) return s.heard_at;
+    return row && row.path && row.path.heard_at ? row.path.heard_at : null;
+  }
+
   function listOf(names) { return names.length === 1 ? names[0] : names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1]; }
-  function uniq(list) { return list.filter(function (x, i) { return list.indexOf(x) === i; }); }
-
-  function droppedRoot(entry, ver, choiceId) {   // the part the version drops itself that this one is dropped under, from the helper's path
-    var links = (entry.path && entry.path.links) || [], names = {};
-    ((entry.path && entry.path.items) || []).forEach(function (it) { names[it.id] = it.name; });
-    var at = choiceId;
-    for (var n = 0; n < 30; n++) {
-      var up = null;
-      for (var i = 0; i < links.length; i++) {
-        if (links[i].link === 'DROPS' && links[i].from === ver.id && links[i].to === at) return names[at] || null;
-        if (links[i].link === 'PART_OF' && links[i].from === at) up = links[i].to;
-      }
-      if (!up || up === ver.id) return null;
-      at = up;
-    }
-    return null;
-  }
-
-  function openingLine(ver, entry) {
-    if (!ver || !entry) return '';
-    var who = plainName(U.personName(ver.signer) || 'someone'), at = ver.at ? clockTime(ver.at) : '';
-    var made = who + ' made a change' + (at ? ' at ' + at + '.' : '.');
-    if (entry.answer === 'stop') {
-      var served = [], roots = [];
-      (entry.why || []).forEach(function (w) {
-        if (w.way !== 'dropped choice') return;
-        var root = droppedRoot(entry, ver, w.choice);
-        if (root) { served.push(plainName(w.choice_title)); roots.push(plainName(root)); }
-      });
-      served = uniq(served); roots = uniq(roots);
-      if (!served.length) return made + ' The part your task serves is no longer in the product. Stop.';
-      var withs = served.filter(function (x) { return roots.indexOf(x) < 0; });
-      var first = listOf(roots) + (roots.length === 1 ? ' was' : ' were') + ' dropped by ' + who + (at ? ' at ' + at : '');
-      var task;
-      if (withs.length) {
-        first += ', and ' + listOf(withs) + ' with ' + (roots.length === 1 ? 'it' : 'them');
-        task = listOf(served) + (served.length === 1 ? ' was your task.' : ' were your tasks.');
-      } else task = served.length === 1 ? 'That was your task.' : 'Those were your tasks.';
-      return first + '. ' + task + ' Stop.';
-    }
-    if (entry.answer === 'warning') return made + ' Your task may be affected.';
-    if (entry.answer === 'carry on') return made + ' Your task carries on.';
-    return made;
-  }
 
   // The change being told, at the top: its sentence, who made it and when, what it dropped, and how many have heard it.
   function leadHtml(ctx) {
@@ -174,8 +139,12 @@
   }
 
   function rowHtml(ctx, h, selectedId, built) {
-    var row = rowOf(ctx, h), s = sortedOf(ctx, h), line = openingLine(ctx.ver, s), said = saidOf(ctx, h);
+    var row = rowOf(ctx, h), s = sortedOf(ctx, h), line = openingOf(ctx, h), said = saidOf(ctx, h);
     var late = notHeard(row);
+    if (line === null) {   // heard, and the graph cannot say the line is the one it heard
+      var at = heardAtOf(ctx, h, row, s);
+      line = at && ms(at) != null ? 'Heard at ' + clockTime(at) + '.' : '';
+    }
     var told = late ? (line ? 'Waiting for its next step. It will hear: “' + line + '”' : 'Waiting for its next step.') : line;
     return '<div class="tr h6 hp-row' + (h.id === selectedId ? ' sel' : '') + '" data-go="#/helpers/' +
       encodeURIComponent(h.id) + '"><span class="nm">' + U.avatar(U.helperLetter(h)) +

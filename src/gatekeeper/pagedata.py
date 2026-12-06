@@ -234,6 +234,14 @@ def _saved_list(text, width: int) -> list[list[str]]:
     return got
 
 
+def _may_have_changed(entry: dict, heard_at, newest_work) -> bool:
+    """Whether a helper that has heard a version could now have a different answer from the one it heard,
+    from what the graph holds: it holds when a piece of work was taken but not when a file was changed."""
+    if entry["answer"] == "warning" and all(w["way"] == "shared file" for w in entry["why"]):
+        return True
+    return isinstance(heard_at, str) and isinstance(newest_work, str) and newest_work > heard_at
+
+
 def _laptops_of(taken: list[dict], version_id: str, at: str | None) -> tuple[list[dict], str]:
     """Each laptop whose records the change log holds, and whether it had the version: the
     signing laptop at the version's own time, any other at the time of its first record
@@ -568,10 +576,33 @@ class PageData:
             "found": True, "current": True, "version": res["version"], "fork": res["fork"],
             "current_versions": res["current_versions"],
             "dropped": [{"id": d["id"], "title": d["title"]} for d in res["dropped"]],
-            "helpers": helpers,
+            "helpers": helpers, "opening": self._openings(res),
             "coverage": f"{c['sorted']} of {c['with_work']} helpers with work sorted; "
                         f"{c['heard']} of {c['with_work']} have heard {version_id}",
             "counts": c}
+
+    def _openings(self, res: dict) -> dict[str, str | None]:
+        """{Agent id: the first line that helper hears for this version} for every helper, with the hooks'
+        own code (`hooks.version_entry`, `hooks.fill_entry`, `hooks.opening_text`), so a hook and the page
+        say the same words. A helper that has already heard is not told again, and the graph holds no time
+        for a file change, so its line is None (the page shows only when it heard) when the answer could
+        have changed since: the answer is only a shared-file warning (a file it changed after hearing could
+        have made it), or the helper took a piece of work after it heard."""
+        from . import hooks
+        vid = res["version"]["id"]
+        below = sorting.dropped_under(self.conn, vid)
+        hear = {r["agent"]: r for r in sorting.heard(self.conn, vid)}
+        newest_work: dict[str, str] = {}
+        for r in self._rows(WORK_TIMES):
+            if isinstance(r["at"], str) and r["at"] > newest_work.get(r["agent"], ""):
+                newest_work[r["agent"]] = r["at"]
+        out: dict[str, str | None] = {}
+        for a in self._rows(AGENTS):
+            h = hear.get(a["id"])
+            entry = hooks.fill_entry(hooks.version_entry(res["version"], bool(h and h["heard"])), res, below, a["id"])
+            out[a["id"]] = None if entry["heard"] and _may_have_changed(
+                entry, h["at"], newest_work.get(a["id"])) else hooks.opening_text(entry)
+        return out
 
     def _replaced(self, version_id: str) -> dict:
         return {"found": True, "current": False, "version_id": version_id, "helpers": [],

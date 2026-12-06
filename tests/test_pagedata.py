@@ -1,6 +1,7 @@
 """The page's data layer (docs/page-data.md): every answer through the real read-only server."""
 
 import json
+import re
 import shutil
 import subprocess
 import time
@@ -752,3 +753,82 @@ def test_said_back_items_and_links_are_not_drawn_on_the_graph(tmp_path):
         got = b.graph()
         assert not [i for i in got["items"] if i["kind"] == "SaidBack"]
         assert not [l for l in got["links"] if l["link"] == "SAID" or l["from"].startswith("said-")]
+
+
+# ---- the first line each helper hears (the change answer's `opening`) -------------------------------
+
+def _write(copy_dir, *statements):
+    """Run (statement, params) pairs on the copy's graph before a PageData opens it."""
+    c = relate.connect(str(copy_dir / "graph"))
+    try:
+        for q, p in statements:
+            c.execute(q, p)
+    finally:
+        c.close()
+
+
+def _took(agent, work, choice, title="more", at=None):
+    return [("CREATE (:Work {id: $w, title: $t, at: $at})", {"w": work, "t": title, "at": at}),
+            ("MATCH (w:Work {id: $w}), (c:Choice {id: $c}) CREATE (w)-[:SERVES]->(c)", {"w": work, "c": choice}),
+            ("MATCH (a:Agent {id: $a}), (w:Work {id: $w}) CREATE (a)-[:TOOK]->(w)", {"a": agent, "w": work})]
+
+
+def _hook_line(copy_dir, agent, version="version-2"):
+    from gatekeeper import hooks
+    return hooks.opening_text(hooks.read_view(copy_dir, agent, None, True)["versions"][version])
+
+
+def test_every_helpers_opening_is_the_hooks_line_and_a_heard_one_that_may_have_changed_has_none(copy_dir):
+    with PageData(copy_dir) as pd:
+        opening = pd.change("version-2")["opening"]
+        helpers = [h["id"] for h in pd.helpers()["helpers"]]
+    assert sorted(opening) == sorted(helpers)
+    for agent in helpers:
+        if agent == "priya-claude-2":   # heard, and its answer is only a warning for a file it shares with dropped work
+            assert opening[agent] is None
+        else:
+            assert opening[agent] == _hook_line(copy_dir, agent), agent
+    assert opening["theo-codex-2"].endswith("Your task carries on.")
+    assert opening["theo-codex-1"].endswith("That was your task. Stop.")
+
+
+def test_a_helper_stopped_by_two_dropped_parts_hears_both_named(copy_dir):
+    _write(copy_dir, *_took("theo-codex-1", "work-extra", "calendar-view"))
+    with PageData(copy_dir) as pd:
+        line = pd.change("version-2")["opening"]["theo-codex-1"]
+    assert re.match(r"(Google sign-in and Calendar view|Calendar view and Google sign-in) were dropped by Maya at \d\d:\d\d\. Those were your tasks\. Stop\.$", line)
+    assert line == _hook_line(copy_dir, "theo-codex-1")
+
+
+def test_a_helper_with_no_recorded_work_has_the_made_a_change_line(copy_dir):
+    _write(copy_dir, ("CREATE (:Agent {id: 'agent-idle', name: 'idle-helper', tool: 'codex'})", {}))
+    with PageData(copy_dir) as pd:
+        line = pd.change("version-2")["opening"]["agent-idle"]
+    assert re.match(r"Maya made a change at \d\d:\d\d\.$", line)
+    assert line == _hook_line(copy_dir, "agent-idle")
+
+
+def test_a_name_is_cut_by_characters_as_the_hooks_cut_it(copy_dir):
+    title = "Sign-in with a passkey \U0001F511 for volunteers and staff"   # 52 characters, an emoji among them
+    _write(copy_dir, ("MATCH (c:Choice {id: 'google-sign-in'}) SET c.title = $t", {"t": title}))
+    with PageData(copy_dir) as pd:
+        line = pd.change("version-2")["opening"]["theo-codex-1"]
+    assert line.startswith(title[:39] + "\u2026 was dropped by Maya") and line == _hook_line(copy_dir, "theo-codex-1")
+
+
+def test_a_helper_that_heard_is_not_shown_words_it_did_not_hear(copy_dir):
+    # theo-codex-2 heard "Your task carries on."; a file it changes later, that dropped work also changed, makes the
+    # answer a warning now, but it was never told so: the page gets no line for it
+    _write(copy_dir, ("MATCH (w:Work {id: 'work-shift-matching'}), (f:File {id: 'file-signin-py'}) CREATE (w)-[:CHANGED]->(f)", {}))
+    with PageData(copy_dir) as pd:
+        change = pd.change("version-2")
+    assert [h["answer"] for h in change["helpers"] if h["id"] == "theo-codex-2"] == ["warning"]
+    assert change["opening"]["theo-codex-2"] is None
+
+
+def test_a_helper_that_took_work_after_it_heard_gets_no_line(copy_dir):
+    _write(copy_dir, *_took("theo-codex-2", "work-late", "google-sign-in", at="2026-11-28T11:30:00Z"))
+    with PageData(copy_dir) as pd:
+        change = pd.change("version-2")
+    assert change["opening"]["theo-codex-2"] is None
+    assert change["opening"]["theo-codex-1"] is not None   # it has not heard: the line is the one it will hear
