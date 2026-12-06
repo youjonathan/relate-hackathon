@@ -17,7 +17,7 @@ from pathlib import Path
 
 from . import changes as changes_mod
 from . import labels as labels_mod
-from . import demostate, eventstate, researchstate, saidback
+from . import demostate, eventstate, queuestate, researchstate, saidback
 from . import sorting
 from .copy import CopyError, kinds_in_force
 from .records import RecordError, parse_entry, saw
@@ -49,7 +49,11 @@ HEARD_TIMES = f"MATCH (a:Agent)-[:HEARD]->(h:Heard) WHERE {sorting.NOT_CREW} RET
 
 SAID_BACK = (
     f"MATCH (a:Agent)-[:SAID]->(s:SaidBack)-[:OF]->(v:Version) WHERE {sorting.NOT_CREW} "
-    "RETURN a.id AS agent, v.id AS version, s.line AS line, s.at AS at ORDER BY agent, version, at")
+    "RETURN a.id AS agent, v.id AS version, s.id AS said, s.line AS line, s.at AS at ORDER BY agent, version, at")
+
+OVERTURNS = (
+    "MATCH (o:Overturn)-[:OVERTURNS]->(t) OPTIONAL MATCH (o)-[:RECORDED_BY]->(p:Person) "
+    "RETURN o.id AS id, o.words AS words, o.at AS at, t.id AS target, p.name AS by ORDER BY at, id")
 
 GRAPH_ITEMS = (
     "MATCH (n) WHERE any(l IN labels(n) WHERE l IN $kinds) "
@@ -61,7 +65,7 @@ GRAPH_LINKS = (
     "RETURN a.id AS from_id, type(r) AS link, b.id AS to_id ORDER BY from_id, link, to_id")
 
 READ_QUERIES = {"changes": CHANGES, "agents": AGENTS, "work_times": WORK_TIMES,
-                "heard_times": HEARD_TIMES, "said_back": SAID_BACK, "graph_items": GRAPH_ITEMS, "graph_links": GRAPH_LINKS}
+                "heard_times": HEARD_TIMES, "said_back": SAID_BACK, "overturns": OVERTURNS, "graph_items": GRAPH_ITEMS, "graph_links": GRAPH_LINKS}
 
 
 # what the page never draws: a helper's own words are shown to people only, as items of the copy
@@ -230,6 +234,98 @@ def _saved_list(text, width: int) -> list[list[str]]:
     return got
 
 
+ANSWER_LINKS = ("NEEDS", "CHANGED", "SERVES", "TOOK", "HEARD", "OF")
+
+
+class _LogFacts:
+    """The links, the first record of each item and the records that rewrite things, read once from the taken
+    entries of the change log, each with its laptop, its number and what that record had seen. The graph holds
+    no time for a need, a file change or a piece of work; the log orders every record exactly, by what each
+    laptop had seen, never by a clock."""
+
+    def __init__(self, entries: list[dict]):
+        self.links: list[tuple] = []     # (link, from_id, to_id, copy, seq)
+        self.items: dict[str, tuple] = {}  # item id -> (copy, seq, seen) of its first add_item record
+        self.rewrites: list[tuple] = []  # (copy, seq): a signed change, or a removed item or link
+        for e in entries:
+            if e.get("kind") not in ("own", "received"):
+                continue
+            r = e["record"]
+            act = r["action"]
+            name = act.get("action")
+            if name == "add_link":
+                self.links.append((act["link"], act["from_id"], act["to_id"], r["copy"], r["seq"]))
+            elif name == "change_of_mind":   # a confirmed change writes its needs as NEEDS links, with the change's own record
+                self.rewrites.append((r["copy"], r["seq"]))
+                try:
+                    for n in changes_mod.parse_statement(act["statement"]).needs:
+                        self.links.append(("NEEDS", n.part, n.needs, r["copy"], r["seq"]))
+                except changes_mod.ChangeError:
+                    pass
+            elif name == "add_item" and act.get("item_id") and act["item_id"] not in self.items:
+                self.items[act["item_id"]] = (r["copy"], r["seq"], r.get("seen") or {})
+            elif name == "remove_item" or (name == "remove_link" and act.get("link") in ANSWER_LINKS):
+                self.rewrites.append((r["copy"], r["seq"]))
+
+    def hearing(self, agent: str, version: str):
+        """The record that added the Heard item of this helper for this version: (copy, seq, seen), or None."""
+        ids = {t for ln, f, t, _, _ in self.links if ln == "HEARD" and f == agent}
+        for ln, f, t, _, _ in self.links:
+            if ln == "OF" and f in ids and t == version and f in self.items:
+                return self.items[f]
+        return None
+
+
+def _before(copy, seq, hearing) -> bool:
+    """Whether a record was on the hearing laptop when it heard: its own earlier record, or one it had seen."""
+    h_copy, h_seq, h_seen = hearing
+    return seq < h_seq if copy == h_copy else seq <= h_seen.get(copy, 0)
+
+
+def _same_as_heard(facts: _LogFacts, agent: str, version: str, answer, why: list) -> bool:
+    """Whether the helper's answer now, with the words it gives, is what the helper was told when it heard
+    `version`, from the log alone. No signed change and no removal after the hearing (any of them could
+    change anything). Then records are only ever added, so an answer can only grow more serious (carry on,
+    warning, stop): a helper that already had a piece of work serving a part then and now carries on has
+    carried on; one that now warns is the same when one reason it warns for was already there; one that now
+    stops is the same when every reason it stops for was already there (the line names them all)."""
+    hearing = facts.hearing(agent, version)
+    if hearing is None or any(not _before(c, q, hearing) for c, q in facts.rewrites):
+        return False
+    old = [(ln, f, t) for ln, f, t, c, q in facts.links if _before(c, q, hearing)]
+    own = {t for ln, f, t in old if ln == "TOOK" and f == agent}
+    serves = {(f, t) for ln, f, t in old if ln == "SERVES" and f in own}
+    if answer is None:   # no work serves a part now, so none did then: its words were the same
+        return True
+    if not serves:
+        return False
+    if answer == "carry on":
+        return True
+
+    def reason_held(w: dict) -> bool:
+        if w.get("way") == "dropped choice":
+            return (any(t == w.get("choice") for _, t in serves))
+        if w.get("way") == "needs":
+            if not any(t == w.get("choice") for _, t in serves):
+                return False
+            seen, todo = {w.get("choice")}, [w.get("choice")]
+            while todo:
+                x = todo.pop()
+                for ln, f, t in old:
+                    if ln == "NEEDS" and f == x and t not in seen:
+                        seen.add(t)
+                        todo.append(t)
+            return w.get("needed") in seen
+        if w.get("way") == "shared file":
+            mine = {t for ln, f, t in old if ln == "CHANGED" and f in {x for x, _ in serves}}
+            for d in w.get("dropped", []):   # `work` there is a title; the pieces of work are those serving the dropped part
+                theirs = {f for ln, f, t in old if ln == "SERVES" and t == d.get("choice")}
+                if any(ln == "CHANGED" and f in theirs and t in mine for ln, f, t in old):
+                    return True
+        return False
+    return all(reason_held(w) for w in why) if answer == "stop" else any(reason_held(w) for w in why)
+
+
 def _laptops_of(taken: list[dict], version_id: str, at: str | None) -> tuple[list[dict], str]:
     """Each laptop whose records the change log holds, and whether it had the version: the
     signing laptop at the version's own time, any other at the time of its first record
@@ -378,6 +474,17 @@ class PageData:
                     "scorecard": scorecard}
         return self._read(ask)
 
+    def queue(self, person: str | None = None) -> dict:
+        """`GET /api/queue`: everything a person must decide, built from what `research` and `event` already read
+        (`queuestate.build`, docs/page-data.md), with the person's own answers kept on this laptop. Reads nothing
+        more than those two answers and the person's file; writes nothing."""
+        def answers_of(idea):
+            try:
+                return self.event(idea, person)
+            except (eventstate.EventStateError, PageDataError, NotFound):
+                return None
+        return queuestate.build(self.research(person), answers_of, queuestate.read_state(self.root, person), person)
+
     def close(self) -> None:
         self._closed = True
         self.conn.close()
@@ -505,10 +612,10 @@ class PageData:
         return self._read(lambda: self._change(version_id))
 
     def _change(self, version_id: str) -> dict:
-        found = self._change_sorted(version_id)
+        entries = self._log_entries()[0]  # the log is read once for this answer
+        found = self._change_sorted(version_id, entries)
         mine = [r for r in self._rows(CHANGES) if r["id"] == version_id]
         found.update(self._product_fields(mine)[version_id] if mine else {})
-        entries = self._log_entries()[0]  # the log is read once for this answer
         taken = [e["record"] for e in entries if e.get("kind") in ("own", "received")]
         found["laptops"], laptops_note = _laptops_of(taken, version_id, mine[0]["at"] if mine else None)
         built_note = self._add_built(found, entries, version_id)
@@ -536,7 +643,7 @@ class PageData:
             return "no pieces of work labelled: the change log has no record of this change"
         return f"{got.coverage()} labelled"
 
-    def _change_sorted(self, version_id: str) -> dict:
+    def _change_sorted(self, version_id: str, entries: list[dict]) -> dict:
         try:
             res = sorting.sort_version(self.conn, version_id)
         except ValueError as e:
@@ -544,18 +651,40 @@ class PageData:
                 return self._replaced(version_id)
             raise NotFound(f"no change with the id {version_id!r}") from None
         helpers = [self._helper_answer(a) for a in res["agents"]]
-        said = self._said_back()
+        said, overturned = self._said_back(), self._overturned()
         for h in helpers:
-            h["said"], h["said_at"] = said.get((h["id"], version_id), (None, None))
+            h["said"], h["said_at"], h["said_id"] = said.get((h["id"], version_id), (None, None, None))
+            h["said_overturned"] = overturned.get(h["said_id"])
         c = res["coverage"]
         return {
             "found": True, "current": True, "version": res["version"], "fork": res["fork"],
             "current_versions": res["current_versions"],
             "dropped": [{"id": d["id"], "title": d["title"]} for d in res["dropped"]],
-            "helpers": helpers,
+            "helpers": helpers, "opening": self._openings(res, entries),
             "coverage": f"{c['sorted']} of {c['with_work']} helpers with work sorted; "
                         f"{c['heard']} of {c['with_work']} have heard {version_id}",
             "counts": c}
+
+    def _openings(self, res: dict, entries: list[dict]) -> dict[str, str | None]:
+        """{Agent id: the first line that helper hears for this version} for every helper, with the hooks'
+        own code (`hooks.version_entry`, `hooks.fill_entry`, `hooks.opening_text`), so a hook and the page
+        say the same words. A helper that has heard is not told again for that version, so its line is None
+        (a screen shows only when it heard) unless the change log shows the line is what it heard
+        (`_same_as_heard`)."""
+        from . import hooks
+        vid = res["version"]["id"]
+        below = sorting.dropped_under(self.conn, vid)
+        hear = {r["agent"]: r for r in sorting.heard(self.conn, vid)}
+        raw = {a["id"]: a for a in res["agents"]}
+        facts = _LogFacts(entries)
+        out: dict[str, str | None] = {}
+        for a in self._rows(AGENTS):
+            h = hear.get(a["id"])
+            entry = hooks.fill_entry(hooks.version_entry(res["version"], bool(h and h["heard"])), res, below, a["id"])
+            me = raw.get(a["id"])
+            out[a["id"]] = None if entry["heard"] and not _same_as_heard(
+                facts, a["id"], vid, entry["answer"], me["why"] if me else []) else hooks.opening_text(entry)
+        return out
 
     def _replaced(self, version_id: str) -> dict:
         return {"found": True, "current": False, "version_id": version_id, "helpers": [],
@@ -569,17 +698,45 @@ class PageData:
                 "heard": a["heard"], "heard_at": a["heard_at"], "path": a["path"],
                 "path_missing": a["path_missing"]}
 
-    def _said_back(self) -> dict[tuple[str, str], tuple[str, str | None]]:
-        """{(Agent id, Version id): (cleaned line, its time)} for the lines helpers recorded; empty
-        when the copy's kinds have no SaidBack or no SAID link (a copy whose kinds file lacks them)."""
+    def decided(self, since: str | None = None) -> dict:
+        """`GET /api/decided[?since=ISO]`: the listeners build's read (`gatekeeper.decided.show`, its JSON
+        as it is) with each item's `overturned`; the no-code answer when that module is not here."""
+        try:
+            from . import decided as decided_mod
+        except ImportError:
+            return {"no_code": True, "decided": [], "no_choices_logged": []}
+        try:
+            out = decided_mod.show(self.root, since)
+        except decided_mod.DecidedError as e:
+            raise eventstate.EventStateError(str(e), 400) from None
+        overturned = self._read(self._overturned)
+        for item in out.get("decided", []):
+            item["overturned"] = overturned.get(item["id"])
+        return out
+
+    def _overturned(self) -> dict[str, dict]:
+        """{target id: {"id", "words", "by", "at"}} for the newest Overturn of each Decided or SaidBack
+        item; empty when the copy's kinds have no Overturn or no OVERTURNS link."""
+        if "Overturn" not in self.kinds.fields or "OVERTURNS" not in self.kinds.links:
+            return {}
+        out: dict[str, dict] = {}
+        for r in self._rows(OVERTURNS):  # oldest first, so the newest overturn of a target wins
+            out[r["target"]] = {"id": r["id"], "words": r["words"], "by": r["by"],
+                                "at": r["at"] if isinstance(r["at"], str) else None}
+        return out
+
+    def _said_back(self) -> dict[tuple[str, str], tuple[str, str | None, str]]:
+        """{(Agent id, Version id): (cleaned line, its time, its SaidBack id)} for the lines helpers
+        recorded; empty when the copy's kinds have no SaidBack or no SAID link (a copy whose kinds
+        file lacks them)."""
         if not all(k in self.kinds.fields for k in NOT_DRAWN_KINDS) or not all(
                 k in self.kinds.links for k in NOT_DRAWN_LINKS):
             return {}
-        out: dict[tuple[str, str], tuple[str, str | None]] = {}
+        out: dict[tuple[str, str], tuple[str, str | None, str]] = {}
         for r in self._rows(SAID_BACK):  # oldest first, so the newest line of a pair wins
             line = clean_said(r["line"])
             if line is not None:
-                out[(r["agent"], r["version"])] = (line, r["at"] if isinstance(r["at"], str) else None)
+                out[(r["agent"], r["version"])] = (line, r["at"] if isinstance(r["at"], str) else None, r["said"])
         return out
 
     # ---- helpers ----
@@ -607,7 +764,7 @@ class PageData:
         laptops = self._laptops()
         current = [v["id"] for v in sorting.current_versions(self.conn)]
         heard = {v: {r["agent"]: r for r in sorting.heard(self.conn, v)} for v in current}
-        said = self._said_back()
+        said, overturned = self._said_back(), self._overturned()
         out = []
         for a in agents:
             out.append({
@@ -615,8 +772,10 @@ class PageData:
                 "laptop": laptops.get(a["id"]),
                 "works": list(works.get(a["id"], {}).values()),
                 "heard": [{"version": v, "heard": bool(h and h["heard"]), "at": h["at"] if h and h["heard"] else None,
-                           "said": said.get((a["id"], v), (None, None))[0],
-                           "said_at": said.get((a["id"], v), (None, None))[1]}
+                           "said": said.get((a["id"], v), (None, None, None))[0],
+                           "said_at": said.get((a["id"], v), (None, None, None))[1],
+                           "said_id": said.get((a["id"], v), (None, None, None))[2],
+                           "said_overturned": overturned.get(said.get((a["id"], v), (None, None, None))[2])}
                           for v in current for h in [heard[v].get(a["id"])]],
                 "last_seen": seen.get(a["id"])})
         counts = ", ".join(

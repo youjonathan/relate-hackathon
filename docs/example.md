@@ -72,22 +72,22 @@ Between the event and 11:30 the example's helpers, Maya and a crew run save 28 r
 
 The first four summaries come from the entry author's own research files (the gallery check of 4 December, the organizers' idea list, the comparison of the gallery with the idea lists, and the judges' file); the last two from the two saved pages in `demo/event/`. No note names an individual: the judges' note says what the panel's public work covers, without names, because a note that names people stays on the laptop unless a person shares it (`docs/research.md`). The links say "concerns": the notes are about those lines and say nothing for or against them. A note's `saved` is true only on a laptop that holds the page at `sources/<sha256>.txt`: the saved example has none of the pages there, so a played copy shows "page not on this laptop" for each; copying a file from `demo/event/` or `demo/research/` to `<copy>/sources/<its sha256>.txt` makes it true for that note.
 
-**Twelve real notes are research about this repository's own entry.** They are about the entry, not about the made-up team's idea Shift Match, and each says so: its title starts "This entry:" and its summary begins "About this repo's entry, not the example team." Each links only to the contest's scoring lines (`concerns`, or `supports` where its source plainly says the entry works), never to a Shift Match part, version or idea. They are saved from 11:16:00, a few seconds apart, by theo-codex-2 and priya-claude-2. The summaries are in the notes' own words of what four kinds of file say, each read whole on 5 December: the stand-in AI judging round of 3 December (its report and its rerun), the count of the problem in the author's own records, and two hostile reviews of the entry's plan (27 November). Those files are in the author's private notes and not in this repo, so each note's address is a plain label such as `this entry's own notes: AI judging round 2026-12-03, REPORT (not in this repo)`, with the file's sha256 so a reader who has the file can match it. On a judgment line (Usefulness, Creativity) a note gives the judges' reasons and holds no number, because an AI does not score taste; a figure appears only on a note about a checkable line (Functionality and completeness, Documentation and reproducibility). The example shows them beside the made-up team's own notes because a team using the kit would hold research about its own entry in the same place.
+**Twelve real notes are research about this repository's own entry.** They are about the entry, not about the made-up team's idea Shift Match, and each says so: its title starts "This entry:" and its summary begins "About this repo's entry, not the example team." Each is linked to nothing: no scoring line, part, version or idea, so none of them is evidence for the made-up team, and none appears in its judgment cards, its crew run or the crew report. The Research screen lists them in their own group, "Not linked to the plan", after the linked notes. They are saved from 11:16:00, a few seconds apart, by theo-codex-2 and priya-claude-2. The summaries are in the notes' own words of what four kinds of file say, each read whole on 5 December: the stand-in AI judging round of 3 December (its report and its rerun), the count of the problem in the author's own records, and two hostile reviews of the entry's plan (27 November). Those files are in the author's private notes and not in this repo, so each note's address is a plain label such as `this entry's own notes: AI judging round 2026-12-03, REPORT (not in this repo)`, with the file's sha256 so a reader who has the file can match it. On a judgment line (Usefulness, Creativity) a note gives the judges' reasons and holds no number, because an AI does not score taste; a figure appears only on a note about a checkable line (Functionality and completeness, Documentation and reproducibility). The example shows them beside the made-up team's own notes because a team using the kit would hold research about its own entry in the same place.
 
-| Note (each title starts "This entry:") | Source | Linked to |
+| Note (each title starts "This entry:") | Source | What it says it is about |
 |---|---|---|
-| stand-in judges said the real user and problem were not shown | the judging round's report | concerns Usefulness |
-| stand-in judges called its graph part ordinary reachability | the judging round's report | concerns Creativity |
-| stand-in judges' figures on functionality and documentation, 12/3 | the judging round's report | concerns Functionality and completeness, Documentation and reproducibility |
-| a stand-in judge installed and ran it from the README | the judging round's report | supports Documentation and reproducibility, Functionality and completeness |
-| after the file fixes judges no longer called the store or template missing | the rerun's report | concerns Relate and connected context, Documentation and reproducibility |
-| judges moved their deductions; who-it-is-for was called unclear | the rerun's report | concerns Usefulness |
-| its own records show the situation often and the damage rarely | the own-records count of 5 December | concerns Usefulness |
-| a hostile review said its problem was not shown for a real user | the first hostile review | concerns Usefulness |
-| a hostile review said the example is a script a judge only replays | the first hostile review | concerns Functionality and completeness |
-| a second hostile review said Relate sits beside the decisions | the second hostile review | concerns Relate and connected context |
-| the same review said its idea has the gallery's most common shape | the second hostile review | concerns Creativity |
-| the same review said there were too many pieces for the days left | the second hostile review | concerns Functionality and completeness |
+| stand-in judges said the real user and problem were not shown | the judging round's report | about Usefulness |
+| stand-in judges called its graph part ordinary reachability | the judging round's report | about Creativity |
+| stand-in judges' figures on functionality and documentation, 12/3 | the judging round's report | about Functionality and completeness, Documentation and reproducibility |
+| a stand-in judge installed and ran it from the README | the judging round's report | about Documentation and reproducibility, Functionality and completeness |
+| after the file fixes judges no longer called the store or template missing | the rerun's report | about Relate and connected context, Documentation and reproducibility |
+| judges moved their deductions; who-it-is-for was called unclear | the rerun's report | about Usefulness |
+| its own records show the situation often and the damage rarely | the own-records count of 5 December | about Usefulness |
+| a hostile review said its problem was not shown for a real user | the first hostile review | about Usefulness |
+| a hostile review said the example is a script a judge only replays | the first hostile review | about Functionality and completeness |
+| a second hostile review said Relate sits beside the decisions | the second hostile review | about Relate and connected context |
+| the same review said its idea has the gallery's most common shape | the second hostile review | about Creativity |
+| the same review said there were too many pieces for the days left | the second hostile review | about Functionality and completeness |
 
 ## The crew run in the example
 
@@ -112,7 +112,7 @@ At 11:29:00 **Maya answers one card**: a signed judgment on Usefulness, answerin
 The full report also lists the queries for warnings, carry on, not heard, heard late and said back.
 
 ```
-Version 2 (the current version of Shift Match), signed by Maya: "Volunteers sign up by text message, not in an app."
+Version 2 (the current version of Shift Match), made by Maya: "Volunteers sign up by text message, not in an app."
 It drops: Calendar view, Drag-to-swap, Google sign-in.
 
 STOP: 2 of 5 helpers

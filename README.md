@@ -121,7 +121,7 @@ On a real laptop each copy's store is `<copy folder>/graph` ([docs/gatekeeper.md
 `./try` plays a saved example session (Maya, Theo and Priya's weekend) into a fresh temporary copy, prints what Maya's signed change means for each helper, and removes the copy. It took 0.66 seconds on a Mac with the files cached and 2.4 seconds in a fresh clone, at commit `318e520` ([checks/output/try-timing-2026-12-03.txt](checks/output/try-timing-2026-12-03.txt)). The start of its output:
 
 ```
-Version 2 (the current version of Shift Match), signed by Maya: "Volunteers sign up by text message, not in an app."
+Version 2 (the current version of Shift Match), made by Maya: "Volunteers sign up by text message, not in an app."
 It drops: Calendar view, Drag-to-swap, Google sign-in.
 
 STOP: 2 of 5 helpers

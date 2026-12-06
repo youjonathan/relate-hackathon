@@ -30,7 +30,8 @@
       sg: null,            // suggested mode: { id, data, status, acc, sugOf, filled, again }
       jd: null,            // judgment mode (#/new/judgment/<judgment id>): { judgment, filled, missing }
       jc: null,            // the judgment cards of "Before the cut" (App.judgeCards), made when first needed
-      cr: null             // crew mode (#/new/crew/<report id>/<n>): { report, index, filled, missing, left }
+      cr: null,            // crew mode (#/new/crew/<report id>/<n>): { report, index, filled, missing, left }
+      ai: { text: {}, touched: {} }   // what an AI wrote into the form (by line key: sentence, reason, product, dw:<id>, at:<key>, ad:<key>, b:<note id>) and which of those lines the person then edited
     };
   }
 
@@ -103,6 +104,38 @@
     return d;
   }
   function chosenGoes(m) { return m.top.filter(function (id) { return S.drops[id]; }); }
+  // ---- the lines an AI wrote that the person has not touched (marked on step 2) ----
+  function aiSet(key, text) { if (nonEmpty(text)) S.ai.text[key] = String(text).trim(); }
+  function aiLine(key, shown) {   // the line is exactly what the AI wrote and was never edited
+    var a = S.ai.text[key];
+    return a != null && !S.ai.touched[key] && a === String(shown == null ? '' : shown).trim();
+  }
+  function aiBased(id) { return S.ai.text['b:' + id] != null && !S.ai.touched['b:' + id] && !!S.based[id]; }
+  function aiMark() { return '<span class="nw-ai">Written by the AI; you have not changed it</span>'; }
+  function addKeyOf(title) {   // the key of the added part with this title, or null
+    var k = null;
+    S.adds.forEach(function (a) { if (a.title.trim() === title && k == null) k = a.key; });
+    return k;
+  }
+  function aiMarks(st) {   // { line key: true } for each line of the statement an AI wrote and nobody changed
+    var out = {};
+    if (aiLine('sentence', st.sentence)) out.sentence = true;
+    if (aiLine('reason', st.reason)) out.reason = true;
+    if (aiLine('product', st.product)) out.product = true;
+    (st.drop_reasons || []).forEach(function (d) { var p = split(d, 3); if (aiLine('dw:' + p[0], p[1])) out['dw:' + p[0]] = true; });
+    var titleOf = {};   // an added part's id in the statement, and its name
+    (st.adds || []).forEach(function (a) {
+      var p = split(a, 3), k = addKeyOf(p[2]);
+      titleOf[p[0]] = p[2];
+      if (k != null && aiLine('at:' + k, p[2])) out['add:' + p[0]] = true;
+    });
+    (st.part_notes || []).forEach(function (n) {
+      var p = split(n, 2), k = titleOf[p[0]] != null ? addKeyOf(titleOf[p[0]]) : null;
+      if (k != null && aiLine('ad:' + k, p[1])) out['note:' + p[0]] = true;
+    });
+    (st.based_on || []).forEach(function (id) { if (aiBased(id)) out['b:' + id] = true; });
+    return out;
+  }
   function titledAdds() { return S.adds.filter(function (a) { return nonEmpty(a.title); }); }
 
   // ---- step 1: which part needs which ----
@@ -205,7 +238,7 @@
   function basedPicker() {
     var notes = researchNotes();
     if (!notes.length) return '';
-    var h = '<div class="hd" style="height:28px">Based on<span class="n">' + basedIds().length + '</span></div>' +
+    var h = '<div class="hd nw-sh">Based on<span class="n">' + basedIds().length + '</span></div>' +
       '<div class="note nw-bnote">Tick the research notes this change rests on. The change cites them.</div>';
     notes.forEach(function (n) {
       var on = !!S.based[n.id];
@@ -234,11 +267,12 @@
     if (!sug || m.first) { c.missing = true; return; }
     c.filled = true;
     S.sentence = oneLine(sug.sentence); S.reason = oneLine(sug.reason);
+    aiSet('sentence', S.sentence); aiSet('reason', S.reason);
     (sug.goes || []).forEach(function (g) {
       if (g && m.top.indexOf(g.id) >= 0) S.drops[g.id] = true;
       else c.left.push({ id: g && g.id, title: String((g && (g.title || g.id)) || ''), parent: g && m.parent && m.parent[g.id] ? m.nameOf(m.parent[g.id]) : '' });
     });
-    (sug.based_on || []).forEach(function (n) { if (n && n.id) S.based[n.id] = true; });
+    (sug.based_on || []).forEach(function (n) { if (n && n.id) { S.based[n.id] = true; aiSet('b:' + n.id, '1'); } });
   }
   function crewLines() {   // one plain line saying where the form came from, and one for a part it could not keep
     var c = S.cr;
@@ -275,7 +309,7 @@
     if (!l) { d.missing = true; return; }
     d.filled = true; d.line = l.name;
     S.reason = oneLine(l.judgment.words);
-    (l.judgment.evidence || []).forEach(function (n) { if (n && n.id) S.based[n.id] = true; });
+    (l.judgment.evidence || []).forEach(function (n) { if (n && n.id) { S.based[n.id] = true; aiSet('b:' + n.id, '1'); } });   // the reason is the person's own words, so only these notes are marked
   }
   function judgmentLines() {
     var d = S.jd;
@@ -292,6 +326,7 @@
     return S.jc;
   }
   function cutCards(st) {
+    if (st && (st.goes || []).length && S.draft && App.queue) App.queue.moment('cut', { key: S.draft.id, parts: st.goes });   // the queue opens once for this draft (queue.js)
     var sc = S.research && S.research.scorecard;
     if (!App.switchOn('research') || !st || !(st.goes || []).length || !sc || !Array.isArray(sc.lines)) return '';
     var jc = cards(), asked = U.askedLines(sc);
@@ -301,13 +336,13 @@
       '<div class="note">This change drops a part. Your answers on the scoring lines are yours; none of this stops you confirming.</div>' + jc.cards(asked) + '</div>';
   }
 
-  function basedReview(st) {   // step 2: the titles of the notes the statement cites
+  function basedReview(st, ai) {   // step 2: the titles of the notes the statement cites
     var ids = st && Array.isArray(st.based_on) ? st.based_on : [];
     if (!ids.length) return '';
     var title = {};
     ((S.research && S.research.notes) || []).forEach(function (n) { if (n && n.id) title[n.id] = n.title; });
     var h = '<div class="gapv"></div><div class="hd nw-quiet">Based on<span class="n">' + ids.length + '</span></div><div class="nw-notes">';
-    ids.forEach(function (id) { h += '<div class="acts" style="gap:8px"><span class="tag">Note</span><span class="s12 t2">' + esc(title[id] || id) + '</span></div>'; });
+    ids.forEach(function (id) { h += '<div class="acts" style="gap:8px"><span class="tag">Note</span><span class="s12 t2">' + esc(title[id] || id) + '</span>' + (ai && ai['b:' + id] ? aiMark() : '') + '</div>'; });
     return h + '</div>';
   }
 
@@ -380,8 +415,8 @@
     var m = model(ctx);
     if (!m.ready) return '<div class="nw-wrap"></div>';
     var idea = m.first ? (nonEmpty(S.name) ? S.name.trim() : '') : m.ver.idea;
-    var h = '<div class="nw-wrap"><div class="np"><div class="np-r nw-r"><div class="np-h hd">New change<span class="tag">Draft</span></div>';
-    h += passkeyFirst(ctx) + crewLines() + judgmentLines();
+    var h = '<div class="nw-wrap"><div class="np"><div class="np-r nw-r nw-main"><div class="np-h hd">New change<span class="tag">Draft</span></div>';
+    h += crewLines() + judgmentLines();
     if (m.first) {
       h += '<div class="pbec"><div class="hd" style="height:24px">Name</div><div class="now nw-edit">' + field('name', S.name, '', 'input') + pencil() + '</div></div>';
     }
@@ -399,9 +434,10 @@
       if (kept.length) h += '<div class="srow"><span class="mk stays"><i></i></span><span class="t2">Kept: ' + esc(kept.join(', ')) + '</span></div>';
     }
     h += '<div class="srow"><span class="btn sm ghost" data-nw="add">' + U.ico(U.ICON.plus) + 'Add a part</span></div>';
-    h += basedPicker();
-    h += '<div class="gapv"></div></div></div>';
-    h += '<div class="np-f">' + footText({ text: counts(m) }) + '<span class="grow"></span>' + signingAs(ctx) +
+    h += '<div class="gapv"></div></div>';
+    var side = passkeyFirst(ctx) + basedPicker();   // the right column holds what supports the change: the passkey prompt, then "Based on"
+    if (side) h += '<aside class="nw-side">' + side + '</aside>';
+    h += '</div><div class="np-f">' + footText({ text: counts(m) }) + '<span class="grow"></span>' + signingAs(ctx) +
       '<span class="btn pri' + (S.busy ? ' off' : '') + '" data-nw="review">' + (S.busy ? SPIN : '') + 'Review and confirm<kbd>⌘</kbd><kbd>↵</kbd></span></div></div>';
     return h;
   }
@@ -552,7 +588,7 @@
         (idea ? ' of ' + idea : '') + '. A newer one has been confirmed since. What you pasted is kept.', sgWays(m)), offFoot(ctx));
     }
     var X = numbering(m, lines), t = sgTotals(m);
-    var h = sgHead() + passkeyFirst(ctx) + fieldBlocks(m, m.ver.idea);
+    var pk = passkeyFirst(ctx), h = sgHead() + pk + (pk ? '<div class="gapv"></div>' : '') + fieldBlocks(m, m.ver.idea);
     h += '<div class="hd" style="height:28px">What should change<span class="n">' + t.rows + '</span><span class="grow"></span>' +
       '<span class="btn sm" data-nw="sg-all">' + CHECK + 'Accept all</span></div>';
     m.top.forEach(function (id) { h += sgPartRows(m, id, 0, id, !!S.drops[id], X); });
@@ -566,12 +602,15 @@
   // The suggestion's answer fills the form once: every field stays the person's to edit.
   function fillFrom(s) {   // never called for a suggestion that says the paste holds no change
     S.sentence = s.sentence || ''; S.reason = s.reason || ''; S.product = s.product || '';
+    aiSet('sentence', S.sentence); aiSet('reason', S.reason); aiSet('product', S.product);
     (s.parts || []).forEach(function (p) {
       S.sg.sugOf[p.part] = p;
-      if (p.keep === false) { S.drops[p.part] = true; S.dropWhy[p.part] = p.drop_reason || ''; }
+      if (p.keep === false) { S.drops[p.part] = true; S.dropWhy[p.part] = p.drop_reason || ''; aiSet('dw:' + p.part, S.dropWhy[p.part]); }
     });
     (s.new_parts || []).forEach(function (n) {
-      S.adds.push({ key: S.nextKey++, title: n.title || '', desc: n.description || '', quote: n.quote || '', sug: true });
+      var key = S.nextKey++;
+      S.adds.push({ key: key, title: n.title || '', desc: n.description || '', quote: n.quote || '', sug: true });
+      aiSet('at:' + key, n.title); aiSet('ad:' + key, n.description);
     });
   }
   function onSuggestion(id, j) {
@@ -760,23 +799,26 @@
       }).join(' ');
     }
 
-    var h = '<div class="nw-wrap"><div class="np"><div class="np-r nw-r"><div class="np-h hd">You are about to confirm</div>';
-    h += '<div class="field" style="padding-top:0;padding-bottom:6px">' + esc(st.sentence) + '</div>';
+    var ai = aiMarks(st), nAi = Object.keys(ai).length;
+    function mk(key) { return ai[key] ? aiMark() : ''; }
+    var h = '<div class="nw-wrap"><div class="np"><div class="np-r nw-r nw-main"><div class="np-h hd">You are about to confirm</div>';
+    if (nAi) h += '<div class="note nw-bnote nw-aihead">' + nAi + (nAi === 1 ? ' line was' : ' lines were') + ' written by the AI and not changed: read ' + (nAi === 1 ? 'it' : 'them') + ' before you confirm.</div>';
+    h += '<div class="field" style="padding-top:0;padding-bottom:6px">' + esc(st.sentence) + mk('sentence') + '</div>';
     if (st.idea_title) h += '<div class="s12 t2" style="margin-bottom:6px"><span class="t3">Name</span> ' + esc(st.idea_title) + '</div>';
-    if (nonEmpty(st.reason)) h += '<div class="s12 t2" style="margin-bottom:10px"><span class="t3">Why</span> ' + esc(st.reason) + '</div>';
+    if (nonEmpty(st.reason)) h += '<div class="s12 t2" style="margin-bottom:10px"><span class="t3">Why</span> ' + esc(st.reason) + mk('reason') + '</div>';
     var sum = [];
     if (dropNames.length) sum.push('<span class="k red">Dropped</span>' + names(dropNames));
     if (newNames.length) sum.push('<span class="k acc">New</span>' + names(newNames));
     if (nKept) sum.push('<span class="k">' + nKept + ' kept</span>');
     if (sum.length) h += '<div class="sum" style="margin-top:0">' + sum.join('<span class="gap"></span>') + '</div>';
     if (nonEmpty(st.product)) {
-      h += '<div class="s12 t2" style="margin-top:10px">' + esc(idea) + ' becomes: <span style="color:var(--text)">' + esc(st.product) + '</span></div>';
+      h += '<div class="s12 t2" style="margin-top:10px">' + esc(idea) + ' becomes: <span style="color:var(--text)">' + esc(st.product) + '</span>' + mk('product') + '</div>';
     }
     if (S.preview) h += previewGroups(ctx);
     h += breaksHtml(S.breaks, S.breaksNote);
     var rows = '';
     inListOrder((st.part_notes || []).map(function (n) { return split(n, 2); }), function (p) { return p[0]; }).forEach(function (p) {
-      if (oldNote[p[0]] !== p[1]) rows += '<div class="acts" style="gap:8px"><span class="tag">Note</span><span class="s12 t2">' + esc(nameOf(p[0]) + ': ' + p[1]) + '</span></div>';
+      if (oldNote[p[0]] !== p[1]) rows += '<div class="acts" style="gap:8px"><span class="tag">Note</span><span class="s12 t2">' + esc(nameOf(p[0]) + ': ' + p[1]) + '</span>' + mk('note:' + p[0]) + '</div>';
     });
     // a kept part that had a description in the replaced version and has none in the statement
     var noted = {};
@@ -787,13 +829,17 @@
     });
     inListOrder((st.drop_reasons || []).map(function (d) { return split(d, 3); }), function (p) { return p[0]; }).forEach(function (p) {
       rows += '<div class="acts" style="gap:8px"><span class="tag nw-cut" title="' + esc(nameOf(p[0])) + '">' + esc(nameOf(p[0])) + '</span><span class="s12 t2">' + esc(p[1]) +
-        (nonEmpty(p[2]) ? ' The team said: ' + esc(p[2]) : '') + '</span></div>';
+        (nonEmpty(p[2]) ? ' The team said: ' + esc(p[2]) : '') + '</span>' + mk('dw:' + p[0]) + '</div>';
+    });
+    (st.adds || []).forEach(function (a) {
+      var p = split(a, 3);
+      if (ai['add:' + p[0]]) rows += '<div class="acts" style="gap:8px"><span class="tag">New</span><span class="s12 t2">' + esc(p[2]) + '</span>' + aiMark() + '</div>';
     });
     (st.needs || []).map(function (n) { return split(n, 2); }).forEach(function (p) {
       rows += '<div class="acts" style="gap:8px"><span class="tag">Needs</span><span class="s12 t2">' + esc(nameOf(p[0]) + ' needs ' + nameOf(p[1])) + '</span></div>';
     });
     if (rows) h += '<div class="gapv"></div><div class="nw-notes">' + rows + '</div>';
-    h += basedReview(st);
+    h += basedReview(st, ai);
     h += cutCards(st);
     h += '<div style="margin-top:16px"><span class="btn sm ghost">' + U.ico(U.ICON.graph) + 'See what it reaches</span></div>';
     if (S.pk && S.pk.open) h += passkeyPanel();
@@ -822,7 +868,7 @@
     if (a.state === 'admitted') {
       return S.admittedNow ? '<div class="acts nw-adm"><span class="dot go"></span><span class="s12 t2">Your passkey is admitted. Write the change below and confirm it.</span></div>' : '';
     }
-    var p = S.pk || {}, h = '<div class="box nw-pk nw-pk1"><div class="lbl">Make a passkey for this laptop</div><div class="nw-pkbody">';
+    var p = S.pk || {}, h = '<div class="nw-pk nw-pk1"><div class="lbl">Make a passkey for this laptop</div><div class="nw-pkbody">';
     // with a fingerprint to show, the why sits under the compare line and is the same size as it (s12)
     var withFp = a.state === 'waiting' && p.mine && p.mine.fingerprint;
     var intro = '<div class="' + (withFp ? 's12 t2' : 't2') + '">Changes on this laptop are confirmed with your passkey. You unlock it with your fingerprint, device password or PIN.</div>';
@@ -850,11 +896,11 @@
         h += '<span class="btn sm' + (p.working ? ' off' : '') + '" data-nw="pk-make">' + (p.working ? SPIN : '') + 'Make a passkey</span>';
       }
     } else {
-      if (a.slip_origin) h += '<div class="s12 t2">Your admitted passkey is for ' + esc(a.slip_origin) + ', not this page, so it cannot confirm here. Make one on this page.</div>';
+      if (a.slip_origin) h += '<div class="s12 t2">The passkey you were admitted with was made for a different address than the one this page is opened from, so it cannot confirm changes here. Make a new passkey on this page.</div>';
       h += '<span class="btn sm' + (p.working ? ' off' : '') + '" data-nw="pk-make">' + (p.working ? SPIN : '') + 'Make a passkey</span>';
     }
     if (p.error) h += '<div class="note nw-warn">' + esc(p.error) + '</div>';
-    return h + '</div></div><div class="gapv"></div>';
+    return h + '</div></div>';
   }
   function sameFp(x, y) { return String(x).replace(/\s+/g, '').toLowerCase() === String(y).replace(/\s+/g, '').toLowerCase(); }
   // the fingerprint of a public key, worked out here as passkeys.key_fingerprint does: the first 16 hex characters of the
@@ -1034,7 +1080,7 @@
     var a = n.getAttribute('data-nw'), id = n.getAttribute('data-id');
     if (a === 'keep') { delete S.drops[id]; render(); }
     else if (a === 'drop') { S.drops[id] = true; render(); }
-    else if (a === 'based') { S.based[id] = !S.based[id]; render(); }
+    else if (a === 'based') { S.based[id] = !S.based[id]; S.ai.touched['b:' + id] = true; render(); }
     else if (a === 'need-open') { S.needOpen[id] = !S.needOpen[id]; render(); }
     else if (a === 'need') { toggleNeed(id, n.getAttribute('data-to')); render(); }
     else if (a === 'add') { S.adds.push({ key: S.nextKey++, title: '', desc: '' }); render(); }
@@ -1070,6 +1116,7 @@
       var key = Number(f.slice(3));
       S.adds.forEach(function (x) { if (x.key === key) x[f.slice(0, 2) === 'at' ? 'title' : 'desc'] = v; });
     }
+    S.ai.touched[f] = true;
     if (S.foot) S.foot = null;
     render();
   }

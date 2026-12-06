@@ -260,11 +260,188 @@
         !NOT_DRAWN_LINKS.every(function (k) { return has(kinds.links, k); })) return out;
     rows(ctx, 'SAID_BACK').forEach(function (r) { // oldest first, so the newest line of a pair wins
       var line = cleanSaid(r.line);
-      if (line !== null) out.set(JSON.stringify([r.agent, r.version]), [line, typeof r.at === 'string' ? r.at : null]);
+      if (line !== null) out.set(JSON.stringify([r.agent, r.version]), [line, typeof r.at === 'string' ? r.at : null, r.said]);
     });
     return out;
   }
-  function saidOf(said, agent, version) { return said.get(JSON.stringify([agent, version])) || [null, null]; }
+  function saidOf(said, agent, version) { return said.get(JSON.stringify([agent, version])) || [null, null, null]; }
+
+  // PageData._overturned: {target id: {id, words, by, at}} for the newest Overturn of each Decided or SaidBack
+  // item; empty when the copy's kinds have no Overturn or no OVERTURNS link
+  function overturned(ctx) {
+    var out = new Map();
+    if (!has(ctx.kinds.fields, 'Overturn') || !has(ctx.kinds.links, 'OVERTURNS')) return out;
+    rows(ctx, 'OVERTURNS').forEach(function (r) { // oldest first, so the newest overturn of a target wins
+      out.set(r.target, { id: r.id, words: r.words, by: r.by, at: typeof r.at === 'string' ? r.at : null });
+    });
+    return out;
+  }
+
+  // ---- the first line a helper hears: hooks.py and PageData._openings ----
+
+  var NAME_MAX = 40;   // hooks.NAME_MAX
+  // hooks.plain: one line, control characters gone, cut short by characters (code points, as Python counts them)
+  function plain(text, n) {
+    if (n === undefined) n = NAME_MAX;
+    var t = String(text === null || text === undefined || text === '' || text === 0 || text === false ? '' : text)
+      .replace(/[\u0000-\u001f\u007f]/g, ' ').split(PY_WHITE).filter(function (x) { return x !== ''; }).join(' ');
+    var cps = Array.from(t);
+    return cps.length <= n ? t : cps.slice(0, n - 1).join('').replace(PY_SPACE_END, '') + '\u2026';
+  }
+  // hooks.person_name: a name stored all in lower case starts with a capital
+  function personName(name) {
+    var n = plain(name === null || name === undefined || name === '' ? 'someone' : name, 60);
+    if (n !== n.toLowerCase() || n === n.toUpperCase()) return n;
+    var cps = Array.from(n);
+    return cps[0].toUpperCase() + cps.slice(1).join('');
+  }
+  // hooks.local_time: a saved UTC time as HH:MM on this computer's clock, or null when it is missing or unreadable
+  function localTime(at) {
+    var m = typeof at === 'string' ? /^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d):(\d\d)Z$/.exec(at) : null;
+    if (!m) return null;
+    var d = new Date(Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6]));
+    if (isNaN(d.getTime()) || d.getUTCMonth() !== m[2] - 1 || d.getUTCDate() !== +m[3] || +m[4] > 23 || +m[5] > 59 || +m[6] > 59) return null;
+    return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+  }
+  function listOf(names) { return names.length === 1 ? names[0] : names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1]; }
+  function uniq(list) { return list.filter(function (x, i) { return list.indexOf(x) === i; }); }
+
+  // hooks.opening_text
+  function openingText(entry) {
+    var signer = personName(entry.signer), at = localTime(entry.at), answer = entry.answer;
+    if (answer === 'stop') {
+      var served = [], roots = [];
+      entry.why.forEach(function (w) {
+        if (w.way === 'dropped choice' && w.dropped_root_title) {   // only a part this change drops (or one it is under)
+          served.push(plain(w.choice_title));
+          roots.push(plain(w.dropped_root_title));
+        }
+      });
+      served = uniq(served); roots = uniq(roots);
+      if (!served.length) return signer + ' made a change' + (at ? ' at ' + at + '.' : '.') + ' The part your task serves is no longer in the product. Stop.';
+      var withs = served.filter(function (x) { return roots.indexOf(x) < 0; });
+      var first = listOf(roots) + (roots.length === 1 ? ' was' : ' were') + ' dropped ' + (at ? 'by ' + signer + ' at ' + at : 'by ' + signer);
+      var task;
+      if (withs.length) {
+        first += ', and ' + listOf(withs) + ' with ' + (roots.length === 1 ? 'it' : 'them');
+        task = listOf(served) + (served.length === 1 ? ' was' : ' were') + ' your task' + (served.length === 1 ? '' : 's') + '.';
+      } else task = served.length === 1 ? 'That was your task.' : 'Those were your tasks.';
+      return first + '. ' + task + ' Stop.';
+    }
+    var made = at ? signer + ' made a change at ' + at + '.' : signer + ' made a change.';
+    if (answer === 'warning') return made + ' Your task may be affected.';
+    if (answer === 'carry on') return made + ' Your task carries on.';
+    return made;
+  }
+
+  // hooks._dropped_root: the part the version drops itself that `choice` is dropped under, or null
+  function droppedRoot(below, choice) {
+    if (!below.has(choice)) return null;
+    var ids = [choice];
+    while (below.has(ids[ids.length - 1])) ids.push(below.get(ids[ids.length - 1]).parent);
+    return below.get(ids[ids.length - 2]).title;
+  }
+
+  // hooks.version_entry and hooks.fill_entry
+  function hookEntry(version, heard, res, below, agentId) {
+    var entry = { id: version.id, signer: version.signer, at: version.at, sentence: version.sentence, heard: heard, answer: null, why: [], dropped: [] };
+    var me = res.agents.filter(function (a) { return a.id === agentId; })[0];
+    entry.dropped = res.dropped.map(function (d) { return { id: d.id, title: d.title }; });
+    if (me) {
+      entry.answer = me.answer;
+      entry.why = me.why.map(function (w) {
+        return { way: w.way, choice_title: w.choice_title, dropped_root_title: droppedRoot(below, w.choice), file: w.file, needed_title: w.needed_title };
+      });
+    }
+    return entry;
+  }
+
+  // pagedata._LogFacts: the links, the first record of each item and the records that rewrite things, read once from
+  // the taken entries of the change log, each with its laptop, its number and what it had seen
+  var ANSWER_LINKS = ['NEEDS', 'CHANGED', 'SERVES', 'TOOK', 'HEARD', 'OF'];
+  function logFacts(entries) {
+    var f = { links: [], items: new Map(), rewrites: [] };
+    entries.forEach(function (e) {
+      if (e.kind !== 'own' && e.kind !== 'received') return;
+      var r = e.record, act = r.action, name = act.action;
+      if (name === 'add_link') f.links.push([act.link, act.from_id, act.to_id, r.copy, r.seq]);
+      else if (name === 'change_of_mind') {   // a confirmed change writes its needs ("part|needed") as NEEDS links, with the change's own record
+        f.rewrites.push([r.copy, r.seq]);
+        var st = null;
+        try { st = JSON.parse(act.statement); } catch (e) { st = null; }
+        if (st && Array.isArray(st.needs)) st.needs.forEach(function (n) {
+          var i = typeof n === 'string' ? n.indexOf('|') : -1;
+          if (i > 0) f.links.push(['NEEDS', n.slice(0, i), n.slice(i + 1), r.copy, r.seq]);
+        });
+      }
+      else if (name === 'add_item' && act.item_id && !f.items.has(act.item_id)) f.items.set(act.item_id, [r.copy, r.seq, r.seen || {}]);
+      else if (name === 'remove_item' || (name === 'remove_link' && ANSWER_LINKS.indexOf(act.link) >= 0)) f.rewrites.push([r.copy, r.seq]);
+    });
+    return f;
+  }
+  // pagedata._LogFacts.hearing: the record that added the Heard item of this helper for this version
+  function hearingOf(f, agent, version) {
+    var ids = new Set();
+    f.links.forEach(function (l) { if (l[0] === 'HEARD' && l[1] === agent) ids.add(l[2]); });
+    for (var i = 0; i < f.links.length; i++) {
+      var l = f.links[i];
+      if (l[0] === 'OF' && ids.has(l[1]) && l[2] === version && f.items.has(l[1])) return f.items.get(l[1]);
+    }
+    return null;
+  }
+  // pagedata._before: whether a record was on the hearing laptop when it heard
+  function before(copy, seq, h) { return copy === h[0] ? seq < h[1] : seq <= (h[2][copy] || 0); }
+
+  // pagedata._same_as_heard
+  function sameAsHeard(f, agent, version, answer, why) {
+    var h = hearingOf(f, agent, version);
+    if (!h || f.rewrites.some(function (r) { return !before(r[0], r[1], h); })) return false;
+    var old = f.links.filter(function (l) { return before(l[3], l[4], h); });
+    var own = new Set();
+    old.forEach(function (l) { if (l[0] === 'TOOK' && l[1] === agent) own.add(l[2]); });
+    var serves = old.filter(function (l) { return l[0] === 'SERVES' && own.has(l[1]); });
+    if (answer === null || answer === undefined) return true;   // no work serves a part now, so none did then: its words were the same
+    if (!serves.length) return false;
+    if (answer === 'carry on') return true;
+    var servedChoice = function (c) { return serves.some(function (l) { return l[2] === c; }); };
+    function held(w) {
+      if (w.way === 'dropped choice') return servedChoice(w.choice);
+      if (w.way === 'needs') {
+        if (!servedChoice(w.choice)) return false;
+        var seen = new Set([w.choice]), todo = [w.choice];
+        while (todo.length) {
+          var x = todo.pop();
+          old.forEach(function (l) { if (l[0] === 'NEEDS' && l[1] === x && !seen.has(l[2])) { seen.add(l[2]); todo.push(l[2]); } });
+        }
+        return seen.has(w.needed);
+      }
+      if (w.way === 'shared file') {
+        var mine = new Set(), ownWorks = new Set(serves.map(function (l) { return l[1]; }));
+        old.forEach(function (l) { if (l[0] === 'CHANGED' && ownWorks.has(l[1])) mine.add(l[2]); });
+        return (w.dropped || []).some(function (d) {
+          var theirs = new Set();
+          old.forEach(function (l) { if (l[0] === 'SERVES' && l[2] === d.choice) theirs.add(l[1]); });
+          return old.some(function (l) { return l[0] === 'CHANGED' && theirs.has(l[1]) && mine.has(l[2]); });
+        });
+      }
+      return false;
+    }
+    return answer === 'stop' ? why.every(held) : why.some(held);
+  }
+
+  // PageData._openings: {Agent id: the first line that helper hears for this version, or null for a helper that
+  // has heard and the change log does not show the line is what it heard}
+  function openings(ctx, res) {
+    var S = Sorting(), vid = res.version.id, below = S.droppedUnder(ctx, vid), hear = new Map(), out = {};
+    var facts = logFacts(ctx.entries), raw = new Map();
+    res.agents.forEach(function (a) { raw.set(a.id, a); });
+    S.heard(ctx, vid).forEach(function (r) { hear.set(r.agent, r); });
+    rows(ctx, 'AGENTS').forEach(function (a) {
+      var h = hear.get(a.id), entry = hookEntry(res.version, !!(h && h.heard), res, below, a.id), me = raw.get(a.id);
+      out[a.id] = entry.heard && !sameAsHeard(facts, a.id, vid, entry.answer, me ? me.why : []) ? null : openingText(entry);
+    });
+    return out;
+  }
 
   // PageData._change_sorted
   function changeSorted(ctx, versionId) {
@@ -279,17 +456,19 @@
       throw e;
     }
     var helpers = res.agents.map(helperAnswer);
-    var said = saidBack(ctx);
+    var said = saidBack(ctx), over = overturned(ctx);
     helpers.forEach(function (h) {
       var s = saidOf(said, h.id, versionId);
       h.said = s[0];
       h.said_at = s[1];
+      h.said_id = s[2];
+      h.said_overturned = over.has(s[2]) ? over.get(s[2]) : null;
     });
     var c = res.coverage;
     return {
       found: true, current: true, version: res.version, fork: res.fork, current_versions: res.current_versions,
       dropped: res.dropped.map(function (d) { return { id: d.id, title: d.title }; }),
-      helpers: helpers,
+      helpers: helpers, opening: openings(ctx, res),
       coverage: c.sorted + ' of ' + c.with_work + ' helpers with work sorted; ' + c.heard + ' of ' + c.with_work +
         ' have heard ' + versionId,
       counts: c
@@ -515,7 +694,7 @@
       S.heard(ctx, v).forEach(function (r) { m.set(r.agent, r); });
       heard.set(v, m);
     });
-    var said = saidBack(ctx);
+    var said = saidBack(ctx), over = overturned(ctx);
     var out = agents.map(function (a) {
       return {
         id: a.id, name: a.name, tool: a.tool, person: a.person,
@@ -523,7 +702,7 @@
         works: works.has(a.id) ? Array.from(works.get(a.id).values()) : [],
         heard: current.map(function (v) {
           var h = heard.get(v).get(a.id), s = saidOf(said, a.id, v);
-          return { version: v, heard: !!(h && h.heard), at: h && h.heard ? h.at : null, said: s[0], said_at: s[1] };
+          return { version: v, heard: !!(h && h.heard), at: h && h.heard ? h.at : null, said: s[0], said_at: s[1], said_id: s[2], said_overturned: over.has(s[2]) ? over.get(s[2]) : null };
         }),
         last_seen: seen.has(a.id) ? seen.get(a.id) : null
       };
@@ -618,5 +797,6 @@
   A.helpers = helpers;
   A.graph = graph;
   A.cleanSaid = cleanSaid;
+  A.openingLogic = { logFacts: logFacts, sameAsHeard: sameAsHeard };   // for tests/test_opening_log_rule.py
   if (typeof module !== 'undefined' && module.exports) module.exports = A;
 })(typeof window !== 'undefined' ? window : globalThis);

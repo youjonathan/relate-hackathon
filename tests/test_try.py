@@ -18,7 +18,7 @@ def test_try_prints_the_example_sorting():
     r = try_cmd()
     assert r.returncode == 0 and r.stderr == ""
     out = r.stdout
-    assert 'signed by Maya: "Volunteers sign up by text message, not in an app."' in out
+    assert 'made by Maya: "Volunteers sign up by text message, not in an app."' in out
     block = {}
     current = None
     for line in out.splitlines():
@@ -54,6 +54,20 @@ def test_try_prints_the_example_sorting():
     assert "freed" not in out
 
 
+def test_try_prints_no_line_with_sign_as_a_word():
+    """Plain words (docs/app-screens.md): what ./try prints says "made" and "confirmed", never "sign", "signs",
+    "signed" or "signer". The example's own sentences ("Volunteers sign up by text", "Google sign-in") and the
+    printed queries (the store's `SIGNED_BY`, `AS signer`) stay."""
+    import re
+    r = try_cmd()
+    assert r.returncode == 0
+    allowed = re.compile(r"\bsign(?:s|ed|ing)?[- ](?:in|up)s?\b", re.I)
+    banned = re.compile(r"\b(?:sign|signs|signed|signer|signers|signing|signature|signatures|unsigned)\b", re.I)
+    code = re.compile(r"SIGNED_BY|\bAS signer\b")  # the printed Cypher keeps the store's own names
+    bad = [line for line in r.stdout.splitlines() if not code.search(line) and banned.search(allowed.sub(" ", line))]
+    assert bad == []
+
+
 def test_try_prints_the_demo_section_after_the_others():
     out = try_cmd().stdout
     head, _, demo = out.partition("\nDEMO (Shift Match)")
@@ -80,7 +94,7 @@ def test_try_prints_the_event_section_after_the_demo_section():
     out = try_cmd().stdout
     event = out.partition("\nEVENT (Relate by Neo4j Hackathon)")[2].partition("\nRESEARCH")[0]
     assert event and event.rstrip().endswith("nothing here judges whether it does.")
-    assert "Signed by maya at 10:58:00; its rules came from https://relate.devpost.com/rules (read 2026-11-27), " \
+    assert "Confirmed by maya at 10:58:00; its rules came from https://relate.devpost.com/rules (read 2026-11-27), " \
            "https://relate.devpost.com/ (read 2026-11-27)." in event
     assert "Deadline Dec 11, 2026 @ 6:00pm PST (2026-12-12T02:00:00Z): 326.5 hours left." in event
     assert "Scoring lines (5):" in event and "Required items (11):" in event
@@ -159,7 +173,7 @@ def test_try_plays_the_saved_example_and_removes_the_copy(tmp_path):
     env = dict(os.environ, TMPDIR=str(tmp_path))
     r = subprocess.run([str(ROOT / "try")], capture_output=True, text=True, env=env, timeout=120)
     assert r.returncode == 0 and r.stderr == ""
-    assert r.stdout.startswith('Version 2 (the current version of Shift Match), signed by Maya: ')
+    assert r.stdout.startswith('Version 2 (the current version of Shift Match), made by Maya: ')
     assert list(tmp_path.iterdir()) == []  # the fresh copy is gone
 
 
@@ -175,9 +189,9 @@ def test_try_with_a_pace_shows_the_records_arrive_then_the_same_report():
     plain = try_cmd()
     paced = try_cmd("--pace", "5000")
     assert paced.returncode == 0 and paced.stderr == ""
-    head, _, report = paced.stdout.partition("Played 230 of 230 saved records")
-    assert head.count("\n") == 230 and "accepted" in head
-    assert "230 accepted, 0 refused, 0 stopped" in paced.stdout
+    head, _, report = paced.stdout.partition("Played 215 of 215 saved records")
+    assert head.count("\n") == 215 and "accepted" in head
+    assert "215 accepted, 0 refused, 0 stopped" in paced.stdout
     assert paced.stdout.endswith(plain.stdout)
     assert try_cmd("whatif", "--pace", "5000", "--drop", "dashboard", "--sentence", "x").returncode == 0
 
@@ -185,7 +199,7 @@ def test_try_with_a_pace_shows_the_records_arrive_then_the_same_report():
 def test_try_with_a_stretch_pace_ends_on_the_event_story():
     paced = try_cmd("--pace", "20000x until 11:02:30, 5000x")
     assert paced.returncode == 0 and paced.stderr == ""
-    records = paced.stdout.partition("Played 230 of 230")[0].splitlines()
+    records = paced.stdout.partition("Played 215 of 215")[0].splitlines()
     assert [r for r in records if r.startswith("11:08:00  theo")] and records[-1].startswith("11:29:00  maya")
     assert all("accepted" in r for r in records)
 

@@ -972,3 +972,20 @@ def test_labels_read_the_whole_log_when_an_upgrade_comment_holds_u2028(trio):
     log = trio.dirs["laptop"] / "changes.jsonl"
     assert "\u2028" in log.read_text(encoding="utf-8")
     assert len(labels.read_log(log)) == log.read_bytes().count(b"\n")
+
+
+def test_the_team_file_is_the_union_of_main_and_the_rights_branch():
+    """The merged `kinds/team.toml` only adds to `main`'s file and to the rights branch's file as each
+    was before the two met, and holds every kind, link, signed entry and draft of both."""
+    fixtures = REPO / "tests" / "fixtures"
+    main_side = kinds_mod.load(fixtures / "team-main-before-rights-merge.toml")
+    rights_side = kinds_mod.load(fixtures / "team-rights-branch-before-main-merge.toml")
+    merged = kinds_mod.load(TEAM_FILE)
+    for old in (main_side, rights_side):
+        assert kindsupgrade.problems(old, merged) == []
+        assert not set(old.fields) - set(merged.fields)
+        assert not set(old.links) - set(merged.links)
+        assert old.signed_kinds <= merged.signed_kinds and old.signed_links <= merged.signed_links
+        assert set(old.drafts.items()) <= set(merged.drafts.items())
+    assert {"Overturn", "Rights", "Ask", "AskAnswer", "Session", "Decided"} <= set(merged.fields)
+    assert {"OVERTURNS", "ASKED", "DECIDED"} <= set(merged.links)

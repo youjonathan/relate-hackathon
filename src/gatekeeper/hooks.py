@@ -500,6 +500,28 @@ def _dropped_root(below: dict, choice) -> str | None:
     return below[ids[-2]]["title"]
 
 
+def version_entry(v: dict, heard: bool) -> dict:
+    """One current version as a hook tells it, before the sorting's answer is put in."""
+    return {"id": v["id"], "signer": v["signer"], "at": v["at"], "sentence": v["sentence"],
+            "heard": heard, "answer": None, "why": [], "dropped": []}
+
+
+def fill_entry(entry: dict, res: dict, below: dict, agent_id: str) -> dict:
+    """Put the sorting's answer for one Agent (`res` is `sorting.sort_version`'s result, `below` is
+    `sorting.dropped_under`) into a version's entry: what the version drops, and the Agent's answer
+    and why. An Agent with no recorded work keeps the answer None."""
+    me = next((a for a in res["agents"] if a["id"] == agent_id), None)
+    entry["dropped"] = [{"id": d["id"], "title": d["title"]} for d in res["dropped"]]
+    if me is not None:
+        entry["answer"] = me["answer"]
+        entry["why"] = [{"way": w.get("way"), "choice_title": w.get("choice_title"),
+                         "dropped_root_title": _dropped_root(below, w.get("choice")),
+                         "file": w.get("file"), "needed_title": w.get("needed_title"),
+                         "dropped_titles": [d.get("title") for d in w.get("dropped", [])]}
+                        for w in me["why"]]
+    return entry
+
+
 def view_on(conn, agent_id: str, person_id: str | None, all_versions: bool, with_live: bool = True) -> dict:
     """What this Agent needs to know from the graph, on any connection that `sorting.run` takes:
     each current version (signer, time, sentence, whether the Agent heard it, the sorting's answer
@@ -514,20 +536,11 @@ def view_on(conn, agent_id: str, person_id: str | None, all_versions: bool, with
     for v in sorting.current_versions(conn):
         mine = {r["agent"]: r for r in sorting.heard(conn, v["id"])}.get(agent_id)
         heard = bool(mine and mine["heard"])
-        entry = {"id": v["id"], "signer": v["signer"], "at": v["at"], "sentence": v["sentence"],
-                 "heard": heard, "answer": None, "why": [], "dropped": []}
+        entry = version_entry(v, heard)
         if all_versions or not heard:
             res = sorting.sort_version(conn, v["id"])
-            me = next((a for a in res["agents"] if a["id"] == agent_id), None)
-            entry["dropped"] = [{"id": d["id"], "title": d["title"]} for d in res["dropped"]]
             below = sorting.dropped_under(conn, v["id"])  # each dropped part and the part it is under
-            if me is not None:
-                entry["answer"] = me["answer"]
-                entry["why"] = [{"way": w.get("way"), "choice_title": w.get("choice_title"),
-                                 "dropped_root_title": _dropped_root(below, w.get("choice")),
-                                 "file": w.get("file"), "needed_title": w.get("needed_title"),
-                                 "dropped_titles": [d.get("title") for d in w.get("dropped", [])]}
-                                for w in me["why"]]
+            fill_entry(entry, res, below, agent_id)
         versions[v["id"]] = entry
     view = {"agent_exists": agent_id in have, "person": person, "versions": versions}
     if with_live:
@@ -619,7 +632,7 @@ def _list(names: list[str]) -> str:
 
 def opening_text(entry: dict) -> str:
     """The first sentence a helper hears, built from the data only: the part its work serves, who
-    signed the change and when (the laptop's own time). A stopped helper is told to stop; the
+    made the change and when (the laptop's own time). A stopped helper is told to stop; the
     opening names a part only when this change drops it (directly or with the part it is under),
     otherwise it names none. Names are plain and cut short."""
     signer = person_name(entry["signer"])
@@ -634,7 +647,7 @@ def opening_text(entry: dict) -> str:
                 roots.append(plain(w.get("dropped_root_title")))
         served, roots = list(dict.fromkeys(served)), list(dict.fromkeys(roots))
         if not served:
-            return (f"{signer} signed a change" + (f" at {at}." if at else ".")
+            return (f"{signer} made a change" + (f" at {at}." if at else ".")
                     + " The part your task serves is no longer in the product. Stop.")
         withs = [s for s in served if s not in roots]
         when = f"by {signer} at {at}" if at else f"by {signer}"
@@ -645,12 +658,12 @@ def opening_text(entry: dict) -> str:
         else:
             task = "That was your task." if len(served) == 1 else "Those were your tasks."
         return f"{first}. {task} Stop."
-    signed = f"{signer} signed a change at {at}." if at else f"{signer} signed a change."
+    made = f"{signer} made a change at {at}." if at else f"{signer} made a change."
     if answer == "warning":
-        return f"{signed} Your task may be affected."
+        return f"{made} Your task may be affected."
     if answer == "carry on":
-        return f"{signed} Your task carries on."
-    return signed
+        return f"{made} Your task carries on."
+    return made
 
 
 def sentence_text(sentence) -> str:
@@ -664,8 +677,8 @@ def sentence_text(sentence) -> str:
 def version_facts(entry: dict, agent_name: str, copy_dir=None, session: str = "SESSION_ID", codex: bool = False) -> str:
     signer = person_name(entry["signer"])
     lines = [opening_text(entry),
-             f"A change is current: version {plain(entry['id'], 64)}, signed by {signer} at {entry['at'] or 'an unknown time'}.",
-             f"Signed sentence from {signer}, word for word: \"{sentence_text(entry['sentence'])}\"",
+             f"A change is current: version {plain(entry['id'], 64)}, made by {signer} at {entry['at'] or 'an unknown time'}.",
+             f"Sentence from {signer}, word for word: \"{sentence_text(entry['sentence'])}\"",
              dropped_text(entry),
              f"For this helper ({plain(agent_name, 60)}): {meaning(entry, SHARED_SHOWN if codex else None)}"]
     if copy_dir is not None:  # a fact about the command that records the helper's own reading
@@ -684,8 +697,8 @@ def version_facts(entry: dict, agent_name: str, copy_dir=None, session: str = "S
 
 def deny_reason(entry: dict, shared_shown: int | None = None) -> str:
     signer = person_name(entry["signer"])
-    return (f"{opening_text(entry)} The gatekeeper's sorting stops this helper. Version {plain(entry['id'], 64)} was signed by {signer} "
-            f"at {entry['at'] or 'an unknown time'}. Signed sentence from {signer}, word for word: "
+    return (f"{opening_text(entry)} The gatekeeper's sorting stops this helper. This change was made by {signer} "
+            f"at {entry['at'] or 'an unknown time'}. Sentence from {signer}, word for word: "
             f"\"{sentence_text(entry['sentence'])}\" {dropped_text(entry)} "
             f"For this helper: {meaning(entry, shared_shown)}")
 

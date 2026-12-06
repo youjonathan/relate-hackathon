@@ -195,7 +195,7 @@ def _id(value, what: str) -> str:
 
 def parse_statement(text) -> Statement:
     """Read a statement's text, one of the four a person signs with `person_statement` (`demo steps`,
-    `demo run`, `event`, `answers`, `judgment`, `rights`, `ask answer`, chosen by `what`); anything that is not exactly one of them in
+    `demo run`, `event`, `answers`, `judgment`, `overturn`, `rights`, `ask answer`, chosen by `what`); anything that is not exactly one of them in
     canonical form raises `DemoError`."""
     if not isinstance(text, str):
         raise DemoError("a statement is text")
@@ -209,7 +209,7 @@ def parse_statement(text) -> Statement:
     if not isinstance(d, dict):
         raise DemoError("a statement is an object")
     what = d.get("what")
-    if what in ("event", "answers", "judgment"):
+    if what in ("event", "answers", "judgment", "overturn"):
         from . import event  # event reads this module, so import late
         return event.parse(text)
     if what in ("rights", "ask answer"):
@@ -217,7 +217,7 @@ def parse_statement(text) -> Statement:
         return rights.parse(text)
     if what not in (WHAT_STEPS, WHAT_RUN):
         raise DemoError("the statement is not demo steps, a demo run, an event, an answers list, a "
-                        "judgment, the team's rights or an answer to an ask")
+                        "judgment, an overturn, the team's rights or an answer to an ask")
     keys = _STEPS_KEYS if what == WHAT_STEPS else _RUN_KEYS
     if d.keys() != keys:
         raise DemoError(f"a {what} statement needs exactly: " + ", ".join(sorted(keys)))

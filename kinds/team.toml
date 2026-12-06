@@ -178,6 +178,11 @@ fields = ["action", "match", "what", "at"]
 [kinds.AskAnswer]
 fields = ["at", "answer", "words"]
 
+# a person's words on one line a helper wrote (a logged choice or a said-back line): what the person
+# wants instead, one line, signed. A helper never writes one (docs/decided.md, "Overturn")
+[kinds.Overturn]
+fields = ["at", "words"]
+
 [links]
 OF        = [["Version", "Idea"], ["Heard", "Version"], ["SaidBack", "Version"], ["Demo", "Idea"],
              ["Run", "DemoStep"]]
@@ -201,7 +206,7 @@ WORKS_FOR = [["Agent", "Person"]]
 SUPERSEDES    = [["Event", "Event"], ["Answers", "Answers"], ["Judgment", "Judgment"],
                  ["Rights", "Rights"], ["AskAnswer", "AskAnswer"]]
 RECORDED_BY   = [["Event", "Person"], ["Answers", "Person"], ["Judgment", "Person"],
-                 ["Rights", "Person"], ["AskAnswer", "Person"]]
+                 ["Rights", "Person"], ["AskAnswer", "Person"], ["Overturn", "Person"]]
 LISTED_IN     = [["ScoringLine", "Event"], ["RequiredItem", "Event"], ["RightsLine", "Rights"],
                  ["RightsClass", "Rights"]]
 ANSWERS_IDEA  = [["Answers", "Idea"]]
@@ -230,15 +235,16 @@ JUDGES        = [["Judgment", "ScoringLine"]]
 WEIGHED       = [["Judgment", "ResearchNote"]]
 ANSWERS       = [["Judgment", "Card"], ["AskAnswer", "Ask"]]
 ASKED         = [["Agent", "Ask"]]
+OVERTURNS     = [["Overturn", "SaidBack"]]
 
 # what only a person's signed change of mind may write: no permission slip can grant these (the
 # demo's kinds and links are written only by a person's signed demo steps and demo run, the
-# event's by a person's signed event and answers list, the judgment's by a person's signed judgment, and BASED_ON, a signed change's citation of
+# event's by a person's signed event and answers list, the judgment's by a person's signed judgment, the overturn's by a person's signed overturn, and BASED_ON, a signed change's citation of
 # the research notes it rests on, by a person's signed change)
 [signed]
 kinds = ["Idea", "Version", "Person", "Demo", "DemoStep", "Run", "Event", "ScoringLine",
-         "RequiredItem", "Answers", "Mark", "LineKinds", "Judgment", "Rights", "RightsLine",
-         "RightsClass", "AskAnswer"]
+         "RequiredItem", "Answers", "Mark", "LineKinds", "Judgment", "Overturn", "Rights",
+         "RightsLine", "RightsClass", "AskAnswer"]
 links = [
   ["OF", "Version", "Idea"],
   ["REPLACES", "Version", "Version"],
@@ -280,6 +286,8 @@ links = [
   ["SUPERSEDES", "AskAnswer", "AskAnswer"],
   ["RECORDED_BY", "AskAnswer", "Person"],
   ["ANSWERS", "AskAnswer", "Ask"],
+  ["RECORDED_BY", "Overturn", "Person"],
+  ["OVERTURNS", "Overturn", "SaidBack"],
 ]
 
 # the draft kinds: for each, the person kind whose signed statement accepts it. A draft kind is not

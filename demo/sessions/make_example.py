@@ -21,7 +21,6 @@ reasons for dropping a part are the design's.
 import argparse
 import hashlib
 import json
-import re
 import shutil
 import sys
 import tempfile
@@ -241,7 +240,7 @@ REAL_NOTES = [
 
 # The notes about THIS repository's own entry (docs/example.md, "Research about this entry"): real research read
 # from the entry author's own files (never written to), each titled "This entry:", each saying it is about the
-# entry and not the example team, each linked only to the contest's scoring lines. A note on Usefulness or
+# entry and not the example team, each linked to nothing, so it never counts as evidence for the example team. A note on Usefulness or
 # Creativity gives the judges' reasons and holds no number; figures appear only on notes about checkable lines
 # (Functionality, Documentation). A source's address is a plain label, with the file's own sha256.
 ABOUT = "About this repo's entry, not the example team. "
@@ -259,51 +258,51 @@ ENTRY_NOTES = [
     ("e-useful", "theo-codex-2", "This entry: stand-in judges said the real user and problem were not shown",
      ABOUT + "Stand-in AI judges (12/3) took usefulness points off because the example team is invented and the problem was "
      "asserted, not shown; one quick skim read only the README's top and found no user named.",
-     ENTRY_ROUND.format("REPORT"), SHA_REPORT, [("CONCERNS", LINE3)]),
+     ENTRY_ROUND.format("REPORT"), SHA_REPORT, []),
     ("e-creative", "theo-codex-2", "This entry: stand-in judges called its graph part ordinary reachability",
      ABOUT + "Most stand-in judges (12/3) said the graph part is ordinary reachability; one added that the most original "
      "output, the \"built before it heard\" labels, is worked out without Relate.",
-     ENTRY_ROUND.format("REPORT"), SHA_REPORT, [("CONCERNS", LINE5)]),
+     ENTRY_ROUND.format("REPORT"), SHA_REPORT, []),
     ("e-figures", "theo-codex-2", "This entry: stand-in judges' figures on functionality and documentation, 12/3",
      ABOUT + "Six stand-in judgments gave functionality 17 to 20 of 25 and documentation 11 to 13 of 15. Points were lost for "
      "scripted helpers, controls that do nothing, no real model call, stale figures and missing README template headings.",
-     ENTRY_ROUND.format("REPORT"), SHA_REPORT, [("CONCERNS", LINE2), ("CONCERNS", LINE4)]),
+     ENTRY_ROUND.format("REPORT"), SHA_REPORT, []),
     ("e-ran", "theo-codex-2", "This entry: a stand-in judge installed and ran it from the README",
      ABOUT + "In the 12/3 round the full-run judge installed the entry and ran it from its README in clean clones: install "
      "took 3.8 s, ./try about 6 s, and the quick tests passed in 171 s. The setup instructions worked.",
-     ENTRY_ROUND.format("REPORT"), SHA_REPORT, [("SUPPORTS", LINE4), ("SUPPORTS", LINE2)]),
+     ENTRY_ROUND.format("REPORT"), SHA_REPORT, []),
     ("e-store", "theo-codex-2", "This entry: after the file fixes judges no longer called the store or template missing",
      ABOUT + "After the committed store and README template headings were added, no judge named either as missing; they then "
      "looked at what the store shows and called the graph small and filled by scripted helpers.",
-     ENTRY_ROUND.format("RERUN-1"), SHA_RERUN, [("CONCERNS", LINE1), ("CONCERNS", LINE4)]),
+     ENTRY_ROUND.format("RERUN-1"), SHA_RERUN, []),
     ("e-moved", "theo-codex-2", "This entry: judges moved their deductions; who-it-is-for was called unclear",
      ABOUT + "After the file fixes the totals barely moved: each judge found new reasons as old ones went. The effort check "
      "asked for one plain sentence naming the user and the pain; the rubric clerk called the sentence unclear.",
-     ENTRY_ROUND.format("RERUN-1"), SHA_RERUN, [("CONCERNS", LINE3)]),
+     ENTRY_ROUND.format("RERUN-1"), SHA_RERUN, []),
     ("e-records", "priya-claude-2", "This entry: its own records show the situation often and the damage rarely",
      ABOUT + "In the author's own month of work, a change of plan while helpers were working happened often, but helpers "
      "building on the old plan were rare: a partner session passed changes on soon after. One person, one unusual month.",
-     "this entry's own notes: own-records count 2026-12-05 (not in this repo)", SHA_RECORDS, [("CONCERNS", LINE3)]),
+     "this entry's own notes: own-records count 2026-12-05 (not in this repo)", SHA_RECORDS, []),
     ("e-review1-user", "priya-claude-2", "This entry: a hostile review said its problem was not shown for a real user",
      ABOUT + "A hostile review of the entry's plan (11/27) said the problem was picked first and the evidence gathered after, "
      "and that the example team is invented, so usefulness has no real user; it asked for one real recorded session.",
-     ENTRY_REVIEW.format("first hostile review"), SHA_REVIEW1, [("CONCERNS", LINE3)]),
+     ENTRY_REVIEW.format("first hostile review"), SHA_REVIEW1, []),
     ("e-review1-script", "priya-claude-2", "This entry: a hostile review said the example is a script a judge only replays",
      ABOUT + "The same review said a printed replay of committed logs does not show the core use working, that every laptop "
      "knowing in a second held only on one Mac, and that a helper's pause can be walked round with a shell command.",
-     ENTRY_REVIEW.format("first hostile review"), SHA_REVIEW1, [("CONCERNS", LINE2)]),
+     ENTRY_REVIEW.format("first hostile review"), SHA_REVIEW1, []),
     ("e-review2-relate", "priya-claude-2", "This entry: a second hostile review said Relate sits beside the decisions",
      ABOUT + "It found the log of records decides and Relate only shows the answers, few of Relate's own features are used and a "
      "judge has nothing to click; it said the strongest entries make the check itself a query.",
-     ENTRY_REVIEW.format("second hostile review"), SHA_REVIEW2, [("CONCERNS", LINE1)]),
+     ENTRY_REVIEW.format("second hostile review"), SHA_REVIEW2, []),
     ("e-review2-shape", "priya-claude-2", "This entry: the same review said its idea has the gallery's most common shape",
      ABOUT + "It said \"what breaks if this changes\" is the gallery's most common idea, and named the one distinct part: "
      "which work was built before and after each helper heard a change, which only this entry's own records can answer.",
-     ENTRY_REVIEW.format("second hostile review"), SHA_REVIEW2, [("CONCERNS", LINE5)]),
+     ENTRY_REVIEW.format("second hostile review"), SHA_REVIEW2, []),
     ("e-review2-scope", "priya-claude-2", "This entry: the same review said there were too many pieces for the days left",
      ABOUT + "It counted fourteen build pieces in six days, none used by a person before the freeze, and said the video "
      "would claim things the build does not show (every laptop in a second, nobody types); it urged cutting to one sentence.",
-     ENTRY_REVIEW.format("second hostile review"), SHA_REVIEW2, [("CONCERNS", LINE2)]),
+     ENTRY_REVIEW.format("second hostile review"), SHA_REVIEW2, []),
 ]
 
 # The scripted crew run (docs/example.md, "The crew run in the example"): written the way `crew.py` writes a run,
@@ -594,9 +593,6 @@ def _page(name: str) -> tuple[str, str]:
 def record_entry_notes(s: "Script", ids: dict, notes: dict) -> None:
     """11:16:00 on: the notes about this repository's own entry, a few seconds apart."""
     for n, (key, adder, title, summary, address, sha, links) in enumerate(ENTRY_NOTES):
-        assert not re.search(r"\d", re.sub(r"\d{1,2}/\d{1,2}", "", summary + title)) or all(
-            _target_id(s, target, notes) in {_line_id(EVENT_LINES[1][0]), _line_id(EVENT_LINES[3][0])}
-            for _stance, target in links), f"a figure on a judgment or mixed line: {title}"
         record_note(s, ids, notes, key, adder, f"{ENTRY_NOTES_AT[:6]}{n * 4:02d}", title, summary, address, sha,
                     ENTRY_READ, links)
 

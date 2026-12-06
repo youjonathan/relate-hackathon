@@ -178,7 +178,8 @@ def test_an_unexpected_error_is_a_json_500_and_the_server_goes_on(tmp_path, caps
 
 APP = ROOT / "src" / "gatekeeper" / "app"
 SCREENS = ("graph", "product", "change", "helpers", "new", "notes", "demo", "event", "research")
-STATIC = {"index.html": "text/html", "look.css": "text/css", "app.js": "text/javascript",
+STATIC = {"index.html": "text/html", "look.css": "text/css", "app.js": "text/javascript", "queue.js": "text/javascript",
+          "queue.css": "text/css",
           **{f"screen-{n}.js": "text/javascript" for n in SCREENS},
           **{f"screen-{n}.css": "text/css" for n in SCREENS if n != "graph"}}
 
@@ -246,7 +247,7 @@ def test_the_static_addresses_keep_the_server_rules(server):
 def test_every_app_file_is_in_the_table_and_is_on_disk(server):
     _, port, _ = server
     from gatekeeper.pageserver import APP_FILES
-    assert APP_FILES == {**STATIC, "bloom.js": "text/javascript"}
+    assert APP_FILES == {**STATIC, "bloom.js": "text/javascript", "sky.js": "text/javascript", "sky.css": "text/css"}
     for name in STATIC:
         assert (APP / name).is_file(), name
     page = call_full(port, "/")[2].decode("utf-8")

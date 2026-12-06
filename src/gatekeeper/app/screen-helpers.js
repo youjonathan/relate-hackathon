@@ -19,6 +19,7 @@
   var tb = null;           // the frame's top bar, where the chips are
   var root = null;         // the page, where the links are pressed
   var lastPicked = null;   // the helper the panel was drawn for last
+  var ov = null;           // the Overturn box of a said-back line (App.overturns), made on mount
 
   function natural(a, b) { return String(a).localeCompare(String(b), undefined, { numeric: true }); }
   function ms(iso) { var t = Date.parse(iso); return isNaN(t) ? null : t; }
@@ -57,6 +58,11 @@
     }
     return null;
   }
+  function saidEntry(ctx, h) {   // the helper's record for the drawn version: the id of its said-back line and any Overturn of it
+    var list = h.heard || [];
+    for (var i = 0; i < list.length; i++) if (list[i] && ctx.ver && list[i].version === ctx.ver.id) return list[i];
+    return null;
+  }
   function saidText(line) { return 'Said back: \u201c' + line + '\u201d'; }
 
   function helperList(ctx) { return (ctx.helpers && ctx.helpers.helpers) || []; }
@@ -71,9 +77,37 @@
     if (row.kind === 'soon') return '<span class="pill soon"><span class="dot hollow"></span>Not heard yet</span>';
     return row.kind === 'late' ? U.pill('attn', 'Not heard yet') : U.pill(row.kind, WORD_OF[row.kind]);
   }
-  function secsOf(row) {   // the table's Heard cell: seconds to hear, or the wait
-    if (row.wait == null) return null;
-    return notHeard(row) ? 'waiting ' + dur(row.wait) : dur(row.wait);
+
+  // ---- the first line a helper hears ----
+  // The server works it out with the hooks' own code (the change answer's `opening`, one line for each helper), so the
+  // page shows the words a hook tells and builds none. It is null for a helper that has already heard when the graph
+  // cannot say the line is still the one it heard; the page then shows only when it heard.
+  function openingOf(ctx, h) {   // the line, or null (heard, line not known), or '' (nothing is known for this helper)
+    if (!sort || !ctx.ver || sort.id !== ctx.ver.id || !sort.json || !sort.json.opening) return '';
+    var o = sort.json.opening;
+    return Object.prototype.hasOwnProperty.call(o, h.id) ? o[h.id] : '';
+  }
+  function heardAtOf(ctx, h, row, s) {
+    if (s && s.heard_at) return s.heard_at;
+    return row && row.path && row.path.heard_at ? row.path.heard_at : null;
+  }
+
+  function listOf(names) { return names.length === 1 ? names[0] : names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1]; }
+
+  // The change being told, at the top: its sentence, who made it and when, what it dropped, and how many have heard it.
+  function leadHtml(ctx) {
+    var ver = ctx.ver;
+    if (!ver) return '';
+    var who = ver.signer ? U.personName(ver.signer) : '', at = ver.at ? clockTime(ver.at) : '';
+    var rows = (ctx.work && ctx.work.rows) || [], heard = rows.filter(function (r) { return r.kind === 'stop' || r.kind === 'warned' || r.kind === 'go'; }).length;
+    var after = !!(ver.replaces && ver.replaces.length);
+    var sub = after ? (who ? who + '’s change' : 'The change') + (at ? ' at ' + at : '') : (who ? who + ' made the first version' : 'The first version was confirmed') + (at ? ' at ' + at : '');
+    if (after && sort && sort.id === ver.id && sort.json && sort.json.dropped) {
+      var gone = sort.json.dropped.map(function (d) { return d.title; }).filter(Boolean);
+      sub += gone.length ? ' dropped ' + listOf(gone) + '.' : ' drops no part.';
+    } else sub += '.';
+    if (rows.length) sub += ' ' + (heard === rows.length ? 'Every AI helper has heard it.' : heard + ' of ' + rows.length + ' AI helpers have heard it.');
+    return '<div class="hp-lead"><div class="hp-q">' + (ver.sentence ? '“' + esc(ver.sentence) + '”' : '') + '</div><div class="hp-sub">' + esc(sub) + '</div></div>';
   }
 
   // ---- the table ----
@@ -97,38 +131,30 @@
     return out;
   }
 
-  // `ticks` collects the values that change every second; each sits in its own small element that is
-  // filled in place after the page is set (as screen-change.js does), so the rest is not replaced.
-  function rowHtml(ctx, h, selectedId, ticks) {
+  // One row per helper: its name with the program under it, its task, and what it heard: the pill, the first line it
+  // heard and what it said back. The seconds it took to hear are not shown here (the panel has them).
+  function builtOf(ctx, h) {
     var row = rowOf(ctx, h), s = sortedOf(ctx, h);
-    var heardCell = '<span class="t3">—</span>';
-    if (row && row.wait != null) {
-      if (notHeard(row)) {
-        var id = 'hp-wait-' + ticks.length;
-        ticks.push([id, dur(row.wait)]);
-        heardCell = 'waiting <span class="hp-tick" id="' + id + '"></span>';
-      } else {
-        heardCell = esc(dur(row.wait));
-      }
+    return row && s && s.built_before_heard ? String(s.built_before_heard) : '';
+  }
+
+  function rowHtml(ctx, h, selectedId, built) {
+    var row = rowOf(ctx, h), s = sortedOf(ctx, h), line = openingOf(ctx, h), said = saidOf(ctx, h);
+    var late = notHeard(row);
+    if (line === null) {   // heard, and the log shows a change since: no quote (a row the frame still calls not heard has none to show)
+      var at = heardAtOf(ctx, h, row, s);
+      line = !late && at && ms(at) != null ? 'Heard at ' + clockTime(at) + '.' : '';
     }
-    var built = row && s ? s.built_before_heard : null;
+    var told = late ? (line ? 'Waiting for its next step. It will hear: “' + line + '”' : 'Waiting for its next step.') : line;
     return '<div class="tr h6 hp-row' + (h.id === selectedId ? ' sel' : '') + '" data-go="#/helpers/' +
       encodeURIComponent(h.id) + '"><span class="nm">' + U.avatar(U.helperLetter(h)) +
       '<span class="hp-name" title="' + esc(h.name) + '">' + esc(h.name) + '</span>' +
-      (U.isMine(h) ? '<span class="mine">yours</span>' : '') + '</span>' +
-      '<span class="t2 hp-cut" title="' + esc(U.programName(h.tool)) + '">' + esc(U.programName(h.tool)) + '</span>' +
-      '<span class="hp-cut" title="' + esc(tasks(h)) + '">' + esc(tasks(h)) + '</span>' +
-      '<span>' + (row ? pillOf(row) : '<span class="t3">—</span>') + '</span>' +
-      '<span class="secs hp-cut">' + heardCell + '</span>' +
-      '<span>' + (built ? esc(built) : '<span class="t3">—</span>') + '</span></div>' + saidRow(ctx, h);
-  }
-
-  // The helper's line under its row: one muted line, cut with an ellipsis by the style; nothing without one.
-  function saidRow(ctx, h) {
-    var line = saidOf(ctx, h);
-    if (!line) return '';
-    return '<div class="hp-said t3 s12" data-go="#/helpers/' + encodeURIComponent(h.id) + '" title="' +
-      esc(saidText(line)) + '">' + esc(saidText(line)) + '</div>';
+      (U.isMine(h) ? '<span class="mine">yours</span>' : '') +
+      '<span class="hp-prog">' + esc(U.programName(h.tool)) + '</span></span>' +
+      '<span class="hp-task">' + esc(tasks(h)) + '</span>' +
+      '<span class="hp-told' + (late ? ' pending' : '') + '">' + (row ? pillOf(row) : '') + (told ? '<span class="hp-line">' + esc(told) + '</span>' : '') +
+      (said ? '<span class="hp-said">' + esc('It said back: “' + said + '”') + '</span>' : '') + '</span>' +
+      (built ? '<span class="hp-built">' + (builtOf(ctx, h) ? esc(builtOf(ctx, h)) : '<span class="t3">—</span>') + '</span>' : '') + '</div>';
   }
 
   function filtered(ctx) {
@@ -139,16 +165,17 @@
     });
   }
 
-  function tableHtml(ctx, list, selectedId, ticks) {
-    var h = '<div class="tfull hp-table"><div class="th h6"><span>Name</span><span>Program</span><span>Task</span>' +
-      '<span>Last change</span><span>Heard</span><span>Built before it heard</span></div>';
+  function tableHtml(ctx, list, selectedId) {
+    var built = list.some(function (h) { return !!builtOf(ctx, h); });   // the column shows only when something is in it
+    var h = '<div class="tfull hp-table' + (built ? ' hp-hasbuilt' : '') + '"><div class="hp-col">' + leadHtml(ctx) +
+      '<div class="th h6"><span>Helper</span><span>Task</span><span>What it heard</span>' + (built ? '<span>Built before it heard</span>' : '') + '</div>';
     groups(ctx, list).forEach(function (g) {
       h += '<div class="thd">' + ico(LAPTOP_ICON) + esc(g.name) + '<span class="n">' + g.list.length + '</span>' +
         (g.here ? '<span class="n">(this laptop)</span>' : '') + '</div>';
-      g.list.forEach(function (x) { h += rowHtml(ctx, x, selectedId, ticks); });
+      g.list.forEach(function (x) { h += rowHtml(ctx, x, selectedId, built); });
     });
     if (!list.length && ctx.helpers) h += '<div class="hp-empty t3 s12">No AI helpers here.</div>';
-    return h + '</div>';
+    return h + '</div></div>';
   }
 
   // ---- the side panel ----
@@ -200,6 +227,10 @@
       if (said) {
         tl += '<div class="tl"><span class="t">' + (typeof saidAt === 'string' && ms(saidAt) != null ? clockTime(saidAt) : '') +
           '</span><span class="hp-saidtl">' + esc(saidText(said)) + '</span></div>';
+        var entry = saidEntry(ctx, h);
+        if (ov && App.switchOn('decided') && entry && entry.said_id) {   // the same Overturn as on the Product feed
+          tl += '<div class="hp-ov">' + ov.box(entry.said_id, entry.said_overturned) + '</div>';
+        }
       }
       out += '<div class="hd">Timeline<span class="n"></span></div>' + tl;
     }
@@ -238,7 +269,13 @@
     watching = null; sort = null;
   }
 
+  function onOvClick(e) { if (ov) ov.click(e); }
+  function onOvInput(e) { if (ov) ov.input(e); }
+
   function mount() {
+    ov = App.overturns({ redraw: App.redraw });
+    document.addEventListener('click', onOvClick);
+    document.addEventListener('input', onOvInput);
     filter = 'all'; closed = false; hadId = false;
     stopWatching();
     lastPicked = null;
@@ -249,6 +286,9 @@
   }
 
   function unmount() {
+    document.removeEventListener('click', onOvClick);
+    document.removeEventListener('input', onOvInput);
+    ov = null;
     stopWatching();
     if (tb && tb.removeEventListener) tb.removeEventListener('click', onTopBar);
     if (root && root.removeEventListener) root.removeEventListener('click', onPress);
@@ -293,10 +333,10 @@
     var picked = null;   // the panel shows only for a helper in the table as filtered
     list.forEach(function (h) { if (h.id === selectedId) picked = h; });
     var ticks = [];
-    var html = '<div class="split">' + tableHtml(ctx, list, picked ? picked.id : null, ticks) +
+    var html = '<div class="split">' + tableHtml(ctx, list, picked ? picked.id : null) +
       (picked ? panelHtml(ctx, picked, ticks) : '') + '</div>';
     var scrolls = el._html !== html ? keepScroll(el, picked && lastPicked === picked.id) : null;
-    U.setHtml(el, html);
+    App.keepJudgeFocus(el, function () { U.setHtml(el, html); });
     if (scrolls) scrolls();
     lastPicked = picked ? picked.id : null;
     ticks.forEach(function (t) {   // the counters, set in place

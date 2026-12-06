@@ -281,7 +281,8 @@ def kinds_without(tmp_path, dropped, filename="older-team.toml") -> Path:
 
 # the kinds the demo's, the event's and everything after them add to the team's file
 NEWER_THAN_THE_DEMO = ("Demo", "DemoStep", "Run", "Event", "ScoringLine", "RequiredItem", "Answers", "Mark",
-                       "LineKinds", "Judgment", "Rights", "RightsLine", "RightsClass", "Ask", "AskAnswer")
+                       "LineKinds", "Judgment", "Overturn", "Rights", "RightsLine", "RightsClass", "Ask",
+                       "AskAnswer")
 
 
 def older_kinds(tmp_path) -> Path:
@@ -1176,8 +1177,8 @@ def test_a_helper_request_cannot_carry_a_demo_statement_through_up(world, ups):
 def test_a_demo_record_is_described_in_plain_words():
     from gatekeeper import session
     rec = forge_plain(steps_text())
-    assert session.describe(rec) == f"{MAYA} signs the demo steps (2 steps)"
-    assert session.describe(forge_plain(run_text())) == f"{MAYA} ran step {S1}: it worked"
+    assert session.describe(rec) == "Maya confirms the demo steps (2 steps)"
+    assert session.describe(forge_plain(run_text())) == "Maya ran a demo step: it worked"
     assert session.describe(forge_plain("junk")) == "a person's statement"
 
 

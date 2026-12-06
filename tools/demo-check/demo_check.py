@@ -281,9 +281,16 @@ def main():
             check(all(s["state"] == "never run" for s in d["steps"]), "all three steps read never run")
             dl = d["deadline"]
             check(dl["at"] == deadline.strftime("%Y-%m-%dT%H:%M:00Z") and 38 <= dl["hours_left"] <= 41, "the deadline line: %s (hours left %s)" % (dl.get("line"), dl.get("hours_left")))
-            check("left" in page.inner_text(".dm-dl") and "demo deadline" in page.inner_text(".dm-dl"), "the page says the hours left: %s" % page.inner_text(".dm-dl"))
+            until(lambda: "hours left" in page.inner_text(".dm-dl"), "the page to say the hours left")
+            check(page.inner_text(".dm-dl").strip() == dl["line"], "the page says the server's deadline line: %s" % page.inner_text(".dm-dl"))
             s1, s2, s3 = d["steps"]
             part = lambda s: s["parts"][0]["id"]
+
+            def open_step(sid):   # a step's details and its "I ran it" button are behind its row: open the fold once
+                row = page.locator('.dm-step[data-step="%s"] .dm-row' % sid)
+                if row.get_attribute("aria-expanded") != "true":
+                    row.click()
+                page.wait_for_selector('.dm-step[data-step="%s"] .dm-more' % sid)
 
             # ---- helper's hooks: a task under Google sign-in with an existing file, before the runs ----
             hook("SessionStart", {"source": "startup"})
@@ -291,6 +298,7 @@ def main():
             hook("PostToolUse", {"tool_name": "Write", "tool_input": {"file_path": str(project / "src" / "auth.py")}})
 
             # ---- 4. "I ran it and it worked" on step 1 ----
+            open_step(s1["id"])
             page.click('[data-dm="ran"][data-id="%s"]' % s1["id"])
             page.wait_for_selector('[data-dm="run-sign"]')
             run_text = page.inner_text(".dm-run")
@@ -300,8 +308,9 @@ def main():
             page.click('[data-dm="run-sign"]')
             until(lambda: step(1)["state"] == "worked", "step 1 to read worked")
             until(lambda: page.inner_text('.dm-step[data-step="%s"] .dm-st' % s1["id"]).strip() == "Worked", "the page to show step 1's pill as Worked")
+            open_step(s1["id"])
             det = page.inner_text('.dm-step[data-step="%s"] .dm-det' % s1["id"])
-            check(re.search(r"Signed as worked by Maya at \d+ \w+, \d\d:\d\d", det) is not None, "step 1 reads Worked, signed by Maya with a time: %s" % det)
+            check(re.search(r"Confirmed as worked by Maya at \d+ \w+, \d\d:\d\d", det) is not None, "step 1 reads Worked, signed by Maya with a time: %s" % det)
             check(step(1)["run"]["who"] == "maya", "/api/demo names maya on step 1's run")
             page.screenshot(path=str(out / "demo-worked.png"))
 
@@ -318,11 +327,13 @@ def main():
             check({"new work", "new file"} <= set(kinds), "step 1's changes name new work and a new file: %s" % sorted(kinds))
             check(kinds["new file"]["file"] == "src/calendar.py" and kinds["new work"]["source"] == "the change log" and kinds["new file"]["source"] == "the change log",
                   "new file src/calendar.py and the new work each carry their source: the change log (got %s)" % json.dumps(kinds)[:300])
+            open_step(s1["id"])
             until(lambda: page.inner_text('.dm-step[data-step="%s"] .dm-st' % s1["id"]).strip() == "Run it again" and "calendar.py" in page.inner_text('.dm-step[data-step="%s"]' % s1["id"]), "the page to show step 1 as Run it again")
             t1 = page.inner_text('.dm-step[data-step="%s"]' % s1["id"])
             check("New work \u201cbuild the calendar\u201d on \u201c" in t1 and "src/calendar.py" in t1 and t1.count("from the change log") >= 2,
                   "the page lists the new work and src/calendar.py, each marked from the change log")
             # step 2: run it (auth.py was recorded before), then move auth.py's file time
+            open_step(s2["id"])
             page.click('[data-dm="ran"][data-id="%s"]' % s2["id"])
             page.wait_for_selector('[data-dm="run-sign"]')
             page.click('[data-dm="run-sign"]')
@@ -335,6 +346,7 @@ def main():
             check(len(ch2) == 1 and ch2[0]["kind"] == "file changed on this laptop" and ch2[0]["file"] == "src/auth.py"
                   and ch2[0]["source"] == "on this laptop, by the file's modification time",
                   "step 2 reads run it again from src/auth.py's modification time only: %s" % json.dumps(ch2)[:120])
+            open_step(s2["id"])
             until(lambda: "modification time" in page.inner_text('.dm-step[data-step="%s"]' % s2["id"]), "the page to show step 2's file-time source")
             t2 = page.inner_text('.dm-step[data-step="%s"]' % s2["id"])
             check("src/auth.py was changed on this laptop in " in t2 and ", after the run at " in t2,

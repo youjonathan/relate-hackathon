@@ -1210,6 +1210,8 @@ class Gatekeeper:
                 noun, with_article = "demo step or run", "a demo step or run"
             elif st.what == "judgment":
                 noun, with_article = "judgment", "a judgment"
+            elif st.what == "overturn":
+                noun, with_article = "overturn", "an overturn"
             elif st.what == "rights":
                 noun, with_article = "rights", "the team's rights"
             elif st.what == "ask answer":

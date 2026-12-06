@@ -1,6 +1,7 @@
 """The page's data layer (docs/page-data.md): every answer through the real read-only server."""
 
 import json
+import re
 import shutil
 import subprocess
 import time
@@ -155,10 +156,10 @@ def test_helpers(data):
     assert h["works"][0]["id"] == "work-drag-to-swap"
     assert h["works"][0]["choices"] == [{"id": "drag-to-swap", "title": "Drag-to-swap"}]
     assert h["heard"] == [{"version": "version-2", "heard": True, "at": "2026-11-28T11:02:07Z",
-                           "said": None, "said_at": None}]
+                           "said": None, "said_at": None, "said_id": None, "said_overturned": None}]
     assert h["last_seen"] == "2026-11-28T11:02:07Z"
     late = by["theo-codex-1"]
-    assert late["heard"] == [{"version": "version-2", "heard": False, "at": None, "said": None, "said_at": None}]
+    assert late["heard"] == [{"version": "version-2", "heard": False, "at": None, "said": None, "said_at": None, "said_id": None, "said_overturned": None}]
     assert late["last_seen"] is None
 
 
@@ -412,7 +413,7 @@ def test_helpers_tolerates_items_that_appear_between_queries(data):
     got = data.helpers()
     by = {h["id"]: h for h in got["helpers"]}
     assert "new-agent" in by and by["new-agent"]["heard"] == [
-        {"version": "version-2", "heard": False, "at": None, "said": None, "said_at": None}]
+        {"version": "version-2", "heard": False, "at": None, "said": None, "said_at": None, "said_id": None, "said_overturned": None}]
     assert by["priya-claude-1"]["last_seen"] == "2026-11-28T12:00:00Z"
     assert len(by["priya-claude-1"]["works"]) == 1  # the unknown work shows on the next read
 
@@ -495,7 +496,7 @@ def test_the_played_example_says_which_laptops_have_the_change(tmp_path):
         assert l["signed_here"] is False and l["has_it_at"] == first["at"]
     times = [l["has_it_at"] for l in got["laptops"][1:]]
     assert times == sorted(times)
-    assert "3 laptops found in 230 log records read" in got["coverage"]
+    assert "3 laptops found in 215 log records read" in got["coverage"]
 
 
 def data_changes(d):
@@ -668,7 +669,8 @@ def test_a_line_shows_on_helpers_and_on_the_change(tmp_path):
         by = {h["id"]: h for h in pd.helpers()["helpers"]}
         assert by["priya-claude-1"]["heard"] == [{
             "version": "version-2", "heard": True, "at": "2026-11-28T11:02:07Z",
-            "said": "Reminders go out by text only.", "said_at": "2026-11-28T11:03:00Z"}]
+            "said": "Reminders go out by text only.", "said_at": "2026-11-28T11:03:00Z",
+            "said_id": "said-priya-claude-1-version-2", "said_overturned": None}]
         for other in ("priya-claude-2", "theo-codex-1", "maya-opencode"):
             assert by[other]["heard"][0]["said"] is None and by[other]["heard"][0]["said_at"] is None
         hs = {h["id"]: h for h in pd.change("version-2")["helpers"]}
@@ -725,6 +727,7 @@ def test_a_copy_whose_kinds_have_no_said_back_gives_null_everywhere(tmp_path):
     old = (ROOT / "kinds" / "team.toml").read_text(encoding="utf-8")
     # a kinds file from before the kind: no SaidBack kind, no SAID link, no OF pair for it
     text = old.replace('[kinds.SaidBack]\nfields = ["line", "at"]\n', "")
+    text = text.replace('OVERTURNS     = [["Overturn", "SaidBack"]]\n', "").replace('  ["OVERTURNS", "Overturn", "SaidBack"],\n', "")
     text = text.replace(', ["SaidBack", "Version"]', "").replace('SAID      = [["Agent", "SaidBack"]]\n', "")
     assert "SaidBack" not in text.split("[signed]")[0]
     (d / "kinds.toml").write_text(text, encoding="utf-8")
@@ -750,3 +753,162 @@ def test_said_back_items_and_links_are_not_drawn_on_the_graph(tmp_path):
         got = b.graph()
         assert not [i for i in got["items"] if i["kind"] == "SaidBack"]
         assert not [l for l in got["links"] if l["link"] == "SAID" or l["from"].startswith("said-")]
+
+
+# ---- the first line each helper hears (the change answer's `opening`) -------------------------------
+
+def _write(copy_dir, *statements):
+    """Run (statement, params) pairs on the copy's graph before a PageData opens it."""
+    c = relate.connect(str(copy_dir / "graph"))
+    try:
+        for q, p in statements:
+            c.execute(q, p)
+    finally:
+        c.close()
+
+
+def _took(agent, work, choice, title="more", at=None):
+    return [("CREATE (:Work {id: $w, title: $t, at: $at})", {"w": work, "t": title, "at": at}),
+            ("MATCH (w:Work {id: $w}), (c:Choice {id: $c}) CREATE (w)-[:SERVES]->(c)", {"w": work, "c": choice}),
+            ("MATCH (a:Agent {id: $a}), (w:Work {id: $w}) CREATE (a)-[:TOOK]->(w)", {"a": agent, "w": work})]
+
+
+def _hook_line(copy_dir, agent, version="version-2"):
+    from gatekeeper import hooks
+    return hooks.opening_text(hooks.read_view(copy_dir, agent, None, True)["versions"][version])
+
+
+def _later(d, *acts, at="2026-11-28T11:30:00Z"):
+    """Write each (action, graph statements) into the played copy as a record logged at `at` by priya's laptop
+    and into its graph, as a later record would be."""
+    recs = log_records(d)
+    top = max(r["seq"] for r in recs if r["copy"] == "priya")
+    lines = (d / "changes.jsonl").read_text(encoding="utf-8")
+    n = len(lines.splitlines())
+    for i, (action, statements) in enumerate(acts, 1):
+        r = plain_record(top + i, "priya", at, {}, action)
+        lines += json.dumps({"at": "2026-11-28T13:00:00Z", "kind": "received", "n": n + i, "record": r},
+                            sort_keys=True, separators=(",", ":")) + "\n"
+    (d / "changes.jsonl").write_text(lines, encoding="utf-8")
+    _write(d, *[st for _, sts in acts for st in sts])
+
+
+NEEDS_GS = (LINK("NEEDS", "choice-maya-shiftmatching", "choice-maya-googlesignin"),
+            [("MATCH (a:Choice {id: 'choice-maya-shiftmatching'}), (b:Choice {id: 'choice-maya-googlesignin'}) CREATE (a)-[:NEEDS]->(b)", {})])
+
+
+def test_every_helpers_opening_is_the_hooks_line_on_the_played_example(tmp_path):
+    d = played_example(tmp_path)
+    with PageData(d) as pd:
+        opening = pd.change("version-maya-2")["opening"]
+        helpers = [h["id"] for h in pd.helpers()["helpers"]]
+    assert sorted(opening) == sorted(helpers) and len(helpers) >= 5
+    for agent in helpers:
+        assert opening[agent] == _hook_line(d, agent, "version-maya-2"), agent   # priya-claude-2's new work at 11:26 changes nothing it heard
+    assert opening["agent-theo-codex2"].endswith("Your task carries on.")
+    assert opening["agent-theo-codex1"].endswith("That was your task. Stop.")
+
+
+def test_a_helper_whose_shared_file_link_was_logged_before_it_heard_is_shown_its_quoted_line(tmp_path):
+    from test_web_answers import _cut_session, _play
+    d = _play(_cut_session(tmp_path / "cut", "2026-11-28T11:03:30Z"), tmp_path / "root")
+    with PageData(d) as pd:
+        change = pd.change("version-maya-2")
+    by = {h["id"]: h for h in change["helpers"]}
+    assert by["agent-priya-claude2"]["answer"] == "warning" and all(w["way"] == "shared file" for w in by["agent-priya-claude2"]["why"])
+    assert change["opening"]["agent-priya-claude2"] == _hook_line(d, "agent-priya-claude2", "version-maya-2")
+    assert change["opening"]["agent-priya-claude2"].endswith("Your task may be affected.")
+    assert change["opening"]["agent-maya-opencode"].endswith("Your task may be affected.")   # its need was logged before it heard
+
+
+def test_a_need_added_after_a_helper_heard_hides_the_line_it_never_heard(tmp_path):
+    d = played_example(tmp_path)
+    _later(d, NEEDS_GS)
+    with PageData(d) as pd:
+        change = pd.change("version-maya-2")
+    assert {h["id"]: h["answer"] for h in change["helpers"]}["agent-theo-codex2"] == "warning"   # now
+    assert change["opening"]["agent-theo-codex2"] is None                                         # it heard "carries on"
+    assert change["opening"]["agent-priya-claude2"].endswith("Your task may be affected.")        # the need changes nothing it heard
+    assert change["opening"]["agent-theo-codex1"].endswith("Stop.")                               # not heard: the line it will hear
+
+
+def test_a_record_that_cannot_change_an_answer_leaves_the_line(tmp_path):
+    d = played_example(tmp_path)
+    _later(d, (ITEM("Task", "task-priya-aaaaaaaa", title="t"), []))
+    with PageData(d) as pd:
+        assert pd.change("version-maya-2")["opening"]["agent-theo-codex2"].endswith("Your task carries on.")
+
+
+def _own_work(d, agent, choice, work):
+    took = (ITEM("Work", work, title="w"), [("CREATE (:Work {id: $w, title: 'w', at: '2026-11-28T11:30:00Z'})", {"w": work})])
+    link = lambda name, a, b, ka, kb: (LINK(name, a, b), [(f"MATCH (a:{ka} {{id: $a}}), (b:{kb} {{id: $b}}) CREATE (a)-[:{name}]->(b)", {"a": a, "b": b})])
+    _later(d, took, link("SERVES", work, choice, "Work", "Choice"), link("TOOK", agent, work, "Agent", "Work"))
+
+
+def test_new_work_after_a_helper_heard_changes_its_line_only_when_the_answer_grew(tmp_path):
+    d = played_example(tmp_path)
+    _own_work(d, "agent-theo-codex2", "choice-maya-texts", "work-x1")   # a live part: it still hears "carries on"
+    with PageData(d) as pd:
+        assert pd.change("version-maya-2")["opening"]["agent-theo-codex2"].endswith("Your task carries on.")
+    d2 = played_example(tmp_path / "again")
+    _own_work(d2, "agent-theo-codex2", "choice-maya-googlesignin", "work-x2")   # a dropped part: it was never told to stop
+    with PageData(d2) as pd:
+        change = pd.change("version-maya-2")
+    assert [h["answer"] for h in change["helpers"] if h["id"] == "agent-theo-codex2"] == ["stop"]
+    assert change["opening"]["agent-theo-codex2"] is None
+
+
+def test_a_record_made_earlier_on_another_laptop_but_logged_after_the_hearing_counts_as_after(tmp_path):
+    """The need is stamped 11:01, before theo-codex-2 heard (11:02:07), but reaches the log as priya's newest record,
+    which theo's laptop had not seen: the log, not the clock, says it came after."""
+    d = played_example(tmp_path)
+    _later(d, NEEDS_GS, at="2026-11-28T11:01:00Z")
+    with PageData(d) as pd:
+        change = pd.change("version-maya-2")
+    assert {h["id"]: h["answer"] for h in change["helpers"]}["agent-theo-codex2"] == "warning"
+    assert change["opening"]["agent-theo-codex2"] is None
+
+
+def test_a_version_logged_after_the_hearing_hides_the_line_even_when_it_is_stamped_before(tmp_path):
+    d = played_example(tmp_path)
+    recs = log_records(d)
+    top = max(r["seq"] for r in recs if r["copy"] == "priya")
+    r = sign_record(top + 1, "priya", "2026-11-28T11:05:00Z", {}, version="version-priya-fork")
+    lines = (d / "changes.jsonl").read_text()
+    lines += json.dumps({"at": "2026-11-28T11:30:00Z", "kind": "received", "n": len(lines.splitlines()) + 1, "record": r},
+                        sort_keys=True, separators=(",", ":")) + "\n"
+    (d / "changes.jsonl").write_text(lines)
+    _write(d,
+        ("CREATE (:Version {id: 'version-priya-fork', sentence: 'Keep Google sign-in', at: '2026-11-28T11:05:00Z'})", {}),
+        ("MATCH (n:Version {id: 'version-priya-fork'}), (o:Version {id: 'version-maya-1'}) CREATE (n)-[:REPLACES]->(o)", {}),
+        ("MATCH (n:Version {id: 'version-priya-fork'}), (:Version {id: 'version-maya-2'})-[:OF]->(i:Idea) CREATE (n)-[:OF]->(i)", {}),
+        ("MATCH (n:Version {id: 'version-priya-fork'}), (:Version {id: 'version-maya-2'})-[:SIGNED_BY]->(p:Person) CREATE (n)-[:SIGNED_BY]->(p)", {}),
+        ("MATCH (n:Version {id: 'version-priya-fork'}), (c:Choice {id: 'choice-maya-googlesignin'}) CREATE (c)-[:PART_OF]->(n)", {}))
+    with PageData(d) as pd:
+        change = pd.change("version-maya-2")
+    assert change["fork"] is True
+    assert change["opening"]["agent-theo-codex1"] is None
+
+
+def test_a_helper_stopped_by_two_dropped_parts_hears_both_named(copy_dir):
+    _write(copy_dir, *_took("theo-codex-1", "work-extra", "calendar-view"))
+    with PageData(copy_dir) as pd:
+        line = pd.change("version-2")["opening"]["theo-codex-1"]
+    assert re.match(r"(Google sign-in and Calendar view|Calendar view and Google sign-in) were dropped by Maya at \d\d:\d\d\. Those were your tasks\. Stop\.$", line)
+    assert line == _hook_line(copy_dir, "theo-codex-1")
+
+
+def test_a_helper_with_no_recorded_work_has_the_made_a_change_line(copy_dir):
+    _write(copy_dir, ("CREATE (:Agent {id: 'agent-idle', name: 'idle-helper', tool: 'codex'})", {}))
+    with PageData(copy_dir) as pd:
+        line = pd.change("version-2")["opening"]["agent-idle"]
+    assert re.match(r"Maya made a change at \d\d:\d\d\.$", line)
+    assert line == _hook_line(copy_dir, "agent-idle")
+
+
+def test_a_name_is_cut_by_characters_as_the_hooks_cut_it(copy_dir):
+    title = "Sign-in with a passkey \U0001F511 for volunteers and staff"   # 52 characters, an emoji among them
+    _write(copy_dir, ("MATCH (c:Choice {id: 'google-sign-in'}) SET c.title = $t", {"t": title}))
+    with PageData(copy_dir) as pd:
+        line = pd.change("version-2")["opening"]["theo-codex-1"]
+    assert line.startswith(title[:39] + "\u2026 was dropped by Maya") and line == _hook_line(copy_dir, "theo-codex-1")

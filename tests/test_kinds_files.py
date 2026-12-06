@@ -119,6 +119,7 @@ TEAM_KINDS = {
     "Check": ["at", "found", "proof", "given"],
     "Card": ["at", "question"],
     "Judgment": ["at", "answer", "words"],
+    "Overturn": ["at", "words"],
     "Rights": ["at", "line_order", "class_order"],
     "RightsLine": ["key", "who", "words", "kinds"],
     "RightsClass": ["key", "who", "line", "bash", "tools"],
@@ -150,7 +151,7 @@ TEAM_LINKS = {
     "SUPERSEDES": {("Event", "Event"), ("Answers", "Answers"), ("Judgment", "Judgment"),
                    ("Rights", "Rights"), ("AskAnswer", "AskAnswer")},
     "RECORDED_BY": {("Event", "Person"), ("Answers", "Person"), ("Judgment", "Person"),
-                    ("Rights", "Person"), ("AskAnswer", "Person")},
+                    ("Rights", "Person"), ("AskAnswer", "Person"), ("Overturn", "Person")},
     "LISTED_IN": {("ScoringLine", "Event"), ("RequiredItem", "Event"), ("RightsLine", "Rights"),
                   ("RightsClass", "Rights")},
     "ANSWERS_IDEA": {("Answers", "Idea")},
@@ -174,6 +175,7 @@ TEAM_LINKS = {
     "JUDGES": {("Judgment", "ScoringLine")},
     "WEIGHED": {("Judgment", "ResearchNote")},
     "ANSWERS": {("Judgment", "Card"), ("AskAnswer", "Ask")},
+    "OVERTURNS": {("Overturn", "SaidBack")},
 }
 
 
@@ -186,12 +188,12 @@ def test_team_content():
         "File": "path", "Person": "name"
     }
     assert {k: {tuple(p) for p in v} for k, v in data["links"].items()} == TEAM_LINKS
-    assert len(data["kinds"]) == 32 and len(data["links"]) == 44
+    assert len(data["kinds"]) == 33 and len(data["links"]) == 45
 
 
 TEAM_SIGNED_KINDS = {"Idea", "Version", "Person", "Demo", "DemoStep", "Run", "Event", "ScoringLine",
-                     "RequiredItem", "Answers", "Mark", "LineKinds", "Judgment", "Rights", "RightsLine",
-                     "RightsClass", "AskAnswer"}
+                     "RequiredItem", "Answers", "Mark", "LineKinds", "Judgment", "Overturn", "Rights",
+                     "RightsLine", "RightsClass", "AskAnswer"}
 TEAM_SIGNED_LINKS = {
     ("OF", "Version", "Idea"), ("REPLACES", "Version", "Version"),
     ("PART_OF", "Choice", "Version"), ("PART_OF", "Choice", "Choice"),
@@ -213,6 +215,7 @@ TEAM_SIGNED_LINKS = {
     ("LISTED_IN", "RightsLine", "Rights"), ("LISTED_IN", "RightsClass", "Rights"),
     ("SUPERSEDES", "AskAnswer", "AskAnswer"), ("RECORDED_BY", "AskAnswer", "Person"),
     ("ANSWERS", "AskAnswer", "Ask"),
+    ("RECORDED_BY", "Overturn", "Person"), ("OVERTURNS", "Overturn", "SaidBack"),
 }
 
 
@@ -229,7 +232,7 @@ def test_said_back_is_in_the_team_file_and_not_signed():
     assert data["links"]["SAID"] == [["Agent", "SaidBack"]]
     assert ["SaidBack", "Version"] in data["links"]["OF"]
     assert "SaidBack" not in data["signed"]["kinds"]
-    assert not any("SaidBack" in t or t[0] == "SAID" for t in data["signed"]["links"])
+    assert not any(("SaidBack" in t and t[0] != "OVERTURNS") or t[0] == "SAID" for t in data["signed"]["links"])  # an overturn of a line is the one signed link to it
 
 
 def test_signed_names_exist_in_the_file(data):

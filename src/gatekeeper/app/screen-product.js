@@ -14,6 +14,8 @@
 
   var DESC_LIMIT = 46;        // a part's description is cut at this many characters, at a word
   var OLDER_EVERY_MS = 10000; // an older version's graph is read once; this is the slow rate it is asked again
+  var DECIDED_EVERY_MS = 5000; // the helpers' decided lines (GET /api/decided), only while the `decided` switch is on
+  var LOOKED_KEY = 'relate.decided.looked';
   var SORT_EVERY_MS = 2000;   // the current version's sorting
   var EVENT_EVERY_MS = 5000;  // the event's hours left and scoring lines (GET /api/event)
 
@@ -169,7 +171,7 @@
     var lines = helperLines(o.serving, id);
     var status = o.parts[id];
     var cls = 'o1 pr-row' + (o.depth ? ' ind' : '') + (dropped ? ' pr-gone' : '') + (selected ? ' sel' : '');
-    var pad = o.depth > 1 ? ' style="padding-left:' + (24 * o.depth) + 'px"' : '';
+    var pad = o.depth ? ' style="padding-left:' + (24 * o.depth) + 'px"' : '';
     var desc = dropped ? o.reasons[id] : o.notes[id];
     var mk = dropped ? 'goes' : (after && status === 'new' ? 'new' : 'stays');
     var who = '', end = '';
@@ -177,6 +179,7 @@
       lines.forEach(function (l) {
         var h = l.helper;
         who += '<div class="pr-hl">' + avatar(U.helperLetter(h)) + '<span class="pr-hn">' + esc(h.name) + '</span>' +
+          (h.tool ? '<span class="pr-pg">' + esc(U.programName(h.tool)) + '</span>' : '') +
           (U.isMine(h) ? '<span class="mine">yours</span>' : '') + '</div>';
         if (after) end += '<div class="pr-hl">' + pillFor(ctx, l, o.rows, o.sort, id) + '</div>';
       });
@@ -185,10 +188,10 @@
       if (after && !dropped && status === 'new') end = '<div class="pr-hl"><span class="s12 acc">new</span></div>';
     }
     var to = selected ? '#/product' : '#/product/' + enc(id);
-    return '<div class="' + cls + '"' + pad + ' data-go="' + esc(to) + '">' +
+    return '<div class="' + cls + '" data-go="' + esc(to) + '"' + pad + '>' +
       '<span class="mk ' + mk + '"><i></i></span><span class="nm">' + esc(o.names[id] || id) + '</span>' +
-      '<span class="ds">' + esc(cutDesc(desc)) + '</span>' +
-      '<span class="who">' + who + '</span><span class="end">' + end + '</span></div>';
+      '<span class="who">' + who + '</span><span class="ds">' + esc(cutDesc(desc)) + '</span>' +
+      '<span class="end">' + end + '</span></div>';
   }
 
   function listHtml(ctx, ver, o) {
@@ -200,7 +203,7 @@
     var ordered = orderParts(ids, o.parts, o.parentOf, o.serving, o.names);
     h += '<div style="margin-top:' + (o.dropped ? 16 : 20) + 'px"></div>';
     h += '<div class="o1h"><span class="c1">' + (o.dropped ? 'Dropped' : 'In it now') + '<span class="n">' + ids.length +
-      '</span></span><span class="c2"></span><span class="c3 n">' + (o.dropped ? 'who was building it' : 'who is building it') +
+      '</span></span><span class="c3 n">' + (o.dropped ? 'was built by' : 'built by') +
       '</span><span class="c4 n">' + (!o.dropped && after ? 'last change' : '') + '</span></div>';
     ordered.forEach(function (p) {
       h += rowHtml(ctx, ver, Object.assign({}, o, { id: p.id, depth: p.depth }));
@@ -221,7 +224,6 @@
     if (ver.product != null && ver.product !== '') h += '<div class="ov-st">' + esc(ver.product) + '</div>';
     h += '<div class="ov-as">As of <span class="lk" data-go="' + esc(to) + '">' + esc(how) + '</span>' +
       (tag ? '<span class="tag pr-tag" data-go="' + esc(to) + '">' + esc(tag) + '</span>' : '') + '</div>';
-    h += '<div class="ov-as" style="margin-top:6px">The full write-up is in <span class="lk" data-go="#/notes">Notes</span></div>';
     if (after) {
       h += '<div class="ov-as"><span class="btn sm inert">' + ico('<path d="M4.5 3.2v7.6l6-3.8z"/>') +
         'See how it came to this version</span></div>';
@@ -324,31 +326,44 @@
     return h;
   }
 
-  // ---- the event at the top: the hours left, each scoring line with what answers it ----
-  function localTimes(text) {   // a UTC time in the server's words ("at 2026-11-28T11:02:00Z") is shown as the page shows times: HH:MM, local
-    return String(text).replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ/g, function (iso) { return clockTime(iso) || iso; });
+  // ---- the event at the top: one quiet line, the time left and how many scoring lines are answered ----
+  function timeLeft(clock) {   // "13 days left" from the server's seconds, "" when there is no deadline it can read
+    var sec = clock && clock.seconds_left;
+    if (typeof sec !== 'number') return '';
+    if (sec < 0) return 'The deadline has passed.';
+    var h = sec / 3600;
+    if (h >= 48) return plural(Math.floor(h / 24), 'day', 'days') + ' left.';
+    if (h >= 1) return plural(Math.floor(h), 'hour', 'hours') + ' left.';
+    return plural(Math.max(1, Math.floor(sec / 60)), 'minute', 'minutes') + ' left.';
   }
 
-  function eventHtml() {
+  function eventHtml() {   // one quiet line above the statement; the event's full detail is on the Event screen
     var st = watched && watched.event;
     if (!st || (!st.json && !st.failed)) return '';   // nothing before the first answer
-    if (st.failed) return '<div class="pr-ev"><div class="s12 t3 pr-evq">The event could not be read just now.</div></div>';
-    var j = st.json, h = '<div class="pr-ev">';
-    h += '<div class="pr-evdl">' + esc((j.clock && j.clock.line) || 'No deadline is set.') + '</div>';
-    if (!j.event) {
-      return h + '<div class="s12 t2">No event is confirmed yet. <span class="lk" data-go="#/event">Set the event</span></div></div>';
-    }
-    h += '<div class="o1h pr-evh"><span class="c1">' + esc(j.event.name || 'The event') + '</span></div>';
-    (j.lines || []).forEach(function (l) {
-      var by = (l.answered_by || []).map(function (p) { return esc(p.title || p.id); });
-      var gone = (l.not_counting || []).map(function (p) {
-        return '<span class="t3">' + esc(p.title || p.id) + ' does not count' + (p.why ? ': ' + esc(localTimes(p.why)) : '') + '</span>';
-      });
-      h += '<div class="pr-evl"><span class="pr-evn">' + esc(l.name) + '<span class="n">' + esc(plural(l.points, 'point', 'points')) + '</span></span>' +
-        '<span class="pr-evp">' + (by.length ? by.join(', ') : '<span class="t3">nothing answers it</span>') +
-        gone.map(function (g) { return '<br>' + g; }).join('') + '</span></div>';
-    });
-    return h + '<div class="s12"><span class="lk" data-go="#/event">See the event</span></div></div>';
+    if (st.failed) return '<div class="pr-ev pr-evq s12 t3">The event could not be read just now.</div>';
+    var j = st.json;
+    if (!j.event) return '<div class="pr-ev s12 t3">No event yet. <span class="lk" data-go="#/event">Set the event</span></div>';
+    var lines = j.lines || [], done = lines.filter(function (l) { return (l.answered_by || []).length; }).length;
+    var parts = [timeLeft(j.clock)];
+    if (lines.length) parts.push(done + ' of ' + plural(lines.length, 'scoring line', 'scoring lines') + ' answered.');
+    return '<div class="pr-ev s12 t3">' + parts.filter(Boolean).map(esc).join(' ') + ' <span class="lk" data-go="#/event">See the event.</span></div>';
+  }
+
+  // With a version shown, the event is one block at the top of the right column: its name, the server's own deadline
+  // line and how many scoring lines are answered. The five lines themselves are on the Event screen.
+  function eventBlock() {
+    var st = watched && watched.event;
+    if (!st || (!st.json && !st.failed)) return '';
+    if (st.failed) return '<div class="pr-ev pr-evb"><div class="s12 t3">The event could not be read just now.</div></div>';
+    var j = st.json;
+    if (!j.event) return '<div class="pr-ev pr-evb"><div class="s12 t3">No event yet. <span class="lk" data-go="#/event">Set the event</span></div></div>';
+    var lines = j.lines || [], done = lines.filter(function (l) { return (l.answered_by || []).length; }).length;
+    var line = j.clock && j.clock.line ? String(j.clock.line).replace(/ \(\d{4}-\d\d-\d\dT[^)]*\)/, '') : timeLeft(j.clock);
+    var sum = !lines.length ? '' : done === 0 ? plural(lines.length, 'scoring line', 'scoring lines') + ', nothing answers ' + (lines.length === 1 ? 'it' : 'them') + ' yet.'
+      : done + ' of ' + plural(lines.length, 'scoring line', 'scoring lines') + ' answered.';
+    return '<div class="pr-ev pr-evb"><div class="pr-evt">' + esc(j.event.name || 'The event') + '</div>' +
+      (line ? '<div class="pr-evd">' + esc(line) + '</div>' : '') +
+      '<div class="s12 t2">' + (sum ? esc(sum) + ' ' : '') + '<span class="lk" data-go="#/event">See the event</span></div></div>';
   }
 
   function pollEvent(w, idea) {   // asked for one idea; a poll for an idea no longer shown stops itself
@@ -359,6 +374,83 @@
       App.redraw();
       w.eventTimer = setTimeout(function () { pollEvent(w, idea); }, EVENT_EVERY_MS);
     });
+  }
+
+
+  // ---- the AI decided feed (docs/decided.md, docs/app-screens.md), only while the `decided` switch is on ----
+  var lookedMemory = null;   // the time the person last left this screen, when the browser keeps nothing
+  function readLooked() {
+    try { var v = window.localStorage && window.localStorage.getItem(LOOKED_KEY); if (v) return v; } catch (e) { /* no storage */ }
+    return lookedMemory;
+  }
+  function writeLooked(iso) {
+    lookedMemory = iso;
+    try { if (window.localStorage) window.localStorage.setItem(LOOKED_KEY, iso); } catch (e) { /* no storage */ }
+  }
+
+  function decidedOn() { return App.switchOn('decided'); }
+
+  function decidedLine(d, ov) {
+    var left = d.type === 'left out';
+    var what = left ? 'Left out: ' + d.chose + '.' : 'Chose ' + d.chose + '.';
+    var why = d.why ? ' Why: ' + d.why + '.' : '';
+    var over = d.over ? (left ? ' Asked for: ' : ' Over: ') + d.over + '.' : '';
+    var meta = [];
+    if (d.helper && d.helper.name) meta.push(d.helper.name);
+    meta.push(d.task && d.task.title ? d.task.title : 'no task');
+    if (d.at && clockTime(d.at)) meta.push(clockTime(d.at));
+    return '<div class="pr-dl' + (left ? ' pr-dleft' : '') + '"><div class="pr-dt">' +
+      (left ? '<span class="tag">Left out</span> ' : '') + esc(what + why + over) + '</div>' +
+      '<div class="s12 t3 pr-dm">' + esc(meta.join(' · ')) + '</div>' + ov.box(d.id, d.overturned) + '</div>';
+  }
+
+  function decidedHtml() {
+    if (!decidedOn() || !watched || !watched.ov) return '';
+    var j = watched.decided;
+    if (!j || typeof j !== 'object') return '';   // not asked yet, or not readable just now: nothing, quietly
+    if (j.no_code) {
+      return '<div class="pr-dec"><div class="pr-dech">AI decided</div>' +
+        '<div class="s12 t2">The helpers’ choice log comes with the next build.</div></div>';
+    }
+    var list = j.decided || [], quiet = j.no_choices_logged || [];
+    var base = watched.looked == null ? null : ms(watched.looked), fresh = 0;
+    list.forEach(function (d) { var t = ms(d.at); if (base == null || (t != null && t > base)) fresh++; });
+    var h = '<div class="pr-dec"><div class="pr-dech">AI decided, ' + fresh + ' since you last looked</div>';
+    if (!list.length && !quiet.length) h += '<div class="s12 t3">No choices have been logged yet.</div>';
+    list.forEach(function (d) { h += decidedLine(d, watched.ov); });
+    if (quiet.length) {
+      h += '<div class="pr-dq s12 t3"><div>No choices logged</div>';
+      quiet.forEach(function (w) {
+        var bits = [w.title || w.work];
+        if (w.helper && w.helper.name) bits.push(w.helper.name);
+        if (w.files != null) bits.push(plural(w.files, 'file', 'files'));
+        if (w.at && clockTime(w.at)) bits.push(clockTime(w.at));
+        h += '<div>' + esc(bits.join(' · ')) + '</div>';
+      });
+      h += '</div>';
+    }
+    return h + '</div>';
+  }
+
+  function onClick(e) { if (watched && watched.ov) watched.ov.click(e); }
+  function onInput(e) { if (watched && watched.ov) watched.ov.input(e); }
+  var listeners = null;
+
+  function keepDecided() {   // started and stopped by the switch
+    if (!watched) return;
+    if (decidedOn() && !watched.decidedWatch) {
+      var w = watched;
+      w.looked = readLooked();
+      w.ov = App.overturns({ redraw: App.redraw, refresh: function () { if (watched === w) pollDecided(w); } });
+      w.decidedWatch = App.watch('/api/decided', DECIDED_EVERY_MS, function (json) { if (watched === w) w.decided = json; });
+      w.decided = w.decidedWatch.last();
+    } else if (!decidedOn() && watched.decidedWatch) {
+      watched.decidedWatch.stop();
+      watched.decidedWatch = null; watched.decided = null; watched.ov = null;
+    }
+  }
+  function pollDecided(w) {   // one more read at once, after an Overturn
+    App.get('/api/decided').then(function (json) { if (watched === w) { w.decided = json; App.redraw(); } }, function () {});
   }
 
   // ---- the empty state ----
@@ -383,6 +475,7 @@
   function keepWatches(ctx) {
     if (!watched) return;
     keepEvent(ctx);
+    keepDecided();
     var ver = ctx.ver;
     if (!ver) return;
     if (watched.sortId !== ver.id) {
@@ -403,10 +496,10 @@
     var ver = ctx.ver;
     if (!ver) {
       var loaded = ctx.versions.length > 0 || (watched && watched.loadWatch && watched.loadWatch.last());
-      return loaded ? '<div class="pr-noev">' + eventHtml() + emptyHtml() + '</div>' : '';
+      return loaded ? '<div class="pr-noev">' + eventHtml() + decidedHtml() + emptyHtml() + '</div>' : '';
     }
     var tag = U.versionNumber(ctx.versions, ver.id);
-    var left = eventHtml() + '<div class="ov-top"><div class="ov-tl pr-tl">' + statementHtml(ctx, ver, tag != null ? 'v' + tag : '') + '</div></div>';
+    var left = '<div class="ov-top"><div class="ov-tl pr-tl">' + statementHtml(ctx, ver, tag != null ? 'v' + tag : '') + '</div></div>' + decidedHtml();
     var right = '';
     if (ctx.graph) {
       var graph = ctx.graph, parts = graph.parts || {}, after = replacesOther(ver);
@@ -425,7 +518,7 @@
         listHtml(ctx, ver, Object.assign({}, o, { dropped: true })) + '</div>';
       right = rightNow(ctx, ver, o.names);
     }
-    right += howItGotHere(ctx, ver);
+    right = eventBlock() + right + howItGotHere(ctx, ver);
     return '<div class="ov pr-ov"><div class="ov-col pr-col">' + left + '</div></div><aside class="ovp pr-side">' + right + '</aside>';
   }
 
@@ -435,20 +528,25 @@
     mount: function () {
       watched = { older: {}, sortId: null, sort: null, sortWatch: null, event: null, eventTimer: null, eventIdea: null };
       watched.loadWatch = App.watch('/api/changes', 5000);   // tells "no version yet" from "not loaded yet"
+      listeners = [['click', onClick], ['input', onInput]];
+      listeners.forEach(function (l) { document.addEventListener(l[0], l[1]); });
     },
     draw: function (el, ctx) {
       keepWatches(ctx);
       var h = html(ctx);
       if (el._html === h) return;
       var kept = SCROLLERS.map(function (sel) { var n = el.querySelector(sel); return n ? n.scrollTop : 0; });
-      U.setHtml(el, h);
+      App.keepJudgeFocus(el, function () { U.setHtml(el, h); });
       SCROLLERS.forEach(function (sel, i) {   // a redraw keeps the scrolled list and panel where they were
         var n = el.querySelector(sel);
         if (n && kept[i]) n.scrollTop = kept[i];
       });
     },
     unmount: function () {
+      (listeners || []).forEach(function (l) { document.removeEventListener(l[0], l[1]); });
+      listeners = null;
       if (watched) {
+        if (watched.decidedWatch) { watched.decidedWatch.stop(); writeLooked(new Date().toISOString()); }
         if (watched.sortWatch) watched.sortWatch.stop();
         if (watched.loadWatch) watched.loadWatch.stop();
         if (watched.eventTimer) clearTimeout(watched.eventTimer);

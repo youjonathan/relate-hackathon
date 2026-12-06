@@ -4,7 +4,7 @@ An AI coding helper makes many small choices while it works: which library, whic
 
 **Its class is "logged".** A helper writes it and it stands; a person sees it and may overturn it. It never counts as a person's statement and moves nothing: no sorting, no stop, no demo check and no event check reads a Decided item. (The four classes are from the person-judgment review, 4.1: person, draft, logged, checked. Said-back lines and claims are logged too.)
 
-**Held from `main`.** The code that writes and reads this record is on the branch `build/decided`, which sits on `build/registry`; both are held from `main` until after Monday 12/7 (the day's real runs are saved first), together with the kinds change. This page is on `main` now only so that the screens build can draw the feed from it. Until the kinds change is in force on a copy, that copy has no Decided items and the read says so ("no_kinds", below).
+**Held from `main`.** The code that writes and reads this record is on the branch `build/decided`, which sits on `build/registry`; both are held from `main` until after Monday 12/7 (the day's real runs are saved first), together with the kinds change. This page is on `main` now only so that the screens build can draw the feed from it. The feed reads it through `GET /api/decided` (`docs/page-data.md`). Until the kinds change is in force on a copy, that copy has no Decided items and the read says so ("no_kinds", below).
 
 ## The kind
 
@@ -93,7 +93,23 @@ The JSON (`--json`, and what `show` returns):
 
 ## Overturn
 
-**Overturn** is a person's click on a line, and the helper is to hear it at its next step. **It is not built here, and its record is not decided**: this build has no overturn kind, link, statement or hook, and the read above does not look for one, so until a later piece adds it every Decided item stands. The same button is planned for a wrong said-back line. The piece that builds it chooses what the record is (its class, its kind, who signs it) and then changes this page.
+**Overturn** is a person's click on a line a helper wrote (a `Decided` choice or a `SaidBack` line), with the words of what the person wants instead. The helper hears it at its next step.
+
+**Its class is "person".** Only a person's signed statement writes one; a helper never does, and no slip line grants it.
+
+**The kind and links** (`kinds/team.toml`, added only): the kind `Overturn` (`at`, `words`), the link `OVERTURNS` from Overturn to the line it overturns, and `RECORDED_BY` gains Overturn to Person. `Overturn` and its two links are in `[signed]`. This branch's kinds file has no `Decided` kind, so `OVERTURNS` holds only Overturn to SaidBack; the listeners build's merge adds the pair `["Overturn", "Decided"]` to `OVERTURNS` and to the signed links, beside its own kind, and nothing else here changes.
+
+**The statement** (`person_statement`, beside `event`, `answers` and `judgment`; `event.build_overturn` makes it): keys exactly `what` (`overturn`), `person`, `copy`, `overturn` (`overturn-<copy>-` and then letters and digits, free in the graph), `target` (the id of a Decided item or a SaidBack item: it starts with `decided-` or `saidback-`) and `words` (what the person wants instead: 1 to 300 characters, one line, no control character). It writes the Overturn (`at` from the record), `OVERTURNS` the target, the Person (added if absent) and `RECORDED_BY`, in one transaction. A person may overturn a line again: the read shows the newest overturn.
+
+**Every check** is the judgment's (`docs/judgment.md`, "Every check"), in the same order: the carrier key and slip; the copy's kinds; the parse and the statement's `copy`; a signer whose newest slip holds a passkey or GitHub key ("a helper cannot sign an overturn"); the statement's `person` is the signer; the credential and the signature; and the graph step: the id is free and carries the copy's name, and the target is present, of the kind its id says. A target this copy does not hold but refused when it arrived (a Refusal whose `target_id` is that id) is not a reason to hold a person's overturn: it is taken, with no `OVERTURNS` link; replay at start and `rebuild` agree. An id neither held nor refused here is refused, and a record whose writer had read records this copy has not waits by its signed `seen`. A refused overturn is not pointed at its target, so it never makes the target look refused.
+
+**A copy without the `Decided` kind** takes an Overturn of a SaidBack and refuses one of a Decided in one plain line before any passkey ("this copy has no Decided kind (the helpers' choice log arrives with the listeners build), so it cannot take an overturn of a Decided line"). A copy whose kinds lack `Overturn` refuses either in the usual one line and takes it after `kinds-upgrade`.
+
+**The draft** is `POST /api/overturns/drafts` (`docs/app-writes.md`), signed through `/api/drafts/<id>/challenge` and `/sign` like a judgment draft.
+
+**The reads.** `GET /api/decided` gives each Decided item an `overturned` (`{"id", "words", "by", "at"}` of its newest Overturn, or `null`); `GET /api/helpers` and `GET /api/changes/<id>` give each said-back line `said_id` and `said_overturned` (`docs/page-data.md`).
+
+**The helper hears it** through the listeners build: its hooks read `OVERTURNS` to the helper's own Decided and SaidBack items and deliver the person's words at the helper's next step. That is not built on this branch; until it is, an overturn is a person's record the screens show and the helper does not yet hear.
 
 ## Where it comes from
 

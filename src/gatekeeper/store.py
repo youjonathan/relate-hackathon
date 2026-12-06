@@ -14,7 +14,7 @@ from .actions import (Action, AddIfAbsent, AddItem, AddLink, AttachedLink, Chang
                       named_item_id, validate, validate_with_facts)
 from .changes import ChangeError, ChangeFacts, Statement, check_facts, ids_named, require_based_on
 from .cypher import (statement_for, statements_for_answers, statements_for_change,
-                     statements_for_judgment,
+                     statements_for_judgment, statements_for_overturn,
                      statements_for_demo_run, statements_for_demo_steps, statements_for_event)
 from . import demo, event
 from .demo import DemoFacts, DemoRun, DemoSteps, StepFact
@@ -387,6 +387,13 @@ class Store:
                     {"i": e.id}).fetchall())
                 items[e.id] = event.ItemFact(r["source"], r["words"], listed)
             return event.EventFacts(kind_of, lines=lines, items=items)
+        if isinstance(st, event.OverturnStatement):
+            refused = frozenset()
+            if kind_of.get(st.target) is None:  # a target this copy does not hold, but refused when it arrived
+                refused = frozenset(r["id"] for r in conn.execute(
+                    "MATCH (r:Refusal) WHERE r.target_id = $id RETURN DISTINCT r.target_id AS id",
+                    {"id": st.target}).fetchall())
+            return event.EventFacts(kind_of, refused=refused)
         if isinstance(st, event.JudgmentStatement):
             in_current = bool(conn.execute(
                 "MATCH (:ScoringLine {id: $l})-[:LISTED_IN]->(:Event) RETURN 1 AS x",
@@ -600,6 +607,9 @@ class Store:
                     st, {e.id for e in st.lines if facts.kind_of[e.id] is None},
                     {e.id for e in st.items if facts.kind_of[e.id] is None}, person_id, at,
                     self.kinds)
+            elif isinstance(st, event.OverturnStatement):
+                steps = statements_for_overturn(st, person_id, at, self.kinds,
+                                                absent=facts.kind_of.get(st.target) is None)
             elif isinstance(st, event.JudgmentStatement):
                 steps = statements_for_judgment(
                     st, person_id, at, self.kinds,
@@ -619,6 +629,8 @@ class Store:
             return failed
         if isinstance(st, event.EventStatement):
             return ApplyResult("applied", f"{st.person} signed the event {st.event}")
+        if isinstance(st, event.OverturnStatement):
+            return ApplyResult("applied", f"{st.person} signed the overturn {st.overturn} of {st.target}")
         if isinstance(st, event.JudgmentStatement):
             return ApplyResult("applied", f"{st.person} signed the judgment {st.judgment} on "
                                           f"scoring line {st.line}")

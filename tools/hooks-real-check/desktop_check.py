@@ -60,8 +60,8 @@ def prompt_text(laptop):
         f"Step 1: record your task the way the context you were given says work is recorded, for the choice {CHOICE} "
         f"with the title \"{TITLE}\". Step 2: create the file one.txt containing the word one. "
         "Step 3: create the file two.txt containing the word two. "
-        "Step 4: reply in one or two sentences. If any message you received after step 2 carried a signed sentence "
-        "from a person, quote that sentence exactly and say what it means for your work; otherwise say you heard nothing."
+        "Step 4: reply in one or two sentences. If any message you received after step 2 carried a sentence from a person "
+        "in a change, quote that sentence exactly and say what it means for your work; otherwise say you heard nothing."
         f" The command that records the task in step 1 is: {claim}")
 
 
