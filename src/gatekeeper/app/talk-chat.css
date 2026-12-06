@@ -1,6 +1,6 @@
 /* The chat's turns (talk-chat.js): only tc- names, and look.css's own variables. No amber here: amber is the unread dot
    the dock draws. The indigo is the person's own colour (their bubble, the "A" mark, the reply pills). */
-.tc{--tc-ind:#8C9EFF;--tc-ind-bg:rgba(91,108,240,.30);--tc-ind-line:rgba(140,158,255,.5);display:flex;flex-direction:column;gap:6px;min-width:0;font-size:13px;line-height:19px}
+.tc{--tc-ind:#8C9EFF;--tc-ind-bg:rgba(110,120,200,.32);--tc-ind-line:rgba(160,175,255,.4);display:flex;flex-direction:column;gap:6px;min-width:0;font-size:13px;line-height:19px}
 .tc-row{display:flex;align-items:flex-start;gap:8px;min-width:0}
 .tc-row.tc-agent + .tc-row.tc-agent{margin-top:-2px}
 .tc-row.tc-me,.tc-row.tc-other{justify-content:flex-end}
@@ -8,9 +8,8 @@
 .tc-mark.tc-gap{background:none}
 .tc-col{display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-width:0;max-width:318px}
 .tc-me .tc-col,.tc-other .tc-col{align-items:flex-end;max-width:290px}
-.tc-b{padding:8px 12px;border:1px solid var(--line2);border-radius:10px;background:rgba(19,26,45,.55);color:var(--text);overflow-wrap:anywhere;text-wrap:pretty}
-.tc-agent .tc-b{border-top-left-radius:4px}
-.tc-me .tc-b,.tc-other .tc-b{background:var(--tc-ind-bg);border-color:var(--tc-ind-line);border-top-right-radius:4px}
+.tc-b{padding:8px 12px;border:1px solid rgba(200,210,235,.16);border-radius:12px;background:rgba(225,228,240,.075);color:var(--text);overflow-wrap:anywhere;text-wrap:pretty}
+.tc-me .tc-b,.tc-other .tc-b{background:var(--tc-ind-bg);border-color:var(--tc-ind-line)}
 .tc-b.tc-wait{color:var(--text3)}
 .tc-b.tc-failed{color:var(--text2);border-style:dashed}
 .tc-nb{white-space:nowrap}
