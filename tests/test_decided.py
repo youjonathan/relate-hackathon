@@ -74,7 +74,9 @@ def old_team_text() -> str:
     """kinds/team.toml as it was before Decided: that table and the two links cut out."""
     text = re.sub(r"# a helper's own one-line account of one choice.*?\[kinds\.Decided\]\nfields = \[[^\n]*\n\n", "",
                   TEAM_FILE.read_text(), flags=re.S)
-    return re.sub(r"\nDECIDED +=[^\n]*\nABOUT +=[^\n]*", "", text)
+    text = re.sub(r"\nDECIDED +=[^\n]*\nABOUT +=[^\n]*", "", text)
+    text = text.replace('OVERTURNS     = [["Overturn", "SaidBack"], ["Overturn", "Decided"]]', 'OVERTURNS     = [["Overturn", "SaidBack"]]')
+    return text.replace('  ["OVERTURNS", "Overturn", "Decided"],\n', "")
 
 
 # ---- the kinds file only adds ----------------------------------------------------------------

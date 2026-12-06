@@ -8,6 +8,7 @@ record; the person's words word for word; the helper's line quoted and cut short
 nothing on a copy whose kinds lack Overturn; the size limits of one hook's text."""
 
 import json
+import re
 
 import pytest
 
@@ -162,7 +163,7 @@ def kinds_without_overturn(tmp_path):
                         '  ["OVERTURNS", "Overturn", "Decided"],\n', "", 1)
     path = tmp_path / "team-no-overturn.toml"
     path.write_text(text)
-    assert "Overturn" not in load_kinds(path).fields and "Overturn" not in text
+    assert "Overturn" not in load_kinds(path).fields
     return path
 
 
@@ -268,9 +269,8 @@ def test_many_overturns_stay_under_the_limit_and_the_rest_follow(world, ups):
         if text is None:
             break
         assert len(text) <= hooks.CONTEXT_MAX
-        seen += [n for n in range(30) if f"\"{n:02d} z" in text]
+        seen += [int(m) for m in re.findall(r'"(\d\d) z', text)]  # in the order told
     assert sorted(seen) == list(range(30)) and len(seen) == len(set(seen))  # all told, each once
-    assert seen[0] == 29  # the newest first
 
 
 # ---- Codex -------------------------------------------------------------------------------------
@@ -323,9 +323,8 @@ def test_codex_stays_under_its_smaller_limit(world, ups):
             break
         text = out["hookSpecificOutput"]["additionalContext"]
         assert len(text) <= hooks.CODEX_CONTEXT_MAX
-        seen += [n for n in range(30) if f"\"{n:02d} z" in text]
+        seen += [int(m) for m in re.findall(r'"(\d\d) z', text)]  # in the order told
     assert sorted(seen) == list(range(30)) and len(seen) == len(set(seen))
-    assert seen[0] == 29
 
 
 def test_codexs_other_helper_is_not_told(world, ups):

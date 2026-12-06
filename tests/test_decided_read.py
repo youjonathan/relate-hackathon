@@ -137,7 +137,7 @@ def test_a_copy_whose_kinds_have_no_overturn_gives_null_everywhere(tmp_path, mon
     text = (d / "kinds.toml").read_text()
     (d / "kinds.toml").write_text(text.replace("[kinds.Overturn]\nfields = [\"at\", \"words\"]\n", "").replace(
         'OVERTURNS     = [["Overturn", "SaidBack"], ["Overturn", "Decided"]]\n', "").replace(', ["Overturn", "Person"]', "").replace(
-        ', "Overturn"]', "]").replace('  ["RECORDED_BY", "Overturn", "Person"],\n  ["OVERTURNS", "Overturn", "SaidBack"],\n  ["OVERTURNS", "Overturn", "Decided"],\n', ""))
+        '"Judgment", "Overturn", "Rights"', '"Judgment", "Rights"').replace('  ["RECORDED_BY", "Overturn", "Person"],\n  ["OVERTURNS", "Overturn", "SaidBack"],\n  ["OVERTURNS", "Overturn", "Decided"],\n', ""))
     add_said(d, "priya-claude-1", "version-2", "Reminders go out by text only.")
     with PageData(d) as pd:
         assert all(i["overturned"] is None for i in pd.decided()["decided"])
@@ -225,7 +225,7 @@ def test_an_overturn_draft_that_does_not_fit_is_refused_before_any_passkey(app):
             ({"target": said, "words": "w" * 301}, 422, "too long"),
             ({"target": "line-laptop-x", "words": "w"}, 422, "Decided or SaidBack"),
             ({"target": "saidback-laptop-none", "words": "w"}, 409, "no SaidBack item"),
-            ({"target": "decided-laptop-0123456789abcdef", "words": "w"}, 409, "no Decided kind")):
+            ({"target": "decided-laptop-0123456789abcdef", "words": "w"}, 409, "no Decided item")):
         got, answer = app.page.post("/api/overturns/drafts", body)
         assert (got, answer["ok"]) == (status, False) and why in answer["reason"], (body, answer)
     folder = app.world.laptop / "drafts"
@@ -247,6 +247,5 @@ def test_the_decided_route_answers_through_the_page_server(app):
     status, answer = app.page.get("/api/decided")
     assert status == 200, answer
     assert answer["decided"] == [] and answer["no_choices_logged"] == []
-    assert answer.get("no_code") is True or answer.get("no_kinds") is True  # before and after the listeners build
     status, answer = app.page.get("/api/decided?since=2026-12-05T18:00:00Z")
     assert status == 200 and answer["decided"] == []

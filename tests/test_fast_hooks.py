@@ -105,7 +105,8 @@ def test_a_read_that_asks_since_the_last_change_says_unchanged(world, ups):
     up = stopped_helper(world, ups)
     last = asked(world.laptop, agent_id(world))["last_change"]
     same = asked(world.laptop, agent_id(world), since=last)
-    assert same == {"ok": True, "last_change": last, "unchanged": True, "sessions": True, "decided": True}
+    assert same == {"ok": True, "last_change": last, "unchanged": True, "sessions": True, "decided": True,
+                    "overturns": True}
     assert "view" in asked(world.laptop, agent_id(world), since=last - 1)
 
 
