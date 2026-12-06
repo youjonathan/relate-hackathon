@@ -169,8 +169,7 @@ def test_a_pick_on_evidence_joins_the_plan_and_settles_the_question(app):
     assert after["state"] == "picked" and sorted(o["state"] for o in after["options"]) == ["picked", "set aside"]
     newest = app.page.get("/api/changes")[1]["changes"][0]   # newest first
     assert newest["id"] == answer["id"] and newest["current"]
-    shown = app.page.get(f"/api/changes/{answer['id']}")[1]
-    assert part in json.dumps(shown) and "Text message sign-up" in json.dumps(shown)
+    assert app.page.get(f"/api/graph?version={answer['id']}")[1]["parts"][part] == "new"   # the pick's part is in the plan
 
 
 def test_a_best_call_pick_takes_its_own_title_parent_and_sentence(app):
@@ -360,6 +359,8 @@ def test_the_commands_refuse_in_one_error_line_and_write_nothing(cli_world, cloc
 
 def test_a_copy_with_no_current_version_refuses_in_the_command(cli_world, clock, on, capsys):
     world = cli_world
+    world.open(world.laptop)
+    world.close_all()   # the graph exists, with no change in it
     assert questions.main(["ask", str(world.laptop), "--person", "maya", "--title", "t", "--option", "a", "--option", "b",
                            "--reason", "r"]) == 1
     assert "no plan yet" in capsys.readouterr().err
