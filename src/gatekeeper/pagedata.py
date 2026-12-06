@@ -234,42 +234,89 @@ def _saved_list(text, width: int) -> list[list[str]]:
     return got
 
 
-def _answer_records(entries: list[dict]) -> list[tuple]:
-    """The records of the change log (taken ones) that can bear on a helper's answer, as `(at, kind, link,
-    from_id, to_id)`: each add or remove of a NEEDS, CHANGED, SERVES or TOOK link, and each signed change
-    or removed item (kind "any"). The graph holds no time for any of these; the log holds one for every record."""
-    out = []
-    for e in entries:
-        if e.get("kind") not in ("own", "received"):
-            continue
-        rec = e["record"]
-        act = rec["action"]
-        name = act.get("action")
-        if name in ("change_of_mind", "remove_item"):
-            out.append((rec.get("at"), "any", None, None, None))
-        elif name in ("add_link", "remove_link") and act.get("link") in ("NEEDS", "CHANGED", "SERVES", "TOOK"):
-            out.append((rec.get("at"), "link", act["link"], act.get("from_id"), act.get("to_id")))
-    return out
+ANSWER_LINKS = ("NEEDS", "CHANGED", "SERVES", "TOOK", "HEARD", "OF")
 
 
-def _changes_answers_after(records: list[tuple], agent: str, heard_at) -> bool:
-    """Whether a record after `heard_at` can change this helper's answer: a signed change (a new current
-    version), any need added or removed, its own new work, a change to a file its work changed or a part a
-    piece of work serves, where that work is its own or one that changed a file its work changed. With no
-    readable heard time the answer is yes."""
-    if not isinstance(heard_at, str):
+class _LogFacts:
+    """The links, the first record of each item and the records that rewrite things, read once from the taken
+    entries of the change log, each with its laptop, its number and what that record had seen. The graph holds
+    no time for a need, a file change or a piece of work; the log orders every record exactly, by what each
+    laptop had seen, never by a clock."""
+
+    def __init__(self, entries: list[dict]):
+        self.links: list[tuple] = []     # (link, from_id, to_id, copy, seq)
+        self.items: dict[str, tuple] = {}  # item id -> (copy, seq, seen) of its first add_item record
+        self.rewrites: list[tuple] = []  # (copy, seq): a signed change, or a removed item or link
+        for e in entries:
+            if e.get("kind") not in ("own", "received"):
+                continue
+            r = e["record"]
+            act = r["action"]
+            name = act.get("action")
+            if name == "add_link":
+                self.links.append((act["link"], act["from_id"], act["to_id"], r["copy"], r["seq"]))
+            elif name == "add_item" and act.get("item_id") and act["item_id"] not in self.items:
+                self.items[act["item_id"]] = (r["copy"], r["seq"], r.get("seen") or {})
+            elif name in ("change_of_mind", "remove_item") or (name == "remove_link" and act.get("link") in ANSWER_LINKS):
+                self.rewrites.append((r["copy"], r["seq"]))
+
+    def hearing(self, agent: str, version: str):
+        """The record that added the Heard item of this helper for this version: (copy, seq, seen), or None."""
+        ids = {t for ln, f, t, _, _ in self.links if ln == "HEARD" and f == agent}
+        for ln, f, t, _, _ in self.links:
+            if ln == "OF" and f in ids and t == version and f in self.items:
+                return self.items[f]
+        return None
+
+
+def _before(copy, seq, hearing) -> bool:
+    """Whether a record was on the hearing laptop when it heard: its own earlier record, or one it had seen."""
+    h_copy, h_seq, h_seen = hearing
+    return seq < h_seq if copy == h_copy else seq <= h_seen.get(copy, 0)
+
+
+def _same_as_heard(facts: _LogFacts, agent: str, version: str, answer, why: list) -> bool:
+    """Whether the helper's answer now, with the words it gives, is what the helper was told when it heard
+    `version`, from the log alone. No signed change and no removal after the hearing (any of them could
+    change anything). Then records are only ever added, so an answer can only grow more serious (carry on,
+    warning, stop): a helper that already had a piece of work serving a part then and now carries on has
+    carried on; one that now warns is the same when one reason it warns for was already there; one that now
+    stops is the same when every reason it stops for was already there (the line names them all)."""
+    hearing = facts.hearing(agent, version)
+    if hearing is None or any(not _before(c, q, hearing) for c, q in facts.rewrites):
+        return False
+    old = [(ln, f, t) for ln, f, t, c, q in facts.links if _before(c, q, hearing)]
+    own = {t for ln, f, t in old if ln == "TOOK" and f == agent}
+    serves = {(f, t) for ln, f, t in old if ln == "SERVES" and f in own}
+    if answer is None:   # no recorded work now, so none then
+        return not own and not any(ln == "TOOK" and f == agent for ln, f, t, c, q in facts.links)
+    if not serves:
+        return False
+    if answer == "carry on":
         return True
-    own = {t for _, k, ln, f, t in records if k == "link" and ln == "TOOK" and f == agent}
-    files = {t for _, k, ln, f, t in records if k == "link" and ln == "CHANGED" and f in own}
-    works = own | {f for _, k, ln, f, t in records if k == "link" and ln == "CHANGED" and t in files}
-    for at, kind, link, frm, to in records:
-        if not isinstance(at, str) or at <= heard_at:
-            continue
-        if kind == "any" or link == "NEEDS" or (link == "TOOK" and frm == agent):
-            return True
-        if (link == "CHANGED" and (frm in works or to in files)) or (link == "SERVES" and frm in works):
-            return True
-    return False
+
+    def reason_held(w: dict) -> bool:
+        if w.get("way") == "dropped choice":
+            return (any(t == w.get("choice") for _, t in serves))
+        if w.get("way") == "needs":
+            if not any(t == w.get("choice") for _, t in serves):
+                return False
+            seen, todo = {w.get("choice")}, [w.get("choice")]
+            while todo:
+                x = todo.pop()
+                for ln, f, t in old:
+                    if ln == "NEEDS" and f == x and t not in seen:
+                        seen.add(t)
+                        todo.append(t)
+            return w.get("needed") in seen
+        if w.get("way") == "shared file":
+            mine = {t for ln, f, t in old if ln == "CHANGED" and f in {x for x, _ in serves}}
+            for d in w.get("dropped", []):   # `work` there is a title; the pieces of work are those serving the dropped part
+                theirs = {f for ln, f, t in old if ln == "SERVES" and t == d.get("choice")}
+                if any(ln == "CHANGED" and f in theirs and t in mine for ln, f, t in old):
+                    return True
+        return False
+    return all(reason_held(w) for w in why) if answer == "stop" else any(reason_held(w) for w in why)
 
 
 def _laptops_of(taken: list[dict], version_id: str, at: str | None) -> tuple[list[dict], str]:
@@ -614,22 +661,22 @@ class PageData:
     def _openings(self, res: dict, entries: list[dict]) -> dict[str, str | None]:
         """{Agent id: the first line that helper hears for this version} for every helper, with the hooks'
         own code (`hooks.version_entry`, `hooks.fill_entry`, `hooks.opening_text`), so a hook and the page
-        say the same words. A helper is not told again for a version it has heard, and the line is worked out
-        from the graph as it is now, so for a helper that has heard (and is not stopped: a stopped helper
-        hears the stop line on every refused call) the line is None, and a screen shows only when it heard,
-        when the change log holds a record after its heard time that could change its answer
-        (`_changes_answers_after`)."""
+        say the same words. A helper that has heard is not told again for that version, so its line is None
+        (a screen shows only when it heard) unless the change log shows the line is what it heard
+        (`_same_as_heard`)."""
         from . import hooks
         vid = res["version"]["id"]
         below = sorting.dropped_under(self.conn, vid)
         hear = {r["agent"]: r for r in sorting.heard(self.conn, vid)}
-        records = _answer_records(entries)
+        raw = {a["id"]: a for a in res["agents"]}
+        facts = _LogFacts(entries)
         out: dict[str, str | None] = {}
         for a in self._rows(AGENTS):
             h = hear.get(a["id"])
             entry = hooks.fill_entry(hooks.version_entry(res["version"], bool(h and h["heard"])), res, below, a["id"])
-            out[a["id"]] = None if entry["heard"] and entry["answer"] != "stop" and _changes_answers_after(
-                records, a["id"], h["at"]) else hooks.opening_text(entry)
+            me = raw.get(a["id"])
+            out[a["id"]] = None if entry["heard"] and not _same_as_heard(
+                facts, a["id"], vid, entry["answer"], me["why"] if me else []) else hooks.opening_text(entry)
         return out
 
     def _replaced(self, version_id: str) -> dict:

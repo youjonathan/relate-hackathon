@@ -356,46 +356,82 @@
     return entry;
   }
 
-  // pagedata._answer_records: the taken records of the change log that can bear on a helper's answer, as
-  // [at, kind, link, from, to] (each add or remove of a NEEDS, CHANGED, SERVES or TOOK link; a signed change or a
-  // removed item has kind 'any')
-  function answerRecords(entries) {
-    var out = [];
+  // pagedata._LogFacts: the links, the first record of each item and the records that rewrite things, read once from
+  // the taken entries of the change log, each with its laptop, its number and what it had seen
+  var ANSWER_LINKS = ['NEEDS', 'CHANGED', 'SERVES', 'TOOK', 'HEARD', 'OF'];
+  function logFacts(entries) {
+    var f = { links: [], items: new Map(), rewrites: [] };
     entries.forEach(function (e) {
       if (e.kind !== 'own' && e.kind !== 'received') return;
-      var rec = e.record, act = rec.action, name = act.action;
-      if (name === 'change_of_mind' || name === 'remove_item') out.push([rec.at, 'any', null, null, null]);
-      else if ((name === 'add_link' || name === 'remove_link') && ['NEEDS', 'CHANGED', 'SERVES', 'TOOK'].indexOf(act.link) >= 0) {
-        out.push([rec.at, 'link', act.link, act.from_id, act.to_id]);
-      }
+      var r = e.record, act = r.action, name = act.action;
+      if (name === 'add_link') f.links.push([act.link, act.from_id, act.to_id, r.copy, r.seq]);
+      else if (name === 'add_item' && act.item_id && !f.items.has(act.item_id)) f.items.set(act.item_id, [r.copy, r.seq, r.seen || {}]);
+      else if (name === 'change_of_mind' || name === 'remove_item' || (name === 'remove_link' && ANSWER_LINKS.indexOf(act.link) >= 0)) f.rewrites.push([r.copy, r.seq]);
     });
-    return out;
+    return f;
   }
+  // pagedata._LogFacts.hearing: the record that added the Heard item of this helper for this version
+  function hearingOf(f, agent, version) {
+    var ids = new Set();
+    f.links.forEach(function (l) { if (l[0] === 'HEARD' && l[1] === agent) ids.add(l[2]); });
+    for (var i = 0; i < f.links.length; i++) {
+      var l = f.links[i];
+      if (l[0] === 'OF' && ids.has(l[1]) && l[2] === version && f.items.has(l[1])) return f.items.get(l[1]);
+    }
+    return null;
+  }
+  // pagedata._before: whether a record was on the hearing laptop when it heard
+  function before(copy, seq, h) { return copy === h[0] ? seq < h[1] : seq <= (h[2][copy] || 0); }
 
-  // pagedata._changes_answers_after: whether a record after heardAt can change this helper's answer
-  function changesAnswersAfter(records, agent, heardAt) {
-    if (typeof heardAt !== 'string') return true;
-    var own = new Set(), files = new Set(), works = new Set();
-    records.forEach(function (r) { if (r[1] === 'link' && r[2] === 'TOOK' && r[3] === agent) own.add(r[4]); });
-    records.forEach(function (r) { if (r[1] === 'link' && r[2] === 'CHANGED' && own.has(r[3])) files.add(r[4]); });
-    own.forEach(function (w) { works.add(w); });
-    records.forEach(function (r) { if (r[1] === 'link' && r[2] === 'CHANGED' && files.has(r[4])) works.add(r[3]); });
-    return records.some(function (r) {
-      if (typeof r[0] !== 'string' || r[0] <= heardAt) return false;
-      if (r[1] === 'any' || r[2] === 'NEEDS' || (r[2] === 'TOOK' && r[3] === agent)) return true;
-      return (r[2] === 'CHANGED' && (works.has(r[3]) || files.has(r[4]))) || (r[2] === 'SERVES' && works.has(r[3]));
-    });
+  // pagedata._same_as_heard
+  function sameAsHeard(f, agent, version, answer, why) {
+    var h = hearingOf(f, agent, version);
+    if (!h || f.rewrites.some(function (r) { return !before(r[0], r[1], h); })) return false;
+    var old = f.links.filter(function (l) { return before(l[3], l[4], h); });
+    var own = new Set();
+    old.forEach(function (l) { if (l[0] === 'TOOK' && l[1] === agent) own.add(l[2]); });
+    var serves = old.filter(function (l) { return l[0] === 'SERVES' && own.has(l[1]); });
+    if (answer === null || answer === undefined) {
+      return own.size === 0 && !f.links.some(function (l) { return l[0] === 'TOOK' && l[1] === agent; });
+    }
+    if (!serves.length) return false;
+    if (answer === 'carry on') return true;
+    var servedChoice = function (c) { return serves.some(function (l) { return l[2] === c; }); };
+    function held(w) {
+      if (w.way === 'dropped choice') return servedChoice(w.choice);
+      if (w.way === 'needs') {
+        if (!servedChoice(w.choice)) return false;
+        var seen = new Set([w.choice]), todo = [w.choice];
+        while (todo.length) {
+          var x = todo.pop();
+          old.forEach(function (l) { if (l[0] === 'NEEDS' && l[1] === x && !seen.has(l[2])) { seen.add(l[2]); todo.push(l[2]); } });
+        }
+        return seen.has(w.needed);
+      }
+      if (w.way === 'shared file') {
+        var mine = new Set(), ownWorks = new Set(serves.map(function (l) { return l[1]; }));
+        old.forEach(function (l) { if (l[0] === 'CHANGED' && ownWorks.has(l[1])) mine.add(l[2]); });
+        return (w.dropped || []).some(function (d) {
+          var theirs = new Set();
+          old.forEach(function (l) { if (l[0] === 'SERVES' && l[2] === d.choice) theirs.add(l[1]); });
+          return old.some(function (l) { return l[0] === 'CHANGED' && theirs.has(l[1]) && mine.has(l[2]); });
+        });
+      }
+      return false;
+    }
+    return answer === 'stop' ? why.every(held) : why.some(held);
   }
 
   // PageData._openings: {Agent id: the first line that helper hears for this version, or null for a helper that
-  // has heard (and is not stopped) when the change log holds a record after its heard time that could change its answer}
+  // has heard and the change log does not show the line is what it heard}
   function openings(ctx, res) {
     var S = Sorting(), vid = res.version.id, below = S.droppedUnder(ctx, vid), hear = new Map(), out = {};
-    var records = answerRecords(ctx.entries);
+    var facts = logFacts(ctx.entries), raw = new Map();
+    res.agents.forEach(function (a) { raw.set(a.id, a); });
     S.heard(ctx, vid).forEach(function (r) { hear.set(r.agent, r); });
     rows(ctx, 'AGENTS').forEach(function (a) {
-      var h = hear.get(a.id), entry = hookEntry(res.version, !!(h && h.heard), res, below, a.id);
-      out[a.id] = entry.heard && entry.answer !== 'stop' && changesAnswersAfter(records, a.id, h.at) ? null : openingText(entry);
+      var h = hear.get(a.id), entry = hookEntry(res.version, !!(h && h.heard), res, below, a.id), me = raw.get(a.id);
+      out[a.id] = entry.heard && !sameAsHeard(facts, a.id, vid, entry.answer, me ? me.why : []) ? null : openingText(entry);
     });
     return out;
   }

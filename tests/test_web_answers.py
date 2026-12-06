@@ -44,7 +44,7 @@ def _part_way(replay: dict) -> tuple[str, int]:
     session has no such moment."""
     steps = replay["steps"]
     signed = [(s["n"], s["at"], x["p"]["from_id"]) for s in steps for x in s["statements"]
-              if "`REPLACES`" in x["q"]]
+              if "`REPLACES`" in x["q"] and str(x["p"]["from_id"]).startswith("version-")]   # a version's, not a research note's
     if not signed:
         pytest.skip("no version in this session replaces another")
     n, at, version = signed[-1]

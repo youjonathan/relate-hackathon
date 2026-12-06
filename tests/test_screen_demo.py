@@ -390,6 +390,16 @@ def test_enter_and_space_on_i_ran_it_press_it(stub):
         assert [p["body"] for p in out["posted"] if p["path"] == "/api/demo/runs"] == ['{"step":"s4"}'], key
 
 
+def test_every_button_of_the_run_panel_is_a_keyboard_stop_and_enter_presses_it(stub):
+    s = runs_spec(passkey=ADMITTED)
+    s["steps"] = [click("ran", id="s4")]
+    panel = run_signing(s, stub)["screen"]
+    run = panel[panel.index('class="dm-run"'):]
+    assert 'data-dm="run-sign" role="button" tabindex="0"' in run and 'data-dm="run-cancel" role="button" tabindex="0"' in run
+    s["steps"] = [click("ran", id="s4"), {"keydown": {"key": "Enter", "attrs": {"data-dm": "run-cancel"}}}]
+    assert 'class="dm-run"' not in run_signing(s, stub)["screen"]   # Enter on Cancel closes it
+
+
 def test_pressing_i_ran_it_makes_the_run_draft_and_shows_the_exact_statement(stub):
     s = runs_spec(passkey=ADMITTED)
     s["steps"] = [click("ran", id="s4")]
@@ -439,7 +449,7 @@ def test_a_person_with_no_admitted_passkey_is_sent_to_new_change_with_one_line_a
         out = run_signing(s, stub)
         assert not [p for p in out["posted"] if p["path"] == "/api/demo/runs"]
         assert "You have no admitted passkey on this page, so nothing can be confirmed yet. Make one in New change; this step stays as it is." in text(out["screen"])
-        assert 'data-go="#/new">Open New change' in out["screen"]
+        assert 'data-go="#/new" role="button" tabindex="0">Open New change' in out["screen"]
     nobody = runs_spec(passkey=ADMITTED, person=None, ans=answer(person=None))
     nobody["steps"] = [click("ran", id="s4")]
     gone = run_signing(nobody, stub)

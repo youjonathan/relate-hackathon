@@ -804,10 +804,7 @@ def test_every_helpers_opening_is_the_hooks_line_on_the_played_example(tmp_path)
         helpers = [h["id"] for h in pd.helpers()["helpers"]]
     assert sorted(opening) == sorted(helpers) and len(helpers) >= 5
     for agent in helpers:
-        if agent == "agent-priya-claude2":   # it took new work at 11:26, long after it heard at 11:02:07
-            assert opening[agent] is None
-        else:
-            assert opening[agent] == _hook_line(d, agent, "version-maya-2"), agent
+        assert opening[agent] == _hook_line(d, agent, "version-maya-2"), agent   # priya-claude-2's new work at 11:26 changes nothing it heard
     assert opening["agent-theo-codex2"].endswith("Your task carries on.")
     assert opening["agent-theo-codex1"].endswith("That was your task. Stop.")
 
@@ -831,7 +828,7 @@ def test_a_need_added_after_a_helper_heard_hides_the_line_it_never_heard(tmp_pat
         change = pd.change("version-maya-2")
     assert {h["id"]: h["answer"] for h in change["helpers"]}["agent-theo-codex2"] == "warning"   # now
     assert change["opening"]["agent-theo-codex2"] is None                                         # it heard "carries on"
-    assert change["opening"]["agent-priya-claude2"] is None                                       # a log record after its hearing
+    assert change["opening"]["agent-priya-claude2"].endswith("Your task may be affected.")        # the need changes nothing it heard
     assert change["opening"]["agent-theo-codex1"].endswith("Stop.")                               # not heard: the line it will hear
 
 
@@ -842,21 +839,55 @@ def test_a_record_that_cannot_change_an_answer_leaves_the_line(tmp_path):
         assert pd.change("version-maya-2")["opening"]["agent-theo-codex2"].endswith("Your task carries on.")
 
 
-def test_a_helpers_own_new_work_after_it_heard_hides_the_line_unless_it_is_stopped(tmp_path):
-    d = played_example(tmp_path)
-    took = lambda w, c: (ITEM("Work", w, title="w"), [("CREATE (:Work {id: $w, title: 'w', at: '2026-11-28T11:30:00Z'})", {"w": w})])
+def _own_work(d, agent, choice, work):
+    took = (ITEM("Work", work, title="w"), [("CREATE (:Work {id: $w, title: 'w', at: '2026-11-28T11:30:00Z'})", {"w": work})])
     link = lambda name, a, b, ka, kb: (LINK(name, a, b), [(f"MATCH (a:{ka} {{id: $a}}), (b:{kb} {{id: $b}}) CREATE (a)-[:{name}]->(b)", {"a": a, "b": b})])
-    _later(d, took("work-x1", None), link("SERVES", "work-x1", "choice-maya-texts", "Work", "Choice"),
-           link("TOOK", "agent-theo-codex2", "work-x1", "Agent", "Work"))
+    _later(d, took, link("SERVES", work, choice, "Work", "Choice"), link("TOOK", agent, work, "Agent", "Work"))
+
+
+def test_new_work_after_a_helper_heard_changes_its_line_only_when_the_answer_grew(tmp_path):
+    d = played_example(tmp_path)
+    _own_work(d, "agent-theo-codex2", "choice-maya-texts", "work-x1")   # a live part: it still hears "carries on"
     with PageData(d) as pd:
-        assert pd.change("version-maya-2")["opening"]["agent-theo-codex2"] is None
+        assert pd.change("version-maya-2")["opening"]["agent-theo-codex2"].endswith("Your task carries on.")
     d2 = played_example(tmp_path / "again")
-    _later(d2, took("work-x2", None), link("SERVES", "work-x2", "choice-maya-googlesignin", "Work", "Choice"),
-           link("TOOK", "agent-theo-codex2", "work-x2", "Agent", "Work"))
+    _own_work(d2, "agent-theo-codex2", "choice-maya-googlesignin", "work-x2")   # a dropped part: it was never told to stop
     with PageData(d2) as pd:
         change = pd.change("version-maya-2")
     assert [h["answer"] for h in change["helpers"] if h["id"] == "agent-theo-codex2"] == ["stop"]
-    assert change["opening"]["agent-theo-codex2"].endswith("Stop.")   # a stopped helper hears the stop line on every refused call
+    assert change["opening"]["agent-theo-codex2"] is None
+
+
+def test_a_record_made_earlier_on_another_laptop_but_logged_after_the_hearing_counts_as_after(tmp_path):
+    """The need is stamped 11:01, before theo-codex-2 heard (11:02:07), but reaches the log as priya's newest record,
+    which theo's laptop had not seen: the log, not the clock, says it came after."""
+    d = played_example(tmp_path)
+    _later(d, NEEDS_GS, at="2026-11-28T11:01:00Z")
+    with PageData(d) as pd:
+        change = pd.change("version-maya-2")
+    assert {h["id"]: h["answer"] for h in change["helpers"]}["agent-theo-codex2"] == "warning"
+    assert change["opening"]["agent-theo-codex2"] is None
+
+
+def test_a_version_logged_after_the_hearing_hides_the_line_even_when_it_is_stamped_before(tmp_path):
+    d = played_example(tmp_path)
+    recs = log_records(d)
+    top = max(r["seq"] for r in recs if r["copy"] == "priya")
+    r = sign_record(top + 1, "priya", "2026-11-28T11:05:00Z", {}, version="version-priya-fork")
+    lines = (d / "changes.jsonl").read_text()
+    lines += json.dumps({"at": "2026-11-28T11:30:00Z", "kind": "received", "n": len(lines.splitlines()) + 1, "record": r},
+                        sort_keys=True, separators=(",", ":")) + "\n"
+    (d / "changes.jsonl").write_text(lines)
+    _write(d,
+        ("CREATE (:Version {id: 'version-priya-fork', sentence: 'Keep Google sign-in', at: '2026-11-28T11:05:00Z'})", {}),
+        ("MATCH (n:Version {id: 'version-priya-fork'}), (o:Version {id: 'version-maya-1'}) CREATE (n)-[:REPLACES]->(o)", {}),
+        ("MATCH (n:Version {id: 'version-priya-fork'}), (:Version {id: 'version-maya-2'})-[:OF]->(i:Idea) CREATE (n)-[:OF]->(i)", {}),
+        ("MATCH (n:Version {id: 'version-priya-fork'}), (:Version {id: 'version-maya-2'})-[:SIGNED_BY]->(p:Person) CREATE (n)-[:SIGNED_BY]->(p)", {}),
+        ("MATCH (n:Version {id: 'version-priya-fork'}), (c:Choice {id: 'choice-maya-googlesignin'}) CREATE (c)-[:PART_OF]->(n)", {}))
+    with PageData(d) as pd:
+        change = pd.change("version-maya-2")
+    assert change["fork"] is True
+    assert change["opening"]["agent-theo-codex1"] is None
 
 
 def test_a_helper_stopped_by_two_dropped_parts_hears_both_named(copy_dir):

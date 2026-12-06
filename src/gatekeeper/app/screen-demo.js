@@ -157,10 +157,10 @@
     if (r.passkey) {
       var w = App.signWords();
       h += '<div class="s12 t2">' + esc(w.none) + (w.desktop || w.github ? ' This step stays as it is.' : ' Make one in New change; this step stays as it is.') + '</div>' +
-        '<div class="acts">' + (w.desktop || w.github ? '' : '<span class="btn sm" data-go="#/new">Open New change</span>') + '<span class="btn sm ghost" data-dm="run-cancel">Close</span></div>';
+        '<div class="acts">' + (w.desktop || w.github ? '' : '<span class="btn sm" data-go="#/new" role="button" tabindex="0">Open New change</span>') + '<span class="btn sm ghost" data-dm="run-cancel" role="button" tabindex="0">Close</span></div>';
     } else if (r.done) {
       h += '<div class="acts"><span class="dot go"></span><span class="s12 t2">Confirmed. This step shows Worked after the next read, in a few seconds.</span>' +
-        '<span class="grow"></span><span class="btn sm ghost" data-dm="run-cancel">Close</span></div>';
+        '<span class="grow"></span><span class="btn sm ghost" data-dm="run-cancel" role="button" tabindex="0">Close</span></div>';
     } else if (r.draft) {
       var p = parseRun(r.draft.statement, st);
       h += '<div class="s12 t2">' + esc(App.signWords().will) + '.</div>';
@@ -170,12 +170,12 @@
       h += '<div class="dm-code">' + esc(r.draft.statement) + '</div>';
       if (r.error) h += '<div class="note dm-warn">' + esc(r.error) + '</div>';
       if (!p.ok) h += '<div class="note dm-warn">' + esc(p.why) + '</div>';
-      h += '<div class="acts"><span class="btn sm pri' + (r.working || !p.ok ? ' off' : '') + '" data-dm="run-sign">' + (r.working ? SPIN : '') +
+      h += '<div class="acts"><span class="btn sm pri' + (r.working || !p.ok ? ' off' : '') + '" data-dm="run-sign" role="button" tabindex="0"' + (r.working || !p.ok ? ' aria-disabled="true"' : '') + '>' + (r.working ? SPIN : '') +
         'Confirm as ' + esc(personName(p.ok ? p.person : signer() || '')) + '</span>' +
-        '<span class="btn sm ghost' + (r.working ? ' off' : '') + '" data-dm="run-cancel">Cancel</span></div>';
+        '<span class="btn sm ghost' + (r.working ? ' off' : '') + '" data-dm="run-cancel" role="button" tabindex="0">Cancel</span></div>';
     } else {
       h += '<div class="acts">' + (r.error ? '' : '<span class="s12 t2">' + SPIN + ' Making the statement…</span>') + '</div>';
-      if (r.error) h += '<div class="note dm-warn">' + esc(r.error) + '</div><div class="acts"><span class="btn sm ghost" data-dm="run-cancel">Close</span></div>';
+      if (r.error) h += '<div class="note dm-warn">' + esc(r.error) + '</div><div class="acts"><span class="btn sm ghost" data-dm="run-cancel" role="button" tabindex="0">Close</span></div>';
     }
     return h + '</div>';
   }
@@ -581,9 +581,15 @@
 
   function onKey(e) {
     if (!S) return;
-    if ((e.key === 'Enter' || e.key === ' ') && e.target && e.target.getAttribute && /^((step|worked|see)-toggle|ran)$/.test(e.target.getAttribute('data-dm') || '')) {
+    if ((e.key === 'Enter' || e.key === ' ') && e.target && e.target.getAttribute && /^((step|worked|see)-toggle|ran|run-sign|run-cancel)$/.test(e.target.getAttribute('data-dm') || '')) {
       if (e.preventDefault) e.preventDefault();
       onClick({ target: e.target });
+      return;
+    }
+    if ((e.key === 'Enter' || e.key === ' ') && e.target && e.target.getAttribute && e.target.getAttribute('role') === 'button' &&
+        e.target.getAttribute('data-go') && e.target.click) {   // a link drawn as a button (Open New change): the frame follows a click
+      if (e.preventDefault) e.preventDefault();
+      e.target.click();
       return;
     }
     if (e.key !== 'Escape') return;
@@ -614,6 +620,8 @@
       var box = el.querySelector ? el.querySelector('.dm-wrap') : null, scroll = box ? box.scrollTop : 0;
       var a = typeof document !== 'undefined' ? document.activeElement : null;
       var key = a && a.getAttribute ? a.getAttribute('data-f') : null, s0, s1;
+      var runStep = S.run ? S.run.step : S.lastRunStep;
+      if (S.run) S.lastRunStep = S.run.step;
       var fold = a && a.getAttribute && key == null ? a.getAttribute('data-dm') : null;   // a row or fold that opens: focus stays on it
       var foldId = fold ? a.getAttribute('data-id') : null;
       if (key != null) { s0 = a.selectionStart; s1 = a.selectionEnd; }
@@ -623,12 +631,19 @@
       if (key != null && el.querySelector) {
         var n = el.querySelector('[data-f="' + key + '"]');
         if (n) { n.focus(); try { n.setSelectionRange(s0, s1); } catch (e2) { /* not a text field */ } }
-      } else if (fold && /^((step|worked|see)-toggle|ran)$/.test(fold) && el.querySelectorAll) {
-        var opens = el.querySelectorAll('[data-dm="' + fold + '"]'), found = null;
+      } else if (fold && /^((step|worked|see)-toggle|ran|run-sign|run-cancel)$/.test(fold) && el.querySelectorAll) {
+        var found = null, opens = el.querySelectorAll('[data-dm="' + fold + '"]');
         for (var i = 0; i < opens.length; i++) if (opens[i].getAttribute('data-id') === foldId) { found = opens[i]; break; }
-        if (!found && fold === 'ran') {   // the button is gone once the run is being confirmed: focus goes back to the step's row
-          var rows = el.querySelectorAll('[data-dm="step-toggle"]');
-          for (var j = 0; j < rows.length; j++) if (rows[j].getAttribute('data-id') === foldId) { found = rows[j]; break; }
+        if (!found && /^(ran|run-)/.test(fold)) {   // the run panel opened, changed or closed: focus goes to its first button, or back to the step's row
+          var btns = el.querySelectorAll('.dm-run [role="button"]');
+          if (btns.length) found = btns[0];
+          else {
+            var rows = el.querySelectorAll('[data-dm="step-toggle"]');
+            for (var j = 0; j < rows.length; j++) if (rows[j].getAttribute('data-id') === runStep) { found = rows[j]; break; }
+          }
+        } else if (fold === 'ran' && found) {   // pressed: the panel is drawn under the step, move into it
+          var inside = el.querySelectorAll('.dm-run [role="button"]');
+          if (inside.length) found = inside[0];
         }
         if (found && found.focus) found.focus();
       }
