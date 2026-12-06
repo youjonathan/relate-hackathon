@@ -647,15 +647,16 @@ RIGHTS_CLASSES = (
     "MATCH (c:RightsClass)-[:LISTED_IN]->(:Rights {id: $r}) "
     "RETURN c.id AS id, c.key AS key, c.who AS who, c.line AS line, c.bash AS bash, c.tools AS tools")
 CURRENT_ANSWERS = (
-    "MATCH (:Agent {id: $a})-[:ASKED]->(k:Ask) MATCH (x:AskAnswer)-[:ANSWERS]->(k) "
-    "WHERE NOT EXISTS { MATCH (:AskAnswer)-[:SUPERSEDES]->(x) } "
-    "RETURN k.id AS ask, k.action AS action, k.match AS match, x.id AS id, x.answer AS answer, x.words AS words, x.at AS at")
+    "MATCH (x:AskAnswer)-[:ANSWERS]->(k:Ask) WHERE NOT EXISTS { MATCH (:AskAnswer)-[:SUPERSEDES]->(x) } "
+    "OPTIONAL MATCH (a:Agent)-[:ASKED]->(k) "
+    "RETURN k.id AS ask, k.action AS action, k.match AS match, a.id AS agent, x.id AS id, "
+    "x.answer AS answer, x.words AS words, x.at AS at")
 
 QUERIES = {
     "the Rights that no Rights replaces": CURRENT_RIGHTS,
     "the lines of one Rights": RIGHTS_LINES,
     "the classes of one Rights": RIGHTS_CLASSES,
-    "the answers to one Agent's asks that no later answer replaces": CURRENT_ANSWERS,
+    "every answer that no later answer replaces, with the Agent that asked": CURRENT_ANSWERS,
 }
 
 
@@ -708,12 +709,14 @@ def in_force(conn) -> dict:
 
 
 def answers_for(conn, agent_id: str) -> list[dict]:
-    """The latest answer to each of this Agent's asks, as `{"ask", "action", "match", "answer", "words", "at"}`
-    (`action` and `match` copied from the Ask, so an `always` covers that class and pattern for the whole
-    team) sorted by ask id (the newest `at` when two copies each answered, a tie going to the larger id). An unknown
-    Agent, or a copy whose kinds have no Ask, gives `[]`."""
+    """The answers this Agent needs, as `{"ask", "action", "match", "answer", "words", "at", "team"}` sorted by
+    ask id: the latest answer to each of this Agent's own asks (the newest `at` when two copies each answered,
+    a tie going to the larger id), plus every current `always` answer in the copy, whoever asked. `action` and
+    `match` are copied from the Ask. `team` is true for an `always` (it covers that class and pattern for the
+    whole team) and false for `once` and `no`, which stay with the asking Agent. An unknown Agent gets only the
+    team's `always` answers; a copy whose kinds have no Ask gives `[]`."""
     try:
-        rows = _rows(conn, CURRENT_ANSWERS, {"a": agent_id})
+        rows = _rows(conn, CURRENT_ANSWERS)
     except Exception:
         return []
     best: dict[str, dict] = {}
@@ -721,9 +724,10 @@ def answers_for(conn, agent_id: str) -> list[dict]:
         key = (r["at"] or "", r["id"])
         if r["ask"] not in best or key > (best[r["ask"]]["at"] or "", best[r["ask"]]["id"]):
             best[r["ask"]] = r
+    kept = [k for k in sorted(best) if best[k]["answer"] == "always" or best[k]["agent"] == agent_id]
     return [{"ask": k, "action": best[k]["action"] or "", "match": best[k]["match"] or "",
-             "answer": best[k]["answer"], "words": best[k]["words"] or "",
-             "at": best[k]["at"] or ""} for k in sorted(best)]
+             "answer": best[k]["answer"], "words": best[k]["words"] or "", "at": best[k]["at"] or "",
+             "team": best[k]["answer"] == "always"} for k in kept]
 
 
 def op_answer(conn, agent_id: str) -> dict:
