@@ -543,7 +543,7 @@ def test_a_part_with_two_agents_shows_the_line_and_the_group_head_mark():
     t = text(html)
     for word in ("duplicate", "conflict", "clash", "warning"):
         assert word not in t.lower()
-    assert 'title="priya-claude: claude-code, on priya; theo-codex-1: claude-code, on priya"' in html
+    assert 'title="priya-claude: Claude Code, on priya; theo-codex-1: Claude Code, on priya"' in html
 
 
 def test_one_agent_or_none_on_a_part_shows_no_mark():
