@@ -97,9 +97,9 @@ def play_lines(folder, root, **kw):
 
 def test_play_takes_every_saved_record(tmp_path):
     summary, lines = play_lines(EXAMPLE, tmp_path / "root")
-    assert summary.total == len(lines) == 209 and summary.ok
-    assert summary.count("received") == 209
-    assert summary.lines()[0].startswith("Played 209 of 209 saved records into maya-replay: 209 accepted, 0 refused, 0 stopped")
+    assert summary.total == len(lines) == 204 and summary.ok
+    assert summary.count("received") == 204
+    assert summary.lines()[0].startswith("Played 204 of 204 saved records into maya-replay: 204 accepted, 0 refused, 0 stopped")
     assert lines[0].startswith("10:58:00  maya") and "confirms the event" in lines[0]  # the event is confirmed first
     assert lines[1].startswith("11:00:00  maya") and "changes the plan" in lines[1] and "version-maya-1" not in lines[1]
     assert [l[:8] for l in lines] == sorted(l[:8] for l in lines)
@@ -141,7 +141,7 @@ def test_two_plays_agree_step_for_step(tmp_path):
     def logged(path):
         return [(e["kind"], e["record"]["copy"], e["record"]["seq"]) for e in
                 (json.loads(l) for l in (path / "changes.jsonl").read_text().splitlines())]
-    assert logged(s1.path) == logged(s2.path) and len(logged(s1.path)) == 209
+    assert logged(s1.path) == logged(s2.path) and len(logged(s1.path)) == 204
 
 
 def test_a_played_copy_can_be_opened_by_a_gatekeeper_again(tmp_path):
@@ -174,11 +174,11 @@ def test_a_changed_byte_stops_that_record_and_the_summary_says_so(tmp_path):
     assert "bad signature" in first and " theo " in first
     text = "\n".join(summary.lines())
     assert "stopped" in text and "was not taken" in text and "Not every record was taken" in text
-    assert summary.count("received") < 209
+    assert summary.count("received") < 204
     # nothing of the changed line reached the graph; the other copies' records still arrived
     # (a record whose writer had read the changed one waits for it: it is not refused)
     assert (summary.count("received") + summary.count("stopped") + summary.count("refused")
-            + summary.count("waiting")) == 209
+            + summary.count("waiting")) == 204
 
 
 def test_the_command_exits_1_when_a_record_is_not_taken(tmp_path, capsys):
@@ -303,7 +303,7 @@ def test_the_clock_line_is_kept_and_played_beside_the_time(made, tmp_path):
 def test_save_command(made, tmp_path, capsys):
     live = [str(made[0] / "live" / c) for c in ("maya", "theo", "priya")]
     assert session.main(["save", *live, "--to", str(tmp_path / "s"), "--name", "n"]) == 0
-    assert "209 records from 3 of 3 copies" in capsys.readouterr().out
+    assert "204 records from 3 of 3 copies" in capsys.readouterr().out
     assert session.main(["save", *live, "--to", str(tmp_path / "s")]) == 1
 
 
@@ -439,7 +439,7 @@ def test_reset_then_play_repeats_through_the_commands(tmp_path, capsys):
         assert session.main(["play", str(EXAMPLE), "--into", root]) == 0
         assert json.loads((Path(root) / session.MARKER).read_text())["copies"] == ["maya"]
     assert session.main(["play", str(EXAMPLE), "--into", root]) == 1  # already played: reset first
-    assert "Played 209 of 209" in capsys.readouterr().out
+    assert "Played 204 of 204" in capsys.readouterr().out
 
 
 def test_an_until_outside_the_session_is_refused_in_utc(tmp_path):
