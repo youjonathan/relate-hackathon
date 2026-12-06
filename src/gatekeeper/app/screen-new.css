@@ -16,8 +16,8 @@
 .nw-side .nw-fp{font-size:20px;line-height:28px}
 .nw-side .nw-pkbody .t2,.nw-side .nw-pkbody .s12{font-size:12px;line-height:17px}
 .nw-side .nw-based{align-items:flex-start;padding:8px 0;border-top:1px solid var(--line)}
-.nw-side .nw-based .nm{font-size:13px;line-height:18px;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.nw-side .nw-based .q{font-size:12px;line-height:16px;color:var(--text3);white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.nw-wrap .nw-side .nw-based .nm{font-size:13px;line-height:18px;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.nw-wrap .nw-side .nw-based .q{font-size:12px;line-height:16px;color:var(--text3);white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .nw-link{cursor:pointer}
 .nw-title{display:flex;align-items:flex-start;gap:8px;padding:0 0 12px}
 .nw-title .t3,.nw-edit .t3{margin-top:3px}
