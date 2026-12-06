@@ -282,7 +282,7 @@ def test_the_request_the_stand_in_got_is_the_body(plans, standin):
 
 @pytest.mark.parametrize("mode,words", [
     ("401", "did not accept the key"), ("429", "busy or the key has used its limit"),
-    ("500", "could not answer (code 500)"), ("refusal", "declined"), ("max_tokens", "ran out of room"),
+    ("500", "could not answer (code 500)"), ("refusal", "would not answer this question"), ("max_tokens", "too long to use"),
     ("garbage", "could not be read")])
 def test_each_failure_is_one_plain_line_without_the_key(plans, standin, capsys, mode, words):
     standin.mode = mode

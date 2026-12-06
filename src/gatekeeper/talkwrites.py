@@ -16,6 +16,7 @@ import os
 import re
 import secrets
 import threading
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -118,7 +119,7 @@ class TalkWrites:
             if rec.get("status") == "ready" and not shared:
                 kept += 1
             out.append(self._shown(rec, shared, str(rec.get("shared_reason", ""))))
-        out.sort(key=lambda t: (t["at"], t["id"]))
+        out.sort(key=lambda t: (t["at"], mine[t["id"]].get("ns", 0) if t["id"] in mine else 0, t["id"]))   # turns asked in one second keep their order
         if kept:
             coverage += f", {kept} kept on this laptop only"
         return out, coverage
@@ -186,7 +187,8 @@ class TalkWrites:
             raise WriteError(503, f"the read-only server could not answer: {e}") from None
         version = now[0]["id"] if now else ""
         at = _now()
-        rec = {"id": talkrecords.turn_id(name), "at": at, "by": self.person, "asked": asked, "status": "writing"}
+        rec = {"id": talkrecords.turn_id(name), "at": at, "by": self.person, "asked": asked, "status": "writing",
+               "ns": time.time_ns()}
         with self._lock:
             if len(self._busy) >= TURNS_AT_ONCE:
                 raise WriteError(429, "questions are already being answered; wait for one to finish and "
