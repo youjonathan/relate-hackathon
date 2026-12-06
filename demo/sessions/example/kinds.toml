@@ -132,6 +132,30 @@ fields = ["at", "answer", "words"]
 [kinds.Overturn]
 fields = ["at", "words"]
 
+# one turn of the team's talk with the one agent in the app's Talk screen: when it was asked (`at`, UTC),
+# who asked (`by`), their words (`asked`), whether the plan answered (`answered`, "yes" or "no"), the
+# answer (`answer`, a text holding a JSON list of [sentence, [index of the line it rests on, ...]] pairs),
+# the lines of the plan it rests on (`rests_on`, a text holding a JSON list of [kind, item id, line] triples,
+# the line as it read when asked), the sentence of a change it drafted (`drafted`, or empty) and the version
+# that was current (`version`, or empty). `kind` is `asked` (a person asked and the talk box answered),
+# `says` (the talk box spoke first: `asked` and `by` empty) or `reply` (a person's reply to a turn: `asked`
+# holds their words, no answer); a missing `kind` reads as `asked`. A helper's record, written through the
+# gatekeeper; it changes no plan, and a drafted change counts only when a person confirms it in New change
+[kinds.TalkTurn]
+fields = ["at", "by", "asked", "answered", "answer", "rests_on", "drafted", "version", "kind"]
+
+# one part of the plan handed to one laptop: when (`at`, UTC), the copy name of the laptop it goes to
+# (`laptop`, or empty for "taken back from every laptop"), who asked for it through the talk box (`by`, or
+# empty when the program chose it) and one plain line saying why (`why`). A helper's record, written through
+# the gatekeeper by the laptop's helper identity: the team's word, not a person's signature
+[kinds.Handout]
+fields = ["at", "laptop", "by", "why"]
+
+# a person's message to one named agent, sent from the talk box after the person's click: when (`at`, UTC),
+# who clicked (`by`) and the words (`words`, 1 to 500 characters). A helper's record, written through the
+# gatekeeper by the laptop's helper identity: the team's word, not a person's signature. It changes no plan
+[kinds.Message]
+fields = ["at", "by", "words"]
 # an open question in the plan: what the team has not decided yet, asked by a person's signed change
 # (`asks`). It is open until a Pick names it; "set aside" is read, never written
 [kinds.Question]
@@ -151,8 +175,8 @@ fields = ["at", "rested"]
 
 [links]
 OF        = [["Version", "Idea"], ["Heard", "Version"], ["SaidBack", "Version"], ["Demo", "Idea"],
-             ["Run", "DemoStep"]]
-REPLACES  = [["Version", "Version"], ["Demo", "Demo"], ["ResearchNote", "ResearchNote"]]
+             ["Run", "DemoStep"], ["Heard", "Message"], ["SaidBack", "Message"]]
+REPLACES  = [["Version", "Version"], ["Demo", "Demo"], ["ResearchNote", "ResearchNote"], ["Handout", "Handout"]]
 PART_OF   = [["Choice", "Version"], ["Choice", "Choice"]]
 DROPS     = [["Version", "Choice"]]
 NEEDS     = [["Choice", "Choice"]]
@@ -194,6 +218,14 @@ JUDGES        = [["Judgment", "ScoringLine"]]
 WEIGHED       = [["Judgment", "ResearchNote"]]
 ANSWERS       = [["Judgment", "Card"]]
 OVERTURNS     = [["Overturn", "SaidBack"]]
+ASKED         = [["Person", "TalkTurn"]]
+RESTS_ON      = [["TalkTurn", "Version"], ["TalkTurn", "Choice"], ["TalkTurn", "Agent"], ["TalkTurn", "Work"],
+                 ["TalkTurn", "ScoringLine"], ["TalkTurn", "RequiredItem"], ["TalkTurn", "TalkTurn"]]
+HANDS         = [["Handout", "Choice"]]
+SENT_TO       = [["Message", "Agent"]]
+ASKED_IN      = [["Message", "TalkTurn"]]
+FOR           = [["TalkTurn", "Person"]]
+MENTIONS      = [["TalkTurn", "Choice"]]
 ASKS          = [["Version", "Question"]]
 ASKED_UNDER   = [["Question", "Choice"]]
 OPTION_OF     = [["Option", "Question"]]

@@ -1,29 +1,29 @@
 {
   "format_version": 5,
-  "next_node_id": 371,
-  "next_rel_id": 774,
-  "checkpoint_lsn": 249,
-  "commit_ts": 249,
+  "next_node_id": 390,
+  "next_rel_id": 790,
+  "checkpoint_lsn": 252,
+  "commit_ts": 252,
   "node_parts": [
     {
-      "path": "nodes/0-262144-e5a16efe140cf90157a12e5a8cc5877e.parquet",
+      "path": "nodes/0-262144-c93699af7e6457ad30465985680583c1.parquet",
       "id_lo": 0,
       "id_hi": 262144,
-      "rows": 371,
-      "bytes": 25183
+      "rows": 390,
+      "bytes": 25707
     }
   ],
   "rel_parts": [
     {
-      "path": "relationships/0-262144-b96e3f86e51cd54619773ec20c8c853b.parquet",
+      "path": "relationships/0-262144-1ec2b26a30b639cdb965b9497f7ad645.parquet",
       "id_lo": 0,
       "id_hi": 262144,
-      "rows": 774,
-      "bytes": 10118
+      "rows": 790,
+      "bytes": 10304
     }
   ],
-  "bytes_per_node": 67.87870619946092,
-  "bytes_per_rel": 13.07235142118863,
+  "bytes_per_node": 65.91538461538461,
+  "bytes_per_rel": 13.043037974683545,
   "codec": "parquet",
   "indexes": [
     {
@@ -87,6 +87,11 @@
       "property": "id"
     },
     {
+      "name": "item_id_Handout",
+      "label": "Handout",
+      "property": "id"
+    },
+    {
       "name": "item_id_Heard",
       "label": "Heard",
       "property": "id"
@@ -119,6 +124,11 @@
     {
       "name": "item_id_Mark",
       "label": "Mark",
+      "property": "id"
+    },
+    {
+      "name": "item_id_Message",
+      "label": "Message",
       "property": "id"
     },
     {
@@ -194,6 +204,11 @@
     {
       "name": "item_id_SlipLine",
       "label": "SlipLine",
+      "property": "id"
+    },
+    {
+      "name": "item_id_TalkTurn",
+      "label": "TalkTurn",
       "property": "id"
     },
     {
@@ -356,6 +371,17 @@
         ],
         "with_properties": []
       },
+      "item_id_Handout": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Handout"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
       "item_id_Heard": {
         "kind": "Range",
         "relationship": false,
@@ -427,6 +453,17 @@
         "relationship": false,
         "labels": [
           "Mark"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "item_id_Message": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Message"
         ],
         "properties": [
           "id"
@@ -598,6 +635,17 @@
         ],
         "with_properties": []
       },
+      "item_id_TalkTurn": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "TalkTurn"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
       "item_id_Version": {
         "kind": "Range",
         "relationship": false,
@@ -634,6 +682,7 @@
       "item_id_Event": {},
       "item_id_Field": {},
       "item_id_File": {},
+      "item_id_Handout": {},
       "item_id_Heard": {},
       "item_id_Helper": {},
       "item_id_Idea": {},
@@ -641,6 +690,7 @@
       "item_id_Kind": {},
       "item_id_LineKinds": {},
       "item_id_Mark": {},
+      "item_id_Message": {},
       "item_id_Option": {},
       "item_id_Overturn": {},
       "item_id_Person": {},
@@ -656,6 +706,7 @@
       "item_id_ScoringLine": {},
       "item_id_Slip": {},
       "item_id_SlipLine": {},
+      "item_id_TalkTurn": {},
       "item_id_Version": {},
       "item_id_Work": {}
     },
