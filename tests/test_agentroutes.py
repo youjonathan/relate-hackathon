@@ -5,6 +5,7 @@ called, the Keychain is never read, and every process is stopped by the ids the 
 import http.client
 import json
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -445,7 +446,11 @@ def test_a_click_merge_finishes_after_the_page_server_that_started_it_stops(page
     assert done["merged"] is True and done["tests_passed"] is True
     assert [(m["n"], m["merged"]) for m in click_lines(run)] == [(1, True)]
     assert json.loads(run.helper(1).record.read_text())["merge"]["commit"] == done["commit"]
-    assert os.getsid(pid) != os.getsid(0) if procs.alive(pid) else True
+    try:
+        worker_session = os.getsid(pid)  # read once: the worker may end between a check and a read
+    except ProcessLookupError:
+        worker_session = None  # it has ended, which is fine
+    assert worker_session is None or worker_session != os.getsid(0)
     no_temporary_folder(kitchen, run)
     wait_for(lambda: not procs.alive(pid), "the worker to exit")
     wait_for(lambda: not zombies(), "no zombie child")
@@ -839,6 +844,35 @@ def test_a_gone_helper_of_this_kit_does_not_count_on_a_part(page, monkeypatch):
     page.server.agents_state.cache.clear()
     parts = {p["id"]: p for p in page.get("/api/agents")[1]["plan"]["parts"]}
     assert [w["name"] for w in parts[CHOICE_MATCH]["working"]] == ["priya-claude", "theo"]
+
+
+def test_a_dead_helper_of_the_run_that_is_going_does_not_count_on_a_part(page, kitchen, monkeypatch):
+    monkeypatch.setenv("STANDIN_HOLD", "4")  # the run is still going while the page is read
+    code, answer = page.post("/api/agents/overnight", {"parts": [CHOICE_MATCH], "until": until_soon(), "cap": "6",
+                                                      "test": None, "codex": False, "helpers": 1})
+    assert code == 200, answer
+    run = run_paths(kitchen, answer["run"])
+    wait_for(lambda: page.get("/api/agents")[1]["run"]["running"] or None, "the run to be going")
+    # a helper of this run whose process is gone and that left no Ended record
+    dead = run.helper(9)
+    dead.root.mkdir(parents=True, exist_ok=True)
+    dead.record.write_text(json.dumps({"n": 9, "session": "s-dead", "pid": 2 ** 30, "ended_at": None, "end_reason": None,
+                                       "part": {"id": CHOICE_MATCH, "title": "Shift tables"}}))
+    with_sessions(monkeypatch, fake_session("priya-claude", CHOICE_MATCH),
+                  fake_session("helper-9", CHOICE_MATCH, session_id="s-dead"))
+    page.server.agents_state.cache.clear()
+    answer = page.get("/api/agents")[1]
+    assert answer["run"]["running"] is True
+    parts = {p["id"]: p for p in answer["plan"]["parts"]}
+    assert parts[CHOICE_MATCH]["working"] == []   # one live session on the part: no mark
+    with_sessions(monkeypatch, fake_session("priya-claude", CHOICE_MATCH), fake_session("theo", CHOICE_MATCH),
+                  fake_session("helper-9", CHOICE_MATCH, session_id="s-dead"))
+    page.server.agents_state.cache.clear()
+    parts = {p["id"]: p for p in page.get("/api/agents")[1]["plan"]["parts"]}
+    assert [w["name"] for w in parts[CHOICE_MATCH]["working"]] == ["priya-claude", "theo"]
+    shutil.rmtree(dead.root)  # the run ends on its own, with its own helper only
+    wait_ended(page, None, "the run to end")
+    wait_for(lambda: not procs.alive(json.loads(run.run_json.read_text()).get("runner_pid")), "the runner to exit")
 
 
 def test_the_saved_example_has_one_agent_per_part_so_no_part_carries_the_mark(tmp_path):

@@ -235,11 +235,37 @@ def _restore(tree: Path, branch_ref: str | None, before: str | None) -> None:
     _git(tree, "clean", "-fdq")
 
 
-def _hook_files_changed(tree: Path, branch: str) -> list[str]:
-    """The hooks' own files the branch changes since it left the integration branch."""
-    done = _git(tree, "diff", "--name-only", "--no-renames", "-z", f"HEAD...{branch}")
+def _hook_files_changed(tree: Path, branch: str, base: str = "HEAD") -> list[str]:
+    """The hooks' own files the branch changes since it left the integration branch (`base`, HEAD of the
+    integration worktree unless a branch or commit is given)."""
+    done = _git(tree, "diff", "--name-only", "--no-renames", "-z", f"{base}...{branch}")
     names = [n for n in done.stdout.split("\0") if n]
     return sorted(n for n in names if n in HOOK_FILES or n.startswith(HOOK_FOLDERS))
+
+
+HOOKS_REASON = "it changes the hooks' own files: "
+TOKEN_REASON = "a commit of it holds the stored Claude token"
+
+
+def unsafe_reason(folder: Path, branch: str, integration: str, fallback_start: str | None = None) -> str | None:
+    """Why `branch` must not be merged as it is, else None: the two checks `try_merge` runs, read-only
+    (through the run's safe git settings), for a branch no merge was tried on. It changes the hooks' own
+    files, or a commit since it left `integration` holds the stored Claude token. `folder` is any folder of the
+    project's repository; the branch left `integration` at their merge base (`fallback_start`, the run's first
+    commit, when that cannot be found). None too when that start cannot be found."""
+    folder = Path(folder)
+    found = _git(folder, "merge-base", integration, branch)
+    start = found.stdout.strip() if found.returncode == 0 else ""
+    start = start or fallback_start or ""
+    if not start:
+        return None
+    changed = _hook_files_changed(folder, branch, start)
+    if changed:
+        return HOOKS_REASON + ", ".join(changed)
+    token = safety.stored_token()
+    if token and safety.history_holds(folder, start, branch, token):
+        return TOKEN_REASON
+    return None
 
 
 def _person_line(number: int) -> str:
@@ -320,11 +346,11 @@ def _try_merge(integration_worktree: Path, branch: str, test_cmd: str | None, ti
         return {"merged": False, "commit": None, "tests_passed": None, "reason": NO_TEST}
     changed = _hook_files_changed(tree, branch)
     if changed:
-        return _refused("it changes the hooks' own files: " + ", ".join(changed),
+        return _refused(HOOKS_REASON + ", ".join(changed),
                         f"{branch} changes {', '.join(changed)}; may that stay out of the merge?", NOT_A_HELPER_CALL)
     token = safety.stored_token()
     if token and safety.history_holds(tree, "HEAD", branch, token):
-        return _refused("a commit of it holds the stored Claude token",
+        return _refused(TOKEN_REASON,
                         f"{branch} holds the stored Claude token in its history; it is not merged. Who removes it?",
                         _person_line(11))
     branch_ref = _git(tree, "symbolic-ref", "-q", "HEAD").stdout.strip() or None

@@ -313,6 +313,26 @@ def _unsafe_branch(record: dict, last: dict | None, tampered: bool, saved_cards)
         for c in saved_cards)
 
 
+def _checked_unsafe(record: dict, run_json: dict, integration: str) -> str | None:
+    """Why the branch must not be merged as it is, from the check the runner saved in the record when the
+    helper ended (`runner.check_unsafe`); for a record with no saved check (a run made before it), the same
+    two checks made now (`merge.unsafe_reason`, read-only). None when it is clean or cannot be checked."""
+    saved = record.get("unsafe")
+    if isinstance(saved, dict) and "reason" in saved:
+        return str(saved["reason"]) if saved["reason"] else None
+    branch = record.get("branch")
+    if not isinstance(branch, str) or not branch:
+        return None
+    project = run_json.get("project")
+    for folder in (record.get("worktree"), project):
+        if isinstance(folder, str) and folder and Path(folder).is_dir():
+            try:
+                return merge.unsafe_reason(Path(folder), branch, integration, run_json.get("base_commit"))
+            except Exception:  # a folder git cannot read has nothing to report
+                continue
+    return None
+
+
 def _branch_state(worktree) -> dict | None:
     if not worktree:
         return None
@@ -467,7 +487,10 @@ def _helper_entry(run: RunPaths, record: dict, merges: list[dict], integration: 
             first = "Its work is committed on its branch. "
         else:
             first = "It committed no work. "
-        if committed and _unsafe_branch(record, last, tampered, saved_cards):
+        why = _checked_unsafe(record, run_json, integration) if committed else None
+        if why:
+            first += f"Do not merge it as it is: {why}."
+        elif committed and _unsafe_branch(record, last, tampered, saved_cards):
             first += UNSAFE_TAKE
         elif committed:
             first += (f"If you want it, run `git merge {branch}` in {project}"

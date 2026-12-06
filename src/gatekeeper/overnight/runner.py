@@ -428,9 +428,10 @@ def _detach(root: Path) -> int:
 # ---- the night -----------------------------------------------------------------------------
 
 def stale_sessions(home: Path, exclude_run: Path | None = None) -> set[str]:
-    """Session ids of the helpers recorded under `home` (outside the run folder `exclude_run`) whose process
-    groups are gone, so a run that stopped them without an Ended record never keeps a part taken. `ps` is read
-    once for all the records."""
+    """Session ids of the helpers recorded under `home` (outside the run folder `exclude_run`, when one is
+    given) whose record is not running (it has an end time or no process id) or whose process groups are gone,
+    so a run that stopped them without an Ended record never keeps a part taken. `ps` is read once for all the
+    records."""
     out: set[str] = set()
     try:
         found = sorted((Path(home) / "overnight").glob("*/helpers/*/record.json"))
@@ -453,7 +454,7 @@ def stale_sessions(home: Path, exclude_run: Path | None = None) -> set[str]:
             live.add(parts[0])
     for record in records:
         pid = record.get("pid")
-        if not isinstance(pid, int) or str(pid) not in live:
+        if not _is_running(record) or not isinstance(pid, int) or str(pid) not in live:
             out.add(record["session"])
     return out
 
@@ -813,7 +814,33 @@ class Night:
             if result["merged"] and worktree.is_dir():
                 removed, text = workspace.remove_worktree(self.kit, worktree)
                 log(self.run, text)
+        if not record.get("merge") and record.get("branch"):
+            self.check_unsafe(record, part, worktree)
         return record
+
+    def check_unsafe(self, record: dict, part: dict, worktree: Path) -> None:
+        """For a branch that stays unmerged: the two checks the merge runs (the hooks' own files, the stored
+        token in its history), once, saved in the record as `unsafe` ({"reason": text or None}), so the summary
+        never offers a `git merge` line for a branch that holds either. A hit also saves the card a refused
+        merge would. A branch that cannot be checked saves nothing."""
+        n = int(record["n"])
+        branch = record.get("branch")
+        folder = worktree if worktree.is_dir() else self.kit.project  # the branch is in the repository either way
+        try:
+            reason = merge.unsafe_reason(folder, branch, self.data.get("integration_branch") or "",
+                                         self.data.get("base_commit"))
+        except Exception as error:  # a check that cannot run must not stop the night
+            log(self.run, f"helper {n:02d}: its branch could not be checked for safety: {error}")
+            return
+        record["unsafe"] = {"reason": reason}
+        write_json(self.run.helper(n).record, record)
+        if reason:
+            log(self.run, f"helper {n:02d}: its branch is not safe to merge: {reason}")
+            hooks = reason.startswith(merge.HOOKS_REASON)
+            question = (f"{branch} changes {reason[len(merge.HOOKS_REASON):]}; may that stay out of the merge?" if hooks
+                        else f"{branch} holds the stored Claude token in its history; it is not merged. Who removes it?")
+            cards.save(self.run, [cards._card(part, n, question, reason, merge.NOT_A_HELPER_CALL if hooks
+                                              else prompt.PERSON_LIST[10], "refused-call", None)])
 
     def last_message(self, record: dict) -> str:
         """The text of the helper's last message ("" when it left none)."""
@@ -1203,14 +1230,20 @@ def cmd_status(args) -> int:
     else:
         head = "not running: its process is gone and it left no stop record"
     print(f"{DISPLAY} run {data['id']}: {head}")
-    passed = parse_utc(settings["until"]) <= datetime.now(timezone.utc)
-    if state["running"] and passed:
-        stop_line = f"Its stop time, {_hm(settings['until'])}, has passed; it is stopping."
+    until = settings.get("until")
+    try:
+        passed = parse_utc(until) <= datetime.now(timezone.utc)
+    except (ValueError, TypeError, AttributeError):  # a stop time that cannot be read shows nothing
+        passed, until = False, None
+    if not until:
+        stop_line = ""
+    elif state["running"] and passed:
+        stop_line = f"Its stop time, {_hm(until)}, has passed; it is stopping."
     elif state["running"]:
-        stop_line = f"Stops {when_text(settings['until'])}."
+        stop_line = f"Stops {when_text(until)}."
     else:
-        stop_line = f"Was set to stop at {_hm(settings['until'])}."
-    print(f"Started {_hm(data.get('started_at'))}. {stop_line} Cap: {usage.cap_words(settings['cap'])}.")
+        stop_line = f"Was set to stop at {_hm(until)}."
+    print(f"Started {_hm(data.get('started_at'))}." + (f" {stop_line}" if stop_line else "") + f" Cap: {usage.cap_words(settings['cap'])}.")
     print("Usage: " + (state["usage"]["line"] or "no reading yet"))
     if not state["helpers"]:
         print("No helper has started yet.")

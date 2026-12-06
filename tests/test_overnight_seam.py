@@ -312,7 +312,8 @@ STUBS = {
               "sleep_report": ["run", "now", "end"]},
     "merge": {"commit_wip": ["worktree", "message"], "branch_state": ["worktree"],
               "try_merge": ["integration_worktree", "branch", "test_cmd", "timeout_min", "log_path"],
-              "undo_line": ["integration_branch", "merge_commit"]},
+              "undo_line": ["integration_branch", "merge_commit"],
+              "unsafe_reason": ["folder", "branch", "integration"]},
     "usage": {"parse_cap": ["text"], "claude_readings": ["stream"], "codex_limit_hit": ["stream"],
               "helper_hours": ["records", "now"], "check": ["run", "settings", "records", "now"]},
     "cards": {"from_claude": ["stream", "part", "n"], "from_codex": ["stream", "part", "n"],
@@ -405,3 +406,13 @@ def test_the_program_the_wrapper_starts_gets_the_environment_it_was_given(tmp_pa
                         {k: v for k, v in os.environ.items() if k != "PYTHONPATH"} | {"KEEP": "k"}, paths)
     assert wait_for(paths.exit)
     assert [t for _, t in procs.read_stamped(paths.stream)] == ["None None k"]
+
+
+def test_a_bad_command_error_does_not_list_the_inner_command(capsys):
+    from gatekeeper.overnight.__main__ import main
+    with pytest.raises(SystemExit) as stopped:
+        main(["nosuchcommand"])
+    assert stopped.value.code == 1
+    err = capsys.readouterr().err
+    assert "invalid choice: 'nosuchcommand'" in err and "choose from parts, start, status, stop, summary, done-when" in err
+    assert "_run" not in err
