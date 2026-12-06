@@ -22,6 +22,10 @@ from .pagedata import PageDataError
 TALK = assistant.CONTRACT["talk"]
 NO_KEY = "No assistant is connected: this page server has no ANTHROPIC_API_KEY."
 NO_STATE = "There is no current version of the product, so no change can be drafted."
+NO_PLAN = "There is no plan yet: nobody has made a first version."
+NO_PLAN_STATE = "There is no plan yet, so no product state; a first plan can be drafted from the words."
+PLAN_CAPS = {"idea": 80, "sentence": 200, "reason": 1000, "product": 2000, "parts": 20, "title": 80,
+             "description": 500}
 REFUSED = "The model would not answer this question."
 TOO_LONG = "The answer was too long to use; ask a shorter question."
 # the Notes assistant's own lines for a refusal and a cut-off answer (`assistant._anthropic_answer`), which
@@ -92,6 +96,8 @@ def facts(data, turns) -> list[dict]:
     changes = data.changes()["changes"]
     num = _numbers(changes)
     now = _current(changes)
+    if not changes:
+        add("", "", NO_PLAN, "GET /api/changes")
     for v in now:
         add("Version", v["id"],
             f'The plan now is version {num[v["id"]]} of the idea "{v["idea"] or "(unnamed)"}", made by '
@@ -174,9 +180,12 @@ def state_for(data):
 
 # ---- the request ------------------------------------------------------------------------------
 
-def schema_for(facts_: list[dict], state) -> dict:
+def schema_for(facts_: list[dict], state, first=None) -> dict:
     """The answer's JSON schema: a sentence cites only fact ids that exist; `change` is the Notes
-    assistant's schema for this product and is left out when there is no state."""
+    assistant's schema for this product and is left out when there is no state. `first` says there is no
+    plan at all (it is true when `state` is None unless told otherwise): the schema then holds `wants_plan`
+    and `plan`, the first plan's words, in place of `wants_change` and `change`."""
+    first = state is None if first is None else first
     cite = {"type": "string"}
     if facts_:
         cite["enum"] = [f["id"] for f in facts_]
@@ -184,10 +193,20 @@ def schema_for(facts_: list[dict], state) -> dict:
              "sentences": {"type": "array", "items": {
                  "type": "object", "properties": {"text": {"type": "string"},
                                                   "facts": {"type": "array", "items": cite}},
-                 "required": ["text", "facts"], "additionalProperties": False}},
-             "wants_change": {"type": "boolean"}}
-    if state is not None:
-        props["change"] = assistant.schema_for(state)
+                 "required": ["text", "facts"], "additionalProperties": False}}}
+    if first:
+        text = {"type": "string"}
+        part = {"type": "object", "properties": {"title": text, "description": text, "quote": text},
+                "required": ["title", "description", "quote"], "additionalProperties": False}
+        names = ("idea", "sentence", "reason", "product")
+        props["wants_plan"] = {"type": "boolean"}
+        props["plan"] = {"type": "object",
+                         "properties": {**{n: text for n in names}, "parts": {"type": "array", "items": part}},
+                         "required": [*names, "parts"], "additionalProperties": False}
+    else:
+        props["wants_change"] = {"type": "boolean"}
+        if state is not None:
+            props["change"] = assistant.schema_for(state)
     return {"type": "object", "properties": props, "required": list(props), "additionalProperties": False}
 
 
@@ -195,32 +214,33 @@ def _tagless(text: str) -> str:
     return text.replace("</asked>", "</ asked>").replace("<asked>", "< asked>")
 
 
-def user_message(asked: str, facts_: list[dict], state) -> str:
+def user_message(asked: str, facts_: list[dict], state, first=None) -> str:
     """The user message from the contract's template, in one pass so words that look like a
     placeholder are left alone."""
     values = {"facts": "\n".join(f'{f["id"]}: {_tagless(f["line"])}' for f in facts_) or "(no facts)",
-              "state": assistant.state_text(state) if state is not None else NO_STATE,
+              "state": (assistant.state_text(state) if state is not None
+                        else NO_PLAN_STATE if (state is None if first is None else first) else NO_STATE),
               "asked": _tagless(asked)}
     return re.sub(r"\{\{(facts|state|asked)\}\}", lambda m: values[m.group(1)], TALK["user_template"])
 
 
-def body(asked: str, facts_: list[dict], state) -> dict:
+def body(asked: str, facts_: list[dict], state, first=None) -> dict:
     """The request to Anthropic: the contract's model, prompt and limits, the facts, the product state
     (when there is one) and the question, and a schema built for these facts."""
     c = assistant.CONTRACT
     return {"model": c["model"], "max_tokens": TALK["max_tokens"], "system": TALK["system"],
-            "messages": [{"role": "user", "content": user_message(asked, facts_, state)}],
-            "output_config": {"format": {"type": "json_schema", "schema": schema_for(facts_, state)}}}
+            "messages": [{"role": "user", "content": user_message(asked, facts_, state, first)}],
+            "output_config": {"format": {"type": "json_schema", "schema": schema_for(facts_, state, first)}}}
 
 
-def ask(asked: str, facts_: list[dict], state) -> dict:
+def ask(asked: str, facts_: list[dict], state, first=None) -> dict:
     """The model's answer, not yet validated. Raises TalkError (one plain line) for no own key, or any
     failure of the call. Only the person's own key: the relay does not carry this call."""
     key = assistant._key()
     if not key:
         raise TalkError(NO_KEY)
     try:
-        return assistant._anthropic_answer(body(asked, facts_, state))
+        return assistant._anthropic_answer(body(asked, facts_, state, first))
     except SuggestionError as e:
         line = str(e)
         if line == _REFUSED_BY_ASSISTANT:
@@ -238,23 +258,60 @@ def _bad(why: str) -> TalkError:
     return TalkError(f"The assistant's answer could not be used: {why}.")
 
 
-def validate_answer(raw, facts_: list[dict], state, asked: str) -> dict:
+def check_plan(raw, asked: str) -> dict:
+    """The first plan with its quotes checked, or SuggestionError with one plain line. `idea` 1 to 80
+    characters, `sentence` 1 to 200, `reason` 0 to 1000, `product` 1 to 2000, 1 to 20 parts whose `title`
+    (1 to 80) is not another's (capitals do not count) and `description` 0 to 500; no control character
+    but a newline. A `quote` not in the question (runs of whitespace count as one space) becomes ''."""
+    caps = PLAN_CAPS
+    p = assistant._keys(raw, {"idea", "sentence", "reason", "product", "parts"}, "the plan")
+    out = {"idea": assistant._text(p, "idea", caps["idea"], required=True),
+           "sentence": assistant._text(p, "sentence", caps["sentence"], required=True),
+           "reason": assistant._text(p, "reason", caps["reason"], required=False),
+           "product": assistant._text(p, "product", caps["product"], required=True)}
+    parts = p["parts"]
+    if not isinstance(parts, list) or not 1 <= len(parts) <= caps["parts"]:
+        raise SuggestionError(f"the plan has 1 to {caps['parts']} parts")
+    squashed, seen, out["parts"] = assistant._squash(asked), set(), []
+    for i, raw_part in enumerate(parts, 1):
+        part = assistant._keys(raw_part, {"title", "description", "quote"}, f"part {i}")
+        title = assistant._text(part, "title", caps["title"], required=True, where=f"part {i} ")
+        description = assistant._text(part, "description", caps["description"], required=False,
+                                      where=f"part {i} ")
+        quote = part["quote"]
+        if not isinstance(quote, str):
+            raise SuggestionError(f"the part {i} quote is missing or is not text")
+        quote = "" if assistant._has_control(quote) else assistant._strip(quote)
+        if title.lower() in seen:
+            raise SuggestionError(f"the title {title} is used for two parts")
+        seen.add(title.lower())
+        out["parts"].append({"title": title, "description": description,
+                             "quote": quote if quote and assistant._squash(quote) in squashed else ""})
+    return out
+
+
+def validate_answer(raw, facts_: list[dict], state, asked: str, first=None) -> dict:
     """The checked answer, or TalkError with one plain line naming the first problem.
 
-    `{"answered": bool, "sentences": [{"text", "facts": [ids]}], "change": dict or None, "draft_problem": str}`.
+    `{"answered": bool, "sentences": [{"text", "facts": [ids]}], "change": dict or None, "plan": dict or None,
+    "draft_problem": str}`. `first` (true when `state` is None unless told otherwise) says there is no plan:
+    the fields are then `wants_plan` and `plan` in place of `wants_change` and `change`, and a plan that the
+    rules of `check_plan` refuse is not kept either.
     A wrong shape fails whole. `answered` false: the sentences are dropped and no change is drafted.
     `answered` true: 1 to `sentences_max` sentences of 1 to `sentence_max` characters, each citing 1 or more
     known fact ids, at most `cited_max` different facts in all. A change that the Notes assistant's rules
     refuse is not kept: the answer stands with `draft_problem` holding the plain line."""
-    want = {"answered", "sentences", "wants_change"} | ({"change"} if state is not None else set())
+    first = state is None if first is None else first
+    wish = "wants_plan" if first else "wants_change"
+    want = {"answered", "sentences", wish} | ({"plan"} if first else {"change"} if state is not None else set())
     if not isinstance(raw, dict) or set(raw) != want:
         raise _bad("it does not have the fields of an answer")
-    if not isinstance(raw["answered"], bool) or not isinstance(raw["wants_change"], bool):
-        raise _bad("answered and wants_change must be true or false")
+    if not isinstance(raw["answered"], bool) or not isinstance(raw[wish], bool):
+        raise _bad(f"answered and {wish} must be true or false")
     if not isinstance(raw["sentences"], list):
         raise _bad("the sentences are not a list")
     if not raw["answered"]:
-        return {"answered": False, "sentences": [], "change": None, "draft_problem": ""}
+        return {"answered": False, "sentences": [], "change": None, "plan": None, "draft_problem": ""}
     if not 1 <= len(raw["sentences"]) <= TALK["sentences_max"]:
         raise _bad(f"an answer has 1 to {TALK['sentences_max']} sentences")
     known = {f["id"] for f in facts_}
@@ -283,8 +340,14 @@ def validate_answer(raw, facts_: list[dict], state, asked: str) -> dict:
         sentences.append({"text": text, "facts": ids})
     if len(cited) > TALK["cited_max"]:
         raise _bad(f"it rests on more than {TALK['cited_max']} lines of the plan")
-    change, problem = None, ""
-    if raw["wants_change"]:
+    change, plan, problem = None, None, ""
+    if first:
+        if raw["wants_plan"]:
+            try:
+                plan = check_plan(raw["plan"], asked)
+            except SuggestionError as e:
+                problem = f"The drafted plan could not be used: {e}."
+    elif raw["wants_change"]:
         if state is None:
             problem = "There is no current version of the product, so no change can be drafted."
         else:
@@ -296,7 +359,7 @@ def validate_answer(raw, facts_: list[dict], state, asked: str) -> dict:
                     problem = f"The words do not decide a change: {kept['why_not']}"
             except SuggestionError as e:
                 problem = f"The drafted change could not be used: {e}."
-    return {"answered": True, "sentences": sentences, "change": change, "draft_problem": problem}
+    return {"answered": True, "sentences": sentences, "change": change, "plan": plan, "draft_problem": problem}
 
 
 # ---- the turn ---------------------------------------------------------------------------------
@@ -313,5 +376,5 @@ def to_turn(checked: dict, facts_: list[dict], asked: str, person: str, version:
                           for s in checked["sentences"]],
             "rests_on": [{"kind": by_id[fid]["kind"], "item": by_id[fid]["item"], "line": by_id[fid]["line"]}
                          for fid in order],
-            "drafted": checked["change"]["sentence"] if checked["change"] else "",
+            "drafted": (checked["change"] or checked.get("plan") or {}).get("sentence", ""),
             "version": version or ""}

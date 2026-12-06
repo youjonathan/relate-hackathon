@@ -132,8 +132,13 @@ class TalkWrites:
         except Exception:
             can, why = False, CANNOT_CHECK
         turns, coverage = self._turns()
+        try:
+            has_plan = bool(self.data.changes()["changes"])
+        except PageDataError as e:
+            raise WriteError(503, f"the read-only server could not answer: {e}") from None
         return 200, {"ok": True, "person": self.person, "source": "key" if assistant._key() else "none",
-                     "can_share": can, "why_not_shared": why, "turns": turns, "coverage": coverage}
+                     "can_share": can, "why_not_shared": why, "has_plan": has_plan, "turns": turns,
+                     "coverage": coverage}
 
     def get_turn(self, turn_id: str) -> tuple[int, dict]:
         path = self._path(turn_id)
@@ -168,8 +173,8 @@ class TalkWrites:
         asked = asked.strip()
         if not asked:
             raise WriteError(422, "there is nothing asked")
-        if len(asked) > talkrecords.ASKED_MAX:
-            raise WriteError(422, f"the question is longer than {talkrecords.ASKED_MAX} characters")
+        if len(asked) > talk.TALK["asked_max_chars"]:
+            raise WriteError(422, f"the question is longer than {talk.TALK['asked_max_chars']} characters")
         name = client.copy_name(self.root)
         if name is None:
             raise WriteError(503, "this folder is not a full copy, so nothing can be asked")
@@ -224,7 +229,8 @@ class TalkWrites:
 
     def _finish(self, rec: dict, facts: list, state, version: str) -> dict:
         asked = rec["asked"]
-        checked = talk.validate_answer(talk.ask(asked, facts, state), facts, state, asked)
+        first = version == ""   # no plan at all: the box may draft a first one
+        checked = talk.validate_answer(talk.ask(asked, facts, state, first), facts, state, asked, first)
         turn = talk.to_turn(checked, facts, asked, rec["by"], version, rec["at"])
         by_id, order = {f["id"]: f for f in facts}, []
         for s in checked["sentences"]:
@@ -234,8 +240,8 @@ class TalkWrites:
                 "rests_on": [{**r, "read": by_id[fid]["read"]} for r, fid in zip(turn["rests_on"], order)],
                 "drafted": turn["drafted"], "draft": None, "draft_problem": checked["draft_problem"],
                 "version": version, "shared": False, "shared_reason": ""}
-        if checked["change"] is not None:
-            done["draft"] = self._save_draft(rec, state, version, checked["change"])
+        if checked["change"] is not None or checked["plan"] is not None:
+            done["draft"] = self._save_draft(rec, state, version, checked["change"] or checked["plan"], first)
         try:
             talkrecords.record_turn(self.root, rec["id"], turn, rec["by"])
             done["shared"] = True
@@ -246,12 +252,13 @@ class TalkWrites:
             done["shared_reason"] = "The turn could not be recorded."
         return done
 
-    def _save_draft(self, rec: dict, state: dict, version: str, change: dict) -> dict:
-        """The drafted change as a Notes suggestion file of kind `talk`: {"id", "status"}."""
+    def _save_draft(self, rec: dict, state, version: str, change: dict, first: bool) -> dict:
+        """The drafted change, or the drafted first plan (`first`, with no state and no version), as a Notes
+        suggestion file of kind `talk`: {"id", "status", "first"}. The file keeps the whole question."""
         now = datetime.now(timezone.utc)
         sid = f"suggestion-{now:%Y%m%d%H%M%S}-{secrets.token_hex(4)}"
         self.writes._save_suggestion({
             "id": sid, "created_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "person": rec["by"], "version": version,
             "source": "key", "pasted": rec["asked"], "state": state, "status": "ready", "suggestion": change,
-            "kind": "talk", "turn": rec["id"]})
-        return {"id": sid, "status": "ready"}
+            "kind": "talk", "turn": rec["id"], "first": first})
+        return {"id": sid, "status": "ready", "first": first}

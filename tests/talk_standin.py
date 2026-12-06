@@ -10,7 +10,11 @@ user message the talk box builds (its numbered facts `f<n>: line`, its product s
   citing it (at most 4); when none says so, one sentence citing the facts that say who heard;
 - "drop <part>" or "cut <part>" with a part of the product state: a sentence citing the line about that
   part, and a change that drops that main part and keeps every other;
-- anything else: `answered` false, no sentences, no change.
+- with no product state (no plan yet) and a question that starts "We are building" or "We're building": a first
+  plan, `wants_plan` true: `idea` the words after "building" up to the first full stop (cut to 80), `sentence`
+  the first sentence, `product` the first two sentences, one part for each line that starts with "- ", quotes
+  empty, one sentence citing the fact that says there is no plan; with no "- " line, `answered` false;
+- anything else: `answered` false, no sentences, no change (and no plan).
 
 `StandIn` starts in a thread on a free port for a test. Its `mode` makes it fail the way the real one
 can ("401", "429", "500", "refusal", "max_tokens", "garbage"), `reply` (a dict) replaces the rules'
@@ -23,6 +27,7 @@ import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+EMPTY_PLAN = {"idea": "", "sentence": "", "reason": "", "product": "", "parts": []}
 EMPTY_CHANGE = {"fits": False, "why_not": "", "sentence": "", "reason": "", "product": "",
                 "parts": [], "new_parts": []}
 
@@ -41,8 +46,28 @@ def read_request(content: str):
     return lines, state, asked
 
 
+def first_plan(facts: dict, asked: str) -> dict:
+    """The answer for a team with no plan: a plan from the words, or `answered` false."""
+    out = {"answered": False, "sentences": [], "wants_plan": False, "plan": EMPTY_PLAN}
+    m = re.match(r"\s*we(?: a|')re building\s*(.*)", asked, re.S | re.I)
+    parts = [ln[2:].strip() for ln in asked.splitlines() if ln.startswith("- ") and ln[2:].strip()]
+    none = next((i for i, l in facts.items() if l.startswith("There is no plan yet")), None)
+    if not m or not parts or none is None:
+        return out
+    sentences = [x.strip() for x in re.split(r"(?<=\.)\s+", asked.split("\n- ")[0].strip()) if x.strip()]
+    out.update(answered=True, wants_plan=True, sentences=[
+        {"text": "A first plan is drafted from your words. Nothing changes until a person confirms it.",
+         "facts": [none]}],
+        plan={"idea": m.group(1).split(".")[0].strip()[:80], "sentence": sentences[0][:200],
+              "reason": "", "product": " ".join(sentences[:2])[:2000],
+              "parts": [{"title": t[:80], "description": "", "quote": ""} for t in parts]})
+    return out
+
+
 def rules(content: str) -> dict:
     facts, state, asked = read_request(content)
+    if state is None and "There is no plan yet" in content.split("<asked>")[0]:
+        return first_plan(facts, asked)
     low = asked.lower()
     out = {"answered": False, "sentences": [], "wants_change": False}
     if "heard" in low:

@@ -105,10 +105,21 @@ def test_parse_fields_gives_what_parses_and_never_raises():
     assert talkrecords.parse_fields({**good, "answered": "no"})["answered"] is False
 
 
+def test_a_long_question_is_kept_by_its_first_1000_characters_cut_at_a_word():
+    chat = " ".join(f"word{i}" for i in range(4000))
+    kept = talkrecords.fields_of(a_turn(asked=chat))["asked"]
+    assert len(kept) <= 1000 and kept.endswith("…") and len(kept) > 980
+    assert chat.startswith(kept[:-1]) and chat[len(kept) - 1] == " "
+    pasted = "w" * 1500   # no space to cut at: cut hard
+    cut = talkrecords.fields_of(a_turn(asked=pasted))["asked"]
+    assert cut == "w" * 999 + "…"
+    assert talkrecords.fields_of(a_turn(asked="  " + "y" * 1000 + "  "))["asked"] == "y" * 1000   # fits: unchanged
+    refused_fields(a_turn(asked="a" * 5000 + "\x00"), "character that cannot be kept")
+
+
 def test_each_cap_is_refused_with_one_plain_line():
     refused_fields(a_turn(asked=""), "question is empty")
     refused_fields(a_turn(asked="   "), "question is empty")
-    refused_fields(a_turn(asked="x" * 1001), "question is 1001 characters", "1000")
     assert talkrecords.fields_of(a_turn(asked="x" * 1000))["asked"] == "x" * 1000
     refused_fields(a_turn(asked="a\x00b"), "character that cannot be kept")
     assert talkrecords.fields_of(a_turn(asked="two\nlines"))["asked"] == "two\nlines"
@@ -292,8 +303,8 @@ def test_recording_is_refused_in_one_plain_line_when_up_is_not_running(world):
 
 def test_a_turn_that_breaks_a_cap_is_refused_before_anything_is_sent(world, ups):
     start_up(world, ups)
-    with pytest.raises(talkrecords.TalkRecordError, match="1001 characters"):
-        talkrecords.record_turn(world.laptop, talkrecords.turn_id("laptop"), a_turn(asked="x" * 1001), MAYA)
+    with pytest.raises(talkrecords.TalkRecordError, match="101 characters"):
+        talkrecords.record_turn(world.laptop, talkrecords.turn_id("laptop"), a_turn(by="b" * 101), MAYA)
     with pytest.raises(talkrecords.TalkRecordError, match="id does not start with"):
         talkrecords.record_turn(world.laptop, "talkturn-cloud-0123456789abcdef", a_turn(), MAYA)
     assert rows(world, "MATCH (t:TalkTurn) RETURN t.id AS id") == []
