@@ -201,7 +201,7 @@
   // ---- screens and routes ----
   var screens = {};
   var current = { name: null, watches: [] };
-  var ROUTE_NAMES = { product: 1, change: 1, helpers: 1, 'new': 1, notes: 1, graph: 1, demo: 1, event: 1, research: 1, talk: 1 };
+  var ROUTE_NAMES = { product: 1, change: 1, helpers: 1, 'new': 1, notes: 1, graph: 1, demo: 1, event: 1, research: 1, talk: 1, question: 1 };
 
   function screen(name, def) { screens[name] = def || {}; }
   function screenDef(name) {   // the registered definition, so a screen's plain functions can hang on it and tests reach them
@@ -217,7 +217,9 @@
   function resolveRoute() {
     var h = location.hash || '';
     var m = /^#\/([^\/?]+)((?:\/[^\/]*)*)$/.exec(h);
-    if (m && Object.prototype.hasOwnProperty.call(ROUTE_NAMES, m[1]) && screens[m[1]] && (m[1] !== 'talk' || switchOn('talk'))) {   // Talk's address is unknown while its switch is off
+    if (m && Object.prototype.hasOwnProperty.call(ROUTE_NAMES, m[1]) && screens[m[1]] &&
+        (m[1] !== 'talk' || switchOn('talk')) &&   // Talk's address is unknown while its switch is off
+        !(screens[m[1]].unknownWhenOff && !screens[m[1]].built)) {   // a screen that is switched off has no address
       try {
         var rest = m[2].replace(/^\//, '').replace(/\/$/, '');   // "#/helpers/" has no params
         var params = rest === '' ? [] : rest.split('/').map(decodeURIComponent);

@@ -9,7 +9,7 @@
 
   var App = window.App, U = App.util, esc = U.esc;
   var ICON_QUEUE = '<path d="M3 4h8M3 7h8M3 10h5"/><circle cx="10.6" cy="10" r="1.2"/>';
-  var OPEN_WORD = { judgment: 'Answer', suggestion: 'Open in New change', marks: 'Check the marks', 'local-note': 'Decide' };
+  var OPEN_WORD = { question: 'Pick', judgment: 'Answer', suggestion: 'Open in New change', marks: 'Check the marks', 'local-note': 'Decide' };
   var LEAVE_WORD = { 'local-note': 'Keep on this laptop' };
   var HEADING = { event: 'The event is confirmed', report: 'The crew’s report has landed', cut: 'Before the cut',
     writeup: 'Before the write-up', 'return': 'Since you last looked' };

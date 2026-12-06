@@ -1,29 +1,29 @@
 {
   "format_version": 5,
-  "next_node_id": 367,
-  "next_rel_id": 753,
-  "checkpoint_lsn": 248,
-  "commit_ts": 248,
+  "next_node_id": 385,
+  "next_rel_id": 786,
+  "checkpoint_lsn": 251,
+  "commit_ts": 251,
   "node_parts": [
     {
-      "path": "nodes/0-262144-a0e86d489456d0d815fe8c284a626404.parquet",
+      "path": "nodes/0-262144-c72b07e42882bd4a03a6d39cc0c57a46.parquet",
       "id_lo": 0,
       "id_hi": 262144,
-      "rows": 367,
-      "bytes": 25248
+      "rows": 385,
+      "bytes": 25593
     }
   ],
   "rel_parts": [
     {
-      "path": "relationships/0-262144-4e2f23c22fc71633073089e712b0ffb3.parquet",
+      "path": "relationships/0-262144-41b882e979689eaed70409e0d74fe74a.parquet",
       "id_lo": 0,
       "id_hi": 262144,
-      "rows": 753,
-      "bytes": 9891
+      "rows": 786,
+      "bytes": 10275
     }
   ],
-  "bytes_per_node": 68.79564032697547,
-  "bytes_per_rel": 13.135458167330677,
+  "bytes_per_node": 66.47532467532467,
+  "bytes_per_rel": 13.072519083969466,
   "codec": "parquet",
   "indexes": [
     {
@@ -127,6 +127,11 @@
       "property": "id"
     },
     {
+      "name": "item_id_Option",
+      "label": "Option",
+      "property": "id"
+    },
+    {
       "name": "item_id_Overturn",
       "label": "Overturn",
       "property": "id"
@@ -134,6 +139,16 @@
     {
       "name": "item_id_Person",
       "label": "Person",
+      "property": "id"
+    },
+    {
+      "name": "item_id_Pick",
+      "label": "Pick",
+      "property": "id"
+    },
+    {
+      "name": "item_id_Question",
+      "label": "Question",
       "property": "id"
     },
     {
@@ -439,6 +454,17 @@
         ],
         "with_properties": []
       },
+      "item_id_Option": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Option"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
       "item_id_Overturn": {
         "kind": "Range",
         "relationship": false,
@@ -455,6 +481,28 @@
         "relationship": false,
         "labels": [
           "Person"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "item_id_Pick": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Pick"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "item_id_Question": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Question"
         ],
         "properties": [
           "id"
@@ -626,8 +674,11 @@
       "item_id_Kind": {},
       "item_id_LineKinds": {},
       "item_id_Mark": {},
+      "item_id_Option": {},
       "item_id_Overturn": {},
       "item_id_Person": {},
+      "item_id_Pick": {},
+      "item_id_Question": {},
       "item_id_Refusal": {},
       "item_id_RequiredItem": {},
       "item_id_ResearchNote": {},

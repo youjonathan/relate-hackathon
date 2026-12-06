@@ -63,3 +63,13 @@
 .ovt-foot{color:var(--attn)}
 .ovt-done{margin-top:4px;overflow-wrap:anywhere;text-wrap:pretty}
 .ovt-w{color:var(--text)}
+/* the open questions (only while the `questions` switch is on) */
+.pr-qmark{flex:none;margin-left:8px;white-space:nowrap}
+.pr-lists .o1h.pr-qh{display:flex;justify-content:space-between;align-items:center}
+.pr-qask{cursor:pointer;font-size:12px;line-height:16px}
+.pr-q{cursor:pointer;display:flex;flex-direction:column;gap:2px;padding:8px 0 8px 34px;border-top:1px solid var(--line);min-width:0}
+.pr-q:hover{background:var(--raised)}
+.pr-qt{font-weight:600;overflow-wrap:anywhere}
+.pr-qm{overflow-wrap:anywhere;text-wrap:pretty}
+.pr-qdone .pr-qt{color:var(--text2)}
+.pr-qnone{padding:8px 0 8px 34px;border-top:1px solid var(--line)}

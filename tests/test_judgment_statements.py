@@ -161,22 +161,27 @@ def test_the_newer_team_file_only_adds_to_the_one_before_the_judgment():
     new = load_kinds(TEAM_FILE)
     assert kindsupgrade.problems(old, new) == []
     assert kindsupgrade.problems(new, old) != []
-    assert set(new.fields) - set(old.fields) == {"LineKinds", "Check", "Card", "Judgment", "Overturn"}
+    assert set(new.fields) - set(old.fields) == {"LineKinds", "Check", "Card", "Judgment", "Overturn", "Question", "Option", "Pick",
+                                                              "TalkTurn", "Handout"}
     assert new.fields["Check"] == {"at", "found", "proof", "given"}
     assert new.fields["Card"] == {"at", "question"}
     assert new.fields["Judgment"] == {"at", "answer", "words"}
     for kind in old.fields:  # nothing on an existing kind changes
         assert new.fields[kind] == old.fields[kind]
     assert set(new.links) - set(old.links) == {"TAGS", "CHECKS", "CHECKED_IN", "ASKS_ABOUT", "CARD_IN",
-                                               "JUDGES", "WEIGHED", "ANSWERS", "OVERTURNS"}
+                                               "JUDGES", "WEIGHED", "ANSWERS", "OVERTURNS", "ASKS", "ASKED_UNDER", "OPTION_OF",
+                                                   "OFFERS_OPTION", "PICKS", "PICK_OF", "PICKED", "BECAME", "RESTED_ON", "ASKED", "RESTS_ON", "HANDS"}
     assert new.links["SUPERSEDES"] - old.links["SUPERSEDES"] == {("Judgment", "Judgment")}
     assert new.links["RECORDED_BY"] - old.links["RECORDED_BY"] == {("Judgment", "Person"), ("Overturn", "Person")}
-    assert new.signed_kinds - old.signed_kinds == {"LineKinds", "Judgment", "Overturn"}
+    assert new.signed_kinds - old.signed_kinds == {"LineKinds", "Judgment", "Overturn", "Question", "Option", "Pick"}
     assert new.signed_links - old.signed_links == {
         ("SUPERSEDES", "Judgment", "Judgment"), ("RECORDED_BY", "Judgment", "Person"),
         ("TAGS", "LineKinds", "Event"), ("JUDGES", "Judgment", "ScoringLine"),
         ("WEIGHED", "Judgment", "ResearchNote"), ("ANSWERS", "Judgment", "Card"),
-        ("RECORDED_BY", "Overturn", "Person"), ("OVERTURNS", "Overturn", "SaidBack")}
+        ("RECORDED_BY", "Overturn", "Person"), ("OVERTURNS", "Overturn", "SaidBack"),
+        ("ASKS", "Version", "Question"), ("ASKED_UNDER", "Question", "Choice"), ("OPTION_OF", "Option", "Question"),
+        ("OFFERS_OPTION", "Version", "Option"), ("PICKS", "Version", "Pick"), ("PICK_OF", "Pick", "Question"),
+        ("PICKED", "Pick", "Option"), ("BECAME", "Pick", "Choice"), ("RESTED_ON", "Pick", "ResearchNote")}
     assert not {"Check", "Card"} & new.signed_kinds  # a helper's records
 
 
