@@ -15,7 +15,8 @@
 
   var EVERY_MS = 2000;           // the agents answer is read again this often while the screen is shown
   var OUT_LINES = 60;            // the last lines of an agent's output that a card shows
-  var NO_TEST = 'No test command, so nothing merges tonight: each branch waits for you by name in the morning.';
+  var NO_WEEK = 'Claude gave no weekly reading under this sign-in, so this run is capped in helper-hours.';
+  var NO_TEST ='No test command, so nothing merges tonight: each branch waits for you by name in the morning.';
 
   var S = null;                  // the shown screen's state; null when it is not shown
 
@@ -280,7 +281,7 @@
   // ---- the run settings panel ----
   function pickable() { return plan().parts.filter(function (p) { return p.can_start; }); }
   function pickedIds() { return pickable().filter(function (p) { return S.panel.parts[p.id]; }).map(function (p) { return p.id; }); }
-  function capKind() { return S.panel.capKind === 'percent' && S.ans && S.ans.token_stored && S.panel.program !== 'codex' ? 'percent' : 'hours'; }
+  function capKind() { return S.panel.capKind === 'percent' && S.ans && S.ans.token_stored && S.ans.weekly_reading && S.panel.program !== 'codex' ? 'percent' : 'hours'; }
   function needHints() {   // a picked part whose needed part is not picked is skipped tonight
     var picked = {}, out = [];
     pickedIds().forEach(function (id) { picked[id] = true; });
@@ -316,7 +317,8 @@
     h += '<div class="ag-lab t3">Stop time</div><input class="ag-in" type="time" data-f="until" value="' + esc(P.until) + '" aria-label="Stop time">';
     h += '<div class="ag-lab t3">Cap</div>';
     var kind = capKind();
-    if (ans && ans.token_stored && P.program !== 'codex') {
+    if (ans && ans.token_stored && !ans.weekly_reading && P.program !== 'codex') h += '<div class="note ag-quiet">' + NO_WEEK + '</div>';
+    if (ans && ans.token_stored && ans.weekly_reading && P.program !== 'codex') {
       h += '<div class="ag-kinds"><span class="chip' + (kind === 'hours' ? ' on' : '') + '" data-ag="cap-kind" data-value="hours">Helper-hours</span>' +
         '<span class="chip' + (kind === 'percent' ? ' on' : '') + '" data-ag="cap-kind" data-value="percent">% of the Claude subscription’s week</span></div>';
     }

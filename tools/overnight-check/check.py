@@ -5,7 +5,7 @@
 
 ROOT is a new empty folder outside every repo. The check makes a throwaway world in it (`world.py`: owner key, copy,
 `up`, one idea with two small parts, a git project with the hooks), runs `./all-nighter start --foreground` over
-the two parts with a stop time N minutes away (default 6) and the cap CAP (default 75%), prints `all-nighter
+the two parts with a stop time N minutes away (default 6) and the cap CAP (default 6, helper-hours), prints `all-nighter
 summary`, and checks the night one line at a time. Exit 0 when every line is PASS, 1 on any FAIL or a refusal.
 
 - Without `--real`, Claude is the stand-in `tools/real-session/standin_claude.py` (no model, no login, no cost); with
@@ -444,7 +444,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--real", action="store_true", help="real Claude helpers under the stored token (costs model use)")
     parser.add_argument("--codex", action="store_true", help="Codex helpers too")
     parser.add_argument("--minutes", type=float, default=6, metavar="N", help="minutes until the stop time (default 6)")
-    parser.add_argument("--cap", default="75%", metavar="CAP", help="the usage cap (default 75%%)")
+    parser.add_argument("--cap", default="6", metavar="CAP", help="the usage cap (default 6, helper-hours)")
     parser.add_argument("--keep", action="store_true", help="remove nothing, even when every line passed")
     parser.add_argument("--dry", action="store_true", help="print every step and command, make nothing")
     return parser

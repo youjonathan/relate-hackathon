@@ -6,12 +6,13 @@ import os
 import shlex
 import subprocess
 import sys
+import tempfile
 import uuid
 from pathlib import Path
 
 from gatekeeper import hooks
 
-from . import procs, prompt, safety
+from . import procs, prompt, safety, usage
 from .layout import HelperContext, OvernightError, read_json, utc_now, write_json
 
 # `tools/real-session` is Monday's; it is imported, never changed (run.py puts it on the path the same way)
@@ -218,6 +219,30 @@ def preflight(claude_cmd: str, environ: dict) -> tuple[bool, str]:
         return False, (f"claude's way in is {method or 'not shown'} on {provider or 'not shown'}, "
                        "not the stored token on the first-party service")
     return True, "claude is logged in with the stored token on the first-party service"
+
+
+NO_WEEK = "Claude gave no weekly reading under this sign-in, so this run is capped in helper-hours"
+
+
+def weekly_reading(claude_cmd: str, environ: dict) -> float | None:
+    """The percent of Claude's week as Claude reports it under the stored token right now, or None when it gives
+    no weekly number (the 5-hour window is never a stand-in). One tiny call is made; a stand-in `claude` and any
+    failure give None."""
+    if is_standin(claude_cmd):
+        return None
+    try:
+        cmd = shlex.split(claude_cmd)
+        env = helper_env(environ, claude_cmd)
+        with tempfile.TemporaryDirectory() as empty:
+            done = subprocess.run([*cmd, "-p", "ok", "--output-format", "stream-json", "--verbose", "--max-turns", "1",
+                                   "--model", DEFAULT_MODEL], capture_output=True, text=True, timeout=90, env=env,
+                                  cwd=empty, stdin=subprocess.DEVNULL)
+    except (OSError, ValueError, subprocess.SubprocessError, OvernightError):
+        return None
+    pairs = [("", line) for line in (done.stdout or "").splitlines()]
+    weeks = [r["percent"] for r in usage._readings_of(usage._json_pairs(pairs))
+             if r["window"] == usage.WEEK and r["percent"] is not None]
+    return weeks[-1] if weeks else None
 
 
 def claim(ctx: HelperContext, session: str) -> tuple[bool, str]:

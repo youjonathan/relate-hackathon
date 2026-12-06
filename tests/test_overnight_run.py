@@ -1082,11 +1082,24 @@ def test_the_start_line_says_the_test_command_runs_offline_only_when_there_is_on
     assert len(kitchen.runs()) == 2  # one folder per start: `kitchen.run()` and `data()` need exactly one
 
 
-def test_a_percent_cap_is_accepted_and_saved_as_a_percent(kitchen):
-    until = (datetime.now() + timedelta(minutes=2)).isoformat(timespec="seconds")
-    done = kitchen.cli(*kitchen.argv("--foreground", parts=(CHOICE_MATCH,), until=until, cap="80%"))
-    assert done.returncode == 0, done.stdout + done.stderr
+def test_a_percent_cap_is_accepted_and_saved_as_a_percent_when_a_weekly_reading_was_made(kitchen, capsys, monkeypatch):
+    monkeypatch.setattr(claude, "weekly_reading", lambda *a, **k: 82.0)
+    out = start_in_process(kitchen, monkeypatch, capsys, kitchen.argv(parts=(CHOICE_MATCH,), cap="80%"))
     assert kitchen.data()["settings"]["cap"] == {"kind": "percent", "value": 80}
+    assert "at the cap of 80% of Claude's week" in out
+
+
+def test_a_percent_cap_without_a_weekly_reading_stops_with_one_line_and_starts_no_run(kitchen, capsys, monkeypatch):
+    monkeypatch.setattr(claude, "weekly_reading", lambda *a, **k: None)
+    text = refused(kitchen, capsys, kitchen.argv(parts=(CHOICE_MATCH,), cap="80%"),
+                   "Claude gave no weekly reading under this sign-in, so this run is capped in helper-hours")
+    assert "--cap 6" in text
+
+
+def test_an_hours_cap_makes_no_weekly_reading(kitchen, capsys, monkeypatch):
+    monkeypatch.setattr(claude, "weekly_reading", lambda *a, **k: (_ for _ in ()).throw(AssertionError("read the week")))
+    start_in_process(kitchen, monkeypatch, capsys, kitchen.argv(parts=(CHOICE_MATCH,), cap="6"))
+    assert kitchen.data()["settings"]["cap"] == {"kind": "hours", "value": 6}
 
 
 def test_an_hours_cap_the_helpers_cannot_use_up_before_the_stop_time_gets_one_note(kitchen):
@@ -1339,6 +1352,7 @@ def test_a_stop_time_that_has_gone_today_says_tomorrow_and_how_far_away_in_the_s
 
 
 def test_a_percent_cap_is_said_as_a_part_of_claudes_week(kitchen, capsys, monkeypatch):
+    monkeypatch.setattr(claude, "weekly_reading", lambda *a, **k: 82.0)
     out = start_in_process(kitchen, monkeypatch, capsys, kitchen.argv(parts=(CHOICE_MATCH,), cap="80%"))
     assert "at the cap of 80% of Claude's week, or when no parts are left." in out and "Note: the cap of" not in out
 

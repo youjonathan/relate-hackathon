@@ -42,11 +42,12 @@ from pathlib import Path
 
 from . import decided, hooks, sessions
 from .appwrites import WriteError
-from .overnight import cards, donewhen, layout, merge, plan, procs, runner, safety, summary, workspace
+from .overnight import cards, claude, donewhen, layout, merge, plan, procs, runner, safety, summary, workspace
 from .overnight.layout import OvernightError, RunPaths
 
 NO_PROJECT = "the page server was started without --project, so the Agents screen has no project"
 CACHE_SECONDS = 5.0
+WEEK_SECONDS = 1800.0
 CODEX_CACHE_SECONDS = 30.0
 RECENT = timedelta(hours=24)
 MAX_RUNS = 5
@@ -79,7 +80,7 @@ def screen_words(text) -> str:
     """An engine line or error in the words the screen uses: the hours-cap note keeps its first sentence and says
     what to do for a percent; the kit errors drop the terminal advice (a folder to change into, a program to run)
     and say to start the kit in the project's folder."""
-    text = str(text)
+    text = str(text).replace("; give an hours cap such as --cap 6", ". Choose helper-hours.")
     if "--project DIR" in text or "not this program's start" in text:
         found = _KIT_CUT.search(text)
         head = text[:found.start()] if found else text
@@ -696,7 +697,11 @@ def get_agents(server) -> tuple[int, dict]:
     for r, d in recent:
         for record in sorted(records_of[r.root.name], key=lambda x: x.get("n") or 0, reverse=True):
             agents.append(_agent_entry(r, d, record, ctx))
+    # the percent cap is offered only when Claude gave a weekly number under this sign-in (one tiny call, kept 30 minutes)
+    week = bool(reads.get("token_stored")) and state.cached(
+        ("week",), WEEK_SECONDS, lambda: claude.weekly_reading(_claude_cmd(), dict(os.environ))) is not None
     answer = {"ok": True, "project": str(kit.project), "token_stored": bool(reads.get("token_stored")),
+              "weekly_reading": week,
               "codex": _codex_ok(state), "plan": _hide_all(_plan_view(state, kit, reads, running_run), _token_of(state)),
               "run": _run_view(newest[1], bool(alive.get(newest[0].root.name)), reads.get("token")) if newest else None,
               "agents": agents}

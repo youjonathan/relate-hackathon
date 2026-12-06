@@ -40,8 +40,8 @@ RUN = {"id": "run-1", "running": True, "started_at": "2026-12-05T22:00:00Z", "st
        "usage_line": "1.5 of 6 helper-hours used", "integration_branch": "allnighter/run-1", "notes": []}
 
 
-def answer(agents=(), plan=None, run=None, codex=True, token=False, **kw):
-    a = {"ok": True, "project": "/work/shop", "token_stored": token, "codex": codex, "plan": copy.deepcopy(PLAN if plan is None else plan),
+def answer(agents=(), plan=None, run=None, codex=True, token=False, week=None, **kw):
+    a = {"ok": True, "project": "/work/shop", "token_stored": token, "weekly_reading": token if week is None else week, "codex": codex, "plan": copy.deepcopy(PLAN if plan is None else plan),
          "run": run, "agents": copy.deepcopy(list(agents))}
     a.update(kw)
     return a
@@ -385,6 +385,15 @@ def test_the_percent_choice_shows_only_with_a_stored_token():
     assert "Claude subscription" not in text(panel_run([], answer(token=False))["screen"])
     t = text(panel_run([], answer(token=True))["screen"])
     assert "% of the Claude subscription’s week" in t and "Helper-hours" in t
+
+
+def test_no_percent_choice_and_one_line_when_claude_gave_no_weekly_reading():
+    t = text(panel_run([], answer(token=True, week=False))["screen"])
+    assert "% of the Claude subscription’s week" not in t and "Helper-hours" not in t
+    assert "Claude gave no weekly reading under this sign-in, so this run is capped in helper-hours" in t
+    out = panel_run(fill(act("cap-kind", value="percent"), act("go")), answer(token=True, week=False),
+                    extra={"/api/agents/overnight": {"ok": True, "run": "r", "lines": []}})
+    assert posts(out, "/api/agents/overnight")[0]["cap"] == "6"   # no percent sign is sent
 
 
 def test_the_codex_checkbox_shows_only_when_codex_is_offered():

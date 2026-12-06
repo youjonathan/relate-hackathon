@@ -94,7 +94,35 @@ def test_a_command_of_several_words_is_split():
     assert claude.build_argv("python3 /x/standin.py", "p", "s", "m")[:3] == ["python3", "/x/standin.py", "-p"]
 
 
-# ---- the login check ----------------------------------------------------------------------
+def fake_stream(folder, lines):
+    folder.mkdir(exist_ok=True)
+    script = folder / "fakestream"
+    script.write_text("#!/bin/sh\n" + "".join(f"echo '{json.dumps(line)}'\n" for line in lines))
+    script.chmod(script.stat().st_mode | stat.S_IEXEC)
+    return str(script)
+
+
+def event(**windows):
+    return {"type": "rate_limit_event", "rate_limit_info": {"status": "allowed", "rateLimitType": "five_hour",
+            "unifiedWindows": {k: {"utilization": v, "status": "allowed"} for k, v in windows.items()}}}
+
+
+def test_a_weekly_reading_is_the_week_when_claude_reports_it(token, tmp_path):
+    cmd = fake_stream(tmp_path / "w", [event(five_hour=0.3, seven_day=0.82)])
+    assert claude.weekly_reading(cmd, {"PATH": "/usr/bin:/bin"}) == 82.0
+
+
+def test_the_five_hour_window_is_never_the_week(token, tmp_path):
+    cmd = fake_stream(tmp_path / "f", [event(five_hour=0.9)])
+    assert claude.weekly_reading(cmd, {"PATH": "/usr/bin:/bin"}) is None
+
+
+def test_no_weekly_reading_for_a_stand_in_or_no_token(no_token):
+    assert claude.weekly_reading(STANDIN, {}) is None
+    assert claude.weekly_reading("claude", {}) is None
+
+
+# ---- the login check ----
 
 def fake_claude(folder, status: dict, version_code=0):
     folder.mkdir(exist_ok=True)

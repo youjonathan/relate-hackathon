@@ -54,7 +54,7 @@ def test_dry_without_real_uses_the_stand_ins(tmp_path, capsys):
     assert check.main([str(tmp_path / "r"), "--dry", "--codex"]) == 0
     out = capsys.readouterr().out
     assert "standin_claude.py" in out and "--codex-cmd" in out and "CODEX_HOME=" in out and "standin_codex_model.py" in out
-    assert "--cap 75%" in out and not (tmp_path / "r").exists()
+    assert "--cap 6 " in out and not (tmp_path / "r").exists()
 
 
 # ---- --real without a stored token -------------------------------------------------------------

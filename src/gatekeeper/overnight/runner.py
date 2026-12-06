@@ -315,6 +315,8 @@ def cmd_start(args) -> int:
     if not use_claude and cap["kind"] == "percent":
         raise OvernightError("a percent cap reads the week of the Claude subscription, and no Claude helper runs "
                              "under a stored token tonight; give helper-hours such as 6")
+    if cap["kind"] == "percent" and claude.weekly_reading(claude_cmd, dict(os.environ)) is None:
+        raise OvernightError(f"{claude.NO_WEEK}; give an hours cap such as --cap 6")
 
     # notes for the summary
     if not hooks.decide_allowed(kit.copy):
