@@ -132,7 +132,7 @@ OPEN_FOLDS = """async () => {
     s.click(); opened++;
     await new Promise(r => setTimeout(r, 80));
   }
-  return [opened, document.querySelectorAll(DETAILS).length, document.querySelectorAll(DETAILS + ':not([open])').length];
+  return [opened, document.querySelectorAll(DETAILS).length, Array.from(document.querySelectorAll(DETAILS)).filter(d => !d.open).length];
 }"""
 
 
@@ -152,7 +152,7 @@ def measure(browser, port, hours, name, hash_, sel, out, real, opener=None):
         if opener:
             opened, folds, closed = pg.evaluate(opener)
             if closed:
-                raise stills.Failure("%s: %d of %d folds are still closed" % (name, closed, folds))
+                raise stills.Failure("%s: %d of %d folds are still closed after %d presses" % (name, closed, folds, opened))
             if mode == "text":
                 print("   %s: opened %d of %d folds" % (name, opened, folds), flush=True)
         stills.nap(1.2)
