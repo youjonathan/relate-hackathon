@@ -65,7 +65,7 @@ decided.record(copy_dir, agent, "Answered in the box, not a new page", "The ques
 
 The talk box's Agent is no helper: every read that lists helpers or counts who has heard a version (the sorting, the helpers table, the "N of M have heard" counts, the Graph) leaves out Agents whose tool is "talk box", as it does the crew's (`sorting.NON_HELPER_TOOLS`).
 
-The read shows the talk box's lines with this copy as the laptop (`helper.laptop`), as it does for any id that starts with this copy's Agent prefix; an Agent id that is neither `agent-<copy>-<16 hex>`, `agent-<copy>-talkbox` nor this copy's shows `unknown`. `hooks decide` and `record` do the same steps and produce the same ids and lines (a test holds them to it).
+The read shows the talk box's lines with this copy as the laptop (`helper.laptop`), as it does for any id that is this copy's Agent prefix and then letters and digits only; an Agent id that is neither `agent-<copy>-<16 hex>`, `agent-<copy>-talkbox` nor this copy's shows `unknown`. `hooks decide` and `record` do the same steps and produce the same ids and lines (a test holds them to it).
 
 ## The order
 
