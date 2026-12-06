@@ -396,7 +396,7 @@ def main():
                 return txt, hj
             before_txt, before_hj = helpers_screen("before the helpers step", "helpers-before-step.png")
             rows = screen_rows(before_txt)
-            check("0 of 2 have heard" in before_hj.get("coverage", "") and all(not x["heard"][0]["heard"] for x in before_hj["helpers"])
+            check("0 of 2 have heard" in before_hj.get("coverage", "") and all(not any(e["heard"] for e in x["heard"] if e["version"] == before_hj["coverage"].split("heard ")[-1].split(";")[0]) for x in before_hj["helpers"])
                   and "0 of 2 AI helpers have heard it" in before_txt and all("Not heard yet" in r for r in rows.values()) and len(rows) == 2,
                   "6: before either helper steps, /api/helpers says 0 of 2 heard the newest change and the screen says '0 of 2 AI helpers have heard it', each row Not heard yet")
             check("Email link sign-up" in rows.get("email-link-sign-up", "") and "set aside by Maya" in rows.get("email-link-sign-up", "") and "Stop." in rows.get("email-link-sign-up", "")
@@ -526,7 +526,7 @@ def main():
                 check("0 of 2 AI helpers have heard it" not in rt, "6: after a reload the AI helpers screen counts the helpers that heard (the first look was stale)")
             rows = screen_rows(ht)
             newest = api("/api/changes")[1]["changes"][0]["id"]
-            check("2 of 2 have heard " + newest in after_hj.get("coverage", "") and all(x["heard"][0]["heard"] for x in after_hj["helpers"]),
+            check("2 of 2 have heard " + newest in after_hj.get("coverage", "") and all(any(e["heard"] for e in x["heard"] if e["version"] == newest) for x in after_hj["helpers"]),
                   "6: after both helpers stepped, /api/helpers says: %s" % after_hj.get("coverage"))
             check("2 of 2 AI helpers have heard it" in ht and len(rows) == 2 and all("Not heard yet" not in r for r in rows.values()),
                   "6: the AI helpers screen agrees with /api/helpers: %s" % ht[ht.find("AI helpers Mine"):][:330])
