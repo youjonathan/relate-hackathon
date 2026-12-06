@@ -122,6 +122,12 @@ def test_a_draft_item_keeps_its_closing_backtick():
     assert donewhen.report_lines("DONE-WHEN 1: PASS - ran `x`", 1) == {1: {"passed": True, "proof": "ran `x`"}}
 
 
+def test_a_bold_line_keeps_no_closing_marks():
+    assert donewhen.draft_lines("**DONE-WHEN DRAFT: the page loads**") == ["the page loads"]
+    assert donewhen.report_lines("**DONE-WHEN 1: PASS - it loads**", 1) == {1: {"passed": True, "proof": "it loads"}}
+    assert donewhen.draft_lines("- **DONE-WHEN DRAFT: it ends in a star*") == ["it ends in a star*"]
+
+
 def test_an_item_that_names_a_refused_call_is_marked_when_the_draft_is_saved(tmp_path):
     items = ["`farewell(\"Ada\")` returns `\"Goodbye, Ada!\"`.", "The branch is pushed to the remote.",
              "The site is deployed to production", "The package is published to npm",
