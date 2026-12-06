@@ -387,9 +387,6 @@ def main():
                 check(st == 201, "6: one more small change drafted (Month grid under Calendar view): %s" % (made.get("reason") or st))
                 res = page.evaluate("(a) => App.signDraft(a[0], a[1])", [made["id"], made["statement"]])
                 check(res.get("ok") is True, "6: the small change is confirmed through the page: %s" % json.dumps(res)[:120])
-            for h in helpers.values():
-                os.kill(h["proc"].pid, signal.SIGCONT)
-            say("note: both stand-in helpers released (SIGCONT)")
             def screen_rows(txt):   # each helper's row text, cut at the next helper's name
                 at = sorted((txt.find(n), n) for n in ("email-link-sign-up", "text-message-sign-up") if txt.find(n) >= 0)
                 return {n: txt[i:(at[k + 1][0] if k + 1 < len(at) else len(txt))] for k, (i, n) in enumerate(at)}
@@ -419,6 +416,9 @@ def main():
             check("Email link sign-up" in rows.get("email-link-sign-up", "") and "set aside by Maya" in rows.get("email-link-sign-up", "") and "Stop." in rows.get("email-link-sign-up", "")
                   and "picked by Maya" in rows.get("text-message-sign-up", ""),
                   "6: before it steps, each option helper's row says what it will hear first: set aside and Stop for Email link sign-up, picked for Text message sign-up")
+            for h in helpers.values():
+                os.kill(h["proc"].pid, signal.SIGCONT)
+            say("note: both stand-in helpers released (SIGCONT)")
             say("note: the pick and the small change were confirmed while helper files were: %s" % {k: len(files_of(h)) for k, h in helpers.items()})
             g = until(lambda: (lambda r: r if r.get("items") else (say("note: /api/graph?version= answered %s" % json.dumps(r)[:200]) and None))(api("/api/graph?version=" + pick_ver)[1]), "the graph of the pick's change", 30)
             names = {it["id"]: it["name"] for it in g["items"] if it["kind"] == "Choice"}
@@ -548,6 +548,110 @@ def main():
                   "6: after both helpers stepped, /api/helpers says: %s" % after_hj.get("coverage"))
             check("Every AI helper has heard it" in ht and len(rows) == 2 and all("Not heard yet" not in r for r in rows.values()),
                   "6: the AI helpers screen agrees with /api/helpers: %s" % ht[ht.find("AI helpers Mine"):][:330])
+            if args.until < 8:
+                return 0
+
+            # ---- 7. a raised clash: a later change, the helper says it clashes, Maya asks the team ----
+            say("== 7. a later change clashes with the text-message helper's work; it raises it; Maya asks the team")
+            st, made = call(port, "POST", "/api/drafts", {"replaces": api("/api/changes")[1]["changes"][0]["id"], "sentence": "Organisers sign up by email only",
+                                                          "reason": "Organisers have said they only use email for the food bank",
+                                                          "add_under": [[parts["Calendar view"], "Organiser sign-up by email"]]})
+            check(st == 201, "7: Maya's later change 'Organisers sign up by email only' is drafted: %s" % (made.get("reason") or st))
+            res = page.evaluate("(a) => App.signDraft(a[0], a[1])", [made["id"], made["statement"]])
+            check(res.get("ok") is True, "7: the later change is confirmed through the page: %s" % json.dumps(res)[:120])
+            late_ver = until(lambda: next((c["id"] for c in api("/api/changes")[1]["changes"] if c.get("sentence") == "Organisers sign up by email only"), None), "the later change on /api/changes")
+            h = helpers["sms"]
+            hook_in = {"session_id": h["session"], "cwd": str(h["folder"]), "hook_event_name": "UserPromptSubmit", "prompt": "carry on"}
+
+            def hear_again():   # the helper's next step: the hook runs as Claude Code runs it and hands back what the helper is told
+                d = subprocess.run([PY, "-m", "gatekeeper.hooks", "run", "--copy", str(laptop), "--mode", "tell", "--person", "maya"],
+                                   input=json.dumps(hook_in), capture_output=True, text=True, cwd=str(h["folder"]), env=ENV, timeout=120)
+                try:
+                    return (json.loads(d.stdout or "{}").get("hookSpecificOutput") or {}).get("additionalContext") or ""
+                except ValueError:
+                    return ""
+
+            def say_back_clash(text, ways, said):   # the helper runs the told say-back command with --clash and its ways, as its Bash tool does
+                m = re.search(r"is recorded by running: (.+)$", text, re.M)
+                if not m:
+                    return None
+                flags = " ".join('--option "%s"' % w for w in ways)
+                cmd = re.sub(r'"one line"\s*$', '--clash %s "%s"' % (flags, said), m.group(1).strip())
+                cmd = re.sub(r"^(\s*)python(\s)", lambda x: x.group(1) + PY + x.group(2), cmd)
+                say("note: the helper runs: " + cmd[:420])
+                return subprocess.run(cmd, shell=True, capture_output=True, text=True, cwd=str(h["folder"]), env=ENV, timeout=300)
+            heard_late = hear_again()
+            (out / "heard-raise.txt").write_text(heard_late)
+            check(late_ver in heard_late and "Organisers sign up by email only" in heard_late and "--clash" in heard_late and "a way the team could go" in heard_late
+                  and "is recorded by running:" in heard_late,
+                  "7: the text-message helper hears the later change and, after the say-back command, the sentence about --clash and --option: %s" % heard_late[-300:].replace("\n", " "))
+            line = "Organisers on email means a second sign-up flow; mine assumes one"
+            ways = ["Text message for everyone", "Email for organisers, text for volunteers"]
+            done = say_back_clash(heard_late, ways, line)
+            check(done is not None and done.returncode == 0 and "Raised a clash" in done.stdout,
+                  "7: the helper's say-back with --clash and two --option is accepted: %s" % ((done.stdout + done.stderr).strip()[:300] if done else "no command told"))
+            raise_ = until(lambda: next((r for r in (questions().get("raised") or []) if r["version"] == late_ver), None), "the raise on GET /api/questions")
+            check(raise_["line"] == line and raise_["options"] == ways and raise_["question"] is None and raise_.get("work"),
+                  "7: GET /api/questions holds the raise with its line, its two ways, its work and no question yet: %s" % json.dumps(raise_)[:300])
+            check(questions().get("open") == 0, "7: the raise asked nobody anything: GET /api/questions still counts no open question")
+            page.goto(base + "#/helpers")
+            until(lambda: "Raised a clash" in page.inner_text("body"), "the AI helpers screen to show 'Raised a clash'", 60)
+            time.sleep(1.5)
+            ht = " ".join(page.inner_text("body").split())
+            check(ways[0] in ht and ways[1] in ht and "Ask the team" in ht,
+                  "7: the AI helpers screen shows 'Raised a clash', the two ways and 'Ask the team': %s" % ht[ht.find("Raised a clash"):][:260])
+            page.screenshot(path=str(out / "helpers-raised.png"))
+            page.click(".hp-ask")
+            until(lambda: "question/new?raised=" in page.evaluate("location.hash"), "the form to open from the raise")
+            page.wait_for_selector('[data-jf="qu:ask-title"]')
+            until(lambda: page.input_value('[data-jf="qu:ask-opt-0"]') != "", "the form to fill the ways", 20)
+            opt0, opt1 = page.input_value('[data-jf="qu:ask-opt-0"]'), page.input_value('[data-jf="qu:ask-opt-1"]')
+            ft = " ".join(page.inner_text("body").split())
+            check([opt0, opt1] == ways and page.input_value('[data-jf="qu:ask-title"]') == "" and line in ft and "A helper raised a clash" in ft,
+                  "7: 'Ask the team' opens the form with the helper's line above, the two ways filled in and the title empty: %s | %s" % (opt0, opt1))
+            page.fill('[data-jf="qu:ask-title"]', "Who signs up by email?")
+            page.fill('[data-jf="qu:ask-reason"]', "A helper says organisers on email clashes with its one sign-up flow")
+            time.sleep(0.5)
+            page.screenshot(path=str(out / "question-from-raised.png"))
+            page.click('[data-qu="ask-go"]')
+            nq = until(lambda: next((x for x in questions()["questions"] if x["title"] == "Who signs up by email?"), None), "the new question on GET /api/questions", 40)
+            until(lambda: page.evaluate("location.hash") == "#/question/" + nq["id"], "the page to open the new question")
+            until(lambda: "Asked from" in page.inner_text(".qu-main"), "the question page to say where it came from", 30)
+            qt = " ".join(page.inner_text(".qu-main").split())
+            check(line in qt and nq["state"] == "open" and {o["title"] for o in nq["options"]} == set(ways),
+                  "7: the question is an ordinary open question with the two ways, and its page says: %s" % qt[qt.find("Asked from"):][:200])
+            time.sleep(1)
+            page.screenshot(path=str(out / "question-asked-from.png"))
+            r2 = next(r for r in questions()["raised"] if r["id"] == raise_["id"])
+            check(r2["question"] == nq["id"] and (nq.get("raised_from") or {}).get("id") == raise_["id"],
+                  "7: GET /api/questions shows the raise's question set to the new question: %s" % r2["question"])
+            page.goto(base + "#/helpers")
+            time.sleep(4)
+            ht2 = " ".join(page.inner_text("body").split())
+            # The row reads the newest change; Maya's asking change is now the newest, so the raise (on the earlier change) is no longer on the row.
+            say("note: after the question was asked the AI helpers screen says (row for the newest change): %s" % ht2[ht2.find("AI helpers Mine"):][:420])
+            page.screenshot(path=str(out / "helpers-after-asked.png"))
+            # a second raise, with no question asked from it, for the queue card
+            st, made = call(port, "POST", "/api/drafts", {"replaces": api("/api/changes")[1]["changes"][0]["id"], "sentence": "Reminders go out by email",
+                                                          "reason": "Organisers asked for a reminder", "add_under": [[parts["Calendar view"], "Reminders"]]})
+            res = page.evaluate("(a) => App.signDraft(a[0], a[1])", [made["id"], made["statement"]])
+            check(st == 201 and res.get("ok") is True, "7: a second later change 'Reminders go out by email' is confirmed")
+            done = say_back_clash(hear_again(), ["Email reminders only", "Text reminders for volunteers"], "Reminders by email leave out the volunteers my flow texts")
+            check(done is not None and done.returncode == 0, "7: the helper raises a second clash, which no question has been asked from: %s" % ((done.stdout + done.stderr).strip()[:160] if done else "no command told"))
+            until(lambda: any(r["question"] is None for r in questions().get("raised") or []), "the second raise on GET /api/questions")
+            page.goto(base + "#/product")
+            page.wait_for_selector(".pr-qh")
+            page.click('[data-q="toggle"]')
+            page.wait_for_selector(".qp .qi")
+            end = time.time() + 45
+            while time.time() < end and "A helper says a change clashes with its work" not in page.inner_text(".qp"):
+                time.sleep(0.3)
+            qi = " ".join(page.inner_text(".qp").split())
+            check("A helper says a change clashes with its work" in qi and "Ask the team" in qi and "Not now" in qi and "Reminders by email leave out" in qi,
+                  "7: the queue's Your turn panel holds the raise's card with 'Ask the team' and 'Not now': %s" % qi[:260])
+            time.sleep(1.5)
+            page.screenshot(path=str(out / "queue-raised.png"))
+            page.click('[data-q="close"]')
             browser.close()
         check(errors == [], "the page console has no errors" + ("" if not errors else ": " + "; ".join(errors)))
         say("questions_check: %d ok, %d failed; pictures in %s" % (NOK[0], len(FAILS), out))

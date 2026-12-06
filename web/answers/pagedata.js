@@ -23,8 +23,8 @@
   var NOT_DRAWN_KINDS = ['SaidBack'];
   var NOT_DRAWN_LINKS = ['SAID'];
   // the open questions are not drawn either (pagedata.QUESTION_KINDS, QUESTION_LINKS)
-  var QUESTION_KINDS = ['Question', 'Option', 'Pick'];
-  var QUESTION_LINKS = ['ASKS', 'ASKED_UNDER', 'OPTION_OF', 'OFFERS_OPTION', 'PICKS', 'PICK_OF', 'PICKED', 'BECAME', 'RESTED_ON'];
+  var QUESTION_KINDS = ['Question', 'Option', 'Pick', 'Raised'];
+  var QUESTION_LINKS = ['ASKS', 'ASKED_UNDER', 'OPTION_OF', 'OFFERS_OPTION', 'PICKS', 'PICK_OF', 'PICKED', 'BECAME', 'RESTED_ON', 'RAISES', 'RAISED_ON', 'ASKED_FROM'];
   var SAID_MAX = 200; // saidback.SAID_MAX
 
   // pagedata.NotFound: the id asked about is not in the copy's graph

@@ -1,29 +1,29 @@
 {
   "format_version": 5,
-  "next_node_id": 373,
-  "next_rel_id": 775,
-  "checkpoint_lsn": 250,
-  "commit_ts": 250,
+  "next_node_id": 376,
+  "next_rel_id": 777,
+  "checkpoint_lsn": 251,
+  "commit_ts": 251,
   "node_parts": [
     {
-      "path": "nodes/0-262144-1cb66ca94cb26df7de47f73a9fabe5ad.parquet",
+      "path": "nodes/0-262144-b70e3ba04a8b164cf438adbac22e5d17.parquet",
       "id_lo": 0,
       "id_hi": 262144,
-      "rows": 373,
-      "bytes": 25265
+      "rows": 376,
+      "bytes": 25325
     }
   ],
   "rel_parts": [
     {
-      "path": "relationships/0-262144-fffa8290078ed867e072678df90e8f2b.parquet",
+      "path": "relationships/0-262144-508a08d638fdb41aca8ca6a74024f164.parquet",
       "id_lo": 0,
       "id_hi": 262144,
-      "rows": 775,
-      "bytes": 10140
+      "rows": 777,
+      "bytes": 10178
     }
   ],
-  "bytes_per_node": 67.73458445040214,
-  "bytes_per_rel": 13.083870967741936,
+  "bytes_per_node": 67.35372340425532,
+  "bytes_per_rel": 13.0990990990991,
   "codec": "parquet",
   "indexes": [
     {
@@ -149,6 +149,11 @@
     {
       "name": "item_id_Question",
       "label": "Question",
+      "property": "id"
+    },
+    {
+      "name": "item_id_Raised",
+      "label": "Raised",
       "property": "id"
     },
     {
@@ -504,6 +509,17 @@
         ],
         "with_properties": []
       },
+      "item_id_Raised": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Raised"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
       "item_id_Refusal": {
         "kind": "Range",
         "relationship": false,
@@ -663,6 +679,7 @@
       "item_id_Person": {},
       "item_id_Pick": {},
       "item_id_Question": {},
+      "item_id_Raised": {},
       "item_id_Refusal": {},
       "item_id_RequiredItem": {},
       "item_id_ResearchNote": {},

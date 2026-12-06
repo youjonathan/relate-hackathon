@@ -15,7 +15,7 @@ It works only on a copy whose kinds file has the `[signed]` table (`docs/kinds.m
 - `replaces`: the replaced version's id, or `""` for an idea's first version
 - `stays` and `goes`: lists of part ids, written sorted
 - `adds`: a list of `"<new part id>|<parent id>|<title>"`; a new id is `choice-<copy>-...`, the parent is the new version, a part in `stays` or an earlier new part (a title may hold `|`)
-- `product`, `part_notes`, `drop_reasons`, `needs`, `based_on`, `asks`, `options`, `picks` and `rested_on`: each present only when it holds something (see below)
+- `product`, `part_notes`, `drop_reasons`, `needs`, `based_on`, `asks`, `options`, `picks`, `rested_on` and `asked_from`: each present only when it holds something (see below)
 
 ### What the product is, what each part is, why a part was dropped
 Three optional parts say what the product is as of this version. Every version carries all three whole, not only what changed, so the Product screen reads only the current version. A statement without them parses, verifies and replays, and its text is the same as that of any statement without them.
@@ -41,6 +41,7 @@ A question is asked, given options and picked only inside a person's signed chan
 - `options`: `"<option id>|<question id>|<title>"`. The id is `option-<copy>-...`. The question is asked in this statement, or is a Question in this copy's graph. A question gets at most 12 options in one statement.
 - `picks`: `"<question id>|<option id>|<part id>|<rested>"`. The question is a Question in the graph (never one asked in the same statement); the option is an Option of that question in the graph (never one offered in the same statement); the part is a new part this statement adds (in `adds`), the picked option joining the plan as it; `rested` is `evidence` or `best call`. At most one entry for a question, and a new part serves one pick.
 - `rested_on`: `"<question id>|<note id>"`. Each question is in `picks`. A pick that rested on `evidence` has 1 to 20 notes; a `best call` pick has none. Each note is a ResearchNote in this copy's graph, or an id this copy refused on arrival, as for `based_on`: the pick is taken and `RESTED_ON` is written to the notes this copy holds only.
+- `asked_from`: `"<question id>|<raised id>"`, one for a question the change asks from a helper's raised clash (`docs/questions.md`, "When a helper says a change clashes"). The question is asked in the same statement; the raise is a `Raised` item in this copy's graph, or the change waits for it by its signed `seen`. `ASKED_FROM` is written from the question to the raise.
 
 A title is 1 to 200 characters, follows the sentence's text rules and holds no control character (it is the last part of its entry, so it may hold `|`). Ids named here are valid item ids, and no id is used for two things in the statement.
 

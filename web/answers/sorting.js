@@ -76,9 +76,12 @@
   // sorting.live_choices: one row per choice and current version it is live under
   function liveChoices(ctx, spreads) {
     var rows = [];
-    currentVersions(ctx).forEach(function (v) {
-      var found = spreads ? spreads.get(v.id) : liveUnder(ctx, v.id).found;
-      found.forEach(function (f, c) { rows.push({ id: c, title: f.title, version: v.id, top: f.parent === v.id }); });
+    if (!spreads) {
+      spreads = new Map();
+      currentVersions(ctx).forEach(function (v) { spreads.set(v.id, liveUnder(ctx, v.id).found); });
+    }
+    spreads.forEach(function (found, version) {
+      found.forEach(function (f, c) { rows.push({ id: c, title: f.title, version: version, top: f.parent === version }); });
     });
     return rows.sort(function (a, b) { return cmp(a.id, b.id) || cmp(a.version, b.version); });
   }

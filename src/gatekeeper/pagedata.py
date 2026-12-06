@@ -27,6 +27,8 @@ from .kinds import shop as shop_kinds
 NAME_FIELDS = ("title", "sentence", "name", "path")
 START_WAIT = 30  # seconds to wait for the read-only server to answer
 QUERY_WAIT = 60
+LAST_GOOD_KEPT = 64  # answers kept for the routes that sort (one for each route and arguments)
+LAST_GOOD_ROUTES = {"change": "/api/changes/{}", "graph": "/api/graph?version={}"}  # the route each key names
 
 _CURRENT = "NOT EXISTS { MATCH (:Version)-[:REPLACES]->(v) }"
 
@@ -73,8 +75,9 @@ NOT_DRAWN_KINDS = ("SaidBack",)
 NOT_DRAWN_LINKS = ("SAID",)
 # the Graph screen draws questions from `GET /api/questions` (its overlay, switch on only), so `graph()` leaves them out:
 # every link that touches one of these kinds goes with it (a link is read only between two drawn kinds)
-QUESTION_KINDS = ("Question", "Option", "Pick")
-QUESTION_LINKS = ("ASKS", "ASKED_UNDER", "OPTION_OF", "OFFERS_OPTION", "PICKS", "PICK_OF", "PICKED", "BECAME", "RESTED_ON")
+QUESTION_KINDS = ("Question", "Option", "Pick", "Raised")
+QUESTION_LINKS = ("ASKS", "ASKED_UNDER", "OPTION_OF", "OFFERS_OPTION", "PICKS", "PICK_OF", "PICKED", "BECAME", "RESTED_ON",
+                  "RAISES", "RAISED_ON", "ASKED_FROM")
 
 
 def clean_said(line) -> str | None:
@@ -395,6 +398,7 @@ class PageData:
         self.conn = ReadOnlyConnection(self.root / "graph")
         self._graph_id = self._graph_identity()
         self._closed = False
+        self._last_good: dict[tuple, dict] = {}
 
     def _graph_identity(self) -> tuple[int, int]:
         try:
@@ -498,7 +502,13 @@ class PageData:
         from . import questionstate, switches
         if not switches.on("questions") or "Question" not in self.kinds.fields:
             return None
-        return self._read(lambda: questionstate.read(demostate.Reader(self.conn)))
+        def read():
+            reader = demostate.Reader(self.conn)
+            if "Raised" not in self.kinds.fields:   # a copy whose kinds have no Raised holds none
+                return {**questionstate.read(reader, with_raised=False), "raised": []}
+            rows, from_raise = questionstate.raised_read(reader)   # the queue's cards name no laptop
+            return {**questionstate.read(reader, raised_from=from_raise), "raised": rows}
+        return self._read(read)
 
     def close(self) -> None:
         self._closed = True
@@ -623,8 +633,26 @@ class PageData:
         return {"changes": versions, "forked_ideas": forks,
                 "coverage": f"all {_plural(len(versions), 'version')}, newest first ({current} current{fork_note})"}
 
+    def _or_last_good(self, key: tuple, ask) -> dict:
+        """The answer for a route that sorts. When the store changed under the sorting on every try
+        (`sorting.SortingChanged`), the last answer this route gave for the same arguments goes
+        out again; with none, the error goes on (docs/page-data.md, "Reading while the store changes")."""
+        try:
+            found = ask()
+        except sorting.SortingChanged:
+            if key in self._last_good:
+                print(f"{LAST_GOOD_ROUTES[key[0]].format(key[1])} served the last good answer: "
+                      f"the store kept changing while sorting {key[1]}", flush=True)
+                return self._last_good[key]
+            raise
+        self._last_good.pop(key, None)
+        self._last_good[key] = found
+        while len(self._last_good) > LAST_GOOD_KEPT:
+            del self._last_good[next(iter(self._last_good))]
+        return found
+
     def change(self, version_id: str) -> dict:
-        return self._read(lambda: self._change(version_id))
+        return self._or_last_good(("change", version_id), lambda: self._read(lambda: self._change(version_id)))
 
     def _change(self, version_id: str) -> dict:
         entries = self._log_entries()[0]  # the log is read once for this answer
@@ -823,7 +851,7 @@ class PageData:
     # ---- the graph ----
 
     def graph(self, version_id: str | None = None) -> dict:
-        return self._read(lambda: self._graph(version_id))
+        return self._or_last_good(("graph", version_id), lambda: self._read(lambda: self._graph(version_id)))
 
     def _option_answer(self, agent: dict) -> str | None:
         return _option_answer_of(self.conn, agent)

@@ -419,12 +419,18 @@ class AlwaysOn:
         slip = self.gk._book.current(self.helper)
         say_back = hooks.may_say_back(self.gk.copy.kinds, slip)
         notes = research.may_note(self.gk.copy.kinds, slip)
+        from . import questionhooks
+        try:
+            may_raise = questionhooks.may_raise(self.gk.copy.kinds, slip)
+        except Exception:   # a failing raise check tells no helper about raising (as an older `up`); the other answers stand
+            may_raise = False
 
         def read(conn, last):
             if since is not None and since == last:
                 return {"ok": True, "last_change": last, "unchanged": True}
             view = hooks.view_on(conn, agent, person, bool(request.get("all", False)), with_live)
-            return {"ok": True, "last_change": last, "view": view, "say_back": say_back, "notes": notes}
+            return {"ok": True, "last_change": last, "view": view, "say_back": say_back, "notes": notes,
+                    **({"raise": True} if may_raise else {})}
         return self._read(read)
 
     def _op_unheard(self, request) -> dict:

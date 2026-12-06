@@ -24,7 +24,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import eventtext, sorting
+from . import eventtext, sorting, tls
 
 RELAY_URL = ""  # the relay's address, empty until it is deployed; RELATE_RELAY_URL overrides it
 ANTHROPIC_URL = "https://api.anthropic.com/v1/messages"  # RELATE_ANTHROPIC_URL overrides it (tests only)
@@ -210,7 +210,7 @@ def _post(url: str, headers: dict, body: dict) -> tuple[int, bytes]:
         raise SuggestionError("This text and product are too long to send in one request.")
     req = urllib.request.Request(url, data=data, headers=headers, method="POST")
     try:
-        with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
+        with urllib.request.urlopen(req, timeout=TIMEOUT, context=tls.context()) as r:
             return r.status, r.read()
     except urllib.error.HTTPError as e:
         try:

@@ -58,3 +58,6 @@ textarea.qu-in{resize:vertical}
 .qu-foot{color:var(--attn)}
 .qu-said{color:var(--go)}
 [data-qu]{cursor:pointer}
+/* from a raised clash: the helper's line above the new-question form */
+.qu-raised{margin-top:14px}
+.qu-raised-line{margin-top:4px;color:var(--text);overflow-wrap:anywhere;line-height:20px}

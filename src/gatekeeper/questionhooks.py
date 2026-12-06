@@ -13,11 +13,13 @@ are plain Cypher that Relate's read-only server takes (each starts with MATCH).
 option is not the one picked. A person's signed sentence travels word for word; every title is
 quoted and cut the way a part's is (`hooks.quoted`)."""
 
+import json
 import shlex
 import sys
+import time
 from pathlib import Path
 
-from . import hooks, switches
+from . import hooks, saidback, switches
 
 SWITCH = "questions"
 OPTIONS_SHOWN = 6  # the most options named for one question
@@ -452,3 +454,204 @@ def check_option(gate, copy_dir, option_id: str, session: str) -> None:
                 f"this option was picked and joined the plan as the part {hooks.quoted(info.get('part_title'))} "
                 f"({part}); record a task for that part with: {hooks.claim_command(copy_dir, session).replace('PART_ID', part)}")
         raise hooks.HooksError("this option was picked and joined the plan; no task was recorded on it")
+
+
+# ---- `say-back --clash` -----------------------------------------------------------------------
+# A raise marks a line for a person to ask the team about; it changes nothing in the plan. The
+# work is here; `hooks.say_back` calls `record_raise` once, after its three steps. Nothing here
+# raises `hooks.HooksError` (this module and the `__main__` run of `hooks.py` hold two classes of
+# it): `RaiseError` is turned into one by the caller.
+
+OPTIONS_MAX = 3  # the most ways a raise names
+OPTION_MAX = 80  # the most characters of one way
+CLASH_SENTENCE = ('If this change clashes with this helper\'s work, run the same command with --clash and up to '
+                  'three --option "a way the team could go" added: that marks it for a person to ask the team '
+                  'and changes nothing in the plan.')
+
+KIND_THERE = "MATCH (k:Kind {name: 'Raised'}) RETURN k.name AS name"
+GRANTS = ("MATCH (h:Helper {name: $helper})-[:CURRENT_SLIP]->(:Slip)-[:ALLOWS]->(l:SlipLine) "
+          "RETURN l.verb AS verb, l.kind AS kind, l.fields AS fields, l.link AS link, "
+          "l.from_kind AS from_kind, l.to_kind AS to_kind")
+SAID_LINE = "MATCH (s:SaidBack {id: $id}) RETURN s.line AS line"
+RAISED_OPTIONS = "MATCH (r:Raised {id: $id}) RETURN r.options AS options"
+RAISE_LINES = (("add Raised (options, at)", "RAISED"), ("link Raised RAISES SaidBack", "RAISES"),
+               ("link Raised RAISED_ON Work", "RAISED_ON"))
+
+
+class RaiseError(Exception):
+    """The plain reason a clash cannot be raised; nothing was recorded for it."""
+
+
+def clean_options(clash: bool, options) -> list[str]:
+    """The ways a raise names, cleaned; raise `RaiseError` with one plain line when the flags
+    cannot be taken (before anything is recorded). No flag at all gives `[]`."""
+    options = list(options or [])
+    if not clash and not options:
+        return []
+    if not on():
+        raise RaiseError("--clash and --option are not available here, so no line was recorded")
+    if not clash:
+        raise RaiseError("--option goes with --clash, so no line was recorded")
+    if len(options) > OPTIONS_MAX:
+        raise RaiseError(f"a clash names at most {OPTIONS_MAX} ways, and {len(options)} were given, so no line was recorded")
+    cleaned = [saidback.clean(o) for o in options]
+    for text in cleaned:
+        if not text:
+            raise RaiseError("a way is empty, so no line was recorded")
+        if len(text) > OPTION_MAX:
+            raise RaiseError(f"the way {hooks.quoted(text)} is {len(text)} characters, longer than the {OPTION_MAX} allowed, "
+                             "so no line was recorded")
+    if len(set(cleaned)) < len(cleaned):
+        raise RaiseError("two of the ways are the same, so no line was recorded")
+    return cleaned
+
+
+def _helper_name(copy_dir) -> str | None:
+    try:
+        name = json.loads((Path(copy_dir) / "state.json").read_text(encoding="utf-8")).get("helper")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return name if isinstance(name, str) and name else None
+
+
+def missing_for_raise(copy_dir, work: bool = True) -> list[str]:
+    """What this copy lacks before a clash can be raised: `[]` when it may. The copy's kinds are
+    read from the graph (the kinds in force project a `Kind` item each); the helper's slip lines
+    from its current slip there. Raises `RaiseError` when the graph cannot be read."""
+    helper = _helper_name(copy_dir)
+    if helper is None:
+        raise RaiseError("the gatekeeper's state file does not name this laptop's helper, so no line was recorded")
+    from .pagedata import ReadOnlyConnection
+    try:
+        conn = ReadOnlyConnection(Path(copy_dir) / "graph")
+    except Exception as e:  # a copy's graph that cannot be opened for reading
+        raise RaiseError(f"the copy's graph could not be read ({type(e).__name__}), so no line was recorded") from None
+    try:
+        kind = _run(conn, KIND_THERE)
+        grants = _run(conn, GRANTS, {"helper": helper})
+    finally:
+        conn.close()
+    if not kind:
+        return ["the Raised kind and its RAISES and RAISED_ON links in the copy's kinds"]
+    have = set()
+    for g in grants:
+        if g["verb"] == "add" and g["kind"] == "Raised" and {"options", "at"} <= set(g["fields"] or ()):
+            have.add("add Raised (options, at)")
+        elif g["verb"] == "link" and g["from_kind"] == "Raised" and g["link"] in ("RAISES", "RAISED_ON"):
+            have.add(f"link Raised {g['link']} {g['to_kind']}")
+    need = [line for line, _ in RAISE_LINES if work or "RAISED_ON" not in line]
+    return [f"the slip line {line}" for line in need if line not in have]
+
+
+def check_raise(copy_dir, work: bool) -> None:
+    """Raise `RaiseError` naming what is missing when this copy or the helper's slip cannot take a raise."""
+    lacking = missing_for_raise(copy_dir, work)
+    if lacking:
+        raise RaiseError("a clash cannot be raised here, so no line was recorded: this copy lacks " + "; ".join(lacking))
+
+
+def may_raise(kinds, slip) -> bool:
+    """Whether a helper may be told about `--clash`, from the copy's kinds and the helper's current slip, as
+    `hooks.may_say_back` is: the `questions` switch is on, the kinds have `Raised` with `RAISES` to a SaidBack,
+    and the slip grants `add Raised (options, at)` and `link Raised RAISES SaidBack`. `up` answers it as `raise`."""
+    if not on() or slip is None or "Raised" not in kinds.fields or ("Raised", "SaidBack") not in kinds.links.get("RAISES", ()):
+        return False
+    adds = any(g.verb == "add" and g.kind == "Raised" and {"options", "at"} <= set(g.fields) for g in slip.grants)
+    return adds and any(g.verb == "link" and (g.from_kind, g.link, g.to_kind) == ("Raised", "RAISES", "SaidBack")
+                        for g in slip.grants)
+
+
+def clash_sentence(view) -> str | None:
+    """The one sentence a helper is told after the say-back command, or None: `view` is the read `up` answered, whose
+    `raise` is true when the copy and slip take a raise (an `up` that gave no `raise` tells nothing)."""
+    return CLASH_SENTENCE if on() and isinstance(view, dict) and view.get("raise") is True else None
+
+
+def session_work(folder, session: str, st=None) -> str | None:
+    """The id of the Work this session claimed last, as the hooks keep it (None when it has none).
+    `st` is the session's open state when the caller holds it."""
+    if st is not None:
+        data = st.data
+    else:
+        name = f"{hooks.sha16(session)}.json"
+        data = {}
+        for state_dir in (hooks.STATE_DIR, hooks.CODEX_STATE_DIR):
+            try:
+                data = json.loads((Path(folder) / state_dir / name).read_text(encoding="utf-8"))
+                break
+            except (OSError, ValueError):
+                continue
+    work = data.get("work") if isinstance(data, dict) else None
+    return work.get("id") if isinstance(work, dict) and isinstance(work.get("id"), str) else None
+
+
+def check_same_line(copy_dir, said_id: str, text: str, version: str) -> None:
+    """Raise `RaiseError` when the line already recorded for this helper about `version` is not `text`: the raise
+    would be marked on a line other than the one the helper just wrote, and the old line stays."""
+    from .pagedata import ReadOnlyConnection
+    conn = ReadOnlyConnection(Path(copy_dir) / "graph")
+    try:
+        found = _run(conn, SAID_LINE, {"id": said_id})
+    finally:
+        conn.close()
+    if found and hooks.said_line(found[0]["line"]) != text:
+        raise RaiseError(f"a different line is already recorded for this helper about {version}; one line for a "
+                         "change, and it stays as it was, so no clash was recorded")
+
+
+def _read_raise(copy_dir, raised_id: str) -> list | None:
+    """The ways a recorded raise names, or None when no such raise is recorded."""
+    from .pagedata import ReadOnlyConnection
+    conn = ReadOnlyConnection(Path(copy_dir) / "graph")
+    try:
+        found = _run(conn, RAISED_OPTIONS, {"id": raised_id})
+    finally:
+        conn.close()
+    if not found:
+        return None
+    try:
+        return list(json.loads(found[0]["options"]))
+    except (TypeError, ValueError):
+        return []
+
+
+def record_raise(gate, copy_dir, copy_name: str, agent_id: str, said_id: str, version: str, options: list[str],
+                 work_id: str | None, down: str) -> list[str]:
+    """The raise after the say-back's three steps: the Raised item, RAISES to the SaidBack and, with
+    a task, RAISED_ON to its Work. Returns the lines to print; raises `RaiseError` when it cannot.
+    Run again it makes what is missing; a different raise for the version is refused."""
+    from .questions import raised_item_id
+    rid = raised_item_id(copy_name, agent_id, version)
+    ways = json.dumps(options, ensure_ascii=False)
+    links = [("RAISES", said_id)] + ([("RAISED_ON", work_id)] if work_id else [])
+    part = "the gatekeeper stopped answering part way, so the clash may be only partly recorded; nothing was noted. Run the command again to finish it"
+    item_there, made = False, []
+    # note=False, as the say-back's own steps: a stopped `up` leaves nothing queued in pending.jsonl
+    outcome = gate.submit({"action": "add_item", "kind": "Raised", "item_id": rid, "fields": {"options": ways}}, note=False)
+    if outcome is None:
+        raise RaiseError(down)
+    if outcome.get("outcome") == "accepted":
+        pass
+    elif "taken" in str(outcome.get("reason")):
+        item_there = True
+        if _read_raise(copy_dir, rid) != options:
+            raise RaiseError(f"a different clash is already recorded for this helper about {version}; one clash for a "
+                             "change, and it stays as it was")
+    else:
+        raise RaiseError(f"the gatekeeper did not take the clash: {outcome.get('headline')}: {outcome.get('reason')}")
+    for link, target in links:
+        outcome = gate.submit({"action": "add_link", "link": link, "from_id": rid, "to_id": target}, note=False)
+        if outcome is None:
+            raise RaiseError(part)
+        if outcome.get("outcome") == "accepted":
+            made.append(link)
+        elif not hooks.settled(outcome):
+            raise RaiseError(f"the gatekeeper did not take the clash: {outcome.get('headline')}: {outcome.get('reason')}")
+    if item_there and not made:
+        raise RaiseError(f"A clash for {version} is already recorded for this helper; it stays as it was.")
+    if item_there:
+        return [f"Finished the clash for {version} that was only partly recorded: the {' and '.join(made)} link "
+                "was missing and is made now; the clash already there stays as it was"]
+    shown = f" with {len(options)} way{'s' if len(options) != 1 else ''}: " + ", ".join(f"\"{hooks.plain(o, OPTION_MAX)}\"" for o in options) if options else ""
+    return [f"Raised a clash for {version}{shown} ({1 + len(links)} of {1 + len(links)} steps accepted); "
+            "it changes nothing in the plan and a person decides what to ask the team"]

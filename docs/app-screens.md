@@ -2,8 +2,8 @@
 
 The app is one page, served by the page server (`docs/page-data.md`). `src/gatekeeper/app/` holds it:
 
-- `index.html` loads Atkinson Hyperlegible Next from Google Fonts (variable weights 200 to 800), `look.css`, every `screen-*.css`, `sky.css`, then `bloom.js`, `sky.js`, `app.js` and every `screen-*.js`.
-- `look.css` holds every colour and the typeface: the design's whole style block plus a few lines for a live page. Screens do not edit it. The page has one typeface, behind two variables on `:root`: `--font-heading` (titles, set at weight 800 through `--weight-heading`) and `--font-text` (everything else, medium text at 600 and small headings at 700). Every rule, and the Graph's label measuring in `bloom.js`, reads them, so changing the face is a change to those two lines (and to the font link in `index.html`).
+- `index.html` loads `look.css`, every `screen-*.css`, `sky.css`, then `bloom.js`, `sky.js`, `app.js` and every `screen-*.js`.
+- `look.css` holds every colour and the typefaces: the design's whole style block plus a few lines for a live page. Screens do not edit it. The page has one face for each job, behind variables on `:root`: `--font-heading` (Fraunces, for the names of things and the heads of screens, at weight 650 through `--weight-heading`) and `--font-text` (Atkinson Hyperlegible Next, for reading: medium text at 600 and small headings at 700), and two that no rule reads yet, `--font-clock` (Doto, the dotted figure for the hours left) and `--font-kind` (Shantell Sans, for the moon's kind line). Every rule, and the Graph's label measuring in `bloom.js`, reads them, so changing a face is a change to those lines and its `@font-face`.
 - `sky.js` and `sky.css` are the night sky behind the app; see "The night sky" below.
 - `app.js` is the frame (the side bar, the top bar, the routes, the polling) and `window.App`; a classic script, no outside library.
 - `bloom.js` is the graph's drawing inside the drawing area.
@@ -13,6 +13,11 @@ The app is one page, served by the page server (`docs/page-data.md`). `src/gatek
 - Research (`#/research`, `screen-research.js` / `.css`, prefix `rs-`): the team's shared research notes; see "Research" below.
 
 The page is drawn at 1440 by 900. All nine screens (Graph, Product, change, AI helpers, New change, Notes, Demo, Event and Research) are built: each registers with `built: true`.
+
+## The type
+- The four families ship in `src/gatekeeper/app/fonts/<family>/`, each with its own `OFL.txt` (SIL Open Font License 1.1, no Reserved Font Name) beside it, as variable woff2 files made from the `google/fonts` repository's files: Atkinson Hyperlegible Next (weights 200 to 800, upright and italic), Fraunces (axes opsz, wght, SOFT, WONK; upright only, nothing sets italic), Doto (ROND, wght) and Shantell Sans (wght, INFM, BNCE, SPAC; Latin letters, figures and punctuation only). Nothing is fetched from the network: the page server's table lists each file and its licence (`font/woff2`, `text/plain`), the page's policy allows fonts from itself only, and the judges' page loads the same files by their relative path.
+- Where the heading face is set, `look.css` gives it `font-variation-settings: "SOFT" 100, "WONK" 1` and `font-size-adjust: .496`, Atkinson's x-height, so a heading keeps the length it had in Atkinson. Both are `!important`, because every heading rule sets its face with the `font` shorthand (the Graph's two inline heads too), which resets both; `tools/screen-stills/stills8.py` checks the computed values on a head of every screen. The list of selectors in `look.css` covers every rule that reads `--font-heading` and the Graph's inline heads; a new heading rule is added to it.
+- Reading text is Atkinson everywhere. The clock figures on Product's right panel and on Event stay in Atkinson until a rule reads `--font-clock`.
 
 ## Opening it
 
@@ -238,6 +243,7 @@ Behind the `questions` switch (`switches.json`, false; `RELATE_SWITCHES_ON=quest
 - **The page for one change.** A version that asks, adds options or picks says so in a line under its sentence, each line a link to the question: "Asked: ‘<title>’, N options", "Offered ‘<option>’ for ‘<title>’" (a version that adds options to a question it did not ask), "Picked ‘<option>’ for ‘<title>’; rested on: ‘<note>’", "...; rested on notes this laptop does not hold" or "...; best call", and "Set aside, kept: ‘<option>’". The lines match the version's id against each question's `asked_in`, each option's `offered_in` and the version of each pick in `all_picks`, so the change that made an older pick shows its line too. The data is `GET /api/questions` for the version's idea, asked every 5 seconds.
 - **The Graph.** The screen hands Bloom the questions (`data.questions`) read from `GET /api/questions` for the idea shown every 10 seconds; Bloom draws them beside what it laid out (`docs/bloom.md`, "Questions"). With the switch off Bloom is given no `questions`.
 - **The queue.** A `question` item ("‘<title>’ waits for a pick: N options, M notes") draws with the button "Pick", going to `#/question/<id>`.
+- **The raised clash.** A helper that says a change clashes with its work (`raised` in `GET /api/questions`) is marked on three screens, and the mark only marks: it asks nobody and changes nothing in the plan. On the AI helpers screen the row of a helper with a raise for the drawn version (matched by `raised[].agent.id` and `raised[].version`) shows "Raised a clash" beside "It said back", the ways the helper offered under it, and "Ask the team", which opens `#/question/new?raised=<raise id>`; once a question was asked from the raise the button gives way to "The team was asked:" and a link to the question. The screen reads `/api/questions` only while the `questions` switch is on. The queue (needs `queue` and `questions` both on) has a `raised` item for each raise with no question: "A helper says a change clashes with its work: ‘<line>’", with the buttons "Ask the team" (to the same address) and "Not now" (the queue's leave). The new-question form and the question page are in `docs/question-screen.md`.
 
 ### Notes
 
