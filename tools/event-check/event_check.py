@@ -544,8 +544,12 @@ def main():
               "the command prints the event's name and the same deadline line: %s" % fin["clock"]["line"])
         check(all(l["name"] in o and ("%d points" % l["points"]) in o for l in fin["lines"]) and "Calendar view" in o and "nothing answers it" in o,
               "the command prints each scoring line with its points and what answers it (Calendar view; nothing answers it)")
-        check(all(i["words"] in o for i in fin["items"]) and words[0] in o and "nothing in the record shows it yet" in o,
-              "the command prints each required item with the step that shows it, or nothing in the record shows it yet")
+        def item_line(i):   # the command's own line for a required item: its words, then each step that shows it with its state, or the plain "nothing" words
+            by = ", ".join("step %r (%s) [%s]" % (s["title"], s["id"], s["state"] or "no demo state") for s in i["shown_by"])
+            return "%s: %s" % (i["words"], by or "nothing in the record shows it yet")
+        item_lines = [norm(l) for l in done.stdout.splitlines()]
+        check(all(norm(item_line(i)) in item_lines for i in fin["items"]) and any(i["shown_by"] for i in fin["items"]) and any(not i["shown_by"] for i in fin["items"]),
+              "the command prints each required item on its own line, followed by the steps that show it with their ids and states, or by \"nothing in the record shows it yet\" (one item of each kind here)")
         check("MATCH" in done.stdout, "--show-query prints the Cypher queries")
 
         check(errors == [], "the page console has no errors" + ("" if not errors else ": " + "; ".join(errors)))

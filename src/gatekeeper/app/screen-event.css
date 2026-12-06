@@ -53,7 +53,7 @@
 .ev-score .fold>summary{color:var(--text3)}
 .ev-score .fold-b{gap:4px}
 .ev-score .ev-words{margin-top:0;font-size:13px;line-height:19px;color:var(--text)}
-.ev-score .ev-det{margin-top:0}
+.ev-score .ev-det,.ev-b>.ev-det{margin-top:2px}   /* a mark that does not count: one quiet line in the row */
 /* the required items: one line each with a short status; the detail behind a click */
 .ev-irow,.ev-row[data-item] .fold>summary{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:16px;align-items:baseline;width:100%}
 .ev-row[data-item] .fold>summary{color:var(--text);cursor:pointer}
