@@ -646,7 +646,7 @@
     return h;
   }
 
-  function hasBuilder(model, id) { return anyoneUnder(model, id); }
+  function hasBuilder(model, id) { return helperLines(model.serving, id).length > 0 || anyoneUnder(model, id); }
 
   // How many scoring lines have a part answering them that no one is building (the rule "No one is building this yet" uses).
   function waitingLines(lines, model) {
@@ -727,9 +727,10 @@
   }
 
   function demoHtml(items) {
-    var steps = demoSteps();
-    var h = '<div class="pl-sh">Demo' + (steps ? '<span class="t3">' + esc(plural(steps.length, 'step', 'steps')) + '</span>' : '') +
+    var steps = demoSteps(), none = !!(watched && watched.demoWatch && watched.demo) && !(steps && steps.length);   // read, and nothing in it
+    var h = '<div class="pl-sh">Demo' + (steps && steps.length ? '<span class="t3">' + esc(plural(steps.length, 'step', 'steps')) + '</span>' : '') +
       '<span class="lk s12 pl-shr" data-go="#/demo">Open the demo</span></div>';
+    if (none) h += '<div class="pl-nod s12 t2">No demo steps yet</div>';
     (steps || []).forEach(function (st) {
       h += '<div class="pl-ds"><span class="pl-dn">' + esc(st.number) + '</span><span class="pl-dt">' + esc(st.text) + '</span>' +
         '<span class="pl-dst s12 t2"><span class="dot' + (st.state === 'worked' ? ' go' : '') + '"></span>' + esc(st.state) + '</span></div>';

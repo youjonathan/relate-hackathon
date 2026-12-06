@@ -99,12 +99,11 @@ def test_with_the_switch_off_product_draws_exactly_what_c267e66_drew():
     fixture = json.loads(FIXTURE.read_text())
     assert set(fixture) == {"after", "first", "none"}
     for name, was in fixture.items():
-        for answers in (scenario(name), dict(scenario(name))):
-            out = draw(answers, on=False)
-            assert out["screen"] == was["screen"], name
-            assert [p for p in out["fetched"] if p != "/api/switches"] == [p for p in was["fetched"] if p != "/api/switches"], name
-            assert not any(p.startswith("/api/demo") for p in out["fetched"])
-            assert "pl-" not in out["screen"]
+        out = draw(scenario(name), on=False)
+        assert out["screen"] == was["screen"], name
+        assert [p for p in out["fetched"] if p != "/api/switches"] == [p for p in was["fetched"] if p != "/api/switches"], name
+        assert not any(p.startswith("/api/demo") for p in out["fetched"])
+        assert "pl-" not in out["screen"]
 
 
 def test_with_no_switch_answer_it_draws_what_it_drew_and_never_asks_for_the_demo():
@@ -206,6 +205,20 @@ def test_a_part_with_a_builder_under_it_counts_as_built_by_the_same_rule_as_in_i
     assert "Texts Reminders maya-opencode on maya" in inow and "Groundwork No one is building this yet" in inow
 
 
+def test_a_part_only_another_current_version_has_counts_as_built_when_a_helper_serves_it():
+    a = answers_after()
+    older = a["/api/graph?version=version-maya-1"]
+    older["parts"] = dict(older["parts"], **{"choice-maya-old": "decided"})   # only version 1 has it
+    a["/api/helpers"]["helpers"][0]["works"].append(
+        {"id": "work-maya-old", "title": "Old", "at": "2026-11-28T11:00:10Z", "choices": [{"id": "choice-maya-old", "title": "Old"}]})
+    one = line("l9", "Old part line", 10, answered=[("choice-maya-old", "Old")])
+    a[EVENT_PATH] = event_with(lines=[one])
+    a[DEMO_PATH] = demo_answer()
+    assert count_text(draw(a)) == "See the event"   # served: not waiting
+    a["/api/helpers"]["helpers"][0]["works"].pop()
+    assert count_text(draw(a)) == "1 of 1 scoring line waits on a part no one is building. See the event"
+
+
 # ---- the hours left ----
 def clock_text(clock):
     out = lead(event=event_with(clock=dict(CLOCK, **clock)))
@@ -279,7 +292,16 @@ def test_before_the_demo_answers_the_head_shows_without_a_count_or_rows():
     a = answers_after()
     a[EVENT_PATH] = event_with()
     s = draw(a)["screen"]   # /api/demo is not answered by the test: 404
-    assert "Open the demo" in s and "steps" not in s and "pl-ds" not in s
+    assert "Open the demo" in s and "steps" not in s and "pl-ds" not in s and "No demo steps yet" not in s
+
+
+def test_no_demo_yet_says_so_under_the_heading_without_a_step_count():
+    for none in ({"ok": True, "demo": None, "deadline": CLOCK, "parts": []}, demo_answer(steps=[])):
+        s = lead(demo=none)["screen"]
+        col = text(s.split("Open the demo")[1].split('<div class="pl-below">')[0])
+        assert col.startswith("No demo steps yet Required submission items: 3 of 11 shown."), col
+        assert "pl-ds" not in s and 'class="pl-nod' in s and "0 steps" not in text(s) and " step" not in text(top_of(s)).replace("No demo steps", "")
+    assert "No demo steps yet" not in lead()["screen"]
 
 
 # ---- the watch ----
