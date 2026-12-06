@@ -31,6 +31,9 @@ program refused is still a call), then gives its answer. After a look-back, a lo
 not hold: one sentence citing it and, with a product state, a change that adds a part with those words, its
 reason "<Name> said at <HH:MM>: “<words>”". `reply` may be a function of the request body.
 
+When the request's schema has `team_call` or `decided`, every answer carries them with `is` and `wants` false and
+empty fields, unless the test's `reply` holds its own.
+
 When the request's schema has `handout`, every answer carries one (`wants` false, empty part and laptop unless
 a rule above offers one); when it has `message`, every answer carries one (`wants` false, empty agent and words
 unless a rule above offers one).
@@ -262,6 +265,13 @@ class StandIn:
             answer = self.reply
         else:
             answer = earlier_line(body, rules(content, schema)) if self.look else rules(content, schema)
+        props = (schema or {}).get("properties") or {}
+        if isinstance(answer, dict):   # a plan's answer has neither; a reply that holds them keeps its own
+            if "team_call" in props:
+                answer.setdefault("team_call", {"is": False, "class": "", "ask": {
+                    "wants": False, "title": "", "options": [], "under": ""}})
+            if "decided" in props:
+                answer.setdefault("decided", {"wants": False, "chose": "", "why": "", "rests": []})
         return 200, json.dumps(message(json.dumps(answer))).encode()
 
     def look_step(self, body):

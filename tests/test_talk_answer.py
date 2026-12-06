@@ -59,6 +59,8 @@ def answer(sentences=None, answered=True, wants=False, change=None, state=STATE)
     if state is not None:
         raw["wants_change"] = wants
         raw["change"] = change if change is not None else copy.deepcopy(VALID_CHANGE)
+        raw["team_call"] = {"is": False, "class": "", "ask": {"wants": False, "title": "", "options": [], "under": ""}}
+        raw["decided"] = {"wants": False, "chose": "", "why": "", "rests": []}
     else:   # no version: the first plan's fields
         raw["wants_plan"] = wants
         raw["plan"] = change if change is not None else copy.deepcopy(VALID_PLAN)
@@ -69,7 +71,7 @@ def answer(sentences=None, answered=True, wants=False, change=None, state=STATE)
 
 def test_the_contract_holds_the_talk_caps_and_the_relay_copy_is_byte_identical():
     t = assistant.CONTRACT["talk"]
-    assert {k: t[k] for k in t if k not in ("system", "user_template", "lookback_tool")} == {
+    assert {k: t[k] for k in t if k not in ("system", "user_template", "lookback_tool", "team_calls")} == {
         "asked_max_chars": 20000, "facts_max": 200, "fact_line_max": 200, "sentences_max": 4,
         "sentence_max": 300, "cited_max": 6, "turns_in_facts": 10, "max_tokens": 4000,
         "lookback_max_calls": 2, "lookback_max_turns": 5, "lookback_line_max": 300}
@@ -90,7 +92,7 @@ def test_the_request_body_follows_the_contract_with_a_state():
     b = talk.body("Drop {{state}} please", FACTS, STATE)
     assert set(b) == {"model", "max_tokens", "system", "messages", "output_config"}
     assert b["model"] == assistant.CONTRACT["model"] and b["max_tokens"] == talk.TALK["max_tokens"]
-    assert b["system"] == talk.TALK["system"]
+    assert b["system"] == talk.system_text()
     (msg,) = b["messages"]
     assert msg["role"] == "user"
     assert "f3: Line 3." in msg["content"] and assistant.state_text(STATE) in msg["content"]
@@ -99,7 +101,7 @@ def test_the_request_body_follows_the_contract_with_a_state():
     schema = b["output_config"]["format"]
     assert schema["type"] == "json_schema"
     props = schema["schema"]["properties"]
-    assert list(props) == ["answered", "sentences", "wants_change", "change"]
+    assert list(props) == ["answered", "sentences", "wants_change", "change", "team_call", "decided"]
     assert props["sentences"]["items"]["properties"]["facts"]["items"]["enum"] == [f["id"] for f in FACTS]
     assert props["change"] == assistant.schema_for(STATE)
     assert schema["schema"]["required"] == list(props) and schema["schema"]["additionalProperties"] is False
@@ -108,13 +110,13 @@ def test_the_request_body_follows_the_contract_with_a_state():
 def test_the_request_body_with_a_version_but_no_usable_state_has_no_change_in_its_schema():
     b = talk.body("Who is on the team?", FACTS, None, first=False)
     props = b["output_config"]["format"]["schema"]["properties"]
-    assert list(props) == ["answered", "sentences", "wants_change"]
+    assert list(props) == ["answered", "sentences", "wants_change", "team_call", "decided"]
     assert talk.NO_STATE in b["messages"][0]["content"]
 
 
 def test_the_schema_has_plan_exactly_when_there_is_no_version_and_change_exactly_when_there_is():
     with_version = talk.schema_for(FACTS, STATE)
-    assert list(with_version["properties"]) == ["answered", "sentences", "wants_change", "change"]
+    assert list(with_version["properties"]) == ["answered", "sentences", "wants_change", "change", "team_call", "decided"]
     no_version = talk.schema_for(FACTS, None)
     assert list(no_version["properties"]) == ["answered", "sentences", "wants_plan", "plan"]
     assert "change" not in no_version["properties"] and "wants_change" not in no_version["properties"]
@@ -156,7 +158,7 @@ def test_a_plain_answer_comes_back_cleaned_and_a_change_is_kept():
 
 def test_answered_false_drops_the_sentences_and_any_change():
     out = talk.validate_answer(answer(answered=False, wants=True), FACTS, STATE, PASTED)
-    assert out == {"answered": False, "sentences": [], "change": None, "plan": None, "offer": None, "message": None, "offers_held_back": False, "draft_problem": ""}
+    assert out == {"answered": False, "sentences": [], "change": None, "plan": None, "offer": None, "message": None, "offers_held_back": False, "draft_problem": "", "team_call": None, "decided": None}
 
 
 def test_wants_change_false_ignores_the_change():
@@ -180,7 +182,8 @@ def test_a_change_that_does_not_fit_is_not_shown_and_says_why():
 
 
 def test_wants_change_with_a_version_but_no_usable_state_is_a_problem_not_a_failure():
-    raw = {"answered": True, "sentences": [{"text": "A sentence.", "facts": ["f1"]}], "wants_change": True}
+    raw = {"answered": True, "sentences": [{"text": "A sentence.", "facts": ["f1"]}], "wants_change": True,
+           "team_call": answer()["team_call"], "decided": answer()["decided"]}
     out = talk.validate_answer(raw, FACTS, None, "Drop it", first=False)
     assert out["answered"] and out["change"] is None and "no current version" in out["draft_problem"]
 
@@ -269,14 +272,14 @@ def with_handout(raw, **over):
 
 def test_the_schema_has_handout_only_with_offers_and_only_when_there_is_a_version():
     props = talk.schema_for(FACTS, STATE, offers=OFFERS)["properties"]
-    assert list(props) == ["answered", "sentences", "wants_change", "change", "handout"]
+    assert list(props) == ["answered", "sentences", "wants_change", "change", "handout", "team_call", "decided"]
     h = props["handout"]
     assert h["properties"]["wants"] == {"type": "boolean"} and h["required"] == ["wants", "part", "laptop"]
     assert h["properties"]["part"]["enum"] == ["choice-1", "choice-2", ""]
     assert h["properties"]["laptop"]["enum"] == ["maya", "priya", ""] and h["additionalProperties"] is False
-    assert list(talk.schema_for(FACTS, STATE)["properties"]) == ["answered", "sentences", "wants_change", "change"]
+    assert list(talk.schema_for(FACTS, STATE)["properties"]) == ["answered", "sentences", "wants_change", "change", "team_call", "decided"]
     assert list(talk.schema_for(FACTS, None, offers=OFFERS)["properties"]) == ["answered", "sentences", "wants_plan", "plan"]
-    assert talk.body("Hand it over", FACTS, STATE, offers=OFFERS)["output_config"]["format"]["schema"]["required"][-1] == "handout"
+    assert talk.body("Hand it over", FACTS, STATE, offers=OFFERS)["output_config"]["format"]["schema"]["required"][-3] == "handout"
 
 
 def test_the_system_prompt_says_when_to_offer_a_handout_in_a_few_plain_sentences():
@@ -346,12 +349,12 @@ def with_message(raw, **over):
 
 def test_the_schema_has_message_only_with_agents_in_the_offers_and_only_when_there_is_a_version():
     props = talk.schema_for(FACTS, STATE, offers={"agents": AGENTS})["properties"]
-    assert list(props) == ["answered", "sentences", "wants_change", "change", "message"]
+    assert list(props) == ["answered", "sentences", "wants_change", "change", "message", "team_call", "decided"]
     m = props["message"]
     assert m["properties"]["wants"] == {"type": "boolean"} and m["required"] == ["wants", "agent", "words"]
     assert m["properties"]["agent"]["enum"] == [*AGENTS, ""] and m["properties"]["words"] == {"type": "string"}
     assert m["additionalProperties"] is False
-    assert list(talk.schema_for(FACTS, STATE, offers=BOTH)["properties"])[-2:] == ["handout", "message"]
+    assert list(talk.schema_for(FACTS, STATE, offers=BOTH)["properties"])[-4:] == ["handout", "message", "team_call", "decided"]
     assert "message" not in talk.schema_for(FACTS, STATE, offers=OFFERS)["properties"]
     assert "message" not in talk.schema_for(FACTS, STATE)["properties"]
     assert "message" not in talk.schema_for(FACTS, None, offers=BOTH)["properties"]
@@ -360,7 +363,7 @@ def test_the_schema_has_message_only_with_agents_in_the_offers_and_only_when_the
 
 def test_the_system_prompt_says_when_to_offer_a_message_in_two_plain_sentences():
     tail = talk.TALK["system"].split("When the person asks to tell, ask or send a helper something\n")[1].split(
-        "\n\nWhen the plan does not answer")[0]
+        "\n\nWhose question it is")[0]
     assert "Only when the person asks to tell, ask or send one of the AI helpers something" in tail
     assert "You only draft the words: a person sends them with one click" in tail
     assert tail.count(". ") + 1 <= 2 and "signed" not in tail
@@ -520,7 +523,7 @@ def test_drop_a_part_of_the_current_plan_at_eleven_oh_five(plans, standin):
 
 def test_a_question_the_plan_cannot_answer_is_answered_false(plans, standin):
     _, checked, turn = run(plans["v2"], "What will the weather be on Sunday?")
-    assert checked == {"answered": False, "sentences": [], "change": None, "plan": None, "offer": None, "message": None, "offers_held_back": False, "draft_problem": ""}
+    assert checked == {"answered": False, "sentences": [], "change": None, "plan": None, "offer": None, "message": None, "offers_held_back": False, "draft_problem": "", "team_call": None, "decided": None}
     assert turn["answered"] is False and turn["rests_on"] == [] and standin.calls == 1
 
 
@@ -606,7 +609,7 @@ def test_a_good_plan_is_kept_with_a_quote_only_when_its_words_are_in_the_questio
 def test_wants_plan_false_ignores_the_plan_and_answered_false_drops_it():
     assert talk.validate_answer(answer(state=None), FACTS, None, CHAT)["plan"] is None
     out = talk.validate_answer(answer(answered=False, wants=True, state=None), FACTS, None, CHAT)
-    assert out == {"answered": False, "sentences": [], "change": None, "plan": None, "offer": None, "message": None, "offers_held_back": False, "draft_problem": ""}
+    assert out == {"answered": False, "sentences": [], "change": None, "plan": None, "offer": None, "message": None, "offers_held_back": False, "draft_problem": "", "team_call": None, "decided": None}
 
 
 @pytest.mark.parametrize("name,plan,words", [
