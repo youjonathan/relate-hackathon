@@ -1,0 +1,35 @@
+{
+  "switched_on": true,
+  "open": 1,
+  "settled": 2,
+  "questions": [
+    {"id": "question-maya-1a2b3c4d", "title": "Which sign-up flow?", "at": "2026-12-06T10:30:00Z", "asked_by": "maya",
+     "asked_in": "version-maya-2", "under": {"id": "choice-maya-reminders", "title": "Reminders"}, "state": "open", "pick": null, "picks": 0,
+     "options": [
+       {"id": "option-maya-aaaa0001", "title": "Text message sign-up", "at": "2026-12-06T10:30:00Z", "offered_in": "version-maya-2", "state": "open",
+        "evidence": [{"note": "researchnote-priya-1", "title": "Volunteer interview: never reads email on her phone", "summary": "s", "stance": "supports",
+                      "added_by": "priya", "at": "2026-12-06T10:50:00Z", "about_people": false}],
+        "work": [{"work": "work-theo-1", "title": "Build text sign-up", "agent": "agent-theo-codex1", "agent_name": "theo-codex-1", "program": "codex",
+                  "laptop": "theo", "files": 2, "heard_pick": null}]},
+       {"id": "option-maya-aaaa0002", "title": "Email link sign-up", "at": "2026-12-06T10:30:00Z", "offered_in": "version-maya-2", "state": "open",
+        "evidence": [], "work": []}]},
+    {"id": "question-maya-5e6f7a8b", "title": "Which <b>calendar</b> to use?", "at": "2026-12-05T09:00:00Z", "asked_by": "maya",
+     "asked_in": "version-maya-1", "under": {"id": "choice-maya-dashboard", "title": "Dashboard"}, "state": "picked", "picks": 1,
+     "pick": {"id": "pick-maya-0011223344556677", "option": "option-maya-bbbb0001", "option_title": "Own calendar", "became": {"id": "choice-maya-texts", "title": "Texts"},
+              "rested": "evidence", "rested_on": [{"note": "researchnote-priya-2", "title": "Calendar vendors are slow"}], "by": "maya", "at": "2026-12-05T11:00:00Z", "version": "version-maya-2"},
+     "options": [
+       {"id": "option-maya-bbbb0001", "title": "Own calendar", "at": "2026-12-05T09:00:00Z", "offered_in": "version-maya-1", "state": "picked",
+        "evidence": [{"note": "researchnote-priya-2", "title": "Calendar vendors are slow", "summary": "s", "stance": "supports", "added_by": "priya", "at": "2026-12-05T10:00:00Z", "about_people": false}],
+        "work": []},
+       {"id": "option-maya-bbbb0002", "title": "Vendor <i>calendar</i>", "at": "2026-12-05T09:00:00Z", "offered_in": "version-maya-1", "state": "set aside",
+        "evidence": [{"note": "researchnote-priya-3", "title": "Vendor price is high", "summary": "s", "stance": "contradicts", "added_by": "priya", "at": "2026-12-05T10:10:00Z", "about_people": false}],
+        "work": []}]},
+    {"id": "question-maya-9c0d1e2f", "title": "Do we need reminders?", "at": "2026-12-04T09:00:00Z", "asked_by": "theo",
+     "asked_in": "version-maya-1", "under": null, "state": "picked", "picks": 1,
+     "pick": {"id": "pick-maya-8899aabbccddeeff", "option": "option-maya-cccc0001", "option_title": "Yes, a day before", "became": {"id": "choice-maya-groundwork", "title": "Groundwork"},
+              "rested": "best call", "rested_on": [], "by": "maya", "at": "2026-12-04T11:00:00Z", "version": "version-maya-2"},
+     "options": [
+       {"id": "option-maya-cccc0001", "title": "Yes, a day before", "at": "2026-12-04T09:00:00Z", "offered_in": "version-maya-1", "state": "picked", "evidence": [], "work": []},
+       {"id": "option-maya-cccc0002", "title": "No reminders", "at": "2026-12-04T09:00:00Z", "offered_in": "version-maya-1", "state": "set aside", "evidence": [], "work": []}]}
+  ]
+}
