@@ -77,6 +77,9 @@ set -- --program "$program"
 [ "$via" = 1 ] && set -- "$@" --via-shared "$folder"
 # the waiting hook (Claude Code, `wake`): it runs in the background and stays; its exit code 2 wakes the session
 if [ "$moment" = wait ]; then
+  # only the waiter's own decision may exit 2: a kit that does not know `wait` (an older checkout) would end in
+  # argparse's own code 2, which wakes the session, so it is asked first (a kit that knows it ends 0 on any line)
+  "$RELATE_PY" -m gatekeeper.hooks wait --help >/dev/null 2>&1 || exit 0
   exec "$RELATE_PY" -m gatekeeper.hooks wait --copy "$RELATE_COPY" --mode "$RELATE_MODE" \
     --person "$RELATE_PERSON" "$@"
 fi

@@ -11,6 +11,6 @@ def is_on(name: str) -> bool:
     if name in {s.strip() for s in os.environ.get(ENV, "").split(",") if s.strip()}:
         return True
     try:
-        return bool(json.loads(FILE.read_text(encoding="utf-8")).get(name, False))
+        return json.loads(FILE.read_text(encoding="utf-8")).get(name, False) is True
     except (OSError, ValueError, AttributeError):
         return False

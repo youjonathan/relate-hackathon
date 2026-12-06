@@ -13,6 +13,7 @@ import subprocess
 import sys
 import threading
 import time
+from pathlib import Path
 
 import pytest
 
@@ -32,6 +33,7 @@ def _env(monkeypatch):
     monkeypatch.delenv("CLAUDE_CODE_SESSION_ATTENDED", raising=False)
     monkeypatch.setenv("RELATE_SWITCHES_ON", "wake")
     monkeypatch.setattr(hooks, "WAKE_POLL", 0.2)
+    monkeypatch.setattr(hooks, "WAKE_START_GRACE", 0.5)
 
 
 def data(world, event="Stop", session=SESSION, **more):
@@ -117,15 +119,26 @@ def test_record_mode_an_inner_helper_and_a_headless_run_are_not_woken(world, ups
     assert wait(world, event="PostToolUse") is None  # armed at SessionStart and Stop only
 
 
+def fake_waiter():
+    """A process that is a waiting hook as far as its command line goes."""
+    return subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)", "-m gatekeeper.hooks wait"])
+
+
 def test_one_waiter_per_session(world, ups):
     up, _ = started(world, ups)
     sign(world, up, second())
-    with hooks.State(folder_of(world), SESSION) as st:  # another waiter, alive (this test's parent), holds the place
-        st.data["waiter"] = {"pid": os.getppid(), "until": time.time() + 600}
-    assert wait(world) is None
-    assert V2 not in heard_versions(world)
+    other = fake_waiter()  # another waiter, alive, holds the place
+    try:
+        with hooks.State(folder_of(world), SESSION) as st:
+            st.data["waiter"] = {"pid": other.pid, "until": time.time() + 600}
+        assert wait(world) is None
+        assert V2 not in heard_versions(world)
+        with hooks.State(folder_of(world), SESSION) as st:
+            assert st.data["waiter"]["pid"] == other.pid  # the holder's place is left alone
+    finally:
+        other.kill()
+        other.wait()
     with hooks.State(folder_of(world), SESSION) as st:
-        assert st.data["waiter"]["pid"] == os.getppid()  # the holder's place is left alone
         gone = subprocess.Popen([sys.executable, "-c", "pass"])
         gone.wait()
         st.data["waiter"] = {"pid": gone.pid, "until": time.time() + 600}  # a holder that is gone
@@ -138,6 +151,26 @@ def test_one_waiter_per_session(world, ups):
     assert wait(world) is not None
 
 
+def test_a_stale_place_counts_as_free(world, ups):
+    up, _ = started(world, ups)
+    sign(world, up, second())
+    other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])  # alive, but not a waiting hook
+    try:
+        with hooks.State(folder_of(world), SESSION) as st:  # the holder's process number now belongs to another command
+            st.data["waiter"] = {"pid": other.pid, "until": time.time() + 600}
+        assert V2 in wait(world)
+        sign(world, up, hooks_second_again(world))
+        with hooks.State(folder_of(world), SESSION) as st:  # a real waiting hook, but another program's (its parent differs)
+            st.data["waiter"] = {"pid": other.pid, "ppid": os.getppid() + 1, "until": time.time() + 600}
+        assert wait(world) is not None
+    finally:
+        other.kill()
+        other.wait()
+    assert hooks.holds_place({"pid": 2 ** 22 + 7, "until": time.time() + 600}, os.getppid()) is False  # no such process
+    assert hooks.holds_place({"pid": 1, "until": time.time() + 600}, os.getppid()) is False  # init is not a waiter
+    assert hooks.holds_place({"pid": os.getpid(), "until": time.time() + 600}, os.getppid()) is False  # our own is not another's
+
+
 def hooks_second_again(world):
     from test_changes import first
     return first(version="version-laptop-w1", idea="idea-laptop-j1", sentence="Another idea.",
@@ -148,6 +181,7 @@ def test_an_overturn_of_its_own_line_wakes_it_and_asks_nothing_more(world, ups):
     up = ot.with_task(world, ups)
     target = ot.decide(world)
     ot.step(world, name="warm.py")
+    hook(world, "Stop")  # the turn ends: idle
     ot.overturn(world, up, target)
     text = wait(world)
     assert "Maya overturned a choice you logged" in text and f'word for word: "{ot.WORDS}"' in text
@@ -226,23 +260,39 @@ def test_the_launcher_passes_the_wait_moment_on():
 
 # ---- a headless Codex run: no reach, no Ended (docs/sessions.md, "Headless Codex") -----------
 
-def test_a_codex_process_is_headless_when_its_command_line_has_the_exec_subcommand(monkeypatch):
-    def parent(args):
-        monkeypatch.setattr(hooks, "_HEADLESS", None)
-        monkeypatch.setattr(hooks.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, stdout=args, stderr=""))
-        return hooks.codex_headless()
-    assert parent("/x/bin/codex exec --skip-git-repo-check -s workspace-write do it\n") is True
-    assert parent("/x/bin/codex -c check_for_update_on_startup=false e do it\n") is True
-    assert parent("/x/bin/codex review --uncommitted\n") is True
-    assert parent("/x/bin/codex -c check_for_update_on_startup=false --no-daemon\n") is False
-    assert parent("/x/bin/codex app-server\n") is False
-    assert parent("\n") is False
+def parent_says(monkeypatch, args):
+    monkeypatch.setattr(hooks, "_HEADLESS", None)
+    monkeypatch.setattr(hooks.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, stdout=args, stderr=""))
+    return hooks.codex_headless()
+
+
+def test_a_codex_process_is_headless_when_the_subcommand_is_exec_e_or_review(monkeypatch):
+    assert parent_says(monkeypatch, "/x/bin/codex exec --skip-git-repo-check -s workspace-write do it\n") is True
+    assert parent_says(monkeypatch, "/x/bin/codex e do it\n") is True
+    assert parent_says(monkeypatch, "/x/bin/codex review --uncommitted\n") is True
+    assert parent_says(monkeypatch, "node /x/lib/codex.js exec do it\n") is True
+    assert parent_says(monkeypatch, "/x/bin/codex app-server\n") is False
+    assert parent_says(monkeypatch, "\n") is False
     monkeypatch.setattr(hooks, "_HEADLESS", None)
     monkeypatch.setattr(hooks.subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(OSError("no ps")))
     assert hooks.codex_headless() is False  # unreadable: interactive, as before
 
 
-def test_a_headless_codex_session_has_no_reach_and_records_no_end_an_interactive_one_has_both(world, ups, monkeypatch):
+def test_words_of_a_prompt_are_not_the_subcommand(monkeypatch):
+    assert parent_says(monkeypatch, "/x/bin/codex fix the review comments\n") is False
+    assert parent_says(monkeypatch, "/x/bin/codex please exec the plan\n") is False
+    assert parent_says(monkeypatch, "/x/bin/codex -c check_for_update_on_startup=false --no-daemon\n") is False
+
+
+def test_an_option_before_the_subcommand_is_passed_over(monkeypatch):
+    assert parent_says(monkeypatch, "/x/bin/codex -c check_for_update_on_startup=false e do it\n") is True
+    assert parent_says(monkeypatch, "/x/bin/codex -c check_for_update_on_startup=false exec do it\n") is True
+    assert parent_says(monkeypatch, "/x/bin/codex --config=a=b --model gpt-5.5 exec do it\n") is True
+    assert parent_says(monkeypatch, "/x/bin/codex --yolo exec do it\n") is True
+    assert parent_says(monkeypatch, "/x/bin/codex -m gpt-5.5 fix the exec path\n") is False
+
+
+def test_a_headless_codex_session_has_no_reach_but_records_its_end_like_an_interactive_one(world, ups, monkeypatch):
     from test_codex_hooks import CS, begin, chook, project
     up, _ = begin(world, ups)
     top, sub = project(world)
@@ -255,6 +305,219 @@ def test_a_headless_codex_session_has_no_reach_and_records_no_end_an_interactive
     got = {r["session"]: r["reach"] for r in rows(world, "MATCH (s:Session) RETURN s.session AS session, s.reach AS reach")}
     assert got["cdx00009-aaaa-bbbb-cccc-222222222222"] == ""
     assert got["cdx00008-aaaa-bbbb-cccc-222222222222"] == "codex-thread:cdx00008-aaaa-bbbb-cccc-222222222222"
-    ended = {r["session"] for r in rows(world, "MATCH (:Agent)-[:REGISTERED]->(s:Session) MATCH (a:Agent)-[:REGISTERED]->(s) "
+    ended = {r["session"] for r in rows(world, "MATCH (a:Agent)-[:REGISTERED]->(s:Session) "
                                               "MATCH (a)-[:ENDED]->(:Ended) RETURN s.session AS session")}
-    assert ended == {"cdx00008-aaaa-bbbb-cccc-222222222222"}
+    assert ended == {"cdx00008-aaaa-bbbb-cccc-222222222222", "cdx00009-aaaa-bbbb-cccc-222222222222"}
+
+
+# ---- only an idle session is woken; the waiter ends with its session ---------------------------
+
+def test_a_busy_session_is_never_woken_an_idle_one_is(world, ups):
+    up, _ = started(world, ups)
+    for event, extra in (("UserPromptSubmit", {"prompt": "go on"}), ("PreToolUse", {"tool_name": "Bash", "tool_input": {"command": "ls"}}),
+                         ("PostToolUse", {"tool_name": "Read", "tool_input": {"file_path": "x"}})):
+        with hooks.State(folder_of(world), SESSION) as st:
+            st.data.pop("busy", None)
+        hook(world, event, extra=extra)
+        with hooks.State(folder_of(world), SESSION) as st:
+            assert st.data["busy"] > 0, event  # the hook that is already running marks the session busy
+    sign(world, up, second())
+    assert wait(world, timeout=1.5) is None  # busy: the record waits
+    assert V2 not in heard_versions(world)
+    hook(world, "Stop")  # the turn ends: idle
+    with hooks.State(folder_of(world), SESSION) as st:
+        assert "busy" not in st.data
+    assert V2 in wait(world)
+
+
+def test_a_busy_mark_nobody_renewed_stops_counting(world, ups, monkeypatch):
+    up, _ = started(world, ups)
+    hook(world, "UserPromptSubmit", extra={"prompt": "go on"})  # then the turn was interrupted: no Stop came
+    sign(world, up, second())
+    assert wait(world, timeout=1.0) is None
+    with hooks.State(folder_of(world), SESSION) as st:
+        st.data["busy"] = time.time() - hooks.BUSY_STALE - 1
+    assert V2 in wait(world)
+
+
+def test_the_waiter_never_takes_what_the_session_start_hook_is_telling(world, ups, monkeypatch):
+    start_up = ups(world.laptop, world.shared, "laptop", every="30").ready()
+    sign(world, start_up, first_version())
+    monkeypatch.setattr(hooks, "WAKE_START_GRACE", 30.0)
+    # the session start hook has not finished: the waiter looks at nothing (before: it took the version first)
+    assert wait(world, timeout=1.5, event="SessionStart") is None
+    assert not heard_versions(world)
+    # once that hook has told and marked itself done, the waiter is free to look
+    out, code, err = hook(world, "SessionStart", extra={"source": "startup"})
+    assert code == 0 and "version-laptop-v1" in out["hookSpecificOutput"]["additionalContext"]
+
+
+def first_version():
+    from test_changes import first
+    return first()
+
+
+def test_the_session_start_race_never_gives_the_waiter_the_start_text(world, ups, monkeypatch):
+    up = ups(world.laptop, world.shared, "laptop", every="30").ready()
+    sign(world, up, first_version())
+    monkeypatch.setattr(hooks, "WAKE_START_GRACE", 30.0)
+    for trial in range(10):
+        session = f"2222222{trial}-aaaa-bbbb-cccc-333333333333"
+        sent = json.dumps(data(world, event="SessionStart", session=session, source="startup"))
+        got = {}
+        waiter = threading.Thread(target=lambda: got.update(w=hooks.wait_for(world.laptop, "tell", MAYA, json.loads(sent), timeout=2.0)))
+        waiter.start()
+        time.sleep(0.05 * (trial % 3))
+        told = hooks.run_hook(world.laptop, "tell", MAYA, sent)
+        waiter.join(30)
+        assert told and "version-laptop-v1" in told["hookSpecificOutput"]["additionalContext"], trial
+        assert got["w"] is None, (trial, got["w"])
+        assert "version-laptop-v1" in heard_versions(world, session)  # told once, by the start hook
+
+
+def test_a_session_start_hook_that_never_runs_is_waited_for_only_a_while(world, ups, monkeypatch):
+    up = ups(world.laptop, world.shared, "laptop", every="30").ready()
+    sign(world, up, first_version())
+    monkeypatch.setattr(hooks, "WAKE_START_GRACE", 0.6)
+    assert "version-laptop-v1" in wait(world, timeout=10, event="SessionStart")
+
+
+def test_a_failed_look_is_not_counted_as_seen(world, ups, monkeypatch):
+    up, _ = started(world, ups)
+    sign(world, up, second())
+    real = hooks.client.call
+    seen_ops = []
+
+    def flaky(copy_dir, request, timeout=2.0):
+        if request.get("op") == "unheard" and not seen_ops:  # the first look at the version gets no answer
+            seen_ops.append(request["op"])
+            raise hooks.GatekeeperDown("down")
+        return real(copy_dir, request, timeout=timeout)
+    monkeypatch.setattr(hooks.client, "call", flaky)
+    text = wait(world, timeout=10)
+    assert seen_ops == ["unheard"], "the failing look did not happen"
+    assert text and "Volunteers sign up by text message" in text  # the same change is looked at again
+    assert V2 in heard_versions(world)
+
+
+def test_the_session_end_marks_the_state_and_the_waiter_gives_up_its_place(world, ups):
+    started(world, ups)
+    got = []
+    t = threading.Thread(target=lambda: got.append(wait(world, timeout=60)))
+    t.start()
+    time.sleep(1.0)
+    with hooks.State(folder_of(world), SESSION) as st:
+        assert st.data["waiter"]["pid"] == os.getpid() and "ended_at" not in st.data
+    t0 = time.monotonic()
+    hook(world, "SessionEnd")
+    with hooks.State(folder_of(world), SESSION) as st:
+        assert st.data["ended_at"] > 0
+    t.join(30)
+    assert got == [None] and time.monotonic() - t0 < 10  # long before its own limit
+    with hooks.State(folder_of(world), SESSION) as st:
+        assert "waiter" not in st.data
+    # a session that is resumed (the same id, a later start) gets a fresh waiter: the old end mark does not end it
+    assert wait(world, timeout=1.5, event="SessionStart") is None
+    with hooks.State(folder_of(world), SESSION) as st:
+        assert "waiter" not in st.data  # it ran its whole time and left
+
+
+def test_a_waiter_whose_parent_is_gone_or_changed_ends(world, ups, monkeypatch):
+    started(world, ups)
+    real = os.getppid()
+    calls = []
+
+    def ppid():
+        calls.append(1)
+        return real if len(calls) <= 2 else 1  # the program that started it has gone
+    monkeypatch.setattr(hooks.os, "getppid", ppid)
+    t0 = time.monotonic()
+    assert wait(world, timeout=60) is None and time.monotonic() - t0 < 10
+    with hooks.State(folder_of(world), SESSION) as st:
+        assert "waiter" not in st.data
+
+
+def test_the_switch_is_read_at_each_look(world, ups, monkeypatch):
+    up, _ = started(world, ups)
+    got = []
+    t = threading.Thread(target=lambda: got.append(wait(world, timeout=60)))
+    t.start()
+    time.sleep(0.8)
+    monkeypatch.delenv("RELATE_SWITCHES_ON")  # switched off while it waits
+    t0 = time.monotonic()
+    t.join(30)
+    assert got == [None] and time.monotonic() - t0 < 10
+    sign(world, up, second())
+    assert V2 not in heard_versions(world)
+
+
+def test_in_stop_mode_a_stopped_helper_is_woken_without_being_told_to_write_a_line(world, ups):
+    from test_hooks import stopped_helper
+    stopped_helper(world, ups, "stop")
+    hook(world, "Stop", "stop")
+    text = wait(world, mode="stop")
+    assert "Volunteers sign up by text message" in text
+    assert text.endswith(hooks.WAKE_QUIET) and "say-back" not in text
+
+
+# ---- an older checkout, argument errors: only the waiter's own decision exits 2 ---------------
+
+def kit_for(tmp_path, source_files):
+    """A git clone with the launcher and a kit file that points at a source folder holding `source_files`."""
+    from gatekeeper.launcher import LAUNCHER
+    clone = tmp_path / "clone"
+    clone.mkdir()
+    subprocess.run(["git", "init", "-q", str(clone)], check=True)
+    (clone / ".relate-hook").write_text(LAUNCHER)
+    (clone / ".relate-hook").chmod(0o755)
+    src = tmp_path / "src"
+    (src / "gatekeeper").mkdir(parents=True)
+    for name, text in source_files.items():
+        (src / "gatekeeper" / name).write_text(text)
+    kit = (f"RELATE_PY='{sys.executable}'\nRELATE_SRC='{src}'\nRELATE_PROGRAM=''\nRELATE_COPY='{tmp_path / 'copy'}'\n"
+           "RELATE_MODE='tell'\nRELATE_PERSON='Maya'\n")
+    (clone / ".git" / "relate-kit.env").write_text(kit)
+    return clone
+
+
+OLD_HOOKS = """import argparse, sys
+p = argparse.ArgumentParser()
+sub = p.add_subparsers(dest="cmd", required=True)
+sub.add_parser("run")
+p.parse_args()
+"""
+
+
+def test_the_launcher_pointed_at_a_kit_without_wait_exits_0_never_2(tmp_path):
+    clone = kit_for(tmp_path, {"__init__.py": "", "hooks.py": OLD_HOOKS})
+    bare = subprocess.run([sys.executable, "-m", "gatekeeper.hooks", "wait"], capture_output=True, text=True, cwd=tmp_path,
+                          env={**os.environ, "PYTHONPATH": str(tmp_path / "src")})
+    assert bare.returncode == 2  # what argparse of an older checkout does with it: Claude Code would read it as "wake"
+    done = subprocess.run([str(clone / ".relate-hook"), "claude-code", "wait"], input=json.dumps(
+        {"session_id": SESSION, "hook_event_name": "Stop", "cwd": str(clone)}), capture_output=True, text=True, cwd=clone)
+    assert done.returncode == 0 and done.stdout == ""
+
+
+def test_the_launcher_runs_the_waiter_of_a_kit_that_has_wait(tmp_path):
+    src = str(Path(hooks.__file__).resolve().parents[1])
+    clone = kit_for(tmp_path, {"__init__.py": ""})
+    kit = (clone / ".git" / "relate-kit.env")
+    kit.write_text(kit.read_text().replace(f"RELATE_SRC='{tmp_path / 'src'}'", f"RELATE_SRC='{src}'"))
+    done = subprocess.run([str(clone / ".relate-hook"), "claude-code", "wait"], input=json.dumps(
+        {"session_id": SESSION, "hook_event_name": "Stop", "cwd": str(clone)}), capture_output=True, text=True, cwd=clone, timeout=60)
+    assert done.returncode == 0  # the `wake` switch is off: it ends at once, quietly
+    assert done.stderr == ""
+
+
+@pytest.mark.parametrize("line", [["wait"], ["wait", "--mode", "nonsense", "--copy", "x"], ["wait", "--bogus"],
+                                  ["wait", "--copy", "x", "--mode", "tell", "--program", "codex"]])
+def test_the_waiters_own_argument_errors_exit_0(line, monkeypatch, capsys):
+    monkeypatch.setattr(sys, "stdin", io.StringIO("{}"))
+    assert hooks.main(line) == 0
+    assert capsys.readouterr().out == ""
+
+
+def test_any_unexpected_error_of_the_waiter_exits_0(monkeypatch, capsys):
+    monkeypatch.setattr(hooks, "wait_for", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom")))
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps({"session_id": "x", "hook_event_name": "Stop"})))
+    assert hooks.main(["wait", "--copy", "c", "--mode", "tell"]) == 0

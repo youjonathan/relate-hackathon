@@ -129,3 +129,52 @@ def test_codex_not_asked_when_it_has_written_its_line(world, ups):
     top, _ = project(world)
     hooks.say_back(world.laptop, V1, "my own reading", top, CS)
     assert chook(world, "Stop", extra={"stop_hook_active": False}, env=ON)[0] is None
+
+
+def test_only_the_json_true_counts_as_on(monkeypatch, tmp_path):
+    monkeypatch.delenv(switches.ENV, raising=False)
+    file = tmp_path / "switches.json"
+    monkeypatch.setattr(switches, "FILE", file)
+    for text, wanted in (('{"wake": "false", "sayback_ask": 1}', False), ('{"wake": "true", "sayback_ask": "yes"}', False),
+                         ('{"wake": true, "sayback_ask": false}', True), ('{"wake": [true], "sayback_ask": null}', False),
+                         ("[true]", False), ("not json", False)):
+        file.write_text(text)
+        assert switches.is_on("wake") is wanted and switches.is_on("sayback_ask") is False, text
+
+
+def test_thirty_heard_versions_are_asked_in_one_block_and_each_only_once(world, ups):
+    started(world, ups)
+    names = [f"version-laptop-h{n:02d}" for n in range(30)]
+    with hooks.State(folder_of(world), SESSION) as st:
+        st.agent("main")["told"] = ["version-laptop-v1", *names]
+    out = stop(world)
+    assert out["decision"] == "block"
+    reason = out["reason"]
+    assert reason.count("say-back") == 1 and "VERSION_ID" in reason
+    assert all(f"- {n}\n" in reason + "\n" for n in [*names, "version-laptop-v1"])  # every one is named
+    with hooks.State(folder_of(world), SESSION) as st:
+        assert sorted(st.agent("main")["asked"]) == sorted([*names, "version-laptop-v1"])  # exactly those asked
+    assert stop(world) is None  # one block, never again
+
+
+def test_a_long_list_marks_asked_only_the_versions_it_named(world, ups, monkeypatch):
+    started(world, ups)
+    monkeypatch.setattr(hooks, "CONTEXT_MAX", 700)
+    names = [f"version-laptop-h{n:02d}" for n in range(30)]
+    with hooks.State(folder_of(world), SESSION) as st:
+        st.agent("main")["told"] = names
+    run = hooks.Run(world.laptop, "tell", "Maya", {"session_id": SESSION, "cwd": str(folder_of(world)), "hook_event_name": "Stop"})
+    with hooks.State(folder_of(world), SESSION) as st:
+        run.st = st
+        monkeypatch.setenv(switches.ENV, "sayback_ask")
+        reason = run.ask_text()
+        named = [n for n in names if f"- {n}\n" in reason + "\n"]
+        assert 0 < len(named) < 30 and sorted(st.agent("main")["asked"]) == sorted(named)
+
+
+def test_in_stop_mode_a_stopped_helper_is_not_asked(world, ups):
+    from test_hooks import stopped_helper
+    stopped_helper(world, ups, "stop")
+    assert stop(world, mode="stop") is None
+    with hooks.State(folder_of(world), SESSION) as st:
+        assert not st.agent("main").get("asked")  # nothing was marked asked
