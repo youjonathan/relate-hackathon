@@ -29,24 +29,25 @@ from .eventstate import EventStateError
 from . import switches as switch_file
 from .schema import ITEM_ID
 from .pagedata import NotFound, PageData, PageDataError
+from .talknextwrites import TalkNextWrites
 from .talkwrites import TalkWrites
 
 DEFAULT_PORT = 8770
 MAX_BODY = 1_000_000  # bytes; the most a write request may carry (a record line is at most this)
 ADDRESSES = ["/api/copies", "/api/changes", "/api/changes/<id>", "/api/helpers", "/api/graph",
              "/api/assistant", "/api/suggestions", "/api/suggestions/<id>", "/api/passkey", "/api/demo", "/api/event",
-             "/api/event/suggest/<id>", "/api/research", "/api/queue", "/api/decided", "/api/switches", "/api/talk", "/api/talk/<id>",
+             "/api/event/suggest/<id>", "/api/research", "/api/queue", "/api/decided", "/api/switches", "/api/talk", "/api/talk/next", "/api/talk/<id>",
              "/api/questions"]
 WRITE_ADDRESSES = ["/api/drafts", "/api/drafts/<id>", "/api/drafts/<id>/preview",
                    "/api/drafts/<id>/challenge", "/api/drafts/<id>/sign", "/api/admission",
                    "/api/suggestions", "/api/demo/drafts", "/api/demo/runs", "/api/event/suggest",
-                   "/api/event/drafts", "/api/answers/drafts", "/api/judgments/drafts", "/api/overturns/drafts", "/api/research/crew", "/api/research/crew/stop", "/api/research/share", "/api/queue/seen", "/api/talk", "/api/talk/<id>/handout",
+                   "/api/event/drafts", "/api/answers/drafts", "/api/judgments/drafts", "/api/overturns/drafts", "/api/research/crew", "/api/research/crew/stop", "/api/research/share", "/api/queue/seen", "/api/talk", "/api/talk/<id>/handout", "/api/talk/next/dismiss",
                    "/api/questions/drafts", "/api/questions/<id>/build"]
 APP_DIR = Path(__file__).resolve().parent / "app"
 SWITCHES_FILE = switch_file.FILE   # the one place a screen is switched on (docs/app-screens.md)
 SWITCHES_ENV = switch_file.ENV          # comma-separated names switched on for this run, over the file
 SCREENS = ("graph", "product", "change", "helpers", "new", "notes", "demo", "event", "research", "talk", "question")
-FRAME_FILES = {"queue.js": "text/javascript", "queue.css": "text/css"}   # the queue panel (docs/app-screens.md)
+FRAME_FILES = {"queue.js": "text/javascript", "queue.css": "text/css", "talk-next.js": "text/javascript", "talk-next.css": "text/css"}   # the queue panel (docs/app-screens.md)
 SKY_FILES = {"sky.js": "text/javascript", "sky.css": "text/css"}   # the night sky behind the app (docs/app-screens.md)
 APP_FILES = {"index.html": "text/html", "look.css": "text/css",
              "app.js": "text/javascript", "bloom.js": "text/javascript", **FRAME_FILES, **SKY_FILES,
@@ -178,6 +179,8 @@ class Handler(BaseHTTPRequestHandler):
         parts = path.split("/")
         if len(parts) == 5 and parts[:3] == ["", "api", "talk"] and parts[4] == "handout" and talk_on():
             return ("talk_handout", parts[3])
+        if path == "/api/talk/next/dismiss" and talk_on():
+            return ("talk_next_dismiss", None)
         if path == "/api/questions/drafts":
             return ("question_draft", None)
         if len(parts) == 5 and parts[:3] == ["", "api", "questions"] and parts[4] == "build":
@@ -261,6 +264,7 @@ class Handler(BaseHTTPRequestHandler):
                  "queue_seen": lambda: self.server.queue.seen(body),
                  "talk_ask": lambda: self.server.talk.ask(body),
                  "talk_handout": lambda: self.server.talk.hand_over(draft_id, body),
+                 "talk_next_dismiss": lambda: self.server.talk_next.dismiss(body),
                  "question_draft": lambda: self._question_draft(w, body),
                  "question_build": lambda: self._question_build(w, draft_id, body),
                  "preview": lambda: w.preview(draft_id), "challenge": lambda: w.challenge(draft_id),
@@ -308,6 +312,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, switches())
             elif path == "/api/talk" and talk_on():
                 self._answer(self.server.talk.list_turns)
+            elif path == "/api/talk/next" and talk_on():
+                self._answer(self.server.talk_next.get)
             elif path.startswith("/api/talk/") and talk_on():
                 self._answer(lambda: self.server.talk.get_turn(path[len("/api/talk/"):]))
             elif path == "/api/questions":
@@ -365,6 +371,7 @@ def make_server(copy_dir, port: int = DEFAULT_PORT, person: str | None = None,
     server.crew = CrewWrites(copy_dir, person, project)
     server.queue = queuestate.QueueWrites(copy_dir, person, data.queue)
     server.talk = TalkWrites(copy_dir, person, data, server.writes)
+    server.talk_next = TalkNextWrites(copy_dir, person, data)
     server.person = person
     return server
 

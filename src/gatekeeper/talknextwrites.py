@@ -1,0 +1,161 @@
+"""The talk box's "one thing at a time" on the page (docs/talk.md): `GET /api/talk/next` and
+`POST /api/talk/next/dismiss`, served only while the switch `talk` is on (pageserver.py answers them like an unknown
+address otherwise).
+
+A read answers from `talknext.next_thing` and, for an open question with at least two options, from its suggestion.
+The suggestion is one call to Claude on this laptop's own `ANTHROPIC_API_KEY`, started in the background by the read
+that needs it (the facts are read in the request, so the thread never touches the page's read-only connection), and
+only one runs at a time. A ready suggestion is kept in `DIR/talk/next/suggestions/<key>.json`, one for each question,
+its options and the notes it saw, so the same evidence never asks twice. A failed call is remembered here for a minute
+and then asked again. The person's shown and dismissed items are in `DIR/talk/next/<person>.json`. Nothing here
+picks, confirms or records anything in the graph.
+"""
+
+import json
+import os
+import re
+import secrets
+import threading
+import time
+from pathlib import Path
+
+from . import assistant, talknext
+from .appwrites import WriteError
+from .pagedata import PageDataError
+
+RETRY_AFTER = 60.0        # seconds a failed call is left alone before a read asks again
+KEY_RE = re.compile(r"[0-9a-f]{32}")
+FAILED = "All-Nighter could not answer. Try again in a minute."
+
+
+def _now() -> str:
+    from datetime import datetime, timezone
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+class TalkNextWrites:
+    def __init__(self, copy_dir, person: str | None, data):
+        self.root = Path(copy_dir)
+        self.person = person
+        self.data = data
+        self._lock = threading.Lock()
+        self._running: str | None = None   # the cache key of the one call being made in this process
+        self._failed: dict[str, tuple[float, str]] = {}   # cache key -> (when, the plain reason)
+
+    # ---- the kept suggestions -----------------------------------------------------------------
+
+    def _cache_path(self, key: str) -> Path:
+        return self.root.joinpath(*talknext.STATE_DIR, talknext.CACHE_DIR, f"{key}.json")
+
+    def _cached(self, key: str):
+        try:
+            found = json.loads(self._cache_path(key).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        return found if isinstance(found, dict) and found.get("key") == key else None
+
+    def _keep(self, key: str, saved: dict) -> None:
+        folder = self._cache_path(key).parent
+        folder.mkdir(parents=True, exist_ok=True)
+        tmp = folder / f".{key}.{secrets.token_hex(4)}.tmp"
+        try:
+            tmp.write_text(json.dumps({**saved, "key": key}, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+            os.replace(tmp, self._cache_path(key))
+        except OSError:
+            tmp.unlink(missing_ok=True)
+            raise
+
+    # ---- the suggestion's state ---------------------------------------------------------------
+
+    def suggestion(self, question: dict | None) -> dict:
+        """`{"state": "none"|"working"|"ready"|"failed", ...}` for the open question shown, starting the one
+        background call when it is needed and nothing is running."""
+        if not talknext.suggestible(question) or not assistant._key():
+            return {"state": "none"}
+        facts = talknext.suggestion_facts(question)
+        option_ids = [o["id"] for o in question["options"]]
+        key = talknext.cache_key(question)
+        kept = self._cached(key)
+        if kept is not None:
+            try:
+                return talknext.shown_suggestion(talknext.validate(
+                    {"option": kept.get("option"), "because": kept.get("because")}, facts, option_ids), question, facts)
+            except talknext.TalkNextError:
+                pass   # a kept file that no longer passes the checks is asked for again
+        with self._lock:
+            if self._running == key:
+                return {"state": "working"}
+            failed = self._failed.get(key)
+            if failed and time.monotonic() - failed[0] < RETRY_AFTER:
+                return {"state": "failed", "reason": failed[1]}
+            if self._running is not None:
+                return {"state": "working"}   # one call at a time: this one starts when that one is done
+            self._running = key
+            self._failed.pop(key, None)
+        threading.Thread(target=self._call, args=(key, facts, option_ids), daemon=True).start()
+        return {"state": "working"}
+
+    def _call(self, key: str, facts: list, option_ids: list) -> None:
+        """The background work: ask, check, keep."""
+        try:
+            try:
+                checked = talknext.validate(talknext.ask(facts, option_ids), facts, option_ids)
+                secret = assistant._key()
+                if secret and secret in json.dumps(checked):
+                    raise talknext.TalkNextError(FAILED)
+                self._keep(key, checked)
+            except talknext.TalkNextError as e:
+                with self._lock:
+                    self._failed[key] = (time.monotonic(), str(e))
+            except Exception as e:  # never leave the call "working"; the message may not be safe
+                print(f"talk next suggestion failed: {type(e).__name__}", flush=True)
+                with self._lock:
+                    self._failed[key] = (time.monotonic(), FAILED)
+        finally:
+            with self._lock:
+                self._running = None
+
+    # ---- the routes ---------------------------------------------------------------------------
+
+    def get(self) -> tuple[int, dict]:
+        """`GET /api/talk/next`: `{"ok", "item", "more", "happened", "for", "suggestion"}`."""
+        state = talknext.read_state(self.root, self.person)
+        try:
+            found = talknext.next_thing(self.data, self.person, state)
+        except PageDataError as e:
+            raise WriteError(503, f"the read-only server could not answer: {e}") from None
+        item, question = found["item"], found["question"]
+        if self.person is not None and item is not None and item["key"] not in state["shown"]:
+            state["shown"][item["key"]] = _now()
+            try:
+                talknext.write_state(self.root, self.person, state)
+            except OSError:
+                pass   # what was shown is only a note for later; the read still answers
+        return 200, {"ok": True, "item": item, "more": found["more"], "happened": found["happened"],
+                     "for": found["for"], "suggestion": self.suggestion(question)}
+
+    def dismiss(self, body: dict) -> tuple[int, dict]:
+        """`POST /api/talk/next/dismiss {"item": id}`: this person is not shown that item again (a question stays
+        dismissed when new notes land). Answers 200 with the same answer as the read."""
+        if self.person is None:
+            raise WriteError(503, "this page server was started without --person, so it dismisses for nobody")
+        unknown = sorted(set(body) - {"item"})
+        if unknown:
+            raise WriteError(400, f"unknown field {unknown[0]!r}; the field is item")
+        item = body.get("item")
+        if not isinstance(item, str) or not item or len(item) > talknext.KEY_MAX:
+            raise WriteError(400, "give item, as an item's id")
+        state = talknext.read_state(self.root, self.person)
+        try:
+            found = talknext.next_thing(self.data, self.person, state)
+        except PageDataError as e:
+            raise WriteError(503, f"the read-only server could not answer: {e}") from None
+        key = next((i["key"] for i in found["items"] if i["id"] == item), None)
+        if key is None:
+            raise WriteError(404, "that item is not waiting (it was answered or left already)")
+        state["dismissed"][key] = _now()
+        try:
+            talknext.write_state(self.root, self.person, state)
+        except OSError as e:
+            raise WriteError(500, f"the dismissal could not be kept ({e.strerror or e})") from None
+        return self.get()

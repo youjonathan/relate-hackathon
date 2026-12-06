@@ -221,7 +221,7 @@
     var list = turns(), h = '';
     list.forEach(function (t) { h += turnHtml(t); });
     if (!list.length) h = '<div class="note tk-none">Nobody has asked anything yet.</div>';
-    return '<div class="tk-row"><div class="tk-wrap"><div class="tk-col"><div class="tk-name">Talk' + (name ? ' to ' + esc(name) : '') + '</div>' +
+    return '<div class="tk-row"><div class="tk-wrap"><div class="tk-col"><div id="tn-slot"></div><div class="tk-name">Talk' + (name ? ' to ' + esc(name) : '') + '</div>' +
       '<div class="tk-quiet t2">' + esc(hasPlan() ? QUIET : QUIET_FIRST) + '</div>' +
       '<div class="tk-conv">' + h + '</div>' + boxHtml() + '</div></div><aside class="tk-side">' + sideHtml() + '</aside></div>';
   }
@@ -411,6 +411,7 @@
       var typing = !!(a && a.getAttribute && a.getAttribute('data-tk-f')), s0, s1;
       if (typing) { s0 = a.selectionStart; s1 = a.selectionEnd; }
       U.setHtml(el, out);
+      if (App.talkNext) App.talkNext(el.querySelector('#tn-slot'));   // "one thing at a time" (talk-next.js) at the top
       SCROLLERS.forEach(function (sel, i) {   // a redraw keeps each column where it was
         var b = el.querySelector ? el.querySelector(sel) : null;
         if (b && kept[i]) b.scrollTop = kept[i];
