@@ -176,7 +176,8 @@ def test_the_newer_team_file_only_adds_to_the_one_before_the_judgment():
         ("SUPERSEDES", "Judgment", "Judgment"), ("RECORDED_BY", "Judgment", "Person"),
         ("TAGS", "LineKinds", "Event"), ("JUDGES", "Judgment", "ScoringLine"),
         ("WEIGHED", "Judgment", "ResearchNote"), ("ANSWERS", "Judgment", "Card"),
-        ("RECORDED_BY", "Overturn", "Person"), ("OVERTURNS", "Overturn", "SaidBack")}
+        ("RECORDED_BY", "Overturn", "Person"), ("OVERTURNS", "Overturn", "SaidBack"),
+        ("LISTED_BY", "Agent", "Person")}
     assert not {"Check", "Card"} & new.signed_kinds  # a helper's records
 
 
