@@ -291,8 +291,7 @@ def test_a_record_mode_session_is_not_woken(world, ups, fake, monkeypatch):
 def test_a_state_file_with_no_mode_is_woken_as_before(world, ups, fake, monkeypatch):
     wake_on(monkeypatch)
     up = begun(world, ups)
-    edit_state(world, lambda d: d.pop("mode"))
-    edit_state(world, lambda d: d.pop("moment"))
+    edit_state(world, lambda d: (d.pop("mode"), d.pop("moment"), d.pop("wake_hooks")))  # the state of an older hook: no moment, no version mark
     wake_on(monkeypatch)
     sign(world, up, second())
     calls_after(fake, 1, "a call after the unknown-moment wait")
@@ -367,7 +366,7 @@ def test_a_stop_that_goes_on_is_mid_turn(world, ups, fake, monkeypatch):
 def test_a_session_with_no_recorded_moment_is_woken_only_ten_seconds_after_the_record(world, ups, fake, monkeypatch):
     wake_on(monkeypatch, UNKNOWN_WAIT=2.0)
     up = begun(world, ups)
-    edit_state(world, lambda d: d.pop("moment"))
+    edit_state(world, lambda d: (d.pop("moment"), d.pop("wake_hooks")))  # the state of an older hook: no moment, no version mark
     t0 = time.monotonic()
     sign(world, up, second())
     time.sleep(1.0)
@@ -381,7 +380,7 @@ def test_a_session_with_no_recorded_moment_is_woken_only_ten_seconds_after_the_r
 def test_a_record_heard_before_the_queue_call_is_not_queued(world, ups, fake, monkeypatch):
     wake_on(monkeypatch, UNKNOWN_WAIT=2.5)
     up = begun(world, ups)
-    edit_state(world, lambda d: d.pop("moment"))
+    edit_state(world, lambda d: (d.pop("moment"), d.pop("wake_hooks")))  # the state of an older hook: no moment, no version mark
     sign(world, up, second())
     time.sleep(0.8)
     # the helper's own hook hears it (a Claude Code hook, as `hear` records the same Heard record)
@@ -516,6 +515,38 @@ def test_with_the_switch_off_codex_is_never_looked_up(world, ups, monkeypatch):
         assert ao._waker is None
     finally:
         gk.close()
+
+
+def test_a_run_switched_on_for_up_alone_reaches_the_codex_hooks_and_a_record_mode_helper_is_never_queued(world, ups, fake, monkeypatch):
+    wake_on(monkeypatch)
+    up = start(world, ups)  # `up` has RELATE_SWITCHES_ON=wake; the hooks Codex runs do not (their own environment)
+    monkeypatch.delitem(ENV, "RELATE_SWITCHES_ON")
+    assert json.loads((world.laptop / "switches-on.json").read_text()) == {"on": ["wake"]}
+    sign(world, up, first())
+    out, code, err = chook(world, "SessionStart", "record", CS, extra={"source": "startup"})
+    assert code == 0, err
+    state = json.loads(state_file(world).read_text())
+    assert state["mode"] == "record" and state["moment"]["event"] == "SessionStart" and state["wake_hooks"] == hooks.WAKE_HOOKS
+    sign(world, up, second())
+    quiet(up)
+    quiet(up)
+    assert fake.all() == []  # a record-mode helper is never queued a message, and `up` did not take it for an older hook
+    up.stop()
+
+
+def test_a_session_whose_hooks_ran_with_the_switch_off_is_left_alone_but_an_older_hook_is_woken(world, ups, fake, monkeypatch):
+    wake_on(monkeypatch, UNKNOWN_WAIT=1.0)
+    up = begun(world, ups)
+    edit_state(world, lambda d: (d.pop("mode"), d.pop("moment")))  # these hooks ran, and left no marks (the switch was off for them)
+    sign(world, up, second())
+    quiet(up)
+    time.sleep(1.5)
+    quiet(up)
+    assert fake.all() == []
+    edit_state(world, lambda d: d.pop("wake_hooks"))  # no version mark: an older hook that writes no marks at all
+    quiet(up)
+    calls_after(fake, 1, "a call for the older hook after the unknown-moment wait")
+    up.stop()
 
 
 # ---- an overturn wakes an idle session -----------------------------------------------------

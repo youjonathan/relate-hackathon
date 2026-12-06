@@ -20,13 +20,16 @@ from gatekeeper import codexwake, hooks
 from test_always_on import ENV, ups  # noqa: F401  (the `ups` fixture)
 from test_changes import MAYA, second
 from test_hooks import SESSION, context, folder_of, heard_versions, hook, rows, sign, started, world  # noqa: F401
-from test_wake_hooks import V2, data, run_main, wait
+from test_wake_hooks import V2, data, run_main, switched_off, wait
 
 LATER = "Kept the reminders by text and added the calendar link as well"
 
 
 @pytest.fixture(autouse=True)
-def _env(monkeypatch):
+def _env(monkeypatch, tmp_path):
+    kit = tmp_path / "waiter-kit.env"  # the waiter re-reads its mode in the kit file the launcher names; with none it ends
+    kit.write_text("RELATE_MODE='tell'\n", encoding="utf-8")
+    monkeypatch.setenv(hooks.KIT_ENV, str(kit))
     monkeypatch.delenv("CLAUDE_PROJECT_DIR", raising=False)
     monkeypatch.delenv("CLAUDE_CODE_SESSION_ATTENDED", raising=False)
     monkeypatch.setenv("RELATE_SWITCHES_ON", "wake")
@@ -43,7 +46,8 @@ def state_of(world, session=SESSION):
 # ---- fix 1: one ending, and a command to record the line, for an overturn-only wake ---------------
 
 @pytest.mark.parametrize("kind", ["decided", "saidback"])
-def test_an_overturn_only_wake_asks_for_one_line_and_the_command_records_it(world, ups, kind):
+def test_an_overturn_only_wake_asks_for_one_line_and_the_command_records_it(world, ups, kind, monkeypatch):
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "wake,decided")  # the command line shows with the `decided` switch on
     up = ot.with_task(world, ups)
     target = ot.decide(world) if kind == "decided" else ot.say_back(world)
     ot.step(world, name="warm.py")
@@ -259,7 +263,8 @@ def test_a_running_waiter_ends_when_the_kit_file_names_another_mode(world, ups, 
     assert "waiter" not in state_of(world)
 
 
-def test_a_running_waiter_ends_when_the_local_entry_is_installed_in_another_mode(world, ups):
+def test_a_running_waiter_ends_when_the_local_entry_is_installed_in_another_mode(world, ups, monkeypatch):
+    monkeypatch.delenv(hooks.KIT_ENV)  # no kit file: the folder's own waiting entry is the one in force
     started(world, ups)
     hooks.install_one(folder_of(world), world.laptop, MAYA, "tell")
     got = []
@@ -414,3 +419,209 @@ def test_the_stale_kinds_fix_the_wake_reads_the_kinds_in_force_not_the_ones_up_s
         assert got[0] is newer and got[0] is not old
     finally:
         gk.close()
+
+
+# ---- round 4: the switches off change nothing, one reader, hooks that outlive nothing ---------------------
+
+MAIN_EVENTS = {"SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse"}  # what main installs for Claude Code
+
+
+def installed_events(path) -> dict:
+    """{event: [handler commands that are waiting entries?]} of one settings file: the events and how many waiting entries each holds."""
+    found = json.loads(Path(path).read_text())["hooks"]
+    return {e: sum(1 for g in groups for h in g["hooks"] if hooks.is_wait(h) or h["command"].endswith(" wait")) for e, groups in found.items()}
+
+
+def test_with_the_switches_off_the_installed_events_are_main_s_and_switch_on_adds_stop_and_the_end(world, monkeypatch, tmp_path):
+    monkeypatch.delenv("RELATE_SWITCHES_ON")
+    folder = tmp_path / "work"
+    folder.mkdir()
+    subprocess.run(["git", "init", "-q", str(folder)], check=True)
+    hooks.install_one(folder, world.laptop, MAYA, "tell")
+    assert installed_events(folder / hooks.SETTINGS) == {e: 0 for e in MAIN_EVENTS}  # no `Stop`, no end, no waiting entry
+    assert hooks.uninstall_one(folder).endswith("removed 4 hook entries")
+    assert [e for e, _ in hooks.shared_groups(False)] == list(e for e in hooks.EVENTS if e in MAIN_EVENTS)
+    assert all(len(g["hooks"]) == 1 for _, g in hooks.shared_groups(False))
+    assert "Stop" in [e for e, _ in hooks.shared_groups(True)] and "SessionEnd" not in [e for e, _ in hooks.shared_groups(True)]  # Codex: main's `Stop`
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "wake")
+    hooks.install_one(folder, world.laptop, MAYA, "tell")
+    assert installed_events(folder / hooks.SETTINGS) == {"SessionStart": 1, "UserPromptSubmit": 0, "PreToolUse": 0, "PostToolUse": 0,
+                                                         "Stop": 1, "SessionEnd": 0}
+    assert "SessionEnd" in [e for e, _ in hooks.shared_groups(True)]
+
+
+def test_the_sayback_ask_alone_adds_a_stop_entry_and_no_waiter(world, monkeypatch, tmp_path):
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "sayback_ask")
+    folder = tmp_path / "work"
+    folder.mkdir()
+    subprocess.run(["git", "init", "-q", str(folder)], check=True)
+    hooks.install_one(folder, world.laptop, MAYA, "tell")
+    assert installed_events(folder / hooks.SETTINGS) == {**{e: 0 for e in MAIN_EVENTS}, "Stop": 0}
+
+
+def test_a_change_of_the_switch_puts_the_entries_in_and_takes_them_out_through_the_shared_install(world, monkeypatch, tmp_path):
+    monkeypatch.delenv("RELATE_SWITCHES_ON")
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True)
+    shared = repo / hooks.SHARED_SETTINGS
+    hooks.install_shared(repo, world.laptop, MAYA, "tell", False)
+    off = shared.read_text()
+    assert set(json.loads(off)["hooks"]) == MAIN_EVENTS and "wait" not in off
+    assert hooks.shared_current(repo, hooks.SHARED_SETTINGS, False, world.laptop)
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "wake")
+    assert not hooks.shared_current(repo, hooks.SHARED_SETTINGS, False, world.laptop)  # `start` and `join` see the files are not this run's
+    hooks.install_shared(repo, world.laptop, MAYA, "tell", False)  # what `start` runs
+    assert installed_events(shared) == {"SessionStart": 1, "UserPromptSubmit": 0, "PreToolUse": 0, "PostToolUse": 0, "Stop": 1, "SessionEnd": 0}
+    assert hooks.shared_current(repo, hooks.SHARED_SETTINGS, False, world.laptop)
+    monkeypatch.delenv("RELATE_SWITCHES_ON")
+    hooks.install_shared(repo, world.laptop, MAYA, "tell", False)
+    assert shared.read_text() == off  # taken out again: the bytes are what they were
+
+
+# ---- round 4: one place for the switch ----------------------------------------------------------------------
+
+def test_the_one_reader_reads_the_file_the_environment_and_the_copys_run_file(world, monkeypatch, tmp_path):
+    from gatekeeper import switches
+    monkeypatch.delenv("RELATE_SWITCHES_ON")
+    assert switches.is_on("wake", world.laptop) is False and switches.is_on("research") is True  # the file's own line
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "wake")
+    assert switches.write_run(world.laptop) is True
+    monkeypatch.delenv("RELATE_SWITCHES_ON")
+    assert switches.is_on("wake", world.laptop) is True and switches.is_on("wake") is False  # a hook that knows the copy reads the run's names
+    (world.laptop / switches.RUN_FILE).write_text('{"on": "wake"}')  # not what `write_run` writes: nothing on
+    assert switches.is_on("wake", world.laptop) is False
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "")
+    assert switches.write_run(world.laptop) is False and not (world.laptop / switches.RUN_FILE).exists()  # none given: an older file goes
+
+
+def test_a_run_switched_on_for_up_alone_writes_the_marks_every_hook_reads(world, ups, monkeypatch):
+    from gatekeeper import switches
+    up, _ = started(world, ups)  # `up` has RELATE_SWITCHES_ON=wake in its environment (this file's fixture)
+    assert json.loads((world.laptop / switches.RUN_FILE).read_text()) == {"on": ["wake"]}
+    monkeypatch.delenv("RELATE_SWITCHES_ON")  # the hooks run in their program's own environment: no switch there
+    sign(world, up, second())
+    hook(world, "UserPromptSubmit", extra={"prompt": "go"}, env={"RELATE_SWITCHES_ON": ""})
+    state = state_of(world)
+    assert state["busy"] and state["wake_hooks"] == hooks.WAKE_HOOKS  # the Claude Code half marks the session busy
+    up.stop()
+    assert not (world.laptop / switches.RUN_FILE).exists()  # the run is over
+
+
+def test_an_up_with_no_switch_leaves_no_run_file_and_the_hooks_write_no_marks(world, ups, monkeypatch):
+    from gatekeeper import switches
+    monkeypatch.delenv("RELATE_SWITCHES_ON")
+    monkeypatch.delitem(ENV, "RELATE_SWITCHES_ON")
+    up, _ = started(world, ups)
+    assert not (world.laptop / switches.RUN_FILE).exists()
+    hook(world, "UserPromptSubmit", extra={"prompt": "go"})
+    state = state_of(world)
+    assert "busy" not in state and state["wake_hooks"] == hooks.WAKE_HOOKS  # only the version mark, which no one sees
+    up.stop()
+
+
+# ---- round 4: a damaged wake.json ---------------------------------------------------------------------
+
+@pytest.mark.parametrize("text", ['{"woken": null}', '{"woken": []}', '{"woken": {"a|b": 3}}', '[]', 'null', '{"woken": ', '{}x', ""])
+def test_a_damaged_wake_file_reads_as_empty_and_says_so_once(world, text, capsys):
+    (world.laptop / codexwake.FILE).write_text(text)
+    waker = codexwake.Waker(world.laptop)
+    assert waker.woken == {}
+    if text:  # an empty file is a file with no `woken` key too: damaged
+        pass
+    err = capsys.readouterr().err
+    assert err.count("warning: wake:") == 1 and "wake.json" in err and "read as empty" in err
+    assert waker.last_error and waker.info()["woken"] == 0
+
+
+def test_a_damaged_wake_file_does_not_stop_the_wake_thread_or_the_state_file(world, ups, monkeypatch):
+    (world.laptop / codexwake.FILE).write_text('{"woken": null}')
+    up, _ = started(world, ups)
+    sign(world, up, second())
+    up.call({"op": "sync"})
+    status = up.call({"op": "status"})["status"]
+    assert status["wake"]["on"] is True and status["wake"]["woken"] == 0 and "damaged" in status["wake"]["last_error"]
+    assert json.loads((world.laptop / "state.json").read_text())["up"] is True
+    up.stop()
+
+
+def test_a_good_wake_file_is_read_without_a_word(world, capsys):
+    (world.laptop / codexwake.FILE).write_text('{"woken": {"agent|version:v1": "2026-12-06T10:00:00Z"}}')
+    waker = codexwake.Waker(world.laptop)
+    assert waker.woken == {"agent|version:v1": "2026-12-06T10:00:00Z"} and capsys.readouterr().err == "" and waker.last_error is None
+
+
+# ---- round 4: the wake thread starts when the switch reads on ------------------------------------------------
+
+def test_the_wake_thread_does_not_start_with_the_switch_off_and_starts_when_it_reads_on(world, monkeypatch):
+    from gatekeeper.always_on import AlwaysOn
+    from gatekeeper.gatekeeper import Gatekeeper
+    monkeypatch.delenv("RELATE_SWITCHES_ON")
+    gk = Gatekeeper.open(world.laptop, lock_attempts=2)
+    ao = AlwaysOn(gk, world.shared, "laptop-helper", 30.0)
+    try:
+        ao.start()
+        assert "gatekeeper-wake" not in [t.name for t in threading.enumerate()]
+        assert [t.name for t in ao._threads] == ["gatekeeper-accept", "gatekeeper-sync"]
+        assert not (world.laptop / "switches-on.json").exists()  # nothing is written with every switch off
+        monkeypatch.setenv("RELATE_SWITCHES_ON", "wake")  # read on at the next round
+        ao.sync_round()
+        assert "gatekeeper-wake" in [t.name for t in threading.enumerate()]
+        ao.sync_round()
+        assert [t.name for t in threading.enumerate()].count("gatekeeper-wake") == 1  # once
+    finally:
+        ao.stop()
+    assert "gatekeeper-wake" not in [t.name for t in threading.enumerate()]
+
+
+# ---- round 4: a waiter whose hooks are gone ends --------------------------------------------------------------
+
+def test_a_running_waiter_ends_when_the_kit_file_is_gone(world, ups, monkeypatch, tmp_path):
+    started(world, ups)
+    kit = tmp_path / "relate-kit.env"
+    kit.write_text("RELATE_MODE='tell'\nRELATE_PERSON='Maya'\n")
+    monkeypatch.setenv(hooks.KIT_ENV, str(kit))
+    got = []
+    t = threading.Thread(target=lambda: got.append(wait(world, timeout=60)))
+    t.start()
+    time.sleep(1.0)
+    assert t.is_alive()
+    kit.unlink()  # the hooks were taken out
+    t0 = time.monotonic()
+    t.join(30)
+    assert got == [None] and time.monotonic() - t0 < 10
+    assert "waiter" not in state_of(world)
+
+
+def test_a_waiter_with_no_hooks_in_force_at_all_ends_at_its_first_look(world, ups, monkeypatch):
+    started(world, ups)
+    monkeypatch.delenv(hooks.KIT_ENV)  # no kit file named, and this folder has no waiting entry of its own
+    t0 = time.monotonic()
+    assert wait(world, timeout=60) is None and time.monotonic() - t0 < 10
+
+
+# ---- round 4: a line about an overturn needs the slip's line, and the `decided` switch -------------------------
+
+def test_a_slip_without_the_overturn_line_makes_say_back_overturn_false(world, ups):
+    from test_decided import install_slip_without
+    from test_hooks import agent_id
+    install_slip_without(world, ("link SaidBack OF Overturn",))
+    up, _ = started(world, ups)
+    answer = up.call({"op": "start", "agent": agent_id(world), "person": None, "all": False})
+    assert answer["say_back"] is True and answer["say_back_overturn"] is False
+    up.stop()
+
+
+@pytest.mark.parametrize("switches_on,line", [("wake,decided", True), ("wake", False)])
+def test_the_fourth_line_of_the_overturn_facts_shows_only_with_the_decided_switch_on(world, ups, monkeypatch, switches_on, line):
+    up = ot.with_task(world, ups)
+    target = ot.decide(world)
+    ot.step(world, name="warm.py")
+    hook(world, "Stop")
+    oid = ot.overturn(world, up, target)
+    monkeypatch.setenv("RELATE_SWITCHES_ON", switches_on)
+    text = wait(world)
+    assert "overturned a choice you logged" in text and f"say-back --copy {world.laptop} --overturn {oid}" in text if line else True
+    assert ("Your one line about it is recorded by running" in text) is line
+    assert text.endswith(hooks.WAKE_READ if line else hooks.WAKE_QUIET)  # with the line gone there is no one line to ask for
+    up.stop()

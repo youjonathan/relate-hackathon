@@ -28,7 +28,10 @@ V2 = "version-laptop-v2"
 
 
 @pytest.fixture(autouse=True)
-def _env(monkeypatch):
+def _env(monkeypatch, tmp_path):
+    kit = tmp_path / "waiter-kit.env"  # the waiter re-reads its mode in the kit file the launcher names; with none it ends
+    kit.write_text("RELATE_MODE='tell'\n", encoding="utf-8")
+    monkeypatch.setenv(hooks.KIT_ENV, str(kit))
     monkeypatch.delenv("CLAUDE_PROJECT_DIR", raising=False)
     monkeypatch.delenv("CLAUDE_CODE_SESSION_ATTENDED", raising=False)
     monkeypatch.setenv("RELATE_SWITCHES_ON", "wake")
@@ -37,11 +40,19 @@ def _env(monkeypatch):
     monkeypatch.setattr(hooks, "WAKE_START_GRACE", 0.5)
 
 
+def switched_off(world, monkeypatch):
+    """The switch off for everything: this process, and the run `up` holds (its run file in the copy folder)."""
+    monkeypatch.delenv("RELATE_SWITCHES_ON")
+    (world.laptop / "switches-on.json").unlink(missing_ok=True)
+
+
 def data(world, event="Stop", session=SESSION, **more):
     return {"session_id": session, "cwd": str(folder_of(world)), "hook_event_name": event, **more}
 
 
 def wait(world, timeout=1.5, mode="tell", **more):
+    if hooks.KIT_ENV in os.environ:
+        Path(os.environ[hooks.KIT_ENV]).write_text(f"RELATE_MODE='{mode}'\n", encoding="utf-8")
     return hooks.wait_for(world.laptop, mode, MAYA, data(world, **more), timeout=timeout)
 
 
@@ -103,7 +114,7 @@ def test_the_command_exits_2_with_the_facts_on_stderr_and_nothing_else(world, up
 def test_nothing_with_the_switch_off(world, ups, monkeypatch, capsys):
     up, _ = started(world, ups)
     sign(world, up, second())
-    monkeypatch.delenv("RELATE_SWITCHES_ON")
+    switched_off(world, monkeypatch)
     t0 = time.monotonic()
     assert wait(world, timeout=30) is None and time.monotonic() - t0 < 5  # at once, not at the limit
     assert V2 not in heard_versions(world)
@@ -181,7 +192,8 @@ def hooks_second_again(world):
                  adds=[("choice-laptop-c1", "version-laptop-w1", "c1")])
 
 
-def test_an_overturn_of_its_own_line_wakes_it_and_asks_for_one_line_with_its_command(world, ups):
+def test_an_overturn_of_its_own_line_wakes_it_and_asks_for_one_line_with_its_command(world, ups, monkeypatch):
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "wake,decided")  # the command line shows with the `decided` switch on
     up = ot.with_task(world, ups)
     target = ot.decide(world)
     ot.step(world, name="warm.py")
@@ -450,7 +462,7 @@ def test_the_switch_is_read_at_each_look(world, ups, monkeypatch):
     t = threading.Thread(target=lambda: got.append(wait(world, timeout=60)))
     t.start()
     time.sleep(0.8)
-    monkeypatch.delenv("RELATE_SWITCHES_ON")  # switched off while it waits
+    switched_off(world, monkeypatch)  # switched off while it waits
     t0 = time.monotonic()
     t.join(30)
     assert got == [None] and time.monotonic() - t0 < 10

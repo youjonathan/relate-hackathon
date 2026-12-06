@@ -465,18 +465,18 @@ def test_a_based_on_that_is_not_a_note_or_names_one_twice_is_refused_before_a_pa
 # ---- the side bar switch -----------------------------------------------------------------------
 
 def test_the_switch_file_has_research_on_and_the_page_server_serves_it_read_only(tmp_path, monkeypatch):
-    from gatekeeper import pageserver
-    assert json.loads(pageserver.SWITCHES_FILE.read_text()) == {"research": True, "queue": False, "decided": False, "wake": False, "sayback_ask": False, "built": False}
+    from gatekeeper import pageserver, switches
+    assert json.loads(switches.FILE.read_text()) == {"research": True, "queue": False, "decided": False, "wake": False, "sayback_ask": False, "built": False}
     assert "/api/switches" in pageserver.ADDRESSES
-    monkeypatch.delenv(pageserver.SWITCHES_ENV, raising=False)
+    monkeypatch.delenv(switches.ENV, raising=False)
     assert pageserver.switches() == {"research": True, "queue": False, "decided": False, "wake": False, "sayback_ask": False, "built": False}
-    monkeypatch.setenv(pageserver.SWITCHES_ENV, "queue, other,")   # names turn on without editing the file
+    monkeypatch.setenv(switches.ENV, "queue, other,")   # names turn on without editing the file
     assert pageserver.switches() == {"research": True, "queue": True, "decided": False, "wake": False, "sayback_ask": False, "built": False, "other": True}
-    monkeypatch.setattr(pageserver, "SWITCHES_FILE", tmp_path / "missing.json")   # no file: nothing on but the named
+    monkeypatch.setattr(switches, "FILE", tmp_path / "missing.json")   # no file: nothing on but the named
     assert pageserver.switches() == {"queue": True, "other": True}
-    monkeypatch.delenv(pageserver.SWITCHES_ENV)
+    monkeypatch.delenv(switches.ENV)
     (tmp_path / "bad.json").write_text("[1]")
-    monkeypatch.setattr(pageserver, "SWITCHES_FILE", tmp_path / "bad.json")
+    monkeypatch.setattr(switches, "FILE", tmp_path / "bad.json")
     assert pageserver.switches() == {}
 
 

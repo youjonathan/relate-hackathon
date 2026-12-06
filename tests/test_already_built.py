@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from gatekeeper import alreadybuilt as ab
-from gatekeeper import hooks
+from gatekeeper import hooks, switches
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -53,14 +53,14 @@ def test_the_old_team_file_upgrades_to_the_new_one_by_adding_only():
 @pytest.fixture
 def switch_file(tmp_path, monkeypatch):
     path = tmp_path / "switches.json"
-    monkeypatch.setattr(ab, "SWITCHES_FILE", path)
+    monkeypatch.setattr(switches, "FILE", path)
     monkeypatch.delenv("RELATE_SWITCHES_ON", raising=False)
     return path
 
 
 def test_the_shipped_file_has_the_switch_off():
     assert json.loads((ROOT / "src" / "gatekeeper" / "app" / "switches.json").read_text())["built"] is False
-    assert ab.SWITCHES_FILE == ROOT / "src" / "gatekeeper" / "app" / "switches.json"
+    assert switches.FILE == ROOT / "src" / "gatekeeper" / "app" / "switches.json"
 
 
 def test_off_in_the_file_and_no_env_is_off(switch_file):
