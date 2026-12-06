@@ -161,7 +161,7 @@ def _codex_hit_of(objects) -> bool:
     return False
 
 
-def _time_of(text) -> datetime | None:
+def time_of(text) -> datetime | None:
     """A UTC time text as a time; None when it is not text or cannot be read."""
     if not isinstance(text, str) or not text:
         return None
@@ -179,7 +179,7 @@ def died_end(run: RunPaths, rec: dict, now: datetime) -> datetime | None:
     seen = [beat["when"] for beat in power._read_heartbeats(run)[-1:]]
     if isinstance(rec.get("n"), int):
         for when, _line in reversed(read_stamped(run.helper(rec["n"]).stream)):
-            found = _time_of(when)
+            found = time_of(when)
             if found is not None:
                 seen.append(found)
                 break
@@ -192,11 +192,11 @@ def helper_hours(records: list[dict], now: datetime, died: RunPaths | None = Non
     helper with no end time then counts to `died_end` instead of `now`."""
     total = 0.0
     for rec in records:
-        start = _time_of(rec.get("started_at"))
+        start = time_of(rec.get("started_at"))
         if start is None:
             continue
         if rec.get("ended_at"):
-            end = _time_of(rec["ended_at"])
+            end = time_of(rec["ended_at"])
         elif died is not None:
             end = died_end(died, rec, now) or start
         else:

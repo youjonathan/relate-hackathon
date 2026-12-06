@@ -696,8 +696,9 @@ class Night:
             self.data["ref_changes"] = changes
             self.save()
 
-    def end_helper(self, record: dict, reason: str, leftovers: bool = True) -> dict:
-        """Records the end of a helper whose processes are gone: reason, cards, work in progress, merge."""
+    def end_helper(self, record: dict, reason: str, leftovers: bool = True, ended_at: str | None = None) -> dict:
+        """Records the end of a helper whose processes are gone: reason, cards, work in progress, merge.
+        `ended_at` is the time it really ended when that is known and is not now (a run that died)."""
         n = int(record["n"])
         paths = self.run.helper(n)
         part = record.get("part") or {}
@@ -705,7 +706,7 @@ class Night:
         if leftovers:
             self.stop_leftovers(record)
         record["end_reason"] = reason
-        record["ended_at"] = utc_now()
+        record["ended_at"] = ended_at or utc_now()
         record["exit_code"] = done.get("code")
         try:
             found = (cards.from_codex if record.get("program") == "codex" else cards.from_claude)(paths.stream, part, n)
@@ -1187,7 +1188,12 @@ def _stop_orphans(run: RunPaths, kit: Kit) -> bool:
             said = f"Helper {n:02d} ({title}) had already gone."
         log(run, said)
         try:
-            night.end_helper(record, "stopped", leftovers=not leave)
+            # the run died before this: the helper's time ends at the run's last sign of life, not now
+            last = usage.died_end(run, record, datetime.now(timezone.utc))
+            began = usage.time_of(record.get("started_at"))
+            last = max(last, began) if last and began else last or began
+            night.end_helper(record, "stopped", leftovers=not leave,
+                             ended_at=last.strftime("%Y-%m-%dT%H:%M:%SZ") if last else None)
             if record.get("wip_commit"):
                 said += " Its work in progress is committed on its branch."
         except Exception as problem:

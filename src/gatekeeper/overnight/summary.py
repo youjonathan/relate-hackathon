@@ -24,7 +24,7 @@ HELPER_ENDS = {
     "error": "ended with an error",
     "max-turns": "ran out of turns before it finished",
     "stopped": "was stopped",
-    "cap": "was stopped at the usage cap",
+    "cap": "was stopped when a usage limit or cap was reached",
     "stop-time": "was stopped at the stop time",
     "dropped": "was stopped because its part left the plan",
     "claim-missing": "did not take its part, so it was stopped",
@@ -36,7 +36,7 @@ NO_MERGE_WHY = {
     "error": "the helper ended with an error, so no merge was tried",
     "max-turns": "the helper ran out of turns before it finished, so no merge was tried",
     "stopped": "the helper was stopped before it finished, so no merge was tried",
-    "cap": "the helper was stopped at the usage cap before it finished, so no merge was tried",
+    "cap": "the helper was stopped when a usage limit or cap was reached, before it finished, so no merge was tried",
     "stop-time": "the helper was stopped at the stop time before it finished, so no merge was tried",
     "dropped": "the helper was stopped because its part left the plan, so no merge was tried",
     "claim-missing": "the helper did not take its part and was stopped, so no merge was tried",
@@ -46,6 +46,10 @@ NEVER_CAME_UP = "it never came up"
 DID_NOT_START = "did not start:"
 ERROR_NOTE = "the run stopped with an error: "
 LIMIT_NOTE = re.compile(r"Claude's (.+?) limit was reached")
+# the card the runner saves for a helper that changed the hook files in its folder (`Night.tampered_card`)
+TAMPERED = "Helper {n} changed the hook launcher in its folder"
+TAMPERED_ENDED = "was stopped because it changed the hook files in its folder"
+TAMPERED_NO_MERGE = "the helper changed the hook files in its folder and was stopped, so no merge was tried"
 GAP_WORDS = {
     "slept": "The laptop slept",
     "restarted": "The laptop restarted or lost power",
@@ -281,6 +285,14 @@ def _where_stopped(stream: Path) -> dict | None:
     return {"at": lines[-1][0], "at_local": _local(lines[-1][0]), "text": _cut(text) if text else ""}
 
 
+def _tampered(record: dict, saved_cards) -> bool:
+    """Whether the run saved the hook-files card for this helper (it was stopped for changing them)."""
+    n = record.get("n")
+    return record.get("end_reason") == "stopped" and any(
+        isinstance(c, dict) and c.get("n") == n and str(c.get("question") or "").startswith(TAMPERED.format(n=n))
+        for c in saved_cards)
+
+
 def _branch_state(worktree) -> dict | None:
     if not worktree:
         return None
@@ -303,10 +315,12 @@ def _checklist(found) -> dict | None:
 
 def _accept_command(run_json: dict, part_id) -> str:
     """The command that accepts a drafted list, written in full the way the start lines write theirs: the
-    script's full path, then `--project` and `--home`."""
+    script's full path, then `--project` and `--home`, then `--idea` when the run has one."""
     from . import runner
     where = "".join(f" --{flag} {shlex.quote(str(run_json[flag]))}"
                     for flag in ("project", "home") if run_json.get(flag))
+    idea = (run_json.get("settings") or {}).get("idea")
+    where += f" --idea {shlex.quote(str(idea))}" if idea else ""
     return f"{shlex.quote(str(runner.SCRIPT))} done-when {shlex.quote(str(part_id))} --accept{where}"
 
 
@@ -336,12 +350,59 @@ def _draft_cards(run_json: dict, helpers: list[dict], records: list[dict]) -> li
     return out
 
 
+def _commits_past_start(run_json: dict, record: dict, integration: str) -> int:
+    """How many commits the helper's branch has past where it started (`git rev-list --count
+    <start>..<branch>`, through the run's safe git settings). The start is where the branch left the
+    integration branch (the run's first commit when that cannot be found). 0 when it cannot be counted."""
+    branch = record.get("branch")
+    if not isinstance(branch, str) or not branch:
+        return 0
+    project = run_json.get("project")
+    folders = [f for f in (record.get("worktree"), project) if isinstance(f, str) and f and Path(f).is_dir()]
+    for folder in folders:
+        try:
+            start = merge._git(Path(folder), "merge-base", integration, branch)
+            start_at = start.stdout.strip() if start.returncode == 0 else run_json.get("base_commit")
+            if not isinstance(start_at, str) or not start_at:
+                continue
+            done = merge._git(Path(folder), "rev-list", "--count", f"{start_at}..{branch}")
+            if done.returncode == 0:
+                return int(done.stdout.strip() or 0)
+        except Exception:  # a folder git cannot read has nothing to report
+            continue
+    return 0
+
+
+def _cap_end(record: dict, run_json: dict) -> tuple[str, str]:
+    """How a helper ended with reason "cap", in its own true words: (the end, why no merge was tried). The
+    runner ends helpers "cap" both at the person's cap and at Claude's or Codex's own limit, so the run's
+    `stop_cause` and notes say which."""
+    cause = run_json.get("stop_cause")
+    window = next((m.group(1) for m in map(LIMIT_NOTE.search, map(str, run_json.get("notes") or [])) if m), None)
+    if record.get("program") == "codex":
+        said = "Codex's usage limit" if cause == "codex-limit" else "the usage cap you set" if cause == "usage-cap" else None
+    elif window:
+        said = f"Claude's {window} limit"
+    elif cause == "claude-limit":
+        said = "Claude's usage limit"
+    else:
+        said = "the usage cap you set" if cause == "usage-cap" else None
+    if said is None:
+        return HELPER_ENDS["cap"], NO_MERGE_WHY["cap"]
+    when = "at" if said.startswith("the usage cap") else "when"
+    tail = "was reached" if when == "when" else ""
+    ended = f"was stopped {when} {said}" + (f" {tail}" if tail else "")
+    return ended, f"the helper {ended}, before it finished, so no merge was tried"
+
+
 def _helper_entry(run: RunPaths, record: dict, merges: list[dict], integration: str, test_cmd,
-                  project="your project") -> dict:
+                  project="your project", run_json=None, saved_cards=()) -> dict:
+    run_json = run_json or {}
     n = record.get("n")
     branch = record.get("branch")
     tried = [m for m in merges if m.get("branch") == branch]
     last = tried[-1] if tried else None
+    tampered = _tampered(record, saved_cards)
     commit = reason = None
     merged = False
     if last is not None:
@@ -356,7 +417,7 @@ def _helper_entry(run: RunPaths, record: dict, merges: list[dict], integration: 
         reason = "not every 'done when' item passed, so no merge was tried"
     elif record.get("end_reason") != "finished":
         ended = record.get("end_reason")
-        reason = NO_MERGE_WHY.get(ended) or (
+        reason = (TAMPERED_NO_MERGE if tampered else _cap_end(record, run_json)[1] if ended == "cap" else NO_MERGE_WHY.get(ended)) or (
             "no record says how the helper ended, so no merge was tried" if ended is None
             else f"the helper ended ({ended}), so no merge was tried")
     else:
@@ -373,18 +434,32 @@ def _helper_entry(run: RunPaths, record: dict, merges: list[dict], integration: 
     if ended is None:
         ended_text = ("was still working when this was read" if procs.alive(record.get("pid"))
                       else "ended with no record of why")
+    elif tampered and ended == "stopped":
+        ended_text = TAMPERED_ENDED
+    elif ended == "cap":
+        ended_text = _cap_end(record, run_json)[0]
     else:
         ended_text = HELPER_ENDS.get(ended, f"ended ({ended})")
     paths = run.helper(int(n)) if isinstance(n, int) else None
-    folder = record.get("worktree")
-    folder = str(folder) if folder and Path(folder).is_dir() else None
-    state = _branch_state(record.get("worktree"))
-    committed = bool(record.get("wip_commit") or (state or {}).get("last_commit"))
+    worktree = record.get("worktree")
+    worktree = worktree if isinstance(worktree, str) and worktree else None
+    folder = worktree if worktree and Path(worktree).is_dir() else None
+    state = _branch_state(worktree)
     take = None
     if not merged and record.get("end_reason") == "needs-person" and branch:
-        take = (("Its work is committed on its branch. " if committed else "")
-                + f"If you want it, run `git merge {branch}` in {project}, or press Merge on the Agents "
-                  f"screen (that needs the run's test command).")
+        failed = any(str(note).startswith(f"Helper {n}'s work could not be committed")
+                     for note in run_json.get("notes") or [])
+        committed = bool(record.get("wip_commit")) or _commits_past_start(run_json, record, integration) > 0
+        if failed and not committed:
+            first = "Its work could not be committed, so it stays uncommitted in its folder. "
+        elif committed:
+            first = "Its work is committed on its branch. "
+        else:
+            first = "It committed no work. "
+        if committed:
+            first += (f"If you want it, run `git merge {branch}` in {project}"
+                      + (", or press Merge on the Agents screen (that needs the run's test command)." if test_cmd else "."))
+        take = first.strip()
     refused = None
     if not record.get("pid") and record.get("claim_line"):  # a start that was refused: nothing ever ran
         refused = " ".join(str(record["claim_line"]).split())
@@ -512,8 +587,11 @@ def _usage_part(run: RunPaths, run_json: dict, records: list[dict]) -> dict | No
     if not words:
         return None
     read = usage.newest_readings(run, records)
-    end = layout.parse_utc(run_json["stopped_at"]) if run_json.get("stopped_at") else datetime.now(timezone.utc)
-    hours = usage.helper_hours(records, end)
+    now = datetime.now(timezone.utc)
+    end = usage.time_of(run_json.get("stopped_at")) or now
+    # a run that died with the laptop has no end: its helpers' time stops at its last sign of life
+    gone = not run_json.get("stopped_at") and not _runner_alive(run_json)
+    hours = usage.helper_hours(records, end, died=run if gone else None)
     week, five = read["week"], read["five_hour"]
     if cap.get("kind") == "percent":
         if week:
@@ -640,6 +718,19 @@ def _gap_entries(report: dict) -> list[dict]:
     return out
 
 
+def _readable(record: dict) -> dict:
+    """The record with each field the summary reads kept only when it has the right kind of value."""
+    out = dict(record)
+    if not isinstance(out.get("part"), dict):
+        out["part"] = {}
+    for key in ("branch", "worktree", "program"):
+        if not isinstance(out.get(key), str):
+            out[key] = None
+    if not isinstance(out.get("n"), int) or isinstance(out.get("n"), bool):
+        out["n"] = None
+    return out
+
+
 def build(run: RunPaths) -> dict:
     """The summary as data: cards first, then each helper (part, branch, how it ended, where it
     stopped), merges with their undo lines, sleep and restart gaps, the usage reading, the demo
@@ -649,8 +740,9 @@ def build(run: RunPaths) -> dict:
         raise layout.OvernightError(f"{run.root} has no readable run.json")
     settings = run_json.get("settings") or {}
     integration = run_json.get("integration_branch") or f"overnight/{run_json.get('id')}/merged"
-    if run_json.get("stopped_at"):  # a run that ended is measured to its end, not to when the summary is read
-        report = power.sleep_report(run, end=layout.parse_utc(run_json["stopped_at"])) or {}
+    stopped = usage.time_of(run_json.get("stopped_at"))
+    if stopped:  # a run that ended is measured to its end, not to when the summary is read
+        report = power.sleep_report(run, end=stopped) or {}
     else:
         report = power.sleep_report(run, now=datetime.now(timezone.utc)) or {}
     merges = layout.read_jsonl(run.merges)
@@ -662,9 +754,14 @@ def build(run: RunPaths) -> dict:
     for folder in folders:
         record = layout.read_json(folder / "record.json")
         if record is not None:
-            records.append(record)
+            records.append(_readable(record))
     records.sort(key=lambda r: (r.get("n") if isinstance(r.get("n"), int) else 10 ** 6))
-    helpers = [_helper_entry(run, r, merges, integration, settings.get("test"), run_json.get("project") or "your project")
+    try:
+        saved_cards = [c for c in cards.load(run) if isinstance(c, dict)]
+    except Exception:  # cards are a help; a card file that cannot be read adds nothing
+        saved_cards = []
+    helpers = [_helper_entry(run, r, merges, integration, settings.get("test"),
+                             run_json.get("project") or "your project", run_json, saved_cards)
                for r in records]
     not_merged = [{"n": h["n"], "part": h["part"], "branch": h["branch"], "reason": h["not_merged_reason"]}
                   for h in helpers if h["branch"] and not h["merged"] and not h["did_not_start"]]

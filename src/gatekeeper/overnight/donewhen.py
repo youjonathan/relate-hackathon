@@ -202,6 +202,8 @@ def accepted_items(home, part_id: str) -> list[str]:
 def _lines(text: str):
     for raw in str(text or "").splitlines():
         line = raw.lstrip(_LEAD).rstrip()  # leading marks only: an item may end in a backtick or a star
+        if line.endswith("**") and "**" in raw[:len(raw) - len(raw.lstrip(_LEAD))]:
+            line = line[:-2].rstrip()  # a bold line (`**DONE-WHEN 1: PASS - ...**`) keeps no closing marks
         if _MARK.match(line):
             yield line
 

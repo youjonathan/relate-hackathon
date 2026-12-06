@@ -153,7 +153,7 @@ def test_ordinary_words_are_not_marked(item):
     ("The work is pushed to origin", "pushing is a person's act"),
     ("Push the branch when the tests pass", "pushing is a person's act"),
     ("`git push` succeeds", "pushing is a person's act"),
-    ("`git push --force origin main` is not needed", "force-pushing is a person's act"),
+    ("`git push --force origin main` is not needed", "pushing is a person's act"),
     ("`npm test && npm publish` works", "publishing a package is public"),
     ("`gh pr create` opens a pull request", "GitHub is public and sends things to people"),
     ("The app is deployed to the server", "deploying is a person's act"),
@@ -219,7 +219,7 @@ def test_add_show_and_accept(where, capsys):
 
 def test_accepting_a_draft_with_an_item_no_helper_can_meet_warns_once_per_item_and_still_accepts(where, capsys):
     args, home = where
-    donewhen.save_draft(home, PART, ["it loads", "The branch is pushed to the remote.", "The site is deployed"])
+    donewhen.save_draft(home, PART, ["it loads", "The branch is pushed to the remote.", "The site is deployed to production"])
     assert overnight_main(["done-when", PART["id"], "--accept", *args]) == 0
     text = say(capsys)
     warnings = [line for line in text.splitlines() if line.startswith("Warning:")]

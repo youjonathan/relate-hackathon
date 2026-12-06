@@ -4,6 +4,7 @@ import json
 import os
 import shlex
 import time
+from datetime import datetime, timedelta, timezone
 from argparse import Namespace
 from pathlib import Path
 
@@ -14,7 +15,8 @@ from gatekeeper.overnight import cards, donewhen, layout, merge, power, procs, r
 from gatekeeper.overnight.layout import Kit, RunPaths
 from test_demo_state import scene, world, clock, S1, S2, S3, S4, REPORTS  # noqa: F401  (fixtures)
 from test_demo_state import sign_v2, v2_text
-from test_overnight_seam import make_repo
+from test_overnight_seam import COMMIT, make_repo
+from test_hooks import git
 
 RUN_ID = "20261205-060000"
 START = "2026-12-05T06:00:00Z"
@@ -588,7 +590,7 @@ def test_each_end_reason_gets_its_own_true_not_merged_words(tmp_path, stand_ins)
     assert why[1] == "the helper ended with an error, so no merge was tried"
     assert why[2] == "the helper ran out of turns before it finished, so no merge was tried"
     assert why[3] == "the helper was stopped before it finished, so no merge was tried"
-    assert why[4] == "the helper was stopped at the usage cap before it finished, so no merge was tried"
+    assert why[4] == "the helper was stopped when a usage limit or cap was reached, before it finished, so no merge was tried"
     assert why[5] == "the helper did not take its part and was stopped, so no merge was tried"
     assert why[6] == "no record says how the helper ended, so no merge was tried"
     assert not any("did not finish" in w for w in why)
@@ -665,3 +667,158 @@ def test_the_no_demo_note_names_the_idea_and_says_steps_are_not_set_yet():
     assert summary._demo_note("idea idea-x-91 has no demo: no demo steps have been signed for it", {}) == \
         'The idea "idea-x-91" has no demo steps set for it yet.'
     assert summary._demo_note("there is no idea q in this copy", {}) == "there is no idea q in this copy"
+
+
+# ---- a run that died, the words for each ending, and odd folders ---------------------------------------------------
+
+def iso(when):
+    return when.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def test_a_run_that_died_reports_helper_hours_up_to_its_last_heartbeat(tmp_path, stand_ins):
+    now = datetime.now(timezone.utc)
+    run = make_run(tmp_path, stopped=False, stop_reason=None, started_at=iso(now - timedelta(hours=10)))
+    add_helper(run, 1, CAL, end=None, ended_at=None, pid=999999, started_at=iso(now - timedelta(hours=10)))
+    run.heartbeat.write_text(json.dumps({"at": iso(now - timedelta(hours=9)), "mono": 1, "boot": None}) + "\n")
+    s = summary.build(run)
+    assert s["usage"]["hours"] == 1.0
+    assert "The helpers used 1.0 helper-hours." in s["usage"]["text"]
+    # a later stream line moves the end later
+    run.helper(1).stream.write_text(f"{iso(now - timedelta(hours=7))}\t{assistant('still going')}\n")
+    assert summary.build(run)["usage"]["hours"] == 3.0
+
+
+def test_a_live_run_still_counts_a_running_helper_to_now(tmp_path, stand_ins, monkeypatch):
+    now = datetime.now(timezone.utc)
+    run = make_run(tmp_path, stopped=False, stop_reason=None, runner_pid=os.getpid())
+    monkeypatch.setattr(summary, "_runner_alive", lambda data: True)
+    add_helper(run, 1, CAL, end=None, ended_at=None, pid=999999, started_at=iso(now - timedelta(hours=2)))
+    run.heartbeat.write_text(json.dumps({"at": iso(now - timedelta(hours=9)), "mono": 1, "boot": None}) + "\n")
+    assert summary.build(run)["usage"]["hours"] == pytest.approx(2.0, abs=0.05)
+
+
+def git_repo_run(tmp_path, commit_on_branch, **over):
+    """A real project with the run's integration branch and one helper branch (with or without a commit)."""
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    repo, _home = make_repo(tmp_path)
+    git("branch", f"overnight/{RUN_ID}/merged", cwd=repo)
+    branch = f"overnight/{RUN_ID}/p-cal"
+    run = make_run(tmp_path)
+    work = run.worktrees / "p-cal"
+    git("worktree", "add", "-b", branch, str(work), f"overnight/{RUN_ID}/merged", cwd=repo)
+    if commit_on_branch:
+        (work / "b.txt").write_text("y\n")
+        git(*COMMIT, "add", ".", cwd=work)
+        git(*COMMIT, "commit", "-qm", "two", cwd=work)
+    add_helper(run, 1, CAL, end="needs-person", branch=branch, worktree=str(work), **over)
+    data = layout.read_json(run.run_json)
+    data["base_commit"] = git("rev-parse", "main", cwd=repo).strip()
+    layout.write_json(run.run_json, data)
+    return run, branch
+
+
+def test_its_work_is_committed_is_said_only_when_the_branch_has_work(tmp_path, stand_ins):
+    run, branch = git_repo_run(tmp_path / "with", commit_on_branch=True)
+    take = summary.build(run)["helpers"][0]["take_it"]
+    assert take.startswith("Its work is committed on its branch. If you want it, run `git merge ")
+    run, branch = git_repo_run(tmp_path / "without", commit_on_branch=False)
+    take = summary.build(run)["helpers"][0]["take_it"]
+    assert take == "It committed no work."
+    assert "committed on its branch" not in summary.as_text(summary.build(run))
+
+
+def test_a_set_wip_commit_counts_as_committed_work(tmp_path, stand_ins):
+    run, branch = git_repo_run(tmp_path, commit_on_branch=False, wip_commit="abc1234")
+    assert summary.build(run)["helpers"][0]["take_it"].startswith("Its work is committed on its branch.")
+
+
+def test_work_that_could_not_be_committed_says_that_instead(tmp_path, stand_ins):
+    run, branch = git_repo_run(tmp_path, commit_on_branch=False)
+    data = layout.read_json(run.run_json)
+    data["notes"] = ["Helper 1's work could not be committed (a lock file); it stays uncommitted in its folder, /x."]
+    layout.write_json(run.run_json, data)
+    take = summary.build(run)["helpers"][0]["take_it"]
+    assert take == "Its work could not be committed, so it stays uncommitted in its folder."
+
+
+def test_the_merge_button_is_named_only_when_the_run_has_a_test_command(tmp_path, stand_ins):
+    run = make_run(tmp_path)
+    add_helper(run, 1, CAL, end="needs-person", wip_commit="abc")
+    assert "press Merge on the Agents screen" in summary.build(run)["helpers"][0]["take_it"]
+    run2 = make_run(tmp_path / "b", test=None)
+    add_helper(run2, 1, CAL, end="needs-person", wip_commit="abc")
+    take = summary.build(run2)["helpers"][0]["take_it"]
+    assert "Agents screen" not in take and take.endswith(f"in {tmp_path / 'b' / 'proj'}.")
+
+
+def test_a_cap_ending_names_whose_limit_it_was(tmp_path, stand_ins):
+    persons = make_run(tmp_path / "a", stop_reason="cap", stop_cause="usage-cap")
+    add_helper(persons, 1, CAL, end="cap")
+    h = summary.build(persons)["helpers"][0]
+    assert h["ended_text"] == "was stopped at the usage cap you set"
+    assert h["not_merged_reason"] == "the helper was stopped at the usage cap you set, before it finished, so no merge was tried"
+    claude_run = make_run(tmp_path / "b", stop_reason="stop-time",
+                          notes=["Claude's 5-hour limit was reached: no more Claude helpers start tonight and the running ones stop"])
+    add_helper(claude_run, 1, CAL, end="cap")
+    h = summary.build(claude_run)["helpers"][0]
+    assert h["ended_text"] == "was stopped when Claude's 5-hour limit was reached"
+    assert "usage cap" not in h["not_merged_reason"] and "5-hour limit was reached, before it finished" in h["not_merged_reason"]
+    assert "worked on \"Calendar view\" and was stopped when Claude's 5-hour limit was reached." in summary.as_text(
+        summary.build(claude_run))
+    codex_run = make_run(tmp_path / "c", stop_reason="cap", stop_cause="codex-limit")
+    add_helper(codex_run, 1, CAL, program="codex", end="cap")
+    assert summary.build(codex_run)["helpers"][0]["ended_text"] == "was stopped when Codex's usage limit was reached"
+    unknown = make_run(tmp_path / "d")
+    add_helper(unknown, 1, CAL, end="cap")
+    assert summary.build(unknown)["helpers"][0]["ended_text"] == "was stopped when a usage limit or cap was reached"
+
+
+def test_the_accept_command_carries_the_idea_quoted(tmp_path, stand_ins):
+    run = make_run(tmp_path / "my kit")
+    data = layout.read_json(run.run_json)
+    data["settings"]["idea"] = "idea two's"
+    layout.write_json(run.run_json, data)
+    command = summary._accept_command(layout.read_json(run.run_json), "p-a")
+    assert command.endswith(f" --idea {shlex.quote('idea two' + chr(39) + 's')}")
+    assert f"--project {shlex.quote(str(tmp_path / 'my kit' / 'proj'))}" in command
+    home = shlex.quote(str(tmp_path / "my kit" / "home"))
+    assert f"--home {home} --idea " in command
+    data["settings"]["idea"] = None
+    assert "--idea" not in summary._accept_command(data, "p-a")
+
+
+def test_a_helper_stopped_for_changing_the_hook_files_is_told_so(tmp_path, stand_ins):
+    run = make_run(tmp_path)
+    add_helper(run, 1, CAL, program="codex", end="stopped")
+    add_helper(run, 2, REM, end="stopped")
+    stand_ins["cards"] = [{"id": "c", "part": CAL, "n": 1, "source": "refused-call",
+                           "question": "Helper 1 changed the hook launcher in its folder, so it was stopped; its branch is not merged."}]
+    one, two = summary.build(run)["helpers"]
+    assert one["ended_text"] == "was stopped because it changed the hook files in its folder"
+    assert one["not_merged_reason"] == "the helper changed the hook files in its folder and was stopped, so no merge was tried"
+    assert two["ended_text"] == "was stopped" and "before it finished" in two["not_merged_reason"]
+
+
+def test_a_time_that_cannot_be_read_never_crashes_the_summary(tmp_path, stand_ins):
+    run = make_run(tmp_path, stopped=False, stop_reason=None, started_at="yesterday")
+    add_helper(run, 1, CAL, started_at="yesterday", ended_at="soon", end=None)
+    add_helper(run, 2, REM, started_at=7, ended_at=[], end="finished")
+    s = summary.build(run)
+    assert s["usage"]["hours"] == 0.0
+    summary.as_text(s)
+    data = layout.read_json(run.run_json)
+    data["stopped_at"] = "later"
+    layout.write_json(run.run_json, data)
+    summary.as_text(summary.build(run))
+
+
+def test_a_record_with_odd_fields_is_read_as_far_as_it_goes(tmp_path, stand_ins):
+    run = make_run(tmp_path)
+    add_helper(run, 1, CAL, worktree=5, branch=["x"], program=3)
+    odd = layout.read_json(run.helper(1).record)
+    odd["part"] = "Calendar"
+    layout.write_json(run.helper(1).record, odd)
+    add_helper(run, 2, REM, worktree={"a": 1}, end="needs-person")
+    s = summary.build(run)
+    assert s["helpers"][0]["folder"] is None
+    assert "Helper 1" in summary.as_text(s)
