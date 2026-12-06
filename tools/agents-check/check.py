@@ -10,7 +10,8 @@ folder it makes a throwaway world with `tools/overnight-check/world.py` (owner k
 parts signed, a git project whose tests `python3 -m unittest` runs), starts the page server on a free port from 8830
 up (never 8770) with the stand-in Claude as the Claude program, and drives the screen: both parts with a Start
 button, the empty line, Start on part 1 (the settings panel asks first), the three settings, the start lines, the
-agent's live output, its end with the branch merged, the review beside the plan part, and "Pull an all-nighter"
+agent's live output, its end with the branch merged, the review beside the plan part, two running sessions on part
+1 (the quiet "2 agents on this part" mark with both names), and "Pull an all-nighter"
 over part 2 with no test command. One PASS or FAIL line per check and a total; exit 0 only when every line passed.
 Pictures go into --out (default scratch/agents-check).
 
@@ -272,6 +273,22 @@ def fill_settings(page, until_text: str, cap: str, test: str | None) -> None:
         page.fill('[data-f="test"]', test)
 
 
+def second_session(world: dict, session: str, part_id: str, title: str) -> str:
+    """A second running session of the team on a part: the hooks' SessionStart and `claim`, through the world's
+    running `up` (as tools/demo-check/demo_check.py makes its helper sessions). Returns the name the screen shows."""
+    project = world["project"]
+    data = {"session_id": session, "cwd": str(project), "hook_event_name": "SessionStart", "source": "startup"}
+    start = subprocess.run([PY, "-m", "gatekeeper.hooks", "run", "--copy", str(world["copy"]), "--mode", "record",
+                            "--person", world["person"]], input=json.dumps(data), capture_output=True, text=True,
+                           cwd=str(project), env=ENV, timeout=120)
+    claim = subprocess.run([PY, "-m", "gatekeeper.hooks", "claim", "--copy", str(world["copy"]), "--choice", part_id,
+                            "--session", session, title], capture_output=True, text=True, cwd=str(project), env=ENV,
+                           timeout=120)
+    check(start.returncode == 0 and claim.returncode == 0,
+          f"a second running session ({session[:8]}) claims part 1 through the hooks ({(start.stderr + claim.stdout + claim.stderr).strip()[:100]!r})")
+    return f"{Path(project).name} {session[:8]}"
+
+
 def drive(page, port: int, world: dict, out: Path) -> None:
     ids = world["parts"]
     base = f"http://localhost:{port}/"
@@ -352,6 +369,23 @@ def drive(page, port: int, world: dict, out: Path) -> None:
         page.screenshot(path=str(out / "agents-review.png"))
     else:
         check(False, "the review could not be opened: no agent ended")
+
+    # two running sessions on part 1: the quiet mark, under the part and on its group head
+    page.goto(base + "#/agents")
+    until(lambda: page.query_selector(".ag-part"), 20)
+    names = [second_session(world, "aaaa1111-0000-4000-8000-000000000001", ids[PARTS[0]], "check the greeting"),
+             second_session(world, "bbbb2222-0000-4000-8000-000000000002", ids[PARTS[0]], "polish the greeting")]
+    mark = part_box(PARTS[0]) + " .ag-on"
+    head = group_box(PARTS[0]) + " .ag-gh .ag-on"
+    until(lambda: page.query_selector(mark) and page.query_selector(head), 40, every=1.5)
+    under = norm(" ".join(texts(page, mark)))
+    on_head = norm(" ".join(texts(page, head)))
+    other = norm(" ".join(texts(page, part_box(PARTS[1]))))
+    check("2 agents on this part" in under and all(n in under for n in names) and "2 agents on this part" in on_head
+          and "agents on this part" not in other,
+          f"two running sessions on part 1 show \"2 agents on this part\" with both names under the part and on its group head, "
+          f"and part 2 has no mark (under {under!r}, head {on_head!r})")
+    page.screenshot(path=str(out / "agents-two-on-a-part.png"))
 
     # Pull an all-nighter over part 2, no test command
     page.goto(base + "#/agents")

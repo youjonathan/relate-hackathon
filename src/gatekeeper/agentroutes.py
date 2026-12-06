@@ -8,7 +8,8 @@ server's own settings (`claude` and `codex`), never from a request. Two test-onl
 saved commands.
 
     GET  /api/agents                      the plan's parts (with what each needs), the newest run, and the helpers of the
-                                          runs of the last 24 hours; `plan_error` when the plan cannot be read
+                                          runs of the last 24 hours; `plan_error` when the plan cannot be read; each part's `working` names the
+                                          running agents on it when two or more are
     GET  /api/agents/<run>/<n>/diff       what a helper's branch changed, beside the plan part (read-only git)
     POST /api/agents/start                {"part", "program"}: one helper in the run that is going; 200 `started` true,
                                           or 200 `started` false with `needs_settings` when no run is going; 409 refusals
