@@ -42,6 +42,17 @@
   var MSG_WAIT = 'Sending…';
   var MSG_FAIL = 'The message could not be sent.';
 
+  var CALL = 'The team’s call: ';                         // then the class's label and a full stop
+  var ASK_BUTTON = 'Ask the team';
+  var ASK_WAIT = 'Asking…';
+  var ASKED = 'Asked the team: ';                         // then the title in quotes and a full stop
+  var ASK_FAIL = 'The question could not be asked: ';
+  var DECIDED = 'Decided by ';                            // then the display name, a colon, the choice
+  var DECIDED_TAIL = 'Anyone on the team can overturn it.';
+  var WHY = 'Why: ';
+  var DECIDED_PROBLEM = ' choice could not be written down: ';   // after "<display name>’s"
+  var REASON_CUT = 200;       // the asked words kept in the reason of an open question
+
   var S = null;               // the shown screen's state; null when it is not shown
   var edited = {};            // the words of each unsent message, as the person left them
   var asked = '';             // what is in the box; kept while the person moves between screens
@@ -142,6 +153,38 @@
       (why ? '<div class="note tk-warn">' + esc(why) + '</div>' : '') +
       (gone ? '' : '<div><span class="btn sm' + (msgOff(t) ? ' off' : '') + '" data-tk="message" data-turn="' + esc(t.id) + '">Send to ' + esc(o.name || o.agent) + '</span></div>') + '</div>';
   }
+  function wordsOf(r, what) {   // the server's one plain line, else a plain line of ours
+    var b = r && r.body;
+    if (b && (b.reason || b.headline)) return String(b.reason || b.headline);
+    return what || 'The server answered ' + (r ? r.status : 'nothing') + '.';
+  }
+  function whoseHtml(t) {   // the team's call, the question it may ask, what All-Nighter decided, and why that could not be written down
+    var h = '', c = t.team_call, d = t.decided, name = displayName() || 'All-Nighter';
+    if (c && typeof c === 'object') {
+      h += '<div class="tk-call t2">' + CALL + esc(c.label || c['class'] || '') + '.</div>';
+      var a = c.ask;
+      if (a && typeof a === 'object') {
+        var opts = Array.isArray(a.options) ? a.options : [], done = S.askDone[t.id], wait = !!S.asking[t.id], why = S.askErr[t.id];
+        h += '<div class="tk-hand"><div>' + esc(a.title) + '</div>';
+        if (opts.length) h += '<ul class="tk-ul">' + opts.map(function (o) { return '<li>' + esc(o) + '</li>'; }).join('') + '</ul>';
+        if (done) h += '<div class="tk-dh t3">' + ASKED + '“' + esc(a.title) + '”.</div>';
+        else {
+          if (wait) h += '<div class="tk-wait t2">' + ASK_WAIT + '</div>';
+          if (why) h += '<div class="note tk-warn">' + ASK_FAIL + esc(why) + '</div>';
+          h += '<div><span class="btn sm' + (wait ? ' off' : '') + '" data-tk="askteam" data-turn="' + esc(t.id) + '">' + (wait ? ASK_WAIT : ASK_BUTTON) + '</span></div>';
+        }
+        h += '</div>';
+      }
+    }
+    if (d && typeof d === 'object') {
+      h += '<div class="tk-hand"><div>' + DECIDED + esc(name) + ': ' + esc(d.chose) + '. ' + DECIDED_TAIL + '</div>' +
+        (d.why ? '<div class="t2">' + WHY + esc(d.why) + '</div>' : '') + '</div>';
+    }
+    if (typeof t.decided_problem === 'string' && t.decided_problem !== '') {
+      h += '<div class="tk-call t2">' + esc(name) + '’s' + DECIDED_PROBLEM + esc(t.decided_problem) + '</div>';
+    }
+    return h;
+  }
   function answerHtml(t) {
     if (t.status === 'writing') return '<div class="tk-wait t2">Reading the plan…</div>';
     if (t.status === 'failed') return '<div class="tk-fail">' + esc(t.reason || 'No answer could be written.') + '</div>';
@@ -152,7 +195,7 @@
     } else {
       h = '<div class="tk-ans t3">The plan does not say.</div>';
     }
-    h += draftHtml(t) + handoutHtml(t) + messageHtml(t);
+    h += draftHtml(t) + handoutHtml(t) + messageHtml(t) + whoseHtml(t);
     if (t.offers_held_back === true) h += '<div class="note tk-held">' + HELD_BACK + '</div>';
     if (t.shared === false) {
       h += '<div class="note tk-keep">Kept on this laptop only' + (t.shared_reason ? ': ' + esc(t.shared_reason) : '.') + '</div>';
@@ -337,6 +380,31 @@
     App.redraw();
   }
 
+  function askTeam(id) {   // an open question draft, then the person's own confirm, as the question screen does
+    var mine = S, t = turnById(id), a = t && t.team_call && t.team_call.ask;
+    if (!S || !a || S.asking[id] || S.askDone[id]) return;
+    S.asking[id] = true; delete S.askErr[id];
+    var title = String(a.title || '');
+    var body = { ask: { title: title, options: a.options, under: a.under || '' }, idea: a.idea,
+      sentence: 'Open question: ' + title, reason: 'Asked in Talk: “' + String(t.asked || '').slice(0, REASON_CUT) + '”' };
+    function fail(w) { S.askErr[id] = w; }
+    App.post('/api/questions/drafts', body).then(function (r) {
+      var st = null;
+      if (r.status === 201 && r.body && r.body.id && typeof r.body.statement === 'string') st = r.body;
+      if (!st) { if (S === mine) fail(wordsOf(r)); return null; }
+      return App.signDraft(st.id, st.statement).then(function (res) {
+        if (S !== mine) return;
+        if (res && res.ok) S.askDone[id] = true;
+        else if (res && res.passkey && App.signWords) fail(App.signWords().none);
+        else fail(res && res.reason || 'It was not confirmed.');
+      });
+    }, function () { if (S === mine) fail('The server could not be reached.'); }).then(function () {
+      if (S !== mine) return;
+      delete S.asking[id]; App.redraw();
+    });
+    App.redraw();
+  }
+
   // ---- events ----
   function onClick(e) {
     if (!S) return;
@@ -345,6 +413,7 @@
     var a = n.getAttribute('data-tk');
     if (a === 'ask') { ask(); return; }
     if (a === 'handout') { handOut(n.getAttribute('data-turn')); return; }
+    if (a === 'askteam') { askTeam(n.getAttribute('data-turn')); return; }
     if (a === 'message') { sendMessage(n.getAttribute('data-turn')); return; }
     if (a === 'everyone') {   // the tick box is not redrawn, so the cursor and the words stay; the cached drawing is brought level
       S.everyone = !S.everyone;
@@ -409,7 +478,7 @@
     topbar: function () { return '<div class="crumb"><span>Talk</span></div><span class="grow"></span>' + U.topRight('Search'); },
     mount: function (el) {
       root = el;
-      S = { ans: null, sel: null, busy: false, everyone: false, err: null, focus: null, polling: {}, handing: {}, handErr: {}, handGone: {}, msgSending: {}, msgErr: {}, msgGone: {} };
+      S = { ans: null, sel: null, busy: false, everyone: false, err: null, focus: null, polling: {}, handing: {}, handErr: {}, handGone: {}, msgSending: {}, msgErr: {}, msgGone: {}, asking: {}, askErr: {}, askDone: {} };
       var mine = S;
       loadList(mine).then(function () { slow(mine); });
       if (!el._tk) {   // the container outlives the screen: listen once, the handlers check what is shown
