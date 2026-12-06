@@ -94,7 +94,7 @@ def test_every_address_answers(server):
         assert got[path]["coverage"], path
     assert got["/api/copies"]["copy"] == "maya-laptop"
     assert [c["id"] for c in got["/api/changes"]["changes"]] == ["version-2", "version-1"]
-    assert got["/api/changes/version-2"]["coverage"] == "5 of 5 helpers with work sorted; 3 of 5 have heard version-2"
+    assert got["/api/changes/version-2"]["coverage"] == "5 of 5 helpers with work sorted; 3 of 5 have heard version-2; 1 cannot hear"
     assert got["/api/helpers"]["coverage"].startswith("5 of 5 helpers")
     assert got["/api/graph"]["paths"] == [] and len(got["/api/graph?version=version-2"]["paths"]) == 5
 
