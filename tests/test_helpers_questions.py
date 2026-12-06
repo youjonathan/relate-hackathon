@@ -16,7 +16,7 @@ from gatekeeper.changes import build_statement
 from test_app_writes import Page
 from test_changes import MAYA
 from test_question_reads import A1, A2, T, clock, heard, picked, world  # noqa: F401
-from test_question_statements import IDEA, O1, O2, TEXTS, TOP, V3
+from test_question_statements import IDEA, O1, O2, Q1, TEXTS, TOP, V3
 from test_screen_helpers import HEARD, VER, go, helper, spec, text
 
 V4 = "version-laptop-v4"
@@ -107,3 +107,54 @@ def test_the_screen_says_every_helper_has_heard_it_once_both_option_helpers_hear
     s = spec(helpers=helpers)
     s["answers"]["/api/graph?version=" + VER]["paths"] = [real[0], {**real[1], "answer": None, "lit": False, "heard_at": None}]
     assert "1 of 2 AI helpers have heard it." in text(go(s)["screen"])
+
+
+def test_a_helper_with_a_task_on_a_part_and_one_on_a_set_aside_option_is_stop_not_carried_on(world, clock, env):
+    from gatekeeper import hooks, questionhooks
+    from gatekeeper.pagedata import PageData
+    from test_question_reads import work
+    gk = picked(world, clock)                      # Theo's task is on the option set aside in v3
+    work(gk, 3, TOP[0], A2, "Fix the calendar")    # and Theo has a task on a live part: the sorting says carry on
+    clock.t = "2026-12-06T11:04:00Z"
+    heard(gk, A2, V3, 2)
+    world.close_all()
+    env.setenv("RELATE_SWITCHES_ON", "questions")
+    with PageData(world.laptop) as pd:
+        on = {p["helper"]: p for p in pd.graph(V3)["paths"]}
+    assert on[A2]["answer"] == "stop" and on[A2]["lit"]
+    aside = questionhooks.set_aside(hooks.read_view(world.laptop, A2, None, True))
+    assert aside is not None and aside["option"] == O2        # stop mode refuses every call of this helper
+    env.delenv("RELATE_SWITCHES_ON")
+    with PageData(world.laptop) as pd:
+        off = {p["helper"]: p for p in pd.graph(V3)["paths"]}
+    assert off[A2]["answer"] == "carry on"                    # with the switch off, the sorting's own answer
+
+
+@pytest.mark.parametrize("later_id", ["version-laptop-v0", "version-laptop-v9"])
+def test_the_pick_and_the_change_after_it_in_the_same_second_both_helpers_first_line_is_the_option_sentence(
+        world, clock, env, later_id):
+    """The option sentence goes by the replace chain, never by a time tie: whichever of the two ids sorts last."""
+    from gatekeeper import questionhooks
+    from gatekeeper.pagedata import PageData, ReadOnlyConnection
+    from test_question_reads import NOTE1, asked, picking, put, work as work_on
+    gk = asked(world, clock)                      # neither helper hears anything before the pick and the change
+    put(gk, action="add_link", link="SUPPORTS", from_id=NOTE1, to_id=O1)
+    work_on(gk, 1, O1, A1, "Build text sign-up")
+    work_on(gk, 2, O2, A2, "Build email sign-up")
+    clock.t = T["pick"]
+    assert world.submit(gk, picking(picks=((Q1, O1, TEXTS, "evidence"),), rested_on=((Q1, NOTE1),))).outcome == "accepted"
+    stays = tuple(TOP) + (TEXTS,)
+    out = world.submit(gk, build_statement(MAYA, "laptop", later_id, IDEA, "A small fix to the plan", "typo", V3, stays, (), ()))
+    assert out.outcome == "accepted", out
+    world.close_all()
+    env.setenv("RELATE_SWITCHES_ON", "questions")
+    conn = ReadOnlyConnection(world.laptop / "graph")
+    try:
+        for agent, word in ((A1, "was picked"), (A2, "was set aside")):
+            line = questionhooks.first_sentence(conn, agent, [later_id])
+            assert line is not None and word in line, (agent, line)
+    finally:
+        conn.close()
+    with PageData(world.laptop) as pd:
+        for agent, word in ((A1, "was picked"), (A2, "was set aside")):
+            assert word in (pd.change(later_id)["opening"][agent] or ""), agent

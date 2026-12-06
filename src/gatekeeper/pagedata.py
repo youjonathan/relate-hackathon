@@ -865,15 +865,19 @@ class PageData:
 
 def _option_answer_of(conn, agent: dict) -> str | None:
     """The answer of a helper that has heard and whose tasks serve options, which the sorting (it reads
-    parts only) leaves empty: `stop` when a task's option was set aside, else `carry on`. With the
+    parts only) leaves out: `stop` when a task's option was set aside, else `carry on`; when the sorting
+    has an answer too (a task on a part), the more serious of the two (`sorting.SERIOUS`). With the
     `questions` switch off, or for any other helper, the sorting's own answer (`questionhooks`)."""
     from . import questionhooks
-    if agent["answer"] is not None or not agent["heard"] or not questionhooks.on():
+    if not agent["heard"] or not questionhooks.on():
         return agent["answer"]
     options = questionhooks.facts(conn, agent["id"], []).get("options", [])
     if not options:
-        return None
-    return "stop" if any(o["state"] == "set aside" for o in options) else "carry on"
+        return agent["answer"]
+    mine = "stop" if any(o["state"] == "set aside" for o in options) else "carry on"
+    if agent["answer"] is None or sorting.SERIOUS[mine] > sorting.SERIOUS[agent["answer"]]:
+        return mine
+    return agent["answer"]
 
 
 def _parts_of(conn, version_id: str, replaces: list[str]) -> dict[str, str]:
