@@ -64,12 +64,10 @@ OPEN_DEMO = """async () => {
   }
   return [opened, document.querySelectorAll('.dm-fh').length, closed().length];
 }"""
-# on the judges' page the hours come from the page's own event answer: every answer for /api/event is given the hours
-WEB_HOURS = """(h) => { const f = window.fetch;
-  window.fetch = function (i) { const p = f.apply(this, arguments); const raw = typeof i === 'string' ? i : (i && i.url) || '';
-    if (raw.indexOf('/api/event') !== 0) return p;
-    return p.then(async r => { const j = await r.clone().json(); if (j && j.event && j.clock) j.clock.hours_left = h;
-      return new Response(JSON.stringify(j), {status: r.status, headers: r.headers}); }); }; }"""
+# on the judges' page the sky tells the hours from the event's deadline and the page's own clock (Sky.setNow), so the run
+# gives the sky a clock that stands `h` hours before the deadline in the page's own event answer
+WEB_HOURS = """async (h) => { const j = await (await fetch('/api/event')).json();
+  Sky.setNow(() => Date.parse(j.clock.at) - h * 3600000); }"""
 READY = """([sel, dawn]) => {
   const m = document.querySelector('.main');
   if (!m || document.fonts.status !== 'loaded' || !window.Sky) return false;
@@ -150,7 +148,7 @@ def measure(browser, port, hours, name, hash_, sel, out, real, opener=None, web=
         pg = ctx.new_page()
         errs = []
         pg.on("pageerror", lambda e: errs.append(str(e)))
-        if web:   # the judges' page: its own replay answers /api/, so the hours are put into its event answers from the page
+        if web:   # the judges' page: its own replay answers /api/, so the sky's clock is set from the page
             pg.goto(web + hash_, wait_until="domcontentloaded", timeout=60000)
             stills.wait_until(lambda: pg.evaluate("() => document.body.dataset.rpState === 'ready' && document.body.dataset.rpVeil === 'off'"),
                               "the judges' page to be ready", 60, 0.2)
@@ -233,7 +231,8 @@ def main():
                 # the judges' page (web/index.html through python's http.server over the repo's top folder, as docs/web-page.md says):
                 # its Graph and Product, the second with its folds opened; the Demo screen is not on that page
                 webport = port_from(8841)
-                stills.start("static server for the judges' page", ["-m", "http.server", str(webport), "--bind", "127.0.0.1", "--directory", REPO])
+                stills.start("static server for the judges' page", ["-m", "http.server", str(webport), "--bind", "127.0.0.1", "--directory", REPO],
+                             log_path=os.path.join(tempfile.mkdtemp(prefix="look-static-", dir=os.environ.get("TMPDIR") or "/tmp"), "static.log"))   # a log file: a pipe nobody reads fills and stops the server
                 web = "http://localhost:%d/web/" % webport
                 stills.wait_until(lambda: socket.socket().connect_ex(("127.0.0.1", webport)) == 0, "the static server", 20, 0.2)
                 web_screens = [("web-graph", "#/graph", [".gwrap .gcard", "[data-helper]"]),
