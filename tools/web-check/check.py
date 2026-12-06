@@ -228,11 +228,11 @@ def main():
     last_n = len(replay["steps"]) - 1
     n_at = lambda sec: max(s["n"] for s in replay["steps"] if s["at"] and int(round(time_ms(s["at"]) / 1000)) - first <= sec)
     all_agents = [m.group(1) for s in replay["steps"] for m in [re.match(r'add Agent "([^"]+)"', s["what"])] if m]
-    # the crew's Agents (tool "crew") are in the database but are no helpers: the page leaves them out of every helper list, count and the Graph
+    # the crew's and the talk box's Agents (tools "crew", "talk box") are in the database but are no helpers: the page leaves them out of every helper list, count and the Graph
     crew_agents = [s["entry"]["record"]["action"]["fields"]["name"] for s in replay["steps"]
                    if s.get("entry") and s["entry"]["record"]["action"].get("action") == "add_item"
                    and s["entry"]["record"]["action"].get("kind") == "Agent"
-                   and s["entry"]["record"]["action"]["fields"].get("tool") == "crew"]
+                   and s["entry"]["record"]["action"]["fields"].get("tool") in ("crew", "talk box")]
     agents = [a for a in all_agents if a not in crew_agents]
     # the first quiet stretch after a signing's real-time window, in slider seconds
     win_ends = [int(round(time_ms(t) / 1000)) - first + AFTER_S for t in signs]

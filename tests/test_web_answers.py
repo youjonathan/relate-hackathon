@@ -251,3 +251,20 @@ def test_the_labels_in_javascript_equal_the_python_labels(tmp_path):
     # the three labels all occur among the inputs
     seen = {l[2] for name in js for l in js[name].get("labels", [])}
     assert seen == set(labels.LABELS)
+
+
+def test_a_talk_box_agent_in_a_replay_is_no_helper_and_is_not_drawn(tmp_path):
+    """The JS answers leave out the talk box's Agent as the Python does (`sorting.NON_HELPER_TOOLS`): the helpers
+    and the Graph are the same with the Agent in the replay as without it."""
+    replay = json.loads(REPLAY.read_text(encoding="utf-8"))
+    plain = _node(REPLAY, QUERIES)
+    replay["steps"][-1]["statements"].append(
+        {"p": {"created_by": "theo-helper", "fields": {"name": "talk box", "tool": "talk box"}, "id": "agent-maya-talkbox"},
+         "q": "CREATE (n:`Agent` {id: $id, created_by: $created_by}) SET n += $fields"})
+    boxed_file = tmp_path / "replay.json"
+    boxed_file.write_text(json.dumps(replay), encoding="utf-8")
+    boxed = _node(boxed_file, QUERIES)
+    assert boxed["helpers"] == plain["helpers"]
+    assert not [h for h in boxed["helpers"]["helpers"] if h["tool"] == "talk box"]
+    assert boxed["graph"] == plain["graph"]
+    assert "agent-maya-talkbox" not in json.dumps(boxed["graph"])

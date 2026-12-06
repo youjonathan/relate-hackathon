@@ -37,7 +37,7 @@
   })();
   A.NotFound = NotFound;
 
-  var CREW_TOOL = 'crew';   // research.CREW_TOOL
+  var NON_HELPER_TOOLS = ['crew', 'talk box'];   // sorting.NON_HELPER_TOOLS: research.CREW_TOOL and the talk box's tool
   function has(obj, key) { return Object.prototype.hasOwnProperty.call(obj, key); }
 
   // ---- saidback.py ----
@@ -751,9 +751,9 @@
     var linkNames = S.sortedIds(Object.keys(kinds.links).filter(function (k) { return NOT_DRAWN_LINKS.indexOf(k) < 0; }));
     var itemRows = rows(ctx, 'GRAPH_ITEMS', { kinds: kindNames });
     var linkRows = rows(ctx, 'GRAPH_LINKS', { links: linkNames, kinds: kindNames });
-    // the crew's Agents are no helpers (docs/crew.md): the Graph leaves them out, with every link to them
+    // the crew's and the talk box's Agents are no helpers (docs/crew.md): the Graph leaves them out, with every link to them
     itemRows = itemRows.filter(function (r) {
-      return !(r.labels.indexOf('Agent') >= 0 && r.props && r.props.tool === CREW_TOOL);
+      return !(r.labels.indexOf('Agent') >= 0 && r.props && NON_HELPER_TOOLS.indexOf(r.props.tool) >= 0);
     });
     var known = new Set(itemRows.map(function (r) { return r.id; }));
     var items = itemRows.map(function (r) {

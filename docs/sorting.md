@@ -60,7 +60,7 @@ MATCH (a:Agent)-[:TOOK]->(w:Work)-[:SERVES]->(c:Choice) WHERE c.id IN $live AND 
 
 **Who is warned, by a shared file?** Two reads and no path search. The first gives each file that work for a part that is not live changed, with those parts and Works; the second gives one row per Agent, Work and file for each Work serving a live part. A row of the second whose file is in the first is a warning, and it names the file. (`FILES_OF_NON_LIVE`, `FILES_OF_LIVE`)
 ```cypher
-MATCH (dw:Work)-[:SERVES]->(dc:Choice) WHERE NOT dc.id IN $live MATCH (dw)-[:CHANGED]->(f:File) RETURN f.id AS file_id, collect(DISTINCT [dc.id, dw.id, dw.title]) AS dropped ORDER BY file_id
+MATCH (dw:Work)-[:SERVES]->(dc:Choice) WHERE NOT dc.id IN $live MATCH (dw)-[:CHANGED]->(f:File) WITH f, dc, dw ORDER BY f.id, dc.id, dw.id RETURN f.id AS file_id, collect(DISTINCT [dc.id, dw.id, dw.title]) AS dropped ORDER BY file_id
 ```
 
 ```cypher
