@@ -24,7 +24,7 @@
 .nw-team{align-self:stretch;overflow-wrap:normal}
 .nw-team>summary{cursor:pointer;font-size:12px;color:var(--text2)}
 .nw-team>.nw-code{margin-top:6px}
-.nw-fp{font:510 28px/36px ui-monospace,Menlo,monospace;letter-spacing:.04em;color:var(--text);user-select:text;max-width:100%;overflow-wrap:anywhere}
+.nw-fp{font:600 28px/36px ui-monospace,Menlo,monospace;letter-spacing:.04em;color:var(--text);user-select:text;max-width:100%;overflow-wrap:anywhere}
 .nw-adm{padding:0 0 12px}
 .nw-pk1 .nw-pkbody>*{max-width:100%;overflow-wrap:anywhere}
 .nw-spin{animation:nw-spin 1s linear infinite}

@@ -1054,7 +1054,7 @@
     put('card', 'gcard small' + (anyLit && !focus ? ' lit' : '') + (view.cardSelected ? ' sel' : ''),
         'left:' + Math.round(cd.x) + 'px;top:' + Math.round(cd.y) + 'px;width:' + cd.w + 'px',
         '<span class="l">Change' + (cd.number != null ? '<span class="grow"></span><span class="tag">v' + esc(cd.number) + '</span>' : '') + '</span>' +
-        '<span class="s" style="font-weight:590">' + esc(cd.sentence) + '</span>');
+        '<span class="s" style="font-weight:700">' + esc(cd.sentence) + '</span>');
     var litN = 0, darkN = 0, lateN = 0, labels = 0;
     m.list.forEach(function (n) {
       var r = n.type === 'helper' ? 12 : 8;
