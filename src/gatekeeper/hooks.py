@@ -1352,7 +1352,7 @@ def perform_helper_command(run: Run) -> dict | None:
 CLASS_ORDER = ("publish", "send", "spend", "delete")
 STARTER_FILE = Path(__file__).resolve().parents[2] / "kinds" / "rights-starter.json"
 SHELL_LOOK = 4000  # the first characters of a command that are looked at
-MATCH_BUDGET = 0.2  # seconds for all the matching of one call
+MATCH_BUDGET = 0.2  # seconds of the hook's own processor time for all the matching of one call (a loaded laptop must not make a match)
 RIGHTS_KEEP = 5.0  # seconds the rights are kept in the session state
 GH_WAIT = 3.0  # seconds `gh` may take to say whether a repo is private
 VISIBILITY_KEEP = 300.0  # seconds a repo's visibility is kept
@@ -1491,6 +1491,14 @@ def normalise_command(cmd: str) -> str:
         word = cmd.split(None, 1)
         if word and word[0] in WRAPPERS:
             cmd = word[1].lstrip() if len(word) > 1 else ""
+            valued = {"sudo": ("-u", "-g", "-C", "-h", "-p"), "nice": ("-n",), "env": ("-u",)}.get(word[0], ())
+            while cmd.startswith("-"):  # the wrapper's own options (and the value some take)
+                opt, _, rest = cmd.partition(" ")
+                cmd = rest.lstrip()
+                if opt in valued:
+                    cmd = cmd.partition(" ")[2].lstrip()
+                if opt == "--":
+                    break
             continue
         break
     return " ".join(cmd.split())
@@ -1697,19 +1705,19 @@ def find_match(run, rights: dict, subject: tuple[str, object]):
     runs out counts as a match."""
     import signal
     kind, value = subject
-    deadline = time.monotonic() + MATCH_BUDGET
+    deadline = time.process_time() + MATCH_BUDGET
     can_alarm = hasattr(signal, "setitimer")
     for key, who, pkind, name, test, regex in ordered_patterns(rights):
         if pkind != kind or not 1 <= len(regex) <= 300:
             continue
-        left = deadline - time.monotonic()
+        left = deadline - time.process_time()
         hit = None
         try:
             if left <= 0:
                 raise MatchTimeout
             if can_alarm:
-                old = signal.signal(signal.SIGALRM, _alarm)
-                signal.setitimer(signal.ITIMER_REAL, left)
+                old = signal.signal(signal.SIGVTALRM, _alarm)
+                signal.setitimer(signal.ITIMER_VIRTUAL, left)
             try:
                 rx = re.compile(regex)
                 if kind == "tool":
@@ -1718,8 +1726,8 @@ def find_match(run, rights: dict, subject: tuple[str, object]):
                     hit = next((c for c in value if rx.match(c)), None)
             finally:
                 if can_alarm:
-                    signal.setitimer(signal.ITIMER_REAL, 0)
-                    signal.signal(signal.SIGALRM, old)
+                    signal.setitimer(signal.ITIMER_VIRTUAL, 0)
+                    signal.signal(signal.SIGVTALRM, old)
         except MatchTimeout:
             hit = value if kind == "tool" else (value[0] if value else "")
         except re.error:
