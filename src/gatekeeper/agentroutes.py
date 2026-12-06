@@ -170,8 +170,8 @@ def _relative(text: str, worktree) -> str:
     with contextlib.suppress(OSError):
         roots.add(str(Path(worktree).resolve()))
     for root in sorted((r for r in roots if r), key=len, reverse=True):
-        text = re.sub(r"(?<![\w./-])" + re.escape(root) + r"/(?=[\w.~$@%+=,:-])", "", text)
-        text = re.sub(r"(?<![\w./-])" + re.escape(root) + r"/(?![\w.~$@%+=,:-])", "./", text)
+        text = re.sub(r"(?<![\w./-])" + re.escape(root) + r"/(?=[\w.~$@%+=-])", "", text)
+        text = re.sub(r"(?<![\w./-])" + re.escape(root) + r"/(?![\w.~$@%+=-])", "./", text)
         text = re.sub(r"(?<![\w./-])" + re.escape(root) + r"(?![\w./-])", ".", text)
     return text
 
