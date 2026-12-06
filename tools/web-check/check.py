@@ -433,7 +433,7 @@ def main():
                 got = page.evaluate("""async () => {
                     const post = await fetch('/api/drafts', {method: 'POST', body: '{}'});
                     const passkey = await fetch('/api/passkey');
-                    const other = await fetch('/api/demo');
+                    const other = await fetch('/api/nothing-here');
                     const own = await fetch('page.css');
                     return [post.status, await post.json(), passkey.status, await passkey.json(), other.status, own.status];
                 }""")

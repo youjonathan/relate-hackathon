@@ -1,7 +1,7 @@
 /* The judges' page: the app's frame under a control bar of its own and over a query drawer.
    Everything uses the app's variables and type (src/gatekeeper/app/look.css). */
 html,body{width:100%;height:100%;overflow:hidden;background:var(--bg)}
-body{display:flex;flex-direction:column;color:var(--text);font:13px/18px Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased;color-scheme:dark}
+body{display:flex;flex-direction:column;color:var(--text);font:13px/18px var(--font-text);-webkit-font-smoothing:antialiased;color-scheme:dark}
 #rp-stage{flex:1;min-height:0;min-width:0;position:relative}
 #root{position:absolute;left:0;top:0;right:0;bottom:0;overflow:hidden}
 /* the app's frame keeps its own 1440 x 900 and is scaled as a whole to fit (page.js sets --fs, --fx, --fy) */
@@ -24,7 +24,7 @@ body{display:flex;flex-direction:column;color:var(--text);font:13px/18px Inter,s
 /* the control bar */
 #rp-bar{flex:none;padding:6px 16px 4px;border-bottom:1px solid var(--line);background:var(--bg);display:flex;flex-direction:column;gap:4px;letter-spacing:-.01em}
 .rp-row{display:flex;align-items:center;gap:8px;height:28px;min-width:0}
-.rp-brand{font:590 13px/18px Inter,system-ui,sans-serif;letter-spacing:-.01em;margin-right:4px}
+.rp-brand{font:700 13px/18px var(--font-text);letter-spacing:-.01em;margin-right:4px}
 #rp-title{white-space:nowrap}
 .rp-about{flex:1;min-width:0;position:relative;color:var(--text3);font-size:12px;line-height:16px}
 .rp-about summary{cursor:pointer;width:max-content;list-style-position:inside}
@@ -60,17 +60,23 @@ body{display:flex;flex-direction:column;color:var(--text);font:13px/18px Inter,s
 .rp-d-left{width:460px;flex:none;border-right:1px solid var(--line);padding:8px 16px 12px;display:flex;flex-direction:column;gap:8px;min-height:0}
 .rp-d-head{display:flex;align-items:center;gap:8px;height:28px}
 .rp-d-list{display:flex;flex-direction:column;gap:4px}
-.rp-q{display:flex;align-items:center;gap:8px;height:28px;padding:0 10px 0 6px;border:1px solid var(--line2);border-radius:6px;background:var(--panel);color:var(--text);font:510 12px/16px Inter,system-ui,sans-serif;text-align:left;cursor:pointer}
+.rp-q{display:flex;align-items:center;gap:8px;height:28px;padding:0 10px 0 6px;border:1px solid var(--line2);border-radius:6px;background:var(--panel);color:var(--text);font:600 12px/16px var(--font-text);text-align:left;cursor:pointer}
 .rp-q:hover{background:var(--overlay);border-color:#3A3D47}
-.rp-qn{width:18px;height:18px;border-radius:50%;background:var(--overlay);color:var(--text2);font:510 11px/18px Inter,system-ui,sans-serif;text-align:center;flex:none}
+.rp-qn{width:18px;height:18px;border-radius:50%;background:var(--overlay);color:var(--text2);font:600 11px/18px var(--font-text);text-align:center;flex:none}
 #rp-d-box{flex:1;min-height:56px;resize:none;border:1px solid var(--line2);border-radius:6px;background:var(--bg);color:var(--text);padding:8px 10px;font:12px/17px ui-monospace,SFMono-Regular,Menlo,monospace}
 #rp-d-box:focus{outline:2px solid var(--text);outline-offset:-1px}
 .rp-d-actions{display:flex;align-items:center;gap:8px}
 .rp-d-actions .btn{cursor:pointer;font-family:inherit}
 .rp-d-right{flex:1;min-width:0;padding:12px 16px;overflow:auto}
 .rp-d-out table{border-collapse:collapse;font-size:12px;line-height:16px;margin-bottom:8px}
-.rp-d-out th{text-align:left;font-weight:510;color:var(--text3);padding:6px 16px 6px 0;border-bottom:1px solid var(--line2);white-space:nowrap}
+.rp-d-out th{text-align:left;font-weight:700;color:var(--text3);padding:6px 16px 6px 0;border-bottom:1px solid var(--line2);white-space:nowrap}
 .rp-d-out td{padding:6px 16px 6px 0;border-bottom:1px solid var(--line);color:var(--text);vertical-align:top}
 .rp-d-err{color:var(--stop);font:12px/17px ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap}
 /* under 800 px the control bar may wrap; the slider keeps its row */
 @media (max-width:799px){.rp-ctl{flex-wrap:wrap;height:auto;row-gap:4px}.rp-ctl .rp-step{flex:1 1 100%}}
+
+/* the sky: the app's frame is scaled and moved, so the moon (fixed to the window in the app) is placed in the frame
+   instead: sky.js gives each panel its place in the frame (--sb-ox, --main-ox and the like) */
+.sky-on .sb,.sky-on .main{background-size:1440px 900px,1440px 900px,1440px 900px,auto;background-repeat:no-repeat}
+.sky-on .sb{background-position:calc(var(--sb-ox,0px)*-1) calc(var(--sb-oy,0px)*-1),calc(var(--sb-ox,0px)*-1) calc(var(--sb-oy,0px)*-1),calc(var(--sb-ox,0px)*-1) calc(var(--sb-oy,0px)*-1),0 0}
+.sky-on .main{background-position:calc(var(--main-ox,0px)*-1) calc(var(--main-oy,0px)*-1),calc(var(--main-ox,0px)*-1) calc(var(--main-oy,0px)*-1),calc(var(--main-ox,0px)*-1) calc(var(--main-oy,0px)*-1),0 0}
