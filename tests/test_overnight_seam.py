@@ -416,3 +416,16 @@ def test_a_bad_command_error_does_not_list_the_inner_command(capsys):
     err = capsys.readouterr().err
     assert "invalid choice: 'nosuchcommand'" in err and "choose from parts, start, status, stop, summary, done-when" in err
     assert "_run" not in err
+
+
+@pytest.mark.parametrize("message", [
+    "argument COMMAND: invalid choice: 'x' (choose from parts, start, done-when, _run)",
+    "argument COMMAND: invalid choice: 'x' (choose from 'parts', 'start', 'done-when', '_run')",
+])
+def test_the_inner_command_is_left_out_of_the_choices_in_either_form_python_prints(message, capsys):
+    from gatekeeper.overnight.__main__ import build_parser
+    with pytest.raises(SystemExit) as stopped:
+        build_parser().error(message)
+    assert stopped.value.code == 1
+    err = capsys.readouterr().err
+    assert "_run" not in err and "done-when)" in err.replace("'", "") and err.rstrip().endswith("; see --help")

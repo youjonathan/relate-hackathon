@@ -18,6 +18,7 @@ from test_demo_state import sign_v2, v2_text
 from test_overnight_seam import COMMIT, make_repo
 from test_hooks import git
 
+REAL_UNSAFE_REASON = merge.unsafe_reason
 RUN_ID = "20261205-060000"
 START = "2026-12-05T06:00:00Z"
 STOP = "2026-12-05T16:00:00Z"
@@ -86,6 +87,7 @@ def stand_ins(monkeypatch):
     monkeypatch.setattr(power, "sleep_report", lambda run, now=None, end=None: state["report"])
     monkeypatch.setattr(merge, "branch_state",
                         lambda wt: {"last_commit": "c0ffee1 tidy", "last_commit_at": "2026-12-05T15:30:00Z", "uncommitted": 2})
+    monkeypatch.setattr(merge, "unsafe_reason", lambda *a, **k: None)  # most runs here are made up: no repository to read
     monkeypatch.setattr(merge, "undo_line", lambda branch, commit: f"git revert -m 1 {commit}  (on {branch})")
     monkeypatch.setattr(cards, "load", lambda run: list(state["cards"]))
     monkeypatch.setattr(cards, "from_left_out", lambda lines, by_work: [dict(c) for c in state["left_cards"]])
@@ -717,7 +719,8 @@ def git_repo_run(tmp_path, commit_on_branch, **over):
     return run, branch
 
 
-def test_its_work_is_committed_is_said_only_when_the_branch_has_work(tmp_path, stand_ins):
+def test_its_work_is_committed_is_said_only_when_the_branch_has_work(tmp_path, stand_ins, monkeypatch):
+    monkeypatch.setattr(merge, "unsafe_reason", REAL_UNSAFE_REASON)
     run, branch = git_repo_run(tmp_path / "with", commit_on_branch=True)
     take = summary.build(run)["helpers"][0]["take_it"]
     assert take.startswith("Its work is committed on its branch. If you want it, run `git merge ")
@@ -727,7 +730,8 @@ def test_its_work_is_committed_is_said_only_when_the_branch_has_work(tmp_path, s
     assert "committed on its branch" not in summary.as_text(summary.build(run))
 
 
-def test_a_set_wip_commit_counts_as_committed_work(tmp_path, stand_ins):
+def test_a_set_wip_commit_counts_as_committed_work(tmp_path, stand_ins, monkeypatch):
+    monkeypatch.setattr(merge, "unsafe_reason", REAL_UNSAFE_REASON)
     run, branch = git_repo_run(tmp_path, commit_on_branch=False, wip_commit="abc1234")
     assert summary.build(run)["helpers"][0]["take_it"].startswith("Its work is committed on its branch.")
 
@@ -743,7 +747,8 @@ def test_a_branch_that_could_not_be_checked_says_so_and_gets_no_merge_line(tmp_p
     assert "git merge" not in take
 
 
-def test_with_no_saved_check_a_branch_that_is_not_there_is_not_called_clean(tmp_path, stand_ins):
+def test_with_no_saved_check_a_branch_that_is_not_there_is_not_called_clean(tmp_path, stand_ins, monkeypatch):
+    monkeypatch.setattr(merge, "unsafe_reason", REAL_UNSAFE_REASON)
     run, branch = git_repo_run(tmp_path, commit_on_branch=True)
     record = layout.read_json(run.helper(1).record)
     record["branch"] = f"overnight/{RUN_ID}/no-such-branch"
