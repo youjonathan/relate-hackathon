@@ -26,6 +26,7 @@
     pencil: '<path d="M9.2 2.8l2 2L5 11H3v-2z"/>',
     product: '<path d="M2.5 6.5 7 2.5l4.5 4v5h-9z"/><path d="M5.6 11.5V8.6h2.8v2.9"/>',
     notes: '<rect x="2.5" y="3" width="9" height="8" rx="1.5"/><path d="M8.5 3v8"/>',
+    talk: '<path d="M2.5 3.5h9v6h-5l-2.5 2v-2h-1.5z"/>',
     helpers: '<rect x="2.5" y="4.5" width="9" height="7" rx="2"/><path d="M7 4.5V2.5"/>' +
       '<circle cx="5.3" cy="8" r=".7" fill="currentColor" stroke="none"/>' +
       '<circle cx="8.7" cy="8" r=".7" fill="currentColor" stroke="none"/>',
@@ -200,7 +201,7 @@
   // ---- screens and routes ----
   var screens = {};
   var current = { name: null, watches: [] };
-  var ROUTE_NAMES = { product: 1, change: 1, helpers: 1, 'new': 1, notes: 1, graph: 1, demo: 1, event: 1, research: 1 };
+  var ROUTE_NAMES = { product: 1, change: 1, helpers: 1, 'new': 1, notes: 1, graph: 1, demo: 1, event: 1, research: 1, talk: 1 };
 
   function screen(name, def) { screens[name] = def || {}; }
   function screenDef(name) {   // the registered definition, so a screen's plain functions can hang on it and tests reach them
@@ -216,7 +217,7 @@
   function resolveRoute() {
     var h = location.hash || '';
     var m = /^#\/([^\/?]+)((?:\/[^\/]*)*)$/.exec(h);
-    if (m && Object.prototype.hasOwnProperty.call(ROUTE_NAMES, m[1]) && screens[m[1]]) {
+    if (m && Object.prototype.hasOwnProperty.call(ROUTE_NAMES, m[1]) && screens[m[1]] && (m[1] !== 'talk' || switchOn('talk'))) {   // Talk's address is unknown while its switch is off
       try {
         var rest = m[2].replace(/^\//, '').replace(/\/$/, '');   // "#/helpers/" has no params
         var params = rest === '' ? [] : rest.split('/').map(decodeURIComponent);
@@ -641,6 +642,7 @@
       ico(ICON.chevron) + '<span class="grow"></span><span class="ib inert">' + ico(ICON.search) +
       '</span><span class="ib inert">' + ico(ICON.pencil) + '</span></div>';
     if (window.App && window.App.queue) h += window.App.queue.row(nav);   // "Your turn" (queue.js), only while its switch is on
+    if (switchOn('talk')) h += navItem('talk', ICON.talk, 'Talk', '', nav === 'talk');
     h += navItem('event', ICON.event, 'Event', '', nav === 'event');
     h += navItem('product', ICON.product, 'Product', '', nav === 'product');
     h += navItem('demo', ICON.demo, 'Demo', '', nav === 'demo');

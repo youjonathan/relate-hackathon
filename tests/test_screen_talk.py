@@ -1,0 +1,306 @@
+"""The Talk screen (src/gatekeeper/app/screen-talk.js, the switch `talk`), run in node through tests/js/app_harness.cjs on
+made-up answers in the shape of `GET /api/talk` and `GET /api/talk/<id>` (the server's routes are tested elsewhere)."""
+import json
+import re
+
+from test_pageserver import run_app
+from test_screen_product import SCREEN, answers_after, text
+from test_screen_suggested import ROUTE as SUG_ROUTE, SUG_URL, run_new, saved
+
+TALK = "screen-talk.js"
+V2 = "version-maya-2"
+AGENT = "agent-theo-codex1"
+TID = "talkturn-maya-0123456789abcdef"
+TID2 = "talkturn-priya-fedcba9876543210"
+
+
+def rests(**over):
+    r = {"kind": "Agent", "item": AGENT, "line": "theo-codex-1 has not heard version 2 yet.", "read": "GET /api/changes/" + V2}
+    r.update(over)
+    return r
+
+
+def turn(**over):
+    t = {"id": TID, "at": "2026-11-28T11:05:12Z", "by": "maya", "asked": "Who has not heard the change?", "status": "ready", "reason": "",
+         "answered": True, "sentences": [{"text": "theo-codex-1 has not heard version 2 yet.", "rests": [0]},
+                                         {"text": "The change is version 2, made by Maya.", "rests": [1, 2]}],
+         "rests_on": [rests(), rests(kind="Version", item=V2, line="Version 2 was made by Maya at 11:00."),
+                      rests(kind="Choice", item="choice-cal", line="Calendar view was dropped: nobody opens a calendar.", read="")],
+         "drafted": "", "draft": None, "version": V2, "shared": True, "shared_reason": "", "mine": True}
+    t.update(over)
+    return t
+
+
+def talk(*turns, source="key", **over):
+    a = {"ok": True, "person": "maya", "source": source, "can_share": True, "why_not_shared": "", "turns": list(turns),
+         "coverage": "%d talk turns read from the graph, 0 kept on this laptop only" % len(turns)}
+    a.update(over)
+    return a
+
+
+def go(talk_answer=None, on=True, steps=(), extra=None, files=(), hash="#/talk"):
+    answers = dict(answers_after())
+    answers["/api/switches"] = {"talk": on}
+    if talk_answer is not None:
+        answers["/api/talk"] = talk_answer
+    answers.update(extra or {})
+    return run_app({"defaults": False, "hash": hash, "answers": answers, "steps": list(steps), "person": "maya",
+                    "meta": {"display-name": "All-Nighter"}}, SCREEN, *files, TALK)
+
+
+def click(tk, **attrs):
+    return {"click": {"attrs": dict({"data-tk": tk}, **{"data-" + k: v for k, v in attrs.items()})}}
+
+
+def type_(value):
+    return {"input": {"attrs": {"data-tk-f": "ask"}, "value": value}}
+
+
+def posts(out):
+    return [(p["path"], json.loads(p["body"])) for p in out["posted"]]
+
+
+# ---- the switch off ----
+def off_spec(switches, hash, files):
+    answers = dict(answers_after())
+    if switches is not None:
+        answers["/api/switches"] = switches
+    answers["/api/talk"] = talk(turn())
+    return {"defaults": False, "hash": hash, "answers": answers, "person": "maya", "meta": {"display-name": "All-Nighter"}}
+
+
+def test_the_switch_off_leaves_the_side_bar_and_the_screens_exactly_as_they_are_and_never_asks():
+    for switches in ({}, {"talk": False}):
+        for hash, screens in (("#/product", [SCREEN]), ("#/event", ["screen-event.js"]), ("#/notes", ["screen-notes.js"])):
+            plain = run_app(off_spec(switches, hash, screens), *screens)
+            with_talk = run_app(off_spec(switches, hash, screens), *screens, TALK)
+            for k in ("sb", "tb", "screen"):
+                assert with_talk[k] == plain[k], (switches, hash, k)
+            assert 'data-go="#/talk"' not in with_talk["sb"]
+            assert not any(p.startswith("/api/talk") for p in with_talk["fetched"])
+
+
+def test_the_address_is_an_unknown_one_while_the_switch_is_off():
+    for switches in ({}, {"talk": False}):
+        unknown = run_app(off_spec(switches, "#/nothing-here", [SCREEN]), SCREEN, TALK)
+        talk_ = run_app(off_spec(switches, "#/talk", [SCREEN]), SCREEN, TALK)
+        assert talk_["screen"] == unknown["screen"] and talk_["sb"] == unknown["sb"] and talk_["tb"] == unknown["tb"]
+        assert "Talk to" not in talk_["screen"]
+        assert not any(p.startswith("/api/talk") for p in talk_["fetched"])
+
+
+# ---- the switch on ----
+def test_talk_is_the_first_row_of_the_side_bar_and_lit_on_its_screen():
+    out = go(talk(turn()))
+    rows = re.findall(r'class="ni(?: act)?" data-go="(#/\w+)"', out["sb"])
+    assert rows[0] == "#/talk" and rows[1] == "#/event"
+    assert 'class="ni act" data-go="#/talk"' in out["sb"]
+    assert "/api/talk" in out["fetched"]
+    assert 'data-go="#/talk"' not in go(talk(turn()), on=False, hash="#/product")["sb"]
+
+
+def test_the_heading_uses_the_display_name_and_the_quiet_line_says_what_it_is():
+    t = text(go(talk(turn()))["screen"])
+    assert t.startswith("Talk to All-Nighter")
+    assert "Ask about the plan, or ask for a change. It answers only from what is in the plan, and a drafted change waits for someone to confirm it." in t
+    assert "Nobody has asked anything yet." in text(go(talk())["screen"])
+
+
+def test_the_conversation_is_oldest_first_with_who_asked_and_when():
+    first = turn(id="talkturn-theo-1", by="theo", mine=False, at="2026-11-28T10:00:00Z", asked="What is the plan?")
+    second = turn()
+    s = go(talk(first, second))["screen"]
+    assert s.index("What is the plan?") < s.index("Who has not heard the change?")
+    t = text(s)
+    assert "Theo asked at 10:00" in t and "You asked at 11:05" in t
+
+
+def test_each_sentence_has_numbered_marks_for_the_lines_it_rests_on():
+    s = go(talk(turn()))["screen"]
+    assert s.count('data-tk="sentence"') == 2 and s.count('data-tk="mark"') == 3
+    first = s[s.index('data-i="0">theo-codex-1'):s.index('data-i="1">The change')]
+    assert re.findall(r'data-tk="mark"[^>]*>(\d+)<', first) == ["1"]
+    assert re.findall(r'data-tk="mark"[^>]*>(\d+)<', s[s.index('data-i="1">The change'):]) == ["2", "3"]
+
+
+def test_the_right_column_starts_with_what_it_answers_from_and_that_it_never_makes_a_change():
+    side = go(talk(turn()))["screen"].split('<aside class="tk-side">')[1]
+    t = text(side)
+    assert t.startswith("What it answers from")
+    for w in ("Who has heard the latest change", "What each AI helper is working on", "What answers each scoring line",
+              "What was dropped, and why", "The team’s earlier questions"):
+        assert w in t
+    assert "It never makes a change: it drafts one, and a person confirms it in New change." in t
+
+
+def test_pressing_a_sentence_shows_each_cited_line_word_for_word_with_its_link():
+    out = go(talk(turn()), steps=[click("sentence", turn=TID, i="1")])
+    side = out["screen"].split('<aside class="tk-side">')[1]
+    t = text(side)
+    assert t.startswith("What this rests on")
+    assert "Version 2 was made by Maya at 11:00." in t and "Calendar view was dropped: nobody opens a calendar." in t
+    assert "theo-codex-1 has not heard" not in t
+    assert 'data-go="#/change/' + V2 + '"' in side and "Open the change" in t
+    assert 'data-go="#/product/choice-cal"' in side
+    # pressing it again goes back to the default
+    again = go(talk(turn()), steps=[click("sentence", turn=TID, i="1"), click("sentence", turn=TID, i="1")])
+    assert text(again["screen"].split('<aside class="tk-side">')[1]).startswith("What it answers from")
+
+
+def test_pressing_a_mark_shows_that_one_line_and_where_it_was_read_from():
+    side = go(talk(turn()), steps=[click("mark", turn=TID, i="0")])["screen"].split('<aside class="tk-side">')[1]
+    assert text(side).count("theo-codex-1 has not heard version 2 yet.") == 1
+    assert "Read from /api/changes/" + V2 in text(side)
+    assert 'data-go="#/helpers/' + AGENT + '"' in side and "Open the AI helper" in text(side)
+    assert "Version 2 was made" not in text(side)
+
+
+def test_every_kind_of_cited_line_links_to_its_screen():
+    r = [rests(kind="ScoringLine", item="line-1", line="Usefulness: 25 points."), rests(kind="RequiredItem", item="item-1", line="A demo video."),
+         rests(kind="TalkTurn", item=TID2, line="Priya asked: what changed?"), rests(kind="Work", item="work-1", line="Maya’s task."),
+         rests(kind="", item="", line="Said without a source.")]
+    t = turn(sentences=[{"text": "All of it.", "rests": [0, 1, 2, 3, 4]}], rests_on=r)
+    side = go(talk(t), steps=[click("sentence", turn=TID, i="0")])["screen"].split('<aside class="tk-side">')[1]
+    assert side.count('data-go="#/event"') == 2
+    assert 'data-go="#/talk/' + TID2 + '"' in side
+    assert "Maya’s task." in side and "Said without a source." in side
+    assert side.count("data-go=") == 3   # the two event lines, the question and none for the rest
+
+
+def test_a_link_to_a_turn_opens_the_talk_screen_with_that_turn_marked():
+    other = turn(id=TID2, by="priya", mine=False, asked="What changed?")
+    out = go(talk(other, turn()), hash="#/talk/" + TID2)
+    assert out["screen"].count('class="tk-turn hit"') == 1 and 'class="tk-turn hit" id="tk-' + TID2 + '"' in out["screen"]
+
+
+def test_a_turn_the_plan_cannot_answer_says_so_in_fixed_words():
+    t = turn(answered=False, sentences=[], rests_on=[])
+    s = go(talk(t))["screen"]
+    assert "The plan does not say." in text(s) and 'data-tk="sentence"' not in s
+
+
+def test_a_drafted_change_on_the_asking_laptop_opens_in_new_change():
+    t = turn(drafted="Drop Calendar view", draft={"id": "suggestion-20261128-ab12cd34", "status": "ready"})
+    s = go(talk(t))["screen"]
+    assert "Drop Calendar view" in s and "Nothing changes until someone confirms it." in text(s)
+    assert 'data-go="#/new/suggested/suggestion-20261128-ab12cd34"' in s and "Open in New change" in text(s)
+
+
+def test_a_drafted_change_on_another_laptop_is_only_told_about():
+    t = turn(id=TID2, by="priya", mine=False, drafted="Drop Calendar view", draft=None)
+    s = go(talk(t))["screen"]
+    assert "Priya was given a drafted change: “Drop Calendar view”" in text(s)
+    assert "Open in New change" not in s and "#/new/suggested" not in s
+
+
+def test_a_turn_being_written_shows_reading_the_plan_and_is_asked_again_every_1_5_seconds():
+    writing = turn(status="writing", answered=False, sentences=[], rests_on=[])
+    ready = turn()
+    url = "/api/talk/" + TID
+    out = go(talk(writing), extra={url: [writing, writing, ready], "/api/talk": [talk(writing), talk(ready)]},
+             steps=[{"fire": 1500}, {"fire": 1500}, {"fire": 1500}])
+    assert "Reading the plan…" in text(out["steps"][0]["screen"])
+    assert out["fetched"].count(url) == 3
+    assert "Reading the plan…" in text(out["steps"][1]["screen"])
+    last = out["steps"][2]["screen"]
+    assert "Reading the plan…" not in text(last) and "theo-codex-1 has not heard version 2 yet." in last
+
+
+def test_a_turn_that_was_never_written_is_not_asked_about_again_once_failed():
+    writing = turn(status="writing", answered=False, sentences=[], rests_on=[])
+    failed = turn(status="failed", reason="The language model did not answer.", answered=False, sentences=[], rests_on=[])
+    url = "/api/talk/" + TID
+    out = go(talk(writing), extra={url: [failed], "/api/talk": [talk(writing), talk(failed)]}, steps=[{"fire": 1500}, {"fire": 1500}])
+    assert "The language model did not answer." in text(out["steps"][0]["screen"])
+    assert out["fetched"].count(url) == 1
+
+
+def test_a_turn_kept_on_this_laptop_only_says_so_with_its_reason():
+    t = turn(shared=False, shared_reason="the gatekeeper is not running")
+    s = text(go(talk(t))["screen"])
+    assert "Kept on this laptop only: the gatekeeper is not running" in s
+    assert "Kept on this laptop only" not in text(go(talk(turn()))["screen"])
+
+
+def test_the_box_has_its_words_and_the_line_says_where_what_you_ask_goes():
+    s = go(talk(turn()))["screen"]
+    assert 'placeholder="Ask about the plan, or ask for a change"' in s and 'maxlength="1000"' in s
+    assert "What you ask, and the plan’s lines (names of people and helpers included), go to Anthropic’s Claude on this laptop’s own key." in text(s)
+
+
+def test_ask_posts_the_trimmed_words_to_api_talk_and_reads_the_conversation_again():
+    new = turn(id=TID2, asked="Drop Calendar view", status="writing", answered=False, sentences=[], rests_on=[])
+    # one answer serves the GET and the POST (the harness keeps one list for a path): a 202 whose body is also the conversation
+    both = {"$status": 202, "$body": dict(talk(turn()), id=TID2)}
+    after = talk(turn(), new)
+    out = go(None, extra={"/api/talk": [both, after]}, steps=[type_("  Drop Calendar view "), click("ask")])
+    assert posts(out) == [("/api/talk", {"asked": "Drop Calendar view"})]
+    assert out["fetched"].count("/api/talk") >= 2
+    assert 'data-tk-f="ask" placeholder="Ask about the plan, or ask for a change"></textarea>' in out["screen"]   # the box is empty again
+
+
+def test_an_empty_box_posts_nothing():
+    out = go(talk(turn()), steps=[click("ask"), type_("   "), click("ask")])
+    assert out["posted"] == []
+    assert 'class="btn sm off" data-tk="ask"' in out["screen"]
+
+
+POST_STUB = """
+window.postCalls = [];
+App.post = function (path, body) { window.postCalls.push([path, body]); return Promise.resolve(window.postAnswer); };
+"""
+
+
+def refused(tmp_path, status, body):
+    stub = tmp_path / "screen-post-stub.js"
+    stub.write_text(POST_STUB + "window.postAnswer = " + json.dumps({"status": status, "body": body}) + ";", encoding="utf-8")
+    out = go(talk(turn()), steps=[type_("hello"), click("ask"), {"eval": "window.postCalls"}], files=[stub])
+    assert out["values"][-1] == [["/api/talk", {"asked": "hello"}]]
+    return text(out["steps"][-1]["screen"])
+
+
+def test_a_refusal_is_shown_in_plain_words(tmp_path):
+    assert "The question is empty." in refused(tmp_path, 422, {"ok": False, "reason": "The question is empty."})
+    assert "That cannot be asked. It must have words, and be at most 1000 characters." in refused(tmp_path, 422, {})
+    assert "Talk is not connected: this page has no Anthropic key, or no person set." in refused(tmp_path, 503, {})
+    assert "no assistant is connected: this page server has no ANTHROPIC_API_KEY" in refused(
+        tmp_path, 503, {"reason": "no assistant is connected: this page server has no ANTHROPIC_API_KEY"})
+    assert "Three questions are being answered already." in refused(tmp_path, 429, {})
+    assert "The server answered 500." in refused(tmp_path, 500, {})
+
+
+def test_no_key_shows_the_not_connected_panel_and_no_box():
+    s = go(talk(turn(), source="none"))["screen"]
+    assert "Talk is not connected yet." in text(s) and "ANTHROPIC_API_KEY" in s
+    assert "<textarea" not in s and 'data-tk="ask"' not in s
+    assert "Who has not heard the change?" in s   # the team's questions can still be read
+
+
+def test_every_text_from_the_server_is_escaped():
+    bad = turn(asked="<img src=x onerror=alert(1)>", sentences=[{"text": "<b>x</b>", "rests": [0]}], rests_on=[rests(line="<script>1</script>")],
+               drafted="<i>y</i>", draft=None, by="<u>z</u>", mine=False)
+    out = go(talk(bad), steps=[click("sentence", turn=TID, i="0")])
+    s = out["steps"][0]["screen"]
+    assert "<img" not in s and "<script>1" not in s and "<b>x" not in s and "<i>y" not in s and "&lt;img src=x" in s
+
+
+def test_no_word_signed_is_on_the_screen():
+    t = turn(drafted="Drop Calendar view", draft={"id": "suggestion-1", "status": "ready"}, shared=False, shared_reason="the gatekeeper is not running")
+    for source in ("key", "none"):
+        out = go(talk(t, source=source), steps=[click("sentence", turn=TID, i="0")])
+        for s in (out["screen"], out["steps"][0]["screen"], out["sb"], out["tb"]):
+            assert not re.search(r"\bsign(?:s|ed|ing)?\b|\bsignature\b|\bunsigned\b", text(s), re.I), text(s)
+
+
+# ---- New change, for a suggestion Talk drafted ----
+def test_new_change_for_a_talk_suggestion_says_it_was_written_from_talk_and_goes_back_to_talk():
+    right = run_new(saved("ready", kind="talk", turn=TID))["screen"].split('<div class="np-r nw-r">')[1]
+    assert "Written from what you asked in Talk. It can be wrong: check each line." in right
+    assert 'data-go="#/talk"' in right and "Back to Talk" in right
+    assert "Edit what I pasted" not in right and "Written from what you pasted" not in right
+
+
+def test_a_notes_suggestions_heading_is_unchanged():
+    right = run_new(saved("ready"))["screen"].split('<div class="np-r nw-r">')[1]
+    assert "Written from what you pasted. It can be wrong: check each line." in right
+    assert 'data-nw="sg-edit">Edit what I pasted' in right and "Back to Talk" not in right and "Written from what you asked" not in right

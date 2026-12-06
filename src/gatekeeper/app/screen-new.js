@@ -538,9 +538,16 @@
     return !!(d && d.status === 'ready' && d.suggestion && d.suggestion.fits !== false && ctx && ctx.ver && d.version === ctx.ver.id);
   }
   function sgHead() {
+    if (sgFromTalk()) return sgTalkHead();
     return '<div class="np-h hd">Suggested change<span class="tag">Draft</span>' +
       (sgCurrent(S.ctx) ? '<span class="n">Written from what you pasted. It can be wrong: check each line.</span><span class="grow"></span>' +
         '<span class="btn sm ghost" data-nw="sg-edit">Edit what I pasted</span>' : '') + '</div>';
+  }
+  function sgFromTalk() { return !!(S.sg && S.sg.data && S.sg.data.kind === 'talk'); }   // a suggestion the Talk screen drafted
+  function sgTalkHead() {
+    return '<div class="np-h hd">Suggested change<span class="tag">Draft</span>' +
+      (sgCurrent(S.ctx) ? '<span class="n">Written from what you asked in Talk. It can be wrong: check each line.</span><span class="grow"></span>' +
+        '<span class="btn sm ghost" data-go="#/talk">Back to Talk</span>' : '') + '</div>';
   }
   function sgShell(left, right, foot) {
     return '<div class="nw-wrap"><div class="np">' + left + '<div class="np-r nw-r">' + right + '</div></div><div class="np-f">' + foot + '</div></div>';
