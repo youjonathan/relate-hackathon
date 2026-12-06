@@ -87,6 +87,8 @@
         { status: 405, headers: { 'Content-Type': 'application/json', Allow: 'GET' } }));
     }
     if (path === '/api/passkey' && method === 'GET') return Promise.resolve(refuse(503, NO_PERSON));
+    // the sky behind the app asks for the demo's finished parts; this page has no port of the demo reads, so its sky shows no stars for finished demo steps
+    if (path === '/api/demo' && method === 'GET') return Promise.resolve(reply(200, { demo: null }));
     var r = method === 'GET' ? route(path, u.searchParams) : null;
     if (!r) return Promise.resolve(refuse(501, NO_WRITE));
     // the answer is for the clock at the moment of the request (once the replay is there)

@@ -4,10 +4,24 @@
 .pr-lists{flex:1;min-height:0;padding-bottom:24px}
 .pr-side{overflow-y:auto}
 .pr-pre{text-wrap:pretty}
-.pr-row{align-items:flex-start;cursor:pointer}
+.pr-row{cursor:pointer}
+/* a part's row: its mark, its name, its builder beside it with the program, what it is, its last change */
+.pr-lists .o1,.pr-lists .o1h{display:grid;grid-template-columns:22px 150px 236px minmax(0,1fr) 104px;column-gap:12px;align-items:start}
+.pr-lists .o1.ind{padding-left:0}
+.pr-lists .o1h{align-items:center}
+.pr-lists .o1h .c1{grid-column:1 / span 2;width:auto}
+.pr-lists .o1h .c3{grid-column:3;width:auto}
+.pr-lists .o1h .c4{grid-column:5;width:auto;text-align:right}
+.pr-lists .o1>.mk{grid-column:1}
+.pr-lists .o1>.nm{grid-column:2;width:auto;min-width:0}
+.pr-lists .o1.ind>.nm{width:auto}
+.pr-lists .o1>.who{grid-column:3;width:auto}
+.pr-lists .o1>.ds{grid-column:4;width:auto;color:var(--text3);text-overflow:ellipsis}
+.pr-lists .o1>.end{grid-column:5;width:auto;justify-self:end}
 .pr-row>.mk{height:35px}
 .pr-row>.ds{line-height:35px}
 .pr-row>.nm{display:flex;align-items:center;min-height:35px;padding:7px 0;line-height:20px;overflow-wrap:anywhere}
+.pr-pg{flex:none;font-size:12px;line-height:16px;color:var(--text3)}
 .pr-row:hover{background:var(--raised)}
 .pr-row.sel:hover{background:var(--overlay)}
 .pr-tl{max-width:432px}
@@ -29,6 +43,10 @@
 .pr-empty{flex:1;display:flex;align-items:center;justify-content:center}
 .pr-empty .emptyst{max-width:420px}
 .pr-ev{padding:0 0 12px}
+/* the event, one block at the top of the right column */
+.pr-evb{padding:0 0 16px;margin-bottom:16px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:4px}
+.pr-evt{font:var(--weight-heading) 15px/20px var(--font-heading);color:var(--text)}
+.pr-evd{font-size:13px;line-height:18px;color:var(--text);text-wrap:pretty}
 .pr-evq{margin:0}
 /* the AI decided feed (only while its switch is on) and the Overturn box every screen shares (ovt- names) */
 .pr-dec{margin-top:20px;display:flex;flex-direction:column;gap:2px;min-width:0}

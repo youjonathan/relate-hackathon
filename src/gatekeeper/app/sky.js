@@ -9,19 +9,20 @@
 
   var KEY = 'relate.sky';              // the browser's memory of the switch: 'on' or 'off'
   var SPAN_HOURS = 30;                 // the moon's trip when the event has no start: the last 30 hours
-  var EVENT_EVERY_MS = 10000, TICK_MS = 30000;
+  var EVENT_EVERY_MS = 10000, DEMO_EVERY_MS = 60000, TICK_MS = 30000;   // the demo's stars change only when a step's state does
 
   // ---------- the moon: one small function, so a new drawing drops in ----------
   // mx and my are the moon's centre in the window's own pixels (from the left, from the top); the answer is the moon's
   // background layers, fixed to the window, for the top of the glass's background: two faint grey patches on a soft-edged
   // disc about 30 px across, a close glow and a wide quiet halo.
-  function moonLayers(mx, my) {
+  function moonLayers(mx, my, local) {
     function px(v) { return Math.round(v) + 'px'; }
     function at(x, y) { return 'circle at ' + px(x) + ' ' + px(y); }
-    return 'radial-gradient(' + at(mx - 4, my - 3) + ',rgba(150,160,190,.22) 0,rgba(150,160,190,0) 6px) fixed,' +
-      'radial-gradient(' + at(mx + 5, my + 5) + ',rgba(150,160,190,.16) 0,rgba(150,160,190,0) 5px) fixed,' +
+    var fix = local ? '' : ' fixed';   // a page that scales or moves the frame places the layers itself (see paint)
+    return 'radial-gradient(' + at(mx - 4, my - 3) + ',rgba(150,160,190,.22) 0,rgba(150,160,190,0) 6px)' + fix + ',' +
+      'radial-gradient(' + at(mx + 5, my + 5) + ',rgba(150,160,190,.16) 0,rgba(150,160,190,0) 5px)' + fix + ',' +
       'radial-gradient(' + at(mx, my) + ',#F5F7FC 0,#EEF2FA 12px,#E4EAF7 15px,rgba(226,234,250,.5) 16.5px,' +
-      'rgba(206,219,252,.24) 26px,rgba(190,206,255,.09) 56px,rgba(180,200,255,.035) 120px,rgba(180,200,255,0) 210px) fixed';
+      'rgba(206,219,252,.24) 26px,rgba(190,206,255,.09) 56px,rgba(180,200,255,.035) 120px,rgba(180,200,255,0) 210px)' + fix;
   }
   // the moon as a small dot on the Event page's band (the band's own x and y, in percent)
   function moonBandGradient(xPct, yPct) {
@@ -152,7 +153,7 @@
     try { if (root.localStorage) root.localStorage.setItem(KEY, memory); } catch (e) { /* no storage */ }
   }
 
-  var S = { on: true, mounted: false, event: null, eventAt: 0, idea: null, demo: null, timers: [], seen: null, drawn: null, heard: {}, parts: null };
+  var S = { now: null, on: true, mounted: false, event: null, eventAt: 0, idea: null, demo: null, timers: [], seen: null, drawn: null, heard: {}, parts: null };
 
   function doc() { return root.document; }
   function el(sel) { return doc().querySelector(sel); }
@@ -161,12 +162,28 @@
   function hoursLeft() {
     var j = S.event;
     if (!j || !j.event || !j.clock || j.clock.hours_left == null || j.clock.at == null) return null;
+    if (S.now) return (Date.parse(j.clock.at) - S.now()) / 3600000;   // a page with its own clock (the judges' page)
     return j.clock.hours_left - (root.performance.now() - S.eventAt) / 3600000;
   }
   function spanHours() {   // from the event's start to its deadline when the event has a start, else the last 30 hours
     var j = S.event, e = j && j.event;
     var start = e && e.start ? Date.parse(e.start) : NaN, end = j && j.clock && j.clock.at ? Date.parse(j.clock.at) : NaN;
     return !isNaN(start) && !isNaN(end) && end > start ? (end - start) / 3600000 : SPAN_HOURS;
+  }
+
+  // A page that scales or moves the app's frame cannot use fixed backgrounds (they follow the browser window, not the
+  // frame), so there each glass panel is told where it sits in the frame and sky.css offsets the moon by that.
+  function placeInFrame() {
+    var screen = el('.screen');
+    if (!screen) return;
+    var fr = screen.getBoundingClientRect(), k = screen.offsetWidth ? fr.width / screen.offsetWidth : 1;
+    [['.sb', 'sb'], ['.main', 'main']].forEach(function (p) {
+      var n = el(p[0]);
+      if (!n) return;
+      var r = n.getBoundingClientRect();
+      doc().documentElement.style.setProperty('--' + p[1] + '-ox', Math.round((r.left - fr.left) / k) + 'px');
+      doc().documentElement.style.setProperty('--' + p[1] + '-oy', Math.round((r.top - fr.top) / k) + 'px');
+    });
   }
 
   // the sky's numbers as CSS variables on the page (sky.css reads them)
@@ -177,7 +194,9 @@
     var s = skyFor(hoursLeft(), spanHours());
     var st = de.style;
     st.setProperty('--sky-gradient', skyGradient(s.dawn));
-    st.setProperty('--sky-moon-layers', moonLayers(s.mx, s.my));
+    st.setProperty('--sky-moon-layers', moonLayers(s.mx, s.my, !!S.now));
+    st.setProperty('--moon-attach', S.now ? 'scroll' : 'fixed');
+    if (S.now) placeInFrame();
     st.setProperty('--moon-x', Math.round(s.mx) + 'px');
     st.setProperty('--moon-y', Math.round(s.my) + 'px');
     st.setProperty('--sky-star-opacity', (1 - .65 * s.dawn).toFixed(3));
@@ -208,10 +227,12 @@
   function markNearMoon() {
     var d = doc();
     if (!d) return 0;
-    Array.prototype.forEach.call(d.querySelectorAll('.near-moon'), function (e) { e.classList.remove('near-moon', 'moonlit'); e.style.removeProperty('--plate'); });
+    Array.prototype.forEach.call(d.querySelectorAll('.near-moon'), function (e) { e.classList.remove('near-moon', 'moonlit'); e.style.removeProperty('--plate'); e.style.removeProperty('--moon-ex'); e.style.removeProperty('--moon-ey'); });
     var screen = el('.screen');
     var mx = S.last ? S.last.mx : NaN, my = S.last ? S.last.my : NaN;
     if (!S.on || !screen || isNaN(mx)) return 0;
+    // the moon is placed in the frame's own 1440 x 900 pixels; a page that scales or moves the frame (the judges' page) gets the boxes measured back into them
+    var fr = screen.getBoundingClientRect(), k = screen.offsetWidth ? fr.width / screen.offsetWidth : 1;
     var walker = d.createTreeWalker(screen, 4), n, count = 0;   // 4: text nodes
     while ((n = walker.nextNode())) {
       if (!n.textContent.trim()) continue;
@@ -221,18 +242,33 @@
       range.selectNodeContents(n);
       var boxes = range.getClientRects();
       for (var i = 0; i < boxes.length; i++) {
-        var b = boxes[i], dx = Math.max(b.left - mx, 0, mx - b.right), dy = Math.max(b.top - my, 0, my - b.bottom);
+        var b = { left: (boxes[i].left - fr.left) / k, right: (boxes[i].right - fr.left) / k, top: (boxes[i].top - fr.top) / k, bottom: (boxes[i].bottom - fr.top) / k };
+        var dx = Math.max(b.left - mx, 0, mx - b.right), dy = Math.max(b.top - my, 0, my - b.bottom);
         if (dx * dx + dy * dy < NEAR * NEAR) {
           var c = root.getComputedStyle(p).color.match(/[\d.]+/g).map(Number);
           if (Math.max(c[0], c[1], c[2]) - Math.min(c[0], c[1], c[2]) < 60) p.classList.add('moonlit');
           p.classList.add('near-moon');
           p.style.setProperty('--plate', plateFor(p).toFixed(2));
+          if (S.now) {   // the plate's centre in the word's own box, as the frame is scaled
+            var pr = p.getBoundingClientRect();
+            p.style.setProperty('--moon-ex', Math.round(mx - (pr.left - fr.left) / k) + 'px');
+            p.style.setProperty('--moon-ey', Math.round(my - (pr.top - fr.top) / k) + 'px');
+          }
           count++;
           break;
         }
       }
     }
     return count;
+  }
+  // A screen that redraws part of itself makes new elements without the marks: they are put back before the next frame
+  // is drawn (a frame waiting on the 80 ms timer showed the words unlit), once for any number of changes.
+  var markFrame = false;
+  function markBeforeFrame() {
+    if (markFrame) return;
+    if (!root.requestAnimationFrame) { markNearMoon(); return; }
+    markFrame = true;
+    root.requestAnimationFrame(function () { markFrame = false; markNearMoon(); });
   }
   var markTimer = null;
   function scheduleMark() {   // at most once in a while, after the page has changed, scrolled or been resized
@@ -273,7 +309,7 @@
   function update(ctx) {
     if (!ctx) return;
     var idea = ctx.ver && ctx.ver.idea_id ? ctx.ver.idea_id : '';
-    if (S.idea !== idea) { S.idea = idea; S.event = null; S.demo = null; S.parts = null; S.seen = null; S.drawn = null; poll(); }
+    if (S.idea !== idea) { S.idea = idea; S.event = null; S.demo = null; S.parts = null; S.seen = null; S.drawn = null; if (S.on) poll(); }
     var paths = ctx.graph && ctx.graph.paths, v = ctx.ver && ctx.ver.id;
     if (!paths || !paths.length || !v) return;
     var all = paths.every(function (p) { return p.lit; });
@@ -281,20 +317,40 @@
     S.heard[v] = all;
   }
 
-  function poll() {
+  function pollEvent() {
     var App = root.App, idea = S.idea, q = idea ? '?idea=' + encodeURIComponent(idea) : '';
     if (!App || !App.get) return;
     App.get('/api/event' + q).then(function (j) { if (S.idea !== idea) return; S.event = j; S.eventAt = root.performance.now(); paint(); }, function () { /* keep the last answer */ });
+  }
+  function pollDemo() {
+    var App = root.App, idea = S.idea, q = idea ? '?idea=' + encodeURIComponent(idea) : '';
+    if (!App || !App.get) return;
     App.get('/api/demo' + q).then(function (j) {
       if (S.idea !== idea) return;
       S.demo = j && j.demo; S.parts = finishedParts(S.demo);
       drawFun();
     }, function () { /* keep the last answer */ });
   }
+  function poll() { pollEvent(); pollDemo(); }
+
+  // the clock's repaint and the two polls run only while the switch is on
+  function startTimers() {
+    if (S.timers.length || !root.setInterval) return;
+    S.timers.push(root.setInterval(paint, TICK_MS),
+      root.setInterval(function () { if (S.idea != null) pollEvent(); }, EVENT_EVERY_MS),
+      root.setInterval(function () { if (S.idea != null) pollDemo(); }, DEMO_EVERY_MS));
+  }
+  function stopTimers() {
+    S.timers.forEach(function (t) { root.clearInterval(t); });
+    S.timers = [];
+  }
 
   function setOn(on) {
     S.on = !!on; writeSwitch(S.on); paint();
+    if (S.on) { startTimers(); poll(); } else stopTimers();
     if (root.App && root.App.redraw) root.App.redraw();
+    var sw = doc() && el('[data-sky]');   // the side bar is drawn again: keyboard focus stays on the new switch
+    if (sw && sw.focus && S.pressedByKey) sw.focus();
   }
 
   function switchHtml() {
@@ -310,18 +366,20 @@
     var stars = el('.sky-stars');
     if (stars) stars.style.backgroundImage = svgUrl(starfieldSvg());
     paint();
-    S.timers.push(root.setInterval(paint, TICK_MS), root.setInterval(function () { if (S.idea != null) poll(); }, EVENT_EVERY_MS));
+    if (S.on) startTimers();
     function press(e) {
       var n = e.target && e.target.closest ? e.target.closest('[data-sky]') : null;
       if (!n) return;
       e.preventDefault();
+      S.pressedByKey = e.type === 'keydown';
       setOn(!S.on);
+      S.pressedByKey = false;
     }
     doc().addEventListener('scroll', scheduleMark, true);
     root.addEventListener('resize', scheduleMark);
     root.addEventListener('hashchange', scheduleMark);
     var scr = el('.screen');
-    if (scr && root.MutationObserver) new root.MutationObserver(scheduleMark).observe(scr, { childList: true, subtree: true, characterData: true });
+    if (scr && root.MutationObserver) new root.MutationObserver(markBeforeFrame).observe(scr, { childList: true, subtree: true, characterData: true });
     doc().addEventListener('click', press);
     doc().addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') press(e); });
   }
@@ -329,8 +387,10 @@
   var Sky = {
     moonLayers: moonLayers, markNearMoon: markNearMoon, moonBandGradient: moonBandGradient, archHeight: archHeight, dawn: dawn, skyFor: skyFor,
     skyGradient: skyGradient, starfieldSvg: starfieldSvg, finishedParts: finishedParts, constellationSvg: constellationSvg,
-    layersHtml: layersHtml, switchHtml: switchHtml, mount: mount, update: update, shoot: shoot,
-    isOn: function () { return S.on; }, setOn: setOn
+    layersHtml: layersHtml, switchHtml: switchHtml, mount: mount, update: update, markBeforeFrame: markBeforeFrame, shoot: shoot,
+    isOn: function () { return S.on; }, setOn: setOn,
+    // a page with its own clock gives the time as milliseconds; the moon and the dawn then follow it, and repaint() draws them again
+    setNow: function (fn) { S.now = fn; paint(); }, repaint: paint
   };
   root.Sky = Sky;
   if (typeof module !== 'undefined' && module.exports) module.exports = Sky;
