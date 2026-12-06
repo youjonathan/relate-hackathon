@@ -657,10 +657,13 @@ def messages_sent(data) -> list:
         return []
     rows = data._read(lambda: data._rows(_SENT))
     heard, said = {}, {}
-    for r in data._read(lambda: data._rows(_HEARD_AT)):
-        heard.setdefault(r["message"], _str(r.get("at")))
+    # each read is its own snapshot, and an agent hears a message before it says anything back, so the said-back
+    # lines are read first: a line seen here always has its Heard in the later read (the other order could show a
+    # line with no heard time when a write landed between the two reads)
     for r in data._read(lambda: data._rows(_SAID_BACK)):
         said.setdefault(r["message"], {"line": _str(r.get("line")), "at": _str(r.get("at"))})
+    for r in data._read(lambda: data._rows(_HEARD_AT)):
+        heard.setdefault(r["message"], _str(r.get("at")))
     return [{"id": _str(r["id"]), "at": _str(r.get("at")), "by": _str(r.get("by")), "words": _str(r.get("words")),
              "agent": _str(r.get("agent")), "agent_name": _str(r.get("agent_name")), "turn": _str(r.get("turn")),
              "heard_at": heard.get(r["id"]), "said_back": said.get(r["id"])} for r in rows]
