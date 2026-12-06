@@ -1237,13 +1237,14 @@ def _preview_lines(result: dict, version: str) -> list[str]:
 
 def _preview_on_a_scratch_copy(copy: Copy, version: str, sentence: str, goes: list[str]) -> dict:
     """`sorting.what_if` on a scratch copy of the graph folder, so the real graph is never
-    opened for writing."""
-    from . import sorting
+    opened for writing; an ended listing is left out as it is for every later change."""
+    from . import endings, sorting
     with tempfile.TemporaryDirectory(prefix="change-preview-") as tmp:
         scratch = Path(tmp) / "graph"
         shutil.copytree(copy.graph_dir, scratch)
         with Store.open(scratch, copy.kinds) as store:
-            return sorting.what_if(store.connection, version, sentence, goes)
+            res = sorting.what_if(store.connection, version, sentence, goes)
+            return endings.leave_out_ended(store.connection, res, copy.changes_path, signed=False)
 
 
 def cmd_change_draft(args) -> int:

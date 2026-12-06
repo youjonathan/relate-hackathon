@@ -98,7 +98,7 @@ def test_anyone_else_is_refused_and_nothing_is_written(world):
     text = ending(person="theo", copy="cloud")
     out = sign(world, cloud, text, person="theo", assertion=passkey.assertion(text.encode(), ORIGIN),
                credential=passkeys.b64u_encode(passkey.credential_id))
-    assert out.outcome in ("invalid", "refused") and "only maya can end it" in (out.reason + out.headline), out
+    assert out.outcome in ("invalid", "refused") and "This listing was made by Maya, so only Maya can end it." in (out.reason + out.headline), out
     assert snap(cloud) == before
     assert sign(world, laptop, ending()).outcome == "accepted"      # the person who listed it can
 
@@ -106,11 +106,11 @@ def test_anyone_else_is_refused_and_nothing_is_written(world):
 def test_an_ending_is_refused_for_a_helper_that_is_not_listed_and_for_one_already_ended(world):
     laptop = with_idea(world)
     out = sign(world, laptop, ending())
-    assert out.outcome in ("invalid", "refused") and "there is no listed helper" in (out.reason + out.headline)
+    assert out.outcome in ("invalid", "refused") and "There is no listed helper with this name." in (out.reason + out.headline)
     assert sign(world, laptop, listing()).outcome == "accepted"
     assert sign(world, laptop, ending()).outcome == "accepted"
     again = sign(world, laptop, ending())
-    assert again.outcome in ("invalid", "refused") and "already ended" in (again.reason + again.headline)
+    assert again.outcome in ("invalid", "refused") and "This listing has already ended." in (again.reason + again.headline)
 
 
 def test_a_signer_who_is_not_a_person_cannot_end_a_listing(world):
@@ -355,3 +355,33 @@ def wa_home(tmp_path_factory):
     mp.setenv("DO_NOT_TRACK", "1")
     yield
     mp.undo()
+
+
+# ---- a draft is after every ending: the New change preview and `change-draft` leave the ended helper out ----
+
+def test_the_new_change_preview_and_change_draft_leave_an_ended_listing_out(wa_home, tmp_path, capsys):
+    from gatekeeper import cli
+    from gatekeeper.gatekeeper import Gatekeeper
+    folder = ending_session.build(tmp_path / "work", tmp_path / "example", version_3=False)   # the ending is the last thing in the log
+    copy_dir = wa._play(folder, tmp_path / "root")
+    version = "version-maya-2"
+    with Gatekeeper.open(copy_dir) as gk:
+        stays = gk._call(lambda: list(gk._store.top_choices(version)))
+        draft = build_statement("maya", "maya-replay", "version-maya-replay-draft", "idea-maya-shiftapp", "Texts, not an app.", "no app",
+                                version, stays, [], [])
+        preview = gk.preview_change(draft)
+    assert "maya-opencode" not in [a["name"] for a in preview["agents"]]
+    assert preview["coverage"]["with_work"] == len(preview["agents"])
+    code = cli.main(["change-draft", str(copy_dir), "--person", "maya", "--replaces", version,
+                     "--sentence", "Texts, not an app.", "--reason", "no app"])
+    out = capsys.readouterr().out
+    assert code == 0, out
+    assert "preview, nothing saved" in out and "maya-opencode" not in out.split("preview, nothing saved")[1]
+    # and the same preview before the ending (nothing left out) does name it: the check is not vacuous
+    cut = _cut(folder, tmp_path / "cut", "2026-11-28T11:29:00Z")
+    before = wa._play(cut, tmp_path / "root2")
+    with Gatekeeper.open(before) as gk:
+        stays = gk._call(lambda: list(gk._store.top_choices(version)))
+        draft = build_statement("maya", "maya-replay", "version-maya-replay-draft", "idea-maya-shiftapp", "Texts, not an app.", "no app",
+                                version, stays, [], [])
+        assert "maya-opencode" in [a["name"] for a in gk.preview_change(draft)["agents"]]

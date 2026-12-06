@@ -27,7 +27,7 @@ from typing import Callable, Literal
 
 import relate
 
-from . import actions, changes, demo, keys, kindsupgrade, labels as labels_mod, passkeys, sshkeys
+from . import actions, changes, demo, endings, keys, kindsupgrade, labels as labels_mod, passkeys, sshkeys
 from .actions import InvalidAction
 from .copy import Copy, CopyError, load_helper_key, load_slipbook
 from .ledger import Ledger
@@ -788,7 +788,8 @@ class Gatekeeper:
         if not st.replaces:
             raise changes.ChangeError("an idea's first version replaces nothing, so there is "
                                       "nothing to compare it with")
-        return sorting.what_if(self._store.connection, st.replaces, st.sentence, list(st.goes))
+        res = sorting.what_if(self._store.connection, st.replaces, st.sentence, list(st.goes))
+        return endings.leave_out_ended(self._store.connection, res, self.copy.changes_path, signed=False)
 
     def receive(self, obj) -> ArrivalOutcome:
         """Check and, if allowed, replay one record that came from another copy. Blocks

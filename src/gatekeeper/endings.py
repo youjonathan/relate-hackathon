@@ -8,9 +8,12 @@ ending's record (`records.saw`), as `pagedata` orders hearing. Earlier changes k
 
 from . import changes as changes_mod
 from . import event
-from .records import saw
+from . import labels as labels_mod
+from .records import RecordError, saw
 
 LINK = "ENDED_BY"
+ENDED = (
+    "MATCH (a:Agent)-[:ENDED_BY]->(p:Person) RETURN a.id AS agent, p.name AS by ORDER BY agent")
 
 
 def records_of(entries: list[dict]) -> dict[str, dict]:
@@ -83,3 +86,20 @@ def leave_out(res: dict, out: frozenset[str]) -> dict:
     coverage = {"with_work": len(agents), "sorted": sum(1 for a in agents if a["answer"]),
                 "heard": sum(1 for a in agents if a["heard"])}
     return {**res, "agents": agents, "coverage": coverage}
+
+
+def leave_out_ended(conn, res: dict, changes_path, signed: bool = True) -> dict:
+    """The sorting `res` without the helpers whose listing ended before this change was signed; a draft (`signed`
+    false) is after every ending. The one rule `./try`, the New change preview and `change-draft` all use. A copy whose
+    kinds lack `ENDED_BY`, or a log that cannot be read, leaves everyone in."""
+    try:
+        by = {r["agent"]: r["by"] for r in conn.execute(ENDED).fetchall()}
+    except Exception:
+        return res
+    if not by or changes_path is None:
+        return res
+    try:
+        entries = labels_mod.read_log(changes_path)
+    except (OSError, UnicodeDecodeError, RecordError):
+        return res
+    return leave_out(res, out_of(entries, res["version"]["id"] if signed else None, endings(entries, by)))

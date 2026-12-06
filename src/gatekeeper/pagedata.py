@@ -61,8 +61,7 @@ OVERTURNS = (
 LISTED = (
     "MATCH (a:Agent)-[:LISTED_BY]->(p:Person) RETURN a.id AS agent, p.name AS by ORDER BY agent")
 
-ENDED = (
-    "MATCH (a:Agent)-[:ENDED_BY]->(p:Person) RETURN a.id AS agent, p.name AS by ORDER BY agent")
+ENDED = endings.ENDED
 
 GRAPH_ITEMS = (
     "MATCH (n) WHERE any(l IN labels(n) WHERE l IN $kinds) "
@@ -922,7 +921,8 @@ class PageData:
                 return out
             raise NotFound(f"no change with the id {version_id!r}") from None
         out["parts"] = self._parts(version_id)
-        gone = endings.out_of(self._log_entries()[0], version_id, self._endings())
+        entries = self._log_entries()[0]   # the log is read once for this answer
+        gone = endings.out_of(entries, version_id, self._endings(entries))
         if gone:  # a listing that ended before this change was signed has no part in it: no helper, no task of its own
             out["items"] = [i for i in out["items"] if i["id"] not in gone]
             out["links"] = [e for e in out["links"] if e["from"] not in gone and e["to"] not in gone]

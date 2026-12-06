@@ -49,7 +49,11 @@ _TIME = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
 class DemoError(ChangeError):
     """A statement that is not a demo statement, or does not fit a copy's graph; the message
     says what is wrong. (A `ChangeError`, so every place that turns one into a plain refusal
-    does the same for this.)"""
+    does the same for this.) `code` is a short reason a screen can word its own way (`"name-taken"`), else None."""
+
+    def __init__(self, message: str, code: str | None = None):
+        super().__init__(message)
+        self.code = code
 
 
 @dataclass(frozen=True)

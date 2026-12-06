@@ -365,8 +365,8 @@ class AppWrites:
             event.require_kinds(self.copy.kinds, st)
             demo.check_facts(st, facts, self.copy.name)
         except (demo.DemoError, changes.ChangeError, actions.InvalidAction) as e:
-            problem = str(e).replace(", so that name cannot be listed: choose another name",
-                                     ". Drop this listing and list it again under another name")
+            problem = (f"a helper named {st.name} is already here. Drop this listing and list it again under another name"
+                       if getattr(e, "code", None) == "name-taken" else str(e))
             if part:
                 problem = problem.replace(f"part {st.part}", f"part \u201c{part}\u201d")
         if problem is None and self.person and st.person != self.person:
@@ -428,7 +428,7 @@ class AppWrites:
         `--person`); nothing is recorded until it is confirmed."""
         person = self._need_person()
         if not isinstance(agent_id, str) or not ITEM_ID.fullmatch(agent_id):
-            raise WriteError(404, "there is no such listed helper")
+            raise WriteError(404, "There is no listed helper with this name.")
         copy_name = self.copy.name
         st = event.EndingStatement(person, copy_name, agent_id)
 
@@ -436,7 +436,11 @@ class AppWrites:
             store = Store(_Plain(self.data.conn), self.copy.kinds)
             facts = store.demo_facts(st)
             if facts.listed_by is None:
-                return 404, "there is no such listed helper"
+                if facts.kind_of.get(agent_id) == "Agent":
+                    return 404, "There is no listed helper with this name."
+                if (self.root / "drafts" / f"{agent_id}.json").exists():
+                    return 409, "This listing is still waiting to be confirmed, so it cannot be ended. Drop it instead."
+                return 404, "This listing was dropped, so there is nothing to end."
             if facts.ended:
                 return 409, "This listing has already ended."
             if facts.listed_by != person:

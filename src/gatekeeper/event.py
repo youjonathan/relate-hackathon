@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Mapping
 
-from . import eventtext, passkeys
+from . import eventtext, hooks, passkeys
 from .changes import _new_id
 from .demo import DemoError, _id, _text
 from .kinds import Kinds
@@ -1055,7 +1055,8 @@ def _check_listing(st: ListingStatement, facts: EventFacts, copy_name: str) -> N
     if kind_of.get(st.agent) is not None:
         raise DemoError(f"id {st.agent} is already taken")
     if facts.name_taken:
-        raise DemoError(f"a helper named {st.name} is already here, so that name cannot be listed: choose another name")
+        raise DemoError(f"a helper named {st.name} is already here, so that name cannot be listed: choose another name",
+                        code="name-taken")
     _new_id("Work", st.work, copy_name, "the task's id")
     if kind_of.get(st.work) is not None:
         raise DemoError(f"id {st.work} is already taken")
@@ -1068,8 +1069,9 @@ def _check_listing(st: ListingStatement, facts: EventFacts, copy_name: str) -> N
 def _check_ending(st: EndingStatement, facts: EventFacts) -> None:
     """Only the person who listed a helper ends its listing, and only once."""
     if facts.kind_of.get(st.agent) != "Agent" or facts.listed_by is None:
-        raise DemoError(f"there is no listed helper {st.agent} here to end")
+        raise DemoError("There is no listed helper with this name.")
     if facts.ended:
-        raise DemoError("this listing has already ended")
+        raise DemoError("This listing has already ended.")
     if st.person != facts.listed_by:
-        raise DemoError(f"this listing was made by {facts.listed_by}, so only {facts.listed_by} can end it")
+        by = hooks.person_name(facts.listed_by)
+        raise DemoError(f"This listing was made by {by}, so only {by} can end it.")

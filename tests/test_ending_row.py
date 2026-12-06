@@ -58,7 +58,7 @@ def test_only_the_listing_person_can_end_it_a_page_without_a_person_is_refused_a
     other = Page(world.laptop, free_port(), person="theo")
     try:
         status, answer = other.post(f"/api/listings/{AGENT}/end")
-        assert status == 409 and "made by Maya, so only Maya can end it" in answer["reason"] and "Theo" in answer["reason"], answer
+        assert status == 409 and answer["reason"] == "This listing was made by Maya, so only Maya can end it; Theo is the person on this laptop.", answer
     finally:
         other.stop()
     nobody = Page(world.laptop, free_port(), person=None)
@@ -67,7 +67,7 @@ def test_only_the_listing_person_can_end_it_a_page_without_a_person_is_refused_a
         assert status == 503 and "--person" in answer["reason"], answer
     finally:
         nobody.stop()
-    assert app.page.post("/api/listings/agent-laptop-listednope/end")[0] == 404
+    assert app.page.post("/api/listings/agent-laptop-listednope/end") == (404, {"ok": False, "reason": "This listing was dropped, so there is nothing to end."})
     assert app.page.post("/api/listings/agent-laptop-0123456789abcdef/end")[0] == 404
     assert not (Path(world.laptop) / "drafts" / f"{ENDING_ID}.json").exists()
     assert (app.world.laptop / "changes.jsonl").read_bytes() == log_before
@@ -80,7 +80,7 @@ def test_a_listing_that_has_ended_cannot_be_ended_again_and_the_name_can_be_list
     app.signed(ENDING_ID)
     wait_for(lambda: helper_rows(app.page)["maya-opencode"]["ended"] is not None, "the ending")
     status, answer = app.page.post(f"/api/listings/{AGENT}/end")
-    assert status == 409 and "already ended" in answer["reason"], answer
+    assert status == 409 and answer["reason"] == "This listing has already ended.", answer
     other = "agent-laptop-listed99999999"
     put_draft(app.world, parts[0], agent=other, work="work-laptop-listed2")
     assert listings(app.page)[0]["problem"] is None                                 # the name is free again
@@ -100,6 +100,20 @@ def test_the_refused_listing_row_and_the_challenge_tell_the_person_what_to_do(ap
     assert listings(app.page)[0]["problem"] + "." == words.split("now: ")[1]
     status, answer = app.page.post(f"/api/drafts/{other}/challenge")
     assert status == 409 and answer["reason"] == words, answer
+
+
+def test_ending_says_why_a_waiting_a_dropped_and_a_not_listed_helper_cannot_be_ended(app):
+    _, parts = app.first_signed()
+    put_draft(app.world, parts[0])
+    status, answer = app.page.post(f"/api/listings/{AGENT}/end")                   # a draft nobody has confirmed
+    assert status == 409 and answer["reason"] == "This listing is still waiting to be confirmed, so it cannot be ended. Drop it instead.", answer
+    assert app.page.post(f"/api/drafts/{AGENT}/drop")[0] == 200
+    status, answer = app.page.post(f"/api/listings/{AGENT}/end")                   # the draft is gone and the graph never held it
+    assert status == 404 and answer["reason"] == "This listing was dropped, so there is nothing to end.", answer
+    ordinary = [h["id"] for h in app.page.get("/api/helpers")[1]["helpers"] if not h.get("listed_by")]
+    if ordinary:                                                                    # an ordinary helper is no listed helper
+        status, answer = app.page.post(f"/api/listings/{ordinary[0]}/end")
+        assert status == 404 and answer["reason"] == "There is no listed helper with this name.", answer
 
 
 # ---- the screen ------------------------------------------------------------------------------------------
@@ -197,6 +211,35 @@ def test_the_lead_counts_follow_the_change_and_not_the_helper():
     before = hp.text(screen({"by": "maya", "at": ENDED_AT, "out_of": []})["screen"])
     assert "Maya ended this listing at 11:20." in before                       # ended, and the change still counts it
     assert re.search(r"\d of 5 AI helpers have heard it", before)
+
+
+def _row_of(out):
+    return [r for r in re.findall(r'<div class="tr h6 hp-row[^"]*"[^>]*>.*?</div>(?=<div class="(?:tr|thd)|</div>)', out["screen"], re.S) if "maya-opencode" in r][0]
+
+
+def test_a_change_signed_before_the_ending_keeps_cannot_hear_in_row_and_panel_and_adds_the_ended_line():
+    out = screen({"by": "maya", "at": ENDED_AT, "out_of": []})             # ended, but this change was signed before it
+    row = _row_of(out)
+    assert "Cannot hear" in hp.text(row) and "pr-gone" not in row and "Listing ended" not in hp.text(row)
+    assert "Maya ended this listing at 11:20." in re.sub(r"\s+", " ", hp.text(row))
+    t = panel_text(out)
+    assert "Cannot hear" in t and "Maya ended this listing at 11:20." in t and "Listing ended" not in t.replace("Listing ended by", "")
+    assert "Changes made after that do not count it." not in t
+    assert "by Maya at" in t and ", ended at 11:20" in t
+
+
+def test_a_change_signed_after_the_ending_shows_the_ended_pill_and_no_cannot_hear():
+    out = screen({"by": "maya", "at": ENDED_AT, "out_of": [hp.VER]}, out=True)
+    assert "Listing ended" in hp.text(_row_of(out)) and "Cannot hear" not in hp.text(_row_of(out))
+    assert "Cannot hear" not in panel_text(out)
+    assert "ended at 11:20" in panel_text(out)
+
+
+def test_the_panel_timeline_goes_by_time_so_a_line_after_the_ending_comes_after_it():
+    late = re.sub(r"\s+", " ", panel_text(screen({"by": "maya", "at": ENDED_AT, "out_of": []})))       # ended 11:20, change 11:02
+    assert late.index("11:02 The change was confirmed.") < late.index("11:20 Listing ended by Maya.")
+    early = re.sub(r"\s+", " ", panel_text(screen({"by": "maya", "at": "2026-11-28T11:00:30Z", "out_of": []})))   # ended 11:00, change 11:02
+    assert early.index("11:00 Listing ended by Maya.") < early.index("11:02 The change was confirmed.")
 
 
 def test_the_refused_listing_row_says_what_to_do():

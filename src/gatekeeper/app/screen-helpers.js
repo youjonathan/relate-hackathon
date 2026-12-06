@@ -246,7 +246,7 @@
 
   function rowHtml(ctx, h, selectedId, built) {
     var row = rowOf(ctx, h), s = sortedOf(ctx, h), line = openingOf(ctx, h), said = saidOf(ctx, h);
-    var bare = noHooksRow(row), late = notHeard(row) && !bare, over = !!h.ended;
+    var bare = noHooksRow(row), late = notHeard(row) && !bare, over = U.endedFor(h, ctx.ver), before = !!h.ended && !over;   // `before`: ended, but this change was signed before the ending
     if (line === null) {   // heard, and the log shows a change since: no quote (a row the frame still calls not heard has none to show)
       var at = heardAtOf(ctx, h, row, s);
       line = !late && at && ms(at) != null ? 'Heard at ' + clockTime(at) + '.' : '';
@@ -260,6 +260,7 @@
       (h.listed_by ? '<span class="hp-prog hp-listed">' + esc('Listed by ' + U.personName(h.listed_by)) + '</span>' : '') + sameName(ctx, h, 'hp-prog') + '</span>' +
       '<span class="hp-task">' + esc(tasks(h)) + '</span>' +
       '<span class="hp-told' + (late ? ' pending' : '') + '">' + (over ? U.endedPill() : row ? pillOf(row) : '') + (told ? '<span class="hp-line">' + esc(told) + '</span>' : '') +
+      (before ? '<span class="hp-line">' + esc(endedWords(h)) + '</span>' : '') +
       (said && !over ? '<span class="hp-said">' + esc('It said back: “' + said + '”') + '</span>' : '') + '</span>' +
       (built ? '<span class="hp-built">' + (builtOf(ctx, h) ? esc(builtOf(ctx, h)) : '<span class="t3">—</span>') + '</span>' : '') + '</div>';
   }
@@ -304,11 +305,12 @@
     }
     if (h.listed_by) {
       var listedWhen = listedAtOf(h);
-      out += '<div class="pr"><span class="k">Listed</span><span class="v">' + esc('by ' + U.personName(h.listed_by) + (listedWhen ? ' at ' + clockTime(listedWhen) : '')) + '</span></div>';
+      var listedEnd = h.ended ? ', ended' + (endedAtOf(h) ? ' at ' + endedAtOf(h) : '') : '';
+      out += '<div class="pr"><span class="k">Listed</span><span class="v">' + esc('by ' + U.personName(h.listed_by) + (listedWhen ? ' at ' + clockTime(listedWhen) : '') + listedEnd) + '</span></div>';
     }
     var task = tasks(h);
     if (task) out += '<div class="pr"><span class="k">Task</span><span class="v">' + esc(task) + '</span></div>';
-    var over = !!h.ended;
+    var over = U.endedFor(h, ver), before = !!h.ended && !over;
     out += '<div class="pr"><span class="k">Last change</span><span class="v">' +
       (over ? U.endedPill() : row ? pillOf(row) + secsHtml(row, ticks) : '<span class="t3">—</span>') + '</span></div>';
     var bare = noHooksRow(row), wait = notHeard(row);
@@ -324,35 +326,42 @@
         'Nothing for you to do: if it has stopped, ' + (name || 'its owner') + ' starts it again.';
       out += '<div class="s12 t2 hp-text" style="margin-top:12px">' + esc(text) + '</div>';
     }
+    if (before) out += '<div class="s12 t2 hp-text" style="margin-top:6px">' + esc(endedWords(h)) + '</div>';
     out += endHtml(h);
     if (ver) {
       out += '<div class="acts" style="margin-top:12px">';
       if (wait && !bare) out += '<span class="btn sm inert">' + ico(ICON.copy) + 'Copy a message for ' + esc(name || 'its owner') + '</span>';
       out += '<span class="btn sm ghost" data-go="#/change/' + encodeURIComponent(ver.id) + '">Open the change</span></div>';
     }
-    if (ver && (row || over)) {
-      var tl = '', seen = h.last_seen && ms(h.last_seen), at = ms(ver.at);
+    if (ver && (row || h.ended)) {
+      var lines = [], seen = h.last_seen && ms(h.last_seen), at = ms(ver.at);
       if (h.listed_by) {   // a listed helper writes no steps: its first line is the listing
         var listedAt = listedAtOf(h);
-        tl += '<div class="tl"><span class="t">' + (listedAt ? clockTime(listedAt) : '') + '</span><span>' + esc('Listed by ' + U.personName(h.listed_by) + '.') + '</span></div>';
+        lines.push({ m: listedAt ? ms(listedAt) : null, h: '<div class="tl"><span class="t">' + (listedAt ? clockTime(listedAt) : '') + '</span><span>' + esc('Listed by ' + U.personName(h.listed_by) + '.') + '</span></div>' });
       } else if (seen != null && at != null && seen < at) {
-        tl += '<div class="tl"><span class="t">' + clockTime(h.last_seen) + '</span><span>Last reported step</span></div>';
+        lines.push({ m: seen, h: '<div class="tl"><span class="t">' + clockTime(h.last_seen) + '</span><span>Last reported step</span></div>' });
       }
-      if (row) tl += '<div class="tl"><span class="t">' + clockTime(ver.at) + '</span><span>The change was confirmed.' +
-        (bare ? ' It cannot hear.' : wait ? ' It has not heard.' : '') + '</span></div>';
+      if (row) lines.push({ m: at, h: '<div class="tl"><span class="t">' + clockTime(ver.at) + '</span><span>The change was confirmed.' +
+        (bare ? ' It cannot hear.' : wait ? ' It has not heard.' : '') + '</span></div>' });
       if (row && !wait && row.path && row.path.heard_at) {
-        tl += '<div class="tl"><span class="t">' + clockTime(row.path.heard_at) + '</span><span>It heard.</span></div>';
+        lines.push({ m: ms(row.path.heard_at), h: '<div class="tl"><span class="t">' + clockTime(row.path.heard_at) + '</span><span>It heard.</span></div>' });
       }
       var said = saidOf(ctx, h), saidAt = saidAtOf(ctx, h);
       if (said) {
-        tl += '<div class="tl"><span class="t">' + (typeof saidAt === 'string' && ms(saidAt) != null ? clockTime(saidAt) : '') +
-          '</span><span class="hp-saidtl">' + esc(saidText(said)) + '</span></div>';
+        lines.push({ m: typeof saidAt === 'string' ? ms(saidAt) : null, h: '<div class="tl"><span class="t">' + (typeof saidAt === 'string' && ms(saidAt) != null ? clockTime(saidAt) : '') +
+          '</span><span class="hp-saidtl">' + esc(saidText(said)) + '</span></div>' });
         var entry = saidEntry(ctx, h);
         if (ov && App.switchOn('decided') && entry && entry.said_id) {   // the same Overturn as on the Product feed
-          tl += '<div class="hp-ov">' + ov.box(entry.said_id, entry.said_overturned) + '</div>';
+          lines.push({ m: null, h: '<div class="hp-ov">' + ov.box(entry.said_id, entry.said_overturned) + '</div>' });
         }
       }
-      if (over) tl += '<div class="tl"><span class="t">' + endedAtOf(h) + '</span><span>' + esc('Listing ended by ' + U.personName(h.ended.by) + '.') + '</span></div>';
+      if (h.ended) {   // the lines go by time: a line after the ending comes after it
+        var endLine = { m: h.ended.at ? ms(h.ended.at) : null, h: '<div class="tl"><span class="t">' + endedAtOf(h) + '</span><span>' + esc('Listing ended by ' + U.personName(h.ended.by) + '.') + '</span></div>' };
+        var pos = lines.length;
+        if (endLine.m != null) for (var k = 0; k < lines.length; k++) if (lines[k].m != null && lines[k].m > endLine.m) { pos = k; break; }
+        lines.splice(pos, 0, endLine);
+      }
+      var tl = lines.map(function (l) { return l.h; }).join('');
       out += '<div class="hd">Timeline<span class="n"></span></div>' + tl;
     }
     return out + '</aside>';
