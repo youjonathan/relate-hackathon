@@ -23,6 +23,78 @@ def rec(n, program="claude", start="2026-12-05T18:00:00Z", end=None):
     return {"n": n, "program": program, "started_at": start, "ended_at": end}
 
 
+def _event(info):
+    return [("2026-12-06T05:30:00.000Z", {"type": "rate_limit_event", "rate_limit_info": info})]
+
+
+class TopLevelStatusStaysOnItsWindow(unittest.TestCase):
+    def test_a_five_hour_rejection_is_not_the_weeks(self):
+        got = usage._readings_of(_event({
+            "status": "rejected", "rateLimitType": "five_hour", "resetsAt": 1796538000,
+            "unifiedWindows": {"five_hour": {"utilization": 1.0}, "seven_day": {"utilization": 0.6}}}))
+        by = {r["window"]: r for r in got}
+        self.assertEqual(len(got), 2)
+        self.assertEqual((by["five_hour"]["status"], by["five_hour"]["percent"]), ("rejected", 100.0))
+        self.assertEqual(by["five_hour"]["resets_at"], usage._iso(1796538000))
+        self.assertEqual((by["seven_day"]["status"], by["seven_day"]["percent"]), ("", 60.0))
+        self.assertIsNone(by["seven_day"]["resets_at"])
+
+    def test_the_named_window_is_one_reading_when_both_say_rejected(self):
+        got = usage._readings_of(_event({
+            "status": "rejected", "rateLimitType": "five_hour",
+            "unifiedWindows": {"five_hour": {"utilization": 1.0, "status": "rejected"},
+                               "seven_day": {"utilization": 0.6, "status": "allowed"}}}))
+        self.assertEqual([(r["window"], r["status"]) for r in got],
+                         [("five_hour", "rejected"), ("seven_day", "allowed")])
+
+    def test_a_rejection_with_no_window_for_its_name_is_one_reading(self):
+        got = usage._readings_of(_event({"status": "rejected", "rateLimitType": "five_hour",
+                                         "unifiedWindows": {"seven_day": {"utilization": 0.6}}}))
+        self.assertEqual(sorted((r["window"], r["status"]) for r in got),
+                         [("five_hour", "rejected"), ("seven_day", "")])
+
+    def test_check_reads_a_five_hour_rejection_as_the_five_hour_limit(self):
+        with TemporaryDirectory() as tmp:
+            usage._SEEN.clear()
+            run = RunPaths(Path(tmp))
+            run.helper(1).root.mkdir(parents=True)
+            info = {"status": "rejected", "rateLimitType": "five_hour",
+                    "unifiedWindows": {"five_hour": {"utilization": 1.0}, "seven_day": {"utilization": 0.6}}}
+            run.helper(1).stream.write_text("2026-12-06T05:30:00.000Z\t" + json.dumps(
+                {"type": "rate_limit_event", "rate_limit_info": info}) + "\n")
+            got = usage.check(run, {"cap": {"kind": "percent", "value": 80}}, [rec(1)], NOW)
+        self.assertEqual(got["claude_limit"], "5-hour")
+        self.assertIn("5-hour limit was reached", got["line"])
+        self.assertNotIn("week limit", got["line"])
+        self.assertFalse(got["over"])
+
+
+class HelperHoursOfADeadRun(unittest.TestCase):
+    def test_a_helper_with_no_end_counts_to_the_last_heartbeat_not_to_now(self):
+        with TemporaryDirectory() as tmp:
+            run = RunPaths(Path(tmp))
+            run.helper(1).root.mkdir(parents=True)
+            run.heartbeat.parent.mkdir(parents=True, exist_ok=True)
+            run.heartbeat.write_text(json.dumps({"at": "2026-12-05T20:00:00Z", "mono": 1, "boot": None}) + "\n")
+            now = datetime(2026, 12, 6, 5, 0, 0, tzinfo=timezone.utc)  # the beat stopped 9 hours ago
+            records = [rec(1, start="2026-12-05T18:00:00Z")]
+            self.assertAlmostEqual(usage.helper_hours(records, now, died=run), 2.0)
+            self.assertAlmostEqual(usage.helper_hours(records, now), 11.0)  # a live run still counts to now
+
+    def test_a_later_stream_line_moves_the_end_later(self):
+        with TemporaryDirectory() as tmp:
+            run = RunPaths(Path(tmp))
+            run.helper(1).root.mkdir(parents=True)
+            run.heartbeat.write_text(json.dumps({"at": "2026-12-05T20:00:00Z", "mono": 1, "boot": None}) + "\n")
+            run.helper(1).stream.write_text("2026-12-05T21:30:00.000Z\t{}\n")
+            now = datetime(2026, 12, 6, 5, 0, 0, tzinfo=timezone.utc)
+            self.assertAlmostEqual(usage.helper_hours([rec(1)], now, died=run), 3.5)
+
+    def test_a_record_with_an_unreadable_time_counts_nothing_and_never_crashes(self):
+        records = [rec(1, start="yesterday"), rec(2, end="soon"), rec(3, start=5), rec(4, end="2026-12-05T19:00:00Z")]
+        self.assertAlmostEqual(usage.helper_hours(records, NOW), 1.0)
+
+
 class ParseCap(unittest.TestCase):
     def test_good(self):
         self.assertEqual(usage.parse_cap("80%"), {"kind": "percent", "value": 80})

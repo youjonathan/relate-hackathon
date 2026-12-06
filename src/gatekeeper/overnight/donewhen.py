@@ -26,8 +26,34 @@ _REPORT = re.compile(r"^(\d+)\s*:\s*(PASS|FAIL)\b\s*(?:[-–—:]\s*)?(.*)$", re
 _DRAFT = re.compile(r"^DONE-WHEN\s+DRAFT\s*:\s*(.*)$", re.IGNORECASE)
 _MARK = re.compile(r"^DONE-WHEN\s+", re.IGNORECASE)
 _LEAD = " \t-*>`#"
-_SIGN_IN = re.compile(r"\bsign(?:s|ed|ing)?[ -]?in\b|\blog(?:s|ged|ging)?[ -]?in\b", re.IGNORECASE)
 SIGN_IN_WHY = "signing in is a person's act"
+# Signing in to a real place or with the person's own account; a test account in the project (a user who
+# can sign in with the seeded account, a login page) is not the act.
+_SIGN_IN = re.compile(
+    r"\b(?:sign|log)(?:s|ged|ging)?[ -]in(?:to)?\s+(?:(?:to|with|on)\s+)?"
+    r"(?:(?:(?:the|a|an)\s+)?(?:real|live|production|prod)\b|(?:your|my|his|her|their|the person's)\b"
+    r"|(?:github|google|gmail|aws|npm|pypi|docker hub|vercel|netlify|stripe|apple)\b)", re.IGNORECASE)
+# Plain phrases that name the act: pushing to a remote, deploying to a place, publishing a package or a
+# release, an email being sent. Each is matched to a rule of the deny list whose reason it borrows.
+_PHRASES = (
+    ("Bash(git push:*)", re.compile(
+        r"\b(?:force[- ])?push(?:ed|es)?\b(?:\s+\w+){0,3}?\s+(?:to|onto)\s+(?:the\s+|a\s+)?(?:remote|origin|upstream|github)\b"
+        r"|\bpush(?:es)?\s+(?:the|its|this|that|a|your)\s+(?:\w+\s+)?branch(?:es)?\b"
+        r"|\bbranch(?:es)?\s+(?:is|are|gets|get|has been|have been)\s+pushed\b", re.IGNORECASE)),
+    ("Bash(vercel:*)", re.compile(
+        r"\bdeploy(?:s|ed|ing|ment)?\b(?:\s+\w+){0,3}?\s+(?:to|on)\s+(?:the\s+|a\s+)?"
+        r"(?:production|prod|live|server|staging|vercel|netlify|heroku|railway|fly(?:\.io)?|cloudflare|aws|gcp|azure)\b",
+        re.IGNORECASE)),
+    ("Bash(npm publish:*)", re.compile(
+        r"\bpublish(?:es|ed|ing)?\b(?:\s+\w+){0,3}?\s+(?:to|on)\s+(?:the\s+)?"
+        r"(?:npm|pypi|crates\.io|rubygems|docker hub|registry|github)\b"
+        r"|\b(?:a|the|new)\s+(?:\w+\s+)?release\s+(?:is|gets|has been|was)\s+published\b", re.IGNORECASE)),
+    ("Bash(mail:*)", re.compile(
+        r"\be-?mails?\b(?:\s+\w+){0,2}?\s+(?:is|are|was|were|gets|get|has been|have been)\s+sent\s+to\b",
+        re.IGNORECASE)),
+)
+_BACKTICKED = re.compile(r"`([^`\n]+)`")
+_COMMAND_JOINS = re.compile(r"&&|\|\||[;|\n]")
 
 
 # ---- storage -------------------------------------------------------------------------------
@@ -65,32 +91,52 @@ def _part_of(part) -> dict:
     return {"id": str(part), "title": str(part)}
 
 
-def _refused_words() -> list[tuple[re.Pattern, str]]:
-    """(pattern, why) for each call the run refuses every helper, from the run's own deny list
-    (`claude.DENIED`): the verbs its reasons use (pushing, deploying, publishing, sending) and each denied
-    command written in backticks. Signing in is the line the helper's prompt gives."""
+def _denied() -> list[tuple[str, str]]:
+    """(command prefix, why) for each Bash rule of the run's deny list (`claude.DENIED`), such as
+    ("git push", "pushing is a person's act")."""
     from . import claude
-    out, seen = [], set()
+    out = []
     for rule, why in claude.DENIED:
-        for stem in re.findall(r"\b([a-z]{3,}?)ing\b", why):
-            if stem in seen or stem not in ("push", "deploy", "publish", "send"):
-                continue
-            seen.add(stem)
-            out.append((re.compile(rf"\b{stem}(?:s|ed|ing|es)?\b", re.IGNORECASE), why))
-        command = re.match(r"Bash\((.+?):\*\)$", rule)
-        if command and command.group(1) not in seen:
-            seen.add(command.group(1))
-            out.append((re.compile(r"`\s*" + re.escape(command.group(1)) + r"\b"), why))
-    out.append((_SIGN_IN, SIGN_IN_WHY))
+        found = re.match(r"Bash\((.+?):\*\)$", rule)
+        if found:
+            out.append((found.group(1), why))
     return out
 
 
+def _why_of_rule(rule: str) -> str:
+    from . import claude
+    return next(why for known, why in claude.DENIED if known == rule)
+
+
+def _denied_command_why(command: str) -> str | None:
+    """Why the deny list refuses `command` (text from between backticks), matched the way a rule
+    `Bash(<prefix>:*)` matches: the command is the prefix or starts with the prefix and a space, in each
+    part of a command joined by `&&`, `||`, `;` or `|`. A prefix of one word needs an argument after it
+    (`gh pr list`, never the bare word `gh`)."""
+    for part in _COMMAND_JOINS.split(command):
+        part = part.strip().lstrip("$ ").strip()
+        for prefix, why in _denied():
+            if part.startswith(prefix + " ") or (" " in prefix and part == prefix):
+                return why
+    return None
+
+
 def refused_why(item: str) -> str | None:
-    """Why no helper can ever meet this item, in the run's own words, or None when it names no call the run
-    refuses (push, deploy, publish, send, sign in, or a command in the deny list)."""
-    for pattern, why in _refused_words():
-        if pattern.search(str(item or "")):
+    """Why no helper can ever meet this item, in the run's own words, or None when it does not name the act
+    itself: a backticked command the run's deny list refuses (`git push`, `npm publish`, `gh pr create`),
+    a plain phrase of pushing to a remote or pushing the branch, deploying to a place, publishing to a
+    registry or a release being published, an email being sent to someone, or signing in to a real place or
+    with the person's own account. A word alone (push, deploy, send, a test account) is not enough."""
+    text = str(item or "")
+    for command in _BACKTICKED.findall(text):
+        why = _denied_command_why(command)
+        if why:
             return why
+    for rule, pattern in _PHRASES:
+        if pattern.search(text):
+            return _why_of_rule(rule)
+    if _SIGN_IN.search(text):
+        return SIGN_IN_WHY
     return None
 
 

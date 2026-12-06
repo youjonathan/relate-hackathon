@@ -124,13 +124,46 @@ def test_a_draft_item_keeps_its_closing_backtick():
 
 def test_an_item_that_names_a_refused_call_is_marked_when_the_draft_is_saved(tmp_path):
     items = ["`farewell(\"Ada\")` returns `\"Goodbye, Ada!\"`.", "The branch is pushed to the remote.",
-             "The site is deployed", "The package is published to npm", "It sends an email", "The user signs in",
-             "It runs `gh pr create`", "the tests pass"]
+             "The site is deployed to production", "The package is published to npm",
+             "An email is sent to the owner", "The tool signs in to GitHub", "It runs `gh pr create`",
+             "the tests pass"]
     data = donewhen.save_draft(tmp_path, PART, items)
     assert sorted(data["refused"]) == ["2", "3", "4", "5", "6", "7"]
     assert data["refused"]["2"] == "pushing is a person's act"
     assert donewhen.refused_items(donewhen.load(tmp_path, PART["id"]))[3] == "deploying is a person's act"
     assert donewhen.refused_why("the tests pass") is None and donewhen.refused_why("it opens the page") is None
+
+
+@pytest.mark.parametrize("item", [
+    "The login page shows an error for a wrong password",
+    "A user can sign in with the seeded test account",
+    "The contact form sends the message",
+    "`stack.push(3)` then `stack.pop()` returns 3",
+    "Push notifications are shown as a toast",
+    "The Publish button is disabled until the form is valid",
+    "The `modal` closes on Escape",
+    "`open(path)` is used with a context manager",
+    "scripts/deploy.sh exists and passes shellcheck"])
+def test_ordinary_words_are_not_marked(item):
+    assert donewhen.refused_why(item) is None
+
+
+@pytest.mark.parametrize("item,why", [
+    ("The branch is pushed to the remote.", "pushing is a person's act"),
+    ("The work is pushed to origin", "pushing is a person's act"),
+    ("Push the branch when the tests pass", "pushing is a person's act"),
+    ("`git push` succeeds", "pushing is a person's act"),
+    ("`git push --force origin main` is not needed", "force-pushing is a person's act"),
+    ("`npm test && npm publish` works", "publishing a package is public"),
+    ("`gh pr create` opens a pull request", "GitHub is public and sends things to people"),
+    ("The app is deployed to the server", "deploying is a person's act"),
+    ("It is deployed to Vercel", "deploying is a person's act"),
+    ("The package is published to PyPI", "publishing a package is public"),
+    ("A release is published", "publishing a package is public"),
+    ("An email is sent to the customer", "sending mail goes to people"),
+    ("You can sign in to GitHub with your own account", "signing in is a person's act")])
+def test_an_item_naming_the_act_is_marked(item, why):
+    assert donewhen.refused_why(item) == why
 
 
 # ---- the subcommand ----------------------------------------------------------------------------------------------

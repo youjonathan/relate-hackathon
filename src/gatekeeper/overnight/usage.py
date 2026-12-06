@@ -79,11 +79,13 @@ def claude_readings(stream: Path) -> list[dict]:
     Real shape of a `rate_limit_event` line: `rate_limit_info` with `status`, `resetsAt`, `rateLimitType` and
     `unifiedWindows`, a dict of each window's own `{"utilization", "resetsAt", "status"}` (such as
     `five_hour`; the week would be `seven_day`); there is no top-level `utilization`. Each window in
-    `unifiedWindows` is its own reading. A top-level `utilization` (an older shape) is a reading of the
-    window named by `rateLimitType`. A top-level status that is not "rejected" and has no percent adds no
-    reading when `unifiedWindows` gives some. A hit limit is a reading with status "rejected": either a
-    `rate_limit_event` whose status is `rejected`, top-level or in a window (the status word is Claude's
-    own), or, best effort since no real example was found, a `result` line that is an error (`is_error`,
+    `unifiedWindows` is its own reading. The top-level status, `utilization` and `resetsAt` belong to the
+    window named by `rateLimitType` alone (an older shape has only these): that window is one reading, and
+    it is rejected when either its own status or the top-level one is; another window with no status of its
+    own has none. A top-level status that is not "rejected" and has no percent adds no reading when
+    `unifiedWindows` gives some. A hit limit is a reading with status "rejected": either a
+    `rate_limit_event` whose status is `rejected` for the window it names, or one window's own status (the
+    status word is Claude's own), or, best effort since no real example was found, a `result` line that is an error (`is_error`,
     or `api_error_status` 429) whose text mentions a usage or rate limit; that reading has window
     "unknown" and percent 100."""
     return _readings_of(_json_lines(stream))
@@ -99,19 +101,22 @@ def _event_readings(when: str, info: dict) -> list[dict]:
     status = str(info.get("status") or "")
     top_percent = _percent_of(info.get("utilization"))
     name = str(info.get("rateLimitType") or "unknown")
-    nested_rejected = str((windows.get(name) or {}).get("status") or "") == "rejected"
     out = []
-    # the top-level form, unless the window of the same name is given on its own below
-    if not windows or (name not in windows and (top_percent is not None or status == "rejected")) \
-            or (status == "rejected" and not nested_rejected):
+    # the top-level form, when the window it names is not given on its own below
+    if not windows or (name not in windows and (top_percent is not None or status == "rejected")):
         out.append({"at": when, "window": name, "percent": top_percent, "status": status,
                     "resets_at": _iso(info.get("resetsAt"))})
     for key, win in windows.items():
         percent = _percent_of(win.get("utilization"))
-        if percent is None and key == name:
-            percent = top_percent
-        out.append({"at": when, "window": key, "percent": percent,
-                    "status": str(win.get("status") or status), "resets_at": _iso(win.get("resetsAt", info.get("resetsAt")))})
+        own = str(win.get("status") or "")
+        resets = win.get("resetsAt")
+        if key == name:  # only the named window takes the top-level reading; it stays one reading
+            if percent is None:
+                percent = top_percent
+            if resets is None:
+                resets = info.get("resetsAt")
+            own = "rejected" if "rejected" in (own, status) else own or status
+        out.append({"at": when, "window": key, "percent": percent, "status": own, "resets_at": _iso(resets)})
     return out
 
 
@@ -156,14 +161,48 @@ def _codex_hit_of(objects) -> bool:
     return False
 
 
-def helper_hours(records: list[dict], now: datetime) -> float:
-    """Helper-hours so far across `records` (helper records; running ones count up to `now`)."""
+def _time_of(text) -> datetime | None:
+    """A UTC time text as a time; None when it is not text or cannot be read."""
+    if not isinstance(text, str) or not text:
+        return None
+    try:
+        return parse_utc(text)
+    except (ValueError, TypeError, OverflowError):
+        return None
+
+
+def died_end(run: RunPaths, rec: dict, now: datetime) -> datetime | None:
+    """Where a helper's time ends in a run whose runner is gone and which wrote no end for it: the later of
+    the run's last heartbeat and the helper's last stream line, and never after `now`. None when neither
+    can be read (the helper then counts no time)."""
+    from . import power
+    seen = [beat["when"] for beat in power._read_heartbeats(run)[-1:]]
+    if isinstance(rec.get("n"), int):
+        for when, _line in reversed(read_stamped(run.helper(rec["n"]).stream)):
+            found = _time_of(when)
+            if found is not None:
+                seen.append(found)
+                break
+    return min(max(seen), now) if seen else None
+
+
+def helper_hours(records: list[dict], now: datetime, died: RunPaths | None = None) -> float:
+    """Helper-hours so far across `records` (helper records; running ones count up to `now`). A record whose
+    start or end cannot be read as a time is left out. `died` is the run's folder when its runner is gone: a
+    helper with no end time then counts to `died_end` instead of `now`."""
     total = 0.0
     for rec in records:
-        if not rec.get("started_at"):
+        start = _time_of(rec.get("started_at"))
+        if start is None:
             continue
-        start = parse_utc(rec["started_at"])
-        end = parse_utc(rec["ended_at"]) if rec.get("ended_at") else now
+        if rec.get("ended_at"):
+            end = _time_of(rec["ended_at"])
+        elif died is not None:
+            end = died_end(died, rec, now) or start
+        else:
+            end = now
+        if end is None:
+            continue
         total += max(0.0, (end - start).total_seconds())
     return total / 3600.0
 
