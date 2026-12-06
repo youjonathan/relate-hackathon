@@ -4,7 +4,8 @@
 // numbered marks for the lines of the plan it rests on; pressing a sentence or a mark shows those lines word for word
 // in the right column, each with a link to the screen that shows it. A drafted change is opened in New change
 // (#/new/suggested/<id>), a drafted first plan, when the team has no plan yet, in New change too (#/new/plan/<id>);
-// nothing here makes a change. Every text from the server is set as text, never as markup.
+// nothing here makes a change. A turn that carries an offer to hand a part to a laptop (only on the laptop that asked)
+// has a button that posts to /api/talk/<id>/handout; the right column lists who has which part. Every text from the server is set as text, never as markup.
 // A classic script that registers with window.App.
 (function () {
   'use strict';
@@ -28,6 +29,9 @@
     429: 'Three questions are being answered already. Wait a moment, then ask again.',
     503: 'Talk is not connected: this page has no Anthropic key, or no person set.'
   };
+
+  var HAND_WAIT = 'Handing it over…';
+  var HAND_FAIL = 'The part could not be handed over.';
 
   var S = null;               // the shown screen's state; null when it is not shown
   var asked = '';             // what is in the box; kept while the person moves between screens
@@ -94,6 +98,19 @@
     }
     return '<div class="tk-draft t2">' + esc(U.personName(t.by)) + ' was given a drafted ' + what + ': “' + esc(t.drafted) + '”</div>';
   }
+  function handoutHtml(t) {   // the offer of a handout: on the asking laptop only, a button until it is used
+    if (!t.mine) return '';
+    var o = t.offer, line = o && o.line ? o.line : '';
+    if (t.handout && t.handout.id) {
+      return '<div class="tk-hand"><div class="tk-dh t3">Handed over.</div>' + (line ? '<div class="t2">' + esc(line) + '</div>' : '') + '</div>';
+    }
+    if (!o || !line) return '';
+    var gone = S.handGone[t.id], wait = !!S.handing[t.id], why = S.handErr[t.id];
+    return '<div class="tk-hand"><div>' + esc(line) + '</div>' +
+      (wait ? '<div class="tk-wait t2">' + HAND_WAIT + '</div>' : '') +
+      (why ? '<div class="note tk-warn">' + esc(why) + '</div>' : '') +
+      (gone ? '' : '<div><span class="btn sm' + (wait ? ' off' : '') + '" data-tk="handout" data-turn="' + esc(t.id) + '">Hand it over</span></div>') + '</div>';
+  }
   function answerHtml(t) {
     if (t.status === 'writing') return '<div class="tk-wait t2">Reading the plan…</div>';
     if (t.status === 'failed') return '<div class="tk-fail">' + esc(t.reason || 'No answer could be written.') + '</div>';
@@ -104,7 +121,7 @@
     } else {
       h = '<div class="tk-ans t3">The plan does not say.</div>';
     }
-    h += draftHtml(t);
+    h += draftHtml(t) + handoutHtml(t);
     if (t.shared === false) {
       h += '<div class="note tk-keep">Kept on this laptop only' + (t.shared_reason ? ': ' + esc(t.shared_reason) : '.') + '</div>';
     }
@@ -130,10 +147,20 @@
   }
 
   // ---- the right column ----
+  function handoutsSide() {   // who has which part, from GET /api/talk's handouts; nothing when there are none
+    var list = S.ans && Array.isArray(S.ans.handouts) ? S.ans.handouts : [];
+    if (!list.length) return '';
+    var h = '<div class="tk-sh">Who has which part</div><ul class="tk-ul">';
+    list.forEach(function (x) {
+      h += '<li><span class="tk-part">' + esc(x.name || x.part) + '</span>: ' + (x.laptop ? esc(x.laptop) + '\'s laptop' : 'taken back') +
+        (x.by ? ' <span class="t3">(' + esc(U.personName(x.by)) + ' asked)</span>' : '') + '</li>';
+    });
+    return h + '</ul>';
+  }
   function defaultSide() {
     return '<div class="tk-sh">What it answers from</div>' +
       '<ul class="tk-ul"><li>Who has heard the latest change</li><li>What each AI helper is working on</li>' +
-      '<li>What answers each scoring line</li><li>What was dropped, and why</li><li>The team’s earlier questions</li></ul>' +
+      '<li>What answers each scoring line</li><li>What was dropped, and why</li><li>The team’s earlier questions</li></ul>' + handoutsSide() +
       '<div class="tk-never">It never makes a change: it drafts one, and a person confirms it in New change.</div>' +
       '<div class="note">Press a sentence, or a number beside it, to see the lines of the plan it rests on.</div>';
   }
@@ -224,6 +251,27 @@
     App.redraw();
   }
 
+  function handOut(id) {
+    var mine = S;
+    if (!S || S.handing[id] || S.handGone[id]) return;
+    S.handing[id] = true; delete S.handErr[id];
+    App.post('/api/talk/' + enc(id) + '/handout', {}).then(function (r) {
+      if (S !== mine) return;
+      if (r.status === 200 && r.body && r.body.ok !== false) {   // the button stays in its waiting state until the turn is read again
+        loadList(mine).then(function () { if (S === mine) { delete S.handing[id]; App.redraw(); } });
+        return;
+      }
+      delete S.handing[id];
+      S.handErr[id] = (r.body && r.body.reason) || HAND_FAIL;
+      if (r.status === 409) S.handGone[id] = true;
+      App.redraw();
+    }, function () {
+      if (S !== mine) return;
+      delete S.handing[id]; S.handErr[id] = 'The server could not be reached.'; App.redraw();
+    });
+    App.redraw();
+  }
+
   // ---- events ----
   function onClick(e) {
     if (!S) return;
@@ -231,6 +279,7 @@
     if (!n) return;
     var a = n.getAttribute('data-tk');
     if (a === 'ask') { ask(); return; }
+    if (a === 'handout') { handOut(n.getAttribute('data-turn')); return; }
     if (a === 'clear') { S.sel = null; App.redraw(); return; }
     if (a !== 'sentence' && a !== 'mark') return;
     var turn = n.getAttribute('data-turn'), i = Number(n.getAttribute('data-i'));
@@ -276,7 +325,7 @@
     topbar: function () { return '<div class="crumb"><span>Talk</span></div><span class="grow"></span>' + U.topRight('Search'); },
     mount: function (el) {
       root = el;
-      S = { ans: null, sel: null, busy: false, err: null, focus: null, polling: {} };
+      S = { ans: null, sel: null, busy: false, err: null, focus: null, polling: {}, handing: {}, handErr: {}, handGone: {} };
       var mine = S;
       loadList(mine).then(function () { slow(mine); });
       if (!el._tk) {   // the container outlives the screen: listen once, the handlers check what is shown

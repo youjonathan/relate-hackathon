@@ -43,3 +43,5 @@
 .tk-lt{font-size:13px;line-height:19px;overflow-wrap:anywhere;text-wrap:pretty}
 .tk-read{overflow-wrap:anywhere}
 [data-tk]{cursor:pointer}
+.tk-hand{margin-top:4px;padding:10px 12px;border:1px solid var(--line2);border-radius:6px;display:flex;flex-direction:column;gap:6px;font-size:13px;line-height:18px;overflow-wrap:anywhere}
+.tk-part{color:var(--text)}
