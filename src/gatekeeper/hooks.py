@@ -587,7 +587,7 @@ def intro_text(copy_dir, live: list, work: dict | None, session: str | None = No
     task = None
     if work and work.get("option"):  # a task on an option: the line says whether it is settled
         from . import questionhooks
-        task = questionhooks.task_line(work, options)
+        work, task = questionhooks.task_for_intro(work, options)
     if work:
         lines.append(task or f"This session's current task is {quoted(work.get('title'))}, serving the part "
                      f"{quoted(work.get('choice_title') or work.get('choice'))}.")
@@ -901,9 +901,9 @@ class Run:
     def set_aside(self) -> dict | None:
         """In `stop` mode, the helper's Work on an option that was set aside (never in another mode,
         and never with the `questions` switch off): every tool call is refused (`questionhooks.set_aside`)."""
-        if self.mode != "stop":
-            return None
         from . import questionhooks
+        if self.mode != "stop" or not questionhooks.on():
+            return None
         return questionhooks.set_aside(self.view())
 
 
@@ -1151,14 +1151,11 @@ def handle(run: Run) -> dict | None:
             if reason is None:
                 e = run.stopped()
                 reason = deny_reason(e, SHARED_SHOWN if run.codex else None) if e else None
-                aside = run.set_aside()
-                if aside:  # an option set aside stops the helper too; its reason comes first
-                    from . import questionhooks
-                    reason = questionhooks.deny_reason(aside)
-                    e = (run.view() or {"versions": {}})["versions"].get(aside["version"])
-                if e and e in run.pending(run.view() or {"versions": {}}):
-                    with contextlib.suppress(Abandon):  # the refusal carried the sentence: it was heard
-                        run.record_heard([e])
+                from . import questionhooks
+                reason, carried = questionhooks.refusal(run, reason, e)  # an option set aside stops the helper too
+                if carried:
+                    with contextlib.suppress(Abandon):  # the refusal carried the sentences: they were heard
+                        run.record_heard(carried)
         if reason is None:
             if not does:
                 return None
@@ -1267,7 +1264,10 @@ def claim_in(st, copy: Path, name: str, choice: str, title: str, base: Path, ses
     try:
         if option is not None:  # a task on an option: refused unless the option is open
             from . import questionhooks
-            questionhooks.check_option(gate, copy, option, session)
+            try:
+                questionhooks.check_option(gate, copy, option, session)
+            except questionhooks.hooks.HooksError as e:  # run as `-m gatekeeper.hooks` this file is `__main__`, with its own class
+                raise HooksError(str(e)) from None
         elif not gate.down:
             answer = gate.call({"op": "choice", "id": choice})
             if answer is not None and not answer.get("ok") and UNKNOWN_OP in str(answer.get("error")):

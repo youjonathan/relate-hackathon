@@ -97,6 +97,13 @@ def test_no_question_yet_says_so_and_still_offers_asking():
     assert "Nothing is waiting for a pick." in s and 'data-go="#/question/new"' in s
 
 
+def test_a_pick_that_rested_on_notes_this_laptop_does_not_hold_says_so_on_product():
+    answers = copy.deepcopy(ANSWERS)
+    answers["questions"][1]["pick"]["rested_on"] = []
+    t = text(rows(product(questions=answers)["screen"])[1])
+    assert "Picked ‘Own calendar’; rested on notes this laptop does not hold" in t and "best call" not in t
+
+
 def test_nothing_is_drawn_before_the_first_answer_and_a_failed_read_leaves_the_plan_alone():
     answers = answers_after()
     answers["/api/switches"] = {"questions": True}
@@ -148,6 +155,30 @@ def test_the_picking_version_says_what_was_picked_what_it_rested_on_best_call_an
     assert "Picked ‘Yes, a day before’ for ‘Do we need reminders?’; best call" in t and "Set aside, kept: ‘No reminders’" in t
     s = change(V2)["screen"]
     assert s.count('data-go="#/question/question-maya-5e6f7a8b"') == 2 and "<b>calendar</b>" not in s
+
+
+def test_a_pick_that_rested_on_notes_this_laptop_does_not_hold_says_so_on_the_change_page():
+    def lost(a):
+        a["questions"][1]["pick"]["rested_on"] = []
+        a["questions"][1]["all_picks"][0]["rested_on"] = []
+    t = text(change(V2, mutate=lost)["screen"])
+    assert "Picked ‘Own calendar’ for ‘Which <b>calendar</b> to use?’; rested on notes this laptop does not hold" in t
+    assert "best call" not in t.split("Do we need reminders?")[0]
+
+
+def test_an_older_pick_shows_its_line_on_the_change_that_made_it():
+    def two(a):
+        q = a["questions"][1]
+        newest = dict(q["pick"], id="pick-maya-zz", option="option-maya-bbbb0002", option_title="Vendor calendar",
+                      rested="best call", rested_on=[], at="2026-12-05T12:00:00Z", version=V1)
+        q["pick"], q["picks"] = newest, 2
+        q["all_picks"] = [newest, dict(PICKED["pick"])]
+    older = text(change(V2, mutate=two)["screen"])
+    assert "Picked ‘Own calendar’ for ‘Which <b>calendar</b> to use?’; rested on: ‘Calendar vendors are slow’" in older
+    assert "Set aside, kept: ‘Vendor <i>calendar</i>’" in older
+    newest = text(change(V1, mutate=two)["screen"])
+    assert "Picked ‘Vendor calendar’ for ‘Which <b>calendar</b> to use?’; best call" in newest
+    assert "Set aside, kept: ‘Own calendar’" in newest and "rested on: ‘Calendar vendors" not in newest
 
 
 def test_the_version_that_only_offered_an_option_says_so_and_a_version_that_did_nothing_says_nothing():

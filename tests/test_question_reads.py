@@ -7,6 +7,10 @@ Every passkey here is a software passkey (`passkeys.SoftwarePasskey`): the tests
 passkey protects anyone."""
 
 import json
+import shlex
+import sys
+import socket
+from pathlib import Path
 
 import pytest
 
@@ -18,9 +22,19 @@ from gatekeeper.changes import build_statement
 from gatekeeper.copy import Copy, install_slip
 from test_app_writes import Page
 from test_changes import C, L, MAYA, World, first
-from test_question_seam import port_from_8840
 from test_question_statements import IDEA, O1, O2, O3, Q1, Q2, SIGNIN, TEXTS, TOP, V2, V3, asking, picking
 from test_research_notes import NOTE1, add_note, helper_slip_text
+
+def port_from_8860() -> int:
+    for port in range(8860, 8900):
+        with socket.socket() as sock:
+            try:
+                sock.bind(("127.0.0.1", port))
+            except OSError:
+                continue
+            return port
+    raise RuntimeError("no free port from 8860 to 8899")
+
 
 NOTE2, NOTE3, NOTE4 = "researchnote-laptop-n2", "researchnote-laptop-n3", "researchnote-laptop-n4"
 A1, A2 = "agent-laptop-a1", "agent-laptop-a2"
@@ -199,6 +213,89 @@ def test_two_picks_for_one_question_show_the_newest_and_count_both(world, clock)
     assert [(o["id"], o["state"]) for o in q["options"]] == [(O1, "set aside"), (O2, "picked")]
 
 
+def test_every_pick_is_listed_newest_first_with_the_newest_as_the_pick(world, clock):
+    gk = picked(world, clock)
+    clock.t = T["second pick"]
+    again = build_statement(MAYA, "laptop", "version-laptop-v4", IDEA, "Email link sign-up: picked", "second thoughts", V3,
+                            (*TOP, TEXTS), (), [("choice-laptop-email", "version-laptop-v4", "Email link sign-up")],
+                            picks=((Q1, O2, "choice-laptop-email", "best call"),))
+    assert world.submit(gk, again).outcome == "accepted"
+    q = read(gk)["questions"][0]
+    assert [(p["option"], p["version"], p["rested"], p["at"]) for p in q["all_picks"]] == [
+        (O2, "version-laptop-v4", "best call", T["second pick"]), (O1, V3, "evidence", T["pick"])]
+    assert q["all_picks"][0] == q["pick"] and q["all_picks"][1]["rested_on"] == [
+        {"note": NOTE1, "title": "One thing working perfectly"}]
+    assert read(gk, idea=IDEA)["questions"][0]["all_picks"] == q["all_picks"]
+
+
+def test_an_open_question_has_no_picks_listed(world, clock):
+    gk = asked(world, clock)
+    assert read(gk)["questions"][0]["all_picks"] == []
+
+
+def test_a_helper_that_heard_a_later_version_that_replaces_the_pick_heard_the_pick(world, clock):
+    gk = picked(world, clock)
+    clock.t = "2026-12-06T11:10:00Z"
+    later = build_statement(MAYA, "laptop", "version-laptop-v4", IDEA, "A small tweak", "after the pick", V3,
+                            (*TOP, TEXTS), (), [("choice-laptop-tweak", "version-laptop-v4", "Tweak")])
+    assert world.submit(gk, later).outcome == "accepted"
+    clock.t = "2026-12-06T11:12:00Z"
+    heard(gk, A2, "version-laptop-v4", 2)     # Theo heard only the change that followed the pick
+    q = read(gk)["questions"][0]
+    one, two = q["options"][0]["work"][0], q["options"][1]["work"][0]
+    assert (one["heard_pick"], one["heard_at"]) == (True, T["heard"])
+    assert (two["heard_pick"], two["heard_at"]) == (True, "2026-12-06T11:12:00Z")
+
+
+def test_a_helper_that_heard_only_an_earlier_version_has_not_heard_the_pick(world, clock):
+    gk = picked(world, clock)
+    heard(gk, A2, V2, 2)
+    two = read(gk)["questions"][0]["options"][1]["work"][0]
+    assert (two["heard_pick"], two["heard_at"]) == (False, None)
+
+
+# ---- the claim line ------------------------------------------------------------------------------
+
+def test_each_option_carries_the_exact_claim_line_and_the_hook_guard_passes_it(world, clock):
+    gk = asked(world, clock)
+    folder = world.laptop.resolve()
+    answer = gk._call(lambda: questionstate.read(gk._store._conn, copy_dir=folder))
+    src = Path(hooks.__file__).resolve().parents[1]
+    for o, title in zip(answer["questions"][0]["options"], ("Text message sign-up", "Email link sign-up")):
+        want = (f"PYTHONPATH={shlex.quote(str(src))} {shlex.quote(sys.executable)} -m gatekeeper.hooks claim "
+                f"--copy {shlex.quote(str(folder))} --option {o['id']} \"Build {title}\"")
+        assert o["claim"] == want
+        assert "--session" not in o["claim"]
+        assert len(o["claim"]) <= hooks.FORM_MAX and hooks.CLAIM_FORM.match(o["claim"])
+    assert read(gk)["questions"][0]["options"][0]["claim"] is None    # no folder given: no line
+
+
+def test_the_claim_line_of_an_awkward_title_is_still_accepted_by_the_guard(tmp_path):
+    folder = tmp_path / "my copy" / "it's"
+    for title in ('Say "hi" to $HOME', "Build `ls` \\ now", "It's a $(rm -rf x); echo", "Two\nlines", "x" * 400):
+        line = questionstate.claim_line(folder, "option-laptop-o1", title)
+        assert hooks.CLAIM_FORM.match(line) and len(line) <= hooks.FORM_MAX, line
+        task = line.split(" --option option-laptop-o1 ", 1)[1]
+        assert not any(c in task for c in "$`\\")
+    line = questionstate.claim_line(tmp_path, "option-laptop-o1", 'Say "hi" to $HOME')
+    assert line.endswith(" --option option-laptop-o1 \"Build Say 'hi' to HOME\"")
+
+
+# ---- what a pick rested on ----------------------------------------------------------------------
+
+def test_the_command_says_a_pick_rested_on_notes_this_laptop_does_not_hold():
+    pick = {"id": "pick-x", "option": O1, "option_title": "Text", "became": {"id": TEXTS, "title": "Text"},
+            "rested": "evidence", "rested_on": [], "by": "maya", "at": T["pick"], "version": V3}
+    state = {"open": 0, "settled": 1, "queries": {}, "questions": [{
+        "id": Q1, "title": "Which?", "asked_by": "maya", "asked_in": V2, "under": None, "state": "picked", "options": [],
+        "pick": pick, "picks": 1}]}
+    lines = questionstate._lines(state)
+    assert "  Rested on notes this laptop does not hold" in lines
+    assert not any(l.startswith("  Rested on:") or "Best call" in l for l in lines)
+    state["questions"][0]["pick"] = dict(pick, rested="best call")
+    assert "  Best call: nothing clear came back" in questionstate._lines(state)
+
+
 # ---- the idea filter and the order --------------------------------------------------------------
 
 def other_idea(world, gk, clock, at, question=Q2, options=((O3, "Blue"), ("option-laptop-o4", "Green"))):
@@ -246,7 +343,7 @@ def test_a_settled_question_list_has_the_newest_pick_first(world, clock):
 def test_every_query_is_one_match_and_the_answer_carries_them(world, clock):
     gk = asked(world, clock)
     queries = read(gk)["queries"]
-    assert queries == questionstate.QUERIES and len(queries) == 9
+    assert queries == questionstate.QUERIES and len(queries) == 10
     assert all(q.startswith("MATCH ") for q in queries.values())
 
 
@@ -304,7 +401,7 @@ def page_env(tmp_path, monkeypatch):
 def test_get_questions_answers_the_read_with_the_switch_the_build_flag_the_folder_and_each_branch(world, clock, page_env, monkeypatch):
     gk = picked(world, clock)
     world.close_all()
-    page = Page(world.laptop, port_from_8840())
+    page = Page(world.laptop, port_from_8860())
     try:
         status, answer = page.get("/api/questions")
         assert status == 200 and answer["ok"] is True
@@ -329,8 +426,49 @@ def test_get_questions_answers_the_read_with_the_switch_the_build_flag_the_folde
     finally:
         page.stop()
     monkeypatch.setitem(test_always_on.ENV, "RELATE_SWITCHES_ON", "questions")
-    page = Page(world.laptop, port_from_8840())
+    page = Page(world.laptop, port_from_8860())
     try:
         assert page.get("/api/questions")[1]["switched_on"] is True
     finally:
         page.stop()
+
+
+# ---- the fixture the screens' tests use is the real read -----------------------------------------
+
+def kinds_at(value, path="", out=None):
+    """Each path in a value (list items share one path) with the kinds of value found there."""
+    out = {} if out is None else out
+    kind = ("null" if value is None else "bool" if isinstance(value, bool) else "number" if isinstance(value, (int, float))
+            else "text" if isinstance(value, str) else "list" if isinstance(value, list) else "object")
+    out.setdefault(path, set()).add(kind)
+    if isinstance(value, dict):
+        for k, v in value.items():
+            kinds_at(v, f"{path}.{k}", out)
+    elif isinstance(value, list):
+        for v in value:
+            kinds_at(v, f"{path}[]", out)
+    return out
+
+
+def test_the_screens_fixture_has_only_keys_the_real_read_has_with_the_same_kind_of_value(world, clock, page_env, monkeypatch):
+    gk = picked(world, clock)
+    other_idea(world, gk, clock, "2026-12-06T10:45:00Z")
+    note(gk, NOTE2, O3, "SUPPORTS", title="Blue is calm")
+    clock.t = T["work"]
+    work(gk, 3, O3, A1, "Build blue")
+    world.close_all()
+    folder = world.laptop.parent / "options"
+    for q, o, branch in ((Q1, O1, "option/a/one"), (Q2, O3, "option/b/two")):
+        (folder / q).mkdir(parents=True)
+        (folder / q / f"{o}.json").write_text(json.dumps({"question": q, "option": o, "branch": branch, "folder": f"/f/{branch}"}))
+    page = Page(world.laptop, port_from_8860())
+    try:
+        status, real = page.get("/api/questions")
+    finally:
+        page.stop()
+    assert status == 200 and (real["open"], real["settled"]) == (1, 1)
+    fixture = json.loads((Path(__file__).parent / "fixtures" / "questions-answers.json").read_text(encoding="utf-8"))
+    have, used = kinds_at(real), kinds_at(fixture)
+    for path, kinds in sorted(used.items()):
+        assert path in have, f"the fixture has {path or 'the top'}, the real read has not"
+        assert kinds <= have[path], f"{path}: the fixture holds {sorted(kinds)}, the real read {sorted(have[path])}"

@@ -71,6 +71,10 @@ READ_QUERIES = {"changes": CHANGES, "agents": AGENTS, "work_times": WORK_TIMES,
 # what the page never draws: a helper's own words are shown to people only, as items of the copy
 NOT_DRAWN_KINDS = ("SaidBack",)
 NOT_DRAWN_LINKS = ("SAID",)
+# the Graph screen draws questions from `GET /api/questions` (its overlay, switch on only), so `graph()` leaves them out:
+# every link that touches one of these kinds goes with it (a link is read only between two drawn kinds)
+QUESTION_KINDS = ("Question", "Option", "Pick")
+QUESTION_LINKS = ("ASKS", "ASKED_UNDER", "OPTION_OF", "OFFERS_OPTION", "PICKS", "PICK_OF", "PICKED", "BECAME", "RESTED_ON")
 
 
 def clean_said(line) -> str | None:
@@ -679,7 +683,7 @@ class PageData:
         say the same words. A helper that has heard is not told again for that version, so its line is None
         (a screen shows only when it heard) unless the change log shows the line is what it heard
         (`_same_as_heard`)."""
-        from . import hooks
+        from . import hooks, questionhooks
         vid = res["version"]["id"]
         below = sorting.dropped_under(self.conn, vid)
         hear = {r["agent"]: r for r in sorting.heard(self.conn, vid)}
@@ -691,7 +695,8 @@ class PageData:
             entry = hooks.fill_entry(hooks.version_entry(res["version"], bool(h and h["heard"])), res, below, a["id"])
             me = raw.get(a["id"])
             out[a["id"]] = None if entry["heard"] and not _same_as_heard(
-                facts, a["id"], vid, entry["answer"], me["why"] if me else []) else hooks.opening_text(entry)
+                facts, a["id"], vid, entry["answer"], me["why"] if me else []) else (
+                questionhooks.first_sentence(self.conn, a["id"], [vid]) or hooks.opening_text(entry))
         return out
 
     def _replaced(self, version_id: str) -> dict:
@@ -818,8 +823,8 @@ class PageData:
         return self._read(lambda: self._graph(version_id))
 
     def _graph(self, version_id: str | None) -> dict:
-        kinds = sorted(k for k in self.kinds.fields if k not in NOT_DRAWN_KINDS)
-        links = sorted(k for k in self.kinds.links if k not in NOT_DRAWN_LINKS)
+        kinds = sorted(k for k in self.kinds.fields if k not in NOT_DRAWN_KINDS + QUESTION_KINDS)
+        links = sorted(k for k in self.kinds.links if k not in NOT_DRAWN_LINKS + QUESTION_LINKS)
         item_rows = self._rows(GRAPH_ITEMS, {"kinds": kinds})
         link_rows = self._rows(GRAPH_LINKS, {"links": links, "kinds": kinds})
         from . import research as research_mod

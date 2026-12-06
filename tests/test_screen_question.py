@@ -18,15 +18,18 @@ EV2 = {"note": N2, "title": "Email opens are low", "summary": "s", "stance": "co
        "added_by": "priya", "at": "2026-12-06T10:41:00Z", "about_people": False}
 WORK = {"work": "work-1", "title": "Build text sign-up", "agent": "agent-theo", "agent_name": "theo-claude",
         "program": "claude-code", "laptop": "theo-laptop", "files": 2, "heard_pick": None}
+CLAIM_BASE = "PYTHONPATH='/x/src' /x/.venv/bin/python -m gatekeeper.hooks claim --copy /home/x/team/copy --option "
+CLAIM1 = f'{CLAIM_BASE}{O1} "Build Text message sign-up"'
+CLAIM2 = f'{CLAIM_BASE}{O2} "Build Email link sign-up"'
 OPEN_Q = {
     "id": QID, "title": "Which sign-up flow?", "at": "2026-12-06T10:30:00Z", "asked_by": "maya", "asked_in": V1,
     "under": {"id": "choice-1", "title": "Sign-up"}, "state": "open",
     "options": [
         {"id": O1, "title": "Text message sign-up", "at": "2026-12-06T10:30:00Z", "offered_in": V1, "state": "open",
          "evidence": [EV1], "work": [WORK], "branch": "option/which-sign-up-flow-1a2b/text-message-sign-up",
-         "folder": "/home/x/options/q/text-message-sign-up"},
+         "folder": "/home/x/options/q/text-message-sign-up", "claim": CLAIM1},
         {"id": O2, "title": "Email link sign-up", "at": "2026-12-06T10:30:00Z", "offered_in": V1, "state": "open",
-         "evidence": [EV2], "work": []}],
+         "evidence": [EV2], "work": [], "claim": CLAIM2}],
     "pick": None, "picks": 0}
 
 
@@ -100,8 +103,10 @@ def test_switched_off_there_is_no_request_and_the_frame_draws_its_own_line():
                            "steps": [{"interval": True}, {"fire": 5000}]}, SCREEN)
             assert not [p for p in out["fetched"] if p.startswith("/api/questions")], (switches, hash_)
             assert out["posted"] == []
-            assert "This screen is not built yet." in out["screen"] and "qu-wrap" not in out["screen"], (switches, hash_)
-            assert out["tb"] == ""
+            assert "qu-wrap" not in out["screen"], (switches, hash_)
+            # the address opens what an unknown address opens
+            unknown = run_app({"hash": "#/nothing-here", "answers": {"/api/switches": switches}, "steps": [{"interval": True}]}, SCREEN)
+            assert out["screen"] == unknown["screen"] and "This screen is not built yet." not in out["screen"], (switches, hash_)
 
 
 def test_the_switch_turning_off_stops_the_reads():
@@ -109,7 +114,7 @@ def test_the_switch_turning_off_stops_the_reads():
     out = run_app({"hash": "#/question/" + QID, "answers": answers, "steps": [{"fire": 2000}, {"fire": 5000}, {"fire": 5000}]}, SCREEN)
     n = len([p for p in out["fetched"] if p == "/api/questions"])
     assert n == 1, out["fetched"]
-    assert "This screen is not built yet." in out["steps"][-1]["screen"]
+    assert "qu-wrap" not in out["steps"][-1]["screen"]
 
 
 # ---- 2. switch on: what each state draws ----
@@ -161,6 +166,13 @@ def test_heard_the_other_way_round():
     assert t.index("theo-claude") < t.index("not heard yet") < t.index("priya-codex") < t.index("heard the pick")
 
 
+def test_a_pick_that_rested_on_notes_this_laptop_does_not_hold_says_so_and_is_not_a_best_call():
+    q = picked_q()
+    q["pick"]["rested_on"] = []
+    t = text(run(ans(q))["screen"])
+    assert "Rested on notes this laptop does not hold" in t and "Best call" not in t and "nothing clear came back" not in t
+
+
 def test_a_best_call_pick():
     t = text(run(ans(picked_q(rested="best call")))["screen"])
     assert "Best call nothing clear came back" in t and "Rested on" not in t
@@ -206,6 +218,17 @@ def test_pick_panel_defaults():
     assert "Calendar" in s and "Gone" not in s and "the whole product" in s
     assert "Nothing clear came back: our best call" in t
     assert 'aria-disabled="true"' not in s.split('data-qu="pick-go"')[0].rsplit("<span", 1)[1]
+
+
+def test_a_nested_question_part_is_not_chosen_or_listed_for_the_new_part():
+    graph = dict(GRAPH, links=[{"from": "choice-2", "to": "choice-1", "link": "PART_OF"},
+                               {"from": "choice-1", "to": V1, "link": "PART_OF"}])
+    q = copy.deepcopy(OPEN_Q)
+    q["under"] = {"id": "choice-2", "title": "Calendar"}
+    s = open_panel(graph=None, answers={f"/api/graph?version={V1}": graph, "/api/questions": ans(q)})["screen"]
+    panel = s.split('data-jf="qu:under"')[1].split("</select>")[0]
+    assert '<option value="" selected>the whole product</option>' in panel
+    assert 'value="choice-1"' in panel and 'value="choice-2"' not in panel
 
 
 def test_the_part_is_the_whole_product_when_the_question_part_is_not_live():
@@ -336,12 +359,14 @@ def test_the_ask_posts_the_shape_confirms_and_goes_to_the_new_question():
     st = json.dumps({"what": "change", "asks": [new_id + "|choice-2|Which sign-up flow?"]})
     newq = dict(copy.deepcopy(OPEN_Q), id=new_id)
     answers = {"/api/questions": [ans(OPEN_Q), ans(OPEN_Q), {"questions": [newq, OPEN_Q]}],
-               "/api/questions/drafts": drafts_ok(st), f"/api/graph?version={V1}": GRAPH}
+               "/api/questions/drafts": drafts_ok(st), f"/api/graph?version={V1}": GRAPH,
+               "/api/changes": {"changes": [{"id": V1, "sentence": "s", "idea": "Shift Match", "idea_id": "idea-laptop-i1",
+                                             "signer": "maya", "at": "2026-11-28T12:00:00Z", "current": True, "replaces": []}]}}
     out = ask(STUB_SIGN, *ask_steps(), typed("qu:ask-under", "choice-2"), click("add-opt"), typed("qu:ask-opt-2", "Phone call"),
               click("ask-go"), {"fire": 5000}, {"fire": 5000}, GET_SIGNED, answers=answers)
     assert json.loads(out["posted"][0]["body"]) == {
         "ask": {"title": "Which sign-up flow?", "under": "choice-2", "options": ["Text", "Email", "Phone call"]},
-        "sentence": "Open question: Which sign-up flow?", "reason": "Not decided"}
+        "sentence": "Open question: Which sign-up flow?", "reason": "Not decided", "idea": "idea-laptop-i1"}
     assert out["steps"][-1]["value"] == [["version-laptop-draft", st]]
     assert out["hash"] == "#/question/" + new_id
     assert "No question with this id here." not in text(out["screen"]) and "Which sign-up flow?" in out["screen"]
@@ -368,13 +393,18 @@ def test_an_ask_refusal_and_option_limits():
 def test_without_can_build_each_option_has_its_claim_line_and_a_copy_button():
     out = run(ans(can_build=False, copy_dir="/home/x/team/copy"))
     s, t = out["screen"], text(out["screen"])
-    assert f'claim --copy /home/x/team/copy --option {O1} "Build Text message sign-up"' in t
-    assert f'claim --copy /home/x/team/copy --option {O2} "Build Email link sign-up"' in t
+    assert CLAIM1 in t and CLAIM2 in t       # the server's whole line, as it is
     assert s.count('data-qu="copy"') == 2 and 'data-qu="build"' not in s
-    out2 = run(ans(can_build=False))
-    assert "--copy DIR --option" in text(out2["screen"])
     out3 = run(ans(can_build=False), steps=[click("copy", **{"data-option": O1})])
     assert "Copied" in out3["screen"]
+
+
+def test_an_option_without_a_claim_line_draws_no_claim_block():
+    q = copy.deepcopy(OPEN_Q)
+    for o in q["options"]:
+        del o["claim"]
+    s = run(ans(q, can_build=False, copy_dir="/home/x/team/copy"))["screen"]
+    assert 'data-qu="copy"' not in s and "claim" not in text(s)
 
 
 def test_with_can_build_the_button_posts_to_the_right_path():
@@ -384,6 +414,7 @@ def test_with_can_build_the_button_posts_to_the_right_path():
     assert out["posted"][0]["path"] == f"/api/questions/{QID}/build"
     t = text(out["screen"])
     assert "option/x/text" in t and "/f/email" in t and "claim --copy" not in t
+    assert "Text message sign-up \u00b7 option/x/text \u00b7 /f/text" in t and "Email link sign-up \u00b7 option/x/email" in t
     r = {"$status": 422, "$body": {"ok": False, "reason": "the page server was started without --project, so it cannot make branches"}}
     out = run(ans(can_build=True), steps=[click("build")], answers={f"/api/questions/{QID}/build": r})
     assert "started without --project" in text(out["screen"])
