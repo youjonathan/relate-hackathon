@@ -87,6 +87,46 @@ def test_an_email_set_only_in_the_environment_is_not_overridden(tmp_path, monkey
     assert git("log", "-1", "--format=%ae", cwd=repo).strip() == "author@example.com"
 
 
+def test_an_email_set_only_in_the_environment_works_under_use_config_only(tmp_path, monkeypatch):
+    repo = make_repo(tmp_path)
+    branch_with(repo, "h1", {"b.txt": "b\n"})
+    git("config", "--unset", "user.email", cwd=repo, check=False)
+    config = tmp_path / "config"
+    config.write_text("[user]\n\tname = Maya\n\tuseConfigOnly = true\n")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    for key in ("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("EMAIL", "maya@example.com")
+    (repo / "c.txt").write_text("c\n")
+    problems = []
+    assert merge.commit_wip(repo, "wip", problems=problems), problems
+    assert problems == []
+    assert git("log", "-1", "--format=%an <%ae>", cwd=repo).strip() == "Maya <maya@example.com>"
+    got = merge.try_merge(repo, "h1", "test -f b.txt", 5, tmp_path / "t.log")
+    assert got["merged"], got
+    assert git("log", "-1", "--format=%an <%ae>", cwd=repo).strip() == "Maya <maya@example.com>"
+
+
+def test_a_failed_commit_is_told_apart_from_nothing_to_commit(tmp_path, monkeypatch):
+    repo = make_repo(tmp_path)
+    git("config", "--unset", "user.email", cwd=repo, check=False)
+    config = tmp_path / "config"
+    config.write_text("[user]\n\tuseConfigOnly = true\n")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr(merge, "FALLBACK_IDENTITY", {})  # no identity at all: git refuses the commit
+    for key in ("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "EMAIL"):
+        monkeypatch.delenv(key, raising=False)
+    problems = []
+    assert merge.commit_wip(repo, "wip", problems=problems) is None and problems == []  # nothing to commit
+    (repo / "b.txt").write_text("b\n")
+    assert merge.commit_wip(repo, "wip", problems=problems) is None
+    assert len(problems) == 1 and problems[0]
+
+
 def test_commit_wip_with_no_identity_configured_uses_all_nighter(tmp_path, monkeypatch):
     repo = make_repo(tmp_path)
     empty = tmp_path / "empty-config"
@@ -646,3 +686,34 @@ def test_with_only_an_email_configured_the_commit_keeps_it_and_takes_the_fallbac
     (repo / "b.txt").write_text("b\n")
     assert merge.commit_wip(repo, "wip")
     assert git("log", "-1", "--format=%an <%ae>", cwd=repo).strip() == "All-Nighter <maya@example.com>"
+
+
+def test_commit_wip_reports_a_failed_git_add_such_as_a_leftover_index_lock(tmp_path):
+    repo = make_repo(tmp_path)
+    (repo / "new.txt").write_text("n\n")
+    (repo / ".git" / "index.lock").write_text("")
+    problems = []
+    assert merge.commit_wip(repo, "wip", problems=problems) is None
+    assert len(problems) == 1 and "another git process" in problems[0].lower()
+
+
+def test_two_merges_into_one_worktree_never_run_their_tests_at_the_same_time(tmp_path):
+    import threading
+    repo = make_repo(tmp_path)
+    branch_with(repo, "h1", {"b.txt": "b\n"})
+    branch_with(repo, "h2", {"c.txt": "c\n"})
+    # The sandboxed test command may write only inside the worktree, and the run cleans it afterwards, so the
+    # command itself catches an overlap: `mkdir` fails when the other command's folder is still there.
+    cmd = "mkdir .busy && sleep 1 && rmdir .busy"
+    got = {}
+
+    def run(name):
+        got[name] = merge.try_merge(repo, name, cmd, 5, tmp_path / f"{name}.log")
+
+    threads = [threading.Thread(target=run, args=(name,)) for name in ("h1", "h2")]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert got["h1"]["merged"] and got["h2"]["merged"], got
+    assert (tmp_path / "integration.lock").exists()

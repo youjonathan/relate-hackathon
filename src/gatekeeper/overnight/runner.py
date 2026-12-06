@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 import shlex
@@ -61,6 +62,14 @@ def _hm(text) -> str:
 
 def _names(titles: list[str]) -> str:
     return titles[0] if len(titles) == 1 else ", ".join(titles[:-1]) + " and " + titles[-1]
+
+
+def _room_text(room: float) -> str:
+    """The helper-hours a run has room for, rounded down to one decimal place, in words."""
+    low = math.floor(room * 10) / 10
+    if low < 0.1:
+        return "less than 0.1 helper-hours"
+    return "about 1 helper-hour" if low == 1 else f"about {low:.1f} helper-hours"
 
 
 def _cap_text(cap: dict) -> str:
@@ -290,6 +299,14 @@ def cmd_start(args) -> int:
     print(f"{DISPLAY} starts now on {len(picked)} part{'' if len(picked) == 1 else 's'} "
           f"({_names([p['title'] for p in picked])}). It stops at {_hm(settings['until'])}, at the cap of "
           f"{_cap_text(cap)}, or when no parts are left.")
+    if cap["kind"] == "hours":
+        room = settings["helpers"] * (until - datetime.now(timezone.utc)).total_seconds() / 3600
+        if cap["value"] > room:
+            count = settings["helpers"]
+            about = _room_text(room)
+            print(f"Note: the cap of {cap['value']:g} helper-hours is more than {count} helper{'' if count == 1 else 's'} "
+                  f"can use before {_hm(settings['until'])} ({about}), so the stop time will end "
+                  f"the run first.")
     for line in power.start_lines(power.on_battery()):
         print(line)
     if settings["test"]:
@@ -679,8 +696,14 @@ class Night:
             log(self.run, f"helper {n:02d}: cards could not be made: {error}")
         worktree = Path(record["worktree"])
         held: list[str] = []
+        failed: list[str] = []
         record["wip_commit"] = merge.commit_wip(
-            worktree, f"{DISPLAY}: {part.get('title', '')} (helper {n}, {reason})", held) if worktree.is_dir() else None
+            worktree, f"{DISPLAY}: {part.get('title', '')} (helper {n}, {reason})", held,
+            failed) if worktree.is_dir() else None
+        if failed:
+            log(self.run, f"helper {n:02d}: its work could not be committed: {failed[0]}")
+            self.note(f"Helper {n}'s work could not be committed ({failed[0]}); it stays uncommitted in its folder, "
+                      f"{worktree}.")
         if held:
             names = ", ".join(sorted(set(held)))
             log(self.run, f"helper {n:02d}: files holding the Claude token were not committed: {names}")

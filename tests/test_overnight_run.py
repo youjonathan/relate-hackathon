@@ -704,6 +704,25 @@ def test_a_file_holding_the_claude_token_is_not_committed_and_gives_a_card(kitch
     assert token not in json.dumps(card)
 
 
+def test_a_failed_work_commit_gives_a_log_line_and_a_note(kitchen, monkeypatch, tmp_path):
+    kitchen.cli(*kitchen.argv("--foreground", parts=(CHOICE_MATCH,)))
+    run = kitchen.run()
+    work = tmp_path / "wip"
+    work.mkdir()
+
+    def failing(worktree, message, secret_files=None, problems=None):
+        problems.append("fatal: unable to auto-detect email address")
+
+    monkeypatch.setattr(runner.merge, "commit_wip", failing)
+    record = {"n": 7, "part": {"id": CHOICE_MATCH, "title": "Shift tables"}, "program": "claude", "pid": None,
+              "worktree": str(work), "branch": "x"}
+    night = runner.Night(run)
+    night.end_helper(record, "stopped")
+    assert "helper 07: its work could not be committed: fatal: unable to auto-detect email address" in run.log.read_text()
+    assert any("Helper 7's work could not be committed" in line and "uncommitted in its folder" in line
+               for line in night.data["notes"])
+
+
 # ---- the second review's fixes (fix r2b) ------------------------------------------------------------------------
 
 def test_a_foreground_run_whose_terminal_closes_stops_cleanly_on_sighup(kitchen):
@@ -897,11 +916,39 @@ def test_the_start_line_says_the_test_command_runs_offline_only_when_there_is_on
     assert len(kitchen.runs()) == 2  # one folder per start: `kitchen.run()` and `data()` need exactly one
 
 
+def test_a_percent_cap_is_accepted_and_saved_as_a_percent(kitchen):
+    until = (datetime.now() + timedelta(minutes=2)).isoformat(timespec="seconds")
+    done = kitchen.cli(*kitchen.argv("--foreground", parts=(CHOICE_MATCH,), until=until, cap="80%"))
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert kitchen.data()["settings"]["cap"] == {"kind": "percent", "value": 80}
+
+
+def test_an_hours_cap_the_helpers_cannot_use_up_before_the_stop_time_gets_one_note(kitchen):
+    until = (datetime.now() + timedelta(minutes=2)).isoformat(timespec="seconds")
+    big = kitchen.cli(*kitchen.argv("--foreground", parts=(CHOICE_MATCH,), until=until, cap="80", helpers=2))
+    assert big.returncode == 0, big.stdout + big.stderr
+    assert big.stdout.count("Note: the cap of 80 helper-hours is more than 2 helpers can use before ") == 1
+    assert "so the stop time will end the run first." in big.stdout
+    assert "(less than 0.1 helper-hours)" in big.stdout  # two minutes of two helpers: never "about 0"
+    assert big.stdout.index("starts now on") < big.stdout.index("Note: the cap of 80")
+    assert kitchen.data()["settings"]["cap"] == {"kind": "hours", "value": 80.0}  # the number stays as given
+    small = kitchen.cli(*kitchen.argv("--foreground", parts=(SIGNIN,), until=until, cap="0.01", helpers=2))
+    assert small.returncode == 0, small.stdout + small.stderr
+    assert "helper-hours is more than" not in small.stdout
+
+
+def test_the_room_for_helper_hours_is_rounded_down_and_singular_for_one():
+    assert runner._room_text(5.99) == "about 5.9 helper-hours"
+    assert runner._room_text(1.04) == "about 1 helper-hour"
+    assert runner._room_text(0.04) == "less than 0.1 helper-hours"
+    assert runner._room_text(3.0) == "about 3.0 helper-hours"
+
+
 def test_the_run_saves_the_boot_time_at_start(kitchen):
     done = kitchen.cli(*kitchen.argv("--foreground", parts=(CHOICE_MATCH,)))
     assert done.returncode == 0, done.stdout + done.stderr
     if runner.power.boot_time() is not None:
-        assert abs(kitchen.data()["boot_at_start"] - runner.power.boot_time()) < 2
+        assert abs(kitchen.data()["boot_at_start"] - runner.power.boot_time()) < runner.power.BOOT_TOLERANCE
 
 
 @needs_codex

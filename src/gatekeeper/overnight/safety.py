@@ -196,7 +196,7 @@ def git_dir_of(worktree: Path) -> str | None:
 
 def sandboxed_command(command: str, worktree: Path, home: Path | None = None, temp: Path | None = None) -> list[str] | None:
     """The argument list that runs the shell command `command` under `sandbox-exec` with `sandbox_profile`, or
-    None when this Mac has no `sandbox-exec`."""
+    None when this computer has no `sandbox-exec`."""
     if not os.access(SANDBOX_EXEC, os.X_OK):
         return None
     return [SANDBOX_EXEC, "-p", sandbox_profile(worktree, home, temp), "/bin/sh", "-c", command]
