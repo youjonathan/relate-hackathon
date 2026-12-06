@@ -95,9 +95,18 @@ def built(monkeypatch, switches, state=EMPTY_STATE, answer=RAISED):
 def test_a_raise_with_no_question_is_one_item_and_one_asked_from_is_none(monkeypatch):
     items = [i for i in built(monkeypatch, "queue,questions") if i["kind"] == "raised"]
     assert items == [{"id": f"raised:{THEO_RAISE}", "kind": "raised",
-                      "title": "A helper says a change clashes with its work: ‘Reminders by text need a phone number we do not collect yet’",
+                      "title": "theo-codex-1 says a change clashes with its work: ‘Reminders by text need a phone number we do not collect yet’",
                       "why": queuestate.WHY_RAISED, "at": "2026-12-06T11:20:00Z",
                       "opens": f"#/question/new?raised={THEO_RAISE}", "parts": [], "helper_waiting": False}]
+
+
+def test_the_raise_card_names_the_helper_and_falls_back_to_a_helper(monkeypatch):
+    nameless = json.loads(json.dumps(RAISED))
+    nameless["raised"][0]["agent"]["name"] = None
+    nameless["raised"][1]["question"] = None
+    titles = {i["id"]: i["title"] for i in built(monkeypatch, "queue,questions", EMPTY_STATE, nameless) if i["kind"] == "raised"}
+    assert titles[f"raised:{THEO_RAISE}"].startswith("A helper says a change clashes with its work: ")
+    assert titles[f"raised:{PRIYA_RAISE}"].startswith("priya-claude-1 says a change clashes with its work: ")
 
 
 def test_the_raise_item_needs_both_switches(monkeypatch):
@@ -117,7 +126,7 @@ def test_a_dismissed_raise_leaves_and_a_raise_with_a_part_names_it(monkeypatch):
 def card_run(steps):
     from test_screen_queue import ROW, go, queue
     item = {"id": f"raised:{THEO_RAISE}", "kind": "raised",
-            "title": "A helper says a change clashes with its work: ‘Reminders by text need a phone number we do not collect yet’",
+            "title": "theo-codex-1 says a change clashes with its work: ‘Reminders by text need a phone number we do not collect yet’",
             "why": queuestate.WHY_RAISED, "at": "2026-12-06T11:20:00Z", "opens": f"#/question/new?raised={THEO_RAISE}",
             "parts": [], "helper_waiting": False}
     q = queue(items=[item])

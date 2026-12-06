@@ -16,7 +16,7 @@ from pathlib import Path
 
 REPO = Path(os.getcwd())
 PY = str(REPO / ".venv" / "bin" / "python")
-ENV = dict(os.environ, PYTHONPATH=str(REPO / "src"), DO_NOT_TRACK="1", RELATE_NO_BROWSER="1", RELATE_SWITCHES_ON="questions,queue")
+ENV = dict(os.environ, PYTHONPATH=str(REPO / "src"), DO_NOT_TRACK="1", RELATE_NO_BROWSER="1", RELATE_SWITCHES_ON="questions,queue", TZ="UTC")   # TZ=UTC: every process and the browser show one clock
 for _k in ("ANTHROPIC_API_KEY", "RELATE_ANTHROPIC_URL", "RELATE_HOME", "RELATE_CONFIG", "RELATE_HOOKS_SESSION", "CODEX_COMPANION_SESSION_ID"):
     ENV.pop(_k, None)   # a real key, the owner's folders or this app's own session never reach a process of this check
 CACHE = os.path.expanduser("~/Library/Caches/ms-playwright")
@@ -644,10 +644,10 @@ def main():
             page.click('[data-q="toggle"]')
             page.wait_for_selector(".qp .qi")
             end = time.time() + 45
-            while time.time() < end and "A helper says a change clashes with its work" not in page.inner_text(".qp"):
+            while time.time() < end and " says a change clashes with its work" not in page.inner_text(".qp"):
                 time.sleep(0.3)
             qi = " ".join(page.inner_text(".qp").split())
-            check("A helper says a change clashes with its work" in qi and "Ask the team" in qi and "Not now" in qi and "Reminders by email leave out" in qi,
+            check(" says a change clashes with its work" in qi and "Ask the team" in qi and "Not now" in qi and "Reminders by email leave out" in qi,
                   "7: the queue's Your turn panel holds the raise's card with 'Ask the team' and 'Not now': %s" % qi[:260])
             time.sleep(1.5)
             page.screenshot(path=str(out / "queue-raised.png"))
