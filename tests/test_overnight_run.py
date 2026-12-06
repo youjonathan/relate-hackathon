@@ -1107,9 +1107,7 @@ def test_an_hours_cap_the_helpers_cannot_use_up_before_the_stop_time_gets_one_no
     big = kitchen.cli(*kitchen.argv("--foreground", parts=(CHOICE_MATCH,), until=until, cap="80", helpers=2))
     assert big.returncode == 0, big.stdout + big.stderr
     assert big.stdout.count("Note: the cap of 80 helper-hours is more than 1 helper can use before ") == 1  # one part: one helper
-    assert ("If you meant 80% of Claude's week, stop this run (the \"Stop it\" command below) and start it again "
-            "with --cap 80%.") in big.stdout
-    assert big.stdout.index("If you meant 80%") < big.stdout.index("Stop it: ")
+    assert "If you meant" not in big.stdout and "--cap 80%" not in big.stdout  # no percent cap is suggested
     assert big.stdout.count(f"{runner.SCRIPT} stop") == 1  # the stop command is printed once, on the "Stop it" line
     assert "so the stop time will end the run first." in big.stdout
     assert "(less than 0.1 helper-hours)" in big.stdout  # two minutes of two helpers: never "about 0"
@@ -1358,7 +1356,7 @@ def test_a_percent_cap_is_said_as_a_part_of_claudes_week(kitchen, capsys, monkey
 
 
 def test_the_percent_range_says_75_to_100(kitchen, capsys):
-    text = refused(kitchen, capsys, kitchen.argv(cap="120%"), "from 75% to 100% of Claude's week")
+    text = refused(kitchen, capsys, kitchen.argv(cap="120%"), "possible only when Claude reports its week under this sign-in, from 75% to 100%")
     assert "helper-hours such as 6 (they work for any program)" in text and text.count("helper-hours such as 6") == 1 and "more than 0%" not in text
     refused(kitchen, capsys, kitchen.argv(cap="50%"), "75%")
 
@@ -1370,12 +1368,12 @@ def test_a_missing_setting_is_one_error_line_with_what_it_is_and_an_example(kitc
     where = f"--project {kitchen.repo} --home {kitchen.home}"
     assert len(lines) == 1, done.stderr
     assert lines[0] == (f'error: --parts, --until and --cap are needed, for example: {runner.SCRIPT} start --parts "Add a greeting '
-                        f'function" --until 08:00 --cap 6 {where} (helper-hours; with a stored Claude token, 80% of Claude\'s '
-                        f'week works too). {runner.SCRIPT} parts {where} lists the parts.'), lines[0]
+                        f'function" --until 08:00 --cap 6 {where} (helper-hours). '
+                        f'{runner.SCRIPT} parts {where} lists the parts.'), lines[0]
     only = kitchen.cli("start", "--parts", CHOICE_MATCH, "--until", "08:00", *kitchen.where())
     assert only.returncode == 1 and len(only.stderr.strip().splitlines()) == 1
     assert only.stderr.strip() == ("error: --cap is needed: the most the helpers may use, in helper-hours (all together), for "
-                                   "example --cap 6; with a stored Claude token, a percent of Claude's week such as --cap 80% also works")
+                                   "example --cap 6")
     no_until = kitchen.cli("start", "--parts", CHOICE_MATCH, "--cap", "6", *kitchen.where())
     assert no_until.stderr.strip() == ("error: --until is needed: the time the run stops, in your local time, for example "
                                        "--until 08:00")

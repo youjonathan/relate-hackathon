@@ -10,7 +10,9 @@ saved commands.
     GET  /api/agents                      the plan's parts (with what each needs), the newest run, and the helpers of the
                                           runs of the last 24 hours; `plan_error` when the plan cannot be read; each part's `working` names the
                                           running agents on it when two or more are
-    GET  /api/agents/weekly               {"weekly_reading": bool}: one tiny Claude call, made when the form opens
+    POST /api/agents/weekly               {}: 202 {"id", "status": "reading"}: one tiny Claude call on a thread of its
+                                          own, asked when the form opens (the page's own Origin, like every write)
+    GET  /api/agents/weekly/<id>          {"status": "reading" | "done", "weekly_reading": bool} (404 for an unknown id)
     GET  /api/agents/<run>/<n>/diff       what a helper's branch changed, beside the plan part (read-only git)
     POST /api/agents/start                {"part", "program"}: one helper in the run that is going; 200 `started` true,
                                           or 200 `started` false with `needs_settings` when no run is going; 409 refusals
@@ -67,25 +69,21 @@ ALREADY_MERGED = "It is already merged"
 # the start lines the app leaves out: the screen itself shows the folder and how the run stands
 APP_HIDES = ("The run's folder:", "See how it stands:", "Stop it:", "Read the morning summary:")
 NO_RUN = "No run is going: give the stop time and the cap first."
-# the engine's terminal advice, said again in screen words
-CAP_NOTE_TAIL = "If you meant a percent of Claude's week, stop this run and start it again with the percent choice."
 KIT_ADVICE = "Start the kit in the project's folder (its start program), then come back."
-_CAP_TAIL = re.compile(r"If you meant (?!another project).*$")
 _KIT_CUT = re.compile(r"(?::| ?,) (?:in that folder|which the kit's own start)|\. If you meant another project")
 
 
 # ---- the stream, as plain lines ----------------------------------------------------------------
 
 def screen_words(text) -> str:
-    """An engine line or error in the words the screen uses: the hours-cap note keeps its first sentence and says
-    what to do for a percent; the kit errors drop the terminal advice (a folder to change into, a program to run)
+    """An engine line or error in the words the screen uses: the kit errors drop the terminal advice (a folder to change into, a program to run)
     and say to start the kit in the project's folder."""
     text = str(text).replace("; give an hours cap such as --cap 6", ". Choose helper-hours.")
     if "--project DIR" in text or "not this program's start" in text:
         found = _KIT_CUT.search(text)
         head = text[:found.start()] if found else text
         return head.rstrip(" .,:") + ". " + KIT_ADVICE
-    return _CAP_TAIL.sub(CAP_NOTE_TAIL, text)
+    return text
 
 
 def _one_line(text) -> str:
@@ -315,6 +313,7 @@ class _State:
         self.lock = threading.Lock()
         self.cache: dict = {}
         self.reaped: set[int] = set()
+        self.weekly: dict = {}  # weekly-reading probes of this server process, by id
 
     def cached(self, key, ttl: float, make):
         now = time.monotonic()
@@ -1000,17 +999,48 @@ def is_write(path: str) -> bool:
     if parts[:3] != ["", "api", "agents"]:
         return False
     if len(parts) == 4:
-        return parts[3] in ("start", "overnight")
+        return parts[3] in ("start", "overnight", "weekly")
     return len(parts) == 6 and parts[5] == "merge" and bool(RUN_ID.fullmatch(parts[3])) and bool(COUNT.fullmatch(parts[4]))
 
 
-def _weekly(server) -> tuple[int, dict]:
-    """GET /api/agents/weekly: whether Claude gives its week under the stored token, from one tiny call made now
-    (the Pull an all-nighter form asks once when it opens; nothing else makes this call). No token: no call."""
+WEEKLY_ID = re.compile(r"week-\d{1,9}")
+
+
+def _weekly_start(server) -> tuple[int, dict]:
+    """POST /api/agents/weekly: starts the one tiny Claude call on a thread of its own (the page server keeps
+    answering) and says 202 with an id for `GET /api/agents/weekly/<id>`. A call already running is the one
+    answered, so repeated posts cost one call. No stored token: answered at once as no reading, no call."""
     state = _state_of(server)
-    if not _token_of(state):
-        return 200, {"ok": True, "weekly_reading": False}
-    return 200, {"ok": True, "weekly_reading": claude.weekly_reading(_claude_cmd(), dict(os.environ)) is not None}
+    token = _token_of(state)
+    with state.lock:
+        running = next((i for i, r in state.weekly.items() if r["status"] == "reading"), None)
+        if running is not None:
+            return 202, {"ok": True, "id": running, "status": "reading"}
+        found = f"week-{len(state.weekly) + 1}"
+        state.weekly[found] = {"status": "reading" if token else "done", "weekly_reading": False}
+    if not token:
+        return 202, {"ok": True, "id": found, "status": "done", "weekly_reading": False}
+    claude_cmd = _claude_cmd()
+
+    def work():
+        try:
+            got = claude.weekly_reading(claude_cmd, dict(os.environ)) is not None
+        except Exception:  # a failed probe is no reading
+            got = False
+        with state.lock:
+            state.weekly[found] = {"status": "done", "weekly_reading": got}
+    threading.Thread(target=work, daemon=True).start()
+    return 202, {"ok": True, "id": found, "status": "reading"}
+
+
+def _weekly_read(server, found: str) -> tuple[int, dict]:
+    """GET /api/agents/weekly/<id>: 200 `reading`, or `done` with `weekly_reading` true or false."""
+    state = _state_of(server)
+    with state.lock:
+        rec = dict(state.weekly.get(found) or {}) if WEEKLY_ID.fullmatch(found) else {}
+    if not rec:
+        return 404, {"ok": False, "reason": "there is no such reading"}
+    return 200, {"ok": True, "id": found, **rec}
 
 
 def get(server, path: str) -> tuple[int, dict]:
@@ -1020,8 +1050,8 @@ def get(server, path: str) -> tuple[int, dict]:
     parts = path.rstrip("/").split("/")
     if parts == ["", "api", "agents"]:
         return get_agents(server)
-    if parts == ["", "api", "agents", "weekly"]:
-        return _weekly(server)
+    if len(parts) == 5 and parts[:4] == ["", "api", "agents", "weekly"]:
+        return _weekly_read(server, parts[4])
     if len(parts) == 6 and parts[:3] == ["", "api", "agents"] and parts[5] == "diff":
         return _diff(server, parts[3], parts[4])
     return 404, {"ok": False, "reason": "not found"}
@@ -1032,6 +1062,8 @@ def post(server, path: str, body: dict) -> tuple[int, dict]:
     if getattr(server.writes, "project", None) is None:
         return 409, {"ok": False, "reason": NO_PROJECT}
     parts = path.rstrip("/").split("/")
+    if parts[3:] == ["weekly"]:
+        return _weekly_start(server)
     if parts[3:] == ["start"]:
         return _start(server, body)
     if parts[3:] == ["overnight"]:

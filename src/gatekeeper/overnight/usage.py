@@ -34,16 +34,15 @@ def parse_cap(text: str) -> dict:
     if found:
         value = float(found.group(1))
         if value <= 0 or value > 100:
-            raise OvernightError(f"the cap must be helper-hours such as 6 (they work for any program), or, under a "
-                                 f"Claude subscription token, a percent from {MIN_REPORTED_PERCENT}% to 100% of "
-                                 "Claude's week, such as 80%")
+            raise OvernightError("the cap must be helper-hours such as 6 (they work for any program); a percent cap is "
+                                 f"possible only when Claude reports its week under this sign-in, from {MIN_REPORTED_PERCENT}% to 100%")
         if value < MIN_REPORTED_PERCENT:
             raise OvernightError(
                 f"give helper-hours such as 6; Claude reports how full its week is only past {MIN_REPORTED_PERCENT}%, "
                 f"so a percent cap below that cannot be checked")
         return {"kind": "percent", "value": int(value) if value == int(value) else value}
-    raise OvernightError("the cap is helper-hours such as 6 (all helpers together), or, under a Claude "
-                         "subscription token, a percent of the Claude week such as 80%")
+    raise OvernightError("the cap is helper-hours such as 6 (all helpers together); a percent cap is possible only "
+                         "when Claude reports its week under this sign-in")
 
 
 def cap_words(cap) -> str:

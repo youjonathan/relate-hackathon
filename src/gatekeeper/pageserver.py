@@ -28,11 +28,11 @@ DEFAULT_PORT = 8770
 MAX_BODY = 1_000_000  # bytes; the most a write request may carry (a record line is at most this)
 ADDRESSES = ["/api/copies", "/api/changes", "/api/changes/<id>", "/api/helpers", "/api/graph",
              "/api/assistant", "/api/suggestions", "/api/suggestions/<id>", "/api/passkey", "/api/demo", "/api/event",
-             "/api/event/suggest/<id>", "/api/agents", "/api/agents/weekly", "/api/agents/<run>/<n>/diff"]
+             "/api/event/suggest/<id>", "/api/agents", "/api/agents/weekly/<id>", "/api/agents/<run>/<n>/diff"]
 WRITE_ADDRESSES = ["/api/drafts", "/api/drafts/<id>", "/api/drafts/<id>/preview",
                    "/api/drafts/<id>/challenge", "/api/drafts/<id>/sign", "/api/admission",
                    "/api/suggestions", "/api/demo/drafts", "/api/demo/runs", "/api/event/suggest",
-                   "/api/event/drafts", "/api/answers/drafts", "/api/agents/start", "/api/agents/overnight",
+                   "/api/event/drafts", "/api/answers/drafts", "/api/agents/start", "/api/agents/overnight", "/api/agents/weekly",
                    "/api/agents/<run>/<n>/merge"]
 APP_DIR = Path(__file__).resolve().parent / "app"
 SCREENS = ("graph", "product", "change", "helpers", "new", "notes", "demo", "event", "agents")

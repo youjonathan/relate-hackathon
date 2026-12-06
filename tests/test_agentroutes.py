@@ -192,7 +192,7 @@ def zombies():
 def test_every_route_says_409_without_a_project(kitchen):
     shown = Page(pageserver.make_server(kitchen.world.laptop, 0, None, None))
     try:
-        for method, path in (("GET", "/api/agents"), ("GET", "/api/agents/weekly"), ("GET", "/api/agents/20261205-100000/1/diff"),
+        for method, path in (("GET", "/api/agents"), ("POST", "/api/agents/weekly"), ("GET", "/api/agents/20261205-100000/1/diff"),
                              ("POST", "/api/agents/start"), ("POST", "/api/agents/overnight"),
                              ("POST", "/api/agents/20261205-100000/1/merge")):
             code, answer = shown.call(method, path, {} if method == "POST" else None)
@@ -201,7 +201,16 @@ def test_every_route_says_409_without_a_project(kitchen):
         shown.stop()
 
 
-def test_the_plain_agents_read_makes_no_claude_call_and_the_weekly_route_makes_exactly_one(page, monkeypatch):
+def read_weekly(page, found, tries=200):
+    for _ in range(tries):
+        code, answer = page.get(f"/api/agents/weekly/{found}")
+        if answer.get("status") != "reading":
+            return code, answer
+        time.sleep(0.05)
+    raise AssertionError("the probe did not end")
+
+
+def test_the_plain_agents_read_makes_no_claude_call_and_a_weekly_post_makes_exactly_one(page, monkeypatch):
     from gatekeeper.overnight import claude
     calls = []
     monkeypatch.setattr(claude, "weekly_reading", lambda *a, **k: calls.append(1) or 83.0)
@@ -210,7 +219,10 @@ def test_the_plain_agents_read_makes_no_claude_call_and_the_weekly_route_makes_e
         code, answer = page.get("/api/agents")
         assert code == 200 and "weekly_reading" not in answer
     assert calls == []
-    assert page.get("/api/agents/weekly") == (200, {"ok": True, "weekly_reading": True}) and calls == [1]
+    code, started = page.post("/api/agents/weekly", {})
+    assert code == 202 and started["status"] in ("reading", "done")
+    assert read_weekly(page, started["id"]) == (200, {"ok": True, "id": started["id"], "status": "done", "weekly_reading": True})
+    assert calls == [1]
 
 
 def test_the_weekly_route_says_false_with_no_reading_and_makes_no_call_with_no_token(page, monkeypatch):
@@ -218,11 +230,53 @@ def test_the_weekly_route_says_false_with_no_reading_and_makes_no_call_with_no_t
     calls = []
     monkeypatch.setattr(claude, "weekly_reading", lambda *a, **k: calls.append(1))  # no reading
     monkeypatch.setattr(safety, "stored_token", lambda: "sk-ant-oat01-MADEUPMADEUPMADEUP")
-    assert page.get("/api/agents/weekly") == (200, {"ok": True, "weekly_reading": False}) and calls == [1]
+    found = page.post("/api/agents/weekly", {})[1]["id"]
+    assert read_weekly(page, found)[1]["weekly_reading"] is False and calls == [1]
     monkeypatch.setattr(safety, "stored_token", lambda: None)
     page.server.agents_state.cache.clear()   # the token is read once every 5 seconds
-    assert page.get("/api/agents/weekly") == (200, {"ok": True, "weekly_reading": False})
+    code, answer = page.post("/api/agents/weekly", {})
+    assert code == 202 and answer["status"] == "done" and answer["weekly_reading"] is False
     assert calls == [1]
+    assert page.get("/api/agents/weekly/week-999")[0] == 404 and page.get("/api/agents/weekly/nope")[0] == 404
+
+
+def test_another_route_answers_while_a_probe_is_running(page, monkeypatch):
+    from gatekeeper.overnight import claude
+    release, started = threading.Event(), threading.Event()
+    calls = []
+
+    def slow(*a, **k):
+        calls.append(1)
+        started.set()
+        release.wait(30)
+        return 90.0
+    monkeypatch.setattr(claude, "weekly_reading", slow)
+    monkeypatch.setattr(safety, "stored_token", lambda: "sk-ant-oat01-MADEUPMADEUPMADEUP")
+    try:
+        code, first = page.post("/api/agents/weekly", {})
+        assert code == 202 and started.wait(10)
+        assert page.get("/api/agents")[0] == 200            # the page server is not waiting on the probe
+        assert page.get(f"/api/agents/weekly/{first['id']}")[1]["status"] == "reading"
+        assert page.post("/api/agents/weekly", {})[1]["id"] == first["id"] and calls == [1]   # one call at a time
+    finally:
+        release.set()
+    assert read_weekly(page, first["id"])[1]["weekly_reading"] is True
+
+
+def test_a_weekly_post_needs_the_pages_own_origin_and_a_cross_site_one_starts_no_call(page, monkeypatch):
+    from gatekeeper.overnight import claude
+    calls = []
+    monkeypatch.setattr(claude, "weekly_reading", lambda *a, **k: calls.append(1) or 90.0)
+    monkeypatch.setattr(safety, "stored_token", lambda: "sk-ant-oat01-MADEUPMADEUPMADEUP")
+    code, answer = page.post("/api/agents/weekly", {}, origin=False)
+    assert code == 403 and answer["ok"] is False
+    c = http.client.HTTPConnection("127.0.0.1", page.port, timeout=30)
+    c.request("POST", "/api/agents/weekly", body="{}", headers={"Origin": "http://evil.example", "Content-Type": "application/json"})
+    assert c.getresponse().status == 403
+    c.close()
+    time.sleep(0.3)
+    assert calls == []
+    assert page.post("/api/agents/weekly", {})[0] == 202   # the page's own Origin is let in
 
 
 def test_a_write_needs_the_pages_origin_and_a_bad_body_is_a_400(page):
@@ -922,15 +976,14 @@ def test_the_marks_names_come_from_one_task_only_the_latest(tmp_path):
 # ---- the engine's lines in screen words --------------------------------------------------------------------------
 
 CAP_FIRST = "Note: the cap of 90 helper-hours is more than 2 helpers can use before 08:00 (about 14 helper-hours), so the stop time will end the run first."
-CAP_NEW = CAP_FIRST + " If you meant a percent of Claude's week, stop this run and start it again with the percent choice."
 
 
-def test_the_cap_note_keeps_its_first_sentence_and_says_what_to_do_in_screen_words():
-    now = CAP_FIRST + " If you meant 80% of Claude's week, stop this run (/x/all-nighter stop --project /p) and start it again with --cap 80%."
-    later = CAP_FIRST + ' If you meant 80% of Claude\'s week, stop this run (the "Stop it" command below) and start it again with --cap 80%.'
-    assert agentroutes.screen_words(now) == CAP_NEW
-    assert agentroutes.screen_words(later) == CAP_NEW
+def test_the_cap_note_goes_through_unchanged_and_no_line_suggests_a_percent():
     assert agentroutes.screen_words(CAP_FIRST) == CAP_FIRST
+    assert not hasattr(agentroutes, "CAP_NOTE_TAIL")
+    assert agentroutes.screen_words("Claude gave no weekly reading under this sign-in, so this run is capped in helper-hours; "
+                                    "give an hours cap such as --cap 6") == ("Claude gave no weekly reading under this sign-in, "
+                                                                            "so this run is capped in helper-hours. Choose helper-hours.")
 
 
 def test_the_kit_errors_say_to_start_the_kit_in_the_projects_folder():

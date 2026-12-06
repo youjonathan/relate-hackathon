@@ -107,6 +107,28 @@ def event(**windows):
             "unifiedWindows": {k: {"utilization": v, "status": "allowed"} for k, v in windows.items()}}}
 
 
+def test_the_probe_command_line_is_isolated_like_the_real_session_smoke_call():
+    argv = claude.probe_argv(["claude"])
+    assert argv[0] == "claude" and argv[1:3] == ["-p", "ok"] and "--max-turns" in argv
+    for flag, value in (("--setting-sources", "local,project"), ("--tools", ""), ("--model", claude.DEFAULT_MODEL)):
+        assert argv[argv.index(flag) + 1] == value
+    for flag in ("--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence"):
+        assert flag in argv
+    smoke = (Path(__file__).resolve().parents[1] / "tools" / "real-session" / "run.py").read_text()
+    for flag in ("--setting-sources", "--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence", '"--tools"'):
+        assert flag in smoke   # the smoke call it copies still has them
+
+
+def test_the_probe_runs_in_an_empty_folder_with_only_the_tokens_login(token, tmp_path):
+    script = tmp_path / "rec"
+    script.write_text('#!/bin/sh\nprintf "%s|%s|%s\\n" "$PWD" "$CLAUDE_CODE_OAUTH_TOKEN" "$(ls -A | wc -l)" > "$REC"\n')
+    script.chmod(script.stat().st_mode | stat.S_IEXEC)
+    rec = tmp_path / "out.txt"
+    assert claude.weekly_reading(str(script), {"PATH": "/usr/bin:/bin", "REC": str(rec), "ANTHROPIC_API_KEY": "k"}) is None
+    where, tok, files = rec.read_text().strip().split("|")
+    assert tok == TOKEN and files.strip() == "0" and Path(where).name != tmp_path.name
+
+
 def test_a_weekly_reading_is_the_week_when_claude_reports_it(token, tmp_path):
     cmd = fake_stream(tmp_path / "w", [event(five_hour=0.3, seven_day=0.82)])
     assert claude.weekly_reading(cmd, {"PATH": "/usr/bin:/bin"}) == 82.0

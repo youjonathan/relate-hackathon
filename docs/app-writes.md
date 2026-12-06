@@ -59,6 +59,7 @@ A helper on the laptop can call these as it can call the draft routes (`docs/ass
 ### The Agents screen's routes
 They serve the Agents screen (`docs/agents-screen.md`, the engine behind it `docs/overnight.md`); all need the page server's `--project` (409 without) and the guards below. The reads, `GET /api/agents` and `GET /api/agents/<run>/<n>/diff`, are in `docs/page-data.md`.
 
+- `POST /api/agents/weekly` takes `{}` and answers 202 with an id; `GET /api/agents/weekly/<id>` reads whether Claude gave its week (`docs/agents-screen.md`). It needs the page's own Origin like every write, and runs on a thread of its own.
 - `POST /api/agents/start` takes `part` and `program` (`claude` or `codex`) and starts one agent in the run that is going: 200 `started` true with the agent; 200 `started` false with `needs_settings` when no run is going; 409 with the reason when the engine refuses.
 - `POST /api/agents/overnight` takes `parts`, `until`, `cap` and optionally `test`, `codex`, `helpers` and `program` (`codex` is Codex only; any other value is a 400), and starts a run as `./all-nighter start` does, detached; 409 when a run is already going.
 - `POST /api/agents/<run>/<n>/merge` takes `{}`, answers 202 and merges the agent's branch into the run's branch in a worker process of its own (it outlives the page server and holds the run's merge lock), only when the run's test command passes.

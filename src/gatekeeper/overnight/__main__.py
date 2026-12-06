@@ -47,8 +47,8 @@ def build_parser() -> argparse.ArgumentParser:
     start.add_argument("--parts", nargs="+", metavar="P", help="required: the parts to work, by id or exact title")
     start.add_argument("--until", metavar="TIME", help="required: the stop time, in your local time: a time of day such as 08:00 "
                        "(the next time it comes, which can be tomorrow), or a full date and time such as 2026-12-06T08:00; at most 24 hours away")
-    start.add_argument("--cap", metavar="CAP", help="required: the usage cap: helper-hours, such as 6 (all helpers together); or, when Claude helpers run under a "
-                       "stored Claude subscription token, a percent of that account's week, such as 80%%")
+    start.add_argument("--cap", metavar="CAP", help="required: the usage cap in helper-hours, such as 6 (all helpers together); a percent cap is possible "
+                       "only when Claude reports its week under this sign-in")
     start.add_argument("--test", metavar="CMD", help="the test command a branch must pass to be merged")
     start.add_argument("--test-timeout", type=int, default=20, metavar="MIN", help="minutes the test command may take (default 20)")
     start.add_argument("--codex", action="store_true", help="also start Codex helpers")

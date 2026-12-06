@@ -253,15 +253,14 @@ def _need_settings(args, project, home) -> None:
     if not getattr(args, "until", None):
         missing["--until"] = "the time the run stops, in your local time, for example --until 08:00"
     if not getattr(args, "cap", None):
-        missing["--cap"] = ("the most the helpers may use, in helper-hours (all together), for example --cap 6; "
-                            "with a stored Claude token, a percent of Claude's week such as --cap 80% also works")
+        missing["--cap"] = ("the most the helpers may use, in helper-hours (all together), for example --cap 6")
     if len(missing) == 1:
         (name, what), = missing.items()
         raise OvernightError(f"{name} is needed: {what}")
     if missing:
         example = layout.command('start --parts "Add a greeting function" --until 08:00 --cap 6', project, home, idea)
-        raise OvernightError(f"{_names(list(missing))} are needed, for example: {example} (helper-hours; with a stored "
-                             f"Claude token, 80% of Claude's week works too). {parts_cmd} lists the parts.")
+        raise OvernightError(f"{_names(list(missing))} are needed, for example: {example} (helper-hours). "
+                             f"{parts_cmd} lists the parts.")
 
 
 def cmd_start(args) -> int:
@@ -367,11 +366,6 @@ def cmd_start(args) -> int:
             line = (f"Note: the cap of {cap['value']:g} {unit} is more than {count} helper{'' if count == 1 else 's'} "
                     f"can use before {_hm(settings['until'])} ({about}), so the stop time will end "
                     f"the run first.")
-            bare = re.fullmatch(r"\s*\d+(\.\d+)?\s*", str(args.cap)) is not None
-            if bare and use_claude and usage.MIN_REPORTED_PERCENT <= cap["value"] <= 100:
-                shown = f"{cap['value']:g}%"
-                line += (f" If you meant {shown} of Claude's week, stop this run (the \"Stop it\" command below) and "
-                         f"start it again with --cap {shown}.")
             print(line)
     for line in power.start_lines(power.on_battery()):
         print(line)

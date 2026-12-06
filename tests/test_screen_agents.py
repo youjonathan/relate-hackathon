@@ -50,7 +50,7 @@ def answer(agents=(), plan=None, run=None, codex=True, token=False, week=None, *
 def spec(ans=None, steps=(), hash_="#/agents", extra=None):
     answers = {"/api/agents": answer() if ans is None else ans}
     week = answers["/api/agents"].pop("weekly_reading", False) if isinstance(answers["/api/agents"], dict) else False
-    answers["/api/agents/weekly"] = {"ok": True, "weekly_reading": week}
+    answers["/api/agents/weekly"] = {"$status": 202, "$body": {"ok": True, "id": "week-1", "status": "done", "weekly_reading": week}}
     answers.update(extra or {})
     return {"hash": hash_, "answers": answers, "steps": list(steps)}
 
@@ -398,14 +398,44 @@ def test_no_percent_choice_and_one_line_when_claude_gave_no_weekly_reading():
     assert posts(out, "/api/agents/overnight")[0]["cap"] == "6"   # no percent sign is sent
 
 
+def weekly_posts(out):
+    return [p for p in out["posted"] if p["path"] == "/api/agents/weekly"]
+
+
 def test_the_weekly_reading_is_asked_once_when_the_form_opens_and_never_before():
     out = run(answer(token=True), steps=[{"fire": 2000}, {"fire": 2000}])
-    assert "/api/agents/weekly" not in out["fetched"]
+    assert weekly_posts(out) == []
     out = panel_run([act("close-panel"), OPEN, act("close-panel")], answer(token=True))
-    assert out["fetched"].count("/api/agents/weekly") == 2   # the answer lives as long as the form: a new form asks again
-    out = panel_run([act("pick", part="p-cal"), act("pick", part="p-cal")], answer(token=True))
-    assert out["fetched"].count("/api/agents/weekly") == 1   # not again while the form stays open
-    assert "/api/agents/weekly" not in panel_run([], answer(token=False))["fetched"]
+    assert len(weekly_posts(out)) == 2   # the answer lives as long as the form: a new form asks again
+    out = panel_run([act("pick", part="p-cal"), act("pick", part="p-cal"), {"fire": 2000}], answer(token=True))
+    assert len(weekly_posts(out)) == 1   # not again while the form stays open
+    assert weekly_posts(panel_run([], answer(token=False))) == []
+    assert weekly_posts(panel_run([], answer(token=True), )) != [] and weekly_posts(run(answer(token=True))) == []
+
+
+def test_a_reading_that_is_still_being_made_is_asked_for_again_until_it_is_done_and_the_form_says_so_meanwhile():
+    extra = {"/api/agents/weekly": {"$status": 202, "$body": {"ok": True, "id": "week-1", "status": "reading"}},
+             "/api/agents/weekly/week-1": {"ok": True, "id": "week-1", "status": "done", "weekly_reading": True}}
+    waiting = panel_run([], answer(token=True), extra=extra)
+    t = text(waiting["screen"])
+    assert "Asking Claude for its weekly reading." in t and "Helper-hours" not in t   # never neither a chip nor a line
+    done = panel_run([{"fire": 700}], answer(token=True), extra=extra)
+    t = text(done["screen"])
+    assert "% of the Claude subscription’s week" in t and "Asking Claude" not in t and len(weekly_posts(done)) == 1
+
+
+def test_escape_clears_the_cached_answer_like_the_close_button_and_a_percent_typed_goes_with_it():
+    key = {"keydown": {"key": "Escape"}}
+    for close in (act("close-panel"), key):
+        out = run(answer(token=True), steps=[OPEN, act("cap-kind", value="percent"), type_into("cap", "80"), close, OPEN])
+        assert len(weekly_posts(out)) == 2
+        assert 'value="80"' not in out["screen"]
+
+
+def test_a_reopened_form_with_no_reading_does_not_turn_a_typed_80_into_80_helper_hours():
+    out = run(answer(token=True), steps=[OPEN, act("cap-kind", value="percent"), type_into("cap", "80"), act("close-panel"), OPEN],
+              extra={"/api/agents/weekly": {"$status": 202, "$body": {"ok": True, "id": "week-1", "status": "done", "weekly_reading": False}}})
+    assert 'value="80"' not in out["screen"]
 
 
 def test_the_codex_checkbox_shows_only_when_codex_is_offered():

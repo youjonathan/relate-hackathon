@@ -224,6 +224,14 @@ def preflight(claude_cmd: str, environ: dict) -> tuple[bool, str]:
 NO_WEEK = "Claude gave no weekly reading under this sign-in, so this run is capped in helper-hours"
 
 
+def probe_argv(cmd: list[str]) -> list[str]:
+    """The probe's command line, isolated like the real-session smoke call (tools/real-session/run.py): no user
+    settings, hooks, plugins, tool servers, skills or tools, and no saved session; it runs in an empty folder."""
+    return [*cmd, "-p", "ok", "--model", DEFAULT_MODEL, "--max-turns", "1", "--no-session-persistence",
+            "--output-format", "stream-json", "--verbose", "--setting-sources", "local,project", "--strict-mcp-config",
+            "--disable-slash-commands", "--tools", ""]
+
+
 def weekly_reading(claude_cmd: str, environ: dict) -> float | None:
     """The percent of Claude's week as Claude reports it under the stored token right now, or None when it gives
     no weekly number (the 5-hour window is never a stand-in). One tiny call is made; a stand-in `claude` and any
@@ -234,8 +242,7 @@ def weekly_reading(claude_cmd: str, environ: dict) -> float | None:
         cmd = shlex.split(claude_cmd)
         env = helper_env(environ, claude_cmd)
         with tempfile.TemporaryDirectory() as empty:
-            done = subprocess.run([*cmd, "-p", "ok", "--output-format", "stream-json", "--verbose", "--max-turns", "1",
-                                   "--model", DEFAULT_MODEL], capture_output=True, text=True, timeout=90, env=env,
+            done = subprocess.run(probe_argv(cmd), capture_output=True, text=True, timeout=90, env=env,
                                   cwd=empty, stdin=subprocess.DEVNULL)
     except (OSError, ValueError, subprocess.SubprocessError, OvernightError):
         return None

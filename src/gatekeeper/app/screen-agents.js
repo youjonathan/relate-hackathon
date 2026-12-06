@@ -16,13 +16,14 @@
   var EVERY_MS = 2000;           // the agents answer is read again this often while the screen is shown
   var OUT_LINES = 60;            // the last lines of an agent's output that a card shows
   var NO_WEEK = 'Claude gave no weekly reading under this sign-in, so this run is capped in helper-hours.';
-  var NO_TEST ='No test command, so nothing merges tonight: each branch waits for you by name in the morning.';
+  var ASKING_WEEK = 'Asking Claude for its weekly reading.';
+  var NO_TEST = 'No test command, so nothing merges tonight: each branch waits for you by name in the morning.';
 
   var S = null;                  // the shown screen's state; null when it is not shown
 
   function freshPanel() {
     return { open: false, fromStart: false, program: null, parts: {}, until: '', capKind: 'hours', cap: '', test: '', codex: false,
-      helpers: 2, busy: false, error: null, lines: null, week: null, weekBusy: false };
+      helpers: 2, busy: false, error: null, lines: null, week: null, weekReq: null };
   }
   function fresh() {
     return { ans: null, noProject: null, loaded: false, bad: false, panel: freshPanel(), startErr: {}, starting: {}, merging: {},
@@ -82,6 +83,7 @@
     }).then(function (res) {
       if (S !== mounted) return;
       takeAnswer(res);
+      loadWeek();
       App.redraw();
     }).catch(function () {
       if (S === mounted && !S.loaded) { S.bad = true; App.redraw(); }   // later failures keep the last good answer
@@ -318,6 +320,7 @@
     h += '<div class="ag-lab t3">Cap</div>';
     var kind = capKind();
     if (ans && ans.token_stored && P.week === false && P.program !== 'codex') h += '<div class="note ag-quiet">' + NO_WEEK + '</div>';
+    else if (ans && ans.token_stored && P.week === null && P.program !== 'codex') h += '<div class="note ag-quiet">' + ASKING_WEEK + '</div>';
     if (ans && ans.token_stored && P.week === true && P.program !== 'codex') {
       h += '<div class="ag-kinds"><span class="chip' + (kind === 'hours' ? ' on' : '') + '" data-ag="cap-kind" data-value="hours">Helper-hours</span>' +
         '<span class="chip' + (kind === 'percent' ? ' on' : '') + '" data-ag="cap-kind" data-value="percent">% of the Claude subscription’s week</span></div>';
@@ -450,12 +453,24 @@
     } else { P.fromStart = false; P.program = null; }
     loadWeek();
   }
-  function loadWeek() {   // asked once when the form opens, kept for the form's life; never in the background
+  function loadWeek() {   // asked once when the form opens (or when the first answer comes), kept for the form's life; never in the background
     var P = S.panel;
-    if (P.week !== null || P.weekBusy || P.program === 'codex' || !(S.ans && S.ans.token_stored)) return;
-    P.weekBusy = true;
-    App.get('/api/agents/weekly').then(function (r) { P.weekBusy = false; P.week = !!(r && r.weekly_reading); render(); },
-      function () { P.weekBusy = false; P.week = false; render(); });
+    if (!P.open || P.week !== null || P.weekReq || P.program === 'codex' || !(S.ans && S.ans.token_stored)) return;
+    var req = P.weekReq = {}, mounted = S;
+    function got(r) {
+      if (S !== mounted || P.weekReq !== req) return;   // the form was closed meanwhile
+      if (r && r.status === 'reading' && r.id) { setTimeout(function () { ask(r.id); }, 700); return; }
+      P.weekReq = null; P.week = !!(r && r.weekly_reading);
+      if (!P.week && P.capKind === 'percent') { P.capKind = 'hours'; P.cap = ''; }   // a number typed as a percent is never read as hours
+      render();
+    }
+    function ask(id) { App.get('/api/agents/weekly/' + encodeURIComponent(id)).then(got, function () { got(null); }); }
+    App.post('/api/agents/weekly', {}).then(function (res) { got(res && res.status === 202 ? res.body : null); }, function () { got(null); });
+  }
+  function closeForm() {   // the form's life ends: the weekly answer and a percent typed under it go
+    var P = S.panel;
+    P.open = false; P.week = null; P.weekReq = null;
+    if (P.capKind === 'percent') { P.capKind = 'hours'; P.cap = ''; }
   }
   function doStart(partId, program) {
     var id = partId + '\u0000' + program;
@@ -535,7 +550,7 @@
       openPanel(null);
       if ((location.hash || '').replace(/\/+$/, '') !== '#/agents') App.go('#/agents'); else render();
     }
-    else if (a === 'close-panel') { if (P.lines) S.panel = freshPanel(); else { P.open = false; P.week = null; } render(); }
+    else if (a === 'close-panel') { if (P.lines) S.panel = freshPanel(); else closeForm(); render(); }
     else if (a === 'done') { S.panel = freshPanel(); render(); }
     else if (a === 'pick') { var id = n.getAttribute('data-part'); P.parts[id] = !P.parts[id]; P.error = null; render(); }
     else if (a === 'cap-kind') { P.capKind = n.getAttribute('data-value') === 'percent' ? 'percent' : 'hours'; P.error = null; render(); }
@@ -558,7 +573,7 @@
   }
   function onKey(e) {
     if (!S || e.key !== 'Escape') return;
-    if (S.panel.open && !S.panel.busy) { if (S.panel.lines) S.panel = freshPanel(); else S.panel.open = false; render(); }
+    if (S.panel.open && !S.panel.busy) { if (S.panel.lines) S.panel = freshPanel(); else closeForm(); render(); }
   }
 
   var listeners = null;
