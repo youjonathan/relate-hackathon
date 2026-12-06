@@ -102,11 +102,12 @@ def test_the_newer_team_file_only_adds_to_the_one_before_research_notes():
     assert new.links["REPLACES"] - old.links["REPLACES"] == {("ResearchNote", "ResearchNote")}
     assert new.links["NOTED"] == {("Agent", "ResearchNote"), ("Person", "ResearchNote")}
     for stance in research.STANCES:
-        assert new.links[stance] == {("ResearchNote", t) for t in research.TARGETS}
+        assert new.links[stance] == {("ResearchNote", t) for t in research.TARGETS} | {("ResearchNote", "Option")}
     assert new.links["BASED_ON"] == {("Version", "ResearchNote")}
-    assert {l for l in new.signed_links - old.signed_links if "Judgment" not in l and "LineKinds" not in l and "Overturn" not in l} == {
+    assert {l for l in new.signed_links - old.signed_links if not {"Judgment", "LineKinds", "Overturn", "Question", "Option", "Pick"} & set(l)
+            and l[0] not in {"PICKS", "BECAME"}} == {
         ("BASED_ON", "Version", "ResearchNote")}
-    assert new.signed_kinds - old.signed_kinds == {"LineKinds", "Judgment", "Overturn"}
+    assert new.signed_kinds - old.signed_kinds == {"LineKinds", "Judgment", "Overturn", "Question", "Option", "Pick"}
 
 
 def test_only_a_signed_change_writes_based_on_and_every_slip_line_for_notes_is_grantable():
@@ -360,7 +361,7 @@ def test_an_older_copy_refuses_based_on_in_one_plain_line_and_takes_it_after_the
         assert out.outcome == "invalid" and line in out.reason, out
         assert len(log_entries(root)) == 1
         up = gk.upgrade_kinds(TEAM_FILE.read_bytes(), owner)
-        assert up.outcome == "accepted" and "new kind ResearchNote" in up.reason, up
+        assert up.outcome == "accepted" and "ResearchNote" in gk.copy.kinds.fields, up
     # the helper's slip with the note lines can be installed once the upgrade is in force
     helper, helper_pub = keys.generate_keypair()
     hs = helper_slip_text(L, "laptop", helper_pub, hooks.SLIP_LINES + research.SLIP_LINES, 1)

@@ -265,6 +265,7 @@ def older_kinds(tmp_path) -> Path:
              'SIGNED_BY = [["Version", "Person"]]'),
             ('kinds = ["Idea", "Version", "Person", "Demo", "DemoStep", "Run", "Event", "ScoringLine",\n         "RequiredItem", "Answers", "Mark", "LineKinds", "Judgment", "Overturn",\n         "Question", "Option", "Pick"]',
              'kinds = ["Idea", "Version", "Person"]'),
+            ('SERVES    = [["Work", "Choice"], ["Work", "Option"]]', 'SERVES    = [["Work", "Choice"]]'),
             (EVENT_LINKS, "")):
         assert old in text, old
         text = text.replace(old, new)
