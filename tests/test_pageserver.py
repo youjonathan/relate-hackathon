@@ -225,7 +225,8 @@ def test_the_page_has_a_security_header(server):
     for path in ("/", "/app/index.html", "/app/look.css", "/app/app.js"):
         policy = call_full(port, path)[1]["content-security-policy"]
         assert "default-src 'none'" in policy and "script-src 'self'" in policy, path
-        assert "https://fonts.googleapis.com" in policy and "https://fonts.gstatic.com" in policy, path
+        assert "font-src 'self'" in policy and "style-src 'self' 'unsafe-inline';" in policy, path
+        assert "googleapis" not in policy and "gstatic" not in policy, path
         assert "frame-ancestors 'none'" in policy, path
     assert "content-security-policy" not in call_full(port, "/api/copies")[1]
 
@@ -247,7 +248,8 @@ def test_the_static_addresses_keep_the_server_rules(server):
 def test_every_app_file_is_in_the_table_and_is_on_disk(server):
     _, port, _ = server
     from gatekeeper.pageserver import APP_FILES
-    assert APP_FILES == {**STATIC, "bloom.js": "text/javascript", "sky.js": "text/javascript", "sky.css": "text/css"}
+    from gatekeeper.pageserver import FONT_FILES
+    assert APP_FILES == {**STATIC, **FONT_FILES, "bloom.js": "text/javascript", "sky.js": "text/javascript", "sky.css": "text/css"}
     for name in STATIC:
         assert (APP / name).is_file(), name
     page = call_full(port, "/")[2].decode("utf-8")

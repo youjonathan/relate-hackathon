@@ -19,7 +19,7 @@ From the repo root:
 ## What it does
 1. Serves the repo with Python's `http.server` on 127.0.0.1, on a free port from 8841 up, from a temporary folder that holds a link `relate-hackathon` to the repo, so the page is at `/relate-hackathon/web/` as on GitHub Pages. A second server serves the repo's top folder, for the last check.
 2. Opens the page, waits for the replay to be ready, and runs the checks. The browser is headless only (Playwright's Chromium headless shell, found the way `tools/graph-recording/record.py` finds it).
-3. Counts any console error, page error, failed request or 4xx/5xx answer as a failure, except the Google Fonts request the app's page makes (it fails offline).
+3. Counts any console error, page error, failed request or 4xx/5xx answer as a failure. Any request to Google Fonts (`fonts.googleapis.com`, `fonts.gstatic.com`) is a failure too: the typefaces ship in the repo.
 4. Stops both servers by their process handles and removes the temporary folder (the link only, never the repo).
 
 ## The newer checks

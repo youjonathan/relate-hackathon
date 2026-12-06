@@ -10,12 +10,16 @@ Writing: the little a person's own answers need is kept per person on this lapto
 which moments already opened the panel. `QueueWrites.seen` is the one write (`POST /api/queue/seen`).
 """
 
+import hashlib
 import json
 import os
+import re
 import secrets
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote
+
+from . import alreadybuilt, hooks
 
 
 STATE_DIR = "queue"
@@ -32,6 +36,9 @@ WHY_MIXED = "Judgment: the AI listed the facts; whether it is {name} is the team
 WHY_SUGGESTION = "A change of plan is the team's"
 WHY_CUT = "A change of plan is the team's, and a cut is a call about making it smaller"
 WHY_MARKS = "What answers what is the team's say: the crew's judge only drafted these marks"
+WHY_SAME_THING = "Whether two helpers' work is the same thing is the team's call"
+NAME_MAX = 40             # characters of a library's or file's name in a card's title
+SIDE_NAMES = 2            # the most names shown for one side of a "same thing" card
 WHY_LOCAL = "It names people: shared only if you say so"
 
 
@@ -186,13 +193,61 @@ def _local_items(research: dict) -> list[dict]:
     return out
 
 
-def build(research: dict, answers_of, state: dict, person: str | None = None) -> dict:
+def _name(text) -> str:
+    """A name a helper wrote, on one line without control characters, cut to NAME_MAX characters."""
+    one = " ".join(re.sub(r"[\x00-\x1f\x7f-\x9f]+", " ", str(text or "")).split())
+    return one if len(one) <= NAME_MAX else one[:NAME_MAX - 1] + "…"
+
+
+def _side_words(side: dict) -> str:
+    """`Priya's helper added "sqlalchemy" and created "src/db.py" for Reminders`."""
+    who = f"{_name(hooks.person_name(side['person']))}'s helper" if side.get("person") else "A helper"
+    things = sorted(side.get("things") or [], key=lambda t: t.get("kind") != "dependency")   # libraries first
+    shown, more = things[:SIDE_NAMES], max(0, len(things) - SIDE_NAMES)
+    groups: list[list] = []
+    for t in shown:
+        verb = "added" if t.get("kind") == "dependency" else "created"
+        if groups and groups[-1][0] == verb:
+            groups[-1][1].append(f'"{_name(t.get("name"))}"')
+        else:
+            groups.append([verb, [f'"{_name(t.get("name"))}"']])
+    text = " and ".join(f"{verb} {' and '.join(names)}" for verb, names in groups)
+    if more:
+        text += f" and {more} more"
+    titles = [_name(p) for p in side.get("parts") or [] if _name(p)]
+    return f"{who} {text}" + (f" for {', '.join(titles)}" if titles else "")
+
+
+def _same_thing_items(entries) -> list[dict]:
+    """One card for each pair of helpers' work that added or created different things of one kind
+    (`builtstate.same_kind`): is this the same thing? The person decides; no helper drops another's work."""
+    out = []
+    for e in entries or []:
+        row = alreadybuilt.CATEGORIES.get(e.get("category"))
+        a, b = e.get("a") or {}, e.get("b") or {}
+        if not row or not a or not b:
+            continue
+        every = [*(a.get("things") or []), *(b.get("things") or [])]
+        ending = (f"Both are {row['plural']}." if every and all(t.get("kind") == "dependency" for t in every)
+                  else f"Both are about {row['person']}.")
+        title = f"Is this the same thing? {_side_words(a)}, and {_side_words(b)}. {ending}"
+        id_ = "same-thing:" + hashlib.sha256(str(e.get("key")).encode("utf-8")).hexdigest()[:16]
+        out.append(_item(id_, "same-thing", title, WHY_SAME_THING, e.get("at") or "", "#/new",
+                         [*(a.get("part_ids") or []), *(b.get("part_ids") or [])]))
+    return out
+
+
+def build(research: dict, answers_of, state: dict, person: str | None = None, same_kind=None) -> dict:
     """`GET /api/queue`: see docs/page-data.md. `research` is `PageData.research`'s answer, `answers_of` the event
-    screen's answer for an idea (or None), `state` the person's kept answers (`read_state`)."""
-    every = [*_judgment_items(research), *_suggestion_items(research), *_mark_items(research, answers_of), *_local_items(research)]
+    screen's answer for an idea (or None), `state` the person's kept answers (`read_state`), `same_kind` the pairs
+    `builtstate.same_kind` reads (none unless the `built` switch is on)."""
+    every = [*_judgment_items(research), *_suggestion_items(research), *_mark_items(research, answers_of), *_local_items(research),
+             *_same_thing_items(same_kind)]
     items = sorted((i for i in every if i["id"] not in state["settled"]), key=lambda i: (i["at"] or "", i["id"]))
     current = {i["id"] for i in items}
-    since = [i["id"] for i in items if state["seen_at"] and _newer(i["at"], state["seen_at"])]
+    # new since the last look: made after it, or (a "same thing" card) never asked of this person before
+    since = [i["id"] for i in items if state["seen_at"] and (_newer(i["at"], state["seen_at"])
+                                                            or (i["kind"] == "same-thing" and i["id"] not in state["asked"]))]
     reports = _newest_reports(research)
     newest = max(reports, key=lambda p: p[1].get("at") or "")[1]["id"] if reports else None
     dismissed = {k for k, v in state["settled"].items() if v == "dismissed"}

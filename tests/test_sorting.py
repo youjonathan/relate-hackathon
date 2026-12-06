@@ -751,3 +751,14 @@ def test_speed_with_14_rounds_of_a_version_replacing_two_versions():
         assert a["answer"] == "stop" and a["why"][0]["fate"]["kind"] == "left out" and a["path"]
     finally:
         conn.close()
+
+
+def test_a_version_that_becomes_current_between_two_reads_cannot_raise(conn):
+    # sort_version reads the current versions, builds the spreads, then live_choices is given them:
+    # a version that became current in between is not in the spreads and must not raise.
+    spreads = {v["id"]: sorting.live_under(conn, v["id"])[0] for v in sorting.current_versions(conn)}
+    add_version(conn, "late", "version-2", keeps=["dashboard"], sentence="arrived late")
+    assert "late" in [v["id"] for v in sorting.current_versions(conn)]
+    rows = sorting.live_choices(conn, spreads)
+    assert {r["version"] for r in rows} == set(spreads)
+    assert rows == sorted(rows, key=lambda r: (r["id"], r["version"]))
