@@ -483,7 +483,15 @@ class PageData:
                 return self.event(idea, person)
             except (eventstate.EventStateError, PageDataError, NotFound):
                 return None
-        return queuestate.build(self.research(person), answers_of, queuestate.read_state(self.root, person), person)
+        return queuestate.build(self.research(person), answers_of, queuestate.read_state(self.root, person), person,
+                                self._questions_for_queue())
+
+    def _questions_for_queue(self) -> dict | None:
+        """The questions read the queue's question items are made from; None with the `questions` switch off."""
+        from . import questionstate, switches
+        if not switches.on("questions") or "Question" not in self.kinds.fields:
+            return None
+        return self._read(lambda: questionstate.read(demostate.Reader(self.conn)))
 
     def close(self) -> None:
         self._closed = True

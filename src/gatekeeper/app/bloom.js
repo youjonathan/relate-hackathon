@@ -845,6 +845,211 @@
              lines: function (view) { return lines(m, view); }, furniture: m.furniture, helperIds: m.D.helpers.map(function (h) { return h.id; }) };
   }
 
+
+  // ---------- the open questions, drawn beside the rest (docs/bloom.md, "Questions") ----------
+  // Only when render is given `data.questions` (the Graph screen gives it with the `questions` switch on). Nothing here runs
+  // otherwise, and nothing here moves a mark, a label or a line the layout placed: each question, its options and their
+  // notes are boxes placed afterwards in the free room around what is already there.
+  var Q_PADS = [5, 2, 0], Q_MAX = 6, Q_OPTIONS = 8, Q_NOTES = 3;
+  var Q_CUT = { q: 30, o: 24, n: 26 };
+
+  function qcut(t, n) { t = String(t == null ? '' : t); return t.length > n ? t.slice(0, n - 1) + '…' : t; }
+  function qhit(a, b, pad) { return hit(a, b, pad); }
+  function inRect(p, b, g) { return p.x >= b.x - g && p.x <= b.x + b.w + g && p.y >= b.y - g && p.y <= b.y + b.h + g; }
+  function boxCentre(b) { return { x: b.x + b.w / 2, y: b.y + b.h / 2 }; }
+
+  // where a straight line from the centre of a box towards a point leaves the box
+  function leaveBox(b, to) {
+    var c = boxCentre(b), dx = to.x - c.x, dy = to.y - c.y;
+    if (!dx && !dy) return c;
+    var t = Math.min(dx ? (b.w / 2) / Math.abs(dx) : Infinity, dy ? (b.h / 2) / Math.abs(dy) : Infinity);
+    return { x: c.x + dx * t, y: c.y + dy * t };
+  }
+  function shortenTo(from, to, by) {   // the point `by` px before `to` on the way from `from`
+    var d = Math.hypot(to.x - from.x, to.y - from.y);
+    if (d <= by) return from;
+    return { x: to.x - (to.x - from.x) * by / d, y: to.y - (to.y - from.y) * by / d };
+  }
+
+  // what is already drawn: marks, their labels, the card, the tags, and the lines as sampled points
+  function questionObstacles(lay) {
+    var boxes = [], pts = [];
+    lay.marks.forEach(function (m) {
+      var r = m.type === 'helper' ? 12 : 8;
+      boxes.push({ x: m.x - r, y: m.y - r, w: 2 * r, h: 2 * r });
+      if (m.label) boxes.push({ x: m.label.x, y: m.label.y, w: m.label.w, h: m.label.h });
+    });
+    boxes.push({ x: lay.card.x, y: lay.card.y, w: lay.card.w, h: lay.card.h });
+    (lay.furniture || []).forEach(function (f) { boxes.push({ x: f.x, y: f.y, w: f.w, h: f.h }); });
+    var m = lay.model, specs = [];
+    Object.keys(m.segs || {}).forEach(function (k) { specs.push(m.segs[k].q); });
+    (m.dim || []).forEach(function (d) { specs.push(d.q); });
+    specs.forEach(function (q) {
+      var n = Math.max(6, Math.min(120, Math.ceil(Math.hypot(q.b.x - q.a.x, q.b.y - q.a.y) * 1.15 / 6)));
+      for (var i = 0; i <= n; i++) pts.push(curveAt(q, i / n));
+    });
+    return { boxes: boxes, pts: pts };
+  }
+
+  // the best free place for a box of w by h, near `centre`, preferring a direction; the cost of a candidate is its distance, a
+  // large number for each thing it would overlap, and a small one for each line of the graph it would lie on
+  function qplace(ob, size, w, h, centre, dists, pref, wide, extra) {
+    var best = null;
+    for (var pi = 0; pi < Q_PADS.length && (!best || best.bad); pi++) best = qplaceWith(ob, size, w, h, centre, dists, pref, wide, extra, Q_PADS[pi]);
+    return best;
+  }
+  function qplaceWith(ob, size, w, h, centre, dists, pref, wide, extra, pad) {   // the room is looked for with a wide margin first, then a thin one
+    var best = null;
+    for (var di = 0; di < dists.length; di++) {
+      for (var a = 0; a < 360; a += 15) {
+        var cx = centre.x + dists[di] * Math.cos(rad(a)), cy = centre.y + dists[di] * Math.sin(rad(a));
+        var box = { x: cx - w / 2, y: cy - h / 2, w: w, h: h };
+        if (outside(box, size)) continue;
+        var cost = dists[di], bad = 0;
+        if (pref != null) cost += Math.abs(norm(a - pref)) * (wide || 0.35);
+        for (var i = 0; i < ob.boxes.length; i++) if (qhit(box, ob.boxes[i], pad)) bad++;
+        for (var j = 0; j < ob.pts.length; j++) if (inRect(ob.pts[j], box, 2)) cost += 5;
+        var link = { x: cx, y: cy }, mid = { x: (centre.x + cx) / 2, y: (centre.y + cy) / 2 };
+        for (var k = 0; k < ob.boxes.length; k++) {   // the line back to `centre` should not run over a mark or a label
+          var b = ob.boxes[k];
+          if ((inRect(mid, b, 1) || inRect({ x: (centre.x * 3 + cx) / 4, y: (centre.y * 3 + cy) / 4 }, b, 1) || inRect({ x: (centre.x + cx * 3) / 4, y: (centre.y + cy * 3) / 4 }, b, 1)) && !inRect(link, b, 1) && !inRect(centre, b, 1)) cost += 300;
+        }
+        if (extra) { var e = extra(box, { x: cx, y: cy }); bad += e; }
+        cost += bad * 10000;
+        if (!best || cost < best.cost) best = { box: box, cost: cost, bad: bad };
+      }
+    }
+    return best;
+  }
+
+  function questionsLayout(lay, questions, measure) {
+    var size = lay.size, ob = questionObstacles(lay), small = fontSmall(), name = fontName(), nodes = lay.model.nodes, C = lay.center;
+    var list = (questions || []).filter(function (q) { return q && q.id; });
+    list = list.filter(function (q) { return q.state === 'open'; }).concat(list.filter(function (q) { return q.state !== 'open'; })).slice(0, Q_MAX);
+    var items = [], lines = [], overlaps = 0;
+    function take(box, bad) { ob.boxes.push(box); if (bad) overlaps++; }
+    function textBox(type, text, font, h) { return { w: Math.ceil(measure(qcut(text, Q_CUT[type]), font)) + 14, h: h }; }
+    function nodePoint(id) { var n = nodes[id]; return n ? { x: n.x, y: n.y } : null; }
+    list.forEach(function (q) {
+      var anchor = (q.under && nodePoint(q.under.id)) || { x: C.x, y: C.y };
+      var onCard = !(q.under && nodePoint(q.under.id));
+      var qs = textBox('q', q.title, name, 24);
+      var qd = []; for (var d = onCard ? 90 : 34; d <= 460; d += 14) qd.push(d);
+      var qp = qplace(ob, size, qs.w, qs.h, anchor, qd, null, 0);
+      if (!qp) return;
+      take(qp.box, qp.bad);
+      var qbox = qp.box, qc = boxCentre(qbox);
+      var out = Math.atan2(qc.y - anchor.y, qc.x - anchor.x) * 180 / Math.PI;
+      items.push({ key: 'q:' + q.id, type: 'q', id: q.id, text: qcut(q.title, Q_CUT.q), full: q.title, state: q.state, x: qbox.x, y: qbox.y, w: qbox.w, h: qbox.h, go: '#/question/' + encodeURIComponent(q.id) });
+      var from = leaveBox(qbox, anchor), to = onCard ? leaveBox({ x: lay.card.x, y: lay.card.y, w: lay.card.w, h: lay.card.h }, qc) : shortenTo(from, anchor, 12);
+      lines.push({ key: 'ask:' + q.id, role: 'ask', d: 'M' + f1(from.x) + ' ' + f1(from.y) + 'L' + f1(to.x) + ' ' + f1(to.y), state: q.state });
+      var opts = (q.options || []).slice(0, Q_OPTIONS), placed = {};
+      opts.forEach(function (o, i) {
+        var os = textBox('o', o.title, small, 20), pref = out + (i - (opts.length - 1) / 2) * (opts.length > 4 ? 40 : 55);
+        var od = []; for (var dd = 60; dd <= 420; dd += 12) od.push(dd);
+        var op = qplace(ob, size, os.w, os.h, qc, od, pref, 0.3);
+        if (!op) return;
+        take(op.box, op.bad);
+        var ob2 = op.box, oc = boxCentre(ob2);
+        placed[o.id] = ob2;
+        items.push({ key: 'o:' + o.id, type: 'o', id: o.id, text: qcut(o.title, Q_CUT.o), full: o.title, state: o.state, qstate: q.state, x: ob2.x, y: ob2.y, w: ob2.w, h: ob2.h, go: '#/question/' + encodeURIComponent(q.id) });
+        var f2 = leaveBox(qbox, oc), t2 = leaveBox(ob2, qc);
+        lines.push({ key: 'opt:' + o.id, role: 'opt', d: 'M' + f1(f2.x) + ' ' + f1(f2.y) + 'L' + f1(t2.x) + ' ' + f1(t2.y), state: o.state });
+        var notes = (o.evidence || []).slice(0, Q_NOTES), nout = Math.atan2(oc.y - qc.y, oc.x - qc.x) * 180 / Math.PI;
+        notes.forEach(function (n, j) {
+          var ns = textBox('n', n.title, small, 18), sw = Math.ceil(measure(n.stance || '', small)) + 8;
+          var nd = []; for (var d3 = 56; d3 <= 420; d3 += 12) nd.push(d3);
+          function stanceAt(c, t) { return { x: oc.x + (c.x - oc.x) * t - sw / 2, y: oc.y + (c.y - oc.y) * t - 7, w: sw, h: 14 }; }
+          function stanceFree(c, own) {   // the stance word stands on the line: half way, else nearer either end
+            var T = [0.5, 0.62, 0.38, 0.72, 0.28];
+            for (var ti = 0; ti < T.length; ti++) {
+              var sbx = stanceAt(c, T[ti]), ok = !qhit(sbx, own, 0);
+              for (var m = 0; m < ob.boxes.length && ok; m++) if (qhit(sbx, ob.boxes[m], 0)) ok = false;
+              if (ok) return sbx;
+            }
+            return null;
+          }
+          var np = qplace(ob, size, ns.w, ns.h, oc, nd, nout + (j - (notes.length - 1) / 2) * 50, 0.3, function (box, c) { return stanceFree(c, box) ? 0 : 1; });
+          if (!np) return;
+          var nb = np.box, nc = boxCentre(nb);
+          var sb = stanceFree(nc, nb) || stanceAt(nc, 0.5);   // asked before the note's own box is counted, as it was when the place was chosen
+          take(np.box, np.bad);
+          ob.boxes.push(sb);
+          items.push({ key: 'n:' + o.id + ':' + n.note, type: 'n', id: n.note, text: qcut(n.title, Q_CUT.n), full: n.title, state: o.state, x: nb.x, y: nb.y, w: nb.w, h: nb.h, go: '#/research/' + encodeURIComponent(n.note) });
+          items.push({ key: 'st:' + o.id + ':' + n.note, type: 'st', text: String(n.stance || ''), stance: n.stance, state: o.state, x: sb.x, y: sb.y, w: sb.w, h: sb.h });
+          var f3 = leaveBox(ob2, nc), t3 = leaveBox(nb, oc);
+          lines.push({ key: 'note:' + o.id + ':' + n.note, role: 'note', d: 'M' + f3.x.toFixed(1) + ' ' + f3.y.toFixed(1) + 'L' + t3.x.toFixed(1) + ' ' + t3.y.toFixed(1), state: o.state });
+        });
+      });
+      var pk = q.pick;   // a picked option is joined to the part it became
+      if (pk && pk.became && placed[pk.option] && nodePoint(pk.became.id)) {
+        var pb = placed[pk.option], target = nodePoint(pk.became.id), s0 = leaveBox(pb, target);
+        var e0 = shortenTo(s0, target, 12);
+        lines.push({ key: 'pick:' + q.id, role: 'pick', d: 'M' + f1(s0.x) + ' ' + f1(s0.y) + 'L' + f1(e0.x) + ' ' + f1(e0.y), state: 'picked' });
+      }
+    });
+    return { items: items, lines: lines, overlaps: overlaps, count: list.length };
+  }
+
+  var qstates = typeof WeakMap === 'function' ? new WeakMap() : null;
+  function clearQuestions(wrap) {
+    var s = qstates && qstates.get(wrap);
+    if (!s) return;
+    s.els.forEach(function (el) { if (el.parentNode) el.parentNode.removeChild(el); });
+    qstates.delete(wrap);
+  }
+  var Q_TONE = { supports: 'var(--go)', contradicts: 'var(--stop)' };
+  function renderQuestions(wrap, lay, questions, size) {
+    var list = Array.isArray(questions) ? questions.filter(function (q) { return q && q.id; }) : [];
+    if (!list.length) { clearQuestions(wrap); return { count: 0, overlaps: 0 }; }
+    var key = JSON.stringify(list), s = qstates.get(wrap);
+    if (s && s.lay === lay && s.key === key && s.els.length && s.els[0].parentNode === wrap) return s.out;
+    clearQuestions(wrap);
+    var L = questionsLayout(lay, list, browserMeasure), els = [];
+    var svg = document.createElementNS(SVGNS, 'svg');
+    svg.setAttribute('class', 'gl'); svg.setAttribute('data-bloom', 'questions');
+    svg.setAttribute('width', size.w); svg.setAttribute('height', size.h);
+    svg.setAttribute('viewBox', '0 0 ' + size.w + ' ' + size.h); svg.setAttribute('fill', 'none');
+    svg.setAttribute('style', 'pointer-events:none');
+    wrap.appendChild(svg); els.push(svg);
+    L.lines.forEach(function (ln) {
+      var p = document.createElementNS(SVGNS, 'path');
+      var picked = ln.role === 'pick', aside = ln.state === 'set aside';
+      p.setAttribute('d', ln.d); p.setAttribute('data-bloom-q', ln.key);
+      p.setAttribute('stroke', picked ? COL.core : COL.wait);
+      p.setAttribute('stroke-width', picked ? 1.8 : 1.2);
+      if (!picked) p.setAttribute('stroke-dasharray', ln.role === 'ask' ? '2 4' : '4 3');
+      if (aside) p.setAttribute('stroke-opacity', 0.35);
+      svg.appendChild(p);
+    });
+    L.items.forEach(function (it) {
+      var el = document.createElement('div');
+      el.setAttribute('data-bloom-q', it.key);
+      var aside = it.state === 'set aside', tone = it.type === 'st' ? (Q_TONE[it.stance] || 'var(--text3)') : '';
+      var st = 'position:absolute;left:' + Math.round(it.x) + 'px;top:' + Math.round(it.y) + 'px;white-space:nowrap;overflow:hidden;box-sizing:border-box;' +
+        (aside ? 'opacity:.45;' : '');
+      if (it.type === 'st') {
+        st += 'font:600 11px/14px var(--font-text);color:' + tone + ';text-align:center;background:var(--label-back);border-radius:4px;width:' + Math.round(it.w) + 'px;';
+      } else {
+        var big = it.type === 'q';
+        st += 'width:' + Math.round(it.w) + 'px;height:' + Math.round(it.h) + 'px;padding:0 7px;border-radius:' + (big ? 12 : 9) + 'px;' +
+          'font:600 ' + (big ? 13 : 11) + 'px/' + (it.h - 2) + 'px var(--font-text);text-overflow:ellipsis;cursor:pointer;' +
+          'background:var(--label-back);border:1px ' + (it.type === 'n' ? 'dotted' : 'solid') + ' ' +
+          (it.type === 'o' && it.state === 'picked' ? 'rgba(143,227,255,.9)' : big ? 'rgba(143,227,255,.5)' : 'var(--line2)') + ';' +
+          'color:' + (it.type === 'n' ? 'var(--text2)' : 'var(--text)') + ';';
+      }
+      el.setAttribute('style', st);
+      el.setAttribute('class', 'gq gq-' + it.type + (aside ? ' gq-aside' : ''));
+      if (it.go) el.setAttribute('data-go', it.go);
+      if (it.full != null && it.full !== it.text) el.setAttribute('title', it.full);
+      el.textContent = it.text;   // always text, never markup
+      wrap.appendChild(el); els.push(el);
+    });
+    var out = { count: L.count, overlaps: L.overlaps };
+    qstates.set(wrap, { lay: lay, key: key, els: els, out: out });
+    return out;
+  }
+
   // ---------- drawing ----------
 
   var SVGNS = 'http://www.w3.org/2000/svg';
@@ -929,6 +1134,7 @@
     var old = wrap.querySelectorAll ? wrap.querySelectorAll('[data-bloom]') : [];
     for (var i = 0; i < old.length; i++) if (old[i].parentNode) old[i].parentNode.removeChild(old[i]);
     states.delete(wrap); cache.delete(wrap);
+    clearQuestions(wrap);
   }
   function intact(wrap, st) {
     var h = st.html;
@@ -1107,11 +1313,13 @@
     });
     // z-order: the card, marks and labels stay above the lines (they are appended after the layers)
     st.kinds = kinds;
-    return { overlaps: m.overlaps, lit: litN, dark: darkN, late: lateN, labels: labels };
+    var result = { overlaps: m.overlaps, lit: litN, dark: darkN, late: lateN, labels: labels };
+    if (data.questions != null || qstates.has(wrap)) result.questions = renderQuestions(wrap, lay, data.questions, size);
+    return result;
   }
 
   var Bloom = {
-    render: render, layout: layout, lines: function (lay, view) { return lines(lay.model, view); },
+    render: render, layout: layout, questionsLayout: questionsLayout, lines: function (lay, view) { return lines(lay.model, view); },
     versionNumber: versionNumber, layoutKey: layoutKey,
     colours: COL,
     fonts: { get name() { return fontName(); }, get small() { return fontSmall(); } },

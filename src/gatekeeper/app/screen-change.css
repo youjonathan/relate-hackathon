@@ -29,3 +29,6 @@
 .ch-linked{margin-top:24px;display:flex;flex-direction:column;min-width:0;font-size:12px;line-height:16px}
 .ch-lk{cursor:pointer;display:flex;gap:8px;padding:4px 0;min-width:0;overflow-wrap:anywhere}
 .ch-ov{padding:0 12px 8px 30px}
+/* the question lines under a change's sentence (only while the `questions` switch is on) */
+.ch-qs{display:flex;flex-direction:column;gap:2px;margin-top:8px}
+.ch-ql{cursor:pointer;overflow-wrap:anywhere;text-wrap:pretty}
