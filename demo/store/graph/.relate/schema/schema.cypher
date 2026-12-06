@@ -7,6 +7,7 @@ CREATE RANGE INDEX `item_id_Clash` FOR (n:`Clash`) ON (n.`id`);
 CREATE RANGE INDEX `item_id_ClashValue` FOR (n:`ClashValue`) ON (n.`id`);
 CREATE RANGE INDEX `item_id_Demo` FOR (n:`Demo`) ON (n.`id`);
 CREATE RANGE INDEX `item_id_DemoStep` FOR (n:`DemoStep`) ON (n.`id`);
+CREATE RANGE INDEX `item_id_Dependency` FOR (n:`Dependency`) ON (n.`id`);
 CREATE RANGE INDEX `item_id_Event` FOR (n:`Event`) ON (n.`id`);
 CREATE RANGE INDEX `item_id_Field` FOR (n:`Field`) ON (n.`id`);
 CREATE RANGE INDEX `item_id_File` FOR (n:`File`) ON (n.`id`);
