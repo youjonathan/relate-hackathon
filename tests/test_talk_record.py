@@ -150,13 +150,14 @@ def test_note_version_keeps_a_draft_version_in_the_turns_file_once(world):
     assert w._shown(json.loads((root / "talk" / f"{tid}.json").read_text()), False, "")["became"] == ["version-laptop-aaaa", "version-laptop-bbbb"]
 
 
-def test_the_draft_routes_take_a_talk_turn_only_with_the_switch_on_and_never_refuse_it(monkeypatch):
+def test_the_draft_routes_take_a_talk_turn_only_with_the_switch_on_and_with_it_off_the_body_is_left_alone(monkeypatch):
     handler = pageserver.Handler
     for on in (True, False):
         monkeypatch.setattr(pageserver, "talk_on", lambda on=on: on)
         body = {"sentence": "x", "talk_turn": "talkturn-laptop-0123456789abcdef"}
         got = handler._talk_turn("make", body)
-        assert got == ("talkturn-laptop-0123456789abcdef" if on else "") and "talk_turn" not in body   # never reaches the draft routes
+        assert got == ("talkturn-laptop-0123456789abcdef" if on else "")
+        assert ("talk_turn" not in body) == on   # switch on: never reaches the draft routes; off: left in, so they refuse it
         assert handler._talk_turn("sign", {"talk_turn": "x"}) == ""
 
 

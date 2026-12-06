@@ -671,8 +671,11 @@ class PageData:
             del self._last_good[next(iter(self._last_good))]
         return found
 
-    def change(self, version_id: str) -> dict:
-        return self._or_last_good(("change", version_id), lambda: self._read(lambda: self._change(version_id)))
+    def change(self, version_id: str, last_good: bool = True) -> dict:
+        """One change's page. `last_good` False is for a reader that must never answer from an earlier reading
+        (Talk): `sorting.SortingChanged` then reaches it."""
+        ask = lambda: self._read(lambda: self._change(version_id))
+        return self._or_last_good(("change", version_id), ask) if last_good else ask()
 
     def _change(self, version_id: str) -> dict:
         entries = self._log_entries()[0]  # the log is read once for this answer

@@ -7,7 +7,6 @@ Page servers run in this process on ports from 8790 up, never 8770."""
 
 import http.client
 import json
-import socket
 import threading
 import time
 from pathlib import Path
@@ -28,28 +27,15 @@ from test_always_on import ups  # noqa: F401  (the `ups` fixture)
 FAKE_KEY = "sk-ant-test-0123456789-talk-not-a-real-key"
 WHO = "Who has not heard the change?"
 FOOD_BANK = "We are building a food bank volunteer app. Volunteers pick shifts by text.\n- Shift sign-up\n- Text reminders"
-_next_port = [8790]
-
-
-def free_port() -> int:
-    while True:
-        port = _next_port[0]
-        _next_port[0] += 1
-        with socket.socket() as s:
-            try:
-                s.bind(("127.0.0.1", port))
-            except OSError:
-                continue
-            return port
 
 
 class Live:
     """One page server in this process, in a thread."""
 
     def __init__(self, copy, person=MAYA):
-        self.port = free_port()
         self.copy = copy
-        self.server = pageserver.make_server(copy, self.port, person)
+        self.server = pageserver.make_server(copy, 0, person)   # port 0: the system hands out one, no two runs can share it
+        self.port = self.server.server_address[1]
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
 
