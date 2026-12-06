@@ -588,7 +588,7 @@ class Store:
         """A listed helper (a person's signed listing: an Agent with a LISTED_BY link) has no hooks and no
         key, so no helper may write a link that starts at it or at its listed Work, and no helper may make
         an Agent with a listed helper's kind of id (`docs/listed-helpers.md`). A new request on this copy
-        cannot make an Agent with a name any Agent already holds; a record from another copy is never
+        cannot make an Agent with the name of a listed helper (two hook sessions may share a name: they are told apart by id); a record from another copy is never
         refused for a name, so the copies agree."""
         if isinstance(action, (AddItem, AddIfAbsent)) and action.kind == "Agent":
             if action.item_id.rsplit("-", 1)[-1].startswith(event.LISTED_ID_MARK):
@@ -596,7 +596,7 @@ class Store:
                                     "signed listing makes one, so no helper can add it")
             name = action.fields.get("name")
             if local and isinstance(name, str) and self._kind(action.item_id) is None and self._conn.execute(
-                    "MATCH (a:Agent {name: $n}) RETURN a.id AS id", {"n": name}).fetchall():
+                    "MATCH (a:Agent {name: $n})-[:LISTED_BY]->(:Person) RETURN a.id AS id", {"n": name}).fetchall():
                 raise InvalidAction(f"a helper named {name} is already here, so that name cannot be used: "
                                     "choose another name")
         if isinstance(action, AddLink) and "LISTED_BY" in self.kinds.links:

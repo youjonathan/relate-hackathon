@@ -517,7 +517,7 @@ def test_two_copies_that_add_one_agent_name_both_keep_both(world):
     assert same_snapshot(memory_only(snap(laptop)), memory_only(snap(cloud)))
 
 
-def test_an_ordinary_agent_cannot_take_a_listed_name_or_any_name_already_here(world):
+def test_an_ordinary_agent_cannot_take_a_listed_name_but_two_hook_sessions_may_share_one(world):
     laptop = listed(world)
     before = snap(laptop)
     out = laptop.submit(L, {"action": "add_item", "kind": "Agent", "item_id": "agent-laptop-0123456789abcdef",
@@ -527,8 +527,8 @@ def test_an_ordinary_agent_cannot_take_a_listed_name_or_any_name_already_here(wo
     ok = {"action": "add_item", "kind": "Agent", "item_id": "agent-laptop-0123456789abcdef",
           "fields": {"name": "relate abcd1234", "tool": "claude-code"}}
     assert laptop.submit(L, ok).outcome == "accepted"
-    out = laptop.submit(L, dict(ok, item_id="agent-laptop-fedcba9876543210"))
-    assert out.outcome == "invalid" and "already here" in out.reason
+    # two hook sessions of one folder may share a name (a second registration of a session): told apart by id
+    assert laptop.submit(L, dict(ok, item_id="agent-laptop-fedcba9876543210")).outcome == "accepted"
 
 
 # ---- every link a helper writes from a listed Agent or its Work is refused -------------------------
