@@ -59,8 +59,9 @@ def test_the_environment_turns_a_name_on(file, monkeypatch):
 
 
 def test_the_real_file_has_questions_off_and_keeps_its_order():
-    assert list(json.loads((APP / "switches.json").read_text())) == ["research", "queue", "decided", "built", "talk", "questions"]
+    assert list(json.loads((APP / "switches.json").read_text())) == ["research", "queue", "decided", "built", "talk", "questions", "product_lead"]
     assert json.loads((APP / "switches.json").read_text())["questions"] is False
+    assert json.loads((APP / "switches.json").read_text())["product_lead"] is False
     assert pageserver.switches() == switches.read()
 
 
