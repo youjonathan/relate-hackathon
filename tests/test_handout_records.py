@@ -84,7 +84,7 @@ def items_of(root):
     try:
         return data._read(lambda: data._rows(
             "MATCH (h:Handout) OPTIONAL MATCH (h)-[:HANDS]->(c:Choice) "
-            "RETURN h.id AS id, h.at AS at, h.laptop AS laptop, h.by AS by, h.why AS why, c.id AS part "
+            "RETURN h.id AS id, h.at AS at, h.laptop AS laptop, h.by AS by, h.why AS why, h.brief AS brief, c.id AS part "
             "ORDER BY h.id"))
     finally:
         data.close()
@@ -102,7 +102,7 @@ def refused(*args, **kw):
 
 def test_the_slip_lines_are_the_design_lines_and_a_slip_may_hold_each():
     from gatekeeper import slips, talkrecords
-    assert handout.SLIP_LINES == ("add Handout (at, laptop, by, why)", "link Handout HANDS Choice",
+    assert handout.SLIP_LINES == ("add Handout (at, laptop, by, why, brief)", "link Handout HANDS Choice",
                                   "link Handout REPLACES Handout")
     kinds = kinds_mod.load(TEAM_FILE)
     for line in handout.SLIP_LINES:
@@ -167,9 +167,48 @@ def test_a_handout_is_recorded_with_its_links_and_the_gatekeepers_own_time(world
     assert {r["part"]: r["by"] for r in items_of(world.laptop)} == {CAL: "", DRAG: "maya"}
     got = now_of(world.laptop)
     assert got[CAL] == {"handout": hid, "laptop": "laptop", "by": "", "why": "Calendar view is the next open part.",
-                        "at": row["at"]}
+                        "at": row["at"], "brief": ""}
     assert got[DRAG]["laptop"] == "cloud" and got[DRAG]["by"] == "maya"
     assert list(got) == sorted(got)
+
+
+def test_a_brief_round_trips_through_current_is_cleaned_and_a_handout_without_one_reads_empty(world, ups):
+    two_copies(world, ups)
+    brief = "  Calendar view shows the week.\r\nDone when a shift can be dragged.\n  "
+    hid = handout.record(world.laptop, CAL, "laptop", "why", by="maya", brief=brief)
+    other = handout.record(world.laptop, DRAG, "laptop", "why")
+    got = now_of(world.laptop)
+    assert got[CAL]["brief"] == "Calendar view shows the week.\nDone when a shift can be dragged."
+    assert got[CAL]["handout"] == hid and got[DRAG]["brief"] == "" and got[DRAG]["handout"] == other
+    assert {r["part"]: r["brief"] for r in items_of(world.laptop)} == {CAL: got[CAL]["brief"], DRAG: ""}
+
+
+def test_a_brief_of_2000_characters_is_kept_and_a_longer_one_or_a_bad_one_is_refused_never_cut(world, ups):
+    two_copies(world, ups)
+    handout.record(world.laptop, CAL, "laptop", "why", brief="b" * 2000)
+    assert len(now_of(world.laptop)[CAL]["brief"]) == 2000
+    assert "brief is 2001 characters, longer than the 2000 allowed" in refused(world.laptop, SIGNIN, "laptop", "why", brief="b" * 2001)
+    assert "brief holds a character that cannot be kept" in refused(world.laptop, SIGNIN, "laptop", "why", brief="a\x00b")
+    assert "brief is not text" in refused(world.laptop, SIGNIN, "laptop", "why", brief=5)
+    assert set(now_of(world.laptop)) == {CAL}
+
+
+def test_a_handout_made_before_the_brief_field_existed_reads_empty():
+    from gatekeeper import research
+    class Data:   # a graph row with no brief at all
+        root = str(TEAM_FILE.parent)
+        def _read(self, fn): return fn()
+        def _rows(self, q): return [{"id": "handout-x-1", "at": "t", "laptop": "l", "by": "", "why": "w", "part": CAL}] if "HANDS" in q and "REPLACES" not in q else []
+    import unittest.mock as m
+    with m.patch.object(research, "_kinds_in_force", return_value=kinds_mod.load(TEAM_FILE)):
+        assert handout.current(Data())[CAL]["brief"] == ""
+
+
+def test_hand_out_writes_an_empty_brief(world, ups):
+    two_copies(world, ups)
+    handout.hand_out(world.laptop, PLAN, BOTH, NAMES)
+    assert [r["brief"] for r in items_of(world.laptop)] == [""]
+    assert handout.clean_brief(" x ") == "x" and handout.BRIEF_MAX == 2000
 
 
 # ---- hand_out and current on two copies ---------------------------------------------------------

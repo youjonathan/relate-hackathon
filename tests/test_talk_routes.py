@@ -455,11 +455,12 @@ MATCH = "choice-laptop-matching"
 HAND = "Hand Shift tables to laptop's laptop"
 LINE_HAND = "Hand “Shift tables” to laptop's laptop."
 LINE_BACK = "Take “Shift tables” back from every laptop."
+BRIEF = "Shift tables is a part of the plan. Done when it works."
 
 
 def handouts_in_graph(root):
     return graph_rows(root, "MATCH (h:Handout)-[:HANDS]->(c:Choice) RETURN h.id AS id, h.laptop AS laptop, h.by AS by, "
-                            "h.why AS why, c.id AS part ORDER BY h.at, h.id")
+                            "h.why AS why, h.brief AS brief, c.id AS part ORDER BY h.at, h.id")
 
 
 def replaces_in_graph(root):
@@ -478,7 +479,7 @@ def test_a_handout_is_offered_then_recorded_on_a_click_and_replaced_by_a_take_ba
         assert page.get("/api/talk")[1]["handouts"] == []
         turn = page.ask(HAND)
         assert turn["status"] == "ready" and turn["answered"] is True
-        assert turn["offer"] == {"part": MATCH, "laptop": "laptop", "line": LINE_HAND} and turn["handout"] is None
+        assert turn["offer"] == {"part": MATCH, "laptop": "laptop", "line": LINE_HAND, "brief": BRIEF} and turn["handout"] is None
         assert "handout" in standin.seen[0][2]["output_config"]["format"]["schema"]["properties"]
         assert handouts_in_graph(world.laptop) == []   # the model recorded nothing
         status, got = page.post(f"/api/talk/{turn['id']}/handout", {})
@@ -487,7 +488,7 @@ def test_a_handout_is_offered_then_recorded_on_a_click_and_replaced_by_a_take_ba
         assert (row["id"], row["laptop"], row["by"], row["part"]) == (got["handout"], "laptop", MAYA, MATCH)
         assert row["why"] == f"Asked for in Talk: “{HAND}”"
         shown = page.get(f"/api/talk/{turn['id']}")[1]
-        assert shown["offer"] is None and shown["handout"] == {"id": got["handout"], "part": MATCH, "laptop": "laptop"}
+        assert shown["offer"] is None and shown["handout"] == {"id": got["handout"], "part": MATCH, "laptop": "laptop", "brief": BRIEF}
         assert page.get("/api/talk")[1]["turns"][0]["handout"]["id"] == got["handout"]
         listing = page.get("/api/talk")[1]["handouts"]
         assert [{k: v for k, v in h.items() if k != "at"} for h in listing] == [
@@ -501,7 +502,7 @@ def test_a_handout_is_offered_then_recorded_on_a_click_and_replaced_by_a_take_ba
         assert f"“Shift tables” is handed to laptop's laptop: Asked for in Talk: “{HAND}” (Maya asked for it)" in last_user_message(standin)
         # a take back replaces the one in force
         back = page.ask("take Shift tables back")
-        assert back["offer"] == {"part": MATCH, "laptop": "", "line": LINE_BACK}
+        assert back["offer"] == {"part": MATCH, "laptop": "", "line": LINE_BACK, "brief": ""}
         status, got2 = page.post(f"/api/talk/{back['id']}/handout", {})
         assert status == 200
         assert [r["id"] for r in handouts_in_graph(world.laptop)] == [got["handout"], got2["handout"]] or len(handouts_in_graph(world.laptop)) == 2
@@ -512,6 +513,30 @@ def test_a_handout_is_offered_then_recorded_on_a_click_and_replaced_by_a_take_ba
         assert "“Shift tables” was taken back from every laptop (Maya asked for it)." in last_user_message(standin)
         assert FAKE_KEY not in everything_under(world.laptop / "talk")
         assert page.get("/api/changes")[1]["changes"][0]["id"] == "version-laptop-v1"   # nothing of the plan moved
+    finally:
+        page.stop()
+
+
+def test_the_click_records_the_offers_brief_or_the_persons_edit_and_an_over_long_one_is_422(world, ups, standin):  # noqa: F811
+    up = ups(world.laptop, world.shared, L, every="0.3").ready()
+    sign(world, up, first())
+    page = Live(world.laptop)
+    try:
+        plain = page.ask(HAND)
+        assert page.post(f"/api/talk/{plain['id']}/handout", {})[0] == 200   # no brief in the body: the offer's
+        edited = page.ask(HAND)
+        status, body = page.post(f"/api/talk/{edited['id']}/handout", {"brief": "x" * 2001})
+        assert status == 422 and body["ok"] is False and "2001 characters" in body["reason"] and "\n" not in body["reason"]
+        assert page.post(f"/api/talk/{edited['id']}/handout", {"brief": 4})[0] == 422
+        assert page.post(f"/api/talk/{edited['id']}/handout", {"words": "x"})[0] == 400
+        assert len(handouts_in_graph(world.laptop)) == 1   # nothing recorded by the refused ones
+        status, got = page.post(f"/api/talk/{edited['id']}/handout", {"brief": "  My own brief.\nSecond line.  "})
+        assert status == 200, got
+        assert [r["brief"] for r in handouts_in_graph(world.laptop)] == [BRIEF, "My own brief.\nSecond line."]
+        assert page.get(f"/api/talk/{edited['id']}")[1]["handout"]["brief"] == "My own brief.\nSecond line."
+        back = page.ask("take Shift tables back")
+        assert page.post(f"/api/talk/{back['id']}/handout", {"brief": "ignored"})[0] == 200
+        assert handouts_in_graph(world.laptop)[-1]["brief"] == ""
     finally:
         page.stop()
 
@@ -572,7 +597,7 @@ def test_the_listing_has_handouts_and_it_is_empty_when_there_are_none(page):
 def test_a_bad_offer_from_the_model_is_dropped_and_the_answer_stands(page, standin):
     standin.reply = {"answered": True, "sentences": [{"text": "Reminders go to theo's laptop.", "facts": ["f1"]}],
                      "wants_change": False, "change": talk_empty_change(),
-                     "handout": {"wants": True, "part": "choice-maya-reminders", "laptop": "nobody-at-all"}}
+                     "handout": {"wants": True, "part": "choice-maya-reminders", "laptop": "nobody-at-all", "brief": ""}}
     turn = page.ask("Hand Reminders to nobody-at-all")
     assert turn["status"] == "ready" and turn["answered"] is True and turn["offer"] is None and turn["handout"] is None
     assert page.post(f"/api/talk/{turn['id']}/handout", {})[0] == 409
@@ -727,7 +752,7 @@ def test_a_turn_mentions_each_live_part_whose_title_is_in_the_question_or_the_an
         # an answer that names a part counts too
         standin.reply = {"answered": True, "sentences": [{"text": "Shift tables is in the plan.", "facts": ["f1"]}],
                          "wants_change": False, "change": talk_empty_change(),
-                         "handout": {"wants": False, "part": "", "laptop": ""},
+                         "handout": {"wants": False, "part": "", "laptop": "", "brief": ""},
                          "message": {"wants": False, "agent": "", "words": ""}}
         named = page.ask("Anything about the weather?")
         assert (named["id"], MATCH) in [(r["turn"], r["part"]) for r in turn_rows(world.laptop, MENTION_ROWS)]
@@ -891,7 +916,7 @@ def test_a_message_with_no_gatekeeper_running_is_a_503_and_the_offer_stays_open(
 
 def test_a_bad_message_offer_from_the_model_is_dropped_and_the_answer_stands(page, standin):
     standin.reply = {"answered": True, "sentences": [{"text": "It is drafted.", "facts": ["f1"]}], "wants_change": False,
-                     "change": talk_empty_change(), "handout": {"wants": False, "part": "", "laptop": ""},
+                     "change": talk_empty_change(), "handout": {"wants": False, "part": "", "laptop": "", "brief": ""},
                      "message": {"wants": True, "agent": "agent-nobody", "words": WORDS}}
     turn = page.ask("Tell agent-nobody to hurry")
     assert turn["status"] == "ready" and turn["answered"] is True and turn["message_offer"] is None

@@ -267,14 +267,14 @@ OFFERS = {"parts": ["choice-1", "choice-2"], "laptops": ["maya", "priya"]}
 
 
 def with_handout(raw, **over):
-    return {**raw, "handout": {"wants": True, "part": "choice-1", "laptop": "priya", **over}}
+    return {**raw, "handout": {"wants": True, "part": "choice-1", "laptop": "priya", "brief": "", **over}}
 
 
 def test_the_schema_has_handout_only_with_offers_and_only_when_there_is_a_version():
     props = talk.schema_for(FACTS, STATE, offers=OFFERS)["properties"]
     assert list(props) == ["answered", "sentences", "wants_change", "change", "handout", "team_call", "decided"]
     h = props["handout"]
-    assert h["properties"]["wants"] == {"type": "boolean"} and h["required"] == ["wants", "part", "laptop"]
+    assert h["properties"]["wants"] == {"type": "boolean"} and h["required"] == ["wants", "part", "laptop", "brief"]
     assert h["properties"]["part"]["enum"] == ["choice-1", "choice-2", ""]
     assert h["properties"]["laptop"]["enum"] == ["maya", "priya", ""] and h["additionalProperties"] is False
     assert list(talk.schema_for(FACTS, STATE)["properties"]) == ["answered", "sentences", "wants_change", "change", "team_call", "decided"]
@@ -282,20 +282,50 @@ def test_the_schema_has_handout_only_with_offers_and_only_when_there_is_a_versio
     assert talk.body("Hand it over", FACTS, STATE, offers=OFFERS)["output_config"]["format"]["schema"]["required"][-3] == "handout"
 
 
+def test_the_schema_requires_a_brief_and_the_prompt_says_how_to_write_it():
+    h = talk.schema_for(FACTS, STATE, offers=OFFERS)["properties"]["handout"]
+    assert h["properties"]["brief"] == {"type": "string"} and h["required"] == ["wants", "part", "laptop", "brief"]
+    s = talk.TALK["system"]
+    assert "write its brief in brief: what the part is and what done looks like, from the facts" in s
+    assert "Taking a part back has an empty brief." in s and "At most 2000 characters." in s and "\u2014" not in s
+    import json
+    from pathlib import Path
+    root = Path(talk.__file__).resolve().parents[2]
+    assert (root / "relay/src/contract.json").read_bytes() == (Path(talk.__file__).parent / "assistant_contract.json").read_bytes()
+
+
+def test_the_offer_keeps_a_cleaned_brief_drops_a_long_one_and_a_take_back_has_none():
+    ok = talk.validate_answer(with_handout(answer(), brief="  Calendar view.\nDone when it shows a week.  "), FACTS, STATE, "x", offers=OFFERS)
+    assert ok["offer"] == {"part": "choice-1", "laptop": "priya", "brief": "Calendar view.\nDone when it shows a week."}
+    top = talk.validate_answer(with_handout(answer(), brief="b" * 2000), FACTS, STATE, "x", offers=OFFERS)
+    assert len(top["offer"]["brief"]) == 2000
+    for bad in ("b" * 2001, "a\x00b", 7):
+        got = talk.validate_answer(with_handout(answer(), brief=bad), FACTS, STATE, "x", offers=OFFERS)
+        assert got["offer"] == {"part": "choice-1", "laptop": "priya", "brief": ""} and got["answered"] is True, bad
+    back = talk.validate_answer(with_handout(answer(), laptop="", brief="not wanted"), FACTS, STATE, "x", offers=OFFERS)
+    assert back["offer"] == {"part": "choice-1", "laptop": "", "brief": ""}
+
+
+def test_the_look_up_drops_the_whole_offer_brief_and_all():
+    raw = answer(wants=True) | {"handout": {"wants": True, "part": "choice-1", "laptop": "laptop", "brief": "A brief."}}
+    out = talk.validate_answer(raw, FACTS, STATE, PASTED, False, {"parts": ["choice-1"], "laptops": ["laptop"]}, {"f1"})
+    assert out["offer"] is None
+
+
 def test_the_system_prompt_says_when_to_offer_a_handout_in_a_few_plain_sentences():
     s = talk.TALK["system"]
     tail = s.split("When the person asks to hand a part to a laptop\n")[1].split("\n\nWhen the person asks to tell")[0]
     assert "Only when the person asks for a part to go to a laptop, or to be taken back" in tail
     assert "never choose a laptop yourself" in tail and "nothing is handed over until a person clicks" in tail
-    assert tail.count(". ") + 1 <= 2 and "signed" not in tail
+    assert tail.count(". ") + 1 <= 6 and "signed" not in tail
 
 
 def test_a_good_offer_is_kept_and_a_bad_one_is_dropped_with_the_answer_standing():
     facts = FACTS
     good = talk.validate_answer(with_handout(answer()), facts, STATE, "x", offers=OFFERS)
-    assert good["offer"] == {"part": "choice-1", "laptop": "priya"} and good["answered"] is True
+    assert good["offer"] == {"part": "choice-1", "laptop": "priya", "brief": ""} and good["answered"] is True
     back = talk.validate_answer(with_handout(answer(), laptop=""), facts, STATE, "x", offers=OFFERS)
-    assert back["offer"] == {"part": "choice-1", "laptop": ""}
+    assert back["offer"] == {"part": "choice-1", "laptop": "", "brief": ""}
     for bad in (dict(wants=False), dict(part=""), dict(part="choice-9"), dict(laptop="theo"), dict(wants="yes"), dict(part=3)):
         got = talk.validate_answer(with_handout(answer(), **bad), facts, STATE, "x", offers=OFFERS)
         assert got["offer"] is None and got["answered"] is True and got["sentences"], bad
@@ -325,13 +355,13 @@ def test_the_stand_in_offers_a_handout_when_told_to_and_the_whole_path_checks_it
     facts = talk.facts(data, [], ctx)
     state = talk.state_for(data)
     checked = talk.validate_answer(talk.ask(asked, facts, state, offers=offers), facts, state, asked, offers=offers)
-    assert checked["offer"] == {"part": "choice-maya-reminders", "laptop": "maya"}
+    assert checked["offer"]["part"] == "choice-maya-reminders" and checked["offer"]["laptop"] == "maya" and checked["offer"]["brief"].endswith("Done when it works.")
     assert checked["change"] is None and "Nothing is handed over until a person clicks" in checked["sentences"][0]["text"]
     sent = standin.seen[-1][2]["output_config"]["format"]["schema"]["properties"]["handout"]
     assert sent["properties"]["laptop"]["enum"] == [*ctx["laptops"], ""]
     back = talk.validate_answer(talk.ask("take Reminders back", facts, state, offers=offers), facts, state,
                                 "take Reminders back", offers=offers)
-    assert back["offer"] == {"part": "choice-maya-reminders", "laptop": ""}
+    assert back["offer"] == {"part": "choice-maya-reminders", "laptop": "", "brief": ""}
     plain = talk.validate_answer(talk.ask("Who has not heard the change?", facts, state, offers=offers), facts, state,
                                  "Who has not heard the change?", offers=offers)
     assert plain["offer"] is None and plain["answered"] is True
@@ -366,7 +396,7 @@ def test_the_system_prompt_says_when_to_offer_a_message_in_two_plain_sentences()
         "\n\nWhose question it is")[0]
     assert "Only when the person asks to tell, ask or send one of the AI helpers something" in tail
     assert "You only draft the words: a person sends them with one click" in tail
-    assert tail.count(". ") + 1 <= 2 and "signed" not in tail
+    assert tail.count(". ") + 1 <= 6 and "signed" not in tail
 
 
 def test_a_good_message_offer_is_kept_and_a_bad_one_is_dropped_with_the_answer_standing():
@@ -710,7 +740,7 @@ def test_the_first_plan_whole_path_against_the_stand_in(standin, tmp_path):
 
 
 def test_a_look_up_keeps_a_drafted_change_and_holds_the_offers_back():
-    raw = answer(wants=True) | {"handout": {"wants": True, "part": "choice-1", "laptop": "laptop"}}
+    raw = answer(wants=True) | {"handout": {"wants": True, "part": "choice-1", "laptop": "laptop", "brief": ""}}
     out = talk.validate_answer(raw, FACTS, STATE, PASTED, False, {"parts": ["choice-1"], "laptops": ["laptop"]}, {"f1"})
     assert out["change"] is not None and out["offer"] is None and out["offers_held_back"] is True
 

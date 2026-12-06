@@ -401,10 +401,51 @@ def test_pressing_the_button_posts_an_empty_body_waits_then_shows_handed_over_wi
     after = talk(turn(offer=dict(OFFER), handout={"id": HID, "part": OFFER["part"], "laptop": "priya"}))
     answers = {"/api/talk": [before, after], HAND_PATH: {"ok": True, "handout": HID}}
     out = go(None, extra=answers, steps=[click("handout", turn=TID)])
-    assert posts(out) == [(HAND_PATH, {})]
+    assert posts(out) == [(HAND_PATH, {"brief": ""})]
     t = text(out["screen"])
     assert "Handed over." in t and "Hand “Calendar view” to priya&#39;s laptop." in out["screen"]
     assert 'data-tk="handout"' not in out["screen"]
+
+
+BRIEF = "Calendar view shows the week.\nDone when a shift can be dragged."
+
+
+def brief_in(value):
+    return {"input": {"attrs": {"data-tk-f": "brief", "data-turn": TID}, "value": value}}
+
+
+def test_the_brief_shows_prefilled_in_an_editable_area_under_the_offer_before_the_button():
+    s = go(talk(turn(offer={**OFFER, "brief": BRIEF}, handout=None)))["screen"]
+    assert "Brief for the helper" in text(s) and 'data-tk-f="brief"' in s and 'maxlength="2000"' in s
+    assert "Calendar view shows the week.\nDone when a shift can be dragged.</textarea>" in s
+    assert s.index("Brief for the helper") < s.index('data-tk="handout"')
+    # a take back has no brief area, and a turn from an older server has an empty one
+    back = go(talk(turn(offer={"part": OFFER["part"], "laptop": "", "line": "Take it back.", "brief": ""}, handout=None)))["screen"]
+    assert 'data-tk-f="brief"' not in back and "Brief for the helper" not in text(back) and 'data-tk="handout"' in back
+
+
+def test_the_click_posts_the_edited_brief_and_it_shows_read_only_under_handed_over():
+    before = talk(turn(offer={**OFFER, "brief": BRIEF}, handout=None))
+    after = talk(turn(offer=dict(OFFER), handout={"id": HID, "part": OFFER["part"], "laptop": "priya", "brief": "My own brief."}))
+    answers = {"/api/talk": [before, after], HAND_PATH: {"ok": True, "handout": HID}}
+    out = go(None, extra=answers, steps=[brief_in("My own brief."), click("handout", turn=TID)])
+    assert posts(out) == [(HAND_PATH, {"brief": "My own brief."})]
+    s = out["screen"]
+    assert "Handed over." in text(s) and "Brief for the helper" in text(s) and "My own brief." in s
+    assert 'data-tk-f="brief"' not in s and 'data-tk="handout"' not in s
+    plain = go(None, extra={"/api/talk": [before, after], HAND_PATH: {"ok": True, "handout": HID}}, steps=[click("handout", turn=TID)])
+    assert posts(plain) == [(HAND_PATH, {"brief": BRIEF})]   # unedited: the prefilled text is sent
+
+
+def test_a_take_back_posts_an_empty_body():
+    back = {"part": OFFER["part"], "laptop": "", "line": "Take it back.", "brief": ""}
+    answers = {"/api/talk": [talk(turn(offer=back, handout=None))], HAND_PATH: {"ok": True, "handout": HID}}
+    assert posts(go(None, extra=answers, steps=[click("handout", turn=TID)])) == [(HAND_PATH, {})]
+
+
+def test_the_brief_is_escaped():
+    s = go(talk(turn(offer={**OFFER, "brief": "<img src=x onerror=1>"}, handout=None)))["screen"]
+    assert "<img src=x" not in s and "&lt;img src=x" in s
 
 
 def test_the_button_shows_a_waiting_state_while_the_post_is_out(tmp_path):
