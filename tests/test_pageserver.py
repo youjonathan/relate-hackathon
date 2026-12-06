@@ -196,9 +196,9 @@ def test_a_route_that_sorts_answers_its_last_good_answer_when_the_store_keeps_ch
         monkeypatch.setattr(sorting, "sort_version", always_changing)
         assert call(port, "/api/changes/version-2") == change
         assert call(port, "/api/graph?version=version-2") == graph
-        err = capsys.readouterr().err  # one line each for the two last good answers, on stderr
-        assert "/api/changes/version-2 served the last good answer" in err
-        assert "/api/graph?version=version-2 served the last good answer" in err
+        out = capsys.readouterr().out  # one line each for the two last good answers, on stdout
+        assert "/api/changes/version-2 served the last good answer" in out
+        assert "/api/graph?version=version-2 served the last good answer" in out
         status, body = call(port, "/api/changes/version-1")  # never answered before: no made-up answer
         assert status == 500 and json.loads(body)["ok"] is False
         assert call(port, "/api/helpers")[0] == 200

@@ -10,7 +10,6 @@ import asyncio
 import json
 import os
 import shutil
-import sys
 import threading
 import tomllib
 from datetime import datetime, timezone
@@ -624,7 +623,7 @@ class PageData:
         except sorting.SortingChanged:
             if key in self._last_good:
                 print(f"{LAST_GOOD_ROUTES[key[0]].format(key[1])} served the last good answer: "
-                      f"the store kept changing while sorting {key[1]}", file=sys.stderr, flush=True)
+                      f"the store kept changing while sorting {key[1]}", flush=True)
                 return self._last_good[key]
             raise
         self._last_good.pop(key, None)

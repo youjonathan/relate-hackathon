@@ -183,13 +183,14 @@ def test_through_the_read_only_server(tmp_path):
         c.close()
     assert embedded["coverage"] == {"with_work": 5, "sorted": 5, "heard": 4}
     closed = {}
+    quiet = open(os.devnull, "w")  # the server's errors go nowhere, as in pagedata.py
 
     async def main():
         params = StdioServerParameters(
             command=str(RELATE), args=["serve", "--mcp", "stdio", "--database", str(store), "--read-only=live"],
             env=dict(os.environ, DO_NOT_TRACK="1"))
         loop = asyncio.get_running_loop()
-        async with stdio_client(params) as (r, w):
+        async with stdio_client(params, errlog=quiet) as (r, w):
             async with ClientSession(r, w) as session:
                 await session.initialize()
                 assert "write_cypher" not in [t.name for t in (await session.list_tools()).tools]
@@ -217,6 +218,7 @@ def test_through_the_read_only_server(tmp_path):
                 return await asyncio.to_thread(work)
 
     got, queries = asyncio.run(main())
+    quiet.close()
     assert got == embedded
     assert queries == embedded_queries
     # stdio_client closed stdin on leaving the block, so the server exits
