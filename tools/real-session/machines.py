@@ -7,6 +7,7 @@ stopped only by its process id, and only after `ps` shows it is the program that
 """
 
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -22,6 +23,27 @@ def ssh_base(options=()) -> list:
     file: what a Modal tunnel needs, `tools/real-session/modal_machine.py`). Every ssh call, every rsync `-e` and the
     bridge (`--ssh-option`) take their options from here, so they are the same."""
     return [*SSH_BASE, *(a for o in options for a in ("-o", o))]
+
+
+def mac_zone(localtime="/etc/localtime", environ=None):
+    """The Mac's time zone name (`America/Los_Angeles`): the folder-and-name tail of what `/etc/localtime` points at, else
+    `TZ` when that is a plain zone name, else None. The sentence a helper hears carries a clock time in the hook machine's own
+    zone, so the other machine's programs are given this name (`TZ=...`) and both machines read the same clock."""
+    try:
+        target = os.path.realpath(localtime)
+    except OSError:
+        target = ""
+    if "/zoneinfo/" in target:
+        name = target.split("/zoneinfo/", 1)[1]
+        if valid_zone(name):
+            return name
+    name = (os.environ if environ is None else environ).get("TZ", "").lstrip(":")
+    return name if valid_zone(name) else None
+
+
+def valid_zone(name) -> bool:
+    """A zone name goes into a shell line and a file path: letters, digits and `_+-/` only, no `..`, no leading `/`."""
+    return bool(name) and re.fullmatch(r"[A-Za-z0-9_+\-]+(/[A-Za-z0-9_+\-]+)*", name) is not None
 
 
 def merged_env(extra) -> dict:
@@ -178,12 +200,14 @@ class SshMachine(Machine):
 
     kind = "ssh"
 
-    def __init__(self, name, target, root, run_name="run", local_repo=REPO, ssh_options=()):
+    def __init__(self, name, target, root, run_name="run", local_repo=REPO, ssh_options=(), tz=None):
         """`root` holds `repo/` (copied once and reused by every run) and `runs/<run_name>/` (this run's own folder,
-        which must not exist yet)."""
+        which must not exist yet). `tz` is the zone name (`mac_zone()`) every command and program started here runs in
+        (`TZ=...`), so the hooks there write the same clock as the Mac's."""
         super().__init__(name, Path(root) / "runs" / run_name, Path(root) / "repo")
         self.root, self.target, self.local_repo = Path(root), target, Path(local_repo)
         self.ssh_options = list(ssh_options)
+        self.tz = tz
         self.ssh_argv = ssh_base(self.ssh_options)
 
     def ssh(self, command: str, timeout=300, check=True, input=None):
@@ -215,11 +239,15 @@ class SshMachine(Machine):
         parts.append(shlex.join(str(a) for a in argv))
         return " ".join(parts)
 
+    def zoned(self, env):
+        """`env` with `TZ` in it when this machine has a zone to keep (a TZ the caller gave stays)."""
+        return {"TZ": self.tz, **(env or {})} if self.tz else env
+
     def run(self, argv, cwd=None, env=None, timeout=300, check=True, input=None):
-        return self.ssh(self.command(argv, cwd, env), timeout=timeout, check=check, input=input)
+        return self.ssh(self.command(argv, cwd, self.zoned(env)), timeout=timeout, check=check, input=input)
 
     def spawn(self, argv, cwd, env, log) -> int:
-        inner = self.command(argv, cwd, env, replace=True)
+        inner = self.command(argv, cwd, self.zoned(env), replace=True)
         # `;` and not `&&` before the program: `&` then backgrounds the program alone, so `$!` is its process id and
         # no pipe of this ssh call is held open by a waiting shell
         script = (f"mkdir -p {shlex.quote(str(Path(log).parent))}; "

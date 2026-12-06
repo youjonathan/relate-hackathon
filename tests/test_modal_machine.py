@@ -188,6 +188,29 @@ def test_up_writes_the_state_tags_detaches_and_prints_the_arguments(fake, tmp_pa
     assert "--other ssh:root@h.modal.host:/root/relate" in out and "--ssh-option Port=4321" in out
 
 
+def test_the_image_has_tzdata_and_up_sets_the_zone_of_the_mac_or_the_one_asked_for(fake, tmp_path, monkeypatch, capsys):
+    assert "tzdata" in mm.APT
+    monkeypatch.setattr(mm.machines_module(), "mac_zone", lambda: "America/Los_Angeles")
+    assert mm.main(["up", "--state", str(tmp_path / "a.json"), "--hours", "2"]) == 0
+    script = FakeSandbox.created[0][0][2]
+    assert "ln -sf /usr/share/zoneinfo/America/Los_Angeles /etc/localtime" in script and "SetEnv=TZ=America/Los_Angeles" in script
+    assert json.loads((tmp_path / "a.json").read_text())["tz"] == "America/Los_Angeles"
+    assert "time zone America/Los_Angeles" in capsys.readouterr().out
+    assert mm.main(["up", "--state", str(tmp_path / "b.json"), "--tz", "Europe/Paris"]) == 0
+    assert "zoneinfo/Europe/Paris /etc/localtime" in FakeSandbox.created[1][0][2]
+    assert subprocess.run(["bash", "-n", "-c", FakeSandbox.created[1][0][2]]).returncode == 0
+
+
+@pytest.mark.parametrize("bad", ["../etc/passwd", "/abs", "a b", "x;rm -rf /", ""])
+def test_up_refuses_a_zone_name_that_is_not_a_zone_name_before_anything_is_made(fake, tmp_path, bad):
+    if bad:
+        assert mm.main(["up", "--state", str(tmp_path / "m.json"), "--tz", bad]) == 1
+    else:
+        with pytest.raises(mm.MachineToolError):
+            mm.sshd_command("k", bad)
+    assert not FakeSandbox.created and files(tmp_path) == []
+
+
 def test_up_with_the_wrong_python_leaves_no_key_files(monkeypatch, tmp_path, capsys):
     def no_modal():
         raise mm.MachineToolError("the `modal` client is missing")

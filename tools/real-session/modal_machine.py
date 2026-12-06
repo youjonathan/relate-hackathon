@@ -32,7 +32,7 @@ APP_NAME = "relate-real-session-machine"
 USER = "root"
 BASE = "/root/relate"          # the `--other` base folder: BASE/repo and BASE/runs/<run>
 MAX_HOURS = 23                 # Modal ends a Sandbox after at most 24 hours
-APT = ["openssh-server", "rsync", "git", "curl", "ca-certificates", "procps", "bash", "tar", "xz-utils"]
+APT = ["openssh-server", "rsync", "git", "curl", "ca-certificates", "procps", "bash", "tar", "xz-utils", "tzdata"]   # tzdata: without it TZ=America/Los_Angeles silently means UTC
 TOKEN_FILE = "/root/.relate-claude-token"
 DEFAULT_STATE = "~/.relate-real-session/machine.json"   # outside the repo and /tmp, so it survives a reboot
 REPO = Path(__file__).resolve().parents[2]
@@ -83,15 +83,30 @@ def other_arg(state) -> str:
     return f"ssh:{state['user']}@{state['host']}:{state['base']}"
 
 
-def sshd_command(public_key: str) -> list:
-    """The Sandbox's main program: authorize the one public key, make host keys, run sshd in the foreground, key login only."""
+def machines_module():
+    sys.path[:0] = [str(Path(__file__).resolve().parent)]
+    try:
+        import machines
+    finally:
+        del sys.path[0]
+    return machines
+
+
+def sshd_command(public_key: str, zone=None) -> list:
+    """The Sandbox's main program: set the machine's time zone (`/etc/localtime`, `/etc/timezone`, and `TZ` for every ssh
+    login), authorize the one public key, make host keys, run sshd in the foreground, key login only."""
+    if zone is not None and not machines_module().valid_zone(zone):
+        raise MachineToolError(f"{zone!r} is not a time zone name (America/Los_Angeles)")
+    tz = (f"test -f /usr/share/zoneinfo/{zone} || {{ echo 'no such time zone: {zone}' >&2; exit 1; }}; "
+          f"ln -sf /usr/share/zoneinfo/{zone} /etc/localtime; echo {zone} > /etc/timezone; ") if zone else ""
+    setenv = f" -o SetEnv=TZ={zone}" if zone else ""
     script = (
-        "set -e; umask 077; mkdir -p /run/sshd /root/.ssh; "
+        "set -e; " + tz + "umask 077; mkdir -p /run/sshd /root/.ssh; "
         "printf '%s\\n' \"$1\" > /root/.ssh/authorized_keys; chmod 700 /root/.ssh; chmod 600 /root/.ssh/authorized_keys; "
         "ssh-keygen -A >/dev/null; mkdir -p " + shlex.quote(BASE) + "; "
         "exec /usr/sbin/sshd -D -e -p 22 -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no "
         "-o PermitRootLogin=prohibit-password -o PubkeyAuthentication=yes -o UsePAM=no -o AllowUsers=root "
-        "-o PermitEmptyPasswords=no -o AuthenticationMethods=publickey -o X11Forwarding=no"
+        "-o PermitEmptyPasswords=no -o AuthenticationMethods=publickey -o X11Forwarding=no" + setenv
     )
     return ["bash", "-c", script, "sshd", public_key]
 
@@ -158,6 +173,8 @@ def cmd_up(a):
         print(f"the ended machine's record is now {aside}")
     if not 0 < a.hours <= MAX_HOURS:
         raise MachineToolError(f"--hours must be above 0 and at most {MAX_HOURS}")
+    zone = a.tz or machines_module().mac_zone() or "UTC"      # the Mac's own zone unless --tz says another
+    sshd_command("x", zone)                      # a bad zone name stops here, before anything is made
     m = modal()                                  # first: a wrong Python must leave nothing behind
     key = Path(str(state_path) + ".key")
     known = Path(str(state_path) + ".known_hosts")
@@ -175,13 +192,13 @@ def cmd_up(a):
         app = m.App.lookup(APP_NAME, create_if_missing=True)
         made = now()
         ends = iso(made + timedelta(hours=a.hours))
-        sb = m.Sandbox.create(*sshd_command(public), app=app, image=image, timeout=int(a.hours * 3600),
+        sb = m.Sandbox.create(*sshd_command(public, zone), app=app, image=image, timeout=int(a.hours * 3600),
                               unencrypted_ports=[22], cpu=a.cpu, memory=a.memory,
                               tags={"tool": APP_NAME, "made_at": iso(made), "ends_at": ends})
         # written at once, so a sandbox is never unrecorded; `down` can end it from this file whatever happens next
         state = {"sandbox_id": sb.object_id, "app": APP_NAME, "host": None, "port": None, "user": USER, "base": BASE,
                  "key": str(key), "known_hosts": str(known), "made_at": iso(made),
-                 "ends_at": ends, "cpu": a.cpu, "memory_mib": a.memory, "ready": False}
+                 "ends_at": ends, "tz": zone, "cpu": a.cpu, "memory_mib": a.memory, "ready": False}
         state_path.write_text(json.dumps(state, indent=2) + "\n")
         os.chmod(state_path, 0o600)
         print(f"sandbox {sb.object_id} created; waiting for its tunnel")
@@ -230,7 +247,7 @@ def cmd_up(a):
     finally:
         for s, h in old.items():
             signal.signal(s, h)
-    print(f"up: sandbox {state['sandbox_id']} on {host}:{port}, until {state['ends_at']} (state in {state_path})")
+    print(f"up: sandbox {state['sandbox_id']} on {host}:{port}, until {state['ends_at']} (state in {state_path}), time zone {zone}")
     print_arguments(state)
     return 0
 
@@ -385,6 +402,7 @@ def build_parser():
     up = sub.add_parser("up")
     up.add_argument("--hours", type=float, default=6)
     up.add_argument("--cpu", type=float, default=2)
+    up.add_argument("--tz", metavar="ZONE", help="the machine's time zone (default: the Mac's, so the clock times the hooks write read the same on both)")
     up.add_argument("--memory", type=int, default=4096, metavar="MiB")
     for name in ("up", "status", "down", "install-claude"):
         sp = up if name == "up" else sub.add_parser(name)
