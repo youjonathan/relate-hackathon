@@ -440,8 +440,9 @@ def _worker_alive(pid, run_root: Path, n: int) -> bool:
     with this run folder and helper number (a reused process id is not the worker)."""
     if not procs.alive(pid):
         return False
-    words = procs.command_of(pid).split()
-    return ("gatekeeper.agentroutes" in words and "merge" in words and str(run_root) in words
+    line = procs.command_of(pid)
+    words = line.split()
+    return ("gatekeeper.agentroutes" in words and "merge" in words and str(run_root) in line
             and words[-1:] == [str(n)])
 
 
@@ -625,7 +626,7 @@ def get_agents(server) -> tuple[int, dict]:
         for record in sorted(records_of[r.root.name], key=lambda x: x.get("n") or 0, reverse=True):
             agents.append(_agent_entry(r, d, record, ctx))
     answer = {"ok": True, "project": str(kit.project), "token_stored": bool(reads.get("token_stored")),
-              "codex": _codex_ok(state), "plan": _plan_view(state, kit, reads, running_run),
+              "codex": _codex_ok(state), "plan": _hide_all(_plan_view(state, kit, reads, running_run), _token_of(state)),
               "run": _run_view(newest[1], bool(alive.get(newest[0].root.name)), reads.get("token")) if newest else None,
               "agents": agents}
     if reads["plan_error"]:
@@ -650,7 +651,7 @@ def _git(kit: layout.Kit, *args: str) -> subprocess.CompletedProcess:
     """A read-only git call: it takes no optional lock (`--no-optional-locks`), so it never makes a running helper's
     own `git add` or `commit` fail with "Another git process seems to be running"."""
     env = dict(safety.git_env(), GIT_OPTIONAL_LOCKS="0")
-    return subprocess.run(safety.git_args("--no-optional-locks", "-C", str(kit.project), *args), capture_output=True,
+    return subprocess.run(safety.git_args("-C", str(kit.project), *args), capture_output=True,
                           text=True, env=env, timeout=60)
 
 

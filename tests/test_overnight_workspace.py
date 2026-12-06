@@ -214,3 +214,16 @@ def test_the_installer_imports_nothing_from_the_worktree(tmp_path):
     ok, line = workspace.ensure_hooks(kit, wt, "codex")
     assert ok, line
     assert not marker.exists()
+
+
+def test_remove_worktree_runs_no_program_named_as_the_fsmonitor(tmp_path):
+    kit, run = make_project(tmp_path)
+    helper = workspace.make_helper_worktree(kit, run, RUN_ID, "main", 1, {"title": "Clean"})
+    marker = tmp_path / "marker"
+    script = tmp_path / "fsmon.sh"
+    script.write_text(f"#!/bin/sh\ntouch {marker}\n")
+    script.chmod(0o755)
+    git("config", "core.fsmonitor", str(script), cwd=kit.project)
+    removed, line = workspace.remove_worktree(kit, helper["worktree"])
+    assert removed, line
+    assert not marker.exists()

@@ -58,8 +58,8 @@ def make_integration(kit: Kit, run: RunPaths, run_id: str) -> dict:
     folder's `worktrees/`, from the project's current branch and head. Returns {"branch", "worktree",
     "base_branch", "base_commit"}. Never touches the person's working folder or main: what is
     uncommitted there stays there and is not in the run (only commits are)."""
-    done = subprocess.run(["git", "-C", str(kit.project), "symbolic-ref", "--short", "-q", "HEAD"],
-                          capture_output=True, text=True)
+    done = subprocess.run(safety.git_args("-C", str(kit.project), "symbolic-ref", "--short", "-q", "HEAD"),
+                          capture_output=True, text=True, env=safety.git_env())
     base_branch = done.stdout.strip()
     if done.returncode != 0 or not base_branch:
         raise OvernightError("the project is on no branch (a detached head); switch to a branch first")
@@ -146,8 +146,8 @@ def remove_worktree(kit: Kit, worktree: Path) -> tuple[bool, str]:
     named. No `git worktree prune` follows: it would drop the records of the person's own worktrees whose
     folders are missing (an unplugged drive). Returns (removed, one plain line)."""
     worktree = Path(worktree)
-    done = subprocess.run(["git", "-C", str(kit.project), "worktree", "remove", str(worktree)],
-                          capture_output=True, text=True)
+    done = subprocess.run(safety.git_args("-C", str(kit.project), "worktree", "remove", str(worktree)),
+                          capture_output=True, text=True, env=safety.git_env())
     if done.returncode == 0:
         return True, f"removed the working folder {worktree.name}; its branch is kept"
     text = (done.stderr or done.stdout).strip()
