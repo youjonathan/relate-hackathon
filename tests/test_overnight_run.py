@@ -1034,3 +1034,52 @@ def test_codex_only_needs_no_claude_and_the_first_helper_is_codex(kitchen, capsy
     records = kitchen.records()
     assert records and all(r["program"] == "codex" for r in records)
     assert records[0]["program"] == "codex"
+
+
+def test_the_end_of_run_removal_waits_for_a_merge_in_progress(kitchen, monkeypatch):
+    import threading
+    from gatekeeper.overnight import merge, workspace
+    night, _ = a_night_with_a_helper(kitchen, None)
+    work = Path(night.data["integration_worktree"])
+    if not work.is_dir():
+        git("worktree", "add", "-q", str(work), night.data["integration_branch"], cwd=kitchen.repo)
+    removed = []
+    monkeypatch.setattr(workspace, "remove_worktree", lambda kit, tree: removed.append(time.time()) or (True, "removed"))
+    finishing = threading.Thread(target=lambda: night.finish("stopped"), daemon=True)
+    with merge.merge_lock(work):  # a merge is in progress
+        finishing.start()
+        time.sleep(1.0)
+        assert finishing.is_alive() and not removed  # the removal waits for it
+        released = time.time()
+    finishing.join(60)
+    assert not finishing.is_alive() and len(removed) == 1 and removed[0] >= released
+
+
+def test_a_click_on_a_part_that_needs_a_part_in_the_run_is_not_told_it_is_outside_tonight(kitchen, monkeypatch):
+    def part(pid, needs=()):
+        return {"id": pid, "title": pid.upper(), "needs": list(needs), "blocked_by": [], "taken_by": None}
+
+    the_plan = {"parts": [part("a"), part("b", ["a"])], "fork": None}
+
+    class FakeNight:
+        data = {}
+        settings = {"parts": [{"id": "a", "title": "A"}]}
+        environ = {}
+
+        def __init__(self, run):
+            pass
+
+        def tonight(self, records):
+            return {}
+
+    monkeypatch.setattr(runner, "Night", FakeNight)
+    monkeypatch.setattr(runner, "up_running", lambda kit: True)
+    monkeypatch.setattr(runner, "_claude_ready", lambda *a, **k: None)
+    monkeypatch.setattr(runner.plan, "read_plan", lambda *a, **k: the_plan)
+    for records, picked in (([], [{"id": "a", "title": "A"}]), ([{"part": {"id": "a"}, "pid": 1}], [])):
+        monkeypatch.setattr(runner, "_records", lambda run, r=records: r)
+        FakeNight.settings = {"parts": picked}
+        with pytest.raises(layout.OvernightError) as got:
+            runner.start_one(layout.find_kit(kitchen.repo, kitchen.home), kitchen.run(), "b", "claude")
+        assert "waits for A to be merged tonight" in str(got.value)
+        assert "not in tonight's parts" not in str(got.value)

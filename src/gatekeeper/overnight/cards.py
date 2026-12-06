@@ -88,6 +88,20 @@ def _skip_heredocs(command: str, i: int, pending: list[tuple[str, bool]]) -> int
     return i
 
 
+def _arith_end(command: str, start: int) -> int:
+    """The index just past the `))` that closes the `$((` at `start`, or the end of the command."""
+    depth, i = 0, start + 1
+    while i < len(command):
+        if command[i] == "(":
+            depth += 1
+        elif command[i] == ")":
+            depth -= 1
+            if depth == 0:
+                return i + 1
+        i += 1
+    return len(command)
+
+
 def _segments(command: str) -> list[str]:
     """The parts of a compound command, cut at `;`, `&&`, `||`, `|` and new lines outside quotes. The body
     of a here-document (`<<WORD`, `<<'WORD'`, `<<"WORD"`, `<<-WORD`: every line up to the one that is exactly
@@ -112,7 +126,13 @@ def _segments(command: str) -> list[str]:
         elif ch in "\"'":
             quote, buf = ch, buf + ch
         else:
-            doc = _HEREDOC.match(command, i) if command.startswith("<<", i) and not command.startswith("<<<", i) else None
+            if command.startswith("$((", i):  # arithmetic: its `<<` is a shift, never a here-document
+                end = _arith_end(command, i)
+                buf += command[i:end]
+                i = end
+                continue
+            doc = _HEREDOC.match(command, i) if command.startswith("<<", i) and not command.startswith("<<<", i) \
+                and not (i and command[i - 1] == "<") else None
             if doc:
                 word = doc.group(2) if doc.group(2) is not None else doc.group(3) if doc.group(3) is not None else doc.group(4)
                 pending.append((word, doc.group(1) == "-"))
