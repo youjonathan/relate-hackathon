@@ -693,7 +693,7 @@
     lines.forEach(function (l) {
       var names = (l.answered_by || []).map(function (a) { return a.title || a.id; });
       var ans = names.length ? joinNames(names) + (names.length === 1 ? ' answers it.' : ' answer it.') : 'Nothing answers it.';
-      h += '<div class="pl-line"><div class="pl-pts">' + esc(l.points) + '</div><div class="pl-lb"><div class="pl-ln">' + esc(l.name) +
+      h += '<div class="pl-line"><div class="pl-pts">' + esc(l.points) + '<span class="pl-unit">pts</span></div><div class="pl-lb"><div class="pl-ln">' + esc(l.name) +
         '</div><div class="s12 t2">' + esc(ans) + '</div></div></div>';
     });
     return h;
@@ -733,7 +733,7 @@
     if (none) h += '<div class="pl-nod s12 t2">No demo steps yet</div>';
     (steps || []).forEach(function (st) {
       h += '<div class="pl-ds"><span class="pl-dn">' + esc(st.number) + '</span><span class="pl-dt">' + esc(st.text) + '</span>' +
-        '<span class="pl-dst s12 t2"><span class="dot' + (st.state === 'worked' ? ' go' : '') + '"></span>' + esc(st.state) + '</span></div>';
+        '<span class="pl-dst s12 t2"><span class="dot' + (st.state === 'worked' ? ' go' : '') + '"></span>' + esc(App.demoStateLabel ? App.demoStateLabel(st.state) : st.state) + '</span></div>';
     });
     if (items && items.length) {
       var shown = items.filter(function (i) { return (i.shown_by || []).length; }).length;

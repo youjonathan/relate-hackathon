@@ -30,6 +30,7 @@ def answers_first():
     return clean(copy.deepcopy(_first()))
 
 
+DEMO_SCREEN = "screen-demo.js"
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "product_off_c267e66.json"
 DEMO_PATH = "/api/demo?idea=idea-maya-shiftapp"   # Product asks for the idea of the version it shows
 CLOCK = {"line": "Deadline Dec 11, 2026 @ 6:00pm PST (2026-12-12T02:00:00Z): 8 hours left.", "source": "event", "passed": False,
@@ -79,7 +80,7 @@ def draw(answers, on=True, steps=None, hash="#/product"):
     spec = {"defaults": False, "answers": a, "hash": hash}
     if steps:
         spec["steps"] = steps
-    return run_app(spec, SCREEN)
+    return run_app(spec, SCREEN, DEMO_SCREEN)   # the Demo screen too: Product reads its state labels from it
 
 
 def lead(event=None, demo=None, **kw):
@@ -148,7 +149,7 @@ def test_the_head_links_open_the_change_the_event_and_the_demo():
 
 def test_the_scoring_lines_are_one_row_each_in_the_events_order_with_what_answers_them():
     s = lead()["screen"]
-    rows = re.findall(r'<div class="pl-pts">(\d+)</div><div class="pl-lb"><div class="pl-ln">([^<]*)</div><div class="s12 t2">([^<]*)</div>', s)
+    rows = re.findall(r'<div class="pl-pts">(\d+)<span class="pl-unit">pts</span></div><div class="pl-lb"><div class="pl-ln">([^<]*)</div><div class="s12 t2">([^<]*)</div>', s)
     assert rows == [("30", "Relate and connected context", "Shift tables answers it."),
                     ("25", "Functionality and completeness", "Dashboard and Texts answer it."),
                     ("20", "Usefulness", "Texts answers it."), ("15", "Documentation and reproducibility", "Groundwork answers it."),
@@ -282,8 +283,8 @@ def test_the_demo_rows_have_the_number_the_words_and_the_state_word_with_a_dot()
     s = lead()["screen"]
     rows = re.findall(r'<div class="pl-ds"><span class="pl-dn">(\d)</span><span class="pl-dt">([^<]*)</span>'
                       r'<span class="pl-dst s12 t2"><span class="dot( go)?"></span>([^<]*)</span>', s)
-    assert rows == [("1", "A volunteer replies YES to a text.", " go", "worked"), ("2", "The coordinator opens the dashboard.", "", "run it again"),
-                    ("3", "A reminder goes out the day before.", "", "broken by a cut"), ("4", "Start the app on a fresh laptop.", "", "never run")]
+    assert rows == [("1", "A volunteer replies YES to a text.", " go", "Worked"), ("2", "The coordinator opens the dashboard.", "", "Run it again"),
+                    ("3", "A reminder goes out the day before.", "", "Broken by a cut"), ("4", "Start the app on a fresh laptop.", "", "Never run")]
     assert "4 steps" in s and "3 of 11 shown" in s
     assert "1 step<" in lead(demo=demo_answer(STEPS[:1]))["screen"] and "1 steps" not in lead(demo=demo_answer(STEPS[:1]))["screen"]
 
@@ -371,3 +372,22 @@ def test_the_first_version_has_no_dropped_list_and_a_part_row_for_each_part():
     a[EVENT_PATH], a[DEMO_PATH] = event_with(), demo_answer()
     s = draw(a)["screen"]
     assert "Dropped" not in s and "In it now 7" in text(s) and "Maya made this at 11:00" in text(s)
+
+
+def test_every_scoring_row_has_pts_beside_its_number_and_the_heading_says_out_of_100_points():
+    s = lead()["screen"]
+    assert re.findall(r'<div class="pl-pts">(\d+)<span class="pl-unit">pts</span></div>', s) == ["30", "25", "20", "15", "10", "5"]
+    assert "out of 100 points" in lead(event=event_with(lines=LINES[:5]))["screen"]   # the first five lines add up to 100
+
+
+def test_product_shows_the_demo_screens_own_label_for_each_state_and_an_unknown_state_as_it_is():
+    states = [st["state"] for st in STEPS] + ["half done"]
+    asked = run_app({"defaults": False, "answers": {}, "steps": [{"eval": "App.demoStateLabel(%s)" % json.dumps(s)} for s in states]}, DEMO_SCREEN)
+    labels = asked["values"]   # the Demo screen's own code answers, so the words are not typed here
+    assert labels[:4] != states[:4] and labels[4] == "half done"
+    steps = STEPS + [{"number": 5, "id": "s5", "text": "Something new.", "state": "half done"}]
+    s = lead(demo=demo_answer(steps))["screen"]
+    shown = dict(re.findall(r'<span class="pl-dn">(\d)</span><span class="pl-dt">[^<]*</span><span class="pl-dst s12 t2"><span class="dot[ go]*"></span>([^<]*)</span>', s))
+    for st, label in zip(STEPS, labels):
+        assert shown[str(st["number"])] == label, (st["state"], shown)
+    assert shown["5"] == "half done"
