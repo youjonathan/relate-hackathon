@@ -78,6 +78,10 @@ def start(args, cwd=None, env=None, **kw):
 def stop_all():
     for p in reversed(children):
         if p.poll() is None:
+            try:
+                os.kill(p.pid, signal.SIGCONT)   # one held by the check must be able to take the signal
+            except OSError:
+                pass
             p.terminate()
             try:
                 p.wait(timeout=30)
@@ -334,6 +338,8 @@ def main():
             page.screenshot(path=str(out / "product-question.png"))
             page.click('[data-q="toggle"]')
             page.wait_for_selector(".qp .qi")
+            # the queue is read again with the page's slow read, so the card may count the note a few seconds late
+            until(lambda: "1 note" in page.inner_text(".qp"), "the queue card to count the note", 60)
             qi = page.inner_text(".qp")
             check("Which sign-up flow?" in qi and "waits for a pick" in qi and "1 note" in qi, "2: the queue card says the question waits for a pick, 2 options, 1 note: %s" % " ".join(qi.split())[:160])
             time.sleep(1.5)   # the panel slides down: the picture is taken when it has stopped
@@ -357,6 +363,12 @@ def main():
             check(page.locator('[data-qu="tick"][data-note="%s"]' % note_id).is_checked(), "5: the pick panel has the supporting note ticked")
             until(lambda: all(files_of(h) for h in helpers.values()), "both helpers to write their first file", 120)
             pre = {k: {f: (h["folder"] / f).read_text() for f in files_of(h)} for k, h in helpers.items()}
+            # Hold both stand-ins so neither takes a step between the pick and the later change (a helper
+            # that steps there is told its sentence on the pick's own change, and its row then says only that).
+            for h in helpers.values():
+                os.kill(h["proc"].pid, signal.SIGSTOP)
+            say("note: both stand-in helpers held (SIGSTOP) until the later change is confirmed")
+            time.sleep(1)
             page.click('[data-qu="pick-go"]')
             until(lambda: questions()["questions"][0]["state"] == "picked", "the question to read picked", 60)
             q = questions()["questions"][0]
@@ -375,6 +387,9 @@ def main():
                 check(st == 201, "6: one more small change drafted (Month grid under Calendar view): %s" % (made.get("reason") or st))
                 res = page.evaluate("(a) => App.signDraft(a[0], a[1])", [made["id"], made["statement"]])
                 check(res.get("ok") is True, "6: the small change is confirmed through the page: %s" % json.dumps(res)[:120])
+            for h in helpers.values():
+                os.kill(h["proc"].pid, signal.SIGCONT)
+            say("note: both stand-in helpers released (SIGCONT)")
             def screen_rows(txt):   # each helper's row text, cut at the next helper's name
                 at = sorted((txt.find(n), n) for n in ("email-link-sign-up", "text-message-sign-up") if txt.find(n) >= 0)
                 return {n: txt[i:(at[k + 1][0] if k + 1 < len(at) else len(txt))] for k, (i, n) in enumerate(at)}
