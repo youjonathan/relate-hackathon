@@ -117,8 +117,9 @@ TEAM_KINDS = {
     "Card": ["at", "question"],
     "Judgment": ["at", "answer", "words"],
     "Overturn": ["at", "words"],
-    "TalkTurn": ["at", "by", "asked", "answered", "answer", "rests_on", "drafted", "version"],
+    "TalkTurn": ["at", "by", "asked", "answered", "answer", "rests_on", "drafted", "version", "kind"],
     "Handout": ["at", "laptop", "by", "why"],
+    "Message": ["at", "by", "words"],
     "Question": ["title", "at"],
     "Option": ["title", "at"],
     "Pick": ["at", "rested"],
@@ -126,7 +127,8 @@ TEAM_KINDS = {
 
 TEAM_LINKS = {
     "OF": {("Version", "Idea"), ("Heard", "Version"), ("SaidBack", "Version"), ("Demo", "Idea"),
-           ("Run", "DemoStep")},
+           ("Run", "DemoStep"),
+           ("Heard", "Message"), ("SaidBack", "Message")},
     "REPLACES": {("Version", "Version"), ("Demo", "Demo"), ("ResearchNote", "ResearchNote"),
                  ("Handout", "Handout")},
     "PART_OF": {("Choice", "Version"), ("Choice", "Choice")},
@@ -171,6 +173,10 @@ TEAM_LINKS = {
     "RESTS_ON": {("TalkTurn", t) for t in ("Version", "Choice", "Agent", "Work", "ScoringLine", "RequiredItem",
                                            "TalkTurn")},
     "HANDS": {("Handout", "Choice")},
+    "SENT_TO": {("Message", "Agent")},
+    "ASKED_IN": {("Message", "TalkTurn")},
+    "FOR": {("TalkTurn", "Person")},
+    "MENTIONS": {("TalkTurn", "Choice")},
     "ASKS": {("Version", "Question")},
     "ASKED_UNDER": {("Question", "Choice")},
     "OPTION_OF": {("Option", "Question")},
@@ -192,7 +198,7 @@ def test_team_content():
         "File": "path", "Person": "name"
     }
     assert {k: {tuple(p) for p in v} for k, v in data["links"].items()} == TEAM_LINKS
-    assert len(data["kinds"]) == 30 and len(data["links"]) == 52
+    assert len(data["kinds"]) == 31 and len(data["links"]) == 56
 
 
 TEAM_SIGNED_KINDS = {"Idea", "Version", "Person", "Demo", "DemoStep", "Run", "Event", "ScoringLine",

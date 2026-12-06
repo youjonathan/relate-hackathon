@@ -260,7 +260,7 @@ def older_kinds(tmp_path) -> Path:
     assert 'REPLACES  = [["Version", "Version"]]' in text
     for old, new in (
             ('''OF        = [["Version", "Idea"], ["Heard", "Version"], ["SaidBack", "Version"], ["Demo", "Idea"],
-             ["Run", "DemoStep"]]''', 'OF        = [["Version", "Idea"], ["Heard", "Version"], ["SaidBack", "Version"]]'),
+             ["Run", "DemoStep"], ["Heard", "Message"], ["SaidBack", "Message"]]''', 'OF        = [["Version", "Idea"], ["Heard", "Version"], ["SaidBack", "Version"]]'),
             ('STEP_OF   = [["DemoStep", "Demo"]]\nSHOWS     = [["DemoStep", "Choice"]]\n', ''),
             ('SIGNED_BY = [["Version", "Person"], ["Demo", "Person"], ["Run", "Person"]]',
              'SIGNED_BY = [["Version", "Person"]]'),

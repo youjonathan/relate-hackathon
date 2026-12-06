@@ -1,29 +1,29 @@
 {
   "format_version": 5,
-  "next_node_id": 385,
-  "next_rel_id": 786,
-  "checkpoint_lsn": 251,
-  "commit_ts": 251,
+  "next_node_id": 390,
+  "next_rel_id": 790,
+  "checkpoint_lsn": 252,
+  "commit_ts": 252,
   "node_parts": [
     {
-      "path": "nodes/0-262144-c72b07e42882bd4a03a6d39cc0c57a46.parquet",
+      "path": "nodes/0-262144-097121d7eff2bce89a700b73102de35b.parquet",
       "id_lo": 0,
       "id_hi": 262144,
-      "rows": 385,
-      "bytes": 25593
+      "rows": 390,
+      "bytes": 25707
     }
   ],
   "rel_parts": [
     {
-      "path": "relationships/0-262144-41b882e979689eaed70409e0d74fe74a.parquet",
+      "path": "relationships/0-262144-aeb61bdf99f7f5336a53d267a2583236.parquet",
       "id_lo": 0,
       "id_hi": 262144,
-      "rows": 786,
-      "bytes": 10275
+      "rows": 790,
+      "bytes": 10304
     }
   ],
-  "bytes_per_node": 66.47532467532467,
-  "bytes_per_rel": 13.072519083969466,
+  "bytes_per_node": 65.91538461538461,
+  "bytes_per_rel": 13.043037974683545,
   "codec": "parquet",
   "indexes": [
     {
@@ -124,6 +124,11 @@
     {
       "name": "item_id_Mark",
       "label": "Mark",
+      "property": "id"
+    },
+    {
+      "name": "item_id_Message",
+      "label": "Message",
       "property": "id"
     },
     {
@@ -454,6 +459,17 @@
         ],
         "with_properties": []
       },
+      "item_id_Message": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Message"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
       "item_id_Option": {
         "kind": "Range",
         "relationship": false,
@@ -674,6 +690,7 @@
       "item_id_Kind": {},
       "item_id_LineKinds": {},
       "item_id_Mark": {},
+      "item_id_Message": {},
       "item_id_Option": {},
       "item_id_Overturn": {},
       "item_id_Person": {},
