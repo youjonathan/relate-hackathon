@@ -906,6 +906,28 @@ def test_stop_does_not_signal_a_group_it_said_it_left_alone(kitchen, tmp_path, c
             proc.wait()
 
 
+def test_stop_on_a_dead_run_ends_a_helper_at_the_runs_last_sign_of_life_not_now(kitchen, capsys):
+    done = kitchen.cli(*kitchen.argv("--foreground", parts=(CHOICE_MATCH,)))
+    assert done.returncode == 0, done.stdout + done.stderr
+    gone = subprocess.Popen([sys.executable, "-c", "pass"])
+    gone.wait()
+    run = kitchen.run()
+    nine_ago = datetime.now(timezone.utc) - timedelta(hours=9)
+    stamp = nine_ago.strftime("%Y-%m-%dT%H:%M:%SZ")
+    (record,) = kitchen.records()
+    data = kitchen.data()
+    data["stopped_at"], data["stop_reason"], data["runner_pid"] = None, None, None
+    runner.write_json(run.run_json, data)
+    started = (nine_ago - timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    runner.write_json(run.helper(1).record, dict(record, pid=gone.pid, end_reason=None, ended_at=None, started_at=started))
+    run.heartbeat.write_text(json.dumps({"at": stamp, "mono": 1, "boot": None}) + "\n")
+    run.helper(1).stream.write_text(f"{stamp}\t{{}}\n")
+    runner._stop_orphans(run, runner.find_kit(kitchen.repo, kitchen.home))
+    (after,) = kitchen.records()
+    assert after["end_reason"] == "stopped" and after["ended_at"] == stamp
+    assert (layout.parse_utc(after["ended_at"]) - layout.parse_utc(after["started_at"])).total_seconds() == 3600
+
+
 def test_the_start_line_says_the_test_command_runs_offline_only_when_there_is_one(kitchen):
     until = (datetime.now() + timedelta(minutes=2)).isoformat(timespec="seconds")
     with_test = kitchen.cli(*kitchen.argv("--foreground", parts=(CHOICE_MATCH,), until=until))
