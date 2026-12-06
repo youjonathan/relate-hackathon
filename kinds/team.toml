@@ -183,6 +183,12 @@ fields = ["at", "answer", "words"]
 [kinds.Overturn]
 fields = ["at", "words"]
 
+# a library or package the project's work added, written `<manager>:<name>` (`pypi:sqlalchemy`,
+# `npm:pg`); one item per name. A helper's record: no person's signed change writes it
+[kinds.Dependency]
+fields = ["name"]
+named_by = "name"
+
 [links]
 OF        = [["Version", "Idea"], ["Heard", "Version"], ["SaidBack", "Version"], ["Demo", "Idea"],
              ["Run", "DemoStep"]]
@@ -236,6 +242,10 @@ WEIGHED       = [["Judgment", "ResearchNote"]]
 ANSWERS       = [["Judgment", "Card"], ["AskAnswer", "Ask"]]
 ASKED         = [["Agent", "Ask"]]
 OVERTURNS     = [["Overturn", "Decided"], ["Overturn", "SaidBack"]]
+# a piece of work added a library (`ADDED`) or made a file (`CREATED`; the File item and its CHANGED
+# link are made as for any changed file), so another helper can hear that it exists
+ADDED         = [["Work", "Dependency"]]
+CREATED       = [["Work", "File"]]
 
 # what only a person's signed change of mind may write: no permission slip can grant these (the
 # demo's kinds and links are written only by a person's signed demo steps and demo run, the

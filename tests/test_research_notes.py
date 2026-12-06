@@ -91,13 +91,13 @@ def test_the_newer_team_file_only_adds_to_the_one_before_research_notes():
     assert kindsupgrade.problems(old, new) == []
     assert kindsupgrade.problems(new, old) != []
     later = {"LineKinds", "Check", "Card", "Judgment", "Overturn", "Session", "Ended", "Decided",
-             "Rights", "RightsLine", "RightsClass", "Ask", "AskAnswer"}  # the rights' kinds, the judgment's kinds (docs/judgment.md) and the sessions' and decided ones come after
+             "Rights", "RightsLine", "RightsClass", "Ask", "AskAnswer", "Dependency"}  # the rights' kinds, the judgment's kinds (docs/judgment.md) and the sessions' and decided ones come after
     assert set(new.fields) - set(old.fields) - later == {"ResearchNote", "ResearchRun", "ResearchReport"}
     assert new.fields["ResearchNote"] == {"title", "summary", "address", "sha256", "read", "at"}
     for kind in old.fields:  # nothing on an existing kind changes
         assert new.fields[kind] == old.fields[kind]
     assert set(new.links) - set(old.links) - {"TAGS", "CHECKS", "CHECKED_IN", "ASKS_ABOUT", "CARD_IN", "JUDGES",
-                                              "WEIGHED", "ANSWERS", "OVERTURNS", "REGISTERED", "ENDED", "DECIDED", "ABOUT", "ASKED"} == {"NOTED", "SUPPORTS", "CONTRADICTS", "CONCERNS", "BASED_ON", "RUN_OF",
+                                              "WEIGHED", "ANSWERS", "OVERTURNS", "REGISTERED", "ENDED", "DECIDED", "ABOUT", "ASKED", "ADDED", "CREATED"} == {"NOTED", "SUPPORTS", "CONTRADICTS", "CONCERNS", "BASED_ON", "RUN_OF",
                                                "STARTED_BY", "FOUND_IN", "REPORTS_ON"}
     assert new.links["REPLACES"] - old.links["REPLACES"] == {("ResearchNote", "ResearchNote")}
     assert new.links["NOTED"] == {("Agent", "ResearchNote"), ("Person", "ResearchNote")}
@@ -360,7 +360,8 @@ def test_an_older_copy_refuses_based_on_in_one_plain_line_and_takes_it_after_the
         assert out.outcome == "invalid" and line in out.reason, out
         assert len(log_entries(root)) == 1
         up = gk.upgrade_kinds(TEAM_FILE.read_bytes(), owner)
-        assert up.outcome == "accepted" and "The newer kinds are in force" in up.reason   # the reason is cut at a fixed length, so which kinds it names depends on how many are new, up
+        assert up.outcome == "accepted" and up.reason.startswith("The newer kinds are in force"), up
+        assert "ResearchNote" in gk.copy.kinds.fields  # the reason is cut at REASON_MAX, so read the kinds themselves
     # the helper's slip with the note lines can be installed once the upgrade is in force
     helper, helper_pub = keys.generate_keypair()
     hs = helper_slip_text(L, "laptop", helper_pub, hooks.SLIP_LINES + research.SLIP_LINES, 1)

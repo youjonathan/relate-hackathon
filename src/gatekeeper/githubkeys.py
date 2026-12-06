@@ -17,6 +17,7 @@ import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 
+from . import tls
 from .sshkeys import (SIG_BYTES, SIGNED_PREFIX, SshKeyError, is_login, key_fingerprint,  # noqa: F401
                       normal_fingerprint, parse_openssh_ed25519, signature_problem,
                       signed_bytes)
@@ -84,7 +85,7 @@ def _get(url: str, token: str | None) -> tuple[object, str | None]:
                "X-GitHub-Api-Version": "2022-11-28"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
-    opener = urllib.request.build_opener(_NoRedirect)
+    opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=tls.context()), _NoRedirect)
     try:
         with opener.open(urllib.request.Request(url, headers=headers), timeout=TIMEOUT) as r:
             body = r.read(5_000_000)

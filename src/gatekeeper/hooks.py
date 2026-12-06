@@ -90,7 +90,7 @@ WAKE_START_GRACE = 20.0  # seconds a waiter armed at `SessionStart` leaves the s
 
 
 # the slip lines the laptop's helper needs for everything the hooks record; `hooks.SLIP_LINES` is
-# these followed by `research.SLIP_LINES` (worked out on first use: `research` imports this module)
+# these followed by `research.SLIP_LINES` and `alreadybuilt.SLIP_LINES` (worked out on first use: `research` imports this module)
 _HOOK_SLIP_LINES = (
     "add Agent (name, tool)", "add Work (title)", "add File (path)", "add Heard (at)",
     "link Agent TOOK Work", "link Work SERVES Choice", "link Work CHANGED File",
@@ -104,8 +104,8 @@ _HOOK_SLIP_LINES = (
 
 def __getattr__(name):
     if name == "SLIP_LINES":
-        from . import research
-        lines = globals()["SLIP_LINES"] = _HOOK_SLIP_LINES + research.SLIP_LINES
+        from . import alreadybuilt, research
+        lines = globals()["SLIP_LINES"] = _HOOK_SLIP_LINES + research.SLIP_LINES + alreadybuilt.SLIP_LINES
         return lines
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
@@ -1267,6 +1267,10 @@ class Run:
         self.told_now = (told, told_o)
         if told_o:  # told once, kept in the session's state only: no graph record is written for it
             self.st.agent(self.key)["told_overturns"].extend(i for o in told_o for i in [o["id"], *o["superseded"]])
+        from . import alreadybuilt  # what the team's other helpers set up: the last block
+        built = alreadybuilt.hear(self, view, used, CODEX_CONTEXT_MAX if self.codex else CONTEXT_MAX, stop_mode_stopped)
+        if built:
+            parts.append(built)
         text = "\n\n".join(parts) if parts else None
         if told and not self.gate.down:
             try:  # the text is built first, so a Heard record that is lost never loses it
@@ -2651,6 +2655,8 @@ def handle(run: Run) -> dict | None:
             run.shell_start = run.take_shell_start()
         with contextlib.suppress(Abandon):
             run.record_files()
+            from . import alreadybuilt  # files made and libraries added (the `built` switch)
+            alreadybuilt.record(run)
     text = run.hear(intro=(ev == "SessionStart"))
     with contextlib.suppress(Abandon):
         news = rights_news(run, ev in ("SessionStart", "UserPromptSubmit"))

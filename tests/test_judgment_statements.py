@@ -162,14 +162,14 @@ def test_the_newer_team_file_only_adds_to_the_one_before_the_judgment():
     assert kindsupgrade.problems(old, new) == []
     assert kindsupgrade.problems(new, old) != []
     assert set(new.fields) - set(old.fields) == {"LineKinds", "Check", "Card", "Judgment", "Overturn", "Session", "Ended",
-                                                       "Decided", "Rights", "RightsLine", "RightsClass", "Ask", "AskAnswer"}   # and the sessions', decided and rights' ones, added beside
+                                                       "Decided", "Rights", "RightsLine", "RightsClass", "Ask", "AskAnswer", "Dependency"}   # and the sessions', decided and rights' ones, added beside
     assert new.fields["Check"] == {"at", "found", "proof", "given"}
     assert new.fields["Card"] == {"at", "question"}
     assert new.fields["Judgment"] == {"at", "answer", "words"}
     for kind in old.fields:  # nothing on an existing kind changes
         assert new.fields[kind] == old.fields[kind]
     assert set(new.links) - set(old.links) == {"TAGS", "CHECKS", "CHECKED_IN", "ASKS_ABOUT", "CARD_IN",
-                                               "JUDGES", "WEIGHED", "ANSWERS", "OVERTURNS", "REGISTERED", "ENDED", "DECIDED", "ABOUT", "ASKED"}
+                                               "JUDGES", "WEIGHED", "ANSWERS", "OVERTURNS", "REGISTERED", "ENDED", "DECIDED", "ABOUT", "ASKED", "ADDED", "CREATED"}
     assert new.links["SUPERSEDES"] - old.links["SUPERSEDES"] == {("Judgment", "Judgment"), ("Rights", "Rights"), ("AskAnswer", "AskAnswer")}
     assert new.links["RECORDED_BY"] - old.links["RECORDED_BY"] == {("Judgment", "Person"), ("Overturn", "Person"), ("Rights", "Person"), ("AskAnswer", "Person")}
     assert new.signed_kinds - old.signed_kinds == {"LineKinds", "Judgment", "Overturn", "Rights", "RightsLine", "RightsClass", "AskAnswer"}

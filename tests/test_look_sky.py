@@ -32,15 +32,15 @@ def test_no_rule_names_inter_or_linears_weights():
         assert not re.search(r"(font-weight:\s*|font:\s*)(510|590)\b", text), f.name + " still has a 510 or 590 weight"
 
 
-def test_both_faces_sit_behind_two_variables_and_the_page_loads_the_font_and_the_sky():
+def test_the_faces_sit_behind_variables_and_the_page_loads_its_own_fonts_and_the_sky():
     look = (APP / "look.css").read_text(encoding="utf-8")
-    assert re.search(r"--font-heading:\s*\"Atkinson Hyperlegible Next\"", look)
+    assert re.search(r"--font-heading:\s*\"Fraunces\"", look)
     assert re.search(r"--font-text:\s*\"Atkinson Hyperlegible Next\"", look)
     for f in APP.glob("*.css"):
         if f.name != "look.css":
             assert "Atkinson" not in f.read_text(encoding="utf-8"), f.name + " names the face itself"
     index = (APP / "index.html").read_text(encoding="utf-8")
-    assert "family=Atkinson+Hyperlegible+Next" in index
+    assert "fonts.googleapis.com" not in index and "Atkinson" in look and "fonts/atkinson-hyperlegible-next/" in look
     assert index.index("/app/bloom.js") < index.index("/app/sky.js") < index.index("/app/app.js")
     assert "/app/sky.css" in index
 
