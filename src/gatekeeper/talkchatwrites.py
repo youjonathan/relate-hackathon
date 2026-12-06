@@ -142,7 +142,7 @@ class TalkChatWrites:
                 raise WriteError(422, "that message has no words to edit")
             state = inp.state
             said = self._do(mid, bid, text, found, conv, inp, helpers, held, nstate, state)
-            self._keep(mid, btn["label"], conv, found, state, said)
+            self._keep(mid, btn["label"], conv, found, state, said, feed[conv]["messages"], bid)
             self._step_to_next(mid, bid, state)
         return 200, self._answer(self._feed()[0])
 
@@ -297,9 +297,21 @@ class TalkChatWrites:
 
     # ---- keeping the tap ------------------------------------------------------------------------------
 
-    def _keep(self, mid: str, label: str, conv: str, found: dict, state: dict, said) -> None:
+    @staticmethod
+    def _answered(mid: str, found: dict, messages: list) -> list:
+        """What the program built that the tap answers (the question with the line that went before it, or the "Next:"
+        step), kept as it was read, so the conversation still holds it when the item is gone. Turn-made messages
+        are kept by their own turns."""
+        if not mid.startswith(("take:", "next:")) or not mid.endswith((":q", ":step")):
+            return []
+        ids = (mid[:-len(":q")] + ":happened", mid) if mid.endswith(":q") else (mid,)
+        return [m for i in ids for m in messages if m["id"] == i]
+
+    def _keep(self, mid: str, label: str, conv: str, found: dict, state: dict, said, messages: list = (), bid: str = "") -> None:
         """The tap is the person's own message (a `reply` turn, for everyone in Team and for the person alone in
-        You); the agent's own line, when there is one, stays here with its button."""
+        You); the agent's own line, when there is one, stays here with its button. The state keeps with the tap
+        what it answered (`before`, oldest first) and what it caused (`after`: the hand-off's id, the agent's line),
+        so the conversation reads in the order it happened."""
         at = _now()
         name = client.copy_name(self.root)
         rid = talkrecords.turn_id(name) if name else f"talkturn-local-{at.replace(':', '')}"
@@ -311,7 +323,14 @@ class TalkChatWrites:
                                     self.person, kind="reply", for_people=[] if conv == "team" else [self.person])
         except Exception:
             pass   # kept here only: the person's own message still shows
-        state["replies"] = [*state["replies"], {"id": rid, "conv": conv, "at": at, "text": label}][-talkchat.LOCAL_KEPT:]
+        before = [{k: m[k] for k in ("id", "text", "note", "to")} for m in self._answered(mid, found, messages)]
+        after = []
+        if mid.startswith("take:") and mid.endswith(":q") and bid.startswith("helper:"):
+            after.append("handed:" + mid[5:-2])
+        if said:
+            after.append("said:" + said["draft"])
+        state["replies"] = [*state["replies"], {"id": rid, "conv": conv, "at": at, "text": label, "before": before,
+                                                "after": after}][-talkchat.LOCAL_KEPT:]
         if said:
             state["said"] = [*state["said"], {"id": "said:" + said["draft"], "conv": conv, "at": at, "text": said["text"],
                                               "note": said["note"], "buttons": said["buttons"]}][-talkchat.LOCAL_KEPT:]

@@ -544,10 +544,72 @@ def test_later_on_the_next_step_hides_the_item_for_that_person_as_not_yet_does(f
     body = reply(fullpage, q["id"], "helper:agent-priya-claude1")[1]
     status, body = reply(fullpage, "take:choice-maya-groundwork:step", "later")
     assert status == 200, body
-    assert not any(m["id"].startswith("take:choice-maya-groundwork") for m in body["team"]["messages"])
+    assert not any(m["id"].startswith("take:choice-maya-groundwork") and not m.get("answered") for m in body["team"]["messages"])
     state = talkchat.read_state(fullpage.copy, "maya")
     assert "take:choice-maya-groundwork" in state["held"]
     assert reply(fullpage, "take:choice-maya-groundwork:step", "nope")[0] in (404, 409)
+
+
+# ---- the order of the turns -----------------------------------------------------------------------------------------
+
+def _hand_stub(monkeypatch):
+    held = {}
+    monkeypatch.setattr("gatekeeper.talkchatwrites.handout.record", lambda root, part, laptop, why, **k: held.update(
+        {part: {"handout": "handout-maya-0123456789abcdef", "laptop": laptop, "by": "maya", "why": why, "at": "2026-11-28T12:00:00Z",
+                "brief": k.get("brief") or ""}}) or "handout-maya-0123456789abcdef")
+    monkeypatch.setattr(handout, "current", lambda data: held)
+
+
+def _shape(body, conv="team"):
+    """Each message as (who, first words, whether it has live buttons), in the order shown."""
+    return [(m["from"], m["text"][:12], bool(m["buttons"])) for m in body[conv]["messages"]]
+
+
+def test_a_pick_reads_question_tap_hand_off_next_in_the_order_it_happened(fullpage, monkeypatch):
+    _hand_stub(monkeypatch)
+    q = by_id(feed(fullpage), "team", ":q")
+    status, body = reply(fullpage, q["id"], "helper:agent-priya-claude1")
+    assert status == 200, body
+    assert _shape(body) == [("agent", "Texts answer", False), ("agent", "priya-claude", False), ("me", "priya-claude", False),
+                            ("agent", "Handed Texts", True), ("agent", "Next: Ground", True)]
+    msgs = body["team"]["messages"]
+    assert msgs[1]["text"].endswith("Who takes Texts?") and msgs[1]["answered"] is True
+    assert msgs[3]["edit"] and msgs[3]["note"].startswith("Brief for the helper")      # the brief note and "Edit the brief"
+    assert [b["label"] for b in msgs[4]["buttons"]] == ["Go on", "Later"]
+    assert body["team"]["unread"] == 2                                                  # the hand-off and the next step; the kept question is not unread again
+
+
+def test_a_pick_then_go_on_keeps_the_next_turn_and_the_new_question_comes_last(fullpage, monkeypatch):
+    _hand_stub(monkeypatch)
+    body = reply(fullpage, by_id(feed(fullpage), "team", ":q")["id"], "helper:agent-priya-claude1")[1]
+    status, body = reply(fullpage, by_id(body, "team", ":step")["id"], "go")
+    assert status == 200, body
+    assert _shape(body) == [("agent", "Texts answer", False), ("agent", "priya-claude", False), ("me", "priya-claude", False),
+                            ("agent", "Handed Texts", True), ("agent", "Next: Ground", False), ("me", "Go on", False),
+                            ("agent", "Groundwork a", False), ("agent", "theo-codex-1", True)]
+    msgs = body["team"]["messages"]
+    assert msgs[4]["text"].endswith("After that, 5 more things wait for the team.")
+    assert [b["label"] for b in msgs[-1]["buttons"]] == ["theo-codex-1", "Not yet"] and msgs[-1]["id"].endswith(":q")
+    # asking again changes nothing: the same order, the same live buttons
+    assert _shape(feed(fullpage)) == _shape(body)
+
+
+def test_a_pick_then_later_keeps_the_next_turn_and_the_question_after_it_does_not_show(fullpage, monkeypatch):
+    _hand_stub(monkeypatch)
+    body = reply(fullpage, by_id(feed(fullpage), "team", ":q")["id"], "helper:agent-priya-claude1")[1]
+    status, body = reply(fullpage, by_id(body, "team", ":step")["id"], "later")
+    assert status == 200, body
+    shape = _shape(body)
+    assert shape[:6] == [("agent", "Texts answer", False), ("agent", "priya-claude", False), ("me", "priya-claude", False),
+                         ("agent", "Handed Texts", True), ("agent", "Next: Ground", False), ("me", "Later", False)]
+    assert not any(m["id"].startswith("take:choice-maya-groundwork:q") for m in body["team"]["messages"])
+
+
+def test_not_yet_keeps_the_question_above_the_tap_and_the_next_step_after_it(fullpage):
+    body = reply(fullpage, by_id(feed(fullpage), "team", ":q")["id"], "notyet")[1]
+    shape = _shape(body)
+    assert shape[:3] == [("agent", "Texts answer", False), ("agent", "priya-claude", False), ("me", "Not yet", False)]
+    assert shape[3][1].startswith("Next: ") and shape[3][2] is True
 
 
 def test_the_next_step_words_follow_the_record_when_no_helper_is_free_or_nothing_more_waits():

@@ -200,6 +200,21 @@
    "id": "work-theo-shiftmatching",
    "kind": "Work",
    "name": "Shift tables"
+  },
+  {
+   "id": "file-fcdeb5848809a1b1",
+   "kind": "File",
+   "name": "filters.py"
+  },
+  {
+   "id": "work-priya-dashboardfilters",
+   "kind": "Work",
+   "name": "Dashboard filters"
+  },
+  {
+   "id": "work-theo-googlesigninbutton",
+   "kind": "Work",
+   "name": "Google sign-in button"
   }
  ],
  "links": [
@@ -502,6 +517,36 @@
    "from": "work-theo-shiftmatching",
    "link": "SERVES",
    "to": "choice-maya-shiftmatching"
+  },
+  {
+   "from": "agent-priya-claude2",
+   "link": "TOOK",
+   "to": "work-priya-dashboardfilters"
+  },
+  {
+   "from": "agent-theo-codex1",
+   "link": "TOOK",
+   "to": "work-theo-googlesigninbutton"
+  },
+  {
+   "from": "work-priya-dashboardfilters",
+   "link": "CHANGED",
+   "to": "file-fcdeb5848809a1b1"
+  },
+  {
+   "from": "work-priya-dashboardfilters",
+   "link": "SERVES",
+   "to": "choice-maya-dashboard"
+  },
+  {
+   "from": "work-theo-googlesigninbutton",
+   "link": "CHANGED",
+   "to": "file-37495be56cbb8b19"
+  },
+  {
+   "from": "work-theo-googlesigninbutton",
+   "link": "SERVES",
+   "to": "choice-maya-googlesignin"
   }
  ],
  "parts": {

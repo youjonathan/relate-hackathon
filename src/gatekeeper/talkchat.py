@@ -589,10 +589,33 @@ def build(inp: Inputs) -> dict:
         if r.get("id") and r["id"] not in have:
             turns.append({"id": r["id"], "at": r.get("at") or "", "by": person, "asked": r.get("text") or "", "kind": "reply",
                           "for": [] if r.get("conv") == "team" else [person], "status": "ready"})
-    turns.sort(key=lambda t: (t.get("at") or "", t["id"]))
+    # what this person tapped keeps, with the tap, what it answered (`before`) and what it caused (`after`), so the
+    # conversation reads in the order it happened: the question, the tap, its result, the next step, the next tap
+    kept = {r["id"]: (n, r) for n, r in enumerate(inp.state["replies"]) if r.get("id")}
+    turns.sort(key=lambda t: (t.get("at") or "", kept.get(t["id"], (-1,))[0], t["id"]))
+    said = {s["id"]: s for s in inp.state["said"] if s.get("conv") in CONVERSATIONS and s.get("id")}
+    handed = {}
+    for m in handed_messages(inp.handed):
+        mine, brief = m.pop("_by") == person, m.pop("_brief")
+        if mine:
+            m["buttons"] = [button("brief", UPDATE_BRIEF)]
+            # the brief shows once, as the grey note; the box opens only from the small button
+            m["edit"] = {"label": BRIEF_LABEL, "text": brief, "max": BRIEF_MAX, "opener": EDIT_BRIEF}
+        handed[m["id"]] = m
+    placed = set()
+
+    def said_msg(s):
+        return msg(s["id"], "agent", s.get("text") or "", s.get("at") or "", note=s.get("note") or "",
+                   buttons=[button(b["id"], b["label"], "open", b["href"]) for b in s.get("buttons") or []])
+
     for t in turns:
         conv = conversation_of(t.get("for") or [], person)
         if conv is not None:
+            r = kept.get(t["id"], (0, {}))[1]
+            for b in r.get("before") or []:
+                convs[conv].append(msg(b["id"] + "~" + t["id"], "agent", b.get("text") or "", t.get("at") or "", to=b.get("to") or "",
+                                       note=b.get("note") or ""))
+                convs[conv][-1]["answered"] = True
             made = turn_messages(t, person)
             for m in made:
                 m["to"] = m["to"] or (to_label(t.get("for") or []) if conv == "team" else "")
@@ -600,17 +623,19 @@ def build(inp: Inputs) -> dict:
                     m["buttons"] = []
                     _join_note(m, ASKED + "“" + m["text"] + "”.")
             convs[conv] += made
-    for s in inp.state["said"]:
-        if s.get("conv") in CONVERSATIONS and s.get("id"):
-            convs[s["conv"]].append(msg(s["id"], "agent", s.get("text") or "", s.get("at") or "", note=s.get("note") or "",
-                                        buttons=[button(b["id"], b["label"], "open", b["href"]) for b in s.get("buttons") or []]))
-    for m in handed_messages(inp.handed):
-        mine, brief = m.pop("_by") == person, m.pop("_brief")
-        if mine:
-            m["buttons"] = [button("brief", UPDATE_BRIEF)]
-            # the brief shows once, as the grey note; the box opens only from the small button
-            m["edit"] = {"label": BRIEF_LABEL, "text": brief, "max": BRIEF_MAX, "opener": EDIT_BRIEF}
-        convs["team"].append(m)
+            for a in r.get("after") or []:   # what the tap caused, right after it
+                if a in handed and conv == "team" and a not in placed:
+                    convs[conv].append(handed[a])
+                    placed.add(a)
+                elif a in said and said[a]["conv"] == conv and a not in placed:
+                    convs[conv].append(said_msg(said[a]))
+                    placed.add(a)
+    for s in said.values():
+        if s["id"] not in placed:
+            convs[s["conv"]].append(said_msg(s))
+    for i, m in handed.items():
+        if i not in placed:
+            convs["team"].append(m)
     convs["you"] += news_messages(inp.news, inp.state["later"])
     item = the_item(inp)
     if item is not None:
@@ -629,7 +654,8 @@ def build(inp: Inputs) -> dict:
     names = [who(n) for n in inp.people]
     for c in CONVERSATIONS:
         read = set(inp.state["read"][c])
-        unread = sum(1 for m in convs[c] if m["from"] in ("agent", "person") and m["status"] != "waiting" and m["id"] not in read)
+        unread = sum(1 for m in convs[c] if m["from"] in ("agent", "person") and m["status"] != "waiting" and m["id"] not in read
+                     and not m.get("answered"))   # a kept question was read when it was asked
         out[c] = {"who": (join_names(names) + (" sees this" if len(names) == 1 else " see this")) if c == "team" and names
                   else EVERYONE_SEES if c == "team" else ONLY_YOU,
                   "unread": unread, "messages": convs[c]}

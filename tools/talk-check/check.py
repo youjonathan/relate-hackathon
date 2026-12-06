@@ -195,7 +195,7 @@ def run(args):
             check(len(nxt) == 1 and nxt[0].startswith("Next: Groundwork has no builder, and theo-codex-1 is still free. After that, ") and nxt[0].endswith(" for the team."),
                   "after: the agent says the Next step (%r)" % (nxt[:1],))
             check(q["buttons"] == ["Go on", "Later"], "after: the Next step has the reply pills Go on and Later (%s)" % q["buttons"])
-            check(not any("priya-claude" in b and b != tap for b in q["buttons"]) and not any("priya-claude" in b for b in q["bubbles"] if b != tap and b.startswith(("Next:", "priya-claude", "theo-codex"))),
+            check(not any("priya-claude" in b and b != tap for b in q["buttons"]) and not any("priya-claude" in b for b in q["bubbles"] if b.startswith("Next:") or "Who takes Groundwork" in b),
                   "after: priya-claude is not offered again for Groundwork")
             check(q["dots"] <= 1 and q["dotOn"] in ([], ["you"]), "after: at most one amber dot (%d on %s)" % (q["dots"], q["dotOn"]))
             shoot(page, out, "talk-after", "Product, after the tap")
@@ -208,6 +208,22 @@ def run(args):
             check(g["buttons"] == ["theo-codex-1", "Not yet"], "next: Go on shows the full question with theo-codex-1 and Not yet only (%s)" % g["buttons"])
             check("Go on" in g["mine"], "next: her 'Go on' shows as her own message (%s)" % g["mine"])
             check(g["edits"] == 0, "next: still no brief box before the tap")
+            seq = js(page, "() => [...document.querySelectorAll('.td .tc-b')].map(b => b.textContent.trim())")
+
+            def at(prefix, start=0):
+                return next((i for i in range(start, len(seq)) if seq[i].startswith(prefix) or seq[i].endswith(prefix)), -1)
+            i_q = at("Who takes Texts?")
+            i_tap = at(tap, i_q + 1)
+            i_handed = at("Handed", i_tap + 1)
+            i_next = at("Next:", i_handed + 1)
+            i_go = at("Go on", i_next + 1)
+            i_gq = at("Who takes Groundwork?", i_go + 1)
+            check(0 <= i_q < i_tap < i_handed < i_next < i_go < i_gq,
+                  "order: the Texts question, her tap, 'Handed', 'Next', 'Go on', the Groundwork question (at %s)" % [i_q, i_tap, i_handed, i_next, i_go, i_gq])
+            check(js(page, "() => { const rows = [...document.querySelectorAll('.td .tc-col')];"
+                           " const has = (re) => { const r = rows.find(x => re.test(x.textContent)); return r ? r.querySelectorAll('.tc-pill').length : -1; };"
+                           " return [has(/Who takes Texts/), has(/Next: Groundwork/)]; }") == [0, 0],
+                  "order: the answered Texts question and the 'Next' turn have no live buttons")
             shoot(page, out, "talk-next", "Product, after Go on")
 
             # 3. Maya's own chat
