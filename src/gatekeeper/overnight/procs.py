@@ -44,11 +44,11 @@ def alive(pid) -> bool:
 
 
 def command_of(pid) -> str:
-    """The process's command line (`ps -p PID -o command=`); empty when it is gone."""
+    """The process's command line (`ps -ww -p PID -o command=`: without `-ww` procps on Linux cuts a piped line at 80 characters); empty when it is gone."""
     if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
         return ""
     try:
-        return subprocess.run(["ps", "-p", str(pid), "-o", "command="], capture_output=True, text=True,
+        return subprocess.run(["ps", "-ww", "-p", str(pid), "-o", "command="], capture_output=True, text=True,
                               timeout=10).stdout.strip()
     except (OSError, subprocess.SubprocessError):
         return ""
