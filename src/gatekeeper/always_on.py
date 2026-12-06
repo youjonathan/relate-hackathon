@@ -424,13 +424,16 @@ class AlwaysOn:
         # session's records (a newer slip on disk that it has not read yet does not count)
         sessions = hooks.may_register_sessions(self.gk.copy.kinds, book)
         decided = hooks.may_decide(self.gk.copy.kinds, book)  # the same, for a helper's choices
+        kinds = self.gk.copy.kinds
+        overturns = hooks.kinds_allow_overturns(kinds)  # whether a person's overturn of a helper's line can be told
 
         def read(conn, last):
             if since is not None and since == last:
-                return {"ok": True, "last_change": last, "unchanged": True, "sessions": sessions, "decided": decided}
-            view = hooks.view_on(conn, agent, person, bool(request.get("all", False)), with_live)
+                return {"ok": True, "last_change": last, "unchanged": True, "sessions": sessions, "decided": decided,
+                        "overturns": overturns}
+            view = hooks.view_on(conn, agent, person, bool(request.get("all", False)), with_live, kinds)
             return {"ok": True, "last_change": last, "view": view, "say_back": say_back, "notes": notes,
-                    "sessions": sessions, "decided": decided}
+                    "sessions": sessions, "decided": decided, "overturns": overturns}
         return self._read(read)
 
     def _op_unheard(self, request) -> dict:

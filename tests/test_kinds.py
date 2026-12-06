@@ -69,7 +69,7 @@ def test_team_file_loads():
     assert team.signed_kinds == {"Idea", "Version", "Person", "Demo", "DemoStep", "Run", "Event",
                                  "ScoringLine", "RequiredItem", "Answers", "Mark", "LineKinds", "Judgment",
                                  "Overturn", "Rights", "RightsLine", "RightsClass", "AskAnswer"}
-    assert len(team.signed_links) == 42
+    assert len(team.signed_links) == 43
     assert dict(team.drafts) == {"Ask": "AskAnswer", "Card": "Judgment"}
 
 

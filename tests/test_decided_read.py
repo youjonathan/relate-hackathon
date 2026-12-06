@@ -136,8 +136,8 @@ def test_a_copy_whose_kinds_have_no_overturn_gives_null_everywhere(tmp_path, mon
     d = make_copy(tmp_path / "copy")
     text = (d / "kinds.toml").read_text()
     (d / "kinds.toml").write_text(text.replace("[kinds.Overturn]\nfields = [\"at\", \"words\"]\n", "").replace(
-        'OVERTURNS     = [["Overturn", "SaidBack"]]\n', "").replace(', ["Overturn", "Person"]', "").replace(
-        ', "Overturn"]', "]").replace('  ["RECORDED_BY", "Overturn", "Person"],\n  ["OVERTURNS", "Overturn", "SaidBack"],\n', ""))
+        'OVERTURNS     = [["Overturn", "SaidBack"], ["Overturn", "Decided"]]\n', "").replace(', ["Overturn", "Person"]', "").replace(
+        ', "Overturn"]', "]").replace('  ["RECORDED_BY", "Overturn", "Person"],\n  ["OVERTURNS", "Overturn", "SaidBack"],\n  ["OVERTURNS", "Overturn", "Decided"],\n', ""))
     add_said(d, "priya-claude-1", "version-2", "Reminders go out by text only.")
     with PageData(d) as pd:
         assert all(i["overturned"] is None for i in pd.decided()["decided"])

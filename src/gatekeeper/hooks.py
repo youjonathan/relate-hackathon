@@ -198,10 +198,34 @@ def decide_allowed(copy_dir) -> bool:
         return False
 
 
+OVERTURN_TARGETS = (("Decided", "DECIDED", "chose"), ("SaidBack", "SAID", "line"))  # a helper's line a person may overturn: kind, the link from its Agent, the field that holds the line
+
+
+def overturn_targets(kinds) -> list[tuple]:
+    """The helper's own lines this copy's kinds let a person overturn (`OVERTURN_TARGETS`): none unless
+    the kinds hold Overturn (with `at` and `words`) and its RECORDED_BY pair; each target needs its own
+    kind, the Agent's link to it and the OVERTURNS pair for it."""
+    if not ({"at", "words"} <= set(kinds.fields.get("Overturn", ()))
+            and ("Overturn", "Person") in kinds.links.get("RECORDED_BY", ())):
+        return []
+    return [t for t in OVERTURN_TARGETS
+            if t[0] in kinds.fields and ("Overturn", t[0]) in kinds.links.get("OVERTURNS", ())
+            and ("Agent", t[0]) in kinds.links.get(t[1], ())]
+
+
+def kinds_allow_overturns(kinds) -> bool:
+    """True when a helper's line can be overturned on a copy with these kinds: the helper can be told."""
+    return bool(overturn_targets(kinds))
+
+
 UNKNOWN_OP = "unknown op"  # what a running `up` that predates the read operations answers
 
 
-def restart_note(plain_opening: bool = False) -> None:
+def restart_note(plain_opening: bool = False, overturns: bool = False) -> None:
+    if overturns:
+        print("hooks: the running gatekeeper is older than this code; restart `up` so helpers hear when a person "
+              "overturns one of their lines", file=sys.stderr)
+        return
     if plain_opening:
         print("hooks: the running gatekeeper is older than this code; restart `up` so helpers hear which task "
               "a change touches", file=sys.stderr)
@@ -552,12 +576,15 @@ def fill_entry(entry: dict, res: dict, below: dict, agent_id: str) -> dict:
     return entry
 
 
-def view_on(conn, agent_id: str, person_id: str | None, all_versions: bool, with_live: bool = True) -> dict:
+def view_on(conn, agent_id: str, person_id: str | None, all_versions: bool, with_live: bool = True, kinds=None) -> dict:
     """What this Agent needs to know from the graph, on any connection that `sorting.run` takes:
     each current version (signer, time, sentence, whether the Agent heard it, the sorting's answer
     for it and why, what the version drops), the choices that are live (when `with_live`), and
     whether the Person exists. Only unheard versions are sorted unless `all_versions` (stop mode
-    needs every answer). The running `up` answers from this on its own store connection."""
+    needs every answer). With the copy's `kinds` that hold Overturn and its OVERTURNS pairs, also
+    `overturns`: each person's overturn of one of this Agent's own Decided or SaidBack lines (a list, empty
+    when there is none; no key at all otherwise). The running `up` answers from this on its own store
+    connection."""
     from . import sorting
     have = {r["id"] for r in sorting.run(conn, "MATCH (a:Agent {id: $id}) RETURN a.id AS id", {"id": agent_id})}
     person = bool(person_id) and bool(sorting.run(
@@ -575,7 +602,27 @@ def view_on(conn, agent_id: str, person_id: str | None, all_versions: bool, with
     view = {"agent_exists": agent_id in have, "person": person, "versions": versions}
     if with_live:
         view["live"] = [list(x) for x in sorted({(r["id"], r["title"]) for r in sorting.live_choices(conn)})]
+    targets = overturn_targets(kinds) if kinds is not None else []
+    if targets:
+        view["overturns"] = overturns_on(conn, agent_id, targets)
     return view
+
+
+def overturns_on(conn, agent_id: str, targets: list[tuple]) -> list[dict]:
+    """Each person's overturn of a line this Agent wrote itself, newest first: the overturn's id, kind of
+    line, line id, the line as the helper wrote it, the person's name, the record's UTC time and the
+    person's words. Read-only."""
+    from . import sorting
+    out = []
+    for kind, link, field in targets:
+        for r in sorting.run(
+                conn, f"MATCH (a:Agent {{id: $a}})-[:{link}]->(t:{kind})<-[:OVERTURNS]-(o:Overturn) "
+                      "OPTIONAL MATCH (o)-[:RECORDED_BY]->(p:Person) "
+                      f"RETURN o.id AS id, o.at AS at, o.words AS words, p.name AS who, t.id AS target, t.{field} AS line",
+                {"a": agent_id}):
+            out.append({"id": r["id"], "kind": kind, "target": r["target"], "line": r["line"], "who": r["who"],
+                        "at": r["at"], "words": r["words"]})
+    return sorted(out, key=lambda o: (o["at"] or "", o["id"]), reverse=True)
 
 
 def read_choice(copy_dir, choice_id: str) -> bool:
@@ -593,9 +640,13 @@ def read_view(copy_dir, agent_id: str, person_id: str | None, all_versions: bool
     """`view_on` through Relate's live read-only server (`pagedata.ReadOnlyConnection`): the way
     the hooks read before they asked `up`. Kept so a test can compare the two."""
     from .pagedata import ReadOnlyConnection
+    kinds = None
+    with contextlib.suppress(Exception):
+        from .copy import Copy
+        kinds = Copy.open(copy_dir).kinds  # the kinds in force: the overturns are read only where they are held
     conn = ReadOnlyConnection(Path(copy_dir) / "graph")
     try:
-        return view_on(conn, agent_id, person_id, all_versions)
+        return view_on(conn, agent_id, person_id, all_versions, kinds=kinds)
     finally:
         conn.close()
 
@@ -761,6 +812,19 @@ def version_facts(entry: dict, agent_name: str, copy_dir=None, session: str = "S
             at = -2 if copy_dir is not None else -1
             lines[at] = plain(lines[at], max(60, len(lines[at]) - over))
     return "\n".join(lines)
+
+
+def overturn_facts(o: dict, codex: bool = False) -> str:
+    """The facts of one overturn of this helper's own line: who overturned it and when (local time), the
+    helper's own line quoted and cut short as the facts quote names, and the person's words word for word
+    on their own marked line. Facts, never orders; nothing the helper wrote travels unquoted."""
+    signer = person_name(o["who"])
+    at = local_time(o["at"])
+    what = "a choice you logged" if o["kind"] == "Decided" else "a line you said back"
+    return "\n".join([
+        f"{signer} overturned {what}" + (f" at {at}." if at else "."),
+        f"What was overturned, your own line: {quoted(o['line'])}",
+        f"Words from {signer}, word for word: \"{sentence_text(o['words'])}\""])
 
 
 def deny_reason(entry: dict, shared_shown: int | None = None) -> str:
@@ -981,6 +1045,11 @@ class Run:
         view = answer.get("view")
         if not isinstance(view, dict):
             return None
+        if not isinstance(answer.get("overturns"), bool):  # an older `up`: it cannot tell what a person overturned
+            with contextlib.suppress(Exception):
+                from .copy import Copy
+                if kinds_allow_overturns(Copy.open(self.copy).kinds):
+                    restart_note(overturns=True)
         if any(e.get("answer") in ("warning", "carry on") and (not e.get("why") or any("serves" not in w for w in e["why"]))
                for e in view.get("versions", {}).values()):
             restart_note(plain_opening=True)  # an older `up` answers without the part names: the opening stays plain
@@ -1066,7 +1135,11 @@ class Run:
         self.link_person(view)
         if self.mode == "record":
             return None
-        entries = sorted(self.pending(view), key=lambda e: (e["at"] or "", e["id"]), reverse=True)  # newest first
+        told_ids = set(self.st.agent(self.key).setdefault("told_overturns", []))
+        overturns = [o for o in view.get("overturns") or [] if o["id"] not in told_ids]
+        # the unheard versions and the untold overturns together, newest first
+        entries = sorted([(e["at"] or "", e["id"], e) for e in self.pending(view)]
+                         + [(o["at"] or "", o["id"], o) for o in overturns], key=lambda x: x[:2], reverse=True)
         parts = [intro_text(self.copy, view["live"], self.st.data.get("work"),
                             self.session if self.codex else None, self.decides() if intro else False,
                             self.session)] if intro else []
@@ -1076,15 +1149,20 @@ class Run:
         if parts and not stop_mode_stopped and self.may_note(view):
             parts[0] = with_note_statement(parts[0], self.copy, self.session)
         used = len(parts[0]) if parts else 0
-        told = []
-        for e in entries:
-            tell_command = self.says_back(view) and not stop_mode_stopped
-            facts = version_facts(e, self.agent_name, self.copy if tell_command else None, self.session, self.codex)
-            if used + len(facts) + 2 > (CODEX_CONTEXT_MAX if self.codex else CONTEXT_MAX) and (told or parts):
+        told, told_o = [], []
+        for _, _, e in entries:
+            if "words" in e:  # an overturn of one of this helper's own lines
+                facts = overturn_facts(e, self.codex)
+            else:
+                tell_command = self.says_back(view) and not stop_mode_stopped
+                facts = version_facts(e, self.agent_name, self.copy if tell_command else None, self.session, self.codex)
+            if used + len(facts) + 2 > (CODEX_CONTEXT_MAX if self.codex else CONTEXT_MAX) and (told or told_o or parts):
                 break  # the rest follow at the next step
             parts.append(facts)
-            told.append(e)
+            (told_o if "words" in e else told).append(e)
             used += len(facts) + 2
+        if told_o:  # told once, kept in the session's state only: no graph record is written for it
+            self.st.agent(self.key)["told_overturns"].extend(o["id"] for o in told_o)
         text = "\n\n".join(parts) if parts else None
         if told and not self.gate.down:
             try:  # the text is built first, so a Heard record that is lost never loses it

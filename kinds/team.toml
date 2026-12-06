@@ -235,7 +235,7 @@ JUDGES        = [["Judgment", "ScoringLine"]]
 WEIGHED       = [["Judgment", "ResearchNote"]]
 ANSWERS       = [["Judgment", "Card"], ["AskAnswer", "Ask"]]
 ASKED         = [["Agent", "Ask"]]
-OVERTURNS     = [["Overturn", "SaidBack"]]
+OVERTURNS     = [["Overturn", "SaidBack"], ["Overturn", "Decided"]]
 
 # what only a person's signed change of mind may write: no permission slip can grant these (the
 # demo's kinds and links are written only by a person's signed demo steps and demo run, the
@@ -288,6 +288,7 @@ links = [
   ["ANSWERS", "AskAnswer", "Ask"],
   ["RECORDED_BY", "Overturn", "Person"],
   ["OVERTURNS", "Overturn", "SaidBack"],
+  ["OVERTURNS", "Overturn", "Decided"],
 ]
 
 # the draft kinds: for each, the person kind whose signed statement accepts it. A draft kind is not
