@@ -362,7 +362,7 @@ def _titles(parts) -> list[str]:
 
 def _who(agent_name, person) -> str:
     if person:
-        return f"{hooks.plain(person)}'s helper {hooks.quoted(agent_name)}"
+        return f"{hooks.person_name(person)}'s helper {hooks.quoted(agent_name)}"
     return f"the helper {hooks.quoted(agent_name)}"
 
 
