@@ -277,6 +277,15 @@
     return out;
   }
 
+  // PageData._listed: {Agent id: the name of the Person who listed it}; empty when the copy's kinds have no
+  // LISTED_BY link
+  function listedBy(ctx) {
+    var out = new Map();
+    if (!has(ctx.kinds.links, 'LISTED_BY')) return out;
+    rows(ctx, 'LISTED').forEach(function (r) { out.set(r.agent, r.by); });
+    return out;
+  }
+
   // ---- the first line a helper hears: hooks.py and PageData._openings ----
 
   var NAME_MAX = 40;   // hooks.NAME_MAX
@@ -694,11 +703,12 @@
       S.heard(ctx, v).forEach(function (r) { m.set(r.agent, r); });
       heard.set(v, m);
     });
-    var said = saidBack(ctx), over = overturned(ctx);
+    var said = saidBack(ctx), over = overturned(ctx), listed = listedBy(ctx);
     var out = agents.map(function (a) {
       return {
         id: a.id, name: a.name, tool: a.tool, person: a.person,
         laptop: lap.has(a.id) ? lap.get(a.id) : null,
+        listed_by: listed.has(a.id) ? listed.get(a.id) : null,
         works: works.has(a.id) ? Array.from(works.get(a.id).values()) : [],
         heard: current.map(function (v) {
           var h = heard.get(v).get(a.id), s = saidOf(said, a.id, v);

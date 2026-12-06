@@ -1202,6 +1202,8 @@ class Gatekeeper:
                 noun, with_article = "judgment", "a judgment"
             elif st.what == "overturn":
                 noun, with_article = "overturn", "an overturn"
+            elif st.what == "list-helper":
+                noun, with_article = "listing", "a listing"
             else:
                 noun, with_article = "event or answers", "an event or answers list"
         if slip is None or not slip.is_person:

@@ -38,7 +38,7 @@ MODULE = "gatekeeper.hooks"
 RUN_MARK = f"-m {MODULE} run"  # what marks a hook command as this program's own
 TOOL = "claude-code"
 CODEX_TOOL = "codex"
-PROGRAMS = (TOOL, CODEX_TOOL)
+PROGRAMS = (TOOL, CODEX_TOOL)  # the programs that have hooks: a person lists a helper of any other program (`docs/listed-helpers.md`)
 CALL_WAIT = 5.0  # seconds to wait for the gatekeeper's answer
 HOOK_TIMEOUT = 30  # seconds Claude Code lets a hook run
 STATE_DIR = Path(".claude") / "relate-hooks"
@@ -147,6 +147,14 @@ def short_session(session: str, codex: bool = False) -> str:
     """The short form of a session id shown in an Agent's name: the first 8 characters (Claude
     Code), or the last 8 (Codex)."""
     return session[-8:] if codex else session[:8]
+
+
+def agent_name(text) -> str:
+    """The name a hook session gives its Agent. It always holds a space, and a name a person lists
+    (`event.LISTED_NAME`) never does, so a hook session's name is never a listed helper's name
+    (`docs/listed-helpers.md`)."""
+    name = plain(text, 100)
+    return name if " " in name else plain(f"session {name}", 100)
 
 
 def agent_item_id(copy_name: str, session_id: str, agent_id: str = "") -> str:
@@ -612,8 +620,8 @@ class Run:
         self.agent_id = agent_item_id(self.copy_name, self.session, self.inner)
         self.key = self.inner or "main"
         # Codex session ids are time-ordered, so their first characters repeat: its Agents use the last 8
-        self.agent_name = plain(f"{self.folder.name} {short_session(self.session, self.codex)}" + (f" ({data.get('agent_type') or self.inner[:6]})"
-                                                                           if self.inner else ""), 100)
+        self.agent_name = agent_name(f"{self.folder.name} {short_session(self.session, self.codex)}" + (f" ({data.get('agent_type') or self.inner[:6]})"
+                                                                           if self.inner else ""))
         self.person_id = None
         with contextlib.suppress(Exception):
             self.person_id = named_id(self.copy, "Person", person)
@@ -1208,7 +1216,7 @@ def claim_in(st, copy: Path, name: str, choice: str, title: str, base: Path, ses
     person = st.data.get("person") or ""
     run = Run(copy, "record", person, {"session_id": session, "hook_event_name": "claim"}, program)
     run.folder, run.st = base, st
-    run.agent_name = plain(f"{base.name} {short_session(session, program == CODEX_TOOL)}", 100)
+    run.agent_name = agent_name(f"{base.name} {short_session(session, program == CODEX_TOOL)}")
     run.gate = gate
     try:
         if not gate.down:

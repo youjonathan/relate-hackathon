@@ -14,9 +14,11 @@ from .actions import (Action, AddIfAbsent, AddItem, AddLink, AttachedLink, Chang
                       named_item_id, validate, validate_with_facts)
 from .changes import ChangeError, ChangeFacts, Statement, check_facts, ids_named, require_based_on
 from .cypher import (statement_for, statements_for_answers, statements_for_change,
-                     statements_for_judgment, statements_for_overturn,
+                     statements_for_judgment, statements_for_listing, statements_for_overturn,
                      statements_for_demo_run, statements_for_demo_steps, statements_for_event)
 from . import demo, event
+
+LISTED_BARRED = ("HEARD", "SAID", "NOTED", "TOOK")  # the links of a helper's own steps: a listed helper has none
 from .demo import DemoFacts, DemoRun, DemoSteps, StepFact
 from .kinds import Kinds
 from . import clashes, permissions, records
@@ -387,6 +389,13 @@ class Store:
                     {"i": e.id}).fetchall())
                 items[e.id] = event.ItemFact(r["source"], r["words"], listed)
             return event.EventFacts(kind_of, lines=lines, items=items)
+        if isinstance(st, event.ListingStatement):
+            taken = bool(conn.execute("MATCH (a:Agent {name: $n}) RETURN a.id AS id", {"n": st.name}).fetchall())
+            live: set[str] = set()
+            if kind_of.get(st.part) == "Choice":
+                for v in sorting.current_versions(conn):
+                    live |= set(sorting.live_under(conn, v["id"])[0])
+            return event.EventFacts(kind_of, live_parts=frozenset(live), name_taken=taken)
         if isinstance(st, event.OverturnStatement):
             refused = frozenset()
             if kind_of.get(st.target) is None:  # a target this copy does not hold, but refused when it arrived
@@ -536,6 +545,7 @@ class Store:
         `at` field from the first and checks the new item's id against the second. An
         `add_if_absent` for an item already there writes nothing and is `applied`."""
         try:
+            self._refuse_for_listed(action)
             actual = self.facts_for(action)
         except InvalidAction as e:
             return ApplyResult("invalid", str(e))
@@ -570,6 +580,22 @@ class Store:
             raise
         finally:
             conn.autocommit = True
+
+    def _refuse_for_listed(self, action: Action) -> None:
+        """A listed helper (a person's signed listing: an Agent with a LISTED_BY link) has no hooks and no
+        key, so no record may say it heard, said back, noted or took work, and no helper may make an
+        Agent with a listed helper's kind of id (`docs/listed-helpers.md`)."""
+        if isinstance(action, (AddItem, AddIfAbsent)) and action.kind == "Agent" \
+                and action.item_id.rsplit("-", 1)[-1].startswith(event.LISTED_ID_MARK):
+            raise InvalidAction("an id that begins agent-<copy>-listed is a listed helper's: only a person's "
+                                "signed listing makes one, so no helper can add it")
+        if isinstance(action, AddLink) and action.link in LISTED_BARRED and "LISTED_BY" in self.kinds.links:
+            rows = self._conn.execute(
+                "MATCH (a:Agent {id: $id})-[:LISTED_BY]->(:Person) RETURN a.id AS id",
+                {"id": action.from_id}).fetchall()
+            if rows:
+                raise InvalidAction(f"{action.from_id} is a helper a person listed: it has no hooks and cannot hear, so "
+                                    f"nothing is recorded as coming from it ({action.link} is refused)")
 
     def apply_change(self, st: Statement, at: str, origin: str) -> ApplyResult:
         """Check a change of mind against the graph, then write all of it in one transaction:
@@ -607,6 +633,8 @@ class Store:
                     st, {e.id for e in st.lines if facts.kind_of[e.id] is None},
                     {e.id for e in st.items if facts.kind_of[e.id] is None}, person_id, at,
                     self.kinds)
+            elif isinstance(st, event.ListingStatement):
+                steps = statements_for_listing(st, person_id, at, self.kinds)
             elif isinstance(st, event.OverturnStatement):
                 steps = statements_for_overturn(st, person_id, at, self.kinds,
                                                 absent=facts.kind_of.get(st.target) is None)
@@ -629,6 +657,8 @@ class Store:
             return failed
         if isinstance(st, event.EventStatement):
             return ApplyResult("applied", f"{st.person} signed the event {st.event}")
+        if isinstance(st, event.ListingStatement):
+            return ApplyResult("applied", f"{st.person} listed the helper {st.name} ({st.program}) with the task {st.title!r}")
         if isinstance(st, event.OverturnStatement):
             return ApplyResult("applied", f"{st.person} signed the overturn {st.overturn} of {st.target}")
         if isinstance(st, event.JudgmentStatement):

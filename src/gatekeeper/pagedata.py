@@ -55,6 +55,9 @@ OVERTURNS = (
     "MATCH (o:Overturn)-[:OVERTURNS]->(t) OPTIONAL MATCH (o)-[:RECORDED_BY]->(p:Person) "
     "RETURN o.id AS id, o.words AS words, o.at AS at, t.id AS target, p.name AS by ORDER BY at, id")
 
+LISTED = (
+    "MATCH (a:Agent)-[:LISTED_BY]->(p:Person) RETURN a.id AS agent, p.name AS by ORDER BY agent")
+
 GRAPH_ITEMS = (
     "MATCH (n) WHERE any(l IN labels(n) WHERE l IN $kinds) "
     "RETURN n.id AS id, labels(n) AS labels, properties(n) AS props ORDER BY id")
@@ -65,7 +68,7 @@ GRAPH_LINKS = (
     "RETURN a.id AS from_id, type(r) AS link, b.id AS to_id ORDER BY from_id, link, to_id")
 
 READ_QUERIES = {"changes": CHANGES, "agents": AGENTS, "work_times": WORK_TIMES,
-                "heard_times": HEARD_TIMES, "said_back": SAID_BACK, "overturns": OVERTURNS, "graph_items": GRAPH_ITEMS, "graph_links": GRAPH_LINKS}
+                "heard_times": HEARD_TIMES, "said_back": SAID_BACK, "overturns": OVERTURNS, "listed": LISTED, "graph_items": GRAPH_ITEMS, "graph_links": GRAPH_LINKS}
 
 
 # what the page never draws: a helper's own words are shown to people only, as items of the copy
@@ -725,6 +728,13 @@ class PageData:
                                 "at": r["at"] if isinstance(r["at"], str) else None}
         return out
 
+    def _listed(self) -> dict[str, str]:
+        """{Agent id: the name of the Person who listed it} for the helpers a person listed because their
+        program has no hooks; empty when the copy's kinds have no LISTED_BY link (an older copy)."""
+        if "LISTED_BY" not in self.kinds.links:
+            return {}
+        return {r["agent"]: r["by"] for r in self._rows(LISTED)}
+
     def _said_back(self) -> dict[tuple[str, str], tuple[str, str | None, str]]:
         """{(Agent id, Version id): (cleaned line, its time, its SaidBack id)} for the lines helpers
         recorded; empty when the copy's kinds have no SaidBack or no SAID link (a copy whose kinds
@@ -764,12 +774,13 @@ class PageData:
         laptops = self._laptops()
         current = [v["id"] for v in sorting.current_versions(self.conn)]
         heard = {v: {r["agent"]: r for r in sorting.heard(self.conn, v)} for v in current}
-        said, overturned = self._said_back(), self._overturned()
+        said, overturned, listed = self._said_back(), self._overturned(), self._listed()
         out = []
         for a in agents:
             out.append({
                 "id": a["id"], "name": a["name"], "tool": a["tool"], "person": a["person"],
                 "laptop": laptops.get(a["id"]),
+                "listed_by": listed.get(a["id"]),
                 "works": list(works.get(a["id"], {}).values()),
                 "heard": [{"version": v, "heard": bool(h and h["heard"]), "at": h["at"] if h and h["heard"] else None,
                            "said": said.get((a["id"], v), (None, None, None))[0],

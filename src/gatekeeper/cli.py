@@ -1319,6 +1319,44 @@ def cmd_change_draft(args) -> int:
     return 0
 
 
+def cmd_list_helper(args) -> int:
+    """A person lists an AI helper whose program has no hooks (`docs/listed-helpers.md`): the statement is
+    made, checked against this copy's graph with every check the copy makes when it is signed, and saved
+    unsigned in DIR/drafts/. Nothing signs at the command line."""
+    import relate
+    from . import demo, event
+    copy = Copy.open(args.dir)
+    if not HELPER_NAME.fullmatch(args.person):
+        raise CliError(f"bad person name {args.person!r}")
+    try:
+        agent, work = event.new_agent_id(copy.name), actions.new_item_id("Work", copy.name)
+        text = event.build_listing(args.person, copy.name, agent, args.name, args.program, work,
+                                   args.task, args.part)
+        st = event.parse_listing(text)
+        event.require_kinds(copy.kinds, st)
+        conn = relate.connect(str(copy.graph_dir), read_only=True)
+        try:
+            store = Store(conn, copy.kinds)
+            demo.check_facts(st, store.demo_facts(st), copy.name)
+        finally:
+            conn.close()
+        if (big := changes.size_problem(text, args.person, copy.name, "person_statement")) is not None:
+            raise CliError(big)
+    except (demo.DemoError, actions.InvalidAction) as e:
+        raise CliError(str(e)) from None
+    drafts = copy.root / "drafts"
+    drafts.mkdir(exist_ok=True)
+    path = drafts / f"{agent}.json"
+    with open(path, "x", encoding="utf-8") as f:
+        f.write(json.dumps({"statement": text}, indent=2) + "\n")
+    print(f"unsigned draft written to {path}")
+    print(f"{args.person} lists {args.name} ({args.program}) with the task {args.task!r} under part {args.part}.")
+    print("the exact text a person signs with a passkey or a GitHub key:")
+    print(text)
+    print(f"sign it as draft {agent} (POST /api/drafts/{agent}/challenge, then /sign); nothing signs at the command line")
+    return 0
+
+
 class _DropReason(argparse.Action):
     """`--drop-reason PART REASON`: kept as `[part, reason, ""]`; `--words` fills the last."""
 
@@ -1517,6 +1555,15 @@ def build_parser() -> argparse.ArgumentParser:
                     help="the team's words behind the --drop-reason just before it")
     sp.add_argument("--based-on", action="append", metavar="NOTE_ID",
                     help="a research note this change cites (repeat for more; at most 20)")
+
+    sp = add("list-helper", cmd_list_helper,
+             "list an AI helper whose program has no hooks: write its unsigned listing to DIR/drafts/ and show its text")
+    sp.add_argument("dir")
+    sp.add_argument("--person", required=True, metavar="NAME", help="who will sign it")
+    sp.add_argument("--name", required=True, help="the helper's name: one word of lowercase letters, digits and hyphens")
+    sp.add_argument("--program", required=True, help="its program, as the hooks name one (opencode, not claude-code or codex)")
+    sp.add_argument("--task", required=True, metavar="TITLE", help="the one task it is listed with")
+    sp.add_argument("--part", required=True, metavar="PART_ID", help="the part the task serves; it must be in the current version")
 
     sp = add("demo", cmd_demo,
              "can we demo right now? each step's state, what changed since its run, what a cut breaks")
