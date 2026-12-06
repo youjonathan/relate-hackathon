@@ -431,3 +431,16 @@ def test_run_limited_kills_the_whole_group_past_its_limit_and_leaves_nothing_beh
 def test_run_limited_returns_what_a_command_wrote(tmp_path):
     done = safety.run_limited(["sh", "-c", "cat; echo err >&2; exit 3"], dict(os.environ), 10, input="in", text=True)
     assert (done.returncode, done.stdout, done.stderr) == (3, "in", "err\n")
+
+
+def test_run_limited_stops_with_sigterm_first_so_the_program_can_clean_up(tmp_path):
+    lock = tmp_path / "the.lock"
+    script = f"trap 'rm -f {lock}; exit 0' TERM; touch {lock}; while true; do sleep 0.1; done"
+    with pytest.raises(subprocess.TimeoutExpired):
+        safety.run_limited(["sh", "-c", script], dict(os.environ), 1)
+    assert not lock.exists()
+
+
+def test_the_history_read_environment_switches_lazy_fetching_off():
+    assert safety.read_env()["GIT_NO_LAZY_FETCH"] == "1"
+    assert "GIT_NO_LAZY_FETCH" not in safety.git_env()

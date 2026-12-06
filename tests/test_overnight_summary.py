@@ -948,13 +948,30 @@ def test_a_saved_clean_check_offers_the_merge_line_only_while_the_branch_is_at_t
     record["unsafe"] = {"reason": None, "tip": tip}
     layout.write_json(run.helper(1).record, record)
     assert f"If you want it, run `git merge {branch}`" in summary.build(run)["helpers"][0]["take_it"]
-    git("update-ref", f"refs/heads/{branch}", git("rev-parse", "main", cwd=project).strip(), cwd=project)  # it moves
+    tree = git("rev-parse", f"{branch}^{{tree}}", cwd=project).strip()
+    newer = git(*COMMIT, "commit-tree", tree, "-p", tip, "-m", "three", cwd=project).strip()
+    git("update-ref", f"refs/heads/{branch}", newer, cwd=project)  # it moves, to a new commit past the start
     take = summary.build(run)["helpers"][0]["take_it"]
     assert "git merge" not in take
     assert take.endswith("The branch moved after it was checked, so look at it before you merge it.")
-    record["unsafe"] = {"reason": None}  # a saved check that names no commit cannot be tied to the branch
+    record["unsafe"] = {"reason": None}  # a saved clean check that names no commit: the check is made again
     layout.write_json(run.helper(1).record, record)
-    assert "git merge" not in summary.build(run)["helpers"][0]["take_it"]
+    assert f"If you want it, run `git merge {branch}`" in summary.build(run)["helpers"][0]["take_it"]
+    assert "moved" not in summary.build(run)["helpers"][0]["take_it"]
+
+
+def test_a_saved_clean_check_whose_branch_cannot_be_read_says_so_and_not_that_it_moved(tmp_path, stand_ins):
+    run, branch = git_repo_run(tmp_path, commit_on_branch=True)
+    project = Path(layout.read_json(run.run_json)["project"])
+    tip = git("rev-parse", branch, cwd=project).strip()
+    record = layout.read_json(run.helper(1).record)
+    record["unsafe"] = {"reason": None, "tip": tip}
+    record["wip_commit"] = "abc1234"  # it did commit; but the branch is gone from the project now
+    layout.write_json(run.helper(1).record, record)
+    git("worktree", "remove", "--force", str(run.worktrees / "p-cal"), cwd=project)
+    git("branch", "-D", branch, cwd=project)
+    take = summary.build(run)["helpers"][0]["take_it"]
+    assert "its branch could not be read" in take and "moved" not in take and "git merge" not in take
 
 
 def test_a_branch_the_check_found_unsafe_keeps_its_reason_even_if_it_moved(tmp_path, stand_ins):

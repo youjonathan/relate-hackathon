@@ -1083,14 +1083,17 @@ def test_a_message_stored_in_another_encoding_is_read(tmp_path, monkeypatch):
 
 
 def test_a_root_commit_is_read_even_when_the_repository_says_not_to_show_roots_or_merges(tmp_path, monkeypatch):
+    # the token is held by the start commit and by the branch's root commit alike, and the branch's merge commit has
+    # the same tree as both: only the root commit's own changes show it, and only when root commits are shown
     repo = make_repo(tmp_path)
     monkeypatch.setattr(merge.safety, "stored_token", lambda: SECRET)
-    start = git("rev-parse", "merged", cwd=repo).strip()
-    git("checkout", "-q", "--orphan", "h1", cwd=repo)  # a branch with no history in common: its root commit is in the range
-    git("rm", "-rfq", ".", cwd=repo)
     (repo / "leak.env").write_text(f"T={SECRET}\n")
     git("add", "-A", cwd=repo)
+    git(*COMMIT, "commit", "-qm", "start", cwd=repo)
+    start = git("rev-parse", "merged", cwd=repo).strip()
+    git("checkout", "-q", "--orphan", "h1", cwd=repo)  # a branch with no history in common: its root commit is in the range
     git(*COMMIT, "commit", "-qm", "root", cwd=repo)
+    git(*COMMIT, "merge", "-q", "-s", "ours", "--allow-unrelated-histories", "-m", "join", "merged", cwd=repo)  # it now shares the start
     git("checkout", "-q", "merged", cwd=repo)
     git("config", "log.showRoot", "false", cwd=repo)
     git("config", "log.diffMerges", "first-parent", cwd=repo)
@@ -1259,41 +1262,100 @@ def test_a_named_pipe_in_the_git_folder_makes_the_check_say_it_took_too_long_and
     assert _git_processes_in(repo) == []
 
 
-def test_a_merge_whose_git_calls_run_past_the_limit_is_refused_with_a_plain_reason(tmp_path, monkeypatch):
+def _slow_clean_filter(repo, seconds):
+    (repo / ".git" / "info").mkdir(exist_ok=True)
+    (repo / ".git" / "info" / "attributes").write_text("* filter=slow\n")
+    git("config", "filter.slow.clean", f"sleep {seconds}; cat", cwd=repo)
+
+
+def test_a_read_past_its_limit_leaves_no_index_lock_and_no_process(tmp_path):
+    repo = make_repo(tmp_path)
+    _slow_clean_filter(repo, 31)
+    (repo / "big.bin").write_text("x\n")
+    began = time.monotonic()
+    done = merge._git(repo, "add", "-A", read=True, timeout=1)  # takes the index lock, then waits on the slow filter
+    assert done.returncode == 124 and done.timed_out and "took too long" in done.stderr
+    assert time.monotonic() - began < 20
+    assert not (repo / ".git" / "index.lock").exists()
+    time.sleep(0.5)
+    assert "sleep 31" not in subprocess.run(["ps", "-axo", "command="], capture_output=True, text=True).stdout
+    git("add", "-A", cwd=repo, check=False)  # and the folder is usable at once
+    assert not (repo / ".git" / "index.lock").exists()
+
+
+def test_commit_wip_has_no_time_limit_even_when_a_clean_filter_is_slow(tmp_path, monkeypatch):
+    repo = make_repo(tmp_path)
+    _slow_clean_filter(repo, 3)
+    (repo / "big.bin").write_text("x\n")
+    monkeypatch.setattr(merge, "GIT_TIMEOUT", 1)
+    commit = merge.commit_wip(repo, "wip")
+    assert commit and git("rev-parse", "HEAD", cwd=repo).strip() == commit
+    assert not (repo / ".git" / "index.lock").exists()
+
+
+def test_the_merge_and_the_calls_around_it_have_no_time_limit_and_the_reads_have_one(tmp_path, monkeypatch):
     repo = make_repo(tmp_path)
     branch_with(repo, "side", {"b.txt": "b\n"})
     start = git("rev-parse", "merged", cwd=repo).strip()
-    monkeypatch.setattr(merge, "GIT_TIMEOUT", 2)
+    seen = []
     real = merge.safety.run_limited
-    state = {"merge": False}
-
-    def slow_merge(argv, env, timeout, *a, **k):
-        if "merge" in argv and "--no-commit" in argv:
-            state["merge"] = True
-            return real(["sh", "-c", "sleep 30"], env, 1)  # the merge call runs past its limit
-        return real(argv, env, timeout, *a, **k)
-
-    monkeypatch.setattr(merge.safety, "run_limited", slow_merge)
-    monkeypatch.setattr(merge, "MERGE_GIT_TIMEOUT", 1)
+    monkeypatch.setattr(merge.safety, "run_limited",
+                        lambda argv, env, timeout, *a, **k: seen.append((argv, timeout)) or real(argv, env, timeout, *a, **k))
     got = merge.try_merge(repo, "side", "true", 5, tmp_path / "t.log", start=start)
-    assert state["merge"] and got["merged"] is False and "took too long" in got["reason"], got
-    assert git("rev-parse", "HEAD", cwd=repo).strip() == start
+    assert got["merged"], got
+    for verb in ("merge", "commit", "reset", "clean"):
+        calls = [t for argv, t in seen if verb in argv]
+        assert calls and all(t is None for t in calls), (verb, calls)
+    assert {t for argv, t in seen if "--raw" in argv} == {merge.GIT_TIMEOUT}
+    assert {t for argv, t in seen if "--quiet" in argv} == {merge.GIT_TIMEOUT}
 
 
-def test_a_diff_program_picked_by_the_attributes_is_not_started_by_the_check(tmp_path, monkeypatch):
-    # `git log -p` shows no outside diff unless asked, but `git diff` does, and a driver named by
-    # `.git/info/attributes` is run by either when asked: the set-up is proved to run first, then the check is made
+def test_a_partial_clone_setting_does_not_start_a_program_to_fetch_a_missing_file(tmp_path, monkeypatch):
     repo = make_repo(tmp_path)
     monkeypatch.setattr(merge.safety, "stored_token", lambda: SECRET)
-    start, leak = _leak_then_remove(repo)
-    marker = tmp_path / "ext-diff-ran"
-    (repo / ".git" / "info").mkdir(exist_ok=True)
-    (repo / ".git" / "info" / "attributes").write_text("* diff=hide\n")
-    git("config", "diff.hide.command", f"sh -c 'touch {marker}' --", cwd=repo)
-    git("config", "diff.external", f"sh -c 'touch {marker}' --", cwd=repo)
-    git("diff", "--ext-diff", f"{start}..{leak}", cwd=repo, check=False)
-    assert marker.exists(), "the set-up does not start the program when asked, so the test proves nothing"
+    start = git("rev-parse", "merged", cwd=repo).strip()
+    branch_with(repo, "h1", {"gone.txt": "text the repository will not have\n"})
+    blob = git("rev-parse", "h1:gone.txt", cwd=repo).strip()
+    marker = tmp_path / "program-ran"
+    script = tmp_path / "upload.sh"
+    script.write_text(f"#!/bin/sh\ntouch {marker}\nexit 1\n")
+    script.chmod(0o755)
+    git("config", "core.repositoryformatversion", "1", cwd=repo)
+    git("config", "extensions.partialClone", "origin", cwd=repo)
+    git("config", "remote.origin.url", str(tmp_path / "nowhere"), cwd=repo)
+    git("config", "remote.origin.promisor", "true", cwd=repo)
+    git("config", "remote.origin.uploadpack", str(script), cwd=repo)
+    (repo / ".git" / "objects" / blob[:2] / blob[2:]).unlink()
+    subprocess.run(["git", "-C", str(repo), "log", "-p", f"{start}..h1"], capture_output=True, text=True)
+    assert marker.exists(), "the set-up does not start the program on a plain read, so the test proves nothing"
     marker.unlink()
-    assert merge.unsafe_reason(repo, "h1", "merged", start) == merge.TOKEN_REASON
-    assert merge.try_merge(repo, "h1", "true", 5, tmp_path / "t.log", start=start)["merged"] is False
+    try:
+        merge.unsafe_reason(repo, "h1", "merged", start=start)
+    except merge.CouldNotCheck:
+        pass  # a missing file may stop the read: it must not start the program
+    merge.try_merge(repo, "h1", "true", 5, tmp_path / "t.log", start=start)
     assert not marker.exists()
+
+
+def test_a_submodule_added_at_a_hooks_folder_is_seen_even_when_the_repository_says_to_ignore_submodules(tmp_path):
+    repo = make_repo(tmp_path)
+    start = git("rev-parse", "merged", cwd=repo).strip()
+    git("checkout", "-q", "-b", "sub", "merged", cwd=repo)
+    git("update-index", "--add", "--cacheinfo", f"160000,{start},.claude", cwd=repo)
+    git(*COMMIT, "commit", "-qm", "sub", cwd=repo)
+    git("checkout", "-q", "merged", cwd=repo)
+    git("config", "diff.ignoreSubmodules", "all", cwd=repo)
+    assert git("diff", "--raw", f"{start}...sub", cwd=repo).strip() == "", "the set-up does not hide it, so the test proves nothing"
+    assert merge.unsafe_reason(repo, "sub", "merged", start=start).startswith(merge.HOOKS_REASON + ".claude")
+    assert merge.try_merge(repo, "sub", "true", 5, tmp_path / "t.log", start=start)["merged"] is False
+
+
+def test_a_hook_file_named_with_a_long_s_is_found_because_the_disk_reads_it_as_an_s(tmp_path):
+    repo = make_repo(tmp_path)
+    start = git("rev-parse", "merged", cwd=repo).strip()
+    (repo / ".claude").mkdir()
+    branch_with(repo, "long-s", {".claude/ſettings.json": "{}\n"})
+    assert merge.unsafe_reason(repo, "long-s", "merged", start=start).startswith(merge.HOOKS_REASON)
+    assert merge._is_hook_path(".CLAUDE/ſettings.local.json") and merge._is_hook_path(".codeX/a")
+    assert merge._is_hook_link(".CLAUDE/x", "100644", "120000")
+    assert not merge._is_hook_path(".claude/other.json")
