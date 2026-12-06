@@ -28,7 +28,7 @@ CACHE = os.path.expanduser("~/Library/Caches/ms-playwright")
 SHELL_PATH = "chrome-headless-shell-mac-arm64/chrome-headless-shell"
 LOAD_LIMIT = 60000       # ms the replay may take to be ready
 SCREEN_LIMIT = 15000     # ms a screen may take to show what it should (the app polls every 1 to 2 s)
-OUTSIDE = re.compile(r"^https://fonts\.(googleapis|gstatic)\.com/")   # the app's Google Fonts link; fails when offline
+OUTSIDE = re.compile(r"^https://fonts\.(googleapis|gstatic)\.com/")   # the Google Fonts hosts: the typefaces ship in the repo, so a request to either is a problem
 ANSWERS = "/web/answers/"
 SIZES = [(1440, 900), (1440, 800), (1280, 720)]   # the windows the whole Graph must be visible in
 BEFORE_S, AFTER_S = 30, 60    # the page's real-time window around a signed change (page.js)
@@ -127,6 +127,7 @@ class Watch:
         self.only_page = only_page
         page.on("console", self.console)
         page.on("pageerror", lambda e: self.problems.append("page error: %s" % e))
+        page.on("request", lambda r: self.problems.append("%s (a request to Google Fonts: the typefaces ship in the repo)" % r.url) if OUTSIDE.match(r.url) else None)
         page.on("requestfailed", lambda r: self.failed(r.url, r.failure))
         page.on("response", lambda r: self.failed(r.url, "status %d" % r.status) if r.status >= 400 else None)
 
@@ -136,8 +137,6 @@ class Watch:
             self.problems.append("console error: %s" % m.text)
 
     def failed(self, url, why):
-        if OUTSIDE.match(url):
-            return
         if self.only_page and ANSWERS in url:
             return    # the answers (web/answers/*.js) are other pieces of the build
         self.problems.append("%s (%s)" % (url, why))

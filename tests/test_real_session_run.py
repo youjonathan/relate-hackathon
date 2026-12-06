@@ -928,3 +928,66 @@ exec python3 "$S" "$@"
         assert "--scrub-auth" not in json.dumps(json.loads((run_dir / "run.json").read_text())["claude_args"])
     finally:
         tk.forget_token(service)
+
+
+# ---- one time zone on both machines (the sentence a helper hears carries a clock time in the hook machine's zone) ----
+
+def test_the_macs_zone_is_tz_then_the_target_of_localtime(tmp_path):
+    link = tmp_path / "localtime"
+    (tmp_path / "usr" / "zoneinfo" / "America").mkdir(parents=True)
+    (tmp_path / "usr" / "zoneinfo" / "America" / "Los_Angeles").write_text("x")
+    link.symlink_to(tmp_path / "usr" / "zoneinfo" / "America" / "Los_Angeles")
+    assert machines.mac_zone(str(link), {}) == "America/Los_Angeles"
+    assert machines.mac_zone(str(link), {"TZ": "Asia/Tokyo"}) == "Asia/Tokyo"       # the Mac's programs follow TZ first
+    assert machines.mac_zone(str(link), {"TZ": "a b;c"}) == "America/Los_Angeles"   # a TZ that is no zone name is ignored
+    assert machines.mac_zone(str(tmp_path / "none"), {"TZ": "Europe/Paris"}) == "Europe/Paris"
+    assert machines.mac_zone(str(tmp_path / "none"), {"TZ": "x; rm -rf /"}) is None
+    assert machines.mac_zone(str(tmp_path / "none"), {}) is None
+
+
+@needs_rsync
+def test_every_command_and_program_on_the_ssh_machine_carries_tz(tmp_path, fake_ssh):
+    m = machines.SshMachine("other", "me@fakehost", tmp_path / "base", tz="America/Los_Angeles")
+    assert m.run(["sh", "-c", "echo $TZ"]).stdout.strip() == "America/Los_Angeles"
+    assert m.run(["sh", "-c", "echo $TZ"], env={"TZ": "Asia/Tokyo"}).stdout.strip() == "Asia/Tokyo"
+    log = m.base / "tz.out"
+    m.mkdirs(m.base)
+    pid = m.spawn(["sh", "-c", "echo spawned-$TZ"], m.base, {"K": "v"}, log)
+    assert machines.wait_until(lambda: "spawned-America/Los_Angeles" in (m.read_text(log) or ""), 10), pid
+    assert "TZ=America/Los_Angeles" in m.command(["p"], env=m.zoned({}))
+    assert machines.SshMachine("o", "me@h", tmp_path, tz=None).zoned({"K": "1"}) == {"K": "1"}
+
+
+def zone_runner(tmp_path, monkeypatch, mac_zone_name):
+    monkeypatch.setenv("PATH", path_with_standin_rsync(tmp_path))
+    monkeypatch.setenv("TZ", "America/Los_Angeles")           # the Mac's own clock, whatever this machine is on
+    monkeypatch.setattr(runner, "mac_zone", lambda: mac_zone_name)
+    args = runner.build_parser().parse_args([str(tmp_path / "run"), "--mode", "tell", "--signer", "stand-in", "--other",
+                                             f"ssh:me@fakehost:{tmp_path / 'root'}", "--claude", f"python3 {TOOLS / 'standin_claude.py'}"])
+    return runner.Runner(args)
+
+
+def test_the_preflight_stops_when_the_two_machines_are_in_different_zones(tmp_path, monkeypatch, fake_ssh):
+    r = zone_runner(tmp_path, monkeypatch, "Asia/Tokyo")      # the other machine is told Tokyo; the Mac is on Los Angeles
+    with pytest.raises(runner.RunnerError) as e:
+        r.preflight()
+    text = str(e.value)
+    assert "the other machine is on JST+0900, the Mac on P" in text and "tzdata" in text and "down" in text and "\n" not in text
+
+
+def test_the_preflight_passes_and_prints_the_zone_when_they_agree(tmp_path, monkeypatch, fake_ssh, capsys):
+    r = zone_runner(tmp_path, monkeypatch, "America/Los_Angeles")
+    r.check_time_zones()
+    out = capsys.readouterr().out
+    assert "time zone: both machines are on P" in out and "(America/Los_Angeles)" in out
+    assert r.other.tz == "America/Los_Angeles"
+
+
+def test_removed_names_come_before_the_given_ones_in_an_ssh_command_line(tmp_path):
+    """`env TZ=x -u NAME prog` runs a program called `-u` (env reads options only before the first NAME=value); the zone
+    the runner adds to every ssh command made every removal of another way in fail there ("env: '-u': No such file")."""
+    m = machines.SshMachine("other", "me@h", tmp_path / "base", tz="America/Los_Angeles")
+    line = m.command(["sh", "-c", "echo [$TZ][$ANTHROPIC_API_KEY]"], env=m.zoned({"ANTHROPIC_API_KEY": None, "A": "1"}))
+    assert line.index("-u ANTHROPIC_API_KEY") < line.index("TZ=America/Los_Angeles") < line.index("A=1")
+    out = subprocess.run(["sh", "-c", line], capture_output=True, text=True, env={**os.environ, "ANTHROPIC_API_KEY": "x"})
+    assert out.returncode == 0 and out.stdout.strip() == "[America/Los_Angeles][]", out.stderr

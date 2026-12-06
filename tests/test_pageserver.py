@@ -176,6 +176,39 @@ def test_an_unexpected_error_is_a_json_500_and_the_server_goes_on(tmp_path, caps
         server.data.close()
 
 
+def test_a_route_that_sorts_answers_its_last_good_answer_when_the_store_keeps_changing(tmp_path, monkeypatch, capsys):
+    """`GET /api/changes/<id>` and `GET /api/graph?version=`: the same route and arguments answer again
+    what they answered before; with no answer before, the 500 of any unexpected error (`SortingChanged`
+    is no `PageDataError`)."""
+    from gatekeeper import sorting
+    from gatekeeper.pageserver import make_server
+    server = make_server(make_copy(tmp_path / "copy"), 0)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        change = call(port, "/api/changes/version-2")
+        graph = call(port, "/api/graph?version=version-2")
+        assert change[0] == 200 and graph[0] == 200
+
+        def always_changing(conn, version_id):
+            raise sorting.SortingChanged("the store changed while the sorting was reading")
+        monkeypatch.setattr(sorting, "sort_version", always_changing)
+        assert call(port, "/api/changes/version-2") == change
+        assert call(port, "/api/graph?version=version-2") == graph
+        out = capsys.readouterr().out  # one line each for the two last good answers, on stdout
+        assert "/api/changes/version-2 served the last good answer" in out
+        assert "/api/graph?version=version-2 served the last good answer" in out
+        status, body = call(port, "/api/changes/version-1")  # never answered before: no made-up answer
+        assert status == 500 and json.loads(body)["ok"] is False
+        assert call(port, "/api/helpers")[0] == 200
+    finally:
+        server.shutdown()
+        thread.join(timeout=10)
+        server.server_close()
+        server.data.close()
+
+
 APP = ROOT / "src" / "gatekeeper" / "app"
 SCREENS = ("graph", "product", "change", "helpers", "new", "notes", "demo", "event", "research", "talk", "question")
 STATIC = {"index.html": "text/html", "look.css": "text/css", "app.js": "text/javascript", "queue.js": "text/javascript",
@@ -225,7 +258,8 @@ def test_the_page_has_a_security_header(server):
     for path in ("/", "/app/index.html", "/app/look.css", "/app/app.js"):
         policy = call_full(port, path)[1]["content-security-policy"]
         assert "default-src 'none'" in policy and "script-src 'self'" in policy, path
-        assert "https://fonts.googleapis.com" in policy and "https://fonts.gstatic.com" in policy, path
+        assert "font-src 'self'" in policy and "style-src 'self' 'unsafe-inline';" in policy, path
+        assert "googleapis" not in policy and "gstatic" not in policy, path
         assert "frame-ancestors 'none'" in policy, path
     assert "content-security-policy" not in call_full(port, "/api/copies")[1]
 
@@ -247,7 +281,8 @@ def test_the_static_addresses_keep_the_server_rules(server):
 def test_every_app_file_is_in_the_table_and_is_on_disk(server):
     _, port, _ = server
     from gatekeeper.pageserver import APP_FILES
-    assert APP_FILES == {**STATIC, "bloom.js": "text/javascript", "sky.js": "text/javascript", "sky.css": "text/css"}
+    from gatekeeper.pageserver import FONT_FILES
+    assert APP_FILES == {**STATIC, **FONT_FILES, "bloom.js": "text/javascript", "sky.js": "text/javascript", "sky.css": "text/css"}
     for name in STATIC:
         assert (APP / name).is_file(), name
     page = call_full(port, "/")[2].decode("utf-8")
