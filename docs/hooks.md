@@ -138,6 +138,8 @@ Codex runs a project's hooks only after a person approves them. What the person 
 
 Codex then keeps a hash of each hook's command line in the person's own `config.toml`. A reinstall that changes the command line (a different mode, copy or person, or a checkout that has moved) is skipped silently, with no warning in `codex exec`, until it is approved again; a code update that leaves the command line as it was runs with no new approval, because the trust covers the command text, not the script. In one test a second working folder (a git worktree) of the same repo ran the same hooks with no new approval. Install and `start` print one sentence saying this.
 
+An agent started by another app that uses your normal Claude Code or Codex settings hears the plan the same way, since it loads the same project and user hooks. For Codex, trust the hooks once in the Codex terminal first (`/hooks`, "Trust all"), because an app that starts Codex for you skips untrusted hooks without saying so. An app set to use its own Claude or Codex home folder reads that folder's user settings instead of yours; the project's hooks still load.
+
 ### What differs from Claude Code, and why
 - **State** is in `.codex/relate-hooks/` of the working folder (the working folder is the top of the git tree that holds the session's directory, since Codex sets no project-folder variable).
 - **Names.** Codex session ids are time-ordered, so their first characters repeat; the Agent's name is the folder's name and the last 8 characters of the session id (Claude Code: the first 8).
