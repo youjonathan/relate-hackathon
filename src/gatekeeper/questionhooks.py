@@ -49,7 +49,9 @@ AGENT_OPTIONS = ("MATCH (a:Agent {id: $a})-[:TOOK]->(w:Work)-[:SERVES]->(o:Optio
 OPTION = ("MATCH (o:Option {id: $id})-[:OPTION_OF]->(q:Question) "
           "RETURN o.title AS title, q.id AS question, q.title AS question_title")
 VERSIONS_AT = "MATCH (v:Version) WHERE v.id IN $ids RETURN v.id AS id, v.at AS at ORDER BY at, id"
-HEARD_AT = "MATCH (:Agent {id: $a})-[:HEARD]->(:Heard)-[:OF]->(v:Version) RETURN v.at AS at"
+HEARD_OF = "MATCH (:Agent {id: $a})-[:HEARD]->(:Heard)-[:OF]->(v:Version) RETURN DISTINCT v.id AS id"
+REPLACED_VERSIONS = "MATCH (n:Version)-[:REPLACES]->(o:Version) RETURN o.id AS older, n.id AS newer"
+CURRENT_VERSIONS = "MATCH (v:Version) WHERE NOT EXISTS { MATCH (:Version)-[:REPLACES]->(v) } RETURN v.id AS id"
 OPEN_QUESTIONS = ("MATCH (q:Question) WHERE NOT EXISTS { MATCH (:Pick)-[:PICK_OF]->(q) } "
                   "RETURN q.id AS id, q.title AS title, q.at AS at ORDER BY at, id")
 
@@ -131,8 +133,8 @@ def facts(conn, agent_id: str, version_ids) -> dict:
     question it picks); `options` is this Agent's Works on options, each with its state and, once
     picked, the pick's signer, time, version and sentence; `open_questions` is each question with no
     pick and its options. When the pick that decides one of this Agent's options sits in a version
-    that is no longer current, and the Agent has heard no version made since, that `mine` entry is
-    put on the newest current version, so the Agent hears it once. Never writes."""
+    that is no longer current, and the Agent has heard neither it nor a version that replaces it, that
+    `mine` entry is put on the newest current version, so the Agent hears it once. Never writes."""
     if not _run(conn, EXISTS):
         return {}
     ids = sorted(version_ids)
@@ -165,18 +167,32 @@ def facts(conn, agent_id: str, version_ids) -> dict:
 def _carry_replaced(conn, agent_id: str, ids: list[str], mine_rows: list[dict], by_question: dict,
                     versions: dict) -> None:
     """Put this Agent's `mine` entry for a pick whose version has been replaced on the newest
-    current version, unless the Agent has heard a version made at or after the pick's version (it
-    heard the sentence then, or heard the version that carried it)."""
+    current version, unless the Agent has heard the pick's version or a version that replaces it
+    (the rule `questionstate` reads "heard the pick" by)."""
     gone = {q: p for q, p in ((q, _newest(ps)) for q, ps in by_question.items()) if p and p["version"] not in versions}
     if not (ids and gone and any(r["question"] in gone for r in mine_rows)):
         return
     at = {r["id"]: r["at"] or "" for r in _run(conn, VERSIONS_AT, {"ids": sorted({*ids, *(p["version"] for p in gone.values())})})}
     newest = max(ids, key=lambda i: (at.get(i, ""), i))
-    heard = max((r["at"] or "" for r in _run(conn, HEARD_AT, {"a": agent_id})), default=None)
+    newer_of: dict[str, set[str]] = {}
+    for r in _run(conn, REPLACED_VERSIONS):
+        newer_of.setdefault(r["older"], set()).add(r["newer"])
+    heard = {r["id"] for r in _run(conn, HEARD_OF, {"a": agent_id})}
     for r in mine_rows:
         p = gone.get(r["question"])
-        if p and (heard is None or heard < at.get(p["version"], "")):
+        if p and not (_from_version(p["version"], newer_of) & heard):
             versions[newest]["mine"].append(_mine(r, p))
+
+
+def _from_version(version: str, newer_of: dict[str, set[str]]) -> set[str]:
+    """The version and every version that replaces it, one after another."""
+    seen, todo = {version}, [version]
+    while todo:
+        for n in newer_of.get(todo.pop(), ()):
+            if n not in seen:
+                seen.add(n)
+                todo.append(n)
+    return seen
 
 
 def option_info(conn, option_id: str) -> dict:
@@ -303,12 +319,19 @@ def version_lines(entry: dict, copy_dir=None, session: str = "SESSION_ID") -> tu
 
 
 def first_sentence(conn, agent_id: str, version_ids) -> str | None:
-    """The picked or set-aside first sentence for this helper about these versions, or None (the
-    switch is off, nothing is asked of the graph then; or no question touches the helper's options)."""
+    """The picked or set-aside first sentence this helper hears first for the version shown (the one
+    id in `version_ids`), or None (the switch is off, nothing is asked of the graph then; or no
+    question touches the helper's options for that version). The facts are worked out over every
+    current version, as a hook's view is, so the helper is told the same thing the hooks tell it."""
     if not on():
         return None
-    for entry in facts(conn, agent_id, list(version_ids)).get("versions", {}).values():
-        for m in entry["mine"]:
+    shown = list(version_ids)
+    if not _run(conn, EXISTS):
+        return None
+    current = [r["id"] for r in _run(conn, CURRENT_VERSIONS)]
+    entries = facts(conn, agent_id, current).get("versions", {})
+    for vid in shown:
+        for m in entries.get(vid, {}).get("mine", []):
             if m["state"] != "open":
                 return set_aside_sentence(m) if m["state"] == "set aside" else picked_sentence(m)
     return None
@@ -371,7 +394,10 @@ def refusal(run, reason: str | None, stopped: dict | None) -> tuple[str | None, 
     carried = {e["id"]: e for e in ([stopped] if stopped else [])}
     if aside:
         reason = " ".join(x for x in (deny_reason(aside), reason) if x)
-        found = (run.view() or {"versions": {}})["versions"].get(aside["version"])
+        versions = (run.view() or {"versions": {}})["versions"]
+        found = versions.get(aside["version"]) or next(
+            (e for e in versions.values() if any(m["work"] == aside["work"] and m["state"] == "set aside"
+                                                 for m in e.get("mine", []))), None)
         carried = {e["id"]: e for e in (found, stopped) if e is not None}
     if not carried:
         return reason, []

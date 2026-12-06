@@ -24,7 +24,7 @@ from test_codex_hooks import context as codex_context
 from test_fast_hooks import assert_same
 from test_hooks import (CHOICE_DRAG, SESSION, agent_id, context, folder_of, hook, rows, sign, start,  # noqa: F401
                         world, write_tool)
-from test_question_statements import IDEA, O1, O2, Q1, TEXTS, TOP, V3, asking, picking
+from test_question_statements import IDEA, O1, O2, O3, Q1, Q2, TEXTS, TOP, V3, asking, picking
 from test_research_notes import NOTE1
 
 V4 = "version-laptop-v4"
@@ -298,6 +298,23 @@ def test_stop_mode_still_blocks_when_another_change_replaces_the_pick(world, ups
     out = refusal(world, SESSION_B)
     assert out["hookSpecificOutput"]["permissionDecision"] == "deny"
     assert out["hookSpecificOutput"]["permissionDecisionReason"].startswith('Your option "Email link sign-up" was set aside')
+    # the refusal carried the set-aside sentence, which sits on the newest current version: it is heard
+    assert V4 in heard_of(world, SESSION_B)
+    refusal(world, SESSION_B)
+    assert V4 in heard_of(world, SESSION_B) and V3 not in heard_of(world, SESSION_B)
+
+
+def heard_of(world, session):
+    return {r["id"] for r in rows(world, "MATCH (:Agent {id: $a})-[:HEARD]->(:Heard)-[:OF]->(v:Version) RETURN v.id AS id",
+                                  a=agent_id(world, session))}
+
+
+def test_stop_mode_records_the_pick_heard_when_the_pick_is_still_current(world, ups):
+    up = scene(world, ups, "stop")
+    assert claim_option(world, O2, "Build email sign-up", SESSION_B).returncode == 0
+    pick(world, up)
+    refusal(world, SESSION_B)
+    assert V3 in heard_of(world, SESSION_B)
 
 
 def test_a_helper_stopped_for_a_dropped_part_and_a_set_aside_option_is_given_both_reasons(world, ups):
@@ -630,3 +647,62 @@ def test_no_pronoun_for_a_person_and_no_signed_in_any_text(monkeypatch):
     for t in texts:
         assert not re.search(r"\b(he|she|him|her|his|hers|himself|herself)\b", t, re.I), t
         assert not re.search(r"\bsign(ed|s)?\b", t, re.I), t
+
+
+# ---- the AI helpers screen says what the hooks say, and "heard the pick" is one rule ---------------
+
+def other_idea(world, up):
+    """Another idea's two versions (w1, then w2 which asks a question of its own)."""
+    sign(world, up, build_statement(MAYA, "laptop", "version-laptop-w1", "idea-laptop-i2", "Another idea", "", "", (), (),
+                                    [("choice-laptop-x2", "version-laptop-w1", "Thing")], "Other idea"))
+    sign(world, up, build_statement(MAYA, "laptop", "version-laptop-w2", "idea-laptop-i2", "Open question: colour", "undecided",
+                                    "version-laptop-w1", ("choice-laptop-x2",), (), (), asks=[(Q2, "", "Which colour?")],
+                                    options=[(O3, Q2, "Blue"), ("option-laptop-o4", Q2, "Green")]))
+
+
+def hears_first(world, agent, vid):
+    """What the hooks' own view would say first for the version: its first `mine` line that is not open."""
+    mine = hooks.read_view(world.laptop, agent, None, True)["versions"][vid]["mine"]
+    return next((questionhooks.set_aside_sentence(m) if m["state"] == "set aside" else questionhooks.picked_sentence(m)
+                 for m in mine if m["state"] != "open"), None)
+
+
+def test_the_ai_helpers_first_line_for_a_version_is_what_the_hooks_say_first_for_it(world, ups, monkeypatch):
+    from gatekeeper.pagedata import ReadOnlyConnection
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "questions")
+    up = scene(world, ups, "tell")
+    assert claim_option(world, O2, "Build email sign-up", SESSION_B).returncode == 0
+    other_idea(world, up)       # another idea's current versions, made before the pick
+    pick(world, up)
+    mine = agent_id(world, SESSION_B)
+    conn = ReadOnlyConnection(world.laptop / "graph")
+    try:
+        # w2 is current and the pick's still-current version v3 is another current version of the copy: only v3 carries the line
+        for vid in ("version-laptop-w2", V3):
+            assert questionhooks.first_sentence(conn, mine, [vid]) == hears_first(world, mine, vid), vid
+        assert questionhooks.first_sentence(conn, mine, ["version-laptop-w2"]) is None
+        assert questionhooks.first_sentence(conn, mine, [V3]).endswith("Stop.")
+        later(world, up)          # v4 replaces the pick's version: the line moves to the newest current version
+        for vid in ("version-laptop-w2", V4):
+            assert questionhooks.first_sentence(conn, mine, [vid]) == hears_first(world, mine, vid), vid
+        assert questionhooks.first_sentence(conn, mine, ["version-laptop-w2"]) is None
+        assert questionhooks.first_sentence(conn, mine, [V4]).startswith('Your option "Email link sign-up" was set aside')
+    finally:
+        conn.close()
+
+
+def test_a_helper_that_heard_a_later_version_of_another_idea_is_still_told_its_option_was_set_aside(world, ups):
+    up = scene(world, ups, "tell")
+    assert claim_option(world, O2, "Build email sign-up", SESSION_B).returncode == 0
+    prompt(world, session=SESSION_B)   # hears the asking version
+    pick(world, up)                    # a pick the helper has not heard (it arrived late)
+    other_idea(world, up)              # made after the pick, in another idea
+    mine = agent_id(world, SESSION_B)
+    hid = hooks.heard_item_id(world.laptop.name, mine, "version-laptop-w2")
+    for step in ({"action": "add_item", "kind": "Heard", "item_id": hid, "fields": {}},
+                 {"action": "add_link", "link": "OF", "from_id": hid, "to_id": "version-laptop-w2"},
+                 {"action": "add_link", "link": "HEARD", "from_id": mine, "to_id": hid}):
+        assert up.submit(step)["outcome"]["outcome"] == "accepted"
+    later(world, up)                   # the pick's version is replaced
+    lines = context(prompt(world, session=SESSION_B)).splitlines()
+    assert 'Your option "Email link sign-up" was set aside by Maya' in "\n".join(lines), lines

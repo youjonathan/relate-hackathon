@@ -129,11 +129,30 @@ def test_the_copy_holds_what_the_checks_below_need(shown):
     assert all(status == 200 for status, _ in shown["off"]["routes"].values()), shown["off"]["routes"].keys()
 
 
+def without_option_openings(off, on):
+    """Both answers of a change's page minus the `opening` lines that differ: the line of a helper whose task is on an
+    option is the option sentence with the switch on, and with it off exactly the usual opening (`hooks.opening_text`)."""
+    off_body, on_body = settled(off)[1], settled(on)[1]
+    if not (isinstance(off_body, dict) and isinstance(on_body, dict) and "opening" in off_body):
+        return off, on, 0
+    differ = [h for h in off_body["opening"] if off_body["opening"][h] != on_body["opening"][h]]
+    usual = hooks.opening_text(hooks.version_entry(off_body["version"], False))
+    for helper in differ:
+        assert on_body["opening"][helper].startswith("Your option "), on_body["opening"][helper]
+        assert off_body["opening"][helper] == usual, off_body["opening"][helper]
+    strip = lambda body: {**body, "opening": {h: l for h, l in body["opening"].items() if h not in differ}}
+    return (200, strip(off_body)), (200, strip(on_body)), len(differ)
+
+
 def test_every_route_that_is_not_a_question_route_answers_the_same_with_the_switch_off_and_on(shown):
     off, on = shown["off"]["routes"], shown["on"]["routes"]
     assert list(off) == list(on)
+    option_openings = 0
     for path in off:
-        assert settled(off[path]) == settled(on[path]), f"{path} differs between the switch off and on"
+        a, b, n = without_option_openings(off[path], on[path])
+        option_openings += n
+        assert settled(a) == settled(b), f"{path} differs between the switch off and on"
+    assert option_openings >= 1   # the control: a helper whose task is on an option does hear the option sentence with the switch on
     assert len(off) >= 10   # the plain routes, each change's page and each change's graph
 
 
