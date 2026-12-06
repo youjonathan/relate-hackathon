@@ -649,7 +649,7 @@ RIGHTS_CLASSES = (
 CURRENT_ANSWERS = (
     "MATCH (:Agent {id: $a})-[:ASKED]->(k:Ask) MATCH (x:AskAnswer)-[:ANSWERS]->(k) "
     "WHERE NOT EXISTS { MATCH (:AskAnswer)-[:SUPERSEDES]->(x) } "
-    "RETURN k.id AS ask, x.id AS id, x.answer AS answer, x.words AS words, x.at AS at")
+    "RETURN k.id AS ask, k.action AS action, k.match AS match, x.id AS id, x.answer AS answer, x.words AS words, x.at AS at")
 
 QUERIES = {
     "the Rights that no Rights replaces": CURRENT_RIGHTS,
@@ -708,8 +708,9 @@ def in_force(conn) -> dict:
 
 
 def answers_for(conn, agent_id: str) -> list[dict]:
-    """The latest answer to each of this Agent's asks, as `{"ask", "answer", "words", "at"}` sorted by
-    ask id (the newest `at` when two copies each answered, a tie going to the larger id). An unknown
+    """The latest answer to each of this Agent's asks, as `{"ask", "action", "match", "answer", "words", "at"}`
+    (`action` and `match` copied from the Ask, so an `always` covers that class and pattern for the whole
+    team) sorted by ask id (the newest `at` when two copies each answered, a tie going to the larger id). An unknown
     Agent, or a copy whose kinds have no Ask, gives `[]`."""
     try:
         rows = _rows(conn, CURRENT_ANSWERS, {"a": agent_id})
@@ -720,7 +721,8 @@ def answers_for(conn, agent_id: str) -> list[dict]:
         key = (r["at"] or "", r["id"])
         if r["ask"] not in best or key > (best[r["ask"]]["at"] or "", best[r["ask"]]["id"]):
             best[r["ask"]] = r
-    return [{"ask": k, "answer": best[k]["answer"], "words": best[k]["words"] or "",
+    return [{"ask": k, "action": best[k]["action"] or "", "match": best[k]["match"] or "",
+             "answer": best[k]["answer"], "words": best[k]["words"] or "",
              "at": best[k]["at"] or ""} for k in sorted(best)]
 
 

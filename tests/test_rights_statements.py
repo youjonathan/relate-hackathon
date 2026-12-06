@@ -570,7 +570,8 @@ def test_answers_for_gives_the_latest_answer_to_each_of_an_agents_asks(world):
     got = read(laptop, lambda c: rights.answers_for(c, AGENT))
     assert [(a["ask"], a["answer"], a["words"]) for a in got] == [
         (ASK1, "no", "changed my mind"), (ASK2, "always", "ok")]
-    assert set(got[0]) == {"ask", "answer", "words", "at"}
+    assert set(got[0]) == {"ask", "action", "match", "answer", "words", "at"}
+    assert [(a["action"], a["match"]) for a in got] == [("publish", "git-push")] * 2
     assert read(laptop, lambda c: rights.answers_for(c, "agent-laptop-ffffffffffffffff")) == []
 
 
