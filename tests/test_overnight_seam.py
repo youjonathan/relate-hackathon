@@ -124,7 +124,7 @@ def test_find_kit_without_a_kit(tmp_path):
     with pytest.raises(layout.OvernightError, match="no kit on the project in") as raised:
         layout.find_kit(repo)
     words = str(raised.value)
-    assert f"run {layout.KIT_START}" in words and "--project DIR" in words and "The kit is the gatekeeper and its hooks" in words
+    assert f"run {layout.KIT_START}." in words and "--project DIR" in words and "The kit is the gatekeeper and its hooks" in words
     assert "run start first" not in words
 
 
