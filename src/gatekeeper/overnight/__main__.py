@@ -21,14 +21,17 @@ def build_parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
 
     parts = commands.add_parser("parts", help="list the parts a run could pick")
-    parts.add_argument("--idea", metavar="ID")
+    parts.add_argument("--idea", metavar="ID", help="the idea to read, when the project has more than one (default: the only one)")
     add_where(parts)
-    parts.add_argument("--json", action="store_true")
+    parts.add_argument("--json", action="store_true", help="print the parts as JSON for a program to read, not as words")
 
     start = commands.add_parser("start", help="start a run")
-    start.add_argument("--parts", nargs="+", required=True, metavar="P", help="the parts to work, by id or exact title")
-    start.add_argument("--until", required=True, metavar="TIME", help="the stop time, for example 08:00")
-    start.add_argument("--cap", required=True, metavar="CAP", help="the usage cap: helper-hours, such as 6 (all helpers together); or, when Claude helpers run under a "
+    # the three settings have no defaults and are required, but `cmd_start` checks them, so a missing one
+    # is one `error:` line (exit 1) that says what it is, not argparse's usage text
+    start.add_argument("--parts", nargs="+", metavar="P", help="required: the parts to work, by id or exact title")
+    start.add_argument("--until", metavar="TIME", help="required: the stop time, in your local time: a time of day such as 08:00 "
+                       "(the next time it comes, which can be tomorrow), or a full date and time such as 2026-12-06T08:00; at most 24 hours away")
+    start.add_argument("--cap", metavar="CAP", help="required: the usage cap: helper-hours, such as 6 (all helpers together); or, when Claude helpers run under a "
                        "stored Claude subscription token, a percent of that account's week, such as 80%%")
     start.add_argument("--test", metavar="CMD", help="the test command a branch must pass to be merged")
     start.add_argument("--test-timeout", type=int, default=20, metavar="MIN", help="minutes the test command may take (default 20)")
@@ -36,17 +39,17 @@ def build_parser() -> argparse.ArgumentParser:
     start.add_argument("--codex-only", action="store_true", help="only Codex helpers tonight (implies --codex; no Claude is needed)")
     start.add_argument("--helpers", type=int, default=2, choices=range(1, 5), metavar="N", help="helpers at once, 1 to 4 (default 2)")
     start.add_argument("--model", default="claude-sonnet-5-5", metavar="M", help="the Claude model (default claude-sonnet-5-5)")
-    start.add_argument("--idea", metavar="ID")
+    start.add_argument("--idea", metavar="ID", help="the idea to read, when the project has more than one (default: the only one)")
     add_where(start)
     start.add_argument("--claude", default="claude", metavar="CMD", help="the Claude Code command (default claude)")
     start.add_argument("--codex-cmd", default="codex", metavar="CMD", help="the Codex command (default codex)")
-    start.add_argument("--modal", action="store_true", help="work on a cloud machine")
+    start.add_argument("--modal", action="store_true", help="not built yet: refused")
     start.add_argument("--foreground", action="store_true", help="run in this terminal instead of detaching")
 
     status = commands.add_parser("status", help="show how a run stands")
     status.add_argument("run", nargs="?", metavar="RUN", help="a run id or folder (default: the latest)")
     add_where(status)
-    status.add_argument("--json", action="store_true")
+    status.add_argument("--json", action="store_true", help="print the run's state as JSON for a program to read, not as words")
 
     stop = commands.add_parser("stop", help="stop a run")
     stop.add_argument("run", nargs="?", metavar="RUN", help="a run id or folder (default: the latest)")
@@ -55,14 +58,14 @@ def build_parser() -> argparse.ArgumentParser:
     summary = commands.add_parser("summary", help="print a run's morning summary")
     summary.add_argument("run", nargs="?", metavar="RUN", help="a run id or folder (default: the latest)")
     add_where(summary)
-    summary.add_argument("--json", action="store_true")
+    summary.add_argument("--json", action="store_true", help="print the summary as JSON for a program to read, not as words")
 
     done = commands.add_parser("done-when", help="the 'done when' list of a part: what must be true before it counts as finished")
     done.add_argument("part", metavar="PART", help="the part, by id or exact title")
     done.add_argument("--add", nargs="+", metavar="ITEM", help="write the list (accepted at once; it replaces an earlier one)")
     done.add_argument("--accept", action="store_true", help="accept the list a helper drafted")
     done.add_argument("--show", action="store_true", help="print the list and its status (the default)")
-    done.add_argument("--idea", metavar="ID")
+    done.add_argument("--idea", metavar="ID", help="the idea to read, when the project has more than one (default: the only one)")
     add_where(done)
 
     inner = commands.add_parser("_run", help=argparse.SUPPRESS)

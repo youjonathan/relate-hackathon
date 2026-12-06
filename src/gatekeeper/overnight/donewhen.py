@@ -3,7 +3,7 @@
 One file per part in the kit home, `<kit home>/overnight/done-when/<part id>.json`:
     {"part": {"id","title"}, "items": [str], "status": "accepted"|"draft", "by": "person"|"ai", "at",
      "accepted_at" (only on a draft that a person accepted)}
-A person writes a list with `all-nighter done-when PART --add ITEM ...` (accepted at once). A helper may
+A person writes a list with `./all-nighter done-when PART --add ITEM ...` (accepted at once). A helper may
 propose one as `DONE-WHEN DRAFT: <item>` lines in its last message; a draft is never enforced until a person
 accepts it. A helper whose part has an accepted list ends its work with one line per item,
 `DONE-WHEN <k>: PASS - <proof>` or `DONE-WHEN <k>: FAIL - <what is missing>`; an item that fails or has no
@@ -11,11 +11,12 @@ line means the part is not finished."""
 from __future__ import annotations
 
 import re
+import shlex
 from pathlib import Path
 
 from gatekeeper import saidback
 
-from .layout import OvernightError, read_json, utc_now, write_json
+from .layout import OvernightError, command, parts_hint, read_json, utc_now, write_json
 
 ITEM_MAX = 200
 ITEMS_MAX = 12
@@ -224,17 +225,19 @@ def verdict(items: list[str], report: dict) -> dict:
 
 # ---- the command ---------------------------------------------------------------------------
 
-def _show(part: dict, data: dict | None) -> None:
+def _show(part: dict, data: dict | None, project=None, home=None) -> None:
     label = f"{part['title']} ({part['id']})"
     if data is None:
-        print(f"No 'done when' list for {label}.")
+        pid = shlex.quote(str(part["id"]))
+        print(f"No 'done when' list for {label}. Write one with: "
+              + command(f"done-when {pid} --add 'the first thing that must be true' 'the next'", project, home))
         return
     if data["status"] == "accepted":
         who = "written by a person" if data.get("by") == "person" else "drafted by a helper and accepted"
         print(f"'Done when' list for {label}: accepted, {who}. A helper must report each item before its work counts as finished.")
     else:
         print(f"'Done when' list for {label}: a draft from a helper, not used yet. "
-              f"Accept it with: all-nighter done-when {part['id']} --accept")
+              "Accept it with: " + command(f"done-when {shlex.quote(str(part['id']))} --accept", project, home))
     for k, item in enumerate(data["items"], 1):
         print(f"  {k}. {item}")
 
@@ -249,7 +252,7 @@ def cmd_done_when(args) -> int:
     the_plan = plan.read_plan(kit.copy, getattr(args, "idea", None))
     picked, errors = plan.pick(the_plan, [args.part])
     if errors:
-        raise OvernightError("; ".join(errors))
+        raise OvernightError("; ".join(errors) + parts_hint(errors, getattr(args, 'project', None), getattr(args, 'home', None)))
     part = {"id": picked[0]["id"], "title": picked[0]["title"]}
     add = getattr(args, "add", None)
     if add and getattr(args, "accept", False):
@@ -262,7 +265,7 @@ def cmd_done_when(args) -> int:
             raise OvernightError("every item was empty")
         print(f"Saved {len(data['items'])} item{'' if len(data['items']) == 1 else 's'} for {part['title']}. "
               "A helper on this part must report each one.")
-        _show(part, data)
+        _show(part, data, project, home)
         return 0
     if getattr(args, "accept", False):
         old = load(kit.home, part["id"])
@@ -272,10 +275,10 @@ def cmd_done_when(args) -> int:
             print(f"The list for {part['title']} is already accepted.")
             return 0
         data = accept(kit.home, part["id"])
-        _show(part, data)
+        _show(part, data, project, home)
         for k, why in sorted(refused_items(data).items()):
             print(f"Warning: item {k} names a call no helper can make ({why}), so a helper can never finish "
                   f"this part while it stays; write the list again with --add if you want the part to be able to finish.")
         return 0
-    _show(part, load(kit.home, part["id"]))
+    _show(part, load(kit.home, part["id"]), project, home)
     return 0

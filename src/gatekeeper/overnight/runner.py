@@ -26,7 +26,7 @@ from gatekeeper import hooks
 from gatekeeper import start as gk_start
 from gatekeeper.launcher import LAUNCHER, LAUNCHER_PATH
 
-from . import cards, claude, codex, donewhen, merge, plan, power, procs, prompt, safety, summary, usage, workspace
+from . import cards, claude, codex, donewhen, layout, merge, plan, power, procs, prompt, safety, summary, usage, workspace
 from .layout import (DISPLAY, HelperContext, Kit, OvernightError, RunPaths, append_jsonl, find_kit, log,
                      new_run_id, open_run, parse_utc, read_json, run_root, utc_now, write_json)
 
@@ -37,7 +37,7 @@ LIVE_EVERY = 60         # seconds between checks that a running helper's part is
 DEFAULT_TICK = 5.0
 HEARTBEAT_EVERY = 30.0
 FORK_LINE = "the idea has two current versions: a person must pick a version first"
-SCRIPT = Path(__file__).resolve().parents[3] / "all-nighter"
+SCRIPT = layout.SCRIPT
 GROUP_WAIT = 15.0       # seconds to wait for a stopped helper's group to be empty
 START_WAIT = 20.0       # seconds the detached start waits for the runner to say it is alive
 
@@ -60,6 +60,35 @@ def _hm(text) -> str:
         return ""
 
 
+def _span_text(seconds: float) -> str:
+    """How long, in words: `23 hours 26 minutes`, `1 hour`, `45 minutes` (rounded down to the minute)."""
+    minutes = max(0, int(seconds // 60))
+    hours, minutes = divmod(minutes, 60)
+    parts = []
+    if hours:
+        parts.append(f"{hours} hour" + ("" if hours == 1 else "s"))
+    if minutes or not hours:
+        parts.append(f"{minutes} minute" + ("" if minutes == 1 else "s"))
+    return " ".join(parts)
+
+
+def when_text(stamp, now: datetime | None = None) -> str:
+    """When a UTC time text comes, in local words, for the stop time: `at 08:00` when it is today, and
+    `tomorrow at 08:00, in 9 hours 12 minutes` (or the day and date, then the same) when it is not, so a
+    stop time that slipped to the next day is seen at once. '' when there is none."""
+    try:
+        when = parse_utc(stamp).astimezone()
+    except (ValueError, TypeError):
+        return ""
+    now = (now or datetime.now(timezone.utc)).astimezone()
+    days = (when.date() - now.date()).days
+    clock = when.strftime("%H:%M")
+    if days == 0:
+        return f"at {clock}"
+    day = "tomorrow" if days == 1 else f"on {when.strftime('%A %d %B')}"
+    return f"{day} at {clock}, in {_span_text((when - now).total_seconds())}"
+
+
 def _names(titles: list[str]) -> str:
     return titles[0] if len(titles) == 1 else ", ".join(titles[:-1]) + " and " + titles[-1]
 
@@ -76,6 +105,11 @@ def _cap_text(cap: dict) -> str:
     value = cap.get("value", 0)
     shown = f"{value:g}"
     return f"{shown}%" if cap.get("kind") == "percent" else f"{shown}h"
+
+
+def _cap_words(cap: dict) -> str:
+    """The cap in words for a person: `75% of Claude's week` or `6h` (helper-hours, all helpers together)."""
+    return _cap_text(cap) + (" of Claude's week" if cap.get("kind") == "percent" else "")
 
 
 def parse_until(text: str, now: datetime | None = None) -> datetime:
@@ -104,9 +138,9 @@ def parse_until(text: str, now: datetime | None = None) -> datetime:
     here = aware.astimezone(timezone.utc)
     start = now.astimezone().astimezone(timezone.utc)
     if here <= start:
-        raise OvernightError("the stop time is already past")
+        raise OvernightError(f"the stop time {raw!r} is already past; give a time that is still to come, such as 08:00")
     if here - start > timedelta(hours=MAX_HOURS):
-        raise OvernightError(f"the stop time is more than {MAX_HOURS} hours away; give one within a day")
+        raise OvernightError(f"the stop time {raw!r} is more than {MAX_HOURS} hours away; give one within a day, such as 08:00")
     return here
 
 
@@ -188,9 +222,10 @@ def cmd_parts(args) -> int:
     project, home = _where(args)
     kit = find_kit(project, home)
     the_plan = plan.read_plan(kit.copy, getattr(args, "idea", None))
+    tonight = {"stale_sessions": stale_sessions(kit.home)}
     rows = []
     for part in the_plan["parts"]:
-        reason = plan.why_not(the_plan, part, {})
+        reason = plan.why_not(the_plan, part, tonight)
         rows.append((part, reason))
     if getattr(args, "json", False):
         shown = dict(the_plan)
@@ -212,13 +247,30 @@ def cmd_parts(args) -> int:
 
 # ---- start ---------------------------------------------------------------------------------
 
+def _need_settings(args, project, home) -> None:
+    """The three settings have no defaults: one `error:` line says what each missing one is, with an example."""
+    missing = []
+    if not getattr(args, "parts", None):
+        missing.append("--parts names the parts of the plan the helpers may work on, by id or exact title, "
+                       f"for example --parts shift-tables (`{layout.command('parts', project, home)}` lists them)")
+    if not getattr(args, "until", None):
+        missing.append("--until is the time the run stops, in your local time, for example --until 08:00")
+    if not getattr(args, "cap", None):
+        missing.append("--cap is the most the helpers may use: helper-hours, all helpers together, such as --cap 6, "
+                       "or, with a stored Claude token, a percent of Claude's week such as --cap 80%")
+    if missing:
+        names = [m.split(" ", 1)[0] for m in missing]
+        raise OvernightError(f"{_names(names)} {'is' if len(names) == 1 else 'are'} not given: " + "; ".join(missing))
+
+
 def cmd_start(args) -> int:
     """`all-nighter start ...`: checks the settings, makes the run folder and detaches the runner (or
     runs it here with --foreground). Returns the exit code."""
     project, home = _where(args)
+    _need_settings(args, project, home)
     kit = find_kit(project, home)
     if not up_running(kit):
-        raise OvernightError("the gatekeeper is not running for this project: run start first")
+        raise OvernightError(layout.not_running_line(kit.project))
 
     # the three settings, which have no defaults
     if getattr(args, "modal", False):
@@ -228,7 +280,7 @@ def cmd_start(args) -> int:
         raise OvernightError("the idea has two current versions: a person must pick a version first")
     picked, errors = plan.pick(the_plan, list(args.parts))
     if errors:
-        raise OvernightError("; ".join(errors))
+        raise OvernightError("; ".join(errors) + layout.parts_hint(errors, getattr(args, 'project', None), getattr(args, 'home', None)))
     if not picked:
         raise OvernightError("no part was picked")
     until = parse_until(args.until)
@@ -298,18 +350,25 @@ def cmd_start(args) -> int:
     log(run, f"run {run_id} made: {len(picked)} parts, stops {settings['until']}, cap {_cap_text(cap)}")
 
     # the start line
+    stop_cmd = layout.command("stop", getattr(args, "project", None), getattr(args, "home", None))
     print(f"{DISPLAY} starts now on {len(picked)} part{'' if len(picked) == 1 else 's'} "
-          f"({_names([p['title'] for p in picked])}). It stops at {_hm(settings['until'])}, at the cap of "
-          f"{_cap_text(cap)}, or when no parts are left.")
+          f"({_names([p['title'] for p in picked])}). It stops {when_text(settings['until'])}, at the cap of "
+          f"{_cap_words(cap)}, or when no parts are left.")
     if cap["kind"] == "hours":
-        room = settings["helpers"] * (until - datetime.now(timezone.utc)).total_seconds() / 3600
+        count = min(settings["helpers"], len(picked))  # no more helpers than parts can run at once
+        room = count * (until - datetime.now(timezone.utc)).total_seconds() / 3600
         if cap["value"] > room:
-            count = settings["helpers"]
             about = _room_text(room)
             unit = "helper-hour" if cap["value"] == 1 else "helper-hours"
-            print(f"Note: the cap of {cap['value']:g} {unit} is more than {count} helper{'' if count == 1 else 's'} "
-                  f"can use before {_hm(settings['until'])} ({about}), so the stop time will end "
-                  f"the run first.")
+            line = (f"Note: the cap of {cap['value']:g} {unit} is more than {count} helper{'' if count == 1 else 's'} "
+                    f"can use before {_hm(settings['until'])} ({about}), so the stop time will end "
+                    f"the run first.")
+            bare = re.fullmatch(r"\s*\d+(\.\d+)?\s*", str(args.cap)) is not None
+            if bare and use_claude and usage.MIN_REPORTED_PERCENT <= cap["value"] <= 100:
+                shown = f"{cap['value']:g}%"
+                line += (f" If you meant {shown} of Claude's week, stop this run ({stop_cmd}) and start it again "
+                         f"with --cap {shown}.")
+            print(line)
     for line in power.start_lines(power.on_battery()):
         print(line)
     if settings["test"]:
@@ -320,12 +379,10 @@ def cmd_start(args) -> int:
     for line in notes:
         print(f"Note: {line}.")
     print(f"The run's folder: {root}")
-    where = "".join(f" --{flag} {shlex.quote(str(getattr(args, flag)))}"
-                    for flag in ("project", "home") if getattr(args, flag, None))
-    script = shlex.quote(str(SCRIPT))
-    print(f"See how it stands: {script} status{where}")
-    print(f"Stop it: {script} stop{where}")
-    print(f"Read the morning summary: {script} summary{where}")
+    where = (getattr(args, "project", None), getattr(args, "home", None))
+    print(f"See how it stands: {layout.command('status', *where)}")
+    print(f"Stop it: {stop_cmd}")
+    print(f"Read the morning summary: {layout.command('summary', *where)}")
     sys.stdout.flush()
 
     if getattr(args, "foreground", False):
@@ -1083,7 +1140,7 @@ def start_one(kit: Kit, run: RunPaths, part_id: str, program: str) -> dict:
     if night.data.get("stopped_at"):
         raise OvernightError("this run has ended")
     if not up_running(kit):
-        raise OvernightError("the gatekeeper is not running for this project: run start first")
+        raise OvernightError(layout.not_running_line(kit.project))
     the_plan = plan.read_plan(kit.copy, night.settings.get("idea"))
     part = next((p for p in the_plan["parts"] if p["id"] == part_id), None)
     if part is None:
@@ -1140,11 +1197,15 @@ def cmd_status(args) -> int:
     if state["running"]:
         head = "running"
     elif data.get("stopped_at"):
-        head = f"ended at {_hm(data['stopped_at'])} ({data.get('stop_reason')})"
+        head = f"ended at {_hm(data['stopped_at'])}. {summary._stop_sentence(data)}"
     else:
         head = "not running: its process is gone and it left no stop record"
     print(f"{DISPLAY} run {data['id']}: {head}")
-    print(f"Started {_hm(data.get('started_at'))}. Stops at {_hm(settings['until'])}. Cap: {_cap_text(settings['cap'])}.")
+    if state["running"]:
+        stop_line = f"Stops {when_text(settings['until'])}."
+    else:
+        stop_line = f"Was set to stop at {_hm(settings['until'])}."
+    print(f"Started {_hm(data.get('started_at'))}. {stop_line} Cap: {_cap_words(settings['cap'])}.")
     print("Usage: " + (state["usage"]["line"] or "no reading yet"))
     if not state["helpers"]:
         print("No helper has started yet.")
@@ -1155,7 +1216,7 @@ def cmd_status(args) -> int:
         if record.get("ended_at"):
             line += ", merged" if item["merged"] else ", not merged"
         print(line)
-    print(f"Cards waiting for a person: {len(state['cards'])}")
+    print(f"Waiting for you: {len(state['cards'])}")
     return 0
 
 
@@ -1226,7 +1287,7 @@ def cmd_stop(args) -> int:
     run = open_run(kit.home, getattr(args, "run", None))
     data = read_json(run.run_json) or {}
     if data.get("stopped_at"):
-        print(f"The run had already ended ({data.get('stop_reason')}).")
+        print(f"The run had already ended. {summary._stop_sentence(data)}")
     elif _runner_alive(data):
         try:
             os.kill(data["runner_pid"], signal.SIGTERM)
@@ -1245,7 +1306,7 @@ def cmd_stop(args) -> int:
             time.sleep(0.5)
         else:
             print(f"The run is still stopping after {STOP_WAIT} seconds; it is finishing a helper's work. "
-                  "Look again with `all-nighter status`.")
+                  f"Look again with {layout.command('status', getattr(args, 'project', None), getattr(args, 'home', None))}.")
     else:
         write_json(run.stop_request, {"at": utc_now(), "by": "all-nighter stop"})
         if not _stop_orphans(run, kit):
@@ -1254,5 +1315,6 @@ def cmd_stop(args) -> int:
     if run.summary_txt.is_file():
         print(f"The summary: {run.summary_txt}")
     else:
-        print(f"The summary is built by `all-nighter summary` (it will be at {run.summary_txt}).")
+        print(f"The summary is built by {layout.command('summary', getattr(args, 'project', None), getattr(args, 'home', None))} "
+              f"(it will be at {run.summary_txt}).")
     return 0
