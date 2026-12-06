@@ -231,7 +231,7 @@ def test_start_refuses_modal_and_bad_settings(kitchen, capsys):
     refused(kitchen, capsys, kitchen.argv(until=past), "already past")
     far = (datetime.now() + timedelta(hours=30)).isoformat(timespec="seconds")
     refused(kitchen, capsys, kitchen.argv(until=far), "more than 24 hours away")
-    refused(kitchen, capsys, kitchen.argv(cap="lots"), "the cap is a percent")
+    refused(kitchen, capsys, kitchen.argv(cap="lots"), "the cap is helper-hours such as 6")
     refused(kitchen, capsys, kitchen.argv(cap="50%"), "75%")
 
 
@@ -649,7 +649,8 @@ def test_a_codex_hooks_check_failure_turns_codex_off_and_the_part_runs_with_clau
 def test_a_percent_cap_is_refused_with_no_claude_token_and_codex(kitchen, capsys, monkeypatch):
     monkeypatch.setattr(claude.claude_token, "read_token", lambda *a, **k: None)
     refused(kitchen, capsys, kitchen.argv("--codex", "--codex-cmd", sys.executable, claude_cmd=False, cap="80%"),
-            "a percent cap reads Claude's week, and no Claude helper can start; give an hours cap such as 6h")
+            "a percent cap reads the week of the Claude subscription, and no Claude helper runs under a stored token "
+            "tonight; give helper-hours such as 6")
 
 
 def test_a_rejected_five_hour_reading_under_an_hours_cap_stops_the_claude_helpers(kitchen, capsys):
@@ -884,6 +885,8 @@ def test_the_start_line_says_the_test_command_runs_offline_only_when_there_is_on
     assert "The test command runs offline, in a fresh copy of the code." in with_test.stdout
     without = kitchen.cli(*kitchen.argv("--foreground", parts=(SIGNIN,), until=until, test=False))
     assert "runs offline" not in without.stdout
+    note = "No test command was given, so nothing merges tonight: each helper's branch waits for you, by name, in the morning summary."
+    assert without.stdout.count(note) == 1 and note not in with_test.stdout
     assert len(kitchen.runs()) == 2  # one folder per start: `kitchen.run()` and `data()` need exactly one
 
 

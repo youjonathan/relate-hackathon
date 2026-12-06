@@ -248,8 +248,8 @@ def cmd_start(args) -> int:
     if want_codex and not _command_ok(codex_cmd):
         raise OvernightError(f"`{codex_cmd} --version` could not be run; is codex installed?")
     if not use_claude and cap["kind"] == "percent":
-        raise OvernightError("a percent cap reads Claude's week, and no Claude helper can start; "
-                             "give an hours cap such as 6h")
+        raise OvernightError("a percent cap reads the week of the Claude subscription, and no Claude helper runs "
+                             "under a stored token tonight; give helper-hours such as 6")
 
     # notes for the summary
     if not hooks.decide_allowed(kit.copy):
@@ -294,6 +294,9 @@ def cmd_start(args) -> int:
         print(line)
     if settings["test"]:
         print("The test command runs offline, in a fresh copy of the code.")
+    else:
+        print("No test command was given, so nothing merges tonight: each helper's branch waits for you, "
+              "by name, in the morning summary.")
     for line in notes:
         print(f"Note: {line}.")
     print(f"The run's folder: {root}")

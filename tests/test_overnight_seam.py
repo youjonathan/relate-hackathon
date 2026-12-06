@@ -257,6 +257,7 @@ def test_parser():
         assert sub in helped.stdout
     started = run_cli("start", "--help")
     assert started.returncode == 0 and "--cap" in started.stdout and "--foreground" in started.stdout
+    assert "the usage cap: helper-hours, such as 6" in " ".join(started.stdout.split())
     missing = run_cli("start", "--parts", "a", "--until", "08:00")
     assert missing.returncode == 2 and "--cap" in missing.stderr
     too_many = run_cli("start", "--parts", "a", "--until", "08:00", "--cap", "80%", "--helpers", "5")
