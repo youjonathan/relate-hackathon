@@ -707,7 +707,8 @@ class Run:
             return None
         view.update(last_change=answer.get("last_change"), all=all_versions,
                     say_back=answer.get("say_back") if isinstance(answer.get("say_back"), bool) else None,
-                    notes=answer.get("notes") if isinstance(answer.get("notes"), bool) else None)
+                    notes=answer.get("notes") if isinstance(answer.get("notes"), bool) else None,
+                    **({"raise": answer["raise"]} if isinstance(answer.get("raise"), bool) else {}))
         ag["view"] = view
         return view
 
@@ -798,7 +799,7 @@ class Run:
             tell_command = self.says_back(view) and not stop_mode_stopped
             if tell_command and clash is None:  # one sentence on `--clash`, where the switch is on and the copy and slip take it
                 from . import questionhooks
-                clash = questionhooks.clash_sentence(self.copy, self.st) or ""
+                clash = questionhooks.clash_sentence(view) or ""
             facts = version_facts(e, self.agent_name, self.copy if tell_command else None, self.session, self.codex,
                                   None if stop_mode_stopped else self.copy, clash or None)
             if used + len(facts) + 2 > (CODEX_CONTEXT_MAX if self.codex else CONTEXT_MAX) and (told or parts):
@@ -1387,6 +1388,8 @@ def say_back(copy_dir, version: str, line: str, folder=None, session: str | None
                     made.append(("SAID", "OF")[n - 1])
             elif n == 0 and "taken" in str(outcome.get("reason")):
                 item_there = True  # an earlier run made the item; the links are made below if missing
+                if clash:
+                    _same_line(copy, sid, text, version)
             elif not (n and settled(outcome)):  # a link that is already there counts as done
                 raise HooksError(f"the gatekeeper did not take the line: {outcome.get('headline')}: {outcome.get('reason')}")
         if item_there and not made and not clash:
@@ -1403,6 +1406,15 @@ def say_back(copy_dir, version: str, line: str, folder=None, session: str | None
         raise HooksError("the gatekeeper was asked but did not answer in time; the line may or may not be "
                          "recorded, and nothing was noted. Check again before asking twice") from None
     return [f'Recorded for {version}: "{text}" (3 of 3 steps accepted)']
+
+
+def _same_line(copy, said_id: str, text: str, version: str) -> None:
+    """With `clash` and a line already recorded: refuse, before anything more is recorded, a line that differs."""
+    from . import questionhooks
+    try:
+        questionhooks.check_same_line(copy, said_id, text, version)
+    except questionhooks.RaiseError as e:
+        raise HooksError(str(e)) from None
 
 
 def _raise_ways(clash: bool, options) -> list[str]:

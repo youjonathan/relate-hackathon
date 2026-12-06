@@ -254,7 +254,14 @@ def told(world, env=SWITCH_ON):
     return context(out)
 
 
-def test_the_sentence_follows_the_say_back_command_with_the_switch_on_and_is_absent_off(world, ups):
+@pytest.fixture
+def up_switch_on(monkeypatch):
+    """`up` answers `raise` only with the `questions` switch on in its own environment."""
+    import test_always_on
+    monkeypatch.setitem(test_always_on.ENV, "RELATE_SWITCHES_ON", "questions")
+
+
+def test_the_sentence_follows_the_say_back_command_with_the_switch_on_and_is_absent_off(world, ups, up_switch_on):
     heard_unheard(world, ups)
     text = told(world)
     lines = text.splitlines()
@@ -276,7 +283,7 @@ def test_the_sentence_is_not_told_with_the_switch_off(world, ups):
     assert "--clash" not in text and text.splitlines()[-1].startswith("This helper's own reading of this change")
 
 
-def test_the_sentence_is_not_told_where_the_slip_lacks_the_raise_lines(tmp_path, ups):
+def test_the_sentence_is_not_told_where_the_slip_lacks_the_raise_lines(tmp_path, ups, up_switch_on):
     w = make_world(tmp_path, [a for a in HOOK_ALLOW if a not in RAISE_LINES])
     try:
         up, _ = started(w, ups)
@@ -287,14 +294,14 @@ def test_the_sentence_is_not_told_where_the_slip_lacks_the_raise_lines(tmp_path,
         w.close_all()
 
 
-def test_a_session_start_that_tells_a_version_ends_with_the_say_back_fact_and_the_sentence(world, ups):
+def test_a_session_start_that_tells_a_version_ends_with_the_say_back_fact_and_the_sentence(world, ups, up_switch_on):
     up = start(world, ups)
     sign(world, up, first())
     out, code, err = hook(world, "SessionStart", "tell", extra={"source": "startup"}, env=SWITCH_ON)
     assert code == 0, err
     lines = context(out).splitlines()
     assert lines[-1] == questionhooks.CLASH_SENTENCE and lines[-2].startswith("This helper's own reading of this change")
-    off, _, _ = hook(world, "SessionStart", "tell", session="55555555-aaaa-bbbb-cccc-666666666666", extra={"source": "startup"})
+    off, _, _ = hook(world, "SessionStart", "tell", session="55555555-aaaa-bbbb-cccc-666666666666", extra={"source": "startup"}, env={"RELATE_SWITCHES_ON": ""})
     assert "--clash" not in context(off)
 
 
@@ -325,7 +332,7 @@ def test_codex_cuts_the_sentence_before_the_say_back_fact_and_both_caps_hold(wor
     assert hooks.version_facts(entry(), "agent", None, CS, clash=sentence) == hooks.version_facts(entry(), "agent", None, CS)
 
 
-def test_a_codex_text_with_the_sentence_stays_within_six_thousand_characters(world, ups):
+def test_a_codex_text_with_the_sentence_stays_within_six_thousand_characters(world, ups, up_switch_on):
     from test_codex_hooks import begin
     up, _ = begin(world, ups)
     sign(world, up, second())
@@ -333,8 +340,7 @@ def test_a_codex_text_with_the_sentence_stays_within_six_thousand_characters(wor
     assert questionhooks.CLASH_SENTENCE in text and len(text) <= hooks.CODEX_CONTEXT_MAX == 6000
 
 
-def test_with_the_switch_off_the_sentence_is_never_asked_for(world, monkeypatch):
+def test_with_the_switch_off_the_sentence_is_never_told(world, monkeypatch):
     monkeypatch.delenv("RELATE_SWITCHES_ON", raising=False)
-    assert questionhooks.can_raise(world.laptop) is False  # no graph is read: the copy has none running here
-    assert questionhooks.clash_sentence(world.laptop) is None
+    assert questionhooks.clash_sentence({"raise": True}) is None   # even an `up` that says yes
     assert hooks.version_facts(entry(), "agent", world.laptop, CS, clash=None) == hooks.version_facts(entry(), "agent", world.laptop, CS)

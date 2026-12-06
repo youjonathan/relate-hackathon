@@ -173,21 +173,30 @@ def raised(conn, laptops: dict | None = None) -> list[dict]:
     when it had none), its work (an id or null) and the question asked from it (the earliest, or null). One query;
     a copy whose kinds have no `Raised` has none, and Relate answers an unknown label with no rows, not an error.
     `laptops` is {agent id: the copy that added it}."""
+    return _raised_read(conn, laptops)[0]
+
+
+def _raised_read(conn, laptops: dict | None = None) -> tuple[list[dict], dict[str, dict]]:
+    """`raised`'s answer and, for every question with an `ASKED_FROM` link (not only each raise's earliest), the
+    `raised_from` it shows: {question id: {id, line, agent name}}."""
     laptops = laptops or {}
     found: dict[str, dict] = {}
+    from_raise: dict[str, dict] = {}
     for r in sorting.run(conn, RAISED):
         found.setdefault(r["id"], r)
+        if r["question"]:
+            from_raise.setdefault(r["question"], {"id": r["id"], "line": r["line"], "agent": r["agent_name"]})
     out = [{"id": r["id"], "line": r["line"], "options": _titles(r["options"]), "at": r["at"],
             "agent": {"id": r["agent"], "name": r["agent_name"], "tool": r["tool"],
                       "laptop": laptops.get(r["agent"])},
             "version": r["version"], "idea": r["idea"],
             "part": {"id": r["part"], "title": r["part_title"]} if r["part"] else None,
             "work": r["work"], "question": r["question"]} for r in found.values()]
-    return sorted(out, key=lambda r: (r["at"] or "", r["id"]), reverse=True)
+    return sorted(out, key=lambda r: (r["at"] or "", r["id"]), reverse=True), from_raise
 
 
 def read(conn, idea: str | None = None, laptops: dict | None = None, copy_dir=None, with_raised: bool = True,
-         raised_rows: list[dict] | None = None) -> dict:
+         raised_from: dict[str, dict] | None = None) -> dict:
     """The questions of the copy (those asked in a version of `idea` when it is given), as docs/page-data.md
     says. `laptops` is {agent id: the copy that added it}; a helper not in it has `laptop` null. `copy_dir` is the
     copy's folder: each option's `claim` line names it (null without it)."""
@@ -219,9 +228,7 @@ def read(conn, idea: str | None = None, laptops: dict | None = None, copy_dir=No
 
     from_raise: dict[str, dict] = {}
     if with_raised:
-        for r in (raised(conn, laptops) if raised_rows is None else raised_rows):
-            if r["question"]:
-                from_raise.setdefault(r["question"], {"id": r["id"], "line": r["line"], "agent": r["agent"]["name"]})
+        from_raise = _raised_read(conn, laptops)[1] if raised_from is None else raised_from
     out = []
     for q in questions.values():
         if idea is not None and q["idea"] != idea:
@@ -283,11 +290,12 @@ def page_read(data, idea: str | None) -> tuple[int, dict]:
     on = switches.on("questions")
     try:
         rows: list[dict] | None = None
+        from_raise: dict[str, dict] = {}
         if on and "Raised" in data.kinds.fields:  # a copy whose kinds have no Raised holds none
-            rows = data._read(lambda: raised(Reader(data.conn), data._laptops()))
+            rows, from_raise = data._read(lambda: _raised_read(Reader(data.conn), data._laptops()))
         if "Question" in data.kinds.fields:
             state = data._read(lambda: read(Reader(data.conn), idea, data._laptops(), copy_dir, with_raised=on,
-                                            raised_rows=rows or []))
+                                            raised_from=from_raise))
         else:  # a copy whose kinds have no Question holds none
             state = {"questions": [], "open": 0, "settled": 0, "queries": dict(QUERIES)}
         if on:

@@ -499,7 +499,13 @@ class PageData:
         from . import questionstate, switches
         if not switches.on("questions") or "Question" not in self.kinds.fields:
             return None
-        return self._read(lambda: questionstate.read(demostate.Reader(self.conn)))
+        def read():
+            reader = demostate.Reader(self.conn)
+            if "Raised" not in self.kinds.fields:   # a copy whose kinds have no Raised holds none
+                return {**questionstate.read(reader, with_raised=False), "raised": []}
+            rows, from_raise = questionstate._raised_read(reader, self._laptops())
+            return {**questionstate.read(reader, laptops=self._laptops(), raised_from=from_raise), "raised": rows}
+        return self._read(read)
 
     def close(self) -> None:
         self._closed = True

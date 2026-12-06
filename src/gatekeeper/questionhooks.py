@@ -464,7 +464,6 @@ def check_option(gate, copy_dir, option_id: str, session: str) -> None:
 
 OPTIONS_MAX = 3  # the most ways a raise names
 OPTION_MAX = 80  # the most characters of one way
-RAISE_CACHE = 30  # seconds the answer to "may this copy raise" is kept in a session's state
 CLASH_SENTENCE = ('If this change clashes with this helper\'s work, run the same command with --clash and up to '
                   'three --option "a way the team could go" added: that marks it for a person to ask the team '
                   'and changes nothing in the plan.')
@@ -473,6 +472,7 @@ KIND_THERE = "MATCH (k:Kind {name: 'Raised'}) RETURN k.name AS name"
 GRANTS = ("MATCH (h:Helper {name: $helper})-[:CURRENT_SLIP]->(:Slip)-[:ALLOWS]->(l:SlipLine) "
           "RETURN l.verb AS verb, l.kind AS kind, l.fields AS fields, l.link AS link, "
           "l.from_kind AS from_kind, l.to_kind AS to_kind")
+SAID_LINE = "MATCH (s:SaidBack {id: $id}) RETURN s.line AS line"
 RAISED_OPTIONS = "MATCH (r:Raised {id: $id}) RETURN r.options AS options"
 RAISE_LINES = (("add Raised (options, at)", "RAISED"), ("link Raised RAISES SaidBack", "RAISES"),
                ("link Raised RAISED_ON Work", "RAISED_ON"))
@@ -550,27 +550,21 @@ def check_raise(copy_dir, work: bool) -> None:
         raise RaiseError("a clash cannot be raised here, so no line was recorded: this copy lacks " + "; ".join(lacking))
 
 
-def can_raise(copy_dir, st=None) -> bool:
-    """Whether a helper may be told about `--clash`: the switch is on and the copy and slip take a raise.
-    The answer is kept in the session's state for `RAISE_CACHE` seconds (a read of the graph starts a server)."""
-    if not on():
+def may_raise(kinds, slip) -> bool:
+    """Whether a helper may be told about `--clash`, from the copy's kinds and the helper's current slip, as
+    `hooks.may_say_back` is: the `questions` switch is on, the kinds have `Raised` with `RAISES` to a SaidBack,
+    and the slip grants `add Raised (options, at)` and `link Raised RAISES SaidBack`. `up` answers it as `raise`."""
+    if not on() or slip is None or "Raised" not in kinds.fields or ("Raised", "SaidBack") not in kinds.links.get("RAISES", ()):
         return False
-    now = time.time()
-    kept = st.data.get("raise_ok") if st is not None else None
-    if isinstance(kept, dict) and now - kept.get("at", 0) < RAISE_CACHE and kept.get("copy") == str(copy_dir):
-        return bool(kept.get("ok"))
-    try:
-        ok = not missing_for_raise(copy_dir, False)
-    except Exception:
-        ok = False
-    if st is not None:
-        st.data["raise_ok"] = {"ok": ok, "at": now, "copy": str(copy_dir)}
-    return ok
+    adds = any(g.verb == "add" and g.kind == "Raised" and {"options", "at"} <= set(g.fields) for g in slip.grants)
+    return adds and any(g.verb == "link" and (g.from_kind, g.link, g.to_kind) == ("Raised", "RAISES", "SaidBack")
+                        for g in slip.grants)
 
 
-def clash_sentence(copy_dir, st=None) -> str | None:
-    """The one sentence a helper is told after the say-back command, or None."""
-    return CLASH_SENTENCE if can_raise(copy_dir, st) else None
+def clash_sentence(view) -> str | None:
+    """The one sentence a helper is told after the say-back command, or None: `view` is the read `up` answered, whose
+    `raise` is true when the copy and slip take a raise (an `up` that gave no `raise` tells nothing)."""
+    return CLASH_SENTENCE if on() and isinstance(view, dict) and view.get("raise") is True else None
 
 
 def session_work(folder, session: str, st=None) -> str | None:
@@ -589,6 +583,20 @@ def session_work(folder, session: str, st=None) -> str | None:
                 continue
     work = data.get("work") if isinstance(data, dict) else None
     return work.get("id") if isinstance(work, dict) and isinstance(work.get("id"), str) else None
+
+
+def check_same_line(copy_dir, said_id: str, text: str, version: str) -> None:
+    """Raise `RaiseError` when the line already recorded for this helper about `version` is not `text`: the raise
+    would be marked on a line other than the one the helper just wrote, and the old line stays."""
+    from .pagedata import ReadOnlyConnection
+    conn = ReadOnlyConnection(Path(copy_dir) / "graph")
+    try:
+        found = _run(conn, SAID_LINE, {"id": said_id})
+    finally:
+        conn.close()
+    if found and hooks.said_line(found[0]["line"]) != text:
+        raise RaiseError(f"a different line is already recorded for this helper about {version}; one line for a "
+                         "change, and it stays as it was, so no clash was recorded")
 
 
 def _read_raise(copy_dir, raised_id: str) -> list | None:
@@ -618,7 +626,8 @@ def record_raise(gate, copy_dir, copy_name: str, agent_id: str, said_id: str, ve
     links = [("RAISES", said_id)] + ([("RAISED_ON", work_id)] if work_id else [])
     part = "the gatekeeper stopped answering part way, so the clash may be only partly recorded; nothing was noted. Run the command again to finish it"
     item_there, made = False, []
-    outcome = hooks.add_item(gate, "Raised", rid, {"options": ways})
+    # note=False, as the say-back's own steps: a stopped `up` leaves nothing queued in pending.jsonl
+    outcome = gate.submit({"action": "add_item", "kind": "Raised", "item_id": rid, "fields": {"options": ways}}, note=False)
     if outcome is None:
         raise RaiseError(down)
     if outcome.get("outcome") == "accepted":
@@ -631,7 +640,7 @@ def record_raise(gate, copy_dir, copy_name: str, agent_id: str, said_id: str, ve
     else:
         raise RaiseError(f"the gatekeeper did not take the clash: {outcome.get('headline')}: {outcome.get('reason')}")
     for link, target in links:
-        outcome = hooks.add_link(gate, link, rid, target)
+        outcome = gate.submit({"action": "add_link", "link": link, "from_id": rid, "to_id": target}, note=False)
         if outcome is None:
             raise RaiseError(part)
         if outcome.get("outcome") == "accepted":
