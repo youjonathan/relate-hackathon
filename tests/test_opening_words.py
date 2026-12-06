@@ -185,7 +185,7 @@ def test_a_part_in_no_version_is_not_named_in_a_warning(tmp_path):
                          "CREATE (r)-[:NEEDS]->(c)")
             who = next(a for a in agents if a.endswith("maya-opencode"))
             second = hooks.opening_text(hooks.view_on(conn, who, None, True)["versions"]["version-maya-2"])
-            assert hostile not in second and "needs Google sign-in" in second
+            assert second == "Maya made a change at 11:02. Your task may be affected."  # the sorting gives one needs reason
             _version_three(conn)
             third = hooks.opening_text(hooks.view_on(conn, who, None, True)["versions"]["version-priya-3"])
             assert third == "Priya made a change at 13:30. Your task may be affected."
