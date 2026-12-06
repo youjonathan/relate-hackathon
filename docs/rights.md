@@ -62,7 +62,7 @@ Why these names. `Rights` is the review's word for the team's list. A line and a
 ## The rights in force
 `rights.current(conn)` (the gatekeeper-checks build writes it): the Rights that no Rights supersedes; when several are left (a fork: two copies each signed while apart) the one with the newest `at`, a tie going to the larger id as text (`demo.pick_current`, the rule the demo and the event use). Its lines and classes are the ones `LISTED_IN` it, read in `line_order` and `class_order`. **No signed Rights: the starter copy** (`kinds/rights-starter.json`, read from the checkout the program runs from) is the rights in force, with `"source": "starter"`.
 
-The read returns exactly:
+`rights.in_force(conn)` is that read, and `rights.answers_for(conn, agent_id)` the latest answer to each of an Agent's asks. The running `up` answers both in its `rights` operation (`docs/always-on.md`), where `id` is `null` (not `""`) for the starter copy. The read returns exactly:
 ```
 {"source": "signed" | "starter", "id": <Rights id or "">, "at": <time or "">,
  "lines":   {<key>: {"who", "words", "kinds": [<kind name>, ...]}, ...},   # in the starter's order

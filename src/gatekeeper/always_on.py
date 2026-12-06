@@ -89,7 +89,8 @@ class AlwaysOn:
                      "check_statement": self._op_check_statement,
                      "sync": self._op_sync, "ping": self._op_ping, "unheard": self._op_unheard,
                      "start": self._op_start, "choice": self._op_choice,
-                     "heard": self._op_heard, "may_decide": self._op_may_decide}
+                     "heard": self._op_heard, "may_decide": self._op_may_decide,
+                     "rights": self._op_rights}
 
     # -- state file --
 
@@ -440,6 +441,14 @@ class AlwaysOn:
     def _op_start(self, request) -> dict:
         """What a session's start needs: `unheard` and the live choices. Never writes."""
         return self._view(request, with_live=True)
+
+    def _op_rights(self, request) -> dict:
+        """The team's rights in force and this Agent's answers to its asks (docs/rights.md). Never writes."""
+        agent = request.get("agent")
+        if not isinstance(agent, str) or not agent:
+            return _error('this needs an "agent" (text)')
+        from . import rights
+        return self._read(lambda conn, last: rights.op_answer(conn, agent))
 
     def _op_choice(self, request) -> dict:
         choice = request.get("id")
