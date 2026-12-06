@@ -8,7 +8,8 @@
 
 ## Reused code
 - One package is copied into the repository: `@relate/relate-wasm` 1.3.0, Neo4j's Relate compiled to WebAssembly, in `web/vendor/relate-wasm/` (11 files, copied as published and unmodified, plus the Apache-2.0 `LICENSE` text from Relate's own repository). The judges' no-install page runs it in the browser. It is licensed Apache-2.0. `web/vendor/relate-wasm/SOURCE.md` names the package, its npm integrity and the sha256 of each file, and says how to fetch it again (`npm pack @relate/relate-wasm@1.3.0 --ignore-scripts`).
-- Apart from that package, none. All other code here was written on or after 2026-11-26 (the first commit in this repository is dated 2026-11-26).
+- Four typefaces are copied into `src/gatekeeper/app/fonts/`, one folder each with the family's own `OFL.txt` beside its files: Atkinson Hyperlegible Next (Copyright 2020-2024 The Atkinson Hyperlegible Next Project Authors), Fraunces (Copyright 2018 The Fraunces Project Authors), Doto (Copyright 2024 The Doto Project Authors) and Shantell Sans (Copyright 2022 The Shantell Sans Project Authors). Each is under the SIL Open Font License 1.1, which allows shipping it in an app; none declares a Reserved Font Name. The files are the variable fonts of the `google/fonts` repository (`ofl/<family>/`), converted to woff2 (Shantell Sans also cut to Latin letters, figures and punctuation, with all its axes kept).
+- Apart from that package and those typefaces, none. All other code here was written on or after 2026-11-26 (the first commit in this repository is dated 2026-11-26).
 - The author's earlier June 2026 project, "AI Shared Brain", was checked on 2026-11-26: it was design notes only and has no code. A few of its ideas are used here (record who wrote each fact; replace rather than delete; "what changed since a point in time"; stop notes echoing between copies). Details: `checks/d_ai_shared_brain.md`.
 
 ## Libraries and programs used (not reused code)

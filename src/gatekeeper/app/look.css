@@ -1,5 +1,15 @@
-/* the two faces: every rule reads these, so a later font pick is a one-line change here (bloom.js reads --font-text too) */
-:root{--font-heading:"Atkinson Hyperlegible Next",system-ui,sans-serif; --font-text:"Atkinson Hyperlegible Next",system-ui,sans-serif; --weight-heading:800}
+/* the faces, one job each: every rule reads these, so a later font pick is a one-line change here (bloom.js reads --font-text too).
+   Fraunces names the things and heads the screens; Atkinson Hyperlegible Next is for reading; Doto (--font-clock) is for the clock
+   figure and Shantell Sans (--font-kind) for the moon's kind line, and no rule reads those two yet. Files: fonts/<family>/ with its OFL.txt. */
+:root{--font-heading:"Fraunces",Georgia,serif; --font-text:"Atkinson Hyperlegible Next",system-ui,sans-serif; --weight-heading:650; --font-clock:"Doto",ui-monospace,monospace; --font-kind:"Shantell Sans",system-ui,sans-serif}
+@font-face{font-family:"Atkinson Hyperlegible Next";font-style:normal;font-weight:200 800;font-display:swap;src:url("fonts/atkinson-hyperlegible-next/AtkinsonHyperlegibleNext-var.woff2") format("woff2")}
+@font-face{font-family:"Atkinson Hyperlegible Next";font-style:italic;font-weight:200 800;font-display:swap;src:url("fonts/atkinson-hyperlegible-next/AtkinsonHyperlegibleNext-Italic-var.woff2") format("woff2")}
+@font-face{font-family:"Fraunces";font-style:normal;font-weight:100 900;font-display:swap;src:url("fonts/fraunces/Fraunces-var.woff2") format("woff2")}
+@font-face{font-family:"Doto";font-style:normal;font-weight:100 900;font-display:swap;src:url("fonts/doto/Doto-var.woff2") format("woff2")}
+@font-face{font-family:"Shantell Sans";font-style:normal;font-weight:300 800;font-display:swap;src:url("fonts/shantell-sans/ShantellSans-latin-var.woff2") format("woff2")}
+/* where the heading face is set (every rule that reads --font-heading, and the Graph's inline heads): soft and a little wonky, held at Atkinson's x-height so lines keep their length.
+   !important because every heading rule sets its face with the font shorthand (some inline), which resets both properties */
+.ov-name,.d-title,.field,.np-q,.nt-t,.crumb,.hpanel .ph,.gcard .s,.dm-name,.dm-answer,.dm-sh,.hp-q,.nw-side .nw-sh,.nw-title .nw-in,.ev-name,.ev-sec,.ev-big,.ev-score .ev-text,.rs-h1,.rs-h2,.rs-ct,.pr-evt,[style*="var(--font-heading)"]{font-variation-settings:"SOFT" 100,"WONK" 1 !important;font-size-adjust:.496 !important}
 :root{
   /* surfaces */ --bg:#08090A; --panel:#0F1012; --raised:#16171B; --overlay:#1D1F25;
   /* lines */    --line:#23252a; --line2:#34343a;

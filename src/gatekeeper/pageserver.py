@@ -46,12 +46,19 @@ SWITCHES_ENV = switch_file.ENV          # comma-separated names switched on for 
 SCREENS = ("graph", "product", "change", "helpers", "new", "notes", "demo", "event", "research", "question")
 FRAME_FILES = {"queue.js": "text/javascript", "queue.css": "text/css"}   # the queue panel (docs/app-screens.md)
 SKY_FILES = {"sky.js": "text/javascript", "sky.css": "text/css"}   # the night sky behind the app (docs/app-screens.md)
+FONT_FILES = {   # the typefaces, each with its licence beside it (docs/app-screens.md, "The type")
+    "fonts/atkinson-hyperlegible-next/AtkinsonHyperlegibleNext-var.woff2": "font/woff2",
+    "fonts/atkinson-hyperlegible-next/AtkinsonHyperlegibleNext-Italic-var.woff2": "font/woff2",
+    "fonts/atkinson-hyperlegible-next/OFL.txt": "text/plain",
+    "fonts/fraunces/Fraunces-var.woff2": "font/woff2", "fonts/fraunces/OFL.txt": "text/plain",
+    "fonts/doto/Doto-var.woff2": "font/woff2", "fonts/doto/OFL.txt": "text/plain",
+    "fonts/shantell-sans/ShantellSans-latin-var.woff2": "font/woff2", "fonts/shantell-sans/OFL.txt": "text/plain"}
 APP_FILES = {"index.html": "text/html", "look.css": "text/css",
-             "app.js": "text/javascript", "bloom.js": "text/javascript", **FRAME_FILES, **SKY_FILES,
+             "app.js": "text/javascript", "bloom.js": "text/javascript", **FRAME_FILES, **SKY_FILES, **FONT_FILES,
              **{f"screen-{n}.js": "text/javascript" for n in SCREENS},
              **{f"screen-{n}.css": "text/css" for n in SCREENS if n != "graph"}}  # the only names under /app/
-PAGE_POLICY = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
-               "font-src https://fonts.gstatic.com; connect-src 'self'; img-src 'self' data:; "
+PAGE_POLICY = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+               "font-src 'self'; connect-src 'self'; img-src 'self' data:; "
                "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 
 
