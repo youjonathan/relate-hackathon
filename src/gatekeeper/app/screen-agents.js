@@ -20,11 +20,11 @@
   var S = null;                  // the shown screen's state; null when it is not shown
 
   function freshPanel() {
-    return { open: false, fromStart: false, parts: {}, until: '', capKind: 'hours', cap: '', test: '', codex: false,
+    return { open: false, fromStart: false, program: null, parts: {}, until: '', capKind: 'hours', cap: '', test: '', codex: false,
       helpers: 2, busy: false, error: null, lines: null };
   }
   function fresh() {
-    return { ans: null, noProject: null, loaded: false, panel: freshPanel(), startErr: {}, starting: {}, merging: {},
+    return { ans: null, noProject: null, loaded: false, bad: false, panel: freshPanel(), startErr: {}, starting: {}, merging: {},
       mergeErr: {}, diff: null, diffKey: null, diffState: null, diffFail: false, diffHtml: null, pin: {}, top: {} };
   }
 
@@ -42,7 +42,11 @@
     if (b && (b.reason || b.headline)) return String(b.reason || b.headline);
     return 'The server answered ' + (r ? r.status : 'nothing') + '.';
   }
-  function plan() { return (S && S.ans && S.ans.plan) || { version: null, fork: false, parts: [], not_live: [] }; }
+  function plan() {
+    var p = (S && S.ans && S.ans.plan) || { version: null, fork: false, parts: [], not_live: [] };
+    if (!p.parts) p.parts = [];
+    return p;
+  }
   function agents() { return (S && S.ans && S.ans.agents) || []; }
   function agentByKey(key) {
     var out = null;
@@ -69,7 +73,7 @@
       (b.agents || []).forEach(function (a) { if (a.merge && a.merge.state === 'done') delete S.merging[a.key]; });
     } else if (res.status === 409 && b && b.reason) {
       S.ans = null; S.noProject = String(b.reason); S.loaded = true;
-    }   // any other answer keeps the last good one
+    } else if (!S.loaded) S.bad = true;   // any other answer keeps the last good one; before one, the screen says so
   }
   function poll(mounted) {
     fetch('/api/agents', { cache: 'no-store' }).then(function (r) {
@@ -78,7 +82,9 @@
       if (S !== mounted) return;
       takeAnswer(res);
       App.redraw();
-    }).catch(function () { /* keep the last good answer */ }).then(function () {
+    }).catch(function () {
+      if (S === mounted && !S.loaded) { S.bad = true; App.redraw(); }   // later failures keep the last good answer
+    }).then(function () {
       if (S === mounted) setTimeout(function () { poll(mounted); }, EVERY_MS);
     });
   }
@@ -128,6 +134,7 @@
     var fork = a.plan.fork, h = '<div class="ag-part"><div class="ag-pt"><b class="ag-ptitle">' + esc(oneLine(p.title)) + '</b>' + partPill(p, fork) + '</div>';
     if (p.note) h += '<div class="ag-pnote t3">' + esc(cut(p.note, 110)) + '</div>';
     if (!p.can_start && p.why_not) h += '<div class="ag-pnote t3">' + esc(oneLine(p.why_not)) + '</div>';
+    if (p.needs && p.needs.length) h += '<div class="ag-pnote t3">Needs ' + p.needs.map(function (n) { return esc(oneLine(n.title)); }).join(', ') + '</div>';
     if (p.can_start && !fork) {
       h += '<div class="acts ag-pacts"><span class="btn sm" data-ag="start" data-part="' + esc(p.id) + '" data-program="claude">Start Claude Code</span>';
       if (a.codex) h += '<span class="btn sm" data-ag="start" data-part="' + esc(p.id) + '" data-program="codex">Start Codex</span>';
@@ -141,9 +148,17 @@
   function partsHtml() {
     var pl = plan(), a = { plan: pl, codex: !!(S.ans && S.ans.codex) };
     var h = '<div class="ag-parts"><div class="hd ag-h">Parts of the plan</div>';
-    if (!pl.version) return h + '<div class="note ag-quiet">No plan is signed yet.</div></div>';
+    var err = S.ans && S.ans.plan_error;
+    if (err) h += '<div class="note ag-quiet">' + esc(oneLine(err)) + '</div>';
+    if (pl.fork) {
+      h += '<div class="ag-fork attn">This plan has two current versions: a person must pick one before agents can start.</div>';
+      (pl.versions || []).forEach(function (v) {
+        h += '<div class="note ag-quiet">' + esc(cut(v.sentence, 120)) + (v.signer ? '<span class="t3"> Signed by ' + esc(oneLine(v.signer)) + '</span>' : '') + '</div>';
+      });
+      return h + '</div>';
+    }
+    if (!pl.version) return h + (err ? '' : '<div class="note ag-quiet">No plan is signed yet.</div>') + '</div>';
     h += '<div class="note ag-quiet">' + esc(cut(pl.version.sentence, 120)) + '</div>';
-    if (pl.fork) h += '<div class="ag-fork attn">A person must pick a version of the plan first, so nothing can start yet.</div>';
     var ids = {}, byParent = {}, roots = [];
     pl.parts.forEach(function (p) { ids[p.id] = true; });
     pl.parts.forEach(function (p) {
@@ -250,7 +265,18 @@
   // ---- the run settings panel ----
   function pickable() { return plan().parts.filter(function (p) { return p.can_start; }); }
   function pickedIds() { return pickable().filter(function (p) { return S.panel.parts[p.id]; }).map(function (p) { return p.id; }); }
-  function capKind() { return S.panel.capKind === 'percent' && S.ans && S.ans.token_stored ? 'percent' : 'hours'; }
+  function capKind() { return S.panel.capKind === 'percent' && S.ans && S.ans.token_stored && S.panel.program !== 'codex' ? 'percent' : 'hours'; }
+  function needHints() {   // a picked part whose needed part is not picked is skipped tonight
+    var picked = {}, out = [];
+    pickedIds().forEach(function (id) { picked[id] = true; });
+    pickable().forEach(function (p) {
+      if (!picked[p.id]) return;
+      (p.needs || []).forEach(function (n) {
+        if (!picked[n.id]) out.push(oneLine(p.title) + ' needs ' + oneLine(n.title) + ', which is not picked: it is skipped tonight.');
+      });
+    });
+    return out;
+  }
   function ready() {
     var P = S.panel;
     return !P.busy && pickedIds().length > 0 && P.until.trim() !== '' && P.cap.trim() !== '';
@@ -271,10 +297,11 @@
     var can = pickable();
     if (!can.length) h += '<div class="note">No part can start now.</div>';
     can.forEach(function (p) { h += check(!!P.parts[p.id], 'pick', ' data-part="' + esc(p.id) + '"', esc(oneLine(p.title))); });
+    needHints().forEach(function (t) { h += '<div class="note ag-quiet">' + esc(t) + '</div>'; });
     h += '<div class="ag-lab t3">Stop time</div><input class="ag-in" type="time" data-f="until" value="' + esc(P.until) + '" aria-label="Stop time">';
     h += '<div class="ag-lab t3">Cap</div>';
     var kind = capKind();
-    if (ans && ans.token_stored) {
+    if (ans && ans.token_stored && P.program !== 'codex') {
       h += '<div class="ag-kinds"><span class="chip' + (kind === 'hours' ? ' on' : '') + '" data-ag="cap-kind" data-value="hours">Helper-hours</span>' +
         '<span class="chip' + (kind === 'percent' ? ' on' : '') + '" data-ag="cap-kind" data-value="percent">% of the Claude subscription’s week</span></div>';
     }
@@ -282,7 +309,8 @@
     h += '<div class="note ag-quiet">' + (kind === 'percent' ? '% of the Claude subscription’s week' : 'helper-hours, all helpers together') + '</div>';
     h += '<div class="ag-lab t3">Test command</div><input class="ag-in" type="text" data-f="test" value="' + esc(P.test) + '" placeholder="Optional" aria-label="Test command">';
     if (P.test.trim() === '') h += '<div class="note ag-quiet">' + NO_TEST + '</div>';
-    if (ans && ans.codex) h += '<div class="ag-gap"></div>' + check(P.codex, 'codex', '', 'Also start Codex helpers');
+    if (P.program === 'codex') h += '<div class="ag-gap"></div><div class="note ag-quiet">Codex only</div>';
+    else if (ans && ans.codex) h += '<div class="ag-gap"></div>' + check(P.codex, 'codex', '', 'Also start Codex helpers');
     h += '<div class="ag-lab t3">Helpers at once</div><div class="ag-kinds">';
     [1, 2, 3, 4].forEach(function (n) { h += '<span class="chip' + (P.helpers === n ? ' on' : '') + '" data-ag="helpers" data-value="' + n + '">' + n + '</span>'; });
     h += '</div>';
@@ -337,15 +365,19 @@
     if (a) right += '<div class="ag-rtop">' + mergeHtml(a) + '</div>';
     if (d) {
       right += '<div class="note ag-quiet">' + esc(oneLine(d.branch)) + (d.against ? ' against ' + esc(oneLine(d.against)) : '') + '</div>';
-      if (S.diffHtml == null) S.diffHtml = diffHtml(d);
-      right += S.diffHtml;
+      if (a && a.state === 'running' && !(d.files || []).length) {
+        right += '<div class="note ag-quiet">Its changes show here once it ends: the run commits its work when the agent stops.</div>';
+      } else {
+        if (S.diffHtml == null) S.diffHtml = diffHtml(d);
+        right += S.diffHtml;
+      }
     } else right += '<div class="note ag-quiet">' + (S.diffFail ? 'The changes could not be read just now.' : 'Reading the changes…') + '</div>';
     return left + right + '</div>';
   }
 
   // ---- the page ----
   function html(ctx) {
-    if (!S.loaded) return '';
+    if (!S.loaded) return S.bad ? '<div class="ag-wrap"><div class="ag-noproj note">The Agents screen could not be read just now.</div></div>' : '';
     if (S.noProject) return '<div class="ag-wrap"><div class="ag-noproj note">' + esc(oneLine(S.noProject)) + '</div></div>';
     var key = reviewKey(ctx);
     if (key) return '<div class="ag-wrap"><div class="ag-body">' + reviewHtml(key) + '</div></div>';
@@ -392,8 +424,8 @@
     P.open = true; P.lines = null; P.error = null;
     if (partId) {
       P.fromStart = true; P.parts = {}; P.parts[partId] = true;
-      if (program === 'codex' && S.ans && S.ans.codex) P.codex = true;
-    } else P.fromStart = false;
+      P.program = program === 'codex' ? 'codex' : null;
+    } else { P.fromStart = false; P.program = null; }
   }
   function doStart(partId, program) {
     var id = partId + '\u0000' + program;
@@ -404,12 +436,14 @@
       if (S !== mounted) return;
       delete S.starting[id];
       var b = r.body || {};
-      if (r.status === 200 && b.ok) {
-        delete S.startErr[partId];
-        if (b.agent && S.ans && !agentByKey(b.agent.key)) S.ans.agents = (S.ans.agents || []).concat([b.agent]);
-      } else if (r.status === 409 && b.needs_settings) {
+      if (r.status === 200 && b.ok && b.started === false && b.needs_settings) {
         delete S.startErr[partId];
         openPanel(partId, program);
+      } else if (r.status === 200 && b.ok && b.started === false) {
+        S.startErr[partId] = refusal(r);
+      } else if (r.status === 200 && b.ok) {
+        delete S.startErr[partId];
+        if (b.agent && S.ans && !agentByKey(b.agent.key)) S.ans.agents = (S.ans.agents || []).concat([b.agent]);
       } else S.startErr[partId] = refusal(r);
       render();
     }, function () {
@@ -425,6 +459,7 @@
     P.busy = true; P.error = null;
     var body = { parts: pickedIds(), until: P.until.trim(), cap: P.cap.trim() + (capKind() === 'percent' ? '%' : ''),
       test: P.test.trim() === '' ? null : P.test.trim(), codex: !!(P.codex && S.ans && S.ans.codex), helpers: P.helpers };
+    if (P.program === 'codex') { body.codex = true; body.program = 'codex'; }
     var mounted = S;
     App.post('/api/agents/overnight', body).then(function (r) {
       if (S !== mounted) return;
