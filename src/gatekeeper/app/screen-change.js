@@ -301,6 +301,7 @@
       (at != null ? ' at ' + esc(U.clockTime(ver.at)) : '') + (elapsed != null ? ', <span class="ch-tick" id="ch-ago"></span> ago' : '') +
       (before && linkTag(ctx, before.id) ? ', replacing' : '') + '</span>' + (before ? linkTag(ctx, before.id) : '') + '</div>';
     if (ver.reason) h += '<div class="ch-said">' + (signer ? esc(signer) + ': ' : '') + '“' + esc(ver.reason) + '”</div>';
+    h += App.talkRecord ? App.talkRecord(ver.id) : '';   // "From Talk": the turn whose words led to this change (talk-record.js, switch talk)
     h += summaryHtml(st.graph, a, !!before);
     h += becameHtml(ver, before);
     h += basedOnHtml(a.based_on);

@@ -48,7 +48,8 @@ APP_DIR = Path(__file__).resolve().parent / "app"
 SWITCHES_FILE = switch_file.FILE   # the one place a screen is switched on (docs/app-screens.md)
 SWITCHES_ENV = switch_file.ENV          # comma-separated names switched on for this run, over the file
 SCREENS = ("graph", "product", "change", "helpers", "new", "notes", "demo", "event", "research", "talk", "question")
-FRAME_FILES = {"queue.js": "text/javascript", "queue.css": "text/css", "talk-next.js": "text/javascript", "talk-next.css": "text/css"}   # the queue panel (docs/app-screens.md)
+FRAME_FILES = {"queue.js": "text/javascript", "queue.css": "text/css", "talk-next.js": "text/javascript", "talk-next.css": "text/css",
+               "talk-record.js": "text/javascript", "talk-record.css": "text/css"}   # the queue panel (docs/app-screens.md)
 SKY_FILES = {"sky.js": "text/javascript", "sky.css": "text/css"}   # the night sky behind the app (docs/app-screens.md)
 APP_FILES = {"index.html": "text/html", "look.css": "text/css",
              "app.js": "text/javascript", "bloom.js": "text/javascript", **FRAME_FILES, **SKY_FILES,

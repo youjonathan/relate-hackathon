@@ -180,6 +180,7 @@ APP = ROOT / "src" / "gatekeeper" / "app"
 SCREENS = ("graph", "product", "change", "helpers", "new", "notes", "demo", "event", "research", "talk", "question")
 STATIC = {"index.html": "text/html", "look.css": "text/css", "app.js": "text/javascript", "queue.js": "text/javascript",
           "queue.css": "text/css", "talk-next.js": "text/javascript", "talk-next.css": "text/css",
+          "talk-record.js": "text/javascript", "talk-record.css": "text/css",
           **{f"screen-{n}.js": "text/javascript" for n in SCREENS},
           **{f"screen-{n}.css": "text/css" for n in SCREENS if n != "graph"}}
 
