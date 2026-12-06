@@ -184,9 +184,9 @@ def test_the_words_are_fixed_and_a_long_title_is_cut_to_fit(world):
         "says": "“Calendar view” (priya-claude-2) and “Text sign-up” (theo-codex-1) both change "
                 "src/auth/login.py.",
         "messages": ["Heads-up from the talk box: your part “Calendar view” and theo-codex-1's part "
-                     "“Drag-to-swap” both change src/auth/login.py. Nothing is asked of you.",
+                     "“Text sign-up” both change src/auth/login.py. Nothing is asked of you.",
                      "Heads-up from the talk box: your part “Text sign-up” and priya-claude-2's part "
-                     "“Shift tables” both change src/auth/login.py. Nothing is asked of you."]}
+                     "“Calendar view” both change src/auth/login.py. Nothing is asked of you."]}
     long = {**pair, "file": "src/" + "deep/" * 60 + "file.py",
             "parts": [{"id": "x", "title": "T" * 80}, {"id": "y", "title": "U\n" * 40}],
             "agents": [{"id": "a", "name": "N" * 100}, {"id": "b", "name": "M" * 100}]}
