@@ -457,3 +457,101 @@ def test_every_handout_text_is_escaped_and_no_word_signed_is_in_the_new_words(tm
     for a in (talk(offered(), handouts=HANDOUTS), done, {"/x": hand_refused(tmp_path, 503, {})}.get("/x")):
         scr = go(a)["screen"] if isinstance(a, dict) else a
         assert not re.search(r"\bsign(?:s|ed|ing)?\b|\bsignature\b|\bunsigned\b", text(scr), re.I)
+
+
+# ---- a message to one named agent ----
+MOFFER = {"agent": "agent-priya-claude2", "name": "priya-claude-2", "words": "Stop the calendar work and help with text sign-up."}
+MID = "message-maya-0123456789abcdef"
+MSG_PATH = "/api/talk/" + TID + "/message"
+
+
+def sent(**over):
+    m = {"id": MID, "agent": "agent-priya-claude2", "name": "priya-claude-2", "words": "Stop the calendar work and help with text sign-up.",
+         "by": "maya", "heard_at": None, "said_back": None}
+    m.update(over)
+    return m
+
+
+def msg_type(value):
+    return {"input": {"attrs": {"data-tk-f": "msg", "data-turn": TID}, "value": value}}
+
+
+def test_an_unused_message_offer_shows_its_words_in_an_editable_box_and_a_button():
+    s = go(talk(turn(message_offer=dict(MOFFER))))["screen"]
+    assert 'data-tk-f="msg"' in s and 'maxlength="500"' in s
+    assert ">Stop the calendar work and help with text sign-up.</textarea>" in s
+    assert s.count('data-tk="message"') == 1 and "Send to priya-claude-2" in text(s)
+
+
+def test_a_message_offer_on_another_laptop_or_an_older_server_draws_nothing():
+    s = go(talk(turn(message_offer=dict(MOFFER), mine=False, by="priya")))["screen"]
+    assert 'data-tk="message"' not in s and 'data-tk-f="msg"' not in s
+    s = go(talk(turn()))["screen"]
+    assert 'data-tk="message"' not in s and "It has not heard it yet." not in text(s)
+
+
+def test_pressing_send_posts_the_edited_words_waits_then_shows_the_sent_message():
+    before = talk(turn(message_offer=dict(MOFFER)))
+    after = talk(turn(message_offer=dict(MOFFER), message=sent(words="Help with text sign-up.")))
+    answers = {"/api/talk": [before, after], MSG_PATH: {"ok": True, "message": MID}}
+    out = go(None, extra=answers, steps=[msg_type("  Help with text sign-up. "), click("message", turn=TID)])
+    assert posts(out) == [(MSG_PATH, {"words": "Help with text sign-up."})]
+    t = text(out["screen"])
+    assert "Sent to priya-claude-2." in t and "Help with text sign-up." in t and "It has not heard it yet." in t
+    assert 'data-tk="message"' not in out["screen"] and 'data-tk-f="msg"' not in out["screen"]
+
+
+def test_an_empty_message_box_sends_nothing():
+    out = go(talk(turn(message_offer=dict(MOFFER))), steps=[msg_type("   "), click("message", turn=TID)])
+    assert out["posted"] == [] and 'class="btn sm off" data-tk="message"' in out["screen"]
+
+
+def test_the_message_button_shows_a_waiting_state_while_the_post_is_out(tmp_path):
+    stub = tmp_path / "screen-msg-stub.js"
+    stub.write_text("App.post = function () { return new Promise(function () {}); };", encoding="utf-8")
+    out = go(talk(turn(message_offer=dict(MOFFER))), steps=[click("message", turn=TID)], files=[stub])
+    assert "Sending…" in text(out["screen"]) and 'class="btn sm off" data-tk="message"' in out["screen"]
+
+
+def msg_refused(tmp_path, status, body):
+    stub = tmp_path / "screen-msg-refused.js"
+    stub.write_text("App.post = function () { return Promise.resolve(" + json.dumps({"status": status, "body": body}) + "); };", encoding="utf-8")
+    return go(talk(turn(message_offer=dict(MOFFER))), steps=[click("message", turn=TID)], files=[stub])["screen"]
+
+
+def test_a_409_shows_the_reason_and_removes_the_button_a_422_and_a_503_keep_it(tmp_path):
+    s = msg_refused(tmp_path, 409, {"ok": False, "reason": "That was already sent."})
+    assert "That was already sent." in text(s) and 'data-tk="message"' not in s and "Sending…" not in text(s)
+    for status, why in ((422, "Those words are too long."), (503, "The gatekeeper is not running.")):
+        s = msg_refused(tmp_path, status, {"ok": False, "reason": why})
+        assert why in text(s) and 'data-tk="message"' in s and "Sending…" not in text(s)
+
+
+def test_a_sent_message_reads_by_who_sent_it_and_where_it_stands():
+    s = text(go(talk(turn(message=sent())))["screen"])
+    assert "Sent to priya-claude-2." in s and "Stop the calendar work and help with text sign-up." in s
+    assert "It has not heard it yet." in s and "It said back" not in s
+    s = text(go(talk(turn(message=sent(by="priya"), mine=False, by="priya")))["screen"])
+    assert "Priya sent priya-claude-2 a message: “Stop the calendar work and help with text sign-up.”" in s and "Sent to" not in s
+
+
+def test_a_heard_message_says_when_and_a_say_back_shows_its_line():
+    heard = sent(heard_at="2026-11-28T11:07:00Z", said_back={"line": "I stopped the calendar work.", "at": "2026-11-28T11:07:30Z"})
+    s = text(go(talk(turn(message=heard)))["screen"])
+    assert "It heard it at " + text(go(talk(turn(at="2026-11-28T11:07:00Z")))["screen"]).split(" asked at ")[1].split(" ")[0] + "." in s
+    assert "It has not heard it yet." not in s and "It said back: “I stopped the calendar work.”" in s
+
+
+def test_every_message_text_is_escaped_and_no_word_signed_is_in_the_new_words(tmp_path):
+    bad = dict(MOFFER, name="<b>x</b>", words="<i>y</i>")
+    s = go(talk(turn(message_offer=bad)))["screen"]
+    assert "<b>x" not in s and "<i>y" not in s and "&lt;b&gt;x" in s and "&lt;i&gt;y" in s
+    m = sent(name="<b>x</b>", words="<i>y</i>", said_back={"line": "<u>z</u>", "at": "2026-11-28T11:07:30Z"}, heard_at="2026-11-28T11:07:00Z")
+    plain = dict(MOFFER, words="Help with texts.")   # the made-up words themselves hold "sign-up", so the word check uses others
+    for a in (talk(turn(message=m)), talk(turn(message=dict(m, by="priya")))):
+        scr = go(a)["screen"]
+        assert "<b>x" not in scr and "<i>y" not in scr and "<u>z" not in scr
+    for a in (talk(turn(message_offer=plain)), talk(turn(message=sent(words="Help with texts."))), talk(turn(message=sent(by="priya", words="Help with texts.")))):
+        scr = go(a)["screen"]
+        assert not re.search(r"\bsign(?:s|ed|ing)?\b|\bsignature\b|\bunsigned\b", text(scr), re.I)
+    assert not re.search(r"\bsign(?:s|ed|ing)?\b", text(msg_refused(tmp_path, 503, {}))), "the fallback words"
