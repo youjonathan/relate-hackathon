@@ -495,8 +495,8 @@
     }
     function openHtml(l) {
       var id = l.id, pick = st.pick[id], busy = !!st.busy[id], j = l.judgment;
-      var h = '<div class="jc-card" data-line="' + esc(id) + '">' + head(l) + '<div class="jc-words">' + esc(l.words) + '</div>' + evidenceHtml(l) +
-        '<div class="jc-q">' + esc(question(l)) + '</div>' +
+      var q = '<div class="jc-q">' + esc(question(l)) + '</div>', w = '<div class="jc-words">' + esc(l.words) + '</div>';
+      var h = '<div class="jc-card" data-line="' + esc(id) + '">' + head(l) + (o.fold ? q + w + evidenceHtml(l) : w + evidenceHtml(l) + q) +   // `fold`: the question leads, then its words and the folded evidence
         '<div class="jc-picks" role="radiogroup" aria-label="Your answer">';
       ['yes', 'no', 'unsure'].forEach(function (a) {
         var on = pick === a;
