@@ -87,59 +87,68 @@
   function utcOk(t) { return /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(t) && !isNaN(Date.parse(t)); }
   function bar(html) { return '<div class="acts ev-bar">' + html + '</div>'; }
   function btn(label, action, extra, cls) {
-    return '<span class="btn ' + (cls || '') + '" data-ev="' + action + '"' + (extra || '') + '>' + label + '</span>';
+    return '<span class="btn ' + (cls || '') + '"' + (/(^| )off( |$)/.test(cls || '') ? ' aria-disabled="true"' : '') + ' data-ev="' + action + '"' + (extra || '') + '>' + label + '</span>';
   }
 
   // ---- the read view ----
+  var ITEM_STATE = [[/worked/i, 'worked'], [/never run/i, 'never run'], [/run it again/i, 'run again'], [/broken by a cut/i, 'broken by a cut']];
+  function andList(a) { return a.length <= 1 ? (a[0] || '') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]; }
+  function notCounting(r) {   // a mark that does not count, with the server's reason
+    return (r.not_counting || []).map(function (n) {
+      return '<div class="ev-det t3">A mark on “' + esc(n.title) + '” does not count: ' + esc(localTimes(n.why)) + '.</div>';
+    }).join('');
+  }
+  function itemStatus(it) {   // a short status for a required item: what shows it and how that step stands
+    var by = it.shown_by || [];
+    if (!by.length) return ['Not shown yet', true];
+    var seen = [];
+    by.forEach(function (s) {
+      var w = ''; ITEM_STATE.forEach(function (x) { if (!w && x[0].test(String(s.state || ''))) w = x[1]; });
+      if (w && seen.indexOf(w) < 0) seen.push(w);
+    });
+    return [(by.length === 1 ? 'A demo step' : by.length + ' demo steps') + (seen.length ? ', ' + andList(seen) : ''), false];
+  }
+  function lineHtml(l) {
+    var parts = (l.answered_by || []).map(function (p) { return esc(p.title); });
+    var ans = parts.length ? '<div class="ev-ans">' + andList(parts) + (parts.length === 1 ? ' answers it.' : ' answer it.') + '</div>'
+      : '<div class="ev-ans ev-none">Nothing answers it.</div>';
+    return '<div class="ev-row" data-line="' + esc(l.id) + '"><span class="ev-big">' + esc(l.points) + '</span><div class="ev-b">' +
+      '<div class="ev-top"><span class="ev-text">' + esc(l.name) + '</span></div>' + ans +
+      U.foldHtml('evw:' + l.id, 'The contest’s words', '<div class="ev-words">' + esc(l.words) + '</div>' + notCounting(l)) + '</div></div>';
+  }
+  function itemHtml(it, i) {
+    var st = itemStatus(it), line = '<span class="ev-words">' + esc(it.words) + '</span><span class="ev-st' + (st[1] ? ' ev-none' : '') + '">' + esc(st[0]) + '</span>';
+    var det = notCounting(it);
+    if ((it.shown_by || []).length) det = '<div class="ev-det">Shown by ' + it.shown_by.map(function (s) {
+      return '<span class="tag ev-part">' + esc(s.title) + '</span> <span class="t3">' + esc(s.state || '') + '</span>';
+    }).join(', ') + '</div>' + det;
+    return '<div class="ev-row" data-item="' + esc(it.id) + '"><span class="ev-n">' + (i + 1) + '</span><div class="ev-b">' +
+      (det ? U.foldHtml('evi:' + it.id, line, det) : '<div class="ev-irow">' + line + '</div>') + '</div></div>';
+  }
   function readHtml() {
     var a = S.ans, e = a.event, clock = a.clock || {};
     var h = '<div class="ev-row2"><div class="ev-wrap"><div class="ev-col" id="ev-col"><div class="ev-name">' + esc(e.name) + '</div>';
-    h += '<div class="ev-dl">' + esc(clock.line || 'No deadline is set.') + '</div>';
-    var side = '<div class="ev-sec">Where the rules came from</div>';   // the right column: where the rules came from, then the small print
+    h += '<div class="ev-dl">' + esc(String(clock.line || 'No deadline is set.').replace(/ \(\d{4}-\d\d-\d\dT[^)]*\)/, '')) + '</div>';
+    var side = '<div class="ev-sec">Where the rules came from</div>';   // the right column: where the rules came from, the small print, what this cannot see
     (e.sources || []).forEach(function (s) {
       side += '<div class="ev-src"><span class="tag">' + esc(s.key) + '</span><span class="ev-lt">' +
         (s.address ? esc(s.address) : 'No address given') + ', read on ' + esc(s.read) + '.</span></div>';
     });
     side += '<div class="ev-sec">About this event</div>';
-    if (e.deadline_words) side += '<div class="s12 t2 ev-note">The page says: \u201c' + esc(e.deadline_words) + '\u201d' +
+    if (e.deadline_words) side += '<div class="s12 t2 ev-note">The page says: “' + esc(e.deadline_words) + '”' +
       (e.deadline ? ' (' + esc(e.deadline) + ', which is ' + esc(mine(e.deadline)) + ')' : '') + '.</div>';
     side += '<div class="s12 t3 ev-note">Made by ' + esc(personName(e.signed_by) || 'someone') + (e.at ? ' at ' + esc(mine(e.at)) : '') + '.</div>';
-    h += '<div class="ev-sec">Scoring lines <span class="t3">' + esc(plural((a.lines || []).length, 'line', 'lines')) + '</span></div><div class="ev-list">';
-    (a.lines || []).forEach(function (l, i) {
-      h += '<div class="ev-row" data-line="' + esc(l.id) + '"><span class="ev-n">' + (i + 1) + '</span><div class="ev-b">' +
-        '<div class="ev-top"><span class="ev-text">' + esc(l.name) + '</span><span class="tag ev-pts">' + esc(l.points) + ' points</span></div>' +
-        '<div class="ev-words">' + esc(l.words) + '</div>';
-      if ((l.answered_by || []).length) {
-        h += '<div class="ev-det">Answered by ' + l.answered_by.map(function (p) { return '<span class="tag ev-part">' + esc(p.title) + '</span>'; }).join(' ') + '</div>';
-      } else {
-        h += '<div class="ev-det ev-none">Nothing answers it.</div>';
-      }
-      (l.not_counting || []).forEach(function (n) {
-        h += '<div class="ev-det t3">A mark on \u201c' + esc(n.title) + '\u201d does not count: ' + esc(localTimes(n.why)) + '.</div>';
-      });
-      h += '</div></div>';
-    });
+    side += '<details class="ev-see"' + (S.seeOpen ? ' open' : '') + '><summary data-ev="see-toggle">What this cannot see</summary><div class="ev-seeb">';
+    (a.cannot_see || []).forEach(function (t) { side += '<div class="ev-li"><span class="tk"><i></i></span><span class="ev-lt">' + esc(t) + '</span></div>'; });
+    side += '</div></details>';
+    var total = 0; (a.lines || []).forEach(function (l) { total += parseInt(l.points, 10) || 0; });
+    h += '<div class="ev-sec">Scoring lines <span class="t3">out of ' + esc(total) + ' points</span></div><div class="ev-list ev-score">';
+    (a.lines || []).forEach(function (l) { h += lineHtml(l); });
     h += '</div><div class="ev-sec">Required submission items <span class="t3">' + esc(plural((a.items || []).length, 'item', 'items')) + '</span></div><div class="ev-list">';
-    (a.items || []).forEach(function (it, i) {
-      h += '<div class="ev-row" data-item="' + esc(it.id) + '"><span class="ev-n">' + (i + 1) + '</span><div class="ev-b">' +
-        '<div class="ev-words">' + esc(it.words) + '</div>';
-      if ((it.shown_by || []).length) {
-        h += '<div class="ev-det">Shown by ' + it.shown_by.map(function (s) {
-          return '<span class="tag ev-part">' + esc(s.title) + '</span> <span class="t3">' + esc(s.state || '') + '</span>';
-        }).join(', ') + '</div>';
-      } else {
-        h += '<div class="ev-det ev-none">Nothing in the record shows it yet.</div>';
-      }
-      (it.not_counting || []).forEach(function (n) {
-        h += '<div class="ev-det t3">A mark on \u201c' + esc(n.title) + '\u201d does not count: ' + esc(localTimes(n.why)) + '.</div>';
-      });
-      h += '</div></div>';
-    });
+    (a.items || []).forEach(function (it, i) { h += itemHtml(it, i); });
     h += '</div>' + crewMarksHtml() + writeUpHtml();
     if (!signer()) h += '<div class="note ev-warn">No one is set to confirm changes on this laptop, so nothing here can be confirmed. <span class="lk ev-link" data-go="#/new">Open New change</span></div>';
-    h += '<details class="ev-see"' + (S.seeOpen ? ' open' : '') + '><summary data-ev="see-toggle">What this cannot see</summary><div class="ev-seeb">';
-    (a.cannot_see || []).forEach(function (t) { h += '<div class="ev-li"><span class="tk"><i></i></span><span class="ev-lt">' + esc(t) + '</span></div>'; });
-    return h + '</div></details></div></div><aside class="ev-side">' + side + '</aside></div>';
+    return h + '</div></div><aside class="ev-side">' + side + '</aside></div>';
   }
 
   function emptyHtml() {
@@ -643,15 +652,16 @@
       redraw: render, refresh: function () { App.get('/api/research').then(function (j) { if (S) { S.research = j; render(); } }, function () { /* the watch asks again */ }); } });
     return S.jc;
   }
-  function writeUpHtml() {
+  function writeUpHtml() {   // one line pointing to Research; nothing at all while the research switch is off
     var sc = S.research && S.research.scorecard;
     if (!App.switchOn('research') || S.mode !== 'read' || !sc || !Array.isArray(sc.lines)) return '';
     var asked = U.askedLines(sc);
     if (!asked.length) return '';
     if (sc.event && App.queue) App.queue.moment('writeup', { key: sc.event });   // the queue opens once for this event (queue.js)
     var waiting = cards().waiting(asked).length;
-    return '<div class="ev-sec" id="ev-write">Before the write-up <span class="t3">' + (waiting ? esc(plural(waiting, 'question', 'questions')) + ' waiting' : 'all answered') + '</span></div>' +
-      '<div class="s12 t2 ev-note">These lines are a judgment call, so the AI has not scored them. Your answer is confirmed as yours.</div><div class="jc-sec">' + cards().cards(asked) + '</div>';
+    return '<div class="ev-sec" id="ev-write">Before the write-up</div><div class="ev-ptr">' +
+      (waiting ? esc(plural(waiting, 'question waits', 'questions wait')) + ' for the team. <span class="lk ev-link" data-go="#/research">' + (waiting === 1 ? 'Answer it' : 'Answer them') + ' on Research</span>'
+        : 'Every question is answered. <span class="lk ev-link" data-go="#/research">See them on Research</span>') + '</div>';
   }
 
   // ---- the crew judge's drafted marks (docs/app-screens.md): unsigned, shown with the research switch on ----
@@ -792,7 +802,6 @@
 
   function onClick(e) {
     if (!S) return;
-    if (S.jc && S.jc.click(e)) return;
     var n = closestOf(e.target, '[data-ev]');
     if (!n) return;
     var a = attr(n, 'data-ev'), key = attr(n, 'data-key'), ed = S.ed;
@@ -834,7 +843,6 @@
   }
 
   function onInput(e) {
-    if (S && S.jc && S.jc.input(e)) return;
     if (!S || !S.ed || S.mode !== 'edit') return;
     var t = e.target, f = t && t.getAttribute ? t.getAttribute('data-f') : null;
     if (f == null) return;

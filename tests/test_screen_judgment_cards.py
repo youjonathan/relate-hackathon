@@ -260,14 +260,17 @@ def event_run(lines, steps=(), on=True, extra=None, files=()):
     return run_app({"hash": "#/event", "person": "maya", "answers": answers, "steps": list(steps)}, *files, "screen-event.js")
 
 
-def test_before_the_write_up_lists_every_judgment_and_mixed_line_waiting_ones_open_answered_ones_folded():
+def test_before_the_write_up_is_one_line_that_points_to_research_and_counts_the_waiting_questions():
     done = line("l-cre", "Creativity", "judgment", points=10, judgment=YES)
     s = event_run([USE, done, REL, FN])["screen"]
     t = text(s)
-    assert "Before the write-up" in t and "2 questions waiting" in t
-    assert s.count('class="jc-card"') == 2 and s.count('class="jc-card jc-done"') == 1
-    assert 'data-jc="reopen"' in s and "Volunteers would use it." in t
-    assert "Functionality" not in text(s[s.index('id="ev-write"'):])
+    assert "Before the write-up 2 questions wait for the team. Answer them on Research" in t
+    assert 'data-go="#/research"' in s and s.count('id="ev-write"') == 1
+    assert 'class="jc-card' not in s and "Evidence" not in t[t.index("Before the write-up"):]
+    one = text(event_run([USE, done])["screen"])
+    assert "1 question waits for the team. Answer it on Research" in one
+    every = text(event_run([done])["screen"])
+    assert "Every question is answered. See them on Research" in every
 
 
 def test_before_the_write_up_is_absent_with_the_switch_off_or_no_judgment_lines_and_no_research_is_asked_off():
@@ -276,21 +279,6 @@ def test_before_the_write_up_is_absent_with_the_switch_off_or_no_judgment_lines_
     assert "Before the write-up" not in event_run([FN])["screen"]
 
 
-def test_a_card_on_the_event_screen_signs_the_judgment(stub):
-    out = event_run([USE], [pick("l-use", "yes"), words("l-use", "Yes, they would."), confirm("l-use"), {"eval": "window.signCalls.length"}], extra=drafted(), files=[stub])
-    assert out["values"][-1] == 1 and posts(out)[0][1]["line"] == "l-use"
-
-
-def test_the_event_screens_cards_are_escaped():
-    evil = line("l-use", BAD, "judgment", waiting=True, question=BAD, words=BAD)
-    s = event_run([evil])["screen"]
-    assert "<img" not in s and "&lt;img" in s
-
-
-def test_change_my_answer_opens_the_card_with_the_old_answer_and_confirm_replaces_it(stub):
-    cur = dict(YES, id="judgment-old", answer="no", words="Not really.")
-    folded = line("l-cre", "Creativity", "judgment", points=10, judgment=cur)
-    out = event_run([folded], [{"click": {"attrs": {"data-jc": "reopen", "data-line": "l-cre"}}}, pick("l-cre", "yes"), confirm("l-cre")],
-                    extra=drafted(line_id="l-cre", answer="yes", w="Not really.", evidence=(), replaces="judgment-old"), files=[stub])
-    assert 'data-jf="l-cre"' in out["steps"][0]["screen"] and "Not really.</textarea>" in out["steps"][0]["screen"]
-    assert posts(out)[0][1]["replaces"] == "judgment-old"
+def test_the_event_screen_draws_no_card_and_no_research_words_with_the_switch_off():
+    off = event_run([USE], on=False)["screen"]
+    assert "Research" not in text(off) and 'data-go="#/research"' not in off and "ev-ptr" not in off

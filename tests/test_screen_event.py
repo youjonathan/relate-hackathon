@@ -109,20 +109,20 @@ def test_the_read_view_shows_the_event_the_deadline_the_sources_the_lines_and_th
     assert "Relate Hackathon" in t and "326.5 hours left" in t
     assert "The page says: “Dec 11, 2026 @ 6:00pm PST”" in t
     assert "https://x.example/rules, read on 2026-11-27" in t
-    assert "Usefulness 20 points Usefulness (20 points): How useful it is." in t
-    assert "Answered by Calendar view" in t
-    assert t.index("Creativity 10 points") > t.index("Usefulness 20 points")
-    assert "A short video." in t and "Shown by Open the calendar worked" in t
+    assert "Scoring lines out of 30 points" in t
+    assert "20 Usefulness Calendar view answers it. The contest’s words Usefulness (20 points): How useful it is." in t
+    assert t.index("10 Creativity") > t.index("20 Usefulness")
+    assert "A short video. A demo step, worked" in t and "Shown by Open the calendar worked" in t
 
 
 def test_what_nothing_answers_or_shows_is_said_plainly_and_marks_that_do_not_count_say_why():
     t = text(run()["screen"])
     assert t.count("Nothing answers it.") == 1
-    assert t.count("Nothing in the record shows it yet.") == 1
+    assert t.count("Not shown yet") == 1
     assert "A mark on “Old part” does not count: it was cut by theo at 28 Nov 2026, 11:30 (UTC+0)." in t   # the harness runs in UTC
     assert "2026-11-28T11:30:00Z" not in t
     plain = text(run(answer(lines=[dict(LINES[0], answered_by=[])], items=[dict(ITEMS[0], shown_by=[])]))["screen"])
-    assert plain.count("Nothing answers it.") == 1 and plain.count("Nothing in the record shows it yet.") == 1
+    assert plain.count("Nothing answers it.") == 1 and plain.count("Not shown yet") == 1
 
 
 def test_with_no_event_one_paragraph_says_what_it_is_for_and_a_button_sets_it():

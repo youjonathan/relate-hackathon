@@ -507,7 +507,7 @@
       if (j && l.waiting) h += '<div class="s12 t3">Your last answer, ' + esc(ANSWER_WORD[j.answer] || j.answer) + ', is older than the newest evidence. Confirm replaces it.</div>';
       if (st.foot[id]) h += '<div class="note jc-foot">' + esc(st.foot[id]) + '</div>';
       else if (!ready(l)) h += '<div class="s12 t3 jc-hint">Pick Yes, No or Unsure and write your own words, then Confirm.</div>';
-      h += '<div class="acts jc-act"><span class="btn pri' + (busy || !ready(l) ? ' off' : '') + '" data-jc="confirm" data-line="' + esc(id) + '">Confirm</span></div></div>';
+      h += '<div class="acts jc-act"><span class="btn pri' + (busy || !ready(l) ? ' off' : '') + '"' + (busy || !ready(l) ? ' aria-disabled="true"' : '') + ' data-jc="confirm" data-line="' + esc(id) + '">Confirm</span></div></div>';
       return h;
     }
     function card(l) {
@@ -771,7 +771,7 @@
       return '<div class="ovt"><textarea class="ovt-in" rows="2" maxlength="' + OVERTURN_MAX + '" data-jf="ov:' + id +
         '" placeholder="What you want instead, in your own words" aria-label="What you want instead">' + esc(st.words[target] || '') + '</textarea>' +
         (st.foot[target] ? '<div class="note ovt-foot">' + esc(st.foot[target]) + '</div>' : '') +
-        '<div class="acts ovt-act"><span class="btn sm pri' + (busy || !ready(target) ? ' off' : '') + '" data-ov="confirm" data-target="' + id +
+        '<div class="acts ovt-act"><span class="btn sm pri' + (busy || !ready(target) ? ' off' : '') + '"' + (busy || !ready(target) ? ' aria-disabled="true"' : '') + ' data-ov="confirm" data-target="' + id +
         '">Confirm</span><span class="btn sm ghost' + (busy ? ' off' : '') + '" data-ov="cancel" data-target="' + id + '">Cancel</span></div></div>';
     }
     function confirm(target) {

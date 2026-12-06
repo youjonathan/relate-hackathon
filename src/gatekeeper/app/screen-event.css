@@ -22,7 +22,6 @@
 .ev-b{flex:1;min-width:0;display:flex;flex-direction:column}
 .ev-top{display:flex;align-items:flex-start;gap:12px;min-width:0}
 .ev-text{flex:1;min-width:0;font-weight:600;overflow-wrap:anywhere;text-wrap:pretty;line-height:20px}
-.ev-pts{flex:none}
 .ev-words{margin-top:4px;color:var(--text2);overflow-wrap:anywhere;text-wrap:pretty;line-height:20px}
 .ev-b>.ev-words:first-child{margin-top:0;color:var(--text)}
 .ev-det{margin-top:6px;font-size:12px;line-height:16px;color:var(--text2);overflow-wrap:anywhere;text-wrap:pretty}
@@ -43,6 +42,32 @@
 [data-ev]{cursor:pointer}
 .ev-code{margin-top:6px;font:12px/16px ui-monospace,Menlo,monospace;background:var(--raised);border:1px solid var(--line);border-radius:4px;padding:6px 8px;
   white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;max-height:240px;overflow-y:auto}
+/* the scorecard: the points large at the left, what answers each line in plain words, the contest's own words behind a click */
+.ev-score .ev-row{display:grid;grid-template-columns:64px minmax(0,1fr);column-gap:8px;align-items:start;padding:16px 0}
+.ev-big{font:var(--weight-heading) 30px/34px var(--font-heading);color:var(--text);font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.ev-score .ev-text{font:var(--weight-heading) 17px/24px var(--font-heading);margin-top:4px}
+.ev-score .ev-top{margin-top:0}
+.ev-ans{margin-top:2px;font-size:14px;line-height:20px;color:var(--text2);overflow-wrap:anywhere}
+.ev-ans.ev-none{color:var(--attn)}
+.ev-score .fold{margin-top:6px}
+.ev-score .fold>summary{color:var(--text3)}
+.ev-score .fold-b{gap:4px}
+.ev-score .ev-words{margin-top:0;font-size:13px;line-height:19px}
+.ev-score .ev-det{margin-top:0}
+/* the required items: one line each with a short status; the detail behind a click */
+.ev-irow,.ev-b>.fold>summary{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:16px;align-items:baseline;width:100%}
+.ev-b>.fold>summary{color:var(--text)}
+.ev-b>.fold>summary::before{display:none}
+.ev-irow .ev-words,.ev-b>.fold>summary .ev-words{margin:0;font-size:14px;line-height:20px;color:var(--text);overflow-wrap:anywhere;text-wrap:pretty}
+.ev-row[data-item]{padding:0}
+.ev-row[data-item] .ev-n{padding-top:12px}
+.ev-irow,.ev-b>.fold>summary{padding:12px 0}
+.ev-b>.fold>.fold-b{margin:0 0 12px}
+.ev-st{font-size:13px;line-height:18px;color:var(--text2);white-space:nowrap}
+.ev-st.ev-none{color:var(--attn)}
+.ev-ptr{margin-top:8px;font-size:14px;line-height:20px;color:var(--text2)}
+#ev-crew,#ev-write{margin-top:28px}
+.ev-side .ev-see{margin-top:16px}
 /* the editor */
 .ev-in{width:100%;min-width:0;background:var(--bg);border:1px solid var(--line2);border-radius:6px;color:var(--text);font:400 13px/18px var(--font-text);
   letter-spacing:inherit;outline:none;padding:6px 8px;resize:vertical;overflow-wrap:anywhere;margin-top:4px;display:block}
