@@ -61,9 +61,19 @@
     }, function () { /* the next poll will show it */ });
   }
 
-  function onReply(f) {   // a reply button answered with the whole feed again
-    if (!f || !f.team || !f.you || !ui.feed) return;
-    ui.feed = Object.assign({}, ui.feed, f); ui.rev++; App.redraw();
+  // A reply button (talk-chat.js calls this with the message, the button and any edited text): the server does what the
+  // button stands for and answers the whole feed again, which the dock shows; a refusal rejects with its one plain line.
+  function onReply(message, button, text) {
+    var body = { message: message, button: button };
+    if (text !== undefined && text !== null) body.text = text;
+    return App.post('/api/talk/reply', body).then(function (r) {
+      var f = r.body;
+      if (r.status === 200 && f && f.team && f.you) {
+        ui.feed = Object.assign({}, ui.feed || {}, f); ui.rev++; App.redraw();
+        return ui.feed;
+      }
+      throw new Error((f && f.reason) || REASONS[r.status] || 'The server answered ' + r.status + '.');
+    });
   }
 
   function markRead() {   // the shown conversation is read: tell the server once, and show it as read at once

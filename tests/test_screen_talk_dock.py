@@ -135,11 +135,16 @@ def test_talk_chat_is_given_the_conversation_the_feed_and_a_reply_callback(tmp_p
     assert out["steps"][0]["value"] == [{"conv": "team", "n": 2, "person": "maya"}]
     assert out["steps"][-1]["value"][-1] == {"conv": "you", "n": 1, "person": "maya"}
     assert "tc-stand-in" in out["els"]["td-body"] and ">you<" in out["els"]["td-body"]
-    # a reply gives back the whole feed again; the dock shows it
+    # a reply button posts to /api/talk/reply, and the whole feed that comes back is shown
     new = feed(team=[msg(1, "a"), msg(2, "b"), msg(4, "Drafted: priya-claude.")])
-    out = go(tmp_path, feed(), chat=True, steps=[{"eval": "window.__onReply(%s); 1" % json.dumps({"team": new["team"], "you": new["you"]})},
-                                                  {"eval": "window.__chat[window.__chat.length - 1]"}])
-    assert out["steps"][-1]["value"] == {"conv": "team", "n": 3, "person": "maya"}
+    out = go(tmp_path, feed(), chat=True, extra={"/api/talk/reply": {"team": new["team"], "you": new["you"]}},
+             steps=[{"eval": "window.__onReply('m2', 'b1', 'brief').then(function (f) { return f.team.messages.length; })"},
+                    {"eval": "window.__chat[window.__chat.length - 1]"}])
+    assert posts(out) == [("/api/talk/reply", {"message": "m2", "button": "b1", "text": "brief"})]
+    assert out["steps"][0]["value"] == 3 and out["steps"][-1]["value"] == {"conv": "team", "n": 3, "person": "maya"}
+    out = go(tmp_path, feed(), chat=True, extra={"/api/talk/reply": {"$status": 422, "$body": {"ok": False, "reason": "No such button."}}},
+             steps=[{"eval": "window.__onReply('m2', 'zz').then(function () { return 'ok'; }, function (e) { return e.message; })"}])
+    assert out["steps"][0]["value"] == "No such button." and posts(out) == [("/api/talk/reply", {"message": "m2", "button": "zz"})]
 
 
 def test_the_dock_is_not_redrawn_while_nothing_changed(tmp_path):
