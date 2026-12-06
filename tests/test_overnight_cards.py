@@ -63,6 +63,48 @@ class FromClaudeWhole(unittest.TestCase):
         self.assertFalse(any("npm test" in (c["call"] or "") for c in got))
 
 
+class FromClaudeCompound(unittest.TestCase):
+    COMMAND = ("cat > pantry/farewell.py <<'E'\ndef farewell(): pass\nE\n"
+               "python3 -m unittest 2>&1 | tail -3; git push 2>&1 | tail -3")
+    DENIAL = "Permission to use Bash with command tail -3; git push 2>&1 has been denied."
+
+    def write(self, tmp, lines):
+        path = Path(tmp) / "s.txt"
+        path.write_text("".join("2026-12-05T18:00:00.000Z\t" + json.dumps(x) + "\n" for x in lines))
+        return path
+
+    def test_a_refused_part_of_a_compound_command_shows_the_refused_part(self):
+        lines = [
+            {"type": "assistant", "message": {"content": [
+                {"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": self.COMMAND}}]}},
+            {"type": "system", "subtype": "permission_denied", "tool_name": "Bash", "tool_use_id": "t1",
+             "decision_reason_type": "subcommandResults", "message": self.DENIAL},
+            {"type": "user", "message": {"content": [
+                {"type": "tool_result", "tool_use_id": "t1", "is_error": True, "content": self.DENIAL}]}},
+            {"type": "result", "result": "", "permission_denials": [
+                {"tool_name": "Bash", "tool_use_id": "t1", "tool_input": {"command": self.COMMAND}}]}]
+        with TemporaryDirectory() as tmp:
+            got = cards.from_claude(self.write(tmp, lines), PART, 1)
+        self.assertEqual(len(got), 1)
+        self.assertIn("git push", got[0]["call"])
+        self.assertNotIn("farewell", got[0]["call"])
+        self.assertIn("git push", got[0]["question"])
+        self.assertEqual(got[0]["why_person"], PERSON_LIST[8])
+        self.assertIn("farewell", got[0]["evidence"])  # the whole command stays as evidence
+
+    def test_with_no_denial_text_the_first_part_the_deny_list_refuses_is_shown(self):
+        lines = [{"type": "result", "result": "", "permission_denials": [
+            {"tool_name": "Bash", "tool_use_id": "t1", "tool_input": {"command": self.COMMAND}}]}]
+        with TemporaryDirectory() as tmp:
+            got = cards.from_claude(self.write(tmp, lines), PART, 1)
+        self.assertEqual(got[0]["call"], "git push 2>&1")
+        self.assertEqual(got[0]["why_person"], PERSON_LIST[8])
+
+    def test_a_push_inside_quotes_is_not_split_out_and_a_plain_command_stays_whole(self):
+        self.assertEqual(cards.refused_part("echo 'a; git push' && ls"), "echo 'a; git push' && ls")
+        self.assertEqual(cards.refused_part("ls -la"), "ls -la")
+
+
 class FromClaudeSandbox(unittest.TestCase):
     def stream(self, tmp, command, text, error=True):
         path = Path(tmp) / "s.txt"

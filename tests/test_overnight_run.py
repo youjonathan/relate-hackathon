@@ -929,11 +929,19 @@ def test_an_hours_cap_the_helpers_cannot_use_up_before_the_stop_time_gets_one_no
     assert big.returncode == 0, big.stdout + big.stderr
     assert big.stdout.count("Note: the cap of 80 helper-hours is more than 2 helpers can use before ") == 1
     assert "so the stop time will end the run first." in big.stdout
+    assert "(less than 0.1 helper-hours)" in big.stdout  # two minutes of two helpers: never "about 0"
     assert big.stdout.index("starts now on") < big.stdout.index("Note: the cap of 80")
     assert kitchen.data()["settings"]["cap"] == {"kind": "hours", "value": 80.0}  # the number stays as given
     small = kitchen.cli(*kitchen.argv("--foreground", parts=(SIGNIN,), until=until, cap="0.01", helpers=2))
     assert small.returncode == 0, small.stdout + small.stderr
     assert "helper-hours is more than" not in small.stdout
+
+
+def test_the_room_for_helper_hours_is_rounded_down_and_singular_for_one():
+    assert runner._room_text(5.99) == "about 5.9 helper-hours"
+    assert runner._room_text(1.04) == "about 1 helper-hour"
+    assert runner._room_text(0.04) == "less than 0.1 helper-hours"
+    assert runner._room_text(3.0) == "about 3.0 helper-hours"
 
 
 def test_the_run_saves_the_boot_time_at_start(kitchen):

@@ -23,3 +23,12 @@ def test_a_codex_helper_is_told_its_commands_have_no_network_at_all():
 def test_a_claude_helper_is_told_to_read_the_project_s_claude_md_and_a_codex_helper_is_not():
     assert "read it first: it holds the project's own instructions" in text("claude")
     assert "CLAUDE.md" not in text("codex")
+
+
+def test_every_helper_is_told_what_left_out_means_and_what_it_does_not():
+    for program in ("claude", "codex"):
+        said = text(program)
+        assert ("If you did less than the part asks for (something it asks for that you skipped, cut down or did not "
+                "finish), record that too, with --left-out.") in said
+        assert ("Something the part does not ask for is not left out: do not record it with --left-out.") in said
+        assert "If you made anything smaller than what was asked" not in said

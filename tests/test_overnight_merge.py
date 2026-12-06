@@ -686,3 +686,34 @@ def test_with_only_an_email_configured_the_commit_keeps_it_and_takes_the_fallbac
     (repo / "b.txt").write_text("b\n")
     assert merge.commit_wip(repo, "wip")
     assert git("log", "-1", "--format=%an <%ae>", cwd=repo).strip() == "All-Nighter <maya@example.com>"
+
+
+def test_commit_wip_reports_a_failed_git_add_such_as_a_leftover_index_lock(tmp_path):
+    repo = make_repo(tmp_path)
+    (repo / "new.txt").write_text("n\n")
+    (repo / ".git" / "index.lock").write_text("")
+    problems = []
+    assert merge.commit_wip(repo, "wip", problems=problems) is None
+    assert len(problems) == 1 and "another git process" in problems[0].lower()
+
+
+def test_two_merges_into_one_worktree_never_run_their_tests_at_the_same_time(tmp_path):
+    import threading
+    repo = make_repo(tmp_path)
+    branch_with(repo, "h1", {"b.txt": "b\n"})
+    branch_with(repo, "h2", {"c.txt": "c\n"})
+    # The sandboxed test command may write only inside the worktree, and the run cleans it afterwards, so the
+    # command itself catches an overlap: `mkdir` fails when the other command's folder is still there.
+    cmd = "mkdir .busy && sleep 1 && rmdir .busy"
+    got = {}
+
+    def run(name):
+        got[name] = merge.try_merge(repo, name, cmd, 5, tmp_path / f"{name}.log")
+
+    threads = [threading.Thread(target=run, args=(name,)) for name in ("h1", "h2")]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert got["h1"]["merged"] and got["h2"]["merged"], got
+    assert (tmp_path / "integration.lock").exists()

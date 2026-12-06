@@ -68,10 +68,52 @@ def _stream_objects(stream: Path):
                 yield when, obj
 
 
-def _refused_card(part: dict, n: int, command: str, evidence: str, at: str | None) -> dict:
-    shown = _cut(command, COMMAND_MAX)
+_DENIED_COMMAND = re.compile(r"Permission to use \S+ with command (.+?) has been denied\.", re.DOTALL)
+_SEPARATORS = re.compile(r"\n|;|&&|\|\||\|")
+
+
+def _segments(command: str) -> list[str]:
+    """The parts of a compound command, cut at `;`, `&&`, `||`, `|` and new lines outside quotes. A here-document
+    body is skipped; an unclosed quote is not split further."""
+    parts, buf, quote, i = [], "", "", 0
+    while i < len(command):
+        ch = command[i]
+        if quote:
+            buf += ch
+            if ch == quote:
+                quote = ""
+        elif ch in "\"'":
+            quote, buf = ch, buf + ch
+        else:
+            found = _SEPARATORS.match(command, i)
+            if found:
+                parts.append(buf)
+                buf, i = "", found.end()
+                continue
+            buf += ch
+        i += 1
+    parts.append(buf)
+    return [part.strip() for part in parts if part.strip()]
+
+
+def refused_part(command: str, denial_text: str = "") -> str:
+    """The part of a command that was refused: the command named in Claude Code's denial text when there is
+    one, else the first part the run's deny list refuses, else the command itself."""
+    found = _DENIED_COMMAND.search(denial_text or "")
+    if found:
+        return found.group(1).strip()
+    from .claude import DENIED  # late: claude imports the real-session tools
+    prefixes = [rule[len("Bash("):-1].removesuffix(":*") for rule, _ in DENIED if rule.startswith("Bash(")]
+    for segment in _segments(command or ""):
+        if any(segment == p or segment.startswith(p + " ") for p in prefixes):
+            return segment
+    return command
+
+
+def _refused_card(part: dict, n: int, command: str, evidence: str, at: str | None, denial_text: str = "") -> dict:
+    shown = _cut(refused_part(command, denial_text), COMMAND_MAX)
     question = f"The helper on {part.get('title', '')} wanted to run {shown}. Should it?"
-    return _card(part, n, question, evidence, why_for(command), "refused-call", shown, at)
+    return _card(part, n, question, evidence, why_for(shown), "refused-call", shown, at)
 
 
 # The text Claude Code gives back for a call it refused for want of permission (headless, no one to
@@ -170,7 +212,8 @@ def from_claude(stream: Path, part: dict, n: int) -> list[dict]:
                     key = tid or f"line-{len(refused)}"
                     refused.setdefault(key, _refused_card(
                         part, n, _denial_command(tool, given),
-                        f"{tool} {json.dumps(given, sort_keys=True)}: {_result_text(block)}", when))
+                        f"{tool} {json.dumps(given, sort_keys=True)}: {_result_text(block)}", when,
+                        _result_text(block)))
         elif kind == "result":
             result_text = str(obj.get("result") or "")
             for i, denial in enumerate(obj.get("permission_denials") or []):

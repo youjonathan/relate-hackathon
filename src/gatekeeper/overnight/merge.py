@@ -1,6 +1,7 @@
 """Committing a helper's work and merging it into the integration branch when the tests pass."""
 from __future__ import annotations
 
+import fcntl
 import os
 import shutil
 import signal
@@ -59,10 +60,15 @@ def commit_wip(worktree: Path, message: str, secret_files: list | None = None,
     (`git reset -q -- <file>`), left in the folder uncommitted, and their names are appended to
     `secret_files` (the out-parameter the runner reads to make a card). With no stored token the check is
     skipped. Uses the project's name and email, else All-Nighter's for that one commit. Returns the commit
-    id, None when there was nothing to commit or the commit failed; a failed commit also appends git's last
+    id, None when there was nothing to commit or the commit failed; a failed `git add`, `git diff` or commit also appends git's last
     line to `problems` (the out-parameter), so a caller can tell the two apart."""
     worktree = Path(worktree)
-    _git(worktree, "add", "-A")
+    added = _git(worktree, "add", "-A")
+    if added.returncode != 0:
+        if problems is not None:
+            lines = (added.stderr or added.stdout).strip().splitlines()
+            problems.append(lines[-1] if lines else "git add gave no reason")
+        return None
     token = safety.stored_token()
     if token:
         held = safety.files_holding(worktree, token)
@@ -70,7 +76,13 @@ def commit_wip(worktree: Path, message: str, secret_files: list | None = None,
             _git(worktree, "reset", "-q", "--", name)
         if held and secret_files is not None:
             secret_files.extend(held)
-    if _git(worktree, "diff", "--cached", "--quiet").returncode == 0:
+    staged = _git(worktree, "diff", "--cached", "--quiet")
+    if staged.returncode == 0:
+        return None
+    if staged.returncode > 1:
+        if problems is not None:
+            lines = (staged.stderr or staged.stdout).strip().splitlines()
+            problems.append(lines[-1] if lines else "git diff gave no reason")
         return None
     done = _git(worktree, "-c", "commit.gpgsign=false", "commit", "--no-verify", "-q", "-m", message, identity=True)
     if done.returncode != 0:
@@ -237,6 +249,20 @@ def _refused(reason: str, question: str, why: str) -> dict:
 
 
 def try_merge(integration_worktree: Path, branch: str, test_cmd: str | None, timeout_min: int, log_path: Path) -> dict:
+    """`_try_merge` under an exclusive lock on `<integration worktree>.lock` (blocking, held for the whole
+    merge), so two merges into one run's branch (the runner's and the app's Merge click) never overlap."""
+    tree = Path(integration_worktree)
+    lock = tree.with_name(tree.name + ".lock")
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    with open(lock, "a") as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        try:
+            return _try_merge(tree, branch, test_cmd, timeout_min, log_path)
+        finally:
+            fcntl.flock(held, fcntl.LOCK_UN)
+
+
+def _try_merge(integration_worktree: Path, branch: str, test_cmd: str | None, timeout_min: int, log_path: Path) -> dict:
     """Merges `branch` with --no-ff --no-commit, runs `test_cmd` (through the shell, in its own process
     group, with the time limit, under macOS's `sandbox-exec` when this computer has it; output to `log_path`),
     commits only if it passes, else aborts. The test command gets a temporary folder of its own (a short one
