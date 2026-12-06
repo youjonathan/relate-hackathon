@@ -1,13 +1,34 @@
 """Product's layout that leads with the scoring lines (docs/app-screens.md, "The Product layout switch"), behind the
 `product_lead` switch. Run in node through tests/js/app_harness.cjs with made-up answers shaped like the real ones."""
 
+import copy
 import json
 import re
 from pathlib import Path
 
 from test_pageserver import run_app
-from test_screen_product import SCREEN, answers_after, answers_first, text
+from test_screen_product import SCREEN, text
+from test_screen_product import answers_after as _after, answers_first as _first
 from test_screen_product_event import EVENT_PATH, event_answer, line
+
+
+
+def clean(a):
+    """test_screen_product's `names sort naturally` test leaves two "extra" parts in a list it shares by reference; leave them out here."""
+    for k, v in a.items():
+        if k.startswith("/api/graph"):
+            v["parts"] = {i: x for i, x in v["parts"].items() if "extra" not in i}
+            v["items"] = [i for i in v["items"] if "extra" not in i["id"]]
+    return a
+
+
+def answers_after(**kw):
+    return clean(copy.deepcopy(_after(**kw)))
+
+
+def answers_first():
+    return clean(copy.deepcopy(_first()))
+
 
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "product_off_c267e66.json"
 DEMO_PATH = "/api/demo?idea=idea-maya-shiftapp"   # Product asks for the idea of the version it shows
