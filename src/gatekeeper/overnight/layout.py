@@ -84,17 +84,19 @@ SCRIPT = Path(__file__).resolve().parents[3] / "all-nighter"
 KIT_START = SCRIPT.parent / "start"
 
 
-def command(sub: str, project=None, home=None) -> str:
+def command(sub: str, project=None, home=None, idea=None) -> str:
     """A command written in full, the way the start lines write theirs: the script's full path, the
-    sub-command, then `--project` and `--home` when they are known (`all-nighter` is not on the PATH)."""
-    where = "".join(f" --{flag} {shlex.quote(str(value))}" for flag, value in (("project", project), ("home", home)) if value)
+    sub-command, then `--project`, `--home` and `--idea` when the person gave them or the run holds them
+    (`all-nighter` is not on the PATH)."""
+    where = "".join(f" --{flag} {shlex.quote(str(value))}"
+                    for flag, value in (("project", project), ("home", home), ("idea", idea)) if value)
     return f"{shlex.quote(str(SCRIPT))} {sub}{where}"
 
 
-def parts_hint(errors, project=None, home=None) -> str:
+def parts_hint(errors, project=None, home=None, idea=None) -> str:
     """For an error that a part was not found: where the list of parts is (empty for any other error)."""
     if any(str(e).startswith("no part matches") for e in errors):
-        return f". The parts you can pick are listed by {command('parts', project, home)}"
+        return f". The parts you can pick are listed by {command('parts', project, home, idea)}"
     return ""
 
 
@@ -224,12 +226,12 @@ def latest_run(home: Path) -> Path | None:
     return runs[-1] if runs else None
 
 
-def open_run(home: Path, run: str | None) -> RunPaths:
+def open_run(home: Path, run: str | None, project=None) -> RunPaths:
     """A run by id or by path; the latest when `run` is None."""
     if run is None:
         found = latest_run(home)
         if found is None:
-            raise OvernightError(f"no {DISPLAY} run found; start one with {command('start --parts ... --until ... --cap ...', home=home)}")
+            raise OvernightError(f"no {DISPLAY} run found; start one with {command('start --parts ... --until ... --cap ...', project, home)}")
         return RunPaths(found)
     as_path = Path(run)
     if as_path.is_absolute() or os.sep in run:

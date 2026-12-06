@@ -34,9 +34,9 @@ def parse_cap(text: str) -> dict:
     if found:
         value = float(found.group(1))
         if value <= 0 or value > 100:
-            raise OvernightError(f"the cap must be helper-hours such as 6, or, under a Claude subscription token, "
-                                 f"a percent from {MIN_REPORTED_PERCENT}% to 100% of Claude's week, such as 80% "
-                                 "(helper-hours such as 6 work for any program)")
+            raise OvernightError(f"the cap must be helper-hours such as 6 (they work for any program), or, under a "
+                                 f"Claude subscription token, a percent from {MIN_REPORTED_PERCENT}% to 100% of "
+                                 "Claude's week, such as 80%")
         if value < MIN_REPORTED_PERCENT:
             raise OvernightError(
                 f"give helper-hours such as 6; Claude reports how full its week is only past {MIN_REPORTED_PERCENT}%, "
@@ -44,6 +44,17 @@ def parse_cap(text: str) -> dict:
         return {"kind": "percent", "value": int(value) if value == int(value) else value}
     raise OvernightError("the cap is helper-hours such as 6 (all helpers together), or, under a Claude "
                          "subscription token, a percent of the Claude week such as 80%")
+
+
+def cap_words(cap) -> str:
+    """The cap in a sentence: `75% of Claude's week` or `6h of helper time` (all helpers together); an empty
+    line when the cap holds no number."""
+    cap = cap if isinstance(cap, dict) else {}
+    try:
+        value = f"{float(cap.get('value')):g}"
+    except (TypeError, ValueError):
+        return ""
+    return f"{value}% of Claude's week" if cap.get("kind") == "percent" else f"{value}h of helper time"
 
 
 def _json_pairs(pairs):
