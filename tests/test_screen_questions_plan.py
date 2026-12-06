@@ -170,13 +170,13 @@ def test_an_older_pick_shows_its_line_on_the_change_that_made_it():
     def two(a):
         q = a["questions"][1]
         newest = dict(q["pick"], id="pick-maya-zz", option="option-maya-bbbb0002", option_title="Vendor calendar",
-                      rested="best call", rested_on=[], at="2026-12-05T12:00:00Z", version="version-maya-3")
+                      rested="best call", rested_on=[], at="2026-12-05T12:00:00Z", version=V1)
         q["pick"], q["picks"] = newest, 2
         q["all_picks"] = [newest, dict(PICKED["pick"])]
     older = text(change(V2, mutate=two)["screen"])
     assert "Picked ‘Own calendar’ for ‘Which <b>calendar</b> to use?’; rested on: ‘Calendar vendors are slow’" in older
     assert "Set aside, kept: ‘Vendor <i>calendar</i>’" in older
-    newest = text(change("version-maya-3", mutate=two)["screen"])
+    newest = text(change(V1, mutate=two)["screen"])
     assert "Picked ‘Vendor calendar’ for ‘Which <b>calendar</b> to use?’; best call" in newest
     assert "Set aside, kept: ‘Own calendar’" in newest and "rested on: ‘Calendar vendors" not in newest
 
