@@ -97,15 +97,20 @@ def _event_readings(when: str, info: dict) -> list[dict]:
     windows = info.get("unifiedWindows")
     windows = {str(k): v for k, v in windows.items() if isinstance(v, dict)} if isinstance(windows, dict) else {}
     status = str(info.get("status") or "")
-    out = []
     top_percent = _percent_of(info.get("utilization"))
     name = str(info.get("rateLimitType") or "unknown")
-    nested_rejected = any(str(w.get("status") or "") == "rejected" for k, w in windows.items() if k == name)
-    if top_percent is not None or not windows or (status == "rejected" and not nested_rejected):
+    nested_rejected = str((windows.get(name) or {}).get("status") or "") == "rejected"
+    out = []
+    # the top-level form, unless the window of the same name is given on its own below
+    if not windows or (name not in windows and (top_percent is not None or status == "rejected")) \
+            or (status == "rejected" and not nested_rejected):
         out.append({"at": when, "window": name, "percent": top_percent, "status": status,
                     "resets_at": _iso(info.get("resetsAt"))})
     for key, win in windows.items():
-        out.append({"at": when, "window": key, "percent": _percent_of(win.get("utilization")),
+        percent = _percent_of(win.get("utilization"))
+        if percent is None and key == name:
+            percent = top_percent
+        out.append({"at": when, "window": key, "percent": percent,
                     "status": str(win.get("status") or status), "resets_at": _iso(win.get("resetsAt", info.get("resetsAt")))})
     return out
 

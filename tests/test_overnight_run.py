@@ -510,7 +510,8 @@ def test_a_part_with_no_list_merges_on_the_tests_alone_and_a_draft_is_saved_with
     assert saved["status"] == "draft" and saved["by"] == "ai" and saved["items"] == ["the page loads", "the test passes"]
     assert donewhen.accepted_items(kitchen.home, CHOICE_MATCH) == []
     text = kitchen.run().summary_txt.read_text()
-    assert f"Helper 1 drafted a 'done when' list for Shift tables; accept it with: all-nighter done-when {CHOICE_MATCH} --accept" in text
+    assert (f"Helper 1 drafted a 'done when' list for Shift tables; accept it with: {runner.SCRIPT} "
+            f"done-when {CHOICE_MATCH} --accept --project ") in text
     assert text.count("drafted a 'done when' list") == 1
     # accepted, the card goes
     assert overnight_main(["done-when", CHOICE_MATCH, "--accept", *kitchen.where()]) == 0
