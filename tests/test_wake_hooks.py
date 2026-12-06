@@ -184,7 +184,7 @@ def test_an_overturn_of_its_own_line_wakes_it_and_asks_nothing_more(world, ups):
     hook(world, "Stop")  # the turn ends: idle
     ot.overturn(world, up, target)
     text = wait(world)
-    assert "Maya overturned a choice you logged" in text and f'word for word: "{ot.WORDS}"' in text
+    assert "Maya overturned a choice you logged" in text and f'word for word: "{ot.SHOWN}"' in text
     assert text.endswith(hooks.WAKE_QUIET)
     assert wait(world, timeout=1.0) is None
 
