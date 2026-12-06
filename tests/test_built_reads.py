@@ -184,6 +184,28 @@ def test_a_file_both_changed_is_in_same_file_for_both(team):
     assert (fb["agent"], fb["person"], fb["parts"]) == (A, MAYA, ["Reminders"])
 
 
+def test_two_helpers_each_adding_to_a_manifest_hear_the_libraries_and_no_same_file_line(team):
+    team.changed(WA, "requirements.txt")
+    team.changed(WB, "requirements.txt")
+    team.added(WB, "pypi:peewee")
+    for agent, other in ((A, B), (B, A)):
+        f = team.facts(agent)
+        assert [x["path"] for x in f["same_file"]] == ["src/app.py"]
+        assert all(x["agent"] == other for x in f["same_file"])
+    assert [d["name"] for d in team.facts(B)["dependencies"]] == ["sqlalchemy"]
+    assert [x["category"] for x in team.facts(B)["same_kind"]] == ["database"]
+
+
+def test_a_file_that_is_no_manifest_is_still_told_when_both_changed_it(team):
+    team.changed(WA, "src/settings.py")
+    team.changed(WB, "src/settings.py")
+    assert sorted(x["path"] for x in team.facts(B)["same_file"]) == ["src/app.py", "src/settings.py"]
+    for manifest in ("pyproject.toml", "web/package.json", "requirements/dev.txt"):
+        team.changed(WA, manifest)
+        team.changed(WB, manifest)
+    assert sorted(x["path"] for x in team.facts(B)["same_file"]) == ["src/app.py", "src/settings.py"]
+
+
 def things(*pairs):
     return [{"thing": t, "name": n, "kind": k} for t, n, k in sorted(pairs)]
 

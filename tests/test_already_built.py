@@ -432,6 +432,13 @@ def test_variants_no_person_no_parts_several_parts():
     assert text.splitlines()[1].startswith('- Your work changes "src/app.py", which Priya')
 
 
+def test_a_name_stored_in_lower_case_starts_with_a_capital():
+    text, _ = ab.block(facts(dependencies=[dep(person="priya")]), [])
+    assert text.splitlines()[1] == '- "sqlalchemy", a database library, was added by Priya\'s helper "shop-1a2b3c4d" for Reminders.'
+    text, _ = ab.block(facts(dependencies=[dep(person="McKay")]), [])
+    assert "McKay's helper" in text
+
+
 def test_unknown_libraries_get_the_managers_words():
     text, _ = ab.block(facts(dependencies=[dep("left-pad", manager="npm"), dep("tiny", key="k2")]), [])
     assert '"left-pad", an npm package, was added' in text and '"tiny", a Python package, was added' in text

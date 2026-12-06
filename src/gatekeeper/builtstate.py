@@ -180,6 +180,8 @@ def facts_for(conn, agent_id: str) -> dict:
     for r in team.changed:
         if r["thing"] not in mine_files or r["work"] not in team.works or not other(r["work"]):
             continue
+        if alreadybuilt.manifest_kind(r["name"]) is not None:
+            continue
         who = team.who(r["work"])
         key = f"file:{r['thing']}:{who['agent']}"
         _, titles = team.parts_of([r["work"]])
