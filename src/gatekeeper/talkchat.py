@@ -180,7 +180,7 @@ def button(id_, label, kind="reply", href="") -> dict:
 # ---- the person's own state ----------------------------------------------------------------------
 
 def empty_state() -> dict:
-    return {"read": {c: [] for c in CONVERSATIONS}, "held": {}, "step": {}, "later": [], "replies": [], "said": [], "asked": []}
+    return {"read": {c: [] for c in CONVERSATIONS}, "read_at": {c: "" for c in CONVERSATIONS}, "held": {}, "step": {}, "later": [], "replies": [], "said": [], "asked": []}
 
 
 def _state_path(root, person: str) -> Path:
@@ -202,6 +202,11 @@ def read_state(root, person: str | None) -> dict:
             ids = found["read"].get(c)
             if isinstance(ids, list):
                 state["read"][c] = [i for i in ids if isinstance(i, str)][-READ_KEPT:]
+    if isinstance(found.get("read_at"), dict):
+        for c in CONVERSATIONS:
+            at = found["read_at"].get(c)
+            if isinstance(at, str):
+                state["read_at"][c] = at
     if isinstance(found.get("held"), dict):
         state["held"] = {k: v for k, v in found["held"].items() if isinstance(k, str) and isinstance(v, str)}
     if isinstance(found.get("step"), dict):
@@ -384,13 +389,14 @@ def current_tasks(helpers: list, live: set) -> dict:
     return out
 
 
-def unclaimed_laptops(helpers: list, handouts: dict) -> set:
+def unclaimed_laptops(helpers: list, handouts: dict, live: set | None = None) -> set:
     """The laptops that hold a hand-off no helper on that laptop has claimed yet: a Handout in force that names the
-    laptop, and no helper of that laptop with a claim, made at or after the hand-off, that serves the part."""
+    laptop, for a part still in the current version (`live`, when given: a cut part holds nobody back), and no
+    helper of that laptop with a claim, made at or after the hand-off, that serves the part."""
     out = set()
     for part, h in (handouts or {}).items():
         laptop = h.get("laptop")
-        if not laptop:
+        if not laptop or (live is not None and part not in live):
             continue
         claimed = any(
             x.get("laptop") == laptop and x.get("tool") not in sorting.NON_HELPER_TOOLS
@@ -412,7 +418,7 @@ def free_helpers(helpers: list, live: set, handouts: dict | None = None) -> list
     that laptop has been given work and its helper has not started it, so it is not offered a second part. This
     rule is applied only where `handouts` is given."""
     tasks = current_tasks(helpers, live)
-    waiting = unclaimed_laptops(helpers, handouts or {})
+    waiting = unclaimed_laptops(helpers, handouts or {}, live)
     out = []
     for h in helpers:
         if h.get("tool") in sorting.NON_HELPER_TOOLS or (h.get("laptop") or "") in waiting:
@@ -654,8 +660,10 @@ def build(inp: Inputs) -> dict:
     names = [who(n) for n in inp.people]
     for c in CONVERSATIONS:
         read = set(inp.state["read"][c])
+        # past READ_KEPT ids the oldest are forgotten: what is no newer than the newest time read counts as read
+        upto = inp.state["read_at"][c] if len(read) >= READ_KEPT else ""
         unread = sum(1 for m in convs[c] if m["from"] in ("agent", "person") and m["status"] != "waiting" and m["id"] not in read
-                     and not m.get("answered"))   # a kept question was read when it was asked
+                     and not m.get("answered") and not (upto and m["at"] and m["at"] <= upto))   # a kept question was read when it was asked
         out[c] = {"who": (join_names(names) + (" sees this" if len(names) == 1 else " see this")) if c == "team" and names
                   else EVERYONE_SEES if c == "team" else ONLY_YOU,
                   "unread": unread, "messages": convs[c]}

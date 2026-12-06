@@ -11,6 +11,7 @@ here: a draft is opened in New change, where a person confirms it. A tap is kept
 """
 
 import threading
+import time
 from datetime import datetime, timezone
 
 from . import assistant, client, decided, handout, questiondraft, talknext, talkchat, talkrecords
@@ -21,6 +22,7 @@ OFF = "the talk box is switched off on this laptop: switches.json"
 NO_PERSON = "this page server was started without --person, so it replies for nobody"
 GONE = "that question is not waiting any more"
 NO_LAPTOP = "{name}'s laptop is not known, so the part cannot be handed to it"
+PENDING_FOR = 20.0       # seconds a hand-off just made is held here while the reader has not shown it yet
 FIT = 60                 # the longest part title kept in a handout's reason
 
 
@@ -38,6 +40,7 @@ class TalkChatWrites:
         self.writes = writes          # AppWrites: question drafts
         self.project = project
         self._lock = threading.Lock()
+        self._pending: dict = {}      # part -> (when, the hand-off just recorded): the live reader lags `up` by a moment
 
     # ---- what the feed is built from -------------------------------------------------------------
 
@@ -57,13 +60,28 @@ class TalkChatWrites:
         return {"count": sum(1 for i in shown.get("decided") or []
                              if not ((i.get("helper") or {}).get("program") == "talk box"))}
 
+    def _held(self) -> dict:
+        """The hand-offs in force as the reader shows them, with each one this page server just recorded that the
+        reader does not show yet (it follows `up` a moment late): until it does, the answer must still reflect the tap."""
+        held = handout.current(self.data)
+        for part, (when, entry) in list(self._pending.items()):
+            if (held.get(part) or {}).get("handout") == entry["handout"] or time.monotonic() - when > PENDING_FOR:
+                del self._pending[part]
+            else:
+                held = {**held, part: entry}
+        return held
+
+    def _recorded(self, part, hid, laptop, why, brief) -> None:
+        self._pending[part] = (time.monotonic(), {"handout": hid, "laptop": laptop, "by": self.person or "", "why": why,
+                                                  "at": _now(), "brief": brief})
+
     def _inputs(self):
         try:
             turns, _ = self.talk._turns()
             self.talk._mark_changed(turns)
             helpers = self.data.helpers()["helpers"]
             changes = self.data.changes()["changes"]
-            held = handout.current(self.data)
+            held = self._held()
             nstate = talknext.read_state(self.root, self.person)
             found = talknext.next_thing(self.data, self.person, nstate) if self.person else None
             news = self.talk_next.news(nstate["looked_at"]) if self.person else None
@@ -107,11 +125,28 @@ class TalkChatWrites:
         conv = body.get("conversation")
         if conv not in talkchat.CONVERSATIONS:
             raise WriteError(400, "conversation is team or you")
-        feed, inp, *_ = self._feed()
+        feed, inp, _, _, nstate = self._feed()
         state = inp.state
-        state["read"][conv] = [m["id"] for m in feed[conv]["messages"] if m["status"] != "waiting"][-talkchat.READ_KEPT:]
+        shown = [m for m in feed[conv]["messages"] if m["status"] != "waiting"]
+        state["read"][conv] = [m["id"] for m in shown][-talkchat.READ_KEPT:]
+        newest = max((m["at"] for m in shown if m["at"]), default="")
+        state["read_at"][conv] = max(state["read_at"][conv], newest)
         self._write(state)
+        if conv == "you":
+            self._looked(nstate, inp.news)
         return 200, self._answer(self._feed()[0])
+
+    def _looked(self, nstate: dict, news) -> None:
+        """Reading You is looking at the news: `looked_at` moves to the newest news line shown, so the same lines are
+        not news again (the dock has no "Seen" button; `POST /api/talk/next/seen` does the same on the Talk screen)."""
+        newest = max((l["at"] for l in (news or {}).get("lines") or [] if talknext.TIME_RE.fullmatch(l.get("at") or "")), default="")
+        if newest <= (nstate.get("looked_at") or ""):
+            return
+        nstate["looked_at"] = newest
+        try:
+            talknext.write_state(self.root, self.person, nstate)
+        except OSError as e:
+            raise WriteError(500, f"what you read could not be kept ({e.strerror or e})") from None
 
     def _write(self, state: dict) -> None:
         try:
@@ -228,10 +263,11 @@ class TalkChatWrites:
         brief = self._brief(text if text is not None else talkchat.TAKE_BRIEF.format(part=title))
         why = talkchat.TAKE_WHY.format(helper=pick["name"], part=talknext._fit(title, FIT))
         try:
-            handout.record(self.root, part, pick["laptop"], why, by=self.person,
-                           replaces=(held.get(part) or {}).get("handout"), brief=brief)
+            hid = handout.record(self.root, part, pick["laptop"], why, by=self.person,
+                                 replaces=(held.get(part) or {}).get("handout"), brief=brief)
         except handout.HandoutError as e:
             raise self._hand_error(e) from None
+        self._recorded(part, hid, pick["laptop"], why, brief)
         return None
 
     def _update_brief(self, part, text, inp):
@@ -241,9 +277,10 @@ class TalkChatWrites:
         brief = self._brief(text if text is not None else mine["brief"])
         why = talkchat.TAKE_WHY.format(helper=mine["helper"], part=talknext._fit(mine["title"], FIT))
         try:
-            handout.record(self.root, part, mine["laptop"], why, by=self.person, replaces=mine["handout"], brief=brief)
+            hid = handout.record(self.root, part, mine["laptop"], why, by=self.person, replaces=mine["handout"], brief=brief)
         except handout.HandoutError as e:
             raise self._hand_error(e) from None
+        self._recorded(part, hid, mine["laptop"], why, brief)
         return None
 
     def _ask_team(self, turn_id, inp, state):
