@@ -14,7 +14,7 @@ The caps, the system prompt and the user-message template live in the `talk` sec
 import re
 import unicodedata
 
-from . import assistant
+from . import assistant, handout, sorting
 from .assistant import SuggestionError, _strip
 from .eventstate import EventStateError
 from .pagedata import PageDataError
@@ -81,11 +81,39 @@ def _numbers(changes: list) -> dict:
     return {v["id"]: number(v["id"]) for v in changes}
 
 
-def facts(data, turns) -> list[dict]:
+def _who(by: str) -> str:
+    return by[:1].upper() + by[1:]
+
+
+def handout_line(name: str, e: dict, cap: int) -> str:
+    """One part's handout in plain words, who chose it last so that a long reason is what gets cut."""
+    who = f'({_who(e["by"])} asked for it)' if e["by"] else "(the program chose it)"
+    if not e["laptop"]:
+        return _fit(f"“{name}” was taken back from every laptop {who}.", cap)
+    head = f"“{name}” is handed to {e['laptop']}'s laptop: "
+    return head + _fit(e["why"], max(cap - len(head) - len(who) - 1, 0)) + f" {who}"
+
+
+def handout_context(data) -> dict:
+    """What the handouts need from the plan now: `{"parts": {id: title}, "laptops": [copy names],
+    "current": handout.current(data), "kinds": whether the copy's kinds have handouts}`; the parts are those
+    live under a current version."""
+    from pathlib import Path
+    from . import research
+    parts = {r["id"]: r["title"] or r["id"] for r in data._read(lambda: sorting.live_choices(data._rows))}
+    known = data.copies()
+    laptops = sorted({n for n in (known.get("copy"), *(o.get("copy") for o in known.get("others", [])))
+                      if isinstance(n, str) and n})
+    return {"parts": parts, "laptops": laptops, "current": handout.current(data),
+            "kinds": handout._kinds_allow(research._kinds_in_force(Path(data.root)))}
+
+
+def facts(data, turns, handouts=None) -> list[dict]:
     """The plan as numbered lines: `[{"id": "f1", "kind", "item", "line", "read"}, ...]`.
 
     `data` is a `PageData`; `turns` are earlier talk turns as dicts (the turn dict plus `id`), oldest
-    first. Lines are in plain words, each at most `fact_line_max` characters, at most `facts_max` of
+    first; `handouts` is `handout_context(data)`, whose handouts give one line each for a part live now.
+    Lines are in plain words, each at most `fact_line_max` characters, at most `facts_max` of
     them. Reads only through `changes()`, `change()`, `helpers()` and `event()`."""
     out: list[dict] = []
     cap = TALK["fact_line_max"]
@@ -139,6 +167,11 @@ def facts(data, turns) -> list[dict]:
             add("Work", w["id"], f'{h["name"]} ({where}) took the task {w["title"]} at {_when(w["at"])}.',
                 "GET /api/helpers")
 
+    for part, e in sorted(((handouts or {}).get("current") or {}).items()):
+        name = handouts["parts"].get(part)
+        if name is not None:
+            add("Choice", part, handout_line(name, e, cap), "GET /api/talk")
+
     try:
         ev = data.event()
     except (EventStateError, PageDataError):
@@ -180,11 +213,13 @@ def state_for(data):
 
 # ---- the request ------------------------------------------------------------------------------
 
-def schema_for(facts_: list[dict], state, first=None) -> dict:
+def schema_for(facts_: list[dict], state, first=None, offers=None) -> dict:
     """The answer's JSON schema: a sentence cites only fact ids that exist; `change` is the Notes
     assistant's schema for this product and is left out when there is no state. `first` says there is no
     plan at all (it is true when `state` is None unless told otherwise): the schema then holds `wants_plan`
-    and `plan`, the first plan's words, in place of `wants_change` and `change`."""
+    and `plan`, the first plan's words, in place of `wants_change` and `change`. `offers` (`{"parts": [ids],
+    "laptops": [copy names]}`) adds `handout` when there is a plan: `wants`, a `part` of the plan now or "" and
+    a `laptop` the plan knows or ""."""
     first = state is None if first is None else first
     cite = {"type": "string"}
     if facts_:
@@ -207,6 +242,11 @@ def schema_for(facts_: list[dict], state, first=None) -> dict:
         props["wants_change"] = {"type": "boolean"}
         if state is not None:
             props["change"] = assistant.schema_for(state)
+    if offers is not None and not first:
+        props["handout"] = {"type": "object", "properties": {
+            "wants": {"type": "boolean"}, "part": {"type": "string", "enum": [*offers["parts"], ""]},
+            "laptop": {"type": "string", "enum": [*offers["laptops"], ""]}},
+            "required": ["wants", "part", "laptop"], "additionalProperties": False}
     return {"type": "object", "properties": props, "required": list(props), "additionalProperties": False}
 
 
@@ -224,23 +264,23 @@ def user_message(asked: str, facts_: list[dict], state, first=None) -> str:
     return re.sub(r"\{\{(facts|state|asked)\}\}", lambda m: values[m.group(1)], TALK["user_template"])
 
 
-def body(asked: str, facts_: list[dict], state, first=None) -> dict:
+def body(asked: str, facts_: list[dict], state, first=None, offers=None) -> dict:
     """The request to Anthropic: the contract's model, prompt and limits, the facts, the product state
     (when there is one) and the question, and a schema built for these facts."""
     c = assistant.CONTRACT
     return {"model": c["model"], "max_tokens": TALK["max_tokens"], "system": TALK["system"],
             "messages": [{"role": "user", "content": user_message(asked, facts_, state, first)}],
-            "output_config": {"format": {"type": "json_schema", "schema": schema_for(facts_, state, first)}}}
+            "output_config": {"format": {"type": "json_schema", "schema": schema_for(facts_, state, first, offers)}}}
 
 
-def ask(asked: str, facts_: list[dict], state, first=None) -> dict:
+def ask(asked: str, facts_: list[dict], state, first=None, offers=None) -> dict:
     """The model's answer, not yet validated. Raises TalkError (one plain line) for no own key, or any
     failure of the call. Only the person's own key: the relay does not carry this call."""
     key = assistant._key()
     if not key:
         raise TalkError(NO_KEY)
     try:
-        return assistant._anthropic_answer(body(asked, facts_, state, first))
+        return assistant._anthropic_answer(body(asked, facts_, state, first, offers))
     except SuggestionError as e:
         line = str(e)
         if line == _REFUSED_BY_ASSISTANT:
@@ -290,20 +330,25 @@ def check_plan(raw, asked: str) -> dict:
     return out
 
 
-def validate_answer(raw, facts_: list[dict], state, asked: str, first=None) -> dict:
+def validate_answer(raw, facts_: list[dict], state, asked: str, first=None, offers=None) -> dict:
     """The checked answer, or TalkError with one plain line naming the first problem.
 
     `{"answered": bool, "sentences": [{"text", "facts": [ids]}], "change": dict or None, "plan": dict or None,
-    "draft_problem": str}`. `first` (true when `state` is None unless told otherwise) says there is no plan:
+    "offer": {"part", "laptop"} or None, "draft_problem": str}`. `first` (true when `state` is None unless told otherwise) says there is no plan:
     the fields are then `wants_plan` and `plan` in place of `wants_change` and `change`, and a plan that the
     rules of `check_plan` refuse is not kept either.
     A wrong shape fails whole. `answered` false: the sentences are dropped and no change is drafted.
     `answered` true: 1 to `sentences_max` sentences of 1 to `sentence_max` characters, each citing 1 or more
     known fact ids, at most `cited_max` different facts in all. A change that the Notes assistant's rules
-    refuse is not kept: the answer stands with `draft_problem` holding the plain line."""
+    refuse is not kept: the answer stands with `draft_problem` holding the plain line. With `offers` (as for
+    `schema_for`) an answer may also hold `handout`; its offer is kept only when `wants` is true, `part` is a
+    part of the plan now and `laptop` a copy name the plan knows or "" (taken back), else it is dropped and
+    the answer stands."""
     first = state is None if first is None else first
     wish = "wants_plan" if first else "wants_change"
     want = {"answered", "sentences", wish} | ({"plan"} if first else {"change"} if state is not None else set())
+    if isinstance(raw, dict) and offers is not None and not first and "handout" in raw:
+        want |= {"handout"}
     if not isinstance(raw, dict) or set(raw) != want:
         raise _bad("it does not have the fields of an answer")
     if not isinstance(raw["answered"], bool) or not isinstance(raw[wish], bool):
@@ -311,7 +356,8 @@ def validate_answer(raw, facts_: list[dict], state, asked: str, first=None) -> d
     if not isinstance(raw["sentences"], list):
         raise _bad("the sentences are not a list")
     if not raw["answered"]:
-        return {"answered": False, "sentences": [], "change": None, "plan": None, "draft_problem": ""}
+        return {"answered": False, "sentences": [], "change": None, "plan": None, "offer": None,
+                "draft_problem": ""}
     if not 1 <= len(raw["sentences"]) <= TALK["sentences_max"]:
         raise _bad(f"an answer has 1 to {TALK['sentences_max']} sentences")
     known = {f["id"] for f in facts_}
@@ -359,7 +405,20 @@ def validate_answer(raw, facts_: list[dict], state, asked: str, first=None) -> d
                     problem = f"The words do not decide a change: {kept['why_not']}"
             except SuggestionError as e:
                 problem = f"The drafted change could not be used: {e}."
-    return {"answered": True, "sentences": sentences, "change": change, "plan": plan, "draft_problem": problem}
+    return {"answered": True, "sentences": sentences, "change": change, "plan": plan,
+            "offer": _offer(raw.get("handout"), offers), "draft_problem": problem}
+
+
+def _offer(raw, offers):
+    """The handout the answer offers, `{"part", "laptop"}`, or None when it offers none or a bad one."""
+    if offers is None or not isinstance(raw, dict) or set(raw) != {"wants", "part", "laptop"}:
+        return None
+    part, laptop = raw["part"], raw["laptop"]
+    if raw["wants"] is not True or not isinstance(part, str) or not isinstance(laptop, str):
+        return None
+    if part not in offers["parts"] or (laptop and laptop not in offers["laptops"]):
+        return None
+    return {"part": part, "laptop": laptop}
 
 
 # ---- the turn ---------------------------------------------------------------------------------

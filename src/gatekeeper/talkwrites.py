@@ -1,5 +1,5 @@
-"""The talk box on the page (docs/app-writes.md): the three routes `GET /api/talk`, `GET /api/talk/<id>` and
-`POST /api/talk`, served only while the switch `talk` is on (pageserver.py answers them like an unknown address
+"""The talk box on the page (docs/app-writes.md): the routes `GET /api/talk`, `GET /api/talk/<id>`,
+`POST /api/talk` and `POST /api/talk/<id>/handout`, served only while the switch `talk` is on (pageserver.py answers them like an unknown address
 otherwise).
 
 A question is answered on a background thread: the facts and the product state are read in the request, so
@@ -20,7 +20,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import assistant, client, talk, talkrecords
+from . import assistant, client, handout, talk, talkrecords
 from .appwrites import STOPPED, WriteError
 from .pagedata import PageDataError
 
@@ -30,6 +30,7 @@ NO_KEY = "no assistant is connected: this page server has no ANTHROPIC_API_KEY"
 FAILED = "Something went wrong while answering. Try again."
 CANNOT_CHECK = "This laptop could not check whether it may share talk turns."
 BROKEN = "The question holds a character that cannot be kept."
+OFFER_USED = "this turn has no handout offer that is still open"
 
 
 def _now() -> str:
@@ -43,6 +44,7 @@ class TalkWrites:
         self.data = data
         self.writes = writes   # AppWrites: the suggestion files are saved through it
         self._busy: set[str] = set()   # turn ids whose answer is being written in this process
+        self._handing: set[str] = set()   # turn ids whose handout is being recorded in this process
         self._lock = threading.Lock()
 
     # ---- this laptop's own turn files ---------------------------------------------------------
@@ -93,6 +95,7 @@ class TalkWrites:
                 "answered": bool(rec.get("answered")), "sentences": rec.get("sentences", []),
                 "rests_on": rec.get("rests_on", []), "drafted": rec.get("drafted", ""),
                 "draft": rec.get("draft"), "draft_problem": rec.get("draft_problem", ""),
+                "offer": None if rec.get("handout") else rec.get("offer"), "handout": rec.get("handout"),
                 "version": rec.get("version", ""), "shared": shared, "shared_reason": reason,
                 "mine": rec.get("by") == self.person}
 
@@ -136,9 +139,20 @@ class TalkWrites:
             has_plan = bool(self.data.changes()["changes"])
         except PageDataError as e:
             raise WriteError(503, f"the read-only server could not answer: {e}") from None
+        try:
+            handouts = self._handouts()
+        except PageDataError as e:
+            raise WriteError(503, f"the read-only server could not answer: {e}") from None
         return 200, {"ok": True, "person": self.person, "source": "key" if assistant._key() else "none",
                      "can_share": can, "why_not_shared": why, "has_plan": has_plan, "turns": turns,
-                     "coverage": coverage}
+                     "handouts": handouts, "coverage": coverage}
+
+    def _handouts(self) -> list[dict]:
+        """Who has which part: the handouts in force for the parts of the plan now, by part name."""
+        ctx = talk.handout_context(self.data)
+        return [{"part": part, "name": ctx["parts"][part], "laptop": e["laptop"], "by": e["by"], "why": e["why"],
+                 "at": e["at"]} for part, e in sorted(ctx["current"].items(), key=lambda kv: (ctx["parts"].get(kv[0], ""), kv[0]))
+                if part in ctx["parts"]]
 
     def get_turn(self, turn_id: str) -> tuple[int, dict]:
         path = self._path(turn_id)
@@ -185,9 +199,10 @@ class TalkWrites:
         try:
             earlier, _ = self._turns()
             ready = [t for t in earlier if t["status"] == "ready"]
-            facts = talk.facts(self.data, ready)
-            state = talk.state_for(self.data)
             now = talk._current(self.data.changes()["changes"])
+            ctx = talk.handout_context(self.data) if now else None
+            facts = talk.facts(self.data, ready, ctx)
+            state = talk.state_for(self.data)
         except PageDataError as e:
             raise WriteError(503, f"the read-only server could not answer: {e}") from None
         version = now[0]["id"] if now else ""
@@ -203,14 +218,14 @@ class TalkWrites:
             except OSError:
                 raise WriteError(500, "the turn could not be written to the talk folder") from None
             self._busy.add(rec["id"])
-        threading.Thread(target=self._answer, args=(rec, facts, state, version), daemon=True).start()
+        threading.Thread(target=self._answer, args=(rec, facts, state, version, ctx), daemon=True).start()
         return 202, {"ok": True, "id": rec["id"]}
 
-    def _answer(self, rec: dict, facts: list, state, version: str) -> None:
+    def _answer(self, rec: dict, facts: list, state, version: str, ctx=None) -> None:
         """The background work: ask, check, save a drafted change, record, save the end state."""
         try:
             try:
-                done = self._finish(rec, facts, state, version)
+                done = self._finish(rec, facts, state, version, ctx)
             except (talk.TalkError, talkrecords.TalkRecordError) as e:
                 done = {**rec, "status": "failed", "reason": str(e)}
             except Exception as e:  # never leave a turn "writing"; the message may not be safe
@@ -227,10 +242,12 @@ class TalkWrites:
             with self._lock:
                 self._busy.discard(rec["id"])
 
-    def _finish(self, rec: dict, facts: list, state, version: str) -> dict:
+    def _finish(self, rec: dict, facts: list, state, version: str, ctx=None) -> dict:
         asked = rec["asked"]
         first = version == ""   # no plan at all: the box may draft a first one
-        checked = talk.validate_answer(talk.ask(asked, facts, state, first), facts, state, asked, first)
+        offers = {"parts": sorted(ctx["parts"]), "laptops": ctx["laptops"]} if ctx and ctx["kinds"] and not first else None
+        checked = talk.validate_answer(talk.ask(asked, facts, state, first, offers), facts, state, asked, first,
+                                       offers)
         turn = talk.to_turn(checked, facts, asked, rec["by"], version, rec["at"])
         by_id, order = {f["id"]: f for f in facts}, []
         for s in checked["sentences"]:
@@ -240,6 +257,11 @@ class TalkWrites:
                 "rests_on": [{**r, "read": by_id[fid]["read"]} for r, fid in zip(turn["rests_on"], order)],
                 "drafted": turn["drafted"], "draft": None, "draft_problem": checked["draft_problem"],
                 "version": version, "shared": False, "shared_reason": ""}
+        if checked["offer"] is not None:
+            o = checked["offer"]
+            line = (f"Hand “{ctx['parts'][o['part']]}” to {o['laptop']}'s laptop." if o["laptop"]
+                    else f"Take “{ctx['parts'][o['part']]}” back from every laptop.")
+            done["offer"] = {**o, "line": line}
         if checked["change"] is not None or checked["plan"] is not None:
             done["draft"] = self._save_draft(rec, state, version, checked["change"] or checked["plan"], first)
         try:
@@ -262,3 +284,44 @@ class TalkWrites:
             "source": "key", "pasted": rec["asked"], "state": state, "status": "ready", "suggestion": change,
             "kind": "talk", "turn": rec["id"], "first": first})
         return {"id": sid, "status": "ready", "first": first}
+
+    # ---- handing a part over ------------------------------------------------------------------
+
+    def hand_over(self, turn_id: str, body: dict) -> tuple[int, dict]:
+        """`POST /api/talk/<id>/handout`: record the turn's open offer as a Handout through the running
+        gatekeeper, by the page server's person, replacing the one in force for that part. The model records
+        nothing; only this click does."""
+        path = self._path(turn_id)
+        if self.person is None:
+            raise WriteError(503, "this page server was started without --person, so it hands over for nobody")
+        if body:
+            raise WriteError(400, "this address takes an empty body")
+        with self._lock:
+            rec = self._read(path, turn_id in self._busy) if path.is_file() else None
+            if rec is None:
+                raise WriteError(404, "there is no such turn")
+            offer = rec.get("offer")
+            if rec.get("status") != "ready" or not isinstance(offer, dict) or rec.get("handout") or turn_id in self._handing:
+                raise WriteError(409, OFFER_USED)
+            self._handing.add(turn_id)
+        try:
+            try:
+                held = handout.current(self.data).get(offer["part"])
+            except PageDataError as e:
+                raise WriteError(503, f"the read-only server could not answer: {e}") from None
+            why = f"Asked for in Talk: “{' '.join(rec.get('asked', '').split())[:200]}”"
+            try:
+                hid = handout.record(self.root, offer["part"], offer["laptop"], why, by=self.person,
+                                     replaces=held["handout"] if held else None)
+            except handout.HandoutError as e:
+                reason = str(e)
+                code = 409 if "is not a part in the plan now" in reason or "is not a copy name" in reason else 503
+                raise WriteError(code, reason) from None
+            try:
+                self._save({**rec, "handout": {"id": hid, "part": offer["part"], "laptop": offer["laptop"]}})
+            except OSError:
+                raise WriteError(500, "the handout was recorded but the turn could not be updated here") from None
+            return 200, {"ok": True, "handout": hid}
+        finally:
+            with self._lock:
+                self._handing.discard(turn_id)
