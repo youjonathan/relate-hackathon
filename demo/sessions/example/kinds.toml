@@ -190,7 +190,8 @@ fields = ["at", "words"]
 # the line as it read when asked), the sentence of a change it drafted (`drafted`, or empty) and the version
 # that was current (`version`, or empty). `kind` is `asked` (a person asked and the talk box answered),
 # `says` (the talk box spoke first: `asked` and `by` empty) or `reply` (a person's reply to a turn: `asked`
-# holds their words, no answer); a missing `kind` reads as `asked`. A helper's record, written through the
+# holds their words, no answer) or `helper` (an AI helper's question to the team: `asked` holds its words, `by` its
+# name, no answer; it is linked by `ASKED_TEAM`, never `ASKED`); a missing `kind` reads as `asked`. A helper's record, written through the
 # gatekeeper; it changes no plan, and a drafted change counts only when a person confirms it in New change
 [kinds.TalkTurn]
 fields = ["at", "by", "asked", "answered", "answer", "rests_on", "drafted", "version", "kind"]
@@ -291,6 +292,8 @@ SENT_TO       = [["Message", "Agent"]]
 ASKED_IN      = [["Message", "TalkTurn"]]
 FOR           = [["TalkTurn", "Person"]]
 MENTIONS      = [["TalkTurn", "Choice"]]
+DECIDED_IN    = [["Decided", "TalkTurn"]]
+ASKED_TEAM    = [["Agent", "TalkTurn"]]
 ASKS          = [["Version", "Question"]]
 ASKED_UNDER   = [["Question", "Choice"]]
 OPTION_OF     = [["Option", "Question"]]
@@ -298,7 +301,7 @@ OFFERS_OPTION = [["Version", "Option"]]
 PICKS         = [["Version", "Pick"]]
 PICK_OF       = [["Pick", "Question"]]
 PICKED        = [["Pick", "Option"]]
-BECAME        = [["Pick", "Choice"]]
+BECAME        = [["Pick", "Choice"], ["TalkTurn", "Version"]]
 RESTED_ON     = [["Pick", "ResearchNote"]]
 
 # a piece of work added a library (`ADDED`) or made a file (`CREATED`; the File item and its CHANGED
