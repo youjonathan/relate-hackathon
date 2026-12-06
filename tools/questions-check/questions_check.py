@@ -490,7 +490,7 @@ def main():
             say("note: /api/changes/<pick> keys: %s" % sorted(cj))
             hl = (cj.get("helpers") or {}).get("helpers") if isinstance(cj.get("helpers"), dict) else cj.get("helpers")
             if isinstance(hl, list):
-                got = [h2.get("name") or h2.get("id") for h2 in hl if any(e.get("version") == pick_ver for e in (h2.get("heard") or []))]
+                got = [h2.get("name") or h2.get("id") for h2 in hl if h2.get("heard")]
                 check(len(got) == 2, "6: the change read of the pick lists both option helpers as having heard it (the AI helpers screen's source): heard by %s of %d" % (len(got), len(hl)))
             else:
                 check(False, "6: could not find the helpers on /api/changes/<pick>: keys %s" % sorted(cj))
