@@ -134,6 +134,25 @@ def check(ok, what):
     return False
 
 
+class keep_evidence:
+    """Around the browser's work: when it stops early, save `fail-stop.png` of the page and say the page console's errors
+    while the browser is still open (the logs are copied in the last step)."""
+    def __init__(self, errors):
+        self.errors = errors
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, kind, value, tb):
+        if kind is not None and PAGE[0] is not None and OUT[0] is not None:
+            try:
+                PAGE[0].screenshot(path=str(OUT[0] / "fail-stop.png"))
+            except Exception:
+                pass
+            say("stopped early: the page console shows %s" % (("; ".join(self.errors))[:1500] if self.errors else "no errors"))
+        return False
+
+
 def pick_browser(given):
     if given:
         return given
@@ -186,7 +205,7 @@ def main():
         questions = lambda: api("/api/questions")[1]
 
         from playwright.sync_api import sync_playwright
-        with sync_playwright() as pw:
+        with sync_playwright() as pw, keep_evidence(errors):
             browser = pw.chromium.launch(headless=True, executable_path=pick_browser(args.browser))
             ctx = browser.new_context(viewport={"width": 1440, "height": 900}, timezone_id="UTC")
             page = ctx.new_page()
