@@ -962,7 +962,7 @@ def test_moving_the_merged_branch_onto_the_helpers_tip_does_not_make_the_check_c
     repo = make_repo(tmp_path)
     monkeypatch.setattr(merge.safety, "stored_token", lambda: SECRET)
     start, leak = _leak_then_remove(repo)
-    git("branch", "-f", "merged", "h1", cwd=repo)  # a helper moves the run's branch onto its own tip
+    git("update-ref", "refs/heads/merged", "h1", cwd=repo)  # a helper moves the run's branch onto its own tip
     assert merge.unsafe_reason(repo, "h1", "merged", start) == merge.TOKEN_REASON  # the run's first commit
     assert merge.unsafe_reason(repo, "h1", "merged", None, start=start) == merge.TOKEN_REASON  # the helper's record
 
@@ -976,7 +976,7 @@ def test_try_merge_checks_from_the_start_the_run_saved_next_to_the_log(tmp_path,
     (run / "helpers" / "01").mkdir(parents=True)
     (run / "run.json").write_text(json.dumps({"base_commit": start}))
     (run / "helpers" / "01" / "record.json").write_text(json.dumps({"start_commit": start}))
-    git("branch", "-f", "merged", "h1", cwd=repo)  # the integration branch now sits on the helper's tip
+    git("update-ref", "refs/heads/merged", "h1", cwd=repo)  # the integration branch now sits on the helper's tip
     assert merge.saved_start(run / "helpers" / "01" / "tests.txt") == (start, False)
     got = merge.try_merge(repo, "h1", "true", 5, run / "helpers" / "01" / "tests.txt")
     assert got["merged"] is False and "token" in got["reason"] and SECRET not in str(got)

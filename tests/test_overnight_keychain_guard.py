@@ -29,3 +29,16 @@ def test_a_read_of_the_default_service_fails_the_test_that_made_it():
     never_asked_for_the_default(["somewhere-else"])
     with pytest.raises(AssertionError, match="real Keychain item"):
         never_asked_for_the_default(["somewhere-else", safety.claude_token.SERVICE])
+
+
+def test_a_read_of_the_default_service_is_stopped_before_security_runs(monkeypatch):
+    ran = []
+    monkeypatch.setattr(safety.claude_token.subprocess, "run", lambda *a, **k: ran.append(a) or None)
+    monkeypatch.setattr(safety.claude_token, "security_path", lambda: "/usr/bin/security")
+    with pytest.raises(AssertionError, match="about to read the real Keychain item"):
+        safety.claude_token.read_token(safety.claude_token.SERVICE)
+    monkeypatch.delenv(safety.claude_token.SERVICE_ENV)  # no made-up name either: the default would be read
+    with pytest.raises(AssertionError, match="about to read the real Keychain item"):
+        safety.stored_token()
+    assert ran == []  # `security find-generic-password` was never started
+    monkeypatch.setenv(safety.claude_token.SERVICE_ENV, "relate-all-nighter-test-holds-nothing")

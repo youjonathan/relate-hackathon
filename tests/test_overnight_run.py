@@ -825,6 +825,10 @@ def test_a_branch_that_does_not_exist_is_saved_as_not_checked_and_gets_no_merge_
     kitchen.run().helper(11).root.mkdir(parents=True, exist_ok=True)
     record = night.end_helper(record, "stopped")
     assert record["unsafe"]["reason"] is None and record["unsafe"]["checked"] is False and record["unsafe"]["why"]
+    assert record["wip_commit"] is None  # the run commits from the folder, which is not there: no commit was made
+    assert take_of(kitchen, 11) is None  # so there is nothing to take, and no merge line
+    record["wip_commit"] = "abc1234"  # the same record as if its work had been committed before the folder went
+    kitchen.run().helper(11).record.write_text(json.dumps(record))
     take = take_of(kitchen, 11)
     assert "could not be checked for the stored Claude token or for changes to the hooks' own files" in take
     assert "look at it before you merge it" in take and "git merge" not in take

@@ -884,6 +884,29 @@ def test_no_merge_line_for_a_helper_stopped_for_changing_the_hook_files(tmp_path
     assert summary.build(run)["helpers"][0]["take_it"] == NO_MERGE_LINE
 
 
+def _not_checked(run):
+    record = layout.read_json(run.helper(1).record)
+    record["unsafe"] = {"reason": None, "checked": False, "why": "git could not list what the branch changes"}
+    layout.write_json(run.helper(1).record, record)
+
+
+def test_a_refused_or_stopped_branch_keeps_the_do_not_merge_line_when_its_own_check_could_not_be_made(tmp_path, stand_ins):
+    refused = _refused_run(tmp_path, stand_ins, reason="a commit of it holds the stored Claude token")
+    _not_checked(refused)
+    assert summary.build(refused)["helpers"][0]["take_it"] == NO_MERGE_LINE
+    carded = _refused_run(tmp_path / "c", stand_ins, card="{branch} changes .relate-hook; may that stay out of the merge?")
+    _not_checked(carded)
+    assert summary.build(carded)["helpers"][0]["take_it"] == NO_MERGE_LINE
+    stopped = _refused_run(tmp_path / "s", stand_ins, end="stopped",
+                           card="Helper 1 changed the hook launcher in its folder, so it was stopped; its branch is not merged.")
+    _not_checked(stopped)
+    assert summary.build(stopped)["helpers"][0]["take_it"] == NO_MERGE_LINE
+    plain = _refused_run(tmp_path / "p", stand_ins, reason="the tests failed")  # nothing unsafe: the unchecked line stays
+    _not_checked(plain)
+    take = summary.build(plain)["helpers"][0]["take_it"]
+    assert "look at it before you merge it" in take and "git merge" not in take
+
+
 def test_other_refusals_still_get_the_merge_line(tmp_path, stand_ins):
     run = _refused_run(tmp_path, stand_ins, reason="the tests failed")
     take = summary.build(run)["helpers"][0]["take_it"]
