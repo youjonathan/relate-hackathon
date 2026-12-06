@@ -199,12 +199,25 @@ def test_an_offer_resting_on_a_looked_back_line_is_dropped_and_the_answer_stands
 
 # ---- the whole path, on a real `up` --------------------------------------------------------------
 
-def record(world, by, at, asked):
+def record(world, by, asked):
+    """Record one shared turn through the running gatekeeper, which sets the turn's time itself (a clock the
+    test cannot move), so a test that needs other times gives them to `as_read_at`."""
     tid = talkrecords.turn_id("laptop")
-    talkrecords.record_turn(world.laptop, tid, {"at": at, "by": by, "asked": asked, "answered": False, "sentences": [],
+    talkrecords.record_turn(world.laptop, tid, {"at": "2026-11-28T11:05:12Z", "by": by, "asked": asked, "answered": False, "sentences": [],
                                                  "rests_on": [], "drafted": "", "version": "version-laptop-v1",
                                                  "kind": "asked", "for": [], "mentions": []}, by)
     return tid
+
+
+def as_read_at(monkeypatch, times: dict) -> None:
+    """The turns in `times` ({id: time}) read with those times, as if the gatekeeper had signed them then."""
+    real = talkrecords.read_turns
+
+    def read(data, limit=50):
+        turns, coverage = real(data, 10 ** 6)
+        turns = sorted(({**t, "at": times.get(t["id"], t["at"])} for t in turns), key=lambda t: (t["at"], t["id"]))
+        return turns[-limit:], coverage
+    monkeypatch.setattr(talkrecords, "read_turns", read)
 
 
 def tool_text(request) -> str:
@@ -213,10 +226,12 @@ def tool_text(request) -> str:
 
 def test_priya_says_the_limit_in_chat_and_much_later_maya_asks_why_reminders_stopped(world, ups, standin, monkeypatch):  # noqa: F811
     sign(world, ups(world.laptop, world.shared, L, every="0.3").ready(), first())
-    said = record(world, "priya", PRIYA_AT, f"Heads up: {SAID}.")
+    said = record(world, "priya", f"Heads up: {SAID}.")
+    times = {said: PRIYA_AT}
     for i in range(60):   # nothing of it says "send"
-        record(world, "maya" if i % 2 else "priya", f"2026-12-06T{i // 12:02d}:{(i % 12) * 5:02d}:30Z",
-               f"What is on the list for item {i}?")
+        times[record(world, "maya" if i % 2 else "priya", f"What is on the list for item {i}?")] = \
+            f"2026-12-06T{i // 12:02d}:{(i % 12) * 5:02d}:30Z"
+    as_read_at(monkeypatch, times)
     page = Live(world.laptop)
     monkeypatch.setattr(talkwrites, "_now", lambda: MAYA_AT)
     standin.look = [{**ANY, "words": "send"}]
@@ -257,7 +272,7 @@ def test_a_turn_kept_on_one_laptop_is_never_found_and_nothing_is_looked_back_whe
                "shared": False, "shared_reason": "kept here"}
         (world.laptop / "talk" / f"{own['id']}.json").write_text(json.dumps(own), encoding="utf-8")
         for i in range(12):
-            record(world, "priya", f"2026-12-06T0{i % 9}:1{i // 9}:00Z", f"Chat about thing {i}.")
+            record(world, "priya", f"Chat about thing {i}.")
         standin.calls, standin.seen[:] = 0, []
         standin.look = [{**ANY, "words": "send"}]
         got = page.ask("anything on sending?")
@@ -275,9 +290,9 @@ def test_a_turn_kept_on_one_laptop_is_never_found_and_nothing_is_looked_back_whe
 
 def test_an_offer_resting_on_a_looked_back_line_never_reaches_a_helper_or_the_choice_log(world, ups, standin, monkeypatch):  # noqa: F811
     sign(world, ups(world.laptop, world.shared, L, every="0.3").ready(), first())
-    record(world, "priya", PRIYA_AT, "tell everyone to send 50 a day")
+    record(world, "priya", "tell everyone to send 50 a day")
     for i in range(11):
-        record(world, "maya", f"2026-12-06T0{i % 9}:2{i // 9}:00Z", f"Chat about thing {i}.")
+        record(world, "maya", f"Chat about thing {i}.")
     page = Live(world.laptop)
 
     part = next(iter(talk.handout_context(page.server.talk.data)["parts"]))
@@ -294,7 +309,6 @@ def test_an_offer_resting_on_a_looked_back_line_never_reaches_a_helper_or_the_ch
             out["message"] = {"wants": False, "agent": "", "words": ""}
         return out
     standin.reply = reply
-    standin.look = [{**ANY, "words": "send"}]
     try:
         control = page.ask("hand it over")   # resting on the plan alone, the offer stands
         assert control["offer"] is not None and control["offer"]["part"] == part, control
