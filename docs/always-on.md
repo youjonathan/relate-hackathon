@@ -74,7 +74,7 @@ With the switch `wake` on, `up` wakes an idle interactive Codex session when som
 - **A failure never stops `up`.** A `codex` that is missing, exits with an error or takes too long is warned about on stderr (`warning: wake: ...`) and noted in `state.json` (`wake.last_error`); the same records are tried again after 30 seconds, and given up on (counted as woken) after 3 failed calls.
 - **Limits.** The wake does not know whether the session is busy: a busy session gets the queued message after its turn, and the hooks have usually told it already. It reaches only a Codex open on this laptop under the same user and `CODEX_HOME` as `up`; it is not a signed or separate channel (the message is an ordinary user message). A person with `wake` off sees no change at all.
 
-Measured with the real `codex` 0.172.0 and the stand-in model, `Evidence/Wake 2026-12-06/codex-standin/` in the vault: see that folder's `RESULTS.md` for the seconds from a signed version to the model's next request carrying it.
+Measured with the real `codex` 0.172.0 and the stand-in model, `Evidence/Wake 2026-12-06/codex-standin/` in the vault: 7.2 seconds from the accepted signature to the model's next request carrying the facts (one run; `up` made one `codex queue` call and no more).
 
 ## The state file
 `DIR/state.json` is written after every submit, every change, every sync and at start and stop, by writing a temporary file in the same folder and `os.replace`, so a reader sees the old text or the new, never half.
