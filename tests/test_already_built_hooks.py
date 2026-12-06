@@ -158,18 +158,18 @@ def test_two_helpers_on_different_parts_with_no_overlap_hear_nothing_new(world, 
         answers = [c.run("SessionStart", {"source": "startup"}), d.run("SessionStart", {"source": "startup"})]
         for h in (c, d):
             hooks.claim(world.laptop, h.part, "the task", folder=h.folder, session=h.session)
-        answers += [c.create("src/reminders.py", "x = 1\n"), d.create("src/calendar_view.py", "y = 2\n"),
-                    c.prompt(), d.prompt(), c.create("src/more.py", "z\n"), d.prompt()]
+        answers += [c.create(f"src/reminders{tag}.py", "x = 1\n"), d.create(f"src/calendar_view{tag}.py", "y = 2\n"),
+                    c.prompt(), d.prompt(), c.create(f"src/more{tag}.py", "z\n"), d.prompt()]
         return c, d, answers
     team(world, ups)
     monkeypatch.delenv("RELATE_SWITCHES_ON")
-    *_, off = scenario("off")
+    *_, off = scenario("Off")
     monkeypatch.setenv("RELATE_SWITCHES_ON", "built")
-    c, d, on = scenario("on")
+    c, d, on = scenario("On")
     assert on[2:] == off[2:] and not any(on[2:])  # the steps after the starts: the same, and nothing at all
     assert on[0] is not None and "From the team's other helpers" not in json.dumps(on[:2])
     assert graph_names(world, "MATCH (:Work {id: '%s'})-[:CREATED]->(f:File) RETURN f.path AS n" % c.work()) \
-        == ["src/more.py", "src/reminders.py"]  # recorded all the same
+        == ["src/moreOn.py", "src/remindersOn.py"]  # recorded all the same
     assert not any("From the team's other helpers" in json.dumps(x) for x in on)
 
 
@@ -224,20 +224,17 @@ def test_switched_off_the_answers_equal_those_with_the_hook_side_doing_nothing(w
 def test_codex_records_an_added_file_and_a_built_fact_waits_for_the_next_step_not_the_stop(world, ups):
     env = {"RELATE_SWITCHES_ON": "built"}
     up, _ = codex_begin(world, ups, claim=None)
-    sign_parts = first(version="version-laptop-w1", idea="idea-laptop-w", sentence="Parts.",
-                       adds=[(REMINDERS, "version-laptop-w1", "Reminders"), (SHIFTS, "version-laptop-w1", "Shift tables")])
-    sign(world, up, sign_parts)
     from test_codex_hooks import claim_cmd
-    assert claim_cmd(world, REMINDERS, "the task").returncode == 0
+    assert claim_cmd(world, SHIFTS, "the task").returncode == 0
     top, _ = project(world)
     post = patch("*** Add File: src/auth/login.py")
-    out, code, err = chook(world, "PostToolUse", extra=post, env=env)
+    out, code, err = chook(world, "PostToolUse", extra=post, env=env, cwd=top)
     assert code == 0, err
     work = work_id(world, CS)
     assert graph_names(world, "MATCH (:Work {id: '%s'})-[:CREATED]->(f:File) RETURN f.path AS n" % work) \
         == ["src/auth/login.py"]
     # another helper adds a library: at Codex's Stop nothing blocks, the next prompt hears it
-    other = Helper(world, "claude-side", SHIFTS)
+    other = Helper(world, "claude-side", CALENDAR)
     other.begin()
     other.edit("requirements.txt", "flask\n", "flask\nsqlalchemy\n")
     stop = chook(world, "Stop", extra={"stop_hook_active": False, "last_assistant_message": "done"}, env=env)[0]

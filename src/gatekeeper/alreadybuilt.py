@@ -528,6 +528,9 @@ def _ask(run) -> dict | None:
         if hooks.UNKNOWN_OP in str(answer.get("error")) and not getattr(run, "built_noted", False):
             run.built_noted = True
             hooks.restart_note()
+        if hooks.UNKNOWN_OP in str(answer.get("error")):
+            kept["record"] = False  # an `up` that does not know the question records nothing
+            ag["built"] = kept
         return None
     if isinstance(answer.get("record"), bool):
         kept["record"] = answer["record"]
@@ -667,10 +670,8 @@ def record(run) -> None:
         rels = run.changed_paths() if work else []
         if not rels:
             return
+        _ask(run)  # learns whether this copy and slip allow it; the flag is kept for a gatekeeper that is down
         kept = run.st.agent(run.key).get("built")
-        if not (isinstance(kept, dict) and kept.get("record") is True):
-            _ask(run)  # learns whether this copy and slip allow it; the flag is kept for a gatekeeper that is down
-            kept = run.st.agent(run.key).get("built")
         manifests = run.st.data.setdefault("manifests", {})
         allowed = isinstance(kept, dict) and kept.get("record") is True
         todo = []
