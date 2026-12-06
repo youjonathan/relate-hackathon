@@ -160,9 +160,10 @@ def live_under(conn, version_id: str) -> tuple[dict[str, dict], int]:
 def live_choices(conn, spreads: dict | None = None) -> list[dict]:
     """One row per choice and current version it is live under; `top` says it is part of the version itself."""
     rows = []
-    for v in current_versions(conn):
-        found = live_under(conn, v["id"])[0] if spreads is None else spreads[v["id"]]
-        rows += [{"id": c, "title": f["title"], "version": v["id"], "top": f["parent"] == v["id"]}
+    if spreads is None:
+        spreads = {v["id"]: live_under(conn, v["id"])[0] for v in current_versions(conn)}
+    for version, found in spreads.items():
+        rows += [{"id": c, "title": f["title"], "version": version, "top": f["parent"] == version}
                  for c, f in found.items()]
     return sorted(rows, key=lambda r: (r["id"], r["version"]))
 
