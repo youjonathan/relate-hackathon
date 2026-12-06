@@ -34,6 +34,13 @@ fields = ["at"]
 [kinds.SaidBack]
 fields = ["line", "at"]
 
+# a helper's own one-line account of one choice, in its own words: what it chose, why and what over
+# (each at most 120 characters, `over` may be empty); `type` is `choice` or `left out` (anything made
+# smaller than what was asked); written with `decide` (`docs/decided.md`), shown to people, which
+# may overturn it; the gatekeeper sets `at`
+[kinds.Decided]
+fields = ["chose", "why", "over", "type", "at"]
+
 # a teammate who can sign
 [kinds.Person]
 fields = ["name"]
@@ -42,6 +49,18 @@ named_by = "name"
 # an AI coding helper at work; not the gatekeeper's own Helper kind
 [kinds.Agent]
 fields = ["name", "tool"]
+
+# a running AI coding session on one laptop, recorded at its first moment: `session` is the program's
+# own session id (Claude Code's `session_id`, Codex's thread id), `reach` how a program on that
+# laptop reaches it (Claude Code: the desktop app's session id, else `uds:` and the messaging socket's
+# path; Codex: `codex-thread:` and the thread id; empty when unknown) and `folder` the working
+# folder's absolute path on that laptop. Never a token or key.
+[kinds.Session]
+fields = ["session", "reach", "folder"]
+
+# a session's end, recorded by its SessionEnd moment; a session that crashed has none
+[kinds.Ended]
+fields = ["at"]
 
 # the team's demo: a short ordered list of steps, signed by a person; a Demo replaces the one before
 # it (the newest is the demo), and `order` holds a JSON list of step ids as text (the format has no
@@ -127,6 +146,38 @@ fields = ["at", "question"]
 [kinds.Judgment]
 fields = ["at", "answer", "words"]
 
+# the team's rights (docs/rights.md): which of the product's decisions are a person's, which an AI
+# drafts for a person to accept, which an AI makes and logs. One signed record per signing: a Rights
+# replaces the one before it (the newest is the rights in force; none signed means the starter copy
+# in kinds/rights-starter.json). `line_order` and `class_order` are texts holding JSON lists of the
+# ids of its RightsLines and RightsClasses in the order shown (the format has no list type)
+[kinds.Rights]
+fields = ["at", "line_order", "class_order"]
+
+# one line of a Rights: `key` is the starter's short key, `who` is `person`, `draft` or `ai`, `words`
+# the line in plain words (at most 200 characters) and `kinds` a text holding a JSON list of the
+# record kinds under [signed] that the line covers (the floor: a line naming one is always `person`)
+[kinds.RightsLine]
+fields = ["key", "who", "words", "kinds"]
+
+# one action class of a Rights (`publish`, `send`, `spend` or `delete`): `who` as above, `line` the key
+# of the RightsLine that makes it a person's (or empty), `bash` and `tools` texts holding JSON lists of
+# the patterns a hook compares against a shell command and against a tool name
+[kinds.RightsClass]
+fields = ["key", "who", "line", "bash", "tools"]
+
+# what a helper's before-a-tool-call hook wrote when a call it was about to allow was an action its team's
+# rights keep from the helper: `action` is the class, `match` the name of the pattern that caught it,
+# `what` the command (or tool name) cleaned and cut to 200 characters, `at` set by the gatekeeper. A
+# draft: it holds nothing back or lets nothing through until a person's AskAnswer points at it
+[kinds.Ask]
+fields = ["action", "match", "what", "at"]
+
+# a person's signed answer to one Ask: `answer` is `once`, `always` or `no`, `words` their own words
+# (at most 200 characters, may be empty)
+[kinds.AskAnswer]
+fields = ["at", "answer", "words"]
+
 # a person's words on one line a helper wrote (a logged choice or a said-back line): what the person
 # wants instead, one line, signed. A helper never writes one (docs/decided.md, "Overturn")
 [kinds.Overturn]
@@ -185,13 +236,20 @@ TOOK      = [["Agent", "Work"]]
 CHANGED   = [["Work", "File"]]
 HEARD     = [["Agent", "Heard"]]
 SAID      = [["Agent", "SaidBack"]]
+REGISTERED = [["Agent", "Session"]]
+ENDED     = [["Agent", "Ended"]]
+DECIDED   = [["Agent", "Decided"]]
+ABOUT     = [["Decided", "Work"], ["Ask", "Work"]]
 STEP_OF   = [["DemoStep", "Demo"]]
 SHOWS     = [["DemoStep", "Choice"]]
 SIGNED_BY = [["Version", "Person"], ["Demo", "Person"], ["Run", "Person"]]
 WORKS_FOR = [["Agent", "Person"]]
-SUPERSEDES    = [["Event", "Event"], ["Answers", "Answers"], ["Judgment", "Judgment"]]
-RECORDED_BY   = [["Event", "Person"], ["Answers", "Person"], ["Judgment", "Person"], ["Overturn", "Person"]]
-LISTED_IN     = [["ScoringLine", "Event"], ["RequiredItem", "Event"]]
+SUPERSEDES    = [["Event", "Event"], ["Answers", "Answers"], ["Judgment", "Judgment"],
+                 ["Rights", "Rights"], ["AskAnswer", "AskAnswer"]]
+RECORDED_BY   = [["Event", "Person"], ["Answers", "Person"], ["Judgment", "Person"],
+                 ["Rights", "Person"], ["AskAnswer", "Person"], ["Overturn", "Person"]]
+LISTED_IN     = [["ScoringLine", "Event"], ["RequiredItem", "Event"], ["RightsLine", "Rights"],
+                 ["RightsClass", "Rights"]]
 ANSWERS_IDEA  = [["Answers", "Idea"]]
 ANSWERS_EVENT = [["Answers", "Event"]]
 MARK_IN       = [["Mark", "Answers"]]
@@ -216,9 +274,9 @@ ASKS_ABOUT    = [["Card", "ScoringLine"]]
 CARD_IN       = [["Card", "ResearchRun"]]
 JUDGES        = [["Judgment", "ScoringLine"]]
 WEIGHED       = [["Judgment", "ResearchNote"]]
-ANSWERS       = [["Judgment", "Card"]]
-OVERTURNS     = [["Overturn", "SaidBack"]]
-ASKED         = [["Person", "TalkTurn"]]
+ANSWERS       = [["Judgment", "Card"], ["AskAnswer", "Ask"]]
+OVERTURNS     = [["Overturn", "Decided"], ["Overturn", "SaidBack"]]
+ASKED         = [["Agent", "Ask"], ["Person", "TalkTurn"]]
 RESTS_ON      = [["TalkTurn", "Version"], ["TalkTurn", "Choice"], ["TalkTurn", "Agent"], ["TalkTurn", "Work"],
                  ["TalkTurn", "ScoringLine"], ["TalkTurn", "RequiredItem"], ["TalkTurn", "TalkTurn"]]
 HANDS         = [["Handout", "Choice"]]
@@ -243,8 +301,8 @@ RESTED_ON     = [["Pick", "ResearchNote"]]
 # signed change asks, offers and picks with)
 [signed]
 kinds = ["Idea", "Version", "Person", "Demo", "DemoStep", "Run", "Event", "ScoringLine",
-         "RequiredItem", "Answers", "Mark", "LineKinds", "Judgment", "Overturn",
-         "Question", "Option", "Pick"]
+         "RequiredItem", "Answers", "Mark", "LineKinds", "Judgment", "Overturn", "Rights",
+         "RightsLine", "RightsClass", "AskAnswer", "Question", "Option", "Pick"]
 links = [
   ["OF", "Version", "Idea"],
   ["REPLACES", "Version", "Version"],
@@ -279,7 +337,15 @@ links = [
   ["JUDGES", "Judgment", "ScoringLine"],
   ["WEIGHED", "Judgment", "ResearchNote"],
   ["ANSWERS", "Judgment", "Card"],
+  ["SUPERSEDES", "Rights", "Rights"],
+  ["RECORDED_BY", "Rights", "Person"],
+  ["LISTED_IN", "RightsLine", "Rights"],
+  ["LISTED_IN", "RightsClass", "Rights"],
+  ["SUPERSEDES", "AskAnswer", "AskAnswer"],
+  ["RECORDED_BY", "AskAnswer", "Person"],
+  ["ANSWERS", "AskAnswer", "Ask"],
   ["RECORDED_BY", "Overturn", "Person"],
+  ["OVERTURNS", "Overturn", "Decided"],
   ["OVERTURNS", "Overturn", "SaidBack"],
   ["ASKS", "Version", "Question"],
   ["ASKED_UNDER", "Question", "Choice"],
@@ -291,3 +357,12 @@ links = [
   ["BECAME", "Pick", "Choice"],
   ["RESTED_ON", "Pick", "ResearchNote"],
 ]
+
+# the draft kinds: for each, the person kind whose signed statement accepts it. A draft kind is not
+# under [signed] (a helper writes it) and its accepting kind is. The reads that move the product (who
+# stops, the demo check, what answers each scoring line) leave draft kinds out. A card is answered by a
+# judgment (`ANSWERS`, docs/judgment.md); an ask by an ask answer (docs/rights.md). Kept after [signed]
+# in this file: the tests' unsigned copy of it cuts the file there
+[drafts]
+Ask  = "AskAnswer"
+Card = "Judgment"
