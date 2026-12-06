@@ -195,7 +195,7 @@ def run(args):
             check(len(nxt) == 1 and nxt[0].startswith("Next: Groundwork has no builder, and theo-codex-1 is still free. After that, ") and nxt[0].endswith(" for the team."),
                   "after: the agent says the Next step (%r)" % (nxt[:1],))
             check(q["buttons"] == ["Go on", "Later"], "after: the Next step has the reply pills Go on and Later (%s)" % q["buttons"])
-            check(not any("priya-claude" in b and b != tap for b in q["buttons"]) and not any("priya-claude" in b for b in q["bubbles"] if b != tap and b.startswith(("Next:", "priya-claude", "theo-codex"))),
+            check(not any("priya-claude" in b and b != tap for b in q["buttons"]) and not any("priya-claude" in b for b in q["bubbles"] if b.startswith("Next:") or "Who takes Groundwork" in b),
                   "after: priya-claude is not offered again for Groundwork")
             check(q["dots"] <= 1 and q["dotOn"] in ([], ["you"]), "after: at most one amber dot (%d on %s)" % (q["dots"], q["dotOn"]))
             shoot(page, out, "talk-after", "Product, after the tap")
