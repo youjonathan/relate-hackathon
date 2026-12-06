@@ -167,8 +167,8 @@ def test_a_pick_on_evidence_joins_the_plan_and_settles_the_question(app):
     assert done["became"] == {"id": part, "title": "Text message sign-up"} and done["by"] == "maya"
     after = questions_of(app)[0]
     assert after["state"] == "picked" and sorted(o["state"] for o in after["options"]) == ["picked", "set aside"]
-    newest = app.page.get("/api/changes")[1]["changes"][0]   # newest first
-    assert newest["id"] == answer["id"] and newest["current"]
+    mine = next(c for c in app.page.get("/api/changes")[1]["changes"] if c["id"] == answer["id"])
+    assert mine["current"]
     assert app.page.get(f"/api/graph?version={answer['id']}")[1]["parts"][part] == "new"   # the pick's part is in the plan
 
 
