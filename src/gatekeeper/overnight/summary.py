@@ -317,30 +317,50 @@ UNCHECKED_TAKE = ("It could not be checked for the stored Claude token or for ch
                   "so look at it before you merge it")
 
 
-def _checked_unsafe(record: dict, run_json: dict, integration: str) -> tuple[str | None, str | None]:
-    """(why the branch must not be merged as it is, else None; why it could not be checked, else None), from
-    the check the runner saved in the record when the helper ended (`runner.check_unsafe`); for a record with
-    no saved check (a run made before it), the same two checks made now in the project's own folder
-    (`merge.unsafe_reason`, read-only). A check that cannot be made is the second part, never "clean"."""
+MOVED_TAKE = ("The branch moved after it was checked, so look at it before you merge it")
+
+
+def _run_shallow(run_json: dict) -> str | None:
+    """The copy of the project's shallow file the run saved at its start, else None."""
+    try:
+        found = layout.run_root(Path(run_json["home"]), run_json["id"]) / layout.SHALLOW_AT_START
+    except (KeyError, TypeError):
+        return None
+    return str(found) if found.is_file() else None
+
+
+def _checked_unsafe(record: dict, run_json: dict, integration: str) -> tuple[str | None, str | None, bool]:
+    """(why the branch must not be merged as it is, else None; why it could not be checked, else None; whether
+    the branch moved since it was checked), from the check the runner saved in the record when the helper ended
+    (`runner.check_unsafe`, with the commit id it read: `tip`); for a record with no saved check (a run made
+    before it), the same two checks made now in the project's own folder (`merge.unsafe_check`, read-only).
+    A check that cannot be made is the second part, never "clean". A saved clean check counts only while the
+    branch still points at the commit it read: a branch that moved (or one whose saved check has no commit id,
+    or whose place cannot be read now) is the third part."""
     saved = record.get("unsafe")
+    branch = record.get("branch")
+    project = run_json.get("project")
     if isinstance(saved, dict) and "reason" in saved:
         if saved.get("checked") is False:
-            return None, str(saved.get("why") or "no reason was given")
-        return (str(saved["reason"]) if saved["reason"] else None), None
-    branch = record.get("branch")
+            return None, str(saved.get("why") or "no reason was given"), False
+        if saved["reason"]:
+            return str(saved["reason"]), None, False
+        checked = saved.get("tip")
+        now = merge.branch_tip(Path(project), branch) if isinstance(project, str) and project and branch else None
+        return None, None, not (isinstance(checked, str) and checked and checked == now)
     if not isinstance(branch, str) or not branch:
-        return None, "it has no branch"
-    project = run_json.get("project")
+        return None, "it has no branch", False
     if not isinstance(project, str) or not project:
-        return None, "the run does not say where the project is"
+        return None, "the run does not say where the project is", False
     try:
         return merge.unsafe_reason(Path(project), branch, integration, run_json.get("base_commit"),
                                    start=record.get("start_commit"),
-                                   expected_token=merge.token_expected(run_json.get("settings"))), None
+                                   expected_token=merge.token_expected(run_json.get("settings")),
+                                   shallow_file=_run_shallow(run_json)), None, False
     except merge.CouldNotCheck as error:
-        return None, str(error)
+        return None, str(error), False
     except Exception:  # a folder git cannot read is not a clean branch
-        return None, "the check itself failed"
+        return None, "the check itself failed", False
 
 
 def _branch_state(worktree) -> dict | None:
@@ -393,24 +413,20 @@ def _draft_cards(run_json: dict, helpers: list[dict], records: list[dict]) -> li
 
 def _commits_past_start(run_json: dict, record: dict, integration: str) -> int:
     """How many commits the helper's branch has past where it started (`git rev-list --count
-    <start>..<branch>`, through the run's safe git settings). The start is where the branch left the
-    integration branch (the run's first commit when that cannot be found). 0 when it cannot be counted."""
+    <start>..<branch>`, through the run's safe git settings and a time limit), counted in the project's own
+    folder only: a helper controls its own folder (it can point its `.git` link elsewhere). The start is
+    the helper's saved `start_commit`, else the run's first commit. 0 when it cannot be counted."""
     branch = record.get("branch")
-    if not isinstance(branch, str) or not branch:
-        return 0
     project = run_json.get("project")
-    folders = [f for f in (record.get("worktree"), project) if isinstance(f, str) and f and Path(f).is_dir()]
-    for folder in folders:
-        try:
-            start_at = record.get("start_commit") or run_json.get("base_commit")
-            if not isinstance(start_at, str) or not start_at:
-                continue
-            done = merge._git(Path(folder), "rev-list", "--count", f"{start_at}..{branch}")
-            if done.returncode == 0:
-                return int(done.stdout.strip() or 0)
-        except Exception:  # a folder git cannot read has nothing to report
-            continue
-    return 0
+    start_at = record.get("start_commit") or run_json.get("base_commit")
+    if not (isinstance(branch, str) and branch and isinstance(project, str) and project and Path(project).is_dir()
+            and isinstance(start_at, str) and start_at):
+        return 0
+    try:
+        done = merge._git(Path(project), "rev-list", "--count", f"{start_at}..{branch}")
+        return int(done.stdout.strip() or 0) if done.returncode == 0 else 0
+    except Exception:  # a folder git cannot read has nothing to report
+        return 0
 
 
 def _cap_end(record: dict, run_json: dict) -> tuple[str, str]:
@@ -496,13 +512,15 @@ def _helper_entry(run: RunPaths, record: dict, merges: list[dict], integration: 
             first = "Its work is committed on its branch. "
         else:
             first = "It committed no work. "
-        why, unchecked = _checked_unsafe(record, run_json, integration) if committed else (None, None)
+        why, unchecked, moved = _checked_unsafe(record, run_json, integration) if committed else (None, None, False)
         if why:
             first += f"Do not merge it as it is: {why}."
         elif committed and _unsafe_branch(record, last, tampered, saved_cards):
             first += UNSAFE_TAKE  # the stronger line: a refused merge, a tampered stop or a saved reason come first
         elif unchecked:
             first += f"{UNCHECKED_TAKE} ({unchecked})."
+        elif moved:
+            first += f"{MOVED_TAKE}."
         elif committed:
             first += (f"If you want it, run `git merge {branch}` in {project}"
                       + (", or press Merge on the Agents screen (that needs the run's test command)." if test_cmd else "."))

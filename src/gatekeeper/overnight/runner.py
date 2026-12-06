@@ -839,23 +839,25 @@ class Night:
         """For a branch that stays unmerged: the two checks the merge runs (the hooks' own files, the stored
         token in its history, both from where the branch started, never from a branch a helper can move), once, in the project's own folder (never the helper's: a helper controls its own
         folder, and with its `.git` link gone every git call there fails), saved in the record as `unsafe`
-        ({"reason": text or None}), so the summary never offers a `git merge` line for a branch that holds
+        ({"reason": text or None, "tip": the commit id the branch pointed at, which both checks read}), so the summary never offers a `git merge` line for a branch that holds
         either. A hit also saves the card a refused merge would. A check that cannot be made (a git command
         failed, the history read took more than a few minutes, the branch or its start is not found) is saved
         as {"reason": None, "checked": false, "why": words}, and the summary says the branch was not checked."""
         n = int(record["n"])
         branch = record.get("branch")
         try:
-            reason = merge.unsafe_reason(self.kit.project, branch, self.data.get("integration_branch") or "",
-                                         self.data.get("base_commit"), start=record.get("start_commit"),
-                                         expected_token=self.token_expected())
+            shallow = self.run.shallow_at_start
+            reason, tip = merge.unsafe_check(self.kit.project, branch, self.data.get("integration_branch") or "",
+                                             self.data.get("base_commit"), start=record.get("start_commit"),
+                                             expected_token=self.token_expected(),
+                                             shallow_file=str(shallow) if shallow.is_file() else None)
         except Exception as error:  # a check that cannot run must not stop the night
             why = str(error) if isinstance(error, merge.CouldNotCheck) else "the check itself failed"
             log(self.run, f"helper {n:02d}: its branch could not be checked for safety: {why}")
             record["unsafe"] = {"reason": None, "checked": False, "why": why}
             write_json(self.run.helper(n).record, record)
             return
-        record["unsafe"] = {"reason": reason}
+        record["unsafe"] = {"reason": reason, "tip": tip}  # the commit that was checked: the summary offers a merge only while the branch still points at it
         write_json(self.run.helper(n).record, record)
         if reason:
             log(self.run, f"helper {n:02d}: its branch is not safe to merge: {reason}")

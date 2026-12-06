@@ -10,9 +10,11 @@ from __future__ import annotations
 
 import json
 import os
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 # `tools/real-session` is Monday's; it is imported, never changed (claude.py puts it on the path the same way)
@@ -47,11 +49,17 @@ SANDBOX_EXEC = "/usr/bin/sandbox-exec"
 # then show a clean copy in place of the real commit)
 GIT_SAFE = ("--no-optional-locks", "--no-replace-objects", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false")
 # what a read of history or of changes adds: the shared `.git` folder's graft file (`info/grafts`) and shallow file
-# can cut commits out of the history git walks, a `diff.<x>.textconv` or `diff.external` setting (with a
-# `.git/info/attributes` line to pick it) runs a program and shows its output instead of the content, and a
-# merge commit's own changes are not shown unless asked for (`-m`: against each parent)
+# can cut commits out of the history git walks (the shallow file is the copy the run saved at its start, else
+# empty: `read_env`), and a `diff.<x>.textconv` or `diff.external` setting (with a `.git/info/attributes` line to
+# pick it) runs a program and shows its output instead of the content
 READ_ENV = {"GIT_NO_REPLACE_OBJECTS": "1", "GIT_GRAFT_FILE": "/dev/null", "GIT_SHALLOW_FILE": "/dev/null"}
 READ_DIFF = ("--no-textconv", "--no-ext-diff")
+# settings of the shared `.git/config` that change what a read of history shows or that start a program: they are
+# pinned on the command line for the history read (a command-line `-c` beats the config file)
+READ_CONFIG = ("-c", "i18n.logOutputEncoding=UTF-8", "-c", "i18n.commitEncoding=UTF-8", "-c", "log.showRoot=true",
+               "-c", "log.showSignature=false", "-c", "log.diffMerges=separate", "-c", "core.quotePath=false",
+               "-c", "core.pager=cat", "-c", "color.ui=false", "-c", "diff.noprefix=false",
+               "-c", "diff.mnemonicPrefix=false")
 # an ssh that can use no key and no agent, and never asks
 NO_KEY_SSH = ("ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes -o IdentityAgent=none "
               "-o IdentityFile=/dev/null")
@@ -105,12 +113,53 @@ def git_env(env=None) -> dict:
     return out
 
 
-def read_env(env=None) -> dict:
+def read_env(env=None, shallow_file=None) -> dict:
     """`git_env` for a read of history or changes (`history_holds`, the check of the hooks' own files): the
-    shallow file is switched off too, so a helper cannot cut commits out of the history."""
+    shallow file is `shallow_file` (the copy of the project's own, saved when the run started; a helper's later
+    change to `.git/shallow` is ignored), else empty (`/dev/null`: not shallow), so a helper cannot cut commits
+    out of the history."""
     out = git_env(env)
     out.update(READ_ENV)
+    if shallow_file:
+        out["GIT_SHALLOW_FILE"] = str(shallow_file)
     return out
+
+
+def save_shallow_file(project: Path, dest: Path) -> None:
+    """Saves the project's own shallow file (a `git clone --depth` project has one) at `dest`, or an empty file
+    when it has none, as it is now. Made when a run starts, before any helper exists."""
+    dest = Path(dest)
+    content = b""
+    done = subprocess.run(git_args("-C", str(project), "rev-parse", "--git-path", "shallow"),
+                          capture_output=True, text=True, env=git_env())
+    if done.returncode == 0 and done.stdout.strip():
+        found = Path(done.stdout.strip())
+        found = found if found.is_absolute() else Path(project) / found
+        try:
+            content = found.read_bytes()
+        except OSError:
+            content = b""
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_bytes(content)
+
+
+def run_limited(argv: list[str], env: dict, timeout: float | None, input: bytes | str | None = None,
+                text: bool = False) -> subprocess.CompletedProcess:
+    """`subprocess.run` with its own process group: past `timeout` seconds the whole group is killed (by its id)
+    and reaped, leaving no process behind, and `subprocess.TimeoutExpired` is raised. Output is captured."""
+    proc = subprocess.Popen(argv, stdin=subprocess.PIPE if input is not None else subprocess.DEVNULL,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, text=text,
+                            start_new_session=True)
+    try:
+        out, err = proc.communicate(input, timeout=timeout)
+    except BaseException:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            proc.kill()
+        proc.communicate()
+        raise
+    return subprocess.CompletedProcess(argv, proc.returncode, out, err)
 
 
 def _lines(folder: Path, *args: str) -> list[str]:
@@ -139,19 +188,54 @@ def files_holding(worktree: Path, secret: str) -> list[str]:
     return sorted(found)
 
 
+def _needles(secret: str) -> list[bytes]:
+    """The secret as bytes in the encodings a commit's raw text may be stored in."""
+    raw = secret.encode()
+    return [raw, secret.encode("utf-16-le"), secret.encode("utf-16-be"), secret.encode("utf-32-le"),
+            secret.encode("utf-32-be")]
+
+
 def history_holds(folder: Path, base: str, branch: str, secret: str, timeout: float | None = None,
-                  strict: bool = False) -> bool:
-    """Whether any commit in `base..branch` (its message or its changes, binary files as text, a merge
-    commit's changes against each parent, no text conversion and no outside diff program, with the safe
-    settings above) holds `secret`. Read here in Python: the secret is never in an argument. With no secret, False. With a
-    `timeout` (seconds) a read that runs past it raises `subprocess.TimeoutExpired`; `strict` raises
-    `RuntimeError` when git fails (otherwise a failed read is an empty history)."""
+                  strict: bool = False, shallow_file=None) -> bool:
+    """Whether any commit in `base..branch` holds `secret`, read two ways with the safe settings above. (1) The
+    raw commit objects (`git rev-list`, then `git cat-file --batch`): every header (author, committer, any extra
+    header or signature) and the message exactly as stored, searched as UTF-8, UTF-16 and UTF-32 bytes. (2) The
+    text of `git log -p` with the settings that change it pinned (`READ_CONFIG`, `--encoding=UTF-8`,
+    `--no-show-signature`, `--diff-merges=separate`, root commits shown, no text conversion and no outside diff
+    program): the message decoded, the author and committer names and emails, the file names and every added
+    line, binary files as text, a merge commit's changes against each parent. Read here in Python: the secret
+    is never in an argument. With no secret, False. `timeout` (seconds) is for the whole read: past it
+    `subprocess.TimeoutExpired` is raised (the git process group is killed); `strict` raises `RuntimeError` when
+    git fails (otherwise a failed read is an empty history). `shallow_file` is `read_env`'s."""
     if not secret or len(secret) < 8:
         return False
-    done = subprocess.run(git_args("-C", str(folder), "log", "-p", "-a", "-m", "--no-renames", *READ_DIFF,
-                                   "--format=%B",
-                                   f"{base}..{branch}"),
-                          capture_output=True, env=read_env(), timeout=timeout)
+    deadline = None if timeout is None else time.monotonic() + timeout
+
+    def left() -> float | None:
+        if deadline is None:
+            return None
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise subprocess.TimeoutExpired("git", timeout)
+        return remaining
+
+    env = read_env(shallow_file=shallow_file)
+    where = ["-C", str(folder)]
+    listed = run_limited(git_args(*where, "rev-list", f"{base}..{branch}"), env, left(), text=True)
+    if listed.returncode != 0:
+        if strict:
+            raise RuntimeError("git could not read the history")
+        return False
+    ids = [line for line in listed.stdout.split() if line]
+    if ids:
+        raw = run_limited(git_args(*where, "cat-file", "--batch"), env, left(), input="\n".join(ids) + "\n")
+        if raw.returncode != 0 and strict:
+            raise RuntimeError("git could not read the history")
+        if any(n in raw.stdout for n in _needles(secret)):
+            return True
+    done = run_limited(git_args(*READ_CONFIG, *where, "log", "-p", "-a", "--diff-merges=separate", "--no-renames",
+                                *READ_DIFF, "--no-show-signature", "--no-color", "--encoding=UTF-8",
+                                "--format=%H%n%an%n%ae%n%cn%n%ce%n%B", f"{base}..{branch}"), env, left())
     if strict and done.returncode != 0:
         raise RuntimeError("git could not read the history")
     return secret.encode() in done.stdout
