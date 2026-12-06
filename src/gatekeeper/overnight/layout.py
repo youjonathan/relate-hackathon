@@ -71,6 +71,7 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -79,6 +80,36 @@ from gatekeeper import hooks, name
 from gatekeeper.start import project_of
 
 DISPLAY = name.DISPLAY_NAME
+SCRIPT = Path(__file__).resolve().parents[3] / "all-nighter"
+KIT_START = SCRIPT.parent / "start"
+
+
+def command(sub: str, project=None, home=None) -> str:
+    """A command written in full, the way the start lines write theirs: the script's full path, the
+    sub-command, then `--project` and `--home` when they are known (`all-nighter` is not on the PATH)."""
+    where = "".join(f" --{flag} {shlex.quote(str(value))}" for flag, value in (("project", project), ("home", home)) if value)
+    return f"{shlex.quote(str(SCRIPT))} {sub}{where}"
+
+
+def parts_hint(errors, project=None, home=None) -> str:
+    """For an error that a part was not found: where the list of parts is (empty for any other error)."""
+    if any(str(e).startswith("no part matches") for e in errors):
+        return f". The parts you can pick are listed by {command('parts', project, home)}"
+    return ""
+
+
+def no_kit_line(project) -> str:
+    """The error for a project with no kit: what the kit is, and what to run or give instead."""
+    return (f"no kit on the project in {project}. The kit is the gatekeeper and its hooks, which the kit's own start "
+            f"program sets up in a project: in that folder, run {shlex.quote(str(KIT_START))}. If you meant another "
+            f"project, give --project DIR or change into that project's folder first")
+
+
+def not_running_line(project) -> str:
+    """The error for a project whose gatekeeper is not running."""
+    return (f"the gatekeeper (the kit's background program) is not running for the project in {project}: in that folder, "
+            f"run the kit's own start program, {shlex.quote(str(KIT_START))} (it is not this program's start). If you meant "
+            f"another project, give --project DIR or change into that project's folder first")
 
 
 class OvernightError(Exception):
@@ -126,10 +157,10 @@ def find_kit(project: Path | None = None, home: Path | None = None) -> Kit:
     main = project_of(Path(project) if project else Path.cwd())
     values = hooks.read_kit(main)
     if not values:
-        raise OvernightError("no kit on this project: run start first")
+        raise OvernightError(no_kit_line(main))
     copy = Path(values.get("RELATE_COPY", ""))
     if not values.get("RELATE_COPY"):
-        raise OvernightError("no kit on this project: run start first")
+        raise OvernightError(no_kit_line(main))
     if home is None:
         # `start` lays the copy out as <home>/copy with start.json beside it; so the copy's parent is the
         # home whether or not start.json is there yet
@@ -198,7 +229,7 @@ def open_run(home: Path, run: str | None) -> RunPaths:
     if run is None:
         found = latest_run(home)
         if found is None:
-            raise OvernightError(f"no {DISPLAY} run found; start one with `all-nighter start`")
+            raise OvernightError(f"no {DISPLAY} run found; start one with {command('start --parts ... --until ... --cap ...', home=home)}")
         return RunPaths(found)
     as_path = Path(run)
     if as_path.is_absolute() or os.sep in run:

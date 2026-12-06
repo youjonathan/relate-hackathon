@@ -121,8 +121,11 @@ def test_find_kit_from_a_second_worktree(tmp_path):
 
 def test_find_kit_without_a_kit(tmp_path):
     repo, _ = make_repo(tmp_path, kit=False)
-    with pytest.raises(layout.OvernightError, match="no kit on this project: run start first"):
+    with pytest.raises(layout.OvernightError, match="no kit on the project in") as raised:
         layout.find_kit(repo)
+    words = str(raised.value)
+    assert f"run {layout.KIT_START}." in words and "--project DIR" in words and "The kit is the gatekeeper and its hooks" in words
+    assert "run start first" not in words
 
 
 CHILD = "import sys\nprint('one'); print('two'); sys.stderr.write('oops\\n'); print('three'); sys.exit(3)\n"
@@ -259,7 +262,9 @@ def test_parser():
     assert started.returncode == 0 and "--cap" in started.stdout and "--foreground" in started.stdout
     assert "the usage cap: helper-hours, such as 6" in " ".join(started.stdout.split())
     missing = run_cli("start", "--parts", "a", "--until", "08:00")
-    assert missing.returncode == 2 and "--cap" in missing.stderr
+    assert missing.returncode == 1 and missing.stdout == "" and missing.stderr.startswith("error: --cap is not given: ")
+    assert len(missing.stderr.strip().splitlines()) == 1  # one line, not the usage text
+    assert "--cap" in started.stdout and "--parts" in started.stdout and "--until" in started.stdout
     too_many = run_cli("start", "--parts", "a", "--until", "08:00", "--cap", "80%", "--helpers", "5")
     assert too_many.returncode == 2
 

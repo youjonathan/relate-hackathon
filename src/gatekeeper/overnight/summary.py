@@ -446,7 +446,7 @@ def _helper_entry(run: RunPaths, record: dict, merges: list[dict], integration: 
     folder = worktree if worktree and Path(worktree).is_dir() else None
     state = _branch_state(worktree)
     take = None
-    if not merged and record.get("end_reason") == "needs-person" and branch:
+    if not merged and branch and (record.get("pid") or not record.get("claim_line")):
         failed = any(str(note).startswith(f"Helper {n}'s work could not be committed")
                      for note in run_json.get("notes") or [])
         committed = bool(record.get("wip_commit")) or _commits_past_start(run_json, record, integration) > 0
@@ -459,7 +459,8 @@ def _helper_entry(run: RunPaths, record: dict, merges: list[dict], integration: 
         if committed:
             first += (f"If you want it, run `git merge {branch}` in {project}"
                       + (", or press Merge on the Agents screen (that needs the run's test command)." if test_cmd else "."))
-        take = first.strip()
+        # a helper that ended with nothing to take and no question to answer has nothing to say
+        take = first.strip() if committed or failed or record.get("end_reason") == "needs-person" else None
     refused = None
     if not record.get("pid") and record.get("claim_line"):  # a start that was refused: nothing ever ran
         refused = " ".join(str(record["claim_line"]).split())

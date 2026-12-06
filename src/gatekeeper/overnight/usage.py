@@ -34,8 +34,9 @@ def parse_cap(text: str) -> dict:
     if found:
         value = float(found.group(1))
         if value <= 0 or value > 100:
-            raise OvernightError("the cap must be helper-hours such as 6, or, under a Claude subscription token, "
-                                 "more than 0% and at most 100% of the week, such as 80%")
+            raise OvernightError(f"the cap must be helper-hours such as 6, or, under a Claude subscription token, "
+                                 f"a percent from {MIN_REPORTED_PERCENT}% to 100% of Claude's week, such as 80% "
+                                 "(helper-hours such as 6 work for any program)")
         if value < MIN_REPORTED_PERCENT:
             raise OvernightError(
                 f"give helper-hours such as 6; Claude reports how full its week is only past {MIN_REPORTED_PERCENT}%, "
