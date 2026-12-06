@@ -68,7 +68,7 @@ def test_team_file_loads():
     assert team.named_by == {"File": "path", "Person": "name", "Dependency": "name"}
     assert team.signed_kinds == {"Idea", "Version", "Person", "Demo", "DemoStep", "Run", "Event",
                                  "ScoringLine", "RequiredItem", "Answers", "Mark", "LineKinds", "Judgment", "Overturn"}
-    assert len(team.signed_links) == 36
+    assert len(team.signed_links) == 37
 
 
 def test_schema_lists_no_shop_kind():

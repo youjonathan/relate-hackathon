@@ -169,7 +169,7 @@ def test_the_newer_team_file_only_adds_to_the_one_before_the_judgment():
     for kind in old.fields:  # nothing on an existing kind changes
         assert new.fields[kind] == old.fields[kind]
     assert set(new.links) - set(old.links) == {"TAGS", "CHECKS", "CHECKED_IN", "ASKS_ABOUT", "CARD_IN",
-                                               "JUDGES", "WEIGHED", "ANSWERS", "OVERTURNS", "LISTED_BY", "ADDED", "CREATED"}
+                                               "JUDGES", "WEIGHED", "ANSWERS", "OVERTURNS", "LISTED_BY", "ENDED_BY", "ADDED", "CREATED"}
     assert new.links["SUPERSEDES"] - old.links["SUPERSEDES"] == {("Judgment", "Judgment")}
     assert new.links["RECORDED_BY"] - old.links["RECORDED_BY"] == {("Judgment", "Person"), ("Overturn", "Person")}
     assert new.signed_kinds - old.signed_kinds == {"LineKinds", "Judgment", "Overturn"}
