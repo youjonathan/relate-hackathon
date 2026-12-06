@@ -18,7 +18,7 @@ def test_each_scoring_line_has_its_points_large_at_the_left_and_what_answers_it_
     assert s.count('class="ev-big"') == 2 and ">20</span>" in s and ">10</span>" in s
     t = text(s)
     assert "Scoring lines out of 30 points" in t and "Calendar view answers it." in t and "Nothing answers it." in t
-    assert 'class="tag ev-pts"' not in s and "20 points" not in t
+    assert 'class="tag ev-pts"' not in s
 
 
 def test_two_answering_parts_are_named_in_one_plain_sentence():

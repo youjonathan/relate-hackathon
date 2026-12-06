@@ -4,11 +4,11 @@
 
 ## Read view
 - The read view is Product's grid: the content starts 49 px in from the panel's edge and runs up to 760 px, with no centring, and a right column 340 px wide with a line on its left holds the small print.
-- The event's name and the deadline line from the server (`clock.line`, with the hours left).
-- In the right column, "Where the rules came from": each source's key, address and the date it was read; then "About this event": the page's own deadline words and the same moment in the person's own time zone, who made it and when.
-- The scoring lines in the event's order, each with its points, its words and what answers it: the parts that answer it, or "Nothing answers it." A mark that does not count is listed with the server's reason. Any UTC time inside the server's reason (when a part was cut) is shown in the person's own time zone, like the signing time (`11 Dec 2026, 18:00 (UTC-8)`); the server's own text, which `./try` prints, is unchanged.
-- The required submission items in order, each with the demo steps that show it and each step's state, or "Nothing in the record shows it yet."
-- "What this cannot see" (the server's `cannot_see` lines).
+- The event's name and the deadline line from the server (`clock.line`, with the hours left; its UTC time in brackets is shown in the right column, not here).
+- In the right column, "Where the rules came from": each source's key, address and the date it was read; then "About this event": the page's own deadline words and the same moment in the person's own time zone, who made it and when; then "What this cannot see" (the server's `cannot_see` lines) behind a click.
+- "Scoring lines out of N points", a scorecard in the event's order. Each line has its points large at the left, its name, and under the name what answers it in plain words ("Shift tables answers it.", "Dashboard and Texts answer it.", or "Nothing answers it."). The contest's own wording of the line opens with a click ("The contest's words", the app's shared fold, `App.util.foldHtml`); a mark that does not count is listed there with the server's reason. Any UTC time inside the server's reason (when a part was cut) is shown in the person's own time zone, like the signing time (`11 Dec 2026, 18:00 (UTC-8)`); the server's own text, which `./try` prints, is unchanged.
+- The required submission items in order, each one line: its words and a short status at the right ("A demo step, worked", "A demo step, never run", or "Not shown yet" in the attention colour). With a step or a mark that does not count, the line opens with a click to the step's name and state.
+- With the research switch on and a judgment or mixed line asked: "Before the write-up", one line saying how many questions wait for the team, with a link to Research where they are answered (or that every question is answered). With the switch off this line and the crew judge's marks are not drawn, and nothing on the screen points to Research.
 - With no event signed: one paragraph saying what the event is for and a "Set the event" button.
 - The top bar has "Mark what answers what" and "Correct the event" when an event exists.
 
@@ -30,4 +30,4 @@ For each scoring line, the live parts (`parts`) to tick; for each required item,
 - It cannot sign without the person's passkey; every control either works or is not shown.
 
 ## Tests
-`tests/test_screen_event.py` (node, `tests/js/app_harness.cjs`): the route and side bar row, the read view with and without an event, the plain "nothing" lines, the editor's row check and the deadline in both times, the suggest button only with a key and its fill, the correction's ids, a second source, the review's exact statement and signing, and the marks editor's pre-fill, ticks, review and empty cases. `tests/test_event_routes.py` tests the routes (`docs/app-writes.md`).
+`tests/test_screen_event_scorecard.py` (the scorecard's points and plain answer lines, the fold, the one-line statuses, the right column, the pointer with the switch off and on, the greyed buttons' `aria-disabled`) and `tests/test_screen_event.py` (node, `tests/js/app_harness.cjs`): the route and side bar row, the read view with and without an event, the plain "nothing" lines, the editor's row check and the deadline in both times, the suggest button only with a key and its fill, the correction's ids, a second source, the review's exact statement and signing, and the marks editor's pre-fill, ticks, review and empty cases. `tests/test_event_routes.py` tests the routes (`docs/app-writes.md`).

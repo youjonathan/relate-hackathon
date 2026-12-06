@@ -328,9 +328,9 @@ def main():
             check(ev1["sources"][0]["address"] == rules_addr and ev1["sources"][0]["read"] == rules_read, "the source keeps its address and date read")
             page.wait_for_selector(".ev-dl")
             until(lambda: "Deadline" in page.inner_text(".ev-dl"), "the read view's deadline line")
-            rv = page.inner_text(".ev-col")
-            check(event_now()["clock"]["line"] in page.inner_text(".ev-dl") and "Dec 11, 2026 @ 6:00pm PST" in rv and "2026-12-12T02:00:00Z" in rv,
-                  "the read view shows the server's deadline line and the page's words: %s" % page.inner_text(".ev-dl"))
+            rv = page.inner_text(".ev-row2")   # the main column and the right column
+            check(re.sub(r" \(\d{4}-\d\d-\d\dT[^)]*\)", "", event_now()["clock"]["line"]) in page.inner_text(".ev-dl") and "Dec 11, 2026 @ 6:00pm PST" in rv and "2026-12-12T02:00:00Z" in rv,
+                  "the read view shows the server's deadline line (its UTC time sits in the right column) and the page's words: %s" % page.inner_text(".ev-dl"))
             check("11 Dec 2026, 18:00 (UTC-8)" in rv, "the read view shows the same moment in this browser's time zone")
             first_line_ids = [l["id"] for l in e1["lines"]]
 
@@ -498,10 +498,11 @@ def main():
             r2 = page.inner_text('[data-line="%s"]' % l2["id"])
             c1 = page.inner_text('[data-item="%s"]' % i1["id"])
             c2 = page.inner_text('[data-item="%s"]' % i2["id"])
-            check("Answered by" in r1 and "Calendar view" in r1 and "Nothing answers it." in r2 and "Nothing answers it." not in r1,
+            c1all = page.text_content('[data-item="%s"]' % i1["id"])   # the step's name sits behind the item's fold
+            check("Calendar view answers it." in r1 and "Nothing answers it." in r2 and "Nothing answers it." not in r1,
                   "the read view: the marked line shows its part, the other says Nothing answers it.")
-            check("Shown by" in c1 and words[0] in c1 and "never run" in c1.lower() and "Nothing in the record shows it yet." in c2 and I2 in c2,
-                  "the read view: the shown item names its step with its state, the other says Nothing in the record shows it yet.")
+            check("Shown by" in c1all and words[0] in c1all and "never run" in c1.lower() and "Not shown yet" in c2 and I2 in c2,
+                  "the read view: the shown item names its step with its state, the other says Not shown yet.")
             page.screenshot(path=str(out / "event-signed.png"))
 
             # ---- 7. Product ----
