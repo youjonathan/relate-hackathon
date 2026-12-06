@@ -12,13 +12,14 @@ import json
 import os
 import signal
 import socket
+import shutil
 import stat
 import sys
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import changes
+from . import changes, codexwake, switches
 from . import sync as sync_mod
 from .client import MAX_LINE, PENDING_LOCK_NAME, socket_address
 from .gatekeeper import Gatekeeper, GatekeeperError, Outcome
@@ -78,6 +79,8 @@ class AlwaysOn:
         self._threads: list[threading.Thread] = []
         self._started_at = _now()
         self._last_sync: dict | None = None
+        self.wake_now = threading.Event()  # a round of the Codex wake is due (docs/always-on.md, "The wake")
+        self._waker = codexwake.Waker(self.copy.root, shutil.which("codex"))
         self._slips = sync_mod.SlipSharing()  # the slip exchange's memory between rounds
         self._waiting: list[dict] = []  # records the last sync left waiting
         self._notes = {"taken": 0, "refused": 0, "unreadable": 0}
@@ -105,7 +108,8 @@ class AlwaysOn:
                 "own_records": self._info["own_records"], "positions": self._info["positions"],
                 "waiting": list(self._waiting), "slips_held": self._slips.held,
                 "slips_refused": self._slips.refused_list(), "notes": dict(self._notes),
-                "taking_notes": self._taking_notes}
+                "taking_notes": self._taking_notes,
+                "wake": {"on": switches.is_on("wake"), **self._waker.info()}}
 
     def write_state(self, up: bool = True) -> None:
         with self._state_lock:
@@ -220,6 +224,7 @@ class AlwaysOn:
             self._info = self.gk.info()
             self._last_sync = {"at": _now(), "exported": self._info["own_records"],
                                "brought": counts, "arrivals": sum(counts.values())}
+            self.wake_now.set()
             self._write_state_quietly()
             return {"exported": self._info["own_records"], "brought": counts,
                     "arrivals": arrivals}
@@ -237,6 +242,18 @@ class AlwaysOn:
                 self._write_state_quietly()
             self.sync_now.wait(self.every)
             self.sync_now.clear()
+
+    def _wake_loop(self) -> None:
+        """Wake Codex sessions with something unheard, one round each time something may have arrived
+        (after a sync round and after an accepted person's change); a round is a no-op with the switch off."""
+        while not self.stop_event.is_set():
+            self.wake_now.wait()
+            self.wake_now.clear()
+            if self.stop_event.is_set():
+                return
+            if switches.is_on("wake"):
+                self._waker.run(self._read, self.copy.kinds, self.copy.name)
+                self._write_state_quietly()
 
     # -- the socket --
 
@@ -376,6 +393,7 @@ class AlwaysOn:
             out = submit(person, statement, assertion, credential)
         if out.outcome == "accepted":
             self.sync_now.set()  # share it straight away
+            self.wake_now.set()  # and wake a Codex session that has not heard it
         self._write_state_quietly()
         return {"ok": True, "outcome": out.to_dict()}
 
@@ -496,7 +514,7 @@ class AlwaysOn:
         self.bind()
         self._write_state_quietly()
         for target, name in ((self._accept_loop, "gatekeeper-accept"),
-                             (self._sync_loop, "gatekeeper-sync")):
+                             (self._sync_loop, "gatekeeper-sync"), (self._wake_loop, "gatekeeper-wake")):
             t = threading.Thread(target=target, name=name, daemon=True)
             t.start()
             self._threads.append(t)
@@ -508,6 +526,7 @@ class AlwaysOn:
             self._stopping = True
         self.stop_event.set()
         self.sync_now.set()
+        self.wake_now.set()
         if self._listener is not None:
             with contextlib.suppress(OSError):
                 self._listener.close()
@@ -516,7 +535,7 @@ class AlwaysOn:
         with self._cond:
             self._cond.wait_for(lambda: self._busy == 0, STOP_WAIT)
         for t in self._threads:
-            if t.name == "gatekeeper-sync":
+            if t.name in ("gatekeeper-sync", "gatekeeper-wake"):
                 t.join(STOP_WAIT)
         error = None
         try:
