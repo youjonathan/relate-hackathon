@@ -342,8 +342,41 @@ def _join(head: dict | None, items: list[dict], links: list[dict]) -> dict | Non
     return {"items": head["items"] + items, "links": head["links"] + links}
 
 
+class SortingChanged(Exception):
+    """The store changed under `sort_version` while it was reading, on every one of its tries
+    (docs/sorting.md, "Reading while the store changes")."""
+
+
+SORT_TRIES = 3
+
+
+def _got(found: dict, key, what: str):
+    """`found[key]`, or `SortingChanged` when the id was not read (it arrived after the read that lists it)."""
+    try:
+        return found[key]
+    except KeyError:
+        raise SortingChanged(f"{what} {key!r} arrived while the sorting was reading") from None
+
+
 def sort_version(conn, version_id: str) -> dict:
-    """The whole sorting for one current version: each Agent's answer, why, Works, heard, path."""
+    """The whole sorting for one current version: each Agent's answer, why, Works, heard, path.
+
+    It asks many questions one after the other, and a live read-only connection sees each commit of
+    `up` as it lands, so the questions can be answered from different moments. An answer that does
+    not hold together (an id one question gave that another did not read, or the current versions
+    changed meanwhile) is read again, up to `SORT_TRIES` times; then `SortingChanged`."""
+    last = None
+    for _ in range(SORT_TRIES):
+        try:
+            return _sort_version_once(conn, version_id)
+        except SortingChanged as e:
+            last = e
+        except KeyError as e:  # an id a later question gave that an earlier one never read
+            last = SortingChanged(f"an id was not read while the sorting was reading: {e}")
+    raise last
+
+
+def _sort_version_once(conn, version_id: str) -> dict:
     info = run(conn, VERSION, {"v": version_id})
     if not info:
         raise ValueError(f"no version {version_id!r}")
@@ -352,6 +385,8 @@ def sort_version(conn, version_id: str) -> dict:
     version = {k: info[0][k] for k in ("id", "sentence", "at", "signer", "idea")}
     current = current_versions(conn)
     cur_ids = [v["id"] for v in current]
+    if version_id not in cur_ids:
+        raise SortingChanged(f"version {version_id!r} stopped being current while the sorting was reading")
     spreads = {}
     live_runs = 0
     for v in cur_ids:
@@ -404,7 +439,7 @@ def sort_version(conn, version_id: str) -> dict:
     seen_why: set[tuple] = set()
 
     def note(answer: str, agent: str, work: str, why: dict | None, path: dict | None) -> None:
-        w = works[(agent, work)]
+        w = _got(works, (agent, work), "the Work")
         if w["answer"] is None or SERIOUS[answer] > SERIOUS[w["answer"]]:
             w["answer"] = answer
         if why is not None:
@@ -416,14 +451,15 @@ def sort_version(conn, version_id: str) -> dict:
             paths.setdefault(agent, {}).setdefault(answer, []).append(path)
 
     def tail(agent: str, work: str, choice: str) -> tuple[list[dict], list[dict]]:
-        return ([_item(work, "Work", work_titles[work]), _item(agent, "Agent", agents[agent]["name"])],
+        return ([_item(work, "Work", _got(work_titles, work, "the Work")),
+                 _item(agent, "Agent", _got(agents, agent, "the Agent")["name"])],
                 [_link("SERVES", work, choice), _link("TOOK", agent, work)])
 
     for r in stop_rows:
         f = fates.of(r["choice"])
         wi, wl = tail(r["agent"], r["work"], r["choice"])
         note("stop", r["agent"], r["work"],
-             {"way": "dropped choice", "choice": r["choice"], "choice_title": titles[r["choice"]],
+             {"way": "dropped choice", "choice": r["choice"], "choice_title": _got(titles, r["choice"], "the Choice"),
               "fate": fates.info(r["choice"])}, _join(f, wi, wl))
 
     info_cache: dict[str, dict] = {}
@@ -448,11 +484,11 @@ def sort_version(conn, version_id: str) -> dict:
         path = None
         if head is not None:
             path = _join(head, [_item(dw, "Work", dwt), _item(fid, "File", r["file"]),
-                                _item(r["work"], "Work", work_titles[r["work"]]),
-                                _item(r["agent"], "Agent", agents[r["agent"]]["name"])],
+                                _item(r["work"], "Work", _got(work_titles, r["work"], "the Work")),
+                                _item(r["agent"], "Agent", _got(agents, r["agent"], "the Agent")["name"])],
                          [_link("SERVES", dw, dc), _link("CHANGED", dw, fid),
                           _link("CHANGED", r["work"], fid), _link("TOOK", r["agent"], r["work"])])
-        dropped_list = [{"choice": p[1], "title": titles[p[1]], "work": p[3], "fate": info(p[1])}
+        dropped_list = [{"choice": p[1], "title": _got(titles, p[1], "the Choice"), "work": p[3], "fate": info(p[1])}
                         for p in sorted(pairs, key=lambda p: p[1])]
         note("warning", r["agent"], r["work"],
              {"way": "shared file", "file": r["file"], "dropped": dropped_list}, path)
@@ -473,8 +509,8 @@ def sort_version(conn, version_id: str) -> dict:
             wi, wl = tail(r["agent"], r["work"], r["choice"])
             path = _join(head, items + wi, links + wl)
         note("warning", r["agent"], r["work"],
-             {"way": "needs", "choice": r["choice"], "choice_title": titles[r["choice"]], "needed": end,
-              "needed_title": titles[end], "through": len(chain) - 1, "fate": fates.info(end)}, path)
+             {"way": "needs", "choice": r["choice"], "choice_title": _got(titles, r["choice"], "the Choice"), "needed": end,
+              "needed_title": _got(titles, end, "the Choice"), "through": len(chain) - 1, "fate": fates.info(end)}, path)
 
     for r in carry_rows:
         under = sorted((v for v in cur_ids if r["choice"] in spreads[v]),
@@ -507,6 +543,8 @@ def sort_version(conn, version_id: str) -> dict:
                     "path_missing": bool(answer in ("stop", "warning") and path is None)})
     coverage = {"with_work": len(out), "sorted": sum(1 for a in out if a["answer"]),
                 "heard": sum(1 for a in out if a["heard"])}
+    if [v["id"] for v in current_versions(conn)] != cur_ids:
+        raise SortingChanged("the current versions changed while the sorting was reading")
     return {"version": version, "current_versions": current, "fork": len(current) > 1, "dropped": dropped,
             "agents": out, "coverage": coverage, "needs_runs": needs_runs, "live_runs": live_runs,
             "history_runs": fates.runs}
