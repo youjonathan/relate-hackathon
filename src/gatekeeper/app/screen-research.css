@@ -87,7 +87,7 @@
 .fold-b .rs-chg{margin-top:10px}
 .rs-need{color:var(--attn)}
 .rs-st{border-top:1px solid var(--line2);padding-top:10px;font-size:13px}
-/* the judgment cards, shared by Research, New change and the Event screen */
+/* the judgment cards, shared by Research and New change */
 .jc-sec{margin-top:16px;padding:0;display:flex;flex-direction:column;gap:8px;min-width:0}
 .jc-card{border-top:1px solid var(--line);padding:20px 0 22px;display:flex;flex-direction:column;gap:10px;min-width:0}
 .rs-turn>.rs-sub+.jc-card{margin-top:30px}   /* the first card sits clear of the intro (the kicker is the turn's first div) */

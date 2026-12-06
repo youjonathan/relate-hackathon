@@ -124,14 +124,15 @@ def serve_font(route):
 # opens every fold on the screen (each card's "Evidence", every "How we know", "Source", the contest's words on Event). A press
 # draws the screen again and replaces the lines, so the next closed fold is found again after every press.
 OPEN_FOLDS = """async () => {
+  const FOLDS = '.fold > summary, .ev-see > summary, .rs-see > summary', DETAILS = '.fold, .ev-see, .rs-see';
   let opened = 0;
   for (let i = 0; i < 80; i++) {
-    const s = Array.from(document.querySelectorAll('.fold > summary')).find(e => !e.parentElement.open);
+    const s = Array.from(document.querySelectorAll(FOLDS)).find(e => !e.parentElement.open);
     if (!s) break;
     s.click(); opened++;
     await new Promise(r => setTimeout(r, 80));
   }
-  return [opened, document.querySelectorAll('.fold').length, document.querySelectorAll('.fold:not([open])').length];
+  return [opened, document.querySelectorAll(DETAILS).length, document.querySelectorAll(DETAILS + ':not([open])').length];
 }"""
 
 

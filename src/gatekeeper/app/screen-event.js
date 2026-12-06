@@ -646,19 +646,14 @@
   }
 
 
-  // ---- "Before the write-up": every judgment and mixed line's card (research switch on) ----
-  function cards() {
-    if (!S.jc) S.jc = App.judgeCards({ lines: function () { var sc = S && S.research && S.research.scorecard; return sc && Array.isArray(sc.lines) ? sc.lines : []; },
-      redraw: render, refresh: function () { App.get('/api/research').then(function (j) { if (S) { S.research = j; render(); } }, function () { /* the watch asks again */ }); } });
-    return S.jc;
-  }
+  // ---- "Before the write-up": one pointer line to Research (research switch on) ----
   function writeUpHtml() {   // one line pointing to Research; nothing at all while the research switch is off
     var sc = S.research && S.research.scorecard;
     if (!App.switchOn('research') || S.mode !== 'read' || !sc || !Array.isArray(sc.lines)) return '';
     var asked = U.askedLines(sc);
     if (!asked.length) return '';
     if (sc.event && App.queue) App.queue.moment('writeup', { key: sc.event });   // the queue opens once for this event (queue.js)
-    var waiting = cards().waiting(asked).length;
+    var waiting = asked.filter(function (l) { return l.waiting; }).length;
     return '<div class="ev-sec" id="ev-write">Before the write-up</div><div class="ev-ptr">' +
       (waiting ? esc(plural(waiting, 'question waits', 'questions wait')) + ' for the team. <span class="lk ev-link" data-go="#/research">' + (waiting === 1 ? 'Answer it' : 'Answer them') + ' on Research</span>'
         : 'Every question is answered. <span class="lk ev-link" data-go="#/research">See them on Research</span>') + '</div>';

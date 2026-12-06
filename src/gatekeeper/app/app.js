@@ -364,7 +364,7 @@
     });
   }
 
-  // ---- "Show proof" (shared: Research, the Event screen, New change, a change's "Based on"; docs/app-screens.md) ----
+  // ---- "Show proof" (shared: Research, New change, a change's "Based on"; docs/app-screens.md) ----
   // What a person reads at a glance stays on the screen; every proof detail (full address, file paths, fingerprints, ids,
   // whether the page is saved) sits behind one small button per item, closed until it is pressed. The open ones are
   // kept here by key, so a redraw keeps them open. Every text from the server is set as text.
@@ -427,7 +427,7 @@
     return true;
   }
 
-  // ---- the judgment cards (shared: Research, New change's review, the Event screen; docs/app-screens.md) ----
+  // ---- the judgment cards (shared: Research, New change's review; docs/app-screens.md) ----
   // One card asks a person one question about one scoring line the AI may not score: the line in the contest's own
   // words, the evidence, Yes / No / Unsure, their own words, and Confirm, which drafts the judgment and signs it by the
   // person's own signing path (App.signDraft). `lines` is `scorecard.lines` of GET /api/research; `refresh` reads that
