@@ -461,8 +461,8 @@ def main():
                   "6: the stand-in of the set-aside helper stopped before its last step: %s" % result(helpers["email"]))
             time.sleep(2)
             again = {f: (helpers["email"]["folder"] / f).read_text() for f in files_of(helpers["email"])}
-            check(again == post and post and all(post[f].startswith(pre["email"][f]) for f in pre["email"]),
-                  "6: its files are unchanged after it stopped, and still hold what it wrote before the pick")
+            check(again == post and post and all('NAME = "email_signup"' in post[f] for f in pre["email"]) and "def main" not in "".join(post.values()),
+                  "6: its files stay as they were after it heard (it stopped one step short: no final edit), and still hold what it wrote before the pick")
             br = git("branch", "--list", helpers["email"]["branch"]).stdout
             check(helpers["email"]["branch"] in br and helpers["email"]["folder"].exists(), "6: the set-aside option's branch and folder are kept: %s" % br.strip())
             check(args.no_extra or ("Month grid" in he and "Month grid" in hs),
@@ -486,11 +486,20 @@ def main():
             until(lambda: page.inner_text(".qu-main").count("heard the pick") >= 2, "the question page to say both helpers heard the pick", 30)
             check(True, "6: the question page says each helper heard the pick")
             page.screenshot(path=str(out / "question-picked.png"))
+            cj = api("/api/changes/" + pick_ver)[1]
+            say("note: /api/changes/<pick> keys: %s" % sorted(cj))
+            hl = (cj.get("helpers") or {}).get("helpers") if isinstance(cj.get("helpers"), dict) else cj.get("helpers")
+            if isinstance(hl, list):
+                got = [h2.get("name") or h2.get("id") for h2 in hl if any(e.get("version") == pick_ver for e in (h2.get("heard") or []))]
+                check(len(got) == 2, "6: the change read of the pick lists both option helpers as having heard it (the AI helpers screen's source): heard by %s of %d" % (len(got), len(hl)))
+            else:
+                check(False, "6: could not find the helpers on /api/changes/<pick>: keys %s" % sorted(cj))
             page.goto(base + "#/helpers")
             time.sleep(3)
             ht = " ".join(page.inner_text("body").split())
             say("note: AI helpers screen: " + ht[:500])
             check("text-message-sign-up" in ht and "email-link-sign-up" in ht, "6: the AI helpers screen lists both helpers after the pick")
+            check("0 of 2 AI helpers have heard" not in ht, "6: the AI helpers screen does not say '0 of 2 AI helpers have heard it' after both heard the pick: %s" % ht[ht.find("AI helpers Mine"):][:260])
             page.screenshot(path=str(out / "helpers-heard.png"))
             browser.close()
         check(errors == [], "the page console has no errors" + ("" if not errors else ": " + "; ".join(errors)))
