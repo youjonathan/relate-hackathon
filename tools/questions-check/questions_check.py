@@ -147,6 +147,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default="scratch/questions-check")
     ap.add_argument("--browser")
+    ap.add_argument("--no-extra", action="store_true", help="make no second change after the pick (a debugging aid: the plain case)")
     ap.add_argument("--until", type=int, default=99, help="stop after this step (a debugging aid)")
     args = ap.parse_args()
     signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
@@ -367,11 +368,12 @@ def main():
             pick = q["pick"]
             pick_ver = pick["version"]
             changes = api("/api/changes")[1]["changes"]
-            st, made = call(port, "POST", "/api/drafts", {"replaces": changes[0]["id"], "sentence": "Month grid under the calendar",
-                                                          "reason": "Volunteers want to see a month at a time", "add_under": [[parts["Calendar view"], "Month grid"]]})
-            check(st == 201, "6: one more small change drafted (Month grid under Calendar view): %s" % (made.get("reason") or st))
-            res = page.evaluate("(a) => App.signDraft(a[0], a[1])", [made["id"], made["statement"]])
-            check(res.get("ok") is True, "6: the small change is confirmed through the page: %s" % json.dumps(res)[:120])
+            if not args.no_extra:
+                st, made = call(port, "POST", "/api/drafts", {"replaces": changes[0]["id"], "sentence": "Month grid under the calendar",
+                                                              "reason": "Volunteers want to see a month at a time", "add_under": [[parts["Calendar view"], "Month grid"]]})
+                check(st == 201, "6: one more small change drafted (Month grid under Calendar view): %s" % (made.get("reason") or st))
+                res = page.evaluate("(a) => App.signDraft(a[0], a[1])", [made["id"], made["statement"]])
+                check(res.get("ok") is True, "6: the small change is confirmed through the page: %s" % json.dumps(res)[:120])
             say("note: the pick and the small change were confirmed while helper files were: %s" % {k: len(files_of(h)) for k, h in helpers.items()})
             g = api("/api/graph?version=" + pick_ver)[1]
             names = {it["id"]: it["name"] for it in g["items"] if it["kind"] == "Choice"}
@@ -463,7 +465,7 @@ def main():
                   "6: its files are unchanged after it stopped, and still hold what it wrote before the pick")
             br = git("branch", "--list", helpers["email"]["branch"]).stdout
             check(helpers["email"]["branch"] in br and helpers["email"]["folder"].exists(), "6: the set-aside option's branch and folder are kept: %s" % br.strip())
-            check("Month grid" in he and "Month grid" in hs,
+            check(args.no_extra or ("Month grid" in he and "Month grid" in hs),
                   "6: with one more change after the pick, each helper that had not yet stepped still heard its own sentence and the later change (Month grid)")
 
             def stop_run(h):
