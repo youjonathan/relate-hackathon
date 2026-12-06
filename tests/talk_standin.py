@@ -1,0 +1,148 @@
+"""A stand-in for Anthropic's messages address, for the talk box's tests and checks (no model, no key).
+
+    python3 tests/talk_standin.py PORT
+
+answers `POST /v1/messages` on 127.0.0.1 in the real response shape. A talk request is known by its
+`<asked>` tags; anything else gets a 400. The answer follows fixed rules on the question, read from the
+user message the talk box builds (its numbered facts `f<n>: line`, its product state, its question):
+
+- a question about who has (not) heard: one sentence for each fact that says a helper has not heard,
+  citing it (at most 4); when none says so, one sentence citing the facts that say who heard;
+- "drop <part>" or "cut <part>" with a part of the product state: a sentence citing the line about that
+  part, and a change that drops that main part and keeps every other;
+- anything else: `answered` false, no sentences, no change.
+
+`StandIn` starts in a thread on a free port for a test. Its `mode` makes it fail the way the real one
+can ("401", "429", "500", "refusal", "max_tokens", "garbage"), `reply` (a dict) replaces the rules'
+answer, `calls` counts the requests it got and `seen` keeps them.
+"""
+
+import json
+import re
+import sys
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+EMPTY_CHANGE = {"fits": False, "why_not": "", "sentence": "", "reason": "", "product": "",
+                "parts": [], "new_parts": []}
+
+
+def message(text: str, stop: str = "end_turn") -> dict:
+    return {"id": "msg_talk_test", "type": "message", "role": "assistant", "stop_reason": stop,
+            "content": [{"type": "thinking", "thinking": "..."}, {"type": "text", "text": text}]}
+
+
+def read_request(content: str):
+    """(facts as {id: line}, state or None, asked) from the talk box's user message."""
+    lines = dict(re.findall(r"(?m)^(f\d+): (.*)$", content))
+    m = re.search(r"drafting a change:\n(.*?)\n\nThe question", content, re.S)
+    state = json.loads(m.group(1)) if m and m.group(1).startswith("{") else None
+    asked = re.search(r"<asked>\n(.*)\n</asked>", content, re.S).group(1)
+    return lines, state, asked
+
+
+def rules(content: str) -> dict:
+    facts, state, asked = read_request(content)
+    low = asked.lower()
+    out = {"answered": False, "sentences": [], "wants_change": False}
+    if "heard" in low:
+        silent = [(i, l) for i, l in facts.items() if " has not heard " in l]
+        if silent:
+            out["answered"] = True
+            out["sentences"] = [{"text": f'{l.split(" has not heard ")[0]} has not heard the change yet.',
+                                 "facts": [i]} for i, l in silent[:4]]
+        else:
+            heard = [i for i, l in facts.items() if " heard version " in l][:6]
+            if heard:
+                out["answered"] = True
+                out["sentences"] = [{"text": "Every helper has heard the change.", "facts": heard}]
+    drop = re.match(r"\s*(?:drop|cut)\s+(.+?)\s*[.!?]?\s*$", asked, re.I)
+    change = dict(EMPTY_CHANGE)
+    if drop and state is not None:
+        name = drop.group(1).lower()
+        mains = [p for p in state["parts"] if p["under"] is None]
+        gone = next((p for p in mains if p["name"].lower() == name), None)
+        cite = next((i for i, l in facts.items() if gone and gone["name"] in l), None)
+        if gone and cite:
+            out["answered"] = True
+            out["sentences"] = [{"text": f'{gone["name"]} would be dropped. Nothing changes until a person '
+                                         "confirms the drafted change.", "facts": [cite]}]
+            out["wants_change"] = True
+            change = {"fits": True, "why_not": "", "sentence": f'Drop {gone["name"]}.',
+                      "reason": f'A person asked to drop {gone["name"]}.',
+                      "product": f'{state["product"]} (Without {gone["name"]}.)',
+                      "parts": [{"part": p["id"], "keep": p["id"] != gone["id"],
+                                 "drop_reason": "" if p["id"] != gone["id"] else "A person asked for it to go.",
+                                 "quote": ""} for p in mains],
+                      "new_parts": []}
+    if state is not None:
+        out["change"] = change
+    return out
+
+
+class StandIn:
+    """The stand-in on a free 127.0.0.1 port, in a thread."""
+
+    def __init__(self, port: int = 0):
+        self.mode = "ok"
+        self.reply = None
+        self.calls = 0
+        self.seen = []
+        outer = self
+
+        class H(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_POST(self):
+                try:
+                    body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                except (ValueError, KeyError, TypeError):
+                    body = None
+                outer.calls += 1
+                outer.seen.append((self.path, {k.lower(): v for k, v in self.headers.items()}, body))
+                code, raw = outer.answer(self.path, body)
+                self.send_response(code)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", port), H)
+        self.port = self.server.server_address[1]
+        self.url = f"http://127.0.0.1:{self.port}/v1/messages"
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+
+    def answer(self, path: str, body):
+        if path != "/v1/messages" or not isinstance(body, dict):
+            return 404, b"{}"
+        content = body.get("messages", [{}])[0].get("content", "")
+        if "<asked>" not in content:
+            return 400, json.dumps({"type": "error", "error": {"message": "not a talk request"}}).encode()
+        m = self.mode
+        if m in ("401", "429", "500"):
+            return int(m), json.dumps({"type": "error", "error": {"message": "stand-in failure"}}).encode()
+        if m == "refusal":
+            return 200, json.dumps(message("", stop="refusal")).encode()
+        if m == "max_tokens":
+            return 200, json.dumps(message('{"answered": tr', stop="max_tokens")).encode()
+        if m == "garbage":
+            return 200, b"<html>"
+        answer = self.reply if self.reply is not None else rules(content)
+        return 200, json.dumps(message(json.dumps(answer))).encode()
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2 or not sys.argv[1].isdigit():
+        sys.exit("usage: python3 tests/talk_standin.py PORT")
+    s = StandIn(int(sys.argv[1]))
+    print(f"talk stand-in on {s.url}", flush=True)
+    try:
+        s.thread.join()
+    except KeyboardInterrupt:
+        s.close()

@@ -1,0 +1,154 @@
+"""The talk box's facts (src/gatekeeper/talk.py): the plan's answers turned into numbered plain lines.
+
+The saved example is played into a fresh copy up to a moment (a copy of the session folder keeps only
+the records at or before it), so each test reads the plan as a person would have seen it then.
+"""
+
+import json
+import shutil
+from pathlib import Path
+
+import pytest
+
+from gatekeeper import talk
+from gatekeeper.pagedata import PageData
+from gatekeeper.session import play
+
+ROOT = Path(__file__).resolve().parent.parent
+EXAMPLE = ROOT / "demo" / "sessions" / "example"
+KINDS = {"Version", "Choice", "Agent", "Work", "ScoringLine", "RequiredItem", "TalkTurn", ""}
+AFTER_MAYA_BEFORE_THEO = "2026-11-28T11:05:00Z"  # version 2 at 11:02, theo-codex-1 hears it at 11:08
+ONLY_VERSION_1 = "2026-11-28T11:01:00Z"
+
+
+def played_until(tmp: Path, cut: str | None) -> Path:
+    """The saved example played into a fresh copy, keeping only records at or before `cut`; the maya copy."""
+    session = EXAMPLE
+    if cut:
+        session = tmp / "session"
+        shutil.copytree(EXAMPLE, session)
+        for p in (session / "records").glob("*.jsonl"):
+            keep = [l for l in p.read_text(encoding="utf-8").splitlines() if json.loads(l)["at"] <= cut]
+            p.write_text("\n".join(keep) + "\n", encoding="utf-8")
+    play(session, tmp / "root", out=lambda line: None)
+    return tmp / "root" / "maya"
+
+
+@pytest.fixture(scope="module")
+def opened(tmp_path_factory):
+    datas = {}
+    for name, cut in (("early", AFTER_MAYA_BEFORE_THEO), ("full", None)):
+        datas[name] = PageData(played_until(tmp_path_factory.mktemp(name), cut))
+    yield datas
+    for d in datas.values():
+        d.close()
+
+
+def turn(n: int, by: str = "maya", asked: str = "Who has not heard the change?", answered: bool = True) -> dict:
+    return {"id": f"talkturn-maya-{n:016x}", "at": f"2026-11-28T11:{n % 60:02d}:00Z", "by": by, "asked": asked,
+            "answered": answered,
+            "sentences": [{"text": "theo-codex-1 has not heard version 2 yet.", "rests": [0]}] if answered else [],
+            "rests_on": [], "drafted": "", "version": "version-maya-2"}
+
+
+def test_before_theo_hears_a_fact_says_theo_codex_1_has_not_heard_version_2(opened):
+    got = talk.facts(opened["early"], [])
+    silent = [f for f in got if f["kind"] == "Agent" and f["item"] == "agent-theo-codex1"
+              and "has not heard version 2" in f["line"]]
+    assert len(silent) == 1
+    assert "Google sign-in" in silent[0]["line"] and "stop" in silent[0]["line"]
+    assert silent[0]["read"] == "GET /api/changes/version-maya-2"
+    assert [f["item"] for f in got if " has not heard " in f["line"]] == ["agent-theo-codex1"]
+    heard = [f for f in got if f["kind"] == "Agent" and f["item"] == "agent-priya-claude1"]
+    assert any("heard version 2 at 2026-11-28 11:02 UTC" in f["line"] for f in heard)
+
+
+def test_each_dropped_part_has_a_line_with_its_reason(opened):
+    got = talk.facts(opened["early"], [])
+    dropped = {f["item"]: f["line"] for f in got if "was dropped by version 2" in f["line"]}
+    assert set(dropped) == {"choice-maya-calendarview", "choice-maya-dragtoswap", "choice-maya-googlesignin"}
+    assert "Volunteers no longer use an app" in dropped["choice-maya-calendarview"]
+    assert "Volunteers are known by their phone number now" in dropped["choice-maya-googlesignin"]
+    assert all(f["kind"] == "Choice" for f in got if f["item"] in dropped and "was dropped" in f["line"])
+
+
+def test_the_plan_now_the_versions_the_parts_and_the_work_are_in_the_facts(opened):
+    got = talk.facts(opened["early"], [])
+    lines = [f["line"] for f in got]
+    assert lines[0].startswith('The plan now is version 2 of the idea "Shift Match", made by maya at 2026-11-28 11:02 UTC')
+    assert any(l.startswith("Version 1 was made by maya") for l in lines)
+    assert any(l.startswith("Part in the plan now: Reminders.") for l in lines)
+    assert any(f["kind"] == "Work" and "theo-codex-1 (codex, on theo) took the task Google sign-in" in f["line"]
+               for f in got)
+    assert any(f["kind"] == "ScoringLine" and "Usefulness, 20 points: nothing answers it yet" in f["line"] for f in got)
+    assert any(f["kind"] == "RequiredItem" and "nothing in the record shows it yet" in f["line"] for f in got)
+    assert any(f["kind"] == "" and "hours left" in f["line"] for f in got)
+
+
+def test_played_to_the_end_nobody_has_not_heard(opened):
+    got = talk.facts(opened["full"], [])
+    assert not [f for f in got if "not heard" in f["line"]]
+    assert any(f["item"] == "agent-theo-codex1" and "theo-codex-1 heard version 2 at 2026-11-28 11:08 UTC" in f["line"]
+               for f in got)
+
+
+@pytest.mark.parametrize("which", ["early", "full"])
+def test_every_fact_has_a_unique_id_a_short_line_and_never_says_signed(opened, which):
+    got = talk.facts(opened[which], [turn(1)])
+    assert 0 < len(got) <= talk.TALK["facts_max"]
+    assert [f["id"] for f in got] == [f"f{i}" for i in range(1, len(got) + 1)]
+    for f in got:
+        assert set(f) == {"id", "kind", "item", "line", "read"} and f["kind"] in KINDS
+        assert 0 < len(f["line"]) <= talk.TALK["fact_line_max"] and "\n" not in f["line"]
+        assert "signed" not in f["line"].lower() and f["read"].startswith("GET /api/")
+
+
+def test_facts_are_cut_at_facts_max(opened, monkeypatch):
+    monkeypatch.setitem(talk.TALK, "facts_max", 5)
+    assert [f["id"] for f in talk.facts(opened["early"], [])] == ["f1", "f2", "f3", "f4", "f5"]
+
+
+def test_facts_read_only_through_the_four_public_reads(opened):
+    class Spy:
+        def __init__(self, data):
+            self.data, self.called = data, set()
+
+        def __getattr__(self, name):
+            assert name in {"changes", "change", "helpers", "event"}, name
+            self.called.add(name)
+            return getattr(self.data, name)
+    spy = Spy(opened["early"])
+    talk.facts(spy, [])
+    assert spy.called == {"changes", "change", "helpers", "event"}
+
+
+def test_the_last_ten_talk_turns_are_facts_and_their_words_are_cleaned(opened):
+    turns = [turn(n) for n in range(1, 13)] + [
+        turn(13, by="priya", asked="Was it signed off?  " + "x" * 300, answered=False)]
+    got = [f for f in talk.facts(opened["early"], turns) if f["kind"] == "TalkTurn"]
+    assert [f["item"] for f in got] == [t["id"] for t in turns[-10:]]
+    assert got[0]["line"].startswith("maya asked at 2026-11-28 11:04 UTC: \"Who has not heard the change?\" Answer: theo-codex-1")
+    last = got[-1]
+    assert "signed" not in last["line"].lower() and len(last["line"]) <= 200
+    assert last["line"].startswith("priya asked") and last["line"].endswith("Answer: The plan did not say.")
+    assert "confirmed off?" in last["line"]
+
+
+def test_a_long_or_untidy_line_is_cut_at_a_word_and_cleaned():
+    assert talk._fit("a  b\n c\x00d", 200) == "a b cd"
+    long = ("word " * 100).strip()
+    cut = talk._fit(long, 50)
+    assert len(cut) <= 50 and cut.endswith("…") and not cut.endswith(" …")
+    assert talk._fit("It was Signed and signed.", 200) == "It was confirmed and confirmed."
+    assert talk._fit("a\ud83dz", 10) == "az"
+
+
+def test_state_for_gives_the_current_versions_product_or_none(opened):
+    state = talk.state_for(opened["early"])
+    assert state["version"] == "version-maya-2" and state["idea"] == "Shift Match"
+    assert any(p["name"] == "Reminders" and p["under"] is None for p in state["parts"])
+
+    class Empty:
+        def changes(self):
+            return {"changes": []}
+    assert talk.state_for(Empty()) is None
