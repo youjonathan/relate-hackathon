@@ -73,6 +73,14 @@ def fake(monkeypatch):
     return f
 
 
+@pytest.fixture
+def home_outside_the_temp_folders(monkeypatch):
+    """`~` is a folder outside the working folder and outside the temporary folders, whatever `HOME` an earlier
+    test in this process left behind (test_plain_words sets it to a folder under pytest's temporary folder and
+    never puts it back, so `~` was inside the temporary folders and `rm -rf ~/stuff` passed as ordinary)."""
+    monkeypatch.setenv("HOME", "/home/relate-test-user")
+
+
 def fake_gh(tmp, monkeypatch):
     """A `gh` that answers from GH_FAKE (private, public, fail) and counts its runs."""
     bin_dir = tmp / "bin"
@@ -296,7 +304,7 @@ def test_commenting_on_the_teams_own_repo_is_ordinary_but_on_another_repo_is_sen
     assert "send something to people" in denied(cmd(world, "gh pr comment 4 -R someone/else --body ok", cwd=repo))
 
 
-def test_a_path_outside_the_working_folder_is_what_makes_rm_a_delete(world, ups, fake):
+def test_a_path_outside_the_working_folder_is_what_makes_rm_a_delete(world, ups, fake, home_outside_the_temp_folders):
     started(world, ups)
     work = folder_of(world)
     for text in (f"rm -rf {work}/a b", "rm -rf ./x y/z", "rm -f /tmp/x /private/tmp/y", "find . -name '*.pyc' -delete", "rm"):
@@ -567,7 +575,7 @@ def test_a_gatekeeper_that_does_not_answer_in_time_still_refuses_and_notes_the_a
     assert "publish something" in other
 
 
-def test_the_folder_follows_cd_pushd_and_popd(world, ups, fake):
+def test_the_folder_follows_cd_pushd_and_popd(world, ups, fake, home_outside_the_temp_folders):
     started(world, ups)
     for text in ("cd ~/Documents && rm -rf notes", "pushd ~/Desktop >/dev/null; rm -rf *; popd", "cd /usr/local; rm -rf lib",
                  "cd ../../../../../../../../../../../..; rm -rf *", "cd $SOMEWHERE; rm -rf stuff"):
@@ -703,7 +711,7 @@ def test_a_cd_in_a_subshell_or_a_substitution_does_not_carry_over():
     assert hit("cd /usr/lib; ls; rm -rf build") == ["rm-outside"]  # a plain cd does
 
 
-def test_xargs_rm_fed_by_a_find_inside_the_folder_is_inside_and_anything_else_asks():
+def test_xargs_rm_fed_by_a_find_inside_the_folder_is_inside_and_anything_else_asks(home_outside_the_temp_folders):
     assert hit("find . -name '*.pyc' | xargs rm -f") == []
     assert hit("find src tests -name '*.pyc' -print0 | xargs -0 rm -f") == []
     assert hit("find /etc -name '*.conf' | xargs rm -f") == ["rm-outside"]
@@ -731,7 +739,7 @@ def test_a_shell_option_with_a_value_is_not_a_script_file():
     assert hit("bash -c 'cd x; npm publish'") == ["pkg-publish"] and hit("dash -c 'npm publish'") == ["pkg-publish"]
 
 
-def test_finds_leading_options_do_not_hide_its_paths():
+def test_finds_leading_options_do_not_hide_its_paths(home_outside_the_temp_folders):
     for text in ("find -L ~/Documents -name x | xargs rm", "find -H /etc -name x | xargs rm -f", "find -P /usr -name x | xargs rm",
                  "find -D tree /usr -name x | xargs rm", "find -O3 /usr -name x | xargs rm", "find -L ~/Documents -name x -delete",
                  "find -L -H /usr -name x -delete", "find -L /usr -name x -exec rm {} +"):
