@@ -13,7 +13,7 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from gatekeeper import agentroutes, decided, hooks, pageserver
+from gatekeeper import agentroutes, decided, hooks, pageserver, session, sessions, trycmd
 from gatekeeper.overnight import layout, procs, safety
 from test_always_on import ups, wait_for  # noqa: F401  (the `ups` fixture)
 from test_hooks import CHOICE_MATCH, world  # noqa: F401
@@ -794,3 +794,98 @@ def test_a_part_of_an_ended_run_is_not_taken_by_a_helper_that_left_no_ended_reco
     page.server.agents_state.cache.clear()
     parts = {p["id"]: p for p in page.get("/api/agents")[1]["plan"]["parts"]}
     assert parts[CHOICE_MATCH]["why_not"] == "taken: a session that is still running works on it"
+
+
+# ---- two agents on one part ----------------------------------------------------------------------------------
+
+def fake_session(name, part, ended=False, session_id=None, program="claude-code", laptop="priya", title="a task"):
+    return {"name": name, "program": program, "laptop": laptop, "session": session_id or "s-" + name, "ended": ended,
+            "task": {"work": "w-" + name, "title": title, "at": "2026-12-05T10:00:00Z",
+                     "serves": [{"id": part, "title": "Shift tables"}]}}
+
+
+def with_sessions(monkeypatch, *found):
+    real = agentroutes.sessions.show
+    monkeypatch.setattr(agentroutes.sessions, "show",
+                        lambda copy_dir, version=None, show_all=False: {**real(copy_dir, version, show_all),
+                                                                         "sessions": list(found)})
+
+
+def test_a_part_two_running_sessions_work_on_carries_both_names_and_a_stopped_one_does_not_count(page, monkeypatch):
+    with_sessions(monkeypatch, fake_session("theo-codex-1", CHOICE_MATCH, program="codex", laptop="theo"),
+                  fake_session("priya-claude", CHOICE_MATCH), fake_session("old-one", CHOICE_MATCH, ended=True),
+                  fake_session("alone", SIGNIN))
+    code, answer = page.get("/api/agents")
+    assert code == 200
+    parts = {p["id"]: p for p in answer["plan"]["parts"]}
+    assert parts[CHOICE_MATCH]["working"] == [{"name": "priya-claude", "program": "claude-code", "laptop": "priya"},
+                                              {"name": "theo-codex-1", "program": "codex", "laptop": "theo"}]
+    assert parts[SIGNIN]["working"] == []   # one agent on a part is no mark
+    # a stopped one leaves one running agent: no mark
+    with_sessions(monkeypatch, fake_session("priya-claude", CHOICE_MATCH), fake_session("old-one", CHOICE_MATCH, ended=True))
+    page.server.agents_state.cache.clear()
+    parts = {p["id"]: p for p in page.get("/api/agents")[1]["plan"]["parts"]}
+    assert parts[CHOICE_MATCH]["working"] == []
+
+
+def test_a_gone_helper_of_this_kit_does_not_count_on_a_part(page, monkeypatch):
+    monkeypatch.setattr(agentroutes.runner, "stale_sessions", lambda home, exclude_run=None: {"s-gone"})
+    with_sessions(monkeypatch, fake_session("priya-claude", CHOICE_MATCH),
+                  fake_session("helper-1", CHOICE_MATCH, session_id="s-gone"))
+    parts = {p["id"]: p for p in page.get("/api/agents")[1]["plan"]["parts"]}
+    assert parts[CHOICE_MATCH]["working"] == []
+    with_sessions(monkeypatch, fake_session("priya-claude", CHOICE_MATCH), fake_session("theo", CHOICE_MATCH))
+    page.server.agents_state.cache.clear()
+    parts = {p["id"]: p for p in page.get("/api/agents")[1]["plan"]["parts"]}
+    assert [w["name"] for w in parts[CHOICE_MATCH]["working"]] == ["priya-claude", "theo"]
+
+
+def test_the_saved_example_has_one_agent_per_part_so_no_part_carries_the_mark(tmp_path):
+    played = session.play(trycmd.EXAMPLE, tmp_path, pace="instant")
+    assert played.ok
+    found = sessions.show(played.path, show_all=True)["sessions"]
+    assert any((s["task"] or {}).get("serves") for s in found)   # the example does have agents on parts
+    assert agentroutes.working_by_part(found) == {}
+
+
+def test_the_marks_names_come_from_one_task_only_the_latest(tmp_path):
+    # a session counts on the parts its current (latest) task serves, as the sessions read gives them
+    two = [fake_session("a", "p1"), fake_session("b", "p1")]
+    assert list(agentroutes.working_by_part(two)) == ["p1"]
+    assert agentroutes.working_by_part([fake_session("a", "p1"), {**fake_session("b", "p2")}]) == {}
+    assert agentroutes.working_by_part([{**fake_session("a", "p1"), "task": None}, fake_session("b", "p1")]) == {}
+
+
+# ---- the engine's lines in screen words --------------------------------------------------------------------------
+
+CAP_FIRST = "Note: the cap of 90 helper-hours is more than 2 helpers can use before 08:00 (about 14 helper-hours), so the stop time will end the run first."
+CAP_NEW = CAP_FIRST + " If you meant a percent of Claude's week, stop this run and start it again with the percent choice."
+
+
+def test_the_cap_note_keeps_its_first_sentence_and_says_what_to_do_in_screen_words():
+    now = CAP_FIRST + " If you meant 80% of Claude's week, stop this run (/x/all-nighter stop --project /p) and start it again with --cap 80%."
+    later = CAP_FIRST + ' If you meant 80% of Claude\'s week, stop this run (the "Stop it" command below) and start it again with --cap 80%.'
+    assert agentroutes.screen_words(now) == CAP_NEW
+    assert agentroutes.screen_words(later) == CAP_NEW
+    assert agentroutes.screen_words(CAP_FIRST) == CAP_FIRST
+
+
+def test_the_kit_errors_say_to_start_the_kit_in_the_projects_folder():
+    from gatekeeper.overnight.layout import no_kit_line, not_running_line
+    for line in (no_kit_line("/x/proj"), not_running_line("/x/proj")):
+        words = agentroutes.screen_words(line)
+        assert words.endswith("Start the kit in the project's folder (its start program), then come back.")
+        assert "--project" not in words and "change into" not in words and "not this program's start" not in words
+        assert "/x/proj" in words
+
+
+def test_a_route_with_no_kit_answers_in_screen_words(kitchen):
+    from gatekeeper.overnight import layout
+    server = pageserver.make_server(kitchen.world.laptop, 0, None, str(kitchen.world.tmp / "no-such-project"))
+    shown = Page(server)
+    try:
+        code, answer = shown.get("/api/agents")
+        assert code == 409 and answer["reason"].endswith("Start the kit in the project's folder (its start program), then come back.")
+        assert "--project" not in answer["reason"]
+    finally:
+        shown.stop()
