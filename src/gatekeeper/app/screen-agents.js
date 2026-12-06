@@ -117,8 +117,8 @@
     if (!run) return '';
     if (run.running) {
       var until = U.clockTime(run.until) || oneLine(run.until);
-      return '<div class="ag-strip"><span class="dot go"></span><div class="ag-strip-t"><b>All-Nighter is running: stops at ' + esc(until) +
-        ', cap ' + esc(run.cap_text) + '</b>' + (run.usage_line ? '<span class="t3">' + esc(oneLine(run.usage_line)) + '</span>' : '') + '</div></div>';
+      return '<div class="ag-strip"><span class="dot go"></span><div class="ag-strip-t"><b>All-Nighter is running: it stops at ' + esc(until) +
+        ', at the cap of ' + esc(run.cap_text) + '.</b>' + (run.usage_line ? '<span class="t3">Used so far: ' + esc(oneLine(run.usage_line).replace(/\.$/, '')) + '.</span>' : '') + '</div></div>';
     }
     if (run.ended_line) {
       return '<div class="ag-strip"><span class="dot"></span><div class="ag-strip-t"><span class="t2">' + esc(oneLine(run.ended_line)) + '</span></div></div>';
@@ -425,6 +425,10 @@
     if (partId) {
       P.fromStart = true; P.parts = {}; P.parts[partId] = true;
       P.program = program === 'codex' ? 'codex' : null;
+      if (P.program === 'codex') {   // Codex has no percent cap: a cap typed as a percent is dropped
+        if (P.capKind === 'percent') P.cap = '';
+        P.capKind = 'hours';
+      }
     } else { P.fromStart = false; P.program = null; }
   }
   function doStart(partId, program) {
