@@ -696,6 +696,7 @@ def test_a_copy_on_the_demo_only_kinds_refuses_the_event_and_still_takes_a_demo(
                       '"Run"]')
     cut = cut[:cut.index('  ["SUPERSEDES", "Event", "Event"],')] + "]\n"
     cut = cut.replace(', ["ResearchNote", "ResearchNote"], ["Handout", "Handout"]]', ']')
+    cut = cut.replace(', ["Heard", "Message"], ["SaidBack", "Message"]]', ']')
     path = tmp_path / "demo-only.toml"
     path.write_text(cut)
     demo_only = load_kinds(path)
