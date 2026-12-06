@@ -10,7 +10,9 @@ here: a draft is opened in New change, where a person confirms it. A tap is kept
 (`asked` is the button's words), for everyone in Team and for the person alone in You, so every laptop sees it.
 """
 
+import copy as copymod
 import threading
+import time
 from datetime import datetime, timezone
 
 from . import assistant, client, decided, handout, questiondraft, talknext, talkchat, talkrecords
@@ -21,11 +23,36 @@ OFF = "the talk box is switched off on this laptop: switches.json"
 NO_PERSON = "this page server was started without --person, so it replies for nobody"
 GONE = "that question is not waiting any more"
 NO_LAPTOP = "{name}'s laptop is not known, so the part cannot be handed to it"
+PENDING_FOR = 20.0       # seconds a hand-off just made is held here while the reader has not shown it yet
 FIT = 60                 # the longest part title kept in a handout's reason
 
 
 def _now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+class _OnePoll:
+    """The page server's reader for the length of one poll: each read the feed needs more than once (the helpers, the
+    changes, the event, the queue and every raw query) is made once and handed out as a copy, so a poll reads the
+    graph once for each question, not once for each part of the feed that asks it."""
+
+    MEMO = ("helpers", "changes", "event", "queue", "_questions_for_queue", "research", "copies", "_rows", "answers_of")
+
+    def __init__(self, data):
+        self._data = data
+        self._seen: dict = {}
+
+    def __getattr__(self, name):
+        found = getattr(self._data, name)
+        if name not in self.MEMO or not callable(found):
+            return found
+
+        def once(*args, **kw):
+            key = (name, repr(args), repr(sorted(kw.items())))
+            if key not in self._seen:
+                self._seen[key] = found(*args, **kw)
+            return copymod.deepcopy(self._seen[key])
+        return once
 
 
 class TalkChatWrites:
@@ -38,6 +65,7 @@ class TalkChatWrites:
         self.writes = writes          # AppWrites: question drafts
         self.project = project
         self._lock = threading.Lock()
+        self._pending: dict = {}      # part -> (when, the hand-off just recorded): the live reader lags `up` by a moment
 
     # ---- what the feed is built from -------------------------------------------------------------
 
@@ -49,28 +77,46 @@ class TalkChatWrites:
         except Exception:
             return []
 
-    def _decided(self) -> dict:
+    def _decided(self, data) -> dict:
+        """How many choices AI helpers made without a person, read on the page server's own connection."""
         try:
-            shown = decided.show(self.root)
+            name = client.copy_name(self.root) or ""
+            shown = data._read(lambda: decided.read_decided(data.conn, name))
         except Exception:
             return {"count": 0}
         return {"count": sum(1 for i in shown.get("decided") or []
                              if not ((i.get("helper") or {}).get("program") == "talk box"))}
 
+    def _held(self, data) -> dict:
+        """The hand-offs in force as the reader shows them, with each one this page server just recorded that the
+        reader does not show yet (it follows `up` a moment late): until it does, the answer must still reflect the tap."""
+        held = handout.current(data)
+        for part, (when, entry) in list(self._pending.items()):
+            if (held.get(part) or {}).get("handout") == entry["handout"] or time.monotonic() - when > PENDING_FOR:
+                del self._pending[part]
+            else:
+                held = {**held, part: entry}
+        return held
+
+    def _recorded(self, part, hid, laptop, why, brief) -> None:
+        self._pending[part] = (time.monotonic(), {"handout": hid, "laptop": laptop, "by": self.person or "", "why": why,
+                                                  "at": _now(), "brief": brief})
+
     def _inputs(self):
+        data = _OnePoll(self.data)
         try:
             turns, _ = self.talk._turns()
             self.talk._mark_changed(turns)
-            helpers = self.data.helpers()["helpers"]
-            changes = self.data.changes()["changes"]
-            held = handout.current(self.data)
+            helpers = data.helpers()["helpers"]
+            changes = data.changes()["changes"]
+            held = self._held(data)
             nstate = talknext.read_state(self.root, self.person)
-            found = talknext.next_thing(self.data, self.person, nstate) if self.person else None
-            news = self.talk_next.news(nstate["looked_at"]) if self.person else None
+            found = talknext.next_thing(data, self.person, nstate) if self.person else None
+            news = self.talk_next.news(nstate["looked_at"], data) if self.person else None
         except PageDataError as e:
             raise WriteError(503, f"the read-only server could not answer: {e}") from None
         try:
-            event = self.data.event(None, self.person, self.project)
+            event = data.event(None, self.person, self.project)
         except Exception:
             event = None
         versions = [c["id"] for c in changes if c.get("current")]
@@ -78,7 +124,7 @@ class TalkChatWrites:
         return talkchat.Inputs(
             person=self.person, turns=turns, state=talkchat.read_state(self.root, self.person), found=found, news=news,
             take=talkchat.take_part(helpers, event, held, versions), handed=talkchat.handed_of(held, titles),
-            people=self._team_people(), decided=self._decided()), helpers, held, nstate
+            people=self._team_people(), decided=self._decided(data)), helpers, held, nstate
 
     def _feed(self):
         inp, helpers, held, nstate = self._inputs()
@@ -107,11 +153,28 @@ class TalkChatWrites:
         conv = body.get("conversation")
         if conv not in talkchat.CONVERSATIONS:
             raise WriteError(400, "conversation is team or you")
-        feed, inp, *_ = self._feed()
+        feed, inp, _, _, nstate = self._feed()
         state = inp.state
-        state["read"][conv] = [m["id"] for m in feed[conv]["messages"] if m["status"] != "waiting"][-talkchat.READ_KEPT:]
+        shown = [m for m in feed[conv]["messages"] if m["status"] != "waiting"]
+        state["read"][conv] = [m["id"] for m in shown][-talkchat.READ_KEPT:]
+        newest = max((m["at"] for m in shown if m["at"]), default="")
+        state["read_at"][conv] = max(state["read_at"][conv], newest)
         self._write(state)
+        if conv == "you":
+            self._looked(nstate, inp.news)
         return 200, self._answer(self._feed()[0])
+
+    def _looked(self, nstate: dict, news) -> None:
+        """Reading You is looking at the news: `looked_at` moves to the newest news line shown, so the same lines are
+        not news again (the dock has no "Seen" button; `POST /api/talk/next/seen` does the same on the Talk screen)."""
+        newest = max((l["at"] for l in (news or {}).get("lines") or [] if talknext.TIME_RE.fullmatch(l.get("at") or "")), default="")
+        if newest <= (nstate.get("looked_at") or ""):
+            return
+        nstate["looked_at"] = newest
+        try:
+            talknext.write_state(self.root, self.person, nstate)
+        except OSError as e:
+            raise WriteError(500, f"what you read could not be kept ({e.strerror or e})") from None
 
     def _write(self, state: dict) -> None:
         try:
@@ -228,10 +291,11 @@ class TalkChatWrites:
         brief = self._brief(text if text is not None else talkchat.TAKE_BRIEF.format(part=title))
         why = talkchat.TAKE_WHY.format(helper=pick["name"], part=talknext._fit(title, FIT))
         try:
-            handout.record(self.root, part, pick["laptop"], why, by=self.person,
-                           replaces=(held.get(part) or {}).get("handout"), brief=brief)
+            hid = handout.record(self.root, part, pick["laptop"], why, by=self.person,
+                                 replaces=(held.get(part) or {}).get("handout"), brief=brief)
         except handout.HandoutError as e:
             raise self._hand_error(e) from None
+        self._recorded(part, hid, pick["laptop"], why, brief)
         return None
 
     def _update_brief(self, part, text, inp):
@@ -241,9 +305,10 @@ class TalkChatWrites:
         brief = self._brief(text if text is not None else mine["brief"])
         why = talkchat.TAKE_WHY.format(helper=mine["helper"], part=talknext._fit(mine["title"], FIT))
         try:
-            handout.record(self.root, part, mine["laptop"], why, by=self.person, replaces=mine["handout"], brief=brief)
+            hid = handout.record(self.root, part, mine["laptop"], why, by=self.person, replaces=mine["handout"], brief=brief)
         except handout.HandoutError as e:
             raise self._hand_error(e) from None
+        self._recorded(part, hid, mine["laptop"], why, brief)
         return None
 
     def _ask_team(self, turn_id, inp, state):

@@ -191,10 +191,10 @@ class TalkNextWrites:
             with self._lock:
                 self._news_running = None
 
-    def news(self, looked_at: str) -> dict:
+    def news(self, looked_at: str, data=None) -> dict:
         """`{"lines": [{"id", "line", "at", "check"}], "summary": {...} | null, "more": n, "looked_at"}`: the newest
         `news_shown` lines (all of them when there are no more), the summary when there are more, how many more."""
-        found = talknext.news(self.data, self.person, looked_at, self.project)
+        found = talknext.news(data or self.data, self.person, looked_at, self.project)
         lines, shown = found["lines"], talknext.SECTION["news_shown"]
         more = max(found["total"] - shown, 0)
         return {"lines": [{k: l[k] for k in ("id", "line", "at", "check")} for l in lines[-shown:]],
