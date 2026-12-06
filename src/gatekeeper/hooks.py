@@ -30,7 +30,8 @@ import tomllib
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import actions, client, saidback
+from . import actions, client, decided, saidback
+from .launcher import KIT_NAME, LAUNCHER, LAUNCHER_PATH
 from .client import GatekeeperDown, NoAnswer
 
 MODES = ("record", "tell", "stop")
@@ -40,16 +41,23 @@ TOOL = "claude-code"
 CODEX_TOOL = "codex"
 PROGRAMS = (TOOL, CODEX_TOOL)
 CALL_WAIT = 5.0  # seconds to wait for the gatekeeper's answer
+END_WAIT = 1.0  # the same at a session's end (two calls at most), which both programs cut short (Codex: 1 s by default, 3 s at most)
 HOOK_TIMEOUT = 30  # seconds Claude Code lets a hook run
+END_TIMEOUT = 3  # the limit installed for SessionEnd, in both programs
 STATE_DIR = Path(".claude") / "relate-hooks"
 SETTINGS = Path(".claude") / "settings.local.json"
 EXCLUDES = ("/.claude/settings.local.json", "/.claude/relate-hooks/")
 CODEX_STATE_DIR = Path(".codex") / "relate-hooks"
 CODEX_SETTINGS = Path(".codex") / "hooks.json"
 CODEX_EXCLUDES = ("/.codex/hooks.json", "/.codex/relate-hooks/")
-CODEX_EVENTS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop")
+CODEX_EVENTS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", "SessionEnd")
 PATCH_TOOLS = ("apply_patch", "Edit", "Write")  # the names Codex's file edits may arrive under
 PATCH_PATH = re.compile(r"^[ \t]*\*\*\* (?:Add File|Update File|Delete File|Move to):[ \t]*(.+?)[ \t]*$", re.M)
+SHARED_SETTINGS = Path(".claude") / "settings.json"  # the shared files `install --shared` merges into
+SHARED_MARK = str(LAUNCHER_PATH)  # what marks a shared hook command as this program's own
+SHARED_CLAUDE_COMMAND = f'"$CLAUDE_PROJECT_DIR"/{LAUNCHER_PATH} claude-code'
+SHARED_CLAUDE_PRE_COMMAND = SHARED_CLAUDE_COMMAND + " pre-tool"  # the launcher starts Python for a shell or `mcp__` tool in every mode, for any tool in stop mode
+SHARED_CODEX_COMMAND = f'"$(git rev-parse --show-toplevel)/{LAUNCHER_PATH}" codex'
 CODEX_APPROVE = ("Codex runs these hooks only after a person approves them: open Codex in this folder, trust "
                  "the folder when asked, then type /hooks and trust each Relate hook. A reinstall that changes "
                  "the mode, copy or person needs approving again.")
@@ -65,8 +73,8 @@ SHARED_SHOWN = 5  # Codex: the most shared-file reasons shown for one version
 GIT_WAIT = 5.0  # seconds a `git status` for a shell call's changed files may take
 CODEX_CONTEXT_MAX = 6000  # Codex shows only about 2,500 tokens of one hook's text and cuts the rest
 WRITE_TOOLS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
-# the events this program is installed for; PreToolUse only in stop mode
-EVENTS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse")
+# the events this program is installed for, each in every mode
+EVENTS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "SessionEnd")
 
 
 # the slip lines the laptop's helper needs for everything the hooks record; `hooks.SLIP_LINES` is
@@ -76,7 +84,11 @@ _HOOK_SLIP_LINES = (
     "add Agent (name, tool)", "add Work (title)", "add File (path)", "add Heard (at)",
     "link Agent TOOK Work", "link Work SERVES Choice", "link Work SERVES Option", "link Work CHANGED File",
     "link Agent HEARD Heard", "link Heard OF Version", "link Agent WORKS_FOR Person",
-    "add SaidBack (line, at)", "link Agent SAID SaidBack", "link SaidBack OF Version")
+    "add SaidBack (line, at)", "link Agent SAID SaidBack", "link SaidBack OF Version",
+    "add Session (session, reach, folder)", "link Agent REGISTERED Session",
+    "add Ended (at)", "link Agent ENDED Ended",
+    "add Decided (chose, why, over, type, at)", "link Agent DECIDED Decided", "link Decided ABOUT Work",
+    "add Ask (action, match, what, at)", "link Agent ASKED Ask", "link Ask ABOUT Work")
 
 
 def __getattr__(name):
@@ -108,10 +120,93 @@ def may_say_back(kinds, slip) -> bool:
     return kinds_allow_say_back(kinds) and slip_allows_say_back(slip)
 
 
+def kinds_allow_sessions(kinds) -> bool:
+    """True when the kinds file has the Session and Ended kinds with their two links."""
+    return ({"session", "reach", "folder"} <= set(kinds.fields.get("Session", ()))
+            and "at" in kinds.fields.get("Ended", ())
+            and ("Agent", "Session") in kinds.links.get("REGISTERED", ())
+            and ("Agent", "Ended") in kinds.links.get("ENDED", ()))
+
+
+def slip_allows_sessions(slip) -> bool:
+    """True when the helper's slip grants the four lines registering a session and its end need."""
+    if slip is None:
+        return False
+    adds = {g.kind: set(g.fields) for g in slip.grants if g.verb == "add"}
+    links = {(g.from_kind, g.link, g.to_kind) for g in slip.grants if g.verb == "link"}
+    return ({"session", "reach", "folder"} <= adds.get("Session", set()) and "at" in adds.get("Ended", set())
+            and {("Agent", "REGISTERED", "Session"), ("Agent", "ENDED", "Ended")} <= links)
+
+
+def may_register_sessions(kinds, slip) -> bool:
+    """Whether the laptop's helper identity may record sessions and their ends: the copy's kinds
+    in force have Session and Ended and its slip grants the four lines of `SLIP_LINES` for them."""
+    return kinds_allow_sessions(kinds) and slip_allows_sessions(slip)
+
+
+def sessions_allowed(copy_dir) -> bool:
+    """`may_register_sessions` for the copy at `copy_dir`, read from its folder (the kinds in force
+    from the change log, the newest slip of the helper `state.json` names); False when anything
+    cannot be read, so a copy with older kinds or slip behaves as it did."""
+    try:
+        from .copy import Copy, load_slipbook
+        copy = Copy.open(copy_dir)
+        if not kinds_allow_sessions(copy.kinds):
+            return False
+        helper = json.loads(copy.state_path.read_text(encoding="utf-8")).get("helper")
+        book, _ = load_slipbook(copy)
+        return slip_allows_sessions(book.current(helper))
+    except Exception:
+        return False
+
+
+def kinds_allow_decided(kinds) -> bool:
+    """True when the kinds file has the Decided kind with its fields and its two links."""
+    return ({"chose", "why", "over", "type"} <= set(kinds.fields.get("Decided", ()))
+            and ("Agent", "Decided") in kinds.links.get("DECIDED", ())
+            and ("Decided", "Work") in kinds.links.get("ABOUT", ()))
+
+
+def slip_allows_decided(slip) -> bool:
+    """True when the helper's slip grants the three lines the decide command needs."""
+    if slip is None:
+        return False
+    adds = any(g.verb == "add" and g.kind == "Decided" and {"chose", "why", "over", "type"} <= set(g.fields)
+               for g in slip.grants)
+    links = {(g.from_kind, g.link, g.to_kind) for g in slip.grants if g.verb == "link"}
+    return adds and {("Agent", "DECIDED", "Decided"), ("Decided", "ABOUT", "Work")} <= links
+
+
+def may_decide(kinds, slip) -> bool:
+    """Whether the laptop's helper identity may record a choice: the copy's kinds in force have Decided
+    and its slip grants `add Decided (...)`, `link Agent DECIDED Decided` and `link Decided ABOUT Work`."""
+    return kinds_allow_decided(kinds) and slip_allows_decided(slip)
+
+
+def decide_allowed(copy_dir) -> bool:
+    """`may_decide` for the copy at `copy_dir`, read from its folder (the kinds in force from the change
+    log, the newest slip of the helper `state.json` names); False when anything cannot be read. The
+    command uses it only when the running gatekeeper is too old to answer."""
+    try:
+        from .copy import Copy, load_slipbook
+        copy = Copy.open(copy_dir)
+        if not kinds_allow_decided(copy.kinds):
+            return False
+        helper = json.loads(copy.state_path.read_text(encoding="utf-8")).get("helper")
+        book, _ = load_slipbook(copy)
+        return slip_allows_decided(book.current(helper))
+    except Exception:
+        return False
+
+
 UNKNOWN_OP = "unknown op"  # what a running `up` that predates the read operations answers
 
 
-def restart_note() -> None:
+def restart_note(plain_opening: bool = False) -> None:
+    if plain_opening:
+        print("hooks: the running gatekeeper is older than this code; restart `up` so helpers hear which task "
+              "a change touches", file=sys.stderr)
+        return
     print("hooks: the running gatekeeper is older than this code; restart `up` to make hooks fast",
           file=sys.stderr)
 
@@ -165,6 +260,54 @@ def said_item_id(copy_name: str, agent_id: str, version_id: str) -> str:
     return f"{actions.id_prefix('SaidBack', copy_name)}{sha16(agent_id, version_id)}"
 
 
+def decided_item_id(copy_name: str, agent_id: str, kind: str, chose: str, why: str, over: str) -> str:
+    """One line per helper per content: the id is worked out from the helper and the cleaned texts and
+    type, so the same line written twice is one line."""
+    return f"{actions.id_prefix('Decided', copy_name)}{sha16(agent_id, kind, chose, why, over)}"
+
+
+def session_item_id(copy_name: str, agent_id: str) -> str:
+    """The session's record, worked out from its Agent: one per session."""
+    return f"{actions.id_prefix('Session', copy_name)}{sha16(agent_id)}"
+
+
+def ended_item_id(copy_name: str, agent_id: str) -> str:
+    return f"{actions.id_prefix('Ended', copy_name)}{sha16(agent_id)}"
+
+
+def reach_of(program: str, session: str) -> str:
+    """How a program on this laptop reaches the session. Claude Code: `uds:` and the messaging
+    socket's path (Claude Code's session messaging takes a `uds:` address, across apps too), else the
+    desktop app's session id (`CLAUDE_CODE_HOST_SESSION_ID`, also an address it takes), else empty. Codex: `codex-thread:` and the thread id
+    (what `codex queue --thread` takes). It reads only these names, never the messaging token or any
+    variable that may hold a key.
+
+    A `claude -p` helper started from a session inherits that session's variables (checked on
+    2026-12-05, `docs/sessions.md`, "Nested sessions"), so the address recorded is the one provably
+    the session's own: `CLAUDE_CODE_SESSION_ID` must equal this hook's `session_id`; then the socket
+    when its file name starts with this session's own `CLAUDE_PID`; only when there is no such
+    socket, the host id, and only when `CLAUDE_CODE_SESSION_ATTENDED` is `1` (the helper's is `0`
+    and its host id is its parent's)."""
+    if program == CODEX_TOOL:
+        return f"codex-thread:{session}" if session else ""
+    env = os.environ
+    if not session or env.get("CLAUDE_CODE_SESSION_ID") != session:
+        return ""
+    sock = env.get("CLAUDE_CODE_MESSAGING_SOCKET", "").strip()
+    pid = env.get("CLAUDE_PID", "").strip()
+    if sock and pid and os.path.basename(sock).split(".")[0] == pid:
+        return clean_reach(sock if sock.startswith("uds:") else f"uds:{sock}")
+    host = env.get("CLAUDE_CODE_HOST_SESSION_ID", "").strip()
+    if host and env.get("CLAUDE_CODE_SESSION_ATTENDED") == "1":
+        return clean_reach(host)
+    return ""
+
+
+def clean_reach(text: str) -> str:
+    """One line of text for the graph: control characters become spaces, cut to 500 characters."""
+    return re.sub(r"[\x00-\x1f\x7f-\x9f]", " ", text)[:500].strip()
+
+
 def said_line(text) -> str:
     """A helper's line on one line (`saidback.clean`)."""
     return saidback.clean(text)
@@ -206,6 +349,13 @@ def say_back_command(copy_dir, version_id: str = "VERSION_ID", session: str = "S
     return (f"PYTHONPATH={shlex.quote(str(src))} {shlex.quote(sys.executable)} -m {MODULE} say-back "
             f"--copy {shlex.quote(str(copy_dir))} --version {shlex.quote(version_id)} "
             f"--session {shlex.quote(session)} \"one line\"")
+
+
+def decide_command(copy_dir, session: str = "SESSION_ID") -> str:
+    src = Path(__file__).resolve().parents[1]
+    return (f"PYTHONPATH={shlex.quote(str(src))} {shlex.quote(sys.executable)} -m {MODULE} decide "
+            f"--copy {shlex.quote(str(copy_dir))} --session {shlex.quote(session)} "
+            "--chose \"what it chose\" --why \"why\" --over \"what it chose over\"")
 
 
 # ---- the state each session keeps in its working folder -------------------------------------
@@ -296,8 +446,9 @@ class Gate:
     request is noted and nothing else is sent; after a `NoAnswer` the run is abandoned and the
     request is never noted (it may have been applied)."""
 
-    def __init__(self, copy_dir):
+    def __init__(self, copy_dir, wait: float = CALL_WAIT):
         self.copy = Path(copy_dir)
+        self.wait = wait
         self.down = False
         self.noted = 0
 
@@ -305,7 +456,7 @@ class Gate:
         if self.down:
             return None
         try:
-            return client.call(self.copy, request, timeout=CALL_WAIT)
+            return client.call(self.copy, request, timeout=self.wait)
         except GatekeeperDown:
             self.down = True
             return None
@@ -354,6 +505,29 @@ def _dropped_root(below: dict, choice) -> str | None:
     return below[ids[-2]]["title"]
 
 
+def _serves(works: list, why: dict | None) -> list[str]:
+    """The titles of the parts the helper's work serves under one reason (`why` is None: under a
+    carry-on answer), in order, each once."""
+    titles = []
+    for work in works:
+        if (why in work["why"]) if why is not None else work["answer"] == "carry on":
+            titles += [c["title"] for c in work["choices"]]
+    return list(dict.fromkeys(titles))
+
+
+def _named_here(works: list, why: dict, below: dict) -> dict:
+    """What an opening may name for one warning reason: the parts the helper's work serves under
+    it and the dropped parts it names, only when THIS version drops them (`below`); otherwise
+    nothing, and the opening stays plain."""
+    if why.get("way") == "needs":
+        here = why.get("needed") in below
+        return {"serves": [why["choice_title"]] if here and why.get("choice_title") else [], "dropped_here": []}
+    if why.get("way") == "shared file":
+        here = [d["title"] for d in why.get("dropped", []) if d.get("choice") in below]
+        return {"serves": _serves(works, why) if here else [], "dropped_here": list(dict.fromkeys(here))}
+    return {"serves": _serves(works, why), "dropped_here": []}
+
+
 def version_entry(v: dict, heard: bool) -> dict:
     """One current version as a hook tells it, before the sorting's answer is put in."""
     return {"id": v["id"], "signer": v["signer"], "at": v["at"], "sentence": v["sentence"],
@@ -371,8 +545,11 @@ def fill_entry(entry: dict, res: dict, below: dict, agent_id: str) -> dict:
         entry["why"] = [{"way": w.get("way"), "choice_title": w.get("choice_title"),
                          "dropped_root_title": _dropped_root(below, w.get("choice")),
                          "file": w.get("file"), "needed_title": w.get("needed_title"),
-                         "dropped_titles": [d.get("title") for d in w.get("dropped", [])]}
+                         "dropped_titles": [d.get("title") for d in w.get("dropped", [])],
+                         **_named_here(me["works"], w, below)}
                         for w in me["why"]]
+        if not entry["why"] and me["answer"] == "carry on":  # the sorting gives a carried-on helper no reason
+            entry["why"] = [{"way": "carries on", "serves": _serves(me["works"], None)}]
     return entry
 
 
@@ -489,11 +666,18 @@ def _list(names: list[str]) -> str:
     return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
 
+def _some(names: list[str]) -> str:
+    """Up to three names, then "and N more"."""
+    return _list(names) if len(names) <= 3 else f"{', '.join(names[:3])} and {len(names) - 3} more"
+
+
 def opening_text(entry: dict) -> str:
     """The first sentence a helper hears, built from the data only: the part its work serves, who
     made the change and when (the laptop's own time). A stopped helper is told to stop; the
     opening names a part only when this change drops it (directly or with the part it is under),
-    otherwise it names none. Names are plain and cut short."""
+    otherwise it names none. A warned helper hears the part its work serves and the reason; a
+    carried-on helper hears the part its work serves; with no part in the data both fall back to
+    a plain sentence. Names are plain and cut short."""
     signer = person_name(entry["signer"])
     at = local_time(entry["at"])
     answer = entry["answer"]
@@ -518,11 +702,42 @@ def opening_text(entry: dict) -> str:
             task = "That was your task." if len(served) == 1 else "Those were your tasks."
         return f"{first}. {task} Stop."
     made = f"{signer} made a change at {at}." if at else f"{signer} made a change."
-    if answer == "warning":
-        return f"{made} Your task may be affected."
+    plain_sentence = {"warning": f"{made} Your task may be affected.",
+                      "carry on": f"{made} Your task carries on."}.get(answer, made)
     if answer == "carry on":
-        return f"{made} Your task carries on."
-    return made
+        parts = [plain(s) for w in entry["why"] for s in (w.get("serves") or []) if s]
+        reason = None
+    elif answer == "warning":
+        parts, reason = [], None
+        for w in entry["why"]:  # the first reason this change really stands behind is the one told
+            serves = list(dict.fromkeys(plain(s) for s in (w.get("serves") or []) if s))
+            if not serves:
+                continue
+            if w.get("way") == "needs" and w.get("needed_title"):
+                parts, reason = serves, ("needs", plain(w["needed_title"]))
+            elif w.get("way") == "shared file" and w.get("file"):
+                names = list(dict.fromkeys(plain(s) for s in (w.get("dropped_here") or []) if s))
+                if names:
+                    parts, reason = serves, ("shares", quoted(w["file"]), names)
+            if reason:
+                break
+    else:
+        return made
+    parts = list(dict.fromkeys(parts))
+    if not parts:
+        return plain_sentence
+    one = len(parts) == 1
+    shown = _some(parts)
+    task = f"Your task, {shown}," if one else f"Your tasks, {shown},"
+    if answer == "carry on":
+        return f"{made} {task} {'carries' if one else 'carry'} on."
+    if reason[0] == "needs":
+        what = f"{'needs' if one else 'need'} {reason[1]}, which was dropped."
+    else:
+        names = reason[2]
+        what = (f"{'shares' if one else 'share'} {reason[1]} with {_some(names)}, which "
+                f"{'was' if len(names) == 1 else 'were'} dropped.")
+    return f"{made} {task} {what} Check it still makes sense before you go on."
 
 
 def sentence_text(sentence) -> str:
@@ -581,9 +796,14 @@ def deny_reason(entry: dict, shared_shown: int | None = None) -> str:
             f"For this helper: {meaning(entry, shared_shown)}")
 
 
-def intro_text(copy_dir, live: list, work: dict | None, session: str | None = None, options=None) -> str:
+def intro_text(copy_dir, live: list, work: dict | None, session: str | None = None, options=None,
+               decides: bool = False, session_id: str = "SESSION_ID") -> str:
     lines = ["Work in this folder is recorded with a gatekeeper that keeps a shared record for the team. "
              f"A task is recorded by running: {claim_command(copy_dir, session)}"]
+    if decides:  # a fact about the command that records the helper's own choices
+        lines.append("This helper's own choices, one line each (what it chose, why, what over; and anything it "
+                     "made smaller than asked, as left out, by adding --left-out), are recorded for the team by "
+                     f"running: {decide_command(copy_dir, session_id)}")
     task = None
     if work and work.get("option"):  # a task on an option: the line says whether it is settled
         from . import questionhooks
@@ -635,8 +855,9 @@ class Run:
             self.folder = git_top(self.cwd)
         else:
             self.folder = Path(os.environ.get("CLAUDE_PROJECT_DIR") or data.get("cwd") or os.getcwd()).resolve()
-            self.cwd = self.folder
-        self.gate = Gate(self.copy)
+            # where the shell is now (Claude Code keeps it inside its allowed folders), not always the project folder
+            self.cwd = Path(data["cwd"]).resolve() if isinstance(data.get("cwd"), str) and data["cwd"] else self.folder
+        self.gate = Gate(self.copy, END_WAIT if self.event == "SessionEnd" else CALL_WAIT)
         self.copy_name = client.copy_name(self.copy) or "copy"
         self.agent_id = agent_item_id(self.copy_name, self.session, self.inner)
         self.key = self.inner or "main"
@@ -648,6 +869,8 @@ class Run:
             self.person_id = named_id(self.copy, "Person", person)
         self.st: State | None = None
         self.shell_start: float | None = None
+        self.sessions_flag: bool | None = None  # what the running gatekeeper says about taking session records
+        self.decided_flag: bool | None = None  # what it says about taking a helper's choices
 
     # -- registering the Agent and its Work
     def register(self) -> None:
@@ -668,6 +891,90 @@ class Run:
             # an inner helper works on the session's current task, which several Agents may take
             add_link(self.gate, "TOOK", self.agent_id, work["id"])
             ag["took"].append(work["id"])  # when down it is noted, once
+
+    def register_session(self, ag: dict) -> None:
+        """The session's own record (a Session item and the REGISTERED link), once per session and
+        only for a session's main Agent, and only when the copy's kinds and the laptop's helper slip
+        allow it; else nothing is written and the hooks work as they did. The running gatekeeper's
+        `sessions` flag decides (the disk only when it is down or too old to send one). A session marked
+        "no" is asked again at its next moment (in `record` mode only at SessionStart and
+        UserPromptSubmit, so it adds no call per tool call)."""
+        state = ag.get("session")
+        if self.inner or state in ("done", "noted"):
+            return
+        if not (ag.get("registered") or ag.get("noted")):
+            return  # the Agent is not in the graph (or noted) yet
+        if state == "no" and self.mode == "record" and self.event not in ("SessionStart", "UserPromptSubmit"):
+            return
+        if state in (None, "no"):
+            allowed = self.sessions_allowed_now(state is None or self.event == "SessionStart")
+            if not allowed:
+                ag["session"] = "no"
+                return
+            state = ag["session"] = "start"
+        sid = session_item_id(self.copy_name, self.agent_id)
+        add = {"action": "add_item", "kind": "Session", "item_id": sid,
+               "fields": {"session": self.session[:500], "reach": reach_of(self.program, self.session),
+                          "folder": str(self.folder)[:1000]}}
+        link = {"action": "add_link", "link": "REGISTERED", "from_id": self.agent_id, "to_id": sid}
+        if state == "start":
+            outcome = self.gate.submit(add, note=False)
+            if settled(outcome) or (outcome and "taken" in outcome.get("reason", "")):
+                state = ag["session"] = "item"
+            elif outcome is None:  # the gatekeeper is down: both are noted, once
+                client.note(self.copy, {"op": "submit", "request": add})
+                client.note(self.copy, {"op": "submit", "request": link})
+                self.gate.noted += 2
+                ag["session"] = "noted"
+                return
+            else:
+                ag["session"] = "no"  # refused: asked again at a later moment, as any "no" is
+                return
+        outcome = self.gate.submit(link, note=False)
+        if settled(outcome):
+            ag["session"] = "done"
+        elif outcome is None:
+            client.note(self.copy, {"op": "submit", "request": link})
+            self.gate.noted += 1
+            ag["session"] = "noted"
+        else:
+            ag["session"] = "no"
+
+    def sessions_allowed_now(self, may_read_disk: bool) -> bool:
+        """Whether session records may be written now. The running gatekeeper's own answer when it
+        sends one (it checks against the slip it holds, which may be older than the one on disk, so a
+        record it would refuse is never sent); else, when it is down or too old to send it, the copy's
+        folder (`sessions_allowed`) at a session's first moment and at each session start."""
+        if self.sessions_flag is None and not self.gate.down:
+            self.view()  # one call, answered `unchanged` when nothing moved
+        if self.sessions_flag is not None:
+            return self.sessions_flag
+        return may_read_disk and sessions_allowed(self.copy)
+
+    def end_session(self) -> None:
+        """A session's end: an Ended item and the ENDED link, only for a session whose own record was
+        made (or noted); nothing else, and no output. Noted when the gatekeeper is down."""
+        ag = self.st.agent(self.key)
+        if self.inner or ag.get("session") not in ("item", "done", "noted") or ag.get("ended"):
+            return
+        eid = ended_item_id(self.copy_name, self.agent_id)
+        add = {"action": "add_item", "kind": "Ended", "item_id": eid, "fields": {}}
+        link = {"action": "add_link", "link": "ENDED", "from_id": self.agent_id, "to_id": eid}
+        outcome = self.gate.submit(add, note=False)
+        if outcome is None:
+            client.note(self.copy, {"op": "submit", "request": add})
+            client.note(self.copy, {"op": "submit", "request": link})
+            self.gate.noted += 2
+            ag["ended"] = True
+            return
+        if not (settled(outcome) or "taken" in outcome.get("reason", "")):
+            return
+        outcome = self.gate.submit(link, note=False)
+        if outcome is None:
+            client.note(self.copy, {"op": "submit", "request": link})
+            self.gate.noted += 1
+        if outcome is None or settled(outcome):
+            ag["ended"] = True
 
     def link_person(self, view: dict) -> None:
         ag = self.st.agent(self.key)
@@ -694,11 +1001,18 @@ class Run:
             return self.view_by_server(ag, all_versions)
         if answer is None or not answer.get("ok"):
             return None
+        if isinstance(answer.get("sessions"), bool):
+            self.sessions_flag = answer["sessions"]
+        if isinstance(answer.get("decided"), bool):
+            self.decided_flag = answer["decided"]
         if answer.get("unchanged") and usable:
             return cached
         view = answer.get("view")
         if not isinstance(view, dict):
             return None
+        if any(e.get("answer") in ("warning", "carry on") and (not e.get("why") or any("serves" not in w for w in e["why"]))
+               for e in view.get("versions", {}).values()):
+            restart_note(plain_opening=True)  # an older `up` answers without the part names: the opening stays plain
         view.update(last_change=answer.get("last_change"), all=all_versions,
                     say_back=answer.get("say_back") if isinstance(answer.get("say_back"), bool) else None,
                     notes=answer.get("notes") if isinstance(answer.get("notes"), bool) else None)
@@ -734,6 +1048,15 @@ class Run:
             return kinds_allow_say_back(_kinds(self.copy))
         except Exception:
             return False
+
+    def decides(self) -> bool:
+        """Whether the statement of the decide command is true here and for this helper: only when the
+        running gatekeeper says its kinds in force and the slip it holds allow it (no flag, no statement:
+        better none than an untrue one), never for an inner helper (the command records under the
+        session's main Agent), and in `stop` mode not for a helper that is stopped (it is refused every call)."""
+        if self.inner or not self.decided_flag:
+            return False
+        return not (self.mode == "stop" and self.stopped() is not None)
 
     def may_note(self, view: dict) -> bool:
         """Whether the statement of the note command is true here: the running gatekeeper's answer
@@ -774,7 +1097,8 @@ class Run:
             return None
         entries = sorted(self.pending(view), key=lambda e: (e["at"] or "", e["id"]), reverse=True)  # newest first
         parts = [intro_text(self.copy, view["live"], self.st.data.get("work"),
-                            self.session if self.codex else None, view.get("options"))] if intro else []
+                            self.session if self.codex else None, view.get("options"),
+                            self.decides() if intro else False, self.session)] if intro else []
         # a helper that any current version stops (or whose option was set aside) is refused every
         # call in stop mode, so it cannot run a command and is told none, whichever version the facts are about
         stop_mode_stopped = self.mode == "stop" and (self.stopped() is not None or self.set_aside() is not None)
@@ -945,7 +1269,7 @@ def codex_guard_reason(run: Run) -> str | None:
                 return why
     elif tool == "Bash":
         cmd = str(tin.get("command") or "")
-        if len(cmd) <= FORM_MAX and (CLAIM_FORM.match(cmd) or SAY_BACK_FORM.match(cmd)):
+        if len(cmd) <= FORM_MAX and helper_form(cmd):
             return None
         if NEAR_MISS.match(cmd):
             return NEAR_MISS_WHY
@@ -978,7 +1302,7 @@ def guard_reason(run: Run) -> str | None:
                 return why
     elif tool == "Bash":
         cmd = str(tin.get("command") or "")
-        if len(cmd) <= FORM_MAX and (CLAIM_FORM.match(cmd) or SAY_BACK_FORM.match(cmd) or NOTE_FORM.match(cmd)):
+        if len(cmd) <= FORM_MAX and helper_form(cmd):
             return None
         if NEAR_MISS.match(cmd):
             return NEAR_MISS_WHY
@@ -1011,16 +1335,27 @@ CLAIM_FORM = re.compile(_START + rf"claim(?:[ \t]+{_LINE_WORD}+)*[ \t]*\Z")
 # one say-back command and nothing else on the line
 SAY_BACK_FORM = re.compile(_START + rf"say-back(?:[ \t]+{_LINE_WORD}+)*[ \t]*\Z")
 
+# one decide command and nothing else on the line
+DECIDE_FORM = re.compile(_START + rf"decide(?:[ \t]+{_LINE_WORD}+)*[ \t]*\Z")
+
 # one note or note-link command and nothing else on the line
 NOTE_FORM = re.compile(_START + rf"note(?:-link)?(?:[ \t]+{_LINE_WORD}+)*[ \t]*\Z")
+
+
+def helper_form(cmd: str) -> bool:
+    """Whether the command is exactly one `claim`, `say-back`, `decide`, `note` or `note-link` command
+    and nothing else."""
+    return bool(CLAIM_FORM.match(cmd) or SAY_BACK_FORM.match(cmd) or DECIDE_FORM.match(cmd)
+                or NOTE_FORM.match(cmd))
+
 
 # a longer command never matches the forms: the check stays quick at any length, and a hook that
 # runs out of time lets the call through
 FORM_MAX = 4000
 
 # a command that starts like a claim or say-back but is not the strict form: its own refusal reason
-NEAR_MISS = re.compile(rf"\A[ \t]*[^\n;&|`<>()]*?-m[ \t]+{re.escape(MODULE)}[ \t]+(?:claim|say-back|note-link|note)\b")
-NEAR_MISS_WHY = ("this looks like a claim, say-back, note or note-link command but is not one the hooks pass: it must be "
+NEAR_MISS = re.compile(rf"\A[ \t]*[^\n;&|`<>()]*?-m[ \t]+{re.escape(MODULE)}[ \t]+(?:claim|say-back|decide|note-link|note)\b")
+NEAR_MISS_WHY = ("this looks like a claim, say-back, decide, note or note-link command but is not one the hooks pass: it must be "
                  "that one command alone, at most 4000 characters, with each argument a plain word, "
                  "one double-quoted string with no \" $ ` or backslash inside, or one single-quoted "
                  "string with no ' inside, and nothing after it; say the line again in such a string "
@@ -1033,8 +1368,8 @@ class CommandParser(argparse.ArgumentParser):
 
 
 def parse_helper_command(cmd: str):
-    """The sub command (`claim`, `say-back`, `note` or `note-link`) and its arguments from one command
-    line that passed `CLAIM_FORM`, `SAY_BACK_FORM` or `NOTE_FORM`; None when it cannot be read."""
+    """The sub command (`claim`, `say-back`, `decide`, `note` or `note-link`) and its arguments from one
+    command line that passed `helper_form`; None when it cannot be read."""
     try:
         words = shlex.split(cmd)
         i = next(n for n, w in enumerate(words[:-2]) if w == "-m" and words[n + 1] == MODULE)
@@ -1056,6 +1391,11 @@ def parse_helper_command(cmd: str):
         elif sub == "say-back":
             p.add_argument("--version", required=True)
             p.add_argument("line")
+        elif sub == "decide":
+            p.add_argument("--chose", required=True)
+            p.add_argument("--why", required=True)
+            p.add_argument("--over", default="")
+            p.add_argument("--left-out", action="store_true")
         else:
             return None
         return sub, p.parse_args(rest)
@@ -1064,13 +1404,13 @@ def parse_helper_command(cmd: str):
 
 
 def helper_command(run: Run) -> bool:
-    """Whether this call is exactly one `claim`, `say-back`, `note` or `note-link` command of a Codex
-    helper (not an inner helper): Codex's sandbox keeps the helper's own shell from the state folder and the socket, so the
+    """Whether this call is exactly one `claim`, `say-back`, `decide`, `note` or `note-link` command of a
+    Codex helper (not an inner helper): Codex's sandbox keeps the helper's own shell from the state folder and the socket, so the
     hook, which runs outside it, does the work."""
     if not run.codex or run.inner or run.data.get("tool_name") != "Bash":
         return False
     cmd = str((run.data.get("tool_input") or {}).get("command") or "")
-    return len(cmd) <= FORM_MAX and bool(CLAIM_FORM.match(cmd) or SAY_BACK_FORM.match(cmd) or NOTE_FORM.match(cmd))
+    return len(cmd) <= FORM_MAX and helper_form(cmd)
 
 
 def pre_tool(reason: str) -> dict:
@@ -1104,7 +1444,7 @@ def perform_note(run: Run, sub: str, ns) -> list[str]:
 
 
 def perform_helper_command(run: Run) -> dict | None:
-    """Do the helper's `claim`, `say-back`, `note` or `note-link` here, and answer allow with the command rewritten to
+    """Do the helper's `claim`, `say-back`, `decide`, `note` or `note-link` here, and answer allow with the command rewritten to
     print what really happened (`updatedInput`; Codex 0.172.0 runs the rewritten command)."""
     parsed = parse_helper_command(str(run.data["tool_input"]["command"]))
     if parsed is None:
@@ -1127,6 +1467,8 @@ def perform_helper_command(run: Run) -> dict | None:
                 raise HooksError(f"{run.copy} is not a copy folder")
             lines = claim_in(run.st, run.copy, name, ns.choice or ns.option, clean_title(ns.title), run.folder, run.session,
                              CODEX_TOOL, ns.option)
+        elif sub == "decide":
+            lines = decide(run.copy, ns.chose, ns.why, ns.over, ns.left_out, run.folder, run.session)
         else:
             lines = say_back(run.copy, ns.version, ns.line, run.folder, run.session)
     except HooksError as e:
@@ -1136,14 +1478,936 @@ def perform_helper_command(run: Run) -> dict | None:
                                    "updatedInput": {"command": command}}}
 
 
+# ---- the team's rights: the action classes the before-a-tool-call hook applies (docs/rights.md) ----
+
+CLASS_ORDER = ("publish", "send", "spend", "delete")
+STARTER_FILE = Path(__file__).resolve().parents[2] / "kinds" / "rights-starter.json"
+SHELL_LOOK = 4000  # the first characters of a command that are looked at
+HEREDOC_LOOK = 200_000  # the longest command whose heredoc bodies are taken out before that
+MATCH_BUDGET = 0.2  # seconds of the hook's own processor time for all the matching of one call (a loaded laptop must not make a match)
+RIGHTS_KEEP = 5.0  # seconds the rights are kept in the session state
+ASKS_KEEP = 60.0  # seconds a look at the copy's kinds and slip is kept
+GH_WAIT = 3.0  # seconds `gh` may take to say whether a repo is private
+VISIBILITY_KEEP = 300.0  # seconds a repo's visibility is kept
+ASK_WHAT_MAX = 100  # characters of `what` in a refusal
+ACTION_PHRASE = {"publish": "publish something", "send": "send something to people",
+                 "spend": "spend money or create an account", "delete": "delete something"}
+WRAPPERS = ("sudo", "env", "command", "time", "nohup", "exec", "nice")
+_WRAPPER_VALUED = {"sudo": ("-u", "-g", "-C", "-h", "-p"), "nice": ("-n",), "env": ("-u",)}
+_XARGS_VALUED = ("-I", "-n", "-L", "-P", "-d", "-E", "-s", "-a")
+_GIT_VALUED = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--super-prefix", "--config-env")
+_ASSIGN = re.compile(r"""\A[A-Za-z_][A-Za-z0-9_]*=(?:'[^']*'|"[^"]*"|\S)*(?:\s+|\Z)""")
+_SECRET_NAME = re.compile(r"""\b([A-Za-z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD)[A-Za-z0-9_]*)=(?:'[^']*'|"[^"]*"|\S*)""", re.I)
+_BEARER = re.compile(r"(\bBearer\s+)\S+", re.I)
+_AUTH = re.compile(r"(\bAuthorization:\s*)(?!\*\*\*)\S+", re.I)
+_URL_PASS = re.compile(r"://[^/\s:@]+:[^/\s@]+@")
+_LONG_RUN = re.compile(r"[A-Za-z0-9_-]{24,}")
+_HEREDOC = re.compile(r"(?<![<\w])<<(-?)[ \t]*(?:'([A-Za-z_]\w*)'|\"([A-Za-z_]\w*)\"|\\?([A-Za-z_]\w*))")
+_TEMP_DIRS = ("/tmp", "/private/tmp", "/var/tmp", "/private/var/folders")
+SUB_OPEN, SUB_CLOSE = "\x00(", "\x00)"  # around the commands of a subshell, a substitution or `bash -c`: a `cd` in them ends there
+PIPED = "\x01"  # before a command that reads the output of the one before it (`find ... | xargs rm`)
+_TOOL_NOUNS = ("chat", "chats", "message", "messages", "channel", "channels", "email", "emails", "mail", "conversations")
+_TOOL_SHAPE = re.compile(r"\A(.*__)\(\?:([A-Za-z_|]+)\)\\w\*\Z")  # `<server part>__(?:verb|verb)\w*`, the starter's tool patterns
+
+
+class MatchTimeout(Exception):
+    pass
+
+
+class Cmd:
+    """One simple command ready to match: the text (wrappers, runners and git's global options taken off),
+    the folder it runs in (None when it cannot be told), and whether `xargs` feeds it more paths."""
+
+    def __init__(self, text: str, cwd, xargs: bool = False, gitdir: str | None = None, source=None):
+        self.text, self.cwd, self.xargs, self.gitdir, self.source = text, cwd, xargs, gitdir, source
+
+
+SHELLS = ("bash", "sh", "zsh", "ksh", "dash")
+_SHELL_VALUED = ("-o", "-O", "+o", "+O", "--rcfile", "--init-file")  # shell options that take a value
+
+
+def _feeds_a_shell(line: str) -> bool:
+    """Whether the line with a heredoc marker sends the body to `bash`, `sh` or `zsh` (the command itself, one
+    it is piped to, or `-s`): the body is then commands. A shell given a script file or `-c` reads no body."""
+    for cmd in raw_commands(line):
+        words = normalise_command(cmd.lstrip(PIPED))[0].split(" ")
+        if words[0] in SHELLS and "-c" not in words:
+            script, i = None, 1
+            while i < len(words):
+                w = words[i]
+                if w in _SHELL_VALUED:
+                    i += 2
+                    continue
+                if w == "--":
+                    i += 1
+                    continue
+                if w.startswith(("-", "+")) or re.match(r"\d*[<>]", w):
+                    i += 1
+                    continue
+                script = w
+                break
+            if script is None or "-s" in words:
+                return True
+    return False
+
+
+def strip_heredocs(text: str) -> str:
+    """The shell text without the bodies of its heredocs (`<<'EOF' ... EOF`): a body is data (a commit
+    message, a script fed to python), never commands, unless it is fed to a shell (`bash <<'EOF'`,
+    `cat <<'EOF' | bash`), when it is kept and read as commands. A heredoc whose end line is not there is left."""
+    lines = text.split("\n")
+    out, i = [], 0
+    while i < len(lines):
+        line = lines[i]
+        out.append(line)
+        i += 1
+        m = _HEREDOC.search(line)
+        if m:
+            word = m.group(2) or m.group(3) or m.group(4)
+            dash = bool(m.group(1))
+            end = next((j for j in range(i, len(lines)) if (lines[j].strip() if dash else lines[j]) == word), None)
+            if end is not None and not _feeds_a_shell(line):
+                i = end  # the end line is kept, the body is not
+    return "\n".join(out)
+
+
+def _closing(text: str, i: int, close: str) -> int:
+    """The index of the `close` that ends what opens just before `i` (quotes inside are skipped);
+    the end of the text when there is none."""
+    depth, n, q = 1, len(text), None
+    while i < n:
+        c = text[i]
+        if q:
+            if c == "\\" and q == '"':
+                i += 1
+            elif c == q:
+                q = None
+        elif c == "\\":
+            i += 1
+        elif c in "'\"":
+            q = c
+        elif close == ")" and c == "(":
+            depth += 1
+        elif c == close:
+            depth -= 1
+            if depth == 0:
+                return i
+        i += 1
+    return n
+
+
+def raw_commands(text: str, depth: int = 0) -> list[str]:
+    """The simple commands of a shell text, in order: split at `;`, `&&`, `||`, `|`, `&` and line breaks
+    outside quotes; the insides of `$( )`, backticks and `( )` and the argument of `bash -c` (two levels)
+    are scanned too. A quote scanner, not a shell."""
+    out: list[str] = []
+    buf: list[str] = []
+    piped = [False]
+
+    def flush():
+        s = "".join(buf).strip()
+        buf.clear()
+        if s:
+            out.append((PIPED if piped[0] else "") + s)
+        piped[0] = False
+
+    def inner(sub):
+        return [SUB_OPEN, *raw_commands(sub, depth), SUB_CLOSE]
+
+    i, n, q = 0, len(text), None
+    while i < n:
+        c = text[i]
+        if q:
+            buf.append(c)
+            if c == "\\" and q == '"' and i + 1 < n:
+                buf.append(text[i + 1])
+                i += 2
+                continue
+            if c == q:
+                q = None
+            elif q == '"' and c == "$" and text[i + 1:i + 2] == "(":
+                end = _closing(text, i + 2, ")")
+                out.extend(inner(text[i + 2:end]))
+            elif q == '"' and c == "`":
+                end = text.find("`", i + 1)
+                end = n if end < 0 else end
+                out.extend(inner(text[i + 1:end]))
+            i += 1
+            continue
+        if c == "\\" and i + 1 < n:
+            buf.append(text[i:i + 2])
+            i += 2
+            continue
+        if c in "'\"":
+            q = c
+            buf.append(c)
+        elif c == "$" and text[i + 1:i + 2] == "(":
+            end = _closing(text, i + 2, ")")
+            out.extend(inner(text[i + 2:end]))
+            buf.append(text[i:end + 1])
+            i = end
+        elif c == "`":
+            end = text.find("`", i + 1)
+            end = n if end < 0 else end
+            out.extend(inner(text[i + 1:end]))
+            buf.append(text[i:end + 1])
+            i = end
+        elif c == "(":
+            end = _closing(text, i + 1, ")")
+            out.extend(inner(text[i + 1:end]))
+            flush()
+            i = end
+        elif c in ";\n|" or (c == "&" and text[i - 1:i] not in ("<", ">") and text[i + 1:i + 2] != ">"):
+            flush()
+            if c in "|&" and text[i + 1:i + 2] == c:
+                i += 1
+            elif c == "|":
+                piped[0] = True
+        else:
+            buf.append(c)
+        i += 1
+    flush()
+    found = []
+    for cmd in out:
+        found.append(cmd)
+        if cmd in (SUB_OPEN, SUB_CLOSE):
+            continue
+        words = normalise_command(cmd.lstrip(PIPED))[0].split(" ")
+        if depth < 2 and words[0] in SHELLS and "-c" in words:
+            try:
+                parts = shlex.split(cmd.lstrip(PIPED))
+                arg = parts[parts.index("-c") + 1]
+            except (ValueError, IndexError):
+                continue
+            found.extend([SUB_OPEN, *raw_commands(arg, depth + 1), SUB_CLOSE])
+    return found
+
+
+def _drop_options(cmd: str, valued=()) -> str:
+    """`cmd` (what follows a wrapper) without the wrapper's own options, and the value some take."""
+    while cmd.startswith("-"):
+        opt, _, rest = cmd.partition(" ")
+        cmd = rest.lstrip()
+        if opt in valued:
+            cmd = cmd.partition(" ")[2].lstrip()
+        if opt == "--":
+            break
+    return cmd
+
+
+def normalise_command(cmd: str):
+    """One simple command with its leading `NAME=value` words dropped, then the wrappers (`sudo`, `env`, `command`,
+    `time`, `nohup`, `exec`, `nice`, `xargs`), the package runners (`npx`, `bunx`, `pnpm dlx`, `yarn dlx`, `uvx`,
+    `uv run`, `python -m`) and git's global options (`--no-pager`, `-C dir`, `-c k=v`, ...), a path to the program
+    (`/usr/bin/git`) read as its name, and single spaces between words. Returns (text, xargs, git's `-C` folder)."""
+    cmd = cmd.strip()
+    xargs, gitdir = False, None
+    for _ in range(12):
+        m = _ASSIGN.match(cmd)
+        if m:
+            cmd = cmd[m.end():]
+            continue
+        word, _, rest = cmd.partition(" ")
+        rest = rest.lstrip()
+        if word.startswith("/") and "/" in word[1:]:
+            cmd = word.rsplit("/", 1)[1] + (" " + rest if rest else "")
+            continue
+        if word in WRAPPERS:
+            cmd = _drop_options(rest, _WRAPPER_VALUED.get(word, ()))
+        elif word == "xargs":
+            xargs, cmd = True, _drop_options(rest, _XARGS_VALUED)
+        elif word in ("npx", "bunx", "uvx"):
+            cmd = _drop_options(rest, ("-p", "--package", "--from", "-c"))
+        elif word in ("pnpm", "yarn", "npm") and rest.split(" ", 1)[0] in ("dlx", "exec"):
+            cmd = _drop_options(rest.partition(" ")[2].lstrip(), ("-p", "--package"))
+        elif word == "uv" and rest.split(" ", 1)[0] == "run":
+            cmd = _drop_options(rest.partition(" ")[2].lstrip(), ("--with", "-p", "--python"))
+        elif re.fullmatch(r"python[0-9.]*", word) and rest.split(" ", 1)[0] == "-m":
+            cmd = rest.partition(" ")[2].lstrip()
+        elif word == "git":
+            words, i = rest.split(" ") if rest else [], 0
+            while i < len(words) and words[i].startswith("-") and words[i] != "--":
+                if words[i] in _GIT_VALUED and i + 1 < len(words):
+                    if words[i] == "-C":
+                        gitdir = words[i + 1]
+                    i += 2
+                else:
+                    i += 1
+            cmd = " ".join(["git", *words[i:]])
+            break
+        else:
+            break
+    cmd = " ".join(cmd.split())
+    if cmd.startswith("gh "):  # `--method=DELETE`, `-XDELETE`, `-X delete` read as `--method DELETE`
+        cmd = re.sub(r"(?i)(?<=\s)(-X|--method)(?:=|\s+)?delete\b", r"\1 DELETE", cmd)
+    return cmd, xargs, gitdir
+
+
+def _resolve(target: str | None, cur):
+    """A folder from a `cd` argument, or None when it cannot be told (`-`, a variable, a missing folder to start from)."""
+    home = os.path.expanduser("~")
+    if target is None:
+        return home
+    if target == "-" or "`" in target or re.search(r"\$(?!HOME\b|\{HOME\})", target):
+        return None
+    target = os.path.expanduser(target.replace("${HOME}", home).replace("$HOME", home))
+    if os.path.isabs(target):
+        return os.path.realpath(target)
+    return os.path.realpath(os.path.join(cur, target)) if cur else None
+
+
+def prepare(raws: list[str], base) -> list[Cmd]:
+    """The commands ready to match, each with the folder it runs in: `cd`, `pushd` and `popd` earlier in the
+    command move it (so `cd ~/Documents && rm -rf notes` is a delete outside the working folder). `gh pr merge
+    --delete-branch` also stands for the branch delete it does."""
+    cur, stack, out, subs, last = base, [], [], [], None
+    for raw in raws:
+        if raw == SUB_OPEN:  # a `cd` inside ends at the close
+            subs.append((cur, list(stack)))
+            continue
+        if raw == SUB_CLOSE:
+            if subs:
+                cur, stack = subs.pop()
+            continue
+        piped = raw.startswith(PIPED)
+        text, xargs, gitdir = normalise_command(raw.lstrip(PIPED))
+        if not text:
+            continue
+        words = text.split(" ")
+        if words[0] in ("cd", "pushd"):
+            args = [w for w in words[1:] if w != "--" and not w.startswith("-")] if len(words) > 1 else []
+            target = _resolve(args[0] if args else None, cur)
+            if words[0] == "pushd":
+                stack.append(cur)
+            cur = target
+            continue
+        if words[0] == "popd":
+            cur = stack.pop() if stack else None
+            continue
+        folder = _resolve(gitdir, cur) if gitdir else cur
+        out.append(Cmd(text, folder, xargs, gitdir, last if piped else None))
+        last = out[-1]
+        if text.startswith("gh pr merge") and re.search(r"\s(?:--delete-branch|-d)\b", text):
+            out.append(Cmd("gh api --method DELETE (the branch gh pr merge deletes)", folder))
+    return out
+
+
+def clean_what(text: str) -> str:
+    """What an Ask holds: the text cleaned, secrets taken out, cut to 200 characters."""
+    text = saidback.clean(text)
+    text = _SECRET_NAME.sub(lambda m: m.group(1) + "=***", text)
+    text = _BEARER.sub(lambda m: m.group(1) + "***", text)
+    text = _AUTH.sub(lambda m: m.group(1) + "***", text)
+    text = _URL_PASS.sub("://***@", text)
+    text = _LONG_RUN.sub(lambda m: "***" if re.search(r"[A-Za-z]", m.group()) and re.search(r"\d", m.group()) else m.group(), text)
+    return saidback.shown(text) or ""
+
+
+def ask_item_id(copy_name: str, agent_id: str, action: str, match: str, what: str, generation: int) -> str:
+    return f"{actions.id_prefix('Ask', copy_name)}{sha16(agent_id, action, match, what, str(generation))}"
+
+
+def kinds_allow_asks(kinds) -> bool:
+    """True when the kinds file has the Ask kind with its fields and its two links."""
+    return ({"action", "match", "what"} <= set(kinds.fields.get("Ask", ()))
+            and ("Agent", "Ask") in kinds.links.get("ASKED", ())
+            and ("Ask", "Work") in kinds.links.get("ABOUT", ()))
+
+
+def slip_allows_asks(slip) -> bool:
+    """True when the helper's slip grants the three lines an Ask needs."""
+    if slip is None:
+        return False
+    adds = any(g.verb == "add" and g.kind == "Ask" and {"action", "match", "what"} <= set(g.fields) for g in slip.grants)
+    links = {(g.from_kind, g.link, g.to_kind) for g in slip.grants if g.verb == "link"}
+    return adds and {("Agent", "ASKED", "Ask"), ("Ask", "ABOUT", "Work")} <= links
+
+
+def asks_allowed(copy_dir) -> bool:
+    """Whether this copy can take an Ask: its kinds in force have Ask and the newest slip of the helper
+    `state.json` names grants the three lines, read from the copy's folder; False when anything cannot be read.
+    A copy that cannot behaves as it did before the action classes: no check, no refusal, nothing said."""
+    try:
+        from .copy import Copy, load_slipbook
+        copy = Copy.open(copy_dir)
+        if not kinds_allow_asks(copy.kinds):
+            return False
+        helper = json.loads(copy.state_path.read_text(encoding="utf-8")).get("helper")
+        book, _ = load_slipbook(copy)
+        return slip_allows_asks(book.current(helper))
+    except Exception:
+        return False
+
+
+def asks_here(run: Run) -> bool:
+    """`asks_allowed` for this copy, kept a minute in the session state."""
+    ag = run.st.agent(run.key)
+    kept = ag.get("asks_ok")
+    if isinstance(kept, list) and time.time() - kept[0] < ASKS_KEEP:
+        return bool(kept[1])
+    ok = asks_allowed(run.copy)
+    ag["asks_ok"] = [time.time(), ok]
+    return ok
+
+
+def starter_rights() -> dict | None:
+    """The starter copy of the rights (`kinds/rights-starter.json`, read from the checkout this runs
+    from), in the shape `up` answers with; None when it cannot be read."""
+    try:
+        data = json.loads(STARTER_FILE.read_text(encoding="utf-8"))
+        return {"source": "starter", "id": None,
+                "lines": {ln["key"]: ln for ln in data["lines"]},
+                "classes": {c["key"]: c for c in data["classes"]}}
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def table(value) -> dict:
+    """`lines` or `classes` of the rights, as the `rights` operation gives them (a table keyed by the key);
+    a list of entries that carry their own `key` is read too."""
+    if isinstance(value, dict):
+        return {k: v for k, v in value.items() if isinstance(v, dict)}
+    if isinstance(value, list):
+        return {e["key"]: e for e in value if isinstance(e, dict) and isinstance(e.get("key"), str)}
+    return {}
+
+
+def pattern_of(entry, is_bash: bool):
+    """(name, test, regex) of a bash pattern or (name, "", regex) of a tool pattern, from the signed
+    record's lists or the starter file's objects; None when it is neither."""
+    try:
+        if isinstance(entry, dict):
+            name, test, regex = entry["name"], entry.get("test", ""), entry["regex"]
+        elif is_bash:
+            name, test, regex = entry
+        else:
+            (name, regex), test = entry, ""
+        if isinstance(name, str) and isinstance(test, str) and isinstance(regex, str):
+            return name, test, regex
+    except (KeyError, TypeError, ValueError):
+        pass
+    return None
+
+
+def ordered_patterns(rights: dict):
+    """(class key, who, kind, name, test, regex) in the order the spec says: the classes in their order,
+    in a class `bash` before `tools`."""
+    classes = table(rights.get("classes"))
+    for key in CLASS_ORDER:
+        c = classes.get(key)
+        if not c or c.get("who") not in ("person", "draft", "ai"):
+            continue
+        for kind, field in (("bash", "bash"), ("tool", "tools")):
+            for entry in c.get(field) or []:
+                p = pattern_of(entry, kind == "bash")
+                if p:
+                    yield key, c["who"], kind, *p
+
+
+def git_out(cwd, *args, wait: float = 3.0) -> str | None:
+    if not cwd:
+        return None
+    try:
+        done = subprocess.run(["git", *args], cwd=str(cwd), capture_output=True, text=True, timeout=wait,
+                              stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return done.stdout.strip() if done.returncode == 0 else None
+
+
+def github_repo(url: str) -> tuple[str, str] | None:
+    m = re.match(r"\A(?:https?://(?:[^/@]+@)?github\.com/|(?:ssh://)?git@github\.com[:/])([^/\s]+)/([^/\s]+?)(?:\.git)?/?\Z", url)
+    return (m.group(1), m.group(2)) if m else None
+
+
+def is_local_url(url: str) -> bool:
+    return url.startswith(("/", "./", "../", "~", "file://"))
+
+
+def repo_is_private(run, owner: str, repo: str) -> bool:
+    """Whether `gh` says the repo is private, within 3 seconds, with no prompts; kept 5 minutes."""
+    key = f"{owner}/{repo}".lower()
+    cache = run.st.data.setdefault("visibility", {})
+    hit = cache.get(key)
+    if isinstance(hit, list) and time.time() - hit[0] < VISIBILITY_KEEP:
+        return bool(hit[1])
+    private = False
+    try:
+        done = subprocess.run(["gh", "api", f"repos/{owner}/{repo}", "--jq", ".private"], capture_output=True, text=True,
+                              timeout=GH_WAIT, stdin=subprocess.DEVNULL, cwd=str(run.cwd),
+                              env={**os.environ, "GH_PROMPT_DISABLED": "1", "NO_COLOR": "1"})
+        private = done.returncode == 0 and done.stdout.strip() == "true"
+    except (OSError, subprocess.SubprocessError):
+        private = False
+    cache[key] = [time.time(), private]
+    return private
+
+
+_PUSH_VALUED = ("-o", "--push-option", "--repo", "--receive-pack", "--exec")
+
+
+def test_remote_public(run, cmd: Cmd) -> bool:
+    """`remote-public`: false when the push goes to a local path or a private GitHub repo."""
+    try:
+        words = shlex.split(cmd.text)
+    except ValueError:
+        return True
+    if cmd.cwd is None:
+        return True
+    try:
+        rest = words[words.index("push") + 1:]
+    except ValueError:
+        return True
+    remote, repo_option, i = None, None, 0
+    while i < len(rest):
+        w = rest[i]
+        if w in _PUSH_VALUED:
+            if w == "--repo" and i + 1 < len(rest):
+                repo_option = rest[i + 1]
+            i += 2
+            continue
+        if w.startswith("--repo="):
+            repo_option = w.split("=", 1)[1]
+        elif not w.startswith("-") and remote is None:
+            remote = w
+        i += 1
+    remote = remote or repo_option
+    if remote is None:
+        up = git_out(cmd.cwd, "rev-parse", "--abbrev-ref", "@{u}")
+        remote = up.split("/", 1)[0] if up else "origin"
+    url = remote if ("://" in remote or is_local_url(remote) or re.match(r"\A[^/\s]+@[^/\s]+:", remote)) \
+        else git_out(cmd.cwd, "remote", "get-url", remote)
+    if not url:
+        return True
+    if is_local_url(url):
+        return False
+    gh = github_repo(url)
+    if gh is None:
+        return True
+    return not repo_is_private(run, *gh)
+
+
+def test_other_repo(run, cmd: Cmd) -> bool:
+    """`other-repo`: true when the command names a repo other than the folder's `origin`."""
+    try:
+        words = shlex.split(cmd.text)
+    except ValueError:
+        return True
+    named = None
+    for i, w in enumerate(words):
+        if w in ("-R", "--repo") and i + 1 < len(words):
+            named = words[i + 1]
+        elif w.startswith("--repo="):
+            named = w.split("=", 1)[1]
+        elif named is None:
+            m = re.match(r"https://github\.com/([^/\s]+)/([^/\s]+?)(?:\.git)?(?:/|\Z)", w)
+            if m:
+                named = f"{m.group(1)}/{m.group(2)}"
+    if named is None:
+        return False
+    named = re.sub(r"\A(?:https?://)?github\.com/", "", named).removesuffix(".git").lower()
+    origin = git_out(cmd.cwd, "remote", "get-url", "origin")
+    gh = github_repo(origin) if origin else None
+    if gh is None:
+        return True
+    return named != f"{gh[0]}/{gh[1]}".lower()
+
+
+def _outside(run, args: list[str], cwd) -> bool:
+    """Whether any of the path arguments is outside the working folder and the temporary folders."""
+    home = os.path.expanduser("~")
+    tmp = os.environ.get("TMPDIR")
+    safe = [os.path.realpath(run.folder), *(os.path.realpath(d) for d in _TEMP_DIRS), *([os.path.realpath(tmp)] if tmp else [])]
+    for a in args:
+        if a.startswith("/dev/") or a == "/dev":
+            continue
+        if "`" in a or re.search(r"\$(?!HOME\b|TMPDIR\b|PWD\b|\{HOME\}|\{TMPDIR\}|\{PWD\})", a):
+            return True
+        here = str(cwd) if cwd else ""
+        a = a.replace("${HOME}", home).replace("$HOME", home).replace("${TMPDIR}", tmp or "").replace("$TMPDIR", tmp or "")
+        a = a.replace("${PWD}", here).replace("$PWD", here)
+        a = os.path.expanduser(a)
+        m = re.search(r"[*?\[]", a)
+        if m:
+            a = a[:m.start()].rsplit("/", 1)[0] or "."
+        if not os.path.isabs(a) and not cwd:
+            return True  # a folder `cd` went to that cannot be told
+        path = os.path.realpath(a if os.path.isabs(a) else os.path.join(cwd, a))
+        if not any(path == d or path.startswith(d.rstrip("/") + "/") for d in safe if d):
+            return True
+    return False
+
+
+def _find_paths(words: list[str]) -> list[str]:
+    """The paths a `find` starts from: after its leading options (`-H`, `-L`, `-P`, `-D x`, `-Olevel`),
+    up to the first word of the expression."""
+    paths, i = [], 1
+    while i < len(words):
+        w = words[i]
+        if w in ("-H", "-L", "-P") or re.fullmatch(r"-O\d?", w):
+            i += 1
+        elif w == "-D":
+            i += 2
+        else:
+            break
+    for w in words[i:]:
+        if w.startswith(("-", "(", "!")):
+            break
+        paths.append(w)
+    return paths
+
+
+def test_outside_folder(run, cmd: Cmd) -> bool:
+    """`outside-folder`: true when a path argument is outside the working folder and the temporary folders
+    (a path under `/dev/` is no file). A command `xargs` feeds paths to is outside unless the command before the
+    pipe is a `find` whose own paths are inside."""
+    try:
+        words = shlex.split(cmd.text)
+    except ValueError:
+        return True
+    if not words:
+        return False
+    if cmd.xargs:
+        src = cmd.source
+        try:
+            src_words = shlex.split(src.text) if src is not None else []
+        except ValueError:
+            src_words = []
+        if not src_words or src_words[0] != "find" or _outside(run, _find_paths(src_words) or ["."], src.cwd):
+            return True
+    args = _find_paths(words) if words[0] == "find" else [w for w in words[1:] if not w.startswith("-")]
+    return _outside(run, args, cmd.cwd)
+
+
+TESTS = {"remote-public": test_remote_public, "other-repo": test_other_repo, "outside-folder": test_outside_folder}
+
+
+def _ordinary_branch_delete(text: str) -> bool:
+    """`git branch -d` (a merged, local branch; also in a cluster such as `-vd`) is ordinary; `-D`, `-f`, `-F` or
+    `--force` is not."""
+    words = text.split(" ")
+    if words[:2] != ["git", "branch"]:
+        return False
+    flags = [w for w in words[2:] if w.startswith("-")]
+    letters = "".join(f[1:] for f in flags if not f.startswith("--"))
+    delete = "d" in letters or "--delete" in flags
+    force = any(c in letters for c in "DfF") or "--force" in flags
+    return delete and not force
+
+
+def _private_visibility(text: str) -> bool:
+    return bool(re.search(r"--visibility[= ]private\b", text))
+
+
+# forms a pattern's regex catches that are ordinary work, by the pattern's name
+ORDINARY = {"git-delete-branch": _ordinary_branch_delete, "gh-visibility": _private_visibility}
+
+
+def _alarm(_signum, _frame):
+    raise MatchTimeout
+
+
+def tool_matches(regex: str, name: str) -> bool:
+    """A tool pattern against an `mcp__` tool name, case-insensitively and with `-` or `_`; the tool's verb is
+    a whole word (`deployment_logs` is no `deploy`), and the server's own name leading the tool's
+    (`mcp__slack__slack_post_message`) is dropped first."""
+    canon = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", name).lower().replace("-", "_")
+    server, _, tool = canon[len("mcp__"):].partition("__")
+    server_words = set(server.split("_"))
+    words = tool.split("_")
+    while len(words) > 1 and words[0] in server_words:
+        words = words[1:]
+    variants = [f"mcp__{server}__{tool}", f"mcp__{server}__{'_'.join(words)}"]
+    if len(words) > 1 and words[0] in _TOOL_NOUNS:  # `chat_post_message`: the verb follows the noun
+        variants.append(f"mcp__{server}__{'_'.join(words[1:])}")
+    shape = _TOOL_SHAPE.match(regex)
+    if shape:
+        head, verbs = shape.groups()
+        verb = re.compile(rf"(?:{verbs})(?:_|\Z)")
+        return any(re.fullmatch(head, f"mcp__{server}__") and verb.match(v.split("__", 2)[2]) for v in variants)
+    return any(re.fullmatch(regex, v) for v in variants)
+
+
+def find_matches(run, rights: dict, subject) -> list[tuple[str, str, str]]:
+    """Every pattern the call matches whose test is true, as (class, who, pattern name), in the spec's order:
+    the classes in their order, in a class `bash` before `tools`. `subject` is ("bash", [Cmd]) or ("tool", the
+    tool name). The matching has 200 milliseconds of the hook's own processor time in all; a pattern still running
+    when it runs out counts as a match."""
+    import signal
+    kind, value = subject
+    deadline = time.process_time() + MATCH_BUDGET
+    can_alarm = hasattr(signal, "setitimer")
+    found = []
+    for key, who, pkind, name, test, regex in ordered_patterns(rights):
+        if pkind != kind or not 1 <= len(regex) <= 300:
+            continue
+        left = deadline - time.process_time()
+        hits = []
+        try:
+            if left <= 0:
+                raise MatchTimeout
+            if can_alarm:
+                old = signal.signal(signal.SIGVTALRM, _alarm)
+                signal.setitimer(signal.ITIMER_VIRTUAL, left)
+            try:
+                if kind == "tool":
+                    hits = [value] if tool_matches(regex, value) else []
+                else:
+                    rx = re.compile(regex)
+                    hits = [c for c in value if rx.match(c.text)]
+            finally:
+                if can_alarm:
+                    signal.setitimer(signal.ITIMER_VIRTUAL, 0)
+                    signal.signal(signal.SIGVTALRM, old)
+        except MatchTimeout:
+            hits = [value] if kind == "tool" else value[:1]
+        except re.error:
+            continue
+        for hit in hits:
+            if kind == "bash" and name in ORDINARY and ORDINARY[name](hit.text):
+                continue
+            if test and test in TESTS and kind == "bash":
+                try:
+                    if not TESTS[test](run, hit):
+                        continue
+                except Exception:
+                    pass  # a test that cannot be run counts as true
+            found.append((key, who, name))
+            break
+    return found
+
+
+def rights_subject(run: Run):
+    """What the rights are applied to in this call: ("bash", [Cmd]) for a shell command that is not one of the
+    helper's own commands, ("tool", name) for an `mcp__` tool, else None."""
+    tool, tin = run.data.get("tool_name"), run.data.get("tool_input") or {}
+    if tool == "Bash":
+        cmd = str(tin.get("command") or "") if isinstance(tin, dict) else ""
+        if not cmd.strip() or (len(cmd) <= FORM_MAX and helper_form(cmd)):
+            return None
+        text = strip_heredocs(cmd[:HEREDOC_LOOK])[:SHELL_LOOK]
+        return "bash", prepare(raw_commands(text), run.cwd)
+    if isinstance(tool, str) and tool.startswith("mcp__"):
+        return "tool", tool
+    return None
+
+
+def subject_what(run: Run, subject) -> str:
+    if subject[0] == "tool":
+        return str(subject[1])
+    return clean_what(str((run.data.get("tool_input") or {}).get("command") or "")[:SHELL_LOOK])
+
+
+def fetch_rights(run: Run) -> tuple[dict | None, list]:
+    """The rights in force and the answers to this helper's asks, from the running gatekeeper (kept 5
+    seconds); the starter copy and no answers when `up` is down or too old to know the operation. A gatekeeper
+    that is sent the request and does not answer in time is treated as down for the rest of this call: the rights
+    kept in the session state (else the starter copy) are used, and an Ask is noted, not sent."""
+    ag = run.st.agent(run.key)
+    kept = ag.get("rights")
+    if isinstance(kept, dict) and time.time() - kept.get("at", 0) < RIGHTS_KEEP and isinstance(kept.get("rights"), dict):
+        return kept["rights"], kept.get("answers") or []
+    try:
+        answer = run.gate.call({"op": "rights", "agent": run.agent_id})
+    except Abandon:
+        run.gate.down = True
+        if isinstance(kept, dict) and isinstance(kept.get("rights"), dict):
+            return kept["rights"], kept.get("answers") or []
+        return starter_rights(), []
+    if answer is not None and answer.get("ok") and isinstance(answer.get("rights"), dict):
+        rights = answer["rights"]
+        answers = [a for a in answer.get("answers") or [] if isinstance(a, dict) and isinstance(a.get("ask"), str)]
+        ag["rights"] = {"at": time.time(), "rights": rights, "answers": answers}
+        return rights, answers
+    return starter_rights(), []
+
+
+def current_answer(answers: list, ask_id: str) -> dict | None:
+    mine = [a for a in answers if a.get("ask") == ask_id and a.get("answer") in ("once", "always", "no")]
+    return max(mine, key=lambda a: str(a.get("at") or "")) if mine else None
+
+
+def answer_key(a: dict) -> str:
+    return sha16(str(a.get("ask")), str(a.get("answer")), str(a.get("at")), str(a.get("words")))
+
+
+def quoted_words(a: dict) -> str:
+    words = saidback.clean(a.get("words") or "")
+    return f' "{words}".' if words else ""
+
+
+def write_ask(run: Run, ask_id: str, action: str, name: str, what: str) -> tuple[bool, str]:
+    """Write the Ask and its links through the running gatekeeper (noted when it is down). (True, "")
+    when it is in the graph or noted; (False, one plain reason) otherwise."""
+    with contextlib.suppress(Abandon):
+        run.register()
+    steps = [{"action": "add_item", "kind": "Ask", "item_id": ask_id, "fields": {"action": action, "match": name, "what": what}},
+             {"action": "add_link", "link": "ASKED", "from_id": run.agent_id, "to_id": ask_id}]
+    work = run.st.data.get("work")
+    if work:
+        steps.append({"action": "add_link", "link": "ABOUT", "from_id": ask_id, "to_id": work["id"]})
+    try:
+        for n, request in enumerate(steps):
+            outcome = run.gate.submit(request, note=False)
+            if outcome is None:  # down: all the steps are noted, in order, and taken in at the next start
+                for later in steps[n:]:
+                    client.note(run.copy, {"op": "submit", "request": later})
+                    run.gate.noted += 1
+                return True, ""
+            if n == 0 and not (settled(outcome) or "taken" in str(outcome.get("reason"))):
+                return False, plain(outcome.get("reason") or outcome.get("headline") or "the gatekeeper did not take it", 120)
+            if n and not settled(outcome):
+                return False, plain(outcome.get("reason") or outcome.get("headline") or "the gatekeeper did not take it", 120)
+    except Abandon:
+        return False, "the gatekeeper did not answer in time"
+    return True, ""
+
+
+def ask_outcome(run: Run, ag: dict, answers: list, action: str, name: str, what: str, spent: list) -> dict | None:
+    """The spec's order of checks for one match a person keeps: None when the call passes it, else the refusal.
+    The person's own `no` on this helper's ask for this very command comes first (the most specific answer
+    wins over a team `always`). A `once` that lets the call pass is put in `spent`, to be marked used only when
+    the whole call goes ahead."""
+    asks = ag.setdefault("asks", {})
+    phrase = ACTION_PHRASE[action]
+    short = what[:ASK_WHAT_MAX]
+    key = sha16(run.agent_id, action, name, what)
+    chain = ag.setdefault("chains", {}).setdefault(key, [])  # this helper's asks for K, generation 0, 1, ...
+    own = current_answer(answers, chain[-1]) if chain and chain[-1] in asks else None
+    if own is not None and own["answer"] == "no":
+        return pre_tool(f"A person answered No to: {short}.{quoted_words(own)} Do not run it. Carry on with other work, or say what else you need.")
+    for a in answers:  # an `always` is the team's: that class and pattern pass for any helper and any command
+        if a.get("answer") == "always" and current_answer(answers, a["ask"]) is a:
+            known = asks.get(a["ask"]) or {}
+            if (a.get("action") or known.get("action"), a.get("match") or known.get("match")) == (action, name):
+                return None
+    if chain and chain[-1] in asks:
+        if own is None:
+            return pre_tool(f"Still waiting for a person to answer the ask about: {short}. Carry on with other work.")
+        if own["answer"] == "always":
+            return None
+        used = ag.setdefault("used", [])  # once
+        if answer_key(own) not in used:
+            spent.append(answer_key(own))
+            return None
+    generation = len(chain)  # a try that could not be written is not in the chain, so its id is tried again
+    ask_id = ask_item_id(run.copy_name, run.agent_id, action, name, what, generation)
+    ok, reason = write_ask(run, ask_id, action, name, what)
+    if ok:
+        if ask_id not in chain:
+            chain.append(ask_id)
+        asks[ask_id] = {"action": action, "match": name, "what": what, "noted": run.gate.down}
+        return pre_tool(f"This would {phrase}: {short}. The team's rights keep that for a person, so an ask was added to the "
+                        "team's queue (Allow once, Always for this team, or No). Carry on with other work; you will hear the "
+                        "answer at your next step. Do not run it again until then.")
+    told = ag.setdefault("no_ask_told", [])
+    if key in told:
+        return pre_tool(f"This would {phrase}: {short}. The team's rights keep that for a person. Do not run it. Carry on with other work.")
+    told.append(key)
+    return pre_tool(f"This would {phrase}: {short}. The team's rights keep that for a person, but no ask could be added to the "
+                    f"queue ({reason}). Do not run it. Carry on with other work.")
+
+
+def check_rights(run: Run, subject) -> dict | None:
+    """The before-a-tool-call check of the action classes, in every mode. Every match is gathered in the spec's
+    order; an `ai` class goes on, an answer that lets a match pass goes on to the next, and the first match that
+    still needs a person refuses the call (an Ask is written). Only when the whole call goes ahead are the
+    `ai` classes' Decided lines logged and the `once` answers it used marked used. A copy that cannot take an Ask
+    is not checked at all."""
+    if subject[0] == "bash" and not subject[1]:
+        return None
+    if not asks_here(run):
+        return None
+    rights, answers = fetch_rights(run)
+    if rights is None:
+        return None
+    found = find_matches(run, rights, subject)
+    if not found:
+        return None
+    what = subject_what(run, subject)
+    ag = run.st.agent(run.key)
+    spent, went_ahead = [], []
+    for action, who, name in found:
+        if who == "ai":
+            went_ahead.append(action)
+            continue
+        denial = ask_outcome(run, ag, answers, action, name, what, spent)
+        if denial is not None:
+            return denial
+    ag.setdefault("used", []).extend(spent)
+    for action in went_ahead:
+        decided_line(run, action, what)
+    return None
+
+
+def decided_line(run: Run, action: str, what: str) -> None:
+    """The team's rights let the AI decide this action: the call goes through and one Decided line says so, under
+    the Agent that ran the call (an inner helper's own)."""
+    try:
+        with contextlib.suppress(Abandon):
+            run.register()
+        decide(run.copy, f"went ahead with a {action} action: {what}"[:120], f"the team's rights let the AI decide {action}"[:120],
+               "asking a person", False, run.folder, run.session, run.inner)
+    except (HooksError, Abandon):
+        pass
+
+
+def rights_news(run: Run, look: bool) -> list[str]:
+    """What the helper is told at a moment that speaks to it, in every mode: the answers to its asks it has not
+    heard, and (at a session start or a prompt) that the team's rights changed since it last looked. Nothing in a
+    copy that cannot take an Ask."""
+    if not asks_here(run):
+        return []
+    lines = answer_lines(run)
+    if look:
+        rights, _ = fetch_rights(run)
+        if rights:
+            ag = run.st.agent(run.key)
+            now_who = {f"{kind}:{k}": e["who"] for kind, field in (("line", "lines"), ("class", "classes"))
+                       for k, e in table(rights.get(field)).items() if e.get("who")}
+            before = ag.get("rights_who")
+            ag["rights_who"] = now_who
+            if isinstance(before, dict):
+                changed = [f"{k.split(':', 1)[1]}: {before[k]} to {now_who[k]}" for k in now_who if k in before and before[k] != now_who[k]]
+                if changed:
+                    lines.append("The team's rights changed: " + "; ".join(changed))
+    return lines
+
+
+def answer_lines(run: Run) -> list[str]:
+    """One line for each answer to this helper's asks that it has not been told, once."""
+    ag = run.st.agent(run.key)
+    asks = ag.get("asks")
+    if not asks:
+        return []
+    _, answers = fetch_rights(run)
+    told = ag.setdefault("told_answers", [])
+    lines = []
+    for ask_id, info in asks.items():
+        a = current_answer(answers, ask_id)
+        if a is None or answer_key(a) in told:
+            continue
+        told.append(answer_key(a))
+        what = f"({plain(info.get('what'), ASK_WHAT_MAX)})"
+        if a["answer"] == "once":
+            lines.append(f"A person answered your ask {what}: allow once. Run it again and it will pass, once.")
+        elif a["answer"] == "always":
+            lines.append(f"A person answered your ask {what}: always for this team. This kind of action "
+                         f"({info.get('action')}, {info.get('match')}) now passes for every helper.")
+        else:
+            lines.append(f"A person answered your ask {what}: no.{quoted_words(a)} Do not run it.")
+    return lines
+
+
 def handle(run: Run) -> dict | None:
     """The hook's JSON answer, or None to say nothing."""
     ev = run.event
     if ev == "PreToolUse":
         if run.codex:
             run.note_shell_start()
-        does = helper_command(run)  # Codex: a claim or say-back is done here, in every mode
-        if run.mode != "stop" and not does:
+        does = helper_command(run)  # Codex: a claim, say-back or decide is done here, in every mode
+        subject = None if does else rights_subject(run)  # the action classes apply in every mode
+        if run.mode != "stop" and not does and subject is None:
             return None
         reason = None
         if run.mode == "stop":
@@ -1158,12 +2422,20 @@ def handle(run: Run) -> dict | None:
                         run.record_heard(carried)
         if reason is None:
             if not does:
+                if subject is None:
+                    return None
+                with contextlib.suppress(Abandon):
+                    return check_rights(run, subject)
                 return None
             with contextlib.suppress(Abandon):
                 return perform_helper_command(run)
             return None
         return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                                        "permissionDecisionReason": reason}}
+    if ev == "SessionEnd":  # nothing but the end record, and never any output
+        with contextlib.suppress(Abandon):
+            run.end_session()
+        return None
     if ev not in ("SessionStart", "UserPromptSubmit", "PostToolUse") and not (ev == "Stop" and run.codex):
         return None
     with contextlib.suppress(Abandon):
@@ -1174,6 +2446,12 @@ def handle(run: Run) -> dict | None:
         with contextlib.suppress(Abandon):
             run.record_files()
     text = run.hear(intro=(ev == "SessionStart"))
+    with contextlib.suppress(Abandon):
+        news = rights_news(run, ev in ("SessionStart", "UserPromptSubmit"))
+        if news:
+            text = "\n\n".join(filter(None, [text, *news]))
+    with contextlib.suppress(Abandon):
+        run.register_session(run.st.agent(run.key))
     if ev == "Stop":  # Codex: what is not heard yet goes back to the helper as the reason to go on
         return {"decision": "block", "reason": text} if text else None
     if ev == "SessionStart" and not run.codex:
@@ -1378,6 +2656,92 @@ def say_back(copy_dir, version: str, line: str, folder=None, session: str | None
     return [f'Recorded for {version}: "{text}" (3 of 3 steps accepted)']
 
 
+# ---- logging a choice ----------------------------------------------------------------------
+
+def session_work(base, session: str) -> str | None:
+    """The id of the session's current Work (its latest claim), read from the session's state file;
+    None when it has taken no task."""
+    try:
+        data = json.loads((Path(base) / (CODEX_STATE_DIR if program_of(base, session) == CODEX_TOOL else STATE_DIR)
+                           / f"{sha16(session)}.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    work = data.get("work") if isinstance(data, dict) else None
+    return work["id"] if isinstance(work, dict) and isinstance(work.get("id"), str) and work["id"] else None
+
+
+def decide(copy_dir, chose: str, why: str, over: str = "", left_out: bool = False, folder=None,
+           session: str | None = None, inner: str = "") -> list[str]:
+    """Record this session's Agent's own account of one choice: a Decided item, the DECIDED link from the
+    Agent and, when the session has a task, the ABOUT link to its Work. Returns the plain lines to print;
+    raises HooksError when nothing was recorded. Nothing is noted when the gatekeeper is down."""
+    try:
+        chose, why, over = decided.clean_texts(chose, why, over)
+    except decided.DecidedError as e:
+        raise HooksError(str(e)) from None
+    base, session = find_session(folder, session, "the choice", strict=True)
+    copy = Path(copy_dir)
+    name = client.copy_name(copy)
+    if name is None:
+        raise HooksError(f"{copy} is not a copy folder")
+    agent = agent_item_id(name, session, inner)
+    kind = decided.LEFT_OUT if left_out else decided.CHOICE
+    did = decided_item_id(name, agent, kind, chose, why, over)
+    work = session_work(base, session)
+    gate = Gate(copy)
+    down = "The gatekeeper is not running, so the choice was not recorded."
+    try:
+        answer = gate.call({"op": "may_decide", "agent": agent})
+        if gate.down:
+            raise HooksError(down)
+        if answer is not None and not answer.get("ok") and UNKNOWN_OP in str(answer.get("error")):
+            restart_note()
+            allowed = decide_allowed(copy)
+        elif answer is None or not answer.get("ok"):
+            raise HooksError(f"the gatekeeper could not say whether a choice may be recorded: {(answer or {}).get('error')}")
+        else:
+            allowed = bool(answer.get("decided"))
+            if allowed and answer.get("agent_exists") is False:
+                raise HooksError(f"This helper is not in the team's record yet (no hook has run for session "
+                                 f"{plain(session, 60)} here), so no choice was recorded.")
+        if not allowed:
+            raise HooksError("This copy cannot record a choice yet (its kinds or this laptop's helper slip lack the "
+                             "Decided lines), so no choice was recorded.")
+        steps = [lambda: gate.submit({"action": "add_item", "kind": "Decided", "item_id": did,
+                                      "fields": {"chose": chose, "why": why, "over": over, "type": kind}}, note=False),
+                 lambda: gate.submit({"action": "add_link", "link": "DECIDED", "from_id": agent, "to_id": did}, note=False)]
+        names = ["DECIDED"]
+        if work:
+            steps.append(lambda: gate.submit({"action": "add_link", "link": "ABOUT", "from_id": did, "to_id": work}, note=False))
+            names.append("ABOUT")
+        item_there, made = False, []  # the item was there already; the links this run made
+        for n, step in enumerate(steps):
+            outcome = step()
+            if outcome is None:
+                raise HooksError(down if n == 0 else
+                                 "the gatekeeper stopped answering part way, so the choice may be only partly recorded; nothing was noted. "
+                                 "Run the command again to finish it")
+            if outcome.get("outcome") == "accepted":
+                if n:
+                    made.append(names[n - 1])
+            elif n == 0 and "taken" in str(outcome.get("reason")):
+                item_there = True  # an earlier run made the item; the links are made below if missing
+            elif not (n and settled(outcome)):  # a link that is already there counts as done
+                raise HooksError(f"the gatekeeper did not take the choice: {outcome.get('headline')}: {outcome.get('reason')}")
+        if item_there and not made:
+            return ["This choice is already recorded for this helper; it stays as it was (nothing new was recorded)."]
+        if item_there and made == ["ABOUT"]:  # the same line again under a later task: the normal case
+            return ["This choice is already recorded for this helper; it is now also linked to its current task."]
+        if item_there:
+            return [f"Finished the choice that was only partly recorded: the {' and '.join(made)} link was missing "
+                    "and is made now; the choice already there stays as it was"]
+    except Abandon:
+        raise HooksError("the gatekeeper was asked but did not answer in time; the choice may or may not be "
+                         "recorded, and nothing was noted. Check again before asking twice") from None
+    said = f'"{chose}" because "{why}"' + (f', over "{over}"' if over else "")
+    return [f"Recorded {'what was left out' if left_out else 'the choice'}: {said} ({len(steps)} of {len(steps)} steps accepted)"]
+
+
 # ---- the hook entries in each working folder's settings file -------------------------------
 
 def worktrees(folder) -> list[Path]:
@@ -1440,9 +2804,15 @@ def is_ours(handler) -> bool:
     return isinstance(handler, dict) and RUN_MARK in str(handler.get("command", ""))
 
 
-def strip_ours(hooks: dict, copy_dir: str | None = None) -> int:
+def is_shared_ours(handler) -> bool:
+    return isinstance(handler, dict) and SHARED_MARK in str(handler.get("command", ""))
+
+
+def strip_ours(hooks: dict, copy_dir: str | None = None, ours=None) -> int:
     """Remove this program's handlers from a `hooks` object, leaving every other handler, group
-    and event as it was. Returns how many handlers went."""
+    and event as it was. Returns how many handlers went. `ours` says which handlers are ours
+    (`is_ours`, the local entries, unless the shared ones are meant: `is_shared_ours`)."""
+    ours = ours or is_ours
     removed = 0
     for event in list(hooks):
         groups = hooks[event]
@@ -1453,7 +2823,7 @@ def strip_ours(hooks: dict, copy_dir: str | None = None) -> int:
             handlers = group.get("hooks") if isinstance(group, dict) else None
             if not isinstance(handlers, list):
                 continue
-            keep = [h for h in handlers if not (is_ours(h) and (copy_dir is None or f"--copy {shlex.quote(copy_dir)} " in h["command"]))]
+            keep = [h for h in handlers if not (ours(h) and (copy_dir is None or f"--copy {shlex.quote(copy_dir)} " in h["command"]))]
             if len(keep) != len(handlers):
                 removed += len(handlers) - len(keep)
                 changed = True
@@ -1477,15 +2847,20 @@ def install_one(folder: Path, copy_dir, person: str, mode: str) -> str:
     strip_ours(hooks)
     command = hook_command(copy_dir, mode, person)
     for event in EVENTS:
-        if event == "PreToolUse" and mode != "stop":
-            continue
-        group = {"matcher": "*", "hooks": [{"type": "command", "command": command, "timeout": HOOK_TIMEOUT}]}
-        if event in ("SessionStart", "UserPromptSubmit"):
+        # PreToolUse in every mode (the action classes); outside stop it is asked only for shell and `mcp__` tools
+        matcher = "Bash|mcp__.*" if event == "PreToolUse" and mode != "stop" else "*"
+        group = {"matcher": matcher, "hooks": [{"type": "command", "command": command, "timeout": event_timeout(event)}]}
+        if event in ("SessionStart", "UserPromptSubmit", "SessionEnd"):
             group = {"hooks": group["hooks"]}
         hooks.setdefault(event, []).append(group)
     write_settings(path, data, text)
     add_excludes(folder, EXCLUDES)
     return f"{folder}: hooks installed ({mode} mode)"
+
+
+def event_timeout(event: str) -> int:
+    """The limit installed for a moment: a session's end is cut short by both programs."""
+    return END_TIMEOUT if event == "SessionEnd" else HOOK_TIMEOUT
 
 
 def add_excludes(folder: Path, lines) -> None:
@@ -1524,7 +2899,7 @@ def install_codex_one(folder: Path, copy_dir, person: str, mode: str) -> list[st
     command = hook_command(copy_dir, mode, person, CODEX_TOOL)
     for event in CODEX_EVENTS:  # PreToolUse in every mode: it runs the helper's claim and say-back
         hooks.setdefault(event, []).append(
-            {"hooks": [{"type": "command", "command": command, "timeout": HOOK_TIMEOUT}]})
+            {"hooks": [{"type": "command", "command": command, "timeout": event_timeout(event)}]})
     write_settings(path, data, text)
     add_excludes(folder, CODEX_EXCLUDES)
     lines = [f"{folder}: Codex hooks installed ({mode} mode)"]
@@ -1586,6 +2961,364 @@ def status_of(folder: Path) -> dict:
     return row
 
 
+# ---- the shared hook files and the kit file (`install --shared`) ----------------------------
+
+def git_out(folder, *args) -> str | None:
+    try:
+        out = subprocess.run(["git", "-C", str(folder), *args], capture_output=True, text=True, check=True)
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    return out.stdout.strip() or None
+
+
+def common_dir(folder) -> Path | None:
+    """The clone's git common folder: shared by every working folder of the clone, made later ones
+    included, and never committed."""
+    out = git_out(folder, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    return Path(out).resolve() if out else None
+
+
+def kit_quote(value: str) -> str:
+    return "'" + value.replace("'", "'\\''") + "'"
+
+
+def kit_text(copy_dir, mode: str, person: str) -> str:
+    """This laptop's kit for this clone, as the lines the launcher reads: RELATE_NAME='value'."""
+    src = Path(__file__).resolve().parents[1]
+    program = ""
+    with contextlib.suppress(Exception):
+        from .pagedata import relate_program
+        program = str(relate_program())
+    values = {"RELATE_PY": sys.executable, "RELATE_SRC": str(src), "RELATE_PROGRAM": program,
+              "RELATE_COPY": str(copy_dir), "RELATE_MODE": mode, "RELATE_PERSON": person}
+    for name, value in values.items():
+        if re.search(r"[\x00-\x1f\x7f]", value):
+            raise HooksError(f"{name} holds a control character or a line break; the kit file cannot hold it")
+    return ("# This laptop's Relate kit for this clone, written by `python -m gatekeeper.hooks install --shared`.\n"
+            "# It stays inside the git folder and is never committed; .relate-hook reads it.\n"
+            + "".join(f"{name}={kit_quote(value)}\n" for name, value in values.items()))
+
+
+def read_kit(folder) -> dict | None:
+    """The values in this clone's kit file, or None when it has none (or it cannot be read)."""
+    common = common_dir(folder)
+    if common is None or not (common / KIT_NAME).is_file():
+        return None
+    out = {}
+    try:
+        for line in (common / KIT_NAME).read_text(encoding="utf-8").splitlines():
+            if line.startswith("RELATE_") and "=" in line:
+                name, raw = line.split("=", 1)
+                out[name] = shlex.split(raw)[0] if raw != "''" else ""
+    except (OSError, ValueError, IndexError):
+        return {}
+    return out
+
+
+def shared_groups(codex: bool) -> list[tuple[str, dict]]:
+    """Our entries for the shared file: one command each, the same bytes on every laptop and in
+    every mode (Claude Code's PreToolUse is always there; the launcher starts Python for it only for a shell or `mcp__` tool outside `stop`)."""
+    out = []
+    for event in (CODEX_EVENTS if codex else EVENTS):
+        command = SHARED_CODEX_COMMAND if codex else (SHARED_CLAUDE_PRE_COMMAND if event == "PreToolUse" else SHARED_CLAUDE_COMMAND)
+        handler = {"type": "command", "command": command, "timeout": event_timeout(event)}
+        group = {"matcher": "*", "hooks": [dict(handler)]}
+        if codex or event in ("SessionStart", "UserPromptSubmit", "SessionEnd"):
+            group = {"hooks": [dict(handler)]}
+        out.append((event, group))
+    return out
+
+
+def merge_shared(path: Path, data: dict, text: str | None, codex: bool) -> bool:
+    """Our shared entries merged into the file as the local ones are (others kept, ours replaced,
+    its own indentation); a Codex file also loses our local entries, which are in the same file.
+    Writes only when the file's bytes change; True when it did."""
+    hooks = data.setdefault("hooks", {})
+    strip_ours(hooks, ours=is_shared_ours)
+    if codex:
+        strip_ours(hooks)
+    for event, group in shared_groups(codex):
+        hooks.setdefault(event, []).append(group)
+    indent, newline = detect_format(text)
+    if text is not None and json.dumps(data, indent=indent) + ("\n" if newline else "") == text:
+        return False
+    write_settings(path, data, text)
+    return True
+
+
+def remove_excludes(folder: Path, lines) -> None:
+    ex = exclude_file(folder)
+    if ex is not None and ex.exists():
+        have = ex.read_text(encoding="utf-8").splitlines()
+        keep = [line for line in have if line not in lines]
+        if keep != have:
+            ex.write_text("".join(line + "\n" for line in keep), encoding="utf-8")
+
+
+def remove_local_codex(folder: Path) -> str | None:
+    """Our local entries out of `FOLDER/.codex/hooks.json`; the file goes when nothing else is left in it
+    and git does not track it. None when it held none of ours (or cannot be read)."""
+    path = folder / CODEX_SETTINGS
+    if not path.exists():
+        return None
+    try:
+        data, text = read_settings(path)
+    except HooksError:
+        return None
+    hooks = data.get("hooks", {})
+    removed = strip_ours(hooks)
+    if not removed:
+        return None
+    marker = folder / CODEX_STATE_DIR / "install.json"
+    had = True
+    with contextlib.suppress(OSError, ValueError):
+        had = bool(json.loads(marker.read_text(encoding="utf-8"))["had_hooks_entry"])
+    if not hooks and not had:
+        del data["hooks"]
+    marker.unlink(missing_ok=True)
+    if data in ({}, {"hooks": {}}) and not tracked(folder, CODEX_SETTINGS):
+        path.unlink()  # nothing of anyone's is left in it, and an untracked copy would block a merge
+        return f"{folder}: removed {removed} local Codex entries and deleted {CODEX_SETTINGS} (nothing else was in it)"
+    write_settings(path, data, text)
+    return f"{folder}: removed {removed} local Codex entries"
+
+
+def ignored(folder: Path, rel: Path) -> bool:
+    try:
+        return subprocess.run(["git", "-C", str(folder), "check-ignore", "-q", str(rel)],
+                              capture_output=True).returncode == 0
+    except OSError:
+        return False
+
+
+def install_shared(folder, copy_dir, person: str, mode: str, codex: bool) -> list[str]:
+    """`install --shared`: the launcher and the shared settings files in FOLDER (the person commits
+    them), this clone's kit file in the git common folder, and our local entries out of every
+    existing working folder, so no moment runs twice."""
+    folder, copy_dir = Path(folder).resolve(), Path(copy_dir).resolve()
+    top = git_out(folder, "rev-parse", "--show-toplevel")
+    common = common_dir(folder)
+    if top is None or common is None:
+        raise HooksError(f"{folder} is not in a git repo; the shared hook files need one")
+    if Path(top).resolve() != folder:
+        raise HooksError(f"{folder} is not the top of a working folder (that is {top}); run it there")
+    kit = kit_text(copy_dir, mode, person)
+    claude_data, claude_text = read_settings(folder / SHARED_SETTINGS)  # refuse before changing anything
+    codex_data, codex_text = read_settings(folder / CODEX_SETTINGS) if codex else ({}, None)
+    out = []
+    launcher = folder / LAUNCHER_PATH
+    launcher.parent.mkdir(parents=True, exist_ok=True)
+    if not launcher.exists() or launcher.read_bytes() != LAUNCHER.encode("utf-8"):
+        launcher.write_bytes(LAUNCHER.encode("utf-8"))
+        out.append(f"{folder}: wrote {LAUNCHER_PATH}")
+    launcher.chmod(0o755)
+    if merge_shared(folder / SHARED_SETTINGS, claude_data, claude_text, False):
+        out.append(f"{folder}: merged our entries into {SHARED_SETTINGS}")
+    if codex and merge_shared(folder / CODEX_SETTINGS, codex_data, codex_text, True):
+        out.append(f"{folder}: merged our entries into {CODEX_SETTINGS}")
+    if codex:
+        (folder / CODEX_STATE_DIR / "install.json").unlink(missing_ok=True)
+    kit_file = common / KIT_NAME
+    changed = not kit_file.exists() or kit_file.read_text(encoding="utf-8") != kit
+    fd, tmp = tempfile.mkstemp(dir=common, prefix=".tmp-")
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(kit)
+    os.replace(tmp, kit_file)
+    out.append(f"{folder}: {'wrote' if changed else 'kept'} this clone's kit file {kit_file} ({mode} mode)")
+    add_excludes(folder, (str(Path("/") / STATE_DIR) + "/",) + ((str(Path("/") / CODEX_STATE_DIR) + "/",) if codex else ()))
+    if codex:
+        remove_excludes(folder, ("/.codex/hooks.json",))
+    for f in worktrees(folder):
+        # our local Claude Code entries go only where the shared file is there to take over: a working
+        # folder on an older commit keeps them (they never block a merge, and they win over the launcher)
+        try:
+            if (f / SETTINGS).exists() and (f == folder or shared_present(f, SHARED_SETTINGS)):
+                line = uninstall_one(f)
+                if "no hook entries" not in line:
+                    out.append(line)
+        except HooksError as e:
+            out.append(f"{f}: left {SETTINGS} as it was ({e})")
+        if codex and f != folder:
+            line = remove_local_codex(f)
+            if line:
+                out.append(line)
+            if (f / CODEX_SETTINGS).exists() and not tracked(f, CODEX_SETTINGS):
+                out.append(f"warning: {f}/{CODEX_SETTINGS} stays here, untracked, with entries that are not ours; "
+                           "a merge of the committed file will be refused there until they move their entries")
+    files = [str(LAUNCHER_PATH), str(SHARED_SETTINGS)] + ([str(CODEX_SETTINGS)] if codex else [])
+    for rel in files:
+        if ignored(folder, Path(rel)):
+            out.append(f"warning: git ignores {rel} here, so it cannot be committed; take it out of the ignore list")
+    out.append(f"commit these {len(files)} files: {', '.join(files)}")
+    out.append("Every working folder made from a commit that has them gets the hooks with nothing else done; "
+               "a working folder on an older commit gets them when it merges that commit. A teammate without "
+               "this kit is not affected: the launcher does nothing where no kit file is.")
+    out.append(f"installed shared hooks for {mode} mode; a mode change rewrites only this clone's kit file, "
+               "never the shared files")
+    if codex:
+        out.append("Codex runs these hooks only after a person approves them: open Codex in this folder, trust "
+                   "the folder when asked, then type /hooks and trust each Relate hook. The command line is the "
+                   "same in every mode, so a mode change needs no new approval.")
+    return out
+
+
+def refuse_below_top(folder) -> None:
+    """A shared install is undone at the top of its working folder: from a subfolder the kit file
+    would go and the committed entries stay, so say so and change nothing."""
+    top = git_out(folder, "rev-parse", "--show-toplevel")
+    common = common_dir(folder)
+    if top is None or Path(top).resolve() == Path(folder).resolve():
+        return
+    if (common is not None and (common / KIT_NAME).exists()) or (Path(top) / LAUNCHER_PATH).exists():
+        raise HooksError(f"{Path(folder).resolve()} is not the top of a working folder (that is {top}); "
+                         "undo the shared hooks there")
+
+
+def uninstall_shared(folder) -> list[str]:
+    """Our entries out of FOLDER's shared files (a file left with nothing in it goes), `.relate-hook`
+    when its bytes are what install wrote, and this clone's kit file."""
+    folder = Path(folder).resolve()
+    out = []
+    for rel in (SHARED_SETTINGS, CODEX_SETTINGS):
+        path = folder / rel
+        if not path.exists():
+            continue
+        try:
+            data, text = read_settings(path)
+        except HooksError as e:  # a file that cannot be read is not known to hold ours: leave it
+            out.append(f"{folder}: left {rel} as it was ({e})")
+            continue
+        hooks = data.get("hooks", {})
+        removed = strip_ours(hooks, ours=is_shared_ours)
+        if not removed:
+            continue
+        if not hooks:
+            del data["hooks"]
+        if data:
+            write_settings(path, data, text)
+            out.append(f"{folder}: removed {removed} shared entries from {rel}")
+        else:
+            path.unlink()
+            out.append(f"{folder}: removed {removed} shared entries and deleted {rel} (nothing else was in it)")
+    launcher = folder / LAUNCHER_PATH
+    if launcher.exists():
+        if launcher.read_bytes() == LAUNCHER.encode("utf-8"):
+            launcher.unlink()
+            out.append(f"{folder}: deleted {LAUNCHER_PATH}")
+        else:
+            out.append(f"{folder}: left {LAUNCHER_PATH} (its text is not what install wrote)")
+    common = common_dir(folder)
+    if common is not None and (common / KIT_NAME).exists():
+        (common / KIT_NAME).unlink()
+        out.append(f"{folder}: removed this clone's kit file {common / KIT_NAME}")
+    if out and any("deleted" in line or "removed" in line for line in out):
+        out.append("commit the removal: " + ", ".join(str(r) for r in (LAUNCHER_PATH, SHARED_SETTINGS, CODEX_SETTINGS)))
+    return out
+
+
+def local_entries_work(folder, program: str, event: str | None = None) -> bool:
+    """Whether the folder's own local entries for this program would run this moment (`event`; any moment
+    when none is given): one of ours under that event whose python and `src` folder are there. The launcher
+    steps aside only then, so a broken local entry (a removed checkout), or an older local install that has no
+    entry for this moment (no before-a-tool-call entry in `record` or `tell`), never leaves the moment with
+    nobody running it."""
+    try:
+        data, _ = read_settings(Path(folder) / (CODEX_SETTINGS if program == CODEX_TOOL else SETTINGS))
+    except (HooksError, OSError):
+        return False
+    for name, groups in data.get("hooks", {}).items():
+        if event is not None and name != event:
+            continue
+        for g in groups if isinstance(groups, list) else []:
+            for h in g.get("hooks", []) if isinstance(g, dict) and isinstance(g.get("hooks"), list) else []:
+                if not is_ours(h):
+                    continue
+                try:
+                    words = shlex.split(h["command"])
+                except ValueError:
+                    continue
+                src = next((w[len("PYTHONPATH="):] for w in words if w.startswith("PYTHONPATH=")), "")
+                rest = [w for w in words if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", w)]
+                if rest and src and os.access(rest[0], os.X_OK) and (Path(src) / "gatekeeper").is_dir():
+                    return True
+    return False
+
+
+def shared_present(folder: Path, settings: Path) -> bool:
+    try:
+        data, _ = read_settings(folder / settings)
+    except HooksError:
+        return False
+    return any(is_shared_ours(h) for groups in data.get("hooks", {}).values() if isinstance(groups, list)
+               for g in groups if isinstance(g, dict) for h in g.get("hooks", []))
+
+
+def write_kit(folder, copy_dir, person: str, mode: str) -> str:
+    """Only this clone's kit file (the git common folder's `relate-kit.env`), as `install_shared` writes it,
+    and the state folder's exclude line; the shared files are left as they are. The kit file's path."""
+    folder, copy_dir = Path(folder).resolve(), Path(copy_dir).resolve()
+    common = common_dir(folder)
+    if common is None:
+        raise HooksError(f"{folder} is not in a git repo; the kit file needs one")
+    kit = kit_text(copy_dir, mode, person)
+    kit_file = common / KIT_NAME
+    fd, tmp = tempfile.mkstemp(dir=common, prefix=".tmp-")
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(kit)
+    os.replace(tmp, kit_file)
+    add_excludes(folder, (str(Path("/") / STATE_DIR) + "/",))
+    return str(kit_file)
+
+
+def shared_current(folder: Path, settings: Path, codex: bool) -> bool:
+    """Whether the shared settings file holds exactly our current groups for every moment (what
+    `shared_groups` writes, timeouts included) and no other group of ours."""
+    try:
+        data, _ = read_settings(folder / settings)
+    except HooksError:
+        return False
+    hooks = data.get("hooks", {})
+    want: dict[str, list] = {}
+    for event, group in shared_groups(codex):
+        want.setdefault(event, []).append(group)
+    for event in set(hooks) | set(want):
+        groups = hooks.get(event, [])
+        ours = [g for g in groups if isinstance(g, dict) and any(is_shared_ours(h) for h in g.get("hooks", []))] \
+            if isinstance(groups, list) else []
+        if ours != want.get(event, []):
+            return False
+    return True
+
+
+def shared_status(folders: list[Path]) -> list[str]:
+    """Per working folder: covered by local entries, by the shared files with this clone's kit file,
+    or not at all. Nothing when the repo has no shared files and no kit file."""
+    kit = read_kit(folders[0]) if folders else None
+    rows = []
+    for f in folders:
+        local = status_of(f)
+        rows.append((f, ((local["installed"], shared_present(f, SHARED_SETTINGS)),
+                         (local["codex"]["installed"], shared_present(f, CODEX_SETTINGS)))))
+    if kit is None and not any(sh for _, pair in rows for _, sh in pair):
+        return []
+    out = []
+    for f, pair in rows:
+        parts = []
+        for name, (loc, sh) in zip(("Claude Code", "Codex"), pair):
+            if loc and sh:
+                parts.append(f"{name}: local entries run (the shared files are here too; the launcher steps aside)")
+            elif loc:
+                parts.append(f"{name}: local entries")
+            elif sh and kit is not None:
+                parts.append(f"{name}: the shared files with this clone's kit file")
+            elif sh:
+                parts.append(f"{name}: the shared files are here but this clone has no kit file, so they do nothing")
+        out.append(f"{f}: covered by " + "; ".join(parts) if parts else f"{f}: not covered")
+    out.append("this clone's kit file: " + (f"yes ({kit.get('RELATE_MODE')} mode, copy {kit.get('RELATE_COPY')}, "
+                                             f"person {kit.get('RELATE_PERSON')})" if kit else "none"))
+    return out
+
+
 # ---- the command line ----------------------------------------------------------------------
 
 def main(argv=None) -> int:
@@ -1596,6 +3329,8 @@ def main(argv=None) -> int:
     r.add_argument("--mode", choices=MODES, required=True)
     r.add_argument("--person", default="")
     r.add_argument("--program", choices=PROGRAMS, default=TOOL)
+    r.add_argument("--via-shared", metavar="FOLDER",
+                   help="run by the shared launcher: do nothing when FOLDER's local entries work and run this moment")
     c = sub.add_parser("claim", help="take a task: a Work that serves a part")
     c.add_argument("--copy", required=True)
     only = c.add_mutually_exclusive_group(required=True)
@@ -1610,6 +3345,14 @@ def main(argv=None) -> int:
     sb.add_argument("--session")
     sb.add_argument("--folder")
     sb.add_argument("line")
+    d = sub.add_parser("decide", help="record this helper's own one-line account of a choice it made")
+    d.add_argument("--copy", required=True)
+    d.add_argument("--chose", required=True)
+    d.add_argument("--why", required=True)
+    d.add_argument("--over", default="")
+    d.add_argument("--left-out", action="store_true", help="the choice is something made smaller than what was asked")
+    d.add_argument("--session")
+    d.add_argument("--folder")
     from . import research
     research.add_arguments(sub)
     i = sub.add_parser("install", help="write the hook entries into each working folder of the repo")
@@ -1618,6 +3361,8 @@ def main(argv=None) -> int:
     i.add_argument("--person", required=True)
     i.add_argument("--mode", choices=MODES, required=True)
     i.add_argument("--codex", action="store_true", help="also write the entries into .codex/hooks.json")
+    i.add_argument("--shared", action="store_true",
+                   help="shared files the person commits (.relate-hook, .claude/settings.json) and this clone's kit file")
     u = sub.add_parser("uninstall", help="remove this program's entries only")
     u.add_argument("folder")
     s = sub.add_parser("status", help="which working folders of the repo have the hooks")
@@ -1625,7 +3370,15 @@ def main(argv=None) -> int:
     args = p.parse_args(argv)
     if args.cmd == "run":
         try:
-            out = run_hook(args.copy, args.mode, args.person, sys.stdin.read(), args.program)
+            stdin_text = sys.stdin.read()
+            if args.via_shared:
+                try:
+                    event = json.loads(stdin_text).get("hook_event_name")
+                except (ValueError, AttributeError):
+                    event = None
+                if local_entries_work(args.via_shared, args.program, event if isinstance(event, str) else None):
+                    return 0
+            out = run_hook(args.copy, args.mode, args.person, stdin_text, args.program)
             if out:
                 print(json.dumps(out))
         except BaseException as e:  # a hook never fails the work, whatever happens
@@ -1642,10 +3395,18 @@ def main(argv=None) -> int:
             for out_line in say_back(args.copy, args.version, args.line, args.folder, args.session):
                 print(out_line)
             return 0
+        if args.cmd == "decide":
+            for out_line in decide(args.copy, args.chose, args.why, args.over, args.left_out, args.folder, args.session):
+                print(out_line)
+            return 0
         folders = worktrees(args.folder)
         if args.cmd == "install":
             if not (Path(args.copy) / "copy.toml").is_file():
                 raise HooksError(f"{args.copy} is not a copy folder")
+            if args.shared:
+                for line in install_shared(args.folder, args.copy, args.person, args.mode, args.codex):
+                    print(line)
+                return 0
             for f in folders:
                 read_settings(f / SETTINGS)  # refuse before changing anything
                 if args.codex:
@@ -1659,8 +3420,11 @@ def main(argv=None) -> int:
             if args.codex:
                 print(CODEX_APPROVE)
         elif args.cmd == "uninstall":
+            refuse_below_top(args.folder)
             for f in folders:
                 read_settings(f / SETTINGS)
+            for line in uninstall_shared(args.folder):
+                print(line)
             for f in folders:
                 print(uninstall_one(f))
                 if (f / CODEX_SETTINGS).exists():
@@ -1684,6 +3448,8 @@ def main(argv=None) -> int:
                           f"person {cx.get('person')}, {cx['entries']} entries)")
             print(f"{sum(1 for r_ in rows if r_['installed'])} of {len(rows)} working folders have the hooks")
             print(f"Codex: {sum(1 for r_ in rows if r_['codex']['installed'])} of {len(rows)} working folders have the hooks")
+            for line in shared_status(folders):
+                print(line)
         return 0
     except HooksError as e:
         print(f"error: {e}", file=sys.stderr)

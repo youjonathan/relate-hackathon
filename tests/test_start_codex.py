@@ -10,12 +10,13 @@ from pathlib import Path
 
 import pytest
 
-from gatekeeper import hooks, passkeys, start
-from test_start import PASSPHRASE, SAY_BACK, World
+from gatekeeper import hooks, launcher, passkeys, start
+from test_start import PAIR, PASSPHRASE, SAY_BACK, World
 
 NO_BROWSER = {"RELATE_NO_BROWSER": "1"}
-CODEX = Path(".codex") / "hooks.json"
-CLAUDE = Path(".claude") / "settings.local.json"
+CODEX = hooks.CODEX_SETTINGS   # the shared files, in the main working folder only
+CLAUDE = hooks.SHARED_SETTINGS
+LAUNCHER = hooks.LAUNCHER_PATH
 
 
 @pytest.fixture
@@ -73,7 +74,8 @@ def rows_of(project):
 
 
 def snapshot(*folders):
-    return {str(p): p.read_bytes() for f in folders for p in (f / CODEX, f / CLAUDE)}
+    kit = hooks.common_dir(folders[0]) / launcher.KIT_NAME
+    return {str(p): p.read_bytes() for f in folders[:1] for p in (f / CODEX, f / CLAUDE, f / LAUNCHER, kit)}
 
 
 # ---- codex_found ----------------------------------------------------------------------------
@@ -126,10 +128,11 @@ def test_the_question_is_asked_once_and_yes_installs_both_files_in_every_working
     assert asked == [f"Codex was found in this project (a .codex folder in {second}). Install the hooks for "
                      "Codex too, so Codex helpers hear a signed change at their next step? (yes/no) "]
     assert state["codex_hooks"] == "yes" and json.loads(home.state.read_text())["codex_hooks"] == "yes"
-    for f in (project, second):
-        assert (f / CLAUDE).exists() and (f / CODEX).exists()
-    assert all(r["installed"] and r["codex"]["installed"] for r in rows)
-    assert capsys.readouterr().out.count(hooks.CODEX_APPROVE) == 1
+    assert (project / CLAUDE).exists() and (project / CODEX).exists() and (project / LAUNCHER).exists()
+    assert not (second / CLAUDE).exists() and not (second / CODEX).exists()   # no commit yet: the second folder has none
+    assert [r["installed"] and r["codex"]["installed"] for r in rows] == [True, False]
+    out = capsys.readouterr().out
+    assert out.count(hooks.CODEX_APPROVE) == 1 and f"{LAUNCHER}, {CLAUDE}, {CODEX}." in out
     # a second run asks nothing, changes nothing and does not say the approval step again
     before = snapshot(project, second)
     start.hooks_step(project, home, dict(state), "maya", "tell")
@@ -143,8 +146,7 @@ def test_no_installs_claude_codes_only_and_is_kept(tmp_path, monkeypatch, capsys
     asked = terminal(monkeypatch, ["no"])
     start.hooks_step(project, home, state, "maya", "tell")
     assert state["codex_hooks"] == "no"
-    for f in (project, second):
-        assert (f / CLAUDE).exists() and not (f / CODEX).exists()
+    assert (project / CLAUDE).exists() and not (project / CODEX).exists()
     assert hooks.CODEX_APPROVE not in capsys.readouterr().out
     start.hooks_step(project, home, dict(state), "maya", "tell")
     assert len(asked) == 1
@@ -169,6 +171,7 @@ def test_no_terminal_asks_nothing_keeps_nothing_and_prints_the_command(tmp_path,
     assert "Not asked (no terminal)" in out and "gatekeeper.hooks install" in out and "--codex" in out
     assert str(project) in out and str(home.copy) in out and "--person maya" in out and "--mode tell" in out
     assert not (project / CODEX).exists() and (project / CLAUDE).exists()
+    assert "--shared" in out
 
 
 def test_a_yes_from_an_earlier_run_installs_without_asking_and_a_changed_mode_reinstalls(tmp_path, monkeypatch):
@@ -178,62 +181,67 @@ def test_a_yes_from_an_earlier_run_installs_without_asking_and_a_changed_mode_re
     start.hooks_step(project, home, {"codex_hooks": "yes"}, "maya", "tell")
     start.hooks_step(project, home, {"codex_hooks": "yes"}, "maya", "record")
     assert asked == []
-    assert all(r["codex"]["mode"] == "record" and r["mode"] == "record" for r in rows_of(project))
+    assert hooks.read_kit(project)["RELATE_MODE"] == "record" and all(r["codex"]["installed"] for r in rows_of(project)[:1])
 
 
-def test_hooks_in_place_wants_the_codex_entries_to_match_only_when_asked(tmp_path):
+def test_hooks_in_place_wants_the_codex_file_to_be_there_only_when_asked_and_the_kit_to_match(tmp_path):
     project, second = git_project(tmp_path)
     home = fake_copy(tmp_path)
     start.install_hooks(project, home.copy, "maya", "tell")
-    assert start.hooks_in_place(rows_of(project), home.copy, "maya", "tell")
-    assert not start.hooks_in_place(rows_of(project), home.copy, "maya", "tell", codex=True)
+    assert start.hooks_in_place(project, home.copy, "maya", "tell")
+    assert not start.hooks_in_place(project, home.copy, "maya", "tell", codex=True)
     start.install_hooks(project, home.copy, "maya", "tell", codex=True)
-    rows = rows_of(project)
-    assert start.hooks_in_place(rows, home.copy, "maya", "tell", codex=True)
-    assert not start.hooks_in_place(rows, home.copy, "bo", "tell", codex=True)
-    assert not start.hooks_in_place(rows, home.copy, "maya", "stop", codex=True)
-    hooks.install_codex_one(second, home.copy.resolve(), "maya", "record")   # one folder's Codex entries differ
-    assert not start.hooks_in_place(rows_of(project), home.copy, "maya", "tell", codex=True)
+    assert start.hooks_in_place(project, home.copy, "maya", "tell", codex=True)
+    assert not start.hooks_in_place(project, home.copy, "bo", "tell", codex=True)
+    assert not start.hooks_in_place(project, home.copy, "maya", "stop", codex=True)
+    assert not start.hooks_in_place(project, home.copy.parent / "other", "maya", "tell", codex=True)
+    (project / LAUNCHER).write_text("changed\n")   # a launcher that is not the code's text is not in place
+    assert not start.hooks_in_place(project, home.copy, "maya", "tell", codex=True)
+    start.install_hooks(project, home.copy, "maya", "tell", codex=True)
+    assert start.hooks_in_place(project, home.copy, "maya", "tell", codex=True)
+    (project / CODEX).unlink()
+    assert not start.hooks_in_place(project, home.copy, "maya", "tell", codex=True)
 
 
-def test_join_calls_work_unchanged(tmp_path):
-    """`join.py` calls `hooks_in_place(rows, copy, person, mode)` and `install_hooks(project, copy, person, mode)`."""
+def test_join_calls_work_as_the_shared_install_asks(tmp_path):
+    """`join.py` calls `hooks_in_place(project, copy, person, mode)` and `install_hooks(project, copy, person, mode)`."""
     project, _second = git_project(tmp_path)
     home = fake_copy(tmp_path)
-    assert not start.hooks_in_place(rows_of(project), home.copy, "maya", "tell")
-    start.install_hooks(project, home.copy, "maya", "tell")
-    assert start.hooks_in_place(rows_of(project), home.copy, "maya", "tell")
+    assert not start.hooks_in_place(project, home.copy, "maya", "tell")
+    changed = start.install_hooks(project, home.copy, "maya", "tell")
+    assert changed == [LAUNCHER, CLAUDE]
+    assert start.hooks_in_place(project, home.copy, "maya", "tell")
     assert not any(r["codex"]["installed"] for r in rows_of(project))
+    assert start.install_hooks(project, home.copy, "maya", "record") == []   # a mode change: only the kit file
     src = (Path(start.__file__).parent / "join.py").read_text()
-    assert "start.hooks_in_place(rows, home.copy, person, mode)" in src
-    assert "start.install_hooks(project, home.copy, person, mode)" in src
+    assert "join_hooks(project, home.copy, person, mode)" in src and "start.hooks_in_place(project, copy_root, person, mode)" in src
+    assert "start.install_hooks(project, copy_root, person, mode)" in src
 
 
-def test_a_tracked_codex_file_is_warned_about_and_the_routine_lines_are_not_printed(tmp_path, capsys):
+def test_a_tracked_shared_file_is_kept_byte_for_byte_when_ours_is_already_in_it(tmp_path, capsys):
     project, second = git_project(tmp_path)
-    (project / ".codex").mkdir()
-    (project / CODEX).write_text("{}\n")
-    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@e.com", "add", "-f", str(CODEX)], cwd=project, check=True)
-    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@e.com", "commit", "-q", "-m", "codex"], cwd=project, check=True)
     home = fake_copy(tmp_path)
     start.install_hooks(project, home.copy, "maya", "tell", codex=True)
-    out = capsys.readouterr().out
-    assert f"{project}: .codex/hooks.json is tracked by git here, so our entries will show in `git status` there" in out
-    assert "hooks installed" not in out and "installed in" not in out and hooks.CODEX_APPROVE not in out
-    start.install_hooks(second, home.copy, "maya", "tell")   # nothing tracked: nothing printed
-    assert capsys.readouterr().out == ""
+    capsys.readouterr()
+    git = lambda *a: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@e.com", *a], cwd=project, check=True, capture_output=True)
+    git("add", "-A")
+    git("commit", "-q", "-m", "hooks")
+    before = snapshot(project)
+    assert start.install_hooks(project, home.copy, "maya", "tell", codex=True) == []   # nothing written, nothing to commit
+    assert snapshot(project) == before and capsys.readouterr().out == ""
 
 
 # ---- the closing words -----------------------------------------------------------------------
 
 def test_the_closing_words_count_the_codex_folders_only_when_installed(tmp_path):
-    project, _second = git_project(tmp_path)
+    project, second = git_project(tmp_path)
     home = fake_copy(tmp_path)
     start.install_hooks(project, home.copy, "maya", "tell", codex=True)
     state = {"person": "maya", "port": 1, "project": str(project), "mode": "tell"}
     assert "Codex hooks" not in "\n".join(start.closing_words(home, state, 1, 2, rows_of(project)))
     said = "\n".join(start.closing_words(home, {**state, "codex_hooks": "yes"}, 1, 2, rows_of(project)))
-    assert "Codex hooks:     2 of 2 working folders" in said and "/hooks" in said
+    assert "Codex hooks:     1 of 2 working folders" in said and "/hooks" in said
+    assert "1 of 2 working folders" in said and f"not covered yet: {second}" in said
 
 
 # ---- the AGENTS.md offer ---------------------------------------------------------------------
@@ -245,21 +253,21 @@ def test_the_agents_offer_adds_the_sentence_as_its_own_paragraph_and_claude_md_i
     terminal(monkeypatch, ["yes"])
     state = {}
     assert start.offer_say_back_sentence(tmp_path, state, "AGENTS.md", "say_back_sentence_agents")
-    assert agents.read_bytes() == b"# Agents\n\nNotes.\n\n" + SAY_BACK.encode() + b"\n"
-    assert state == {"say_back_sentence_agents": "added"} and claude.read_bytes() == b"# Claude\n"
+    assert agents.read_bytes() == b"# Agents\n\nNotes.\n\n" + PAIR.encode() + b"\n"
+    assert state == {"say_back_sentence_agents": "added", "decided_sentence_agents": "added"} and claude.read_bytes() == b"# Claude\n"
     assert not start.offer_say_back_sentence(tmp_path, state, "AGENTS.md", "say_back_sentence_agents")
     terminal(monkeypatch, ["yes"])   # the CLAUDE.md offer, with its own key, asks and adds as before
     assert start.offer_say_back_sentence(tmp_path, state)
-    assert claude.read_bytes() == b"# Claude\n\n" + SAY_BACK.encode() + b"\n"
-    assert state == {"say_back_sentence_agents": "added", "say_back_sentence": "added"}
+    assert claude.read_bytes() == b"# Claude\n\n" + PAIR.encode() + b"\n"
+    assert state == {"say_back_sentence_agents": "added", "decided_sentence_agents": "added", "say_back_sentence": "added", "decided_sentence": "added"}
 
 
 def test_the_agents_offer_names_the_file_and_no_makes_nothing(tmp_path, monkeypatch):
     asked = terminal(monkeypatch, ["no"])
     state = {}
     assert start.offer_say_back_sentence(tmp_path, state, "AGENTS.md", "say_back_sentence_agents")
-    assert asked == [f"Create the file and add this sentence to {tmp_path / 'AGENTS.md'}? (yes/no) "]
-    assert state == {"say_back_sentence_agents": "declined"} and not (tmp_path / "AGENTS.md").exists()
+    assert asked == [f"Create the file and add these sentences to {tmp_path / 'AGENTS.md'}? (yes/no) "]
+    assert state == {"say_back_sentence_agents": "declined", "decided_sentence_agents": "declined"} and not (tmp_path / "AGENTS.md").exists()
 
 
 # ---- the whole command ---------------------------------------------------------------------------
@@ -291,15 +299,16 @@ def test_the_whole_command_yes_installs_both_files_offers_agents_md_and_a_second
     code, out = r.finish()
     assert code == 0, out
     flat = " ".join(out.split())
-    assert "Codex hooks: 2 of 2 working folders" in flat and "only after the person approves them in /hooks" in flat
-    for folder in (world.project, world.second):
-        assert "--program codex" in (folder / CODEX).read_text()
-        assert "gatekeeper.hooks run" in (folder / CLAUDE).read_text()
-    assert (world.project / "AGENTS.md").read_text() == SAY_BACK + "\n\n" + start.NOTE_SENTENCE + "\n"
+    assert "Codex hooks: 1 of 2 working folders" in flat and "only after the person approves them in /hooks" in flat
+    assert json.dumps(hooks.SHARED_CODEX_COMMAND)[1:-1] in (world.project / CODEX).read_text()
+    assert json.dumps(hooks.SHARED_CLAUDE_COMMAND)[1:-1] in (world.project / CLAUDE).read_text()
+    assert not (world.second / CODEX).exists() and "not covered yet" in out
+    assert (world.project / "AGENTS.md").read_text() == SAY_BACK + "\n\n" + start.NOTE_SENTENCE + "\n\n" + start.DECIDED_SENTENCE + "\n"
     state = json.loads((world.home / "start.json").read_text())
-    assert state["codex_hooks"] == "yes" and state["say_back_sentence_agents"] == "added" and state["note_sentence_agents"] == "added"
-    watched = [world.home / "start.json", world.project / "AGENTS.md", world.project / CODEX, world.second / CODEX,
-               world.project / CLAUDE, world.second / CLAUDE]
+    assert state["codex_hooks"] == "yes" and state["say_back_sentence_agents"] == "added"
+    assert state["note_sentence_agents"] == "added" and state["decided_sentence_agents"] == "added"
+    watched = [world.home / "start.json", world.project / "AGENTS.md", world.project / CODEX, world.project / LAUNCHER,
+               world.project / CLAUDE, hooks.common_dir(world.project) / launcher.KIT_NAME]
     before = {str(p): p.read_bytes() for p in watched}
     code, again = world.run(env_extra=NO_BROWSER).finish(timeout=90)   # a prompt would hang: nobody types
     assert code == 0, again
@@ -314,9 +323,59 @@ def test_the_whole_command_no_installs_claude_codes_only_and_a_second_run_asks_n
     code, out = r.finish()
     assert code == 0, out
     assert "Codex hooks:" not in out and "AGENTS.md" not in out
-    for folder in (world.project, world.second):
-        assert not (folder / CODEX).exists()
-        assert "gatekeeper.hooks run" in (folder / CLAUDE).read_text()
+    assert not (world.project / CODEX).exists() and not (world.second / CODEX).exists()
+    assert json.dumps(hooks.SHARED_CLAUDE_COMMAND)[1:-1] in (world.project / CLAUDE).read_text()
     assert json.loads((world.home / "start.json").read_text())["codex_hooks"] == "no"
     code, again = world.run(env_extra=NO_BROWSER).finish(timeout=90)
     assert code == 0 and "Codex was found" not in again, again
+
+
+def test_a_rerun_of_start_after_a_shared_install_and_a_commit_writes_no_per_folder_entries(tmp_path, capsys):
+    project, second = git_project(tmp_path)
+    home = fake_copy(tmp_path)
+    state = {"codex_hooks": "yes"}
+    start.hooks_step(project, home, state, "maya", "tell")
+    git = lambda *a: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@e.com", *a], cwd=project,
+                                    check=True, capture_output=True, text=True).stdout
+    git("add", "-A")
+    git("commit", "-q", "-m", "hooks")
+    capsys.readouterr()
+    before = snapshot(project)
+    start.hooks_step(project, home, dict(state), "maya", "tell")
+    assert capsys.readouterr().out == "" and snapshot(project) == before
+    assert git("status", "--porcelain").strip() == ""
+    assert not (second / ".claude" / "settings.local.json").exists() and not (project / ".claude" / "settings.local.json").exists()
+    assert "relate-hooks" not in (project / CODEX).read_text() and str(home.copy) not in (project / CODEX).read_text()
+    assert hooks.main(["status", str(project)]) == 0
+    out = capsys.readouterr().out
+    assert f"{project}: covered by Claude Code: the shared files with this clone's kit file; Codex: the shared files with this clone's kit file" in out
+
+
+def test_a_project_installed_before_a_moment_was_added_gets_it_on_the_next_start(tmp_path, capsys):
+    """`hooks_in_place` wants exactly the code's current groups for every moment, timeouts included."""
+    project, _second = git_project(tmp_path)
+    home = fake_copy(tmp_path)
+    state = {"codex_hooks": "yes"}
+    start.hooks_step(project, home, state, "maya", "tell")
+    assert start.hooks_in_place(project, home.copy, "maya", "tell", codex=True)
+    capsys.readouterr()
+    start.hooks_step(project, home, state, "maya", "tell")   # everything current: nothing changes, nothing said
+    assert capsys.readouterr().out == ""
+    for rel in (CLAUDE, CODEX):   # the old event set: our SessionEnd entry is not there
+        data = json.loads((project / rel).read_text())
+        data["hooks"].pop("SessionEnd")
+        (project / rel).write_text(json.dumps(data, indent=2) + "\n")
+        assert hooks.shared_present(project, rel)   # the old check would have called this in place
+    assert not start.hooks_in_place(project, home.copy, "maya", "tell", codex=True)
+    start.hooks_step(project, home, state, "maya", "tell")
+    out = capsys.readouterr().out
+    assert "Installed the hooks" in out and "Commit these files" in out and str(CLAUDE) in out and str(CODEX) in out
+    for rel in (CLAUDE, CODEX):
+        group = json.loads((project / rel).read_text())["hooks"]["SessionEnd"][0]["hooks"][0]
+        assert group["timeout"] == hooks.END_TIMEOUT
+    assert start.hooks_in_place(project, home.copy, "maya", "tell", codex=True)
+    # a changed timeout is not current either
+    data = json.loads((project / CLAUDE).read_text())
+    data["hooks"]["SessionEnd"][0]["hooks"][0]["timeout"] = 30
+    (project / CLAUDE).write_text(json.dumps(data, indent=2) + "\n")
+    assert not start.hooks_in_place(project, home.copy, "maya", "tell", codex=True)

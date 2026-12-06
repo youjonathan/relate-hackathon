@@ -212,8 +212,8 @@ def test_twenty_notes_and_twelve_options_are_the_most():
 def test_the_newer_team_file_only_adds_to_the_one_on_main_before_the_questions():
     old, new = kinds_mod.loads(OLD_FILE.read_bytes()), load_kinds(TEAM_FILE)
     assert kindsupgrade.problems(old, new) == []
-    assert set(new.fields) - set(old.fields) - {"TalkTurn", "Handout", "Message"} == {"Question", "Option", "Pick"}   # the talk box's kinds come from its own line
-    assert set(new.links) - set(old.links) - {"ASKED", "RESTS_ON", "HANDS", "SENT_TO", "ASKED_IN", "FOR", "MENTIONS"} == {"ASKS", "ASKED_UNDER", "OPTION_OF", "OFFERS_OPTION", "PICKS", "PICK_OF",
+    assert set(new.fields) - set(old.fields) - {"TalkTurn", "Handout", "Message", "Session", "Ended", "Decided", "Rights", "RightsLine", "RightsClass", "Ask", "AskAnswer"} == {"Question", "Option", "Pick"}   # the talk box's kinds come from its own line
+    assert set(new.links) - set(old.links) - {"ASKED", "RESTS_ON", "HANDS", "SENT_TO", "ASKED_IN", "FOR", "MENTIONS", "REGISTERED", "ENDED", "DECIDED", "ABOUT"} == {"ASKS", "ASKED_UNDER", "OPTION_OF", "OFFERS_OPTION", "PICKS", "PICK_OF",
                                               "PICKED", "BECAME", "RESTED_ON"}
     assert new.fields["Pick"] == {"at", "rested"} and new.fields["Question"] == {"title", "at"}
     assert ("Work", "Option") in new.links["SERVES"] and ("ResearchNote", "Option") in new.links["SUPPORTS"]

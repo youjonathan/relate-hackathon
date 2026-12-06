@@ -324,7 +324,7 @@ def old_world(tmp_path, monkeypatch):
     assert b"TalkTurn" not in OLD_FILE.read_bytes()
     monkeypatch.setattr(test_changes, "TEAM_FILE", OLD_FILE)
     w = World(tmp_path)
-    data = helper_slip_text(L, "laptop", w.helper_keys[L][1], [x for x in hooks._HOOK_SLIP_LINES + tuple(research.SLIP_LINES) if "Option" not in x.split()], 2)
+    data = helper_slip_text(L, "laptop", w.helper_keys[L][1], [x for x in (hooks._HOOK_SLIP_LINES[:hooks._HOOK_SLIP_LINES.index("link SaidBack OF Version") + 1] + tuple(research.SLIP_LINES)) if "Option" not in x.split()], 2)
     install_slip(Copy.open(w.laptop), data, keys.sign(w.owner, data))
     yield w
     w.close_all()
@@ -333,10 +333,13 @@ def old_world(tmp_path, monkeypatch):
 def test_the_newer_team_file_only_adds_to_the_one_before_talk_turns():
     old, new = kinds_mod.loads(OLD_FILE.read_bytes()), kinds_mod.load(TEAM_FILE)
     assert kindsupgrade.problems(old, new) == [] and kindsupgrade.problems(new, old) != []
-    assert {"TalkTurn"} <= set(new.fields) - set(old.fields) <= {"TalkTurn", "Handout", "Message", "Question", "Option", "Pick"}
-    assert {"ASKED", "RESTS_ON"} <= set(new.links) - set(old.links) <= {"ASKED", "RESTS_ON", "HANDS", "SENT_TO", "ASKED_IN", "FOR", "MENTIONS", *QUESTION_LINKS}
-    assert new.signed_kinds - old.signed_kinds <= {"Question", "Option", "Pick"}   # the open questions' own, from their line
-    assert {l for l in new.signed_links - old.signed_links if l[0] not in QUESTION_LINKS} == set()
+    assert {"TalkTurn"} <= set(new.fields) - set(old.fields) <= {"TalkTurn", "Handout", "Message", "Question", "Option", "Pick",
+                                                                                "Session", "Ended", "Decided", "Rights", "RightsLine", "RightsClass", "Ask", "AskAnswer"}
+    assert {"ASKED", "RESTS_ON"} <= set(new.links) - set(old.links) <= {"ASKED", "RESTS_ON", "HANDS", "SENT_TO", "ASKED_IN", "FOR", "MENTIONS", *QUESTION_LINKS, "REGISTERED", "ENDED", "DECIDED", "ABOUT"}
+    assert new.signed_kinds - old.signed_kinds <= {"Question", "Option", "Pick", "Rights", "RightsLine", "RightsClass", "AskAnswer"}   # the open questions' own, from their line, and the rights'
+    assert {l for l in new.signed_links - old.signed_links if l[0] not in QUESTION_LINKS} == {("ANSWERS", "AskAnswer", "Ask"), ("LISTED_IN", "RightsClass", "Rights"), ("LISTED_IN", "RightsLine", "Rights"),
+          ("OVERTURNS", "Overturn", "Decided"), ("RECORDED_BY", "AskAnswer", "Person"), ("RECORDED_BY", "Rights", "Person"),
+          ("SUPERSEDES", "AskAnswer", "AskAnswer"), ("SUPERSEDES", "Rights", "Rights")}
 
 
 def test_an_old_copy_refuses_to_record_then_takes_the_upgrade_and_the_newer_slip(old_world, ups):

@@ -28,14 +28,14 @@ Each text goes through the one cleaner, `saidback.clean` (control characters, li
 
 | Link | From | To | Meaning |
 | --- | --- | --- | --- |
-| `DECIDED` | Agent | Decided | the helper whose choice it is; the session's main Agent |
+| `DECIDED` | Agent | Decided | the helper whose choice it is; the session's main Agent, or the talk box's own Agent (`agent-<copy>-talkbox`) |
 | `ABOUT` | Decided | Work | the task the helper was on; made only when the helper has a task (its latest `claim`) |
 
 A Decided item with no `ABOUT` link is a choice made before any task was taken; the feed shows it with no task. A line written again under a later task is the same item (see the id, below) and gains a second `ABOUT` link; the read shows the latest task.
 
 ## Who writes it
 
-Only a helper, through the hook command `python -m gatekeeper.hooks decide` (`docs/hooks.md`, "Logging a choice"). The laptop's one helper identity signs it, as it signs claims and said-back lines, so a record can show which laptop wrote it and not which helper on that laptop. **A person never writes one**: no screen, statement or signed change makes a Decided item, and the kinds file does not list it under `[signed]` (that table is what no slip can grant; a helper's slip grants this). The helper's slip must hold `add Decided (chose, why, over, type, at)`, `link Agent DECIDED Decided` and `link Decided ABOUT Work`; without them, or without the kinds, the command refuses with one plain line and the hooks do not mention it.
+Only a helper, through the hook command `python -m gatekeeper.hooks decide` (`docs/hooks.md`, "Logging a choice"), or the talk box, through `decided.record` ("Writing from code", below). The laptop's one helper identity signs it, as it signs claims and said-back lines, so a record can show which laptop wrote it and not which helper on that laptop. **A person never writes one**: no screen, statement or signed change makes a Decided item, and the kinds file does not list it under `[signed]` (that table is what no slip can grant; a helper's slip grants this). The helper's slip must hold `add Decided (chose, why, over, type, at)`, `link Agent DECIDED Decided` and `link Decided ABOUT Work`; without them, or without the kinds, the command refuses with one plain line and the hooks do not mention it.
 
 The id is `decided-<copy name>-<16 hex>`, worked out from the helper's Agent and the type and the cleaned texts, so the same line written twice by the same helper is one line (the second run prints that it is already recorded, exits 0 and adds nothing). `decide` refuses, with one plain line and nothing written, when the session it finds has no Agent in the record yet (the running gatekeeper is asked first). The command:
 
@@ -44,6 +44,28 @@ python -m gatekeeper.hooks decide --copy DIR --chose "..." --why "..." [--over "
 ```
 
 **Code cannot make a helper log a choice.** The hooks only state that the command exists; `start`'s standing sentence for the team's instruction file asks for it. A Work that changed files and has no Decided item shows as "no choices logged" in the read, which is itself worth a look.
+
+## Writing from code
+
+```python
+decided.record(copy_dir, agent_id, chose, why, over="", left_out=False, work_id=None) -> str
+```
+
+For code that logs its own choices, such as the talk box. It goes through the running `up` as the laptop's helper identity, with exactly the rules of `hooks decide`: the one cleaner, the 120-character limits after cleaning, empty `chose` or `why` refused, the same id (`decided-<copy>-<16 hex>` from the Agent, the type and the cleaned texts), and the same answers. It returns the line the command prints (`Recorded the choice: ... (2 of 2 steps accepted)`, or the "already recorded" and "now also linked" lines) and raises `decided.DecidedError` with one plain line, writing nothing, when `up` is not running, when the Agent is not in the graph, when the copy's kinds or the slip `up` holds lack the Decided lines, or when `work_id` is given and that Work is not in the graph. It writes `DECIDED` from the Agent, and `ABOUT` to `work_id` only when one is given. The Agent needs no `Session` record; it only has to exist, and it has to be this copy's own: before anything is written `record` refuses an `agent_id` that is empty, not text, or is not `agent-<this copy>-` followed by letters and digits only (the rule every id made on a copy follows). So an Agent another laptop made, such as its `agent-<other>-talkbox`, that arrived by sync is refused too, and so is one from a copy whose name starts with this copy's (on copy `mac`, `agent-mac-b-talkbox` from copy `mac-b`). It checks that the Agent exists even when the running `up` is too old to say, by reading the record, and writes nothing when it is missing. Its refusals use the command's own words, except three that the command has no equivalent for. The talk box has no session, so where the command says the helper "is not in the team's record yet (no hook has run for session ...)", `record` says "The Agent <id> is not in the team's record, so no choice was recorded."; it also has the line for an Agent that is not this copy's ("The Agent <id> is not one of this copy's Agents (its id is agent-<copy>- and then letters and digits only), so no choice was recorded.") and "<folder> is not a copy folder", and the command has neither. Where the command says the gatekeeper is not running, the line is the same ("The gatekeeper is not running, so the choice was not recorded.").
+
+The talk box's case: its Agent has the id `agent-<copy>-talkbox` and `tool` "talk box" and the talk box makes it once with `decided.talkbox_agent`, then writes its own lines:
+
+```python
+decided.talkbox_agent(copy_dir) -> str   # "agent-<copy>-talkbox"; adds the Agent (name "talk box", tool "talk box") through the running `up`
+agent = decided.talkbox_agent(copy_dir)
+decided.record(copy_dir, agent, "Answered in the box, not a new page", "The question was one line")
+```
+
+`talkbox_agent` finds the copy and talks to `up` as `record` does. The Agent already being there counts as success, so it can be called at every start, and two calls at once both return the id with one Agent in the graph. It raises `decided.DecidedError` with one plain line when `<folder> is not a copy folder`, when `up` is not running ("The gatekeeper is not running, so the talk box's Agent was not added."), when the gatekeeper does not answer in time, or when it refuses ("the gatekeeper did not take the talk box's Agent: <headline>: <reason>", for example a helper slip without `add Agent (name, tool)`).
+
+The talk box's Agent is no helper: every read that lists helpers or counts who has heard a version (the sorting, the helpers table, the "N of M have heard" counts, the Graph) leaves out Agents whose tool is "talk box", as it does the crew's (`sorting.NON_HELPER_TOOLS`).
+
+The read shows the talk box's lines with this copy as the laptop (`helper.laptop`), as it does for any id that is this copy's Agent prefix and then letters and digits only; an Agent id that is neither `agent-<copy>-<16 hex>`, `agent-<copy>-talkbox` nor this copy's shows `unknown`. `hooks decide` and `record` do the same steps and produce the same ids and lines (a test holds them to it).
 
 ## The order
 
