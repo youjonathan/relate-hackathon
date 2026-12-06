@@ -109,7 +109,7 @@ def test_try_prints_none_of_the_old_words_outside_its_queries():
         for word in BANNED:
             assert word not in line.lower(), line
     assert any(re.fullmatch(r"It drops: Calendar view, Drag-to-swap, Google sign-in\.", x) for x in lines)
-    assert lines[0].startswith("Version 2 (the current version of Shift Match), signed by Maya: ")
+    assert lines[0].startswith("Version 2 (the current version of Shift Match), made by Maya: ")
 
 
 def stop_entry(*why):

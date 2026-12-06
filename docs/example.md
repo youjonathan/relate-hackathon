@@ -112,7 +112,7 @@ At 11:29:00 **Maya answers one card**: a signed judgment on Usefulness, answerin
 The full report also lists the queries for warnings, carry on, not heard, heard late and said back.
 
 ```
-Version 2 (the current version of Shift Match), signed by Maya: "Volunteers sign up by text message, not in an app."
+Version 2 (the current version of Shift Match), made by Maya: "Volunteers sign up by text message, not in an app."
 It drops: Calendar view, Drag-to-swap, Google sign-in.
 
 STOP: 2 of 5 helpers
