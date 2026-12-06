@@ -153,3 +153,30 @@ def test_over_http_the_card_comes_with_the_switch_and_dismiss_removes_it(team, m
         assert page.post("/api/queue/seen", {"dismiss": card["id"]})[0] == 404
     finally:
         page.stop()
+
+
+def test_a_card_the_person_was_never_asked_is_new_since_their_last_look_whatever_its_time(team, monkeypatch):
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "built")
+    story(team)
+    with PageData(team.world.laptop) as data:
+        assert ask(team.world)["since"] == []   # no look yet: nothing is new
+        queuestate.QueueWrites(team.world.laptop, "maya", data.queue).seen({"seen": True})
+        [card] = same_things(ask(team.world))
+        assert ask(team.world)["since"] == []   # asked at that look
+        state = queuestate.read_state(team.world.laptop, "maya")
+        state["asked"] = [i for i in state["asked"] if i != card["id"]]
+        state["seen_at"] = "2999-01-01T00:00:00Z"   # a look later than the card's own time
+        queuestate.write_state(team.world.laptop, "maya", state)
+        assert ask(team.world)["since"] == [card["id"]]
+        for other in ("judgment:x",):
+            assert other not in ask(team.world)["since"]
+
+
+def test_opening_a_card_takes_it_out_of_the_queue(team, monkeypatch):
+    story(team)
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "built")
+    [card] = same_things(ask(team.world))
+    with PageData(team.world.laptop) as data:
+        code, a = queuestate.QueueWrites(team.world.laptop, "maya", data.queue).seen({"opened": card["id"]})
+    assert code == 200 and same_things(a) == [] and same_things(ask(team.world)) == []
+    assert queuestate.read_state(team.world.laptop, "maya")["settled"][card["id"]] == "opened"

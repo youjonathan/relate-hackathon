@@ -101,7 +101,7 @@
     return '<div class="qi" data-item="' + esc(i.id) + '"><div class="qi-t">' + esc(i.title) + '</div>' +
       '<div class="qi-w s12 t2">' + esc(i.why) + '</div>' +
       (i.helper_waiting ? '<div class="qi-h s12"><span class="dot attn"></span> A helper is waiting for this.</div>' : '') +
-      '<div class="acts qi-a"><span class="btn sm" data-q="go" data-go="' + esc(i.opens) + '">' + esc(OPEN_WORD[i.kind] || 'Open') + '</span>' +
+      '<div class="acts qi-a"><span class="btn sm" data-q="go" data-go="' + esc(i.opens) + '" data-id="' + esc(i.id) + '">' + esc(OPEN_WORD[i.kind] || 'Open') + '</span>' +
       '<span class="btn sm ghost" data-q="leave" data-id="' + esc(i.id) + '">' + esc(LEAVE_WORD[i.kind] || 'Leave it') + '</span></div></div>';
   }
   function panelHtml() {
@@ -135,8 +135,11 @@
     if (a === 'toggle') {
       if (Q.open) close(); else { Q.open = true; Q.filter = null; Q.heading = ''; App.redraw(); }
     } else if (a === 'close') close();
-    else if (a === 'go') { Q.open = false; Q.filter = null; Q.heading = ''; App.redraw(); }
-    else if (a === 'leave') send({ dismiss: n.getAttribute('data-id') });
+    else if (a === 'go') {
+      var opened = n.getAttribute('data-id');   // making a change for a "same thing" card answers it: the card leaves
+      if (opened && items().some(function (i) { return i.id === opened && i.kind === 'same-thing'; })) send({ opened: opened });
+      Q.open = false; Q.filter = null; Q.heading = ''; App.redraw();
+    } else if (a === 'leave') send({ dismiss: n.getAttribute('data-id') });
   }
   document.addEventListener('click', onClick);
 

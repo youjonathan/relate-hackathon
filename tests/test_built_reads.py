@@ -234,11 +234,17 @@ def test_two_works_with_things_of_one_category_are_one_entry_for_each_and_one_in
     assert len(team.facts(C)["same_kind"]) == 1
 
 
-def test_a_library_and_a_file_of_one_category_are_an_entry(team):
+def test_a_library_on_one_side_and_a_file_on_the_other_is_no_pair(team):
     team.created(WB, "src/database.py")
+    assert team.pairs() == [] and team.facts(A)["same_kind"] == [] and team.facts(B)["same_kind"] == []
+
+
+def test_a_file_on_each_side_is_a_pair(team):
+    team.created(WA, "src/auth/login.py")
+    team.created(WB, "app/sign_in.tsx")
     [pair] = team.pairs()
-    assert pair["category"] == "database"
-    assert [t["kind"] for t in pair["a"]["things"] + pair["b"]["things"]] in (["dependency", "file"], ["file", "dependency"])
+    assert pair["category"] == "sign-in"
+    assert {t["kind"] for t in pair["a"]["things"] + pair["b"]["things"]} == {"file"}
 
 
 def test_different_categories_are_no_entry(team):
@@ -302,3 +308,121 @@ def test_a_shared_library_alone_is_no_entry_but_another_different_thing_makes_on
     team.added(WB, "pypi:peewee")
     [pair] = team.pairs()
     assert len(pair["a"]["things"]) + len(pair["b"]["things"]) == 3
+
+
+# ---- the reads on a made-up store (decisions 3, 4, 5 and 11) ----
+
+def fake(agents, added=(), created=(), changed=()):
+    """A connection answering the reads from rows. `agents`: (agent, person, work, part) tuples."""
+    def conn(statement, params):
+        if statement == builtstate.AGENT_WORKS:
+            return [{"agent": a, "agent_name": f"name-{a}", "person": p, "work": w, "at": f"2026-12-06T10:00:0{i}Z",
+                     "part": part, "part_title": f"title-{part}"} for i, (a, p, w, part) in enumerate(agents)]
+        rows = {builtstate.ADDED: added, builtstate.CREATED: created, builtstate.CHANGED: changed}.get(statement)
+        return [{"work": w, "thing": f"id:{n}", "name": n} for w, n in rows or ()]
+    return conn
+
+
+FIRST = [("a1", "maya", "w1", "p1")]   # the first session: Maya, Reminders
+
+
+def test_a_new_session_of_the_same_person_on_the_same_part_hears_nothing_of_the_first_and_makes_no_card():
+    conn = fake(FIRST + [("a2", "maya", "w2", "p1")], added=[("w1", "pypi:sqlalchemy"), ("w2", "pypi:peewee")],
+                changed=[("w1", "src/app.py"), ("w2", "src/app.py")])
+    f = builtstate.facts_for(conn, "a2")
+    assert f == {"dependencies": [], "files": [], "same_file": [], "same_kind": []}
+    assert builtstate.same_kind(conn) == []
+
+
+@pytest.mark.parametrize("second", [("a2", "theo", "w2", "p1"), ("a2", "maya", "w2", "p2"), ("a2", None, "w2", "p1")])
+def test_another_person_or_another_part_or_no_person_still_hears_and_pairs(second):
+    conn = fake(FIRST + [second], added=[("w1", "pypi:sqlalchemy"), ("w2", "pypi:peewee")], changed=[("w1", "src/app.py"), ("w2", "src/app.py")])
+    f = builtstate.facts_for(conn, "a2")
+    assert [d["name"] for d in f["dependencies"]] == ["sqlalchemy"]
+    assert [x["path"] for x in f["same_file"]] == ["src/app.py"] and len(f["same_kind"]) == 1
+    assert len(builtstate.same_kind(conn)) == 1
+
+
+def test_an_agent_with_no_person_is_never_the_same_person():
+    conn = fake([("a1", None, "w1", "p1"), ("a2", None, "w2", "p1")], added=[("w1", "pypi:sqlalchemy"), ("w2", "pypi:peewee")])
+    assert len(builtstate.facts_for(conn, "a2")["same_kind"]) == 1 and len(builtstate.same_kind(conn)) == 1
+
+
+def pair_of(x, y):
+    """The pairs read from one library on each of two helpers of different people."""
+    conn = fake([("a1", "maya", "w1", "p1"), ("a2", "theo", "w2", "p2")], added=[("w1", x), ("w2", y)])
+    both = builtstate.same_kind(conn)
+    assert len(builtstate.facts_for(conn, "a1")["same_kind"]) == len(both)
+    return both
+
+
+@pytest.mark.parametrize("x, y", [("npm:prisma", "npm:@prisma/client"), ("npm:chart.js", "npm:react-chartjs-2"),
+                                  ("npm:passport", "npm:passport-local"), ("pypi:sqlalchemy", "pypi:psycopg2-binary"),
+                                  ("pypi:sqlalchemy", "pypi:redis"), ("npm:next-auth", "npm:@auth/core"),
+                                  ("npm:@clerk/nextjs", "npm:@clerk/backend"), ("npm:@nivo/bar", "npm:@nivo/line")])
+def test_things_that_go_together_or_have_another_role_are_no_pair(x, y):
+    assert pair_of(x, y) == [] and pair_of(y, x) == []
+
+
+@pytest.mark.parametrize("x, y", [("pypi:sqlalchemy", "pypi:peewee"), ("npm:pg", "npm:mysql2"), ("npm:next-auth", "npm:passport")])
+def test_two_libraries_of_one_kind_and_role_are_a_pair(x, y):
+    assert len(pair_of(x, y)) == 1
+
+
+def test_a_library_and_a_created_file_are_no_pair_but_two_files_are():
+    conn = fake([("a1", "maya", "w1", "p1"), ("a2", "theo", "w2", "p2")], added=[("w1", "pypi:sqlalchemy")],
+                created=[("w2", "src/models/db.py")])
+    assert builtstate.same_kind(conn) == []
+    conn = fake([("a1", "maya", "w1", "p1"), ("a2", "theo", "w2", "p2")], created=[("w1", "src/auth/login.py"), ("w2", "app/sign_in.tsx")])
+    assert len(builtstate.same_kind(conn)) == 1
+
+
+@pytest.mark.parametrize("lock", ["package-lock.json", "poetry.lock", "web/yarn.lock", "go.sum"])
+def test_lock_files_are_never_a_file_both_changed_nor_a_created_file_told(lock):
+    conn = fake([("a1", "maya", "w1", "p1"), ("a2", "theo", "w2", "p1")], changed=[("w1", lock), ("w2", lock)],
+                created=[("w1", lock)])
+    assert builtstate.facts_for(conn, "a2")["same_file"] == [] and builtstate.facts_for(conn, "a2")["files"] == []
+    conn = fake([("a1", "maya", "w1", "p1"), ("a2", "theo", "w2", "p1")], changed=[("w1", "src/a.py"), ("w2", "src/a.py")],
+                created=[("w1", "src/b.py")])
+    assert len(builtstate.facts_for(conn, "a2")["same_file"]) == 1 and len(builtstate.facts_for(conn, "a2")["files"]) == 1
+
+
+def test_only_a_store_without_the_dependency_kind_reads_as_nothing_built():
+    def old(statement, params):
+        if statement in builtstate.KIND_READS:
+            raise RuntimeError("no such label")
+        return fake(FIRST)(statement, params)
+    assert builtstate.facts_for(old, "a1") == {"dependencies": [], "files": [], "same_file": [], "same_kind": []}
+    assert builtstate.same_kind(old) == []
+
+
+def test_any_other_read_error_is_raised():
+    def broken_everywhere(statement, params):
+        raise RuntimeError("connection lost")
+
+    def broken_one(statement, params):
+        if statement == builtstate.CHANGED:
+            raise RuntimeError("disk")
+        return fake(FIRST)(statement, params)
+
+    def broken_agents(statement, params):
+        if statement == builtstate.AGENT_WORKS:
+            raise RuntimeError("no agents")
+        return []
+    for conn in (broken_everywhere, broken_one, broken_agents):
+        with pytest.raises(RuntimeError):
+            builtstate.facts_for(conn, "a1")
+        with pytest.raises(RuntimeError):
+            builtstate.same_kind(conn)
+
+
+def test_in_a_real_store_a_second_session_of_the_same_person_on_the_same_part_is_not_an_other(team):
+    team.agent("agent-laptop-e", "shop-5a6b7c8d")   # Maya again, like a new session after /clear
+    team.work("work-laptop-e", P1, "agent-laptop-e")
+    team.added("work-laptop-e", "pypi:peewee")
+    team.changed("work-laptop-e", "src/app.py")
+    f = team.facts("agent-laptop-e")
+    assert f["dependencies"] == [] and f["files"] == [] and f["same_kind"] == []
+    assert [x["agent"] for x in f["same_file"]] == [B]   # only B, who has no person, also changed src/app.py
+    assert team.facts(A)["dependencies"] == [] and team.pairs() == []
+    assert {x["agent"] for x in team.facts(B)["dependencies"]} == {A, "agent-laptop-e"}
