@@ -187,7 +187,14 @@ test('example: the version tag is counted from the replaces chain', () => {
 test('example: a task named like its part has no label; a lone version is v1', () => {
   const g = fixture('graph-example.json');
   const L = laid(g);
-  for (const m of L.marks.filter((x) => x.type === 'task')) assert.equal(m.label, null, m.name);
+  const items = Object.fromEntries(g.items.map((i) => [i.id, i]));
+  const serves = Object.fromEntries(g.links.filter((l) => l.link === 'SERVES').map((l) => [l.from, l.to]));
+  const tasks = L.marks.filter((x) => x.type === 'task');
+  for (const m of tasks) {   // only a task named exactly like its part goes without a label ("Dashboard filters" under "Dashboard" keeps one)
+    const same = items[serves[m.id]].name.trim().toLowerCase() === m.name.trim().toLowerCase();
+    assert.equal(m.label === null, same, m.name);
+  }
+  assert.ok(tasks.some((m) => m.label === null) && tasks.some((m) => m.label !== null));
   const noChain = { ...g, links: g.links.filter((l) => l.link !== 'REPLACES') };
   const one = Bloom.layout(noChain, { id: g.version, sentence: SENTENCE }, measure, SIZE);
   assert.equal(one.card.number, 1);
