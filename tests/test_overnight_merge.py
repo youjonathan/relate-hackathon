@@ -366,8 +366,9 @@ def test_the_run_s_git_commands_have_no_login_in_their_environment(tmp_path, mon
     monkeypatch.setenv("GH_TOKEN", "ghp_made_up")
     monkeypatch.setenv("SSH_AUTH_SOCK", "/tmp/a.sock")
     seen = []
-    real = merge.subprocess.run
-    monkeypatch.setattr(merge.subprocess, "run", lambda argv, *a, **k: seen.append((argv, k.get("env"))) or real(argv, *a, **k))
+    real = merge.safety.run_limited
+    monkeypatch.setattr(merge.safety, "run_limited",
+                        lambda argv, env, *a, **k: seen.append((argv, env)) or real(argv, env, *a, **k))
     merge._git(repo, "status")
     argv, env = seen[-1]
     assert argv[:7] == ["git", "--no-optional-locks", "--no-replace-objects", "-c", "core.hooksPath=/dev/null", "-c",
@@ -949,16 +950,6 @@ def test_a_text_conversion_program_in_the_shared_settings_is_not_run_and_does_no
     assert not marker.exists()  # the helper's program was never started by the run's own git call
 
 
-def test_an_outside_diff_program_in_the_shared_settings_is_not_run(tmp_path, monkeypatch):
-    repo = make_repo(tmp_path)
-    monkeypatch.setattr(merge.safety, "stored_token", lambda: SECRET)
-    start, leak = _leak_then_remove(repo)
-    marker = tmp_path / "ext-diff-ran"
-    git("config", "diff.external", f"sh -c 'touch {marker}' --", cwd=repo)
-    assert merge.unsafe_reason(repo, "h1", "merged", start) == merge.TOKEN_REASON
-    assert not marker.exists()
-
-
 # ---- where the branch started comes from what the run saved, not from a branch a helper can move -------------------
 
 def test_moving_the_merged_branch_onto_the_helpers_tip_does_not_make_the_check_clean(tmp_path, monkeypatch):
@@ -1008,3 +999,301 @@ def test_the_run_expects_a_token_only_when_claude_helpers_run_for_real():
     assert merge.token_expected({"claude": False, "claude_cmd": "claude"}) is False
     assert merge.token_expected({"claude": True, "claude_cmd": "python3 /x/standin_claude.py"}) is False
     assert merge.token_expected(None) is False
+
+
+# ---- a shallow project (`git clone --depth 1`) still merges; the shallow file is the one saved at the run's start ----
+
+def _shallow_project(tmp_path):
+    """A `--depth 1` clone with a run folder holding the copy of its shallow file; returns (clone, run, log path)."""
+    source = tmp_path / "source"
+    source.mkdir()
+    git("init", "-q", "-b", "merged", cwd=source)
+    for n in range(3):
+        (source / "a.txt").write_text(f"{n}\n")
+        git(*COMMIT, "add", ".", cwd=source)
+        git(*COMMIT, "commit", "-qm", f"c{n}", cwd=source)
+    clone = tmp_path / "clone"
+    git("clone", "-q", "--depth", "1", f"file://{source}", str(clone), cwd=tmp_path)
+    assert (clone / ".git" / "shallow").exists()
+    run = tmp_path / "run"
+    (run / "helpers" / "01").mkdir(parents=True)
+    safety.save_shallow_file(clone, run / "shallow-at-start")
+    return clone, run, run / "helpers" / "01" / "tests.txt"
+
+
+def test_a_shallow_project_merges_a_clean_branch_and_still_refuses_a_token_branch(tmp_path, monkeypatch):
+    monkeypatch.setattr(merge.safety, "stored_token", lambda: SECRET)
+    clone, run, log = _shallow_project(tmp_path)
+    start = git("rev-parse", "HEAD", cwd=clone).strip()
+    branch_with(clone, "clean", {"b.txt": "b\n"}, base="merged")
+    branch_with(clone, "leaky", {"leak.env": f"T={SECRET}\n"}, base="merged")
+    assert (run / "shallow-at-start").read_text().strip() == start  # the saved copy is the project's own
+    got = merge.try_merge(clone, "leaky", "true", 5, log, start=start)
+    assert got["merged"] is False and got["reason"] == merge.TOKEN_REASON, got
+    got = merge.try_merge(clone, "clean", "true", 5, log, start=start)
+    assert got["merged"] is True, got
+    assert merge.unsafe_reason(clone, "leaky", "merged", start=start, shallow_file=str(run / "shallow-at-start")) == merge.TOKEN_REASON
+
+
+def test_a_helpers_later_change_to_the_shallow_file_is_ignored_when_the_run_saved_its_own(tmp_path, monkeypatch):
+    monkeypatch.setattr(merge.safety, "stored_token", lambda: SECRET)
+    clone, run, log = _shallow_project(tmp_path)
+    start = git("rev-parse", "HEAD", cwd=clone).strip()
+    git("checkout", "-q", "-b", "h1", cwd=clone)
+    (clone / "leak.env").write_text(f"T={SECRET}\n")
+    git(*COMMIT, "add", "-A", cwd=clone)
+    git(*COMMIT, "commit", "-qm", "oops", cwd=clone)
+    git("rm", "-q", "leak.env", cwd=clone)
+    git(*COMMIT, "commit", "-qm", "fixed", cwd=clone)
+    fixed = git("rev-parse", "HEAD", cwd=clone).strip()
+    git("checkout", "-q", "merged", cwd=clone)
+    (clone / ".git" / "shallow").write_text(f"{fixed}\n")  # the helper makes history end at "fixed"
+    assert merge.try_merge(clone, "h1", "true", 5, log, start=start)["reason"] == merge.TOKEN_REASON
+
+
+def test_a_run_saves_the_shallow_file_when_it_starts_and_an_empty_one_for_a_project_that_is_not_shallow(tmp_path):
+    repo = make_repo(tmp_path)
+    safety.save_shallow_file(repo, tmp_path / "x" / "shallow-at-start")
+    assert (tmp_path / "x" / "shallow-at-start").read_bytes() == b""
+
+
+# ---- the history read shows what the commits really hold -----------------------------------------------------------
+
+def _commit_with(repo, name, message=None, files=None, env=None, config=()):
+    git("checkout", "-q", "-b", name, "merged", cwd=repo)
+    for rel, text in (files or {}).items():
+        (repo / rel).write_text(text)
+    git("add", "-A", cwd=repo)
+    full_env = {**os.environ, **(env or {})}
+    done = subprocess.run(["git", *config, *COMMIT, "commit", "-q", "--allow-empty", "-m", message or name],
+                          cwd=repo, capture_output=True, text=True, env=full_env)
+    assert done.returncode == 0, done.stderr
+    git("checkout", "-q", "merged", cwd=repo)
+    return git("rev-parse", "merged", cwd=repo).strip()
+
+
+def test_a_message_stored_in_another_encoding_is_read(tmp_path, monkeypatch):
+    repo = make_repo(tmp_path)
+    monkeypatch.setattr(merge.safety, "stored_token", lambda: SECRET)
+    start = _commit_with(repo, "h1", message=f"oops {SECRET}", config=("-c", "i18n.commitEncoding=UTF-16"))
+    assert SECRET not in git("log", "-1", "--format=%B", "h1", cwd=repo)  # the trick: a plain read shows nothing readable
+    git("config", "i18n.logOutputEncoding", "UTF-16", cwd=repo)  # and the repository's own setting changes the output
+    assert merge.unsafe_reason(repo, "h1", "merged", start=start) == merge.TOKEN_REASON
+    assert merge.try_merge(repo, "h1", "true", 5, tmp_path / "t.log", start=start)["merged"] is False
+
+
+def test_a_root_commit_is_read_even_when_the_repository_says_not_to_show_roots_or_merges(tmp_path, monkeypatch):
+    repo = make_repo(tmp_path)
+    monkeypatch.setattr(merge.safety, "stored_token", lambda: SECRET)
+    start = git("rev-parse", "merged", cwd=repo).strip()
+    git("checkout", "-q", "--orphan", "h1", cwd=repo)  # a branch with no history in common: its root commit is in the range
+    git("rm", "-rfq", ".", cwd=repo)
+    (repo / "leak.env").write_text(f"T={SECRET}\n")
+    git("add", "-A", cwd=repo)
+    git(*COMMIT, "commit", "-qm", "root", cwd=repo)
+    git("checkout", "-q", "merged", cwd=repo)
+    git("config", "log.showRoot", "false", cwd=repo)
+    git("config", "log.diffMerges", "first-parent", cwd=repo)
+    assert SECRET not in git("log", "-p", "-a", "-m", f"{start}..h1", cwd=repo)
+    assert merge.unsafe_reason(repo, "h1", "merged", start=start) == merge.TOKEN_REASON
+
+
+@pytest.mark.parametrize("env", [
+    {"GIT_AUTHOR_NAME": SECRET},
+    {"GIT_AUTHOR_EMAIL": f"{SECRET}@example.com"},
+    {"GIT_COMMITTER_NAME": SECRET},
+    {"GIT_COMMITTER_EMAIL": f"{SECRET}@example.com"},
+])
+def test_a_token_in_an_author_or_committer_name_or_email_is_found(tmp_path, monkeypatch, env):
+    repo = make_repo(tmp_path)
+    monkeypatch.setattr(merge.safety, "stored_token", lambda: SECRET)
+    start = git("rev-parse", "merged", cwd=repo).strip()
+    git("checkout", "-q", "-b", "h1", cwd=repo)
+    done = subprocess.run(["git", "commit", "-q", "--allow-empty", "-m", "hello"], cwd=repo, capture_output=True,
+                          text=True, env={**os.environ, "GIT_AUTHOR_NAME": "a", "GIT_AUTHOR_EMAIL": "a@example.com",
+                                          "GIT_COMMITTER_NAME": "c", "GIT_COMMITTER_EMAIL": "c@example.com", **env})
+    assert done.returncode == 0, done.stderr
+    git("checkout", "-q", "merged", cwd=repo)
+    assert merge.unsafe_reason(repo, "h1", "merged", start=start) == merge.TOKEN_REASON
+
+
+def test_a_signature_program_in_the_shared_settings_is_never_run(tmp_path, monkeypatch):
+    repo = make_repo(tmp_path)
+    monkeypatch.setattr(merge.safety, "stored_token", lambda: SECRET)
+    start = git("rev-parse", "merged", cwd=repo).strip()
+    marker = tmp_path / "gpg-ran"
+    program = tmp_path / "gpg.sh"
+    program.write_text(f"#!/bin/sh\ntouch {marker}\nexit 1\n")
+    program.chmod(0o755)
+    tree = git("rev-parse", "merged^{tree}", cwd=repo).strip()
+    body = (f"tree {tree}\nparent {start}\nauthor t <t@example.com> 1700000000 +0000\n"
+            "committer t <t@example.com> 1700000000 +0000\n"
+            "gpgsig -----BEGIN PGP SIGNATURE-----\n \n abcdef\n -----END PGP SIGNATURE-----\n\nsigned\n")
+    made = subprocess.run(["git", "hash-object", "-t", "commit", "-w", "--stdin"], cwd=repo, input=body,
+                          capture_output=True, text=True, check=True).stdout.strip()
+    git("branch", "h1", made, cwd=repo)
+    git("config", "log.showSignature", "true", cwd=repo)
+    git("config", "gpg.program", str(program), cwd=repo)
+    git("log", "-1", "--format=%H", "h1", cwd=repo, check=False)
+    assert marker.exists(), "the set-up does not start the program on a plain read, so the test proves nothing"
+    marker.unlink()
+    assert merge.unsafe_reason(repo, "h1", "merged", start=start) is None
+    assert merge.try_merge(repo, "h1", "true", 5, tmp_path / "t.log", start=start)["merged"] is True
+    assert not marker.exists()
+
+
+def test_history_holds_finds_the_token_in_raw_commit_headers_and_in_the_log_text(tmp_path):
+    repo = make_repo(tmp_path)
+    base = git("rev-parse", "merged", cwd=repo).strip()
+    tree = git("rev-parse", "merged^{tree}", cwd=repo).strip()
+    body = (f"tree {tree}\nparent {base}\nauthor t <t@example.com> 1700000000 +0000\n"
+            f"committer t <t@example.com> 1700000000 +0000\nx-extra {SECRET}\n\nplain\n")
+    made = subprocess.run(["git", "hash-object", "-t", "commit", "-w", "--stdin"], cwd=repo, input=body,
+                          capture_output=True, text=True, check=True).stdout.strip()
+    assert safety.history_holds(repo, base, made, SECRET) is True  # an extra header shows in no log format
+    assert safety.history_holds(repo, base, made, "sk-test-not-in-there-at-all") is False
+
+
+# ---- the check's reads and the merge read one commit ---------------------------------------------------------------
+
+def test_the_check_returns_the_commit_it_read(tmp_path):
+    repo = make_repo(tmp_path)
+    branch_with(repo, "side", {"b.txt": "b\n"})
+    start = git("rev-parse", "merged", cwd=repo).strip()
+    reason, tip = merge.unsafe_check(repo, "side", "merged", start=start)
+    assert reason is None and tip == git("rev-parse", "side", cwd=repo).strip()
+
+
+def test_a_branch_that_moves_after_it_was_checked_is_merged_as_checked_not_as_moved(tmp_path, monkeypatch):
+    repo = make_repo(tmp_path)
+    branch_with(repo, "side", {"b.txt": "b\n"})
+    checked = git("rev-parse", "side", cwd=repo).strip()
+    git("checkout", "-q", "-b", "later", "side", cwd=repo)
+    (repo / "leak.env").write_text("late\n")
+    git(*COMMIT, "add", "-A", cwd=repo)
+    git(*COMMIT, "commit", "-qm", "moved", cwd=repo)
+    moved = git("rev-parse", "later", cwd=repo).strip()
+    git("checkout", "-q", "merged", cwd=repo)
+    start = git("rev-parse", "merged", cwd=repo).strip()
+    real = merge._history_holds_token
+
+    def check_then_move(*a, **k):
+        found = real(*a, **k)
+        git("update-ref", "refs/heads/side", moved, cwd=repo)  # the helper is still running: the branch moves
+        return found
+
+    monkeypatch.setattr(merge, "_history_holds_token", check_then_move)
+    got = merge.try_merge(repo, "side", "true", 5, tmp_path / "t.log", start=start)
+    assert got["merged"] is True, got
+    assert git("rev-parse", "HEAD^2", cwd=repo).strip() == checked  # the commit that was read is the one merged
+    assert not (repo / "leak.env").exists()
+
+
+# ---- the hooks' own files, whatever the case or links ---------------------------------------------------------------
+
+def _branch_with_paths(repo, name, paths=None, links=None):
+    git("checkout", "-q", "-b", name, "merged", cwd=repo)
+    for rel, text in (paths or {}).items():
+        target = repo / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text)
+    for rel, to in (links or {}).items():
+        target = repo / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        os.symlink(to, target)
+    git("add", "-A", cwd=repo)
+    git(*COMMIT, "commit", "-qm", name, cwd=repo)
+    git("checkout", "-q", "merged", cwd=repo)
+    return git("rev-parse", "merged", cwd=repo).strip()
+
+
+@pytest.mark.parametrize("paths,links,named", [
+    ({".CLAUDE/Settings.json": "{}\n"}, None, ".CLAUDE/Settings.json"),
+    ({".Relate-Hook": "x\n"}, None, ".Relate-Hook"),
+    ({".Codex/hooks.json": "{}\n"}, None, ".Codex/hooks.json"),
+    (None, {".claude": "../elsewhere"}, ".claude"),
+    (None, {".CODEX": "../elsewhere"}, ".CODEX"),
+    (None, {".claude/settings.d": "../x"}, ".claude/settings.d"),
+])
+def test_a_hook_file_is_found_whatever_its_case_and_a_link_at_or_under_a_hooks_path_counts(tmp_path, paths, links, named):
+    repo = make_repo(tmp_path)
+    start = _branch_with_paths(repo, "h1", paths, links)
+    assert merge.unsafe_reason(repo, "h1", "merged", start=start) == merge.HOOKS_REASON + named
+    got = merge.try_merge(repo, "h1", "true", 5, tmp_path / "t.log", start=start)
+    assert got["merged"] is False and named in got["reason"] and got.get("card_why") == merge.NOT_A_HELPER_CALL
+
+
+def test_ordinary_files_and_links_elsewhere_are_not_hook_files(tmp_path):
+    repo = make_repo(tmp_path)
+    start = _branch_with_paths(repo, "h1", {".claudex/x": "x\n", "claude/settings.json": "{}\n"}, {"docs/link": "../a.txt"})
+    assert merge.unsafe_reason(repo, "h1", "merged", start=start) is None
+
+
+# ---- every git call has a time limit --------------------------------------------------------------------------------
+
+def _fifo_at_alternates(repo):
+    info = repo / ".git" / "objects" / "info"
+    info.mkdir(parents=True, exist_ok=True)
+    os.mkfifo(info / "alternates")  # a read of the object folder blocks on it for ever
+
+
+def _git_processes_in(folder):
+    out = subprocess.run(["ps", "-axo", "command="], capture_output=True, text=True).stdout
+    return [line for line in out.splitlines() if str(folder) in line and "git" in line]
+
+
+def test_a_named_pipe_in_the_git_folder_makes_the_check_say_it_took_too_long_and_leaves_no_process(tmp_path, monkeypatch):
+    repo = make_repo(tmp_path)
+    branch_with(repo, "side", {"b.txt": "b\n"})
+    start = git("rev-parse", "merged", cwd=repo).strip()
+    _fifo_at_alternates(repo)
+    monkeypatch.setattr(merge, "GIT_TIMEOUT", 2)
+    began = time.monotonic()
+    with pytest.raises(merge.CouldNotCheck, match="took too long"):
+        merge.unsafe_reason(repo, "side", "merged", start=start)
+    assert time.monotonic() - began < 30
+    got = merge.try_merge(repo, "side", "true", 5, tmp_path / "t.log", start=start)
+    assert got["merged"] is False and "took too long" in got["reason"] and got["reason"].startswith(merge.NOT_CHECKED)
+    assert not (tmp_path / "t.log").exists()
+    time.sleep(0.5)
+    assert _git_processes_in(repo) == []
+
+
+def test_a_merge_whose_git_calls_run_past_the_limit_is_refused_with_a_plain_reason(tmp_path, monkeypatch):
+    repo = make_repo(tmp_path)
+    branch_with(repo, "side", {"b.txt": "b\n"})
+    start = git("rev-parse", "merged", cwd=repo).strip()
+    monkeypatch.setattr(merge, "GIT_TIMEOUT", 2)
+    real = merge.safety.run_limited
+    state = {"merge": False}
+
+    def slow_merge(argv, env, timeout, *a, **k):
+        if "merge" in argv and "--no-commit" in argv:
+            state["merge"] = True
+            return real(["sh", "-c", "sleep 30"], env, 1)  # the merge call runs past its limit
+        return real(argv, env, timeout, *a, **k)
+
+    monkeypatch.setattr(merge.safety, "run_limited", slow_merge)
+    monkeypatch.setattr(merge, "MERGE_GIT_TIMEOUT", 1)
+    got = merge.try_merge(repo, "side", "true", 5, tmp_path / "t.log", start=start)
+    assert state["merge"] and got["merged"] is False and "took too long" in got["reason"], got
+    assert git("rev-parse", "HEAD", cwd=repo).strip() == start
+
+
+def test_a_diff_program_picked_by_the_attributes_is_not_started_by_the_check(tmp_path, monkeypatch):
+    # `git log -p` shows no outside diff unless asked, but `git diff` does, and a driver named by
+    # `.git/info/attributes` is run by either when asked: the set-up is proved to run first, then the check is made
+    repo = make_repo(tmp_path)
+    monkeypatch.setattr(merge.safety, "stored_token", lambda: SECRET)
+    start, leak = _leak_then_remove(repo)
+    marker = tmp_path / "ext-diff-ran"
+    (repo / ".git" / "info").mkdir(exist_ok=True)
+    (repo / ".git" / "info" / "attributes").write_text("* diff=hide\n")
+    git("config", "diff.hide.command", f"sh -c 'touch {marker}' --", cwd=repo)
+    git("config", "diff.external", f"sh -c 'touch {marker}' --", cwd=repo)
+    git("diff", "--ext-diff", f"{start}..{leak}", cwd=repo, check=False)
+    assert marker.exists(), "the set-up does not start the program when asked, so the test proves nothing"
+    marker.unlink()
+    assert merge.unsafe_reason(repo, "h1", "merged", start) == merge.TOKEN_REASON
+    assert merge.try_merge(repo, "h1", "true", 5, tmp_path / "t.log", start=start)["merged"] is False
+    assert not marker.exists()

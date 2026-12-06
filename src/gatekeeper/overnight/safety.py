@@ -228,7 +228,7 @@ def history_holds(folder: Path, base: str, branch: str, secret: str, timeout: fl
         return False
     ids = [line for line in listed.stdout.split() if line]
     if ids:
-        raw = run_limited(git_args(*where, "cat-file", "--batch"), env, left(), input="\n".join(ids) + "\n")
+        raw = run_limited(git_args(*where, "cat-file", "--batch"), env, left(), input=("\n".join(ids) + "\n").encode())
         if raw.returncode != 0 and strict:
             raise RuntimeError("git could not read the history")
         if any(n in raw.stdout for n in _needles(secret)):

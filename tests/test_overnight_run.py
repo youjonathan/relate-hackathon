@@ -763,6 +763,10 @@ def end_unmerged(kitchen, branch, work, n, reason="stopped"):
     return night.end_helper(record, reason)
 
 
+def tip_of(kitchen, branch):
+    return git("rev-parse", branch, cwd=kitchen.repo).strip()
+
+
 def take_of(kitchen, n):
     from gatekeeper.overnight import summary
     built = summary.build(kitchen.run())
@@ -773,7 +777,7 @@ def test_a_stopped_helpers_branch_that_changed_the_claude_settings_gets_no_merge
     kitchen.cli(*kitchen.argv("--foreground", parts=(CHOICE_MATCH,), test=False))
     branch, work = helper_branch(kitchen, tmp_path, "settings", {".claude/settings.json": "{}\n", "a.txt": "x\n"})
     record = end_unmerged(kitchen, branch, work, 7, "stopped")
-    assert record["unsafe"] == {"reason": "it changes the hooks' own files: .claude/settings.json"}
+    assert record["unsafe"] == {"reason": "it changes the hooks' own files: .claude/settings.json", "tip": tip_of(kitchen, branch)}
     take = take_of(kitchen, 7)
     assert take.endswith("Do not merge it as it is: it changes the hooks' own files: .claude/settings.json.")
     assert "git merge" not in take
@@ -791,7 +795,7 @@ def test_a_run_with_no_test_command_gives_no_merge_line_for_a_branch_holding_the
     kitchen.cli(*kitchen.argv("--foreground", parts=(CHOICE_MATCH,), test=False))
     branch, work = helper_branch(kitchen, tmp_path, "leaky", {"b.txt": "x\n"}, token_commit=token)
     record = end_unmerged(kitchen, branch, work, 8, "finished")
-    assert record["unsafe"] == {"reason": "a commit of it holds the stored Claude token"}
+    assert record["unsafe"] == {"reason": "a commit of it holds the stored Claude token", "tip": tip_of(kitchen, branch)}
     take = take_of(kitchen, 8)
     assert "Do not merge it as it is: a commit of it holds the stored Claude token." in take and "git merge" not in take
     assert token not in json.dumps(record) and token not in json.dumps(cards.load(kitchen.run()))
@@ -806,15 +810,18 @@ def test_a_helper_moving_the_runs_merged_branch_onto_its_tip_does_not_make_its_t
     git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "clean now", cwd=work)
     git("update-ref", f"refs/heads/{kitchen.data()['integration_branch']}", branch, cwd=kitchen.repo)  # the helper moves it
     record = end_unmerged(kitchen, branch, work, 12, "finished")
-    assert record["unsafe"] == {"reason": "a commit of it holds the stored Claude token"}
+    assert record["unsafe"] == {"reason": "a commit of it holds the stored Claude token", "tip": tip_of(kitchen, branch)}
 
 
 def test_a_clean_unmerged_branch_still_gets_the_merge_line(kitchen, tmp_path):
     kitchen.cli(*kitchen.argv("--foreground", parts=(CHOICE_MATCH,), test=False))
     branch, work = helper_branch(kitchen, tmp_path, "clean", {"c.txt": "x\n"})
     record = end_unmerged(kitchen, branch, work, 9, "stopped")
-    assert record["unsafe"] == {"reason": None}
+    assert record["unsafe"] == {"reason": None, "tip": tip_of(kitchen, branch)}  # the commit that was checked
     assert f"If you want it, run `git merge {branch}`" in take_of(kitchen, 9)
+    git("update-ref", f"refs/heads/{branch}", git("rev-parse", "HEAD", cwd=kitchen.repo).strip(), cwd=kitchen.repo)  # it moves
+    take = take_of(kitchen, 9)
+    assert "git merge" not in take and "moved after it was checked, so look at it before you merge it" in take
 
 
 def test_the_check_runs_in_the_project_so_a_helper_that_breaks_its_own_git_link_is_still_found_unsafe(kitchen, tmp_path):
@@ -824,7 +831,7 @@ def test_the_check_runs_in_the_project_so_a_helper_that_breaks_its_own_git_link_
     git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x", cwd=work)
     (work / ".git").unlink()  # every git command in the helper's own folder now fails
     record = end_unmerged(kitchen, branch, work, 10, "stopped")
-    assert record["unsafe"] == {"reason": "it changes the hooks' own files: .claude/settings.json"}
+    assert record["unsafe"] == {"reason": "it changes the hooks' own files: .claude/settings.json", "tip": tip_of(kitchen, branch)}
 
 
 def test_a_branch_that_does_not_exist_is_saved_as_not_checked_and_gets_no_merge_line(kitchen, tmp_path):
