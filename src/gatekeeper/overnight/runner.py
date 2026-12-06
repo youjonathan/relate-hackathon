@@ -1174,6 +1174,11 @@ def _stop_orphans(run: RunPaths, kit: Kit) -> bool:
         title = (record.get("part") or {}).get("title", "")
         command = procs.command_of(pid)
         leave = False
+        # the run died before this: the helper's time ends at the run's last sign of life (read before the
+        # helper is stopped, which can add stream lines), not now
+        last = usage.died_end(run, record, datetime.now(timezone.utc))
+        began = usage.time_of(record.get("started_at"))
+        last = max(last, began) if last and began else last or began
         if STAMP in command and str(run.helper(n).root) in command:
             procs.stop_group(pid, STAMP)
             end = time.monotonic() + GROUP_WAIT
@@ -1188,10 +1193,6 @@ def _stop_orphans(run: RunPaths, kit: Kit) -> bool:
             said = f"Helper {n:02d} ({title}) had already gone."
         log(run, said)
         try:
-            # the run died before this: the helper's time ends at the run's last sign of life, not now
-            last = usage.died_end(run, record, datetime.now(timezone.utc))
-            began = usage.time_of(record.get("started_at"))
-            last = max(last, began) if last and began else last or began
             night.end_helper(record, "stopped", leftovers=not leave,
                              ended_at=last.strftime("%Y-%m-%dT%H:%M:%SZ") if last else None)
             if record.get("wip_commit"):
