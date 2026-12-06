@@ -180,8 +180,8 @@ def zombies():
             and line.split()[2].startswith("Z")]
 
 
-def test_every_route_says_409_without_a_project(world):
-    shown = Page(pageserver.make_server(world.laptop, 0, None, None))
+def test_every_route_says_409_without_a_project(kitchen):
+    shown = Page(pageserver.make_server(kitchen.world.laptop, 0, None, None))
     try:
         for method, path in (("GET", "/api/agents"), ("GET", "/api/agents/20261205-100000/1/diff"),
                              ("POST", "/api/agents/start"), ("POST", "/api/agents/overnight"),
