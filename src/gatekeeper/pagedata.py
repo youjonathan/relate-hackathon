@@ -598,7 +598,27 @@ class PageData:
                         "idea_forked": r["idea_id"] is not None and forked.get(r["idea_id"], 0) > 1,
                         **extras[r["id"]]})
         out.sort(key=lambda v: (v["at"] or "", v["id"]), reverse=True)
+        # the change log's order is the true order: two changes in one second sort by it; a version the
+        # log holds no change record of goes below every version it does, in (at, id) order, newest first
+        place = self._log_places(self._log_entries()[0])
+        out.sort(key=lambda v: place.get(v["id"], -1), reverse=True)  # stable: the (at, id) order stays among the unplaced
         return out
+
+    @staticmethod
+    def _log_places(entries: list[dict]) -> dict[str, int]:
+        """Each version a taken change record of the log signs, with the record's place in the log."""
+        place: dict[str, int] = {}
+        for i, e in enumerate(entries):
+            if e.get("kind") not in ("own", "received"):
+                continue
+            act = e["record"].get("action")
+            if not isinstance(act, dict) or act.get("action") != "change_of_mind":
+                continue
+            try:
+                place.setdefault(changes_mod.parse_statement(act["statement"]).version, i)
+            except changes_mod.ChangeError:
+                continue
+        return place
 
     def _product_fields(self, rows: list[dict]) -> dict[str, dict]:
         """For each version row: `product` (text or None), `part_notes` (part id, part name,

@@ -128,6 +128,29 @@ def test_changes_newest_first(data):
     assert got["coverage"] == "all 2 versions, newest first (1 current)"
 
 
+def test_two_changes_in_one_second_list_the_later_log_record_first(tmp_path):
+    """Both made at the same second; the later one's id sorts before the earlier one's, so only the
+    change log's order puts it on top. A version the log has no record of goes below both."""
+    from gatekeeper.changes import build_statement
+    d = make_copy(tmp_path / "same-second")
+    same = "2026-11-28T11:50:00Z"
+    c = relate.connect(str(d / "graph"))
+    try:
+        for v in ("version-zzz-earlier", "version-aaa-later", "version-not-in-log"):
+            c.execute(f"CREATE (:Version {{id: '{v}', sentence: 's', at: '{same}'}})")
+    finally:
+        c.close()
+    lines = ""
+    for n, v in enumerate(("version-zzz-earlier", "version-aaa-later"), 1):
+        text = build_statement("maya", "maya-laptop", v, "idea-maya", "s", "r")
+        act = {"action": "change_of_mind", "statement": text, "assertion": ASSERTION, "credential": "x"}
+        lines += records.entry_line(records.own_entry(n, records.make_record(n, "maya-laptop", "maya", same, act, KEY)))
+    (d / "changes.jsonl").write_text(lines, encoding="utf-8")
+    with PageData(d) as data:
+        got = [c["id"] for c in data.changes()["changes"]]
+    assert got[:3] == ["version-aaa-later", "version-zzz-earlier", "version-not-in-log"]
+
+
 def test_a_fork_is_named(tmp_path):
     d = make_copy(tmp_path / "forked")
     c = relate.connect(str(d / "graph"))
