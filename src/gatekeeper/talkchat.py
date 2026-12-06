@@ -549,6 +549,7 @@ def build(inp: Inputs) -> dict:
         if conv is not None:
             made = turn_messages(t, person)
             for m in made:
+                m["to"] = m["to"] or (to_label(t.get("for") or []) if conv == "team" else "")
                 if m["id"].endswith(":ask") and t["id"] in inp.state["asked"]:
                     m["buttons"] = []
                     _join_note(m, ASKED + "“" + m["text"] + "”.")
