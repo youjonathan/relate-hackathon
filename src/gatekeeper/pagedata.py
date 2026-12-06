@@ -27,6 +27,7 @@ from .kinds import shop as shop_kinds
 NAME_FIELDS = ("title", "sentence", "name", "path")
 START_WAIT = 30  # seconds to wait for the read-only server to answer
 QUERY_WAIT = 60
+LAST_GOOD_KEPT = 64  # answers kept for the routes that sort (one for each route and arguments)
 
 _CURRENT = "NOT EXISTS { MATCH (:Version)-[:REPLACES]->(v) }"
 
@@ -391,6 +392,7 @@ class PageData:
         self.conn = ReadOnlyConnection(self.root / "graph")
         self._graph_id = self._graph_identity()
         self._closed = False
+        self._last_good: dict[tuple, dict] = {}
 
     def _graph_identity(self) -> tuple[int, int]:
         try:
@@ -611,8 +613,24 @@ class PageData:
         return {"changes": versions, "forked_ideas": forks,
                 "coverage": f"all {_plural(len(versions), 'version')}, newest first ({current} current{fork_note})"}
 
+    def _or_last_good(self, key: tuple, ask) -> dict:
+        """The answer for a route that sorts. When the store changed under the sorting on every try
+        (`sorting.SortingChanged`), the last answer this route gave for the same arguments goes
+        out again; with none, the error goes on (docs/page-data.md, "Reading while the store changes")."""
+        try:
+            found = ask()
+        except sorting.SortingChanged:
+            if key in self._last_good:
+                return self._last_good[key]
+            raise
+        self._last_good.pop(key, None)
+        self._last_good[key] = found
+        while len(self._last_good) > LAST_GOOD_KEPT:
+            del self._last_good[next(iter(self._last_good))]
+        return found
+
     def change(self, version_id: str) -> dict:
-        return self._read(lambda: self._change(version_id))
+        return self._or_last_good(("change", version_id), lambda: self._read(lambda: self._change(version_id)))
 
     def _change(self, version_id: str) -> dict:
         entries = self._log_entries()[0]  # the log is read once for this answer
@@ -810,7 +828,7 @@ class PageData:
     # ---- the graph ----
 
     def graph(self, version_id: str | None = None) -> dict:
-        return self._read(lambda: self._graph(version_id))
+        return self._or_last_good(("graph", version_id), lambda: self._read(lambda: self._graph(version_id)))
 
     def _graph(self, version_id: str | None) -> dict:
         kinds = sorted(k for k in self.kinds.fields if k not in NOT_DRAWN_KINDS)

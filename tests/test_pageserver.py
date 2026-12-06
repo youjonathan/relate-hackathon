@@ -176,6 +176,36 @@ def test_an_unexpected_error_is_a_json_500_and_the_server_goes_on(tmp_path, caps
         server.data.close()
 
 
+def test_a_route_that_sorts_answers_its_last_good_answer_when_the_store_keeps_changing(tmp_path, monkeypatch):
+    """`GET /api/changes/<id>` and `GET /api/graph?version=`: the same route and arguments answer again
+    what they answered before; with no answer before, the 500 of any unexpected error (`SortingChanged`
+    is no `PageDataError`)."""
+    from gatekeeper import sorting
+    from gatekeeper.pageserver import make_server
+    server = make_server(make_copy(tmp_path / "copy"), 0)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        change = call(port, "/api/changes/version-2")
+        graph = call(port, "/api/graph?version=version-2")
+        assert change[0] == 200 and graph[0] == 200
+
+        def always_changing(conn, version_id):
+            raise sorting.SortingChanged("the store changed while the sorting was reading")
+        monkeypatch.setattr(sorting, "sort_version", always_changing)
+        assert call(port, "/api/changes/version-2") == change
+        assert call(port, "/api/graph?version=version-2") == graph
+        status, body = call(port, "/api/changes/version-1")  # never answered before: no made-up answer
+        assert status == 500 and json.loads(body)["ok"] is False
+        assert call(port, "/api/helpers")[0] == 200
+    finally:
+        server.shutdown()
+        thread.join(timeout=10)
+        server.server_close()
+        server.data.close()
+
+
 APP = ROOT / "src" / "gatekeeper" / "app"
 SCREENS = ("graph", "product", "change", "helpers", "new", "notes", "demo", "event", "research")
 STATIC = {"index.html": "text/html", "look.css": "text/css", "app.js": "text/javascript", "queue.js": "text/javascript",
