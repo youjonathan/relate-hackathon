@@ -5,7 +5,7 @@ a question route answers the same both times. The question routes, the drafting 
 through tests/js/app_harness.cjs, answer or draw nothing of questions while the switch is off.
 
 Hook texts are tested in tests/test_question_hooks.py. Every passkey here is a software passkey: the tests show the
-checks work, not that a real passkey protects anyone. Ports 8860 to 8869; every server is stopped by its process id."""
+checks work, not that a real passkey protects anyone. Ports 8860 to 8899 (as tests/test_question_reads.py); every server is stopped by its process id."""
 
 import json
 import socket
@@ -41,14 +41,14 @@ PLAIN_ROUTES = ["/api/copies", "/api/changes", "/api/helpers", "/api/graph", f"/
 
 
 def port_from_8860() -> int:
-    for port in range(8860, 8870):
+    for port in range(8860, 8900):
         with socket.socket() as sock:
             try:
                 sock.bind(("127.0.0.1", port))
             except OSError:
                 continue
             return port
-    raise RuntimeError("no free port from 8860 to 8869")
+    raise RuntimeError("no free port from 8860 to 8899")
 
 
 def settled(answer):

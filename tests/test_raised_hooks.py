@@ -301,6 +301,7 @@ def test_a_session_start_that_tells_a_version_ends_with_the_say_back_fact_and_th
     assert code == 0, err
     lines = context(out).splitlines()
     assert lines[-1] == questionhooks.CLASH_SENTENCE and lines[-2].startswith("This helper's own reading of this change")
+    (world.laptop / "switches-on.json").unlink()  # `up` wrote the copy's run file with `questions` on; with it gone, the switch is off here
     off, _, _ = hook(world, "SessionStart", "tell", session="55555555-aaaa-bbbb-cccc-666666666666", extra={"source": "startup"}, env={"RELATE_SWITCHES_ON": ""})
     assert "--clash" not in context(off)
 
