@@ -113,7 +113,7 @@ class TalkChatWrites:
             nstate = talknext.read_state(self.root, self.person)
             cstate = talkchat.read_state(self.root, self.person)
             found = talknext.next_thing(data, self.person, nstate) if self.person else None
-            news = self.talk_next.news(nstate["looked_at"], data, talkchat.news_skip(cstate)) if self.person else None
+            news = self.talk_next.chat_news(nstate["looked_at"], data, talkchat.news_skip(cstate, nstate["looked_at"])) if self.person else None
         except PageDataError as e:
             raise WriteError(503, f"the read-only server could not answer: {e}") from None
         try:
@@ -146,7 +146,9 @@ class TalkChatWrites:
 
     def read(self, body: dict) -> tuple[int, dict]:
         """`POST /api/talk/chat/read {"conversation", "news"?}`: the messages in it count as read for this person. `news` is
-        the ids of the news lines and summary the page drew; in You only those still shown are kept and counted read."""
+        the ids of the news lines the page drew; in You the oldest waiting lines among them (in order, with no gap) are kept
+        as the person's own messages and `looked_at` moves to the newest of them, so the lines are no longer unread; a read
+        that keeps none counts none read."""
         if self.person is None:
             raise WriteError(503, NO_PERSON)
         unknown = sorted(set(body) - {"conversation", "news"})
@@ -161,22 +163,18 @@ class TalkChatWrites:
             raise WriteError(400, "conversation is team or you")
         with self._lock:
             feed, inp, _, _, nstate = self._feed()
-            extra = []
-            seen = feed[conv]["messages"]   # what the person had in front of them: lines the read reveals are not marked read
-            if conv == "you":   # the lines the page drew stay in You as the person's own kept messages, then `looked_at` moves past them
-                have = {k["id"] for k in inp.state["news"]}
-                live = [m for m in seen if m["id"].startswith("news:") and m["id"] not in have]
-                ids, upto, covers = talkchat.read_news(inp.news, live, sent)
-                inp.state["news"] = talkchat.kept_news([m for m in live if m["id"] in ids], inp.state, _now(), covers)
-                extra = [k["id"] for k in inp.state["news"] if k["id"] not in have]   # the kept lines (and summary) count read too
-                self._write(inp.state)
-                self._looked(nstate, upto)
-                feed, inp, _, _, nstate = self._feed()
-                if sent is not None:   # a news line the page did not draw is not counted read
-                    seen = [m for m in seen if not m["id"].startswith("news:") or m["id"] in sent or m["id"] in have]
+            seen = feed[conv]["messages"]   # what the person had in front of them
+            if conv == "you":   # the news lines the page drew stay in You as the person's own kept messages, then `looked_at` moves to the newest
+                waiting = [m for m in seen if m["id"].startswith("news:") and m["id"] != "news:more" and m["id"] not in {k["id"] for k in inp.state["news"]}]
+                ids, upto = talkchat.read_news(waiting, sent)
+                if ids:
+                    talkchat.keep_news(inp.state, [m for m in waiting if m["id"] in ids], nstate.get("looked_at") or "", upto)
+                    self._write(inp.state)
+                    self._looked(nstate, upto)
+                    feed, inp, _, _, nstate = self._feed()
             state = inp.state
-            shown = [m for m in seen if m["status"] != "waiting"]
-            state["read"][conv] = ([m["id"] for m in shown] + extra)[-talkchat.READ_KEPT:]
+            shown = [m for m in seen if m["status"] != "waiting" and not (conv == "you" and m["id"].startswith("news:"))]   # the news counts by being kept, not by being read
+            state["read"][conv] = [m["id"] for m in shown][-talkchat.READ_KEPT:]
             newest = max((m["at"] for m in shown if m["at"]), default="")
             state["read_at"][conv] = max(state["read_at"][conv], newest)
             self._write(state)
@@ -184,8 +182,8 @@ class TalkChatWrites:
 
     def _looked(self, nstate: dict, newest: str) -> None:
         """Reading You is looking at the news: `looked_at` moves to `newest` (`talkchat.read_news`: the newest line the read
-        showed, every older one having been shown before), so the same lines are not news again; what the read showed is
-        kept as the person's messages first (`talkchat.kept_news`), so none vanishes (`POST /api/talk/next/seen` does the
+        kept, every older one having been kept before), so the same lines are not news again; what the read showed is
+        kept as the person's messages first (`talkchat.keep_news`), so none vanishes (`POST /api/talk/next/seen` does the
         same for the older next-thing panel, which keeps nothing)."""
         if not newest:
             return
