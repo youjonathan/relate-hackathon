@@ -164,3 +164,11 @@ def test_with_the_talk_switch_off_mid_draft_the_draft_request_carries_no_talk_tu
         spec["answers"]["/api/switches"] = switches
         body = drafts_posts(run(spec, tmp_path))[0]["body"]
         assert "talk_turn" not in body and body["idea_title"] == "Shift Match"
+
+
+def test_with_the_talk_switch_off_a_drafted_plan_page_shows_no_talk_words_and_no_link_to_talk(tmp_path):
+    for first in (True, False):
+        s = run(plan(saved(), first=first, talk=False), tmp_path)["screen"]
+        assert "Back to Talk" not in s and 'data-go="#/talk"' not in s and "Written from what you told Talk" not in s, first
+    on = run(plan(saved(), first=False, talk=True), tmp_path)["screen"]
+    assert 'data-go="#/talk"' in on and "Back to Talk" in on          # with it on, unchanged

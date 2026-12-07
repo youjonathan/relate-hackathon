@@ -347,9 +347,10 @@
   function planLines(ctx) {   // one plain line saying where the form came from, or why nothing was filled
     var d = S.pl;
     if (!d) return '';
+    var talkOn = App.switchOn('talk');   // with the switch off the page names no Talk and links to none
     var back = '<span class="grow"></span><span class="btn sm ghost" data-go="#/talk">Back to Talk</span>';
     function line(text, warn, withBack) {
-      return '<div class="acts nw-bnote"><span class="note' + (warn ? ' nw-warn' : '') + '">' + esc(text) + '</span>' + (withBack ? back : '') + '</div>';
+      return '<div class="acts nw-bnote"><span class="note' + (warn ? ' nw-warn' : '') + '">' + esc(text) + '</span>' + (withBack && talkOn ? back : '') + '</div>';
     }
     var x = d.data;
     if (!x) return d.missing ? line('That drafted plan is not on this laptop. Write the plan yourself.', true, false) : '';
@@ -358,7 +359,7 @@
     if (!planOf(x)) return line('That is not a drafted first plan. Write the plan yourself.', true, false);
     if (ctx.ver) return line('A first plan has been confirmed since this was drafted.', true, true);
     if (!d.filled) return '';
-    return line('Written from what you told Talk. It can be wrong: check each line.', false, true);
+    return talkOn ? line('Written from what you told Talk. It can be wrong: check each line.', false, true) : '';
   }
   function planFetch(id) {   // reads the drafted plan; asked again while it is still being written
     function tick() {
