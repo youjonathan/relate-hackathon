@@ -19,8 +19,9 @@ from pathlib import Path
 
 import relate
 
-from . import demostate, eventstate, researchstate, saidback, session, sorting
-from .pagedata import load_kinds_file
+from . import demostate, endings, eventstate, hooks, researchstate, saidback, session, sorting
+from .name import DISPLAY_NAME
+from .pagedata import LISTED, cannot_hear, load_kinds_file
 from .sorting import short
 from .team_example import PEOPLE
 
@@ -98,6 +99,8 @@ def _why(a: dict) -> str:
     return "; ".join(dict.fromkeys(ways))
 
 
+PROGRAM_NAMES = {"opencode": "OpenCode"}  # the screens' words for the programs that have no hooks
+
 LATE_SECONDS = 30  # heard this long or longer after the version was signed counts as late
 
 
@@ -154,7 +157,15 @@ def _clauses(text: str) -> list[str]:
     return lines
 
 
-def report(res: dict, said: list[dict] | None = None) -> list[str]:
+def _listed_ids(conn) -> frozenset:
+    """The ids of the helpers a person listed (`docs/listed-helpers.md`); none on a copy whose kinds lack `LISTED_BY`."""
+    try:
+        return frozenset(r["agent"] for r in conn.execute(LISTED).fetchall())
+    except Exception:
+        return frozenset()
+
+
+def report(res: dict, said: list[dict] | None = None, listed=frozenset()) -> list[str]:
     v = res["version"]
     label = "the draft" if res.get("draft") else _label(v["id"])
     out = []
@@ -196,13 +207,21 @@ def report(res: dict, said: list[dict] | None = None) -> list[str]:
     unsorted = [a for a in agents if not a["answer"]]
     if unsorted:
         out += ["", "NOT SORTED (their work serves no part at all): " + ", ".join(a["name"] for a in unsorted)]
-    late = [a for a in agents if not a["heard"]]
+    bare = [a for a in agents if not a["heard"] and cannot_hear(a["tool"], a["id"] in listed)]
+    late = [a for a in agents if not a["heard"] and not cannot_hear(a["tool"], a["id"] in listed)]
     out += ["", f"NOT HEARD {label}: {len(late)} of {len(agents)} helpers"]
     for a in late:
         out.append(f"  {a['name']}")
     if not late:
         out.append("  nobody")
     out += _query(sorting.HEARD, v["id"])
+    if bare:   # a helper whose program has no hooks (or that a person listed) never hears: it is not waiting
+        out += ["", f"CANNOT HEAR {label}: {len(bare)} of {len(agents)} helpers"]
+        for a in bare:
+            if a["tool"] in hooks.PROGRAMS:   # listed, but its program has hooks: the listing is why it cannot hear
+                out.append(f"  {a['name']}: It is listed, so {DISPLAY_NAME} cannot tell it about changes.")
+            else:
+                out.append(f"  {a['name']}: {DISPLAY_NAME} has no hooks for {PROGRAM_NAMES.get(a['tool'], a['tool'])}, so it cannot hear.")
     gaps = [(a, _seconds_after(v.get("at"), a["heard_at"])) for a in agents if a["heard"]]
     slow = [(a, g) for a, g in gaps if g is not None and g >= LATE_SECONDS]
     out += ["", f"HEARD LATE {label}: {len(slow)} of {len(agents)} helpers"]
@@ -214,7 +233,8 @@ def report(res: dict, said: list[dict] | None = None) -> list[str]:
         out += _query(SAID_BACK, v["id"])
     c = res["coverage"]
     out += ["", f"{c['sorted']} of {c['with_work']} helpers with work sorted; "
-                f"{c['heard']} of {c['with_work']} have heard {label}"]
+                f"{c['heard']} of {c['with_work']} have heard {label}"
+                + (f"; {len(bare)} cannot hear" if bare else "")]
     return out
 
 
@@ -415,7 +435,7 @@ def _answer(conn, whatif: bool, drops: list[str], sentence: str | None, ask, cha
         raise BadArgument("the example has no single current version")
     vid = current[0]["id"]
     if not whatif:
-        lines = report(sorting.sort_version(conn, vid), _said_back(conn, vid))
+        lines = report(endings.leave_out_ended(conn, sorting.sort_version(conn, vid), changes_path), _said_back(conn, vid), _listed_ids(conn))
         return lines + demo_section(conn, changes_path) + event_section(conn, changes_path) \
             + research_section(conn, changes_path) if changes_path else lines
     choices = sorting.live_choices(conn)
@@ -428,7 +448,7 @@ def _answer(conn, whatif: bool, drops: list[str], sentence: str | None, ask, cha
         if not sentence:
             raise BadArgument("the draft needs a sentence")
     res = sorting.what_if(conn, vid, sentence, _resolve(drops, choices))
-    return report(res) + ["", "Nothing was saved: the draft was added in a batch of changes and thrown away; "
+    return report(endings.leave_out_ended(conn, res, changes_path, signed=False), listed=_listed_ids(conn)) + ["", "Nothing was saved: the draft was added in a batch of changes and thrown away; "
                               "the store is exactly as it was."]
 
 

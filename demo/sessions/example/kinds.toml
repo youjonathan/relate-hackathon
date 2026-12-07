@@ -240,7 +240,8 @@ fields = ["options", "at"]
 
 [links]
 OF        = [["Version", "Idea"], ["Heard", "Version"], ["SaidBack", "Version"], ["Demo", "Idea"],
-             ["Run", "DemoStep"], ["Heard", "Message"], ["SaidBack", "Message"]]
+             ["Run", "DemoStep"], ["Heard", "Message"], ["SaidBack", "Message"],
+             ["SaidBack", "Overturn"]]  # the last: a helper's one line about an overturn of its own line
 REPLACES  = [["Version", "Version"], ["Demo", "Demo"], ["ResearchNote", "ResearchNote"], ["Handout", "Handout"]]
 PART_OF   = [["Choice", "Version"], ["Choice", "Choice"]]
 DROPS     = [["Version", "Choice"]]
@@ -313,6 +314,8 @@ RESTED_ON     = [["Pick", "ResearchNote"]]
 RAISES        = [["Raised", "SaidBack"]]
 RAISED_ON     = [["Raised", "Work"]]
 ASKED_FROM    = [["Question", "Raised"]]
+LISTED_BY     = [["Agent", "Person"]]
+ENDED_BY      = [["Agent", "Person"]]
 
 # a piece of work added a library (`ADDED`) or made a file (`CREATED`; the File item and its CHANGED
 # link are made as for any changed file), so another helper can hear that it exists
@@ -321,7 +324,7 @@ CREATED       = [["Work", "File"]]
 
 # what only a person's signed change of mind may write: no permission slip can grant these (the
 # demo's kinds and links are written only by a person's signed demo steps and demo run, the
-# event's by a person's signed event and answers list, the judgment's by a person's signed judgment, the overturn's by a person's signed overturn, BASED_ON, a signed change's citation of
+# event's by a person's signed event and answers list, the judgment's by a person's signed judgment, the overturn's by a person's signed overturn, LISTED_BY by a person's signed listing of a helper that has no hooks, ENDED_BY by the signed ending of that listing, and BASED_ON, a signed change's citation of
 # the research notes it rests on, by a person's signed change, and the questions' kinds and links, which a
 # signed change asks, offers and picks with)
 [signed]
@@ -382,6 +385,8 @@ links = [
   ["BECAME", "Pick", "Choice"],
   ["RESTED_ON", "Pick", "ResearchNote"],
   ["ASKED_FROM", "Question", "Raised"],
+  ["LISTED_BY", "Agent", "Person"],
+  ["ENDED_BY", "Agent", "Person"],
 ]
 
 # the draft kinds: for each, the person kind whose signed statement accepts it. A draft kind is not

@@ -35,7 +35,12 @@ def test_try_prints_the_example_sorting():
     assert "priya-claude-2" in text["WARNING"] and "app.py" in text["WARNING"]
     assert "maya-opencode" in text["WARNING"] and '"Reminders" needs "Google sign-in"' in text["WARNING"]
     assert "CARRY ON: 1 of 5" in text["CARRY ON"] and "theo-codex-2" in text["CARRY ON"]
-    assert "NOT HEARD version 2: 0 of 5" in text["NOT HEARD"] and "  nobody" in text["NOT HEARD"]
+    # maya-opencode is a listed helper whose program has no hooks: it cannot hear, so it is not "not heard"
+    assert "NOT HEARD version 2: 0 of 5 helpers\n  nobody" in text["NOT HEARD"]
+    assert "\n  maya-opencode\n" not in text["NOT HEARD"].split("CANNOT HEAR")[0]
+    assert ("CANNOT HEAR version 2: 1 of 5 helpers\n  maya-opencode: All-Nighter has no hooks for OpenCode, so it cannot hear."
+            in text["NOT HEARD"])
+    assert "4 of 5 have heard version 2; 1 cannot hear" in out
     assert "HEARD LATE version 2: 1 of 5 helpers" in text["HEARD LATE"]
     assert "  theo-codex-1: heard at 11:08:00, 6 min after the change" in text["HEARD LATE"]
     assert "max(h.at) AS at" in text["HEARD LATE"]
@@ -49,7 +54,7 @@ def test_try_prints_the_example_sorting():
     assert not any(n in text["SAID BACK"] for n in ("theo-", "maya-opencode"))
     assert "(a:Agent)-[:SAID]->(s:SaidBack)" in text["SAID BACK"]
     assert out.index("HEARD LATE") < out.index("SAID BACK") < out.index("5 of 5 helpers with work sorted")
-    assert "5 of 5 helpers with work sorted; 5 of 5 have heard version 2\n\nDEMO (Shift Match)" in out
+    assert "5 of 5 helpers with work sorted; 4 of 5 have heard version 2; 1 cannot hear\n\nDEMO (Shift Match)" in out
     assert out.index("DEMO (Shift Match)") < out.index("\nEVENT (Relate by Neo4j Hackathon)")
     assert "freed" not in out
 
@@ -72,7 +77,7 @@ def test_try_prints_the_demo_section_after_the_others():
     out = try_cmd().stdout
     head, _, demo = out.partition("\nDEMO (Shift Match)")
     demo = demo.partition("\nEVENT (")[0]
-    assert head.rstrip().endswith("5 of 5 helpers with work sorted; 5 of 5 have heard version 2")
+    assert head.rstrip().endswith("5 of 5 helpers with work sorted; 4 of 5 have heard version 2; 1 cannot hear")
     assert "Deadline Dec 11, 2026 @ 6:00pm PST (2026-12-12T02:00:00Z): 326.5 hours left." in demo
     lines = demo.splitlines()
     steps = [l for l in lines if l.startswith("  ") and l[2:3].isdigit() and "  [" in l]
@@ -122,17 +127,20 @@ def test_the_demo_story_is_in_the_saved_example_and_signed_by_maya():
     import json
     records = [json.loads(l) for l in (ROOT / "demo/sessions/example/records/maya.jsonl").read_text().splitlines()]
     people = [r for r in records if r["action"]["action"] == "person_statement"]
-    assert [r["at"] for r in people] == ["2026-11-28T10:58:00Z", "2026-11-28T11:20:00Z", "2026-11-28T11:22:30Z",
-                                         "2026-11-28T11:24:10Z", "2026-11-28T11:28:00Z", "2026-11-28T11:29:00Z"]
-    event, answers = (json.loads(people[i]["action"]["statement"]) for i in (0, 4))
+    assert [r["at"] for r in people] == ["2026-11-28T10:58:00Z", "2026-11-28T11:00:07Z", "2026-11-28T11:20:00Z",
+                                         "2026-11-28T11:22:30Z", "2026-11-28T11:24:10Z", "2026-11-28T11:28:00Z",
+                                         "2026-11-28T11:29:00Z"]   # the second is Maya's listing of maya-opencode
+    listing = json.loads(people[1]["action"]["statement"])
+    assert listing["what"] == "list-helper" and listing["name"] == "maya-opencode" and listing["program"] == "opencode"
+    event, answers = (json.loads(people[i]["action"]["statement"]) for i in (0, 5))
     assert event["what"] == "event" and event["name"] == "Relate by Neo4j Hackathon"
     assert event["deadline"] == "2026-12-12T02:00:00Z" and event["deadline_words"] == "Dec 11, 2026 @ 6:00pm PST"
     assert [s.split("|")[0] for s in event["sources"]] == ["rules", "overview"]
     assert [l.split("|")[2] for l in event["lines"]] == ["30", "25", "20", "15", "10"] and len(event["items"]) == 11
     assert answers["what"] == "answers" and answers["event"] == event["event"] and len(answers["marks"]) == 10
-    steps = json.loads(people[1]["action"]["statement"])
+    steps = json.loads(people[2]["action"]["statement"])
     assert steps["what"] == "demo steps" and steps["deadline"] == "2026-11-28T17:00:00Z" and len(steps["steps"]) == 4
-    assert [json.loads(r["action"]["statement"])["step"] for r in people[2:4]] == [
+    assert [json.loads(r["action"]["statement"])["step"] for r in people[3:5]] == [
         "demostep-maya-s1", "demostep-maya-s2"]
     assert all(r["helper"] == "maya" for r in people)  # a person's own carrier key, never a helper's
     priya = [json.loads(l) for l in (ROOT / "demo/sessions/example/records/priya.jsonl").read_text().splitlines()]
@@ -189,9 +197,9 @@ def test_try_with_a_pace_shows_the_records_arrive_then_the_same_report():
     plain = try_cmd()
     paced = try_cmd("--pace", "5000")
     assert paced.returncode == 0 and paced.stderr == ""
-    head, _, report = paced.stdout.partition("Played 215 of 215 saved records")
-    assert head.count("\n") == 215 and "accepted" in head
-    assert "215 accepted, 0 refused, 0 stopped" in paced.stdout
+    head, _, report = paced.stdout.partition("Played 204 of 204 saved records")
+    assert head.count("\n") == 204 and "accepted" in head
+    assert "204 accepted, 0 refused, 0 stopped" in paced.stdout
     assert paced.stdout.endswith(plain.stdout)
     assert try_cmd("whatif", "--pace", "5000", "--drop", "dashboard", "--sentence", "x").returncode == 0
 
@@ -199,7 +207,7 @@ def test_try_with_a_pace_shows_the_records_arrive_then_the_same_report():
 def test_try_with_a_stretch_pace_ends_on_the_event_story():
     paced = try_cmd("--pace", "20000x until 11:02:30, 5000x")
     assert paced.returncode == 0 and paced.stderr == ""
-    records = paced.stdout.partition("Played 215 of 215")[0].splitlines()
+    records = paced.stdout.partition("Played 204 of 204")[0].splitlines()
     assert [r for r in records if r.startswith("11:08:00  theo")] and records[-1].startswith("11:29:00  maya")
     assert all("accepted" in r for r in records)
 

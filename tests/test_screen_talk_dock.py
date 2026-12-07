@@ -153,6 +153,14 @@ def test_the_dock_is_not_redrawn_while_nothing_changed(tmp_path):
 
 
 # ---- the unread dot ----
+def test_a_read_of_you_names_the_news_lines_it_drew_and_a_read_of_team_names_none(tmp_path):
+    you = [msg(3, "Demo step 3 is yours."), msg(4, "Thing 4 happened.", id="news:event-4"), msg(5, "and 3 more", id="news:more"),
+           msg(6, "Thing 5 happened.", id="news:event-5")]
+    out = go(tmp_path, feed(team_unread=1, you_unread=2, you=you), steps=[click("tab", tab="you")])
+    assert posts(out) == [("/api/talk/chat/read", {"conversation": "team"}),
+                          ("/api/talk/chat/read", {"conversation": "you", "news": ["news:event-4", "news:more", "news:event-5"]})]
+
+
 def test_the_dot_is_only_on_an_unread_tab_that_is_not_open(tmp_path):
     out = go(tmp_path, feed(team_unread=1, you_unread=1))
     head = out["els"]["td-head"]
@@ -164,7 +172,7 @@ def test_the_dot_is_only_on_an_unread_tab_that_is_not_open(tmp_path):
 
 def test_showing_a_conversation_marks_it_read_and_the_dot_goes_when_it_is_open(tmp_path):
     out = go(tmp_path, feed(team_unread=1, you_unread=2), steps=[click("tab", tab="you")])
-    assert posts(out) == [("/api/talk/chat/read", {"conversation": "team"}), ("/api/talk/chat/read", {"conversation": "you"})]
+    assert posts(out) == [("/api/talk/chat/read", {"conversation": "team"}), ("/api/talk/chat/read", {"conversation": "you", "news": []})]
     assert dots(out["els"]["td-head"]) == 0
     assert re.search(r'class="td-tab act"[^>]*data-tab="you"', out["els"]["td-head"])
     assert "Only you see this" in out["els"]["td-head"]

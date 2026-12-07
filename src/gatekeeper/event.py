@@ -2,7 +2,8 @@
 scoring lines with their points, its required submission items, each in the page's own words), and
 the marks saying which part answers which scoring line and which demo step shows which required
 item (`docs/event.md`), a person's own judgment on one scoring line (`docs/judgment.md`) and a
-person's overturn of a helper's logged line (`docs/decided.md`, "Overturn").
+person's overturn of a helper's logged line (`docs/decided.md`, "Overturn") and a person's listing of
+a helper whose program has no hooks (`docs/listed-helpers.md`).
 
 Like the demo's statements (`demo.py`), each is one exact text signed with a passkey, carried by the
 record action `person_statement`. `build_event` and `build_answers` make the canonical text,
@@ -15,12 +16,13 @@ paste the laptop saved; the statement keeps the sha256 of that paste.
 import hashlib
 import json
 import re
+import secrets
 import unicodedata
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Mapping
 
-from . import eventtext, passkeys
+from . import eventtext, hooks, passkeys
 from .changes import _new_id
 from .demo import DemoError, _id, _text
 from .kinds import Kinds
@@ -31,11 +33,20 @@ WHAT_EVENT = "event"
 WHAT_ANSWERS = "answers"
 WHAT_JUDGMENT = "judgment"
 WHAT_OVERTURN = "overturn"
+WHAT_LISTING = "list-helper"
+WHAT_ENDING = "end-listing"
+ENDING_ID_MARK = "ending-"  # the draft of an ending is `ending-<the listed Agent's id>`
 LINE_KIND_VALUES = ("checkable", "judgment", "mixed")
 ANSWER_VALUES = ("yes", "no", "unsure")
 MAX_EVIDENCE = 20
 WORDS_MAX = 2000
 OVERTURN_WORDS_MAX = 300
+LISTED_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")  # one word: a hook's own Agent name always holds a space
+LISTED_PROGRAM = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+LISTED_PROGRAM_MAX = 30
+LISTED_TITLE_MAX = 200
+LISTED_ID_MARK = "listed"  # a listed Agent's id is agent-<copy>-listed<letters and digits>: a hook's is 16 hex digits
+PROGRAM_LABELS = {"claude-code": "Claude Code", "codex": "Codex"}
 OVERTURN_TARGETS = {"decided-": "Decided", "saidback-": "SaidBack"}  # an overturn's target id starts with its kind
 MAX_SOURCES = 5
 MAX_MARKS = 100
@@ -89,6 +100,15 @@ _ANSWERS_KEYS = {"what", "person", "copy", "answers", "idea", "event", "replaces
 _JUDGMENT_KEYS = {"what", "person", "copy", "judgment", "line", "answer", "words", "evidence",
                   "replaces"}
 _OVERTURN_KEYS = {"what", "person", "copy", "overturn", "target", "words"}
+_LISTING_KEYS = {"what", "person", "copy", "agent", "name", "program", "work", "title", "part"}
+_ENDING_KEYS = {"what", "person", "copy", "agent"}
+# what a listing needs: the Agent and its Work as a helper's claim writes them, the part, the person
+LISTING_KINDS = ("Agent", "Work", "Choice", "Person")
+LISTING_FIELDS = {"Agent": ("name", "tool"), "Work": ("title", "at")}
+LISTING_LINKS = (("TOOK", "Agent", "Work"), ("SERVES", "Work", "Choice"), ("LISTED_BY", "Agent", "Person"))
+# what an ending needs: the listed Agent, the Person and the new link
+ENDING_KINDS = ("Agent", "Person")
+ENDING_LINKS = (("LISTED_BY", "Agent", "Person"), ("ENDED_BY", "Agent", "Person"))
 _TIME = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
 _DATE = re.compile(r"\d{4}-\d\d-\d\d")
 _KEY = re.compile(r"[a-z0-9]{1,20}")
@@ -222,7 +242,54 @@ class OverturnStatement:
         return target_kind_of(self.target)
 
 
-Statement = EventStatement | AnswersStatement | JudgmentStatement | OverturnStatement
+@dataclass(frozen=True)
+class ListingStatement:
+    person: str
+    copy: str
+    agent: str  # the new Agent's id
+    name: str  # the Agent's name
+    program: str  # the Agent's `tool`
+    work: str  # the new Work's id
+    title: str  # the Work's title
+    part: str  # the Choice the Work serves
+
+    what = WHAT_LISTING
+
+    @property
+    def item_id(self) -> str:
+        return self.agent
+
+    @property
+    def touches(self) -> str | None:
+        return None
+
+    @property
+    def replaces(self) -> str:
+        return ""
+
+
+@dataclass(frozen=True)
+class EndingStatement:
+    person: str
+    copy: str
+    agent: str  # the listed Agent whose listing ends
+
+    what = WHAT_ENDING
+
+    @property
+    def item_id(self) -> str:
+        return ENDING_ID_MARK + self.agent
+
+    @property
+    def touches(self) -> str | None:
+        return None
+
+    @property
+    def replaces(self) -> str:
+        return ""
+
+
+Statement = EventStatement | AnswersStatement | JudgmentStatement | OverturnStatement | ListingStatement | EndingStatement
 
 
 def target_kind_of(target: str) -> str:
@@ -267,6 +334,12 @@ def mark_id(answers: str, thing: str, target: str) -> str:
 
 
 def _dict(st: Statement) -> dict:
+    if isinstance(st, EndingStatement):
+        return {"what": WHAT_ENDING, "person": st.person, "copy": st.copy, "agent": st.agent}
+    if isinstance(st, ListingStatement):
+        return {"what": WHAT_LISTING, "person": st.person, "copy": st.copy, "agent": st.agent,
+                "name": st.name, "program": st.program, "work": st.work, "title": st.title,
+                "part": st.part}
     if isinstance(st, OverturnStatement):
         return {"what": WHAT_OVERTURN, "person": st.person, "copy": st.copy,
                 "overturn": st.overturn, "target": st.target, "words": st.words}
@@ -351,6 +424,23 @@ def build_overturn(person: str, copy: str, overturn: str, target: str, words: st
     return _built(OverturnStatement(person, copy, overturn, target, words))
 
 
+def build_listing(person: str, copy: str, agent: str, name: str, program: str, work: str,
+                  title: str, part: str) -> str:
+    """The canonical text of a listing: a person lists a helper whose program has no hooks, with its
+    one task and the part that task serves."""
+    return _built(ListingStatement(person, copy, agent, name, program, work, title, part))
+
+
+def build_ending(person: str, copy: str, agent: str) -> str:
+    """The canonical text of an ending: the person who listed a helper says the listing is over."""
+    return _built(EndingStatement(person, copy, agent))
+
+
+def new_agent_id(copy: str) -> str:
+    """A new listed Agent's id: `agent-<copy>-listed<8 hex>`."""
+    return f"agent-{copy}-{LISTED_ID_MARK}{secrets.token_hex(4)}"
+
+
 def _oneline(value, what: str, limit: int = MAX_TEXT, blank_ok: bool = False) -> str:
     """Text for one line: valid text up to `limit` characters, no control or line-break
     character, and not blank unless `blank_ok`."""
@@ -393,7 +483,11 @@ def parse(text) -> Statement:
         return _parse_judgment(d)
     if what == WHAT_OVERTURN:
         return _parse_overturn(d)
-    raise DemoError("the statement is not an event, an answers list, a judgment or an overturn")
+    if what == WHAT_LISTING:
+        return _parse_listing(d)
+    if what == WHAT_ENDING:
+        return _parse_ending(d)
+    raise DemoError("the statement is not an event, an answers list, a judgment, an overturn, a listing or an ending of a listing")
 
 
 def parse_event(text) -> EventStatement:
@@ -421,6 +515,20 @@ def parse_overturn(text) -> OverturnStatement:
     st = parse(text)
     if not isinstance(st, OverturnStatement):
         raise DemoError("the statement is not an overturn")
+    return st
+
+
+def parse_listing(text) -> ListingStatement:
+    st = parse(text)
+    if not isinstance(st, ListingStatement):
+        raise DemoError("the statement is not a listing")
+    return st
+
+
+def parse_ending(text) -> EndingStatement:
+    st = parse(text)
+    if not isinstance(st, EndingStatement):
+        raise DemoError("the statement is not the ending of a listing")
     return st
 
 
@@ -614,7 +722,35 @@ def _parse_overturn(d: dict) -> OverturnStatement:
     return OverturnStatement(person, copy, overturn, target, words)
 
 
+def _parse_listing(d: dict) -> ListingStatement:
+    if d.keys() != _LISTING_KEYS:
+        raise DemoError(f"a {WHAT_LISTING} statement needs exactly: " + ", ".join(sorted(_LISTING_KEYS)))
+    person, copy = _who(d)
+    agent, work, part = _id(d["agent"], "agent id"), _id(d["work"], "work id"), _id(d["part"], "part id")
+    name = _text(d["name"], "the helper's name")
+    if not LISTED_NAME.fullmatch(name):
+        raise DemoError("a listed helper's name is one word of 1 to 40 lowercase letters, digits and hyphens")
+    program = _text(d["program"], "the helper's program")
+    if len(program) > LISTED_PROGRAM_MAX or not LISTED_PROGRAM.fullmatch(program):
+        raise DemoError(f"a program is lowercase letters and digits with single hyphens, at most {LISTED_PROGRAM_MAX} characters")
+    title = _oneline(d["title"], "the task's title", LISTED_TITLE_MAX)
+    if len({agent, work, part}) != 3:
+        raise DemoError("the statement uses one id for two things")
+    return ListingStatement(person, copy, agent, name, program, work, title, part)
+
+
+def _parse_ending(d: dict) -> EndingStatement:
+    if d.keys() != _ENDING_KEYS:
+        raise DemoError(f"an {WHAT_ENDING} statement needs exactly: " + ", ".join(sorted(_ENDING_KEYS)))
+    person, copy = _who(d)
+    return EndingStatement(person, copy, _id(d["agent"], "agent id"))
+
+
 def _noun(st: Statement) -> str:
+    if isinstance(st, EndingStatement):
+        return "the ending of a listing"
+    if isinstance(st, ListingStatement):
+        return "a listed helper"
     if isinstance(st, OverturnStatement):
         return "an overturn"
     if isinstance(st, JudgmentStatement):
@@ -630,7 +766,13 @@ def require_kinds(kinds: Kinds, st: Statement) -> None:
     what = _noun(st)
     signed = SIGNED_KINDS
     needed_kinds, needed_links, needed_fields = NEEDED_KINDS, NEEDED_LINKS, dict(NEEDED_FIELDS)
-    if isinstance(st, OverturnStatement):
+    if isinstance(st, EndingStatement):
+        needed_kinds, needed_links, needed_fields = ENDING_KINDS, ENDING_LINKS, {}
+        signed = ("Person",)
+    elif isinstance(st, ListingStatement):
+        needed_kinds, needed_links, needed_fields = LISTING_KINDS, LISTING_LINKS, LISTING_FIELDS
+        signed = ("Person",)
+    elif isinstance(st, OverturnStatement):
         target_kind = st.target_kind
         needed_kinds = OVERTURN_KINDS + (target_kind,)
         needed_links = (("RECORDED_BY", "Overturn", "Person"), ("OVERTURNS", "Overturn", target_kind))
@@ -715,6 +857,11 @@ class EventFacts:
     # touching the id): a person's judgment naming one is taken, and WEIGHED / ANSWERS are written
     # only to what is present
     refused: frozenset[str] = frozenset()
+    # a listing: some Agent already holds the listed name (a listing that has ended holds none)
+    name_taken: bool = False
+    # an ending: the name of the Person who listed the Agent (None: it is no listed helper) and whether it ended
+    listed_by: str | None = None
+    ended: bool = False
     # an overturn: the target's kind in the graph is in `kind_of`; a target this copy refused on
     # arrival is in `refused`
 
@@ -744,6 +891,10 @@ def current_answers(conn, idea: str) -> str | None:
 
 def ids_named(st: Statement) -> list[str]:
     """Every id a statement names, once each."""
+    if isinstance(st, ListingStatement):
+        return [st.agent, st.work, st.part]
+    if isinstance(st, EndingStatement):
+        return [st.agent]
     if isinstance(st, OverturnStatement):
         return [st.overturn, st.target]
     if isinstance(st, JudgmentStatement):
@@ -768,6 +919,10 @@ def check_facts(st: Statement, facts: EventFacts, copy_name: str) -> None:
         return _check_judgment(st, facts, copy_name)
     if isinstance(st, OverturnStatement):
         return _check_overturn(st, facts, copy_name)
+    if isinstance(st, ListingStatement):
+        return _check_listing(st, facts, copy_name)
+    if isinstance(st, EndingStatement):
+        return _check_ending(st, facts)
     _new_id("Event", st.event, copy_name, "the new event's id")
     if kind_of.get(st.event) is not None:
         raise DemoError(f"id {st.event} is already taken")
@@ -873,3 +1028,50 @@ def _check_overturn(st: OverturnStatement, facts: EventFacts, copy_name: str) ->
         return  # a helper's line this copy refused is not a reason to hold a person's overturn
     if kind_of.get(st.target) != st.target_kind:
         raise DemoError(f"there is no {st.target_kind} item {st.target} here")
+
+
+def program_refusal(program: str) -> str | None:
+    """Why a person cannot list a helper of this program, or None: a program with hooks hears for
+    itself, and the research crew's helpers are not listed by a person."""
+    from . import hooks, sorting
+    if program in hooks.PROGRAMS:
+        label = PROGRAM_LABELS.get(program, program)
+        return (f"{label} has hooks, so a person cannot list a {label} helper: set up hooks for it "
+                "instead (./start and ./join install them) and it hears for itself")
+    if program == sorting.CREW_TOOL:
+        return f"{program} is the name of the research crew's helpers, so a person cannot list a helper of that program"
+    return None
+
+
+def _check_listing(st: ListingStatement, facts: EventFacts, copy_name: str) -> None:
+    kind_of = facts.kind_of
+    why = program_refusal(st.program)
+    if why:
+        raise DemoError(why)
+    _new_id("Agent", st.agent, copy_name, "the listed helper's id")
+    if not st.agent[len(f"agent-{copy_name}-"):].startswith(LISTED_ID_MARK):
+        raise DemoError(f"a listed helper's id is agent-{copy_name}-{LISTED_ID_MARK} and then letters and digits, "
+                        "a form no hook session can make")
+    if kind_of.get(st.agent) is not None:
+        raise DemoError(f"id {st.agent} is already taken")
+    if facts.name_taken:
+        raise DemoError(f"a helper named {st.name} is already here, so that name cannot be listed: choose another name",
+                        code="name-taken")
+    _new_id("Work", st.work, copy_name, "the task's id")
+    if kind_of.get(st.work) is not None:
+        raise DemoError(f"id {st.work} is already taken")
+    if kind_of.get(st.part) != "Choice":
+        raise DemoError(f"there is no part {st.part} here")
+    if st.part not in facts.live_parts:
+        raise DemoError(f"part {st.part} is not in the current version, so a task cannot be listed under it")
+
+
+def _check_ending(st: EndingStatement, facts: EventFacts) -> None:
+    """Only the person who listed a helper ends its listing, and only once."""
+    if facts.kind_of.get(st.agent) != "Agent" or facts.listed_by is None:
+        raise DemoError("There is no listed helper with this name.")
+    if facts.ended:
+        raise DemoError("This listing has already ended.")
+    if st.person != facts.listed_by:
+        by = hooks.person_name(facts.listed_by)
+        raise DemoError(f"This listing was made by {by}, so only {by} can end it.")

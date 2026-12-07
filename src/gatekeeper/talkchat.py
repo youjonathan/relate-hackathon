@@ -30,6 +30,7 @@ from .name import DISPLAY_NAME
 STATE_DIR = ("talk", "chat")
 CONVERSATIONS = ("team", "you")
 READ_KEPT = 600          # message ids kept as read for each conversation
+TIED_KEPT = 5000          # ids kept at the one second `looked_at` names, so more than 100 lines in one second still drain
 LOCAL_KEPT = 100         # replies and said lines kept in the person's file
 BRIEF_MAX = 2000
 WORDS_MAX = 500
@@ -185,7 +186,7 @@ def button(id_, label, kind="reply", href="") -> dict:
 # ---- the person's own state ----------------------------------------------------------------------
 
 def empty_state() -> dict:
-    return {"read": {c: [] for c in CONVERSATIONS}, "read_at": {c: "" for c in CONVERSATIONS}, "held": {}, "step": {}, "later": [], "replies": [], "said": [], "asked": [], "news": []}
+    return {"read": {c: [] for c in CONVERSATIONS}, "read_at": {c: "" for c in CONVERSATIONS}, "held": {}, "step": {}, "later": [], "replies": [], "said": [], "asked": [], "news": [], "tied": {"at": "", "ids": []}}
 
 
 def _state_path(root, person: str) -> Path:
@@ -220,6 +221,9 @@ def read_state(root, person: str | None) -> dict:
     for name in ("later", "asked"):
         if isinstance(found.get(name), list):
             state[name] = [i for i in found[name] if isinstance(i, str)][-LOCAL_KEPT:]
+    tied = found.get("tied")
+    if isinstance(tied, dict) and isinstance(tied.get("at"), str) and isinstance(tied.get("ids"), list):
+        state["tied"] = {"at": tied["at"], "ids": [i for i in tied["ids"] if isinstance(i, str)][-TIED_KEPT:]}
     for name, clean in (("replies", _clean_reply), ("said", _clean_said), ("news", _clean_news)):
         if isinstance(found.get(name), list):
             state[name] = [c for c in map(clean, found[name]) if c is not None][-LOCAL_KEPT:]
@@ -264,8 +268,6 @@ def _clean_news(n) -> dict | None:
     if out is None:
         return None
     out.update(note=n["note"] if isinstance(n.get("note"), str) else "", buttons=_clean_buttons(n.get("buttons"), "id", "label", "kind"))
-    if isinstance(n.get("covers"), list):
-        out["covers"] = [c for c in n["covers"] if isinstance(c, str)]
     return out
 
 
@@ -604,73 +606,66 @@ def handed_of(handouts: dict, titles: dict) -> list:
 
 # ---- the news --------------------------------------------------------------------------------------
 
-def news_skip(state: dict) -> set:
-    """The ids of the news events the person has already met: kept as lines, covered by a kept summary, or set aside with
-    "Later". The news leaves them out, so the lines that were behind "and N more" come next."""
-    ids = set(state["later"])
-    for k in state["news"]:
-        if k["id"].startswith("news:summary:"):
-            ids.update(k.get("covers") or [])
-        else:
-            ids.add(k["id"][len("news:"):])
+def news_skip(state: dict, looked_at: str) -> set:
+    """The ids the news leaves out: the lines kept (at most 100), the ones set aside with "Later", and the lines kept at
+    exactly the second `looked_at` names (the news counts a line at that second, so the ones already kept must not
+    come back; once `looked_at` moves on, they are dropped from the state)."""
+    ids = set(state["later"]) | {k["id"][len("news:"):] for k in state["news"]}
+    tied = state["tied"]
+    if tied["at"] and tied["at"] == looked_at:
+        ids.update(tied["ids"])
     return ids
 
 
-def looked_upto(news: dict | None, state: dict) -> str:
-    """The latest time T such that every news line at or before T has been met (`news_skip`), or "" when none can be named:
-    a line not yet met holds `looked_at` before it, so nothing is passed over unseen. Lines behind the call's own limit
-    (`total` beyond `all`) are unknown, so then nothing moves."""
-    news = news or {}
-    every = [e for e in news.get("all") or [] if talknext.TIME_RE.fullmatch(e.get("at") or "")]
-    if not every or (news.get("total") or 0) > len(news.get("all") or []):
-        return ""
-    met = news_skip(state)
-    waiting = [e["at"] for e in every if e["id"] not in met]
-    return max((e["at"] for e in every if e["id"] in met and (not waiting or e["at"] < min(waiting))), default="")
+def read_news(waiting: list, sent) -> tuple[list, str]:
+    """What a read of You keeps of the news, `(ids to keep, the time looked_at moves to or "")`. `waiting` are the news
+    lines drawn now, oldest first (never "and N more"); `sent` the ids the page says it drew (None: all). The read keeps
+    the longest run from the oldest that the page drew, with no gap, so nothing older is left waiting behind a kept line,
+    and `looked_at` moves to the newest of them. A read that keeps none moves and marks nothing. No summary is made."""
+    kept = []
+    for m in waiting:
+        if sent is not None and m["id"] not in sent:
+            break
+        kept.append(m)
+    dated = [m["at"] for m in kept if talknext.TIME_RE.fullmatch(m["at"] or "")]
+    return [m["id"] for m in kept], max(dated, default="")
 
 
-def kept_news(messages: list, state: dict, at: str, covers: list = ()) -> list:
-    """The news lines a read of You covered, as the person's kept messages (`news` in the state, oldest first, at most
-    LOCAL_KEPT): what was on the screen stays there once `looked_at` has moved past it. A line already kept is not
-    kept twice; the "and N more" line is not kept; a summary sentence has no time of its own, so it is kept under an
-    id that holds the time of the read and is dated by it, the first one with the ids of the lines the summary covers."""
+def keep_news(state: dict, messages: list, looked_at: str, upto: str) -> None:
+    """Keep the lines a read covered as the person's own messages (`news` in the state, each with its own event time, the
+    newest 100 by that time, so what this read just kept is never the one trimmed), and remember the ones at `upto`, the
+    second `looked_at` moves to, so a line at that second is not news again. A line already kept is not kept twice;
+    the buttons are kept as drawn."""
     have = {m["id"] for m in state["news"]}
     out = list(state["news"])
     for m in messages:
-        if m["id"] == "news:more":
-            continue
-        keep = {"id": m["id"], "at": m["at"], "text": m["text"], "note": m["note"],
-                "buttons": [{"id": b["id"], "label": b["label"], "kind": b["kind"], "href": b.get("href", "")} for b in m["buttons"]]}
-        if m["id"].startswith("news:summary:"):
-            keep.update(id=f"news:summary:{at}:{m['id'].rsplit(':', 1)[1]}", at=at)
-            if covers and not any(k["id"].startswith(f"news:summary:{at}:") for k in out):
-                keep["covers"] = list(covers)
-        if keep["id"] not in have:
-            have.add(keep["id"])
-            out.append(keep)
-    return out[-LOCAL_KEPT:]
+        if m["id"] not in have:
+            have.add(m["id"])
+            out.append({"id": m["id"], "at": m["at"], "text": m["text"], "note": m["note"],
+                        "buttons": [{"id": b["id"], "label": b["label"], "kind": b["kind"], "href": b.get("href", "")} for b in m["buttons"]]})
+    state["news"] = sorted(out, key=lambda k: k["at"])[-LOCAL_KEPT:]
+    if upto:
+        ids = [m["id"][len("news:"):] for m in messages if m["at"] == upto]
+        same = state["tied"]["at"] == upto and upto == looked_at
+        state["tied"] = {"at": upto, "ids": ([*state["tied"]["ids"], *ids] if same else ids)[-TIED_KEPT:]}
 
 
 def news_messages(news: dict | None, later: list, kept: list = ()) -> list:
     """What the news shows in You: the lines kept at an earlier read (unless set aside with "Later"), then what is
     new now, all in time order."""
-    out = [msg(k["id"], "agent", k["text"], k["at"], note=k.get("note") or "",
+    now = (news or {}).get("kept_lines") or {}   # a kept line reads as it reads now (a message heard since, or said back)
+    out = [msg(k["id"], "agent", plain_times(now[k["id"][len("news:"):]]) if k["id"][len("news:"):] in now else k["text"], k["at"], note=k.get("note") or "",
                buttons=[button(b["id"], b["label"], b["kind"], b.get("href") or "") for b in k.get("buttons") or []])
            for k in kept if k["id"][len("news:"):] not in later]
     have = {m["id"] for m in out}
     out += [m for m in _live_news(news, later) if m["id"] not in have]
-    return sorted(out, key=lambda m: (not m["at"], m["at"], m["id"] != "news:more"))   # the undated (a summary just made) after the dated, ties in order
+    return sorted(out, key=lambda m: (not m["at"], m["at"], m["id"] == "news:more"))   # "and N more" after the lines it follows
 
 
 def _live_news(news: dict | None, later: list) -> list:
     if not news:
         return []
     out = []
-    summary = news.get("summary")
-    if isinstance(summary, dict) and summary.get("state") == "ready":
-        for i, s in enumerate(summary.get("sentences") or []):
-            out.append(msg(f"news:summary:{i}", "agent", s["text"], ""))
-        return out
     for l in news.get("lines") or []:
         if l["id"] in later:
             continue
@@ -815,8 +810,15 @@ def build(inp: Inputs) -> dict:
         read = set(inp.state["read"][c])
         # past READ_KEPT ids the oldest are forgotten: what is no newer than the newest time read counts as read
         upto = inp.state["read_at"][c] if len(read) >= READ_KEPT else ""
-        unread = sum(1 for m in convs[c] if m["from"] in ("agent", "person") and m["status"] != "waiting" and m["id"] not in read
-                     and not m.get("answered") and not (upto and m["at"] and m["at"] <= upto))   # a kept question was read when it was asked
+        kept_news_ids = {k["id"] for k in inp.state["news"]}
+
+        def is_unread(m):
+            if m["from"] not in ("agent", "person") or m["status"] == "waiting" or m.get("answered"):
+                return False
+            if c == "you" and m["id"].startswith("news:"):   # a news line is unread until a read keeps it; "and N more" is never counted
+                return m["id"] != "news:more" and m["id"] not in kept_news_ids
+            return m["id"] not in read and not (upto and m["at"] and m["at"] <= upto)   # a kept question was read when it was asked
+        unread = sum(1 for m in convs[c] if is_unread(m))
         out[c] = {"who": (join_names(names) + (" sees this" if len(names) == 1 else " see this")) if c == "team" and names
                   else EVERYONE_SEES if c == "team" else ONLY_YOU,
                   "unread": unread, "messages": convs[c]}

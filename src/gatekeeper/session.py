@@ -521,6 +521,10 @@ def describe(record) -> str:
                     else f"{who} answers a scoring line ({st.answer})")
         if st.what == "overturn":
             return f'{who} overturns an earlier decision: "{_short(st.words, 60)}"'
+        if st.what == "end-listing":
+            return f"{who} ends the listing of a helper with no hooks"
+        if st.what == "list-helper":
+            return f'{who} lists {st.name}, a helper with no hooks: "{_short(st.title, 60)}"'
         if st.what == "answers":
             return f"{who} marks what answers each scoring line ({len(st.marks)} marks)"
         return f"{who} confirms the demo steps ({len(st.steps)} steps)"

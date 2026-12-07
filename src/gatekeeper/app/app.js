@@ -173,7 +173,57 @@
   // ---- what the data says about each helper on the drawn version ----
   var KIND_OF = { 'stop': 'stop', 'warning': 'warned', 'carry on': 'go' };
   var WORD_OF = { stop: 'Stopped', warned: 'Warned', go: 'Carried on' };
-  var LINE_OF = { stop: 'Stopped after ', warned: 'Warned after ', go: 'Carried on after ' };
+  var LINE_OF = { stop: 'Heard it, stopped after ', warned: 'Heard it, warned after ', go: 'Heard it, carried on after ' };
+  var BARE_OF = { stop: 'Heard it, stopped', warned: 'Heard it, warned', go: 'Heard it, carried on' };   // no time known
+
+  // The programs the kit has hooks for. OpenCode joins this list when its listener is installed by the kit.
+  var HOOKED_PROGRAMS = ['claude-code', 'codex'];
+  // A helper cannot hear when a person listed it (`listed`) or when its program is not in the list (no hooks);
+  // an Agent with no program keeps the usual waiting.
+  function noHooks(tool, listed) { return !!listed || (tool != null && tool !== '' && HOOKED_PROGRAMS.indexOf(tool) < 0); }
+  function appName() { return displayName() || 'This app'; }
+  // a listed helper whose program has hooks cannot hear because it is listed, not because of its program
+  function listedOnly(tool, listed) { return !!listed && !(tool != null && tool !== '' && HOOKED_PROGRAMS.indexOf(tool) < 0); }
+  function noHooksLine(tool, listed) {
+    if (listedOnly(tool, listed)) return 'It is listed, so ' + appName() + ' cannot tell it about changes.';
+    return appName() + ' has no hooks for ' + programName(tool) + ', so it cannot hear.';
+  }
+  function noHooksLead(tools, listed) {   // "1 cannot hear: All-Nighter has no hooks for OpenCode." for the programs of the helpers with no hooks; `listed` (optional) is a list of flags, one for each tool
+    if (!tools.length) return '';
+    var seen = [], onlyListed = 0;
+    tools.forEach(function (t, i) {
+      if (listedOnly(t, listed && listed[i])) { onlyListed++; return; }
+      var n = programName(t); if (seen.indexOf(n) < 0) seen.push(n);
+    });
+    var parts = [];
+    if (seen.length) parts.push(appName() + ' has no hooks for ' + (seen.length === 1 ? seen[0] : seen.slice(0, -1).join(', ') + ' or ' + seen[seen.length - 1]));
+    if (onlyListed) parts.push((seen.length ? 'it' : appName()) + ' cannot tell ' + (onlyListed === 1 ? '1 listed helper' : onlyListed + ' listed helpers') + ' about changes');
+    return tools.length + ' cannot hear: ' + parts.join(', and ') + '.';
+  }
+  function notHeardWords(rows) {   // "1 has not heard yet." for the helpers that wait (not those that cannot hear); '' when none
+    var n = rows.filter(function (r) { return r.kind === 'soon' || r.kind === 'late'; }).length;
+    return n ? n + (n === 1 ? ' has' : ' have') + ' not heard yet.' : '';
+  }
+  // a listing a person ended is out of the counts of the changes signed after the ending (`ended.out_of` lists the current versions that are)
+  function endedFor(h, ver) { return !!(h && h.ended && ver && h.ended.out_of && h.ended.out_of.indexOf(ver.id) >= 0); }
+  function endedPill() { return '<span class="pill soon"><span class="dot hollow"></span>Listing ended</span>'; }
+  function noHooksPill() { return '<span class="pill soon"><span class="dot hollow"></span>Cannot hear</span>'; }
+
+  function toolOf(id) {
+    var list = helperList();
+    for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i].tool;
+    return null;
+  }
+  function listedOf(id) {
+    var list = helperList();
+    for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i].listed_by || null;
+    return null;
+  }
+  function cannotHearId(id) {
+    var list = helperList();
+    for (var i = 0; i < list.length; i++) if (list[i].id === id) return noHooks(list[i].tool, list[i].listed_by);
+    return false;
+  }
 
   function worked(ver, graph, now) {
     var verAt = ms(ver.at);
@@ -185,15 +235,17 @@
       if (p.lit && KIND_OF[p.answer]) {
         kind = KIND_OF[p.answer];
         var after = (heardAt != null && verAt != null) ? Math.max(0, (heardAt - verAt) / 1000) : null;
-        line = after == null ? WORD_OF[kind] : LINE_OF[kind] + dur(after);
+        line = after == null ? BARE_OF[kind] : LINE_OF[kind] + dur(after);
         wait = after;
+      } else if (cannotHearId(p.helper)) {
+        kind = 'nohooks'; line = 'Not heard yet'; wait = elapsed;   // waiting will not help: never late
       } else if (elapsed != null && elapsed >= LATE_AFTER_S) {
         kind = 'late'; line = 'Not heard for ' + dur(elapsed); wait = elapsed;
       } else {
         kind = 'soon'; line = 'Not heard yet'; wait = elapsed;
       }
-      views[p.helper] = { kind: kind, line: line };
-      rows.push({ helper: p.helper, path: p, kind: kind, wait: wait, line: line });
+      views[p.helper] = kind === 'nohooks' ? { kind: 'soon', line: 'Cannot hear' } : { kind: kind, line: line };   // the Graph draws it as one that has not heard
+      rows.push({ helper: p.helper, path: p, kind: kind, wait: wait, line: line, tool: toolOf(p.helper), listed_by: listedOf(p.helper) });
     });
     return { views: views, rows: rows, elapsed: elapsed, lateAfterS: LATE_AFTER_S };
   }
@@ -637,7 +689,7 @@
   function sidebarHtml(ctx, nav) {
     var ver = ctx.ver;
     var idea = ver && ver.idea ? ver.idea : '';
-    var nHelpers = state.helpers && state.helpers.helpers ? state.helpers.helpers.length :
+    var nHelpers = state.helpers && state.helpers.helpers ? state.helpers.helpers.filter(function (h) { return !endedFor(h, ver); }).length :
       (ctx.graph ? (ctx.graph.paths || []).length : null);
     var dot = ctx.lateCount > 0 ? '<span class="dot attn"></span>' : '';
     var h = '<div class="ws"><span class="wsav">' + esc(first(idea)) + '</span><b>' + esc(idea) + '</b>' +
@@ -732,7 +784,7 @@
     var r = resolveRoute();
     var def = screens[r.name];
     var ctx = makeCtx(r);
-    if (window.Sky) guard('sky', function () { window.Sky.update(ctx); });   // the little things: a shooting star when the last helper hears
+    if (window.Sky) guard('sky', function () { window.Sky.update(ctx, cannotHearId); });   // the little things: a shooting star when the last helper hears
     if (current.name !== r.name) enter(r.name, ctx);
     if (window.App && window.App.talkDock) {   // the chat's dock (talk-dock.js): drawn only while its switch is on
       if (switchOn('talk')) { var th = talkHost(); if (th) guard('talkDock', function () { window.App.talkDock.frame(th, ctx); }); }
@@ -852,8 +904,9 @@
     overturns: overturns,
     screen: screen, screenDef: screenDef, watch: watch, get: get, post: post, signDraft: signDraft, signWords: signWords, inDesktop: inDesktop, BROWSER_GITHUB: BROWSER_GITHUB, go: go, redraw: redraw, switchOn: switchOn, judgeCards: judgeCards, keepJudgeFocus: keepJudgeFocus,
     util: {
+      noHooks: noHooks, endedFor: endedFor, endedPill: endedPill, noHooksLine: noHooksLine, noHooksLead: noHooksLead, notHeardWords: notHeardWords, noHooksPill: noHooksPill,
       esc: esc, ico: ico, ICON: ICON, setHtml: setHtml, clockTime: clockTime, dur: dur, plural: plural,
-      cutShort: cutShort, first: first, personName: personName, programName: programName, isMine: isMine,
+      cutShort: cutShort, first: first, personName: personName, programName: programName, isMine: isMine, thisLaptop: thisLaptop,
       ownerOf: ownerOf, helperLetter: helperLetter, avatar: avatar, pill: pill, versionNumber: versionNumber,
       topRight: topRight, flagWords: flagWords, proofHtml: proofHtml, foldHtml: foldHtml, noteProofRows: noteProofRows, sourceName: sourceName, hostOf: hostOf, judgeKind: judgeKind, askedLines: askedLines, KIND_WORD: KIND_WORD, ANSWER_WORD: ANSWER_WORD, ANSWER_MARK: ANSWER_MARK
     }

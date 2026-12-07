@@ -287,7 +287,7 @@ def page_read(data, idea: str | None) -> tuple[int, dict]:
     from . import questionbranches
     from .pagedata import PageDataError
     copy_dir = str(Path(data.root).resolve())
-    on = switches.on("questions")
+    on = switches.on("questions", copy_dir)
     try:
         rows: list[dict] | None = None
         from_raise: dict[str, dict] = {}

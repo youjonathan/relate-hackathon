@@ -1,28 +1,77 @@
-"""The screens' switches: `app/switches.json` (a name to true or false), with the names in `RELATE_SWITCHES_ON`
-(comma-separated) turned on for one run. A file that cannot be read or is not a name-to-true/false object switches
-nothing on. Standard library only; `pageserver.switches()` answers `GET /api/switches` with `read()`."""
-
+"""The one reader of the switches: `src/gatekeeper/app/switches.json`, with the names in `RELATE_SWITCHES_ON` (comma-separated)
+switched on for a run, and the names `up` wrote in the copy folder for the run it holds (`RUN_FILE`). The page server, the
+hooks, `up` and the already-built code all read through here, so every half of a run agrees: a hook runs in its program's
+own environment and never sees the `RELATE_SWITCHES_ON` that `start` or `up` was given, but it does read the copy's file."""
+import contextlib
 import json
 import os
 from pathlib import Path
 
-FILE = Path(__file__).resolve().parent / "app" / "switches.json"   # the one place a screen is switched on
+FILE = Path(__file__).resolve().parent / "app" / "switches.json"
 ENV = "RELATE_SWITCHES_ON"
+RUN_FILE = "switches-on.json"  # in the copy folder, written by `up` for the run it holds: {"on": [names]}
 
 
-def read() -> dict:
-    """Each switch: the file's value (only `true` is on), with the names in the environment variable turned on."""
+def _names(text: str) -> set[str]:
+    return {s.strip() for s in text.split(",") if s.strip()}
+
+
+def from_file() -> dict:
+    """The file's name-to-true/false object; a file that cannot be read, or is not an object, switches nothing on."""
     try:
         found = json.loads(FILE.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        found = {}
-    out = {k: v is True for k, v in found.items()} if isinstance(found, dict) else {}
-    for name in os.environ.get(ENV, "").split(","):
-        if name.strip():
-            out[name.strip()] = True
+        return {}
+    return {k: v is True for k, v in found.items()} if isinstance(found, dict) else {}
+
+
+def run_names(copy_dir) -> set[str]:
+    """The names the copy's run file says are on; nothing when there is no file, or it is not what `write_run` writes."""
+    if copy_dir is None:
+        return set()
+    try:
+        on = json.loads((Path(copy_dir) / RUN_FILE).read_text(encoding="utf-8")).get("on")
+    except (OSError, ValueError, AttributeError):
+        return set()
+    return {n for n in on if isinstance(n, str)} if isinstance(on, list) else set()
+
+
+def all_on(copy_dir=None) -> dict:
+    """Each name's switch: the file's lines with the names in the environment, and in the copy's run file, turned on."""
+    out = from_file()
+    for name in _names(os.environ.get(ENV, "")) | run_names(copy_dir):
+        out[name] = True
     return out
 
 
-def on(name: str) -> bool:
-    """True when the named switch is on."""
-    return read().get(name, False) is True
+def is_on(name: str, copy_dir=None) -> bool:
+    return all_on(copy_dir).get(name, False) is True
+
+
+def read(copy_dir=None) -> dict:
+    """The same as `all_on` (the name the questions code and `GET /api/switches` use)."""
+    return all_on(copy_dir)
+
+
+def on(name: str, copy_dir=None) -> bool:
+    """The same as `is_on` (the name the questions code uses)."""
+    return is_on(name, copy_dir)
+
+
+def write_run(copy_dir) -> bool:
+    """`up` writes the names switched on for its run by the environment where every hook of the copy reads them;
+    with none, an older file is taken away and nothing is written. True when a file is there now."""
+    path = Path(copy_dir) / RUN_FILE
+    names = sorted(_names(os.environ.get(ENV, "")))
+    if not names:
+        clear_run(copy_dir)
+        return False
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    tmp.write_text(json.dumps({"on": names}) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+    return True
+
+
+def clear_run(copy_dir) -> None:
+    with contextlib.suppress(OSError):
+        (Path(copy_dir) / RUN_FILE).unlink()

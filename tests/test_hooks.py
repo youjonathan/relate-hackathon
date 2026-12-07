@@ -434,9 +434,12 @@ def make_repo(tmp_path):
     return repo, second_tree
 
 
-def cli(*args, cwd):
+def cli(*args, cwd, env=None):
     return subprocess.run([sys.executable, "-m", "gatekeeper.hooks", *args], capture_output=True, text=True,
-                          cwd=cwd, env=ENV, timeout=120)
+                          cwd=cwd, env=env or ENV, timeout=120)
+
+
+WAKE_ON = {**ENV, "RELATE_SWITCHES_ON": "wake"}  # an install made with the `wake` switch on has the Stop, SessionEnd and waiting entries
 
 
 def test_install_merges_into_an_existing_file_and_uninstall_leaves_it_as_it_was(world):
@@ -447,12 +450,13 @@ def test_install_merges_into_an_existing_file_and_uninstall_leaves_it_as_it_was(
     text = json.dumps(existing, indent=2) + "\n"
     (repo / ".claude").mkdir()
     (repo / ".claude" / "settings.local.json").write_text(text)
-    done = cli("install", str(repo), "--copy", str(world.laptop), "--person", MAYA, "--mode", "tell", cwd=repo)
+    done = cli("install", str(repo), "--copy", str(world.laptop), "--person", MAYA, "--mode", "tell", cwd=repo, env=WAKE_ON)
     assert done.returncode == 0, done.stderr
     assert "installed in 2 of 2 working folders" in done.stdout
     merged = json.loads((repo / ".claude" / "settings.local.json").read_text())
     assert merged["permissions"] == existing["permissions"]
-    assert merged["hooks"]["Stop"] == existing["hooks"]["Stop"]
+    assert merged["hooks"]["Stop"][0] == existing["hooks"]["Stop"][0]  # theirs first; ours (the ask and the waiter) after it
+    assert len(merged["hooks"]["Stop"]) == 2
     post = merged["hooks"]["PostToolUse"]
     assert post[0] == existing["hooks"]["PostToolUse"][0]  # theirs, untouched and first
     ours = [h for g in post[1:] for h in g["hooks"]]
@@ -466,11 +470,11 @@ def test_install_merges_into_an_existing_file_and_uninstall_leaves_it_as_it_was(
     assert git("status", "--porcelain", cwd=other).strip() == ""
     assert subprocess.run(["git", "check-ignore", "-q", ".claude/settings.local.json"], cwd=repo).returncode == 0
     # installing again changes nothing more; stop mode makes the pre-tool entry match every tool
-    cli("install", str(repo), "--copy", str(world.laptop), "--person", MAYA, "--mode", "tell", cwd=repo)
+    cli("install", str(repo), "--copy", str(world.laptop), "--person", MAYA, "--mode", "tell", cwd=repo, env=WAKE_ON)
     assert json.loads((repo / ".claude" / "settings.local.json").read_text()) == merged
-    cli("install", str(repo), "--copy", str(world.laptop), "--person", MAYA, "--mode", "stop", cwd=repo)
+    cli("install", str(repo), "--copy", str(world.laptop), "--person", MAYA, "--mode", "stop", cwd=repo, env=WAKE_ON)
     assert [g["matcher"] for g in json.loads((repo / ".claude" / "settings.local.json").read_text())["hooks"]["PreToolUse"]] == ["*"]
-    status = cli("status", str(other), cwd=repo)
+    status = cli("status", str(other), cwd=repo, env=WAKE_ON)
     assert "2 of 2 working folders have the hooks" in status.stdout and "(stop mode" in status.stdout
     # uninstall removes only ours, in both working folders
     gone = cli("uninstall", str(repo), cwd=repo)
@@ -611,8 +615,8 @@ def test_ten_steps_while_down_note_the_agent_once(world, ups):
     assert rows(world, "MATCH (a:Agent {id: $a}) RETURN count(a) AS n", a=agent_id(world, new)) == [{"n": 1}]
 
 
-@pytest.mark.parametrize("original", ['{}\n', '{"hooks": {}}\n', '{"hooks": {"Stop": []}}\n',
-                                      '{\n    "hooks": {\n        "Stop": []\n    },\n    "model": "x"\n}\n',
+@pytest.mark.parametrize("original", ['{}\n', '{"hooks": {}}\n', '{"hooks": {"Notification": []}}\n',
+                                      '{\n    "hooks": {\n        "Notification": []\n    },\n    "model": "x"\n}\n',
                                       '{\n\t"model": "x"\n}'])
 def test_uninstall_never_deletes_the_file_or_touches_what_is_not_ours(world, original):
     folder = world.tmp / "plain2"

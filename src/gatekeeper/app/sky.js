@@ -305,15 +305,22 @@
     box.appendChild(n);
   }
 
-  // The app's draw calls this with its context: when the last AI helper has heard the drawn version, one shooting star
+  // True when every helper that can hear has heard (`cannot(id)` is true for one that cannot hear and has not heard; a
+  // helper that has heard counts as heard whatever its program); false when no helper can hear.
+  function allHeard(paths, cannot) {
+    var hear = paths.filter(function (p) { return p.lit || !(cannot && cannot(p.helper)); });
+    return hear.length > 0 && hear.every(function (p) { return p.lit; });
+  }
+
+  // The app's draw calls this with its context: when the last AI helper that can hear has heard the drawn version, one shooting star
   // (a version first seen already heard by everyone gets none).
-  function update(ctx) {
+  function update(ctx, cannot) {
     if (!ctx) return;
     var idea = ctx.ver && ctx.ver.idea_id ? ctx.ver.idea_id : '';
     if (S.idea !== idea) { S.idea = idea; S.event = null; S.demo = null; S.parts = null; S.seen = null; S.drawn = null; if (S.on) poll(); }
     var paths = ctx.graph && ctx.graph.paths, v = ctx.ver && ctx.ver.id;
     if (!paths || !paths.length || !v) return;
-    var all = paths.every(function (p) { return p.lit; });
+    var all = allHeard(paths, cannot);
     if (S.heard[v] === false && all) shoot();
     S.heard[v] = all;
   }
@@ -387,7 +394,7 @@
 
   var Sky = {
     moonLayers: moonLayers, markNearMoon: markNearMoon, moonBandGradient: moonBandGradient, archHeight: archHeight, dawn: dawn, skyFor: skyFor,
-    skyGradient: skyGradient, starfieldSvg: starfieldSvg, finishedParts: finishedParts, constellationSvg: constellationSvg,
+    skyGradient: skyGradient, starfieldSvg: starfieldSvg, finishedParts: finishedParts, allHeard: allHeard, constellationSvg: constellationSvg,
     layersHtml: layersHtml, switchHtml: switchHtml, mount: mount, update: update, markBeforeFrame: markBeforeFrame, shoot: shoot,
     isOn: function () { return S.on; }, setOn: setOn,
     // a page with its own clock gives the time as milliseconds; the moon and the dawn then follow it, and repaint() draws them again

@@ -56,7 +56,7 @@ def example_openings(example_views):
 
 
 def test_the_example_helpers_each_hear_their_own_task(example_openings):
-    assert example_openings["maya-opencode"][1] == (
+    assert example_openings["maya-listedopencode"][1] == (
         "Maya made a change at 11:02. Your task, Reminders, needs Google sign-in, which was dropped. "
         "Check it still makes sense before you go on.")
     assert example_openings["priya-claude2"][1] == (
@@ -161,7 +161,7 @@ def test_a_newer_change_that_drops_nothing_does_not_take_the_blame_for_a_warning
         conn.autocommit = False
         try:
             _version_three(conn)
-            for who in ("maya-opencode", "priya-claude2"):
+            for who in ("maya-listedopencode", "priya-claude2"):
                 v3 = hooks.view_on(conn, next(a for a in agents if a.endswith(who)), None, True)["versions"]["version-priya-3"]
                 assert v3["answer"] == "warning" and v3["dropped"] == []
                 assert hooks.opening_text(v3) == "Priya made a change at 13:30. Your task may be affected."
@@ -183,7 +183,7 @@ def test_a_part_in_no_version_is_not_named_in_a_warning(tmp_path):
             conn.execute("CREATE (c:Choice {id: 'choice-in-no-version'}) SET c.title = $t", {"t": hostile})
             conn.execute("MATCH (r:Choice {id: 'choice-maya-reminders'}), (c:Choice {id: 'choice-in-no-version'}) "
                          "CREATE (r)-[:NEEDS]->(c)")
-            who = next(a for a in agents if a.endswith("maya-opencode"))
+            who = next(a for a in agents if a.endswith("maya-listedopencode"))
             second = hooks.opening_text(hooks.view_on(conn, who, None, True)["versions"]["version-maya-2"])
             assert second == "Maya made a change at 11:02. Your task may be affected."  # the sorting keeps one needs reason per part and picks by id, so the made-up part wins
             _version_three(conn)

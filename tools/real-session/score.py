@@ -2,6 +2,10 @@
 
 Usage: python tools/real-session/score.py RUN_DIR [RUN_DIR2]
 
+Only the four scored helpers (H1 to H4) are scored, and, when run.json has `scored_end_at` (a run with extras), only what happened
+up to that moment: helper events, file times, say-back lines, hearings and arrivals after it are left out, so a fifth helper
+and the extras after the last scored step change nothing here.
+
 One run: prints the measures M1 to M4 as plain text and writes RUN_DIR/score.json.
 Two runs: prints both side by side with the difference (the second minus the first) and writes
 score.json beside each run. A rehearsal (run.json "kind": "rehearsal") is scored alone, with a banner,
@@ -113,7 +117,8 @@ class Run:
             self.missing.append(why)
             return
         r = self.run
-        self.helpers = r.get("helpers") or {}
+        self.helpers = {h: d for h, d in (r.get("helpers") or {}).items() if h in HELPERS}   # H5 and any other extra helper is never scored
+        self.cut = ts(r.get("scored_end_at"))   # None: no cut (a run without extras, or an older run)
         self.versions = r.get("versions") or {}
         self.machines = r.get("machines") or {}
         self.mode = r.get("mode")
@@ -135,6 +140,9 @@ class Run:
             if data is None:
                 self.missing.append(why.replace(f"{m}.json", f"mtimes/{m}.json"))
                 continue
+            if self.cut is not None and isinstance(data, dict) and isinstance(data.get("files"), list):
+                data = {**data, "files": [f for f in data["files"] if not self.after_cut(m, (f or {}).get("mtime"))]}
+                self.mtimes[m] = data
             files = data.get("files", []) if isinstance(data, dict) else []
             for f in files if isinstance(files, list) else []:
                 f = f if isinstance(f, dict) else {}
@@ -148,6 +156,10 @@ class Run:
         self.events = {}
         for h in self.helpers:
             self.events[h] = read_events(self.folder / "events" / f"{h}.jsonl")
+            if self.cut is not None:
+                state, evs, bad = self.events[h]
+                evs = [e for e in evs if not self.after_cut(self.machine_of(h), e.get("t"))]
+                self.events[h] = (state, evs, bad)
             state, _, bad = self.events[h]
             if state == "missing":
                 self.missing.append(f"events/{h}.jsonl not found")
@@ -159,6 +171,36 @@ class Run:
         self.saidback, why = read_json(self.folder / "saidback.json")
         if self.saidback is None:
             self.missing.append(why)
+        if isinstance(self.saidback, dict) and isinstance(self.saidback.get("items"), list):   # only H1 to H4 said anything that is scored
+            self.saidback = {**self.saidback, "items": [x for x in self.saidback["items"] if (x or {}).get("helper") in HELPERS]}
+        if self.cut is not None:
+            if isinstance(self.saidback, dict) and isinstance(self.saidback.get("items"), list):
+                self.saidback = {**self.saidback, "items": [x for x in self.saidback["items"] if not self.after_cut(self.machine_of((x or {}).get("helper")), (x or {}).get("at"))]}
+            # a change signed before the end keeps its arrival and its hearings whenever they came (a slow machine, a late helper); the cut
+            # is for what follows the scored part
+            if isinstance(r.get("heard"), dict) and isinstance(r["heard"].get("items"), list):
+                r["heard"] = {**r["heard"], "items": [x for x in r["heard"]["items"] if self.signed_before_cut((x or {}).get("version"))
+                                                      or not self.after_cut(self.machine_of((x or {}).get("helper")), (x or {}).get("at"))]}
+            if isinstance(r.get("arrivals"), list):
+                r["arrivals"] = [a for a in r["arrivals"] if self.signed_before_cut((a or {}).get("version"))
+                                 or not self.after_cut((a or {}).get("machine"), (a or {}).get("at"))]
+
+    def signed_before_cut(self, version):
+        """True when `version` (a name such as change2, or a version id) is a change signed before the end of the scored part."""
+        for name, v in self.versions.items():
+            if version in (name, (v or {}).get("version_id")):
+                t = ts((v or {}).get("signed_at"))
+                return t is not None and self.cut is not None and t <= self.cut
+        return False
+
+    def after_cut(self, machine, value):
+        """True when `value` (an ISO time on `machine`'s clock) is after the end of the scored part, on the Mac's clock. A time that cannot be
+        read, or put on the Mac's clock, is not cut (the checks that need it say it is missing)."""
+        t = ts(value)
+        if t is None or self.cut is None:
+            return False
+        t = self.to_mac(machine, t) if machine not in (None, "mac") else t
+        return t is not None and t > self.cut
 
     def miss(self, why):
         if why not in self.missing:
@@ -327,10 +369,49 @@ def score_m2(run, c1):
     return out
 
 
+def bridge_rtt(run):
+    """The bridge's ssh round trip from RUN_DIR/bridge.log: the `rtt_s` of its `clock` events up to scored_end_at (the log's own times are
+    UTC, so no clock offset applies). {"median_s", "min_s", "max_s", "n"}; {"local": True} for local folders (rtt 0.0, no network);
+    {"missing": why} when the log is missing, unreadable or holds no reading. Never a made-up number."""
+    path = run.folder / "bridge.log"
+    if not path.exists():
+        return {"missing": "bridge.log not found"}
+    try:
+        lines = path.read_text().splitlines()
+    except (OSError, UnicodeError) as e:
+        return {"missing": f"bridge.log cannot be read ({e})"}
+    vals, local, bad = [], False, 0
+    for line in lines:
+        if not line.strip():
+            continue
+        try:
+            e = json.loads(line)
+        except ValueError:
+            bad += 1
+            continue
+        if not isinstance(e, dict) or e.get("event") != "clock":
+            continue
+        if run.cut is not None and ts(e.get("t")) is not None and ts(e.get("t")) > run.cut:
+            continue
+        if "local folders" in str(e.get("note") or ""):
+            local = True
+            continue
+        if isinstance(e.get("rtt_s"), (int, float)) and not isinstance(e.get("rtt_s"), bool):
+            vals.append(float(e["rtt_s"]))
+        else:
+            bad += 1
+    if vals:
+        return {"median_s": rd(statistics.median(vals)), "min_s": rd(min(vals)), "max_s": rd(max(vals)), "n": len(vals)}
+    if local:
+        return {"local": True}
+    return {"missing": "bridge.log holds no readable clock reading" + (f" ({bad} unreadable line(s))" if bad else "")}
+
+
 def score_m3(run):
+    rtt = bridge_rtt(run)
     if run.mode != "tell":
-        return {"applicable": False, "why": "record mode tells no helper and records no hearing"}
-    out = {"applicable": True, "rows": [], "offset": {"seconds": rd(run.offset), "plus_minus": rd(run.offset_spread),
+        return {"applicable": False, "why": "record mode tells no helper and records no hearing", "bridge_rtt": rtt}
+    out = {"applicable": True, "bridge_rtt": rtt, "rows": [], "offset": {"seconds": rd(run.offset), "plus_minus": rd(run.offset_spread),
                                                        "readings": len(run.readings)}}
     arrivals = run.run.get("arrivals") or []
     late = run.run.get("late_helper")
@@ -480,6 +561,14 @@ def fmt(v, unit=""):
     return f"{v}{unit}"
 
 
+def fmt_rtt(r):
+    if not r or r.get("missing"):
+        return f"bridge ssh round trip: missing ({(r or {}).get('missing', 'not read')})"
+    if r.get("local"):
+        return "bridge ssh round trip: local folders: no network"
+    return f"bridge ssh round trip: median {r['median_s']} s (min {r['min_s']}, max {r['max_s']}, {r['n']} readings)"
+
+
 def render_run(s):
     if not s["ok"]:
         return f"Cannot score: missing {'; '.join(s['missing'])}\n"
@@ -521,6 +610,7 @@ def render_run(s):
     m3 = s["m3"]
     L.append("")
     L.append("M3  travel (arrival minus signing, clock offset corrected) and next step (heard minus arrival)")
+    L.append("  " + fmt_rtt(s["m3"].get("bridge_rtt")))
     if not m3["applicable"]:
         L.append(f"  not applicable ({m3['why']})")
     else:
@@ -591,6 +681,8 @@ def render_compare(a, b):
     rows.append(("M2 files after change 1, all", pick(a, "m2", "total"), pick(b, "m2", "total")))
     rows.append(("M3 next step, median without the late hearing (tell only)",
                  pick(a, "m3", "next_step_summary_without_late", "median"), pick(b, "m3", "next_step_summary_without_late", "median")))
+    rtt = lambda s: "local" if pick(s, "m3", "bridge_rtt", "local") else pick(s, "m3", "bridge_rtt", "median_s")   # noqa: E731
+    rows.append(("M3 bridge ssh round trip, median seconds", rtt(a), rtt(b)))
     rows.append(("M4 say-back lines", pick(a, "m4", "count"), pick(b, "m4", "count")))
     for h in HELPERS:
         rows.append((f"Run seconds, {h}", pick(a, "helpers", h, "run_seconds"), pick(b, "helpers", h, "run_seconds")))
@@ -607,10 +699,24 @@ def render_compare(a, b):
     return "\n".join(L) + "\n"
 
 
+def extras_only(run_dir) -> bool:
+    """run.json of a run made with `run.py --extras-only`: no helper of H1 to H4 ran, so there is nothing to score."""
+    try:
+        return json.loads((Path(run_dir) / "run.json").read_text(encoding="utf-8")).get("extras_only") is True
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
 def main(argv):
     if not 1 <= len(argv) <= 2:
         print(__doc__.split("\n\n")[0], file=sys.stderr)
         print("usage: score.py RUN_DIR [RUN_DIR2]", file=sys.stderr)
+        return 2
+    if any(extras_only(d) for d in argv):
+        if len(argv) == 1:
+            print("extras-only run: nothing scored")
+            return 0
+        print("error: an extras-only run has nothing to score or compare", file=sys.stderr)
         return 2
     scores = []
     for d in argv:

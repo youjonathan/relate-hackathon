@@ -15,6 +15,7 @@ import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
+SWITCHES_ENV = "RELATE_SWITCHES_ON"
 SSH_BASE = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15"]
 
 
@@ -84,6 +85,7 @@ class Machine:
     def __init__(self, name: str, base: Path, repo: Path):
         self.name, self.base, self.repo = name, Path(base), Path(repo)
         self.handles = {}
+        self.switches = ()   # the feature switches this run turns on here (`--switches`); every process gets them, or none
 
     # -- where things are on this machine
     home = property(lambda s: s.base / "home")
@@ -98,8 +100,13 @@ class Machine:
     def worktree(self, helper: str) -> Path:
         return self.base / f"project-{helper}"
 
+    def switch_env(self) -> dict:
+        """`RELATE_SWITCHES_ON` with the run's switch names, or None (the name is removed) when the run turns none on, so a value
+        inherited from the shell never turns anything on."""
+        return {SWITCHES_ENV: ",".join(self.switches) or None}
+
     def py_env(self) -> dict:
-        return {"PYTHONPATH": str(self.src), "DO_NOT_TRACK": "1", "RELATE_NO_BROWSER": "1"}
+        return {"PYTHONPATH": str(self.src), "DO_NOT_TRACK": "1", "RELATE_NO_BROWSER": "1", **self.switch_env()}
 
     def py(self, *argv, **kw):
         """Run `<repo python> ARGV...` here with the repo's `src` on the path."""

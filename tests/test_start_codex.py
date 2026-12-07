@@ -351,8 +351,9 @@ def test_a_rerun_of_start_after_a_shared_install_and_a_commit_writes_no_per_fold
     assert f"{project}: covered by Claude Code: the shared files with this clone's kit file; Codex: the shared files with this clone's kit file" in out
 
 
-def test_a_project_installed_before_a_moment_was_added_gets_it_on_the_next_start(tmp_path, capsys):
+def test_a_project_installed_before_a_moment_was_added_gets_it_on_the_next_start(tmp_path, capsys, monkeypatch):
     """`hooks_in_place` wants exactly the code's current groups for every moment, timeouts included."""
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "wake")  # SessionEnd is a moment only with the `wake` switch on
     project, _second = git_project(tmp_path)
     home = fake_copy(tmp_path)
     state = {"codex_hooks": "yes"}

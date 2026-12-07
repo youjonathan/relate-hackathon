@@ -84,11 +84,11 @@ def test_reading_you_moves_since_you_last_looked_on_and_keeps_the_lines_as_read_
     assert talknext.read_state(fullpage.copy, "maya")["looked_at"] == ""
     status, got = fullpage.post("/api/talk/chat/read", {"conversation": "you"})
     assert status == 200
-    # the example has lines behind "and N more": the read keeps the lines it showed, the older ones come next and are new
-    assert any(m["id"] == "news:more" for m in before)
-    after = [m for m in feed(fullpage)["you"]["messages"] if m["id"].startswith("news:") and m["id"] != "news:more"]
-    shown = [m for m in before if m["id"] != "news:more"]
-    assert [(m["id"], m["text"], m["buttons"]) for m in shown] == [(m["id"], m["text"], m["buttons"]) for m in after if m["id"] in {s["id"] for s in shown}]
+    # the example's lines all show (no "and N more"): the read keeps them as they were, with their buttons, and they are not unread again
+    assert not any(m["id"] == "news:more" for m in before) and got["you"]["unread"] == 0
+    after = [m for m in feed(fullpage)["you"]["messages"] if m["id"].startswith("news:")]
+    assert [(m["id"], m["text"], m["buttons"]) for m in after] == [(m["id"], m["text"], m["buttons"]) for m in before]
+    assert talknext.read_state(fullpage.copy, "maya")["looked_at"] >= max(m["at"] for m in before if m["at"])
     # "Later" still hides one of them
     with_button = next(m for m in after if any(b["id"] == "later" for b in m["buttons"]))
     assert reply(fullpage, with_button["id"], "later")[0] == 200
@@ -103,10 +103,10 @@ def test_a_news_line_that_arrives_while_you_is_open_stays_after_the_read_and_is_
     lines = [{"id": "event-a", "kind": "k", "item": "i", "line": "First thing happened.", "at": "2026-11-28T11:00:00Z", "check": ""}]
     real = talknext.news
 
-    def news(data, person, looked_at, project=None, skip=()):
+    def news(data, person, looked_at, project=None, skip=None):
         found = real(data, person, looked_at, project, skip)
-        mine = [l for l in lines if l["at"] > (looked_at or "") and l["id"] not in skip]
-        return {"lines": mine, "total": len(mine)}
+        mine = [l for l in lines if l["at"] >= (looked_at or "") and l["id"] not in (skip or ())]
+        return {"lines": mine, "total": len(mine), "again": {}}
     monkeypatch.setattr(talknext, "news", news)
     assert [m["text"] for m in feed(fullpage)["you"]["messages"] if m["id"].startswith("news:")] == ["First thing happened."]
     assert fullpage.post("/api/talk/chat/read", {"conversation": "you"})[0] == 200
@@ -115,13 +115,13 @@ def test_a_news_line_that_arrives_while_you_is_open_stays_after_the_read_and_is_
     got = feed(fullpage)["you"]
     assert [m["text"] for m in got["messages"] if m["id"].startswith("news:")] == ["First thing happened.", "Second thing happened."]
     assert got["unread"] == 1
-    # a line that reached the server between the last poll and the read is kept by the read and shown on the next poll
+    # a line that reached the server between the last poll and the read is neither kept nor counted read: it shows, new, on the next poll
     lines.append({"id": "event-c", "kind": "k", "item": "i", "line": "Third thing happened.", "at": "2026-11-28T11:09:00Z", "check": ""})
-    assert fullpage.post("/api/talk/chat/read", {"conversation": "you"})[0] == 200
+    assert fullpage.post("/api/talk/chat/read", {"conversation": "you", "news": ["news:event-a", "news:event-b"]})[0] == 200
     got = feed(fullpage)["you"]
     assert [m["text"] for m in got["messages"] if m["id"].startswith("news:")] == [
         "First thing happened.", "Second thing happened.", "Third thing happened."]
-    assert got["unread"] == 0
+    assert got["unread"] == 1 and [m["text"] for m in got["messages"] if m["id"] == "news:event-c" and m["id"] not in {k["id"] for k in talkchat.read_state(fullpage.copy, "maya")["news"]}]
 
 
 # ---- finding 9: unread reaches zero past the ids the state keeps -----------------------------------------------------

@@ -433,6 +433,24 @@ def test_get_questions_answers_the_read_with_the_switch_the_build_flag_the_folde
         page.stop()
 
 
+def test_the_copys_run_file_switches_questions_on_for_the_hooks_the_read_and_the_switches_route(world, clock, page_env, monkeypatch):
+    """`up` writes `switches-on.json` in the copy folder; the hooks, `GET /api/questions` and `GET /api/switches` all read it,
+    so a page server started without `RELATE_SWITCHES_ON` agrees with the hooks (no variable in this environment)."""
+    from gatekeeper import questionhooks, switches
+    monkeypatch.delenv("RELATE_SWITCHES_ON", raising=False)
+    picked(world, clock)
+    world.close_all()
+    (world.laptop / switches.RUN_FILE).write_text(json.dumps({"on": ["questions"]}) + "\n", encoding="utf-8")
+    page = Page(world.laptop, port_from_8860())
+    try:
+        assert page.get("/api/questions")[1]["switched_on"] is True
+        assert page.get("/api/switches")[1]["questions"] is True
+        assert questionhooks.on(world.laptop) is True
+    finally:
+        page.stop()
+    assert questionhooks.on(world.cloud) is False  # another copy has no such file
+
+
 # ---- the fixture the screens' tests use is the real read -----------------------------------------
 
 def kinds_at(value, path="", out=None):
