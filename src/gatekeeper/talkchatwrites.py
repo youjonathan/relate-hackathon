@@ -155,7 +155,10 @@ class TalkChatWrites:
             raise WriteError(400, "conversation is team or you")
         with self._lock:
             feed, inp, _, _, nstate = self._feed()
-            if conv == "you":   # what the read covers stays in You as the person's own kept messages, then `looked_at` may move
+            news = inp.news or {}
+            summary = news.get("summary") or {}
+            rest_waits = bool(news.get("more")) and summary.get("state") != "ready"   # lines behind "and N more", not summed up yet
+            if conv == "you" and not rest_waits:   # what the read covers stays in You as the person's own kept messages, then `looked_at` may move
                 shown_news = [m for m in feed["you"]["messages"] if m["id"].startswith("news:")
                               and m["id"] not in {k["id"] for k in inp.state["news"]}]
                 inp.state["news"] = talkchat.kept_news(shown_news, inp.state, _now())
@@ -235,7 +238,7 @@ class TalkChatWrites:
         if mid.startswith("take:") and mid.endswith(":q"):
             return self._take(mid[5:-2], bid, edited, inp, held, state)
         if mid.startswith("handed:") and bid == "brief":
-            return self._update_brief(mid[len("handed:"):], edited, inp)
+            return self._update_brief(mid[len("handed:"):], edited, inp, state)
         if mid.startswith("next:") and mid.endswith(":q"):
             return self._next(mid[5:-2], bid, nstate)
         if mid.startswith("news:") and bid == "later":
@@ -305,7 +308,7 @@ class TalkChatWrites:
         self._recorded(part, hid, pick["laptop"], why, brief)
         return None
 
-    def _update_brief(self, part, text, inp):
+    def _update_brief(self, part, text, inp, state):
         mine = next((h for h in inp.handed if h["part"] == part and h["by"] == self.person), None)
         if mine is None:
             raise WriteError(409, GONE)
@@ -316,6 +319,10 @@ class TalkChatWrites:
         except handout.HandoutError as e:
             raise self._hand_error(e) from None
         self._recorded(part, hid, mine["laptop"], why, brief)
+        # the new hand-off takes the old one's place under the taps that made it
+        old = f"handed:{part}#{mine['handout']}"
+        state["replies"] = [{**r, "after": [f"handed:{part}#{hid}" if a in (old, f"handed:{part}") else a for a in r.get("after") or []]}
+                            for r in state["replies"]]
         return None
 
     def _ask_team(self, turn_id, inp, state):
@@ -398,7 +405,8 @@ class TalkChatWrites:
         before = [{k: m[k] for k in ("id", "text", "note", "to")} for m in self._answered(mid, found, messages)]
         after = []
         if mid.startswith("take:") and mid.endswith(":q") and bid.startswith("helper:"):
-            after.append("handed:" + mid[5:-2])
+            hid = (self._pending.get(mid[5:-2]) or (0, {}))[1].get("handout")   # the hand-off this tap made, so no other one is drawn under it
+            after.append("handed:" + mid[5:-2] + ("#" + hid if hid else ""))
         if said:
             after.append("said:" + said["draft"])
         state["replies"] = [*state["replies"], {"id": rid, "conv": conv, "at": at, "text": label, "before": before,

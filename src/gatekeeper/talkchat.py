@@ -215,10 +215,51 @@ def read_state(root, person: str | None) -> dict:
     for name in ("later", "asked"):
         if isinstance(found.get(name), list):
             state[name] = [i for i in found[name] if isinstance(i, str)][-LOCAL_KEPT:]
-    for name in ("replies", "said", "news"):
+    for name, clean in (("replies", _clean_reply), ("said", _clean_said), ("news", _clean_news)):
         if isinstance(found.get(name), list):
-            state[name] = [i for i in found[name] if isinstance(i, dict)][-LOCAL_KEPT:]
+            state[name] = [c for c in map(clean, found[name]) if c is not None][-LOCAL_KEPT:]
     return state
+
+
+def _strs(found: dict, *names) -> dict | None:
+    """The named fields as text, or None when one is missing or is not text: such an entry is dropped when the file is
+    read, so one bad entry never stops the person's chat and the next write heals the file."""
+    if not isinstance(found, dict) or not all(isinstance(found.get(n), str) for n in names):
+        return None
+    return {n: found[n] for n in names}
+
+
+def _clean_buttons(found, *names) -> list:
+    return [{**{n: b[n] for n in names}, **({"href": b["href"]} if isinstance(b.get("href"), str) else {})}
+            for b in (found if isinstance(found, list) else []) if _strs(b, *names) is not None]
+
+
+def _clean_reply(r) -> dict | None:
+    out = _strs(r, "id", "at", "text")
+    if out is None:
+        return None
+    out["conv"] = r["conv"] if r.get("conv") in CONVERSATIONS else ""
+    out["before"] = [{**{n: b.get(n) if isinstance(b.get(n), str) else "" for n in ("note", "to")}, **_strs(b, "id", "text")}
+                     for b in (r.get("before") if isinstance(r.get("before"), list) else []) if _strs(b, "id", "text") is not None]
+    out["after"] = [a for a in (r.get("after") if isinstance(r.get("after"), list) else []) if isinstance(a, str)]
+    return out
+
+
+def _clean_said(s) -> dict | None:
+    out = _strs(s, "id", "at", "text")
+    if out is None or s.get("conv") not in CONVERSATIONS:
+        return None
+    out.update(conv=s["conv"], note=s["note"] if isinstance(s.get("note"), str) else "",
+               buttons=_clean_buttons(s.get("buttons"), "id", "label", "href"))
+    return out
+
+
+def _clean_news(n) -> dict | None:
+    out = _strs(n, "id", "at", "text")
+    if out is None:
+        return None
+    out.update(note=n["note"] if isinstance(n.get("note"), str) else "", buttons=_clean_buttons(n.get("buttons"), "id", "label", "kind"))
+    return out
 
 
 def write_state(root, person: str, state: dict) -> None:
@@ -539,7 +580,7 @@ def handed_messages(handed: list) -> list:
     for h in handed:
         m = msg(f"handed:{h['part']}", "agent", TAKE_HANDED.format(part=h["title"], laptop=h["laptop"], helper=h["helper"]), h["at"],
                 note=(BRIEF_LABEL + ": " + h["brief"]) if h["brief"] else "")
-        m["_by"], m["_brief"] = h["by"], h["brief"]
+        m["_by"], m["_brief"], m["_handout"] = h["by"], h["brief"], h["handout"]
         out.append(m)
     return out
 
@@ -609,6 +650,18 @@ def _live_news(news: dict | None, later: list) -> list:
 
 # ---- the feed --------------------------------------------------------------------------------------
 
+def merge_by_time(base: list, extra: list) -> list:
+    """`extra` (in its own order) set into `base` (kept as it is): each dated line of `extra` goes before the first line of
+    `base` dated later than it, the undated and the rest after everything."""
+    out, waiting = [], list(extra)
+    for m in base:
+        if m["at"]:
+            while waiting and waiting[0]["at"] and waiting[0]["at"] < m["at"]:
+                out.append(waiting.pop(0))
+        out.append(m)
+    return out + waiting
+
+
 def decided_block(d: dict) -> dict:
     n = int(d.get("count") or 0)
     if not n:
@@ -631,14 +684,15 @@ def build(inp: Inputs) -> dict:
     kept = {r["id"]: (n, r) for n, r in enumerate(inp.state["replies"]) if r.get("id")}
     turns.sort(key=lambda t: (t.get("at") or "", kept.get(t["id"], (-1,))[0], t["id"]))
     said = {s["id"]: s for s in inp.state["said"] if s.get("conv") in CONVERSATIONS and s.get("id")}
-    handed = {}
+    handed, handed_ids = {}, {}
     for m in handed_messages(inp.handed):
-        mine, brief = m.pop("_by") == person, m.pop("_brief")
+        mine, brief, handout_id = m.pop("_by") == person, m.pop("_brief"), m.pop("_handout")
         if mine:
             m["buttons"] = [button("brief", UPDATE_BRIEF)]
             # the brief shows once, as the grey note; the box opens only from the small button
             m["edit"] = {"label": BRIEF_LABEL, "text": brief, "max": BRIEF_MAX, "opener": EDIT_BRIEF}
         handed[m["id"]] = m
+        handed_ids[m["id"]] = handout_id
     placed = set()
     # a part handed again (taken back in between, offered again) has one hand-off message, the newest: it goes after the
     # last tap that named the part, so the first tap's place is not taken by the second one's result
@@ -667,19 +721,18 @@ def build(inp: Inputs) -> dict:
                     _join_note(m, ASKED + "“" + m["text"] + "”.")
             convs[conv] += made
             for a in r.get("after") or []:   # what the tap caused, right after it
-                if a in handed and conv == "team" and a not in placed and last_tap.get(a) == t["id"]:
-                    convs[conv].append(handed[a])
-                    placed.add(a)
+                part, _, hid = a.partition("#")   # a hand-off is named with its own id: only that one goes here
+                if part in handed and conv == "team" and part not in placed and last_tap.get(a) == t["id"] and hid in ("", handed_ids[part]):
+                    convs[conv].append(handed[part])
+                    placed.add(part)
                 elif a in said and said[a]["conv"] == conv and a not in placed:
                     convs[conv].append(said_msg(said[a]))
                     placed.add(a)
     for s in said.values():
         if s["id"] not in placed:
             convs[s["conv"]].append(said_msg(s))
-    for i, m in handed.items():
-        if i not in placed:
-            convs["team"].append(m)
-    convs["you"] += news_messages(inp.news, inp.state["later"], inp.state["news"])
+    convs["team"] = merge_by_time(convs["team"], [m for i, m in handed.items() if i not in placed])   # a hand-off no tap of this person's caused goes by its own time
+    convs["you"] = merge_by_time(convs["you"], news_messages(inp.news, inp.state["later"], inp.state["news"]))   # and so does each news line
     item = the_item(inp)
     if item is not None:
         conv = conversation_of(item.for_people, person)
