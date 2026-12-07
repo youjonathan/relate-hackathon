@@ -93,7 +93,9 @@
     ui.reading[tab] = true;
     ui.feed = Object.assign({}, ui.feed); ui.feed[tab] = Object.assign({}, c, { unread: 0 });
     var done = function () { ui.reading[tab] = false; ui.readDone[tab] = ++ui.seq; };
-    App.post('/api/talk/chat/read', { conversation: tab }).then(done, done);
+    var body = { conversation: tab };
+    if (tab === 'you') body.news = (c.messages || []).filter(function (m) { return m && typeof m.id === 'string' && m.id.indexOf('news:') === 0; }).map(function (m) { return m.id; });   // the news lines it drew: the server keeps and counts read only those
+    App.post('/api/talk/chat/read', body).then(done, done);
   }
 
   // ---- asking ----
