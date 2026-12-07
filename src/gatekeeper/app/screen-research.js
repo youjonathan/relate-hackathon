@@ -10,7 +10,7 @@
   var esc = U.esc, ico = U.ico, ICON = U.ICON;
 
   var EVERY_MS = 3000;       // the answer is read again this often while the screen is shown
-  var KIND_WORD = { ScoringLine: 'scoring line', Choice: 'part', Version: 'change', Idea: 'idea' };
+  var KIND_WORD = { ScoringLine: 'scoring line', Choice: 'part', Version: 'change', Idea: 'idea', Option: 'option' };
 
   var S = null;              // the shown screen's state; null when it is not shown
   var listeners = null;
@@ -47,8 +47,11 @@
   }
 
   var STANCES = [['supports', 'Supports'], ['contradicts', 'Contradicts'], ['concerns', 'About']];
+  function shownLinks(n) {   // the note's links; one to an option is left out unless the questions switch is on
+    return (n.links || []).filter(function (l) { return l.kind !== 'Option' || App.switchOn('questions'); });
+  }
   function linksHtml(n) {   // the note's links, grouped by stance; only the groups that have links
-    var list = n.links || [], h = '';
+    var list = shownLinks(n), h = '';
     STANCES.forEach(function (g) {
       var mine = list.filter(function (l) { return l.stance === g[0]; });
       if (!mine.length) return;
@@ -425,8 +428,8 @@
     if (!notes.length) return emptyHtml(a);
     var h = '<div class="rs-h2">Research notes <span class="rs-n">' + notes.length + '</span></div><div class="s12 t3 rs-note">' +
       esc(U.plural(notes.length, 'note', 'notes')) + ', newest first.</div><div class="rs-list">';
-    var tied = notes.filter(function (n) { return (n.links || []).length; });
-    var loose = notes.filter(function (n) { return !(n.links || []).length; });
+    var tied = notes.filter(function (n) { return shownLinks(n).length; });
+    var loose = notes.filter(function (n) { return !shownLinks(n).length; });
     tied.forEach(function (n) { h += cardHtml(n, open === n.id); });
     h += '</div>';
     if (loose.length) {   // notes that link to nothing: their own group, after the others

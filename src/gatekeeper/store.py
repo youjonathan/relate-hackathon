@@ -12,11 +12,12 @@ import relate
 from .actions import (Action, AddIfAbsent, AddItem, AddLink, AttachedLink, ChangeOfMind,
                       EditField, Facts, InvalidAction, PersonStatement, RemoveItem, RemoveLink,
                       named_item_id, validate, validate_with_facts)
-from .changes import ChangeError, ChangeFacts, Statement, check_facts, ids_named, require_based_on
+from .changes import (ChangeError, ChangeFacts, Statement, check_facts, ids_named, require_based_on,
+                      require_questions)
 from .cypher import (statement_for, statements_for_answers, statements_for_change,
                      statements_for_judgment, statements_for_overturn,
                      statements_for_demo_run, statements_for_demo_steps, statements_for_event)
-from . import demo, event
+from . import demo, event, questions
 from .demo import DemoFacts, DemoRun, DemoSteps, StepFact
 from .kinds import Kinds
 from . import clashes, permissions, records
@@ -341,16 +342,26 @@ class Store:
             {"i": st.idea}).fetchall()[0]["c"]
         kept: frozenset[str] = frozenset()
         dropped: frozenset[str] = frozenset()
-        if st.replaces and (st.part_notes or st.drop_reasons or st.needs):
+        if st.replaces and (st.part_notes or st.drop_reasons or st.needs or questions.asked_under(st)):
             kept = frozenset(self._nested(st.stays)) - set(st.goes)
             dropped = frozenset(self._nested(st.goes)) - kept
         refused: frozenset[str] = frozenset()
-        absent = [n for n in st.based_on if kind_of.get(n) is None]
+        absent = [n for n in (*st.based_on, *questions.notes_named(st)) if kind_of.get(n) is None]
         if absent:  # a cited note this copy does not hold, but refused when it arrived
             refused = frozenset(r["id"] for r in self._conn.execute(
                 "MATCH (r:Refusal) WHERE r.target_id IN $ids RETURN DISTINCT r.target_id AS id",
                 {"ids": absent}).fetchall())
-        return ChangeFacts(kind_of, choices, idea, versions, kept, dropped, refused)
+        return ChangeFacts(kind_of, choices, idea, versions, kept, dropped, refused,
+                           self._option_questions(st))
+
+    def _option_questions(self, st: Statement) -> dict[str, str]:
+        """For each option a statement's picks name, the question it is an option of (read only
+        when the statement has picks)."""
+        if not st.picks:
+            return {}
+        return {r["id"]: r["question"] for r in self._conn.execute(
+            "MATCH (o:Option)-[:OPTION_OF]->(q:Question) WHERE o.id IN $ids "
+            "RETURN o.id AS id, q.id AS question", {"ids": [p.option for p in st.picks]}).fetchall()}
 
     def event_facts(self, st: event.Statement) -> event.EventFacts:
         """What the graph says about the items an event or answers statement names, for
@@ -578,13 +589,15 @@ class Store:
         caller, never here."""
         try:
             require_based_on(st, self.kinds)  # before the graph is asked, so the line names the kinds
+            require_questions(st, self.kinds)
             facts = self.change_facts(st)
             check_facts(st, facts, origin)
             person_id = named_item_id("Person", {"name": st.person}, self.kinds)
             if self._kind(person_id) not in (None, "Person"):
                 raise ChangeError(f"id {person_id} is already taken by something else")
             steps = statements_for_change(st, st.person, person_id, at, self.kinds,
-                                          notes={n for n in st.based_on if facts.kind_of.get(n) == "ResearchNote"})
+                                          notes={n for n in (*st.based_on, *questions.notes_named(st))
+                                                 if facts.kind_of.get(n) in ("ResearchNote", "Raised")})
         except InvalidAction as e:
             return ApplyResult("invalid", str(e))
         if (failed := self._write_batch(steps, "the change")) is not None:

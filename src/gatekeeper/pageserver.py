@@ -26,21 +26,24 @@ from .name import DISPLAY_NAME
 from .appwrites import AppWrites, WriteError
 from .crewwrites import CrewWrites
 from .eventstate import EventStateError
+from . import switches as switch_file
+from .schema import ITEM_ID
 from .pagedata import NotFound, PageData, PageDataError
 
 DEFAULT_PORT = 8770
 MAX_BODY = 1_000_000  # bytes; the most a write request may carry (a record line is at most this)
 ADDRESSES = ["/api/copies", "/api/changes", "/api/changes/<id>", "/api/helpers", "/api/graph",
              "/api/assistant", "/api/suggestions", "/api/suggestions/<id>", "/api/passkey", "/api/demo", "/api/event",
-             "/api/event/suggest/<id>", "/api/research", "/api/queue", "/api/decided", "/api/switches"]
+             "/api/event/suggest/<id>", "/api/research", "/api/queue", "/api/decided", "/api/switches", "/api/questions"]
 WRITE_ADDRESSES = ["/api/drafts", "/api/drafts/<id>", "/api/drafts/<id>/preview",
                    "/api/drafts/<id>/challenge", "/api/drafts/<id>/sign", "/api/admission",
                    "/api/suggestions", "/api/demo/drafts", "/api/demo/runs", "/api/event/suggest",
-                   "/api/event/drafts", "/api/answers/drafts", "/api/judgments/drafts", "/api/overturns/drafts", "/api/research/crew", "/api/research/crew/stop", "/api/research/share", "/api/queue/seen"]
+                   "/api/event/drafts", "/api/answers/drafts", "/api/judgments/drafts", "/api/overturns/drafts", "/api/research/crew", "/api/research/crew/stop", "/api/research/share", "/api/queue/seen",
+                   "/api/questions/drafts", "/api/questions/<id>/build"]
 APP_DIR = Path(__file__).resolve().parent / "app"
-SWITCHES_FILE = APP_DIR / "switches.json"   # the one place a screen is switched on (docs/app-screens.md)
-SWITCHES_ENV = "RELATE_SWITCHES_ON"          # comma-separated names switched on for this run, over the file
-SCREENS = ("graph", "product", "change", "helpers", "new", "notes", "demo", "event", "research")
+SWITCHES_FILE = switch_file.FILE   # the one place a screen is switched on (docs/app-screens.md)
+SWITCHES_ENV = switch_file.ENV          # comma-separated names switched on for this run, over the file
+SCREENS = ("graph", "product", "change", "helpers", "new", "notes", "demo", "event", "research", "question")
 FRAME_FILES = {"queue.js": "text/javascript", "queue.css": "text/css"}   # the queue panel (docs/app-screens.md)
 SKY_FILES = {"sky.js": "text/javascript", "sky.css": "text/css"}   # the night sky behind the app (docs/app-screens.md)
 FONT_FILES = {   # the typefaces, each with its licence beside it (docs/app-screens.md, "The type")
@@ -62,15 +65,7 @@ PAGE_POLICY = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-
 def switches() -> dict:
     """`GET /api/switches`: each screen's switch, from `switches.json` with the names in `RELATE_SWITCHES_ON`
     turned on. A file that cannot be read or is not a name-to-true/false object switches nothing on."""
-    try:
-        found = json.loads(SWITCHES_FILE.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        found = {}
-    out = {k: v is True for k, v in found.items()} if isinstance(found, dict) else {}
-    for name in os.environ.get(SWITCHES_ENV, "").split(","):
-        if name.strip():
-            out[name.strip()] = True
-    return out
+    return switch_file.read()
 
 
 def log(text: str) -> None:
@@ -177,7 +172,11 @@ class Handler(BaseHTTPRequestHandler):
             return ("research_share", None)
         if path == "/api/queue/seen":
             return ("queue_seen", None)
+        if path == "/api/questions/drafts":
+            return ("question_draft", None)
         parts = path.split("/")
+        if len(parts) == 5 and parts[:3] == ["", "api", "questions"] and parts[4] == "build":
+            return ("question_build", parts[3])
         if len(parts) == 5 and parts[:3] == ["", "api", "drafts"] and parts[4] in ("preview", "challenge", "sign"):
             return (parts[4], parts[3])
         return None
@@ -225,6 +224,18 @@ class Handler(BaseHTTPRequestHandler):
             log(f"{self.command} {self.path} failed: {type(e).__name__}: {e}")
             self._json(500, {"ok": False, "reason": "the server hit an unexpected error; see its output"})
 
+    @staticmethod
+    def _question_draft(w, body):
+        from . import questiondraft
+        return questiondraft.page_draft(w, body)
+
+    @staticmethod
+    def _question_build(w, question_id, body):
+        from . import questionbranches
+        if not isinstance(question_id, str) or not ITEM_ID.fullmatch(question_id):
+            raise WriteError(404, "there is no such question")
+        return questionbranches.page_build(w, question_id, body)
+
     def do_POST(self):
         if not self._gate():
             return
@@ -243,6 +254,8 @@ class Handler(BaseHTTPRequestHandler):
                  "crew_start": lambda: self.server.crew.start(body), "crew_stop": lambda: self.server.crew.stop(body),
                  "research_share": lambda: self.server.crew.share(body),
                  "queue_seen": lambda: self.server.queue.seen(body),
+                 "question_draft": lambda: self._question_draft(w, body),
+                 "question_build": lambda: self._question_build(w, draft_id, body),
                  "preview": lambda: w.preview(draft_id), "challenge": lambda: w.challenge(draft_id),
                  "sign": lambda: w.sign(draft_id, body)}
         self._answer(calls[name])
@@ -286,6 +299,11 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, data.decided(since[0] if since else None))
             elif path == "/api/switches":
                 self._json(200, switches())
+            elif path == "/api/questions":
+                from . import questionstate
+                ideas = parse_qs(url.query).get("idea")
+                code, answer = questionstate.page_read(data, ideas[0] if ideas else None)
+                self._json(code, answer)
             elif path.startswith("/api/event/suggest/"):
                 self._answer(lambda: self.server.writes.get_event_suggestion(path[len("/api/event/suggest/"):]))
             elif path == "/api/passkey":

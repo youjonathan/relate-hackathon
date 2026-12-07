@@ -7,6 +7,7 @@ Every passkey here is a software passkey (`passkeys.SoftwarePasskey`): its priva
 ordinary object in memory, so these tests show the checks work, not that a real passkey
 protects anyone."""
 
+import re
 import json
 import subprocess
 import time
@@ -314,8 +315,25 @@ def test_the_action_is_valid_only_where_the_kinds_hold_the_event_kinds(tmp_path)
             actions.validate(action, load_kinds(TEAM_FILE), "cloud")
 
 
+QUESTION_LINKS = ("ASKS", "ASKED_UNDER", "OPTION_OF", "OFFERS_OPTION", "PICKS", "PICK_OF", "PICKED", "BECAME", "RESTED_ON")
+
+BUILT_LINKS = ("ADDED", "CREATED", "RAISES", "RAISED_ON", "ASKED_FROM")  # the raised clash's links go with its kind, cut beside the dependency's
+
+
+def without_questions(text: str) -> str:
+    """The team's kinds file with the open questions' kinds and links cut: Question, Option and Pick, their nine
+    links, the `Option` end of SERVES and of the note stances, and their entries in the [signed] table; the
+    dependency's kind (written after Pick, so cut with them) and its links ADDED and CREATED go too."""
+    start = text.index("# an open question in the plan")
+    cut = text[:start] + text[text.index("[links]"):]
+    cut = cut.replace(', ["Work", "Option"]', "").replace(', ["ResearchNote", "Option"]', "")
+    cut = cut.replace(',\n         "Question", "Option", "Pick"]', "]")
+    return "".join(l for l in cut.splitlines(keepends=True)
+                   if not re.match(r'\s*(?:(?:%s)\s*=|\["(?:%s)", )' % ("|".join(QUESTION_LINKS + BUILT_LINKS), "|".join(QUESTION_LINKS + BUILT_LINKS)), l))
+
+
 def test_a_copy_with_some_of_the_event_kinds_only_refuses_naming_what_is_missing(tmp_path):
-    text = TEAM_FILE.read_text()
+    text = without_questions(TEAM_FILE.read_text())
     # no Mark kind at all
     cut = text.replace('[kinds.Mark]\nfields = ["at"]\n', "").replace(
         'MARK_IN       = [["Mark", "Answers"]]\n', "").replace(
@@ -675,7 +693,7 @@ def test_a_copy_made_before_the_event_kinds_refuses_both_with_one_plain_line(tmp
 
 def test_a_copy_on_the_demo_only_kinds_refuses_the_event_and_still_takes_a_demo(tmp_path):
     root, pk = old_world(tmp_path, TEAM_FILE)
-    text = TEAM_FILE.read_text()
+    text = without_questions(TEAM_FILE.read_text())
     cut = text[:text.index("# the team's hackathon event")] + text[text.index("[links]"):]
     cut = cut[:cut.index("SUPERSEDES    =")] + cut[cut.index("\n# what only a person's"):]
     cut = cut.replace('"Run", "Event", "ScoringLine",\n         "RequiredItem", "Answers", "Mark", "LineKinds", "Judgment", "Overturn"]',
