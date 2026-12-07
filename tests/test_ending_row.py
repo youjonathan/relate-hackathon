@@ -168,8 +168,8 @@ def test_only_the_person_who_listed_it_sees_the_button():
 def test_pressing_it_asks_once_and_keep_it_goes_back():
     out = screen(steps=[{"click": {"attrs": {"data-hp-end": AGENT}}}])
     t = panel_text({"screen": out["steps"][-1]["screen"]})
-    assert ("End the listing of maya-opencode? From then on it is left out of the counts of every change made after. "
-            "Changes made before keep saying it could not hear. End this listing Keep it") in t
+    assert ("End the listing of maya-opencode? Changes made after this leave it out of their counts. "
+            "Earlier changes keep saying it could not hear. End this listing Keep it") in t
     assert out["posted"] == [] and "sign" not in t.lower()
     back = screen(steps=[{"click": {"attrs": {"data-hp-end": AGENT}}}, {"click": {"attrs": {"data-hp-end-no": AGENT}}}])
     assert "Keep it" not in back["steps"][-1]["screen"] and "End this listing" in back["steps"][-1]["screen"]

@@ -98,8 +98,8 @@
     if (!h.listed_by || h.ended || !U.isMine(h)) return '';
     var id = esc(h.id);
     if (!ending[h.id]) return '<div class="acts" style="margin-top:12px"><span class="btn sm ghost" data-hp-end="' + id + '">End this listing</span></div>';
-    return '<div class="s12 t2 hp-text" style="margin-top:12px">' + esc('End the listing of ' + h.name + '? From then on it is left out of the counts of every change made after. ' +
-      'Changes made before keep saying it could not hear.') + '</div>' +
+    return '<div class="s12 t2 hp-text" style="margin-top:12px">' + esc('End the listing of ' + h.name + '? Changes made after this leave it out of their counts. ' +
+      'Earlier changes keep saying it could not hear.') + '</div>' +
       (said[h.id] ? '<div class="s12 hp-text" style="margin-top:6px">' + esc(stop(said[h.id])) + '</div>' : '') +
       '<div class="acts" style="margin-top:8px"><span class="btn sm pri" data-hp-end-yes="' + id + '">' + (busy[h.id] ? 'Ending\u2026' : 'End this listing') + '</span>' +
       '<span class="btn sm ghost" data-hp-end-no="' + id + '">Keep it</span></div>';
