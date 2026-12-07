@@ -65,10 +65,17 @@ The brief is the helper's brief: what the part is and what done looks like, from
 
 **The heads-up.** When two pieces of work on different parts, taken by different agents, changed the same file, the program tells both agents in fixed words ("Heads-up from the talk box: your part “...” and ...'s part “...” both change <path>. Nothing is asked of you.") and says it once in Team. No person clicks and nothing is asked of either agent. The check runs every 30 seconds in the page server while the switch is on (`talkheadsup.py`) and writes each pair once. It only records for an agent that is this laptop's.
 
+## An AI helper's question to the team
+When an AI helper runs `ask-team` (`docs/hooks.md`, "Asking the team"), its question shows in Team at the time it was asked, as a turn from All-Nighter that names the helper and quotes it: `priya-claude asks the team: “Passkeys or passwords?”`. Everyone on the team sees it, it counts toward Team's unread mark like any new message, and it does not wait behind the one thing at a time. Under a question nobody has answered there is a small box with the words `Answer priya-claude` and one button, `Send to priya-claude`. Typing sends nothing; only the click does.
+
+The click records one message to that helper, tied to the question (`SENT_TO` the helper, `ASKED_IN` the helper's turn), by the person whose page it is, through the running gatekeeper. At its next step the helper's hooks show it worded as the team's answer to its question (`docs/hooks.md`, "Delivery"). The person's answer then shows as their own message on the right, with the status lines under it: `Sent to priya-claude.`, `It has not heard it yet.` or `It heard it at 11:07.`, and `It said back: “...”` if the helper did. When someone else on the team answered first, the chat shows `Theo answered: “...”` with the same status lines and no box. A question has one answer: a second send is refused. The box starts empty: Talk does not draft the answer.
+
+The words this adds (the program's own, no model): `{name} asks the team: “{question}”`, `Answer {name}`, `Send to {name}`, `{who} answered: “{words}”`; the status lines are the ones in "Hand-offs and messages". The code is `talkrecords.helper_questions`, `talkwrites.answer_helper` and `talkchat.helper_messages`. Switched off, no question shows, no box is drawn and the address answers as an unknown one.
+
 ## The records
 All of Talk's records are a helper's records, written through the running gatekeeper under the laptop's one helper slip (`talkrecords.SLIP_LINES`, `handout.SLIP_LINES`). None is a person's confirmed statement and none changes a plan.
 
-- **`TalkTurn`** (`docs/kinds.md`): one turn. Its `kind` is `asked` (a person asked and Talk answered), `says` (Talk spoke first, as in the heads-up), `reply` (a tap or a typed reply, with no answer) or `helper` (an AI helper's question to the team, no answer; the Talk list leaves these out for now).
+- **`TalkTurn`** (`docs/kinds.md`): one turn. Its `kind` is `asked` (a person asked and Talk answered), `says` (Talk spoke first, as in the heads-up), `reply` (a tap or a typed reply, with no answer) or `helper` (an AI helper's question to the team, no answer; the Talk list leaves these out, and the chat shows each with its answer box).
 - **`Handout`** and **`Message`**: the hand-off and the one-click message above.
 - **Links:** `ASKED` (Person to turn), `FOR` (a turn to each person it is for; none means everyone), `MENTIONS` (a turn to each live part it names), `RESTS_ON` (a turn to what its answer rests on), `LED_TO` (a turn to the change a person confirmed from what it drafted), `DECIDED_IN` (a line Talk decided to its turn), `ASKED_TEAM` (a helper to its `helper` turn), `HANDS` and `REPLACES` (a hand-off to its part and to the one it replaces), `SENT_TO` and `ASKED_IN` (a message to its helper and its turn).
 
@@ -85,6 +92,7 @@ Every route is on the page server, on `127.0.0.1`, and every write needs the pag
 | `GET /api/talk/<id>` | one turn; 404 for an id there is none of |
 | `POST /api/talk` | `{"asked", "everyone"?}`: answers 202 with the turn's id; 503 with no key or no person, 422 for empty, too long or a bad character, 429 when three are being answered |
 | `POST /api/talk/<id>/handout` | `{"brief"?}`: records the turn's open offer as a hand-off; 409 when no offer is open |
+| `POST /api/talk/<id>/answer` | `{"words"}`: sends the answer to the AI helper that asked the helper turn `<id>`; 404 for a turn that is not a helper's question, 409 when it is answered already, 422 for empty or bad words, 503 with no person |
 | `POST /api/talk/<id>/message` | `{"words"}`: sends the turn's open message offer; 409 when none is open, 422 for bad words |
 | `GET /api/talk/chat` | the feed: `team` and `you` (each with `who`, `unread` and `messages`), `can_ask`, `cannot_ask`, and the count the helpers decided |
 | `POST /api/talk/reply` | `{"message", "button", "text"?}`: does what the tapped button asks, keeps the tap as the person's own message, answers the whole feed; 409 when the question is not waiting any more |

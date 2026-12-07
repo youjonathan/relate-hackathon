@@ -669,6 +669,30 @@ def messages_sent(data) -> list:
              "heard_at": heard.get(r["id"]), "said_back": said.get(r["id"])} for r in rows]
 
 
+_HELPER_ASKS = ("MATCH (a:Agent)-[:ASKED_TEAM]->(t:TalkTurn) "
+                "RETURN t.id AS turn, a.id AS agent, a.name AS name ORDER BY t.id")
+
+
+def helper_questions(data, limit: int = 200) -> list:
+    """For the talk chat, the newest `limit` AI helpers' questions to the team, oldest first, each `{"id", "at",
+    "asked", "agent", "agent_name", "answer"}`; `answer` is the first Message sent to that agent in that turn (the
+    `messages_sent` shape) or None. Read through `data`'s own read-only connection; a copy whose kinds lack the
+    turn, the message or the link gives `[]`."""
+    from . import research
+    kinds = research._kinds_in_force(Path(data.root))
+    if not (_kinds_allow(kinds) and ("Agent", KIND) in kinds.links.get("ASKED_TEAM", ())):
+        return []
+    who = {r["turn"]: r for r in data._read(lambda: data._rows(_HELPER_ASKS))}
+    turns = [t for t in read_turns(data, 10 ** 6, helpers=True)[0] if t["kind"] == "helper" and t["id"] in who]
+    sent = {}
+    for m in messages_sent(data):
+        if m["turn"] and m["agent"] == _str(who.get(m["turn"], {}).get("agent")):
+            sent.setdefault(m["turn"], m)
+    return [{"id": t["id"], "at": t["at"], "asked": t["asked"], "agent": _str(who[t["id"]]["agent"]),
+             "agent_name": _str(who[t["id"]].get("name")) or _str(who[t["id"]]["agent"]), "answer": sent.get(t["id"])}
+            for t in turns[-limit:]]
+
+
 # ---- the links from a turn to what it led to ----------------------------------------------------
 
 def _link_kinds_allow(kinds) -> bool:

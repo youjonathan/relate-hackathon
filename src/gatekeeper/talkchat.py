@@ -62,6 +62,10 @@ NOT_HEARD = "It has not heard it yet."
 SAID_BACK = "It said back: “{line}”"
 SENT_BY = "{who} sent {name} a message: “{words}”"
 GIVEN = "{who} was given a drafted {what}: “{sentence}”"
+HELPER_ASKS = "{name} asks the team: “{question}”"
+HELPER_ANSWER = "Answer {name}"                    # the box's placeholder
+HELPER_SEND = "Send to {name}"
+HELPER_ANSWERED = "{who} answered: “{words}”"
 NOT_YET = "Not yet"
 LATER = "Later"
 OPEN_DEMO = "Open the demo"
@@ -120,6 +124,7 @@ class Inputs:
     people: list                     # the names of the team's people
     decided: dict
     local_replies: list = field(default_factory=list)
+    asks: list = field(default_factory=list)   # the AI helpers' questions to the team (`talkrecords.helper_questions`)
 
 
 # ---- small words ---------------------------------------------------------------------------------
@@ -691,6 +696,34 @@ def merge_by_time(base: list, extra: list) -> list:
     return out + waiting
 
 
+def helper_messages(asks: list, person: str | None) -> list:
+    """Each AI helper's question to the team, by its own time, as a turn from the program that names the helper and
+    quotes the question; under an unanswered one a small box and one button, and once it is answered the answer: this
+    person's as their own message with the status lines under it, another person's as "<who> answered: ...". Never
+    sent here: the click on the button is what sends."""
+    out = []
+    for a in asks:
+        name = a.get("agent_name") or a["agent"]
+        q = msg(f"{a['id']}:helperq", "agent", HELPER_ASKS.format(name=name, question=a["asked"]), a.get("at") or "")
+        ans = a.get("answer")
+        if ans is None:
+            q["buttons"] = [button("answer", HELPER_SEND.format(name=name))]
+            q["edit"] = {"label": "", "text": "", "max": WORDS_MAX, "placeholder": HELPER_ANSWER.format(name=name)}
+            out.append(q)
+            continue
+        out.append(q)
+        notes = [HEARD.format(at=clock(ans["heard_at"])) if ans.get("heard_at") else NOT_HEARD]
+        if ans.get("said_back") and ans["said_back"].get("line"):
+            notes.append(SAID_BACK.format(line=ans["said_back"]["line"]))
+        if ans.get("by") == person:
+            out.append(msg(f"{a['id']}:helpera", "me", ans["words"], ans.get("at") or "", by=ans["by"],
+                           note=" ".join([SENT_TO.format(name=name), *notes])))
+        else:
+            out.append(msg(f"{a['id']}:helpera", "agent", HELPER_ANSWERED.format(who=who(ans.get("by")), words=ans["words"]),
+                           ans.get("at") or "", note=" ".join(notes)))
+    return sorted(out, key=lambda m: m["at"])
+
+
 def decided_block(d: dict) -> dict:
     n = int(d.get("count") or 0)
     if not n:
@@ -761,6 +794,7 @@ def build(inp: Inputs) -> dict:
         if s["id"] not in placed:
             convs[s["conv"]].append(said_msg(s))
     convs["team"] = merge_by_time(convs["team"], [m for i, m in handed.items() if i not in placed])   # a hand-off no tap of this person's caused goes by its own time
+    convs["team"] = merge_by_time(convs["team"], helper_messages(inp.asks, person))   # an AI helper's question and its answer go by their own times
     convs["you"] = merge_by_time(convs["you"], news_messages(inp.news, inp.state["later"], inp.state["news"]))   # and so does each news line
     item = the_item(inp)
     if item is not None:

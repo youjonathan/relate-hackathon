@@ -107,6 +107,7 @@ class TalkChatWrites:
         try:
             turns, _ = self.talk._turns()
             self.talk._mark_changed(turns)
+            asks = self.talk.helper_questions()
             helpers = data.helpers()["helpers"]
             changes = data.changes()["changes"]
             held = self._held(data)
@@ -125,7 +126,7 @@ class TalkChatWrites:
         return talkchat.Inputs(
             person=self.person, turns=turns, state=cstate, found=found, news=news,
             take=talkchat.take_part(helpers, event, held, versions), handed=talkchat.handed_of(held, titles),
-            people=self._team_people(), decided=self._decided(data)), helpers, held, nstate
+            people=self._team_people(), decided=self._decided(data), asks=asks), helpers, held, nstate
 
     def _feed(self):
         inp, helpers, held, nstate = self._inputs()
@@ -216,7 +217,8 @@ class TalkChatWrites:
                 raise WriteError(422, "that message has no words to edit")
             state = inp.state
             said = self._do(mid, bid, text, found, conv, inp, helpers, held, nstate, state)
-            self._keep(mid, btn["label"], conv, found, state, said, feed[conv]["messages"], bid)
+            if not mid.endswith(":helperq"):   # the answer itself is the person's message, from the graph
+                self._keep(mid, btn["label"], conv, found, state, said, feed[conv]["messages"], bid)
             self._step_to_next(mid, bid, state)
         return 200, self._answer(self._feed()[0])
 
@@ -231,6 +233,9 @@ class TalkChatWrites:
             return None
         if mid.endswith(":message") and bid == "send":
             self.talk.send_message(mid[:-len(":message")], {"words": edited or ""})
+            return None
+        if mid.endswith(":helperq") and bid == "answer":
+            self.talk.answer_helper(mid[:-len(":helperq")], {"words": edited or ""})
             return None
         if mid.endswith(":ask") and bid == "ask":
             return self._ask_team(mid[:-len(":ask")], inp, state)

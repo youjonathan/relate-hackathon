@@ -31,6 +31,8 @@ FAILED = "Something went wrong while answering. Try again."
 CANNOT_CHECK = "This laptop could not check whether it may share talk turns."
 BROKEN = "The question holds a character that cannot be kept."
 OFFER_USED = "this turn has no handout offer that is still open"
+NOT_HELPER_TURN = "that is not a question an AI helper asked the team"
+HELPER_ANSWERED = "that question has been answered already"
 NO_MESSAGE_OFFER = "this turn has no message offer that is still open"
 DECIDED_FAILED = "All-Nighter's choice could not be written down."
 BAD_WORDS = "the words must be 1 to {} characters, with no character that cannot be kept"
@@ -49,6 +51,7 @@ class TalkWrites:
         self._busy: set[str] = set()   # turn ids whose answer is being written in this process
         self._handing: set[str] = set()   # turn ids whose handout is being recorded in this process
         self._sending: set[str] = set()   # turn ids whose message is being recorded in this process
+        self._given: dict[str, dict] = {}   # helper turn id -> the answer this server just recorded (the reader follows `up` a moment late)
         self._lock = threading.Lock()
 
     # ---- this laptop's own turn files ---------------------------------------------------------
@@ -564,6 +567,60 @@ class TalkWrites:
                                                "words": words, "by": self.person}})
             except OSError:
                 raise WriteError(500, "the message was recorded but the turn could not be updated here") from None
+            return 200, {"ok": True, "message": mid}
+        finally:
+            with self._lock:
+                self._sending.discard(turn_id)
+
+    # ---- an AI helper's question to the team ----------------------------------------------------
+
+    def helper_questions(self) -> list[dict]:
+        """The helpers' questions with their answers, each `talkrecords.helper_questions`' shape; an answer this server
+        has just recorded stands in until the reader shows it."""
+        asks = talkrecords.helper_questions(self.data)
+        with self._lock:
+            for a in asks:
+                if a["answer"] is not None:
+                    self._given.pop(a["id"], None)
+                elif a["id"] in self._given:
+                    a["answer"] = self._given[a["id"]]
+        return asks
+
+    def answer_helper(self, turn_id: str, body: dict) -> tuple[int, dict]:
+        """`POST /api/talk/<id>/answer {"words"}`: send the team's answer to the AI helper that asked the turn's question,
+        as a message to that helper in that turn, through the running gatekeeper, by the page server's person. Only
+        this click sends; 404 for a turn that is not a helper's question, 409 for one already answered, 422 for
+        empty or bad words."""
+        if self.person is None:
+            raise WriteError(503, "this page server was started without --person, so it sends for nobody")
+        unknown = sorted(set(body) - {"words"})
+        if unknown:
+            raise WriteError(400, f"unknown field {unknown[0]!r}; the field is words")
+        words = body.get("words")
+        if not isinstance(words, str):
+            raise WriteError(400, "give words, as text")
+        words = words.strip()
+        if not 1 <= len(words) <= talkrecords.WORDS_MAX or talkrecords._BAD_CHAR.search(words):
+            raise WriteError(422, BAD_WORDS.format(talkrecords.WORDS_MAX))
+        try:
+            ask = next((a for a in self.helper_questions() if a["id"] == turn_id), None)
+        except PageDataError as e:
+            raise WriteError(503, f"the read-only server could not answer: {e}") from None
+        if ask is None:
+            raise WriteError(404, NOT_HELPER_TURN)
+        with self._lock:
+            if ask["answer"] is not None or turn_id in self._sending:
+                raise WriteError(409, HELPER_ANSWERED)
+            self._sending.add(turn_id)
+        try:
+            try:
+                mid = talkrecords.record_message(self.root, ask["agent"], words, self.person, turn_id)
+            except talkrecords.TalkRecordError as e:
+                reason = str(e)
+                raise WriteError(409 if "is not an AI helper in the plan" in reason else 503, reason) from None
+            with self._lock:
+                self._given[turn_id] = {"id": mid, "at": _now(), "by": self.person, "words": words, "agent": ask["agent"],
+                                        "agent_name": ask["agent_name"], "turn": turn_id, "heard_at": None, "said_back": None}
             return 200, {"ok": True, "message": mid}
         finally:
             with self._lock:

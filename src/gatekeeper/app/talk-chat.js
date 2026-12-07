@@ -5,7 +5,8 @@
 // A reply button is a pill under its bubble: a tap calls onReply(messageId, buttonId, editedText), the pills go away and
 // the tapped label shows at once as the person's own bubble; when the call fails (it rejects, or answers
 // { error: "one plain line" }) the pills come back with that line. When it answers a whole feed ({ team, you }), that
-// feed is drawn. The agent names no pick: no pill is marked. An "open" button is a link. Every word is the feed's, but
+// feed is drawn. An edit with a `placeholder` is a small box (two rows) with that placeholder and no label (an AI helper's
+// question to the team: its answer box). The agent names no pick: no pill is marked. An "open" button is a link. Every word is the feed's, but
 // the few fixed words below; every text is escaped. The dock calls this again with each new feed on the same element;
 // the listeners are put on the element once. A classic script that registers with window.App.
 (function () {
@@ -50,8 +51,9 @@
   function editBox(S, conversation, m, n) {
     var e = m.edit, max = e.max || 2000;
     var v = S.edits[m.id] != null ? S.edits[m.id] : String(e.text || '');
-    return '<label class="tc-edit"><span class="tc-edit-l">' + esc(e.label) + '</span>' +
-      '<textarea class="tc-edit-t" rows="4" maxlength="' + esc(max) + '" data-tc-edit="' + esc(m.id) + '">' + esc(v) + '</textarea>' +
+    return '<label class="tc-edit">' + (e.label ? '<span class="tc-edit-l">' + esc(e.label) + '</span>' : '') +
+      '<textarea class="tc-edit-t' + (e.placeholder ? ' tc-edit-s' : '') + '" rows="' + (e.placeholder ? 2 : 4) + '"' +
+      (e.placeholder ? ' placeholder="' + esc(e.placeholder) + '"' : '') + ' maxlength="' + esc(max) + '" data-tc-edit="' + esc(m.id) + '">' + esc(v) + '</textarea>' +
       '<span class="tc-count" id="' + countId(conversation, n) + '">' + v.length + ' / ' + esc(max) + '</span></label>';
   }
   function countId(conversation, n) { return 'tc-count-' + conversation + '-' + n; }

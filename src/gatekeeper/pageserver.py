@@ -43,7 +43,7 @@ ADDRESSES = ["/api/copies", "/api/changes", "/api/changes/<id>", "/api/helpers",
 WRITE_ADDRESSES = ["/api/drafts", "/api/drafts/<id>", "/api/drafts/<id>/preview",
                    "/api/drafts/<id>/challenge", "/api/drafts/<id>/sign", "/api/admission",
                    "/api/suggestions", "/api/demo/drafts", "/api/demo/runs", "/api/event/suggest",
-                   "/api/event/drafts", "/api/answers/drafts", "/api/judgments/drafts", "/api/overturns/drafts", "/api/research/crew", "/api/research/crew/stop", "/api/research/share", "/api/queue/seen", "/api/talk", "/api/talk/<id>/handout", "/api/talk/<id>/message", "/api/talk/next/dismiss", "/api/talk/next/seen", "/api/talk/reply", "/api/talk/chat/read",
+                   "/api/event/drafts", "/api/answers/drafts", "/api/judgments/drafts", "/api/overturns/drafts", "/api/research/crew", "/api/research/crew/stop", "/api/research/share", "/api/queue/seen", "/api/talk", "/api/talk/<id>/handout", "/api/talk/<id>/message", "/api/talk/<id>/answer", "/api/talk/next/dismiss", "/api/talk/next/seen", "/api/talk/reply", "/api/talk/chat/read",
                    "/api/questions/drafts", "/api/questions/<id>/build"]
 APP_DIR = Path(__file__).resolve().parent / "app"
 SWITCHES_FILE = switch_file.FILE   # the one place a screen is switched on (docs/app-screens.md)
@@ -192,6 +192,8 @@ class Handler(BaseHTTPRequestHandler):
             return ("talk_handout", parts[3])
         if len(parts) == 5 and parts[:3] == ["", "api", "talk"] and parts[4] == "message" and talk_on():
             return ("talk_message", parts[3])
+        if len(parts) == 5 and parts[:3] == ["", "api", "talk"] and parts[4] == "answer" and talk_on():
+            return ("talk_answer", parts[3])
         if path == "/api/talk/next/dismiss" and talk_on():
             return ("talk_next_dismiss", None)
         if path == "/api/talk/next/seen" and talk_on():
@@ -285,6 +287,7 @@ class Handler(BaseHTTPRequestHandler):
                  "talk_ask": lambda: self.server.talk.ask(body),
                  "talk_handout": lambda: self.server.talk.hand_over(draft_id, body),
                  "talk_message": lambda: self.server.talk.send_message(draft_id, body),
+                 "talk_answer": lambda: self.server.talk.answer_helper(draft_id, body),
                  "talk_next_dismiss": lambda: self.server.talk_next.dismiss(body),
                  "talk_next_seen": lambda: self.server.talk_next.seen(body),
                  "talk_reply": lambda: self.server.talk_chat.reply(body),
