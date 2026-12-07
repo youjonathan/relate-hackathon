@@ -95,8 +95,23 @@
       html += message(S, S.conversation, m, n, first);
     });
     var near = !(el.scrollHeight > 0) || el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+    // a person typing in one of the chat's boxes keeps it: the same box is found again after the redraw, focused, with the
+    // same caret or selection, and the chat is not scrolled away from it
+    var act = typeof document !== 'undefined' ? document.activeElement : null;
+    var typing = act && act.getAttribute ? act.getAttribute('data-tc-edit') : null, s0, s1, top = el.scrollTop;
+    if (typing != null) { s0 = act.selectionStart; s1 = act.selectionEnd; }
     el.innerHTML = '<div class="tc" data-tc-conv="' + esc(S.conversation) + '">' + html +
       (S.conversation === 'team' ? decided(S.feed && S.feed.decided) : '') + '</div>';
+    if (typing != null && el.querySelectorAll) {
+      var boxes = el.querySelectorAll('[data-tc-edit]');
+      for (var i = 0; i < boxes.length; i++) {
+        if (boxes[i].getAttribute('data-tc-edit') !== typing) continue;
+        try { boxes[i].focus({ preventScroll: true }); } catch (x) { boxes[i].focus(); }
+        try { boxes[i].setSelectionRange(s0, s1); } catch (x) { /* not a text field */ }
+        el.scrollTop = top;
+        return;
+      }
+    }
     if (near && el.scrollHeight > 0) el.scrollTop = el.scrollHeight;
   }
 

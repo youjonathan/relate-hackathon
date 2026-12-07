@@ -156,8 +156,11 @@
     }
     var n = newestKey(f[ui.tab]);   // a new message (or a waiting one that is ready) scrolls the chat to the newest
     if (ui.newest[ui.tab] !== n || el._tdTab !== ui.tab) {
-      ui.newest[ui.tab] = n; el._tdTab = ui.tab;
-      el.scrollTop = el.scrollHeight || 0; ui.scrolled++;
+      ui.newest[ui.tab] = n;
+      var a = typeof document !== 'undefined' ? document.activeElement : null;   // not while the person types in a box of the chat
+      var inBox = !!(a && a.getAttribute && a.getAttribute('data-tc-edit') != null && el._tdTab === ui.tab);
+      el._tdTab = ui.tab;
+      if (!inBox) { el.scrollTop = el.scrollHeight || 0; ui.scrolled++; }
     }
   }
 
