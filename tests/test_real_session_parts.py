@@ -327,3 +327,16 @@ def test_the_stand_in_reads_the_shared_project_settings_as_well_as_the_local_one
     (work / ".claude" / "settings.json").unlink()
     (work / ".claude" / "settings.local.json").unlink()
     assert standin.Session.read_settings(s) == {}
+
+
+def test_evidence_records_finds_each_id_in_the_change_log_and_counts_the_refusals(tmp_path):
+    evidence = load("evidence")
+    (tmp_path / "changes.jsonl").write_text(
+        json.dumps({"kind": "received", "at": "2026-12-06T10:00:01.000Z", "record": {"action": {"item_id": "raised-1"}}}) + "\n"
+        + json.dumps({"kind": "own", "record": {"at": "2026-12-06T10:00:09.000Z", "action": {"statement": "pick-v"}}}) + "\n")
+    (tmp_path / "refusals.jsonl").write_text('{"why": "x"}\n\n{"why": "y"}\n')
+    got = evidence.records(tmp_path, {"raised": "raised-1", "pick": "pick-v", "gone": "nothing-here"})
+    assert got["items"]["raised"] == {"found": True, "at": "2026-12-06T10:00:01.000Z", "kind": "received"}
+    assert got["items"]["pick"] == {"found": True, "at": "2026-12-06T10:00:09.000Z", "kind": "own"}
+    assert got["items"]["gone"]["found"] is False and got["refused"] == 2
+    assert evidence.records(tmp_path / "empty", {"a": "b"}) == {"items": {"a": {"found": False, "at": None, "kind": None}}, "refused": 0}

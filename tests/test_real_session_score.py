@@ -507,3 +507,10 @@ def test_the_comparison_shows_local_for_a_run_with_local_folders(tmp_path):
     bridge_log(a, [], local=True), bridge_log(b, [2.4, 2.6])
     row = next(l for l in score.render_compare(load(a), load(b)).splitlines() if l.startswith("M3 bridge ssh round trip"))
     assert "local" in row and "2.5" in row
+
+
+def test_an_extras_only_run_is_not_scored_and_says_so(tmp_path, capsys):
+    (tmp_path / "run.json").write_text(json.dumps({"extras_only": True, "kind": "extras-only"}))
+    assert score.main([str(tmp_path)]) == 0
+    assert capsys.readouterr().out.strip() == "extras-only run: nothing scored" and not (tmp_path / "score.json").exists()
+    assert score.main([str(tmp_path), str(tmp_path)]) == 2
