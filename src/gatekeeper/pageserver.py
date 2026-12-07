@@ -71,7 +71,7 @@ PAGE_POLICY = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-
 
 def switches(copy_dir=None) -> dict:
     """`GET /api/switches`: each screen's switch, as `switches.page_read` reads them (the file, with the names in
-    `RELATE_SWITCHES_ON` turned on, and the copy folder's run file counted only for `wake` and `sayback_ask`)."""
+    `RELATE_SWITCHES_ON` turned on, and the copy folder's run file counted only for `switches.RUN_NAMES`)."""
     return switches_mod.page_read(copy_dir)
 
 
