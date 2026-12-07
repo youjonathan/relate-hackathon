@@ -611,17 +611,29 @@ def news_skip(state: dict) -> set:
     return ids
 
 
-def looked_upto(news: dict | None, state: dict) -> str:
-    """The latest time T such that every news line at or before T has been met (`news_skip`), or "" when none can be named:
-    a line not yet met holds `looked_at` before it, so nothing is passed over unseen. Lines behind the call's own limit
-    (`total` beyond `all`) are unknown, so then nothing moves."""
+def read_news(news: dict | None, shown: list, sent) -> tuple[list, str, list]:
+    """What a read of You does with the news, `(ids of the lines to keep, the time looked_at moves to or "", covers)`.
+    The news is drained OLDEST first: `shown` (the message ids drawn now) are the oldest waiting lines, so keeping them
+    and moving `looked_at` to the newest of them passes nothing unseen. Only lines the person's page says it drew (`sent`,
+    the ids with the read; None for a caller that names none) are kept; a shown line it did not draw holds `looked_at`
+    before it. While a summary of the waiting lines is being written nothing is kept and nothing moves; a ready summary,
+    when drawn, covers the oldest lines up to `covered_to` (the ids at that very time go in `covers`)."""
     news = news or {}
+    state = (news.get("summary") or {}).get("state")
     every = [e for e in news.get("all") or [] if talknext.TIME_RE.fullmatch(e.get("at") or "")]
-    if not every or (news.get("total") or 0) > len(news.get("all") or []):
-        return ""
-    met = news_skip(state)
-    waiting = [e["at"] for e in every if e["id"] not in met]
-    return max((e["at"] for e in every if e["id"] in met and (not waiting or e["at"] < min(waiting))), default="")
+    if state == "working":
+        return [], "", []
+    if state == "ready":
+        sentences = [m["id"] for m in shown if m["id"].startswith("news:summary:")]
+        if not every or not sentences or (sent is not None and not all(i in sent for i in sentences)):
+            return [], "", []
+        end = every[-1]["at"]
+        return sentences, end, [e["id"] for e in every if e["at"] == end]
+    lines = [m for m in shown if m["id"].startswith("news:") and m["id"] not in ("news:more",) and not m["id"].startswith("news:summary:")]
+    kept = [m for m in lines if sent is None or m["id"] in sent]
+    left = [m["at"] for m in lines if m not in kept and m["at"]]
+    dated = [m["at"] for m in kept if talknext.TIME_RE.fullmatch(m["at"] or "") and (not left or m["at"] < min(left))]
+    return [m["id"] for m in kept], max(dated, default=""), []
 
 
 def kept_news(messages: list, state: dict, at: str, covers: list = ()) -> list:
@@ -643,18 +655,19 @@ def kept_news(messages: list, state: dict, at: str, covers: list = ()) -> list:
         if keep["id"] not in have:
             have.add(keep["id"])
             out.append(keep)
-    return out[-LOCAL_KEPT:]
+    return sorted(out, key=lambda k: k["at"])[-LOCAL_KEPT:]   # the newest 100 by time stay
 
 
 def news_messages(news: dict | None, later: list, kept: list = ()) -> list:
     """What the news shows in You: the lines kept at an earlier read (unless set aside with "Later"), then what is
     new now, all in time order."""
-    out = [msg(k["id"], "agent", k["text"], k["at"], note=k.get("note") or "",
+    now = (news or {}).get("kept_lines") or {}   # a kept line reads as it reads now (a message heard since, or said back)
+    out = [msg(k["id"], "agent", plain_times(now[k["id"][len("news:"):]]) if k["id"][len("news:"):] in now else k["text"], k["at"], note=k.get("note") or "",
                buttons=[button(b["id"], b["label"], b["kind"], b.get("href") or "") for b in k.get("buttons") or []])
            for k in kept if k["id"][len("news:"):] not in later]
     have = {m["id"] for m in out}
     out += [m for m in _live_news(news, later) if m["id"] not in have]
-    return sorted(out, key=lambda m: (not m["at"], m["at"], m["id"] != "news:more"))   # the undated (a summary just made) after the dated, ties in order
+    return sorted(out, key=lambda m: (not m["at"], m["at"], m["id"] == "news:more"))   # "and N more" after the lines it follows   # the undated (a summary just made) after the dated, ties in order
 
 
 def _live_news(news: dict | None, later: list) -> list:
