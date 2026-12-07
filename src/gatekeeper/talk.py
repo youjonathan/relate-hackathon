@@ -66,11 +66,11 @@ def system_text() -> str:
     return TALK["system"].replace("{{team_calls}}", "\n".join(f"- {c['words']}" for c in TEAM_CALLS))
 
 
-def questions_allowed(kinds) -> bool:
-    """Whether the `questions` switch is on and the copy's kinds hold the open question kinds, so that a
+def questions_allowed(kinds, copy_dir=None) -> bool:
+    """Whether the `questions` switch is on (read with the copy folder) and the copy's kinds hold the open question kinds, so that a
     person can be offered to ask the team an open question."""
     from . import switches
-    return (switches.on("questions") and all(k in kinds.fields for k in QUESTION_KINDS)
+    return (switches.on("questions", copy_dir) and all(k in kinds.fields for k in QUESTION_KINDS)
             and all((a, b) in kinds.links.get(link, frozenset()) for link, a, b in QUESTION_LINKS))
 
 

@@ -283,7 +283,7 @@ def kinds_without(tmp_path, dropped, filename="older-team.toml") -> Path:
 # the kinds the demo's, the event's and everything after them add to the team's file
 NEWER_THAN_THE_DEMO = ("Demo", "DemoStep", "Run", "Event", "ScoringLine", "RequiredItem", "Answers", "Mark",
                        "LineKinds", "Judgment", "Overturn", "Rights", "RightsLine", "RightsClass", "Ask",
-                       "AskAnswer", "Question", "Option", "Pick", "TalkTurn", "Handout", "Message")
+                       "AskAnswer", "Question", "Option", "Pick", "Raised", "TalkTurn", "Handout", "Message")
 
 
 def older_kinds(tmp_path) -> Path:

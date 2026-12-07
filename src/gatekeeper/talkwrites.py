@@ -318,7 +318,7 @@ class TalkWrites:
         if ctx and ctx["message_kinds"] and not first:
             offers.update(agents=sorted(ctx["agents"]))
         if not first:
-            offers.update(questions=talk.questions_allowed(research._kinds_in_force(self.root)),
+            offers.update(questions=talk.questions_allowed(research._kinds_in_force(self.root), self.root),
                           idea=self._idea_id())
         offers = offers or None
         raw, facts, looked = talk.ask_looking_back(asked, facts, state, first, offers, lookback)

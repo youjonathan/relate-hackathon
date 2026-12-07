@@ -54,9 +54,10 @@ def test_the_facts():
     assert ("NEEDS", "reminders", "google-sign-in") in links
     assert {i["fields"]["tool"] for i in items.values() if i["kind"] == "Agent"} == {"claude-code", "codex", "opencode"}
     heard2 = {f for (k, f, t) in links if k == "OF" and t == "version-2" and f.startswith("heard-")}
-    assert len(heard2) == 4 and all(items[h]["fields"]["at"] == "2026-11-28T11:02:07Z" for h in heard2)
-    assert "heard-theo-codex-1-2" not in items
-    assert sum(1 for i in items.values() if i["kind"] == "File") == 8
+    assert len(heard2) == 3 and all(items[h]["fields"]["at"] == "2026-11-28T11:02:07Z" for h in heard2)
+    assert "heard-theo-codex-1-2" not in items and "heard-maya-opencode-2" not in items   # OpenCode has no hooks: it never hears
+    assert sum(1 for i in items.values() if i["kind"] == "File") == 7   # the listed helper's work changed no file
+    assert ("LISTED_BY", "maya-opencode", "maya") in links and not any(f == "maya-opencode" and k == "WORKS_FOR" for (k, f, t) in links)
 
 
 def test_write_example_into_relate():

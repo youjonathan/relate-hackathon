@@ -162,23 +162,22 @@ def test_the_newer_team_file_only_adds_to_the_one_before_the_judgment():
     assert kindsupgrade.problems(old, new) == []
     assert kindsupgrade.problems(new, old) != []
     assert set(new.fields) - set(old.fields) == {"LineKinds", "Check", "Card", "Judgment", "Overturn", "Session", "Ended",
-                                                       "Decided", "Rights", "RightsLine", "RightsClass", "Ask", "AskAnswer",
-                                                       "Question", "Option", "Pick", "TalkTurn", "Handout", "Message",
-                                                       "Dependency", "Raised"}   # and the sessions', decided, rights' and talk box's ones, added beside
+                                                       "Decided", "Rights", "RightsLine", "RightsClass", "Ask", "AskAnswer", "Dependency", "Question", "Option", "Pick", "Raised",
+                                                       "TalkTurn", "Handout", "Message"}   # and the sessions', decided, rights' and talk box's ones, added beside
     assert new.fields["Check"] == {"at", "found", "proof", "given"}
     assert new.fields["Card"] == {"at", "question"}
     assert new.fields["Judgment"] == {"at", "answer", "words"}
     for kind in old.fields:  # nothing on an existing kind changes
         assert new.fields[kind] == old.fields[kind]
     assert set(new.links) - set(old.links) == {"TAGS", "CHECKS", "CHECKED_IN", "ASKS_ABOUT", "CARD_IN",
-                                               "JUDGES", "WEIGHED", "ANSWERS", "OVERTURNS", "REGISTERED", "ENDED", "DECIDED", "ABOUT", "ASKED",
-                                                   "ASKS", "ASKED_UNDER", "OPTION_OF", "OFFERS_OPTION", "PICKS", "PICK_OF", "PICKED",
-                                                   "BECAME", "RESTED_ON", "RESTS_ON", "HANDS", "SENT_TO", "ASKED_IN", "FOR", "MENTIONS",
-                                                   "ADDED", "CREATED", "RAISES", "RAISED_ON", "ASKED_FROM", "DECIDED_IN", "ASKED_TEAM", "LED_TO"}
+                                               "JUDGES", "WEIGHED", "ANSWERS", "OVERTURNS", "REGISTERED", "ENDED", "DECIDED", "ABOUT", "ASKED", "ADDED", "CREATED", "ASKS", "ASKED_UNDER", "OPTION_OF",
+                                                   "OFFERS_OPTION", "PICKS", "PICK_OF", "PICKED", "BECAME", "RESTED_ON",
+                                                   "RAISES", "RAISED_ON", "ASKED_FROM", "LISTED_BY", "ENDED_BY",
+                                                   "RESTS_ON", "HANDS", "SENT_TO", "ASKED_IN", "FOR", "MENTIONS", "DECIDED_IN", "ASKED_TEAM", "LED_TO"}
     assert new.links["SUPERSEDES"] - old.links["SUPERSEDES"] == {("Judgment", "Judgment"), ("Rights", "Rights"), ("AskAnswer", "AskAnswer")}
     assert new.links["RECORDED_BY"] - old.links["RECORDED_BY"] == {("Judgment", "Person"), ("Overturn", "Person"), ("Rights", "Person"), ("AskAnswer", "Person")}
     assert new.signed_kinds - old.signed_kinds == {"LineKinds", "Judgment", "Overturn", "Rights", "RightsLine", "RightsClass", "AskAnswer",
-                                                   "Question", "Option", "Pick"}
+                                                      "Question", "Option", "Pick"}
     assert new.signed_links - old.signed_links == {
         ("SUPERSEDES", "Judgment", "Judgment"), ("RECORDED_BY", "Judgment", "Person"),
         ("TAGS", "LineKinds", "Event"), ("JUDGES", "Judgment", "ScoringLine"),
@@ -186,11 +185,12 @@ def test_the_newer_team_file_only_adds_to_the_one_before_the_judgment():
         ("RECORDED_BY", "Overturn", "Person"), ("OVERTURNS", "Overturn", "Decided"), ("OVERTURNS", "Overturn", "SaidBack"),
         ("SUPERSEDES", "Rights", "Rights"), ("RECORDED_BY", "Rights", "Person"), ("LISTED_IN", "RightsLine", "Rights"),
         ("LISTED_IN", "RightsClass", "Rights"), ("SUPERSEDES", "AskAnswer", "AskAnswer"),
-        ("RECORDED_BY", "AskAnswer", "Person"), ("ANSWERS", "AskAnswer", "Ask"),   # and the rights' ones, added beside
+        ("RECORDED_BY", "AskAnswer", "Person"), ("ANSWERS", "AskAnswer", "Ask"),
         ("ASKS", "Version", "Question"), ("ASKED_UNDER", "Question", "Choice"), ("OPTION_OF", "Option", "Question"),
         ("OFFERS_OPTION", "Version", "Option"), ("PICKS", "Version", "Pick"), ("PICK_OF", "Pick", "Question"),
         ("PICKED", "Pick", "Option"), ("BECAME", "Pick", "Choice"), ("RESTED_ON", "Pick", "ResearchNote"),
-        ("ASKED_FROM", "Question", "Raised")}
+        ("ASKED_FROM", "Question", "Raised"),
+        ("LISTED_BY", "Agent", "Person"), ("ENDED_BY", "Agent", "Person")}   # and the rights' ones, added beside
     assert not {"Check", "Card"} & new.signed_kinds  # a helper's records
 
 

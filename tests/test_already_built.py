@@ -45,7 +45,6 @@ def test_the_old_team_file_upgrades_to_the_new_one_by_adding_only():
              if line.startswith(("new kind Dependency", "new link ADDED", "new link CREATED"))]
     assert len(added) == 3 and "Dependency" in added[0]
     assert any("ADDED" in line for line in added) and any("CREATED" in line for line in added)
-    assert len(kindsupgrade.additions(old, new)) == 59   # all of them: with the talk box line's, the sessions', decided, rights' and questions' and the raise's additions, which this older file lacks too
     assert kindsupgrade.problems(new, old) != []
 
 

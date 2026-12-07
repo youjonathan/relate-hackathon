@@ -37,7 +37,7 @@ function linesThroughLabels(L, view) {
   }
   return out;
 }
-const SECOND_WIDEST = 'Carried on after 99 h 59 min';
+const SECOND_WIDEST = 'Heard it, carried on after 99 h 59 min';
 
 const memo = new Map();
 function laid(graph) {
@@ -293,14 +293,14 @@ test('render: a helper renamed between two renders gets its second line and dot 
     const label = () => wrap.all().find((n) => n.attrs['data-bloom'] === 'lb:' + id);
     const second = () => label().lastChild;
     const text = () => second().lastChild.nodeValue, dotClass = () => second().firstChild.className;
-    draw(g, 'Stopped after 7 s', 'stop');
-    assert.equal(text(), 'Stopped after 7 s');
+    draw(g, 'Heard it, stopped after 7 s', 'stop');
+    assert.equal(text(), 'Heard it, stopped after 7 s');
     assert.equal(dotClass(), 'dot stop');
     const renamed = JSON.parse(JSON.stringify(g));
     renamed.items.find((i) => i.id === id).name = 'A new name';
-    draw(renamed, 'Stopped after 7 s', 'stop');   // same second line and kind, new contents
+    draw(renamed, 'Heard it, stopped after 7 s', 'stop');   // same second line and kind, new contents
     assert.equal(label().firstChild.firstChild.nodeValue, 'A new name');
-    assert.equal(text(), 'Stopped after 7 s');
+    assert.equal(text(), 'Heard it, stopped after 7 s');
     assert.equal(dotClass(), 'dot stop');
     draw(renamed, 'Not heard for 40 s', 'late');
     assert.equal(text(), 'Not heard for 40 s');

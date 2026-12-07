@@ -206,6 +206,8 @@ TEAM_LINKS = {
     "PICKED": {("Pick", "Option")},
     "BECAME": {("Pick", "Choice")},
     "RESTED_ON": {("Pick", "ResearchNote")},
+    "LISTED_BY": {("Agent", "Person")},
+    "ENDED_BY": {("Agent", "Person")},
     "ADDED": {("Work", "Dependency")},
     "CREATED": {("Work", "File")},
     "RAISES": {("Raised", "SaidBack")},
@@ -223,8 +225,7 @@ def test_team_content():
         "File": "path", "Person": "name", "Dependency": "name"
     }
     assert {k: {tuple(p) for p in v} for k, v in data["links"].items()} == TEAM_LINKS
-    assert len(data["kinds"]) == 41 and len(data["links"]) == 68
-
+    assert len(data["kinds"]) == 41 and len(data["links"]) == 70
 
 TEAM_SIGNED_KINDS = {"Idea", "Version", "Person", "Demo", "DemoStep", "Run", "Event", "ScoringLine",
                      "RequiredItem", "Answers", "Mark", "LineKinds", "Judgment", "Overturn", "Rights",
@@ -257,6 +258,7 @@ TEAM_SIGNED_LINKS = {
     ("PICKS", "Version", "Pick"), ("PICK_OF", "Pick", "Question"), ("PICKED", "Pick", "Option"),
     ("BECAME", "Pick", "Choice"), ("RESTED_ON", "Pick", "ResearchNote"),
     ("ASKED_FROM", "Question", "Raised"),
+    ("LISTED_BY", "Agent", "Person"), ("ENDED_BY", "Agent", "Person"),
 }
 
 

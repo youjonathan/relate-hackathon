@@ -41,7 +41,7 @@ RUN_MARK = f"-m {MODULE} run"  # what marks a hook command as this program's own
 WAIT_MARK = f"-m {MODULE} wait"  # what marks the waiting hook's command (`wake`) as this program's own
 TOOL = "claude-code"
 CODEX_TOOL = "codex"
-PROGRAMS = (TOOL, CODEX_TOOL)
+PROGRAMS = (TOOL, CODEX_TOOL)  # the programs that have hooks: a person lists a helper of any other program (`docs/listed-helpers.md`)
 CALL_WAIT = 5.0  # seconds to wait for the gatekeeper's answer
 END_WAIT = 1.0  # the same at a session's end (two calls at most), which both programs cut short (Codex: 1 s by default, 3 s at most)
 HOOK_TIMEOUT = 30  # seconds Claude Code lets a hook run
@@ -332,6 +332,14 @@ def short_session(session: str, codex: bool = False) -> str:
     """The short form of a session id shown in an Agent's name: the first 8 characters (Claude
     Code), or the last 8 (Codex)."""
     return session[-8:] if codex else session[:8]
+
+
+def agent_name(text) -> str:
+    """The name a hook session gives its Agent. It always holds a space, and a name a person lists
+    (`event.LISTED_NAME`) never does, so a hook session's name is never a listed helper's name
+    (`docs/listed-helpers.md`)."""
+    name = plain(text, 100)
+    return name if " " in name else plain(f"session {name}", 100)
 
 
 def agent_item_id(copy_name: str, session_id: str, agent_id: str = "") -> str:
@@ -736,14 +744,14 @@ def view_on(conn, agent_id: str, person_id: str | None, all_versions: bool, with
     view = {"agent_exists": agent_id in have, "person": person, "versions": versions}
     if with_live:
         view["live"] = [list(x) for x in sorted({(r["id"], r["title"]) for r in sorting.live_choices(conn)})]
+    targets = overturn_targets(kinds) if kinds is not None else []
+    if targets:
+        view["overturns"] = overturns_on(conn, agent_id, targets)
     from . import questionhooks  # nothing is added to the view of a copy with no Question
     asked = questionhooks.facts(conn, agent_id, list(versions))
     for vid, found in asked.pop("versions", {}).items():
         versions[vid].update(found)
     view.update(asked)
-    targets = overturn_targets(kinds) if kinds is not None else []
-    if targets:
-        view["overturns"] = overturns_on(conn, agent_id, targets)
     return view
 
 
@@ -932,19 +940,19 @@ def sentence_text(sentence) -> str:
     return text
 
 
-def _question_lines(entry: dict, copy_dir, session: str) -> tuple[list[str], list[str]]:
+def _question_lines(entry: dict, copy_dir, session: str, switch_copy=None) -> tuple[list[str], list[str]]:
     """What a version adds about open questions (`questionhooks.version_lines`): no lines for a
     version with no question in it."""
     if not (entry.get("asks") or entry.get("picks") or entry.get("mine")):
         return [], []
     from . import questionhooks
-    return questionhooks.version_lines(entry, copy_dir, session)
+    return questionhooks.version_lines(entry, copy_dir, session, switch_copy)
 
 
 def version_facts(entry: dict, agent_name: str, copy_dir=None, session: str = "SESSION_ID", codex: bool = False,
-                  option_copy=None, clash: str | None = None) -> str:
+                  option_copy=None, clash: str | None = None, switch_copy=None) -> str:
     signer = person_name(entry["signer"])
-    lead, extra = _question_lines(entry, option_copy, session)
+    lead, extra = _question_lines(entry, option_copy, session, switch_copy)
     cap = CODEX_CONTEXT_MAX - sum(len(x) + 1 for x in lead + extra)
     lines = [opening_text(entry),
              f"A change is current: version {plain(entry['id'], 64)}, made by {signer} at {entry['at'] or 'an unknown time'}.",
@@ -998,9 +1006,9 @@ def overturn_facts(o: dict, codex: bool = False, copy_dir=None, session: str = "
     return "\n".join(lines)
 
 
-def deny_reason(entry: dict, shared_shown: int | None = None) -> str:
+def deny_reason(entry: dict, shared_shown: int | None = None, switch_copy=None) -> str:
     signer = person_name(entry["signer"])
-    lead, extra = _question_lines(entry, None, "SESSION_ID")
+    lead, extra = _question_lines(entry, None, "SESSION_ID", switch_copy)
     opening = " ".join([*lead, *([] if lead and entry["answer"] is None else [opening_text(entry)])])
     return (f"{opening} The gatekeeper's sorting stops this helper. This change was made by {signer} "
             f"at {entry['at'] or 'an unknown time'}. Sentence from {signer}, word for word: "
@@ -1019,7 +1027,7 @@ def intro_text(copy_dir, live: list, work: dict | None, session: str | None = No
     task = None
     if work and work.get("option"):  # a task on an option: the line says whether it is settled
         from . import questionhooks
-        work, task = questionhooks.task_for_intro(work, options)
+        work, task = questionhooks.task_for_intro(work, options, copy_dir)
     if work:
         lines.append(task or f"This session's current task is {quoted(work.get('title'))}, serving the part "
                      f"{quoted(work.get('choice_title') or work.get('choice'))}.")
@@ -1080,8 +1088,8 @@ class Run:
         self.agent_id = agent_item_id(self.copy_name, self.session, self.inner)
         self.key = self.inner or "main"
         # Codex session ids are time-ordered, so their first characters repeat: its Agents use the last 8
-        self.agent_name = plain(f"{self.folder.name} {short_session(self.session, self.codex)}" + (f" ({data.get('agent_type') or self.inner[:6]})"
-                                                                           if self.inner else ""), 100)
+        self.agent_name = agent_name(f"{self.folder.name} {short_session(self.session, self.codex)}" + (f" ({data.get('agent_type') or self.inner[:6]})"
+                                                                           if self.inner else ""))
         self.person_id = None
         with contextlib.suppress(Exception):
             self.person_id = named_id(self.copy, "Person", person)
@@ -1300,7 +1308,7 @@ class Run:
         """Whether a line about an overturn can be recorded now (and so told): never with the `decided` switch off; the running gatekeeper's `say_back_overturn` when it
         sends one (kinds and slip), else the copy's kinds file; never for an inner helper, and in `stop` mode not for
         a helper that is stopped."""
-        if self.inner or (self.mode == "stop" and self.stopped() is not None) or not switches.is_on(SWITCH_DECIDED, self.copy):
+        if self.inner or self.stop_mode_stopped() or not switches.is_on(SWITCH_DECIDED, self.copy):
             return False
         flag = view.get("say_back_overturn")
         if isinstance(flag, bool):
@@ -1317,7 +1325,7 @@ class Run:
         session's main Agent), and in `stop` mode not for a helper that is stopped (it is refused every call)."""
         if self.inner or not self.decided_flag:
             return False
-        return not (self.mode == "stop" and self.stopped() is not None)
+        return not self.stop_mode_stopped()
 
     def may_note(self, view: dict) -> bool:
         """Whether the statement of the note command is true here: the running gatekeeper's answer
@@ -1400,13 +1408,13 @@ class Run:
                             self.decides() if intro else False, self.session)] if intro else []
         # a helper that any current version stops (or whose option was set aside) is refused every
         # call in stop mode, so it cannot run a command and is told none, whichever version the facts are about
-        stop_mode_stopped = self.mode == "stop" and (self.stopped() is not None or self.set_aside() is not None)
+        stop_mode_stopped = self.stop_mode_stopped()
         if parts and not stop_mode_stopped and self.may_note(view):
             parts[0] = with_note_statement(parts[0], self.copy, self.session)
         if parts and view.get("open_questions"):  # after the live parts: what the team has not decided yet
             from . import questionhooks
             asked = questionhooks.open_questions_line(view["open_questions"], None if stop_mode_stopped else self.copy,
-                                                      self.session)
+                                                      self.session, self.copy)
             parts[0] += f"\n{asked}" if asked else ""
         used = len(parts[0]) if parts else 0
         told, told_o = [], []
@@ -1418,9 +1426,9 @@ class Run:
                 tell_command = self.says_back(view) and not stop_mode_stopped
                 if tell_command and clash is None:  # one sentence on `--clash`, where the switch is on and the copy and slip take it
                     from . import questionhooks
-                    clash = questionhooks.clash_sentence(view) or ""
+                    clash = questionhooks.clash_sentence(view, self.copy) or ""
                 facts = version_facts(e, self.agent_name, self.copy if tell_command else None, self.session, self.codex,
-                                      None if stop_mode_stopped else self.copy, clash or None)
+                                      None if stop_mode_stopped else self.copy, clash or None, self.copy)
             if used + len(facts) + 2 > (CODEX_CONTEXT_MAX if self.codex else CONTEXT_MAX) and (told or told_o or parts):
                 break  # the rest follow at the next step
             parts.append(facts)
@@ -1457,7 +1465,7 @@ class Run:
     def can_say_back(self, view: dict) -> bool:
         """Whether this helper can be asked for its line (or told to write it) now: the say-back command is true
         here, and in `stop` mode the helper is not stopped (it is refused every call, as `hear` decides it)."""
-        return self.says_back(view) and not (self.mode == "stop" and self.stopped() is not None)
+        return self.says_back(view) and not self.stop_mode_stopped()
 
     def ask_text(self) -> str | None:
         """The ask at a turn's end (`sayback_ask`): this session heard versions, has no line of its own for them
@@ -1613,13 +1621,18 @@ class Run:
                 return e
         return None
 
+    def stop_mode_stopped(self) -> bool:
+        """Whether this is `stop` mode and the helper is refused every call: a current version stops it, or its option
+        was set aside. Such a helper is told no command, and asked for no line."""
+        return self.mode == "stop" and (self.stopped() is not None or self.set_aside() is not None)
+
     def set_aside(self) -> dict | None:
         """In `stop` mode, the helper's Work on an option that was set aside (never in another mode,
         and never with the `questions` switch off): every tool call is refused (`questionhooks.set_aside`)."""
         from . import questionhooks
-        if self.mode != "stop" or not questionhooks.on():
+        if self.mode != "stop" or not questionhooks.on(self.copy):
             return None
-        return questionhooks.set_aside(self.view())
+        return questionhooks.set_aside(self.view(), self.copy)
 
 
 def patch_paths(tool, tin) -> list[str]:
@@ -1865,8 +1878,7 @@ def perform_helper_command(run: Run) -> dict | None:
         elif sub == "decide":
             lines = decide(run.copy, ns.chose, ns.why, ns.over, ns.left_out, run.folder, run.session)
         else:
-            lines = say_back(run.copy, ns.version, ns.line, run.folder, run.session, ns.clash, ns.option, run.st,
-                             overturn=ns.overturn)
+            lines = say_back(run.copy, ns.version, ns.line, run.folder, run.session, ns.overturn, ns.clash, ns.option, run.st)
     except HooksError as e:
         lines, code = [f"error: {e}"], 1
     command = "printf '%s\\n' " + " ".join(shlex.quote(line) for line in lines) + ("; exit 1" if code else "")
@@ -2827,7 +2839,7 @@ def handle(run: Run) -> dict | None:
             reason = codex_guard_reason(run) if run.codex else guard_reason(run)
             if reason is None:
                 e = run.stopped()
-                reason = deny_reason(e, SHARED_SHOWN if run.codex else None) if e else None
+                reason = deny_reason(e, SHARED_SHOWN if run.codex else None, run.copy) if e else None
                 from . import questionhooks
                 reason, carried = questionhooks.refusal(run, reason, e)  # an option set aside stops the helper too
                 if carried:
@@ -3201,7 +3213,7 @@ def claim_in(st, copy: Path, name: str, choice: str, title: str, base: Path, ses
     person = st.data.get("person") or ""
     run = Run(copy, "record", person, {"session_id": session, "hook_event_name": "claim"}, program)
     run.folder, run.st = base, st
-    run.agent_name = plain(f"{base.name} {short_session(session, program == CODEX_TOOL)}", 100)
+    run.agent_name = agent_name(f"{base.name} {short_session(session, program == CODEX_TOOL)}")
     run.gate = gate
     try:
         if option is not None:  # a task on an option: refused unless the option is open
@@ -3284,7 +3296,7 @@ def said_versions(base, session: str) -> set[str]:
 def submit_say_back(gate, agent: str, sid: str, target: str, text: str, down: str, on_taken=None) -> tuple[bool, list[str]]:
     """The three steps of a say-back line, for a version or an overturn (`target`): the SaidBack item, the SAID link from
     the Agent and the OF link to the target. Returns whether the item was there already and which links this run made;
-    raises HooksError when a step is not taken."""
+    raises HooksError when a step is not taken. `on_taken` is called when the item was there already, before the links."""
     steps = (lambda: gate.submit({"action": "add_item", "kind": "SaidBack", "item_id": sid,
                                   "fields": {"line": text}}, note=False),
              lambda: gate.submit({"action": "add_link", "link": "SAID", "from_id": agent, "to_id": sid}, note=False),
@@ -3301,7 +3313,7 @@ def submit_say_back(gate, agent: str, sid: str, target: str, text: str, down: st
                 made.append(("SAID", "OF")[n - 1])
         elif n == 0 and "taken" in str(outcome.get("reason")):
             item_there = True  # an earlier run made the item; the links are made below if missing
-            if on_taken:
+            if on_taken is not None:
                 on_taken()
         elif not (n and settled(outcome)):  # a link that is already there counts as done
             raise HooksError(f"the gatekeeper did not take the line: {outcome.get('headline')}: {outcome.get('reason')}")
@@ -3309,7 +3321,7 @@ def submit_say_back(gate, agent: str, sid: str, target: str, text: str, down: st
 
 
 def say_back(copy_dir, version: str | None, line: str, folder=None, session: str | None = None,
-             clash: bool = False, options=None, st=None, overturn: str | None = None) -> list[str]:
+             overturn: str | None = None, clash: bool = False, options=None, st=None) -> list[str]:
     """Record this session's Agent's own line about a version it has heard: a SaidBack item, the
     SAID link from the Agent and the OF link to the version. With `overturn` (and no version) the line is about
     a person's overturn of one of this Agent's own lines: the same item and SAID link, and the OF link to the
@@ -3323,7 +3335,7 @@ def say_back(copy_dir, version: str | None, line: str, folder=None, session: str
     text = said_line(line)
     if not text:
         raise HooksError("the line is empty, so no line was recorded")
-    ways = _raise_ways(clash, options)
+    ways = _raise_ways(clash, options, copy_dir)
     if len(text) > SAID_MAX:
         raise HooksError(f"the line is {len(text)} characters, longer than the {SAID_MAX} allowed, so no line was recorded")
     base, session = find_session(folder, session, "the line", strict=True)
@@ -3504,11 +3516,11 @@ def _same_line(copy, said_id: str, text: str, version: str) -> None:
         raise HooksError(str(e)) from None
 
 
-def _raise_ways(clash: bool, options) -> list[str]:
+def _raise_ways(clash: bool, options, copy_dir) -> list[str]:
     """The cleaned ways of a raise (`questionhooks.clean_options`), checked before anything is recorded."""
     from . import questionhooks
     try:
-        return questionhooks.clean_options(clash, options)
+        return questionhooks.clean_options(clash, options, copy_dir)
     except questionhooks.RaiseError as e:
         raise HooksError(str(e)) from None
 
@@ -4220,7 +4232,7 @@ def main(argv=None) -> int:
             return 0
         if args.cmd == "say-back":
             for out_line in say_back(args.copy, args.version, args.line, args.folder, args.session,
-                                      args.clash, args.option, overturn=args.overturn):
+                                      args.overturn, args.clash, args.option):
                 print(out_line)
             return 0
         if args.cmd == "decide":

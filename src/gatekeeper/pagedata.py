@@ -16,8 +16,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import changes as changes_mod
+from . import event, hooks
 from . import labels as labels_mod
-from . import alreadybuilt, builtstate, demostate, eventstate, queuestate, researchstate, saidback
+from . import alreadybuilt, builtstate, endings, demostate, eventstate, queuestate, researchstate, saidback
 from . import sorting
 from .copy import CopyError, kinds_in_force
 from .records import RecordError, parse_entry, saw
@@ -60,6 +61,11 @@ OVERTURNS = (
     "MATCH (o:Overturn)-[:OVERTURNS]->(t) OPTIONAL MATCH (o)-[:RECORDED_BY]->(p:Person) "
     "RETURN o.id AS id, o.words AS words, o.at AS at, t.id AS target, p.name AS by ORDER BY at, id")
 
+LISTED = (
+    "MATCH (a:Agent)-[:LISTED_BY]->(p:Person) RETURN a.id AS agent, p.name AS by ORDER BY agent")
+
+ENDED = endings.ENDED
+
 GRAPH_ITEMS = (
     "MATCH (n) WHERE any(l IN labels(n) WHERE l IN $kinds) "
     "RETURN n.id AS id, labels(n) AS labels, properties(n) AS props ORDER BY id")
@@ -70,7 +76,7 @@ GRAPH_LINKS = (
     "RETURN a.id AS from_id, type(r) AS link, b.id AS to_id ORDER BY from_id, link, to_id")
 
 READ_QUERIES = {"changes": CHANGES, "agents": AGENTS, "work_times": WORK_TIMES,
-                "heard_times": HEARD_TIMES, "said_back": SAID_BACK, "overturns": OVERTURNS, "graph_items": GRAPH_ITEMS, "graph_links": GRAPH_LINKS}
+                "heard_times": HEARD_TIMES, "said_back": SAID_BACK, "overturns": OVERTURNS, "listed": LISTED, "ended": ENDED, "graph_items": GRAPH_ITEMS, "graph_links": GRAPH_LINKS}
 
 
 # what the page never draws: a helper's own words are shown to people only, as items of the copy
@@ -90,6 +96,18 @@ def clean_said(line) -> str | None:
     if not isinstance(line, str):
         return None
     return saidback.shown(line)
+
+
+
+def cannot_hear(tool, listed=False) -> bool:
+    """A helper that cannot hear: its program has no hooks (not in `hooks.PROGRAMS`) or a person listed it
+    (`docs/listed-helpers.md`). A helper with no program keeps the usual waiting. A caller counts it only when the
+    helper has not heard: a helper with a Heard record for the version has heard, whatever its program."""
+    return bool(listed) or (bool(tool) and tool not in hooks.PROGRAMS)
+
+
+def cannot_hear_words(n: int) -> str:
+    return f"{n} cannot hear" if n else ""
 
 
 class PageDataError(Exception):
@@ -498,12 +516,12 @@ class PageData:
         if alreadybuilt.switched_on(self.root):
             same_kind = self._read(lambda: builtstate.same_kind(self.conn))
         return queuestate.build(self.research(person), answers_of, queuestate.read_state(self.root, person), person,
-                                questions=self._questions_for_queue(), same_kind=same_kind)
+                                questions=self._questions_for_queue(), same_kind=same_kind, copy_dir=self.root)
 
     def _questions_for_queue(self) -> dict | None:
         """The questions read the queue's question items are made from; None with the `questions` switch off."""
         from . import questionstate, switches
-        if not switches.on("questions") or "Question" not in self.kinds.fields:
+        if not switches.on("questions", self.root) or "Question" not in self.kinds.fields:
             return None
         def read():
             reader = demostate.Reader(self.conn)
@@ -719,8 +737,11 @@ class PageData:
             if "is replaced" in str(e):
                 return self._replaced(version_id)
             raise NotFound(f"no change with the id {version_id!r}") from None
+        out_of = endings.out_of(entries, version_id, self._endings(entries))
+        res = endings.leave_out(res, out_of)  # a listing that ended before this change was signed is out of its counts
         helpers = [self._helper_answer(a) for a in res["agents"]]
-        said, overturned = self._said_back(), self._overturned()
+        said, overturned, listed = self._said_back(), self._overturned(), self._listed()
+        cannot = sum(1 for h in helpers if not h.get("heard") and cannot_hear(h["tool"], h["id"] in listed))
         for h in helpers:
             h["said"], h["said_at"], h["said_id"] = said.get((h["id"], version_id), (None, None, None))
             h["said_overturned"] = overturned.get(h["said_id"])
@@ -731,8 +752,9 @@ class PageData:
             "dropped": [{"id": d["id"], "title": d["title"]} for d in res["dropped"]],
             "helpers": helpers, "opening": self._openings(res, entries),
             "coverage": f"{c['sorted']} of {c['with_work']} helpers with work sorted; "
-                        f"{c['heard']} of {c['with_work']} have heard {version_id}",
-            "counts": c}
+                        f"{c['heard']} of {c['with_work']} have heard {version_id}"
+                        + (f"; {cannot_hear_words(cannot)}" if cannot else ""),
+            "counts": {**c, "cannot_hear": cannot}}
 
     def _openings(self, res: dict, entries: list[dict]) -> dict[str, str | None]:
         """{Agent id: the first line that helper hears for this version} for every helper, with the hooks'
@@ -753,7 +775,7 @@ class PageData:
             me = raw.get(a["id"])
             out[a["id"]] = None if entry["heard"] and not _same_as_heard(
                 facts, a["id"], vid, entry["answer"], me["why"] if me else []) else (
-                questionhooks.first_sentence(self.conn, a["id"], [vid]) or hooks.opening_text(entry))
+                questionhooks.first_sentence(self.conn, a["id"], [vid], self.root) or hooks.opening_text(entry))
         return out
 
     def _replaced(self, version_id: str) -> dict:
@@ -801,6 +823,21 @@ class PageData:
                     item["said_back"] = said[item["id"]]
         return out
 
+    def _listed(self) -> dict[str, str]:
+        """{Agent id: the name of the Person who listed it} for the helpers a person listed because their
+        program has no hooks; empty when the copy's kinds have no LISTED_BY link (an older copy)."""
+        if "LISTED_BY" not in self.kinds.links:
+            return {}
+        return {r["agent"]: r["by"] for r in self._rows(LISTED)}
+
+    def _endings(self, entries: list[dict] | None = None) -> dict[str, dict]:
+        """{Agent id: {"by", "at", "rec"}} for each listing a person ended (`endings.endings`); empty when the copy's
+        kinds have no ENDED_BY link (an older copy)."""
+        if endings.LINK not in self.kinds.links:
+            return {}
+        return endings.endings(self._log_entries()[0] if entries is None else entries,
+                               {r["agent"]: r["by"] for r in self._rows(ENDED)})
+
     def _said_back(self) -> dict[tuple[str, str], tuple[str, str | None, str]]:
         """{(Agent id, Version id): (cleaned line, its time, its SaidBack id)} for the lines helpers
         recorded; empty when the copy's kinds have no SaidBack or no SAID link (a copy whose kinds
@@ -840,12 +877,19 @@ class PageData:
         laptops = self._laptops()
         current = [v["id"] for v in sorting.current_versions(self.conn)]
         heard = {v: {r["agent"]: r for r in sorting.heard(self.conn, v)} for v in current}
-        said, overturned = self._said_back(), self._overturned()
+        said, overturned, listed = self._said_back(), self._overturned(), self._listed()
+        entries = self._log_entries()[0]
+        ended = self._endings(entries)
+        out_of = {v: endings.out_of(entries, v, ended) for v in current}
         out = []
         for a in agents:
+            info = ended.get(a["id"])
             out.append({
-                "id": a["id"], "name": a["name"], "tool": a["tool"], "person": a["person"],
+                "id": a["id"], "name": a["name"], "tool": a["tool"],
+                "person": a["person"] or listed.get(a["id"]),  # a listed helper's owner is the person who listed it
                 "laptop": laptops.get(a["id"]),
+                "listed_by": listed.get(a["id"]),
+                "ended": {"by": info["by"], "at": info["at"], "out_of": [v for v in current if a["id"] in out_of[v]]} if info else None,
                 "works": list(works.get(a["id"], {}).values()),
                 "heard": [{"version": v, "heard": bool(h and h["heard"]), "at": h["at"] if h and h["heard"] else None,
                            "said": said.get((a["id"], v), (None, None, None))[0],
@@ -854,9 +898,15 @@ class PageData:
                            "said_overturned": overturned.get(said.get((a["id"], v), (None, None, None))[2])}
                           for v in current for h in [heard[v].get(a["id"])]],
                 "last_seen": seen.get(a["id"])})
+        # a listing that ended before a version was signed is out of that version's counts
+        pool = [[h for h in out if not (h["ended"] and v in h["ended"]["out_of"])] for v in current]
         counts = ", ".join(
-            f"{sum(1 for h in out if h['heard'][i]['heard'])} of {len(out)} have heard {v}"
+            f"{sum(1 for h in pool[i] if h['heard'][i]['heard'])} of {len(pool[i])} have heard {v}"
             for i, v in enumerate(current))
+        cannot = sum(1 for h in out if not any(x["heard"] for x in h["heard"]) and cannot_hear(h["tool"], h["listed_by"] is not None)
+                     and not (h["ended"] and current and all(v in h["ended"]["out_of"] for v in current)))
+        if cannot:
+            counts += f"; {cannot_hear_words(cannot)}"
         return {"helpers": out,
                 "last_seen_note": "Last seen covers only work taken and changes heard; the files a hook "
                                   "records as changed and other steps are not counted, so a helper may be working without showing it here.",
@@ -864,13 +914,22 @@ class PageData:
 
     def _laptops(self) -> dict[str, str]:
         """{Agent id: the copy whose change-log record added it}, from the log's first such record
-        among the records this copy took (its own and the received ones, never a refused one)."""
+        among the records this copy took (its own and the received ones, never a refused one); a listed
+        helper's is the copy its listing names (`docs/listed-helpers.md`)."""
         found: dict[str, str] = {}
         for e in self._log_entries()[0]:
             if e.get("kind") not in ("own", "received"):
                 continue
             rec = e.get("record")
             act = rec.get("action") if isinstance(rec, dict) else None
+            if isinstance(act, dict) and act.get("action") == "person_statement":
+                try:
+                    st = event.parse(act.get("statement"))
+                except Exception:
+                    continue
+                if isinstance(st, event.ListingStatement):
+                    found.setdefault(st.agent, st.copy)
+                continue
             if (isinstance(act, dict) and act.get("action") == "add_item" and act.get("kind") == "Agent"
                     and isinstance(act.get("item_id"), str) and isinstance(rec.get("copy"), str)):
                 found.setdefault(act["item_id"], rec["copy"])
@@ -886,7 +945,7 @@ class PageData:
         return self._or_last_good(("graph", version_id), lambda: self._read(lambda: self._graph(version_id)))
 
     def _option_answer(self, agent: dict) -> str | None:
-        return _option_answer_of(self.conn, agent)
+        return _option_answer_of(self.conn, agent, self.root)
 
     def _graph(self, version_id: str | None) -> dict:
         kinds = sorted(k for k in self.kinds.fields if k not in NOT_DRAWN_KINDS + QUESTION_KINDS)
@@ -916,6 +975,14 @@ class PageData:
                 return out
             raise NotFound(f"no change with the id {version_id!r}") from None
         out["parts"] = self._parts(version_id)
+        entries = self._log_entries()[0]   # the log is read once for this answer
+        gone = endings.out_of(entries, version_id, self._endings(entries))
+        if gone:  # a listing that ended before this change was signed has no part in it: no helper, no task of its own
+            out["items"] = [i for i in out["items"] if i["id"] not in gone]
+            out["links"] = [e for e in out["links"] if e["from"] not in gone and e["to"] not in gone]
+            out["coverage"] = (f"all {_plural(len(out['items']), 'item')} and {_plural(len(out['links']), 'link')} "
+                               f"of the {self.kinds.name} kinds; {_plural(len(gone), 'ended listing')} left out")
+        res = endings.leave_out(res, gone)
         for a in res["agents"]:
             out["paths"].append({"helper": a["id"], "name": a["name"], "answer": self._option_answer(a),
                                  "lit": bool(a["heard"]), "heard_at": a["heard_at"], "path": a["path"]})
@@ -925,13 +992,13 @@ class PageData:
         return out
 
 
-def _option_answer_of(conn, agent: dict) -> str | None:
+def _option_answer_of(conn, agent: dict, copy_dir) -> str | None:
     """The answer of a helper that has heard and whose tasks serve options, which the sorting (it reads
     parts only) leaves out: `stop` when a task's option was set aside, else `carry on`; when the sorting
     has an answer too (a task on a part), the more serious of the two (`sorting.SERIOUS`). With the
     `questions` switch off, or for any other helper, the sorting's own answer (`questionhooks`)."""
     from . import questionhooks
-    if not agent["heard"] or not questionhooks.on():
+    if not agent["heard"] or not questionhooks.on(copy_dir):
         return agent["answer"]
     options = questionhooks.facts(conn, agent["id"], []).get("options", [])
     if not options:

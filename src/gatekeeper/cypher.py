@@ -320,6 +320,34 @@ def statements_for_overturn(st: "event_mod.OverturnStatement", person_id: str, a
     return out
 
 
+def statements_for_listing(st: "event_mod.ListingStatement", person_id: str, at: str,
+                           kinds: Kinds) -> list[tuple[str, dict, int]]:
+    """The statements that write one listing: the Agent (name and program), its Work, TOOK, SERVES the
+    part, the Person and LISTED_BY."""
+    out: list[tuple[str, dict, int]] = []
+    kind, item, link = _writer(kinds, ("Agent", "Work", "Choice", "Person"), st.person, out)
+    item("Agent", st.agent, {"name": st.name, "tool": st.program})
+    item("Work", st.work, {"title": st.title, "at": at})
+    link("TOOK", "Agent", st.agent, "Work", st.work)
+    link("SERVES", "Work", st.work, "Choice", st.part)
+    out.append((f"MERGE (p:{kind['Person']} {{id: $id}}) SET p.name = $name",
+                {"id": person_id, "name": st.person}, 0))
+    link("LISTED_BY", "Agent", st.agent, "Person", person_id)
+    return out
+
+
+def statements_for_ending(st: "event_mod.EndingStatement", person_id: str, at: str,
+                          kinds: Kinds) -> list[tuple[str, dict, int]]:
+    """The statements that write the ending of a listing: the Person and the signed link ENDED_BY from the
+    listed Agent to that Person. Nothing is written as from the helper."""
+    out: list[tuple[str, dict, int]] = []
+    kind, item, link = _writer(kinds, ("Agent", "Person"), st.person, out)
+    out.append((f"MERGE (p:{kind['Person']} {{id: $id}}) SET p.name = $name",
+                {"id": person_id, "name": st.person}, 0))
+    link("ENDED_BY", "Agent", st.agent, "Person", person_id)
+    return out
+
+
 def statements_for_judgment(st: "event_mod.JudgmentStatement", person_id: str, at: str,
                             kinds: Kinds, absent: frozenset[str] = frozenset()
                             ) -> list[tuple[str, dict, int]]:
