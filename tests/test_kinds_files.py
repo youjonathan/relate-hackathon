@@ -139,7 +139,7 @@ TEAM_LINKS = {
     "OF": {("Version", "Idea"), ("Heard", "Version"), ("SaidBack", "Version"), ("Demo", "Idea"),
            ("Run", "DemoStep"),
            ("Heard", "Message"), ("SaidBack", "Message"),
-           ("SaidBack", "Overturn")},
+           ("SaidBack", "Overturn"), ("Heard", "Handout")},
     "REPLACES": {("Version", "Version"), ("Demo", "Demo"), ("ResearchNote", "ResearchNote"),
                  ("Handout", "Handout")},
     "PART_OF": {("Choice", "Version"), ("Choice", "Choice")},

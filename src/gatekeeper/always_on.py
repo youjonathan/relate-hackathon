@@ -18,7 +18,7 @@ import threading
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import changes, codexwake, switches
+from . import changes, codexwake, handoutheard, switches
 from . import sync as sync_mod
 from .client import MAX_LINE, PENDING_LOCK_NAME, socket_address
 from .gatekeeper import Gatekeeper, GatekeeperError, Outcome
@@ -475,6 +475,7 @@ class AlwaysOn:
         decided = hooks.may_decide(self.gk.copy.kinds, book)  # the same, for a helper's choices
         kinds = self.gk.copy.kinds
         messages = hooks.may_hear_messages(kinds, book)  # the same, for a message heard: none is sent unless it can be recorded
+        handouts = handoutheard.may_hear(kinds, book)  # the same, for a hand-off heard
         asks = hooks.kinds_allow_asks(kinds) and hooks.slip_allows_asks(book)  # whether this copy can take an Ask (the hooks skip the rights check when not)
         overturns = hooks.kinds_allow_overturns(kinds)  # whether a person's overturn of a helper's line can be told
         from . import questionhooks
@@ -487,7 +488,7 @@ class AlwaysOn:
             if since is not None and since == last:
                 return {"ok": True, "last_change": last, "unchanged": True, "sessions": sessions, "decided": decided,
                         "asks": asks, "overturns": overturns}
-            view = hooks.view_on(conn, agent, person, bool(request.get("all", False)), with_live, kinds, messages, self.gk.copy.root)
+            view = hooks.view_on(conn, agent, person, bool(request.get("all", False)), with_live, kinds, messages, self.gk.copy.root, handouts)
             return {"ok": True, "last_change": last, "view": view, "say_back": say_back, "say_back_overturn": say_back_overturn,
                     "notes": notes,
                     "sessions": sessions, "decided": decided, "asks": asks, "overturns": overturns,

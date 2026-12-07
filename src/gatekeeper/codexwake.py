@@ -20,7 +20,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import hooks, sessions, sorting
+from . import handoutheard, hooks, sessions, sorting
 
 
 def _seconds(name: str, default: float) -> float:
@@ -92,31 +92,46 @@ def told_overturns(data) -> set[str] | None:
         return None
 
 
-def candidates(conn, copy_name: str, kinds, only: str | None = None) -> list[dict]:
+def told_handouts(data) -> set[str] | None:
+    """The hand-offs the session's hook has told, or None when its state file is unknown (then nothing is known
+    to be unheard)."""
+    if data is None:
+        return None
+    try:
+        return {i for a in data.get("agents", {}).values() for i in a.get("told_handouts", [])}
+    except (AttributeError, TypeError):
+        return None
+
+
+def candidates(conn, copy_name: str, kinds, only: str | None = None, handouts: bool = False, copy_dir=None) -> list[dict]:
     """For each running Codex session made on this copy with a thread to reach (only `only`'s when given): its
     Agent, folder, session, thread id and the graph's side of what it may not have heard: the versions it has
-    not heard (a current version the sorting gives it) and the ids of the overturns of its own lines. Read-only and reads no helper-owned file (it runs on the writer thread)."""
+    not heard (a current version the sorting gives it), the ids of the overturns of its own lines and, with `handouts`
+    (the slip can record a hand-off heard) and the `talk` switch on for `copy_dir`, the hand-offs to it not yet heard. Read-only and reads no helper-owned file (it runs on the writer thread)."""
     rows = [r for r in sorting.run(conn, sessions.SESSIONS)
             if r["tool"] == hooks.CODEX_TOOL and not r["ended"] and sessions.laptop_of(r["agent"]) == copy_name
             and (only is None or r["agent"] == only)
             and (r["reach"] or "").startswith(PREFIX) and THREAD.match(r["reach"][len(PREFIX):])]
     out = []
     for r in rows:
-        view = hooks.view_on(conn, r["agent"], None, False, with_live=False, kinds=kinds, messages=False)
+        view = hooks.view_on(conn, r["agent"], None, False, with_live=False, kinds=kinds, messages=False, copy_dir=copy_dir,
+                             handouts=handouts)
         versions = [v["id"] for v in view["versions"].values() if not v["heard"] and v["answer"] is not None]
         overturns = [o["id"] for o in view.get("overturns") or []] if view.get("overturns") else []
-        if versions or overturns:
+        handed = [h["id"] for h in view.get("handouts") or []]
+        if versions or overturns or handed:
             out.append({"agent": r["agent"], "thread": r["reach"][len(PREFIX):], "folder": r["folder"],
-                        "session": r["session"], "versions": versions, "overturns": overturns})
+                        "session": r["session"], "versions": versions, "overturns": overturns, "handouts": handed})
     return out
 
 
 def keys_of(c: dict, data) -> list[str]:
     """The keys of what the session has not heard: its unheard versions and the overturns its hook has not told
     (none when its state file is unknown)."""
-    told = told_overturns(data)
+    told, handed = told_overturns(data), told_handouts(data)
     return ([f"version:{v}" for v in c["versions"]]
-            + [f"overturn:{o}" for o in c["overturns"] if told is not None and o not in told])
+            + [f"overturn:{o}" for o in c["overturns"] if told is not None and o not in told]
+            + [f"handout:{h}" for h in c.get("handouts", []) if handed is not None and h not in handed])
 
 
 class Waker:
@@ -126,6 +141,7 @@ class Waker:
         self.woken: dict[str, str] = {}  # "agent|key" -> when
         self.failed: dict[str, tuple[int, float]] = {}  # "agent|key" -> (failed calls, time of the last)
         self.first_seen: dict[str, float] = {}  # "agent|key" -> when this program first saw it unheard
+        self.handouts = False  # whether this laptop's helper slip can record a hand-off heard (read at each round)
         self.deferred = False  # a record waits for its session to be idle, for a retry or for `codex`
         self.calls = 0
         self.last: dict | None = None
@@ -157,7 +173,8 @@ class Waker:
         there). `stop()` is checked between sessions and calls. Never raises."""
         self.deferred = False
         try:
-            for c in read(lambda conn, last: candidates(conn, copy_name, kinds)):
+            self.handouts = hooks.talk_on(self.path.parent) and handoutheard.may_hear_here(self.path.parent)
+            for c in read(lambda conn, last: candidates(conn, copy_name, kinds, handouts=self.handouts, copy_dir=self.path.parent)):
                 if stop():
                     return
                 try:
@@ -215,7 +232,8 @@ class Waker:
         if stop():
             return
         # right before queueing: is it still unheard, and is its session still idle?
-        again = read(lambda conn, last: candidates(conn, copy_name, kinds, only=c["agent"]))
+        again = read(lambda conn, last: candidates(conn, copy_name, kinds, only=c["agent"], handouts=self.handouts,
+                                                   copy_dir=self.path.parent))
         if not again:
             return
         how, new = self._look(again[0], session_state(c["folder"], c["session"]))

@@ -218,6 +218,12 @@ def current(data) -> dict:
         return {}
     rows = data._read(lambda: data._rows(_HANDOUTS))
     replaced = {r["id"] for r in data._read(lambda: data._rows(_REPLACED))}
+    return in_force(rows, replaced)
+
+
+def in_force(rows: list, replaced: set) -> dict:
+    """`current`'s rule on rows read already (`_HANDOUTS`' columns) and the ids that another Handout REPLACES: the
+    same answer wherever the rows were read."""
     best: dict[str, tuple] = {}
     for r in rows:
         if r["id"] in replaced or not isinstance(r.get("part"), str):

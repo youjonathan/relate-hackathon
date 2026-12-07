@@ -124,7 +124,7 @@ WAKE_START_GRACE = 20.0  # seconds a waiter armed at `SessionStart` leaves the s
 
 
 # the slip lines the laptop's helper needs for everything the hooks record; `hooks.SLIP_LINES` is
-# these followed by `research.SLIP_LINES`, `talkrecords.SLIP_LINES` and `alreadybuilt.SLIP_LINES` (worked out on first use:
+# these followed by `handoutheard.SLIP_LINES`, `research.SLIP_LINES`, `talkrecords.SLIP_LINES` and `alreadybuilt.SLIP_LINES` (worked out on first use:
 # `research` imports this module)
 _HOOK_SLIP_LINES = (
     "add Agent (name, tool)", "add Work (title)", "add File (path)", "add Heard (at)",
@@ -141,9 +141,9 @@ _HOOK_SLIP_LINES = (
 
 def __getattr__(name):
     if name == "SLIP_LINES":
-        from . import alreadybuilt, research, talkrecords
-        lines = globals()["SLIP_LINES"] = (_HOOK_SLIP_LINES + research.SLIP_LINES + talkrecords.SLIP_LINES
-                                           + alreadybuilt.SLIP_LINES)
+        from . import alreadybuilt, handoutheard, research, talkrecords
+        lines = globals()["SLIP_LINES"] = (_HOOK_SLIP_LINES + handoutheard.SLIP_LINES + research.SLIP_LINES
+                                           + talkrecords.SLIP_LINES + alreadybuilt.SLIP_LINES)
         return lines
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
@@ -802,7 +802,7 @@ def messages_to(conn, agent_id: str) -> list[dict]:
 
 
 def view_on(conn, agent_id: str, person_id: str | None, all_versions: bool, with_live: bool = True, kinds=None,
-            messages: bool = True, copy_dir=None) -> dict:
+            messages: bool = True, copy_dir=None, handouts: bool = False) -> dict:
     """What this Agent needs to know from the graph, on any connection that `sorting.run` takes:
     each current version (signer, time, sentence, whether the Agent heard it, the sorting's answer
     for it and why, what the version drops), the choices that are live (when `with_live`), and
@@ -810,7 +810,8 @@ def view_on(conn, agent_id: str, person_id: str | None, all_versions: bool, with
     needs every answer). With the copy's `kinds` that hold Overturn and its OVERTURNS pairs, also
     `overturns`: each person's overturn of one of this Agent's own Decided or SaidBack lines (a list, empty
     when there is none; no key at all otherwise). `messages` is false for a slip that cannot record `Heard` OF
-    `Message`: none are read (nor with the `talk` switch off for `copy_dir`). The running `up` answers from this on its own store connection."""
+    `Message`: none are read (nor with the `talk` switch off for `copy_dir`); `handouts` is the same for a hand-off (`Heard OF Handout`,
+    `handoutheard.may_hear`) and is false unless the caller says it can be recorded. The running `up` answers from this on its own store connection."""
     from . import sorting
     have = {r["id"] for r in sorting.run(conn, "MATCH (a:Agent {id: $id}) RETURN a.id AS id", {"id": agent_id})}
     person = bool(person_id) and bool(sorting.run(
@@ -840,6 +841,11 @@ def view_on(conn, agent_id: str, person_id: str | None, all_versions: bool, with
         sent = messages_to(conn, agent_id)
         if sent:
             view["messages"] = sent
+    if handouts and talk_on(copy_dir):  # the hand-offs to the helper's laptop (docs/handout.md, "Hearing a hand-off"); nothing is read with the switch off
+        from . import handoutheard
+        handed = handoutheard.handouts_to(conn, agent_id)
+        if handed:
+            view["handouts"] = handed
     return view
 
 
@@ -1392,6 +1398,7 @@ class Run:
         except Exception:
             return None
         view.pop("messages", None)  # an `up` that old has no word on whether a message can be recorded heard
+        view.pop("handouts", None)  # nor on a hand-off
         view.update(last_change=status["status"].get("last_change"), all=all_versions, say_back=None, notes=None)
         ag["view"] = view
         return view
@@ -1469,6 +1476,14 @@ class Run:
         time), the overturns are told. Nothing is written when no wake is unconfirmed."""
         ag = (self.st.data.get("agents") or {}).get(self.key) or {}  # read only: nothing is made for a session with no wake
         woken, woken_o = ag.get("woken") or [], ag.get("woken_overturns") or []
+        woken_h = ag.get("woken_handouts") or []
+        if woken_h and not self.gate.down:  # the hand-offs the waiter printed: told now, recorded heard now
+            kept = ag.setdefault("told_handouts", [])
+            fresh = [i for i in dict.fromkeys(woken_h) if i not in kept]
+            kept.extend(fresh)
+            del kept[:-200]
+            ag["woken_handouts"] = []
+            self.record_handouts_heard([{"id": i} for i in fresh])
         if not woken and not woken_o:
             return
         if woken_o:
@@ -1565,7 +1580,15 @@ class Run:
                     ag["woken_overturns"] = [i for i in ag["woken_overturns"] if i not in ids]
         if waking:  # the already-built news is never a reason to wake and is told at the helper's next step
             ag.setdefault("woken", []).extend(e["id"] for e in told)
-            return "\n\n".join(parts) if told or told_o else None
+            handed, line = self.handout_news(view, used, waking=True)  # a hand-off to this helper is a reason to wake it
+            if handed:
+                ag.setdefault("woken_handouts", []).extend(h["id"] for h in handed)
+                parts.append(line)
+            return "\n\n".join(parts) if told or told_o or handed else None
+        handed, line = self.handout_news(view, used)  # a hand-off to this helper: its own line, once
+        if line:
+            parts.append(line)
+            used += len(line) + 2
         shown, again, news = self.message_news(view, used)  # the team's messages to this helper (not in a woken prompt: shown at the next step)
         if news:
             parts.append(news)
@@ -1588,7 +1611,57 @@ class Run:
                 self.record_messages_heard(shown + again)
             except Abandon:
                 pass
+        if handed and not self.gate.down:
+            try:
+                self.record_handouts_heard(handed)
+            except Abandon:
+                pass
         return text
+
+    def handout_news(self, view: dict, used: int, waking: bool = False) -> tuple[list[dict], str | None]:
+        """The hand-offs to this Agent that it has not been shown, as one line each (`handoutheard.line_text`) in one
+        block: (the hand-offs shown, the block). At most `HANDOUTS_SHOWN` a step, the rest at the next. Each shown id
+        is kept in the session state before anything is recorded, so a hand-off is never shown twice, even when the
+        gatekeeper refuses or is slow; with `waking` (the waiter's look) the id is kept as woken instead, and the
+        next hook that is not `SessionStart` tells it and records it. (`[]`, None) when the view carries none or the
+        `talk` switch is off here. Nothing is read or kept with the switch off."""
+        sent = view.get("handouts")
+        if not sent or not talk_on(self.copy):
+            return [], None
+        from . import handoutheard
+        ag = self.st.agent(self.key)
+        told = set(ag.get("told_handouts") or [])
+        if waking:
+            told |= set(ag.get("woken_handouts") or [])
+        limit = CODEX_CONTEXT_MAX if self.codex else CONTEXT_MAX
+        shown, lines = [], []
+        for h in sent:
+            if h["id"] in told:
+                continue
+            if len(shown) == handoutheard.HANDOUTS_SHOWN:
+                break
+            line = handoutheard.line_text(h)
+            if used + len(line) + 2 > limit and (shown or used):
+                break  # the rest follow at the next step
+            shown.append(h)
+            lines.append(line)
+            used += len(line) + 2
+        if shown and not waking:
+            kept = ag.setdefault("told_handouts", [])
+            kept.extend(h["id"] for h in shown)
+            del kept[:-200]
+            if ag.get("woken_handouts"):
+                ag["woken_handouts"] = [i for i in ag["woken_handouts"] if i not in {h["id"] for h in shown}]
+        return shown, ("\n\n".join(lines) if lines else None)
+
+    def record_handouts_heard(self, handed: list[dict]) -> None:
+        """Mark each hand-off heard the way a message is (a Heard item the Agent HEARD that is OF it). Its id is
+        already in the session state, so a refused record shows it again to no one."""
+        for h in handed:
+            hid = heard_item_id(self.copy_name, self.agent_id, h["id"])
+            add_item(self.gate, "Heard", hid, {})
+            add_link(self.gate, "OF", hid, h["id"])
+            add_link(self.gate, "HEARD", self.agent_id, hid)
 
     def message_news(self, view: dict, used: int) -> tuple[list[dict], list[dict], str | None]:
         """The messages sent to this Agent that it has not been shown, as one block of plain words, in three parts:

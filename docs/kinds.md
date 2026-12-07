@@ -125,6 +125,7 @@ Every build can add kinds, so a copy made earlier must be able to take a newer f
 | OF | Heard | Version | the version that was heard |
 | OF | SaidBack | Version | the version the line is about |
 | OF | Heard | Message | the message that was heard |
+| OF | Heard | Handout | the hand-off of a part to the helper's laptop that the helper heard |
 | OF | SaidBack | Message | the message the line is about |
 | OF | SaidBack | Overturn | the overturn the line is about (a helper's one line about a person's overturn of its own line; only adds, not a signed pair; the helper's slip grants `link SaidBack OF Overturn`) |
 | REPLACES | Version | Version | the new version replaces an earlier one |
@@ -229,7 +230,7 @@ A TalkTurn, its `ASKED` link, its `FOR` links (one for each person it is for; a 
 **An AI helper's question to the team.** `ASKED_TEAM` (Agent to TalkTurn) ties a turn of kind `helper` (`asked` holds the helper's words, `by` its name, no answer) to the helper that asked (`talkrecords.record_helper_question`); it is a link of its own, not `ASKED`. The person's Talk list leaves `helper` turns out for now (`read_turns(..., helpers=True)` gives them). A copy whose kinds lack the link, or whose helper slip lacks the line `link Agent ASKED_TEAM TalkTurn`, refuses with one plain line and writes nothing.
 
 ## Handouts
-A Handout, its `HANDS` link and its `REPLACES` link are written by the laptop's helper under its slip (`handout.SLIP_LINES`), so every copy shows which laptop has which part; none is signed and none changes a plan (`docs/handout.md`). A copy made with a team file before handouts takes the newer file as an upgrade and records no handout until it has, with one plain line ("This copy's kinds have no handouts yet; ./start offers the upgrade."); a helper slip without the lines is refused with one too ("This laptop's helper slip does not allow handouts yet; ./start offers a newer one.").
+A Handout, its `HANDS` link and its `REPLACES` link are written by the laptop's helper under its slip (`handout.SLIP_LINES`), so every copy shows which laptop has which part; none is signed and none changes a plan (`docs/handout.md`). A copy made with a team file before handouts takes the newer file as an upgrade and records no handout until it has, with one plain line ("This copy's kinds have no handouts yet; ./start offers the upgrade."); a helper slip without the lines is refused with one too ("This laptop's helper slip does not allow handouts yet; ./start offers a newer one."). The helper a part is handed to hears it: a `Heard` item `OF` the Handout, `HEARD` from the Agent, written under the slip line `link Heard OF Handout` (`handoutheard.SLIP_LINES`); without that line, or the kinds' `OF` pair, the helper is told nothing (`docs/handout.md`, "Hearing a hand-off").
 
 ## Research notes
 A ResearchNote, its `NOTED` link and its links to what it is about are written by helpers under their slips (`docs/research.md`); a person's signed change cites notes with `BASED_ON`. A copy made with the team's file before research notes takes the newer file as an upgrade (above) and refuses a change that carries `based_on` until then, with one plain line ("this copy's kinds have no ResearchNote, so it takes no change based on research notes; take the newer kinds file").

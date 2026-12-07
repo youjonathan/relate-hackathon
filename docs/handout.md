@@ -9,6 +9,7 @@ from gatekeeper import handout
 handout.assign(open_parts, laptops, names=None, files_by=None)
 handout.record(copy_dir, part, laptop, why, by="", replaces=None, brief="")   # -> the Handout's id
 handout.current(data)                                               # -> {part id: {...}}
+handout.in_force(rows, replaced)                                    # -> the same, from rows read already
 handout.hand_out(copy_dir, open_parts, laptops, names=None, files_by=None)
 handout.SLIP_LINES
 handout.HandoutError
@@ -109,6 +110,26 @@ So every copy that holds the same records gives the same answer. A part whose Ha
 ## hand_out
 
 `hand_out(copy_dir, open_parts, laptops, names=None, files_by=None)` is what the runner calls when a slot frees. This laptop is the copy's own name. It leaves out of `open_parts` every part that has a Handout in force, whether handed to a laptop or taken back (`laptop` `""`), runs `assign`, and when this laptop gets a part it records a Handout for this laptop only (`by` `""`, the `why` from `assign`) and returns `{"part", "handout", "why"}`; otherwise it returns `None`. It never records a Handout for another laptop: each laptop hands out to itself, and two laptops that read different graphs can both take one part, which `current` settles the same way on both once they have synced. A part a person took back goes to a laptop again only when a person hands it through the talk box, so the program never undoes a person's word.
+
+## Hearing a hand-off
+
+A hand-off reaches the helper it goes to. At that helper's next step it hears one fixed line the program makes from the record, never the model:
+
+```
+<Person> handed you “<part name>” (v<n>).
+```
+
+`The program` stands where the person's name would when `by` is empty, and ` Brief: “<brief>”` follows on the same line when the hand-off has a brief (one line, control characters gone). For example: `Maya handed you “Texts” (v2). Brief: “Build the text sign-up.”`. The tap that hands a part stays the person's own click; the line only tells the helper. `src/gatekeeper/handoutheard.py` reads and words it; `hooks.py` shows it and records it heard.
+
+**Who hears.** Only the hand-off in force for the part counts (`in_force`: a newer one replaces it, so a replaced hand-off is heard only in its newest form, and an edited brief is heard again as the newest). A take-back (`laptop` `""`) is heard by nobody, and so is a hand-off of a part no current version holds. The helpers on the handed laptop hear it (an Agent's id carries its copy's name). When the hand-off was a tap on "Who takes <part>?", its `why` is the program's own reason line, `talkchat.TAKE_WHY_RE` reads the helper's name out of it, and only the helper with that name hears it; any other `why` (the program's own choice, a person's hand-off with other words) goes to every helper on the laptop. The model never picks who hears.
+
+**The version.** `v<n>` counts the plan's versions from the first of the chain (one `REPLACES` link at a time) as 1. The Handout holds no version, so it is the newest version whose time is not after the Handout's own; a Handout older than every version (two laptops whose clocks differ) is numbered by the version that holds the part now.
+
+**Once.** The hook keeps the hand-off's id in the session's state (`told_handouts`) before anything is recorded, then records it heard the way a message is: a `Heard` item, `HEARD` from the Agent and `OF` the Handout (`link Heard OF Handout`, in `handoutheard.SLIP_LINES` and so in `hooks.SLIP_LINES`; the kinds' `OF` pair `Heard`-`Handout`). When the copy's kinds or the helper's slip lack those lines, `up` sends no hand-off and no line is shown, so no stray `Heard` is written; `./start` offers the newer slip. At most 5 lines a step, the rest at the next.
+
+**Behind `talk`.** With the `talk` switch off nothing is read, kept, shown or recorded.
+
+**Waking.** With the `wake` switch on, an unheard hand-off is a reason to wake an idle helper where wake works: Claude Code (its waiting hook prints the line, and the session's next hook that is not `SessionStart` confirms it and records it heard) and Codex (`up` queues the wake message when the hand-off is unheard and the session's state does not list it as told). OpenCode has no hooks and no wake, so it hears nothing and is not woken; a Codex or Claude Code session in `record` mode is neither told nor woken. A woken helper reads `WAKE_QUIET`: the line is information, and the helper starts nothing because of the wake.
 
 ## Who owns what
 
