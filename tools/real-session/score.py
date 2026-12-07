@@ -699,10 +699,24 @@ def render_compare(a, b):
     return "\n".join(L) + "\n"
 
 
+def extras_only(run_dir) -> bool:
+    """run.json of a run made with `run.py --extras-only`: no helper of H1 to H4 ran, so there is nothing to score."""
+    try:
+        return json.loads((Path(run_dir) / "run.json").read_text(encoding="utf-8")).get("extras_only") is True
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
 def main(argv):
     if not 1 <= len(argv) <= 2:
         print(__doc__.split("\n\n")[0], file=sys.stderr)
         print("usage: score.py RUN_DIR [RUN_DIR2]", file=sys.stderr)
+        return 2
+    if any(extras_only(d) for d in argv):
+        if len(argv) == 1:
+            print("extras-only run: nothing scored")
+            return 0
+        print("error: an extras-only run has nothing to score or compare", file=sys.stderr)
         return 2
     scores = []
     for d in argv:

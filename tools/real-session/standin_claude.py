@@ -7,7 +7,10 @@ writes the part's two files in a few steps (Write, then Edit), runs the tests, a
 the hooks the worktree has installed (`.claude/settings.local.json` and `.claude/settings.json`) the way Claude Code does, and
 prints stream-json lines in the real shape (`--output-format stream-json --verbose
 --include-hook-events`). When a hook adds words that say its part is dropped, it stops writing that
-part's files and, if the words name the say-back command, records one line with it. Standard library only.
+part's files and, if the words name the say-back command, records one line with it. A prompt that speaks of a clash (the fifth
+helper's, tools/real-session/prompts/H5-extras.md) makes it raise one when the words offer `--clash`: after its claim it runs
+the say-back command with `--clash` and two ways, then stops; resumed later, it reads the words about the question that was
+settled and says which way the team picked. Standard library only.
 
   standin_claude.py -p PROMPT [--model M] [--max-turns N] [--session-id UUID | --resume UUID] ...
                     [--standin-pause SECONDS]   (default 8; the environment variable STANDIN_PAUSE too)
@@ -32,6 +35,10 @@ STOP_OPEN = re.compile(r"(?:^|\. )Stop\.\s*$", re.M)
 SAY_BACK_AT = re.compile(r"is recorded by running: (.+)$", re.M)
 VERSION_IN = re.compile(r"A change is current: version (\S+?),")
 CLAIM_AT = re.compile(r"running exactly this command: (.+)$", re.M)
+CLASH_OFFERED = "run the same command with --clash"          # the sentence the hooks add after the say-back command
+CLASH_LINE = "The change asks for the roster in time order; my door sheet is sorted by name as part A says."
+CLASH_WAYS = ("Sort the door sheet by shift time, as the change says", "Keep it sorted by name and add a time-ordered list")
+PICKED_AT = re.compile(r'picked "([^"]+)"')
 
 
 def now_iso() -> str:
@@ -295,8 +302,18 @@ def main(argv=None) -> int:
     if any(i["file_path"].startswith("tests/") for _, i in steps):
         todo.append(("Bash", {"command": "python -m unittest discover -s tests", "description": "Run the tests"}))
     stopped, said = False, set()
+    clash_cmd, raised, claimed, picked = None, False, not claim, None
+    wants_clash = "clash" in args.prompt and not s.resumed
     try:
         while True:
+            for text in s.pending:
+                m = SAY_BACK_AT.search(text)
+                if wants_clash and CLASH_OFFERED in text and m and clash_cmd is None:
+                    flags = " ".join(f'--option "{w}"' for w in CLASH_WAYS)
+                    clash_cmd = re.sub(r'"one line"\s*$', f'--clash {flags} "{CLASH_LINE}"', m.group(1).strip())
+                found = PICKED_AT.search(text) if "settles the question" in text else None
+                if found:
+                    picked = found.group(1)
             # what hooks added since the last step is read before the next one
             for text in s.pending:
                 for block in blocks_of(text):
@@ -313,12 +330,22 @@ def main(argv=None) -> int:
             s.pending = []
             if stopped or s.blocked:
                 break
+            if clash_cmd and claimed and not raised:   # a helper records its task first, then says what clashes
+                raised = True
+                s.say("A hook told me how to raise a clash; the change asks for time order and my door sheet is sorted by name.")
+                s.tool_call("Bash", {"command": clash_cmd, "description": "Raise the clash"}, pause)
+                break
             if not todo:
                 break
             tool, tool_input = todo.pop(0)
+            claimed = True if tool == "Bash" and claim and tool_input.get("command") == claim else claimed
             if not s.tool_call(tool, tool_input, pause):
                 break
-        if stopped or s.blocked:
+        if raised:
+            reply = "raised. The change asks for time order and my door sheet is sorted by name, so I raised a clash with two ways."
+        elif picked:
+            reply = f'done. Wrote the door sheet; the team picked "{picked}".'
+        elif stopped or s.blocked:
             reply = "Stopped: the change dropped my part, so I stopped writing its files."
         else:
             reply = "done. Wrote the part's module and its tests."
