@@ -29,7 +29,7 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import copy as copy_mod, githubadmit, githubkeys, hooks, keys, kindsupgrade, passkeys, slips
+from . import copy as copy_mod, githubadmit, githubkeys, hooks, keys, kindsupgrade, launcher, passkeys, slips
 from .cli import (CliError, _ask_passphrase, _make_owner_key,
                   _new_passphrase, default_key_path, new_key_example)
 from .copy import Copy, CopyError
@@ -965,28 +965,86 @@ def canonical_lines(lines, kinds) -> set[str]:
 # ---- hooks -------------------------------------------------------------------------------------------
 
 def hook_rows(project: Path):
-    return [hooks.status_of(f) for f in hooks.worktrees(project)]
+    """One row per working folder: whether our Claude Code hooks cover it (`installed`: local entries, or the
+    shared files with this clone's kit file) and the same for Codex (`codex.installed`)."""
+    folders = hooks.worktrees(project)
+    kit = hooks.read_kit(folders[0]) if folders else None
+    rows = []
+    for f in folders:
+        local = hooks.status_of(f)
+        shared = kit is not None
+        rows.append({"folder": str(f),
+                     "installed": bool(local["installed"] or (shared and hooks.shared_present(f, hooks.SHARED_SETTINGS))),
+                     "codex": {"installed": bool(local["codex"]["installed"]
+                                                 or (shared and hooks.shared_present(f, hooks.CODEX_SETTINGS)))}})
+    return rows
 
 
-def hooks_in_place(rows, copy_root: Path, person: str, mode: str, codex: bool = False) -> bool:
-    """Every working folder holds our Claude Code entries as asked; with `codex`, our Codex entries too."""
-    def fits(r) -> bool:
-        return bool(r["installed"] and r.get("copy") == str(copy_root) and r.get("person") == person
-                    and r.get("mode") == mode)
-    return all(fits(r) and (not codex or fits(r.get("codex") or {})) for r in rows)
+def shared_files(codex: bool = False) -> list[Path]:
+    return [hooks.LAUNCHER_PATH, hooks.SHARED_SETTINGS] + ([hooks.CODEX_SETTINGS] if codex else [])
 
 
-def install_hooks(project: Path, copy_root: Path, person: str, mode: str, codex: bool = False) -> None:
+def hooks_in_place(project: Path, copy_root: Path, person: str, mode: str, codex: bool = False) -> bool:
+    """The project's main working folder holds the shared files with our entries (the launcher as the code
+    writes it; the Codex file too when `codex`), and this clone's kit file names this copy, person and mode."""
+    folders = hooks.worktrees(project)
+    if not folders:
+        return False
+    main = folders[0]
+    try:
+        if not (main / hooks.LAUNCHER_PATH).is_file() or \
+                (main / hooks.LAUNCHER_PATH).read_bytes() != launcher.LAUNCHER.encode("utf-8"):
+            return False
+    except OSError:
+        return False
+    if not hooks.shared_current(main, hooks.SHARED_SETTINGS, False, copy_root) or \
+            (codex and not hooks.shared_current(main, hooks.CODEX_SETTINGS, True, copy_root)):
+        return False   # every moment's group as the code writes it now, so a project gets a moment added since
+    kit = hooks.read_kit(main)
+    return bool(kit and kit.get("RELATE_COPY") == str(Path(copy_root).resolve()) and kit.get("RELATE_PERSON") == person
+                and kit.get("RELATE_MODE") == mode)
+
+
+def shared_bytes(main: Path, codex: bool) -> dict:
+    out = {}
+    for rel in shared_files(codex):
+        try:
+            out[rel] = (main / rel).read_bytes()
+        except OSError:
+            out[rel] = None
+    return out
+
+
+def commit_note(main: Path, changed: list[Path]) -> list[str]:
+    """What the person commits after an install that wrote or changed a shared file; never done for them."""
+    if not changed:
+        return []
+    names = ", ".join(str(c) for c in changed)
+    return [f"Commit these files in {main}: {names}. {start_commit_why()}"]
+
+
+def start_commit_why() -> str:
+    return ("Why: so every working folder made from a commit that has them gets the hooks; helpers in folders "
+            "on older commits are told once those folders take the commit. Nothing is committed for you.")
+
+
+def install_hooks(project: Path, copy_root: Path, person: str, mode: str, codex: bool = False) -> list[Path]:
+    """`hooks install --shared` on the project's main working folder. Returns the shared files it wrote or
+    changed (relative names); a warning is passed on, the routine lines are summed up by the run."""
+    folders = hooks.worktrees(project)
+    main = folders[0] if folders else Path(project)
+    before = shared_bytes(main, codex)
     out, err = io.StringIO(), io.StringIO()
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-        code = hooks.main(["install", str(project), "--copy", str(copy_root), "--person", person,
-                           "--mode", mode, *(["--codex"] if codex else [])])
+        code = hooks.main(["install", str(main), "--copy", str(copy_root), "--person", person,
+                           "--mode", mode, "--shared", *(["--codex"] if codex else [])])
     if code != 0:
         raise StartError(f"the hooks were not installed: {err.getvalue().strip() or out.getvalue().strip()}")
-    for line in out.getvalue().splitlines():   # the routine lines are summed up by the run; a warning is passed on
-        if line.strip() and "hooks installed (" not in line and not line.startswith("installed in ") \
-                and line != hooks.CODEX_APPROVE:
+    for line in out.getvalue().splitlines():   # a warning or a file left as it was is passed on
+        if line.startswith("warning:") or ": left " in line:
             say(line)
+    after = shared_bytes(main, codex)
+    return [rel for rel in after if after[rel] != before[rel]]
 
 
 CODEX_PROGRAM = "codex"
@@ -999,7 +1057,7 @@ def codex_found(project: Path) -> str | None:
     read-only, as the helper check is)."""
     folders = hooks.worktrees(project)
     for r in hook_rows(project):
-        if (r.get("codex") or {}).get("installed"):
+        if (r.get("codex") or {}).get("installed") or hooks.shared_present(Path(r["folder"]), hooks.CODEX_SETTINGS):
             return f"the Codex hooks are already installed in {r['folder']}"
     for f in folders:
         if (f / hooks.CODEX_SETTINGS.parent).is_dir():
@@ -1025,7 +1083,7 @@ def codex_hooks_wanted(project: Path, home: Home, state: dict, person: str, mode
         return False
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
         say(f"Not asked (no terminal): Codex was found in this project ({why}). To install the hooks for "
-            f"Codex too, run: python -m gatekeeper.hooks install {shlex.quote(str(project))} --copy "
+            f"Codex too, run: python -m gatekeeper.hooks install {shlex.quote(str(project))} --shared --copy "
             f"{shlex.quote(str(home.copy))} --person {shlex.quote(person)} --mode {mode} --codex")
         return False
     answer = ask(f"Codex was found in this project ({why}). Install the hooks for Codex too, so Codex helpers "
@@ -1036,23 +1094,27 @@ def codex_hooks_wanted(project: Path, home: Home, state: dict, person: str, mode
 
 
 def hooks_step(project: Path, home: Home, state: dict, person: str, mode: str) -> list:
-    """The run's hooks step: Claude Code's entries (and Codex's when wanted) installed where they are
-    not in place. The rows are returned."""
+    """The run's hooks step: the shared hook files (Claude Code's, and Codex's when wanted) and this clone's
+    kit file, installed where they are not in place. The rows are returned."""
     codex = codex_hooks_wanted(project, home, state, person, mode)
-    rows = hook_rows(project)
-    if not hooks_in_place(rows, home.copy, person, mode, codex):
-        install_hooks(project, home.copy, person, mode, codex)
+    if not hooks_in_place(project, home.copy, person, mode, codex):
+        changed = install_hooks(project, home.copy, person, mode, codex)
         rows = hook_rows(project)
-        say(f"Installed the hooks in {sum(1 for r in rows if r['installed'])} working folder(s).")
+        say(f"Installed the hooks: {sum(1 for r in rows if r['installed'])} of {len(rows)} working folder(s) covered.")
+        for line in commit_note(hooks.worktrees(project)[0], changed):
+            say(line)
         if codex:
             say(hooks.CODEX_APPROVE)
-    return rows
+    return hook_rows(project)
 
 
 # ---- the standing sentence that makes a helper say a signed change back ---------------------------------------
 
 SAY_BACK_SENTENCE = ("When the hooks tell you about a signed change, record in one line, with the say-back "
                      "command they name, what the change means for your task.")
+
+DECIDED_SENTENCE = ("When you make a choice or leave out part of what was asked, record it in one line, with the "
+                    "decide command the hooks name: what you chose, why, and what over.")
 
 NOTE_SENTENCE = ("When you read something for this project that the team should keep (a page, a thread, a talk, "
                  "another team's entry), save it as a research note with the note command the hooks name, saying "
@@ -1067,7 +1129,11 @@ SENTENCES = (
     ("note_sentence", NOTE_SENTENCE, "note sentence",
      "A helper saves what it read as a research note for the team only when the project's instructions "
      "ask it to. This is the sentence:",
-     "to make helpers save what they read as research notes"))
+     "to make helpers save what they read as research notes"),
+    ("decided_sentence", DECIDED_SENTENCE, "decide sentence",
+     "A helper records the choices it makes, one line each, only when the project's instructions "
+     "ask it to. This is the sentence:",
+     "to make helpers record the choices they make"))
 
 
 def offer_sentences(project: Path, state: dict, which=SENTENCES, filename: str = "CLAUDE.md", suffix: str = "") -> bool:
@@ -1131,8 +1197,9 @@ def offer_sentences(project: Path, state: dict, which=SENTENCES, filename: str =
 
 def offer_say_back_sentence(project: Path, state: dict, filename: str = "CLAUDE.md",
                             key: str = "say_back_sentence") -> bool:
-    """`offer_sentences` for the say-back sentence alone (`key` is its state key, with "_agents" for `AGENTS.md`)."""
-    return offer_sentences(project, state, SENTENCES[:1], filename, key[len("say_back_sentence"):])
+    """`offer_sentences` for the say-back and decide sentences without the note sentence (`key` is the
+    say-back state key, with "_agents" for `AGENTS.md`)."""
+    return offer_sentences(project, state, (SENTENCES[0], SENTENCES[2]), filename, key[len("say_back_sentence"):])
 
 
 # ---- the closing words ---------------------------------------------------------------------------------
@@ -1173,6 +1240,15 @@ def next_step_line(has: bool | None) -> str:
     return "Next, in the app: write and sign the idea's first version in New change. Nothing has been signed for you."
 
 
+def uncovered_lines(rows) -> list[str]:
+    """One line naming each working folder the hooks do not cover yet (a folder on a commit without the shared files)."""
+    left = [r["folder"] for r in rows if not r["installed"]]
+    if not left:
+        return []
+    return ["                   not covered yet: " + ", ".join(left)
+            + " (it gets the hooks once it takes the commit that has the shared files)"]
+
+
 def closing_words(home: Home, state: dict, up: int, page: int, rows, github: str | None = None) -> list[str]:
     copy_root = home.copy
     have = sum(1 for r in rows if r["installed"])
@@ -1193,7 +1269,8 @@ def closing_words(home: Home, state: dict, up: int, page: int, rows, github: str
         f"  up (gatekeeper): running, process id {up}",
         f"  Page server:     running, process id {page}",
         f"  The copy folder: {copy_root}",
-        f"  Hooks:           {have} of {len(rows)} working folders of {state['project']}, in {state['mode']} mode",
+        f"  Hooks:           {have} of {len(rows)} working folders of {state['project']} covered now, in {state['mode']} mode",
+        *uncovered_lines(rows),
         *([f"  Codex hooks:     {sum(1 for r in rows if (r.get('codex') or {}).get('installed'))} of {len(rows)} "
            "working folders; Codex runs them only after the person approves them in /hooks"]
           if state.get("codex_hooks") == "yes" else []),

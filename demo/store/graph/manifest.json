@@ -1,29 +1,29 @@
 {
   "format_version": 5,
-  "next_node_id": 376,
-  "next_rel_id": 777,
-  "checkpoint_lsn": 251,
-  "commit_ts": 251,
+  "next_node_id": 412,
+  "next_rel_id": 805,
+  "checkpoint_lsn": 259,
+  "commit_ts": 259,
   "node_parts": [
     {
-      "path": "nodes/0-262144-b70e3ba04a8b164cf438adbac22e5d17.parquet",
+      "path": "nodes/0-262144-8d36c42c524ed7a9b21a7b4c0389724c.parquet",
       "id_lo": 0,
       "id_hi": 262144,
-      "rows": 376,
-      "bytes": 25325
+      "rows": 412,
+      "bytes": 26411
     }
   ],
   "rel_parts": [
     {
-      "path": "relationships/0-262144-508a08d638fdb41aca8ca6a74024f164.parquet",
+      "path": "relationships/0-262144-032c82e8f074a5d246f07e3b0d6f1e8f.parquet",
       "id_lo": 0,
       "id_hi": 262144,
-      "rows": 777,
-      "bytes": 10178
+      "rows": 805,
+      "bytes": 10518
     }
   ],
-  "bytes_per_node": 67.35372340425532,
-  "bytes_per_rel": 13.0990990990991,
+  "bytes_per_node": 64.10436893203884,
+  "bytes_per_rel": 13.06583850931677,
   "codec": "parquet",
   "indexes": [
     {
@@ -34,6 +34,16 @@
     {
       "name": "item_id_Answers",
       "label": "Answers",
+      "property": "id"
+    },
+    {
+      "name": "item_id_Ask",
+      "label": "Ask",
+      "property": "id"
+    },
+    {
+      "name": "item_id_AskAnswer",
+      "label": "AskAnswer",
       "property": "id"
     },
     {
@@ -62,6 +72,11 @@
       "property": "id"
     },
     {
+      "name": "item_id_Decided",
+      "label": "Decided",
+      "property": "id"
+    },
+    {
       "name": "item_id_Demo",
       "label": "Demo",
       "property": "id"
@@ -74,6 +89,11 @@
     {
       "name": "item_id_Dependency",
       "label": "Dependency",
+      "property": "id"
+    },
+    {
+      "name": "item_id_Ended",
+      "label": "Ended",
       "property": "id"
     },
     {
@@ -182,6 +202,21 @@
       "property": "id"
     },
     {
+      "name": "item_id_Rights",
+      "label": "Rights",
+      "property": "id"
+    },
+    {
+      "name": "item_id_RightsClass",
+      "label": "RightsClass",
+      "property": "id"
+    },
+    {
+      "name": "item_id_RightsLine",
+      "label": "RightsLine",
+      "property": "id"
+    },
+    {
       "name": "item_id_Run",
       "label": "Run",
       "property": "id"
@@ -194,6 +229,11 @@
     {
       "name": "item_id_ScoringLine",
       "label": "ScoringLine",
+      "property": "id"
+    },
+    {
+      "name": "item_id_Session",
+      "label": "Session",
       "property": "id"
     },
     {
@@ -256,6 +296,28 @@
         ],
         "with_properties": []
       },
+      "item_id_Ask": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Ask"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "item_id_AskAnswer": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "AskAnswer"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
       "item_id_Card": {
         "kind": "Range",
         "relationship": false,
@@ -311,6 +373,17 @@
         ],
         "with_properties": []
       },
+      "item_id_Decided": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Decided"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
       "item_id_Demo": {
         "kind": "Range",
         "relationship": false,
@@ -338,6 +411,17 @@
         "relationship": false,
         "labels": [
           "Dependency"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "item_id_Ended": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Ended"
         ],
         "properties": [
           "id"
@@ -575,6 +659,39 @@
         ],
         "with_properties": []
       },
+      "item_id_Rights": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Rights"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "item_id_RightsClass": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "RightsClass"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "item_id_RightsLine": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "RightsLine"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
       "item_id_Run": {
         "kind": "Range",
         "relationship": false,
@@ -602,6 +719,17 @@
         "relationship": false,
         "labels": [
           "ScoringLine"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "item_id_Session": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Session"
         ],
         "properties": [
           "id"
@@ -656,14 +784,18 @@
     "index_options": {
       "item_id_Agent": {},
       "item_id_Answers": {},
+      "item_id_Ask": {},
+      "item_id_AskAnswer": {},
       "item_id_Card": {},
       "item_id_Check": {},
       "item_id_Choice": {},
       "item_id_Clash": {},
       "item_id_ClashValue": {},
+      "item_id_Decided": {},
       "item_id_Demo": {},
       "item_id_DemoStep": {},
       "item_id_Dependency": {},
+      "item_id_Ended": {},
       "item_id_Event": {},
       "item_id_Field": {},
       "item_id_File": {},
@@ -685,9 +817,13 @@
       "item_id_ResearchNote": {},
       "item_id_ResearchReport": {},
       "item_id_ResearchRun": {},
+      "item_id_Rights": {},
+      "item_id_RightsClass": {},
+      "item_id_RightsLine": {},
       "item_id_Run": {},
       "item_id_SaidBack": {},
       "item_id_ScoringLine": {},
+      "item_id_Session": {},
       "item_id_Slip": {},
       "item_id_SlipLine": {},
       "item_id_Version": {},

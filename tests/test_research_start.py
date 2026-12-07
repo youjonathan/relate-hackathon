@@ -49,7 +49,7 @@ def offer(monkeypatch, project, state=None, answer="yes", tty=True):
         monkeypatch.setattr(start.sys, "stdin", Tty())
         monkeypatch.setattr(start.sys, "stdout", Tty())
     state = {} if state is None else state
-    return start.offer_sentences(project, state), state, asked
+    return start.offer_sentences(project, state, start.SENTENCES[:2]), state, asked   # the say-back and note sentences; the decide one is tested in test_decided.py
 
 
 def test_when_both_are_missing_one_question_adds_both_as_their_own_paragraphs(tmp_path, monkeypatch):
@@ -125,7 +125,7 @@ def test_the_files_own_line_ending_is_kept_for_both_sentences(tmp_path, monkeypa
                                  + NOTE.encode() + b"\r\n")
 
 
-def test_the_say_back_offer_alone_asks_about_the_say_back_sentence_only(tmp_path, monkeypatch):
+def test_the_say_back_offer_alone_leaves_the_note_sentence_out(tmp_path, monkeypatch):
     path = tmp_path / "CLAUDE.md"
     path.write_bytes(b"x\n")
     asked = []
@@ -133,8 +133,9 @@ def test_the_say_back_offer_alone_asks_about_the_say_back_sentence_only(tmp_path
     monkeypatch.setattr(start.sys, "stdin", Tty())
     monkeypatch.setattr(start.sys, "stdout", Tty())
     state = {}
-    assert start.offer_say_back_sentence(tmp_path, state) and state == {"say_back_sentence": "added"}
-    assert asked == [f"Add this sentence to {path}? (yes/no) "] and path.read_bytes() == b"x\n\n" + SAY_BACK.encode() + b"\n"
+    assert start.offer_say_back_sentence(tmp_path, state) and state == {"say_back_sentence": "added", "decided_sentence": "added"}
+    assert asked == [f"Add these sentences to {path}? (yes/no) "]
+    assert path.read_bytes() == b"x\n\n" + SAY_BACK.encode() + b"\n\n" + start.DECIDED_SENTENCE.encode() + b"\n"
 
 
 # ---- `start` under a pseudo-terminal -------------------------------------------------------------
@@ -142,7 +143,7 @@ def test_the_say_back_offer_alone_asks_about_the_say_back_sentence_only(tmp_path
 def test_start_asks_once_for_both_adds_both_and_a_second_run_asks_nothing(start_world):
     world = start_world
     path = claude_md(world)
-    before = b"# My project\n"
+    before = b"# My project\n\n" + start.DECIDED_SENTENCE.encode() + b"\n"   # the decide sentence is already there: tested in test_start.py
     path.write_bytes(before)
     r = run_to_sentence_question(world, passkeys.SoftwarePasskey())
     flat = " ".join(r.seen.split())
@@ -164,18 +165,18 @@ def test_start_asks_once_for_both_adds_both_and_a_second_run_asks_nothing(start_
 def test_a_project_that_has_the_say_back_sentence_is_asked_about_the_note_sentence_alone_once(start_world):
     world = start_world
     path = claude_md(world)
-    path.write_bytes(b"# Notes\n\n" + SAY_BACK.encode() + b"\n")
+    path.write_bytes(b"# Notes\n\n" + SAY_BACK.encode() + b"\n\n" + start.DECIDED_SENTENCE.encode() + b"\n")
     r = run_to_sentence_question(world, passkeys.SoftwarePasskey())
     flat = " ".join(r.seen.split())
     assert f"Add this sentence to {path}? (yes/no)" in flat and NOTE in flat and "say-back command they name" not in flat
     r.send("no")
     code, out = r.finish()
     assert code == 0, out
-    assert path.read_bytes() == b"# Notes\n\n" + SAY_BACK.encode() + b"\n"
+    assert path.read_bytes() == b"# Notes\n\n" + SAY_BACK.encode() + b"\n\n" + start.DECIDED_SENTENCE.encode() + b"\n"
     state = json.loads(world.home.joinpath("start.json").read_text())
     assert state["say_back_sentence"] == "present" and state["note_sentence"] == "declined"
     code, out2 = world.run().finish()
-    assert code == 0 and "sentence" not in out2 and path.read_bytes() == b"# Notes\n\n" + SAY_BACK.encode() + b"\n"
+    assert code == 0 and "sentence" not in out2 and path.read_bytes() == b"# Notes\n\n" + SAY_BACK.encode() + b"\n\n" + start.DECIDED_SENTENCE.encode() + b"\n"
 
 
 # ---- `join` -------------------------------------------------------------------------------------
@@ -201,8 +202,9 @@ def old_world(tmp_path, monkeypatch):
     assert b"ResearchNote" not in old.read_bytes()
     monkeypatch.setattr(test_changes, "TEAM_FILE", old)
     w = World(tmp_path)
-    data = helper_slip_text(L, "laptop", w.helper_keys[L][1],
-                              [x for x in hooks._HOOK_SLIP_LINES if "Option" not in x.split() and "Raised" not in x.split()], 2)
+    older = [x for x in hooks._HOOK_SLIP_LINES[:hooks._HOOK_SLIP_LINES.index("link SaidBack OF Version") + 1]
+             if "Option" not in x.split()]   # the lines as they were then, before the option, session and decided ones
+    data = helper_slip_text(L, "laptop", w.helper_keys[L][1], older, 2)
     install_slip(Copy.open(w.laptop), data, keys.sign(w.owner, data))
     yield w
     w.close_all()

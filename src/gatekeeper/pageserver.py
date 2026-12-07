@@ -62,10 +62,10 @@ PAGE_POLICY = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-
                "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 
 
-def switches() -> dict:
-    """`GET /api/switches`: each screen's switch, from `switches.json` with the names in `RELATE_SWITCHES_ON`
-    turned on. A file that cannot be read or is not a name-to-true/false object switches nothing on."""
-    return switch_file.read()
+def switches(copy_dir=None) -> dict:
+    """`GET /api/switches`: each screen's switch, as `switches.all_on` reads them (the file, with the names in
+    `RELATE_SWITCHES_ON` and in the copy folder's run file turned on)."""
+    return switch_file.all_on(copy_dir)
 
 
 def log(text: str) -> None:
@@ -298,7 +298,7 @@ class Handler(BaseHTTPRequestHandler):
                 since = parse_qs(url.query).get("since")
                 self._json(200, data.decided(since[0] if since else None))
             elif path == "/api/switches":
-                self._json(200, switches())
+                self._json(200, switches(data.root))
             elif path == "/api/questions":
                 from . import questionstate
                 ideas = parse_qs(url.query).get("idea")

@@ -54,13 +54,15 @@ def denied(out):
 
 def test_the_helper_slip_lines_are_the_hooks_own_then_the_research_lines_then_the_built_lines():
     lines = hooks.SLIP_LINES
-    first, second = len(hooks._HOOK_SLIP_LINES), len(hooks._HOOK_SLIP_LINES) + len(research.SLIP_LINES)
-    assert lines[:first] == hooks._HOOK_SLIP_LINES
-    assert lines[first:second] == research.SLIP_LINES
-    assert lines[second:] == alreadybuilt.SLIP_LINES
+    assert lines[:len(hooks._HOOK_SLIP_LINES)] == hooks._HOOK_SLIP_LINES
+    assert lines[len(hooks._HOOK_SLIP_LINES):len(hooks._HOOK_SLIP_LINES) + len(research.SLIP_LINES)] == research.SLIP_LINES
+    assert lines[len(hooks._HOOK_SLIP_LINES) + len(research.SLIP_LINES):] == alreadybuilt.SLIP_LINES
+    assert lines.index("link SaidBack OF Version") < lines.index("add Session (session, reach, folder)")   # the existing lines come first, then the session and decided ones
     raise_lines = [line for line, _ in questionhooks.RAISE_LINES]
     assert list(hooks._HOOK_SLIP_LINES[-len(raise_lines):]) == raise_lines   # the raise lines end the hook's own
-    assert lines[len(hooks._HOOK_SLIP_LINES) - len(raise_lines) - 1] == "link SaidBack OF Version"   # the existing lines come first
+    ask_end = len(hooks._HOOK_SLIP_LINES) - len(raise_lines)
+    assert lines[ask_end - 4] == "link Decided ABOUT Work"   # then the three Ask lines
+    assert lines[ask_end - 1] == "link Ask ABOUT Work"
     assert len(set(lines)) == len(lines)
 
 

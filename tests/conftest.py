@@ -12,6 +12,16 @@ from gatekeeper.store import Store
 os.environ["RELATE_NO_BROWSER"] = "1"
 
 
+# No test, and no process a test starts, may run the real `codex` (it would read ~/.codex): a stub `codex`
+# that does nothing is first on the PATH of every test and of every program a test starts (test_always_on.ENV
+# copies this environment). A test that needs a recording `codex` puts its own in front.
+_STUB_DIR = Path(tempfile.mkdtemp(prefix="stub-codex-"))
+atexit.register(shutil.rmtree, _STUB_DIR, ignore_errors=True)
+(_STUB_DIR / "codex").write_text("#!/bin/sh\necho 'stub codex: no test runs the real codex' >&2\nexit 0\n")
+(_STUB_DIR / "codex").chmod(0o755)
+os.environ["PATH"] = f"{_STUB_DIR}{os.pathsep}{os.environ.get('PATH', '')}"
+
+
 @pytest.fixture
 def store(tmp_path):
     s = Store.open(tmp_path / "store")

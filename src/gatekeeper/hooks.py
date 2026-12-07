@@ -16,6 +16,7 @@ import argparse
 import contextlib
 import fcntl
 import hashlib
+import io
 import json
 import os
 import re
@@ -30,26 +31,53 @@ import tomllib
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import actions, client, saidback
+from . import actions, client, saidback, switches
+from .launcher import KIT_NAME, LAUNCHER, LAUNCHER_PATH
 from .client import GatekeeperDown, NoAnswer
 
 MODES = ("record", "tell", "stop")
 MODULE = "gatekeeper.hooks"
 RUN_MARK = f"-m {MODULE} run"  # what marks a hook command as this program's own
+WAIT_MARK = f"-m {MODULE} wait"  # what marks the waiting hook's command (`wake`) as this program's own
 TOOL = "claude-code"
 CODEX_TOOL = "codex"
 PROGRAMS = (TOOL, CODEX_TOOL)
 CALL_WAIT = 5.0  # seconds to wait for the gatekeeper's answer
+END_WAIT = 1.0  # the same at a session's end (two calls at most), which both programs cut short (Codex: 1 s by default, 3 s at most)
 HOOK_TIMEOUT = 30  # seconds Claude Code lets a hook run
+END_TIMEOUT = 3  # the limit installed for SessionEnd, in both programs
 STATE_DIR = Path(".claude") / "relate-hooks"
 SETTINGS = Path(".claude") / "settings.local.json"
 EXCLUDES = ("/.claude/settings.local.json", "/.claude/relate-hooks/")
 CODEX_STATE_DIR = Path(".codex") / "relate-hooks"
 CODEX_SETTINGS = Path(".codex") / "hooks.json"
 CODEX_EXCLUDES = ("/.codex/hooks.json", "/.codex/relate-hooks/")
-CODEX_EVENTS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop")
+CODEX_EVENTS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", "SessionEnd")
+BASE_EVENTS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse")  # the moments installed with every switch off (with `SessionEnd`, and Codex's `Stop`)
 PATCH_TOOLS = ("apply_patch", "Edit", "Write")  # the names Codex's file edits may arrive under
-PATCH_PATH = re.compile(r"^[ \t]*\*\*\* (?:Add File|Update File|Delete File|Move to):[ \t]*(.+?)[ \t]*$", re.M)
+
+
+class lazy_re:
+    """A regular expression compiled on first use, not at import: a session start never uses the command shapes."""
+
+    def __init__(self, pattern: str, flags: int = 0):
+        self._args = (pattern, flags)
+        self._rx = None
+
+    def __getattr__(self, name):
+        if name.startswith("__") or name == "_rx" or name == "_args":
+            raise AttributeError(name)
+        if self._rx is None:
+            self._rx = re.compile(*self._args)
+        return getattr(self._rx, name)
+
+PATCH_PATH = lazy_re(r"^[ \t]*\*\*\* (?:Add File|Update File|Delete File|Move to):[ \t]*(.+?)[ \t]*$", re.M)
+SHARED_SETTINGS = Path(".claude") / "settings.json"  # the shared files `install --shared` merges into
+SHARED_MARK = str(LAUNCHER_PATH)  # what marks a shared hook command as this program's own
+SHARED_CLAUDE_COMMAND = f'"$CLAUDE_PROJECT_DIR"/{LAUNCHER_PATH} claude-code'
+SHARED_CLAUDE_WAIT_COMMAND = SHARED_CLAUDE_COMMAND + " wait"  # the waiting hook (`wake`): the launcher passes the moment on
+SHARED_CLAUDE_PRE_COMMAND = SHARED_CLAUDE_COMMAND + " pre-tool"  # the launcher starts Python for a shell or `mcp__` tool in every mode, for any tool in stop mode
+SHARED_CODEX_COMMAND = f'"$(git rev-parse --show-toplevel)/{LAUNCHER_PATH}" codex'
 CODEX_APPROVE = ("Codex runs these hooks only after a person approves them: open Codex in this folder, trust "
                  "the folder when asked, then type /hooks and trust each Relate hook. A reinstall that changes "
                  "the mode, copy or person needs approving again.")
@@ -65,8 +93,26 @@ SHARED_SHOWN = 5  # Codex: the most shared-file reasons shown for one version
 GIT_WAIT = 5.0  # seconds a `git status` for a shell call's changed files may take
 CODEX_CONTEXT_MAX = 6000  # Codex shows only about 2,500 tokens of one hook's text and cuts the rest
 WRITE_TOOLS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
-# the events this program is installed for; PreToolUse only in stop mode
-EVENTS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse")
+# the events this program is installed for, each in every mode
+EVENTS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", "SessionEnd")
+WAKE_EVENTS = ("SessionStart", "Stop")  # the moments that also arm the waiter: a session idle from its start is covered too
+WAKE_TIMEOUT = 21600  # seconds Claude Code lets the waiter live (6 hours: past one working session's idle spell, and the next Stop arms it again)
+WAKE_MARGIN = 60  # the waiter ends this long before Claude Code would cut it, and gives up its place
+WAKE_POLL = 5.0  # seconds between the waiter's looks at the gatekeeper: a wake comes within about this long of the record, and a look is one small local call
+SWITCH_ASK = "sayback_ask"  # the switch for the ask at a turn's end
+SWITCH_DECIDED = "decided"  # the switch for the screens that show a helper's lines and a person's overturns of them (the say-back line about an overturn is shown there)
+SWITCH_WAKE = "wake"  # the switch for waking an idle Claude Code session
+# what the queued message says by itself (`codexwake.TEXT`), for a session whose hook does not run (a reinstall still to be approved in
+# `/hooks`): the facts and the command come from the hook, which ends its text with `WAKE_READ` or `WAKE_QUIET`. Kept here so a
+# prompt's hook compares with it without importing `codexwake` (which imports `sessions` and `sorting`)
+WAKE_PROMPT = ("All-Nighter: something for this session arrived from your team. Read what the hook adds to this message, "
+               "write your one line about it, then stop. Do not start new work because of it. If the hook adds nothing, stop.")
+WAKE_HOOKS = 1  # the version mark the hooks write in each session's state; a session's state without it was made by older hooks
+CONFIRMING = ("UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop")  # the moments that show the session got a wake (not `SessionStart`: a resume is told again; not `SessionEnd`: it may be the close)
+BUSY_EVENTS = ("UserPromptSubmit", "PreToolUse", "PostToolUse")  # the moments that mark a Claude Code session busy (its `Stop` marks it idle)
+BUSY_STALE = 900  # seconds after which a busy mark counts for nothing (an interrupted turn runs no `Stop`; every tool call renews it)
+KIT_ENV = "RELATE_KIT_FILE"  # the shared launcher names its kit file to the waiter, which re-reads the mode there
+WAKE_START_GRACE = 20.0  # seconds a waiter armed at `SessionStart` leaves the session start hook to tell first, when that hook has not marked itself done
 
 
 # the slip lines the laptop's helper needs for everything the hooks record; `hooks.SLIP_LINES` is
@@ -76,6 +122,11 @@ _HOOK_SLIP_LINES = (
     "link Agent TOOK Work", "link Work SERVES Choice", "link Work SERVES Option", "link Work CHANGED File",
     "link Agent HEARD Heard", "link Heard OF Version", "link Agent WORKS_FOR Person",
     "add SaidBack (line, at)", "link Agent SAID SaidBack", "link SaidBack OF Version",
+    "link SaidBack OF Overturn",
+    "add Session (session, reach, folder)", "link Agent REGISTERED Session",
+    "add Ended (at)", "link Agent ENDED Ended",
+    "add Decided (chose, why, over, type, at)", "link Agent DECIDED Decided", "link Decided ABOUT Work",
+    "add Ask (action, match, what, at)", "link Agent ASKED Ask", "link Ask ABOUT Work",
     "add Raised (options, at)", "link Raised RAISES SaidBack", "link Raised RAISED_ON Work")
 
 
@@ -85,6 +136,15 @@ def __getattr__(name):
         lines = globals()["SLIP_LINES"] = _HOOK_SLIP_LINES + research.SLIP_LINES + alreadybuilt.SLIP_LINES
         return lines
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def events_for(copy_dir, codex: bool = False) -> tuple[str, ...]:
+    """The moments installed for this copy now: `SessionEnd` always (both programs; a session's end is recorded whatever the
+    switches say), then main's. `wake` adds Claude Code's `Stop`; `sayback_ask` adds it too (its ask comes at a turn's end)."""
+    wake = switches.is_on(SWITCH_WAKE, copy_dir)
+    full = CODEX_EVENTS if codex else EVENTS
+    return tuple(e for e in full if e in BASE_EVENTS or (e == "Stop" and (codex or wake or switches.is_on(SWITCH_ASK, copy_dir)))
+                 or e == "SessionEnd")
 
 
 def kinds_allow_say_back(kinds) -> bool:
@@ -108,10 +168,132 @@ def may_say_back(kinds, slip) -> bool:
     return kinds_allow_say_back(kinds) and slip_allows_say_back(slip)
 
 
+def kinds_allow_say_back_overturn(kinds) -> bool:
+    """True when a line can be said back about an overturn: the say-back kinds, and `Overturn` with the pair `OF` from
+    SaidBack to it."""
+    return (kinds_allow_say_back(kinds) and "Overturn" in kinds.fields
+            and ("SaidBack", "Overturn") in kinds.links.get("OF", ()))
+
+
+def may_say_back_overturn(kinds, slip) -> bool:
+    """Whether the helper may record a line about an overturn: `may_say_back`, the kinds' pair, and the slip's
+    `link SaidBack OF Overturn`."""
+    if not (kinds_allow_say_back_overturn(kinds) and slip_allows_say_back(slip)):
+        return False
+    return any(g.verb == "link" and (g.from_kind, g.link, g.to_kind) == ("SaidBack", "OF", "Overturn") for g in slip.grants)
+
+
+def kinds_allow_sessions(kinds) -> bool:
+    """True when the kinds file has the Session and Ended kinds with their two links."""
+    return ({"session", "reach", "folder"} <= set(kinds.fields.get("Session", ()))
+            and "at" in kinds.fields.get("Ended", ())
+            and ("Agent", "Session") in kinds.links.get("REGISTERED", ())
+            and ("Agent", "Ended") in kinds.links.get("ENDED", ()))
+
+
+def slip_allows_sessions(slip) -> bool:
+    """True when the helper's slip grants the four lines registering a session and its end need."""
+    if slip is None:
+        return False
+    adds = {g.kind: set(g.fields) for g in slip.grants if g.verb == "add"}
+    links = {(g.from_kind, g.link, g.to_kind) for g in slip.grants if g.verb == "link"}
+    return ({"session", "reach", "folder"} <= adds.get("Session", set()) and "at" in adds.get("Ended", set())
+            and {("Agent", "REGISTERED", "Session"), ("Agent", "ENDED", "Ended")} <= links)
+
+
+def may_register_sessions(kinds, slip) -> bool:
+    """Whether the laptop's helper identity may record sessions and their ends: the copy's kinds
+    in force have Session and Ended and its slip grants the four lines of `SLIP_LINES` for them."""
+    return kinds_allow_sessions(kinds) and slip_allows_sessions(slip)
+
+
+def sessions_allowed(copy_dir) -> bool:
+    """`may_register_sessions` for the copy at `copy_dir`, read from its folder (the kinds in force
+    from the change log, the newest slip of the helper `state.json` names); False when anything
+    cannot be read, so a copy with older kinds or slip behaves as it did."""
+    try:
+        from .copy import Copy, load_slipbook
+        copy = Copy.open(copy_dir)
+        if not kinds_allow_sessions(copy.kinds):
+            return False
+        helper = json.loads(copy.state_path.read_text(encoding="utf-8")).get("helper")
+        book, _ = load_slipbook(copy)
+        return slip_allows_sessions(book.current(helper))
+    except Exception:
+        return False
+
+
+def kinds_allow_decided(kinds) -> bool:
+    """True when the kinds file has the Decided kind with its fields and its two links."""
+    return ({"chose", "why", "over", "type"} <= set(kinds.fields.get("Decided", ()))
+            and ("Agent", "Decided") in kinds.links.get("DECIDED", ())
+            and ("Decided", "Work") in kinds.links.get("ABOUT", ()))
+
+
+def slip_allows_decided(slip) -> bool:
+    """True when the helper's slip grants the three lines the decide command needs."""
+    if slip is None:
+        return False
+    adds = any(g.verb == "add" and g.kind == "Decided" and {"chose", "why", "over", "type"} <= set(g.fields)
+               for g in slip.grants)
+    links = {(g.from_kind, g.link, g.to_kind) for g in slip.grants if g.verb == "link"}
+    return adds and {("Agent", "DECIDED", "Decided"), ("Decided", "ABOUT", "Work")} <= links
+
+
+def may_decide(kinds, slip) -> bool:
+    """Whether the laptop's helper identity may record a choice: the copy's kinds in force have Decided
+    and its slip grants `add Decided (...)`, `link Agent DECIDED Decided` and `link Decided ABOUT Work`."""
+    return kinds_allow_decided(kinds) and slip_allows_decided(slip)
+
+
+def decide_allowed(copy_dir) -> bool:
+    """`may_decide` for the copy at `copy_dir`, read from its folder (the kinds in force from the change
+    log, the newest slip of the helper `state.json` names); False when anything cannot be read. The
+    command uses it only when the running gatekeeper is too old to answer."""
+    try:
+        from .copy import Copy, load_slipbook
+        copy = Copy.open(copy_dir)
+        if not kinds_allow_decided(copy.kinds):
+            return False
+        helper = json.loads(copy.state_path.read_text(encoding="utf-8")).get("helper")
+        book, _ = load_slipbook(copy)
+        return slip_allows_decided(book.current(helper))
+    except Exception:
+        return False
+
+
+OVERTURN_TARGETS = (("Decided", "DECIDED", "chose"), ("SaidBack", "SAID", "line"))  # a helper's line a person may overturn: kind, the link from its Agent, the field that holds the line
+
+
+def overturn_targets(kinds) -> list[tuple]:
+    """The helper's own lines this copy's kinds let a person overturn (`OVERTURN_TARGETS`): none unless
+    the kinds hold Overturn (with `at` and `words`) and its RECORDED_BY pair; each target needs its own
+    kind, the Agent's link to it and the OVERTURNS pair for it."""
+    if not ({"at", "words"} <= set(kinds.fields.get("Overturn", ()))
+            and ("Overturn", "Person") in kinds.links.get("RECORDED_BY", ())):
+        return []
+    return [t for t in OVERTURN_TARGETS
+            if t[0] in kinds.fields and ("Overturn", t[0]) in kinds.links.get("OVERTURNS", ())
+            and ("Agent", t[0]) in kinds.links.get(t[1], ())]
+
+
+def kinds_allow_overturns(kinds) -> bool:
+    """True when a helper's line can be overturned on a copy with these kinds: the helper can be told."""
+    return bool(overturn_targets(kinds))
+
+
 UNKNOWN_OP = "unknown op"  # what a running `up` that predates the read operations answers
 
 
-def restart_note() -> None:
+def restart_note(plain_opening: bool = False, overturns: bool = False) -> None:
+    if overturns:
+        print("hooks: the running gatekeeper is older than this code; restart `up` so helpers hear when a person "
+              "overturns one of their lines", file=sys.stderr)
+        return
+    if plain_opening:
+        print("hooks: the running gatekeeper is older than this code; restart `up` so helpers hear which task "
+              "a change touches", file=sys.stderr)
+        return
     print("hooks: the running gatekeeper is older than this code; restart `up` to make hooks fast",
           file=sys.stderr)
 
@@ -165,6 +347,100 @@ def said_item_id(copy_name: str, agent_id: str, version_id: str) -> str:
     return f"{actions.id_prefix('SaidBack', copy_name)}{sha16(agent_id, version_id)}"
 
 
+def decided_item_id(copy_name: str, agent_id: str, kind: str, chose: str, why: str, over: str) -> str:
+    """One line per helper per content: the id is worked out from the helper and the cleaned texts and
+    type, so the same line written twice is one line."""
+    return f"{actions.id_prefix('Decided', copy_name)}{sha16(agent_id, kind, chose, why, over)}"
+
+
+def session_item_id(copy_name: str, agent_id: str) -> str:
+    """The session's record, worked out from its Agent: one per session."""
+    return f"{actions.id_prefix('Session', copy_name)}{sha16(agent_id)}"
+
+
+def ended_item_id(copy_name: str, agent_id: str) -> str:
+    return f"{actions.id_prefix('Ended', copy_name)}{sha16(agent_id)}"
+
+
+HEADLESS_WORDS = ("exec", "e", "review")  # the Codex subcommands that run without a person at a terminal (`codex exec`, its alias `e`, `codex review`)
+VALUE_OPTIONS = {"-c", "--config", "-m", "--model", "-C", "--cd", "-p", "--profile", "-s", "--sandbox", "-a",
+                 "--ask-for-approval", "-i", "--image", "--add-dir", "--local-provider", "--enable", "--disable",
+                 "--remote", "--remote-auth-token-env", "--color"}  # Codex options that take their value as the next word
+
+
+def subcommand_of(words: list[str]) -> str | None:
+    """The Codex subcommand in a command line's words: the first word after the program that is not an option
+    (nor the value of an option that takes one as the next word); None when there is none. The program is the first
+    word whose file name starts with `codex` (so `node .../codex.js exec` counts)."""
+    for i, w in enumerate(words):
+        if os.path.basename(w).startswith("codex"):
+            break
+    else:
+        return None
+    rest = iter(words[i + 1:])
+    for w in rest:
+        if w.startswith("-"):
+            if w in VALUE_OPTIONS:
+                next(rest, None)
+            continue
+        return w
+    return None
+
+
+def codex_headless() -> bool:
+    """Whether the Codex process that runs this hook is a headless run (`codex exec`): the hook's parent is
+    that process, and its command line names the subcommand, in the subcommand's place only (the first word after
+    the program that is not an option: a prompt that has the word `review` in it is not `codex review`). Nothing
+    else tells them apart (the hook's input has the same fields in both, and `permission_mode` follows the flags,
+    not the kind of run; the environment is the same; both have a terminal when a person starts `codex exec` in
+    one), so a parent that cannot be read counts as interactive: the session keeps its reach, as before. Looked
+    at once per process (docs/sessions.md, "Headless Codex")."""
+    global _HEADLESS
+    if _HEADLESS is None:
+        _HEADLESS = False
+        with contextlib.suppress(OSError, subprocess.SubprocessError, ValueError):
+            args = subprocess.run(["ps", "-o", "args=", "-p", str(os.getppid())], capture_output=True, text=True,
+                                  timeout=2).stdout.split()
+            _HEADLESS = subcommand_of(args) in HEADLESS_WORDS
+    return _HEADLESS
+
+
+_HEADLESS: bool | None = None
+
+
+def reach_of(program: str, session: str) -> str:
+    """How a program on this laptop reaches the session. Claude Code: `uds:` and the messaging
+    socket's path (Claude Code's session messaging takes a `uds:` address, across apps too), else the
+    desktop app's session id (`CLAUDE_CODE_HOST_SESSION_ID`, also an address it takes), else empty. Codex: `codex-thread:` and the thread id
+    (what `codex queue --thread` takes). It reads only these names, never the messaging token or any
+    variable that may hold a key.
+
+    A `claude -p` helper started from a session inherits that session's variables (checked on
+    2026-12-05, `docs/sessions.md`, "Nested sessions"), so the address recorded is the one provably
+    the session's own: `CLAUDE_CODE_SESSION_ID` must equal this hook's `session_id`; then the socket
+    when its file name starts with this session's own `CLAUDE_PID`; only when there is no such
+    socket, the host id, and only when `CLAUDE_CODE_SESSION_ATTENDED` is `1` (the helper's is `0`
+    and its host id is its parent's)."""
+    if program == CODEX_TOOL:  # a headless `codex exec` is never reached by `codex queue`: it has no reach
+        return f"codex-thread:{session}" if session and not codex_headless() else ""
+    env = os.environ
+    if not session or env.get("CLAUDE_CODE_SESSION_ID") != session:
+        return ""
+    sock = env.get("CLAUDE_CODE_MESSAGING_SOCKET", "").strip()
+    pid = env.get("CLAUDE_PID", "").strip()
+    if sock and pid and os.path.basename(sock).split(".")[0] == pid:
+        return clean_reach(sock if sock.startswith("uds:") else f"uds:{sock}")
+    host = env.get("CLAUDE_CODE_HOST_SESSION_ID", "").strip()
+    if host and env.get("CLAUDE_CODE_SESSION_ATTENDED") == "1":
+        return clean_reach(host)
+    return ""
+
+
+def clean_reach(text: str) -> str:
+    """One line of text for the graph: control characters become spaces, cut to 500 characters."""
+    return re.sub(r"[\x00-\x1f\x7f-\x9f]", " ", text)[:500].strip()
+
+
 def said_line(text) -> str:
     """A helper's line on one line (`saidback.clean`)."""
     return saidback.clean(text)
@@ -176,20 +452,41 @@ def _kinds(copy_dir):
 
 
 def named_id(copy_dir, kind: str, value: str) -> str:
-    field = _kinds(copy_dir).named_by[kind]
-    return actions.named_item_id(kind, {field: value}, _kinds(copy_dir))
+    kinds = _kinds(copy_dir)
+    return actions.named_item_id(kind, {kinds.named_by[kind]: value}, kinds)
 
 
 def hook_command(copy_dir, mode: str, person: str, program: str = TOOL) -> str:
     """The shell line Claude Code (or Codex, with `program`) runs for every hook moment."""
+    return " ".join(_hook_words(copy_dir, mode, person, program, RUN_MARK))
+
+
+def _hook_words(copy_dir, mode: str, person: str, program: str, mark: str) -> list[str]:
+    """The environment words and then the python command of a hook line, `mark` being `-m gatekeeper.hooks run` or `wait`."""
     src = Path(__file__).resolve().parents[1]
     env = [f"PYTHONPATH={shlex.quote(str(src))}", "DO_NOT_TRACK=1"]
     with contextlib.suppress(Exception):
         from .pagedata import relate_program
         env.append(f"RELATE_PROGRAM={shlex.quote(relate_program())}")
-    return (" ".join(env) + f" {shlex.quote(sys.executable)} {RUN_MARK} --copy "
-            f"{shlex.quote(str(copy_dir))} --mode {mode} --person {shlex.quote(person)}"
-            + (f" --program {program}" if program != TOOL else ""))
+    return [*env, shlex.quote(sys.executable), mark, "--copy", shlex.quote(str(copy_dir)), "--mode", mode,
+            "--person", shlex.quote(person)] + (["--program", program] if program != TOOL else [])
+
+
+def wait_command(copy_dir, mode: str, person: str) -> str:
+    """The shell line Claude Code runs for the waiting hook. A checkout whose `hooks.py` has no `wait` answers it
+    with argparse's own exit code 2, which Claude Code reads as "wake the session", so the checkout is asked first
+    (`wait --help`) and a line that fails the question ends 0, as the shared launcher does; a checkout that has it
+    runs the waiter itself (`exec`: the waiter's own process is the hook's)."""
+    words = _hook_words(copy_dir, mode, person, TOOL, WAIT_MARK)
+    at = words.index(WAIT_MARK)
+    probe = " ".join(words[:at + 1]) + " --help >/dev/null 2>&1 || exit 0"
+    return f"{probe}; exec env {' '.join(words)}"
+
+
+def wake_handler(command: str) -> dict:
+    """The waiting hook's entry: it runs in the background and wakes Claude on exit code 2, with a long limit
+    of its own (Claude Code enforces `timeout` on it too)."""
+    return {"type": "command", "command": command, "timeout": WAKE_TIMEOUT, "asyncRewake": True}
 
 
 def claim_command(copy_dir, session: str | None = None) -> str:
@@ -201,11 +498,19 @@ def claim_command(copy_dir, session: str | None = None) -> str:
             f"--copy {shlex.quote(str(copy_dir))} {named}--choice PART_ID \"task title\"")
 
 
-def say_back_command(copy_dir, version_id: str = "VERSION_ID", session: str = "SESSION_ID") -> str:
+def say_back_command(copy_dir, version_id: str = "VERSION_ID", session: str = "SESSION_ID", overturn: bool = False) -> str:
+    """The command that records a line about a version, or (`overturn`, with the overturn's id) about an overturn."""
     src = Path(__file__).resolve().parents[1]
     return (f"PYTHONPATH={shlex.quote(str(src))} {shlex.quote(sys.executable)} -m {MODULE} say-back "
-            f"--copy {shlex.quote(str(copy_dir))} --version {shlex.quote(version_id)} "
+            f"--copy {shlex.quote(str(copy_dir))} --{'overturn' if overturn else 'version'} {shlex.quote(version_id)} "
             f"--session {shlex.quote(session)} \"one line\"")
+
+
+def decide_command(copy_dir, session: str = "SESSION_ID") -> str:
+    src = Path(__file__).resolve().parents[1]
+    return (f"PYTHONPATH={shlex.quote(str(src))} {shlex.quote(sys.executable)} -m {MODULE} decide "
+            f"--copy {shlex.quote(str(copy_dir))} --session {shlex.quote(session)} "
+            "--chose \"what it chose\" --why \"why\" --over \"what it chose over\"")
 
 
 # ---- the state each session keeps in its working folder -------------------------------------
@@ -296,8 +601,9 @@ class Gate:
     request is noted and nothing else is sent; after a `NoAnswer` the run is abandoned and the
     request is never noted (it may have been applied)."""
 
-    def __init__(self, copy_dir):
+    def __init__(self, copy_dir, wait: float = CALL_WAIT):
         self.copy = Path(copy_dir)
+        self.wait = wait
         self.down = False
         self.noted = 0
 
@@ -305,7 +611,7 @@ class Gate:
         if self.down:
             return None
         try:
-            return client.call(self.copy, request, timeout=CALL_WAIT)
+            return client.call(self.copy, request, timeout=self.wait)
         except GatekeeperDown:
             self.down = True
             return None
@@ -354,6 +660,29 @@ def _dropped_root(below: dict, choice) -> str | None:
     return below[ids[-2]]["title"]
 
 
+def _serves(works: list, why: dict | None) -> list[str]:
+    """The titles of the parts the helper's work serves under one reason (`why` is None: under a
+    carry-on answer), in order, each once."""
+    titles = []
+    for work in works:
+        if (why in work["why"]) if why is not None else work["answer"] == "carry on":
+            titles += [c["title"] for c in work["choices"]]
+    return list(dict.fromkeys(titles))
+
+
+def _named_here(works: list, why: dict, below: dict) -> dict:
+    """What an opening may name for one warning reason: the parts the helper's work serves under
+    it and the dropped parts it names, only when THIS version drops them (`below`); otherwise
+    nothing, and the opening stays plain."""
+    if why.get("way") == "needs":
+        here = why.get("needed") in below
+        return {"serves": [why["choice_title"]] if here and why.get("choice_title") else [], "dropped_here": []}
+    if why.get("way") == "shared file":
+        here = [d["title"] for d in why.get("dropped", []) if d.get("choice") in below]
+        return {"serves": _serves(works, why) if here else [], "dropped_here": list(dict.fromkeys(here))}
+    return {"serves": _serves(works, why), "dropped_here": []}
+
+
 def version_entry(v: dict, heard: bool) -> dict:
     """One current version as a hook tells it, before the sorting's answer is put in."""
     return {"id": v["id"], "signer": v["signer"], "at": v["at"], "sentence": v["sentence"],
@@ -371,17 +700,23 @@ def fill_entry(entry: dict, res: dict, below: dict, agent_id: str) -> dict:
         entry["why"] = [{"way": w.get("way"), "choice_title": w.get("choice_title"),
                          "dropped_root_title": _dropped_root(below, w.get("choice")),
                          "file": w.get("file"), "needed_title": w.get("needed_title"),
-                         "dropped_titles": [d.get("title") for d in w.get("dropped", [])]}
+                         "dropped_titles": [d.get("title") for d in w.get("dropped", [])],
+                         **_named_here(me["works"], w, below)}
                         for w in me["why"]]
+        if not entry["why"] and me["answer"] == "carry on":  # the sorting gives a carried-on helper no reason
+            entry["why"] = [{"way": "carries on", "serves": _serves(me["works"], None)}]
     return entry
 
 
-def view_on(conn, agent_id: str, person_id: str | None, all_versions: bool, with_live: bool = True) -> dict:
+def view_on(conn, agent_id: str, person_id: str | None, all_versions: bool, with_live: bool = True, kinds=None) -> dict:
     """What this Agent needs to know from the graph, on any connection that `sorting.run` takes:
     each current version (signer, time, sentence, whether the Agent heard it, the sorting's answer
     for it and why, what the version drops), the choices that are live (when `with_live`), and
     whether the Person exists. Only unheard versions are sorted unless `all_versions` (stop mode
-    needs every answer). The running `up` answers from this on its own store connection."""
+    needs every answer). With the copy's `kinds` that hold Overturn and its OVERTURNS pairs, also
+    `overturns`: each person's overturn of one of this Agent's own Decided or SaidBack lines (a list, empty
+    when there is none; no key at all otherwise). The running `up` answers from this on its own store
+    connection."""
     from . import sorting
     have = {r["id"] for r in sorting.run(conn, "MATCH (a:Agent {id: $id}) RETURN a.id AS id", {"id": agent_id})}
     person = bool(person_id) and bool(sorting.run(
@@ -399,12 +734,32 @@ def view_on(conn, agent_id: str, person_id: str | None, all_versions: bool, with
     view = {"agent_exists": agent_id in have, "person": person, "versions": versions}
     if with_live:
         view["live"] = [list(x) for x in sorted({(r["id"], r["title"]) for r in sorting.live_choices(conn)})]
+    targets = overturn_targets(kinds) if kinds is not None else []
+    if targets:
+        view["overturns"] = overturns_on(conn, agent_id, targets)
     from . import questionhooks  # nothing is added to the view of a copy with no Question
     asked = questionhooks.facts(conn, agent_id, list(versions))
     for vid, found in asked.pop("versions", {}).items():
         versions[vid].update(found)
     view.update(asked)
     return view
+
+
+def overturns_on(conn, agent_id: str, targets: list[tuple]) -> list[dict]:
+    """Each person's overturn of a line this Agent wrote itself, newest first: the overturn's id, kind of
+    line, line id, the line as the helper wrote it, the person's name, the record's UTC time and the
+    person's words. Read-only."""
+    from . import sorting
+    out = []
+    for kind, link, field in targets:
+        for r in sorting.run(
+                conn, f"MATCH (a:Agent {{id: $a}})-[:{link}]->(t:{kind})<-[:OVERTURNS]-(o:Overturn) "
+                      "OPTIONAL MATCH (o)-[:RECORDED_BY]->(p:Person) "
+                      f"RETURN o.id AS id, o.at AS at, o.words AS words, p.name AS who, t.id AS target, t.{field} AS line",
+                {"a": agent_id}):
+            out.append({"id": r["id"], "kind": kind, "target": r["target"], "line": r["line"], "who": r["who"],
+                        "at": r["at"], "words": r["words"]})
+    return sorted(out, key=lambda o: (o["at"] or "", o["id"]), reverse=True)
 
 
 def read_choice(copy_dir, choice_id: str) -> bool:
@@ -422,9 +777,13 @@ def read_view(copy_dir, agent_id: str, person_id: str | None, all_versions: bool
     """`view_on` through Relate's live read-only server (`pagedata.ReadOnlyConnection`): the way
     the hooks read before they asked `up`. Kept so a test can compare the two."""
     from .pagedata import ReadOnlyConnection
+    kinds = None
+    with contextlib.suppress(Exception):
+        from .copy import Copy
+        kinds = Copy.open(copy_dir).kinds  # the kinds in force: the overturns are read only where they are held
     conn = ReadOnlyConnection(Path(copy_dir) / "graph")
     try:
-        return view_on(conn, agent_id, person_id, all_versions)
+        return view_on(conn, agent_id, person_id, all_versions, kinds=kinds)
     finally:
         conn.close()
 
@@ -489,11 +848,18 @@ def _list(names: list[str]) -> str:
     return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
 
+def _some(names: list[str]) -> str:
+    """Up to three names, then "and N more"."""
+    return _list(names) if len(names) <= 3 else f"{', '.join(names[:3])} and {len(names) - 3} more"
+
+
 def opening_text(entry: dict) -> str:
     """The first sentence a helper hears, built from the data only: the part its work serves, who
     made the change and when (the laptop's own time). A stopped helper is told to stop; the
     opening names a part only when this change drops it (directly or with the part it is under),
-    otherwise it names none. Names are plain and cut short."""
+    otherwise it names none. A warned helper hears the part its work serves and the reason; a
+    carried-on helper hears the part its work serves; with no part in the data both fall back to
+    a plain sentence. Names are plain and cut short."""
     signer = person_name(entry["signer"])
     at = local_time(entry["at"])
     answer = entry["answer"]
@@ -518,11 +884,42 @@ def opening_text(entry: dict) -> str:
             task = "That was your task." if len(served) == 1 else "Those were your tasks."
         return f"{first}. {task} Stop."
     made = f"{signer} made a change at {at}." if at else f"{signer} made a change."
-    if answer == "warning":
-        return f"{made} Your task may be affected."
+    plain_sentence = {"warning": f"{made} Your task may be affected.",
+                      "carry on": f"{made} Your task carries on."}.get(answer, made)
     if answer == "carry on":
-        return f"{made} Your task carries on."
-    return made
+        parts = [plain(s) for w in entry["why"] for s in (w.get("serves") or []) if s]
+        reason = None
+    elif answer == "warning":
+        parts, reason = [], None
+        for w in entry["why"]:  # the first reason this change really stands behind is the one told
+            serves = list(dict.fromkeys(plain(s) for s in (w.get("serves") or []) if s))
+            if not serves:
+                continue
+            if w.get("way") == "needs" and w.get("needed_title"):
+                parts, reason = serves, ("needs", plain(w["needed_title"]))
+            elif w.get("way") == "shared file" and w.get("file"):
+                names = list(dict.fromkeys(plain(s) for s in (w.get("dropped_here") or []) if s))
+                if names:
+                    parts, reason = serves, ("shares", quoted(w["file"]), names)
+            if reason:
+                break
+    else:
+        return made
+    parts = list(dict.fromkeys(parts))
+    if not parts:
+        return plain_sentence
+    one = len(parts) == 1
+    shown = _some(parts)
+    task = f"Your task, {shown}," if one else f"Your tasks, {shown},"
+    if answer == "carry on":
+        return f"{made} {task} {'carries' if one else 'carry'} on."
+    if reason[0] == "needs":
+        what = f"{'needs' if one else 'need'} {reason[1]}, which was dropped."
+    else:
+        names = reason[2]
+        what = (f"{'shares' if one else 'share'} {reason[1]} with {_some(names)}, which "
+                f"{'was' if len(names) == 1 else 'were'} dropped.")
+    return f"{made} {task} {what} Check it still makes sense before you go on."
 
 
 def sentence_text(sentence) -> str:
@@ -533,19 +930,19 @@ def sentence_text(sentence) -> str:
     return text
 
 
-def _question_lines(entry: dict, copy_dir, session: str) -> tuple[list[str], list[str]]:
+def _question_lines(entry: dict, copy_dir, session: str, switch_copy=None) -> tuple[list[str], list[str]]:
     """What a version adds about open questions (`questionhooks.version_lines`): no lines for a
     version with no question in it."""
     if not (entry.get("asks") or entry.get("picks") or entry.get("mine")):
         return [], []
     from . import questionhooks
-    return questionhooks.version_lines(entry, copy_dir, session)
+    return questionhooks.version_lines(entry, copy_dir, session, switch_copy)
 
 
 def version_facts(entry: dict, agent_name: str, copy_dir=None, session: str = "SESSION_ID", codex: bool = False,
-                  option_copy=None, clash: str | None = None) -> str:
+                  option_copy=None, clash: str | None = None, switch_copy=None) -> str:
     signer = person_name(entry["signer"])
-    lead, extra = _question_lines(entry, option_copy, session)
+    lead, extra = _question_lines(entry, option_copy, session, switch_copy)
     cap = CODEX_CONTEXT_MAX - sum(len(x) + 1 for x in lead + extra)
     lines = [opening_text(entry),
              f"A change is current: version {plain(entry['id'], 64)}, made by {signer} at {entry['at'] or 'an unknown time'}.",
@@ -577,9 +974,31 @@ def version_facts(entry: dict, agent_name: str, copy_dir=None, session: str = "S
     return "\n".join(lines)
 
 
-def deny_reason(entry: dict, shared_shown: int | None = None) -> str:
+def overturn_facts(o: dict, codex: bool = False, copy_dir=None, session: str = "SESSION_ID") -> str:
+    """The facts of one overturn of this helper's own line: who overturned it and when (local time), the
+    helper's own line quoted and cut short as the facts quote names, and the person's words word for word
+    on their own marked line. Facts, never orders; nothing the helper wrote travels unquoted."""
+    signer = person_name(o["who"])
+    at = local_time(o["at"])
+    what = "a choice you logged" if o["kind"] == "Decided" else "a line you said back"
+    first = f"{signer} overturned {what}" + (f" at {at}." if at else ".")
+    earlier = o.get("replaces")
+    if earlier:  # the helper was told an earlier overturn of this same line
+        before = local_time(earlier["at"])
+        first += f" This replaces {person_name(earlier['who'])}'s earlier overturn" + (f" at {before}." if before else ".")
+    words = sentence_text(o["words"]).replace('"', "'")  # the person's own double quotes become single, as `quoted` does
+    lines = [first,
+             f"What was overturned, your own line: {quoted(o['line'])}",
+             f"Words from {signer}, word for word: \"{words}\""]
+    if copy_dir is not None:  # this helper may record its one line about it
+        lines.append("Your one line about it is recorded by running: "
+                     + say_back_command(copy_dir, str(o["id"]), session, overturn=True))
+    return "\n".join(lines)
+
+
+def deny_reason(entry: dict, shared_shown: int | None = None, switch_copy=None) -> str:
     signer = person_name(entry["signer"])
-    lead, extra = _question_lines(entry, None, "SESSION_ID")
+    lead, extra = _question_lines(entry, None, "SESSION_ID", switch_copy)
     opening = " ".join([*lead, *([] if lead and entry["answer"] is None else [opening_text(entry)])])
     return (f"{opening} The gatekeeper's sorting stops this helper. This change was made by {signer} "
             f"at {entry['at'] or 'an unknown time'}. Sentence from {signer}, word for word: "
@@ -587,13 +1006,18 @@ def deny_reason(entry: dict, shared_shown: int | None = None) -> str:
             f"For this helper: {meaning(entry, shared_shown)}")
 
 
-def intro_text(copy_dir, live: list, work: dict | None, session: str | None = None, options=None) -> str:
+def intro_text(copy_dir, live: list, work: dict | None, session: str | None = None, options=None,
+               decides: bool = False, session_id: str = "SESSION_ID") -> str:
     lines = ["Work in this folder is recorded with a gatekeeper that keeps a shared record for the team. "
              f"A task is recorded by running: {claim_command(copy_dir, session)}"]
+    if decides:  # a fact about the command that records the helper's own choices
+        lines.append("This helper's own choices, one line each (what it chose, why, what over; and anything it "
+                     "made smaller than asked, as left out, by adding --left-out), are recorded for the team by "
+                     f"running: {decide_command(copy_dir, session_id)}")
     task = None
     if work and work.get("option"):  # a task on an option: the line says whether it is settled
         from . import questionhooks
-        work, task = questionhooks.task_for_intro(work, options)
+        work, task = questionhooks.task_for_intro(work, options, copy_dir)
     if work:
         lines.append(task or f"This session's current task is {quoted(work.get('title'))}, serving the part "
                      f"{quoted(work.get('choice_title') or work.get('choice'))}.")
@@ -621,6 +1045,11 @@ def with_note_statement(intro: str, copy_dir, session: str) -> str:
     return "\n".join([first, NOTE_STATEMENT + research.note_command(copy_dir, session), *([rest] if rest else [])])
 
 
+WAKE_READ = ("This came while you were idle: write your one-line reading, then stop; do not start new work "
+             "because of it.")
+WAKE_QUIET = "This came while you were idle: do not start new work because of it."
+
+
 # ---- one hook run --------------------------------------------------------------------------
 
 class Run:
@@ -629,6 +1058,7 @@ class Run:
     def __init__(self, copy_dir, mode: str, person: str, data: dict, program: str = TOOL):
         self.copy = Path(copy_dir)
         self.mode, self.person, self.data = mode, person, data
+        self.told_now: tuple[list, list] = ([], [])  # what `hear` told last: versions, overturns
         self.program = program
         self.codex = program == CODEX_TOOL
         self.tool = CODEX_TOOL if self.codex else TOOL
@@ -641,8 +1071,9 @@ class Run:
             self.folder = git_top(self.cwd)
         else:
             self.folder = Path(os.environ.get("CLAUDE_PROJECT_DIR") or data.get("cwd") or os.getcwd()).resolve()
-            self.cwd = self.folder
-        self.gate = Gate(self.copy)
+            # where the shell is now (Claude Code keeps it inside its allowed folders), not always the project folder
+            self.cwd = Path(data["cwd"]).resolve() if isinstance(data.get("cwd"), str) and data["cwd"] else self.folder
+        self.gate = Gate(self.copy, END_WAIT if self.event == "SessionEnd" else CALL_WAIT)
         self.copy_name = client.copy_name(self.copy) or "copy"
         self.agent_id = agent_item_id(self.copy_name, self.session, self.inner)
         self.key = self.inner or "main"
@@ -654,6 +1085,10 @@ class Run:
             self.person_id = named_id(self.copy, "Person", person)
         self.st: State | None = None
         self.shell_start: float | None = None
+        self.sessions_flag: bool | None = None  # what the running gatekeeper says about taking session records
+        self.decided_flag: bool | None = None  # what it says about taking a helper's choices
+        self.told_now: tuple[list, list] = ([], [])  # what the last `hear` told: the versions, the overturns
+        self.answered = False  # whether the last `hear` got the gatekeeper's answer (a look with none has seen nothing)
 
     # -- registering the Agent and its Work
     def register(self) -> None:
@@ -675,6 +1110,90 @@ class Run:
             add_link(self.gate, "TOOK", self.agent_id, work["id"])
             ag["took"].append(work["id"])  # when down it is noted, once
 
+    def register_session(self, ag: dict) -> None:
+        """The session's own record (a Session item and the REGISTERED link), once per session and
+        only for a session's main Agent, and only when the copy's kinds and the laptop's helper slip
+        allow it; else nothing is written and the hooks work as they did. The running gatekeeper's
+        `sessions` flag decides (the disk only when it is down or too old to send one). A session marked
+        "no" is asked again at its next moment (in `record` mode only at SessionStart and
+        UserPromptSubmit, so it adds no call per tool call)."""
+        state = ag.get("session")
+        if self.inner or state in ("done", "noted"):
+            return
+        if not (ag.get("registered") or ag.get("noted")):
+            return  # the Agent is not in the graph (or noted) yet
+        if state == "no" and self.mode == "record" and self.event not in ("SessionStart", "UserPromptSubmit"):
+            return
+        if state in (None, "no"):
+            allowed = self.sessions_allowed_now(state is None or self.event == "SessionStart")
+            if not allowed:
+                ag["session"] = "no"
+                return
+            state = ag["session"] = "start"
+        sid = session_item_id(self.copy_name, self.agent_id)
+        add = {"action": "add_item", "kind": "Session", "item_id": sid,
+               "fields": {"session": self.session[:500], "reach": reach_of(self.program, self.session),
+                          "folder": str(self.folder)[:1000]}}
+        link = {"action": "add_link", "link": "REGISTERED", "from_id": self.agent_id, "to_id": sid}
+        if state == "start":
+            outcome = self.gate.submit(add, note=False)
+            if settled(outcome) or (outcome and "taken" in outcome.get("reason", "")):
+                state = ag["session"] = "item"
+            elif outcome is None:  # the gatekeeper is down: both are noted, once
+                client.note(self.copy, {"op": "submit", "request": add})
+                client.note(self.copy, {"op": "submit", "request": link})
+                self.gate.noted += 2
+                ag["session"] = "noted"
+                return
+            else:
+                ag["session"] = "no"  # refused: asked again at a later moment, as any "no" is
+                return
+        outcome = self.gate.submit(link, note=False)
+        if settled(outcome):
+            ag["session"] = "done"
+        elif outcome is None:
+            client.note(self.copy, {"op": "submit", "request": link})
+            self.gate.noted += 1
+            ag["session"] = "noted"
+        else:
+            ag["session"] = "no"
+
+    def sessions_allowed_now(self, may_read_disk: bool) -> bool:
+        """Whether session records may be written now. The running gatekeeper's own answer when it
+        sends one (it checks against the slip it holds, which may be older than the one on disk, so a
+        record it would refuse is never sent); else, when it is down or too old to send it, the copy's
+        folder (`sessions_allowed`) at a session's first moment and at each session start."""
+        if self.sessions_flag is None and not self.gate.down:
+            self.view()  # one call, answered `unchanged` when nothing moved
+        if self.sessions_flag is not None:
+            return self.sessions_flag
+        return may_read_disk and sessions_allowed(self.copy)
+
+    def end_session(self) -> None:
+        """A session's end: an Ended item and the ENDED link, only for a session whose own record was
+        made (or noted); nothing else, and no output. Noted when the gatekeeper is down."""
+        ag = self.st.agent(self.key)
+        if self.inner or ag.get("session") not in ("item", "done", "noted") or ag.get("ended"):
+            return
+        eid = ended_item_id(self.copy_name, self.agent_id)
+        add = {"action": "add_item", "kind": "Ended", "item_id": eid, "fields": {}}
+        link = {"action": "add_link", "link": "ENDED", "from_id": self.agent_id, "to_id": eid}
+        outcome = self.gate.submit(add, note=False)
+        if outcome is None:
+            client.note(self.copy, {"op": "submit", "request": add})
+            client.note(self.copy, {"op": "submit", "request": link})
+            self.gate.noted += 2
+            ag["ended"] = True
+            return
+        if not (settled(outcome) or "taken" in outcome.get("reason", "")):
+            return
+        outcome = self.gate.submit(link, note=False)
+        if outcome is None:
+            client.note(self.copy, {"op": "submit", "request": link})
+            self.gate.noted += 1
+        if outcome is None or settled(outcome):
+            ag["ended"] = True
+
     def link_person(self, view: dict) -> None:
         ag = self.st.agent(self.key)
         if ag.get("works_for") or not view["person"] or not view["agent_exists"] or not self.person_id:
@@ -693,29 +1212,62 @@ class Run:
         start = self.event == "SessionStart"  # session start also needs the live choices
         cached = ag.get("view")
         usable = bool(cached) and cached.get("all") == all_versions and (not start or "live" in cached)
-        answer = self.gate.call({"op": "start" if start else "unheard", "agent": self.agent_id,
-                                 "person": self.person_id, "all": all_versions,
-                                 "since": cached.get("last_change") if usable else None})
+
+        def ask(since):
+            return self.gate.call({"op": "start" if start else "unheard", "agent": self.agent_id,
+                                   "person": self.person_id, "all": all_versions, "since": since})
+        answer = ask(cached.get("last_change") if usable else None)
+        if (usable and answer is not None and answer.get("ok") and answer.get("unchanged")
+                and answer.get("overturns") is True and "overturns" not in cached):
+            answer = ask(None)  # the saved view came from an older `up` that could not tell overturns: read it again
+            usable = False
         if answer is not None and not answer.get("ok") and UNKNOWN_OP in str(answer.get("error")):
             return self.view_by_server(ag, all_versions)
         if answer is None or not answer.get("ok"):
             return None
+        if isinstance(answer.get("sessions"), bool):
+            self.sessions_flag = answer["sessions"]
+        if isinstance(answer.get("decided"), bool):
+            self.decided_flag = answer["decided"]
         if answer.get("unchanged") and usable:
+            if isinstance(answer.get("asks"), bool):
+                cached["asks"] = answer["asks"]
+                ag["asks_at"] = time.time()
             return cached
         view = answer.get("view")
         if not isinstance(view, dict):
             return None
+        if not isinstance(answer.get("overturns"), bool) and not ag.get("restart_noted"):
+            # an older `up`: it cannot tell what a person overturned; the note and the copy's kinds are
+            # kept in the session's state, so it prints once and the copy folder is opened once
+            if "overturn_kinds" not in ag:
+                ag["overturn_kinds"] = False
+                with contextlib.suppress(Exception):
+                    from .copy import Copy
+                    ag["overturn_kinds"] = kinds_allow_overturns(Copy.open(self.copy).kinds)
+            if ag["overturn_kinds"]:
+                restart_note(overturns=True)
+                ag["restart_noted"] = True
+        if any(e.get("answer") in ("warning", "carry on") and (not e.get("why") or any("serves" not in w for w in e["why"]))
+               for e in view.get("versions", {}).values()):
+            restart_note(plain_opening=True)  # an older `up` answers without the part names: the opening stays plain
         view.update(last_change=answer.get("last_change"), all=all_versions,
                     say_back=answer.get("say_back") if isinstance(answer.get("say_back"), bool) else None,
+                    say_back_overturn=answer.get("say_back_overturn") if isinstance(answer.get("say_back_overturn"), bool) else None,
                     notes=answer.get("notes") if isinstance(answer.get("notes"), bool) else None,
+                    asks=answer.get("asks") if isinstance(answer.get("asks"), bool) else None,
                     **({"raise": answer["raise"]} if isinstance(answer.get("raise"), bool) else {}))
         ag["view"] = view
+        if isinstance(view.get("asks"), bool):
+            ag["asks_at"] = time.time()
         return view
 
     def view_by_server(self, ag: dict, all_versions: bool) -> dict | None:
         """A running `up` that does not know the read operations (it started before this code was
         installed): read through Relate's read-only server instead, so the helper is still told."""
-        restart_note()
+        if not getattr(self, "restart_printed", False):
+            self.restart_printed = True  # one run says it once, however often it looks again
+            restart_note()
         status = self.gate.call({"op": "status"})
         if status is None or not status.get("ok"):
             return None
@@ -742,6 +1294,29 @@ class Run:
         except Exception:
             return False
 
+    def can_say_back_overturn(self, view: dict) -> bool:
+        """Whether a line about an overturn can be recorded now (and so told): never with the `decided` switch off; the running gatekeeper's `say_back_overturn` when it
+        sends one (kinds and slip), else the copy's kinds file; never for an inner helper, and in `stop` mode not for
+        a helper that is stopped."""
+        if self.inner or self.stop_mode_stopped() or not switches.is_on(SWITCH_DECIDED, self.copy):
+            return False
+        flag = view.get("say_back_overturn")
+        if isinstance(flag, bool):
+            return flag
+        try:
+            return kinds_allow_say_back_overturn(_kinds(self.copy))
+        except Exception:
+            return False
+
+    def decides(self) -> bool:
+        """Whether the statement of the decide command is true here and for this helper: only when the
+        running gatekeeper says its kinds in force and the slip it holds allow it (no flag, no statement:
+        better none than an untrue one), never for an inner helper (the command records under the
+        session's main Agent), and in `stop` mode not for a helper that is stopped (it is refused every call)."""
+        if self.inner or not self.decided_flag:
+            return False
+        return not self.stop_mode_stopped()
+
     def may_note(self, view: dict) -> bool:
         """Whether the statement of the note command is true here: the running gatekeeper's answer
         when it sends one, else the copy's kinds file (no statement when that cannot be read). An
@@ -755,9 +1330,30 @@ class Run:
         except Exception:
             return False
 
-    def pending(self, view: dict) -> list[dict]:
-        told = set(self.st.agent(self.key).setdefault("told", []))
+    def pending(self, view: dict, skip_woken: bool = False) -> list[dict]:
+        ag = self.st.agent(self.key)
+        told = set(ag.setdefault("told", []))
+        if skip_woken:  # the waiter does not wake twice for what it has woken and no hook has confirmed yet
+            told |= set(ag.get("woken") or [])
         return [e for e in view["versions"].values() if not e["heard"] and e["id"] not in told]
+
+    def confirm_woken(self) -> None:
+        """The session's next hook that is not `SessionStart` shows it is alive and got what the waiter woke it with:
+        the versions the waiter printed are told now (and `Heard` is written, at this moment: the record has no other
+        time), the overturns are told. Nothing is written when no wake is unconfirmed."""
+        ag = (self.st.data.get("agents") or {}).get(self.key) or {}  # read only: nothing is made for a session with no wake
+        woken, woken_o = ag.get("woken") or [], ag.get("woken_overturns") or []
+        if not woken and not woken_o:
+            return
+        if woken_o:
+            ag.setdefault("told_overturns", []).extend(i for i in woken_o if i not in ag["told_overturns"])
+            ag["woken_overturns"] = []
+        if woken:
+            if self.gate.down:
+                return  # the versions stay unconfirmed until the gatekeeper is up
+            told = set(ag.setdefault("told", []))
+            self.record_heard([{"id": i} for i in dict.fromkeys(woken) if i not in told])
+            ag["woken"] = []
 
     def record_heard(self, entries: list[dict]) -> None:
         ag = self.st.agent(self.key)
@@ -768,56 +1364,158 @@ class Run:
             add_link(self.gate, "HEARD", self.agent_id, hid)
             ag.setdefault("told", []).append(e["id"])
 
-    def hear(self, intro: bool = False) -> str | None:
+    def hear(self, intro: bool = False, waking: bool = False, built: bool = True) -> str | None:
         """Everything this Agent has not heard, as facts; recorded as heard. None when there is
-        nothing to say or the mode does not tell."""
+        nothing to say or the mode does not tell. With `waking` (the waiter's look, and Codex's woken prompt) what is
+        told is only kept as woken, not told: no `Heard` is written until a later hook shows the session got it
+        (`confirm_woken`), and the already-built block is left for the helper's next step."""
         if self.mode == "record" and self.st.agent(self.key).get("works_for"):
             return None
         view = self.view()
+        self.answered = view is not None
         if view is None:
             return None
         self.link_person(view)
         if self.mode == "record":
             return None
-        entries = sorted(self.pending(view), key=lambda e: (e["at"] or "", e["id"]), reverse=True)  # newest first
+        told_ids = set(self.st.agent(self.key).setdefault("told_overturns", []))
+        if waking and not intro:
+            told_ids |= set(self.st.agent(self.key).get("woken_overturns") or [])
+        overturns = []  # only the newest untold overturn of each line is told; the older untold ones are marked told with it
+        for o in view.get("overturns") or []:  # newest first
+            if o["id"] in told_ids or any(x["target"] == o["target"] for x in overturns):
+                continue
+            mine = [x for x in view["overturns"] if x["target"] == o["target"]]
+            older = [x for x in mine if x is not o and (x["at"] or "", x["id"]) < (o["at"] or "", o["id"])]
+            told_before = [x for x in older if x["id"] in told_ids]
+            overturns.append({**o, "replaces": told_before[0] if told_before else None,
+                              "superseded": [x["id"] for x in older if x["id"] not in told_ids]})
+        # the unheard versions and the untold overturns together, newest first
+        entries = sorted([(e["at"] or "", e["id"], e) for e in self.pending(view, skip_woken=not intro)]
+                         + [(o["at"] or "", o["id"], o) for o in overturns], key=lambda x: x[:2], reverse=True)
         parts = [intro_text(self.copy, view["live"], self.st.data.get("work"),
-                            self.session if self.codex else None, view.get("options"))] if intro else []
+                            self.session if self.codex else None, view.get("options"),
+                            self.decides() if intro else False, self.session)] if intro else []
         # a helper that any current version stops (or whose option was set aside) is refused every
         # call in stop mode, so it cannot run a command and is told none, whichever version the facts are about
-        stop_mode_stopped = self.mode == "stop" and (self.stopped() is not None or self.set_aside() is not None)
+        stop_mode_stopped = self.stop_mode_stopped()
         if parts and not stop_mode_stopped and self.may_note(view):
             parts[0] = with_note_statement(parts[0], self.copy, self.session)
         if parts and view.get("open_questions"):  # after the live parts: what the team has not decided yet
             from . import questionhooks
             asked = questionhooks.open_questions_line(view["open_questions"], None if stop_mode_stopped else self.copy,
-                                                      self.session)
+                                                      self.session, self.copy)
             parts[0] += f"\n{asked}" if asked else ""
         used = len(parts[0]) if parts else 0
-        told = []
+        told, told_o = [], []
         clash = None
-        for e in entries:
-            tell_command = self.says_back(view) and not stop_mode_stopped
-            if tell_command and clash is None:  # one sentence on `--clash`, where the switch is on and the copy and slip take it
-                from . import questionhooks
-                clash = questionhooks.clash_sentence(view) or ""
-            facts = version_facts(e, self.agent_name, self.copy if tell_command else None, self.session, self.codex,
-                                  None if stop_mode_stopped else self.copy, clash or None)
-            if used + len(facts) + 2 > (CODEX_CONTEXT_MAX if self.codex else CONTEXT_MAX) and (told or parts):
+        for _, _, e in entries:
+            if "words" in e:  # an overturn of one of this helper's own lines
+                facts = overturn_facts(e, self.codex, self.copy if self.can_say_back_overturn(view) else None, self.session)
+            else:
+                tell_command = self.says_back(view) and not stop_mode_stopped
+                if tell_command and clash is None:  # one sentence on `--clash`, where the switch is on and the copy and slip take it
+                    from . import questionhooks
+                    clash = questionhooks.clash_sentence(view, self.copy) or ""
+                facts = version_facts(e, self.agent_name, self.copy if tell_command else None, self.session, self.codex,
+                                      None if stop_mode_stopped else self.copy, clash or None, self.copy)
+            if used + len(facts) + 2 > (CODEX_CONTEXT_MAX if self.codex else CONTEXT_MAX) and (told or told_o or parts):
                 break  # the rest follow at the next step
             parts.append(facts)
-            told.append(e)
+            (told_o if "words" in e else told).append(e)
             used += len(facts) + 2
-        from . import alreadybuilt  # what the team's other helpers set up: the last block
-        built = alreadybuilt.hear(self, view, used, CODEX_CONTEXT_MAX if self.codex else CONTEXT_MAX, stop_mode_stopped)
-        if built:
-            parts.append(built)
+        self.told_now = (told, told_o)
+        ag = self.st.agent(self.key)
+        if told_o:  # told once, kept in the session's state only: no graph record is written for it
+            ids = [i for o in told_o for i in [o["id"], *o["superseded"]]]
+            if waking:
+                ag.setdefault("woken_overturns", []).extend(ids)
+            else:
+                ag["told_overturns"].extend(ids)
+                if ag.get("woken_overturns"):
+                    ag["woken_overturns"] = [i for i in ag["woken_overturns"] if i not in ids]
+        if waking:  # the already-built news is never a reason to wake and is told at the helper's next step
+            ag.setdefault("woken", []).extend(e["id"] for e in told)
+            return "\n\n".join(parts) if told or told_o else None
+        if built:  # not in a woken Codex prompt either: that one too leaves the already-built news to the next step
+            from . import alreadybuilt  # what the team's other helpers set up: the last block
+            news = alreadybuilt.hear(self, view, used, CODEX_CONTEXT_MAX if self.codex else CONTEXT_MAX, stop_mode_stopped)
+            if news:
+                parts.append(news)
         text = "\n\n".join(parts) if parts else None
         if told and not self.gate.down:
             try:  # the text is built first, so a Heard record that is lost never loses it
                 self.record_heard(told)
+                if ag.get("woken"):
+                    ag["woken"] = [i for i in ag["woken"] if i not in {e["id"] for e in told}]
             except Abandon:
                 pass
         return text
+
+    def can_say_back(self, view: dict) -> bool:
+        """Whether this helper can be asked for its line (or told to write it) now: the say-back command is true
+        here, and in `stop` mode the helper is not stopped (it is refused every call, as `hear` decides it)."""
+        return self.says_back(view) and not self.stop_mode_stopped()
+
+    def ask_text(self) -> str | None:
+        """The ask at a turn's end (`sayback_ask`): this session heard versions, has no line of its own for them
+        and was not asked about them before. The ask is worded as the team's setup's, not as a fact; one ask names
+        every such version (the newest first; fewer only when the text would pass the context limit, and the rest
+        wait for the next turn's end), each version is asked about once, and whatever the helper does with it,
+        never again. None when the switch is off, in `record` mode, for an inner helper, or when the helper cannot
+        say it back here."""
+        if self.inner or self.mode == "record" or not switches.is_on(SWITCH_ASK, self.copy):
+            return None
+        ag = self.st.agent(self.key)
+        asked = ag.setdefault("asked", [])
+        said = said_versions(self.folder, self.session)
+        todo = [v for v in dict.fromkeys(reversed(ag.get("told", []))) if v not in asked and v not in said]
+        if not todo:
+            return None
+        view = self.view()
+        if view is None or not self.can_say_back(view):
+            return None
+        if len(todo) == 1:
+            asked.extend(todo)
+            return (f"Before you stop, the team's setup asks one thing: record in one line what version "
+                    f"{plain(todo[0], 64)} means for your task, by running: "
+                    f"{say_back_command(self.copy, str(todo[0]), self.session)}")
+        head = ("Before you stop, the team's setup asks one thing for each of these versions: record in one line "
+                "what it means for your task, by running this command with the version's id in place of VERSION_ID:\n"
+                + say_back_command(self.copy, "VERSION_ID", self.session) + "\nThe versions:")
+        limit = CODEX_CONTEXT_MAX if self.codex else CONTEXT_MAX
+        names, used = [], len(head)
+        for v in todo:
+            line = f"\n- {plain(v, 64)}"
+            if names and used + len(line) > limit:
+                break
+            names.append(v)
+            used += len(line)
+        asked.extend(names)
+        return head + "".join(f"\n- {plain(v, 64)}" for v in names)
+
+    def wake(self) -> str | None:
+        """What an idle session is told when a record for it has come (`wake`): the same facts the other moments
+        give, recorded as heard the same way, and what the record asks of a woken helper."""
+        text = self.hear(waking=True)
+        if not text:
+            return None
+        return text + "\n\n" + self.wake_end()
+
+    def wake_end(self) -> str:
+        """How a woken helper's text ends, the same for both programs: `WAKE_READ` when it was told a version and can
+        say a line back, or was told an overturn of its own line and can say a line back about that (the command is
+        in the facts); else `WAKE_QUIET`."""
+        told, told_o = self.told_now
+        view = self.st.agent(self.key).get("view") or {}
+        return WAKE_READ if (told and self.can_say_back(view)) or (told_o and self.can_say_back_overturn(view)) else WAKE_QUIET
+
+    def wake_ending(self, text: str | None) -> str | None:
+        """Codex: the text of a prompt that is `codexwake.TEXT` (a woken session) ends with `WAKE_READ` when this hook
+        told something, else with `WAKE_QUIET`; nothing is added in `record` mode, which tells nothing."""
+        if self.mode == "record":
+            return text
+        return "\n\n".join(filter(None, [text, self.wake_end()]))
 
     # -- files
     def note_shell_start(self) -> None:
@@ -913,13 +1611,18 @@ class Run:
                 return e
         return None
 
+    def stop_mode_stopped(self) -> bool:
+        """Whether this is `stop` mode and the helper is refused every call: a current version stops it, or its option
+        was set aside. Such a helper is told no command, and asked for no line."""
+        return self.mode == "stop" and (self.stopped() is not None or self.set_aside() is not None)
+
     def set_aside(self) -> dict | None:
         """In `stop` mode, the helper's Work on an option that was set aside (never in another mode,
         and never with the `questions` switch off): every tool call is refused (`questionhooks.set_aside`)."""
         from . import questionhooks
-        if self.mode != "stop" or not questionhooks.on():
+        if self.mode != "stop" or not questionhooks.on(self.copy):
             return None
-        return questionhooks.set_aside(self.view())
+        return questionhooks.set_aside(self.view(), self.copy)
 
 
 def patch_paths(tool, tin) -> list[str]:
@@ -960,7 +1663,7 @@ def codex_guard_reason(run: Run) -> str | None:
                 return why
     elif tool == "Bash":
         cmd = str(tin.get("command") or "")
-        if len(cmd) <= FORM_MAX and (CLAIM_FORM.match(cmd) or SAY_BACK_FORM.match(cmd)):
+        if len(cmd) <= FORM_MAX and helper_form(cmd):
             return None
         if NEAR_MISS.match(cmd):
             return NEAR_MISS_WHY
@@ -993,7 +1696,7 @@ def guard_reason(run: Run) -> str | None:
                 return why
     elif tool == "Bash":
         cmd = str(tin.get("command") or "")
-        if len(cmd) <= FORM_MAX and (CLAIM_FORM.match(cmd) or SAY_BACK_FORM.match(cmd) or NOTE_FORM.match(cmd)):
+        if len(cmd) <= FORM_MAX and helper_form(cmd):
             return None
         if NEAR_MISS.match(cmd):
             return NEAR_MISS_WHY
@@ -1021,21 +1724,32 @@ _START = (rf"\A[ \t]*(?:[A-Za-z_][A-Za-z0-9_]*={_WORD}*[ \t]+)*{_PROGRAM}[ \t]+"
 _LINE_WORD = rf"""(?:{_SAFE}|'[^']*'|"[^"$`\\]*")"""
 
 # one claim command and nothing else on the line
-CLAIM_FORM = re.compile(_START + rf"claim(?:[ \t]+{_LINE_WORD}+)*[ \t]*\Z")
+CLAIM_FORM = lazy_re(_START + rf"claim(?:[ \t]+{_LINE_WORD}+)*[ \t]*\Z")
 
 # one say-back command and nothing else on the line
-SAY_BACK_FORM = re.compile(_START + rf"say-back(?:[ \t]+{_LINE_WORD}+)*[ \t]*\Z")
+SAY_BACK_FORM = lazy_re(_START + rf"say-back(?:[ \t]+{_LINE_WORD}+)*[ \t]*\Z")
+
+# one decide command and nothing else on the line
+DECIDE_FORM = lazy_re(_START + rf"decide(?:[ \t]+{_LINE_WORD}+)*[ \t]*\Z")
 
 # one note or note-link command and nothing else on the line
-NOTE_FORM = re.compile(_START + rf"note(?:-link)?(?:[ \t]+{_LINE_WORD}+)*[ \t]*\Z")
+NOTE_FORM = lazy_re(_START + rf"note(?:-link)?(?:[ \t]+{_LINE_WORD}+)*[ \t]*\Z")
+
+
+def helper_form(cmd: str) -> bool:
+    """Whether the command is exactly one `claim`, `say-back`, `decide`, `note` or `note-link` command
+    and nothing else."""
+    return bool(CLAIM_FORM.match(cmd) or SAY_BACK_FORM.match(cmd) or DECIDE_FORM.match(cmd)
+                or NOTE_FORM.match(cmd))
+
 
 # a longer command never matches the forms: the check stays quick at any length, and a hook that
 # runs out of time lets the call through
 FORM_MAX = 4000
 
 # a command that starts like a claim or say-back but is not the strict form: its own refusal reason
-NEAR_MISS = re.compile(rf"\A[ \t]*[^\n;&|`<>()]*?-m[ \t]+{re.escape(MODULE)}[ \t]+(?:claim|say-back|note-link|note)\b")
-NEAR_MISS_WHY = ("this looks like a claim, say-back, note or note-link command but is not one the hooks pass: it must be "
+NEAR_MISS = lazy_re(rf"\A[ \t]*[^\n;&|`<>()]*?-m[ \t]+{re.escape(MODULE)}[ \t]+(?:claim|say-back|decide|note-link|note)\b")
+NEAR_MISS_WHY = ("this looks like a claim, say-back, decide, note or note-link command but is not one the hooks pass: it must be "
                  "that one command alone, at most 4000 characters, with each argument a plain word, "
                  "one double-quoted string with no \" $ ` or backslash inside, or one single-quoted "
                  "string with no ' inside, and nothing after it; say the line again in such a string "
@@ -1048,8 +1762,8 @@ class CommandParser(argparse.ArgumentParser):
 
 
 def parse_helper_command(cmd: str):
-    """The sub command (`claim`, `say-back`, `note` or `note-link`) and its arguments from one command
-    line that passed `CLAIM_FORM`, `SAY_BACK_FORM` or `NOTE_FORM`; None when it cannot be read."""
+    """The sub command (`claim`, `say-back`, `decide`, `note` or `note-link`) and its arguments from one
+    command line that passed `helper_form`; None when it cannot be read."""
     try:
         words = shlex.split(cmd)
         i = next(n for n, w in enumerate(words[:-2]) if w == "-m" and words[n + 1] == MODULE)
@@ -1069,10 +1783,17 @@ def parse_helper_command(cmd: str):
             only.add_argument("--option")
             p.add_argument("title")
         elif sub == "say-back":
-            p.add_argument("--version", required=True)
+            which = p.add_mutually_exclusive_group(required=True)
+            which.add_argument("--version")
+            which.add_argument("--overturn")
             p.add_argument("--clash", action="store_true")
             p.add_argument("--option", action="append")
             p.add_argument("line")
+        elif sub == "decide":
+            p.add_argument("--chose", required=True)
+            p.add_argument("--why", required=True)
+            p.add_argument("--over", default="")
+            p.add_argument("--left-out", action="store_true")
         else:
             return None
         return sub, p.parse_args(rest)
@@ -1081,13 +1802,13 @@ def parse_helper_command(cmd: str):
 
 
 def helper_command(run: Run) -> bool:
-    """Whether this call is exactly one `claim`, `say-back`, `note` or `note-link` command of a Codex
-    helper (not an inner helper): Codex's sandbox keeps the helper's own shell from the state folder and the socket, so the
+    """Whether this call is exactly one `claim`, `say-back`, `decide`, `note` or `note-link` command of a
+    Codex helper (not an inner helper): Codex's sandbox keeps the helper's own shell from the state folder and the socket, so the
     hook, which runs outside it, does the work."""
     if not run.codex or run.inner or run.data.get("tool_name") != "Bash":
         return False
     cmd = str((run.data.get("tool_input") or {}).get("command") or "")
-    return len(cmd) <= FORM_MAX and bool(CLAIM_FORM.match(cmd) or SAY_BACK_FORM.match(cmd) or NOTE_FORM.match(cmd))
+    return len(cmd) <= FORM_MAX and helper_form(cmd)
 
 
 def pre_tool(reason: str) -> dict:
@@ -1121,7 +1842,7 @@ def perform_note(run: Run, sub: str, ns) -> list[str]:
 
 
 def perform_helper_command(run: Run) -> dict | None:
-    """Do the helper's `claim`, `say-back`, `note` or `note-link` here, and answer allow with the command rewritten to
+    """Do the helper's `claim`, `say-back`, `decide`, `note` or `note-link` here, and answer allow with the command rewritten to
     print what really happened (`updatedInput`; Codex 0.172.0 runs the rewritten command)."""
     parsed = parse_helper_command(str(run.data["tool_input"]["command"]))
     if parsed is None:
@@ -1144,8 +1865,10 @@ def perform_helper_command(run: Run) -> dict | None:
                 raise HooksError(f"{run.copy} is not a copy folder")
             lines = claim_in(run.st, run.copy, name, ns.choice or ns.option, clean_title(ns.title), run.folder, run.session,
                              CODEX_TOOL, ns.option)
+        elif sub == "decide":
+            lines = decide(run.copy, ns.chose, ns.why, ns.over, ns.left_out, run.folder, run.session)
         else:
-            lines = say_back(run.copy, ns.version, ns.line, run.folder, run.session, ns.clash, ns.option, run.st)
+            lines = say_back(run.copy, ns.version, ns.line, run.folder, run.session, ns.overturn, ns.clash, ns.option, run.st)
     except HooksError as e:
         lines, code = [f"error: {e}"], 1
     command = "printf '%s\\n' " + " ".join(shlex.quote(line) for line in lines) + ("; exit 1" if code else "")
@@ -1153,21 +1876,960 @@ def perform_helper_command(run: Run) -> dict | None:
                                    "updatedInput": {"command": command}}}
 
 
+# ---- the team's rights: the action classes the before-a-tool-call hook applies (docs/rights.md) ----
+
+CLASS_ORDER = ("publish", "send", "spend", "delete")
+STARTER_FILE = Path(__file__).resolve().parents[2] / "kinds" / "rights-starter.json"
+SHELL_LOOK = 4000  # the first characters of a command that are looked at
+HEREDOC_LOOK = 200_000  # the longest command whose heredoc bodies are taken out before that
+MATCH_BUDGET = 0.2  # seconds of the hook's own processor time for all the matching of one call (a loaded laptop must not make a match)
+RIGHTS_KEEP = 5.0  # seconds the rights are kept in the session state
+ASKS_KEEP = 60.0  # seconds a look at the copy's kinds and slip is kept
+GH_WAIT = 3.0  # seconds `gh` may take to say whether a repo is private
+VISIBILITY_KEEP = 300.0  # seconds a repo's visibility is kept
+ASK_WHAT_MAX = 100  # characters of `what` in a refusal
+ACTION_PHRASE = {"publish": "publish something", "send": "send something to people",
+                 "spend": "spend money or create an account", "delete": "delete something"}
+WRAPPERS = ("sudo", "env", "command", "time", "nohup", "exec", "nice")
+_WRAPPER_VALUED = {"sudo": ("-u", "-g", "-C", "-h", "-p"), "nice": ("-n",), "env": ("-u",)}
+_XARGS_VALUED = ("-I", "-n", "-L", "-P", "-d", "-E", "-s", "-a")
+_GIT_VALUED = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--super-prefix", "--config-env")
+_ASSIGN = lazy_re(r"""\A[A-Za-z_][A-Za-z0-9_]*=(?:'[^']*'|"[^"]*"|\S)*(?:\s+|\Z)""")
+_SECRET_NAME = lazy_re(r"""\b([A-Za-z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD)[A-Za-z0-9_]*)=(?:'[^']*'|"[^"]*"|\S*)""", re.I)
+_BEARER = lazy_re(r"(\bBearer\s+)\S+", re.I)
+_AUTH = lazy_re(r"(\bAuthorization:\s*)(?!\*\*\*)\S+", re.I)
+_URL_PASS = lazy_re(r"://[^/\s:@]+:[^/\s@]+@")
+_LONG_RUN = lazy_re(r"[A-Za-z0-9_-]{24,}")
+_HEREDOC = lazy_re(r"(?<![<\w])<<(-?)[ \t]*(?:'([A-Za-z_]\w*)'|\"([A-Za-z_]\w*)\"|\\?([A-Za-z_]\w*))")
+_TEMP_DIRS = ("/tmp", "/private/tmp", "/var/tmp", "/private/var/folders")
+SUB_OPEN, SUB_CLOSE = "\x00(", "\x00)"  # around the commands of a subshell, a substitution or `bash -c`: a `cd` in them ends there
+PIPED = "\x01"  # before a command that reads the output of the one before it (`find ... | xargs rm`)
+_TOOL_NOUNS = ("chat", "chats", "message", "messages", "channel", "channels", "email", "emails", "mail", "conversations")
+_TOOL_SHAPE = lazy_re(r"\A(.*__)\(\?:([A-Za-z_|]+)\)\\w\*\Z")  # `<server part>__(?:verb|verb)\w*`, the starter's tool patterns
+
+
+class MatchTimeout(Exception):
+    pass
+
+
+class Cmd:
+    """One simple command ready to match: the text (wrappers, runners and git's global options taken off),
+    the folder it runs in (None when it cannot be told), and whether `xargs` feeds it more paths."""
+
+    def __init__(self, text: str, cwd, xargs: bool = False, gitdir: str | None = None, source=None):
+        self.text, self.cwd, self.xargs, self.gitdir, self.source = text, cwd, xargs, gitdir, source
+
+
+SHELLS = ("bash", "sh", "zsh", "ksh", "dash")
+_SHELL_VALUED = ("-o", "-O", "+o", "+O", "--rcfile", "--init-file")  # shell options that take a value
+
+
+def _feeds_a_shell(line: str) -> bool:
+    """Whether the line with a heredoc marker sends the body to `bash`, `sh` or `zsh` (the command itself, one
+    it is piped to, or `-s`): the body is then commands. A shell given a script file or `-c` reads no body."""
+    for cmd in raw_commands(line):
+        words = normalise_command(cmd.lstrip(PIPED))[0].split(" ")
+        if words[0] in SHELLS and "-c" not in words:
+            script, i = None, 1
+            while i < len(words):
+                w = words[i]
+                if w in _SHELL_VALUED:
+                    i += 2
+                    continue
+                if w == "--":
+                    i += 1
+                    continue
+                if w.startswith(("-", "+")) or re.match(r"\d*[<>]", w):
+                    i += 1
+                    continue
+                script = w
+                break
+            if script is None or "-s" in words:
+                return True
+    return False
+
+
+def strip_heredocs(text: str) -> str:
+    """The shell text without the bodies of its heredocs (`<<'EOF' ... EOF`): a body is data (a commit
+    message, a script fed to python), never commands, unless it is fed to a shell (`bash <<'EOF'`,
+    `cat <<'EOF' | bash`), when it is kept and read as commands. A heredoc whose end line is not there is left."""
+    lines = text.split("\n")
+    out, i = [], 0
+    while i < len(lines):
+        line = lines[i]
+        out.append(line)
+        i += 1
+        m = _HEREDOC.search(line)
+        if m:
+            word = m.group(2) or m.group(3) or m.group(4)
+            dash = bool(m.group(1))
+            end = next((j for j in range(i, len(lines)) if (lines[j].strip() if dash else lines[j]) == word), None)
+            if end is not None and not _feeds_a_shell(line):
+                i = end  # the end line is kept, the body is not
+    return "\n".join(out)
+
+
+def _closing(text: str, i: int, close: str) -> int:
+    """The index of the `close` that ends what opens just before `i` (quotes inside are skipped);
+    the end of the text when there is none."""
+    depth, n, q = 1, len(text), None
+    while i < n:
+        c = text[i]
+        if q:
+            if c == "\\" and q == '"':
+                i += 1
+            elif c == q:
+                q = None
+        elif c == "\\":
+            i += 1
+        elif c in "'\"":
+            q = c
+        elif close == ")" and c == "(":
+            depth += 1
+        elif c == close:
+            depth -= 1
+            if depth == 0:
+                return i
+        i += 1
+    return n
+
+
+def raw_commands(text: str, depth: int = 0) -> list[str]:
+    """The simple commands of a shell text, in order: split at `;`, `&&`, `||`, `|`, `&` and line breaks
+    outside quotes; the insides of `$( )`, backticks and `( )` and the argument of `bash -c` (two levels)
+    are scanned too. A quote scanner, not a shell."""
+    out: list[str] = []
+    buf: list[str] = []
+    piped = [False]
+
+    def flush():
+        s = "".join(buf).strip()
+        buf.clear()
+        if s:
+            out.append((PIPED if piped[0] else "") + s)
+        piped[0] = False
+
+    def inner(sub):
+        return [SUB_OPEN, *raw_commands(sub, depth), SUB_CLOSE]
+
+    i, n, q = 0, len(text), None
+    while i < n:
+        c = text[i]
+        if q:
+            buf.append(c)
+            if c == "\\" and q == '"' and i + 1 < n:
+                buf.append(text[i + 1])
+                i += 2
+                continue
+            if c == q:
+                q = None
+            elif q == '"' and c == "$" and text[i + 1:i + 2] == "(":
+                end = _closing(text, i + 2, ")")
+                out.extend(inner(text[i + 2:end]))
+            elif q == '"' and c == "`":
+                end = text.find("`", i + 1)
+                end = n if end < 0 else end
+                out.extend(inner(text[i + 1:end]))
+            i += 1
+            continue
+        if c == "\\" and i + 1 < n:
+            buf.append(text[i:i + 2])
+            i += 2
+            continue
+        if c in "'\"":
+            q = c
+            buf.append(c)
+        elif c == "$" and text[i + 1:i + 2] == "(":
+            end = _closing(text, i + 2, ")")
+            out.extend(inner(text[i + 2:end]))
+            buf.append(text[i:end + 1])
+            i = end
+        elif c == "`":
+            end = text.find("`", i + 1)
+            end = n if end < 0 else end
+            out.extend(inner(text[i + 1:end]))
+            buf.append(text[i:end + 1])
+            i = end
+        elif c == "(":
+            end = _closing(text, i + 1, ")")
+            out.extend(inner(text[i + 1:end]))
+            flush()
+            i = end
+        elif c in ";\n|" or (c == "&" and text[i - 1:i] not in ("<", ">") and text[i + 1:i + 2] != ">"):
+            flush()
+            if c in "|&" and text[i + 1:i + 2] == c:
+                i += 1
+            elif c == "|":
+                piped[0] = True
+        else:
+            buf.append(c)
+        i += 1
+    flush()
+    found = []
+    for cmd in out:
+        found.append(cmd)
+        if cmd in (SUB_OPEN, SUB_CLOSE):
+            continue
+        words = normalise_command(cmd.lstrip(PIPED))[0].split(" ")
+        if depth < 2 and words[0] in SHELLS and "-c" in words:
+            try:
+                parts = shlex.split(cmd.lstrip(PIPED))
+                arg = parts[parts.index("-c") + 1]
+            except (ValueError, IndexError):
+                continue
+            found.extend([SUB_OPEN, *raw_commands(arg, depth + 1), SUB_CLOSE])
+    return found
+
+
+def _drop_options(cmd: str, valued=()) -> str:
+    """`cmd` (what follows a wrapper) without the wrapper's own options, and the value some take."""
+    while cmd.startswith("-"):
+        opt, _, rest = cmd.partition(" ")
+        cmd = rest.lstrip()
+        if opt in valued:
+            cmd = cmd.partition(" ")[2].lstrip()
+        if opt == "--":
+            break
+    return cmd
+
+
+def normalise_command(cmd: str):
+    """One simple command with its leading `NAME=value` words dropped, then the wrappers (`sudo`, `env`, `command`,
+    `time`, `nohup`, `exec`, `nice`, `xargs`), the package runners (`npx`, `bunx`, `pnpm dlx`, `yarn dlx`, `uvx`,
+    `uv run`, `python -m`) and git's global options (`--no-pager`, `-C dir`, `-c k=v`, ...), a path to the program
+    (`/usr/bin/git`) read as its name, and single spaces between words. Returns (text, xargs, git's `-C` folder)."""
+    cmd = cmd.strip()
+    xargs, gitdir = False, None
+    for _ in range(12):
+        m = _ASSIGN.match(cmd)
+        if m:
+            cmd = cmd[m.end():]
+            continue
+        word, _, rest = cmd.partition(" ")
+        rest = rest.lstrip()
+        if word.startswith("/") and "/" in word[1:]:
+            cmd = word.rsplit("/", 1)[1] + (" " + rest if rest else "")
+            continue
+        if word in WRAPPERS:
+            cmd = _drop_options(rest, _WRAPPER_VALUED.get(word, ()))
+        elif word == "xargs":
+            xargs, cmd = True, _drop_options(rest, _XARGS_VALUED)
+        elif word in ("npx", "bunx", "uvx"):
+            cmd = _drop_options(rest, ("-p", "--package", "--from", "-c"))
+        elif word in ("pnpm", "yarn", "npm") and rest.split(" ", 1)[0] in ("dlx", "exec"):
+            cmd = _drop_options(rest.partition(" ")[2].lstrip(), ("-p", "--package"))
+        elif word == "uv" and rest.split(" ", 1)[0] == "run":
+            cmd = _drop_options(rest.partition(" ")[2].lstrip(), ("--with", "-p", "--python"))
+        elif re.fullmatch(r"python[0-9.]*", word) and rest.split(" ", 1)[0] == "-m":
+            cmd = rest.partition(" ")[2].lstrip()
+        elif word == "git":
+            words, i = rest.split(" ") if rest else [], 0
+            while i < len(words) and words[i].startswith("-") and words[i] != "--":
+                if words[i] in _GIT_VALUED and i + 1 < len(words):
+                    if words[i] == "-C":
+                        gitdir = words[i + 1]
+                    i += 2
+                else:
+                    i += 1
+            cmd = " ".join(["git", *words[i:]])
+            break
+        else:
+            break
+    cmd = " ".join(cmd.split())
+    if cmd.startswith("gh "):  # `--method=DELETE`, `-XDELETE`, `-X delete` read as `--method DELETE`
+        cmd = re.sub(r"(?i)(?<=\s)(-X|--method)(?:=|\s+)?delete\b", r"\1 DELETE", cmd)
+    return cmd, xargs, gitdir
+
+
+def _resolve(target: str | None, cur):
+    """A folder from a `cd` argument, or None when it cannot be told (`-`, a variable, a missing folder to start from)."""
+    home = os.path.expanduser("~")
+    if target is None:
+        return home
+    if target == "-" or "`" in target or re.search(r"\$(?!HOME\b|\{HOME\})", target):
+        return None
+    target = os.path.expanduser(target.replace("${HOME}", home).replace("$HOME", home))
+    if os.path.isabs(target):
+        return os.path.realpath(target)
+    return os.path.realpath(os.path.join(cur, target)) if cur else None
+
+
+def prepare(raws: list[str], base) -> list[Cmd]:
+    """The commands ready to match, each with the folder it runs in: `cd`, `pushd` and `popd` earlier in the
+    command move it (so `cd ~/Documents && rm -rf notes` is a delete outside the working folder). `gh pr merge
+    --delete-branch` also stands for the branch delete it does."""
+    cur, stack, out, subs, last = base, [], [], [], None
+    for raw in raws:
+        if raw == SUB_OPEN:  # a `cd` inside ends at the close
+            subs.append((cur, list(stack)))
+            continue
+        if raw == SUB_CLOSE:
+            if subs:
+                cur, stack = subs.pop()
+            continue
+        piped = raw.startswith(PIPED)
+        text, xargs, gitdir = normalise_command(raw.lstrip(PIPED))
+        if not text:
+            continue
+        words = text.split(" ")
+        if words[0] in ("cd", "pushd"):
+            args = [w for w in words[1:] if w != "--" and not w.startswith("-")] if len(words) > 1 else []
+            target = _resolve(args[0] if args else None, cur)
+            if words[0] == "pushd":
+                stack.append(cur)
+            cur = target
+            continue
+        if words[0] == "popd":
+            cur = stack.pop() if stack else None
+            continue
+        folder = _resolve(gitdir, cur) if gitdir else cur
+        out.append(Cmd(text, folder, xargs, gitdir, last if piped else None))
+        last = out[-1]
+        if text.startswith("gh pr merge") and re.search(r"\s(?:--delete-branch|-d)\b", text):
+            out.append(Cmd("gh api --method DELETE (the branch gh pr merge deletes)", folder))
+    return out
+
+
+def clean_what(text: str) -> str:
+    """What an Ask holds: the text cleaned, secrets taken out, cut to 200 characters."""
+    text = saidback.clean(text)
+    text = _SECRET_NAME.sub(lambda m: m.group(1) + "=***", text)
+    text = _BEARER.sub(lambda m: m.group(1) + "***", text)
+    text = _AUTH.sub(lambda m: m.group(1) + "***", text)
+    text = _URL_PASS.sub("://***@", text)
+    text = _LONG_RUN.sub(lambda m: "***" if re.search(r"[A-Za-z]", m.group()) and re.search(r"\d", m.group()) else m.group(), text)
+    return saidback.shown(text) or ""
+
+
+def ask_item_id(copy_name: str, agent_id: str, action: str, match: str, what: str, generation: int) -> str:
+    return f"{actions.id_prefix('Ask', copy_name)}{sha16(agent_id, action, match, what, str(generation))}"
+
+
+def kinds_allow_asks(kinds) -> bool:
+    """True when the kinds file has the Ask kind with its fields and its two links."""
+    return ({"action", "match", "what"} <= set(kinds.fields.get("Ask", ()))
+            and ("Agent", "Ask") in kinds.links.get("ASKED", ())
+            and ("Ask", "Work") in kinds.links.get("ABOUT", ()))
+
+
+def slip_allows_asks(slip) -> bool:
+    """True when the helper's slip grants the three lines an Ask needs."""
+    if slip is None:
+        return False
+    adds = any(g.verb == "add" and g.kind == "Ask" and {"action", "match", "what"} <= set(g.fields) for g in slip.grants)
+    links = {(g.from_kind, g.link, g.to_kind) for g in slip.grants if g.verb == "link"}
+    return adds and {("Agent", "ASKED", "Ask"), ("Ask", "ABOUT", "Work")} <= links
+
+
+def asks_allowed(copy_dir) -> bool:
+    """Whether this copy can take an Ask: its kinds in force have Ask and the newest slip of the helper
+    `state.json` names grants the three lines, read from the copy's folder; False when anything cannot be read.
+    A copy that cannot behaves as it did before the action classes: no check, no refusal, nothing said."""
+    try:
+        from .copy import Copy, load_slipbook
+        copy = Copy.open(copy_dir)
+        if not kinds_allow_asks(copy.kinds):
+            return False
+        helper = json.loads(copy.state_path.read_text(encoding="utf-8")).get("helper")
+        book, _ = load_slipbook(copy)
+        return slip_allows_asks(book.current(helper))
+    except Exception:
+        return False
+
+
+def asks_here(run: Run) -> bool:
+    """Whether this copy can take an Ask: the `asks` flag of the view `hear` saved (the running gatekeeper's answer, from the
+    kinds and the slip it holds, so nothing is read from the copy's folder), while that flag was saved less than `ASKS_KEEP`
+    (60 s) ago. An older flag counts as missing and is refreshed with one `run.view()` call (an `unchanged` answer is cheap),
+    so a slip that gains the Ask lines mid-session is seen in record mode too. Only when that call gets no answer (`up` is
+    down, or too old to send the flag) does it read the copy's folder, `asks_allowed`, kept a minute in the session state."""
+    ag = run.st.agent(run.key)
+    flag = (ag.get("view") or {}).get("asks")
+    at = ag.get("asks_at")
+    if isinstance(flag, bool) and isinstance(at, (int, float)) and time.time() - at < ASKS_KEEP:
+        return flag
+    with contextlib.suppress(Abandon):  # `up` running but silent: the folder read below, never a skipped rights check
+        run.view()
+    flag = (ag.get("view") or {}).get("asks")
+    at = ag.get("asks_at")
+    if isinstance(flag, bool) and isinstance(at, (int, float)) and time.time() - at < ASKS_KEEP:
+        return flag
+    kept = ag.get("asks_ok")
+    if isinstance(kept, list) and time.time() - kept[0] < ASKS_KEEP:
+        return bool(kept[1])
+    ok = asks_allowed(run.copy)
+    ag["asks_ok"] = [time.time(), ok]
+    return ok
+
+
+def starter_rights() -> dict | None:
+    """The starter copy of the rights (`kinds/rights-starter.json`, read from the checkout this runs
+    from), in the shape `up` answers with; None when it cannot be read."""
+    try:
+        data = json.loads(STARTER_FILE.read_text(encoding="utf-8"))
+        return {"source": "starter", "id": None,
+                "lines": {ln["key"]: ln for ln in data["lines"]},
+                "classes": {c["key"]: c for c in data["classes"]}}
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def table(value) -> dict:
+    """`lines` or `classes` of the rights, as the `rights` operation gives them (a table keyed by the key);
+    a list of entries that carry their own `key` is read too."""
+    if isinstance(value, dict):
+        return {k: v for k, v in value.items() if isinstance(v, dict)}
+    if isinstance(value, list):
+        return {e["key"]: e for e in value if isinstance(e, dict) and isinstance(e.get("key"), str)}
+    return {}
+
+
+def pattern_of(entry, is_bash: bool):
+    """(name, test, regex) of a bash pattern or (name, "", regex) of a tool pattern, from the signed
+    record's lists or the starter file's objects; None when it is neither."""
+    try:
+        if isinstance(entry, dict):
+            name, test, regex = entry["name"], entry.get("test", ""), entry["regex"]
+        elif is_bash:
+            name, test, regex = entry
+        else:
+            (name, regex), test = entry, ""
+        if isinstance(name, str) and isinstance(test, str) and isinstance(regex, str):
+            return name, test, regex
+    except (KeyError, TypeError, ValueError):
+        pass
+    return None
+
+
+def ordered_patterns(rights: dict):
+    """(class key, who, kind, name, test, regex) in the order the spec says: the classes in their order,
+    in a class `bash` before `tools`."""
+    classes = table(rights.get("classes"))
+    for key in CLASS_ORDER:
+        c = classes.get(key)
+        if not c or c.get("who") not in ("person", "draft", "ai"):
+            continue
+        for kind, field in (("bash", "bash"), ("tool", "tools")):
+            for entry in c.get(field) or []:
+                p = pattern_of(entry, kind == "bash")
+                if p:
+                    yield key, c["who"], kind, *p
+
+
+def git_out(cwd, *args, wait: float = 3.0) -> str | None:
+    if not cwd:
+        return None
+    try:
+        done = subprocess.run(["git", *args], cwd=str(cwd), capture_output=True, text=True, timeout=wait,
+                              stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return done.stdout.strip() if done.returncode == 0 else None
+
+
+def github_repo(url: str) -> tuple[str, str] | None:
+    m = re.match(r"\A(?:https?://(?:[^/@]+@)?github\.com/|(?:ssh://)?git@github\.com[:/])([^/\s]+)/([^/\s]+?)(?:\.git)?/?\Z", url)
+    return (m.group(1), m.group(2)) if m else None
+
+
+def is_local_url(url: str) -> bool:
+    return url.startswith(("/", "./", "../", "~", "file://"))
+
+
+def repo_is_private(run, owner: str, repo: str) -> bool:
+    """Whether `gh` says the repo is private, within 3 seconds, with no prompts; kept 5 minutes."""
+    key = f"{owner}/{repo}".lower()
+    cache = run.st.data.setdefault("visibility", {})
+    hit = cache.get(key)
+    if isinstance(hit, list) and time.time() - hit[0] < VISIBILITY_KEEP:
+        return bool(hit[1])
+    private = False
+    try:
+        done = subprocess.run(["gh", "api", f"repos/{owner}/{repo}", "--jq", ".private"], capture_output=True, text=True,
+                              timeout=GH_WAIT, stdin=subprocess.DEVNULL, cwd=str(run.cwd),
+                              env={**os.environ, "GH_PROMPT_DISABLED": "1", "NO_COLOR": "1"})
+        private = done.returncode == 0 and done.stdout.strip() == "true"
+    except (OSError, subprocess.SubprocessError):
+        private = False
+    cache[key] = [time.time(), private]
+    return private
+
+
+_PUSH_VALUED = ("-o", "--push-option", "--repo", "--receive-pack", "--exec")
+
+
+def test_remote_public(run, cmd: Cmd) -> bool:
+    """`remote-public`: false when the push goes to a local path or a private GitHub repo."""
+    try:
+        words = shlex.split(cmd.text)
+    except ValueError:
+        return True
+    if cmd.cwd is None:
+        return True
+    try:
+        rest = words[words.index("push") + 1:]
+    except ValueError:
+        return True
+    remote, repo_option, i = None, None, 0
+    while i < len(rest):
+        w = rest[i]
+        if w in _PUSH_VALUED:
+            if w == "--repo" and i + 1 < len(rest):
+                repo_option = rest[i + 1]
+            i += 2
+            continue
+        if w.startswith("--repo="):
+            repo_option = w.split("=", 1)[1]
+        elif not w.startswith("-") and remote is None:
+            remote = w
+        i += 1
+    remote = remote or repo_option
+    if remote is None:
+        up = git_out(cmd.cwd, "rev-parse", "--abbrev-ref", "@{u}")
+        remote = up.split("/", 1)[0] if up else "origin"
+    url = remote if ("://" in remote or is_local_url(remote) or re.match(r"\A[^/\s]+@[^/\s]+:", remote)) \
+        else git_out(cmd.cwd, "remote", "get-url", remote)
+    if not url:
+        return True
+    if is_local_url(url):
+        return False
+    gh = github_repo(url)
+    if gh is None:
+        return True
+    return not repo_is_private(run, *gh)
+
+
+def test_other_repo(run, cmd: Cmd) -> bool:
+    """`other-repo`: true when the command names a repo other than the folder's `origin`."""
+    try:
+        words = shlex.split(cmd.text)
+    except ValueError:
+        return True
+    named = None
+    for i, w in enumerate(words):
+        if w in ("-R", "--repo") and i + 1 < len(words):
+            named = words[i + 1]
+        elif w.startswith("--repo="):
+            named = w.split("=", 1)[1]
+        elif named is None:
+            m = re.match(r"https://github\.com/([^/\s]+)/([^/\s]+?)(?:\.git)?(?:/|\Z)", w)
+            if m:
+                named = f"{m.group(1)}/{m.group(2)}"
+    if named is None:
+        return False
+    named = re.sub(r"\A(?:https?://)?github\.com/", "", named).removesuffix(".git").lower()
+    origin = git_out(cmd.cwd, "remote", "get-url", "origin")
+    gh = github_repo(origin) if origin else None
+    if gh is None:
+        return True
+    return named != f"{gh[0]}/{gh[1]}".lower()
+
+
+def _outside(run, args: list[str], cwd) -> bool:
+    """Whether any of the path arguments is outside the working folder and the temporary folders."""
+    home = os.path.expanduser("~")
+    tmp = os.environ.get("TMPDIR")
+    safe = [os.path.realpath(run.folder), *(os.path.realpath(d) for d in _TEMP_DIRS), *([os.path.realpath(tmp)] if tmp else [])]
+    for a in args:
+        if a.startswith("/dev/") or a == "/dev":
+            continue
+        if "`" in a or re.search(r"\$(?!HOME\b|TMPDIR\b|PWD\b|\{HOME\}|\{TMPDIR\}|\{PWD\})", a):
+            return True
+        here = str(cwd) if cwd else ""
+        a = a.replace("${HOME}", home).replace("$HOME", home).replace("${TMPDIR}", tmp or "").replace("$TMPDIR", tmp or "")
+        a = a.replace("${PWD}", here).replace("$PWD", here)
+        a = os.path.expanduser(a)
+        m = re.search(r"[*?\[]", a)
+        if m:
+            a = a[:m.start()].rsplit("/", 1)[0] or "."
+        if not os.path.isabs(a) and not cwd:
+            return True  # a folder `cd` went to that cannot be told
+        path = os.path.realpath(a if os.path.isabs(a) else os.path.join(cwd, a))
+        if not any(path == d or path.startswith(d.rstrip("/") + "/") for d in safe if d):
+            return True
+    return False
+
+
+def _find_paths(words: list[str]) -> list[str]:
+    """The paths a `find` starts from: after its leading options (`-H`, `-L`, `-P`, `-D x`, `-Olevel`),
+    up to the first word of the expression."""
+    paths, i = [], 1
+    while i < len(words):
+        w = words[i]
+        if w in ("-H", "-L", "-P") or re.fullmatch(r"-O\d?", w):
+            i += 1
+        elif w == "-D":
+            i += 2
+        else:
+            break
+    for w in words[i:]:
+        if w.startswith(("-", "(", "!")):
+            break
+        paths.append(w)
+    return paths
+
+
+def test_outside_folder(run, cmd: Cmd) -> bool:
+    """`outside-folder`: true when a path argument is outside the working folder and the temporary folders
+    (a path under `/dev/` is no file). A command `xargs` feeds paths to is outside unless the command before the
+    pipe is a `find` whose own paths are inside."""
+    try:
+        words = shlex.split(cmd.text)
+    except ValueError:
+        return True
+    if not words:
+        return False
+    if cmd.xargs:
+        src = cmd.source
+        try:
+            src_words = shlex.split(src.text) if src is not None else []
+        except ValueError:
+            src_words = []
+        if not src_words or src_words[0] != "find" or _outside(run, _find_paths(src_words) or ["."], src.cwd):
+            return True
+    args = _find_paths(words) if words[0] == "find" else [w for w in words[1:] if not w.startswith("-")]
+    return _outside(run, args, cmd.cwd)
+
+
+TESTS = {"remote-public": test_remote_public, "other-repo": test_other_repo, "outside-folder": test_outside_folder}
+
+
+def _ordinary_branch_delete(text: str) -> bool:
+    """`git branch -d` (a merged, local branch; also in a cluster such as `-vd`) is ordinary; `-D`, `-f`, `-F` or
+    `--force` is not."""
+    words = text.split(" ")
+    if words[:2] != ["git", "branch"]:
+        return False
+    flags = [w for w in words[2:] if w.startswith("-")]
+    letters = "".join(f[1:] for f in flags if not f.startswith("--"))
+    delete = "d" in letters or "--delete" in flags
+    force = any(c in letters for c in "DfF") or "--force" in flags
+    return delete and not force
+
+
+def _private_visibility(text: str) -> bool:
+    return bool(re.search(r"--visibility[= ]private\b", text))
+
+
+# forms a pattern's regex catches that are ordinary work, by the pattern's name
+ORDINARY = {"git-delete-branch": _ordinary_branch_delete, "gh-visibility": _private_visibility}
+
+
+def _alarm(_signum, _frame):
+    raise MatchTimeout
+
+
+def tool_matches(regex: str, name: str) -> bool:
+    """A tool pattern against an `mcp__` tool name, case-insensitively and with `-` or `_`; the tool's verb is
+    a whole word (`deployment_logs` is no `deploy`), and the server's own name leading the tool's
+    (`mcp__slack__slack_post_message`) is dropped first."""
+    canon = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", name).lower().replace("-", "_")
+    server, _, tool = canon[len("mcp__"):].partition("__")
+    server_words = set(server.split("_"))
+    words = tool.split("_")
+    while len(words) > 1 and words[0] in server_words:
+        words = words[1:]
+    variants = [f"mcp__{server}__{tool}", f"mcp__{server}__{'_'.join(words)}"]
+    if len(words) > 1 and words[0] in _TOOL_NOUNS:  # `chat_post_message`: the verb follows the noun
+        variants.append(f"mcp__{server}__{'_'.join(words[1:])}")
+    shape = _TOOL_SHAPE.match(regex)
+    if shape:
+        head, verbs = shape.groups()
+        verb = re.compile(rf"(?:{verbs})(?:_|\Z)")
+        return any(re.fullmatch(head, f"mcp__{server}__") and verb.match(v.split("__", 2)[2]) for v in variants)
+    return any(re.fullmatch(regex, v) for v in variants)
+
+
+def find_matches(run, rights: dict, subject) -> list[tuple[str, str, str]]:
+    """Every pattern the call matches whose test is true, as (class, who, pattern name), in the spec's order:
+    the classes in their order, in a class `bash` before `tools`. `subject` is ("bash", [Cmd]) or ("tool", the
+    tool name). The matching has 200 milliseconds of the hook's own processor time in all; a pattern still running
+    when it runs out counts as a match."""
+    import signal
+    kind, value = subject
+    deadline = time.process_time() + MATCH_BUDGET
+    can_alarm = hasattr(signal, "setitimer")
+    found = []
+    for key, who, pkind, name, test, regex in ordered_patterns(rights):
+        if pkind != kind or not 1 <= len(regex) <= 300:
+            continue
+        left = deadline - time.process_time()
+        hits = []
+        try:
+            if left <= 0:
+                raise MatchTimeout
+            if can_alarm:
+                old = signal.signal(signal.SIGVTALRM, _alarm)
+                signal.setitimer(signal.ITIMER_VIRTUAL, left)
+            try:
+                if kind == "tool":
+                    hits = [value] if tool_matches(regex, value) else []
+                else:
+                    rx = re.compile(regex)
+                    hits = [c for c in value if rx.match(c.text)]
+            finally:
+                if can_alarm:
+                    signal.setitimer(signal.ITIMER_VIRTUAL, 0)
+                    signal.signal(signal.SIGVTALRM, old)
+        except MatchTimeout:
+            hits = [value] if kind == "tool" else value[:1]
+        except re.error:
+            continue
+        for hit in hits:
+            if kind == "bash" and name in ORDINARY and ORDINARY[name](hit.text):
+                continue
+            if test and test in TESTS and kind == "bash":
+                try:
+                    if not TESTS[test](run, hit):
+                        continue
+                except Exception:
+                    pass  # a test that cannot be run counts as true
+            found.append((key, who, name))
+            break
+    return found
+
+
+def rights_subject(run: Run):
+    """What the rights are applied to in this call: ("bash", [Cmd]) for a shell command that is not one of the
+    helper's own commands, ("tool", name) for an `mcp__` tool, else None."""
+    tool, tin = run.data.get("tool_name"), run.data.get("tool_input") or {}
+    if tool == "Bash":
+        cmd = str(tin.get("command") or "") if isinstance(tin, dict) else ""
+        if not cmd.strip() or (len(cmd) <= FORM_MAX and helper_form(cmd)):
+            return None
+        text = strip_heredocs(cmd[:HEREDOC_LOOK])[:SHELL_LOOK]
+        return "bash", prepare(raw_commands(text), run.cwd)
+    if isinstance(tool, str) and tool.startswith("mcp__"):
+        return "tool", tool
+    return None
+
+
+def subject_what(run: Run, subject) -> str:
+    if subject[0] == "tool":
+        return str(subject[1])
+    return clean_what(str((run.data.get("tool_input") or {}).get("command") or "")[:SHELL_LOOK])
+
+
+def fetch_rights(run: Run) -> tuple[dict | None, list]:
+    """The rights in force and the answers to this helper's asks, from the running gatekeeper (kept 5
+    seconds); the starter copy and no answers when `up` is down or too old to know the operation. A gatekeeper
+    that is sent the request and does not answer in time is treated as down for the rest of this call: the rights
+    kept in the session state (else the starter copy) are used, and an Ask is noted, not sent."""
+    ag = run.st.agent(run.key)
+    kept = ag.get("rights")
+    if isinstance(kept, dict) and time.time() - kept.get("at", 0) < RIGHTS_KEEP and isinstance(kept.get("rights"), dict):
+        return kept["rights"], kept.get("answers") or []
+    try:
+        answer = run.gate.call({"op": "rights", "agent": run.agent_id})
+    except Abandon:
+        run.gate.down = True
+        if isinstance(kept, dict) and isinstance(kept.get("rights"), dict):
+            return kept["rights"], kept.get("answers") or []
+        return starter_rights(), []
+    if answer is not None and answer.get("ok") and isinstance(answer.get("rights"), dict):
+        rights = answer["rights"]
+        answers = [a for a in answer.get("answers") or [] if isinstance(a, dict) and isinstance(a.get("ask"), str)]
+        ag["rights"] = {"at": time.time(), "rights": rights, "answers": answers}
+        return rights, answers
+    return starter_rights(), []
+
+
+def current_answer(answers: list, ask_id: str) -> dict | None:
+    mine = [a for a in answers if a.get("ask") == ask_id and a.get("answer") in ("once", "always", "no")]
+    return max(mine, key=lambda a: str(a.get("at") or "")) if mine else None
+
+
+def answer_key(a: dict) -> str:
+    return sha16(str(a.get("ask")), str(a.get("answer")), str(a.get("at")), str(a.get("words")))
+
+
+def quoted_words(a: dict) -> str:
+    words = saidback.clean(a.get("words") or "")
+    return f' "{words}".' if words else ""
+
+
+def write_ask(run: Run, ask_id: str, action: str, name: str, what: str) -> tuple[bool, str]:
+    """Write the Ask and its links through the running gatekeeper (noted when it is down). (True, "")
+    when it is in the graph or noted; (False, one plain reason) otherwise."""
+    with contextlib.suppress(Abandon):
+        run.register()
+    steps = [{"action": "add_item", "kind": "Ask", "item_id": ask_id, "fields": {"action": action, "match": name, "what": what}},
+             {"action": "add_link", "link": "ASKED", "from_id": run.agent_id, "to_id": ask_id}]
+    work = run.st.data.get("work")
+    if work:
+        steps.append({"action": "add_link", "link": "ABOUT", "from_id": ask_id, "to_id": work["id"]})
+    try:
+        for n, request in enumerate(steps):
+            outcome = run.gate.submit(request, note=False)
+            if outcome is None:  # down: all the steps are noted, in order, and taken in at the next start
+                for later in steps[n:]:
+                    client.note(run.copy, {"op": "submit", "request": later})
+                    run.gate.noted += 1
+                return True, ""
+            if n == 0 and not (settled(outcome) or "taken" in str(outcome.get("reason"))):
+                return False, plain(outcome.get("reason") or outcome.get("headline") or "the gatekeeper did not take it", 120)
+            if n and not settled(outcome):
+                return False, plain(outcome.get("reason") or outcome.get("headline") or "the gatekeeper did not take it", 120)
+    except Abandon:
+        return False, "the gatekeeper did not answer in time"
+    return True, ""
+
+
+def ask_outcome(run: Run, ag: dict, answers: list, action: str, name: str, what: str, spent: list) -> dict | None:
+    """The spec's order of checks for one match a person keeps: None when the call passes it, else the refusal.
+    The person's own `no` on this helper's ask for this very command comes first (the most specific answer
+    wins over a team `always`). A `once` that lets the call pass is put in `spent`, to be marked used only when
+    the whole call goes ahead."""
+    asks = ag.setdefault("asks", {})
+    phrase = ACTION_PHRASE[action]
+    short = what[:ASK_WHAT_MAX]
+    key = sha16(run.agent_id, action, name, what)
+    chain = ag.setdefault("chains", {}).setdefault(key, [])  # this helper's asks for K, generation 0, 1, ...
+    own = current_answer(answers, chain[-1]) if chain and chain[-1] in asks else None
+    if own is not None and own["answer"] == "no":
+        return pre_tool(f"A person answered No to: {short}.{quoted_words(own)} Do not run it. Carry on with other work, or say what else you need.")
+    for a in answers:  # an `always` is the team's: that class and pattern pass for any helper and any command
+        if a.get("answer") == "always" and current_answer(answers, a["ask"]) is a:
+            known = asks.get(a["ask"]) or {}
+            if (a.get("action") or known.get("action"), a.get("match") or known.get("match")) == (action, name):
+                return None
+    if chain and chain[-1] in asks:
+        if own is None:
+            return pre_tool(f"Still waiting for a person to answer the ask about: {short}. Carry on with other work.")
+        if own["answer"] == "always":
+            return None
+        used = ag.setdefault("used", [])  # once
+        if answer_key(own) not in used:
+            spent.append(answer_key(own))
+            return None
+    generation = len(chain)  # a try that could not be written is not in the chain, so its id is tried again
+    ask_id = ask_item_id(run.copy_name, run.agent_id, action, name, what, generation)
+    ok, reason = write_ask(run, ask_id, action, name, what)
+    if ok:
+        if ask_id not in chain:
+            chain.append(ask_id)
+        asks[ask_id] = {"action": action, "match": name, "what": what, "noted": run.gate.down}
+        return pre_tool(f"This would {phrase}: {short}. The team's rights keep that for a person, so an ask was added to the "
+                        "team's queue (Allow once, Always for this team, or No). Carry on with other work; you will hear the "
+                        "answer at your next step. Do not run it again until then.")
+    told = ag.setdefault("no_ask_told", [])
+    if key in told:
+        return pre_tool(f"This would {phrase}: {short}. The team's rights keep that for a person. Do not run it. Carry on with other work.")
+    told.append(key)
+    return pre_tool(f"This would {phrase}: {short}. The team's rights keep that for a person, but no ask could be added to the "
+                    f"queue ({reason}). Do not run it. Carry on with other work.")
+
+
+def check_rights(run: Run, subject) -> dict | None:
+    """The before-a-tool-call check of the action classes, in every mode. Every match is gathered in the spec's
+    order; an `ai` class goes on, an answer that lets a match pass goes on to the next, and the first match that
+    still needs a person refuses the call (an Ask is written). Only when the whole call goes ahead are the
+    `ai` classes' Decided lines logged and the `once` answers it used marked used. A copy that cannot take an Ask
+    is not checked at all."""
+    if subject[0] == "bash" and not subject[1]:
+        return None
+    if not asks_here(run):
+        return None
+    rights, answers = fetch_rights(run)
+    if rights is None:
+        return None
+    found = find_matches(run, rights, subject)
+    if not found:
+        return None
+    what = subject_what(run, subject)
+    ag = run.st.agent(run.key)
+    spent, went_ahead = [], []
+    for action, who, name in found:
+        if who == "ai":
+            went_ahead.append(action)
+            continue
+        denial = ask_outcome(run, ag, answers, action, name, what, spent)
+        if denial is not None:
+            return denial
+    ag.setdefault("used", []).extend(spent)
+    for action in went_ahead:
+        decided_line(run, action, what)
+    return None
+
+
+def decided_line(run: Run, action: str, what: str) -> None:
+    """The team's rights let the AI decide this action: the call goes through and one Decided line says so, under
+    the Agent that ran the call (an inner helper's own)."""
+    try:
+        with contextlib.suppress(Abandon):
+            run.register()
+        decide(run.copy, f"went ahead with a {action} action: {what}"[:120], f"the team's rights let the AI decide {action}"[:120],
+               "asking a person", False, run.folder, run.session, run.inner)
+    except (HooksError, Abandon):
+        pass
+
+
+def rights_news(run: Run, look: bool) -> list[str]:
+    """What the helper is told at a moment that speaks to it, in every mode: the answers to its asks it has not
+    heard, and (at a session start or a prompt) that the team's rights changed since it last looked. Nothing in a
+    copy that cannot take an Ask."""
+    if not asks_here(run):
+        return []
+    lines = answer_lines(run)
+    if look:
+        rights, _ = fetch_rights(run)
+        if rights:
+            ag = run.st.agent(run.key)
+            now_who = {f"{kind}:{k}": e["who"] for kind, field in (("line", "lines"), ("class", "classes"))
+                       for k, e in table(rights.get(field)).items() if e.get("who")}
+            before = ag.get("rights_who")
+            ag["rights_who"] = now_who
+            if isinstance(before, dict):
+                changed = [f"{k.split(':', 1)[1]}: {before[k]} to {now_who[k]}" for k in now_who if k in before and before[k] != now_who[k]]
+                if changed:
+                    lines.append("The team's rights changed: " + "; ".join(changed))
+    return lines
+
+
+def answer_lines(run: Run) -> list[str]:
+    """One line for each answer to this helper's asks that it has not been told, once."""
+    ag = run.st.agent(run.key)
+    asks = ag.get("asks")
+    if not asks:
+        return []
+    _, answers = fetch_rights(run)
+    told = ag.setdefault("told_answers", [])
+    lines = []
+    for ask_id, info in asks.items():
+        a = current_answer(answers, ask_id)
+        if a is None or answer_key(a) in told:
+            continue
+        told.append(answer_key(a))
+        what = f"({plain(info.get('what'), ASK_WHAT_MAX)})"
+        if a["answer"] == "once":
+            lines.append(f"A person answered your ask {what}: allow once. Run it again and it will pass, once.")
+        elif a["answer"] == "always":
+            lines.append(f"A person answered your ask {what}: always for this team. This kind of action "
+                         f"({info.get('action')}, {info.get('match')}) now passes for every helper.")
+        else:
+            lines.append(f"A person answered your ask {what}: no.{quoted_words(a)} Do not run it.")
+    return lines
+
+
 def handle(run: Run) -> dict | None:
     """The hook's JSON answer, or None to say nothing."""
     ev = run.event
+    if ev in CONFIRMING and not run.inner:  # a wake the waiter printed is confirmed by the session's next moment
+        with contextlib.suppress(Abandon):
+            run.confirm_woken()
     if ev == "PreToolUse":
         if run.codex:
             run.note_shell_start()
-        does = helper_command(run)  # Codex: a claim or say-back is done here, in every mode
-        if run.mode != "stop" and not does:
+        does = helper_command(run)  # Codex: a claim, say-back or decide is done here, in every mode
+        subject = None if does else rights_subject(run)  # the action classes apply in every mode
+        if run.mode != "stop" and not does and subject is None:
             return None
         reason = None
         if run.mode == "stop":
             reason = codex_guard_reason(run) if run.codex else guard_reason(run)
             if reason is None:
                 e = run.stopped()
-                reason = deny_reason(e, SHARED_SHOWN if run.codex else None) if e else None
+                reason = deny_reason(e, SHARED_SHOWN if run.codex else None, run.copy) if e else None
                 from . import questionhooks
                 reason, carried = questionhooks.refusal(run, reason, e)  # an option set aside stops the helper too
                 if carried:
@@ -1175,13 +2837,26 @@ def handle(run: Run) -> dict | None:
                         run.record_heard(carried)
         if reason is None:
             if not does:
+                if subject is None:
+                    return None
+                with contextlib.suppress(Abandon):
+                    return check_rights(run, subject)
                 return None
             with contextlib.suppress(Abandon):
                 return perform_helper_command(run)
             return None
         return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                                        "permissionDecisionReason": reason}}
-    if ev not in ("SessionStart", "UserPromptSubmit", "PostToolUse") and not (ev == "Stop" and run.codex):
+    if ev == "SessionEnd":  # nothing but the end record, and never any output; in every mode and whatever the switches say
+        with contextlib.suppress(Abandon):
+            run.end_session()
+        return None
+    if ev == "Stop" and not run.codex:  # Claude Code: only the ask of `sayback_ask`; nothing else is done at a turn's end
+        with contextlib.suppress(Abandon):
+            reason = run.ask_text()
+            return {"decision": "block", "reason": reason} if reason else None
+        return None
+    if ev not in ("SessionStart", "UserPromptSubmit", "PostToolUse", "Stop"):
         return None
     with contextlib.suppress(Abandon):
         run.register()
@@ -1192,8 +2867,20 @@ def handle(run: Run) -> dict | None:
             run.record_files()
             from . import alreadybuilt  # files made and libraries added (the `built` switch)
             alreadybuilt.record(run)
-    text = run.hear(intro=(ev == "SessionStart"))
-    if ev == "Stop":  # Codex: what is not heard yet goes back to the helper as the reason to go on
+    woken = run.codex and ev == "UserPromptSubmit" and not run.inner and run.data.get("prompt") == WAKE_PROMPT
+    text = run.hear(intro=(ev == "SessionStart"), built=not woken)
+    with contextlib.suppress(Abandon):
+        news = rights_news(run, ev in ("SessionStart", "UserPromptSubmit"))
+        if news:
+            text = "\n\n".join(filter(None, [text, *news]))
+    with contextlib.suppress(Abandon):
+        run.register_session(run.st.agent(run.key))
+    if woken:
+        text = run.wake_ending(text)
+    if ev == "Stop":  # Codex: what is not heard yet goes back to the helper as the reason to go on, else the ask
+        if not text:
+            with contextlib.suppress(Abandon):
+                text = run.ask_text()
         return {"decision": "block", "reason": text} if text else None
     if ev == "SessionStart" and not run.codex:
         env_file = os.environ.get("CLAUDE_ENV_FILE")
@@ -1203,6 +2890,40 @@ def handle(run: Run) -> dict | None:
     if not text:
         return None
     return {"hookSpecificOutput": {"hookEventName": ev, "additionalContext": text}}
+
+
+def mark_moment(run: Run, st: State, out: dict | None, before: bool) -> None:
+    """What the waiter reads of the session (Claude Code only; kept in the session's state, where the hook is
+    already running, so no process is added): busy from a prompt or a tool call until its `Stop`, the end of its
+    session start (`start_done`) and the end of the session (`ended_at`). With the `wake` switch off only a Codex
+    session's `mode` is written (in the save the run makes anyway), so a wake turned on later skips a `record` session."""
+    if not switches.is_on(SWITCH_WAKE, run.copy):
+        if run.codex and not run.inner:
+            st.data["mode"] = run.mode
+        return
+    if before:
+        st.data["wake_hooks"] = WAKE_HOOKS  # which hooks made this state: the wake reads marks only from hooks that write them
+    ev, now = run.event, time.time()
+    if run.codex:  # what `up`'s wake reads: the mode and the last moment (a turn that goes on after its `Stop` is mid-turn)
+        if run.inner:
+            return
+        st.data["mode"] = run.mode
+        if before:
+            st.data["moment"] = {"event": ev, "at": now}
+        elif ev == "Stop" and out:
+            st.data["moment"] = {"event": "StopContinues", "at": now}
+        return
+    if before and ev in BUSY_EVENTS:
+        st.data["busy"] = now
+    elif before and ev == "SessionEnd" and not run.inner:
+        st.data["ended_at"] = now
+    elif not before and ev == "Stop" and not run.inner:
+        if out:
+            st.data["busy"] = now  # the turn goes on (the ask came back as its reason): not idle yet
+        else:
+            st.data.pop("busy", None)
+    elif not before and ev == "SessionStart" and not run.inner:
+        st.data["start_done"] = now
 
 
 def run_hook(copy_dir, mode: str, person: str, stdin_text: str, program: str = TOOL) -> dict | None:
@@ -1216,12 +2937,216 @@ def run_hook(copy_dir, mode: str, person: str, stdin_text: str, program: str = T
             st.data.setdefault("person", person)
             st.data["copy"] = str(copy_dir)
             st.data["session_id"] = run.session
-            return handle(run)
+            mark_moment(run, st, None, True)
+            out = handle(run)
+            mark_moment(run, st, out, False)
+            return out
     except Abandon:
         return None
     except Exception as e:  # a failing hook never stops the work
         print(f"hooks: {type(e).__name__}: {str(e)[:200]}", file=sys.stderr)
         return None
+
+
+# ---- the waiting hook (`wake`) -------------------------------------------------------------
+
+class Replaced(Exception):
+    """Another waiter took this session's place: this one ends."""
+
+
+def pid_alive(pid) -> bool:
+    try:
+        os.kill(int(pid), 0)
+    except ProcessLookupError:
+        return False
+    except (OSError, ValueError, TypeError):
+        return True  # not ours to signal, or odd: treat as alive rather than start a second waiter
+    return True
+
+
+def command_of(pid) -> str | None:
+    """The command line of a process, or None when it cannot be read."""
+    try:
+        done = subprocess.run(["ps", "-o", "command=", "-p", str(int(pid))], capture_output=True, text=True, timeout=2)
+    except (OSError, subprocess.SubprocessError, ValueError, TypeError):
+        return None
+    return done.stdout.strip() if done.returncode in (0, 1) else None
+
+
+def holds_place(held, ppid: int) -> bool:
+    """Whether the place a waiter keeps is really kept: its process runs, that process is still a waiting hook (a
+    process number can be given to another command), it was started by the same program as the one asking, and its
+    own time has not passed. Anything else counts as free."""
+    if not isinstance(held, dict) or held.get("pid") == os.getpid():
+        return False
+    try:
+        if float(held.get("until") or 0) <= time.time():
+            return False
+    except (TypeError, ValueError):
+        return False
+    if not pid_alive(held.get("pid")):
+        return False
+    cmd = command_of(held.get("pid"))
+    if cmd is not None and (not cmd or WAIT_MARK not in cmd):
+        return False
+    return held.get("ppid") in (None, ppid)
+
+
+def take_waiter(run: Run, timeout: float, ppid: int) -> bool:
+    """One waiter per session: a place in the session's state, kept by the process number, its parent and the time
+    it ends. Taken when nobody keeps it (`holds_place`)."""
+    with State(run.folder, run.session, run.state_dir) as st:
+        if holds_place(st.data.get("waiter"), ppid):
+            return False
+        st.data["waiter"] = {"pid": os.getpid(), "ppid": ppid, "until": time.time() + timeout}
+        return True
+
+
+def drop_waiter(run: Run) -> None:
+    with contextlib.suppress(Exception), State(run.folder, run.session, run.state_dir) as st:
+        held = st.data.get("waiter")
+        if isinstance(held, dict) and held.get("pid") == os.getpid():
+            del st.data["waiter"]
+
+
+LOOK, SKIP, END = "look", "skip", "end"
+
+
+def mode_in_force(run: Run) -> str | None:
+    """The mode the hooks are set up with now, as the waiter re-reads it at each look: from the kit file the shared
+    launcher names (`KIT_ENV`), else from this folder's own waiting entry for this copy. None when it cannot be read."""
+    kit = os.environ.get(KIT_ENV)
+    try:
+        if kit:
+            found = re.search(r"^RELATE_MODE='([^']*)'$", Path(kit).read_text(encoding="utf-8"), re.M)
+            return found.group(1) if found else None
+        data, _ = read_settings(run.folder / SETTINGS)
+        for groups in data.get("hooks", {}).values():
+            for g in groups if isinstance(groups, list) else []:
+                for h in g.get("hooks", []) if isinstance(g, dict) else []:
+                    if is_wait(h) and f"--copy {shlex.quote(str(run.copy))} " in h["command"]:
+                        return parse_entry(h).get("mode")
+    except (OSError, ValueError, HooksError, AttributeError, TypeError):
+        pass
+    return None
+
+
+def waiter_verdict(run: Run, began: float, ppid: int) -> str:
+    """Whether the waiter looks now, waits, or ends, read from the session's state (and the switch) at each turn:
+    it ends when its session has ended since it began, its parent process is gone or changed, the `wake` switch
+    is off, or the hooks it was started by are gone or set up with another mode; it waits while the session is busy, and, armed at the session's start, while the session start hook has
+    not told (until that hook marks itself done, or `WAKE_START_GRACE` has passed)."""
+    with State(run.folder, run.session, run.state_dir) as st:
+        held = st.data.get("waiter")
+        if not isinstance(held, dict) or held.get("pid") != os.getpid():
+            raise Replaced
+        ended = st.data.get("ended_at")
+        if (isinstance(ended, (int, float)) and ended >= began) or os.getppid() != ppid or not switches.is_on(SWITCH_WAKE, run.copy):
+            return END
+        now_mode = mode_in_force(run)
+        if now_mode != run.mode:
+            return END  # the hooks were taken out (the kit file or this folder's entry is gone) or the mode was changed since this waiter began: its own is no longer in force
+        now = time.time()
+        busy = st.data.get("busy")
+        if isinstance(busy, (int, float)) and now - busy < BUSY_STALE:
+            return SKIP
+        if run.event == "SessionStart":
+            done = st.data.get("start_done")
+            if not (isinstance(done, (int, float)) and done >= began - 5) and now - began < WAKE_START_GRACE:
+                return SKIP
+        return LOOK
+
+
+def wake_look(run: Run) -> tuple[str | None, bool]:
+    """One look for the waiter, under the session's state lock: what the session has not heard, as facts, and whether
+    the look got the gatekeeper's answer (one that got none has seen nothing)."""
+    with State(run.folder, run.session, run.state_dir) as st:
+        held = st.data.get("waiter")
+        if not isinstance(held, dict) or held.get("pid") != os.getpid():
+            raise Replaced
+        run.st = st
+        run.answered = False
+        with contextlib.suppress(Abandon):
+            run.register()
+        with contextlib.suppress(Abandon):
+            return run.wake(), run.answered
+    return None, False
+
+
+def wait_for(copy_dir, mode: str, person: str, data: dict, timeout: float | None = None,
+             poll: float | None = None) -> str | None:
+    """The waiting hook (docs/hooks.md, "Waking an idle session"): with the `wake` switch on, ask the running
+    gatekeeper every `WAKE_POLL` seconds whether this session has a record it has not heard, and return what the
+    other moments would have told it (and the line `WAKE_READ` or `WAKE_QUIET`). Nothing is recorded as heard here: the
+    session's next hook (not `SessionStart`) confirms the wake and writes `Heard` (`Run.confirm_woken`).
+    It looks only while the session is idle (`waiter_verdict`). None after `timeout` (the limit minus a margin), at
+    once when the switch is off, the mode is `record`, or the session is an inner helper, a headless one or not
+    this moment's, when another waiter holds the session's place, and when the session ends, its parent process is
+    gone, the switch goes off or the mode in force is no longer this waiter's."""
+    timeout = WAKE_TIMEOUT if timeout is None else timeout
+    poll = WAKE_POLL if poll is None else poll
+    if not switches.is_on(SWITCH_WAKE, copy_dir) or mode == "record" or not isinstance(data, dict):
+        return None
+    if (data.get("hook_event_name") not in WAKE_EVENTS or not data.get("session_id") or data.get("agent_id")
+            or os.environ.get("CLAUDE_CODE_SESSION_ATTENDED") == "0"):
+        return None
+    run = Run(copy_dir, mode, person, data)
+    margin = WAKE_MARGIN if timeout > 10 * WAKE_MARGIN else 0
+    began, ppid = time.time(), os.getppid()
+    deadline = time.monotonic() + timeout - margin
+    if not take_waiter(run, timeout, ppid):
+        return None
+    seen = None
+    try:
+        while True:
+            verdict = waiter_verdict(run, began, ppid)
+            if verdict == END:
+                return None
+            if verdict == LOOK:
+                run.gate = Gate(run.copy)  # a gatekeeper that was down at one look may be up at the next
+                try:
+                    with contextlib.redirect_stderr(io.StringIO()):  # notes of an older `up` are not the helper's to read
+                        answer = run.gate.call({"op": "status"})
+                        change = (answer.get("status") or {}).get("last_change") if answer and answer.get("ok") else None
+                        if answer is not None and (change is None or change != seen):
+                            text, answered = wake_look(run)
+                            if text:
+                                return text
+                            if answered:  # a look that got no answer has seen nothing: the same change is looked at again
+                                seen = change
+                except Abandon:
+                    pass
+            left = deadline - time.monotonic()
+            if left <= 0:
+                return None
+            time.sleep(min(poll, left))
+    except Replaced:
+        return None
+    finally:
+        drop_waiter(run)
+
+
+def wait_main(args) -> int:
+    """`python -m gatekeeper.hooks wait`: exit code 2 with the facts on stderr wakes Claude (`asyncRewake`); any
+    other end says nothing and exits 0. Only the waiter's own decision ever exits 2: a failing waiter never wakes
+    the session and never stops the work."""
+    try:
+        stdin_text = sys.stdin.read()
+        try:
+            data = json.loads(stdin_text)
+        except ValueError:
+            return 0
+        if args.via_shared:
+            event = data.get("hook_event_name") if isinstance(data, dict) else None
+            if local_entries_work(args.via_shared, args.program, event if isinstance(event, str) else None, wait=True):
+                return 0
+        text = wait_for(args.copy, args.mode, args.person, data)
+        if text:
+            print(text, file=sys.stderr, flush=True)
+            return 2
+    except BaseException:  # a hook never fails the work, whatever happens
+        pass
+    return 0
 
 
 # ---- taking a task -------------------------------------------------------------------------
@@ -1337,16 +3262,70 @@ HEARD_QUERY = ("MATCH (a:Agent {id: $a})-[:HEARD]->(h:Heard {id: $h})-[:OF]->(v:
                "RETURN h.id AS id")
 
 
-def say_back(copy_dir, version: str, line: str, folder=None, session: str | None = None,
-             clash: bool = False, options=None, st=None) -> list[str]:
+def said_path(base, session: str) -> Path:
+    """The file of the versions this session has recorded a line for, next to its state file (no lock: lines are
+    only appended, and `sayback_ask` only reads it)."""
+    state_dir = CODEX_STATE_DIR if program_of(base, session) == CODEX_TOOL else STATE_DIR
+    return Path(base) / state_dir / f"{sha16(session)}.said"
+
+
+def mark_said(base, session: str, version: str) -> None:
+    with contextlib.suppress(OSError):
+        said_path(base, session).parent.mkdir(parents=True, exist_ok=True)
+        with open(said_path(base, session), "a", encoding="utf-8") as f:
+            f.write(version.replace("\n", " ") + "\n")
+
+
+def said_versions(base, session: str) -> set[str]:
+    try:
+        return set(said_path(base, session).read_text(encoding="utf-8").splitlines())
+    except OSError:
+        return set()
+
+
+def submit_say_back(gate, agent: str, sid: str, target: str, text: str, down: str, on_taken=None) -> tuple[bool, list[str]]:
+    """The three steps of a say-back line, for a version or an overturn (`target`): the SaidBack item, the SAID link from
+    the Agent and the OF link to the target. Returns whether the item was there already and which links this run made;
+    raises HooksError when a step is not taken. `on_taken` is called when the item was there already, before the links."""
+    steps = (lambda: gate.submit({"action": "add_item", "kind": "SaidBack", "item_id": sid,
+                                  "fields": {"line": text}}, note=False),
+             lambda: gate.submit({"action": "add_link", "link": "SAID", "from_id": agent, "to_id": sid}, note=False),
+             lambda: gate.submit({"action": "add_link", "link": "OF", "from_id": sid, "to_id": target}, note=False))
+    item_there, made = False, []  # the item was there already; the links this run made
+    for n, step in enumerate(steps):
+        outcome = step()
+        if outcome is None:
+            raise HooksError(down if n == 0 else
+                             "the gatekeeper stopped answering part way, so the line may be only partly recorded; nothing was noted. "
+                             "Run the command again to finish it")
+        if outcome.get("outcome") == "accepted":
+            if n:
+                made.append(("SAID", "OF")[n - 1])
+        elif n == 0 and "taken" in str(outcome.get("reason")):
+            item_there = True  # an earlier run made the item; the links are made below if missing
+            if on_taken is not None:
+                on_taken()
+        elif not (n and settled(outcome)):  # a link that is already there counts as done
+            raise HooksError(f"the gatekeeper did not take the line: {outcome.get('headline')}: {outcome.get('reason')}")
+    return item_there, made
+
+
+def say_back(copy_dir, version: str | None, line: str, folder=None, session: str | None = None,
+             overturn: str | None = None, clash: bool = False, options=None, st=None) -> list[str]:
     """Record this session's Agent's own line about a version it has heard: a SaidBack item, the
-    SAID link from the Agent and the OF link to the version. Returns the plain lines to print;
+    SAID link from the Agent and the OF link to the version. With `overturn` (and no version) the line is about
+    a person's overturn of one of this Agent's own lines: the same item and SAID link, and the OF link to the
+    Overturn (no `Heard` record: an overturn has none). Returns the plain lines to print;
     raises HooksError when nothing was recorded. Nothing is noted when the gatekeeper is down. With `clash`
     the raise follows (`questionhooks.record_raise`); `st` is the session's open state when the caller holds it."""
+    if overturn is not None:
+        if clash or options:
+            raise HooksError("--clash and --option go with a line about a version, so no line was recorded")
+        return say_back_overturn(copy_dir, overturn, line, folder, session)
     text = said_line(line)
     if not text:
         raise HooksError("the line is empty, so no line was recorded")
-    ways = _raise_ways(clash, options)
+    ways = _raise_ways(clash, options, copy_dir)
     if len(text) > SAID_MAX:
         raise HooksError(f"the line is {len(text)} characters, longer than the {SAID_MAX} allowed, so no line was recorded")
     base, session = find_session(folder, session, "the line", strict=True)
@@ -1372,26 +3351,9 @@ def say_back(copy_dir, version: str, line: str, folder=None, session: str | None
         if not heard:
             raise HooksError(f"This helper has not heard {version}, so no line was recorded for it.")
         work = _raise_ready(clash, copy, base, session, st)
-        steps = (lambda: gate.submit({"action": "add_item", "kind": "SaidBack", "item_id": sid,
-                                      "fields": {"line": text}}, note=False),
-                 lambda: gate.submit({"action": "add_link", "link": "SAID", "from_id": agent, "to_id": sid}, note=False),
-                 lambda: gate.submit({"action": "add_link", "link": "OF", "from_id": sid, "to_id": version}, note=False))
-        item_there, made = False, []  # the item was there already; the links this run made
-        for n, step in enumerate(steps):
-            outcome = step()
-            if outcome is None:
-                raise HooksError(down if n == 0 else
-                                 "the gatekeeper stopped answering part way, so the line may be only partly recorded; nothing was noted. "
-                                 "Run the command again to finish it")
-            if outcome.get("outcome") == "accepted":
-                if n:
-                    made.append(("SAID", "OF")[n - 1])
-            elif n == 0 and "taken" in str(outcome.get("reason")):
-                item_there = True  # an earlier run made the item; the links are made below if missing
-                if clash:
-                    _same_line(copy, sid, text, version)
-            elif not (n and settled(outcome)):  # a link that is already there counts as done
-                raise HooksError(f"the gatekeeper did not take the line: {outcome.get('headline')}: {outcome.get('reason')}")
+        item_there, made = submit_say_back(gate, agent, sid, version, text, down,
+                                           (lambda: _same_line(copy, sid, text, version)) if clash else None)
+        mark_said(base, session, version)  # the line is in the graph now: `sayback_ask` need not ask for it
         if item_there and not made and not clash:
             raise HooksError(f"A line for {version} is already recorded for this helper; it stays as it was.")
         if clash:
@@ -1408,6 +3370,133 @@ def say_back(copy_dir, version: str, line: str, folder=None, session: str | None
     return [f'Recorded for {version}: "{text}" (3 of 3 steps accepted)']
 
 
+def say_back_overturn(copy_dir, overturn: str, line: str, folder=None, session: str | None = None) -> list[str]:
+    """`say_back` for an overturn: the helper's one line about what a person wrote instead of one of its own lines."""
+    text = said_line(line)
+    if not text:
+        raise HooksError("the line is empty, so no line was recorded")
+    if len(text) > SAID_MAX:
+        raise HooksError(f"the line is {len(text)} characters, longer than the {SAID_MAX} allowed, so no line was recorded")
+    base, session = find_session(folder, session, "the line", strict=True)
+    copy = Path(copy_dir)
+    name = client.copy_name(copy)
+    if name is None:
+        raise HooksError(f"{copy} is not a copy folder")
+    agent = agent_item_id(name, session)
+    sid = said_item_id(name, agent, overturn)
+    gate = Gate(copy)
+    down = "The gatekeeper is not running, so the line was not recorded."
+    try:
+        answer = gate.call({"op": "unheard", "agent": agent})
+        if gate.down:
+            raise HooksError(down)
+        if answer is None or not answer.get("ok"):
+            raise HooksError(f"the gatekeeper could not look for the overturns of this helper's lines: "
+                             f"{(answer or {}).get('error')}")
+        if not answer.get("say_back_overturn"):
+            raise HooksError("This copy cannot record a line about an overturn yet (its kinds or this laptop's helper slip "
+                             "lack the pair), so no line was recorded.")
+        if overturn not in {o.get("id") for o in (answer.get("view") or {}).get("overturns") or []}:
+            raise HooksError(f"{overturn} is not an overturn of a line this helper wrote, so no line was recorded for it.")
+        item_there, made = submit_say_back(gate, agent, sid, overturn, text, down)
+        if item_there and not made:
+            raise HooksError(f"A line for {overturn} is already recorded for this helper; it stays as it was.")
+        if item_there:
+            return [f"Finished the line for {overturn} that was only partly recorded: the {' and '.join(made)} link "
+                    "was missing and is made now; the line already there stays as it was"]
+    except Abandon:
+        raise HooksError("the gatekeeper was asked but did not answer in time; the line may or may not be "
+                         "recorded, and nothing was noted. Check again before asking twice") from None
+    return [f'Recorded for {overturn}: "{text}" (3 of 3 steps accepted)']
+
+
+# ---- logging a choice ----------------------------------------------------------------------
+
+def session_work(base, session: str) -> str | None:
+    """The id of the session's current Work (its latest claim), read from the session's state file;
+    None when it has taken no task."""
+    try:
+        data = json.loads((Path(base) / (CODEX_STATE_DIR if program_of(base, session) == CODEX_TOOL else STATE_DIR)
+                           / f"{sha16(session)}.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    work = data.get("work") if isinstance(data, dict) else None
+    return work["id"] if isinstance(work, dict) and isinstance(work.get("id"), str) and work["id"] else None
+
+
+def decide(copy_dir, chose: str, why: str, over: str = "", left_out: bool = False, folder=None,
+           session: str | None = None, inner: str = "") -> list[str]:
+    """Record this session's Agent's own account of one choice: a Decided item, the DECIDED link from the
+    Agent and, when the session has a task, the ABOUT link to its Work. Returns the plain lines to print;
+    raises HooksError when nothing was recorded. Nothing is noted when the gatekeeper is down."""
+    from . import decided
+    try:
+        chose, why, over = decided.clean_texts(chose, why, over)
+    except decided.DecidedError as e:
+        raise HooksError(str(e)) from None
+    base, session = find_session(folder, session, "the choice", strict=True)
+    copy = Path(copy_dir)
+    name = client.copy_name(copy)
+    if name is None:
+        raise HooksError(f"{copy} is not a copy folder")
+    agent = agent_item_id(name, session, inner)
+    kind = decided.LEFT_OUT if left_out else decided.CHOICE
+    did = decided_item_id(name, agent, kind, chose, why, over)
+    work = session_work(base, session)
+    gate = Gate(copy)
+    down = "The gatekeeper is not running, so the choice was not recorded."
+    try:
+        answer = gate.call({"op": "may_decide", "agent": agent})
+        if gate.down:
+            raise HooksError(down)
+        if answer is not None and not answer.get("ok") and UNKNOWN_OP in str(answer.get("error")):
+            restart_note()
+            allowed = decide_allowed(copy)
+        elif answer is None or not answer.get("ok"):
+            raise HooksError(f"the gatekeeper could not say whether a choice may be recorded: {(answer or {}).get('error')}")
+        else:
+            allowed = bool(answer.get("decided"))
+            if allowed and answer.get("agent_exists") is False:
+                raise HooksError(f"This helper is not in the team's record yet (no hook has run for session "
+                                 f"{plain(session, 60)} here), so no choice was recorded.")
+        if not allowed:
+            raise HooksError("This copy cannot record a choice yet (its kinds or this laptop's helper slip lack the "
+                             "Decided lines), so no choice was recorded.")
+        steps = [lambda: gate.submit({"action": "add_item", "kind": "Decided", "item_id": did,
+                                      "fields": {"chose": chose, "why": why, "over": over, "type": kind}}, note=False),
+                 lambda: gate.submit({"action": "add_link", "link": "DECIDED", "from_id": agent, "to_id": did}, note=False)]
+        names = ["DECIDED"]
+        if work:
+            steps.append(lambda: gate.submit({"action": "add_link", "link": "ABOUT", "from_id": did, "to_id": work}, note=False))
+            names.append("ABOUT")
+        item_there, made = False, []  # the item was there already; the links this run made
+        for n, step in enumerate(steps):
+            outcome = step()
+            if outcome is None:
+                raise HooksError(down if n == 0 else
+                                 "the gatekeeper stopped answering part way, so the choice may be only partly recorded; nothing was noted. "
+                                 "Run the command again to finish it")
+            if outcome.get("outcome") == "accepted":
+                if n:
+                    made.append(names[n - 1])
+            elif n == 0 and "taken" in str(outcome.get("reason")):
+                item_there = True  # an earlier run made the item; the links are made below if missing
+            elif not (n and settled(outcome)):  # a link that is already there counts as done
+                raise HooksError(f"the gatekeeper did not take the choice: {outcome.get('headline')}: {outcome.get('reason')}")
+        if item_there and not made:
+            return ["This choice is already recorded for this helper; it stays as it was (nothing new was recorded)."]
+        if item_there and made == ["ABOUT"]:  # the same line again under a later task: the normal case
+            return ["This choice is already recorded for this helper; it is now also linked to its current task."]
+        if item_there:
+            return [f"Finished the choice that was only partly recorded: the {' and '.join(made)} link was missing "
+                    "and is made now; the choice already there stays as it was"]
+    except Abandon:
+        raise HooksError("the gatekeeper was asked but did not answer in time; the choice may or may not be "
+                         "recorded, and nothing was noted. Check again before asking twice") from None
+    said = f'"{chose}" because "{why}"' + (f', over "{over}"' if over else "")
+    return [f"Recorded {'what was left out' if left_out else 'the choice'}: {said} ({len(steps)} of {len(steps)} steps accepted)"]
+
+
 def _same_line(copy, said_id: str, text: str, version: str) -> None:
     """With `clash` and a line already recorded: refuse, before anything more is recorded, a line that differs."""
     from . import questionhooks
@@ -1417,11 +3506,11 @@ def _same_line(copy, said_id: str, text: str, version: str) -> None:
         raise HooksError(str(e)) from None
 
 
-def _raise_ways(clash: bool, options) -> list[str]:
+def _raise_ways(clash: bool, options, copy_dir) -> list[str]:
     """The cleaned ways of a raise (`questionhooks.clean_options`), checked before anything is recorded."""
     from . import questionhooks
     try:
-        return questionhooks.clean_options(clash, options)
+        return questionhooks.clean_options(clash, options, copy_dir)
     except questionhooks.RaiseError as e:
         raise HooksError(str(e)) from None
 
@@ -1506,13 +3595,27 @@ def write_settings(path: Path, data: dict, text: str | None = None) -> None:
     os.replace(tmp, path)
 
 
-def is_ours(handler) -> bool:
+def is_run(handler) -> bool:
     return isinstance(handler, dict) and RUN_MARK in str(handler.get("command", ""))
 
 
-def strip_ours(hooks: dict, copy_dir: str | None = None) -> int:
+def is_wait(handler) -> bool:
+    return isinstance(handler, dict) and WAIT_MARK in str(handler.get("command", ""))
+
+
+def is_ours(handler) -> bool:
+    return is_run(handler) or is_wait(handler)
+
+
+def is_shared_ours(handler) -> bool:
+    return isinstance(handler, dict) and SHARED_MARK in str(handler.get("command", ""))
+
+
+def strip_ours(hooks: dict, copy_dir: str | None = None, ours=None) -> int:
     """Remove this program's handlers from a `hooks` object, leaving every other handler, group
-    and event as it was. Returns how many handlers went."""
+    and event as it was. Returns how many handlers went. `ours` says which handlers are ours
+    (`is_ours`, the local entries, unless the shared ones are meant: `is_shared_ours`)."""
+    ours = ours or is_ours
     removed = 0
     for event in list(hooks):
         groups = hooks[event]
@@ -1523,7 +3626,7 @@ def strip_ours(hooks: dict, copy_dir: str | None = None) -> int:
             handlers = group.get("hooks") if isinstance(group, dict) else None
             if not isinstance(handlers, list):
                 continue
-            keep = [h for h in handlers if not (is_ours(h) and (copy_dir is None or f"--copy {shlex.quote(copy_dir)} " in h["command"]))]
+            keep = [h for h in handlers if not (ours(h) and (copy_dir is None or f"--copy {shlex.quote(copy_dir)} " in h["command"]))]
             if len(keep) != len(handlers):
                 removed += len(handlers) - len(keep)
                 changed = True
@@ -1546,16 +3649,24 @@ def install_one(folder: Path, copy_dir, person: str, mode: str) -> str:
     hooks = data.setdefault("hooks", {})
     strip_ours(hooks)
     command = hook_command(copy_dir, mode, person)
-    for event in EVENTS:
-        if event == "PreToolUse" and mode != "stop":
-            continue
-        group = {"matcher": "*", "hooks": [{"type": "command", "command": command, "timeout": HOOK_TIMEOUT}]}
-        if event in ("SessionStart", "UserPromptSubmit"):
+    wake = switches.is_on(SWITCH_WAKE, copy_dir)
+    for event in events_for(copy_dir):
+        # PreToolUse in every mode (the action classes); outside stop it is asked only for shell and `mcp__` tools
+        matcher = "Bash|mcp__.*" if event == "PreToolUse" and mode != "stop" else "*"
+        group = {"matcher": matcher, "hooks": [{"type": "command", "command": command, "timeout": event_timeout(event)}]}
+        if event in ("SessionStart", "UserPromptSubmit", "Stop", "SessionEnd"):
             group = {"hooks": group["hooks"]}
+        if wake and event in WAKE_EVENTS:  # in every mode; only with the `wake` switch on, so the switch off adds no launch at a turn's end
+            group["hooks"].append(wake_handler(wait_command(copy_dir, mode, person)))
         hooks.setdefault(event, []).append(group)
     write_settings(path, data, text)
     add_excludes(folder, EXCLUDES)
     return f"{folder}: hooks installed ({mode} mode)"
+
+
+def event_timeout(event: str) -> int:
+    """The limit installed for a moment: a session's end is cut short by both programs."""
+    return END_TIMEOUT if event == "SessionEnd" else HOOK_TIMEOUT
 
 
 def add_excludes(folder: Path, lines) -> None:
@@ -1592,9 +3703,9 @@ def install_codex_one(folder: Path, copy_dir, person: str, mode: str) -> list[st
     hooks = data.setdefault("hooks", {})
     strip_ours(hooks)
     command = hook_command(copy_dir, mode, person, CODEX_TOOL)
-    for event in CODEX_EVENTS:  # PreToolUse in every mode: it runs the helper's claim and say-back
+    for event in events_for(copy_dir, True):  # PreToolUse in every mode: it runs the helper's claim and say-back
         hooks.setdefault(event, []).append(
-            {"hooks": [{"type": "command", "command": command, "timeout": HOOK_TIMEOUT}]})
+            {"hooks": [{"type": "command", "command": command, "timeout": event_timeout(event)}]})
     write_settings(path, data, text)
     add_excludes(folder, CODEX_EXCLUDES)
     lines = [f"{folder}: Codex hooks installed ({mode} mode)"]
@@ -1642,7 +3753,7 @@ def status_in(folder: Path, settings: Path) -> dict:
     except HooksError:
         return {"folder": str(folder), "installed": False, "problem": "its settings file cannot be read"}
     found = [h for groups in data.get("hooks", {}).values() if isinstance(groups, list)
-             for g in groups if isinstance(g, dict) for h in g.get("hooks", []) if is_ours(h)]
+             for g in groups if isinstance(g, dict) for h in g.get("hooks", []) if is_run(h)]
     if not found:
         return {"folder": str(folder), "installed": False}
     return {"folder": str(folder), "installed": True, **parse_entry(found[0]), "entries": len(found)}
@@ -1656,6 +3767,367 @@ def status_of(folder: Path) -> dict:
     return row
 
 
+# ---- the shared hook files and the kit file (`install --shared`) ----------------------------
+
+def git_out(folder, *args) -> str | None:
+    try:
+        out = subprocess.run(["git", "-C", str(folder), *args], capture_output=True, text=True, check=True)
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    return out.stdout.strip() or None
+
+
+def common_dir(folder) -> Path | None:
+    """The clone's git common folder: shared by every working folder of the clone, made later ones
+    included, and never committed."""
+    out = git_out(folder, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    return Path(out).resolve() if out else None
+
+
+def kit_quote(value: str) -> str:
+    return "'" + value.replace("'", "'\\''") + "'"
+
+
+def kit_text(copy_dir, mode: str, person: str) -> str:
+    """This laptop's kit for this clone, as the lines the launcher reads: RELATE_NAME='value'."""
+    src = Path(__file__).resolve().parents[1]
+    program = ""
+    with contextlib.suppress(Exception):
+        from .pagedata import relate_program
+        program = str(relate_program())
+    values = {"RELATE_PY": sys.executable, "RELATE_SRC": str(src), "RELATE_PROGRAM": program,
+              "RELATE_COPY": str(copy_dir), "RELATE_MODE": mode, "RELATE_PERSON": person}
+    for name, value in values.items():
+        if re.search(r"[\x00-\x1f\x7f]", value):
+            raise HooksError(f"{name} holds a control character or a line break; the kit file cannot hold it")
+    return ("# This laptop's Relate kit for this clone, written by `python -m gatekeeper.hooks install --shared`.\n"
+            "# It stays inside the git folder and is never committed; .relate-hook reads it.\n"
+            + "".join(f"{name}={kit_quote(value)}\n" for name, value in values.items()))
+
+
+def read_kit(folder) -> dict | None:
+    """The values in this clone's kit file, or None when it has none (or it cannot be read)."""
+    common = common_dir(folder)
+    if common is None or not (common / KIT_NAME).is_file():
+        return None
+    out = {}
+    try:
+        for line in (common / KIT_NAME).read_text(encoding="utf-8").splitlines():
+            if line.startswith("RELATE_") and "=" in line:
+                name, raw = line.split("=", 1)
+                out[name] = shlex.split(raw)[0] if raw != "''" else ""
+    except (OSError, ValueError, IndexError):
+        return {}
+    return out
+
+
+def shared_groups(codex: bool, copy_dir=None) -> list[tuple[str, dict]]:
+    """Our entries for the shared file: one command each, the same bytes on every laptop and in
+    every mode (Claude Code's PreToolUse is always there; the launcher starts Python for it only for a shell or `mcp__` tool outside `stop`)."""
+    out = []
+    wake = switches.is_on(SWITCH_WAKE, copy_dir)
+    for event in events_for(copy_dir, codex):
+        command = SHARED_CODEX_COMMAND if codex else (SHARED_CLAUDE_PRE_COMMAND if event == "PreToolUse" else SHARED_CLAUDE_COMMAND)
+        handler = {"type": "command", "command": command, "timeout": event_timeout(event)}
+        group = {"matcher": "*", "hooks": [dict(handler)]}
+        if codex or event in ("SessionStart", "UserPromptSubmit", "Stop", "SessionEnd"):
+            group = {"hooks": [dict(handler)]}
+        if wake and not codex and event in WAKE_EVENTS:
+            group["hooks"].append(wake_handler(SHARED_CLAUDE_WAIT_COMMAND))
+        out.append((event, group))
+    return out
+
+
+def merge_shared(path: Path, data: dict, text: str | None, codex: bool, copy_dir=None) -> bool:
+    """Our shared entries merged into the file as the local ones are (others kept, ours replaced,
+    its own indentation); a Codex file also loses our local entries, which are in the same file.
+    Writes only when the file's bytes change; True when it did."""
+    hooks = data.setdefault("hooks", {})
+    strip_ours(hooks, ours=is_shared_ours)
+    if codex:
+        strip_ours(hooks)
+    for event, group in shared_groups(codex, copy_dir):
+        hooks.setdefault(event, []).append(group)
+    indent, newline = detect_format(text)
+    if text is not None and json.dumps(data, indent=indent) + ("\n" if newline else "") == text:
+        return False
+    write_settings(path, data, text)
+    return True
+
+
+def remove_excludes(folder: Path, lines) -> None:
+    ex = exclude_file(folder)
+    if ex is not None and ex.exists():
+        have = ex.read_text(encoding="utf-8").splitlines()
+        keep = [line for line in have if line not in lines]
+        if keep != have:
+            ex.write_text("".join(line + "\n" for line in keep), encoding="utf-8")
+
+
+def remove_local_codex(folder: Path) -> str | None:
+    """Our local entries out of `FOLDER/.codex/hooks.json`; the file goes when nothing else is left in it
+    and git does not track it. None when it held none of ours (or cannot be read)."""
+    path = folder / CODEX_SETTINGS
+    if not path.exists():
+        return None
+    try:
+        data, text = read_settings(path)
+    except HooksError:
+        return None
+    hooks = data.get("hooks", {})
+    removed = strip_ours(hooks)
+    if not removed:
+        return None
+    marker = folder / CODEX_STATE_DIR / "install.json"
+    had = True
+    with contextlib.suppress(OSError, ValueError):
+        had = bool(json.loads(marker.read_text(encoding="utf-8"))["had_hooks_entry"])
+    if not hooks and not had:
+        del data["hooks"]
+    marker.unlink(missing_ok=True)
+    if data in ({}, {"hooks": {}}) and not tracked(folder, CODEX_SETTINGS):
+        path.unlink()  # nothing of anyone's is left in it, and an untracked copy would block a merge
+        return f"{folder}: removed {removed} local Codex entries and deleted {CODEX_SETTINGS} (nothing else was in it)"
+    write_settings(path, data, text)
+    return f"{folder}: removed {removed} local Codex entries"
+
+
+def ignored(folder: Path, rel: Path) -> bool:
+    try:
+        return subprocess.run(["git", "-C", str(folder), "check-ignore", "-q", str(rel)],
+                              capture_output=True).returncode == 0
+    except OSError:
+        return False
+
+
+def install_shared(folder, copy_dir, person: str, mode: str, codex: bool) -> list[str]:
+    """`install --shared`: the launcher and the shared settings files in FOLDER (the person commits
+    them), this clone's kit file in the git common folder, and our local entries out of every
+    existing working folder, so no moment runs twice."""
+    folder, copy_dir = Path(folder).resolve(), Path(copy_dir).resolve()
+    top = git_out(folder, "rev-parse", "--show-toplevel")
+    common = common_dir(folder)
+    if top is None or common is None:
+        raise HooksError(f"{folder} is not in a git repo; the shared hook files need one")
+    if Path(top).resolve() != folder:
+        raise HooksError(f"{folder} is not the top of a working folder (that is {top}); run it there")
+    kit = kit_text(copy_dir, mode, person)
+    claude_data, claude_text = read_settings(folder / SHARED_SETTINGS)  # refuse before changing anything
+    codex_data, codex_text = read_settings(folder / CODEX_SETTINGS) if codex else ({}, None)
+    out = []
+    launcher = folder / LAUNCHER_PATH
+    launcher.parent.mkdir(parents=True, exist_ok=True)
+    if not launcher.exists() or launcher.read_bytes() != LAUNCHER.encode("utf-8"):
+        launcher.write_bytes(LAUNCHER.encode("utf-8"))
+        out.append(f"{folder}: wrote {LAUNCHER_PATH}")
+    launcher.chmod(0o755)
+    if merge_shared(folder / SHARED_SETTINGS, claude_data, claude_text, False, copy_dir):
+        out.append(f"{folder}: merged our entries into {SHARED_SETTINGS}")
+    if codex and merge_shared(folder / CODEX_SETTINGS, codex_data, codex_text, True, copy_dir):
+        out.append(f"{folder}: merged our entries into {CODEX_SETTINGS}")
+    if codex:
+        (folder / CODEX_STATE_DIR / "install.json").unlink(missing_ok=True)
+    kit_file = common / KIT_NAME
+    changed = not kit_file.exists() or kit_file.read_text(encoding="utf-8") != kit
+    fd, tmp = tempfile.mkstemp(dir=common, prefix=".tmp-")
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(kit)
+    os.replace(tmp, kit_file)
+    out.append(f"{folder}: {'wrote' if changed else 'kept'} this clone's kit file {kit_file} ({mode} mode)")
+    add_excludes(folder, (str(Path("/") / STATE_DIR) + "/",) + ((str(Path("/") / CODEX_STATE_DIR) + "/",) if codex else ()))
+    if codex:
+        remove_excludes(folder, ("/.codex/hooks.json",))
+    for f in worktrees(folder):
+        # our local Claude Code entries go only where the shared file is there to take over: a working
+        # folder on an older commit keeps them (they never block a merge, and they win over the launcher)
+        try:
+            if (f / SETTINGS).exists() and (f == folder or shared_present(f, SHARED_SETTINGS)):
+                line = uninstall_one(f)
+                if "no hook entries" not in line:
+                    out.append(line)
+        except HooksError as e:
+            out.append(f"{f}: left {SETTINGS} as it was ({e})")
+        if codex and f != folder:
+            line = remove_local_codex(f)
+            if line:
+                out.append(line)
+            if (f / CODEX_SETTINGS).exists() and not tracked(f, CODEX_SETTINGS):
+                out.append(f"warning: {f}/{CODEX_SETTINGS} stays here, untracked, with entries that are not ours; "
+                           "a merge of the committed file will be refused there until they move their entries")
+    files = [str(LAUNCHER_PATH), str(SHARED_SETTINGS)] + ([str(CODEX_SETTINGS)] if codex else [])
+    for rel in files:
+        if ignored(folder, Path(rel)):
+            out.append(f"warning: git ignores {rel} here, so it cannot be committed; take it out of the ignore list")
+    out.append(f"commit these {len(files)} files: {', '.join(files)}")
+    out.append("Every working folder made from a commit that has them gets the hooks with nothing else done; "
+               "a working folder on an older commit gets them when it merges that commit. A teammate without "
+               "this kit is not affected: the launcher does nothing where no kit file is.")
+    out.append(f"installed shared hooks for {mode} mode; a mode change rewrites only this clone's kit file, "
+               "never the shared files")
+    if codex:
+        out.append("Codex runs these hooks only after a person approves them: open Codex in this folder, trust "
+                   "the folder when asked, then type /hooks and trust each Relate hook. The command line is the "
+                   "same in every mode, so a mode change needs no new approval.")
+    return out
+
+
+def refuse_below_top(folder) -> None:
+    """A shared install is undone at the top of its working folder: from a subfolder the kit file
+    would go and the committed entries stay, so say so and change nothing."""
+    top = git_out(folder, "rev-parse", "--show-toplevel")
+    common = common_dir(folder)
+    if top is None or Path(top).resolve() == Path(folder).resolve():
+        return
+    if (common is not None and (common / KIT_NAME).exists()) or (Path(top) / LAUNCHER_PATH).exists():
+        raise HooksError(f"{Path(folder).resolve()} is not the top of a working folder (that is {top}); "
+                         "undo the shared hooks there")
+
+
+def uninstall_shared(folder) -> list[str]:
+    """Our entries out of FOLDER's shared files (a file left with nothing in it goes), `.relate-hook`
+    when its bytes are what install wrote, and this clone's kit file."""
+    folder = Path(folder).resolve()
+    out = []
+    for rel in (SHARED_SETTINGS, CODEX_SETTINGS):
+        path = folder / rel
+        if not path.exists():
+            continue
+        try:
+            data, text = read_settings(path)
+        except HooksError as e:  # a file that cannot be read is not known to hold ours: leave it
+            out.append(f"{folder}: left {rel} as it was ({e})")
+            continue
+        hooks = data.get("hooks", {})
+        removed = strip_ours(hooks, ours=is_shared_ours)
+        if not removed:
+            continue
+        if not hooks:
+            del data["hooks"]
+        if data:
+            write_settings(path, data, text)
+            out.append(f"{folder}: removed {removed} shared entries from {rel}")
+        else:
+            path.unlink()
+            out.append(f"{folder}: removed {removed} shared entries and deleted {rel} (nothing else was in it)")
+    launcher = folder / LAUNCHER_PATH
+    if launcher.exists():
+        if launcher.read_bytes() == LAUNCHER.encode("utf-8"):
+            launcher.unlink()
+            out.append(f"{folder}: deleted {LAUNCHER_PATH}")
+        else:
+            out.append(f"{folder}: left {LAUNCHER_PATH} (its text is not what install wrote)")
+    common = common_dir(folder)
+    if common is not None and (common / KIT_NAME).exists():
+        (common / KIT_NAME).unlink()
+        out.append(f"{folder}: removed this clone's kit file {common / KIT_NAME}")
+    if out and any("deleted" in line or "removed" in line for line in out):
+        out.append("commit the removal: " + ", ".join(str(r) for r in (LAUNCHER_PATH, SHARED_SETTINGS, CODEX_SETTINGS)))
+    return out
+
+
+def local_entries_work(folder, program: str, event: str | None = None, wait: bool = False) -> bool:
+    """Whether the folder's own local entries for this program would run this moment (`event`; any moment
+    when none is given): one of ours under that event whose python and `src` folder are there. The launcher
+    steps aside only then, so a broken local entry (a removed checkout), or an older local install that has no
+    entry for this moment (no before-a-tool-call entry in `record` or `tell`), never leaves the moment with
+    nobody running it."""
+    try:
+        data, _ = read_settings(Path(folder) / (CODEX_SETTINGS if program == CODEX_TOOL else SETTINGS))
+    except (HooksError, OSError):
+        return False
+    for name, groups in data.get("hooks", {}).items():
+        if event is not None and name != event:
+            continue
+        for g in groups if isinstance(groups, list) else []:
+            for h in g.get("hooks", []) if isinstance(g, dict) and isinstance(g.get("hooks"), list) else []:
+                if not (is_wait(h) if wait else is_run(h)):
+                    continue
+                try:
+                    words = shlex.split(h["command"])
+                except ValueError:
+                    continue
+                src = next((w[len("PYTHONPATH="):] for w in words if w.startswith("PYTHONPATH=")), "")
+                rest = [w for w in words if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", w)]
+                if rest and src and os.access(rest[0], os.X_OK) and (Path(src) / "gatekeeper").is_dir():
+                    return True
+    return False
+
+
+def shared_present(folder: Path, settings: Path) -> bool:
+    try:
+        data, _ = read_settings(folder / settings)
+    except HooksError:
+        return False
+    return any(is_shared_ours(h) for groups in data.get("hooks", {}).values() if isinstance(groups, list)
+               for g in groups if isinstance(g, dict) for h in g.get("hooks", []))
+
+
+def write_kit(folder, copy_dir, person: str, mode: str) -> str:
+    """Only this clone's kit file (the git common folder's `relate-kit.env`), as `install_shared` writes it,
+    and the state folder's exclude line; the shared files are left as they are. The kit file's path."""
+    folder, copy_dir = Path(folder).resolve(), Path(copy_dir).resolve()
+    common = common_dir(folder)
+    if common is None:
+        raise HooksError(f"{folder} is not in a git repo; the kit file needs one")
+    kit = kit_text(copy_dir, mode, person)
+    kit_file = common / KIT_NAME
+    fd, tmp = tempfile.mkstemp(dir=common, prefix=".tmp-")
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(kit)
+    os.replace(tmp, kit_file)
+    add_excludes(folder, (str(Path("/") / STATE_DIR) + "/",))
+    return str(kit_file)
+
+
+def shared_current(folder: Path, settings: Path, codex: bool, copy_dir=None) -> bool:
+    """Whether the shared settings file holds exactly our current groups for every moment (what
+    `shared_groups` writes, timeouts included) and no other group of ours."""
+    try:
+        data, _ = read_settings(folder / settings)
+    except HooksError:
+        return False
+    hooks = data.get("hooks", {})
+    want: dict[str, list] = {}
+    for event, group in shared_groups(codex, copy_dir):
+        want.setdefault(event, []).append(group)
+    for event in set(hooks) | set(want):
+        groups = hooks.get(event, [])
+        ours = [g for g in groups if isinstance(g, dict) and any(is_shared_ours(h) for h in g.get("hooks", []))] \
+            if isinstance(groups, list) else []
+        if ours != want.get(event, []):
+            return False
+    return True
+
+
+def shared_status(folders: list[Path]) -> list[str]:
+    """Per working folder: covered by local entries, by the shared files with this clone's kit file,
+    or not at all. Nothing when the repo has no shared files and no kit file."""
+    kit = read_kit(folders[0]) if folders else None
+    rows = []
+    for f in folders:
+        local = status_of(f)
+        rows.append((f, ((local["installed"], shared_present(f, SHARED_SETTINGS)),
+                         (local["codex"]["installed"], shared_present(f, CODEX_SETTINGS)))))
+    if kit is None and not any(sh for _, pair in rows for _, sh in pair):
+        return []
+    out = []
+    for f, pair in rows:
+        parts = []
+        for name, (loc, sh) in zip(("Claude Code", "Codex"), pair):
+            if loc and sh:
+                parts.append(f"{name}: local entries run (the shared files are here too; the launcher steps aside)")
+            elif loc:
+                parts.append(f"{name}: local entries")
+            elif sh and kit is not None:
+                parts.append(f"{name}: the shared files with this clone's kit file")
+            elif sh:
+                parts.append(f"{name}: the shared files are here but this clone has no kit file, so they do nothing")
+        out.append(f"{f}: covered by " + "; ".join(parts) if parts else f"{f}: not covered")
+    out.append("this clone's kit file: " + (f"yes ({kit.get('RELATE_MODE')} mode, copy {kit.get('RELATE_COPY')}, "
+                                             f"person {kit.get('RELATE_PERSON')})" if kit else "none"))
+    return out
+
+
 # ---- the command line ----------------------------------------------------------------------
 
 def main(argv=None) -> int:
@@ -1666,6 +4138,14 @@ def main(argv=None) -> int:
     r.add_argument("--mode", choices=MODES, required=True)
     r.add_argument("--person", default="")
     r.add_argument("--program", choices=PROGRAMS, default=TOOL)
+    r.add_argument("--via-shared", metavar="FOLDER",
+                   help="run by the shared launcher: do nothing when FOLDER's local entries work and run this moment")
+    w = sub.add_parser("wait", help="the waiting hook of `wake`: wakes an idle Claude Code session (exit code 2) when a record for it comes")
+    w.add_argument("--copy", required=True)
+    w.add_argument("--mode", choices=MODES, required=True)
+    w.add_argument("--person", default="")
+    w.add_argument("--program", choices=(TOOL,), default=TOOL)
+    w.add_argument("--via-shared", metavar="FOLDER", help="run by the shared launcher: do nothing when FOLDER's local entries run the waiter")
     c = sub.add_parser("claim", help="take a task: a Work that serves a part")
     c.add_argument("--copy", required=True)
     only = c.add_mutually_exclusive_group(required=True)
@@ -1676,12 +4156,22 @@ def main(argv=None) -> int:
     c.add_argument("title")
     sb = sub.add_parser("say-back", help="record this helper's own line about a version it has heard")
     sb.add_argument("--copy", required=True)
-    sb.add_argument("--version", required=True)
+    which = sb.add_mutually_exclusive_group(required=True)
+    which.add_argument("--version")
+    which.add_argument("--overturn", help="a person's overturn of one of this helper's own lines, by its id")
     sb.add_argument("--session")
     sb.add_argument("--folder")
     sb.add_argument("--clash", action="store_true", help="also raise a clash: this change clashes with this helper's work")
     sb.add_argument("--option", action="append", help="a way the team could go (up to 3, with --clash)")
     sb.add_argument("line")
+    d = sub.add_parser("decide", help="record this helper's own one-line account of a choice it made")
+    d.add_argument("--copy", required=True)
+    d.add_argument("--chose", required=True)
+    d.add_argument("--why", required=True)
+    d.add_argument("--over", default="")
+    d.add_argument("--left-out", action="store_true", help="the choice is something made smaller than what was asked")
+    d.add_argument("--session")
+    d.add_argument("--folder")
     from . import research
     research.add_arguments(sub)
     i = sub.add_parser("install", help="write the hook entries into each working folder of the repo")
@@ -1690,19 +4180,39 @@ def main(argv=None) -> int:
     i.add_argument("--person", required=True)
     i.add_argument("--mode", choices=MODES, required=True)
     i.add_argument("--codex", action="store_true", help="also write the entries into .codex/hooks.json")
+    i.add_argument("--shared", action="store_true",
+                   help="shared files the person commits (.relate-hook, .claude/settings.json) and this clone's kit file")
     u = sub.add_parser("uninstall", help="remove this program's entries only")
     u.add_argument("folder")
     s = sub.add_parser("status", help="which working folders of the repo have the hooks")
     s.add_argument("folder")
-    args = p.parse_args(argv)
+    words = list(sys.argv[1:] if argv is None else argv)
+    if words[:1] == ["wait"]:  # argparse ends a wrong command line with code 2, which Claude Code reads as "wake": the waiter's never do
+        try:
+            with contextlib.redirect_stderr(io.StringIO()):
+                args = p.parse_args(words)
+        except BaseException:
+            return 0
+    else:
+        args = p.parse_args(argv)
     if args.cmd == "run":
         try:
-            out = run_hook(args.copy, args.mode, args.person, sys.stdin.read(), args.program)
+            stdin_text = sys.stdin.read()
+            if args.via_shared:
+                try:
+                    event = json.loads(stdin_text).get("hook_event_name")
+                except (ValueError, AttributeError):
+                    event = None
+                if local_entries_work(args.via_shared, args.program, event if isinstance(event, str) else None):
+                    return 0
+            out = run_hook(args.copy, args.mode, args.person, stdin_text, args.program)
             if out:
                 print(json.dumps(out))
         except BaseException as e:  # a hook never fails the work, whatever happens
             print(f"hooks: {type(e).__name__}", file=sys.stderr)
         return 0
+    if args.cmd == "wait":
+        return wait_main(args)
     if args.cmd in ("note", "note-link"):
         return research.run_command(args)
     try:
@@ -1712,13 +4222,21 @@ def main(argv=None) -> int:
             return 0
         if args.cmd == "say-back":
             for out_line in say_back(args.copy, args.version, args.line, args.folder, args.session,
-                                      args.clash, args.option):
+                                      args.overturn, args.clash, args.option):
+                print(out_line)
+            return 0
+        if args.cmd == "decide":
+            for out_line in decide(args.copy, args.chose, args.why, args.over, args.left_out, args.folder, args.session):
                 print(out_line)
             return 0
         folders = worktrees(args.folder)
         if args.cmd == "install":
             if not (Path(args.copy) / "copy.toml").is_file():
                 raise HooksError(f"{args.copy} is not a copy folder")
+            if args.shared:
+                for line in install_shared(args.folder, args.copy, args.person, args.mode, args.codex):
+                    print(line)
+                return 0
             for f in folders:
                 read_settings(f / SETTINGS)  # refuse before changing anything
                 if args.codex:
@@ -1732,8 +4250,11 @@ def main(argv=None) -> int:
             if args.codex:
                 print(CODEX_APPROVE)
         elif args.cmd == "uninstall":
+            refuse_below_top(args.folder)
             for f in folders:
                 read_settings(f / SETTINGS)
+            for line in uninstall_shared(args.folder):
+                print(line)
             for f in folders:
                 print(uninstall_one(f))
                 if (f / CODEX_SETTINGS).exists():
@@ -1757,6 +4278,8 @@ def main(argv=None) -> int:
                           f"person {cx.get('person')}, {cx['entries']} entries)")
             print(f"{sum(1 for r_ in rows if r_['installed'])} of {len(rows)} working folders have the hooks")
             print(f"Codex: {sum(1 for r_ in rows if r_['codex']['installed'])} of {len(rows)} working folders have the hooks")
+            for line in shared_status(folders):
+                print(line)
         return 0
     except HooksError as e:
         print(f"error: {e}", file=sys.stderr)

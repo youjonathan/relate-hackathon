@@ -12,6 +12,7 @@ import types
 import pytest
 import relate
 
+import gatekeeper
 from gatekeeper import hooks, keys
 from gatekeeper.copy import Copy, install_slip
 from gatekeeper.eventstate import EventStateError
@@ -58,6 +59,7 @@ def stand_in(monkeypatch, calls=None):
 
     module.show = show
     monkeypatch.setitem(sys.modules, "gatekeeper.decided", module)
+    monkeypatch.setattr(gatekeeper, "decided", module, raising=False)  # `from . import decided` reads the package attribute
     return module
 
 
@@ -134,10 +136,8 @@ def test_a_bad_since_is_a_plain_400(tmp_path, monkeypatch):
 def test_a_copy_whose_kinds_have_no_overturn_gives_null_everywhere(tmp_path, monkeypatch):
     stand_in(monkeypatch)
     d = make_copy(tmp_path / "copy")
-    text = (d / "kinds.toml").read_text()
-    (d / "kinds.toml").write_text(text.replace("[kinds.Overturn]\nfields = [\"at\", \"words\"]\n", "").replace(
-        'OVERTURNS     = [["Overturn", "SaidBack"]]\n', "").replace(', ["Overturn", "Person"]', "").replace(
-        '"Judgment", "Overturn",\n', '"Judgment",\n').replace('  ["RECORDED_BY", "Overturn", "Person"],\n  ["OVERTURNS", "Overturn", "SaidBack"],\n', ""))
+    from test_demo_statements import kinds_without
+    (d / "kinds.toml").write_text(kinds_without(tmp_path, ["Overturn"]).read_text())
     add_said(d, "priya-claude-1", "version-2", "Reminders go out by text only.")
     with PageData(d) as pd:
         assert all(i["overturned"] is None for i in pd.decided()["decided"])
@@ -225,7 +225,7 @@ def test_an_overturn_draft_that_does_not_fit_is_refused_before_any_passkey(app):
             ({"target": said, "words": "w" * 301}, 422, "too long"),
             ({"target": "line-laptop-x", "words": "w"}, 422, "Decided or SaidBack"),
             ({"target": "saidback-laptop-none", "words": "w"}, 409, "no SaidBack item"),
-            ({"target": "decided-laptop-0123456789abcdef", "words": "w"}, 409, "no Decided kind")):
+            ({"target": "decided-laptop-0123456789abcdef", "words": "w"}, 409, "no Decided item")):
         got, answer = app.page.post("/api/overturns/drafts", body)
         assert (got, answer["ok"]) == (status, False) and why in answer["reason"], (body, answer)
     folder = app.world.laptop / "drafts"
@@ -247,6 +247,6 @@ def test_the_decided_route_answers_through_the_page_server(app):
     status, answer = app.page.get("/api/decided")
     assert status == 200, answer
     assert answer["decided"] == [] and answer["no_choices_logged"] == []
-    assert answer.get("no_code") is True or answer.get("no_kinds") is True  # before and after the listeners build
+    assert answer["copy"] == "laptop" and answer["count"] == 0  # the listeners build's read, on a copy with no choices
     status, answer = app.page.get("/api/decided?since=2026-12-05T18:00:00Z")
     assert status == 200 and answer["decided"] == []

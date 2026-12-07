@@ -32,7 +32,7 @@ from test_app_writes import App, Page, free_port
 from test_changes import C, L, MAYA, ORIGIN, TEAM_FILE, World, b64, first, kinds_in, links_in, snap
 from test_demo_statements import (ASSERTION, CAL, IDEA, MATCHING, NOOR, S1, S2, SIGNIN, Noor, apart,
                                   arrive_idea, assert_one_graph, forge, items, old_world,
-                                  older_kinds, run_text, steps_text, sync_both, with_demo,
+                                  kinds_without, NEWER_THAN_THE_DEMO, older_kinds, run_text, steps_text, sync_both, with_demo,
                                   with_idea, world)  # noqa: F401  (world is a fixture)
 from test_demo_statements import sign as sign_statement
 
@@ -333,18 +333,7 @@ def without_questions(text: str) -> str:
 
 
 def test_a_copy_with_some_of_the_event_kinds_only_refuses_naming_what_is_missing(tmp_path):
-    text = without_questions(TEAM_FILE.read_text())
-    # no Mark kind at all
-    cut = text.replace('[kinds.Mark]\nfields = ["at"]\n', "").replace(
-        'MARK_IN       = [["Mark", "Answers"]]\n', "").replace(
-        'MARK_THING    = [["Mark", "Choice"], ["Mark", "DemoStep"]]\n', "").replace(
-        'MARK_TARGET   = [["Mark", "ScoringLine"], ["Mark", "RequiredItem"]]\n', "")
-    cut = "".join(l for l in cut.splitlines(keepends=True)
-                  if not l.lstrip().startswith(('["MARK_', '"RequiredItem", "Answers", "Mark"')))
-    cut = cut.replace('"Run", "Event", "ScoringLine",\n', '"Run", "Event", "ScoringLine",\n         "RequiredItem", "Answers"]\n', 1)
-    cut = cut.replace('"RequiredItem", "Answers"]\n         "RequiredItem", "Answers", "Mark", "LineKinds", "Judgment", "Overturn"]', '"RequiredItem", "Answers"]')
-    path = tmp_path / "nomark.toml"
-    path.write_text(cut)
+    path = kinds_without(tmp_path, ("Mark",), "nomark.toml")  # no Mark kind at all
     kinds = load_kinds(path)
     with pytest.raises(DemoError, match="no Mark"):
         event.require_kinds(kinds, event.parse(event_text()))
@@ -693,15 +682,8 @@ def test_a_copy_made_before_the_event_kinds_refuses_both_with_one_plain_line(tmp
 
 def test_a_copy_on_the_demo_only_kinds_refuses_the_event_and_still_takes_a_demo(tmp_path):
     root, pk = old_world(tmp_path, TEAM_FILE)
-    text = without_questions(TEAM_FILE.read_text())
-    cut = text[:text.index("# the team's hackathon event")] + text[text.index("[links]"):]
-    cut = cut[:cut.index("SUPERSEDES    =")] + cut[cut.index("\n# what only a person's"):]
-    cut = cut.replace('"Run", "Event", "ScoringLine",\n         "RequiredItem", "Answers", "Mark", "LineKinds", "Judgment", "Overturn"]',
-                      '"Run"]')
-    cut = cut[:cut.index('  ["SUPERSEDES", "Event", "Event"],')] + "]\n"
-    cut = cut.replace(', ["ResearchNote", "ResearchNote"]]', ']')
-    path = tmp_path / "demo-only.toml"
-    path.write_text(cut)
+    path = kinds_without(tmp_path, [k for k in NEWER_THAN_THE_DEMO if k not in ("Demo", "DemoStep", "Run")],
+                         "demo-only.toml")
     demo_only = load_kinds(path)
     st = event.parse(event_text())
     with pytest.raises(DemoError, match="no Event"):
@@ -1147,7 +1129,7 @@ def test_a_copy_made_with_the_old_team_kinds_takes_the_upgrade_and_then_signs_an
             assert out.outcome == "invalid" and "this copy's kinds have no Event" in out.reason
         up = gk.upgrade_kinds(TEAM_FILE.read_bytes(), owner)
         assert up.outcome == "accepted", up
-        assert "new kind Event" in up.reason
+        assert {"Event", "Answers"} <= set(gk.copy.kinds.fields)  # the reason is cut short, so read the kinds
         assert sign_with(gk, event_text()).outcome == "accepted"
         assert sign_with(gk, answers_text()).outcome == "accepted"
         assert kinds_in(gk, "Event") == [EV1] and kinds_in(gk, "Answers") == [ANS1]

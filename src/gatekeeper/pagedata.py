@@ -53,6 +53,9 @@ SAID_BACK = (
     f"MATCH (a:Agent)-[:SAID]->(s:SaidBack)-[:OF]->(v:Version) WHERE {sorting.NOT_CREW} "
     "RETURN a.id AS agent, v.id AS version, s.id AS said, s.line AS line, s.at AS at ORDER BY agent, version, at")
 
+SAID_ABOUT_OVERTURN = (
+    "MATCH (s:SaidBack)-[:OF]->(o:Overturn) RETURN o.id AS id, s.line AS line ORDER BY s.at, s.id")
+
 OVERTURNS = (
     "MATCH (o:Overturn)-[:OVERTURNS]->(t) OPTIONAL MATCH (o)-[:RECORDED_BY]->(p:Person) "
     "RETURN o.id AS id, o.words AS words, o.at AS at, t.id AS target, p.name AS by ORDER BY at, id")
@@ -492,15 +495,15 @@ class PageData:
             except (eventstate.EventStateError, PageDataError, NotFound):
                 return None
         same_kind = []
-        if alreadybuilt.switched_on():
+        if alreadybuilt.switched_on(self.root):
             same_kind = self._read(lambda: builtstate.same_kind(self.conn))
         return queuestate.build(self.research(person), answers_of, queuestate.read_state(self.root, person), person,
-                                questions=self._questions_for_queue(), same_kind=same_kind)
+                                questions=self._questions_for_queue(), same_kind=same_kind, copy_dir=self.root)
 
     def _questions_for_queue(self) -> dict | None:
         """The questions read the queue's question items are made from; None with the `questions` switch off."""
         from . import questionstate, switches
-        if not switches.on("questions") or "Question" not in self.kinds.fields:
+        if not switches.on("questions", self.root) or "Question" not in self.kinds.fields:
             return None
         def read():
             reader = demostate.Reader(self.conn)
@@ -747,7 +750,7 @@ class PageData:
             me = raw.get(a["id"])
             out[a["id"]] = None if entry["heard"] and not _same_as_heard(
                 facts, a["id"], vid, entry["answer"], me["why"] if me else []) else (
-                questionhooks.first_sentence(self.conn, a["id"], [vid]) or hooks.opening_text(entry))
+                questionhooks.first_sentence(self.conn, a["id"], [vid], self.root) or hooks.opening_text(entry))
         return out
 
     def _replaced(self, version_id: str) -> dict:
@@ -780,13 +783,19 @@ class PageData:
 
     def _overturned(self) -> dict[str, dict]:
         """{target id: {"id", "words", "by", "at"}} for the newest Overturn of each Decided or SaidBack
-        item; empty when the copy's kinds have no Overturn or no OVERTURNS link."""
+        item (with `said_back`, the helper's one line about it, when it recorded one: docs/hooks.md, "An overturn");
+        empty when the copy's kinds have no Overturn or no OVERTURNS link."""
         if "Overturn" not in self.kinds.fields or "OVERTURNS" not in self.kinds.links:
             return {}
         out: dict[str, dict] = {}
         for r in self._rows(OVERTURNS):  # oldest first, so the newest overturn of a target wins
             out[r["target"]] = {"id": r["id"], "words": r["words"], "by": r["by"],
                                 "at": r["at"] if isinstance(r["at"], str) else None}
+        if ("SaidBack", "Overturn") in self.kinds.links.get("OF", ()):
+            said = {r["id"]: clean_said(r["line"]) for r in self._rows(SAID_ABOUT_OVERTURN)}  # the newest line of an overturn wins
+            for item in out.values():
+                if said.get(item["id"]):
+                    item["said_back"] = said[item["id"]]
         return out
 
     def _said_back(self) -> dict[tuple[str, str], tuple[str, str | None, str]]:
@@ -874,7 +883,7 @@ class PageData:
         return self._or_last_good(("graph", version_id), lambda: self._read(lambda: self._graph(version_id)))
 
     def _option_answer(self, agent: dict) -> str | None:
-        return _option_answer_of(self.conn, agent)
+        return _option_answer_of(self.conn, agent, self.root)
 
     def _graph(self, version_id: str | None) -> dict:
         kinds = sorted(k for k in self.kinds.fields if k not in NOT_DRAWN_KINDS + QUESTION_KINDS)
@@ -914,13 +923,13 @@ class PageData:
         return out
 
 
-def _option_answer_of(conn, agent: dict) -> str | None:
+def _option_answer_of(conn, agent: dict, copy_dir) -> str | None:
     """The answer of a helper that has heard and whose tasks serve options, which the sorting (it reads
     parts only) leaves out: `stop` when a task's option was set aside, else `carry on`; when the sorting
     has an answer too (a task on a part), the more serious of the two (`sorting.SERIOUS`). With the
     `questions` switch off, or for any other helper, the sorting's own answer (`questionhooks`)."""
     from . import questionhooks
-    if not agent["heard"] or not questionhooks.on():
+    if not agent["heard"] or not questionhooks.on(copy_dir):
         return agent["answer"]
     options = questionhooks.facts(conn, agent["id"], []).get("options", [])
     if not options:

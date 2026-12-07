@@ -359,6 +359,7 @@ def test_the_set_aside_check_asks_nothing_of_up_with_the_switch_off(monkeypatch)
     monkeypatch.delenv("RELATE_SWITCHES_ON", raising=False)
     run = hooks.Run.__new__(hooks.Run)
     run.mode = "stop"
+    run.copy = Path("/nonexistent-copy")  # a copy with no run file
     monkeypatch.setattr(hooks.Run, "view", lambda self, *a, **k: pytest.fail("the view was read with the switch off"))
     assert run.set_aside() is None
 
@@ -379,6 +380,18 @@ def test_the_stop_mode_session_start_of_a_set_aside_helper_names_no_command(worl
     pick(world, up)
     out, _, _ = hook(world, "SessionStart", "stop", session=SESSION_B, extra={"source": "resume"}, env=SWITCH_ON)
     assert "Stop." in context(out) and "--option OPTION_ID" not in context(out)
+
+
+def test_the_stop_mode_session_start_of_a_set_aside_helper_offers_no_decide_command(world, ups):
+    """`decides()` takes the same stopped check as `tell`: a helper whose option was set aside is refused every call."""
+    env = {"RELATE_SWITCHES_ON": "questions,decided"}
+    up = scene(world, ups, "stop", env=env)
+    assert claim_option(world, O2, "Build email sign-up", SESSION_B, env=env).returncode == 0
+    out, _, _ = hook(world, "SessionStart", "stop", session=SESSION, extra={"source": "resume"}, env=env)
+    assert "This helper's own choices" in context(out)  # the picked helper is not stopped: it is offered the command
+    pick(world, up)
+    out, _, _ = hook(world, "SessionStart", "stop", session=SESSION_B, extra={"source": "resume"}, env=env)
+    assert "Stop." in context(out) and "This helper's own choices" not in context(out)
 
 
 # ---- the switch off, and a copy with no question -----------------------------------------------
@@ -477,14 +490,14 @@ def test_with_the_switch_off_a_note_refuses_an_option_and_a_question_as_main_did
     said = {}
     for item in ("q1", "o1", "n1"):
         with pytest.raises(research.ResearchError) as e:
-            research._check_targets([("SUPPORTS", item)], found)
+            research._check_targets([("SUPPORTS", item)], found, None)
         said[item] = str(e.value)
     assert said["q1"] == FIXTURE["research"]["q1"] and said["n1"] == FIXTURE["research"]["n1"]
     assert said["o1"] == FIXTURE["research"]["missing"].replace("missing", "o1")  # an unknown id's refusal
     monkeypatch.setenv("RELATE_SWITCHES_ON", "questions")
-    research._check_targets([("SUPPORTS", "o1")], found)
+    research._check_targets([("SUPPORTS", "o1")], found, None)
     with pytest.raises(research.ResearchError, match="change, an idea or an option, so nothing"):
-        research._check_targets([("SUPPORTS", "q1")], found)
+        research._check_targets([("SUPPORTS", "q1")], found, None)
 
 
 def test_with_the_switch_off_claim_option_and_a_note_on_an_option_record_nothing(world, ups):
@@ -633,7 +646,7 @@ def test_the_slip_lines_name_the_new_links():
     assert "link Work SERVES Option" in hooks.SLIP_LINES
     for stance in research.STANCES:
         assert f"link ResearchNote {stance} Option" in research.SLIP_LINES and f"link ResearchNote {stance} Option" in hooks.SLIP_LINES
-    assert hooks._HOOK_SLIP_LINES[-4] == "link SaidBack OF Version"  # the raise's three lines follow it
+    assert hooks._HOOK_SLIP_LINES[-4] == "link Ask ABOUT Work"  # the raise's three lines follow the ask lines
 
 
 # ---- the words ---------------------------------------------------------------------------------

@@ -465,26 +465,34 @@ def test_a_based_on_that_is_not_a_note_or_names_one_twice_is_refused_before_a_pa
 # ---- the side bar switch -----------------------------------------------------------------------
 
 def test_the_switch_file_has_research_on_and_the_page_server_serves_it_read_only(tmp_path, monkeypatch):
-    from gatekeeper import pageserver, switches as switch_file
-    assert json.loads(pageserver.SWITCHES_FILE.read_text()) == {"research": True, "queue": False, "decided": False, "built": False, "questions": False}
+    from gatekeeper import pageserver, switches
+    assert json.loads(switches.FILE.read_text()) == {"research": True, "queue": False, "decided": False, "wake": False, "sayback_ask": False, "built": False, "questions": False}
     assert "/api/switches" in pageserver.ADDRESSES
-    monkeypatch.delenv(pageserver.SWITCHES_ENV, raising=False)
-    assert pageserver.switches() == {"research": True, "queue": False, "decided": False, "built": False, "questions": False}
-    monkeypatch.setenv(pageserver.SWITCHES_ENV, "queue, other,")   # names turn on without editing the file
-    assert pageserver.switches() == {"research": True, "queue": True, "decided": False, "built": False, "questions": False, "other": True}
-    monkeypatch.setattr(switch_file, "FILE", tmp_path / "missing.json")   # no file: nothing on but the named
+    monkeypatch.delenv(switches.ENV, raising=False)
+    assert pageserver.switches() == {"research": True, "queue": False, "decided": False, "wake": False, "sayback_ask": False, "built": False, "questions": False}
+    monkeypatch.setenv(switches.ENV, "queue, other,")   # names turn on without editing the file
+    assert pageserver.switches() == {"research": True, "queue": True, "decided": False, "wake": False, "sayback_ask": False, "built": False, "questions": False, "other": True}
+    monkeypatch.setattr(switches, "FILE", tmp_path / "missing.json")   # no file: nothing on but the named
     assert pageserver.switches() == {"queue": True, "other": True}
-    monkeypatch.delenv(pageserver.SWITCHES_ENV)
+    monkeypatch.delenv(switches.ENV)
     (tmp_path / "bad.json").write_text("[1]")
-    monkeypatch.setattr(switch_file, "FILE", tmp_path / "bad.json")
+    monkeypatch.setattr(switches, "FILE", tmp_path / "bad.json")
     assert pageserver.switches() == {}
 
 
 def test_get_api_switches_over_http(empty):
     page = Page(empty.laptop, free_port(), person=None)
     try:
-        assert page.get("/api/switches") == (200, {"research": True, "queue": False, "decided": False, "built": False, "questions": False})
+        assert page.get("/api/switches") == (200, {"research": True, "queue": False, "decided": False, "wake": False, "sayback_ask": False, "built": False, "questions": False})
         assert page.post("/api/switches", {})[0] == 405
         assert page.get("/api/switches", host="evil.example")[0] == 403
     finally:
         page.stop()
+
+
+def test_the_page_server_reads_the_copy_folders_run_file_as_everything_else_does(tmp_path, monkeypatch):
+    from gatekeeper import pageserver, switches
+    monkeypatch.setenv(switches.ENV, "wake")
+    assert switches.write_run(tmp_path)  # what `up` writes for its run
+    monkeypatch.delenv(switches.ENV)
+    assert pageserver.switches(tmp_path)["wake"] is True and pageserver.switches()["wake"] is False

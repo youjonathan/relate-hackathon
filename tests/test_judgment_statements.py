@@ -161,29 +161,33 @@ def test_the_newer_team_file_only_adds_to_the_one_before_the_judgment():
     new = load_kinds(TEAM_FILE)
     assert kindsupgrade.problems(old, new) == []
     assert kindsupgrade.problems(new, old) != []
-    assert set(new.fields) - set(old.fields) == {"LineKinds", "Check", "Card", "Judgment", "Overturn", "Question", "Option", "Pick",
-                                                 "Dependency", "Raised"}
+    assert set(new.fields) - set(old.fields) == {"LineKinds", "Check", "Card", "Judgment", "Overturn", "Session", "Ended",
+                                                       "Decided", "Rights", "RightsLine", "RightsClass", "Ask", "AskAnswer", "Dependency", "Question", "Option", "Pick", "Raised"}   # and the sessions', decided and rights' ones, added beside
     assert new.fields["Check"] == {"at", "found", "proof", "given"}
     assert new.fields["Card"] == {"at", "question"}
     assert new.fields["Judgment"] == {"at", "answer", "words"}
     for kind in old.fields:  # nothing on an existing kind changes
         assert new.fields[kind] == old.fields[kind]
     assert set(new.links) - set(old.links) == {"TAGS", "CHECKS", "CHECKED_IN", "ASKS_ABOUT", "CARD_IN",
-                                               "JUDGES", "WEIGHED", "ANSWERS", "OVERTURNS", "ASKS", "ASKED_UNDER", "OPTION_OF",
+                                               "JUDGES", "WEIGHED", "ANSWERS", "OVERTURNS", "REGISTERED", "ENDED", "DECIDED", "ABOUT", "ASKED", "ADDED", "CREATED", "ASKS", "ASKED_UNDER", "OPTION_OF",
                                                    "OFFERS_OPTION", "PICKS", "PICK_OF", "PICKED", "BECAME", "RESTED_ON",
-                                                   "ADDED", "CREATED", "RAISES", "RAISED_ON", "ASKED_FROM"}
-    assert new.links["SUPERSEDES"] - old.links["SUPERSEDES"] == {("Judgment", "Judgment")}
-    assert new.links["RECORDED_BY"] - old.links["RECORDED_BY"] == {("Judgment", "Person"), ("Overturn", "Person")}
-    assert new.signed_kinds - old.signed_kinds == {"LineKinds", "Judgment", "Overturn", "Question", "Option", "Pick"}
+                                                   "RAISES", "RAISED_ON", "ASKED_FROM"}
+    assert new.links["SUPERSEDES"] - old.links["SUPERSEDES"] == {("Judgment", "Judgment"), ("Rights", "Rights"), ("AskAnswer", "AskAnswer")}
+    assert new.links["RECORDED_BY"] - old.links["RECORDED_BY"] == {("Judgment", "Person"), ("Overturn", "Person"), ("Rights", "Person"), ("AskAnswer", "Person")}
+    assert new.signed_kinds - old.signed_kinds == {"LineKinds", "Judgment", "Overturn", "Rights", "RightsLine", "RightsClass", "AskAnswer",
+                                                      "Question", "Option", "Pick"}
     assert new.signed_links - old.signed_links == {
         ("SUPERSEDES", "Judgment", "Judgment"), ("RECORDED_BY", "Judgment", "Person"),
         ("TAGS", "LineKinds", "Event"), ("JUDGES", "Judgment", "ScoringLine"),
         ("WEIGHED", "Judgment", "ResearchNote"), ("ANSWERS", "Judgment", "Card"),
-        ("RECORDED_BY", "Overturn", "Person"), ("OVERTURNS", "Overturn", "SaidBack"),
+        ("RECORDED_BY", "Overturn", "Person"), ("OVERTURNS", "Overturn", "Decided"), ("OVERTURNS", "Overturn", "SaidBack"),
+        ("SUPERSEDES", "Rights", "Rights"), ("RECORDED_BY", "Rights", "Person"), ("LISTED_IN", "RightsLine", "Rights"),
+        ("LISTED_IN", "RightsClass", "Rights"), ("SUPERSEDES", "AskAnswer", "AskAnswer"),
+        ("RECORDED_BY", "AskAnswer", "Person"), ("ANSWERS", "AskAnswer", "Ask"),
         ("ASKS", "Version", "Question"), ("ASKED_UNDER", "Question", "Choice"), ("OPTION_OF", "Option", "Question"),
         ("OFFERS_OPTION", "Version", "Option"), ("PICKS", "Version", "Pick"), ("PICK_OF", "Pick", "Question"),
         ("PICKED", "Pick", "Option"), ("BECAME", "Pick", "Choice"), ("RESTED_ON", "Pick", "ResearchNote"),
-        ("ASKED_FROM", "Question", "Raised")}
+        ("ASKED_FROM", "Question", "Raised")}   # and the rights' ones, added beside
     assert not {"Check", "Card"} & new.signed_kinds  # a helper's records
 
 
@@ -352,7 +356,7 @@ def test_a_copy_without_the_judgment_kinds_refuses_in_one_line_and_takes_the_upg
         entries = len(gk.own_records())
         up = gk.upgrade_kinds(TEAM_FILE.read_bytes(), owner)
         assert up.outcome == "accepted", up
-        assert "new kind Judgment" in up.reason
+        assert "The newer kinds are in force: new kind" in up.reason  # the reason is cut short, so later kinds are not all shown
         assert sign_with(gk, tagged).outcome == "accepted"
         # no notes exist on this copy: the evidence is empty
         assert sign_with(gk, judgment_text(evidence=[])).outcome == "accepted"
@@ -370,7 +374,8 @@ def test_a_copy_with_the_kinds_but_no_card_refuses_only_a_judgment_that_answers_
     cut = text.replace('[kinds.Card]\nfields = ["at", "question"]\n', "").replace(
         'ASKS_ABOUT    = [["Card", "ScoringLine"]]\n', "").replace(
         'CARD_IN       = [["Card", "ResearchRun"]]\n', "").replace(
-        'ANSWERS       = [["Judgment", "Card"]]\n', "").replace('  ["ANSWERS", "Judgment", "Card"],\n', "")
+        'ANSWERS       = [["Judgment", "Card"], ["AskAnswer", "Ask"]]\n', 'ANSWERS       = [["AskAnswer", "Ask"]]\n').replace(
+        '  ["ANSWERS", "Judgment", "Card"],\n', "").replace('Card = "Judgment"', "")
     path = tmp_path / "nocard.toml"
     path.write_text(cut)
     kinds = load_kinds(path)
