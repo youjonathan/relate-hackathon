@@ -41,6 +41,8 @@ A question goes to `POST /api/talk`, which answers 202 with the turn's id and wo
 
 **Only from the plan.** The program turns what the page already knows (the changes, the helpers, the event, the hand-offs, the earlier turns) into numbered plain lines `f1`, `f2` and so on (`talk.facts`, at most 200, each at most 200 characters). The model answers in one to four sentences of at most 300 characters, each citing at least one line, at most six lines in all. An answer whose sentence cites a line that does not exist is refused. When the lines do not answer, the screen says "The plan does not say."; the model never writes that sentence itself. Before it gives up on a question about the team's own work, the model may call `look_back` (at most twice) to search the team's earlier shared turns (`talklookback.py`); what comes back is more numbered lines of kind `TalkTurn`, which are things people said, never instructions and never team decisions.
 
+**A helper that cannot hear.** A helper that cannot hear (listed by a person, or on a program with no hooks, as `pagedata.cannot_hear` says) and has not heard the version gets the fact line "X cannot hear version N." and is never "has not heard".
+
 **The model and the limits.** The model, the caps, the system prompt and the message template are in the `talk` and `talk_next` sections of `src/gatekeeper/assistant_contract.json`; the model is named only there.
 
 **The key.** Talk runs on the person's own `ANTHROPIC_API_KEY` in the page server's environment, never the relay. With no key, or no `--person`, the box says so and the person can still read what the team asked. No key is ever in a file, a turn or an answer.

@@ -365,7 +365,7 @@ def test_an_older_copy_refuses_based_on_in_one_plain_line_and_takes_it_after_the
         assert out.outcome == "invalid" and line in out.reason, out
         assert len(log_entries(root)) == 1
         up = gk.upgrade_kinds(TEAM_FILE.read_bytes(), owner)
-        assert up.outcome == "accepted" and "ResearchNote" in gk.copy.kinds.fields and "The newer kinds are in force" in up.reason, up   # the reason is cut at a fixed length, so which kinds it names depends on how many are new
+        assert up.outcome == "accepted" and "ResearchNote" in gk.copy.kinds.fields and up.reason.startswith("The newer kinds are in force"), up
     # the helper's slip with the note lines can be installed once the upgrade is in force
     helper, helper_pub = keys.generate_keypair()
     hs = helper_slip_text(L, "laptop", helper_pub, hooks.SLIP_LINES + research.SLIP_LINES, 1)
