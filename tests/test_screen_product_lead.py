@@ -31,7 +31,7 @@ def answers_first():
 
 
 DEMO_SCREEN = "screen-demo.js"
-FIXTURE = Path(__file__).resolve().parent / "fixtures" / "product_off_c267e66.json"
+FIXTURE = Path(__file__).resolve().parent / "fixtures" / "product_off_1e74243a.json"
 DEMO_PATH = "/api/demo?idea=idea-maya-shiftapp"   # Product asks for the idea of the version it shows
 CLOCK = {"line": "Deadline Dec 11, 2026 @ 6:00pm PST (2026-12-12T02:00:00Z): 8 hours left.", "source": "event", "passed": False,
          "seconds_left": 28800, "span": "8 hours", "words": "Dec 11, 2026 @ 6:00pm PST", "hours_left": 8.0, "minutes_left": 480}
@@ -95,8 +95,8 @@ def top_of(html):
     return html.split('<div class="pl-below">')[0]
 
 
-# ---- the switch off: exactly what c267e66 drew ----
-def test_with_the_switch_off_product_draws_exactly_what_c267e66_drew():
+# ---- the switch off: exactly what 1e74243a drew ----
+def test_with_the_switch_off_product_draws_exactly_what_1e74243a_drew():
     fixture = json.loads(FIXTURE.read_text())
     assert set(fixture) == {"after", "first", "none"}
     for name, was in fixture.items():
