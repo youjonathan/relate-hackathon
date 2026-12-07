@@ -1243,7 +1243,7 @@ def extras_runner(tmp_path, monkeypatch, *extra):
 
 @pytest.mark.parametrize("name, words", [("ask-team", "the ask-team extra needs the talk box's code, which is not in this checkout"),
                                          ("open-question", "the open-question extra needs the open-questions code, which is not in this checkout")])
-def test_an_extra_whose_code_is_not_in_this_checkout_is_refused_with_one_line_and_nothing_is_made(tmp_path, name, words):
+def test_an_extra_whose_code_is_not_in_this_checkout_is_refused_with_one_line_and_nothing_is_made(tmp_path, name, words):  # noqa: E501
     if all(runner.extra_problem(n) is None for n in runner.EXTRAS):
         pytest.skip("this checkout has the extras' code")
     if runner.extra_problem(name) is None:
@@ -1415,3 +1415,110 @@ def test_extras_run_keeps_one_change_log_across_the_restart_and_saves_one_sessio
     assert len(mac_log) == lines["at_end"]
     assert f"Played {lines['at_end']} of {lines['at_end']} saved records" in out.stdout and " 0 refused, 0 stopped" in out.stdout, out.stdout[-600:]
     assert "project-H5" in out.stdout       # H5's records come after the scored ones, in the one session
+
+
+def test_the_refusal_names_what_is_actually_missing(tmp_path, monkeypatch):
+    hooks = tmp_path / "hooks.py"
+    hooks.write_text('sub.add_parser("ask-team", help="x")\n')
+    monkeypatch.setattr(runner, "HOOKS_FILE", hooks)
+    monkeypatch.setattr(runner, "known_switches", lambda: {"research": True})
+    only_switch = runner.extra_problem("ask-team")
+    assert "missing: the 'talk' switch in switches.json)" in only_switch and "command" not in only_switch
+    monkeypatch.setattr(runner, "known_switches", lambda: {"talk": False})
+    hooks.write_text("")
+    only_command = runner.extra_problem("ask-team")
+    assert "missing: its command in hooks.py)" in only_command and "switch" not in only_command
+
+
+def test_a_run_without_extras_writes_no_scored_end_at(tmp_path, monkeypatch):
+    r = extras_runner(tmp_path, monkeypatch)
+    r.run_dir.mkdir(parents=True)
+    r.infos, r.heard, r.arrivals, r.commit_text = {}, {"read": False, "items": []}, [], "abc"
+    r.write_run_json()
+    assert "scored_end_at" not in json.loads((r.run_dir / "run.json").read_text())
+
+
+class GoStub(runner.Runner):
+    """A Runner whose steps are stubs, to see the order of go()'s calls and what a failure does."""
+
+    def __init__(self, args, fail_collect=False, fail_extras=False):
+        super().__init__(args)
+        self.calls, self.fail_collect, self.fail_extras = [], fail_collect, fail_extras
+        self.commit_text = "abc"
+
+    def _(self, name):
+        self.calls.append(name)
+
+    def import_gatekeeper(self): self._("import")
+    def preflight(self): self._("preflight")
+    def setup_machines(self): self.run_dir.mkdir(parents=True); runner.CONSOLE.attach(self.run_dir)
+    def make_standin_copy(self): self._("copy")
+    def start_bridge(self): self._("bridge")
+    def join_other(self): self._("join")
+    def settle_hooks(self, m): self._("hooks")
+    def sign_first(self): self._("v1")
+    def timeline(self): self._("timeline")
+    def settle_seconds(self): return 0.0
+    def stop_everything(self): self._("stop")
+    def score(self): self._("score"); return 0
+
+    def collect(self):
+        self._("collect")
+        if self.fail_collect:
+            raise MachineError_("rsync failed")
+        self.infos, self.heard, self.arrivals = {}, {"read": True, "items": []}, []
+
+    def run_extras(self):
+        self._("extras")
+        if self.fail_extras:
+            raise RuntimeError("never reached: run_extras itself never raises")
+
+
+MachineError_ = machines.MachineError
+
+
+def go_stub(tmp_path, *extra, **kw):
+    args = runner.build_parser().parse_args([str(tmp_path / "run"), "--mode", "tell", "--signer", "stand-in", "--other",
+                                             f"local:{tmp_path / 'other'}", *extra])
+    r = GoStub(args, **kw)
+    return r, r.go()
+
+
+def test_collect_runs_once_and_a_failure_is_noted_and_the_run_still_scores(tmp_path, monkeypatch):
+    monkeypatch.setattr(runner, "extra_problem", lambda name: None)
+    r, code = go_stub(tmp_path / "a", fail_collect=True)
+    assert code == 0 and r.calls.count("collect") == 1 and r.calls[-2:] == ["stop", "score"]
+    run = json.loads((r.run_dir / "run.json").read_text())
+    assert any(n.startswith("collecting stopped early: ") for n in run["notes"]) and "scored_end_at" not in run
+    r, code = go_stub(tmp_path / "b")
+    assert code == 0 and r.calls == ["import", "preflight", "copy", "bridge", "join", "hooks", "hooks", "v1", "timeline", "collect", "stop", "score"]
+
+
+def test_with_extras_the_scored_end_is_taken_after_the_settle_wait_and_the_extras_run_after_collect(tmp_path, monkeypatch):
+    monkeypatch.setattr(runner, "extra_problem", lambda name: None)
+    r, code = go_stub(tmp_path, "--extras", "ask-team")
+    assert code == 0 and r.settled and r.scored_end_at
+    assert r.calls[r.calls.index("timeline"):] == ["timeline", "collect", "extras", "stop", "score"]
+    assert "scored_end_at" in json.loads((r.run_dir / "run.json").read_text())
+
+
+def test_a_start_error_in_the_extras_is_noted_and_the_run_still_collects_and_scores(tmp_path, monkeypatch):
+    """The real run_extras, with a restart that raises what start.py raises (up slower than 180 s)."""
+    monkeypatch.setattr(runner, "extra_problem", lambda name: None)
+
+    class Real(GoStub):
+        run_extras = runner.Runner.run_extras
+
+        def change_log_lines(self): return 7
+
+        def restart_for_extras(self, on):
+            from gatekeeper.start import StartError
+            raise StartError("`up` did not start (log: x): slow")
+
+    args = runner.build_parser().parse_args([str(tmp_path / "run"), "--mode", "tell", "--signer", "stand-in", "--other",
+                                             f"local:{tmp_path / 'other'}", "--extras", "ask-team"])
+    r = Real(args)
+    assert r.go() == 0 and r.calls[-2:] == ["stop", "score"]
+    run = json.loads((r.run_dir / "run.json").read_text())
+    assert run["extras_detail"]["restarted_at"] is None and "`up` did not start" in run["extras_detail"]["notes"][0]
+    assert "scored_end_at" in run

@@ -222,7 +222,9 @@ def extra_problem(name):
     except OSError:
         have = False
     if known is None or switch not in known or not have:
-        return f"the {name} extra needs {code}, which is not in this checkout (no {switch!r} switch and no command for it); nothing was made."
+        lacking = [*([f"the {switch!r} switch in switches.json"] if known is None or switch not in known else []),
+                   *([f"its command in hooks.py"] if not have else [])]
+        return f"the {name} extra needs {code}, which is not in this checkout (missing: {' and '.join(lacking)}); nothing was made."
     return None
 
 
@@ -1311,14 +1313,17 @@ class Runner:
         return False
 
     # -- collecting ------------------------------------------------------------------------------------------------
+    def settle_seconds(self):
+        return max(4.0, 16.0 * min(self.scale, 1.0))
+
     def collect(self):
         say("")
         say("Collecting the evidence on each machine.")
         rd = self.run_dir
         for sub in ("events", "mtimes", "transcripts", "helpers", "prompts", "git", "hooks_status", "versions", "claude_version"):
             (rd / sub).mkdir(exist_ok=True)
-        settle = max(4.0, 16.0 * min(self.scale, 1.0))
-        time.sleep(settle)
+        if not getattr(self, "settled", False):
+            time.sleep(self.settle_seconds())
         ver_args, all_ver_args = [], []
         for name in ("v1", "change1", "change2"):
             if name in self.versions:
@@ -1410,7 +1415,9 @@ class Runner:
                "parts": {k: {"title": PARTS[k][0], "files": PARTS[k][2]} for k in PARTS},
                "versions": self.versions, "helpers": helpers, "late_helper": "H2", "arrivals": self.arrivals,
                "heard": self.heard, "claude_args": claude_args, "repo_commit": self.commit_text, "switches": list(self.switches), "extras": list(self.extras),
-               "scored_end_at": self.scored_end_at, "notes": notes}
+               "notes": notes}
+        if self.scored_end_at:
+            run["scored_end_at"] = self.scored_end_at
         if self.extras_detail is not None:
             run["extras_detail"] = self.extras_detail
         (rd / "run.json").write_text(json.dumps(run, indent=1) + "\n")
@@ -1552,9 +1559,12 @@ class Runner:
             self.run_extra_flows()
             self.wait_extras_helper()
             self.collect_extras()
-        except (RunnerError, MachineError) as e:
+        except Exception as e:   # noqa: BLE001 - a StartError, an OSError, anything: the scored part is saved and stays as it is
             self.extras_note(f"stopped: {e}")
-        self.extras_detail["mac_change_log_lines"]["at_end"] = self.change_log_lines()
+        try:
+            self.extras_detail["mac_change_log_lines"]["at_end"] = self.change_log_lines()
+        except Exception:   # noqa: BLE001
+            pass
 
     @contextlib.contextmanager
     def restart_env(self, on):
@@ -1675,20 +1685,26 @@ class Runner:
                 self.settle_hooks(m)
             self.sign_first()
             self.timeline()
-            self.scored_end_at = iso(time.time())   # the last scored step is over: the score ends here
-            self.collect()
             if self.extras:
-                self.run_extras()
+                # the last scored step is over: wait as collect() waits (a slow arrival or a last file still lands), then the score ends here.
+                # Without extras there is no cut: run.json has no scored_end_at and the score is the one it always was.
+                time.sleep(self.settle_seconds())
+                self.settled = True
+                self.scored_end_at = iso(time.time())
         except Abort as e:
             aborted = str(e)
             self.note(f"RUN STOPPED, NOT TO BE SCORED: {aborted}")
         finally:
+            collected = True
             try:
                 if not hasattr(self, "infos"):
                     self.collect()
             except Exception as e:   # noqa: BLE001 - what there is must be saved
+                collected = False
                 self.note(f"collecting stopped early: {e}")
                 self.infos, self.heard, self.arrivals = getattr(self, "infos", {}), getattr(self, "heard", {"read": False, "items": []}), []
+            if self.extras and self.scored_end_at and collected and aborted is None:
+                self.run_extras()   # after the scored evidence is saved; it never raises
             try:
                 if self.args.save_session and aborted is None:
                     try:

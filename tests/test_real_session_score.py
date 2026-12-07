@@ -397,11 +397,12 @@ def with_end(root, extras=False):
         run["helpers"]["H5"] = {"machine": "mac", "part": None, "worktree": "/work/H5", "started_at": at(END + 30), "ended_at": at(END + 90),
                                 "end_reason": "finished", "exit_code": 0, "prompts": [{"file": "H5-extras.md", "given_at": at(END + 30)}]}
         run["extras"] = ["ask-team"]
-        run["heard"]["items"] += [{"helper": "H5", "version": "change2", "at": at(END + 40)},
-                                  {"helper": "H1", "version": "change2", "at": at(END + 50)},
-                                  {"helper": "H3", "version": "change2", "at": at(END + 60, "other")}]
-        run["arrivals"] += [{"version": "change2", "machine": "mac", "at": at(END + 70)},
-                            {"version": "change2", "machine": "other", "at": at(END + 75, "other")}]
+        run["versions"]["change3"] = {"version_id": "version-mac-4", "signed_at": at(END + 10)}   # a change of the extras: signed after the end
+        run["heard"]["items"] += [{"helper": "H5", "version": "change3", "at": at(END + 40)},
+                                  {"helper": "H1", "version": "change3", "at": at(END + 50)},
+                                  {"helper": "H3", "version": "change3", "at": at(END + 60, "other")}]
+        run["arrivals"] += [{"version": "change3", "machine": "mac", "at": at(END + 70)},
+                            {"version": "change3", "machine": "other", "at": at(END + 75, "other")}]
         write(root / "events" / "H5.jsonl", json.dumps({"t": at(END + 35), "clock": "mac", "tool": "Write", "path": "pantry/roster.py", "action": "write"}) + "\n")
         for h, sec in (("H1", END + 20), ("H3", END + 25)):   # a late write by a scored helper: it is after the end, so it is left out
             with open(root / "events" / f"{h}.jsonl", "a") as f:
@@ -485,3 +486,24 @@ def test_the_two_run_comparison_has_a_round_trip_row(tmp_path):
     text = score.render_compare(load(a), load(b))
     row = next(l for l in text.splitlines() if l.startswith("M3 bridge ssh round trip"))
     assert row.split()[-3:] == ["1.3", "2.5", "1.2"]
+
+
+def test_a_change_signed_before_the_end_keeps_its_slow_arrival_and_hearing(tmp_path):
+    """change 2 arriving 14 s after it was signed, with scored_end_at only 2 s after the signing, still scores its travel."""
+    root = make_run(tmp_path / "r", "tell")
+    run = json.loads((root / "run.json").read_text())
+    run["scored_end_at"] = at(C2 + 2)
+    run["arrivals"] = [a if not (a["version"] == "change2" and a["machine"] == "other") else {**a, "at": at(C2 + 14, "other")} for a in run["arrivals"]]
+    write(root / "run.json", run)
+    s = load(root)
+    rows = {(r["helper"], r["change"]): r for r in s["m3"]["rows"]}
+    assert rows[("H3", "change2")]["travel_s"] == 14.0 and rows[("H4", "change2")]["travel_s"] == 14.0
+    assert rows[("H3", "change2")]["next_step_s"] is not None and rows[("H3", "change2")]["heard"] == "heard"
+    assert s["missing"] == []
+
+
+def test_the_comparison_shows_local_for_a_run_with_local_folders(tmp_path):
+    a, b = make_run(tmp_path / "a", "record"), make_run(tmp_path / "b", "tell")
+    bridge_log(a, [], local=True), bridge_log(b, [2.4, 2.6])
+    row = next(l for l in score.render_compare(load(a), load(b)).splitlines() if l.startswith("M3 bridge ssh round trip"))
+    assert "local" in row and "2.5" in row

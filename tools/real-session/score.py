@@ -176,10 +176,22 @@ class Run:
         if self.cut is not None:
             if isinstance(self.saidback, dict) and isinstance(self.saidback.get("items"), list):
                 self.saidback = {**self.saidback, "items": [x for x in self.saidback["items"] if not self.after_cut(self.machine_of((x or {}).get("helper")), (x or {}).get("at"))]}
+            # a change signed before the end keeps its arrival and its hearings whenever they came (a slow machine, a late helper); the cut
+            # is for what follows the scored part
             if isinstance(r.get("heard"), dict) and isinstance(r["heard"].get("items"), list):
-                r["heard"] = {**r["heard"], "items": [x for x in r["heard"]["items"] if not self.after_cut(self.machine_of((x or {}).get("helper")), (x or {}).get("at"))]}
+                r["heard"] = {**r["heard"], "items": [x for x in r["heard"]["items"] if self.signed_before_cut((x or {}).get("version"))
+                                                      or not self.after_cut(self.machine_of((x or {}).get("helper")), (x or {}).get("at"))]}
             if isinstance(r.get("arrivals"), list):
-                r["arrivals"] = [a for a in r["arrivals"] if not self.after_cut((a or {}).get("machine"), (a or {}).get("at"))]
+                r["arrivals"] = [a for a in r["arrivals"] if self.signed_before_cut((a or {}).get("version"))
+                                 or not self.after_cut((a or {}).get("machine"), (a or {}).get("at"))]
+
+    def signed_before_cut(self, version):
+        """True when `version` (a name such as change2, or a version id) is a change signed before the end of the scored part."""
+        for name, v in self.versions.items():
+            if version in (name, (v or {}).get("version_id")):
+                t = ts((v or {}).get("signed_at"))
+                return t is not None and self.cut is not None and t <= self.cut
+        return False
 
     def after_cut(self, machine, value):
         """True when `value` (an ISO time on `machine`'s clock) is after the end of the scored part, on the Mac's clock. A time that cannot be
@@ -669,7 +681,8 @@ def render_compare(a, b):
     rows.append(("M2 files after change 1, all", pick(a, "m2", "total"), pick(b, "m2", "total")))
     rows.append(("M3 next step, median without the late hearing (tell only)",
                  pick(a, "m3", "next_step_summary_without_late", "median"), pick(b, "m3", "next_step_summary_without_late", "median")))
-    rows.append(("M3 bridge ssh round trip, median seconds", pick(a, "m3", "bridge_rtt", "median_s"), pick(b, "m3", "bridge_rtt", "median_s")))
+    rtt = lambda s: "local" if pick(s, "m3", "bridge_rtt", "local") else pick(s, "m3", "bridge_rtt", "median_s")   # noqa: E731
+    rows.append(("M3 bridge ssh round trip, median seconds", rtt(a), rtt(b)))
     rows.append(("M4 say-back lines", pick(a, "m4", "count"), pick(b, "m4", "count")))
     for h in HELPERS:
         rows.append((f"Run seconds, {h}", pick(a, "helpers", h, "run_seconds"), pick(b, "helpers", h, "run_seconds")))
