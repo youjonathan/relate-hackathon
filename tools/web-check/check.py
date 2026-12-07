@@ -227,6 +227,11 @@ def main():
     last_n = len(replay["steps"]) - 1
     n_at = lambda sec: max(s["n"] for s in replay["steps"] if s["at"] and int(round(time_ms(s["at"]) / 1000)) - first <= sec)
     all_agents = [m.group(1) for s in replay["steps"] for m in [re.match(r'add Agent "([^"]+)"', s["what"])] if m]
+    # a helper a person lists (`list-helper`: one with no hooks, like the example's maya-opencode) is an Agent in the
+    # database too, added by that person's signed statement and not by an add step
+    all_agents += [st["name"] for s in replay["steps"]
+                   if s.get("entry") and s["entry"]["record"]["action"].get("action") == "person_statement"
+                   for st in [json.loads(s["entry"]["record"]["action"]["statement"])] if st.get("what") == "list-helper"]
     # the crew's Agents (tool "crew") are in the database but are no helpers: the page leaves them out of every helper list, count and the Graph
     crew_agents = [s["entry"]["record"]["action"]["fields"]["name"] for s in replay["steps"]
                    if s.get("entry") and s["entry"]["record"]["action"].get("action") == "add_item"
@@ -651,7 +656,7 @@ def main():
                     jump_to(page, last - first)
                     go(page, "#/graph")
                     page.wait_for_function("(n) => document.querySelectorAll('.bh').length >= n", arg=len(agents), timeout=SCREEN_LIMIT)
-                    for word in ("Stopped after", "Warned after", "Carried on after"):
+                    for word in ("Heard it, stopped after", "Heard it, warned after", "Heard it, carried on after"):
                         wait_text(page, word)
                     shot(page, out, "graph-end.png")
                 check("Graph at the end: every helper, stopped, warned and carried on", need(graph_end))
@@ -689,11 +694,11 @@ def main():
                 def mid_light():
                     go(page, "#/graph")
                     jump_to(page, sign_rel + 1)    # one second after the signing: nobody has heard
-                    wait_text(page, "Stopped after", absent=True)
+                    wait_text(page, "Heard it, stopped after", absent=True)
                     wait_text(page, "Not heard yet")
                     t = sign_rel + first_heard + 3   # three seconds after the first helpers heard; a late one has not
                     jump_to(page, t)
-                    wait_text(page, "Stopped after %d s" % first_heard)
+                    wait_text(page, "Heard it, stopped after %d s" % first_heard)
                     wait_text(page, "Not heard yet")
                     shot(page, out, "graph-mid-light.png")
                     jump_to(page, last - first)
@@ -760,7 +765,7 @@ def main():
                         jump_to(p2, last - first)
                         go(p2, "#/graph")
                         p2.wait_for_function("(n) => document.querySelectorAll('.bh').length >= n", arg=len(agents), timeout=SCREEN_LIMIT)
-                        for word in ("Stopped after", "Warned after", "Carried on after"):
+                        for word in ("Heard it, stopped after", "Heard it, warned after", "Heard it, carried on after"):
                             wait_text(p2, word)
                         p2.wait_for_timeout(2500)    # the app's labels settle
                         names = p2.evaluate("async () => (await (await fetch('/api/helpers')).json()).helpers.map(h => h.name)")
