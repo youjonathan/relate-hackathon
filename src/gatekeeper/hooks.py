@@ -3317,6 +3317,8 @@ def say_back(copy_dir, version: str | None, line: str, folder=None, session: str
     raises HooksError when nothing was recorded. Nothing is noted when the gatekeeper is down. With `clash`
     the raise follows (`questionhooks.record_raise`); `st` is the session's open state when the caller holds it."""
     if overturn is not None:
+        if clash or options:
+            raise HooksError("--clash and --option go with --version only, so no line was recorded")
         return say_back_overturn(copy_dir, overturn, line, folder, session)
     text = said_line(line)
     if not text:

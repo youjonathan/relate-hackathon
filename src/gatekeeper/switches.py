@@ -1,7 +1,9 @@
 """The one reader of the switches (`read` and `on` are the older names for `all_on` and `is_on`): `src/gatekeeper/app/switches.json`, with the names in `RELATE_SWITCHES_ON` (comma-separated)
-switched on for a run, and the names `up` wrote in the copy folder for the run it holds (`RUN_FILE`). The page server, the
-hooks, `up` and the already-built code all read through here, so every half of a run agrees: a hook runs in its program's
-own environment and never sees the `RELATE_SWITCHES_ON` that `start` or `up` was given, but it does read the copy's file."""
+switched on for a run, and the names `up` wrote in the copy folder for the run it holds (`RUN_FILE`). The hooks, `up` and the
+already-built code read all three with `is_on(name, copy folder)`, so they agree: a hook runs in its program's own environment
+and never sees the `RELATE_SWITCHES_ON` that `start` or `up` was given, but it does read the copy's run file. The page server
+reads the run file only for `wake` and `sayback_ask` (`page_read`); its other switches, and every `on(name)` with no copy folder,
+follow its own process: the file and `RELATE_SWITCHES_ON`."""
 import contextlib
 import json
 import os
@@ -9,6 +11,7 @@ from pathlib import Path
 
 FILE = Path(__file__).resolve().parent / "app" / "switches.json"
 ENV = "RELATE_SWITCHES_ON"
+RUN_NAMES = ("wake", "sayback_ask")  # the only names the page server's `/api/switches` takes from the run file: the wake side's, which `up` and the hooks share
 RUN_FILE = "switches-on.json"  # in the copy folder, written by `up` for the run it holds: {"on": [names]}
 
 
@@ -40,6 +43,16 @@ def all_on(copy_dir=None) -> dict:
     """Each name's switch: the file's lines with the names in the environment, and in the copy's run file, turned on."""
     out = from_file()
     for name in _names(os.environ.get(ENV, "")) | run_names(copy_dir):
+        out[name] = True
+    return out
+
+
+def page_read(copy_dir=None) -> dict:
+    """`GET /api/switches`: the page server's own process (the file and the environment) for every name, and the run file
+    only for the names in `RUN_NAMES`; `talk`, `questions`, `research`, `queue`, `decided` and `built` never come from it here,
+    so the page agrees with `/api/talk` and the question routes, which read `on(name)` with no copy folder."""
+    out = all_on(None)
+    for name in run_names(copy_dir) & set(RUN_NAMES):
         out[name] = True
     return out
 

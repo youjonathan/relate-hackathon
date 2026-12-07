@@ -103,7 +103,7 @@ def test_two_new_lines_a_round_never_make_a_read_line_vanish(fullpage, monkeypat
     assert set(things(last)) == {f"Thing {i} happened." for i in range(count[0])}
 
 
-def test_the_summary_going_working_then_failed_changes_nothing_because_you_makes_none(fullpage, standin, monkeypatch):
+def test_reading_you_makes_no_model_call_and_a_drain_of_105_lines_ends_with_none_unread(fullpage, standin, monkeypatch):
     patch_news(monkeypatch, [105])                                                               # (a summary asked for here fails the test)
     ever, reads, last = drain(fullpage, 105)
     assert len(ever) == 105 and last["you"]["unread"] == 0 and standin.calls == 0
@@ -132,7 +132,7 @@ def test_a_line_that_arrives_between_the_refresh_and_the_read_is_not_kept_or_cou
     assert things(after)[-1] == "Thing 3 happened." and after["you"]["unread"] == 1
 
 
-def test_the_trim_never_drops_what_the_same_read_just_kept():
+def test_the_news_trim_keeps_the_newest_100_by_time_and_remembers_the_tied_ids():
     state = talkchat.empty_state()
     state["news"] = [{"id": f"news:e{i:03d}", "at": f"2026-11-28T{10 + i // 60:02d}:{i % 60:02d}:00Z", "text": f"T{i}", "note": "", "buttons": []}
                      for i in range(100)]

@@ -186,6 +186,10 @@ def test_a_failing_raise_check_leaves_up_answering_everything_but_raise(monkeypa
     up._read = lambda fn: fn(None, 7)
     monkeypatch.setattr(hooks, "may_register_sessions", lambda kinds, slip: True)
     monkeypatch.setattr(hooks, "may_decide", lambda kinds, slip: True)
+    monkeypatch.setattr(hooks, "may_say_back_overturn", lambda kinds, slip: True)   # a real `up` always has kinds; this stand-in has none
+    monkeypatch.setattr(hooks, "kinds_allow_asks", lambda kinds: True)
+    monkeypatch.setattr(hooks, "slip_allows_asks", lambda slip: True)
+    monkeypatch.setattr(hooks, "kinds_allow_overturns", lambda kinds: True)
     answer = up._view({"agent": "agent-1", "person": None}, with_live=False)
-    assert answer == {"ok": True, "last_change": 7, "view": {"versions": []}, "say_back": True, "notes": True,
-                      "sessions": True, "decided": True}
+    assert answer == {"ok": True, "last_change": 7, "view": {"versions": []}, "say_back": True, "say_back_overturn": True,
+                      "notes": True, "sessions": True, "decided": True, "asks": True, "overturns": True}

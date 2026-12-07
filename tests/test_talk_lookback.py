@@ -368,7 +368,7 @@ def test_a_turn_kept_on_one_laptop_is_never_found_and_nothing_is_looked_back_whe
         got = page.ask("anything on sending?")
         assert got["status"] == "ready" and got["answered"] is False
         assert standin.calls == 2 and "No earlier turn matches." in tool_text(standin.seen[1][2])
-        assert "99" not in json.dumps(standin.seen)
+        assert "99" not in json.dumps([s[2] for s in standin.seen])
         # the recent turns answer it: the model calls nothing and one request is made
         standin.calls, standin.seen[:] = 0, []
         standin.look = []

@@ -1,0 +1,22 @@
+"""`GET /api/switches` and the talk and question readers agree: the copy folder's run file counts only for the wake side's names."""
+import json
+
+from gatekeeper import pageserver, switches
+
+
+def test_the_run_file_counts_for_wake_only_and_the_page_agrees_with_talk_and_questions(tmp_path, monkeypatch):
+    monkeypatch.delenv(switches.ENV, raising=False)
+    (tmp_path / switches.RUN_FILE).write_text(json.dumps({"on": ["talk", "questions", "wake"]}), encoding="utf-8")
+    page = pageserver.switches(tmp_path)
+    assert page["talk"] is False and page["questions"] is False and page["wake"] is True and page["sayback_ask"] is False
+    assert pageserver.talk_on() is False and switches.on("questions") is False
+    assert pageserver.talk_on() == page["talk"] and switches.on("questions") == page["questions"]
+    assert switches.is_on("wake", tmp_path) is True   # the hooks and `up` still read the run file for wake
+
+
+def test_the_environment_turns_every_name_on_for_the_page(tmp_path, monkeypatch):
+    monkeypatch.setenv(switches.ENV, "talk,questions")
+    (tmp_path / switches.RUN_FILE).write_text(json.dumps({"on": ["sayback_ask"]}), encoding="utf-8")
+    page = pageserver.switches(tmp_path)
+    assert page["talk"] is True and page["questions"] is True and page["sayback_ask"] is True
+    assert pageserver.talk_on() is True and switches.on("questions") is True
