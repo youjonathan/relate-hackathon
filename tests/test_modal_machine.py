@@ -370,10 +370,78 @@ def test_status_measures_the_round_trip(fake, tmp_path, monkeypatch, capsys):
     assert len(calls) == 5 and "ssh round trip: median 1.24 s of 5 (normal is under 1.8 s)" in capsys.readouterr().out
 
 
-def test_time_ssh_times_one_ssh_call_of_true_with_the_options_up_prints(monkeypatch):
+def test_time_ssh_times_the_bridges_clock_command_with_the_bridges_ssh_options(monkeypatch):
     seen = {}
-    monkeypatch.setattr(mm.subprocess, "run", lambda argv, **kw: seen.update(argv=argv) or types.SimpleNamespace(returncode=0))
-    assert mm.time_ssh(STATE) >= 0 and seen["argv"] == mm.ssh_argv(STATE, "true")
+    monkeypatch.setattr(mm.subprocess, "run", lambda argv, **kw: seen.update(argv=argv) or types.SimpleNamespace(returncode=0, stdout="1.0\n"))
+    assert mm.time_ssh(STATE) >= 0
+    argv = seen["argv"]
+    assert argv[-3:] == ["python3", "-c", "'import time;print(time.time())'"] and argv[-4] == "root@r1.modal.host"
+    assert "ConnectTimeout=10" in argv and "ConnectTimeout=15" not in argv and "BatchMode=yes" in argv
+    assert all(f"-o {o}" in " ".join(argv) for o in mm.ssh_options(STATE))
+    sys.path.insert(0, str(REPO / "tools" / "shared-bridge"))     # the same command and options as the bridge's own
+    src = (REPO / "tools" / "shared-bridge" / "bridge.py").read_text()
+    assert '"python3", "-c", "\'import time;print(time.time())\'"' in src and '"-o", "ConnectTimeout=10"' in src
+
+
+def test_a_retry_that_fails_to_come_up_is_ended_and_the_working_sandbox_is_kept(rtt, tmp_path, capsys):
+    rtt["sb-1"] = five(2.4)
+    def hook():
+        if len(FakeSandbox.created) == 2:
+            raise ConnectionError("no tunnel")
+    FakeSandbox.tunnels_hook = hook
+    st = tmp_path / "m.json"
+    assert mm.main(["up", "--state", str(st)]) == 0
+    first, second = (c[2] for c in FakeSandbox.created)
+    assert second.terminated and not first.terminated and first.detached and len(FakeSandbox.created) == 2
+    out = capsys.readouterr().out
+    assert "try 2 failed (the tunnel for port 22 did not come up in 2 minutes); keeping sb-1, ssh round trip median 2.40 s" in out
+    state = json.loads(st.read_text())
+    assert state["sandbox_id"] == "sb-1" and state["ready"] is True and "also_running" not in state
+    assert files(tmp_path) == ["m.json", "m.json.key", "m.json.key.pub", "m.json.known_hosts"]
+
+
+def test_up_fails_when_no_sandbox_ever_worked(rtt, tmp_path, capsys):
+    FakeSandbox.tunnels_hook = lambda: (_ for _ in ()).throw(ConnectionError("no tunnel"))
+    assert mm.main(["up", "--state", str(tmp_path / "m.json")]) == 1
+    assert FakeSandbox.created[0][2].terminated and files(tmp_path) == []
+
+
+def test_down_ends_the_second_sandbox_up_left_running_and_status_and_list_name_it(rtt, tmp_path, capsys, monkeypatch):
+    rtt["sb-1"], rtt["sb-2"] = five(2.4), five(1.3)
+    FakeSandbox.tunnels_hook = lambda: setattr(FakeSandbox, "fail_terminate", len(FakeSandbox.created) == 2)
+    st = tmp_path / "m.json"
+    assert mm.main(["up", "--state", str(st)]) == 1
+    state = json.loads(st.read_text())
+    assert state["sandbox_id"] == "sb-2" and state["also_running"] == ["sb-1"]
+    FakeSandbox.fail_terminate = False
+    monkeypatch.setattr(mm, "time_ssh", lambda state: 1.2)
+    capsys.readouterr()
+    assert mm.main(["status", "--state", str(st)]) in (0, 2)
+    assert "also running: sandbox sb-1" in capsys.readouterr().out
+    assert mm.main(["list", "--state", str(st)]) == 0
+    out = capsys.readouterr().out
+    assert "sb-1" in out and "also running, named in the state file" in out and "the state file's sandbox" in out
+    assert mm.main(["down", "--state", str(st)]) == 0
+    out = capsys.readouterr().out
+    assert all(c[2].terminated for c in FakeSandbox.created)
+    assert "sandbox sb-2 terminated" in out and "sandbox sb-1 terminated (it was also running)" in out
+    assert files(tmp_path) == ["m.json"] and "also_running" not in json.loads(st.read_text())
+
+
+def test_down_that_cannot_end_the_second_sandbox_keeps_the_key_files(rtt, tmp_path, capsys):
+    st = write_state(tmp_path, also_running=["sb-2"])
+    fail = {"sb-2"}
+    real = mm.terminate
+    def terminate(m, sid, only_ours=False):
+        if sid in fail:
+            raise mm.MachineToolError(f"sandbox {sid} could not be ended")
+        return real(m, sid, only_ours)
+    mm.terminate, orig = terminate, mm.terminate
+    try:
+        assert mm.main(["down", "--state", str(st)]) == 1
+    finally:
+        mm.terminate = orig
+    assert len(files(tmp_path)) == 4 and "ended_at" not in json.loads(st.read_text())
 
 
 # ---- down, status, list ---------------------------------------------------------------------------------------------

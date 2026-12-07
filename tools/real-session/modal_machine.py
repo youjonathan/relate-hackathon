@@ -2,7 +2,7 @@
 """The other machine of a real-session run, as a Sandbox in Jonathan's own Modal workspace.
 
   modal_machine.py up [--state FILE] [--hours H] [--cpu N] [--memory MiB] [--max-rtt SECONDS] [--tries N]
-                                                                          make the machine, print the run.py arguments; measures the ssh round trip and
+                                                                          make the machine, print the run.py arguments; measures the ssh round trip (as the bridge's clock does) and
                                                                           makes a fresh sandbox (up to --tries in all) when the median is --max-rtt or more
   modal_machine.py status [--state FILE] [--max-rtt SECONDS]              asks Modal: running or not, and until when; measures the ssh round trip
   modal_machine.py install-claude [--state FILE] [--no-token | --token-from-keychain]
@@ -200,9 +200,19 @@ def cmd_up(a):
         public = Path(str(key) + ".pub").read_text().strip()
         kept = None                              # the best sandbox so far; it is the only one left running between tries
         for n in range(a.tries):
-            att = start_sandbox(m, a, public, zone, state_path, known if n == 0 else Path(f"{known}.try{n + 1}"), attempts, ended_log)
+            before = len(attempts)
+            try:
+                att = start_sandbox(m, a, public, zone, state_path, known if n == 0 else Path(f"{known}.try{n + 1}"), attempts, ended_log)
+                values = measure_rtt(att["state"])
+            except Exception as e:
+                if kept is None:
+                    raise
+                for failed in attempts[before:]:         # a retry that did not come up is ended; the working one stays
+                    if not failed["ended"]:
+                        end_attempt(m, failed, state_path, attempts, ended_log)
+                print(f"try {n + 1} failed ({e}); keeping {kept['sb'].object_id}, ssh round trip median {kept['median']:.2f} s")
+                break
             state = att["state"]
-            values = measure_rtt(state)
             att["median"] = statistics.median(values)
             state.update(ssh_rtt_median_s=round(att["median"], 3), ssh_rtt_s=values)
             save_state(state_path, attempts, ended_log)
@@ -323,15 +333,28 @@ def end_attempt(m, att, state_path, attempts, ended_log):
     how = terminate(m, att["sb"].object_id)
     att["ended"] = True
     att["known"].unlink(missing_ok=True)
-    ended_log.append({"sandbox_id": att["sb"].object_id, "ssh_rtt_median_s": round(att["median"], 3), "ended_at": iso(now())})
+    median = att["median"]
+    ended_log.append({"sandbox_id": att["sb"].object_id, "ssh_rtt_median_s": None if median is None else round(median, 3), "ended_at": iso(now())})
     save_state(state_path, attempts, ended_log)
-    print(f"sandbox {att['sb'].object_id} (median {att['median']:.2f} s) " + ("ended" if how == "ended" else "is gone"))
+    print(f"sandbox {att['sb'].object_id} " + ("" if median is None else f"(median {median:.2f} s) ") + ("ended" if how == "ended" else "is gone"))
+
+
+CLOCK_COMMAND = ["python3", "-c", "'import time;print(time.time())'"]     # the remote command of the bridge's clock reading
+
+
+def bridge_ssh_argv(state) -> list:
+    """The ssh command as the bridge builds it (`bridge.py` `self.ssh`): the run's `--ssh-option`s, then BatchMode=yes and
+    ConnectTimeout=10, then the host."""
+    return ["ssh", *(a for o in ssh_options(state) for a in ("-o", o)), "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
+            f"{state['user']}@{state['host']}"]
 
 
 def time_ssh(state) -> float:
-    """Wall time around one ssh call of `true`, as the bridge's clock measures its round trip."""
+    """Wall time (`time.time()` before and after) of one ssh call that runs `python3 -c 'import time;print(time.time())'` on
+    the sandbox, with the ssh options of the bridge: exactly what the bridge's `clock` event times as `rtt_s`, so it
+    includes starting python3 there and the figures compare."""
     t0 = time.time()
-    r = subprocess.run(ssh_argv(state, "true"), capture_output=True, timeout=60, stdin=subprocess.DEVNULL)
+    r = subprocess.run([*bridge_ssh_argv(state), *CLOCK_COMMAND], capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL)
     t1 = time.time()
     if r.returncode != 0:
         raise MachineToolError("an ssh call to the sandbox failed while measuring the round trip")
@@ -364,6 +387,8 @@ def cmd_status(a):
         left = (datetime.strptime(state["ends_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc) - now()).total_seconds()
         extra = f"; the state file says it ended at {state['ended_at']}, but Modal shows it running: run `down`" if state.get("ended_at") else ""
         print(f"running: sandbox {state['sandbox_id']} on {state['host']}:{state['port']}, until {state['ends_at']} ({max(0, int(left // 60))} minutes left){extra}")
+        for sid in state.get("also_running") or []:
+            print(f"also running: sandbox {sid} (`up` was stopped while it held a second one); `down` ends it too")
         try:
             print(rtt_line(statistics.median(values := measure_rtt(state)), a.max_rtt, len(values)))
         except (MachineToolError, subprocess.TimeoutExpired, KeyError) as e:
@@ -410,19 +435,36 @@ def cmd_down(a):
         print(f"down: sandbox {a.id} " + ("terminated" if how == "ended" else "is not known to Modal any more (nothing to end)"))
         return 0
     state = load_state(a.state)
-    how = terminate(modal(), state["sandbox_id"])
-    for f in (state["key"], state["key"] + ".pub", state["known_hosts"]):
+    m = modal()
+    also = list(state.get("also_running") or [])        # `up` was stopped while it held a second sandbox: end it too
+    hows, failed = {}, []
+    for sid in [state["sandbox_id"], *also]:
+        try:
+            hows[sid] = terminate(m, sid)
+        except MachineToolError as e:
+            failed.append(str(e))
+    if failed:
+        raise MachineToolError(" ".join(failed) + (f" Ended: {', '.join(sorted(hows))}." if hows else ""))
+    canonical = Path(str(Path(a.state)) + ".known_hosts")      # `up` names a second sandbox's known_hosts `.try2`, `.try3`
+    for f in (state["key"], state["key"] + ".pub", state["known_hosts"], canonical, *canonical.parent.glob(canonical.name + ".try*")):
         Path(f).unlink(missing_ok=True)
+    state.pop("also_running", None)
     state["ended_at"] = iso(now())
     Path(a.state).write_text(json.dumps(state, indent=2) + "\n")
-    print(f"down: sandbox {state['sandbox_id']} " + ("terminated" if how == "ended" else "is not known to Modal any more (finished and gone)")
-          + "; the throwaway key files are deleted")
+    for sid, how in hows.items():
+        print(f"down: sandbox {sid} " + ("terminated" if how == "ended" else "is not known to Modal any more (finished and gone)")
+              + ("" if sid == state["sandbox_id"] else " (it was also running)"))
+    print("down: the throwaway key files are deleted")
     return 0
 
 
 def cmd_list(a):
     m = modal()
     found = 0
+    try:                                         # which running ones the state file names (a held second one is `also_running`)
+        recorded = json.loads(Path(a.state).read_text())
+    except (OSError, ValueError):
+        recorded = {}
     for sb in m.Sandbox.list(tags={"tool": APP_NAME}):
         if sb.poll() is not None:
             continue
@@ -433,7 +475,9 @@ def cmd_list(a):
             age = f"{age} minutes old, ends {tags.get('ends_at', '?')}"
         except (KeyError, ValueError):
             age = "age unknown"
-        print(f"{sb.object_id}  {age}")
+        note = ("  (the state file's sandbox)" if sb.object_id == recorded.get("sandbox_id")
+                else "  (also running, named in the state file: `down` ends it)" if sb.object_id in (recorded.get("also_running") or []) else "")
+        print(f"{sb.object_id}  {age}{note}")
     if not found:
         print("no running sandbox of this tool")
     return 0
@@ -503,7 +547,7 @@ def build_parser():
     up.add_argument("--tz", metavar="ZONE", help="the machine's time zone (default: the Mac's, so the clock times the hooks write read the same on both)")
     up.add_argument("--memory", type=int, default=4096, metavar="MiB")
     up.add_argument("--tries", type=int, default=3, metavar="N", help="sandboxes to make at most when the ssh round trip is too slow (default 3, at least 1)")
-    for name in ("up", "status", "down", "install-claude"):
+    for name in ("up", "status", "down", "install-claude", "list"):
         sp = up if name == "up" else sub.add_parser(name)
         sp.add_argument("--state", default=DEFAULT_STATE, metavar="FILE", help=f"default {DEFAULT_STATE}")
     for name in ("up", "status"):
@@ -513,7 +557,6 @@ def build_parser():
     both = sub.choices["install-claude"].add_mutually_exclusive_group()
     both.add_argument("--no-token", action="store_true", help="install without a login (the stand-in)")
     both.add_argument("--token-from-keychain", action="store_true", help="use the token `claude_token.py store` keeps in the Keychain (no prompt)")
-    sub.add_parser("list")
     return p
 
 
