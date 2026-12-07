@@ -24,7 +24,9 @@ def spec(**over):
 
 
 def test_the_drafted_pick_is_shown_in_plain_words_with_a_confirm_button(tmp_path):
-    s = run(spec(), tmp_path)["screen"]
+    on = spec()
+    on["answers"]["/api/switches"] = {"talk": True}
+    s = run(on, tmp_path)["screen"]
     t = text(s)
     assert "Drafted in Talk" in t and "Texts is the way volunteers take a shift" in t and "Picks: Texts" in t
     assert 'data-nw="qd-confirm"' in s and "Review and confirm" not in s
@@ -44,3 +46,12 @@ def test_a_draft_that_is_not_there_says_so(tmp_path):
     a = answers()
     out = run({"hash": ROUTE, "answers": a, "steps": []}, tmp_path)
     assert "That draft is not here." in out["screen"] and 'data-nw="qd-confirm"' not in out["screen"]
+
+
+def test_with_the_talk_switch_off_the_drafted_question_page_names_no_talk(tmp_path):
+    a = spec()
+    a["answers"]["/api/switches"] = {"talk": False}
+    off = run(a, tmp_path)["screen"]
+    assert "Drafted in Talk" not in text(off) and "Drafted question" in text(off) and 'data-nw="qd-confirm"' in off
+    a["answers"]["/api/switches"] = {"talk": True}
+    assert "Drafted in Talk" in text(run(a, tmp_path)["screen"])

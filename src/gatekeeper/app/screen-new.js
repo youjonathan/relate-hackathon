@@ -595,7 +595,7 @@
     return !!(d && d.status === 'ready' && d.suggestion && d.suggestion.fits !== false && ctx && ctx.ver && d.version === ctx.ver.id);
   }
   function sgHead() {
-    if (sgFromTalk()) return sgTalkHead();
+    if (sgFromTalk()) return sgTalkHead();   // with the talk switch off it names no Talk and links to none
     return '<div class="np-h hd">Suggested change<span class="tag">Draft</span>' +
       (sgCurrent(S.ctx) ? '<span class="n">Written from what you pasted. It can be wrong: check each line.</span><span class="grow"></span>' +
         '<span class="btn sm ghost" data-nw="sg-edit">Edit what I pasted</span>' : '') + '</div>';
@@ -603,7 +603,7 @@
   function sgFromTalk() { return !!(S.sg && S.sg.data && S.sg.data.kind === 'talk'); }   // a suggestion the Talk screen drafted
   function sgTalkHead() {
     return '<div class="np-h hd">Suggested change<span class="tag">Draft</span>' +
-      (sgCurrent(S.ctx) ? '<span class="n">Written from what you asked in Talk. It can be wrong: check each line.</span><span class="grow"></span>' +
+      (App.switchOn('talk') && sgCurrent(S.ctx) ? '<span class="n">Written from what you asked in Talk. It can be wrong: check each line.</span><span class="grow"></span>' +
         '<span class="btn sm ghost" data-go="#/talk">Back to Talk</span>' : '') + '</div>';
   }
   function sgShell(left, right, foot) {
@@ -761,7 +761,7 @@
         : '<div class="acts nw-wait">' + SPIN + 'Reading the draft…</div>';
       return sgShell('', '<div class="np-h hd">Drafted question</div>' + h, '');
     }
-    h = '<div class="np-h hd">Drafted in Talk<span class="tag">Draft</span><span class="n">Nothing is made until you confirm it.</span></div>' +
+    h = '<div class="np-h hd">' + (App.switchOn('talk') ? 'Drafted in Talk' : 'Drafted question') + '<span class="tag">Draft</span><span class="n">Nothing is made until you confirm it.</span></div>' +
       '<div class="note nw-bnote">' + esc(d.sentence || '') + '</div>' + (d.reason ? '<div class="note nw-bnote">Why: ' + esc(d.reason) + '</div>' : '') +
       qdLines(d).map(function (l) { return '<div class="srow">' + esc(l) + '</div>'; }).join('');
     var foot = footText({ text: 'Check the lines, then confirm it yourself.' }) + '<span class="grow"></span>' +
