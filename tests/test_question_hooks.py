@@ -490,14 +490,14 @@ def test_with_the_switch_off_a_note_refuses_an_option_and_a_question_as_main_did
     said = {}
     for item in ("q1", "o1", "n1"):
         with pytest.raises(research.ResearchError) as e:
-            research._check_targets([("SUPPORTS", item)], found)
+            research._check_targets([("SUPPORTS", item)], found, None)
         said[item] = str(e.value)
     assert said["q1"] == FIXTURE["research"]["q1"] and said["n1"] == FIXTURE["research"]["n1"]
     assert said["o1"] == FIXTURE["research"]["missing"].replace("missing", "o1")  # an unknown id's refusal
     monkeypatch.setenv("RELATE_SWITCHES_ON", "questions")
-    research._check_targets([("SUPPORTS", "o1")], found)
+    research._check_targets([("SUPPORTS", "o1")], found, None)
     with pytest.raises(research.ResearchError, match="change, an idea or an option, so nothing"):
-        research._check_targets([("SUPPORTS", "q1")], found)
+        research._check_targets([("SUPPORTS", "q1")], found, None)
 
 
 def test_with_the_switch_off_claim_option_and_a_note_on_an_option_record_nothing(world, ups):
