@@ -1651,3 +1651,75 @@ def test_extras_results_print_one_line_each(tmp_path, monkeypatch, capsys):
     r.say_extras_results()
     out = capsys.readouterr().out
     assert "open-question: passed" in out and "ask-team: failed: it did not run" in out
+
+
+# ---- the review's fixes ------------------------------------------------------------------------------------------------
+
+def test_a_stuck_h5_turn_is_stopped_by_its_pid_where_the_flow_waits_and_never_waited_for_again(tmp_path, monkeypatch):
+    r = extras_runner(tmp_path, monkeypatch, "--extras", "open-question")
+    r.extras_detail = {"notes": []}
+    r.helper_pids[("H5", 1)] = 4242
+    stopped, alive = [], {"on": True}
+    monkeypatch.setattr(r.mac, "kill", lambda pid, what: stopped.append((pid, what)) or alive.update(on=False) or True)
+    monkeypatch.setattr(r, "helper_ended", lambda h, n: None if alive["on"] else {"ended_at": "x"})
+    with pytest.raises(runner.ExtraFailed, match="still running"):
+        r.oq_wait_helper(1, 0.01)
+    assert stopped == [(4242, "helper.py")] and any("stopped by its process id" in n for n in r.extras_detail["notes"])
+    r.wait_extras_helper()          # the turn is already stopped: no second wait, no second kill
+    assert stopped == [(4242, "helper.py")]
+
+
+def test_the_flows_own_reason_is_kept_and_oq_problem_is_used_only_when_the_flow_got_through(tmp_path, monkeypatch):
+    r = extras_runner(tmp_path, monkeypatch, "--extras", "open-question")
+    (r.run_dir / "extras" / "transcripts").mkdir(parents=True)
+    r.extras_detail = {"notes": []}
+    monkeypatch.setattr(r, "evidence", lambda *a, **k: type("R", (), {"stdout": "{}"})())
+    r.oq = {"raised": {"id": "r"}, "asked": None, "picked": None, "other_before": None}
+    r.extras_results["open-question"] = (False, "H5-1 was still running after 60 s")
+    r.conclude_open_question()
+    assert r.extras_results["open-question"] == (False, "H5-1 was still running after 60 s")
+    del r.extras_results["open-question"]
+    r.conclude_open_question()
+    assert r.extras_results["open-question"] == (False, "no question was asked from H5's clash")
+
+
+def test_an_error_that_is_not_a_plain_extra_failure_still_collects_and_concludes_but_ctrl_c_does_not(tmp_path, monkeypatch):
+    for boom, collected in ((runner.MachineError("ssh gone"), True), (KeyboardInterrupt(), False)):
+        r = extras_runner(tmp_path / str(collected), monkeypatch, "--extras", "open-question")
+        r.run_dir.mkdir(parents=True)
+        calls = []
+        monkeypatch.setattr(r, "change_log_lines", lambda: 0)
+        monkeypatch.setattr(r, "restart_for_extras", lambda on: None)
+        monkeypatch.setattr(r, "start_extras_helper", lambda on: r.helper_pids.__setitem__(("H5", 1), 1))
+        monkeypatch.setattr(r, "run_extra_flows", lambda: (_ for _ in ()).throw(boom))
+        monkeypatch.setattr(r, "wait_extras_helper", lambda: calls.append("wait"))
+        monkeypatch.setattr(r, "collect_extras", lambda: calls.append("collect") or (_ for _ in ()).throw(OSError("disk")))
+        monkeypatch.setattr(r, "conclude_extras", lambda: calls.append("conclude"))
+        if collected:
+            r.run_extras()
+            assert calls == ["wait", "collect", "conclude"]       # the collect error is only noted
+            assert any("failed: disk" in n for n in r.extras_detail["notes"])
+            assert r.extras_results["open-question"][0] is False and "ssh gone" in r.extras_results["open-question"][1]
+        else:
+            with pytest.raises(KeyboardInterrupt):
+                r.run_extras()
+            assert calls == []
+
+
+def test_the_raise_is_read_only_once_it_is_linked_to_h5s_line():
+    assert "MATCH (r:Raised)-[:RAISES]->(s:SaidBack)" in runner.Q_RAISED and "OPTIONAL MATCH (r)-[:RAISES]" not in runner.Q_RAISED
+
+
+def test_hook_words_reads_output_when_a_hook_event_has_no_stdout(tmp_path):
+    out = json.dumps({"hookSpecificOutput": {"additionalContext": "words"}})
+    path = tmp_path / "t.jsonl"
+    path.write_text(json.dumps({"read_at": "t", "line": json.dumps({"type": "system", "subtype": "hook_response", "hook_name": "h", "output": out})}) + "\n")
+    assert runner.Runner.hook_words(path)[0]["words"] == "words"
+
+
+def test_the_extras_only_dry_plan_describes_what_it_does_not_the_timeline(tmp_path, capsys):
+    assert runner.main([*map(str, base_args(tmp_path)), "--extras-only", "--extras", "open-question", "--dry"]) == 0
+    out = capsys.readouterr().out
+    assert "change 1 and change 2 at once" in out and "H5 only" in out
+    for gone in ("t0:", "H2's second prompt", "up to that moment only", "CARD: change 1", "H3, H4"):
+        assert gone not in out, gone

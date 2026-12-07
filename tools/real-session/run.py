@@ -103,7 +103,7 @@ C2_PRODUCT = ("Pantry Weekend is a command-line tool, in three independent parts
 PATTERNS_C = PARTS["C"][2]
 
 # the open-question flow's reads of the Mac copy's graph (what `GET /api/questions` is made from)
-Q_RAISED = ("MATCH (r:Raised) OPTIONAL MATCH (r)-[:RAISES]->(s:SaidBack) OPTIONAL MATCH (s)-[:OF]->(v:Version) "
+Q_RAISED = ("MATCH (r:Raised)-[:RAISES]->(s:SaidBack) OPTIONAL MATCH (s)-[:OF]->(v:Version) "   # only once linked to H5's line
             "RETURN r.id AS id, r.options AS options, r.at AS at, s.line AS line, v.id AS version ORDER BY at, id")
 Q_ASKED = ("MATCH (v:Version)-[:ASKS]->(q:Question)-[:ASKED_FROM]->(r:Raised {id: $r}) "
            "RETURN v.id AS version, v.at AS at, q.id AS question, q.title AS title ORDER BY at")
@@ -271,8 +271,11 @@ def extras_switches(names, others=()):
     return list(dict.fromkeys([*(EXTRAS[n][0] for n in names), *others]))
 
 
-def extras_line(names, others=()):
+def extras_line(names, others=(), only=False):
     """The one plain line of the plan, the preflight and `--dry` about the extras (printed only when some are given)."""
+    if only:
+        return (f"Extras only: after version 1 the stand-in signs change 1 and change 2 at once; no helper H1 to H4 runs and nothing is scored. The runner then "
+                f"restarts the Mac's `up` with {', '.join(extras_switches(names, others))} turned on, starts a fifth helper (H5) there and runs the extras: {', '.join(names)}.")
     return (f"Extras, after the last scored step: {', '.join(names)}. The runner then restarts `up` (and the page server) on the Mac with "
             f"{', '.join(extras_switches(names, others))} turned on, starts a fifth helper (H5) there, and the extras stay in the saved session; "
             "the score covers H1 to H4 up to that moment only.")
@@ -681,7 +684,7 @@ class Runner:
         machine and what is missing."""
         say(switches_line(self.switches))
         if self.extras:
-            say(extras_line(self.extras, self.switches))
+            say(extras_line(self.extras, self.switches, self.extras_only))
         self.prepare_auth()
         if isinstance(self.other, SshMachine) and self.args.claude_other is None and self.args.claude == "claude":
             found = self.other.run(["bash", "-lc", "command -v claude"], check=False, timeout=60)
@@ -1613,9 +1616,10 @@ class Runner:
         said and kept in `extras_detail`; it never touches what was scored."""
         on = extras_switches(self.extras, self.switches)
         say("")
-        say(extras_line(self.extras, self.switches))
+        say(extras_line(self.extras, self.switches, self.extras_only))
         self.extras_detail = {"names": list(self.extras), "switches": on, "restarted_at": None, "notes": [],
                               "mac_change_log_lines": {"before_restart": self.change_log_lines()}}
+        interrupted = False
         try:
             self.restart_for_extras(on)
             self.extras_detail["mac_change_log_lines"]["after_restart"] = self.change_log_lines()
@@ -1623,11 +1627,20 @@ class Runner:
                 print_extras_card()
             self.start_extras_helper(on)
             self.run_extra_flows()
-            self.wait_extras_helper()
-            self.collect_extras()
-            self.conclude_extras()
+        except KeyboardInterrupt:
+            interrupted = True   # noted, saved and stopped by the caller; nothing more is collected here
+            raise
         except Exception as e:   # noqa: BLE001 - a StartError, an OSError, anything: the scored part is saved and stays as it is
             self.extras_note(f"stopped: {e}")
+            for name in self.extras:
+                self.extras_results.setdefault(name, (False, f"stopped: {e}"))
+        finally:
+            if not interrupted and (EXTRA_HELPER, 1) in self.helper_pids:   # what H5 did is kept whatever stopped the flow
+                for step in (self.wait_extras_helper, self.collect_extras, self.conclude_extras):
+                    try:
+                        step()
+                    except Exception as e:   # noqa: BLE001 - its own error is only noted
+                        self.extras_note(f"{step.__name__} failed: {e}")
         try:
             self.extras_detail["mac_change_log_lines"]["at_end"] = self.change_log_lines()
         except Exception:   # noqa: BLE001
@@ -1743,6 +1756,8 @@ class Runner:
         end = time.monotonic() + seconds
         while not self.helper_ended(EXTRA_HELPER, n):
             if time.monotonic() > end:
+                if self.mac.kill(self.helper_pids[(EXTRA_HELPER, n)], "helper.py"):   # stopped here, by its process id: nothing waits for it again
+                    self.extras_note(f"{EXTRA_HELPER}-{n} was still running after {seconds:.0f} s and was stopped by its process id")
                 raise ExtraFailed(f"{EXTRA_HELPER}-{n} was still running after {seconds:.0f} s")
             time.sleep(0.5)
 
@@ -1880,7 +1895,8 @@ class Runner:
                 obj = json.loads(wrapper["line"])
                 if obj.get("type") != "system" or obj.get("subtype") != "hook_response":
                     continue
-                spec = (json.loads(obj.get("stdout") or "null") or {}).get("hookSpecificOutput") or {}
+                # a hook event carries the hook's output as `stdout` (and `output`, stdout and stderr together)
+                spec = (json.loads(obj.get("stdout") or obj.get("output") or "null") or {}).get("hookSpecificOutput") or {}
             except (ValueError, KeyError, TypeError, AttributeError):
                 continue
             if spec.get("additionalContext"):
@@ -1923,7 +1939,8 @@ class Runner:
             mac_seen = json.loads(mac.stdout)["items"]
         except (ValueError, KeyError):
             mac_seen = {}
-        why = self.oq_problem(oq, words, other)
+        flow = self.extras_results.get("open-question")
+        why = flow[1] if flow and not flow[0] else self.oq_problem(oq, words, other)   # the flow's own reason stays when it already failed
         (rd / "open-question.json").write_text(json.dumps({"records": records, "mac_change_log": mac_seen, "other_change_log": other,
                                                            "heard_first_turn_has_clash_sentence": "--clash" in words.get("H5-1", ""),
                                                            "heard_second_turn_has_the_pick": "settles the question" in words.get("H5-2", ""),
@@ -2110,13 +2127,17 @@ def dry(args):
     ]
     if args.extras:
         names = parse_extras(args.extras)
-        steps.insert(len(steps) - 1, f"Extras ({', '.join(names)}), only after the scored evidence is collected: stop the Mac's `up`" + (" and the page server" if args.signer == "person" else "") +
+        steps.insert(len(steps) - 1, f"Extras ({', '.join(names)}), {'after change 2 is signed' if args.extras_only else 'only after the scored evidence is collected'}: stop the Mac's `up`" + (" and the page server" if args.signer == "person" else "") +
                      f" by process id and start them again with RELATE_SWITCHES_ON={','.join(extras_switches(names, parse_switches(args.switches)))}; "
                      + ("print one card, \"" + RELOAD_LINE + "\"; " if args.signer == "person" else "") +
                      f"start a fifth helper, {EXTRA_HELPER}, on the Mac with those switches; its evidence goes to RUN_DIR/extras/, never into the score; the extras stay in the saved session.")
     if args.extras_only:
-        steps.insert(0, "EXTRAS-ONLY: after version 1 the stand-in signs change 1 and change 2 at once; no helper H1 to H4 runs, no timeline is followed and nothing is scored "
-                        "(score.py says so); only the extras below run, with H5 on the `claude` given by --claude and --model.")
+        gone = ("Sign version 1", "t0:", "Change 1", "H2's second prompt", "Every helper ends", "Clock reading 3")
+        steps = [("On each machine: a fresh git project from tools/real-session/project; on the Mac a worktree for H5 only." if s.startswith("On each machine: a fresh git project") else s)
+                 for s in steps if not s.startswith(gone)]
+        steps.insert(len(steps) - 1, "Sign version 1; then, with no helper running and no wait, the stand-in signs change 1 and change 2 at once (the other copy must hold change 2); "
+                                     "record scored_end_at in run.json, which says extras_only. No helper H1 to H4 runs and nothing is scored (score.py says so).")
+        steps.insert(0, "EXTRAS-ONLY: only the extras below run, with H5 on the `claude` given by --claude and --model.")
     if args.save_session:
         steps.append(f"Save the session to {args.save_session} (the other copy without its keys/), check no private key is in it.")
     steps.append("Run score.py on RUN_DIR and print its output.")
@@ -2129,11 +2150,12 @@ def dry(args):
         say(f"{i}. {s}")
     say(switches_line(parse_switches(args.switches)))
     if args.extras:
-        say(extras_line(parse_extras(args.extras), parse_switches(args.switches)))
+        say(extras_line(parse_extras(args.extras), parse_switches(args.switches), args.extras_only))
     if args.signer == "person":
         say("")
         print_questions(parse_extras(args.extras))
-    for which, title in (("v1", "CARD: version 1"), ("change1", "CARD: change 1 (drops part C)"), ("change2", "CARD: change 2 (changes the product statement)")):
+    cards = (("v1", "CARD: version 1"), ("change1", "CARD: change 1 (drops part C)"), ("change2", "CARD: change 2 (changes the product statement)"))
+    for which, title in (() if args.extras_only else cards):
         print_card(which, title + ("" if args.signer == "person" else " (stand-in signer: signed through up's socket, no card is shown)"))
     return 0
 
