@@ -168,6 +168,7 @@ def fake(monkeypatch, tmp_path):
             f.write_text("k")
     monkeypatch.setattr(mm, "make_key", make_key)
     monkeypatch.setattr(mm.time, "sleep", lambda s: None)
+    monkeypatch.setattr(mm, "time_ssh", lambda state: 1.2)     # no ssh to anywhere: a normal round trip
     fm.live = live
     return fm
 
@@ -253,6 +254,126 @@ def test_a_sandbox_is_recorded_before_the_tunnel(fake, tmp_path):
     FakeSandbox.tunnels_hook = lambda: seen.setdefault("state", json.loads((tmp_path / "m.json").read_text()))
     mm.main(["up", "--state", str(tmp_path / "m.json")])
     assert seen["state"]["sandbox_id"] == "sb-new" and seen["state"]["ready"] is False
+
+
+# ---- the ssh round trip: slow sandboxes are replaced ------------------------------------------------------------------
+
+@pytest.fixture
+def rtt(fake, monkeypatch):
+    """Sandboxes sb-1, sb-2, ... whose ssh calls take the seconds a test lists per sandbox (the fake timer reads the
+    state's own sandbox id, so it times the sandbox the call would go to)."""
+    count = iter(range(1, 100))
+    speeds = {}
+
+    def create(*argv, **kw):
+        sb = FakeSandbox(f"sb-{next(count)}")
+        sb.tags = dict(kw.get("tags") or {})
+        FakeSandbox.created.append((argv, kw, sb))
+        fake.live[sb.object_id] = sb
+        return sb
+    fake.Sandbox.create = create
+    monkeypatch.setattr(mm, "time_ssh", lambda state: speeds[state["sandbox_id"]].pop(0))
+    return speeds
+
+
+def five(x):
+    return [x, x + 0.02, x - 0.02, x + 0.01, x - 0.01]
+
+
+def test_a_fast_first_sandbox_is_kept(rtt, tmp_path, capsys):
+    rtt["sb-1"] = five(1.24)
+    st = tmp_path / "m.json"
+    assert mm.main(["up", "--state", str(st)]) == 0
+    out = capsys.readouterr().out
+    assert "ssh round trip: median 1.24 s of 5 (normal is under 1.8 s)" in out
+    assert len(FakeSandbox.created) == 1 and not FakeSandbox.created[0][2].terminated and FakeSandbox.created[0][2].detached
+    state = json.loads(st.read_text())
+    assert state["sandbox_id"] == "sb-1" and state["ready"] is True and "ended_sandboxes" not in state and "also_running" not in state
+
+
+def test_slow_then_fast_ends_the_first_and_keeps_the_second(rtt, tmp_path, capsys):
+    rtt["sb-1"], rtt["sb-2"] = five(2.4), five(1.3)
+    st = tmp_path / "m.json"
+    assert mm.main(["up", "--state", str(st)]) == 0
+    first, second = (c[2] for c in FakeSandbox.created)
+    assert first.terminated and not second.terminated and second.detached and len(FakeSandbox.created) == 2
+    state = json.loads(st.read_text())
+    assert state["sandbox_id"] == "sb-2" and state["ssh_rtt_median_s"] == 1.3 and "also_running" not in state
+    assert [e["sandbox_id"] for e in state["ended_sandboxes"]] == ["sb-1"] and state["ended_sandboxes"][0]["ssh_rtt_median_s"] == 2.4
+    assert files(tmp_path) == ["m.json", "m.json.key", "m.json.key.pub", "m.json.known_hosts"]     # the winner's known_hosts is in its place
+    out = capsys.readouterr().out
+    print(out)
+    assert out.count("ssh round trip:") == 2 and "slow" in out and "run.py:   --other ssh:root@h.modal.host:/root/relate" in out
+
+
+def test_all_slow_keeps_the_fastest_and_ends_the_others(rtt, tmp_path, capsys):
+    rtt["sb-1"], rtt["sb-2"], rtt["sb-3"] = five(2.5), five(2.0), five(2.3)
+    st = tmp_path / "m.json"
+    assert mm.main(["up", "--state", str(st)]) == 0
+    sbs = [c[2] for c in FakeSandbox.created]
+    assert [s.terminated for s in sbs] == [True, False, True] and sbs[1].detached
+    state = json.loads(st.read_text())
+    assert state["sandbox_id"] == "sb-2" and state["ready"] is True and len(state["ended_sandboxes"]) == 2
+    assert "all 3 sandboxes were slow; kept the fastest (median 2.00 s); its travel numbers will be slower" in capsys.readouterr().out
+    assert files(tmp_path) == ["m.json", "m.json.key", "m.json.key.pub", "m.json.known_hosts"]
+    assert "sb-2" in (tmp_path / "m.json").read_text() and (tmp_path / "m.json.known_hosts").exists()
+
+
+def test_never_more_than_two_run_at_once_and_only_one_at_the_end(rtt, tmp_path):
+    rtt["sb-1"], rtt["sb-2"], rtt["sb-3"] = five(2.5), five(2.0), five(2.3)
+    mm.main(["up", "--state", str(tmp_path / "m.json")])
+    assert sum(not c[2].terminated for c in FakeSandbox.created) == 1
+
+
+def test_the_state_file_holds_the_median_and_the_five_values(rtt, tmp_path):
+    rtt["sb-1"] = [1.1, 1.5, 1.2, 1.3, 1.4]
+    st = tmp_path / "m.json"
+    mm.main(["up", "--state", str(st)])
+    state = json.loads(st.read_text())
+    assert state["ssh_rtt_median_s"] == 1.3 and state["ssh_rtt_s"] == [1.1, 1.5, 1.2, 1.3, 1.4]
+
+
+def test_tries_1_keeps_the_first_whatever_its_speed_and_says_it_is_slow(rtt, tmp_path, capsys):
+    rtt["sb-1"] = five(2.4)
+    st = tmp_path / "m.json"
+    assert mm.main(["up", "--state", str(st), "--tries", "1"]) == 0
+    assert len(FakeSandbox.created) == 1 and not FakeSandbox.created[0][2].terminated
+    out = capsys.readouterr().out
+    assert "ssh round trip: median 2.40 s of 5" in out and "that sandbox is slow (2.40 s" in out and "--tries 1: kept" in out
+    assert json.loads(st.read_text())["sandbox_id"] == "sb-1"
+
+
+def test_max_rtt_moves_the_limit_and_tries_below_1_is_refused(rtt, tmp_path, capsys):
+    rtt["sb-1"] = five(2.4)
+    assert mm.main(["up", "--state", str(tmp_path / "m.json"), "--max-rtt", "3"]) == 0
+    assert len(FakeSandbox.created) == 1 and "normal is under 3 s" in capsys.readouterr().out
+    assert mm.main(["up", "--state", str(tmp_path / "n.json"), "--tries", "0"]) == 1
+    assert len(FakeSandbox.created) == 1 and "at least 1" in capsys.readouterr().err
+
+
+def test_a_slow_sandbox_that_cannot_be_ended_stops_up_and_ends_what_it_can(rtt, tmp_path, capsys):
+    rtt["sb-1"], rtt["sb-2"] = five(2.4), five(1.3)
+    FakeSandbox.tunnels_hook = lambda: setattr(FakeSandbox, "fail_terminate", len(FakeSandbox.created) == 2)
+    st = tmp_path / "m.json"
+    assert mm.main(["up", "--state", str(st)]) == 1
+    err = capsys.readouterr().err
+    assert "down --id sb-1" in err and "down --id sb-2" in err and json.loads(st.read_text())["sandbox_id"] == "sb-2"
+
+
+def test_status_measures_the_round_trip(fake, tmp_path, monkeypatch, capsys):
+    st = write_state(tmp_path)
+    fake.live["sb-REAL"] = FakeSandbox("sb-REAL")
+    calls = []
+    monkeypatch.setattr(mm, "time_ssh", lambda state: calls.append(1) or 1.24)
+    st.write_text(json.dumps({**json.loads(st.read_text()), "ends_at": "2999-01-01T00:00:00Z"}))
+    assert mm.main(["status", "--state", str(st)]) == 0
+    assert len(calls) == 5 and "ssh round trip: median 1.24 s of 5 (normal is under 1.8 s)" in capsys.readouterr().out
+
+
+def test_time_ssh_times_one_ssh_call_of_true_with_the_options_up_prints(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(mm.subprocess, "run", lambda argv, **kw: seen.update(argv=argv) or types.SimpleNamespace(returncode=0))
+    assert mm.time_ssh(STATE) >= 0 and seen["argv"] == mm.ssh_argv(STATE, "true")
 
 
 # ---- down, status, list ---------------------------------------------------------------------------------------------

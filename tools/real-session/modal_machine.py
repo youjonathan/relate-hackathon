@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """The other machine of a real-session run, as a Sandbox in Jonathan's own Modal workspace.
 
-  modal_machine.py up [--state FILE] [--hours H] [--cpu N] [--memory MiB]  make the machine, print the run.py arguments
-  modal_machine.py status [--state FILE]                                  asks Modal: running or not, and until when
+  modal_machine.py up [--state FILE] [--hours H] [--cpu N] [--memory MiB] [--max-rtt SECONDS] [--tries N]
+                                                                          make the machine, print the run.py arguments; measures the ssh round trip and
+                                                                          makes a fresh sandbox (up to --tries in all) when the median is --max-rtt or more
+  modal_machine.py status [--state FILE] [--max-rtt SECONDS]              asks Modal: running or not, and until when; measures the ssh round trip
   modal_machine.py install-claude [--state FILE] [--no-token | --token-from-keychain]
                                                                           Claude Code in it (Anthropic's installer); asks for a token (hidden), or takes the one claude_token.py keeps, or none
   modal_machine.py down [--state FILE | --id SANDBOX_ID]                  end that one sandbox (then delete the key files)
@@ -22,6 +24,7 @@ import json
 import os
 import shlex
 import signal
+import statistics
 import subprocess
 import sys
 import time
@@ -39,6 +42,8 @@ DEFAULT_STATE = "~/.relate-real-session/machine.json"   # outside the repo and /
 REPO = Path(__file__).resolve().parents[2]
 LIVE_FOLDERS = ("~/.local/share/relate-hackathon", "~/.config/relate-hackathon")
 SSH_FIXED = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=15"]
+RTT_CALLS = 5                  # ssh calls timed for the round trip
+DEFAULT_MAX_RTT = 1.8          # seconds; a median at or above this is a slow sandbox
 
 
 def read_keychain_token():
@@ -174,6 +179,8 @@ def cmd_up(a):
         print(f"the ended machine's record is now {aside}")
     if not 0 < a.hours <= MAX_HOURS:
         raise MachineToolError(f"--hours must be above 0 and at most {MAX_HOURS}")
+    if a.tries < 1:
+        raise MachineToolError("--tries must be at least 1")
     zone = a.tz or machines_module().mac_zone() or "UTC"      # the Mac's own zone unless --tz says another
     sshd_command("x", zone)                      # a bad zone name stops here, before anything is made
     if not any(Path(d, zone).is_file() for d in ZONEINFO_DIRS):
@@ -186,66 +193,59 @@ def cmd_up(a):
             raise MachineToolError(f"{f} exists already; run `down` for the machine it belongs to, or pick another --state")
     state_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     old = {s: signal.signal(s, _raise_stopped) for s in (signal.SIGTERM, signal.SIGHUP)}
-    sb = None
-    state = None
+    attempts = []                                # every sandbox this `up` made, ended or not
+    ended_log = []
     try:
         make_key(key)
         public = Path(str(key) + ".pub").read_text().strip()
-        image = m.Image.debian_slim(python_version="3.12").apt_install(*APT)
-        app = m.App.lookup(APP_NAME, create_if_missing=True)
-        made = now()
-        ends = iso(made + timedelta(hours=a.hours))
-        sb = m.Sandbox.create(*sshd_command(public, zone), app=app, image=image, timeout=int(a.hours * 3600),
-                              unencrypted_ports=[22], cpu=a.cpu, memory=a.memory,
-                              tags={"tool": APP_NAME, "made_at": iso(made), "ends_at": ends})
-        # written at once, so a sandbox is never unrecorded; `down` can end it from this file whatever happens next
-        state = {"sandbox_id": sb.object_id, "app": APP_NAME, "host": None, "port": None, "user": USER, "base": BASE,
-                 "key": str(key), "known_hosts": str(known), "made_at": iso(made),
-                 "ends_at": ends, "tz": zone, "cpu": a.cpu, "memory_mib": a.memory, "ready": False}
-        state_path.write_text(json.dumps(state, indent=2) + "\n")
-        os.chmod(state_path, 0o600)
-        print(f"sandbox {sb.object_id} created; waiting for its tunnel")
-        host = port = None
-        for _ in range(60):
-            try:
-                host, port = sb.tunnels(timeout=10)[22].tcp_socket
+        kept = None                              # the best sandbox so far; it is the only one left running between tries
+        for n in range(a.tries):
+            att = start_sandbox(m, a, public, zone, state_path, known if n == 0 else Path(f"{known}.try{n + 1}"), attempts, ended_log)
+            state = att["state"]
+            values = measure_rtt(state)
+            att["median"] = statistics.median(values)
+            state.update(ssh_rtt_median_s=round(att["median"], 3), ssh_rtt_s=values)
+            save_state(state_path, attempts, ended_log)
+            print(rtt_line(att["median"], a.max_rtt, len(values)))
+            if att["median"] < a.max_rtt:
+                if kept is not None:
+                    end_attempt(m, kept, state_path, attempts, ended_log)
+                kept = att
                 break
-            except Exception:
-                time.sleep(2)
-        if host is None:
-            raise MachineToolError("the tunnel for port 22 did not come up in 2 minutes")
-        state.update(host=host, port=port)
-        # the host key straight from the sandbox, so the first ssh checks it instead of trusting whoever answers
-        hk = None
-        for _ in range(60):
-            p = sb.exec("cat", "/etc/ssh/ssh_host_ed25519_key.pub")
-            text = p.stdout.read().strip()
-            p.wait()
-            if p.returncode == 0 and text.startswith("ssh-ed25519"):
-                hk = " ".join(text.split()[:2])
-                break
-            time.sleep(2)
-        if hk is None:
-            raise MachineToolError("could not read the sandbox's host key (sshd not started?)")
-        known.write_text(f"[{host}]:{port} {hk}\n")
-        os.chmod(known, 0o600)
-        if not wait_for_login(state):
-            raise MachineToolError("sshd did not accept the key login in 80 seconds")
+            if kept is None:
+                kept = att
+            else:
+                worse, kept = (kept, att) if att["median"] < kept["median"] else (att, kept)
+                end_attempt(m, worse, state_path, attempts, ended_log)
+            if n < a.tries - 1:
+                print(f"that sandbox is slow ({att['median']:.2f} s, the limit is {a.max_rtt:g} s): making a fresh one, try {n + 2} of {a.tries}")
+            elif a.tries == 1:
+                print(f"that sandbox is slow ({att['median']:.2f} s, the limit is {a.max_rtt:g} s), but --tries 1: kept; its travel numbers will be slower")
+            else:
+                print(f"all {a.tries} sandboxes were slow; kept the fastest (median {kept['median']:.2f} s); its travel numbers will be slower")
+        state = kept["state"]
+        if kept["known"] != known:
+            os.replace(kept["known"], known)
+            kept["known"] = known
+            state["known_hosts"] = str(known)
         state["ready"] = True
-        state_path.write_text(json.dumps(state, indent=2) + "\n")
-        sb.detach()
+        save_state(state_path, attempts, ended_log)
+        kept["sb"].detach()
+        host, port = state["host"], state["port"]
     except BaseException:
-        ended = sb is None
-        if sb is not None:
-            try:
-                sb.terminate()
-                ended = True
-                print(f"sandbox {sb.object_id} ended because `up` failed or was stopped")
-            except Exception as e:     # say it, never hide a machine that may still be running
-                print(f"WARNING: could not end sandbox {sb.object_id}: {e}. Run `down --id {sb.object_id}`.", file=sys.stderr)
-        if ended:
-            for f in (key, Path(str(key) + ".pub"), known, state_path):
+        for att in attempts:
+            if not att["ended"]:
+                try:
+                    att["sb"].terminate()
+                    att["ended"] = True
+                    print(f"sandbox {att['sb'].object_id} ended because `up` failed or was stopped")
+                except Exception as e:     # say it, never hide a machine that may still be running
+                    print(f"WARNING: could not end sandbox {att['sb'].object_id}: {e}. Run `down --id {att['sb'].object_id}`.", file=sys.stderr)
+        if all(att["ended"] for att in attempts):
+            for f in (key, Path(str(key) + ".pub"), known, state_path, *(att["known"] for att in attempts)):
                 f.unlink(missing_ok=True)
+        else:
+            save_state(state_path, attempts, ended_log)
         raise
     finally:
         for s, h in old.items():
@@ -253,6 +253,97 @@ def cmd_up(a):
     print(f"up: sandbox {state['sandbox_id']} on {host}:{port}, until {state['ends_at']} (state in {state_path}), time zone {zone}")
     print_arguments(state)
     return 0
+
+
+def start_sandbox(m, a, public, zone, state_path, known, attempts, ended_log):
+    """Make one sandbox and wait until the key login works. It is in `attempts` and in the state file as soon as it exists."""
+    key = Path(str(state_path) + ".key")
+    image = m.Image.debian_slim(python_version="3.12").apt_install(*APT)
+    app = m.App.lookup(APP_NAME, create_if_missing=True)
+    made = now()
+    ends = iso(made + timedelta(hours=a.hours))
+    sb = m.Sandbox.create(*sshd_command(public, zone), app=app, image=image, timeout=int(a.hours * 3600),
+                          unencrypted_ports=[22], cpu=a.cpu, memory=a.memory,
+                          tags={"tool": APP_NAME, "made_at": iso(made), "ends_at": ends})
+    # written at once, so a sandbox is never unrecorded; `down` can end it from this file whatever happens next
+    state = {"sandbox_id": sb.object_id, "app": APP_NAME, "host": None, "port": None, "user": USER, "base": BASE,
+             "key": str(key), "known_hosts": str(known), "made_at": iso(made),
+             "ends_at": ends, "tz": zone, "cpu": a.cpu, "memory_mib": a.memory, "ready": False}
+    att = {"sb": sb, "state": state, "known": known, "ended": False, "median": None}
+    attempts.append(att)
+    save_state(state_path, attempts, ended_log)
+    print(f"sandbox {sb.object_id} created; waiting for its tunnel")
+    host = port = None
+    for _ in range(60):
+        try:
+            host, port = sb.tunnels(timeout=10)[22].tcp_socket
+            break
+        except Exception:
+            time.sleep(2)
+    if host is None:
+        raise MachineToolError("the tunnel for port 22 did not come up in 2 minutes")
+    state.update(host=host, port=port)
+    # the host key straight from the sandbox, so the first ssh checks it instead of trusting whoever answers
+    hk = None
+    for _ in range(60):
+        p = sb.exec("cat", "/etc/ssh/ssh_host_ed25519_key.pub")
+        text = p.stdout.read().strip()
+        p.wait()
+        if p.returncode == 0 and text.startswith("ssh-ed25519"):
+            hk = " ".join(text.split()[:2])
+            break
+        time.sleep(2)
+    if hk is None:
+        raise MachineToolError("could not read the sandbox's host key (sshd not started?)")
+    known.write_text(f"[{host}]:{port} {hk}\n")
+    os.chmod(known, 0o600)
+    if not wait_for_login(state):
+        raise MachineToolError("sshd did not accept the key login in 80 seconds")
+    state["ready"] = True
+    save_state(state_path, attempts, ended_log)
+    return att
+
+
+def save_state(state_path, attempts, ended_log):
+    """The state file is the newest sandbox that is still running; the others still running are named in `also_running`."""
+    live = [att for att in attempts if not att["ended"]]
+    if not live:
+        return
+    state = dict(live[-1]["state"])
+    if len(live) > 1:
+        state["also_running"] = [att["sb"].object_id for att in live[:-1]]
+    if ended_log:
+        state["ended_sandboxes"] = list(ended_log)
+    state_path.write_text(json.dumps(state, indent=2) + "\n")
+    os.chmod(state_path, 0o600)
+
+
+def end_attempt(m, att, state_path, attempts, ended_log):
+    """End a sandbox `up` made, by the code `down` uses; it counts as ended only after terminate succeeded."""
+    how = terminate(m, att["sb"].object_id)
+    att["ended"] = True
+    att["known"].unlink(missing_ok=True)
+    ended_log.append({"sandbox_id": att["sb"].object_id, "ssh_rtt_median_s": round(att["median"], 3), "ended_at": iso(now())})
+    save_state(state_path, attempts, ended_log)
+    print(f"sandbox {att['sb'].object_id} (median {att['median']:.2f} s) " + ("ended" if how == "ended" else "is gone"))
+
+
+def time_ssh(state) -> float:
+    """Wall time around one ssh call of `true`, as the bridge's clock measures its round trip."""
+    t0 = time.time()
+    r = subprocess.run(ssh_argv(state, "true"), capture_output=True, timeout=60, stdin=subprocess.DEVNULL)
+    t1 = time.time()
+    if r.returncode != 0:
+        raise MachineToolError("an ssh call to the sandbox failed while measuring the round trip")
+    return t1 - t0
+
+
+def measure_rtt(state, calls=RTT_CALLS) -> list:
+    return [round(time_ssh(state), 3) for _ in range(calls)]
+
+
+def rtt_line(median, max_rtt, calls) -> str:
+    return f"ssh round trip: median {median:.2f} s of {calls} (normal is under {max_rtt:g} s)"
 
 
 def print_arguments(state):
@@ -273,6 +364,10 @@ def cmd_status(a):
         left = (datetime.strptime(state["ends_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc) - now()).total_seconds()
         extra = f"; the state file says it ended at {state['ended_at']}, but Modal shows it running: run `down`" if state.get("ended_at") else ""
         print(f"running: sandbox {state['sandbox_id']} on {state['host']}:{state['port']}, until {state['ends_at']} ({max(0, int(left // 60))} minutes left){extra}")
+        try:
+            print(rtt_line(statistics.median(values := measure_rtt(state)), a.max_rtt, len(values)))
+        except (MachineToolError, subprocess.TimeoutExpired, KeyError) as e:
+            print(f"ssh round trip: could not be measured ({e})")
         return 2 if extra else 0
     print(f"stopped (exit code {code})")
     return 1
@@ -407,9 +502,13 @@ def build_parser():
     up.add_argument("--cpu", type=float, default=2)
     up.add_argument("--tz", metavar="ZONE", help="the machine's time zone (default: the Mac's, so the clock times the hooks write read the same on both)")
     up.add_argument("--memory", type=int, default=4096, metavar="MiB")
+    up.add_argument("--tries", type=int, default=3, metavar="N", help="sandboxes to make at most when the ssh round trip is too slow (default 3, at least 1)")
     for name in ("up", "status", "down", "install-claude"):
         sp = up if name == "up" else sub.add_parser(name)
         sp.add_argument("--state", default=DEFAULT_STATE, metavar="FILE", help=f"default {DEFAULT_STATE}")
+    for name in ("up", "status"):
+        sub.choices[name].add_argument("--max-rtt", type=float, default=DEFAULT_MAX_RTT, metavar="SECONDS",
+                                       help=f"a median ssh round trip at or above this is slow (default {DEFAULT_MAX_RTT})")
     sub.choices["down"].add_argument("--id", metavar="SANDBOX_ID", help="end a sandbox by its id, without a state file (see `list`)")
     both = sub.choices["install-claude"].add_mutually_exclusive_group()
     both.add_argument("--no-token", action="store_true", help="install without a login (the stand-in)")
