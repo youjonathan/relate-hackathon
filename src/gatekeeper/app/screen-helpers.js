@@ -260,7 +260,7 @@
       (h.listed_by ? '<span class="hp-prog hp-listed">' + esc('Listed by ' + U.personName(h.listed_by)) + '</span>' : '') + sameName(ctx, h, 'hp-prog') + '</span>' +
       '<span class="hp-task">' + esc(tasks(h)) + '</span>' +
       '<span class="hp-told' + (late ? ' pending' : '') + '">' + (over ? U.endedPill() : row ? pillOf(row) : '') + (told ? '<span class="hp-line">' + esc(told) + '</span>' : '') +
-      (before ? '<span class="hp-line">' + esc(endedWords(h)) + '</span>' : '') +
+      (before ? ' <span class="hp-line">' + esc(endedWords(h)) + '</span>' : '') +
       (said && !over ? '<span class="hp-said">' + esc('It said back: “' + said + '”') + '</span>' : '') + '</span>' +
       (built ? '<span class="hp-built">' + (builtOf(ctx, h) ? esc(builtOf(ctx, h)) : '<span class="t3">—</span>') + '</span>' : '') + '</div>';
   }
