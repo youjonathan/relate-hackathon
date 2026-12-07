@@ -60,7 +60,7 @@ A sandbox of 2 CPUs and 4 GiB ran about 7 minutes. `ssh` into it with the key wo
 ## Monday's real session, in order
 Everything runs from the repo's own checkout `~/Projects/relate-hackathon` (`cd` there first), except a fallback run (step 1 of the morning). The folders of the runs go outside the repo, in `~/.relate-real-session/runs/` (`run1`, `run2`, `rehearsal`: each name used once; the folder must not exist). `OTHER...` below is the `--other ssh:root@HOST:/root/relate --ssh-option ...` part of the `run.py:` line that `modal_machine.py up` prints (the `bridge:` line under it is for information; `run.py` passes those options to the bridge itself); paste it in as it is. The helpers' model is `claude-sonnet-5-5`. A session means a Claude session doing the step; "he" is Jonathan.
 
-**Which code the runs use.** Both real runs use `main` as it is at 7:00 AM, once the morning stand-in rehearsal has passed on it. If that rehearsal does not pass, both runs use the tag `monday-fallback-2026-12-06` (commit `68cee989`, never moved), from a separate worktree (see step 1 of the morning). From 7:00 AM until run 2 is saved, nobody but the session running these runs changes `main`, and it changes it only for a small fix of its own, followed by a stand-in rehearsal. The same rule is in the repo `CLAUDE.md` until run 2 is saved and pushed.
+**Which code the runs use.** Both real runs use `main` as it is after the morning stand-in rehearsal has passed on it. If that rehearsal does not pass, both runs use the tag `monday-fallback-2026-12-06` (commit `68cee989`, never moved), from a separate worktree (see step 1 of the morning). From 7:00 AM until run 2 is saved, nobody but the session running these runs changes `main`. That session's own small fix, with a passing stand-in rehearsal after it, may land on `main` only before run 1. Between run 1 and run 2 `main` does not change; if run 2 cannot run without a change, the session tells the partner chat and waits. The same rule is in the repo `CLAUDE.md` until run 2 is saved and pushed.
 
 **Before Monday: his two steps (once, on the Mac)**
 1. In a browser signed in to his personal Claude account A, run `CLAUDE_CONFIG_DIR=$(mktemp -d) claude setup-token` and finish the browser step. The throwaway config folder keeps the Mac's own Stanford login untouched. It prints a token that lasts a year; the command saves it nowhere.
@@ -69,29 +69,31 @@ Everything runs from the repo's own checkout `~/Projects/relate-hackathon` (`cd`
 **Monday morning: a session, with nothing from him**
 0. The Modal machine runs in the Mac's time zone (`up` sets it) and the preflight of every `run.py` call confirms it: it must print `time zone: both machines are on ...`; if it says the other machine is on another zone, stop and `down` then `up` again (or `up --tz ZONE`).
 1. At 7:00 AM: `git log -1 --oneline` in `~/Projects/relate-hackathon` names the commit the runs use. Write that line down. Every machine-tool call is written with its full path, so a session standing in the fallback folder never runs the tag's copy. Start the machine: `/opt/miniconda3/bin/python ~/Projects/relate-hackathon/tools/real-session/modal_machine.py up --hours 6`. `up` times 5 ssh calls the way the bridge's clock does (including starting python3 there) and prints a line like `ssh round trip: median 1.31 s of 5 (normal is under 1.8 s)`. When the median is 1.8 s or more it ends that sandbox and makes a fresh one, up to 3 tries in all, and keeps the fastest working one (if all are slow it says so and its travel numbers will be slower). A run starts only on a sandbox whose median is under 1.8 s (the line always prints `(normal is under 1.8 s)`); if `up` ends keeping a slow one, run `down`, then `up` once more; if that is still slow, tell the partner chat and go ahead on the fastest, quoting its round trip in the report; `modal_machine.py status` prints the same line again.
-2. Rehearsal on `main`, with the stand-in (no model, no login): `.venv/bin/python tools/real-session/run.py ~/.relate-real-session/runs/rehearsal --mode tell --signer stand-in OTHER... --rehearsal --time-scale 0.2 --model standin --claude "python3 $PWD/tools/real-session/standin_claude.py" --claude-other "python3 /root/relate/repo/tools/real-session/standin_claude.py"`. It must end with exit 0 and `score.py` printing a score with no input reported missing. If not, the runs use the fallback: make its worktree and use it for every `run.py` call below in place of the checkout (same arguments, but from that folder with its own python), and repeat the stand-in rehearsal from it (a new run name, `rehearsal-fallback`; same pass rule) before step 3:
+2. Rehearsal on `main`, with the stand-in (no model, no login): `.venv/bin/python tools/real-session/run.py ~/.relate-real-session/runs/rehearsal --mode tell --signer stand-in OTHER... --rehearsal --time-scale 0.2 --model standin --claude "python3 $PWD/tools/real-session/standin_claude.py" --claude-other "python3 /root/relate/repo/tools/real-session/standin_claude.py"`. It must end with exit 0 and `score.py` printing a score with no input reported missing. If not, the runs use the fallback: make its worktree and make every `run.py` call below from it, each written as one line starting `cd ~/.relate-real-session/fallback && .venv/bin/python tools/real-session/run.py ...` (a `cd` on its own line does not carry to the next command, and the call would run `main`'s code), and repeat the stand-in rehearsal from it (a new run name, `rehearsal-fallback`; same pass rule) before step 3:
    ```
    git -C ~/Projects/relate-hackathon worktree add --detach ~/.relate-real-session/fallback monday-fallback-2026-12-06
    cd ~/.relate-real-session/fallback && ./setup
-   .venv/bin/python tools/real-session/run.py ~/.relate-real-session/runs/rehearsal-fallback --mode tell --signer stand-in OTHER... --rehearsal --time-scale 0.2 --model standin --claude "python3 $PWD/tools/real-session/standin_claude.py" --claude-other "python3 /root/relate/repo/tools/real-session/standin_claude.py"
+   cd ~/.relate-real-session/fallback && .venv/bin/python tools/real-session/run.py ~/.relate-real-session/runs/rehearsal-fallback --mode tell --signer stand-in OTHER... --rehearsal --time-scale 0.2 --model standin --claude "python3 $PWD/tools/real-session/standin_claude.py" --claude-other "python3 /root/relate/repo/tools/real-session/standin_claude.py"
    ```
    The tag has no `--switches` and no `--extras`, and its own `modal_machine.py`; its `run.py` takes the same `--other`, `--ssh-option`, `--claude-other` and `--save-session`. The machine tool is always the one in `~/Projects/relate-hackathon` (full path, as above): it is not the code under test, and the `run.py:` line it prints is accepted by the tag's `run.py`. The tag's bridge records the round trip too, so `score.py` from the main checkout prints the bridge's ssh round trip for fallback runs as well.
 3. `/opt/miniconda3/bin/python ~/Projects/relate-hackathon/tools/real-session/modal_machine.py install-claude --token-from-keychain` (prints the characters of the token it sent, not the token).
 4. The smoke call, a few cents: `.venv/bin/python tools/real-session/run.py ~/.relate-real-session/runs/smoke --mode record --signer stand-in OTHER... --model claude-sonnet-5-5 --smoke`. Both machines must say `ok true`; the lines above them must say `authMethod oauth_token, apiProvider firstParty` for both machines. Anything else: stop.
+   Under the fallback: `cd ~/.relate-real-session/fallback && .venv/bin/python tools/real-session/run.py ~/.relate-real-session/runs/smoke --mode record --signer stand-in OTHER... --model claude-sonnet-5-5 --smoke`.
 5. Run 1 (`record`, the stand-in signs), with no `--switches` and no `--extras`: `.venv/bin/python tools/real-session/run.py ~/.relate-real-session/runs/run1 --mode record --signer stand-in OTHER... --model claude-sonnet-5-5`. Its plan line says `Switches: none turned on by the run (on in the file itself: research)`. It ends with the score.
+   Under the fallback: `cd ~/.relate-real-session/fallback && .venv/bin/python tools/real-session/run.py ~/.relate-real-session/runs/run1 --mode record --signer stand-in OTHER... --model claude-sonnet-5-5`.
 6. The extras-only check: see Extras (only if `--extras-only` is in this checkout).
 7. `/opt/miniconda3/bin/python ~/Projects/relate-hackathon/tools/real-session/modal_machine.py down` (the key files go with it; run it again if it says it could not end the sandbox). It also ends any second sandbox the state file lists.
 8. Report run 1 (see "Each run's report" below).
 
 **Monday afternoon, between 1 and 5 PM: run 2 (`tell`, he signs)**
-1. About 15 minutes before he starts, a session checks that `git -C ~/Projects/relate-hackathon log -1 --oneline` is still the line written down in the morning and that `git -C ~/Projects/relate-hackathon status --porcelain --untracked-files=no` prints nothing; if `main` moved by anything other than this session's own small fix (followed by a passing stand-in rehearsal), it stops and tells the partner chat. Then it brings the machine up and gives it claude: `/opt/miniconda3/bin/python ~/Projects/relate-hackathon/tools/real-session/modal_machine.py up --hours 6` (a fresh sandbox; its median must be under 1.8 s, as in the morning), then `/opt/miniconda3/bin/python ~/Projects/relate-hackathon/tools/real-session/modal_machine.py install-claude --token-from-keychain`, then the smoke call of step 4 above (it makes nothing, so the `smoke` folder name can be used again).
+1. About 15 minutes before he starts, a session checks that `git -C ~/Projects/relate-hackathon log -1 --oneline` is still the line written down in the morning and that `git -C ~/Projects/relate-hackathon status --porcelain --untracked-files=no` prints nothing; if `main` moved at all since run 1 started (it does not change between run 1 and run 2), it stops and tells the partner chat and waits. Then it brings the machine up and gives it claude: `/opt/miniconda3/bin/python ~/Projects/relate-hackathon/tools/real-session/modal_machine.py up --hours 6` (a fresh sandbox; its median must be under 1.8 s, as in the morning), then `/opt/miniconda3/bin/python ~/Projects/relate-hackathon/tools/real-session/modal_machine.py install-claude --token-from-keychain`, then the smoke call of step 4 above (its fallback line under the fallback; it makes nothing, so the `smoke` folder name can be used again).
 2. The session pastes him ONE command, with `OTHER...` filled in from what `up` printed, exactly:
 
    ```
    cd ~/Projects/relate-hackathon && .venv/bin/python tools/real-session/run.py ~/.relate-real-session/runs/run2 --mode tell --signer person --model claude-sonnet-5-5 --save-session demo/sessions/real OTHER...
    ```
 
-   Under the fallback, the command begins `cd ~/.relate-real-session/fallback && .venv/bin/python ...` and has `--save-session ~/Projects/relate-hackathon/demo/sessions/real` (the folder is relative to where the command runs, and the session must land in the main checkout); it is otherwise the same. The command has no `--switches` and no `--extras`, and stays exactly as written unless Jonathan says yes to the extras (asked through the partner chat). With his yes, add `--extras NAME[,NAME...]` before `OTHER...`, naming only the extras that passed the morning extras check (`ask-team`, `open-question`; main only, never the fallback). They are off by default and come after the scored part (see `--extras` above), so the scored steps are the same with or without them; they add a reload card and the extras' steps to the question list and to his cards.
+   Under the fallback, the command is written as the one line `cd ~/.relate-real-session/fallback && .venv/bin/python tools/real-session/run.py ~/.relate-real-session/runs/run2 --mode tell --signer person --model claude-sonnet-5-5 --save-session ~/Projects/relate-hackathon/demo/sessions/real OTHER...` (`--save-session` is relative to where the command runs, and the session must land in the main checkout). The command has no `--switches` and no `--extras`, and stays exactly as written unless Jonathan says yes to the extras (asked through the partner chat). With his yes, add `--extras NAME[,NAME...]` before `OTHER...`, naming only the extras that passed the morning extras check (`ask-team`, `open-question`; main only, never the fallback). They are off by default and come after the scored part (see `--extras` above), so the scored steps are the same with or without them; they add a reload card and the extras' steps to the question list and to his cards.
 
    He runs it in his own Terminal and stays there. `join invite` prints its own line "run this on that machine, in the project's folder": ignore it, the runner does that part. The runner starts `start` and `join invite` in that same terminal, he types the passphrases and the yes answers into them, his browser opens for the Touch ID passkey, and the cards with the words to type in New change print there at the right moments.
 
@@ -99,21 +101,25 @@ Everything runs from the repo's own checkout `~/Projects/relate-hackathon` (`cd`
 3. When it has ended, a session runs `/opt/miniconda3/bin/python ~/Projects/relate-hackathon/tools/real-session/modal_machine.py down`, then reports run 2.
 
 **Each run's report**
-- The score: `score.py` prints it at the end of the run; it prints the bridge's ssh round trip (`bridge ssh round trip: median ... s (min, max, n readings)`) beside the travel figures.
+- The score: `score.py` prints it at the end of the run; it prints the bridge's ssh round trip (`bridge ssh round trip: median ... s (min, max, n readings)`) beside the travel figures. Under the fallback the tag's `score.py` prints no round trip line, so also run the main checkout's `score.py` on RUN_DIR for it.
 - The count of "served the last good answer" lines. Run 1: "no page server ran". Run 2: for the Mac, `grep -c "served the last good answer" ~/.relate-real-session/runs/run2/mac/home/logs/pageserver.log`; for the other machine, "no page server". The folder stays after `down`.
 - The usage the run took: the sum of the `result` lines' `usage` and `total_cost_usd` in `RUN_DIR/transcripts/*.jsonl` (each file line wraps the helper's own line in a `line` field), with H2's two turns (`H2-1`, `H2-2`) given separately, since a resumed session may carry the earlier cost, and any transcript with no `result` line (for example a helper stopped at the cap) named as not counted. For example
   ```
-  python3 -I -c 'import glob,json,sys
-  t=0;u={}
-  for f in glob.glob(sys.argv[1]+"/transcripts/*.jsonl"):
+  python3 -I -c 'import glob,json,os,sys
+  T=0;U={}
+  for f in sorted(glob.glob(sys.argv[1]+"/transcripts/*.jsonl")):
+   t=0;u={};n=0
    for l in open(f):
     try:o=json.loads(json.loads(l)["line"])
     except Exception:continue
-    if o.get("type")=="result":
-     t+=o.get("total_cost_usd") or 0
+    if isinstance(o,dict) and o.get("type")=="result":
+     n+=1;t+=o.get("total_cost_usd") or 0
      for k,v in (o.get("usage") or {}).items():
       if isinstance(v,(int,float)):u[k]=u.get(k,0)+v
-  print(t,u)' RUN_DIR
+   print(os.path.basename(f),t,u if n else "no result line: not counted")
+   T+=t
+   for k,v in u.items():U[k]=U.get(k,0)+v
+  print("all",T,U)' RUN_DIR
   ```
   and account A's weekly percent read before and after the run. Other sessions use account A at the same time, so the change is not all the run's.
 
