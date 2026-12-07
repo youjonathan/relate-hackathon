@@ -124,10 +124,10 @@ def test_the_newer_team_file_only_adds_to_the_one_before_handouts():
     assert kindsupgrade.problems(old, new) == [] and kindsupgrade.problems(new, old) != []
     assert set(new.fields) - set(old.fields) == {"TalkTurn", "Handout", "Message", "Question", "Option", "Pick",
                                                            "Session", "Ended", "Decided", "Rights", "RightsLine", "RightsClass", "Ask", "AskAnswer", "Dependency", "Raised"}   # and the sessions', decided, rights' and already-built ones, from their lines
-    assert set(new.links) - set(old.links) == {"ASKED", "RESTS_ON", "HANDS", "SENT_TO", "ASKED_IN", "FOR", "MENTIONS", *QUESTION_LINKS, "REGISTERED", "ENDED", "DECIDED", "ABOUT", "ADDED", "CREATED", "DECIDED_IN", "ASKED_TEAM", "LED_TO"}
+    assert set(new.links) - set(old.links) == {"ASKED", "RESTS_ON", "HANDS", "SENT_TO", "ASKED_IN", "FOR", "MENTIONS", *QUESTION_LINKS, "REGISTERED", "ENDED", "DECIDED", "ABOUT", "ADDED", "CREATED", "DECIDED_IN", "ASKED_TEAM", "LED_TO", "LISTED_BY", "ENDED_BY"}
     assert new.links["REPLACES"] - old.links["REPLACES"] == {("Handout", "Handout")}
     assert new.signed_kinds - old.signed_kinds == {"Question", "Option", "Pick", "Rights", "RightsLine", "RightsClass", "AskAnswer"}
-    assert {l for l in new.signed_links - old.signed_links if l[0] not in QUESTION_LINKS} == {("ANSWERS", "AskAnswer", "Ask"), ("LISTED_IN", "RightsClass", "Rights"), ("LISTED_IN", "RightsLine", "Rights"),
+    assert {l for l in new.signed_links - old.signed_links if l[0] not in QUESTION_LINKS} == {("ANSWERS", "AskAnswer", "Ask"), ("ENDED_BY", "Agent", "Person"), ("LISTED_BY", "Agent", "Person"), ("LISTED_IN", "RightsClass", "Rights"), ("LISTED_IN", "RightsLine", "Rights"),
           ("OVERTURNS", "Overturn", "Decided"), ("RECORDED_BY", "AskAnswer", "Person"), ("RECORDED_BY", "Rights", "Person"),
           ("SUPERSEDES", "AskAnswer", "AskAnswer"), ("SUPERSEDES", "Rights", "Rights")}
 
