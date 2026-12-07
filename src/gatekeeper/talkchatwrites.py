@@ -113,7 +113,7 @@ class TalkChatWrites:
             nstate = talknext.read_state(self.root, self.person)
             cstate = talkchat.read_state(self.root, self.person)
             found = talknext.next_thing(data, self.person, nstate) if self.person else None
-            news = self.talk_next.news(nstate["looked_at"], data, talkchat.news_skip(cstate)) if self.person else None
+            news = self.talk_next.news(nstate["looked_at"], data, talkchat.news_skip(cstate), True) if self.person else None
         except PageDataError as e:
             raise WriteError(503, f"the read-only server could not answer: {e}") from None
         try:
