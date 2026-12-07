@@ -95,8 +95,8 @@ V2_DROP_REASONS = [
 ]
 # What the two Claude Code helpers on Priya's laptop say back about version 2, each in its own
 # words (at most 200 characters, one line): (agent, time on the script's clock, the line).
-# The lines are written here, for the example; no real helper wrote them. The Codex and OpenCode
-# helpers say nothing: the say-back command is for Claude Code helpers only.
+# The lines are written here, for the example; no real helper wrote them. The example gives the
+# Codex and OpenCode helpers no line (a Codex helper can say back too; OpenCode cannot, docs/limits.md).
 SAID_BACK = [
     ("priya-claude-1", "11:02:19",
      "Drag-to-swap went with Calendar view, so my task is gone; I am stopping and leaving its files as they are."),

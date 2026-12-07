@@ -411,10 +411,12 @@ def test_cards_list_only_what_the_person_types():
 
 
 def test_the_questions_a_person_is_asked_are_counted_and_the_start_line_names_the_person(tmp_path):
-    assert runner.ask_counts() == (4, 4, 2)
+    assert runner.ask_counts() == (4, 4, 2, 1)
     out = run_py(*base_args(tmp_path, "person"), "--dry", "--person-name", "ada")
     assert out.returncode == 0 and "--person ada" in out.stdout
-    assert "In all: 4 Touch IDs, 4 passphrase typings, 2 yes answers" in out.stdout
+    assert "In all: 4 Touch IDs, 4 passphrase typings, 2 yes answers, 1 no answer;" in out.stdout
+    assert "'Add this sentence' (or 'these sentences') 'to .../CLAUDE.md? (yes/no)': no" in out.stdout
+    assert out.stdout.index("once more, to sign the two slips") < out.stdout.index("Add this sentence") < out.stdout.index("should show the key id")
     assert "--person runner" not in out.stdout and "local:" in out.stdout
     bad = run_py(*base_args(tmp_path, "person"), "--dry", "--person-name", "Ada Lovelace")
     assert bad.returncode == 1 and "--person-name" in bad.stderr and nothing_made(tmp_path)
@@ -482,7 +484,7 @@ def test_the_questions_are_listed_in_the_order_the_runner_asks_them():
     v1 = next(i for i, w in enumerate(where) if "sign version 1" in w)
     assert join_yes < join_pass < v1 < next(i for i, w in enumerate(where) if "sign change 1" in w) < next(
         i for i, w in enumerate(where) if "sign change 2" in w)
-    assert runner.ask_counts() == (4, 4, 2)
+    assert runner.ask_counts() == (4, 4, 2, 1)
 
 
 def test_the_change_cards_say_to_replace_the_product_box_and_to_open_new_change(tmp_path):
@@ -885,7 +887,7 @@ def test_the_console_log_gets_everything_said_and_the_cards_file_only_the_cards(
 
 
 def test_the_questions_still_count_the_same_and_say_this_terminal():
-    assert runner.ask_counts() == (4, 4, 2) and all("your Terminal" not in a[0] for a in runner.ASKS)
+    assert runner.ask_counts() == (4, 4, 2, 1) and all("your Terminal" not in a[0] for a in runner.ASKS)
 
 
 @pytest.mark.realtime
@@ -991,3 +993,240 @@ def test_removed_names_come_before_the_given_ones_in_an_ssh_command_line(tmp_pat
     assert line.index("-u ANTHROPIC_API_KEY") < line.index("TZ=America/Los_Angeles") < line.index("A=1")
     out = subprocess.run(["sh", "-c", line], capture_output=True, text=True, env={**os.environ, "ANTHROPIC_API_KEY": "x"})
     assert out.returncode == 0 and out.stdout.strip() == "[America/Los_Angeles][]", out.stderr
+
+
+# ---- feature switches (`--switches`) -----------------------------------------------------------------------------
+
+def test_an_unknown_or_badly_spelled_switch_is_refused_before_anything_is_made(tmp_path):
+    out = run_py(*base_args(tmp_path), "--switches", "research,nonesuch")
+    assert out.returncode == 1 and "nonesuch" in out.stderr and f"the known names are: {', '.join(json.loads(runner.SWITCHES_FILE.read_text()))}" in out.stderr
+    assert nothing_made(tmp_path)
+    out = run_py(*base_args(tmp_path), "--switches", "Research")
+    assert out.returncode == 1 and "'Research' is not one" in out.stderr and nothing_made(tmp_path)
+
+
+def test_an_unreadable_switches_file_refuses_any_switches_but_not_a_run_without(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(runner, "SWITCHES_FILE", tmp_path / "missing.json")
+    assert runner.main([*map(str, base_args(tmp_path)), "--switches", "research", "--dry"]) == 1
+    assert "cannot be read or is not an object" in capsys.readouterr().err
+    (tmp_path / "list.json").write_text("[1]")
+    monkeypatch.setattr(runner, "SWITCHES_FILE", tmp_path / "list.json")
+    assert runner.main([*map(str, base_args(tmp_path)), "--switches", "research", "--dry"]) == 1
+    assert runner.main([*map(str, base_args(tmp_path)), "--dry"]) == 0
+
+
+def test_switch_names_drop_repeats_and_keep_order(monkeypatch, tmp_path):
+    f = tmp_path / "s.json"
+    f.write_text('{"wake": false, "talk": false, "research": true}')
+    monkeypatch.setattr(runner, "SWITCHES_FILE", f)
+    assert runner.parse_switches("talk,wake,talk") == ["talk", "wake"] and runner.parse_switches("") == []
+
+
+def test_the_plan_line_says_which_switches_are_on_and_which_are_on_in_the_file(tmp_path):
+    out = run_py(*base_args(tmp_path), "--dry", "--switches", "queue,built,queue")
+    assert "Switches turned on for this run, on both machines: queue, built\n" in out.stdout
+    out = run_py(*base_args(tmp_path), "--dry")
+    assert "Switches: none turned on by the run (on in the file itself: research)\n" in out.stdout
+    assert nothing_made(tmp_path)
+
+
+def test_both_machines_carry_the_switches_in_a_local_env_and_an_ssh_line(tmp_path, monkeypatch):
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "inherited")
+    args = runner.build_parser().parse_args([*map(str, base_args(tmp_path)), "--switches", "queue,built"])
+    r = runner.Runner(args)
+    assert r.mac.switches == r.other.switches == ("queue", "built")
+    assert machines.merged_env(r.other.py_env())["RELATE_SWITCHES_ON"] == "queue,built"
+    ssh = machines.SshMachine("other", "me@h", tmp_path / "root", "run-a")
+    ssh.switches = ("wake",)
+    assert "RELATE_SWITCHES_ON=wake" in machines.SshMachine.command(["x"], env=ssh.py_env())
+
+
+def test_with_none_an_inherited_switch_value_is_removed_on_both_machines(tmp_path, monkeypatch):
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "inherited")
+    r = runner.Runner(runner.build_parser().parse_args(list(map(str, base_args(tmp_path)))))
+    for m in (r.mac, r.other):
+        assert "RELATE_SWITCHES_ON" not in machines.merged_env(m.py_env())
+    ssh = machines.SshMachine("other", "me@h", tmp_path / "root", "run-a")
+    line = machines.SshMachine.command(["x"], env=ssh.py_env())
+    words = line.split()
+    assert "-u RELATE_SWITCHES_ON" in line and words.index("RELATE_SWITCHES_ON") < min(i for i, w in enumerate(words) if "=" in w)
+
+
+def test_a_started_local_program_gets_the_switches_or_loses_the_inherited_one(tmp_path, monkeypatch):
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "inherited")
+    for given, want in (("built", "built"), ("", "<none>")):
+        extra = ["--switches", given] if given else []
+        r = runner.Runner(runner.build_parser().parse_args([*map(str, base_args(tmp_path)), *extra]))
+        out = r.mac.run(["sh", "-c", 'echo "${RELATE_SWITCHES_ON-<none>}"'], env=r.mac.py_env())
+        assert out.stdout.strip() == want
+        out = r.other.run(["sh", "-c", 'echo "${RELATE_SWITCHES_ON-<none>}"'], env={**r.other.py_env(), **r.helper_env()})
+        assert out.stdout.strip() == want
+
+
+def test_person_mode_import_sets_or_pops_the_name_in_os_environ(tmp_path, monkeypatch):
+    for k in ("PYTHONPATH", "DO_NOT_TRACK", "RELATE_NO_BROWSER"):
+        monkeypatch.setenv(k, os.environ.get(k, "x"))   # monkeypatch puts the old value back
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "inherited")
+    r = runner.Runner(runner.build_parser().parse_args([*map(str, base_args(tmp_path, "person"))]))
+    r.import_gatekeeper()
+    assert "RELATE_SWITCHES_ON" not in os.environ
+    r = runner.Runner(runner.build_parser().parse_args([*map(str, base_args(tmp_path, "person")), "--switches", "queue"]))
+    r.import_gatekeeper()
+    assert os.environ["RELATE_SWITCHES_ON"] == "queue"
+    seen = {}
+    monkeypatch.setattr(runner.subprocess, "Popen", lambda argv, cwd, env: seen.update(env=env) or type("P", (), {})())
+    r.attached(["x"], tmp_path)
+    assert seen["env"]["RELATE_SWITCHES_ON"] == "queue" and "RELATE_NO_BROWSER" not in seen["env"]
+
+
+def test_the_switches_are_written_into_run_json(tmp_path):
+    for given, want in (("queue,built", ["queue", "built"]), ("", [])):
+        out = tmp_path / ("a" if given else "b")
+        r = runner.Runner(runner.build_parser().parse_args([str(out / "run"), "--mode", "tell", "--signer", "stand-in", "--other",
+                                                            f"local:{out / 'other'}", *(["--switches", given] if given else [])]))
+        r.run_dir.mkdir(parents=True)
+        r.infos, r.heard, r.arrivals, r.commit_text = {}, {"read": False, "items": []}, [], "abc"
+        r.write_run_json()
+        assert json.loads((r.run_dir / "run.json").read_text())["switches"] == want
+
+
+
+# ---- the hooks step before any helper starts ---------------------------------------------------------------------
+
+MAIN_STATUS = """/p/project: hooks installed (tell mode, copy /c, person ada, 5 entries)
+/p/project-H3: no hooks
+2 of 3 working folders have the hooks
+Codex: 0 of 3 working folders have the hooks
+"""
+SHARED_STATUS = """/p/project: no hooks
+/p/project-H3: no hooks
+/p/project-H4: no hooks
+0 of 3 working folders have the hooks
+Codex: 0 of 3 working folders have the hooks
+/p/project: covered by Claude Code: the shared files with this clone's kit file
+/p/project-H3: covered by Claude Code: the shared files with this clone's kit file
+/p/project-H4: not covered
+this clone's kit file: yes (tell mode, copy /c, person ada)
+"""
+
+
+def test_hook_coverage_reads_main_status_and_the_shared_install_status():
+    assert runner.hook_coverage(MAIN_STATUS) == {"/p/project": True, "/p/project-H3": False}
+    assert runner.hook_coverage(SHARED_STATUS) == {"/p/project": True, "/p/project-H3": True, "/p/project-H4": False}
+    nokit = "/p/x: no hooks\n/p/x: covered by Claude Code: the shared files are here but this clone has no kit file, so they do nothing\n"
+    assert runner.hook_coverage(nokit) == {"/p/x": False}
+    assert runner.hook_coverage("a line that names no folder\n") == {}
+
+
+def hook_world(tmp_path, shared, kit=True):
+    """A throwaway project with the runner's helper worktrees H1 and H2 on one machine, and (shared) a fake shared install: the
+    two files, an edited CLAUDE.md that must stay uncommitted. `hooks status` is faked with a program that says what the files say."""
+    r = runner.Runner(runner.build_parser().parse_args([*map(str, base_args(tmp_path))]))
+    m = r.mac
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+    m.project.mkdir(parents=True)
+    (m.project / "CLAUDE.md").write_text("one\n")
+    for c in ([*git, "init", "-q", "-b", "main"], [*git, "add", "-A"], [*git, "commit", "-q", "-m", "t"]):
+        subprocess.run(c, cwd=m.project, check=True, capture_output=True)
+    for h in ("H1", "H2"):
+        subprocess.run([*git, "worktree", "add", "-q", "-b", f"helper-{h}", str(m.worktree(h))], cwd=m.project, check=True, capture_output=True)
+    if shared:
+        (m.project / ".claude").mkdir()
+        (m.project / ".relate-hook").write_text("#!/bin/sh\n")
+        (m.project / ".claude" / "settings.json").write_text("{}\n")
+        (m.project / "CLAUDE.md").write_text("one\nedited by start\n")
+    return r, m
+
+
+def fake_status(monkeypatch, m, text_for):
+    """`m.py("-m", "gatekeeper.hooks", "status", ...)` answers text_for(); anything else runs for real."""
+    real = m.py
+
+    def py(*argv, **kw):
+        if argv[:3] == ("-m", "gatekeeper.hooks", "status"):
+            return subprocess.CompletedProcess(argv, 0, stdout=text_for(), stderr="")
+        return real(*argv, **kw)
+    monkeypatch.setattr(m, "py", py)
+
+
+def all_covered(m):
+    return "".join(f"{os.path.realpath(p)}: covered by Claude Code: the shared files with this clone's kit file\n"
+                   for p in (m.project, m.worktree("H1"), m.worktree("H2")))
+
+
+def test_a_shared_install_is_committed_by_name_and_the_helper_folders_take_it(tmp_path, monkeypatch, capsys):
+    r, m = hook_world(tmp_path, shared=True)
+    fake_status(monkeypatch, m, lambda: all_covered(m))
+    r.settle_hooks(m)
+    shown = subprocess.run(["git", "show", "--name-only", "--format=%s%n%an", "main"], cwd=m.project, capture_output=True, text=True).stdout.split()
+    assert shown[:4] == ["Relate", "hooks", "(shared", "install)"] and sorted(shown[-2:]) == [".claude/settings.json", ".relate-hook"]
+    assert "runner" in shown
+    assert (m.project / "CLAUDE.md").read_text() == "one\nedited by start\n"
+    assert subprocess.run(["git", "status", "--porcelain"], cwd=m.project, capture_output=True, text=True).stdout.strip() == "M CLAUDE.md".strip()
+    for h in ("H1", "H2"):
+        assert (m.worktree(h) / ".relate-hook").exists() and (m.worktree(h) / "CLAUDE.md").read_text() == "one\n"
+    assert "3 of 3 working folders covered (shared)" in capsys.readouterr().out
+    before = subprocess.run(["git", "rev-parse", "main"], cwd=m.project, capture_output=True, text=True).stdout
+    r.settle_hooks(m)   # nothing new to commit: no second commit
+    assert subprocess.run(["git", "rev-parse", "main"], cwd=m.project, capture_output=True, text=True).stdout == before
+
+
+def test_a_helper_folder_the_hooks_do_not_cover_stops_the_run_with_one_plain_line(tmp_path, monkeypatch, capsys):
+    r, m = hook_world(tmp_path, shared=True)
+    fake_status(monkeypatch, m, lambda: all_covered(m).replace(f"{os.path.realpath(m.worktree('H2'))}: covered by Claude Code: the shared files with this clone's kit file",
+                                                              f"{os.path.realpath(m.worktree('H2'))}: not covered"))
+    with pytest.raises(runner.HooksNotCovered) as e:
+        r.settle_hooks(m)
+    assert str(e.value) == "Stopped before any helper started: the hooks do not cover these helper folders: project-H2 (on the Mac)."
+
+
+def test_without_a_shared_install_nothing_is_committed_and_main_status_wording_is_read(tmp_path, monkeypatch, capsys):
+    r, m = hook_world(tmp_path, shared=False)
+    before = subprocess.run(["git", "rev-parse", "main"], cwd=m.project, capture_output=True, text=True).stdout
+    lines = "".join(f"{os.path.realpath(p)}: hooks installed (tell mode, copy /c, person ada, 5 entries)\n" for p in (m.project, m.worktree("H1"), m.worktree("H2")))
+    fake_status(monkeypatch, m, lambda: lines)
+    r.settle_hooks(m)
+    assert subprocess.run(["git", "rev-parse", "main"], cwd=m.project, capture_output=True, text=True).stdout == before
+    assert "3 of 3 working folders covered (local)" in capsys.readouterr().out
+    fake_status(monkeypatch, m, lambda: lines.replace("hooks installed (tell mode, copy /c, person ada, 5 entries)", "no hooks", 1).replace(
+        f"{os.path.realpath(m.worktree('H1'))}: hooks installed (tell mode, copy /c, person ada, 5 entries)", f"{os.path.realpath(m.worktree('H1'))}: no hooks"))
+    with pytest.raises(runner.HooksNotCovered) as e:
+        r.settle_hooks(m)
+    assert "project-H1" in str(e.value)
+
+
+def test_main_folder_ready_wait_ignores_the_helper_folders(tmp_path):
+    proj = tmp_path / "project"
+    proj.mkdir()
+    rows = lambda main, h1: [{"folder": str(proj), "installed": main}, {"folder": str(tmp_path / "project-H1"), "installed": h1}]   # noqa: E731
+    assert runner.main_folder_covered(rows(True, False), proj)   # the shared install: the main folder only
+    assert runner.main_folder_covered(rows(True, True), proj)
+    assert not runner.main_folder_covered(rows(False, True), proj) and not runner.main_folder_covered([], proj)
+    link = tmp_path / "link"
+    link.symlink_to(proj)
+    assert runner.main_folder_covered(rows(True, False), link)
+
+
+def test_a_failed_hooks_status_stops_the_run_with_its_own_line(tmp_path, monkeypatch):
+    r, m = hook_world(tmp_path, shared=False)
+    monkeypatch.setattr(m, "py", lambda *a, **k: subprocess.CompletedProcess(a, 1, stdout="", stderr="boom: no such module"))
+    with pytest.raises(runner.RunnerError) as e:
+        r.settle_hooks(m)
+    assert "hooks status" in str(e.value) and "boom" in str(e.value) and not isinstance(e.value, runner.HooksNotCovered)
+
+
+def test_helper_folders_are_compared_by_their_real_paths_on_the_machine_itself(tmp_path, monkeypatch):
+    r, m = hook_world(tmp_path, shared=False)
+    # the base sits behind a symlink: status names the real folders, the runner's own paths go through the link
+    real = os.path.realpath(m.base)
+    link = tmp_path / "via-link"
+    link.symlink_to(real)
+    text = "".join(f"{os.path.realpath(p)}: hooks installed (tell mode, copy /c, person ada, 5 entries)\n"
+                   for p in (m.project, m.worktree("H1"), m.worktree("H2")))
+    m.base = link
+    fake_status(monkeypatch, m, lambda: text)
+    r.settle_hooks(m)   # every helper counts as covered although its own path differs from the one status printed
+    fake_status(monkeypatch, m, lambda: text.replace("H2: hooks installed", "H2: no hooks"))
+    with pytest.raises(runner.HooksNotCovered):
+        r.settle_hooks(m)
