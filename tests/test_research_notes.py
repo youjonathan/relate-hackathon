@@ -98,7 +98,7 @@ def test_the_newer_team_file_only_adds_to_the_one_before_research_notes():
         assert new.fields[kind] == old.fields[kind]
     assert set(new.links) - set(old.links) - {"TAGS", "CHECKS", "CHECKED_IN", "ASKS_ABOUT", "CARD_IN", "JUDGES",
                                               "WEIGHED", "ANSWERS", "OVERTURNS", "REGISTERED", "ENDED", "DECIDED", "ABOUT", "ASKED", "ADDED", "CREATED", "ASKS", "ASKED_UNDER", "OPTION_OF", "OFFERS_OPTION", "PICKS",
-                                              "PICK_OF", "PICKED", "BECAME", "RESTED_ON", "RAISES", "RAISED_ON", "ASKED_FROM"} == {"NOTED", "SUPPORTS", "CONTRADICTS", "CONCERNS", "BASED_ON", "RUN_OF",
+                                              "PICK_OF", "PICKED", "BECAME", "RESTED_ON", "RAISES", "RAISED_ON", "ASKED_FROM", "LISTED_BY", "ENDED_BY"} == {"NOTED", "SUPPORTS", "CONTRADICTS", "CONCERNS", "BASED_ON", "RUN_OF",
                                                "STARTED_BY", "FOUND_IN", "REPORTS_ON"}
     assert new.links["REPLACES"] - old.links["REPLACES"] == {("ResearchNote", "ResearchNote")}
     assert new.links["NOTED"] == {("Agent", "ResearchNote"), ("Person", "ResearchNote")}
@@ -106,7 +106,7 @@ def test_the_newer_team_file_only_adds_to_the_one_before_research_notes():
         assert new.links[stance] == {("ResearchNote", t) for t in research.TARGETS} | {("ResearchNote", "Option")}
     assert new.links["BASED_ON"] == {("Version", "ResearchNote")}
     assert {l for l in new.signed_links - old.signed_links if not {"Judgment", "LineKinds", "Overturn", "Rights", "RightsLine", "RightsClass", "AskAnswer", "Question", "Option", "Pick"} & set(l)
-            and l[0] not in {"PICKS", "BECAME", "ASKED_FROM"}} == {
+            and l[0] not in {"PICKS", "BECAME", "ASKED_FROM", "LISTED_BY", "ENDED_BY"}} == {
         ("BASED_ON", "Version", "ResearchNote")}
     assert new.signed_kinds - old.signed_kinds == {"LineKinds", "Judgment", "Overturn", "Rights", "RightsLine", "RightsClass", "AskAnswer",
                                                       "Question", "Option", "Pick"}

@@ -27,7 +27,7 @@ from typing import Callable, Literal
 
 import relate
 
-from . import actions, changes, demo, keys, kindsupgrade, labels as labels_mod, passkeys, rights, sshkeys
+from . import actions, changes, demo, endings, keys, kindsupgrade, labels as labels_mod, passkeys, rights, sshkeys
 from .actions import InvalidAction
 from .copy import Copy, CopyError, load_helper_key, load_slipbook
 from .ledger import Ledger
@@ -295,13 +295,13 @@ def _parse_person_statement(action):
     return changes.parse_statement(action.statement)
 
 
-def _apply_person_statement(store: Store, st, at: str, origin: str):
+def _apply_person_statement(store: Store, st, at: str, origin: str, arrived: bool = False):
     """Check a parsed person's statement against the graph and write all of it in one batch."""
     if isinstance(st, changes.Statement):
         return store.apply_change(st, at, origin)
     if rights.is_statement(st):
         return rights.apply(store, st, at, origin)
-    return store.apply_person_statement(st, at, origin)
+    return store.apply_person_statement(st, at, origin, arrived)
 
 
 def _replay_change(rec: dict, store: Store, book) -> None:
@@ -326,7 +326,7 @@ def _replay_change(rec: dict, store: Store, book) -> None:
                                     f"slip this copy holds for {rec['helper']}")
         raise ChangeReplayError("the passkey signature does not match the passkey, credential "
                                 f"and origin of any slip this copy holds for {rec['helper']}")
-    result = _apply_person_statement(store, st, rec["at"], rec["copy"])
+    result = _apply_person_statement(store, st, rec["at"], rec["copy"], arrived=True)
     if result.outcome != "applied":
         raise GatekeeperError(f"{result.outcome}: {result.detail}")
 
@@ -795,7 +795,8 @@ class Gatekeeper:
         if not st.replaces:
             raise changes.ChangeError("an idea's first version replaces nothing, so there is "
                                       "nothing to compare it with")
-        return sorting.what_if(self._store.connection, st.replaces, st.sentence, list(st.goes))
+        res = sorting.what_if(self._store.connection, st.replaces, st.sentence, list(st.goes))
+        return endings.leave_out_ended(self._store.connection, res, self.copy.changes_path, signed=False)
 
     def receive(self, obj) -> ArrivalOutcome:
         """Check and, if allowed, replay one record that came from another copy. Blocks
@@ -1120,7 +1121,7 @@ class Gatekeeper:
             return out("invalid", helper, "the record is too big to share", big, item_id=item,
                        slip_version=verdict.slip_version)
         at = _now()  # the record's own time: the item's `at` on an add-only copy is this
-        result = self._store.apply(action, helper, facts, at=at, origin=self.copy.name)
+        result = self._store.apply(action, helper, facts, at=at, origin=self.copy.name, local=True)
         if result.outcome == "stale":
             return out("stale", helper, f"{item} changed since you read it",
                        f"{result.detail}.", item_id=item, slip_version=verdict.slip_version,
@@ -1212,6 +1213,10 @@ class Gatekeeper:
                 noun, with_article = "judgment", "a judgment"
             elif st.what == "overturn":
                 noun, with_article = "overturn", "an overturn"
+            elif st.what == "list-helper":
+                noun, with_article = "listing", "a listing"
+            elif st.what == "end-listing":
+                noun, with_article = "ending of a listing", "the ending of a listing"
             elif st.what == "rights":
                 noun, with_article = "rights", "the team's rights"
             elif st.what == "ask answer":
@@ -1454,7 +1459,7 @@ class Gatekeeper:
             step, headline, reason = problem
             return self._refuse(record, at, _verdict(step, headline, reason,
                                                      slip_version=version))
-        result = _apply_person_statement(self._store, st, record["at"], origin)
+        result = _apply_person_statement(self._store, st, record["at"], origin, arrived=True)
         if result.outcome != "applied":
             return self._refuse(record, at, _verdict(
                 "invalid", "the change is not valid here", f"{result.detail}.",

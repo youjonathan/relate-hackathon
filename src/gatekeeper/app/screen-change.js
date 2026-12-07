@@ -174,6 +174,12 @@
     var name = '<span class="nm">' + U.avatar(U.helperLetter(who)) + '<span class="ch-nm" title="' + esc(h.name) + '">' +
       esc(h.name) + '</span>' + (U.isMine(who) ? '<span class="mine">yours</span>' : '') + '</span>';
     var taskCell = '<span class="ch-task">' + esc(task) + '</span>';
+    if (!h.heard && U.noHooks(who.tool, who.listed_by)) {   // no hooks: it never hears, so no waiting and no "will hear"
+      return '<div class="tr g5 unheard">' + name + taskCell + '<span>' + U.noHooksPill() + '</span>' +
+        '<span class="secs"></span><span class="t3">' + U.ico(U.ICON.chevron) + '</span></div>' +
+        '<div class="open"><span>' + esc(U.noHooksLine(who.tool, who.listed_by)) + '</span><div class="acts"><span class="btn sm ghost" data-go="#/helpers/' +
+        encodeURIComponent(h.id) + '">Open ' + esc(h.name) + '<kbd>↵</kbd></span></div></div>';
+    }
     if (!h.heard) {
       var pill = f.late ? U.pill('attn', 'Not heard yet') :
         '<span class="pill soon"><span class="dot hollow"></span>Not heard yet</span>';
@@ -228,7 +234,9 @@
     if (!helpers.length) return '';
     function sorted(list) { return list.slice().sort(function (a, b) { return natural(a.name, b.name); }); }
     var out = '<div class="th g5"><span>Name</span><span>Task</span><span>What it did</span><span>Heard</span><span></span></div>';
-    [['Has not heard', sorted(helpers.filter(function (h) { return !h.heard; }))],
+    function cannot(h) { var r = byId(ctx.helpers && ctx.helpers.helpers, h.id) || h; return !h.heard && U.noHooks(r.tool, r.listed_by); }
+    [['Has not heard', sorted(helpers.filter(function (h) { return !h.heard && !cannot(h); }))],
+     ['Cannot hear', sorted(helpers.filter(cannot))],
      ['Heard', sorted(helpers.filter(function (h) { return h.heard; }))]].forEach(function (g) {
       if (!g[1].length) return;
       out += '<div class="thd">' + g[0] + '<span class="n">' + g[1].length + '</span></div>';
@@ -282,7 +290,8 @@
     var helpers = replaced ? [] : (a.helpers || []);
     var notHeard = helpers.filter(function (h) { return !h.heard; });
     var lateAfter = ctx.work && ctx.work.lateAfterS != null ? ctx.work.lateAfterS : LATE_AFTER_S;
-    var late = notHeard.length > 0 && elapsed != null && elapsed >= lateAfter;
+    var waiting = notHeard.filter(function (h) { var r = byId(ctx.helpers && ctx.helpers.helpers, h.id); return !U.noHooks((r || h).tool, (r || h).listed_by); });
+    var late = waiting.length > 0 && elapsed != null && elapsed >= lateAfter;
     var n = U.versionNumber(ctx.versions, ver.id);
     var rid = (ver.replaces || [])[0], before = rid ? byId(ctx.versions, rid) : null;
     var signer = ver.signer ? U.personName(ver.signer) : '';
@@ -292,7 +301,7 @@
 
     var h = '<section class="detail one ch-detail"><div class="onec">';
     h += '<div class="d-head">' + (n == null ? '' : tag(n)) +
-      (late ? '<span class="pill attn"><span class="dot hollow attn"></span><span>' + notHeard.length + ' not heard for <span class="ch-tick" id="ch-late"></span></span></span>' : '') +
+      (late ? '<span class="pill attn"><span class="dot hollow attn"></span><span>' + waiting.length + ' not heard for <span class="ch-tick" id="ch-late"></span></span></span>' : '') +
       '<span class="grow"></span><span class="ib inert">' + U.ico(DOTS) + '</span></div>';
     h += '<h1 class="d-title">' + esc(ver.sentence) + '</h1>';
     h += questionLines(ver.id);
@@ -311,7 +320,7 @@
       h += tableHtml(ctx, helpers, at, f);
     }
     if (App.switchOn('research')) h += linkedHtml(a.linked_by_helpers);   // a helper's claim, not a signed fact: shown with the research switch on
-    h += '</div></section>' + sideHtml(ctx, ver, a, at, notHeard);
+    h += '</div></section>' + sideHtml(ctx, ver, a, at, waiting);
     if (late) f.ticks.push(['ch-late', U.dur(elapsed)]);
     return { html: '<div class="split">' + h + '</div>', ticks: f.ticks };
   }

@@ -253,7 +253,7 @@ No socket means `client.call` raises `GatekeeperDown`. The hook then lets the wo
 
 ## What this does not do
 - **A guard, not a wall.** A helper determined to get round a hook can: it can run its own tools outside Claude Code, edit files through a path the guard's text checks do not see, or end the hook's process. Hooks make the common path safe and the story of who heard what; they are not a boundary. The gatekeeper's own checks (slips, signatures) are the boundary.
-- **Claude Code and Codex only.** OpenCode has no hooks here and shows as an Agent only when something else records it. What Codex's hooks do not do is under "Codex".
+- **Claude Code and Codex only.** OpenCode has no hooks here and shows as an Agent only when a person lists it ([listed-helpers.md](listed-helpers.md)) or something else records it. What Codex's hooks do not do is under "Codex".
 - (Claude Code) A Bash command that changes files is recorded only when Claude Code reports the changed files (`bashEditDiffEnabled`, version 2.1.269 or later; it records them in every permission mode when that setting is on, and in some modes without it). Best effort.
 - A change signed after a helper's last step is heard at its next step, not before it. Nothing interrupts a step in progress. An idle Claude Code session is the exception when `wake` is on ("Waking an idle session").
 - A helper whose Agent has several Works takes the most serious answer (`docs/sorting.md`), so a later task does not clear an earlier stop.

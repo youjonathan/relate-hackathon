@@ -49,7 +49,11 @@ _TIME = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
 class DemoError(ChangeError):
     """A statement that is not a demo statement, or does not fit a copy's graph; the message
     says what is wrong. (A `ChangeError`, so every place that turns one into a plain refusal
-    does the same for this.)"""
+    does the same for this.) `code` is a short reason a screen can word its own way (`"name-taken"`), else None."""
+
+    def __init__(self, message: str, code: str | None = None):
+        super().__init__(message)
+        self.code = code
 
 
 @dataclass(frozen=True)
@@ -195,7 +199,7 @@ def _id(value, what: str) -> str:
 
 def parse_statement(text) -> Statement:
     """Read a statement's text, one of the four a person signs with `person_statement` (`demo steps`,
-    `demo run`, `event`, `answers`, `judgment`, `overturn`, `rights`, `ask answer`, chosen by `what`); anything that is not exactly one of them in
+    `demo run`, `event`, `answers`, `judgment`, `overturn`, `rights`, `ask answer`, `list-helper`, `end-listing`, chosen by `what`); anything that is not exactly one of them in
     canonical form raises `DemoError`."""
     if not isinstance(text, str):
         raise DemoError("a statement is text")
@@ -209,7 +213,7 @@ def parse_statement(text) -> Statement:
     if not isinstance(d, dict):
         raise DemoError("a statement is an object")
     what = d.get("what")
-    if what in ("event", "answers", "judgment", "overturn"):
+    if what in ("event", "answers", "judgment", "overturn", "list-helper", "end-listing"):
         from . import event  # event reads this module, so import late
         return event.parse(text)
     if what in ("rights", "ask answer"):
@@ -217,7 +221,7 @@ def parse_statement(text) -> Statement:
         return rights.parse(text)
     if what not in (WHAT_STEPS, WHAT_RUN):
         raise DemoError("the statement is not demo steps, a demo run, an event, an answers list, a "
-                        "judgment, an overturn, the team's rights or an answer to an ask")
+                        "judgment, an overturn, the team's rights, an answer to an ask, a listing or the ending of a listing")
     keys = _STEPS_KEYS if what == WHAT_STEPS else _RUN_KEYS
     if d.keys() != keys:
         raise DemoError(f"a {what} statement needs exactly: " + ", ".join(sorted(keys)))

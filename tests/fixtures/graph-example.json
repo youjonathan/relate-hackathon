@@ -1,8 +1,8 @@
 {
- "coverage": "all 40 items and 60 links of the team kinds; 5 of 5 helpers with a path, 5 lit and 0 dark",
+ "coverage": "all 37 items and 55 links of the team kinds; 5 of 5 helpers with a path, 4 lit and 1 dark",
  "items": [
   {
-   "id": "agent-maya-opencode",
+   "id": "agent-maya-listedopencode",
    "kind": "Agent",
    "name": "maya-opencode"
   },
@@ -82,11 +82,6 @@
    "name": "signin.py"
   },
   {
-   "id": "file-3df72357a9ffe515",
-   "kind": "File",
-   "name": "remind.py"
-  },
-  {
    "id": "file-568470d013cd12e4",
    "kind": "File",
    "name": "app.py"
@@ -105,16 +100,6 @@
    "id": "file-d8e2c971bb5296bd",
    "kind": "File",
    "name": "dates.py"
-  },
-  {
-   "id": "heard-maya-opencodev1",
-   "kind": "Heard",
-   "name": "heard-maya-opencodev1"
-  },
-  {
-   "id": "heard-maya-opencodev2",
-   "kind": "Heard",
-   "name": "heard-maya-opencodev2"
   },
   {
    "id": "heard-priya-claude1v1",
@@ -177,7 +162,7 @@
    "name": "Volunteers sign up by text message, not\u2026"
   },
   {
-   "id": "work-maya-reminders",
+   "id": "work-maya-listedreminders",
    "kind": "Work",
    "name": "Reminders"
   },
@@ -219,19 +204,9 @@
  ],
  "links": [
   {
-   "from": "agent-maya-opencode",
-   "link": "HEARD",
-   "to": "heard-maya-opencodev1"
-  },
-  {
-   "from": "agent-maya-opencode",
-   "link": "HEARD",
-   "to": "heard-maya-opencodev2"
-  },
-  {
-   "from": "agent-maya-opencode",
+   "from": "agent-maya-listedopencode",
    "link": "TOOK",
-   "to": "work-maya-reminders"
+   "to": "work-maya-listedreminders"
   },
   {
    "from": "agent-priya-claude1",
@@ -359,16 +334,6 @@
    "to": "version-maya-2"
   },
   {
-   "from": "heard-maya-opencodev1",
-   "link": "OF",
-   "to": "version-maya-1"
-  },
-  {
-   "from": "heard-maya-opencodev2",
-   "link": "OF",
-   "to": "version-maya-2"
-  },
-  {
    "from": "heard-priya-claude1v1",
    "link": "OF",
    "to": "version-maya-1"
@@ -444,12 +409,7 @@
    "to": "person-a95db5b0ac159e43"
   },
   {
-   "from": "work-maya-reminders",
-   "link": "CHANGED",
-   "to": "file-3df72357a9ffe515"
-  },
-  {
-   "from": "work-maya-reminders",
+   "from": "work-maya-listedreminders",
    "link": "SERVES",
    "to": "choice-maya-reminders"
   },
@@ -561,10 +521,10 @@
  },
  "paths": [
   {
-   "answer": "warning",
-   "heard_at": "2026-11-28T11:02:07Z",
-   "helper": "agent-maya-opencode",
-   "lit": true,
+   "answer": null,
+   "heard_at": null,
+   "helper": "agent-maya-listedopencode",
+   "lit": false,
    "name": "maya-opencode",
    "path": {
     "items": [
@@ -584,12 +544,12 @@
       "name": "Reminders"
      },
      {
-      "id": "work-maya-reminders",
+      "id": "work-maya-listedreminders",
       "kind": "Work",
       "name": "Reminders"
      },
      {
-      "id": "agent-maya-opencode",
+      "id": "agent-maya-listedopencode",
       "kind": "Agent",
       "name": "maya-opencode"
      }
@@ -606,14 +566,14 @@
       "to": "choice-maya-googlesignin"
      },
      {
-      "from": "work-maya-reminders",
+      "from": "work-maya-listedreminders",
       "link": "SERVES",
       "to": "choice-maya-reminders"
      },
      {
-      "from": "agent-maya-opencode",
+      "from": "agent-maya-listedopencode",
       "link": "TOOK",
-      "to": "work-maya-reminders"
+      "to": "work-maya-listedreminders"
      }
     ]
    }

@@ -50,14 +50,14 @@ That is one link followed: from Maya's signed version to the parts it drops. (A 
 ```
 
 ```
-+-----------------------+-------------+------------------+
-| helper                | needs       | dropped          |
-+-----------------------+-------------+------------------+
-| "agent-maya-opencode" | "Reminders" | "Google sign-in" |
-+-----------------------+-------------+------------------+
++-----------------------------+-------------+------------------+
+| helper                      | needs       | dropped          |
++-----------------------------+-------------+------------------+
+| "agent-maya-listedopencode" | "Reminders" | "Google sign-in" |
++-----------------------------+-------------+------------------+
 ```
 
-(`./try` also warns a second helper, because its work changed a file that dropped work also changed: that uses the `CHANGED` link and is in the full query.)
+(`agent-maya-listedopencode` is the helper Maya listed because OpenCode has no hooks, `docs/listed-helpers.md`. `./try` also warns a second helper, because its work changed a file that dropped work also changed: that uses the `CHANGED` link and is in the full query.)
 
 **Who has heard, and when:** a helper hears when a `Heard` record points `OF` the version.
 
@@ -69,7 +69,6 @@ That is one link followed: from Maya's signed version to the parts it drops. (A 
 +-----------------------+------------------------+
 | helper                | heard_at               |
 +-----------------------+------------------------+
-| "agent-maya-opencode" | "2026-11-28T11:02:07Z" |
 | "agent-priya-claude1" | "2026-11-28T11:02:07Z" |
 | "agent-priya-claude2" | "2026-11-28T11:02:07Z" |
 | "agent-theo-codex2"   | "2026-11-28T11:02:07Z" |
@@ -77,7 +76,7 @@ That is one link followed: from Maya's signed version to the parts it drops. (A 
 +-----------------------+------------------------+
 ```
 
-Maya signed at 11:02:00 (UTC, as all the example's times are), so `agent-theo-codex1` heard six minutes late. (The store's ids are `agent-priya-claude1`; `./try` prints them as `priya-claude`.) **What the helpers said back:** a Claude Code or Codex helper that has heard a version may record one line in its own words, a `SaidBack` item ([hooks.md](hooks.md), "Saying it back").
+Maya signed at 11:02:00 (UTC, as all the example's times are), so `agent-theo-codex1` heard six minutes late. Four helpers heard; the fifth, the listed one, has no Heard row because it cannot hear. (The store's ids are `agent-priya-claude1`; `./try` prints them as `priya-claude`.) **What the helpers said back:** a Claude Code or Codex helper that has heard a version may record one line in its own words, a `SaidBack` item ([hooks.md](hooks.md), "Saying it back").
 
 ```
 .tools/relate --database "$COPY/graph" --read-only --mode table "MATCH (a:Agent)-[:SAID]->(s:SaidBack)-[:OF]->(:Version {id: 'version-maya-2'}) RETURN a.id AS helper, s.at AS said_at, s.line AS line ORDER BY said_at"

@@ -34,9 +34,9 @@ DEFAULT_PORT = 8770
 MAX_BODY = 1_000_000  # bytes; the most a write request may carry (a record line is at most this)
 ADDRESSES = ["/api/copies", "/api/changes", "/api/changes/<id>", "/api/helpers", "/api/graph",
              "/api/assistant", "/api/suggestions", "/api/suggestions/<id>", "/api/passkey", "/api/demo", "/api/event",
-             "/api/event/suggest/<id>", "/api/research", "/api/queue", "/api/decided", "/api/switches", "/api/questions"]
+             "/api/event/suggest/<id>", "/api/research", "/api/queue", "/api/decided", "/api/switches", "/api/questions", "/api/listings"]
 WRITE_ADDRESSES = ["/api/drafts", "/api/drafts/<id>", "/api/drafts/<id>/preview",
-                   "/api/drafts/<id>/challenge", "/api/drafts/<id>/sign", "/api/admission",
+                   "/api/drafts/<id>/challenge", "/api/drafts/<id>/sign", "/api/drafts/<id>/drop", "/api/listings/<id>/end", "/api/admission",
                    "/api/suggestions", "/api/demo/drafts", "/api/demo/runs", "/api/event/suggest",
                    "/api/event/drafts", "/api/answers/drafts", "/api/judgments/drafts", "/api/overturns/drafts", "/api/research/crew", "/api/research/crew/stop", "/api/research/share", "/api/queue/seen",
                    "/api/questions/drafts", "/api/questions/<id>/build"]
@@ -177,7 +177,9 @@ class Handler(BaseHTTPRequestHandler):
         parts = path.split("/")
         if len(parts) == 5 and parts[:3] == ["", "api", "questions"] and parts[4] == "build":
             return ("question_build", parts[3])
-        if len(parts) == 5 and parts[:3] == ["", "api", "drafts"] and parts[4] in ("preview", "challenge", "sign"):
+        if len(parts) == 5 and parts[:3] == ["", "api", "listings"] and parts[4] == "end":
+            return ("end_listing", parts[3])
+        if len(parts) == 5 and parts[:3] == ["", "api", "drafts"] and parts[4] in ("preview", "challenge", "sign", "drop"):
             return (parts[4], parts[3])
         return None
 
@@ -257,7 +259,8 @@ class Handler(BaseHTTPRequestHandler):
                  "question_draft": lambda: self._question_draft(w, body),
                  "question_build": lambda: self._question_build(w, draft_id, body),
                  "preview": lambda: w.preview(draft_id), "challenge": lambda: w.challenge(draft_id),
-                 "sign": lambda: w.sign(draft_id, body)}
+                 "sign": lambda: w.sign(draft_id, body), "drop": lambda: w.drop_listing(draft_id),
+                 "end_listing": lambda: w.end_listing(draft_id)}
         self._answer(calls[name])
 
     def do_GET(self):
@@ -281,6 +284,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, data.helpers())
             elif path == "/api/drafts":
                 self._answer(self.server.writes.list_drafts)
+            elif path == "/api/listings":
+                self._answer(self.server.writes.listings)
             elif path.startswith("/api/drafts/"):
                 self._answer(lambda: self.server.writes.get_draft(path[len("/api/drafts/"):]))
             elif path == "/api/demo":

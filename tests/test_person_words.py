@@ -71,7 +71,7 @@ def test_the_time_is_the_laptops_own(example_views, zone):
 
 def test_a_warned_helper_and_one_that_carries_on_hear_a_plain_sentence_first(example_views, zone):
     zone("UTC")
-    assert hooks.opening_text(example_views["maya-opencode"]) == (
+    assert hooks.opening_text(example_views["maya-listedopencode"]) == (
         "Maya made a change at 11:02. Your task, Reminders, needs Google sign-in, which was dropped. "
         "Check it still makes sense before you go on.")
     assert hooks.opening_text(example_views["theo-codex2"]) == (

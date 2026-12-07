@@ -95,6 +95,8 @@
     self.added = new Map(); // item id -> the record that added it
     self.links = []; // {link, from, to, rec}
     self.signed = new Map(); // version -> {rec, st}
+    self.listed = new Map(); // a listed helper's work -> its agent
+    self.ended = []; // {agent, rec}: the record that ends a listing
     entries.forEach(function (e) {
       if (TAKEN.indexOf(e.kind) < 0) return;
       var rec = e.record, act = rec.action;
@@ -109,6 +111,19 @@
         case 'change_of_mind': {
           var st = parseStatement(act.statement);
           if (st) self._change(st, rec);
+          break;
+        }
+        case 'person_statement': {   // a listed helper's task is a piece of work under the idea: counted, never labelled (docs/labels.md)
+          var listing = null;
+          try { listing = JSON.parse(act.statement); } catch (x) { listing = null; }
+          if (listing && typeof listing === 'object' && listing.what === 'end-listing' && typeof listing.agent === 'string') {
+            self.ended.push({ agent: listing.agent, rec: rec });   // the listing's task has no builder from here on (docs/listed-helpers.md)
+          }
+          if (listing && typeof listing === 'object' && listing.what === 'list-helper' && typeof listing.work === 'string' &&
+              typeof listing.part === 'string') {
+            self.links.push({ link: 'SERVES', from: listing.work, to: listing.part, rec: rec });
+            if (typeof listing.agent === 'string') self.listed.set(listing.work, listing.agent);
+          }
           break;
         }
       }
@@ -222,9 +237,13 @@
     var rs = new Records(entries);
     var idea = ideaOf(rs, versionId);
     var choices = choicesUnder(rs, idea);
-    var works = new Set();
+    var works = new Set(), signed = rs.signed.get(versionId);
+    // a listed helper's task whose listing ended before this version was signed is not counted for it
+    function gone(w) {
+      return !!signed && rs.listed.has(w) && rs.ended.some(function (x) { return x.agent === rs.listed.get(w) && saw(signed.rec, x.rec); });
+    }
     rs.links.forEach(function (l) {
-      if (l.link !== 'SERVES' || !choices.has(l.to)) return;
+      if (l.link !== 'SERVES' || !choices.has(l.to) || gone(l.from)) return;
       var kind = rs.kindOf.has(l.from) ? rs.kindOf.get(l.from) : (l.from.indexOf('work-') === 0 ? 'Work' : null);
       if (kind === 'Work') works.add(l.from);
     });

@@ -33,4 +33,4 @@ A person signs a change with a passkey. This is what that does and does not prot
 - **The hooks stop a helper that follows them; a helper that rewrites its own settings is outside this.** ([docs/rights.md](rights.md), "What it does not stop".)
 - **Install:** the limits in "Not yet" in [evidence.md](evidence.md), with their detail, are in [install.md](install.md).
 
-The sorting report, the labels and the page's data answers say how much they cover (not every line the product prints does), for example "5 of 5 helpers with work sorted; 5 of 5 have heard version 2" (the DEMO section prints after that line).
+The sorting report, the labels and the page's data answers say how much they cover (not every line the product prints does), for example "5 of 5 helpers with work sorted; 4 of 5 have heard version 2; 1 cannot hear" (the DEMO section prints after that line).

@@ -186,7 +186,7 @@ MADE_UP_NOTES = [
      "dashboard (its page says one is planned).",
      f"{RAW}/entries/swapshift", "rival-swapshift-first-read.txt", "2026-11-28",
      [("CONCERNS", "calendar-view")], None),
-    ("reviewer", "maya-opencode", "11:12:00", "Reviewer: the Dashboard repeats what the spreadsheet already shows",
+    ("reviewer", "theo-codex-2", "11:12:00", "Reviewer: the Dashboard repeats what the spreadsheet already shows",
      "A reviewer's argument: the organizer already keeps shifts in an open spreadsheet, so the Dashboard adds a second "
      "place to look unless it shows something the spreadsheet cannot, such as who has not replied to a text.",
      "", "reviewer-dashboard-argument.txt", "2026-11-28",
@@ -377,8 +377,8 @@ CREW_MARKS = [{"thing": "reminders", "target": LINE3, "why": "A reminder the day
 JUDGMENT_AT = "11:29:00"
 JUDGMENT_ID = "judgment-maya-j1"
 JUDGMENT_ANSWER = "yes"
-JUDGMENT_WORDS = ("Yes: the people we are building for answer texts and will not install an app, and handing a shift back "
-                  "is one more reply to add, not a reason to change the idea.")
+JUDGMENT_WORDS = ("Yes. Most of their volunteers are over 60; they answer texts and won't install an app. "
+                  "Handing a shift back can be one more reply: CANCEL.")
 JUDGMENT_EVIDENCE = ["c-problem", "c-cancel", "c-field"]
 
 # who runs which agent's work, and the id each laptop gives the ids it makes
@@ -698,10 +698,18 @@ def build(work: Path, target: Path) -> Path:
                 s.at("11:00:00")
                 mine = [a for a in ex.AGENTS if OWNER_OF_AGENT[a[0]] == copy]
                 for aid, name, tool, _person in mine:
+                    if aid in ex.LISTED:  # a person lists it below: it has no hooks, so no session writes it
+                        continue
                     ids[aid] = run({"action": "add_item", "kind": "Agent", "item_id": f"agent-{copy}-{aid.split('-', 1)[1].replace('-', '')}",
                                     "fields": {"name": name, "tool": tool}})
                 for wid, title, agent, choice, paths in ex.WORK:
                     if OWNER_OF_AGENT[agent] != copy:
+                        continue
+                    if agent in ex.LISTED:  # Maya signs one listing: the Agent, its task, its part and who listed it
+                        s.tick(next(seconds))
+                        ids[agent] = f"agent-{copy}-listed{agent.split('-', 1)[1]}"
+                        s.sign_demo(event.build_listing(ex.LISTED[agent], copy, ids[agent], agent, "opencode",
+                                                        f"work-{copy}-listed{wid[5:].replace('-', '')}", title, _cid(choice)))
                         continue
                     work_id = run({"action": "add_item", "kind": "Work", "item_id": f"work-{copy}-{wid[5:].replace('-', '')}",
                                    "fields": {"title": title}})
@@ -714,6 +722,8 @@ def build(work: Path, target: Path) -> Path:
                     run({"action": "add_link", "link": "NEEDS", "from_id": _cid("reminders"),
                          "to_id": _cid("google-sign-in")})
                 for aid, *_ in mine:
+                    if aid in ex.LISTED:  # listed, so it has no hooks and never hears a version
+                        continue
                     heard = run({"action": "add_item", "kind": "Heard", "fields": {},
                                  "item_id": f"heard-{copy}-{aid.split('-', 1)[1].replace('-', '')}v1"})
                     run({"action": "add_link", "link": "OF", "from_id": heard, "to_id": v1})
@@ -740,7 +750,7 @@ def build(work: Path, target: Path) -> Path:
             s.at("11:02:07")
             for copy in COPIES:
                 for aid, *_ in ex.AGENTS:
-                    if OWNER_OF_AGENT[aid] == copy and aid != "theo-codex-1":
+                    if OWNER_OF_AGENT[aid] == copy and aid not in ("theo-codex-1", "maya-opencode"):  # the listed OpenCode helper has no hooks
                         heard = s.do(copy, {"action": "add_item", "kind": "Heard", "fields": {},
                                             "item_id": f"heard-{copy}-{aid.split('-', 1)[1].replace('-', '')}v2"})
                         s.do(copy, {"action": "add_link", "link": "OF", "from_id": heard, "to_id": v2})
