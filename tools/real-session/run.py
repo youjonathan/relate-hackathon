@@ -1204,7 +1204,7 @@ class Runner:
         argv = [str(m.python), str(m.tools / "helper.py"), "--name", helper, "--n", str(n), "--worktree",
                 str(m.worktree(helper)), "--prompt-file", str(m.tools / "prompts" / prompt), "--claim", claim,
                 "--session", self.helper_sessions[helper], "--model", self.args.model, "--out", str(m.side),
-                "--claude", self.claude_for(m), "--max-turns", "40"]
+                "--claude", self.claude_for(m), "--max-turns", "150"]
         if self.token_mode == "keychain":
             argv.append("--scrub-auth")
         if resume:

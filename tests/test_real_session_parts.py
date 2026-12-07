@@ -93,7 +93,7 @@ def test_helper_runs_the_stand_in_and_saves_stamped_lines_and_a_complete_record(
     assert info["given_at"] <= info["started_at"] <= info["ended_at"]
     argv = info["argv"]
     assert argv[argv.index("--session-id") + 1] == sid and "--resume" not in argv
-    assert "--no-session-persistence" in argv and argv[argv.index("--max-turns") + 1] == "40"
+    assert "--no-session-persistence" in argv and argv[argv.index("--max-turns") + 1] == "150"
     assert argv[argv.index("--tools") + 1] == "Read,Write,Edit,Bash"
     assert "Bash(*gatekeeper.hooks say-back*)" in argv and "--include-hook-events" in argv
     assert (out / "pids" / "H1-1.pid").read_text().strip() == str(info["child_pid"])

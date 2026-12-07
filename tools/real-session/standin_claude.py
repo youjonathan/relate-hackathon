@@ -29,11 +29,13 @@ from datetime import datetime, timezone
 VERSION = "standin-1"
 TOOLS = ["Read", "Write", "Edit", "Bash"]
 DEFAULT_PAUSE = 8.0
+RUN_TESTS = "python -m unittest discover -s tests"
 # the sentence a stopped helper is told: the opening ends "Stop.", the facts say "For this helper (x): stop: ..."
 STOP_FOR = re.compile(r"For this helper \([^)]*\): stop:")
 STOP_OPEN = re.compile(r"(?:^|\. )Stop\.\s*$", re.M)
 SAY_BACK_AT = re.compile(r"is recorded by running: (.+)$", re.M)
 VERSION_IN = re.compile(r"A change is current: version (\S+?),")
+BUILD_LIST = re.compile(r'"Part ([A-D]) build list"')
 CLAIM_AT = re.compile(r"running exactly this command: (.+)$", re.M)
 CLASH_OFFERED = "run the same command with --clash"          # the sentence the hooks add after the say-back command
 CLASH_LINE = "The change says the tool sends no texts and my task sends each volunteer a text."
@@ -245,6 +247,15 @@ def plan(prompt: str):
     m = CLAIM_AT.search(prompt)
     claim = m.group(1).strip() if m else None
     files = list(dict.fromkeys(re.findall(r"`((?:pantry|tests)/[\w./-]+\.py)`", prompt)))
+    listed = BUILD_LIST.search(prompt)
+    if listed:   # "the Part X build list in README.md": the files of that section, in its order
+        try:
+            with open("README.md", encoding="utf-8") as f:
+                section = re.search(rf"^## Part {listed.group(1)} build list\n(.*?)(?=^## |\Z)", f.read(), re.M | re.S)
+        except OSError:
+            section = None
+        if section:
+            files = list(dict.fromkeys(re.findall(r"`((?:pantry|tests)/[\w./-]+\.py)`", section.group(1))))
     if not files and "PLAN-B.md" in prompt:
         return claim, [("Write", {"file_path": "PLAN-B.md",
                                   "content": "# Plan for part B, Stock count\n\nFunctions: add, remove, low_items.\n\n## Cases\n"}),
@@ -254,6 +265,8 @@ def plan(prompt: str):
     for p in files:
         name = os.path.splitext(os.path.basename(p))[0].removeprefix("test_")
         steps += module_steps(p, name)
+        if p.startswith("tests/"):   # the tests run after each test file
+            steps.append(("Bash", {"command": RUN_TESTS, "description": "Run the tests"}))
     return claim, steps
 
 
@@ -299,8 +312,8 @@ def main(argv=None) -> int:
     claim, steps = plan(args.prompt)
     todo = ([("Bash", {"command": claim, "description": "Record the task"})] if claim else [])
     todo += [(t, {**i, "file_path": os.path.join(s.cwd, i["file_path"])} if "file_path" in i else i) for t, i in steps]
-    if any(i["file_path"].startswith("tests/") for _, i in steps):
-        todo.append(("Bash", {"command": "python -m unittest discover -s tests", "description": "Run the tests"}))
+    if any(t == "Write" and "/tests/" in i["file_path"] for t, i in todo):
+        todo.append(("Bash", {"command": RUN_TESTS, "description": "Run the tests"}))   # and once more at the end
     stopped, said = False, set()
     clash_cmd, raised, claimed, picked = None, False, not claim, None
     wants_clash = "clash" in args.prompt and not s.resumed
