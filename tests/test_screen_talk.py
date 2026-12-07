@@ -295,7 +295,11 @@ def test_no_word_signed_is_on_the_screen():
 
 # ---- New change, for a suggestion Talk drafted ----
 def test_new_change_for_a_talk_suggestion_says_it_was_written_from_talk_and_goes_back_to_talk():
-    right = run_new(saved("ready", kind="talk", turn=TID), answers_extra={"/api/switches": {"talk": True}})["screen"].split('<div class="np-r nw-r">')[1]
+    from test_screen_suggested import new_spec
+    from test_pageserver import run_app
+    spec = new_spec(saved("ready", kind="talk", turn=TID))
+    spec["answers"]["/api/switches"] = {"talk": True}
+    right = run_app(spec, "screen-new.js")["screen"].split('<div class="np-r nw-r">')[1]
     assert "Written from what you asked in Talk. It can be wrong: check each line." in right
     assert 'data-go="#/talk"' in right and "Back to Talk" in right
     assert "Edit what I pasted" not in right and "Written from what you pasted" not in right
