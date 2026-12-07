@@ -1737,7 +1737,7 @@ def dry(args):
         f"authMethod oauth_token and apiProvider firstParty; the stand-in skips the login check; then `date +%Z%z` on both: the same time zone, or it stops); "
         f"then make RUN_DIR {args.run_dir}; the other machine is " + (f"local:{base}." if kind == "local" else
         f"ssh:{target}:{base} (the repo is copied to {base}/repo once with git archive and ./setup run there; this run's own folder is {base}/runs/{Path(args.run_dir).name}, which must not exist)."),
-        "On each machine: a fresh git project from tools/real-session/project, and a worktree for each of its helpers (Mac: H1, H2; other: H3, H4).",
+        "On each machine: a fresh git project from tools/real-session/project, and a worktree for each of its helpers (Mac: H1, H2" + (", H5" if args.extras else "") + "; other: H3, H4).",
     ]
     if args.signer == "stand-in":
         steps.append("Mac: the owner's copy from the lower-level pieces (throwaway key, test passphrase, software passkey, team kinds), `up`, hooks from the project's main folder.")
