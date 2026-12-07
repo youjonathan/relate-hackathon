@@ -8,7 +8,7 @@ back and refuses anything else, and `check_facts` checks it against what a copy'
 import json
 import re
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Mapping
 
 from . import passkeys
@@ -31,7 +31,7 @@ _BASE_KEYS = {"what", "person", "copy", "version", "idea", "sentence", "reason",
               "stays", "goes", "adds"}
 # keys a statement may also carry; each is written only when it holds something
 _OPTIONAL_KEYS = {"idea_title", "product", "part_notes", "drop_reasons", "needs",
-                  "based_on"}
+                  "based_on", "asks", "options", "picks", "rested_on", "asked_from"}
 _SUFFIX = re.compile(r"[a-z0-9]+")
 
 
@@ -88,6 +88,13 @@ class Statement:
     drop_reasons: tuple[DropReason, ...] = ()
     needs: tuple[Need, ...] = ()  # new NEEDS links, written with the change
     based_on: tuple[str, ...] = ()  # the research notes the change cites, each a BASED_ON link
+    # open questions (`questions.py`): the questions it asks, the options it offers, the picks it
+    # makes and the notes each pick rests on, as `questions.Ask`, `Offer`, `Pick` and `Rest`
+    asks: tuple = ()
+    options: tuple = ()
+    picks: tuple = ()
+    rested_on: tuple = ()
+    asked_from: tuple = ()  # `questions.From`: the helper's raise a question was asked from
 
 
 def _dict(st: Statement) -> dict:
@@ -108,17 +115,34 @@ def _dict(st: Statement) -> dict:
         d["needs"] = sorted(f"{n.part}|{n.needs}" for n in st.needs)
     if st.based_on:
         d["based_on"] = sorted(st.based_on)
+    _question_keys(st, d)
     return d
+
+
+def _question_keys(st: Statement, d: dict) -> None:
+    """Put the five question keys in `d`, each only when it holds something."""
+    from . import questions
+    for key, entries, text in (("asks", st.asks, questions.ask_text),
+                               ("options", st.options, questions.offer_text),
+                               ("picks", st.picks, questions.pick_text),
+                               ("rested_on", st.rested_on, questions.rest_text),
+                               ("asked_from", st.asked_from, questions.from_text)):
+        if entries:
+            d[key] = sorted(text(e) for e in entries)
 
 
 def build_statement(person: str, copy: str, version: str, idea: str, sentence: str,
                     reason: str, replaces: str = "", stays=(), goes=(), adds=(),
                     idea_title: str | None = None, product: str | None = None,
-                    part_notes=(), drop_reasons=(), needs=(), based_on=()) -> str:
+                    part_notes=(), drop_reasons=(), needs=(), based_on=(), asks=(), options=(),
+                    picks=(), rested_on=(), asked_from=()) -> str:
     """The canonical text of a change of mind. `adds` is a list of `(id, parent, title)`,
     `part_notes` a list of `(part id, text)` and `drop_reasons` a list of `(part id, reason,
     words)`, `needs` a list of `(part id, part id it needs)`. `stays`, `goes`, `part_notes`,
-    `drop_reasons`, `needs` and `based_on` (a list of ResearchNote ids) are written sorted. Raises
+    `drop_reasons`, `needs` and `based_on` (a list of ResearchNote ids) are written sorted. `asks` is
+    a list of `(question id, part id or "", title)`, `options` of `(option id, question id, title)`,
+    `picks` of `(question id, option id, new part id, "evidence" or "best call")` and `rested_on` of
+    `(question id, note id)` and `asked_from` of `(question id, raised id)` (`questions.py`), written sorted. Raises
     `ChangeError` if the arguments are not a well-formed statement."""
     for kind, parts in (("part note", [n[0] for n in part_notes]),
                         ("drop reason", [r[0] for r in drop_reasons]),
@@ -133,10 +157,17 @@ def build_statement(person: str, copy: str, version: str, idea: str, sentence: s
                    tuple(stays), tuple(goes), tuple(NewChoice(*a) for a in adds), product,
                    tuple(PartNote(*n) for n in part_notes),
                    tuple(DropReason(*r) for r in drop_reasons), tuple(Need(*n) for n in needs),
-                   tuple(based_on))
+                   tuple(based_on), *_question_entries(asks, options, picks, rested_on, asked_from))
     text = passkeys.canonical_statement(_dict(st)).decode("utf-8")
     parse_statement(text)  # never build a text that no copy would read
     return text
+
+
+def _question_entries(asks, options, picks, rested_on, asked_from=()) -> tuple:
+    from . import questions
+    return (tuple(questions.Ask(*a) for a in asks), tuple(questions.Offer(*o) for o in options),
+            tuple(questions.Pick(*p) for p in picks), tuple(questions.Rest(*r) for r in rested_on),
+            tuple(questions.From(*f) for f in asked_from))
 
 
 def _text(value, what: str, limit: bool = True) -> str:
@@ -187,7 +218,7 @@ def parse_statement(text) -> Statement:
     if d.keys() - _OPTIONAL_KEYS != _BASE_KEYS:
         raise ChangeError("a change needs exactly: " + ", ".join(sorted(_BASE_KEYS))
                           + " (and idea_title for an idea's first version; product, part_notes, "
-                          "drop_reasons, needs and based_on when given)")
+                          "drop_reasons, needs, based_on, asks, options, picks, rested_on and asked_from when given)")
     person, copy = _text(d["person"], "person"), _text(d["copy"], "copy")
     if not HELPER_NAME.fullmatch(person):
         raise ChangeError("the person's name is not a valid name")
@@ -244,13 +275,24 @@ def parse_statement(text) -> Statement:
     notes, drops = _part_notes(d.get("part_notes")), _drop_reasons(d.get("drop_reasons"))
     st = Statement(person, copy, version, idea, idea_title, sentence, reason, replaces,
                    stays, goes, tuple(adds), product, notes, drops, _needs(d.get("needs")),
-                   _based_on(d.get("based_on")))
+                   _based_on(d.get("based_on")), *_parse_questions(d))
+    _check_questions(st)
     for what, stored in (("part_notes", stored_part_notes(st)),
                          ("drop_reasons", stored_drop_reasons(st))):
         if stored is not None and not is_value(stored):
             raise ChangeError(f"the {what} together are too long to keep (at most {MAX_TEXT} "
                               "characters as saved)")
     return st
+
+
+def _parse_questions(d: dict) -> tuple:
+    from . import questions
+    return questions.parse_keys(d)
+
+
+def _check_questions(st: Statement) -> None:
+    from . import questions
+    questions.check_statement(st)
 
 
 def _entries(raw, what: str) -> list[list[str]] | None:
@@ -430,6 +472,14 @@ def require_fields(st: Statement, kinds: Kinds) -> None:
         raise ChangeError("this copy's kinds allow no NEEDS from Choice to Choice, so it takes "
                           "no change that carries needs (docs/kinds.md)")
     require_based_on(st, kinds)
+    require_questions(st, kinds)
+
+
+def require_questions(st: Statement, kinds: Kinds) -> None:
+    """A statement that asks, offers, picks or rests a pick on notes is valid only on a copy whose
+    kinds have what each key writes (`questions.require_kinds`)."""
+    from . import questions
+    questions.require_kinds(st, kinds)
 
 
 @dataclass(frozen=True)
@@ -446,6 +496,8 @@ class ChangeFacts:
     # the cited ids this copy does not hold as items but refused on arrival (a Refusal touching
     # the id): a person's change citing one is taken, and BASED_ON is written to the notes present
     refused_notes: frozenset[str] = frozenset()
+    # only read when the statement has picks: each option named -> the question it is an option of
+    option_of: Mapping[str, str] = field(default_factory=dict)
 
 
 def ids_named(st: Statement) -> list[str]:
@@ -454,6 +506,9 @@ def ids_named(st: Statement) -> list[str]:
            *(a.parent for a in st.adds), *(p for n in st.needs for p in (n.part, n.needs)), *st.based_on]
     if st.replaces:
         out.append(st.replaces)
+    if st.asks or st.options or st.picks or st.rested_on or st.asked_from:
+        from . import questions
+        out.extend(questions.ids_named(st))
     return list(dict.fromkeys(out))
 
 
@@ -532,3 +587,9 @@ def check_facts(st: Statement, facts: ChangeFacts, copy_name: str) -> None:
         if kind_of.get(note) != "ResearchNote":
             raise ChangeError(f"{note} is not a research note here, so the change cannot be "
                               "based on it")
+    _check_question_facts(st, facts, live)
+
+
+def _check_question_facts(st: Statement, facts: ChangeFacts, live: set[str]) -> None:
+    from . import questions
+    questions.check_facts(st, facts, live)

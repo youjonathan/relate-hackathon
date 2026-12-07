@@ -245,34 +245,49 @@ def test_the_action_is_valid_only_where_the_kinds_hold_the_demo_kinds(tmp_path):
             actions.validate(action, load_kinds(TEAM_FILE), "cloud")
 
 
-# the event's links in kinds/team.toml (their own lines, after WORKS_FOR)
-EVENT_LINKS = TEAM_FILE.read_text()[TEAM_FILE.read_text().index("SUPERSEDES    ="):
-                                    TEAM_FILE.read_text().index("\n# what only a person's")]
+def kinds_without(tmp_path, dropped, filename="older-team.toml") -> Path:
+    """The team's kinds file with the `dropped` kinds taken out, and every link, `[signed]` entry and
+    `[drafts]` entry that names one: an older copy that never had them. Read from kinds/team.toml
+    (not its text), so a kind added to the file later does not change what the test means."""
+    import tomllib
+    data = tomllib.loads(TEAM_FILE.read_text())
+    dropped = set(dropped)
+    out = [f'name = "{data["name"]}"', f'add_only = {str(data["add_only"]).lower()}', ""]
+    for kind, table in data["kinds"].items():
+        if kind in dropped:
+            continue
+        out.append(f"[kinds.{kind}]")
+        out.append("fields = " + json.dumps(table["fields"]))
+        if "named_by" in table:
+            out.append(f'named_by = "{table["named_by"]}"')
+        out.append("")
+    out.append("[links]")
+    for link, pairs in data["links"].items():
+        kept = [p for p in pairs if not dropped & set(p)]
+        if kept:
+            out.append(f"{link} = " + json.dumps(kept))
+    if "signed" in data:
+        out += ["", "[signed]",
+                "kinds = " + json.dumps([k for k in data["signed"]["kinds"] if k not in dropped]),
+                "links = " + json.dumps([t for t in data["signed"]["links"] if not dropped & set(t[1:])])]
+    drafts = {k: v for k, v in data.get("drafts", {}).items() if not dropped & {k, v}}
+    if drafts:
+        out += ["", "[drafts]"] + [f'{k} = "{v}"' for k, v in drafts.items()]
+    path = tmp_path / filename
+    path.write_text("\n".join(out) + "\n")
+    load_kinds(path)  # it is a valid kinds file
+    return path
+
+
+# the kinds the demo's, the event's and everything after them add to the team's file
+NEWER_THAN_THE_DEMO = ("Demo", "DemoStep", "Run", "Event", "ScoringLine", "RequiredItem", "Answers", "Mark",
+                       "LineKinds", "Judgment", "Overturn", "Rights", "RightsLine", "RightsClass", "Ask",
+                       "AskAnswer", "Question", "Option", "Pick", "Raised")
 
 
 def older_kinds(tmp_path) -> Path:
     """The team's kinds file as it was before the demo's kinds (still with its [signed] table)."""
-    text = TEAM_FILE.read_text()
-    start, end = text.index("# the team's demo:"), text.index("[links]")
-    text = text[:start] + text[end:]
-    for old, new in (
-            ('''OF        = [["Version", "Idea"], ["Heard", "Version"], ["SaidBack", "Version"], ["Demo", "Idea"],
-             ["Run", "DemoStep"]]''', 'OF        = [["Version", "Idea"], ["Heard", "Version"], ["SaidBack", "Version"]]'),
-            ('REPLACES  = [["Version", "Version"], ["Demo", "Demo"], ["ResearchNote", "ResearchNote"]]',
-             'REPLACES  = [["Version", "Version"]]'),
-            ('STEP_OF   = [["DemoStep", "Demo"]]\nSHOWS     = [["DemoStep", "Choice"]]\n', ''),
-            ('SIGNED_BY = [["Version", "Person"], ["Demo", "Person"], ["Run", "Person"]]',
-             'SIGNED_BY = [["Version", "Person"]]'),
-            ('kinds = ["Idea", "Version", "Person", "Demo", "DemoStep", "Run", "Event", "ScoringLine",\n         "RequiredItem", "Answers", "Mark", "LineKinds", "Judgment", "Overturn"]',
-             'kinds = ["Idea", "Version", "Person"]'),
-            (EVENT_LINKS, "")):
-        assert old in text, old
-        text = text.replace(old, new)
-    text = text[:text.index('  ["OF", "Demo", "Idea"],')] + "]\n"
-    path = tmp_path / "older-team.toml"
-    path.write_text(text)
-    load_kinds(path)  # it is a valid kinds file
-    return path
+    return kinds_without(tmp_path, NEWER_THAN_THE_DEMO)
 
 
 def test_no_slip_line_grants_a_demo_kind_or_link():

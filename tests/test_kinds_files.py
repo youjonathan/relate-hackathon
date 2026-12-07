@@ -26,7 +26,7 @@ def data(request):
 
 
 def test_top_level_keys(data):
-    assert set(data) <= {"name", "add_only", "kinds", "links", "signed"}
+    assert set(data) <= {"name", "add_only", "kinds", "links", "signed", "drafts"}
     assert isinstance(data["name"], str) and data["name"] == data["name"].lower()
     assert isinstance(data["add_only"], bool)
     assert isinstance(data["kinds"], dict) and isinstance(data["links"], dict)
@@ -98,7 +98,10 @@ TEAM_KINDS = {
     "Work": ["title", "at"],
     "File": ["path"],
     "Heard": ["at"],
+    "Session": ["session", "reach", "folder"],
+    "Ended": ["at"],
     "SaidBack": ["line", "at"],
+    "Decided": ["chose", "why", "over", "type", "at"],
     "Person": ["name"],
     "Agent": ["name", "tool"],
     "Demo": ["at", "deadline", "order"],
@@ -117,36 +120,52 @@ TEAM_KINDS = {
     "Card": ["at", "question"],
     "Judgment": ["at", "answer", "words"],
     "Overturn": ["at", "words"],
+    "Rights": ["at", "line_order", "class_order"],
+    "RightsLine": ["key", "who", "words", "kinds"],
+    "RightsClass": ["key", "who", "line", "bash", "tools"],
+    "Ask": ["action", "match", "what", "at"],
+    "AskAnswer": ["at", "answer", "words"],
+    "Question": ["title", "at"],
+    "Option": ["title", "at"],
+    "Pick": ["at", "rested"],
     "Dependency": ["name"],
+    "Raised": ["options", "at"],
 }
 
 TEAM_LINKS = {
-    "OF": {("Version", "Idea"), ("Heard", "Version"), ("SaidBack", "Version"), ("Demo", "Idea"),
+    "OF": {("Version", "Idea"), ("Heard", "Version"), ("SaidBack", "Version"), ("SaidBack", "Overturn"), ("Demo", "Idea"),
            ("Run", "DemoStep")},
     "REPLACES": {("Version", "Version"), ("Demo", "Demo"), ("ResearchNote", "ResearchNote")},
     "PART_OF": {("Choice", "Version"), ("Choice", "Choice")},
     "DROPS": {("Version", "Choice")},
     "NEEDS": {("Choice", "Choice")},
-    "SERVES": {("Work", "Choice")},
+    "SERVES": {("Work", "Choice"), ("Work", "Option")},
     "TOOK": {("Agent", "Work")},
     "CHANGED": {("Work", "File")},
     "HEARD": {("Agent", "Heard")},
     "SAID": {("Agent", "SaidBack")},
+    "REGISTERED": {("Agent", "Session")},
+    "ENDED": {("Agent", "Ended")},
+    "DECIDED": {("Agent", "Decided")},
+    "ABOUT": {("Decided", "Work"), ("Ask", "Work")},
+    "ASKED": {("Agent", "Ask")},
     "STEP_OF": {("DemoStep", "Demo")},
     "SHOWS": {("DemoStep", "Choice")},
     "SIGNED_BY": {("Version", "Person"), ("Demo", "Person"), ("Run", "Person")},
     "WORKS_FOR": {("Agent", "Person")},
-    "SUPERSEDES": {("Event", "Event"), ("Answers", "Answers"), ("Judgment", "Judgment")},
+    "SUPERSEDES": {("Event", "Event"), ("Answers", "Answers"), ("Judgment", "Judgment"),
+                   ("Rights", "Rights"), ("AskAnswer", "AskAnswer")},
     "RECORDED_BY": {("Event", "Person"), ("Answers", "Person"), ("Judgment", "Person"),
-                    ("Overturn", "Person")},
-    "LISTED_IN": {("ScoringLine", "Event"), ("RequiredItem", "Event")},
+                    ("Rights", "Person"), ("AskAnswer", "Person"), ("Overturn", "Person")},
+    "LISTED_IN": {("ScoringLine", "Event"), ("RequiredItem", "Event"), ("RightsLine", "Rights"),
+                  ("RightsClass", "Rights")},
     "ANSWERS_IDEA": {("Answers", "Idea")},
     "ANSWERS_EVENT": {("Answers", "Event")},
     "MARK_IN": {("Mark", "Answers")},
     "MARK_THING": {("Mark", "Choice"), ("Mark", "DemoStep")},
     "MARK_TARGET": {("Mark", "ScoringLine"), ("Mark", "RequiredItem")},
     "NOTED": {("Agent", "ResearchNote"), ("Person", "ResearchNote")},
-    **{stance: {("ResearchNote", t) for t in ("ScoringLine", "Choice", "Version", "Idea")}
+    **{stance: {("ResearchNote", t) for t in ("ScoringLine", "Choice", "Version", "Idea", "Option")}
        for stance in ("SUPPORTS", "CONTRADICTS", "CONCERNS")},
     "BASED_ON": {("Version", "ResearchNote")},
     "RUN_OF": {("ResearchRun", "Idea"), ("ResearchRun", "Version")},
@@ -160,12 +179,24 @@ TEAM_LINKS = {
     "CARD_IN": {("Card", "ResearchRun")},
     "JUDGES": {("Judgment", "ScoringLine")},
     "WEIGHED": {("Judgment", "ResearchNote")},
-    "ANSWERS": {("Judgment", "Card")},
-    "OVERTURNS": {("Overturn", "SaidBack")},
+    "ANSWERS": {("Judgment", "Card"), ("AskAnswer", "Ask")},
+    "OVERTURNS": {("Overturn", "Decided"), ("Overturn", "SaidBack")},
+    "ASKS": {("Version", "Question")},
+    "ASKED_UNDER": {("Question", "Choice")},
+    "OPTION_OF": {("Option", "Question")},
+    "OFFERS_OPTION": {("Version", "Option")},
+    "PICKS": {("Version", "Pick")},
+    "PICK_OF": {("Pick", "Question")},
+    "PICKED": {("Pick", "Option")},
+    "BECAME": {("Pick", "Choice")},
+    "RESTED_ON": {("Pick", "ResearchNote")},
     "LISTED_BY": {("Agent", "Person")},
     "ENDED_BY": {("Agent", "Person")},
     "ADDED": {("Work", "Dependency")},
     "CREATED": {("Work", "File")},
+    "RAISES": {("Raised", "SaidBack")},
+    "RAISED_ON": {("Raised", "Work")},
+    "ASKED_FROM": {("Question", "Raised")},
 }
 
 
@@ -178,11 +209,12 @@ def test_team_content():
         "File": "path", "Person": "name", "Dependency": "name"
     }
     assert {k: {tuple(p) for p in v} for k, v in data["links"].items()} == TEAM_LINKS
-    assert len(data["kinds"]) == 26 and len(data["links"]) == 44
+    assert len(data["kinds"]) == 38 and len(data["links"]) == 61
 
 
 TEAM_SIGNED_KINDS = {"Idea", "Version", "Person", "Demo", "DemoStep", "Run", "Event", "ScoringLine",
-                     "RequiredItem", "Answers", "Mark", "LineKinds", "Judgment", "Overturn"}
+                     "RequiredItem", "Answers", "Mark", "LineKinds", "Judgment", "Overturn", "Rights",
+                     "RightsLine", "RightsClass", "AskAnswer", "Question", "Option", "Pick"}
 TEAM_SIGNED_LINKS = {
     ("OF", "Version", "Idea"), ("REPLACES", "Version", "Version"),
     ("PART_OF", "Choice", "Version"), ("PART_OF", "Choice", "Choice"),
@@ -200,8 +232,18 @@ TEAM_SIGNED_LINKS = {
     ("SUPERSEDES", "Judgment", "Judgment"), ("RECORDED_BY", "Judgment", "Person"),
     ("TAGS", "LineKinds", "Event"), ("JUDGES", "Judgment", "ScoringLine"),
     ("WEIGHED", "Judgment", "ResearchNote"), ("ANSWERS", "Judgment", "Card"),
-    ("RECORDED_BY", "Overturn", "Person"), ("OVERTURNS", "Overturn", "SaidBack"), ("LISTED_BY", "Agent", "Person"),
-    ("ENDED_BY", "Agent", "Person"),
+    ("SUPERSEDES", "Rights", "Rights"), ("RECORDED_BY", "Rights", "Person"),
+    ("LISTED_IN", "RightsLine", "Rights"), ("LISTED_IN", "RightsClass", "Rights"),
+    ("SUPERSEDES", "AskAnswer", "AskAnswer"), ("RECORDED_BY", "AskAnswer", "Person"),
+    ("ANSWERS", "AskAnswer", "Ask"),
+    ("RECORDED_BY", "Overturn", "Person"), ("OVERTURNS", "Overturn", "Decided"),
+    ("OVERTURNS", "Overturn", "SaidBack"),
+    ("ASKS", "Version", "Question"), ("ASKED_UNDER", "Question", "Choice"),
+    ("OPTION_OF", "Option", "Question"), ("OFFERS_OPTION", "Version", "Option"),
+    ("PICKS", "Version", "Pick"), ("PICK_OF", "Pick", "Question"), ("PICKED", "Pick", "Option"),
+    ("BECAME", "Pick", "Choice"), ("RESTED_ON", "Pick", "ResearchNote"),
+    ("ASKED_FROM", "Question", "Raised"),
+    ("LISTED_BY", "Agent", "Person"), ("ENDED_BY", "Agent", "Person"),
 }
 
 
@@ -241,3 +283,21 @@ def test_the_demo_kinds_are_signed_and_needs_is_not():
         assert name.lower() + "-" not in schema.SYSTEM_ID_PREFIXES
         assert name not in schema.SYSTEM_KINDS
     assert "STEP_OF" not in schema.SYSTEM_LINKS and "SHOWS" not in schema.SYSTEM_LINKS
+
+
+def test_team_drafts_table():
+    data = load("team")
+    assert data["drafts"] == {"Ask": "AskAnswer", "Card": "Judgment"}
+    signed = set(data["signed"]["kinds"])
+    for draft, accepts in data["drafts"].items():
+        assert draft in data["kinds"] and draft not in signed
+        assert accepts in signed
+
+
+def test_drafts_table_follows_signed_in_the_file():
+    text = (KINDS_DIR / "team.toml").read_text()
+    assert text.index("\n[signed]\n") < text.index("\n[drafts]\n")
+
+
+def test_shop_has_no_drafts_table():
+    assert "drafts" not in load("shop")

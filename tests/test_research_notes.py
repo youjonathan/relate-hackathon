@@ -90,22 +90,26 @@ def test_the_newer_team_file_only_adds_to_the_one_before_research_notes():
     new = load_kinds(TEAM_FILE)
     assert kindsupgrade.problems(old, new) == []
     assert kindsupgrade.problems(new, old) != []
-    later = {"LineKinds", "Check", "Card", "Judgment", "Overturn", "Dependency"}  # the kinds that come after: the judgment's (docs/judgment.md), the overturn's and the dependency's
+    later = {"LineKinds", "Check", "Card", "Judgment", "Overturn", "Session", "Ended", "Decided",
+             "Rights", "RightsLine", "RightsClass", "Ask", "AskAnswer", "Dependency", "Question", "Option", "Pick", "Raised"}  # the rights' kinds, the judgment's kinds (docs/judgment.md) and the sessions' and decided ones come after
     assert set(new.fields) - set(old.fields) - later == {"ResearchNote", "ResearchRun", "ResearchReport"}
     assert new.fields["ResearchNote"] == {"title", "summary", "address", "sha256", "read", "at"}
     for kind in old.fields:  # nothing on an existing kind changes
         assert new.fields[kind] == old.fields[kind]
     assert set(new.links) - set(old.links) - {"TAGS", "CHECKS", "CHECKED_IN", "ASKS_ABOUT", "CARD_IN", "JUDGES",
-                                              "WEIGHED", "ANSWERS", "OVERTURNS", "ADDED", "CREATED", "LISTED_BY", "ENDED_BY"} == {"NOTED", "SUPPORTS", "CONTRADICTS", "CONCERNS", "BASED_ON", "RUN_OF",
+                                              "WEIGHED", "ANSWERS", "OVERTURNS", "REGISTERED", "ENDED", "DECIDED", "ABOUT", "ASKED", "ADDED", "CREATED", "ASKS", "ASKED_UNDER", "OPTION_OF", "OFFERS_OPTION", "PICKS",
+                                              "PICK_OF", "PICKED", "BECAME", "RESTED_ON", "RAISES", "RAISED_ON", "ASKED_FROM", "LISTED_BY", "ENDED_BY"} == {"NOTED", "SUPPORTS", "CONTRADICTS", "CONCERNS", "BASED_ON", "RUN_OF",
                                                "STARTED_BY", "FOUND_IN", "REPORTS_ON"}
     assert new.links["REPLACES"] - old.links["REPLACES"] == {("ResearchNote", "ResearchNote")}
     assert new.links["NOTED"] == {("Agent", "ResearchNote"), ("Person", "ResearchNote")}
     for stance in research.STANCES:
-        assert new.links[stance] == {("ResearchNote", t) for t in research.TARGETS}
+        assert new.links[stance] == {("ResearchNote", t) for t in research.TARGETS} | {("ResearchNote", "Option")}
     assert new.links["BASED_ON"] == {("Version", "ResearchNote")}
-    assert {l for l in new.signed_links - old.signed_links if "Judgment" not in l and "LineKinds" not in l and "Overturn" not in l and "LISTED_BY" not in l and "ENDED_BY" not in l} == {
+    assert {l for l in new.signed_links - old.signed_links if not {"Judgment", "LineKinds", "Overturn", "Rights", "RightsLine", "RightsClass", "AskAnswer", "Question", "Option", "Pick"} & set(l)
+            and l[0] not in {"PICKS", "BECAME", "ASKED_FROM", "LISTED_BY", "ENDED_BY"}} == {
         ("BASED_ON", "Version", "ResearchNote")}
-    assert new.signed_kinds - old.signed_kinds == {"LineKinds", "Judgment", "Overturn"}
+    assert new.signed_kinds - old.signed_kinds == {"LineKinds", "Judgment", "Overturn", "Rights", "RightsLine", "RightsClass", "AskAnswer",
+                                                      "Question", "Option", "Pick"}
 
 
 def test_only_a_signed_change_writes_based_on_and_every_slip_line_for_notes_is_grantable():
@@ -117,7 +121,7 @@ def test_only_a_signed_change_writes_based_on_and_every_slip_line_for_notes_is_g
     for line in research.SLIP_LINES:
         slips.parse_grant(line, kinds)  # each is a line a slip may hold
     assert not any("BASED_ON" in line for line in research.SLIP_LINES)
-    assert len(research.SLIP_LINES) == 1 + 2 + 12 + 1 + len(research.CREW_SLIP_LINES)
+    assert len(research.SLIP_LINES) == 1 + 2 + 15 + 1 + len(research.CREW_SLIP_LINES)
     assert research.SLIP_LINES[:3] == ("add ResearchNote (title, summary, address, sha256, read, at)",
                                        "link Agent NOTED ResearchNote", "link Person NOTED ResearchNote")
     assert research.SLIP_LINES[3:7] == tuple(f"link ResearchNote SUPPORTS {t}" for t in

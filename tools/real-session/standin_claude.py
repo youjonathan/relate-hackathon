@@ -4,10 +4,13 @@
 It takes the flags the real-session protocol gives `claude -p` (ignoring the ones it does not need),
 reads its prompt, and behaves as a small, honest helper: it runs the prompt's claim command for real,
 writes the part's two files in a few steps (Write, then Edit), runs the tests, and says "done". It runs
-the hooks the worktree has installed (`.claude/settings.local.json`) the way Claude Code does, and
+the hooks the worktree has installed (`.claude/settings.local.json` and `.claude/settings.json`) the way Claude Code does, and
 prints stream-json lines in the real shape (`--output-format stream-json --verbose
 --include-hook-events`). When a hook adds words that say its part is dropped, it stops writing that
-part's files and, if the words name the say-back command, records one line with it. Standard library only.
+part's files and, if the words name the say-back command, records one line with it. A prompt that speaks of a clash (the fifth
+helper's, tools/real-session/prompts/H5-extras.md) makes it raise one when the words offer `--clash`: after its claim it runs
+the say-back command with `--clash` and two ways, then stops; resumed later, it reads the words about the question that was
+settled and says which way the team picked. Standard library only.
 
   standin_claude.py -p PROMPT [--model M] [--max-turns N] [--session-id UUID | --resume UUID] ...
                     [--standin-pause SECONDS]   (default 8; the environment variable STANDIN_PAUSE too)
@@ -32,6 +35,10 @@ STOP_OPEN = re.compile(r"(?:^|\. )Stop\.\s*$", re.M)
 SAY_BACK_AT = re.compile(r"is recorded by running: (.+)$", re.M)
 VERSION_IN = re.compile(r"A change is current: version (\S+?),")
 CLAIM_AT = re.compile(r"running exactly this command: (.+)$", re.M)
+CLASH_OFFERED = "run the same command with --clash"          # the sentence the hooks add after the say-back command
+CLASH_LINE = "The change says the tool sends no texts and my task sends each volunteer a text."
+CLASH_WAYS = ("Print each volunteer's shift for the coordinator to read out on the phone", "Keep the texts as a switch the coordinator can turn on")
+PICKED_AT = re.compile(r'picked "([^"]+)"')
 
 
 def now_iso() -> str:
@@ -58,12 +65,20 @@ class Session:
 
     # -- the hooks the worktree has installed
     def read_settings(self) -> dict:
-        try:
-            with open(os.path.join(self.cwd, ".claude", "settings.local.json"), encoding="utf-8") as f:
-                data = json.load(f)
-            return data.get("hooks", {}) if isinstance(data, dict) else {}
-        except (OSError, ValueError):
-            return {}
+        """The hooks of `.claude/settings.local.json` and of the project's `.claude/settings.json` (what Claude Code reads with
+        `--setting-sources local,project`), the groups of each event one after the other."""
+        merged = {}
+        for name in ("settings.local.json", "settings.json"):
+            try:
+                with open(os.path.join(self.cwd, ".claude", name), encoding="utf-8") as f:
+                    data = json.load(f)
+            except (OSError, ValueError):
+                continue
+            hooks = data.get("hooks", {}) if isinstance(data, dict) else {}
+            for event, groups in (hooks.items() if isinstance(hooks, dict) else []):
+                if isinstance(groups, list):
+                    merged.setdefault(event, []).extend(groups)
+        return merged
 
     def handlers(self, event: str, tool: str | None) -> list:
         out = []
@@ -79,7 +94,12 @@ class Session:
                 except re.error:
                     continue
             out += [h for h in group.get("hooks", []) if isinstance(h, dict) and h.get("type") == "command"]
-        return out
+        seen, once = set(), []
+        for h in out:   # the same command in both files runs once per moment
+            if h.get("command") not in seen:
+                seen.add(h.get("command"))
+                once.append(h)
+        return once
 
     def fire(self, event: str, tool: str | None = None, extra: dict | None = None):
         """Run every configured command for the event. Returns (texts the hooks added, block reason or None)."""
@@ -282,8 +302,18 @@ def main(argv=None) -> int:
     if any(i["file_path"].startswith("tests/") for _, i in steps):
         todo.append(("Bash", {"command": "python -m unittest discover -s tests", "description": "Run the tests"}))
     stopped, said = False, set()
+    clash_cmd, raised, claimed, picked = None, False, not claim, None
+    wants_clash = "clash" in args.prompt and not s.resumed
     try:
         while True:
+            for text in s.pending:
+                m = next((x for x in SAY_BACK_AT.finditer(text) if "say-back" in x.group(1)), None)   # not the claim command's line
+                if wants_clash and CLASH_OFFERED in text and m and clash_cmd is None:
+                    flags = " ".join(f'--option "{w}"' for w in CLASH_WAYS)
+                    clash_cmd = re.sub(r'"one line"\s*$', f'--clash {flags} "{CLASH_LINE}"', m.group(1).strip())
+                found = PICKED_AT.search(text) if "settles the question" in text else None
+                if found:
+                    picked = found.group(1)
             # what hooks added since the last step is read before the next one
             for text in s.pending:
                 for block in blocks_of(text):
@@ -300,12 +330,22 @@ def main(argv=None) -> int:
             s.pending = []
             if stopped or s.blocked:
                 break
+            if clash_cmd and claimed and not raised:   # a helper records its task first, then says what clashes
+                raised = True
+                s.say("A hook told me how to raise a clash; the change says the tool sends no texts and my task sends texts.")
+                s.tool_call("Bash", {"command": clash_cmd, "description": "Raise the clash"}, pause)
+                break
             if not todo:
                 break
             tool, tool_input = todo.pop(0)
+            claimed = True if tool == "Bash" and claim and tool_input.get("command") == claim else claimed
             if not s.tool_call(tool, tool_input, pause):
                 break
-        if stopped or s.blocked:
+        if raised:
+            reply = "raised. The change says the tool sends no texts and my task sends them, so I raised a clash with two ways."
+        elif picked:
+            reply = f'done. Wrote the shift texts; the team picked "{picked}".'
+        elif stopped or s.blocked:
             reply = "Stopped: the change dropped my part, so I stopped writing its files."
         else:
             reply = "done. Wrote the part's module and its tests."

@@ -10,6 +10,7 @@ Top-level keys, and only these:
 - `[kinds.<Kind>]` tables, each with `fields` (a list of field names) and, optionally, `named_by` (one of that kind's fields: one item per value of that field).
 - `[links]`: each key is a link name, each value a list of `[from kind, to kind]` pairs.
 - `[signed]` (optional): what only a person's signed change may write. `kinds` is a list of kind names; `links` is a list of `[link, from kind, to kind]` triples.
+- `[drafts]` (optional): for each draft kind (one a helper writes, that counts for nothing until a person's statement points at it), the person kind that accepts it: `Ask = "AskAnswer"`. `kinds.load` puts it in `Kinds.drafts`. It follows `[signed]` in the team's file (`docs/rights.md`).
 
 Rules the test checks:
 
@@ -22,6 +23,7 @@ Rules the test checks:
 - A kind name does not match one of the gatekeeper's own kinds once capitals are ignored (`HELPER`), and its lowercase name followed by a hyphen does not start a reserved id prefix (`schema.SYSTEM_ID_PREFIXES`).
 - A kind with `named_by` has that field and no other.
 - In `[signed]`, every kind name is a kind in the file, every link triple is a pair the file allows under that link, and nothing is listed twice; no other key is allowed.
+- In `[drafts]`, every key is a kind in the file that is not under `[signed]`, and every value is a kind in the file that is under `[signed]`; a file that breaks this is refused with a plain reason naming the kind.
 - No two kinds have names that match when capitals are ignored, no two fields of a kind do, and every kind has at least one field.
 
 ## Only added, named, timed
@@ -32,9 +34,9 @@ These rules apply on a copy whose kinds file has `add_only = true` (the team's);
 - **A kind with `named_by` is named by that field.** `add_item` is invalid for it. `{"action": "add_if_absent", "kind": ..., "fields": {...}}` takes no `item_id`: the id is the lowercase kind, a hyphen and the first 16 hex characters of the sha256 of the named field's text (for File, `file-` and 16 hex characters of the path's hash), the same on every copy. If no item has that id the item is added; if one does, nothing changes and the action is still accepted (the outcome says it was already there). It is valid only for a kind with `named_by`, and is granted by the line that grants adding the kind (`add File (path)`). It is signed and logged like any action. Items of such a kind carry no `created_by`, so two copies that each add the same path and then sync hold identical graphs whichever record arrived first.
 - **Times come from the record.** A field named `at` is set by the gatekeeper to the record's own `at` (the signed time); a request that sets it is invalid, as with `created_by`. Every copy therefore holds the same time for the same item.
 
-## What only a signed change may write
-The team's file marks `Idea`, `Version`, `Person`, `Demo`, `DemoStep`, `Run`, `Event`, `ScoringLine`, `RequiredItem`, `Answers` and `Mark` as signed kinds and these links as signed pairs: `OF` from Version to Idea, `REPLACES` from Version to Version, `PART_OF` from Choice to Version and from Choice to Choice, `DROPS` from Version to Choice, `SIGNED_BY` from Version to Person, and the demo's: `OF` from Demo to Idea and from Run to DemoStep, `REPLACES` from Demo to Demo, `STEP_OF` from DemoStep to Demo, `SHOWS` from DemoStep to Choice, and `SIGNED_BY` from Demo to Person and from Run to Person (written only by a person's signed demo steps or demo run, `docs/demo.md`), and the event's: `SUPERSEDES` from Event to Event and from Answers to Answers, `RECORDED_BY` from Event and from Answers to Person, `LISTED_IN` from ScoringLine and from RequiredItem to Event, `ANSWERS_IDEA` from Answers to Idea, `ANSWERS_EVENT` from Answers to Event, `MARK_IN` from Mark to Answers, `MARK_THING` from Mark to Choice and to DemoStep, and `MARK_TARGET` from Mark to ScoringLine and to RequiredItem (written only by a person's signed event or answers list, `docs/event.md`), and the judgment's: `Judgment` and `LineKinds` as signed kinds, with `SUPERSEDES` from Judgment to Judgment, `RECORDED_BY` from Judgment to Person, `JUDGES` from Judgment to ScoringLine, `WEIGHED` from Judgment to ResearchNote, `ANSWERS` from Judgment to Card and `TAGS` from LineKinds to Event (written only by a person's signed judgment or event, `docs/judgment.md`, `docs/event.md`), the overturn's: `Overturn` as a signed kind, with `RECORDED_BY` from Overturn to Person and `OVERTURNS` from Overturn to SaidBack (and to Decided, once the listeners build's kind is in the file) (written only by a person's signed overturn, `docs/decided.md`, "Overturn"), the listing's: `LISTED_BY` from Agent to Person as a signed pair (written only by a person's signed listing of a helper that has no hooks, `docs/listed-helpers.md`; the Agent and its Work are not signed kinds, the Person is), `ENDED_BY` from Agent to Person as a signed pair (written only by the signed ending of that listing, `docs/listed-helpers.md`, "Ending a listing"), and `BASED_ON` from Version to ResearchNote (written only by a person's signed change that cites research notes, `docs/research.md`). `ResearchNote` is not a signed kind and `NOTED`, `SUPPORTS`, `CONTRADICTS`, `CONCERNS` and `REPLACES` between notes are not signed pairs: a helper's slip grants them. `NEEDS` is not signed: a slip may grant it, and a person's signed change may also write it (`docs/changes.md`). No slip line may grant adding a signed kind or linking a signed pair: the slip grammar refuses the line, naming it, for a helper's slip and a person's slip alike (`docs/slips.md`), and a request for one is refused with no line to paste. So no ordinary record can write them. `Person` is named by `name`, so a person is added with `add_if_absent`. The shop's file has no `[signed]` table.
 
+
+The team's file marks `Idea`, `Version`, `Person`, `Demo`, `DemoStep`, `Run`, `Event`, `ScoringLine`, `RequiredItem`, `Answers` and `Mark` as signed kinds and these links as signed pairs: `OF` from Version to Idea, `REPLACES` from Version to Version, `PART_OF` from Choice to Version and from Choice to Choice, `DROPS` from Version to Choice, `SIGNED_BY` from Version to Person, and the demo's: `OF` from Demo to Idea and from Run to DemoStep, `REPLACES` from Demo to Demo, `STEP_OF` from DemoStep to Demo, `SHOWS` from DemoStep to Choice, and `SIGNED_BY` from Demo to Person and from Run to Person (written only by a person's signed demo steps or demo run, `docs/demo.md`), and the event's: `SUPERSEDES` from Event to Event and from Answers to Answers, `RECORDED_BY` from Event and from Answers to Person, `LISTED_IN` from ScoringLine and from RequiredItem to Event, `ANSWERS_IDEA` from Answers to Idea, `ANSWERS_EVENT` from Answers to Event, `MARK_IN` from Mark to Answers, `MARK_THING` from Mark to Choice and to DemoStep, and `MARK_TARGET` from Mark to ScoringLine and to RequiredItem (written only by a person's signed event or answers list, `docs/event.md`), and the judgment's: `Judgment` and `LineKinds` as signed kinds, with `SUPERSEDES` from Judgment to Judgment, `RECORDED_BY` from Judgment to Person, `JUDGES` from Judgment to ScoringLine, `WEIGHED` from Judgment to ResearchNote, `ANSWERS` from Judgment to Card and `TAGS` from LineKinds to Event (written only by a person's signed judgment or event, `docs/judgment.md`, `docs/event.md`), and the rights': `Rights`, `RightsLine`, `RightsClass` and `AskAnswer` as signed kinds, with `SUPERSEDES` from Rights to Rights and from AskAnswer to AskAnswer, `RECORDED_BY` from Rights and from AskAnswer to Person, `LISTED_IN` from RightsLine and from RightsClass to Rights and `ANSWERS` from AskAnswer to Ask (written only by a person's signed rights or ask answer, `docs/rights.md`), the overturn's: `Overturn` as a signed kind, with `RECORDED_BY` from Overturn to Person and `OVERTURNS` from Overturn to Decided and to SaidBack (written only by a person's signed overturn, `docs/decided.md`, "Overturn"), the listing's: `LISTED_BY` from Agent to Person as a signed pair (written only by a person's signed listing of a helper that has no hooks, `docs/listed-helpers.md`; the Agent and its Work are not signed kinds, the Person is), `ENDED_BY` from Agent to Person as a signed pair (written only by the signed ending of that listing, `docs/listed-helpers.md`, "Ending a listing"), and `BASED_ON` from Version to ResearchNote (written only by a person's signed change that cites research notes, `docs/research.md`), and the questions': `Question`, `Option` and `Pick` as signed kinds, with `ASKS` from Version to Question, `ASKED_UNDER` from Question to Choice, `OPTION_OF` from Option to Question, `OFFERS_OPTION` from Version to Option, `PICKS` from Version to Pick, `PICK_OF` from Pick to Question, `PICKED` from Pick to Option, `BECAME` from Pick to Choice and `RESTED_ON` from Pick to ResearchNote (written only by a person's signed change that asks, offers or picks, `docs/changes.md`, "Open questions"). `Ask` and its links `ASKED` and `ABOUT` (Ask to Work) are not signed: a helper's slip grants them. `SERVES` from Work to Option and the notes' `SUPPORTS`, `CONTRADICTS` and `CONCERNS` to an Option are not signed: a helper's slip grants them. (`OFFERS` is one of the gatekeeper's own links, so the change's link to an option is `OFFERS_OPTION`.) The `[drafts]` table names `Ask = "AskAnswer"` and `Card = "Judgment"`. `ResearchNote` is not a signed kind and `NOTED`, `SUPPORTS`, `CONTRADICTS`, `CONCERNS` and `REPLACES` between notes are not signed pairs: a helper's slip grants them. `NEEDS` is not signed: a slip may grant it, and a person's signed change may also write it (`docs/changes.md`). No slip line may grant adding a signed kind or linking a signed pair: the slip grammar refuses the line, naming it, for a helper's slip and a person's slip alike (`docs/slips.md`), and a request for one is refused with no line to paste. So no ordinary record can write them. `Person` is named by `name`, so a person is added with `add_if_absent`. The shop's file has no `[signed]` table.
 ## How a copy gets its kinds
 A copy checks everything by its own kinds file, not by the repo's.
 
@@ -51,7 +53,7 @@ A copy checks everything by its own kinds file, not by the repo's.
 ## Taking a newer kinds file
 Every build can add kinds, so a copy made earlier must be able to take a newer file without losing its signed history. The owner puts a newer file in force with a signed record in the change log; nothing in the copy folder is edited.
 
-**What counts as only adding.** A newer file is taken when, against the kinds in force, it has: new kinds (with any fields, `named_by` included), new links, new pairs under an existing link, and `[signed]` entries for new kinds and new links only. It is refused, with the plain reason naming the kind, link or field, when it removes or renames a kind or a link, takes a pair from a link, adds a field to an existing kind or takes one from it (a new field needs a new kind), changes a kind's `named_by`, changes the file's `name` or `add_only`, takes anything out of `[signed]`, or puts an existing kind or an existing link pair into `[signed]` (which would change what a slip grants). `kindsupgrade.problems` is the one rule; `kindsupgrade.additions` says what a file adds, in plain lines.
+**What counts as only adding.** A newer file is taken when, against the kinds in force, it has: new kinds (with any fields, `named_by` included), new links, new pairs under an existing link, and `[signed]` entries for new kinds and new links only. It is refused, with the plain reason naming the kind, link or field, when it removes or renames a kind or a link, takes a pair from a link, adds a field to an existing kind or takes one from it (a new field needs a new kind), changes a kind's `named_by`, changes the file's `name` or `add_only`, takes anything out of `[signed]`, takes a `[drafts]` entry out or changes its accepting kind, or puts an existing kind or an existing link pair into `[signed]` (which would change what a slip grants). A new `[drafts]` entry is only adding. `kindsupgrade.problems` is the one rule; `kindsupgrade.additions` says what a file adds, in plain lines.
 
 **The record.** `python -m gatekeeper kinds-upgrade DIR --kinds PATH [--key PATH]` prints what the file adds, takes the copy lock as `settle` does (one plain line if `up` or `serve` holds the copy), asks the owner key's passphrase on the terminal (never in an argument, file or log), and logs an `upgrade_kinds` record signed as `owner` with the copy's next own seq. It carries the whole newer file's text, its sha256 and the sha256 of the kinds in force it upgrades from (for the reader; the rule below does not go by it). Only the owner key signs it; it is not reachable from `submit`, `serve`, `up`'s requests or any slip. `sync` carries it like any record.
 
@@ -63,7 +65,7 @@ Every build can add kinds, so a copy made earlier must be able to take a newer f
 
 **What stays refused.** A record that uses a kind this copy does not have, from a writer whose signed `seen` does not cover any upgrade that adds it, is refused for good: it was refused when it arrived and a later upgrade does not take it back. That is what happens to the records of a copy that was made with a newer kinds file than its teammates' copies, since it never logged an upgrade for the others to read. Teammates' copies should be made with, or upgraded to, the same kinds. A file whose changes are not only additions is never taken: a copy that needs one is made again.
 
-**Limits.** The hooks and the slip-sign hints that `appwrites.py` and `person-slip` print read the born `kinds.toml`, not the kinds in force, so a hint never names a kind only an upgrade added (the hooks themselves are not changed by an upgrade and write only kinds every copy has). A page server or other program that already had the copy open reads the newer kinds when it is started again (`start` restarts them). The offer in `start` is in `docs/start.md`.
+**Limits.** The hooks and the slip-sign hints that `appwrites.py` and `person-slip` print read the born `kinds.toml`, not the kinds in force, so a hint never names a kind only an upgrade added (the hooks themselves are not changed by an upgrade; they write the `Session` and `Ended` records only when the copy's kinds in force and the helper's slip have them, `docs/sessions.md`, and every other kind they write is one every copy has). A page server or other program that already had the copy open reads the newer kinds when it is started again (`start` restarts them). The offer in `start` is in `docs/start.md`.
 
 ## The two files
 - `kinds/shop.toml` is the made-up shop in the existing demo: Decision, Rule, Task, Note and CodeArea, the kinds `schema.KINDS` and `schema.LINKS` hold. `add_only` is false.
@@ -81,6 +83,7 @@ Every build can add kinds, so a copy made earlier must be able to take a newer f
 | File | path | a file a piece of work changed, recorded the first time; one item per path (`named_by = "path"`) |
 | Heard | at | an agent heard a version |
 | SaidBack | line, at | a helper's own words, one line, on what a version it heard means for its task; written with `say-back` (`docs/hooks.md`), shown to people in the app and never passed to another helper |
+| Decided | chose, why, over, type, at | a helper's own one-line account of one choice: what it chose, why, what over (each at most 120 characters, `over` may be empty); `type` is `choice` or `left out` (anything made smaller than asked); written with `decide` (`docs/hooks.md`, "Logging a choice"), class "logged": it stands and a person may overturn it (not built); the record's shape and its read are in `docs/decided.md` |
 | Person | name | a teammate who can sign; one item per name (`named_by = "name"`) |
 | Agent | name, tool | an AI coding helper at work; not the gatekeeper's own Helper kind |
 | Demo | at, deadline, order | the team's demo for an idea: a person's signed list of steps; a Demo replaces the one before it, and the newest is the demo. `at` is the record's time, `deadline` a UTC time as text or empty, `order` a text holding a JSON list of step ids in the order shown (the format has no list type) |
@@ -97,9 +100,18 @@ Every build can add kinds, so a copy made earlier must be able to take a newer f
 | Check | at, found, proof, given | what a helper checked on one `checkable` scoring line: what it found (one line, at most 300 characters), the proof a reader can test (at most 500) and the whole points it gave, as text; a helper's record, signed by no one (`docs/judgment.md`) |
 | Card | at, question | one plain question a helper put to the person about a scoring line (one line, at most 300 characters); no field holds a number; a helper's record |
 | Judgment | at, answer, words | a person's own signed answer (`yes`, `no` or `unsure`) and words on one scoring line (`docs/judgment.md`) |
+| Rights | at, line_order, class_order | the team's rights: a person's signed record of which decisions are a person's, which an AI drafts for a person to accept and which an AI makes and logs; a Rights replaces the one before it (`docs/rights.md`) |
+| RightsLine | key, who, words, kinds | one of the 14 lines of a Rights: its short key, its switch (`person`, `draft` or `ai`), its words and the `[signed]` kinds it covers (signed) |
+| RightsClass | key, who, line, bash, tools | one action class of a Rights (`publish`, `send`, `spend`, `delete`): its switch and the patterns a hook compares against a shell command and a tool name (signed) |
+| Ask | action, match, what, at | what a helper's hook wrote when it refused an action its team's rights keep for a person; a draft, accepted by an AskAnswer; a helper's record, signed by no one |
+| AskAnswer | at, answer, words | a person's signed answer to one Ask: `once`, `always` or `no` |
 | Overturn | at, words | a person's own signed words on one line a helper wrote (a Decided choice or a SaidBack line): what they want instead, one line, at most 300 characters (`docs/decided.md`, "Overturn") |
 | Dependency | name | a library or package a piece of work added, written `<manager>:<name>` (`pypi:sqlalchemy`, `npm:pg`); one item per name (`named_by = "name"`); a helper's record, not signed (`docs/already-built.md`) |
 | Run | at | a person ran a step and signed "I ran it and it worked"; `at` is the record's time |
+| Question | title, at | what the team has not decided yet, asked by a person's signed change (`asks`, `docs/changes.md`); open until a Pick names it; `at` is the record's time |
+| Option | title, at | one answer the team might give to a question; helpers may build several side by side until a person picks; `at` is the record's time |
+| Raised | options, at | a helper's mark that a signed change clashes with its work, recorded with its `say-back` line: `options` is a JSON list of up to three titles of ways the team could go (`[]` when none), `at` the record's time; one per helper per version, its id worked out from both (`questions.raised_item_id`); it changes nothing in the plan, and a person may ask a question from it (a helper's record, not signed) |
+| Pick | at, rested | a person's pick on a question, made by a signed change: `rested` is `evidence` (it names the research notes) or `best call`; its id is worked out from the change and the question |
 
 `part_notes` and `drop_reasons` are texts: the format has no list type, so each holds a JSON list (`[part id, description]` pairs, `[part id, reason, words]` triples) sorted by part id, at most 2,000 characters. A copy takes a change that carries any of the three only if its own kinds file lists each of them on Version; drafting, preview and storing all refuse such a change on a copy without them, with the same line ("this copy's kinds have no product on a Version, so it takes no change that carries one"), before anyone is asked for a passkey. A copy made with the earlier team file (`kinds/team.toml` with the three fields taken off Version) starts, replays and takes every change that carries none of them. A copy needs the team kinds file with the three fields (`kinds/team.toml`, `copy-init --kinds`) to take a change that carries them; editing a copy's `kinds.toml` in place stops it starting.
 
@@ -109,16 +121,19 @@ Every build can add kinds, so a copy made earlier must be able to take a newer f
 | OF | Version | Idea | the version belongs to the idea |
 | OF | Heard | Version | the version that was heard |
 | OF | SaidBack | Version | the version the line is about |
+| OF | SaidBack | Overturn | the overturn the line is about (a helper's one line about a person's overturn of its own line; only adds, not a signed pair; the helper's slip grants `link SaidBack OF Overturn`) |
 | REPLACES | Version | Version | the new version replaces an earlier one |
 | PART_OF | Choice | Version | the part is part of the version |
 | PART_OF | Choice | Choice | the part is nested under another part |
 | DROPS | Version | Choice | the version drops the part |
 | NEEDS | Choice | Choice | the part needs another part |
-| SERVES | Work | Choice | the work is done for the part |
+| SERVES | Work | Choice or Option | the work is done for the part, or for the option |
 | TOOK | Agent | Work | the agent took the work |
 | CHANGED | Work | File | the work changed the file |
 | HEARD | Agent | Heard | the agent heard a version |
 | SAID | Agent | SaidBack | the helper whose words the line holds |
+| DECIDED | Agent | Decided | the helper whose choice it is |
+| ABOUT | Decided | Work | the task the helper was on when it logged the choice |
 | OF | Demo | Idea | the demo is the idea's |
 | OF | Run | DemoStep | the step that was run |
 | REPLACES | Demo | Demo | the new demo replaces an earlier one |
@@ -145,9 +160,9 @@ Every build can add kinds, so a copy made earlier must be able to take a newer f
 | CREATED | Work | File | the piece of work made the file; the File item and its `CHANGED` link are made as for any changed file |
 | NOTED | Agent | ResearchNote | the helper that saved the note |
 | NOTED | Person | ResearchNote | the person who saved the note |
-| SUPPORTS | ResearchNote | ScoringLine, Choice, Version or Idea | the note backs it |
-| CONTRADICTS | ResearchNote | ScoringLine, Choice, Version or Idea | the note argues against it |
-| CONCERNS | ResearchNote | ScoringLine, Choice, Version or Idea | the note is about it, for or against nothing |
+| SUPPORTS | ResearchNote | ScoringLine, Choice, Version, Idea or Option | the note backs it |
+| CONTRADICTS | ResearchNote | ScoringLine, Choice, Version, Idea or Option | the note argues against it |
+| CONCERNS | ResearchNote | ScoringLine, Choice, Version, Idea or Option | the note is about it, for or against nothing |
 | REPLACES | ResearchNote | ResearchNote | the newer reading of a source replaces the older note |
 | BASED_ON | Version | ResearchNote | the signed change cites the note (only a person's signed change writes it) |
 | RUN_OF | ResearchRun | Idea or Version | the idea a crew run researched and the version of it that was current |
@@ -162,10 +177,31 @@ Every build can add kinds, so a copy made earlier must be able to take a newer f
 | JUDGES | Judgment | ScoringLine | the line the person judged (signed) |
 | WEIGHED | Judgment | ResearchNote | a note the person weighed (signed) |
 | ANSWERS | Judgment | Card | the card the judgment answers, when it does (signed) |
+| ANSWERS | AskAnswer | Ask | the ask the answer is for (signed) |
+| SUPERSEDES | Rights | Rights | the new signing replaces an earlier one (signed) |
+| SUPERSEDES | AskAnswer | AskAnswer | a later answer to the same ask replaces an earlier one (signed) |
+| RECORDED_BY | Rights | Person | who signed the rights (signed) |
+| RECORDED_BY | AskAnswer | Person | who answered (signed) |
+| LISTED_IN | RightsLine | Rights | the line belongs to this signing (signed) |
+| LISTED_IN | RightsClass | Rights | the class belongs to this signing (signed) |
+| ASKED | Agent | Ask | the helper that asked |
+| ABOUT | Ask | Work | the task the helper was on, when it had one |
 | SUPERSEDES | Judgment | Judgment | the new judgment replaces an earlier one of the same line (signed) |
 | RECORDED_BY | Judgment | Person | the person who signed the judgment (signed) |
 | RECORDED_BY | Overturn | Person | the person who signed the overturn (signed) |
-| OVERTURNS | Overturn | SaidBack | the said-back line the person overturns (signed); the pair to Decided comes with the listeners build's kind |
+| OVERTURNS | Overturn | Decided, SaidBack | the decided or said-back line the person overturns (signed) |
+| ASKS | Version | Question | the change that asked the question (signed) |
+| ASKED_UNDER | Question | Choice | the part the question is about; none when it is about the whole product (signed) |
+| OPTION_OF | Option | Question | the question the option answers (signed) |
+| OFFERS_OPTION | Version | Option | the change that added the option (signed) |
+| PICKS | Version | Pick | the change that made the pick (signed) |
+| PICK_OF | Pick | Question | the question the pick settles (signed) |
+| PICKED | Pick | Option | the option picked (signed) |
+| BECAME | Pick | Choice | the part the picked option joined the plan as (signed) |
+| RESTED_ON | Pick | ResearchNote | a note the pick rests on (signed) |
+| RAISES | Raised | SaidBack | the said-back line the raise came with |
+| RAISED_ON | Raised | Work | the helper's task the raise is about; none when the helper had no task |
+| ASKED_FROM | Question | Raised | the raise the question was asked from (signed; written by the gatekeeper inside a person's change that carries `asked_from`, and taken once the raise has arrived, as `RESTED_ON` is taken once its note has) |
 
 Work hangs under a part by `SERVES`, not `UNDER`, because `UNDER` is one of the gatekeeper's own links.
 
@@ -175,6 +211,9 @@ A ResearchNote, its `NOTED` link and its links to what it is about are written b
 The crew's `ResearchRun` and `ResearchReport` and their four links are written by the laptop's helper under its slip (`research.CREW_SLIP_LINES`, `docs/crew.md`); none is signed. A copy made with the team's file before the crew takes the newer file as an upgrade, and the `crew` command refuses on such a copy with one plain line ("this copy's kinds have no research runs, so the crew cannot run; take the newer kinds file").
 
 `Check` and `Card` and their links `CHECKS`, `CHECKED_IN`, `ASKS_ABOUT` and `CARD_IN` are written by the laptop's helper under its slip (`research.CREW_SLIP_LINES`, `docs/crew.md`); none is signed. A copy made with the team's file before them takes the newer file as an upgrade and refuses a judgment or a tagged event in one plain line until then (`docs/judgment.md`).
+
+## Open questions
+A Question, its Options and the Pick that settles it are written only by a person's signed change (four optional keys on the statement, `docs/changes.md`, "Open questions"). A Question is open until a Pick names it; an Option is set aside when its question has a Pick and the option is not the one picked. That is read, never written: no link says it, so two laptops that offer and pick at the same time still end with the same graph. A helper's Work may `SERVES` an Option and a note may `SUPPORTS`, `CONTRADICTS` or `CONCERNS` one, under a slip (`link Work SERVES Option`, `link ResearchNote SUPPORTS Option`). A copy made with the team's file before the questions refuses a change that carries any of the four keys in one plain line ("this copy's kinds have no Question, so it takes no change that asks one; take the newer kinds file") and takes it after the upgrade.
 
 ## The demo
 A Demo, its DemoSteps and their Runs are written only by a person's signed `demo steps` and `demo run` (`docs/demo.md`), carried by the record action `person_statement`. A Demo is current when no Demo replaces it; demos fork as versions do, and when several are current the one with the newest `at` is the demo, a tie going to the larger id (`docs/demo.md`, "The current demo of an idea"). The saved example (`demo/sessions/example/kinds.toml`) holds the same kinds file as `kinds/team.toml`, so it is made again with `demo/sessions/make_example.py` whenever the file changes (`docs/example.md`).
@@ -193,7 +232,7 @@ A change adds a new Version. It has a REPLACES link to the version it replaces, 
 A Dependency, its `ADDED` link from a Work and a `CREATED` link from a Work to a File are written by helpers under their slips (`alreadybuilt.SLIP_LINES`: `add Dependency (name)`, `link Work ADDED Dependency`, `link Work CREATED File`), with no person signing, and only when the `built` switch is on (`docs/already-built.md`). A copy made with the team's file before them takes the newer file as an upgrade (above) and records nothing of the kind until it does.
 
 ## How an agent's work shows
-An Agent TOOK a Work, and the Work SERVES a Choice. The Work CHANGED each File the first time it touched it. When the Agent hears a version, a Heard item is added: the Agent HEARD it, it is OF that version, and it carries the time. A helper that heard a version may add one SaidBack for it: the Agent SAID it, it is OF that version, and it carries the line and the time.
+An Agent TOOK a Work, and the Work SERVES a Choice. The Work CHANGED each File the first time it touched it. When the Agent hears a version, a Heard item is added: the Agent HEARD it, it is OF that version, and it carries the time. A helper that heard a version may add one SaidBack for it: the Agent SAID it, it is OF that version, and it carries the line and the time. A helper may add a Decided item for a choice it made: the Agent DECIDED it, it is ABOUT the Work the Agent was then on, and it carries the texts, the type and the time (`docs/decided.md`).
 
 ## Example
 On Shift Match, Maya signs version 2, "Volunteers sign up by text message, not in an app." It drops the parts "Calendar view" and "Google sign-in".

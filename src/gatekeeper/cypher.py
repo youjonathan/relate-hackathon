@@ -10,6 +10,7 @@ from .actions import (AT_FIELD, Action, AddIfAbsent, AddItem, AddLink, EditField
                        InvalidAction, RemoveItem, RemoveLink)
 from .changes import BASED_ON_NO_KINDS, Statement, stored_drop_reasons, stored_part_notes
 from . import event as event_mod
+from . import questions
 from .demo import DemoRun, DemoSteps, order_text
 from .kinds import Kinds
 from .schema import IDENTIFIER, SHOP
@@ -163,6 +164,7 @@ def statements_for_change(st: Statement, person: str, person_id: str, at: str,
             out.append((f"MATCH (a:{kind['Version']} {{id: $from_id}}), (b:{note_kind} {{id: $to_id}}) "
                         f"CREATE (a)-[r:{_link('BASED_ON', kinds)}]->(b)",
                         {"from_id": st.version, "to_id": note}, 1))
+    out.extend(questions.statements_for(st, person, at, kinds, notes))
     out.append((f"MERGE (p:{kind['Person']} {{id: $id}}) SET p.name = $name",
                 {"id": person_id, "name": person}, 0))
     link("SIGNED_BY", "Version", st.version, "Person", person_id)

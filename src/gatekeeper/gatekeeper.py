@@ -27,7 +27,7 @@ from typing import Callable, Literal
 
 import relate
 
-from . import actions, changes, demo, endings, keys, kindsupgrade, labels as labels_mod, passkeys, sshkeys
+from . import actions, changes, demo, endings, keys, kindsupgrade, labels as labels_mod, passkeys, rights, sshkeys
 from .actions import InvalidAction
 from .copy import Copy, CopyError, load_helper_key, load_slipbook
 from .ledger import Ledger
@@ -299,6 +299,8 @@ def _apply_person_statement(store: Store, st, at: str, origin: str, arrived: boo
     """Check a parsed person's statement against the graph and write all of it in one batch."""
     if isinstance(st, changes.Statement):
         return store.apply_change(st, at, origin)
+    if rights.is_statement(st):
+        return rights.apply(store, st, at, origin)
     return store.apply_person_statement(st, at, origin, arrived)
 
 
@@ -764,7 +766,12 @@ class Gatekeeper:
     def _check_person_statement(self, statement_text) -> dict:
         st = demo.parse_statement(statement_text)
         demo.require_kinds(self.copy.kinds, st)
-        demo.check_facts(st, self._store.demo_facts(st), self.copy.name)
+        if rights.is_statement(st):
+            rights.check_facts(st, rights.facts(self._store, st), self.copy.name)
+            if (why := rights.starter_problem(st)) is not None:
+                raise demo.DemoError(why)
+        else:
+            demo.check_facts(st, self._store.demo_facts(st), self.copy.name)
         if (big := demo.size_problem(statement_text, st.person, self.copy.name)) is not None:
             raise demo.DemoError(big)
         return {"what": demo.what_of(st), "item": st.item_id}
@@ -1174,6 +1181,9 @@ class Gatekeeper:
             step, headline, reason = problem
             return out("refused" if step == "slip" else "invalid", helper, headline, reason,
                        item_id=item, slip_version=version)
+        if (why := rights.starter_problem(st) if rights.is_statement(st) else None) is not None:
+            return out("invalid", helper, "the rights drop a kind the starter names", why,
+                       item_id=item, slip_version=version)
         if (big := self._size_problem(helper, actions.to_dict(action))) is not None:
             return out("invalid", helper, "the record is too big to share", big,
                        item_id=item, slip_version=version)
@@ -1207,10 +1217,15 @@ class Gatekeeper:
                 noun, with_article = "listing", "a listing"
             elif st.what == "end-listing":
                 noun, with_article = "ending of a listing", "the ending of a listing"
+            elif st.what == "rights":
+                noun, with_article = "rights", "the team's rights"
+            elif st.what == "ask answer":
+                noun, with_article = "answer to an ask", "an answer to an ask"
             else:
                 noun, with_article = "event or answers", "an event or answers list"
         if slip is None or not slip.is_person:
-            return ("slip", f"a helper cannot sign {with_article}",
+            return ("slip", "a helper cannot answer an ask" if noun == "answer to an ask"
+                    else f"a helper cannot sign {with_article}",
                     f"{helper} is not a person: its slip holds no passkey or GitHub key, so "
                     f"nothing it signs can be a person's {noun}.")
         if st.person != helper:

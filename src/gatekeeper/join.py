@@ -570,6 +570,34 @@ def cmd_invite(args) -> int:
     return 0
 
 
+def shared_files_there(main: Path) -> bool:
+    """The project already has the shared hook files with our entries: the launcher and `.claude/settings.json`."""
+    return (main / hooks.LAUNCHER_PATH).is_file() and hooks.shared_present(main, hooks.SHARED_SETTINGS)
+
+
+def join_hooks(project: Path, copy_root: Path, person: str, mode: str) -> None:
+    """join's hooks step. The project's committed shared hook files are the owner's to change: where they are
+    there only this clone's kit file is written (with one line when they are older than the code's groups);
+    they are written only when missing."""
+    if start.hooks_in_place(project, copy_root, person, mode):
+        return
+    main = hooks.worktrees(project)[0]
+    if shared_files_there(main):
+        hooks.write_kit(main, copy_root, person, mode)
+        if not hooks.shared_current(main, hooks.SHARED_SETTINGS, False, copy_root):
+            say("The project's committed hook files do not match this code and this run's switches (they have fewer moments "
+                "than this laptop's switches want, or more), so only this clone's kit file was written; the next `start` run "
+                "with these switches rewrites the committed files, and until then helpers here run the moments the files have.")
+        rows = start.hook_rows(project)
+        say(f"Wrote this clone's kit file: {sum(1 for r in rows if r['installed'])} of {len(rows)} working folder(s) covered.")
+    else:
+        changed = start.install_hooks(project, copy_root, person, mode)
+        rows = start.hook_rows(project)
+        say(f"Installed the hooks: {sum(1 for r in rows if r['installed'])} of {len(rows)} working folder(s) covered.")
+        for line in start.commit_note(hooks.worktrees(project)[0], changed):
+            say(line)
+
+
 # ---- the joining machine: `join CODE` ----------------------------------------------------------------------
 
 def joiner_home(args, project: Path) -> JoinHome:
@@ -690,12 +718,17 @@ def wait_for_own_slip(copy: Copy, home: JoinHome, helper: str, helper_b64: str, 
 
 def say_back_words(project: Path) -> list[str]:
     path = project / "CLAUDE.md"
+    flat = ""
     with contextlib.suppress(OSError, UnicodeDecodeError):
-        if path.exists() and start.SAY_BACK_SENTENCE in " ".join(path.read_text(encoding="utf-8").split()):
-            return [f"{path} already holds the standing sentence that makes helpers say a signed change back."]
-    return ["For helpers to say a signed change back, add this sentence to the project's CLAUDE.md yourself "
+        if path.exists():
+            flat = " ".join(path.read_text(encoding="utf-8").split())
+    missing = [x for x in (start.SAY_BACK_SENTENCE, start.DECIDED_SENTENCE) if x not in flat]
+    if not missing:
+        return [f"{path} already holds the standing sentences that make helpers say a signed change back and log their choices."]
+    return ["For helpers to say a signed change back and log their choices, add "
+            f"{'these sentences' if len(missing) > 1 else 'this sentence'} to the project's CLAUDE.md yourself "
             f"({path}, as its own paragraph); this command never writes that file:",
-            f"  {start.SAY_BACK_SENTENCE}"]
+            *[f"  {x}" for x in missing]]
 
 
 def note_words(project: Path) -> list[str]:
@@ -799,11 +832,8 @@ def cmd_join(args) -> int:
     if up is None:
         up = start.start_up(home, copy, helper)
         say(f"Started up for {helper} (process id {up}).")
+    join_hooks(project, home.copy, person, mode)
     rows = start.hook_rows(project)
-    if not start.hooks_in_place(rows, home.copy, person, mode):
-        start.install_hooks(project, home.copy, person, mode)
-        rows = start.hook_rows(project)
-        say(f"Installed the hooks in {sum(1 for r in rows if r['installed'])} working folder(s).")
 
     for line in [*say_back_words(project), *note_words(project)]:
         say(line)
@@ -813,7 +843,9 @@ def cmd_join(args) -> int:
     say(f"Ready. The machine {name} has joined the team's record for {person}.")
     say(f"  The copy folder: {home.copy}")
     say(f"  up (gatekeeper): running, process id {up}")
-    say(f"  Hooks:           {have} of {len(rows)} working folders of {project}, in {mode} mode")
+    say(f"  Hooks:           {have} of {len(rows)} working folders of {project} covered now, in {mode} mode")
+    for line in start.uncovered_lines(rows):
+        say(line)
     say(f"  Logs:            {home.logs}")
     say(f"To stop it (from any folder): {stop}")
     return 0

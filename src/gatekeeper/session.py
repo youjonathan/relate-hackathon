@@ -507,6 +507,9 @@ def describe(record) -> str:
         who = person_name(st.person)
         if isinstance(st, demo.DemoRun):
             return f"{who} ran a demo step: it worked"
+        if st.what in ("rights", "ask answer"):
+            from . import rights
+            return rights.describe(st)
         if st.what == "event":
             for entry in st.lines:
                 _LINE_NAMES[entry.id] = entry.name

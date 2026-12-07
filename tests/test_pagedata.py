@@ -128,6 +128,29 @@ def test_changes_newest_first(data):
     assert got["coverage"] == "all 2 versions, newest first (1 current)"
 
 
+def test_two_changes_in_one_second_list_the_later_log_record_first(tmp_path):
+    """Both made at the same second; the later one's id sorts before the earlier one's, so only the
+    change log's order puts it on top. A version the log has no record of goes below both."""
+    from gatekeeper.changes import build_statement
+    d = make_copy(tmp_path / "same-second")
+    same = "2026-11-28T11:50:00Z"
+    c = relate.connect(str(d / "graph"))
+    try:
+        for v in ("version-zzz-earlier", "version-aaa-later", "version-not-in-log"):
+            c.execute(f"CREATE (:Version {{id: '{v}', sentence: 's', at: '{same}'}})")
+    finally:
+        c.close()
+    lines = ""
+    for n, v in enumerate(("version-zzz-earlier", "version-aaa-later"), 1):
+        text = build_statement("maya", "maya-laptop", v, "idea-maya", "s", "r")
+        act = {"action": "change_of_mind", "statement": text, "assertion": ASSERTION, "credential": "x"}
+        lines += records.entry_line(records.own_entry(n, records.make_record(n, "maya-laptop", "maya", same, act, KEY)))
+    (d / "changes.jsonl").write_text(lines, encoding="utf-8")
+    with PageData(d) as data:
+        got = [c["id"] for c in data.changes()["changes"]]
+    assert got[:3] == ["version-aaa-later", "version-zzz-earlier", "version-not-in-log"]
+
+
 def test_a_fork_is_named(tmp_path):
     d = make_copy(tmp_path / "forked")
     c = relate.connect(str(d / "graph"))
@@ -731,8 +754,9 @@ def test_a_copy_whose_kinds_have_no_said_back_gives_null_everywhere(tmp_path):
     old = (ROOT / "kinds" / "team.toml").read_text(encoding="utf-8")
     # a kinds file from before the kind: no SaidBack kind, no SAID link, no OF pair for it
     text = old.replace('[kinds.SaidBack]\nfields = ["line", "at"]\n', "")
-    text = text.replace('OVERTURNS     = [["Overturn", "SaidBack"]]\n', "").replace('  ["OVERTURNS", "Overturn", "SaidBack"],\n', "")
-    text = text.replace(', ["SaidBack", "Version"]', "").replace('SAID      = [["Agent", "SaidBack"]]\n', "")
+    text = text.replace('OVERTURNS     = [["Overturn", "Decided"], ["Overturn", "SaidBack"]]', 'OVERTURNS     = [["Overturn", "Decided"]]').replace('  ["OVERTURNS", "Overturn", "SaidBack"],\n', "")
+    text = text.replace(', ["SaidBack", "Version"]', "").replace(', ["SaidBack", "Overturn"]', "").replace('SAID      = [["Agent", "SaidBack"]]\n', "")
+    text = text.replace('RAISES        = [["Raised", "SaidBack"]]\n', "")
     assert "SaidBack" not in text.split("[signed]")[0]
     (d / "kinds.toml").write_text(text, encoding="utf-8")
     with PageData(d) as pd:
@@ -809,7 +833,7 @@ def test_every_helpers_opening_is_the_hooks_line_on_the_played_example(tmp_path)
     assert sorted(opening) == sorted(helpers) and len(helpers) >= 5
     for agent in helpers:
         assert opening[agent] == _hook_line(d, agent, "version-maya-2"), agent   # priya-claude-2's new work at 11:26 changes nothing it heard
-    assert opening["agent-theo-codex2"].endswith("Your task carries on.")
+    assert opening["agent-theo-codex2"].endswith(" carries on.")
     assert opening["agent-theo-codex1"].endswith("That was your task. Stop.")
 
 
@@ -821,8 +845,8 @@ def test_a_helper_whose_shared_file_link_was_logged_before_it_heard_is_shown_its
     by = {h["id"]: h for h in change["helpers"]}
     assert by["agent-priya-claude2"]["answer"] == "warning" and all(w["way"] == "shared file" for w in by["agent-priya-claude2"]["why"])
     assert change["opening"]["agent-priya-claude2"] == _hook_line(d, "agent-priya-claude2", "version-maya-2")
-    assert change["opening"]["agent-priya-claude2"].endswith("Your task may be affected.")
-    assert change["opening"]["agent-maya-listedopencode"].endswith("Your task may be affected.")   # its need was logged before it heard
+    assert change["opening"]["agent-priya-claude2"].endswith("Check it still makes sense before you go on.")
+    assert change["opening"]["agent-maya-listedopencode"].endswith("Check it still makes sense before you go on.")   # its need was logged before it heard
 
 
 def test_a_need_added_after_a_helper_heard_hides_the_line_it_never_heard(tmp_path):
@@ -832,7 +856,7 @@ def test_a_need_added_after_a_helper_heard_hides_the_line_it_never_heard(tmp_pat
         change = pd.change("version-maya-2")
     assert {h["id"]: h["answer"] for h in change["helpers"]}["agent-theo-codex2"] == "warning"   # now
     assert change["opening"]["agent-theo-codex2"] is None                                         # it heard "carries on"
-    assert change["opening"]["agent-priya-claude2"].endswith("Your task may be affected.")        # the need changes nothing it heard
+    assert change["opening"]["agent-priya-claude2"].endswith("Check it still makes sense before you go on.")        # the need changes nothing it heard
     assert change["opening"]["agent-theo-codex1"].endswith("Stop.")                               # not heard: the line it will hear
 
 
@@ -840,7 +864,7 @@ def test_a_record_that_cannot_change_an_answer_leaves_the_line(tmp_path):
     d = played_example(tmp_path)
     _later(d, (ITEM("Task", "task-priya-aaaaaaaa", title="t"), []))
     with PageData(d) as pd:
-        assert pd.change("version-maya-2")["opening"]["agent-theo-codex2"].endswith("Your task carries on.")
+        assert pd.change("version-maya-2")["opening"]["agent-theo-codex2"].endswith(" carries on.")
 
 
 def _own_work(d, agent, choice, work):
@@ -853,7 +877,7 @@ def test_new_work_after_a_helper_heard_changes_its_line_only_when_the_answer_gre
     d = played_example(tmp_path)
     _own_work(d, "agent-theo-codex2", "choice-maya-texts", "work-x1")   # a live part: it still hears "carries on"
     with PageData(d) as pd:
-        assert pd.change("version-maya-2")["opening"]["agent-theo-codex2"].endswith("Your task carries on.")
+        assert pd.change("version-maya-2")["opening"]["agent-theo-codex2"].endswith(" carry on.")
     d2 = played_example(tmp_path / "again")
     _own_work(d2, "agent-theo-codex2", "choice-maya-googlesignin", "work-x2")   # a dropped part: it was never told to stop
     with PageData(d2) as pd:

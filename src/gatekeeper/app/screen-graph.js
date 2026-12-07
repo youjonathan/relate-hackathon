@@ -9,6 +9,8 @@
 
   var selection = null;   // null (automatic), {type: 'card'} or {type: 'helper', id}
   var els = {};
+  var QUESTIONS_EVERY_MS = 10000;   // GET /api/questions, only while the `questions` switch is on
+  var qwatch = null;   // { watch, idea } of the questions read, started and stopped by the switch
   var kept = null;   // the screen's own elements, kept while another screen is shown, so the drawing keeps its place
 
   function helperRecord(ctx, id) {
@@ -244,6 +246,23 @@
 
   function unmount() {   // the drawing is not cleared: Bloom keeps what it drew, and the elements are kept for the next visit
     els = {};
+    qwatch = null;   // the frame stops every watch on leaving
+  }
+
+  // The questions drawn on the Graph (docs/bloom.md): read for the idea of the version shown while the `questions` switch is on.
+  function keepQuestions(ctx) {
+    if (!App.switchOn('questions') || !ctx.ver) {
+      if (qwatch) { qwatch.watch.stop(); qwatch = null; }
+      return;
+    }
+    var idea = ctx.ver.idea_id || '';
+    if (qwatch && qwatch.idea === idea) return;
+    if (qwatch) qwatch.watch.stop();
+    qwatch = { idea: idea, watch: App.watch('/api/questions' + (idea ? '?idea=' + encodeURIComponent(idea) : ''), QUESTIONS_EVERY_MS) };
+  }
+  function questionsToDraw() {   // the list to hand Bloom; null while the switch is off or nothing has been read
+    var j = App.switchOn('questions') && qwatch ? qwatch.watch.last() : null;
+    return j && Array.isArray(j.questions) ? j.questions : null;
   }
 
   function renderBloom(ctx, pick) {
@@ -267,10 +286,13 @@
       },
       reducedMotion: !!(reduced && reduced.matches)
     };
+    var questions = questionsToDraw();
+    if (questions) data.questions = questions;
     try { window.Bloom.render(els.gwrap, data); } catch (e) { console.error('Bloom.render failed: ' + e); }
   }
 
   function draw(el, ctx) {
+    keepQuestions(ctx);
     var ver = ctx.ver, graph = ctx.graph, work = ctx.work;
     var pick = work ? choose(work) : { focus: null, card: false };
     var html;

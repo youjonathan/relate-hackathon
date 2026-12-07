@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from gatekeeper import alreadybuilt as ab
-from gatekeeper import hooks
+from gatekeeper import hooks, switches
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -39,12 +39,11 @@ def test_the_old_team_file_upgrades_to_the_new_one_by_adding_only():
     old = load(ROOT / "tests" / "fixtures" / "team-before-already-built.toml")
     new = load(ROOT / "kinds" / "team.toml")
     assert kindsupgrade.problems(old, new) == []
-    added = kindsupgrade.additions(old, new)
-    # six: the dependency kind, its two links, and the listing's LISTED_BY link and the ending's ENDED_BY link, with their one signed-only line
-    assert len(added) == 6 and "Dependency" in added[0]
-    assert [l for l in added if "LISTED_BY" in l] == ["new link LISTED_BY: Agent to Person",
-                                                        "only a person's signed change may write: ENDED_BY from Agent to Person, LISTED_BY from Agent to Person"]
-    assert [l for l in added if "ENDED_BY" in l and "new link" in l] == ["new link ENDED_BY: Agent to Person"]
+    # the fixture is the team file before already-built alone; other builds merged since (Decided, Session, Ask, Rights, ...)
+    # add their own lines on top, so only the lines of this build are counted
+    added = [line for line in kindsupgrade.additions(old, new)
+             if line.startswith(("new kind Dependency", "new link ADDED", "new link CREATED"))]
+    assert len(added) == 3 and "Dependency" in added[0]
     assert any("ADDED" in line for line in added) and any("CREATED" in line for line in added)
     assert kindsupgrade.problems(new, old) != []
 
@@ -54,14 +53,14 @@ def test_the_old_team_file_upgrades_to_the_new_one_by_adding_only():
 @pytest.fixture
 def switch_file(tmp_path, monkeypatch):
     path = tmp_path / "switches.json"
-    monkeypatch.setattr(ab, "SWITCHES_FILE", path)
+    monkeypatch.setattr(switches, "FILE", path)
     monkeypatch.delenv("RELATE_SWITCHES_ON", raising=False)
     return path
 
 
 def test_the_shipped_file_has_the_switch_off():
     assert json.loads((ROOT / "src" / "gatekeeper" / "app" / "switches.json").read_text())["built"] is False
-    assert ab.SWITCHES_FILE == ROOT / "src" / "gatekeeper" / "app" / "switches.json"
+    assert switches.FILE == ROOT / "src" / "gatekeeper" / "app" / "switches.json"
 
 
 def test_off_in_the_file_and_no_env_is_off(switch_file):

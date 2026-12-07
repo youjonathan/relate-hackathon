@@ -6,6 +6,7 @@
 (function () {
   'use strict';
   var U = App.util, esc = U.esc;
+  var QUESTIONS_EVERY_MS = 5000;   // GET /api/questions, only while the `questions` switch is on
   var LATE_AFTER_S = 30;      // a helper not heard this many seconds after the signing is late
   var EVERY_MS = 2000;
   var DOTS = '<circle cx="3.5" cy="7" r=".9" fill="currentColor" stroke="none"/>' +
@@ -54,6 +55,54 @@
       if (st !== s) return;
       if (/answered 404/.test(String(e && e.message))) { s.missing = true; App.redraw(); } else start();
     });
+  }
+
+  // The questions this change asks, adds options to or picks (docs/questions.md), only while the `questions` switch is on:
+  // one plain line each under the sentence, linking to the question. Read from GET /api/questions for the change's idea.
+  function keepQuestions(ctx) {
+    if (!st || !st.id) return;
+    if (!App.switchOn('questions')) {
+      if (st.qWatch) { st.qWatch.stop(); st.qWatch = null; st.q = null; st.qIdea = null; }
+      return;
+    }
+    var ver = byId(ctx.versions, st.id);
+    if (!ver || (st.qWatch && st.qIdea === (ver.idea_id || ''))) return;
+    if (st.qWatch) st.qWatch.stop();
+    var s = st, idea = ver.idea_id || '';
+    s.qIdea = idea; s.q = null;
+    s.qWatch = App.watch('/api/questions' + (idea ? '?idea=' + encodeURIComponent(idea) : ''), QUESTIONS_EVERY_MS, function (json) {
+      if (st === s && s.qIdea === idea) s.q = json;
+    });
+    s.watches.push(s.qWatch);
+  }
+  function quoted(t) { return '\u2018' + t + '\u2019'; }
+  function questionLines(versionId) {
+    var list = App.switchOn('questions') && st && st.qWatch && st.q && Array.isArray(st.q.questions) ? st.q.questions : [];
+    var out = '';
+    function line(q, text) {
+      return '<div class="ch-ql s12 t2" data-go="#/question/' + esc(encodeURIComponent(q.id)) + '"><span class="lk">' + esc(text) + '</span></div>';
+    }
+    list.forEach(function (q) {
+      var opts = q.options || [];
+      if (q.asked_in === versionId) out += line(q, 'Asked: ' + quoted(q.title) + ', ' + U.plural(opts.length, 'option', 'options'));
+      var offered = opts.filter(function (o) { return o.offered_in === versionId; });
+      if (offered.length && q.asked_in !== versionId) {
+        out += line(q, 'Offered ' + offered.map(function (o) { return quoted(o.title); }).join(', ') + ' for ' + quoted(q.title));
+      }
+      var picks = Array.isArray(q.all_picks) && q.all_picks.length ? q.all_picks : (q.pick ? [q.pick] : []);
+      picks.forEach(function (p) {
+        if (p.version !== versionId) return;
+        var how = p.rested === 'best call' ? '; best call'
+          : p.rested === 'evidence'
+            ? ((p.rested_on || []).length ? '; rested on: ' + p.rested_on.map(function (n) { return quoted(n.title); }).join(', ')
+              : '; rested on notes this laptop does not hold')
+            : '';
+        out += line(q, 'Picked ' + quoted(p.option_title) + ' for ' + quoted(q.title) + how);
+        var aside = opts.filter(function (o) { return o.id !== p.option; });
+        if (aside.length) out += line(q, 'Set aside, kept: ' + aside.map(function (o) { return quoted(o.title); }).join(', '));
+      });
+    });
+    return out ? '<div class="ch-qs">' + out + '</div>' : '';
   }
 
   // Reads the scroll position of the page's column and right panel; the function it returns puts them back.
@@ -255,6 +304,7 @@
       (late ? '<span class="pill attn"><span class="dot hollow attn"></span><span>' + waiting.length + ' not heard for <span class="ch-tick" id="ch-late"></span></span></span>' : '') +
       '<span class="grow"></span><span class="ib inert">' + U.ico(DOTS) + '</span></div>';
     h += '<h1 class="d-title">' + esc(ver.sentence) + '</h1>';
+    h += questionLines(ver.id);
     h += '<div class="d-meta">' + (signer ? U.avatar(U.first(signer)) : '') + '<span>' +
       (signer ? '<b class="ch-who">' + esc(signer) + '</b> made' : 'Confirmed') + ' this' +
       (at != null ? ' at ' + esc(U.clockTime(ver.at)) : '') + (elapsed != null ? ', <span class="ch-tick" id="ch-ago"></span> ago' : '') +
@@ -293,6 +343,7 @@
     },
     draw: function (el, ctx) {
       ensure(ctx);
+      keepQuestions(ctx);
       if (!st.answer && st.missing) { U.setHtml(el, '<div class="nb note">No change with this id here.</div>'); return; }
       var page = pageHtml(ctx);
       var scrolls = el._html !== page.html ? keepScroll(el) : null;

@@ -6,6 +6,7 @@ Every passkey here is a software passkey (`passkeys.SoftwarePasskey`): the tests
 not that a real passkey protects anyone."""
 
 import json
+import re
 
 import pytest
 
@@ -28,7 +29,6 @@ O1, O2 = "overturn-laptop-o1", "overturn-laptop-o2"
 S1, S2 = "saidback-laptop-s1", "saidback-laptop-s2"
 D1 = "decided-laptop-0123456789abcdef"
 WORDS = "Use the calendar link as well."
-DECIDED_LINES = ("add Decided (chose, why, over, type, at)",)
 
 
 def overturn_text(overturn=O1, target=S1, words=WORDS, person=MAYA, copy="laptop"):
@@ -63,29 +63,26 @@ def with_said(world):
     return laptop
 
 
-def decided_kinds_file(tmp_path):
-    """The team's kinds with the listeners build's Decided kind, as it will be once `build/decided` merges
-    (docs/decided.md): the kind, its two links, and the Overturn pair for it."""
-    text = TEAM_FILE.read_text()
-    text = text.replace("[kinds.Overturn]", '[kinds.Decided]\nfields = ["chose", "why", "over", "type", "at"]\n\n'
-                                           "[kinds.Overturn]", 1)
-    text = text.replace('OVERTURNS     = [["Overturn", "SaidBack"]]',
-                        'OVERTURNS     = [["Overturn", "Decided"], ["Overturn", "SaidBack"]]\n'
-                        'DECIDED       = [["Agent", "Decided"]]\nABOUT         = [["Decided", "Work"]]')
-    text = text.replace('  ["OVERTURNS", "Overturn", "SaidBack"],', '  ["OVERTURNS", "Overturn", "Decided"],\n'
-                                                                  '  ["OVERTURNS", "Overturn", "SaidBack"],')
-    path = tmp_path / "team-with-decided.toml"
-    path.write_text(text)
-    load_kinds(path)  # the file is a good kinds file
-    return path
+def kinds_without_decided(tmp_path):
+    """The team's kinds as a copy made before the listeners build's Decided kind has them (no Decided, no
+    link to it)."""
+    from test_demo_statements import kinds_without
+    return kinds_without(tmp_path, ["Decided"], "team-without-decided.toml")
 
 
 @pytest.fixture
-def decided_world(tmp_path, monkeypatch):
-    monkeypatch.setattr(test_changes, "TEAM_FILE", decided_kinds_file(tmp_path))
+def decided_world(world):
+    return world
+
+
+@pytest.fixture
+def world_without_decided(tmp_path, monkeypatch):
+    """Laptop and cloud made with kinds that have no Decided kind (a copy from before the listeners build)."""
+    monkeypatch.setattr(test_changes, "TEAM_FILE", kinds_without_decided(tmp_path))
     w = World(tmp_path)
+    lines = [l for l in hooks.SLIP_LINES if "Decided" not in l]
     for root, name, copy in ((w.laptop, L, "laptop"), (w.cloud, C, "cloud")):
-        data = helper_slip_text(name, copy, w.helper_keys[name][1], hooks.SLIP_LINES + DECIDED_LINES)
+        data = helper_slip_text(name, copy, w.helper_keys[name][1], lines)
         install_slip(Copy.open(root), data, keys.sign(w.owner, data))
     yield w
     w.close_all()
@@ -173,11 +170,16 @@ def test_no_slip_line_grants_an_overturn():
                  "link Overturn RECORDED_BY Person"):
         with pytest.raises(slips.SlipError):
             slips.parse_grant(line, kinds)
-    assert not [l for l in hooks.SLIP_LINES if "Overturn" in l]
+    # a helper may say a line back about an overturn, and nothing else that names one: never an Overturn, never a link from one
+    assert [l for l in hooks.SLIP_LINES if "Overturn" in l] == ["link SaidBack OF Overturn"]
+    for line in hooks.SLIP_LINES:
+        grant = slips.parse_grant(line, kinds)
+        assert not (grant.verb == "add" and grant.kind == "Overturn")
+        assert not (grant.verb == "link" and grant.from_kind == "Overturn")
 
 
-def test_the_kinds_of_the_decided_file_are_a_good_kinds_file_and_still_sign_overturns(tmp_path):
-    kinds = load_kinds(decided_kinds_file(tmp_path))
+def test_the_kinds_of_the_team_file_hold_the_decided_pair_and_still_sign_overturns():
+    kinds = load_kinds(TEAM_FILE)
     assert ("Overturn", "Decided") in kinds.links["OVERTURNS"] and "Overturn" in kinds.signed_kinds
     assert ("OVERTURNS", "Overturn", "Decided") in kinds.signed_links
     with pytest.raises(slips.SlipError):
@@ -262,7 +264,8 @@ def test_an_overturn_record_is_described_in_plain_words():
 
 # ---- a copy without the Decided kind, a copy without Overturn --------------------------------
 
-def test_a_copy_without_the_decided_kind_takes_an_overturn_of_a_said_back_line_and_refuses_one_of_a_decided(world):
+def test_a_copy_without_the_decided_kind_takes_an_overturn_of_a_said_back_line_and_refuses_one_of_a_decided(world_without_decided):
+    world = world_without_decided
     laptop = with_said(world)
     assert "Decided" not in laptop.copy.kinds.fields
     text = overturn_text(target=D1)
@@ -292,15 +295,16 @@ def test_a_copy_without_the_overturn_kinds_refuses_in_one_line_and_takes_the_upg
         assert "make the copy again" in out.reason and "\n" not in out.reason
         up = gk.upgrade_kinds(TEAM_FILE.read_bytes(), owner)
         assert up.outcome == "accepted", up
-        assert "new kind Overturn" in up.reason
+        assert up.reason.startswith("The newer kinds are in force")
         with pytest.raises(DemoError, match="there is no SaidBack item"):  # the kinds pass, the graph has no line
             gk.check_person_statement(text)
 
 
 def test_a_copy_that_does_not_list_overturn_as_signed_refuses(tmp_path):
-    text = TEAM_FILE.read_text().replace(', "Judgment", "Overturn"]', ', "Judgment"]')
+    text = TEAM_FILE.read_text().replace('"Judgment", "Overturn", "Rights"', '"Judgment", "Rights"')
+    assert '"Judgment", "Rights"' in text
     text = "".join(l for l in text.splitlines(keepends=True)
-                   if not ('"Overturn"' in l and l.lstrip().startswith('["')))
+                   if not re.match(r'  \["[A-Z_]+", "Overturn"', l))  # the signed pairs that name it
     path = tmp_path / "unsigned-overturn.toml"
     path.write_text(text)
     with pytest.raises(DemoError, match="Overturn as signed"):

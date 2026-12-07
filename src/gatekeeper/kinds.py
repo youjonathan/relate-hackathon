@@ -16,7 +16,7 @@ from typing import Mapping
 SHOP_PATH = Path(__file__).resolve().parents[2] / "kinds" / "shop.toml"
 
 _TOP_KEYS = {"name", "add_only", "kinds", "links"}
-_OPTIONAL_TOP_KEYS = {"signed"}
+_OPTIONAL_TOP_KEYS = {"signed", "drafts"}
 
 
 class KindsError(Exception):
@@ -33,6 +33,7 @@ class Kinds:
     sha256: str  # of the file's bytes
     signed_kinds: frozenset[str] = frozenset()  # kinds only a signed change of mind may add
     signed_links: frozenset[tuple[str, str, str]] = frozenset()  # (link, from, to) likewise
+    drafts: Mapping[str, str] = MappingProxyType({})  # draft kind -> the signed kind that accepts it
 
     def system_links(self) -> dict[str, frozenset[tuple[str, str]]]:
         """The gatekeeper's own links that depend on this file's kinds: a Refusal TOUCHED
@@ -127,9 +128,33 @@ def loads(source: bytes, filename: str = "kinds file") -> Kinds:
         links[link] = frozenset(seen)
 
     signed_kinds, signed_links = _read_signed(data.get("signed"), fields, links, bad)
+    drafts = _read_drafts(data.get("drafts"), fields, signed_kinds, bad)
     return Kinds(name, add_only, MappingProxyType(fields), MappingProxyType(named_by),
                  MappingProxyType(links), hashlib.sha256(source).hexdigest(),
-                 signed_kinds, signed_links)
+                 signed_kinds, signed_links, MappingProxyType(drafts))
+
+
+def _read_drafts(table, fields, signed_kinds, bad) -> dict[str, str]:
+    """The optional `[drafts]` table: each key a draft kind (a kind in the file, not under
+    `[signed]`: a helper writes it) and each value the kind that accepts it (a kind under
+    `[signed]`: a person's statement)."""
+    if table is None:
+        return {}
+    if not isinstance(table, dict):
+        bad("drafts must be a table of draft kind = accepting kind")
+    for draft, accepts in table.items():
+        if draft not in fields:
+            bad(f"drafts names {draft!r}, which is not a kind in this file")
+        if draft in signed_kinds:
+            bad(f"drafts names {draft}, which is under [signed]: a draft kind is one a helper writes")
+        if not isinstance(accepts, str):
+            bad(f"drafts says {draft} is accepted by {accepts!r}, which is not a kind name")
+        if accepts not in fields:
+            bad(f"drafts says {draft} is accepted by {accepts!r}, which is not a kind in this file")
+        if accepts not in signed_kinds:
+            bad(f"drafts says {draft} is accepted by {accepts}, which is not under [signed]: "
+                "only a person's signed kind can accept a draft")
+    return dict(table)
 
 
 def _read_signed(table, fields, links, bad):

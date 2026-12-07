@@ -68,7 +68,8 @@ def problems(old: Kinds, new: Kinds) -> list[str]:
     link or field; empty when the file only adds. Only adding means: new kinds (with any fields),
     new links and new pairs under a link, new `[signed]` entries for new kinds and new links;
     nothing removed or renamed, no field added to or taken from an existing kind, `named_by`,
-    `name` and `add_only` unchanged, nothing out of `[signed]`."""
+    `name` and `add_only` unchanged, nothing out of `[signed]`, and a `[drafts]` entry may be added
+    but never removed or changed."""
     out: list[str] = []
     if new.name != old.name:
         out.append(f"the file's name changes from {old.name!r} to {new.name!r}")
@@ -99,6 +100,12 @@ def problems(old: Kinds, new: Kinds) -> list[str]:
         out.append(f"kind {kind} is taken out of [signed]")
     for link, a, b in sorted(old.signed_links - new.signed_links):
         out.append(f"{link} from {a} to {b} is taken out of [signed]")
+    for draft, accepts in sorted(old.drafts.items()):
+        if draft not in new.drafts:
+            out.append(f"the draft kind {draft} is taken out of [drafts]")
+        elif new.drafts[draft] != accepts:
+            out.append(f"the draft kind {draft} is accepted by {accepts} and the newer file says "
+                       f"{new.drafts[draft]}")
     for kind in sorted(new.signed_kinds - old.signed_kinds):
         if kind in old.fields:
             out.append(f"the existing kind {kind} is newly put in [signed], which would change "
@@ -138,6 +145,9 @@ def additions(old: Kinds, new: Kinds) -> list[str]:
     if new_signed_links:
         out.append("only a person's signed change may write: "
                    + _list(f"{l} from {a} to {b}" for l, a, b in new_signed_links))
+    for draft in sorted(set(new.drafts) - set(old.drafts)):
+        out.append(f"{draft} is a draft kind: it counts only when a person's {new.drafts[draft]} "
+                   "accepts it")
     return out
 
 

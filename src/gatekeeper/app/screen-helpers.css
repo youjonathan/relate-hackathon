@@ -16,6 +16,8 @@
 .hp-name,.hp-pname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .hp-row .nm{flex-wrap:wrap;column-gap:8px;row-gap:2px}
 .hp-row .nm .av,.hp-row .nm .mine{flex:none}
+/* a long name is cut with an ellipsis (its full text is the hover title) so the letter, the name and "yours" stay on one line */
+.hp-row .nm .hp-name{max-width:calc(100% - 70px)}
 .hp-prog{flex-basis:100%;padding-left:26px;font-size:12px;line-height:16px;color:var(--text3)}
 .hp-task,.hp-built{font-size:13px;line-height:20px;overflow-wrap:anywhere}
 .hp-told{font-size:14px;line-height:20px;color:var(--text);min-width:0;overflow-wrap:anywhere}
@@ -44,3 +46,9 @@
 .hp-pr .acts{margin-top:10px;flex-wrap:wrap}
 .hp-pr .btn[data-hp-confirm],.hp-pr .btn[data-hp-drop]{cursor:pointer}
 .hp-listed{margin-top:-2px}
+/* a raised clash (questions switch on): the mark, the ways the helper offered, and the button or the link to the question */
+.hp-raise{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin-top:6px;font-size:13px;line-height:19px}
+.hp-mark{font-weight:700;color:var(--attn)}
+.hp-ways{display:flex;flex-direction:column;flex-basis:100%;gap:2px;color:var(--text2)}
+.hp-way:before{content:"\2022\00a0"}
+.hp-asked{color:var(--text2)}

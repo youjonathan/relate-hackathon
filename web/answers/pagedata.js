@@ -22,6 +22,9 @@
   // what the page never draws: a helper's own words are shown to people only, as items of the copy
   var NOT_DRAWN_KINDS = ['SaidBack'];
   var NOT_DRAWN_LINKS = ['SAID'];
+  // the open questions are not drawn either (pagedata.QUESTION_KINDS, QUESTION_LINKS)
+  var QUESTION_KINDS = ['Question', 'Option', 'Pick', 'Raised'];
+  var QUESTION_LINKS = ['ASKS', 'ASKED_UNDER', 'OPTION_OF', 'OFFERS_OPTION', 'PICKS', 'PICK_OF', 'PICKED', 'BECAME', 'RESTED_ON', 'RAISES', 'RAISED_ON', 'ASKED_FROM'];
   var SAID_MAX = 200; // saidback.SAID_MAX
 
   // pagedata.NotFound: the id asked about is not in the copy's graph
@@ -217,6 +220,19 @@
       var x = a.at || '', y = b.at || '';
       return (x === y ? Sorting().cmp(b.id, a.id) : (x < y ? 1 : -1));
     });
+    // PageData._log_places: the change log's order is the true order; a version the log holds no change
+    // record of goes below every version it does (the sort is stable, so (at, id) order stays among those)
+    var place = new Map();
+    (ctx.entries || []).forEach(function (e, i) {
+      if (e.kind !== 'own' && e.kind !== 'received') return;
+      var act = e.record && e.record.action;
+      if (!act || typeof act !== 'object' || act.action !== 'change_of_mind') return;
+      var st = Labels().parseStatement(act.statement);
+      if (st && !place.has(st.version)) place.set(st.version, i);
+    });
+    out.sort(function (a, b) {
+      return (place.has(b.id) ? place.get(b.id) : -1) - (place.has(a.id) ? place.get(a.id) : -1);
+    });
     return out;
   }
 
@@ -267,13 +283,19 @@
   function saidOf(said, agent, version) { return said.get(JSON.stringify([agent, version])) || [null, null, null]; }
 
   // PageData._overturned: {target id: {id, words, by, at}} for the newest Overturn of each Decided or SaidBack
-  // item; empty when the copy's kinds have no Overturn or no OVERTURNS link
+  // item (with said_back, the helper's one line about it, when it recorded one); empty when the copy's kinds have no Overturn or no OVERTURNS link
   function overturned(ctx) {
     var out = new Map();
     if (!has(ctx.kinds.fields, 'Overturn') || !has(ctx.kinds.links, 'OVERTURNS')) return out;
     rows(ctx, 'OVERTURNS').forEach(function (r) { // oldest first, so the newest overturn of a target wins
       out.set(r.target, { id: r.id, words: r.words, by: r.by, at: typeof r.at === 'string' ? r.at : null });
     });
+    var pairs = has(ctx.kinds.links, 'OF') ? ctx.kinds.links.OF : [];   // the helper's one line about an overturn, when the kinds hold SaidBack OF Overturn
+    if (pairs.some(function (p) { return p[0] === 'SaidBack' && p[1] === 'Overturn'; })) {
+      var said = new Map();
+      rows(ctx, 'SAID_ABOUT_OVERTURN').forEach(function (r) { said.set(r.id, cleanSaid(r.line)); });   // the newest line of an overturn wins
+      out.forEach(function (item) { if (said.get(item.id)) item.said_back = said.get(item.id); });
+    }
     return out;
   }
 
@@ -389,6 +411,15 @@
     return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
   }
   function listOf(names) { return names.length === 1 ? names[0] : names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1]; }
+  function some(names) { return names.length <= 3 ? listOf(names) : names.slice(0, 3).join(', ') + ' and ' + (names.length - 3) + ' more'; }   // hooks._some
+  function quoted(text) { return '"' + plain(text).replace(/"/g, "'") + '"'; }   // hooks.quoted
+  function deepSame(a, b) {
+    if (a === b) return true;
+    if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return false;
+    if (Array.isArray(a) !== Array.isArray(b)) return false;
+    var ka = Object.keys(a), kb = Object.keys(b);
+    return ka.length === kb.length && ka.every(function (k) { return Object.prototype.hasOwnProperty.call(b, k) && deepSame(a[k], b[k]); });
+  }
   function uniq(list) { return list.filter(function (x, i) { return list.indexOf(x) === i; }); }
 
   // hooks.opening_text
@@ -414,9 +445,32 @@
       return first + '. ' + task + ' Stop.';
     }
     var made = at ? signer + ' made a change at ' + at + '.' : signer + ' made a change.';
-    if (answer === 'warning') return made + ' Your task may be affected.';
-    if (answer === 'carry on') return made + ' Your task carries on.';
-    return made;
+    var plainSentence = answer === 'warning' ? made + ' Your task may be affected.'
+      : answer === 'carry on' ? made + ' Your task carries on.' : made;
+    var parts, reason = null;
+    if (answer === 'carry on') {
+      parts = [];
+      entry.why.forEach(function (w) { (w.serves || []).forEach(function (s) { if (s) parts.push(plain(s)); }); });
+    } else if (answer === 'warning') {
+      parts = [];
+      for (var i = 0; i < entry.why.length && !reason; i++) {   // the first reason this change really stands behind is the one told
+        var w = entry.why[i], serves = uniq((w.serves || []).filter(function (s) { return s; }).map(function (s) { return plain(s); }));
+        if (!serves.length) continue;
+        if (w.way === 'needs' && w.needed_title) { parts = serves; reason = ['needs', plain(w.needed_title)]; }
+        else if (w.way === 'shared file' && w.file) {
+          var names = uniq((w.dropped_here || []).filter(function (s) { return s; }).map(function (s) { return plain(s); }));
+          if (names.length) { parts = serves; reason = ['shares', quoted(w.file), names]; }
+        }
+      }
+    } else return made;
+    parts = uniq(parts);
+    if (!parts.length) return plainSentence;
+    var one = parts.length === 1, task = (one ? 'Your task, ' : 'Your tasks, ') + some(parts) + ',';
+    if (answer === 'carry on') return made + ' ' + task + ' ' + (one ? 'carries' : 'carry') + ' on.';
+    var what;
+    if (reason[0] === 'needs') what = (one ? 'needs ' : 'need ') + reason[1] + ', which was dropped.';
+    else what = (one ? 'shares ' : 'share ') + reason[1] + ' with ' + some(reason[2]) + ', which ' + (reason[2].length === 1 ? 'was' : 'were') + ' dropped.';
+    return made + ' ' + task + ' ' + what + ' Check it still makes sense before you go on.';
   }
 
   // hooks._dropped_root: the part the version drops itself that `choice` is dropped under, or null
@@ -427,6 +481,29 @@
     return below.get(ids[ids.length - 2]).title;
   }
 
+  // hooks._serves: the titles of the parts the helper's work serves under one reason (null: under a carry-on answer)
+  function servesOf(works, why) {
+    var titles = [];
+    works.forEach(function (work) {
+      if (why !== null ? work.why.some(function (x) { return deepSame(x, why); }) : work.answer === 'carry on') {
+        work.choices.forEach(function (c) { titles.push(c.title); });
+      }
+    });
+    return uniq(titles);
+  }
+  // hooks._named_here: what an opening may name for one warning reason, only when THIS version drops it (`below`)
+  function namedHere(works, why, below) {
+    if (why.way === 'needs') {
+      var here = below.has(why.needed);
+      return { serves: here && why.choice_title ? [why.choice_title] : [], dropped_here: [] };
+    }
+    if (why.way === 'shared file') {
+      var h = uniq((why.dropped || []).filter(function (d) { return below.has(d.choice); }).map(function (d) { return d.title; }));
+      return { serves: h.length ? servesOf(works, why) : [], dropped_here: h };
+    }
+    return { serves: servesOf(works, why), dropped_here: [] };
+  }
+
   // hooks.version_entry and hooks.fill_entry
   function hookEntry(version, heard, res, below, agentId) {
     var entry = { id: version.id, signer: version.signer, at: version.at, sentence: version.sentence, heard: heard, answer: null, why: [], dropped: [] };
@@ -435,8 +512,12 @@
     if (me) {
       entry.answer = me.answer;
       entry.why = me.why.map(function (w) {
-        return { way: w.way, choice_title: w.choice_title, dropped_root_title: droppedRoot(below, w.choice), file: w.file, needed_title: w.needed_title };
+        var o = { way: w.way, choice_title: w.choice_title, dropped_root_title: droppedRoot(below, w.choice), file: w.file, needed_title: w.needed_title };
+        var n = namedHere(me.works, w, below);
+        o.serves = n.serves; o.dropped_here = n.dropped_here;
+        return o;
       });
+      if (!entry.why.length && me.answer === 'carry on') entry.why = [{ way: 'carries on', serves: servesOf(me.works, null) }];   // the sorting gives a carried-on helper no reason
     }
     return entry;
   }
@@ -852,8 +933,8 @@
   function graph(ctx, versionId) {
     if (versionId === undefined) versionId = null;
     var S = Sorting(), kinds = ctx.kinds;
-    var kindNames = S.sortedIds(Object.keys(kinds.fields).filter(function (k) { return NOT_DRAWN_KINDS.indexOf(k) < 0; }));
-    var linkNames = S.sortedIds(Object.keys(kinds.links).filter(function (k) { return NOT_DRAWN_LINKS.indexOf(k) < 0; }));
+    var kindNames = S.sortedIds(Object.keys(kinds.fields).filter(function (k) { return NOT_DRAWN_KINDS.indexOf(k) < 0 && QUESTION_KINDS.indexOf(k) < 0; }));
+    var linkNames = S.sortedIds(Object.keys(kinds.links).filter(function (k) { return NOT_DRAWN_LINKS.indexOf(k) < 0 && QUESTION_LINKS.indexOf(k) < 0; }));
     var itemRows = rows(ctx, 'GRAPH_ITEMS', { kinds: kindNames });
     var linkRows = rows(ctx, 'GRAPH_LINKS', { links: linkNames, kinds: kindNames });
     // the crew's Agents are no helpers (docs/crew.md): the Graph leaves them out, with every link to them
@@ -910,6 +991,7 @@
   A.helpers = helpers;
   A.graph = graph;
   A.cleanSaid = cleanSaid;
+  A.overturned = function (ctx) { return Array.from(overturned(ctx).entries()); };   // for tests/test_overturned_said_back.py
   A.openingLogic = { logFacts: logFacts, sameAsHeard: sameAsHeard };   // for tests/test_opening_log_rule.py
   if (typeof module !== 'undefined' && module.exports) module.exports = A;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -17,6 +17,8 @@ from pathlib import Path
 REPO = Path(os.getcwd())
 SAY_BACK_SENTENCE = ("When the hooks tell you about a signed change, record in one line, with the say-back "
                      "command they name, what the change means for your task.")
+DECIDED_SENTENCE = ("When you make a choice or leave out part of what was asked, record it in one line, with the "
+                    "decide command the hooks name: what you chose, why, and what over.")
 START = REPO / "start"
 FORBIDDEN_PORT = 8770   # Jonathan's own copy runs there: this check never binds, connects to or names it
 FIRST_PORT = 8790
@@ -25,7 +27,7 @@ PERSON = "maya"
 CACHE = os.path.expanduser("~/Library/Caches/ms-playwright")
 SHELL = "chrome-headless-shell-mac-arm64/chrome-headless-shell"
 ENV = dict(os.environ, DO_NOT_TRACK="1", RELATE_NO_BROWSER="1")
-SETTINGS = Path(".claude") / "settings.local.json"
+SETTINGS = Path(".claude") / "settings.json"   # the shared install writes the committed file at the project top
 started = []   # processes this check itself started: (label, Popen or pid)
 
 
@@ -300,7 +302,7 @@ def main():
             r.send(PASSPHRASE)
             # the project has no CLAUDE.md: the question offers to create it; the check answers yes so the
             # sentence goes in and is checked below
-            r.expect("Create the file and add this sentence to")
+            r.expect("Create the file and add these sentences to")
             r.expect("? (yes/no) ")
             r.send("yes")
             r.expect("Ready. The kit is running")
@@ -308,9 +310,10 @@ def main():
             check(code == 0, "the command ended with exit 0 after its closing words (got %s)" % code)
             transcript.append("=== first run: start " + " ".join(argv) + " ===\n" + first_out)
             first_words = closing(first_out)
-            check((project / "CLAUDE.md").read_bytes() == (SAY_BACK_SENTENCE + "\n").encode(),
-                  "yes created the project's CLAUDE.md with just the standing say-back sentence")
-            check(json.loads((home / "start.json").read_text()).get("say_back_sentence") == "added",
+            check((project / "CLAUDE.md").read_bytes() == (SAY_BACK_SENTENCE + " " + DECIDED_SENTENCE + "\n").encode(),
+                  "yes created the project's CLAUDE.md with just the two standing sentences")
+            check(json.loads((home / "start.json").read_text()).get("say_back_sentence") == "added"
+                  and json.loads((home / "start.json").read_text()).get("decided_sentence") == "added",
                   "start.json remembers the answer")
             pids = recorded_pids(home)
             check(set(pids) == {"page", "up"}, "page server and up are running: %s" % pids)
@@ -343,7 +346,7 @@ def main():
             browser.close()
 
         # ---- 5. run again: nothing asked, same words, same processes, same bytes ----
-        watched = [project / "CLAUDE.md", home / "start.json", home / "pageserver.json", home / "copy" / "copy.toml", project / SETTINGS, second / SETTINGS]
+        watched = [project / "CLAUDE.md", home / "start.json", home / "pageserver.json", home / "copy" / "copy.toml", project / SETTINGS, project / ".relate-hook"]
         before = {str(p): p.read_bytes() for p in watched}
         before_slips = tree(home / "copy" / "slips")
         r2 = Run(argv, project, fake_home)
@@ -359,7 +362,7 @@ def main():
               "the second run printed the same closing words, but says the app is ready for the next change now that a version is signed")
         check(recorded_pids(home) == pids, "the second run kept the same process ids: %s" % pids)
         check({str(p): p.read_bytes() for p in watched} == before and tree(home / "copy" / "slips") == before_slips,
-              "the slips, CLAUDE.md, start.json, pageserver.json, copy.toml and both settings.local.json files are byte for byte the same")
+              "the slips, CLAUDE.md, start.json, pageserver.json, copy.toml, .claude/settings.json and .relate-hook are byte for byte the same")
 
         # ---- 6. start --stop, as the closing words say ----
         line = next(l for l in first_words.splitlines() if l.startswith("To stop everything this started"))

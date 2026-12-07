@@ -210,7 +210,7 @@ def test_a_route_that_sorts_answers_its_last_good_answer_when_the_store_keeps_ch
 
 
 APP = ROOT / "src" / "gatekeeper" / "app"
-SCREENS = ("graph", "product", "change", "helpers", "new", "notes", "demo", "event", "research")
+SCREENS = ("graph", "product", "change", "helpers", "new", "notes", "demo", "event", "research", "question")
 STATIC = {"index.html": "text/html", "look.css": "text/css", "app.js": "text/javascript", "queue.js": "text/javascript",
           "queue.css": "text/css",
           **{f"screen-{n}.js": "text/javascript" for n in SCREENS},

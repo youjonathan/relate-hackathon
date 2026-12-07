@@ -64,11 +64,13 @@ def test_shop_file_loads_as_the_schema_constants():
 def test_team_file_loads():
     team = kinds.load(REAL_TEAM_FILE)
     assert team.name == "team" and team.add_only is True
-    assert len(team.fields) == 26 and len(team.links) == 44
+    assert len(team.fields) == 38 and len(team.links) == 61
     assert team.named_by == {"File": "path", "Person": "name", "Dependency": "name"}
     assert team.signed_kinds == {"Idea", "Version", "Person", "Demo", "DemoStep", "Run", "Event",
-                                 "ScoringLine", "RequiredItem", "Answers", "Mark", "LineKinds", "Judgment", "Overturn"}
-    assert len(team.signed_links) == 37
+                                 "ScoringLine", "RequiredItem", "Answers", "Mark", "LineKinds", "Judgment",
+                                 "Overturn", "Rights", "RightsLine", "RightsClass", "AskAnswer", "Question", "Option", "Pick"}
+    assert len(team.signed_links) == 55
+    assert dict(team.drafts) == {"Ask": "AskAnswer", "Card": "Judgment"}
 
 
 def test_schema_lists_no_shop_kind():
@@ -406,7 +408,7 @@ def test_cli_team_copy_end_to_end(tmp_path):
 
     status = cli(home, "status", copy_dir)
     assert status.returncode == 0, status.stderr
-    assert "kinds: team, 26 kinds" in status.stdout and "Choice" in status.stdout
+    assert "kinds: team, 38 kinds" in status.stdout and "Choice" in status.stdout
     may = cli(home, "may", copy_dir, LAPTOP)
     assert may.returncode == 0, may.stderr
     assert "add choices (text, title)" in may.stdout
@@ -424,3 +426,56 @@ def test_cli_team_copy_end_to_end(tmp_path):
         r = cli(home, *command)
         assert r.returncode == 1 and r.stderr.count("\n") == 1, (command, r.stderr)
         assert "kinds.toml changed after this copy was made" in r.stderr
+
+
+# ---- the [drafts] table ------------------------------------------------------------------------
+
+DRAFTS_BASE = """
+name = "tiny"
+add_only = false
+[kinds.Card]
+fields = ["question"]
+[kinds.Judgment]
+fields = ["answer"]
+[links]
+ANSWERS = [["Judgment", "Card"]]
+[signed]
+kinds = ["Judgment"]
+links = [["ANSWERS", "Judgment", "Card"]]
+"""
+
+
+def test_a_drafts_table_is_read_into_kinds():
+    k = kinds.loads((DRAFTS_BASE + '[drafts]\nCard = "Judgment"\n').encode(), "tiny.toml")
+    assert dict(k.drafts) == {"Card": "Judgment"}
+    with pytest.raises(TypeError):
+        k.drafts["Judgment"] = "Card"  # read-only
+
+
+def test_a_file_without_a_drafts_table_has_no_drafts():
+    assert dict(kinds.loads(DRAFTS_BASE.encode(), "tiny.toml").drafts) == {}
+    assert dict(kinds.load(SHOP_FILE).drafts) == {}
+
+
+@pytest.mark.parametrize("table, words", [
+    ('Ghost = "Judgment"', "drafts names 'Ghost', which is not a kind in this file"),
+    ('Card = "Ghost"', "accepted by 'Ghost', which is not a kind in this file"),
+    ('Judgment = "Judgment"', "drafts names Judgment, which is under [signed]"),
+    ('Card = "Card"', "accepted by Card, which is not under [signed]"),
+    ('Card = 5', "accepted by 5, which is not a kind name"),
+])
+def test_a_wrong_drafts_table_is_refused_with_a_plain_reason(table, words):
+    with pytest.raises(kinds.KindsError, match="tiny.toml") as e:
+        kinds.loads((DRAFTS_BASE + "[drafts]\n" + table + "\n").encode(), "tiny.toml")
+    assert words in str(e.value)
+
+
+def test_drafts_must_be_a_table():
+    with pytest.raises(kinds.KindsError, match="drafts"):
+        kinds.loads((DRAFTS_BASE.replace("[kinds.Card]", 'drafts = ["Card"]\n[kinds.Card]', 1)).encode(), "tiny.toml")
+
+
+def test_a_draft_kind_needs_a_signed_table_to_name_its_accepting_kind():
+    no_signed = DRAFTS_BASE.split("[signed]")[0]
+    with pytest.raises(kinds.KindsError, match="not under \\[signed\\]"):
+        kinds.loads((no_signed + '[drafts]\nCard = "Judgment"\n').encode(), "tiny.toml")

@@ -18,6 +18,7 @@
   var LOOKED_KEY = 'relate.decided.looked';
   var SORT_EVERY_MS = 2000;   // the current version's sorting
   var EVENT_EVERY_MS = 5000;  // the event's hours left and scoring lines (GET /api/event)
+  var QUESTIONS_EVERY_MS = 5000;   // the idea's open questions (GET /api/questions), only while the `questions` switch is on
 
   var PILL_OF = { stop: 'Stopped', warned: 'Warned', go: 'Carried on' };
   var KIND_OF_ANSWER = { 'stop': 'stop', 'warning': 'warned', 'carry on': 'go' };
@@ -191,7 +192,7 @@
     }
     var to = selected ? '#/product' : '#/product/' + enc(id);
     return '<div class="' + cls + '" data-go="' + esc(to) + '"' + pad + '>' +
-      '<span class="mk ' + mk + '"><i></i></span><span class="nm">' + esc(o.names[id] || id) + '</span>' +
+      '<span class="mk ' + mk + '"><i></i></span><span class="nm">' + esc(o.names[id] || id) + openMark(o.openUnder, id) + '</span>' +
       '<span class="who">' + who + '</span><span class="ds">' + esc(cutDesc(desc)) + '</span>' +
       '<span class="end">' + end + '</span></div>';
   }
@@ -211,6 +212,87 @@
       h += rowHtml(ctx, ver, Object.assign({}, o, { id: p.id, depth: p.depth }));
     });
     return h;
+  }
+
+  // ---- the open questions (docs/questions.md), only while the `questions` switch is on ----
+  function questionsOn() { return App.switchOn('questions'); }
+  function questionList() {   // the questions read for the idea shown; null until the first answer or while the switch is off
+    var j = questionsOn() && watched && watched.qWatch ? watched.q : null;
+    return j && Array.isArray(j.questions) ? j.questions : null;
+  }
+  function quoted(t) { return '\u2018' + t + '\u2019'; }
+  function openMark(openUnder, partId) {   // "1 open question" beside the part row a question is asked under
+    var n = openUnder && openUnder[partId];
+    return n ? '<span class="pr-qmark s12 acc">' + esc(plural(n, 'open question', 'open questions')) + '</span>' : '';
+  }
+  function openUnderOf(list) {
+    var out = null;
+    (list || []).forEach(function (q) {
+      if (q.state !== 'open' || !q.under || !q.under.id) return;
+      out = out || {};
+      out[q.under.id] = (out[q.under.id] || 0) + 1;
+    });
+    return out;
+  }
+  function evidenceCount(q) {
+    var seen = {}, n = 0;
+    (q.options || []).forEach(function (op) {
+      (op.evidence || []).forEach(function (e) { if (!seen[e.note]) { seen[e.note] = 1; n++; } });
+    });
+    return n;
+  }
+  function helpersOn(q) {   // the names of the helpers building any option, once each
+    var seen = {}, out = [];
+    (q.options || []).forEach(function (op) {
+      (op.work || []).forEach(function (w) {
+        var name = w.agent_name || w.agent;
+        if (name && !seen[name]) { seen[name] = 1; out.push(name); }
+      });
+    });
+    return out;
+  }
+  function settledLine(q) {   // "Picked ‘A’; rested on ‘note’" or "...; best call"
+    var p = q.pick;
+    if (!p) return '';
+    var how = p.rested === 'best call' ? 'best call'
+      : p.rested === 'evidence'
+        ? ((p.rested_on || []).length
+          ? 'rested on ' + joinNames(p.rested_on.map(function (n) { return quoted(n.title); }))
+          : 'rested on notes this laptop does not hold')
+        : '';
+    return 'Picked ' + quoted(p.option_title) + (how ? '; ' + how : '');
+  }
+  function setAside(q) {
+    return (q.options || []).filter(function (op) { return op.state === 'set aside'; })
+      .map(function (op) { return quoted(op.title); });
+  }
+  function questionRow(q) {
+    var open = q.state === 'open';
+    var meta = [(q.under && q.under.title ? 'About ' + q.under.title : 'About the whole product')];
+    if (open) {
+      var notes = evidenceCount(q);
+      meta.push(plural((q.options || []).length, 'option', 'options') + ', ' + plural(notes, 'note', 'notes'));
+      var who = helpersOn(q);
+      if (who.length) meta.push('Building: ' + who.join(', '));
+    }
+    var h = '<div class="pr-q' + (open ? '' : ' pr-qdone') + '" data-go="#/question/' + esc(enc(q.id)) + '"><div class="pr-qt">' + esc(q.title) + '</div>';
+    h += '<div class="pr-qm s12 t3">' + esc(meta.join(' \u00b7 ')) + '</div>';
+    if (!open) {
+      h += '<div class="pr-qm s12 t2">' + esc(settledLine(q)) + '</div>';
+      var aside = setAside(q);
+      if (aside.length) h += '<div class="pr-qm s12 t3">' + esc('Set aside, kept: ' + aside.join(', ')) + '</div>';
+    }
+    return h + '</div>';
+  }
+  function questionsHtml() {   // nothing while the switch is off or before the first answer
+    var list = questionList();
+    if (!list) return '';
+    var open = list.filter(function (q) { return q.state === 'open'; });
+    var done = list.filter(function (q) { return q.state !== 'open'; });
+    var h = '<div style="margin-top:20px"></div><div class="o1h pr-qh"><span class="c1">Questions<span class="n">' + list.length +
+      '</span></span><span class="pr-qask"><span class="lk" data-go="#/question/new">Ask a question</span></span></div>';
+    if (!list.length) return h + '<div class="pr-qnone s12 t3">Nothing is waiting for a pick.</div>';
+    return h + open.concat(done).map(questionRow).join('');
   }
 
   // ---- the statement ----
@@ -477,10 +559,27 @@
     pollEvent(watched, idea);
   }
 
+  function keepQuestions(ctx) {   // started and stopped by the switch, asked for the idea of the version shown
+    if (!watched) return;
+    if (!questionsOn()) {
+      if (watched.qWatch) { watched.qWatch.stop(); watched.qWatch = null; watched.q = null; watched.qIdea = null; }
+      return;
+    }
+    var idea = (ctx.ver && ctx.ver.idea_id) || '';
+    if (!ctx.ver || (watched.qWatch && watched.qIdea === idea)) return;
+    if (watched.qWatch) watched.qWatch.stop();
+    var w = watched;
+    w.qIdea = idea; w.q = null;
+    w.qWatch = App.watch('/api/questions' + (idea ? '?idea=' + enc(idea) : ''), QUESTIONS_EVERY_MS, function (json) {
+      if (watched === w && w.qIdea === idea) w.q = json;
+    });
+  }
+
   function keepWatches(ctx) {
     if (!watched) return;
     keepEvent(ctx);
     keepDecided();
+    keepQuestions(ctx);
     var ver = ctx.ver;
     if (!ver) return;
     if (watched.sortId !== ver.id) {
@@ -519,7 +618,8 @@
         parts: parts, parentOf: parentOf, serving: servingOf(ctx), names: partNames(graph, ver), notes: notes,
         reasons: reasons, rows: rowMap(ctx), sort: watched && watched.sort, after: after, dropped: false
       };
-      left += '<div class="pr-lists" data-go="#/product">' + listHtml(ctx, ver, o) +
+      o.openUnder = openUnderOf(questionList());
+      left += '<div class="pr-lists" data-go="#/product">' + listHtml(ctx, ver, o) + questionsHtml() +
         listHtml(ctx, ver, Object.assign({}, o, { dropped: true })) + '</div>';
       right = rightNow(ctx, ver, o.names);
     }
@@ -552,6 +652,7 @@
       listeners = null;
       if (watched) {
         if (watched.decidedWatch) { watched.decidedWatch.stop(); writeLooked(new Date().toISOString()); }
+        if (watched.qWatch) watched.qWatch.stop();
         if (watched.sortWatch) watched.sortWatch.stop();
         if (watched.loadWatch) watched.loadWatch.stop();
         if (watched.eventTimer) clearTimeout(watched.eventTimer);
