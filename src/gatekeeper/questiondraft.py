@@ -215,7 +215,7 @@ def page_draft(writes, body: dict) -> tuple[int, dict]:
     the switch is off, 422 with the plain reason for anything the checks refuse."""
     from .appwrites import WriteError, _Plain
     from .pagedata import PageDataError
-    if not switches.on("questions"):
+    if not switches.on("questions", writes.root):
         raise WriteError(409, OFF)
     person = writes._need_person()
     if not isinstance(body, dict):
@@ -293,7 +293,7 @@ def cli(sub: str, argv: list[str]) -> int:
     from .copy import Copy, CopyError
     try:
         args = _parser(sub).parse_args(argv)
-        if not switches.on("questions"):
+        if not switches.on("questions", args.dir):
             raise CliError(OFF)
         if not HELPER_NAME.fullmatch(args.person):
             raise CliError(f"bad person name {args.person!r}")

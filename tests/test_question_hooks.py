@@ -359,6 +359,7 @@ def test_the_set_aside_check_asks_nothing_of_up_with_the_switch_off(monkeypatch)
     monkeypatch.delenv("RELATE_SWITCHES_ON", raising=False)
     run = hooks.Run.__new__(hooks.Run)
     run.mode = "stop"
+    run.copy = Path("/nonexistent-copy")  # a copy with no run file
     monkeypatch.setattr(hooks.Run, "view", lambda self, *a, **k: pytest.fail("the view was read with the switch off"))
     assert run.set_aside() is None
 
@@ -379,6 +380,18 @@ def test_the_stop_mode_session_start_of_a_set_aside_helper_names_no_command(worl
     pick(world, up)
     out, _, _ = hook(world, "SessionStart", "stop", session=SESSION_B, extra={"source": "resume"}, env=SWITCH_ON)
     assert "Stop." in context(out) and "--option OPTION_ID" not in context(out)
+
+
+def test_the_stop_mode_session_start_of_a_set_aside_helper_offers_no_decide_command(world, ups):
+    """`decides()` takes the same stopped check as `tell`: a helper whose option was set aside is refused every call."""
+    env = {"RELATE_SWITCHES_ON": "questions,decided"}
+    up = scene(world, ups, "stop", env=env)
+    assert claim_option(world, O2, "Build email sign-up", SESSION_B, env=env).returncode == 0
+    out, _, _ = hook(world, "SessionStart", "stop", session=SESSION, extra={"source": "resume"}, env=env)
+    assert "This helper's own choices" in context(out)  # the picked helper is not stopped: it is offered the command
+    pick(world, up)
+    out, _, _ = hook(world, "SessionStart", "stop", session=SESSION_B, extra={"source": "resume"}, env=env)
+    assert "Stop." in context(out) and "This helper's own choices" not in context(out)
 
 
 # ---- the switch off, and a copy with no question -----------------------------------------------

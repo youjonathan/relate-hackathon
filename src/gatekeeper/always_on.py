@@ -478,7 +478,7 @@ class AlwaysOn:
         overturns = hooks.kinds_allow_overturns(kinds)  # whether a person's overturn of a helper's line can be told
         from . import questionhooks
         try:
-            may_raise = questionhooks.may_raise(kinds, book)
+            may_raise = questionhooks.may_raise(kinds, book, self.gk.copy.root)
         except Exception:   # a failing raise check tells no helper about raising (as an older `up`); the other answers stand
             may_raise = False
 

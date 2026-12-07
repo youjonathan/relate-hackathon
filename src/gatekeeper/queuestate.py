@@ -195,11 +195,11 @@ def _local_items(research: dict) -> list[dict]:
     return out
 
 
-def _question_items(questions: dict | None) -> list[dict]:
+def _question_items(questions: dict | None, copy_dir) -> list[dict]:
     """One item for each open question, only with the `questions` switch on (`questions` is `questionstate.read`'s
     answer, or None). Its id names the newest evidence note on any option, so new evidence asks again."""
     from . import switches
-    if not questions or not switches.on("questions"):
+    if not questions or not switches.on("questions", copy_dir):
         return []
     out = []
     for q in questions.get("questions") or []:
@@ -218,11 +218,11 @@ def _question_items(questions: dict | None) -> list[dict]:
     return out
 
 
-def _raised_items(questions: dict | None) -> list[dict]:
+def _raised_items(questions: dict | None, copy_dir) -> list[dict]:
     """One item for each raised clash nobody has asked a question from (`questions` is `questionstate.read`'s answer,
     its `raised` list), only with the `queue` and the `questions` switches both on. Its id names the raise."""
     from . import switches
-    if not questions or not (switches.on("questions") and switches.on("queue")):
+    if not questions or not (switches.on("questions", copy_dir) and switches.on("queue", copy_dir)):
         return []
     out = []
     for r in questions.get("raised") or []:
@@ -282,13 +282,13 @@ def _same_thing_items(entries) -> list[dict]:
 
 
 def build(research: dict, answers_of, state: dict, person: str | None = None, *, questions: dict | None = None,
-          same_kind=None) -> dict:
+          same_kind=None, copy_dir=None) -> dict:
     """`GET /api/queue`: see docs/page-data.md. `research` is `PageData.research`'s answer, `answers_of` the event
     screen's answer for an idea (or None), `state` the person's kept answers (`read_state`), `questions` the answer of
     `questionstate.read` (None with the `questions` switch off), `same_kind` the pairs `builtstate.same_kind` reads
-    (none unless the `built` switch is on)."""
+    (none unless the `built` switch is on), `copy_dir` the copy whose switches apply."""
     every = [*_judgment_items(research), *_suggestion_items(research), *_mark_items(research, answers_of), *_local_items(research),
-             *_question_items(questions), *_raised_items(questions), *_same_thing_items(same_kind)]
+             *_question_items(questions, copy_dir), *_raised_items(questions, copy_dir), *_same_thing_items(same_kind)]
     items = sorted((i for i in every if i["id"] not in state["settled"]), key=lambda i: (i["at"] or "", i["id"]))
     current = {i["id"] for i in items}
     # new since the last look: made after it, or (a "same thing" card) never asked of this person before

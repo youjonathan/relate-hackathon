@@ -58,9 +58,10 @@ OPEN_QUESTIONS = ("MATCH (q:Question) WHERE NOT EXISTS { MATCH (:Pick)-[:PICK_OF
                   "RETURN q.id AS id, q.title AS title, q.at AS at ORDER BY at, id")
 
 
-def on() -> bool:
-    """Whether the `questions` switch is on in this process."""
-    return switches.on(SWITCH)
+def on(copy_dir) -> bool:
+    """Whether the `questions` switch is on for this copy: the file's line, `RELATE_SWITCHES_ON` and the names
+    `up` wrote in the copy folder for its run (`switches.is_on`). `copy_dir` None is for a text built with no copy."""
+    return switches.on(SWITCH, copy_dir)
 
 
 def _run(conn, statement: str, params: dict | None = None) -> list[dict]:
@@ -313,12 +314,12 @@ def picked_sentence(m: dict) -> str:
     return f"Your option {hooks.quoted(m['option_title'])} was picked by {_when(m['by'], m['at'])}. {part} Carry on."
 
 
-def version_lines(entry: dict, copy_dir=None, session: str = "SESSION_ID") -> tuple[list[str], list[str]]:
+def version_lines(entry: dict, copy_dir=None, session: str = "SESSION_ID", switch_copy=None) -> tuple[list[str], list[str]]:
     """What a version adds to what a helper hears: `(lead, extra)`. `lead` is the first sentence for
     each of this helper's options the version picks or sets aside; `extra` is the asks and picks lines
     that go after what the change drops. Both are empty when the switch is off or the version has no
-    question in it. `copy_dir` None leaves out the command."""
-    if not (entry.get("asks") or entry.get("picks") or entry.get("mine")) or not on():
+    question in it. `copy_dir` None leaves out the command; `switch_copy` is the copy whose switches apply."""
+    if not (entry.get("asks") or entry.get("picks") or entry.get("mine")) or not on(switch_copy):
         return [], []
     lead = [set_aside_sentence(m) if m["state"] == "set aside" else picked_sentence(m)
             for m in entry.get("mine", []) if m["state"] != "open"]
@@ -328,12 +329,12 @@ def version_lines(entry: dict, copy_dir=None, session: str = "SESSION_ID") -> tu
     return lead, extra
 
 
-def first_sentence(conn, agent_id: str, version_ids) -> str | None:
+def first_sentence(conn, agent_id: str, version_ids, switch_copy=None) -> str | None:
     """The picked or set-aside first sentence this helper hears first for the version shown (the one
     id in `version_ids`), or None (the switch is off, nothing is asked of the graph then; or no
     question touches the helper's options for that version). The facts are worked out over every
     current version, as a hook's view is, so the helper is told the same thing the hooks tell it."""
-    if not on():
+    if not on(switch_copy):
         return None
     shown = list(version_ids)
     if not _run(conn, EXISTS):
@@ -347,18 +348,18 @@ def first_sentence(conn, agent_id: str, version_ids) -> str | None:
     return None
 
 
-def task_for_intro(work: dict, options: list | None) -> tuple[dict | None, str | None]:
+def task_for_intro(work: dict, options: list | None, switch_copy=None) -> tuple[dict | None, str | None]:
     """`(work, line)` for the session-start text of a task on an option: the line says whether the
     option is settled. With the switch off the task is left out, as a session with no task is."""
-    if not on():
+    if not on(switch_copy):
         return None, None
-    return work, task_line(work, options)
+    return work, task_line(work, options, switch_copy)
 
 
-def task_line(work: dict, options: list | None) -> str | None:
+def task_line(work: dict, options: list | None, switch_copy=None) -> str | None:
     """The session-start line for a current task on an option, or None (the switch is off, or the
     option is not in the view): the question is open, or the option was picked or set aside."""
-    if not on():
+    if not on(switch_copy):
         return None
     m = next((o for o in options or [] if o["work"] == work.get("id")), None)
     if m is None:
@@ -374,9 +375,9 @@ def task_line(work: dict, options: list | None) -> str | None:
     return f"{head}, which is not settled; its work stays on its own branch."
 
 
-def open_questions_line(open_questions: list | None, copy_dir, session: str = "SESSION_ID") -> str | None:
+def open_questions_line(open_questions: list | None, copy_dir, session: str = "SESSION_ID", switch_copy=None) -> str | None:
     """The session-start line naming every question that is not settled, or None."""
-    if not open_questions or not on():
+    if not open_questions or not on(switch_copy):
         return None
     shown = [f"{hooks.quoted(q['title'])} ({hooks.plain(q['id'], 64)}) with options {_option_names(q['options'])}"
              for q in open_questions[:QUESTIONS_SHOWN]]
@@ -387,10 +388,10 @@ def open_questions_line(open_questions: list | None, copy_dir, session: str = "S
 
 # ---- stopping a helper whose option was set aside ---------------------------------------------
 
-def set_aside(view: dict | None) -> dict | None:
+def set_aside(view: dict | None, switch_copy=None) -> dict | None:
     """The option (one of the helper's Works) that makes `stop` mode refuse every tool call: any Work
     that serves a set-aside option, whatever task came after it. None when the switch is off."""
-    if not on() or not view:
+    if not on(switch_copy) or not view:
         return None
     return next((o for o in view.get("options") or [] if o["state"] == "set aside"), None)
 
@@ -431,7 +432,7 @@ def check_option(gate, copy_dir, option_id: str, session: str) -> None:
     """Ask the running gatekeeper (`option`), else Relate's read-only server when it answers
     "unknown op", whether a task may be recorded on this option; raise `hooks.HooksError` with the
     plain reason when not, so nothing is recorded. With the switch off no task is recorded on an option."""
-    if not on():
+    if not on(copy_dir):
         raise hooks.HooksError("open questions are switched off here, so no task was recorded on an option")
     answer = gate.call({"op": "option", "id": option_id})
     if answer is not None and not answer.get("ok") and hooks.UNKNOWN_OP in str(answer.get("error")):
@@ -482,13 +483,13 @@ class RaiseError(Exception):
     """The plain reason a clash cannot be raised; nothing was recorded for it."""
 
 
-def clean_options(clash: bool, options) -> list[str]:
+def clean_options(clash: bool, options, switch_copy=None) -> list[str]:
     """The ways a raise names, cleaned; raise `RaiseError` with one plain line when the flags
     cannot be taken (before anything is recorded). No flag at all gives `[]`."""
     options = list(options or [])
     if not clash and not options:
         return []
-    if not on():
+    if not on(switch_copy):
         raise RaiseError("--clash and --option are not available here, so no line was recorded")
     if not clash:
         raise RaiseError("--option goes with --clash, so no line was recorded")
@@ -550,21 +551,21 @@ def check_raise(copy_dir, work: bool) -> None:
         raise RaiseError("a clash cannot be raised here, so no line was recorded: this copy lacks " + "; ".join(lacking))
 
 
-def may_raise(kinds, slip) -> bool:
+def may_raise(kinds, slip, switch_copy=None) -> bool:
     """Whether a helper may be told about `--clash`, from the copy's kinds and the helper's current slip, as
     `hooks.may_say_back` is: the `questions` switch is on, the kinds have `Raised` with `RAISES` to a SaidBack,
     and the slip grants `add Raised (options, at)` and `link Raised RAISES SaidBack`. `up` answers it as `raise`."""
-    if not on() or slip is None or "Raised" not in kinds.fields or ("Raised", "SaidBack") not in kinds.links.get("RAISES", ()):
+    if not on(switch_copy) or slip is None or "Raised" not in kinds.fields or ("Raised", "SaidBack") not in kinds.links.get("RAISES", ()):
         return False
     adds = any(g.verb == "add" and g.kind == "Raised" and {"options", "at"} <= set(g.fields) for g in slip.grants)
     return adds and any(g.verb == "link" and (g.from_kind, g.link, g.to_kind) == ("Raised", "RAISES", "SaidBack")
                         for g in slip.grants)
 
 
-def clash_sentence(view) -> str | None:
+def clash_sentence(view, switch_copy=None) -> str | None:
     """The one sentence a helper is told after the say-back command, or None: `view` is the read `up` answered, whose
     `raise` is true when the copy and slip take a raise (an `up` that gave no `raise` tells nothing)."""
-    return CLASH_SENTENCE if on() and isinstance(view, dict) and view.get("raise") is True else None
+    return CLASH_SENTENCE if on(switch_copy) and isinstance(view, dict) and view.get("raise") is True else None
 
 
 def session_work(folder, session: str, st=None) -> str | None:
