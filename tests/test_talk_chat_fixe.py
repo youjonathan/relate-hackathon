@@ -1,6 +1,7 @@
-"""The You news rule (docs/talk.md, "One thing at a time and the news"): the news drains OLDEST first, four lines a read,
-a read keeps what the page drew and moves `looked_at` to the newest line it showed, a summary in flight makes a read
-keep nothing, the kept list trims by time, and a kept line reads as it reads now.
+"""The You news rule (docs/talk.md, "One thing at a time and the news"): You lists the waiting news lines, oldest first, up
+to 40 at a time, then "and N more"; there is no summary and no model call; a read keeps the oldest waiting lines the page
+drew and moves `looked_at` to the newest of them; a read that keeps nothing marks nothing read; kept lines keep their own
+time and the newest 100 stay; any number of lines in one second drain; a kept line reads as it reads now.
 
 Page servers run in this process on a port the system gives (never 8770); the model is the stand-in on 127.0.0.1."""
 
@@ -8,25 +9,30 @@ from gatekeeper import talkchat, talknext, talknextwrites
 from test_talk_chat import feed, full, fullpage  # noqa: F401
 from test_talk_routes import Live, example, page, standin  # noqa: F401
 
-
-def lines_of(n, text="Thing {i} happened."):
-    return [{"id": f"event-{i:03d}", "kind": "k", "item": "i", "line": text.format(i=i), "at": f"2026-11-28T{10 + i // 60:02d}:{i % 60:02d}:00Z",
-             "check": ""} for i in range(n)]
+SHOWN = talknext.SECTION["news_lines_max"]
 
 
-def patch_news(monkeypatch, count, summary=None, text="Thing {i} happened."):
-    """`talknext.news` reads `count[0]` lines the way the real one does with a skip list: at or after `looked_at`, not skipped,
-    the oldest 40; the summary is `summary(lines)` (default none, as with no key)."""
+def lines_of(n, text="Thing {i} happened.", one_second=False):
+    return [{"id": f"event-{i:04d}", "kind": "k", "item": "i", "line": text.format(i=i),
+             "at": "2026-11-28T10:00:00Z" if one_second else f"2026-11-28T{10 + i // 3600:02d}:{i // 60 % 60:02d}:{i % 60:02d}Z", "check": ""}
+            for i in range(n)]
+
+
+def patch_news(monkeypatch, count, text="Thing {i} happened.", one_second=False):
+    """`talknext.news` reads `count[0]` lines the way the real one does with a skip list: at or after `looked_at`, not skipped, the
+    oldest 40. The summary must never be asked for: it fails the test."""
     real = talknext.news
 
     def news(data, person, looked_at, project=None, skip=None):
         real(data, person, looked_at, project, skip)
-        every = lines_of(count[0], text)
+        every = lines_of(count[0], text, one_second)
         mine = [l for l in every if l["at"] >= (looked_at or "") and l["id"] not in (skip or ())]
-        return {"lines": mine[:talknext.SECTION["news_lines_max"]], "total": len(mine),
-                "again": {l["id"]: l["line"] for l in every if l["id"] in (skip or ())}}
+        return {"lines": mine[:SHOWN], "total": len(mine), "again": {l["id"]: l["line"] for l in every if l["id"] in (skip or ())}}
     monkeypatch.setattr(talknext, "news", news)
-    monkeypatch.setattr(talknextwrites.TalkNextWrites, "summary", lambda self, lines: summary(lines) if summary else {"state": "none"})
+
+    def no_summary(self, lines):
+        raise AssertionError("You asked for a summary")
+    monkeypatch.setattr(talknextwrites.TalkNextWrites, "summary", no_summary)
 
 
 def news_of(f):
@@ -45,118 +51,100 @@ def dock_read(p, f=None):
     return got
 
 
-def drain(p, rounds=80, on_round=None):
-    """Read while unread, as the dock does; returns every feed seen. No line shown once may go and come back."""
-    ever, feeds = set(), []
-    for i in range(rounds):
+def drain(p, n, standin=None, limit=400):
+    """Read while unread, as the dock does. Every line shows once (none goes and comes back) and the loop ends at unread 0."""
+    ever, reads = set(), 0
+    for _ in range(limit):
         f = feed(p)
         now = set(things(f))
-        assert not (ever - now) & now, "a line came back"
-        gone_before = ever - now
-        assert not (gone_before & now)
+        assert not ((ever - now) & now)
         ever |= now
-        feeds.append(f)
         if f["you"]["unread"] == 0:
-            break
+            return ever, reads, f
         dock_read(p, f)
-        if on_round:
-            on_round(i)
-    return ever, feeds
+        reads += 1
+    raise AssertionError("the dock never stopped reading")
 
 
-def test_with_no_key_105_and_150_lines_drain_oldest_first_each_shown_once_to_unread_zero(fullpage, monkeypatch):
-    for n in (105, 150):
+def test_105_150_and_1000_lines_drain_to_unread_zero_with_no_call_to_the_model(fullpage, standin, monkeypatch):
+    for n in (105, 150, 1000):
         count = [n]
         patch_news(monkeypatch, count)
         talkchat.write_state(fullpage.copy, "maya", talkchat.empty_state())
         talknext.write_state(fullpage.copy, "maya", talknext.empty_state())
+        calls = standin.calls
         f = feed(fullpage)
-        assert things(f) == [f"Thing {i} happened." for i in range(4)]                         # the oldest four first
-        assert [m["text"] for m in news_of(f)][-1] == f"and {n - 4} more"                         # "and N more" follows the lines it comes after
-        seen, feeds = set(), []
-        looked = ""
-        for i in range(n):                                                                       # the pile drains four a read
-            f = feed(fullpage)
-            seen |= set(things(f))
-            if f["you"]["unread"] == 0:
-                break
-            dock_read(fullpage, f)
-            now = talknext.read_state(fullpage.copy, "maya")["looked_at"]
-            assert now >= looked
-            looked = now
-        assert f["you"]["unread"] == 0 and seen == {f"Thing {i} happened." for i in range(n)}   # every line was shown, and the dock stops
-        assert i == (n + 3) // 4 or i == n // 4
-        last = things(f)
-        assert last == [f"Thing {i} happened." for i in range(n - 100, n)]                         # the newest 100 are kept
+        assert things(f) == [f"Thing {i} happened." for i in range(SHOWN)] and news_of(f)[-1]["text"] == f"and {n - SHOWN} more"
+        assert f["you"]["unread"] == SHOWN                                                     # "and N more" is not counted
+        ever, reads, last = drain(fullpage, n)
+        assert ever == {f"Thing {i} happened." for i in range(n)} and reads == -(-n // SHOWN)  # every line shown, SHOWN a read
+        assert last["you"]["unread"] == 0 and things(last) == [f"Thing {i} happened." for i in range(n - 100, n)]   # the newest 100 stay
+        assert standin.calls == calls                                                           # You never calls the model
 
 
-def test_two_new_lines_a_round_never_make_a_read_line_vanish_and_the_pile_stays_drained(fullpage, monkeypatch):
+def test_150_lines_in_one_second_drain(fullpage, standin, monkeypatch):
+    patch_news(monkeypatch, [150], one_second=True)
+    ever, reads, last = drain(fullpage, 150)
+    assert ever == {f"Thing {i} happened." for i in range(150)} and last["you"]["unread"] == 0 and reads == 4
+
+
+def test_two_new_lines_a_round_never_make_a_read_line_vanish(fullpage, monkeypatch):
     count = [30]
     patch_news(monkeypatch, count)
     ever = set()
-    for r in range(12):
+    for _ in range(12):
         f = feed(fullpage)
         now = set(things(f))
-        assert not ((ever - now) & now)
-        assert ever <= now or r > 0 and ever - now == set(), (r, sorted(ever - now))
+        assert ever <= now
         ever |= now
         dock_read(fullpage, f)
         count[0] += 2
-    drain(fullpage)
-    f = feed(fullpage)
-    assert f["you"]["unread"] == 0 and set(things(f)) == {f"Thing {i} happened." for i in range(count[0])}
+    ever, _, last = drain(fullpage, count[0])
+    assert set(things(last)) == {f"Thing {i} happened." for i in range(count[0])}
 
 
-def test_a_summary_in_flight_makes_a_read_keep_nothing_and_the_ready_summary_moves_looked_at_past_what_it_covers(fullpage, monkeypatch):
-    state = {"now": {"state": "working"}}
-    patch_news(monkeypatch, [45], summary=lambda lines: state["now"])
-    f = feed(fullpage)
-    assert things(f) == [f"Thing {i} happened." for i in range(4)] and news_of(f)[-1]["text"] == "and 41 more"
-    dock_read(fullpage, f)
-    assert talkchat.read_state(fullpage.copy, "maya")["news"] == [] and talknext.read_state(fullpage.copy, "maya")["looked_at"] == ""
-    assert things(feed(fullpage)) == [f"Thing {i} happened." for i in range(4)]                   # nothing was passed over, nothing is lost
-    state["now"] = {"state": "ready", "sentences": [{"text": "Forty things happened.", "rests": [], "lines": []}], "reason": ""}
-    f = feed(fullpage)
-    assert [m["text"] for m in news_of(f)] == ["Forty things happened."] and f["you"]["unread"] >= 1
-    dock_read(fullpage, f)
-    assert talknext.read_state(fullpage.copy, "maya")["looked_at"] == "2026-11-28T10:39:00Z"      # the last line the summary covers
-    state["now"] = {"state": "none"}
-    after = feed(fullpage)
-    assert "Forty things happened." in [m["text"] for m in news_of(after)] and things(after)[:1] == ["Thing 40 happened."]
+def test_the_summary_going_working_then_failed_changes_nothing_because_you_makes_none(fullpage, standin, monkeypatch):
+    patch_news(monkeypatch, [105])                                                               # (a summary asked for here fails the test)
+    ever, reads, last = drain(fullpage, 105)
+    assert len(ever) == 105 and last["you"]["unread"] == 0 and standin.calls == 0
 
 
-def test_a_failed_summary_follows_the_same_rule_as_no_key(fullpage, monkeypatch):
-    patch_news(monkeypatch, [9], summary=lambda lines: {"state": "failed", "reason": "no"})
+def test_a_read_that_keeps_nothing_marks_nothing_read(fullpage, monkeypatch):
+    patch_news(monkeypatch, [10])
     f = feed(fullpage)
-    assert things(f) == [f"Thing {i} happened." for i in range(4)]
-    dock_read(fullpage, f)
-    assert talknext.read_state(fullpage.copy, "maya")["looked_at"] == "2026-11-28T10:03:00Z"
-    assert things(feed(fullpage))[:8] == [f"Thing {i} happened." for i in range(8)][:8] and f["you"]["unread"] >= 1
+    before = f["you"]["unread"]
+    status, got = fullpage.post("/api/talk/chat/read", {"conversation": "you", "news": ["news:event-0005"]})   # it drew none of the waiting lines
+    assert status == 200 and talkchat.read_state(fullpage.copy, "maya")["news"] == [] and got["you"]["unread"] == before
+    assert talknext.read_state(fullpage.copy, "maya")["looked_at"] == ""
+    fullpage.post("/api/talk/chat/read", {"conversation": "you", "news": ["news:event-0000", "news:event-0001", "news:event-0003"]})   # a gap: the run stops
+    assert [k["id"] for k in talkchat.read_state(fullpage.copy, "maya")["news"]] == ["news:event-0000", "news:event-0001"]
+    assert talknext.read_state(fullpage.copy, "maya")["looked_at"] == "2026-11-28T10:00:01Z"
 
 
 def test_a_line_that_arrives_between_the_refresh_and_the_read_is_not_kept_or_counted_read(fullpage, monkeypatch):
     count = [3]
     patch_news(monkeypatch, count)
     f = feed(fullpage)
-    assert things(f) == [f"Thing {i} happened." for i in range(3)]
     count[0] = 4                                                                                 # it arrives now; the page drew three
     dock_read(fullpage, f)
-    kept = [k["id"] for k in talkchat.read_state(fullpage.copy, "maya")["news"]]
-    assert kept == ["news:event-000", "news:event-001", "news:event-002"]
-    assert talknext.read_state(fullpage.copy, "maya")["looked_at"] == "2026-11-28T10:02:00Z"
+    assert [k["id"] for k in talkchat.read_state(fullpage.copy, "maya")["news"]] == ["news:event-0000", "news:event-0001", "news:event-0002"]
     after = feed(fullpage)
     assert things(after)[-1] == "Thing 3 happened." and after["you"]["unread"] == 1
 
 
-def test_the_kept_list_is_trimmed_by_time_keeping_the_newest_100():
-    old = [{"id": f"news:e{i:03d}", "at": f"2026-11-28T{10 + i // 60:02d}:{i % 60:02d}:00Z", "text": f"T{i}", "note": "", "buttons": []} for i in range(100, 200)]
-    state = {**talkchat.empty_state(), "news": old}
-    older = [{"id": "news:early", "at": "2026-11-28T09:00:00Z", "text": "Early", "note": "", "buttons": []}]
-    got = talkchat.kept_news([{**older[0], "buttons": []}], state, "2026-11-28T20:00:00Z")
-    assert len(got) == 100 and "news:early" not in [k["id"] for k in got] and got[-1]["id"] == "news:e199"
-    newer = {"id": "news:late", "at": "2026-11-28T23:00:00Z", "text": "Late", "note": "", "buttons": []}
-    got = talkchat.kept_news([newer], state, "2026-11-28T23:30:00Z")
-    assert len(got) == 100 and got[-1]["id"] == "news:late" and "news:e100" not in [k["id"] for k in got]
+def test_the_trim_never_drops_what_the_same_read_just_kept():
+    state = talkchat.empty_state()
+    state["news"] = [{"id": f"news:e{i:03d}", "at": f"2026-11-28T{10 + i // 60:02d}:{i % 60:02d}:00Z", "text": f"T{i}", "note": "", "buttons": []}
+                     for i in range(100)]
+    just = [{"id": f"news:n{i}", "at": "2026-11-28T09:00:00Z", "text": f"N{i}", "note": "", "buttons": []} for i in range(3)]   # older than all
+    talkchat.keep_news(state, just, "", "2026-11-28T09:00:00Z")
+    assert len(state["news"]) == 100                                                             # by time, the oldest go: here the just-kept are the oldest
+    same = {**talkchat.empty_state(), "news": [{"id": f"news:s{i}", "at": "2026-11-28T10:00:00Z", "text": "x", "note": "", "buttons": []} for i in range(100)]}
+    new = [{"id": f"news:t{i}", "at": "2026-11-28T10:00:00Z", "text": "y", "note": "", "buttons": []} for i in range(40)]
+    talkchat.keep_news(same, new, "2026-11-28T10:00:00Z", "2026-11-28T10:00:00Z")
+    kept = [k["id"] for k in same["news"]]
+    assert len(kept) == 100 and all(f"news:t{i}" in kept for i in range(40))                    # at one time the oldest-kept go, not these
+    assert len(same["tied"]["ids"]) == 40 and same["tied"]["at"] == "2026-11-28T10:00:00Z"
 
 
 def test_a_kept_message_line_turns_from_has_not_heard_to_heard_at(fullpage, monkeypatch):
@@ -166,6 +154,6 @@ def test_a_kept_message_line_turns_from_has_not_heard_to_heard_at(fullpage, monk
     f = feed(fullpage)
     assert "It has not heard it yet." in news_of(f)[0]["text"]
     dock_read(fullpage, f)
-    patch_news(monkeypatch, [1], text=heard)   # the same event, read again: skipped as news, but its line now reads as it reads now
+    patch_news(monkeypatch, [1], text=heard)                                                     # the same event, read again
     after = news_of(feed(fullpage))
-    assert [m["id"] for m in after] == ["news:event-000"] and "It heard it at " in after[0]["text"] and "has not heard" not in after[0]["text"]
+    assert [m["id"] for m in after] == ["news:event-0000"] and "It heard it at " in after[0]["text"] and "has not heard" not in after[0]["text"]

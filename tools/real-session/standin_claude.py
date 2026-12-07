@@ -4,7 +4,7 @@
 It takes the flags the real-session protocol gives `claude -p` (ignoring the ones it does not need),
 reads its prompt, and behaves as a small, honest helper: it runs the prompt's claim command for real,
 writes the part's two files in a few steps (Write, then Edit), runs the tests, and says "done". It runs
-the hooks the worktree has installed (`.claude/settings.local.json`) the way Claude Code does, and
+the hooks the worktree has installed (`.claude/settings.local.json` and `.claude/settings.json`) the way Claude Code does, and
 prints stream-json lines in the real shape (`--output-format stream-json --verbose
 --include-hook-events`). When a hook adds words that say its part is dropped, it stops writing that
 part's files and, if the words name the say-back command, records one line with it. Standard library only.
@@ -58,12 +58,20 @@ class Session:
 
     # -- the hooks the worktree has installed
     def read_settings(self) -> dict:
-        try:
-            with open(os.path.join(self.cwd, ".claude", "settings.local.json"), encoding="utf-8") as f:
-                data = json.load(f)
-            return data.get("hooks", {}) if isinstance(data, dict) else {}
-        except (OSError, ValueError):
-            return {}
+        """The hooks of `.claude/settings.local.json` and of the project's `.claude/settings.json` (what Claude Code reads with
+        `--setting-sources local,project`), the groups of each event one after the other."""
+        merged = {}
+        for name in ("settings.local.json", "settings.json"):
+            try:
+                with open(os.path.join(self.cwd, ".claude", name), encoding="utf-8") as f:
+                    data = json.load(f)
+            except (OSError, ValueError):
+                continue
+            hooks = data.get("hooks", {}) if isinstance(data, dict) else {}
+            for event, groups in (hooks.items() if isinstance(hooks, dict) else []):
+                if isinstance(groups, list):
+                    merged.setdefault(event, []).extend(groups)
+        return merged
 
     def handlers(self, event: str, tool: str | None) -> list:
         out = []
@@ -79,7 +87,12 @@ class Session:
                 except re.error:
                     continue
             out += [h for h in group.get("hooks", []) if isinstance(h, dict) and h.get("type") == "command"]
-        return out
+        seen, once = set(), []
+        for h in out:   # the same command in both files runs once per moment
+            if h.get("command") not in seen:
+                seen.add(h.get("command"))
+                once.append(h)
+        return once
 
     def fire(self, event: str, tool: str | None = None, extra: dict | None = None):
         """Run every configured command for the event. Returns (texts the hooks added, block reason or None)."""
