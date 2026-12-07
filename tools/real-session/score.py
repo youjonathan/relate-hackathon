@@ -357,10 +357,49 @@ def score_m2(run, c1):
     return out
 
 
+def bridge_rtt(run):
+    """The bridge's ssh round trip from RUN_DIR/bridge.log: the `rtt_s` of its `clock` events up to scored_end_at (the log's own times are
+    UTC, so no clock offset applies). {"median_s", "min_s", "max_s", "n"}; {"local": True} for local folders (rtt 0.0, no network);
+    {"missing": why} when the log is missing, unreadable or holds no reading. Never a made-up number."""
+    path = run.folder / "bridge.log"
+    if not path.exists():
+        return {"missing": "bridge.log not found"}
+    try:
+        lines = path.read_text().splitlines()
+    except (OSError, UnicodeError) as e:
+        return {"missing": f"bridge.log cannot be read ({e})"}
+    vals, local, bad = [], False, 0
+    for line in lines:
+        if not line.strip():
+            continue
+        try:
+            e = json.loads(line)
+        except ValueError:
+            bad += 1
+            continue
+        if not isinstance(e, dict) or e.get("event") != "clock":
+            continue
+        if run.cut is not None and ts(e.get("t")) is not None and ts(e.get("t")) > run.cut:
+            continue
+        if "local folders" in str(e.get("note") or ""):
+            local = True
+            continue
+        if isinstance(e.get("rtt_s"), (int, float)) and not isinstance(e.get("rtt_s"), bool):
+            vals.append(float(e["rtt_s"]))
+        else:
+            bad += 1
+    if vals:
+        return {"median_s": rd(statistics.median(vals)), "min_s": rd(min(vals)), "max_s": rd(max(vals)), "n": len(vals)}
+    if local:
+        return {"local": True}
+    return {"missing": "bridge.log holds no readable clock reading" + (f" ({bad} unreadable line(s))" if bad else "")}
+
+
 def score_m3(run):
+    rtt = bridge_rtt(run)
     if run.mode != "tell":
-        return {"applicable": False, "why": "record mode tells no helper and records no hearing"}
-    out = {"applicable": True, "rows": [], "offset": {"seconds": rd(run.offset), "plus_minus": rd(run.offset_spread),
+        return {"applicable": False, "why": "record mode tells no helper and records no hearing", "bridge_rtt": rtt}
+    out = {"applicable": True, "bridge_rtt": rtt, "rows": [], "offset": {"seconds": rd(run.offset), "plus_minus": rd(run.offset_spread),
                                                        "readings": len(run.readings)}}
     arrivals = run.run.get("arrivals") or []
     late = run.run.get("late_helper")
@@ -510,6 +549,14 @@ def fmt(v, unit=""):
     return f"{v}{unit}"
 
 
+def fmt_rtt(r):
+    if not r or r.get("missing"):
+        return f"bridge ssh round trip: missing ({(r or {}).get('missing', 'not read')})"
+    if r.get("local"):
+        return "bridge ssh round trip: local folders: no network"
+    return f"bridge ssh round trip: median {r['median_s']} s (min {r['min_s']}, max {r['max_s']}, {r['n']} readings)"
+
+
 def render_run(s):
     if not s["ok"]:
         return f"Cannot score: missing {'; '.join(s['missing'])}\n"
@@ -551,6 +598,7 @@ def render_run(s):
     m3 = s["m3"]
     L.append("")
     L.append("M3  travel (arrival minus signing, clock offset corrected) and next step (heard minus arrival)")
+    L.append("  " + fmt_rtt(s["m3"].get("bridge_rtt")))
     if not m3["applicable"]:
         L.append(f"  not applicable ({m3['why']})")
     else:
@@ -621,6 +669,7 @@ def render_compare(a, b):
     rows.append(("M2 files after change 1, all", pick(a, "m2", "total"), pick(b, "m2", "total")))
     rows.append(("M3 next step, median without the late hearing (tell only)",
                  pick(a, "m3", "next_step_summary_without_late", "median"), pick(b, "m3", "next_step_summary_without_late", "median")))
+    rows.append(("M3 bridge ssh round trip, median seconds", pick(a, "m3", "bridge_rtt", "median_s"), pick(b, "m3", "bridge_rtt", "median_s")))
     rows.append(("M4 say-back lines", pick(a, "m4", "count"), pick(b, "m4", "count")))
     for h in HELPERS:
         rows.append((f"Run seconds, {h}", pick(a, "helpers", h, "run_seconds"), pick(b, "helpers", h, "run_seconds")))

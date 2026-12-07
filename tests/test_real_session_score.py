@@ -438,3 +438,50 @@ def test_without_scored_end_at_the_late_records_would_count_which_shows_the_cut_
     assert uncut["m4"]["count"] == 3 and uncut["m2"]["total"] != plain["m2"]["total"]
     assert {k: v for k, v in uncut.items() if k not in ("m2", "m3", "m4", "m1", "timeline", "helpers")} == {
         k: v for k, v in plain.items() if k not in ("m2", "m3", "m4", "m1", "timeline", "helpers")} | {"notes": uncut["notes"]}
+
+
+# ---- the bridge's ssh round trip ----------------------------------------------------------------------------------
+
+def bridge_log(root, readings, local=False, late=()):
+    lines = [{"t": at(10 + 20 * i), "event": "clock", "offset_s": 3.0, "rtt_s": r} for i, r in enumerate(readings)]
+    if local:
+        lines = [{"t": at(10), "event": "clock", "offset_s": 0.0, "rtt_s": 0.0, "note": "local folders: same clock, offset 0"}]
+    lines.insert(1, {"t": at(11), "event": "sync", "files": 3})
+    lines += [{"t": at(END + 5), "event": "clock", "offset_s": 3.0, "rtt_s": r} for r in late]
+    write(root / "bridge.log", "".join(json.dumps(x) + "\n" for x in lines))
+
+
+def test_a_modal_like_bridge_log_gives_the_round_trip_in_m3_and_the_text(tmp_path):
+    root = with_end(make_run(tmp_path / "r", "tell"))
+    bridge_log(root, [2.4, 2.6, 2.5, 2.5], late=(9.0,))     # a reading after scored_end_at is left out
+    s = load(root)
+    assert s["m3"]["bridge_rtt"] == {"median_s": 2.5, "min_s": 2.4, "max_s": 2.6, "n": 4}
+    assert "bridge ssh round trip: median 2.5 s (min 2.4, max 2.6, 4 readings)" in score.render_run(s)
+
+
+def test_a_local_bridge_log_says_no_network(tmp_path):
+    root = make_run(tmp_path / "r", "tell")
+    bridge_log(root, [], local=True)
+    s = load(root)
+    assert s["m3"]["bridge_rtt"] == {"local": True}
+    assert "bridge ssh round trip: local folders: no network" in score.render_run(s)
+
+
+@pytest.mark.parametrize("how", ["absent", "garbage", "no_clock"])
+def test_a_missing_or_unreadable_bridge_log_is_missing_never_a_number(tmp_path, how):
+    root = make_run(tmp_path / "r", "record")
+    if how == "garbage":
+        write(root / "bridge.log", "not json\n")
+    elif how == "no_clock":
+        write(root / "bridge.log", json.dumps({"event": "sync"}) + "\n")
+    s = load(root)
+    assert set(s["m3"]["bridge_rtt"]) == {"missing"}
+    assert "bridge ssh round trip: missing (" in score.render_run(s)
+
+
+def test_the_two_run_comparison_has_a_round_trip_row(tmp_path):
+    a, b = make_run(tmp_path / "a", "record"), make_run(tmp_path / "b", "tell")
+    bridge_log(a, [1.2, 1.4]), bridge_log(b, [2.4, 2.6])
+    text = score.render_compare(load(a), load(b))
+    row = next(l for l in text.splitlines() if l.startswith("M3 bridge ssh round trip"))
+    assert row.split()[-3:] == ["1.3", "2.5", "1.2"]
