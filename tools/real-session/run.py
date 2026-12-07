@@ -78,16 +78,16 @@ V1_PRODUCT = ("Pantry Weekend is a command-line tool, in four independent parts,
               "reminder, and a short report at the end.")
 PARTS = {
     "A": ("Shift roster", "Reads shift lines of the form name,day,start,end and prints one line per volunteer, sorted "
-          "by name, such as Ana: Sat 09:00-12:00.", ["pantry/roster.py", "tests/test_roster.py"]),
+          "by name, such as Ana: Sat 09:00-12:00.", ["pantry/roster*", "tests/test_roster*"]),
     "B": ("Stock count", "Keeps a count of items in a dict: add and remove change it (remove never goes below zero "
           "and raises ValueError for an item not in stock), and low_items returns the items whose count is at or "
-          "below a limit, sorted by name.", ["pantry/stock.py", "tests/test_stock.py"]),
+          "below a limit, sorted by name.", ["pantry/stock*", "tests/test_stock*"]),
     "C": ("Reminders", "Builds one text-message reminder for each shift, such as Hi Ana, your pantry shift is Sat at "
           "09:00. Reply STOP to skip reminders., none longer than 160 characters.",
           ["pantry/reminders*", "tests/test_reminders*"]),
     "D": ("Weekly report", "Reads log lines of the form day,kind,amount and returns the total amount for each kind and "
           "the busiest day (the day with the largest sum of amounts; on a tie, the day name that comes first "
-          "alphabetically), with a short text report.", ["pantry/report.py", "tests/test_report.py"]),
+          "alphabetically), with a short text report.", ["pantry/report*", "tests/test_report*"]),
 }
 C1_SENTENCE = ("Pantry Weekend helps a small food pantry run one weekend from a command line; the coordinator phones "
                "volunteers, so the tool sends no texts.")
@@ -1204,7 +1204,7 @@ class Runner:
         argv = [str(m.python), str(m.tools / "helper.py"), "--name", helper, "--n", str(n), "--worktree",
                 str(m.worktree(helper)), "--prompt-file", str(m.tools / "prompts" / prompt), "--claim", claim,
                 "--session", self.helper_sessions[helper], "--model", self.args.model, "--out", str(m.side),
-                "--claude", self.claude_for(m), "--max-turns", "40"]
+                "--claude", self.claude_for(m), "--max-turns", "400"]
         if self.token_mode == "keychain":
             argv.append("--scrub-auth")
         if resume:
@@ -1319,6 +1319,7 @@ class Runner:
         if self.args.signer == "person":
             print_card("change2", "CHANGE 2 (product statement): New change now starts from change 1's version; fill these in now, do NOT press Review and sign until the runner says SIGN NOW",
                        "After you sign change 1 the app goes to the Graph screen: open New change yourself (the pencil or the New change button), which starts from the new current version. Type these words now and leave the screen open: a draft is kept only on that open screen (the server saves one only when you press Review and sign). The runner says SIGN NOW 240 s after change 1.")
+        self.check_h2_warmup(c1)
         self.sched = {"h2_at": c1 + H2_PROMPT * s, "cap_at": c1 + CAP * s}
         c2_at, cap_at = c1 + CHANGE2 * s, c1 + CAP * s
         c2_done = False
@@ -1327,6 +1328,8 @@ class Runner:
             if not c2_done and time.time() >= c2_at:
                 self.sign("change2", "SIGN change 2 (the product statement)")
                 c2_done = True
+                say("")
+                say(self.helpers_stop_line(cap_at))
             if c2_done and (self.h2_started or self.capped) and not self.running():
                 break
             if self.capped and c2_done and time.time() > cap_at + 120:
@@ -1336,6 +1339,32 @@ class Runner:
         if not self.h2_started:
             self.note("H2's second prompt was never given (its warm-up ran past the cap)")
         self.clock_reading()
+
+    def helpers_stop_line(self, cap_at):
+        """What a person is told once change 2 is signed: nothing more to do (the cap is the latest the helpers stop), or, with
+        extras, that the extra's steps come after that."""
+        at = datetime.fromtimestamp(cap_at).strftime("%H:%M")
+        if self.extras:
+            return f"The helpers are still working and stop by about {at}; the extras' steps come after that, so stay near."
+        return f"Nothing more for you to do: the helpers are still working and stop by about {at}."
+
+    def check_h2_warmup(self, c1):
+        """H2's warm-up must be over before change 1: a note when its last tool call came after change 1 was signed (or it is
+        still running), since H2 may then have heard change 1 early."""
+        late = self.helper_ended("H2", 1) is None
+        if not late:
+            m = self.mac
+            path = m.side / "transcripts" / "H2-1.jsonl"
+            if m.exists(path):
+                out = self.evidence(m, "events", path, "--clock", "mac", "--worktree", m.worktree("H2"), check=False, timeout=120)
+                for line in out.stdout.splitlines():
+                    try:
+                        ev = json.loads(line)
+                        late = late or parse_iso(ev["t"]) > c1
+                    except (ValueError, KeyError):
+                        continue
+        if late:
+            self.note("H2's warm-up made a tool call after change 1 was signed (or was still running), so H2 may have heard change 1 early")
 
     def tick(self):
         """What falls due after change 1, whatever the runner is waiting for (also while a person signs): H2's second
