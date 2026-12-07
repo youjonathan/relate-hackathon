@@ -764,22 +764,37 @@ _MESSAGES_TO = ("MATCH (m:Message)-[:SENT_TO]->(a:Agent {id: $a}) "
                 "ORDER BY m.at, m.id")
 
 
+# every message sent to one Agent in one talk turn, to tell which of two answers counts
+_COUNTED_ANSWER = ("MATCH (m:Message)-[:ASKED_IN]->(t:TalkTurn {id: $t}) MATCH (m)-[:SENT_TO]->(a:Agent {id: $a}) "
+                   "RETURN m.id AS id, m.at AS at")
+
+
 def messages_to(conn, agent_id: str) -> list[dict]:
     """The messages sent to this Agent that it has not heard, oldest first and at most `MESSAGES_VIEW`, each
     `{"id", "at", "by", "words", "turn", "asked"}`. `asked` is the words of the turn the message answers only when
     that is a `helper` turn this same Agent asked the team ("" for every other message, a message sent from a
-    person's own talk turn among them). A copy whose kinds lack Message gives []."""
+    person's own talk turn among them). Of two answers to one question only the counted one (the earlier, a tie to
+    the lower id) is given. A copy whose kinds lack Message gives []."""
     from . import sorting
     try:
         rows = sorting.run(conn, _MESSAGES_TO, {"a": agent_id})
     except Exception:   # a copy that cannot answer tells the helper nothing, and the rest of its view stands
         return []
-    out, seen = [], set()
+    out, seen, counted = [], set(), {}
     for r in rows:   # the query leaves out heard messages and cuts to MESSAGES_VIEW; a message with two turns has two rows
         if r["id"] in seen:
             continue
         seen.add(r["id"])
         mine = r.get("mine") is not None and r.get("kind") == "helper"
+        if mine:   # two answers to one question: the helper is shown the counted one (the earlier, a tie to the lower id)
+            if r["turn"] not in counted:
+                try:
+                    found = sorting.run(conn, _COUNTED_ANSWER, {"a": agent_id, "t": r["turn"]})
+                    counted[r["turn"]] = min((str(x.get("at") or ""), str(x["id"])) for x in found)[1]
+                except Exception:
+                    counted[r["turn"]] = str(r["id"])
+            if counted[r["turn"]] != str(r["id"]):
+                continue
         out.append({"id": str(r["id"]), "at": str(r.get("at") or ""), "by": str(r.get("by") or ""),
                     "words": str(r.get("words") or ""), "turn": str(r.get("turn") or ""),
                     "asked": str(r.get("asked") or "") if mine else ""})
@@ -1419,6 +1434,15 @@ class Run:
             return False
         return not self.stop_mode_stopped()
 
+    def may_ask_team(self) -> bool:
+        """Whether the statement of the ask-team command is true here: the copy's kinds and this laptop's helper
+        slip take `ASKED_TEAM` (no statement when that cannot be read: better none than an untrue one)."""
+        try:
+            from . import talkrecords
+            return talkrecords.may_ask_team(self.copy)[0]
+        except Exception:
+            return False
+
     def may_note(self, view: dict) -> bool:
         """Whether the statement of the note command is true here: the running gatekeeper's answer
         when it sends one, else the copy's kinds file (no statement when that cannot be read). An
@@ -1508,7 +1532,7 @@ class Run:
             asked = questionhooks.open_questions_line(view["open_questions"], None if stop_mode_stopped else self.copy,
                                                       self.session, self.copy)
             parts[0] += f"\n{asked}" if asked else ""
-        if parts and not self.inner and not stop_mode_stopped and talk_on(self.copy):  # one sentence on asking the team (the `talk` switch)
+        if parts and not self.inner and not stop_mode_stopped and talk_on(self.copy) and self.may_ask_team():  # one sentence on asking the team (the `talk` switch, and a copy and slip that take it)
             parts[0] += "\n" + ask_team_statement(self.copy, self.session)
         used = len(parts[0]) if parts else 0
         told, told_o = [], []
@@ -1977,7 +2001,7 @@ def parse_helper_command(cmd: str):
 
 
 def helper_command(run: Run) -> bool:
-    """Whether this call is exactly one `claim`, `say-back`, `decide`, `note` or `note-link` command of a
+    """Whether this call is exactly one `claim`, `say-back`, `decide`, `note`, `note-link` or `ask-team` command of a
     Codex helper (not an inner helper): Codex's sandbox keeps the helper's own shell from the state folder and the socket, so the
     hook, which runs outside it, does the work."""
     if not run.codex or run.inner or run.data.get("tool_name") != "Bash":
@@ -2017,7 +2041,7 @@ def perform_note(run: Run, sub: str, ns) -> list[str]:
 
 
 def perform_helper_command(run: Run) -> dict | None:
-    """Do the helper's `claim`, `say-back`, `decide`, `note` or `note-link` here, and answer allow with the command rewritten to
+    """Do the helper's `claim`, `say-back`, `decide`, `note`, `note-link` or `ask-team` here, and answer allow with the command rewritten to
     print what really happened (`updatedInput`; Codex 0.172.0 runs the rewritten command)."""
     parsed = parse_helper_command(str(run.data["tool_input"]["command"]))
     if parsed is None:

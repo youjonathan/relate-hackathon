@@ -102,7 +102,7 @@ def candidates(conn, copy_name: str, kinds, only: str | None = None) -> list[dic
             and (r["reach"] or "").startswith(PREFIX) and THREAD.match(r["reach"][len(PREFIX):])]
     out = []
     for r in rows:
-        view = hooks.view_on(conn, r["agent"], None, False, with_live=False, kinds=kinds)
+        view = hooks.view_on(conn, r["agent"], None, False, with_live=False, kinds=kinds, messages=False)
         versions = [v["id"] for v in view["versions"].values() if not v["heard"] and v["answer"] is not None]
         overturns = [o["id"] for o in view.get("overturns") or []] if view.get("overturns") else []
         if versions or overturns:

@@ -612,16 +612,18 @@ class TalkWrites:
             if ask["answer"] is not None or turn_id in self._sending:
                 raise WriteError(409, HELPER_ANSWERED)
             self._sending.add(turn_id)
+        given = None
         try:
             try:
                 mid = talkrecords.record_message(self.root, ask["agent"], words, self.person, turn_id)
             except talkrecords.TalkRecordError as e:
                 reason = str(e)
                 raise WriteError(409 if "is not an AI helper in the plan" in reason else 503, reason) from None
-            with self._lock:
-                self._given[turn_id] = {"id": mid, "at": _now(), "by": self.person, "words": words, "agent": ask["agent"],
-                                        "agent_name": ask["agent_name"], "turn": turn_id, "heard_at": None, "said_back": None}
+            given = {"id": mid, "at": _now(), "by": self.person, "words": words, "agent": ask["agent"],
+                     "agent_name": ask["agent_name"], "turn": turn_id, "heard_at": None, "said_back": None}
             return 200, {"ok": True, "message": mid}
         finally:
-            with self._lock:
+            with self._lock:   # one section: the answer just recorded stands in, and the turn is free again
+                if given is not None:
+                    self._given[turn_id] = given
                 self._sending.discard(turn_id)
