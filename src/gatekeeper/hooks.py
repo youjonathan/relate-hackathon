@@ -31,7 +31,7 @@ import tomllib
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import actions, client, decided, saidback, switches
+from . import actions, client, saidback, switches
 from .launcher import KIT_NAME, LAUNCHER, LAUNCHER_PATH
 from .client import GatekeeperDown, NoAnswer
 
@@ -55,7 +55,23 @@ CODEX_EXCLUDES = ("/.codex/hooks.json", "/.codex/relate-hooks/")
 CODEX_EVENTS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", "SessionEnd")
 BASE_EVENTS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse")  # the moments installed with every switch off (with `SessionEnd`, and Codex's `Stop`)
 PATCH_TOOLS = ("apply_patch", "Edit", "Write")  # the names Codex's file edits may arrive under
-PATCH_PATH = re.compile(r"^[ \t]*\*\*\* (?:Add File|Update File|Delete File|Move to):[ \t]*(.+?)[ \t]*$", re.M)
+
+
+class lazy_re:
+    """A regular expression compiled on first use, not at import: a session start never uses the command shapes."""
+
+    def __init__(self, pattern: str, flags: int = 0):
+        self._args = (pattern, flags)
+        self._rx = None
+
+    def __getattr__(self, name):
+        if name.startswith("__") or name == "_rx" or name == "_args":
+            raise AttributeError(name)
+        if self._rx is None:
+            self._rx = re.compile(*self._args)
+        return getattr(self._rx, name)
+
+PATCH_PATH = lazy_re(r"^[ \t]*\*\*\* (?:Add File|Update File|Delete File|Move to):[ \t]*(.+?)[ \t]*$", re.M)
 SHARED_SETTINGS = Path(".claude") / "settings.json"  # the shared files `install --shared` merges into
 SHARED_MARK = str(LAUNCHER_PATH)  # what marks a shared hook command as this program's own
 SHARED_CLAUDE_COMMAND = f'"$CLAUDE_PROJECT_DIR"/{LAUNCHER_PATH} claude-code'
@@ -435,8 +451,8 @@ def _kinds(copy_dir):
 
 
 def named_id(copy_dir, kind: str, value: str) -> str:
-    field = _kinds(copy_dir).named_by[kind]
-    return actions.named_item_id(kind, {field: value}, _kinds(copy_dir))
+    kinds = _kinds(copy_dir)
+    return actions.named_item_id(kind, {kinds.named_by[kind]: value}, kinds)
 
 
 def hook_command(copy_dir, mode: str, person: str, program: str = TOOL) -> str:
@@ -1213,7 +1229,9 @@ class Run:
     def view_by_server(self, ag: dict, all_versions: bool) -> dict | None:
         """A running `up` that does not know the read operations (it started before this code was
         installed): read through Relate's read-only server instead, so the helper is still told."""
-        restart_note()
+        if not getattr(self, "restart_printed", False):
+            self.restart_printed = True  # one run says it once, however often it looks again
+            restart_note()
         status = self.gate.call({"op": "status"})
         if status is None or not status.get("ok"):
             return None
@@ -1647,16 +1665,16 @@ _START = (rf"\A[ \t]*(?:[A-Za-z_][A-Za-z0-9_]*={_WORD}*[ \t]+)*{_PROGRAM}[ \t]+"
 _LINE_WORD = rf"""(?:{_SAFE}|'[^']*'|"[^"$`\\]*")"""
 
 # one claim command and nothing else on the line
-CLAIM_FORM = re.compile(_START + rf"claim(?:[ \t]+{_LINE_WORD}+)*[ \t]*\Z")
+CLAIM_FORM = lazy_re(_START + rf"claim(?:[ \t]+{_LINE_WORD}+)*[ \t]*\Z")
 
 # one say-back command and nothing else on the line
-SAY_BACK_FORM = re.compile(_START + rf"say-back(?:[ \t]+{_LINE_WORD}+)*[ \t]*\Z")
+SAY_BACK_FORM = lazy_re(_START + rf"say-back(?:[ \t]+{_LINE_WORD}+)*[ \t]*\Z")
 
 # one decide command and nothing else on the line
-DECIDE_FORM = re.compile(_START + rf"decide(?:[ \t]+{_LINE_WORD}+)*[ \t]*\Z")
+DECIDE_FORM = lazy_re(_START + rf"decide(?:[ \t]+{_LINE_WORD}+)*[ \t]*\Z")
 
 # one note or note-link command and nothing else on the line
-NOTE_FORM = re.compile(_START + rf"note(?:-link)?(?:[ \t]+{_LINE_WORD}+)*[ \t]*\Z")
+NOTE_FORM = lazy_re(_START + rf"note(?:-link)?(?:[ \t]+{_LINE_WORD}+)*[ \t]*\Z")
 
 
 def helper_form(cmd: str) -> bool:
@@ -1671,7 +1689,7 @@ def helper_form(cmd: str) -> bool:
 FORM_MAX = 4000
 
 # a command that starts like a claim or say-back but is not the strict form: its own refusal reason
-NEAR_MISS = re.compile(rf"\A[ \t]*[^\n;&|`<>()]*?-m[ \t]+{re.escape(MODULE)}[ \t]+(?:claim|say-back|decide|note-link|note)\b")
+NEAR_MISS = lazy_re(rf"\A[ \t]*[^\n;&|`<>()]*?-m[ \t]+{re.escape(MODULE)}[ \t]+(?:claim|say-back|decide|note-link|note)\b")
 NEAR_MISS_WHY = ("this looks like a claim, say-back, decide, note or note-link command but is not one the hooks pass: it must be "
                  "that one command alone, at most 4000 characters, with each argument a plain word, "
                  "one double-quoted string with no \" $ ` or backslash inside, or one single-quoted "
@@ -1812,18 +1830,18 @@ WRAPPERS = ("sudo", "env", "command", "time", "nohup", "exec", "nice")
 _WRAPPER_VALUED = {"sudo": ("-u", "-g", "-C", "-h", "-p"), "nice": ("-n",), "env": ("-u",)}
 _XARGS_VALUED = ("-I", "-n", "-L", "-P", "-d", "-E", "-s", "-a")
 _GIT_VALUED = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--super-prefix", "--config-env")
-_ASSIGN = re.compile(r"""\A[A-Za-z_][A-Za-z0-9_]*=(?:'[^']*'|"[^"]*"|\S)*(?:\s+|\Z)""")
-_SECRET_NAME = re.compile(r"""\b([A-Za-z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD)[A-Za-z0-9_]*)=(?:'[^']*'|"[^"]*"|\S*)""", re.I)
-_BEARER = re.compile(r"(\bBearer\s+)\S+", re.I)
-_AUTH = re.compile(r"(\bAuthorization:\s*)(?!\*\*\*)\S+", re.I)
-_URL_PASS = re.compile(r"://[^/\s:@]+:[^/\s@]+@")
-_LONG_RUN = re.compile(r"[A-Za-z0-9_-]{24,}")
-_HEREDOC = re.compile(r"(?<![<\w])<<(-?)[ \t]*(?:'([A-Za-z_]\w*)'|\"([A-Za-z_]\w*)\"|\\?([A-Za-z_]\w*))")
+_ASSIGN = lazy_re(r"""\A[A-Za-z_][A-Za-z0-9_]*=(?:'[^']*'|"[^"]*"|\S)*(?:\s+|\Z)""")
+_SECRET_NAME = lazy_re(r"""\b([A-Za-z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD)[A-Za-z0-9_]*)=(?:'[^']*'|"[^"]*"|\S*)""", re.I)
+_BEARER = lazy_re(r"(\bBearer\s+)\S+", re.I)
+_AUTH = lazy_re(r"(\bAuthorization:\s*)(?!\*\*\*)\S+", re.I)
+_URL_PASS = lazy_re(r"://[^/\s:@]+:[^/\s@]+@")
+_LONG_RUN = lazy_re(r"[A-Za-z0-9_-]{24,}")
+_HEREDOC = lazy_re(r"(?<![<\w])<<(-?)[ \t]*(?:'([A-Za-z_]\w*)'|\"([A-Za-z_]\w*)\"|\\?([A-Za-z_]\w*))")
 _TEMP_DIRS = ("/tmp", "/private/tmp", "/var/tmp", "/private/var/folders")
 SUB_OPEN, SUB_CLOSE = "\x00(", "\x00)"  # around the commands of a subshell, a substitution or `bash -c`: a `cd` in them ends there
 PIPED = "\x01"  # before a command that reads the output of the one before it (`find ... | xargs rm`)
 _TOOL_NOUNS = ("chat", "chats", "message", "messages", "channel", "channels", "email", "emails", "mail", "conversations")
-_TOOL_SHAPE = re.compile(r"\A(.*__)\(\?:([A-Za-z_|]+)\)\\w\*\Z")  # `<server part>__(?:verb|verb)\w*`, the starter's tool patterns
+_TOOL_SHAPE = lazy_re(r"\A(.*__)\(\?:([A-Za-z_|]+)\)\\w\*\Z")  # `<server part>__(?:verb|verb)\w*`, the starter's tool patterns
 
 
 class MatchTimeout(Exception):
@@ -3322,6 +3340,7 @@ def decide(copy_dir, chose: str, why: str, over: str = "", left_out: bool = Fals
     """Record this session's Agent's own account of one choice: a Decided item, the DECIDED link from the
     Agent and, when the session has a task, the ABOUT link to its Work. Returns the plain lines to print;
     raises HooksError when nothing was recorded. Nothing is noted when the gatekeeper is down."""
+    from . import decided
     try:
         chose, why, over = decided.clean_texts(chose, why, over)
     except decided.DecidedError as e:

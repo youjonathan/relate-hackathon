@@ -499,6 +499,7 @@ def test_an_ask_the_gatekeeper_refuses_is_refused_with_the_reason_and_written_no
     """The disk says an Ask may be written but the running gatekeeper holds an older slip."""
     install_slip_without(world, ASK_LINES)
     monkeypatch.setattr(hooks, "asks_allowed", lambda copy: True)
+    monkeypatch.setattr(hooks.Run, "view", lambda self: None)  # `up` gives no flag (answers nothing): the disk is read
     started(world, ups)  # (its own session start saw the disk say no; the call below is a new session)
     reason = denied(cmd(world, "npm publish", session=OTHER))
     assert "The team's rights keep that for a person, but no ask could be added to the queue (" in reason
