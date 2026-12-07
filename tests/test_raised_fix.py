@@ -178,7 +178,7 @@ def test_a_failing_raise_check_leaves_up_answering_everything_but_raise(monkeypa
     from gatekeeper import hooks
     monkeypatch.setattr(hooks, "view_on", lambda *a, **k: {"versions": []})
     monkeypatch.setattr(hooks, "may_say_back", lambda kinds, slip: True)
-    for name in ("may_say_back_overturn", "may_register_sessions", "may_decide"):   # the listeners' answers, all off here
+    for name in ("may_say_back_overturn", "may_register_sessions", "may_decide", "may_hear_messages"):   # the listeners' answers, all off here
         monkeypatch.setattr(hooks, name, lambda kinds, slip: False)
     for name in ("kinds_allow_asks", "kinds_allow_overturns"):
         monkeypatch.setattr(hooks, name, lambda kinds: False)
@@ -187,7 +187,7 @@ def test_a_failing_raise_check_leaves_up_answering_everything_but_raise(monkeypa
     monkeypatch.setattr(research, "may_note", lambda kinds, slip: True)
     up = object.__new__(always_on.AlwaysOn)
     up.helper = "laptop-helper"
-    up.gk = SimpleNamespace(_book=SimpleNamespace(current=lambda helper: None), copy=SimpleNamespace(kinds=None))
+    up.gk = SimpleNamespace(_book=SimpleNamespace(current=lambda helper: None), copy=SimpleNamespace(kinds=None, root=None))
     up._read = lambda fn: fn(None, 7)
     answer = up._view({"agent": "agent-1", "person": None}, with_live=False)
     assert answer == {"ok": True, "last_change": 7, "view": {"versions": []}, "say_back": True,
