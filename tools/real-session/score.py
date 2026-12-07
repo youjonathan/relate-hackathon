@@ -2,6 +2,10 @@
 
 Usage: python tools/real-session/score.py RUN_DIR [RUN_DIR2]
 
+Only the four scored helpers (H1 to H4) are scored, and, when run.json has `scored_end_at` (a run with extras), only what happened
+up to that moment: helper events, file times, say-back lines, hearings and arrivals after it are left out, so a fifth helper
+and the extras after the last scored step change nothing here.
+
 One run: prints the measures M1 to M4 as plain text and writes RUN_DIR/score.json.
 Two runs: prints both side by side with the difference (the second minus the first) and writes
 score.json beside each run. A rehearsal (run.json "kind": "rehearsal") is scored alone, with a banner,
@@ -113,7 +117,8 @@ class Run:
             self.missing.append(why)
             return
         r = self.run
-        self.helpers = r.get("helpers") or {}
+        self.helpers = {h: d for h, d in (r.get("helpers") or {}).items() if h in HELPERS}   # H5 and any other extra helper is never scored
+        self.cut = ts(r.get("scored_end_at"))   # None: no cut (a run without extras, or an older run)
         self.versions = r.get("versions") or {}
         self.machines = r.get("machines") or {}
         self.mode = r.get("mode")
@@ -135,6 +140,9 @@ class Run:
             if data is None:
                 self.missing.append(why.replace(f"{m}.json", f"mtimes/{m}.json"))
                 continue
+            if self.cut is not None and isinstance(data, dict) and isinstance(data.get("files"), list):
+                data = {**data, "files": [f for f in data["files"] if not self.after_cut(m, (f or {}).get("mtime"))]}
+                self.mtimes[m] = data
             files = data.get("files", []) if isinstance(data, dict) else []
             for f in files if isinstance(files, list) else []:
                 f = f if isinstance(f, dict) else {}
@@ -148,6 +156,10 @@ class Run:
         self.events = {}
         for h in self.helpers:
             self.events[h] = read_events(self.folder / "events" / f"{h}.jsonl")
+            if self.cut is not None:
+                state, evs, bad = self.events[h]
+                evs = [e for e in evs if not self.after_cut(self.machine_of(h), e.get("t"))]
+                self.events[h] = (state, evs, bad)
             state, _, bad = self.events[h]
             if state == "missing":
                 self.missing.append(f"events/{h}.jsonl not found")
@@ -159,6 +171,24 @@ class Run:
         self.saidback, why = read_json(self.folder / "saidback.json")
         if self.saidback is None:
             self.missing.append(why)
+        if isinstance(self.saidback, dict) and isinstance(self.saidback.get("items"), list):   # only H1 to H4 said anything that is scored
+            self.saidback = {**self.saidback, "items": [x for x in self.saidback["items"] if (x or {}).get("helper") in HELPERS]}
+        if self.cut is not None:
+            if isinstance(self.saidback, dict) and isinstance(self.saidback.get("items"), list):
+                self.saidback = {**self.saidback, "items": [x for x in self.saidback["items"] if not self.after_cut(self.machine_of((x or {}).get("helper")), (x or {}).get("at"))]}
+            if isinstance(r.get("heard"), dict) and isinstance(r["heard"].get("items"), list):
+                r["heard"] = {**r["heard"], "items": [x for x in r["heard"]["items"] if not self.after_cut(self.machine_of((x or {}).get("helper")), (x or {}).get("at"))]}
+            if isinstance(r.get("arrivals"), list):
+                r["arrivals"] = [a for a in r["arrivals"] if not self.after_cut((a or {}).get("machine"), (a or {}).get("at"))]
+
+    def after_cut(self, machine, value):
+        """True when `value` (an ISO time on `machine`'s clock) is after the end of the scored part, on the Mac's clock. A time that cannot be
+        read, or put on the Mac's clock, is not cut (the checks that need it say it is missing)."""
+        t = ts(value)
+        if t is None or self.cut is None:
+            return False
+        t = self.to_mac(machine, t) if machine not in (None, "mac") else t
+        return t is not None and t > self.cut
 
     def miss(self, why):
         if why not in self.missing:

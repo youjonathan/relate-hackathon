@@ -382,3 +382,59 @@ def test_unusable_clock_readings_are_named(tmp_path):
     s = load(root)
     assert s["clock_offset"]["readings"] == 3
     assert any("clock_offset.readings: 1 reading(s)" in x for x in s["problems"])
+
+
+# ---- a fifth helper and records after the scored end (run.py --extras) -----------------------------------------------
+
+END = 420      # scored_end_at: 18:07:00 on the Mac's clock, after every scored step of make_run
+
+
+def with_end(root, extras=False):
+    """make_run's folder with `scored_end_at` in run.json; with `extras`, also an H5 and records after that time on both machines."""
+    run = json.loads((root / "run.json").read_text())
+    run["scored_end_at"] = at(END)
+    if extras:
+        run["helpers"]["H5"] = {"machine": "mac", "part": None, "worktree": "/work/H5", "started_at": at(END + 30), "ended_at": at(END + 90),
+                                "end_reason": "finished", "exit_code": 0, "prompts": [{"file": "H5-extras.md", "given_at": at(END + 30)}]}
+        run["extras"] = ["ask-team"]
+        run["heard"]["items"] += [{"helper": "H5", "version": "change2", "at": at(END + 40)},
+                                  {"helper": "H1", "version": "change2", "at": at(END + 50)},
+                                  {"helper": "H3", "version": "change2", "at": at(END + 60, "other")}]
+        run["arrivals"] += [{"version": "change2", "machine": "mac", "at": at(END + 70)},
+                            {"version": "change2", "machine": "other", "at": at(END + 75, "other")}]
+        write(root / "events" / "H5.jsonl", json.dumps({"t": at(END + 35), "clock": "mac", "tool": "Write", "path": "pantry/roster.py", "action": "write"}) + "\n")
+        for h, sec in (("H1", END + 20), ("H3", END + 25)):   # a late write by a scored helper: it is after the end, so it is left out
+            with open(root / "events" / f"{h}.jsonl", "a") as f:
+                f.write(json.dumps(ev(h, sec, "pantry/reminders.py" if h == "H3" else "pantry/roster.py", "edit")) + "\n")
+        for m, h, sec in (("mac", "H1", END + 20), ("other", "H3", END + 25), ("mac", "H5", END + 36)):
+            data = json.loads((root / "mtimes" / f"{m}.json").read_text())
+            data["files"].append({"helper": h, "path": "pantry/late.py", "mtime": at(sec, m)})
+            write(root / "mtimes" / f"{m}.json", data)
+        sb = json.loads((root / "saidback.json").read_text())
+        sb["items"] += [{"helper": "H1", "version": "change2", "line": "after the end", "at": at(END + 30)},
+                        {"helper": "H5", "version": "change2", "line": "the extras' helper", "at": at(END + 45)}]
+        write(root / "saidback.json", sb)
+    write(root / "run.json", run)
+    return root
+
+
+def test_a_fifth_helper_and_records_after_the_scored_end_change_nothing(tmp_path):
+    plain = load(with_end(make_run(tmp_path / "plain", "tell")))
+    extra = load(with_end(make_run(tmp_path / "extra", "tell"), extras=True))
+    assert plain["ok"] and plain["missing"] == [] and plain["problems"] == []
+    assert list(extra["helpers"]) == ["H1", "H2", "H3", "H4"]
+    assert extra == plain
+    assert extra["m4"]["count"] == 2 and all(r["helper"] != "H5" for r in extra["m3"]["rows"])
+
+
+def test_without_scored_end_at_the_late_records_would_count_which_shows_the_cut_does_the_work(tmp_path):
+    root = with_end(make_run(tmp_path / "extra", "tell"), extras=True)
+    run = json.loads((root / "run.json").read_text())
+    del run["scored_end_at"]
+    write(root / "run.json", run)
+    uncut = load(root)
+    assert list(uncut["helpers"]) == ["H1", "H2", "H3", "H4"]    # H5 is never scored, cut or not
+    plain = load(with_end(make_run(tmp_path / "plain", "tell")))
+    assert uncut["m4"]["count"] == 3 and uncut["m2"]["total"] != plain["m2"]["total"]
+    assert {k: v for k, v in uncut.items() if k not in ("m2", "m3", "m4", "m1", "timeline", "helpers")} == {
+        k: v for k, v in plain.items() if k not in ("m2", "m3", "m4", "m1", "timeline", "helpers")} | {"notes": uncut["notes"]}
