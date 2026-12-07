@@ -226,6 +226,13 @@ def hook_coverage(text):
     return {f: f in covered and f not in not_covered for f in seen}
 
 
+def main_folder_covered(rows, project):
+    """`start.hook_rows` rows: the project's main working folder holds the hooks. The helper folders are checked, after the shared
+    files are committed, by `settle_hooks`."""
+    main = os.path.realpath(project)
+    return any(os.path.realpath(r["folder"]) == main and r["installed"] for r in rows)
+
+
 def check_args(args):
     """The one plain line for a refused argument, or None. Makes nothing."""
     live = [Path(os.path.expanduser(f)) for f in LIVE_FOLDERS]
@@ -318,6 +325,9 @@ def print_questions():
     say("Every question you will be asked, in order:")
     for i, (where, what, *_rest) in enumerate(ASKS, 1):
         say(f"  {i}. [{where}] {what}")
+        if "to sign the two slips" in what:   # where `start` installs the hooks, just after
+            say("  Note, not a question: `start` (and `join`) may print 'Commit these files in ...' and 'not covered yet: ...'. You do nothing; the runner makes that commit "
+                "in the run's own project before any helper starts.")
     touch, passphrase, yes, no = ask_counts()
     say(f"  In all: {touch} Touch IDs, {passphrase} passphrase typings, {yes} yes answers, {no} no answer{'' if no == 1 else 's'}; nothing else is asked, and the words on the cards are typed in New change.")
 
@@ -691,14 +701,25 @@ class Runner:
                     raise RunnerError(f"{m.name}: {m.worktree(h).name} could not take the committed hook files "
                                       f"(git merge --ff-only main failed: {(out.stderr or out.stdout).strip()[-200:]})")
         out = m.py("-m", "gatekeeper.hooks", "status", str(m.project), check=False)
+        if out.returncode != 0:
+            raise RunnerError(f"{m.name}: the hooks check (`hooks status`) failed, so no helper was started: {(out.stderr or out.stdout).strip()[-200:]}")
         found = hook_coverage(out.stdout)
-        norm = (lambda p: os.path.realpath(p)) if m.kind == "local" else str
-        ok = {norm(f) for f, covered in found.items() if covered}
-        bad = [m.worktree(h).name for h in helpers if norm(str(m.worktree(h))) not in ok]
+        real = self.resolved(m, [*found, *(str(m.worktree(h)) for h in helpers)])   # both sides resolved on the machine itself
+        ok = {real[f] for f, covered in found.items() if covered}
+        bad = [m.worktree(h).name for h in helpers if real[str(m.worktree(h))] not in ok]
         say(f"{m.name}: hooks: {sum(found.values())} of {len(found)} working folders covered ({'shared' if shared else 'local'})")
         if bad:
             raise HooksNotCovered(f"Stopped before any helper started: the hooks do not cover these helper folders: {', '.join(bad)}"
                                   + (" (on the other machine)." if m is self.other else " (on the Mac)."))
+
+    def resolved(self, m: Machine, paths):
+        """{path: its real path (symlinks followed)} as that machine sees it, in one call."""
+        paths = list(dict.fromkeys(paths))
+        out = m.run(["python3", "-c", "import os,sys\nfor p in sys.argv[1:]: print(os.path.realpath(p))", *paths], timeout=60)
+        lines = out.stdout.splitlines()
+        if len(lines) != len(paths):
+            raise RunnerError(f"{m.name}: could not resolve the helper folders' paths ({out.stdout.strip()[:120]!r})")
+        return dict(zip(paths, lines))
 
     def make_standin_copy(self):
         """The owner's copy, from the pieces `start` uses (as tests/test_join.py's World.make_owner does), `up`, hooks."""
@@ -773,9 +794,8 @@ class Runner:
                 return None
             if not state or not state.get("copy") or start.up_pid(home.copy) is None:
                 return None
-            rows = start.hook_rows(self.mac.project)
-            if not rows or not all(r["installed"] for r in rows):
-                return None
+            if not main_folder_covered(start.hook_rows(self.mac.project), self.mac.project):
+                return None   # the helper folders are settle_hooks's: `start` covers the main folder only
             return state
         deadline = time.monotonic() + 120
         state = None
@@ -1496,8 +1516,8 @@ def dry(args):
          if args.signer == "stand-in" else
          "The runner starts `<repo>/join invite --home <Mac home> --key <key> --name <other copy> --wait-seconds 600` itself in this terminal; you answer its question (the runner prints the other machine's key id to compare) and type the passphrase; the runner waits for it and for the other machine's Ready."),
         "Other machine: `join CODE --home ... --person <the signer's name> --mode " + args.mode + " --wait-seconds 600` in its project's main folder.",
-        "Sign version 1 (card below), read the part ids from the Mac graph, wait until the other copy holds version 1; clock reading 1.",
         "Before any helper starts, on each machine: when the hooks were installed as shared files (`.relate-hook` in the project's main folder), the runner commits those files (and only those) in the run's own project and brings each helper's folder up to them (you do nothing); then it checks every helper folder is covered by the hooks and stops the run, saying which, if one is not.",
+        "Sign version 1 (card below), read the part ids from the Mac graph, wait until the other copy holds version 1; clock reading 1.",
         "t0: start H1, H3, H4 on their tasks and H2 on its warm-up (persisted).",
         f"Change 1 {AFTER_C_WRITE:.0f} s after H3's first part-C write (card below); clock reading 2.",
         f"H2's second prompt (--resume) {H2_PROMPT:.0f} s after change 1; change 2 {CHANGE2:.0f} s after change 1 (card below).",

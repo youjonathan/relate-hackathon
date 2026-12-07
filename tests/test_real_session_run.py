@@ -999,7 +999,7 @@ def test_removed_names_come_before_the_given_ones_in_an_ssh_command_line(tmp_pat
 
 def test_an_unknown_or_badly_spelled_switch_is_refused_before_anything_is_made(tmp_path):
     out = run_py(*base_args(tmp_path), "--switches", "research,nonesuch")
-    assert out.returncode == 1 and "nonesuch" in out.stderr and "the known names are: research, queue, decided, built" in out.stderr
+    assert out.returncode == 1 and "nonesuch" in out.stderr and f"the known names are: {', '.join(json.loads(runner.SWITCHES_FILE.read_text()))}" in out.stderr
     assert nothing_made(tmp_path)
     out = run_py(*base_args(tmp_path), "--switches", "Research")
     assert out.returncode == 1 and "'Research' is not one" in out.stderr and nothing_made(tmp_path)
@@ -1064,6 +1064,8 @@ def test_a_started_local_program_gets_the_switches_or_loses_the_inherited_one(tm
 
 
 def test_person_mode_import_sets_or_pops_the_name_in_os_environ(tmp_path, monkeypatch):
+    for k in ("PYTHONPATH", "DO_NOT_TRACK", "RELATE_NO_BROWSER"):
+        monkeypatch.setenv(k, os.environ.get(k, "x"))   # monkeypatch puts the old value back
     monkeypatch.setattr(sys, "path", list(sys.path))
     monkeypatch.setenv("RELATE_SWITCHES_ON", "inherited")
     r = runner.Runner(runner.build_parser().parse_args([*map(str, base_args(tmp_path, "person"))]))
@@ -1079,9 +1081,15 @@ def test_person_mode_import_sets_or_pops_the_name_in_os_environ(tmp_path, monkey
 
 
 def test_the_switches_are_written_into_run_json(tmp_path):
-    r = runner.Runner(runner.build_parser().parse_args([*map(str, base_args(tmp_path)), "--switches", "queue"]))
-    assert r.switches == ["queue"]
-    assert '"switches": list(self.switches)' in RUN.read_text()
+    for given, want in (("queue,built", ["queue", "built"]), ("", [])):
+        out = tmp_path / ("a" if given else "b")
+        r = runner.Runner(runner.build_parser().parse_args([str(out / "run"), "--mode", "tell", "--signer", "stand-in", "--other",
+                                                            f"local:{out / 'other'}", *(["--switches", given] if given else [])]))
+        r.run_dir.mkdir(parents=True)
+        r.infos, r.heard, r.arrivals, r.commit_text = {}, {"read": False, "items": []}, [], "abc"
+        r.write_run_json()
+        assert json.loads((r.run_dir / "run.json").read_text())["switches"] == want
+
 
 
 # ---- the hooks step before any helper starts ---------------------------------------------------------------------
@@ -1186,3 +1194,39 @@ def test_without_a_shared_install_nothing_is_committed_and_main_status_wording_i
     with pytest.raises(runner.HooksNotCovered) as e:
         r.settle_hooks(m)
     assert "project-H1" in str(e.value)
+
+
+def test_main_folder_ready_wait_ignores_the_helper_folders(tmp_path):
+    proj = tmp_path / "project"
+    proj.mkdir()
+    rows = lambda main, h1: [{"folder": str(proj), "installed": main}, {"folder": str(tmp_path / "project-H1"), "installed": h1}]   # noqa: E731
+    assert runner.main_folder_covered(rows(True, False), proj)   # the shared install: the main folder only
+    assert runner.main_folder_covered(rows(True, True), proj)
+    assert not runner.main_folder_covered(rows(False, True), proj) and not runner.main_folder_covered([], proj)
+    link = tmp_path / "link"
+    link.symlink_to(proj)
+    assert runner.main_folder_covered(rows(True, False), link)
+
+
+def test_a_failed_hooks_status_stops_the_run_with_its_own_line(tmp_path, monkeypatch):
+    r, m = hook_world(tmp_path, shared=False)
+    monkeypatch.setattr(m, "py", lambda *a, **k: subprocess.CompletedProcess(a, 1, stdout="", stderr="boom: no such module"))
+    with pytest.raises(runner.RunnerError) as e:
+        r.settle_hooks(m)
+    assert "hooks status" in str(e.value) and "boom" in str(e.value) and not isinstance(e.value, runner.HooksNotCovered)
+
+
+def test_helper_folders_are_compared_by_their_real_paths_on_the_machine_itself(tmp_path, monkeypatch):
+    r, m = hook_world(tmp_path, shared=False)
+    # the base sits behind a symlink: status names the real folders, the runner's own paths go through the link
+    real = os.path.realpath(m.base)
+    link = tmp_path / "via-link"
+    link.symlink_to(real)
+    text = "".join(f"{os.path.realpath(p)}: hooks installed (tell mode, copy /c, person ada, 5 entries)\n"
+                   for p in (m.project, m.worktree("H1"), m.worktree("H2")))
+    m.base = link
+    fake_status(monkeypatch, m, lambda: text)
+    r.settle_hooks(m)   # every helper counts as covered although its own path differs from the one status printed
+    fake_status(monkeypatch, m, lambda: text.replace("H2: hooks installed", "H2: no hooks"))
+    with pytest.raises(runner.HooksNotCovered):
+        r.settle_hooks(m)
