@@ -19,7 +19,7 @@ Asks which of the current version's parts would be dropped and for a draft sente
 ./try --pace 20
 ```
 
-Shows each saved record arriving, 20 times faster than it was first written (the saved records span 8 minutes, so 24 seconds in all), then the same report as `./try`. `--pace` also takes `instant` (the default) and stretches such as `"20x until 11:01:30, 1x"`; see [docs/replay.md](replay.md).
+Shows each saved record arriving, 20 times faster than it was first written (the saved records span about 31 minutes, 10:58 to 11:29, so it takes about a minute and a half in all), then the same report as `./try`. `--pace` also takes `instant` (the default) and stretches such as `"20x until 11:01:30, 1x"`; see [docs/replay.md](replay.md).
 
 ## Open the app on the played example
 

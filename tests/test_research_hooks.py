@@ -11,7 +11,7 @@ import time
 
 import pytest
 
-from gatekeeper import alreadybuilt, hooks, keys, research
+from gatekeeper import alreadybuilt, hooks, keys, questionhooks, research
 from gatekeeper.copy import Copy, install_slip
 from test_always_on import ENV, ups  # noqa: F401  (the `ups` fixture)
 from test_changes import L, MAYA, b64, first, second
@@ -58,8 +58,11 @@ def test_the_helper_slip_lines_are_the_hooks_own_then_the_research_lines_then_th
     assert lines[len(hooks._HOOK_SLIP_LINES):len(hooks._HOOK_SLIP_LINES) + len(research.SLIP_LINES)] == research.SLIP_LINES
     assert lines[len(hooks._HOOK_SLIP_LINES) + len(research.SLIP_LINES):] == alreadybuilt.SLIP_LINES
     assert lines.index("link SaidBack OF Version") < lines.index("add Session (session, reach, folder)")   # the existing lines come first, then the session and decided ones
-    assert lines[len(hooks._HOOK_SLIP_LINES) - 4] == "link Decided ABOUT Work"   # then the three Ask lines
-    assert lines[len(hooks._HOOK_SLIP_LINES) - 1] == "link Ask ABOUT Work"
+    raise_lines = [line for line, _ in questionhooks.RAISE_LINES]
+    assert list(hooks._HOOK_SLIP_LINES[-len(raise_lines):]) == raise_lines   # the raise lines end the hook's own
+    ask_end = len(hooks._HOOK_SLIP_LINES) - len(raise_lines)
+    assert lines[ask_end - 4] == "link Decided ABOUT Work"   # then the three Ask lines
+    assert lines[ask_end - 1] == "link Ask ABOUT Work"
     assert len(set(lines)) == len(lines)
 
 

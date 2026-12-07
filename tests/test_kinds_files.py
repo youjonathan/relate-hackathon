@@ -125,7 +125,11 @@ TEAM_KINDS = {
     "RightsClass": ["key", "who", "line", "bash", "tools"],
     "Ask": ["action", "match", "what", "at"],
     "AskAnswer": ["at", "answer", "words"],
+    "Question": ["title", "at"],
+    "Option": ["title", "at"],
+    "Pick": ["at", "rested"],
     "Dependency": ["name"],
+    "Raised": ["options", "at"],
 }
 
 TEAM_LINKS = {
@@ -135,7 +139,7 @@ TEAM_LINKS = {
     "PART_OF": {("Choice", "Version"), ("Choice", "Choice")},
     "DROPS": {("Version", "Choice")},
     "NEEDS": {("Choice", "Choice")},
-    "SERVES": {("Work", "Choice")},
+    "SERVES": {("Work", "Choice"), ("Work", "Option")},
     "TOOK": {("Agent", "Work")},
     "CHANGED": {("Work", "File")},
     "HEARD": {("Agent", "Heard")},
@@ -161,7 +165,7 @@ TEAM_LINKS = {
     "MARK_THING": {("Mark", "Choice"), ("Mark", "DemoStep")},
     "MARK_TARGET": {("Mark", "ScoringLine"), ("Mark", "RequiredItem")},
     "NOTED": {("Agent", "ResearchNote"), ("Person", "ResearchNote")},
-    **{stance: {("ResearchNote", t) for t in ("ScoringLine", "Choice", "Version", "Idea")}
+    **{stance: {("ResearchNote", t) for t in ("ScoringLine", "Choice", "Version", "Idea", "Option")}
        for stance in ("SUPPORTS", "CONTRADICTS", "CONCERNS")},
     "BASED_ON": {("Version", "ResearchNote")},
     "RUN_OF": {("ResearchRun", "Idea"), ("ResearchRun", "Version")},
@@ -177,8 +181,20 @@ TEAM_LINKS = {
     "WEIGHED": {("Judgment", "ResearchNote")},
     "ANSWERS": {("Judgment", "Card"), ("AskAnswer", "Ask")},
     "OVERTURNS": {("Overturn", "Decided"), ("Overturn", "SaidBack")},
+    "ASKS": {("Version", "Question")},
+    "ASKED_UNDER": {("Question", "Choice")},
+    "OPTION_OF": {("Option", "Question")},
+    "OFFERS_OPTION": {("Version", "Option")},
+    "PICKS": {("Version", "Pick")},
+    "PICK_OF": {("Pick", "Question")},
+    "PICKED": {("Pick", "Option")},
+    "BECAME": {("Pick", "Choice")},
+    "RESTED_ON": {("Pick", "ResearchNote")},
     "ADDED": {("Work", "Dependency")},
     "CREATED": {("Work", "File")},
+    "RAISES": {("Raised", "SaidBack")},
+    "RAISED_ON": {("Raised", "Work")},
+    "ASKED_FROM": {("Question", "Raised")},
 }
 
 
@@ -191,12 +207,12 @@ def test_team_content():
         "File": "path", "Person": "name", "Dependency": "name"
     }
     assert {k: {tuple(p) for p in v} for k, v in data["links"].items()} == TEAM_LINKS
-    assert len(data["kinds"]) == 34 and len(data["links"]) == 47
+    assert len(data["kinds"]) == 38 and len(data["links"]) == 59
 
 
 TEAM_SIGNED_KINDS = {"Idea", "Version", "Person", "Demo", "DemoStep", "Run", "Event", "ScoringLine",
                      "RequiredItem", "Answers", "Mark", "LineKinds", "Judgment", "Overturn", "Rights",
-                     "RightsLine", "RightsClass", "AskAnswer"}
+                     "RightsLine", "RightsClass", "AskAnswer", "Question", "Option", "Pick"}
 TEAM_SIGNED_LINKS = {
     ("OF", "Version", "Idea"), ("REPLACES", "Version", "Version"),
     ("PART_OF", "Choice", "Version"), ("PART_OF", "Choice", "Choice"),
@@ -220,6 +236,11 @@ TEAM_SIGNED_LINKS = {
     ("ANSWERS", "AskAnswer", "Ask"),
     ("RECORDED_BY", "Overturn", "Person"), ("OVERTURNS", "Overturn", "Decided"),
     ("OVERTURNS", "Overturn", "SaidBack"),
+    ("ASKS", "Version", "Question"), ("ASKED_UNDER", "Question", "Choice"),
+    ("OPTION_OF", "Option", "Question"), ("OFFERS_OPTION", "Version", "Option"),
+    ("PICKS", "Version", "Pick"), ("PICK_OF", "Pick", "Question"), ("PICKED", "Pick", "Option"),
+    ("BECAME", "Pick", "Choice"), ("RESTED_ON", "Pick", "ResearchNote"),
+    ("ASKED_FROM", "Question", "Raised"),
 }
 
 

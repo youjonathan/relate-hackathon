@@ -183,11 +183,34 @@ fields = ["at", "answer", "words"]
 [kinds.Overturn]
 fields = ["at", "words"]
 
+# an open question in the plan: what the team has not decided yet, asked by a person's signed change
+# (`asks`). It is open until a Pick names it; "set aside" is read, never written
+[kinds.Question]
+fields = ["title", "at"]
+
+# one answer the team might give to a question; helpers may build several side by side until a person
+# picks one
+[kinds.Option]
+fields = ["title", "at"]
+
+# a person's pick on a question, made by a signed change: which option, and whether it rested on
+# evidence (the research notes it names) or was the team's best call (`rested` is "evidence" or
+# "best call"). Its id is worked out from the change and the question, so two laptops that pick the
+# same question while apart keep both
+[kinds.Pick]
+fields = ["at", "rested"]
+
 # a library or package the project's work added, written `<manager>:<name>` (`pypi:sqlalchemy`,
 # `npm:pg`); one item per name. A helper's record: no person's signed change writes it
 [kinds.Dependency]
 fields = ["name"]
 named_by = "name"
+
+# a helper's mark that a signed change clashes with its work: up to three ways the team could go
+# (`options`, a JSON list of titles). One per helper per version. It changes nothing in the plan;
+# a person may ask a question from it. A helper's record: no person's signed change writes it
+[kinds.Raised]
+fields = ["options", "at"]
 
 [links]
 OF        = [["Version", "Idea"], ["Heard", "Version"], ["SaidBack", "Version"], ["Demo", "Idea"],
@@ -196,7 +219,7 @@ REPLACES  = [["Version", "Version"], ["Demo", "Demo"], ["ResearchNote", "Researc
 PART_OF   = [["Choice", "Version"], ["Choice", "Choice"]]
 DROPS     = [["Version", "Choice"]]
 NEEDS     = [["Choice", "Choice"]]
-SERVES    = [["Work", "Choice"]]
+SERVES    = [["Work", "Choice"], ["Work", "Option"]]
 TOOK      = [["Agent", "Work"]]
 CHANGED   = [["Work", "File"]]
 HEARD     = [["Agent", "Heard"]]
@@ -222,11 +245,11 @@ MARK_THING    = [["Mark", "Choice"], ["Mark", "DemoStep"]]
 MARK_TARGET   = [["Mark", "ScoringLine"], ["Mark", "RequiredItem"]]
 NOTED         = [["Agent", "ResearchNote"], ["Person", "ResearchNote"]]
 SUPPORTS      = [["ResearchNote", "ScoringLine"], ["ResearchNote", "Choice"], ["ResearchNote", "Version"],
-                 ["ResearchNote", "Idea"]]
+                 ["ResearchNote", "Idea"], ["ResearchNote", "Option"]]
 CONTRADICTS   = [["ResearchNote", "ScoringLine"], ["ResearchNote", "Choice"], ["ResearchNote", "Version"],
-                 ["ResearchNote", "Idea"]]
+                 ["ResearchNote", "Idea"], ["ResearchNote", "Option"]]
 CONCERNS      = [["ResearchNote", "ScoringLine"], ["ResearchNote", "Choice"], ["ResearchNote", "Version"],
-                 ["ResearchNote", "Idea"]]
+                 ["ResearchNote", "Idea"], ["ResearchNote", "Option"]]
 BASED_ON      = [["Version", "ResearchNote"]]
 RUN_OF        = [["ResearchRun", "Idea"], ["ResearchRun", "Version"]]
 STARTED_BY    = [["ResearchRun", "Person"]]
@@ -242,6 +265,19 @@ WEIGHED       = [["Judgment", "ResearchNote"]]
 ANSWERS       = [["Judgment", "Card"], ["AskAnswer", "Ask"]]
 ASKED         = [["Agent", "Ask"]]
 OVERTURNS     = [["Overturn", "Decided"], ["Overturn", "SaidBack"]]
+ASKS          = [["Version", "Question"]]
+ASKED_UNDER   = [["Question", "Choice"]]
+OPTION_OF     = [["Option", "Question"]]
+OFFERS_OPTION = [["Version", "Option"]]
+PICKS         = [["Version", "Pick"]]
+PICK_OF       = [["Pick", "Question"]]
+PICKED        = [["Pick", "Option"]]
+BECAME        = [["Pick", "Choice"]]
+RESTED_ON     = [["Pick", "ResearchNote"]]
+RAISES        = [["Raised", "SaidBack"]]
+RAISED_ON     = [["Raised", "Work"]]
+ASKED_FROM    = [["Question", "Raised"]]
+
 # a piece of work added a library (`ADDED`) or made a file (`CREATED`; the File item and its CHANGED
 # link are made as for any changed file), so another helper can hear that it exists
 ADDED         = [["Work", "Dependency"]]
@@ -249,12 +285,13 @@ CREATED       = [["Work", "File"]]
 
 # what only a person's signed change of mind may write: no permission slip can grant these (the
 # demo's kinds and links are written only by a person's signed demo steps and demo run, the
-# event's by a person's signed event and answers list, the judgment's by a person's signed judgment, the overturn's by a person's signed overturn, and BASED_ON, a signed change's citation of
-# the research notes it rests on, by a person's signed change)
+# event's by a person's signed event and answers list, the judgment's by a person's signed judgment, the overturn's by a person's signed overturn, BASED_ON, a signed change's citation of
+# the research notes it rests on, by a person's signed change, and the questions' kinds and links, which a
+# signed change asks, offers and picks with)
 [signed]
 kinds = ["Idea", "Version", "Person", "Demo", "DemoStep", "Run", "Event", "ScoringLine",
          "RequiredItem", "Answers", "Mark", "LineKinds", "Judgment", "Overturn", "Rights",
-         "RightsLine", "RightsClass", "AskAnswer"]
+         "RightsLine", "RightsClass", "AskAnswer", "Question", "Option", "Pick"]
 links = [
   ["OF", "Version", "Idea"],
   ["REPLACES", "Version", "Version"],
@@ -299,6 +336,16 @@ links = [
   ["RECORDED_BY", "Overturn", "Person"],
   ["OVERTURNS", "Overturn", "Decided"],
   ["OVERTURNS", "Overturn", "SaidBack"],
+  ["ASKS", "Version", "Question"],
+  ["ASKED_UNDER", "Question", "Choice"],
+  ["OPTION_OF", "Option", "Question"],
+  ["OFFERS_OPTION", "Version", "Option"],
+  ["PICKS", "Version", "Pick"],
+  ["PICK_OF", "Pick", "Question"],
+  ["PICKED", "Pick", "Option"],
+  ["BECAME", "Pick", "Choice"],
+  ["RESTED_ON", "Pick", "ResearchNote"],
+  ["ASKED_FROM", "Question", "Raised"],
 ]
 
 # the draft kinds: for each, the person kind whose signed statement accepts it. A draft kind is not

@@ -7,6 +7,7 @@ Every passkey here is a software passkey (`passkeys.SoftwarePasskey`): its priva
 ordinary object in memory, so these tests show the checks work, not that a real passkey
 protects anyone."""
 
+import re
 import json
 import subprocess
 import time
@@ -312,6 +313,23 @@ def test_the_action_is_valid_only_where_the_kinds_hold_the_event_kinds(tmp_path)
                 actions.validate(action, kinds, "laptop")
         with pytest.raises(actions.InvalidAction, match="record is from"):
             actions.validate(action, load_kinds(TEAM_FILE), "cloud")
+
+
+QUESTION_LINKS = ("ASKS", "ASKED_UNDER", "OPTION_OF", "OFFERS_OPTION", "PICKS", "PICK_OF", "PICKED", "BECAME", "RESTED_ON")
+
+BUILT_LINKS = ("ADDED", "CREATED", "RAISES", "RAISED_ON", "ASKED_FROM")  # the raised clash's links go with its kind, cut beside the dependency's
+
+
+def without_questions(text: str) -> str:
+    """The team's kinds file with the open questions' kinds and links cut: Question, Option and Pick, their nine
+    links, the `Option` end of SERVES and of the note stances, and their entries in the [signed] table; the
+    dependency's kind (written after Pick, so cut with them) and its links ADDED and CREATED go too."""
+    start = text.index("# an open question in the plan")
+    cut = text[:start] + text[text.index("[links]"):]
+    cut = cut.replace(', ["Work", "Option"]', "").replace(', ["ResearchNote", "Option"]', "")
+    cut = cut.replace(',\n         "Question", "Option", "Pick"]', "]")
+    return "".join(l for l in cut.splitlines(keepends=True)
+                   if not re.match(r'\s*(?:(?:%s)\s*=|\["(?:%s)", )' % ("|".join(QUESTION_LINKS + BUILT_LINKS), "|".join(QUESTION_LINKS + BUILT_LINKS)), l))
 
 
 def test_a_copy_with_some_of_the_event_kinds_only_refuses_naming_what_is_missing(tmp_path):

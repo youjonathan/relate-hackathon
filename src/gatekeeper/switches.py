@@ -48,6 +48,16 @@ def is_on(name: str, copy_dir=None) -> bool:
     return all_on(copy_dir).get(name, False) is True
 
 
+def read(copy_dir=None) -> dict:
+    """The same as `all_on` (the name the questions code and `GET /api/switches` use)."""
+    return all_on(copy_dir)
+
+
+def on(name: str, copy_dir=None) -> bool:
+    """The same as `is_on` (the name the questions code uses)."""
+    return is_on(name, copy_dir)
+
+
 def write_run(copy_dir) -> bool:
     """`up` writes the names switched on for its run by the environment where every hook of the copy reads them;
     with none, an older file is taken away and nothing is written. True when a file is there now."""
