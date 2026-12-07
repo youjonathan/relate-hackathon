@@ -66,7 +66,7 @@ Everything runs from the repo's own checkout `~/Projects/relate-hackathon` (`cd`
 
 **Monday morning: a session, with nothing from him**
 0. The Modal machine runs in the Mac's time zone (`up` sets it) and the preflight of every `run.py` call confirms it: it must print `time zone: both machines are on ...`; if it says the other machine is on another zone, stop and `down` then `up` again (or `up --tz ZONE`).
-1. `git log -1 --oneline` in `~/Projects/relate-hackathon`: other sessions merge into `main`, so a stand-in rehearsal comes first, on the `main` as it is now. Start the machine: `/opt/miniconda3/bin/python tools/real-session/modal_machine.py up --hours 6`.
+1. `git log -1 --oneline` in `~/Projects/relate-hackathon`: other sessions merge into `main`, so a stand-in rehearsal comes first, on the `main` as it is now. Start the machine: `/opt/miniconda3/bin/python tools/real-session/modal_machine.py up --hours 6`. `up` measures the ssh round trip (the same call the bridge's clock times, including starting python3 there) and makes a fresh sandbox, up to 3 tries, when the median is 1.8 s or more. The score prints the bridge's ssh round trip (median of its clock readings) beside the travel figures; `up`'s line is measured the same way.
 2. Rehearsal, with the stand-in (no model, no login): `.venv/bin/python tools/real-session/run.py ~/.relate-real-session/runs/rehearsal --mode tell --signer stand-in OTHER... --rehearsal --time-scale 0.2 --model standin --claude "python3 $PWD/tools/real-session/standin_claude.py" --claude-other "python3 /root/relate/repo/tools/real-session/standin_claude.py"`. It must end with exit 0 and `score.py` saying nothing missing. If not, stop and fix before spending anything.
 3. `/opt/miniconda3/bin/python tools/real-session/modal_machine.py install-claude --token-from-keychain` (prints the characters of the token it sent, not the token).
 4. The smoke call, a few cents: `.venv/bin/python tools/real-session/run.py ~/.relate-real-session/runs/smoke --mode record --signer stand-in OTHER... --model claude-sonnet-5-5 --smoke`. Both machines must say `ok true`; the lines above them must say `authMethod oauth_token, apiProvider firstParty` for both machines. Anything else: stop.
@@ -74,7 +74,7 @@ Everything runs from the repo's own checkout `~/Projects/relate-hackathon` (`cd`
 6. `/opt/miniconda3/bin/python tools/real-session/modal_machine.py down` (the key files go with it; run it again if it says it could not end the sandbox).
 
 **Monday afternoon, between 1 and 5 PM: run 2 (`tell`, he signs)**
-1. About 15 minutes before he starts, a session brings the machine up and gives it claude: `modal_machine.py up --hours 6`, then `modal_machine.py install-claude --token-from-keychain`, then the smoke call of step 4 above (it makes nothing, so the `smoke` folder name can be used again).
+1. About 15 minutes before he starts, a session brings the machine up and gives it claude: `modal_machine.py up --hours 6`, then `modal_machine.py install-claude --token-from-keychain`, then the smoke call of step 4 above (it makes nothing, so the `smoke` folder name can be used again). `up` measures the ssh round trip (the same call the bridge's clock times, including starting python3 there) and makes a fresh sandbox, up to 3 tries, when the median is 1.8 s or more. The score prints the bridge's ssh round trip (median of its clock readings) beside the travel figures; `up`'s line is measured the same way.
 2. The session pastes him ONE command, with `OTHER...` filled in from what `up` printed, exactly:
 
    ```
