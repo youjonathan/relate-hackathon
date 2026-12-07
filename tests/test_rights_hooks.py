@@ -15,11 +15,12 @@ from pathlib import Path
 
 import pytest
 
-from gatekeeper import client, hooks, rights
+from gatekeeper import client, hooks, keys, rights
+from gatekeeper.copy import Copy, install_slip
 from gatekeeper import kinds as kinds_mod
 import test_changes
 from test_always_on import ENV, ups, wait_for  # noqa: F401
-from test_changes import first
+from test_changes import L, b64, first
 from test_codex_hooks import CS, bash, chook, project
 from test_decided import install_slip_without
 from test_hooks import (CHOICE_MATCH, SESSION, agent_id, claim, folder_of, hook, rows, sign, start,  # noqa: F401
@@ -71,6 +72,14 @@ def fake(monkeypatch):
     monkeypatch.setattr(hooks, "RIGHTS_KEEP", 0)  # the rights are read at every call here
     monkeypatch.delenv("CLAUDE_PROJECT_DIR", raising=False)
     return f
+
+
+@pytest.fixture
+def home_outside_the_temp_folders(monkeypatch):
+    """`~` is a folder outside the working folder and outside the temporary folders, whatever `HOME` an earlier
+    test in this process left behind (test_plain_words sets it to a folder under pytest's temporary folder and
+    never puts it back, so `~` was inside the temporary folders and `rm -rf ~/stuff` passed as ordinary)."""
+    monkeypatch.setenv("HOME", "/home/relate-test-user")
 
 
 def fake_gh(tmp, monkeypatch):
@@ -296,7 +305,7 @@ def test_commenting_on_the_teams_own_repo_is_ordinary_but_on_another_repo_is_sen
     assert "send something to people" in denied(cmd(world, "gh pr comment 4 -R someone/else --body ok", cwd=repo))
 
 
-def test_a_path_outside_the_working_folder_is_what_makes_rm_a_delete(world, ups, fake):
+def test_a_path_outside_the_working_folder_is_what_makes_rm_a_delete(world, ups, fake, home_outside_the_temp_folders):
     started(world, ups)
     work = folder_of(world)
     for text in (f"rm -rf {work}/a b", "rm -rf ./x y/z", "rm -f /tmp/x /private/tmp/y", "find . -name '*.pyc' -delete", "rm"):
@@ -490,6 +499,7 @@ def test_an_ask_the_gatekeeper_refuses_is_refused_with_the_reason_and_written_no
     """The disk says an Ask may be written but the running gatekeeper holds an older slip."""
     install_slip_without(world, ASK_LINES)
     monkeypatch.setattr(hooks, "asks_allowed", lambda copy: True)
+    monkeypatch.setattr(hooks.Run, "view", lambda self: None)  # `up` gives no flag (answers nothing): the disk is read
     started(world, ups)  # (its own session start saw the disk say no; the call below is a new session)
     reason = denied(cmd(world, "npm publish", session=OTHER))
     assert "The team's rights keep that for a person, but no ask could be added to the queue (" in reason
@@ -567,7 +577,7 @@ def test_a_gatekeeper_that_does_not_answer_in_time_still_refuses_and_notes_the_a
     assert "publish something" in other
 
 
-def test_the_folder_follows_cd_pushd_and_popd(world, ups, fake):
+def test_the_folder_follows_cd_pushd_and_popd(world, ups, fake, home_outside_the_temp_folders):
     started(world, ups)
     for text in ("cd ~/Documents && rm -rf notes", "pushd ~/Desktop >/dev/null; rm -rf *; popd", "cd /usr/local; rm -rf lib",
                  "cd ../../../../../../../../../../../..; rm -rf *", "cd $SOMEWHERE; rm -rf stuff"):
@@ -703,7 +713,7 @@ def test_a_cd_in_a_subshell_or_a_substitution_does_not_carry_over():
     assert hit("cd /usr/lib; ls; rm -rf build") == ["rm-outside"]  # a plain cd does
 
 
-def test_xargs_rm_fed_by_a_find_inside_the_folder_is_inside_and_anything_else_asks():
+def test_xargs_rm_fed_by_a_find_inside_the_folder_is_inside_and_anything_else_asks(home_outside_the_temp_folders):
     assert hit("find . -name '*.pyc' | xargs rm -f") == []
     assert hit("find src tests -name '*.pyc' -print0 | xargs -0 rm -f") == []
     assert hit("find /etc -name '*.conf' | xargs rm -f") == ["rm-outside"]
@@ -731,10 +741,93 @@ def test_a_shell_option_with_a_value_is_not_a_script_file():
     assert hit("bash -c 'cd x; npm publish'") == ["pkg-publish"] and hit("dash -c 'npm publish'") == ["pkg-publish"]
 
 
-def test_finds_leading_options_do_not_hide_its_paths():
+def test_finds_leading_options_do_not_hide_its_paths(home_outside_the_temp_folders):
     for text in ("find -L ~/Documents -name x | xargs rm", "find -H /etc -name x | xargs rm -f", "find -P /usr -name x | xargs rm",
                  "find -D tree /usr -name x | xargs rm", "find -O3 /usr -name x | xargs rm", "find -L ~/Documents -name x -delete",
                  "find -L -H /usr -name x -delete", "find -L /usr -name x -exec rm {} +"):
         assert hit(text) == ["rm-outside"] or hit(text) == ["find-delete"], text
     for text in ("find -L . -name x | xargs rm", "find -H src -name x -delete", "find -D tree -O2 . -name x | xargs rm -f"):
         assert hit(text) == [], text
+
+
+# ---- the `asks` flag: no read of the copy's folder while `up` runs -------------------------------
+
+def test_up_sends_the_asks_flag_and_the_hook_uses_it_without_reading_the_copys_folder(world, ups, monkeypatch):
+    up, _ = started(world, ups)
+    for op in ("start", "unheard"):
+        answer = up.call({"op": op, "agent": agent_id(world), "person": None, "all": False})
+        assert answer["asks"] is True, op
+        again = up.call({"op": op, "agent": agent_id(world), "person": None, "all": False, "since": answer["last_change"]})
+        assert again["unchanged"] is True and again["asks"] is True, op
+    with hooks.State(folder_of(world), SESSION) as st:
+        assert st.data["agents"]["main"]["view"]["asks"] is True  # `hear` saved it in the view
+        monkeypatch.setattr(hooks, "asks_allowed", lambda copy: pytest.fail("the copy's folder was read"))
+        run = type("R", (), {"st": st, "key": "main", "copy": world.laptop, "view": lambda self: None})()
+        assert hooks.asks_here(run) is True
+        st.data["agents"]["main"]["view"]["asks"] = False
+        assert hooks.asks_here(run) is False
+        del st.data["agents"]["main"]["view"]["asks"]  # an `up` too old to send it: the copy's folder is read
+        monkeypatch.setattr(hooks, "asks_allowed", lambda copy: True)
+        assert hooks.asks_here(run) is True
+    up.stop()
+
+
+def test_up_says_asks_false_when_its_slip_lacks_the_ask_lines(world, ups):
+    install_slip_without(world, ASK_LINES, version=2)
+    up, _ = started(world, ups)
+    answer = up.call({"op": "start", "agent": agent_id(world), "person": None, "all": False})
+    assert answer["asks"] is False
+    up.stop()
+
+
+# ---- the `asks` flag is kept a minute, also in record mode ---------------------------------------
+
+def install_full_slip(world, version):
+    lines = "".join(f'  "{a}",\n' for a in hooks.SLIP_LINES)
+    data = (f'helper = "{L}"\nversion = {version}\nkey = "{b64(world.helper_keys[L][1])}"\ncopy = "laptop"\n'
+            f"allow = [\n{lines}]\n").encode()
+    install_slip(Copy.open(world.laptop), data, keys.sign(world.owner, data))
+
+
+def stale_flag_case(world, ups, monkeypatch, up_down):
+    """Record mode; the slip gains the Ask lines after the session started; a minute and more passes."""
+    install_slip_without(world, ASK_LINES, version=3)
+    up = started(world, ups, "record")[0]
+    assert cmd(world, "npm publish", mode="record") is None  # no Ask lines: not checked
+    up.stop()
+    install_full_slip(world, version=4)
+    if not up_down:
+        up = start(world, ups)
+        assert up.call({"op": "start", "agent": "x", "person": None, "all": False})["asks"] is True
+    real = hooks.time.time
+    monkeypatch.setattr(hooks.time, "time", lambda: real() + 120)
+    return up
+
+
+def test_record_mode_sees_the_ask_lines_a_slip_gains_mid_session_after_a_minute(world, ups, monkeypatch):
+    up = stale_flag_case(world, ups, monkeypatch, up_down=False)
+    assert "This would publish something" in denied(cmd(world, "npm publish", mode="record"))
+    assert len(asks(world)) == 1
+    up.stop()
+
+
+def test_record_mode_sees_the_ask_lines_when_up_is_down_after_a_minute(world, ups, monkeypatch):
+    stale_flag_case(world, ups, monkeypatch, up_down=True)
+    assert "This would publish something" in denied(cmd(world, "npm publish", mode="record"))
+    lines = [json.loads(l)["request"]["request"] for l in (world.laptop / "pending.jsonl").read_text().splitlines()]
+    assert len([r for r in lines if r.get("kind") == "Ask"]) == 1  # noted, taken in when `up` is back
+
+
+def test_record_mode_still_refuses_when_up_does_not_answer_the_flag_refresh(world, ups, monkeypatch):
+    """`up` is running but too slow to answer the `unheard` call: the folder read decides, the rights check is not skipped."""
+    up = stale_flag_case(world, ups, monkeypatch, up_down=False)
+    real = client.call
+
+    def call(copy_dir, request, timeout=2.0):
+        if request.get("op") in ("start", "unheard"):
+            raise client.NoAnswer
+        return real(copy_dir, request, timeout=timeout)
+    monkeypatch.setattr(hooks.client, "call", call)
+    assert "This would publish something" in denied(cmd(world, "npm publish", mode="record"))
+    assert len(asks(world)) == 1
+    up.stop()

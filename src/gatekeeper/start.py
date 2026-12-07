@@ -997,8 +997,8 @@ def hooks_in_place(project: Path, copy_root: Path, person: str, mode: str, codex
             return False
     except OSError:
         return False
-    if not hooks.shared_current(main, hooks.SHARED_SETTINGS, False) or \
-            (codex and not hooks.shared_current(main, hooks.CODEX_SETTINGS, True)):
+    if not hooks.shared_current(main, hooks.SHARED_SETTINGS, False, copy_root) or \
+            (codex and not hooks.shared_current(main, hooks.CODEX_SETTINGS, True, copy_root)):
         return False   # every moment's group as the code writes it now, so a project gets a moment added since
     kit = hooks.read_kit(main)
     return bool(kit and kit.get("RELATE_COPY") == str(Path(copy_root).resolve()) and kit.get("RELATE_PERSON") == person

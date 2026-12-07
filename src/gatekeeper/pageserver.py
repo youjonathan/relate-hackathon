@@ -22,11 +22,11 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from . import queuestate, slips
+from . import switches as switches_mod
 from .name import DISPLAY_NAME
 from .appwrites import AppWrites, WriteError
 from .crewwrites import CrewWrites
 from .eventstate import EventStateError
-from . import switches as switch_file
 from .schema import ITEM_ID
 from .pagedata import NotFound, PageData, PageDataError
 from .talkheadsup import Background as TalkHeadsUp
@@ -46,8 +46,8 @@ WRITE_ADDRESSES = ["/api/drafts", "/api/drafts/<id>", "/api/drafts/<id>/preview"
                    "/api/event/drafts", "/api/answers/drafts", "/api/judgments/drafts", "/api/overturns/drafts", "/api/research/crew", "/api/research/crew/stop", "/api/research/share", "/api/queue/seen", "/api/talk", "/api/talk/<id>/handout", "/api/talk/<id>/message", "/api/talk/next/dismiss", "/api/talk/next/seen", "/api/talk/reply", "/api/talk/chat/read",
                    "/api/questions/drafts", "/api/questions/<id>/build"]
 APP_DIR = Path(__file__).resolve().parent / "app"
-SWITCHES_FILE = switch_file.FILE   # the one place a screen is switched on (docs/app-screens.md)
-SWITCHES_ENV = switch_file.ENV          # comma-separated names switched on for this run, over the file
+SWITCHES_FILE = switches_mod.FILE   # the one place a screen is switched on (docs/app-screens.md)
+SWITCHES_ENV = switches_mod.ENV          # comma-separated names switched on for this run, over the file
 SCREENS = ("graph", "product", "change", "helpers", "new", "notes", "demo", "event", "research", "talk", "question")
 FRAME_FILES = {"queue.js": "text/javascript", "queue.css": "text/css", "talk-next.js": "text/javascript", "talk-next.css": "text/css",
                "talk-record.js": "text/javascript", "talk-record.css": "text/css",
@@ -69,10 +69,10 @@ PAGE_POLICY = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-
                "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 
 
-def switches() -> dict:
-    """`GET /api/switches`: each screen's switch, from `switches.json` with the names in `RELATE_SWITCHES_ON`
-    turned on. A file that cannot be read or is not a name-to-true/false object switches nothing on."""
-    return switch_file.read()
+def switches(copy_dir=None) -> dict:
+    """`GET /api/switches`: each screen's switch, as `switches.all_on` reads them (the file, with the names in
+    `RELATE_SWITCHES_ON` and in the copy folder's run file turned on)."""
+    return switches_mod.all_on(copy_dir)
 
 
 def talk_on() -> bool:
@@ -352,7 +352,7 @@ class Handler(BaseHTTPRequestHandler):
                 since = parse_qs(url.query).get("since")
                 self._json(200, data.decided(since[0] if since else None))
             elif path == "/api/switches":
-                self._json(200, switches())
+                self._json(200, switches(data.root))
             elif path == "/api/talk" and talk_on():
                 self._answer(self.server.talk.list_turns)
             elif path == "/api/talk/chat" and talk_on():

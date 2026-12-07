@@ -36,7 +36,7 @@ A helper that has heard a version may record one line, in its own words, on what
 
 ## The "AI decided" read
 
-`decided(since=None)` serves `GET /api/decided[?since=ISO]`. When `gatekeeper.decided` exists (the listeners build, `docs/decided.md`) it returns `gatekeeper.decided.show(copy_dir, since)` as it is, with `overturned` added to each item of `decided`: `{"id", "words", "by", "at"}` of the newest Overturn of that item, or `null` (also `null` on a copy whose kinds have no Overturn). A bad `since` is 400 with that module's plain line. When the module does not exist it answers `{"no_code": true, "decided": [], "no_choices_logged": []}`, so a screen says the helpers' choice log arrives with the next build.
+`decided(since=None)` serves `GET /api/decided[?since=ISO]`. When `gatekeeper.decided` exists (the listeners build, `docs/decided.md`) it returns `gatekeeper.decided.show(copy_dir, since)` as it is, with `overturned` added to each item of `decided`: `{"id", "words", "by", "at"}` of the newest Overturn of that item, or `null` (also `null` on a copy whose kinds have no Overturn). An `overturned` that the helper answered with `say-back --overturn` (`docs/hooks.md`, "An overturn") also carries `said_back`, the helper's one line about it; the key is absent when the helper recorded none. A bad `since` is 400 with that module's plain line. When the module does not exist it answers `{"no_code": true, "decided": [], "no_choices_logged": []}`, so a screen says the helpers' choice log arrives with the next build.
 
 ## The server
 

@@ -21,7 +21,7 @@ TYPES = (CHOICE, LEFT_OUT)
 
 NOTE = ("A line is a helper's own account of its choice, written with the decide command; code cannot make "
         "a helper log one, so a piece of work that changed files and has no line is listed as 'no choices "
-        "logged'. Nothing here has been overturned: overturning a line is not built.")
+        "logged'. A person can overturn a line; the helper is told at its next step.")
 
 DECIDED = (
     "MATCH (a:Agent)-[:DECIDED]->(d:Decided) OPTIONAL MATCH (d)-[:ABOUT]->(w:Work) "

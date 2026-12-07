@@ -358,11 +358,17 @@ def test_a_failing_codex_hook_lets_the_call_through(world, ups):
 
 # ---- install, uninstall, status ------------------------------------------------------------
 
+def wake_on(monkeypatch):
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "wake")
+    monkeypatch.setitem(ENV, "RELATE_SWITCHES_ON", "wake")
+
+
 def install(repo, world, mode="tell", *more):
     return cli("install", str(repo), "--copy", str(world.laptop), "--person", MAYA, "--mode", mode, *more, cwd=repo)
 
 
-def test_codex_install_merges_does_not_double_covers_both_folders_and_adds_excludes(world):
+def test_codex_install_merges_does_not_double_covers_both_folders_and_adds_excludes(world, monkeypatch):
+    wake_on(monkeypatch)  # the SessionEnd entry is installed only with the `wake` switch on
     repo, other = make_repo(world.tmp)
     existing = {"model": "x", "hooks": {"PostToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "echo mine"}]}],
                                          "Stop": [{"hooks": [{"type": "command", "command": "echo done"}]}]}}
@@ -403,7 +409,8 @@ def test_codex_install_merges_does_not_double_covers_both_folders_and_adds_exclu
     assert len(again["hooks"]["PreToolUse"]) == 1 and len(again["hooks"]["Stop"]) == 2 and "--mode stop" in again["hooks"]["Stop"][1]["hooks"][0]["command"]
 
 
-def test_status_lists_codex_per_folder_and_uninstall_removes_ours_from_both_files(world):
+def test_status_lists_codex_per_folder_and_uninstall_removes_ours_from_both_files(world, monkeypatch):
+    wake_on(monkeypatch)  # the SessionEnd entry is installed only with the `wake` switch on
     repo, other = make_repo(world.tmp)
     (repo / ".codex").mkdir()
     keep = {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "echo done"}]}]}}
@@ -413,7 +420,7 @@ def test_status_lists_codex_per_folder_and_uninstall_removes_ours_from_both_file
     assert "Codex: 2 of 2 working folders have the hooks" in status.stdout
     assert "\n2 of 2 working folders have the hooks" in "\n" + status.stdout and "(stop mode" in status.stdout
     row = hooks.status_of(repo)
-    assert row["installed"] and row["mode"] == "stop" and row["entries"] == 5  # today's keys, unchanged
+    assert row["installed"] and row["mode"] == "stop" and row["entries"] == 6  # one run entry for each of the six moments
     assert row["codex"] == {"installed": True, "mode": "stop", "copy": str(world.laptop.resolve()), "person": MAYA, "entries": 6}
     gone = cli("uninstall", str(repo), cwd=repo)
     assert gone.returncode == 0, gone.stderr

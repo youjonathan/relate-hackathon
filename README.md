@@ -201,7 +201,7 @@ The full table, with where each item is stated: [docs/evidence.md](docs/evidence
 - Windows; an Intel Mac and Linux on real hardware were not run.
 - Two real laptops: the tests and scenes run several copies on one Mac.
 - Signing with a real fingerprint reader: only software passkeys and Chromium's virtual authenticator are tested.
-- OpenCode's hooks: there are none. Two limits of Codex's: an idle Codex helper hears only at its next prompt (the kit does not wake it), and a local model run through Ollama is most likely not told (Codex passes the words, but Ollama's template most likely drops them; read from its template and source, not run) ([docs/hooks.md](docs/hooks.md), "Codex").
+- OpenCode's hooks: there are none. Two limits of Codex's: an idle Codex helper hears at its next prompt unless the switch `wake` is on, when `up` wakes it with `codex queue` (off by default; [docs/always-on.md](docs/always-on.md), "The wake (Codex)"), and a local model run through Ollama is most likely not told (Codex passes the words, but Ollama's template most likely drops them; read from its template and source, not run) ([docs/hooks.md](docs/hooks.md), "Codex").
 - A real Claude Code helper in the `stop` setting.
 - Many things the app draws do nothing yet when pressed (search, filter chips, "Show me around" and others): listed in [docs/app-screens.md](docs/app-screens.md), "Drawn but does nothing yet".
 
