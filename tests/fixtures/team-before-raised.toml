@@ -259,6 +259,8 @@ WEIGHED       = [["Judgment", "ResearchNote"]]
 ANSWERS       = [["Judgment", "Card"], ["AskAnswer", "Ask"]]
 ASKED         = [["Agent", "Ask"]]
 OVERTURNS     = [["Overturn", "Decided"], ["Overturn", "SaidBack"]]
+LISTED_BY     = [["Agent", "Person"]]
+ENDED_BY      = [["Agent", "Person"]]
 ASKS          = [["Version", "Question"]]
 ASKED_UNDER   = [["Question", "Choice"]]
 OPTION_OF     = [["Option", "Question"]]
@@ -327,6 +329,8 @@ links = [
   ["RECORDED_BY", "Overturn", "Person"],
   ["OVERTURNS", "Overturn", "Decided"],
   ["OVERTURNS", "Overturn", "SaidBack"],
+  ["LISTED_BY", "Agent", "Person"],
+  ["ENDED_BY", "Agent", "Person"],
   ["ASKS", "Version", "Question"],
   ["ASKED_UNDER", "Question", "Choice"],
   ["OPTION_OF", "Option", "Question"],
