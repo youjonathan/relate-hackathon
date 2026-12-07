@@ -1230,3 +1230,336 @@ def test_helper_folders_are_compared_by_their_real_paths_on_the_machine_itself(t
     fake_status(monkeypatch, m, lambda: text.replace("H2: hooks installed", "H2: no hooks"))
     with pytest.raises(runner.HooksNotCovered):
         r.settle_hooks(m)
+
+
+# ---- the optional extras of run 2 (--extras), after the last scored step ----------------------------------------------
+
+def extras_runner(tmp_path, monkeypatch, *extra):
+    """A Runner with the extras' code taken as present (this checkout may lack it)."""
+    monkeypatch.setattr(runner, "extra_problem", lambda name: None)
+    return runner.Runner(runner.build_parser().parse_args([str(tmp_path / "run"), "--mode", "tell", "--signer", "stand-in", "--other",
+                                                           f"local:{tmp_path / 'other'}", *extra]))
+
+
+@pytest.mark.parametrize("name, words", [("ask-team", "the ask-team extra needs the talk box's code, which is not in this checkout"),
+                                         ("open-question", "the open-question extra needs the open-questions code, which is not in this checkout")])
+def test_an_extra_whose_code_is_not_in_this_checkout_is_refused_with_one_line_and_nothing_is_made(tmp_path, name, words):  # noqa: E501
+    if all(runner.extra_problem(n) is None for n in runner.EXTRAS):
+        pytest.skip("this checkout has the extras' code")
+    if runner.extra_problem(name) is None:
+        pytest.skip(f"this checkout has the {name} code")
+    out = run_py(*base_args(tmp_path), "--extras", name)
+    assert out.returncode == 1 and words in out.stderr and len(out.stderr.strip().splitlines()) == 1 and nothing_made(tmp_path)
+
+
+def test_an_unknown_extra_is_refused_and_extras_are_off_by_default(tmp_path):
+    out = run_py(*base_args(tmp_path), "--extras", "ask-team,nonsense")
+    assert out.returncode == 1 and "nonsense" in out.stderr and nothing_made(tmp_path)
+    assert runner.build_parser().parse_args(["r", "--mode", "tell", "--signer", "stand-in", "--other", "local:/x"]).extras == ""
+    assert runner.parse_extras("") == []
+
+
+def test_the_extras_need_their_switch_in_switches_json_and_their_command_in_hooks_py(tmp_path, monkeypatch):
+    monkeypatch.setattr(runner, "known_switches", lambda: {"research": True})
+    assert "talk box's code" in runner.extra_problem("ask-team") and "open-questions code" in runner.extra_problem("open-question")
+    monkeypatch.setattr(runner, "known_switches", lambda: {"talk": False, "questions": False})
+    hooks = tmp_path / "hooks.py"
+    hooks.write_text("nothing here")
+    monkeypatch.setattr(runner, "HOOKS_FILE", hooks)
+    assert runner.extra_problem("ask-team") and runner.extra_problem("open-question")
+    hooks.write_text('sub.add_parser("ask-team")\nsb.add_argument("--clash")\n'.replace('"ask-team")', '"ask-team", help="x")'))
+    assert runner.extra_problem("ask-team") is None and runner.extra_problem("open-question") is None
+
+
+def test_extras_names_drop_repeats_keep_order_and_name_their_switches(monkeypatch):
+    monkeypatch.setattr(runner, "extra_problem", lambda name: None)
+    assert runner.parse_extras("open-question,ask-team,open-question") == ["open-question", "ask-team"]
+    assert runner.extras_switches(["open-question", "ask-team"], ["queue", "talk"]) == ["questions", "talk", "queue"]
+
+
+def test_without_extras_the_question_list_and_counts_are_exactly_todays():
+    assert runner.asks_for(()) == runner.ASKS and runner.asks_for([]) == runner.ASKS
+    assert runner.ask_counts() == runner.ask_counts(()) == (4, 4, 2, 1) and runner.typed_in_talk(()) == 0
+
+
+def test_with_extras_his_steps_follow_the_scored_ones_in_order_and_the_count_line_stays_true(capsys):
+    both = ["ask-team", "open-question"]
+    asks = runner.asks_for(both)
+    assert asks[:len(runner.ASKS)] == runner.ASKS
+    tail = [a[1] for a in asks[len(runner.ASKS):]]
+    assert "reload the page" in tail[0] and "answer" in tail[1] and "Ask the team" in tail[2] and "pick one option" in tail[3] and len(tail) == 4
+    assert runner.ask_counts(both) == (6, 4, 2, 1) and runner.typed_in_talk(both) == 1
+    assert runner.ask_counts(["ask-team"]) == (4, 4, 2, 1)
+    runner.CONSOLE.reset()
+    runner.print_questions(both)
+    text = capsys.readouterr().out
+    assert "In all: 6 Touch IDs, 4 passphrase typings, 2 yes answers, 1 no answer, 1 answer typed in Talk; nothing else is asked" in text
+    assert f"  {len(runner.ASKS) + 1}. [the page] reload the page now" in text
+    runner.print_questions(())
+    assert "In all: 4 Touch IDs, 4 passphrase typings, 2 yes answers, 1 no answer; nothing else is asked" in capsys.readouterr().out
+
+
+def test_the_dry_run_with_extras_says_what_they_add_and_without_them_says_nothing_of_them(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(runner, "extra_problem", lambda name: None)
+    runner.CONSOLE.reset()
+    assert runner.main([str(tmp_path / "run"), "--mode", "tell", "--signer", "person", "--other", f"local:{tmp_path / 'other'}",
+                        "--extras", "ask-team", "--switches", "queue", "--dry"]) == 0
+    text = capsys.readouterr().out
+    assert "Extras, after the last scored step: ask-team." in text and "with talk, queue turned on" in text
+    assert "Mac: H1, H2, H5;" in text and "fifth helper, H5" in text and runner.RELOAD_LINE in text and "RELATE_SWITCHES_ON=talk,queue" in text
+    assert "1 answer typed in Talk" in text and nothing_made(tmp_path)
+    runner.CONSOLE.reset()
+    assert runner.main([str(tmp_path / "run"), "--mode", "tell", "--signer", "person", "--other", f"local:{tmp_path / 'other'}", "--dry"]) == 0
+    plain = capsys.readouterr().out
+    assert "after the last scored step" not in plain and "H5" not in plain and "Talk" not in plain and runner.RELOAD_LINE not in plain
+
+
+def test_h5_has_a_folder_only_with_extras_and_is_never_one_of_the_scored_helpers(tmp_path, monkeypatch):
+    plain = runner.Runner(runner.build_parser().parse_args([str(tmp_path / "a" / "run"), "--mode", "tell", "--signer", "stand-in", "--other",
+                                                            f"local:{tmp_path / 'a' / 'other'}"]))
+    assert plain.helpers_on(plain.mac) == ["H1", "H2"] and "H5" not in plain.helper_sessions
+    extra = extras_runner(tmp_path / "b", monkeypatch, "--extras", "ask-team")
+    assert extra.helpers_on(extra.mac) == ["H1", "H2", "H5"] and extra.helpers_on(extra.other) == ["H3", "H4"]
+    assert "H5" in extra.helper_sessions and "H5" not in runner.HELPERS
+    assert (TOOLS / "prompts" / runner.EXTRA_PROMPT).exists()
+    import score
+    assert score.HELPERS == runner.HELPERS
+
+
+def test_the_restart_environment_turns_the_extras_switches_on_and_puts_everything_back(tmp_path, monkeypatch):
+    r = extras_runner(tmp_path, monkeypatch, "--extras", "ask-team")
+    monkeypatch.setenv("RELATE_NO_BROWSER", "1")
+    monkeypatch.delenv(runner.SWITCHES_ENV, raising=False)
+    with r.restart_env(["talk", "queue"]):
+        assert os.environ[runner.SWITCHES_ENV] == "talk,queue" and os.environ["RELATE_NO_BROWSER"] == "1"   # stand-in: no browser
+    assert runner.SWITCHES_ENV not in os.environ and os.environ["RELATE_NO_BROWSER"] == "1"
+    r.args.signer = "person"
+    with r.restart_env(["talk"]):
+        assert "RELATE_NO_BROWSER" not in os.environ and os.environ[runner.SWITCHES_ENV] == "talk"
+    assert os.environ["RELATE_NO_BROWSER"] == "1"
+
+
+def test_run_json_records_the_extras_and_when_the_scored_part_ended(tmp_path, monkeypatch):
+    for names, want in (("ask-team", ["ask-team"]), ("", [])):
+        out = tmp_path / ("a" if names else "b")
+        r = extras_runner(out, monkeypatch, *(["--extras", names] if names else []))
+        r.run_dir.mkdir(parents=True)
+        r.infos, r.heard, r.arrivals, r.commit_text = {}, {"read": False, "items": []}, [], "abc"
+        r.scored_end_at = "2026-12-07T21:00:00.000Z"
+        if names:
+            r.extras_detail = {"names": want, "notes": []}
+        r.write_run_json()
+        run = json.loads((r.run_dir / "run.json").read_text())
+        assert run["extras"] == want and run["scored_end_at"] == r.scored_end_at and set(run["helpers"]) == {"H1", "H2", "H3", "H4"}
+        assert ("extras_detail" in run) == bool(names)
+
+
+# ---- one stand-in run that restarts `up` after the scored part and saves the session ----------------------------------
+# The extras' own code may not be in this checkout, so the run is made through a small wrapper that takes the extras as present. The records
+# made after the restart are H5's own (its hooks record its session start through the restarted `up`).
+
+WRAPPER = '''
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("rs_run", sys.argv[1])
+r = importlib.util.module_from_spec(spec); spec.loader.exec_module(r)
+r.extra_problem = lambda name: None
+sys.exit(r.main(sys.argv[2:]))
+'''
+
+
+@pytest.fixture(scope="module")
+def extras_run(tmp_path_factory):
+    tmp = tmp_path_factory.mktemp("extras")
+    (tmp / "wrap.py").write_text(WRAPPER)
+    run_dir, other, saved = tmp / "run", tmp / "other", tmp / "saved-session"
+    out = subprocess.run([PY, str(tmp / "wrap.py"), str(RUN), str(run_dir), "--mode", "tell", "--signer", "stand-in", "--other", f"local:{other}",
+                          "--time-scale", "0.05", "--rehearsal", "--extras", "ask-team", "--save-session", str(saved),
+                          "--claude", f"python3 {TOOLS / 'standin_claude.py'}"],
+                         capture_output=True, text=True, timeout=1500, env={**os.environ, "STANDIN_PAUSE": "3"})
+    return {"out": out, "run": run_dir, "other": other, "saved": saved, "tmp": tmp}
+
+
+@pytest.mark.realtime
+def test_extras_run_restarts_up_after_the_scored_part_and_the_score_has_nothing_missing(extras_run):
+    out, rd = extras_run["out"], extras_run["run"]
+    assert out.returncode == 0, out.stdout[-3000:] + out.stderr[-2000:]
+    assert not processes_naming([rd, extras_run["other"]])
+    assert "missing (" not in out.stdout.lower(), out.stdout[-3000:]
+    run = json.loads((rd / "run.json").read_text())
+    assert run["extras"] == ["ask-team"] and run["scored_end_at"] and set(run["helpers"]) == {"H1", "H2", "H3", "H4"}
+    detail = run["extras_detail"]
+    assert detail["switches"] == ["talk"] and detail["restarted_at"] and not [n for n in detail["notes"] if "stopped:" in n], detail
+    up = detail["restart"]["up"]
+    assert up["old_pid"] != up["new_pid"] and "page_server" not in detail["restart"]   # stand-in mode has no page server
+    assert runner.parse_iso(run["scored_end_at"]) < runner.parse_iso(detail["restarted_at"])
+    assert detail["helper"]["name"] == "H5" and detail["helper"]["end_reason"] == "finished"
+    assert (rd / "extras" / "helpers" / "H5-1.json").exists() and (rd / "extras" / "events" / "H5.jsonl").exists()
+    assert not (rd / "events" / "H5.jsonl").exists() and "H5" not in json.dumps(json.loads((rd / "score.json").read_text())["helpers"])
+
+
+@pytest.mark.realtime
+def test_extras_run_keeps_one_change_log_across_the_restart_and_saves_one_session_that_plays_back(extras_run):
+    rd, saved = extras_run["run"], extras_run["saved"]
+    detail = json.loads((rd / "run.json").read_text())["extras_detail"]
+    lines = detail["mac_change_log_lines"]
+    assert lines["before_restart"] > 0 and lines["after_restart"] == lines["before_restart"], lines   # nothing lost or doubled by the restart
+    assert lines["at_end"] > lines["before_restart"], lines                                          # the records made after it are in the same log
+    assert not detail["notes"], detail["notes"]
+    # the saved session is one folder, holds the whole log, and plays back with every signature checked
+    assert (saved / "session.toml").exists() and not [p for p in saved.rglob("*") if p.suffix == ".key"]
+    played = extras_run["tmp"] / "played"
+    env = {**os.environ, "PYTHONPATH": str(REPO / "src"), "DO_NOT_TRACK": "1", "RELATE_NO_BROWSER": "1"}
+    out = subprocess.run([PY, "-m", "gatekeeper.session", "play", str(saved), "--into", str(played)], capture_output=True, text=True, env=env, timeout=600)
+    assert out.returncode == 0, out.stdout[-2000:] + out.stderr[-2000:]
+    mac_log = [l for l in (extras_run["run"] / "mac" / "home" / "copy" / "changes.jsonl").read_text().splitlines() if l.strip()]
+    assert len(mac_log) == lines["at_end"]
+    assert f"Played {lines['at_end']} of {lines['at_end']} saved records" in out.stdout and " 0 refused, 0 stopped" in out.stdout, out.stdout[-600:]
+    assert "project-H5" in out.stdout       # H5's records come after the scored ones, in the one session
+
+
+def test_the_refusal_names_what_is_actually_missing(tmp_path, monkeypatch):
+    hooks = tmp_path / "hooks.py"
+    hooks.write_text('sub.add_parser("ask-team", help="x")\n')
+    monkeypatch.setattr(runner, "HOOKS_FILE", hooks)
+    monkeypatch.setattr(runner, "known_switches", lambda: {"research": True})
+    only_switch = runner.extra_problem("ask-team")
+    assert "missing: the 'talk' switch in switches.json)" in only_switch and "command" not in only_switch
+    monkeypatch.setattr(runner, "known_switches", lambda: {"talk": False})
+    hooks.write_text("")
+    only_command = runner.extra_problem("ask-team")
+    assert "missing: its command in hooks.py)" in only_command and "switch" not in only_command
+
+
+def test_a_run_without_extras_writes_no_scored_end_at(tmp_path, monkeypatch):
+    r = extras_runner(tmp_path, monkeypatch)
+    r.run_dir.mkdir(parents=True)
+    r.infos, r.heard, r.arrivals, r.commit_text = {}, {"read": False, "items": []}, [], "abc"
+    r.write_run_json()
+    assert "scored_end_at" not in json.loads((r.run_dir / "run.json").read_text())
+
+
+class GoStub(runner.Runner):
+    """A Runner whose steps are stubs, to see the order of go()'s calls and what a failure does."""
+
+    def __init__(self, args, fail_collect=False, fail_extras=False):
+        super().__init__(args)
+        self.calls, self.fail_collect, self.fail_extras = [], fail_collect, fail_extras
+        self.commit_text = "abc"
+
+    def _(self, name):
+        self.calls.append(name)
+
+    def import_gatekeeper(self): self._("import")
+    def preflight(self): self._("preflight")
+    def setup_machines(self): self.run_dir.mkdir(parents=True); runner.CONSOLE.attach(self.run_dir)
+    def make_standin_copy(self): self._("copy")
+    def start_bridge(self): self._("bridge")
+    def join_other(self): self._("join")
+    def settle_hooks(self, m): self._("hooks")
+    def sign_first(self): self._("v1")
+    def timeline(self): self._("timeline")
+    def settle_seconds(self): return 0.0
+    def stop_everything(self): self._("stop")
+    def score(self): self._("score"); return 0
+
+    def collect(self):
+        self._("collect")
+        if self.fail_collect:
+            raise MachineError_("rsync failed")
+        self.infos, self.heard, self.arrivals = {}, {"read": True, "items": []}, []
+
+    def run_extras(self):
+        self._("extras")
+        if self.fail_extras:
+            raise RuntimeError("never reached: run_extras itself never raises")
+
+
+MachineError_ = machines.MachineError
+
+
+def go_stub(tmp_path, *extra, **kw):
+    args = runner.build_parser().parse_args([str(tmp_path / "run"), "--mode", "tell", "--signer", "stand-in", "--other",
+                                             f"local:{tmp_path / 'other'}", *extra])
+    r = GoStub(args, **kw)
+    return r, r.go()
+
+
+def test_collect_runs_once_and_a_failure_is_noted_and_the_run_still_scores(tmp_path, monkeypatch):
+    monkeypatch.setattr(runner, "extra_problem", lambda name: None)
+    r, code = go_stub(tmp_path / "a", fail_collect=True)
+    assert code == 0 and r.calls.count("collect") == 1 and r.calls[-2:] == ["stop", "score"]
+    run = json.loads((r.run_dir / "run.json").read_text())
+    assert any(n.startswith("collecting stopped early: ") for n in run["notes"]) and "scored_end_at" not in run
+    r, code = go_stub(tmp_path / "b")
+    assert code == 0 and r.calls == ["import", "preflight", "copy", "bridge", "join", "hooks", "hooks", "v1", "timeline", "collect", "stop", "score"]
+
+
+def test_with_extras_the_scored_end_is_taken_after_the_settle_wait_and_the_extras_run_after_collect(tmp_path, monkeypatch):
+    monkeypatch.setattr(runner, "extra_problem", lambda name: None)
+    r, code = go_stub(tmp_path, "--extras", "ask-team")
+    assert code == 0 and r.settled and r.scored_end_at
+    assert r.calls[r.calls.index("timeline"):] == ["timeline", "collect", "extras", "stop", "score"]
+    assert "scored_end_at" in json.loads((r.run_dir / "run.json").read_text())
+
+
+def test_a_start_error_in_the_extras_is_noted_and_the_run_still_collects_and_scores(tmp_path, monkeypatch):
+    """The real run_extras, with a restart that raises what start.py raises (up slower than 180 s)."""
+    monkeypatch.setattr(runner, "extra_problem", lambda name: None)
+
+    class Real(GoStub):
+        run_extras = runner.Runner.run_extras
+
+        def change_log_lines(self): return 7
+
+        def restart_for_extras(self, on):
+            from gatekeeper.start import StartError
+            raise StartError("`up` did not start (log: x): slow")
+
+    args = runner.build_parser().parse_args([str(tmp_path / "run"), "--mode", "tell", "--signer", "stand-in", "--other",
+                                             f"local:{tmp_path / 'other'}", "--extras", "ask-team"])
+    r = Real(args)
+    assert r.go() == 0 and r.calls[-2:] == ["stop", "score"]
+    run = json.loads((r.run_dir / "run.json").read_text())
+    assert run["extras_detail"]["restarted_at"] is None and "`up` did not start" in run["extras_detail"]["notes"][0]
+    assert "scored_end_at" in run
+
+
+def test_ctrl_c_inside_the_extras_still_saves_the_session_stops_everything_writes_run_json_and_ends_as_ctrl_c(tmp_path, monkeypatch):
+    monkeypatch.setattr(runner, "extra_problem", lambda name: None)
+
+    class Interrupted(GoStub):
+        def write_run_json(self): self._("write_run_json")
+        def save_session(self): self._("save_session")
+        def run_extras(self): self._("extras"); raise KeyboardInterrupt
+
+    args = runner.build_parser().parse_args([str(tmp_path / "run"), "--mode", "tell", "--signer", "stand-in", "--other",
+                                             f"local:{tmp_path / 'other'}", "--extras", "ask-team", "--save-session", str(tmp_path / "saved")])
+    r = Interrupted(args)
+    with pytest.raises(KeyboardInterrupt):
+        r.go()
+    assert r.calls[r.calls.index("timeline"):] == ["timeline", "collect", "extras", "save_session", "stop", "write_run_json"]
+
+
+def test_main_says_stopped_by_ctrl_c_when_the_extras_are_interrupted(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(runner, "extra_problem", lambda name: None)
+    monkeypatch.setattr(runner, "Runner", lambda args: type("R", (), {"go": lambda self: (_ for _ in ()).throw(KeyboardInterrupt())})())
+    runner.CONSOLE.reset()
+    code = runner.main([str(tmp_path / "run"), "--mode", "tell", "--signer", "stand-in", "--other", f"local:{tmp_path / 'other'}", "--extras", "ask-team"])
+    assert code == 1 and "stopped by Ctrl-C" in capsys.readouterr().err
+
+
+def test_without_extras_the_calls_after_the_timeline_are_mains(tmp_path, monkeypatch):
+    class Plain(GoStub):
+        def write_run_json(self): self._("write_run_json")
+
+    args = runner.build_parser().parse_args([str(tmp_path / "run"), "--mode", "tell", "--signer", "stand-in", "--other", f"local:{tmp_path / 'other'}"])
+    r = Plain(args)
+    assert r.go() == 0 and r.calls[r.calls.index("timeline"):] == ["timeline", "collect", "stop", "write_run_json", "score"]
+
+
+def test_the_dry_plan_mentions_scored_end_at_only_with_extras(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(runner, "extra_problem", lambda name: None)
+    for extra, want in (([], False), (["--extras", "ask-team"], True)):
+        runner.CONSOLE.reset()
+        assert runner.main([str(tmp_path / "run"), "--mode", "tell", "--signer", "stand-in", "--other", f"local:{tmp_path / 'other'}", *extra, "--dry"]) == 0
+        assert ("record scored_end_at" in capsys.readouterr().out) is want
