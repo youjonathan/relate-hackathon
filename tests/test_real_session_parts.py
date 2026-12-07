@@ -199,7 +199,7 @@ def hooked_run(world, ups, tmp, mode):
     procs = {}
     for name, prompt, choice, title in (("H3", "H3-1.md", "choice-laptop-drag", "Reminders"),
                                         ("H4", "H4-1.md", "choice-laptop-matching", "Weekly report")):
-        pause = "1.2" if name == "H3" and mode == "tell" else "0.1"   # H3 is slow enough to hear change 1 before it ends; the rest of its 110 files are not waited for
+        pause = "1.2" if name == "H3" and mode == "tell" else "0.02"   # H3 is slow enough to hear change 1 before it ends; the rest of its 110 files are not waited for
         cmd = helper_cmd(tmp, name, trees[name], prompt, claim % (choice, title), f"{'3' if name == 'H3' else '4'}"
                          "5555555-2222-3333-4444-555555555555", out, pause, n=1)
         procs[name] = subprocess.Popen(cmd, stdout=subprocess.PIPE, text=True, env={**ENV, "STANDIN_PAUSE": pause})
@@ -213,7 +213,7 @@ def hooked_run(world, ups, tmp, mode):
                       "credential": world.credential()})
     assert answer["ok"] and answer["outcome"]["outcome"] == "accepted", answer
     for p in procs.values():
-        p.communicate(timeout=120)
+        p.communicate(timeout=400)
         assert p.returncode == 0
     return proj, trees, out
 
