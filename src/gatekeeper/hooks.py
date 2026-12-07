@@ -591,11 +591,13 @@ def talk_on() -> bool:
 # the messages sent to one Agent with the talk turn each answers: one query on any Relate connection; `mine` is
 # the turn's id when this same Agent asked it of the team (`ASKED_TEAM`), else null
 _MESSAGES_TO = ("MATCH (m:Message)-[:SENT_TO]->(a:Agent {id: $a}) "
-                "OPTIONAL MATCH (a)-[:HEARD]->(h:Heard)-[:OF]->(m) "
+                "OPTIONAL MATCH (m)<-[:OF]-(h:Heard)<-[:HEARD]-(a) "
+                "WITH m, a, h WHERE h IS NULL "
+                "WITH m, a ORDER BY m.at, m.id LIMIT " + str(MESSAGES_VIEW) + " "
                 "OPTIONAL MATCH (m)-[:ASKED_IN]->(t:TalkTurn) "
-                "OPTIONAL MATCH (a)-[:ASKED_TEAM]->(mine:TalkTurn) WHERE mine.id = t.id "
-                "RETURN m.id AS id, m.at AS at, m.by AS by, m.words AS words, h.id AS heard, "
-                "t.id AS turn, t.asked AS asked, t.kind AS kind, mine.id AS mine "
+                "OPTIONAL MATCH (t)<-[:ASKED_TEAM]-(a2:Agent {id: $a}) "
+                "RETURN m.id AS id, m.at AS at, m.by AS by, m.words AS words, "
+                "t.id AS turn, t.asked AS asked, t.kind AS kind, a2.id AS mine "
                 "ORDER BY m.at, m.id")
 
 
@@ -609,18 +611,15 @@ def messages_to(conn, agent_id: str) -> list[dict]:
         rows = sorting.run(conn, _MESSAGES_TO, {"a": agent_id})
     except Exception:   # a copy that cannot answer tells the helper nothing, and the rest of its view stands
         return []
-    heard = {r["id"] for r in rows if r.get("heard") is not None}
     out, seen = [], set()
-    for r in rows:
-        if r["id"] in heard or r["id"] in seen:
+    for r in rows:   # the query leaves out heard messages and cuts to MESSAGES_VIEW; a message with two turns has two rows
+        if r["id"] in seen:
             continue
         seen.add(r["id"])
         mine = r.get("mine") is not None and r.get("kind") == "helper"
         out.append({"id": str(r["id"]), "at": str(r.get("at") or ""), "by": str(r.get("by") or ""),
                     "words": str(r.get("words") or ""), "turn": str(r.get("turn") or ""),
                     "asked": str(r.get("asked") or "") if mine else ""})
-        if len(out) == MESSAGES_VIEW:
-            break
     return out
 
 
@@ -2943,12 +2942,17 @@ def decide(copy_dir, chose: str, why: str, over: str = "", left_out: bool = Fals
 
 
 def installed_mode(base, program: str) -> str | None:
-    """The mode this working folder's hooks were installed in, read the way `status` reads it (the entries in the
-    program's settings file, else this clone's kit file); None when it cannot be read."""
+    """The mode this working folder's hooks really run in, by the launcher's own rule: the program's local
+    entries when they would run `UserPromptSubmit` (`local_entries_work`), else this clone's kit file when the
+    shared files are in the folder (`shared_present`); None when neither is there or it cannot be read."""
     try:
-        found = status_in(base, CODEX_SETTINGS if program == CODEX_TOOL else SETTINGS).get("mode")
-        if found not in MODES:
+        codex = program == CODEX_TOOL
+        if local_entries_work(base, program, "UserPromptSubmit"):
+            found = status_in(base, CODEX_SETTINGS if codex else SETTINGS).get("mode")
+        elif shared_present(Path(base), CODEX_SETTINGS if codex else SHARED_SETTINGS):
             found = (read_kit(base) or {}).get("RELATE_MODE")
+        else:
+            return None
         return found if found in MODES else None
     except Exception:
         return None

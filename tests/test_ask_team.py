@@ -379,3 +379,133 @@ def test_with_the_switch_off_the_stop_mode_guard_treats_an_ask_team_line_like_an
     assert "not one the hooks pass" not in off["hookSpecificOutput"]["permissionDecisionReason"]
     on_, _, _ = hook(world, "PreToolUse", "stop", extra=extra, env={"RELATE_SWITCHES_ON": "talk"})
     assert on_ is None  # with the switch on it is one of the helper's own commands, passed
+
+
+# ---- the messages query and the mode line --------------------------------------------------------
+
+# the query as it was before it matched from the message: every message ever sent to the Agent, cut in Python
+OLD_MESSAGES_TO = ("MATCH (m:Message)-[:SENT_TO]->(a:Agent {id: $a}) "
+                   "OPTIONAL MATCH (a)-[:HEARD]->(h:Heard)-[:OF]->(m) "
+                   "OPTIONAL MATCH (m)-[:ASKED_IN]->(t:TalkTurn) "
+                   "OPTIONAL MATCH (a)-[:ASKED_TEAM]->(mine:TalkTurn) WHERE mine.id = t.id "
+                   "RETURN m.id AS id, m.at AS at, m.by AS by, m.words AS words, h.id AS heard, "
+                   "t.id AS turn, t.asked AS asked, t.kind AS kind, mine.id AS mine "
+                   "ORDER BY m.at, m.id")
+
+
+def old_messages_to(conn, agent_id):
+    from gatekeeper import sorting
+    rows_ = sorting.run(conn, OLD_MESSAGES_TO, {"a": agent_id})
+    heard = {r["id"] for r in rows_ if r.get("heard") is not None}
+    out, seen = [], set()
+    for r in rows_:
+        if r["id"] in heard or r["id"] in seen:
+            continue
+        seen.add(r["id"])
+        mine = r.get("mine") is not None and r.get("kind") == "helper"
+        out.append({"id": str(r["id"]), "at": str(r.get("at") or ""), "by": str(r.get("by") or ""),
+                    "words": str(r.get("words") or ""), "turn": str(r.get("turn") or ""),
+                    "asked": str(r.get("asked") or "") if mine else ""})
+        if len(out) == hooks.MESSAGES_VIEW:
+            break
+    return out
+
+
+def test_messages_to_gives_the_same_rows_as_the_older_query_on_a_graph_of_every_case(tmp_path, monkeypatch):
+    from pathlib import Path
+    from gatekeeper import kinds as K
+    from gatekeeper.store import Store
+    st = Store.open(tmp_path / "g", K.load(Path(__file__).resolve().parent.parent / "kinds" / "team.toml"))
+    try:
+        c = st.connection
+        me, other = "agent-me", "agent-other"
+        for a in (me, other):
+            c.execute("CREATE (:Agent {id: $a, name: $a})", {"a": a})
+        c.execute("CREATE (:Version {id: 'v1'})")
+        # turns: one I asked the team (helper), one another agent asked (helper), one a person asked (kind asked)
+        c.execute("MATCH (a:Agent {id: $a}) CREATE (a)-[:ASKED_TEAM]->(:TalkTurn {id: 't-mine', kind: 'helper', asked: 'my question'})", {"a": me})
+        c.execute("MATCH (a:Agent {id: $a}) CREATE (a)-[:ASKED_TEAM]->(:TalkTurn {id: 't-theirs', kind: 'helper', asked: 'their question'})", {"a": other})
+        c.execute("CREATE (:TalkTurn {id: 't-person', kind: 'asked', asked: 'a person asked'})")
+        cases = [  # id, to, turn, heard by me, heard by the other
+            ("m01", me, "t-mine", False, False),     # an answer, unheard
+            ("m02", me, "t-mine", True, False),      # an answer, heard
+            ("m03", me, None, False, False),         # plain, unheard
+            ("m04", me, None, True, False),          # plain, heard
+            ("m05", me, "t-theirs", False, False),   # answers another agent's turn: worded plain
+            ("m06", me, "t-person", False, False),   # sent from a person's own turn
+            ("m07", me, "t-mine", False, True),      # heard only by the other agent: still unheard for me
+            ("m08", other, "t-theirs", False, False),  # to the other agent
+            ("m09", other, None, False, True),
+        ]
+        for i, (mid, to, turn, mine_heard, other_heard) in enumerate(cases):
+            c.execute("MATCH (a:Agent {id: $a}) CREATE (:Message {id: $m, at: $at, by: 'Maya', words: 'words ' + $m})-[:SENT_TO]->(a)",
+                      {"a": to, "m": mid, "at": f"2026-12-06T10:00:{i:02d}Z"})
+            if turn:
+                c.execute("MATCH (m:Message {id: $m}), (t:TalkTurn {id: $t}) CREATE (m)-[:ASKED_IN]->(t)", {"m": mid, "t": turn})
+            for who, heard in ((me, mine_heard), (other, other_heard)):
+                if heard:
+                    c.execute("MATCH (a:Agent {id: $a}), (m:Message {id: $m}) CREATE (a)-[:HEARD]->(:Heard {id: $h})-[:OF]->(m)",
+                              {"a": who, "m": mid, "h": f"h-{who}-{mid}"})
+        # a heard version must not matter
+        c.execute("MATCH (a:Agent {id: $a}), (v:Version {id: 'v1'}) CREATE (a)-[:HEARD]->(:Heard {id: 'hv'})-[:OF]->(v)", {"a": me})
+        for who in (me, other, "agent-nobody"):
+            assert hooks.messages_to(st.connection, who) == old_messages_to(st.connection, who), who
+        got = hooks.messages_to(st.connection, me)
+        assert [m["id"] for m in got] == ["m01", "m03", "m05", "m06", "m07"]
+        assert [bool(m["asked"]) for m in got] == [True, False, False, False, True]
+        # the cut to MESSAGES_VIEW is in the query, oldest first
+        monkeypatch.setattr(hooks, "MESSAGES_VIEW", 3)
+        monkeypatch.setattr(hooks, "_MESSAGES_TO", hooks._MESSAGES_TO.replace("LIMIT 200", "LIMIT 3"))
+        assert [m["id"] for m in hooks.messages_to(st.connection, me)] == ["m01", "m03", "m05"]
+    finally:
+        st.close()
+
+
+def local_entries_broken(world):
+    """The working folder's local entries point at a checkout that is gone, so the launcher does not step aside."""
+    path = folder_of(world) / hooks.SETTINGS
+    path.write_text(path.read_text(encoding="utf-8").replace("PYTHONPATH=", "PYTHONPATH=/gone/"), encoding="utf-8")
+
+
+def git_folder(world):
+    folder = folder_of(world)
+    subprocess.run(["git", "init", "-q", "-b", "main", str(folder)], check=True, capture_output=True)
+    return folder
+
+
+def test_broken_local_entries_in_record_mode_with_a_kit_file_in_tell_print_the_tell_sentence(world, ups, on):
+    started(world, ups)
+    folder = git_folder(world)
+    hooks.install_shared(folder, world.laptop, MAYA, "tell", False)   # the kit file says tell
+    hooks.install_one(folder, world.laptop, MAYA, "record")           # a local install in record mode, then broken
+    assert hooks.installed_mode(folder, hooks.TOOL) == "record"
+    local_entries_broken(world)
+    assert hooks.local_entries_work(folder, hooks.TOOL, "UserPromptSubmit") is False
+    done = ask(world)
+    assert done.returncode == 0, done.stderr
+    assert done.stdout == DONE + "\n"   # the launcher runs the kit file's tell mode, so the answer will be shown
+
+
+def test_working_local_entries_win_over_the_kit_file(world, ups, on):
+    started(world, ups)
+    folder = git_folder(world)
+    hooks.install_shared(folder, world.laptop, MAYA, "tell", False)
+    hooks.install_one(folder, world.laptop, MAYA, "record")
+    assert hooks.local_entries_work(folder, hooks.TOOL, "UserPromptSubmit") is True
+    assert ask(world).stdout == RECORD_ONLY + "\n"
+
+
+@pytest.mark.parametrize("mode,line", [("tell", DONE), ("record", RECORD_ONLY)])
+def test_with_only_the_shared_files_and_the_kit_file_the_line_is_the_kit_files_mode(world, ups, on, mode, line):
+    started(world, ups)
+    folder = git_folder(world)
+    hooks.install_shared(folder, world.laptop, MAYA, mode, False)
+    assert hooks.local_entries_work(folder, hooks.TOOL, "UserPromptSubmit") is False
+    assert ask(world).stdout == line + "\n"
+
+
+def test_the_line_is_only_the_plain_one_when_no_entries_and_no_shared_files_are_there(world, ups, on):
+    started(world, ups)
+    done = ask(world)
+    assert done.returncode == 0, done.stderr
+    assert done.stdout == "Your question is recorded.\n"
