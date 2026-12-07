@@ -141,13 +141,16 @@ def results(replay, tmp_path_factory):
     assert proc.returncode == 0, proc.stderr
     js = json.loads(proc.stdout.strip().splitlines()[-1])
     py = {}
-    os.environ["HOME"] = str(tmp_path_factory.mktemp("pyhome"))
-    for t in times:
-        cut = _cut_session(tmp_path_factory.mktemp("cut") / "example", t) if t != last else SESSION
-        root = tmp_path_factory.mktemp("played")
-        graph = make.play_session(cut, "maya", root)
-        py[t] = _page_answers(graph.parent, t, [None, idea, "idea-nobody-has"])
-    return cases, js, py, times, idea, moments
+    # HOME is a temporary folder while this module's tests run, and is put back when they finish, so tests that
+    # run later in the same process see the HOME they started with
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setenv("HOME", str(tmp_path_factory.mktemp("pyhome")))
+        for t in times:
+            cut = _cut_session(tmp_path_factory.mktemp("cut") / "example", t) if t != last else SESSION
+            root = tmp_path_factory.mktemp("played")
+            graph = make.play_session(cut, "maya", root)
+            py[t] = _page_answers(graph.parent, t, [None, idea, "idea-nobody-has"])
+        yield cases, js, py, times, idea, moments
 
 
 def _expected(py, case, idea):
