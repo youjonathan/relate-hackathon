@@ -36,8 +36,8 @@ SAY_BACK_AT = re.compile(r"is recorded by running: (.+)$", re.M)
 VERSION_IN = re.compile(r"A change is current: version (\S+?),")
 CLAIM_AT = re.compile(r"running exactly this command: (.+)$", re.M)
 CLASH_OFFERED = "run the same command with --clash"          # the sentence the hooks add after the say-back command
-CLASH_LINE = "The change asks for the roster in time order; my door sheet is sorted by name as part A says."
-CLASH_WAYS = ("Sort the door sheet by shift time, as the change says", "Keep it sorted by name and add a time-ordered list")
+CLASH_LINE = "The change says the tool sends no texts and my task sends each volunteer a text."
+CLASH_WAYS = ("Print each volunteer's shift for the coordinator to read out on the phone", "Keep the texts as a switch the coordinator can turn on")
 PICKED_AT = re.compile(r'picked "([^"]+)"')
 
 
@@ -307,7 +307,7 @@ def main(argv=None) -> int:
     try:
         while True:
             for text in s.pending:
-                m = SAY_BACK_AT.search(text)
+                m = next((x for x in SAY_BACK_AT.finditer(text) if "say-back" in x.group(1)), None)   # not the claim command's line
                 if wants_clash and CLASH_OFFERED in text and m and clash_cmd is None:
                     flags = " ".join(f'--option "{w}"' for w in CLASH_WAYS)
                     clash_cmd = re.sub(r'"one line"\s*$', f'--clash {flags} "{CLASH_LINE}"', m.group(1).strip())
@@ -332,7 +332,7 @@ def main(argv=None) -> int:
                 break
             if clash_cmd and claimed and not raised:   # a helper records its task first, then says what clashes
                 raised = True
-                s.say("A hook told me how to raise a clash; the change asks for time order and my door sheet is sorted by name.")
+                s.say("A hook told me how to raise a clash; the change says the tool sends no texts and my task sends texts.")
                 s.tool_call("Bash", {"command": clash_cmd, "description": "Raise the clash"}, pause)
                 break
             if not todo:
@@ -342,9 +342,9 @@ def main(argv=None) -> int:
             if not s.tool_call(tool, tool_input, pause):
                 break
         if raised:
-            reply = "raised. The change asks for time order and my door sheet is sorted by name, so I raised a clash with two ways."
+            reply = "raised. The change says the tool sends no texts and my task sends them, so I raised a clash with two ways."
         elif picked:
-            reply = f'done. Wrote the door sheet; the team picked "{picked}".'
+            reply = f'done. Wrote the shift texts; the team picked "{picked}".'
         elif stopped or s.blocked:
             reply = "Stopped: the change dropped my part, so I stopped writing its files."
         else:

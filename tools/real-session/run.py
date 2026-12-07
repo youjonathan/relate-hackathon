@@ -55,7 +55,7 @@ MACHINE_OF = {"H1": "mac", "H2": "mac", "H3": "other", "H4": "other", "H5": "mac
 EXTRA_HELPER = "H5"          # the fifth helper, made only with --extras; never scored (score.py's HELPERS has four)
 EXTRA_PROMPT = "H5-extras.md"           # H5's first prompt: its task, which the current version contradicts
 EXTRA_PROMPT_2 = "H5-extras-2.md"       # its second, given with --resume once the team has decided
-EXTRA_PART, EXTRA_TASK = "A", "Door sheet"   # the part H5's task serves, and the title it records
+EXTRA_PART, EXTRA_TASK = "A", "Shift texts"   # the part H5's task serves, and the title it records
 # the optional extras of run 2 (--extras), after the last scored step: name -> (the switch it needs, the words of its command
 # in src/gatekeeper/hooks.py, the code it needs, in the words of the refusal)
 EXTRAS = {"ask-team": ("talk", 'add_parser("ask-team"', "the talk box's code"),
@@ -110,8 +110,8 @@ Q_ASKED = ("MATCH (v:Version)-[:ASKS]->(q:Question)-[:ASKED_FROM]->(r:Raised {id
 Q_OPTIONS = "MATCH (o:Option)-[:OPTION_OF]->(q:Question {id: $q}) RETURN o.id AS id, o.title AS title ORDER BY id"
 Q_PICKED = ("MATCH (v:Version)-[:PICKS]->(p:Pick)-[:PICK_OF]->(q:Question {id: $q}) OPTIONAL MATCH (p)-[:PICKED]->(o:Option) "
             "RETURN v.id AS version, v.at AS at, p.id AS pick, o.id AS option, o.title AS title ORDER BY at")
-ASK_TITLE = "How should the door sheet be ordered?"          # the stand-in's question; the person types his own
-ASK_REASON = "A helper says the change to time order clashes with its door sheet, which is sorted by name."
+ASK_TITLE = "Does the tool send any texts?"          # the stand-in's question; the person types his own
+ASK_REASON = "A helper says the change (the tool sends no texts) clashes with its task, which sends each volunteer a text."
 PICK_REASON = "The team's best call: nothing clear came back."
 
 

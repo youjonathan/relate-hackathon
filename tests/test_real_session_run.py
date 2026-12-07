@@ -1563,3 +1563,91 @@ def test_the_dry_plan_mentions_scored_end_at_only_with_extras(tmp_path, monkeypa
         runner.CONSOLE.reset()
         assert runner.main([str(tmp_path / "run"), "--mode", "tell", "--signer", "stand-in", "--other", f"local:{tmp_path / 'other'}", *extra, "--dry"]) == 0
         assert ("record scored_end_at" in capsys.readouterr().out) is want
+
+
+# ---- phase 2: the open-question flow's pieces and --extras-only ------------------------------------------------------
+
+def test_extras_only_is_refused_with_a_person_signer_or_without_extras_and_makes_nothing(tmp_path):
+    person = run_py(*base_args(tmp_path, "person"), "--extras-only", "--extras", "open-question")
+    assert person.returncode == 1 and "--extras-only needs --signer stand-in" in person.stderr and nothing_made(tmp_path)
+    bare = run_py(*base_args(tmp_path), "--extras-only")
+    assert bare.returncode == 1 and "--extras-only needs --extras" in bare.stderr and nothing_made(tmp_path)
+
+
+def test_extras_only_with_the_stand_in_and_an_extra_is_accepted_and_runs_no_scored_helper(tmp_path, monkeypatch):
+    args = runner.build_parser().parse_args([*map(str, base_args(tmp_path)), "--extras-only", "--extras", "open-question"])
+    assert runner.check_args(args) is None
+    r = runner.Runner(args)
+    assert r.extras_only and r.helpers_on(r.mac) == ["H5"] and r.helpers_on(r.other) == []
+    plain = runner.Runner(runner.build_parser().parse_args([*map(str, base_args(tmp_path / "b"))]))
+    assert not plain.extras_only and plain.helpers_on(plain.mac) == ["H1", "H2"]
+
+
+def test_the_dry_plan_of_an_extras_only_run_says_so_and_a_plain_one_does_not(tmp_path, capsys):
+    assert runner.main([*map(str, base_args(tmp_path)), "--extras-only", "--extras", "open-question", "--dry"]) == 0
+    assert "EXTRAS-ONLY" in capsys.readouterr().out
+    assert runner.main([*map(str, base_args(tmp_path / "p")), "--dry"]) == 0
+    assert "EXTRAS-ONLY" not in capsys.readouterr().out
+
+
+def test_h5s_prompts_name_a_task_and_no_switch_while_h1_to_h4_never_hear_of_a_clash():
+    first_prompt = (TOOLS / "prompts" / "H5-extras.md").read_text()
+    assert "{{CLAIM}}" in first_prompt and "shift texts" in first_prompt.lower() and "--clash" not in first_prompt
+    assert (TOOLS / "prompts" / "H5-extras-2.md").read_text().count("Reply \"done\"") == 1
+    for name in ("H1-1", "H2-0", "H2-1", "H3-1", "H4-1"):
+        text = (TOOLS / "prompts" / f"{name}.md").read_text().lower()
+        assert not any(w in text for w in ("clash", "questions", "talk switch", "switch"))
+
+
+def test_h5_claims_part_a_under_its_own_task_title(tmp_path, monkeypatch):
+    r = extras_runner(tmp_path, monkeypatch, "--extras", "open-question")
+    r.part_ids = {"A": "choice-a"}
+    line = r.claim_line(r.mac, "H5", runner.EXTRA_PART, runner.EXTRA_TASK)
+    assert "--choice choice-a \"Shift texts\"" in line and "gatekeeper.hooks claim" in line
+
+
+def test_hook_words_reads_only_what_the_hooks_added_in_order(tmp_path):
+    def wrap(obj, at):
+        return json.dumps({"read_at": at, "line": json.dumps(obj)})
+    out = {"hookSpecificOutput": {"additionalContext": "A change is current: version v2, ..."}}
+    lines = [wrap({"type": "system", "subtype": "hook_response", "hook_name": "SessionStart:startup", "stdout": json.dumps(out)}, "t1"),
+             wrap({"type": "system", "subtype": "hook_response", "hook_name": "Stop", "stdout": ""}, "t2"),
+             wrap({"type": "assistant", "message": {}}, "t3")]
+    path = tmp_path / "H5-1.jsonl"
+    path.write_text("\n".join(lines) + "\n")
+    assert runner.Runner.hook_words(path) == [{"at": "t1", "hook": "SessionStart:startup", "words": "A change is current: version v2, ..."}]
+    assert runner.Runner.hook_words(tmp_path / "none.jsonl") == []
+
+
+def test_the_open_question_result_names_the_first_thing_that_is_wrong(tmp_path, monkeypatch):
+    r = extras_runner(tmp_path, monkeypatch, "--extras", "open-question")
+    words = {"H5-1": "run the same command with --clash", "H5-2": 'This change settles the question "x"'}
+    ok = {"raised": {"id": "r"}, "asked": {"version": "v"}, "picked": {"version": "p"}}
+    other = {"read": True, "items": {"raised": {"found": True}, "pick": {"found": True}}, "refused_during": 0}
+    r.helper_pids[("H5", 2)] = 1
+    monkeypatch.setattr(r, "helper_info", lambda h, n: {"end_reason": "finished"})
+    assert r.oq_problem(ok, words, other) is None
+    assert r.oq_problem({**ok, "raised": None}, words, other) == "H5 raised no clash"
+    assert r.oq_problem({**ok, "picked": None}, words, other) == "the question was not picked"
+    assert "was not told how to raise" in r.oq_problem(ok, {**words, "H5-1": ""}, other)
+    assert "did not hear the pick" in r.oq_problem(ok, {**words, "H5-2": ""}, other)
+    assert "lacks the pick record" in r.oq_problem(ok, words, {**other, "items": {"pick": {"found": False}}})
+    assert "refused 2 request" in r.oq_problem(ok, words, {**other, "refused_during": 2})
+    assert "could not be read" in r.oq_problem(ok, words, {"read": False})
+
+
+def test_the_ask_team_flow_is_a_seam_that_fails_cleanly_until_the_talk_box_is_on_main(tmp_path, monkeypatch):
+    r = extras_runner(tmp_path, monkeypatch, "--extras", "ask-team")
+    with pytest.raises(runner.ExtraFailed, match="not built yet"):
+        r.flow_ask_team()
+    r.extras_detail = {"notes": []}
+    r.run_extra_flows()
+    assert r.extras_results["ask-team"] == (False, "the ask-team flow is not built yet")
+
+
+def test_extras_results_print_one_line_each(tmp_path, monkeypatch, capsys):
+    r = extras_runner(tmp_path, monkeypatch, "--extras", "open-question,ask-team")
+    r.extras_results = {"open-question": (True, "")}
+    r.say_extras_results()
+    out = capsys.readouterr().out
+    assert "open-question: passed" in out and "ask-team: failed: it did not run" in out
