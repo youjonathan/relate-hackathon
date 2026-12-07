@@ -274,7 +274,7 @@ class Handler(BaseHTTPRequestHandler):
         if body is None:
             return
         w: AppWrites = self.server.writes
-        turn = self._talk_turn(name, body)   # the talk turn a change or question was drafted from, when it says so
+        turn = self._talk_turn(self.server.data.root, name, body)   # the talk turn a change or question was drafted from, when it says so
         calls = {"make": lambda: w.make_draft(body), "admission": lambda: w.admission(body),
                  "suggest": lambda: w.make_suggestion(body),
                  "demo_draft": lambda: w.make_demo_draft(body), "demo_run": lambda: w.make_demo_run(body),
@@ -302,10 +302,11 @@ class Handler(BaseHTTPRequestHandler):
             ask = lambda ask=ask: self._noting(turn, ask())
         self._answer(ask)
 
-    def _talk_turn(self, name, body) -> str:
+    @staticmethod
+    def _talk_turn(copy_dir, name, body) -> str:
         """The optional `talk_turn` field of a change draft or a question draft, taken out of `body` (the draft
         routes refuse unknown fields) and kept only if it is a turn id; with the talk switch off nothing is taken out."""
-        if not talk_on(self.server.data.root) or name not in ("make", "question_draft") or not isinstance(body, dict) \
+        if not talk_on(copy_dir) or name not in ("make", "question_draft") or not isinstance(body, dict) \
                 or "talk_turn" not in body:   # with the switch off the body goes on untouched, so the draft routes refuse it
             return ""
         turn = body.pop("talk_turn")

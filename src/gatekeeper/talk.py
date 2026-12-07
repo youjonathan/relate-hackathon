@@ -17,7 +17,7 @@ import unicodedata
 from . import assistant, decided, handout, sorting, talkrecords
 from .assistant import SuggestionError, _strip
 from .eventstate import EventStateError
-from .pagedata import PageDataError
+from .pagedata import PageDataError, cannot_hear
 
 TALK = assistant.CONTRACT["talk"]
 NO_KEY = "No assistant is connected: this page server has no ANTHROPIC_API_KEY."
@@ -251,9 +251,11 @@ def facts(data, turns, handouts=None) -> list[dict]:
             raise SortingBusy(COULD_NOT) from None
         label = f'version {num[now[0]["id"]]}'
         means = {"stop": "stop", "warning": "a warning", "carry on": "carry on"}
+        listed = {x["id"] for x in data.helpers()["helpers"] if x.get("listed_by")}
         for h in shown.get("helpers", []):
             heard = (f'{h["name"]} heard {label} at {_when(h["heard_at"])}.' if h["heard"]
-                     else f'{h["name"]} has not heard {label} yet.')
+                     else f'{h["name"]} cannot hear {label}.' if cannot_hear(h["tool"], h["id"] in listed)
+                     else f'{h["name"]} has not heard {label} yet.')   # a listed helper or a program with no hooks is never "not heard"
             mean = means.get(h["answer"])
             if mean:
                 why = f' ({h["why_text"]})' if h["why_text"] else ""

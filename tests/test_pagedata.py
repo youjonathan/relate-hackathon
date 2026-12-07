@@ -752,10 +752,8 @@ def test_a_copy_whose_kinds_have_no_said_back_gives_null_everywhere(tmp_path):
     d = make_copy(tmp_path / "copy")
     add_said(d, "priya-claude-1", "version-2", "never read")
     # a kinds file from before the kind: no SaidBack kind, no SAID link, no OF pair for it
-    text = old.replace('[kinds.SaidBack]\nfields = ["line", "at"]\n', "")
-    text = text.replace('OVERTURNS     = [["Overturn", "Decided"], ["Overturn", "SaidBack"]]', 'OVERTURNS     = [["Overturn", "Decided"]]').replace('  ["OVERTURNS", "Overturn", "SaidBack"],\n', "")
-    text = text.replace(', ["SaidBack", "Version"]', "").replace(', ["SaidBack", "Overturn"]', "").replace('SAID      = [["Agent", "SaidBack"]]\n', "")
-    text = text.replace('RAISES        = [["Raised", "SaidBack"]]\n', "")
+    from test_demo_statements import kinds_without
+    text = kinds_without(tmp_path, ["SaidBack"], "no-said-back.toml").read_text(encoding="utf-8")
     assert "SaidBack" not in text.split("[signed]")[0]
     (d / "kinds.toml").write_text(text, encoding="utf-8")
     with PageData(d) as pd:
