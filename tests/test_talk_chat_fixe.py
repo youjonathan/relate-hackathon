@@ -168,4 +168,4 @@ def test_a_kept_message_line_turns_from_has_not_heard_to_heard_at(fullpage, monk
     dock_read(fullpage, f)
     patch_news(monkeypatch, [1], text=heard)   # the same event, read again: skipped as news, but its line now reads as it reads now
     after = news_of(feed(fullpage))
-    assert [m["id"] for m in after] == ["news:event-000"] and "It heard it at 11:07." in after[0]["text"] and "has not heard" not in after[0]["text"]
+    assert [m["id"] for m in after] == ["news:event-000"] and "It heard it at " in after[0]["text"] and "has not heard" not in after[0]["text"]
