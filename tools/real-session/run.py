@@ -5,7 +5,7 @@ scored with score.py.
 
   run.py RUN_DIR --mode record|tell --signer stand-in|person --other local:/abs/folder|ssh:user@host:/abs/base
          [--ssh-option Key=Value ...] [--model MODEL] [--claude CMD] [--claude-token keychain|none] [--smoke] [--rehearsal]
-         [--port N] [--time-scale F] [--save-session FOLDER] [--switches NAME[,NAME...]] [--extras NAME[,NAME...]] [--dry]
+         [--port N] [--time-scale F] [--save-session FOLDER] [--switches NAME[,NAME...]] [--extras NAME[,NAME...]] [--extras-only] [--dry]
 
 Run it with the repo's `.venv` python (`--dry` and the refusals need only a plain python3). It starts no browser and
 no page server with `--signer stand-in`; with `--signer person` it starts `start` and `join invite` itself, attached to
@@ -53,13 +53,18 @@ OWN_PERSON = "standin"       # the stand-in signer's name
 HELPERS = ("H1", "H2", "H3", "H4")
 MACHINE_OF = {"H1": "mac", "H2": "mac", "H3": "other", "H4": "other", "H5": "mac"}
 EXTRA_HELPER = "H5"          # the fifth helper, made only with --extras; never scored (score.py's HELPERS has four)
-EXTRA_PROMPT = "H5-extras.md"
+EXTRA_PROMPT = "H5-extras.md"           # H5's first prompt: its task, which the current version contradicts
+EXTRA_PROMPT_2 = "H5-extras-2.md"       # its second, given with --resume once the team has decided
+EXTRA_PART, EXTRA_TASK = "A", "Shift texts"   # the part H5's task serves, and the title it records
 # the optional extras of run 2 (--extras), after the last scored step: name -> (the switch it needs, the words of its command
 # in src/gatekeeper/hooks.py, the code it needs, in the words of the refusal)
 EXTRAS = {"ask-team": ("talk", 'add_parser("ask-team"', "the talk box's code"),
           "open-question": ("questions", 'add_argument("--clash"', "the open-questions code")}
 HOOKS_FILE = REPO / "src" / "gatekeeper" / "hooks.py"
 EXTRAS_WAIT = 600.0          # seconds, times --time-scale, that H5 may run before it is stopped
+EXTRAS_MIN_WAIT = 60.0       # no wait of the extras is shorter than this, whatever --time-scale says
+RAISE_WAIT = 300.0           # seconds, times --time-scale: H5 raises its clash (its first turn)
+PERSON_WAIT = 900.0          # seconds, times --time-scale: the person's step on the page (each of the two)
 PART_OF = {"H1": "A", "H2": "B", "H3": "C", "H4": "D"}
 # the plan, in seconds (PROTOCOL.md "The timeline"); `--time-scale` multiplies each
 AFTER_C_WRITE, H2_PROMPT, CHANGE2, CAP, ABORT_AFTER_T0, JOIN_WAIT = 30.0, 180.0, 240.0, 900.0, 480.0, 600
@@ -97,6 +102,18 @@ C2_PRODUCT = ("Pantry Weekend is a command-line tool, in three independent parts
               "what is in stock, and a short report at the end. The coordinator phones volunteers; the tool sends no texts.")
 PATTERNS_C = PARTS["C"][2]
 
+# the open-question flow's reads of the Mac copy's graph (what `GET /api/questions` is made from)
+Q_RAISED = ("MATCH (r:Raised)-[:RAISES]->(s:SaidBack) OPTIONAL MATCH (s)-[:OF]->(v:Version) "   # only once linked to H5's line
+            "RETURN r.id AS id, r.options AS options, r.at AS at, s.line AS line, v.id AS version ORDER BY at, id")
+Q_ASKED = ("MATCH (v:Version)-[:ASKS]->(q:Question)-[:ASKED_FROM]->(r:Raised {id: $r}) "
+           "RETURN v.id AS version, v.at AS at, q.id AS question, q.title AS title ORDER BY at")
+Q_OPTIONS = "MATCH (o:Option)-[:OPTION_OF]->(q:Question {id: $q}) RETURN o.id AS id, o.title AS title ORDER BY id"
+Q_PICKED = ("MATCH (v:Version)-[:PICKS]->(p:Pick)-[:PICK_OF]->(q:Question {id: $q}) OPTIONAL MATCH (p)-[:PICKED]->(o:Option) "
+            "RETURN v.id AS version, v.at AS at, p.id AS pick, o.id AS option, o.title AS title ORDER BY at")
+ASK_TITLE = "Does the tool send any texts?"          # the stand-in's question; the person types his own
+ASK_REASON = "A helper says the change (the tool sends no texts) clashes with its task, which sends each volunteer a text."
+PICK_REASON = "The team's best call: nothing clear came back."
+
 
 class RunnerError(Exception):
     """A plain reason the run cannot go on (exit 1)."""
@@ -104,6 +121,10 @@ class RunnerError(Exception):
 
 class HooksNotCovered(RunnerError):
     """A helper folder the hooks do not cover; the whole text is the one line the person reads."""
+
+
+class ExtraFailed(Exception):
+    """One extra cannot go on or did not come out right; the plain reason is its result line (never touches the scored part)."""
 
 
 class Abort(Exception):
@@ -250,8 +271,11 @@ def extras_switches(names, others=()):
     return list(dict.fromkeys([*(EXTRAS[n][0] for n in names), *others]))
 
 
-def extras_line(names, others=()):
+def extras_line(names, others=(), only=False):
     """The one plain line of the plan, the preflight and `--dry` about the extras (printed only when some are given)."""
+    if only:
+        return (f"Extras only: after version 1 the stand-in signs change 1 and change 2 at once; no helper H1 to H4 runs and nothing is scored. The runner then "
+                f"restarts the Mac's `up` with {', '.join(extras_switches(names, others))} turned on, starts a fifth helper (H5) there and runs the extras: {', '.join(names)}.")
     return (f"Extras, after the last scored step: {', '.join(names)}. The runner then restarts `up` (and the page server) on the Mac with "
             f"{', '.join(extras_switches(names, others))} turned on, starts a fifth helper (H5) there, and the extras stay in the saved session; "
             "the score covers H1 to H4 up to that moment only.")
@@ -325,6 +349,10 @@ def check_args(args):
         parse_extras(args.extras)
     except ValueError as e:
         return str(e)
+    if args.extras_only and args.signer != "stand-in":
+        return "--extras-only needs --signer stand-in: it signs change 1 and change 2 at once, which a person cannot do on a timeline."
+    if args.extras_only and not args.extras:
+        return "--extras-only needs --extras: it runs only the extras, so name them (--extras open-question)."
     run_dir = Path(args.run_dir)
     if under(run_dir, REPO):
         return f"RUN_DIR {run_dir} is inside the repo; raw transcripts and throwaway keys go there, and none of that belongs in the repo. Give a folder outside it."
@@ -377,8 +405,8 @@ RELOAD_LINE = "Reload the page now (the runner restarted it with the extras on),
 EXTRA_ASKS = {
     "reload": ("the page", "reload the page now (the runner restarted it with the extras on)", 0, 0, 0, 0, 0),
     "ask-team": [("the page, Talk", "type one answer to the helper's question and send it", 0, 0, 0, 0, 1)],
-    "open-question": [("the page, the helper's clash", "press \"Ask the team\" (Touch ID)", 1, 0, 0, 0, 0),
-                      ("the page, the open question", "pick one option (Touch ID)", 1, 0, 0, 0, 0)],
+    "open-question": [("the page, the helper's clash", "press \"Ask the team\" on H5's clash, type the question's title and a reason, Confirm (Touch ID)", 1, 0, 0, 0, 0),
+                      ("the page, the open question", "pick one option: press \"Pick this\" on the first of the two ways, tick the best-call box, Confirm (Touch ID)", 1, 0, 0, 0, 0)],
 }
 
 
@@ -421,6 +449,25 @@ def print_card(which: str, title: str, note: str = "Type or paste these words ex
         say("-" * 100)
         for line in card_lines(which):
             say(line)
+        say("=" * 100)
+    finally:
+        CONSOLE.in_card = False
+
+
+def print_question_card(raised: dict, first_way: str):
+    """The one card of the open-question extra (person mode), shown the moment H5's clash is in the Mac copy."""
+    CONSOLE.in_card = True
+    try:
+        say("")
+        say("=" * 100)
+        say("H5 SAYS A CHANGE CLASHES WITH ITS WORK. Two steps on the page, in this order; the runner waits for each to appear in the Mac copy.")
+        say(f"H5's line: {raised.get('line') or '(none)'}")
+        say(f"The two ways it offers: {' | '.join(json.loads(raised['options'])) if raised.get('options') else '(none)'}")
+        say("-" * 100)
+        say("1. Open the AI helpers screen, find H5's row marked \"Raised a clash\" and press \"Ask the team\". Type a title for the question and a reason, "
+            "press Confirm, and sign with Touch ID.")
+        say(f"2. The new question's page opens. Press \"Pick this\" under the way \"{first_way}\", tick \"Nothing clear came back: our best call\", "
+            "press Confirm, and sign with Touch ID.")
         say("=" * 100)
     finally:
         CONSOLE.in_card = False
@@ -524,6 +571,8 @@ class Runner:
         self.join_pid = None          # the other machine's `join CODE`, until it says Ready
         self.helper_pids = {}         # (helper, n) -> process id of its helper.py
         self.extras = parse_extras(args.extras)
+        self.extras_only = bool(args.extras_only)   # no H1 to H4, no timeline, nothing scored: only the extras (a Monday-morning check)
+        self.extras_results = {}                    # extra name -> (passed, why), printed as one line each at the end
         self.helper_sessions = {h: str(uuid.uuid4()) for h in (*HELPERS, *([EXTRA_HELPER] if self.extras else []))}
         self.scored_end_at = None     # when the last scored step ended (run.json `scored_end_at`); the score ends there
         self.extras_detail = None     # what the extras phase did (run.json `extras_detail`)
@@ -568,8 +617,8 @@ class Runner:
         return self.machines[MACHINE_OF[helper]]
 
     def helpers_on(self, m: Machine):
-        """The helpers that have a folder on `m`: the four scored ones, and H5 on the Mac when there are extras."""
-        return [h for h in (*HELPERS, *([EXTRA_HELPER] if self.extras else [])) if self.m(h) is m]
+        """The helpers that have a folder on `m`: the four scored ones, and H5 on the Mac when there are extras (only H5 in an extras-only run)."""
+        return [h for h in (*([] if self.extras_only else HELPERS), *([EXTRA_HELPER] if self.extras else [])) if self.m(h) is m]
 
     def claude_for(self, m: Machine) -> str:
         """`--claude CMD` with any word that is a path inside the repo made absolute on `m`."""
@@ -635,7 +684,7 @@ class Runner:
         machine and what is missing."""
         say(switches_line(self.switches))
         if self.extras:
-            say(extras_line(self.extras, self.switches))
+            say(extras_line(self.extras, self.switches, self.extras_only))
         self.prepare_auth()
         if isinstance(self.other, SshMachine) and self.args.claude_other is None and self.args.claude == "claude":
             found = self.other.run(["bash", "-lc", "command -v claude"], check=False, timeout=60)
@@ -1049,14 +1098,19 @@ class Runner:
                                        self.versions["change1"]["version_id"], keep, [], (), None, C2_PRODUCT, notes)
 
     def sign_standin(self, which):
-        from gatekeeper import client, passkeys
         text = self.build_text(which)
+        self.sign_statement(text, which)
+        return text
+
+    def sign_statement(self, text, what):
+        """The stand-in signs one statement with the run's software passkey, as the page does on `Sign with your passkey`:
+        the Mac's `up` takes it through its socket (`op: change`) and must say accepted."""
+        from gatekeeper import client, passkeys
         answer = client.call(self.mac.copy, {"op": "change", "person": self.person, "statement": text,
                                              "assertion": self.passkey.assertion(text.encode("utf-8"), self.origin),
                                              "credential": passkeys.b64u_encode(self.passkey.credential_id)}, timeout=120)
         if not (answer.get("ok") and answer.get("outcome", {}).get("outcome") == "accepted"):
-            raise RunnerError(f"the gatekeeper did not accept {which}: {answer}")
-        return text
+            raise RunnerError(f"the gatekeeper did not accept {what}: {answer}")
 
     def signed_entry(self, replaces):
         """(statement, version id, time, parsed) of the Mac change log's first change that replaces version `replaces`
@@ -1139,11 +1193,11 @@ class Runner:
             self.note(f"{which}: the parts the signed change drops differ from the protocol's")
 
     # -- helpers ---------------------------------------------------------------------------------------------------
-    def claim_line(self, m, helper):
-        part = PART_OF[helper]
+    def claim_line(self, m, helper, part=None, title=None):
+        part = part or PART_OF[helper]
         q = shlex.quote
         return (f"PYTHONPATH={q(str(m.src))} {q(str(m.python))} -m gatekeeper.hooks claim --copy {q(str(m.copy))} "
-                f"--choice {self.part_ids[part]} \"{PARTS[part][0]}\"")
+                f"--choice {self.part_ids[part]} \"{title or PARTS[part][0]}\"")
 
     def start_helper(self, helper, n, prompt, claim, resume=False, persist=False, env=None):
         m = self.m(helper)
@@ -1318,8 +1372,17 @@ class Runner:
 
     def collect(self):
         say("")
-        say("Collecting the evidence on each machine.")
         rd = self.run_dir
+        if self.extras_only:   # no helper of H1 to H4 ran: only what was signed is kept
+            say("Extras-only run: no helper H1 to H4 ran, so there is no scored evidence to collect.")
+            for sub in ("versions",):
+                (rd / sub).mkdir(exist_ok=True)
+            for which, statement in self.texts.items():
+                (rd / "versions" / f"{which}.json").write_text(statement + "\n")
+            (rd / "commit.txt").write_text(self.commit_text + "\n")
+            self.infos, self.heard, self.arrivals = {}, {"read": True, "items": []}, []
+            return
+        say("Collecting the evidence on each machine.")
         for sub in ("events", "mtimes", "transcripts", "helpers", "prompts", "git", "hooks_status", "versions", "claude_version"):
             (rd / sub).mkdir(exist_ok=True)
         if not getattr(self, "settled", False):
@@ -1407,7 +1470,11 @@ class Runner:
             notes.append(f"time-scale {self.scale}: every wait of the timeline was multiplied by it (a test, not a real run)")
         if self.args.claude != "claude":
             notes.append(f"the helpers ran `{self.args.claude}` in place of claude")
-        run = {"format": FORMAT, "run_id": self.run_dir.name, "kind": "rehearsal" if self.args.rehearsal else "scored",
+        if self.extras_only:
+            helpers, claude_args = {}, {}
+            notes.append("extras-only run: no helper H1 to H4 ran, no timeline was followed and nothing is scored (change 1 and change 2 were signed at once by the stand-in)")
+        run = {"format": FORMAT, "run_id": self.run_dir.name,
+               "kind": "extras-only" if self.extras_only else ("rehearsal" if self.args.rehearsal else "scored"),
                "mode": self.args.mode, "model": self.args.model,
                "signer": {"kind": self.args.signer, "name": self.person},
                "machines": {"mac": {"description": self.mac.describe()}, "other": {"description": self.other.describe()}},
@@ -1416,6 +1483,8 @@ class Runner:
                "versions": self.versions, "helpers": helpers, "late_helper": "H2", "arrivals": self.arrivals,
                "heard": self.heard, "claude_args": claude_args, "repo_commit": self.commit_text, "switches": list(self.switches), "extras": list(self.extras),
                "notes": notes}
+        if self.extras_only:
+            run["extras_only"] = True
         if self.scored_end_at:
             run["scored_end_at"] = self.scored_end_at
         if self.extras_detail is not None:
@@ -1547,9 +1616,10 @@ class Runner:
         said and kept in `extras_detail`; it never touches what was scored."""
         on = extras_switches(self.extras, self.switches)
         say("")
-        say(extras_line(self.extras, self.switches))
+        say(extras_line(self.extras, self.switches, self.extras_only))
         self.extras_detail = {"names": list(self.extras), "switches": on, "restarted_at": None, "notes": [],
                               "mac_change_log_lines": {"before_restart": self.change_log_lines()}}
+        interrupted = False
         try:
             self.restart_for_extras(on)
             self.extras_detail["mac_change_log_lines"]["after_restart"] = self.change_log_lines()
@@ -1557,14 +1627,27 @@ class Runner:
                 print_extras_card()
             self.start_extras_helper(on)
             self.run_extra_flows()
-            self.wait_extras_helper()
-            self.collect_extras()
+        except KeyboardInterrupt:
+            interrupted = True   # noted, saved and stopped by the caller; nothing more is collected here
+            raise
         except Exception as e:   # noqa: BLE001 - a StartError, an OSError, anything: the scored part is saved and stays as it is
             self.extras_note(f"stopped: {e}")
+            for name in self.extras:
+                self.extras_results.setdefault(name, (False, f"stopped: {e}"))
+        finally:
+            if not interrupted and (EXTRA_HELPER, 1) in self.helper_pids:   # what H5 did is kept whatever stopped the flow
+                for step in (self.wait_extras_helper, self.collect_extras, self.conclude_extras):
+                    try:
+                        step()
+                    except Exception as e:   # noqa: BLE001 - its own error is only noted
+                        self.extras_note(f"{step.__name__} failed: {e}")
         try:
             self.extras_detail["mac_change_log_lines"]["at_end"] = self.change_log_lines()
         except Exception:   # noqa: BLE001
             pass
+        for name in self.extras:   # an extra the phase never got to is a failed one, with the reason the phase stopped
+            self.extras_results.setdefault(name, (False, next((n for n in reversed(self.extras_detail["notes"]) if n.startswith("stopped")), "it did not run")))
+        self.extras_detail["results"] = {n: {"passed": ok, "why": why} for n, (ok, why) in self.extras_results.items()}
 
     @contextlib.contextmanager
     def restart_env(self, on):
@@ -1622,21 +1705,155 @@ class Runner:
                                          **({"page_server": {"old_pid": page_old, "new_pid": page_new}} if page_old else {})}
         say(f"extras: up is running again (process id {up_new})" + (f", the page server too (process id {page_new})" if page_new else "") + ".")
 
+    def extra_wait(self, seconds):
+        """A wait of the extras in seconds: `seconds` times --time-scale, never under EXTRAS_MIN_WAIT."""
+        return max(EXTRAS_MIN_WAIT, seconds * self.scale)
+
     def start_extras_helper(self, on):
-        """H5, on the Mac, with the extras' switches in its own environment (phase 1: a placeholder prompt)."""
-        self.start_helper(EXTRA_HELPER, 1, EXTRA_PROMPT, "-", env={SWITCHES_ENV: ",".join(on)})
+        """H5, on the Mac, with the extras' switches in its own environment. Its session is kept (`--persist`) so that its second
+        prompt can resume it, as H2's does; its task serves a part of the plan, so its raise is on a task."""
+        self.start_helper(EXTRA_HELPER, 1, EXTRA_PROMPT, self.claim_line(self.mac, EXTRA_HELPER, EXTRA_PART, EXTRA_TASK), persist=True,
+                          env={SWITCHES_ENV: ",".join(on)})
+        self.extras_switches_on = on
 
     def run_extra_flows(self):
-        """The extras' own steps (ask-team, open-question). Phase 2 puts them here; phase 1 has none."""
+        """The extras' own steps, one flow for each extra named, in the order named. A flow that cannot go on says why in its result
+        (`self.extras_results`) and the phase goes on to the next; nothing here touches what was scored."""
+        for name in self.extras:
+            flow = {"open-question": self.flow_open_question, "ask-team": self.flow_ask_team}[name]
+            try:
+                flow()
+            except ExtraFailed as e:
+                self.extras_results[name] = (False, str(e))
+                self.extras_note(f"{name} failed: {e}")
+
+    def flow_ask_team(self):
+        """The talk box's flow goes here when its code is on main (`EXTRAS` refuses the extra until then)."""
+        raise ExtraFailed("the ask-team flow is not built yet")
+
+    # -- the open question: H5 raises a clash, a person (or the stand-in) asks the team and picks, H5 hears the pick
+    def oq_read(self, conn, statement, params=None):
+        from gatekeeper import sorting
+        return sorting.run(conn, statement, params or {})
+
+    def oq_wait(self, conn, what, statement, params, seconds, ended=None):
+        """Poll the Mac graph until `statement` gives rows; ExtraFailed with the plain reason on the timeout, or when `ended` (a helper
+        turn that must still be running for the rows to come) has ended and the rows are still not there one poll later."""
+        end = time.monotonic() + seconds
+        gone = False
+        while True:
+            rows = self.oq_read(conn, statement, params)
+            if rows:
+                return rows
+            if gone:
+                raise ExtraFailed(f"{what} did not appear in the Mac copy, and {ended[0]}-{ended[1]} had ended")
+            if time.monotonic() > end:
+                raise ExtraFailed(f"{what} did not appear in the Mac copy within {seconds:.0f} s")
+            gone = bool(ended) and bool(self.helper_ended(*ended))
+            time.sleep(1.0)
+
+    def oq_wait_helper(self, n, seconds):
+        end = time.monotonic() + seconds
+        while not self.helper_ended(EXTRA_HELPER, n):
+            if time.monotonic() > end:
+                if self.mac.kill(self.helper_pids[(EXTRA_HELPER, n)], "helper.py"):   # stopped here, by its process id: nothing waits for it again
+                    self.extras_note(f"{EXTRA_HELPER}-{n} was still running after {seconds:.0f} s and was stopped by its process id")
+                raise ExtraFailed(f"{EXTRA_HELPER}-{n} was still running after {seconds:.0f} s")
+            time.sleep(0.5)
+
+    def flow_open_question(self):
+        """H5's first turn raises the clash; the person (or the stand-in) asks the team from it and picks; H5's second turn hears the pick.
+        Every step waits for its record in the Mac copy; a wait that runs out is this extra's failure, never the run's."""
+        from gatekeeper.pagedata import ReadOnlyConnection
+        oq = self.oq = {"raised": None, "asked": None, "options": [], "picked": None, "other_before": None}
+        conn = ReadOnlyConnection(self.mac.copy / "graph")
+        try:
+            oq["other_before"] = self.other_records({})
+            say("")
+            say(f"extras: open-question: waiting for {EXTRA_HELPER} to raise the clash.")
+            oq["raised"] = raised = self.oq_wait(conn, "H5's raised clash", Q_RAISED, {}, self.extra_wait(RAISE_WAIT), (EXTRA_HELPER, 1))[0]
+            ways = json.loads(raised["options"] or "[]")
+            say(f"extras: {EXTRA_HELPER} raised a clash at {raised['at']}: {raised['line']!r} with {len(ways)} ways.")
+            self.oq_wait_helper(1, self.extra_wait(EXTRAS_WAIT))
+            if len(ways) < 2:
+                raise ExtraFailed(f"H5's clash names {len(ways)} way(s), not two")
+            if self.args.signer == "person":
+                print_question_card(raised, ways[0])
+            else:
+                self.oq_standin_ask(conn, raised, ways)
+            wait = self.extra_wait(PERSON_WAIT if self.args.signer == "person" else RAISE_WAIT)
+            oq["asked"] = asked = self.oq_wait(conn, "the question asked from the clash", Q_ASKED, {"r": raised["id"]}, wait)[0]
+            say(f"extras: the question {asked['title']!r} was asked at {asked['at']}.")
+            oq["options"] = options = self.oq_read(conn, Q_OPTIONS, {"q": asked["question"]})
+            first = next((o for o in options if o["title"] == ways[0]), options[0] if options else None)
+            if first is None:
+                raise ExtraFailed("the asked question has no options")
+            if self.args.signer != "person":
+                self.oq_standin_pick(conn, asked, first)
+            oq["picked"] = picked = self.oq_wait(conn, "the pick", Q_PICKED, {"q": asked["question"]}, wait)[0]
+            say(f"extras: the pick, {picked['title']!r}, was recorded at {picked['at']}.")
+            self.start_helper(EXTRA_HELPER, 2, EXTRA_PROMPT_2, "-", resume=True, env={SWITCHES_ENV: ",".join(self.extras_switches_on)})
+            self.oq_wait_helper(2, self.extra_wait(EXTRAS_WAIT))
+        finally:
+            conn.close()
+
+    def oq_standin_ask(self, conn, raised, ways):
+        """The stand-in asks the team from the clash, the way the page does: the page server's own drafting code (`questiondraft.draft`, as
+        `POST /api/questions/drafts` runs it, over the same read-only graph reads) builds the statement, which is signed with the run's
+        software passkey through `up`'s socket (`sign_statement`, as the stand-in signs every change). No page server, no browser."""
+        from gatekeeper import questiondraft
+        from gatekeeper.appwrites import _Plain
+        from gatekeeper.copy import Copy
+        spec = {"ask": {"title": ASK_TITLE, "options": ways, "from_raised": raised["id"]}, "reason": ASK_REASON}
+        try:
+            _, text = questiondraft.draft(_Plain(conn), Copy.open(self.mac.copy), self.person, spec)
+        except Exception as e:   # noqa: BLE001 - a ChangeError says the plain reason
+            raise ExtraFailed(f"the stand-in could not draft asking the team: {e}") from None
+        try:
+            self.sign_statement(text, "the question")
+        except RunnerError as e:
+            raise ExtraFailed(str(e)) from None
+
+    def oq_standin_pick(self, conn, asked, option):
+        from gatekeeper import questiondraft
+        from gatekeeper.appwrites import _Plain
+        from gatekeeper.copy import Copy
+        spec = {"pick": {"question": asked["question"], "option": option["id"], "rested_on": [], "best_call": True}, "reason": PICK_REASON}
+        try:
+            _, text = questiondraft.draft(_Plain(conn), Copy.open(self.mac.copy), self.person, spec)
+        except Exception as e:   # noqa: BLE001
+            raise ExtraFailed(f"the stand-in could not draft the pick: {e}") from None
+        try:
+            self.sign_statement(text, "the pick")
+        except RunnerError as e:
+            raise ExtraFailed(str(e)) from None
+
+    def other_records(self, items):
+        """On the other machine: for each NAME=id of `items`, whether that record is in its change log and when it was applied, and how many
+        requests it has refused in all (evidence.py records)."""
+        args = [a for k, v in items.items() for a in ("--item", f"{k}={v}")]
+        return json.loads(self.evidence(self.other, "records", self.other.copy, *args, timeout=120).stdout)
+
+    def wait_other_records(self, items, seconds):
+        end = time.monotonic() + seconds
+        while True:
+            got = self.other_records(items)
+            if all(v.get("found") for v in got["items"].values()) or time.monotonic() > end:
+                return got
+            time.sleep(2.0)
 
     def wait_extras_helper(self):
-        end = time.monotonic() + EXTRAS_WAIT * self.scale
-        while not self.helper_ended(EXTRA_HELPER, 1):
-            if time.monotonic() > end:
-                if self.mac.kill(self.helper_pids[(EXTRA_HELPER, 1)], "helper.py"):
-                    self.extras_note(f"{EXTRA_HELPER} was still running after {EXTRAS_WAIT * self.scale:.0f} s and was stopped by its process id")
-                break
-            time.sleep(0.5)
+        """Every turn of H5 that was started ends, or is stopped by its process id when it runs past EXTRAS_WAIT."""
+        for n in (1, 2):
+            if (EXTRA_HELPER, n) not in self.helper_pids:
+                continue
+            end = time.monotonic() + max(EXTRAS_MIN_WAIT, EXTRAS_WAIT * self.scale)
+            while not self.helper_ended(EXTRA_HELPER, n):
+                if time.monotonic() > end:
+                    if self.mac.kill(self.helper_pids[(EXTRA_HELPER, n)], "helper.py"):
+                        self.extras_note(f"{EXTRA_HELPER}-{n} was still running after {max(EXTRAS_MIN_WAIT, EXTRAS_WAIT * self.scale):.0f} s and was stopped by its process id")
+                    break
+                time.sleep(0.5)
 
     def collect_extras(self):
         """What H5 and the extras left, in RUN_DIR/extras/, apart from the scored evidence (which is already saved and is not read again)."""
@@ -1644,23 +1861,117 @@ class Runner:
         time.sleep(max(2.0, 8.0 * min(self.scale, 1.0)))
         for sub in ("transcripts", "helpers", "prompts", "events"):
             (rd / sub).mkdir(parents=True, exist_ok=True)
-        tag = f"{EXTRA_HELPER}-1"
-        m.fetch(m.side / "transcripts" / f"{tag}.jsonl", rd / "transcripts" / f"{tag}.jsonl")
-        m.fetch(m.side / "helpers" / f"{tag}.json", rd / "helpers" / f"{tag}.json")
+        turns = [n for n in (1, 2) if (EXTRA_HELPER, n) in self.helper_pids]
+        for n in turns:
+            tag = f"{EXTRA_HELPER}-{n}"
+            m.fetch(m.side / "transcripts" / f"{tag}.jsonl", rd / "transcripts" / f"{tag}.jsonl")
+            m.fetch(m.side / "helpers" / f"{tag}.json", rd / "helpers" / f"{tag}.json")
+            for prompt in (m.side / "prompts").glob(f"{tag}.from-*") if (m.side / "prompts").exists() else []:
+                m.fetch(prompt, rd / "prompts" / prompt.name)
         m.fetch(m.side / "logs", rd / "logs")
-        for prompt in (m.side / "prompts").glob(f"{tag}.from-*") if (m.side / "prompts").exists() else []:
-            m.fetch(prompt, rd / "prompts" / prompt.name)
-        ts = [m.side / "transcripts" / f"{tag}.jsonl"] if m.exists(m.side / "transcripts" / f"{tag}.jsonl") else []
+        ts = [m.side / "transcripts" / f"{EXTRA_HELPER}-{n}.jsonl" for n in turns if m.exists(m.side / "transcripts" / f"{EXTRA_HELPER}-{n}.jsonl")]
         if ts:
             out = self.evidence(m, "events", *ts, "--clock", "mac", "--worktree", m.worktree(EXTRA_HELPER), check=False)
             (rd / "events" / f"{EXTRA_HELPER}.jsonl").write_text(out.stdout)
         pairs = [a for h in self.helpers_on(m) for a in ("--helper", f"{h}={m.worktree(h)}")]
         names = [a for n in ("v1", "change1", "change2") if n in self.versions for a in ("--version", f"{n}={self.versions[n]['version_id']}")]
-        try:
-            (rd / "saidback.json").write_text(self.evidence(m, "saidback", m.copy, *pairs, *names).stdout)
-        except (MachineError, OSError) as e:
-            self.extras_note(f"say-back lines could not be read: {e}")
+        for kind, name in (("saidback", "saidback.json"), ("heard", "heard.json")):
+            try:
+                (rd / name).write_text(self.evidence(m, kind, m.copy, *pairs, *names).stdout)
+            except (MachineError, OSError) as e:
+                self.extras_note(f"{kind} could not be read: {e}")
         self.extras_detail["helper"] = self.helper_info(EXTRA_HELPER, 1)
+        if (EXTRA_HELPER, 2) in self.helper_pids:
+            self.extras_detail["helper_2"] = self.helper_info(EXTRA_HELPER, 2)
+
+    @staticmethod
+    def hook_words(transcript: Path) -> list:
+        """What the hooks told H5 in one turn, from its saved transcript: [{"at", "hook", "words"}], the words being the hook's
+        `additionalContext` (the text the helper reads), in the order they came."""
+        out = []
+        for raw in transcript.read_text(encoding="utf-8").splitlines() if transcript.exists() else []:
+            try:
+                wrapper = json.loads(raw)
+                obj = json.loads(wrapper["line"])
+                if obj.get("type") != "system" or obj.get("subtype") != "hook_response":
+                    continue
+                # a hook event carries the hook's output as `stdout` (and `output`, stdout and stderr together)
+                spec = (json.loads(obj.get("stdout") or obj.get("output") or "null") or {}).get("hookSpecificOutput") or {}
+            except (ValueError, KeyError, TypeError, AttributeError):
+                continue
+            if spec.get("additionalContext"):
+                out.append({"at": wrapper.get("read_at"), "hook": obj.get("hook_name"), "words": spec["additionalContext"]})
+        return out
+
+    def conclude_extras(self):
+        """After H5 is collected: for each extra, its evidence in RUN_DIR/extras/ and its one-line result."""
+        for name in self.extras:
+            if name == "open-question":
+                self.conclude_open_question()
+
+    def conclude_open_question(self):
+        """RUN_DIR/extras/open-question.json: what H5 heard (hook words), the Raised, Question, Option and Pick records with their times, whether
+        each also reached the other machine's copy and was accepted (its change log; no request refused since the extra began). The result
+        is `passed` only when every part of that holds."""
+        rd = self.run_dir / "extras"
+        oq = getattr(self, "oq", None) or {}
+        heard = {f"{EXTRA_HELPER}-{n}": self.hook_words(rd / "transcripts" / f"{EXTRA_HELPER}-{n}.jsonl") for n in (1, 2)}
+        (rd / "heard-words.json").write_text(json.dumps(heard, indent=1) + "\n")
+        words = {k: "\n".join(h["words"] for h in v) for k, v in heard.items()}
+        records = {"raised": oq.get("raised"), "question": oq.get("asked"), "options": oq.get("options"), "pick": oq.get("picked")}
+        wanted = {}
+        if oq.get("raised"):
+            wanted["raised"] = oq["raised"]["id"]
+        if oq.get("asked"):
+            wanted["question"] = oq["asked"]["version"]
+        if oq.get("picked"):
+            wanted["pick"] = oq["picked"]["version"]
+        other = {"read": False}
+        if oq.get("other_before") is not None:
+            try:
+                got = self.wait_other_records(wanted, self.extra_wait(RAISE_WAIT))
+                other = {"read": True, "items": got["items"], "refused_before": oq["other_before"]["refused"], "refused_after": got["refused"],
+                         "refused_during": got["refused"] - oq["other_before"]["refused"]}
+            except (MachineError, ValueError, OSError) as e:
+                other = {"read": False, "why": str(e)}
+        mac = self.evidence(self.mac, "records", self.mac.copy, *[a for k, v in wanted.items() for a in ("--item", f"{k}={v}")], check=False)
+        try:
+            mac_seen = json.loads(mac.stdout)["items"]
+        except (ValueError, KeyError):
+            mac_seen = {}
+        flow = self.extras_results.get("open-question")
+        why = flow[1] if flow and not flow[0] else self.oq_problem(oq, words, other)   # the flow's own reason stays when it already failed
+        (rd / "open-question.json").write_text(json.dumps({"records": records, "mac_change_log": mac_seen, "other_change_log": other,
+                                                           "heard_first_turn_has_clash_sentence": "--clash" in words.get("H5-1", ""),
+                                                           "heard_second_turn_has_the_pick": "settles the question" in words.get("H5-2", ""),
+                                                           "passed": why is None, "why": why}, indent=1) + "\n")
+        self.extras_results["open-question"] = (why is None, why or "")
+
+    def oq_problem(self, oq, words, other):
+        """The first thing that did not come out right in the open-question extra, in plain words, or None."""
+        if not oq.get("raised"):
+            return "H5 raised no clash"
+        if not oq.get("asked"):
+            return "no question was asked from H5's clash"
+        if not oq.get("picked"):
+            return "the question was not picked"
+        if "--clash" not in words.get("H5-1", ""):
+            return "H5 was not told how to raise a clash"
+        if (EXTRA_HELPER, 2) not in self.helper_pids:
+            return "H5 was not given its second turn"
+        info = self.helper_info(EXTRA_HELPER, 2) or {}
+        if info.get("end_reason") != "finished":
+            return f"H5's second turn ended with {info.get('end_reason')}"
+        if "settles the question" not in words.get("H5-2", ""):
+            return "H5 did not hear the pick in its second turn"
+        if not other.get("read"):
+            return f"the other machine's change log could not be read ({other.get('why', 'not read')})"
+        missing = [k for k, v in other["items"].items() if not v.get("found")]
+        if missing:
+            return f"the other machine's change log lacks the {', '.join(missing)} record"
+        if other["refused_during"]:
+            return f"the other machine refused {other['refused_during']} request(s)"
+        return None
 
     # -- the whole run ---------------------------------------------------------------------------------------------
     def go(self):
@@ -1684,7 +1995,10 @@ class Runner:
             for m in (self.mac, self.other):
                 self.settle_hooks(m)
             self.sign_first()
-            self.timeline()
+            if self.extras_only:
+                self.signed_at_once()
+            else:
+                self.timeline()
             if self.extras:
                 # the last scored step is over: wait as collect() waits (a slow arrival or a last file still lands), then the score ends here.
                 # Without extras there is no cut: run.json has no scored_end_at and the score is the one it always was.
@@ -1726,7 +2040,33 @@ class Runner:
         if aborted:
             say(f"The run was stopped by the protocol's abort rule: {aborted}. What there is is saved in {self.run_dir}; it is not scored.")
             return 2
-        return self.score()
+        code = self.score()
+        if self.extras and self.extras_detail is not None:
+            self.say_extras_results()
+            if self.extras_only and not all(ok for ok, _ in self.extras_results.values()):
+                return 1
+        return code
+
+    def say_extras_results(self):
+        """One line for each extra: `name: passed` or `name: failed: why`."""
+        say("")
+        for name in self.extras:
+            ok, why = self.extras_results.get(name, (False, "it did not run"))
+            say(f"{name}: passed" if ok else f"{name}: failed: {why}")
+
+    def signed_at_once(self):
+        """--extras-only: with version 1 signed, the stand-in signs change 1 and change 2 one after the other with no helper running and no
+        wait, so H5 hears both as current versions (the extras' clash is with change 2's words)."""
+        say("")
+        say("Extras-only: reading the part ids, then signing change 1 and change 2 at once with the stand-in.")
+        self.part_ids = self.read_parts(self.versions["v1"]["version_id"])
+        self.idea = json.loads(self.texts["v1"])["idea"]
+        if not self.wait_other_has(self.versions["v1"]["version_id"], 240):
+            raise Abort("the other copy did not receive version 1 within 4 minutes")
+        self.sign("change1", "SIGN change 1 (drop part C)")
+        self.sign("change2", "SIGN change 2 (the product statement)")
+        if not self.wait_other_has(self.versions["change2"]["version_id"], 240):
+            raise Abort("the other copy did not receive change 2 within 4 minutes")
 
     def sign_first(self):
         say("")
@@ -1787,10 +2127,17 @@ def dry(args):
     ]
     if args.extras:
         names = parse_extras(args.extras)
-        steps.insert(len(steps) - 1, f"Extras ({', '.join(names)}), only after the scored evidence is collected: stop the Mac's `up`" + (" and the page server" if args.signer == "person" else "") +
+        steps.insert(len(steps) - 1, f"Extras ({', '.join(names)}), {'after change 2 is signed' if args.extras_only else 'only after the scored evidence is collected'}: stop the Mac's `up`" + (" and the page server" if args.signer == "person" else "") +
                      f" by process id and start them again with RELATE_SWITCHES_ON={','.join(extras_switches(names, parse_switches(args.switches)))}; "
                      + ("print one card, \"" + RELOAD_LINE + "\"; " if args.signer == "person" else "") +
                      f"start a fifth helper, {EXTRA_HELPER}, on the Mac with those switches; its evidence goes to RUN_DIR/extras/, never into the score; the extras stay in the saved session.")
+    if args.extras_only:
+        gone = ("Sign version 1", "t0:", "Change 1", "H2's second prompt", "Every helper ends", "Clock reading 3")
+        steps = [("On each machine: a fresh git project from tools/real-session/project; on the Mac a worktree for H5 only." if s.startswith("On each machine: a fresh git project") else s)
+                 for s in steps if not s.startswith(gone)]
+        steps.insert(len(steps) - 1, "Sign version 1; then, with no helper running and no wait, the stand-in signs change 1 and change 2 at once (the other copy must hold change 2); "
+                                     "record scored_end_at in run.json, which says extras_only. No helper H1 to H4 runs and nothing is scored (score.py says so).")
+        steps.insert(0, "EXTRAS-ONLY: only the extras below run, with H5 on the `claude` given by --claude and --model.")
     if args.save_session:
         steps.append(f"Save the session to {args.save_session} (the other copy without its keys/), check no private key is in it.")
     steps.append("Run score.py on RUN_DIR and print its output.")
@@ -1803,11 +2150,12 @@ def dry(args):
         say(f"{i}. {s}")
     say(switches_line(parse_switches(args.switches)))
     if args.extras:
-        say(extras_line(parse_extras(args.extras), parse_switches(args.switches)))
+        say(extras_line(parse_extras(args.extras), parse_switches(args.switches), args.extras_only))
     if args.signer == "person":
         say("")
         print_questions(parse_extras(args.extras))
-    for which, title in (("v1", "CARD: version 1"), ("change1", "CARD: change 1 (drops part C)"), ("change2", "CARD: change 2 (changes the product statement)")):
+    cards = (("v1", "CARD: version 1"), ("change1", "CARD: change 1 (drops part C)"), ("change2", "CARD: change 2 (changes the product statement)"))
+    for which, title in (() if args.extras_only else cards):
         print_card(which, title + ("" if args.signer == "person" else " (stand-in signer: signed through up's socket, no card is shown)"))
     return 0
 
@@ -1840,6 +2188,9 @@ def build_parser():
     p.add_argument("--extras", default="", metavar="NAME[,NAME...]",
                    help="optional extras of run 2, after the last scored step (default none): ask-team (needs the talk switch), "
                    "open-question (needs the questions switch); each is refused with one line when this checkout lacks its code")
+    p.add_argument("--extras-only", action="store_true",
+                   help="a quick check of the extras: sets up both machines, signs change 1 and change 2 at once with the stand-in, runs only the "
+                   "extras named by --extras (H5), nothing is scored; needs --signer stand-in and --extras")
     p.add_argument("--dry", action="store_true")
     return p
 
