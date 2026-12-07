@@ -403,7 +403,7 @@ EXTRA_ASKS = {
     "reload": ("the page", "reload the page now (the runner restarted it with the extras on)", 0, 0, 0, 0, 0),
     "ask-team": [("the page, Talk", "type one answer to the helper's question and send it", 0, 0, 0, 0, 1)],
     "open-question": [("the page, the helper's clash", "press \"Ask the team\" on H5's clash, type the question's title and a reason, Confirm (Touch ID)", 1, 0, 0, 0, 0),
-                      ("the page, the open question", "press \"Pick this\" on the first of the two ways, tick the best-call box, Confirm (Touch ID)", 1, 0, 0, 0, 0)],
+                      ("the page, the open question", "pick one option: press \"Pick this\" on the first of the two ways, tick the best-call box, Confirm (Touch ID)", 1, 0, 0, 0, 0)],
 }
 
 
