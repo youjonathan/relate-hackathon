@@ -68,6 +68,8 @@ def test_before_theo_hears_a_fact_says_theo_codex_1_has_not_heard_version_2(open
     assert "Google sign-in" in silent[0]["line"] and "stop" in silent[0]["line"]
     assert silent[0]["read"] == "GET /api/changes/version-maya-2"
     assert [f["item"] for f in got if " has not heard " in f["line"]] == ["agent-theo-codex1"]
+    assert [f["line"] for f in got if " cannot hear " in f["line"]] == [
+        'maya-opencode cannot hear version 2. For it the change means: a warning ("Reminders" needs "Google sign-in", which is no longer live).']
     heard = [f for f in got if f["kind"] == "Agent" and f["item"] == "agent-priya-claude1"]
     assert any("heard version 2 at 2026-11-28 11:02 UTC" in f["line"] for f in heard)
 
