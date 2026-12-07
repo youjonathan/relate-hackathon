@@ -16,7 +16,7 @@ Run all tests: `python -m unittest discover -s tests`
 
 ## Build lists
 
-Each part is built as a list of small modules, in the order given. Every module is its own file in `pantry/` (about 100 to 150 lines, with docstrings and clear errors) and has its own test file in `tests/` (at least 12 test methods, unittest, standard library only) named `test_` plus the module's name. A module may use the earlier modules of its own part and nothing else in the package. Every module and test file of a part starts with that part's name, such as `roster` or `report`.
+Each part is built as a list of 30 small modules, in the order given. Every module is its own file in `pantry/` and has its own test file in `tests/` named `test_` plus the module's name. Every function in a module checks its inputs and raises `ValueError` with a clear message for the bad inputs its item names. Each test file tests every function, every named error case and at least one edge case. A module may use the earlier modules of its own part and nothing else in the package. Every module and test file of a part starts with that part's name, such as `roster` or `report`.
 
 ## Part A build list
 
@@ -38,6 +38,18 @@ Each part is built as a list of small modules, in the order given. Every module 
 16. `pantry/roster_summary.py` and `tests/test_roster_summary.py`: `busiest_day`, `quietest_day`, `longest_shift`, `shift_count_by_day`, `summary_text(shifts)`.
 17. `pantry/roster_table.py` and `tests/test_roster_table.py`: `roster_table(shifts)`, a text table with a header and aligned columns.
 18. `pantry/roster_cli.py` and `tests/test_roster_cli.py`: `main(argv, text)` returns the output text for the commands `list`, `hours`, `gaps` and `check`, using the earlier modules; an unknown command gives a usage line.
+19. `pantry/roster_breaks.py` and `tests/test_roster_breaks.py`: `add_breaks(shifts, after_minutes=240, break_minutes=30)` splits a shift longer than `after_minutes` into two shifts around a break.
+20. `pantry/roster_rotation.py` and `tests/test_roster_rotation.py`: `rotate(names, days, slots)` hands out slots to volunteers round-robin, one list of shifts per day.
+21. `pantry/roster_availability.py` and `tests/test_roster_availability.py`: `parse_availability(text)` reads lines such as `Ana:Sat,Sun`, `available_on(avail, day)`, `who_can_work(avail, day)` sorted by name.
+22. `pantry/roster_assign.py` and `tests/test_roster_assign.py`: `assign(avail, needs)` fills `{day: head count}` from the availability, giving shifts to the volunteer with the fewest so far; `ValueError` when a day cannot be filled.
+23. `pantry/roster_conflicts.py` and `tests/test_roster_conflicts.py`: `conflict_report(shifts)` gives one text line per overlap found by `roster_overlap`, or `no conflicts`.
+24. `pantry/roster_limits.py` and `tests/test_roster_limits.py`: `check_limits(shifts, max_day_minutes, max_week_minutes)` lists each volunteer and day that is over.
+25. `pantry/roster_names.py` and `tests/test_roster_names.py`: `clean_name(name)` (spaces, case), `same_person(a, b)`, `dedupe_names(shifts)` joins spellings of one volunteer.
+26. `pantry/roster_ical.py` and `tests/test_roster_ical.py`: `shift_to_ical(shift, date)` gives the lines of one calendar event (`BEGIN:VEVENT` to `END:VEVENT`) for a shift on an ISO date.
+27. `pantry/roster_week.py` and `tests/test_roster_week.py`: `week_grid(shifts)` gives a text grid with a column per day and a row per hour, each cell the head count.
+28. `pantry/roster_diff.py` and `tests/test_roster_diff.py`: `diff_rosters(old, new)` gives the added, removed and changed shifts.
+29. `pantry/roster_fairness.py` and `tests/test_roster_fairness.py`: `spread(shifts)` gives the least, most and mean minutes per volunteer, `fairness_text(shifts)`.
+30. `pantry/roster_json.py` and `tests/test_roster_json.py`: `export_json(shifts)` and `import_json(text)`, which checks every field and raises `ValueError` naming the bad one.
 
 ## Part B build list
 
@@ -59,6 +71,18 @@ Each part is built as a list of small modules, in the order given. Every module 
 16. `pantry/stock_donations.py` and `tests/test_stock_donations.py`: `receive(stock, lines)` reads `item,n,donor` lines and gives the new stock and the total per donor.
 17. `pantry/stock_table.py` and `tests/test_stock_table.py`: `stock_table(stock, limit)`, a text table with totals; low items are marked with `*`.
 18. `pantry/stock_cli.py` and `tests/test_stock_cli.py`: `main(argv, text)` returns the output text for the commands `show`, `low`, `reorder` and `check`, using the earlier modules; an unknown command gives a usage line.
+19. `pantry/stock_shelf_life.py` and `tests/test_stock_shelf_life.py`: `SHELF_LIFE_DAYS` by category, `expiry_for(item, received)` gives the ISO expiry date.
+20. `pantry/stock_locations.py` and `tests/test_stock_locations.py`: shelf codes such as `A3`: `valid_location(code)`, `place(locations, item, code)`, `items_in(locations, code)`, `move(locations, item, code)`.
+21. `pantry/stock_alerts.py` and `tests/test_stock_alerts.py`: `alerts(stock, limits, dated_items, today)` gives text lines, each starting `HIGH`, `MEDIUM` or `LOW`, most urgent first.
+22. `pantry/stock_usage.py` and `tests/test_stock_usage.py`: `usage_rate(log, item, days)` gives the average removed per day, `days_left(stock, item, rate)`.
+23. `pantry/stock_forecast.py` and `tests/test_stock_forecast.py`: `forecast(stock, rates, days)` gives the projected counts (never below zero), `first_stockout(stock, rates)`.
+24. `pantry/stock_prices.py` and `tests/test_stock_prices.py`: `parse_prices(text)` reads `item,cents` lines, `total_value(stock, prices)`; `ValueError` for an item with no price.
+25. `pantry/stock_budget.py` and `tests/test_stock_budget.py`: `plan_purchases(shortfalls, prices, budget_cents)` buys the cheapest items first and gives what to buy and what is left.
+26. `pantry/stock_donors.py` and `tests/test_stock_donors.py`: `donor_summary(donations)`, `top_donors(donations, n)`, `thanks_lines(donations)`.
+27. `pantry/stock_transfers.py` and `tests/test_stock_transfers.py`: `transfer(from_stock, to_stock, item, n)` gives two new dicts; `ValueError` when there is not enough.
+28. `pantry/stock_count_sheet.py` and `tests/test_stock_count_sheet.py`: `count_sheet(stock)` gives printable lines such as `beans ____ (recorded 12)`, `parse_sheet(text)` reads the filled sheet back.
+29. `pantry/stock_dietary.py` and `tests/test_stock_dietary.py`: tags such as `halal`, `vegan`, `gluten-free`: `tag_items(tags, item, tag)`, `items_with_tag(tags, tag)`, `tag_report(stock, tags)`.
+30. `pantry/stock_history.py` and `tests/test_stock_history.py`: `monthly_history(log)` gives added and removed totals per month (`YYYY-MM`) for each item.
 
 ## Part C build list
 
@@ -80,6 +104,18 @@ Each part is built as a list of small modules, in the order given. Every module 
 16. `pantry/reminders_preview.py` and `tests/test_reminders_preview.py`: `preview(messages, limit)` gives numbered lines such as `1. Ana (Sat 09:00): the message (63 chars)` and says how many more there are.
 17. `pantry/reminders_stats.py` and `tests/test_reminders_stats.py`: counts per kind, average and longest length, how many are over the limit, `stats_text(...)`.
 18. `pantry/reminders_cli.py` and `tests/test_reminders_cli.py`: `main(argv, text)` returns the output text for the commands `build`, `plan`, `preview` and `stats`, using the earlier modules; an unknown command gives a usage line.
+19. `pantry/reminders_dates.py` and `tests/test_reminders_dates.py`: `format_date(iso)` gives `Sat Dec 12`, `days_between(a, b)`, `ValueError` for a bad date.
+20. `pantry/reminders_groups.py` and `tests/test_reminders_groups.py`: `group_by_day(reminders)` and `group_by_hour(reminders)`, each keeping the input order in a group.
+21. `pantry/reminders_contacts.py` and `tests/test_reminders_contacts.py`: `parse_contacts(text)` reads `name,phone` lines, `phone_for(contacts, name)`, `missing_phones(contacts, names)`.
+22. `pantry/reminders_notes.py` and `tests/test_reminders_notes.py`: `add_note(message, note)` puts a coordinator's note before the STOP sentence and keeps the whole message within 160 characters, `ValueError` when it cannot.
+23. `pantry/reminders_escalation.py` and `tests/test_reminders_escalation.py`: `next_kind(kind, replied)` goes `first` to `day_before` to `morning_of` when there is no reply, and gives `None` after a reply.
+24. `pantry/reminders_replies.py` and `tests/test_reminders_replies.py`: `classify_reply(text)` gives `confirm` (`Y`, `yes`, `ok`), `cancel` (`N`, `no`, `can't`) or `unknown`, ignoring case and punctuation.
+25. `pantry/reminders_confirmations.py` and `tests/test_reminders_confirmations.py`: `confirmations(shifts, replies)` gives who confirmed, who cancelled and who has not answered.
+26. `pantry/reminders_cost.py` and `tests/test_reminders_cost.py`: `cost_cents(messages, cents_per_segment=1)` uses `reminders_length`, `cost_text(messages)`.
+27. `pantry/reminders_rate.py` and `tests/test_reminders_rate.py`: `schedule_with_limit(messages, per_minute)` gives each message a send offset in seconds so that no minute has more than `per_minute`.
+28. `pantry/reminders_audit.py` and `tests/test_reminders_audit.py`: `audit(messages, shifts)` lists missing, duplicate and over-length messages as text lines.
+29. `pantry/reminders_csv.py` and `tests/test_reminders_csv.py`: `messages_to_csv(messages)` and `messages_from_csv(text)`, with quoting for commas and quotes.
+30. `pantry/reminders_digest.py` and `tests/test_reminders_digest.py`: `digest(shifts, messages)` gives a short text for the coordinator: how many messages, how many people, the longest message.
 
 ## Part D build list
 
@@ -101,3 +137,15 @@ Each part is built as a list of small modules, in the order given. Every module 
 16. `pantry/report_csv.py` and `tests/test_report_csv.py`: `records_to_csv(records)`, `summary_to_csv(summary)`, quoting where needed.
 17. `pantry/report_text.py` and `tests/test_report_text.py`: `format_full_report(lines)` with sections for totals, busiest day, trend and missing days, using the earlier modules.
 18. `pantry/report_cli.py` and `tests/test_report_cli.py`: `main(argv, text)` returns the output text for the commands `totals`, `busiest`, `full` and `check`, using the earlier modules; an unknown command gives a usage line.
+19. `pantry/report_weeks.py` and `tests/test_report_weeks.py`: `week_of(iso_date)` gives the Monday of that week, `split_weeks(dated_records)`.
+20. `pantry/report_percent.py` and `tests/test_report_percent.py`: `share_of_total(totals)` gives each kind's percent of the total, rounded half up; an empty or zero total gives `{}`.
+21. `pantry/report_ranking.py` and `tests/test_report_ranking.py`: `rank(totals)` ranks largest first, equal totals share a rank (1, 2, 2, 4).
+22. `pantry/report_running.py` and `tests/test_report_running.py`: `running_totals(day_totals)` in day order, `cumulative_percent(day_totals)`.
+23. `pantry/report_peaks.py` and `tests/test_report_peaks.py`: `peak_day_by_kind(records)` gives the day with most of each kind (a tie goes to the day name first alphabetically).
+24. `pantry/report_goals.py` and `tests/test_report_goals.py`: `check_goals(totals, goals)` gives met, missed and the shortfall for each kind; `ValueError` for a negative goal.
+25. `pantry/report_budget.py` and `tests/test_report_budget.py`: `budget_lines(spent, budget)` gives text lines such as `food: 120.00 of 150.00 (80%)`, `OVER` when above.
+26. `pantry/report_duplicates.py` and `tests/test_report_duplicates.py`: `find_duplicate_lines(lines)` and `drop_duplicates(lines)`, keeping the first of each in order.
+27. `pantry/report_units.py` and `tests/test_report_units.py`: `convert_amount(value, from_unit, to_unit)` for kg, g, lb and oz; `ValueError` for an unknown unit.
+28. `pantry/report_notes.py` and `tests/test_report_notes.py`: `parse_notes(text)` reads `day: text` lines, `attach_notes(summary, notes)`.
+29. `pantry/report_html.py` and `tests/test_report_html.py`: `render_html(summary)` gives a small table with every value escaped.
+30. `pantry/report_check.py` and `tests/test_report_check.py`: `validate_report(lines)` gives one list of problems: bad lines, negative amounts, unknown kinds, days out of order.

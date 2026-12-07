@@ -1204,7 +1204,7 @@ class Runner:
         argv = [str(m.python), str(m.tools / "helper.py"), "--name", helper, "--n", str(n), "--worktree",
                 str(m.worktree(helper)), "--prompt-file", str(m.tools / "prompts" / prompt), "--claim", claim,
                 "--session", self.helper_sessions[helper], "--model", self.args.model, "--out", str(m.side),
-                "--claude", self.claude_for(m), "--max-turns", "150"]
+                "--claude", self.claude_for(m), "--max-turns", "250"]
         if self.token_mode == "keychain":
             argv.append("--scrub-auth")
         if resume:
@@ -1319,6 +1319,7 @@ class Runner:
         if self.args.signer == "person":
             print_card("change2", "CHANGE 2 (product statement): New change now starts from change 1's version; fill these in now, do NOT press Review and sign until the runner says SIGN NOW",
                        "After you sign change 1 the app goes to the Graph screen: open New change yourself (the pencil or the New change button), which starts from the new current version. Type these words now and leave the screen open: a draft is kept only on that open screen (the server saves one only when you press Review and sign). The runner says SIGN NOW 240 s after change 1.")
+        self.check_h2_warmup(c1)
         self.sched = {"h2_at": c1 + H2_PROMPT * s, "cap_at": c1 + CAP * s}
         c2_at, cap_at = c1 + CHANGE2 * s, c1 + CAP * s
         c2_done = False
@@ -1327,6 +1328,9 @@ class Runner:
             if not c2_done and time.time() >= c2_at:
                 self.sign("change2", "SIGN change 2 (the product statement)")
                 c2_done = True
+                say("")
+                say(f"Nothing more for you to do: the helpers are still working; the run ends by about "
+                    f"{datetime.fromtimestamp(cap_at).strftime('%H:%M')} (the cap).")
             if c2_done and (self.h2_started or self.capped) and not self.running():
                 break
             if self.capped and c2_done and time.time() > cap_at + 120:
@@ -1336,6 +1340,24 @@ class Runner:
         if not self.h2_started:
             self.note("H2's second prompt was never given (its warm-up ran past the cap)")
         self.clock_reading()
+
+    def check_h2_warmup(self, c1):
+        """H2's warm-up must be over before change 1: a note when its last tool call came after change 1 was signed (or it is
+        still running), since H2 may then have heard change 1 early."""
+        late = self.helper_ended("H2", 1) is None
+        if not late:
+            m = self.mac
+            path = m.side / "transcripts" / "H2-1.jsonl"
+            if m.exists(path):
+                out = self.evidence(m, "events", path, "--clock", "mac", "--worktree", m.worktree("H2"), check=False, timeout=120)
+                for line in out.stdout.splitlines():
+                    try:
+                        ev = json.loads(line)
+                        late = late or parse_iso(ev["t"]) > c1
+                    except (ValueError, KeyError):
+                        continue
+        if late:
+            self.note("H2's warm-up made a tool call after change 1 was signed (or was still running), so H2 may have heard change 1 early")
 
     def tick(self):
         """What falls due after change 1, whatever the runner is waiting for (also while a person signs): H2's second
