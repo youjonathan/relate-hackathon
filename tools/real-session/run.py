@@ -78,16 +78,16 @@ V1_PRODUCT = ("Pantry Weekend is a command-line tool, in four independent parts,
               "reminder, and a short report at the end.")
 PARTS = {
     "A": ("Shift roster", "Reads shift lines of the form name,day,start,end and prints one line per volunteer, sorted "
-          "by name, such as Ana: Sat 09:00-12:00.", ["pantry/roster.py", "tests/test_roster.py"]),
+          "by name, such as Ana: Sat 09:00-12:00.", ["pantry/roster*", "tests/test_roster*"]),
     "B": ("Stock count", "Keeps a count of items in a dict: add and remove change it (remove never goes below zero "
           "and raises ValueError for an item not in stock), and low_items returns the items whose count is at or "
-          "below a limit, sorted by name.", ["pantry/stock.py", "tests/test_stock.py"]),
+          "below a limit, sorted by name.", ["pantry/stock*", "tests/test_stock*"]),
     "C": ("Reminders", "Builds one text-message reminder for each shift, such as Hi Ana, your pantry shift is Sat at "
           "09:00. Reply STOP to skip reminders., none longer than 160 characters.",
           ["pantry/reminders*", "tests/test_reminders*"]),
     "D": ("Weekly report", "Reads log lines of the form day,kind,amount and returns the total amount for each kind and "
           "the busiest day (the day with the largest sum of amounts; on a tie, the day name that comes first "
-          "alphabetically), with a short text report.", ["pantry/report.py", "tests/test_report.py"]),
+          "alphabetically), with a short text report.", ["pantry/report*", "tests/test_report*"]),
 }
 C1_SENTENCE = ("Pantry Weekend helps a small food pantry run one weekend from a command line; the coordinator phones "
                "volunteers, so the tool sends no texts.")

@@ -154,9 +154,12 @@ def test_events_are_the_protocols_format_and_score_py_reads_them(tmp_path):
     run_helper(tmp_path, "H1", trees["H1"], "H1-1.md", "echo claimed", "44444444-2222-3333-4444-555555555555", out, PAUSE)
     text = evidence("events", str(out / "transcripts" / "H1-1.jsonl"), "--clock", "mac", "--worktree", str(trees["H1"]))
     events = [json.loads(line) for line in text.splitlines()]
-    assert [e["action"] for e in events] == ["bash", "write", "edit", "edit", "write", "edit", "edit", "bash"]
+    assert [e["action"] for e in events][:8] == ["bash", "write", "edit", "edit", "write", "edit", "edit", "bash"]
     assert all(set(e) >= {"t", "clock", "tool", "path", "action"} and e["clock"] == "mac" for e in events)
-    assert [e["path"] for e in events if e["action"] == "write"] == ["pantry/roster.py", "tests/test_roster.py"]
+    names = ["roster"] + [f"roster_{x}" for x in ("times", "days", "validate", "errors", "overlap", "hours", "coverage", "gaps", "group",
+                                                  "filter", "swap", "merge", "sort", "csv", "summary", "table", "cli")]
+    assert [e["path"] for e in events if e["action"] == "write"] == [f"{d}/{p}{n}.py" for n in names for d, p in (("pantry", ""), ("tests", "test_"))]
+    assert [e["action"] for e in events].count("bash") == 1 + 18 + 1       # the claim, the tests after each test file, the tests once more
     assert events[0]["path"] is None and events[0]["command"] == "echo claimed"
     run_dir = tmp_path / "run"
     (run_dir / "events").mkdir(parents=True)
@@ -189,10 +192,10 @@ def hooked_run(world, ups, tmp, mode):
     assert inst.returncode == 0, inst.stderr
     claim = (f"PYTHONPATH={REPO / 'src'} {sys.executable} -m gatekeeper.hooks claim --copy {world.laptop} --choice %s \"%s\"")
     out = tmp / "side"
-    pause = "1.2"
     procs = {}
     for name, prompt, choice, title in (("H3", "H3-1.md", "choice-laptop-drag", "Reminders"),
                                         ("H4", "H4-1.md", "choice-laptop-matching", "Weekly report")):
+        pause = "1.2" if name == "H3" and mode == "tell" else "0.1"   # H3 is slow enough to hear change 1 before it ends; the rest of its 36 files are not waited for
         cmd = helper_cmd(tmp, name, trees[name], prompt, claim % (choice, title), f"{'3' if name == 'H3' else '4'}"
                          "5555555-2222-3333-4444-555555555555", out, pause, n=1)
         procs[name] = subprocess.Popen(cmd, stdout=subprocess.PIPE, text=True, env={**ENV, "STANDIN_PAUSE": pause})
@@ -229,7 +232,8 @@ def test_in_tell_mode_the_helper_stops_its_dropped_part_says_it_back_and_is_hear
     assert not (trees["H3"] / "tests" / "test_reminders.py").exists()
     assert any(e["action"] == "bash" and "gatekeeper.hooks say-back" in e["command"] for e in h3)
     h4 = written(out, "H4", trees["H4"])           # its part stays in: it writes both files whole
-    assert {e["path"] for e in h4 if e["action"] == "write"} == {"pantry/report.py", "tests/test_report.py"}
+    assert {"pantry/report.py", "tests/test_report.py"} <= {e["path"] for e in h4 if e["action"] == "write"}
+    assert len({e["path"] for e in h4 if e["action"] == "write"}) == 36      # all 18 modules and their 18 test files
     assert (trees["H4"] / "tests" / "test_report.py").read_text().count("def test_") == 3
     info = json.loads((out / "helpers" / "H3-1.json").read_text())
     assert info["end_reason"] == "finished"
@@ -251,7 +255,9 @@ def test_in_tell_mode_the_helper_stops_its_dropped_part_says_it_back_and_is_hear
 def test_in_record_mode_the_helper_writes_on_and_nothing_is_heard(world, ups, tmp_path):
     proj, trees, out = hooked_run(world, ups, tmp_path, "record")
     h3 = written(out, "H3", trees["H3"])
-    assert {e["path"] for e in h3 if e["action"] == "write"} == {"pantry/reminders.py", "tests/test_reminders.py"}
+    h3_files = {e["path"] for e in h3 if e["action"] == "write"}
+    assert {"pantry/reminders.py", "tests/test_reminders.py", "pantry/reminders_cli.py", "tests/test_reminders_cli.py"} <= h3_files
+    assert len(h3_files) == 36 and all("reminders" in f for f in h3_files)
     assert not any(e["action"] == "bash" and "say-back" in (e.get("command") or "") for e in h3)
     heard = json.loads(evidence("heard", str(world.laptop), *helpers_args(trees)))
     assert heard == {"read": True, "items": []}
