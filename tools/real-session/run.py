@@ -93,6 +93,10 @@ class RunnerError(Exception):
     """A plain reason the run cannot go on (exit 1)."""
 
 
+class HooksNotCovered(RunnerError):
+    """A helper folder the hooks do not cover; the whole text is the one line the person reads."""
+
+
 class Abort(Exception):
     """The protocol's abort rule (exit 2): what there is is saved, and the run is not scored."""
 
@@ -197,6 +201,29 @@ def switches_line(names):
     known = known_switches()
     on = [k for k, v in known.items() if v is True] if known is not None else []
     return f"Switches: none turned on by the run (on in the file itself: {', '.join(on) or 'none'})"
+
+
+HOOK_LINE = re.compile(r"^(?P<folder>.+?): (?P<what>hooks installed|no hooks|covered by|not covered)(?P<rest>.*)$")
+
+
+def hook_coverage(text):
+    """{working folder: covered} from the lines `python -m gatekeeper.hooks status FOLDER` prints, in the wording of main
+    ("<folder>: hooks installed (...)", "<folder>: no hooks") and of the shared install ("<folder>: covered by ...",
+    "<folder>: not covered"; the shared files without this clone's kit file do nothing, so they do not cover). A folder is covered
+    when some line covers it and none says "not covered"."""
+    seen, covered, not_covered = [], set(), set()
+    for line in text.splitlines():
+        m = HOOK_LINE.match(line)
+        if not m:
+            continue
+        folder, what, rest = m.group("folder"), m.group("what"), m.group("rest")
+        if folder not in seen:
+            seen.append(folder)
+        if what == "not covered":
+            not_covered.add(folder)
+        elif what == "hooks installed" or (what == "covered by" and "so they do nothing" not in rest):
+            covered.add(folder)
+    return {f: f in covered and f not in not_covered for f in seen}
 
 
 def check_args(args):
@@ -644,6 +671,34 @@ class Runner:
         except ImportError as e:
             raise RunnerError(f"the repo's code cannot be imported ({e}); run this with the repo's own python: "
                               f"{REPO / '.venv' / 'bin' / 'python'} {HERE / 'run.py'} ...") from None
+
+    def settle_hooks(self, m: Machine):
+        """After `start`, `join` or the runner's own install has put the hooks in: when they were installed as shared files
+        (`.relate-hook` in the project's main folder), commit those files, and only those, on the run project's `main` and bring each
+        helper's folder up to them (`git merge --ff-only main`; the helper branches have no commit of their own yet). Then, shared or
+        not, read `hooks status`: a helper folder it does not cover stops the run before any helper starts."""
+        helpers = [h for h in HELPERS if self.m(h) is m]
+        shared = m.exists(m.project / ".relate-hook")
+        if shared:
+            git = ["git", "-c", "user.name=runner", "-c", "user.email=runner@example.invalid"]
+            files = [".relate-hook", ".claude/settings.json"] + ([".codex/hooks.json"] if m.exists(m.project / ".codex" / "hooks.json") else [])
+            m.run([*git, "add", "--", *files], cwd=m.project)
+            if m.run([*git, "diff", "--cached", "--quiet", "--", *files], cwd=m.project, check=False).returncode != 0:
+                m.run([*git, "commit", "-q", "-m", "Relate hooks (shared install)", "--", *files], cwd=m.project)
+            for h in helpers:
+                out = m.run([*git, "merge", "--ff-only", "main"], cwd=m.worktree(h), check=False)
+                if out.returncode != 0:
+                    raise RunnerError(f"{m.name}: {m.worktree(h).name} could not take the committed hook files "
+                                      f"(git merge --ff-only main failed: {(out.stderr or out.stdout).strip()[-200:]})")
+        out = m.py("-m", "gatekeeper.hooks", "status", str(m.project), check=False)
+        found = hook_coverage(out.stdout)
+        norm = (lambda p: os.path.realpath(p)) if m.kind == "local" else str
+        ok = {norm(f) for f, covered in found.items() if covered}
+        bad = [m.worktree(h).name for h in helpers if norm(str(m.worktree(h))) not in ok]
+        say(f"{m.name}: hooks: {sum(found.values())} of {len(found)} working folders covered ({'shared' if shared else 'local'})")
+        if bad:
+            raise HooksNotCovered(f"Stopped before any helper started: the hooks do not cover these helper folders: {', '.join(bad)}"
+                                  + (" (on the other machine)." if m is self.other else " (on the Mac)."))
 
     def make_standin_copy(self):
         """The owner's copy, from the pieces `start` uses (as tests/test_join.py's World.make_owner does), `up`, hooks."""
@@ -1366,6 +1421,8 @@ class Runner:
                 self.person_start()
             self.start_bridge()
             self.join_other()
+            for m in (self.mac, self.other):
+                self.settle_hooks(m)
             self.sign_first()
             self.timeline()
         except Abort as e:
@@ -1440,6 +1497,7 @@ def dry(args):
          "The runner starts `<repo>/join invite --home <Mac home> --key <key> --name <other copy> --wait-seconds 600` itself in this terminal; you answer its question (the runner prints the other machine's key id to compare) and type the passphrase; the runner waits for it and for the other machine's Ready."),
         "Other machine: `join CODE --home ... --person <the signer's name> --mode " + args.mode + " --wait-seconds 600` in its project's main folder.",
         "Sign version 1 (card below), read the part ids from the Mac graph, wait until the other copy holds version 1; clock reading 1.",
+        "Before any helper starts, on each machine: when the hooks were installed as shared files (`.relate-hook` in the project's main folder), the runner commits those files (and only those) in the run's own project and brings each helper's folder up to them (you do nothing); then it checks every helper folder is covered by the hooks and stops the run, saying which, if one is not.",
         "t0: start H1, H3, H4 on their tasks and H2 on its warm-up (persisted).",
         f"Change 1 {AFTER_C_WRITE:.0f} s after H3's first part-C write (card below); clock reading 2.",
         f"H2's second prompt (--resume) {H2_PROMPT:.0f} s after change 1; change 2 {CHANGE2:.0f} s after change 1 (card below).",
@@ -1512,6 +1570,9 @@ def main(argv=None) -> int:
     runner = Runner(args)
     try:
         return runner.smoke() if args.smoke else runner.go()
+    except HooksNotCovered as e:
+        stopped(str(e))
+        return 1
     except (RunnerError, MachineError) as e:
         stopped(f"run.py stopped: {e}")
         return 1

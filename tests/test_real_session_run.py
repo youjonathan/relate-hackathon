@@ -1082,3 +1082,107 @@ def test_the_switches_are_written_into_run_json(tmp_path):
     r = runner.Runner(runner.build_parser().parse_args([*map(str, base_args(tmp_path)), "--switches", "queue"]))
     assert r.switches == ["queue"]
     assert '"switches": list(self.switches)' in RUN.read_text()
+
+
+# ---- the hooks step before any helper starts ---------------------------------------------------------------------
+
+MAIN_STATUS = """/p/project: hooks installed (tell mode, copy /c, person ada, 5 entries)
+/p/project-H3: no hooks
+2 of 3 working folders have the hooks
+Codex: 0 of 3 working folders have the hooks
+"""
+SHARED_STATUS = """/p/project: no hooks
+/p/project-H3: no hooks
+/p/project-H4: no hooks
+0 of 3 working folders have the hooks
+Codex: 0 of 3 working folders have the hooks
+/p/project: covered by Claude Code: the shared files with this clone's kit file
+/p/project-H3: covered by Claude Code: the shared files with this clone's kit file
+/p/project-H4: not covered
+this clone's kit file: yes (tell mode, copy /c, person ada)
+"""
+
+
+def test_hook_coverage_reads_main_status_and_the_shared_install_status():
+    assert runner.hook_coverage(MAIN_STATUS) == {"/p/project": True, "/p/project-H3": False}
+    assert runner.hook_coverage(SHARED_STATUS) == {"/p/project": True, "/p/project-H3": True, "/p/project-H4": False}
+    nokit = "/p/x: no hooks\n/p/x: covered by Claude Code: the shared files are here but this clone has no kit file, so they do nothing\n"
+    assert runner.hook_coverage(nokit) == {"/p/x": False}
+    assert runner.hook_coverage("a line that names no folder\n") == {}
+
+
+def hook_world(tmp_path, shared, kit=True):
+    """A throwaway project with the runner's helper worktrees H1 and H2 on one machine, and (shared) a fake shared install: the
+    two files, an edited CLAUDE.md that must stay uncommitted. `hooks status` is faked with a program that says what the files say."""
+    r = runner.Runner(runner.build_parser().parse_args([*map(str, base_args(tmp_path))]))
+    m = r.mac
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+    m.project.mkdir(parents=True)
+    (m.project / "CLAUDE.md").write_text("one\n")
+    for c in ([*git, "init", "-q", "-b", "main"], [*git, "add", "-A"], [*git, "commit", "-q", "-m", "t"]):
+        subprocess.run(c, cwd=m.project, check=True, capture_output=True)
+    for h in ("H1", "H2"):
+        subprocess.run([*git, "worktree", "add", "-q", "-b", f"helper-{h}", str(m.worktree(h))], cwd=m.project, check=True, capture_output=True)
+    if shared:
+        (m.project / ".claude").mkdir()
+        (m.project / ".relate-hook").write_text("#!/bin/sh\n")
+        (m.project / ".claude" / "settings.json").write_text("{}\n")
+        (m.project / "CLAUDE.md").write_text("one\nedited by start\n")
+    return r, m
+
+
+def fake_status(monkeypatch, m, text_for):
+    """`m.py("-m", "gatekeeper.hooks", "status", ...)` answers text_for(); anything else runs for real."""
+    real = m.py
+
+    def py(*argv, **kw):
+        if argv[:3] == ("-m", "gatekeeper.hooks", "status"):
+            return subprocess.CompletedProcess(argv, 0, stdout=text_for(), stderr="")
+        return real(*argv, **kw)
+    monkeypatch.setattr(m, "py", py)
+
+
+def all_covered(m):
+    return "".join(f"{os.path.realpath(p)}: covered by Claude Code: the shared files with this clone's kit file\n"
+                   for p in (m.project, m.worktree("H1"), m.worktree("H2")))
+
+
+def test_a_shared_install_is_committed_by_name_and_the_helper_folders_take_it(tmp_path, monkeypatch, capsys):
+    r, m = hook_world(tmp_path, shared=True)
+    fake_status(monkeypatch, m, lambda: all_covered(m))
+    r.settle_hooks(m)
+    shown = subprocess.run(["git", "show", "--name-only", "--format=%s%n%an", "main"], cwd=m.project, capture_output=True, text=True).stdout.split()
+    assert shown[:4] == ["Relate", "hooks", "(shared", "install)"] and sorted(shown[-2:]) == [".claude/settings.json", ".relate-hook"]
+    assert "runner" in shown
+    assert (m.project / "CLAUDE.md").read_text() == "one\nedited by start\n"
+    assert subprocess.run(["git", "status", "--porcelain"], cwd=m.project, capture_output=True, text=True).stdout.strip() == "M CLAUDE.md".strip()
+    for h in ("H1", "H2"):
+        assert (m.worktree(h) / ".relate-hook").exists() and (m.worktree(h) / "CLAUDE.md").read_text() == "one\n"
+    assert "3 of 3 working folders covered (shared)" in capsys.readouterr().out
+    before = subprocess.run(["git", "rev-parse", "main"], cwd=m.project, capture_output=True, text=True).stdout
+    r.settle_hooks(m)   # nothing new to commit: no second commit
+    assert subprocess.run(["git", "rev-parse", "main"], cwd=m.project, capture_output=True, text=True).stdout == before
+
+
+def test_a_helper_folder_the_hooks_do_not_cover_stops_the_run_with_one_plain_line(tmp_path, monkeypatch, capsys):
+    r, m = hook_world(tmp_path, shared=True)
+    fake_status(monkeypatch, m, lambda: all_covered(m).replace(f"{os.path.realpath(m.worktree('H2'))}: covered by Claude Code: the shared files with this clone's kit file",
+                                                              f"{os.path.realpath(m.worktree('H2'))}: not covered"))
+    with pytest.raises(runner.HooksNotCovered) as e:
+        r.settle_hooks(m)
+    assert str(e.value) == "Stopped before any helper started: the hooks do not cover these helper folders: project-H2 (on the Mac)."
+
+
+def test_without_a_shared_install_nothing_is_committed_and_main_status_wording_is_read(tmp_path, monkeypatch, capsys):
+    r, m = hook_world(tmp_path, shared=False)
+    before = subprocess.run(["git", "rev-parse", "main"], cwd=m.project, capture_output=True, text=True).stdout
+    lines = "".join(f"{os.path.realpath(p)}: hooks installed (tell mode, copy /c, person ada, 5 entries)\n" for p in (m.project, m.worktree("H1"), m.worktree("H2")))
+    fake_status(monkeypatch, m, lambda: lines)
+    r.settle_hooks(m)
+    assert subprocess.run(["git", "rev-parse", "main"], cwd=m.project, capture_output=True, text=True).stdout == before
+    assert "3 of 3 working folders covered (local)" in capsys.readouterr().out
+    fake_status(monkeypatch, m, lambda: lines.replace("hooks installed (tell mode, copy /c, person ada, 5 entries)", "no hooks", 1).replace(
+        f"{os.path.realpath(m.worktree('H1'))}: hooks installed (tell mode, copy /c, person ada, 5 entries)", f"{os.path.realpath(m.worktree('H1'))}: no hooks"))
+    with pytest.raises(runner.HooksNotCovered) as e:
+        r.settle_hooks(m)
+    assert "project-H1" in str(e.value)
