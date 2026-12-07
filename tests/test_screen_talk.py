@@ -295,7 +295,11 @@ def test_no_word_signed_is_on_the_screen():
 
 # ---- New change, for a suggestion Talk drafted ----
 def test_new_change_for_a_talk_suggestion_says_it_was_written_from_talk_and_goes_back_to_talk():
-    right = run_new(saved("ready", kind="talk", turn=TID))["screen"].split('<div class="np-r nw-r">')[1]
+    from test_screen_suggested import new_spec
+    from test_pageserver import run_app
+    spec = new_spec(saved("ready", kind="talk", turn=TID))
+    spec["answers"]["/api/switches"] = {"talk": True}
+    right = run_app(spec, "screen-new.js")["screen"].split('<div class="np-r nw-r">')[1]
     assert "Written from what you asked in Talk. It can be wrong: check each line." in right
     assert 'data-go="#/talk"' in right and "Back to Talk" in right
     assert "Edit what I pasted" not in right and "Written from what you pasted" not in right
@@ -692,3 +696,13 @@ def test_a_turn_with_nothing_changed_or_from_an_older_server_shows_no_such_line(
 def test_the_changed_lines_are_set_as_text():
     bad = go(talk(turn(changed=[{"was": "<b>x</b>", "now": "<i>y</i>"}])))["screen"]
     assert "<b>x" not in bad and "<i>y" not in bad and "&lt;b&gt;x" in bad
+
+
+def test_with_the_talk_switch_off_a_talk_suggestion_names_no_talk_and_links_to_none():
+    from test_screen_suggested import new_spec
+    from test_pageserver import run_app
+    spec = new_spec(saved("ready", kind="talk", turn=TID))
+    spec["answers"]["/api/switches"] = {"talk": False}
+    right = run_app(spec, "screen-new.js")["screen"].split('<div class="np-r nw-r">')[1]
+    assert "Back to Talk" not in right and 'data-go="#/talk"' not in right and "Written from what you asked in Talk" not in right
+    assert "Suggested change" in right

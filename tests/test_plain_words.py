@@ -123,31 +123,29 @@ def example_server(tmp_path_factory):
     make = util.module_from_spec(spec)
     spec.loader.exec_module(make)
     home = tmp_path_factory.mktemp("home")
-    old_home = os.environ.get("HOME")
-    os.environ["HOME"] = str(home)
-    graph = make.play_session(SESSION, "maya", tmp_path_factory.mktemp("played"))
-    port = free_port()
-    env = dict(os.environ, PYTHONPATH=str(ROOT / "src"), DO_NOT_TRACK="1", HOME=str(home), RELATE_NO_BROWSER="1",
-               RELATE_SWITCHES_ON="research")
-    proc = subprocess.Popen([sys.executable, "-u", "-m", "gatekeeper.pageserver", str(graph.parent), "--port", str(port),
-                             "--person", "maya"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                            env=env, cwd=ROOT)
-    try:
-        assert f"listening on http://localhost:{port}/" in proc.stdout.readline()
-        yield port
-    finally:
-        if proc.poll() is None:
-            proc.terminate()
-            try:
-                proc.wait(timeout=15)
-            except subprocess.TimeoutExpired:
-                proc.kill()
-                proc.wait()
-        proc.stdout.close()
-        if old_home is None:
-            os.environ.pop("HOME", None)
-        else:
-            os.environ["HOME"] = old_home
+    # HOME is the temporary folder while this module's tests run, and is put back when they finish, so tests that
+    # run later in the same process see the HOME they started with
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setenv("HOME", str(home))
+        graph = make.play_session(SESSION, "maya", tmp_path_factory.mktemp("played"))
+        port = free_port()
+        env = dict(os.environ, PYTHONPATH=str(ROOT / "src"), DO_NOT_TRACK="1", HOME=str(home), RELATE_NO_BROWSER="1",
+                   RELATE_SWITCHES_ON="research")
+        proc = subprocess.Popen([sys.executable, "-u", "-m", "gatekeeper.pageserver", str(graph.parent), "--port",
+                                 str(port), "--person", "maya"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                text=True, env=env, cwd=ROOT)
+        try:
+            assert f"listening on http://localhost:{port}/" in proc.stdout.readline()
+            yield port
+        finally:
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=15)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait()
+            proc.stdout.close()
 
 
 def get(port: int, path: str):

@@ -222,8 +222,8 @@
     if (needs.length) out.needs = needs;
     var based = basedIds();
     if (based.length) out.based_on = based;
-    var tk = (S.sg && S.sg.data) || (S.pl && S.pl.data);   // a change Talk drafted: the turn's id goes with the draft, so the record ties them
-    if (tk && tk.kind === 'talk' && typeof tk.turn === 'string' && tk.turn) out.talk_turn = tk.turn;
+    var tk = (S.sg && S.sg.data) || (S.pl && S.pl.data);   // a change Talk drafted: the turn's id goes with the draft, so the record ties them (only with the talk switch on: the draft route refuses the field with it off)
+    if (tk && tk.kind === 'talk' && App.switchOn('talk') && typeof tk.turn === 'string' && tk.turn) out.talk_turn = tk.turn;
     var product = S.product != null ? S.product : (m.ver && m.ver.product) || '';
     if (nonEmpty(product)) out.product = product.trim();
     return out;
@@ -347,9 +347,10 @@
   function planLines(ctx) {   // one plain line saying where the form came from, or why nothing was filled
     var d = S.pl;
     if (!d) return '';
+    var talkOn = App.switchOn('talk');   // with the switch off the page names no Talk and links to none
     var back = '<span class="grow"></span><span class="btn sm ghost" data-go="#/talk">Back to Talk</span>';
     function line(text, warn, withBack) {
-      return '<div class="acts nw-bnote"><span class="note' + (warn ? ' nw-warn' : '') + '">' + esc(text) + '</span>' + (withBack ? back : '') + '</div>';
+      return '<div class="acts nw-bnote"><span class="note' + (warn ? ' nw-warn' : '') + '">' + esc(text) + '</span>' + (withBack && talkOn ? back : '') + '</div>';
     }
     var x = d.data;
     if (!x) return d.missing ? line('That drafted plan is not on this laptop. Write the plan yourself.', true, false) : '';
@@ -358,7 +359,7 @@
     if (!planOf(x)) return line('That is not a drafted first plan. Write the plan yourself.', true, false);
     if (ctx.ver) return line('A first plan has been confirmed since this was drafted.', true, true);
     if (!d.filled) return '';
-    return line('Written from what you told Talk. It can be wrong: check each line.', false, true);
+    return talkOn ? line('Written from what you told Talk. It can be wrong: check each line.', false, true) : '';
   }
   function planFetch(id) {   // reads the drafted plan; asked again while it is still being written
     function tick() {
@@ -594,7 +595,7 @@
     return !!(d && d.status === 'ready' && d.suggestion && d.suggestion.fits !== false && ctx && ctx.ver && d.version === ctx.ver.id);
   }
   function sgHead() {
-    if (sgFromTalk()) return sgTalkHead();
+    if (sgFromTalk()) return sgTalkHead();   // with the talk switch off it names no Talk and links to none
     return '<div class="np-h hd">Suggested change<span class="tag">Draft</span>' +
       (sgCurrent(S.ctx) ? '<span class="n">Written from what you pasted. It can be wrong: check each line.</span><span class="grow"></span>' +
         '<span class="btn sm ghost" data-nw="sg-edit">Edit what I pasted</span>' : '') + '</div>';
@@ -602,7 +603,7 @@
   function sgFromTalk() { return !!(S.sg && S.sg.data && S.sg.data.kind === 'talk'); }   // a suggestion the Talk screen drafted
   function sgTalkHead() {
     return '<div class="np-h hd">Suggested change<span class="tag">Draft</span>' +
-      (sgCurrent(S.ctx) ? '<span class="n">Written from what you asked in Talk. It can be wrong: check each line.</span><span class="grow"></span>' +
+      (App.switchOn('talk') && sgCurrent(S.ctx) ? '<span class="n">Written from what you asked in Talk. It can be wrong: check each line.</span><span class="grow"></span>' +
         '<span class="btn sm ghost" data-go="#/talk">Back to Talk</span>' : '') + '</div>';
   }
   function sgShell(left, right, foot) {
@@ -760,7 +761,7 @@
         : '<div class="acts nw-wait">' + SPIN + 'Reading the draft…</div>';
       return sgShell('', '<div class="np-h hd">Drafted question</div>' + h, '');
     }
-    h = '<div class="np-h hd">Drafted in Talk<span class="tag">Draft</span><span class="n">Nothing is made until you confirm it.</span></div>' +
+    h = '<div class="np-h hd">' + (App.switchOn('talk') ? 'Drafted in Talk' : 'Drafted question') + '<span class="tag">Draft</span><span class="n">Nothing is made until you confirm it.</span></div>' +
       '<div class="note nw-bnote">' + esc(d.sentence || '') + '</div>' + (d.reason ? '<div class="note nw-bnote">Why: ' + esc(d.reason) + '</div>' : '') +
       qdLines(d).map(function (l) { return '<div class="srow">' + esc(l) + '</div>'; }).join('');
     var foot = footText({ text: 'Check the lines, then confirm it yourself.' }) + '<span class="grow"></span>' +

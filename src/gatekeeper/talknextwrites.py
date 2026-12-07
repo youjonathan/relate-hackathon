@@ -13,7 +13,8 @@ picks, confirms or records anything in the graph.
 The news ("Since you last looked") is read in the request (`talknext.news`). With at most `news_shown` lines they show
 as they are; with more, one background call on the same key writes a few sentences that cite them, kept in
 `DIR/talk/next/news/<key>.json` for each person and set of lines, and until it is ready, or with no key, the newest
-lines show with the count of the rest. "Seen" sets the person's `looked_at` to now.
+lines show with the count of the rest. "Seen" sets the person's `looked_at` to now. The docked chat's You does not use the
+summary: `chat_news` lists the oldest waiting lines (up to `news_lines_max`) and the count of the rest, and makes no call.
 """
 
 import json
@@ -199,6 +200,17 @@ class TalkNextWrites:
         more = max(found["total"] - shown, 0)
         return {"lines": [{k: l[k] for k in ("id", "line", "at", "check")} for l in lines[-shown:]],
                 "summary": self.summary(lines) if more else None, "more": more, "looked_at": looked_at}
+
+    def chat_news(self, looked_at: str, data, skip) -> dict:
+        """The news for the docked chat's You, a list and never a summary (no model call, no key spent): `{"lines", "more",
+        "more_at", "kept_lines", "looked_at"}`: the OLDEST `news_lines_max` lines after `looked_at` that are not in `skip`
+        (an event at exactly `looked_at` still counts), how many newer ones wait, the time of the newest line shown
+        (where "and N more" goes), and each skipped event's line as it reads now."""
+        found = talknext.news(data, self.person, looked_at, self.project, skip)
+        lines = found["lines"]
+        return {"lines": [{k: l[k] for k in ("id", "line", "at", "check")} for l in lines], "more": max(found["total"] - len(lines), 0),
+                "more_at": lines[-1]["at"] if lines and found["total"] > len(lines) else "", "kept_lines": found.get("again", {}),
+                "looked_at": looked_at}
 
     # ---- the routes ---------------------------------------------------------------------------
 

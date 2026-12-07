@@ -19,7 +19,7 @@ from datetime import datetime, timezone
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import (actions, assistant, changes, client, demo, demostate, event, eventstate, eventtext, passkeys,
+from . import (actions, assistant, changes, client, hooks, demo, demostate, event, eventstate, eventtext, passkeys,
                researchstate, slips, sorting)
 from .client import GatekeeperDown, NoAnswer
 from .copy import Copy, CopyError, load_slipbook
@@ -32,7 +32,7 @@ FIELDS = {"idea", "idea_title", "replaces", "sentence", "reason", "goes", "add",
 # a draft file whose name starts with one of these is a person's statement (demo steps, a run, an
 # event, an answers list), not a change of mind: it is signed on the `person_statement` operation
 # and is not counted in New change's "N of M"
-PERSON_DRAFTS = ("demo-", "run-", "event-", "answers-", "judgment-", "overturn-")
+PERSON_DRAFTS = ("demo-", "run-", "event-", "answers-", "judgment-", "overturn-", "agent-", "ending-")
 DEMO_DRAFT_FIELDS = {"steps", "deadline", "idea"}
 DEMO_STEP_FIELDS = {"id", "text", "parts"}
 EVENT_DRAFT_FIELDS = {"name", "deadline_words", "deadline", "sources", "lines", "items", "line_kinds"}
@@ -336,6 +336,139 @@ class AppWrites:
                      "note": "a draft is not a team record; it is saved unsigned in the copy's "
                              "drafts folder"}
 
+    # ---- pending listings (docs/listed-helpers.md) -----------------------------------------
+
+    def _listing_draft(self, draft_id: str) -> event.ListingStatement:
+        """The listing a draft file holds, or a WriteError (404 for no such draft, 422 for a file that is no listing)."""
+        path = self._draft_path(draft_id, ("agent-",))
+        if not path.is_file():
+            raise WriteError(404, "there is no such draft")
+        try:
+            body = json.loads(path.read_text(encoding="utf-8"))
+            if set(body) != {"statement"}:
+                raise ValueError
+            st = event.parse_listing(body["statement"])
+        except (OSError, ValueError, KeyError, TypeError, demo.DemoError, changes.ChangeError):
+            raise WriteError(422, "the draft file cannot be read as a listing") from None
+        if st.agent != draft_id:
+            raise WriteError(422, "the draft file's name is not its listing's id")
+        return st
+
+    def _listing_problem(self, st: event.ListingStatement, store: Store, facts) -> tuple[str | None, str | None]:
+        """`(part title, problem)` for a listing against this copy's graph: why it cannot be confirmed now, in plain
+        words, else None. Called inside a read. The row and the challenge's refusal say the same words."""
+        rows = _Plain(self.data.conn).execute(
+            "MATCH (c:Choice {id: $id}) RETURN c.title AS title", {"id": st.part}).fetchall()
+        part = rows[0]["title"] if rows else None
+        problem = None
+        try:
+            event.require_kinds(self.copy.kinds, st)
+            demo.check_facts(st, facts, self.copy.name)
+        except (demo.DemoError, changes.ChangeError, actions.InvalidAction) as e:
+            problem = (f"a helper named {st.name} is already here. Drop this listing and list it again under another name"
+                       if getattr(e, "code", None) == "name-taken" else str(e))
+            if part:
+                problem = problem.replace(f"part {st.part}", f"part \u201c{part}\u201d")
+        if problem is None and self.person and st.person != self.person:
+            problem = (f"this listing is for {hooks.person_name(st.person)}, but {hooks.person_name(self.person)} is the "
+                       f"person confirming on this laptop, so only {hooks.person_name(st.person)} can confirm it here")
+        return part, problem
+
+    def listings(self) -> tuple[int, dict]:
+        """`GET /api/listings`: each listing a person has asked for that nobody has confirmed yet, one row each,
+        with the words that say what confirming records and `problem`: why it cannot be confirmed now (the part
+        is gone from the current version, the name is taken, ...), else null. A draft whose helper is already
+        listed is not shown. Nothing is written."""
+        folder = self.root / "drafts"
+        paths = sorted(folder.glob("agent-*.json")) if folder.is_dir() else []
+
+        def build():
+            store = Store(_Plain(self.data.conn), self.copy.kinds)
+            out = []
+            for path in paths:
+                try:
+                    st = self._listing_draft(path.stem)
+                except WriteError:
+                    continue
+                facts = store.demo_facts(st)
+                if facts.kind_of.get(st.agent) is not None:
+                    continue  # confirmed already
+                part, problem = self._listing_problem(st, store, facts)
+                out.append({"id": st.agent, "name": st.name, "program": st.program, "task": st.title,
+                            "part": st.part, "part_title": part, "laptop": st.copy, "person": st.person,
+                            "statement": event.to_text(st), "problem": problem})
+            return out
+
+        try:
+            rows = self.data._read(build)
+        except PageDataError as e:
+            raise WriteError(503, f"the read-only server could not answer: {e}") from None
+        return 200, {"listings": rows,
+                     "note": "a pending listing is an unsigned draft: nothing is recorded until its person confirms it"}
+
+    def drop_listing(self, draft_id: str) -> tuple[int, dict]:
+        """`POST /api/drafts/<id>/drop`: delete a pending listing's draft file and nothing else. Only a listing draft
+        can be dropped here, and only by the person it names, as only that person confirms it; a confirmed listing
+        is not ended (docs/listed-helpers.md)."""
+        person = self._need_person()
+        st = self._listing_draft(draft_id)
+        if st.person != person:
+            raise WriteError(409, f"this listing is for {hooks.person_name(st.person)}, but {hooks.person_name(person)} is "
+                                  f"the person on this laptop, so only {hooks.person_name(st.person)} can drop it here")
+        try:
+            self._draft_path(draft_id, ("agent-",)).unlink()
+        except OSError:
+            raise WriteError(500, "the draft could not be removed from the drafts folder") from None
+        return 200, {"ok": True, "id": draft_id, "note": "only the unsigned draft was removed; nothing was recorded"}
+
+    def end_listing(self, agent_id: str) -> tuple[int, dict]:
+        """`POST /api/listings/<agent id>/end`: the draft that ends a confirmed listing, saved unsigned as
+        `ending-<agent id>` for the person to confirm as any person's draft is (`/challenge`, then `/sign`). Only
+        the person who listed the helper can end it (409 for another person, 503 for a page server without
+        `--person`); nothing is recorded until it is confirmed."""
+        person = self._need_person()
+        if not isinstance(agent_id, str) or not ITEM_ID.fullmatch(agent_id):
+            raise WriteError(404, "There is no listed helper with this name.")
+        copy_name = self.copy.name
+        st = event.EndingStatement(person, copy_name, agent_id)
+
+        def ask():
+            store = Store(_Plain(self.data.conn), self.copy.kinds)
+            facts = store.demo_facts(st)
+            if facts.listed_by is None:
+                if facts.kind_of.get(agent_id) == "Agent":
+                    return 404, "There is no listed helper with this name."
+                if (self.root / "drafts" / f"{agent_id}.json").exists():
+                    return 409, "This listing is still waiting to be confirmed, so it cannot be ended. Drop it instead."
+                return 404, "This listing was dropped, so there is nothing to end."
+            if facts.ended:
+                return 409, "This listing has already ended."
+            if facts.listed_by != person:
+                return 409, (f"This listing was made by {hooks.person_name(facts.listed_by)}, so only "
+                             f"{hooks.person_name(facts.listed_by)} can end it; {hooks.person_name(person)} is the "
+                             "person on this laptop.")
+            try:
+                event.require_kinds(self.copy.kinds, st)
+            except demo.DemoError as e:
+                return 409, str(e)
+            return None
+        try:
+            problem = self.data._read(ask)
+        except PageDataError as e:
+            raise WriteError(503, f"the read-only server could not answer: {e}") from None
+        if problem:
+            raise WriteError(*problem)
+        text = event.build_ending(person, copy_name, agent_id)
+        self._check_text(text)
+        folder = self.root / "drafts"
+        folder.mkdir(exist_ok=True)
+        try:
+            (folder / f"{st.item_id}.json").write_text(json.dumps({"statement": text}, indent=2) + "\n", encoding="utf-8")
+        except OSError:
+            raise WriteError(500, "the draft could not be written to the drafts folder") from None
+        return 201, {"ok": True, "id": st.item_id, "statement": text,
+                     "note": "a draft is not a team record; nothing is recorded until the person confirms it"}
+
     # ---- preview, confirm, sign ----------------------------------------------------------
 
     def preview(self, draft_id: str) -> tuple[int, dict]:
@@ -383,7 +516,7 @@ class AppWrites:
         person = self._need_person()
         named = draft.statement.person
         if named != person:
-            raise WriteError(409, f"this draft names {named}, not {person}, "
+            raise WriteError(409, f"this draft names {hooks.person_name(named)}, not {hooks.person_name(person)}, "
                                   "who is the person confirming on this laptop")
         book, _ = load_slipbook(self.copy)
         slip = book.current(person)
@@ -391,6 +524,18 @@ class AppWrites:
             raise WriteError(409, f"{person} has no passkey or GitHub account added by the owner on this copy yet, "
                                   "so nothing can be confirmed")
         return slip
+
+    def _check_listing(self, st: event.ListingStatement) -> None:
+        """A listing that no longer fits is refused in the row's own words (409)."""
+        def ask():
+            store = Store(_Plain(self.data.conn), self.copy.kinds)
+            return self._listing_problem(st, store, store.demo_facts(st))[1]
+        try:
+            problem = self.data._read(ask)
+        except PageDataError as e:
+            raise WriteError(503, f"the read-only server could not answer: {e}") from None
+        if problem:
+            raise WriteError(409, "This cannot be confirmed now: " + (problem if problem[-1] in ".!?" else problem + "."))
 
     def _check_demo(self, draft: DemoDraft) -> None:
         """Ask `up` whether a demo statement still fits, before any passkey is asked for."""
@@ -402,6 +547,8 @@ class AppWrites:
         draft = self._signable(draft_id)
         if isinstance(draft, DemoDraft):
             self._need_person()
+            if isinstance(draft.statement, event.ListingStatement):
+                self._check_listing(draft.statement)
             self._check_demo(draft)
         slip = self._slip(draft)
         if slip.form == "github":  # signed in the desktop app, no passkey and no origin

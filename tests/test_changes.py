@@ -683,6 +683,8 @@ def seed_example(world, laptop):
             link("CHANGED", work, files[path])
     link("NEEDS", by_id["reminders"], by_id["google-sign-in"])
     for aid, *_ in ex.AGENTS:
+        if aid == "maya-opencode":   # OpenCode has no hooks: it never hears
+            continue
         h = helper({"action": "add_item", "kind": "Heard", "fields": {}})
         link("OF", h, v1)
         link("HEARD", agents[aid], h)
@@ -693,7 +695,7 @@ def seed_example(world, laptop):
                             [(by_id["texts"], v2, "Texts")])
     assert world.submit(laptop, text2).outcome == "accepted"
     for aid, *_ in ex.AGENTS:
-        if aid != "theo-codex-1":
+        if aid not in ("theo-codex-1", "maya-opencode"):
             h = helper({"action": "add_item", "kind": "Heard", "fields": {}})
             link("OF", h, v2)
             link("HEARD", agents[aid], h)

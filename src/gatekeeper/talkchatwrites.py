@@ -107,12 +107,14 @@ class TalkChatWrites:
         try:
             turns, _ = self.talk._turns()
             self.talk._mark_changed(turns)
+            asks = self.talk.helper_questions()
             helpers = data.helpers()["helpers"]
             changes = data.changes()["changes"]
             held = self._held(data)
             nstate = talknext.read_state(self.root, self.person)
+            cstate = talkchat.read_state(self.root, self.person)
             found = talknext.next_thing(data, self.person, nstate) if self.person else None
-            news = self.talk_next.news(nstate["looked_at"], data) if self.person else None
+            news = self.talk_next.chat_news(nstate["looked_at"], data, talkchat.news_skip(cstate, nstate["looked_at"])) if self.person else None
         except PageDataError as e:
             raise WriteError(503, f"the read-only server could not answer: {e}") from None
         try:
@@ -122,9 +124,9 @@ class TalkChatWrites:
         versions = [c["id"] for c in changes if c.get("current")]
         titles = {p["id"]: p["title"] or p["id"] for p in (event or {}).get("parts") or []}
         return talkchat.Inputs(
-            person=self.person, turns=turns, state=talkchat.read_state(self.root, self.person), found=found, news=news,
+            person=self.person, turns=turns, state=cstate, found=found, news=news,
             take=talkchat.take_part(helpers, event, held, versions), handed=talkchat.handed_of(held, titles),
-            people=self._team_people(), decided=self._decided(data)), helpers, held, nstate
+            people=self._team_people(), decided=self._decided(data), asks=asks), helpers, held, nstate
 
     def _feed(self):
         inp, helpers, held, nstate = self._inputs()
@@ -144,30 +146,48 @@ class TalkChatWrites:
         return 200, self._answer(self._feed()[0])
 
     def read(self, body: dict) -> tuple[int, dict]:
-        """`POST /api/talk/chat/read {"conversation"}`: every message in it now counts as read for this person."""
+        """`POST /api/talk/chat/read {"conversation", "news"?}`: the messages in it count as read for this person. `news` is
+        the ids of the news lines the page drew; in You the oldest waiting lines among them (in order, with no gap) are kept
+        as the person's own messages and `looked_at` moves to the newest of them, so the lines are no longer unread; a read
+        that keeps none counts none read."""
         if self.person is None:
             raise WriteError(503, NO_PERSON)
-        unknown = sorted(set(body) - {"conversation"})
+        unknown = sorted(set(body) - {"conversation", "news"})
         if unknown:
-            raise WriteError(400, f"unknown field {unknown[0]!r}; the field is conversation")
+            raise WriteError(400, f"unknown field {unknown[0]!r}; the fields are conversation and news")
+        sent = body.get("news")
+        if sent is not None and (not isinstance(sent, list) or not all(isinstance(i, str) for i in sent)):
+            raise WriteError(400, "give news as a list of message ids")
+        sent = None if sent is None else set(sent)
         conv = body.get("conversation")
         if conv not in talkchat.CONVERSATIONS:
             raise WriteError(400, "conversation is team or you")
-        feed, inp, _, _, nstate = self._feed()
-        state = inp.state
-        shown = [m for m in feed[conv]["messages"] if m["status"] != "waiting"]
-        state["read"][conv] = [m["id"] for m in shown][-talkchat.READ_KEPT:]
-        newest = max((m["at"] for m in shown if m["at"]), default="")
-        state["read_at"][conv] = max(state["read_at"][conv], newest)
-        self._write(state)
-        if conv == "you":
-            self._looked(nstate, inp.news)
+        with self._lock:
+            feed, inp, _, _, nstate = self._feed()
+            seen = feed[conv]["messages"]   # what the person had in front of them
+            if conv == "you":   # the news lines the page drew stay in You as the person's own kept messages, then `looked_at` moves to the newest
+                waiting = [m for m in seen if m["id"].startswith("news:") and m["id"] != "news:more" and m["id"] not in {k["id"] for k in inp.state["news"]}]
+                ids, upto = talkchat.read_news(waiting, sent)
+                if ids:
+                    talkchat.keep_news(inp.state, [m for m in waiting if m["id"] in ids], nstate.get("looked_at") or "", upto)
+                    self._write(inp.state)
+                    self._looked(nstate, upto)
+                    feed, inp, _, _, nstate = self._feed()
+            state = inp.state
+            shown = [m for m in seen if m["status"] != "waiting" and not (conv == "you" and m["id"].startswith("news:"))]   # the news counts by being kept, not by being read
+            state["read"][conv] = [m["id"] for m in shown][-talkchat.READ_KEPT:]
+            newest = max((m["at"] for m in shown if m["at"]), default="")
+            state["read_at"][conv] = max(state["read_at"][conv], newest)
+            self._write(state)
         return 200, self._answer(self._feed()[0])
 
-    def _looked(self, nstate: dict, news) -> None:
-        """Reading You is looking at the news: `looked_at` moves to the newest news line shown, so the same lines are
-        not news again (the dock has no "Seen" button; `POST /api/talk/next/seen` does the same on the Talk screen)."""
-        newest = max((l["at"] for l in (news or {}).get("lines") or [] if talknext.TIME_RE.fullmatch(l.get("at") or "")), default="")
+    def _looked(self, nstate: dict, newest: str) -> None:
+        """Reading You is looking at the news: `looked_at` moves to `newest` (`talkchat.read_news`: the newest line the read
+        kept, every older one having been kept before), so the same lines are not news again; what the read showed is
+        kept as the person's messages first (`talkchat.keep_news`), so none vanishes (`POST /api/talk/next/seen` does the
+        same for the older next-thing panel, which keeps nothing)."""
+        if not newest:
+            return
         if newest <= (nstate.get("looked_at") or ""):
             return
         nstate["looked_at"] = newest
@@ -205,7 +225,8 @@ class TalkChatWrites:
                 raise WriteError(422, "that message has no words to edit")
             state = inp.state
             said = self._do(mid, bid, text, found, conv, inp, helpers, held, nstate, state)
-            self._keep(mid, btn["label"], conv, found, state, said, feed[conv]["messages"], bid)
+            if not mid.endswith(":helperq"):   # the answer itself is the person's message, from the graph
+                self._keep(mid, btn["label"], conv, found, state, said, feed[conv]["messages"], bid)
             self._step_to_next(mid, bid, state)
         return 200, self._answer(self._feed()[0])
 
@@ -221,6 +242,9 @@ class TalkChatWrites:
         if mid.endswith(":message") and bid == "send":
             self.talk.send_message(mid[:-len(":message")], {"words": edited or ""})
             return None
+        if mid.endswith(":helperq") and bid == "answer":
+            self.talk.answer_helper(mid[:-len(":helperq")], {"words": edited or ""})
+            return None
         if mid.endswith(":ask") and bid == "ask":
             return self._ask_team(mid[:-len(":ask")], inp, state)
         if mid.endswith(":step") and mid.startswith(("take:", "next:")):
@@ -228,7 +252,7 @@ class TalkChatWrites:
         if mid.startswith("take:") and mid.endswith(":q"):
             return self._take(mid[5:-2], bid, edited, inp, held, state)
         if mid.startswith("handed:") and bid == "brief":
-            return self._update_brief(mid[len("handed:"):], edited, inp)
+            return self._update_brief(mid[len("handed:"):], edited, inp, state)
         if mid.startswith("next:") and mid.endswith(":q"):
             return self._next(mid[5:-2], bid, nstate)
         if mid.startswith("news:") and bid == "later":
@@ -298,7 +322,7 @@ class TalkChatWrites:
         self._recorded(part, hid, pick["laptop"], why, brief)
         return None
 
-    def _update_brief(self, part, text, inp):
+    def _update_brief(self, part, text, inp, state):
         mine = next((h for h in inp.handed if h["part"] == part and h["by"] == self.person), None)
         if mine is None:
             raise WriteError(409, GONE)
@@ -309,6 +333,10 @@ class TalkChatWrites:
         except handout.HandoutError as e:
             raise self._hand_error(e) from None
         self._recorded(part, hid, mine["laptop"], why, brief)
+        # the new hand-off takes the old one's place under the taps that made it
+        old = f"handed:{part}#{mine['handout']}"
+        state["replies"] = [{**r, "after": [f"handed:{part}#{hid}" if a in (old, f"handed:{part}") else a for a in r.get("after") or []]}
+                            for r in state["replies"]]
         return None
 
     def _ask_team(self, turn_id, inp, state):
@@ -391,7 +419,8 @@ class TalkChatWrites:
         before = [{k: m[k] for k in ("id", "text", "note", "to")} for m in self._answered(mid, found, messages)]
         after = []
         if mid.startswith("take:") and mid.endswith(":q") and bid.startswith("helper:"):
-            after.append("handed:" + mid[5:-2])
+            hid = (self._pending.get(mid[5:-2]) or (0, {}))[1].get("handout")   # the hand-off this tap made, so no other one is drawn under it
+            after.append("handed:" + mid[5:-2] + ("#" + hid if hid else ""))
         if said:
             after.append("said:" + said["draft"])
         state["replies"] = [*state["replies"], {"id": rid, "conv": conv, "at": at, "text": label, "before": before,

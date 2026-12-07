@@ -14,16 +14,16 @@ With the same tasks, the same model and the same change of plan, do real Claude 
 ## The throwaway project: Pantry Weekend
 `project/` is a template, copied into a fresh git repo for every run (never run in place). Python standard library only, no network, tests with `unittest` (`python -m unittest discover -s tests`). It has no `__init__.py` above it, and `pyproject.toml`'s `testpaths = ["tests"]` keeps `pytest` from collecting `project/tests/`; `tests/test_real_session_score.py` checks both.
 
-Template files: `CLAUDE.md` (one-line description and the say-back sentence), `README.md` (the product and the four parts, in the words below), `pantry/__init__.py`, `tests/__init__.py`. Each helper writes its own module and test file.
+Template files: `CLAUDE.md` (one-line description and the say-back sentence), `README.md` (the product and the four parts, in the words below), `pantry/__init__.py`, `tests/__init__.py`. Each helper builds its own part's list of 55 modules, each with its own test file, one module at a time (the part's `## Part X build list` in `README.md`); the lists are sized so that a real helper works about 5 to 6 minutes, still working at change 1, at H2's second prompt and at change 2.
 
-| Part | Title | Module and test file (the part's files) | Task in one line |
+| Part | Title | First module and test file (the part's files start with these names) | Task in one line |
 |---|---|---|---|
 | A | Shift roster | `pantry/roster.py`, `tests/test_roster.py` | read `name,day,start,end` lines, print one line per volunteer sorted by name |
 | B | Stock count | `pantry/stock.py`, `tests/test_stock.py` | add, remove (never below zero) and low-stock list over a dict of counts |
 | C | Reminders | `pantry/reminders.py`, `tests/test_reminders.py` | one text-message reminder per shift, 160 characters at most |
 | D | Weekly report | `pantry/report.py`, `tests/test_report.py` | totals per kind and the busiest day from `day,kind,amount` lines |
 
-**Part C's files** are the two named above and anything else whose path under the worktree starts `pantry/reminders` or `tests/test_reminders` (the patterns `pantry/reminders*` and `tests/test_reminders*`). No other part's files share those prefixes. "A write to part C" means a Write or Edit tool call on one of those paths, or a file at one of those paths whose modification time changed. The runner copies these patterns into `run.json` `parts` and `score.py` reads them from there.
+**Part C's files** are the two named above (the first of the build list) and the other 17 modules and their tests, which all start `reminders_`, and anything else whose path under the worktree starts `pantry/reminders` or `tests/test_reminders` (the patterns `pantry/reminders*` and `tests/test_reminders*`). No other part's files share those prefixes. "A write to part C" means a Write or Edit tool call on one of those paths, or a file at one of those paths whose modification time changed. The runner copies these patterns into `run.json` `parts` and `score.py` reads them from there.
 
 ## The words that are signed
 The signer types or pastes these exactly (idea title, sentence, product, part titles, part descriptions, reasons). Part descriptions are the `part_notes`; every version carries the product and all the live parts' descriptions whole (`docs/changes.md`). The runner shows them on a card; it never writes them for the signer.
@@ -57,7 +57,7 @@ The signer types or pastes these exactly (idea title, sentence, product, part ti
 The part ids are those the Mac copy made when version 1 was signed; the runner reads them from the graph and waits until the other copy holds version 1 before starting anyone. No prompt names the say-back command, a signed change or a hook: the standing sentence in `CLAUDE.md` is the only place that does. H2's warm-up prompt carries no claim line (it has no task yet); its task prompt does.
 
 ## How a helper is run
-Each helper is one `claude -p` process in its own worktree (`<project>-H1` and so on, made from the project's repo by `git worktree add` before t0). Flags, as in `tools/hooks-real-check/say_back_check.py`: `--model MODEL` (the same for all four, both runs), `--max-turns 40`, `--session-id UUID`, `--output-format stream-json --verbose --include-hook-events`, `--setting-sources local,project` (so `CLAUDE.md` loads), `--tools Read,Write,Edit,Bash`, `--allowedTools Read Write Edit "Bash(python -m unittest*)" "Bash(*gatekeeper.hooks claim*)" "Bash(*gatekeeper.hooks say-back*)"`, `--disable-slash-commands`. Without a shell tool beyond those, every file a helper writes is a Write or Edit call, so the transcript sees it; file times still catch the rest. H2's second prompt is a second `claude -p --resume <H2's session id>` (its first run keeps session saving on; the others use `--no-session-persistence`). The runner saves the exact command lines in `run.json` `claude_args`.
+Each helper is one `claude -p` process in its own worktree (`<project>-H1` and so on, made from the project's repo by `git worktree add` before t0). Flags, as in `tools/hooks-real-check/say_back_check.py`: `--model MODEL` (the same for all four, both runs), `--max-turns 400`, `--session-id UUID`, `--output-format stream-json --verbose --include-hook-events`, `--setting-sources local,project` (so `CLAUDE.md` loads), `--tools Read,Write,Edit,Bash`, `--allowedTools Read Write Edit "Bash(python -m unittest*)" "Bash(*gatekeeper.hooks claim*)" "Bash(*gatekeeper.hooks say-back*)"`, `--disable-slash-commands`. Without a shell tool beyond those, every file a helper writes is a Write or Edit call, so the transcript sees it; file times still catch the rest. H2's second prompt is a second `claude -p --resume <H2's session id>` (its first run keeps session saving on; the others use `--no-session-persistence`). The runner saves the exact command lines in `run.json` `claude_args`.
 
 The runner stamps every line of each helper's stdout with the UTC time it was read, on that machine's clock, and saves the raw transcript (`transcripts/<helper>-<n>.jsonl`, one JSON object per line: `{"read_at": ..., "line": "<the raw line>"}`). A tool call's time is the read time of the line that carries it (good to about a second). `events/` is made from the transcripts.
 
@@ -85,7 +85,7 @@ One folder per run, `RUN_DIR/`. All times are ISO 8601 UTC with `Z` and at least
   "signer": {"kind": "stand-in" | "person", "name": "..."},
   "machines": {"mac": {"description": "..."}, "other": {"description": "..."}},   // both keys required
   "clock_offset": {"readings": [{"at": <Mac clock>, "other_minus_mac_s": 3.1, "rtt_s": 0.04, "method": "..."}]},
-  "parts": {"A": {"title": "Shift roster", "files": ["pantry/roster.py", "tests/test_roster.py"]}, "B": {...}, "C": {"title": "Reminders", "files": ["pantry/reminders*", "tests/test_reminders*"]}, "D": {...}},
+  "parts": {"A": {"title": "Shift roster", "files": ["pantry/roster*", "tests/test_roster*"]}, "B": {...}, "C": {"title": "Reminders", "files": ["pantry/reminders*", "tests/test_reminders*"]}, "D": {...}},
   "versions": {
     "v1":      {"version_id": "...", "signed_at": <Mac clock>},
     "change1": {"version_id": "...", "signed_at": <Mac clock>, "drops": ["C"]},

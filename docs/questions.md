@@ -110,7 +110,7 @@ An AI never asks the question and never picks: a raise only marks, and the quest
 
 ## The switch
 
-`questions` in `src/gatekeeper/app/switches.json` is `false`, and `RELATE_SWITCHES_ON=questions` turns it on for one run (tests, checks and stills use it and never edit the file). The one reader is `src/gatekeeper/switches.py`, which the page server's `GET /api/switches` and the hooks both use.
+`questions` in `src/gatekeeper/app/switches.json` is `false`, and `RELATE_SWITCHES_ON=questions` turns it on for one run (tests, checks and stills use it and never edit the file). The one reader is `src/gatekeeper/switches.py`, which the page server's `GET /api/switches` and the hooks both use, each given the copy folder, so the names `up` wrote in that copy's `switches-on.json` count in all of them.
 
 With the switch off, nothing a person can see or a helper can hear changes:
 

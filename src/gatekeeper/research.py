@@ -288,8 +288,8 @@ class _Context:
                                 "session), so nothing was recorded")
 
 
-def _check_targets(links, found: dict) -> None:
-    options = switches.on("questions")  # an option is a target only while the `questions` switch is on
+def _check_targets(links, found: dict, copy_dir) -> None:
+    options = switches.on("questions", copy_dir)  # an option is a target only while the `questions` switch is on
     targets = TARGETS if options else TARGETS[:-1]
     kinds = "change, an idea or an option" if options else "change or an idea"
     for stance, item in links:
@@ -371,7 +371,7 @@ def note(copy_dir, *, title, summary, address="", text_file=None, read=None, sup
         raise ResearchError(f"the address {address} is the id of an item in the graph, not where the note was read; "
                             "pass a web address with --address, or save the text to a file and pass --text-file, "
                             "so no note was recorded")
-    _check_targets(links, found)
+    _check_targets(links, found, ctx.copy)
     if replaces and found.get(replaces, ("",))[0] != "ResearchNote":
         raise ResearchError(f"{replaces} is not a research note, so nothing was recorded")
     if run and found.get(run, ("",))[0] != "ResearchRun":
@@ -406,7 +406,7 @@ def _keep_local(ctx: _Context, note_id: str, *, title, summary, address, text, s
     """Save a note only at `DIR/local-notes/<id>.json`: its intended links are checked against the graph and kept in
     the file; nothing is recorded, so nothing is synced. The pasted text is saved in `sources/` as for any note."""
     found = read_items(ctx.copy, [ctx.adder, *(i for _, i in links), *([replaces] if replaces else []), *([run] if run else [])])
-    _check_targets(links, found)
+    _check_targets(links, found, ctx.copy)
     if replaces and found.get(replaces, ("",))[0] != "ResearchNote":
         raise ResearchError(f"{replaces} is not a research note, so nothing was kept")
     if run and found.get(run, ("",))[0] != "ResearchRun":
@@ -508,7 +508,7 @@ def note_link(copy_dir, *, note_id, supports=(), contradicts=(), concerns=(), se
     ctx.check_adder(found)
     if note_id not in found or found[note_id][0] != "ResearchNote":
         raise ResearchError(f"{note_id} is not a research note here, so nothing was recorded")
-    _check_targets(links, found)
+    _check_targets(links, found, ctx.copy)
     steps = [_link_step(stance, note_id, item) for stance, item in links]
     _, made, total = _run(ctx, steps, False, "links")
     if not made:

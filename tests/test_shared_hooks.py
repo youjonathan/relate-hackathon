@@ -16,7 +16,7 @@ from gatekeeper import hooks
 from gatekeeper.launcher import KIT_NAME, LAUNCHER
 from test_always_on import ups  # noqa: F401  (the `ups` fixture)
 from test_changes import MAYA, first
-from test_hooks import SESSION, agent_id, cli, git, heard_versions, rows, sign, start, world  # noqa: F401
+from test_hooks import ENV, SESSION, agent_id, cli, git, heard_versions, rows, sign, start, world  # noqa: F401
 from test_codex_hooks import CS, agent as codex_agent
 
 BARE_ENV = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "DO_NOT_TRACK", "CLAUDE_PROJECT_DIR")}
@@ -34,6 +34,12 @@ def repo_with_commit(tmp, name="repo"):
     git(*COMMIT, "add", ".", cwd=repo)
     git(*COMMIT, "commit", "-qm", "one", cwd=repo)
     return repo
+
+
+def wake_on(monkeypatch):
+    """The `wake` switch on where the install runs: the Stop, SessionEnd and waiting entries are installed only then."""
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "wake")
+    monkeypatch.setitem(ENV, "RELATE_SWITCHES_ON", "wake")
 
 
 def install(repo, world, mode="tell", *more, person=MAYA):
@@ -73,7 +79,8 @@ def agents(world, agent):
     return rows(world, "MATCH (a:Agent {id: $a}) RETURN a.name AS name, a.tool AS tool", a=agent)
 
 
-def test_a_working_folder_made_after_the_install_runs_both_programs_hooks(world, ups):
+def test_a_working_folder_made_after_the_install_runs_both_programs_hooks(world, ups, monkeypatch):
+    wake_on(monkeypatch)
     up = start(world, ups)
     sign(world, up, first())
     repo = repo_with_commit(world.tmp)
@@ -201,7 +208,8 @@ def test_reinstalling_with_another_mode_changes_only_the_kit_file(world):
     assert "wrote this clone's kit file" in done.stdout and "merged" not in done.stdout
 
 
-def test_install_keeps_others_entries_and_indentation_and_uninstall_leaves_the_file_as_it_was(world):
+def test_install_keeps_others_entries_and_indentation_and_uninstall_leaves_the_file_as_it_was(world, monkeypatch):
+    wake_on(monkeypatch)
     repo = repo_with_commit(world.tmp)
     existing = {"permissions": {"allow": ["Bash(ls)"]},
                 "hooks": {"PostToolUse": [{"matcher": "Write", "hooks": [{"type": "command", "command": "echo mine"}]}],
@@ -213,10 +221,10 @@ def test_install_keeps_others_entries_and_indentation_and_uninstall_leaves_the_f
     (repo / ".codex" / "hooks.json").write_text(json.dumps({"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "echo cx"}]}]}}, indent=2) + "\n")
     assert install(repo, world, "tell", "--shared", "--codex").returncode == 0
     merged = json.loads((repo / ".claude" / "settings.json").read_text())
-    assert merged["permissions"] == existing["permissions"] and merged["hooks"]["Stop"] == existing["hooks"]["Stop"]
+    assert merged["permissions"] == existing["permissions"] and merged["hooks"]["Stop"][0] == existing["hooks"]["Stop"][0]
     assert merged["hooks"]["PostToolUse"][0] == existing["hooks"]["PostToolUse"][0]
     assert (repo / ".claude" / "settings.json").read_text().startswith('{\n    "permissions"')  # its own indentation
-    assert len(merged["hooks"]["PostToolUse"]) == 2 and len(merged["hooks"]["Stop"]) == 1
+    assert len(merged["hooks"]["PostToolUse"]) == 2 and len(merged["hooks"]["Stop"]) == 2
     assert json.loads((repo / ".codex" / "hooks.json").read_text())["hooks"]["Stop"][0]["hooks"][0]["command"] == "echo cx"
     assert len(json.loads((repo / ".codex" / "hooks.json").read_text())["hooks"]["Stop"]) == 2
     assert install(repo, world, "stop", "--shared", "--codex").returncode == 0  # no doubling
@@ -357,7 +365,8 @@ def test_status_says_per_folder_whether_local_entries_the_shared_files_or_nothin
     assert install(repo, world, "tell", "--shared").returncode == 0
 
 
-def test_the_local_install_without_shared_is_as_it_was(world):
+def test_the_local_install_without_shared_is_as_it_was(world, monkeypatch):
+    wake_on(monkeypatch)
     repo = repo_with_commit(world.tmp)
     done = install(repo, world, "stop", "--codex")
     assert done.returncode == 0, done.stderr

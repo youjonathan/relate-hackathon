@@ -44,9 +44,11 @@
 
   // ---- the side panel ----
   function heardCounts(rows) {
-    var n = { stop: 0, warned: 0, go: 0, notHeard: 0 };
+    var n = { stop: 0, warned: 0, go: 0, notHeard: 0, cannot: 0 };
     rows.forEach(function (r) {
-      if (r.kind === 'stop' || r.kind === 'warned' || r.kind === 'go') n[r.kind]++; else n.notHeard++;
+      if (r.kind === 'stop' || r.kind === 'warned' || r.kind === 'go') n[r.kind]++;
+      else if (r.kind === 'nohooks') n.cannot++;   // it cannot hear: never counted as not heard
+      else n.notHeard++;
     });
     return n;
   }
@@ -75,11 +77,13 @@
       else if (r.kind === 'go') seg += '<i style="flex:1;background:var(--go)"></i>';
     });
     if (n.notHeard) seg += '<i style="flex:' + n.notHeard + ';background:var(--line2)"></i>';
+    if (n.cannot) seg += '<i style="flex:' + n.cannot + ';background:var(--line2)"></i>';
     var words = [];
     if (n.stop) words.push(n.stop + ' stopped');
     if (n.warned) words.push(n.warned + ' warned');
     if (n.go) words.push(n.go + ' carried on');
     if (n.notHeard) words.push(n.notHeard + ' not heard yet');
+    if (n.cannot) words.push(n.cannot + ' cannot hear');
     var h = '<div style="font:700 15px/20px var(--font-heading);letter-spacing:-.01em;margin:10px 0 8px">' +
       esc(ver.sentence) + '</div>';
     if (ver.signer) {
@@ -141,9 +145,11 @@
     if (row.kind === 'late') {
       pill = U.pill('attn', 'Not heard yet');
       secs = '<span class="secs">' + dur(row.wait) + '</span>';
+    } else if (row.kind === 'nohooks') {
+      pill = U.noHooksPill();
     } else if (row.kind === 'soon') {
       pill = '<span class="pill soon"><span class="dot hollow"></span>Not heard yet</span>';
-      if (row.wait != null) secs = '<span class="secs">waiting ' + dur(row.wait) + '</span>';
+      if (row.wait != null && row.kind === 'soon') secs = '<span class="secs">waiting ' + dur(row.wait) + '</span>';
     } else {
       pill = U.pill(row.kind, WORD_OF[row.kind]);
       if (row.wait != null) secs = '<span class="secs">' + dur(row.wait) + '</span>';
@@ -160,7 +166,10 @@
     h += '<div class="gapv"></div>';
     h += '<div class="hd">Why this change reaches it<span class="n"></span></div>';
     h += chainHtml(ctx, ver, row, graph);
-    var notHeard = row.kind === 'late' || row.kind === 'soon';
+    var bare = row.kind === 'nohooks', notHeard = row.kind === 'late' || row.kind === 'soon';
+    if (bare) {
+      h += '<div class="gapv"></div><div class="s12 t2" style="margin-top:4px">' + esc(U.noHooksLine(row.tool, row.listed_by)) + '</div>';
+    }
     if (notHeard) {
       h += '<div class="gapv"></div>';
       var text = '';
@@ -183,10 +192,10 @@
 
   function toastHtml(ver, work) {
     if (work.elapsed == null || work.elapsed >= work.lateAfterS) return '';
-    var n = heardCounts(work.rows), heard = n.stop + n.warned + n.go, total = work.rows.length;
+    var n = heardCounts(work.rows), heard = n.stop + n.warned + n.go, total = work.rows.length - n.cannot;
     if (!total || heard >= total) return '';
     return '<div class="toast"><span class="dot acc"></span><b>' + (ver.signer ? esc(U.personName(ver.signer)) + ' made this change.' : 'Change confirmed.') + '</b><span class="t2">Each AI hears it at its next step: ' +
-      heard + ' of ' + total + ' so far</span><span class="bar"><i style="width:' +
+      heard + ' of ' + total + ' so far' + (n.cannot ? '; ' + n.cannot + ' cannot hear' : '') + '</span><span class="bar"><i style="width:' +
       Math.round(100 * heard / total) + '%"></i></span></div>';
   }
 

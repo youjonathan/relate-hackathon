@@ -584,10 +584,10 @@ def join_hooks(project: Path, copy_root: Path, person: str, mode: str) -> None:
     main = hooks.worktrees(project)[0]
     if shared_files_there(main):
         hooks.write_kit(main, copy_root, person, mode)
-        if not hooks.shared_current(main, hooks.SHARED_SETTINGS, False):
-            say("The project's committed hook files are older than this code's (they have no SessionEnd), so "
-                "only this clone's kit file was written; the owner's next `start` updates the committed files, "
-                "and until then helpers here record no session end.")
+        if not hooks.shared_current(main, hooks.SHARED_SETTINGS, False, copy_root):
+            say("The project's committed hook files do not match this code and this run's switches (they have fewer moments "
+                "than this laptop's switches want, or more), so only this clone's kit file was written; the next `start` run "
+                "with these switches rewrites the committed files, and until then helpers here run the moments the files have.")
         rows = start.hook_rows(project)
         say(f"Wrote this clone's kit file: {sum(1 for r in rows if r['installed'])} of {len(rows)} working folder(s) covered.")
     else:

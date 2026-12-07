@@ -1,6 +1,6 @@
 """An answer that rested on a line of the plan that has since changed (talk.changed_since, talkwrites, talknext,
 screen-talk.js): the program says so in fixed words, never the model. The whole path runs on a real `up` with a page
-server in this process and the stand-in for Anthropic (a made-up key, no real call; ports from 8790 up)."""
+server in this process and the stand-in for Anthropic (a made-up key, no real call; a port the system gives)."""
 
 import json
 import subprocess

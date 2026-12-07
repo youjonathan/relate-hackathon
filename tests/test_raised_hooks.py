@@ -5,6 +5,7 @@ switch off every text and every refusal is what it was.
 Every `up` and every hook is a real subprocess, stopped by its process id. No model is called."""
 
 import json
+import subprocess
 import sys
 
 import pytest
@@ -249,6 +250,30 @@ def test_the_codex_hook_does_a_guarded_say_back_with_clash_and_options(world, up
     assert rc == 1 and "--option goes with --clash" in text
 
 
+@pytest.mark.parametrize("flags", [["--clash"], ["--option", "a way"], ["--clash", "--option", "a way"]])
+def test_clash_flags_with_overturn_are_refused_with_one_line_and_nothing_is_recorded(world, ups, flags):
+    heard_v2(world, ups)
+    done = subprocess.run([sys.executable, "-m", "gatekeeper.hooks", "say-back", "--copy", str(world.laptop), "--overturn", "overturn:x",
+                           "--session", SESSION, *flags, LINE], capture_output=True, text=True, cwd=folder_of(world),
+                          env={**ENV, **SWITCH_ON}, timeout=120)
+    assert done.returncode == 1 and "--clash and --option go with --version only" in done.stderr, done.stderr
+    assert done.stderr.strip().count("\n") == 0 and "no line was recorded" in done.stderr
+    nothing_recorded(world)
+
+
+def test_the_codex_hook_refuses_clash_flags_with_overturn_and_records_nothing(world, ups):
+    from test_codex_hooks import begin
+    up, _ = begin(world, ups)
+    sign(world, up, second())
+    chook(world, "UserPromptSubmit", env=SWITCH_ON, extra={"prompt": "go"})
+    line = (f"{sys.executable} -m gatekeeper.hooks say-back --copy {world.laptop} --overturn overturn:x --session {CS} "
+            f"--clash --option \"Text for everyone\" \"it needs a second flow\"")
+    text, rc = printed(chook(world, "PreToolUse", env=SWITCH_ON, extra=bash(line))[0])
+    assert rc == 1 and "--clash and --option go with --version only" in text and "no line was recorded" in text, text
+    assert text.strip().count("\n") == 0
+    nothing_recorded(world)
+
+
 # ---- what a helper is told -----------------------------------------------------------------------
 
 def told(world, env=SWITCH_ON):
@@ -304,6 +329,7 @@ def test_a_session_start_that_tells_a_version_ends_with_the_say_back_fact_and_th
     assert code == 0, err
     lines = context(out).splitlines()
     assert lines[-1] == questionhooks.CLASH_SENTENCE and lines[-2].startswith("This helper's own reading of this change")
+    (world.laptop / "switches-on.json").unlink()  # `up` wrote the copy's run file with `questions` on; with it gone, the switch is off here
     off, _, _ = hook(world, "SessionStart", "tell", session="55555555-aaaa-bbbb-cccc-666666666666", extra={"source": "startup"}, env={"RELATE_SWITCHES_ON": ""})
     assert "--clash" not in context(off)
 

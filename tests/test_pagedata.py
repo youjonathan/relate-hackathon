@@ -86,12 +86,12 @@ def embedded_sorting():
 def test_change_matches_the_sorting_that_try_prints(data):
     want = embedded_sorting()
     got = data.change("version-2")
-    assert got["coverage"] == "5 of 5 helpers with work sorted; 4 of 5 have heard version-2"
+    assert got["coverage"] == "5 of 5 helpers with work sorted; 3 of 5 have heard version-2; 1 cannot hear"
     assert {h["id"]: h["answer"] for h in got["helpers"]} == EXPECTED
     for h, a in zip(got["helpers"], want["agents"]):
         assert (h["id"], h["answer"], h["why"], h["works"], h["heard"], h["heard_at"], h["path"]) == (
             a["id"], a["answer"], a["why"], a["works"], a["heard"], a["heard_at"], a["path"])
-    assert got["counts"] == {"with_work": 5, "sorted": 5, "heard": 4}
+    assert got["counts"] == {"with_work": 5, "sorted": 5, "heard": 3, "cannot_hear": 1}
     assert [d["id"] for d in got["dropped"]] == ["calendar-view", "drag-to-swap", "google-sign-in"]
     assert got["version"]["signer"] == "Maya" and got["fork"] is False
     json.dumps(got)  # plain JSON-safe data
@@ -170,7 +170,7 @@ def test_a_fork_is_named(tmp_path):
 
 def test_helpers(data):
     got = data.helpers()
-    assert got["coverage"] == "5 of 5 helpers; 4 of 5 have heard version-2"
+    assert got["coverage"] == "5 of 5 helpers; 3 of 5 have heard version-2; 1 cannot hear"
     assert "only work taken and changes heard" in got["last_seen_note"]
     by = {h["id"]: h for h in got["helpers"]}
     assert set(by) == set(EXPECTED)
@@ -208,7 +208,7 @@ def test_graph_lists_every_item_and_link(data):
 def test_graph_with_a_version_lights_the_heard_helpers(data):
     got = data.graph("version-2")
     assert {p["helper"]: p["lit"] for p in got["paths"]} == {
-        "priya-claude-1": True, "priya-claude-2": True, "theo-codex-2": True, "maya-opencode": True,
+        "priya-claude-1": True, "priya-claude-2": True, "theo-codex-2": True, "maya-opencode": False,
         "theo-codex-1": False}
     ids = {i["id"] for i in got["items"]}
     pairs = {(l["from"], l["link"], l["to"]) for l in got["links"]}
@@ -217,7 +217,7 @@ def test_graph_with_a_version_lights_the_heard_helpers(data):
         assert {i["id"] for i in p["path"]["items"]} <= ids
         for l in p["path"]["links"]:
             assert (l["from"], l["link"], l["to"]) in pairs
-    assert "4 lit and 1 dark" in got["coverage"] and "5 of 5 helpers with a path" in got["coverage"]
+    assert "3 lit and 2 dark" in got["coverage"] and "5 of 5 helpers with a path" in got["coverage"]
 
 
 def test_copies_from_the_change_log(tmp_path):
@@ -341,7 +341,7 @@ def test_copies_with_an_empty_log(data):
 
 def test_a_write_made_while_open_shows_on_a_later_read(copy_dir):
     with PageData(copy_dir) as data:
-        assert len(data.graph()["items"]) == 41
+        assert len(data.graph()["items"]) == 38
         w = relate.connect(str(copy_dir / "graph"))  # a separate writer, as the gatekeeper is
         try:
             w.execute("CREATE (:Choice {id: 'choice-new', title: 'quiet hours'})")
@@ -444,7 +444,7 @@ def test_helpers_tolerates_items_that_appear_between_queries(data):
 def test_a_replaced_graph_folder_is_followed(tmp_path):
     d = make_copy(tmp_path / "copy")
     with PageData(d) as data:
-        assert len(data.graph()["items"]) == 41
+        assert len(data.graph()["items"]) == 38
         old = d / "graph"
         old.rename(d / "graph.before-rebuild")  # what the gatekeeper's rebuild does
         c = relate.connect(str(d / "graph"))
@@ -474,7 +474,7 @@ def test_a_dead_read_only_server_is_restarted(copy_dir):
         assert len(pids) == 1
         os.kill(int(pids[0]), signal.SIGKILL)  # the child this test's data layer started, by its id
         time.sleep(0.5)
-        assert len(data.graph()["items"]) == 41  # restarted on the next request
+        assert len(data.graph()["items"]) == 38  # restarted on the next request
         assert len(relate_pids(copy_dir / "graph")) == 1
 
 
@@ -519,7 +519,7 @@ def test_the_played_example_says_which_laptops_have_the_change(tmp_path):
         assert l["signed_here"] is False and l["has_it_at"] == first["at"]
     times = [l["has_it_at"] for l in got["laptops"][1:]]
     assert times == sorted(times)
-    assert "3 laptops found in 215 log records read" in got["coverage"]
+    assert "3 laptops found in 204 log records read" in got["coverage"]
 
 
 def data_changes(d):
@@ -535,6 +535,9 @@ def test_in_the_played_example_every_helper_built_its_work_before_the_change_but
         got = data.change("version-maya-2")
     assert len(got["helpers"]) == 5
     for h in got["helpers"]:
+        if h["id"] == "agent-maya-listedopencode":   # listed, never hooked: it cannot hear, so nothing of its is built before or after hearing
+            assert [w["id"] for w in h["works"]] == ["work-maya-listedreminders"] and h["built"] == []
+            continue
         assert [w["id"] for w in h["works"]] == [b["work"] for b in h["built"]]
         assert [w["title"] for w in h["works"]] == [b["title"] for b in h["built"]]
         assert h["built_before_heard"] == (1 if h["id"] == "agent-theo-codex1" else 0)
@@ -546,7 +549,8 @@ def test_in_the_played_example_every_helper_built_its_work_before_the_change_but
                 ("Google sign-in", "built before the change"), ("Google sign-in button", "built before it heard")]
         else:
             assert len(h["built"]) == 1 and h["built"][0]["label"] == "built before the change"
-    assert "all 7 pieces of work labelled" in got["coverage"]
+    # the listed helper's task counts in the total (it serves a part) but has no label: 6 of 7
+    assert "6 of 7 pieces of work labelled" in got["coverage"]
 
 
 def sign_record(seq, copy, at, seen, version="version-maya-2"):
@@ -668,7 +672,7 @@ def test_a_work_taken_after_the_change_and_before_the_agent_heard_it_is_built_be
     assert codex2["built_before_heard"] == 1
     assert all(h["built_before_heard"] == (1 if k == "agent-theo-codex1" else 0)  # theo-codex-1 has its own record
                for k, h in by.items() if k != "agent-theo-codex2")
-    assert "all 8 pieces of work labelled" in got["coverage"]
+    assert "7 of 8 pieces of work labelled" in got["coverage"]   # the listed task counts, unlabelled
 
 
 # ---- "say it back": a helper's own line beside its heard ----
@@ -750,7 +754,6 @@ def test_a_copy_whose_kinds_have_no_said_back_gives_null_everywhere(tmp_path):
     # a kinds file from before the kind: no SaidBack kind, no SAID link, no OF pair for it
     from test_demo_statements import kinds_without
     text = kinds_without(tmp_path, ["SaidBack"], "no-said-back.toml").read_text(encoding="utf-8")
-    text = text.replace('RAISES        = [["Raised", "SaidBack"]]\n', "")
     assert "SaidBack" not in text.split("[signed]")[0]
     (d / "kinds.toml").write_text(text, encoding="utf-8")
     with PageData(d) as pd:
@@ -840,7 +843,7 @@ def test_a_helper_whose_shared_file_link_was_logged_before_it_heard_is_shown_its
     assert by["agent-priya-claude2"]["answer"] == "warning" and all(w["way"] == "shared file" for w in by["agent-priya-claude2"]["why"])
     assert change["opening"]["agent-priya-claude2"] == _hook_line(d, "agent-priya-claude2", "version-maya-2")
     assert change["opening"]["agent-priya-claude2"].endswith("Check it still makes sense before you go on.")
-    assert change["opening"]["agent-maya-opencode"].endswith("Check it still makes sense before you go on.")   # its need was logged before it heard
+    assert change["opening"]["agent-maya-listedopencode"].endswith("Check it still makes sense before you go on.")   # its need was logged before it heard
 
 
 def test_a_need_added_after_a_helper_heard_hides_the_line_it_never_heard(tmp_path):

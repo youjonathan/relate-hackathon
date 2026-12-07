@@ -202,9 +202,9 @@ def old_world(tmp_path, monkeypatch):
     assert b"ResearchNote" not in old.read_bytes()
     monkeypatch.setattr(test_changes, "TEAM_FILE", old)
     w = World(tmp_path)
-    data = helper_slip_text(L, "laptop", w.helper_keys[L][1],
-                              [x for x in hooks._HOOK_SLIP_LINES[:hooks._HOOK_SLIP_LINES.index("link SaidBack OF Version") + 1]
-                               if "Option" not in x.split() and "Raised" not in x.split()], 2)   # the lines as they were then, before the session and decided ones
+    older = [x for x in hooks._HOOK_SLIP_LINES[:hooks._HOOK_SLIP_LINES.index("link SaidBack OF Version") + 1]
+             if "Option" not in x.split()]   # the lines as they were then, before the option, session and decided ones
+    data = helper_slip_text(L, "laptop", w.helper_keys[L][1], older, 2)
     install_slip(Copy.open(w.laptop), data, keys.sign(w.owner, data))
     yield w
     w.close_all()

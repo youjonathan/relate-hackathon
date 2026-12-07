@@ -2,7 +2,7 @@
 each button's reply doing its action, the unread counts and the read route, the item "Who takes <part>?", and the
 switch off.
 
-Page servers run in this process on ports from 8790 up, never 8770; the model is the stand-in on 127.0.0.1."""
+Page servers run in this process on a port the system gives (never 8770); the model is the stand-in on 127.0.0.1."""
 
 import json
 import shutil
@@ -358,8 +358,12 @@ def test_unread_counts_each_conversation_apart_never_count_the_persons_own_and_t
     f = feed(page)
     assert f["you"]["unread"] == base_you + 1        # the agent's sentence counts, Maya's own question does not
     assert f["team"]["unread"] == base_team
-    status, got = page.post("/api/talk/chat/read", {"conversation": "you"})
-    assert status == 200 and got["you"]["unread"] == 0 and got["team"]["unread"] == base_team
+    for _ in range(10):   # lines behind "and N more" come next and are new, so the pile drains read by read
+        status, got = page.post("/api/talk/chat/read", {"conversation": "you"})
+        assert status == 200 and got["team"]["unread"] == base_team
+        if got["you"]["unread"] == 0:
+            break
+    assert got["you"]["unread"] == 0
     assert page.post("/api/talk/chat/read", {"conversation": "team"})[1]["team"]["unread"] == 0
     assert feed(page)["you"]["unread"] == 0
     page.ask("What will the weather be on Sunday?")

@@ -77,10 +77,10 @@ def test_the_example_answers(conn):
     assert [(w["way"], w["needed"]) for w in by["maya-opencode"]["why"]] == [("needs", "google-sign-in")]
     assert by["priya-claude-1"]["works"][0]["title"] == "Drag-to-swap"
     # heard
-    assert {a["id"] for a in res["agents"] if not a["heard"]} == {"theo-codex-1"}
+    assert {a["id"] for a in res["agents"] if not a["heard"]} == {"theo-codex-1", "maya-opencode"}   # OpenCode has no hooks: it never hears
     assert by["theo-codex-2"]["heard_at"] == "2026-11-28T11:02:07Z"
     assert by["theo-codex-1"]["heard_at"] is None
-    assert res["coverage"] == {"with_work": 5, "sorted": 5, "heard": 4}
+    assert res["coverage"] == {"with_work": 5, "sorted": 5, "heard": 3}
 
 
 def test_paths(conn):
@@ -181,7 +181,7 @@ def test_through_the_read_only_server(tmp_path):
         }
     finally:
         c.close()
-    assert embedded["coverage"] == {"with_work": 5, "sorted": 5, "heard": 4}
+    assert embedded["coverage"] == {"with_work": 5, "sorted": 5, "heard": 3}
     closed = {}
     quiet = open(os.devnull, "w")  # the server's errors go nowhere, as in pagedata.py
 
@@ -442,7 +442,7 @@ def test_hand_off_helpers_on_the_same_work_are_each_sorted(conn):
     assert [w["id"] for w in a["aaa-handoff"]["works"]] == ["work-drag-to-swap"]
     assert [w["id"] for w in a["priya-claude-1"]["works"]] == ["work-drag-to-swap"]
     assert a["aaa-handoff"]["path"]["items"][-1]["id"] == "aaa-handoff"
-    assert res["coverage"] == {"with_work": 7, "sorted": 7, "heard": 4}
+    assert res["coverage"] == {"with_work": 7, "sorted": 7, "heard": 3}
     assert [r["agent"] for r in sorting.stops(conn)].count("aaa-handoff") == 1
 
 
@@ -557,7 +557,7 @@ def test_an_agent_with_no_work_is_not_counted_and_a_work_with_no_choice_is_not_s
     res = sorting.sort_version(conn, "version-2")
     assert "idle" not in by_id(res)
     assert by_id(res)["nc"]["answer"] is None
-    assert res["coverage"] == {"with_work": 6, "sorted": 5, "heard": 4}
+    assert res["coverage"] == {"with_work": 6, "sorted": 5, "heard": 3}
     lines = trycmd.report(res)
     assert "NOT SORTED (their work serves no part at all): No-choice helper" in lines
     assert not any(l.startswith("NOT SORTED") and "neither" in l for l in lines)

@@ -18,7 +18,7 @@ import threading
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import changes
+from . import changes, codexwake, switches
 from . import sync as sync_mod
 from .client import MAX_LINE, PENDING_LOCK_NAME, socket_address
 from .gatekeeper import Gatekeeper, GatekeeperError, Outcome
@@ -78,6 +78,12 @@ class AlwaysOn:
         self._threads: list[threading.Thread] = []
         self._started_at = _now()
         self._last_sync: dict | None = None
+        self.wake_now = threading.Event()  # a round of the Codex wake is due (docs/always-on.md, "The wake")
+        self._waker: codexwake.Waker | None = None  # made when the switch `wake` is first found on
+        self._state_lock_waker = threading.Lock()
+        self._wake_thread: threading.Thread | None = None  # started when the switch `wake` is first read on
+        self._wake_lock = threading.Lock()
+        self._closed = False  # the final state file (`up` false) has been written: no later write may undo it
         self._slips = sync_mod.SlipSharing()  # the slip exchange's memory between rounds
         self._waiting: list[dict] = []  # records the last sync left waiting
         self._notes = {"taken": 0, "refused": 0, "unreadable": 0}
@@ -89,8 +95,8 @@ class AlwaysOn:
                      "check_statement": self._op_check_statement,
                      "sync": self._op_sync, "ping": self._op_ping, "unheard": self._op_unheard,
                      "start": self._op_start, "choice": self._op_choice,
-                     "heard": self._op_heard, "option": self._op_option, "may_decide": self._op_may_decide,
-                     "rights": self._op_rights, "built": self._op_built}
+                     "heard": self._op_heard, "may_decide": self._op_may_decide,
+                     "rights": self._op_rights, "built": self._op_built, "option": self._op_option}
 
     # -- state file --
 
@@ -98,7 +104,7 @@ class AlwaysOn:
         if up:
             with contextlib.suppress(GatekeeperError):
                 self._info = self.gk.info()
-        return {"copy": self.copy.name, "up": up, "pid": os.getpid(), "helper": self.helper,
+        out = {"copy": self.copy.name, "up": up, "pid": os.getpid(), "helper": self.helper,
                 "started_at": self._started_at, "socket": str(self.copy.socket_path),
                 "shared": str(self.shared), "every": self.every,
                 "last_sync": self._last_sync, "last_change": self._info["last_change"],
@@ -106,9 +112,21 @@ class AlwaysOn:
                 "waiting": list(self._waiting), "slips_held": self._slips.held,
                 "slips_refused": self._slips.refused_list(), "notes": dict(self._notes),
                 "taking_notes": self._taking_notes}
+        if switches.is_on("wake", self.copy.root):  # with the switch off the file has no `wake` key
+            out["wake"] = {"on": True, **self._the_waker().info()}
+        return out
+
+    def _the_waker(self) -> codexwake.Waker:
+        with self._state_lock_waker:
+            if self._waker is None:
+                self._waker = codexwake.Waker(self.copy.root)
+            return self._waker
 
     def write_state(self, up: bool = True) -> None:
         with self._state_lock:
+            if self._closed:
+                return  # after the final write nothing is written, so `"up": true` never comes back
+            self._closed = not up
             _atomic_write(self.copy.state_path, json.dumps(self.state(up), indent=1) + "\n")
 
     def _write_state_quietly(self) -> None:
@@ -220,6 +238,8 @@ class AlwaysOn:
             self._info = self.gk.info()
             self._last_sync = {"at": _now(), "exported": self._info["own_records"],
                                "brought": counts, "arrivals": sum(counts.values())}
+            self._ensure_wake_thread()
+            self.wake_now.set()
             self._write_state_quietly()
             return {"exported": self._info["own_records"], "brought": counts,
                     "arrivals": arrivals}
@@ -237,6 +257,33 @@ class AlwaysOn:
                 self._write_state_quietly()
             self.sync_now.wait(self.every)
             self.sync_now.clear()
+
+    def _ensure_wake_thread(self) -> None:
+        """Start the `gatekeeper-wake` thread once the switch `wake` is read on (at the start and after each sync round);
+        with the switch off no thread is made."""
+        with self._wake_lock:
+            if self._wake_thread is not None or self.stop_event.is_set() or not switches.is_on("wake", self.copy.root):
+                return
+            t = threading.Thread(target=self._wake_loop, name="gatekeeper-wake", daemon=True)
+            self._wake_thread = t
+            t.start()
+            self._threads.append(t)
+
+    def _wake_loop(self) -> None:
+        """Wake Codex sessions with something unheard, one round each time something may have arrived
+        (after a sync round and after an accepted person's change); a round is a no-op with the switch off."""
+        wait = None
+        while not self.stop_event.is_set():
+            self.wake_now.wait(wait)  # a record that waits for its session or a retry is looked at again after `POLL`
+            self.wake_now.clear()
+            wait = None
+            if self.stop_event.is_set():
+                return
+            if switches.is_on("wake", self.copy.root):
+                waker = self._the_waker()
+                waker.run(self._read, self.gk.copy.kinds, self.gk.copy.name, self.stop_event.is_set)
+                wait = codexwake.POLL if waker.deferred else None
+                self._write_state_quietly()
 
     # -- the socket --
 
@@ -376,6 +423,7 @@ class AlwaysOn:
             out = submit(person, statement, assertion, credential)
         if out.outcome == "accepted":
             self.sync_now.set()  # share it straight away
+            self.wake_now.set()  # and wake a Codex session that has not heard it
         self._write_state_quietly()
         return {"ok": True, "outcome": out.to_dict()}
 
@@ -419,23 +467,31 @@ class AlwaysOn:
 
         book = self.gk._book.current(self.helper)
         say_back = hooks.may_say_back(self.gk.copy.kinds, book)
+        say_back_overturn = hooks.may_say_back_overturn(self.gk.copy.kinds, book)  # the same, for a line about an overturn
         notes = research.may_note(self.gk.copy.kinds, book)
         # whether THIS gatekeeper, with the kinds in force and the slip it holds now, would take a
         # session's records (a newer slip on disk that it has not read yet does not count)
         sessions = hooks.may_register_sessions(self.gk.copy.kinds, book)
         decided = hooks.may_decide(self.gk.copy.kinds, book)  # the same, for a helper's choices
+        kinds = self.gk.copy.kinds
+        messages = hooks.may_hear_messages(kinds, book)  # the same, for a message heard: none is sent unless it can be recorded
+        asks = hooks.kinds_allow_asks(kinds) and hooks.slip_allows_asks(book)  # whether this copy can take an Ask (the hooks skip the rights check when not)
+        overturns = hooks.kinds_allow_overturns(kinds)  # whether a person's overturn of a helper's line can be told
         from . import questionhooks
         try:
-            may_raise = questionhooks.may_raise(self.gk.copy.kinds, book)
+            may_raise = questionhooks.may_raise(kinds, book, self.gk.copy.root)
         except Exception:   # a failing raise check tells no helper about raising (as an older `up`); the other answers stand
             may_raise = False
 
         def read(conn, last):
             if since is not None and since == last:
-                return {"ok": True, "last_change": last, "unchanged": True, "sessions": sessions, "decided": decided}
-            view = hooks.view_on(conn, agent, person, bool(request.get("all", False)), with_live)
-            return {"ok": True, "last_change": last, "view": view, "say_back": say_back, "notes": notes,
-                    "sessions": sessions, "decided": decided, **({"raise": True} if may_raise else {})}
+                return {"ok": True, "last_change": last, "unchanged": True, "sessions": sessions, "decided": decided,
+                        "asks": asks, "overturns": overturns}
+            view = hooks.view_on(conn, agent, person, bool(request.get("all", False)), with_live, kinds, messages, self.gk.copy.root)
+            return {"ok": True, "last_change": last, "view": view, "say_back": say_back, "say_back_overturn": say_back_overturn,
+                    "notes": notes,
+                    "sessions": sessions, "decided": decided, "asks": asks, "overturns": overturns,
+                    **({"raise": True} if may_raise else {})}
         return self._read(read)
 
     def _op_unheard(self, request) -> dict:
@@ -474,16 +530,6 @@ class AlwaysOn:
         return self._read(lambda conn, last: {"ok": True, "heard": bool(sorting.run(
             conn, hooks.HEARD_QUERY, {"a": agent, "h": hid, "v": version}))})
 
-    def _op_option(self, request) -> dict:
-        """Whether an Option has this id, its question and its state (`open`, `picked` or `set aside`,
-        with the part a picked option became and who picked). `claim --option` asks before it
-        records a task. Never writes."""
-        option = request.get("id")
-        if not isinstance(option, str) or not option:
-            return _error('this needs an "id" (text)')
-        from . import questionhooks
-        return self._read(lambda conn, last: {"ok": True, **questionhooks.option_info(conn, option)})
-
     def _op_may_decide(self, request) -> dict:
         """Whether this gatekeeper, with the kinds in force and the slip it holds now, would take a
         helper's choice (a Decided item and its two links). The decide command asks before it records."""
@@ -496,6 +542,16 @@ class AlwaysOn:
                 conn, "MATCH (a:Agent {id: $id}) RETURN a.id AS id", {"id": agent})))
         return out
 
+    def _op_option(self, request) -> dict:
+        """Whether an Option has this id, its question and its state (`open`, `picked` or `set aside`,
+        with the part a picked option became and who picked). `claim --option` asks before it
+        records a task. Never writes."""
+        option = request.get("id")
+        if not isinstance(option, str) or not option:
+            return _error('this needs an "id" (text)')
+        from . import questionhooks
+        return self._read(lambda conn, last: {"ok": True, **questionhooks.option_info(conn, option)})
+
     def _op_sync(self, request) -> dict:
         return {"ok": True, "sync": self.sync_round()}
 
@@ -506,12 +562,13 @@ class AlwaysOn:
         with self._sync_lock:
             self.take_in_notes()
         self.bind()
+        switches.write_run(self.copy.root)  # the switches this run holds, where every hook of the copy reads them
         self._write_state_quietly()
-        for target, name in ((self._accept_loop, "gatekeeper-accept"),
-                             (self._sync_loop, "gatekeeper-sync")):
+        for target, name in ((self._accept_loop, "gatekeeper-accept"), (self._sync_loop, "gatekeeper-sync")):
             t = threading.Thread(target=target, name=name, daemon=True)
             t.start()
             self._threads.append(t)
+        self._ensure_wake_thread()
 
     def stop(self) -> None:
         """Finish the requests in hand, close the gatekeeper cleanly, remove the socket and
@@ -520,6 +577,7 @@ class AlwaysOn:
             self._stopping = True
         self.stop_event.set()
         self.sync_now.set()
+        self.wake_now.set()
         if self._listener is not None:
             with contextlib.suppress(OSError):
                 self._listener.close()
@@ -528,7 +586,7 @@ class AlwaysOn:
         with self._cond:
             self._cond.wait_for(lambda: self._busy == 0, STOP_WAIT)
         for t in self._threads:
-            if t.name == "gatekeeper-sync":
+            if t.name in ("gatekeeper-sync", "gatekeeper-wake"):
                 t.join(STOP_WAIT)
         error = None
         try:
@@ -537,6 +595,7 @@ class AlwaysOn:
             error = e
         with contextlib.suppress(OSError):
             self.write_state(up=False)
+        switches.clear_run(self.copy.root)  # the run is over: its switches are not the next run's
         if error is not None:
             raise error
 

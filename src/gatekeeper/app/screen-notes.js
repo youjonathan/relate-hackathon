@@ -43,6 +43,7 @@
   function startsOf(ctx) {
     var starts = {};
     helperList(ctx).forEach(function (h) {
+      if (U.endedFor(h, ctx.ver)) return;   // a listing that ended before this change was signed builds nothing in it
       (h.works || []).forEach(function (w) {
         var t = ms(w.at);
         if (t == null) return;

@@ -1,6 +1,6 @@
 """Whose a question is (src/gatekeeper/talk.py `team_calls`, `validate_answer`; talkwrites.py): the team's list in the
 contract, the two fields of an answer, the program's limits on each, and the whole path on a real `up` against the
-stand-in for Anthropic (a made-up key, no real call; page servers on ports from 8790 up, never 8770)."""
+stand-in for Anthropic (a made-up key, no real call; page servers on a port the system gives (never 8770))."""
 
 import copy
 import json

@@ -64,7 +64,15 @@ def with_task(world, ups, mode="tell"):
 
 
 def install_slip_without(world, dropped, version=3):
-    lines = "".join(f'  "{a}",\n' for a in hooks.SLIP_LINES if a not in dropped)
+    kinds = Copy.open(world.laptop).kinds   # a copy from before a kind cannot hold the lines that name it: they are left out too
+
+    def holds(line):
+        try:
+            slips.parse_grant(line, kinds)
+            return True
+        except slips.SlipError:
+            return False
+    lines = "".join(f'  "{a}",\n' for a in hooks.SLIP_LINES if a not in dropped and holds(a))
     data = (f'helper = "{L}"\nversion = {version}\nkey = "{b64(world.helper_keys[L][1])}"\ncopy = "laptop"\n'
             f"allow = [\n{lines}]\n").encode()
     install_slip(Copy.open(world.laptop), data, keys.sign(world.owner, data))
@@ -345,6 +353,9 @@ def test_the_stop_mode_guard_passes_the_strict_form_and_refuses_a_near_miss(worl
     near = strict_command(world, text='--chose "it costs $5" --why "x"')
     out, _, _ = hook(world, "PreToolUse", "stop", extra={"tool_name": "Bash", "tool_input": {"command": near}})
     assert "claim, say-back, decide, note or note-link command" in out["hookSpecificOutput"]["permissionDecisionReason"]
+    out, _, _ = hook(world, "PreToolUse", "stop", extra={"tool_name": "Bash", "tool_input": {"command": near}},
+                     env={"RELATE_SWITCHES_ON": "talk"})  # with the talk switch on the reason names ask-team too
+    assert "claim, say-back, decide, note, note-link or ask-team command" in out["hookSpecificOutput"]["permissionDecisionReason"]
     assert not hooks.DECIDE_FORM.match(near) and not hooks.DECIDE_FORM.match("python " * 700)
 
 

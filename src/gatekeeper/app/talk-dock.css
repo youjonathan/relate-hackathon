@@ -3,7 +3,11 @@
 .td{position:absolute;z-index:4;top:44px;right:0;bottom:0;width:420px;display:flex;flex-direction:column;min-height:0;
   background:var(--panel);border-left:1px solid var(--line)}
 body.td-open .scr{margin-right:420px}
-.sky-on .td{background:rgba(110,135,220,.04);border-left-color:rgba(190,210,255,.13)}   /* the sky through the panel: the glass of the main card with a little light on it */
+.sky-on .td{background:linear-gradient(rgba(110,135,220,.04),rgba(110,135,220,.04)),rgb(15,22,50);border-left-color:rgba(190,210,255,.13)}   /* the glass of the main card painted in full over the card's own moon layer (the moon is that layer's top picture, so nothing behind the panel can blur it away); the panel is the card's own navy with the same faint light on it */
+.sky-on .td .near-moon{background-image:none}   /* no moon shows here, so no plate behind a word, and a word the sky marked moon-white goes back to the colour its own rule gives it */
+.sky-on .td .moonlit{color:inherit}
+.sky-on .td :is(.tc-lk,.tc-err,.tc-edit-l,.tr-go,.tn-note,.td-hide,.td-cant,.td-err,.tc-pill.tc-small,.tc-b.tc-failed).moonlit{color:var(--text2)}
+.sky-on .td :is(.tc-to,.tc-by,.tc-note,.tc-rests,.tc-decided,.tc-count,.td-who,.td-tab:not(.act),.tc-b.tc-wait).moonlit{color:var(--text3)}
 .td-in-wrap{flex:1;display:flex;flex-direction:column;min-height:0;min-width:0}
 .td-wide-wrap{width:100%;max-width:760px;margin:0 auto;border-left:0}
 .td-head{flex:none;display:flex;align-items:center;gap:16px;height:47px;padding:12px 16px 0 12px;border-bottom:1px solid var(--line)}

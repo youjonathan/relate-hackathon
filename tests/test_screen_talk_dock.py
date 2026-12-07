@@ -56,7 +56,7 @@ def stub(tmp_path, *parts):
     return p
 
 
-def go(tmp_path, chat_feed=None, on=True, steps=(), hash="#/product", extra=None, chat=False, stored=False, screens=(SCREEN,)):
+def go(tmp_path, chat_feed=None, on=True, steps=(), hash="#/product", extra=None, chat=False, stored=False, screens=(SCREEN,), held=""):
     answers = dict(answers_after())
     answers["/api/switches"] = {"talk": on}
     if chat_feed is not None:
@@ -64,7 +64,7 @@ def go(tmp_path, chat_feed=None, on=True, steps=(), hash="#/product", extra=None
     answers["/api/talk"] = {"$status": 202, "$body": {"ok": True, "id": "talkturn-maya-1"}}
     answers["/api/talk/chat/read"] = {"ok": True}
     answers.update(extra or {})
-    files = [stub(tmp_path, STUB, STORED if stored else "", CHAT if chat else "")]
+    files = [stub(tmp_path, STUB, STORED if stored else "", CHAT if chat else "", held)]
     return run_app({"defaults": False, "hash": hash, "answers": answers, "steps": list(steps), "person": "maya",
                     "meta": {"display-name": "All-Nighter"}}, *screens, *files, TALK, DOCK)
 
@@ -153,6 +153,14 @@ def test_the_dock_is_not_redrawn_while_nothing_changed(tmp_path):
 
 
 # ---- the unread dot ----
+def test_a_read_of_you_names_the_news_lines_it_drew_and_a_read_of_team_names_none(tmp_path):
+    you = [msg(3, "Demo step 3 is yours."), msg(4, "Thing 4 happened.", id="news:event-4"), msg(5, "and 3 more", id="news:more"),
+           msg(6, "Thing 5 happened.", id="news:event-5")]
+    out = go(tmp_path, feed(team_unread=1, you_unread=2, you=you), steps=[click("tab", tab="you")])
+    assert posts(out) == [("/api/talk/chat/read", {"conversation": "team"}),
+                          ("/api/talk/chat/read", {"conversation": "you", "news": ["news:event-4", "news:more", "news:event-5"]})]
+
+
 def test_the_dot_is_only_on_an_unread_tab_that_is_not_open(tmp_path):
     out = go(tmp_path, feed(team_unread=1, you_unread=1))
     head = out["els"]["td-head"]
@@ -164,7 +172,7 @@ def test_the_dot_is_only_on_an_unread_tab_that_is_not_open(tmp_path):
 
 def test_showing_a_conversation_marks_it_read_and_the_dot_goes_when_it_is_open(tmp_path):
     out = go(tmp_path, feed(team_unread=1, you_unread=2), steps=[click("tab", tab="you")])
-    assert posts(out) == [("/api/talk/chat/read", {"conversation": "team"}), ("/api/talk/chat/read", {"conversation": "you"})]
+    assert posts(out) == [("/api/talk/chat/read", {"conversation": "team"}), ("/api/talk/chat/read", {"conversation": "you", "news": []})]
     assert dots(out["els"]["td-head"]) == 0
     assert re.search(r'class="td-tab act"[^>]*data-tab="you"', out["els"]["td-head"])
     assert "Only you see this" in out["els"]["td-head"]
@@ -268,3 +276,30 @@ def test_leaving_the_talk_address_puts_the_panel_back(tmp_path):
     assert out["steps"][-1]["value"] == ["td-open"] and 'data-td="hide"' in out["els"]["td-head"] and "td-wide-wrap" not in out["screen"]
     out = go(tmp_path, feed(), steps=[{"hash": "#/talk"}, CLS, {"hash": "#/product"}, CLS])
     assert out["steps"][1]["value"] == ["td-wide"] and out["steps"][3]["value"] == ["td-open"]
+
+
+HOLD = """
+window.__held = []; window.__hold = true;
+var realFetch = window.fetch;
+window.fetch = function (p, o) {   // the feed and the read answer only when the test says, so their order is the test's
+  var post = !!(o && o.method === 'POST');
+  if (window.__hold && ((p === '/api/talk/chat' && !post) || p === '/api/talk/chat/read'))
+    return new Promise(function (res) { window.__held.push({ p: p, post: post, go: function () { res(realFetch(p, o)); } }); });
+  return realFetch(p, o);
+};
+"""
+LET = {"eval": "window.__held.shift().go()"}
+
+
+def test_a_poll_answer_begun_before_a_read_finished_keeps_that_conversation_read(tmp_path):
+    """The poll's answer was worked out while the server still counted Team as unread; it arrives after the read has
+    finished, and the dock keeps Team read: no dot, and no second read posted."""
+    steps = [LET,                                  # the first answer arrives: Team is open and unread, so the read is posted (held)
+             {"fire": 4000},                       # the next poll begins (held), before the read finishes
+             LET,                                  # the read finishes
+             LET,                                  # the poll's answer arrives: it still says Team has 2 unread
+             click("tab", tab="you"), {"eval": "window.__held.length"}]
+    out = go(tmp_path, feed(team_unread=2), steps=steps, held=HOLD)
+    assert [p for p in posts(out) if p[0] == "/api/talk/chat/read"] == [("/api/talk/chat/read", {"conversation": "team"})]
+    assert out["steps"][-1]["value"] == 0   # nothing is held: no second read was begun
+    assert dots(out["els"]["td-head"]) == 0

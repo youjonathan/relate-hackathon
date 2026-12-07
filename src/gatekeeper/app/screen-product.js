@@ -72,6 +72,7 @@
   function servingOf(ctx) {
     var serving = {};
     helperList(ctx).forEach(function (h) {
+      if (U.endedFor(h, ctx.ver)) return;   // a listing that ended before this change was signed builds nothing in it
       (h.works || []).forEach(function (w) {
         (w.choices || []).forEach(function (c) {
           (serving[c.id] = serving[c.id] || []).push({ helper: h, work: w });
@@ -149,6 +150,7 @@
     var row = rows[line.helper.id];
     if (!row) return '';
     if (row.kind === 'late') return U.pill('attn', 'Not heard yet');
+    if (row.kind === 'nohooks') return U.noHooksPill();
     if (row.kind === 'soon') return '<span class="pill soon"><span class="dot hollow"></span>Not heard yet</span>';
     var kind = row.kind;
     var sorted = sort && (sort.helpers || []).filter(function (h) { return h.id === line.helper.id; })[0];
@@ -328,7 +330,7 @@
     if (rows.length) {
       return { total: rows.length, heard: rows.filter(function (r) { return r.kind === 'stop' || r.kind === 'warned' || r.kind === 'go'; }).length };
     }
-    var list = helperList(ctx);
+    var list = helperList(ctx).filter(function (h) { return !U.endedFor(h, ver); });
     return { total: list.length, heard: list.filter(function (h) {
       return (h.heard || []).some(function (x) { return x.version === ver.id && x.heard; });
     }).length };
@@ -340,7 +342,10 @@
     var n = heardCount(ctx, ver, rows);
     if (!n.total) return h;
     if (n.heard === n.total) return h + '<div style="display:flex">' + U.pill('go', 'Every AI helper has heard') + '</div>';
-    h += '<div class="s12 t2 pr-pre">' + n.heard + ' of ' + n.total + ' AI helpers have heard the last change.</div>';
+    var bare = U.noHooksLead(rows.filter(function (r) { return r.kind === 'nohooks'; }).map(function (r) { return r.tool; }), rows.filter(function (r) { return r.kind === 'nohooks'; }).map(function (r) { return r.listed_by; }));
+    var waits = U.notHeardWords(rows);
+    h += '<div class="s12 t2 pr-pre">' + n.heard + ' of ' + n.total + ' AI helpers have heard the last change.' +
+      (waits ? ' ' + esc(waits) : '') + (bare ? ' ' + esc(bare) : '') + '</div>';
     var parts = (ctx.graph && ctx.graph.parts) || {};
     rows.filter(function (r) { return r.kind === 'late'; }).forEach(function (r) {
       var rec = helperById(ctx, r.helper);

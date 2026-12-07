@@ -30,6 +30,7 @@ from .name import DISPLAY_NAME
 STATE_DIR = ("talk", "chat")
 CONVERSATIONS = ("team", "you")
 READ_KEPT = 600          # message ids kept as read for each conversation
+TIED_KEPT = 5000          # ids kept at the one second `looked_at` names, so more than 100 lines in one second still drain
 LOCAL_KEPT = 100         # replies and said lines kept in the person's file
 BRIEF_MAX = 2000
 WORDS_MAX = 500
@@ -62,6 +63,10 @@ NOT_HEARD = "It has not heard it yet."
 SAID_BACK = "It said back: “{line}”"
 SENT_BY = "{who} sent {name} a message: “{words}”"
 GIVEN = "{who} was given a drafted {what}: “{sentence}”"
+HELPER_ASKS = "{name} asks the team: “{question}”"
+HELPER_ANSWER = "Answer {name}"                    # the box's placeholder
+HELPER_SEND = "Send to {name}"
+HELPER_ANSWERED = "{who} answered: “{words}”"
 NOT_YET = "Not yet"
 LATER = "Later"
 OPEN_DEMO = "Open the demo"
@@ -120,6 +125,7 @@ class Inputs:
     people: list                     # the names of the team's people
     decided: dict
     local_replies: list = field(default_factory=list)
+    asks: list = field(default_factory=list)   # the AI helpers' questions to the team (`talkrecords.helper_questions`)
 
 
 # ---- small words ---------------------------------------------------------------------------------
@@ -180,7 +186,7 @@ def button(id_, label, kind="reply", href="") -> dict:
 # ---- the person's own state ----------------------------------------------------------------------
 
 def empty_state() -> dict:
-    return {"read": {c: [] for c in CONVERSATIONS}, "read_at": {c: "" for c in CONVERSATIONS}, "held": {}, "step": {}, "later": [], "replies": [], "said": [], "asked": []}
+    return {"read": {c: [] for c in CONVERSATIONS}, "read_at": {c: "" for c in CONVERSATIONS}, "held": {}, "step": {}, "later": [], "replies": [], "said": [], "asked": [], "news": [], "tied": {"at": "", "ids": []}}
 
 
 def _state_path(root, person: str) -> Path:
@@ -215,10 +221,54 @@ def read_state(root, person: str | None) -> dict:
     for name in ("later", "asked"):
         if isinstance(found.get(name), list):
             state[name] = [i for i in found[name] if isinstance(i, str)][-LOCAL_KEPT:]
-    for name in ("replies", "said"):
+    tied = found.get("tied")
+    if isinstance(tied, dict) and isinstance(tied.get("at"), str) and isinstance(tied.get("ids"), list):
+        state["tied"] = {"at": tied["at"], "ids": [i for i in tied["ids"] if isinstance(i, str)][-TIED_KEPT:]}
+    for name, clean in (("replies", _clean_reply), ("said", _clean_said), ("news", _clean_news)):
         if isinstance(found.get(name), list):
-            state[name] = [i for i in found[name] if isinstance(i, dict)][-LOCAL_KEPT:]
+            state[name] = [c for c in map(clean, found[name]) if c is not None][-LOCAL_KEPT:]
     return state
+
+
+def _strs(found: dict, *names) -> dict | None:
+    """The named fields as text, or None when one is missing or is not text: such an entry is dropped when the file is
+    read, so one bad entry never stops the person's chat and the next write heals the file."""
+    if not isinstance(found, dict) or not all(isinstance(found.get(n), str) for n in names):
+        return None
+    return {n: found[n] for n in names}
+
+
+def _clean_buttons(found, *names) -> list:
+    return [{**{n: b[n] for n in names}, **({"href": b["href"]} if isinstance(b.get("href"), str) else {})}
+            for b in (found if isinstance(found, list) else []) if _strs(b, *names) is not None]
+
+
+def _clean_reply(r) -> dict | None:
+    out = _strs(r, "id", "at", "text")
+    if out is None:
+        return None
+    out["conv"] = r["conv"] if r.get("conv") in CONVERSATIONS else ""
+    out["before"] = [{**{n: b.get(n) if isinstance(b.get(n), str) else "" for n in ("note", "to")}, **_strs(b, "id", "text")}
+                     for b in (r.get("before") if isinstance(r.get("before"), list) else []) if _strs(b, "id", "text") is not None]
+    out["after"] = [a for a in (r.get("after") if isinstance(r.get("after"), list) else []) if isinstance(a, str)]
+    return out
+
+
+def _clean_said(s) -> dict | None:
+    out = _strs(s, "id", "at", "text")
+    if out is None or s.get("conv") not in CONVERSATIONS:
+        return None
+    out.update(conv=s["conv"], note=s["note"] if isinstance(s.get("note"), str) else "",
+               buttons=_clean_buttons(s.get("buttons"), "id", "label", "href"))
+    return out
+
+
+def _clean_news(n) -> dict | None:
+    out = _strs(n, "id", "at", "text")
+    if out is None:
+        return None
+    out.update(note=n["note"] if isinstance(n.get("note"), str) else "", buttons=_clean_buttons(n.get("buttons"), "id", "label", "kind"))
+    return out
 
 
 def write_state(root, person: str, state: dict) -> None:
@@ -539,7 +589,7 @@ def handed_messages(handed: list) -> list:
     for h in handed:
         m = msg(f"handed:{h['part']}", "agent", TAKE_HANDED.format(part=h["title"], laptop=h["laptop"], helper=h["helper"]), h["at"],
                 note=(BRIEF_LABEL + ": " + h["brief"]) if h["brief"] else "")
-        m["_by"], m["_brief"] = h["by"], h["brief"]
+        m["_by"], m["_brief"], m["_handout"] = h["by"], h["brief"], h["handout"]
         out.append(m)
     return out
 
@@ -556,15 +606,66 @@ def handed_of(handouts: dict, titles: dict) -> list:
 
 # ---- the news --------------------------------------------------------------------------------------
 
-def news_messages(news: dict | None, later: list) -> list:
+def news_skip(state: dict, looked_at: str) -> set:
+    """The ids the news leaves out: the lines kept (at most 100), the ones set aside with "Later", and the lines kept at
+    exactly the second `looked_at` names (the news counts a line at that second, so the ones already kept must not
+    come back; once `looked_at` moves on, they are dropped from the state)."""
+    ids = set(state["later"]) | {k["id"][len("news:"):] for k in state["news"]}
+    tied = state["tied"]
+    if tied["at"] and tied["at"] == looked_at:
+        ids.update(tied["ids"])
+    return ids
+
+
+def read_news(waiting: list, sent) -> tuple[list, str]:
+    """What a read of You keeps of the news, `(ids to keep, the time looked_at moves to or "")`. `waiting` are the news
+    lines drawn now, oldest first (never "and N more"); `sent` the ids the page says it drew (None: all). The read keeps
+    the longest run from the oldest that the page drew, with no gap, so nothing older is left waiting behind a kept line,
+    and `looked_at` moves to the newest of them. A read that keeps none moves and marks nothing. No summary is made."""
+    kept = []
+    for m in waiting:
+        if sent is not None and m["id"] not in sent:
+            break
+        kept.append(m)
+    dated = [m["at"] for m in kept if talknext.TIME_RE.fullmatch(m["at"] or "")]
+    return [m["id"] for m in kept], max(dated, default="")
+
+
+def keep_news(state: dict, messages: list, looked_at: str, upto: str) -> None:
+    """Keep the lines a read covered as the person's own messages (`news` in the state, each with its own event time, the
+    newest 100 by that time, so what this read just kept is never the one trimmed), and remember the ones at `upto`, the
+    second `looked_at` moves to, so a line at that second is not news again. A line already kept is not kept twice;
+    the buttons are kept as drawn."""
+    have = {m["id"] for m in state["news"]}
+    out = list(state["news"])
+    for m in messages:
+        if m["id"] not in have:
+            have.add(m["id"])
+            out.append({"id": m["id"], "at": m["at"], "text": m["text"], "note": m["note"],
+                        "buttons": [{"id": b["id"], "label": b["label"], "kind": b["kind"], "href": b.get("href", "")} for b in m["buttons"]]})
+    state["news"] = sorted(out, key=lambda k: k["at"])[-LOCAL_KEPT:]
+    if upto:
+        ids = [m["id"][len("news:"):] for m in messages if m["at"] == upto]
+        same = state["tied"]["at"] == upto and upto == looked_at
+        state["tied"] = {"at": upto, "ids": ([*state["tied"]["ids"], *ids] if same else ids)[-TIED_KEPT:]}
+
+
+def news_messages(news: dict | None, later: list, kept: list = ()) -> list:
+    """What the news shows in You: the lines kept at an earlier read (unless set aside with "Later"), then what is
+    new now, all in time order."""
+    now = (news or {}).get("kept_lines") or {}   # a kept line reads as it reads now (a message heard since, or said back)
+    out = [msg(k["id"], "agent", plain_times(now[k["id"][len("news:"):]]) if k["id"][len("news:"):] in now else k["text"], k["at"], note=k.get("note") or "",
+               buttons=[button(b["id"], b["label"], b["kind"], b.get("href") or "") for b in k.get("buttons") or []])
+           for k in kept if k["id"][len("news:"):] not in later]
+    have = {m["id"] for m in out}
+    out += [m for m in _live_news(news, later) if m["id"] not in have]
+    return sorted(out, key=lambda m: (not m["at"], m["at"], m["id"] == "news:more"))   # "and N more" after the lines it follows
+
+
+def _live_news(news: dict | None, later: list) -> list:
     if not news:
         return []
     out = []
-    summary = news.get("summary")
-    if isinstance(summary, dict) and summary.get("state") == "ready":
-        for i, s in enumerate(summary.get("sentences") or []):
-            out.append(msg(f"news:summary:{i}", "agent", s["text"], ""))
-        return out
     for l in news.get("lines") or []:
         if l["id"] in later:
             continue
@@ -572,11 +673,51 @@ def news_messages(news: dict | None, later: list) -> list:
         out.append(msg(f"news:{l['id']}", "agent", plain_times(l["line"]), l.get("at") or "", note=plain_times(l.get("check") or ""),
                        buttons=buttons))
     if news.get("more"):
-        out.append(msg("news:more", "agent", AND_MORE.format(n=news["more"]), ""))
+        out.append(msg("news:more", "agent", AND_MORE.format(n=news["more"]), news.get("more_at") or ""))   # by the time of the newest line it hides
     return out
 
 
 # ---- the feed --------------------------------------------------------------------------------------
+
+def merge_by_time(base: list, extra: list) -> list:
+    """`extra` (in its own order) set into `base` (kept as it is): each dated line of `extra` goes before the first line of
+    `base` dated later than it, the undated and the rest after everything."""
+    out, waiting = [], list(extra)
+    for m in base:
+        if m["at"]:
+            while waiting and waiting[0]["at"] and waiting[0]["at"] < m["at"]:
+                out.append(waiting.pop(0))
+        out.append(m)
+    return out + waiting
+
+
+def helper_messages(asks: list, person: str | None) -> list:
+    """Each AI helper's question to the team, by its own time, as a turn from the program that names the helper and
+    quotes the question; under an unanswered one a small box and one button, and once it is answered the answer: this
+    person's as their own message with the status lines under it, another person's as "<who> answered: ...". Never
+    sent here: the click on the button is what sends."""
+    out = []
+    for a in asks:
+        name = a.get("agent_name") or a["agent"]
+        q = msg(f"{a['id']}:helperq", "agent", HELPER_ASKS.format(name=name, question=a["asked"]), a.get("at") or "")
+        ans = a.get("answer")
+        if ans is None:
+            q["buttons"] = [button("answer", HELPER_SEND.format(name=name))]
+            q["edit"] = {"label": "", "text": "", "max": WORDS_MAX, "placeholder": HELPER_ANSWER.format(name=name)}
+            out.append(q)
+            continue
+        out.append(q)
+        notes = [HEARD.format(at=clock(ans["heard_at"])) if ans.get("heard_at") else NOT_HEARD]
+        if ans.get("said_back") and ans["said_back"].get("line"):
+            notes.append(SAID_BACK.format(line=ans["said_back"]["line"]))
+        if ans.get("by") == person:
+            out.append(msg(f"{a['id']}:helpera", "me", ans["words"], ans.get("at") or "", by=ans["by"],
+                           note=" ".join([SENT_TO.format(name=name), *notes])))
+        else:
+            out.append(msg(f"{a['id']}:helpera", "agent", HELPER_ANSWERED.format(who=who(ans.get("by")), words=ans["words"]),
+                           ans.get("at") or "", note=" ".join(notes)))
+    return sorted(out, key=lambda m: m["at"])
+
 
 def decided_block(d: dict) -> dict:
     n = int(d.get("count") or 0)
@@ -600,15 +741,22 @@ def build(inp: Inputs) -> dict:
     kept = {r["id"]: (n, r) for n, r in enumerate(inp.state["replies"]) if r.get("id")}
     turns.sort(key=lambda t: (t.get("at") or "", kept.get(t["id"], (-1,))[0], t["id"]))
     said = {s["id"]: s for s in inp.state["said"] if s.get("conv") in CONVERSATIONS and s.get("id")}
-    handed = {}
+    handed, handed_ids = {}, {}
     for m in handed_messages(inp.handed):
-        mine, brief = m.pop("_by") == person, m.pop("_brief")
+        mine, brief, handout_id = m.pop("_by") == person, m.pop("_brief"), m.pop("_handout")
         if mine:
             m["buttons"] = [button("brief", UPDATE_BRIEF)]
             # the brief shows once, as the grey note; the box opens only from the small button
             m["edit"] = {"label": BRIEF_LABEL, "text": brief, "max": BRIEF_MAX, "opener": EDIT_BRIEF}
         handed[m["id"]] = m
+        handed_ids[m["id"]] = handout_id
     placed = set()
+    # a part handed again (taken back in between, offered again) has one hand-off message, the newest: it goes after the
+    # last tap that named the part, so the first tap's place is not taken by the second one's result
+    last_tap = {}
+    for t in turns:
+        for a in kept.get(t["id"], (0, {}))[1].get("after") or []:
+            last_tap[a] = t["id"]
 
     def said_msg(s):
         return msg(s["id"], "agent", s.get("text") or "", s.get("at") or "", note=s.get("note") or "",
@@ -630,19 +778,19 @@ def build(inp: Inputs) -> dict:
                     _join_note(m, ASKED + "“" + m["text"] + "”.")
             convs[conv] += made
             for a in r.get("after") or []:   # what the tap caused, right after it
-                if a in handed and conv == "team" and a not in placed:
-                    convs[conv].append(handed[a])
-                    placed.add(a)
+                part, _, hid = a.partition("#")   # a hand-off is named with its own id: only that one goes here
+                if part in handed and conv == "team" and part not in placed and last_tap.get(a) == t["id"] and hid in ("", handed_ids[part]):
+                    convs[conv].append(handed[part])
+                    placed.add(part)
                 elif a in said and said[a]["conv"] == conv and a not in placed:
                     convs[conv].append(said_msg(said[a]))
                     placed.add(a)
     for s in said.values():
         if s["id"] not in placed:
             convs[s["conv"]].append(said_msg(s))
-    for i, m in handed.items():
-        if i not in placed:
-            convs["team"].append(m)
-    convs["you"] += news_messages(inp.news, inp.state["later"])
+    convs["team"] = merge_by_time(convs["team"], [m for i, m in handed.items() if i not in placed])   # a hand-off no tap of this person's caused goes by its own time
+    convs["team"] = merge_by_time(convs["team"], helper_messages(inp.asks, person))   # an AI helper's question and its answer go by their own times
+    convs["you"] = merge_by_time(convs["you"], news_messages(inp.news, inp.state["later"], inp.state["news"]))   # and so does each news line
     item = the_item(inp)
     if item is not None:
         conv = conversation_of(item.for_people, person)
@@ -662,8 +810,15 @@ def build(inp: Inputs) -> dict:
         read = set(inp.state["read"][c])
         # past READ_KEPT ids the oldest are forgotten: what is no newer than the newest time read counts as read
         upto = inp.state["read_at"][c] if len(read) >= READ_KEPT else ""
-        unread = sum(1 for m in convs[c] if m["from"] in ("agent", "person") and m["status"] != "waiting" and m["id"] not in read
-                     and not m.get("answered") and not (upto and m["at"] and m["at"] <= upto))   # a kept question was read when it was asked
+        kept_news_ids = {k["id"] for k in inp.state["news"]}
+
+        def is_unread(m):
+            if m["from"] not in ("agent", "person") or m["status"] == "waiting" or m.get("answered"):
+                return False
+            if c == "you" and m["id"].startswith("news:"):   # a news line is unread until a read keeps it; "and N more" is never counted
+                return m["id"] != "news:more" and m["id"] not in kept_news_ids
+            return m["id"] not in read and not (upto and m["at"] and m["at"] <= upto)   # a kept question was read when it was asked
+        unread = sum(1 for m in convs[c] if is_unread(m))
         out[c] = {"who": (join_names(names) + (" sees this" if len(names) == 1 else " see this")) if c == "team" and names
                   else EVERYONE_SEES if c == "team" else ONLY_YOU,
                   "unread": unread, "messages": convs[c]}
