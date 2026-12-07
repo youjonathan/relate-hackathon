@@ -123,6 +123,7 @@ def example_server(tmp_path_factory):
     make = util.module_from_spec(spec)
     spec.loader.exec_module(make)
     home = tmp_path_factory.mktemp("home")
+    old_home = os.environ.get("HOME")
     os.environ["HOME"] = str(home)
     graph = make.play_session(SESSION, "maya", tmp_path_factory.mktemp("played"))
     port = free_port()
@@ -143,6 +144,10 @@ def example_server(tmp_path_factory):
                 proc.kill()
                 proc.wait()
         proc.stdout.close()
+        if old_home is None:
+            os.environ.pop("HOME", None)
+        else:
+            os.environ["HOME"] = old_home
 
 
 def get(port: int, path: str):
