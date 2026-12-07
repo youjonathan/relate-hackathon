@@ -1373,7 +1373,7 @@ def extras_run(tmp_path_factory):
     (tmp / "wrap.py").write_text(WRAPPER)
     run_dir, other, saved = tmp / "run", tmp / "other", tmp / "saved-session"
     out = subprocess.run([PY, str(tmp / "wrap.py"), str(RUN), str(run_dir), "--mode", "tell", "--signer", "stand-in", "--other", f"local:{other}",
-                          "--time-scale", "0.05", "--rehearsal", "--extras", "ask-team", "--save-session", str(saved),
+                          "--time-scale", "0.05", "--rehearsal", "--extras", "open-question", "--save-session", str(saved),
                           "--claude", f"python3 {TOOLS / 'standin_claude.py'}"],
                          capture_output=True, text=True, timeout=1500, env={**os.environ, "STANDIN_PAUSE": "3"})
     return {"out": out, "run": run_dir, "other": other, "saved": saved, "tmp": tmp}
@@ -1386,9 +1386,9 @@ def test_extras_run_restarts_up_after_the_scored_part_and_the_score_has_nothing_
     assert not processes_naming([rd, extras_run["other"]])
     assert "missing (" not in out.stdout.lower(), out.stdout[-3000:]
     run = json.loads((rd / "run.json").read_text())
-    assert run["extras"] == ["ask-team"] and run["scored_end_at"] and set(run["helpers"]) == {"H1", "H2", "H3", "H4"}
+    assert run["extras"] == ["open-question"] and run["scored_end_at"] and set(run["helpers"]) == {"H1", "H2", "H3", "H4"}
     detail = run["extras_detail"]
-    assert detail["switches"] == ["talk"] and detail["restarted_at"] and not [n for n in detail["notes"] if "stopped:" in n], detail
+    assert detail["switches"] == ["questions"] and detail["restarted_at"] and not [n for n in detail["notes"] if "stopped:" in n], detail
     up = detail["restart"]["up"]
     assert up["old_pid"] != up["new_pid"] and "page_server" not in detail["restart"]   # stand-in mode has no page server
     assert runner.parse_iso(run["scored_end_at"]) < runner.parse_iso(detail["restarted_at"])
