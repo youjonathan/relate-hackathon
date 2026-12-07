@@ -285,7 +285,8 @@ def test_the_launcher_names_its_kit_file_to_the_waiter():
 
 # ---- fix 8: with the switch off, `main`'s behaviour --------------------------------------------------
 
-STATE_KEYS = ("busy", "start_done", "ended_at", "moment", "waiter", "wake_hooks")  # (a Codex session's `mode` is written with the switch off too)
+STATE_KEYS = ("mode", "busy", "start_done", "ended_at", "moment", "waiter", "wake_hooks")  # a Claude Code session writes none of these
+CODEX_STATE_KEYS = tuple(k for k in STATE_KEYS if k != "mode")  # (a Codex session's `mode` is written with the switch off too)
 AGENT_KEYS = ("woken", "woken_overturns")
 
 
@@ -309,7 +310,7 @@ def test_with_the_switch_off_no_wake_key_is_written_and_the_waiter_ends_at_once(
     assert V2 in heard_versions(world)
 
 
-def test_with_the_switch_off_a_codex_session_writes_no_mode_or_moment(world, ups, monkeypatch):
+def test_with_the_switch_off_a_codex_session_writes_mode_but_no_moment(world, ups, monkeypatch):
     from test_codex_hooks import CS, begin, chook, project
     monkeypatch.delenv("RELATE_SWITCHES_ON")
     monkeypatch.delitem(ENV, "RELATE_SWITCHES_ON")
@@ -318,7 +319,7 @@ def test_with_the_switch_off_a_codex_session_writes_no_mode_or_moment(world, ups
         assert chook(world, event, extra=extra)[1] == 0
     path = project(world)[0] / hooks.CODEX_STATE_DIR / f"{hooks.sha16(CS)}.json"
     st = json.loads(path.read_text())
-    assert not [k for k in STATE_KEYS if k in st], st.keys()
+    assert not [k for k in CODEX_STATE_KEYS if k in st], st.keys()
     assert st["mode"] == "tell"  # kept so a wake turned on later skips a `record` session
     up.stop()
 

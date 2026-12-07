@@ -1181,6 +1181,7 @@ class Run:
         if answer.get("unchanged") and usable:
             if isinstance(answer.get("asks"), bool):
                 cached["asks"] = answer["asks"]
+                ag["asks_at"] = time.time()
             return cached
         view = answer.get("view")
         if not isinstance(view, dict):
@@ -1205,6 +1206,8 @@ class Run:
                     notes=answer.get("notes") if isinstance(answer.get("notes"), bool) else None,
                     asks=answer.get("asks") if isinstance(answer.get("asks"), bool) else None)
         ag["view"] = view
+        if isinstance(view.get("asks"), bool):
+            ag["asks_at"] = time.time()
         return view
 
     def view_by_server(self, ag: dict, all_versions: bool) -> dict | None:
@@ -2154,11 +2157,19 @@ def asks_allowed(copy_dir) -> bool:
 
 def asks_here(run: Run) -> bool:
     """Whether this copy can take an Ask: the `asks` flag of the view `hear` saved (the running gatekeeper's answer, from the
-    kinds and the slip it holds, so nothing is read from the copy's folder), else, when `up` is down or too old to send
-    the flag, `asks_allowed`, kept a minute in the session state."""
+    kinds and the slip it holds, so nothing is read from the copy's folder), while that flag was saved less than `ASKS_KEEP`
+    (60 s) ago. An older flag counts as missing and is refreshed with one `run.view()` call (an `unchanged` answer is cheap),
+    so a slip that gains the Ask lines mid-session is seen in record mode too. Only when that call gets no answer (`up` is
+    down, or too old to send the flag) does it read the copy's folder, `asks_allowed`, kept a minute in the session state."""
     ag = run.st.agent(run.key)
     flag = (ag.get("view") or {}).get("asks")
-    if isinstance(flag, bool):
+    at = ag.get("asks_at")
+    if isinstance(flag, bool) and isinstance(at, (int, float)) and time.time() - at < ASKS_KEEP:
+        return flag
+    run.view()
+    flag = (ag.get("view") or {}).get("asks")
+    at = ag.get("asks_at")
+    if isinstance(flag, bool) and isinstance(at, (int, float)) and time.time() - at < ASKS_KEEP:
         return flag
     kept = ag.get("asks_ok")
     if isinstance(kept, list) and time.time() - kept[0] < ASKS_KEEP:

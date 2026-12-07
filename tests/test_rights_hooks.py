@@ -15,11 +15,12 @@ from pathlib import Path
 
 import pytest
 
-from gatekeeper import client, hooks, rights
+from gatekeeper import client, hooks, keys, rights
+from gatekeeper.copy import Copy, install_slip
 from gatekeeper import kinds as kinds_mod
 import test_changes
 from test_always_on import ENV, ups, wait_for  # noqa: F401
-from test_changes import first
+from test_changes import L, b64, first
 from test_codex_hooks import CS, bash, chook, project
 from test_decided import install_slip_without
 from test_hooks import (CHOICE_MATCH, SESSION, agent_id, claim, folder_of, hook, rows, sign, start,  # noqa: F401
@@ -760,7 +761,7 @@ def test_up_sends_the_asks_flag_and_the_hook_uses_it_without_reading_the_copys_f
     with hooks.State(folder_of(world), SESSION) as st:
         assert st.data["agents"]["main"]["view"]["asks"] is True  # `hear` saved it in the view
         monkeypatch.setattr(hooks, "asks_allowed", lambda copy: pytest.fail("the copy's folder was read"))
-        run = type("R", (), {"st": st, "key": "main", "copy": world.laptop})()
+        run = type("R", (), {"st": st, "key": "main", "copy": world.laptop, "view": lambda self: None})()
         assert hooks.asks_here(run) is True
         st.data["agents"]["main"]["view"]["asks"] = False
         assert hooks.asks_here(run) is False
@@ -776,3 +777,41 @@ def test_up_says_asks_false_when_its_slip_lacks_the_ask_lines(world, ups):
     answer = up.call({"op": "start", "agent": agent_id(world), "person": None, "all": False})
     assert answer["asks"] is False
     up.stop()
+
+
+# ---- the `asks` flag is kept a minute, also in record mode ---------------------------------------
+
+def install_full_slip(world, version):
+    lines = "".join(f'  "{a}",\n' for a in hooks.SLIP_LINES)
+    data = (f'helper = "{L}"\nversion = {version}\nkey = "{b64(world.helper_keys[L][1])}"\ncopy = "laptop"\n'
+            f"allow = [\n{lines}]\n").encode()
+    install_slip(Copy.open(world.laptop), data, keys.sign(world.owner, data))
+
+
+def stale_flag_case(world, ups, monkeypatch, up_down):
+    """Record mode; the slip gains the Ask lines after the session started; a minute and more passes."""
+    install_slip_without(world, ASK_LINES, version=3)
+    up = started(world, ups, "record")[0]
+    assert cmd(world, "npm publish", mode="record") is None  # no Ask lines: not checked
+    up.stop()
+    install_full_slip(world, version=4)
+    if not up_down:
+        up = start(world, ups)
+        assert up.call({"op": "start", "agent": "x", "person": None, "all": False})["asks"] is True
+    real = hooks.time.time
+    monkeypatch.setattr(hooks.time, "time", lambda: real() + 120)
+    return up
+
+
+def test_record_mode_sees_the_ask_lines_a_slip_gains_mid_session_after_a_minute(world, ups, monkeypatch):
+    up = stale_flag_case(world, ups, monkeypatch, up_down=False)
+    assert "This would publish something" in denied(cmd(world, "npm publish", mode="record"))
+    assert len(asks(world)) == 1
+    up.stop()
+
+
+def test_record_mode_sees_the_ask_lines_when_up_is_down_after_a_minute(world, ups, monkeypatch):
+    stale_flag_case(world, ups, monkeypatch, up_down=True)
+    assert "This would publish something" in denied(cmd(world, "npm publish", mode="record"))
+    lines = [json.loads(l)["request"]["request"] for l in (world.laptop / "pending.jsonl").read_text().splitlines()]
+    assert len([r for r in lines if r.get("kind") == "Ask"]) == 1  # noted, taken in when `up` is back
