@@ -3,7 +3,7 @@
 helper is run"). Standard library only, so a plain `python3` runs it on either machine.
 
   helper.py --name H1 --n 1 --worktree W --prompt-file F --claim LINE --session UUID --model M
-            --out SIDE_DIR [--resume] [--persist] [--claude CMD] [--max-turns 250] [--scrub-auth]
+            --out SIDE_DIR [--resume] [--persist] [--claude CMD] [--max-turns 400] [--scrub-auth]
 
 Fills `{{CLAIM}}` in the prompt file (`--claim -` leaves a prompt with no claim line as it is), runs
 `claude -p` in W, stamps every stdout line with the UTC time it was read on this machine's clock
@@ -97,7 +97,7 @@ def main(argv=None) -> int:
     ap.add_argument("--resume", action="store_true")
     ap.add_argument("--persist", action="store_true")
     ap.add_argument("--claude", default="claude")
-    ap.add_argument("--max-turns", type=int, default=250)
+    ap.add_argument("--max-turns", type=int, default=400)
     ap.add_argument("--scrub-auth", action="store_true")
     args = ap.parse_args(argv)
 

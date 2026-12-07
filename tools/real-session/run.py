@@ -1204,7 +1204,7 @@ class Runner:
         argv = [str(m.python), str(m.tools / "helper.py"), "--name", helper, "--n", str(n), "--worktree",
                 str(m.worktree(helper)), "--prompt-file", str(m.tools / "prompts" / prompt), "--claim", claim,
                 "--session", self.helper_sessions[helper], "--model", self.args.model, "--out", str(m.side),
-                "--claude", self.claude_for(m), "--max-turns", "250"]
+                "--claude", self.claude_for(m), "--max-turns", "400"]
         if self.token_mode == "keychain":
             argv.append("--scrub-auth")
         if resume:
@@ -1329,8 +1329,7 @@ class Runner:
                 self.sign("change2", "SIGN change 2 (the product statement)")
                 c2_done = True
                 say("")
-                say(f"Nothing more for you to do: the helpers are still working; the run ends by about "
-                    f"{datetime.fromtimestamp(cap_at).strftime('%H:%M')} (the cap).")
+                say(self.helpers_stop_line(cap_at))
             if c2_done and (self.h2_started or self.capped) and not self.running():
                 break
             if self.capped and c2_done and time.time() > cap_at + 120:
@@ -1340,6 +1339,14 @@ class Runner:
         if not self.h2_started:
             self.note("H2's second prompt was never given (its warm-up ran past the cap)")
         self.clock_reading()
+
+    def helpers_stop_line(self, cap_at):
+        """What a person is told once change 2 is signed: nothing more to do (the cap is the latest the helpers stop), or, with
+        extras, that the extra's steps come after that."""
+        at = datetime.fromtimestamp(cap_at).strftime("%H:%M")
+        if self.extras:
+            return f"The helpers are still working and stop by about {at}; the extras' steps come after that, so stay near."
+        return f"Nothing more for you to do: the helpers are still working and stop by about {at}."
 
     def check_h2_warmup(self, c1):
         """H2's warm-up must be over before change 1: a note when its last tool call came after change 1 was signed (or it is

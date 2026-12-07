@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import sys
 import time
+import types
 from pathlib import Path
 
 import pytest
@@ -473,6 +474,48 @@ def test_a_helper_that_ran_out_of_turns_does_not_stop_the_run():
     runner.Runner.monitor(Stub({"ended_at": "x", "exit_code": 1, "end_reason": "max-turns"}))
     with pytest.raises(runner.Abort):
         runner.Runner.monitor(Stub({"ended_at": "x", "exit_code": 1, "end_reason": "error"}))
+
+
+def warmup_stub(tmp_path, ended, event_times):
+    """A Runner stand-in for check_h2_warmup: H2-0 ended or not, and the times of its tool calls."""
+    class Mac:
+        side, name = tmp_path, "mac"
+        def exists(self, path):
+            return True
+        def worktree(self, h):
+            return tmp_path
+    class Stub:
+        notes = []
+        mac = Mac()
+        def helper_ended(self, h, n):
+            return {"ended_at": "x"} if ended else None
+        def evidence(self, m, *args, **kw):
+            lines = "\n".join(json.dumps({"t": runner.iso(t)}) for t in event_times)
+            return types.SimpleNamespace(stdout=lines)
+        def note(self, text):
+            self.notes.append(text)
+    Stub.notes = []
+    return Stub()
+
+
+def test_h2s_warmup_gives_a_note_only_when_it_ran_past_change_1(tmp_path):
+    for ended, times, noted in ((True, [100.0, 130.0], False), (True, [100.0, 161.0], True), (False, [100.0], True)):
+        stub = warmup_stub(tmp_path, ended, times)
+        runner.Runner.check_h2_warmup(stub, 160.0)
+        assert bool(stub.notes) is noted, (ended, times)
+        assert not noted or "heard change 1 early" in stub.notes[0]
+
+
+def test_the_line_after_change_2_names_the_stop_time_and_with_extras_says_to_stay_near():
+    class Stub:
+        extras = ()
+    cap = 1_800_000_000.0
+    at = runner.datetime.fromtimestamp(cap).strftime("%H:%M")
+    plain = runner.Runner.helpers_stop_line(Stub(), cap)
+    assert plain == f"Nothing more for you to do: the helpers are still working and stop by about {at}."
+    Stub.extras = ("open-question",)
+    with_extras = runner.Runner.helpers_stop_line(Stub(), cap)
+    assert at in with_extras and "stay near" in with_extras and "Nothing more" not in with_extras
 
 
 # ---- the last small round -----------------------------------------------------------------------------------------
