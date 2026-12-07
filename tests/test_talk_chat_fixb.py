@@ -84,11 +84,12 @@ def test_reading_you_moves_since_you_last_looked_on_and_keeps_the_lines_as_read_
     assert talknext.read_state(fullpage.copy, "maya")["looked_at"] == ""
     status, got = fullpage.post("/api/talk/chat/read", {"conversation": "you"})
     assert status == 200 and got["you"]["unread"] == 0
-    assert talknext.read_state(fullpage.copy, "maya")["looked_at"] >= max(m["at"] for m in before if m["at"])
+    # the example has lines behind "and N more" and no summary: the read moves nothing and the same lines, "and N more" included, stay
+    # (a read with nothing behind it keeps the lines and moves `looked_at`: test_a_news_line_that_arrives_while_you_is_open...)
+    assert any(m["id"] == "news:more" for m in before)
+    assert talknext.read_state(fullpage.copy, "maya")["looked_at"] == ""
     after = [m for m in feed(fullpage)["you"]["messages"] if m["id"].startswith("news:")]
-    # the same lines are still there, as read messages with their buttons, and are not new again
-    assert [m["id"] for m in after] == [m["id"] for m in before if m["id"] != "news:more"]
-    assert [(m["text"], m["buttons"]) for m in after] == [(m["text"], m["buttons"]) for m in before if m["id"] != "news:more"]
+    assert [(m["id"], m["text"], m["buttons"]) for m in after] == [(m["id"], m["text"], m["buttons"]) for m in before]
     assert feed(fullpage)["you"]["unread"] == 0
     # "Later" still hides one of them
     with_button = next(m for m in after if any(b["id"] == "later" for b in m["buttons"]))
