@@ -1,0 +1,238 @@
+Full test suite on Modal, 2026-12-07 10:10:44 UTC
+Commit tested: 238e881a03bab61c81e7d056e44533ec16ebc926 (tracked files clean)
+Machine per group: 2 CPUs, 2048 MB, Linux 4.19.0-gvisor x86_64; parts run: 3 of 3
+Totals: 5107 passed, 24 skipped, 10 deselected, 2 failed, 141 warnings across 179 of 179 test files (all 3 parts)
+Whole run: 3949 s wall clock
+CPU-seconds: 7021 reserved (container seconds x 2 CPUs), 3798 used by setup and pytest
+Per part:
+  part 1 of 3: estimate 42 CPU-minutes, reserved 33.0 CPU-minutes, used 13.6, 1 containers, 991 s wall clock
+  part 2 of 3: estimate 42 CPU-minutes, reserved 44.9 CPU-minutes, used 16.5, 1 containers, 1781 s wall clock
+  part 3 of 3: estimate 43 CPU-minutes, reserved 39.2 CPU-minutes, used 33.2, 1 containers, 1176 s wall clock
+Per group:
+  part 1 group 1: 60 files, setup 2 s, tests 987 s, container 989 s, CPU used 817 s: 2057 passed, 11 skipped, 10 deselected in 985.77s (0:16:25)
+  part 2 group 1: 60 files, setup 3 s, tests 1343 s, container 1346 s, CPU used 987 s: 2 failed, 1654 passed, 9 skipped, 120 warnings in 1341.50s (0:22:21)
+  part 3 group 1: 59 files, setup 1 s, tests 1174 s, container 1176 s, CPU used 1994 s: 1396 passed, 4 skipped, 21 warnings in 1173.47s (0:19:33)
+
+===== part 1 group 1 files: tests/test_always_on.py tests/test_app_writes.py tests/test_assistant.py tests/test_changes.py tests/test_clash_convergence.py tests/test_clashes.py tests/test_cli.py tests/test_copy.py tests/test_crew.py tests/test_darkline.py tests/test_decided.py tests/test_demo_statements.py tests/test_event_routes.py tests/test_githubkeys.py tests/test_helpers_questions.py tests/test_judgment_routes.py tests/test_judgment_statements.py tests/test_keys.py tests/test_kinds_files.py tests/test_kinds_upgrade.py tests/test_listed_helpers.py tests/test_local_notes.py tests/test_modal_tests_split.py tests/test_overturn_hooks.py tests/test_passkey_check_server.py tests/test_people.py tests/test_permissions.py tests/test_product_fields.py tests/test_question_reads.py tests/test_queue_questions.py tests/test_queue_reads.py tests/test_queue_same_thing.py tests/test_raised_fix.py tests/test_raised_reads.py tests/test_real_session_claude_token.py tests/test_real_session_run.py tests/test_research_command.py tests/test_research_runs.py tests/test_rights_shapes.py tests/test_screen_demo.py tests/test_screen_event_marks.py tests/test_screen_event_scorecard.py tests/test_screen_new.py tests/test_screen_new_crew.py tests/test_screen_new_untouched.py tests/test_screen_no_hooks.py tests/test_screen_notes.py tests/test_screen_question.py tests/test_screen_redesign.py tests/test_screen_research.py tests/test_screen_research_questions.py tests/test_screen_scorecard.py tests/test_session.py tests/test_setup_script.py tests/test_slip_sharing.py tests/test_slips.py tests/test_sorting.py tests/test_team_example.py tests/test_wake_hooks.py tests/test_web_answers.py
+--- ./setup output
+setup: platform Linux x86_64, relate file relate-linux-amd64
+setup: making .venv with uv
+setup: installed requirements.txt into .venv
+setup: downloading relate-linux-amd64
+setup: checked the SHA256 and saved .tools/relate
+setup done in 2 s. Run ./try
+--- pytest output
+........................................................................................................................................................................................................................................................................................................................................................................................................................................................s.................................................................................................................................................................................................................................................................................................................................................................................................................s.........................................................................................................................................................................................................................................................................................................................................................................sss.....s...................ss..............s...........................s....................s...................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................... [ 96%]
+............................................................................                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             [100%]
+=========================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================== short test summary info ============================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================
+SKIPPED [1] tests/test_crew.py:314: the commit before the crew's kinds is not in this checkout
+SKIPPED [1] tests/test_kinds_upgrade.py:595: the old commit b7cd6ca is not in this checkout
+SKIPPED [1] tests/test_real_session_claude_token.py:95: needs the macOS `security` command
+SKIPPED [1] tests/test_real_session_claude_token.py:114: needs the macOS `security` command
+SKIPPED [1] tests/test_real_session_claude_token.py:119: needs the macOS `security` command
+SKIPPED [1] tests/test_real_session_run.py:90: no live folder here to point a link at
+SKIPPED [1] tests/test_real_session_run.py:293: this machine has no rsync, which the copy needs
+SKIPPED [1] tests/test_real_session_run.py:316: this copy of the repo has no .git, so `git archive HEAD` has nothing to send
+SKIPPED [1] tests/test_real_session_run.py:561: this copy of the repo has no .git, so `git archive HEAD` has nothing to send
+SKIPPED [1] tests/test_real_session_run.py:950: this machine has no rsync, which the copy needs
+SKIPPED [1] tests/test_real_session_run.py:1250: this checkout has the open-question code
+2057 passed, 11 skipped, 10 deselected in 985.77s (0:16:25)
+
+===== part 2 group 1 files: tests/test_actions.py tests/test_app_writes_github.py tests/test_assistant_event.py tests/test_built_reads.py tests/test_clash_wiring.py tests/test_codex_wake.py tests/test_committed_store.py tests/test_crew_agents_not_helpers.py tests/test_crew_judge.py tests/test_decided_read.py tests/test_demo_routes.py tests/test_demo_seed.py tests/test_demo_state.py tests/test_ending_row.py tests/test_event_line_kinds.py tests/test_event_statements.py tests/test_eventtext.py tests/test_fast_hooks.py tests/test_gatekeeper.py tests/test_github_sign.py tests/test_install_sh.py tests/test_join.py tests/test_join_github.py tests/test_kinds.py tests/test_modal_machine.py tests/test_name.py tests/test_opening_log_rule.py tests/test_opening_words.py tests/test_pageserver.py tests/test_passkey_state.py tests/test_passkeys.py tests/test_permissions_fixes.py tests/test_person_words.py tests/test_question_drafts.py tests/test_raised_asks.py tests/test_raised_hooks.py tests/test_records.py tests/test_research_refused_note.py tests/test_rights_hooks.py tests/test_say_back.py tests/test_sayback_ask.py tests/test_schema.py tests/test_screen_decided.py tests/test_screen_event_kinds.py tests/test_screen_graph_links.py tests/test_screen_new_research.py tests/test_screen_overturn_saidback.py tests/test_screen_product.py tests/test_screen_product_event.py tests/test_screen_queue.py tests/test_screen_queue_same_thing.py tests/test_screen_raised.py tests/test_screen_research_local.py tests/test_shared_hooks.py tests/test_start.py tests/test_start_codex.py tests/test_sync.py tests/test_three_copies.py tests/test_web_event.py tests/test_webreplay.py
+--- ./setup output
+setup: platform Linux x86_64, relate file relate-linux-amd64
+setup: making .venv with uv
+setup: installed requirements.txt into .venv
+setup: downloading relate-linux-amd64
+setup: checked the SHA256 and saved .tools/relate
+setup done in 2 s. Run ./try
+--- pytest output
+......................................................................................................................................................................................................................................................s...............................................................................................................................................................................................................................................s.....................................F..s.......................................................................................................................................s....sss............s..........................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................F..........................................................................................................s...............................                                                                                                                                                                                                                                                                                                                                        [100%]
+=================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================== FAILURES ===================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================
+______________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________ test_the_up_operations_sign_and_check_event_and_answers_statements ______________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________
+
+world = <test_changes.World object at 0x2acb4b40e6c0>, ups = <function ups.<locals>.start at 0x2acb75c2d1c0>
+
+    def test_the_up_operations_sign_and_check_event_and_answers_statements(world, ups):
+        laptop = ups(world.laptop, world.shared, L, every="30").ready()
+>       cloud = ups(world.cloud, world.shared, C, every="0.3").ready()
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_event_statements.py:1043: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_always_on.py:64: in ready
+    wait_for(answers, "up to answer")
+tests/test_always_on.py:34: in wait_for
+    value = check()
+            ^^^^^^^
+tests/test_always_on.py:61: in answers
+    return client.call(self.root, {"op": "ping"}, timeout=1)["ok"]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+copy_dir = PosixPath('/tmp/pytest-of-tester/pytest-0/test_the_up_operations_sign_an0/cloud'), request = {'op': 'ping'}, timeout = 1
+
+    def call(copy_dir, request: dict, timeout: float = 2.0) -> dict:
+        """Send one request (a JSON object with an `op`) and return the answer. An `add_item`
+        submit with no `item_id` is given one first (`with_item_id`).
+    
+        Raises `GatekeeperDown` if nothing was delivered (then the request may be noted), and
+        `NoAnswer` if it was sent but no answer came within `timeout` seconds (then it may have
+        been applied: never note it)."""
+        request = with_item_id(copy_dir, request)
+        deadline = time.monotonic() + timeout
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            sock.settimeout(timeout)
+            try:
+                data = json.dumps(request, allow_nan=False).encode("utf-8") + b"\n"
+            except (ValueError, TypeError):
+                raise GatekeeperDown("the request cannot be written as JSON") from None
+            try:
+                with socket_address(Path(copy_dir) / SOCKET_NAME) as address:
+                    sock.connect(address)
+            except OSError:
+                raise GatekeeperDown("no gatekeeper is listening on this copy") from None
+            try:
+                sock.sendall(data)
+            except OSError:
+                raise GatekeeperDown("the gatekeeper closed the channel before the request "
+                                     "was sent") from None
+            try:
+                buf = b""
+                while b"\n" not in buf:
+                    left = deadline - time.monotonic()
+                    if left <= 0:
+                        raise TimeoutError
+                    sock.settimeout(left)
+                    chunk = sock.recv(65536)
+                    if not chunk:
+                        raise NoAnswer("the gatekeeper closed the channel without answering")
+                    buf += chunk
+                    if len(buf) > 8 * MAX_LINE:
+                        raise NoAnswer("the gatekeeper's answer is too long")
+                return json.loads(buf.split(b"\n", 1)[0].decode("utf-8"))
+            except (TimeoutError, socket.timeout):
+>               raise NoAnswer(f"the gatekeeper did not answer within {timeout} seconds") from None
+E               gatekeeper.client.NoAnswer: the gatekeeper did not answer within 1 seconds
+
+src/gatekeeper/client.py:130: NoAnswer
+_________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________ test_first_run_ready_to_sign_then_run_twice_stop_and_restart _________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________
+
+world = <test_start.World object at 0x2acb4b898dd0>
+
+    def test_first_run_ready_to_sign_then_run_twice_stop_and_restart(world):
+        passkey = passkeys.SoftwarePasskey()
+        out = first_run(world, passkey)
+        port, origin = world.port, f"http://localhost:{world.port}"
+    
+        # -- what the first run made --
+        state = json.loads((world.home / "start.json").read_text())
+        assert state["project"] == str(world.project) and state["person"] == PERSON
+        assert state["copy"] == "maya-laptop" and state["helper"] == "maya-laptop-helper"
+        assert state["port"] == port and state["key"] == str(world.key) and state["mode"] == "tell"
+        assert PASSPHRASE not in json.dumps(state) and PASSPHRASE not in out
+        assert keys.is_encrypted(world.key)
+        team_sha = hashlib.sha256((REPO / "kinds" / "team.toml").read_bytes()).hexdigest()
+        assert f'kinds_sha256 = "{team_sha}"' in (world.copy_dir / "copy.toml").read_text()
+        assert (world.home / "shared").is_dir() and (world.home / "logs" / "up.log").exists()
+        copy = Copy.open(world.copy_dir)
+        book, errors = copy_mod.load_slipbook(copy)
+        assert errors == []
+        person_slip, helper_slip = book.current(PERSON), book.current("maya-laptop-helper")
+        assert person_slip.is_person and person_slip.copy == "maya-laptop"
+        assert person_slip.origin == origin
+        assert person_slip.passkey == passkeys.b64u_encode(passkey.public_key_spki_der)
+        assert not helper_slip.is_person and helper_slip.copy == "maya-laptop" and helper_slip.key is not None
+        assert {g.line() for g in helper_slip.grants} == start.canonical_lines(hooks.SLIP_LINES, copy.kinds)
+        assert (copy.keys_dir / "maya-laptop-helper.key").exists() and (copy.keys_dir / f"{PERSON}.key").exists()
+    
+        # -- what is running --
+        pids = world.pids()
+        assert set(pids) == {"page", "up"}
+        assert client.call(world.copy_dir, {"op": "ping"}, timeout=30) == {"ok": True, "pong": True, "copy": "maya-laptop"}
+        assert world.get("/api/changes")[0] == 200
+        assert start.command_of(pids["up"]).count("gatekeeper up") == 1
+        text = (world.project / SETTINGS).read_text()   # the shared file: no laptop path, mode, copy or person in it
+        assert json.dumps(hooks.SHARED_CLAUDE_COMMAND)[1:-1] in text and str(world.copy_dir) not in text and "--mode" not in text
+        assert (world.project / LAUNCHER).is_file() and not (world.second / SETTINGS).exists()
+        kit = hooks.read_kit(world.project)   # this clone's kit file names this copy, person and mode
+        assert kit["RELATE_COPY"] == str(world.copy_dir.resolve()) and kit["RELATE_MODE"] == "tell" and kit["RELATE_PERSON"] == PERSON
+        assert hooks.read_kit(world.second) == kit
+        flat_out = " ".join(out.split())   # the commit note, once, with the real file names and the why
+        assert flat_out.count("Commit these files in") == 1
+        assert f"Commit these files in {world.project}: {hooks.LAUNCHER_PATH}, {hooks.SHARED_SETTINGS}." in flat_out
+        assert "so every working folder made from a commit that has them gets the hooks" in flat_out
+        assert "folders on older commits are told once those folders take the commit" in flat_out
+        assert subprocess.run(["git", "status", "--porcelain"], cwd=world.project, capture_output=True,
+                              text=True).stdout.count("?? .claude") == 1   # written, not committed for the person
+        assert subprocess.run(["git", "log", "--oneline"], cwd=world.project, capture_output=True,
+                              text=True).stdout.count("\n") == 1
+        words = closing(out)
+        for part in (f"{origin}/", f"process id {pids['up']}", f"process id {pids['page']}", str(world.copy_dir),
+                     "1 of 2 working folders", "not covered yet", str(world.second), "in tell mode", "--stop", "gatekeeper.hooks claim", "PART_ID",
+                     "recorded only after it has taken a task", "run the same command again"):
+            assert part in words, part
+        assert str(world.copy_dir) in words.split("claim", 1)[1]
+    
+        # -- ready: the first version of an idea, drafted and signed through the page server's routes --
+        status, draft = world.post("/api/drafts", {"idea_title": "Shift Match", "sentence": "Volunteers sign up in an app",
+                                                    "reason": "", "add": ["Calendar view", "Google sign-in"]})
+        assert status == 201, draft
+        status, shown = world.post(f"/api/drafts/{draft['id']}/challenge", {})
+        assert status == 200, shown
+        status, signed = world.post(f"/api/drafts/{draft['id']}/sign", {
+            "statement": shown["statement"],
+            "assertion": passkey.assertion(shown["statement"].encode("utf-8"), origin)})
+        assert status == 200 and signed["outcome"] == "accepted", signed
+        changes = start.wait_until(lambda: world.get("/api/changes")[1]["changes"], 60)
+>       assert [c["signer"] for c in changes] == [PERSON] and changes[0]["id"] == draft["id"]
+E       AssertionError: assert ([None] == ['maya']
+E         
+E         At index 0 diff: None != 'maya'
+E         Use -v to get more diff)
+
+tests/test_start.py:700: AssertionError
+=============================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================== warnings summary ===============================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================
+tests/test_join.py: 33 warnings
+tests/test_join_github.py: 31 warnings
+tests/test_start.py: 52 warnings
+tests/test_start_codex.py: 4 warnings
+  /usr/local/lib/python3.12/pty.py:95: DeprecationWarning: This process (pid=89) is multi-threaded, use of forkpty() may lead to deadlocks in the child.
+    pid, fd = os.forkpty()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================== short test summary info ============================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================
+SKIPPED [1] tests/test_decided_read.py:90: the listeners build's module is here: the no-code answer cannot be shown
+SKIPPED [1] tests/test_event_statements.py:393: the old commit b7cd6ca is not in this checkout
+SKIPPED [1] tests/test_event_statements.py:1100: the old commit b7cd6ca is not in this checkout
+SKIPPED [1] tests/test_install_sh.py:41: shellcheck is not installed
+SKIPPED [1] tests/test_install_sh.py:125: install.sh's app steps use macOS tools
+SKIPPED [1] tests/test_install_sh.py:142: install.sh's app steps use macOS tools
+SKIPPED [1] tests/test_install_sh.py:162: install.sh's app steps use macOS tools
+SKIPPED [1] tests/test_install_sh.py:323: install.sh's app steps use macOS tools
+SKIPPED [1] tests/test_web_event.py:214: the session has no moment before the event is signed
+2 failed, 1654 passed, 9 skipped, 120 warnings in 1341.50s (0:22:21)
+
+===== part 3 group 1 files: tests/test_add_person.py tests/test_already_built.py tests/test_already_built_hooks.py tests/test_bloom_js.py tests/test_codex_hooks.py tests/test_crew_routes.py tests/test_crew_run.py tests/test_cypher.py tests/test_desktop.py tests/test_desktop_sign_e2e.py tests/test_display_name.py tests/test_ending_listing.py tests/test_event_state.py tests/test_fonts.py tests/test_github_admit.py tests/test_github_slips.py tests/test_hooks.py tests/test_labels.py tests/test_listing_row.py tests/test_look_sky.py tests/test_overturn_statements.py tests/test_overturned_said_back.py tests/test_pagedata.py tests/test_plain_words.py tests/test_question_hooks.py tests/test_question_seam.py tests/test_question_statements.py tests/test_questions_switch_off.py tests/test_raised_seam.py tests/test_real_session_parts.py tests/test_real_session_score.py tests/test_refusal_graph.py tests/test_research_fix2core.py tests/test_research_fix2core_routes.py tests/test_research_hooks.py tests/test_research_notes.py tests/test_research_reads.py tests/test_research_start.py tests/test_rights_statements.py tests/test_saved_sessions.py tests/test_scorecard_reads.py tests/test_screen_change.py tests/test_screen_change_research.py tests/test_screen_crew.py tests/test_screen_event.py tests/test_screen_event_notcounting.py tests/test_screen_helpers.py tests/test_screen_judgment_cards.py tests/test_screen_questions_graph.py tests/test_screen_questions_plan.py tests/test_screen_show_proof.py tests/test_screen_suggested.py tests/test_sessions.py tests/test_shared_bridge.py tests/test_store.py tests/test_team_records.py tests/test_tls.py tests/test_try.py tests/test_wake_joint.py
+--- ./setup output
+setup: platform Linux x86_64, relate file relate-linux-amd64
+setup: .venv is already there with the pinned packages; skipped
+setup: .tools/relate is already there and matches SHA256SUMS; skipped
+setup done in 1 s. Run ./try
+--- pytest output
+..............................................................................................................................................................................................s.........................................................................................................................................................................................................................................................s................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................ss.............................................................................................................................                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 [100%]
+=============================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================== warnings summary ===============================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================
+tests/test_desktop_sign_e2e.py: 2 warnings
+tests/test_github_admit.py: 19 warnings
+  /usr/local/lib/python3.12/pty.py:95: DeprecationWarning: This process (pid=24978) is multi-threaded, use of forkpty() may lead to deadlocks in the child.
+    pid, fd = os.forkpty()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================== short test summary info ============================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================
+SKIPPED [1] tests/test_codex_hooks.py:485: no git history to take the earlier hooks.py from
+SKIPPED [1] tests/test_look_sky.py:68: no headless Chromium (or no Python with Playwright and Pillow) here, so the contrast check does not run
+SKIPPED [1] tests/test_shared_bridge.py:201: ssh -o BatchMode=yes -o ConnectTimeout=3 localhost true does not succeed here
+SKIPPED [1] tests/test_shared_bridge.py:217: rsync is not on the PATH here (the Modal image has none)
+1396 passed, 4 skipped, 21 warnings in 1173.47s (0:19:33)
+
