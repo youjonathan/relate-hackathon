@@ -851,7 +851,7 @@
   // otherwise, and nothing here moves a mark, a label or a line the layout placed: each question, its options and their
   // notes are boxes placed afterwards in the free room around what is already there.
   var Q_PADS = [5, 2, 0], Q_MAX = 6, Q_OPTIONS = 8, Q_NOTES = 3;
-  var Q_LINE_COST = 1500;
+  var Q_LINE_COST = 1500, Q_PULL = 2;   // a picked option's cost for each px between it and the part it became
   var Q_CUT = { q: 30, o: 24, n: 26 };
 
   function qcut(t, n) { t = String(t == null ? '' : t); return t.length > n ? t.slice(0, n - 1) + '…' : t; }
@@ -918,15 +918,15 @@
 
   // the best free place for a box of w by h, near `centre`, preferring a direction; the cost of a candidate is its distance, a
   // large number for each thing it would overlap, and a small one for each line of the graph it would lie on
-  function qplace(ob, size, w, h, centre, dists, pref, wide, extra, soft) {
+  function qplace(ob, size, w, h, centre, dists, pref, wide, extra, soft, pull) {
     var best = null;
     for (var pi = 0; pi < Q_PADS.length && (!best || best.bad || best.line); pi++) {   // a thinner margin is tried while something overlaps or a line runs over a label
-      var next = qplaceWith(ob, size, w, h, centre, dists, pref, wide, extra, Q_PADS[pi], soft);
+      var next = qplaceWith(ob, size, w, h, centre, dists, pref, wide, extra, Q_PADS[pi], soft, pull);
       if (next && (!best || next.bad < best.bad || (next.bad === best.bad && next.line < best.line))) best = next;
     }
     return best;
   }
-  function qplaceWith(ob, size, w, h, centre, dists, pref, wide, extra, pad, soft) {   // the room is looked for with a wide margin first, then a thin one
+  function qplaceWith(ob, size, w, h, centre, dists, pref, wide, extra, pad, soft, pull) {   // the room is looked for with a wide margin first, then a thin one
     var best = null;
     for (var di = 0; di < dists.length; di++) {
       for (var a = 0; a < 360; a += 5) {
@@ -934,6 +934,7 @@
         var box = { x: cx - w / 2, y: cy - h / 2, w: w, h: h };
         if (outside(box, size)) continue;
         var cost = dists[di], bad = 0;
+        if (pull) cost += Math.hypot(cx - pull.x, cy - pull.y) * Q_PULL;   // a picked option stays near the part it became: a short line leaves the room round it free for the pills placed after
         if (pref != null) cost += Math.abs(norm(a - pref)) * (wide || 0.35);
         for (var i = 0; i < ob.boxes.length; i++) if (qhit(box, ob.boxes[i], pad)) bad++;
         for (var j = 0; j < ob.pts.length; j++) if (inRect(ob.pts[j], box, 2)) cost += 5;
@@ -982,7 +983,7 @@
         var picked = q.pick && q.pick.option === o.id && q.pick.became && nodePoint(q.pick.became.id);   // its line to the part it became is kept clear of labels too
         var op = qplace(ob, size, os.w, os.h, qc, od, pref, 0.1, null, function (box, c) {
           return lineOverLabels(ob, qc, c, [qbox]) + (picked ? lineOverLabels(ob, c, picked) : 0);
-        });
+        }, picked);
         if (!op) return;
         take(op.box, op.bad);
         var ob2 = op.box, oc = boxCentre(ob2);
