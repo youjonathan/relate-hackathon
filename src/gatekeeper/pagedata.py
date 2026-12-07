@@ -73,6 +73,11 @@ READ_QUERIES = {"changes": CHANGES, "agents": AGENTS, "work_times": WORK_TIMES,
 # what the page never draws: a helper's own words are shown to people only, as items of the copy
 NOT_DRAWN_KINDS = ("SaidBack",)
 NOT_DRAWN_LINKS = ("SAID",)
+# the Graph screen draws questions from `GET /api/questions` (its overlay, switch on only), so `graph()` leaves them out:
+# every link that touches one of these kinds goes with it (a link is read only between two drawn kinds)
+QUESTION_KINDS = ("Question", "Option", "Pick", "Raised")
+QUESTION_LINKS = ("ASKS", "ASKED_UNDER", "OPTION_OF", "OFFERS_OPTION", "PICKS", "PICK_OF", "PICKED", "BECAME", "RESTED_ON",
+                  "RAISES", "RAISED_ON", "ASKED_FROM")
 
 
 def clean_said(line) -> str | None:
@@ -489,7 +494,21 @@ class PageData:
         same_kind = []
         if alreadybuilt.switched_on():
             same_kind = self._read(lambda: builtstate.same_kind(self.conn))
-        return queuestate.build(self.research(person), answers_of, queuestate.read_state(self.root, person), person, same_kind)
+        return queuestate.build(self.research(person), answers_of, queuestate.read_state(self.root, person), person,
+                                questions=self._questions_for_queue(), same_kind=same_kind)
+
+    def _questions_for_queue(self) -> dict | None:
+        """The questions read the queue's question items are made from; None with the `questions` switch off."""
+        from . import questionstate, switches
+        if not switches.on("questions") or "Question" not in self.kinds.fields:
+            return None
+        def read():
+            reader = demostate.Reader(self.conn)
+            if "Raised" not in self.kinds.fields:   # a copy whose kinds have no Raised holds none
+                return {**questionstate.read(reader, with_raised=False), "raised": []}
+            rows, from_raise = questionstate.raised_read(reader)   # the queue's cards name no laptop
+            return {**questionstate.read(reader, raised_from=from_raise), "raised": rows}
+        return self._read(read)
 
     def close(self) -> None:
         self._closed = True
@@ -579,7 +598,27 @@ class PageData:
                         "idea_forked": r["idea_id"] is not None and forked.get(r["idea_id"], 0) > 1,
                         **extras[r["id"]]})
         out.sort(key=lambda v: (v["at"] or "", v["id"]), reverse=True)
+        # the change log's order is the true order: two changes in one second sort by it; a version the
+        # log holds no change record of goes below every version it does, in (at, id) order, newest first
+        place = self._log_places(self._log_entries()[0])
+        out.sort(key=lambda v: place.get(v["id"], -1), reverse=True)  # stable: the (at, id) order stays among the unplaced
         return out
+
+    @staticmethod
+    def _log_places(entries: list[dict]) -> dict[str, int]:
+        """Each version a taken change record of the log signs, with the record's place in the log."""
+        place: dict[str, int] = {}
+        for i, e in enumerate(entries):
+            if e.get("kind") not in ("own", "received"):
+                continue
+            act = e["record"].get("action")
+            if not isinstance(act, dict) or act.get("action") != "change_of_mind":
+                continue
+            try:
+                place.setdefault(changes_mod.parse_statement(act["statement"]).version, i)
+            except changes_mod.ChangeError:
+                continue
+        return place
 
     def _product_fields(self, rows: list[dict]) -> dict[str, dict]:
         """For each version row: `product` (text or None), `part_notes` (part id, part name,
@@ -695,7 +734,7 @@ class PageData:
         say the same words. A helper that has heard is not told again for that version, so its line is None
         (a screen shows only when it heard) unless the change log shows the line is what it heard
         (`_same_as_heard`)."""
-        from . import hooks
+        from . import hooks, questionhooks
         vid = res["version"]["id"]
         below = sorting.dropped_under(self.conn, vid)
         hear = {r["agent"]: r for r in sorting.heard(self.conn, vid)}
@@ -707,7 +746,8 @@ class PageData:
             entry = hooks.fill_entry(hooks.version_entry(res["version"], bool(h and h["heard"])), res, below, a["id"])
             me = raw.get(a["id"])
             out[a["id"]] = None if entry["heard"] and not _same_as_heard(
-                facts, a["id"], vid, entry["answer"], me["why"] if me else []) else hooks.opening_text(entry)
+                facts, a["id"], vid, entry["answer"], me["why"] if me else []) else (
+                questionhooks.first_sentence(self.conn, a["id"], [vid]) or hooks.opening_text(entry))
         return out
 
     def _replaced(self, version_id: str) -> dict:
@@ -833,9 +873,12 @@ class PageData:
     def graph(self, version_id: str | None = None) -> dict:
         return self._or_last_good(("graph", version_id), lambda: self._read(lambda: self._graph(version_id)))
 
+    def _option_answer(self, agent: dict) -> str | None:
+        return _option_answer_of(self.conn, agent)
+
     def _graph(self, version_id: str | None) -> dict:
-        kinds = sorted(k for k in self.kinds.fields if k not in NOT_DRAWN_KINDS)
-        links = sorted(k for k in self.kinds.links if k not in NOT_DRAWN_LINKS)
+        kinds = sorted(k for k in self.kinds.fields if k not in NOT_DRAWN_KINDS + QUESTION_KINDS)
+        links = sorted(k for k in self.kinds.links if k not in NOT_DRAWN_LINKS + QUESTION_LINKS)
         item_rows = self._rows(GRAPH_ITEMS, {"kinds": kinds})
         link_rows = self._rows(GRAPH_LINKS, {"links": links, "kinds": kinds})
         from . import research as research_mod
@@ -863,12 +906,29 @@ class PageData:
             raise NotFound(f"no change with the id {version_id!r}") from None
         out["parts"] = self._parts(version_id)
         for a in res["agents"]:
-            out["paths"].append({"helper": a["id"], "name": a["name"], "answer": a["answer"],
+            out["paths"].append({"helper": a["id"], "name": a["name"], "answer": self._option_answer(a),
                                  "lit": bool(a["heard"]), "heard_at": a["heard_at"], "path": a["path"]})
         lit = sum(1 for p in out["paths"] if p["lit"])
         out["coverage"] += (f"; {len(out['paths'])} of {len(out['paths'])} helpers with a path, "
                             f"{lit} lit and {len(out['paths']) - lit} dark")
         return out
+
+
+def _option_answer_of(conn, agent: dict) -> str | None:
+    """The answer of a helper that has heard and whose tasks serve options, which the sorting (it reads
+    parts only) leaves out: `stop` when a task's option was set aside, else `carry on`; when the sorting
+    has an answer too (a task on a part), the more serious of the two (`sorting.SERIOUS`). With the
+    `questions` switch off, or for any other helper, the sorting's own answer (`questionhooks`)."""
+    from . import questionhooks
+    if not agent["heard"] or not questionhooks.on():
+        return agent["answer"]
+    options = questionhooks.facts(conn, agent["id"], []).get("options", [])
+    if not options:
+        return agent["answer"]
+    mine = "stop" if any(o["state"] == "set aside" for o in options) else "carry on"
+    if agent["answer"] is None or sorting.SERIOUS[mine] > sorting.SERIOUS[agent["answer"]]:
+        return mine
+    return agent["answer"]
 
 
 def _parts_of(conn, version_id: str, replaces: list[str]) -> dict[str, str]:

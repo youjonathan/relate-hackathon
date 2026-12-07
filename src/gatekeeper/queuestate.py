@@ -36,10 +36,12 @@ WHY_MIXED = "Judgment: the AI listed the facts; whether it is {name} is the team
 WHY_SUGGESTION = "A change of plan is the team's"
 WHY_CUT = "A change of plan is the team's, and a cut is a call about making it smaller"
 WHY_MARKS = "What answers what is the team's say: the crew's judge only drafted these marks"
+WHY_RAISED = "Whether the team asks is the team's call: a helper only marks the clash"
 WHY_SAME_THING = "Whether two helpers' work is the same thing is the team's call"
 NAME_MAX = 40             # characters of a library's or file's name in a card's title
 SIDE_NAMES = 2            # the most names shown for one side of a "same thing" card
 WHY_LOCAL = "It names people: shared only if you say so"
+WHY_QUESTION = "Which option the team takes is the team’s call"
 
 
 def _now() -> str:
@@ -193,6 +195,48 @@ def _local_items(research: dict) -> list[dict]:
     return out
 
 
+def _question_items(questions: dict | None) -> list[dict]:
+    """One item for each open question, only with the `questions` switch on (`questions` is `questionstate.read`'s
+    answer, or None). Its id names the newest evidence note on any option, so new evidence asks again."""
+    from . import switches
+    if not questions or not switches.on("questions"):
+        return []
+    out = []
+    for q in questions.get("questions") or []:
+        if q.get("pick") is not None:
+            continue
+        options = q.get("options") or []
+        notes = {n["note"]: n for o in options for n in o.get("evidence") or []}
+        newest = max(((n.get("at") or "", n["note"]) for n in notes.values()), default=("", ""))
+        n_opt, n_note = len(options), len(notes)
+        counts = (f"{n_opt} option" if n_opt == 1 else f"{n_opt} options") + (
+            ", no notes yet" if not n_note else f", {n_note} note" if n_note == 1 else f", {n_note} notes")
+        under = (q.get("under") or {}).get("id")
+        out.append(_item(f"question:{q['id']}:{newest[1]}", "question", f"‘{q.get('title')}’ waits for a pick: {counts}",
+                         WHY_QUESTION, max(q.get("at") or "", newest[0]), f"#/question/{quote(q['id'], safe='')}",
+                         [under] if under else []))
+    return out
+
+
+def _raised_items(questions: dict | None) -> list[dict]:
+    """One item for each raised clash nobody has asked a question from (`questions` is `questionstate.read`'s answer,
+    its `raised` list), only with the `queue` and the `questions` switches both on. Its id names the raise."""
+    from . import switches
+    if not questions or not (switches.on("questions") and switches.on("queue")):
+        return []
+    out = []
+    for r in questions.get("raised") or []:
+        if r.get("question") is not None or not r.get("id"):
+            continue
+        part = (r.get("part") or {}).get("id")
+        line = " ".join(str(r.get("line") or "").split())
+        who = _name((r.get("agent") or {}).get("name")) or "A helper"
+        out.append(_item(f"raised:{r['id']}", "raised", f"{who} says a change clashes with its work: ‘{line}’",
+                         WHY_RAISED, r.get("at") or "", f"#/question/new?raised={quote(r['id'], safe='')}",
+                         [part] if part else []))
+    return out
+
+
 def _name(text) -> str:
     """A name a helper wrote, on one line without control characters, cut to NAME_MAX characters."""
     one = " ".join(re.sub(r"[\x00-\x1f\x7f-\x9f]+", " ", str(text or "")).split())
@@ -237,12 +281,14 @@ def _same_thing_items(entries) -> list[dict]:
     return out
 
 
-def build(research: dict, answers_of, state: dict, person: str | None = None, same_kind=None) -> dict:
+def build(research: dict, answers_of, state: dict, person: str | None = None, *, questions: dict | None = None,
+          same_kind=None) -> dict:
     """`GET /api/queue`: see docs/page-data.md. `research` is `PageData.research`'s answer, `answers_of` the event
-    screen's answer for an idea (or None), `state` the person's kept answers (`read_state`), `same_kind` the pairs
-    `builtstate.same_kind` reads (none unless the `built` switch is on)."""
+    screen's answer for an idea (or None), `state` the person's kept answers (`read_state`), `questions` the answer of
+    `questionstate.read` (None with the `questions` switch off), `same_kind` the pairs `builtstate.same_kind` reads
+    (none unless the `built` switch is on)."""
     every = [*_judgment_items(research), *_suggestion_items(research), *_mark_items(research, answers_of), *_local_items(research),
-             *_same_thing_items(same_kind)]
+             *_question_items(questions), *_raised_items(questions), *_same_thing_items(same_kind)]
     items = sorted((i for i in every if i["id"] not in state["settled"]), key=lambda i: (i["at"] or "", i["id"]))
     current = {i["id"] for i in items}
     # new since the last look: made after it, or (a "same thing" card) never asked of this person before

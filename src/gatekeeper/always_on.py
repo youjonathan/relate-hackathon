@@ -89,7 +89,7 @@ class AlwaysOn:
                      "check_statement": self._op_check_statement,
                      "sync": self._op_sync, "ping": self._op_ping, "unheard": self._op_unheard,
                      "start": self._op_start, "choice": self._op_choice,
-                     "heard": self._op_heard, "built": self._op_built}
+                     "heard": self._op_heard, "option": self._op_option, "built": self._op_built}
 
     # -- state file --
 
@@ -419,12 +419,18 @@ class AlwaysOn:
         slip = self.gk._book.current(self.helper)
         say_back = hooks.may_say_back(self.gk.copy.kinds, slip)
         notes = research.may_note(self.gk.copy.kinds, slip)
+        from . import questionhooks
+        try:
+            may_raise = questionhooks.may_raise(self.gk.copy.kinds, slip)
+        except Exception:   # a failing raise check tells no helper about raising (as an older `up`); the other answers stand
+            may_raise = False
 
         def read(conn, last):
             if since is not None and since == last:
                 return {"ok": True, "last_change": last, "unchanged": True}
             view = hooks.view_on(conn, agent, person, bool(request.get("all", False)), with_live)
-            return {"ok": True, "last_change": last, "view": view, "say_back": say_back, "notes": notes}
+            return {"ok": True, "last_change": last, "view": view, "say_back": say_back, "notes": notes,
+                    **({"raise": True} if may_raise else {})}
         return self._read(read)
 
     def _op_unheard(self, request) -> dict:
@@ -454,6 +460,16 @@ class AlwaysOn:
         hid = hooks.heard_item_id(self.copy.name, agent, version)
         return self._read(lambda conn, last: {"ok": True, "heard": bool(sorting.run(
             conn, hooks.HEARD_QUERY, {"a": agent, "h": hid, "v": version}))})
+
+    def _op_option(self, request) -> dict:
+        """Whether an Option has this id, its question and its state (`open`, `picked` or `set aside`,
+        with the part a picked option became and who picked). `claim --option` asks before it
+        records a task. Never writes."""
+        option = request.get("id")
+        if not isinstance(option, str) or not option:
+            return _error('this needs an "id" (text)')
+        from . import questionhooks
+        return self._read(lambda conn, last: {"ok": True, **questionhooks.option_info(conn, option)})
 
     def _op_sync(self, request) -> dict:
         return {"ok": True, "sync": self.sync_round()}

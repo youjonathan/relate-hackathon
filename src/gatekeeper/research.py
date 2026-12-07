@@ -19,7 +19,7 @@ import sys
 from datetime import date, datetime, timezone
 from pathlib import Path
 
-from . import actions, client, eventtext, hooks, saidback
+from . import actions, client, eventtext, hooks, saidback, switches
 from .schema import ITEM_ID
 
 
@@ -38,7 +38,7 @@ SUPPORTS_MAX = 20  # the most links to what a note is about, of all three stance
 # the three stances of a note's link to what it is about, and what it may be about, in the order
 # the slip lines and the printed lines follow
 STANCES = ("SUPPORTS", "CONTRADICTS", "CONCERNS")
-TARGETS = ("ScoringLine", "Choice", "Version", "Idea")
+TARGETS = ("ScoringLine", "Choice", "Version", "Idea", "Option")
 NOTE_FIELDS = ("title", "summary", "address", "sha256", "read", "at")
 
 # the slip lines the laptop's helper needs for the research crew's runs and reports (docs/crew.md)
@@ -289,12 +289,15 @@ class _Context:
 
 
 def _check_targets(links, found: dict) -> None:
+    options = switches.on("questions")  # an option is a target only while the `questions` switch is on
+    targets = TARGETS if options else TARGETS[:-1]
+    kinds = "change, an idea or an option" if options else "change or an idea"
     for stance, item in links:
-        if item not in found:
+        if item not in found or (found[item][0] == "Option" and not options):
             raise ResearchError(f"no item has the id {item}, so nothing was recorded")
-        if found[item][0] not in TARGETS:
+        if found[item][0] not in targets:
             raise ResearchError(f"{item} is a {found[item][0]}, not a scoring line, a part, a signed "
-                                "change or an idea, so nothing was recorded")
+                                f"{kinds}, so nothing was recorded")
 
 
 def _shown(links, found: dict) -> list[str]:
