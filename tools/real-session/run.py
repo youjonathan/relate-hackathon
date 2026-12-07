@@ -5,7 +5,7 @@ scored with score.py.
 
   run.py RUN_DIR --mode record|tell --signer stand-in|person --other local:/abs/folder|ssh:user@host:/abs/base
          [--ssh-option Key=Value ...] [--model MODEL] [--claude CMD] [--claude-token keychain|none] [--smoke] [--rehearsal]
-         [--port N] [--time-scale F] [--save-session FOLDER] [--dry]
+         [--port N] [--time-scale F] [--save-session FOLDER] [--switches NAME[,NAME...]] [--dry]
 
 Run it with the repo's `.venv` python (`--dry` and the refusals need only a plain python3). It starts no browser and
 no page server with `--signer stand-in`; with `--signer person` it starts `start` and `join invite` itself, attached to
@@ -38,7 +38,7 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 sys.path[:0] = [str(HERE)]
 
-from machines import LocalMachine, Machine, MachineError, SshMachine, mac_zone, parse_other  # noqa: E402
+from machines import SWITCHES_ENV, LocalMachine, Machine, MachineError, SshMachine, mac_zone, merged_env, parse_other  # noqa: E402
 
 from claude_token import read_token  # noqa: E402
 from helper import AUTH_NAMES, KEEP, dropped_names  # noqa: E402
@@ -156,6 +156,49 @@ def under(path: Path, folder: Path) -> bool:
     return p == f or p.startswith(f.rstrip("/") + "/")
 
 
+SWITCH_NAME = re.compile(r"[a-z][a-z0-9_]*")
+SWITCHES_FILE = REPO / "src" / "gatekeeper" / "app" / "switches.json"
+
+
+def known_switches():
+    """The repo's own switches file as {name: on}, or None when it cannot be read or is not an object."""
+    try:
+        data = json.loads(SWITCHES_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def parse_switches(text):
+    """`--switches a,b` -> ["a", "b"] (repeats dropped, order kept); ValueError with a plain line for a bad or unknown name."""
+    if not text:
+        return []
+    names = []
+    for name in text.split(","):
+        if not SWITCH_NAME.fullmatch(name):
+            raise ValueError(f"--switches takes names of lowercase letters, digits and underscores, starting with a letter, "
+                             f"separated by commas; {name!r} is not one.")
+        if name not in names:
+            names.append(name)
+    known = known_switches()
+    if known is None:
+        raise ValueError(f"--switches cannot be checked: {SWITCHES_FILE} cannot be read or is not an object; nothing was made.")
+    unknown = [n for n in names if n not in known]
+    if unknown:
+        raise ValueError(f"--switches names {', '.join(unknown)}, which {'is' if len(unknown) == 1 else 'are'} not in {SWITCHES_FILE}; "
+                         f"the known names are: {', '.join(known) or 'none'}. Nothing was made.")
+    return names
+
+
+def switches_line(names):
+    """The one plain line of the plan and the preflight about the feature switches."""
+    if names:
+        return f"Switches turned on for this run, on both machines: {', '.join(names)}"
+    known = known_switches()
+    on = [k for k, v in known.items() if v is True] if known is not None else []
+    return f"Switches: none turned on by the run (on in the file itself: {', '.join(on) or 'none'})"
+
+
 def check_args(args):
     """The one plain line for a refused argument, or None. Makes nothing."""
     live = [Path(os.path.expanduser(f)) for f in LIVE_FOLDERS]
@@ -189,6 +232,10 @@ def check_args(args):
         return "--port must be a whole number from 1 to 65535."
     if not args.time_scale > 0:
         return "--time-scale must be a number above 0."
+    try:
+        parse_switches(args.switches)
+    except ValueError as e:
+        return str(e)
     run_dir = Path(args.run_dir)
     if under(run_dir, REPO):
         return f"RUN_DIR {run_dir} is inside the repo; raw transcripts and throwaway keys go there, and none of that belongs in the repo. Give a folder outside it."
@@ -223,28 +270,29 @@ def card_lines(which: str):
     return out
 
 
-# what the person is asked, in order, over one person-signed run: (where, what, Touch IDs, passphrase typings, yes answers)
-ASKS = [("start, in this Terminal", "the owner key's passphrase, typed twice (it makes the key)", 0, 2, 0),
-        ("start, in this Terminal", "if it names a running AI helper in the project: 'Carry on anyway?' (answer yes only if you have stopped them; none is expected)", 0, 0, 0),
-        ("the page, then this Terminal", "make your passkey on the page (Touch ID); start shows a fingerprint: 'Does the page show the same fingerprint? (yes/no)' yes", 1, 0, 1),
-        ("start, in this Terminal", "the owner key's passphrase once more, to sign the two slips", 0, 1, 0),
-        ("join invite, in this Terminal", "'The machine ... should show the key id ... Does it? (yes/no)': compare with the key id the runner prints, yes", 0, 0, 1),
-        ("join invite, in this Terminal", "the owner key's passphrase, to sign the other machine's helper slip", 0, 1, 0),
-        ("the page, New change", "sign version 1 (Touch ID)", 1, 0, 0),
-        ("the page, New change", "sign change 1 (Touch ID)", 1, 0, 0),
-        ("the page, New change", "sign change 2 (Touch ID)", 1, 0, 0)]
+# what the person is asked, in order, over one person-signed run: (where, what, Touch IDs, passphrase typings, yes answers, no answers)
+ASKS = [("start, in this Terminal", "the owner key's passphrase, typed twice (it makes the key)", 0, 2, 0, 0),
+        ("start, in this Terminal", "if it names a running AI helper in the project: 'Carry on anyway?' (answer yes only if you have stopped them; none is expected)", 0, 0, 0, 0),
+        ("the page, then this Terminal", "make your passkey on the page (Touch ID); start shows a fingerprint: 'Does the page show the same fingerprint? (yes/no)' yes", 1, 0, 1, 0),
+        ("start, in this Terminal", "the owner key's passphrase once more, to sign the two slips", 0, 1, 0, 0),
+        ("start, in this Terminal", "after the hooks: 'Add this sentence' (or 'these sentences') 'to .../CLAUDE.md? (yes/no)': no (the helpers keep the same CLAUDE.md as run 1)", 0, 0, 0, 1),
+        ("join invite, in this Terminal", "'The machine ... should show the key id ... Does it? (yes/no)': compare with the key id the runner prints, yes", 0, 0, 1, 0),
+        ("join invite, in this Terminal", "the owner key's passphrase, to sign the other machine's helper slip", 0, 1, 0, 0),
+        ("the page, New change", "sign version 1 (Touch ID)", 1, 0, 0, 0),
+        ("the page, New change", "sign change 1 (Touch ID)", 1, 0, 0, 0),
+        ("the page, New change", "sign change 2 (Touch ID)", 1, 0, 0, 0)]
 
 
 def ask_counts():
-    return tuple(sum(a[i] for a in ASKS) for i in (2, 3, 4))
+    return tuple(sum(a[i] for a in ASKS) for i in (2, 3, 4, 5))
 
 
 def print_questions():
     say("Every question you will be asked, in order:")
     for i, (where, what, *_rest) in enumerate(ASKS, 1):
         say(f"  {i}. [{where}] {what}")
-    touch, passphrase, yes = ask_counts()
-    say(f"  In all: {touch} Touch IDs, {passphrase} passphrase typings, {yes} yes answers; nothing else is asked, and the words on the cards are typed in New change.")
+    touch, passphrase, yes, no = ask_counts()
+    say(f"  In all: {touch} Touch IDs, {passphrase} passphrase typings, {yes} yes answers, {no} no answer{'' if no == 1 else 's'}; nothing else is asked, and the words on the cards are typed in New change.")
 
 
 def print_card(which: str, title: str, note: str = "Type or paste these words exactly, in New change, in this order. The runner checks the signed change afterwards."):
@@ -374,6 +422,9 @@ class Runner:
         else:
             self.other = SshMachine("other", target, base, self.run_dir.name, ssh_options=args.ssh_option, tz=self.tz)   # BASE/repo is kept; BASE/runs/NAME is this run's
         self.machines = {"mac": self.mac, "other": self.other}
+        self.switches = parse_switches(args.switches)
+        for m in self.machines.values():
+            m.switches = tuple(self.switches)
         self.fake_homes = {"mac": self.run_dir / "mac" / "fakehome",
                            "other": (Path(base) / "fakehome") if kind == "local" else None}
 
@@ -424,7 +475,7 @@ class Runner:
     def auth_status(self, m, env):
         cmd = shlex.split(self.claude_cmds[m.name])
         try:
-            out = m.run([*cmd, "auth", "status"], env=env, check=False, timeout=120)
+            out = m.run([*cmd, "auth", "status"], env={**m.switch_env(), **env}, check=False, timeout=120)
         except MachineError as e:
             raise RunnerError(f"{m.name}: `claude auth status` could not be run ({e})") from None
         try:
@@ -447,6 +498,7 @@ class Runner:
         ways in out; it must say `authMethod` oauth_token and `apiProvider` firstParty). That shows which way in `claude` took, not
         that the token is good (`auth status` says logged in for a made-up token); `--smoke` is the proof. One line naming the
         machine and what is missing."""
+        say(switches_line(self.switches))
         self.prepare_auth()
         if isinstance(self.other, SshMachine) and self.args.claude_other is None and self.args.claude == "claude":
             found = self.other.run(["bash", "-lc", "command -v claude"], check=False, timeout=60)
@@ -531,7 +583,7 @@ class Runner:
             folder = None
             try:
                 folder = m.run(["mktemp", "-d"], timeout=60).stdout.strip()
-                out = m.run(argv, cwd=folder, env=self.auth_env(m), check=False, timeout=180)
+                out = m.run(argv, cwd=folder, env={**m.switch_env(), **self.auth_env(m)}, check=False, timeout=180)
                 reply, code = out.stdout, out.returncode
                 problem = (out.stderr or "").strip()[-200:]
             except MachineError as e:
@@ -581,7 +633,11 @@ class Runner:
             m.run([*git, "worktree", "add", "-q", "-b", f"helper-{h}", str(m.worktree(h))], cwd=m.project)
 
     def import_gatekeeper(self):
-        os.environ.update(self.mac.py_env())
+        for k, v in self.mac.py_env().items():
+            if v is None:
+                os.environ.pop(k, None)   # a name the run does not set is removed, so nothing inherited turns a switch on
+            else:
+                os.environ[k] = v
         sys.path[:0] = [str(REPO / "src")]
         try:
             import gatekeeper.start  # noqa: F401
@@ -630,7 +686,8 @@ class Runner:
         """Start a program attached to this terminal: its stdin, stdout and stderr are this program's own, so the person
         types its passphrases and yes answers straight into it and the runner never reads or types them. RELATE_NO_BROWSER
         is not set, so the person's browser opens for the passkey."""
-        env = {k: v for k, v in os.environ.items() if k != "RELATE_NO_BROWSER"}
+        env = {k: v for k, v in os.environ.items() if k not in ("RELATE_NO_BROWSER", SWITCHES_ENV)}
+        env.update({k: v for k, v in self.mac.switch_env().items() if v is not None})
         proc = subprocess.Popen([str(a) for a in argv], cwd=str(cwd), env=env)
         self.children.append(proc)
         return proc
@@ -704,7 +761,7 @@ class Runner:
         wait = str(JOIN_WAIT)
         if self.args.signer == "stand-in":
             say(f"Mac: `join invite` for {self.other_copy} (run for the stand-in signer under a pseudo-terminal).")
-            env = {**os.environ, **self.mac.py_env(), "HOME": str(self.fake_homes["mac"])}
+            env = merged_env({**self.mac.py_env(), "HOME": str(self.fake_homes["mac"])})
             self.fake_homes["mac"].mkdir(parents=True, exist_ok=True)
             inv = PtyRun([join_script, "invite", "--home", home, "--key", self.key, "--name", self.other_copy,
                           "--wait-seconds", wait], self.mac.project, env)
@@ -1179,7 +1236,7 @@ class Runner:
                "clock_offset": {"readings": self.readings},
                "parts": {k: {"title": PARTS[k][0], "files": PARTS[k][2]} for k in PARTS},
                "versions": self.versions, "helpers": helpers, "late_helper": "H2", "arrivals": self.arrivals,
-               "heard": self.heard, "claude_args": claude_args, "repo_commit": self.commit_text, "notes": notes}
+               "heard": self.heard, "claude_args": claude_args, "repo_commit": self.commit_text, "switches": list(self.switches), "notes": notes}
         (rd / "run.json").write_text(json.dumps(run, indent=1) + "\n")
 
     # -- ending ----------------------------------------------------------------------------------------------------
@@ -1219,7 +1276,7 @@ class Runner:
             # passphrase, Ctrl-C) leaves the server on the port, and the retry would be refused
             if self.page_started or self.up_started or (self.mac.home / "start.json").exists():
                 stop = subprocess.run([str(self.start_script), "--stop", "--home", str(self.mac.home)], capture_output=True, text=True,
-                                      stdin=subprocess.DEVNULL, timeout=300)
+                                      stdin=subprocess.DEVNULL, timeout=300, env=merged_env(self.mac.py_env()))
                 if stop.returncode != 0:
                     self.note(f"`start --stop` ended with exit code {stop.returncode}: {(stop.stderr or stop.stdout).strip()[-200:]}")
         elif self.up_started:
@@ -1274,7 +1331,7 @@ class Runner:
         self.other.fetch(self.other.copy, saved, exclude=("keys", "graph", "state.json", "gatekeeper.sock", "*.lock",
                                                          "drafts", "logs", "refusals.jsonl"))
         out = subprocess.run([sys.executable, "-m", "gatekeeper.session", "save", str(self.mac.copy), str(saved), "--to", str(folder)],
-                             capture_output=True, text=True, env={**os.environ, **self.mac.py_env()})
+                             capture_output=True, text=True, env=merged_env(self.mac.py_env()))
         if out.returncode != 0:
             self.note(f"the session could not be saved: {(out.stderr or out.stdout).strip()[-300:]}")
             return
@@ -1400,6 +1457,7 @@ def dry(args):
         steps.append(f"Every wait of the timeline is multiplied by {args.time_scale}.")
     for i, s in enumerate(steps, 1):
         say(f"{i}. {s}")
+    say(switches_line(parse_switches(args.switches)))
     if args.signer == "person":
         say("")
         print_questions()
@@ -1430,6 +1488,9 @@ def build_parser():
     p.add_argument("--port", type=int, default=DEFAULT_PORT)
     p.add_argument("--time-scale", type=float, default=1.0)
     p.add_argument("--save-session", metavar="FOLDER")
+    p.add_argument("--switches", default="", metavar="NAME[,NAME...]",
+                   help="feature switches to turn on, on both machines, for every process of the run (names from "
+                   "src/gatekeeper/app/switches.json; default none: the run removes RELATE_SWITCHES_ON everywhere)")
     p.add_argument("--dry", action="store_true")
     return p
 

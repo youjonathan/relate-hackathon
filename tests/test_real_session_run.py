@@ -411,10 +411,12 @@ def test_cards_list_only_what_the_person_types():
 
 
 def test_the_questions_a_person_is_asked_are_counted_and_the_start_line_names_the_person(tmp_path):
-    assert runner.ask_counts() == (4, 4, 2)
+    assert runner.ask_counts() == (4, 4, 2, 1)
     out = run_py(*base_args(tmp_path, "person"), "--dry", "--person-name", "ada")
     assert out.returncode == 0 and "--person ada" in out.stdout
-    assert "In all: 4 Touch IDs, 4 passphrase typings, 2 yes answers" in out.stdout
+    assert "In all: 4 Touch IDs, 4 passphrase typings, 2 yes answers, 1 no answer;" in out.stdout
+    assert "'Add this sentence' (or 'these sentences') 'to .../CLAUDE.md? (yes/no)': no" in out.stdout
+    assert out.stdout.index("once more, to sign the two slips") < out.stdout.index("Add this sentence") < out.stdout.index("should show the key id")
     assert "--person runner" not in out.stdout and "local:" in out.stdout
     bad = run_py(*base_args(tmp_path, "person"), "--dry", "--person-name", "Ada Lovelace")
     assert bad.returncode == 1 and "--person-name" in bad.stderr and nothing_made(tmp_path)
@@ -482,7 +484,7 @@ def test_the_questions_are_listed_in_the_order_the_runner_asks_them():
     v1 = next(i for i, w in enumerate(where) if "sign version 1" in w)
     assert join_yes < join_pass < v1 < next(i for i, w in enumerate(where) if "sign change 1" in w) < next(
         i for i, w in enumerate(where) if "sign change 2" in w)
-    assert runner.ask_counts() == (4, 4, 2)
+    assert runner.ask_counts() == (4, 4, 2, 1)
 
 
 def test_the_change_cards_say_to_replace_the_product_box_and_to_open_new_change(tmp_path):
@@ -885,7 +887,7 @@ def test_the_console_log_gets_everything_said_and_the_cards_file_only_the_cards(
 
 
 def test_the_questions_still_count_the_same_and_say_this_terminal():
-    assert runner.ask_counts() == (4, 4, 2) and all("your Terminal" not in a[0] for a in runner.ASKS)
+    assert runner.ask_counts() == (4, 4, 2, 1) and all("your Terminal" not in a[0] for a in runner.ASKS)
 
 
 @pytest.mark.realtime
@@ -991,3 +993,92 @@ def test_removed_names_come_before_the_given_ones_in_an_ssh_command_line(tmp_pat
     assert line.index("-u ANTHROPIC_API_KEY") < line.index("TZ=America/Los_Angeles") < line.index("A=1")
     out = subprocess.run(["sh", "-c", line], capture_output=True, text=True, env={**os.environ, "ANTHROPIC_API_KEY": "x"})
     assert out.returncode == 0 and out.stdout.strip() == "[America/Los_Angeles][]", out.stderr
+
+
+# ---- feature switches (`--switches`) -----------------------------------------------------------------------------
+
+def test_an_unknown_or_badly_spelled_switch_is_refused_before_anything_is_made(tmp_path):
+    out = run_py(*base_args(tmp_path), "--switches", "research,nonesuch")
+    assert out.returncode == 1 and "nonesuch" in out.stderr and "the known names are: research, queue, decided, built" in out.stderr
+    assert nothing_made(tmp_path)
+    out = run_py(*base_args(tmp_path), "--switches", "Research")
+    assert out.returncode == 1 and "'Research' is not one" in out.stderr and nothing_made(tmp_path)
+
+
+def test_an_unreadable_switches_file_refuses_any_switches_but_not_a_run_without(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(runner, "SWITCHES_FILE", tmp_path / "missing.json")
+    assert runner.main([*map(str, base_args(tmp_path)), "--switches", "research", "--dry"]) == 1
+    assert "cannot be read or is not an object" in capsys.readouterr().err
+    (tmp_path / "list.json").write_text("[1]")
+    monkeypatch.setattr(runner, "SWITCHES_FILE", tmp_path / "list.json")
+    assert runner.main([*map(str, base_args(tmp_path)), "--switches", "research", "--dry"]) == 1
+    assert runner.main([*map(str, base_args(tmp_path)), "--dry"]) == 0
+
+
+def test_switch_names_drop_repeats_and_keep_order(monkeypatch, tmp_path):
+    f = tmp_path / "s.json"
+    f.write_text('{"wake": false, "talk": false, "research": true}')
+    monkeypatch.setattr(runner, "SWITCHES_FILE", f)
+    assert runner.parse_switches("talk,wake,talk") == ["talk", "wake"] and runner.parse_switches("") == []
+
+
+def test_the_plan_line_says_which_switches_are_on_and_which_are_on_in_the_file(tmp_path):
+    out = run_py(*base_args(tmp_path), "--dry", "--switches", "queue,built,queue")
+    assert "Switches turned on for this run, on both machines: queue, built\n" in out.stdout
+    out = run_py(*base_args(tmp_path), "--dry")
+    assert "Switches: none turned on by the run (on in the file itself: research)\n" in out.stdout
+    assert nothing_made(tmp_path)
+
+
+def test_both_machines_carry_the_switches_in_a_local_env_and_an_ssh_line(tmp_path, monkeypatch):
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "inherited")
+    args = runner.build_parser().parse_args([*map(str, base_args(tmp_path)), "--switches", "queue,built"])
+    r = runner.Runner(args)
+    assert r.mac.switches == r.other.switches == ("queue", "built")
+    assert machines.merged_env(r.other.py_env())["RELATE_SWITCHES_ON"] == "queue,built"
+    ssh = machines.SshMachine("other", "me@h", tmp_path / "root", "run-a")
+    ssh.switches = ("wake",)
+    assert "RELATE_SWITCHES_ON=wake" in machines.SshMachine.command(["x"], env=ssh.py_env())
+
+
+def test_with_none_an_inherited_switch_value_is_removed_on_both_machines(tmp_path, monkeypatch):
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "inherited")
+    r = runner.Runner(runner.build_parser().parse_args(list(map(str, base_args(tmp_path)))))
+    for m in (r.mac, r.other):
+        assert "RELATE_SWITCHES_ON" not in machines.merged_env(m.py_env())
+    ssh = machines.SshMachine("other", "me@h", tmp_path / "root", "run-a")
+    line = machines.SshMachine.command(["x"], env=ssh.py_env())
+    words = line.split()
+    assert "-u RELATE_SWITCHES_ON" in line and words.index("RELATE_SWITCHES_ON") < min(i for i, w in enumerate(words) if "=" in w)
+
+
+def test_a_started_local_program_gets_the_switches_or_loses_the_inherited_one(tmp_path, monkeypatch):
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "inherited")
+    for given, want in (("built", "built"), ("", "<none>")):
+        extra = ["--switches", given] if given else []
+        r = runner.Runner(runner.build_parser().parse_args([*map(str, base_args(tmp_path)), *extra]))
+        out = r.mac.run(["sh", "-c", 'echo "${RELATE_SWITCHES_ON-<none>}"'], env=r.mac.py_env())
+        assert out.stdout.strip() == want
+        out = r.other.run(["sh", "-c", 'echo "${RELATE_SWITCHES_ON-<none>}"'], env={**r.other.py_env(), **r.helper_env()})
+        assert out.stdout.strip() == want
+
+
+def test_person_mode_import_sets_or_pops_the_name_in_os_environ(tmp_path, monkeypatch):
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "inherited")
+    r = runner.Runner(runner.build_parser().parse_args([*map(str, base_args(tmp_path, "person"))]))
+    r.import_gatekeeper()
+    assert "RELATE_SWITCHES_ON" not in os.environ
+    r = runner.Runner(runner.build_parser().parse_args([*map(str, base_args(tmp_path, "person")), "--switches", "queue"]))
+    r.import_gatekeeper()
+    assert os.environ["RELATE_SWITCHES_ON"] == "queue"
+    seen = {}
+    monkeypatch.setattr(runner.subprocess, "Popen", lambda argv, cwd, env: seen.update(env=env) or type("P", (), {})())
+    r.attached(["x"], tmp_path)
+    assert seen["env"]["RELATE_SWITCHES_ON"] == "queue" and "RELATE_NO_BROWSER" not in seen["env"]
+
+
+def test_the_switches_are_written_into_run_json(tmp_path):
+    r = runner.Runner(runner.build_parser().parse_args([*map(str, base_args(tmp_path)), "--switches", "queue"]))
+    assert r.switches == ["queue"]
+    assert '"switches": list(self.switches)' in RUN.read_text()
