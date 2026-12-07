@@ -14,11 +14,10 @@
 .tc-b.tc-failed{color:var(--text2);border-style:dashed}
 .tc-nb{white-space:nowrap}
 .tc-to,.tc-by,.tc-note{font-size:12px;line-height:16px;color:var(--text3);overflow-wrap:anywhere}
-.tc-to{padding-left:2px}
-.tc-by{padding-right:2px}
-.tc-note{padding:0 2px}
-.tc-err{font-size:12px;line-height:16px;color:var(--text2);padding:0 2px;overflow-wrap:anywhere}
-.tc-rests{font-size:12px;line-height:16px;color:var(--text3);padding:0 2px}
+.tc-note{padding:0}   /* every line under a bubble starts (Team's left, the person's own right) at the bubble's own edge */
+.tc-err{font-size:12px;line-height:16px;color:var(--text2);padding:0;overflow-wrap:anywhere}
+.tc-rests{font-size:12px;line-height:16px;color:var(--text3);padding:0}
+.tc-me .tc-note,.tc-me .tc-err,.tc-other .tc-note,.tc-other .tc-err{text-align:right}
 .tc-rests summary{cursor:pointer;list-style:none;display:inline-flex;align-items:center;gap:4px}
 .tc-rests summary::-webkit-details-marker{display:none}
 .tc-rests summary::before{content:"";width:5px;height:5px;border-right:1.3px solid currentColor;border-bottom:1.3px solid currentColor;transform:rotate(-45deg);transition:transform .12s}
