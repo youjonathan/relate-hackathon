@@ -28,6 +28,7 @@ from test_research_notes import NOTE1, add_note, helper_slip_text
 def port_from_8860() -> int:
     for port in range(8860, 8900):
         with socket.socket() as sock:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)   # as the page server's HTTPServer binds, so a port a stopped server left in TIME_WAIT counts as free
             try:
                 sock.bind(("127.0.0.1", port))
             except OSError:

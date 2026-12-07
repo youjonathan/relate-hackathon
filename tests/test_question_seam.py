@@ -20,6 +20,7 @@ NOT_BUILT = (501, {"ok": False, "reason": "not built yet"})
 def port_from_8840() -> int:
     for port in range(8840, 8900):
         with socket.socket() as s:
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)   # as the page server's HTTPServer binds, so a port a stopped server left in TIME_WAIT counts as free
             try:
                 s.bind(("127.0.0.1", port))
             except OSError:

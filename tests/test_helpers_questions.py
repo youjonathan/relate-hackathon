@@ -25,6 +25,7 @@ V4 = "version-laptop-v4"
 def port_from_8840() -> int:
     for port in range(8840, 8860):
         with socket.socket() as sock:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)   # as the page server's HTTPServer binds, so a port a stopped server left in TIME_WAIT counts as free
             try:
                 sock.bind(("127.0.0.1", port))
             except OSError:

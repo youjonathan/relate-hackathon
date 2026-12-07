@@ -326,6 +326,15 @@ def tree(root: Path, without_up_clock: bool = False) -> dict:
     return out
 
 
+def up_synced(copy_dir: Path) -> bool:
+    """Whether the running `up`'s state file shows a finished sync round (its `last_sync` has a time)."""
+    try:
+        state = json.loads((copy_dir / "state.json").read_text())
+    except (OSError, ValueError):
+        return False
+    return bool(isinstance(state, dict) and isinstance(state.get("last_sync"), dict) and state["last_sync"].get("at"))
+
+
 def first_run(world, passkey):
     """Type through a first run: the owner key's passphrase twice, the passkey made on the page,
     "yes" to the fingerprint, the passphrase once more for the slips. Returns the output."""
@@ -1098,6 +1107,9 @@ def test_a_single_request_the_person_says_is_not_the_pages_admits_nothing(world)
 def test_a_run_from_a_subfolder_or_the_second_working_folder_finds_the_first_kit_and_changes_nothing(world):
     world.use_default_home()
     out = first_run(world, passkeys.SoftwarePasskey())
+    # `start` returns once `up` says it is running; `up`'s first sync round, which writes this copy's records (none yet)
+    # to the shared folder as maya-laptop.jsonl, runs on its own thread just after, so the snapshot waits for it to end
+    assert start.wait_until(lambda: up_synced(world.copy_dir), 60), "up's first sync round did not end in 60 s"
     sub = world.project / "sub"
     sub.mkdir()
     watched = [world.home / "start.json", world.home / "pageserver.json", world.project / SETTINGS, world.second / SETTINGS]
@@ -1178,7 +1190,8 @@ def test_a_wait_that_is_not_a_positive_number_is_one_plain_line_before_anything_
 
 def test_the_owner_key_gone_but_the_copy_still_there_stops_and_changes_nothing(world):
     first_run(world, passkeys.SoftwarePasskey())
-    before_home, pids = tree(world.home), world.pids()
+    assert start.wait_until(lambda: up_synced(world.copy_dir), 60), "up's first sync round did not end in 60 s"
+    before_home, pids = tree(world.home, without_up_clock=True), world.pids()
     shutil.rmtree(world.key.parent)
     code, out = world.run().finish(timeout=90)
     flat = " ".join(out.split())
@@ -1186,7 +1199,7 @@ def test_the_owner_key_gone_but_the_copy_still_there_stops_and_changes_nothing(w
     assert f"there is no owner key at {world.key}" in flat and str(world.copy_dir / "owner.pub") in flat
     assert "will not make a new key for an existing copy" in flat and "nothing was changed" in flat
     assert not world.key.parent.exists()   # no new key made
-    assert tree(world.home) == before_home and world.pids() == pids
+    assert tree(world.home, without_up_clock=True) == before_home and world.pids() == pids
 
 
 def test_the_closing_words_say_first_version_only_when_none_is_signed():
