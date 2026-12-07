@@ -2184,7 +2184,8 @@ def asks_here(run: Run) -> bool:
     at = ag.get("asks_at")
     if isinstance(flag, bool) and isinstance(at, (int, float)) and time.time() - at < ASKS_KEEP:
         return flag
-    run.view()
+    with contextlib.suppress(Abandon):  # `up` running but silent: the folder read below, never a skipped rights check
+        run.view()
     flag = (ag.get("view") or {}).get("asks")
     at = ag.get("asks_at")
     if isinstance(flag, bool) and isinstance(at, (int, float)) and time.time() - at < ASKS_KEEP:

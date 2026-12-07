@@ -816,3 +816,18 @@ def test_record_mode_sees_the_ask_lines_when_up_is_down_after_a_minute(world, up
     assert "This would publish something" in denied(cmd(world, "npm publish", mode="record"))
     lines = [json.loads(l)["request"]["request"] for l in (world.laptop / "pending.jsonl").read_text().splitlines()]
     assert len([r for r in lines if r.get("kind") == "Ask"]) == 1  # noted, taken in when `up` is back
+
+
+def test_record_mode_still_refuses_when_up_does_not_answer_the_flag_refresh(world, ups, monkeypatch):
+    """`up` is running but too slow to answer the `unheard` call: the folder read decides, the rights check is not skipped."""
+    up = stale_flag_case(world, ups, monkeypatch, up_down=False)
+    real = client.call
+
+    def call(copy_dir, request, timeout=2.0):
+        if request.get("op") in ("start", "unheard"):
+            raise client.NoAnswer
+        return real(copy_dir, request, timeout=timeout)
+    monkeypatch.setattr(hooks.client, "call", call)
+    assert "This would publish something" in denied(cmd(world, "npm publish", mode="record"))
+    assert len(asks(world)) == 1
+    up.stop()
