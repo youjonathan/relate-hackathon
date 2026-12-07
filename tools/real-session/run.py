@@ -1703,9 +1703,16 @@ class Runner:
                 collected = False
                 self.note(f"collecting stopped early: {e}")
                 self.infos, self.heard, self.arrivals = getattr(self, "infos", {}), getattr(self, "heard", {"read": False, "items": []}), []
+            interrupted = None
             try:
                 if self.extras and self.scored_end_at and collected and aborted is None:
-                    self.run_extras()   # after the scored evidence is saved; inside the try whose finally stops everything and writes run.json
+                    try:
+                        self.run_extras()   # after the scored evidence is saved
+                    except KeyboardInterrupt as e:   # the session is still saved and everything stopped; Ctrl-C is raised again below
+                        interrupted = e
+                        self.extras_note("stopped by Ctrl-C")
+                    except Exception as e:   # noqa: BLE001
+                        self.extras_note(f"stopped: {e}")
                 if self.args.save_session and aborted is None:
                     try:
                         self.save_session()
@@ -1714,6 +1721,8 @@ class Runner:
             finally:
                 self.stop_everything()
                 self.write_run_json()
+            if interrupted is not None:
+                raise interrupted
         if aborted:
             say(f"The run was stopped by the protocol's abort rule: {aborted}. What there is is saved in {self.run_dir}; it is not scored.")
             return 2

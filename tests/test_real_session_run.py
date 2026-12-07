@@ -1524,19 +1524,28 @@ def test_a_start_error_in_the_extras_is_noted_and_the_run_still_collects_and_sco
     assert "scored_end_at" in run
 
 
-def test_ctrl_c_inside_the_extras_still_stops_everything_and_writes_run_json(tmp_path, monkeypatch):
+def test_ctrl_c_inside_the_extras_still_saves_the_session_stops_everything_writes_run_json_and_ends_as_ctrl_c(tmp_path, monkeypatch):
     monkeypatch.setattr(runner, "extra_problem", lambda name: None)
 
     class Interrupted(GoStub):
         def write_run_json(self): self._("write_run_json")
+        def save_session(self): self._("save_session")
         def run_extras(self): self._("extras"); raise KeyboardInterrupt
 
     args = runner.build_parser().parse_args([str(tmp_path / "run"), "--mode", "tell", "--signer", "stand-in", "--other",
-                                             f"local:{tmp_path / 'other'}", "--extras", "ask-team"])
+                                             f"local:{tmp_path / 'other'}", "--extras", "ask-team", "--save-session", str(tmp_path / "saved")])
     r = Interrupted(args)
     with pytest.raises(KeyboardInterrupt):
         r.go()
-    assert r.calls[r.calls.index("timeline"):] == ["timeline", "collect", "extras", "stop", "write_run_json"]
+    assert r.calls[r.calls.index("timeline"):] == ["timeline", "collect", "extras", "save_session", "stop", "write_run_json"]
+
+
+def test_main_says_stopped_by_ctrl_c_when_the_extras_are_interrupted(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(runner, "extra_problem", lambda name: None)
+    monkeypatch.setattr(runner, "Runner", lambda args: type("R", (), {"go": lambda self: (_ for _ in ()).throw(KeyboardInterrupt())})())
+    runner.CONSOLE.reset()
+    code = runner.main([str(tmp_path / "run"), "--mode", "tell", "--signer", "stand-in", "--other", f"local:{tmp_path / 'other'}", "--extras", "ask-team"])
+    assert code == 1 and "stopped by Ctrl-C" in capsys.readouterr().err
 
 
 def test_without_extras_the_calls_after_the_timeline_are_mains(tmp_path, monkeypatch):
