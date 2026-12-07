@@ -34,40 +34,88 @@ def test_a_kept_news_line_sits_among_the_persons_own_turns_by_its_time():
     assert texts == ["Priya claimed Texts.", "Who is free?", "Priya is free.", "A change was made.", "Theo said hello."], texts
 
 
-# ---- finding 2: "and N more" and the lines behind it survive a read ---------------------------------------------------
+# ---- "and N more": a read keeps what it showed, moves `looked_at` only past what was met, and the rest comes next -------------
 
-def seven(monkeypatch, summary=None):
-    lines = [{"id": f"event-{i}", "kind": "k", "item": "i", "line": f"Thing {i} happened.", "at": f"2026-11-28T11:0{i}:00Z", "check": ""}
-             for i in range(7)]
+def lines_of(n, base=0):
+    return [{"id": f"event-{i:02d}", "kind": "k", "item": "i", "line": f"Thing {i} happened.", "at": f"2026-11-28T{11 + i // 60:02d}:{i % 60:02d}:00Z",
+             "check": ""} for i in range(base, n)]
+
+
+def patch_news(monkeypatch, count, summary=None, shown_cap=None):
+    """The news reads `count[0]` lines; the summary is `summary(lines)` (default: none, as with no key)."""
     real = talknext.news
 
-    def news(data, person, looked_at, project=None):
-        found = real(data, person, looked_at, project)
-        mine = [l for l in lines if l["at"] > (looked_at or "")]
-        return {"lines": mine, "total": len(mine)}
+    def news(data, person, looked_at, project=None, skip=()):
+        real(data, person, looked_at, project, skip)
+        mine = [l for l in lines_of(count[0]) if l["at"] > (looked_at or "") and l["id"] not in skip]
+        return {"lines": mine[-talknext.SECTION["news_lines_max"]:], "total": len(mine)}
     monkeypatch.setattr(talknext, "news", news)
-    monkeypatch.setattr(talknextwrites.TalkNextWrites, "summary", lambda self, lines: summary or {"state": "working"})
+    monkeypatch.setattr(talknextwrites.TalkNextWrites, "summary", lambda self, lines: summary(lines) if summary else {"state": "none"})
 
 
-def news_of(f):
-    return [(m["id"], m["text"]) for m in f["you"]["messages"] if m["id"].startswith("news:")]
+def news_texts(f):
+    return [m["text"] for m in f["you"]["messages"] if m["id"].startswith("news:")]
 
 
-def test_the_and_more_line_and_the_lines_behind_it_stay_after_a_read_and_a_later_summary_still_shows(fullpage, monkeypatch):
-    seven(monkeypatch)
-    before = news_of(feed(fullpage))
-    assert [t for _, t in before] == ["Thing 3 happened.", "Thing 4 happened.", "Thing 5 happened.", "Thing 6 happened.", "and 3 more"]
-    status, got = fullpage.post("/api/talk/chat/read", {"conversation": "you"})
-    assert status == 200 and got["you"]["unread"] == 0
-    assert news_of(feed(fullpage)) == before                                   # the same lines, "and 3 more" included
-    assert talknext.read_state(fullpage.copy, "maya")["looked_at"] == ""        # nothing behind it was passed over
-    ready = {"state": "ready", "sentences": [{"text": "Seven things happened.", "rests": ["n1"]}], "lines": []}
-    monkeypatch.setattr(talknextwrites.TalkNextWrites, "summary", lambda self, lines: ready)
-    got = feed(fullpage)["you"]
-    assert [m["text"] for m in got["messages"] if m["id"].startswith("news:summary:")] == ["Seven things happened."]
-    assert got["unread"] == 1                                                    # the summary is new, as it is today
-    assert fullpage.post("/api/talk/chat/read", {"conversation": "you"})[0] == 200
-    assert talknext.read_state(fullpage.copy, "maya")["looked_at"] == "2026-11-28T11:06:00Z"   # a summed-up rest is passed over as today
+def read_you(p):
+    status, got = p.post("/api/talk/chat/read", {"conversation": "you"})
+    assert status == 200
+    return got
+
+
+def test_with_no_key_no_read_line_ever_disappears_and_the_pile_drains_as_it_is_read(fullpage, monkeypatch):
+    count = [7]
+    patch_news(monkeypatch, count)
+    first = news_texts(feed(fullpage))
+    assert first == ["and 3 more", "Thing 3 happened.", "Thing 4 happened.", "Thing 5 happened.", "Thing 6 happened."]   # "and 3 more" sits by the time of Thing 2
+    read_you(fullpage)
+    second = news_texts(feed(fullpage))
+    assert [t for t in second if t.startswith("Thing")] == [f"Thing {i} happened." for i in range(7)]   # the three behind it come, none went
+    assert second[0] == "and 0 more" or "more" not in " ".join(second)
+    seen = set(t for t in second if t.startswith("Thing"))
+    for round_ in range(3):                                        # new lines arrive; everything read stays
+        count[0] += 1
+        read_you(fullpage)
+        now = news_texts(feed(fullpage))
+        assert seen <= set(now), (round_, now)
+        seen |= set(t for t in now if t.startswith("Thing"))
+    assert talknext.read_state(fullpage.copy, "maya")["looked_at"] >= "2026-11-28T11:06:00Z"   # once nothing waits it moves on
+
+
+def test_while_the_summary_keeps_failing_the_rule_is_the_same(fullpage, monkeypatch):
+    patch_news(monkeypatch, [9], summary=lambda lines: {"state": "failed", "reason": "no"})
+    shown = news_texts(feed(fullpage))
+    assert shown[0] == "and 5 more" and len(shown) == 5
+    read_you(fullpage)
+    now = news_texts(feed(fullpage))
+    assert set(t for t in shown if t.startswith("Thing")) <= set(now) and "Thing 4 happened." in now and "Thing 0 happened." not in now
+    assert talknext.read_state(fullpage.copy, "maya")["looked_at"] == ""        # older lines are still to be met
+
+
+def test_a_summary_over_the_newest_40_of_45_lines_leaves_the_older_5_to_show_next(fullpage, monkeypatch):
+    ready = lambda lines: ({"state": "ready", "sentences": [{"text": "Many things happened.", "rests": [], "lines": []}], "reason": ""}  # noqa: E731
+                           if len(lines) > 10 else {"state": "none"})
+    patch_news(monkeypatch, [45], summary=ready)
+    assert [m["text"] for m in feed(fullpage)["you"]["messages"] if m["id"].startswith("news:summary:")] == ["Many things happened."]
+    read_you(fullpage)
+    assert talknext.read_state(fullpage.copy, "maya")["looked_at"] == ""        # five lines before the 40 were never covered
+    after = feed(fullpage)["you"]
+    texts = [m["text"] for m in after["messages"] if m["id"].startswith("news:")]
+    assert "Many things happened." in texts                                       # the summary stays
+    assert [t for t in texts if t.startswith("Thing")] == [f"Thing {i} happened." for i in range(1, 5)] and "and 1 more" in texts
+    assert after["unread"] >= 4                                                   # the revealed lines are new to the person
+    read_you(fullpage)
+    read_you(fullpage)
+    last = news_texts(feed(fullpage))
+    assert "Thing 0 happened." in last and not any("more" in t for t in last)      # all 45 met, nothing waits
+
+
+def test_and_more_sits_by_the_time_of_the_newest_line_it_hides_among_the_persons_own_turns():
+    lines = [{"id": f"event-{i}", "line": f"Thing {i} happened.", "at": f"2026-11-28T11:0{i}:00Z", "check": ""} for i in range(3, 7)]
+    news = {"lines": lines, "more": 3, "summary": {"state": "none"}, "more_at": "2026-11-28T11:02:00Z"}
+    turns = [own_turn("talkturn-maya-1", "2026-11-28T11:01:00Z", "Early?", "Yes."), own_turn("talkturn-maya-2", "2026-11-28T11:10:00Z", "Late?", "Yes.")]
+    texts = [m["text"] for m in talkchat.build(inputs(talkchat.empty_state(), turns, news=news))["you"]["messages"]]
+    assert texts == ["Early?", "Yes.", "and 3 more", "Thing 3 happened.", "Thing 4 happened.", "Thing 5 happened.", "Thing 6 happened.", "Late?", "Yes."], texts
 
 
 # ---- finding 3: a hand-off is drawn only under the tap that made it --------------------------------------------------

@@ -259,6 +259,8 @@ def _clean_news(n) -> dict | None:
     if out is None:
         return None
     out.update(note=n["note"] if isinstance(n.get("note"), str) else "", buttons=_clean_buttons(n.get("buttons"), "id", "label", "kind"))
+    if isinstance(n.get("covers"), list):
+        out["covers"] = [c for c in n["covers"] if isinstance(c, str)]
     return out
 
 
@@ -597,11 +599,36 @@ def handed_of(handouts: dict, titles: dict) -> list:
 
 # ---- the news --------------------------------------------------------------------------------------
 
-def kept_news(messages: list, state: dict, at: str) -> list:
+def news_skip(state: dict) -> set:
+    """The ids of the news events the person has already met: kept as lines, covered by a kept summary, or set aside with
+    "Later". The news leaves them out, so the lines that were behind "and N more" come next."""
+    ids = set(state["later"])
+    for k in state["news"]:
+        if k["id"].startswith("news:summary:"):
+            ids.update(k.get("covers") or [])
+        else:
+            ids.add(k["id"][len("news:"):])
+    return ids
+
+
+def looked_upto(news: dict | None, state: dict) -> str:
+    """The latest time T such that every news line at or before T has been met (`news_skip`), or "" when none can be named:
+    a line not yet met holds `looked_at` before it, so nothing is passed over unseen. Lines behind the call's own limit
+    (`total` beyond `all`) are unknown, so then nothing moves."""
+    news = news or {}
+    every = [e for e in news.get("all") or [] if talknext.TIME_RE.fullmatch(e.get("at") or "")]
+    if not every or (news.get("total") or 0) > len(news.get("all") or []):
+        return ""
+    met = news_skip(state)
+    waiting = [e["at"] for e in every if e["id"] not in met]
+    return max((e["at"] for e in every if e["id"] in met and (not waiting or e["at"] < min(waiting))), default="")
+
+
+def kept_news(messages: list, state: dict, at: str, covers: list = ()) -> list:
     """The news lines a read of You covered, as the person's kept messages (`news` in the state, oldest first, at most
     LOCAL_KEPT): what was on the screen stays there once `looked_at` has moved past it. A line already kept is not
     kept twice; the "and N more" line is not kept; a summary sentence has no time of its own, so it is kept under an
-    id that holds the time of the read and is dated by it."""
+    id that holds the time of the read and is dated by it, the first one with the ids of the lines the summary covers."""
     have = {m["id"] for m in state["news"]}
     out = list(state["news"])
     for m in messages:
@@ -611,6 +638,8 @@ def kept_news(messages: list, state: dict, at: str) -> list:
                 "buttons": [{"id": b["id"], "label": b["label"], "kind": b["kind"], "href": b.get("href", "")} for b in m["buttons"]]}
         if m["id"].startswith("news:summary:"):
             keep.update(id=f"news:summary:{at}:{m['id'].rsplit(':', 1)[1]}", at=at)
+            if covers and not any(k["id"].startswith(f"news:summary:{at}:") for k in out):
+                keep["covers"] = list(covers)
         if keep["id"] not in have:
             have.add(keep["id"])
             out.append(keep)
@@ -625,7 +654,7 @@ def news_messages(news: dict | None, later: list, kept: list = ()) -> list:
            for k in kept if k["id"][len("news:"):] not in later]
     have = {m["id"] for m in out}
     out += [m for m in _live_news(news, later) if m["id"] not in have]
-    return sorted(out, key=lambda m: (not m["at"], m["at"]))   # the undated (a summary just made) after the dated, ties in order
+    return sorted(out, key=lambda m: (not m["at"], m["at"], m["id"] != "news:more"))   # the undated (a summary just made) after the dated, ties in order
 
 
 def _live_news(news: dict | None, later: list) -> list:
@@ -644,7 +673,7 @@ def _live_news(news: dict | None, later: list) -> list:
         out.append(msg(f"news:{l['id']}", "agent", plain_times(l["line"]), l.get("at") or "", note=plain_times(l.get("check") or ""),
                        buttons=buttons))
     if news.get("more"):
-        out.append(msg("news:more", "agent", AND_MORE.format(n=news["more"]), ""))
+        out.append(msg("news:more", "agent", AND_MORE.format(n=news["more"]), news.get("more_at") or ""))   # by the time of the newest line it hides
     return out
 
 

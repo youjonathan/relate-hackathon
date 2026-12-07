@@ -83,14 +83,12 @@ def test_reading_you_moves_since_you_last_looked_on_and_keeps_the_lines_as_read_
     assert before
     assert talknext.read_state(fullpage.copy, "maya")["looked_at"] == ""
     status, got = fullpage.post("/api/talk/chat/read", {"conversation": "you"})
-    assert status == 200 and got["you"]["unread"] == 0
-    # the example has lines behind "and N more" and no summary: the read moves nothing and the same lines, "and N more" included, stay
-    # (a read with nothing behind it keeps the lines and moves `looked_at`: test_a_news_line_that_arrives_while_you_is_open...)
+    assert status == 200
+    # the example has lines behind "and N more": the read keeps the lines it showed, the older ones come next and are new
     assert any(m["id"] == "news:more" for m in before)
-    assert talknext.read_state(fullpage.copy, "maya")["looked_at"] == ""
-    after = [m for m in feed(fullpage)["you"]["messages"] if m["id"].startswith("news:")]
-    assert [(m["id"], m["text"], m["buttons"]) for m in after] == [(m["id"], m["text"], m["buttons"]) for m in before]
-    assert feed(fullpage)["you"]["unread"] == 0
+    after = [m for m in feed(fullpage)["you"]["messages"] if m["id"].startswith("news:") and m["id"] != "news:more"]
+    shown = [m for m in before if m["id"] != "news:more"]
+    assert [(m["id"], m["text"], m["buttons"]) for m in shown] == [(m["id"], m["text"], m["buttons"]) for m in after if m["id"] in {s["id"] for s in shown}]
     # "Later" still hides one of them
     with_button = next(m for m in after if any(b["id"] == "later" for b in m["buttons"]))
     assert reply(fullpage, with_button["id"], "later")[0] == 200
@@ -105,9 +103,9 @@ def test_a_news_line_that_arrives_while_you_is_open_stays_after_the_read_and_is_
     lines = [{"id": "event-a", "kind": "k", "item": "i", "line": "First thing happened.", "at": "2026-11-28T11:00:00Z", "check": ""}]
     real = talknext.news
 
-    def news(data, person, looked_at, project=None):
-        found = real(data, person, looked_at, project)
-        mine = [l for l in lines if l["at"] > (looked_at or "")]
+    def news(data, person, looked_at, project=None, skip=()):
+        found = real(data, person, looked_at, project, skip)
+        mine = [l for l in lines if l["at"] > (looked_at or "") and l["id"] not in skip]
         return {"lines": mine, "total": len(mine)}
     monkeypatch.setattr(talknext, "news", news)
     assert [m["text"] for m in feed(fullpage)["you"]["messages"] if m["id"].startswith("news:")] == ["First thing happened."]

@@ -505,10 +505,10 @@ def stale_events(data, person: str | None, changes: list) -> list[dict]:
     return out
 
 
-def news(data, person: str | None, looked_at: str, project=None) -> dict:
+def news(data, person: str | None, looked_at: str, project=None, skip=()) -> dict:
     """`{"lines": [{"id", "kind", "item", "line", "at", "check"}], "total": n}`: the events since `looked_at` (all of
     them when it is empty), oldest first, the newest `news_lines_max` of them, each with the demo check of the parts
-    it is about. No person, no news. Reads only; a read that cannot be made gives no news, never a wrong line."""
+    it is about; an event whose id is in `skip` (already kept by the person) is left out. No person, no news. Reads only; a read that cannot be made gives no news, never a wrong line."""
     from . import talkrecords
     from .pagedata import PART_NAMES, PageDataError
     if person is None:
@@ -526,7 +526,7 @@ def news(data, person: str | None, looked_at: str, project=None) -> dict:
         return {"lines": [], "total": 0}
     events = build_events(changes, questions, helpers, held, messages, names) + stale
     events.sort(key=lambda e: (e["at"], e["id"]))
-    events = [e for e in events if e["at"] > (looked_at or "")]
+    events = [e for e in events if e["at"] > (looked_at or "") and e["id"] not in skip]
     kept = events[-SECTION["news_lines_max"]:]
     by_part = demo_steps_by_part(data, project) if any(e["parts"] for e in kept) else {}
     return {"lines": [{"id": e["id"], "kind": e["kind"], "item": e["item"], "line": e["line"], "at": e["at"],
