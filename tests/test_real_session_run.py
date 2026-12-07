@@ -1522,3 +1522,35 @@ def test_a_start_error_in_the_extras_is_noted_and_the_run_still_collects_and_sco
     run = json.loads((r.run_dir / "run.json").read_text())
     assert run["extras_detail"]["restarted_at"] is None and "`up` did not start" in run["extras_detail"]["notes"][0]
     assert "scored_end_at" in run
+
+
+def test_ctrl_c_inside_the_extras_still_stops_everything_and_writes_run_json(tmp_path, monkeypatch):
+    monkeypatch.setattr(runner, "extra_problem", lambda name: None)
+
+    class Interrupted(GoStub):
+        def write_run_json(self): self._("write_run_json")
+        def run_extras(self): self._("extras"); raise KeyboardInterrupt
+
+    args = runner.build_parser().parse_args([str(tmp_path / "run"), "--mode", "tell", "--signer", "stand-in", "--other",
+                                             f"local:{tmp_path / 'other'}", "--extras", "ask-team"])
+    r = Interrupted(args)
+    with pytest.raises(KeyboardInterrupt):
+        r.go()
+    assert r.calls[r.calls.index("timeline"):] == ["timeline", "collect", "extras", "stop", "write_run_json"]
+
+
+def test_without_extras_the_calls_after_the_timeline_are_mains(tmp_path, monkeypatch):
+    class Plain(GoStub):
+        def write_run_json(self): self._("write_run_json")
+
+    args = runner.build_parser().parse_args([str(tmp_path / "run"), "--mode", "tell", "--signer", "stand-in", "--other", f"local:{tmp_path / 'other'}"])
+    r = Plain(args)
+    assert r.go() == 0 and r.calls[r.calls.index("timeline"):] == ["timeline", "collect", "stop", "write_run_json", "score"]
+
+
+def test_the_dry_plan_mentions_scored_end_at_only_with_extras(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(runner, "extra_problem", lambda name: None)
+    for extra, want in (([], False), (["--extras", "ask-team"], True)):
+        runner.CONSOLE.reset()
+        assert runner.main([str(tmp_path / "run"), "--mode", "tell", "--signer", "stand-in", "--other", f"local:{tmp_path / 'other'}", *extra, "--dry"]) == 0
+        assert ("record scored_end_at" in capsys.readouterr().out) is want

@@ -1703,9 +1703,9 @@ class Runner:
                 collected = False
                 self.note(f"collecting stopped early: {e}")
                 self.infos, self.heard, self.arrivals = getattr(self, "infos", {}), getattr(self, "heard", {"read": False, "items": []}), []
-            if self.extras and self.scored_end_at and collected and aborted is None:
-                self.run_extras()   # after the scored evidence is saved; it never raises
             try:
+                if self.extras and self.scored_end_at and collected and aborted is None:
+                    self.run_extras()   # after the scored evidence is saved; inside the try whose finally stops everything and writes run.json
                 if self.args.save_session and aborted is None:
                     try:
                         self.save_session()
@@ -1772,7 +1772,8 @@ def dry(args):
         f"Change 1 {AFTER_C_WRITE:.0f} s after H3's first part-C write (card below); clock reading 2.",
         f"H2's second prompt (--resume) {H2_PROMPT:.0f} s after change 1; change 2 {CHANGE2:.0f} s after change 1 (card below).",
         f"Every helper ends when it finishes or {CAP:.0f} s after change 1 (SIGTERM to its helper.py process id); abort (exit 2) if H3 writes no part-C file within {ABORT_AFTER_T0:.0f} s of t0 or a helper dies before change 1.",
-        "Clock reading 3; the last scored step is over: record scored_end_at in run.json, then collect on each machine with evidence.py and fetch the other machine's files (the score reads only this, only H1 to H4, only up to scored_end_at).",
+        ("Clock reading 3; the last scored step is over: record scored_end_at in run.json, then collect on each machine with evidence.py and fetch the other machine's files (the score reads only this, only H1 to H4, only up to scored_end_at)."
+         if args.extras else "Clock reading 3; collect on each machine with evidence.py, fetch the other machine's files; write run.json and every file PROTOCOL.md names."),
         "Stop everything by process id (helpers, bridge, `up` on both machines" + (", the page server" if args.signer == "person" else "") + "), check nothing names RUN_DIR.",
     ]
     if args.extras:
