@@ -69,7 +69,7 @@ The session records themselves are private and are not in this repository.
 | Syncing through a private git repository: the copies swap records through a shared folder | `docs/sync.md` |
 | Two real laptops: the tests and the scene run several copies on one Mac | `tests/test_three_copies.py`, `tests/test_darkline.py` |
 | Signing in the app with a real fingerprint reader: a run on one is not recorded; the app has been checked only with Chromium's virtual authenticator | `tools/app-check/README.md`, `docs/passkeys.md` |
-| A real model call: no Anthropic key was on the build Mac, so the assistant has only answered through a stand-in. How Claude answers (quality, whether its quotes are exact, time, cost) and the request against the real service are untested | `docs/assistant.md` |
+| Real model calls beyond one: the Notes assistant made one real call on 2026-12-05 with the author's own key, recorded for the demo video; every other answer came from a stand-in. Beyond that call, how Claude answers (quality, whether its quotes are exact, time, cost) is untested | `docs/assistant.md` |
 | The relay deployed: it has run only in tests; nothing has touched Cloudflare. The steps are written for the owner | `relay/README.md`, `docs/assistant.md` |
 | Notes' own unsigned sections ("Who it is for", "Not decided yet"), a suggestion's edits shown as added lines like a code editor, the assistant's chat and "Add a picture": not built. Notes shows what has been signed | `docs/app-screens.md` |
 | Pictures on Product: the screen draws none | `docs/app-screens.md` |

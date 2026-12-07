@@ -23,7 +23,7 @@ The two `Said back` lines in `helpers.png` and `change.png` are written by `demo
 
 The example's times are recorded in UTC (Maya signs at 11:02 UTC). The app shows each time in the browser's own time zone, so a judge in California sees 03:02, not 11:02; the pictures were taken with the time zone set to UTC.
 
-Taken by `tools/screen-stills/stills.py` on the saved example, 48 seconds after Maya signed version 2, with theo-codex-1 not yet heard (how each was made: the table above). The first six are made with no model; the last two come from a stand-in for Anthropic, and no real model call has been made yet.
+Taken by `tools/screen-stills/stills.py` on the saved example, 48 seconds after Maya signed version 2, with theo-codex-1 not yet heard (how each was made: the table above). The first six are made with no model; the last two come from a stand-in for Anthropic and were taken before the one real model call (2026-12-05).
 
 ![Product: what the team is building, as signed](product.png)
 
@@ -51,8 +51,8 @@ New change.
 
 ![Notes with a suggestion coming back](notes-assistant-standin.png)
 
-Notes with the team's chat in the paste box, before Send. From a stand-in for Anthropic; no real model call has been made yet.
+Notes with the team's chat in the paste box, before Send. From a stand-in for Anthropic, taken before the one real model call.
 
 ![New change filled in from a suggestion](new-suggested-standin.png)
 
-New change filled from a suggestion, one row accepted. From a stand-in for Anthropic; no real model call has been made yet.
+New change filled from a suggestion, one row accepted. From a stand-in for Anthropic, taken before the one real model call.

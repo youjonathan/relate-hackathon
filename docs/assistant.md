@@ -127,4 +127,4 @@ The relay writes nothing about the request to a log. Its key is a Worker secret,
 
 ## What has not been done
 
-No real model call has been made: there is no Anthropic key on the build Mac. Every suggestion so far comes from a stand-in that answers in the shape the documentation describes. How the real model answers (the quality of its sentences, whether its quotes are exact, how long it takes, what a call costs) is untested, and the request itself has been checked only against the documentation. The relay has been run only in tests, with a stand-in for Anthropic and a fake Cloudflare environment; it has not been deployed.
+One real model call has been made, on 2026-12-05, with the author's own key, and it was recorded for the demo video. Every other suggestion so far comes from a stand-in that answers in the shape the documentation describes. Beyond that one call, how the real model answers (the quality of its sentences, whether its quotes are exact, how long it takes, what a call costs) is untested. The relay has been run only in tests, with a stand-in for Anthropic and a fake Cloudflare environment; it has not been deployed.
