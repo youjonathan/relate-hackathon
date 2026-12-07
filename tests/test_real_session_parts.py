@@ -302,3 +302,28 @@ def test_a_helper_started_with_scrub_auth_hands_its_claude_the_token_and_nothing
         if f.is_file():
             assert b"FAKE-TOKEN-VALUE" not in f.read_bytes(), f
     assert "--bare" not in json.loads((out / "helpers" / "H1-1.json").read_text())["argv"]
+
+
+def test_the_stand_in_reads_the_shared_project_settings_as_well_as_the_local_ones_and_runs_each_command_once(tmp_path):
+    work = tmp_path / "w"
+    (work / ".claude").mkdir(parents=True)
+    log = tmp_path / "ran.txt"
+    shared = f'echo "$CLAUDE_PROJECT_DIR" >> {log}; exit 0'
+    entry = lambda c: [{"hooks": [{"type": "command", "command": c}]}]   # noqa: E731
+    (work / ".claude" / "settings.json").write_text(json.dumps({"hooks": {"SessionStart": entry(shared), "UserPromptSubmit": entry(shared)}}))
+    (work / ".claude" / "settings.local.json").write_text(json.dumps({"hooks": {"SessionStart": entry(shared), "Stop": entry("true")}}))
+    standin = load("standin_claude")
+    old = os.getcwd()
+    os.chdir(work)
+    try:
+        s = standin.Session(standin.argparse.Namespace(resume=None, session_id=None, include_hook_events=False))
+    finally:
+        os.chdir(old)
+    assert sorted(s.settings) == ["SessionStart", "Stop", "UserPromptSubmit"]
+    assert len(s.handlers("SessionStart", None)) == 1   # the same command in both files runs once per moment
+    s.fire("SessionStart")
+    s.fire("UserPromptSubmit")
+    assert log.read_text().splitlines() == [str(work.resolve())] * 2 or log.read_text().splitlines() == [str(work)] * 2
+    (work / ".claude" / "settings.json").unlink()
+    (work / ".claude" / "settings.local.json").unlink()
+    assert standin.Session.read_settings(s) == {}
