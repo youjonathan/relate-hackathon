@@ -310,12 +310,15 @@ def test_jobs_stopped_by_the_time_box_count_their_whole_share_and_the_editor_kee
 
 def test_a_call_with_a_real_cost_counts_that_figure_and_a_stopped_one_its_share_then_the_editor_keeps_its_reserve(world, ups):
     ready(world, ups)
+    # only rules and field finish, so the cap (4.50 for the jobs) is reached only once both are counted (3 + 3); problem and
+    # judge never finish on their own, so which jobs are stopped does not depend on which process the system finishes first
     script = {"jobs": {"rules": {"default": {"done": "all", "cost": 3}}, "field": {"default": {"done": "all", "cost": 3}},
-                       "problem": {"default": {"done": "all", "cost": 3}}, "judge": {"default": {"sleep": 60}}}}
+                       "problem": {"default": {"sleep": 60}}, "judge": {"default": {"sleep": 60}}}}
     run_ok(world, script, "--jobs", "rules,field,problem,judge", "--cap-usd", "5")
     one_report(world, "usage cap")
     st = state(world)
-    assert st["jobs"]["rules"]["cost_usd"] == 3.0 and st["jobs"]["judge"]["cost_usd"] == 1.12  # 4.50 (the cap less the editor's 0.50) over 4 jobs
+    assert st["jobs"]["rules"]["cost_usd"] == 3.0 and st["jobs"]["field"]["cost_usd"] == 3.0
+    assert st["jobs"]["problem"]["cost_usd"] == 1.12 and st["jobs"]["judge"]["cost_usd"] == 1.12  # 4.50 (the cap less the editor's 0.50) over 4 jobs
     [editor] = starts(world, "editor")
     assert editor["argv"][editor["argv"].index("--max-budget-usd") + 1] == "0.50"
     [report] = reports(world)
