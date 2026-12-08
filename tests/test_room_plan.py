@@ -292,4 +292,4 @@ def test_start_gives_up_the_project_folder(tmp_path, monkeypatch):
     seen.clear()
     with pytest.raises(Exception):
         start.start_up(home, SimpleNamespace(state_path=tmp_path / "none", socket_path=tmp_path / "none"), "h")
-    assert "--project" not in seen[0]
+    assert seen[0][-2:] == ["--project", str(start.project_of(__import__("pathlib").Path.cwd()))]   # none given: the project the person stands in
