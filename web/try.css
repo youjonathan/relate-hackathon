@@ -24,4 +24,4 @@ body[data-rp-mode="try"] .rp-ctl,body[data-rp-mode="try"] #rp-switch{display:non
 #tr-card .btn{cursor:pointer;font-family:inherit}
 
 /* the tag on each message the recording said */
-.tr-tag{display:block;margin:0 0 2px;color:var(--text3);font:600 10px/14px var(--font-text);letter-spacing:.04em;text-transform:uppercase}
+.tr-tag{display:block;margin:0 0 2px;color:var(--text3);font:600 10px/14px var(--font-text)}

@@ -1,0 +1,110 @@
+"""Try it yourself, the page side (`web/try.js`, docs/web-page.md): the sample story in `tests/fixtures/` is in the
+contract's format, its steps run in the in-browser database in node, and the logic of `try.js` (which words are the
+decision, what is left out, which answers are in force, the stand-in key's fingerprint) is what the docs say. They
+skip where there is no `node`, as `tests/test_web_answers.py` does. The whole page, in a browser, is checked by hand
+against this sample (it is never committed as `web/sessions/try/story.json`: the recorder writes that file)."""
+
+import json
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+SAMPLE = ROOT / "tests" / "fixtures" / "web_story_sample.json"
+CHECK_JS = ROOT / "tests" / "js" / "web_try.test.mjs"
+DOCK = ROOT / "src" / "gatekeeper" / "app" / "talk-dock.js"
+TRY_JS = ROOT / "web" / "try.js"
+NODE = shutil.which("node")
+
+
+@pytest.fixture(scope="module")
+def story():
+    return json.loads(SAMPLE.read_text(encoding="utf-8"))
+
+
+def test_the_sample_is_in_the_contracts_format(story):
+    assert story["format"] == 1 and story["kind"] == "story" and story["name"] == "try"
+    assert "test fixture" in story["note"]
+    for key in ("copy", "person", "kinds", "first_at", "last_at", "steps", "start", "switches", "answers", "beats", "queries", "held"):
+        assert key in story
+    assert story["switches"] == {"talk": True}
+    assert [b["does"] for b in story["beats"]] == ["ask", "confirm", "tap"]
+    for s in story["steps"]:
+        assert {"n", "at", "origin", "outcome", "what", "entry", "statements"} <= set(s)
+    ask, confirm, tap = story["beats"]
+    last = story["steps"][-1]["n"]
+    assert story["start"] <= ask["run"] <= ask["play"] <= confirm["run"] <= confirm["play"] <= last
+    for b in story["beats"]:
+        assert {"id", "does", "run", "play", "answers", "says"} <= set(b)
+    assert ask["pick"] and ask["accepts"] and ask["asked"] and confirm["draft"] and confirm["statement"] and confirm["shows"]
+    assert tap["message"] and tap["choices"]
+    for c in tap["choices"]:
+        assert {"button", "label", "steps", "run", "play", "answers", "says"} <= set(c)
+        numbers = [s["n"] for s in c["steps"]]
+        assert numbers == list(range(last + 1, last + 1 + len(numbers)))   # numbered on from the trunk's last step
+        assert all(last <= c[k] <= last + len(numbers) for k in ("run", "play"))
+        if c["steps"]:
+            assert c["heard"]["step"] <= c["play"] and c["heard"]["helper"] and c["heard"]["at"]
+    for h in story["held"]:
+        assert {"text", "source", "where"} <= set(h)
+    for q in story["queries"]:
+        assert q["label"] and q["text"]
+
+
+def test_the_dock_box_words_held_in_try_js_are_the_docks(story):
+    dock = re.search(r"var HINT = '([^']+)';", DOCK.read_text(encoding="utf-8")).group(1)
+    assert f"const HINT = '{dock}';" in TRY_JS.read_text(encoding="utf-8")
+
+
+@pytest.fixture(scope="module")
+def js():
+    if NODE is None:
+        pytest.skip("node is not on the PATH")
+    proc = subprocess.run([NODE, str(CHECK_JS), str(SAMPLE)], capture_output=True, text=True, timeout=300, cwd=ROOT)
+    assert proc.returncode == 0, proc.stderr
+    return json.loads(proc.stdout.strip().splitlines()[-1])
+
+
+def test_typed_words_are_the_decision_when_they_hold_every_word_of_one_list(js):
+    a = js["accepts"]
+    assert a["pick"] and a["upper"] and a["texts"]
+    assert not a["off"] and not a["empty"] and not a["noLists"]
+
+
+def test_a_held_line_is_left_out_and_nothing_is_put_in_its_place(js):
+    c = js["clean"]
+    assert c["ids"] == ["b"]            # a message that was only a held line is gone
+    assert c["note"] == "" and c["edit"] == ""
+    assert c["buttons"] == ["Keep"] and c["rests"] == ["Line"]
+    assert c["original"] and not c["anyHit"]
+    assert c["hitsText"] and not c["hitsEmpty"]
+
+
+def test_the_answers_in_force_follow_the_beats_done(js):
+    a = js["answers"]
+    assert a["start"] == ["GET /api/talk", "GET /api/talk/chat"]
+    assert (a["startMessages"], a["afterAsk"], a["afterConfirm"], a["afterTap"]) == (0, 3, 5, 5)
+    assert a["saidStart"] == [] and a["saidTap"] == 3
+
+
+def test_the_fingerprint_is_six_bytes_in_groups_of_two(js):
+    assert js["fingerprint"] == "a1b2 c3d4 e5f6"
+
+
+def test_a_message_finds_its_row_past_a_row_the_chat_added(js):
+    assert dict(js["rows"]) == {"m1": 0, "m2": 2, "m3": 3}
+
+
+def test_each_choice_plays_in_the_database_and_the_helper_hears(js, story):
+    assert len(js["plays"]) == len(story["beats"][2]["choices"])
+    for p in js["plays"]:
+        assert p["afterConfirm"] == p["atStart"] + 1      # the confirm beat makes the new version
+        if p["heardAt"]:
+            assert p["position"] == p["heardAt"]["step"]
+            assert p["heard"] == [{"helper": p["heardAt"]["helper"], "at": p["heardAt"]["at"]}]
+            assert p["queries"] == [1, 1]
+        else:
+            assert p["heard"] == []

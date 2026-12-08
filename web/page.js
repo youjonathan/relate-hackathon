@@ -369,7 +369,7 @@ function openingPlay() {
 }
 
 // ---- Try it yourself (?try): everything it needs is here and in try.js; the saved session's path below is untouched ----
-const PLAY_MAX_MS = 38 * 1000;   // a play after a click ends within about this long (the visitor can also skip to its end)
+const PLAY_MAX_MS = 30 * 1000;   // a play after a click ends within about this long (the visitor can also skip to its end)
 let pending = null;              // Try mode: the play that is running, { play, done }
 function stepAt(n) { return Date.parse(replay.steps[n].at); }
 function timeline() {            // the clock's reach and the real-time windows, from the steps the story holds now
