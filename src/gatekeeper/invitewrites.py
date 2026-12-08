@@ -1,10 +1,9 @@
 """`GET /api/invite` and `POST /api/invite` (the switch `invite`): the page server's side of "Invite a teammate".
-The routes are in `pageserver.py` and answer only while the switch is on (off: as any unknown address). This is a stub:
-every method answers 501 until the invite builder fills it. It holds no key; `invites.py` does the work."""
+The routes are in `pageserver.py` and answer only while the switch is on (off: as any unknown address). It holds no
+key and never opens the owner key; `invites.py` does the work."""
 
+from . import invites
 from .appwrites import WriteError
-
-NOT_BUILT = "not built yet"
 
 
 class InviteWrites:
@@ -14,9 +13,29 @@ class InviteWrites:
 
     def get(self) -> tuple[int, dict]:
         """`GET /api/invite`: answers `{"can_invite": bool, "why": str, "invites": [...]}` (`invites.state`'s dicts)."""
-        return 501, {"ok": False, "reason": NOT_BUILT}
+        home = invites.owner_home(self.root)
+        if home is None:
+            return 200, {"can_invite": False, "why": invites.NOT_OWNER.replace("make an invite", "invite anyone"),
+                         "invites": []}
+        try:
+            return 200, {"can_invite": True, "why": "", "invites": invites.state(home)}
+        except invites.InviteError as e:
+            return 200, {"can_invite": False, "why": str(e), "invites": []}
 
     def make(self, body: dict) -> tuple[int, dict]:
         """`POST /api/invite {"name", "github"?, "person"?}`: makes an invite (`invites.make`) and answers its
         `{"name", "code", "line", "made_at"}`; a refusal is a WriteError with one plain line."""
-        return 501, {"ok": False, "reason": NOT_BUILT}
+        if not isinstance(body, dict):
+            raise WriteError(422, "Send the invite as a name and, if there is one, a GitHub login.")
+        for field in ("name", "github", "person"):
+            if body.get(field) is not None and not isinstance(body[field], str):
+                raise WriteError(422, f"The {field} must be text.")
+        home = invites.owner_home(self.root)
+        if home is None:
+            raise WriteError(409, invites.NOT_OWNER)
+        try:
+            return 201, invites.make(home, body.get("name"), body.get("github"), body.get("person"))
+        except invites.InviteTaken as e:
+            raise WriteError(409, str(e)) from None
+        except invites.InviteError as e:
+            raise WriteError(422, str(e)) from None

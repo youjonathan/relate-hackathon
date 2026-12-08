@@ -470,8 +470,48 @@ def pending_person_request(home: JoinHome, copy: Copy, name: str, invite: str, k
     return data
 
 
+def invite_line(code: str, name: str, entry: dict) -> str:
+    """The line the other machine runs: the script and the code, and ` --github LOGIN --person NAME` when the invite
+    was made for a person who signs with GitHub (without them the machine gets only a helper)."""
+    line = f"{script_line()} {code}"
+    if entry.get("github"):
+        line += f" --github {entry['github']} --person {entry.get('person') or name}"
+    return line
+
+
+def save_entry(home: JoinHome, name: str, entry: dict) -> None:
+    """Record one invite in `join.json`, on what the file holds now: an invite made in the app while this command
+    waited is kept."""
+    state = read_owner_state(home)
+    state["invites"][name] = entry
+    home.root.mkdir(parents=True, exist_ok=True)
+    write_json(home.join, state)
+
+
+def login_problem(data: dict, expected: str | None, home: JoinHome, name: str) -> None:
+    """A request must come from the GitHub login the invite was made for (compared the way GitHub does, without
+    regard to case); anything else is refused before a word is asked or a slip made."""
+    if expected is None:
+        return
+    got = data.get("github")
+    if isinstance(got, str) and got.lower() == expected.lower():
+        return
+    came = f"names {got}" if isinstance(got, str) else "names no GitHub login"
+    raise JoinError(f"This invite is for the GitHub login {expected}, but the request {came}. Nothing was signed. "
+                    f"Delete {home.requests / (name + '.json')} and ask them to run join again with the right login.")
+
+
 def cmd_invite(args) -> int:
     start.check_wait_seconds(args.wait_seconds)
+    if args.person and not args.github:
+        raise JoinError("--person goes with --github (the name for the person who signs with that GitHub login); "
+                        "nothing was made")
+    if args.github is not None and not githubkeys.is_login(args.github):
+        raise JoinError(f"{args.github!r} is not a GitHub login (1 to 39 letters, digits and single hyphens); "
+                        "nothing was made")
+    if args.github and not args.person:
+        raise JoinError("--github needs --person NAME, the name the team will know them by (a name nobody on the "
+                        "team has, such as noor); nothing was made")
     home, saved, key_path = owner_home(args)
     pub_path = key_path.parent / "owner.pub"
     start.check_owner_key(key_path)
@@ -491,7 +531,7 @@ def cmd_invite(args) -> int:
         if pending_person_request(home, copy, name, entry["invite"], kinds_sha) is None:
             if not entry.get("admitted"):
                 entry.update(admitted=True, admitted_at=now_utc())
-                write_json(home.join, state)
+                save_entry(home, name, entry)
             say(f"{name} is already admitted (its helper slip is in this copy and in the shared folder). "
                 "Nothing new was admitted.")
             return 0
@@ -499,8 +539,16 @@ def cmd_invite(args) -> int:
     if entry is None:
         entry = state["invites"][name] = {"invite": secrets.token_hex(8), "kinds_sha256": kinds_sha,
                                           "created_at": now_utc(), "admitted": False}
-        home.root.mkdir(parents=True, exist_ok=True)
-        write_json(home.join, state)
+        if args.github:
+            entry.update(github=args.github, person=args.person)
+        save_entry(home, name, entry)
+    elif args.github and not entry.get("admitted") and not person_only:
+        if entry.get("github") and entry["github"].lower() != args.github.lower():
+            raise JoinError(f"the invite for {name} was made for the GitHub login {entry['github']}, not "
+                            f"{args.github}; nothing was changed")
+        if entry.get("github") is None:
+            entry.update(github=args.github, person=args.person)
+            save_entry(home, name, entry)
     invite = entry["invite"]
     code = make_code(copy.owner_public_key, kinds_sha, name, invite)
 
@@ -510,7 +558,7 @@ def cmd_invite(args) -> int:
         say(f"To add the machine {name}, run this on that machine, in the project's folder (its code must be at "
             "the same commit as this machine's):")
         say("")
-        say(f"  {script_line()} {code}")
+        say(f"  {invite_line(code, name, entry)}")
         say("")
         say("The code holds nothing secret: this machine's public key, the kinds file's fingerprint, the new "
             "name and an invite number. Give it to the other machine yourself, straight from you (a chat message "
@@ -521,6 +569,7 @@ def cmd_invite(args) -> int:
 
     raw, data, key = wait_for_request(home, name, invite, kinds_sha, args.wait_seconds)
     key_id = data["key_id"]   # worked out again by `request_problem` from the request's own fields
+    login_problem(data, args.github or entry.get("github"), home, name)
     if "github" in data:
         start.check_helpers(start.project_of(Path.cwd()), {p for p in (start.up_pid(copy.root),) if p})
         who = f", for the person {data['person']} with the GitHub account {data['github']},"
@@ -556,7 +605,7 @@ def cmd_invite(args) -> int:
     entry.update(admitted=True, admitted_at=now_utc(), key_id=key_id)
     if "github" in data:
         entry.update(person=data["person"], github=data["github"])
-    write_json(home.join, state)
+    save_entry(home, name, entry)
     if person_only:
         say(f"Signed and installed the slip for {data['person']} (GitHub account {github_user.login}), and put it "
             f"in {home.slips}.")
@@ -899,6 +948,9 @@ def invite_parser() -> argparse.ArgumentParser:
     p.add_argument("--home", metavar="DIR", help="the owner's home (default: the one start made for this project)")
     p.add_argument("--key", metavar="PATH", help="the owner key (default: the one start used)")
     p.add_argument("--name", metavar="COPY", help=f"the new copy's name (default <person>-m2, -m3 ...; at most {NAME_MAX} characters)")
+    p.add_argument("--github", metavar="LOGIN", help="the invite is for a person who signs with this GitHub login: the "
+                   "line then carries --github and --person, and a request from another login is refused")
+    p.add_argument("--person", metavar="NAME", help="with --github: the name the team will know the person by")
     p.add_argument("--key-fingerprint", metavar="FP", help="for a GitHub person: the fingerprint of the `Relate ` key "
                    "to admit, when the newest was not made in the last 30 minutes or there are several")
     p.add_argument("--wait-seconds", type=float, default=WAIT_SECONDS, metavar="N",
