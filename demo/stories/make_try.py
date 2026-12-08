@@ -633,7 +633,16 @@ def play_pass(me, start: dict, base: Path, work: Path, number: int) -> dict:
                               "assertion": passkey.assertion(draft["statement"].encode("utf-8"), ORIGIN)}, drafting)
         if status != 200 or signed.get("outcome") != "accepted":
             raise StoryError(f"the change was not confirmed ({status}): {signed}")
+        CLOCK.at("11:02:01")   # Maya's marks (which part answers which scoring line) are confirmed by the same click, so the program can see Texts has no builder
+        marks = [(draft_texts(draft) if c == "texts" else me._cid(c), me._line_id(name)) for c, name in me.LINE_MARKS]
+        statement = me.event.build_answers("maya", "maya", me.ANSWERS_ID, "idea-maya-shiftapp", me.EVENT_ID, marks)
+        out = w.gks["maya"].submit_person_statement("maya", statement, passkey.assertion(statement.encode("utf-8"), ORIGIN),
+                                                    me.passkeys.b64u_encode(passkey.credential_id))
+        if out.outcome != "accepted":
+            raise StoryError(f"Maya's marks were refused: {out.headline}")
         confirm_run = len(REC.steps) - 1
+        titles = dict(me.ex.CHOICES)
+        also = [{"statement": statement, "shows": [f"“{titles[c]}” answers “{name}”." for c, name in me.LINE_MARKS]}]
         w.swap()
         CLOCK.at(HEAR_AT)
         for copy in me.COPIES:
@@ -647,14 +656,6 @@ def play_pass(me, start: dict, base: Path, work: Path, number: int) -> dict:
             helper_does(w, "priya", {"action": "add_link", "link": "SAID", "from_id": ids[aid], "to_id": said})
             helper_does(w, "priya", {"action": "add_link", "link": "OF", "from_id": said, "to_id": v2})
         w.swap()
-        CLOCK.at("11:02:40")   # Maya marks which part answers which scoring line, so the program can see Texts has no builder
-        marks = [(draft_texts(draft) if c == "texts" else me._cid(c), me._line_id(name)) for c, name in me.LINE_MARKS]
-        statement = me.event.build_answers("maya", "maya", me.ANSWERS_ID, "idea-maya-shiftapp", me.EVENT_ID, marks)
-        out = w.gks["maya"].submit_person_statement("maya", statement, passkey.assertion(statement.encode("utf-8"), ORIGIN),
-                                                    me.passkeys.b64u_encode(passkey.credential_id))
-        if out.outcome != "accepted":
-            raise StoryError(f"Maya's marks were refused: {out.headline}")
-        w.swap()
         CLOCK.at(LATE_AT)   # theo-codex-1 is away for six minutes and hears version 2 then
         hear(me, w, "theo", "theo-codex-1", v2)
         w.swap()
@@ -665,7 +666,7 @@ def play_pass(me, start: dict, base: Path, work: Path, number: int) -> dict:
         if take is None:
             raise StoryError('"Who takes Texts?" is not in the feed')
         confirm = {"id": "confirm", "does": "confirm", "draft": turn["draft"]["id"], "statement": draft["statement"],
-                   "shows": shows(me, draft_body(me, version_before, turn["id"])),
+                   "shows": shows(me, draft_body(me, version_before, turn["id"])), "also": also,
                    "run": confirm_run, "play": trunk_n, "answers": confirm_answers,
                    "says": agent_messages(feed_of(confirm_answers), known)}
         # 3. tap
@@ -894,6 +895,12 @@ def check_story(story: dict, proof: dict | None = None) -> None:
     message = next((m for m in story["beats"][2]["answers"]["GET /api/talk/chat"]["body"]["team"]["messages"] if m["id"] == tap["message"]), None)
     need(message is not None, "the tap's message is not in its feed")
     need(sorted(c["button"] for c in tap["choices"]) == sorted(b["id"] for b in message["buttons"]), "the choices are not one for each button")
+    need(confirm.get("also") and all(sorted(a) == ["shows", "statement"] and a["shows"] for a in confirm["also"]), "the confirm beat's `also` is empty or its entries are wrong")
+    signed_text = lambda s: ((s["entry"] or {}).get("record") or {}).get("action", {}).get("statement")
+    marks_at = [i for i, s in enumerate(trunk) if signed_text(s) in [a["statement"] for a in confirm["also"]]]
+    need(len(marks_at) == 1 and len(confirm["also"]) == 1, "the marks' statement is not recorded once, word for word, in the trunk")
+    need(marks_at[0] >= 1 and signed_text(trunk[marks_at[0] - 1]) == confirm["statement"], "the marks do not follow the change's step directly")
+    need(marks_at[0] <= confirm["run"] <= confirm["play"], "the change, the marks and the confirm are not in order")
     for beat in (ask, confirm, tap):
         ids = {m["id"] for m in beat["answers"]["GET /api/talk/chat"]["body"]["team"]["messages"]}
         need(set(beat["says"]) <= ids, f"the {beat['id']} beat says a message that is not in its feed")
