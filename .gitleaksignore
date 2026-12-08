@@ -43,3 +43,15 @@ aac59dfeaf46d80e5dd6184317e55ed12e975410:web/sessions/example/replay.json:generi
 c7949a8e793f4578053cc83d1a254d4678f50404:web/sessions/example/replay.json:generic-api-key:1
 f91af28f141f1164fd3441e410daf526548aeaf3:web/sessions/example/replay.json:generic-api-key:1
 c418b890705f57b34331d2af7d75719bf39a9787:web/sessions/example/replay.json:generic-api-key:1
+# the remade saved example: the software passkey's made-up authenticator data and credential in demo/sessions/example/records and its copy in web/sessions/example/replay.json (the demo tests commit)
+8066d32bc108ea7a76fcf0d3ad9b1cf2ac4362b4:demo/sessions/example/records/maya.jsonl:generic-api-key:79
+8066d32bc108ea7a76fcf0d3ad9b1cf2ac4362b4:demo/sessions/example/records/maya.jsonl:generic-api-key:80
+8066d32bc108ea7a76fcf0d3ad9b1cf2ac4362b4:demo/sessions/example/records/maya.jsonl:generic-api-key:81
+8066d32bc108ea7a76fcf0d3ad9b1cf2ac4362b4:demo/sessions/example/records/maya.jsonl:generic-api-key:82
+8066d32bc108ea7a76fcf0d3ad9b1cf2ac4362b4:web/sessions/example/replay.json:generic-api-key:1
+# the demo tests' runner test: a made-up AWS-key-shaped string the output hiding must hide (test data, no secret)
+2e17c996b8504e8861b1094fea8ce99727604161:tests/test_demo_tests_runner.py:aws-access-token:106
+# the demo tests runner test's made-up Stripe-shaped and private-key-shaped strings (test data for the output hiding, no secret)
+34c16d624ca499a89befa962de0fe896397157d9:tests/test_demo_tests_runner.py:stripe-access-token:367
+34c16d624ca499a89befa962de0fe896397157d9:tests/test_demo_tests_runner.py:private-key:361
+34c16d624ca499a89befa962de0fe896397157d9:tests/test_demo_tests_runner.py:private-key:370

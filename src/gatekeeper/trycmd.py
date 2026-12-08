@@ -247,9 +247,11 @@ def demo_section(conn, changes_path) -> list[str]:
     """DEMO: "can we demo right now?" for the saved example's demo (docs/demo-check.md): the deadline,
     each step with its state and why, and the queries that read the steps and their runs. A copy
     with no demo (an older saved session) prints one line saying so."""
+    from . import switches
     from .cli import _change_line, _reason_line
+    tests = switches.is_on("demo_tests", Path(changes_path).parent)
     try:
-        state = demostate.demo_state(conn, changes_path, now=DEMO_NOW)
+        state = demostate.demo_state(conn, changes_path, now=DEMO_NOW, tests=tests)
     except demostate.DemoStateError as e:
         return ["", f"DEMO: none ({e})"]
     d = state["demo"]
@@ -266,7 +268,13 @@ def demo_section(conn, changes_path) -> list[str]:
             out.append(f"     last run: {s['run']['who']} at {s['run']['at'][11:19]}"
                        + (f", and {s['worked_means']}" if s["state"] == demostate.WORKED else ""))
         out += [f"     changed since the run: {_change_line(c)}" for c in s["changes"]]
-    counts = {name: sum(1 for s in steps if s["state"] == name) for name in demostate.STATES}
+        if tests:
+            out += [f"     {line}" for line in demostate.test_lines(s)]
+    if tests:
+        out.append(f"  {state['tests']['line']}")
+        out += [f"  {line}" for line in state["tests"]["cannot_see"]]
+    counts = {name: sum(1 for s in steps if s["state"] == name)
+              for name in demostate.STATES + ((demostate.TEST_FAILED,) if tests else ())}
     out.append("  " + ", ".join(f"{n} {name}" for name, n in counts.items() if n)
                + f" (of {len(steps)} steps; broken ones come first)")
     asked = {q["name"]: q for q in state["queries"]}
@@ -283,7 +291,9 @@ def event_section(conn, changes_path) -> list[str]:
     with what answers it, each required item with the steps that show it, and the queries that read
     the lines and the items. A copy with no event (an older saved session) prints one line saying so."""
     try:
-        state = eventstate.event_state(conn, changes_path, now=DEMO_NOW)
+        from . import switches
+        state = eventstate.event_state(conn, changes_path, now=DEMO_NOW,
+                                       tests=switches.is_on("demo_tests", Path(changes_path).parent))
     except demostate.DemoStateError as e:
         return ["", f"EVENT: none ({e})"]
     ev = state["event"]

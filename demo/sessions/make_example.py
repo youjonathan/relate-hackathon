@@ -31,7 +31,7 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from gatekeeper import actions, changes, crew, demo, event, eventtext, hooks, gatekeeper as gk_module, keys, passkeys, research, saidback, session, slips, team_example as ex
+from gatekeeper import actions, changes, crew, demo, demotests, event, eventtext, hooks, gatekeeper as gk_module, keys, passkeys, research, saidback, session, slips, team_example as ex
 from gatekeeper.copy import Copy, init_copy, install_slip, store_helper_key
 from gatekeeper.gatekeeper import Gatekeeper
 from gatekeeper.kinds import load as load_kinds
@@ -54,6 +54,7 @@ HELPER_ALLOW = [
     "add SaidBack (line, at)", "link Agent SAID SaidBack", "link SaidBack OF Version",
     "link Agent WORKS_FOR Person",
     *research.SLIP_LINES,
+    *demotests.SLIP_LINES,
 ]
 IDEA_TITLE = ex.IDEA_TITLE
 V1_SENTENCE = "Volunteers pick food-bank shifts on a calendar, in an app."  # the design's words
@@ -117,6 +118,44 @@ DEMO_STEPS = [
     ("demostep-maya-s4", ("groundwork",), "Start the app on a fresh laptop with the setup steps."),
 ]
 DEMO_RUNS = [("11:22:30", "run-maya-r1", "demostep-maya-s1"), ("11:24:10", "run-maya-r2", "demostep-maya-s2")]
+# The demo tests' results (docs/example.md, "The demo check in the example"), all MADE UP for the example:
+# no test ran, and the example's project code is not in this repo. Each is (laptop, time on the script's clock,
+# id, step, commit key, result, seconds, exit code, output); the commit is 40 hex made from the fixed words in
+# TEST_COMMITS, and the gatekeeper sets each record's `at` from the clock, never the script.
+TEST_COMMITS = {"c1": hashlib.sha1(b"example commit 1").hexdigest(), "c2": hashlib.sha1(b"example commit 2").hexdigest()}
+S3_FAILED = ("============ test session starts ============\n"
+             "collected 1 item\n"
+             "demo-tests/test_reminders.py F\n"
+             "FAILED demo-tests/test_reminders.py::test_reminder_text - ImportError: cannot import name "
+             "'google_user' from 'signin'\n"
+             "1 failed in 0.4s")
+S2_FAILED = ("============ test session starts ============\n"
+             "collected 1 item\n"
+             "demo-tests/test_dashboard.py F\n"
+             "FAILED demo-tests/test_dashboard.py::test_filled_shifts - KeyError: 'shift_date' (filters.py, line 18)\n"
+             "1 failed in 0.3s")
+DEMO_TEST_RUNS = [
+    ("maya", "11:21:00", "testrun-maya-t1", "demostep-maya-s1", "c1", "passed", 3, 0,
+     "collected 1 item\ndemo-tests/test_texts.py .\n1 passed in 2.9s"),
+    ("maya", "11:21:10", "testrun-maya-t2", "demostep-maya-s2", "c1", "passed", 2, 0,
+     "collected 1 item\ndemo-tests/test_dashboard.py .\n1 passed in 1.8s"),
+    ("maya", "11:21:20", "testrun-maya-t3", "demostep-maya-s3", "c1", "failed", 1, 1, S3_FAILED),
+    ("maya", "11:21:40", "testrun-maya-t4", "demostep-maya-s4", "c1", "passed", 40, 0,
+     "collected 1 item\ndemo-tests/test_fresh_start.py .\n1 passed in 39.6s"),
+    ("priya", "11:27:00", "testrun-priya-t1", "demostep-maya-s2", "c2", "failed", 1, 1, S2_FAILED),
+]
+
+
+def record_test_runs(s, laptop: str) -> None:
+    """Each made-up demo test result of one laptop, through that laptop's own helper identity."""
+    for copy, hms, tid, step, commit, result, seconds, code, output in DEMO_TEST_RUNS:
+        if copy != laptop:
+            continue
+        s.at(hms)
+        run_id = s.do(copy, {"action": "add_item", "kind": "TestRun", "item_id": tid,
+                             "fields": {"result": result, "commit": TEST_COMMITS[commit], "dirty": "no",
+                                        "seconds": str(seconds), "exit_code": str(code), "output": output}})
+        s.do(copy, {"action": "add_link", "link": "OF", "from_id": run_id, "to_id": step})
 # 11:04:00 theo-codex-1 (whose first task serves Google sign-in) takes a new piece of work and changes
 # signin.py, after Maya signed version 2 at 11:02 and before it hears at 11:08: "built before it heard"
 BEFORE_HEARD_AT = "11:04:00"
@@ -804,6 +843,7 @@ def build(work: Path, target: Path) -> Path:
             s.sign_demo(demo.build_steps("maya", "maya", "demo-maya-d1", idea,
                                          [(sid, [_cid(c) for c in parts], text) for sid, parts, text in DEMO_STEPS],
                                          "", DEMO_DEADLINE))
+            record_test_runs(s, "maya")  # 11:21:00 to 11:21:40, on Maya's laptop, made up
             for hms, run_id, step in DEMO_RUNS:
                 s.at(hms)
                 s.sign_demo(demo.build_run("maya", "maya", run_id, step))
@@ -818,6 +858,8 @@ def build(work: Path, target: Path) -> Path:
             for path in paths:
                 file_id = s.do("priya", {"action": "add_if_absent", "kind": "File", "fields": {"path": path}})
                 s.do("priya", {"action": "add_link", "link": "CHANGED", "from_id": work_id, "to_id": file_id})
+            s.swap()
+            record_test_runs(s, "priya")  # 11:27:00, on Priya's laptop after the filters work, made up
             s.swap()
             # 11:28:00 Maya signs her marks (the event was signed first, at 10:58:00)
             s.at(ANSWERS_AT)

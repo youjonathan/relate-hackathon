@@ -163,7 +163,7 @@ def test_the_newer_team_file_only_adds_to_the_one_before_the_judgment():
     assert kindsupgrade.problems(new, old) != []
     assert set(new.fields) - set(old.fields) == {"LineKinds", "Check", "Card", "Judgment", "Overturn", "Session", "Ended",
                                                        "Decided", "Rights", "RightsLine", "RightsClass", "Ask", "AskAnswer", "Dependency", "Question", "Option", "Pick", "Raised",
-                                                       "TalkTurn", "Handout", "Message"}   # and the sessions', decided, rights' and talk box's ones, added beside
+                                                       "TalkTurn", "Handout", "Message", "TestRun"}   # and the sessions', decided, rights' and talk box's ones, added beside
     assert new.fields["Check"] == {"at", "found", "proof", "given"}
     assert new.fields["Card"] == {"at", "question"}
     assert new.fields["Judgment"] == {"at", "answer", "words"}

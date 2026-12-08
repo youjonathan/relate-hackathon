@@ -21,7 +21,7 @@
 
   function fresh() {
     return { ans: null, loaded: false, idea: null, watch: null, ctx: null, mode: 'read',
-      run: null, ed: null, seeOpen: false, workedOpen: false, open: {}, nextKey: 1 };
+      run: null, ed: null, seeOpen: false, workedOpen: false, open: {}, outOpen: {}, nextKey: 1 };
   }
 
   // ---- small helpers ----
@@ -41,6 +41,7 @@
     return 'The server answered ' + (r ? r.status : 'nothing') + '.';
   }
   function demo() { return S && S.ans && S.ans.demo ? S.ans.demo : null; }
+  function testsOn() { var d = demo(); return !!(d && d.tests && d.tests.on); }   // the switch demo_tests: the answer's demo has a tests part
   function deadline() {   // with a demo, the demo's own line (it counts the demo's deadline); without one, GET /api/demo's top-level line (the event's or none)
     var a = S && S.ans;
     return a ? (a.demo && a.demo.deadline) || a.deadline || null : null;
@@ -109,15 +110,20 @@
     }
   }
 
-  // ---- the four states ----
-  var STATE_LABELS = {   // the one place the four states' words are written; Product's layout reads them through App.demoStateLabel
+  // ---- the four states (and, with the switch demo_tests on, a fifth) ----
+  var TEST_FAILED = 'broken (test failed)';
+  var NO_TEST = 'No test result yet.';
+  function isBroken(st) { return st.state === 'broken by a cut' || st.state === TEST_FAILED; }
+  var STATE_LABELS = {   // the one place the states' words are written; Product's layout reads them through App.demoStateLabel
     'broken by a cut': 'Broken by a cut',
+    'broken (test failed)': 'Broken (test failed)',
     'run it again': 'Run it again',
     'never run': 'Never run',
     'worked': 'Worked'
   };
   var PILL_LOOK = {   // the pill's and the dot's classes for each state
     'broken by a cut': ['pill dm-st', 'dot stop'],
+    'broken (test failed)': ['pill dm-st dm-tf', 'dot stop dm-sq'],   // a square red mark, a red outline: not the cut's round dot
     'run it again': ['pill attn dm-st', 'dot hollow attn'],
     'never run': ['pill soon dm-st', 'dot hollow'],
     'worked': ['pill dm-st', 'dot go']
@@ -142,6 +148,8 @@
     var h = '';
     if (st.state === 'broken by a cut') {
       (st.reasons || []).forEach(function (r) { h += '<div class="dm-det">' + reasonLine(r) + '</div>'; });
+    } else if (st.state === TEST_FAILED) {
+      h += '<div class="dm-det">The step’s newest test did not pass, so it counts as broken until a test passes.</div>';
     } else if (st.state === 'never run') {
       h += '<div class="dm-det">Nobody has confirmed that this step ran and worked.</div>';
     } else if (st.state === 'worked') {
@@ -161,6 +169,35 @@
       h += '<div class="dm-det t3">Recorded files that are in none of the project\'s working folders: ' + st.files_missing.map(esc).join(', ') + '.</div>';
     }
     return h;
+  }
+
+  // ---- the tests (docs/demo-check.md, "Test results"): every string is from another laptop's record, so it is set as text ----
+  function versionWord(version) {   // "version v2" as a link to the change's page, else "a change"
+    var l = versionLink(version);
+    return l === 'a change' ? l : 'version ' + l;
+  }
+  function testAgainLine(r) {   // one reason to test again, in the words of `python -m gatekeeper demo` (with "confirmed", never "signed")
+    var by = ' (confirmed by ' + esc(personName(r.who) || 'someone') + (clock(r.at) ? ' at ' + esc(clock(r.at)) : '') + ')';
+    switch (r.kind) {
+      case 'work landed': return 'work landed in commit ' + esc(String(r.commit_to || '').slice(0, 7)) + ': ' + (r.files || []).map(esc).join(', ') + '.';
+      case 'no record': return 'the result’s own record is not in this copy’s change log, so what changed since cannot be told.';
+      case 'part dropped': return versionWord(r.version) + ' dropped ' + quoted(r.part) + by + '.';
+      case 'part added': return versionWord(r.version) + ' added ' + quoted(r.part) + ' under ' + quoted(r.parent) + by + '.';
+      case 'need added': return versionWord(r.version) + ' added a need: ' + quoted(r.part) + ' needs ' + quoted(r.needed) + by + '.';
+      default: return esc(r.what || r.kind || '') + '.';
+    }
+  }
+  function testHtml(st) {   // under an opened step: its test line, one line for each reason to test again, and its output one click away
+    var t = st.test, h = '<div class="dm-tst">';
+    if (!t) return h + '<div class="dm-det dm-tl">' + esc(NO_TEST) + '</div></div>';
+    h += '<div class="dm-det dm-tl">' + esc(t.line) + '</div>';
+    (st.test_again || []).forEach(function (r) { h += '<div class="dm-det dm-ta">To test again: ' + testAgainLine(r) + '</div>'; });
+    var open = !!S.outOpen[st.id], out = t.output == null ? '' : String(t.output);
+    if (out === '') return h + '<div class="dm-det t3">The test printed no output.</div></div>';
+    h += '<div class="dm-det"><span class="lk dm-link" data-dm="out-toggle" data-id="' + esc(st.id) + '" role="button" tabindex="0" aria-expanded="' + (open ? 'true' : 'false') + '">' +
+      (open ? 'Hide the test’s output' : 'Show the test’s output') + '</span></div>';
+    if (open) h += '<pre class="dm-code dm-out">' + esc(out) + '</pre>';
+    return h + '</div>';
   }
 
   function runPanel(st) {
@@ -198,9 +235,10 @@
 
   // The answer, worked out from the steps' states: "Not yet: 1 step broken by a cut, 1 to run again, 1 never run. 1 worked."
   function answerLine(steps) {
-    var cut = countOf(steps, 'broken by a cut'), again = countOf(steps, 'run it again'), never = countOf(steps, 'never run'), ok = countOf(steps, 'worked');
+    var cut = countOf(steps, 'broken by a cut'), failed = countOf(steps, TEST_FAILED), again = countOf(steps, 'run it again'), never = countOf(steps, 'never run'), ok = countOf(steps, 'worked');
     var bits = [];
     if (cut) bits.push(cut + (cut === 1 ? ' step' : ' steps') + ' broken by a cut');
+    if (failed) bits.push(failed + (failed === 1 ? ' step' : ' steps') + ' broken by a failed test');
     if (again) bits.push(again + ' to run again');
     if (never) bits.push(never + ' never run');
     if (!bits.length) return 'Yes: every step worked.';
@@ -218,6 +256,7 @@
     }
     if (st.state === 'run it again') return 'Changed since the run' + (clock(run.at) ? ' at ' + clock(run.at) : '') + '.';
     if (st.state === 'never run') return 'Nobody has run it yet.';
+    if (st.state === TEST_FAILED) return st.test && st.test.result === 'timed out' ? 'Its test timed out.' : 'Its test failed.';
     var r = (st.reasons || [])[0];
     if (!r) return '';
     var gone = r.cut_part && r.nested ? r.cut_part : (r.culprit || r.needed || r.within || r.part);
@@ -228,7 +267,7 @@
   }
 
   function stepHtml(st) {
-    var broken = st.state === 'broken by a cut';
+    var broken = isBroken(st);
     var running = !!(S.run && S.run.step === st.id);
     var open = running || !!S.open[st.id];
     var h = '<div class="dm-step dm-rs' + (open ? ' dm-on' : '') + '" data-step="' + esc(st.id) + '">' +
@@ -239,6 +278,7 @@
       h += '<div class="dm-more">';
       if (st.parts && st.parts.length) h += '<div class="dm-pl"><span class="dm-lab">Parts</span>' + partsHtml(st.parts) + '</div>';
       h += stepDetail(st);
+      if (testsOn()) h += testHtml(st);
       if (!broken && !running) h += '<div class="acts dm-acts"><span class="btn sm" data-dm="ran" data-id="' + esc(st.id) + '" role="button" tabindex="0">I ran it and it worked</span></div>';
       h += runPanel(st) + '</div>';
     }
@@ -258,7 +298,7 @@
     h += '<div class="dm-answer">' + esc(answerLine(steps)) + '</div>';
     if (dl) h += '<div class="dm-dl">' + dl + '</div>';
     if (!signer()) h += '<div class="note dm-warn dm-nosigner">No one is set to confirm changes on this laptop, so nothing here can be confirmed. <span class="lk dm-link" data-go="#/new">Open New change</span></div>';
-    h += '<div class="dm-list">' + steps.map(stepHtml).join('') + '</div></div></div>';
+    h += '<div class="dm-list' + (testsOn() ? ' dm-tx' : '') + '">' + steps.map(stepHtml).join('') + '</div></div></div>';
     // the check's own small print, in the right column
     h += '<aside class="dm-side"><div class="dm-sh">About this check</div>';
     if (d.demo && d.demo.signer) {
@@ -269,6 +309,11 @@
     if (means) h += foldHtml('worked-toggle', 'What “worked” means', S.workedOpen, '<div class="dm-det">' + esc(means) + '.</div>');
     var see = '';
     (d.cannot_see || []).forEach(function (t) { see += '<div class="dm-li"><span class="tk"><i></i></span><span class="dm-lt">' + esc(t) + '</span></div>'; });
+    if (testsOn()) {   // the tests part's own summary and cannot-see lines come after the answer's
+      [d.tests.line].concat(d.tests.cannot_see || []).forEach(function (t) {
+        if (t) see += '<div class="dm-li"><span class="tk"><i></i></span><span class="dm-lt">' + esc(t) + '</span></div>';
+      });
+    }
     h += foldHtml('see-toggle', 'What this cannot see', S.seeOpen, see);
     return h + '</aside></div>';
   }
@@ -556,6 +601,7 @@
     else if (a === 'start-write') openEditor(true);
     else if (a === 'see-toggle') { S.seeOpen = !S.seeOpen; render(); }
     else if (a === 'worked-toggle') { S.workedOpen = !S.workedOpen; render(); }
+    else if (a === 'out-toggle') { var oid = attr(n, 'data-id'); S.outOpen[oid] = !S.outOpen[oid]; render(); }
     else if (a === 'step-toggle') { var sid = attr(n, 'data-id'); S.open[sid] = !S.open[sid]; render(); }
     else if (a === 'ed-cancel') cancelEdit();
     else if (a === 'ed-review') review();
@@ -594,7 +640,7 @@
 
   function onKey(e) {
     if (!S) return;
-    if ((e.key === 'Enter' || e.key === ' ') && e.target && e.target.getAttribute && /^((step|worked|see)-toggle|ran|run-sign|run-cancel)$/.test(e.target.getAttribute('data-dm') || '')) {
+    if ((e.key === 'Enter' || e.key === ' ') && e.target && e.target.getAttribute && /^((step|worked|see|out)-toggle|ran|run-sign|run-cancel)$/.test(e.target.getAttribute('data-dm') || '')) {
       if (e.preventDefault) e.preventDefault();
       onClick({ target: e.target });
       return;
@@ -644,7 +690,7 @@
       if (key != null && el.querySelector) {
         var n = el.querySelector('[data-f="' + key + '"]');
         if (n) { n.focus(); try { n.setSelectionRange(s0, s1); } catch (e2) { /* not a text field */ } }
-      } else if (fold && /^((step|worked|see)-toggle|ran|run-sign|run-cancel)$/.test(fold) && el.querySelectorAll) {
+      } else if (fold && /^((step|worked|see|out)-toggle|ran|run-sign|run-cancel)$/.test(fold) && el.querySelectorAll) {
         var found = null, opens = el.querySelectorAll('[data-dm="' + fold + '"]');
         for (var i = 0; i < opens.length; i++) if (opens[i].getAttribute('data-id') === foldId) { found = opens[i]; break; }
         if (!found && /^(ran|run-)/.test(fold)) {   // the run panel opened, changed or closed: focus goes to its first button, or back to the step's row

@@ -34,8 +34,10 @@ From the repo root:
 - While the WebAssembly file is held back (a few seconds, through Playwright's route) the app is covered with a solid veil and the loading line, and no empty Graph shows.
 - The opening play waits for a visible tab; opening on the Graph adds no history entry; the step line says the person's name once; a query with no rows because the slider stands before its change says so; `/api/copies` carries `"person": null`.
 
+- The switch `demo_tests`: a fresh page counts its requests for `src/gatekeeper/app/switches.json` over a load and four screens (exactly one), and `/api/event` (answered in the page) carries `tests.on` as the file says and a result line for each step with a test (the saved example's five `TestRun`s are four steps' newest results). The page has no Event or Demo screen, so no screen draws a test line; the check says so and `product-switch-on.png` shows Product, the home.
+
 ## Pictures
-`control-bar.png`, `control-bar-1366x768.png`, `control-bar-1024x700.png`, `control-bar-800x600.png`, `loading.png`, `drawer-query.png`, `drawer-typed.png`, `drawer-reset.png`; with the answers also `graph-end.png`, `product.png`, `change.png`, `helpers.png` and `graph-mid-light.png`, `graph-opening-light.png`, `graph-1440x900.png`, `graph-1440x800.png`, `graph-1280x720.png` and `product-1440x800.png`, `change-1440x800.png`, `helpers-1440x800.png`.
+`control-bar.png`, `control-bar-1366x768.png`, `control-bar-1024x700.png`, `control-bar-800x600.png`, `loading.png`, `drawer-query.png`, `drawer-typed.png`, `drawer-reset.png`; with the answers also `graph-end.png`, `product.png`, `change.png`, `helpers.png` and `graph-mid-light.png`, `graph-opening-light.png`, `graph-1440x900.png`, `graph-1440x800.png`, `graph-1280x720.png` and `product-switch-on.png` and `product-1440x800.png`, `change-1440x800.png`, `helpers-1440x800.png`.
 
 ## What it needs
 `/opt/miniconda3/bin/python` with Playwright (the repo's `.venv` does not have it) and a Chromium headless shell in `~/Library/Caches/ms-playwright/`.
