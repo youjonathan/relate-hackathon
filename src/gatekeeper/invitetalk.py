@@ -7,7 +7,7 @@ The line to send and the admit command are made by `invites.py`, never by a mode
 import re
 
 from . import invites
-from .join import group4
+from .invitecodes import group4
 from .talkchat import NOT_YET, Item, button
 
 # ---- the words (the owner picks the shared agent's wording later) ----------------------------------

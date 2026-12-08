@@ -1,5 +1,5 @@
 """The contract for "Invite a teammate" (the switch `invite`): what the page server, Talk and the side bar read and do.
-It reuses `join.py`'s own code, so an invite made here is the one `join invite` makes before it waits and
+It reuses the code `join` makes its invites with (`invitecodes.py`), so an invite made here is the one `join invite` makes before it waits and
 `join invite --name NAME` finishes. Nothing here holds or opens a key; the key-id check, the GitHub fingerprint
 check and the passphrase stay in Terminal (docs/join.md)."""
 
@@ -7,9 +7,9 @@ import os
 import secrets
 from pathlib import Path
 
-from . import githubkeys, join, start
+from . import invitecodes, sshkeys
 from .copy import Copy, CopyError
-from .start import StartError
+from .invitecodes import StartError
 
 
 class InviteError(Exception):
@@ -47,7 +47,7 @@ def owner_home(copy_dir) -> Path | None:
     this copy)."""
     try:
         copy = Path(copy_dir).resolve()
-        saved = start.read_json(copy.parent / "start.json")
+        saved = invitecodes.read_json(copy.parent / "start.json")
         if saved is None or not isinstance(saved.get("copy_dir"), str):
             return None
         return copy.parent if Path(saved["copy_dir"]).resolve() == copy else None
@@ -55,10 +55,10 @@ def owner_home(copy_dir) -> Path | None:
         return None
 
 
-def _owner(home) -> tuple[join.JoinHome, dict, Copy]:
-    home = join.JoinHome(Path(home))
+def _owner(home) -> tuple[invitecodes.JoinHome, dict, Copy]:
+    home = invitecodes.JoinHome(Path(home))
     try:
-        saved = start.read_json(home.state)
+        saved = invitecodes.read_json(home.state)
         if saved is None:
             raise InviteTaken(NOT_OWNER)
         copy = Copy.open(home.copy)
@@ -71,7 +71,7 @@ def _owner(home) -> tuple[join.JoinHome, dict, Copy]:
 
 def make(home, name, github=None, person=None) -> dict:
     """Make an invite exactly as `join invite` does before it waits (written into `<home>/join.json`) and answer
-    `{"name", "code", "line", "made_at"}`. `line` is `join.script_line()` + " " + `code`, plus
+    `{"name", "code", "line", "made_at"}`. `line` is `invitecodes.script_line()` + " " + `code`, plus
     ` --github LOGIN --person NAME` when `github` is given (`person` defaults to `name`). Raises InviteError with one
     plain line when it cannot be made (a name in use, a bad name, no owner key).
 
@@ -86,37 +86,37 @@ def make(home, name, github=None, person=None) -> dict:
     person = (person or "").strip().lower() or None
     if person and not github:
         raise InviteError(NEEDS_GITHUB)
-    if github is not None and not githubkeys.is_login(github):
+    if github is not None and not sshkeys.is_login(github):
         raise InviteError(NOT_LOGIN.format(github=github))
     if not os.path.exists(saved.get("key", "")):
         raise InviteTaken(KEY_MISSING)
     try:
-        state = join.read_owner_state(home)
-        taken = join.names_in_use(home, copy, state)
+        state = invitecodes.read_owner_state(home)
+        taken = invitecodes.names_in_use(home, copy, state)
         if github is not None:
             person = person or name
             try:
-                start.check_person(person)
+                invitecodes.check_person(person)
             except StartError:   # its own sentence: `check_person`'s carries an example name
-                raise InviteError(BAD_PERSON.format(person=person, max=start.PERSON_MAX)) from None
-            book, _errors = join.copy_mod.load_slipbook(copy)
+                raise InviteError(BAD_PERSON.format(person=person, max=invitecodes.PERSON_MAX)) from None
+            book, _errors = invitecodes.copy_mod.load_slipbook(copy)
             if book.history(person) or person in taken:
                 raise InviteTaken(PERSON_TAKEN.format(person=person))
             if name == person:
-                name = person + start.COPY_SUFFIX
-        if not join.COPY_NAME.fullmatch(name) or len(name) > join.NAME_MAX:
-            raise InviteError(BAD_NAME.format(max=join.NAME_MAX))
+                name = person + invitecodes.COPY_SUFFIX
+        if not invitecodes.COPY_NAME.fullmatch(name) or len(name) > invitecodes.NAME_MAX:
+            raise InviteError(BAD_NAME.format(max=invitecodes.NAME_MAX))
         if name == copy.name or name in taken:
             raise InviteTaken(NAME_TAKEN.format(name=name))
-        entry = {"invite": secrets.token_hex(8), "kinds_sha256": copy.kinds.sha256, "created_at": join.now_utc(),
+        entry = {"invite": secrets.token_hex(8), "kinds_sha256": copy.kinds.sha256, "created_at": invitecodes.now_utc(),
                  "admitted": False}
         if github is not None:
             entry.update(github=github, person=person)
-        join.save_entry(home, name, entry)
+        invitecodes.save_entry(home, name, entry)
     except StartError as e:   # JoinError too: a file of ours that cannot be read, a person name that cannot be used
         raise InviteError(_one_line(e)) from None
-    code = join.make_code(copy.owner_public_key, entry["kinds_sha256"], name, entry["invite"])
-    return {"name": name, "code": code, "line": join.invite_line(code, name, entry), "made_at": entry["created_at"]}
+    code = invitecodes.make_code(copy.owner_public_key, entry["kinds_sha256"], name, entry["invite"])
+    return {"name": name, "code": code, "line": invitecodes.invite_line(code, name, entry), "made_at": entry["created_at"]}
 
 
 def _one_line(e) -> str:
@@ -124,7 +124,7 @@ def _one_line(e) -> str:
 
 
 def _login_problem(data: dict, expected) -> str:
-    """The check `join invite` makes after a request arrives (`join.login_problem`), as one stand-in sentence: "" when
+    """The check `join invite` makes after a request arrives (`invitecodes.login_problem`), as one stand-in sentence: "" when
     the request is from the GitHub login the invite was made for, or the invite has none."""
     if not isinstance(expected, str) or not expected:
         return ""
@@ -144,7 +144,7 @@ def state(home) -> list[dict]:
     (`~/Relate/join invite --name NAME`)."""
     home, _saved, copy = _owner(home)
     try:
-        invites = join.read_owner_state(home)["invites"]
+        invites = invitecodes.read_owner_state(home)["invites"]
     except StartError as e:
         raise InviteError(_one_line(e)) from None
     out = []
@@ -154,21 +154,21 @@ def state(home) -> list[dict]:
         key_id = asked_at = None
         problem = ""
         status = "waiting"
-        if entry.get("admitted") or join.helper_slip_in(copy, name + join.HELPER_SUFFIX):
+        if entry.get("admitted") or invitecodes.helper_slip_in(copy, name + invitecodes.HELPER_SUFFIX):
             status = "admitted"
         else:
             try:
-                raw = join.read_small(home.requests / f"{name}.json")
+                raw = invitecodes.read_small(home.requests / f"{name}.json")
                 if raw is not None:
-                    data, _key = join.request_problem(raw, name, entry["invite"], entry.get("kinds_sha256") or copy.kinds.sha256)
+                    data, _key = invitecodes.request_problem(raw, name, entry["invite"], entry.get("kinds_sha256") or copy.kinds.sha256)
                     status, key_id, asked_at = "asked", data["key_id"], data["made_at"]
                     problem = _login_problem(data, entry.get("github"))
-            except join.JoinError:
+            except invitecodes.JoinError:
                 pass   # a request that is not this invite's is only a request: still waiting
-        code = join.make_code(copy.owner_public_key, entry.get("kinds_sha256") or copy.kinds.sha256, name, entry["invite"])
+        code = invitecodes.make_code(copy.owner_public_key, entry.get("kinds_sha256") or copy.kinds.sha256, name, entry["invite"])
         out.append({"name": name, "github": entry.get("github"), "person": entry.get("person"), "status": status,
-                    "key_id": key_id, "asked_at": asked_at, "problem": problem, "line": join.invite_line(code, name, entry),
-                    "admit": f"{join.script_line()} invite --name {name}", "_made": str(entry.get("created_at") or "")})
+                    "key_id": key_id, "asked_at": asked_at, "problem": problem, "line": invitecodes.invite_line(code, name, entry),
+                    "admit": f"{invitecodes.script_line()} invite --name {name}", "_made": str(entry.get("created_at") or "")})
     out.sort(key=lambda d: (d["_made"], d["name"]), reverse=True)
     for d in out:
         del d["_made"]
