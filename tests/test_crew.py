@@ -318,7 +318,14 @@ def test_a_run_is_refused_for_a_copy_whose_kinds_have_no_crew_kinds(tmp_path, up
     keys.save_public_key(owner_pub, tmp_path / "owner.pub")
     root = init_copy(tmp_path / "laptop", "laptop", tmp_path / "owner.pub", old)
     helper, helper_pub = keys.generate_keypair()
-    data = helper_slip_text(L, "laptop", helper_pub, [x for x in hooks.SLIP_LINES if x not in CREW_LINES and not {"Option", "TalkTurn", "Handout", "Message", "Session", "Ended", "Decided", "Ask", "Dependency", "CREATED", "Raised", "TestRun"} & set(x.split())], 1)
+    old_kinds = load_kinds(old)   # the slip holds the lines the old kinds file can read: a kind added later never breaks this
+    def readable(line):
+        try:
+            slips.parse_grant(line, old_kinds)
+        except slips.SlipError:
+            return False
+        return True
+    data = helper_slip_text(L, "laptop", helper_pub, [x for x in hooks.SLIP_LINES if x not in CREW_LINES and readable(x)], 1)
     install_slip(Copy.open(root), data, keys.sign(owner, data))
     store_helper_key(Copy.open(root), L, helper)
     (tmp_path / "shared").mkdir()

@@ -145,7 +145,7 @@ def test_the_demo_story_is_in_the_saved_example_and_signed_by_maya():
     assert all(r["helper"] == "maya" for r in people)  # a person's own carrier key, never a helper's
     priya = [json.loads(l) for l in (ROOT / "demo/sessions/example/records/priya.jsonl").read_text().splitlines()]
     new = [r for r in priya if r["at"] >= "2026-11-28T11:26:00Z"]
-    assert len(new) == 5 and {r["helper"] for r in new} == {"priya-helper"}  # the helper's records go through its slip
+    assert len(new) == 7 and {r["helper"] for r in new} == {"priya-helper"}  # the helper's records go through its slip: five, then one scripted TestRun (add and link)
     assert new[0]["action"]["item_id"] == "work-priya-dashboardfilters"
 
 
@@ -197,9 +197,9 @@ def test_try_with_a_pace_shows_the_records_arrive_then_the_same_report():
     plain = try_cmd()
     paced = try_cmd("--pace", "5000")
     assert paced.returncode == 0 and paced.stderr == ""
-    head, _, report = paced.stdout.partition("Played 204 of 204 saved records")
-    assert head.count("\n") == 204 and "accepted" in head
-    assert "204 accepted, 0 refused, 0 stopped" in paced.stdout
+    head, _, report = paced.stdout.partition("Played 214 of 214 saved records")
+    assert head.count("\n") == 214 and "accepted" in head
+    assert "214 accepted, 0 refused, 0 stopped" in paced.stdout
     assert paced.stdout.endswith(plain.stdout)
     assert try_cmd("whatif", "--pace", "5000", "--drop", "dashboard", "--sentence", "x").returncode == 0
 
@@ -207,7 +207,7 @@ def test_try_with_a_pace_shows_the_records_arrive_then_the_same_report():
 def test_try_with_a_stretch_pace_ends_on_the_event_story():
     paced = try_cmd("--pace", "20000x until 11:02:30, 5000x")
     assert paced.returncode == 0 and paced.stderr == ""
-    records = paced.stdout.partition("Played 204 of 204")[0].splitlines()
+    records = paced.stdout.partition("Played 214 of 214")[0].splitlines()
     assert [r for r in records if r.startswith("11:08:00  theo")] and records[-1].startswith("11:29:00  maya")
     assert all("accepted" in r for r in records)
 

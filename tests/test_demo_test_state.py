@@ -396,7 +396,9 @@ def test_try_prints_the_test_lines_in_its_demo_section_only_with_the_switch_on(m
     on = r.stdout
     demo_on = on.partition("\nDEMO (Shift Match)")[2].partition("\nEVENT (")[0]
     demo_off = off.partition("\nDEMO (Shift Match)")[2].partition("\nEVENT (")[0]
-    assert demo_on.count("No test result yet.") == 4 and "0 of 4 steps have a test result" in demo_on
+    # the saved example has five scripted test results: every step has one (steps 1 and 4 passed; step 2 passed, then failed on
+    # priya's laptop; step 3 failed)
+    assert demo_on.count("No test result yet.") == 0 and "4 of 4 steps have a test result: 2 passed, 2 failed, 0 timed out" in demo_on
     assert all(c in demo_on for c in demostate.TESTS_CANNOT_SEE)
     for word in ("No test result", "have a test result", "To test again"):
         assert word not in demo_off
@@ -404,7 +406,14 @@ def test_try_prints_the_test_lines_in_its_demo_section_only_with_the_switch_on(m
                          if "No test result yet." not in ln and "have a test result" not in ln
                          and ln.strip() not in demostate.TESTS_CANNOT_SEE)
     graph_reads = re.compile(r"\d+ graph reads in all")   # the test read is one more graph read
-    assert graph_reads.sub("N", stripped) == graph_reads.sub("N", demo_off.rstrip("\n"))
+    # With the example's results in, step 2 reads "broken (test failed)" (its latest result, priya's, failed) where it
+    # reads "run it again" with the switch off, and broken steps come first: so the lines are compared apart from their
+    # order, with that status and the summary line of counts and the per-step "Test passed/failed at" lines set aside.
+    def lines_of(text, on_side):
+        out = [graph_reads.sub("N", ln) for ln in text.splitlines()]
+        out = [ln.replace("[broken (test failed)]", "[run it again]") if on_side else ln for ln in out]
+        return sorted(ln for ln in out if not re.match(r" +(Test (passed|failed|timed out) at |\d+ broken by a cut)", ln))
+    assert lines_of(stripped, True) == lines_of(demo_off.rstrip("\n"), False)
     assert on.replace(demo_on, "") == off.replace(demo_off, "")
 
 

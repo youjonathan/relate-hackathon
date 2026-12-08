@@ -553,9 +553,9 @@ def test_a_paced_play_shows_the_late_hearing_then_the_demo_story_all_accepted(tm
     assert summary.ok
     late = [l for l in lines if l.startswith("11:08:00")]
     assert len(late) == 3 and all(l.startswith("11:08:00  theo") and "accepted" in l for l in late)
-    story = lines[lines.index(late[-1]) + 1:]  # the research notes follow (the made-up and real notes, the notes about this entry and the crew run: 136 records with the demo story), then the demo story: Maya's steps and two runs, 5 task records, the marks and Maya's judgment
-    assert len(story) == 131 and story[0].startswith("11:09:00  priya") and story[-1].startswith("11:29:00  maya")
-    assert len([l for l in story if l[:8] >= "11:20:00"]) == 10
+    story = lines[lines.index(late[-1]) + 1:]  # the research notes follow (the made-up and real notes, the notes about this entry and the crew run: 146 records with the demo story, and the five scripted test results), then the demo story: Maya's steps and two runs, 5 task records, the marks and Maya's judgment
+    assert len(story) == 141 and story[0].startswith("11:09:00  priya") and story[-1].startswith("11:29:00  maya")
+    assert len([l for l in story if l[:8] >= "11:20:00"]) == 20
     assert all("accepted" in l for l in story)
 
 
