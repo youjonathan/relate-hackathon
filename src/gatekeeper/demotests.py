@@ -8,19 +8,23 @@ imports nothing heavy and never `cli` (a hook run imports `hooks`, which reads `
 command itself is in `demotestscmd`.
 """
 
+import errno
 import fcntl
 import hashlib
 import os
+import pwd
 import re
 import secrets
 import signal
 import subprocess
+import sys
 import threading
-import tempfile
 import time
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
+
+from .name import PRODUCT_NAME
 
 KIND = "TestRun"
 FIELDS = ("at", "result", "commit", "dirty", "seconds", "exit_code", "output")
@@ -46,12 +50,20 @@ SECRET_SHAPES = (re.compile(r"sk-ant-[A-Za-z0-9_-]+"), re.compile(r"gh[pousr]_[A
                  re.compile(r"AKIA[0-9A-Z]{16}"), re.compile(r"sk-[A-Za-z0-9_-]{20,}"),
                  re.compile(r"AIza[0-9A-Za-z_-]{35}"), re.compile(r"(?:sk|rk)_(?:live|test)_[A-Za-z0-9]+"),
                  # a whole private key block; a BEGIN with no END hides to the end of the output
-                 re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|\Z)", re.S),
+                 re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----.*?"
+                            r"(?:-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|\Z)", re.S),
                  # the tail of a block whose BEGIN was cut off with the start of a full buffer
-                 re.compile(r"\A(?:(?!-----BEGIN).)*?-----END [A-Z0-9 ]*PRIVATE KEY-----", re.S))
+                 re.compile(r"\A(?:(?!-----BEGIN).)*?-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----", re.S),
+                 re.compile(r"hf_[A-Za-z0-9]{30,}"))
+# the password of `scheme://user:password@host`: only the password is hidden
+URL_PASSWORD = re.compile(r"(\b[A-Za-z][A-Za-z0-9+.-]*://[^\s/:@]+:)[^\s/]+(@)")
 ENV_FILE_MIN = 8           # characters a value in the checkout's own .env files needs to be hidden
 ENV_FILE_MAX = 1024 * 1024 # bytes read of one .env file
-_ENV_LINE = re.compile(r"\s*(?:export\s+)?[A-Za-z_][A-Za-z0-9_.-]*\s*=\s*(.*?)\s*$")
+# one `NAME=value` as dotenv reads it: 'single' (literal), "double" (may hold escapes and real line breaks) or bare
+_ENV_ASSIGN = re.compile(r"^[ \t]*(?:export[ \t]+)?[A-Za-z_][A-Za-z0-9_.-]*[ \t]*=[ \t]*"
+                         r"(?:'([^']*)'|\"((?:\\.|[^\"\\])*)\"|([^\n]*))", re.M | re.S)
+_ENV_ESCAPE = re.compile(r"\\([\"\\n])")
+ENV_TEMPLATE_ENDINGS = ("example", "sample", "template", "dist")  # placeholder files: read never
 TEMPLATE = Path(__file__).resolve().parent / "demotests_templates" / "web_step.py"
 TEMPLATE_NAME = "web_step.py"
 _ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
@@ -169,12 +181,34 @@ def _secret_values() -> list[str]:
                    if any(n in k.upper() for n in SECRET_NAMES) and len(v) >= 8}, key=len, reverse=True)
 
 
+def _env_hidden(text: str) -> set:
+    """What to hide of the `NAME=value` lines in the text of one `.env` file: each value as dotenv decodes it
+    (`ENV_FILE_MIN` characters or more) and, for a value of several lines, each of its lines of that size."""
+    out = set()
+    for m in _ENV_ASSIGN.finditer(text):
+        single, double, bare = m.groups()
+        if single is not None:
+            value = single
+        elif double is not None:
+            value = _ENV_ESCAPE.sub(lambda e: "\n" if e.group(1) == "n" else e.group(1), double)
+        else:
+            value = re.split(r"\s+#", bare, maxsplit=1)[0].strip()
+        value = value.replace("\r\n", "\n")
+        if len(value) >= ENV_FILE_MIN:
+            out.add(value)
+        if "\n" in value:
+            out.update(line for line in value.split("\n") if len(line) >= ENV_FILE_MIN)
+    return out
+
+
 def env_file_values(checkout) -> list[str]:
     """The values (`ENV_FILE_MIN` characters or more) of the `NAME=value` lines in the checkout's own `.env` and
-    `.env.*` files at its top folder, longest first. Read for hiding only: never stored or printed."""
+    `.env.*` files at its top folder (not the placeholder ones: `.env.example`, `.sample`, `.template`, `.dist`),
+    longest first. Read for hiding only: never stored or printed."""
     values = set()
     try:
-        names = [p for p in Path(checkout).iterdir() if p.name == ".env" or p.name.startswith(".env.")]
+        names = [p for p in Path(checkout).iterdir() if (p.name == ".env" or p.name.startswith(".env."))
+                 and p.name.rsplit(".", 1)[-1] not in ENV_TEMPLATE_ENDINGS]
     except OSError:
         return []
     for path in names:
@@ -185,19 +219,7 @@ def env_file_values(checkout) -> list[str]:
                 text = f.read(ENV_FILE_MAX).decode("utf-8", errors="replace")
         except OSError:
             continue
-        for line in text.splitlines():
-            if line.lstrip().startswith("#"):
-                continue
-            m = _ENV_LINE.fullmatch(line)
-            if not m:
-                continue
-            value = m.group(1)
-            if value and value[0] in "\"'" and value.count(value[0]) >= 2:
-                value = value[1:value.index(value[0], 1)]
-            else:
-                value = re.split(r"\s+#", value, maxsplit=1)[0].rstrip()
-            if len(value) >= ENV_FILE_MIN:
-                values.add(value)
+        values |= _env_hidden(text)
     return sorted(values, key=len, reverse=True)
 
 
@@ -210,6 +232,7 @@ def clean_output(raw: bytes, hide=()) -> str:
         text = text.replace(value, "[hidden]")
     for shape in SECRET_SHAPES:
         text = shape.sub("[hidden]", text)
+    text = URL_PASSWORD.sub(r"\1[hidden]\2", text)
     lines = text.rstrip("\n").split("\n") if text.strip() else []
     if len(raw) >= BUFFER and lines:
         lines = lines[1:] or lines  # the first line of a full buffer may be cut in the middle
@@ -248,15 +271,68 @@ def _stop_group(proc) -> None:
     proc.wait()
 
 
+LOCK_DIR_ENV = "RELATE_DEMO_TESTS_DIR"  # only tests set it: the folder of the lock files
+
+
+def _lock_folder() -> Path:
+    """The one folder of the lock files, the same whatever TMPDIR is: under the user's own home (the account's,
+    not `$HOME`), in the cache folder of the system."""
+    given = os.environ.get(LOCK_DIR_ENV)
+    if given:
+        return Path(given)
+    home = Path(pwd.getpwuid(os.getuid()).pw_dir)
+    if sys.platform == "darwin":
+        return home / "Library" / "Caches" / PRODUCT_NAME / "demo-tests"
+    xdg = os.environ.get("XDG_CACHE_HOME", "")
+    return (Path(xdg) if xdg.startswith("/") else home / ".cache") / PRODUCT_NAME / "demo-tests"
+
+
 def _lock_path(checkout) -> Path:
-    """The lock file of a checkout: outside it, named by a hash of its real path."""
+    """The lock file of a checkout: outside it, in `_lock_folder`, named by a hash of its real path."""
     digest = hashlib.sha256(str(Path(checkout).resolve()).encode("utf-8")).hexdigest()[:24]
-    return Path(tempfile.gettempdir()) / f"relate-demo-tests-{digest}.lock"
+    return _lock_folder() / f"demo-test-{digest}.lock"
+
+
+def _open_lock_folder(folder: Path) -> int:
+    """The lock folder opened (made with mode 0700 when missing); `OSError` when it is a symlink, not a folder,
+    not this user's or open to others."""
+    folder.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        os.mkdir(folder, 0o700)
+    except FileExistsError:
+        pass
+    try:
+        fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    except OSError as e:
+        if e.errno in (errno.ELOOP, errno.ENOTDIR):
+            raise OSError(e.errno, f"{folder} is a symlink or not a folder") from None
+        raise
+    st = os.fstat(fd)
+    if st.st_uid != os.getuid() or st.st_mode & 0o077:
+        os.close(fd)
+        raise OSError(errno.EPERM, f"{folder} is not this user's own private folder")
+    return fd
 
 
 def _try_lock(path: Path):
-    """The open lock file with its exclusive lock taken, or None when another test holds it."""
-    fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+    """The open lock file with its exclusive lock taken, or None when another test holds it. The file is opened
+    without following a symlink, inside the checked folder."""
+    dir_fd = _open_lock_folder(path.parent)
+    try:
+        for attempt in range(20):
+            try:
+                fd = os.open(path.name, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600, dir_fd=dir_fd)
+                break
+            except FileNotFoundError:  # macOS: two callers creating the same file at once may see this; try again
+                if attempt == 19:
+                    raise
+                time.sleep(0.005)
+            except OSError as e:
+                if e.errno == errno.ELOOP:
+                    raise OSError(e.errno, f"{path} is a symlink") from None
+                raise
+    finally:
+        os.close(dir_fd)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
@@ -303,7 +379,7 @@ def _kill_group(proc) -> None:
 def run_test(test: Test, checkout, stop=None) -> dict:
     """Run one test in the checkout, to its limit. Returns `result`, `exit_code`, `seconds`, `output`, `commit`
     and `dirty` (all text). The command and the environment are never part of the answer. One test at a time per
-    checkout: it first waits for an exclusive lock on a file outside the checkout (`_lock_path`), let go when the
+    checkout: it first waits for an exclusive lock on a file outside the checkout (`_lock_path`, in one folder of the user's own), let go when the
     test's process group is gone; while it waits, `stop` is honoured. `stop` (a `threading.Event`): when it is set
     while the test runs, the test's process group gets the stop signal and the kill as at the time limit, and
     `TestStopped` is raised: a stopped test has no result. Any other exception or interrupt (Ctrl-C) while the
