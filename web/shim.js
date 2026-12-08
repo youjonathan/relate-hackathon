@@ -163,8 +163,22 @@
     return answer(raw, method, init);
   };
 
+  // The switch demo_tests, read once from the app's own switch file; off if it cannot be read. No other switch is read,
+  // and /api/switches stays unanswered. Every context carries it as switches: {demo_tests: <value>} (answers/event.js).
+  var demoTests = false;
+  // Not in Try mode: there the story's own switches answer decides (try.js), and the file is not read.
+  var switchesRead = tryMode ? Promise.resolve() : realFetch('../src/gatekeeper/app/switches.json').then(function (r) { return r.ok ? r.json() : null; })
+    .then(function (j) { demoTests = !!(j && j.demo_tests === true); }, function () {});
+  function withSwitches(fn) {
+    return function () { return Object.assign({}, fn.apply(this, arguments), { switches: { demo_tests: demoTests } }); };
+  }
+
   window.RelateShim = {
-    ready: function (fn) { contextFn = fn; settle(); },
+    ready: function (fn) {
+      // Try mode: the story's own /api/switches answer decides the switches; no switch is read or put on a context here
+      if (tryMode) { contextFn = fn; settle(); return; }
+      switchesRead.then(function () { contextFn = withSwitches(fn); settle(); });   // answers wait for the one switch file read
+    },
     fail: function (reason) { failure = String(reason); settle(); release(); },
     expect: function (need, done) {
       var n = {};

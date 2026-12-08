@@ -6,7 +6,7 @@
 //
 // CASES.json: {"cases": [{"at": "2026-11-28T11:26:00Z", "idea": null}, ...], "clock": [[deadline, words, seconds_before], ...]}.
 // Prints one JSON line: {"answers": [{"answer": {...}} or {"status": 404, "reason": "..."}], "texts": {...},
-// "clock": [...], "sha": [[text, hex], ...]}.
+// "on_answers" (the cases of "on_cases", with the switch on), "clock": [...], "sha": [[text, hex], ...]}.
 import { createRequire } from 'node:module';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -32,6 +32,30 @@ for (const c of spec.cases) {
     if (typeof e.status !== 'number') throw e;
     out.answers.push({ now: ctx.now, status: e.status, reason: e.message });
   }
+}
+
+// the same cases with the switch `demo_tests` on: a context that carries `switches` (the judges' page carries none)
+out.on_answers = [];
+for (const c of spec.on_cases || []) {
+  r.seek(r.stepAtTime(c.at));
+  const ctx = { ...r.context(queries), switches: { demo_tests: true } };
+  try {
+    out.on_answers.push({ now: ctx.now, answer: answers.event(ctx, c.idea) });
+  } catch (e) {
+    if (typeof e.status !== 'number') throw e;
+    out.on_answers.push({ now: ctx.now, status: e.status, reason: e.message });
+  }
+}
+
+// the same reads with the switch on and made-up TestRun rows and log entries (tests/test_demo_tests_trust.py):
+// each case {"at", "idea", "test_rows": [rows the TestRun read answers], "entries": [log entries added]}
+out.trust_answers = [];
+for (const c of spec.trust_cases || []) {
+  r.seek(r.stepAtTime(c.at));
+  const base = r.context(queries);
+  const ctx = { ...base, switches: { demo_tests: true }, entries: [...base.entries, ...c.entries],
+    rows: (cypher, params) => (cypher === answers.event.texts.TEST_RUNS ? c.test_rows : base.rows(cypher, params)) };
+  out.trust_answers.push({ now: ctx.now, answer: answers.event(ctx, c.idea) });
 }
 
 // the clock alone, on made-up times: [deadline, words, seconds before the deadline]

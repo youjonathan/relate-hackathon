@@ -34,6 +34,7 @@ From the repo root:
 - The control bar keeps a time slider of at least 240 px at 1366 x 768, 1024 x 700 and 800 x 600.
 - While the WebAssembly file is held back (a few seconds, through Playwright's route) the app is covered with a solid veil and the loading line, and no empty Graph shows.
 - The opening play waits for a visible tab; opening on the Graph adds no history entry; the step line says the person's name once; a query with no rows because the slider stands before its change says so; `/api/copies` carries `"person": null`.
+- The switch `demo_tests`: a fresh page counts its requests for `src/gatekeeper/app/switches.json` over a load and four screens (exactly one), and `/api/event` (answered in the page) carries `tests.on` as the file says and a result line for each step with a test (the saved example's five `TestRun`s are four steps' newest results). The page has no Event or Demo screen, so no screen draws a test line; the check says so and `product-switch-on.png` shows Product, the home.
 
 ## Try it yourself
 After the other checks (and alone with `--only-try`) the check plays `web/?try` against the real `web/sessions/try/story.json`; the beats, choices, `held`, `also` and `queries` are read from that file. It runs the story three times on one page, once per choice, with Reset between: the decision sent by "Pick it", typed in other case, and typed with other case and punctuation. One line per check:
@@ -46,7 +47,7 @@ After the other checks (and alone with `--only-try`) the check plays `web/?try` 
 - No request to any origin but the page's own, and no console error, page error or 4xx/5xx answer on any Try path.
 
 ## Pictures
-`control-bar.png`, `control-bar-1366x768.png`, `control-bar-1024x700.png`, `control-bar-800x600.png`, `loading.png`, `drawer-query.png`, `drawer-typed.png`, `drawer-reset.png`; with the answers also `graph-end.png`, `product.png`, `change.png`, `helpers.png` and `graph-mid-light.png`, `graph-opening-light.png`, `graph-1440x900.png`, `graph-1440x800.png`, `graph-1280x720.png` and `product-1440x800.png`, `change-1440x800.png`, `helpers-1440x800.png`. Try it yourself adds `try-ask.png`, `try-confirm.png` and `try-after-tap.png`.
+`control-bar.png`, `control-bar-1366x768.png`, `control-bar-1024x700.png`, `control-bar-800x600.png`, `loading.png`, `drawer-query.png`, `drawer-typed.png`, `drawer-reset.png`; with the answers also `graph-end.png`, `product.png`, `change.png`, `helpers.png` and `graph-mid-light.png`, `graph-opening-light.png`, `graph-1440x900.png`, `graph-1440x800.png`, `graph-1280x720.png` and `product-switch-on.png` and `product-1440x800.png`, `change-1440x800.png`, `helpers-1440x800.png`. Try it yourself adds `try-ask.png`, `try-confirm.png` and `try-after-tap.png`.
 
 ## What it needs
 `/opt/miniconda3/bin/python` with Playwright (the repo's `.venv` does not have it) and a Chromium headless shell in `~/Library/Caches/ms-playwright/`.

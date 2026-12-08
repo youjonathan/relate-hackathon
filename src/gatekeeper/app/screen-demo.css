@@ -86,3 +86,11 @@
 body.td-open .dm-grid{flex-direction:column;overflow-y:auto}
 body.td-open .dm-grid>.dm-wrap{flex:none;overflow:visible}
 body.td-open .dm-side{width:auto;flex:none;border-left:0;border-top:1px solid var(--line);padding:28px 49px 32px;overflow:visible}
+/* the tests (switch demo_tests): a square red mark and a solid red outline for "Broken (test failed)", and the test's output as preformatted text */
+.dm-tf{border-color:var(--stop)}
+.dm-sq{border-radius:2px}
+.dm-list.dm-tx .dm-row{grid-template-columns:150px minmax(0,1fr) auto 14px}
+.dm-list.dm-tx .dm-more{padding-left:164px}
+.dm-tst{display:flex;flex-direction:column;gap:8px;min-width:0}
+.dm-out{margin:0;white-space:pre-wrap}
+.dm-tst .dm-det{margin-top:0}
