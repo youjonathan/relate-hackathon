@@ -51,6 +51,7 @@ STATUS_FILE_NAME = "claude-room.json"  # in the copy folder, which is never sync
 STATUS_LABEL = "room"  # the word the status line prints before the percent left
 LIMIT_SCAN_FILES = 5   # the newest transcript files looked at for a limit hit
 CODEX_SCAN_FILES = 12  # the newest rollout files looked at for the newest event
+CODEX_DAYS = 7         # the date folders this many days back are looked in
 TAIL_BYTES = 262144    # only this much of the end of a file is read
 
 
@@ -127,25 +128,25 @@ def _newest(paths, count):
     return [p for _, p in sorted(stamped, reverse=True)[:count]]
 
 
-def _codex_files(codex_home) -> list:
-    """The newest rollout files: the date folders are walked newest first and the walk stops once enough files are
-    found, so the whole history is never listed."""
+def _codex_files(codex_home, now) -> list:
+    """The newest rollout files: every rollout file in the date folders of the last `CODEX_DAYS` days (a day either side
+    of the laptop's own date and the UTC one, for the folder a session started in) is stat-ed, never read, and the
+    `CODEX_SCAN_FILES` changed most recently are returned, so a session that has run for days is still found and the
+    whole history is never listed."""
+    root = os.path.join(os.fspath(codex_home), "sessions")
+    days = set()
+    for back in range(-1, CODEX_DAYS + 1):
+        when = now - timedelta(days=back)
+        days.add(when.strftime("%Y/%m/%d"))
+        days.add(when.astimezone().strftime("%Y/%m/%d"))
     found = []
-
-    def walk(folder):
+    for day in days:
         try:
-            entries = sorted(os.scandir(folder), key=lambda e: e.name, reverse=True)
+            for e in os.scandir(os.path.join(root, *day.split("/"))):
+                if e.name.startswith("rollout-") and e.name.endswith(".jsonl") and e.is_file(follow_symlinks=False):
+                    found.append(e.path)
         except OSError:
-            return
-        for e in entries:
-            if len(found) >= CODEX_SCAN_FILES * 2:
-                return
-            if e.is_dir(follow_symlinks=False):
-                walk(e.path)
-            elif e.name.startswith("rollout-") and e.name.endswith(".jsonl") and e.is_file(follow_symlinks=False):
-                found.append(e.path)
-
-    walk(os.path.join(os.fspath(codex_home), "sessions"))
+            continue
     return _newest(found, CODEX_SCAN_FILES)
 
 
@@ -181,12 +182,16 @@ def read_codex(codex_home, now) -> dict:
     `left` is 100 minus the highest `used_percent` of a window that has not yet reset (a window whose
     `resets_at` is before `now` counts as reset and is left out), `at` the time that event was written,
     `resets_at` the time the limiting window resets (UTC text) or None. `near` when `left` is below
-    `NEAR_BELOW` or a limit was reached and has not reset (then `left` is 0); `unknown` (left None, `resets_at`
+    `NEAR_BELOW` or a limit was reached and has not reset (then `left` is 0): `rate_limit_reached` belongs to the windows
+    at 100 percent or more and ends when each has reset (the other windows then decide); the credits and usage-limit
+    types (`workspace_owner_credits_depleted`, `workspace_member_credits_depleted`, `workspace_owner_usage_limit_reached`,
+    `workspace_member_usage_limit_reached`) and `spend_control_reached` name no reset time, so they hold while the newest
+    event has them (the staleness rule ends it); `unknown` (left None, `resets_at`
     None, `at` is `now`) when there is no file, no event, nothing readable or the event is older than `STALE_HOURS`.
-    Opens only the newest `CODEX_SCAN_FILES` rollout files and reads only the last `TAIL_BYTES` of each; keeps
+    Opens only the `CODEX_SCAN_FILES` rollout files changed most recently in the last `CODEX_DAYS` days' date folders and reads only the last `TAIL_BYTES` of each; keeps
     only those numbers and times: no message text, path or account. Never raises on a missing or bad file."""
     try:
-        events = [e for e in (_codex_event(p) for p in _codex_files(codex_home)) if e]
+        events = [e for e in (_codex_event(p) for p in _codex_files(codex_home, now)) if e]
         if not events:
             return _unknown("codex", now)
         at, limits = max(events, key=lambda e: e[0])
@@ -205,16 +210,16 @@ def read_codex(codex_home, now) -> dict:
         left, resets = _windows_left(list(windows.values()), now)
         limited = False
         if reached:
-            kind = str(reached_type).lower() if reached_type else ""
-            named = [n for n in ("primary", "secondary") if n in kind or (n == "secondary" and "weekly" in kind)]
-            mine = [windows[n] for n in named if n in windows] or list(windows.values())
-            if not mine:
-                limited = True  # reached and nothing says when it resets
-            else:
+            if reached_type == "rate_limit_reached" and windows and limits.get("spend_control_reached") is not True:
+                # the windows at 100 percent are the ones that were reached (all of them when none is); once each
+                # has reset the rest decide
+                mine = [w for w in windows.values() if w[0] >= 100] or list(windows.values())
                 live = [(u, r) for u, r in mine if r is None or r > now]
                 limited = bool(live)
                 if live:
                     resets = max((r for _, r in live if r), default=None) or resets
+            else:
+                limited = True  # credits or usage limit (or spend control): nothing says when it resets; the staleness rule ends it
         if limited:
             left = 0
         return {"tool": "codex", "reading": "near" if limited or left < NEAR_BELOW else "room", "left": left,
@@ -223,7 +228,7 @@ def read_codex(codex_home, now) -> dict:
         return _unknown("codex", now)
 
 
-_CLOCK = re.compile(r"resets?\s+(?:(?:on\s+)?(?P<mon>[A-Z][a-z]{2})[a-z]*\s+(?P<day>\d{1,2})(?:st|nd|rd|th)?,?\s*(?:at\s+)?)?"
+_CLOCK = re.compile(r"resets?\s+(?:at\s+)?(?:(?:on\s+)?(?P<mon>[A-Z][a-z]{2})[a-z]*\s+(?P<day>\d{1,2})(?:st|nd|rd|th)?,?\s*(?:at\s+)?)?"
                     r"(?P<hour>\d{1,2})(?::(?P<min>\d{2}))?\s*(?P<ampm>[ap]m)", re.I)
 _MONTHS = {m: i for i, m in enumerate(("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"), 1)}
 
