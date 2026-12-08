@@ -326,7 +326,10 @@ def test_an_interrupt_while_a_test_runs_stops_its_whole_group_and_is_raised_agai
 
 def test_a_real_sigint_to_a_command_running_a_test_leaves_nothing_alive(tmp_path):
     pidfile = tmp_path / "pids"
-    code = ("import sys\nfrom gatekeeper import demotests\n"
+    # A child inherits an ignored SIGINT (a shell's background job, `nohup`) and Python then installs no
+    # KeyboardInterrupt handler: the child puts the default back, as a command run from a terminal has it.
+    code = ("import signal, sys\nsignal.signal(signal.SIGINT, signal.default_int_handler)\n"
+            "from gatekeeper import demotests\n"
             f"t = demotests.Test('demostep-x-s1', {sh(script(tmp_path, GROUP_BODY.format(pidfile=str(pidfile))))!r}, 60)\n"
             f"demotests.run_test(t, {str(tmp_path)!r})\n")
     p = subprocess.Popen([PY, "-c", code], env={**os.environ, "PYTHONPATH": str(Path(demotests.__file__).parent.parent)})
