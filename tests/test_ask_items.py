@@ -300,6 +300,7 @@ def fake_read(monkeypatch, waiting, answers, turned):
 
     class Data:
         root = None
+        conn = None
         kinds = type("K", (), {"fields": {"Ask": 1, "AskAnswer": 1}})()
         _read = staticmethod(lambda f: f())
     return Data()
