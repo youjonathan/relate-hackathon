@@ -12,6 +12,13 @@ from gatekeeper.store import Store
 # No test, and no process a test starts, may open a browser on the machine (start.open_in_browser).
 os.environ["RELATE_NO_BROWSER"] = "1"
 
+# No test, and no process a test starts, may write the demo tests' lock files into the real home: one temporary
+# folder for the whole session, set here so every `up` a test starts inherits it (test_always_on.ENV copies this
+# environment).
+_LOCK_DIR = Path(tempfile.mkdtemp(prefix="demo-tests-locks-"))
+atexit.register(shutil.rmtree, _LOCK_DIR, ignore_errors=True)
+os.environ["RELATE_DEMO_TESTS_DIR"] = str(_LOCK_DIR / "demo-tests")
+
 
 # No test, and no process a test starts, may run the real `codex` (it would read ~/.codex): a stub `codex`
 # that does nothing is first on the PATH of every test and of every program a test starts (test_always_on.ENV
