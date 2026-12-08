@@ -25,6 +25,7 @@ from test_demo_tests_cli import graph_testruns
 from test_demo_tests_runner import alive
 
 NEW = "choice-laptop-new"
+SEEDED = {f"testrun-laptop-a{n}" for n in range(1, 5)} | {f"testrun-cloud-c{n}" for n in range(1, 5)}  # made by the scene; a re-run's id is 8 hex digits
 
 
 class UpProject(Up):
@@ -123,7 +124,7 @@ def log_text(root) -> str:
 
 
 def new_testruns(root):
-    return [r for r in graph_testruns(root) if not r["id"].startswith(("testrun-laptop-a", "testrun-cloud-c"))]
+    return [r for r in graph_testruns(root) if r["id"] not in SEEDED]
 
 
 # ---- nothing runs -----------------------------------------------------------------------------
