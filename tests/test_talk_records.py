@@ -12,7 +12,7 @@ import time
 import pytest
 
 import test_changes
-from gatekeeper import handout, hooks, keys, research, slips, start, talkrecords
+from gatekeeper import handout, handoutheard, hooks, keys, research, slips, start, talkrecords
 from gatekeeper import kinds as kinds_mod
 from gatekeeper import kindsupgrade
 from gatekeeper.copy import Copy, install_slip, load_slipbook
@@ -71,7 +71,7 @@ def test_the_slip_lines_are_the_design_lines_and_every_one_is_a_line_a_slip_may_
     from gatekeeper import alreadybuilt   # the already-built lines come last
     own = hooks.SLIP_LINES[:-len(alreadybuilt.SLIP_LINES)]
     assert own[-len(talkrecords.SLIP_LINES):] == talkrecords.SLIP_LINES
-    assert own[:-len(talkrecords.SLIP_LINES)] == hooks._HOOK_SLIP_LINES + research.SLIP_LINES
+    assert own[:-len(talkrecords.SLIP_LINES)] == hooks._HOOK_SLIP_LINES + handoutheard.SLIP_LINES + research.SLIP_LINES
     assert hooks.SLIP_LINES[len(own):] == alreadybuilt.SLIP_LINES
 
 
