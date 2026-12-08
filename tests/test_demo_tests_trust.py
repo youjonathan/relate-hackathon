@@ -5,6 +5,7 @@ counts only when the same copy wrote it. Python and the judges' page (`web/answe
 the same made-up rows and log entries. The copies are the ones `test_demo_test_state.py` builds; the names here
 are made up (ann, bob, cy)."""
 
+import copy
 import json
 import os
 import subprocess
@@ -161,21 +162,31 @@ def test_the_command_and_the_page_reads_survive_and_print_no_terminal_code(tworl
 
 # ---- the laptop is the copy of the record that added the TestRun -------------------------------
 
-def test_the_laptop_is_the_copy_that_wrote_the_record_and_never_the_id(tworld, clock):
+def rename_copy(monkeypatch, old, new):
+    """The change log as this copy reads it, with the records `old` wrote carrying the copy name `new` (the
+    gatekeeper only lets a copy pick ids that carry its own name, so a record whose copy and id disagree, or a
+    copy named `<other>-x`, is made by renaming what the log says)."""
+    real = labels.read_log
+
+    def read(path):
+        out = copy.deepcopy(real(path))
+        for e in out:
+            if e["record"]["copy"] == old:
+                e["record"]["copy"] = new
+        return out
+    monkeypatch.setattr(labels, "read_log", read)
+
+
+def test_the_laptop_is_the_copy_that_wrote_the_record_and_never_the_id(tworld, clock, monkeypatch):
     laptop = scene(tworld, clock)
-    cloud = tworld.open(tworld.cloud)
-    sync_both(tworld, laptop, cloud)
     at(clock, "2026-11-28T11:45:00Z")
-    result_of(cloud, "z1", S1, who=C, copy="laptop")        # the cloud writes an id that says laptop
-    result_of(laptop, "x-1", S2, copy="cloud")              # the laptop writes an id that says cloud-x
-    sync_both(tworld, laptop, cloud)
-    a = tread(laptop)
-    one, two = step(a, S1)["test"], step(a, S2)["test"]
-    assert (one["id"], one["laptop"]) == ("testrun-laptop-z1", "cloud")
-    assert one["line"].endswith("on cloud's laptop.")
-    assert (two["id"], two["laptop"]) == ("testrun-cloud-x-1", "laptop")
-    assert two["line"].endswith("on laptop's laptop.")
-    assert tread(cloud)["steps"] == a["steps"]
+    result_of(laptop, "z1", S1)                               # the id says laptop
+    assert step(tread(laptop), S1)["test"]["laptop"] == "laptop"
+    rename_copy(monkeypatch, "laptop", "ann")                 # the log says ann wrote it
+    t = step(tread(laptop), S1)["test"]
+    assert (t["id"], t["laptop"]) == ("testrun-laptop-z1", "ann")
+    assert t["line"].endswith("on ann's laptop.")
+    assert event_read(laptop, tests=True)["steps"][0]["test"] == t
 
 
 def test_a_result_whose_record_is_not_in_this_copys_log_shows_with_no_laptop_and_says_so(tworld, clock, tmp_path):
@@ -228,16 +239,15 @@ def test_a_result_linked_by_its_own_copy_to_two_steps_counts_for_both_and_your_o
     assert [v["test"] and v["test"]["id"] for v in cview] == [None, foreign, None, None]
 
 
-def test_runner_view_does_not_call_a_result_its_own_by_its_id(tworld, clock, repo):
+def test_runner_view_does_not_call_a_result_its_own_by_its_id(tworld, clock, repo, monkeypatch):
     laptop = scene(tworld, clock)
-    cloud = tworld.open(tworld.cloud)
-    sync_both(tworld, laptop, cloud)
     at(clock, "2026-11-28T11:45:00Z")
-    result_of(cloud, "f1", S1, who=C, copy="laptop")           # id testrun-laptop-f1, written by the cloud
-    result_of(cloud, "f2", S2, who=C, copy="laptop-x")         # id testrun-laptop-x-f2, written by the cloud
-    sync_both(tworld, laptop, cloud)
-    view = laptop._call(lambda: demostate.runner_view(laptop._store._conn, laptop.copy.changes_path, repo, "laptop"))
-    assert all(v["test"] is None for v in view)
+    result_of(laptop, "f1", S1)                                # id testrun-laptop-f1
+    rename_copy(monkeypatch, "laptop", "laptop-x")             # a copy named laptop-x wrote it
+    def view(name):
+        return laptop._call(lambda: demostate.runner_view(laptop._store._conn, laptop.copy.changes_path, repo, name))
+    assert all(v["test"] is None for v in view("laptop"))
+    assert view("laptop-x")[0]["test"]["id"] == "testrun-laptop-f1"
 
 
 def test_a_link_with_a_record_missing_does_not_count_for_runner_view_and_counts_for_display(tworld, clock, repo, tmp_path):
@@ -266,7 +276,7 @@ def test_the_facts_use_the_new_line_and_never_the_output(tworld, clock):
     cloud = tworld.open(tworld.cloud)
     sync_both(tworld, laptop, cloud)
     at(clock, "2026-11-28T11:45:00Z")
-    result_of(cloud, "q1", S1, who=C, copy="laptop", output="SECRET-OUTPUT\x1b[31m")
+    result_of(cloud, "q1", S1, who=C, copy="cloud", output="SECRET-OUTPUT\x1b[31m")
     sync_both(tworld, laptop, cloud)
     facts = talk.demo_test_facts(event_read(laptop, tests=True))
     text = " ".join(line for _, line in facts)
