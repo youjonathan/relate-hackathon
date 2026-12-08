@@ -55,10 +55,12 @@ def may_hear_here(copy_dir) -> bool:
         return False
 
 
-def _helpers(conn, laptop: str) -> list[dict]:
+def _helpers(conn, laptop: str, copy_dir) -> list[dict]:
     """The Agents of `laptop` in the shape `talkchat.unclaimed_laptops` reads: `{"id", "laptop", "tool", "works":
-    [{"id", "at", "choices": [{"id"}]}]}`, from the same two queries the team's helper list is built from."""
-    from . import pagedata, sessions, sorting
+    [{"id", "at", "choices": [{"id"}]}]}`. The works come from the queries the Team page's helper list reads
+    (`sorting.WORKS`, `pagedata.WORK_TIMES`, `pagedata.AGENTS`); each Agent's laptop is the Team page's own
+    (`pagedata.laptops_in` over the copy's change log), so a listed helper counts on its listing's laptop."""
+    from . import pagedata, sorting
     works: dict = {}
     for r in sorting.run(conn, sorting.WORKS):
         if r["work"] is None:
@@ -69,18 +71,19 @@ def _helpers(conn, laptop: str) -> list[dict]:
     for r in sorting.run(conn, pagedata.WORK_TIMES):
         if r["work"] in works.get(r["agent"], {}):
             works[r["agent"]][r["work"]]["at"] = r["at"]
-    return [{"id": r["id"], "laptop": sessions.laptop_of(r["id"]) or "", "tool": r["tool"],
+    laptops = pagedata.laptops_in(pagedata.log_entries_of(Path(copy_dir))[0])
+    return [{"id": r["id"], "laptop": laptops.get(r["id"]) or "", "tool": r["tool"],
              "works": list(works.get(r["id"], {}).values())}
-            for r in sorting.run(conn, pagedata.AGENTS) if sessions.laptop_of(r["id"]) == laptop]
+            for r in sorting.run(conn, pagedata.AGENTS) if laptops.get(r["id"]) == laptop]
 
 
-def handouts_to(conn, agent_id: str) -> list[dict]:
+def handouts_to(conn, agent_id: str, copy_dir) -> list[dict]:
     """The hand-offs this Agent has not heard, oldest first and at most 200, each `{"id", "at", "by", "part",
     "title", "version"}` (`version` is the id of the version that holds the part now). Only a hand-off in force
     counts (`handout.in_force`: a newer one replaces it); a take-back (no laptop) and a hand-off of a part no
     current version holds are heard by nobody. It is heard on the Agent's own laptop (the Agent's id carries the
-    copy's name). When the hand-off was a tap on "Who takes <part>?" (the program's own reason line,
-    `talkchat.TAKE_WHY_RE`) only the helper the tap named hears it; any other hand-off is heard by each helper of
+    copy's name; the helpers of that laptop are the Team page's, listed helpers included). When the hand-off was
+    a tap on "Who takes <part>?" (the program's own reason line, `talkchat.TAKE_WHY_RE`) only the helper the tap named hears it; any other hand-off is heard by each helper of
     the laptop, only while no helper of the laptop has claimed the part since (`talkchat.unclaimed_laptops`).
     An inner helper never hears one: the hook asks for none (`Run.handout_news`). Reads only; a copy whose kinds
     lack Handout gives []."""
@@ -100,7 +103,7 @@ def handouts_to(conn, agent_id: str) -> list[dict]:
         live = {}
         for r in sorting.live_choices(conn):
             live.setdefault(r["id"], r)
-        helpers = _helpers(conn, laptop)
+        helpers = _helpers(conn, laptop, copy_dir)
     except Exception:   # a copy that cannot answer tells the helper nothing, and the rest of its view stands
         return []
     out = []

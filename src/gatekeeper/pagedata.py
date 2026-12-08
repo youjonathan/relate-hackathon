@@ -400,6 +400,53 @@ def _display(props: dict, id_: str) -> str:
     return sorting.short(id_)
 
 
+def log_entries_of(root: Path) -> tuple[list[dict], int]:
+    """Every entry of the copy folder's changes.jsonl the gatekeeper accepts (`records.parse_entry`), and how
+    many lines it would call malformed.
+
+    Lines are split on newline only. A last line without its newline is ignored here
+    (the gatekeeper itself refuses to start on one); the file is never written."""
+    try:
+        raw = (root / "changes.jsonl").read_bytes().decode("utf-8")
+    except FileNotFoundError:
+        return [], 0
+    except (OSError, UnicodeDecodeError):
+        raise PageDataError(f"{root}/changes.jsonl cannot be read") from None
+    lines = raw.split("\n")[:-1]
+    entries, bad = [], 0
+    for line in lines:
+        try:
+            entries.append(parse_entry(line + "\n"))
+        except RecordError:
+            bad += 1
+    return entries, bad
+
+
+def laptops_in(entries: list[dict]) -> dict[str, str]:
+    """{Agent id: the copy whose change-log record added it}, from the log's first such record
+    among the records this copy took (its own and the received ones, never a refused one); a listed
+    helper's is the copy its listing names (`docs/listed-helpers.md`). The Team page's answer
+    (`PageData._laptops`) and the hand-off hook's (`handoutheard`) are both this."""
+    found: dict[str, str] = {}
+    for e in entries:
+        if e.get("kind") not in ("own", "received"):
+            continue
+        rec = e.get("record")
+        act = rec.get("action") if isinstance(rec, dict) else None
+        if isinstance(act, dict) and act.get("action") == "person_statement":
+            try:
+                st = event.parse(act.get("statement"))
+            except Exception:
+                continue
+            if isinstance(st, event.ListingStatement):
+                found.setdefault(st.agent, st.copy)
+            continue
+        if (isinstance(act, dict) and act.get("action") == "add_item" and act.get("kind") == "Agent"
+                and isinstance(act.get("item_id"), str) and isinstance(rec.get("copy"), str)):
+            found.setdefault(act["item_id"], rec["copy"])
+    return found
+
+
 class PageData:
     """The read-only answers for one copy folder. Open it, ask, then `close()`."""
 
@@ -547,25 +594,9 @@ class PageData:
     # ---- the copies and their sync status (from changes.jsonl, read only) ----
 
     def _log_entries(self) -> tuple[list[dict], int]:
-        """Every entry of changes.jsonl the gatekeeper accepts (`records.parse_entry`), and how
-        many lines it would call malformed.
-
-        Lines are split on newline only. A last line without its newline is ignored here
-        (the gatekeeper itself refuses to start on one); the file is never written."""
-        try:
-            raw = (self.root / "changes.jsonl").read_bytes().decode("utf-8")
-        except FileNotFoundError:
-            return [], 0
-        except (OSError, UnicodeDecodeError):
-            raise PageDataError(f"{self.root}/changes.jsonl cannot be read") from None
-        lines = raw.split("\n")[:-1]
-        entries, bad = [], 0
-        for line in lines:
-            try:
-                entries.append(parse_entry(line + "\n"))
-            except RecordError:
-                bad += 1
-        return entries, bad
+        """Every entry of changes.jsonl the gatekeeper accepts (`log_entries_of`), and how many lines it would
+        call malformed."""
+        return log_entries_of(self.root)
 
     def copies(self) -> dict:
         entries, bad = self._log_entries()
@@ -913,27 +944,8 @@ class PageData:
                 "coverage": f"{len(out)} of {len(out)} helpers" + (f"; {counts}" if counts else "")}
 
     def _laptops(self) -> dict[str, str]:
-        """{Agent id: the copy whose change-log record added it}, from the log's first such record
-        among the records this copy took (its own and the received ones, never a refused one); a listed
-        helper's is the copy its listing names (`docs/listed-helpers.md`)."""
-        found: dict[str, str] = {}
-        for e in self._log_entries()[0]:
-            if e.get("kind") not in ("own", "received"):
-                continue
-            rec = e.get("record")
-            act = rec.get("action") if isinstance(rec, dict) else None
-            if isinstance(act, dict) and act.get("action") == "person_statement":
-                try:
-                    st = event.parse(act.get("statement"))
-                except Exception:
-                    continue
-                if isinstance(st, event.ListingStatement):
-                    found.setdefault(st.agent, st.copy)
-                continue
-            if (isinstance(act, dict) and act.get("action") == "add_item" and act.get("kind") == "Agent"
-                    and isinstance(act.get("item_id"), str) and isinstance(rec.get("copy"), str)):
-                found.setdefault(act["item_id"], rec["copy"])
-        return found
+        """{Agent id: the copy that made it}, `laptops_in` over this copy's log."""
+        return laptops_in(self._log_entries()[0])
 
     def _parts(self, version_id: str) -> dict[str, str]:
         replaces = next((v["replaces"] for v in self._versions() if v["id"] == version_id), [])
