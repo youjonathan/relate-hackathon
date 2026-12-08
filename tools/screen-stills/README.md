@@ -1,6 +1,6 @@
 # Screen stills
 
-One still picture of each of the app's screens on the saved example (`demo/sessions/example/`), at the moment the design draws: 48 seconds after Maya signed version 2, with theo-codex-1 not yet heard. Nothing is drawn by hand: the pictures are the app's own screens served by the page server. Research is switched on in `src/gatekeeper/app/switches.json`, so every picture shows it; `queue` and `decided` are off there, and their pictures come from `--switch` runs (below). `switches.json` is never changed by a run.
+One still picture of each of the app's screens on the saved example (`demo/sessions/example/`), at the moment the design draws: 48 seconds after Maya signed version 2, with theo-codex-1 not yet heard. Nothing is drawn by hand: the pictures are the app's own screens served by the page server. Research, `decided` and `talk` are switched on in `src/gatekeeper/app/switches.json`, so every picture shows them; `queue` is off there, and its picture comes from a `--switch` run (below). `switches.json` is never changed by a run.
 
 ## Run
 From the repo root:
