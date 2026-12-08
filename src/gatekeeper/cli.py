@@ -950,11 +950,14 @@ def cmd_demo(args) -> int:
     if args.project is not None and not Path(args.project).is_dir():
         raise CliError(f"the project folder {args.project} is not a folder")
     import relate
+    from . import switches
+    tests = switches.is_on("demo_tests", copy.root)
     conn = _open_read_only(copy)
     try:
         try:
             both = demostate.demo_and_cut(demostate.Reader(conn), copy.changes_path, idea=args.idea,
-                                          now=demostate.utcnow(), project=args.project, cut=args.cut or ())
+                                          now=demostate.utcnow(), project=args.project, cut=args.cut or (),
+                                          tests=tests)
         except demostate.DemoStateError as e:
             raise CliError(str(e)) from None
         except (RecordError, OSError, UnicodeError) as e:
@@ -972,7 +975,9 @@ def cmd_demo(args) -> int:
     print(f"Demo for {state['idea']['title']!r} ({d['id']}, signed by {d['signer']} at {_when(d['at'])})")
     print(state["deadline"]["line"])
     broken = sum(1 for s in state["steps"] if s["state"] == demostate.BROKEN)
-    print(f"{len(state['steps'])} steps" + (f", {broken} broken by a cut, shown first" if broken else "") + ":")
+    failed = sum(1 for s in state["steps"] if s["state"] == demostate.TEST_FAILED)
+    print(f"{len(state['steps'])} steps" + (f", {broken} broken by a cut, shown first" if broken else "")
+          + (f", {failed} broken by a failed test" if failed else "") + ":")
     for s in state["steps"]:
         print(f"{s['number']}. {s['text']}  [{s['state']}]")
         print("   parts: " + (", ".join(f"{p['title']} ({p['id']})" for p in s["parts"]) or "none"))
@@ -986,9 +991,14 @@ def cmd_demo(args) -> int:
             print(f"   changed since the run: {_change_line(c)}")
         for path in s["files_missing"]:
             print(f"   not on this laptop (not checked): {path}")
+        if tests:
+            for line in demostate.test_lines(s):
+                print(f"   {line}")
     print(state["files"]["line"])
+    if tests:
+        print(state["tests"]["line"])
     print("What this cannot see:")
-    for line in state["cannot_see"]:
+    for line in state["cannot_see"] + (state["tests"]["cannot_see"] if tests else []):
         print(f"  {line}")
     if cut is not None:
         print("A draft that cuts " + ", ".join(repr(p["title"]) for p in cut["cut"]) + ":")
