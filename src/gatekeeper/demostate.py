@@ -10,10 +10,13 @@ times are read only when a project folder is given. Every answer is a plain dict
 
 import hashlib
 import json
+import os
+import re
+import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import changes, demo, event, labels, sorting
+from . import changes, demo, demotests, event, labels, sorting
 from .records import saw
 
 BROKEN = "broken by a cut"
@@ -21,6 +24,7 @@ NEVER_RUN = "never run"
 WORKED = "worked"
 RUN_AGAIN = "run it again"
 STATES = (BROKEN, RUN_AGAIN, NEVER_RUN, WORKED)
+TEST_FAILED = "broken (test failed)"   # only with the demo tests on (docs/demo-check.md): rank 0, like BROKEN
 
 # what no answer can see; the page, the command and docs/demo-check.md show these lines word for word
 CANNOT_SEE = (
@@ -33,6 +37,16 @@ CANNOT_SEE = (
     "added by a change is). A helper's link does still count for \"broken by a cut\".",
     "Whether the demo really still works.",
     "A file's time can move for a checkout or a rebase, which errs towards \"run it again\".",
+)
+# what a test result cannot say; with the tests on the answer carries these lines word for word
+TESTS_CANNOT_SEE = (
+    "A test says what its command returned on that laptop's checkout at that commit, and no more: it is only as "
+    "good as the test.",
+    "A result from another laptop was run on that laptop's checkout, which this laptop cannot see.",
+    "Uncommitted work, and work in a commit whose files no task recorded under the step, does not mark a step "
+    "to test again.",
+    "A program on a laptop that can reach that laptop's gatekeeper can record a result it did not get, as for "
+    "every helper record.",
 )
 FILE_TIME_SOURCE = "on this laptop, by the file's modification time"
 LOG_SOURCE = "the change log"
@@ -78,6 +92,11 @@ EVENT_DEADLINE = (
     "MATCH (e:Event {id: $e}) RETURN e.id AS id, e.name AS name, e.deadline AS deadline, "
     "e.deadline_words AS words")
 
+TEST_RUNS = (
+    "MATCH (t:TestRun)-[:OF]->(s:DemoStep) WHERE s.id IN $steps "
+    "RETURN t.id AS id, s.id AS step, t.at AS at, t.result AS result, t.commit AS commit, t.dirty AS dirty, "
+    "t.seconds AS seconds, t.exit_code AS exit_code, t.output AS output ORDER BY id")
+
 PART_TITLES = "MATCH (c:Choice) WHERE c.id IN $ids RETURN c.id AS id, c.title AS title"
 
 FILE_PATHS = "MATCH (f:File) WHERE f.id IN $ids RETURN f.id AS id, f.path AS path"
@@ -104,7 +123,7 @@ READ_QUERIES = {
     "demo_facts": DEMO_FACTS, "demo_steps": DEMO_STEPS, "runs": RUNS, "live_step": sorting.LIVE_STEP,
     "live_step_cut": LIVE_STEP_CUT, "nested_step": NESTED_STEP, "needs_out": NEEDS_OUT,
     "up_step": UP_STEP, "dropped_by": DROPPED_BY, "part_titles": PART_TITLES, "file_paths": FILE_PATHS,
-    "work_titles": WORK_TITLES, "agent_names": AGENT_NAMES,
+    "work_titles": WORK_TITLES, "agent_names": AGENT_NAMES, "test_runs": TEST_RUNS,
 }
 _NAMES = {text: name for name, text in READ_QUERIES.items()}
 
@@ -519,6 +538,7 @@ class _Log:
         self.took: dict[str, tuple[tuple, str]] = {}  # work -> (record order, agent) of the first TOOK
         self.versions: list[tuple[dict, changes.Statement]] = []
         self.names: dict[str, str] = {}  # item id -> its name as the record that added it carries it
+        self.tests: dict[str, dict] = {}  # test run id -> the record that wrote it
         for e in entries:
             if e["kind"] not in labels._TAKEN:
                 continue
@@ -527,6 +547,8 @@ class _Log:
             match act.get("action"):
                 case "add_item" | "add_if_absent":
                     self._name(act)
+                    if act.get("kind") == demotests.KIND and act.get("item_id"):
+                        self.tests.setdefault(act["item_id"], rec)
                 case "add_link":
                     link, a, b = act["link"], act["from_id"], act["to_id"]
                     if link == "SERVES":
@@ -581,6 +603,30 @@ def _name_all(graph: _Graph, log: _Log, query: str, ids, key: str) -> dict[str, 
     return {i: out.get(i) or log.names.get(i) for i in ids}
 
 
+def _version_changes(graph: _Graph, log: _Log, run_rec: dict, under: set[str]) -> list[dict]:
+    """The signed changes (a Version) the record had not seen that drop a part under the step, add a
+    part under its parts or add a need from a part under it."""
+    items: list[dict] = []
+    for rec, st in log.versions:
+        if saw(run_rec, rec):
+            continue
+        base = {"source": LOG_SOURCE, "version": st.version, "who": st.person, "at": rec["at"]}
+        dropped = graph.dropped_with(st.goes) if st.goes else {}
+        for g in sorted(dropped):
+            if g in under:
+                items.append({"kind": "part dropped", **base, "part": graph.part(g),
+                              "cut_part": graph.part(dropped[g]["cut_part"]), "nested": dropped[g]["nested"]})
+        for a in st.adds:
+            if a.parent in under:
+                items.append({"kind": "part added", **base, "part": {"id": a.id, "title": a.title},
+                              "parent": graph.part(a.parent)})
+        for n in st.needs:
+            if n.part in under:
+                items.append({"kind": "need added", **base, "part": graph.part(n.part),
+                              "needed": graph.part(n.needs)})
+    return items
+
+
 def _changes_since(graph: _Graph, log: _Log, run_rec: dict, under: set[str], titles) -> tuple[list[dict], set[str]]:
     """The items of the change log that the run's record had not seen and that sit under the step:
     new work, a file a task touched for the first time, a signed change. Returns them with the ids
@@ -605,23 +651,7 @@ def _changes_since(graph: _Graph, log: _Log, run_rec: dict, under: set[str], tit
     for i in wanted:   # a name neither the graph nor the log has is None, never the id
         i["work_title"] = titles_of.get(i["work"])
         i["agent_name"] = agents_of.get(i["who"]) if i["who"] else None
-    for rec, st in log.versions:
-        if saw(run_rec, rec):
-            continue
-        base = {"source": LOG_SOURCE, "version": st.version, "who": st.person, "at": rec["at"]}
-        dropped = graph.dropped_with(st.goes) if st.goes else {}
-        for g in sorted(dropped):
-            if g in under:
-                items.append({"kind": "part dropped", **base, "part": graph.part(g),
-                              "cut_part": graph.part(dropped[g]["cut_part"]), "nested": dropped[g]["nested"]})
-        for a in st.adds:
-            if a.parent in under:
-                items.append({"kind": "part added", **base, "part": {"id": a.id, "title": a.title},
-                              "parent": graph.part(a.parent)})
-        for n in st.needs:
-            if n.part in under:
-                items.append({"kind": "need added", **base, "part": graph.part(n.part),
-                              "needed": graph.part(n.needs)})
+    items += _version_changes(graph, log, run_rec, under)
     return sorted(items, key=lambda i: (i["at"], i["kind"], json.dumps(i, sort_keys=True))), works
 
 
@@ -736,9 +766,186 @@ def _file_times(graph: _Graph, log: _Log, works: set[str], flagged: set[str], ru
     return sorted(items, key=lambda i: (i["at"], i["file"], i["folder"])), sorted(missing)
 
 
+# ---- the demo tests ------------------------------------------------------------------------
+
+_TESTRUN_ID = re.compile(r"\Atestrun-(.+)-[A-Za-z0-9]+\Z")
+_COMMIT = re.compile(r"\A[0-9a-fA-F]{4,64}\Z")
+TEST_AGAIN_KINDS = ("part dropped", "part added", "need added")   # the signed changes `_changes_since` reads
+NO_TEST = "No test result yet."
+
+
+def _hhmm(at) -> str:
+    return at[11:16] if isinstance(at, str) and len(at) >= 16 and _epoch(at) is not None else "an unknown time"
+
+
+def test_line(t: dict) -> str:
+    """One plain sentence for a test result: "Test passed at 11:21 on commit 3f2a9c1 on maya's laptop."
+    Times are UTC, as the other run times are said."""
+    where = "outside git" if not t["commit"] else (f"on commit {t['short']}"
+                                                   + (" with uncommitted changes" if t["dirty"] else ""))
+    who = f"on {t['laptop']}'s laptop" if t["laptop"] else "on a laptop this copy cannot name"
+    at = _hhmm(t["at"])
+    if t["result"] == "timed out":
+        after = f" after {t['seconds']} seconds" if t["seconds"] not in ("", None) else ""
+        return f"Test timed out at {at}{after} {where} {who}."
+    exit_code = f" (exit {t['exit_code']})" if t["result"] == "failed" and t["exit_code"] not in ("", None) else ""
+    return f"Test {t['result']} at {at} {where} {who}{exit_code}."
+
+
+def test_again_line(r: dict) -> str:
+    """One reason to test again, as a line for people (the command and `./try` print it)."""
+    kind = r["kind"]
+    if kind == "work landed":
+        return f"work landed in commit {r['commit_to'][:7]}: {', '.join(r['files'])}."
+    if kind == "no record":
+        return "the result's own record is not in this copy's change log, so what changed since cannot be told."
+    by = f"(signed by {r['who']} at {_hhmm(r['at'])})"
+    if kind == "part dropped":
+        return f"version {r['version']} dropped {r['part']['title']} {by}."
+    if kind == "part added":
+        return f"version {r['version']} added {r['part']['title']} under {r['parent']['title']} {by}."
+    return f"version {r['version']} added a need: {r['part']['title']} needs {r['needed']['title']} {by}."
+
+
+def test_lines(s: dict) -> list[str]:
+    """What the command and `./try` print under a step when the tests are on: its result line (or
+    `No test result yet.`) and one `To test again:` line for each reason."""
+    t = s.get("test")
+    if t is None:
+        return [NO_TEST]
+    return [t["line"]] + [f"To test again: {test_again_line(r)}" for r in s.get("test_again") or []]
+
+
+class _Git:
+    """What a project's git says, each question asked once. Every answer is None, never an error,
+    when there is no git, no such commit, or the folder is not a repository."""
+
+    def __init__(self, project):
+        self.project = str(project)
+        self._seen: dict[tuple, str | None] = {}
+
+    def _run(self, *args) -> str | None:
+        key = args
+        if key not in self._seen:
+            try:
+                done = subprocess.run(["git", "-C", self.project, *args], capture_output=True, text=True,
+                                      timeout=15, env={**os.environ, "GIT_OPTIONAL_LOCKS": "0"})
+                self._seen[key] = done.stdout if done.returncode == 0 else None
+            except (OSError, subprocess.SubprocessError, ValueError):
+                self._seen[key] = None
+        return self._seen[key]
+
+    def head(self) -> str | None:
+        out = self._run("rev-parse", "--verify", "--quiet", "HEAD^{commit}")
+        return out.strip() if out and out.strip() else None
+
+    def head_time(self) -> str | None:
+        out = self._run("show", "-s", "--format=%ct", "HEAD")
+        try:
+            return _iso(float(out.strip())) if out else None
+        except ValueError:
+            return None
+
+    def full(self, commit: str) -> str | None:
+        """The full id of a commit in this checkout's history, or None (unknown commit, no git)."""
+        if not _COMMIT.match(commit or "") or self._run("cat-file", "-e", f"{commit}^{{commit}}") is None:
+            return None
+        out = self._run("rev-parse", "--verify", "--quiet", f"{commit}^{{commit}}")
+        return out.strip() if out and out.strip() else None
+
+    def changed(self, a: str, b: str) -> list[str]:
+        out = self._run("diff", "--name-only", "-z", a, b)
+        return sorted(p for p in (out or "").split("\0") if p)
+
+
+class _Tests:
+    """The test results of one answer: each step's TestRun rows, read once, shaped and compared."""
+
+    def __init__(self, graph: _Graph, log: _Log, project):
+        self.graph, self.log, self.project = graph, log, project
+        self.git = _Git(project) if project is not None else None
+        self.rows: dict[str, list[dict]] = {}
+        ids = [s["id"] for s in graph.steps]
+        for r in graph.reader(TEST_RUNS, {"steps": ids}) if ids else []:
+            self.rows.setdefault(r["step"], []).append(r)
+        self._paths: dict[str, str | None] = {}
+
+    def newest(self, step_id: str, prefix: str | None = None) -> dict | None:
+        mine = [r for r in self.rows.get(step_id, []) if prefix is None or r["id"].startswith(prefix)]
+        if not mine:
+            return None
+        r = max(mine, key=lambda r: (r["at"] or "", r["id"]))
+        m = _TESTRUN_ID.match(r["id"])
+        commit = r["commit"] or ""
+        t = {"id": r["id"], "result": r["result"], "at": r["at"], "laptop": m.group(1) if m else None,
+             "commit": commit, "short": commit[:7], "dirty": r["dirty"] == "yes", "seconds": r["seconds"],
+             "exit_code": r["exit_code"], "output": r["output"]}
+        t["line"] = test_line(t)
+        return t
+
+    def _recorded_files(self, under: set[str]) -> dict[str, str]:
+        """{path: file id} of the Files a Work under the step CHANGED, as recorded."""
+        works = {w for w, p, _ in self.log.serves if p in under}
+        ids = sorted({f for w, f, _ in self.log.changed if w in works})
+        paths = _name_all(self.graph, self.log, FILE_PATHS, [i for i in ids if i not in self._paths], "path")
+        self._paths.update(paths)
+        return {self._paths[i]: i for i in ids if self._paths.get(i)}
+
+    def again(self, t: dict, under: set[str]) -> list[dict]:
+        """The reasons to test again since the result's own record."""
+        rec = self.log.tests.get(t["id"])
+        if rec is None:
+            return [{"kind": "no record", "source": LOG_SOURCE, "at": t["at"],
+                     "what": "the result's own record is not in this copy's change log, so what changed "
+                             "since cannot be told"}]
+        items = [i for i in _version_changes(self.graph, self.log, rec, under) if i["kind"] in TEST_AGAIN_KINDS]
+        items.sort(key=lambda i: (i["at"], i["kind"], json.dumps(i, sort_keys=True)))
+        landed = self._landed(t, under)
+        return items + ([landed] if landed else [])
+
+    def _landed(self, t: dict, under: set[str]) -> dict | None:
+        if self.git is None or not t["commit"]:
+            return None
+        then, head = self.git.full(t["commit"]), self.git.head()
+        if then is None or head is None or then == head:
+            return None
+        recorded = self._recorded_files(under)
+        files = [p for p in self.git.changed(then, head) if p in recorded]
+        if not files:
+            return None
+        return {"kind": "work landed", "source": "this laptop's git history", "commit_from": t["commit"],
+                "commit_to": head, "files": files, "at": self.git.head_time()}
+
+
+def _tests_part(steps: list[dict]) -> dict:
+    seen = [s["test"] for s in steps if s["test"] is not None]
+    count = {r: sum(1 for t in seen if t["result"] == r) for r in demotests.RESULTS}
+    return {"on": True,
+            "line": f"{len(seen)} of {len(steps)} steps have a test result: {count['passed']} passed, "
+                    f"{count['failed']} failed, {count['timed out']} timed out.",
+            "to_test_again": sum(1 for s in steps if s["test_again"]),
+            "cannot_see": list(TESTS_CANNOT_SEE)}
+
+
+def runner_view(conn, changes_path, project, copy_name: str, idea: str | None = None) -> list[dict]:
+    """What the laptop's runner needs to decide what to run again: for each current step in the demo's
+    order `{"id", "number", "test", "test_again"}`, `test` the newest result written by THIS copy (an id
+    that starts `testrun-<copy_name>-`) or None, and `test_again` its reasons (with the project's git).
+    Read-only."""
+    graph = _Graph(conn, idea)
+    log = _Log(labels.read_log(changes_path))
+    tests = _Tests(graph, log, project)
+    out = []
+    for step in graph.steps:
+        t = tests.newest(step["id"], f"testrun-{copy_name}-")
+        again = tests.again(t, {u["id"] for u in graph.under(step)}) if t else None
+        out.append({"id": step["id"], "number": step["number"], "test": t, "test_again": again})
+    return out
+
+
 # ---- the steps now -------------------------------------------------------------------------
 
-def demo_state(conn, changes_path, idea: str | None = None, now=None, project=None) -> dict:
+def demo_state(conn, changes_path, idea: str | None = None, now=None, project=None, tests: bool = False) -> dict:
     """The answer to "can we demo right now?" for an idea's current demo (`docs/demo-check.md`).
 
     `conn` is a Relate connection (or a `Reader`), `changes_path` the copy's `changes.jsonl` (read
@@ -748,11 +955,12 @@ def demo_state(conn, changes_path, idea: str | None = None, now=None, project=No
     "deadline", "steps", "files", "cannot_see", "queries", "reads", "other_sources", "project"}`; each
     step is `{"number", "id", "text", "parts", "state", "rank", "reasons", "run", "changes", "under",
     "files_missing", "worked_means"}` and the steps come broken ones first, then the rest in the
-    demo's order."""
-    return _state(_Graph(conn, idea), changes_path, now, project)
+    demo's order. With `tests` (the switch `demo_tests`) each step also carries `test` and `test_again`,
+    and the answer a `tests` part (docs/demo-check.md, "Test results"); without it nothing is added."""
+    return _state(_Graph(conn, idea), changes_path, now, project, tests)
 
 
-def _state(graph: _Graph, changes_path, now, project) -> dict:
+def _state(graph: _Graph, changes_path, now, project, tests: bool = False) -> dict:
     reader = graph.reader
     step_ids = [s["id"] for s in graph.steps]
     newest: dict[str, dict] = {}
@@ -762,6 +970,7 @@ def _state(graph: _Graph, changes_path, now, project) -> dict:
     log = _Log(labels.read_log(changes_path))
     folders = working_folders(project) if project is not None else []
     file_times = _FileTimes(graph, folders) if project is not None else None
+    test_reads = _Tests(graph, log, project) if tests else None
     read = ("no new work and no file touched for the first time under this step, and, in the change log "
             "since the run, no change that drops a part under it, adds a part under its parts or "
             "adds a need from a part under it")
@@ -805,7 +1014,13 @@ def _state(graph: _Graph, changes_path, now, project) -> dict:
                         i["file"] = paths.get(i["file_id"])
             answer["changes"] = items
             answer["state"] = RUN_AGAIN if items else WORKED
-        answer["rank"] = 0 if answer["state"] == BROKEN else 1
+        if tests:
+            t = test_reads.newest(step["id"])
+            answer["test"] = t
+            answer["test_again"] = test_reads.again(t, ids) if t else None
+            if answer["state"] != BROKEN and t and t["result"] != "passed":
+                answer["state"] = TEST_FAILED
+        answer["rank"] = 0 if answer["state"] in (BROKEN, TEST_FAILED) else 1
         out.append(answer)
     out.sort(key=lambda a: (a["rank"], a["number"]))
     other = [f"{LOG_SOURCE} ({Path(changes_path).name}), in causal order: a record counts as new when the "
@@ -818,10 +1033,13 @@ def _state(graph: _Graph, changes_path, now, project) -> dict:
                             f"{len(folders)} working folders of the project: {', '.join(str(f) for f in folders)}.")}
     else:
         files = {"compared": False, "folders": [], "line": "This laptop's files were not compared: no project folder was given."}
-    return {"idea": graph.idea, "demo": {"id": graph.demo["id"], "at": graph.demo["at"], "signer": graph.demo["signer"]},
-            "deadline": deadline_line(graph.demo["deadline"], now, event_deadline(reader)), "steps": out, "files": files,
-            "cannot_see": list(CANNOT_SEE), "queries": reader.queries(), "reads": reader.reads,
-            "other_sources": other, "project": str(project) if project is not None else None}
+    answer = {"idea": graph.idea, "demo": {"id": graph.demo["id"], "at": graph.demo["at"], "signer": graph.demo["signer"]},
+              "deadline": deadline_line(graph.demo["deadline"], now, event_deadline(reader)), "steps": out, "files": files,
+              "cannot_see": list(CANNOT_SEE), "queries": reader.queries(), "reads": reader.reads,
+              "other_sources": other, "project": str(project) if project is not None else None}
+    if tests:
+        answer["tests"] = _tests_part(out)
+    return answer
 
 
 # ---- what a cut would break ----------------------------------------------------------------
@@ -888,13 +1106,13 @@ def _cut(graph: _Graph, cut, adds, needs) -> dict:
 
 
 def demo_and_cut(conn, changes_path, idea: str | None = None, now=None, project=None, cut=(), adds=(),
-                 needs=()) -> dict:
+                 needs=(), *, tests: bool = False) -> dict:
     """`demo_state` and, when `cut` names parts, `cut_breaks`, in one call: the setup reads (the
     idea, its versions, its demo, its steps, the live parts) run once for both. Returns
     `{"state", "cut"}` (`cut` is None without a cut); both carry the same `queries` and `reads`,
     those of the whole call."""
     graph = _Graph(conn, idea)
-    state = _state(graph, changes_path, now, project)
+    state = _state(graph, changes_path, now, project, tests)
     result = _cut(graph, cut, adds, needs) if cut else None
     for answer in (state, result):
         if answer is not None:
