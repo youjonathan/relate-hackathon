@@ -1,5 +1,6 @@
 {
   "format_version": 5,
+<<<<<<< HEAD
   "next_node_id": 434,
   "next_rel_id": 822,
   "checkpoint_lsn": 252,
@@ -11,10 +12,24 @@
       "id_hi": 262144,
       "rows": 434,
       "bytes": 27005
+=======
+  "next_node_id": 448,
+  "next_rel_id": 866,
+  "checkpoint_lsn": 262,
+  "commit_ts": 262,
+  "node_parts": [
+    {
+      "path": "nodes/0-262144-70ba7373d8fd540b6dfac1b1dc4b9c0a.parquet",
+      "id_lo": 0,
+      "id_hi": 262144,
+      "rows": 448,
+      "bytes": 27991
+>>>>>>> land/next
     }
   ],
   "rel_parts": [
     {
+<<<<<<< HEAD
       "path": "relationships/0-262144-673958ec3be88bc6e4bec5d8ad6dad4d.parquet",
       "id_lo": 0,
       "id_hi": 262144,
@@ -24,6 +39,17 @@
   ],
   "bytes_per_node": 62.223502304147466,
   "bytes_per_rel": 13.049878345498783,
+=======
+      "path": "relationships/0-262144-2e86ec7f57c4e61134ba6651ae917906.parquet",
+      "id_lo": 0,
+      "id_hi": 262144,
+      "rows": 866,
+      "bytes": 11122
+    }
+  ],
+  "bytes_per_node": 62.479910714285715,
+  "bytes_per_rel": 12.84295612009238,
+>>>>>>> land/next
   "codec": "parquet",
   "indexes": [
     {
@@ -264,6 +290,11 @@
     {
       "name": "item_id_TalkTurn",
       "label": "TalkTurn",
+      "property": "id"
+    },
+    {
+      "name": "item_id_TestRun",
+      "label": "TestRun",
       "property": "id"
     },
     {
@@ -822,6 +853,17 @@
         ],
         "with_properties": []
       },
+      "item_id_TestRun": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "TestRun"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
       "item_id_Version": {
         "kind": "Range",
         "relationship": false,
@@ -894,6 +936,7 @@
       "item_id_Slip": {},
       "item_id_SlipLine": {},
       "item_id_TalkTurn": {},
+      "item_id_TestRun": {},
       "item_id_Version": {},
       "item_id_Work": {}
     },

@@ -31,6 +31,7 @@ A person signs a change with a passkey. This is what that does and does not prot
 - **Record size.** A record whose line would be over 1,000,000 bytes is refused, because no other copy could read it. [docs/gatekeeper.md](gatekeeper.md).
 - **The page servers** (`tools/passkey-check/` and `pageserver`) refuse requests from other websites; they do not stop other programs on the laptop, which can send any header. [docs/page-data.md](page-data.md), [docs/passkeys.md](passkeys.md).
 - **The hooks stop a helper that follows them; a helper that rewrites its own settings is outside this.** ([docs/rights.md](rights.md), "What it does not stop".)
+- **The demo tests run what the checkout's `demo-tests/tests.toml` says.** A teammate's pushed commit that changes that file runs on your laptop after you pull it, as any code you pull and run does; the demo tests never take a command from a record. [docs/demo-tests.md](demo-tests.md).
 - **Install:** the limits in "Not yet" in [evidence.md](evidence.md), with their detail, are in [install.md](install.md).
 
 The sorting report, the labels and the page's data answers say how much they cover (not every line the product prints does), for example "5 of 5 helpers with work sorted; 4 of 5 have heard version 2; 1 cannot hear" (the DEMO section prints after that line).

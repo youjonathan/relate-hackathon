@@ -109,3 +109,4 @@
 body.td-open .ev-row2{flex-direction:column;overflow-y:auto}
 body.td-open .ev-row2>.ev-wrap{flex:none;overflow:visible}
 body.td-open .ev-side{width:auto;flex:none;border-left:0;border-top:1px solid var(--line);padding:28px 49px 32px;overflow:visible}
+.ev-sq{display:inline-block;vertical-align:middle;border-radius:2px;margin-right:4px}   /* the mark for a step whose test failed: square, so not the round dot of a cut */

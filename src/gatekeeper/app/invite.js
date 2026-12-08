@@ -189,6 +189,8 @@
       '<span class="iv-st"><span class="iv-dot"></span>' + esc(WORDS[st] || st) + '</span></div>';
     if (st === 'waiting') {
       h += '<div class="iv-note">' + esc(WORDS.waitingNote) + '</div>' + lineBox('line:' + v.name, v.line);
+    } else if (st === 'asked' && v.problem) {
+      h += '<div class="iv-note">' + esc(v.problem) + '</div>';
     } else if (st === 'asked') {
       h += '<div class="iv-note">' + esc(WORDS.askedKeyId) + '</div><div class="iv-keyid">' + esc(group4(v.key_id)) + '</div>' +
         '<div class="iv-note">' + esc(WORDS.askedFinish) + '</div>' + lineBox('admit:' + v.name, v.admit);

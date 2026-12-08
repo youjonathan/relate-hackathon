@@ -28,7 +28,7 @@ SETUP = r'''
 import sys
 from pathlib import Path
 sys.path.insert(0, "tests")
-from gatekeeper import hooks, keys
+from gatekeeper import demotests, hooks, keys
 from gatekeeper.copy import Copy, init_copy, install_slip, store_helper_key
 import test_changes as T
 root = Path(sys.argv[1]); owner_key = root / "owner" / "owner.key"
@@ -40,7 +40,7 @@ keys.save_private_key(owner, owner_key)
 laptop = init_copy(root / "laptop", "laptop", root / "owner" / "owner.pub", T.TEAM_FILE)
 hk = keys.generate_keypair()
 copy = Copy.open(laptop)
-lines = "".join('  "%s",\n' % a for a in dict.fromkeys(list(T.HELPER_ALLOW) + list(hooks.SLIP_LINES)))
+lines = "".join('  "%s",\n' % a for a in dict.fromkeys(list(T.HELPER_ALLOW) + list(hooks.SLIP_LINES) + list(demotests.SLIP_LINES)))
 data = ('helper = "%s"\nversion = 1\nkey = "%s"\ncopy = "laptop"\nallow = [\n%s]\n' % (T.L, T.b64(hk[1]), lines)).encode()
 install_slip(copy, data, keys.sign(owner, data))
 store_helper_key(copy, T.L, hk[0])
@@ -170,7 +170,7 @@ def main():
             return body.get("demo") if status == 200 else None
 
         def step(n):
-            return demo_answer()["steps"][n - 1]
+            return [x for x in demo_answer()["steps"] if x["number"] == n][0]   # broken steps come first in the list, so by number
 
         from playwright.sync_api import sync_playwright
         with sync_playwright() as pw:
@@ -376,6 +376,53 @@ def main():
             page.click('[data-nw="discard"]')
             until(lambda: page.evaluate("location.hash") != "#/new", "the page to leave New change after Discard")
             check(len(call(port, "GET", "/api/changes")[1]["changes"]) == 2, "the cut was not signed: still two versions")
+
+            # ---- 7. the demo tests (switch demo_tests, on in switches.json): one passing and one failing step test, run by the command ----
+            (project / "demo-tests").mkdir()
+            (project / "demo-tests" / "tests.toml").write_text(
+                '[steps."%s"]\nrun = "echo checked the calendar page; true"\nlimit = 30\n\n'
+                '[steps."%s"]\nrun = \'echo opened the reminder panel; echo "reminder panel is empty <b>bold</b>"; exit 1\'\nlimit = 30\n' % (s1["id"], s3["id"]))
+            done = subprocess.run([PY, "-m", "gatekeeper", "demo", "test", str(laptop), "--project", str(project)],
+                                  capture_output=True, text=True, cwd=str(REPO), env=ENV, timeout=180)
+            print(done.stdout.strip(), flush=True)
+            check(done.returncode == 1 and "step 1: passed" in done.stdout and "step 2: no test" in done.stdout and "step 3: failed (exit 1)" in done.stdout
+                  and "2 tests: 1 passed, 1 failed, 0 timed out; 1 steps have no test." in done.stdout,
+                  "`demo test` ran the two tests and recorded them: %s" % (done.stdout.strip().splitlines() or [""])[-1])
+            until(lambda: step(3)["state"] == "broken (test failed)", "step 3 to read broken (test failed) on /api/demo; it reads %s" % json.dumps({k: step(3).get(k) for k in ("state", "test")})[:300])
+            check(step(1)["test"]["result"] == "passed" and step(3)["test"]["result"] == "failed" and step(2)["test"] is None
+                  and "reminder panel is empty" in step(3)["test"]["output"], "/api/demo carries each step's newest test: passed, none, failed with its output")
+            page.goto(base + "#/demo")
+            page.wait_for_selector(".dm-step[data-step]")
+            until(lambda: "Broken (test failed)" in page.inner_text('.dm-step[data-step="%s"] .dm-st' % s3["id"]), "the page to show step 3's pill as Broken (test failed)")
+            check(page.inner_text('.dm-step[data-step="%s"] .dm-st' % s3["id"]).strip() == "Broken (test failed)", "the Demo screen's pill for the failing step reads: Broken (test failed)")
+            check(page.locator('.dm-step[data-step="%s"] .dm-st.dm-tf' % s3["id"]).count() == 1 and page.locator('.dm-step[data-step="%s"] .dm-st.dm-tf' % s1["id"]).count() == 0,
+                  "only the failing step's pill has the failed-test look")
+            answer = page.inner_text(".dm-answer").strip()
+            check(answer.startswith("Not yet:") and "1 step broken by a failed test" in answer and "2 to run again" in answer, "the header counts the failed step with the broken ones: %s" % answer)
+            open_step(s3["id"])
+            open_step(s1["id"])
+            sel3, sel1 = '.dm-step[data-step="%s"]' % s3["id"], '.dm-step[data-step="%s"]' % s1["id"]
+            check(page.inner_text(sel3 + " .dm-tl").strip() == step(3)["test"]["line"] and re.match(r"Test failed at \d\d:\d\d on commit \w{7}( with uncommitted changes)? on .+ \(exit 1\)\.$", step(3)["test"]["line"]),
+                  "the failing step shows its test line: %s" % page.inner_text(sel3 + " .dm-tl").strip())
+            check(page.inner_text(sel1 + " .dm-tl").strip() == step(1)["test"]["line"] and step(1)["test"]["line"].startswith("Test passed at "),
+                  "the passing step shows its test line: %s" % page.inner_text(sel1 + " .dm-tl").strip())
+            check("did not pass" in page.inner_text(sel3), "the failing step says its newest test did not pass")
+            for sel in (sel1, sel3):
+                if page.locator(sel + " .dm-ta").count():
+                    print("note: %s shows %d To test again line(s): %s" % (sel, page.locator(sel + " .dm-ta").count(), " | ".join(page.locator(sel + " .dm-ta").all_inner_texts())[:300]), flush=True)
+            tog = page.locator(sel3 + ' [data-dm="out-toggle"]')
+            check(tog.inner_text().strip() == "Show the test\u2019s output" and page.locator(sel3 + " .dm-out").count() == 0, "the output is closed at first: Show the test's output")
+            tog.click()
+            page.wait_for_selector(sel3 + " .dm-out")
+            shown = page.inner_text(sel3 + " .dm-out")
+            check("opened the reminder panel" in shown and "<b>bold</b>" in shown and page.locator(sel3 + " .dm-out b").count() == 0,
+                  "one click opens the output, set as text (the made-up <b> tag is not drawn): %s" % shown.strip().replace("\n", " / "))
+            check(page.locator(sel3 + ' [data-dm="out-toggle"]').inner_text().strip() == "Hide the test\u2019s output", "the link now says Hide the test's output")
+            page.screenshot(path=str(out / "demo-tests.png"))   # the failing step's output open
+            page.locator(sel3 + ' [data-dm="out-toggle"]').click()
+            until(lambda: page.locator(sel3 + " .dm-out").count() == 0, "the output to close on a second click")
+            check(page.locator(sel3 + ' [data-dm="out-toggle"]').inner_text().strip() == "Show the test\u2019s output", "a second click closes the output")
+            print("note: no event with a required item marked to a step in this run, so no home-screen still here (tools/event-check/ covers the home screen's Shown by)", flush=True)
             browser.close()
 
         check(errors == [], "the page console has no errors" + ("" if not errors else ": " + "; ".join(errors)))

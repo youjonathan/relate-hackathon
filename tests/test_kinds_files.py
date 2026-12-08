@@ -107,6 +107,7 @@ TEAM_KINDS = {
     "Demo": ["at", "deadline", "order"],
     "DemoStep": ["title"],
     "Run": ["at"],
+    "TestRun": ["at", "result", "commit", "dirty", "seconds", "exit_code", "output"],
     "Event": ["at", "name", "deadline", "deadline_words", "sources", "line_order", "item_order"],
     "ScoringLine": ["name", "points", "words", "source"],
     "RequiredItem": ["words", "source"],
@@ -140,7 +141,7 @@ TEAM_LINKS = {
     "OF": {("Version", "Idea"), ("Heard", "Version"), ("SaidBack", "Version"), ("Demo", "Idea"),
            ("Run", "DemoStep"),
            ("Heard", "Message"), ("SaidBack", "Message"),
-           ("SaidBack", "Overturn"), ("Heard", "Handout")},
+           ("SaidBack", "Overturn"), ("Heard", "Handout"), ("TestRun", "DemoStep")},
     "REPLACES": {("Version", "Version"), ("Demo", "Demo"), ("ResearchNote", "ResearchNote"),
                  ("Handout", "Handout")},
     "PART_OF": {("Choice", "Version"), ("Choice", "Choice")},
@@ -227,7 +228,7 @@ def test_team_content():
         "File": "path", "Person": "name", "Dependency": "name"
     }
     assert {k: {tuple(p) for p in v} for k, v in data["links"].items()} == TEAM_LINKS
-    assert len(data["kinds"]) == 42 and len(data["links"]) == 71
+    assert len(data["kinds"]) == 43 and len(data["links"]) == 71
 
 TEAM_SIGNED_KINDS = {"Idea", "Version", "Person", "Demo", "DemoStep", "Run", "Event", "ScoringLine",
                      "RequiredItem", "Answers", "Mark", "LineKinds", "Judgment", "Overturn", "Rights",

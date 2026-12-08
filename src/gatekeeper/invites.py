@@ -21,7 +21,24 @@ class InviteTaken(InviteError):
     answers 409; any other InviteError is a 422."""
 
 
-NOT_OWNER = "This laptop is not the owner's, so it cannot make an invite."
+# ---- the words (the owner picks the wording later) ----------------------------------------------------
+
+NOT_OWNER = "This laptop is not the owner's, so it cannot make an invite."                                   # stand-in
+COPY_UNREADABLE = "This laptop's copy cannot be read, so it cannot make an invite."                         # stand-in
+NAME_NEEDED = "Give the invite a name."                                                                     # stand-in
+NEEDS_GITHUB = "A person name goes with a GitHub login; give both or neither."                              # stand-in
+NOT_LOGIN = "{github!r} is not a GitHub login (1 to 39 letters, digits and single hyphens)."                # stand-in
+KEY_MISSING = "This laptop's owner key is missing, so it cannot make an invite."                            # stand-in
+BAD_PERSON = ("{person!r} is not a name a person can have here: lowercase letters, digits and hyphens, "
+              "starting with a letter, at most {max} characters.")                                          # stand-in
+PERSON_TAKEN = "The name {person} is already used by a person or laptop here."                              # stand-in
+BAD_NAME = ("A name is lowercase letters, digits and hyphens, starting with a letter, "
+            "at most {max} characters.")                                                                    # stand-in
+NAME_TAKEN = "The name {name} is already used by a laptop here."                                            # stand-in
+PROBLEM_WRONG_LOGIN = ("This invite is for the GitHub login {expected}, but the request names {got}, so it "
+                       "cannot be admitted. Delete the request and ask them to run join again.")            # stand-in
+PROBLEM_NO_LOGIN = ("This invite is for the GitHub login {expected}, but the request names no GitHub login, "
+                    "so it cannot be admitted. Delete the request and ask them to run join again.")         # stand-in
 
 
 def owner_home(copy_dir) -> Path | None:
@@ -48,7 +65,7 @@ def _owner(home) -> tuple[join.JoinHome, dict, Copy]:
     except StartError:
         raise InviteTaken(NOT_OWNER) from None
     except CopyError:
-        raise InviteTaken("This laptop's copy cannot be read, so it cannot make an invite.") from None
+        raise InviteTaken(COPY_UNREADABLE) from None
     return home, saved, copy
 
 
@@ -63,32 +80,34 @@ def make(home, name, github=None, person=None) -> dict:
     copy's name, the one `join invite --name NAME` takes."""
     home, saved, copy = _owner(home)
     if not isinstance(name, str) or not name.strip():
-        raise InviteError("Give the invite a name.")
+        raise InviteError(NAME_NEEDED)
     name = name.strip().lower()
     github = (github or "").strip() or None
     person = (person or "").strip().lower() or None
     if person and not github:
-        raise InviteError("A person name goes with a GitHub login; give both or neither.")
+        raise InviteError(NEEDS_GITHUB)
     if github is not None and not githubkeys.is_login(github):
-        raise InviteError(f"{github!r} is not a GitHub login (1 to 39 letters, digits and single hyphens).")
+        raise InviteError(NOT_LOGIN.format(github=github))
     if not os.path.exists(saved.get("key", "")):
-        raise InviteTaken("This laptop's owner key is missing, so it cannot make an invite.")
+        raise InviteTaken(KEY_MISSING)
     try:
         state = join.read_owner_state(home)
         taken = join.names_in_use(home, copy, state)
         if github is not None:
             person = person or name
-            start.check_person(person)
+            try:
+                start.check_person(person)
+            except StartError:   # its own sentence: `check_person`'s carries an example name
+                raise InviteError(BAD_PERSON.format(person=person, max=start.PERSON_MAX)) from None
             book, _errors = join.copy_mod.load_slipbook(copy)
             if book.history(person) or person in taken:
-                raise InviteTaken(f"The name {person} is already used by a person or laptop here.")
+                raise InviteTaken(PERSON_TAKEN.format(person=person))
             if name == person:
                 name = person + start.COPY_SUFFIX
         if not join.COPY_NAME.fullmatch(name) or len(name) > join.NAME_MAX:
-            raise InviteError(f"A name is lowercase letters, digits and hyphens, starting with a letter, at most "
-                              f"{join.NAME_MAX} characters.")
+            raise InviteError(BAD_NAME.format(max=join.NAME_MAX))
         if name == copy.name or name in taken:
-            raise InviteTaken(f"The name {name} is already used by a laptop here.")
+            raise InviteTaken(NAME_TAKEN.format(name=name))
         entry = {"invite": secrets.token_hex(8), "kinds_sha256": copy.kinds.sha256, "created_at": join.now_utc(),
                  "admitted": False}
         if github is not None:
@@ -104,12 +123,25 @@ def _one_line(e) -> str:
     return " ".join(str(e).split()).split(". Nothing was")[0].rstrip(".") + "."
 
 
+def _login_problem(data: dict, expected) -> str:
+    """The check `join invite` makes after a request arrives (`join.login_problem`), as one stand-in sentence: "" when
+    the request is from the GitHub login the invite was made for, or the invite has none."""
+    if not isinstance(expected, str) or not expected:
+        return ""
+    got = data.get("github")
+    if isinstance(got, str) and got.lower() == expected.lower():
+        return ""
+    return PROBLEM_WRONG_LOGIN.format(expected=expected, got=got) if isinstance(got, str) else PROBLEM_NO_LOGIN.format(expected=expected)
+
+
 def state(home) -> list[dict]:
     """One dict for each invite in `<home>/join.json`, newest first:
     `{"name", "github", "person", "status": "waiting" | "asked" | "admitted", "key_id": str | None,
-    "asked_at": str | None, "line": str, "admit": str}`. `status` is "asked" once the teammate's request has
-    arrived (`key_id` is then its key id, `asked_at` the UTC time), "admitted" once its helper slip is in; `line` is
-    the line to send; `admit` is the Terminal command that finishes it (`~/Relate/join invite --name NAME`)."""
+    "asked_at": str | None, "problem": str, "line": str, "admit": str}`. `status` is "asked" once the teammate's request has
+    arrived (`key_id` is then its key id, `asked_at` the UTC time), "admitted" once its helper slip is in;
+    `problem` is "" or, for an "asked" invite that `join invite` will refuse (a request from another GitHub login than
+    the invite's), one plain sentence; `line` is the line to send; `admit` is the Terminal command that finishes it
+    (`~/Relate/join invite --name NAME`)."""
     home, _saved, copy = _owner(home)
     try:
         invites = join.read_owner_state(home)["invites"]
@@ -120,6 +152,7 @@ def state(home) -> list[dict]:
         if not isinstance(entry, dict) or not isinstance(entry.get("invite"), str):
             continue
         key_id = asked_at = None
+        problem = ""
         status = "waiting"
         if entry.get("admitted") or join.helper_slip_in(copy, name + join.HELPER_SUFFIX):
             status = "admitted"
@@ -129,11 +162,12 @@ def state(home) -> list[dict]:
                 if raw is not None:
                     data, _key = join.request_problem(raw, name, entry["invite"], entry.get("kinds_sha256") or copy.kinds.sha256)
                     status, key_id, asked_at = "asked", data["key_id"], data["made_at"]
+                    problem = _login_problem(data, entry.get("github"))
             except join.JoinError:
                 pass   # a request that is not this invite's is only a request: still waiting
         code = join.make_code(copy.owner_public_key, entry.get("kinds_sha256") or copy.kinds.sha256, name, entry["invite"])
         out.append({"name": name, "github": entry.get("github"), "person": entry.get("person"), "status": status,
-                    "key_id": key_id, "asked_at": asked_at, "line": join.invite_line(code, name, entry),
+                    "key_id": key_id, "asked_at": asked_at, "problem": problem, "line": join.invite_line(code, name, entry),
                     "admit": f"{join.script_line()} invite --name {name}", "_made": str(entry.get("created_at") or "")})
     out.sort(key=lambda d: (d["_made"], d["name"]), reverse=True)
     for d in out:

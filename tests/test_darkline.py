@@ -227,8 +227,13 @@ def test_the_up_command_line_is_matched_whole_never_split_at_spaces(tmp_path, mo
     shared.mkdir()
     good = f"{prog} -m gatekeeper up {copy} --shared {shared} --helper theo-helper --every 30"
     assert darkline.parse_up(good, copy) == {"copy": str(copy), "shared": str(shared), "helper": "theo-helper",
-                                             "every": "30"}
+                                             "every": "30", "project": None}
     assert darkline.parse_up(f"{prog} -m gatekeeper up {copy} --shared {shared} --helper h", copy)["every"] is None
+    assert darkline.parse_up(f"{prog} -m gatekeeper up {copy} --shared {shared} --helper h", copy)["project"] is None
+    with_project = f"{prog} -m gatekeeper up {copy} --shared {shared} --helper h --project /work/Our Project"
+    assert darkline.parse_up(with_project, copy)["project"] == "/work/Our Project"
+    every_project = f"{prog} -m gatekeeper up {copy} --shared {shared} --helper h --every 30 --project /work/p"
+    assert darkline.parse_up(every_project, copy)["every"] == "30"
     # a relative or short name is not the copy, even when it names the same folder from the current folder
     monkeypatch.chdir(copy.parent)
     assert darkline.parse_up(f"{prog} -m gatekeeper up theo --shared {shared} --helper h", copy) is None
@@ -281,6 +286,31 @@ def test_back_refuses_without_what_miss_saved_and_never_runs_saved_code(tmp_path
         darkline.back_gatekeeper(copy)
     assert not marker.exists()
     assert "nothing to restart" in darkline.back_helper()
+
+
+def test_back_starts_up_again_with_the_project_miss_saved(tmp_path, monkeypatch):
+    copy = tmp_path / "copy"
+    copy.mkdir()
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    project = tmp_path / "our project"
+    project.mkdir()
+    started = []
+    real = subprocess.Popen
+
+    def popen(argv, **kw):  # records the command and exits at once, so `back` stops there
+        started.append(argv)
+        return real([sys.executable, "-c", "pass"])
+
+    monkeypatch.setattr(darkline.subprocess, "Popen", popen)
+    for held, tail in (({"project": str(project)}, ["--project", str(project)]), ({}, [])):
+        saved_for(copy, shared, **held)
+        with pytest.raises(DarkLineError, match="exited with"):
+            darkline.back_gatekeeper(copy)
+        assert started[-1][-len(tail):] == tail if tail else "--project" not in started[-1]
+    saved_for(copy, shared, project="relative/project")
+    with pytest.raises(DarkLineError, match="does not hold the arguments"):
+        darkline.back_gatekeeper(copy)
 
 
 def test_back_that_does_not_answer_stops_the_gatekeeper_it_started(tmp_path, monkeypatch):

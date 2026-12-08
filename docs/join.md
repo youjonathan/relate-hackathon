@@ -47,6 +47,8 @@ This is how a teammate who signs with GitHub joins, on her own Mac (for example 
 
 With the switch `invite` on (`CLAUDE.md`, "The invite switch"), the owner makes the invite in the app instead of in Terminal: "Invite a teammate" under the Laptops list takes a name and, for a person who signs with GitHub, her GitHub login. The app answers with the line to send, with a Copy button, and shows each invite's state: waiting (nothing has come back), asked (the teammate's request has arrived, with its key id) or admitted. The routes are `GET` and `POST /api/invite` (`docs/page-data.md`, `docs/app-writes.md`); the work is `src/gatekeeper/invites.py`, which writes the invite into the home's `join.json` exactly as `join invite` does before it waits.
 
+**Two writers, one file.** The page server and a waiting `join invite` both write `join.json`; each takes an exclusive lock on `join.json.lock` beside it around read-and-write and writes through a temporary name of its own, so neither loses the other's invite. `join invite --github LOGIN --person NAME` checks the person name (a name a person can have, and not the copy's name or its helper's) before it prints the line, with the checks the teammate's `join` makes.
+
 **What never passes through the page:** the page server holds no key and never opens the owner key. The key-id yes, the GitHub fingerprint yes and the owner key's passphrase stay in Terminal, on the owner's laptop, in `join invite --name NAME`.
 
 **Which command is which.** `join invite --name NAME` means three things, by what `NAME` is:

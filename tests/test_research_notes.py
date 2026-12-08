@@ -92,7 +92,7 @@ def test_the_newer_team_file_only_adds_to_the_one_before_research_notes():
     assert kindsupgrade.problems(new, old) != []
     later = {"LineKinds", "Check", "Card", "Judgment", "Overturn", "Session", "Ended", "Decided",
              "Rights", "RightsLine", "RightsClass", "Ask", "AskAnswer", "Dependency", "Question", "Option", "Pick", "Raised",
-             "TalkTurn", "Handout", "Message"}  # the rights' kinds, the judgment's kinds (docs/judgment.md) and the sessions', decided and talk box's ones come after
+             "TalkTurn", "Handout", "Message", "TestRun"}  # the rights' kinds, the judgment's kinds (docs/judgment.md) and the sessions', decided and talk box's ones come after
     assert set(new.fields) - set(old.fields) - later == {"ResearchNote", "ResearchRun", "ResearchReport"}
     assert new.fields["ResearchNote"] == {"title", "summary", "address", "sha256", "read", "at"}
     for kind in old.fields:  # nothing on an existing kind changes

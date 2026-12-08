@@ -570,3 +570,16 @@ def test_a_request_from_a_different_github_login_is_refused_and_nothing_is_signe
     assert "Does it?" not in out and "Owner key passphrase" not in out
     assert not [p for p in (world.oh.shared / "slips").glob("*") if NEW_COPY in p.name or PERSON in p.name]
     assert json.loads((world.oh.root / "join.json").read_text())["invites"][NEW_COPY]["admitted"] is False
+
+
+@pytest.mark.parametrize("person, word", [("Bad Name!", "not a name this can use"), (NEW_COPY, "cannot share a name with the copy"),
+                                          (NEW_COPY + "-helper", "cannot share a name with the copy")])
+def test_invite_github_checks_the_person_before_it_prints_a_line(world_of, github, person, word):
+    world = world_of()
+    world.make_owner()
+    before = (world.oh.root / "join.json").read_text() if (world.oh.root / "join.json").exists() else None
+    code, out = world.invite("--github", LOGIN, "--person", person).finish(timeout=60)
+    flat = " ".join(out.split())
+    assert code == 1 and word in flat and "Traceback" not in out, out
+    assert "Waiting for" not in out and "--github" not in out.replace(f"--github {LOGIN} --person {person}", "")
+    assert ((world.oh.root / "join.json").read_text() if (world.oh.root / "join.json").exists() else None) == before

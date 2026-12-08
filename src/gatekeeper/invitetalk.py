@@ -34,6 +34,11 @@ REQUEST = re.compile(
     + r"\s*[.!?]*\Z", re.I)
 
 
+# words that follow "invite" in ordinary talk and are never a person's name: such a turn goes to the model as before
+NOT_NAMES = frozenset("""everyone everybody anyone anybody someone somebody all them him her me us you who whom they we
+    he she it the a an team people more others other everything nobody no""".split())
+
+
 def parse(asked) -> tuple[str, str | None] | None:
     """`(name, login or None)` of an invite request, else None. The name is lower case, as `join` takes copy names."""
     if not isinstance(asked, str):
@@ -41,7 +46,8 @@ def parse(asked) -> tuple[str, str | None] | None:
     found = REQUEST.match(asked.strip())
     if found is None:
         return None
-    return found["name"].lower(), found["at"] or found["gh"]
+    name = found["name"].lower()
+    return None if name in NOT_NAMES else (name, found["at"] or found["gh"])
 
 
 def answer(copy_dir, person, asked) -> dict | None:
@@ -84,13 +90,18 @@ def item(inp):
     name = one["name"]
     who = one.get("person") or name
     admit = one.get("admit") or ADMIT.format(name=name)
-    return Item(id="invite:" + name, text=ITEM_TEXT.format(name=who, key=group4(str(one.get("key_id") or "").replace(" ", ""))),
-                buttons=[button("notyet", NOT_YET)], note=ITEM_NOTE.format(admit=admit),
+    if one.get("problem"):   # `join invite` would refuse this request: say so, not "compare the key id and finish in Terminal"
+        text, note = str(one["problem"]), ""
+    else:
+        text = ITEM_TEXT.format(name=who, key=group4(str(one.get("key_id") or "").replace(" ", "")))
+        note = ITEM_NOTE.format(admit=admit)
+    return Item(id="invite:" + name, text=text,
+                buttons=[button("notyet", NOT_YET)], note=note,
                 for_people=[inp.person] if inp.person else [], subject=ITEM_SUBJECT.format(name=who), after=len(waiting) - 1)
 
 
 def reply(writes, mid, button_id, body, state=None):
-    """Called by `TalkChatWrites._do` for a message id that starts `invite:`. The one button is "Not yet": it hides the
+    """Called by `TalkChatWrites._do` for a message id that starts `invite:` and by its `:step` for "Later". The one button is "Not yet": it hides the
     item for this person until that invite's request changes (its sig, as `_take` holds a part), and says nothing."""
     from .appwrites import WriteError
     if not mid.endswith(":q") or button_id != "notyet":

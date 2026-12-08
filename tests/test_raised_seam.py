@@ -34,7 +34,7 @@ def lines_for_old_kinds(lines):
 def test_the_newer_team_file_only_adds_the_raise_to_the_one_before():
     old, new = kinds_mod.loads(OLD_FILE.read_bytes()), load_kinds(TEAM_FILE)
     assert kindsupgrade.problems(old, new) == []
-    assert set(new.fields) - set(old.fields) == {"Raised", "TalkTurn", "Handout", "Message"}   # the talk box's kinds come from their own lines
+    assert set(new.fields) - set(old.fields) == {"Raised", "TalkTurn", "Handout", "Message", "TestRun"}   # the talk box's kinds come from their own lines
     assert set(new.links) - set(old.links) == {"RAISES", "RAISED_ON", "ASKED_FROM", "ASKED_IN", "ASKED_TEAM", "DECIDED_IN", "FOR", "HANDS",
                                                "LED_TO", "MENTIONS", "RESTS_ON", "SENT_TO"}
     assert new.fields["Raised"] == {"options", "at"}

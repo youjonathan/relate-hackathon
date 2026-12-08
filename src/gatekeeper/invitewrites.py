@@ -5,6 +5,12 @@ key and never opens the owner key; `invites.py` does the work."""
 from . import invites
 from .appwrites import WriteError
 
+# ---- the words (the owner picks the wording later) ----------------------------------------------------
+
+NOT_OWNER_PAGE = "This laptop is not the owner's, so it cannot invite anyone."   # stand-in
+NAME_FIELD_TEXT = "The {field} must be text."                                       # stand-in
+SEND_AS = "Send the invite as a name and, if there is one, a GitHub login."   # stand-in
+
 
 class InviteWrites:
     def __init__(self, copy_dir, person):
@@ -15,8 +21,7 @@ class InviteWrites:
         """`GET /api/invite`: answers `{"can_invite": bool, "why": str, "invites": [...]}` (`invites.state`'s dicts)."""
         home = invites.owner_home(self.root)
         if home is None:
-            return 200, {"can_invite": False, "why": invites.NOT_OWNER.replace("make an invite", "invite anyone"),
-                         "invites": []}
+            return 200, {"can_invite": False, "why": NOT_OWNER_PAGE, "invites": []}
         try:
             return 200, {"can_invite": True, "why": "", "invites": invites.state(home)}
         except invites.InviteError as e:
@@ -26,10 +31,10 @@ class InviteWrites:
         """`POST /api/invite {"name", "github"?, "person"?}`: makes an invite (`invites.make`) and answers its
         `{"name", "code", "line", "made_at"}`; a refusal is a WriteError with one plain line."""
         if not isinstance(body, dict):
-            raise WriteError(422, "Send the invite as a name and, if there is one, a GitHub login.")
+            raise WriteError(422, SEND_AS)
         for field in ("name", "github", "person"):
             if body.get(field) is not None and not isinstance(body[field], str):
-                raise WriteError(422, f"The {field} must be text.")
+                raise WriteError(422, NAME_FIELD_TEXT.format(field=field))
         home = invites.owner_home(self.root)
         if home is None:
             raise WriteError(409, invites.NOT_OWNER)

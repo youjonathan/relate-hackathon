@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import (actions, assistant, changes, client, hooks, demo, demostate, event, eventstate, eventtext, passkeys,
-               queuestate, researchstate, rights, slips, sorting)
+               queuestate, researchstate, rights, slips, sorting, switches)
 from .client import GatekeeperDown, NoAnswer
 from .copy import Copy, CopyError, load_slipbook
 from .pagedata import PageData, PageDataError
@@ -679,7 +679,8 @@ class AppWrites:
                    "person": self.person, "deadline": clock}
             if current is not None:
                 out["demo"] = demostate.demo_and_cut(
-                    reader, self.root / "changes.jsonl", the_idea, project=self.project)["state"]
+                    reader, self.root / "changes.jsonl", the_idea, project=self.project,
+                    tests=switches.is_on("demo_tests", self.root))["state"]
             return out
         try:
             return 200, self.data._read(ask)

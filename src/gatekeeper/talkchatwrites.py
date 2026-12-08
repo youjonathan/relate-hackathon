@@ -130,7 +130,7 @@ class TalkChatWrites:
             try:
                 home = invites.owner_home(self.root)
                 listed = invites.state(home) if home is not None else []
-            except NotImplementedError:   # the stub period: no invites are read
+            except invites.InviteError:   # a join.json that cannot be read lists no invites; the page's own screen says why
                 listed = []
         rooms = None
         if switches.is_on("room", self.root):
@@ -263,7 +263,7 @@ class TalkChatWrites:
             return None
         if mid.endswith(":ask") and bid == "ask":
             return self._ask_team(mid[:-len(":ask")], inp, state)
-        if mid.endswith(":step") and mid.startswith(("take:", "next:")):
+        if mid.endswith(":step") and mid.startswith(("take:", "next:", "invite:")):
             return self._step(mid[:-len(":step")], bid, inp, held, nstate, state)
         if mid.startswith("take:") and mid.endswith(":q"):
             return self._take(mid[5:-2], bid, edited, inp, held, state)
@@ -288,6 +288,8 @@ class TalkChatWrites:
             raise WriteError(404, "that message has no such button")
         if item_id.startswith("take:"):
             return self._take(item_id[5:], "notyet", None, inp, held, state)
+        if item_id.startswith("invite:"):
+            return invitetalk.reply(self, item_id + ":q", "notyet", None, state)
         return self._next(item_id[5:], "notyet", nstate)
 
     def _step_to_next(self, mid, bid, state):

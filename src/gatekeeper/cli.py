@@ -432,7 +432,12 @@ def cmd_up(args) -> int:
         raise CliError(f"bad helper name {args.helper!r}: like \"laptop-helper\"")
     if not args.every > 0:
         raise CliError("--every must be more than 0 seconds")
-    return always_on.run(args.dir, args.shared, args.helper, args.every, project=args.project)
+    project = None
+    if args.project is not None:
+        project = Path(args.project).expanduser().resolve()
+        if not project.is_dir():
+            raise CliError(f"--project {args.project} is not a folder")
+    return always_on.run(args.dir, args.shared, args.helper, args.every, project)
 
 
 def cmd_rebuild(args) -> int:
@@ -950,11 +955,14 @@ def cmd_demo(args) -> int:
     if args.project is not None and not Path(args.project).is_dir():
         raise CliError(f"the project folder {args.project} is not a folder")
     import relate
+    from . import switches
+    tests = switches.is_on("demo_tests", copy.root)
     conn = _open_read_only(copy)
     try:
         try:
             both = demostate.demo_and_cut(demostate.Reader(conn), copy.changes_path, idea=args.idea,
-                                          now=demostate.utcnow(), project=args.project, cut=args.cut or ())
+                                          now=demostate.utcnow(), project=args.project, cut=args.cut or (),
+                                          tests=tests)
         except demostate.DemoStateError as e:
             raise CliError(str(e)) from None
         except (RecordError, OSError, UnicodeError) as e:
@@ -972,7 +980,9 @@ def cmd_demo(args) -> int:
     print(f"Demo for {state['idea']['title']!r} ({d['id']}, signed by {d['signer']} at {_when(d['at'])})")
     print(state["deadline"]["line"])
     broken = sum(1 for s in state["steps"] if s["state"] == demostate.BROKEN)
-    print(f"{len(state['steps'])} steps" + (f", {broken} broken by a cut, shown first" if broken else "") + ":")
+    failed = sum(1 for s in state["steps"] if s["state"] == demostate.TEST_FAILED)
+    print(f"{len(state['steps'])} steps" + (f", {broken} broken by a cut, shown first" if broken else "")
+          + (f", {failed} broken by a failed test" if failed else "") + ":")
     for s in state["steps"]:
         print(f"{s['number']}. {s['text']}  [{s['state']}]")
         print("   parts: " + (", ".join(f"{p['title']} ({p['id']})" for p in s["parts"]) or "none"))
@@ -986,9 +996,14 @@ def cmd_demo(args) -> int:
             print(f"   changed since the run: {_change_line(c)}")
         for path in s["files_missing"]:
             print(f"   not on this laptop (not checked): {path}")
+        if tests:
+            for line in demostate.test_lines(s):
+                print(f"   {line}")
     print(state["files"]["line"])
+    if tests:
+        print(state["tests"]["line"])
     print("What this cannot see:")
-    for line in state["cannot_see"]:
+    for line in state["cannot_see"] + (state["tests"]["cannot_see"] if tests else []):
         print(f"  {line}")
     if cut is not None:
         print("A draft that cuts " + ", ".join(repr(p["title"]) for p in cut["cut"]) + ":")
@@ -1018,7 +1033,7 @@ def cmd_event(args) -> int:
     """Read-only, as `demo` is: an embedded read-only connection and the copy's change log; takes no
     lock, so it works while `up` runs. Prints what `GET /api/event` answers, with `--show-query` the
     Cypher of each read."""
-    from . import eventstate, demostate
+    from . import eventstate, demostate, switches
     copy = Copy.open(args.dir)
     if "Event" not in copy.kinds.fields:
         print(f"No event is signed: {copy.name}'s kinds have no Event, so it cannot hold one.")
@@ -1028,7 +1043,8 @@ def cmd_event(args) -> int:
     try:
         try:
             state = eventstate.event_state(demostate.Reader(conn), copy.changes_path, idea=args.idea,
-                                           now=demostate.utcnow())
+                                           now=demostate.utcnow(),
+                                           tests=switches.is_on("demo_tests", copy.root))
         except demostate.DemoStateError as e:
             raise CliError(str(e)) from None
         except (RecordError, OSError, UnicodeError) as e:
@@ -1461,7 +1477,9 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--every", type=float, default=5.0, metavar="SECONDS",
                     help="seconds between syncs (default 5)")
     sp.add_argument("--project", metavar="FOLDER",
-                    help="the project's main working folder: where the room reading looks for Claude Code's transcripts")
+                    help="the team's project folder on this laptop: with the switch demo_tests on, a demo step's "
+                         "test (the checkout's demo-tests/tests.toml) is run again after a change under it; with the switch "
+                         "room on, it is where the room reading looks for Claude Code's transcripts")
 
     sp = add("rebuild", cmd_rebuild, "rebuild a copy's graph from its change log")
     sp.add_argument("dir")
@@ -1604,6 +1622,10 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else list(argv)
+    if argv[:2] == ["demo", "test"]:   # `demo test DIR ...`: the demo tests (docs/demo-tests.md)
+        from . import demotestscmd
+        return demotestscmd.main(argv[2:])
     args = build_parser().parse_args(argv)
     try:
         return args.fn(args)

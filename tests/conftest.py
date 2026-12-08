@@ -12,6 +12,13 @@ from gatekeeper.store import Store
 # No test, and no process a test starts, may open a browser on the machine (start.open_in_browser).
 os.environ["RELATE_NO_BROWSER"] = "1"
 
+# No test, and no process a test starts, may write the demo tests' lock files into the real home: one temporary
+# folder for the whole session, set here so every `up` a test starts inherits it (test_always_on.ENV copies this
+# environment).
+_LOCK_DIR = Path(tempfile.mkdtemp(prefix="demo-tests-locks-"))
+atexit.register(shutil.rmtree, _LOCK_DIR, ignore_errors=True)
+os.environ["RELATE_DEMO_TESTS_DIR"] = str(_LOCK_DIR / "demo-tests")
+
 
 # No test, and no process a test starts, may run the real `codex` (it would read ~/.codex): a stub `codex`
 # that does nothing is first on the PATH of every test and of every program a test starts (test_always_on.ENV
@@ -77,6 +84,12 @@ def decided_off(monkeypatch, tmp_path_factory):
     """The `decided` switch off, every other switch as the shipped file has it, the same way as `off` does for `talk`.
     A test that needs both off asks for `off` and `decided_off` together (the second file wins, so it sets both)."""
     _switches_off(monkeypatch, tmp_path_factory, "decided")
+
+
+@pytest.fixture
+def demo_tests_off(monkeypatch, tmp_path_factory):
+    """The `demo_tests` switch off, every other switch as the shipped file has it, the same way as `off` does for `talk`."""
+    _switches_off(monkeypatch, tmp_path_factory, "demo_tests")
 
 
 _TEAM_FILE = Path(__file__).resolve().parent.parent / "kinds" / "team.toml"

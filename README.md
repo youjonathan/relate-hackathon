@@ -10,7 +10,7 @@ The plan lives in Relate, the embedded graph database, on every laptop, with not
 
 This is an entry in the Relate by Neo4j hackathon. It is built on Relate, the embedded graph database: every laptop keeps its own graph store, and one program, the gatekeeper (defined just below), is the only thing that writes to it.
 
-**Two things to know first.** In the saved example the helpers are scripted records played through the real gatekeeper, not live AI sessions; one real Claude Code helper was checked for hearing a change, and four for saying it back, and one real Codex helper for hearing a change ([evidence](docs/evidence.md)). And the app's page loads its typeface from Google Fonts over the network.
+**Two things to know first.** In the saved example the helpers are scripted records played through the real gatekeeper, not live AI sessions; one real Claude Code helper was checked for hearing a change, and four for saying it back, and one real Codex helper for hearing a change ([evidence](docs/evidence.md)). On the web page the shared agent's replies are scripted recordings, with no model and no key. And the app's page loads its typeface from Google Fonts over the network.
 
 ## Words used here
 
@@ -116,7 +116,7 @@ On a real laptop each copy's store is `<copy folder>/graph` ([docs/gatekeeper.md
 
 ### Open it in your browser, nothing to install
 
-[https://youjonathan.github.io/relate-hackathon/web/](https://youjonathan.github.io/relate-hackathon/web/) opens once the repo is public and GitHub Pages is switched on. It replays the saved example in the page: Relate's WebAssembly build runs in your browser, and you watch Maya's change run out on the Graph, each helper light up as it hears, and run the five queries yourself. To open it from a clone, run `python3 -m http.server 8000` in the repo's top folder and open `http://localhost:8000/web/`. How it works and what it leaves out: [docs/web-page.md](docs/web-page.md).
+[https://youjonathan.github.io/relate-hackathon/web/](https://youjonathan.github.io/relate-hackathon/web/) opens once the repo is public and GitHub Pages is switched on. It replays the saved example in the page: Relate's WebAssembly build runs in your browser, and you watch Maya's change run out on the Graph, each helper light up as it hears, and run the five queries yourself. To open it from a clone, run `python3 -m http.server 8000` in the repo's top folder and open `http://localhost:8000/web/`. The same page has Try it yourself at `?try` (`web/?try`): you play Maya, tell the shared agent a decision, confirm it and tap who takes the new part. How it works and what it leaves out: [docs/web-page.md](docs/web-page.md).
 
 ### In the terminal
 
@@ -181,6 +181,7 @@ What works, each with its evidence in [docs/evidence.md](docs/evidence.md):
 - **A signed change:** one exact statement, signed with a passkey and checked on every copy (`tests/test_changes.py`, `tests/test_passkeys.py`, with software passkeys).
 - **Hooks for Claude Code and Codex,** a gatekeeper that stays running, and the dark line: `tests/test_hooks.py`, `tests/test_codex_hooks.py`, `tests/test_start_codex.py`, `tests/test_always_on.py`, `tests/test_darkline.py`. One real Claude Code helper heard a signed change in about 5 seconds (signed at 22:18:27 UTC, `Heard` record at 22:18:32 UTC; `checks/output/hooks-real-check-2026-11-28/`, saved at commit `9f96a83`). Saying it back was checked on 2026-12-03 with 4 real helpers (2 haiku, 2 sonnet), saved at commit `691cf6f` ([docs/evidence.md](docs/evidence.md)). On 2026-12-05 one real Codex helper (Codex 0.172.0, OpenAI's `gpt-6-luna`, on the owner's own Codex login, in Codex's default sandbox) heard a signed change at its next step and stopped its task, with the hooks at commit `1657317` (before the later file and text limits; the whole test set at `6de0976` passed on Modal, 2,444 passed, 0 failed); the evidence is in the owner's own notes, not in this repo, and `tools/codex-check/real_check.py` repeats it ([docs/hooks.md](docs/hooks.md), "Codex"; [docs/evidence.md](docs/evidence.md)).
 - **The app:** Product, a change, AI helpers, New change (with signing), Demo, Notes and the Graph, checked in `node` and in headless Chromium (`tools/app-check/`, `tools/screen-stills/`).
+- **Demo tests:** each step of a demo can have a real test that runs on each laptop's own checkout; its result is shared with the team and shown on the Demo screen ([docs/demo-tests.md](docs/demo-tests.md)).
 - **The tests:** under section 4.
 
 ### Pictures of the app
