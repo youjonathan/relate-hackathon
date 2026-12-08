@@ -1,1 +1,34 @@
-/* "Invite a teammate" (the switch `invite`): the side bar control's rules go here. */
+/* "Invite a teammate" (the switch `invite`): the side bar control under the Laptops rows. Colours and faces come from look.css. */
+.iv{margin-top:4px;display:flex;flex-direction:column}
+.iv-toggle{display:flex;align-items:center;gap:8px;height:28px;padding:0 8px;border:0;border-radius:6px;background:transparent;color:var(--text2);font:inherit;text-align:left;cursor:pointer;width:100%}
+.iv-toggle:hover,.iv.open .iv-toggle{background:var(--raised);color:var(--text)}
+.iv-toggle:focus-visible,.iv-copy:focus-visible,.iv-go:focus-visible{outline:2px solid var(--lit-edge);outline-offset:1px}
+.iv-panel{display:flex;flex-direction:column;gap:8px;margin:4px 0 0;padding:10px;border:1px solid var(--line2);border-radius:8px;background:var(--panel);font:400 12px/16px var(--font-text);color:var(--text2)}
+.iv-form{display:flex;flex-direction:column;gap:8px}
+.iv-f{display:flex;flex-direction:column;gap:3px}
+.iv-f span,.iv-cap{font:600 12px/16px var(--font-text);color:var(--text3)}
+.iv-in{box-sizing:border-box;width:100%;height:28px;padding:0 8px;border:1px solid var(--line2);border-radius:6px;background:var(--bg);color:var(--text);font:400 13px/20px var(--font-text)}
+.iv-in::placeholder{color:var(--text3);opacity:.7}
+.iv-in:focus{outline:none;border-color:var(--lit-edge);box-shadow:0 0 0 2px var(--new-bg)}
+.iv-go{height:28px;padding:0 10px;border:1px solid var(--accent-fill);border-radius:6px;background:var(--accent-fill);color:var(--on-fill);font:600 12px/16px var(--font-text);cursor:pointer}
+.iv-go[disabled]{opacity:.6;cursor:default}
+.iv-foot{color:var(--stop);text-wrap:pretty}
+.iv-why{color:var(--text2);text-wrap:pretty}
+.iv-made{display:flex;flex-direction:column;gap:4px;padding-top:8px;border-top:1px solid var(--line)}
+.iv-list{padding-top:8px;border-top:1px solid var(--line)}
+.iv-linebox{display:flex;flex-direction:column;align-items:stretch;gap:6px;padding:6px 8px;border:1px solid var(--line2);border-radius:6px;background:var(--bg)}
+.iv-line{display:block;font:500 11px/16px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--text);word-break:break-all;user-select:all}
+.iv-copy{align-self:flex-start;height:24px;padding:0 8px;border:1px solid var(--line2);border-radius:6px;background:var(--raised);color:var(--text);font:600 12px/16px var(--font-text);cursor:pointer}
+.iv-copy:hover{border-color:var(--lit-edge)}
+.iv-copy.done{border-color:var(--go);color:var(--go)}
+.iv-inv{display:flex;flex-direction:column;gap:4px;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--raised)}
+.iv-top{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 6px}
+.iv-who{font:600 13px/20px var(--font-text);color:var(--text)}
+.iv-gh{color:var(--text3)}
+.iv-st{display:inline-flex;align-items:center;gap:5px;margin-left:auto;color:var(--text3)}
+.iv-dot{width:7px;height:7px;border-radius:50%;background:var(--waitline)}
+.iv-inv.asked .iv-dot{background:var(--attn)}
+.iv-inv.asked .iv-st{color:var(--attn)}
+.iv-inv.admitted .iv-dot{background:var(--go)}
+.iv-note{color:var(--text3);text-wrap:pretty}
+.iv-keyid{font:600 13px/20px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--text);letter-spacing:.02em;word-spacing:.3em;padding:4px 8px;border-radius:6px;background:var(--new-bg);border:1px solid var(--lit-edge);overflow-wrap:anywhere}
