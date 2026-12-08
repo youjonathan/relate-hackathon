@@ -160,7 +160,7 @@
   // ---- drawing ----
   function copyBtn(key) {
     var done = S.copied[key] === true;
-    return '<button type="button" class="iv-copy' + (done ? ' done' : '') + '" data-iv="copy" data-iv-key="' + esc(key) + '">' +
+    return '<button type="button" class="iv-copy' + (done ? ' iv-done' : '') + '" data-iv="copy" data-iv-key="' + esc(key) + '">' +
       esc(done ? WORDS.copied : WORDS.copy) + '</button>';
   }
   function lineBox(key, text) {
@@ -170,16 +170,21 @@
     return '<label class="iv-f"><span>' + esc(label) + '</span><input class="iv-in" type="text" data-iv-f="' + f + '" value="' + esc(val) +
       '" placeholder="' + esc(ph) + '" autocomplete="off" autocapitalize="off" spellcheck="false"></label>';
   }
+  function listed(name) {   // once the list shows the invite, its line is drawn there only
+    var inv = (S.data && S.data.invites) || [];
+    for (var i = 0; i < inv.length; i++) if (inv[i].name === name) return true;
+    return false;
+  }
   function form() {
     return '<div class="iv-form">' + field('name', WORDS.nameLabel, WORDS.namePlaceholder, S.name) +
       field('github', WORDS.githubLabel, WORDS.githubPlaceholder, S.github) +
       '<button type="button" class="iv-go" data-iv="make"' + (S.busy ? ' disabled' : '') + '>' + esc(S.busy ? WORDS.making : WORDS.make) + '</button>' +
       (S.foot ? '<div class="iv-foot" role="alert">' + esc(S.foot) + '</div>' : '') + '</div>' +
-      (S.made ? '<div class="iv-made"><div class="iv-cap">' + esc(WORDS.lineHead) + '</div>' + lineBox('made', S.made.line) + '</div>' : '');
+      (S.made && !listed(S.made.name) ? '<div class="iv-made"><div class="iv-cap">' + esc(WORDS.lineHead) + '</div>' + lineBox('made', S.made.line) + '</div>' : '');
   }
   function invite(v) {
-    var who = v.person && v.person !== v.name ? v.person : '', st = v.status;
-    var h = '<div class="iv-inv ' + esc(st) + '"><div class="iv-top"><b class="iv-who">' + esc(v.name) + '</b>' +
+    var who = v.person && v.name.indexOf(v.person) !== 0 ? v.person : '', st = v.status;
+    var h = '<div class="iv-inv iv-' + esc(st) + '"><div class="iv-top"><b class="iv-who">' + esc(v.name) + '</b>' +
       (who ? '<span class="iv-gh">' + esc(who) + '</span>' : '') + (v.github ? '<span class="iv-gh">@' + esc(v.github) + '</span>' : '') +
       '<span class="iv-st"><span class="iv-dot"></span>' + esc(WORDS[st] || st) + '</span></div>';
     if (st === 'waiting') {
@@ -208,7 +213,7 @@
     sidebar: function (state) {
       wire();
       if (!S.loaded && !S.fetching) read();
-      var h = '<div class="iv' + (S.open ? ' open' : '') + '"><button type="button" class="iv-toggle" data-iv="toggle" aria-expanded="' + (S.open ? 'true' : 'false') + '">' +
+      var h = '<div class="iv' + (S.open ? ' iv-open' : '') + '"><button type="button" class="iv-toggle" data-iv="toggle" aria-expanded="' + (S.open ? 'true' : 'false') + '">' +
         '<svg class="ico" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M7 3v8M3 7h8"/></svg>' +
         '<span>' + esc(WORDS.open) + '</span></button>' + (S.open ? panel() : '') + '</div>';
       if (S.open) keepFocus();

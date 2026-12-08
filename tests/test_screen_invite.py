@@ -138,3 +138,10 @@ def test_polling_only_while_the_panel_is_open():
     assert again["fetched"].count("/api/invite") >= 2
     shut = go(listing(), steps=[OPEN, OPEN, {"fire": 4000}])
     assert shut["fetched"].count("/api/invite") == go(listing(), steps=[OPEN, OPEN])["fetched"].count("/api/invite")
+
+
+def test_a_made_line_is_drawn_once_when_the_list_shows_the_invite():
+    made = {"name": "sam-laptop", "code": "x", "line": LINE, "made_at": "2026-12-08T10:00:00Z"}
+    out = go(listing(inv()), steps=[OPEN, stub_post(201, made), typed("name", "sam"), MAKE])
+    sb = out["steps"][-1]["sb"]
+    assert sb.count(LINE) == 1 and 'data-iv-key="made"' not in sb and 'data-iv-key="line:sam-laptop"' in sb
