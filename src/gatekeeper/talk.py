@@ -204,6 +204,57 @@ def from_talk_lines(data, cap: int = 200) -> list[tuple[str, str]]:
     return [(v, from_talk_line(t, cap)) for t in turns if t["kind"] != "says" and t["by"] for v in t.get("became", [])]
 
 
+NO_TEST = "No test result yet."
+DEMO_READ = "GET /api/event"
+
+
+def _title_of(r: dict, key: str) -> str:
+    return _fit(((r.get(key) or {}).get("title")) or "a part", 40)
+
+
+def test_again_words(r: dict) -> str:
+    """One reason to test a demo step again, in plain words, from the event answer's own reason (read with
+    `.get`: a field a reason lacks is left out, never invented)."""
+    kind = r.get("kind")
+    by = f' (confirmed by {r["who"]} at {_when(r["at"])})' if r.get("who") and r.get("at") else ""
+    if kind == "part dropped":
+        return f'a later version dropped {_title_of(r, "part")}{by}.'
+    if kind == "part added":
+        return f'a later version added {_title_of(r, "part")} under {_title_of(r, "parent")}{by}.'
+    if kind == "need added":
+        return f'a later version made {_title_of(r, "part")} need {_title_of(r, "needed")}{by}.'
+    if kind == "work landed":
+        files = ", ".join(str(f) for f in (r.get("files") or [])[:3]) or "files the step records"
+        return f'work landed in commit {str(r.get("commit_to") or "")[:7]}: {files}.'
+    if kind == "no record":
+        return "the result's own record is not in this copy's change log, so what changed since cannot be told."
+    return "something changed since the result."
+
+
+def demo_test_facts(ev: dict) -> list[tuple[str, str, str]]:
+    """The demo steps' test results as `(item, line)` pairs in the order they are kept when there is no room:
+    the `tests` line, then one line for each current demo step (its number, title, state and its test's own
+    `line`, or "No test result yet."), then one line for each reason to test a step again. A test's `output`
+    is another laptop's text and is never used. Empty when the event answer has no `tests` part."""
+    tests = ev.get("tests")
+    if not tests or not tests.get("on"):
+        return []
+    cap = TALK["fact_line_max"]
+    out: list[tuple[str, str]] = []
+    if tests.get("line"):
+        out.append(("", str(tests["line"])))
+    again: list[tuple[str, str]] = []
+    for n, st in enumerate(ev.get("steps") or [], 1):
+        t = st.get("test")
+        tail = f' State: {st.get("state") or "unknown"}. {t["line"] if t else NO_TEST}'
+        room = max(cap - len(f"Demo step {n} (): ") - len(" ".join(tail.split())), 12)
+        out.append((st["id"], f'Demo step {n} ({_fit(st["title"], room)}):{tail}'))
+        for r in st.get("test_again") or []:
+            again.append((st["id"], f'Demo step {n} ({_fit(st["title"], 40)}) should be tested again: '
+                                    f'{test_again_words(r)}'))
+    return [*out, *again]
+
+
 def facts(data, turns, handouts=None) -> list[dict]:
     """The plan as numbered lines: `[{"id": "f1", "kind", "item", "line", "read"}, ...]`.
 
@@ -296,7 +347,15 @@ def facts(data, turns, handouts=None) -> list[dict]:
                     if it["shown_by"] else "nothing in the record shows it yet")
             add("RequiredItem", it["id"], f'Required item ({said}): {it["words"]}', read)
 
-    for t in list(turns)[-TALK["turns_in_facts"]:]:
+    shown = list(turns)[-TALK["turns_in_facts"]:]
+    # The demo test lines come after the plan's own lines and before the earlier turns. They take only the room
+    # the plan's lines leave once the earlier turns' lines are kept, so they never crowd either out; when there
+    # is not room for all, the `tests` line and the step lines are kept before the reasons to test again.
+    room = max(TALK["facts_max"] - len(out) - len(shown), 0)
+    for item, line in (demo_test_facts(ev) if ev and ev.get("event") else [])[:room]:
+        add("", item, line, DEMO_READ)
+
+    for t in shown:
         answer = " ".join(s["text"] for s in t["sentences"]) if t["answered"] else "The plan did not say."
         add("TalkTurn", t["id"], f'{t["by"]} asked at {_when(t["at"])}: "{_fit(t["asked"], 60)}" '
             f'Answer: {answer}', "GET /api/talk")
