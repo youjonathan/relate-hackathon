@@ -296,10 +296,11 @@ def test_back_starts_up_again_with_the_project_miss_saved(tmp_path, monkeypatch)
     project = tmp_path / "our project"
     project.mkdir()
     started = []
+    real = subprocess.Popen
 
     def popen(argv, **kw):  # records the command and exits at once, so `back` stops there
         started.append(argv)
-        return subprocess.Popen([sys.executable, "-c", "pass"])
+        return real([sys.executable, "-c", "pass"])
 
     monkeypatch.setattr(darkline.subprocess, "Popen", popen)
     for held, tail in (({"project": str(project)}, ["--project", str(project)]), ({}, [])):
