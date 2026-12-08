@@ -65,12 +65,8 @@ def test_the_slip_lines_are_in_the_helpers_lines_and_name_no_secret_field():
     assert set(room.FIELDS) == {"tool", "reading", "left", "at"}
 
 
-def test_the_contract_is_stubs_with_its_constants():
+def test_the_contract_keeps_its_constants():
     assert (room.NEAR_BELOW, room.STALE_HOURS, room.EVERY_SECONDS) == (10, 12, 300)
-    for call in (lambda: room.read_codex("x", None), lambda: room.read_claude("x", [], None), lambda: room.coarse([]),
-                 lambda: room.status_file("x"), lambda: room.statusline("{}", "x"), lambda: room.for_assign([])):
-        with pytest.raises(NotImplementedError):
-            call()
 
 
 def test_the_tick_is_a_stub_that_does_nothing_and_off_makes_no_thread(example, room_off):  # noqa: F811
