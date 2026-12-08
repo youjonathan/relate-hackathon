@@ -120,6 +120,6 @@ No `/api/talk` address answers, the side bar and every screen are as before, no 
 ## Where the build differs from its design
 - "Since you last looked" is a list in You, not a summary: the docked chat lists the waiting lines and makes no model call for them. The summary stays on the old Next panel.
 - The opening item is a hand-off, a `Handout` recorded on a tap. The design first described a drafted change.
-- After the tap, "heard" and "said back" are not shown for it: a hand-off has no `Heard` record, only a message has. The brief is shown once instead.
+- After the tap, "heard" and "said back" are not shown for it: a hand-off carries no "heard" mark in the page, though the helper it goes to hears one fixed line and a `Heard` record is written for it (`docs/handout.md`, "Hearing a hand-off"). The brief is shown once instead.
 - A tie between parts goes to the part that comes first by part id, since the plan's own order of parts is by id.
 - "Not yet" on "Who takes <part>?" is kept per person on one laptop, so it comes back on another laptop.
