@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import (actions, assistant, changes, client, hooks, demo, demostate, event, eventstate, eventtext, passkeys,
-               researchstate, slips, sorting)
+               queuestate, researchstate, rights, slips, sorting)
 from .client import GatekeeperDown, NoAnswer
 from .copy import Copy, CopyError, load_slipbook
 from .pagedata import PageData, PageDataError
@@ -32,11 +32,16 @@ FIELDS = {"idea", "idea_title", "replaces", "sentence", "reason", "goes", "add",
 # a draft file whose name starts with one of these is a person's statement (demo steps, a run, an
 # event, an answers list), not a change of mind: it is signed on the `person_statement` operation
 # and is not counted in New change's "N of M"
-PERSON_DRAFTS = ("demo-", "run-", "event-", "answers-", "judgment-", "overturn-", "agent-", "ending-")
+PERSON_DRAFTS = ("demo-", "run-", "event-", "answers-", "judgment-", "overturn-", "askanswer-", "agent-", "ending-")
 DEMO_DRAFT_FIELDS = {"steps", "deadline", "idea"}
 DEMO_STEP_FIELDS = {"id", "text", "parts"}
 EVENT_DRAFT_FIELDS = {"name", "deadline_words", "deadline", "sources", "lines", "items", "line_kinds"}
 OVERTURN_DRAFT_FIELDS = {"target", "words"}
+ASK_DRAFT_FIELDS = {"ask", "answer", "words"}
+ASK_SENTENCE = {"once": "Allow once: {what}",
+                "always": "Always for this team: every {action} action caught by the pattern “{match}”",
+                "no": "No: {what}"}   # stand-in
+ASK_GONE = "that ask is not waiting (it was answered, or it is not in the record)"   # stand-in
 JUDGMENT_DRAFT_FIELDS = {"line", "answer", "words", "evidence", "replaces", "card"}
 EVENT_SOURCE_FIELDS = {"key", "address", "read", "paste", "sha256"}
 EVENT_LINE_FIELDS = {"id", "source", "name", "points", "words", "kind"}
@@ -231,7 +236,10 @@ class AppWrites:
 
     def get_draft(self, draft_id: str) -> tuple[int, dict]:
         """One draft with its product statement, part descriptions and drop reasons in the
-        shape `pagedata` gives a version's (the part names also cover parts the draft adds)."""
+        shape `pagedata` gives a version's (the part names also cover parts the draft adds). An `askanswer-` draft is
+        a person's answer to an ask: its id, statement and person, with a `sentence` and `reason` the confirm card shows."""
+        if isinstance(draft_id, str) and draft_id.startswith("askanswer-"):
+            return self._get_ask_draft(draft_id)
         draft = self._draft(draft_id)
         st = draft.statement
         row = {"id": draft.id, "product": st.product,
@@ -246,6 +254,19 @@ class AppWrites:
             if entry["name"] is None:
                 entry["name"] = added.get(entry["part"])
         return 200, {**draft.to_dict(), **extra}
+
+    def _get_ask_draft(self, draft_id: str) -> tuple[int, dict]:
+        draft = self._demo_draft(draft_id)
+        st = draft.statement
+        if not isinstance(st, rights.AskAnswerStatement):
+            raise WriteError(404, "there is no such draft")
+        rows = self.data._read(lambda: sorting.run(
+            self.data.conn, "MATCH (k:Ask {id: $i}) RETURN k.action AS action, k.match AS match, k.what AS what", {"i": st.ask}))
+        ask = rows[0] if rows else {}
+        sentence = ASK_SENTENCE[st.answer].format(what=ask.get("what") or st.ask, action=ask.get("action") or "",
+                                                  match=ask.get("match") or "")
+        return 200, {"id": draft.id, "statement": draft.text, "person": st.person, "sentence": sentence,
+                     "reason": st.words, "replaces": st.replaces, "idea": ""}
 
     def make_draft(self, body: dict) -> tuple[int, dict]:
         person = self._need_person()
@@ -1087,6 +1108,30 @@ class AppWrites:
         self._check_text(text)
         self._save_demo_draft(text, st.overturn)
         return 201, {"ok": True, "id": st.overturn, "statement": text,
+                     "note": "a draft is not a team record; it is saved unsigned in the copy's "
+                             "drafts folder"}
+
+    def make_ask_draft(self, body: dict) -> tuple[int, dict]:
+        """`POST /api/asks/drafts`: a person's answer to one waiting Ask (`once`, `always` or `no`, with their own words
+        if they give any), saved unsigned as `askanswer-...` (docs/rights.md, "ask answer")."""
+        person = self._need_person()
+        unknown = sorted(set(body) - ASK_DRAFT_FIELDS)
+        if unknown or not {"ask", "answer"} <= set(body):
+            raise WriteError(400, "give ask (the id of the waiting ask), answer (once, always or no) and, if wanted, words")
+        ask, answer, words = _text(body, "ask"), _text(body, "answer"), _text(body, "words", "")
+        if answer not in rights.ANSWER_VALUES:
+            raise WriteError(422, "the answer is once, always or no")
+        if not any(k["id"] == ask for k in queuestate.waiting_asks(self.data)):
+            raise WriteError(404, ASK_GONE)
+        copy_name = self.copy.name
+        try:
+            text = rights.build_ask_answer(person, copy_name, actions.new_item_id("AskAnswer", copy_name), ask, answer, words)
+        except changes.ChangeError as e:  # a DemoError is one
+            raise WriteError(422, str(e)) from None
+        st = rights.parse_ask_answer(text)
+        self._check_text(text)
+        self._save_demo_draft(text, st.askanswer)
+        return 201, {"ok": True, "id": st.askanswer, "statement": text,
                      "note": "a draft is not a team record; it is saved unsigned in the copy's "
                              "drafts folder"}
 

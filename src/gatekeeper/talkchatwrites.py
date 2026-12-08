@@ -15,13 +15,15 @@ import threading
 import time
 from datetime import datetime, timezone
 
-from . import assistant, client, decided, handout, invites, invitetalk, questiondraft, switches, talknext, talkchat, talkrecords
+from . import assistant, client, decided, handout, invites, invitetalk, questiondraft, queuestate, switches, talknext, talkchat, talkrecords
 from .appwrites import WriteError
 from .pagedata import PageDataError
 
 OFF = "the talk box is switched off on this laptop: switches.json"
 NO_PERSON = "this page server was started without --person, so it replies for nobody"
 GONE = "that question is not waiting any more"
+ASK_DRAFTED = {"once": "Allow once for “{what}”", "always": "Always for this team: every {action} action caught by the pattern “{match}”",
+               "no": "No to “{what}”"}   # stand-in
 NO_LAPTOP = "{name}'s laptop is not known, so the part cannot be handed to it"
 PENDING_FOR = 20.0       # seconds a hand-off just made is held here while the reader has not shown it yet
 FIT = 60                 # the longest part title kept in a handout's reason
@@ -370,7 +372,9 @@ class TalkChatWrites:
         if item is None or item["key"] != key:
             raise WriteError(409, GONE)
         said = None
-        if bid.startswith("opt:"):
+        if item["kind"] == "ask" and bid.startswith("opt:"):
+            said = self._ask_answered(item, bid[4:])
+        elif bid.startswith("opt:"):
             q = found["question"]
             o = next((o for o in (q or {}).get("options") or [] if o["id"] == bid[4:]), None)
             if o is None:
@@ -391,6 +395,15 @@ class TalkChatWrites:
         except OSError as e:
             raise WriteError(500, f"the answer could not be kept ({e.strerror or e})") from None
         return said
+
+    def _ask_answered(self, item: dict, answer: str) -> dict:
+        """A tap on a waiting ask's "Allow once", "Always for this team" or "No": the person's `ask answer` draft
+        (`AppWrites.make_ask_draft`), left for them to confirm."""
+        label = dict(queuestate.ASK_BUTTONS).get(answer)
+        if label is None:
+            raise WriteError(409, GONE)
+        made = self.writes.make_ask_draft({"ask": item["id"].removeprefix("ask:"), "answer": answer})[1]
+        return self._drafted(made["id"], ASK_DRAFTED[answer].format(**item["ask"]))
 
     @staticmethod
     def _drafted(draft_id: str, what: str) -> dict:
