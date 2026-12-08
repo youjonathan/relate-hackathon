@@ -1,11 +1,13 @@
 // Runs the pure logic of web/try.js and the sample story's steps in node, and prints one JSON line.
 //
-//     node tests/js/web_try.test.mjs tests/fixtures/web_story_sample.json
+//     node tests/js/web_try.test.mjs tests/fixtures/web_story_sample.json     (the sample is the default)
+//     node --test tests/js/web_try.test.mjs                                    (runs it and only checks that it does not fail)
 import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
 import { loadRelateNode, openReplay } from '../../web/replay.js';
 import { acceptsWords, answersAfter, cleanBody, fingerprintOf, hits, rowsFor, saidIds } from '../../web/try.js';
 
-const story = JSON.parse(readFileSync(process.argv[2], 'utf8'));
+const story = JSON.parse(readFileSync(process.argv[2] || new URL('../fixtures/web_story_sample.json', import.meta.url), 'utf8'));
 const ask = story.beats[0], tap = story.beats[2];
 const held = story.held.map((h) => h.text);
 const out = {};
@@ -17,6 +19,11 @@ out.accepts = {
   off: acceptsWords('what is the weather', ask.accepts),
   empty: acceptsWords('', ask.accepts),
   noLists: acceptsWords('text message', []),
+  punctuation: acceptsWords('Sign up by text-message... (not an app!)', ask.accepts),
+  plural: acceptsWords('text messages', ask.accepts),
+  textsAlone: acceptsWords('Texts.', ask.accepts),
+  half: acceptsWords('a message', ask.accepts),
+  inside: acceptsWords('context', [['text']]),
 };
 
 const feed = {
@@ -38,6 +45,13 @@ out.clean = {
   anyHit: JSON.stringify(cleaned).includes(held[0]),
   hitsEmpty: hits('', held), hitsText: hits('x ' + held[0], held),
 };
+
+const goLater = { team: { who: 'x', unread: 0, messages: [
+  { id: 'n', from: 'agent', text: 'Next: one thing.', status: 'ready', buttons: [{ id: 'go', kind: 'reply', label: 'Go on' }, { id: 'later', kind: 'reply', label: 'Later' }], rests_on: [] },
+  { id: 'p', from: 'agent', text: 'Who takes it?', status: 'ready', buttons: [{ id: 'helper:a', kind: 'reply', label: 'a' }, { id: 'notyet', kind: 'reply', label: 'Not yet' }], rests_on: [] },
+] }, you: { who: 'y', unread: 0, messages: [] } };
+const noGoLater = cleanBody(goLater, held);
+out.goLater = noGoLater.team.messages.map((m) => m.buttons.map((b) => b.id));
 
 out.answers = {
   start: Object.keys(answersAfter(story, 0, null)).sort(),
@@ -69,4 +83,18 @@ for (const choice of tap.choices) {
     queries: story.queries.map((q) => r.run(q.text).rows.length), heardAt: choice.heard || null });
   r.close();
 }
+// the shim: a route function that throws is answered with 500 and a small JSON body, and fetch does not throw
+const logged = [];
+const sandbox = { location: { search: '?try' }, console: { error: (m) => logged.push(String(m)) }, URL, Response, Promise, JSON, Object, setTimeout, clearTimeout };
+sandbox.window = { fetch: async () => new Response('real') };
+vm.createContext(sandbox);
+vm.runInContext(readFileSync(new URL('../../web/shim.js', import.meta.url), 'utf8'), sandbox);
+const shim = sandbox.window.RelateShim;
+const shimOut = {};
+shim.route((req) => { if (req.path === '/api/boom') throw new Error('boom'); if (req.path === '/api/later') return Promise.reject(new Error('later')); return { status: 200, body: { ok: true } }; });
+for (const path of ['/api/boom', '/api/later', '/api/fine']) {
+  const r = await sandbox.window.fetch(path);
+  shimOut[path] = { status: r.status, body: await r.json() };
+}
+out.shim = { answers: shimOut, logged, realFetch: await (await sandbox.window.fetch('/other')).text() };
 console.log(JSON.stringify(out));

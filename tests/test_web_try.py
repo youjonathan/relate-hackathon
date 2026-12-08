@@ -72,6 +72,23 @@ def test_typed_words_are_the_decision_when_they_hold_every_word_of_one_list(js):
     a = js["accepts"]
     assert a["pick"] and a["upper"] and a["texts"]
     assert not a["off"] and not a["empty"] and not a["noLists"]
+    # case and punctuation do not matter, a trailing "s" does not matter, and a word must be there whole
+    assert a["punctuation"] and a["plural"] and a["textsAlone"]
+    assert not a["half"] and not a["inside"]
+
+
+def test_go_on_and_later_are_left_out_and_the_other_buttons_stay(js):
+    assert js["goLater"] == [[], ["helper:a", "notyet"]]
+
+
+def test_a_route_that_throws_is_answered_500_and_logged_and_fetch_goes_on(js):
+    shim = js["shim"]
+    for path in ("/api/boom", "/api/later"):
+        assert shim["answers"][path]["status"] == 500
+        assert shim["answers"][path]["body"] == {"ok": False, "reason": "The page could not work out this answer."}
+    assert shim["answers"]["/api/fine"] == {"status": 200, "body": {"ok": True}}
+    assert len(shim["logged"]) == 2 and "boom" in shim["logged"][0]
+    assert shim["realFetch"] == "real"
 
 
 def test_a_held_line_is_left_out_and_nothing_is_put_in_its_place(js):

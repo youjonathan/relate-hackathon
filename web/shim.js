@@ -16,7 +16,10 @@
 // fn({ path, method, params, body }): path as normalised here, params its URLSearchParams, body the JSON
 // body of a POST with a string body (else null). A return of null or undefined goes on to the routing
 // above; a return of { status, body } is answered as a JSON response with that status; a Promise of
-// either is awaited.
+// either is awaited. A route function that throws (or whose Promise fails) is answered with status 500 and
+// { ok: false, reason }, and logged to the console; fetch itself never throws on it, so the app's polling goes on.
+// RelateShim.clean(fn) sets a function that every body the shim works out itself passes through before it is
+// answered (try.js leaves held lines out of the screens' answers with it).
 //
 // page.js calls RelateShim.ready(fn) with a function that gives a fresh context, or
 // RelateShim.fail(reason) when the replay could not load. Calls made before either wait.
@@ -30,6 +33,7 @@
   var contextFn = null;   // gives a fresh context once the replay is ready
   var failure = null;     // the reason the replay could not load
   var waiting = [];
+  var cleanFn = null;     // try.js: every body the shim works out passes through it
   var routeFn = null;     // try.js: answers a request first, or returns null to let the routing above go on
   var tryMode = /[?&]try(=|&|$)/.test(location.search);   // the address asks for Try it yourself
   var holding = [];       // requests that came before try.js set its route (the first reads of the app)
@@ -104,8 +108,14 @@
       if (method === 'POST' && init && typeof init.body === 'string') {
         try { body = JSON.parse(init.body); } catch (e) { body = null; }
       }
-      return Promise.resolve(routeFn({ path: path, method: method, params: u.searchParams, body: body })).then(function (r) {
+      var asked;
+      try { asked = Promise.resolve(routeFn({ path: path, method: method, params: u.searchParams, body: body })); }
+      catch (e) { asked = Promise.reject(e); }
+      return asked.then(function (r) {
         return r ? reply(r.status, r.body) : plain(raw, method, u, path);
+      }).catch(function (e) {
+        console.error('The page could not answer ' + method + ' ' + path + ': ' + (e && e.message ? e.message : e));
+        return refuse(500, 'The page could not work out this answer.');
       });
     }
     return plain(raw, method, u, path);
@@ -133,6 +143,7 @@
         if (hook) hook(r[0], 'before');
         var body = r[1](contextFn(), f.bind(fns));
         if (r[0] === 'copies') body = Object.assign({}, body, { person: null });   // the page server adds the person; a visitor has none
+        if (cleanFn) body = cleanFn(body);
         res = reply(200, body);
         noted(r[0], body);
       } catch (e) {
@@ -162,6 +173,7 @@
     },
     cancel: function () { want = null; },
     onAnswer: function (fn) { hook = fn; },
+    clean: function (fn) { cleanFn = typeof fn === 'function' ? fn : null; },
     route: function (fn) { routeFn = typeof fn === 'function' ? fn : null; release(); }
   };
 })();

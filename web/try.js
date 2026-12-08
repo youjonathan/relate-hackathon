@@ -7,6 +7,7 @@
 
 const HINT = 'Ask about the plan, or ask for a change';   // the dock's box words (talk-dock.js HINT): a held stand-in, blank in this mode
 const TAG = 'Scripted reply';
+const LEFT_OUT = new Set(['go', 'later']);   // the buttons "Go on" and "Later" (talkchat.py GO_ON, LATER): no recording behind them, so Try mode has none
 const STATUS = 'On this page the agent’s replies are a recording of one story, and no model is called. Nothing leaves this page.';
 const OFF_STORY = (pick) => `This page plays one scripted story, so it answers only one decision. Ask: “${pick}”, or press Pick it.`;
 const ASKED_ALREADY = 'The decision is told already, and this page plays one story. Press Reset to start again.';
@@ -19,10 +20,19 @@ const QUERIES_NOTE = 'These queries read this page’s own store, as it stands n
 
 // ---- pure helpers (tests/test_web_try.py runs them in node) ----
 
-// Typed words are the decision when they hold every word of one of the lists (lower-case).
+// The words of a text for matching: lower-case, every run of letters and digits one word (punctuation and spaces
+// only separate), and one trailing "s" dropped, so "texts" and "text" are the same word.
+function wordsOf(text) {
+  return (String(text == null ? '' : text).toLowerCase().match(/[\p{L}\p{N}]+/gu) || []).map((w) => (w.length > 3 ? w.replace(/s$/, '') : w));
+}
+
+// Typed words are the decision when they hold every word of one of the lists, as whole words (see wordsOf).
 export function acceptsWords(text, accepts) {
-  const t = String(text == null ? '' : text).toLowerCase();
-  return (accepts || []).some((list) => Array.isArray(list) && list.length > 0 && list.every((w) => t.includes(String(w).toLowerCase())));
+  const typed = new Set(wordsOf(text));
+  return (accepts || []).some((list) => Array.isArray(list) && list.length > 0 && list.every((w) => {
+    const need = wordsOf(w);
+    return need.length > 0 && need.every((n) => typed.has(n));
+  }));
 }
 
 export function hits(text, held) {
@@ -30,7 +40,8 @@ export function hits(text, held) {
 }
 
 // A body with every held line left out: a string that holds one is emptied, and a feed's message, button or
-// "rests on" line that has no words left is dropped (the dock then draws nothing in its place).
+// "rests on" line that has no words left is dropped (the dock then draws nothing in its place). A feed's "Go on"
+// and "Later" buttons are dropped too (they are left out, not held).
 export function cleanBody(value, held) {
   const clean = (v) => {
     if (typeof v === 'string') return hits(v, held) ? '' : v;
@@ -45,7 +56,7 @@ export function cleanBody(value, held) {
       out[c].messages = out[c].messages
         .filter((m) => !(m && m.text === '' && m.status !== 'waiting'))
         .map((m) => Object.assign({}, m, {
-          buttons: (m.buttons || []).filter((b) => b && b.label !== ''),
+          buttons: (m.buttons || []).filter((b) => b && b.label !== '' && !LEFT_OUT.has(b.id)),
           rests_on: (m.rests_on || []).filter((r) => r && r.label !== '')
         }));
     }
@@ -53,7 +64,8 @@ export function cleanBody(value, held) {
   return out;
 }
 
-// The answers in force: the story's own, then each finished beat's (and the tapped choice's), the later over the earlier.
+// The answers in force: the story's own, then each finished beat's (and the tapped choice's). Key by key: a key a
+// later one names takes the place of the earlier answer for that key, and a key it does not name stays as it was.
 export function answersAfter(story, done, choice) {
   const out = Object.assign({}, story.answers);
   story.beats.slice(0, done).forEach((b) => { if (b.answers) Object.assign(out, b.answers); });
@@ -104,6 +116,7 @@ export async function startTry(api) {
   }
   const held = [...(story.held || []).map((h) => h.text), HINT].filter((t) => typeof t === 'string' && t !== '');
 
+  const who = (story.person && story.person.display) || 'Maya';   // `person` is an object: {id, name, display}
   let st = null;   // the visitor's place in the story, made again by Reset
 
   function replayOf() {
@@ -207,7 +220,7 @@ export async function startTry(api) {
     card.setAttribute('aria-label', 'Confirm the change');
     card.innerHTML = `<h2>Confirm the change</h2><ul class="tr-shows">${(confirm.shows || []).map((l) => `<li>${esc(l)}</li>`).join('')}</ul>` +
       `<p class="tr-small">Your click confirms exactly this:</p><blockquote class="tr-statement">${esc(confirm.statement)}</blockquote>` +
-      '<div class="tr-acts"><button type="button" class="btn sm pri" id="tr-confirm">Confirm as Maya</button><button type="button" class="btn sm" id="tr-cancel">Not now</button></div>' +
+      `<div class="tr-acts"><button type="button" class="btn sm pri" id="tr-confirm">Confirm as ${esc(who)}</button><button type="button" class="btn sm" id="tr-cancel">Not now</button></div>` +
       '<p class="tr-small" id="tr-proof" hidden></p>';
     document.body.appendChild(card);
     $('tr-confirm').focus();
@@ -226,7 +239,7 @@ export async function startTry(api) {
       const sig = await window.crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key.pair.privateKey, data);
       const ok = await window.crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key.pair.publicKey, sig, data);
       if (!ok) throw new Error('the check of the stand-in key failed');
-      line = `Confirmed as Maya with ${STAND_IN}. Its fingerprint: ${key.fingerprint}.`;
+      line = `Confirmed as ${who} with ${STAND_IN}. Its fingerprint: ${key.fingerprint}.`;
     } catch (e) {
       proof.hidden = false;
       proof.textContent = `The stand-in key could not confirm (${e.message || e}), so nothing changed.`;
@@ -359,6 +372,7 @@ export async function startTry(api) {
   $('rp-about').querySelector('summary').textContent = 'About this story';
   host.setQueries(story.queries || [], QUERIES_NOTE);
   host.redact((s) => (hits(s, held) ? '' : s));
+  shim.clean((body) => cleanBody(body, held));   // the screens' own answers (Graph, Product, the change page, AI helpers) are cleaned too
   host.onReset(reset);
   shim.route(route);
   buildPanel();
