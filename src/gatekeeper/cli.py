@@ -1028,7 +1028,7 @@ def cmd_event(args) -> int:
     """Read-only, as `demo` is: an embedded read-only connection and the copy's change log; takes no
     lock, so it works while `up` runs. Prints what `GET /api/event` answers, with `--show-query` the
     Cypher of each read."""
-    from . import eventstate, demostate
+    from . import eventstate, demostate, switches
     copy = Copy.open(args.dir)
     if "Event" not in copy.kinds.fields:
         print(f"No event is signed: {copy.name}'s kinds have no Event, so it cannot hold one.")
@@ -1038,7 +1038,8 @@ def cmd_event(args) -> int:
     try:
         try:
             state = eventstate.event_state(demostate.Reader(conn), copy.changes_path, idea=args.idea,
-                                           now=demostate.utcnow())
+                                           now=demostate.utcnow(),
+                                           tests=switches.is_on("demo_tests", copy.root))
         except demostate.DemoStateError as e:
             raise CliError(str(e)) from None
         except (RecordError, OSError, UnicodeError) as e:

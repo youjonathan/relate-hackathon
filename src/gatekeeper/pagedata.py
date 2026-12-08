@@ -18,7 +18,7 @@ from pathlib import Path
 from . import changes as changes_mod
 from . import event, hooks
 from . import labels as labels_mod
-from . import alreadybuilt, builtstate, endings, demostate, eventstate, queuestate, researchstate, saidback
+from . import alreadybuilt, builtstate, endings, demostate, eventstate, queuestate, researchstate, saidback, switches
 from . import sorting
 from .copy import CopyError, kinds_in_force
 from .records import RecordError, parse_entry, saw
@@ -505,7 +505,8 @@ class PageData:
         def ask():
             try:
                 state = eventstate.event_state(demostate.Reader(self.conn), self.root / "changes.jsonl",
-                                               idea, project=project)
+                                               idea, project=project,
+                                               tests=switches.is_on("demo_tests", self.root))
             except eventstate.EventStateError:
                 raise
             except demostate.DemoStateError as e:
