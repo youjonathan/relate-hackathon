@@ -4,6 +4,8 @@
 The set-up is `test_rights_hooks.py`'s: a real running `up` takes the writes, the real `rights` operation gives the hook the
 answers, a person's AskAnswer and Overturn are signed statements put through `up`."""
 
+import re
+
 import pytest
 
 from gatekeeper import hooks, rights
@@ -118,3 +120,57 @@ def test_a_slip_without_the_decided_lines_passes_the_call_and_writes_nothing(wor
     team_always(world, up)
     assert cmd(world, PUBLISH, session=OTHER) is None
     assert lines(world) == []
+
+
+def test_after_an_overturn_the_helper_whose_own_ask_holds_the_always_asks_again_for_the_same_command(world, ups, on):
+    up = with_task(world, ups)
+    team_always(world, up)
+    assert cmd(world, "npm publish") is None  # a carried line under helper 1's own Ask
+    [line] = lines(world)
+    overturn(world, up, line["id"], words="ask me first")
+    assert "publish something" in denied(cmd(world, "npm publish"))  # the very same command: the next Ask, no silent pass
+    assert len(asks(world)) == 2 and len(lines(world)) == 1
+    assert "Still waiting" in denied(cmd(world, "npm publish"))  # and it waits for the answer to that one
+
+
+def test_an_overturn_from_another_helper_also_stops_the_own_asker_at_the_first_try(world, ups, on):
+    up = with_task(world, ups)
+    team_always(world, up)
+    assert cmd(world, PUBLISH, session=OTHER) is None
+    [line] = lines(world)
+    overturn(world, up, line["id"], words="ask me first")
+    assert "publish something" in denied(cmd(world, "npm publish"))
+    assert len(asks(world)) == 2
+
+
+def test_the_line_rests_on_the_answers_own_id_even_when_the_second_read_fails(world, ups, on, monkeypatch):
+    up = with_task(world, ups)
+    ask = team_always(world, up)
+    real = hooks.carry_facts
+    monkeypatch.setattr(hooks, "carry_facts", lambda run, ag: {"at": 0, "answers": [], "turned": []})  # the second read fails once
+    assert cmd(world, PUBLISH, session=OTHER) is None
+    monkeypatch.setattr(hooks, "carry_facts", real)
+    [line] = lines(world)
+    assert line["id"].endswith(hooks.sha16(line["agent"], line["type"], line["chose"], answer_id(world, ask), line["over"]))
+    assert "the team answered Always for this team" in line["why"] and "(" not in line["why"]  # no name when the read failed
+    overturn(world, up, line["id"], words="ask me first")
+    assert "publish something" in denied(cmd(world, PUBLISH, session=OTHER))  # the overturn is still found
+
+
+def test_the_rights_answer_carries_each_answers_id(world, ups, on):
+    up = with_task(world, ups)
+    ask = team_always(world, up)
+    got = up.call({"op": "rights", "agent": agent_id(world, SESSION)})
+    assert [(a["ask"], a["id"]) for a in got["answers"]] == [(ask, answer_id(world, ask))]
+
+
+def test_the_carried_lines_words_are_the_docs_words(world, ups, on):
+    up = with_task(world, ups)
+    team_always(world, up)
+    assert cmd(world, PUBLISH, session=OTHER) is None
+    [line] = lines(world)
+    assert line["over"] == "asking a person again"
+    assert re.fullmatch(r"the team answered Always for this team on \d{4}-\d\d-\d\d \d\d:\d\d UTC \(Maya\)", line["why"]), line["why"]
+    src = open(hooks.__file__, encoding="utf-8").read()
+    for name in ("CARRY_WHY", "CARRY_WHO", "CARRY_WHEN_UNKNOWN", "CARRY_OVER"):
+        assert any(l.startswith(name + " =") and "# stand-in" in l for l in src.splitlines()), name

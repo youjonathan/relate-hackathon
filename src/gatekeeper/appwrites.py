@@ -41,6 +41,8 @@ ASK_DRAFT_FIELDS = {"ask", "answer", "words"}
 ASK_SENTENCE = {"once": "Allow once: {what}",
                 "always": "Always for this team: every {action} action caught by the pattern “{match}”",
                 "no": "No: {what}"}   # stand-in
+ASK_BAD_BODY = "give ask (the id of the waiting ask), answer (once, always or no) and, if wanted, words"   # stand-in
+ASK_BAD_ANSWER = "the answer is once, always or no"   # stand-in
 ASK_GONE = "that ask is not waiting (it was answered, or it is not in the record)"   # stand-in
 JUDGMENT_DRAFT_FIELDS = {"line", "answer", "words", "evidence", "replaces", "card"}
 EVENT_SOURCE_FIELDS = {"key", "address", "read", "paste", "sha256"}
@@ -564,8 +566,18 @@ class AppWrites:
         if not answer.get("ok"):
             raise WriteError(409, str(answer.get("error", "the gatekeeper refused the statement")))
 
+    def _check_ask_waiting(self, draft) -> None:
+        """An `ask answer` draft whose Ask was answered since (or is not in the record) is not signed: 404, as the draft route says."""
+        st = getattr(draft, "statement", None)
+        if isinstance(st, rights.AskAnswerStatement):
+            rows = self.data._read(lambda: sorting.run(
+                self.data.conn, "MATCH (k:Ask {id: $i}) WHERE NOT EXISTS { MATCH (:AskAnswer)-[:ANSWERS]->(k) } RETURN k.id AS id", {"i": st.ask}))
+            if not rows:
+                raise WriteError(404, ASK_GONE)
+
     def challenge(self, draft_id: str) -> tuple[int, dict]:
         draft = self._signable(draft_id)
+        self._check_ask_waiting(draft)
         if isinstance(draft, DemoDraft):
             self._need_person()
             if isinstance(draft.statement, event.ListingStatement):
@@ -591,6 +603,7 @@ class AppWrites:
 
     def sign(self, draft_id: str, body: dict) -> tuple[int, dict]:
         draft = self._signable(draft_id)
+        self._check_ask_waiting(draft)
         slip = self._slip(draft)
         statement, assertion = body.get("statement"), body.get("assertion")
         sig = body.get("github_sig")
@@ -1117,10 +1130,10 @@ class AppWrites:
         person = self._need_person()
         unknown = sorted(set(body) - ASK_DRAFT_FIELDS)
         if unknown or not {"ask", "answer"} <= set(body):
-            raise WriteError(400, "give ask (the id of the waiting ask), answer (once, always or no) and, if wanted, words")
+            raise WriteError(400, ASK_BAD_BODY)
         ask, answer, words = _text(body, "ask"), _text(body, "answer"), _text(body, "words", "")
         if answer not in rights.ANSWER_VALUES:
-            raise WriteError(422, "the answer is once, always or no")
+            raise WriteError(422, ASK_BAD_ANSWER)
         if not any(k["id"] == ask for k in queuestate.waiting_asks(self.data)):
             raise WriteError(404, ASK_GONE)
         copy_name = self.copy.name

@@ -28,6 +28,7 @@ import os
 import re
 import secrets
 import unicodedata
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from . import assistant, handout, queuestate
@@ -41,6 +42,7 @@ KEY_MAX = 300
 TIME_RE = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
 LIST_MAX = 500
 KIND_ORDER = {"ask": 0, "question": 1, "judgment": 2, "suggestion": 3, "marks": 4, "local-note": 5}   # an ask first: a helper is blocked on it
+ASK_HIDDEN = timedelta(minutes=30)   # a tap or "Not yet" on an ask hides it this long (the helper stays blocked); a signed answer ends it sooner
 NO_OPTIONS_LAST = 6          # an open question with no option yet waits behind every kind
 STANCES = {"supports": "supports", "contradicts": "contradicts", "concerns": "is about", "is about": "is about"}
 QUOTE_MAX = 120
@@ -136,6 +138,20 @@ def _question_of(item: dict, by_id: dict) -> dict | None:
     return None
 
 
+def _hidden(item: dict, key: str, state: dict) -> bool:
+    """Whether this person put the item away: for good, except an ask, which comes back after ASK_HIDDEN."""
+    at = state["dismissed"].get(key)
+    if at is None:
+        return False
+    if item["kind"] != "ask":
+        return True
+    try:
+        then = datetime.strptime(at, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    except ValueError:
+        return True
+    return datetime.now(timezone.utc) - then < ASK_HIDDEN
+
+
 def item_key(item: dict, by_id: dict) -> str:
     """What a dismissal is keyed on: a question's own id (so new notes do not bring it back), else the item's id."""
     q = _question_of(item, by_id)
@@ -211,7 +227,7 @@ def next_thing(data, person: str | None, state: dict) -> dict:
     questions = (qread or {}).get("questions") or []
     by_id = {q["id"]: q for q in questions if q.get("pick") is None}
     keyed = [(i, item_key(i, by_id)) for i in queue["items"]]
-    waiting = sorted((p for p in keyed if p[1] not in state["dismissed"]), key=lambda p: _rank(p[0], by_id))
+    waiting = sorted((p for p in keyed if not _hidden(p[0], p[1], state)), key=lambda p: _rank(p[0], by_id))
     try:
         said = happened(data.changes()["changes"], questions)
     except PageDataError:

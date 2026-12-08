@@ -284,6 +284,13 @@ test('event, answers, demo steps and demo run statements show labelled fields wi
   assert.ok(order(ev, 'Name', 'Pages it was read from') && order(ans, 'Marks', 'Answers: '));
 });
 
+test('an ask answer statement shows the answer, the ask and their words under labels, the answer first', () => {
+  const st = { what: 'ask answer', person: 'maya', copy: 'l', askanswer: 'askanswer-l-1', ask: 'ask-l-9', answer: 'always', words: 'fine', replaces: '' };
+  const shown = confirm.statementLines(JSON.stringify(st), { 'ask-l-9': 'npm publish' }).lines.join('\n');
+  for (const w of ['Answer: always', 'Ask answered: ask-l-9 (this copy’s name for it: “npm publish”)', 'Their words: fine', 'Answer’s id: askanswer-l-1']) assert.ok(shown.includes(w), w);
+  assert.ok(shown.indexOf('Answer: always') < shown.indexOf('Ask answered') && shown.indexOf('Ask answered') < shown.indexOf('Answer’s id'));
+});
+
 test('Confirm less than a second after the window opens counts as Cancel, and the Cancel refuses any confirm for 5 seconds', async () => {
   const guard = { cancelledAt: null };
   const fast = await run({}, { args: { now: clock(100), guard } });

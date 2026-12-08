@@ -7,10 +7,11 @@ A real `up` takes the writes and a page server subprocess answers, as in test_de
 the hook writes it (an `Ask`, `Agent ASKED Ask`)."""
 
 import json
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from gatekeeper import hooks, keys, queuestate
+from gatekeeper import appwrites, hooks, keys, queuestate
 from gatekeeper.copy import Copy, install_slip
 from test_always_on import ENV, items_of, ups, wait_for  # noqa: F401  (ups is a fixture)
 from test_app_writes import App, Page, world  # noqa: F401  (world is a fixture)
@@ -247,3 +248,83 @@ def test_the_item_words_are_marked_stand_in():
         line = next(l for l in src.splitlines() if l.startswith(name + " ") or l.startswith(name + "="))
         block = src[src.index(line):].split("\n\n")[0]
         assert "# stand-in" in block
+
+
+# ---- a stale draft, "for now", a covered ask ------------------------------------------------------
+
+def test_a_stale_draft_is_not_confirmed_after_the_ask_was_answered(app):
+    write_ask(app)
+    s1, always = app.page.post("/api/asks/drafts", {"ask": ASK, "answer": "always"})
+    s2, no = app.page.post("/api/asks/drafts", {"ask": ASK, "answer": "no"})
+    assert s1 == 201 and s2 == 201
+    assert app.sign(no["id"])[0] == 200
+    wait_for(lambda: queue_ids(app)[0] == [], "the answered ask to leave the queue")
+    stale_sign = app.page.post(f"/api/drafts/{always['id']}/sign", {"statement": always["statement"], "assertion": {}})
+    for status, got in (app.page.post(f"/api/drafts/{always['id']}/challenge"), stale_sign):
+        assert status == 404 and got["reason"] == appwrites.ASK_GONE, got
+    app.up.stop()
+    assert items_of(app.world.laptop, "AskAnswer") == [no["id"]]
+
+
+def set_dismissed_at(app, key, minutes_ago):
+    path = app.world.laptop / "talk" / "next" / f"{MAYA}.json"
+    state = json.loads(path.read_text(encoding="utf-8"))
+    then = datetime.now(timezone.utc) - timedelta(minutes=minutes_ago)
+    state["dismissed"][key] = then.strftime("%Y-%m-%dT%H:%M:%SZ")
+    path.write_text(json.dumps(state), encoding="utf-8")
+
+
+@pytest.mark.parametrize("button", ["notyet", "opt:once"])
+def test_not_yet_or_a_tap_hides_the_ask_for_thirty_minutes_not_for_good(app, button):
+    write_ask(app)
+    tap(app, chat_item(app)["id"], button)
+    assert next_item(app) is None
+    set_dismissed_at(app, f"ask:{ASK}", 29)
+    assert next_item(app) is None   # still hidden
+    set_dismissed_at(app, f"ask:{ASK}", 31)
+    assert next_item(app)["id"] == f"ask:{ASK}"   # the helper is still blocked, so it comes back
+    app.up.stop()
+
+
+def test_a_question_dismissal_still_lasts(tmp_path):
+    from gatekeeper import talknext
+    old = {"dismissed": {"k": "2020-01-01T00:00:00Z"}}
+    assert talknext._hidden({"kind": "question"}, "k", old) and not talknext._hidden({"kind": "ask"}, "k", old)
+    assert not talknext._hidden({"kind": "question"}, "other", old)
+
+
+def fake_read(monkeypatch, waiting, answers, turned):
+    from gatekeeper import sorting
+    monkeypatch.setattr(sorting, "run", lambda conn, query, params=None: {
+        queuestate.WAITING_ASKS: waiting, queuestate.COVERING_ANSWERS: answers, hooks.CARRY_TURNED: turned}[query])
+
+    class Data:
+        root = None
+        conn = None
+        kinds = type("K", (), {"fields": {"Ask": 1, "AskAnswer": 1}})()
+        _read = staticmethod(lambda f: f())
+    return Data()
+
+
+def test_an_ask_a_later_team_always_covers_is_not_waiting_unless_that_answer_was_overturned(monkeypatch):
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "carry_over")
+    old = {"id": ASK, "action": "publish", "match": "npm-publish", "what": WHAT, "at": "2026-12-08T10:00:00Z", "agent": AGENT, "agent_name": "p"}
+    other = {**old, "id": "ask-laptop-5", "match": "other-pattern"}
+    always = {"ask": LATER, "id": "askanswer-laptop-a1", "answer": "always", "at": "2026-12-08T10:05:00Z", "action": "publish", "match": "npm-publish"}
+    assert queuestate.waiting_asks(fake_read(monkeypatch, [old, other], [always], [])) == [other]
+    assert queuestate.waiting_asks(fake_read(monkeypatch, [old], [{**always, "at": "2026-12-08T09:00:00Z"}], [])) == [old]   # an earlier answer does not cover it
+    newer_no = {**always, "id": "askanswer-laptop-b1", "answer": "no", "at": "2026-12-08T10:06:00Z"}   # a later no on the same Ask, replacing nothing
+    assert queuestate.waiting_asks(fake_read(monkeypatch, [old], [always, newer_no], [])) == [old]   # the hook no longer counts the always
+    assert queuestate.waiting_asks(fake_read(monkeypatch, [old], [newer_no, {**always, "id": "askanswer-laptop-c1", "at": "2026-12-08T10:07:00Z"}], [])) == []
+    line = {"agent": AGENT, "id": "decided-x-" + hooks.sha16(AGENT, "choice", "c", "askanswer-laptop-a1", "o"), "type": "choice", "chose": "c", "over": "o"}
+    assert queuestate.waiting_asks(fake_read(monkeypatch, [old], [always], [line])) == [old]   # a line resting on it was overturned
+
+
+def test_an_ask_a_later_always_covers_leaves_the_queue(app):
+    write_ask(app)
+    write_ask(app, ask=LATER)
+    status, draft = app.page.post("/api/asks/drafts", {"ask": LATER, "answer": "always"})
+    assert app.sign(draft["id"])[0] == 200
+    wait_for(lambda: queue_ids(app)[0] == [], "both asks to leave the queue")
+    assert next_item(app) is None
+    app.up.stop()
