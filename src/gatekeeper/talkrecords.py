@@ -675,8 +675,10 @@ _HELPER_ASKS = ("MATCH (a:Agent)-[:ASKED_TEAM]->(t:TalkTurn) "
 
 def helper_questions(data, limit: int = 200) -> list:
     """For the talk chat, the newest `limit` AI helpers' questions to the team, oldest first, each `{"id", "at",
-    "asked", "agent", "agent_name", "answer"}`; `answer` is the first Message sent to that agent in that turn (the
-    `messages_sent` shape) or None. Read through `data`'s own read-only connection; a copy whose kinds lack the
+    "asked", "agent", "agent_name", "answer", "later"}`; `answer` is the counted Message sent to that agent in that
+    turn (the `messages_sent` shape) or None: the earliest by `at`, a tie going to the lower id, the same on every
+    laptop once the records are swapped. `later` is every other answer sent to it in that turn, in the same order
+    (each with `by`, who gave it), never dropped. Read through `data`'s own read-only connection; a copy whose kinds lack the
     turn, the message or the link gives `[]`."""
     from . import research
     kinds = research._kinds_in_force(Path(data.root))
@@ -687,9 +689,12 @@ def helper_questions(data, limit: int = 200) -> list:
     sent = {}
     for m in messages_sent(data):
         if m["turn"] and m["agent"] == _str(who.get(m["turn"], {}).get("agent")):
-            sent.setdefault(m["turn"], m)
+            sent.setdefault(m["turn"], []).append(m)
+    for found in sent.values():   # the earlier signed answer counts, a tie goes to the lower id; the rest are later answers
+        found.sort(key=lambda m: (m["at"] or "", m["id"]))
     return [{"id": t["id"], "at": t["at"], "asked": t["asked"], "agent": _str(who[t["id"]]["agent"]),
-             "agent_name": _str(who[t["id"]].get("name")) or _str(who[t["id"]]["agent"]), "answer": sent.get(t["id"])}
+             "agent_name": _str(who[t["id"]].get("name")) or _str(who[t["id"]]["agent"]),
+             "answer": sent[t["id"]][0] if t["id"] in sent else None, "later": sent.get(t["id"], [])[1:]}
             for t in turns[-limit:]]
 
 

@@ -125,6 +125,10 @@ def test_a_slip_without_the_link_records_nothing_and_prints_one_line(tmp_path, u
         assert done.returncode == 1 and done.stdout == ""
         assert done.stderr == f"error: {talkrecords.NO_ASK_SLIP}\n"
         assert all_turns(w) == []
+        # the opening does not name a command that would fail
+        out, code, err = hook(w, "SessionStart", session="second-session", extra={"source": "startup"})
+        assert code == 0, err
+        assert "hooks ask-team" not in context(out) and "question for the team" not in context(out)
     finally:
         w.close_all()
 
@@ -132,9 +136,9 @@ def test_a_slip_without_the_link_records_nothing_and_prints_one_line(tmp_path, u
 def test_an_empty_question_and_an_unknown_session_are_one_line_each_and_write_nothing(world, ups, on):
     started(world, ups)
     empty = ask(world, "   ")
-    assert empty.returncode == 1 and empty.stderr.startswith("error: ") and len(empty.stderr.splitlines()) == 1
+    assert empty.returncode == 1 and empty.stderr == "error: the question is empty, so the question was not recorded\n"
     stranger = ask(world, session="no-such-session")
-    assert stranger.returncode == 1 and len(stranger.stderr.splitlines()) == 1
+    assert stranger.returncode == 1 and stranger.stderr == f"error: {hooks.agent_item_id('laptop', 'no-such-session')} is not an AI helper in the plan, so the question was not recorded\n"
     assert all_turns(world) == []
 
 
@@ -157,6 +161,7 @@ def test_an_older_copy_never_crashes_the_command_or_the_hooks(old_world, ups, on
     sign(world, up, first())
     out, code, err = hook(world, "SessionStart", extra={"source": "startup"})
     assert code == 0 and err == ""
+    assert "hooks ask-team" not in context(out) and "question for the team" not in context(out)   # no sentence on a command it cannot take
     done = ask(world)
     assert done.returncode == 1 and done.stderr == f"error: {talkrecords.NO_ASK_KINDS}\n"
     out, code, err = hook(world, "UserPromptSubmit", extra={"prompt": "go"})
@@ -449,10 +454,15 @@ def test_messages_to_gives_the_same_rows_as_the_older_query_on_a_graph_of_every_
         # a heard version must not matter
         c.execute("MATCH (a:Agent {id: $a}), (v:Version {id: 'v1'}) CREATE (a)-[:HEARD]->(:Heard {id: 'hv'})-[:OF]->(v)", {"a": me})
         for who in (me, other, "agent-nobody"):
-            assert hooks.messages_to(st.connection, who) == old_messages_to(st.connection, who), who
+            # the differences from the older query: of two answers to one question (m01, m02, m07 answer t-mine)
+            # only the counted one, the earliest (m01), is given, so m07 is left out; and a counted answer carries
+            # `heard_other`, the other answer this Agent already heard on that question (m02), which the older query lacks
+            rows = [{k: v for k, v in m.items() if k != "heard_other"} for m in hooks.messages_to(st.connection, who)]
+            assert rows == [m for m in old_messages_to(st.connection, who) if m["id"] != "m07"], who
         got = hooks.messages_to(st.connection, me)
-        assert [m["id"] for m in got] == ["m01", "m03", "m05", "m06", "m07"]
-        assert [bool(m["asked"]) for m in got] == [True, False, False, False, True]
+        assert [m.get("heard_other") for m in got] == [{"by": "Maya", "words": "words m02"}, None, None, None]
+        assert [m["id"] for m in got] == ["m01", "m03", "m05", "m06"]
+        assert [bool(m["asked"]) for m in got] == [True, False, False, False]
         # the cut to MESSAGES_VIEW is in the query, oldest first
         monkeypatch.setattr(hooks, "MESSAGES_VIEW", 3)
         monkeypatch.setattr(hooks, "_MESSAGES_TO", hooks._MESSAGES_TO.replace("LIMIT 200", "LIMIT 3"))

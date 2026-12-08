@@ -53,7 +53,7 @@ def test_a_helper_question_shows_in_team_with_a_box_and_a_button_and_counts_as_u
         assert q["text"] == f"{name} asks the team: “{QUESTION}”"
         assert [(b["id"], b["label"], b["kind"]) for b in q["buttons"]] == [("answer", f"Send to {name}", "reply")]
         assert q["edit"] == {"label": "", "text": "", "max": 500, "placeholder": f"Answer {name}"}
-        assert f["team"]["unread"] >= 1 and helper_message(f, "you") is None
+        assert f["team"]["unread"] == 1 and helper_message(f, "you") is None
         assert messages(world) == []   # nothing is sent until the click
         page.post("/api/talk/chat/read", {"conversation": "team"})
         assert feed(page)["team"]["unread"] == 0
@@ -79,7 +79,7 @@ def test_one_click_sends_the_answer_the_helper_hears_it_as_an_answer_and_a_secon
         assert q["buttons"] == [] and q["edit"] is None            # the box is gone once it is answered
         assert not any(m["text"].startswith("Send to") for m in f["team"]["messages"] if m["from"] == "me")   # the tap is not kept as a message
         assert page.post(f"/api/talk/{turn['id']}/answer", {"words": "again"})[0] == 409
-        assert reply(page, q["id"], "answer", "again")[0] in (404, 409)
+        assert reply(page, q["id"], "answer", "again")[0] == 404
         assert len(messages(world)) == 1
         # the helper's own next step shows it, worded as an answer, and records that it heard it
         out, code, err = hook(world, "UserPromptSubmit", extra={"prompt": "go"})
@@ -140,6 +140,21 @@ def test_the_words_are_in_the_feed_by_time_and_the_unit_shapes_hold():
     got = talkchat.helper_messages([{**ask, "answer": ans}], MAYA)
     assert [(m["from"], m["text"]) for m in got] == [("agent", "priya-claude asks the team: “Passkeys?”"), ("me", "Yes.")]
     assert got[1]["note"] == "Sent to priya-claude. It has not heard it yet. It said back: “Done.”"
+    later = {"id": "message-2", "at": "2026-11-28T11:04:00Z", "by": "theo", "words": "No."}
+    got = talkchat.helper_messages([{**ask, "answer": ans, "later": [later]}], MAYA)
+    assert [(m["from"], m["text"]) for m in got][-1] == ("agent", "Theo also answered, later: “No.”")
+
+
+def test_a_second_answer_is_refused_while_the_first_is_recorded_here_but_the_reader_has_not_caught_up(tmp_path):
+    from gatekeeper import talkwrites
+    from gatekeeper.appwrites import WriteError
+    tw = talkwrites.TalkWrites(tmp_path, MAYA, None, None)
+    ask = {"id": "talkturn-a-1", "at": "", "asked": "Passkeys?", "agent": "agent-p", "agent_name": "priya-claude", "answer": None, "later": []}
+    tw.helper_questions = lambda: [dict(ask)]   # the reader still shows no answer
+    tw._given["talkturn-a-1"] = {"id": "message-1", "words": "Yes."}
+    with pytest.raises(WriteError) as e:
+        tw.answer_helper("talkturn-a-1", {"words": "Second."})
+    assert e.value.status == 409
 
 
 def test_with_the_switch_off_the_route_and_the_feed_say_nothing_new(world, ups, monkeypatch):

@@ -67,6 +67,7 @@ HELPER_ASKS = "{name} asks the team: “{question}”"
 HELPER_ANSWER = "Answer {name}"                    # the box's placeholder
 HELPER_SEND = "Send to {name}"
 HELPER_ANSWERED = "{who} answered: “{words}”"
+HELPER_ALSO = "{who} also answered, later: “{words}”"
 NOT_YET = "Not yet"
 LATER = "Later"
 OPEN_DEMO = "Open the demo"
@@ -694,7 +695,8 @@ def merge_by_time(base: list, extra: list) -> list:
 def helper_messages(asks: list, person: str | None) -> list:
     """Each AI helper's question to the team, by its own time, as a turn from the program that names the helper and
     quotes the question; under an unanswered one a small box and one button, and once it is answered the answer: this
-    person's as their own message with the status lines under it, another person's as "<who> answered: ...". Never
+    person's as their own message with the status lines under it, another person's as "<who> answered: ...", and
+    under it each later answer as "<who> also answered, later: ...". Never
     sent here: the click on the button is what sends."""
     out = []
     for a in asks:
@@ -716,6 +718,8 @@ def helper_messages(asks: list, person: str | None) -> list:
         else:
             out.append(msg(f"{a['id']}:helpera", "agent", HELPER_ANSWERED.format(who=who(ans.get("by")), words=ans["words"]),
                            ans.get("at") or "", note=" ".join(notes)))
+        for n, l in enumerate(a.get("later") or []):   # each later answer, in time order, under the counted one
+            out.append(msg(f"{a['id']}:helperlater{n}", "agent", HELPER_ALSO.format(who=who(l.get("by")), words=l["words"]), l.get("at") or ""))
     return sorted(out, key=lambda m: m["at"])
 
 
