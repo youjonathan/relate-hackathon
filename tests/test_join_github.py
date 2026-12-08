@@ -548,7 +548,7 @@ def test_the_person_flags_are_on_the_printed_line_and_need_both_words(world_of, 
     assert (entry["github"], entry["person"]) == (LOGIN, PERSON)
     inv.abandon()
     for argv, word in ((("--github", LOGIN), "--github needs --person NAME"), (("--person", PERSON), "--person goes with --github"),
-                       (("--github", "-bad-", "--person", PERSON), "not a GitHub login")):
+                       (("--github=-bad-", "--person", PERSON), "not a GitHub login")):
         code_, out = world.invite(*argv, name="other-name").finish(timeout=60)
         assert code_ == 1 and word in out and "nothing was made" in out, out
     assert "other-name" not in json.loads((world.oh.root / "join.json").read_text())["invites"]
