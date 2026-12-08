@@ -32,18 +32,18 @@ def feed(*messages, you=(), decided=None, **over):
     f = {"person": "maya", "can_ask": True, "cannot_ask": "",
          "team": {"who": "Maya, Priya and Theo see this", "unread": 1, "messages": copy.deepcopy(list(messages))},
          "you": {"who": "Only you see this", "unread": 0, "messages": list(you)},
-         "decided": decided or {"count": 2, "line": "AI helpers decided 2 things without a person.", "link": "#/decided"}}
+         "decided": decided or {"count": 2, "line": "AI helpers decided 2 things without a person.", "link": "#/product"}}
     f.update(over)
     return f
 
 
-def draw(f, conv="team", steps=(), reply="new Promise(function () {})"):
+def draw(f, conv="team", steps=(), reply="new Promise(function () {})", switches=None):
     """Draw the feed, run the steps (clicks, typing, evals), return (first html, snapshots, the harness's output)."""
     first = ("window.__calls = []; window.__resolve = null; window.__reject = null; window.__feed = %s;"
              "var reply = function (m, b, t) { window.__calls.push([m, b, t === undefined ? null : t]); return %s; };"
              "window.__reply = reply; App.talkChat(document.getElementById('scr'), %s, window.__feed, reply); 1"
              % (json.dumps(f), reply, json.dumps(conv)))
-    out = run_app({"defaults": False, "hash": "", "steps": [{"eval": first}] + list(steps)}, CHAT)
+    out = run_app({"defaults": False, "hash": "", "answers": {"/api/switches": switches or {}}, "steps": [{"eval": first}] + list(steps)}, CHAT)
     return out["steps"][0]["els"]["scr"], out["steps"][1:], out
 
 
@@ -182,8 +182,8 @@ def test_the_edit_is_cut_to_its_max_and_keeps_what_was_typed_across_a_redraw():
 
 
 def test_choice_log_line_with_and_without_a_link_and_with_count_zero():
-    html, _, _ = draw(feed(msg("a", "Hi.")))
-    assert html.rstrip().endswith('<div class="tc-decided">AI helpers decided 2 things without a person. <a class="tc-lk" href="#/decided">See the choice log</a></div></div>')
+    html, _, _ = draw(feed(msg("a", "Hi.")), switches={"decided": True})
+    assert html.rstrip().endswith('<div class="tc-decided">AI helpers decided 2 things without a person. <a class="tc-lk" href="#/product">See the choice log</a></div></div>')
     html, _, _ = draw(feed(msg("a", "Hi."), decided={"count": 1, "line": "AI helpers decided 1 thing without a person.", "link": ""}))
     assert "decided 1 thing without a person.</div>" in html and "choice log" not in html
     html, _, _ = draw(feed(msg("a", "Hi."), decided={"count": 0, "line": "", "link": ""}))
@@ -196,7 +196,7 @@ def test_all_text_is_escaped():
     evil = '<img src=x onerror=alert(1)> & "q"'
     m = msg("m", evil, to=evil, note=evil, rests_on=[{"label": evil, "href": '#/x" onclick="y'}], buttons=[reply_btn('b"x', evil)],
             edit={"label": evil, "text": "</textarea>" + evil, "max": 99})
-    html, _, _ = draw(feed(m, msg("p", evil, "person", by=evil), decided={"count": 1, "line": evil, "link": '#/d" x="'}))
+    html, _, _ = draw(feed(m, msg("p", evil, "person", by=evil), decided={"count": 1, "line": evil, "link": '#/d" x="'}), switches={"decided": True})
     assert "<img" not in html and "&lt;/textarea&gt;" in html and "</textarea></textarea>" not in html
     assert 'href="#/x&quot; onclick=&quot;y"' in html and 'data-tc-reply="b&quot;x"' in html and 'href="#/d&quot; x=&quot;"' in html
     assert html.count("&lt;img") >= 7
@@ -256,3 +256,21 @@ def test_a_next_step_is_a_bubble_with_go_on_and_later_pills():
     assert "Next: Groundwork has no builder" in html and ">Go on</button>" in html and ">Later</button>" in html
     assert "tc-edit" not in html
     assert steps[1]["value"] == [["take:g:step", "go", None]]
+
+
+def test_choice_log_has_no_link_while_the_decided_switch_is_off():
+    html, _, _ = draw(feed(msg("a", "Hi.")))
+    assert "decided 2 things without a person.</div>" in html and "choice log" not in html and "<a" not in html.split("tc-decided")[1]
+
+
+def test_choice_log_link_is_empty_or_a_route_app_js_knows_and_reaches_the_list():
+    from gatekeeper import talkchat
+    link = talkchat.decided_block({"count": 2})["link"]
+    assert talkchat.decided_block({"count": 0})["link"] == ""
+    app_js = (JS.parent / "app.js").read_text()
+    names = re.search(r"var ROUTE_NAMES = \{([^}]*)\}", app_js).group(1)
+    known = {n.strip().strip("'\"") for n in re.findall(r"('?\w+'?)\s*:", names)}
+    m = re.fullmatch(r"#/(\w+)", link)
+    assert m and m.group(1) in known
+    # the list is on that screen: Product draws "AI decided" while the switch is on
+    assert m.group(1) == "product" and "AI decided" in (JS.parent / "screen-product.js").read_text()

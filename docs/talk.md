@@ -96,7 +96,7 @@ Every route is on the page server, on `127.0.0.1`, and every write needs the pag
 | `POST /api/talk/<id>/handout` | `{"brief"?}`: records the turn's open offer as a hand-off; 409 when no offer is open |
 | `POST /api/talk/<id>/answer` | `{"words"}`: sends the answer to the AI helper that asked the helper turn `<id>`; 404 for a turn that is not a helper's question, 409 when it is answered already, 422 for empty or bad words, 503 with no person |
 | `POST /api/talk/<id>/message` | `{"words"}`: sends the turn's open message offer; 409 when none is open, 422 for bad words |
-| `GET /api/talk/chat` | the feed: `team` and `you` (each with `who`, `unread` and `messages`), `can_ask`, `cannot_ask`, and the count the helpers decided |
+| `GET /api/talk/chat` | the feed: `team` and `you` (each with `who`, `unread` and `messages`), `can_ask`, `cannot_ask`, and the count the helpers decided (`decided`: `count`, `line`, `link`). The chat draws the line "AI helpers decided N things without a person." and, while the `decided` switch is on, a "See the choice log" link to `#/product`, where Product lists those choices under "AI decided"; with the switch off the line has no link |
 | `POST /api/talk/reply` | `{"message", "button", "text"?}`: does what the tapped button asks, keeps the tap as the person's own message, answers the whole feed; 409 when the question is not waiting any more |
 | `POST /api/talk/chat/read` | `{"conversation", "news"?}` (`team` or `you`; `news` is the ids of the news lines the dock drew): marks it read; in You it keeps the oldest waiting lines among `news` and moves "since you last looked" to the newest kept |
 | `GET /api/talk/next` | the one thing that waits, with the news and a suggestion |

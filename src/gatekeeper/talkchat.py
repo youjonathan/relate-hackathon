@@ -727,7 +727,7 @@ def decided_block(d: dict) -> dict:
     n = int(d.get("count") or 0)
     if not n:
         return {"count": 0, "line": "", "link": ""}
-    return {"count": n, "line": f"AI helpers decided {n} thing{'' if n == 1 else 's'} without a person.", "link": "#/decided"}
+    return {"count": n, "line": f"AI helpers decided {n} thing{'' if n == 1 else 's'} without a person.", "link": "#/product"}
 
 
 def build(inp: Inputs) -> dict:

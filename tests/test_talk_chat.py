@@ -385,7 +385,7 @@ def test_a_waiting_answer_is_not_unread_and_another_persons_message_in_team_is()
     assert w["text"] == "Reading the plan…" and f["you"]["unread"] == 0
     assert [(m["from"], m["by"], m["text"]) for m in f["team"]["messages"]][0] == ("person", "priya", "Is it ready?")
     assert f["team"]["unread"] == 2 and f["team"]["who"] == "Maya and Priya see this"   # priya's question and the plan's not-said line
-    assert f["decided"] == {"count": 2, "line": "AI helpers decided 2 things without a person.", "link": "#/decided"}
+    assert f["decided"] == {"count": 2, "line": "AI helpers decided 2 things without a person.", "link": "#/product"}
 
 
 # ---- the switch off ---------------------------------------------------------------------------------------------------
@@ -628,3 +628,9 @@ def test_the_next_step_words_follow_the_record_when_no_helper_is_free_or_nothing
     item = talkchat.take_item(inp)
     assert item.subject == "Groundwork has no builder, and a, b and c are still free." and item.after == 0
     assert "brief" not in str(item.edit)
+
+
+def test_decided_block_link_is_empty_or_the_product_route():
+    assert talkchat.decided_block({"count": 0}) == {"count": 0, "line": "", "link": ""}
+    assert talkchat.decided_block({"count": 1})["line"] == "AI helpers decided 1 thing without a person."
+    assert talkchat.decided_block({"count": 3})["link"] == "#/product"
