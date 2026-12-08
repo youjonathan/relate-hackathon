@@ -358,9 +358,32 @@ function openingPlay() {
   setPlaying(true);
 }
 
+// ---- Try it yourself (?try): everything it needs is here and in try.js; the saved session's path below is untouched ----
+async function mainTry() {
+  document.body.dataset.rpMode = 'try';
+  const link = $('rp-try');
+  link.textContent = 'Back to the saved session';   // the link stays and points at the page with no ?try, so the default session opens
+  link.setAttribute('href', '?');
+  let story;
+  try {
+    try {
+      story = await getJson('sessions/try/story.json', 'Try it yourself');
+    } catch (e) {
+      if (/\b404\b/.test(e.message)) throw new Error('Try it yourself is not ready: its story file, web/sessions/try/story.json, is not made yet.');
+      throw e;
+    }
+    if (!story || story.format !== 1 || story.kind !== 'story') throw new Error('Try it yourself is not ready: its story file, web/sessions/try/story.json, is not in a format this page reads (format 1, kind "story").');
+    relate = await loadRelateBrowser();
+    const mod = await import('./try.js');
+    await mod.startTry({ relate, story, openReplay, setStatus, shim: window.RelateShim, root: $('root') });
+  } catch (e) { fail(e.message || String(e)); }
+}
+
 // ---- start ----
 async function main() {
   wire();
+  if (new URLSearchParams(location.search).has('try')) { await mainTry(); return; }
+  document.body.dataset.rpMode = 'replay';
   let index;
   try {
     index = await getJson('sessions/index.json', 'The list of saved sessions');

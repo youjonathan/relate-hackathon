@@ -11,6 +11,13 @@
 // status. The functions are copies(ctx), changes(ctx), change(ctx, id), helpers(ctx),
 // graph(ctx, versionId) and event(ctx, idea).
 //
+// RelateShim.route(fn) lets a mode of the page answer /api/ calls itself (web/try.js, docs/web-page.md "Try it
+// yourself"). With none set, every answer is as above. With one set, each /api/ request first calls
+// fn({ path, method, params, body }): path as normalised here, params its URLSearchParams, body the JSON
+// body of a POST with a string body (else null). A return of null or undefined goes on to the routing
+// above; a return of { status, body } is answered as a JSON response with that status; a Promise of
+// either is awaited.
+//
 // page.js calls RelateShim.ready(fn) with a function that gives a fresh context, or
 // RelateShim.fail(reason) when the replay could not load. Calls made before either wait.
 (function () {
@@ -23,6 +30,7 @@
   var contextFn = null;   // gives a fresh context once the replay is ready
   var failure = null;     // the reason the replay could not load
   var waiting = [];
+  var routeFn = null;     // try.js: answers a request first, or returns null to let the routing above go on
   var hook = null;        // page.js: called with a route name and 'before' just ahead of each answer
 
   function settle() {
@@ -78,9 +86,22 @@
     }
   }
 
-  function answer(raw, method) {
+  function answer(raw, method, init) {
     var u = new URL(raw, 'http://page.invalid');
     var path = u.pathname.replace(/\/+$/, '') || '/';
+    if (routeFn) {
+      var body = null;
+      if (method === 'POST' && init && typeof init.body === 'string') {
+        try { body = JSON.parse(init.body); } catch (e) { body = null; }
+      }
+      return Promise.resolve(routeFn({ path: path, method: method, params: u.searchParams, body: body })).then(function (r) {
+        return r ? reply(r.status, r.body) : plain(raw, method, u, path);
+      });
+    }
+    return plain(raw, method, u, path);
+  }
+
+  function plain(raw, method, u, path) {
     // the page server answers 405 to every method but GET (and the POSTs of its write routes)
     if (method !== 'GET' && method !== 'POST') {
       return Promise.resolve(new Response(JSON.stringify({ ok: false, reason: 'this address answers only GET' }),
@@ -118,7 +139,7 @@
     var raw = typeof input === 'string' ? input : (input && input.url) || String(input);
     if (raw.indexOf('/api/') !== 0) return realFetch(input, init);
     var method = String((init && init.method) || (input && input.method) || 'GET').toUpperCase();
-    return answer(raw, method);
+    return answer(raw, method, init);
   };
 
   window.RelateShim = {
@@ -130,6 +151,7 @@
       want = { need: n, got: {}, done: done };
     },
     cancel: function () { want = null; },
-    onAnswer: function (fn) { hook = fn; }
+    onAnswer: function (fn) { hook = fn; },
+    route: function (fn) { routeFn = typeof fn === 'function' ? fn : null; }
   };
 })();

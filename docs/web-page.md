@@ -17,13 +17,55 @@ The browser build opens only an in-memory store or one kept by the browser. It c
 
 `web/queries.json` holds the Cypher texts the answers run, exported from the Python modules (`pagedata`, `sorting`, `eventstate` and `researchstate`), so Python and the page share one source. The page for one change carries the research notes it cites (`based_on`) and the notes helpers linked to it, read from the same database by a port of `researchstate.py`.
 
+## Try it yourself
+
+The visitor plays Maya. In `http://localhost:8000/web/?try` (the `?try` in the page's address opens this mode; the saved session is at the same address without it) she does the path below with a few clicks, and the page shows what each click does to the graph.
+
+1. She tells the shared agent, the talk box (All-Nighter), the decision "Volunteers sign up by text message, not in an app." She types it or picks it from the one offered.
+2. The agent drafts the change and shows what it does. She confirms it.
+3. The helpers hear it, and their lines on the Graph light.
+4. The agent asks "Who takes Texts?" with one button for each free helper. Her tap hands the part to that helper's laptop.
+5. That helper hears the hand-off at its next step, and the Graph shows it.
+6. She can open the Queries drawer and read the hand-off and who heard it.
+
+What is scripted. There is no key, no model call and nothing leaves the page. Every reply of the agent is a recording of one story, made once in Python with the real gatekeeper and a stand-in for the model (`tests/talk_standin.py`). The page tags each one "Scripted reply" and never presents it as a live model. What she types or picks only chooses which beat of the story comes next; the rest is the recording.
+
+The stand-in key. Confirming uses a stand-in signing key the page makes itself in the browser (WebCrypto). The page labels it as a stand-in that protects nothing.
+
+Where writes go. They go only to the page's in-memory store, the same database the replay fills. Reset puts that store back to the story's start, which undoes everything she wrote.
+
+Held words. Words the talk box shows that are still stand-ins waiting for the owner's own wording (the constants marked `# stand-in` in `src/gatekeeper/talkchat.py`, and the dock's box placeholder `HINT` in `src/gatekeeper/app/talk-dock.js`) are left out of the page until he picks. The story file lists them under `held`.
+
+How the story is made and kept fresh. `PYTHONPATH=src DO_NOT_TRACK=1 .venv/bin/python demo/stories/make_try.py` plays the story with the real gatekeeper and `tests/talk_standin.py` and writes `web/sessions/try/story.json`; `--check` writes nothing and says whether the committed file is stale. The file is not listed in `web/sessions/index.json`, so the session switch does not show it. Whenever `demo/sessions/example/` or the talk box's code changes, run it and commit `web/sessions/try/`; `tests/test_web_story.py` fails until you do. The file holds no private key.
+
+Who plays it. `web/try.js` plays the story, beside `page.js`. `page.js` loads the story and Relate, then calls `startTry` in `try.js`; with no `?try` it does none of this.
+
+### The story file
+
+`web/sessions/try/story.json` is one JSON object with these fields.
+
+- `format`: 1. `kind`: "story". `name`: "try". `title`: "Try it yourself". `note`: plain words on what is scripted and why, shown behind a small "About this story" click.
+- `copy`: the copy whose store the steps fill ("maya"), as in a replay. `person`: `{"id": <the Person item's id>, "name": "maya", "display": "Maya"}`.
+- `kinds`, `first_at`, `last_at`, `steps`: exactly as in `web/sessions/<name>/replay.json` (each step is `{n, at, origin, outcome, what, entry, statements}`), so `openReplay` in `web/replay.js` runs them unchanged. `steps` is the trunk: the start state and every beat up to the tap.
+- `start`: the step number the store stands at when the visitor starts, and after Reset.
+- `switches`: the switches the page answers `GET /api/switches` with in this mode: `{"talk": true}`. Every switch not named is off.
+- `answers`: the page server's answers at the start, keyed by `"METHOD path"` (for example `"GET /api/talk/chat"`, `"GET /api/talk"`). Each is `{"status": <int>, "body": <the JSON body exactly as the real page server answered>}`.
+- `beats`: in order, one object for each thing the visitor does.
+  - Common fields: `id`; `does` (`"ask"`, `"confirm"` or `"tap"`); `run` (the step number run at once when the visitor does it; equal to the previous beat's `play`, or to `start`, when it writes nothing); `play` (the step number the page then plays up to at its own pace, as Play does in a replay; equal to `run` when nothing plays); `answers` (as above: the recorded answers in force once the beat is done, for example `"POST /api/talk"`, `"GET /api/talk/<turn id>"`, `"GET /api/talk/chat"`, `"GET /api/talk"`); `says` (the ids of the messages in that beat's `GET /api/talk/chat` feed that the shared agent says; each gets the "Scripted reply" tag).
+  - `"ask"`: `pick` (the decision, word for word, offered to the visitor to pick), `accepts` (a list of word lists: typed words count as the decision when they hold every word of any one list, compared lower-case), `asked` (the exact words the recording asked).
+  - `"confirm"`: `draft` (the id of the drafted change in the ask's answer), `statement` (the exact text a person confirms, which the page signs with its stand-in key), `shows` (plain lines of what the change does, for the confirm card).
+  - `"tap"`: `message` (the id of the "Who takes <part>?" message), `choices`: one object for each of its buttons, with `button` (the button's id), `label`, `steps` (the steps this choice adds after the trunk, same shape as `steps`, numbered on from the trunk's last step; empty for "Not yet"), `run`, `play` (step numbers within the trunk plus these steps), `answers`, `says`, and, for a helper, `heard` (`{"helper": <name>, "step": <n>, "at": <time>}`: the step at which that helper hears the hand-off).
+  - Order rule: `start` <= ask `run` <= ask `play` <= confirm `run` <= confirm `play` <= the trunk's last step; each choice's numbers are above the trunk's last step, or equal to it when the choice adds nothing.
+- `queries`: `[{"label", "text"}]`: the Cypher the Queries drawer offers at the story's end (for example the hand-off and who heard it).
+- `held`: `[{"text", "source", "where"}]`: each stand-in line the recorded answers contain, word for word as it appears, with its source (for example `src/gatekeeper/talkchat.py TAKE_BRIEF`) and where it would show. The page leaves each out until the owner picks his own words.
+
 ## The look
 
 The page has the app's night-sky look, loaded from the app's own files (`look.css`, `sky.css`, `sky.js`; nothing is copied). The typefaces are the app's, through `--font-heading` and `--font-text`, and the control bar and the query drawer read the same variables. The sky, the frosted glass, the moon and the words lit by it are as in [app-screens.md](app-screens.md) ("The night sky"), with two differences. The moon's place along its arch follows the page's own clock, the replay's time against the event's deadline, not the wall clock (`Sky.setNow`), so it moves as the slider moves; the example's deadline is about 13.6 days after the replay's last step, so there the moon stays at the start of its arch for the whole replay. And because the page scales and moves the app's frame, the moon is placed in the frame instead of in the browser window: `sky.js` tells each glass panel where it sits (`--sb-ox`, `--main-ox` and the like) and `page.css` offsets the moon by that. "Sky behind the app" is in the side bar's foot as in the app; off gives solid navy. The page answers `/api/demo` with no demo (`{demo: null}`): the step states that `answers/event.js` works out for the Event screen (`demoSteps`) are not connected to that answer, and carry no parts, so the sky shows no stars for finished demo steps, although the example has four demo steps. The control bar stays solid navy.
 
 ## What it does not do
 
-It shows a saved session. Signing and writing are not in it: New change, Notes, Demo, Event and Research are not shown (the page answers neither `/api/switches` nor `/api/research`, so the app treats Research as switched off), and a write the page is asked for answers that the app on your laptop is needed (`./try`, `./start`). Nothing the page does reaches a store on disk or another copy. In the saved example the helpers are scripted records, as everywhere else ([evidence.md](evidence.md)).
+It shows a saved session. In the saved session nothing is written: New change, Notes, Demo, Event and Research are not shown (the page answers neither `/api/switches` nor `/api/research`, so the app treats Research as switched off), and a write the page is asked for answers that the app on your laptop is needed (`./try`, `./start`). Try it yourself (`?try`) is the one place a visitor writes, and only to the page's in-memory store, with a stand-in key that protects nothing. Nothing the page does reaches a store on disk or another copy. In the saved example the helpers are scripted records, as everywhere else ([evidence.md](evidence.md)).
 
 ## Open it
 
