@@ -1,7 +1,7 @@
-helper = "theo-helper"
+helper = "priya-helper"
 version = 1
-key = "zMAHPUD2d00dOwB0TxZJD1Ek0pE7LI4yrOkOiP61qx8="
-copy = "theo"
+key = "/LtTu3BNP2WyO8Ao6SRBq3U1TmBzx7DOllQER+vxX4o="
+copy = "priya"
 allow = [
   "add Work (title)",
   "add File (path)",
@@ -49,4 +49,6 @@ allow = [
   "add Card (at, question)",
   "link Card ASKS_ABOUT ScoringLine",
   "link Card CARD_IN ResearchRun",
+  "add TestRun (at, result, commit, dirty, seconds, exit_code, output)",
+  "link TestRun OF DemoStep",
 ]

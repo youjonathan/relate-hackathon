@@ -49,4 +49,6 @@ allow = [
   "add Card (at, question)",
   "link Card ASKS_ABOUT ScoringLine",
   "link Card CARD_IN ResearchRun",
+  "add TestRun (at, result, commit, dirty, seconds, exit_code, output)",
+  "link TestRun OF DemoStep",
 ]
