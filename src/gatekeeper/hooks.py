@@ -3004,12 +3004,14 @@ def ask_outcome(run: Run, ag: dict, answers: list, action: str, name: str, what:
     if chain and chain[-1] in asks:
         if own is None:
             return pre_tool(f"Still waiting for a person to answer the ask about: {short}. Carry on with other work.")
-        if own["answer"] == "always" and not turned:
-            return None
-        used = ag.setdefault("used", [])  # once
-        if answer_key(own) not in used:
-            spent.append(answer_key(own))
-            return None
+        if own["answer"] == "always":
+            if not turned:
+                return None
+        else:  # once
+            used = ag.setdefault("used", [])
+            if answer_key(own) not in used:
+                spent.append(answer_key(own))
+                return None
     generation = len(chain)  # a try that could not be written is not in the chain, so its id is tried again
     ask_id = ask_item_id(run.copy_name, run.agent_id, action, name, what, generation)
     ok, reason = write_ask(run, ask_id, action, name, what)
@@ -3110,16 +3112,22 @@ def carry_facts(run: Run, ag: dict) -> dict:
 
 
 def carry_answer(run: Run, ag: dict, a: dict) -> dict:
-    """What a carried-over line rests on: `id`, the AskAnswer's own id (when the record has it; else `answer_key`, worked
-    out from the answer's fields), `who` (the person who recorded it, or None), `at`, and `overturned`: whether a line
+    """What a carried-over line rests on: `id`, the AskAnswer's own id (from the `rights` answer; `answer_key` only for a
+    gatekeeper too old to send it), `who` (the person who recorded it, or None), `at`, and `overturned`: whether a line
     resting on that answer, from any helper, has an Overturn. A line's id ends in `sha16` of its helper, type, `chose`,
     the answer's id (in the `why` place) and `over`; the match is by that id, never by the line's words."""
     facts = carry_facts(run, ag)
-    mine = [r for r in facts["answers"] if r.get("ask") == a["ask"] and r.get("id")]
-    row = max(mine, key=lambda r: (str(r.get("at") or ""), r["id"])) if mine else {}
-    ident = row.get("id") or answer_key(a)
+    ident = a.get("id") or answer_key(a)  # the id the `rights` answer carries, so a failed second read cannot change it
+    mine = [r for r in facts["answers"] if r.get("id") == ident]
+    row = mine[0] if mine else {}
     turned = any(str(r["id"])[-16:] == sha16(r["agent"], r["type"], r["chose"], ident, r["over"] or "") for r in facts["turned"])
     return {"id": ident, "who": row.get("who"), "at": a.get("at") or row.get("at"), "overturned": turned}
+
+
+CARRY_WHY = "the team answered Always for this team on {when}"   # stand-in (docs/rights.md, "A team's answer carries over")
+CARRY_WHO = " ({who})"   # stand-in
+CARRY_WHEN_UNKNOWN = "an earlier time"   # stand-in
+CARRY_OVER = "asking a person again"   # stand-in
 
 
 def carried_line(run: Run, a: dict, got: dict, action: str, what: str) -> None:
@@ -3129,12 +3137,12 @@ def carried_line(run: Run, a: dict, got: dict, action: str, what: str) -> None:
     try:
         when = datetime.strptime(got["at"], "%Y-%m-%dT%H:%M:%SZ").strftime("%Y-%m-%d %H:%M UTC")
     except (TypeError, ValueError):
-        when = plain(got["at"], 40) if got["at"] else "an earlier time"
-    why = f"the team answered Always for this team on {when}" + (f" ({person_name(got['who'])})" if got["who"] else "")
+        when = plain(got["at"], 40) if got["at"] else CARRY_WHEN_UNKNOWN
+    why = CARRY_WHY.format(when=when) + (CARRY_WHO.format(who=person_name(got["who"])) if got["who"] else "")
     try:
         with contextlib.suppress(Abandon):
             run.register()
-        decide(run.copy, f"went ahead with a {action} action: {what}"[:120], why[:120], "asking a person again", False,
+        decide(run.copy, f"went ahead with a {action} action: {what}"[:120], why[:120], CARRY_OVER, False,
                run.folder, run.session, run.inner, key=got["id"])
     except (HooksError, Abandon):
         pass

@@ -50,6 +50,10 @@ WAITING_ASKS = ("MATCH (k:Ask) WHERE NOT EXISTS { MATCH (:AskAnswer)-[:ANSWERS]-
                 "OPTIONAL MATCH (a:Agent)-[:ASKED]->(k) "
                 "RETURN k.id AS id, k.action AS action, k.match AS match, k.what AS what, k.at AS at, "
                 "a.id AS agent, a.name AS agent_name ORDER BY id")
+# the current team `always` answers, with the Ask each answers: an Ask a later one covers (same class and pattern) is not waiting,
+# because its helper's next try passes on that answer (unless a line resting on it was overturned: `hooks.CARRY_TURNED`)
+COVERING_ANSWERS = ("MATCH (x:AskAnswer {answer: 'always'})-[:ANSWERS]->(k:Ask) WHERE NOT EXISTS { MATCH (:AskAnswer)-[:SUPERSEDES]->(x) } "
+                    "RETURN k.id AS ask, x.id AS id, x.at AS at, k.action AS action, k.match AS match")
 
 
 def _now() -> str:
@@ -248,11 +252,32 @@ def _raised_items(questions: dict | None, copy_dir) -> list[dict]:
 def waiting_asks(data) -> list[dict]:
     """The Asks no person has answered yet (`rights.md`, "The ask flow"), only with the `carry_over` switch on and
     for a copy whose kinds have `Ask` and `AskAnswer`; `[]` otherwise. A used `once` is answered, and the hook's
-    next ask for the same command is a new Ask, so it shows as a new item."""
+    next ask for the same command is a new Ask, so it shows as a new item. An Ask a later team `always` for the same
+    class and pattern covers (its helper's next try passes) is left out, unless a line resting on that answer was overturned."""
     from . import sorting, switches
     if not switches.on("carry_over", data.root) or not {"Ask", "AskAnswer"} <= set(data.kinds.fields):
         return []
-    return data._read(lambda: sorting.run(data.conn, WAITING_ASKS))
+
+    def read():
+        waiting = sorting.run(data.conn, WAITING_ASKS)
+        if not waiting:
+            return []
+        answers = sorting.run(data.conn, COVERING_ANSWERS)
+        try:
+            turned = sorting.run(data.conn, hooks.CARRY_TURNED) if answers else []
+        except Exception:
+            turned = []  # a copy whose kinds have no Overturn has no overturned line
+        return waiting, answers, turned
+    found = data._read(read)
+    if not found:
+        return []
+    waiting, answers, turned = found
+
+    def covers(k, x):
+        if x["ask"] == k["id"] or (x["action"], x["match"]) != (k["action"], k["match"]) or (x["at"] or "") < (k["at"] or ""):
+            return False
+        return not any(str(r["id"])[-16:] == hooks.sha16(r["agent"], r["type"], r["chose"], x["id"], r["over"] or "") for r in turned)
+    return [k for k in waiting if not any(covers(k, x) for x in answers)]
 
 
 def _ask_items(asks) -> list[dict]:
