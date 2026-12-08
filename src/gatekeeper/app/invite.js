@@ -10,9 +10,9 @@
     open: 'Invite a teammate',
     close: 'Close',
     nameLabel: 'Name',
-    namePlaceholder: 'priya',
+    namePlaceholder: 'their name',
     githubLabel: 'GitHub login',
-    githubPlaceholder: 'priya-codes',
+    githubPlaceholder: 'their-github-login',
     make: 'Make the invite',
     making: 'Making the invite',
     lineHead: 'Send this line to your teammate',
@@ -26,7 +26,6 @@
     askedFinish: 'Then finish it in Terminal:',
     admitted: 'Admitted',
     admittedNote: 'In the team.',
-    noGithub: 'no GitHub login',
     notReached: 'The server could not be reached.',
     notMade: 'The invite could not be made.'
   };
@@ -194,7 +193,8 @@
     return h + '</div>';
   }
   function panel() {
-    var d = S.data, h = '<div class="iv-panel">';
+    var d = S.data, h = '<div class="iv-panel">' +
+      '<button type="button" class="iv-close" data-iv="toggle">' + esc(WORDS.close) + '</button>';
     if (!S.loaded) return h + '</div>';
     if (S.failed && !d) return h + '<div class="iv-foot">' + esc(WORDS.notReached) + '</div></div>';
     if (d && d.can_invite === false) return h + '<div class="iv-why">' + esc(d.why) + '</div></div>';
