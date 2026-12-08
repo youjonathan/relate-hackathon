@@ -892,6 +892,10 @@ class _Git:
         out = self._run("rev-parse", "--verify", "--quiet", f"{commit}^{{commit}}")
         return out.strip() if out and out.strip() else None
 
+    def is_ancestor(self, a: str, b: str) -> bool:
+        """True when commit `a` is in the history of `b` (both full ids); `a` is `b` itself too."""
+        return self._run("merge-base", "--is-ancestor", a, b) is not None
+
     def changed(self, a: str, b: str) -> list[str]:
         out = self._run("diff", "--name-only", "-z", a, b)
         return sorted(p for p in (out or "").split("\0") if p)
@@ -948,8 +952,8 @@ class _Tests:
         if self.git is None or not t["commit"]:
             return None
         then, head = self.git.full(t["commit"]), self.git.head()
-        if then is None or head is None or then == head:
-            return None
+        if then is None or head is None or then == head or not self.git.is_ancestor(then, head):
+            return None   # only a commit before HEAD in its history: a worktree or branch ahead gives no landed work
         recorded = self._recorded_files(under)
         files = [p for p in self.git.changed(then, head) if p in recorded]
         if not files:

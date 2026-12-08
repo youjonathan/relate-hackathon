@@ -88,7 +88,7 @@ def alive(pid: int) -> bool:
 # the program is a Python (a path to a file whose name begins with Python); the words follow it at once
 _PROGRAM = r"(?P<prog>/(?:[^/\n]+/)*[Pp]ython[0-9.]*)"
 _UP = re.compile(_PROGRAM + rf" -m {re.escape(PKG)} up (?P<copy>.+?) --shared (?P<shared>.+) "
-                 r"--helper (?P<helper>\S+)(?: --every (?P<every>\S+))?")
+                 r"--helper (?P<helper>\S+)(?: --every (?P<every>\S+))?(?: --project (?P<project>.+))?")
 _HELPER = re.compile(_PROGRAM + rf" -m {re.escape(HELPER_MARK)} helper-program --copy (?P<copy>.+?) "
                      r"--folder (?P<folder>.+?) --person (?P<person>[a-z0-9-]+) --session (?P<session>\S+) "
                      r"--mode (?P<mode>record|tell|stop)")
@@ -100,12 +100,13 @@ def _same_folder(given: str, wanted: Path) -> bool:
 
 
 def parse_up(text: str | None, copy: Path) -> dict | None:
-    """The parts of `PYTHON -m gatekeeper up DIR --shared SHARED --helper NAME [--every N]` if that
+    """The parts of `PYTHON -m gatekeeper up DIR --shared SHARED --helper NAME [--every N] [--project FOLDER]` if that
     is exactly the command line and DIR is the absolute path of `copy`; otherwise None."""
     m = _UP.fullmatch(text) if text else None
     if not m or not Path(m["prog"]).is_file() or not _same_folder(m["copy"], copy):
         return None
-    return {"copy": str(copy), "shared": m["shared"], "helper": m["helper"], "every": m["every"]}
+    return {"copy": str(copy), "shared": m["shared"], "helper": m["helper"], "every": m["every"],
+            "project": m["project"]}
 
 
 def is_helper_of(text: str | None, folder: Path) -> bool:
@@ -170,7 +171,8 @@ def miss_gatekeeper(copy_dir) -> str:
     path = saved_path(copy)
     tmp = path.with_name(path.name + ".tmp")
     saved = {"copy": parts["copy"], "shared": parts["shared"], "helper": parts["helper"],
-             "every": int(parts["every"]) if parts["every"] else None, "stopped_pid": pid}
+             "every": int(parts["every"]) if parts["every"] else None, "project": parts["project"],
+             "stopped_pid": pid}
     tmp.write_text(json.dumps(saved, indent=2) + "\n", encoding="utf-8")
     os.replace(tmp, path)
     _kill_checked(pid, lambda w: parse_up(w, copy) is not None)
@@ -209,12 +211,15 @@ def _saved_parts(saved, copy: Path) -> dict | None:
         return None
     if every is not None and (not isinstance(every, int) or isinstance(every, bool) or every < 1):
         return None
-    return {"shared": shared, "helper": helper, "every": every}
+    project = saved.get("project")
+    if project is not None and not (isinstance(project, str) and os.path.isabs(project) and Path(project).is_dir()):
+        return None
+    return {"shared": shared, "helper": helper, "every": every, "project": project}
 
 
 def back_gatekeeper(copy_dir) -> tuple[str, subprocess.Popen]:
     """Start `up` again, built from known parts (this Python, `-m gatekeeper up`, the copy folder,
-    `--shared`, `--helper` and `--every`) that `miss` saved and that are checked one by one. Waits
+    `--shared`, `--helper`, `--every` and `--project`) that `miss` saved and that are checked one by one. Waits
     until it answers. Returns the one line to print and the process."""
     copy = Path(copy_dir).resolve()
     path = saved_path(copy)
@@ -238,6 +243,8 @@ def back_gatekeeper(copy_dir) -> tuple[str, subprocess.Popen]:
     argv = [sys.executable, "-m", PKG, "up", str(copy), "--shared", parts["shared"], "--helper", parts["helper"]]
     if parts["every"] is not None:
         argv += ["--every", str(parts["every"])]
+    if parts["project"] is not None:
+        argv += ["--project", parts["project"]]
     log = copy.parent / f".darkline-{copy.name}-up.log"
     with open(log, "ab") as err:
         proc = subprocess.Popen(argv, env=ENV, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=err,
