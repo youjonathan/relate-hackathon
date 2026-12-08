@@ -110,11 +110,24 @@
   }
 
   // ---- the four states ----
-  var PILLS = {
-    'broken by a cut': '<span class="pill dm-st"><span class="dot stop"></span>Broken by a cut</span>',
-    'run it again': '<span class="pill attn dm-st"><span class="dot hollow attn"></span>Run it again</span>',
-    'never run': '<span class="pill soon dm-st"><span class="dot hollow"></span>Never run</span>',
-    'worked': '<span class="pill dm-st"><span class="dot go"></span>Worked</span>'
+  var STATE_LABELS = {   // the one place the four states' words are written; Product's layout reads them through App.demoStateLabel
+    'broken by a cut': 'Broken by a cut',
+    'run it again': 'Run it again',
+    'never run': 'Never run',
+    'worked': 'Worked'
+  };
+  var PILL_LOOK = {   // the pill's and the dot's classes for each state
+    'broken by a cut': ['pill dm-st', 'dot stop'],
+    'run it again': ['pill attn dm-st', 'dot hollow attn'],
+    'never run': ['pill soon dm-st', 'dot hollow'],
+    'worked': ['pill dm-st', 'dot go']
+  };
+  var PILLS = {};
+  Object.keys(STATE_LABELS).forEach(function (k) {
+    PILLS[k] = '<span class="' + PILL_LOOK[k][0] + '"><span class="' + PILL_LOOK[k][1] + '"></span>' + STATE_LABELS[k] + '</span>';
+  });
+  App.demoStateLabel = function (state) {   // the label for a state; a state not in the table comes back as it is
+    return Object.prototype.hasOwnProperty.call(STATE_LABELS, state) ? STATE_LABELS[state] : state;
   };
 
   function partsHtml(parts) {

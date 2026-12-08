@@ -79,3 +79,50 @@ body.td-open .pr-ov{flex:none;overflow:visible}
 body.td-open .pr-ov .ov-col{width:100%;max-width:760px}
 body.td-open .pr-col,body.td-open .pr-lists{flex:none}
 body.td-open .pr-side{width:auto;flex:none;border-left:0;border-top:1px solid var(--line);padding:28px 49px 24px;overflow:visible}
+/* the layout that leads with the scoring lines (only while the `product_lead` switch is on): one column that scrolls, left-aligned
+   where the built column starts (49 px in), up to about 1000 px wide; with the chat docked and open it takes the room left of the chat.
+   Every box in it has min-width:0 and the lists wrap, so nothing runs sideways at 1440 by 900 with the chat open (the column is about 780 px
+   wide, about 700 px inside its padding) or hidden (about 1190 px wide, so the 1000 px cap holds). */
+.ov.pl-ov{flex:1;min-width:0;align-items:flex-start;padding:32px 33px 0 49px;overflow-x:hidden;overflow-y:auto}
+.pl-ov .pl-col{display:block;width:100%;max-width:1000px;min-width:0;padding-bottom:40px}
+.pl-head{display:flex;justify-content:space-between;align-items:flex-start;gap:32px}
+.pl-id{flex:1;min-width:0}
+.pl-id .ov-st{max-width:560px}
+.pl-name{font-size:26px;line-height:32px;overflow-wrap:anywhere}
+.pl-ver{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:10px}
+.pl-clock{flex:none;width:270px;min-width:0;display:flex;flex-direction:column;gap:4px}
+.pl-count{display:flex;align-items:baseline;gap:.6em;white-space:nowrap}
+.pl-num{font-family:var(--font-clock);font-variation-settings:"ROND" 100,"wght" 900;font-weight:900;font-size:44px;line-height:36px;letter-spacing:.04em;-webkit-font-smoothing:auto}
+.pl-unit{font-size:14px;line-height:20px;color:var(--text2)}
+.pl-words{font-size:15px;line-height:21px;font-weight:600;white-space:normal}
+.pl-words::first-letter{text-transform:uppercase}
+.pl-past{font-weight:400;color:var(--text2)}
+.pl-dead{font-size:12px;line-height:16px;color:var(--text2);overflow-wrap:anywhere}
+.pl-sum{margin-top:4px;text-wrap:pretty}
+.pl-ev{overflow-wrap:anywhere}
+.pl-sh{display:flex;align-items:baseline;gap:8px;margin:24px 0 8px;font:var(--weight-heading) 15px/20px var(--font-heading);color:var(--text);font-variation-settings:"SOFT" 100,"WONK" 1;font-size-adjust:.496}
+.pl-sh .t3{font:600 12px/16px var(--font-text)}
+.pl-shr{margin-left:auto;font-family:var(--font-text);font-weight:400}
+.pl-line{display:grid;grid-template-columns:64px minmax(0,1fr);column-gap:14px;align-items:center;padding:4px 0;border-top:1px solid var(--line)}
+.pl-pts{display:flex;align-items:baseline;gap:4px;white-space:nowrap;font:var(--weight-heading) 26px/30px var(--font-heading);font-variation-settings:"SOFT" 100,"WONK" 1;font-size-adjust:.496}
+.pl-pts .pl-unit{font:400 14px/20px var(--font-text);font-variation-settings:normal;font-size-adjust:none}
+.pl-ln{font-weight:600;overflow-wrap:anywhere}
+.pl-lb{min-width:0}
+.pl-two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 32px}
+.pl-c{min-width:0}
+.pl-p{display:flex;flex-direction:column;padding:5px 0;border-top:1px solid var(--line);cursor:pointer;min-width:0}
+.pl-p:hover{background:var(--raised)}
+.pl-p.sel{background:var(--overlay)}
+.pl-pn{display:flex;align-items:baseline;font-weight:600;overflow-wrap:anywhere}
+.pl-who{overflow-wrap:anywhere}
+.pl-ds{display:grid;grid-template-columns:22px minmax(0,1fr);column-gap:10px;row-gap:2px;padding:6px 0;border-top:1px solid var(--line);font-size:13px;line-height:19px}
+.pl-dn{color:var(--text3)}
+.pl-dt{overflow-wrap:anywhere}
+.pl-dst{grid-column:2;display:flex;align-items:center;gap:6px}
+.pl-nod{padding:6px 0;border-top:1px solid var(--line)}
+.pl-req{margin-top:14px;text-wrap:pretty}
+.pl-below{min-width:0}
+.pl-lists{padding-bottom:0}
+.pl-now{margin-top:24px}
+.pl-now .hd,.pl-how .hd{height:28px}
+.pl-how{margin-top:4px}

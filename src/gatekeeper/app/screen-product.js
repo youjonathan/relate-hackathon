@@ -7,6 +7,7 @@
   // The two headings of the right-hand panel: one line each to change.
   var HEAD_NOW = 'Right now';
   var HEAD_HOW = 'How it got here';
+  var LINK_HOW = HEAD_HOW;   // the lead layout's link down to that section says the same words
 
   var U = App.util;
   var esc = U.esc, ico = U.ico, ICON = U.ICON, plural = U.plural, clockTime = U.clockTime, avatar = U.avatar;
@@ -19,11 +20,12 @@
   var SORT_EVERY_MS = 2000;   // the current version's sorting
   var EVENT_EVERY_MS = 5000;  // the event's hours left and scoring lines (GET /api/event)
   var QUESTIONS_EVERY_MS = 5000;   // the idea's open questions (GET /api/questions), only while the `questions` switch is on
+  var DEMO_EVERY_MS = 5000;        // the demo's steps (GET /api/demo), only while the `product_lead` switch is on
 
   var PILL_OF = { stop: 'Stopped', warned: 'Warned', go: 'Carried on' };
   var KIND_OF_ANSWER = { 'stop': 'stop', 'warning': 'warned', 'carry on': 'go' };
 
-  var SCROLLERS = ['.pr-ov', '.pr-side'];
+  var SCROLLERS = ['.pr-ov', '.pr-side', '.pl-ov'];
   var watched = null;   // { loaded, sortId, sort, older: {id: watch}, event: {json, failed} } of the shown screen
 
   function enc(id) { return encodeURIComponent(id); }
@@ -519,7 +521,10 @@
     return h + '</div>';
   }
 
-  function onClick(e) { if (watched && watched.ov) watched.ov.click(e); }
+  function onClick(e) {
+    if (watched && watched.demoWatch) onScrollLink(e);
+    if (watched && watched.ov) watched.ov.click(e);
+  }
   function onInput(e) { if (watched && watched.ov) watched.ov.input(e); }
   var listeners = null;
 
@@ -575,11 +580,28 @@
     });
   }
 
+  function keepDemo(ctx) {   // started and stopped by the `product_lead` switch, asked for the idea of the version shown
+    if (!watched) return;
+    if (!leadOn()) {
+      if (watched.demoWatch) { watched.demoWatch.stop(); watched.demoWatch = null; watched.demo = null; watched.demoIdea = null; }
+      return;
+    }
+    var idea = (ctx.ver && ctx.ver.idea_id) || '';
+    if (!ctx.ver || (watched.demoWatch && watched.demoIdea === idea)) return;
+    if (watched.demoWatch) watched.demoWatch.stop();
+    var w = watched;
+    w.demoIdea = idea; w.demo = null;
+    w.demoWatch = App.watch('/api/demo' + (idea ? '?idea=' + enc(idea) : ''), DEMO_EVERY_MS, function (json) {
+      if (watched === w && w.demoIdea === idea) w.demo = json;
+    });
+  }
+
   function keepWatches(ctx) {
     if (!watched) return;
     keepEvent(ctx);
     keepDecided();
     keepQuestions(ctx);
+    keepDemo(ctx);
     var ver = ctx.ver;
     if (!ver) return;
     if (watched.sortId !== ver.id) {
@@ -596,6 +618,157 @@
     });
   }
 
+  // What the parts lists and the lead layout both read: the current version's parts, who builds each, the notes.
+  function partsModel(ctx, ver) {
+    var graph = ctx.graph, parts = graph.parts || {}, after = replacesOther(ver);
+    var parentOf = {};
+    (graph.links || []).forEach(function (l) {
+      if (l.link === 'PART_OF' && parts[l.from] && parts[l.to]) parentOf[l.from] = l.to;
+    });
+    var notes = {}, reasons = {};
+    (ver.part_notes || []).forEach(function (n) { notes[n.part] = n.text; });
+    (ver.drop_reasons || []).forEach(function (n) { reasons[n.part] = n.reason; });
+    var o = {
+      parts: parts, parentOf: parentOf, serving: servingOf(ctx), names: partNames(graph, ver), notes: notes,
+      reasons: reasons, rows: rowMap(ctx), sort: watched && watched.sort, after: after, dropped: false
+    };
+    o.openUnder = openUnderOf(questionList());
+    return o;
+  }
+
+  // ---- the layout that leads with the scoring lines, only while the `product_lead` switch is on ----
+  function leadOn() { return App.switchOn('product_lead'); }
+
+  function leadStatement(ver, tag) {   // the idea's name, what it is, "<Person> made this at HH:MM" with the tag and the link down the page
+    var signer = ver.signer ? personName(ver.signer) : '';
+    var made = (signer ? signer + ' made this' : 'Confirmed') + (ver.at ? ' at ' + clockTime(ver.at) : '');
+    var to = '#/change/' + enc(ver.id);
+    var h = '<div class="ov-name pl-name">' + esc(ver.idea || '') + '</div>';
+    if (ver.product != null && ver.product !== '') h += '<div class="ov-st">' + esc(ver.product) + '</div>';
+    h += '<div class="pl-ver s12 t3"><span>' + esc(made) + '</span>' +
+      (tag ? '<span class="tag pr-tag" data-go="' + esc(to) + '">' + esc(tag) + '</span>' : '') +
+      '<span class="lk" data-pl-scroll="pl-how">' + esc(LINK_HOW) + '</span></div>';
+    return h;
+  }
+
+  function hasBuilder(model, id) { return helperLines(model.serving, id).length > 0 || anyoneUnder(model, id); }
+
+  // How many scoring lines have a part answering them that no one is building (the rule "No one is building this yet" uses).
+  function waitingLines(lines, model) {
+    return lines.filter(function (l) {
+      return (l.answered_by || []).some(function (a) { return !hasBuilder(model, a.id); });
+    }).length;
+  }
+
+  function countLine(lines, model) {   // "4 of 5 scoring lines wait on a part no one is building."; '' when none wait
+    if (!model || !lines.length) return '';
+    var n = waitingLines(lines, model);
+    if (!n) return '';
+    return n + ' of ' + plural(lines.length, 'scoring line', 'scoring lines') + (n === 1 ? ' waits' : ' wait') +
+      ' on a part no one is building.';
+  }
+
+  // The hours-left block: the number and its unit from the server's span, the deadline's own words, the count, the way to the event.
+  function clockBlock(lines, model) {
+    var st = watched && watched.event;
+    if (!st || (!st.json && !st.failed)) return '';   // nothing before the first answer
+    if (st.failed) return '<div class="pl-ev s12 t3">The event could not be read just now.</div>';
+    var j = st.json;
+    if (!j.event) return '<div class="pl-ev s12 t3">No event yet. <span class="lk" data-go="#/event">Set the event</span></div>';
+    var c = j.clock || {}, span = typeof c.span === 'string' ? c.span : '', count, m;
+    if (span && c.passed) count = '<span class="pl-words pl-past">passed ' + esc(span) + ' ago.</span>';
+    else if (span && (m = /^(\d+(?:\.\d+)?) (.+)$/.exec(span))) {
+      count = '<span class="pl-num">' + esc(m[1]) + '</span><span class="pl-unit">' + esc(m[2]) + ' left.</span>';
+    } else if (span) count = '<span class="pl-words">' + esc(span) + ' left.</span>';
+    else {
+      var said = c.line ? String(c.line).replace(/ \(\d{4}-\d\d-\d\dT[^)]*\)/, '') : timeLeft(c);
+      count = said ? '<span class="pl-words pl-none">' + esc(said) + '</span>' : '';
+    }
+    var h = count ? '<div class="pl-count">' + count + '</div>' : '';
+    if (c.words) h += '<div class="pl-dead">Deadline ' + esc(c.words) + '</div>';
+    var n = countLine(lines, model);
+    return h + '<div class="pl-sum s12 t2">' + (n ? esc(n) + ' ' : '') + '<span class="lk" data-go="#/event">See the event</span></div>';
+  }
+
+  function scoringHtml(lines) {   // one row per line in the event's order: its points, its name, which parts answer it
+    if (!lines.length) return '';
+    var total = 0;
+    lines.forEach(function (l) { total += Number(l.points) || 0; });
+    var h = '<div class="pl-sh">Scoring lines<span class="t3">out of ' + esc(plural(total, 'point', 'points')) + '</span></div>';
+    lines.forEach(function (l) {
+      var names = (l.answered_by || []).map(function (a) { return a.title || a.id; });
+      var ans = names.length ? joinNames(names) + (names.length === 1 ? ' answers it.' : ' answer it.') : 'Nothing answers it.';
+      h += '<div class="pl-line"><div class="pl-pts">' + esc(l.points) + '<span class="pl-unit">pts</span></div><div class="pl-lb"><div class="pl-ln">' + esc(l.name) +
+        '</div><div class="s12 t2">' + esc(ans) + '</div></div></div>';
+    });
+    return h;
+  }
+
+  function builtBy(o, id) {   // "<helper> on <laptop>", several joined with ", "; "No one is building this yet" by the built rule; '' otherwise
+    var lines = helperLines(o.serving, id);
+    if (lines.length) {
+      return lines.map(function (l) { return l.helper.name + (l.helper.laptop ? ' on ' + l.helper.laptop : ''); }).join(', ');
+    }
+    return anyoneUnder(o, id) ? '' : 'No one is building this yet';
+  }
+
+  function inNowHtml(ctx, o) {
+    if (!o) return '<div class="pl-sh">In it now</div>';
+    var ids = Object.keys(o.parts).filter(function (id) { return o.parts[id] !== 'dropped'; });
+    var h = '<div class="pl-sh">In it now<span class="t3">' + ids.length + '</span></div>';
+    orderParts(ids, o.parts, o.parentOf, o.serving, o.names).forEach(function (p) {
+      var sel = ctx.params[0] === p.id, who = builtBy(o, p.id);
+      h += '<div class="pl-p' + (sel ? ' sel' : '') + '" data-go="' + esc(sel ? '#/product' : '#/product/' + enc(p.id)) + '"' +
+        (p.depth ? ' style="padding-left:' + (16 * p.depth) + 'px"' : '') + '><div class="pl-pn">' + esc(o.names[p.id] || p.id) +
+        openMark(o.openUnder, p.id) + '</div>' + (who ? '<div class="pl-who s12 t2">' + esc(who) + '</div>' : '') + '</div>';
+    });
+    return h;
+  }
+
+  function demoSteps() {
+    var j = watched && watched.demoWatch && watched.demo;
+    var steps = j && j.demo && Array.isArray(j.demo.steps) ? j.demo.steps.slice() : null;
+    return steps && steps.sort(function (a, b) { return (a.number || 0) - (b.number || 0); });
+  }
+
+  function demoHtml(items) {
+    var steps = demoSteps(), none = !!(watched && watched.demoWatch && watched.demo) && !(steps && steps.length);   // read, and nothing in it
+    var h = '<div class="pl-sh">Demo' + (steps && steps.length ? '<span class="t3">' + esc(plural(steps.length, 'step', 'steps')) + '</span>' : '') +
+      '<span class="lk s12 pl-shr" data-go="#/demo">Open the demo</span></div>';
+    if (none) h += '<div class="pl-nod s12 t2">No demo steps yet</div>';
+    (steps || []).forEach(function (st) {
+      h += '<div class="pl-ds"><span class="pl-dn">' + esc(st.number) + '</span><span class="pl-dt">' + esc(st.text) + '</span>' +
+        '<span class="pl-dst s12 t2"><span class="dot' + (st.state === 'worked' ? ' go' : '') + '"></span>' + esc(App.demoStateLabel ? App.demoStateLabel(st.state) : st.state) + '</span></div>';
+    });
+    if (items && items.length) {
+      var shown = items.filter(function (i) { return (i.shown_by || []).length; }).length;
+      h += '<div class="pl-req s12 t2">Required submission items: ' + shown + ' of ' + items.length + ' shown. ' +
+        '<span class="lk" data-go="#/event">See the event</span></div>';
+    }
+    return h;
+  }
+
+  // One column that scrolls: the head with the hours left, the scoring lines, In it now beside Demo, then what moved off the top.
+  function leadHtml(ctx, ver, tag) {
+    var model = ctx.graph ? partsModel(ctx, ver) : null;
+    var st = watched && watched.event, ej = st && st.json && st.json.event ? st.json : null;
+    var lines = ej ? (ej.lines || []) : [];
+    var h = '<div class="ov pl-ov"><div class="ov-col pl-col"><div class="pl-head"><div class="pl-id">' +
+      leadStatement(ver, tag != null ? 'v' + tag : '') + '</div><div class="pl-clock">' + clockBlock(lines, model) + '</div></div>';
+    h += scoringHtml(lines);
+    h += '<div class="pl-two"><div class="pl-c">' + inNowHtml(ctx, model) + '</div><div class="pl-c">' + demoHtml(ej ? ej.items : null) + '</div></div>';
+    h += '<div class="pl-below"><div class="pr-lists pl-lists">' + (model ? questionsHtml() : '') + decidedHtml() +
+      (model ? listHtml(ctx, ver, Object.assign({}, model, { dropped: true })) : '') + '</div>';
+    if (model) h += '<div class="pl-now">' + rightNow(ctx, ver, model.names) + '</div>';
+    return h + '<div class="pl-how" id="pl-how">' + howItGotHere(ctx, ver) + '</div></div></div></div>';
+  }
+
+  function onScrollLink(e) {   // the link to the history scrolls down the page; the hash is the router's, so it is not used
+    var t = e.target && e.target.closest ? e.target.closest('[data-pl-scroll]') : null;
+    var n = t && document.getElementById(t.getAttribute('data-pl-scroll'));
+    if (n && n.scrollIntoView) n.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
   function html(ctx) {
     var ver = ctx.ver;
     if (!ver) {
@@ -603,22 +776,11 @@
       return loaded ? '<div class="pr-noev">' + eventHtml() + decidedHtml() + emptyHtml() + '</div>' : '';
     }
     var tag = U.versionNumber(ctx.versions, ver.id);
+    if (leadOn()) return leadHtml(ctx, ver, tag);
     var left = '<div class="ov-top"><div class="ov-tl pr-tl">' + statementHtml(ctx, ver, tag != null ? 'v' + tag : '') + '</div></div>' + decidedHtml();
     var right = '';
     if (ctx.graph) {
-      var graph = ctx.graph, parts = graph.parts || {}, after = replacesOther(ver);
-      var parentOf = {};
-      (graph.links || []).forEach(function (l) {
-        if (l.link === 'PART_OF' && parts[l.from] && parts[l.to]) parentOf[l.from] = l.to;
-      });
-      var notes = {}, reasons = {};
-      (ver.part_notes || []).forEach(function (n) { notes[n.part] = n.text; });
-      (ver.drop_reasons || []).forEach(function (n) { reasons[n.part] = n.reason; });
-      var o = {
-        parts: parts, parentOf: parentOf, serving: servingOf(ctx), names: partNames(graph, ver), notes: notes,
-        reasons: reasons, rows: rowMap(ctx), sort: watched && watched.sort, after: after, dropped: false
-      };
-      o.openUnder = openUnderOf(questionList());
+      var o = partsModel(ctx, ver);
       left += '<div class="pr-lists" data-go="#/product">' + listHtml(ctx, ver, o) + questionsHtml() +
         listHtml(ctx, ver, Object.assign({}, o, { dropped: true })) + '</div>';
       right = rightNow(ctx, ver, o.names);
@@ -653,6 +815,7 @@
       if (watched) {
         if (watched.decidedWatch) { watched.decidedWatch.stop(); writeLooked(new Date().toISOString()); }
         if (watched.qWatch) watched.qWatch.stop();
+        if (watched.demoWatch) watched.demoWatch.stop();
         if (watched.sortWatch) watched.sortWatch.stop();
         if (watched.loadWatch) watched.loadWatch.stop();
         if (watched.eventTimer) clearTimeout(watched.eventTimer);

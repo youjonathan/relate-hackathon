@@ -5,10 +5,10 @@ a question route answers the same both times. The question routes, the drafting 
 through tests/js/app_harness.cjs, answer or draw nothing of questions while the switch is off.
 
 Hook texts are tested in tests/test_question_hooks.py. Every passkey here is a software passkey: the tests show the
-checks work, not that a real passkey protects anyone. Ports 8860 to 8899 (as tests/test_question_reads.py); every server is stopped by its process id."""
+checks work, not that a real passkey protects anyone. Ports 8860 to 8899
+(`test_question_reads.port_from_8860`); every server is stopped by its process id."""
 
 import json
-import socket
 import subprocess
 import sys
 from pathlib import Path
@@ -23,7 +23,7 @@ from gatekeeper.copy import Copy, install_slip
 from test_app_writes import Page
 from test_changes import C, L, World
 from test_pageserver import ROOT, run_app
-from test_question_reads import NEW_LINES, NOTE2, T, note, other_idea, picked
+from test_question_reads import NEW_LINES, NOTE2, T, note, other_idea, picked, port_from_8860
 from test_question_statements import IDEA, O1, O3, Q1, Q2, TEXTS, V3
 from test_research_notes import helper_slip_text
 from test_screen_question import QID, SCREEN as QUESTION_SCREEN
@@ -38,17 +38,6 @@ EMPTY = {"switched_on": False, "questions": [], "open": 0, "settled": 0}
 # the demo and the event name one)
 PLAIN_ROUTES = ["/api/copies", "/api/changes", "/api/helpers", "/api/graph", f"/api/demo?idea={IDEA}", f"/api/event?idea={IDEA}",
                 "/api/research", "/api/decided"]
-
-
-def port_from_8860() -> int:
-    for port in range(8860, 8900):
-        with socket.socket() as sock:
-            try:
-                sock.bind(("127.0.0.1", port))
-            except OSError:
-                continue
-            return port
-    raise RuntimeError("no free port from 8860 to 8899")
 
 
 def settled(answer):

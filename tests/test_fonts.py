@@ -60,11 +60,19 @@ def test_the_look_css_top_block_names_every_face_by_variable():
     for var in ("--font-heading", "--font-text", "--weight-heading", "--font-clock", "--font-kind"):
         assert var + ":" in root, var
     assert '--font-heading:"Fraunces"' in root and '--font-text:"Atkinson Hyperlegible Next"' in root
-    # the clock and kind faces are shipped and set, and no rule reads them yet
+    # the clock and kind faces are shipped and set; Product's hours-left number (with product_lead on) reads the
+    # clock face, in screen-product.css and in a .pl- rule only, and no rule reads the kind face yet
     for f in sorted(APP.glob("*.css")) + sorted(APP.glob("*.js")):
         text = f.read_text(encoding="utf-8")
-        if f.name != "look.css":
-            assert "--font-clock" not in text and "--font-kind" not in text, f
+        if f.name == "look.css":
+            continue
+        assert "--font-kind" not in text, f
+        if f.name == "screen-product.css":
+            rules = [r for r in re.findall(r"[^{}]+\{[^}]*\}", text) if "--font-clock" in r]
+            assert rules and all(r.strip().startswith(".pl-") for r in rules), rules
+            assert any(r.strip().startswith(".pl-num{") for r in rules), rules
+        else:
+            assert "--font-clock" not in text, f
     assert len(re.findall(r"var\(--font-clock\)|var\(--font-kind\)", css)) == 0
 
 
