@@ -543,6 +543,11 @@ def take_item(inp: Inputs) -> Item | None:
                 subject=subject, after=more)
 
 
+def with_stop(text: str) -> str:
+    """The words with a full stop after them, unless they already end in one, or in "?" or "!"."""
+    return text if text and text[-1] in ".?!" else text + "."
+
+
 def queue_item(inp: Inputs) -> Item | None:
     found = inp.found
     if not found or not found["item"]:
@@ -561,7 +566,7 @@ def queue_item(inp: Inputs) -> Item | None:
     note = " ".join(x for x in ((why if not why or why[-1] in ".?!" else why + "."), tail) if x)
     return Item(id="next:" + item["key"], text=CALL + str(item.get("title") or ""), buttons=buttons, note=note,
                 happened=plain_times(found.get("happened") or ""), for_people=found.get("for") or [],
-                subject=str(item.get("title") or "") + ".", after=more)
+                subject=with_stop(str(item.get("title") or "")), after=more)
 
 
 ITEM_BUILDERS = (take_item, queue_item)
