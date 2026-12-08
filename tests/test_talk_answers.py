@@ -157,7 +157,7 @@ def test_a_second_answer_is_refused_while_the_first_is_recorded_here_but_the_rea
     assert e.value.status == 409
 
 
-def test_with_the_switch_off_the_route_and_the_feed_say_nothing_new(world, ups, monkeypatch):
+def test_with_the_switch_off_the_route_and_the_feed_say_nothing_new(world, ups, monkeypatch, off):
     monkeypatch.delenv("RELATE_SWITCHES_ON", raising=False)
     started(world, ups)
     page = Live(world.laptop)
