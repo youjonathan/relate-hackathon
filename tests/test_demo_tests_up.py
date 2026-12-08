@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 import test_changes
-from gatekeeper import cli, demostate, keys, start
+from gatekeeper import cli, demostate, demotests, keys, start
 from gatekeeper.always_on import AlwaysOn
 from gatekeeper.changes import build_statement
 from gatekeeper.gatekeeper import Gatekeeper
@@ -353,6 +353,46 @@ def test_nothing_changed_means_no_look_and_a_longer_log_or_a_new_head_means_one(
     assert len(looks) == 3  # HEAD moved
     on._tests_round()
     assert len(looks) == 3
+
+
+def test_with_no_tests_file_or_no_test_in_it_no_round_looks_and_writing_or_changing_it_looks_once(inproc):
+    on, gk, repo, looks, gate = inproc
+    tests = repo / "demo-tests" / "tests.toml"
+    kept = tests.read_text(encoding="utf-8")
+    tests.unlink()
+    for _ in range(6):
+        on._tests_round()
+    assert looks == []  # no tests file: no look, round after round
+    tests.write_text("", encoding="utf-8")
+    for _ in range(3):
+        on._tests_round()
+    assert looks == []  # a tests file with no test: no look either
+    tests.write_text(kept, encoding="utf-8")
+    on._tests_round()
+    assert len(looks) == 1  # writing the file is a reason to look
+    for _ in range(4):
+        on._tests_round()
+    assert len(looks) == 1  # nothing changed, though nothing was due
+    tests.write_text(kept + "\n# changed\n", encoding="utf-8")
+    on._tests_round()
+    assert len(looks) == 2  # changing it is one more
+    for _ in range(4):
+        on._tests_round()
+    assert len(looks) == 2
+
+
+def test_a_busy_checkout_skips_the_round_and_the_next_round_looks(inproc, monkeypatch):
+    on, gk, repo, looks, gate = inproc
+    busy = [True]
+    monkeypatch.setattr(demotests, "checkout_busy", lambda checkout: busy[0])
+    for _ in range(3):
+        on._tests_round()
+    assert looks == []  # skipped, and no signature kept
+    busy[0] = False
+    on._tests_round()
+    assert len(looks) == 1  # the next round looks
+    on._tests_round()
+    assert len(looks) == 1
 
 
 def test_a_read_that_fails_is_said_in_state_and_looked_at_again_next_round(inproc):

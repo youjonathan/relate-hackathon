@@ -93,7 +93,7 @@ class AlwaysOn:
         self._tests_ran: dict[str, str] = {}  # step id -> what was last run for it (the newest result's id and the reasons)
         self._tests_info = {"running": None, "last": None, "error": None}
         self._checkout: Path | None = None
-        self._looked = None  # (change log size, the checkout's HEAD) at the last good look at the demo steps
+        self._looked = None  # (change log size, the checkout's HEAD, the tests file's state) at the last good look at the demo steps
         self._ro = None  # the demo-tests thread's own read-only connection to the store (made on first look)
         self._file_error = False  # the error in `_tests_info` is the tests file's
         self._closed = False  # the final state file (`up` false) has been written: no later write may undo it
@@ -343,8 +343,8 @@ class AlwaysOn:
                 ro.close()
 
     def _signature(self) -> tuple:
-        """What could have changed the answer: the change log's size (it only grows) and the checkout's HEAD
-        (read without taking git's lock)."""
+        """What could have changed the answer: the change log's size (it only grows), the checkout's HEAD (read
+        without taking git's lock) and the state of its tests file (exists, size, modification time)."""
         try:
             size = self.copy.changes_path.stat().st_size
         except OSError:
@@ -354,7 +354,12 @@ class AlwaysOn:
                                   text=True, timeout=10, env={**os.environ, "GIT_OPTIONAL_LOCKS": "0"}).stdout.strip()
         except (OSError, subprocess.SubprocessError):
             head = None
-        return size, head or None
+        try:
+            st = demotests.tests_path(self._checkout).stat()
+            file = (st.st_size, st.st_mtime_ns)
+        except OSError:
+            file = None
+        return size, head or None, file
 
     def _look(self) -> list[dict]:
         """The runner's view of every idea that has a current demo (step ids are unique across ideas), read on
@@ -384,20 +389,27 @@ class AlwaysOn:
             signature = self._signature()  # taken before the look, so a change during it is looked at next round
             if signature == self._looked:
                 return  # nothing changed since the last good look
+            try:  # the tests file first: it is cheap, and with no test in it there is nothing to look at
+                tests = demotests.load_tests(self._checkout)
+            except demotests.DemoTestsError as e:
+                self._file_error = True
+                return self._tests_error(str(e))
+            if self._file_error:  # the tests file reads now; a result that was not recorded stays said
+                self._file_error = False
+                self._tests_error(None)
+            if not tests:
+                self._looked = signature
+                return
+            if demotests.checkout_busy(self._checkout):
+                return  # another run holds the checkout: its result is not recorded yet, so look again next round
             try:
                 view = self._look()
             except Exception as e:  # said in one line, never silently; the next round looks again
                 self._file_error = True
                 return self._tests_error(f"could not read the demo steps: {_shown(f'{type(e).__name__}: {e}', 200)}")
-            try:
-                tests = demotests.load_tests(self._checkout)
-            except demotests.DemoTestsError as e:
-                self._file_error = True
-                return self._tests_error(str(e))
+            if demotests.checkout_busy(self._checkout):
+                return  # one began during the look: the view may miss its result
             self._looked = signature
-            if self._file_error:  # the tests file reads now; a result that was not recorded stays said
-                self._file_error = False
-                self._tests_error(None)
             for row in view:
                 if self.stop_event.is_set():
                     return
