@@ -21,7 +21,6 @@ ITEM_TEXT = ("{name} has asked to join. Their key id is {key}. Check it with {na
              "it should be the same on both sides.")                                  # stand-in
 ITEM_NOTE = "If it matches, finish in Terminal, where you say yes and type your passphrase: {admit}"   # stand-in
 ITEM_SUBJECT = "{name} is waiting to be admitted."                                    # stand-in
-HELD = "Set aside. It comes back if anything about {name}'s request changes."          # stand-in
 GONE = "That invite has changed; look at the chat again."                             # stand-in
 ADMIT = "~/Relate/join invite --name {name}"   # the command, if `invites.state` gives none
 
@@ -62,7 +61,11 @@ def answer(copy_dir, person, asked) -> dict | None:
         made = invites.make(home, name, github=login)
     except invites.InviteError as e:
         return {"answer": str(e)}
-    return {"answer": "\n".join((MADE.format(name=name), made["line"], MADE_NEXT.format(name=name)))}
+    try:   # the person's name as the back end keeps it (`make` lower-cases and may add "-laptop"), never the typed text
+        who = next((i["person"] for i in invites.state(home) if i["name"] == made["name"] and i.get("person")), made["name"])
+    except invites.InviteError:
+        who = made["name"]
+    return {"answer": "\n".join((MADE.format(name=who), made["line"], MADE_NEXT.format(name=who)))}
 
 
 def _sig(one: dict) -> str:
@@ -73,22 +76,22 @@ def item(inp):
     """Called by `talkchat.invite_item` as the last of the item builders before the queue's. Answers the key-id check of
     an invite that is "asked" and not set aside, or None. It confirms nothing: the yes and the passphrase stay in
     Terminal."""
-    held = {s.get("id") for s in inp.state.get("said", [])}
-    waiting = [i for i in inp.invites if i.get("status") == "asked" and "said:invite-held:" + _sig(i) not in held]
+    waiting = [i for i in inp.invites
+               if i.get("status") == "asked" and inp.state["held"].get("invite:" + str(i.get("name"))) != _sig(i)]
     if not waiting:
         return None
     one = waiting[0]
     name = one["name"]
+    who = one.get("person") or name
     admit = one.get("admit") or ADMIT.format(name=name)
-    return Item(id="invite:" + name, text=ITEM_TEXT.format(name=name, key=group4(str(one.get("key_id") or "").replace(" ", ""))),
+    return Item(id="invite:" + name, text=ITEM_TEXT.format(name=who, key=group4(str(one.get("key_id") or "").replace(" ", ""))),
                 buttons=[button("notyet", NOT_YET)], note=ITEM_NOTE.format(admit=admit),
-                for_people=[inp.person] if inp.person else [], subject=ITEM_SUBJECT.format(name=name), after=len(waiting) - 1)
+                for_people=[inp.person] if inp.person else [], subject=ITEM_SUBJECT.format(name=who), after=len(waiting) - 1)
 
 
-def reply(writes, mid, button_id, body):
-    """Called by `TalkChatWrites._do` for a message id that starts `invite:`. The one button is "Not yet": it sets the
-    item aside until that invite's state changes. The hold is kept as the agent's own line, whose id carries the invite's
-    sig (`_do` gives this hook no state to write into)."""
+def reply(writes, mid, button_id, body, state):
+    """Called by `TalkChatWrites._do` for a message id that starts `invite:`. The one button is "Not yet": it hides the
+    item for this person until that invite's request changes (its sig, as `_take` holds a part), and says nothing."""
     from .appwrites import WriteError
     if not mid.endswith(":q") or button_id != "notyet":
         raise WriteError(404, "that message has no such button")
@@ -96,8 +99,9 @@ def reply(writes, mid, button_id, body):
     try:
         home = invites.owner_home(writes.root)
         one = next((i for i in invites.state(home) if i.get("name") == name and i.get("status") == "asked"), None) if home else None
-    except NotImplementedError:
+    except invites.InviteError:
         one = None
     if one is None:
         raise WriteError(409, GONE)
-    return {"text": HELD.format(name=name), "note": "", "buttons": [], "draft": "invite-held:" + _sig(one)}
+    state["held"] = {**state["held"], "invite:" + name: _sig(one)}
+    return None

@@ -1,0 +1,205 @@
+"""Talk's side of "Invite a teammate" (`invitetalk.py`, docs/talk.md "Inviting a teammate"): the request forms, the
+program's answer with no model call, and the one-at-a-time item that shows the key id. All against the real `invites`
+module on a real owner home (built as `tests/test_invites.py` builds one). Page servers run in this process."""
+
+import json
+
+import pytest
+
+from gatekeeper import invites, invitetalk, join, keys, talkchat
+from test_invite_seam import invite_off  # noqa: F401  (the switch left off)
+from test_invites import Owned, owned, world  # noqa: F401
+from test_join import home_is_a_temporary_folder  # noqa: F401
+from test_talk_chat import feed, reply
+from test_talk_routes import Live, example, standin  # noqa: F401
+
+
+def plant(home, name):
+    """The join request a teammate's laptop would write for the invite `name` (as `tests/test_join.py`'s
+    `plant_request`): returns its key id. A second call changes the request, so the key id is another one."""
+    entry = json.loads((home / "join.json").read_text())["invites"][name]
+    _private, public = keys.generate_keypair()
+    data = {"copy": name, "helper": name + "-helper", "key": keys.public_key_b64(public), "key_id": keys.key_id(public),
+            "kinds_sha256": entry["kinds_sha256"], "invite": entry["invite"], "made_at": "2026-12-03T00:00:00Z"}
+    (home / "shared" / "joins").mkdir(parents=True, exist_ok=True)
+    join.atomic_write(home / "shared" / "joins" / f"{name}.json", json.dumps(data).encode())
+    return data["key_id"]
+
+
+# ---- the request forms -----------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("asked, want", [
+    ("invite Priya", ("priya", None)),
+    ("Invite Priya.", ("priya", None)),
+    ("  invite priya-dev  ", ("priya-dev", None)),
+    ("invite Priya @priya-dev", ("priya", "priya-dev")),
+    ("invite Priya, @priya-dev", ("priya", "priya-dev")),
+    ("please invite Priya @priya-dev", ("priya", "priya-dev")),
+    ("can you invite Priya @priya-dev?", ("priya", "priya-dev")),
+    ("could you invite Priya github login priya-dev", ("priya", "priya-dev")),
+    ("invite Priya GitHub: priya-dev", ("priya", "priya-dev")),
+    ("invite Priya github priya-dev!", ("priya", "priya-dev")),
+])
+def test_the_request_forms_that_the_program_answers(asked, want):
+    assert invitetalk.parse(asked) == want
+
+
+@pytest.mark.parametrize("asked", [
+    "who did we invite", "invite them to the call", "invite Priya please", "invite", "invite Priya and Sam",
+    "invite Priya @priya-dev and then say hi", "did you invite Priya", "invite Priya @-bad-", "", None, 5,
+])
+def test_what_goes_to_the_model(asked):
+    assert invitetalk.parse(asked) is None
+
+
+# ---- the program's answer --------------------------------------------------------------------------------
+
+def test_with_a_login_an_invite_is_made_and_the_answer_holds_the_line(world):  # noqa: F811
+    got = invitetalk.answer(world.oh.copy, "maya", "invite Priya @priya-dev")
+    made = invites.state(world.oh.root)
+    assert [i["name"] for i in made] == ["priya-laptop"] and made[0]["person"] == "priya"
+    assert got == {"answer": "\n".join((invitetalk.MADE.format(name="priya"), made[0]["line"],
+                                        invitetalk.MADE_NEXT.format(name="priya")))}
+    assert made[0]["line"].endswith("--github priya-dev --person priya")
+
+
+def test_without_a_login_it_asks_for_one_and_makes_nothing(world):  # noqa: F811
+    got = invitetalk.answer(world.oh.copy, "maya", "invite Priya")
+    assert got == {"answer": invitetalk.NEEDS_LOGIN.format(name="priya")}
+    assert invites.state(world.oh.root) == []
+
+
+def test_a_refused_invite_is_its_one_plain_line(world):  # noqa: F811
+    invitetalk.answer(world.oh.copy, "maya", "invite Priya @priya-dev")
+    again = invitetalk.answer(world.oh.copy, "maya", "invite Priya @priya-dev")
+    assert "already used" in again["answer"] and "\n" not in again["answer"]
+
+
+def test_on_a_laptop_that_is_not_the_owners(example):  # noqa: F811
+    assert invitetalk.answer(example, "maya", "invite Priya @priya-dev") == {"answer": invitetalk.NOT_OWNER}
+
+
+def test_a_turn_that_is_not_an_invite_request_is_left_alone(world):  # noqa: F811
+    assert invitetalk.answer(world.oh.copy, "maya", "who did we invite") is None
+
+
+def test_the_request_through_the_page_makes_the_invite_and_calls_no_model(owned, standin, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "talk,invite")
+    page = Live(owned.oh.copy)
+    try:
+        turn = page.ask("invite Quinn @quinn-dev")
+        assert turn["status"] == "ready" and standin.calls == 0
+        made = invites.state(owned.oh.root)
+        assert [i["name"] for i in made] == ["quinn-laptop"]
+        assert made[0]["line"] in json.dumps(turn) and standin.calls == 0
+        page.ask("who did we invite")   # any other turn still reaches the model
+        assert standin.calls >= 1
+    finally:
+        page.stop()
+
+
+def test_without_a_key_the_request_is_still_answered(owned, standin, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "talk,invite")
+    monkeypatch.delenv("ANTHROPIC_API_KEY")
+    page = Live(owned.oh.copy)
+    try:
+        assert page.ask("invite Quinn @quinn-dev")["status"] == "ready" and standin.calls == 0
+    finally:
+        page.stop()
+
+
+def test_with_the_switch_off_an_invite_request_is_just_a_turn_for_the_model(owned, standin, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "talk")
+    page = Live(owned.oh.copy)
+    try:
+        page.ask("invite Quinn @quinn-dev")
+        assert invites.state(owned.oh.root) == [] and standin.calls >= 1
+    finally:
+        page.stop()
+
+
+# ---- the item --------------------------------------------------------------------------------------------
+
+def the_item(page):
+    f = feed(page)
+    return next((m for conv in ("team", "you") for m in f[conv]["messages"] if m["id"].startswith("invite:")), None)
+
+
+def set_the_others_aside(page):
+    """The saved example has queue items of its own, which come before an invite's; tap them away as the person would, so
+    that the invite's is the one thing that waits."""
+    for _ in range(12):
+        f = feed(page)
+        waiting = [m for conv in ("team", "you") for m in f[conv]["messages"]
+                   if m["from"] == "agent" and any(b["id"] in ("notyet", "later") for b in m["buttons"])
+                   and not m["id"].startswith("news:")]
+        if not waiting or waiting[-1]["id"].startswith("invite:"):
+            return
+        last = waiting[-1]
+        status, body = reply(page, last["id"], "later" if last["id"].endswith(":step") else "notyet")
+        assert status == 200, body
+    raise AssertionError("the example's own items did not clear")
+
+
+def test_the_item_waits_for_the_request_shows_the_key_in_fours_and_goes_when_admitted(owned, standin, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "talk,invite")
+    page = Live(owned.oh.copy)
+    try:
+        made = invites.make(owned.oh.root, "kim")
+        set_the_others_aside(page)
+        assert the_item(page) is None   # waiting: no request yet
+        key_id = plant(owned.oh.root, "kim")
+        got = the_item(page)
+        assert got and got["id"] == "invite:kim:q"
+        assert join.group4(key_id) in got["text"] and key_id not in got["text"]
+        assert invites.state(owned.oh.root)[0]["admit"] in got["note"] and "Terminal" in got["note"]
+        assert [b["id"] for b in got["buttons"]] == ["notyet"]
+        data = json.loads((owned.oh.root / "join.json").read_text())
+        data["invites"]["kim"]["admitted"] = True
+        (owned.oh.root / "join.json").write_text(json.dumps(data))
+        assert the_item(page) is None and made["name"] == "kim"
+    finally:
+        page.stop()
+
+
+def test_not_yet_holds_the_item_until_the_request_changes(owned, standin, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "talk,invite")
+    page = Live(owned.oh.copy)
+    try:
+        invites.make(owned.oh.root, "kim")
+        set_the_others_aside(page)
+        plant(owned.oh.root, "kim")
+        assert the_item(page)
+        status, body = reply(page, "invite:kim:q", "notyet")
+        assert status == 200, body
+        assert the_item(page) is None
+        assert the_item(page) is None   # and it stays held
+        plant(owned.oh.root, "kim")     # a new request: another key id
+        assert the_item(page)
+    finally:
+        page.stop()
+
+
+def test_a_tap_on_an_invite_that_is_gone_or_has_no_such_button_is_refused(owned, standin, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "talk,invite")
+    page = Live(owned.oh.copy)
+    try:
+        invites.make(owned.oh.root, "kim")
+        set_the_others_aside(page)
+        assert reply(page, "invite:kim:q", "notyet")[0] == 409   # no request has arrived
+        plant(owned.oh.root, "kim")
+        assert reply(page, "invite:kim:q", "yes")[0] == 404
+    finally:
+        page.stop()
+
+
+def test_with_the_switch_off_there_is_no_item(owned, standin, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "talk")
+    page = Live(owned.oh.copy)
+    try:
+        invites.make(owned.oh.root, "kim")
+        plant(owned.oh.root, "kim")
+        set_the_others_aside(page)
+        assert the_item(page) is None
+    finally:
+        page.stop()

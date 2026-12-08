@@ -263,7 +263,7 @@ class TalkChatWrites:
         if mid.startswith("next:") and mid.endswith(":q"):
             return self._next(mid[5:-2], bid, nstate)
         if mid.startswith("invite:"):
-            return invitetalk.reply(self, mid, bid, text)
+            return invitetalk.reply(self, mid, bid, text, state)
         if mid.startswith("news:") and bid == "later":
             state["later"] = [*state["later"], mid[5:]][-talkchat.LOCAL_KEPT:]
             return None
