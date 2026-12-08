@@ -71,7 +71,8 @@ def free_port():
 
 def start(name, args, log_path=None, extra_env=None):
     """Starts a child with the repo's Python; its output goes to `log_path`, or is read by the caller."""
-    env = dict(os.environ, PYTHONPATH="src", DO_NOT_TRACK="1", PYTHONUNBUFFERED="1", TZ="UTC", **(extra_env or {}))   # TZ=UTC: the page servers and the browser (UTC) show one clock
+    env = dict(os.environ, PYTHONPATH="src", DO_NOT_TRACK="1", PYTHONUNBUFFERED="1", TZ="UTC")   # TZ=UTC: the page servers and the browser (UTC) show one clock
+    env.update(extra_env or {})   # a caller's name wins, PYTHONPATH included
     sink = open(log_path, "w", encoding="utf-8") if log_path else subprocess.PIPE
     p = subprocess.Popen([os.path.join(REPO, ".venv/bin/python")] + args, cwd=REPO, env=env,
                          stdout=sink, stderr=subprocess.STDOUT, text=True, bufsize=1)
