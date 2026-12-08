@@ -44,7 +44,7 @@ ADDRESSES = ["/api/copies", "/api/changes", "/api/changes/<id>", "/api/helpers",
 WRITE_ADDRESSES = ["/api/drafts", "/api/drafts/<id>", "/api/drafts/<id>/preview",
                    "/api/drafts/<id>/challenge", "/api/drafts/<id>/sign", "/api/drafts/<id>/drop", "/api/listings/<id>/end", "/api/admission",
                    "/api/suggestions", "/api/demo/drafts", "/api/demo/runs", "/api/event/suggest",
-                   "/api/event/drafts", "/api/answers/drafts", "/api/judgments/drafts", "/api/overturns/drafts", "/api/research/crew", "/api/research/crew/stop", "/api/research/share", "/api/queue/seen", "/api/talk", "/api/talk/<id>/handout", "/api/talk/<id>/message", "/api/talk/<id>/answer", "/api/talk/next/dismiss", "/api/talk/next/seen", "/api/talk/reply", "/api/talk/chat/read",
+                   "/api/event/drafts", "/api/answers/drafts", "/api/judgments/drafts", "/api/overturns/drafts", "/api/asks/drafts", "/api/research/crew", "/api/research/crew/stop", "/api/research/share", "/api/queue/seen", "/api/talk", "/api/talk/<id>/handout", "/api/talk/<id>/message", "/api/talk/<id>/answer", "/api/talk/next/dismiss", "/api/talk/next/seen", "/api/talk/reply", "/api/talk/chat/read",
                    "/api/questions/drafts", "/api/questions/<id>/build", "/api/invite"]
 APP_DIR = Path(__file__).resolve().parent / "app"
 SWITCHES_FILE = switch_file.FILE   # the one place a screen is switched on (docs/app-screens.md)
@@ -87,6 +87,12 @@ def invite_on(copy_dir=None) -> bool:
     """Whether "Invite a teammate" is switched on, read at each request as `talk_on` reads its switch: while it is
     off `/api/invite` answers exactly as an address the server does not know."""
     return switches(copy_dir).get("invite") is True
+
+
+def carry_on(copy_dir=None) -> bool:
+    """Whether a team's answer to an ask is switched on (`carry_over`), read at each request as `talk_on` reads its
+    switch: while it is off `/api/asks/drafts` answers exactly as an address the server does not know."""
+    return switches(copy_dir).get("carry_over") is True
 
 
 def log(text: str) -> None:
@@ -185,6 +191,8 @@ class Handler(BaseHTTPRequestHandler):
             return ("judgment_draft", None)
         if path == "/api/overturns/drafts":
             return ("overturn_draft", None)
+        if path == "/api/asks/drafts" and carry_on(self.server.data.root):
+            return ("ask_draft", None)
         if path == "/api/research/crew":
             return ("crew_start", None)
         if path == "/api/research/crew/stop":
@@ -293,6 +301,7 @@ class Handler(BaseHTTPRequestHandler):
                  "event_draft": lambda: w.make_event_draft(body), "answers_draft": lambda: w.make_answers_draft(body),
                  "judgment_draft": lambda: w.make_judgment_draft(body),
                  "overturn_draft": lambda: w.make_overturn_draft(body),
+                 "ask_draft": lambda: w.make_ask_draft(body),
                  "crew_start": lambda: self.server.crew.start(body), "crew_stop": lambda: self.server.crew.stop(body),
                  "research_share": lambda: self.server.crew.share(body),
                  "queue_seen": lambda: self.server.queue.seen(body),
