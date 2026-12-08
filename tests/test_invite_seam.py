@@ -60,7 +60,7 @@ def test_the_contract_is_built_and_refuses_what_is_not_an_owners_home(tmp_path):
         invites.make(tmp_path, "priya")
     with pytest.raises(invites.InviteError):
         invites.state(tmp_path)
-    assert invitetalk.answer("x", "maya", "invite Priya") is None and invitetalk.item(None) is None
+    assert invitetalk.answer("x", "maya", "invite Priya") == {"answer": invitetalk.NOT_OWNER}
 
 
 def test_talk_feed_and_item_are_unchanged_by_the_stubs(example, monkeypatch):  # noqa: F811
