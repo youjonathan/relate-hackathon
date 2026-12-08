@@ -1602,6 +1602,10 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else list(argv)
+    if argv[:2] == ["demo", "test"]:   # `demo test DIR ...`: the demo tests (docs/demo-tests.md)
+        from . import demotests
+        return demotests.main(argv[2:])
     args = build_parser().parse_args(argv)
     try:
         return args.fn(args)
