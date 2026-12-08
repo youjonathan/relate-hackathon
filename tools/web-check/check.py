@@ -816,6 +816,35 @@ def main():
                 for (w, h) in SIZES:
                     check("the whole Graph is visible, clear of the legend, at %dx%d" % (w, h), need(lambda w=w, h=h: fit_one(w, h)))
 
+            # ---- the switch demo_tests (read once from src/gatekeeper/app/switches.json) ----
+            def switch_read():
+                switches = json.load(open(os.path.join(REPO, "src", "gatekeeper", "app", "switches.json")))
+                p4 = browser.new_page(viewport={"width": WIDTH, "height": HEIGHT})
+                try:
+                    reads = []
+                    p4.on("request", lambda r: reads.append(r.url) if r.url.endswith("/switches.json") else None)
+                    p4.goto(ex)
+                    wait_ready(p4)
+                    jump_to(p4, last - first)   # at the end, where the results are in
+                    for h in ("#/product", "#/graph", "#/helpers", "#/product"):
+                        go(p4, h)
+                        time.sleep(0.5)
+                    ev = p4.evaluate("async () => await (await fetch('/api/event')).json()")
+                    assert len(reads) == 1, "the page asked for switches.json %d times: %s" % (len(reads), reads)
+                    assert (ev.get("tests") or {}).get("on") is (switches.get("demo_tests") is True), \
+                        "/api/event's tests part is %s with demo_tests %s in switches.json" % ((ev.get("tests") or {}).get("on"), switches.get("demo_tests"))
+                    if switches.get("demo_tests") is True:
+                        lines = [(st.get("test") or {}).get("line") for st in ev["steps"]]
+                        assert all(re.match(r"Test (passed|failed|timed out) at \d\d:\d\d ", l or "") for l in lines) and lines, "the steps' test lines are %s" % lines
+                        # this page has no Event or Demo screen (docs/web-page.md), so no screen draws a test line: Product, the home, is the one a judge sees
+                        text = p4.inner_text("#root")
+                        assert not re.search(r"Test (passed|failed) at", text), "Product shows a test line: the page has no screen for them"
+                    shot(p4, out, "product-switch-on.png")
+                finally:
+                    p4.close()
+            if not args.only_page:
+                check("demo_tests: switches.json read once, and the event answer carries the example's test results", need(switch_read))
+
             # ---- no errors ----
             def errors():
                 problems = [p for w in watches for p in w.problems]
