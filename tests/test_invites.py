@@ -214,3 +214,89 @@ def test_the_page_server_never_opens_or_asks_for_the_owner_key(owned, monkeypatc
     finally:
         page.stop()
     assert opened == []
+
+
+# ---- review fixes ------------------------------------------------------------------------------------------
+
+def test_a_bad_person_name_gets_the_invite_paths_own_sentence_with_no_example_name(world):
+    with pytest.raises(invites.InviteError) as e:
+        invites.make(world.oh.root, "kim_x", "kim-gh")
+    assert str(e.value) == invites.BAD_PERSON.format(person="kim_x", max=start.PERSON_MAX)
+    assert "for example" not in str(e.value) and "maya" not in str(e.value)
+
+
+def test_every_refusal_sentence_is_a_constant_of_the_module(world):
+    with pytest.raises(invites.InviteError) as e:
+        invites.make(world.oh.root, "Not A Name!")
+    assert str(e.value) == invites.BAD_NAME.format(max=join.NAME_MAX)
+    with pytest.raises(invites.InviteError) as e:
+        invites.make(world.oh.root, "priya", "bad login")
+    assert str(e.value) == invites.NOT_LOGIN.format(github="bad login")
+    with pytest.raises(invites.InviteError) as e:
+        invites.make(world.oh.root, "priya", None, "priya-p")
+    assert str(e.value) == invites.NEEDS_GITHUB
+
+
+def test_the_not_owner_why_is_the_page_servers_constant(example):  # noqa: F811
+    from gatekeeper import invitewrites
+    assert invitewrites.InviteWrites(example, "maya").get()[1]["why"] == invitewrites.NOT_OWNER_PAGE
+
+
+def plant_request_from(world, name, **over):
+    entry = entry_of(world, name)
+    _private, public = keys.generate_keypair()
+    data = {"copy": name, "helper": name + "-helper", "key": keys.public_key_b64(public), "key_id": keys.key_id(public),
+            "kinds_sha256": entry["kinds_sha256"], "invite": entry["invite"], "made_at": "2026-12-03T00:00:00Z", **over}
+    join.atomic_write(world.oh.shared / "joins" / f"{name}.json", json.dumps(data).encode())
+
+
+def test_a_request_from_another_login_or_none_is_asked_with_a_problem(world):
+    invites.make(world.oh.root, "kim", "kim-gh")
+    plant_request_from(world, "kim-laptop")   # a request with no GitHub login at all: `join invite` refuses it
+    got = invites.state(world.oh.root)[0]
+    assert got["status"] == "asked" and got["problem"] == invites.PROBLEM_NO_LOGIN.format(expected="kim-gh")
+    # a request that names a login must carry the person fields too, so the other forms are checked on the function itself
+    assert invites._login_problem({"github": "someone-else"}, "kim-gh") == invites.PROBLEM_WRONG_LOGIN.format(
+        expected="kim-gh", got="someone-else")
+    assert invites._login_problem({"github": "KIM-GH"}, "kim-gh") == ""   # compared without regard to case, as `join` does
+    assert invites._login_problem({"github": 7}, "kim-gh") == invites.PROBLEM_NO_LOGIN.format(expected="kim-gh")
+    assert invites._login_problem({}, None) == ""
+
+
+def test_an_invite_without_a_login_never_has_a_problem(world):
+    invites.make(world.oh.root, "kim")
+    plant_request_from(world, "kim")
+    got = invites.state(world.oh.root)[0]
+    assert got["status"] == "asked" and got["problem"] == ""
+
+
+def test_two_writers_of_join_json_in_a_row_keep_both_invites_and_leave_no_temporary_file(world):
+    home = join.JoinHome(world.oh.root)
+    invites.make(world.oh.root, "first")
+    stale = entry_of(world, "first")
+    join.save_entry(home, "second", {**stale, "invite": "b" * 16})
+    join.save_entry(home, "first", {**stale, "admitted": True})
+    got = json.loads((world.oh.root / "join.json").read_text())["invites"]
+    assert set(got) == {"first", "second"} and got["first"]["admitted"] is True
+    assert (world.oh.root / "join.json.lock").exists()
+    assert not [p for p in world.oh.root.iterdir() if p.name.endswith(".tmp")]
+
+
+def test_writers_in_two_threads_keep_every_invite(world):
+    import threading
+    home = join.JoinHome(world.oh.root)
+    invites.make(world.oh.root, "first")
+    stale = entry_of(world, "first")
+    names = [f"n{i}" for i in range(12)]
+    errors = []
+
+    def write(name):
+        try:
+            join.save_entry(home, name, {**stale, "invite": name * 4})
+        except Exception as e:   # noqa: BLE001
+            errors.append(e)
+    threads = [threading.Thread(target=write, args=(n,)) for n in names]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    assert errors == []
+    assert set(json.loads((world.oh.root / "join.json").read_text())["invites"]) == {"first", *names}

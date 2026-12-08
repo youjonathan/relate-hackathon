@@ -20,6 +20,7 @@ import argparse
 import base64
 import binascii
 import contextlib
+import fcntl
 import hashlib
 import json
 import os
@@ -482,10 +483,19 @@ def invite_line(code: str, name: str, entry: dict) -> str:
 def save_entry(home: JoinHome, name: str, entry: dict) -> None:
     """Record one invite in `join.json`, on what the file holds now: an invite made in the app while this command
     waited is kept."""
-    state = read_owner_state(home)
-    state["invites"][name] = entry
     home.root.mkdir(parents=True, exist_ok=True)
-    write_json(home.join, state)
+    with open(home.join.with_name(home.join.name + ".lock"), "a") as lock:   # the page server and a waiting `join invite` both write
+        fcntl.flock(lock, fcntl.LOCK_EX)   # released when the file closes
+        state = read_owner_state(home)
+        state["invites"][name] = entry
+        tmp = home.join.with_name(f".{home.join.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp")
+        try:
+            tmp.write_text(json.dumps(state, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+            os.replace(tmp, home.join)
+        except BaseException:
+            with contextlib.suppress(OSError):
+                tmp.unlink()
+            raise
 
 
 def login_problem(data: dict, expected: str | None, home: JoinHome, name: str) -> None:
@@ -511,7 +521,7 @@ def cmd_invite(args) -> int:
                         "nothing was made")
     if args.github and not args.person:
         raise JoinError("--github needs --person NAME, the name the team will know them by (a name nobody on the "
-                        "team has, such as noor); nothing was made")
+                        "team has); nothing was made")
     home, saved, key_path = owner_home(args)
     pub_path = key_path.parent / "owner.pub"
     start.check_owner_key(key_path)
@@ -520,6 +530,11 @@ def cmd_invite(args) -> int:
     copy = Copy.open(home.copy)
     state = read_owner_state(home)
     name = pick_name(args, home, saved, copy, state)
+    if args.github:   # the teammate's `join` refuses these, so they are refused here, before a line is printed
+        start.check_person(args.person)
+        if args.person == name:
+            raise JoinError(f"The person {args.person} cannot share a name with the copy that carries them; name the "
+                            f"copy another way with --name. Nothing was made")
     helper = name + HELPER_SUFFIX
     kinds_sha = copy.kinds.sha256
     entry = state["invites"].get(name)
