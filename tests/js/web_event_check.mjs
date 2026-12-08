@@ -47,6 +47,17 @@ for (const c of spec.on_cases || []) {
   }
 }
 
+// the same reads with the switch on and made-up TestRun rows and log entries (tests/test_demo_tests_trust.py):
+// each case {"at", "idea", "test_rows": [rows the TestRun read answers], "entries": [log entries added]}
+out.trust_answers = [];
+for (const c of spec.trust_cases || []) {
+  r.seek(r.stepAtTime(c.at));
+  const base = r.context(queries);
+  const ctx = { ...base, switches: { demo_tests: true }, entries: [...base.entries, ...c.entries],
+    rows: (cypher, params) => (cypher === answers.event.texts.TEST_RUNS ? c.test_rows : base.rows(cypher, params)) };
+  out.trust_answers.push({ now: ctx.now, answer: answers.event(ctx, c.idea) });
+}
+
 // the clock alone, on made-up times: [deadline, words, seconds before the deadline]
 out.clock = (spec.clock || []).map(([deadline, words, before]) => {
   const due = Date.parse(deadline) / 1000;

@@ -122,7 +122,10 @@
     'A program on a laptop that can reach that laptop\'s gatekeeper can record a result it did not get, as for ' +
       'every helper record.'
   ];
-  var TESTRUN_ID = /^testrun-(.+)-[A-Za-z0-9]+$/;   // demostate._TESTRUN_ID
+  // demostate._TEST_COMMIT, _TEST_EXIT, _TEST_SECONDS, _TEST_ANSI, _TEST_CONTROL
+  var TEST_COMMIT = /^[0-9a-f]{4,64}$/, TEST_EXIT = /^-?[0-9]{1,4}$/;
+  var TEST_SECONDS = /^(?=[0-9.]{1,10}$)(?=.*[0-9])[0-9]*\.?[0-9]*$/;
+  var TEST_ANSI = /\x1b\[[0-9;?]*[A-Za-z]/g, TEST_CONTROL = /[\x00-\x08\x0b-\x1f\x7f]/g;
   var LOG_SOURCE = 'the change log';
   var MAX_NEEDS_STEPS = 10000;          // sorting.MAX_NEEDS_STEPS
   var TAKEN = ['own', 'received'];      // labels._TAKEN
@@ -653,7 +656,8 @@
     self.took = new Map();     // work -> [record order, agent] of the first TOOK
     self.versions = [];        // [record, statement]
     self.names = new Map();    // item id -> its name as the record that added it carries it
-    self.tests = new Map();    // test run id -> the record that wrote it
+    self.tests = new Map();    // test run id -> the record that added it
+    self.testLinks = new Map();   // test run id + NUL + step id -> the records of its OF links
     entries.forEach(function (e) {
       if (TAKEN.indexOf(e.kind) < 0) return;
       var rec = e.record, act = rec.action;
@@ -663,7 +667,11 @@
           if (act.kind === 'TestRun' && act.item_id && !self.tests.has(act.item_id)) self.tests.set(act.item_id, rec);
           break;
         case 'add_link':
-          if (act.link === 'SERVES') self.serves.push([act.from_id, act.to_id, rec]);
+          if (act.link === 'OF') {
+            var lk = act.from_id + '\u0000' + act.to_id;
+            if (!self.testLinks.has(lk)) self.testLinks.set(lk, []);
+            self.testLinks.get(lk).push(rec);
+          } else if (act.link === 'SERVES') self.serves.push([act.from_id, act.to_id, rec]);
           else if (act.link === 'CHANGED') self.changed.push([act.from_id, act.to_id, rec]);
           else if (act.link === 'TOOK') {
             var a = act.from_id, b = act.to_id;
@@ -690,6 +698,18 @@
     var item = act.item_id;
     if (!item && act.kind === 'File') item = 'file-' + sha256Hex(value).slice(0, 16);   // actions.named_item_id
     if (item && !this.names.has(item)) this.names.set(item, value);
+  };
+  // `demostate._Log.link_counts`: a TestRun counts OF a step, for display, unless the log shows every record that
+  // linked it came from another copy than the record that added it (a record not in the log shows nothing)
+  Log.prototype.linkCounts = function (testId, stepId) {
+    var add = this.tests.get(testId), links = this.testLinks.get(testId + '\u0000' + stepId);
+    return !add || !links || !links.length || links.some(function (l) { return l.copy === add.copy; });
+  };
+  // `demostate._Log.is_own`: this copy wrote the record that added the TestRun and one that linked it OF the step
+  Log.prototype.isOwn = function (testId, stepId, copyName) {
+    var add = this.tests.get(testId);
+    return !!add && add.copy === copyName &&
+      (this.testLinks.get(testId + '\u0000' + stepId) || []).some(function (l) { return l.copy === copyName; });
   };
   Log.prototype.agentOf = function (work) { return this.took.has(work) ? this.took.get(work)[1] : null; };
 
@@ -788,6 +808,20 @@
     return 'Test ' + t.result + ' at ' + at + ' ' + where + ' ' + who + code + '.';
   }
 
+  // `demostate._test_fields`: a TestRun row read defensively; null when it is not a result
+  function testFields(r) {
+    function text(v) { return typeof v === 'string' ? v : null; }
+    var result = text(r.result), at = text(r.at);
+    if (demoTestResults().indexOf(result) < 0 || at === null || typeof r.id !== 'string') return null;
+    var commit = text(r.commit), code = text(r.exit_code), secs = text(r.seconds);
+    var output = text(r.output) || '';
+    return { result: result, at: at, commit: commit !== null && TEST_COMMIT.test(commit) ? commit : '',
+      dirty: r.dirty === 'yes', seconds: secs !== null && TEST_SECONDS.test(secs) ? secs : '',
+      exit_code: code !== null && TEST_EXIT.test(code) ? code : '',
+      output: output.replace(TEST_ANSI, '').replace(TEST_CONTROL, '') };
+  }
+  function demoTestResults() { return ['passed', 'failed', 'timed out']; }
+
   // `demostate._Tests` with no project folder: each step's TestRun rows, read once, shaped and compared
   function TestReads(graph, log) {
     this.log = log;
@@ -796,18 +830,19 @@
     var self = this;
     var ids = graph.steps.map(function (s) { return s.id; });
     (ids.length ? graph.reader(graph.T.TEST_RUNS, { steps: ids }) : []).forEach(function (r) {
+      var f = testFields(r);
+      if (f === null || !log.linkCounts(r.id, r.step)) return;
       if (!self.rows.has(r.step)) self.rows.set(r.step, []);
-      self.rows.get(r.step).push(r);
+      self.rows.get(r.step).push(Object.assign({ id: r.id, step: r.step }, f));
     });
   }
   TestReads.prototype.newest = function (stepId) {
     var mine = this.rows.get(stepId) || [];
     if (!mine.length) return null;
-    var r = mine.reduce(function (a, b) { return lt([a.at || '', a.id], [b.at || '', b.id]) ? b : a; });
-    var m = TESTRUN_ID.exec(r.id);
-    var commit = r.commit || '';
-    var t = { id: r.id, result: r.result, at: r.at, laptop: m ? m[1] : null, commit: commit, short: commit.slice(0, 7),
-      dirty: r.dirty === 'yes', seconds: r.seconds, exit_code: r.exit_code, output: r.output };
+    var r = mine.reduce(function (a, b) { return lt([a.at, a.id], [b.at, b.id]) ? b : a; });
+    var rec = this.log.tests.get(r.id) || null;
+    var t = { id: r.id, result: r.result, at: r.at, laptop: rec ? rec.copy : null, commit: r.commit,
+      short: r.commit.slice(0, 7), dirty: r.dirty, seconds: r.seconds, exit_code: r.exit_code, output: r.output };
     t.line = testLine(t);
     return t;
   };

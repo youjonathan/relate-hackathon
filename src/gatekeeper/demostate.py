@@ -538,7 +538,8 @@ class _Log:
         self.took: dict[str, tuple[tuple, str]] = {}  # work -> (record order, agent) of the first TOOK
         self.versions: list[tuple[dict, changes.Statement]] = []
         self.names: dict[str, str] = {}  # item id -> its name as the record that added it carries it
-        self.tests: dict[str, dict] = {}  # test run id -> the record that wrote it
+        self.tests: dict[str, dict] = {}  # test run id -> the record that added it
+        self.test_links: dict[tuple[str, str], list[dict]] = {}  # (test run id, step id) -> records of its OF links
         for e in entries:
             if e["kind"] not in labels._TAKEN:
                 continue
@@ -551,7 +552,9 @@ class _Log:
                         self.tests.setdefault(act["item_id"], rec)
                 case "add_link":
                     link, a, b = act["link"], act["from_id"], act["to_id"]
-                    if link == "SERVES":
+                    if link == "OF":
+                        self.test_links.setdefault((a, b), []).append(rec)
+                    elif link == "SERVES":
                         self.serves.append((a, b, rec))
                     elif link == "CHANGED":
                         self.changed.append((a, b, rec))
@@ -584,6 +587,19 @@ class _Log:
             item = "file-" + hashlib.sha256(value.encode("utf-8", "surrogatepass")).hexdigest()[:16]
         if item:
             self.names.setdefault(item, value)
+
+    def link_counts(self, test_id: str, step_id: str) -> bool:
+        """Whether a TestRun counts as a result OF the step, for display: not when the log shows that
+        every record that linked it came from another copy than the record that added it. When either
+        record is not in this copy's log nothing shows the link to be foreign, so it counts."""
+        add, links = self.tests.get(test_id), self.test_links.get((test_id, step_id))
+        return add is None or not links or any(l["copy"] == add["copy"] for l in links)
+
+    def is_own(self, test_id: str, step_id: str, copy_name: str) -> bool:
+        """Whether this copy wrote both the record that added the TestRun and one that linked it OF the step."""
+        add = self.tests.get(test_id)
+        return (add is not None and add["copy"] == copy_name
+                and any(l["copy"] == copy_name for l in self.test_links.get((test_id, step_id), [])))
 
     def agent_of(self, work: str) -> str | None:
         """The agent recorded as taking the work, or None: no TOOK link says who took it."""
@@ -768,14 +784,37 @@ def _file_times(graph: _Graph, log: _Log, works: set[str], flagged: set[str], ru
 
 # ---- the demo tests ------------------------------------------------------------------------
 
-_TESTRUN_ID = re.compile(r"\Atestrun-(.+)-[A-Za-z0-9]+\Z")
 _COMMIT = re.compile(r"\A[0-9a-fA-F]{4,64}\Z")
+_TEST_COMMIT = re.compile(r"\A[0-9a-f]{4,64}\Z")
+_TEST_EXIT = re.compile(r"\A-?[0-9]{1,4}\Z")
+_TEST_SECONDS = re.compile(r"\A(?=[0-9.]{1,10}\Z)(?=.*[0-9])[0-9]*\.?[0-9]*\Z")
+_TEST_ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+_TEST_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 TEST_AGAIN_KINDS = ("part dropped", "part added", "need added")   # the signed changes `_changes_since` reads
 NO_TEST = "No test result yet."
 
 
 def _hhmm(at) -> str:
     return at[11:16] if isinstance(at, str) and len(at) >= 16 and _epoch(at) is not None else "an unknown time"
+
+
+def _test_fields(r: dict) -> dict | None:
+    """A TestRun row read defensively (a record can hold any value in any field): None when it is not a
+    result (`result` not text and one of the three words, or `at` not text), else its fields as text,
+    each one that is not well formed read as empty (`docs/demo-check.md`, "Test results")."""
+    def text(v):
+        return v if isinstance(v, str) else None
+    result, at = text(r.get("result")), text(r.get("at"))
+    if result not in demotests.RESULTS or at is None or not isinstance(r.get("id"), str):
+        return None
+    commit, exit_code, seconds = text(r.get("commit")), text(r.get("exit_code")), text(r.get("seconds"))
+    output = text(r.get("output")) or ""
+    return {"result": result, "at": at,
+            "commit": commit if commit is not None and _TEST_COMMIT.match(commit) else "",
+            "dirty": r.get("dirty") == "yes",
+            "seconds": seconds if seconds is not None and _TEST_SECONDS.match(seconds) else "",
+            "exit_code": exit_code if exit_code is not None and _TEST_EXIT.match(exit_code) else "",
+            "output": _TEST_CONTROL.sub("", _TEST_ANSI.sub("", output))}
 
 
 def test_line(t: dict) -> str:
@@ -867,18 +906,20 @@ class _Tests:
         self.rows: dict[str, list[dict]] = {}
         ids = [s["id"] for s in graph.steps]
         for r in graph.reader(TEST_RUNS, {"steps": ids}) if ids else []:
-            self.rows.setdefault(r["step"], []).append(r)
+            fields = _test_fields(r)
+            if fields is not None and log.link_counts(r["id"], r["step"]):
+                self.rows.setdefault(r["step"], []).append({"id": r["id"], "step": r["step"], **fields})
         self._paths: dict[str, str | None] = {}
 
-    def newest(self, step_id: str, prefix: str | None = None) -> dict | None:
-        mine = [r for r in self.rows.get(step_id, []) if prefix is None or r["id"].startswith(prefix)]
+    def newest(self, step_id: str, own: str | None = None) -> dict | None:
+        """The newest result OF the step; with `own` (a copy name), only one this copy wrote and linked."""
+        mine = [r for r in self.rows.get(step_id, []) if own is None or self.log.is_own(r["id"], step_id, own)]
         if not mine:
             return None
-        r = max(mine, key=lambda r: (r["at"] or "", r["id"]))
-        m = _TESTRUN_ID.match(r["id"])
-        commit = r["commit"] or ""
-        t = {"id": r["id"], "result": r["result"], "at": r["at"], "laptop": m.group(1) if m else None,
-             "commit": commit, "short": commit[:7], "dirty": r["dirty"] == "yes", "seconds": r["seconds"],
+        r = max(mine, key=lambda r: (r["at"], r["id"]))
+        rec = self.log.tests.get(r["id"])
+        t = {"id": r["id"], "result": r["result"], "at": r["at"], "laptop": rec["copy"] if rec else None,
+             "commit": r["commit"], "short": r["commit"][:7], "dirty": r["dirty"], "seconds": r["seconds"],
              "exit_code": r["exit_code"], "output": r["output"]}
         t["line"] = test_line(t)
         return t
@@ -929,15 +970,15 @@ def _tests_part(steps: list[dict]) -> dict:
 
 def runner_view(conn, changes_path, project, copy_name: str, idea: str | None = None) -> list[dict]:
     """What the laptop's runner needs to decide what to run again: for each current step in the demo's
-    order `{"id", "number", "test", "test_again"}`, `test` the newest result written by THIS copy (an id
-    that starts `testrun-<copy_name>-`) or None, and `test_again` its reasons (with the project's git).
+    order `{"id", "number", "test", "test_again"}`, `test` the newest result THIS copy wrote (it
+    wrote the record that added the TestRun and the one that linked it OF the step) or None, and `test_again` its reasons (with the project's git).
     Read-only."""
     graph = _Graph(conn, idea)
     log = _Log(labels.read_log(changes_path))
     tests = _Tests(graph, log, project)
     out = []
     for step in graph.steps:
-        t = tests.newest(step["id"], f"testrun-{copy_name}-")
+        t = tests.newest(step["id"], copy_name)
         again = tests.again(t, {u["id"] for u in graph.under(step)}) if t else None
         out.append({"id": step["id"], "number": step["number"], "test": t, "test_again": again})
     return out
