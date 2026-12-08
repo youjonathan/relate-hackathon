@@ -31,6 +31,13 @@ When the plan has a part that nobody builds, Talk is the one to say so. The prog
 
 **What comes after.** When there is nothing to take, the chat's one waiting thing is the first item of the queue, in a fixed order: an open question with options, a judgment line, a crew suggestion, drafted marks, a kept note, oldest first in each kind (`talknext.py`). The new things are listed in `talkchat.ITEM_BUILDERS`, in the order they come: `take_item`, then `queue_item`.
 
+## Inviting a teammate
+Behind the switch `invite` (off in the shipped file; `RELATE_SWITCHES_ON=invite` switches it on for one run). On the owner's laptop a person types the request in the Talk box and the program answers it before any model is asked, with no key and no model call (`invitetalk.py`, called first by `TalkWrites.ask`). The forms it accepts are "invite NAME", with a GitHub login as "@login", "github login X", "GitHub: X" or "GitHub X", and nothing else but punctuation; "please", "can you" or "could you" may come first. Anything else ("who did we invite", "invite them to the call", "invite Priya please") goes to the model as before.
+
+With a login, the program makes the invite (`invites.make`) and answers with the person's name and the line to send, as the back end gives them. Without one it asks for the login and makes nothing. On a laptop that is not the owner's it says only the owner's laptop can invite.
+
+When the teammate's request has arrived, Talk has one item: "NAME has asked to join. Their key id is ... ", the key id in groups of four to compare by voice or video, and the Terminal command that finishes it (`~/Relate/join invite --name NAME`). It sits after the other items in `talkchat.ITEM_BUILDERS`. Its one button is "Not yet", which hides it for this person until the request changes (a new key id or time), as for "Who takes Texts?". The item is gone once the invite is admitted. The yes and the passphrase stay in Terminal: Talk confirms nothing. With the switch off none of this happens.
+
 ## One thing at a time and the news
 `GET /api/talk/next` answers the one thing that waits, who it is for, what happened, and how many more wait. For an open question with at least two options, one call on the person's own key writes the reason for a suggested option, kept in `DIR/talk/next/suggestions/<key>.json`. The suggestion never picks: a person picks on the question's own page, and no button is marked as the agent's choice.
 
