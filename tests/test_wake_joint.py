@@ -614,7 +614,9 @@ def test_a_slip_without_the_overturn_line_makes_say_back_overturn_false(world, u
 
 
 @pytest.mark.parametrize("switches_on,line", [("wake,decided", True), ("wake", False)])
-def test_the_fourth_line_of_the_overturn_facts_shows_only_with_the_decided_switch_on(world, ups, monkeypatch, switches_on, line):
+def test_the_fourth_line_of_the_overturn_facts_shows_only_with_the_decided_switch_on(world, ups, monkeypatch, request, switches_on, line):
+    if not line:
+        request.getfixturevalue("decided_off")   # the file has `decided` on: one run with it off
     up = ot.with_task(world, ups)
     target = ot.decide(world)
     ot.step(world, name="warm.py")

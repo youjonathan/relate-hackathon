@@ -326,6 +326,7 @@ class TalkWrites:
         offers = offers or None
         raw, facts, looked = talk.ask_looking_back(asked, facts, state, first, offers, lookback)
         checked = talk.validate_answer(raw, facts, state, asked, first, offers, looked)
+        checked = talk.offers_asked_for(checked, asked, ctx)
         turn = talk.to_turn(checked, facts, asked, rec["by"], version, rec["at"])
         by_id, order = {f["id"]: f for f in facts}, []
         for s in checked["sentences"]:

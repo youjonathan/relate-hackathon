@@ -179,9 +179,9 @@ def ask_team_line(text):
 def test_the_opening_names_ask_team_only_with_the_switch_on(world, ups, monkeypatch, off):
     up = start(world, ups)
     sign(world, up, first())
-    off, code, err = hook(world, "SessionStart", session="first-session", extra={"source": "startup"})
+    out_off, code, err = hook(world, "SessionStart", session="first-session", extra={"source": "startup"})
     assert code == 0, err
-    assert "hooks ask-team" not in context(off) and "question for the team" not in context(off)
+    assert "hooks ask-team" not in context(out_off) and "question for the team" not in context(out_off)
     monkeypatch.setitem(ENV, "RELATE_SWITCHES_ON", "talk")
     out, code, err = hook(world, "SessionStart", session="second-session", extra={"source": "startup"})
     assert code == 0, err
@@ -193,7 +193,7 @@ def test_the_opening_names_ask_team_only_with_the_switch_on(world, ups, monkeypa
         for name in ("first-session", "second-session", SESSION, "first-se", "second-s", SESSION[:8]):
             t = t.replace(name, "S")
         return t.replace(str(world.laptop), "COPY")
-    assert same(context(out).replace("\n" + line, "")) == same(context(off))
+    assert same(context(out).replace("\n" + line, "")) == same(context(out_off))
 
 
 def test_the_opening_is_the_same_in_every_mode_but_record_and_names_it_in_tell_and_stop(world, ups, on):

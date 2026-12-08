@@ -740,6 +740,28 @@ def mentions(texts, parts: dict) -> list:
                   if title and re.search(r"(?<!\w)" + re.escape(title) + r"(?!\w)", text, re.I))
 
 
+def names_word(text, name) -> bool:
+    """True when `name` (non-empty text) appears in `text`, case-blind and as whole words (as `mentions` matches)."""
+    return bool(isinstance(text, str) and isinstance(name, str) and name
+                and re.search(r"(?<!\w)" + re.escape(name) + r"(?!\w)", text, re.I))
+
+
+def offers_asked_for(checked: dict, asked: str, ctx) -> dict:
+    """`checked` with each offer dropped unless the person's own question (`asked`) names who it is for: a message
+    offer stays only when `asked` names the helper (its name as shown or its id); a hand-off offer only when
+    `asked` names the part by its title and, when the offer names a laptop, that laptop. The model never picks
+    who a message is for or who takes a part. The answer's sentences and every other field stay."""
+    out = dict(checked)
+    parts = ctx["parts"] if ctx else {}
+    agents = ctx["agents"] if ctx else {}
+    o, m = checked.get("offer"), checked.get("message")
+    if o is not None and not (names_word(asked, parts.get(o["part"], "")) and (not o["laptop"] or names_word(asked, o["laptop"]))):
+        out["offer"] = None
+    if m is not None and not (m["agent"] in agents and (names_word(asked, agents[m["agent"]]["name"]) or names_word(asked, m["agent"]))):
+        out["message"] = None
+    return out
+
+
 # ---- the turn ---------------------------------------------------------------------------------
 
 def to_turn(checked: dict, facts_: list[dict], asked: str, person: str, version: str, at: str) -> dict:

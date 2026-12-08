@@ -2,7 +2,7 @@
 
 Some things are a person's to decide and some are an AI's. The team's **rights** is one signed record that says which, line by line, and which actions a helper may not run without a person. The before-a-tool-call hook reads it and, when a helper is about to run an action the rights keep for a person, refuses the call and puts an **ask** in the team's queue. A person answers the ask in one click: allow once, always for this team, or no. This page is the spec for the two builders that follow it: the gatekeeper's checks (the two statements, their parse and graph checks, the reads) and the hooks (matching, asking, telling). The design is the person-judgment review's sections 2 to 5 (`Relate Person Judgment Review (Fable) 2026-12-05` in the vault); the four classes of record (person, draft, logged, checked) are its 4.1.
 
-**Held from `main`.** The branch is `build/rights`, from `build/decided`; both are held from `main` until after Monday 12/7 (the day's real runs are saved first), together with the kinds change. Until a copy takes the newer kinds file, it has no Rights, Ask or AskAnswer items, and the hooks behave as they do today.
+**On `main`.** The branch is `build/rights`, from `build/decided`; both are on `main`, together with the kinds change. Until a copy takes the newer kinds file, it has no Rights, Ask or AskAnswer items, and the hooks behave as they do today.
 
 ## What is in this piece, and what is not
 **In this piece:** the kinds and links below in `kinds/team.toml`; the `[drafts]` table and its reading (`kinds.py`, `kindsupgrade.py`); the starter copy `kinds/rights-starter.json`; this page; the tests of those (`tests/test_rights_shapes.py`, and the kinds tests).

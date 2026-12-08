@@ -765,7 +765,7 @@ def test_an_older_turn_with_no_kind_reads_as_asked_and_an_older_file_reads_as_fo
 # ---- a message to one named agent ---------------------------------------------------------------
 
 AGENT = "agent-laptop-1"
-TELL = "Tell laptop-1 to check the reminder text"
+TELL = "Tell agent-laptop-1 to check the reminder text"
 WORDS = "Please check the reminder text."
 MESSAGE_ROWS = ("MATCH (m:Message)-[:SENT_TO]->(a:Agent) OPTIONAL MATCH (m)-[:ASKED_IN]->(t:TalkTurn) "
                 "RETURN m.id AS id, m.by AS by, m.words AS words, a.id AS agent, t.id AS turn ORDER BY m.id")
@@ -953,5 +953,55 @@ def test_a_copy_without_messages_in_its_kinds_still_answers_with_no_message_offe
         assert page.post(f"/api/talk/{turn['id']}/message", {"words": WORDS})[0] == 409
         listing = page.get("/api/talk")[1]
         assert all(t["message"] is None and t["kind"] == "asked" for t in listing["turns"])
+    finally:
+        page.stop()
+
+
+# ---- the program, never the model, picks who an offer is for -------------------------------------------------------
+
+CTX = {"parts": {"choice-a": "Shift tables", "choice-b": "Reminders"},
+       "agents": {"agent-laptop-1": {"name": "laptop helper", "person": MAYA}, "agent-cloud-1": {"name": "cloud helper", "person": MAYA}}}
+
+
+def checked_with(offer=None, message=None):
+    return {"answered": True, "sentences": [{"text": "Fine.", "facts": ["f1"]}], "change": None, "plan": None,
+            "offer": offer, "message": message, "offers_held_back": False}
+
+
+def kept(asked, **fields):
+    got = talk.offers_asked_for(checked_with(**fields), asked, CTX)
+    assert got["sentences"] == [{"text": "Fine.", "facts": ["f1"]}] and got["answered"] is True   # the sentences stay
+    return got
+
+
+def test_a_message_offer_is_kept_only_when_the_question_names_that_helper():
+    msg = {"agent": "agent-laptop-1", "words": "Check it."}
+    assert kept("Tell Laptop Helper to check it", message=msg)["message"] == msg   # its name as shown, case-blind
+    assert kept("tell agent-laptop-1 to check it", message=msg)["message"] == msg   # or its id
+    assert kept("Tell the helper to check it", message=msg)["message"] is None
+    assert kept("Tell cloud helper to check it", message=msg)["message"] is None   # the model chose another helper
+    assert kept("Tell laptop helpers to check it", message=msg)["message"] is None   # whole words only
+
+
+def test_a_hand_off_offer_is_kept_only_when_the_question_names_the_part_and_the_laptop():
+    hand = {"part": "choice-a", "laptop": "maya-laptop", "brief": "B"}
+    assert kept("Hand shift tables to Maya-Laptop", offer=hand)["offer"] == hand
+    assert kept("Hand shift tables over", offer=hand)["offer"] is None   # no laptop named
+    assert kept("Hand shift tables to priya-laptop", offer=hand)["offer"] is None   # another laptop than the model chose
+    assert kept("Hand reminders to maya-laptop", offer=hand)["offer"] is None   # another part than the model chose
+    back = {"part": "choice-a", "laptop": "", "brief": ""}
+    assert kept("Take Shift tables back", offer=back)["offer"] == back   # a take back needs only the part
+    assert kept("Take it back", offer=back)["offer"] is None
+    assert kept("Take reminders back", offer=back)["offer"] is None
+
+
+def test_a_question_that_does_not_name_the_helper_gets_its_sentences_and_no_message_button(world, ups, standin):  # noqa: F811
+    up = with_agent(world, ups)
+    page = Live(world.laptop)
+    try:
+        turn = page.ask("Tell agentlaptop1 to check the reminder text")   # the stand-in picks the helper; the question does not name it
+        assert turn["status"] == "ready" and turn["answered"] is True and turn["sentences"]
+        assert turn["message_offer"] is None and turn["offer"] is None
+        assert page.ask(TELL)["message_offer"]["agent"] == AGENT
     finally:
         page.stop()

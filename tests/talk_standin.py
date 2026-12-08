@@ -117,7 +117,7 @@ def message_offer(facts: dict, schema, asked: str):
          or re.match(r"\s*send\s+(\S+)\s+(.+?)\s*$", asked, re.I | re.S))
     if not m:
         return None
-    agent = next((a for a in agents if a and _plain(re.sub(r"^agent-", "", a)) == _plain(m.group(1))), None)
+    agent = next((a for a in agents if a and _plain(m.group(1)) in (_plain(a), _plain(re.sub(r"^agent-", "", a)))), None)
     if agent is None:
         return None
     words = m.group(2)[:1].upper() + m.group(2)[1:]

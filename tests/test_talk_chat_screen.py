@@ -188,6 +188,9 @@ def test_choice_log_line_with_and_without_a_link_and_with_count_zero():
     assert "decided 1 thing without a person.</div>" in html and "choice log" not in html
     html, _, _ = draw(feed(msg("a", "Hi."), decided={"count": 0, "line": "", "link": ""}))
     assert "tc-decided" not in html
+    for link in ("https://x", "//x", "javascript:alert(1)"):   # only a link that starts with #/ is drawn
+        html, _, _ = draw(feed(msg("a", "Hi."), decided={"count": 1, "line": "AI helpers decided 1 thing without a person.", "link": link}), switches={"decided": True})
+        assert "decided 1 thing without a person.</div>" in html and "choice log" not in html and "href" not in html
     html, _, _ = draw(feed(msg("a", "Hi."), you=[msg("y", "Yours.")]), conv="you")
     assert "Yours." in html and "tc-decided" not in html and "Hi." not in html
 

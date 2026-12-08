@@ -83,7 +83,7 @@
 
   function decided(d) {
     if (!d || !(d.count > 0) || !d.line) return '';
-    var href = App.switchOn('decided') ? safeHref(d.link) : '';   // Product draws the choices only while `decided` is on; off, the line has no link
+    var href = App.switchOn('decided') && typeof d.link === 'string' && d.link.indexOf('#/') === 0 ? safeHref(d.link) : '';   // Product draws the choices only while `decided` is on; off, the line has no link
     return '<div class="tc-decided">' + nb(d.line) + (href ? ' <a class="tc-lk" href="' + esc(href) + '">' + CHOICE_LOG + '</a>' : '') + '</div>';
   }
 
