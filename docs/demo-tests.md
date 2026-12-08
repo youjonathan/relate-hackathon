@@ -1,6 +1,6 @@
 # The demo tests
 
-Each step of a demo (`docs/demo.md`) can have a test, kept in the team's own project folder. This laptop runs it on its own checkout and records the result in the graph as a `TestRun` item `OF` the `DemoStep`. Only results travel between laptops, never commands. The runner is `src/gatekeeper/demotests.py`; the command is `python -m gatekeeper demo test`. It is behind the switch `demo_tests` (`src/gatekeeper/app/switches.json`, off): with it off every form of the command refuses with `error: the demo tests are switched off here (the switch demo_tests in src/gatekeeper/app/switches.json)` and nothing runs.
+Each step of a demo (`docs/demo.md`) can have a test, kept in the team's own project folder. This laptop runs it on its own checkout and records the result in the graph as a `TestRun` item `OF` the `DemoStep`. Only results travel between laptops, never commands. The runner is `src/gatekeeper/demotests.py`; the command (`src/gatekeeper/demotestscmd.py`) is `python -m gatekeeper demo test`. It is behind the switch `demo_tests` (`src/gatekeeper/app/switches.json`, off): with it off every form of the command refuses with `error: the demo tests are switched off here (the switch demo_tests in src/gatekeeper/app/switches.json)` and nothing runs.
 
 ## The tests file
 `demo-tests/tests.toml` in the checkout's top folder (`git rev-parse --show-toplevel`, else the folder itself):
