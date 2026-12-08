@@ -310,9 +310,12 @@ def test_an_ask_a_later_team_always_covers_is_not_waiting_unless_that_answer_was
     monkeypatch.setenv("RELATE_SWITCHES_ON", "carry_over")
     old = {"id": ASK, "action": "publish", "match": "npm-publish", "what": WHAT, "at": "2026-12-08T10:00:00Z", "agent": AGENT, "agent_name": "p"}
     other = {**old, "id": "ask-laptop-5", "match": "other-pattern"}
-    always = {"ask": LATER, "id": "askanswer-laptop-a1", "at": "2026-12-08T10:05:00Z", "action": "publish", "match": "npm-publish"}
+    always = {"ask": LATER, "id": "askanswer-laptop-a1", "answer": "always", "at": "2026-12-08T10:05:00Z", "action": "publish", "match": "npm-publish"}
     assert queuestate.waiting_asks(fake_read(monkeypatch, [old, other], [always], [])) == [other]
     assert queuestate.waiting_asks(fake_read(monkeypatch, [old], [{**always, "at": "2026-12-08T09:00:00Z"}], [])) == [old]   # an earlier answer does not cover it
+    newer_no = {**always, "id": "askanswer-laptop-b1", "answer": "no", "at": "2026-12-08T10:06:00Z"}   # a later no on the same Ask, replacing nothing
+    assert queuestate.waiting_asks(fake_read(monkeypatch, [old], [always, newer_no], [])) == [old]   # the hook no longer counts the always
+    assert queuestate.waiting_asks(fake_read(monkeypatch, [old], [newer_no, {**always, "id": "askanswer-laptop-c1", "at": "2026-12-08T10:07:00Z"}], [])) == []
     line = {"agent": AGENT, "id": "decided-x-" + hooks.sha16(AGENT, "choice", "c", "askanswer-laptop-a1", "o"), "type": "choice", "chose": "c", "over": "o"}
     assert queuestate.waiting_asks(fake_read(monkeypatch, [old], [always], [line])) == [old]   # a line resting on it was overturned
 

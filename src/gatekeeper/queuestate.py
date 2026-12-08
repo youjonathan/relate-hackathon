@@ -50,10 +50,10 @@ WAITING_ASKS = ("MATCH (k:Ask) WHERE NOT EXISTS { MATCH (:AskAnswer)-[:ANSWERS]-
                 "OPTIONAL MATCH (a:Agent)-[:ASKED]->(k) "
                 "RETURN k.id AS id, k.action AS action, k.match AS match, k.what AS what, k.at AS at, "
                 "a.id AS agent, a.name AS agent_name ORDER BY id")
-# the current team `always` answers, with the Ask each answers: an Ask a later one covers (same class and pattern) is not waiting,
+# the current answers (every one nothing replaces), with the Ask each answers; the newest per Ask is kept and only an `always` covers: an Ask a later one covers (same class and pattern) is not waiting,
 # because its helper's next try passes on that answer (unless a line resting on it was overturned: `hooks.CARRY_TURNED`)
-COVERING_ANSWERS = ("MATCH (x:AskAnswer {answer: 'always'})-[:ANSWERS]->(k:Ask) WHERE NOT EXISTS { MATCH (:AskAnswer)-[:SUPERSEDES]->(x) } "
-                    "RETURN k.id AS ask, x.id AS id, x.at AS at, k.action AS action, k.match AS match")
+COVERING_ANSWERS = ("MATCH (x:AskAnswer)-[:ANSWERS]->(k:Ask) WHERE NOT EXISTS { MATCH (:AskAnswer)-[:SUPERSEDES]->(x) } "
+                    "RETURN k.id AS ask, x.id AS id, x.answer AS answer, x.at AS at, k.action AS action, k.match AS match")
 
 
 def _now() -> str:
@@ -272,6 +272,11 @@ def waiting_asks(data) -> list[dict]:
     if not found:
         return []
     waiting, answers, turned = found
+    newest: dict = {}  # only the newest answer to each Ask counts, as `rights.answers_for` has it (by time, then id)
+    for x in answers:
+        if x["ask"] not in newest or (x["at"] or "", x["id"]) > (newest[x["ask"]]["at"] or "", newest[x["ask"]]["id"]):
+            newest[x["ask"]] = x
+    answers = [x for x in newest.values() if x["answer"] == "always"]
 
     def covers(k, x):
         if x["ask"] == k["id"] or (x["action"], x["match"]) != (k["action"], k["match"]) or (x["at"] or "") < (k["at"] or ""):
