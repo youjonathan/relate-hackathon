@@ -269,7 +269,9 @@ def main():
 
                 # ---- 4. the Talk dock and its link ----
                 say("== 4. the Talk dock counts the choices and links to the feed")
-                until(lambda: page.locator(".td .tc-decided").count() == 1, "the dock's decided line", 40)
+                page.goto(base + "#/graph")
+                until(lambda: page.evaluate("location.hash") == "#/graph" and page.locator(".pr-dec").count() == 0, "the page to leave Product for the Graph", 30)
+                until(lambda: page.locator(".td .tc-decided").count() == 1, "the dock's decided line on the Graph", 40)
                 dec = page.locator(".td .tc-decided")
                 dtxt = " ".join(dec.inner_text().split())
                 link = dec.locator("a.tc-lk")
@@ -279,10 +281,10 @@ def main():
                 page.evaluate("window.scrollTo(0, 0); document.querySelectorAll('.scr').forEach(e => e.scrollTop = 0)")
                 link.click()
                 time.sleep(1.2)
-                box = page.locator(".pr-dec").bounding_box()
+                box = page.locator(".pr-dec").bounding_box() if page.locator(".pr-dec").count() else None
                 inview = bool(box) and box["y"] < 900 and box["y"] + box["height"] > 0
                 check(page.evaluate("location.hash") == "#/product" and page.locator(".pr-dec").is_visible() and inview,
-                      "4: clicking the link leaves Product shown with the feed in view (hash %s, feed box %s)" % (page.evaluate("location.hash"), box))
+                      "4: clicking the link on the Graph moves to Product with the feed in view (hash %s, feed box %s)" % (page.evaluate("location.hash"), box))
                 page.screenshot(path=str(out / "decided-talk-link.png"))
                 if args.until < 5:
                     return finish(errors, out)
