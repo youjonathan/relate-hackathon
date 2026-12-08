@@ -3,6 +3,7 @@ through the gatekeeper, only when a reading changes; `PageData.rooms()` and `GET
 tool; "Who takes <part>?" orders its helpers by room. The readers are stand-ins (builder A's `room.py`); no real
 `~/.codex` or `~/.claude` is read."""
 
+import time
 import pytest
 
 from gatekeeper import always_on, hooks, keys, room, sorting, talkchat
@@ -142,6 +143,7 @@ def test_a_reader_that_fails_is_one_line_and_never_raises(world, monkeypatch, ca
 def test_the_page_reads_the_newest_per_laptop_and_tool(world, readers):
     tick(world)
     readers.now["claude"] = ("near", 0)
+    time.sleep(1.1)   # `at` is whole seconds: the second reading must be later, or a tie breaks by random id
     tick(world)
     page = Live(world.laptop)
     try:

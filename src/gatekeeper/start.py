@@ -1106,6 +1106,8 @@ def hooks_step(project: Path, home: Home, state: dict, person: str, mode: str) -
             say(line)
         if codex:
             say(hooks.CODEX_APPROVE)
+    for line in hooks.statusline_sync(project, home.copy):  # whatever is in place: the switch `room` may have changed
+        say(line)
     return hook_rows(project)
 
 

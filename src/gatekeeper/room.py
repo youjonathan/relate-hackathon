@@ -211,9 +211,9 @@ def read_codex(codex_home, now) -> dict:
         limited = False
         if reached:
             if reached_type == "rate_limit_reached" and windows and limits.get("spend_control_reached") is not True:
-                # the windows at 100 percent are the ones that were reached (all of them when none is); once each
+                # the windows at 100 percent are the ones that were reached (the fullest one when none is); once each
                 # has reset the rest decide
-                mine = [w for w in windows.values() if w[0] >= 100] or list(windows.values())
+                mine = [w for w in windows.values() if w[0] >= 100] or [max(windows.values(), key=lambda w: w[0])]
                 live = [(u, r) for u, r in mine if r is None or r > now]
                 limited = bool(live)
                 if live:
