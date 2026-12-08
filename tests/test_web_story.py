@@ -44,6 +44,24 @@ def recorder():
     return _load("make_try_under_test", RECORDER)
 
 
+@pytest.fixture(scope="module")
+def cast(recorder):
+    """The made-up team's names, as the recorder reads them from the example script."""
+    recorder.load_example()
+    return recorder.CAST
+
+
+def _in_force(story, done, choice=None):
+    """The answers the page holds after `done` beats (and that tap): a beat's or choice's answers are laid over the
+    earlier ones key by key, and an unchanged key is left out of the file."""
+    out = dict(story["answers"])
+    for beat in story["beats"][:done]:
+        out.update(beat["answers"])
+    if choice:
+        out.update(choice["answers"])
+    return out
+
+
 def _store(steps, upto=None):
     conn = relate.connect()
     for step in steps[: None if upto is None else upto + 1]:
@@ -66,18 +84,18 @@ def _tap(story):
 
 # ---- 1. the file follows docs/web-page.md ------------------------------------------------------------
 
-def test_the_fields_and_the_beats_are_the_ones_the_docs_list(story):
+def test_the_fields_and_the_beats_are_the_ones_the_docs_list(story, cast):
     assert sorted(story) == sorted(["format", "kind", "name", "title", "note", "copy", "person", "kinds", "first_at", "last_at", "steps",
                                     "start", "switches", "answers", "beats", "queries", "held"])
     assert (story["format"], story["kind"], story["name"], story["title"]) == (1, "story", "try", "Try it yourself")
-    assert story["copy"] == "maya" and story["person"]["name"] == "maya" and story["person"]["display"] == "Maya"
+    assert story["copy"] == cast.maya and story["person"]["name"] == cast.maya and story["person"]["display"] == cast.display
     assert story["switches"] == {"talk": True}
     assert sorted(story["answers"]) == ["GET /api/talk", "GET /api/talk/chat"]
     assert all(set(a) == {"status", "body"} for a in story["answers"].values())
     assert [b["id"] for b in story["beats"]] == ["ask", "confirm", "tap"]
     assert [b["does"] for b in story["beats"]] == ["ask", "confirm", "tap"]
     ask, confirm, tap = story["beats"]
-    assert ask["pick"] == ask["asked"] == DECISION and ask["accepts"] and all(isinstance(w, list) for w in ask["accepts"])
+    assert ask["pick"] == ask["asked"] == DECISION and "accepts" not in ask
     assert confirm["draft"] and confirm["statement"] and confirm["shows"]
     assert tap["message"] and tap["choices"]
     assert story["queries"] and all(set(q) == {"label", "text"} for q in story["queries"])
@@ -97,21 +115,21 @@ def test_the_step_numbers_keep_the_order_rule(story):
         assert last <= c["run"] <= c["play"] <= end
 
 
-def test_one_choice_for_each_button_of_who_takes_texts(story):
+def test_one_choice_for_each_button_of_who_takes_texts(story, cast):
     tap = _tap(story)
-    feed = tap["answers"]["GET /api/talk/chat"]["body"]["team"]["messages"]
+    feed = _in_force(story, 3)["GET /api/talk/chat"]["body"]["team"]["messages"]
     [message] = [m for m in feed if m["id"] == tap["message"]]
     assert message["text"].endswith("Who takes Texts?")
     assert sorted(c["button"] for c in tap["choices"]) == sorted(b["id"] for b in message["buttons"])
-    assert sorted(c["label"] for c in tap["choices"]) == ["Not yet", "priya-claude", "theo-codex-1"]
+    assert sorted(c["label"] for c in tap["choices"]) == sorted(["Not yet", cast.names[cast.said_aid], cast.late_name])
     for c in tap["choices"]:
         assert ("heard" in c) == c["button"].startswith("helper:")
 
 
 def test_every_says_id_is_in_its_feed_and_every_held_text_in_an_answer(story):
-    for beat in story["beats"]:
+    for n, beat in enumerate(story["beats"], 1):
         for part in beat.get("choices", [beat]):
-            ids = {m["id"] for m in part["answers"]["GET /api/talk/chat"]["body"]["team"]["messages"]}
+            ids = {m["id"] for m in _in_force(story, n, part if "choices" in beat else None)["GET /api/talk/chat"]["body"]["team"]["messages"]}
             assert part["says"] and set(part["says"]) <= ids
     strings = []
 
@@ -143,16 +161,16 @@ def test_the_recorder_checks_its_own_file(story, recorder):
 
 # ---- 2. played into an empty database ----------------------------------------------------------------
 
-def test_the_start_is_version_1_in_force_and_no_version_2(story):
+def test_the_start_is_version_1_in_force_and_no_version_2(story, cast):
     conn = _store(story["steps"], story["start"])
     try:
-        assert [r["id"] for r in _rows(conn, "MATCH (v:Version) RETURN v.id AS id")] == ["version-maya-1"]
+        assert [r["id"] for r in _rows(conn, "MATCH (v:Version) RETURN v.id AS id")] == [cast.v1]
         assert _rows(conn, "MATCH (v:Version {sentence: $s}) RETURN v.id", s=DECISION) == []
     finally:
         conn.close()
 
 
-def test_after_the_confirm_beat_the_decision_is_current_and_the_helpers_heard(story):
+def test_after_the_confirm_beat_the_decision_is_current_and_the_helpers_heard(story, cast):
     confirm = story["beats"][1]
     conn = _store(story["steps"])
     try:
@@ -160,11 +178,11 @@ def test_after_the_confirm_beat_the_decision_is_current_and_the_helpers_heard(st
         assert not _rows(conn, "MATCH (v:Version)-[:REPLACES]->(:Version {id: $v}) RETURN v.id", v=v2["id"])   # nothing newer
         heard = {r["helper"]: r["at"] for r in _rows(
             conn, "MATCH (a:Agent)-[:HEARD]->(x:Heard)-[:OF]->(:Version {id: $v}) RETURN a.name AS helper, x.at AS at", v=v2["id"])}
-        assert sorted(heard) == ["priya-claude", "priya-claude-2", "theo-codex-1", "theo-codex-2"]   # the listed OpenCode helper cannot hear
+        assert sorted(heard) == cast.hears   # the listed OpenCode helper cannot hear
         signed = _at(story["steps"][confirm["run"]]["at"])
         for name, at in heard.items():
             gap = _at(at) - signed
-            if name == "theo-codex-1":
+            if name == cast.late_name:
                 assert timedelta(minutes=5) <= gap <= timedelta(minutes=7)
             else:
                 assert timedelta(0) <= gap <= timedelta(seconds=30)
@@ -172,13 +190,14 @@ def test_after_the_confirm_beat_the_decision_is_current_and_the_helpers_heard(st
         conn.close()
 
 
-@pytest.mark.parametrize("label", ["priya-claude", "theo-codex-1"])
-def test_a_helper_choice_hands_texts_to_its_laptop_and_the_helper_hears_it(story, label):
+@pytest.mark.parametrize("which", ["said_aid", "late_aid"])
+def test_a_helper_choice_hands_texts_to_its_laptop_and_the_helper_hears_it(story, cast, which):
+    label = cast.names[getattr(cast, which)]
     [c] = [c for c in _tap(story)["choices"] if c["label"] == label]
     steps = story["steps"] + c["steps"]
     conn = _store(steps)
     try:
-        laptop = label.split("-")[0]
+        laptop = cast.owner[getattr(cast, which)]
         rows = _rows(conn, "MATCH (h:Handout)-[:HANDS]->(p:Choice {title: 'Texts'}) RETURN h.id AS id, h.laptop AS laptop")
         assert [r["laptop"] for r in rows] == [laptop]
         heard = _rows(conn, "MATCH (a:Agent {name: $n})-[:HEARD]->(:Heard)-[:OF]->(h:Handout {id: $h}) RETURN a.name AS name", n=label, h=rows[0]["id"])
