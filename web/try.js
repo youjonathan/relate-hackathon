@@ -274,7 +274,7 @@ export async function startTry(api) {
     proof.hidden = false;
     proof.textContent = line;
     const ul = $('tr-sigs');
-    ul.innerHTML = sigs.map((g, i) => `<li>${i === 0 ? 'Signature of the change' : `Signature of confirmed statement ${i}`} (first 8 bytes): <code>${esc(g)}</code></li>`).join('');
+    ul.innerHTML = sigs.map((g, i) => `<li>${i === 0 ? 'Proof of the change' : `Proof of confirmed statement ${i}`} (first 8 bytes): <code>${esc(g)}</code></li>`).join('');
     ul.hidden = false;
     $('tr-cancel').textContent = 'Close';
     st.playing = true;
