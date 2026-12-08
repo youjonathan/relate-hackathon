@@ -210,26 +210,30 @@ def check(name, fn):
 TRY_LOAD_LIMIT = 15000   # ms Try mode may take to be ready to use
 TRY_STORY = os.path.join("web", "sessions", "try", "story.json")
 FINGERPRINT = re.compile(r"[0-9a-f]{4} [0-9a-f]{4} [0-9a-f]{4}")
-# every held word on the page (visible text, placeholder, title, aria-label, a textarea's value), "Go on" and "Later", and a link to #/research
-TRY_SCAN = """(held) => {
+# every held word on the page (visible text, placeholder, title, aria-label, a textarea's value), "Go on" and "Later", a link to #/demo or #/research
+# (by prefix), and a reply button that is not one of the tap's recorded choices (`keep`, the buttons' ids)
+TRY_SCAN = """([held, keep]) => {
   const out = [];
   const bad = (t) => held.some((h) => t.includes(h)) || /\\b(Go on|Later)\\b/.test(t);
   const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   for (let n = w.nextNode(); n; n = w.nextNode()) { const p = n.parentNode.nodeName; if (p !== 'SCRIPT' && p !== 'STYLE' && bad(n.nodeValue)) out.push('text:' + n.nodeValue.slice(0, 50)); }
   document.querySelectorAll('*').forEach((el) => ['placeholder', 'title', 'aria-label', 'value', 'alt'].forEach((a) => { const v = el.getAttribute(a); if (v && bad(v)) out.push(a + ':' + v.slice(0, 50)); }));
   document.querySelectorAll('textarea,input').forEach((el) => { if (el.value && bad(el.value)) out.push('value:' + el.value.slice(0, 50)); });
-  if (document.querySelector('a[href="#/research"]')) out.push('link:#/research');
+  document.querySelectorAll('a[href^="#/demo"], a[href^="#/research"]').forEach((a) => out.push('link:' + a.getAttribute('href')));
+  document.querySelectorAll('[data-tc-reply]').forEach((b) => { if (!keep.includes(b.getAttribute('data-tc-reply'))) out.push('button:' + b.textContent.trim().slice(0, 30)); });
   return out;
 }"""
-# the messages on screen that the story says: each carries the tag, and nothing else does
-TRY_TAGS = """(says) => {
+# the shared agent's messages on screen: each carries the tag
+TRY_TAGS = """() => {
   const ui = window.App.talkDock.state(); const conv = ui.feed[ui.tab];
-  const say = new Set(says);
   const rows = [...document.querySelectorAll('.tc > .tc-row')];
   const tagged = rows.filter((r) => r.querySelector('.tr-tag')).map((r) => (r.querySelector('.tc-b') || {}).textContent);
-  const want = conv.messages.filter((m) => m.from === 'agent' && say.has(m.id) && m.text).map((m) => m.text);
+  const want = conv.messages.filter((m) => m.from === 'agent' && m.text).map((m) => m.text);
   return { want, tagged, tagTexts: [...document.querySelectorAll('.tr-tag')].map((t) => t.textContent) };
 }"""
+SIGNATURE = re.compile(r"[0-9a-f]{4} [0-9a-f]{4} [0-9a-f]{4} [0-9a-f]{4}")
+# typed sentences that are not the decision (the opposite, or only a mention of it): each writes nothing
+OPPOSITES = ["Keep the app; no texts.", "No texts.", "Who takes Texts?", "Volunteers sign up in an app, not by text message.", "What is the weather in Paris?"]
 
 
 def try_checks(browser, base, out):
@@ -240,6 +244,7 @@ def try_checks(browser, base, out):
     ask, confirm, tap = beats["ask"], beats["confirm"], beats["tap"]
     held = [h["text"] for h in story["held"]]
     pick = ask["pick"]
+    keep = [c["button"] for c in tap["choices"]]
     host = base.split("/")[2]
     # the typed decision: other case and other punctuation
     variants = [pick.upper(), re.sub(r"[,.]", "", pick).replace(" ", "  ").title() + "!", pick]
@@ -252,22 +257,16 @@ def try_checks(browser, base, out):
     page.on("request", lambda r: origins.add(r.url.split("/")[2]) if r.url.startswith("http") else None)
     found, tagbad, fingerprints = [], [], []
 
-    def says_for(choice=None, upto=3):
-        ids = set()
-        for b in story["beats"][:upto]:
-            ids |= set(b["says"])
-        return sorted(ids | set(choice["says"] if choice else []))
-
     def scan(label):
-        bad = page.evaluate(TRY_SCAN, held)
+        bad = page.evaluate(TRY_SCAN, [held, keep])
         if bad:
             found.append("%s: %s" % (label, "; ".join(bad[:2])))
 
-    def tags(label, says):
+    def tags(label):
         for tab in ("team", "you"):
             page.click('[data-td="tab"][data-tab="%s"]' % tab)
             page.wait_for_timeout(300)
-            got = page.evaluate(TRY_TAGS, says)
+            got = page.evaluate(TRY_TAGS)
             missing = [w for w in got["want"] if w not in got["tagged"]]
             extra = [t for t in got["tagged"] if t not in got["want"]]
             if missing or extra or any(t != "Scripted reply" for t in got["tagTexts"]):
@@ -299,13 +298,17 @@ def try_checks(browser, base, out):
 
     def off_story():
         n0, panel0 = versions(), page.inner_text("#tr-panel")
-        page.fill('[data-td="in"]', "What is the weather in Paris?")
-        page.click('[data-td="ask"]')
-        page.wait_for_function("(p) => document.querySelector('.td').innerText.includes(p)", arg=pick, timeout=10000)
-        assert "one scripted story" in dock(), "no plain line: %r" % dock()[-200:]
-        assert versions() == n0 and not page.query_selector('a.tc-open[href*="#/new/"]') and page.inner_text("#tr-panel") == panel0, "the sentence wrote something"
-        scan("after the off-story line")
-    check("Try ask: a sentence that is not the decision gets one plain line and writes nothing", off_story)
+        for sentence in OPPOSITES:
+            page.fill('[data-td="in"]', sentence)
+            page.click('[data-td="ask"]')
+            page.wait_for_selector(".td-err", timeout=10000)
+            page.wait_for_timeout(400)
+            assert "one scripted story" in dock() and pick in page.inner_text(".td-err") and "Pick it" in page.inner_text(".td-err"), "no plain line with the decision for %r: %r" % (sentence, dock()[-200:])
+            bubbles = page.evaluate("[...document.querySelectorAll('.tc-b')].map((b) => b.textContent)")
+            assert pick not in bubbles and sentence not in bubbles, "a bubble shows words she did not type for %r" % sentence
+            assert versions() == n0 and not page.query_selector('a.tc-open[href*="#/new/"]') and page.inner_text("#tr-panel") == panel0, "%r wrote something" % sentence
+        scan("after the off-story lines")
+    check("Try ask: %d sentences that are not the decision (the opposite, a mention of texts) get one plain line and write nothing" % len(OPPOSITES), off_story)
 
     def the_start():
         page.click('[data-td="tab"][data-tab="team"]')
@@ -317,13 +320,17 @@ def try_checks(browser, base, out):
         def the_ask():
             n0 = versions()
             if how == "pick":
+                hide = page.query_selector('[data-td="hide"]')
+                if hide:   # the Talk panel hidden: "Pick it" opens it again
+                    hide.click()
+                    page.wait_for_function("!document.querySelector('[data-td=\"in\"]')", timeout=10000)
                 page.click('[data-tr="pick"]')
             else:
                 page.fill('[data-td="in"]', how)
                 page.click('[data-td="ask"]')
             page.wait_for_selector('a.tc-open[href*="#/new/"]', timeout=20000)
             scan("after the ask")
-            tags("after the ask", says_for(None, 1))
+            tags("after the ask")
             state["n0"] = n0
         check("Try ask (%s): the decision is sent and the drafted change appears" % label, the_ask)
 
@@ -338,6 +345,8 @@ def try_checks(browser, base, out):
             assert not also or "This click also confirms:" in text, "no 'This click also confirms:' block"
             miss = [l for a in also for l in a["shows"] if l not in text]
             assert not miss, "the also block lacks %r" % miss[0]
+            statements = page.evaluate("[...document.querySelectorAll('#tr-card .tr-statement')].map((b) => b.textContent)")
+            assert statements == [confirm["statement"]] + [a["statement"] for a in also], "the card's exact statements are %r" % [t[:40] for t in statements]
             if first:
                 shot(page, out, "try-confirm.png")
             page.click("#tr-confirm")
@@ -345,8 +354,11 @@ def try_checks(browser, base, out):
             proof = page.inner_text("#tr-proof")
             fp = FINGERPRINT.search(proof)
             assert "stand-in key made in this page" in proof and fp, "the key line is %r" % proof[:140]
+            sigs = page.evaluate("[...document.querySelectorAll('#tr-sigs li')].map((li) => li.textContent)")
+            assert len(sigs) == 1 + len(also) and all(SIGNATURE.search(t) for t in sigs), "the signature lines are %r" % sigs
+            assert len({SIGNATURE.search(t).group(0) for t in sigs}) == len(sigs), "two signatures read the same: %r" % sigs
             fingerprints.append(fp.group(0))
-        check("Try confirm card (%s): the exact statement, every shows line, the also block, the stand-in key's label and fingerprint" % label, card)
+        check("Try confirm card (%s): the exact statement, every shows line, the also block with each exact text, the stand-in key's label and fingerprint, each signature" % label, card)
 
         def play():
             page.wait_for_selector('[data-tr="skip"]', timeout=20000)
@@ -360,7 +372,7 @@ def try_checks(browser, base, out):
             assert sorted(pills) == sorted(c["label"] for c in tap["choices"]), "the buttons are %r" % pills
             assert versions() == state["n0"] + 1, "the confirm did not write one new version"
             scan("after the confirm play")
-            tags("after the confirm play", says_for(None, 3))
+            tags("after the confirm play")
         check("Try play (%s): Confirm runs the play, Skip to the end reaches its step, \"%s\" is asked" % (label, tap_message["text"].split(". ")[-1]), play)
 
         def tapped():
@@ -377,7 +389,7 @@ def try_checks(browser, base, out):
             if first:
                 shot(page, out, "try-after-tap.png")
             scan("after tapping %s" % choice["label"])
-            tags("after tapping %s" % choice["label"], says_for(choice, 3))
+            tags("after tapping %s" % choice["label"])
             page.click("#rp-queries-btn")
             for i in range(len(story["queries"])):
                 page.click('[data-q="%d"]' % i)
@@ -397,10 +409,15 @@ def try_checks(browser, base, out):
         check("Try tap (%s): %s" % (label, "the line that %s heard the hand-off, with a time" % choice["heard"]["helper"] if choice.get("heard") else "no 'heard' line after Not yet"), tapped)
 
         def reset():
+            hide = page.query_selector('[data-td="hide"]')
+            if hide:
+                hide.click()
             page.click('[data-tr="reset"]')
             page.wait_for_function("document.querySelector('#tr-panel') && document.querySelector('#tr-panel').innerText.includes('Tell All-Nighter') && !document.querySelector('a.tc-open[href*=\"#/new/\"]')", timeout=20000)
             page.wait_for_timeout(1500)
             assert not page.query_selector('.tc-pill[data-tc-msg="%s"]' % tap["message"]), "the tap's buttons are still there"
+            assert page.query_selector('[data-td="in"]'), "the Talk panel is still hidden after Reset"
+            assert not page.query_selector(".tc-err"), "an error line survives Reset"
             page.click('[data-td="tab"][data-tab="team"]')
             assert all(t in dock() for t in start_texts), "the start answers are not back"
             assert versions() == state["n0"], "Reset left the written version in the store"
@@ -416,8 +433,8 @@ def try_checks(browser, base, out):
     for label, how, choice in (("Pick it", "pick", tap["choices"][0]), ("typed, other case", variants[0], tap["choices"][1]), ("typed, other case and punctuation", variants[1], tap["choices"][2])):
         found.clear(), tagbad.clear()
         run_path(label + " / " + choice["label"], how, choice, not fingerprints)
-        check("Try held words (%s / %s): no held text, no \"Go on\" or \"Later\", no link to #/research, after every beat and on Graph, Product, the change page, AI helpers and the Queries drawer" % (label, choice["label"]), none_found(list(found)))
-        check("Try tag (%s / %s): every message the story says carries the Scripted reply tag" % (label, choice["label"]), none_found(list(tagbad)))
+        check("Try held words (%s / %s): no held text, no \"Go on\" or \"Later\", no link under #/demo or #/research, no reply button but the recorded choices, after every beat and on Graph, Product, the change page, AI helpers and the Queries drawer" % (label, choice["label"]), none_found(list(found)))
+        check("Try tag (%s / %s): every shared-agent message carries the Scripted reply tag" % (label, choice["label"]), none_found(list(tagbad)))
 
     def distinct_keys():
         assert len(fingerprints) == 3 and len(set(fingerprints)) == 3, "the fingerprints are %r" % fingerprints
