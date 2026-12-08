@@ -718,8 +718,8 @@ def helper_messages(asks: list, person: str | None) -> list:
         else:
             out.append(msg(f"{a['id']}:helpera", "agent", HELPER_ANSWERED.format(who=who(ans.get("by")), words=ans["words"]),
                            ans.get("at") or "", note=" ".join(notes)))
-        for n, l in enumerate(a.get("later") or []):   # each later answer, in time order, under the counted one
-            out.append(msg(f"{a['id']}:helperlater{n}", "agent", HELPER_ALSO.format(who=who(l.get("by")), words=l["words"]), l.get("at") or ""))
+        for l in a.get("later") or []:   # each later answer, in time order, under the counted one, kept by its own id
+            out.append(msg(f"{a['id']}:helperlater:{l['id']}", "agent", HELPER_ALSO.format(who=who(l.get("by")), words=l["words"]), l.get("at") or ""))
     return sorted(out, key=lambda m: m["at"])
 
 
