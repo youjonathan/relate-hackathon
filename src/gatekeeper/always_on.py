@@ -13,12 +13,13 @@ import os
 import signal
 import socket
 import stat
+import subprocess
 import sys
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import changes, codexwake, demostate, demotests, handoutheard, switches
+from . import changes, codexwake, demo, demostate, demotests, handoutheard, switches
 from . import sync as sync_mod
 from .client import MAX_LINE, PENDING_LOCK_NAME, socket_address
 from .gatekeeper import Gatekeeper, GatekeeperError, Outcome
@@ -92,6 +93,8 @@ class AlwaysOn:
         self._tests_ran: dict[str, str] = {}  # step id -> what was last run for it (the newest result's id and the reasons)
         self._tests_info = {"running": None, "last": None, "error": None}
         self._checkout: Path | None = None
+        self._looked = None  # (change log size, the checkout's HEAD) at the last good look at the demo steps
+        self._ro = None  # the demo-tests thread's own read-only connection to the store (made on first look)
         self._file_error = False  # the error in `_tests_info` is the tests file's
         self._closed = False  # the final state file (`up` false) has been written: no later write may undo it
         self._slips = sync_mod.SlipSharing()  # the slip exchange's memory between rounds
@@ -316,13 +319,56 @@ class AlwaysOn:
     def _tests_loop(self) -> None:
         """One round each time something may have changed (after a sync round and after an accepted person's
         change). One test at a time, here, never on the writer thread."""
-        while not self.stop_event.is_set():
-            self.tests_now.wait()
-            self.tests_now.clear()
-            if self.stop_event.is_set():
-                return
-            if switches.is_on(demotests.SWITCH, self.copy.root):
-                self._tests_round()
+        try:
+            while not self.stop_event.is_set():
+                self.tests_now.wait()
+                self.tests_now.clear()
+                if self.stop_event.is_set():
+                    return
+                if switches.is_on(demotests.SWITCH, self.copy.root):
+                    self._tests_round()
+        finally:
+            self._close_reader()
+
+    def _open_reader(self):
+        """This thread's own read-only connection to the store, as the page server has (Relate's live read-only
+        server): it reads while the writer thread writes and never waits behind it."""
+        from .pagedata import ReadOnlyConnection  # not at the top: `up` without the switch never loads it
+        return ReadOnlyConnection(self.copy.graph_dir)
+
+    def _close_reader(self) -> None:
+        ro, self._ro = self._ro, None
+        if ro is not None:
+            with contextlib.suppress(Exception):
+                ro.close()
+
+    def _signature(self) -> tuple:
+        """What could have changed the answer: the change log's size (it only grows) and the checkout's HEAD
+        (read without taking git's lock)."""
+        try:
+            size = self.copy.changes_path.stat().st_size
+        except OSError:
+            size = None
+        try:
+            head = subprocess.run(["git", "-C", str(self._checkout), "rev-parse", "HEAD"], capture_output=True,
+                                  text=True, timeout=10, env={**os.environ, "GIT_OPTIONAL_LOCKS": "0"}).stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            head = None
+        return size, head or None
+
+    def _look(self) -> list[dict]:
+        """The runner's view of every idea that has a current demo (step ids are unique across ideas), read on
+        this thread's own connection."""
+        if self._ro is None or self._ro.broken:
+            self._close_reader()
+            self._ro = self._open_reader()
+        reader = demostate.Reader(self._ro)
+        view: list[dict] = []
+        for idea in reader(demostate.IDEAS):
+            if demo.pick_current(reader(demo.CURRENT_DEMOS, {"i": idea["id"]})) is None:
+                continue  # an idea whose steps are not confirmed yet has nothing to run
+            view += demostate.runner_view(self._ro, self.copy.changes_path, self.project, self.copy.name, idea["id"])
+        return view
 
     def _tests_error(self, text: str | None) -> None:
         if text and text != self._tests_info["error"]:  # the same trouble is said once
@@ -335,16 +381,20 @@ class AlwaysOn:
         try:
             if self._checkout is None:
                 self._checkout = demotests.checkout_of(self.project)
+            signature = self._signature()  # taken before the look, so a change during it is looked at next round
+            if signature == self._looked:
+                return  # nothing changed since the last good look
             try:
-                view = self._read(lambda conn, last: demostate.runner_view(conn, self.copy.changes_path, self.project,
-                                                                           self.copy.name))
-            except demostate.DemoStateError:
-                return  # no idea or no demo yet: nothing to run
+                view = self._look()
+            except Exception as e:  # said in one line, never silently; the next round looks again
+                self._file_error = True
+                return self._tests_error(f"could not read the demo steps: {_shown(f'{type(e).__name__}: {e}', 200)}")
             try:
                 tests = demotests.load_tests(self._checkout)
             except demotests.DemoTestsError as e:
                 self._file_error = True
                 return self._tests_error(str(e))
+            self._looked = signature
             if self._file_error:  # the tests file reads now; a result that was not recorded stays said
                 self._file_error = False
                 self._tests_error(None)

@@ -7,24 +7,30 @@ import json
 import signal
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
 import pytest
 
 import test_changes
-from gatekeeper import cli, keys, start
+from gatekeeper import cli, demostate, keys, start
+from gatekeeper.always_on import AlwaysOn
+from gatekeeper.changes import build_statement
+from gatekeeper.gatekeeper import Gatekeeper
+from gatekeeper.pagedata import PageDataError
 from gatekeeper.copy import Copy, install_slip
 from test_always_on import ENV, Up, wait_for
 from test_changes import C, HELPER_ALLOW, L, b64
 from test_demo_state import CAL, MATCHING, REPORTS, S1, S2, S3, S4, clock, put, scene, v2_text  # noqa: F401  (clock: a fixture)
 from test_demo_state import world  # noqa: F401  (a fixture, used through `tworld`)
-from test_demo_statements import sync_both
+from test_demo_statements import steps_text, sign, sync_both
 from test_demo_test_state import result_of, tworld  # noqa: F401  (tworld: a fixture)
 from test_demo_tests_cli import graph_testruns
 from test_demo_tests_runner import alive
 
 NEW = "choice-laptop-new"
+OTHER, T1 = "choice-laptop-other", "demostep-laptop-t1"
 SEEDED = {f"testrun-laptop-a{n}" for n in range(1, 5)} | {f"testrun-cloud-c{n}" for n in range(1, 5)}  # made by the scene; a re-run's id is 8 hex digits
 
 
@@ -261,6 +267,135 @@ def test_a_result_that_cannot_be_recorded_does_not_run_the_test_again_until_a_ne
     assert ran(marker) == ["s1", "s1"]
     assert up.stop() == 0
     assert new_testruns(tworld.laptop) == []
+
+
+# ---- the look: its own connection, only when something changed, every idea ----------------------
+
+class _Rows:
+    def __init__(self, rows):
+        self.rows = rows
+
+    def fetchall(self):
+        return [type("Row", (), {"data": lambda self, r=r: r})() for r in self.rows]
+
+
+class FakeConn:
+    """A stand-in for the thread's own read-only connection: one idea, with one confirmed demo."""
+    broken = False
+
+    def execute(self, statement, params=None):
+        if statement == demostate.IDEAS:
+            return _Rows([{"id": "idea-x", "title": "t"}])
+        return _Rows([{"id": "demo-x", "at": "2026-11-28T11:10:00Z"}])  # CURRENT_DEMOS
+
+    def close(self):
+        pass
+
+
+@pytest.fixture
+def inproc(tworld, clock, tmp_path):
+    """An `AlwaysOn` in this process (no thread started, no socket) over the tested scene, whose look uses a stand-in
+    connection and a counting `runner_view`; `looks` lists each look's thread."""
+    scene_tested(tworld, clock)
+    repo = make_project(tmp_path, {S1: echo_to(tmp_path / "marker", "s1")})
+    with Gatekeeper.open(tworld.laptop, lock_attempts=2, lock_wait=0.05) as gk:
+        on = AlwaysOn(gk, tworld.shared, L, 60, project=repo)
+        on._open_reader = FakeConn
+        looks, gate = [], threading.Event()
+        gate.set()
+
+        def counting(conn, changes_path, project, copy_name, idea=None):
+            looks.append((idea, threading.current_thread()))
+            assert gate.wait(30)
+            return []
+        real = demostate.runner_view
+        demostate.runner_view = counting
+        try:
+            yield on, gk, repo, looks, gate
+        finally:
+            demostate.runner_view = real
+            on.stop_event.set()
+
+
+def test_a_round_never_holds_the_writer_thread(inproc):
+    on, gk, repo, looks, gate = inproc
+    gate.clear()  # the look is in progress until the test lets it go
+    round_ = threading.Thread(target=on._tests_round)
+    round_.start()
+    try:
+        wait_for(lambda: looks, "the look to begin")
+        assert looks[0][1] is round_ and looks[0][1] is not gk._thread  # the look is on the round's own thread
+        answered = []
+        asker = threading.Thread(target=lambda: answered.append(gk.info()))
+        asker.start()
+        asker.join(5)
+        assert answered, "a request waited behind the look"
+    finally:
+        gate.set()
+        round_.join(30)
+    assert not round_.is_alive()
+
+
+def test_nothing_changed_means_no_look_and_a_longer_log_or_a_new_head_means_one(inproc):
+    on, gk, repo, looks, gate = inproc
+    on._tests_round()
+    assert len(looks) == 1
+    on._tests_round()
+    on._tests_round()
+    assert len(looks) == 1  # same log, same HEAD: no look
+    put(gk, L, action="add_item", kind="Agent", item_id="agent-laptop-zed", fields={"name": "Zed", "tool": "t"})
+    on._tests_round()
+    assert len(looks) == 2  # the log grew
+    on._tests_round()
+    assert len(looks) == 2
+    git(repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "more")
+    on._tests_round()
+    assert len(looks) == 3  # HEAD moved
+    on._tests_round()
+    assert len(looks) == 3
+
+
+def test_a_read_that_fails_is_said_in_state_and_looked_at_again_next_round(inproc):
+    on, gk, repo, looks, gate = inproc
+
+    def broken():
+        raise PageDataError("the read-only server did not start")
+    on._open_reader = broken
+    on._tests_round()
+    assert on._tests_info["error"] == "could not read the demo steps: PageDataError: the read-only server did not start"
+    assert on.state()["demo_tests"]["error"] == on._tests_info["error"] and looks == []
+    on._open_reader = FakeConn  # the trouble goes: the next round looks, and the line is cleared
+    on._tests_round()
+    assert len(looks) == 1 and on._tests_info["error"] is None
+
+
+def test_with_two_ideas_each_with_a_current_demo_the_tests_of_both_run(tworld, clock, tmp_path, ups):
+    scene_tested(tworld, clock, steps=(S1,), change=False)
+    laptop = tworld.open(tworld.laptop)
+    clock.t = "2026-11-28T11:41:00Z"
+    other = build_statement(test_changes.MAYA, "laptop", "version-laptop-v9", "idea-laptop-i2", "another app", "r", "", (), (),
+                            [(OTHER, "version-laptop-v9", "Other part")], "Other idea")
+    assert tworld.submit(laptop, other).outcome == "accepted"
+    steps = steps_text(demo_id="demo-laptop-d9", steps=[(T1, [OTHER], "Open the other part")], idea="idea-laptop-i2")
+    assert sign(tworld, laptop, steps).outcome == "accepted"
+    clock.t = "2026-11-28T11:45:00Z"
+    result_of(laptop, "a9", T1)
+    clock.t = "2026-11-28T12:00:00Z"
+    text = v2_text((), adds=[(NEW, CAL, "New view")])
+    assert tworld.submit(laptop, text).outcome == "accepted"
+    more = build_statement(test_changes.MAYA, "laptop", "version-laptop-v10", "idea-laptop-i2", "another app", "r", "version-laptop-v9",
+                           ["choice-laptop-other"], (), [("choice-laptop-other2", OTHER, "More of it")])
+    assert tworld.submit(laptop, more).outcome == "accepted"
+    tworld.close_all()
+    marker = tmp_path / "marker"
+    repo = make_project(tmp_path, {S1: echo_to(marker, "s1"), T1: echo_to(marker, "t1")})
+    up = ups(tworld.laptop, tworld.shared, L, project=repo).ready()
+    wait_for(lambda: sorted(ran(marker)) == ["s1", "t1"], "the tests of both ideas to run")
+    wait_for(lambda: (status(up)["demo_tests"]["last"] or {}).get("recorded"), "the results to be recorded")
+    rounds(up, 4)
+    assert sorted(ran(marker)) == ["s1", "t1"] and status(up)["demo_tests"]["error"] is None
+    assert up.stop() == 0
+    assert sorted(r["step"] for r in new_testruns(tworld.laptop) if r["id"] != "testrun-laptop-a9") == [S1, T1]  # a9: the scene's own
 
 
 # ---- stopping up -------------------------------------------------------------------------------
