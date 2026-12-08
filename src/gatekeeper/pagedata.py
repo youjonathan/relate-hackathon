@@ -66,6 +66,10 @@ LISTED = (
 
 ENDED = endings.ENDED
 
+ROOMS = (
+    "MATCH (a:Agent)-[:READ_ROOM]->(r:Room) RETURN a.id AS agent, r.tool AS tool, r.reading AS reading, "
+    "r.left AS left, r.at AS at ORDER BY r.at DESC, r.id DESC")
+
 GRAPH_ITEMS = (
     "MATCH (n) WHERE any(l IN labels(n) WHERE l IN $kinds) "
     "RETURN n.id AS id, labels(n) AS labels, properties(n) AS props ORDER BY id")
@@ -568,8 +572,24 @@ class PageData:
 
     def rooms(self) -> list[dict]:
         """`GET /api/room`: the newest `Room` reading of each laptop and tool, as `{"copy", "tool", "reading", "left",
-        "at"}` (docs/room.md). Seam stub: nothing is read yet, so the list is empty. Reads only; never writes."""
-        return []
+        "at"}` (docs/room.md): the laptop is the copy that made the Agent (`decided.laptop_of`), `left` a number or
+        None. A copy whose kinds have no `Room` gives []. Reads only; never writes."""
+        if "Room" not in self.kinds.fields:
+            return []
+        from . import decided as decided_mod
+
+        def ask():
+            newest: dict[tuple[str, str], dict] = {}
+            for r in self._rows(ROOMS):
+                copy = decided_mod.laptop_of(r["agent"])
+                if copy is None or r["tool"] is None or (copy, r["tool"]) in newest:
+                    continue
+                left = r["left"]
+                newest[(copy, r["tool"])] = {"copy": copy, "tool": r["tool"], "reading": r["reading"],
+                                             "left": int(left) if isinstance(left, str) and left.isdigit() else None,
+                                             "at": r["at"]}
+            return sorted(newest.values(), key=lambda x: (x["copy"], x["tool"]))
+        return self._read(ask)
 
     def _questions_for_queue(self) -> dict | None:
         """The questions read the queue's question items are made from; None with the `questions` switch off."""

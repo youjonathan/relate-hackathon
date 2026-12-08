@@ -132,7 +132,14 @@ class TalkChatWrites:
                 listed = invites.state(home) if home is not None else []
             except NotImplementedError:   # the stub period: no invites are read
                 listed = []
+        rooms = None
+        if switches.is_on("room", self.root):
+            try:
+                rooms = data.rooms()
+            except Exception:   # a reading that cannot be read leaves the order as it was, with every reading unknown
+                rooms = []
         return talkchat.Inputs(
+            rooms=rooms, tools={h["id"]: h.get("tool") for h in helpers},
             person=self.person, turns=turns, state=cstate, found=found, news=news,
             take=talkchat.take_part(helpers, event, held, versions), handed=talkchat.handed_of(held, titles),
             people=self._team_people(), decided=self._decided(data), asks=asks, invites=listed), helpers, held, nstate
