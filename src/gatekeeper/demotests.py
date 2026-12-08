@@ -319,12 +319,18 @@ def _try_lock(path: Path):
     without following a symlink, inside the checked folder."""
     dir_fd = _open_lock_folder(path.parent)
     try:
-        try:
-            fd = os.open(path.name, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600, dir_fd=dir_fd)
-        except OSError as e:
-            if e.errno == errno.ELOOP:
-                raise OSError(e.errno, f"{path} is a symlink") from None
-            raise
+        for attempt in range(20):
+            try:
+                fd = os.open(path.name, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600, dir_fd=dir_fd)
+                break
+            except FileNotFoundError:  # macOS: two callers creating the same file at once may see this; try again
+                if attempt == 19:
+                    raise
+                time.sleep(0.005)
+            except OSError as e:
+                if e.errno == errno.ELOOP:
+                    raise OSError(e.errno, f"{path} is a symlink") from None
+                raise
     finally:
         os.close(dir_fd)
     try:
