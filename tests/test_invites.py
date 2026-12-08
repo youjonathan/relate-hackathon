@@ -71,12 +71,12 @@ def test_an_invite_is_made_as_join_invite_makes_it(world):
 
 def test_with_a_github_login_the_line_offers_the_person_path(world):
     got = invites.make(world.oh.root, "priya", github="priya-gh")
-    assert got["name"] == "priya-m2"   # a person cannot share a name with the copy that carries her
+    assert got["name"] == "priya-laptop"   # named as `start` names a new person's laptop; a person cannot share her copy's name
     assert got["line"] == f"{join.script_line()} {got['code']} --github priya-gh --person priya"
-    assert join.parse_code(got["code"])["copy"] == "priya-m2"
-    assert entry_of(world, "priya-m2")["github"] == "priya-gh" and entry_of(world, "priya-m2")["person"] == "priya"
-    again = invites.make(world.oh.root, "priya", github="priya-gh")
-    assert again["name"] == "priya-m3"
+    assert join.parse_code(got["code"])["copy"] == "priya-laptop"
+    assert entry_of(world, "priya-laptop")["github"] == "priya-gh" and entry_of(world, "priya-laptop")["person"] == "priya"
+    with pytest.raises(invites.InviteError, match="already used"):   # the person is now in use
+        invites.make(world.oh.root, "priya", github="priya-gh")
     named = invites.make(world.oh.root, "priya-mac", github="priya-gh", person="priya-p")
     assert named["name"] == "priya-mac" and named["line"].endswith(" --github priya-gh --person priya-p")
 

@@ -59,7 +59,7 @@ def make(home, name, github=None, person=None) -> dict:
     plain line when it cannot be made (a name in use, a bad name, no owner key).
 
     With `github` and no `person`, `name` is the person's name, and a person cannot share a name with the copy
-    that carries her (`join` refuses it), so the copy is `<name>-m2` (or `-m3` ...): `name` in the answer is the
+    that carries her (`join` refuses it), so the copy is named as `start` names a new person's laptop, `<name>-laptop`: `name` in the answer is the
     copy's name, the one `join invite --name NAME` takes."""
     home, saved, copy = _owner(home)
     if not isinstance(name, str) or not name.strip():
@@ -83,10 +83,7 @@ def make(home, name, github=None, person=None) -> dict:
             if book.history(person) or person in taken:
                 raise InviteTaken(f"The name {person} is already used by a person or laptop here.")
             if name == person:
-                k = 2
-                while f"{person}-m{k}" in taken:
-                    k += 1
-                name = f"{person}-m{k}"
+                name = person + start.COPY_SUFFIX
         if not join.COPY_NAME.fullmatch(name) or len(name) > join.NAME_MAX:
             raise InviteError(f"A name is lowercase letters, digits and hyphens, starting with a letter, at most "
                               f"{join.NAME_MAX} characters.")
