@@ -47,16 +47,13 @@ def make_store(tmp_path):
         s.close()
 
 
-@pytest.fixture
-def off(monkeypatch, tmp_path_factory):
-    """The `talk` switch off for this process and for every `up`, hook and command a test starts through
-    `test_always_on.ENV`, with the shipped file left as it is: a `sitecustomize` first on their PYTHONPATH reads the
-    switches from a file of the test's own. A test that checks the off case uses this and does not rely on the file."""
+def _switches_off(monkeypatch, tmp_path_factory, *names):
     from test_always_on import ENV
 
     from gatekeeper import switches
     folder = tmp_path_factory.mktemp("switches-off")
-    (folder / "switches.json").write_text(json.dumps({"talk": False}), encoding="utf-8")
+    shipped = json.loads(switches.FILE.read_text(encoding="utf-8"))
+    (folder / "switches.json").write_text(json.dumps({**shipped, **{n: False for n in names}}), encoding="utf-8")
     (folder / "sitecustomize.py").write_text(
         "import pathlib\nfrom gatekeeper import switches\n"
         f"switches.FILE = pathlib.Path({str(folder / 'switches.json')!r})\n", encoding="utf-8")
@@ -64,6 +61,22 @@ def off(monkeypatch, tmp_path_factory):
     monkeypatch.setitem(ENV, "RELATE_SWITCHES_ON", "")
     monkeypatch.delenv("RELATE_SWITCHES_ON", raising=False)
     monkeypatch.setattr(switches, "FILE", folder / "switches.json")
+
+
+@pytest.fixture
+def off(monkeypatch, tmp_path_factory):
+    """The `talk` switch off, every other switch as the shipped file has it, for this process and for every `up`,
+    hook and command a test starts through `test_always_on.ENV`: a `sitecustomize` first on their PYTHONPATH reads the
+    switches from a file of the test's own. A test that checks the off case of `talk` uses this and does not rely on
+    the shipped file; one that needs another switch off too uses `decided_off` or says so itself."""
+    _switches_off(monkeypatch, tmp_path_factory, "talk")
+
+
+@pytest.fixture
+def decided_off(monkeypatch, tmp_path_factory):
+    """The `decided` switch off, every other switch as the shipped file has it, the same way as `off` does for `talk`.
+    A test that needs both off asks for `off` and `decided_off` together (the second file wins, so it sets both)."""
+    _switches_off(monkeypatch, tmp_path_factory, "decided")
 
 
 _TEAM_FILE = Path(__file__).resolve().parent.parent / "kinds" / "team.toml"
