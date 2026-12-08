@@ -9,7 +9,7 @@ from gatekeeper.pagedata import PageData, ReadOnlyConnection
 from test_always_on import ups  # noqa: F401  (the `ups` fixture)
 from test_changes import C, L, MAYA
 from test_handout_records import sync_all
-from test_talk_messages_records import CLOUD_AGENT, LAPTOP_AGENT, with_agents, world  # noqa: F401
+from test_talk_messages_records import CLOUD_AGENT, LAPTOP_AGENT, hear, with_agents, world  # noqa: F401
 
 THEO = "theo"
 
@@ -30,9 +30,10 @@ def shown_to_the_helper(root, agent):
         conn.close()
 
 
-def both_answer(world, ups, first_by_cloud=True):
+def both_answer(world, ups, first_by_cloud=True, hears_before_sync=False):
     """The laptop's helper asks and both copies know it; then each laptop answers it (the cloud's person first, a
-    second apart, so the earlier is known) and the two sync. Returns (turn, the cloud's answer, the laptop's answer)."""
+    second apart, so the earlier is known) and the two sync; with `hears_before_sync` the laptop's helper hears its
+    own laptop's (later) answer first. Returns (turn, the cloud's answer, the laptop's answer)."""
     import time
     up_a, up_b = with_agents(world, ups)
     turn = talkrecords.record_helper_question(world.laptop, LAPTOP_AGENT, "Passkeys or passwords?")
@@ -44,6 +45,8 @@ def both_answer(world, ups, first_by_cloud=True):
     late = talkrecords.record_message(world.laptop, LAPTOP_AGENT, "Passwords.", MAYA, turn)
     # before the sync each laptop counts the answer it gave
     assert questions(world.laptop)[0]["answer"]["id"] == late and questions(world.cloud)[0]["answer"]["id"] == early
+    if hears_before_sync:
+        hear(up_a, "laptop", LAPTOP_AGENT, late)
     sync_all(world, up_a, up_b)
     return turn, early, late
 
@@ -91,3 +94,20 @@ def test_a_helper_that_heard_nothing_is_shown_the_counted_answer_and_no_later_on
         [m] = shown_to_the_helper(root, LAPTOP_AGENT)
         assert hooks.message_text(m).startswith('The team answered this helper\'s question "Passkeys or passwords?": "Passkeys."')
         assert "Passwords" not in hooks.message_text(m)
+
+
+def test_a_helper_that_heard_the_later_answer_before_the_sync_is_told_once_which_answer_counts(world, ups):
+    turn, early, late = both_answer(world, ups, hears_before_sync=True)
+    [m] = shown_to_the_helper(world.laptop, LAPTOP_AGENT)
+    assert m["id"] == early
+    assert hooks.message_text(m) == f"{THEO} answered first: “Passkeys.”. That answer counts; {MAYA}'s “Passwords.” came later."
+    up = ups(world.laptop, world.shared, L, every="30").ready()   # the sync stopped the first `up`
+    hear(up, "laptop", LAPTOP_AGENT, early)   # what the hook records once it has shown the line
+    assert shown_to_the_helper(world.laptop, LAPTOP_AGENT) == []
+
+
+def test_a_helper_that_heard_no_answer_before_the_sync_gets_the_ordinary_answer_wording(world, ups):
+    turn, early, late = both_answer(world, ups)
+    [m] = shown_to_the_helper(world.laptop, LAPTOP_AGENT)
+    assert "heard_other" not in m
+    assert hooks.message_text(m) == 'The team answered this helper\'s question "Passkeys or passwords?": "Passkeys." (sent by theo)'
