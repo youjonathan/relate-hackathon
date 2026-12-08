@@ -81,8 +81,8 @@ def test_try_prints_the_demo_section_after_the_others():
     assert "Deadline Dec 11, 2026 @ 6:00pm PST (2026-12-12T02:00:00Z): 326.5 hours left." in demo
     lines = demo.splitlines()
     steps = [l for l in lines if l.startswith("  ") and l[2:3].isdigit() and "  [" in l]
-    assert [s.split("  [")[1] for s in steps] == ["broken by a cut]", "worked]", "run it again]", "never run]"]
-    assert [s[2] for s in steps] == ["3", "1", "2", "4"]  # broken first, then the demo's order
+    assert [s.split("  [")[1] for s in steps] == ["broken (test failed)]", "broken by a cut]", "worked]", "never run]"]
+    assert [s[2] for s in steps] == ["2", "3", "1", "4"]  # broken first, then the demo's order
     assert "broken: 'Reminders' needs 'Google sign-in': 'Google sign-in' was cut by maya at 2026-11-28T11:02:00Z" in demo
     assert "last run: maya at 11:22:30, and no new work and no file touched for the first time under this step" in demo
     assert "last run: maya at 11:24:10" in demo
@@ -90,7 +90,7 @@ def test_try_prints_the_demo_section_after_the_others():
     assert "changed since the run: new work 'Dashboard filters' for 'Dashboard', taken by priya-claude-2" in demo
     assert "work-priya" not in demo and "agent-priya" not in demo
     assert "choice-maya-dashboard" not in demo
-    assert "1 broken by a cut, 1 run it again, 1 never run, 1 worked (of 4 steps" in demo
+    assert "1 broken by a cut, 1 never run, 1 worked, 1 broken (test failed) (of 4 steps" in demo
     assert "MATCH (s:DemoStep)-[:STEP_OF]->(:Demo {id: $d})" in demo and "MATCH (r:Run)-[:OF]->(s:DemoStep)" in demo
     assert "$d = the demo's id" in demo and "graph reads in all" in demo
 

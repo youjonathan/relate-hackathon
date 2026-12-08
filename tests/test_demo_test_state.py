@@ -20,7 +20,7 @@ from test_changes import C, HELPER_ALLOW, L, b64
 from test_demo_state import (CAL, MATCHING, REPORTS, RUN_AT, S1, S2, S3, S4, V2, clock, demostate as _d,  # noqa: F401
                              put, read, scene, sign_v2, step, states, touch, take, v2_text, world)
 from test_demo_statements import sync_both
-from test_try import try_cmd
+from test_try import ROOT, try_cmd
 
 assert _d is demostate
 
@@ -387,9 +387,11 @@ def test_the_command_with_the_switch_off_is_the_old_output_byte_for_byte(tworld,
         assert f"  {ln}" in off_lines
 
 
-def test_try_prints_the_test_lines_in_its_demo_section_only_with_the_switch_on(monkeypatch):
+def test_try_prints_the_test_lines_in_its_demo_section_only_with_the_switch_on(monkeypatch, demo_tests_off):
     monkeypatch.delenv("RELATE_SWITCHES_ON", raising=False)
-    off = try_cmd().stdout
+    # `./try` sets its own PYTHONPATH, so the off run goes straight to the module with the switch-off file's
+    off = subprocess.run([str(ROOT / ".venv" / "bin" / "python"), "-m", "gatekeeper.trycmd"], capture_output=True, text=True,
+                         env=dict(ENV), cwd=ROOT, timeout=120).stdout
     monkeypatch.setenv("RELATE_SWITCHES_ON", "demo_tests")
     r = try_cmd()
     assert r.returncode == 0 and r.stderr == ""
@@ -428,7 +430,7 @@ def _page_answer(tworld, switch_on, monkeypatch):
         page.stop()
 
 
-def test_get_api_demo_carries_tests_and_each_steps_test_only_with_the_switch_on(tworld, clock, ups, monkeypatch):
+def test_get_api_demo_carries_tests_and_each_steps_test_only_with_the_switch_on(tworld, clock, ups, monkeypatch, demo_tests_off):
     scene_with_results(tworld, clock)
     up = ups(tworld.laptop, tworld.shared, L, every="30").ready()
     on = _page_answer(tworld, True, monkeypatch)["demo"]

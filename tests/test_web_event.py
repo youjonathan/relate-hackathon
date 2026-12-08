@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from gatekeeper import demo, demostate, event, eventstate, pagedata, researchstate, session
+from gatekeeper import demo, demostate, event, eventstate, pagedata, researchstate, session, switches
 from test_webreplay import require_fresh
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -151,6 +151,10 @@ def results(replay, tmp_path_factory):
     # run later in the same process see the HOME they started with
     with pytest.MonkeyPatch.context() as mp:
         mp.setenv("HOME", str(tmp_path_factory.mktemp("pyhome")))
+        # the answers with no switch: the page server reads a switch file with `demo_tests` off, as the judges' page's context has no switch
+        off_file = tmp_path_factory.mktemp("switch-off") / "switches.json"
+        off_file.write_text(json.dumps({**json.loads(switches.FILE.read_text(encoding="utf-8")), "demo_tests": False}), encoding="utf-8")
+        mp.setattr(switches, "FILE", off_file)
         for t in times:
             cut = _cut_session(tmp_path_factory.mktemp("cut") / "example", t) if t != last else SESSION
             root = tmp_path_factory.mktemp("played")

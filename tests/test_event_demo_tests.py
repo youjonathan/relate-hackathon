@@ -116,7 +116,7 @@ def test_the_answer_is_json(tworld, clock):
     json.dumps(read(with_event(tworld, clock), tests=True))
 
 
-def test_the_callers_pass_the_switch_for_the_copy(tworld, clock, monkeypatch, capsys):
+def test_the_callers_pass_the_switch_for_the_copy(tworld, clock, monkeypatch, capsys, demo_tests_off):
     from gatekeeper import pagedata
     laptop = with_event(tworld, clock)
     root = laptop.copy.root

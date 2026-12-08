@@ -129,7 +129,7 @@ def new_testruns(root):
 
 # ---- nothing runs -----------------------------------------------------------------------------
 
-def test_with_the_switch_off_nothing_runs_and_state_has_no_demo_tests_part(tworld, clock, tmp_path, ups):
+def test_with_the_switch_off_nothing_runs_and_state_has_no_demo_tests_part(tworld, clock, tmp_path, ups, demo_tests_off):
     scene_tested(tworld, clock)
     marker = tmp_path / "marker"
     repo = make_project(tmp_path, {S1: echo_to(marker, "s1"), S2: echo_to(marker, "s2")})
