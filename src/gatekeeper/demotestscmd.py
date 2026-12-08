@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 from .demotests import (DEFAULT_LIMIT, FOLDER, MAX_LIMIT, SWITCH, TEMPLATE, TEMPLATE_NAME, TESTS_FILE, DemoTestsError,
-                        Test, checkout_of, load_tests, record_result, run_test)
+                        Test, checkout_busy, checkout_of, load_tests, record_result, run_test)
 
 
 def _current_steps(copy_dir, idea) -> list[dict]:
@@ -103,6 +103,9 @@ def main(argv=None) -> int:
     args = _parser().parse_args(argv)
     try:
         return _main(args)
+    except KeyboardInterrupt:  # `run_test` has stopped the running test's group before this arrives
+        print("interrupted: the running test was stopped, and nothing more was recorded", file=sys.stderr)
+        return 130
     except DemoTestsError as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
@@ -161,6 +164,8 @@ def _main(args) -> int:
             print(f"step {s['number']}: no test")
             missing += 1
             continue
+        if checkout_busy(checkout):
+            print("waiting for another test on this checkout to finish", flush=True)
         r = run_test(test, checkout)
         print(_verdict(s["number"], {**r, "limit": test.limit}), flush=True)
         record_result(copy_dir, s["id"], r)

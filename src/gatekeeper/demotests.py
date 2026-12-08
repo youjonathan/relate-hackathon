@@ -8,12 +8,15 @@ imports nothing heavy and never `cli` (a hook run imports `hooks`, which reads `
 command itself is in `demotestscmd`.
 """
 
+import fcntl
+import hashlib
 import os
 import re
 import secrets
 import signal
 import subprocess
 import threading
+import tempfile
 import time
 import tomllib
 from dataclasses import dataclass
@@ -40,7 +43,15 @@ ENV_ALLOWED = ("PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "LC
 SECRET_NAMES = ("KEY", "TOKEN", "SECRET", "PASSWORD", "AUTH")
 SECRET_SHAPES = (re.compile(r"sk-ant-[A-Za-z0-9_-]+"), re.compile(r"gh[pousr]_[A-Za-z0-9]+"),
                  re.compile(r"github_pat_[A-Za-z0-9_]+"), re.compile(r"xox[abprs]-[A-Za-z0-9-]+"),
-                 re.compile(r"AKIA[0-9A-Z]{16}"))
+                 re.compile(r"AKIA[0-9A-Z]{16}"), re.compile(r"sk-[A-Za-z0-9_-]{20,}"),
+                 re.compile(r"AIza[0-9A-Za-z_-]{35}"), re.compile(r"(?:sk|rk)_(?:live|test)_[A-Za-z0-9]+"),
+                 # a whole private key block; a BEGIN with no END hides to the end of the output
+                 re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|\Z)", re.S),
+                 # the tail of a block whose BEGIN was cut off with the start of a full buffer
+                 re.compile(r"\A(?:(?!-----BEGIN).)*?-----END [A-Z0-9 ]*PRIVATE KEY-----", re.S))
+ENV_FILE_MIN = 8           # characters a value in the checkout's own .env files needs to be hidden
+ENV_FILE_MAX = 1024 * 1024 # bytes read of one .env file
+_ENV_LINE = re.compile(r"\s*(?:export\s+)?[A-Za-z_][A-Za-z0-9_.-]*\s*=\s*(.*?)\s*$")
 TEMPLATE = Path(__file__).resolve().parent / "demotests_templates" / "web_step.py"
 TEMPLATE_NAME = "web_step.py"
 _ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
@@ -65,13 +76,22 @@ class Test:
     limit: int
 
 
+def _git(folder, *args, timeout=30):
+    """One git command in a folder, or None when it cannot run. `GIT_OPTIONAL_LOCKS=0`: it never takes
+    `.git/index.lock`, which the person's own git (or their AI helper's) may need at that moment."""
+    env = {**os.environ, "GIT_OPTIONAL_LOCKS": "0"}
+    try:
+        return subprocess.run(["git", "-C", str(folder), *args], capture_output=True, text=True,
+                              stdin=subprocess.DEVNULL, timeout=timeout, env=env)
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
 def checkout_of(project) -> Path:
     """The checkout's top folder: git's, else the folder itself."""
     project = Path(project).resolve()
-    try:
-        out = subprocess.run(["git", "-C", str(project), "rev-parse", "--show-toplevel"], capture_output=True,
-                             text=True, stdin=subprocess.DEVNULL, timeout=20)
-    except (OSError, subprocess.SubprocessError):
+    out = _git(project, "rev-parse", "--show-toplevel", timeout=20)
+    if out is None:
         return project
     top = out.stdout.strip()
     return Path(top).resolve() if out.returncode == 0 and top else project
@@ -136,11 +156,7 @@ def commit_of(checkout) -> tuple[str, str]:
     """`(commit, dirty)` of a checkout: HEAD (empty outside git or with no commit) and "yes" when a tracked file
     differs from it, else "no"."""
     def git(*args):
-        try:
-            return subprocess.run(["git", "-C", str(checkout), *args], capture_output=True, text=True,
-                                  stdin=subprocess.DEVNULL, timeout=30)
-        except (OSError, subprocess.SubprocessError):
-            return None
+        return _git(checkout, *args)
     head = git("rev-parse", "HEAD")
     commit = head.stdout.strip() if head is not None and head.returncode == 0 else ""
     st = git("status", "--porcelain", "--untracked-files=no")
@@ -153,12 +169,44 @@ def _secret_values() -> list[str]:
                    if any(n in k.upper() for n in SECRET_NAMES) and len(v) >= 8}, key=len, reverse=True)
 
 
-def clean_output(raw: bytes) -> str:
-    """A test's output as kept: decoded, free of control characters and of anything shaped like a secret, cut to
-    the last whole lines that fit `OUTPUT_MAX` characters."""
+def env_file_values(checkout) -> list[str]:
+    """The values (`ENV_FILE_MIN` characters or more) of the `NAME=value` lines in the checkout's own `.env` and
+    `.env.*` files at its top folder, longest first. Read for hiding only: never stored or printed."""
+    values = set()
+    try:
+        names = [p for p in Path(checkout).iterdir() if p.name == ".env" or p.name.startswith(".env.")]
+    except OSError:
+        return []
+    for path in names:
+        try:
+            if not path.is_file():
+                continue
+            with open(path, "rb") as f:
+                text = f.read(ENV_FILE_MAX).decode("utf-8", errors="replace")
+        except OSError:
+            continue
+        for line in text.splitlines():
+            if line.lstrip().startswith("#"):
+                continue
+            m = _ENV_LINE.fullmatch(line)
+            if not m:
+                continue
+            value = m.group(1)
+            if value and value[0] in "\"'" and value.count(value[0]) >= 2:
+                value = value[1:value.index(value[0], 1)]
+            else:
+                value = re.split(r"\s+#", value, maxsplit=1)[0].rstrip()
+            if len(value) >= ENV_FILE_MIN:
+                values.add(value)
+    return sorted(values, key=len, reverse=True)
+
+
+def clean_output(raw: bytes, hide=()) -> str:
+    """A test's output as kept: decoded, free of control characters, of anything shaped like a secret and of the
+    values in `hide`, cut to the last whole lines that fit `OUTPUT_MAX` characters."""
     text = raw.decode("utf-8", errors="replace").replace("\r\n", "\n")
     text = _CONTROL.sub("", _ANSI.sub("", text))
-    for value in _secret_values():
+    for value in [*_secret_values(), *hide]:
         text = text.replace(value, "[hidden]")
     for shape in SECRET_SHAPES:
         text = shape.sub("[hidden]", text)
@@ -200,12 +248,76 @@ def _stop_group(proc) -> None:
     proc.wait()
 
 
+def _lock_path(checkout) -> Path:
+    """The lock file of a checkout: outside it, named by a hash of its real path."""
+    digest = hashlib.sha256(str(Path(checkout).resolve()).encode("utf-8")).hexdigest()[:24]
+    return Path(tempfile.gettempdir()) / f"relate-demo-tests-{digest}.lock"
+
+
+def _try_lock(path: Path):
+    """The open lock file with its exclusive lock taken, or None when another test holds it."""
+    fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        os.close(fd)
+        return None
+    return fd
+
+
+def checkout_busy(checkout) -> bool:
+    """True when a test is running on this checkout (on this laptop) right now."""
+    try:
+        fd = _try_lock(_lock_path(checkout))
+    except OSError:
+        return False
+    if fd is None:
+        return True
+    os.close(fd)  # closing lets the lock go
+    return False
+
+
+def _take_lock(checkout, stop):
+    """Wait for this checkout's lock: one test at a time per checkout. While waiting, `stop` (and Ctrl-C) are
+    honoured: `TestStopped` is raised when `stop` is set. Returns the open file; closing it lets the lock go."""
+    path = _lock_path(checkout)
+    while True:
+        try:
+            fd = _try_lock(path)
+        except OSError as e:
+            raise DemoTestsError(f"cannot take the lock for this checkout ({getattr(e, 'strerror', None) or e})") from None
+        if fd is not None:
+            return fd
+        if stop is not None and stop.is_set():
+            raise TestStopped("the test was stopped before it started")
+        time.sleep(0.1)
+
+
+def _kill_group(proc) -> None:
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+
+
 def run_test(test: Test, checkout, stop=None) -> dict:
     """Run one test in the checkout, to its limit. Returns `result`, `exit_code`, `seconds`, `output`, `commit`
-    and `dirty` (all text). The command and the environment are never part of the answer. `stop` (a
-    `threading.Event`): when it is set while the test runs, the test's process group gets the stop signal and the
-    kill as at the time limit, and `TestStopped` is raised: a stopped test has no result."""
+    and `dirty` (all text). The command and the environment are never part of the answer. One test at a time per
+    checkout: it first waits for an exclusive lock on a file outside the checkout (`_lock_path`), let go when the
+    test's process group is gone; while it waits, `stop` is honoured. `stop` (a `threading.Event`): when it is set
+    while the test runs, the test's process group gets the stop signal and the kill as at the time limit, and
+    `TestStopped` is raised: a stopped test has no result. Any other exception or interrupt (Ctrl-C) while the
+    test runs stops its group the same way and is raised again."""
+    lock = _take_lock(checkout, stop)
+    try:
+        return _run_locked(test, checkout, stop)
+    finally:
+        os.close(lock)
+
+
+def _run_locked(test: Test, checkout, stop) -> dict:
     commit, dirty = commit_of(checkout)
+    hide = env_file_values(checkout)
     buf = bytearray()
     started = time.monotonic()
     proc = subprocess.Popen(["/bin/sh", "-c", test.run], cwd=str(checkout), stdin=subprocess.DEVNULL,
@@ -229,36 +341,45 @@ def run_test(test: Test, checkout, stop=None) -> dict:
     reader.start()
     timed_out = stopped = False
     try:
-        if stop is None:
-            proc.wait(timeout=test.limit)
-        else:
-            while True:
-                left = test.limit - (time.monotonic() - started)
-                if left <= 0:
-                    raise subprocess.TimeoutExpired(test.run, test.limit)
-                try:
-                    proc.wait(timeout=min(0.1, left))
-                    break
-                except subprocess.TimeoutExpired:
-                    if stop.is_set():
-                        stopped = True
-                        _stop_group(proc)
+        try:
+            if stop is None:
+                proc.wait(timeout=test.limit)
+            else:
+                while True:
+                    left = test.limit - (time.monotonic() - started)
+                    if left <= 0:
+                        raise subprocess.TimeoutExpired(test.run, test.limit)
+                    try:
+                        proc.wait(timeout=min(0.1, left))
                         break
-    except subprocess.TimeoutExpired:
-        timed_out = True
-        _stop_group(proc)
-    seconds = time.monotonic() - started
-    reader.join(GRACE if timed_out else 2)
-    if reader.is_alive():  # something left in the group still holds the pipe: it is ours, so stop it
-        _stop_group(proc)
-        reader.join(GRACE)
+                    except subprocess.TimeoutExpired:
+                        if stop.is_set():
+                            stopped = True
+                            _stop_group(proc)
+                            break
+        except subprocess.TimeoutExpired:
+            timed_out = True
+            _stop_group(proc)
+        seconds = time.monotonic() - started
+        reader.join(GRACE if timed_out else 2)
+        if reader.is_alive():  # something left in the group still holds the pipe: it is ours, so stop it
+            _stop_group(proc)
+            reader.join(GRACE)
+    except BaseException:  # an interrupt (Ctrl-C) or any error: the test must not outlive this call
+        try:
+            _stop_group(proc)
+        finally:
+            _kill_group(proc)
+            proc.stdout.close()
+        raise
+    _kill_group(proc)  # whatever the test left behind in its group goes too, so the next test starts clean
     proc.stdout.close()
     if stopped:
         raise TestStopped("the test was stopped before it finished")
     code = proc.returncode
     result = "timed out" if timed_out else "passed" if code == 0 else "failed"
     return {"result": result, "exit_code": "" if timed_out else str(code), "seconds": f"{seconds:.1f}",
-            "output": clean_output(bytes(buf)), "commit": commit, "dirty": dirty}
+            "output": clean_output(bytes(buf), hide), "commit": commit, "dirty": dirty}
 
 
 def testrun_actions(copy_name: str, step_id: str, result: dict) -> list[dict]:
