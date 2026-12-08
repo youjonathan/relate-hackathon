@@ -960,7 +960,8 @@ def test_a_copy_without_messages_in_its_kinds_still_answers_with_no_message_offe
 # ---- the program, never the model, picks who an offer is for -------------------------------------------------------
 
 CTX = {"parts": {"choice-a": "Shift tables", "choice-b": "Reminders"},
-       "agents": {"agent-laptop-1": {"name": "laptop helper", "person": MAYA}, "agent-cloud-1": {"name": "cloud helper", "person": MAYA}}}
+       "agents": {"agent-laptop-1": {"name": "laptop helper", "person": MAYA}, "agent-cloud-1": {"name": "cloud helper", "person": MAYA}},
+       "laptops": ["maya-laptop", "maya-laptop-2"]}
 
 
 def checked_with(offer=None, message=None):
@@ -968,8 +969,8 @@ def checked_with(offer=None, message=None):
             "offer": offer, "message": message, "offers_held_back": False}
 
 
-def kept(asked, **fields):
-    got = talk.offers_asked_for(checked_with(**fields), asked, CTX)
+def kept(asked, ctx=CTX, **fields):
+    got = talk.offers_asked_for(checked_with(**fields), asked, ctx)
     assert got["sentences"] == [{"text": "Fine.", "facts": ["f1"]}] and got["answered"] is True   # the sentences stay
     return got
 
@@ -981,6 +982,17 @@ def test_a_message_offer_is_kept_only_when_the_question_names_that_helper():
     assert kept("Tell the helper to check it", message=msg)["message"] is None
     assert kept("Tell cloud helper to check it", message=msg)["message"] is None   # the model chose another helper
     assert kept("Tell laptop helpers to check it", message=msg)["message"] is None   # whole words only
+    nested = {"parts": {}, "agents": {"agent-main-1": {"name": "relate abcd1234", "person": MAYA},
+                                      "agent-sub-1": {"name": "relate abcd1234 (Explore)", "person": MAYA},
+                                      "agent-p-1": {"name": "priya-claude", "person": MAYA},
+                                      "agent-p-2": {"name": "priya-claude-2", "person": MAYA}}}
+    main = {"agent": "agent-main-1", "words": "Stop."}
+    assert kept("Tell relate abcd1234 to stop", nested, message=main)["message"] == main
+    assert kept("Tell relate abcd1234 (Explore) to stop", nested, message=main)["message"] is None   # a longer name
+    pc = {"agent": "agent-p-1", "words": "Stop."}
+    assert kept("Tell Priya-Claude to stop", nested, message=pc)["message"] == pc
+    assert kept("Tell priya-claude-2 to stop", nested, message=pc)["message"] is None
+    assert kept("Tell agent-p-1 to stop", nested, message=pc)["message"] == pc
 
 
 def test_a_hand_off_offer_is_kept_only_when_the_question_names_the_part_and_the_laptop():
@@ -993,6 +1005,12 @@ def test_a_hand_off_offer_is_kept_only_when_the_question_names_the_part_and_the_
     assert kept("Take Shift tables back", offer=back)["offer"] == back   # a take back needs only the part
     assert kept("Take it back", offer=back)["offer"] is None
     assert kept("Take reminders back", offer=back)["offer"] is None
+    long_parts = {"parts": {"choice-a": "Reminders", "choice-b": "Reminders email"}, "agents": {}, "laptops": CTX["laptops"]}
+    rem = {"part": "choice-a", "laptop": "maya-laptop", "brief": "B"}
+    assert kept("Hand Reminders to maya-laptop", long_parts, offer=rem)["offer"] == rem
+    assert kept("Hand Reminders email to maya-laptop", long_parts, offer=rem)["offer"] is None   # the longer title
+    assert kept("Hand Reminders to maya-laptop-2", CTX | {"parts": long_parts["parts"]}, offer=rem)["offer"] is None   # the longer laptop
+    assert kept("Hand Reminders to Maya-Laptop", CTX | {"parts": long_parts["parts"]}, offer=rem)["offer"] == rem
 
 
 def test_a_question_that_does_not_name_the_helper_gets_its_sentences_and_no_message_button(world, ups, standin):  # noqa: F811

@@ -386,7 +386,11 @@ def test_an_offer_resting_on_a_looked_back_line_never_reaches_a_helper_or_the_ch
     as_read_at(monkeypatch, times)
     page = Live(world.laptop)
 
-    part = next(iter(talk.handout_context(page.server.talk.data)["parts"]))
+    context = talk.handout_context(page.server.talk.data)
+    part = next(iter(context["parts"]))
+    title = context["parts"][part]
+    laptop = "laptop"
+    hand = f"hand {title} to {laptop}"
 
     def reply(request):
         text = tool_text(request).replace("\\n", "\n")
@@ -401,10 +405,10 @@ def test_an_offer_resting_on_a_looked_back_line_never_reaches_a_helper_or_the_ch
         return out
     standin.reply = reply
     try:
-        control = page.ask("hand it over")   # resting on the plan alone, the offer stands
+        control = page.ask(hand)   # resting on the plan alone, the offer stands
         assert control["offer"] is not None and control["offer"]["part"] == part, control
         standin.look = [{**ANY, "words": "send"}]
-        got = page.ask("tell the helper what Priya said about sending")
+        got = page.ask(f"{hand} and tell the helper what Priya said about sending")
         assert got["status"] == "ready" and got["answered"] is True, got["reason"]
         assert got["offer"] is None and got["message_offer"] is None and got["handout"] is None
         assert got["offers_held_back"] is True and control["offers_held_back"] is False

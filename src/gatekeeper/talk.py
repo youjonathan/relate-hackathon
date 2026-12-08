@@ -736,8 +736,7 @@ def mentions(texts, parts: dict) -> list:
     """The ids of the parts (`{id: title}`, the live ones) whose title appears in any of `texts`, case-blind and as
     whole words, sorted."""
     text = "\n".join(t for t in texts if isinstance(t, str))
-    return sorted(pid for pid, title in parts.items()
-                  if title and re.search(r"(?<!\w)" + re.escape(title) + r"(?!\w)", text, re.I))
+    return sorted(pid for pid, title in parts.items() if names_word(text, title))
 
 
 def names_word(text, name) -> bool:
@@ -746,18 +745,36 @@ def names_word(text, name) -> bool:
                 and re.search(r"(?<!\w)" + re.escape(name) + r"(?!\w)", text, re.I))
 
 
+def _named_alone(asked: str, name: str, others) -> bool:
+    """True when `asked` names `name` and no other candidate of the same kind (`others`, names or ids) that is also
+    named in `asked` contains `name` inside a longer name, case-blind (so "relate-2" does not pass for "relate")."""
+    if not names_word(asked, name):
+        return False
+    return not any(isinstance(x, str) and x and len(x) > len(name) and name.lower() in x.lower() and names_word(asked, x)
+                   for x in others)
+
+
 def offers_asked_for(checked: dict, asked: str, ctx) -> dict:
     """`checked` with each offer dropped unless the person's own question (`asked`) names who it is for: a message
     offer stays only when `asked` names the helper (its name as shown or its id); a hand-off offer only when
-    `asked` names the part by its title and, when the offer names a laptop, that laptop. The model never picks
-    who a message is for or who takes a part. The answer's sentences and every other field stay."""
+    `asked` names the part by its title and, when the offer names a laptop, that laptop. A name that sits inside
+    a longer name of another candidate of the same kind, which the question also names, does not count. The model
+    never picks who a message is for or who takes a part. The answer's sentences and every other field stay."""
     out = dict(checked)
     parts = ctx["parts"] if ctx else {}
     agents = ctx["agents"] if ctx else {}
+    laptops = ctx.get("laptops", []) if ctx else []
     o, m = checked.get("offer"), checked.get("message")
-    if o is not None and not (names_word(asked, parts.get(o["part"], "")) and (not o["laptop"] or names_word(asked, o["laptop"]))):
-        out["offer"] = None
-    if m is not None and not (m["agent"] in agents and (names_word(asked, agents[m["agent"]]["name"]) or names_word(asked, m["agent"]))):
+    if o is not None:
+        other_parts = [t for pid, t in parts.items() if pid != o["part"]]
+        if not (_named_alone(asked, parts.get(o["part"], ""), other_parts)
+                and (not o["laptop"] or _named_alone(asked, o["laptop"], [n for n in laptops if n != o["laptop"]]))):
+            out["offer"] = None
+    if m is not None and m["agent"] in agents:
+        rest = [x for aid, a in agents.items() if aid != m["agent"] for x in (a["name"], aid)]
+        if not any(_named_alone(asked, n, rest) for n in (agents[m["agent"]]["name"], m["agent"])):
+            out["message"] = None
+    elif m is not None:
         out["message"] = None
     return out
 
