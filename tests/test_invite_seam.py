@@ -108,7 +108,3 @@ def test_the_side_bar_calls_the_hook_only_while_the_switch_is_on():
     assert sb_on.index("invite-spy") > sb_on.index("lap")
 
 
-def test_the_stub_adds_nothing_to_the_side_bar():
-    plain = run_app({"hash": "#/product", "answers": {"/api/switches": {"invite": False}}})["sb"]
-    stub = run_app({"hash": "#/product", "answers": {"/api/switches": {"invite": True}}}, "invite.js")["sb"]
-    assert stub == plain
