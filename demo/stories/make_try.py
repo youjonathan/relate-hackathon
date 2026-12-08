@@ -36,6 +36,7 @@ import sys
 import tempfile
 import threading
 import time
+import types
 from pathlib import Path
 from unittest import mock
 
@@ -50,6 +51,7 @@ import relate  # noqa: E402
 from gatekeeper import (always_on, gatekeeper as gk_module, hooks, pageserver, records, session,  # noqa: E402
                         switches, talkchat, webreplay)
 from gatekeeper.gatekeeper import Gatekeeper  # noqa: E402
+from gatekeeper.store import Store, same_snapshot  # noqa: E402
 
 TARGET = REPO / "web" / "sessions" / "try" / "story.json"
 REMAKE = "PYTHONPATH=src DO_NOT_TRACK=1 .venv/bin/python demo/stories/make_try.py"
@@ -246,13 +248,31 @@ def recording():
                 REC.after(session._verdict(res.outcome))
             return res
 
+    def project(self, views):
+        """The permission layer is remade from the slips each time they are read again (every `sync` call of the
+        example's script reads them, and so does every start of the store). Relate counts those MERGE and SET
+        statements as writes although the layer ends as it was, so the recording keeps a remake only when the
+        store after it differs from the store before it (`webreplay` never records a remake: its play does not
+        read the slips again)."""
+        sink = getattr(self._conn, "_sink", None)
+        if sink is None or sink is not REC.committed:
+            return real_project(self, views)
+        # no `REC.lock` here: this runs on the gatekeeper's own thread while `submit` holds that lock and waits for it
+        before, kept = self.snapshot(), len(REC.committed)
+        real_project(self, views)
+        if same_snapshot(before, self.snapshot()):
+            del REC.committed[kept:]
+
+    real_project = Store.project_permissions
     relate.connect, Gatekeeper.open = connect, classmethod(opened)
     Gatekeeper.submit, Gatekeeper.receive = submit, receive
+    Store.project_permissions = project
     try:
         yield
     finally:
         relate.connect, Gatekeeper.open = real_connect, classmethod(real_open)
         Gatekeeper.submit, Gatekeeper.receive = real_submit, real_receive
+        Store.project_permissions = real_project
 
 
 # ---- the start state: the example, just before Maya's version 2 ---------------------------------------
@@ -559,6 +579,13 @@ def feed_of(answers: dict) -> dict:
     return answers["GET /api/talk/chat"]["body"]
 
 
+def real_snapshot(w) -> dict:
+    """What Maya's store holds now, as the real gatekeeper keeps it (`Store.snapshot`: every node with its labels and
+    properties, every link with its properties, sorted)."""
+    gk = w.gks["maya"]
+    return gk._call(gk._store.snapshot)
+
+
 def play_pass(me, start: dict, base: Path, work: Path, number: int) -> dict:
     """The whole story once, from a copy of the start state, ending with the tap on button number `number` of \"Who takes Texts?\"."""
     root = work / f"pass-{number}"
@@ -574,6 +601,7 @@ def play_pass(me, start: dict, base: Path, work: Path, number: int) -> dict:
     w = World(me, root, reply_for(me))
     try:
         first = answers_of(w, ["/api/talk/chat", "/api/talk"])
+        proof = {"start": (start_n, real_snapshot(w))}
         known = {m["id"] for m in feed_of(first)["team"]["messages"]}
         # 1. ask
         ask_answers = {}
@@ -585,22 +613,24 @@ def play_pass(me, start: dict, base: Path, work: Path, number: int) -> dict:
             raise StoryError("the stand-in's answer drafted no change")
         ask_answers.update(answers_of(w, ["/api/talk/chat", "/api/talk"]))
         w.swap()
+        proof["ask"] = (len(REC.steps) - 1, real_snapshot(w))
         ask = {"id": "ask", "does": "ask", "pick": DECISION, "accepts": [["text", "message"], ["texts"]], "asked": DECISION,
                "run": len(REC.steps) - 1, "play": len(REC.steps) - 1, "answers": ask_answers,
                "says": agent_messages(feed_of(ask_answers), known)}
         # 2. confirm
         CLOCK.at("11:02:00")
         confirm_answers = {}
+        drafting = {}   # the page never reads the draft's own answers: the card is made from `shows` and `statement`
         version_before = turn["version"]
-        status, draft = post(w, "/api/drafts", draft_body(me, version_before, turn["id"]), confirm_answers)
+        status, draft = post(w, "/api/drafts", draft_body(me, version_before, turn["id"]), drafting)
         if status != 201:
             raise StoryError(f"the page server refused the draft ({status}): {draft}")
         v2 = draft["id"]
-        status, _ = post(w, f"/api/drafts/{v2}/challenge", {}, confirm_answers)
+        status, _ = post(w, f"/api/drafts/{v2}/challenge", {}, drafting)
         passkey = me.ExamplePasskey("maya passkey")
         passkey.counter = 2   # Maya's passkey has signed the event and version 1
         status, signed = post(w, f"/api/drafts/{v2}/sign", {"statement": draft["statement"],
-                              "assertion": passkey.assertion(draft["statement"].encode("utf-8"), ORIGIN)}, confirm_answers)
+                              "assertion": passkey.assertion(draft["statement"].encode("utf-8"), ORIGIN)}, drafting)
         if status != 200 or signed.get("outcome") != "accepted":
             raise StoryError(f"the change was not confirmed ({status}): {signed}")
         confirm_run = len(REC.steps) - 1
@@ -630,6 +660,7 @@ def play_pass(me, start: dict, base: Path, work: Path, number: int) -> dict:
         w.swap()
         confirm_answers.update(answers_of(w, ["/api/talk/chat", "/api/talk"]))
         trunk_n = len(REC.steps) - 1
+        proof["confirm"] = (trunk_n, real_snapshot(w))
         take = next((m for m in feed_of(confirm_answers)["team"]["messages"] if m["id"].startswith("take:") and m["id"].endswith(":q")), None)
         if take is None:
             raise StoryError('"Who takes Texts?" is not in the feed')
@@ -661,12 +692,13 @@ def play_pass(me, start: dict, base: Path, work: Path, number: int) -> dict:
             link = next(s for s in REC.steps[before:] if ((s["entry"] or {}).get("record") or {}).get("action", {}).get("link") == "HEARD")
             heard = {"helper": next(n for a, n, *_ in me.ex.AGENTS if a == aid), "step": link["n"], "at": link["at"]}
         tap_answers.update(answers_of(w, ["/api/talk/chat", "/api/talk"]))
+        proof["choice"] = (len(REC.steps) - 1, real_snapshot(w))
         choice = {"button": button["id"], "label": label, "steps": REC.steps[trunk_n + 1:], "run": tap_run,
                   "play": len(REC.steps) - 1, "answers": tap_answers, "says": agent_messages(feed_of(tap_answers), known)}
         if heard:
             choice["heard"] = heard
         return {"start_answers": first, "start_n": start_n, "ask": ask, "confirm": confirm, "trunk": REC.steps[:trunk_n + 1],
-                "trunk_n": trunk_n, "choice": choice, "take": take, "v2": v2, "known": sorted(known)}
+                "trunk_n": trunk_n, "choice": choice, "take": take, "v2": v2, "known": sorted(known), "proof": proof}
     finally:
         w.close()
 
@@ -753,7 +785,9 @@ def held_lines(beats: list) -> list:
             for (name, text), where in sorted(found.items(), key=lambda kv: (kv[0][0], kv[0][1]))]
 
 
-def make_story(me) -> dict:
+def make_story(me, proof: dict | None = None) -> dict:
+    """The story. When `proof` is given it is filled with what the real gatekeeper's store held at the start, at the end
+    of each beat and at the end of each choice (`check_story` compares the story's own steps to it)."""
     work = Path(tempfile.mkdtemp(prefix="mt-"))
     try:
         with fixed_world(), recording():
@@ -765,6 +799,9 @@ def make_story(me) -> dict:
     finally:
         shutil.rmtree(work, ignore_errors=True)
     one = passes[0]
+    if proof is not None:
+        proof.update({"start": one["proof"]["start"], "ask": one["proof"]["ask"], "confirm": one["proof"]["confirm"],
+                      "choices": {p["choice"]["button"]: p["proof"]["choice"] for p in passes}})
     same = lambda p: json.dumps([p["start_answers"], p["ask"], p["confirm"], p["trunk"], p["take"]], sort_keys=True)
     for other in passes[1:]:
         if same(other) != same(one):
@@ -811,8 +848,37 @@ def _texts(node):
         yield node
 
 
-def check_story(story: dict) -> None:
-    """Raise StoryError, one plain line, for the first thing in the story that is not as docs/web-page.md says."""
+def snapshot_of(conn) -> dict:
+    """`Store.snapshot` of any Relate connection."""
+    return Store.snapshot(types.SimpleNamespace(_conn=conn))
+
+
+def prove_store(story: dict, proof: dict) -> None:
+    """Raise StoryError unless the store the page builds from the file (an empty database filled with the steps) equals
+    the store the real gatekeeper wrote, node for node and link for link with their properties, at `start`, at the end
+    of each beat and at the end of each choice. `proof` is what `make_story` fills."""
+    trunk, (ask, confirm, tap) = story["steps"], story["beats"]
+
+    def same_as(what: str, steps: list, upto: int, want: tuple) -> None:
+        if want[0] != upto:
+            raise StoryError(f"the store at {what} was taken at step {want[0]}, the file says step {upto}")
+        conn = _into(steps, upto)
+        try:
+            ok = same_snapshot(snapshot_of(conn), want[1])
+        finally:
+            conn.close()
+        if not ok:
+            raise StoryError(f"the store the page builds at {what} is not the store the gatekeeper wrote")
+    same_as("the start", trunk, story["start"], proof["start"])
+    same_as("the end of the ask beat", trunk, ask["play"], proof["ask"])
+    same_as("the end of the confirm beat", trunk, confirm["play"], proof["confirm"])
+    for c in tap["choices"]:
+        same_as(f"the end of the {c['label']} choice", trunk + c["steps"], len(trunk) + len(c["steps"]) - 1, proof["choices"][c["button"]])
+
+
+def check_story(story: dict, proof: dict | None = None) -> None:
+    """Raise StoryError, one plain line, for the first thing in the story that is not as docs/web-page.md says. With
+    `proof` (what `make_story` fills) it also proves the file's store equals the gatekeeper's (`prove_store`)."""
     def need(ok, what):
         if not ok:
             raise StoryError(what)
@@ -887,6 +953,8 @@ def check_story(story: dict) -> None:
                 need(not c["steps"] or all("Handout" not in json.dumps(s["statements"]) for s in c["steps"]), "Not yet recorded a hand-off")
         finally:
             conn.close()
+    if proof is not None:
+        prove_store(story, proof)
     text = json.dumps(story, ensure_ascii=False)
     me = sys.modules.get("make_example") or load_example()
     private = me.private_material()
@@ -901,15 +969,17 @@ def check_story(story: dict) -> None:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description='Make the "Try it yourself" story again.')
     ap.add_argument("--check", action="store_true", help="write nothing; exit 0 when the committed file is what a fresh run makes")
+    ap.add_argument("--out", type=Path, help="write the story here instead of web/sessions/try/story.json (a second run to compare)")
     args = ap.parse_args(argv)
     old = {k: os.environ.get(k) for k in ("TZ", "HOME")}
     os.environ["TZ"] = "UTC"
     time.tzset()
     try:
         me = load_example()
-        story = make_story(me)
+        proof = {}
+        story = make_story(me, proof)
         text = webreplay.dumps(story)
-        check_story(story)
+        check_story(story, proof)
     except (StoryError, session.SessionError) as e:
         print(_say(e) or "the story could not be made")
         return 1
@@ -932,10 +1002,12 @@ def main(argv=None) -> int:
             print(f"{TARGET.relative_to(REPO)} is not what a fresh run makes: remake it with `{REMAKE}` and commit it")
             return 1
         return 0
-    TARGET.parent.mkdir(parents=True, exist_ok=True)
-    TARGET.write_text(text, encoding="utf-8")
+    target = args.out or TARGET
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with open(target, "w", encoding="utf-8", newline="\n") as f:   # the same bytes on every platform
+        f.write(text)
     trunk = len(story["steps"])
-    print(f"wrote {TARGET.relative_to(REPO)} ({trunk} steps in the trunk, "
+    print(f"wrote {target.resolve().relative_to(REPO) if target.resolve().is_relative_to(REPO) else target} ({trunk} steps in the trunk, "
           + ", ".join(f"{len(c['steps'])} more for {c['label']}" for c in story["beats"][2]["choices"]) + ")")
     return 0
 

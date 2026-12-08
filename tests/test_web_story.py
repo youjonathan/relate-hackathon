@@ -202,6 +202,38 @@ def test_not_yet_hands_nothing_over(story):
         conn.close()
 
 
+# ---- the store the page builds is the store the gatekeeper wrote ---------------------------------------------
+
+def _proof_from(story, recorder):
+    """The same moments `make_story` takes from the real gatekeeper (start, each beat's end, each choice's end), here
+    taken from the file's own steps, to try the comparison itself."""
+    trunk, (ask, confirm, tap) = story["steps"], story["beats"]
+    snap = lambda steps, upto=None: (len(steps) - 1 if upto is None else upto, recorder.snapshot_of(_store(steps, upto)))
+    return {"start": snap(trunk, story["start"]), "ask": snap(trunk, ask["play"]), "confirm": snap(trunk, confirm["play"]),
+            "choices": {c["button"]: snap(trunk + c["steps"]) for c in tap["choices"]}}
+
+
+def test_the_comparison_with_the_gatekeepers_store_passes_and_catches_a_missing_statement(story, recorder):
+    proof = _proof_from(story, recorder)
+    recorder.prove_store(story, proof)   # `--check` (below) makes the real proof: the gatekeeper's own store at each moment
+    lost = json.loads(json.dumps(story))
+    step = next(s for s in lost["steps"][1: story["start"]] if s["statements"])
+    step["statements"].pop()
+    with pytest.raises(recorder.StoryError):
+        recorder.prove_store(lost, proof)
+
+
+def test_the_permission_layer_is_in_step_0_once_and_not_remade(story):
+    def merges(step):
+        return sum("MERGE (l:SlipLine" in s["q"] for s in step["statements"])
+    assert merges(story["steps"][0]) > 0
+    assert all(merges(s) == 0 for s in story["steps"][1:] + [t for c in _tap(story)["choices"] for t in c["steps"]])
+
+
+def test_the_file_is_small(story):
+    assert STORY.stat().st_size < 450_000
+
+
 # ---- 4. no private key, and only 127.0.0.1 ------------------------------------------------------------
 
 def test_the_file_holds_no_private_key(story, recorder):
