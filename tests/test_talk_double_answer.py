@@ -4,7 +4,7 @@ as a later answer with who gave it, and the helper's hook shows the counted one.
 
 Two real copies with a real `up` each, carried both ways through the shared folder. Software passkeys. No model."""
 
-from gatekeeper import hooks, talkrecords
+from gatekeeper import hooks, talkchat, talkrecords
 from gatekeeper.pagedata import PageData, ReadOnlyConnection
 from test_always_on import ups  # noqa: F401  (the `ups` fixture)
 from test_changes import C, L, MAYA
@@ -71,3 +71,23 @@ def test_a_tie_in_the_second_goes_to_the_lower_id(world, ups, monkeypatch):
     for root in (world.laptop, world.cloud):
         [q] = questions(root)
         assert [q["answer"]["id"], *[m["id"] for m in q["later"]]] == sorted([early, late])
+
+
+def team_lines(root, person):
+    return [(m["from"], m["text"]) for m in talkchat.helper_messages(questions(root), person)]
+
+
+def test_both_laptops_team_chat_shows_the_counted_answer_and_the_later_one_under_it(world, ups):
+    both_answer(world, ups)
+    ask = next(m["text"] for m in talkchat.helper_messages(questions(world.laptop), MAYA) if m["id"].endswith(":helperq"))
+    assert team_lines(world.laptop, MAYA) == [("agent", ask), ("agent", "Theo answered: “Passkeys.”"),
+                                              ("agent", "Maya also answered, later: “Passwords.”")]
+    assert team_lines(world.cloud, THEO) == [("agent", ask), ("me", "Passkeys."), ("agent", "Maya also answered, later: “Passwords.”")]
+
+
+def test_a_helper_that_heard_nothing_is_shown_the_counted_answer_and_no_later_one(world, ups):
+    turn, early, late = both_answer(world, ups)
+    for root in (world.laptop, world.cloud):
+        [m] = shown_to_the_helper(root, LAPTOP_AGENT)
+        assert hooks.message_text(m).startswith('The team answered this helper\'s question "Passkeys or passwords?": "Passkeys."')
+        assert "Passwords" not in hooks.message_text(m)
