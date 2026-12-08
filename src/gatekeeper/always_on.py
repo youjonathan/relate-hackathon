@@ -777,7 +777,7 @@ class AlwaysOn:
         folder = getattr(self, "project", None) or hooks.find_folder(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
         if folder is None:
             return []
-        base = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "projects"
+        base = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude").expanduser() / "projects"
         name = re.sub(r"[^A-Za-z0-9]", "-", str(folder))
         return [str(p) for p in sorted(base.glob(glob.escape(name) + "*")) if p.is_dir()]
 

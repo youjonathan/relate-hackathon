@@ -401,6 +401,7 @@ def setup(tmp_path, monkeypatch):
     home = tmp_path / "home"
     (home / ".claude").mkdir(parents=True)
     monkeypatch.setenv("HOME", str(home))
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)   # a laptop that sets it never has its real file read
     monkeypatch.setenv("RELATE_SWITCHES_ON", "room")
     copy = tmp_path / "copy"
     copy.mkdir()
@@ -579,6 +580,7 @@ def test_an_unreadable_local_settings_file_does_not_stop_install_switch_on_or_of
     home = tmp_path / "home"
     (home / ".claude").mkdir(parents=True)
     monkeypatch.setenv("HOME", str(home))
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
     monkeypatch.setenv("RELATE_SWITCHES_ON", switch)
     copy = tmp_path / "copy"
     copy.mkdir()
@@ -620,3 +622,78 @@ def test_the_statusline_subcommand_never_fails_on_bad_input(tmp_path):
     done = subprocess.run([sys.executable, "-m", "gatekeeper.hooks", "statusline", "--copy", str(tmp_path)], input="{bad",
                           capture_output=True, text=True, env={**os.environ, "PYTHONPATH": str(SRC), "RELATE_SWITCHES_ON": "room"}, timeout=60)
     assert done.returncode == 0 and done.stdout.strip() == "All-Nighter" and list(tmp_path.iterdir()) == []
+
+
+# ---- the status line on every `start` and `join`, hooks in place or not ---------------------------------------
+
+def git_in(cwd, *args):
+    return subprocess.run(["git", *COMMIT, *args], cwd=cwd, check=True, capture_output=True, text=True).stdout
+
+
+def test_a_start_run_adds_ours_when_room_is_turned_on_after_the_hooks_went_in_and_takes_it_out_again(setup, monkeypatch, capsys):
+    import types
+    from gatekeeper import start
+    repo, home, copy = setup
+    home_like = types.SimpleNamespace(copy=copy)
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "")
+    hooks.install_shared(repo, copy, "p", "tell", False)
+    git_in(repo, "add", "-A")
+    git_in(repo, "commit", "-q", "-m", "hooks")
+    assert not (repo / ".claude" / "settings.local.json").exists()
+    assert start.hooks_in_place(repo, copy, "p", "tell")          # everything else is in place
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "room")
+    capsys.readouterr()
+    start.hooks_step(repo, home_like, {"codex_hooks": "no"}, "p", "tell")
+    assert hooks.is_our_statusline(local(repo)["statusLine"])
+    assert f"{repo.resolve()}: put our status line in .claude/settings.local.json" in capsys.readouterr().out
+    start.hooks_step(repo, home_like, {"codex_hooks": "no"}, "p", "tell")
+    assert capsys.readouterr().out.strip() == ""                    # a rerun changes nothing and says nothing
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "")
+    start.hooks_step(repo, home_like, {"codex_hooks": "no"}, "p", "tell")
+    assert not (repo / ".claude" / "settings.local.json").exists()
+    assert "took our status line out of" in capsys.readouterr().out
+
+
+def test_a_joiners_laptop_gets_the_status_line_though_the_committed_hook_files_are_there(setup, capsys):
+    from gatekeeper import join as join_mod
+    repo, home, copy = setup
+    hooks.install_shared(repo, copy, "owner", "tell", False)
+    git_in(repo, "add", "-A")
+    git_in(repo, "commit", "-q", "-m", "hooks")
+    clone = repo.parent / "clone"
+    git_in(repo.parent, "clone", "-q", str(repo), str(clone))
+    assert not (clone / ".claude" / "settings.local.json").exists()
+    joiner = repo.parent / "joiner-copy"
+    joiner.mkdir()
+    capsys.readouterr()
+    join_mod.join_hooks(clone, joiner, "maya", "tell")
+    assert hooks.is_our_statusline(local(clone)["statusLine"])
+    assert hooks.statusline_command(joiner.resolve()) == local(clone)["statusLine"]["command"]
+    assert git_in(clone, "status", "--porcelain", "-uall").strip() == ""   # never committed
+
+
+def test_the_sync_leaves_a_persons_own_status_line_and_says_why(setup):
+    repo, home, copy = setup
+    (home / ".claude" / "settings.json").write_text(json.dumps({"statusLine": {"type": "command", "command": "mine"}}))
+    lines = hooks.statusline_sync(repo, copy)
+    assert len(lines) == 1 and "has one" in lines[0]
+    assert not (repo / ".claude" / "settings.local.json").exists()
+
+
+def test_install_does_not_install_where_a_gitignore_line_overrides_our_exclude(setup):
+    repo, home, copy = setup
+    (repo / ".gitignore").write_text("!.claude/settings.local.json\n")
+    out = hooks.install_shared(repo, copy, "p", "tell", False)
+    assert not (repo / ".claude" / "settings.local.json").exists()
+    assert any("would not ignore .claude/settings.local.json" in line for line in out)
+
+
+def test_codex_reached_with_no_window_at_100_counts_only_the_fullest_window(tmp_path):
+    at = datetime(2026, 12, 8, 17, 0, tzinfo=timezone.utc)
+    codex_file(tmp_path, "a", [codex_event(at, (99.5, hours(2)), (40.0, hours(50)), rate_limit_reached_type="rate_limit_reached")])
+    got = room.read_codex(tmp_path, NOW)
+    assert (got["reading"], got["left"], got["resets_at"]) == ("near", 0, "2026-12-08T20:00:00Z")
+    codex_file(tmp_path, "b", [codex_event(hours(-0.5), (99.5, hours(-0.1)), (40.0, hours(50)), rate_limit_reached_type="rate_limit_reached")],
+               age_hours=0.5)
+    got = room.read_codex(tmp_path, NOW)    # the fullest has reset: the other window decides, not "every window"
+    assert (got["reading"], got["left"]) == ("room", 60)

@@ -643,6 +643,14 @@ def join_hooks(project: Path, copy_root: Path, person: str, mode: str) -> None:
     """join's hooks step. The project's committed shared hook files are the owner's to change: where they are
     there only this clone's kit file is written (with one line when they are older than the code's groups);
     they are written only when missing."""
+    try:
+        _join_hooks(project, copy_root, person, mode)
+    finally:
+        for line in hooks.statusline_sync(project, copy_root):  # on this laptop, whatever the committed files say
+            say(line)
+
+
+def _join_hooks(project: Path, copy_root: Path, person: str, mode: str) -> None:
     if start.hooks_in_place(project, copy_root, person, mode):
         return
     main = hooks.worktrees(project)[0]

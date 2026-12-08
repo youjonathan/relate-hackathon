@@ -4328,13 +4328,35 @@ def statusline_entry(folder: Path, copy_dir) -> str | None:
             if is_our_statusline(data.get("statusLine")):
                 return statusline_entry_remove(path, data, text)
             return f"left the status line alone: {other} has one (or cannot be read); room readings from Claude Code stay unknown"
+    if not ignored(folder, SETTINGS):
+        add_excludes(folder, (str(Path("/") / SETTINGS),))
+        if not ignored(folder, SETTINGS):  # e.g. a `!.claude/settings.local.json` line in .gitignore wins over our exclude
+            return f"left the status line alone: git would not ignore {SETTINGS} here (it holds this laptop's paths); room readings from Claude Code stay unknown"
     entry = {"type": "command", "command": statusline_command(copy_dir)}
     if data.get("statusLine") != entry:
         data["statusLine"] = entry
         write_settings(path, data, text)
-    if not ignored(folder, SETTINGS):
-        add_excludes(folder, (str(Path("/") / SETTINGS),))
     return None
+
+
+def statusline_sync(project, copy_dir) -> list[str]:
+    """Run on every `start` and `join`, whatever else is in place: `statusline_entry` for each working folder of
+    PROJECT (ours in when the switch `room` is on and nothing else holds a status line, out when it is off). Returns
+    one line for each folder where it changed something or skipped for a reason, none otherwise."""
+    out = []
+    for f in worktrees(project):
+        path = f / SETTINGS
+        before = path.read_bytes() if path.exists() else None
+        try:
+            skipped = statusline_entry(f, copy_dir)
+        except OSError as e:
+            skipped = f"left the status line alone: {type(e).__name__} on {SETTINGS}"
+        after = path.read_bytes() if path.exists() else None
+        if skipped:
+            out.append(f"{f}: {skipped}")
+        elif before != after:
+            out.append(f"{f}: {'put our status line in' if switches.is_on(SWITCH_ROOM, copy_dir) else 'took our status line out of'} {SETTINGS}")
+    return out
 
 
 def statusline_entry_remove(path: Path, data: dict, text) -> None:
