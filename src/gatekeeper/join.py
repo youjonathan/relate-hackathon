@@ -20,25 +20,22 @@ import argparse
 import base64
 import binascii
 import contextlib
-import fcntl
 import hashlib
 import json
 import os
 import re
 import secrets
 import shlex
-import stat
 import sys
 import time
 import tomllib
-from datetime import datetime, timezone
 from pathlib import Path
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from . import copy as copy_mod, githubadmit, githubkeys, hooks, keys, slips, start, sync
 from .cli import CliError, _ask_passphrase
-from .copy import COPY_NAME, Copy, CopyError
+from .copy import Copy, CopyError
 from .invitecodes import (CODE_PREFIX, GITHUB_FIELDS, HELPER_SUFFIX, JOIN_SCRIPT, NAME_MAX, SMALL,  # noqa: F401
                           JoinError, JoinHome, _checksum, check_name, github_problem, helper_slip_in,
                           invite_line, login_problem, make_code, names_in_use, now_utc, public_from_b64,

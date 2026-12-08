@@ -36,7 +36,6 @@ from .copy import Copy, CopyError
 from .gatekeeper import GatekeeperError
 from .invitecodes import COPY_SUFFIX, HELPER_SUFFIX, PERSON_MAX, Home, StartError, check_person, read_json  # noqa: F401
 from .name import PRODUCT_NAME
-from .schema import COPY_NAME_MAX
 
 REPO = Path(__file__).resolve().parents[2]
 TEAM_KINDS = REPO / "kinds" / "team.toml"
