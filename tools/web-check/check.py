@@ -1,7 +1,7 @@
 """Checks the judges' no-install page (web/index.html) in a headless browser.
 
 Run from anywhere:
-    /opt/miniconda3/bin/python tools/web-check/check.py OUT_DIR [--only-page] [--answers-stub FILE] [--browser PATH]
+    /opt/miniconda3/bin/python tools/web-check/check.py OUT_DIR [--only-page] [--only-try] [--answers-stub FILE] [--browser PATH]
 
 It serves the repo with Python's http.server on 127.0.0.1 (a free port from 8841 up) AT A SUB-PATH,
 as GitHub Pages does (the page is at /relate-hackathon/web/), opens the page at 1440x900, waits for
@@ -206,15 +206,274 @@ def check(name, fn):
         record(name, False, why[:300])
 
 
+# ---- Try it yourself (web/?try, the story in web/sessions/try/story.json) ----
+TRY_LOAD_LIMIT = 15000   # ms Try mode may take to be ready to use
+TRY_STORY = os.path.join("web", "sessions", "try", "story.json")
+FINGERPRINT = re.compile(r"[0-9a-f]{4} [0-9a-f]{4} [0-9a-f]{4}")
+# every held word on the page (visible text, placeholder, title, aria-label, a textarea's value), "Go on" and "Later", and a link to #/research
+TRY_SCAN = """(held) => {
+  const out = [];
+  const bad = (t) => held.some((h) => t.includes(h)) || /\\b(Go on|Later)\\b/.test(t);
+  const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let n = w.nextNode(); n; n = w.nextNode()) { const p = n.parentNode.nodeName; if (p !== 'SCRIPT' && p !== 'STYLE' && bad(n.nodeValue)) out.push('text:' + n.nodeValue.slice(0, 50)); }
+  document.querySelectorAll('*').forEach((el) => ['placeholder', 'title', 'aria-label', 'value', 'alt'].forEach((a) => { const v = el.getAttribute(a); if (v && bad(v)) out.push(a + ':' + v.slice(0, 50)); }));
+  document.querySelectorAll('textarea,input').forEach((el) => { if (el.value && bad(el.value)) out.push('value:' + el.value.slice(0, 50)); });
+  if (document.querySelector('a[href="#/research"]')) out.push('link:#/research');
+  return out;
+}"""
+# the messages on screen that the story says: each carries the tag, and nothing else does
+TRY_TAGS = """(says) => {
+  const ui = window.App.talkDock.state(); const conv = ui.feed[ui.tab];
+  const say = new Set(says);
+  const rows = [...document.querySelectorAll('.tc > .tc-row')];
+  const tagged = rows.filter((r) => r.querySelector('.tr-tag')).map((r) => (r.querySelector('.tc-b') || {}).textContent);
+  const want = conv.messages.filter((m) => m.from === 'agent' && say.has(m.id) && m.text).map((m) => m.text);
+  return { want, tagged, tagTexts: [...document.querySelectorAll('.tr-tag')].map((t) => t.textContent) };
+}"""
+
+
+def try_checks(browser, base, out):
+    """Plays Try it yourself end to end on the real story: the ask three ways, the confirm card, each choice with Reset between."""
+    with open(os.path.join(REPO, TRY_STORY), encoding="utf-8") as f:
+        story = json.load(f)
+    beats = {b["does"]: b for b in story["beats"]}
+    ask, confirm, tap = beats["ask"], beats["confirm"], beats["tap"]
+    held = [h["text"] for h in story["held"]]
+    pick = ask["pick"]
+    host = base.split("/")[2]
+    # the typed decision: other case and other punctuation
+    variants = [pick.upper(), re.sub(r"[,.]", "", pick).replace(" ", "  ").title() + "!", pick]
+    tap_message = [m for m in beats["confirm"]["answers"]["GET /api/talk/chat"]["body"]["you"]["messages"] + beats["confirm"]["answers"]["GET /api/talk/chat"]["body"]["team"]["messages"] if m["id"] == tap["message"]][0]
+    start_texts = [m["text"] for m in story["answers"]["GET /api/talk/chat"]["body"]["team"]["messages"] if m["text"]]
+    ctx = browser.new_context(viewport={"width": WIDTH, "height": HEIGHT})
+    page = ctx.new_page()
+    watch = Watch(page, False)
+    origins = set()
+    page.on("request", lambda r: origins.add(r.url.split("/")[2]) if r.url.startswith("http") else None)
+    found, tagbad, fingerprints = [], [], []
+
+    def says_for(choice=None, upto=3):
+        ids = set()
+        for b in story["beats"][:upto]:
+            ids |= set(b["says"])
+        return sorted(ids | set(choice["says"] if choice else []))
+
+    def scan(label):
+        bad = page.evaluate(TRY_SCAN, held)
+        if bad:
+            found.append("%s: %s" % (label, "; ".join(bad[:2])))
+
+    def tags(label, says):
+        for tab in ("team", "you"):
+            page.click('[data-td="tab"][data-tab="%s"]' % tab)
+            page.wait_for_timeout(300)
+            got = page.evaluate(TRY_TAGS, says)
+            missing = [w for w in got["want"] if w not in got["tagged"]]
+            extra = [t for t in got["tagged"] if t not in got["want"]]
+            if missing or extra or any(t != "Scripted reply" for t in got["tagTexts"]):
+                tagbad.append("%s, %s tab: missing %r, extra %r" % (label, tab, missing[:1], extra[:1]))
+        page.click('[data-td="tab"][data-tab="team"]')
+
+    def versions():
+        page.click("#rp-queries-btn")
+        page.fill("#rp-d-box", "MATCH (v:Version) RETURN count(v) AS n")
+        page.click("#rp-d-run")
+        n = page.inner_text("#rp-d-out table tbody td")
+        page.click("#rp-d-close")
+        return int(n)
+
+    def dock():
+        return page.evaluate("document.querySelector('.td') ? document.querySelector('.td').innerText : ''")
+
+    def load():
+        t0 = time.time()
+        page.goto(base + "?try")
+        page.wait_for_function("document.body.dataset.rpState==='ready' && document.body.dataset.rpVeil==='off' && document.querySelector('[data-td=\"in\"]')", timeout=60000)
+        secs = time.time() - t0
+        say("   Try mode ready to use after %.2f s" % secs)
+        assert page.is_visible("#tr-panel") and "Tell All-Nighter" in page.inner_text("#tr-panel"), "the Try panel does not show"
+        shot(page, out, "try-ask.png")
+        assert secs * 1000 <= TRY_LOAD_LIMIT, "ready after %.1f s, the limit is %d s" % (secs, TRY_LOAD_LIMIT // 1000)
+        scan("at the start")
+    check("Try: ?try loads, the Try panel shows, ready to use within %d s" % (TRY_LOAD_LIMIT // 1000), load)
+
+    def off_story():
+        n0, panel0 = versions(), page.inner_text("#tr-panel")
+        page.fill('[data-td="in"]', "What is the weather in Paris?")
+        page.click('[data-td="ask"]')
+        page.wait_for_function("(p) => document.querySelector('.td').innerText.includes(p)", arg=pick, timeout=10000)
+        assert "one scripted story" in dock(), "no plain line: %r" % dock()[-200:]
+        assert versions() == n0 and not page.query_selector('a.tc-open[href*="#/new/"]') and page.inner_text("#tr-panel") == panel0, "the sentence wrote something"
+        scan("after the off-story line")
+    check("Try ask: a sentence that is not the decision gets one plain line and writes nothing", off_story)
+
+    def the_start():
+        page.click('[data-td="tab"][data-tab="team"]')
+        text = dock()
+        assert all(t in text for t in start_texts), "the start answers are not all there: %r" % [t for t in start_texts if t not in text]
+    check("Try start: the story's start answers are on the chat", the_start)
+
+    def run_path(label, how, choice, first):
+        def the_ask():
+            n0 = versions()
+            if how == "pick":
+                page.click('[data-tr="pick"]')
+            else:
+                page.fill('[data-td="in"]', how)
+                page.click('[data-td="ask"]')
+            page.wait_for_selector('a.tc-open[href*="#/new/"]', timeout=20000)
+            scan("after the ask")
+            tags("after the ask", says_for(None, 1))
+            state["n0"] = n0
+        check("Try ask (%s): the decision is sent and the drafted change appears" % label, the_ask)
+
+        def card():
+            page.click('a.tc-open[href*="#/new/"]')
+            page.wait_for_selector("#tr-card", timeout=10000)
+            text = page.inner_text("#tr-card")
+            assert confirm["statement"] in page.inner_text("#tr-card .tr-statement"), "the exact statement is not on the card"
+            miss = [l for l in confirm["shows"] if l not in text]
+            assert not miss, "the card lacks %r" % miss[0]
+            also = confirm.get("also") or []
+            assert not also or "This click also confirms:" in text, "no 'This click also confirms:' block"
+            miss = [l for a in also for l in a["shows"] if l not in text]
+            assert not miss, "the also block lacks %r" % miss[0]
+            if first:
+                shot(page, out, "try-confirm.png")
+            page.click("#tr-confirm")
+            page.wait_for_function("document.getElementById('tr-proof') && !document.getElementById('tr-proof').hidden && document.getElementById('tr-proof').textContent.length>0", timeout=10000)
+            proof = page.inner_text("#tr-proof")
+            fp = FINGERPRINT.search(proof)
+            assert "stand-in key made in this page" in proof and fp, "the key line is %r" % proof[:140]
+            fingerprints.append(fp.group(0))
+        check("Try confirm card (%s): the exact statement, every shows line, the also block, the stand-in key's label and fingerprint" % label, card)
+
+        def play():
+            page.wait_for_selector('[data-tr="skip"]', timeout=20000)
+            page.click('[data-tr="skip"]')
+            page.wait_for_selector('.tc-pill[data-tc-msg="%s"]' % tap["message"], timeout=60000)
+            page.wait_for_timeout(500)
+            step = page.inner_text("#rp-step")
+            assert step.startswith("Step %d of" % confirm["play"]), "Skip to the end stopped at %r, the beat's play is step %d" % (step, confirm["play"])
+            assert tap_message["text"] in dock(), "%r is not asked" % tap_message["text"]
+            pills = page.evaluate("(m) => [...document.querySelectorAll('.tc-pill[data-tc-msg=\"' + m + '\"]')].map(b => b.textContent.trim())", tap["message"])
+            assert sorted(pills) == sorted(c["label"] for c in tap["choices"]), "the buttons are %r" % pills
+            assert versions() == state["n0"] + 1, "the confirm did not write one new version"
+            scan("after the confirm play")
+            tags("after the confirm play", says_for(None, 3))
+        check("Try play (%s): Confirm runs the play, Skip to the end reaches its step, \"%s\" is asked" % (label, tap_message["text"].split(". ")[-1]), play)
+
+        def tapped():
+            page.click('.tc-pill[data-tc-reply="%s"]' % choice["button"])
+            page.wait_for_timeout(800)
+            if choice.get("heard"):
+                page.wait_for_function("document.querySelector('#tr-panel .tr-lines') && /heard the hand-off at \\S+/.test(document.querySelector('#tr-panel .tr-lines').innerText)", timeout=60000)
+                lines = page.inner_text("#tr-panel .tr-lines")
+                assert "%s heard the hand-off at " % choice["heard"]["helper"] in lines, "the lines are %r" % lines[:140]
+            else:
+                page.wait_for_timeout(1500)
+                assert "heard the hand-off" not in page.inner_text("#tr-panel"), "a 'heard' line shows after Not yet"
+            page.wait_for_timeout(1500)
+            if first:
+                shot(page, out, "try-after-tap.png")
+            scan("after tapping %s" % choice["label"])
+            tags("after tapping %s" % choice["label"], says_for(choice, 3))
+            page.click("#rp-queries-btn")
+            for i in range(len(story["queries"])):
+                page.click('[data-q="%d"]' % i)
+                page.wait_for_timeout(300)
+                scan("Queries drawer after query %d" % (i + 1))
+            page.click("#rp-d-close")
+            for h in ("#/graph", "#/product", "#/helpers"):
+                go(page, h)
+                page.wait_for_timeout(1500)
+                scan("screen " + h)
+            ch = page.evaluate("(async () => { const r = await fetch('/api/changes'); const j = await r.json(); return j.changes.map(c => c.id); })()")
+            assert ch, "no change page to open"
+            go(page, "#/change/" + ch[0])
+            page.wait_for_timeout(1500)
+            scan("the change page")
+            go(page, "#/graph")
+        check("Try tap (%s): %s" % (label, "the line that %s heard the hand-off, with a time" % choice["heard"]["helper"] if choice.get("heard") else "no 'heard' line after Not yet"), tapped)
+
+        def reset():
+            page.click('[data-tr="reset"]')
+            page.wait_for_function("document.querySelector('#tr-panel') && document.querySelector('#tr-panel').innerText.includes('Tell All-Nighter') && !document.querySelector('a.tc-open[href*=\"#/new/\"]')", timeout=20000)
+            page.wait_for_timeout(1500)
+            assert not page.query_selector('.tc-pill[data-tc-msg="%s"]' % tap["message"]), "the tap's buttons are still there"
+            page.click('[data-td="tab"][data-tab="team"]')
+            assert all(t in dock() for t in start_texts), "the start answers are not back"
+            assert versions() == state["n0"], "Reset left the written version in the store"
+            scan("after Reset")
+        check("Try Reset (%s): back to the first beat, the start answers, the store as at the start" % label, reset)
+
+    def none_found(why):
+        def fn():
+            assert not why, " | ".join(why[:3])
+        return fn
+
+    state = {}
+    for label, how, choice in (("Pick it", "pick", tap["choices"][0]), ("typed, other case", variants[0], tap["choices"][1]), ("typed, other case and punctuation", variants[1], tap["choices"][2])):
+        found.clear(), tagbad.clear()
+        run_path(label + " / " + choice["label"], how, choice, not fingerprints)
+        check("Try held words (%s / %s): no held text, no \"Go on\" or \"Later\", no link to #/research, after every beat and on Graph, Product, the change page, AI helpers and the Queries drawer" % (label, choice["label"]), none_found(list(found)))
+        check("Try tag (%s / %s): every message the story says carries the Scripted reply tag" % (label, choice["label"]), none_found(list(tagbad)))
+
+    def distinct_keys():
+        assert len(fingerprints) == 3 and len(set(fingerprints)) == 3, "the fingerprints are %r" % fingerprints
+    check("Try Reset: each run's stand-in key has a new fingerprint", distinct_keys)
+
+    def own_origin():
+        assert origins <= {host}, "requests went to %r" % sorted(origins - {host})
+    check("Try: no request to any origin but the page's own", own_origin)
+
+    def quiet():
+        assert not watch.problems, "; ".join(watch.problems[:5])
+    check("Try: no console error, page error or 4xx/5xx answer on any path", quiet)
+    ctx.close()
+
+
+def only_try(args, out):
+    """--only-try: serves the repo at a sub-path, opens the browser and runs the Try checks alone."""
+    from playwright.sync_api import sync_playwright
+    tmp = tempfile.mkdtemp(prefix="web-check-")
+    link = os.path.join(tmp, "relate-hackathon")
+    os.symlink(REPO, link)
+    browser = None
+    try:
+        port, _ = serve(tmp)
+        base = "http://127.0.0.1:%d/relate-hackathon/web/" % port
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(executable_path=pick_browser(pw, args.browser), headless=True)
+            say("Page at %s?try" % base)
+            try_checks(browser, base, out)
+            browser.close()
+            browser = None
+    finally:
+        if browser:
+            browser.close()
+        for p in servers:
+            p.terminate()
+            p.wait(timeout=10)
+        os.unlink(link)
+        os.rmdir(tmp)
+    bad = [r for r in results if not r[1]]
+    say("%d of %d checks passed. Pictures in %s." % (len(results) - len(bad), len(results), out))
+    return 1 if bad else 0
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("out", help="the folder the pictures go into")
     ap.add_argument("--only-page", action="store_true", help="only the checks that do not need the app's answers (web/answers/*.js)")
+    ap.add_argument("--only-try", action="store_true", help="only the checks of Try it yourself (web/?try)")
     ap.add_argument("--answers-stub", help="a script to load in place of web/answers/labels.js, to try the screen checks before the answers exist")
     ap.add_argument("--browser", help="a Chromium headless shell to launch instead of the one found in Playwright's cache")
     args = ap.parse_args()
     out = os.path.abspath(args.out)
     os.makedirs(out, exist_ok=True)
+    if args.only_try:
+        return only_try(args, out)
     from playwright.sync_api import sync_playwright
 
     replay, index = load_replay()
@@ -836,6 +1095,8 @@ def main():
                 finally:
                     p3.close()
             check("served from the repo's top folder: loads, a query runs, no errors", top)
+
+            try_checks(browser, base, out)
             browser.close()
             browser = None
     finally:
