@@ -77,6 +77,15 @@ fields = ["title"]
 [kinds.Run]
 fields = ["at"]
 
+# one run of a demo step's test by this laptop's runner (`python -m gatekeeper demo test`, or `up` with the
+# switch `demo_tests` on; docs/demo-tests.md): `result` is `passed`, `failed` or `timed out`, `commit` the full
+# commit of the checkout tested (empty outside git), `dirty` `yes` when that checkout had uncommitted changes to
+# tracked files (else `no`), `seconds` how long it ran, `exit_code` its exit code as text (empty when it timed
+# out) and `output` the last lines of its output, capped. A helper's record written by the laptop's runner
+# through the gatekeeper: the machine's word, never a person's. It never holds the test's command
+[kinds.TestRun]
+fields = ["at", "result", "commit", "dirty", "seconds", "exit_code", "output"]
+
 # the team's hackathon event, as its page words it: signed by a person. An Event replaces the one
 # before it (the newest is the event). `deadline` is a UTC time as text, or empty, and
 # `deadline_words` the page's own words for it; `sources`, `line_order` and `item_order` are texts
@@ -241,7 +250,7 @@ fields = ["options", "at"]
 [links]
 OF        = [["Version", "Idea"], ["Heard", "Version"], ["SaidBack", "Version"], ["Demo", "Idea"],
              ["Run", "DemoStep"], ["Heard", "Message"], ["SaidBack", "Message"],
-             ["SaidBack", "Overturn"], ["Heard", "Handout"]]  # SaidBack-Overturn: a helper's one line about an overturn of its own line; Heard-Handout: a helper heard the hand-off of a part to its laptop
+             ["SaidBack", "Overturn"], ["Heard", "Handout"], ["TestRun", "DemoStep"]]  # SaidBack-Overturn: a helper's one line about an overturn of its own line; Heard-Handout: a helper heard the hand-off of a part to its laptop; TestRun-DemoStep: the step a test result is for
 REPLACES  = [["Version", "Version"], ["Demo", "Demo"], ["ResearchNote", "ResearchNote"], ["Handout", "Handout"]]
 PART_OF   = [["Choice", "Version"], ["Choice", "Choice"]]
 DROPS     = [["Version", "Choice"]]
