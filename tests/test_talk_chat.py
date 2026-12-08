@@ -630,6 +630,17 @@ def test_the_next_step_words_follow_the_record_when_no_helper_is_free_or_nothing
     assert "brief" not in str(item.edit)
 
 
+def test_the_next_step_subject_gets_a_full_stop_only_when_it_has_no_end_mark():
+    for title, subject in (("Is this actually relate and connected context?", "Is this actually relate and connected context?"),
+                           ("Ship it!", "Ship it!"), ("Pick a colour.", "Pick a colour."), ("Pick a colour", "Pick a colour.")):
+        found = {"item": {"key": "k", "title": title}, "more": 0}
+        inp = talkchat.Inputs(person="maya", turns=[], state=talkchat.empty_state(), found=found, news=None, take=None,
+                              handed=[], people=["maya"], decided={"count": 0})
+        item = talkchat.queue_item(inp)
+        assert item.subject == subject
+        assert talkchat.next_line(item) == "Next: " + subject
+
+
 def test_decided_block_link_is_empty_or_the_product_route():
     assert talkchat.decided_block({"count": 0}) == {"count": 0, "line": "", "link": ""}
     assert talkchat.decided_block({"count": 1})["line"] == "AI helpers decided 1 thing without a person."
