@@ -35,7 +35,7 @@
   var waiting = [];
   var cleanFn = null;     // try.js: every body the shim works out passes through it
   var routeFn = null;     // try.js: answers a request first, or returns null to let the routing above go on
-  var tryMode = /[?&]try(=|&|$)/.test(location.search);   // the address asks for Try it yourself
+  var tryMode = typeof location !== 'undefined' && /[?&]try(=|&|$)/.test(location.search);   // the address asks for Try it yourself; no address (Node) is not Try mode
   var holding = [];       // requests that came before try.js set its route (the first reads of the app)
   var hook = null;        // page.js: called with a route name and 'before' just ahead of each answer
 
