@@ -121,8 +121,17 @@
     return answer(raw, method);
   };
 
+  // The switch demo_tests, read once from the app's own switch file; off if it cannot be read. No other switch is read,
+  // and /api/switches stays unanswered. Every context carries it as switches: {demo_tests: <value>} (answers/event.js).
+  var demoTests = false;
+  var switchesRead = realFetch('../src/gatekeeper/app/switches.json').then(function (r) { return r.ok ? r.json() : null; })
+    .then(function (j) { demoTests = !!(j && j.demo_tests === true); }, function () {});
+  function withSwitches(fn) {
+    return function () { return Object.assign({}, fn.apply(this, arguments), { switches: { demo_tests: demoTests } }); };
+  }
+
   window.RelateShim = {
-    ready: function (fn) { contextFn = fn; settle(); },
+    ready: function (fn) { switchesRead.then(function () { contextFn = withSwitches(fn); settle(); }); },   // answers wait for the one switch file read
     fail: function (reason) { failure = String(reason); settle(); },
     expect: function (need, done) {
       var n = {};
