@@ -1,0 +1,3 @@
+name = "example"
+copies = ["maya", "theo", "priya"]
+note = "A scripted session made for the example. Its keys are fixed words made for the example and Maya's passkey is a software key; they protect nothing, and no private key is saved here."
