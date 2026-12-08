@@ -89,12 +89,14 @@ def item(inp):
                 for_people=[inp.person] if inp.person else [], subject=ITEM_SUBJECT.format(name=who), after=len(waiting) - 1)
 
 
-def reply(writes, mid, button_id, body, state):
+def reply(writes, mid, button_id, body, state=None):
     """Called by `TalkChatWrites._do` for a message id that starts `invite:`. The one button is "Not yet": it hides the
     item for this person until that invite's request changes (its sig, as `_take` holds a part), and says nothing."""
     from .appwrites import WriteError
     if not mid.endswith(":q") or button_id != "notyet":
         raise WriteError(404, "that message has no such button")
+    if state is None:
+        raise WriteError(409, GONE)
     name = mid[len("invite:"):-len(":q")]
     try:
         home = invites.owner_home(writes.root)
