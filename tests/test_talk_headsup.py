@@ -223,7 +223,7 @@ class Served:
         self.server.data.close()
 
 
-def test_the_page_server_checks_in_the_background_only_while_the_switch_is_on(world, ups, monkeypatch):
+def test_the_page_server_checks_in_the_background_only_while_the_switch_is_on(world, ups, monkeypatch, off):
     up_a, up_b = two_touching(world, ups)
     monkeypatch.delenv("RELATE_SWITCHES_ON", raising=False)
     assert pageserver.talk_on() is False

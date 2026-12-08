@@ -59,7 +59,7 @@ def test_an_earlier_good_reading_is_never_the_answer_when_the_sorting_then_keeps
         data.close()
 
 
-def test_a_draft_that_carries_talk_turn_is_refused_with_the_switch_off(example, monkeypatch):  # noqa: F811
+def test_a_draft_that_carries_talk_turn_is_refused_with_the_switch_off(example, monkeypatch, off):  # noqa: F811
     monkeypatch.delenv("RELATE_SWITCHES_ON", raising=False)
     page = Live(example)
     try:

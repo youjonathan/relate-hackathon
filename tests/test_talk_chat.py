@@ -390,7 +390,7 @@ def test_a_waiting_answer_is_not_unread_and_another_persons_message_in_team_is()
 
 # ---- the switch off ---------------------------------------------------------------------------------------------------
 
-def test_with_the_switch_off_the_chat_answers_like_every_talk_route_and_nothing_is_read_written_or_called(example, standin, monkeypatch):  # noqa: F811
+def test_with_the_switch_off_the_chat_answers_like_every_talk_route_and_nothing_is_read_written_or_called(example, standin, monkeypatch, off):  # noqa: F811
     monkeypatch.delenv("RELATE_SWITCHES_ON", raising=False)
     p = Live(example)
     try:

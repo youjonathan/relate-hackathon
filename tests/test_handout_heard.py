@@ -139,7 +139,7 @@ def test_a_take_back_is_heard_by_nobody(world, ups, on):
         assert step(world, session) == "" and heard_handouts(world, session) == []
 
 
-def test_with_the_switch_off_nothing_is_shown_kept_or_recorded(world, ups):
+def test_with_the_switch_off_nothing_is_shown_kept_or_recorded(world, ups, off):
     two_helpers(world, ups)
     hand(world)
     assert step(world) == ""
@@ -306,7 +306,7 @@ def test_a_heard_record_the_gatekeeper_did_not_answer_is_written_at_a_later_step
 
 # ---- the switch and the mode ------------------------------------------------------------------
 
-def test_with_the_switch_off_a_woken_hand_off_is_not_recorded_heard(world, ups):
+def test_with_the_switch_off_a_woken_hand_off_is_not_recorded_heard(world, ups, off):
     two_helpers(world, ups)
     hid = hand(world)
     state_path = next(p for p in (folder_of(world) / ".claude" / "relate-hooks").glob("*.json")
@@ -327,7 +327,7 @@ def test_in_record_mode_a_hand_off_is_not_told_or_recorded(world, ups, on):
     assert "handed you" in step(world)   # tell mode still hears it
 
 
-def test_with_the_switch_off_the_codex_wake_reads_no_hand_off_and_the_claude_waiter_gives_none(world, ups, monkeypatch, tmp_path):
+def test_with_the_switch_off_the_codex_wake_reads_no_hand_off_and_the_claude_waiter_gives_none(world, ups, monkeypatch, tmp_path, off):
     import test_wake_hooks as w
     from gatekeeper.pagedata import ReadOnlyConnection
     kit = tmp_path / "waiter-kit.env"

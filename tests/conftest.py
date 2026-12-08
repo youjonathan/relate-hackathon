@@ -1,4 +1,5 @@
 import atexit
+import json
 import os
 import shutil
 import tempfile
@@ -44,6 +45,25 @@ def make_store(tmp_path):
     yield make
     for s in opened:
         s.close()
+
+
+@pytest.fixture
+def off(monkeypatch, tmp_path_factory):
+    """The `talk` switch off for this process and for every `up`, hook and command a test starts through
+    `test_always_on.ENV`, with the shipped file left as it is: a `sitecustomize` first on their PYTHONPATH reads the
+    switches from a file of the test's own. A test that checks the off case uses this and does not rely on the file."""
+    from test_always_on import ENV
+
+    from gatekeeper import switches
+    folder = tmp_path_factory.mktemp("switches-off")
+    (folder / "switches.json").write_text(json.dumps({"talk": False}), encoding="utf-8")
+    (folder / "sitecustomize.py").write_text(
+        "import pathlib\nfrom gatekeeper import switches\n"
+        f"switches.FILE = pathlib.Path({str(folder / 'switches.json')!r})\n", encoding="utf-8")
+    monkeypatch.setitem(ENV, "PYTHONPATH", f"{folder}{os.pathsep}{ENV['PYTHONPATH']}")
+    monkeypatch.setitem(ENV, "RELATE_SWITCHES_ON", "")
+    monkeypatch.delenv("RELATE_SWITCHES_ON", raising=False)
+    monkeypatch.setattr(switches, "FILE", folder / "switches.json")
 
 
 _TEAM_FILE = Path(__file__).resolve().parent.parent / "kinds" / "team.toml"

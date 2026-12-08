@@ -64,7 +64,7 @@ def page(world, clock, standin, on):
 
 # ---- the switch is off --------------------------------------------------------------------------
 
-def test_switched_off_both_addresses_answer_like_an_unknown_address_and_nothing_is_read_written_or_called(world, clock, standin, monkeypatch):
+def test_switched_off_both_addresses_answer_like_an_unknown_address_and_nothing_is_read_written_or_called(world, clock, standin, monkeypatch, off):
     monkeypatch.setenv("RELATE_SWITCHES_ON", "questions")
     open_question(world, clock)
     page = Live(world.laptop)
@@ -432,7 +432,7 @@ def test_a_page_server_with_no_person_has_no_news_and_cannot_mark_it_seen(world,
         page.stop()
 
 
-def test_switched_off_the_seen_address_answers_like_an_unknown_address_and_the_news_is_not_read(world, clock, standin, monkeypatch):
+def test_switched_off_the_seen_address_answers_like_an_unknown_address_and_the_news_is_not_read(world, clock, standin, monkeypatch, off):
     monkeypatch.setenv("RELATE_SWITCHES_ON", "questions")
     news_world(world, clock)
     page = Live(world.laptop)

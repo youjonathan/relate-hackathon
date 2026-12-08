@@ -5,7 +5,7 @@ Talk is one agent the whole team talks to, in a chat docked at the side of every
 Talk never makes a change. It reads the plan, drafts, and records what was said. A person confirms every change to the plan, and a person's click sends every message that tells a helper what to do.
 
 ## The switch
-`src/gatekeeper/app/switches.json` holds `"talk": false`. With it false nothing a person sees or a helper hears changes (see "With the switch off"). `RELATE_SWITCHES_ON=talk` switches it on for one run (tests, stills and checks use it and never edit the file); the open questions in Talk's "Ask the team" also need `questions`. The page server reads the switch at each request, so the file's value counts without a restart.
+`src/gatekeeper/app/switches.json` holds `"talk": true`. With it false nothing a person sees or a helper hears changes (see "With the switch off"). `RELATE_SWITCHES_ON=talk` switches it on for one run of a copy whose file has it off (tests, stills and checks never edit the file); the open questions in Talk's "Ask the team" also need `questions`. The page server reads the switch at each request, so the file's value counts without a restart.
 
 ## What the person sees
 **The dock.** With `talk` on, every screen has a panel down its right side (`talk-dock.js`, `talk-dock.css`). Its head has two tabs, Team and You, and the line saying who sees the open one. Its foot is the box where a question is typed (up to 20,000 characters, room to paste a team chat). Hide folds the panel into a small "Talk" opener at the top right; the choice is kept in the browser's local storage. The panel reads `GET /api/talk/chat` when it first draws and every 4 seconds after.

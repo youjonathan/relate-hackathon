@@ -106,7 +106,7 @@ def test_the_command_with_the_switch_on_records_a_helper_turn_and_prints_the_lin
     assert turn["agent"] == agent_id(world) and turn["asked"] == QUESTION and turn["kind"] == "helper"
 
 
-def test_the_command_with_the_switch_off_records_nothing_and_prints_one_line(world, ups):
+def test_the_command_with_the_switch_off_records_nothing_and_prints_one_line(world, ups, off):
     started(world, ups)
     done = ask(world)
     assert done.returncode == 1 and done.stdout == ""
@@ -176,7 +176,7 @@ def ask_team_line(text):
     return [l for l in text.splitlines() if "-m gatekeeper.hooks ask-team" in l]
 
 
-def test_the_opening_names_ask_team_only_with_the_switch_on(world, ups, monkeypatch):
+def test_the_opening_names_ask_team_only_with_the_switch_on(world, ups, monkeypatch, off):
     up = start(world, ups)
     sign(world, up, first())
     off, code, err = hook(world, "SessionStart", session="first-session", extra={"source": "startup"})
@@ -322,7 +322,7 @@ def test_a_message_to_another_agent_is_not_shown(world, ups, on):
     assert "For the other helper only" in context(out)
 
 
-def test_with_the_switch_off_a_message_is_not_shown_and_nothing_is_recorded(world, ups):
+def test_with_the_switch_off_a_message_is_not_shown_and_nothing_is_recorded(world, ups, off):
     started(world, ups)
     mid = send(world, agent_id(world))
     out, _, _ = hook(world, "UserPromptSubmit", extra={"prompt": "go"})
@@ -364,7 +364,7 @@ def test_a_codex_helper_in_every_mode_is_told_the_words_of_its_mode(world, ups, 
 
 
 @pytest.mark.parametrize("mode", ["record", "tell", "stop"])
-def test_with_the_switch_off_a_codex_hook_does_not_do_the_ask_team_command_in_any_mode(world, ups, mode):
+def test_with_the_switch_off_a_codex_hook_does_not_do_the_ask_team_command_in_any_mode(world, ups, mode, off):
     codex_begin(world, ups, mode=mode, claim=None)
     cmd = (f"{sys.executable} -m gatekeeper.hooks ask-team --copy {world.laptop} --session {CS} \"{QUESTION}\"")
     assert not hooks.helper_form(cmd) and hooks.ASK_TEAM_FORM.match(cmd)
@@ -374,7 +374,7 @@ def test_with_the_switch_off_a_codex_hook_does_not_do_the_ask_team_command_in_an
     assert all_turns(world) == []
 
 
-def test_with_the_switch_off_the_stop_mode_guard_treats_an_ask_team_line_like_any_other_command(world, ups):
+def test_with_the_switch_off_the_stop_mode_guard_treats_an_ask_team_line_like_any_other_command(world, ups, off):
     started(world, ups, "stop")
     cmd = hooks.ask_team_command(world.laptop, SESSION)
     extra = {"tool_name": "Bash", "tool_input": {"command": cmd}}

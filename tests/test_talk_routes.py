@@ -117,7 +117,7 @@ def everything_under(folder) -> str:
 
 # ---- the switch is off ------------------------------------------------------------------------
 
-def test_switched_off_every_talk_address_answers_like_an_unknown_address(example, monkeypatch):
+def test_switched_off_every_talk_address_answers_like_an_unknown_address(example, monkeypatch, off):
     monkeypatch.delenv("RELATE_SWITCHES_ON", raising=False)
     monkeypatch.setenv("ANTHROPIC_API_KEY", FAKE_KEY)
     s = StandIn()
@@ -594,7 +594,7 @@ def talk_empty_change():
     return dict(EMPTY_CHANGE)
 
 
-def test_switched_off_the_handout_address_answers_like_an_unknown_address(example, monkeypatch):
+def test_switched_off_the_handout_address_answers_like_an_unknown_address(example, monkeypatch, off):
     monkeypatch.delenv("RELATE_SWITCHES_ON", raising=False)
     monkeypatch.setenv("ANTHROPIC_API_KEY", FAKE_KEY)
     s = StandIn()
@@ -921,7 +921,7 @@ def test_the_talk_boxs_own_agent_is_never_offered_as_a_helper(example, standin):
         shutil.rmtree(example / "talk", ignore_errors=True)
 
 
-def test_switched_off_the_message_address_answers_like_an_unknown_address_and_the_listing_is_unchanged(example, monkeypatch):
+def test_switched_off_the_message_address_answers_like_an_unknown_address_and_the_listing_is_unchanged(example, monkeypatch, off):
     monkeypatch.delenv("RELATE_SWITCHES_ON", raising=False)
     monkeypatch.setenv("ANTHROPIC_API_KEY", FAKE_KEY)
     s = StandIn()
