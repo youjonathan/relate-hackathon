@@ -276,9 +276,10 @@ def test_a_heard_record_the_gatekeeper_did_not_answer_is_written_at_a_later_step
 def test_with_the_switch_off_a_woken_hand_off_is_not_recorded_heard(world, ups):
     two_helpers(world, ups)
     hid = hand(world)
-    state_path = next((folder_of(world) / ".claude" / "relate-hooks").glob("*.json"))
+    state_path = next(p for p in (folder_of(world) / ".claude" / "relate-hooks").glob("*.json")
+                      if json.loads(p.read_text()).get("session_id") == SESSION)
     state = json.loads(state_path.read_text())
-    next(iter(state["agents"].values())).setdefault("woken_handouts", []).append(hid)
+    state["agents"]["main"].setdefault("woken_handouts", []).append(hid)
     state_path.write_text(json.dumps(state))
     assert step(world) == ""
     assert heard_handouts(world) == []
