@@ -69,13 +69,40 @@ def test_codex_a_window_past_its_reset_counts_as_reset(tmp_path):
 
 
 def test_codex_a_reached_flag_gives_near_until_its_window_resets(tmp_path):
-    codex_file(tmp_path, "a", [codex_event(hours(-1), (100, hours(2)), (40, hours(50)), rate_limit_reached_type="primary")])
+    codex_file(tmp_path, "a", [codex_event(hours(-1), (100, hours(2)), (40, hours(50)), rate_limit_reached_type="rate_limit_reached")])
     got = room.read_codex(tmp_path, NOW)
     assert (got["reading"], got["left"], got["resets_at"]) == ("near", 0, "2026-12-08T20:00:00Z")
-    codex_file(tmp_path, "b", [codex_event(hours(-0.5), (100, hours(-0.1)), (40, hours(50)), rate_limit_reached_type="primary")],
+    codex_file(tmp_path, "b", [codex_event(hours(-0.5), (100, hours(-0.1)), (40, hours(50)), rate_limit_reached_type="rate_limit_reached")],
                age_hours=0.5)
     got = room.read_codex(tmp_path, NOW)
     assert (got["reading"], got["left"]) == ("room", 60)
+
+
+def test_codex_reads_room_again_once_the_reached_five_hour_window_has_reset(tmp_path):
+    # the reviewer's case: the event at 10:00 has primary 100% (reset 12:00) and secondary 40% (5 more days)
+    at = datetime(2026, 12, 8, 10, 0, tzinfo=timezone.utc)
+    codex_file(tmp_path, "a", [codex_event(at, (100.0, at + timedelta(hours=2)), (40.0, at + timedelta(days=5)),
+                                           rate_limit_reached_type="rate_limit_reached", plan_type="plus")], age_hours=8)
+    got = {h: room.read_codex(tmp_path, at + timedelta(hours=h)) for h in (1, 3, 9)}
+    assert (got[1]["reading"], got[1]["left"]) == ("near", 0)
+    assert (got[3]["reading"], got[3]["left"]) == ("room", 60)
+    assert (got[9]["reading"], got[9]["left"]) == ("room", 60)
+    codex_file(tmp_path, "w", [codex_event(at, (30.0, at + timedelta(hours=2)), (100.0, at + timedelta(days=5)),
+                                           rate_limit_reached_type="rate_limit_reached")], age_hours=-1)
+    later = room.read_codex(tmp_path, at + timedelta(hours=3))  # the weekly window is the one at 100 and has not reset
+    assert (later["reading"], later["left"]) == ("near", 0)
+
+
+@pytest.mark.parametrize("kind", ["workspace_owner_credits_depleted", "workspace_member_credits_depleted",
+                                  "workspace_owner_usage_limit_reached", "workspace_member_usage_limit_reached"])
+def test_codex_credits_and_usage_limit_types_hold_while_the_newest_event_has_them_until_it_is_stale(tmp_path, kind):
+    at = datetime(2026, 12, 8, 10, 0, tzinfo=timezone.utc)
+    codex_file(tmp_path, "a", [codex_event(at, (20.0, at + timedelta(hours=2)), (10.0, at + timedelta(days=5)),
+                                           rate_limit_reached_type=kind)], age_hours=8)
+    for h in (1, 3, 9):  # nothing names a reset time, so the windows' own resets do not end it
+        got = room.read_codex(tmp_path, at + timedelta(hours=h))
+        assert (got["reading"], got["left"]) == ("near", 0), h
+    assert room.read_codex(tmp_path, at + timedelta(hours=13))["reading"] == "unknown"
 
 
 def test_codex_a_spend_control_flag_gives_near(tmp_path):
@@ -112,6 +139,24 @@ def test_codex_reads_only_the_end_of_a_big_file_and_the_newest_files(tmp_path):
     for i in range(room.CODEX_SCAN_FILES + 3):  # older files past the scan count are never opened
         codex_file(tmp_path, f"old{i}", [codex_event(hours(-2), (99, hours(2)))], age_hours=2 + i, day=f"2026/11/{10 + i:02d}")
     assert room.read_codex(tmp_path, NOW)["left"] == 50
+
+
+def test_codex_a_session_that_runs_for_days_is_found_among_many_short_ones(tmp_path):
+    long_one = codex_file(tmp_path, "long", [codex_event(hours(-0.1), (95, hours(3)))], age_hours=0.1, day="2026/12/06")
+    for i in range(30):
+        codex_file(tmp_path, f"s{i:02d}", [codex_event(hours(-3), (20, hours(3)))], age_hours=3, day=f"2026/12/0{7 + i % 2}")
+    assert long_one.exists()
+    got = room.read_codex(tmp_path, NOW)
+    assert (got["reading"], got["left"]) == ("near", 5)
+
+
+def test_codex_looks_only_in_the_date_folders_of_the_last_seven_days_and_opens_only_twelve(tmp_path):
+    codex_file(tmp_path, "ancient", [codex_event(hours(-1), (99, hours(3)))], age_hours=1, day="2026/11/20")
+    assert room.read_codex(tmp_path, NOW)["reading"] == "unknown"
+    for i in range(room.CODEX_SCAN_FILES + 2):
+        codex_file(tmp_path, f"n{i}", [codex_event(hours(-2 - i / 100), (50, hours(3)))], age_hours=2 + i, day="2026/12/05")
+    files = room._codex_files(tmp_path, NOW)
+    assert len(files) == room.CODEX_SCAN_FILES and not any("2026/11" in f for f in files)
 
 
 def test_codex_no_text_path_or_account_is_in_the_reading(tmp_path):
@@ -211,6 +256,15 @@ def test_claude_a_weekly_limit_with_a_date(tmp_path, pacific):
     dirs = transcripts(tmp_path, limit_entry(entry, "You've hit your weekly limit · resets Dec 12, 9am"))
     got = room.read_claude(tmp_path / "none.json", dirs, hours(0))
     assert (got["reading"], got["resets_at"]) == ("near", "2026-12-12T17:00:00Z")
+
+
+@pytest.mark.parametrize("text", ["You've hit your limit · resets at 3pm", "Your limit will reset at 3pm (America/Los_Angeles)",
+                                  "5-hour limit reached ∙ resets 3pm", "You've hit your session limit · resets 3:00pm"])
+def test_claude_the_limit_hit_reader_takes_reset_at_and_resets_at_wordings(tmp_path, pacific, text):
+    entry = datetime(2026, 12, 8, 21, 0, tzinfo=timezone.utc)  # 1pm Pacific; 3pm Pacific is 23:00 UTC
+    dirs = transcripts(tmp_path, limit_entry(entry, text))
+    got = room.read_claude(tmp_path / "none.json", dirs, datetime(2026, 12, 8, 22, 0, tzinfo=timezone.utc))
+    assert (got["reading"], got["resets_at"]) == ("near", "2026-12-08T23:00:00Z")
 
 
 def test_claude_a_newer_status_file_beats_an_older_limit_hit(tmp_path, pacific):
@@ -369,7 +423,8 @@ def test_install_puts_our_status_line_in_the_local_file_only_never_the_committed
     repo, home, copy = setup
     hooks.install_shared(repo, copy, "p", "tell", False)
     line = local(repo)["statusLine"]
-    assert line["type"] == "command" and line["command"].endswith(".relate-hook\" claude-code statusline")
+    assert line["type"] == "command" and line["command"] == hooks.statusline_command(copy.resolve())
+    assert "-m gatekeeper.hooks statusline --copy" in line["command"] and ".relate-hook" not in line["command"]
     assert "statusLine" not in shared(repo)
     assert excluded(repo)
     assert ".claude/settings.local.json" not in subprocess.run(["git", "status", "--porcelain", "-uall"], cwd=repo,
@@ -455,7 +510,7 @@ def test_uninstall_removes_only_our_status_line_and_a_file_left_empty_goes(setup
     assert not (repo / ".claude" / "settings.local.json").exists()
 
 
-def test_the_installed_command_runs_through_the_launcher_and_writes_the_file(setup):
+def test_the_installed_command_runs_the_kits_python_directly_and_writes_the_file(setup):
     repo, home, copy = setup
     (copy / "copy.toml").write_text('name = "x"\n')
     hooks.install_shared(repo, copy, "p", "tell", False)
@@ -465,14 +520,103 @@ def test_the_installed_command_runs_through_the_launcher_and_writes_the_file(set
     done = subprocess.run(command, shell=True, input=body, capture_output=True, text=True, cwd=repo, env=env, timeout=60)
     assert done.stdout.strip() == "All-Nighter room 70%", done.stderr
     assert room.status_file(copy).exists()
-    # with no kit file (a teammate without the kit) the launcher prints nothing
-    kit = Path(hooks.common_dir(repo)) / "relate-kit.env"
-    kit.unlink()
-    done = subprocess.run(command, shell=True, input=body, capture_output=True, text=True, cwd=repo, env=env, timeout=60)
-    assert done.stdout == "" and done.returncode == 0
+
+
+def test_a_status_line_command_from_an_earlier_install_is_replaced_and_still_known_as_ours(setup):
+    repo, home, copy = setup
+    (repo / ".claude").mkdir()
+    (repo / ".claude" / "settings.local.json").write_text(json.dumps({"statusLine": {"type": "command", "command": hooks.SHARED_STATUSLINE_COMMAND}}))
+    hooks.install_shared(repo, copy, "p", "tell", False)
+    assert local(repo)["statusLine"]["command"] == hooks.statusline_command(copy.resolve())
+
+
+def git(repo, *args):
+    return subprocess.run(["git", *COMMIT, *args], cwd=repo, check=True, capture_output=True, text=True)
+
+
+def test_a_tracked_local_settings_file_gets_no_status_line_and_is_never_rewritten(setup, monkeypatch):
+    repo, home, copy = setup
+    (repo / ".claude").mkdir()
+    path = repo / ".claude" / "settings.local.json"
+    path.write_text(json.dumps({"permissions": {"allow": ["Bash(ls)"]}}, indent=2) + "\n")
+    git(repo, "add", ".claude/settings.local.json")
+    git(repo, "commit", "-q", "-m", "team file")
+    before = path.read_bytes()
+    out = hooks.install_shared(repo, copy, "p", "tell", False)
+    assert path.read_bytes() == before and sum("status line" in line and "tracks" in line for line in out) == 1
+    assert git(repo, "status", "--porcelain", ".claude/settings.local.json").stdout == ""
+    # a tracked file that already holds ours (an install from before) is left as it is on switch-off and on uninstall
+    path.write_text(json.dumps({"statusLine": {"type": "command", "command": hooks.statusline_command(copy)}}) + "\n")
+    held = path.read_bytes()
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "")
+    out = hooks.install_shared(repo, copy, "p", "tell", False)
+    assert path.read_bytes() == held and not any("status line" in line for line in out)
+    hooks.uninstall_shared(repo)
+    assert path.read_bytes() == held
+
+
+def test_install_does_not_add_ours_when_claude_config_dir_holds_the_persons_own_status_line(setup, tmp_path, monkeypatch):
+    repo, home, copy = setup
+    cfg = tmp_path / "cfg"
+    cfg.mkdir()
+    (cfg / "settings.json").write_text(json.dumps({"statusLine": {"type": "command", "command": "echo mine"}}))
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(cfg))
+    out = hooks.install_shared(repo, copy, "p", "tell", False)
+    assert not (repo / ".claude" / "settings.local.json").exists() and sum("status line" in line for line in out) == 1
+    (cfg / "settings.json").write_text("{not json")  # unreadable counts as having one
+    hooks.install_shared(repo, copy, "p", "tell", False)
+    assert not (repo / ".claude" / "settings.local.json").exists()
+    (cfg / "settings.json").write_text(json.dumps({"theme": "dark"}))
+    hooks.install_shared(repo, copy, "p", "tell", False)
+    assert "statusLine" in local(repo)
+    (cfg / "settings.json").write_text(json.dumps({"statusLine": {"command": "echo mine"}}))  # appears later: ours goes
+    hooks.install_shared(repo, copy, "p", "tell", False)
+    assert not (repo / ".claude" / "settings.local.json").exists()
+
+
+@pytest.mark.parametrize("switch", ["room", ""])
+def test_an_unreadable_local_settings_file_does_not_stop_install_switch_on_or_off(tmp_path, monkeypatch, switch):
+    home = tmp_path / "home"
+    (home / ".claude").mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("RELATE_SWITCHES_ON", switch)
+    copy = tmp_path / "copy"
+    copy.mkdir()
+    repo = make_repo(tmp_path)
+    (repo / ".claude").mkdir()
+    path = repo / ".claude" / "settings.local.json"
+    path.write_text("{}")
+    path.chmod(0)
+    try:
+        if os.access(path, os.R_OK):
+            pytest.skip("this account can read a mode 0 file")
+        out = hooks.install_shared(repo, copy, "p", "tell", False)
+        assert (Path(hooks.common_dir(repo)) / "relate-kit.env").exists() and (repo / ".relate-hook").exists()
+        assert any("status line" in line for line in out) == bool(switch)
+        hooks.uninstall_shared(repo)
+    finally:
+        path.chmod(0o600)
+
+
+def test_the_committed_launcher_text_is_the_one_on_build_carry_hook():
+    from gatekeeper.launcher import LAUNCHER
+    assert "statusline" not in LAUNCHER and "# with the hook's JSON on stdin. Committed with the project; the same file on every laptop." in LAUNCHER
+
+
+def test_the_statusline_subcommand_does_nothing_with_the_switch_off(tmp_path):
+    body = json.dumps({"rate_limits": {"five_hour": {"used_percentage": 30, "resets_at": 0}}})
+    env = {k: v for k, v in os.environ.items() if k != "RELATE_SWITCHES_ON"}
+    env.update(PYTHONPATH=str(SRC), HOME=str(tmp_path))
+    done = subprocess.run([sys.executable, "-m", "gatekeeper.hooks", "statusline", "--copy", str(tmp_path)], input=body,
+                          capture_output=True, text=True, env=env, timeout=60)
+    assert done.returncode == 0 and done.stdout == "" and list(tmp_path.iterdir()) == []
+    env["RELATE_SWITCHES_ON"] = "room"
+    done = subprocess.run([sys.executable, "-m", "gatekeeper.hooks", "statusline", "--copy", str(tmp_path)], input=body,
+                          capture_output=True, text=True, env=env, timeout=60)
+    assert done.stdout.strip() == "All-Nighter room 70%" and room.status_file(tmp_path).exists()
 
 
 def test_the_statusline_subcommand_never_fails_on_bad_input(tmp_path):
     done = subprocess.run([sys.executable, "-m", "gatekeeper.hooks", "statusline", "--copy", str(tmp_path)], input="{bad",
-                          capture_output=True, text=True, env={**os.environ, "PYTHONPATH": str(SRC)}, timeout=60)
+                          capture_output=True, text=True, env={**os.environ, "PYTHONPATH": str(SRC), "RELATE_SWITCHES_ON": "room"}, timeout=60)
     assert done.returncode == 0 and done.stdout.strip() == "All-Nighter" and list(tmp_path.iterdir()) == []
