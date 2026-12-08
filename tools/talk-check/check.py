@@ -13,6 +13,7 @@ Everything it starts is stopped by process id (tools/talk-check/README.md). It r
 """
 import argparse
 import datetime
+import json
 import os
 import shutil
 import signal
@@ -124,9 +125,20 @@ def run(args):
         raise S.Failure("The gatekeeper (up) stopped early: " + open(os.path.join(folder, "up.log")).read()[-300:])
     sw = S.get_json(port, "/api/switches")
     check(sw.get("talk") is True and sw.get("questions") is True, "the page server answers talk and questions switched on (/api/switches)")
-    # the same copy, page server with the talk switch off (nothing in the environment)
+    # the same copy, page server with the talk switch off: the file has talk on and is never edited, so a temporary
+    # switch file (the shipped one with talk false) and a sitecustomize.py that points switches.FILE at it come first
+    # on this one process's PYTHONPATH, in the check's own temporary folder
     port_off = free_port_from(port + 1)
-    env_off = {"HOME": iso_home, "CFFIXED_USER_HOME": iso_home, "RELATE_NO_BROWSER": "1", "RELATE_SWITCHES_ON": ""}
+    off_dir = tempfile.mkdtemp(prefix="talk-check-switches-off-", dir=os.environ.get("TMPDIR") or "/tmp")
+    S.folders.append(off_dir)
+    shipped = json.loads(open(os.path.join(REPO, "src", "gatekeeper", "app", "switches.json"), encoding="utf-8").read())
+    with open(os.path.join(off_dir, "switches.json"), "w", encoding="utf-8") as f:
+        json.dump(dict(shipped, talk=False), f)
+    with open(os.path.join(off_dir, "sitecustomize.py"), "w", encoding="utf-8") as f:
+        f.write("import pathlib\nfrom gatekeeper import switches\n"
+                "switches.FILE = pathlib.Path(%r)\n" % os.path.join(off_dir, "switches.json"))
+    env_off = {"HOME": iso_home, "CFFIXED_USER_HOME": iso_home, "RELATE_NO_BROWSER": "1", "RELATE_SWITCHES_ON": "",
+               "PYTHONPATH": off_dir + os.pathsep + "src"}
     server_off = S.start("page server with talk off on port %d" % port_off,
                          ["-c", "import sys; from datetime import datetime, timezone; from gatekeeper import demostate, pageserver; "
                                 "demostate.utcnow = lambda: %s; sys.exit(pageserver.main(sys.argv[1:]))" % CLOCK,
