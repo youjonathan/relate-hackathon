@@ -31,11 +31,18 @@
   var failure = null;     // the reason the replay could not load
   var waiting = [];
   var routeFn = null;     // try.js: answers a request first, or returns null to let the routing above go on
+  var tryMode = /[?&]try(=|&|$)/.test(location.search);   // the address asks for Try it yourself
+  var holding = [];       // requests that came before try.js set its route (the first reads of the app)
   var hook = null;        // page.js: called with a route name and 'before' just ahead of each answer
 
   function settle() {
     var list = waiting;
     waiting = [];
+    list.forEach(function (f) { f(); });
+  }
+  function release() {
+    var list = holding;
+    holding = [];
     list.forEach(function (f) { f(); });
   }
   function ready() {
@@ -87,6 +94,9 @@
   }
 
   function answer(raw, method, init) {
+    if (tryMode && !routeFn && !failure) {   // try.js has not set its route yet: the request waits for it (or for a failure)
+      return new Promise(function (resolve) { holding.push(resolve); }).then(function () { return answer(raw, method, init); });
+    }
     var u = new URL(raw, 'http://page.invalid');
     var path = u.pathname.replace(/\/+$/, '') || '/';
     if (routeFn) {
@@ -144,7 +154,7 @@
 
   window.RelateShim = {
     ready: function (fn) { contextFn = fn; settle(); },
-    fail: function (reason) { failure = String(reason); settle(); },
+    fail: function (reason) { failure = String(reason); settle(); release(); },
     expect: function (need, done) {
       var n = {};
       need.forEach(function (name) { n[name] = true; });
@@ -152,6 +162,6 @@
     },
     cancel: function () { want = null; },
     onAnswer: function (fn) { hook = fn; },
-    route: function (fn) { routeFn = typeof fn === 'function' ? fn : null; }
+    route: function (fn) { routeFn = typeof fn === 'function' ? fn : null; release(); }
   };
 })();
