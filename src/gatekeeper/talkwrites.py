@@ -609,7 +609,7 @@ class TalkWrites:
         if ask is None:
             raise WriteError(404, NOT_HELPER_TURN)
         with self._lock:
-            if ask["answer"] is not None or turn_id in self._sending:
+            if ask["answer"] is not None or turn_id in self._sending or turn_id in self._given:
                 raise WriteError(409, HELPER_ANSWERED)
             self._sending.add(turn_id)
         given = None

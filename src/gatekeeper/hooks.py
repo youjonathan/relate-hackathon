@@ -97,6 +97,8 @@ TALK_SWITCH = "talk"  # the talk box's switch (`app/switches.json`): the ask-tea
 ASK_TEAM_DONE = "Your question is recorded. The team's answer is shown to this helper at a later step, once someone answers."
 ASK_TEAM_RECORD_ONLY = "Your question is recorded. This session only records, so the team's answer will not be shown here."
 ASK_TEAM_RECORDED = "Your question is recorded."  # when the mode of this session cannot be read
+# the one line a helper hears when the counted answer to its question is not the answer it heard before the sync
+ANSWER_COUNTED_LINE = "{counted_by} answered first: “{counted_words}”. That answer counts; {later_by}'s “{later_words}” came later."
 ASK_TEAM_OFF = "The talk box is switched off, so your question was not recorded."
 MESSAGES_SHOWN = 5  # the most messages one step shows a helper
 MESSAGES_VIEW = 200  # the most unheard messages the view carries (the hook cuts to MESSAGES_SHOWN after leaving out those it showed)
@@ -769,6 +771,12 @@ _COUNTED_ANSWER = ("MATCH (m:Message)-[:ASKED_IN]->(t:TalkTurn {id: $t}) MATCH (
                    "RETURN m.id AS id, m.at AS at")
 
 
+# the answers this Agent has already heard in one talk turn, other than the counted one, the most recently heard first
+_HEARD_OTHER_ANSWERS = ("MATCH (m:Message)-[:ASKED_IN]->(t:TalkTurn {id: $t}) MATCH (m)-[:SENT_TO]->(a:Agent {id: $a}) "
+                        "MATCH (m)<-[:OF]-(h:Heard)<-[:HEARD]-(a) WHERE m.id <> $c "
+                        "RETURN m.id AS id, m.by AS by, m.words AS words, h.at AS heard_at, m.at AS at")
+
+
 def messages_to(conn, agent_id: str) -> list[dict]:
     """The messages sent to this Agent that it has not heard, oldest first and at most `MESSAGES_VIEW`, each
     `{"id", "at", "by", "words", "turn", "asked"}`. `asked` is the words of the turn the message answers only when
@@ -798,6 +806,14 @@ def messages_to(conn, agent_id: str) -> list[dict]:
         out.append({"id": str(r["id"]), "at": str(r.get("at") or ""), "by": str(r.get("by") or ""),
                     "words": str(r.get("words") or ""), "turn": str(r.get("turn") or ""),
                     "asked": str(r.get("asked") or "") if mine else ""})
+        if mine:
+            try:
+                heard = sorting.run(conn, _HEARD_OTHER_ANSWERS, {"a": agent_id, "t": r["turn"], "c": str(r["id"])})
+            except Exception:
+                heard = []
+            if heard:
+                h = max(heard, key=lambda x: (str(x.get("heard_at") or ""), str(x.get("at") or ""), str(x["id"])))
+                out[-1]["heard_other"] = {"by": str(h.get("by") or ""), "words": str(h.get("words") or "")}
     return out
 
 
@@ -1140,6 +1156,11 @@ def message_text(m: dict) -> str:
     (a person's name; none for a message the program wrote)."""
     words = quoted(m.get("words"), MESSAGE_TEXT_MAX)
     by = plain(m.get("by"), 60)
+    other = m.get("heard_other")
+    if m.get("asked") and other:
+        return ANSWER_COUNTED_LINE.format(counted_by=by, counted_words=plain(m.get("words"), MESSAGE_TEXT_MAX),
+                                          later_by=plain(other.get("by"), 60),
+                                          later_words=plain(other.get("words"), MESSAGE_TEXT_MAX))
     sender = f" (sent by {by})" if by else ""
     if m.get("asked"):
         return f"The team answered this helper's question {quoted(m['asked'], MESSAGE_TEXT_MAX)}: {words}{sender}"
