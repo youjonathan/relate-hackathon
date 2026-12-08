@@ -1,1 +1,27 @@
-/* Try it yourself (web/try.js, docs/web-page.md): styles for the story's cards and tags. A first version with no rules; the next piece fills it in. */
+/* Try it yourself (web/try.js, docs/web-page.md): the panel under the title, the confirm card and the "Scripted reply" tag.
+   Everything uses the app's variables and type (src/gatekeeper/app/look.css), as the control bar does. */
+body[data-rp-mode="try"] .rp-ctl,body[data-rp-mode="try"] #rp-switch{display:none}
+
+#tr-panel{display:flex;align-items:flex-start;gap:12px;flex-wrap:wrap;font-size:12px;line-height:16px;color:var(--text2)}
+.tr-steps{flex:1;min-width:0;display:flex;flex-wrap:wrap;gap:4px 14px;margin:0;padding:0;list-style:none}
+.tr-steps li{display:flex;align-items:center;gap:6px;min-height:28px;color:var(--text3)}
+.tr-steps li i{flex:none;width:18px;height:18px;border-radius:50%;background:var(--overlay);color:var(--text2);font:600 11px/18px var(--font-text);text-align:center;font-style:normal;font-variant-numeric:tabular-nums}
+.tr-steps li.tr-now{color:var(--text)}
+.tr-steps li.tr-now i{background:var(--text);color:var(--bg)}
+.tr-steps li.tr-done{color:var(--text2)}
+#tr-panel .btn{cursor:pointer;font-family:inherit}
+#tr-panel .btn:focus-visible{outline:2px solid var(--text);outline-offset:1px}
+.tr-lines{flex:1 0 100%;display:flex;flex-direction:column;gap:2px;color:var(--text2)}
+
+/* the confirm card: the drafted change's own page is not in this page, so its card opens here */
+#tr-card{position:fixed;z-index:30;left:50%;top:50%;transform:translate(-50%,-50%);width:min(520px,92vw);padding:16px 18px;
+  border:1px solid var(--line2);border-radius:10px;background:var(--raised);box-shadow:0 24px 64px rgba(0,0,0,.6);color:var(--text);font:13px/18px var(--font-text)}
+#tr-card h2{margin:0 0 8px;font:700 15px/20px var(--font-heading, var(--font-text))}
+.tr-shows{margin:0 0 10px;padding-left:18px}
+.tr-small{margin:8px 0 4px;color:var(--text3);font-size:12px;line-height:16px}
+.tr-statement{margin:0 0 12px;padding:8px 10px;border-left:2px solid var(--line2);background:var(--bg);color:var(--text2);font-size:12px;line-height:17px}
+.tr-acts{display:flex;gap:8px}
+#tr-card .btn{cursor:pointer;font-family:inherit}
+
+/* the tag on each message the recording said */
+.tr-tag{display:block;margin:0 0 2px;color:var(--text3);font:600 10px/14px var(--font-text)}
