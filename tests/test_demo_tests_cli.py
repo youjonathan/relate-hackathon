@@ -25,6 +25,15 @@ TESTS = (f'[steps."{S1}"]\nrun = "{PASS_CMD}"\nlimit = 30\n\n'
          f'[steps."{S2}"]\nrun = "{FAIL_CMD}"\nlimit = 30\n')
 
 
+@pytest.fixture(autouse=True)
+def lock_folder(tmp_path_factory, monkeypatch):
+    """The lock files go in a folder of the test's own, never in the real home; every `up` a test starts too."""
+    from test_always_on import ENV
+    folder = str(tmp_path_factory.mktemp("locks") / "demo-tests")
+    monkeypatch.setenv(demotests.LOCK_DIR_ENV, folder)
+    monkeypatch.setitem(ENV, demotests.LOCK_DIR_ENV, folder)
+
+
 @pytest.fixture
 def world(tmp_path, monkeypatch):
     # the helper may write what the runner records

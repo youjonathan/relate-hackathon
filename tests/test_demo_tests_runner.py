@@ -17,6 +17,14 @@ PY = sys.executable
 STEP = "demostep-maya-s1"
 
 
+@pytest.fixture(autouse=True)
+def lock_folder(tmp_path_factory, monkeypatch):
+    """The lock files go in a folder of the test's own, never in the real home."""
+    folder = tmp_path_factory.mktemp("locks") / "demo-tests"
+    monkeypatch.setenv(demotests.LOCK_DIR_ENV, str(folder))
+    return folder
+
+
 def sh(script_path) -> str:
     return f"'{PY}' '{script_path}'"
 
@@ -457,6 +465,7 @@ def test_the_lock_is_by_checkout_and_kept_outside_it(tmp_path):
     assert demotests._lock_path(a) != demotests._lock_path(b)
     assert demotests._lock_path(a) == demotests._lock_path(a / ".." / "a")
     assert tmp_path not in demotests._lock_path(a).parents
+    assert demotests._lock_path(a).parent == demotests._lock_folder()
     held = demotests._take_lock(a, None)
     try:
         assert demotests.checkout_busy(a) and not demotests.checkout_busy(b)
@@ -505,3 +514,123 @@ def test_the_lock_is_let_go_after_a_timeout_a_stop_and_an_interrupt(tmp_path, mo
     with pytest.raises(KeyboardInterrupt):
         run_test(Test(STEP, "true", 5), tmp_path)
     assert not demotests.checkout_busy(tmp_path)
+
+
+# ---- the lock: one fixed folder of the user's own, opened without following a symlink -----------
+
+def test_the_lock_folder_does_not_depend_on_tmpdir_and_is_the_users_own(monkeypatch, tmp_path):
+    import pwd
+    monkeypatch.delenv(demotests.LOCK_DIR_ENV)
+    monkeypatch.delenv("XDG_CACHE_HOME", raising=False)
+    home = Path(pwd.getpwuid(os.getuid()).pw_dir)
+    monkeypatch.setenv("TMPDIR", str(tmp_path / "one"))
+    first = demotests._lock_path(tmp_path)
+    monkeypatch.setenv("TMPDIR", str(tmp_path / "two"))
+    monkeypatch.setenv("HOME", str(tmp_path / "otherhome"))
+    assert demotests._lock_path(tmp_path) == first and home in first.parents
+    assert first.parent.name == "demo-tests" and demotests.PRODUCT_NAME in first.parent.parts
+    monkeypatch.setattr(sys, "platform", "linux")
+    assert demotests._lock_path(tmp_path).parent == home / ".cache" / demotests.PRODUCT_NAME / "demo-tests"
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "xdg"))
+    assert demotests._lock_path(tmp_path).parent == tmp_path / "xdg" / demotests.PRODUCT_NAME / "demo-tests"
+
+
+def test_two_tmpdirs_take_the_same_lock(tmp_path, monkeypatch):
+    monkeypatch.setenv("TMPDIR", str(tmp_path / "one"))
+    held = demotests._take_lock(tmp_path, None)
+    try:
+        monkeypatch.setenv("TMPDIR", str(tmp_path / "two"))
+        assert demotests.checkout_busy(tmp_path)
+    finally:
+        os.close(held)
+
+
+def test_the_lock_folder_is_made_private_and_the_file_has_mode_0600(tmp_path, lock_folder):
+    held = demotests._take_lock(tmp_path, None)
+    try:
+        assert lock_folder.stat().st_mode & 0o777 == 0o700
+        assert demotests._lock_path(tmp_path).stat().st_mode & 0o777 == 0o600
+    finally:
+        os.close(held)
+
+
+def test_a_symlink_at_the_lock_path_is_refused_and_its_target_never_made(tmp_path, lock_folder):
+    lock_folder.mkdir(mode=0o700)
+    target = tmp_path / "victim"
+    demotests._lock_path(tmp_path).symlink_to(target)
+    with pytest.raises(DemoTestsError, match="symlink"):
+        demotests._take_lock(tmp_path, None)
+    assert not target.exists()
+    assert demotests.checkout_busy(tmp_path) is False
+
+
+def test_a_symlinked_lock_folder_is_refused(tmp_path, lock_folder):
+    real = tmp_path / "real"
+    real.mkdir(mode=0o700)
+    lock_folder.symlink_to(real)
+    with pytest.raises(DemoTestsError, match="symlink"):
+        demotests._take_lock(tmp_path, None)
+    assert list(real.iterdir()) == []
+
+
+def test_a_lock_folder_open_to_others_or_not_ours_is_refused(tmp_path, lock_folder, monkeypatch):
+    lock_folder.mkdir(mode=0o700)
+    lock_folder.chmod(0o770)
+    with pytest.raises(DemoTestsError, match="private folder"):
+        demotests._take_lock(tmp_path, None)
+    lock_folder.chmod(0o700)
+    monkeypatch.setattr(os, "getuid", lambda: os.stat(lock_folder).st_uid + 1)  # another user is "us"
+    with pytest.raises(DemoTestsError, match="private folder"):
+        demotests._take_lock(tmp_path, None)
+    with pytest.raises(DemoTestsError):
+        run_test(Test(STEP, "true", 5), tmp_path)
+
+
+# ---- more of what is hidden ----------------------------------------------------------------------
+
+def test_env_values_are_read_as_dotenv_reads_them(tmp_path):
+    (tmp_path / ".env").write_text(
+        'DB_PASSWORD="pa\\"ssw0rd123"\n'
+        'MULTI="firstlineofkey\\nsecondlineofkey\\nshort"\n'
+        'SLASH="back\\\\slashvalue1"\n'
+        "LITERAL='no\\nescape here'\n"
+        'REAL="realbreakone1\nrealbreaktwo2"\n'
+        "BARE=barevalue123 # comment here\n", encoding="utf-8")
+    values = set(demotests.env_file_values(tmp_path))
+    assert values == {'pa"ssw0rd123', "firstlineofkey\nsecondlineofkey\nshort", "firstlineofkey", "secondlineofkey",
+                      "back\\slashvalue1", "no\\nescape here", "realbreakone1\nrealbreaktwo2", "realbreakone1",
+                      "realbreaktwo2", "barevalue123"}
+    body = ("print('x pa\\\"ssw0rd123 y')\nprint('firstlineofkey')\nprint('mid')\nprint('secondlineofkey')\n"
+            "print('z barevalue123 w')")
+    out = run(tmp_path, body)["output"]
+    assert "ssw0rd123" not in out and "lineofkey" not in out and out.count("[hidden]") >= 3
+    assert "mid" in out
+
+
+def test_placeholder_env_files_are_not_read(tmp_path):
+    for name in (".env.example", ".env.sample", ".env.template", ".env.dist", ".env.production.example"):
+        (tmp_path / name).write_text("MODE=production\nHOST=localhost-name\n", encoding="utf-8")
+    (tmp_path / ".env").write_text("REAL=realsecretvalue1\n", encoding="utf-8")
+    assert demotests.env_file_values(tmp_path) == ["realsecretvalue1"]
+    out = run(tmp_path, "print('production localhost-name')")["output"]
+    assert out == "production localhost-name"
+
+
+def test_pgp_keys_hf_tokens_and_url_passwords_are_hidden():
+    pgp = "-----BEGIN PGP " + "PRIVATE KEY BLOCK-----\nmadeupbodyline\nmore\n-----END PGP " + "PRIVATE KEY BLOCK-----"
+    hf = "hf_" + "aB3dE5gH7jK9" * 3
+    raw = (f"before\n{pgp}\nafter\ntoken {hf} end\nshort hf_abc end\n"
+           "db postgres://admin:s3cr3t-pw!@db.example.com:5432/app and https://plain.example.com/x "
+           "and user@host.example.com\n")
+    out = demotests.clean_output(raw.encode())
+    for leaked in ("madeupbodyline", "BEGIN", "aB3dE5", "s3cr3t"):
+        assert leaked not in out, leaked
+    assert "short hf_abc end" in out and "after" in out
+    assert "postgres://admin:[hidden]@db.example.com:5432/app" in out
+    assert "https://plain.example.com/x and user@host.example.com" in out
+
+
+def test_values_under_8_characters_stay_shown(tmp_path):
+    (tmp_path / ".env").write_text("PORT=5432\nNAME=abcdefg\n", encoding="utf-8")
+    assert demotests.env_file_values(tmp_path) == []
+    assert run(tmp_path, "print('5432 abcdefg')")["output"] == "5432 abcdefg"
