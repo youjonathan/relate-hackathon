@@ -1,0 +1,195 @@
+"""`invites.py` and `invitewrites.py` (docs/join.md, "Made in the app"): an invite made on a real owner home (built the
+way `tests/test_join.py`'s `World.make_owner` builds it) is the one `join invite` makes, the routes answer it, and the
+page server never opens the owner key. Page servers run in this process on a port the system gives."""
+
+import builtins
+import io
+import json
+import os
+
+import pytest
+
+from gatekeeper import invites, join, keys
+from test_invite_seam import invite_off  # noqa: F401  (the switch left off)
+from test_join import World, home_is_a_temporary_folder  # noqa: F401
+from test_talk_routes import Live, example  # noqa: F401  (the saved example copy, which is not an owner's)
+
+
+@pytest.fixture
+def world():
+    w = World()
+    w.make_owner()
+    try:
+        yield w
+    finally:
+        w.cleanup()
+
+
+def entry_of(world, name):
+    return json.loads((world.oh.root / "join.json").read_text())["invites"][name]
+
+
+# ---- make and state --------------------------------------------------------------------------------------
+
+def test_owner_home_is_the_parent_of_the_copy_only_on_the_owners_laptop(world, example):  # noqa: F811
+    assert invites.owner_home(world.oh.copy) == world.oh.root
+    assert invites.owner_home(example) is None
+    assert invites.owner_home(world.jh.copy) is None   # no start.json there
+
+
+def test_an_invite_is_made_as_join_invite_makes_it(world):
+    got = invites.make(world.oh.root, "priya-laptop")
+    assert set(got) == {"name", "code", "line", "made_at"} and got["name"] == "priya-laptop"
+    assert got["line"] == f"{join.script_line()} {got['code']}"
+    parsed = join.parse_code(got["code"])
+    entry = entry_of(world, "priya-laptop")
+    assert parsed["invite"] == entry["invite"] and parsed["copy"] == "priya-laptop" and entry["admitted"] is False
+    assert parsed["kinds_sha256"] == entry["kinds_sha256"] and parsed["owner_b64"] == keys.public_key_b64(world.public)
+    assert "github" not in entry
+
+
+def test_with_a_github_login_the_line_offers_the_person_path(world):
+    got = invites.make(world.oh.root, "priya", github="priya-gh")
+    assert got["name"] == "priya-m2"   # a person cannot share a name with the copy that carries her
+    assert got["line"] == f"{join.script_line()} {got['code']} --github priya-gh --person priya"
+    assert join.parse_code(got["code"])["copy"] == "priya-m2"
+    assert entry_of(world, "priya-m2")["github"] == "priya-gh" and entry_of(world, "priya-m2")["person"] == "priya"
+    again = invites.make(world.oh.root, "priya", github="priya-gh")
+    assert again["name"] == "priya-m3"
+    named = invites.make(world.oh.root, "priya-mac", github="priya-gh", person="priya-p")
+    assert named["name"] == "priya-mac" and named["line"].endswith(" --github priya-gh --person priya-p")
+
+
+def test_state_goes_waiting_asked_admitted_newest_first(world):
+    first = invites.make(world.oh.root, "first")
+    second = invites.make(world.oh.root, "second", github="sec-gh", person="sec")
+    got = invites.state(world.oh.root)
+    assert [d["name"] for d in got] in (["second", "first"],)
+    assert {d["status"] for d in got} == {"waiting"} and all(d["key_id"] is None and d["asked_at"] is None for d in got)
+    assert got[0]["github"] == "sec-gh" and got[0]["person"] == "sec" and got[1]["github"] is None
+    assert got[1]["line"] == first["line"] and got[0]["line"] == second["line"]
+    assert got[1]["admit"] == f"{join.script_line()} invite --name first"
+    key_id = world.plant_request("first", join.parse_code(first["code"])["invite"])
+    got = {d["name"]: d for d in invites.state(world.oh.root)}
+    assert got["first"]["status"] == "asked" and got["first"]["key_id"] == key_id
+    assert got["first"]["asked_at"] == "2026-12-03T00:00:00Z" and got["second"]["status"] == "waiting"
+    world.plant_request("second", "0123456789abcdef")   # a request for another invite is only a request
+    assert {d["name"]: d["status"] for d in invites.state(world.oh.root)}["second"] == "waiting"
+    data = json.loads((world.oh.root / "join.json").read_text())
+    data["invites"]["first"]["admitted"] = True
+    (world.oh.root / "join.json").write_text(json.dumps(data))
+    assert {d["name"]: d["status"] for d in invites.state(world.oh.root)}["first"] == "admitted"
+
+
+def test_an_invite_made_while_join_invite_waits_is_kept(world):
+    first = invites.make(world.oh.root, "first")
+    stale = entry_of(world, "first")
+    invites.make(world.oh.root, "second")
+    join.save_entry(join.JoinHome(world.oh.root), "first", {**stale, "admitted": True})   # what a waiting `join invite` writes
+    assert set(json.loads((world.oh.root / "join.json").read_text())["invites"]) == {"first", "second"}
+    assert first["name"] == "first"
+
+
+@pytest.mark.parametrize("name, github, person, word", [
+    ("", None, None, "Give the invite a name"),
+    ("Not A Name!", None, None, "lowercase letters, digits and hyphens"),
+    ("a" * 24, None, None, "at most 23"),
+    ("maya-laptop", None, None, "already used"),
+    ("priya", "-bad-", None, "not a GitHub login"),
+    ("priya", "has space", None, "not a GitHub login"),
+    ("priya", None, "priya-p", "goes with a GitHub login"),
+    ("priya", "priya-gh", "maya", "already used"),
+    ("priya", "priya-gh", "Not Valid!", "is not a name"),
+])
+def test_refusals_are_one_plain_line_and_make_nothing(world, name, github, person, word):
+    with pytest.raises(invites.InviteError) as e:
+        invites.make(world.oh.root, name, github, person)
+    assert word in str(e.value) and "\n" not in str(e.value) and "Traceback" not in str(e.value)
+    assert not (world.oh.root / "join.json").exists()
+
+
+def test_a_taken_name_is_refused_once_made_or_asked(world):
+    invites.make(world.oh.root, "priya")
+    with pytest.raises(invites.InviteTaken, match="already used"):
+        invites.make(world.oh.root, "priya")
+    world.plant_request("noor", "0123456789abcdef")
+    with pytest.raises(invites.InviteTaken, match="already used"):
+        invites.make(world.oh.root, "noor")
+
+
+def test_a_laptop_that_is_not_the_owners_cannot_make_or_list(world):
+    for fn in (lambda: invites.make(world.jh.root, "priya"), lambda: invites.state(world.jh.root)):
+        with pytest.raises(invites.InviteTaken, match="not the owner's"):
+            fn()
+
+
+# ---- the routes ------------------------------------------------------------------------------------------
+
+def test_off_the_routes_answer_like_an_unknown_address(world, invite_off):  # noqa: F811
+    page = Live(world.oh.copy)
+    try:
+        for method, body in (("GET", None), ("POST", {"name": "priya"})):
+            got, want = page.request(method, "/api/invite", body), page.request(method, "/api/nothing-here", body)
+            assert got[0] == want[0] and got[2] == want[2]
+        assert not (world.oh.root / "join.json").exists()
+    finally:
+        page.stop()
+
+
+def test_on_the_routes_make_and_list(world, monkeypatch):
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "invite")
+    page = Live(world.oh.copy)
+    try:
+        assert page.get("/api/invite") == (200, {"can_invite": True, "why": "", "invites": []})
+        status, made = page.post("/api/invite", {"name": "priya", "github": "priya-gh"})
+        assert status == 201 and set(made) == {"name", "code", "line", "made_at"}
+        assert made["line"].endswith(" --github priya-gh --person priya")
+        status, got = page.get("/api/invite")
+        assert status == 200 and got["can_invite"] is True and got["why"] == ""
+        assert [(d["name"], d["status"], d["line"]) for d in got["invites"]] == [(made["name"], "waiting", made["line"])]
+        status, body = page.post("/api/invite", {"name": made["name"]})
+        assert status == 409 and body["ok"] is False and "already used" in body["reason"]
+        for bad, code in (({"name": "Not Valid!"}, 422), ({"name": "x", "github": "-no-"}, 422), ({"name": 5}, 422),
+                          ({}, 422), ({"name": "x", "person": "y"}, 422)):
+            status, body = page.post("/api/invite", bad)
+            assert status == code and body["ok"] is False and body["reason"], (bad, status, body)
+    finally:
+        page.stop()
+
+
+def test_on_a_laptop_that_is_not_the_owners_it_says_so_plainly(example, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "invite")
+    page = Live(example)
+    try:
+        status, got = page.get("/api/invite")
+        assert status == 200 and got["can_invite"] is False and got["invites"] == []
+        assert "not the owner's" in got["why"] and "\n" not in got["why"]
+        status, body = page.post("/api/invite", {"name": "priya"})
+        assert status == 409 and "not the owner's" in body["reason"]
+    finally:
+        page.stop()
+
+
+def test_the_page_server_never_opens_or_asks_for_the_owner_key(world, monkeypatch):
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "invite")
+    key = str(world.key)
+    opened = []
+
+    def watch(real):
+        def inner(file, *a, **k):
+            if isinstance(file, (str, bytes, os.PathLike)) and os.fsdecode(file) == key:
+                opened.append(file)
+            return real(file, *a, **k)
+        return inner
+    monkeypatch.setattr(builtins, "open", watch(builtins.open))
+    monkeypatch.setattr(io, "open", watch(io.open))
+    monkeypatch.setattr(os, "open", watch(os.open))
+    for name in ("load_private_key", "is_encrypted"):
+        monkeypatch.setattr(keys, name, lambda *a, **k: pytest.fail("the page server touched the owner key"))
+    page = Live(world.oh.copy)
+    try:
+        assert page.post("/api/invite", {"name": "priya", "github": "priya-gh"})[0] == 201
+        assert page.get("/api/invite")[0] == 200
+    finally:
+        page.stop()
+    assert opened == []

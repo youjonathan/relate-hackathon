@@ -1,7 +1,7 @@
 """The seam of "Invite a teammate" (CLAUDE.md, "The invite switch"): with the switch `invite` off nothing a person
 sees changes (the routes answer as unknown addresses, the side bar is as before, the Talk feed is as before); with
-`RELATE_SWITCHES_ON=invite` the routes answer 501 and the side bar calls `Invite.sidebar`. The stubs raise or answer
-nothing until the three invite builders fill them. Page servers run in this process on a port the system gives."""
+`RELATE_SWITCHES_ON=invite` the routes answer and the side bar calls `Invite.sidebar`.
+Page servers run in this process on a port the system gives."""
 
 import json
 
@@ -10,8 +10,6 @@ import pytest
 from gatekeeper import invites, invitetalk, pageserver, switches, talkchat
 from test_pageserver import run_app
 from test_talk_routes import Live, example  # noqa: F401  (the saved example copy)
-
-NOT_BUILT = {"ok": False, "reason": "not built yet"}
 
 
 def test_the_switch_is_shipped_off():
@@ -41,31 +39,33 @@ def test_off_the_routes_answer_like_an_unknown_address(example, invite_off):  # 
         page.stop()
 
 
-def test_on_the_routes_answer_501_not_built_yet(example, monkeypatch):  # noqa: F811
+def test_on_the_routes_answer_for_a_laptop_that_is_not_the_owners(example, monkeypatch):  # noqa: F811
+    """The saved example is no owner's home: the list says so plainly and a new invite is refused (the real answers on an
+    owner's home are in tests/test_invites.py)."""
     monkeypatch.setenv("RELATE_SWITCHES_ON", "invite")
     page = Live(example)
     try:
-        assert page.get("/api/invite") == (501, NOT_BUILT)
-        assert page.post("/api/invite", {"name": "priya"}) == (501, NOT_BUILT)
+        status, got = page.get("/api/invite")
+        assert status == 200 and got["can_invite"] is False and got["invites"] == [] and "not the owner's" in got["why"]
+        status, body = page.post("/api/invite", {"name": "priya"})
+        assert status == 409 and body["ok"] is False and "not the owner's" in body["reason"]
         assert page.get("/api/switches")[1]["invite"] is True
     finally:
         page.stop()
 
 
-def test_the_contract_stubs_raise_until_built():
-    with pytest.raises(NotImplementedError):
-        invites.owner_home("x")
-    with pytest.raises(NotImplementedError):
-        invites.make("x", "priya")
-    with pytest.raises(NotImplementedError):
-        invites.state("x")
-    assert issubclass(invites.InviteError, Exception)
+def test_the_contract_is_built_and_refuses_what_is_not_an_owners_home(tmp_path):
+    assert invites.owner_home(tmp_path / "copy") is None
+    with pytest.raises(invites.InviteError):
+        invites.make(tmp_path, "priya")
+    with pytest.raises(invites.InviteError):
+        invites.state(tmp_path)
     assert invitetalk.answer("x", "maya", "invite Priya") is None and invitetalk.item(None) is None
 
 
 def test_talk_feed_and_item_are_unchanged_by_the_stubs(example, monkeypatch):  # noqa: F811
     """The item builder is in the list after the existing ones and answers nothing; the feed reads no invites while the
-    switch is off, and the stub's NotImplementedError is caught while it is on."""
+    switch is off, and a laptop that is not the owner's lists no invites while it is on."""
     assert talkchat.ITEM_BUILDERS[-1] is talkchat.invite_item and talkchat.ITEM_BUILDERS[:2] == (talkchat.take_item, talkchat.queue_item)
     assert talkchat.Inputs.__dataclass_fields__["invites"].default_factory() == []
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test-0123456789-invite-not-a-real-key")
