@@ -20,6 +20,8 @@ body[data-rp-mode="try"] .rp-ctl,body[data-rp-mode="try"] #rp-switch{display:non
 .tr-shows{margin:0 0 10px;padding-left:18px}
 .tr-small{margin:8px 0 4px;color:var(--text3);font-size:12px;line-height:16px}
 .tr-statement{margin:0 0 12px;padding:8px 10px;border-left:2px solid var(--line2);background:var(--bg);color:var(--text2);font-size:12px;line-height:17px}
+.tr-sigs{margin:4px 0 0;padding-left:18px;font-size:11px;line-height:16px;color:var(--text2)}
+.tr-sigs code{font-family:var(--font-mono,monospace)}
 .tr-acts{display:flex;gap:8px}
 #tr-card .btn{cursor:pointer;font-family:inherit}
 

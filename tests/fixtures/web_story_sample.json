@@ -12098,18 +12098,6 @@
    "run": 59,
    "play": 59,
    "pick": "Volunteers sign up by text message, not in an app.",
-   "accepts": [
-    [
-     "text",
-     "message"
-    ],
-    [
-     "texts"
-    ],
-    [
-     "sms"
-    ]
-   ],
    "asked": "Volunteers sign up by text message, not in an app.",
    "answers": {
     "POST /api/talk": {

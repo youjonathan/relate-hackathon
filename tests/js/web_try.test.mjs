@@ -5,25 +5,20 @@
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { loadRelateNode, openReplay } from '../../web/replay.js';
-import { acceptsWords, answersAfter, cleanBody, fingerprintOf, hits, rowsFor, saidIds, statementsOf } from '../../web/try.js';
+import { answersAfter, cleanBody, fingerprintOf, hits, isDecision, rowsFor, shortSignature, statementsOf } from '../../web/try.js';
 
 const story = JSON.parse(readFileSync(process.argv[2] || new URL('../fixtures/web_story_sample.json', import.meta.url), 'utf8'));
 const ask = story.beats[0], tap = story.beats[2];
 const held = story.held.map((h) => h.text);
 const out = {};
 
-out.accepts = {
-  pick: acceptsWords(ask.pick, ask.accepts),
-  upper: acceptsWords('Please make it a TEXT MESSAGE', ask.accepts),
-  texts: acceptsWords('texts only', ask.accepts),
-  off: acceptsWords('what is the weather', ask.accepts),
-  empty: acceptsWords('', ask.accepts),
-  noLists: acceptsWords('text message', []),
-  punctuation: acceptsWords('Sign up by text-message... (not an app!)', ask.accepts),
-  plural: acceptsWords('text messages', ask.accepts),
-  textsAlone: acceptsWords('Texts.', ask.accepts),
-  half: acceptsWords('a message', ask.accepts),
-  inside: acceptsWords('context', [['text']]),
+out.decision = {
+  pick: isDecision(ask.pick, ask.pick),
+  case: isDecision(ask.pick.toUpperCase().replace(/[,.]/g, ' !'), ask.pick),
+  spaces: isDecision('  ' + ask.pick.replace(/ /g, '   ') + '  ', ask.pick),
+  empty: isDecision('', ask.pick),
+  noPick: isDecision('anything', ''),
+  opposite: ['Keep the app; no texts.', 'No texts.', 'Who takes Texts?', 'Volunteers sign up in an app, not by text message.', 'text message', ask.pick + ' Not.'].map((t) => isDecision(t, ask.pick)),
 };
 
 const feed = {
@@ -34,7 +29,7 @@ const feed = {
   ] },
   you: { who: 'Only you see this', unread: 0, messages: [] },
 };
-const cleaned = cleanBody(feed, held);
+const cleaned = cleanBody(feed, held, new Set(['y']));
 out.clean = {
   ids: cleaned.team.messages.map((m) => m.id),
   note: cleaned.team.messages[0].note,
@@ -51,8 +46,9 @@ const goLater = { team: { who: 'x', unread: 0, messages: [
   { id: 'p', from: 'agent', text: 'Who takes it?', status: 'ready', buttons: [{ id: 'helper:a', kind: 'reply', label: 'a' }, { id: 'notyet', kind: 'reply', label: 'Not yet' }], rests_on: [] },
 ] }, you: { who: 'y', unread: 0, messages: [] } };
 goLater.team.messages[0].buttons.push({ id: 'open', kind: 'open', label: 'Open', href: '#/research' });
+goLater.team.messages[0].buttons.push({ id: 'open2', kind: 'open', label: 'Open the demo', href: '#/demo' }, { id: 'open3', kind: 'open', label: 'Open the demo', href: '#/demo/steps' });
 goLater.team.messages[1].buttons.push({ id: 'open', kind: 'open', label: 'Open the change', href: '#/new/x' });
-const noGoLater = cleanBody(goLater, held);
+const noGoLater = cleanBody(goLater, held, new Set(['helper:a']));
 out.goLater = noGoLater.team.messages.map((m) => m.buttons.map((b) => b.id));
 
 out.statements = { sample: statementsOf(story.beats[1]), none: statementsOf({ statement: 's' }) };
@@ -63,9 +59,8 @@ out.answers = {
   afterConfirm: answersAfter(story, 2, null)['GET /api/talk/chat'].body.team.messages.length,
   afterTap: answersAfter(story, 3, tap.choices[0])['GET /api/talk/chat'].body.team.messages.length,
   startMessages: answersAfter(story, 0, null)['GET /api/talk/chat'].body.team.messages.length,
-  saidStart: [...saidIds(story, 0, null)],
-  saidTap: [...saidIds(story, 3, tap.choices[1])].length,
 };
+out.signature = shortSignature(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]));
 out.fingerprint = fingerprintOf(new Uint8Array([0xa1, 0xb2, 0xc3, 0xd4, 0xe5, 0xf6, 0x07, 0x08]));
 out.rows = [...rowsFor([{ id: 'm1', text: 'one' }, { id: 'm2', text: 'two' }, { id: 'm3', text: 'three' }], ['one', 'pending label', 'two', 'three'])];
 

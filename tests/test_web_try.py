@@ -39,7 +39,7 @@ def test_the_sample_is_in_the_contracts_format(story):
     assert story["start"] <= ask["run"] <= ask["play"] <= confirm["run"] <= confirm["play"] <= last
     for b in story["beats"]:
         assert {"id", "does", "run", "play", "answers", "says"} <= set(b)
-    assert ask["pick"] and ask["accepts"] and ask["asked"] and confirm["draft"] and confirm["statement"] and confirm["shows"]
+    assert ask["pick"] and ask["asked"] and confirm["draft"] and confirm["statement"] and confirm["shows"]
     assert tap["message"] and tap["choices"]
     for c in tap["choices"]:
         assert {"button", "label", "steps", "run", "play", "answers", "says"} <= set(c)
@@ -68,17 +68,16 @@ def js():
     return json.loads(proc.stdout.strip().splitlines()[-1])
 
 
-def test_typed_words_are_the_decision_when_they_hold_every_word_of_one_list(js):
-    a = js["accepts"]
-    assert a["pick"] and a["upper"] and a["texts"]
-    assert not a["off"] and not a["empty"] and not a["noLists"]
-    # case and punctuation do not matter, a trailing "s" does not matter, and a word must be there whole
-    assert a["punctuation"] and a["plural"] and a["textsAlone"]
-    assert not a["half"] and not a["inside"]
+def test_typed_words_are_the_decision_only_when_they_equal_the_pick_in_case_and_punctuation(js):
+    d = js["decision"]
+    assert d["pick"] and d["case"] and d["spaces"]
+    assert not d["empty"] and not d["noPick"]
+    assert d["opposite"] == [False] * 6   # "Keep the app; no texts.", "No texts.", "Who takes Texts?", the opposite decision, half of it, the pick plus a word
 
 
-def test_go_on_later_and_the_research_link_are_left_out_and_the_other_buttons_stay(js):
-    assert js["goLater"] == [[], ["helper:a", "notyet", "open"]]   # the link to Research is gone; another open link stays
+def test_links_to_missing_screens_and_replies_with_no_recording_are_left_out(js):
+    # no #/research, #/demo or #/demo/... link and no "Go on", "Later" or "Not yet"; the recorded choice and another open link stay
+    assert js["goLater"] == [[], ["helper:a", "open"]]
 
 
 def test_a_route_that_throws_is_answered_500_and_logged_and_fetch_goes_on(js):
@@ -104,11 +103,14 @@ def test_the_answers_in_force_follow_the_beats_done(js):
     a = js["answers"]
     assert a["start"] == ["GET /api/talk", "GET /api/talk/chat"]
     assert (a["startMessages"], a["afterAsk"], a["afterConfirm"], a["afterTap"]) == (0, 3, 5, 5)
-    assert a["saidStart"] == [] and a["saidTap"] == 3
 
 
 def test_the_fingerprint_is_six_bytes_in_groups_of_two(js):
     assert js["fingerprint"] == "a1b2 c3d4 e5f6"
+
+
+def test_a_signature_is_shown_as_its_first_eight_bytes(js):
+    assert js["signature"] == "0102 0304 0506 0708"
 
 
 def test_a_message_finds_its_row_past_a_row_the_chat_added(js):
@@ -131,5 +133,6 @@ def test_one_confirm_click_signs_the_statement_then_each_also_statement_and_the_
     confirm = story["beats"][1]
     assert confirm["also"] and all(a["statement"] and a["shows"] for a in confirm["also"])
     assert js["statements"]["sample"] == {"signs": [confirm["statement"]] + [a["statement"] for a in confirm["also"]],
-                                          "alsoShows": [a["shows"] for a in confirm["also"]]}
-    assert js["statements"]["none"] == {"signs": ["s"], "alsoShows": []}   # a story with no `also` shows no extra block
+                                          "alsoShows": [a["shows"] for a in confirm["also"]],
+                                          "alsoText": [a["statement"] for a in confirm["also"]]}
+    assert js["statements"]["none"] == {"signs": ["s"], "alsoShows": [], "alsoText": []}   # a story with no `also` shows no extra block

@@ -7,10 +7,12 @@
 
 const HINT = 'Ask about the plan, or ask for a change';   // the dock's box words (talk-dock.js HINT): a held stand-in, blank in this mode
 const TAG = 'Scripted reply';
-const LEFT_OUT = new Set(['go', 'later']);
-const leftOut = (b) => LEFT_OUT.has(b.id) || (b.kind === 'open' && /^#\/research(\/|$)/.test(String(b.href || '')));   // and a link to Research, a screen this page does not have   // the buttons "Go on" and "Later" (talkchat.py GO_ON, LATER): no recording behind them, so Try mode has none
+const NO_SCREEN = /^#\/(demo|research)/;   // the Demo and Research screens, which this page does not have
+// A feed button Try mode leaves out: a link to a screen the page does not have, and every reply button except the recorded choices of the tap beat (`keep`),
+// so "Go on", "Later" (talkchat.py GO_ON, LATER) and "Not yet" on the opening message have none: no recording is behind them.
+const leftOut = (b, keep) => (b.kind === 'open' ? NO_SCREEN.test(String(b.href || '')) : !(keep || new Set()).has(b.id));
 const STATUS = 'On this page the agent’s replies are a recording of one story, and no model is called. Nothing leaves this page.';
-const OFF_STORY = (pick) => `This page plays one scripted story, so it answers only one decision. Ask: “${pick}”, or press Pick it.`;
+const OFF_STORY = (pick) => `This page plays one scripted story, and its decision is: “${pick}”. Type it, or press Pick it to send it.`;
 const ASKED_ALREADY = 'The decision is told already, and this page plays one story. Press Reset to start again.';
 const WAIT_PLAY = 'The helpers are still hearing the change. Wait for them, or skip to the end.';
 const NOT_NOW = 'This page plays one story, and this is not its next step. Press Reset to start again.';
@@ -22,18 +24,15 @@ const QUERIES_NOTE = 'These queries read this page’s own store, as it stands n
 // ---- pure helpers (tests/test_web_try.py runs them in node) ----
 
 // The words of a text for matching: lower-case, every run of letters and digits one word (punctuation and spaces
-// only separate), and one trailing "s" dropped, so "texts" and "text" are the same word.
-function wordsOf(text) {
-  return (String(text == null ? '' : text).toLowerCase().match(/[\p{L}\p{N}]+/gu) || []).map((w) => (w.length > 3 ? w.replace(/s$/, '') : w));
+// only separate), joined by single spaces.
+function normal(text) {
+  return (String(text == null ? '' : text).toLowerCase().match(/[\p{L}\p{N}]+/gu) || []).join(' ');
 }
 
-// Typed words are the decision when they hold every word of one of the lists, as whole words (see wordsOf).
-export function acceptsWords(text, accepts) {
-  const typed = new Set(wordsOf(text));
-  return (accepts || []).some((list) => Array.isArray(list) && list.length > 0 && list.every((w) => {
-    const need = wordsOf(w);
-    return need.length > 0 && need.every((n) => typed.has(n));
-  }));
+// Typed words are the decision only when, read as normal() reads them, they equal the ask beat's `pick`.
+export function isDecision(text, pick) {
+  const want = normal(pick);
+  return want !== '' && normal(text) === want;
 }
 
 export function hits(text, held) {
@@ -43,7 +42,7 @@ export function hits(text, held) {
 // A body with every held line left out: a string that holds one is emptied, and a feed's message, button or
 // "rests on" line that has no words left is dropped (the dock then draws nothing in its place). A feed's "Go on"
 // and "Later" buttons and its link to Research are dropped too (they are left out, not held).
-export function cleanBody(value, held) {
+export function cleanBody(value, held, keep) {
   const clean = (v) => {
     if (typeof v === 'string') return hits(v, held) ? '' : v;
     if (Array.isArray(v)) return v.map(clean);
@@ -57,7 +56,7 @@ export function cleanBody(value, held) {
       out[c].messages = out[c].messages
         .filter((m) => !(m && m.text === '' && m.status !== 'waiting'))
         .map((m) => Object.assign({}, m, {
-          buttons: (m.buttons || []).filter((b) => b && b.label !== '' && !leftOut(b)),
+          buttons: (m.buttons || []).filter((b) => b && b.label !== '' && !leftOut(b, keep)),
           rests_on: (m.rests_on || []).filter((r) => r && r.label !== '')
         }));
     }
@@ -72,14 +71,6 @@ export function answersAfter(story, done, choice) {
   story.beats.slice(0, done).forEach((b) => { if (b.answers) Object.assign(out, b.answers); });
   if (choice && choice.answers) Object.assign(out, choice.answers);
   return out;
-}
-
-// The ids of the messages that show the "Scripted reply" tag: every `says` of the beats done, and of the tapped choice.
-export function saidIds(story, done, choice) {
-  const ids = new Set();
-  story.beats.slice(0, done).forEach((b) => (b.says || []).forEach((i) => ids.add(i)));
-  if (choice) (choice.says || []).forEach((i) => ids.add(i));
-  return ids;
 }
 
 export function fingerprintOf(bytes) {   // the first six bytes, in groups of two: "a1b2 c3d4 e5f6"
@@ -104,7 +95,12 @@ export function rowsFor(messages, rowTexts) {
 // `shows` lines of each `also` under the change's own).
 export function statementsOf(confirm) {
   const also = Array.isArray(confirm.also) ? confirm.also : [];
-  return { signs: [confirm.statement, ...also.map((a) => a.statement)], alsoShows: also.map((a) => a.shows || []) };
+  return { signs: [confirm.statement, ...also.map((a) => a.statement)], alsoShows: also.map((a) => a.shows || []), alsoText: also.map((a) => a.statement) };
+}
+
+// A signature's short form: its first 8 bytes in hex, in groups of two bytes.
+export function shortSignature(bytes) {
+  return Array.from(bytes.slice(0, 8), (b) => b.toString(16).padStart(2, '0')).join('').replace(/(.{4})(?=.)/g, '$1 ');
 }
 
 const reply = (status, body) => ({ status, body });
@@ -122,10 +118,11 @@ export async function startTry(api) {
   if (!ask || !confirm || !tap || beats.indexOf(ask) !== 0 || beats.indexOf(confirm) !== 1 || beats.indexOf(tap) !== 2) {
     throw new Error('Try it yourself is not ready: its story does not have the three beats (ask, confirm, tap) in that order.');
   }
+  const keep = new Set((tap.choices || []).map((c) => c.button));   // the reply buttons that have a recording behind them
   const held = [...(story.held || []).map((h) => h.text), HINT].filter((t) => typeof t === 'string' && t !== '');
 
   const who = (story.person && story.person.display) || 'the person';   // `person` is an object: {id, name, display}
-  const { signs, alsoShows } = statementsOf(confirm);
+  const { signs, alsoShows, alsoText } = statementsOf(confirm);
   let st = null;   // the visitor's place in the story, made again by Reset
 
   function replayOf() {
@@ -148,14 +145,14 @@ export async function startTry(api) {
   function chatFor(path) {
     const hit = answers()['GET ' + path];
     if (!hit) return path.indexOf('/api/talk/') === 0 && path !== '/api/talk/chat' ? refuse(404, 'There is no such turn on this page.') : refuse(404, 'This page has nothing recorded for that.');
-    return reply(hit.status, cleanBody(hit.body, held));
+    return reply(hit.status, cleanBody(hit.body, held, keep));
   }
   function runAsk() {
     const key = 'POST /api/talk';
     const hit = ask.answers && ask.answers[key];
     st.beat = 1;
     host.go(ask.run, ask.play, () => { paint(); refreshDock(); });
-    return hit ? reply(hit.status, cleanBody(hit.body, held)) : reply(202, { id: 'turn' });
+    return hit ? reply(hit.status, cleanBody(hit.body, held, keep)) : reply(202, { id: 'turn' });
   }
   function route(req) {
     const { path, method, body } = req;
@@ -165,7 +162,7 @@ export async function startTry(api) {
     if (method === 'POST' && path === '/api/talk') {
       if (st.beat !== 0) return refuse(409, ASKED_ALREADY);
       const words = body && typeof body.asked === 'string' ? body.asked : '';
-      if (!acceptsWords(words, ask.accepts)) return refuse(422, OFF_STORY(ask.pick));
+      if (!isDecision(words, ask.pick)) return refuse(422, OFF_STORY(ask.pick));
       return runAsk();
     }
     if (method === 'POST' && path === '/api/talk/reply') {
@@ -188,7 +185,7 @@ export async function startTry(api) {
     }
     paint();
     const hit = choice.answers && choice.answers['POST /api/talk/reply'];
-    return hit ? reply(hit.status, cleanBody(hit.body, held)) : reply(200, { ok: true });
+    return hit ? reply(hit.status, cleanBody(hit.body, held, keep)) : reply(200, { ok: true });
   }
   function showHeard() {
     if (!st.choice || !st.choice.heard || st.heardShown) return;
@@ -209,9 +206,17 @@ export async function startTry(api) {
       if (f && f.team && f.you) { ui.feed = f; ui.rev++; app.redraw(); }
     }, () => {});
   }
+  function openDock(app) {   // the Hide button keeps "hidden" in localStorage; this mode shows the panel
+    const ui = app && app.talkDock && app.talkDock.state();
+    if (!ui) return;
+    ui.open = true;
+    try { localStorage.setItem('td-open', '1'); } catch (e) { /* the choice just is not kept */ }
+    if (app.redraw) app.redraw();
+  }
   function pick() {   // the Pick control: the box is filled with the decision and sent
     const app = window.App, ui = app && app.talkDock && app.talkDock.state();
     if (!ui || st.beat !== 0) return;
+    openDock(app);
     ui.tab = 'team';
     ui.text = ask.pick;
     app.redraw();
@@ -228,11 +233,13 @@ export async function startTry(api) {
     card.setAttribute('role', 'dialog');
     card.setAttribute('aria-label', 'Confirm the change');
     const list = (lines) => `<ul class="tr-shows">${(lines || []).map((l) => `<li>${esc(l)}</li>`).join('')}</ul>`;
-    const more = alsoShows.length ? `<p class="tr-small">This click also confirms:</p>${alsoShows.map(list).join('')}` : '';
-    card.innerHTML = `<h2>Confirm the change</h2>${list(confirm.shows)}${more}` +
-      `<p class="tr-small">Your click confirms exactly this:</p><blockquote class="tr-statement">${esc(confirm.statement)}</blockquote>` +
+    const exact = (text) => `<blockquote class="tr-statement">${esc(text)}</blockquote>`;
+    const more = alsoShows.length ? '<p class="tr-small">This click also confirms:</p>' +
+      alsoShows.map((lines, i) => `${list(lines)}<p class="tr-small">Its exact words:</p>${exact(alsoText[i])}`).join('') : '';
+    card.innerHTML = `<h2>Confirm the change</h2>${list(confirm.shows)}` +
+      `<p class="tr-small">Your click confirms exactly this:</p>${exact(confirm.statement)}${more}` +
       `<div class="tr-acts"><button type="button" class="btn sm pri" id="tr-confirm">Confirm as ${esc(who)}</button><button type="button" class="btn sm" id="tr-cancel">Not now</button></div>` +
-      '<p class="tr-small" id="tr-proof" hidden></p>';
+      '<p class="tr-small" id="tr-proof" hidden></p><ul class="tr-sigs" id="tr-sigs" hidden></ul>';
     document.body.appendChild(card);
     $('tr-confirm').focus();
   }
@@ -243,6 +250,7 @@ export async function startTry(api) {
     btn.disabled = true;
     const proof = $('tr-proof');
     let line;
+    const sigs = [];   // shown under the fingerprint, never kept
     try {
       const key = await st.key;
       if (!key) throw new Error('this browser has no WebCrypto here');
@@ -251,6 +259,7 @@ export async function startTry(api) {
         const sig = await window.crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key.pair.privateKey, data);
         const ok = await window.crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key.pair.publicKey, sig, data);
         if (!ok) throw new Error('the check of the stand-in key failed');
+        sigs.push(shortSignature(new Uint8Array(sig)));
       }
       line = `Confirmed as ${who} with ${STAND_IN}. Its fingerprint: ${key.fingerprint}.`;
     } catch (e) {
@@ -262,6 +271,9 @@ export async function startTry(api) {
     st.proof = line;
     proof.hidden = false;
     proof.textContent = line;
+    const ul = $('tr-sigs');
+    ul.innerHTML = sigs.map((g, i) => `<li>${i === 0 ? 'Signature of the change' : `Signature of confirmed statement ${i}`} (first 8 bytes): <code>${esc(g)}</code></li>`).join('');
+    ul.hidden = false;
     $('tr-cancel').textContent = 'Close';
     st.playing = true;
     host.go(confirm.run, confirm.play, () => {
@@ -340,10 +352,9 @@ export async function startTry(api) {
       });
     });
   }
-  function tagReplies() {   // each agent message that the recording said gets its tag after the dock has drawn it
+  function tagReplies() {   // every agent message gets its tag after the dock has drawn it
     const ui = window.App && window.App.talkDock && window.App.talkDock.state();
     if (!ui || !ui.feed) return;
-    const ids = saidIds(story, st.beat, st.beat > 2 ? st.choice : null);
     document.querySelectorAll('.tc[data-tc-conv]').forEach((box) => {
       const conv = ui.feed[box.getAttribute('data-tc-conv')];
       if (!conv) return;
@@ -351,7 +362,7 @@ export async function startTry(api) {
       const texts = rows.map((r) => { const b = r.querySelector('.tc-b'); return b ? b.textContent : null; });
       const where = rowsFor(conv.messages.filter((m) => m.from === 'agent' || m.from === 'me' || m.from === 'person'), texts);
       conv.messages.forEach((m) => {
-        if (m.from !== 'agent' || !ids.has(m.id) || !where.has(m.id)) return;
+        if (m.from !== 'agent' || !where.has(m.id)) return;
         const col = rows[where.get(m.id)].querySelector('.tc-col');
         if (col && !col.querySelector(':scope > .tr-tag')) {
           const tag = document.createElement('span');
@@ -372,6 +383,8 @@ export async function startTry(api) {
     host.note('Reset: the story is back at its start.');
     const ui = window.App && window.App.talkDock && window.App.talkDock.state();
     if (ui) { ui.text = ''; ui.err = ''; }
+    document.querySelectorAll('.tc').forEach((box) => { if (box.__talkChat) { box.__talkChat.errors = {}; box.__talkChat.pending = {}; } });
+    openDock(window.App);
     paint();
     refreshDock();
     api.setStatus(STATUS);
@@ -385,13 +398,14 @@ export async function startTry(api) {
   $('rp-about').querySelector('summary').textContent = 'About this story';
   host.setQueries(story.queries || [], QUERIES_NOTE);
   host.redact((s) => (hits(s, held) ? '' : s));
-  shim.clean((body) => cleanBody(body, held));   // the screens' own answers (Graph, Product, the change page, AI helpers) are cleaned too
+  shim.clean((body) => cleanBody(body, held, keep));   // the screens' own answers (Graph, Product, the change page, AI helpers) are cleaned too
   host.onReset(reset);
   shim.route(route);
   buildPanel();
   paint();
   host.begin(replayOf(), story.start, true);
   api.setStatus(STATUS);
+  openDock(window.App);
   document.addEventListener('click', (e) => {   // the drafted change's "Open in New change" link opens the confirm card here
     const a = e.target.closest && e.target.closest('a.tc-open');
     if (a && /#\/new\//.test(a.getAttribute('href') || '') && a.getAttribute('href').includes(confirm.draft)) {
