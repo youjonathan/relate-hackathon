@@ -83,12 +83,11 @@ def test_the_laptop_that_ran_each_result_is_kept_and_its_output_is_never_in_a_fa
 
 
 def test_each_reason_to_test_again_is_one_fact_in_plain_words(data):
-    got = demo_again = [f["line"] for f in talk.facts(WithTests(data), []) if "should be tested again" in f["line"]]
+    got = [f["line"] for f in talk.facts(WithTests(data), []) if "should be tested again" in f["line"]]
     assert got == [
         "Demo step 2 (Pay by card) should be tested again: a later version dropped Card form (confirmed by ada at 2026-11-28 11:30 UTC).",
         "Demo step 2 (Pay by card) should be tested again: work landed in commit c0ffee1: pay.py, cart.py.",
         "Demo step 2 (Pay by card) should be tested again: the result's own record is not in this copy's change log, so what changed since cannot be told."]
-    assert demo_again
 
 
 def test_every_demo_fact_names_its_read_and_numbers_stay_in_order(data):
