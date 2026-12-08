@@ -91,7 +91,7 @@
   }
 
   // ---- the read view ----
-  var ITEM_STATE = [[/worked/i, 'worked'], [/never run/i, 'never run'], [/run it again/i, 'run again'], [/broken by a cut/i, 'broken by a cut']];
+  var ITEM_STATE = [[/worked/i, 'worked'], [/never run/i, 'never run'], [/run it again/i, 'run again'], [/broken by a cut/i, 'broken by a cut'], [/broken \(test failed\)/i, 'test failed']];   // the last is the state with the switch demo_tests on
   function andList(a) { return a.length <= 1 ? (a[0] || '') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]; }
   function notCounting(r) {   // a mark that does not count, with the server's reason
     return (r.not_counting || []).map(function (n) {
@@ -121,7 +121,9 @@
     var st = itemStatus(it), line = '<span class="ev-words">' + esc(it.words) + '</span><span class="ev-st' + (st[1] ? ' ev-none' : '') + '">' + esc(st[0]) + '</span>';
     var det = '';   // the fold holds what shows the item; a mark that does not count is said in the row, under the line
     if ((it.shown_by || []).length) det = '<div class="ev-det">Shown by ' + it.shown_by.map(function (s) {
-      return '\u201c' + esc(s.title) + '\u201d' + (s.state ? ', ' + esc(s.state) : '');
+      var tl = s.test && s.test.line ? ': ' + esc(oneLine(localTimes(s.test.line))) : '';   // a step's test result, in one line (never its output); the line comes from another laptop's record
+      var sq = /broken \(test failed\)/i.test(String(s.state || '')) ? '<span class="dot stop ev-sq"></span>' : '';   // a square mark, not the cut's round dot
+      return '\u201c' + esc(s.title) + '\u201d' + (s.state ? ', ' + sq + esc(s.state) : '') + tl;
     }).join('; ') + '.</div>';
     return '<div class="ev-row" data-item="' + esc(it.id) + '"><span class="ev-n">' + (i + 1) + '</span><div class="ev-b">' +
       (det ? U.foldHtml('evi:' + it.id, line, det) : '<div class="ev-irow">' + line + '</div>') + notCounting(it) + '</div></div>';
