@@ -14,7 +14,9 @@ KIT_NAMES = ("RELATE_PY", "RELATE_SRC", "RELATE_PROGRAM", "RELATE_COPY", "RELATE
 LAUNCHER = r'''#!/bin/sh
 # Relate hooks launcher, run by .claude/settings.json and .codex/hooks.json as
 #   .relate-hook claude-code [pre-tool|wait]      or      .relate-hook codex
-# with the hook's JSON on stdin. Committed with the project; the same file on every laptop.
+# with the hook's JSON on stdin, or, for Claude Code's status line (only with the room switch on),
+#   .relate-hook claude-code statusline
+# with the status line's JSON on stdin. Committed with the project; the same file on every laptop.
 # It starts the Relate kit this clone was set up with (the kit file in the git common folder, made
 # by `python -m gatekeeper.hooks install --shared`, never committed). With no kit file for this
 # clone it does nothing and prints nothing, so a teammate without the kit is not affected.
@@ -75,6 +77,12 @@ export PYTHONPATH DO_NOT_TRACK
 if [ -n "$RELATE_PROGRAM" ]; then export RELATE_PROGRAM; else unset RELATE_PROGRAM; fi
 set -- --program "$program"
 [ "$via" = 1 ] && set -- "$@" --via-shared "$folder"
+# the status line command (Claude Code, `room`): its JSON goes straight on to `hooks statusline`, which prints
+# one line; a kit that does not know the command (an older checkout) prints nothing
+if [ "$moment" = statusline ]; then
+  "$RELATE_PY" -m gatekeeper.hooks statusline --help >/dev/null 2>&1 || exit 0
+  exec "$RELATE_PY" -m gatekeeper.hooks statusline --copy "$RELATE_COPY"
+fi
 # the waiting hook (Claude Code, `wake`): it runs in the background and stays; its exit code 2 wakes the session
 if [ "$moment" = wait ]; then
   # only the waiter's own decision may exit 2: a kit that does not know `wait` (an older checkout) would end in
