@@ -33,7 +33,7 @@ body{display:flex;flex-direction:column;color:var(--text);font:13px/18px var(--f
 #rp-switch a{padding:0 8px;display:flex;align-items:center;color:var(--text3);text-decoration:none;border-right:1px solid var(--line2);white-space:nowrap}
 #rp-switch a:last-child{border-right:0}
 #rp-switch a.on{background:var(--raised);color:var(--text)}
-#rp-bar .btn{cursor:pointer;font-family:inherit}
+#rp-bar .btn{cursor:pointer;font-family:inherit;text-decoration:none}   /* the "Try it yourself" link is an <a>: no underline, like the bar's buttons */
 #rp-bar .btn:disabled{opacity:.4;cursor:default}
 #rp-bar .btn:focus-visible,#rp-switch a:focus-visible,#rp-d-close:focus-visible,.rp-q:focus-visible{outline:2px solid var(--text);outline-offset:1px}
 #rp-queries-btn[aria-expanded="true"]{background:var(--overlay);border-color:#3A3D47}

@@ -545,6 +545,11 @@ def take_item(inp: Inputs) -> Item | None:
                 subject=subject, after=more)
 
 
+def with_stop(text: str) -> str:
+    """The words with a full stop after them, unless they already end in one, or in "?" or "!"."""
+    return text if text and text[-1] in ".?!" else text + "."
+
+
 def queue_item(inp: Inputs) -> Item | None:
     found = inp.found
     if not found or not found["item"]:
@@ -560,10 +565,10 @@ def queue_item(inp: Inputs) -> Item | None:
     more = found["more"]
     why = str(item.get("why") or "")
     tail = MORE_WAIT.format(n=more, s="" if more == 1 else "s", es="s" if more == 1 else "") if more else ""
-    note = " ".join(x for x in ((why if not why or why[-1] in ".?!" else why + "."), tail) if x)
+    note = " ".join(x for x in ((with_stop(why) if why else ""), tail) if x)
     return Item(id="next:" + item["key"], text=CALL + str(item.get("title") or ""), buttons=buttons, note=note,
                 happened=plain_times(found.get("happened") or ""), for_people=found.get("for") or [],
-                subject=str(item.get("title") or "") + ".", after=more)
+                subject=with_stop(str(item.get("title") or "")), after=more)
 
 
 def invite_item(inp: Inputs) -> Item | None:

@@ -43,6 +43,18 @@ aac59dfeaf46d80e5dd6184317e55ed12e975410:web/sessions/example/replay.json:generi
 c7949a8e793f4578053cc83d1a254d4678f50404:web/sessions/example/replay.json:generic-api-key:1
 f91af28f141f1164fd3441e410daf526548aeaf3:web/sessions/example/replay.json:generic-api-key:1
 c418b890705f57b34331d2af7d75719bf39a9787:web/sessions/example/replay.json:generic-api-key:1
+0c7b49ffe518c52a9e3998b55e1056effb4bf5ba:web/sessions/try/story.json:generic-api-key:1
+4f5f545a109f16f40a9b2fe6bb64f029c08de4b7:tests/fixtures/web_story_sample.json:generic-api-key:11027
+4f5f545a109f16f40a9b2fe6bb64f029c08de4b7:tests/fixtures/web_story_sample.json:generic-api-key:11031
+4f5f545a109f16f40a9b2fe6bb64f029c08de4b7:tests/fixtures/web_story_sample.json:generic-api-key:8179
+4f5f545a109f16f40a9b2fe6bb64f029c08de4b7:tests/fixtures/web_story_sample.json:generic-api-key:8183
+4f5f545a109f16f40a9b2fe6bb64f029c08de4b7:tests/fixtures/web_story_sample.json:generic-api-key:8557
+4f5f545a109f16f40a9b2fe6bb64f029c08de4b7:tests/fixtures/web_story_sample.json:generic-api-key:8561
+4f5f545a109f16f40a9b2fe6bb64f029c08de4b7:tests/fixtures/web_story_sample.json:generic-api-key:8841
+4f5f545a109f16f40a9b2fe6bb64f029c08de4b7:tests/fixtures/web_story_sample.json:generic-api-key:8845
+72dd2f82e8c7ac7278d501590b1fed36deb297ae:web/sessions/try/story.json:generic-api-key:1
+a9070b293af7ee41f67d15542d6615e3248841f4:web/sessions/try/story.json:generic-api-key:1
+e234a0755b3c7fb73130b9cd04edd7f3971eb37c:web/sessions/try/story.json:generic-api-key:1
 # the remade saved example: the software passkey's made-up authenticator data and credential in demo/sessions/example/records and its copy in web/sessions/example/replay.json (the demo tests commit)
 8066d32bc108ea7a76fcf0d3ad9b1cf2ac4362b4:demo/sessions/example/records/maya.jsonl:generic-api-key:79
 8066d32bc108ea7a76fcf0d3ad9b1cf2ac4362b4:demo/sessions/example/records/maya.jsonl:generic-api-key:80
@@ -55,3 +67,4 @@ c418b890705f57b34331d2af7d75719bf39a9787:web/sessions/example/replay.json:generi
 34c16d624ca499a89befa962de0fe896397157d9:tests/test_demo_tests_runner.py:stripe-access-token:367
 34c16d624ca499a89befa962de0fe896397157d9:tests/test_demo_tests_runner.py:private-key:361
 34c16d624ca499a89befa962de0fe896397157d9:tests/test_demo_tests_runner.py:private-key:370
+e6a7af4b9e2e7fdeda7cdb18a098d0ee5e2f3282:web/sessions/try/story.json:generic-api-key:1
