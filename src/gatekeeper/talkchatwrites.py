@@ -15,7 +15,7 @@ import threading
 import time
 from datetime import datetime, timezone
 
-from . import assistant, client, decided, handout, questiondraft, talknext, talkchat, talkrecords
+from . import assistant, client, decided, handout, invites, invitetalk, questiondraft, switches, talknext, talkchat, talkrecords
 from .appwrites import WriteError
 from .pagedata import PageDataError
 
@@ -123,10 +123,17 @@ class TalkChatWrites:
             event = None
         versions = [c["id"] for c in changes if c.get("current")]
         titles = {p["id"]: p["title"] or p["id"] for p in (event or {}).get("parts") or []}
+        listed = []
+        if switches.is_on("invite", self.root):
+            try:
+                home = invites.owner_home(self.root)
+                listed = invites.state(home) if home is not None else []
+            except NotImplementedError:   # the stub period: no invites are read
+                listed = []
         return talkchat.Inputs(
             person=self.person, turns=turns, state=cstate, found=found, news=news,
             take=talkchat.take_part(helpers, event, held, versions), handed=talkchat.handed_of(held, titles),
-            people=self._team_people(), decided=self._decided(data), asks=asks), helpers, held, nstate
+            people=self._team_people(), decided=self._decided(data), asks=asks, invites=listed), helpers, held, nstate
 
     def _feed(self):
         inp, helpers, held, nstate = self._inputs()
@@ -255,6 +262,8 @@ class TalkChatWrites:
             return self._update_brief(mid[len("handed:"):], edited, inp, state)
         if mid.startswith("next:") and mid.endswith(":q"):
             return self._next(mid[5:-2], bid, nstate)
+        if mid.startswith("invite:"):
+            return invitetalk.reply(self, mid, bid, text)
         if mid.startswith("news:") and bid == "later":
             state["later"] = [*state["later"], mid[5:]][-talkchat.LOCAL_KEPT:]
             return None

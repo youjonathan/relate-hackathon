@@ -127,6 +127,7 @@ class Inputs:
     decided: dict
     local_replies: list = field(default_factory=list)
     asks: list = field(default_factory=list)   # the AI helpers' questions to the team (`talkrecords.helper_questions`)
+    invites: list = field(default_factory=list)   # `invites.state`, filled only while the switch `invite` is on and this laptop is the owner's
 
 
 # ---- small words ---------------------------------------------------------------------------------
@@ -564,7 +565,13 @@ def queue_item(inp: Inputs) -> Item | None:
                 subject=str(item.get("title") or "") + ".", after=more)
 
 
-ITEM_BUILDERS = (take_item, queue_item)
+def invite_item(inp: Inputs) -> Item | None:
+    """The key-id check of an invite that has asked (the switch `invite`); `invitetalk.py` makes it."""
+    from . import invitetalk   # inside the function: invitetalk reads this module's types
+    return invitetalk.item(inp)
+
+
+ITEM_BUILDERS = (take_item, queue_item, invite_item)
 
 
 def the_item(inp: Inputs) -> Item | None:
