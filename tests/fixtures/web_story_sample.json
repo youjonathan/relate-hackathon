@@ -12379,7 +12379,16 @@
      }
     }
    },
-   "says": []
+   "says": [],
+   "also": [
+    {
+     "statement": "Mark which part answers each scoring line: Texts answers Technical depth.",
+     "shows": [
+      "Texts answers Technical depth.",
+      "Dashboard answers Usefulness."
+     ]
+    }
+   ]
   },
   {
    "id": "tap",

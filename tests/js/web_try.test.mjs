@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { loadRelateNode, openReplay } from '../../web/replay.js';
-import { acceptsWords, answersAfter, cleanBody, fingerprintOf, hits, rowsFor, saidIds } from '../../web/try.js';
+import { acceptsWords, answersAfter, cleanBody, fingerprintOf, hits, rowsFor, saidIds, statementsOf } from '../../web/try.js';
 
 const story = JSON.parse(readFileSync(process.argv[2] || new URL('../fixtures/web_story_sample.json', import.meta.url), 'utf8'));
 const ask = story.beats[0], tap = story.beats[2];
@@ -50,8 +50,12 @@ const goLater = { team: { who: 'x', unread: 0, messages: [
   { id: 'n', from: 'agent', text: 'Next: one thing.', status: 'ready', buttons: [{ id: 'go', kind: 'reply', label: 'Go on' }, { id: 'later', kind: 'reply', label: 'Later' }], rests_on: [] },
   { id: 'p', from: 'agent', text: 'Who takes it?', status: 'ready', buttons: [{ id: 'helper:a', kind: 'reply', label: 'a' }, { id: 'notyet', kind: 'reply', label: 'Not yet' }], rests_on: [] },
 ] }, you: { who: 'y', unread: 0, messages: [] } };
+goLater.team.messages[0].buttons.push({ id: 'open', kind: 'open', label: 'Open', href: '#/research' });
+goLater.team.messages[1].buttons.push({ id: 'open', kind: 'open', label: 'Open the change', href: '#/new/x' });
 const noGoLater = cleanBody(goLater, held);
 out.goLater = noGoLater.team.messages.map((m) => m.buttons.map((b) => b.id));
+
+out.statements = { sample: statementsOf(story.beats[1]), none: statementsOf({ statement: 's' }) };
 
 out.answers = {
   start: Object.keys(answersAfter(story, 0, null)).sort(),

@@ -77,8 +77,8 @@ def test_typed_words_are_the_decision_when_they_hold_every_word_of_one_list(js):
     assert not a["half"] and not a["inside"]
 
 
-def test_go_on_and_later_are_left_out_and_the_other_buttons_stay(js):
-    assert js["goLater"] == [[], ["helper:a", "notyet"]]
+def test_go_on_later_and_the_research_link_are_left_out_and_the_other_buttons_stay(js):
+    assert js["goLater"] == [[], ["helper:a", "notyet", "open"]]   # the link to Research is gone; another open link stays
 
 
 def test_a_route_that_throws_is_answered_500_and_logged_and_fetch_goes_on(js):
@@ -125,3 +125,11 @@ def test_each_choice_plays_in_the_database_and_the_helper_hears(js, story):
             assert p["queries"] == [1, 1]
         else:
             assert p["heard"] == []
+
+
+def test_one_confirm_click_signs_the_statement_then_each_also_statement_and_the_card_lists_them(js, story):
+    confirm = story["beats"][1]
+    assert confirm["also"] and all(a["statement"] and a["shows"] for a in confirm["also"])
+    assert js["statements"]["sample"] == {"signs": [confirm["statement"]] + [a["statement"] for a in confirm["also"]],
+                                          "alsoShows": [a["shows"] for a in confirm["also"]]}
+    assert js["statements"]["none"] == {"signs": ["s"], "alsoShows": []}   # a story with no `also` shows no extra block

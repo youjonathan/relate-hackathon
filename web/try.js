@@ -1,4 +1,4 @@
-// Plays the "Try it yourself" story of docs/web-page.md: the visitor plays Maya and tells the shared agent a
+// Plays the "Try it yourself" story of docs/web-page.md: the visitor plays the story's person and tells the shared agent a
 // decision, confirms it and hands a part to a helper, all from the recorded story in
 // web/sessions/try/story.json. page.js loads the story and Relate and calls startTry (address ?try); the database
 // and the clock stay in page.js and are used through `api.host`. Every reply of the agent is a recording, tagged
@@ -7,7 +7,8 @@
 
 const HINT = 'Ask about the plan, or ask for a change';   // the dock's box words (talk-dock.js HINT): a held stand-in, blank in this mode
 const TAG = 'Scripted reply';
-const LEFT_OUT = new Set(['go', 'later']);   // the buttons "Go on" and "Later" (talkchat.py GO_ON, LATER): no recording behind them, so Try mode has none
+const LEFT_OUT = new Set(['go', 'later']);
+const leftOut = (b) => LEFT_OUT.has(b.id) || (b.kind === 'open' && /^#\/research(\/|$)/.test(String(b.href || '')));   // and a link to Research, a screen this page does not have   // the buttons "Go on" and "Later" (talkchat.py GO_ON, LATER): no recording behind them, so Try mode has none
 const STATUS = 'On this page the agent’s replies are a recording of one story, and no model is called. Nothing leaves this page.';
 const OFF_STORY = (pick) => `This page plays one scripted story, so it answers only one decision. Ask: “${pick}”, or press Pick it.`;
 const ASKED_ALREADY = 'The decision is told already, and this page plays one story. Press Reset to start again.';
@@ -41,7 +42,7 @@ export function hits(text, held) {
 
 // A body with every held line left out: a string that holds one is emptied, and a feed's message, button or
 // "rests on" line that has no words left is dropped (the dock then draws nothing in its place). A feed's "Go on"
-// and "Later" buttons are dropped too (they are left out, not held).
+// and "Later" buttons and its link to Research are dropped too (they are left out, not held).
 export function cleanBody(value, held) {
   const clean = (v) => {
     if (typeof v === 'string') return hits(v, held) ? '' : v;
@@ -56,7 +57,7 @@ export function cleanBody(value, held) {
       out[c].messages = out[c].messages
         .filter((m) => !(m && m.text === '' && m.status !== 'waiting'))
         .map((m) => Object.assign({}, m, {
-          buttons: (m.buttons || []).filter((b) => b && b.label !== '' && !LEFT_OUT.has(b.id)),
+          buttons: (m.buttons || []).filter((b) => b && b.label !== '' && !leftOut(b)),
           rests_on: (m.rests_on || []).filter((r) => r && r.label !== '')
         }));
     }
@@ -99,6 +100,13 @@ export function rowsFor(messages, rowTexts) {
   return out;
 }
 
+// What one confirm click signs, in order: the beat's own statement, then each `also` statement (the card lists the
+// `shows` lines of each `also` under the change's own).
+export function statementsOf(confirm) {
+  const also = Array.isArray(confirm.also) ? confirm.also : [];
+  return { signs: [confirm.statement, ...also.map((a) => a.statement)], alsoShows: also.map((a) => a.shows || []) };
+}
+
 const reply = (status, body) => ({ status, body });
 const refuse = (status, reason) => reply(status, { ok: false, reason });
 
@@ -116,7 +124,8 @@ export async function startTry(api) {
   }
   const held = [...(story.held || []).map((h) => h.text), HINT].filter((t) => typeof t === 'string' && t !== '');
 
-  const who = (story.person && story.person.display) || 'Maya';   // `person` is an object: {id, name, display}
+  const who = (story.person && story.person.display) || 'the person';   // `person` is an object: {id, name, display}
+  const { signs, alsoShows } = statementsOf(confirm);
   let st = null;   // the visitor's place in the story, made again by Reset
 
   function replayOf() {
@@ -218,7 +227,9 @@ export async function startTry(api) {
     card.id = 'tr-card';
     card.setAttribute('role', 'dialog');
     card.setAttribute('aria-label', 'Confirm the change');
-    card.innerHTML = `<h2>Confirm the change</h2><ul class="tr-shows">${(confirm.shows || []).map((l) => `<li>${esc(l)}</li>`).join('')}</ul>` +
+    const list = (lines) => `<ul class="tr-shows">${(lines || []).map((l) => `<li>${esc(l)}</li>`).join('')}</ul>`;
+    const more = alsoShows.length ? `<p class="tr-small">This click also confirms:</p>${alsoShows.map(list).join('')}` : '';
+    card.innerHTML = `<h2>Confirm the change</h2>${list(confirm.shows)}${more}` +
       `<p class="tr-small">Your click confirms exactly this:</p><blockquote class="tr-statement">${esc(confirm.statement)}</blockquote>` +
       `<div class="tr-acts"><button type="button" class="btn sm pri" id="tr-confirm">Confirm as ${esc(who)}</button><button type="button" class="btn sm" id="tr-cancel">Not now</button></div>` +
       '<p class="tr-small" id="tr-proof" hidden></p>';
@@ -235,10 +246,12 @@ export async function startTry(api) {
     try {
       const key = await st.key;
       if (!key) throw new Error('this browser has no WebCrypto here');
-      const data = new TextEncoder().encode(confirm.statement);
-      const sig = await window.crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key.pair.privateKey, data);
-      const ok = await window.crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key.pair.publicKey, sig, data);
-      if (!ok) throw new Error('the check of the stand-in key failed');
+      for (const text of signs) {   // the change, then each further statement
+        const data = new TextEncoder().encode(text);
+        const sig = await window.crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key.pair.privateKey, data);
+        const ok = await window.crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key.pair.publicKey, sig, data);
+        if (!ok) throw new Error('the check of the stand-in key failed');
+      }
       line = `Confirmed as ${who} with ${STAND_IN}. Its fingerprint: ${key.fingerprint}.`;
     } catch (e) {
       proof.hidden = false;
