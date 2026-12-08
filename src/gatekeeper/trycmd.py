@@ -291,7 +291,9 @@ def event_section(conn, changes_path) -> list[str]:
     with what answers it, each required item with the steps that show it, and the queries that read
     the lines and the items. A copy with no event (an older saved session) prints one line saying so."""
     try:
-        state = eventstate.event_state(conn, changes_path, now=DEMO_NOW)
+        from . import switches
+        state = eventstate.event_state(conn, changes_path, now=DEMO_NOW,
+                                       tests=switches.is_on("demo_tests", Path(changes_path).parent))
     except demostate.DemoStateError as e:
         return ["", f"EVENT: none ({e})"]
     ev = state["event"]
