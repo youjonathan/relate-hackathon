@@ -77,7 +77,7 @@ def test_typed_words_are_the_decision_only_when_they_equal_the_pick_in_case_and_
 
 def test_links_to_missing_screens_and_replies_with_no_recording_are_left_out(js):
     # no #/research, #/demo or #/demo/... link and no "Go on", "Later" or "Not yet"; the recorded choice and another open link stay
-    assert js["goLater"] == [[], ["helper:a", "open"]]
+    assert js["goLater"] == [[], ["helper:a", "open"]]   # the same ids on another message (the opening one's "Not yet") are gone too
 
 
 def test_a_route_that_throws_is_answered_500_and_logged_and_fetch_goes_on(js):

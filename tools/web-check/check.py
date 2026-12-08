@@ -211,7 +211,7 @@ TRY_LOAD_LIMIT = 15000   # ms Try mode may take to be ready to use
 TRY_STORY = os.path.join("web", "sessions", "try", "story.json")
 FINGERPRINT = re.compile(r"[0-9a-f]{4} [0-9a-f]{4} [0-9a-f]{4}")
 # every held word on the page (visible text, placeholder, title, aria-label, a textarea's value), "Go on" and "Later", a link to #/demo or #/research
-# (by prefix), and a reply button that is not one of the tap's recorded choices (`keep`, the buttons' ids)
+# (by prefix), and a reply button that is not one of the tap's recorded choices (`keep`: the pairs message id, button id)
 TRY_SCAN = """([held, keep]) => {
   const out = [];
   const bad = (t) => held.some((h) => t.includes(h)) || /\\b(Go on|Later)\\b/.test(t);
@@ -220,7 +220,7 @@ TRY_SCAN = """([held, keep]) => {
   document.querySelectorAll('*').forEach((el) => ['placeholder', 'title', 'aria-label', 'value', 'alt'].forEach((a) => { const v = el.getAttribute(a); if (v && bad(v)) out.push(a + ':' + v.slice(0, 50)); }));
   document.querySelectorAll('textarea,input').forEach((el) => { if (el.value && bad(el.value)) out.push('value:' + el.value.slice(0, 50)); });
   document.querySelectorAll('a[href^="#/demo"], a[href^="#/research"]').forEach((a) => out.push('link:' + a.getAttribute('href')));
-  document.querySelectorAll('[data-tc-reply]').forEach((b) => { if (!keep.includes(b.getAttribute('data-tc-reply'))) out.push('button:' + b.textContent.trim().slice(0, 30)); });
+  document.querySelectorAll('[data-tc-reply]').forEach((b) => { const pair = b.getAttribute('data-tc-msg') + '|' + b.getAttribute('data-tc-reply'); if (!keep.includes(pair)) out.push('button:' + pair.slice(0, 60)); });
   return out;
 }"""
 # the shared agent's messages on screen: each carries the tag
@@ -244,7 +244,7 @@ def try_checks(browser, base, out):
     ask, confirm, tap = beats["ask"], beats["confirm"], beats["tap"]
     held = [h["text"] for h in story["held"]]
     pick = ask["pick"]
-    keep = [c["button"] for c in tap["choices"]]
+    keep = [tap["message"] + "|" + c["button"] for c in tap["choices"]]
     host = base.split("/")[2]
     # the typed decision: other case and other punctuation
     variants = [pick.upper(), re.sub(r"[,.]", "", pick).replace(" ", "  ").title() + "!", pick]

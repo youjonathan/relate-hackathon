@@ -10,9 +10,11 @@ const TAG = 'Scripted reply';
 const NO_SCREEN = /^#\/(demo|research)/;   // the Demo and Research screens, which this page does not have
 // A feed button Try mode leaves out: a link to a screen the page does not have, and every reply button except the recorded choices of the tap beat (`keep`),
 // so "Go on", "Later" (talkchat.py GO_ON, LATER) and "Not yet" on the opening message have none: no recording is behind them.
-const leftOut = (b, keep) => (b.kind === 'open' ? NO_SCREEN.test(String(b.href || '')) : !(keep || new Set()).has(b.id));
+// `keep` holds the pairs (message id, button id) of the tap's choices (see pairOf): the opening message's own "Not yet" is not one.
+export const pairOf = (messageId, buttonId) => `${messageId}\u0000${buttonId}`;
+const leftOut = (b, m, keep) => (b.kind === 'open' ? NO_SCREEN.test(String(b.href || '')) : !(keep || new Set()).has(pairOf(m.id, b.id)));
 const STATUS = 'On this page the agent’s replies are a recording of one story, and no model is called. Nothing leaves this page.';
-const OFF_STORY = (pick) => `This page plays one scripted story, and its decision is: “${pick}”. Type it, or press Pick it to send it.`;
+const OFF_STORY = (pick) => `This page plays one scripted story, and its decision is: “${pick}”. Type it, or press Pick it to send it`;
 const ASKED_ALREADY = 'The decision is told already, and this page plays one story. Press Reset to start again.';
 const WAIT_PLAY = 'The helpers are still hearing the change. Wait for them, or skip to the end.';
 const NOT_NOW = 'This page plays one story, and this is not its next step. Press Reset to start again.';
@@ -56,7 +58,7 @@ export function cleanBody(value, held, keep) {
       out[c].messages = out[c].messages
         .filter((m) => !(m && m.text === '' && m.status !== 'waiting'))
         .map((m) => Object.assign({}, m, {
-          buttons: (m.buttons || []).filter((b) => b && b.label !== '' && !leftOut(b, keep)),
+          buttons: (m.buttons || []).filter((b) => b && b.label !== '' && !leftOut(b, m, keep)),
           rests_on: (m.rests_on || []).filter((r) => r && r.label !== '')
         }));
     }
@@ -118,7 +120,7 @@ export async function startTry(api) {
   if (!ask || !confirm || !tap || beats.indexOf(ask) !== 0 || beats.indexOf(confirm) !== 1 || beats.indexOf(tap) !== 2) {
     throw new Error('Try it yourself is not ready: its story does not have the three beats (ask, confirm, tap) in that order.');
   }
-  const keep = new Set((tap.choices || []).map((c) => c.button));   // the reply buttons that have a recording behind them
+  const keep = new Set((tap.choices || []).map((c) => pairOf(tap.message, c.button)));   // the reply buttons that have a recording behind them
   const held = [...(story.held || []).map((h) => h.text), HINT].filter((t) => typeof t === 'string' && t !== '');
 
   const who = (story.person && story.person.display) || 'the person';   // `person` is an object: {id, name, display}
@@ -383,7 +385,8 @@ export async function startTry(api) {
     host.note('Reset: the story is back at its start.');
     const ui = window.App && window.App.talkDock && window.App.talkDock.state();
     if (ui) { ui.text = ''; ui.err = ''; }
-    document.querySelectorAll('.tc').forEach((box) => { if (box.__talkChat) { box.__talkChat.errors = {}; box.__talkChat.pending = {}; } });
+    const body = $('td-body');   // the chat's state (error lines, taps going) lives on the dock's body, the parent of the .tc elements
+    if (body && body.__talkChat) { body.__talkChat.errors = {}; body.__talkChat.pending = {}; }
     openDock(window.App);
     paint();
     refreshDock();

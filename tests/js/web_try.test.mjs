@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { loadRelateNode, openReplay } from '../../web/replay.js';
-import { answersAfter, cleanBody, fingerprintOf, hits, isDecision, rowsFor, shortSignature, statementsOf } from '../../web/try.js';
+import { pairOf, answersAfter, cleanBody, fingerprintOf, hits, isDecision, rowsFor, shortSignature, statementsOf } from '../../web/try.js';
 
 const story = JSON.parse(readFileSync(process.argv[2] || new URL('../fixtures/web_story_sample.json', import.meta.url), 'utf8'));
 const ask = story.beats[0], tap = story.beats[2];
@@ -29,7 +29,7 @@ const feed = {
   ] },
   you: { who: 'Only you see this', unread: 0, messages: [] },
 };
-const cleaned = cleanBody(feed, held, new Set(['y']));
+const cleaned = cleanBody(feed, held, new Set([pairOf('b', 'y')]));
 out.clean = {
   ids: cleaned.team.messages.map((m) => m.id),
   note: cleaned.team.messages[0].note,
@@ -47,8 +47,10 @@ const goLater = { team: { who: 'x', unread: 0, messages: [
 ] }, you: { who: 'y', unread: 0, messages: [] } };
 goLater.team.messages[0].buttons.push({ id: 'open', kind: 'open', label: 'Open', href: '#/research' });
 goLater.team.messages[0].buttons.push({ id: 'open2', kind: 'open', label: 'Open the demo', href: '#/demo' }, { id: 'open3', kind: 'open', label: 'Open the demo', href: '#/demo/steps' });
+goLater.team.messages[0].buttons.push({ id: 'helper:a', kind: 'reply', label: 'a' });   // the same id on another message is not a recorded choice
+goLater.team.messages[0].buttons.push({ id: 'notyet', kind: 'reply', label: 'Not yet' });   // the opening message's own "Not yet"
 goLater.team.messages[1].buttons.push({ id: 'open', kind: 'open', label: 'Open the change', href: '#/new/x' });
-const noGoLater = cleanBody(goLater, held, new Set(['helper:a']));
+const noGoLater = cleanBody(goLater, held, new Set([pairOf('p', 'helper:a')]));
 out.goLater = noGoLater.team.messages.map((m) => m.buttons.map((b) => b.id));
 
 out.statements = { sample: statementsOf(story.beats[1]), none: statementsOf({ statement: 's' }) };
