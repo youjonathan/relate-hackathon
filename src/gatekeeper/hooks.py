@@ -4263,26 +4263,53 @@ def is_our_statusline(value) -> bool:
     return isinstance(value, dict) and SHARED_MARK in str(value.get("command", ""))
 
 
-def statusline_entry(data: dict, copy_dir) -> str | None:
-    """Our status line in the shared Claude Code settings `data` (the object is changed): it goes in only when the
-    switch `room` is on and neither this file nor the person's own `~/.claude/settings.json` has a `statusLine` of its
-    own, which is never replaced or wrapped; with the switch off ours is taken out. Returns the one line to say when
-    an existing status line made it skip, else None."""
+def statusline_entry(folder: Path, copy_dir) -> str | None:
+    """Our status line in FOLDER's `.claude/settings.local.json` (Claude Code's local project settings, never
+    committed; the file is added to the repo's `.git/info/exclude` unless git already ignores it). It goes in only
+    when the switch `room` is on and neither that file, the shared `.claude/settings.json` nor the person's own
+    `~/.claude/settings.json` has a `statusLine` of its own (a file that cannot be read counts as having one); a
+    status line that exists is never replaced or wrapped. With the switch off ours is taken out. Returns the one
+    line to say when an existing status line made it skip, else None."""
+    path = folder / SETTINGS
+    try:
+        data, text = read_settings(path)
+    except HooksError:
+        return f"left the status line alone: {SETTINGS} cannot be read; room readings from Claude Code stay unknown"
     if not switches.is_on(SWITCH_ROOM, copy_dir):
         if is_our_statusline(data.get("statusLine")):
             del data["statusLine"]
+            if data:
+                write_settings(path, data, text)
+            else:
+                path.unlink()  # we made it for the status line alone
         return None
     if "statusLine" in data and not is_our_statusline(data["statusLine"]):
-        return f"left the status line in {SHARED_SETTINGS} as it was; room readings from Claude Code need ours, so they stay unknown"
-    own = Path.home() / ".claude" / "settings.json"
-    try:
-        theirs = json.loads(own.read_text(encoding="utf-8")) if own.exists() else {}
-        has = isinstance(theirs, dict) and "statusLine" in theirs
-    except (OSError, ValueError):
-        has = True  # a file that cannot be read may hold one: leave the person's alone
-    if has:
-        return "left the status line alone: your own ~/.claude/settings.json has one (or cannot be read); room readings from Claude Code stay unknown"
-    data["statusLine"] = {"type": "command", "command": SHARED_STATUSLINE_COMMAND}
+        return f"left the status line in {SETTINGS} as it was; room readings from Claude Code need ours, so they stay unknown"
+    for other in (folder / SHARED_SETTINGS, Path.home() / ".claude" / "settings.json"):
+        try:
+            theirs = json.loads(other.read_text(encoding="utf-8")) if other.exists() else {}
+            has = not isinstance(theirs, dict) or "statusLine" in theirs
+        except (OSError, ValueError):
+            has = True
+        if has:
+            if is_our_statusline(data.get("statusLine")):
+                return statusline_entry_remove(path, data, text)
+            return f"left the status line alone: {other} has one (or cannot be read); room readings from Claude Code stay unknown"
+    if data.get("statusLine") != {"type": "command", "command": SHARED_STATUSLINE_COMMAND}:
+        data["statusLine"] = {"type": "command", "command": SHARED_STATUSLINE_COMMAND}
+        write_settings(path, data, text)
+    if not ignored(folder, SETTINGS):
+        add_excludes(folder, (str(Path("/") / SETTINGS),))
+    return None
+
+
+def statusline_entry_remove(path: Path, data: dict, text) -> None:
+    """Ours out of the local file when another status line has appeared since (the file goes if nothing else is in it)."""
+    del data["statusLine"]
+    if data:
+        write_settings(path, data, text)
+    else:
+        path.unlink()
     return None
 
 
@@ -4369,11 +4396,14 @@ def install_shared(folder, copy_dir, person: str, mode: str, codex: bool) -> lis
         launcher.write_bytes(LAUNCHER.encode("utf-8"))
         out.append(f"{folder}: wrote {LAUNCHER_PATH}")
     launcher.chmod(0o755)
-    skipped = statusline_entry(claude_data, copy_dir)
+    if is_our_statusline(claude_data.get("statusLine")):
+        del claude_data["statusLine"]  # an earlier install put it in the committed file; it lives in the local file now
     if merge_shared(folder / SHARED_SETTINGS, claude_data, claude_text, False, copy_dir):
         out.append(f"{folder}: merged our entries into {SHARED_SETTINGS}")
-    if skipped:
-        out.append(f"{folder}: {skipped}")
+    for f in worktrees(folder):
+        skipped = statusline_entry(f, copy_dir)
+        if skipped:
+            out.append(f"{f}: {skipped}")
     if codex and merge_shared(folder / CODEX_SETTINGS, codex_data, codex_text, True, copy_dir):
         out.append(f"{folder}: merged our entries into {CODEX_SETTINGS}")
     if codex:
@@ -4463,6 +4493,15 @@ def uninstall_shared(folder) -> list[str]:
         else:
             path.unlink()
             out.append(f"{folder}: removed {removed} shared entries and deleted {rel} (nothing else was in it)")
+    for f in worktrees(folder):  # our status line in each working folder's local file
+        local = f / SETTINGS
+        try:
+            data, text = read_settings(local) if local.exists() else ({}, None)
+        except HooksError:
+            continue
+        if is_our_statusline(data.get("statusLine")):
+            statusline_entry_remove(local, data, text)
+            out.append(f"{f}: removed our status line from {SETTINGS}")
     launcher = folder / LAUNCHER_PATH
     if launcher.exists():
         if launcher.read_bytes() == LAUNCHER.encode("utf-8"):

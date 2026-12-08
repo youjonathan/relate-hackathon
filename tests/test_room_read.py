@@ -357,12 +357,42 @@ def shared(repo):
     return json.loads((repo / ".claude" / "settings.json").read_text())
 
 
-def test_install_adds_our_status_line_with_the_switch_on_and_none_there(setup):
+def local(repo):
+    return json.loads((repo / ".claude" / "settings.local.json").read_text())
+
+
+def excluded(repo):
+    return "/.claude/settings.local.json" in (Path(hooks.common_dir(repo)) / "info" / "exclude").read_text().splitlines()
+
+
+def test_install_puts_our_status_line_in_the_local_file_only_never_the_committed_one(setup):
     repo, home, copy = setup
     hooks.install_shared(repo, copy, "p", "tell", False)
-    line = shared(repo)["statusLine"]
+    line = local(repo)["statusLine"]
     assert line["type"] == "command" and line["command"].endswith(".relate-hook\" claude-code statusline")
+    assert "statusLine" not in shared(repo)
+    assert excluded(repo)
+    assert ".claude/settings.local.json" not in subprocess.run(["git", "status", "--porcelain", "-uall"], cwd=repo,
+                                                               capture_output=True, text=True).stdout
     assert not (home / ".claude" / "settings.json").exists()
+
+
+def test_install_leaves_a_gitignore_alone_and_adds_no_exclude_when_git_ignores_the_file(setup):
+    repo, home, copy = setup
+    (repo / ".gitignore").write_text(".claude/settings.local.json\n")
+    hooks.install_shared(repo, copy, "p", "tell", False)
+    assert "statusLine" in local(repo) and not excluded(repo)
+    assert (repo / ".gitignore").read_text() == ".claude/settings.local.json\n"
+
+
+def test_install_keeps_the_local_files_other_settings(setup):
+    repo, home, copy = setup
+    (repo / ".claude").mkdir()
+    (repo / ".claude" / "settings.local.json").write_text(json.dumps({"permissions": {"allow": ["Bash(ls)"]}}))
+    hooks.install_shared(repo, copy, "p", "tell", False)
+    assert local(repo)["permissions"] == {"allow": ["Bash(ls)"]} and "statusLine" in local(repo)
+    hooks.uninstall_shared(repo)
+    assert local(repo) == {"permissions": {"allow": ["Bash(ls)"]}}
 
 
 def test_install_with_the_switch_off_adds_none_and_takes_ours_out(setup, monkeypatch):
@@ -370,16 +400,22 @@ def test_install_with_the_switch_off_adds_none_and_takes_ours_out(setup, monkeyp
     hooks.install_shared(repo, copy, "p", "tell", False)
     monkeypatch.setenv("RELATE_SWITCHES_ON", "")
     out = hooks.install_shared(repo, copy, "p", "tell", False)
-    assert "statusLine" not in shared(repo) and not any("status line" in line for line in out)
+    assert not (repo / ".claude" / "settings.local.json").exists() and not any("status line" in line for line in out)
 
 
-def test_install_never_replaces_a_status_line_in_the_project_file(setup):
+def test_install_never_replaces_a_status_line_in_the_local_or_the_shared_project_file(setup):
     repo, home, copy = setup
     (repo / ".claude").mkdir()
     mine = {"type": "command", "command": "echo mine"}
+    (repo / ".claude" / "settings.local.json").write_text(json.dumps({"statusLine": mine}))
+    out = hooks.install_shared(repo, copy, "p", "tell", False)
+    assert local(repo)["statusLine"] == mine and sum("status line" in line for line in out) == 1
+    hooks.uninstall_shared(repo)
+    assert local(repo) == {"statusLine": mine}
+    (repo / ".claude" / "settings.local.json").unlink()
     (repo / ".claude" / "settings.json").write_text(json.dumps({"statusLine": mine}))
     out = hooks.install_shared(repo, copy, "p", "tell", False)
-    assert shared(repo)["statusLine"] == mine
+    assert shared(repo)["statusLine"] == mine and not (repo / ".claude" / "settings.local.json").exists()
     assert sum("status line" in line for line in out) == 1
     hooks.uninstall_shared(repo)
     assert shared(repo) == {"statusLine": mine}
@@ -389,36 +425,41 @@ def test_install_never_replaces_or_adds_over_the_persons_own_status_line(setup):
     repo, home, copy = setup
     (home / ".claude" / "settings.json").write_text(json.dumps({"statusLine": {"type": "command", "command": "echo hers"}}))
     out = hooks.install_shared(repo, copy, "p", "tell", False)
-    assert "statusLine" not in shared(repo)
+    assert not (repo / ".claude" / "settings.local.json").exists()
     assert sum("status line" in line for line in out) == 1
-    (home / ".claude" / "settings.json").write_text("{not json")  # unreadable: left alone too
+    (home / ".claude" / "settings.json").write_text("{not json")  # unreadable counts as having one
     hooks.install_shared(repo, copy, "p", "tell", False)
-    assert "statusLine" not in shared(repo)
+    assert not (repo / ".claude" / "settings.local.json").exists()
     (home / ".claude" / "settings.json").write_text(json.dumps({"theme": "dark"}))
     hooks.install_shared(repo, copy, "p", "tell", False)
-    assert "statusLine" in shared(repo)
+    assert "statusLine" in local(repo)
 
 
-def test_uninstall_removes_only_our_status_line(setup):
+def test_install_removes_ours_when_the_persons_own_appears_later_and_an_older_committed_one_moves(setup):
     repo, home, copy = setup
-    (repo / ".claude").mkdir()
-    (repo / ".claude" / "settings.json").write_text(json.dumps({"permissions": {"allow": ["Bash(ls)"]}}))
     hooks.install_shared(repo, copy, "p", "tell", False)
-    assert "statusLine" in shared(repo)
+    (home / ".claude" / "settings.json").write_text(json.dumps({"statusLine": {"command": "echo hers"}}))
+    hooks.install_shared(repo, copy, "p", "tell", False)
+    assert not (repo / ".claude" / "settings.local.json").exists()
+    (home / ".claude" / "settings.json").unlink()
+    (repo / ".claude" / "settings.json").write_text(json.dumps({"statusLine": {"type": "command", "command": hooks.SHARED_STATUSLINE_COMMAND}}))
+    hooks.install_shared(repo, copy, "p", "tell", False)
+    assert "statusLine" not in shared(repo) and "statusLine" in local(repo)
+
+
+def test_uninstall_removes_only_our_status_line_and_a_file_left_empty_goes(setup):
+    repo, home, copy = setup
+    hooks.install_shared(repo, copy, "p", "tell", False)
+    assert "statusLine" in local(repo)
     hooks.uninstall_shared(repo)
-    assert shared(repo) == {"permissions": {"allow": ["Bash(ls)"]}}
-    hooks.install_shared(repo, copy, "p", "tell", False)
-    (repo / ".claude" / "settings.json").unlink()
-    hooks.install_shared(repo, copy, "p", "tell", False)
-    hooks.uninstall_shared(repo)
-    assert not (repo / ".claude" / "settings.json").exists()  # nothing else was in it
+    assert not (repo / ".claude" / "settings.local.json").exists()
 
 
 def test_the_installed_command_runs_through_the_launcher_and_writes_the_file(setup):
     repo, home, copy = setup
     (copy / "copy.toml").write_text('name = "x"\n')
     hooks.install_shared(repo, copy, "p", "tell", False)
-    command = shared(repo)["statusLine"]["command"]
+    command = local(repo)["statusLine"]["command"]
     env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "DO_NOT_TRACK")}
     body = json.dumps({"rate_limits": {"five_hour": {"used_percentage": 30, "resets_at": epoch(datetime.now(timezone.utc) + timedelta(hours=2))}}})
     done = subprocess.run(command, shell=True, input=body, capture_output=True, text=True, cwd=repo, env=env, timeout=60)
