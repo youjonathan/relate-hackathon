@@ -67,3 +67,4 @@ e234a0755b3c7fb73130b9cd04edd7f3971eb37c:web/sessions/try/story.json:generic-api
 34c16d624ca499a89befa962de0fe896397157d9:tests/test_demo_tests_runner.py:stripe-access-token:367
 34c16d624ca499a89befa962de0fe896397157d9:tests/test_demo_tests_runner.py:private-key:361
 34c16d624ca499a89befa962de0fe896397157d9:tests/test_demo_tests_runner.py:private-key:370
+e6a7af4b9e2e7fdeda7cdb18a098d0ee5e2f3282:web/sessions/try/story.json:generic-api-key:1
