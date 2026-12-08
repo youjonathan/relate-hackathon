@@ -219,3 +219,41 @@ def test_the_template_is_headless_only(tmp_path):
     py_compile.compile(str(demotests.TEMPLATE), cfile=str(tmp_path / "t.pyc"), doraise=True)
     text = demotests.TEMPLATE.read_text(encoding="utf-8")
     assert "headless=True" in text and "headless=False" not in text and "DEMO_URL" in text
+
+
+# ---- waiting for another test, and Ctrl-C ----------------------------------------------------
+
+def test_a_run_says_it_is_waiting_when_another_test_holds_the_checkout(world, project, capsys, on, ups):
+    import os
+    import threading
+    make_demo(world)
+    (project / "demo-tests" / "tests.toml").write_text(f'[steps."{S1}"]\nrun = "echo done"\n', encoding="utf-8")
+    ups(world.laptop, world.shared, L, every="30").ready()
+    held = demotests._take_lock(demotests.checkout_of(project), None)
+    threading.Timer(0.7, lambda: os.close(held)).start()
+    code, out, err = cmd(capsys, world.laptop, "--project", project)
+    assert code == 0 and err == ""
+    lines = out.splitlines()
+    assert lines[0] == "waiting for another test on this checkout to finish"
+    assert lines[1].startswith("step 1: passed") and lines[-1].startswith("1 tests: 1 passed")
+
+
+def test_a_run_with_the_checkout_free_prints_no_waiting_line(world, project, capsys, on, ups):
+    make_demo(world)
+    (project / "demo-tests" / "tests.toml").write_text(f'[steps."{S1}"]\nrun = "true"\n', encoding="utf-8")
+    ups(world.laptop, world.shared, L, every="30").ready()
+    _, out, _ = cmd(capsys, world.laptop, "--project", project)
+    assert "waiting" not in out
+
+
+def test_ctrl_c_during_a_run_ends_it_in_one_line_with_code_130(world, project, capsys, on, ups, monkeypatch):
+    from gatekeeper import demotestscmd
+    make_demo(world)
+    ups(world.laptop, world.shared, L, every="30").ready()
+
+    def interrupted(*a, **k):
+        raise KeyboardInterrupt
+    monkeypatch.setattr(demotestscmd, "run_test", interrupted)
+    code, out, err = cmd(capsys, world.laptop, "--project", project)
+    assert code == 130 and out == ""
+    assert err == "interrupted: the running test was stopped, and nothing more was recorded\n"
