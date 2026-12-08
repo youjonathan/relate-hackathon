@@ -1,6 +1,6 @@
 # The demo tests
 
-Each step of a demo (`docs/demo.md`) can have a test, kept in the team's own project folder. This laptop runs it on its own checkout and records the result in the graph as a `TestRun` item `OF` the `DemoStep`. Only results travel between laptops, never commands. The runner is `src/gatekeeper/demotests.py`; the command (`src/gatekeeper/demotestscmd.py`) is `python -m gatekeeper demo test`. It is behind the switch `demo_tests` (`src/gatekeeper/app/switches.json`, off): with it off every form of the command refuses with `error: the demo tests are switched off here (the switch demo_tests in src/gatekeeper/app/switches.json)` and nothing runs.
+Each step of a demo (`docs/demo.md`) can have a test, kept in the team's own project folder. This laptop runs it on its own checkout and records the result in the graph as a `TestRun` item `OF` the `DemoStep`. Only results travel between laptops, never commands. The runner is `src/gatekeeper/demotests.py`; the command (`src/gatekeeper/demotestscmd.py`) is `python -m gatekeeper demo test`. It is behind the switch `demo_tests`, which is on (`src/gatekeeper/app/switches.json`). To turn it off, set `demo_tests` to `false` in that file; the environment variable `RELATE_SWITCHES_ON` (read by `switches.py`) can only turn a switch on, so it cannot turn this one off. With it off every form of the command refuses with `error: the demo tests are switched off here (the switch demo_tests in src/gatekeeper/app/switches.json)` and nothing runs.
 
 ## The tests file
 `demo-tests/tests.toml` in the checkout's top folder (`git rev-parse --show-toplevel`, else the folder itself):
@@ -57,7 +57,14 @@ A record that arrives from another laptop holds a result and never a command. A 
 `src/gatekeeper/demotests_templates/web_step.py` is a data file `--init` copies; the repo's code and tests never import it. It is a short script an AI helper fills in for a web step: it reads `DEMO_URL` (default `http://localhost:3000`), starts Chromium headless only, goes to the page, has three marked example steps (click by role, wait for text, click a link and check the address), gives up after a total time limit, prints what it checked, exits 0 on success and 1 with the page's visible text (capped) on a failure. It uses `playwright.sync_api` only.
 
 ## What the reads show
-(written with the reads)
+With the switch on, each step's newest result (`test`, with its one-sentence `line`) and the reasons to test it again (`test_again`) are read from the graph, and a step whose newest test failed or timed out is "broken (test failed)". A passing test never makes a step "worked": that stays a person's confirmed "I ran it and it worked". Where they show:
+- The Demo screen ("Can we demo right now?"): each step's test line, the reasons to test again and the test's output one click away.
+- The home screen (Event): the test line in each required item's row and under "Shown by".
+- The commands `demo` and `event`, and `./try`: a line under each step and one "To test again" line for each reason.
+- The shared agent in Talk: facts about each step's test and each reason to test again (`docs/talk.md`, "Demo test facts").
+- The judges' page: the same results on the saved example, read from `web/shim.js`'s one switch (`docs/web-page.md`).
+
+The shapes of `test` and `test_again`, the new state and what the reads cannot see are in `docs/demo-check.md` ("Test results"), the home screen's in `docs/event-check.md`.
 
 ## Running again after a change
 `python -m gatekeeper up DIR ... --project FOLDER` (`start` passes the project it runs in; the folder comes only from this laptop's own command line, never from a record) runs a step's test again by itself, with the switch `demo_tests` on. With the switch off, or with no `--project`, nothing runs, no thread is made and `state.json` has no `demo_tests` part.
@@ -76,3 +83,10 @@ A record that arrives from another laptop holds a result and never a command. A 
 - `tests/test_demo_tests_runner.py`: the tests file and every refusal, passed / failed / timed out (and the whole group gone), the output cap and hiding, the environment, commit and dirty, the record's shape.
 - `tests/test_demo_tests_up.py`: the re-run through a real `up` (switch off, no project, a signed change under a tested step runs its test once and records it with no command in the record or the log, a step only another laptop tested or with no test in the local file is not run, no loop, a failing test is not a reason, a change signed while `up` runs, a result that cannot be recorded does not loop, stopping `up` leaves no process of the test's group, `state.json`'s `demo_tests` part, `start` passes `--project`); the stop signal of `run_test` is tested in `tests/test_demo_tests_runner.py`.
 - `tests/test_demo_tests_cli.py`: the command through a real `up` (two results recorded OF their steps, `at` set by the gatekeeper, no command in the change log), the switch off, `up` stopped, bad step ids and tests files, `--list`, `--init`.
+- `tests/test_demo_test_state.py`: the reads in `demostate` (`docs/demo-check.md`, "Test results").
+- `tests/test_screen_demo_tests.py`: the Demo screen with the switch on, and its switch-off output pinned by SHA-256 hashes.
+- `tests/test_event_demo_tests.py`: `event_state(..., tests=True)`, `GET /api/event`, the `event` command and `./try` (`docs/event-check.md`).
+- `tests/test_screen_event_demo_tests.py`: the home screen with the switch on, and its switch-off output pinned by hashes.
+- `tests/test_web_shim_switch.py` (with `tests/js/web_shim_switch_check.mjs`): the judges' page's shim reads the one switch and answers no `/api/switches`.
+- `tests/test_web_event.py`: the parity cases, the judges' page's answer with the switch on equal to the page server's.
+- `tests/test_talk_demo_tests.py`: the shared agent's demo test facts (`docs/talk.md`).
