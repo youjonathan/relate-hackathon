@@ -1498,7 +1498,7 @@ class Run:
         ag = (self.st.data.get("agents") or {}).get(self.key) or {}  # read only: nothing is made for a session with no wake
         woken, woken_o = ag.get("woken") or [], ag.get("woken_overturns") or []
         woken_h = ag.get("woken_handouts") or []
-        if woken_h and not self.gate.down:  # the hand-offs the waiter printed: told now, recorded heard now
+        if woken_h and not self.gate.down and talk_on(self.copy):  # the hand-offs the waiter printed: told now, recorded heard now
             kept = ag.setdefault("told_handouts", [])
             fresh = [i for i in dict.fromkeys(woken_h) if i not in kept]
             kept.extend(fresh)
@@ -1601,12 +1601,12 @@ class Run:
                     ag["woken_overturns"] = [i for i in ag["woken_overturns"] if i not in ids]
         if waking:  # the already-built news is never a reason to wake and is told at the helper's next step
             ag.setdefault("woken", []).extend(e["id"] for e in told)
-            handed, line = self.handout_news(view, used, waking=True)  # a hand-off to this helper is a reason to wake it
+            handed, _, line = self.handout_news(view, used, waking=True)  # a hand-off to this helper is a reason to wake it
             if handed:
                 ag.setdefault("woken_handouts", []).extend(h["id"] for h in handed)
                 parts.append(line)
             return "\n\n".join(parts) if told or told_o or handed else None
-        handed, line = self.handout_news(view, used)  # a hand-off to this helper: its own line, once
+        handed, handed_again, line = self.handout_news(view, used)  # a hand-off to this helper: its own line, once
         if line:
             parts.append(line)
             used += len(line) + 2
@@ -1632,26 +1632,29 @@ class Run:
                 self.record_messages_heard(shown + again)
             except Abandon:
                 pass
-        if handed and not self.gate.down:
+        if (handed or handed_again) and not self.gate.down:
             try:
-                self.record_handouts_heard(handed)
+                self.record_handouts_heard(handed + handed_again)
             except Abandon:
                 pass
         return text
 
-    def handout_news(self, view: dict, used: int, waking: bool = False) -> tuple[list[dict], str | None]:
+    def handout_news(self, view: dict, used: int, waking: bool = False) -> tuple[list[dict], list[dict], str | None]:
         """The hand-offs to this Agent that it has not been shown, as one line each (`handoutheard.line_text`) in one
-        block: (the hand-offs shown, the block). At most `HANDOUTS_SHOWN` a step, the rest at the next. Each shown id
-        is kept in the session state before anything is recorded, so a hand-off is never shown twice, even when the
+        block: (the hand-offs shown, the hand-offs shown at an earlier step that the view still carries (their heard
+        record is tried again, quietly), the block). At most `HANDOUTS_SHOWN` a step, the rest at the next. Each shown
+        id is kept in the session state before anything is recorded, so a hand-off is never shown twice, even when the
         gatekeeper refuses or is slow; with `waking` (the waiter's look) the id is kept as woken instead, and the
-        next hook that is not `SessionStart` tells it and records it. (`[]`, None) when the view carries none or the
-        `talk` switch is off here. Nothing is read or kept with the switch off."""
+        next hook that is not `SessionStart` tells it and records it. ([], [], None) when the view carries none, the
+        `talk` switch is off here, or this is an inner helper (it never hears a hand-off). Nothing is read or kept
+        with the switch off."""
         sent = view.get("handouts")
-        if not sent or not talk_on(self.copy):
-            return [], None
+        if not sent or self.inner or not talk_on(self.copy):
+            return [], [], None
         from . import handoutheard
         ag = self.st.agent(self.key)
         told = set(ag.get("told_handouts") or [])
+        again = [] if waking else [h for h in sent if h["id"] in told][:handoutheard.HANDOUTS_SHOWN]
         if waking:
             told |= set(ag.get("woken_handouts") or [])
         limit = CODEX_CONTEXT_MAX if self.codex else CONTEXT_MAX
@@ -1673,7 +1676,7 @@ class Run:
             del kept[:-200]
             if ag.get("woken_handouts"):
                 ag["woken_handouts"] = [i for i in ag["woken_handouts"] if i not in {h["id"] for h in shown}]
-        return shown, ("\n\n".join(lines) if lines else None)
+        return shown, again, ("\n\n".join(lines) if lines else None)
 
     def record_handouts_heard(self, handed: list[dict]) -> None:
         """Mark each hand-off heard the way a message is (a Heard item the Agent HEARD that is OF it). Its id is

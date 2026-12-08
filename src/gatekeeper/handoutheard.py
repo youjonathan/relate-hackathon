@@ -15,10 +15,7 @@ from pathlib import Path
 LINE = "link Heard OF Handout"
 SLIP_LINES = (LINE,)  # on top of `add Heard (at)` and `link Agent HEARD Heard`, which the hooks' own lines hold
 HANDOUTS_SHOWN = 5  # the most hand-offs one step shows a helper
-CHAIN_MAX = 1000  # the most versions walked back to number a version
 
-_VERSION_TO = "MATCH (:Version {id: $v})-[:REPLACES]->(o:Version) RETURN o.id AS id, o.at AS at ORDER BY o.id"
-_VERSION_AT = "MATCH (v:Version {id: $v}) RETURN v.at AS at"
 _AGENT = "MATCH (a:Agent {id: $a}) RETURN a.name AS name"
 _HEARD = ("MATCH (a:Agent {id: $a})-[:HEARD]->(:Heard)-[:OF]->(h:Handout) RETURN DISTINCT h.id AS id")
 
@@ -58,39 +55,36 @@ def may_hear_here(copy_dir) -> bool:
         return False
 
 
-def _version_number(conn, current: str, handed_at: str) -> int:
-    """The number of the plan version that was current when the hand-off was recorded: versions are counted from
-    the first of their chain (one REPLACES link at a time) as 1, 2, 3, and the hand-off belongs to the newest
-    version whose time is not after its own. A hand-off older than every version (clocks that differ) belongs to the
-    version that holds the part now."""
-    from . import sorting
-    chain, seen, here = [], {current}, current
-    for _ in range(CHAIN_MAX):
-        at = sorting.run(conn, _VERSION_AT, {"v": here})
-        chain.append((str(at[0].get("at") or "") if at else "", here))
-        found = sorting.run(conn, _VERSION_TO, {"v": here})
-        found = [r for r in found if r["id"] not in seen]
-        if not found:
-            break
-        here = found[0]["id"]
-        seen.add(here)
-    chain.reverse()  # the first version first
-    number = len(chain)  # the version that holds the part now
-    if handed_at:
-        before = [i for i, (at, _) in enumerate(chain) if at and at <= handed_at]
-        if before:
-            number = before[-1] + 1
-    return number
+def _helpers(conn, laptop: str) -> list[dict]:
+    """The Agents of `laptop` in the shape `talkchat.unclaimed_laptops` reads: `{"id", "laptop", "tool", "works":
+    [{"id", "at", "choices": [{"id"}]}]}`, from the same two queries the team's helper list is built from."""
+    from . import pagedata, sessions, sorting
+    works: dict = {}
+    for r in sorting.run(conn, sorting.WORKS):
+        if r["work"] is None:
+            continue
+        w = works.setdefault(r["agent"], {}).setdefault(r["work"], {"id": r["work"], "at": None, "choices": []})
+        if r["choice"] is not None:
+            w["choices"].append({"id": r["choice"]})
+    for r in sorting.run(conn, pagedata.WORK_TIMES):
+        if r["work"] in works.get(r["agent"], {}):
+            works[r["agent"]][r["work"]]["at"] = r["at"]
+    return [{"id": r["id"], "laptop": sessions.laptop_of(r["id"]) or "", "tool": r["tool"],
+             "works": list(works.get(r["id"], {}).values())}
+            for r in sorting.run(conn, pagedata.AGENTS) if sessions.laptop_of(r["id"]) == laptop]
 
 
 def handouts_to(conn, agent_id: str) -> list[dict]:
     """The hand-offs this Agent has not heard, oldest first and at most 200, each `{"id", "at", "by", "part",
-    "title", "brief", "version"}`. Only a hand-off in force counts (`handout.in_force`: a newer one replaces it); a
-    take-back (no laptop) and a hand-off of a part no current version holds are heard by nobody. It is heard by the
-    Agent's own laptop's helpers (the Agent's id carries the copy's name); when the hand-off was a tap on "Who takes
-    <part>?" (the program's own reason line, `talkchat.TAKE_WHY_RE`) only by the helper the tap named. Reads only;
-    a copy whose kinds lack Handout gives []."""
-    from . import handout, sessions, sorting
+    "title", "version"}` (`version` is the id of the version that holds the part now). Only a hand-off in force
+    counts (`handout.in_force`: a newer one replaces it); a take-back (no laptop) and a hand-off of a part no
+    current version holds are heard by nobody. It is heard on the Agent's own laptop (the Agent's id carries the
+    copy's name). When the hand-off was a tap on "Who takes <part>?" (the program's own reason line,
+    `talkchat.TAKE_WHY_RE`) only the helper the tap named hears it; any other hand-off is heard by each helper of
+    the laptop, only while no helper of the laptop has claimed the part since (`talkchat.unclaimed_laptops`).
+    An inner helper never hears one: the hook asks for none (`Run.handout_news`). Reads only; a copy whose kinds
+    lack Handout gives []."""
+    from . import handout, sessions, sorting, talkchat
     laptop = sessions.laptop_of(agent_id)
     if not laptop:
         return []
@@ -106,22 +100,21 @@ def handouts_to(conn, agent_id: str) -> list[dict]:
         live = {}
         for r in sorting.live_choices(conn):
             live.setdefault(r["id"], r)
+        helpers = _helpers(conn, laptop)
     except Exception:   # a copy that cannot answer tells the helper nothing, and the rest of its view stands
         return []
-    from .talkchat import TAKE_WHY_RE
     out = []
     for part, h in mine.items():
         if h["handout"] in heard or part not in live:
             continue
-        tapped = TAKE_WHY_RE.match(h["why"])
-        if tapped and tapped.group(1) != name:
-            continue   # the tap named another helper on this laptop
-        try:
-            number = _version_number(conn, live[part]["version"], h["at"])
-        except Exception:
-            number = 1
+        tapped = talkchat.TAKE_WHY_RE.match(h["why"])
+        if tapped:
+            if tapped.group(1) != name:
+                continue   # the tap named another helper on this laptop
+        elif not talkchat.unclaimed_laptops(helpers, {part: h}, set(live)):
+            continue   # a helper of this laptop has claimed the part since
         out.append({"id": h["handout"], "at": h["at"], "by": h["by"], "part": part, "title": live[part]["title"] or part,
-                    "brief": h["brief"], "version": number})
+                    "version": live[part]["version"]})
     return sorted(out, key=lambda h: (h["at"], h["id"]))[:200]
 
 
@@ -132,10 +125,8 @@ def in_force_for(rows: list, replaced: set, laptop: str) -> dict:
 
 
 def line_text(h: dict) -> str:
-    """The fixed line: `<Person> handed you “<part>” (v<n>).` (`The program` when nobody asked), then ` Brief:
-    “<brief>”` when the hand-off has one, all on one line."""
-    from . import handout, hooks
-    who = hooks.plain(h.get("by"), handout.BY_MAX) or "The program"
-    out = f"{who} handed you “{hooks.plain(h.get('title'))}” (v{int(h.get('version') or 1)})."
-    brief = hooks.plain(h.get("brief"), handout.BRIEF_MAX)
-    return out + (f" Brief: “{brief}”" if brief else "")
+    """The fixed line, nothing the hand-off carries but the three things: `<Person> handed you “<part>” (version
+    <id>).` (`The program` when nobody asked), the person's name and the version as the helper's other lines give them."""
+    from . import hooks
+    who = hooks.person_name(h["by"]) if hooks.plain(h.get("by")) else "The program"
+    return f"{who} handed you “{hooks.plain(h.get('title'))}” (version {hooks.plain(h.get('version'), 64)})."
