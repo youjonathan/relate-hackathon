@@ -504,11 +504,12 @@ def test_the_claude_code_path_gives_the_same_output_as_before(world, ups, tmp_pa
             out = out.replace(was, now)   # the earlier hooks.py words these three sentences with "signed"
         if not out.strip():
             return out
-        # the statements added since (the note command, the decide command) are not "as before"; the rest is
+        # the statements added since (the note command, the decide command, the ask-team command) are not "as before"; the rest is
         spec = json.loads(out).get("hookSpecificOutput", {})
         if "additionalContext" in spec:
             spec["additionalContext"] = "\n".join(l for l in spec["additionalContext"].split("\n")
-                                                  if not l.startswith((hooks.NOTE_STATEMENT, "This helper's own choices, one line each")))
+                                                  if not l.startswith((hooks.NOTE_STATEMENT, "This helper's own choices, one line each"))
+                                                  and "-m gatekeeper.hooks ask-team" not in l)   # the ask-team line, with `talk` on
         return json.dumps(json.loads(out) if not spec else {**json.loads(out), "hookSpecificOutput": spec}) + "\n"
 
     mine, theirs = "55555555-aaaa-0000-0000-000000000001", "55555555-bbbb-0000-0000-000000000002"
