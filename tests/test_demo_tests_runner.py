@@ -274,3 +274,234 @@ def test_the_record_holds_the_result_and_never_the_command_or_at(tmp_path):
 
 def test_the_seam_constants_are_unchanged():
     assert demotests.KIND == "TestRun" and demotests.OUTPUT_MAX == 2000 and demotests.SWITCH == "demo_tests"
+
+
+# ---- an interrupt stops the whole group ------------------------------------------------------
+
+def wait_for(path, seconds=10):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if path.exists() and path.read_text().strip().count(" ") >= 1:
+            return
+        time.sleep(0.05)
+    raise AssertionError(f"{path} never filled")
+
+
+GROUP_BODY = ("import subprocess, time, os\nc = subprocess.Popen(['sleep', '60'])\n"
+              "open({pidfile!r}, 'w').write(f'{{os.getpid()}} {{c.pid}}')\ntime.sleep(60)\n")
+
+
+def test_an_interrupt_while_a_test_runs_stops_its_whole_group_and_is_raised_again(tmp_path, monkeypatch):
+    import threading
+    monkeypatch.setattr(demotests, "GRACE", 1)
+    pidfile = tmp_path / "pids"
+    test = Test(STEP, sh(script(tmp_path, GROUP_BODY.format(pidfile=str(pidfile)))), 60)
+    main_thread = threading.main_thread()
+    real_wait = subprocess.Popen.wait
+    state = {"raised": False}
+
+    def wait(self, timeout=None):  # Ctrl-C arrives in the middle of the runner's wait, once the test is up
+        if not state["raised"] and pidfile.exists() and pidfile.read_text().count(" "):
+            state["raised"] = True
+            raise KeyboardInterrupt
+        return real_wait(self, timeout=timeout)
+    monkeypatch.setattr(subprocess.Popen, "wait", wait)
+    with pytest.raises(KeyboardInterrupt):
+        run_test(test, tmp_path)
+    assert state["raised"] and main_thread is threading.current_thread()
+    for pid in map(int, pidfile.read_text().split()):
+        deadline = time.monotonic() + 5
+        while alive(pid) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert not alive(pid)
+
+
+def test_a_real_sigint_to_a_command_running_a_test_leaves_nothing_alive(tmp_path):
+    pidfile = tmp_path / "pids"
+    code = ("import sys\nfrom gatekeeper import demotests\n"
+            f"t = demotests.Test('demostep-x-s1', {sh(script(tmp_path, GROUP_BODY.format(pidfile=str(pidfile))))!r}, 60)\n"
+            f"demotests.run_test(t, {str(tmp_path)!r})\n")
+    p = subprocess.Popen([PY, "-c", code], env={**os.environ, "PYTHONPATH": str(Path(demotests.__file__).parent.parent)})
+    try:
+        wait_for(pidfile)
+        os.kill(p.pid, signal.SIGINT)
+        p.wait(timeout=30)
+        assert p.returncode != 0
+        for pid in map(int, pidfile.read_text().split()):
+            deadline = time.monotonic() + 5
+            while alive(pid) and time.monotonic() < deadline:
+                time.sleep(0.05)
+            assert not alive(pid)
+    finally:
+        if p.poll() is None:
+            p.kill()
+            p.wait()
+        if pidfile.exists():
+            for pid in map(int, pidfile.read_text().split()):
+                if alive(pid):
+                    os.kill(pid, signal.SIGKILL)
+
+
+def test_a_test_leaves_nothing_in_its_group_when_it_ends(tmp_path):
+    pidfile = tmp_path / "bg"
+    r = run(tmp_path, ("import subprocess, sys\n"
+                       "c = subprocess.Popen(['sleep', '60'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
+                       f"open({str(pidfile)!r}, 'w').write(str(c.pid))\n"))
+    assert r["result"] == "passed"
+    pid = int(pidfile.read_text())
+    deadline = time.monotonic() + 5
+    while alive(pid) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert not alive(pid)
+
+
+# ---- more secret shapes, and the checkout's own .env values -----------------------------------
+
+def test_more_secret_shapes_are_hidden(tmp_path):
+    key_block = ("-----BEGIN RSA PRIVATE KEY-----\\nMIIEowIBAAKCAQEAmadeupmadeup\\nline2madeup\\n"
+                 "-----END RSA PRIVATE KEY-----")
+    body = ("print('proj sk-proj-AbCdEfGhIjKlMnOpQrSt12_-xyz end')\n"
+            "print('plain sk-abcdefghijklmnopqrstuvwx end')\n"
+            "print('short sk-abc end')\n"
+            f"print('google AIza{'a1B2c3D4e5' * 3}x_-yz end')\n"
+            "print('stripe sk_live_AbCdEf123456 sk_test_abc123 rk_live_zzz999 rk_test_qq11 end')\n"
+            f"print('{key_block}')\n"
+            "print('after the block')\n"
+            "print('open -----BEGIN PRIVATE KEY-----\\nsecretbody\\nmore secretbody')")
+    out = run(tmp_path, body)["output"]
+    for leaked in ("sk-proj", "AbCdEfGhIj", "abcdefghijklmnopqrstuvwx", "AIza", "sk_live", "sk_test", "rk_live",
+                   "rk_test", "MIIEow", "line2madeup", "BEGIN", "END RSA", "secretbody"):
+        assert leaked not in out, leaked
+    assert "short sk-abc end" in out and "after the block" in out and "stripe [hidden] [hidden]" in out
+
+
+def test_a_private_key_whose_start_was_cut_off_is_hidden_to_its_end():
+    out = demotests.clean_output(b"cutmadeupbody\nmore\n-----END PRIVATE KEY-----\nfine line\n")
+    assert out == "[hidden]\nfine line"
+
+
+def test_values_in_the_checkouts_own_env_files_are_hidden_and_never_kept(tmp_path):
+    (tmp_path / ".env").write_text("# a comment\nPLAIN=plainvalue123\nexport EXPORTED=exportedvalue1\n"
+                                   'QUOTED="quoted value 99"\nSINGLE=\'singlequote77\'\nSHORT=abc\nEMPTY=\n'
+                                   "INLINE=inlinevalue55 # note\nnot a line\n", encoding="utf-8")
+    (tmp_path / ".env.local").write_text("OTHER=otherlocalvalue1\n", encoding="utf-8")
+    (tmp_path / ".envrc").write_text("NOPE=notanenvfile123\n", encoding="utf-8")
+    sub = tmp_path / "sub"
+    sub.mkdir()
+    (sub / ".env").write_text("DEEP=deepfolderval12\n", encoding="utf-8")
+    values = demotests.env_file_values(tmp_path)
+    assert set(values) == {"plainvalue123", "exportedvalue1", "quoted value 99", "singlequote77", "inlinevalue55",
+                           "otherlocalvalue1"}
+    assert [len(v) for v in values] == sorted((len(v) for v in values), reverse=True)  # longest first
+    body = ("print('a plainvalue123 b exportedvalue1 c quoted value 99 d singlequote77 e inlinevalue55')\n"
+            "print('f otherlocalvalue1 g abc h notanenvfile123 i deepfolderval12 j')")
+    r = run(tmp_path, body)
+    out = r["output"]
+    for leaked in ("plainvalue123", "exportedvalue1", "quoted value 99", "singlequote77", "inlinevalue55",
+                   "otherlocalvalue1"):
+        assert leaked not in out
+    assert "g abc h notanenvfile123 i deepfolderval12 j" in out and out.count("[hidden]") == 6
+    assert "plainvalue123" not in repr(r)
+
+
+def test_a_missing_or_unreadable_env_file_changes_nothing(tmp_path):
+    (tmp_path / ".env").mkdir()  # a folder, not a file
+    assert demotests.env_file_values(tmp_path) == []
+    assert demotests.env_file_values(tmp_path / "nope") == []
+
+
+# ---- git never takes an optional lock ---------------------------------------------------------
+
+def test_every_git_command_the_runner_runs_sets_optional_locks_off(tmp_path, monkeypatch):
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    log = tmp_path / "git.log"
+    fake = bin_dir / "git"
+    fake.write_text(f'#!/bin/sh\necho "$GIT_OPTIONAL_LOCKS $*" >> {log}\n'
+                    'case "$*" in *--show-toplevel*) pwd;; *HEAD*) echo abc123;; esac\nexit 0\n')
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.delenv("GIT_OPTIONAL_LOCKS", raising=False)
+    work = tmp_path / "work"
+    work.mkdir()
+    demotests.checkout_of(work)
+    assert demotests.commit_of(work)[0] == "abc123"
+    lines = log.read_text().splitlines()
+    assert len(lines) == 3 and any("status" in l for l in lines)
+    assert all(l.startswith("0 ") for l in lines)
+
+
+# ---- one test at a time per checkout ---------------------------------------------------------
+
+def test_two_tests_on_one_checkout_never_overlap_and_both_finish(tmp_path):
+    import threading
+    mark = tmp_path / "marks"
+    body = ("import time\nf = open({m!r}, 'a')\nf.write('start\\n'); f.flush()\ntime.sleep(0.8)\n"
+            "f.write('end\\n'); f.flush()\n").format(m=str(mark))
+    path = script(tmp_path, body)
+    results = []
+    threads = [threading.Thread(target=lambda: results.append(run_test(Test(STEP, sh(path), 30), tmp_path)))
+               for _ in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(30)
+    assert [r["result"] for r in results] == ["passed", "passed"]
+    assert mark.read_text().split() == ["start", "end", "start", "end"]
+
+
+def test_the_lock_is_by_checkout_and_kept_outside_it(tmp_path):
+    a, b = tmp_path / "a", tmp_path / "b"
+    a.mkdir()
+    b.mkdir()
+    assert demotests._lock_path(a) != demotests._lock_path(b)
+    assert demotests._lock_path(a) == demotests._lock_path(a / ".." / "a")
+    assert tmp_path not in demotests._lock_path(a).parents
+    held = demotests._take_lock(a, None)
+    try:
+        assert demotests.checkout_busy(a) and not demotests.checkout_busy(b)
+        r = run_test(Test(STEP, "true", 10), b)  # another checkout is not held up
+        assert r["result"] == "passed"
+    finally:
+        os.close(held)
+    assert not demotests.checkout_busy(a)
+    assert list(a.iterdir()) == []
+
+
+def test_a_caller_waiting_for_the_lock_honours_stop_and_runs_nothing(tmp_path):
+    import threading
+    marker = tmp_path / "ran"
+    held = demotests._take_lock(tmp_path, None)
+    stop = threading.Event()
+    threading.Timer(0.5, stop.set).start()
+    started = time.monotonic()
+    try:
+        with pytest.raises(demotests.TestStopped):
+            run_test(Test(STEP, f"touch {marker}", 10), tmp_path, stop)
+        assert time.monotonic() - started < 10 and not marker.exists()
+    finally:
+        os.close(held)
+
+
+def test_a_waiting_caller_goes_on_when_the_holder_lets_go(tmp_path):
+    import threading
+    held = demotests._take_lock(tmp_path, None)
+    threading.Timer(0.5, lambda: os.close(held)).start()
+    r = run_test(Test(STEP, "echo fine", 10), tmp_path, threading.Event())
+    assert (r["result"], r["output"]) == ("passed", "fine")
+
+
+def test_the_lock_is_let_go_after_a_timeout_a_stop_and_an_interrupt(tmp_path, monkeypatch):
+    import threading
+    monkeypatch.setattr(demotests, "GRACE", 1)
+    run_test(Test(STEP, "sleep 30", 1), tmp_path)
+    assert not demotests.checkout_busy(tmp_path)
+    stop = threading.Event()
+    threading.Timer(0.5, stop.set).start()
+    with pytest.raises(demotests.TestStopped):
+        run_test(Test(STEP, "sleep 30", 30), tmp_path, stop)
+    assert not demotests.checkout_busy(tmp_path)
+    monkeypatch.setattr(demotests, "commit_of", lambda c: (_ for _ in ()).throw(KeyboardInterrupt()))
+    with pytest.raises(KeyboardInterrupt):
+        run_test(Test(STEP, "true", 5), tmp_path)
+    assert not demotests.checkout_busy(tmp_path)

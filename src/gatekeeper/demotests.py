@@ -235,7 +235,7 @@ def _stop_group(proc) -> None:
     """SIGTERM to the child's own process group, SIGKILL after `GRACE` seconds if the leader is still there."""
     try:
         os.killpg(proc.pid, signal.SIGTERM)
-    except ProcessLookupError:
+    except (ProcessLookupError, PermissionError):  # gone (macOS says Permission denied for a group of zombies)
         pass
     try:
         proc.wait(timeout=GRACE)
@@ -243,7 +243,7 @@ def _stop_group(proc) -> None:
         pass
     try:
         os.killpg(proc.pid, signal.SIGKILL)
-    except ProcessLookupError:
+    except (ProcessLookupError, PermissionError):  # gone (macOS says Permission denied for a group of zombies)
         pass
     proc.wait()
 
@@ -296,7 +296,7 @@ def _take_lock(checkout, stop):
 def _kill_group(proc) -> None:
     try:
         os.killpg(proc.pid, signal.SIGKILL)
-    except ProcessLookupError:
+    except (ProcessLookupError, PermissionError):  # gone (macOS says Permission denied for a group of zombies)
         pass
 
 
