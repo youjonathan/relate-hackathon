@@ -532,7 +532,7 @@ def cmd_invite(args) -> int:
     name = pick_name(args, home, saved, copy, state)
     if args.github:   # the teammate's `join` refuses these, so they are refused here, before a line is printed
         start.check_person(args.person)
-        if args.person == name:
+        if args.person in (name, name + HELPER_SUFFIX):
             raise JoinError(f"The person {args.person} cannot share a name with the copy that carries them; name the "
                             f"copy another way with --name. Nothing was made")
     helper = name + HELPER_SUFFIX

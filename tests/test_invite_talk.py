@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from gatekeeper import invites, invitetalk, join, keys, talkchat
+from gatekeeper import invites, invitetalk, join, keys, start, talkchat
 from test_invite_seam import invite_off  # noqa: F401  (the switch left off)
 from test_invites import Owned, owned, world  # noqa: F401
 from test_join import home_is_a_temporary_folder  # noqa: F401
@@ -306,8 +306,10 @@ def test_5000_letters_are_a_bad_name_not_a_crash(owned, standin, monkeypatch):  
     monkeypatch.setenv("RELATE_SWITCHES_ON", "talk,invite")
     page = Live(owned.oh.copy)
     try:
-        long = page.ask("invite " + "a" * 5000 + " @a-gh")
-        assert invites.BAD_NAME.format(max=join.NAME_MAX) in json.dumps(long) and standin.calls == 0
+        page.ask("invite " + "a" * 5000 + " @a-gh")
+        assert any(invites.BAD_PERSON.format(person="a" * 5000, max=start.PERSON_MAX) in (m.get("text") or "")
+                   for m in visible(page, "you"))
+        assert invites.state(owned.oh.root) == [] and standin.calls == 0
     finally:
         page.stop()
 
