@@ -204,6 +204,14 @@ fields = ["at", "by", "asked", "answered", "answer", "rests_on", "drafted", "ver
 [kinds.Handout]
 fields = ["at", "laptop", "by", "why", "brief"]
 
+# how much room one laptop's own sign-in to one tool has left, a coarse reading the laptop's `up` writes
+# when it changes (at most every 5 minutes): `tool` (`claude` or `codex`), `reading` (`room`, `near` or
+# `unknown`), `left` (0 to 100 in steps of 10, or empty when not known) and `at` (UTC, set by the gatekeeper when it is written).
+# It never holds a sign-in, token, key, path or any file's content. A helper's record, written through the
+# gatekeeper by the laptop's helper identity: the team's word, not a person's signature
+[kinds.Room]
+fields = ["tool", "reading", "left", "at"]
+
 # a person's message to one named agent, sent from the talk box after the person's click: when (`at`, UTC),
 # who clicked (`by`) and the words (`words`, 1 to 500 characters). A helper's record, written through the
 # gatekeeper by the laptop's helper identity: the team's word, not a person's signature. It changes no plan
@@ -295,6 +303,7 @@ ASKED         = [["Agent", "Ask"], ["Person", "TalkTurn"]]
 RESTS_ON      = [["TalkTurn", "Version"], ["TalkTurn", "Choice"], ["TalkTurn", "Agent"], ["TalkTurn", "Work"],
                  ["TalkTurn", "ScoringLine"], ["TalkTurn", "RequiredItem"], ["TalkTurn", "TalkTurn"]]
 HANDS         = [["Handout", "Choice"]]
+READ_ROOM     = [["Agent", "Room"]]
 SENT_TO       = [["Message", "Agent"]]
 ASKED_IN      = [["Message", "TalkTurn"]]
 FOR           = [["TalkTurn", "Person"]]

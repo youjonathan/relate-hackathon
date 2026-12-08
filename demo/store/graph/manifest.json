@@ -1,29 +1,29 @@
 {
   "format_version": 5,
-  "next_node_id": 429,
-  "next_rel_id": 818,
-  "checkpoint_lsn": 251,
-  "commit_ts": 251,
+  "next_node_id": 434,
+  "next_rel_id": 822,
+  "checkpoint_lsn": 252,
+  "commit_ts": 252,
   "node_parts": [
     {
-      "path": "nodes/0-262144-df136312c457875b8c6dd4fdb0d966ec.parquet",
+      "path": "nodes/0-262144-7b7e85aff3bdc891ae8d0851e5e5578f.parquet",
       "id_lo": 0,
       "id_hi": 262144,
-      "rows": 429,
-      "bytes": 26874
+      "rows": 434,
+      "bytes": 27005
     }
   ],
   "rel_parts": [
     {
-      "path": "relationships/0-262144-2aedc5aebf7353f2c45841d16be7cdcd.parquet",
+      "path": "relationships/0-262144-673958ec3be88bc6e4bec5d8ad6dad4d.parquet",
       "id_lo": 0,
       "id_hi": 262144,
-      "rows": 818,
-      "bytes": 10669
+      "rows": 822,
+      "bytes": 10727
     }
   ],
-  "bytes_per_node": 62.64335664335665,
-  "bytes_per_rel": 13.04278728606357,
+  "bytes_per_node": 62.223502304147466,
+  "bytes_per_rel": 13.049878345498783,
   "codec": "parquet",
   "indexes": [
     {
@@ -224,6 +224,11 @@
     {
       "name": "item_id_RightsLine",
       "label": "RightsLine",
+      "property": "id"
+    },
+    {
+      "name": "item_id_Room",
+      "label": "Room",
       "property": "id"
     },
     {
@@ -729,6 +734,17 @@
         ],
         "with_properties": []
       },
+      "item_id_Room": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Room"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
       "item_id_Run": {
         "kind": "Range",
         "relationship": false,
@@ -870,6 +886,7 @@
       "item_id_Rights": {},
       "item_id_RightsClass": {},
       "item_id_RightsLine": {},
+      "item_id_Room": {},
       "item_id_Run": {},
       "item_id_SaidBack": {},
       "item_id_ScoringLine": {},

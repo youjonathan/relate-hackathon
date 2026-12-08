@@ -38,6 +38,7 @@ CREATE RANGE INDEX `item_id_ResearchRun` FOR (n:`ResearchRun`) ON (n.`id`);
 CREATE RANGE INDEX `item_id_Rights` FOR (n:`Rights`) ON (n.`id`);
 CREATE RANGE INDEX `item_id_RightsClass` FOR (n:`RightsClass`) ON (n.`id`);
 CREATE RANGE INDEX `item_id_RightsLine` FOR (n:`RightsLine`) ON (n.`id`);
+CREATE RANGE INDEX `item_id_Room` FOR (n:`Room`) ON (n.`id`);
 CREATE RANGE INDEX `item_id_Run` FOR (n:`Run`) ON (n.`id`);
 CREATE RANGE INDEX `item_id_SaidBack` FOR (n:`SaidBack`) ON (n.`id`);
 CREATE RANGE INDEX `item_id_ScoringLine` FOR (n:`ScoringLine`) ON (n.`id`);

@@ -18,7 +18,7 @@ import threading
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import changes, codexwake, handoutheard, switches
+from . import changes, codexwake, handoutheard, room, switches
 from . import sync as sync_mod
 from .client import MAX_LINE, PENDING_LOCK_NAME, socket_address
 from .gatekeeper import Gatekeeper, GatekeeperError, Outcome
@@ -83,6 +83,7 @@ class AlwaysOn:
         self._state_lock_waker = threading.Lock()
         self._wake_thread: threading.Thread | None = None  # started when the switch `wake` is first read on
         self._wake_lock = threading.Lock()
+        self._room_thread: threading.Thread | None = None  # started when the switch `room` is first read on
         self._closed = False  # the final state file (`up` false) has been written: no later write may undo it
         self._slips = sync_mod.SlipSharing()  # the slip exchange's memory between rounds
         self._waiting: list[dict] = []  # records the last sync left waiting
@@ -239,6 +240,7 @@ class AlwaysOn:
             self._last_sync = {"at": _now(), "exported": self._info["own_records"],
                                "brought": counts, "arrivals": sum(counts.values())}
             self._ensure_wake_thread()
+            self._ensure_room_thread()
             self.wake_now.set()
             self._write_state_quietly()
             return {"exported": self._info["own_records"], "brought": counts,
@@ -570,6 +572,33 @@ class AlwaysOn:
             t.start()
             self._threads.append(t)
         self._ensure_wake_thread()
+        self._ensure_room_thread()
+
+    def room_tick(self) -> None:
+        """One look at this laptop's room readings, run by the `gatekeeper-room` thread every `room.EVERY_SECONDS`
+        and only with the switch `room` on; never on the writer thread's hot path, never raises. Seam stub: does
+        nothing yet (docs/room.md)."""
+        return None
+
+    def _room_loop(self) -> None:
+        while not self.stop_event.wait(room.EVERY_SECONDS):
+            if switches.is_on("room", self.copy.root):
+                try:
+                    self.room_tick()
+                except Exception as e:  # a reading that cannot be taken must never stop `up`
+                    print(f"warning: room reading did not finish ({type(e).__name__}: {e})",
+                          file=sys.stderr, flush=True)
+
+    def _ensure_room_thread(self) -> None:
+        """Start the `gatekeeper-room` thread once the switch `room` is read on (at the start and after each sync
+        round); with the switch off no thread is made."""
+        with self._wake_lock:
+            if self._room_thread is not None or self.stop_event.is_set() or not switches.is_on("room", self.copy.root):
+                return
+            t = threading.Thread(target=self._room_loop, name="gatekeeper-room", daemon=True)
+            self._room_thread = t
+            t.start()
+            self._threads.append(t)
 
     def stop(self) -> None:
         """Finish the requests in hand, close the gatekeeper cleanly, remove the socket and
@@ -587,7 +616,7 @@ class AlwaysOn:
         with self._cond:
             self._cond.wait_for(lambda: self._busy == 0, STOP_WAIT)
         for t in self._threads:
-            if t.name in ("gatekeeper-sync", "gatekeeper-wake"):
+            if t.name in ("gatekeeper-sync", "gatekeeper-wake", "gatekeeper-room"):
                 t.join(STOP_WAIT)
         error = None
         try:

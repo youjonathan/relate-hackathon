@@ -566,6 +566,11 @@ class PageData:
                                 questions=self._questions_for_queue(), same_kind=same_kind, copy_dir=self.root,
                                 asks=queuestate.waiting_asks(self))
 
+    def rooms(self) -> list[dict]:
+        """`GET /api/room`: the newest `Room` reading of each laptop and tool, as `{"copy", "tool", "reading", "left",
+        "at"}` (docs/room.md). Seam stub: nothing is read yet, so the list is empty. Reads only; never writes."""
+        return []
+
     def _questions_for_queue(self) -> dict | None:
         """The questions read the queue's question items are made from; None with the `questions` switch off."""
         from . import questionstate, switches
