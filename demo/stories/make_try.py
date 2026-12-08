@@ -913,6 +913,9 @@ def main(argv=None) -> int:
     except (StoryError, session.SessionError) as e:
         print(_say(e) or "the story could not be made")
         return 1
+    except Exception as e:   # one plain line for anything else, never a trace
+        print(f"the story could not be made: {type(e).__name__}: {_say(e)[:200]}")
+        return 1
     finally:
         for k, v in old.items():
             if v is None:
