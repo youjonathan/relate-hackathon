@@ -78,6 +78,8 @@ SHARED_CLAUDE_COMMAND = f'"$CLAUDE_PROJECT_DIR"/{LAUNCHER_PATH} claude-code'
 SHARED_CLAUDE_WAIT_COMMAND = SHARED_CLAUDE_COMMAND + " wait"  # the waiting hook (`wake`): the launcher passes the moment on
 SHARED_CLAUDE_PRE_COMMAND = SHARED_CLAUDE_COMMAND + " pre-tool"  # the launcher starts Python for a shell or `mcp__` tool in every mode, for any tool in stop mode
 SHARED_CODEX_COMMAND = f'"$(git rev-parse --show-toplevel)/{LAUNCHER_PATH}" codex'
+SHARED_STATUSLINE_COMMAND = f'"$(git rev-parse --show-toplevel)/{LAUNCHER_PATH}" claude-code statusline'  # Claude Code's status line (`room`)
+SWITCH_ROOM = "room"  # the switch for room readings, which needs the status line
 CODEX_APPROVE = ("Codex runs these hooks only after a person approves them: open Codex in this folder, trust "
                  "the folder when asked, then type /hooks and trust each Relate hook. A reinstall that changes "
                  "the mode, copy or person needs approving again.")
@@ -4257,6 +4259,60 @@ def shared_groups(codex: bool, copy_dir=None) -> list[tuple[str, dict]]:
     return out
 
 
+def is_our_statusline(value) -> bool:
+    return isinstance(value, dict) and SHARED_MARK in str(value.get("command", ""))
+
+
+def statusline_entry(folder: Path, copy_dir) -> str | None:
+    """Our status line in FOLDER's `.claude/settings.local.json` (Claude Code's local project settings, never
+    committed; the file is added to the repo's `.git/info/exclude` unless git already ignores it). It goes in only
+    when the switch `room` is on and neither that file, the shared `.claude/settings.json` nor the person's own
+    `~/.claude/settings.json` has a `statusLine` of its own (a file that cannot be read counts as having one); a
+    status line that exists is never replaced or wrapped. With the switch off ours is taken out. Returns the one
+    line to say when an existing status line made it skip, else None."""
+    path = folder / SETTINGS
+    try:
+        data, text = read_settings(path)
+    except HooksError:
+        return f"left the status line alone: {SETTINGS} cannot be read; room readings from Claude Code stay unknown"
+    if not switches.is_on(SWITCH_ROOM, copy_dir):
+        if is_our_statusline(data.get("statusLine")):
+            del data["statusLine"]
+            if data:
+                write_settings(path, data, text)
+            else:
+                path.unlink()  # we made it for the status line alone
+        return None
+    if "statusLine" in data and not is_our_statusline(data["statusLine"]):
+        return f"left the status line in {SETTINGS} as it was; room readings from Claude Code need ours, so they stay unknown"
+    for other in (folder / SHARED_SETTINGS, Path.home() / ".claude" / "settings.json"):
+        try:
+            theirs = json.loads(other.read_text(encoding="utf-8")) if other.exists() else {}
+            has = not isinstance(theirs, dict) or "statusLine" in theirs
+        except (OSError, ValueError):
+            has = True
+        if has:
+            if is_our_statusline(data.get("statusLine")):
+                return statusline_entry_remove(path, data, text)
+            return f"left the status line alone: {other} has one (or cannot be read); room readings from Claude Code stay unknown"
+    if data.get("statusLine") != {"type": "command", "command": SHARED_STATUSLINE_COMMAND}:
+        data["statusLine"] = {"type": "command", "command": SHARED_STATUSLINE_COMMAND}
+        write_settings(path, data, text)
+    if not ignored(folder, SETTINGS):
+        add_excludes(folder, (str(Path("/") / SETTINGS),))
+    return None
+
+
+def statusline_entry_remove(path: Path, data: dict, text) -> None:
+    """Ours out of the local file when another status line has appeared since (the file goes if nothing else is in it)."""
+    del data["statusLine"]
+    if data:
+        write_settings(path, data, text)
+    else:
+        path.unlink()
+    return None
+
+
 def merge_shared(path: Path, data: dict, text: str | None, codex: bool, copy_dir=None) -> bool:
     """Our shared entries merged into the file as the local ones are (others kept, ours replaced,
     its own indentation); a Codex file also loses our local entries, which are in the same file.
@@ -4340,8 +4396,14 @@ def install_shared(folder, copy_dir, person: str, mode: str, codex: bool) -> lis
         launcher.write_bytes(LAUNCHER.encode("utf-8"))
         out.append(f"{folder}: wrote {LAUNCHER_PATH}")
     launcher.chmod(0o755)
+    if is_our_statusline(claude_data.get("statusLine")):
+        del claude_data["statusLine"]  # an earlier install put it in the committed file; it lives in the local file now
     if merge_shared(folder / SHARED_SETTINGS, claude_data, claude_text, False, copy_dir):
         out.append(f"{folder}: merged our entries into {SHARED_SETTINGS}")
+    for f in worktrees(folder):
+        skipped = statusline_entry(f, copy_dir)
+        if skipped:
+            out.append(f"{f}: {skipped}")
     if codex and merge_shared(folder / CODEX_SETTINGS, codex_data, codex_text, True, copy_dir):
         out.append(f"{folder}: merged our entries into {CODEX_SETTINGS}")
     if codex:
@@ -4418,16 +4480,28 @@ def uninstall_shared(folder) -> list[str]:
             continue
         hooks = data.get("hooks", {})
         removed = strip_ours(hooks, ours=is_shared_ours)
+        if is_our_statusline(data.get("statusLine")):
+            del data["statusLine"]
+            removed += 1
         if not removed:
             continue
         if not hooks:
-            del data["hooks"]
+            data.pop("hooks", None)
         if data:
             write_settings(path, data, text)
             out.append(f"{folder}: removed {removed} shared entries from {rel}")
         else:
             path.unlink()
             out.append(f"{folder}: removed {removed} shared entries and deleted {rel} (nothing else was in it)")
+    for f in worktrees(folder):  # our status line in each working folder's local file
+        local = f / SETTINGS
+        try:
+            data, text = read_settings(local) if local.exists() else ({}, None)
+        except HooksError:
+            continue
+        if is_our_statusline(data.get("statusLine")):
+            statusline_entry_remove(local, data, text)
+            out.append(f"{f}: removed our status line from {SETTINGS}")
     launcher = folder / LAUNCHER_PATH
     if launcher.exists():
         if launcher.read_bytes() == LAUNCHER.encode("utf-8"):
@@ -4552,6 +4626,8 @@ def shared_status(folders: list[Path]) -> list[str]:
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog=f"python -m {MODULE}")
     sub = p.add_subparsers(dest="cmd", required=True)
+    sl = sub.add_parser("statusline", help="Claude Code's status line command: its JSON on stdin; writes the room file, prints one line")
+    sl.add_argument("--copy", required=True)
     r = sub.add_parser("run", help="one hook moment, the hook's JSON on stdin")
     r.add_argument("--copy", required=True)
     r.add_argument("--mode", choices=MODES, required=True)
@@ -4633,6 +4709,13 @@ def main(argv=None) -> int:
             if out:
                 print(json.dumps(out))
         except BaseException as e:  # a hook never fails the work, whatever happens
+            print(f"hooks: {type(e).__name__}", file=sys.stderr)
+        return 0
+    if args.cmd == "statusline":
+        from . import room
+        try:
+            print(room.statusline(sys.stdin.read(), args.copy))
+        except BaseException as e:  # a status line never fails the work
             print(f"hooks: {type(e).__name__}", file=sys.stderr)
         return 0
     if args.cmd == "wait":

@@ -1,0 +1,478 @@
+"""The room readers (docs/room.md, "Reading room on a laptop"): Codex's own session files, the status line file Claude
+Code's status line command writes, the limit-hit entries in Claude Code's transcripts, `coarse`, `for_assign`, and the
+status line install. Every file is made in a temporary folder; the real `~/.codex` and `~/.claude` are never read."""
+
+import json
+import os
+import stat
+import subprocess
+import sys
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import pytest
+
+from gatekeeper import hooks, room
+
+NOW = datetime(2026, 12, 8, 18, 0, 0, tzinfo=timezone.utc)
+SRC = Path(__file__).resolve().parents[1] / "src"
+
+
+def iso(when):
+    return when.strftime("%Y-%m-%dT%H:%M:%S.000Z")
+
+
+def epoch(when):
+    return int(when.timestamp())
+
+
+def hours(n):
+    return NOW + timedelta(hours=n)
+
+
+# ---- Codex ----------------------------------------------------------------------------------
+
+def codex_event(at, primary=None, secondary=None, **more):
+    limits = {"primary": {"used_percent": primary[0], "window_minutes": 300, "resets_at": epoch(primary[1])} if primary else None,
+              "secondary": {"used_percent": secondary[0], "window_minutes": 10080, "resets_at": epoch(secondary[1])} if secondary else None,
+              "rate_limit_reached_type": None, "spend_control_reached": False, **more}
+    return json.dumps({"timestamp": iso(at), "type": "event_msg",
+                       "payload": {"type": "token_count", "info": None, "rate_limits": limits}})
+
+
+def codex_file(home, name, lines, age_hours=0.0, day="2026/12/08"):
+    folder = home / "sessions" / day
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"rollout-{name}.jsonl"
+    path.write_text("\n".join(lines) + "\n")
+    t = (NOW - timedelta(hours=age_hours)).timestamp()
+    os.utime(path, (t, t))
+    return path
+
+
+def test_codex_the_newest_event_wins_across_files_and_inside_one(tmp_path):
+    codex_file(tmp_path, "a", [codex_event(hours(-3), (10, hours(2)))], age_hours=3)
+    codex_file(tmp_path, "b", [codex_event(hours(-2), (40, hours(2))), codex_event(hours(-1), (60, hours(2)), (20, hours(100)))],
+               age_hours=1)
+    got = room.read_codex(tmp_path, NOW)
+    assert (got["tool"], got["reading"], got["left"]) == ("codex", "room", 40)
+    assert got["at"] == "2026-12-08T17:00:00Z" and got["resets_at"] == "2026-12-08T20:00:00Z"
+
+
+def test_codex_a_window_past_its_reset_counts_as_reset(tmp_path):
+    codex_file(tmp_path, "a", [codex_event(hours(-1), (95, hours(-0.5)), (30, hours(50)))])
+    got = room.read_codex(tmp_path, NOW)
+    assert (got["reading"], got["left"]) == ("room", 70)
+    codex_file(tmp_path, "b", [codex_event(hours(-0.5), (95, hours(-0.2)), (99, hours(-0.1)))], age_hours=0.5)
+    assert room.read_codex(tmp_path, NOW)["left"] == 100
+
+
+def test_codex_a_reached_flag_gives_near_until_its_window_resets(tmp_path):
+    codex_file(tmp_path, "a", [codex_event(hours(-1), (100, hours(2)), (40, hours(50)), rate_limit_reached_type="primary")])
+    got = room.read_codex(tmp_path, NOW)
+    assert (got["reading"], got["left"], got["resets_at"]) == ("near", 0, "2026-12-08T20:00:00Z")
+    codex_file(tmp_path, "b", [codex_event(hours(-0.5), (100, hours(-0.1)), (40, hours(50)), rate_limit_reached_type="primary")],
+               age_hours=0.5)
+    got = room.read_codex(tmp_path, NOW)
+    assert (got["reading"], got["left"]) == ("room", 60)
+
+
+def test_codex_a_spend_control_flag_gives_near(tmp_path):
+    codex_file(tmp_path, "a", [codex_event(hours(-1), (20, hours(2)), spend_control_reached=True)])
+    assert room.read_codex(tmp_path, NOW)["reading"] == "near"
+
+
+def test_codex_used_over_100_is_left_0_and_near(tmp_path):
+    codex_file(tmp_path, "a", [codex_event(hours(-1), (130, hours(2)))])
+    got = room.read_codex(tmp_path, NOW)
+    assert (got["reading"], got["left"]) == ("near", 0)
+
+
+def test_codex_under_ten_left_is_near(tmp_path):
+    codex_file(tmp_path, "a", [codex_event(hours(-1), (92, hours(2)))])
+    assert room.read_codex(tmp_path, NOW)["reading"] == "near"
+
+
+def test_codex_no_files_nothing_readable_or_an_old_file_is_unknown(tmp_path):
+    assert room.read_codex(tmp_path / "none", NOW) == {"tool": "codex", "reading": "unknown", "left": None,
+                                                        "at": "2026-12-08T18:00:00Z", "resets_at": None}
+    codex_file(tmp_path, "junk", ["not json", '{"payload": {"type": "token_count", "rate_limits": 5}}'])
+    assert room.read_codex(tmp_path, NOW)["reading"] == "unknown"
+    codex_file(tmp_path, "old", [codex_event(hours(-13), (10, hours(2)))], age_hours=13, day="2026/12/07")
+    got = room.read_codex(tmp_path, NOW)
+    assert (got["reading"], got["left"], got["resets_at"]) == ("unknown", None, None)
+
+
+def test_codex_reads_only_the_end_of_a_big_file_and_the_newest_files(tmp_path):
+    filler = json.dumps({"payload": {"type": "agent_message", "message": "x" * 1000}})
+    lines = [codex_event(hours(-5), (1, hours(2)))] + [filler] * 400 + [codex_event(hours(-1), (50, hours(2)))]
+    codex_file(tmp_path, "big", lines)
+    assert room.read_codex(tmp_path, NOW)["left"] == 50
+    for i in range(room.CODEX_SCAN_FILES + 3):  # older files past the scan count are never opened
+        codex_file(tmp_path, f"old{i}", [codex_event(hours(-2), (99, hours(2)))], age_hours=2 + i, day=f"2026/11/{10 + i:02d}")
+    assert room.read_codex(tmp_path, NOW)["left"] == 50
+
+
+def test_codex_no_text_path_or_account_is_in_the_reading(tmp_path):
+    line = json.loads(codex_event(hours(-1), (10, hours(2))))
+    line["payload"]["account"] = "someone@example.com"
+    codex_file(tmp_path, "a", [json.dumps(line)])
+    got = room.read_codex(tmp_path, NOW)
+    assert set(got) == {"tool", "reading", "left", "at", "resets_at"} and "example.com" not in json.dumps(got)
+
+
+# ---- Claude Code: the status line file and the transcripts ------------------------------------
+
+def status(tmp_path, five=None, seven=None, at=None):
+    limits = {}
+    if five:
+        limits["five_hour"] = {"used_percentage": five[0], "resets_at": epoch(five[1])}
+    if seven:
+        limits["seven_day"] = {"used_percentage": seven[0], "resets_at": epoch(seven[1])}
+    path = tmp_path / "claude-room.json"
+    path.write_text(json.dumps({"at": iso(at or hours(-1)), "rate_limits": limits}))
+    return path
+
+
+def test_claude_both_windows_the_most_used_one_counts(tmp_path):
+    got = room.read_claude(status(tmp_path, (25, hours(3)), (62, hours(70))), [], NOW)
+    assert (got["tool"], got["reading"], got["left"]) == ("claude", "room", 38)
+    assert got["at"] == "2026-12-08T17:00:00Z" and got["resets_at"] == "2026-12-11T16:00:00Z"
+
+
+def test_claude_one_window_missing(tmp_path):
+    got = room.read_claude(status(tmp_path, five=(30, hours(3))), [], NOW)
+    assert (got["reading"], got["left"]) == ("room", 70)
+    got = room.read_claude(status(tmp_path, seven=(95, hours(70))), [], NOW)
+    assert (got["reading"], got["left"]) == ("near", 5)
+
+
+def test_claude_a_window_past_its_reset_counts_as_reset(tmp_path):
+    got = room.read_claude(status(tmp_path, (99, hours(-1)), (20, hours(70))), [], NOW)
+    assert (got["reading"], got["left"]) == ("room", 80)
+
+
+def test_claude_a_stale_missing_or_bad_file_is_unknown(tmp_path):
+    assert room.read_claude(status(tmp_path, (10, hours(3)), at=hours(-13)), [], NOW)["reading"] == "unknown"
+    assert room.read_claude(tmp_path / "none.json", [], NOW)["reading"] == "unknown"
+    (tmp_path / "bad.json").write_text("{nope")
+    assert room.read_claude(tmp_path / "bad.json", None, NOW)["left"] is None
+    assert room.read_claude(status(tmp_path), [], NOW)["reading"] == "unknown"  # a file with no window at all
+
+
+def limit_entry(at, text="You've hit your session limit · resets 3:20pm", flagged=True):
+    return json.dumps({"type": "assistant", "timestamp": iso(at), "isApiErrorMessage": flagged,
+                       "message": {"role": "assistant", "content": [{"type": "text", "text": text}]}})
+
+
+@pytest.fixture
+def pacific(monkeypatch):
+    """The laptop's clock in Los Angeles, which is UTC-8 in December."""
+    monkeypatch.setenv("TZ", "America/Los_Angeles")
+    time.tzset()
+    yield
+    monkeypatch.undo()
+    time.tzset()
+
+
+def transcripts(tmp_path, *lines, name="s1"):
+    folder = tmp_path / "projects" / "-some-project"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / f"{name}.jsonl").write_text("\n".join(lines) + "\n")
+    return [tmp_path / "projects"]
+
+
+def test_claude_a_limit_hit_before_its_reset_is_near(tmp_path, pacific):
+    # 3:20pm Pacific is 23:20 UTC; the entry is at 21:00 UTC (1pm Pacific), now is 22:00 UTC
+    dirs = transcripts(tmp_path, limit_entry(datetime(2026, 12, 8, 21, 0, tzinfo=timezone.utc)))
+    now = datetime(2026, 12, 8, 22, 0, tzinfo=timezone.utc)
+    got = room.read_claude(tmp_path / "none.json", dirs, now)
+    assert (got["reading"], got["left"], got["resets_at"]) == ("near", 0, "2026-12-08T23:20:00Z")
+    assert got["at"] == "2026-12-08T21:00:00Z"
+
+
+def test_claude_a_limit_hit_after_its_reset_is_unknown_without_a_file(tmp_path, pacific):
+    dirs = transcripts(tmp_path, limit_entry(datetime(2026, 12, 8, 21, 0, tzinfo=timezone.utc)))
+    now = datetime(2026, 12, 8, 23, 30, tzinfo=timezone.utc)
+    assert room.read_claude(tmp_path / "none.json", dirs, now)["reading"] == "unknown"
+
+
+def test_claude_a_limit_hit_across_midnight_names_the_next_day(tmp_path, pacific):
+    # entry 11pm Pacific (07:00 UTC next day); "resets 1am" is 01:00 Pacific = 09:00 UTC
+    entry = datetime(2026, 12, 9, 7, 0, tzinfo=timezone.utc)
+    dirs = transcripts(tmp_path, limit_entry(entry, "You've hit your 5-hour limit · resets 1am"))
+    got = room.read_claude(tmp_path / "none.json", dirs, datetime(2026, 12, 9, 8, 0, tzinfo=timezone.utc))
+    assert (got["reading"], got["resets_at"]) == ("near", "2026-12-09T09:00:00Z")
+
+
+def test_claude_a_weekly_limit_with_a_date(tmp_path, pacific):
+    entry = datetime(2026, 12, 8, 21, 0, tzinfo=timezone.utc)
+    dirs = transcripts(tmp_path, limit_entry(entry, "You've hit your weekly limit · resets Dec 12, 9am"))
+    got = room.read_claude(tmp_path / "none.json", dirs, hours(0))
+    assert (got["reading"], got["resets_at"]) == ("near", "2026-12-12T17:00:00Z")
+
+
+def test_claude_a_newer_status_file_beats_an_older_limit_hit(tmp_path, pacific):
+    entry = datetime(2026, 12, 8, 21, 0, tzinfo=timezone.utc)
+    dirs = transcripts(tmp_path, limit_entry(entry))
+    now = datetime(2026, 12, 8, 22, 0, tzinfo=timezone.utc)
+    newer = status(tmp_path, (50, now + timedelta(hours=3)), at=now - timedelta(minutes=10))
+    assert room.read_claude(newer, dirs, now)["left"] == 50
+    older = status(tmp_path, (50, now + timedelta(hours=3)), at=entry - timedelta(minutes=10))
+    assert room.read_claude(older, dirs, now)["reading"] == "near"
+
+
+def test_claude_no_limit_entry_or_an_unflagged_one_changes_nothing(tmp_path, pacific):
+    entry = datetime(2026, 12, 8, 21, 0, tzinfo=timezone.utc)
+    dirs = transcripts(tmp_path, limit_entry(entry, flagged=False),
+                       json.dumps({"type": "user", "timestamp": iso(entry), "message": {"content": "resets 3:20pm limit"}}))
+    now = datetime(2026, 12, 8, 22, 0, tzinfo=timezone.utc)
+    assert room.read_claude(tmp_path / "none.json", dirs, now)["reading"] == "unknown"
+    assert room.read_claude(status(tmp_path, (20, hours(8))), dirs, now)["left"] == 80
+
+
+def test_claude_reading_keeps_no_transcript_text(tmp_path, pacific):
+    dirs = transcripts(tmp_path, limit_entry(datetime(2026, 12, 8, 21, 0, tzinfo=timezone.utc),
+                                             "You've hit your session limit · resets 3:20pm secret-words"))
+    got = room.read_claude(tmp_path / "none.json", dirs, datetime(2026, 12, 8, 22, 0, tzinfo=timezone.utc))
+    assert "secret" not in json.dumps(got) and set(got) == {"tool", "reading", "left", "at", "resets_at"}
+
+
+# ---- coarse and for_assign --------------------------------------------------------------------
+
+def reading(tool, kind, left, at="2026-12-08T17:00:00Z"):
+    return {"tool": tool, "reading": kind, "left": left, "at": at, "resets_at": "2026-12-08T20:00:00Z", "extra": 1}
+
+
+def test_coarse_rounds_down_and_keeps_only_four_fields():
+    got = room.coarse([reading("claude", "room", 79), reading("codex", "room", 100)])
+    assert got == [{"tool": "claude", "reading": "room", "left": 70, "at": "2026-12-08T17:00:00Z"},
+                   {"tool": "codex", "reading": "room", "left": 100, "at": "2026-12-08T17:00:00Z"}]
+
+
+def test_coarse_below_ten_is_near_unknown_has_no_left_and_a_missing_tool_is_not_listed():
+    got = room.coarse([reading("claude", "room", 9), reading("codex", "unknown", 50)])
+    assert got[0] == {"tool": "claude", "reading": "near", "left": 0, "at": "2026-12-08T17:00:00Z"}
+    assert got[1]["reading"] == "unknown" and got[1]["left"] is None
+    assert [r["tool"] for r in room.coarse([reading("codex", "room", 50)])] == ["codex"]
+    assert room.coarse([]) == []
+    assert room.coarse([reading("other", "room", 50), {"tool": "claude", "reading": "bogus", "left": 40}])[0]["reading"] == "unknown"
+
+
+def test_coarse_keeps_a_limit_hit_near_with_room_left_zero():
+    got = room.coarse([reading("claude", "near", 0)])
+    assert (got[0]["reading"], got[0]["left"]) == ("near", 0)
+
+
+def row(copy, tool, kind, left, at="2026-12-08T17:00:00Z"):
+    return {"copy": copy, "tool": tool, "reading": kind, "left": left, "at": at}
+
+
+def test_for_assign_picks_each_laptops_room_and_the_most_left_among_the_tools_that_give_it():
+    got = room.for_assign([row("a", "claude", "room", 30), row("a", "codex", "room", 70),
+                           row("b", "claude", "near", 0), row("b", "codex", "unknown", None),
+                           row("c", "claude", "near", 0), row("c", "codex", "near", 0),
+                           row("d", "claude", "unknown", None), row("d", "codex", "near", 0),
+                           row("e", "codex", "room", 20)])
+    assert got["a"] == {"room": "room", "left": 70, "holds": [], "lent": []}
+    assert got["b"]["room"] == "unknown" and got["b"]["left"] is None
+    assert got["c"] == {"room": "near", "left": 0, "holds": [], "lent": []}
+    assert got["d"]["room"] == "unknown"
+    assert got["e"]["left"] == 20 and set(got) == {"a", "b", "c", "d", "e"}
+    assert room.for_assign([]) == {}
+
+
+def test_for_assign_uses_the_later_row_of_a_laptop_and_tool_and_does_not_share_the_lists():
+    got = room.for_assign([row("a", "claude", "room", 90, at="2026-12-08T10:00:00Z"),
+                           row("a", "claude", "near", 0, at="2026-12-08T11:00:00Z"),
+                           row("b", "claude", "room", 50)])
+    assert got["a"]["room"] == "near"
+    got["a"]["holds"].append("x")
+    assert got["b"]["holds"] == []
+
+
+# ---- the status line command ------------------------------------------------------------------
+
+def test_statusline_writes_the_file_atomically_mode_600_and_returns_one_line(tmp_path):
+    body = {"session_id": "s", "cwd": "/secret/path", "rate_limits": {
+        "five_hour": {"used_percentage": 23.5, "resets_at": epoch(hours(3))},
+        "seven_day": {"used_percentage": 41.2, "resets_at": epoch(hours(70))}}, "model": {"id": "x"}}
+    line = room.statusline(json.dumps(body), tmp_path)
+    assert line == "All-Nighter room 58%" and "\n" not in line
+    path = room.status_file(tmp_path)
+    assert path.parent == tmp_path and stat.S_IMODE(path.stat().st_mode) == 0o600
+    text = path.read_text()
+    assert "secret" not in text and "session" not in text
+    assert sorted(p.name for p in tmp_path.iterdir()) == [path.name]  # no temporary file left
+    assert json.loads(text)["rate_limits"]["five_hour"] == {"used_percentage": 23.5, "resets_at": epoch(hours(3))}
+    again = room.read_claude(path, [], datetime.now(timezone.utc))
+    assert (again["reading"], again["left"]) == ("room", 58)
+
+
+def test_statusline_one_window_only_and_a_reset_one(tmp_path):
+    body = {"rate_limits": {"seven_day": {"used_percentage": 12, "resets_at": epoch(datetime.now(timezone.utc) + timedelta(days=2))}}}
+    assert room.statusline(json.dumps(body), tmp_path) == "All-Nighter room 88%"
+    assert set(json.loads(room.status_file(tmp_path).read_text())["rate_limits"]) == {"seven_day"}
+
+
+@pytest.mark.parametrize("text", ["", "{bad", "[]", "null", "{}", '{"rate_limits": null}', '{"rate_limits": {}}',
+                                  '{"rate_limits": {"five_hour": {"used_percentage": "lots"}}}',
+                                  '{"rate_limits": {"five_hour": {"used_percentage": true}}}'])
+def test_statusline_bad_input_prints_the_line_without_numbers_and_writes_nothing(tmp_path, text):
+    assert room.statusline(text, tmp_path) == "All-Nighter"
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_statusline_never_raises_when_the_folder_is_missing(tmp_path):
+    body = json.dumps({"rate_limits": {"five_hour": {"used_percentage": 5, "resets_at": 1}}})
+    assert room.statusline(body, tmp_path / "gone") == "All-Nighter"
+
+
+# ---- the status line install ------------------------------------------------------------------
+
+COMMIT = ("-c", "user.name=t", "-c", "user.email=t@example.com")
+
+
+def make_repo(tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    for args in (("init", "-q", "-b", "main"), (*COMMIT, "commit", "-q", "--allow-empty", "-m", "one")):
+        subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)
+    return repo
+
+
+@pytest.fixture
+def setup(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    (home / ".claude").mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "room")
+    copy = tmp_path / "copy"
+    copy.mkdir()
+    return make_repo(tmp_path), home, copy
+
+
+def shared(repo):
+    return json.loads((repo / ".claude" / "settings.json").read_text())
+
+
+def local(repo):
+    return json.loads((repo / ".claude" / "settings.local.json").read_text())
+
+
+def excluded(repo):
+    return "/.claude/settings.local.json" in (Path(hooks.common_dir(repo)) / "info" / "exclude").read_text().splitlines()
+
+
+def test_install_puts_our_status_line_in_the_local_file_only_never_the_committed_one(setup):
+    repo, home, copy = setup
+    hooks.install_shared(repo, copy, "p", "tell", False)
+    line = local(repo)["statusLine"]
+    assert line["type"] == "command" and line["command"].endswith(".relate-hook\" claude-code statusline")
+    assert "statusLine" not in shared(repo)
+    assert excluded(repo)
+    assert ".claude/settings.local.json" not in subprocess.run(["git", "status", "--porcelain", "-uall"], cwd=repo,
+                                                               capture_output=True, text=True).stdout
+    assert not (home / ".claude" / "settings.json").exists()
+
+
+def test_install_leaves_a_gitignore_alone_and_adds_no_exclude_when_git_ignores_the_file(setup):
+    repo, home, copy = setup
+    (repo / ".gitignore").write_text(".claude/settings.local.json\n")
+    hooks.install_shared(repo, copy, "p", "tell", False)
+    assert "statusLine" in local(repo) and not excluded(repo)
+    assert (repo / ".gitignore").read_text() == ".claude/settings.local.json\n"
+
+
+def test_install_keeps_the_local_files_other_settings(setup):
+    repo, home, copy = setup
+    (repo / ".claude").mkdir()
+    (repo / ".claude" / "settings.local.json").write_text(json.dumps({"permissions": {"allow": ["Bash(ls)"]}}))
+    hooks.install_shared(repo, copy, "p", "tell", False)
+    assert local(repo)["permissions"] == {"allow": ["Bash(ls)"]} and "statusLine" in local(repo)
+    hooks.uninstall_shared(repo)
+    assert local(repo) == {"permissions": {"allow": ["Bash(ls)"]}}
+
+
+def test_install_with_the_switch_off_adds_none_and_takes_ours_out(setup, monkeypatch):
+    repo, home, copy = setup
+    hooks.install_shared(repo, copy, "p", "tell", False)
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "")
+    out = hooks.install_shared(repo, copy, "p", "tell", False)
+    assert not (repo / ".claude" / "settings.local.json").exists() and not any("status line" in line for line in out)
+
+
+def test_install_never_replaces_a_status_line_in_the_local_or_the_shared_project_file(setup):
+    repo, home, copy = setup
+    (repo / ".claude").mkdir()
+    mine = {"type": "command", "command": "echo mine"}
+    (repo / ".claude" / "settings.local.json").write_text(json.dumps({"statusLine": mine}))
+    out = hooks.install_shared(repo, copy, "p", "tell", False)
+    assert local(repo)["statusLine"] == mine and sum("status line" in line for line in out) == 1
+    hooks.uninstall_shared(repo)
+    assert local(repo) == {"statusLine": mine}
+    (repo / ".claude" / "settings.local.json").unlink()
+    (repo / ".claude" / "settings.json").write_text(json.dumps({"statusLine": mine}))
+    out = hooks.install_shared(repo, copy, "p", "tell", False)
+    assert shared(repo)["statusLine"] == mine and not (repo / ".claude" / "settings.local.json").exists()
+    assert sum("status line" in line for line in out) == 1
+    hooks.uninstall_shared(repo)
+    assert shared(repo) == {"statusLine": mine}
+
+
+def test_install_never_replaces_or_adds_over_the_persons_own_status_line(setup):
+    repo, home, copy = setup
+    (home / ".claude" / "settings.json").write_text(json.dumps({"statusLine": {"type": "command", "command": "echo hers"}}))
+    out = hooks.install_shared(repo, copy, "p", "tell", False)
+    assert not (repo / ".claude" / "settings.local.json").exists()
+    assert sum("status line" in line for line in out) == 1
+    (home / ".claude" / "settings.json").write_text("{not json")  # unreadable counts as having one
+    hooks.install_shared(repo, copy, "p", "tell", False)
+    assert not (repo / ".claude" / "settings.local.json").exists()
+    (home / ".claude" / "settings.json").write_text(json.dumps({"theme": "dark"}))
+    hooks.install_shared(repo, copy, "p", "tell", False)
+    assert "statusLine" in local(repo)
+
+
+def test_install_removes_ours_when_the_persons_own_appears_later_and_an_older_committed_one_moves(setup):
+    repo, home, copy = setup
+    hooks.install_shared(repo, copy, "p", "tell", False)
+    (home / ".claude" / "settings.json").write_text(json.dumps({"statusLine": {"command": "echo hers"}}))
+    hooks.install_shared(repo, copy, "p", "tell", False)
+    assert not (repo / ".claude" / "settings.local.json").exists()
+    (home / ".claude" / "settings.json").unlink()
+    (repo / ".claude" / "settings.json").write_text(json.dumps({"statusLine": {"type": "command", "command": hooks.SHARED_STATUSLINE_COMMAND}}))
+    hooks.install_shared(repo, copy, "p", "tell", False)
+    assert "statusLine" not in shared(repo) and "statusLine" in local(repo)
+
+
+def test_uninstall_removes_only_our_status_line_and_a_file_left_empty_goes(setup):
+    repo, home, copy = setup
+    hooks.install_shared(repo, copy, "p", "tell", False)
+    assert "statusLine" in local(repo)
+    hooks.uninstall_shared(repo)
+    assert not (repo / ".claude" / "settings.local.json").exists()
+
+
+def test_the_installed_command_runs_through_the_launcher_and_writes_the_file(setup):
+    repo, home, copy = setup
+    (copy / "copy.toml").write_text('name = "x"\n')
+    hooks.install_shared(repo, copy, "p", "tell", False)
+    command = local(repo)["statusLine"]["command"]
+    env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "DO_NOT_TRACK")}
+    body = json.dumps({"rate_limits": {"five_hour": {"used_percentage": 30, "resets_at": epoch(datetime.now(timezone.utc) + timedelta(hours=2))}}})
+    done = subprocess.run(command, shell=True, input=body, capture_output=True, text=True, cwd=repo, env=env, timeout=60)
+    assert done.stdout.strip() == "All-Nighter room 70%", done.stderr
+    assert room.status_file(copy).exists()
+    # with no kit file (a teammate without the kit) the launcher prints nothing
+    kit = Path(hooks.common_dir(repo)) / "relate-kit.env"
+    kit.unlink()
+    done = subprocess.run(command, shell=True, input=body, capture_output=True, text=True, cwd=repo, env=env, timeout=60)
+    assert done.stdout == "" and done.returncode == 0
+
+
+def test_the_statusline_subcommand_never_fails_on_bad_input(tmp_path):
+    done = subprocess.run([sys.executable, "-m", "gatekeeper.hooks", "statusline", "--copy", str(tmp_path)], input="{bad",
+                          capture_output=True, text=True, env={**os.environ, "PYTHONPATH": str(SRC)}, timeout=60)
+    assert done.returncode == 0 and done.stdout.strip() == "All-Nighter" and list(tmp_path.iterdir()) == []
