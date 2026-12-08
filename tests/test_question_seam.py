@@ -20,6 +20,7 @@ NOT_BUILT = (501, {"ok": False, "reason": "not built yet"})
 def port_from_8840() -> int:
     for port in range(8840, 8900):
         with socket.socket() as s:
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)   # as the page server's HTTPServer binds, so a port a stopped server left in TIME_WAIT counts as free
             try:
                 s.bind(("127.0.0.1", port))
             except OSError:
@@ -59,8 +60,9 @@ def test_the_environment_turns_a_name_on(file, monkeypatch):
 
 
 def test_the_real_file_has_questions_off_and_keeps_its_order():
-    assert list(json.loads((APP / "switches.json").read_text())) == ["research", "queue", "decided", "wake", "sayback_ask", "built", "questions", "talk"]
+    assert list(json.loads((APP / "switches.json").read_text())) == ["research", "queue", "decided", "wake", "sayback_ask", "built", "questions", "talk", "product_lead"]
     assert json.loads((APP / "switches.json").read_text())["questions"] is False
+    assert json.loads((APP / "switches.json").read_text())["product_lead"] is False
     assert pageserver.switches() == switches.read()
 
 

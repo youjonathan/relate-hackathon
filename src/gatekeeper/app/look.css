@@ -1,6 +1,6 @@
 /* the faces, one job each: every rule reads these, so a later font pick is a one-line change here (bloom.js reads --font-text too).
    Fraunces names the things and heads the screens; Atkinson Hyperlegible Next is for reading; Doto (--font-clock) is for the clock
-   figure and Shantell Sans (--font-kind) for the moon's kind line, and no rule reads those two yet. Files: fonts/<family>/ with its OFL.txt. */
+   figure, which Product's hours-left number reads when product_lead is on; Shantell Sans (--font-kind) is for the moon's kind line, which no rule reads. Files: fonts/<family>/ with its OFL.txt. */
 :root{--font-heading:"Fraunces",Georgia,serif; --font-text:"Atkinson Hyperlegible Next",system-ui,sans-serif; --weight-heading:650; --font-clock:"Doto",ui-monospace,monospace; --font-kind:"Shantell Sans",system-ui,sans-serif}
 @font-face{font-family:"Atkinson Hyperlegible Next";font-style:normal;font-weight:200 800;font-display:swap;src:url("fonts/atkinson-hyperlegible-next/AtkinsonHyperlegibleNext-var.woff2") format("woff2")}
 @font-face{font-family:"Atkinson Hyperlegible Next";font-style:italic;font-weight:200 800;font-display:swap;src:url("fonts/atkinson-hyperlegible-next/AtkinsonHyperlegibleNext-Italic-var.woff2") format("woff2")}
