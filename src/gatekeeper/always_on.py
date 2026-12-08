@@ -92,6 +92,7 @@ class AlwaysOn:
         self._tests_ran: dict[str, str] = {}  # step id -> what was last run for it (the newest result's id and the reasons)
         self._tests_info = {"running": None, "last": None, "error": None}
         self._checkout: Path | None = None
+        self._file_error = False  # the error in `_tests_info` is the tests file's
         self._closed = False  # the final state file (`up` false) has been written: no later write may undo it
         self._slips = sync_mod.SlipSharing()  # the slip exchange's memory between rounds
         self._waiting: list[dict] = []  # records the last sync left waiting
@@ -342,8 +343,11 @@ class AlwaysOn:
             try:
                 tests = demotests.load_tests(self._checkout)
             except demotests.DemoTestsError as e:
+                self._file_error = True
                 return self._tests_error(str(e))
-            self._tests_error(None)
+            if self._file_error:  # the tests file reads now; a result that was not recorded stays said
+                self._file_error = False
+                self._tests_error(None)
             for row in view:
                 if self.stop_event.is_set():
                     return
@@ -378,6 +382,7 @@ class AlwaysOn:
                     raise demotests.DemoTestsError(f"the gatekeeper did not take the result: {out.reason or out.headline}")
             recorded = True
         except Exception as e:
+            self._file_error = False
             self._tests_error(f"{test.step}: {e}")
         else:
             self._tests_error(None)

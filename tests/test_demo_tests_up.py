@@ -18,7 +18,7 @@ from gatekeeper.copy import Copy, install_slip
 from test_always_on import ENV, Up, wait_for
 from test_changes import C, HELPER_ALLOW, L, b64
 from test_demo_state import CAL, MATCHING, REPORTS, S1, S2, S3, S4, clock, put, scene, v2_text  # noqa: F401  (clock: a fixture)
-from test_demo_state import world as _world  # noqa: F401  (a fixture, used through `tworld`)
+from test_demo_state import world  # noqa: F401  (a fixture, used through `tworld`)
 from test_demo_statements import sync_both
 from test_demo_test_state import result_of, tworld  # noqa: F401  (tworld: a fixture)
 from test_demo_tests_cli import graph_testruns
@@ -301,7 +301,8 @@ def test_start_passes_the_project_folder_to_up(tmp_path, monkeypatch):
     home.logs.mkdir(parents=True)
     project = tmp_path / "proj"
     project.mkdir()
-    start.start_up(home, Copy.__new__(Copy), "laptop-helper", project)
+    with pytest.raises(start.StartError):  # the stand-in never runs, so `start_up` gives up; the command it spawned is seen
+        start.start_up(home, Copy.__new__(Copy), "laptop-helper", project)
     [argv] = seen
     assert argv[argv.index("--project") + 1] == str(project)
     assert argv[argv.index("up") + 1] == str(home.copy)
