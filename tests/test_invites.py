@@ -6,10 +6,11 @@ import builtins
 import io
 import json
 import os
+import shutil
 
 import pytest
 
-from gatekeeper import invites, join, keys
+from gatekeeper import invites, join, keys, start
 from test_invite_seam import invite_off  # noqa: F401  (the switch left off)
 from test_join import World, home_is_a_temporary_folder  # noqa: F401
 from test_talk_routes import Live, example  # noqa: F401  (the saved example copy, which is not an owner's)
@@ -23,6 +24,26 @@ def world():
         yield w
     finally:
         w.cleanup()
+
+
+class Owned:
+    """The saved example copy placed in an owner's home (a `start.json` that names it and a stand-in key file that is
+    never read), so a page server can run on it: the same shape as `World`'s owner home for what the routes use."""
+
+    def __init__(self, example, tmp_path):
+        self.oh = start.Home(tmp_path / "owner-home")
+        self.oh.root.mkdir()
+        shutil.copytree(example, self.oh.copy, symlinks=True, ignore=shutil.ignore_patterns("*.sock", "*.pid"))
+        self.key = tmp_path / "owner" / "owner.key"
+        self.key.parent.mkdir()
+        self.key.write_bytes(b"not a key: the page server must never open this\n")
+        start.write_json(self.oh.state, {"version": 1, "copy": "example", "copy_dir": str(self.oh.copy),
+                                         "key": str(self.key), "person": "maya"})
+
+
+@pytest.fixture
+def owned(example, tmp_path):  # noqa: F811
+    return Owned(example, tmp_path)
 
 
 def entry_of(world, name):
@@ -125,25 +146,25 @@ def test_a_laptop_that_is_not_the_owners_cannot_make_or_list(world):
 
 # ---- the routes ------------------------------------------------------------------------------------------
 
-def test_off_the_routes_answer_like_an_unknown_address(world, invite_off):  # noqa: F811
-    page = Live(world.oh.copy)
+def test_off_the_routes_answer_like_an_unknown_address(owned, invite_off):  # noqa: F811
+    page = Live(owned.oh.copy)
     try:
-        for method, body in (("GET", None), ("POST", {"name": "priya"})):
+        for method, body in (("GET", None), ("POST", {"name": "quinn"})):
             got, want = page.request(method, "/api/invite", body), page.request(method, "/api/nothing-here", body)
             assert got[0] == want[0] and got[2] == want[2]
-        assert not (world.oh.root / "join.json").exists()
+        assert not (owned.oh.root / "join.json").exists()
     finally:
         page.stop()
 
 
-def test_on_the_routes_make_and_list(world, monkeypatch):
+def test_on_the_routes_make_and_list(owned, monkeypatch):
     monkeypatch.setenv("RELATE_SWITCHES_ON", "invite")
-    page = Live(world.oh.copy)
+    page = Live(owned.oh.copy)
     try:
         assert page.get("/api/invite") == (200, {"can_invite": True, "why": "", "invites": []})
-        status, made = page.post("/api/invite", {"name": "priya", "github": "priya-gh"})
-        assert status == 201 and set(made) == {"name", "code", "line", "made_at"}
-        assert made["line"].endswith(" --github priya-gh --person priya")
+        status, made = page.post("/api/invite", {"name": "quinn", "github": "quinn-gh"})
+        assert status == 201 and set(made) == {"name", "code", "line", "made_at"}, made
+        assert made["line"].endswith(" --github quinn-gh --person quinn")
         status, got = page.get("/api/invite")
         assert status == 200 and got["can_invite"] is True and got["why"] == ""
         assert [(d["name"], d["status"], d["line"]) for d in got["invites"]] == [(made["name"], "waiting", made["line"])]
@@ -164,15 +185,15 @@ def test_on_a_laptop_that_is_not_the_owners_it_says_so_plainly(example, monkeypa
         status, got = page.get("/api/invite")
         assert status == 200 and got["can_invite"] is False and got["invites"] == []
         assert "not the owner's" in got["why"] and "\n" not in got["why"]
-        status, body = page.post("/api/invite", {"name": "priya"})
+        status, body = page.post("/api/invite", {"name": "quinn"})
         assert status == 409 and "not the owner's" in body["reason"]
     finally:
         page.stop()
 
 
-def test_the_page_server_never_opens_or_asks_for_the_owner_key(world, monkeypatch):
+def test_the_page_server_never_opens_or_asks_for_the_owner_key(owned, monkeypatch):
     monkeypatch.setenv("RELATE_SWITCHES_ON", "invite")
-    key = str(world.key)
+    key = str(owned.key)
     opened = []
 
     def watch(real):
@@ -186,9 +207,9 @@ def test_the_page_server_never_opens_or_asks_for_the_owner_key(world, monkeypatc
     monkeypatch.setattr(os, "open", watch(os.open))
     for name in ("load_private_key", "is_encrypted"):
         monkeypatch.setattr(keys, name, lambda *a, **k: pytest.fail("the page server touched the owner key"))
-    page = Live(world.oh.copy)
+    page = Live(owned.oh.copy)
     try:
-        assert page.post("/api/invite", {"name": "priya", "github": "priya-gh"})[0] == 201
+        assert page.post("/api/invite", {"name": "quinn", "github": "quinn-gh"})[0] == 201
         assert page.get("/api/invite")[0] == 200
     finally:
         page.stop()
