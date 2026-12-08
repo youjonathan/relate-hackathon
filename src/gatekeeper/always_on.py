@@ -28,6 +28,7 @@ STOP_WAIT = 30.0  # how long a stop waits for the requests in hand
 WORKING_NAME = "pending.working.jsonl"
 PROGRESS_NAME = "pending.working.progress"
 # this laptop's own Agent's readings, newest first (the tick writes a tool again only when its newest differs)
+ROOM_AGENT = "MATCH (a:Agent {id: $a}) RETURN a.id AS id"
 ROOM_NEWEST = ("MATCH (:Agent {id: $a})-[:READ_ROOM]->(r:Room) RETURN r.tool AS tool, r.reading AS reading, "
                "r.left AS left, r.at AS at ORDER BY r.at DESC")
 
@@ -67,8 +68,9 @@ def _shown(text, limit: int = 40) -> str:
 
 
 class AlwaysOn:
-    def __init__(self, gk: Gatekeeper, shared, helper: str, every: float):
+    def __init__(self, gk: Gatekeeper, shared, helper: str, every: float, project=None):
         self.gk, self.copy = gk, gk.copy
+        self.project = Path(project).resolve() if project else None   # `up --project`: where the room reading finds transcripts
         self.shared, self.helper, self.every = Path(shared), helper, every
         self.stop_event = threading.Event()
         self.sync_now = threading.Event()
@@ -595,16 +597,17 @@ class AlwaysOn:
             print(f"room: {line}", file=sys.stderr, flush=True)
 
     def _room_transcripts(self) -> list[str]:
-        """This project's Claude Code transcript folders (`~/.claude/projects/<the working folder's path with every
-        character that is not a letter or digit as a hyphen>`, and the same name with more after it, which are its
-        worktrees), found from the working folder as `hooks.find_folder` finds it. Folder paths only; none is read."""
+        """This project's Claude Code transcript folders (`<Claude config dir, CLAUDE_CONFIG_DIR or ~/.claude>/projects/
+        <the project folder's path with every character that is not a letter or digit as a hyphen>`, and the same name
+        with more after it, which are its worktrees). The project is `up --project`; without it the working folder as
+        `hooks.find_folder` finds it. Folder paths only; none is read."""
         import glob
         import re
         from . import hooks
-        folder = hooks.find_folder(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
+        folder = getattr(self, "project", None) or hooks.find_folder(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
         if folder is None:
             return []
-        base = Path.home() / ".claude" / "projects"
+        base = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "projects"
         name = re.sub(r"[^A-Za-z0-9]", "-", str(folder))
         return [str(p) for p in sorted(base.glob(glob.escape(name) + "*")) if p.is_dir()]
 
@@ -624,7 +627,7 @@ class AlwaysOn:
         agent = f"agent-{self.copy.name}-talkbox"
         newest = self._read(lambda conn, last: {r["tool"]: (r["reading"], r["left"]) for r in reversed(sorting.run(
             conn, ROOM_NEWEST, {"a": agent}))})
-        made_agent = False
+        made_agent = bool(records) and bool(self._read(lambda conn, last: sorting.run(conn, ROOM_AGENT, {"a": agent})))
         for rec in records:
             left = "" if rec["left"] is None else str(rec["left"])
             if newest.get(rec["tool"]) == (rec["reading"], left):
@@ -715,11 +718,11 @@ class AlwaysOn:
         return self._read(read)
 
 
-def run(copy_dir, shared, helper: str, every: float) -> int:
+def run(copy_dir, shared, helper: str, every: float, project=None) -> int:
     """Run `up` until SIGTERM or Ctrl-C; returns 0 after a clean close."""
     root = Path(copy_dir).resolve()
     gk = Gatekeeper.open(root, lock_attempts=4)
-    up = AlwaysOn(gk, shared, helper, every)
+    up = AlwaysOn(gk, shared, helper, every, project=project)
     for signum in (signal.SIGTERM, signal.SIGINT):
         signal.signal(signum, lambda *_: up.stop_event.set())
     try:

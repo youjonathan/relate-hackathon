@@ -86,6 +86,9 @@ READ_QUERIES = {"changes": CHANGES, "agents": AGENTS, "work_times": WORK_TIMES,
 # what the page never draws: a helper's own words are shown to people only, as items of the copy
 NOT_DRAWN_KINDS = ("SaidBack",)
 NOT_DRAWN_LINKS = ("SAID",)
+# the room readings (switch `room`) are read by `rooms()` and Talk, never drawn as loose dots on the Graph
+ROOM_KINDS = ("Room",)
+ROOM_LINKS = ("READ_ROOM",)
 # the Graph screen draws questions from `GET /api/questions` (its overlay, switch on only), so `graph()` leaves them out:
 # every link that touches one of these kinds goes with it (a link is read only between two drawn kinds)
 QUESTION_KINDS = ("Question", "Option", "Pick", "Raised")
@@ -986,8 +989,8 @@ class PageData:
         return _option_answer_of(self.conn, agent, self.root)
 
     def _graph(self, version_id: str | None) -> dict:
-        kinds = sorted(k for k in self.kinds.fields if k not in NOT_DRAWN_KINDS + QUESTION_KINDS)
-        links = sorted(k for k in self.kinds.links if k not in NOT_DRAWN_LINKS + QUESTION_LINKS)
+        kinds = sorted(k for k in self.kinds.fields if k not in NOT_DRAWN_KINDS + ROOM_KINDS + QUESTION_KINDS)
+        links = sorted(k for k in self.kinds.links if k not in NOT_DRAWN_LINKS + ROOM_LINKS + QUESTION_LINKS)
         item_rows = self._rows(GRAPH_ITEMS, {"kinds": kinds})
         link_rows = self._rows(GRAPH_LINKS, {"links": links, "kinds": kinds})
         # the crew's and the talk box's Agents are no helpers (docs/crew.md): the Graph leaves them out, with every link to them

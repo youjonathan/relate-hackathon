@@ -69,7 +69,7 @@ def test_the_contract_keeps_its_constants():
     assert (room.NEAR_BELOW, room.STALE_HOURS, room.EVERY_SECONDS) == (10, 12, 300)
 
 
-def test_the_tick_is_a_stub_that_does_nothing_and_off_makes_no_thread(example, room_off):  # noqa: F811
+def test_a_tick_with_nothing_set_up_returns_quietly_and_off_makes_no_thread(example, room_off):  # noqa: F811
     up = always_on.AlwaysOn.__new__(always_on.AlwaysOn)
     assert up.room_tick() is None
     assert not any(t.name == "gatekeeper-room" for t in threading.enumerate())

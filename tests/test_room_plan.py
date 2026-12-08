@@ -22,6 +22,9 @@ NEWEST = ("MATCH (a:Agent)-[:READ_ROOM]->(r:Room) RETURN a.id AS agent, r.tool A
 @pytest.fixture
 def world(tmp_path, monkeypatch):
     monkeypatch.setenv("RELATE_SWITCHES_ON", "room")
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))   # never the real ~/.claude or ~/.codex
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "home" / ".claude"))
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "home" / ".codex"))
     w = World(tmp_path)
     data = helper_slip_text(L, "laptop", w.helper_keys[L][1], hooks.SLIP_LINES + room.SLIP_LINES)
     install_slip(Copy.open(w.laptop), data, keys.sign(w.owner, data))
@@ -38,6 +41,7 @@ class Readers:
         monkeypatch.setattr(room, "read_codex", lambda home, now: self._read("codex"))
         monkeypatch.setattr(room, "read_claude", lambda status, dirs, now: self._read("claude"))
         monkeypatch.setattr(room, "status_file", lambda copy: copy / "room-status.json")
+        monkeypatch.setattr(AlwaysOn, "_room_transcripts", lambda self: [])
         monkeypatch.setattr(room, "coarse", lambda rs: [{"tool": r["tool"], "reading": r["reading"],
                                                          "left": r["left"], "at": r["at"]} for r in rs])
 
@@ -172,7 +176,9 @@ def test_the_buttons_follow_the_rank_rule_for_each_helpers_own_tool_with_its_rea
     helpers = free(("a", "one"), ("b", "one"), ("c", "two"), ("d", "two"), ("e", "three"))
     item = talkchat.take_item(take_inputs(helpers, ROWS, TOOLS))
     labels = [b["label"] if "label" in b else b["text"] for b in item.buttons]
-    assert labels == ["d (90% left)", "a (60% left)", "e (room unknown)", "b (near its limit)", "c (near its limit)", "Not yet"]
+    assert labels == ["d", "a", "e", "b", "c", "Not yet"]   # the bare names: a label is what is recorded as the person's reply
+    assert item.note == "d: 90% left; a: 60% left; e: room unknown; b: near its limit; c: near its limit."
+    assert item.text.startswith("d, a, e, b and c are free.")   # the sentence follows the ranked order too
     assert [b["id"] for b in item.buttons][-1] == "notyet" and len(item.buttons) == len(helpers) + 1   # nobody is left out
 
 
@@ -197,6 +203,93 @@ def test_in_the_page_the_switch_on_labels_the_buttons_and_off_leaves_them(fullpa
     monkeypatch.setenv("RELATE_SWITCHES_ON", "talk,room")
     on = by_id(feed(fullpage), "team", ":q")["buttons"]
     assert [b["id"] for b in on] and sorted(b["id"] for b in on) == sorted(b["id"] for b in plain)
-    assert all("room unknown" in (b.get("label") or b.get("text") or "") for b in on if b["id"].startswith("helper:"))
+    q = by_id(feed(fullpage), "team", ":q")
+    assert "room unknown" in q["note"]
+    assert all("room unknown" not in b["label"] for b in on)
     monkeypatch.setenv("RELATE_SWITCHES_ON", "talk")
     assert by_id(feed(fullpage), "team", ":q")["buttons"] == plain
+
+
+def test_the_rank_is_one_key_shared_with_handout():
+    from gatekeeper import handout
+    near, unknown, big, small = ({"room": "near", "left": 0}, {"room": "unknown", "left": None},
+                                 {"room": "room", "left": 90}, {"room": "room", "left": 10})
+    assert sorted([near, unknown, small, big], key=handout.rank_key) == [big, small, unknown, near]
+
+
+def test_the_tick_adds_the_talk_boxs_agent_only_when_it_is_missing(world, readers):
+    tick(world)
+    readers.now["claude"] = ("room", 20)
+    tick(world)
+    assert not (world.laptop / "refusals.jsonl").exists() or "talkbox" not in (world.laptop / "refusals.jsonl").read_text()
+
+
+def test_up_finds_the_projects_transcripts_from_the_project_not_from_where_it_runs(tmp_path, monkeypatch):
+    import os
+    import re
+    from pathlib import Path
+    cfg = tmp_path / "cfg"
+    proj = (tmp_path / "proj").resolve()
+    proj.mkdir()
+    name = re.sub(r"[^A-Za-z0-9]", "-", str(proj))
+    (cfg / "projects" / name).mkdir(parents=True)
+    (cfg / "projects" / (name + "-worktrees-x")).mkdir()
+    (cfg / "projects" / "other").mkdir()
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(cfg))
+    monkeypatch.setenv("HOME", str(tmp_path / "nohome"))
+    monkeypatch.delenv("CLAUDE_PROJECT_DIR", raising=False)
+    elsewhere = tmp_path / "up-data"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+    up = AlwaysOn.__new__(AlwaysOn)
+    up.project = proj
+    assert [Path(p).name for p in AlwaysOn._room_transcripts(up)] == [name, name + "-worktrees-x"]
+    up.project = None
+    assert AlwaysOn._room_transcripts(up) == []
+
+
+def test_the_graph_leaves_the_room_readings_out(world, readers):
+    from gatekeeper.pagedata import PageData
+    tick(world)
+    readers.now["claude"] = ("room", 50)
+    tick(world)
+    g = PageData(world.laptop).graph(None)
+    assert not [i for i in g["items"] if i["kind"] == "Room"]
+    assert not [e for e in g["links"] if e["link"] == "READ_ROOM"]
+    assert "Room" not in g["coverage"]["kinds"] if isinstance(g.get("coverage"), dict) and "kinds" in g["coverage"] else True
+
+
+def test_tapping_a_helper_records_the_bare_name_never_a_reading(fullpage, monkeypatch):
+    from gatekeeper import talkrecords
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "talk,room")
+    monkeypatch.setattr("gatekeeper.talkchatwrites.handout.record", lambda *a, **k: "handout-maya-0123456789abcdef")
+    recorded = []
+    monkeypatch.setattr(talkrecords, "record_turn", lambda root, rid, turn, *a, **k: recorded.append(turn["asked"]))
+    q = by_id(feed(fullpage), "team", ":q")
+    helper = next(b for b in q["buttons"] if b["id"].startswith("helper:"))
+    status, body = reply(fullpage, q["id"], helper["id"])
+    assert status == 200, body
+    assert recorded and all("%" not in r and "(" not in r and "room" not in r for r in recorded)
+    assert recorded[0] == helper["label"]
+
+
+def test_start_gives_up_the_project_folder(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from gatekeeper import start
+    seen = []
+
+    class Done:
+        pid = 1
+
+        def poll(self):
+            return 0
+    monkeypatch.setattr(start, "spawn", lambda cmd, *a, **k: seen.append(cmd) or Done())
+    home = SimpleNamespace(copy=tmp_path / "c", shared=tmp_path / "s", logs=tmp_path / "logs", root=tmp_path)
+    home.logs.mkdir()
+    with pytest.raises(Exception):   # the stand-in process ends at once, so the wait gives up: only the command line matters
+        start.start_up(home, SimpleNamespace(state_path=tmp_path / "none", socket_path=tmp_path / "none"), "h", tmp_path / "proj")
+    assert seen[0][-2:] == ["--project", str(tmp_path / "proj")]
+    seen.clear()
+    with pytest.raises(Exception):
+        start.start_up(home, SimpleNamespace(state_path=tmp_path / "none", socket_path=tmp_path / "none"), "h")
+    assert "--project" not in seen[0]

@@ -22,6 +22,9 @@
   // what the page never draws: a helper's own words are shown to people only, as items of the copy
   var NOT_DRAWN_KINDS = ['SaidBack'];
   var NOT_DRAWN_LINKS = ['SAID'];
+  // the room readings are not drawn either (pagedata.ROOM_KINDS, ROOM_LINKS)
+  var ROOM_KINDS = ['Room'];
+  var ROOM_LINKS = ['READ_ROOM'];
   // the open questions are not drawn either (pagedata.QUESTION_KINDS, QUESTION_LINKS)
   var QUESTION_KINDS = ['Question', 'Option', 'Pick', 'Raised'];
   var QUESTION_LINKS = ['ASKS', 'ASKED_UNDER', 'OPTION_OF', 'OFFERS_OPTION', 'PICKS', 'PICK_OF', 'PICKED', 'BECAME', 'RESTED_ON', 'RAISES', 'RAISED_ON', 'ASKED_FROM'];
@@ -933,8 +936,8 @@
   function graph(ctx, versionId) {
     if (versionId === undefined) versionId = null;
     var S = Sorting(), kinds = ctx.kinds;
-    var kindNames = S.sortedIds(Object.keys(kinds.fields).filter(function (k) { return NOT_DRAWN_KINDS.indexOf(k) < 0 && QUESTION_KINDS.indexOf(k) < 0; }));
-    var linkNames = S.sortedIds(Object.keys(kinds.links).filter(function (k) { return NOT_DRAWN_LINKS.indexOf(k) < 0 && QUESTION_LINKS.indexOf(k) < 0; }));
+    var kindNames = S.sortedIds(Object.keys(kinds.fields).filter(function (k) { return NOT_DRAWN_KINDS.indexOf(k) < 0 && ROOM_KINDS.indexOf(k) < 0 && QUESTION_KINDS.indexOf(k) < 0; }));
+    var linkNames = S.sortedIds(Object.keys(kinds.links).filter(function (k) { return NOT_DRAWN_LINKS.indexOf(k) < 0 && ROOM_LINKS.indexOf(k) < 0 && QUESTION_LINKS.indexOf(k) < 0; }));
     var itemRows = rows(ctx, 'GRAPH_ITEMS', { kinds: kindNames });
     var linkRows = rows(ctx, 'GRAPH_LINKS', { links: linkNames, kinds: kindNames });
     // the crew's and the talk box's Agents are no helpers (docs/crew.md): the Graph leaves them out, with every link to them

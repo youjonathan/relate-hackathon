@@ -556,8 +556,7 @@ def room_order(free: list, rooms: list, tools: dict) -> list:
     """The free helpers as `(helper, reading)`, in `handout.assign`'s rank order for a laptop (room first, the larger
     `left` first, then unknown, then near last); the record's own order breaks a tie. Nobody is left out."""
     ranked = [(f, room_of(f, rooms, tools)) for f in free]
-    rank = {"room": 0, "unknown": 1, "near": 2}
-    return sorted(ranked, key=lambda x: (rank[x[1]["room"]], x[1]["left"] is None, -(x[1]["left"] or 0)))
+    return sorted(ranked, key=lambda x: handout.rank_key(x[1]))
 
 
 def take_item(inp: Inputs) -> Item | None:
@@ -569,15 +568,19 @@ def take_item(inp: Inputs) -> Item | None:
     if inp.found:
         more = inp.found["more"] + (1 if inp.found["item"] else 0)
     note = MORE_WAIT.format(n=more, s="" if more == 1 else "s", es="s" if more == 1 else "") if more else ""
+    free = take["free"]
     if inp.rooms is None:
-        buttons = [button("helper:" + f["id"], f["name"]) for f in take["free"]]
-    else:   # the switch `room`: the ranked order, each helper's reading beside its name; any may still be picked
-        buttons = [button("helper:" + f["id"], f"{f['name']} ({room_words(r)})") for f, r in room_order(take["free"], inp.rooms, inp.tools)]
+        buttons = [button("helper:" + f["id"], f["name"]) for f in free]
+    else:   # the switch `room`: the ranked order, each helper's reading in the note (a button's label is what is recorded as the person's reply)
+        ranked = room_order(free, inp.rooms, inp.tools)
+        free = [f for f, _ in ranked]
+        buttons = [button("helper:" + f["id"], f["name"]) for f in free]
+        note = " ".join(x for x in (note, "; ".join(f"{f['name']}: {room_words(r)}" for f, r in ranked) + ".") if x)
     buttons.append(button("notyet", NOT_YET))
-    names = [f["name"] for f in take["free"]]
+    names = [f["name"] for f in free]
     subject = (f"{title} has no builder, and" + NEXT_FREE.format(names=join_names(names), is_are="is" if len(names) == 1 else "are")).strip()
     # no brief box before the tap: the brief shows once, in the agent's "Handed ..." message
-    return Item(id="take:" + take["part"]["id"], text=free_sentence(take["free"]) + " " + TAKE_QUESTION.format(part=title),
+    return Item(id="take:" + take["part"]["id"], text=free_sentence(free) + " " + TAKE_QUESTION.format(part=title),
                 buttons=buttons, note=note, happened=TAKE_ANSWERS.format(part=title, n=take["n"], m=take["m"], p=take["p"], total=take["total"]),
                 subject=subject, after=more)
 

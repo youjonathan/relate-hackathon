@@ -879,7 +879,7 @@ def cmd_join(args) -> int:
     # -- up, then the hooks --
     up = start.up_pid(home.copy)
     if up is None:
-        up = start.start_up(home, copy, helper)
+        up = start.start_up(home, copy, helper, project)
         say(f"Started up for {helper} (process id {up}).")
     join_hooks(project, home.copy, person, mode)
     rows = start.hook_rows(project)

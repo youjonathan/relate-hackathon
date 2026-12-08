@@ -461,11 +461,11 @@ def start_page_server(home: Home, port: int, person: str, project: Path | None =
     return proc.pid
 
 
-def start_up(home: Home, copy: Copy, helper: str) -> int:
+def start_up(home: Home, copy: Copy, helper: str, project: Path | None = None) -> int:
     log_path = home.logs / "up.log"
     offset = log_path.stat().st_size if log_path.exists() else 0
     proc = spawn([sys.executable, "-m", "gatekeeper", "up", str(home.copy), "--shared", str(home.shared),
-                  "--helper", helper], log_path, home.root)
+                  "--helper", helper, *(["--project", str(project)] if project else [])], log_path, home.root)
 
     def ready():
         if proc.poll() is not None:
@@ -1506,7 +1506,7 @@ def run(args) -> int:
         stop_up(home)
         up = None
     if up is None:
-        up = start_up(home, copy, helper)
+        up = start_up(home, copy, helper, project)
         say(f"Started up for {helper} (process id {up}).")
 
     # -- hooks --
