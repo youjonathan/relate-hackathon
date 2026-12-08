@@ -117,12 +117,15 @@ class Counter:
         self.lock = threading.Lock()
 
     def token_hex(self, nbytes=32):
+        if sys._getframe(1).f_globals.get("__name__") == "gatekeeper.client":   # the short name of a socket in a long folder
+            return REAL_TOKEN_HEX(nbytes)
         with self.lock:
             self.n += 1
             return format(self.n, f"0{2 * nbytes}x")[-2 * nbytes:]
 
 
 COUNTER = Counter()
+REAL_TOKEN_HEX = secrets.token_hex
 
 
 @contextlib.contextmanager
@@ -885,7 +888,7 @@ def check_story(story: dict) -> None:
         finally:
             conn.close()
     text = json.dumps(story, ensure_ascii=False)
-    me = sys.modules["make_example"]
+    me = sys.modules.get("make_example") or load_example()
     private = me.private_material()
     import base64
     for raw in private:
