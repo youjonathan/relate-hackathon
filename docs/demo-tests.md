@@ -60,8 +60,19 @@ A record that arrives from another laptop holds a result and never a command. A 
 (written with the reads)
 
 ## Running again after a change
-(written with the re-run in `up`)
+`python -m gatekeeper up DIR ... --project FOLDER` (`start` passes the project it runs in; the folder comes only from this laptop's own command line, never from a record) runs a step's test again by itself, with the switch `demo_tests` on. With the switch off, or with no `--project`, nothing runs, no thread is made and `state.json` has no `demo_tests` part.
+
+**When.** After each sync round and after each change the gatekeeper accepts, the `gatekeeper-demo-tests` thread asks `demostate.runner_view` (on the writer thread, through `_read`) and picks each step where all three hold: this laptop's own newest result exists (`test` is not None: a step this laptop never tested, or that only another laptop tested, is never run here); `test_again` is not empty; and this checkout's own `demo-tests/tests.toml` has a test for the step. The command comes only from that file (`demotests.load_tests`): nothing in a record is used as or in a command, a path, an argument or an environment value; the only record-derived value a test sees is the step id in `DEMO_TEST_STEP`. A tests file that cannot be loaded runs nothing and is said once on stderr and in `state.json` (`demo_tests.error`).
+
+**How.** One test at a time, on that thread, steps in the demo's order; never two at once. Each result is recorded on the writer thread through the gatekeeper's `_submit` with `demotests.testrun_actions` (not through the socket), signed by this laptop's helper as the command's results are, and shared at once. A failing or timed-out test is a result like any other.
+
+**No loop.** What was run is remembered for each step as the newest result's id together with the reasons then given. The same pair is never run again: a re-run that is recorded makes a newer result whose own record clears the reasons, and a re-run that could not be recorded (the slip refuses a `TestRun`, say) leaves the same pair, so the test is not run over and over until a new reason arrives. A result's own record is never a reason, and nothing but a new reason makes a step run again.
+
+**Stopping.** `demotests.run_test(test, checkout, stop)` takes an optional `threading.Event`; with none it behaves as before. When it is set while the test runs, the test's whole process group gets SIGTERM and, after `GRACE` seconds, SIGKILL, and `TestStopped` is raised: a stopped test has no result and records nothing. `up` passes its own stop event, so stopping `up` stops a running test and leaves no process of its group.
+
+**The state.** `state.json` gains `demo_tests` (only with the switch on and a project given): `{"on", "project", "running", "last", "error"}` (`docs/always-on.md`, "The state file").
 
 ## Tests
 - `tests/test_demo_tests_runner.py`: the tests file and every refusal, passed / failed / timed out (and the whole group gone), the output cap and hiding, the environment, commit and dirty, the record's shape.
+- `tests/test_demo_tests_up.py`: the re-run through a real `up` (switch off, no project, a signed change under a tested step runs its test once and records it with no command in the record or the log, a step only another laptop tested or with no test in the local file is not run, no loop, a failing test is not a reason, a change signed while `up` runs, a result that cannot be recorded does not loop, stopping `up` leaves no process of the test's group, `state.json`'s `demo_tests` part, `start` passes `--project`); the stop signal of `run_test` is tested in `tests/test_demo_tests_runner.py`.
 - `tests/test_demo_tests_cli.py`: the command through a real `up` (two results recorded OF their steps, `at` set by the gatekeeper, no command in the change log), the switch off, `up` stopped, bad step ids and tests files, `--list`, `--init`.

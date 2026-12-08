@@ -51,6 +51,12 @@ class DemoTestsError(Exception):
     """One plain reason a test cannot be loaded, run or recorded."""
 
 
+class TestStopped(DemoTestsError):
+    """The stop signal given to `run_test` came while the test ran: its process group was stopped and no result
+    exists."""
+    __test__ = False  # not a pytest test class, whatever imports it
+
+
 @dataclass(frozen=True)
 class Test:
     __test__ = False  # not a pytest test class, whatever imports it
@@ -194,9 +200,11 @@ def _stop_group(proc) -> None:
     proc.wait()
 
 
-def run_test(test: Test, checkout) -> dict:
+def run_test(test: Test, checkout, stop=None) -> dict:
     """Run one test in the checkout, to its limit. Returns `result`, `exit_code`, `seconds`, `output`, `commit`
-    and `dirty` (all text). The command and the environment are never part of the answer."""
+    and `dirty` (all text). The command and the environment are never part of the answer. `stop` (a
+    `threading.Event`): when it is set while the test runs, the test's process group gets the stop signal and the
+    kill as at the time limit, and `TestStopped` is raised: a stopped test has no result."""
     commit, dirty = commit_of(checkout)
     buf = bytearray()
     started = time.monotonic()
@@ -219,9 +227,23 @@ def run_test(test: Test, checkout) -> dict:
 
     reader = threading.Thread(target=drain, daemon=True)
     reader.start()
-    timed_out = False
+    timed_out = stopped = False
     try:
-        proc.wait(timeout=test.limit)
+        if stop is None:
+            proc.wait(timeout=test.limit)
+        else:
+            while True:
+                left = test.limit - (time.monotonic() - started)
+                if left <= 0:
+                    raise subprocess.TimeoutExpired(test.run, test.limit)
+                try:
+                    proc.wait(timeout=min(0.1, left))
+                    break
+                except subprocess.TimeoutExpired:
+                    if stop.is_set():
+                        stopped = True
+                        _stop_group(proc)
+                        break
     except subprocess.TimeoutExpired:
         timed_out = True
         _stop_group(proc)
@@ -231,6 +253,8 @@ def run_test(test: Test, checkout) -> dict:
         _stop_group(proc)
         reader.join(GRACE)
     proc.stdout.close()
+    if stopped:
+        raise TestStopped("the test was stopped before it finished")
     code = proc.returncode
     result = "timed out" if timed_out else "passed" if code == 0 else "failed"
     return {"result": result, "exit_code": "" if timed_out else str(code), "seconds": f"{seconds:.1f}",

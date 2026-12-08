@@ -80,6 +80,36 @@ def test_a_test_that_ignores_the_stop_signal_is_killed(tmp_path, monkeypatch):
     assert r["result"] == "timed out"
 
 
+def test_a_stop_signal_stops_the_whole_group_and_leaves_no_result(tmp_path, monkeypatch):
+    import threading
+    monkeypatch.setattr(demotests, "GRACE", 1)
+    pidfile = tmp_path / "pids"
+    body = (f"import subprocess, time, os\n"
+            f"c = subprocess.Popen(['sleep', '60'])\n"
+            f"open({str(pidfile)!r}, 'w').write(f'{{os.getpid()}} {{c.pid}}')\n"
+            f"time.sleep(60)\n")
+    stop = threading.Event()
+    threading.Timer(1.0, stop.set).start()
+    started = time.monotonic()
+    with pytest.raises(demotests.TestStopped):
+        run_test(Test(STEP, sh(script(tmp_path, body)), 60), tmp_path, stop)
+    assert time.monotonic() - started < 15
+    for pid in map(int, pidfile.read_text().split()):
+        deadline = time.monotonic() + 5
+        while alive(pid) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert not alive(pid)
+
+
+def test_a_stop_signal_that_never_comes_changes_nothing(tmp_path):
+    import threading
+    stop = threading.Event()
+    ok = run_test(Test(STEP, sh(script(tmp_path, "print('fine')")), 30), tmp_path, stop)
+    assert (ok["result"], ok["output"]) == ("passed", "fine")
+    slow = run_test(Test(STEP, sh(script(tmp_path, "import time\ntime.sleep(30)", "s.py")), 1), tmp_path, stop)
+    assert slow["result"] == "timed out"
+
+
 # ---- the output ------------------------------------------------------------------------------
 
 def test_a_chatty_test_keeps_only_the_last_whole_lines_within_the_cap(tmp_path):

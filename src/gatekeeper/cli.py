@@ -432,7 +432,12 @@ def cmd_up(args) -> int:
         raise CliError(f"bad helper name {args.helper!r}: like \"laptop-helper\"")
     if not args.every > 0:
         raise CliError("--every must be more than 0 seconds")
-    return always_on.run(args.dir, args.shared, args.helper, args.every)
+    project = None
+    if args.project is not None:
+        project = Path(args.project).expanduser().resolve()
+        if not project.is_dir():
+            raise CliError(f"--project {args.project} is not a folder")
+    return always_on.run(args.dir, args.shared, args.helper, args.every, project)
 
 
 def cmd_rebuild(args) -> int:
@@ -1471,6 +1476,9 @@ def build_parser() -> argparse.ArgumentParser:
                          "socket is signed as it")
     sp.add_argument("--every", type=float, default=5.0, metavar="SECONDS",
                     help="seconds between syncs (default 5)")
+    sp.add_argument("--project", metavar="FOLDER",
+                    help="the team's project folder on this laptop: with the switch demo_tests on, a demo step's "
+                         "test (the checkout's demo-tests/tests.toml) is run again after a change under it")
 
     sp = add("rebuild", cmd_rebuild, "rebuild a copy's graph from its change log")
     sp.add_argument("dir")
