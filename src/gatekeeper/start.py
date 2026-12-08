@@ -461,11 +461,12 @@ def start_page_server(home: Home, port: int, person: str, project: Path | None =
     return proc.pid
 
 
-def start_up(home: Home, copy: Copy, helper: str) -> int:
+def start_up(home: Home, copy: Copy, helper: str, project: Path | None = None) -> int:
+    project = project if project is not None else project_of(Path.cwd())  # `start` and `join` run in the project's folder
     log_path = home.logs / "up.log"
     offset = log_path.stat().st_size if log_path.exists() else 0
     proc = spawn([sys.executable, "-m", "gatekeeper", "up", str(home.copy), "--shared", str(home.shared),
-                  "--helper", helper], log_path, home.root)
+                  "--helper", helper, "--project", str(project)], log_path, home.root)
 
     def ready():
         if proc.poll() is not None:
