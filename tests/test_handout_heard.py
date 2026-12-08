@@ -8,6 +8,7 @@ import pytest
 
 from gatekeeper import codexwake, handout, handoutheard, hooks, keys, talkchat
 from gatekeeper.copy import Copy, install_slip
+from test_codex_hooks import chook
 from test_always_on import ENV, ups  # noqa: F401  (the `ups` fixture)
 from test_changes import L, second
 from test_hooks import SESSION, agent_id, claim, context, folder_of, hook, rows, sign, started  # noqa: F401
@@ -94,9 +95,9 @@ def test_a_hand_off_is_heard_by_the_handed_laptops_helpers_only(world, ups, on):
     two_helpers(world, ups)
     hid = hand(world)
     conn = lambda s, p: rows(world, s, **p)
-    assert [h["id"] for h in handoutheard.handouts_to(conn, agent_id(world))] == [hid]
+    assert [h["id"] for h in handoutheard.handouts_to(conn, agent_id(world), world.laptop)] == [hid]
     other_laptop = "agent-cloud-" + "0" * 16   # an id `sessions.laptop_of` reads: another laptop's helper
-    assert handoutheard.handouts_to(conn, other_laptop) == [] and handoutheard.handouts_to(conn, "") == []
+    assert handoutheard.handouts_to(conn, other_laptop, world.laptop) == [] and handoutheard.handouts_to(conn, "", world.laptop) == []
 
 
 def test_the_version_is_named_the_way_the_helpers_other_lines_name_it(world, ups, on):
@@ -104,7 +105,7 @@ def test_the_version_is_named_the_way_the_helpers_other_lines_name_it(world, ups
     plan(world, up)
     hand(world)
     conn = lambda s, p: rows(world, s, **p)
-    [h] = handoutheard.handouts_to(conn, agent_id(world))
+    [h] = handoutheard.handouts_to(conn, agent_id(world), world.laptop)
     assert h["version"] == "version-laptop-v2" and h["title"] == "Texts" and "brief" not in h
     out, _, _ = hook(world, "UserPromptSubmit", extra={"prompt": "go"})
     text = context(out)   # the helper's first step also hears the version itself: the same id in both lines
@@ -200,7 +201,7 @@ def test_the_codex_wake_counts_an_unheard_hand_off_as_a_reason(world, ups, on):
     agent = agent_id(world)
     hand(world)
     conn = lambda s, p: rows(world, s, **p)
-    ids = [h["id"] for h in handoutheard.handouts_to(conn, agent)]
+    ids = [h["id"] for h in handoutheard.handouts_to(conn, agent, world.laptop)]
     assert len(ids) == 1
     c = {"agent": agent, "handouts": ids, "versions": [], "overturns": []}
     assert codexwake.keys_of(c, {"agents": {}}) == [f"handout:{ids[0]}"]
@@ -227,12 +228,44 @@ def test_a_hand_off_that_names_a_helper_is_heard_by_it_even_when_another_helper_
     assert [r["id"] for r in heard_handouts(world)] == [hid]
 
 
+def test_a_listed_helpers_claim_on_the_laptop_holds_back_an_unnamed_hand_off_as_the_team_page_says(world, ups, on):
+    """A helper listed by a person (`docs/listed-helpers.md`) has an id `sessions.laptop_of` cannot read; the hook
+    gives it its listing's laptop as the Team page does, so its claim counts and the hooked helpers hear nothing."""
+    from test_changes import MAYA
+    from test_listed_helpers import listing
+    from gatekeeper.event import LISTED_ID_MARK
+    from gatekeeper.pagedata import PageData
+    up = two_helpers(world, ups)
+    hand(world)
+    listed = f"agent-laptop-{LISTED_ID_MARK}0a1b2c3d"
+    text = listing(agent=listed, work="work-laptop-listed1", title="Texts", part=TEXTS, person=MAYA)
+    answer = up.call({"op": "person_statement", "person": MAYA, "statement": text,
+                      "assertion": world.sign(text), "credential": world.credential()})
+    assert answer["ok"] and answer["outcome"]["outcome"] == "accepted", answer
+    data = PageData(world.laptop)
+    try:
+        page = data.helpers()["helpers"]
+        [mine] = [h for h in page if h["id"] == listed]
+        assert mine["laptop"] == "laptop" and [c["id"] for w in mine["works"] for c in w["choices"]] == [TEXTS]
+        [h] = [h for h in data._read(lambda: data._rows(handout._HANDOUTS))]
+        entry = {h["part"]: {"handout": h["id"], "laptop": h["laptop"], "at": h["at"], "why": h["why"], "by": h["by"]}}
+        assert talkchat.unclaimed_laptops(page, entry, {TEXTS}) == set()   # the Team page's rule: claimed
+        conn = data.conn
+        assert listed in [x["id"] for x in handoutheard._helpers(conn, "laptop", world.laptop)]
+        for session in (SESSION, OTHER):
+            assert handoutheard.handouts_to(conn, agent_id(world, session), world.laptop) == []   # the hook's rule agrees
+    finally:
+        data.close()
+    assert step(world) == "" and step(world, OTHER) == "" and heard_handouts(world) == []
+
+
 def test_an_inner_helper_never_hears_a_hand_off(world, ups, on):
     two_helpers(world, ups)
     hand(world)
     inner = {"agent_id": "inner-1", "agent_type": "Explore", "prompt": "go"}
     out, code, err = hook(world, "UserPromptSubmit", extra=inner)
-    assert code == 0, err and "handed you" not in json.dumps(out)
+    assert code == 0, err
+    assert "handed you" not in json.dumps(out)
     assert rows(world, "MATCH (:Agent {id: $a})-[:HEARD]->(:Heard)-[:OF]->(h:Handout) RETURN h.id AS id",
                 a=hooks.agent_item_id("laptop", SESSION, "inner-1")) == []
     assert "handed you" in step(world)   # the session's own helper still hears it
@@ -309,6 +342,7 @@ def test_with_the_switch_off_the_codex_wake_reads_no_hand_off_and_the_claude_wai
     plan(world, up)
     step(world)
     hook(world, "Stop")
+    assert chook(world, "SessionStart", extra={"source": "startup"})[1] == 0   # an open Codex session on the laptop
     hand(world)
     assert w.wait(world, timeout=1.0) is None   # the Claude Code waiter
     seen = []
@@ -319,7 +353,11 @@ def test_with_the_switch_off_the_codex_wake_reads_no_hand_off_and_the_claude_wai
         waker = codexwake.Waker(world.laptop)
         waker.run(lambda fn: fn(conn, 0), Copy.open(world.laptop).kinds, "laptop")
         assert seen == [False] and waker.handouts is False
-        assert real(conn, "laptop", Copy.open(world.laptop).kinds, handouts=True, copy_dir=world.laptop) == []   # the view reads none either
+        kinds = Copy.open(world.laptop).kinds
+        assert real(conn, "laptop", kinds, handouts=True, copy_dir=world.laptop) == []   # the view reads none either
+        monkeypatch.setenv("RELATE_SWITCHES_ON", "wake,talk")   # with `talk` on the same Codex session is a candidate
+        [c] = real(conn, "laptop", kinds, handouts=True, copy_dir=world.laptop)
+        assert len(c["handouts"]) == 1
     finally:
         conn.close()
 
@@ -359,7 +397,7 @@ def test_a_hand_off_heard_on_one_laptop_is_heard_on_neither_after_a_sync(two_wor
         from gatekeeper.pagedata import ReadOnlyConnection
         conn = ReadOnlyConnection(root / "graph")
         try:
-            return [h["id"] for h in handoutheard.handouts_to(conn, agent)]
+            return [h["id"] for h in handoutheard.handouts_to(conn, agent, root)]
         finally:
             conn.close()
     assert to(world.laptop) == [hid] == to(world.cloud)

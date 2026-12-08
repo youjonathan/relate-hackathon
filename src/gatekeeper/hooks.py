@@ -859,7 +859,7 @@ def view_on(conn, agent_id: str, person_id: str | None, all_versions: bool, with
             view["messages"] = sent
     if handouts and talk_on(copy_dir):  # the hand-offs to the helper's laptop (docs/handout.md, "Hearing a hand-off"); nothing is read with the switch off
         from . import handoutheard
-        handed = handoutheard.handouts_to(conn, agent_id)
+        handed = handoutheard.handouts_to(conn, agent_id, copy_dir)
         if handed:
             view["handouts"] = handed
     return view
