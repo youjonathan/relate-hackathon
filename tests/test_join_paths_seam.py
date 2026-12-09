@@ -17,9 +17,9 @@ from gatekeeper.name import PRODUCT_NAME
 REPO = Path(__file__).resolve().parents[1]
 KINDS = "a" * 64
 INVITE = "0123456789abcdef"
-COPY = "priya-laptop"
-LOGIN = "priya-gh"
-PERSON = "priya"
+COPY = "emma-laptop"
+LOGIN = "emma-gh"
+PERSON = "emma"
 
 
 def pub_b64():
@@ -231,10 +231,10 @@ REFUSED = [
     ("github without person", f"{JOIN} {CODE} --github {LOGIN}"),
     ("person without github", f"{JOIN} {CODE} --person {PERSON}"),
     ("github without person, install line", f"{INSTALL} {CODE} --github {LOGIN}"),
-    ("bad login, leading hyphen", f"{JOIN} {CODE} --github -priya --person {PERSON}"),
+    ("bad login, leading hyphen", f"{JOIN} {CODE} --github -emma --person {PERSON}"),
     ("bad login, double hyphen", f"{JOIN} {CODE} --github pri--ya --person {PERSON}"),
     ("bad login, too long", f"{JOIN} {CODE} --github {'a' * 40} --person {PERSON}"),
-    ("bad person, capital", f"{JOIN} {CODE} --github {LOGIN} --person Priya"),
+    ("bad person, capital", f"{JOIN} {CODE} --github {LOGIN} --person Emma"),
     ("bad person, owner", f"{JOIN} {CODE} --github {LOGIN} --person owner"),
     ("bad person, too long", f"{JOIN} {CODE} --github {LOGIN} --person {'a' * 40}"),
     ("code with a wrong check", f"{JOIN} {CODE[:-1]}{'0' if CODE[-1] != '0' else '1'}"),
@@ -267,15 +267,15 @@ def entry(login=LOGIN, person=PERSON, invite=INVITE, made=None):
 
 def test_invites_dir_and_file_name():
     assert invitecodes.INVITES_DIR == "invites"
-    assert invitecodes.invite_file_name("Priya-GH", INVITE) == f"priya-gh.{INVITE}.json"
+    assert invitecodes.invite_file_name("Emma-GH", INVITE) == f"emma-gh.{INVITE}.json"
 
 
 def test_publish_invite_writes_the_file(tmp_path):
-    e = entry(login="Priya-GH")
+    e = entry(login="Emma-GH")
     path = invitecodes.publish_invite(tmp_path, CODE, e, "jonathan")
-    assert path == tmp_path / "invites" / f"priya-gh.{INVITE}.json"
+    assert path == tmp_path / "invites" / f"emma-gh.{INVITE}.json"
     raw = path.read_bytes()
-    want = {"v": 1, "code": CODE, "github": "Priya-GH", "person": PERSON, "owner": "jonathan", "made_at": e["created_at"]}
+    want = {"v": 1, "code": CODE, "github": "Emma-GH", "person": PERSON, "owner": "jonathan", "made_at": e["created_at"]}
     assert json.loads(raw) == want
     assert raw == (json.dumps(want, sort_keys=True) + "\n").encode("utf-8") or raw.endswith(b"\n")
     assert [p.name for p in (tmp_path / "invites").iterdir()] == [path.name]   # no temporary file left
@@ -363,8 +363,8 @@ def test_find_invites_with_no_folder_or_an_empty_one(tmp_path):
 
 
 def test_find_invites_matches_the_login_in_any_case(tmp_path):
-    plant(tmp_path, github="Priya-GH", name=invitecodes.invite_file_name("Priya-GH", INVITE))
-    for login in ("priya-gh", "PRIYA-GH", "Priya-Gh"):
+    plant(tmp_path, github="Emma-GH", name=invitecodes.invite_file_name("Emma-GH", INVITE))
+    for login in ("emma-gh", "EMMA-GH", "Emma-Gh"):
         assert len(found(tmp_path, login)) == 1
     assert found(tmp_path, "someone-else") == []
 
@@ -442,7 +442,7 @@ BAD_FIELDS = [
     ("github is another login", {"github": "someone-else"}),
     ("github is not a login", {"github": "-bad"}),
     ("github is not text", {"github": 5}),
-    ("person is not a name", {"person": "Priya"}),
+    ("person is not a name", {"person": "Emma"}),
     ("person is owner", {"person": "owner"}),
     ("person missing", {"person": None}),
     ("owner is not a name", {"owner": "Jonathan You"}),
@@ -467,7 +467,7 @@ def test_find_invites_skips_a_bad_field_and_never_raises(tmp_path, label, over):
 
 def test_find_invites_skips_a_file_name_that_does_not_match(tmp_path):
     plant(tmp_path, name=invitecodes.invite_file_name(LOGIN, "fedcba9876543210"))   # another invite's name
-    plant(tmp_path, code=OTHER_CODE, name="priya-gh.json")
+    plant(tmp_path, code=OTHER_CODE, name="emma-gh.json")
     plant(tmp_path, code=code_for(invite="1111111111111111"), name="other-login.1111111111111111.json")
     assert found(tmp_path) == []
 
@@ -488,7 +488,7 @@ def test_person_problem_passes_the_same_person_and_does_nothing_without_one(tmp_
 
 
 @pytest.mark.parametrize("data,got", [({"person": "sam"}, "sam"), ({}, "no person"), ({"person": None}, "no person"),
-                                      ({"person": "Priya"}, "Priya")])
+                                      ({"person": "Emma"}, "Emma")])
 def test_person_problem_refuses_another_person_or_none(tmp_path, data, got):
     home = JoinHome(tmp_path)
     with pytest.raises(JoinError) as e:
