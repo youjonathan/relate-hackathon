@@ -1,11 +1,10 @@
-"""`start --github` and `add-person --github` (docs/start.md, docs/add-person.md): the real scripts under
+"""`start --github` (docs/start.md): the real script under
 a pseudo-terminal, in temporary folders (`tests/test_start.py`'s World), against a stand-in GitHub on
 127.0.0.1 (`RELATE_GITHUB_API`) and a fake `gh` first on the PATH. No test calls GitHub or sees a real
 token; `HOME` is a temporary folder. Every process a test starts is stopped by its process id."""
 
 import contextlib
 import os
-import pty
 import signal
 import subprocess
 
@@ -15,12 +14,9 @@ from gatekeeper import copy as copy_mod, githubkeys, passkeys
 from gatekeeper.copy import Copy
 from test_github_slips import ANN  # noqa: F401  (keeps the helper tests' names in one place)
 from test_githubkeys import StandIn, fake_gh, new_ssh_key
-from test_start import (ENV, PASSPHRASE, PERSON, TEST_FOLDERS, Run, World, first_run, processes_naming, tree)
-
-from test_add_person import ADD, NAME
+from test_start import (PASSPHRASE, PERSON, TEST_FOLDERS, World, first_run, processes_naming, tree)
 
 LOGIN = "maya-gh"
-NOOR_LOGIN = "noor-gh"
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -65,25 +61,6 @@ def add_user(github, login, uid, minutes_ago=1):
     private, text = new_ssh_key()
     github.add_user(login, uid, relate_keys=[(text, minutes_ago)])
     return private, text
-
-
-class AddRun(Run):
-    def __init__(self, argv, cwd, home_dir, env_extra=None):
-        env = {**ENV, "HOME": str(home_dir), **(env_extra or {})}
-        self.pid, self.fd = pty.fork()
-        if self.pid == 0:
-            try:
-                os.chdir(cwd)
-                os.execve(str(ADD), [str(ADD), *argv], env)
-            finally:
-                os._exit(127)
-        self.seen, self.mark, self.eof, self.code = "", 0, False, None
-
-
-def add(world, *extra, env, name=NAME):
-    r = AddRun(["--home", str(world.home), "--no-open", *extra, name], world.project, world.fake_home, env)
-    world.runs.append(r)
-    return r
 
 
 def slip_of(world, name):
@@ -208,19 +185,6 @@ def test_start_github_offers_a_person_with_a_passkey_a_switch_and_keeps_the_key_
     assert "numbered 2 and later" in " ".join(out.split())
     assert after.key == before.key and after.copy == before.copy
     assert world.get("/api/passkey")[1]["state"] == "github"
-
-
-# ---- add-person --github is retired --------------------------------------------------------------------------
-
-def test_add_person_github_refuses_before_anything_is_made_and_says_where_a_github_person_joins(world, github):
-    first_run(world, passkeys.SoftwarePasskey())
-    add_user(github, NOOR_LOGIN, 777)
-    before = tree(world.copy_dir / "slips")
-    code, out = add(world, "--github", NOOR_LOGIN, env=gh_env(world, github)).finish(timeout=60)
-    flat = " ".join(out.split())
-    assert code == 1 and "joins from their own Mac" in flat and "join invite" in flat and "--github LOGIN" in flat
-    assert "Traceback" not in out and slip_of(world, NAME) is None and tree(world.copy_dir / "slips") == before
-    assert not (world.home / "people").exists() and github.requests == []   # no page, and GitHub never read
 
 
 # ---- a stopped admission is carried on; a broken log is one plain line ---------------------------------------

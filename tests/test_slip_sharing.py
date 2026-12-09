@@ -136,7 +136,7 @@ def test_a_slip_put_in_the_copy_folder_while_running_is_noticed(pair):
     state = SlipSharing()
     pair.sync(gk, state)
     assert state.held == 1 and gk._book.current(C) is None
-    pair.install("laptop", C)  # as `slip-install`, `join` or `add-person` do, from outside
+    pair.install("laptop", C)  # as `slip-install` or `join` do, from outside
     assert exchange_slips(gk, pair.shared, state, pair.warn) is True
     assert gk._book.current(C) is not None and has_slip_item(gk, C) and state.held == 2
     assert exchange_slips(gk, pair.shared, state, pair.warn) is False  # nothing new, no reload

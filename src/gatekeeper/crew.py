@@ -458,6 +458,12 @@ def context_text(ctx: dict, pages: dict, tags: bool = False) -> str:
     return "\n".join(lines)
 
 
+# every prompt is sent with each at sign swapped for `＠` (claudecode.fence), so the model is told what the swap means; the
+# sentence itself names the at sign in words, since the swap would change a literal one
+AT_NOTE = ("In this prompt the full-width ＠ stands for the at sign: in any web address you fetch or file path you read, "
+           "write a plain at sign in its place.")
+
+
 def render_prompt(job: str, round_no: int, rounds: int, ctx: dict, pages: dict, checklist: list[dict],
                   done: list[bool], own_titles: list[str]) -> str:
     kind = "review" if job.startswith("review-") else job
@@ -474,7 +480,7 @@ def render_prompt(job: str, round_no: int, rounds: int, ctx: dict, pages: dict, 
     body = (text.replace("{{CONTEXT}}", context_text(ctx, pages, tags=judge)).replace("{{NOTE_USAGE}}", NOTE_USAGE)
             .replace("{{OWN_NOTES}}", mine).replace("{{FINAL_LINE}}", final)
             .replace("{{CHECKLIST}}", "\n".join(f"- [ ] {c['item']}" for c in checklist)))
-    return f"Job: {job}\nRound: {round_no} of {rounds}\n\n{body}"
+    return f"Job: {job}\nRound: {round_no} of {rounds}\n\n{AT_NOTE}\n\n{body}"
 
 
 def editor_reserve(cap_usd: float) -> float:
@@ -512,15 +518,15 @@ def stop_processes(procs, kill_after: float = KILL_AFTER) -> None:
             p.wait(timeout=10)
 
 
-def tools_argv(claude: str, prompt: str, *, model: str, session: str, resume: bool, budget: float | None,
+def tools_argv(claude: str, *, model: str, session: str, resume: bool, budget: float | None,
                add_dir: str | None = None, read_only: bool = False, settings: str | None = None) -> list[str]:
-    """`claude -p` with only the tools a job may use. A tool that is not allowed is refused without a prompt
+    """`claude -p` with only the tools a job may use; the prompt is not in it (`Call` sends it on standard input). A tool that is not allowed is refused without a prompt
     (`--permission-mode dontAsk`, `--permission-prompts none`); the permission checks are never bypassed.
     `--restricted` confines the file tools (Read, Grep, Glob) to the call's working directory and `add_dir`, and makes
     Claude Code ignore the folder's settings files, so a job's hooks come in through `--settings` (`settings`)."""
     allowed = ["Read"] if read_only else ["WebSearch", "WebFetch", "Read", "Grep", "Glob", "Bash(./note *)", "Bash(./note-link *)"]
     tools = "Read" if read_only else "WebSearch,WebFetch,Read,Grep,Glob,Bash"
-    argv = [*shlex.split(claude), "-p", prompt, "--model", model, "--max-turns", str(EDITOR_TURNS if read_only else MAX_TURNS)]
+    argv = [*shlex.split(claude), "-p", "--model", model, "--max-turns", str(EDITOR_TURNS if read_only else MAX_TURNS)]
     if budget is not None:
         argv += ["--max-budget-usd", f"{budget:.2f}"]
     argv += (["--no-session-persistence"] if read_only else (["--resume", session] if resume else ["--session-id", session]))
@@ -537,8 +543,8 @@ def tools_argv(claude: str, prompt: str, *, model: str, session: str, resume: bo
 class Call:
     """One `claude -p` call: its process, its transcript, and what its result line said."""
 
-    def __init__(self, argv: list[str], cwd: Path, transcript: Path, log: Path):
-        self.argv, self.cwd, self.transcript, self.log = argv, cwd, transcript, log
+    def __init__(self, argv: list[str], prompt: str, cwd: Path, transcript: Path, log: Path):
+        self.argv, self.prompt, self.cwd, self.transcript, self.log = argv, prompt, cwd, transcript, log
         self.proc: subprocess.Popen | None = None
         self.result: dict | None = None
         self.last_text = ""
@@ -546,12 +552,22 @@ class Call:
 
     def start(self) -> None:
         self.transcript.parent.mkdir(parents=True, exist_ok=True)
+        from . import claudecode  # not at the top: claudecode imports this module
         with open(self.log, "w", encoding="utf-8") as err:
-            self.proc = subprocess.Popen(self.argv, cwd=self.cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            self.proc = subprocess.Popen(self.argv, cwd=self.cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                          stderr=err, text=True, encoding="utf-8", errors="replace",
                                          env=child_env())
         self.thread = threading.Thread(target=self._read, daemon=True)
         self.thread.start()
+        # the prompt goes on stdin (never the process list), every `@` fenced; a thread, so a full pipe never blocks the runner
+        threading.Thread(target=self._write, args=(claudecode.fence(self.prompt),), daemon=True).start()
+
+    def _write(self, text: str) -> None:
+        try:
+            with self.proc.stdin as stdin:
+                stdin.write(text)
+        except OSError:
+            pass  # BrokenPipeError too: the call ends however the program ends
 
     def _read(self) -> None:
         with open(self.transcript, "a", encoding="utf-8") as out:
@@ -897,10 +913,10 @@ class Runner:
         (self.dir / j.name / "prompts").mkdir(exist_ok=True)
         (self.dir / j.name / "prompts" / f"round-{j.round}.md").write_text(prompt, encoding="utf-8")
         project = self.opts.get("project")
-        argv = tools_argv(self.opts["claude"], prompt, model=self.rules["model"], session=j.session, resume=j.round > 1, budget=budget,
+        argv = tools_argv(self.opts["claude"], model=self.rules["model"], session=j.session, resume=j.round > 1, budget=budget,
                           add_dir=str(project) if j.name == "judge" and project else None,
                           settings=str(self.dir / j.name / hooks.SETTINGS))
-        j.call = Call(argv, self.dir / j.name, self.dir / j.name / "transcripts" / f"round-{j.round}.jsonl",
+        j.call = Call(argv, prompt, self.dir / j.name, self.dir / j.name / "transcripts" / f"round-{j.round}.jsonl",
                       self.dir / j.name / f"round-{j.round}.stderr")
         j.call.start()
         j.status = "running"
@@ -908,7 +924,8 @@ class Runner:
     def end_call(self, j: Job, stopped: bool) -> None:
         call = j.call
         self.count_cost(j, call, stopped)
-        said = final_json(call.text())
+        from . import claudecode  # not at the top: claudecode imports this module
+        said = claudecode.restored(final_json(call.text()))  # `＠` back to `@`, so quotes match the team's words
         if stopped:
             j.status = "stopped"
         elif said is None:
@@ -1082,11 +1099,11 @@ class Runner:
         input_path.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
         prompt = (PROMPTS / "editor.md").read_text(encoding="utf-8").replace("{{STOPPED}}", str(self.reason)).replace(
             "{{INPUT_FILE}}", str(input_path))
-        prompt = f"Job: editor\nRound: 1 of 1\n\n{prompt}"
+        prompt = f"Job: editor\nRound: 1 of 1\n\n{AT_NOTE}\n\n{prompt}"
         left = round(editor_reserve(self.rules["cap_usd"]) + max(self.jobs_cap - self.cost, 0.0), 4)  # the reserve plus what the jobs left
         capped = left < MIN_CALL_USD  # nothing (or under a cent) is left: the runner writes the report itself
-        argv = tools_argv(self.opts["claude"], prompt, model=self.rules["model"], session="", resume=False, budget=left, read_only=True)
-        call = Call(argv, input_path.parent, input_path.parent / "transcript.jsonl", input_path.parent / "stderr")
+        argv = tools_argv(self.opts["claude"], model=self.rules["model"], session="", resume=False, budget=left, read_only=True)
+        call = Call(argv, prompt, input_path.parent, input_path.parent / "transcript.jsonl", input_path.parent / "stderr")
         editor, stops_before = None, self.stops
         limit = time.monotonic() + self.opts.get("editor_seconds", EDITOR_SECONDS)
         try:
@@ -1105,7 +1122,8 @@ class Runner:
             elif call.thread:
                 call.thread.join(timeout=5)
             self.count_cost_only(call, left)
-            editor = object_in(call.text())
+            from . import claudecode  # not at the top: claudecode imports this module
+            editor = claudecode.restored(object_in(call.text()))
         except OSError:
             editor = None
         report = build_report(editor, self.ctx, notes, judge_marks, str(self.reason), judged, capped=capped)

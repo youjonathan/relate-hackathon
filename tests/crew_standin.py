@@ -2,7 +2,7 @@
 """A stand-in for `claude -p` for the research crew's tests: the flags and stream-json shapes of the
 real command, no model, no login, no network, no cost. It is not a test file.
 
-It reads the crew's prompt for its job and round (the prompt's first two lines are `Job: NAME` and
+It reads the crew's prompt (on standard input, as the crew sends it; an argument works too) for its job and round (the prompt's first two lines are `Job: NAME` and
 `Round: N of M`), runs the job folder's installed hooks the way Claude Code does (through
 `tools/real-session/standin_claude.py`'s session), runs the folder's `./note` wrapper for each note the
 script gives that job in that round, and ends with the checklist line and a `result` line carrying
@@ -120,6 +120,8 @@ def main(argv=None) -> int:
     ap.add_argument("--allowedTools", "--allowed-tools", nargs="*")
     args, _ = ap.parse_known_args(argv)
     if args.prompt is None:
+        args.prompt = sys.stdin.read()  # the crew sends the prompt on standard input
+    if not args.prompt:
         print("crew_standin: no prompt", file=sys.stderr)
         return 1
     head = args.prompt.splitlines()[:2]
