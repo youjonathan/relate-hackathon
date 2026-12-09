@@ -55,6 +55,7 @@ store_helper_key(copy, T.L, hk[0])
 LEFT = {"chose": "The calendar link in reminders", "why": "Reminders go out by text only", "over": "Reminders by text and a calendar link"}
 CHOICE = {"chose": "Text message sign-up first", "why": "Volunteers answer texts within minutes", "over": "Email link sign-up"}
 WORDS = "Add the calendar link back"
+HELPER_FOLDER, HELPER_SESSION, HELPER_TASK = "priya-claude", "1", "Text sign-up"   # the helper session as the saved example shows its helpers
 
 
 def say(line):
@@ -232,12 +233,15 @@ def main():
 
                 # ---- 2. the choices, written the way a helper writes them ----
                 say("== 2. a helper session writes two choices with `hooks decide`")
-                folder = tmp / "helper"
+                folder = tmp / HELPER_FOLDER   # the hooks name a session "<folder> <first 8 characters of its id>": "priya-claude 1", like the saved example's helpers
                 folder.mkdir()
-                session = str(uuid.uuid4())
+                session = HELPER_SESSION
                 start_in = {"session_id": session, "cwd": str(folder), "hook_event_name": "SessionStart", "source": "startup"}
                 d = hooks_cmd("run", "--copy", str(laptop), "--mode", "tell", "--person", "maya", cwd=folder, inp=json.dumps(start_in))
                 check(d.returncode == 0, "2: the hooks recorded the helper's session (SessionStart, exit %d) %s" % (d.returncode, d.stderr.strip()[:200]))
+                part = next(it["id"] for it in graph["items"] if it["kind"] == "Choice" and it["name"] == "Sign-up")
+                d = hooks_cmd("claim", "--copy", str(laptop), "--session", session, "--folder", str(folder), "--choice", part, HELPER_TASK, cwd=folder)
+                check(d.returncode == 0 and "Recorded the task" in d.stdout, "2: `hooks claim` takes the task %r under Sign-up %s" % (HELPER_TASK, (d.stdout + d.stderr).strip()[:160]))
                 for spec, extra in ((CHOICE, []), (LEFT, ["--left-out"])):
                     cmd = ["decide", "--copy", str(laptop), "--session", session, "--folder", str(folder), "--chose", spec["chose"], "--why", spec["why"], "--over", spec["over"]] + extra
                     d = hooks_cmd(*cmd, cwd=folder)
