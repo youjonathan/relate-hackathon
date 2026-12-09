@@ -32,3 +32,16 @@ Saved per case in `EVIDENCE_DIR/<case>/`: `result.json` (the answers above), `ti
 ## Cost
 
 No model use. Modal: one container of 2 CPUs and 4 GB for the run (about 12 to 20 minutes for `all`, billed per second) plus the image build; cents.
+
+## What it showed (run of 2026-12-09, Claude Code 2.1.314, stand-in model)
+
+Evidence: `/Users/jonathanyou/Projects/relate-hearing-evidence-2026-12-09/claude-wake/final/out/<case>/` (and `run4/`, the first full `prompt-idle` run).
+
+| case | woke with no keystroke | seconds, accepted signature to the stand-in's request | ending | `Heard` for version 2 | first waiter gone |
+|---|---|---|---|---|---|
+| `prompt-idle` | yes | 5.1 (2.4 in `run4`) | `WAKE_READ` | yes | yes |
+| `start-idle` | yes | 2.4 | `WAKE_READ` | yes | yes |
+| `stop-mode` | yes | 1.5 | `WAKE_QUIET` | yes | yes |
+| `wake-off` | no (waited 45 s) | none | none | not until a keystroke (control: "go on" brought version 2 and `Heard`) | no waiter was ever started |
+
+The woken text reaches the model inside the user message as "Stop hook blocking error from command "Stop": ..." with the version's facts and the ending. The wait is up to the waiter's 5-second look. After the woken turn's `Stop` a new waiter is armed (it finds nothing unheard and stays); no second wake came in the 20 seconds after.
