@@ -23,7 +23,8 @@ FORBIDDEN_PORT = 8770   # Jonathan's own copy runs there: this check never binds
 FIRST_PORT = 8790
 CACHE = os.path.expanduser("~/Library/Caches/ms-playwright")
 SHELL = "chrome-headless-shell-mac-arm64/chrome-headless-shell"
-ENV = dict(os.environ, DO_NOT_TRACK="1", RELATE_NO_BROWSER="1")
+ENV = dict(os.environ, DO_NOT_TRACK="1", RELATE_NO_BROWSER="1",
+           RELATE_ASSISTANT_CLAUDE="/usr/bin/false")   # `./start` passes --claude-code: this stub is "not signed in", never the real claude
 SAY_BACK = ("When the hooks tell you about a signed change, record in one line, with the say-back "
             "command they name, what the change means for your task.")
 DECIDED = ("When you make a choice or leave out part of what was asked, record it in one line, with the "

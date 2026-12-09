@@ -11,7 +11,7 @@ Where a new kind of item plugs in: `ITEM_BUILDERS` lists, in order, the function
 waits at the foot of the chat. Each is called with the `Inputs` and answers an `Item` or None; the first that answers
 wins, so a new kind goes in the list at the place it should come in. `take_item` ("Who takes <part>?") is the first,
 then the queue's own item (`queue_item`); `invite_item` (the key-id check of an invite that has asked, the switch
-`invite`) is the last.
+`invite_talk`) is the last.
 
 A person's own messages never count as unread. Unread is kept per person and conversation in
 `DIR/talk/chat/<person>.json` (`read_state`, `write_state`), beside the talk box's `DIR/talk/next/<person>.json`.
@@ -83,9 +83,9 @@ NEXT = "Next: {subject}"
 NEXT_FREE = " {names} {is_are} still free."
 NEXT_AFTER = " After that, {n} more thing{s} {wait} for the team."
 SEE_LOG = "See the choice log"
-NO_KEY = ("Talk is not connected yet. To connect it, start this page with your own Anthropic key in ANTHROPIC_API_KEY. "
-          "Until then you can read what the team has asked, but you cannot ask.")
-NO_PERSON = "Talk is not connected: this page has no Anthropic key, or no person set."
+NO_KEY = ("Talk is not connected yet. It uses Claude Code on this laptop: open Terminal, run claude once and sign in. "
+          "Until then you can read what the team has asked, but you cannot ask.")  # stand-in words: Jonathan's pick
+NO_PERSON = "Talk is not connected: no person is set for this page."  # stand-in words: Jonathan's pick
 EVERYONE_SEES = "Everyone on the team sees this"   # stand-in, when no person is admitted yet
 ONLY_YOU = "Only you see this"
 
@@ -95,6 +95,12 @@ TAKE_QUESTION = "Who takes {part}?"
 TAKE_BRIEF = "Please build “{part}”. No one is building it yet."   # stand-in for the brief's first words
 TAKE_WHY = "Chosen in Talk: {helper} takes “{part}”"
 TAKE_WHY_RE = re.compile(r"Chosen in Talk: (.+) takes “.*”\Z", re.S)
+# a free helper's room, said on its button while the switch `room` is on (stand-ins)
+ROOM_LEFT = "{left}% left"
+ROOM_HAS = "has room"
+ROOM_NEAR = "near its limit"
+ROOM_UNKNOWN = "room unknown"
+ROOM_TOOLS = {"claude-code": "claude", "codex": "codex"}   # a helper's program to the tool its laptop's reading is for
 TAKE_HANDED = "Handed {part} to {laptop}'s laptop, where {helper} is free."
 
 
@@ -128,7 +134,9 @@ class Inputs:
     decided: dict
     local_replies: list = field(default_factory=list)
     asks: list = field(default_factory=list)   # the AI helpers' questions to the team (`talkrecords.helper_questions`)
-    invites: list = field(default_factory=list)   # `invites.state`, filled only while the switch `invite` is on and this laptop is the owner's
+    invites: list = field(default_factory=list)   # `invites.state`, filled only while the switch `invite_talk` is on and this laptop is the owner's
+    rooms: list | None = None        # `PageData.rooms()`'s rows while the switch `room` is on, else None (the take item is then as it always was)
+    tools: dict = field(default_factory=dict)   # helper id to its program (`claude-code`, `codex`), read with `rooms`
 
 
 # ---- small words ---------------------------------------------------------------------------------
@@ -527,6 +535,31 @@ def free_sentence(free: list) -> str:
     return " ".join(out)
 
 
+def room_of(f: dict, rooms: list, tools: dict) -> dict:
+    """The reading for one free helper: its laptop's newest `Room` for the helper's own tool, as `{"room", "left"}`
+    (`unknown` and no `left` when the laptop has none for that tool or the helper's program has no reading)."""
+    tool = ROOM_TOOLS.get(tools.get(f["id"]))
+    row = next((r for r in rooms if r["copy"] == f["laptop"] and r["tool"] == tool), None)
+    if row is None or row["reading"] not in ("room", "near", "unknown"):
+        return {"room": "unknown", "left": None}
+    return {"room": row["reading"], "left": row["left"] if isinstance(row["left"], int) else None}
+
+
+def room_words(r: dict) -> str:
+    if r["room"] == "near":
+        return ROOM_NEAR
+    if r["room"] == "unknown":
+        return ROOM_UNKNOWN
+    return ROOM_LEFT.format(left=r["left"]) if r["left"] is not None else ROOM_HAS
+
+
+def room_order(free: list, rooms: list, tools: dict) -> list:
+    """The free helpers as `(helper, reading)`, in `handout.assign`'s rank order for a laptop (room first, the larger
+    `left` first, then unknown, then near last); the record's own order breaks a tie. Nobody is left out."""
+    ranked = [(f, room_of(f, rooms, tools)) for f in free]
+    return sorted(ranked, key=lambda x: handout.rank_key(x[1]))
+
+
 def take_item(inp: Inputs) -> Item | None:
     take = inp.take
     if not take or inp.state["held"].get("take:" + take["part"]["id"]) == take["sig"]:
@@ -536,11 +569,19 @@ def take_item(inp: Inputs) -> Item | None:
     if inp.found:
         more = inp.found["more"] + (1 if inp.found["item"] else 0)
     note = MORE_WAIT.format(n=more, s="" if more == 1 else "s", es="s" if more == 1 else "") if more else ""
-    buttons = [button("helper:" + f["id"], f["name"]) for f in take["free"]] + [button("notyet", NOT_YET)]
-    names = [f["name"] for f in take["free"]]
+    free = take["free"]
+    if inp.rooms is None:
+        buttons = [button("helper:" + f["id"], f["name"]) for f in free]
+    else:   # the switch `room`: the ranked order, each helper's reading in the note (a button's label is what is recorded as the person's reply)
+        ranked = room_order(free, inp.rooms, inp.tools)
+        free = [f for f, _ in ranked]
+        buttons = [button("helper:" + f["id"], f["name"]) for f in free]
+        note = " ".join(x for x in (note, "; ".join(f"{f['name']}: {room_words(r)}" for f, r in ranked) + ".") if x)
+    buttons.append(button("notyet", NOT_YET))
+    names = [f["name"] for f in free]
     subject = (f"{title} has no builder, and" + NEXT_FREE.format(names=join_names(names), is_are="is" if len(names) == 1 else "are")).strip()
     # no brief box before the tap: the brief shows once, in the agent's "Handed ..." message
-    return Item(id="take:" + take["part"]["id"], text=free_sentence(take["free"]) + " " + TAKE_QUESTION.format(part=title),
+    return Item(id="take:" + take["part"]["id"], text=free_sentence(free) + " " + TAKE_QUESTION.format(part=title),
                 buttons=buttons, note=note, happened=TAKE_ANSWERS.format(part=title, n=take["n"], m=take["m"], p=take["p"], total=take["total"]),
                 subject=subject, after=more)
 
@@ -572,7 +613,7 @@ def queue_item(inp: Inputs) -> Item | None:
 
 
 def invite_item(inp: Inputs) -> Item | None:
-    """The key-id check of an invite that has asked (the switch `invite`); `invitetalk.py` makes it."""
+    """The key-id check of an invite that has asked (the switch `invite_talk`); `invitetalk.py` makes it."""
     from . import invitetalk   # inside the function: invitetalk reads this module's types
     return invitetalk.item(inp)
 

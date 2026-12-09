@@ -5,11 +5,11 @@ key and never opens the owner key; `invites.py` does the work."""
 from . import invites
 from .appwrites import WriteError
 
-# ---- the words (the owner picks the wording later) ----------------------------------------------------
+# ---- the words ----------------------------------------------------------------------------------------
 
-NOT_OWNER_PAGE = "This laptop is not the owner's, so it cannot invite anyone."   # stand-in
-NAME_FIELD_TEXT = "The {field} must be text."                                       # stand-in
-SEND_AS = "Send the invite as a name and, if there is one, a GitHub login."   # stand-in
+NOT_OWNER_PAGE = "Only the team owner’s laptop can invite people."
+NAME_FIELD_TEXT = "The {field} field must be text."
+SEND_AS = "Send a name, and a GitHub login if they have one."
 
 
 class InviteWrites:

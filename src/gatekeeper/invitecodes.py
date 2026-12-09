@@ -1,6 +1,6 @@
 """The invite pieces the page and the Terminal command share: the invite code, the owner's `join.json`, the check on a
-join request. It is offline and never reaches GitHub code (no `githubkeys`, `githubadmit`, `cli`, `join`, `start`,
-`hooks`), so the always-on gatekeeper's modules can reach it. `join` and `start` import these names back."""
+join request. It is offline and never reaches the GitHub code (`githubkeys`, `githubadmit`) or the Terminal commands
+(`cli`, `join`, `start`), so the always-on gatekeeper's modules can reach it. `join` and `start` import these names back."""
 
 import base64
 import binascii
@@ -9,7 +9,6 @@ import fcntl
 import hashlib
 import json
 import os
-import re
 import secrets
 import shlex
 import stat

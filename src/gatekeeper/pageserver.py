@@ -21,7 +21,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import queuestate, slips
+from . import assistant, claudecode, queuestate, slips
 from . import switches as switch_file
 from .name import DISPLAY_NAME
 from .appwrites import AppWrites, WriteError
@@ -40,7 +40,7 @@ MAX_BODY = 1_000_000  # bytes; the most a write request may carry (a record line
 ADDRESSES = ["/api/copies", "/api/changes", "/api/changes/<id>", "/api/helpers", "/api/graph",
              "/api/assistant", "/api/suggestions", "/api/suggestions/<id>", "/api/passkey", "/api/demo", "/api/event",
              "/api/event/suggest/<id>", "/api/research", "/api/queue", "/api/decided", "/api/switches", "/api/questions", "/api/listings",
-             "/api/talk", "/api/talk/next", "/api/talk/chat", "/api/talk/<id>", "/api/invite"]
+             "/api/talk", "/api/talk/next", "/api/talk/chat", "/api/talk/<id>", "/api/invite", "/api/room"]
 WRITE_ADDRESSES = ["/api/drafts", "/api/drafts/<id>", "/api/drafts/<id>/preview",
                    "/api/drafts/<id>/challenge", "/api/drafts/<id>/sign", "/api/drafts/<id>/drop", "/api/listings/<id>/end", "/api/admission",
                    "/api/suggestions", "/api/demo/drafts", "/api/demo/runs", "/api/event/suggest",
@@ -93,6 +93,12 @@ def carry_on(copy_dir=None) -> bool:
     """Whether a team's answer to an ask is switched on (`carry_over`), read at each request as `talk_on` reads its
     switch: while it is off `/api/asks/drafts` answers exactly as an address the server does not know."""
     return switches(copy_dir).get("carry_over") is True
+
+
+def room_on(copy_dir=None) -> bool:
+    """Whether room readings are switched on (`room`), read at each request as `talk_on` reads its switch: while it is
+    off `/api/room` answers exactly as an address the server does not know."""
+    return switches(copy_dir).get("room") is True
 
 
 def log(text: str) -> None:
@@ -391,6 +397,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._answer(lambda: self.server.talk.get_turn(path[len("/api/talk/"):]))
             elif path == "/api/invite" and invite_on(self.server.data.root):
                 self._answer(self.server.invite.get)
+            elif path == "/api/room" and room_on(self.server.data.root):
+                self._json(200, {"rooms": data.rooms()})
             elif path == "/api/questions":
                 from . import questionstate
                 ideas = parse_qs(url.query).get("idea")
@@ -441,6 +449,7 @@ class PageServer(HTTPServer):
 
 def make_server(copy_dir, port: int = DEFAULT_PORT, person: str | None = None,
                 project: str | None = None) -> HTTPServer:
+    assistant.hold_key()   # whoever makes a server, no child of it inherits the key (twice is harmless)
     if person is not None and not slips.HELPER_NAME.fullmatch(person):
         raise PageDataError(f"{person!r} is not a person's name (a lowercase name like \"maya\")")
     if project is not None and not Path(project).is_dir():
@@ -474,13 +483,23 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--project", metavar="FOLDER",
                         help="the project's main working folder; with it \"Can we demo right now?\" also "
                              "compares recorded files' modification times with the run times")
+    parser.add_argument("--claude-code", action="store_true",
+                        help="let Talk, the Notes assistant and the event suggestion use the Claude Code signed in on "
+                             "this laptop (without it, only ANTHROPIC_API_KEY or the relay can answer)")
     args = parser.parse_args(argv)
+    assistant.hold_key()   # no child of this server inherits the key
+    if args.claude_code:
+        claudecode.enable()
     try:
         server = make_server(args.dir, args.port, args.person, args.project)
     except (PageDataError, OSError) as e:
         print(f"cannot start: {e}", file=sys.stderr)
         return 1
-    signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
+    def on_term(*_):
+        # no stop_all() here: a signal handler runs on the main thread, which may hold claudecode's lock (in `_refresh`), and
+        # `stop_all` takes it, so it would wait on itself; the `finally` below calls it, outside any handler.
+        raise KeyboardInterrupt()
+    signal.signal(signal.SIGTERM, on_term)
     port = server.server_address[1]
     log(f"listening on http://localhost:{port}/ (press Ctrl-C to stop)")
     try:
@@ -488,6 +507,7 @@ def main(argv: list[str] | None = None) -> int:
     except KeyboardInterrupt:
         log("stopped")
     finally:
+        claudecode.stop_all()
         server.server_close()
         server.data.close()
     return 0

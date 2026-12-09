@@ -26,7 +26,8 @@ PASSPHRASE = "pelican walnut 4417 lantern"   # a made-up test passphrase; it mus
 PERSON = "maya"
 CACHE = os.path.expanduser("~/Library/Caches/ms-playwright")
 SHELL = "chrome-headless-shell-mac-arm64/chrome-headless-shell"
-ENV = dict(os.environ, DO_NOT_TRACK="1", RELATE_NO_BROWSER="1")
+ENV = dict(os.environ, DO_NOT_TRACK="1", RELATE_NO_BROWSER="1",
+           RELATE_ASSISTANT_CLAUDE="/usr/bin/false")   # `./start` passes --claude-code: this stub is "not signed in", never the real claude
 SETTINGS = Path(".claude") / "settings.json"   # the shared install writes the committed file at the project top
 started = []   # processes this check itself started: (label, Popen or pid)
 
