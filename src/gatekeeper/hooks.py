@@ -91,6 +91,9 @@ SWITCH_ROOM = "room"  # the switch for room readings, which needs the status lin
 CODEX_APPROVE = ("Codex runs these hooks only after a person approves them: open Codex in this folder, trust "
                  "the folder when asked, then type /hooks and trust each Relate hook. A reinstall that changes "
                  "the mode, copy or person needs approving again.")
+OPENCODE_NOTE = ("OpenCode loads a project's plugins when it starts, with no approval step: a session started in this "
+                 "folder after {plugin} is there hears the team. The plugin reads this clone's kit file at "
+                 "every moment, so a mode change needs no new copy of it.")  # `.format(plugin=OPENCODE_PLUGIN_PATH)`
 SESSION_ENV = "RELATE_HOOKS_SESSION"
 NAME_MAX = 40  # a choice, file or task name shown to a helper is cut here
 SENTENCE_MAX = 1500  # a signed sentence longer than this is cut, and says so
@@ -4536,6 +4539,23 @@ def uninstall_opencode(folder: Path) -> list[str]:
     return out
 
 
+def write_opencode_plugin(folder) -> list[str]:
+    """Only the OpenCode plugin file (a byte copy of `opencode/relate.ts`, when it is not the current copy) and
+    our exclude line in FOLDER, nothing of the shared Claude Code files; what `join` writes where the project
+    has no plugin. A file there that is not ours is refused."""
+    folder = Path(folder)
+    if opencode_plugin_state(folder) == "foreign":
+        raise HooksError(f"{folder / OPENCODE_PLUGIN_PATH} is a file that is not ours; move it away or delete it first")
+    out = []
+    if opencode_plugin_state(folder) != "current":
+        plugin = folder / OPENCODE_PLUGIN_PATH
+        plugin.parent.mkdir(parents=True, exist_ok=True)
+        plugin.write_bytes(OPENCODE_PLUGIN_SOURCE.read_bytes())
+        out.append(f"{folder}: wrote {OPENCODE_PLUGIN_PATH}")
+    add_excludes(folder, OPENCODE_EXCLUDES)
+    return out
+
+
 def install_shared(folder, copy_dir, person: str, mode: str, codex: bool, opencode: bool = False) -> list[str]:
     """`install --shared`: the launcher and the shared settings files in FOLDER (the person commits
     them), this clone's kit file in the git common folder, and our local entries out of every
@@ -4584,12 +4604,7 @@ def install_shared(folder, copy_dir, person: str, mode: str, codex: bool, openco
     os.replace(tmp, kit_file)
     out.append(f"{folder}: {'wrote' if changed else 'kept'} this clone's kit file {kit_file} ({mode} mode)")
     if opencode:
-        plugin = folder / OPENCODE_PLUGIN_PATH
-        if opencode_plugin_state(folder) != "current":
-            plugin.parent.mkdir(parents=True, exist_ok=True)
-            plugin.write_bytes(OPENCODE_PLUGIN_SOURCE.read_bytes())
-            out.append(f"{folder}: wrote {OPENCODE_PLUGIN_PATH}")
-        add_excludes(folder, OPENCODE_EXCLUDES)
+        out += write_opencode_plugin(folder)
     add_excludes(folder, (str(Path("/") / STATE_DIR) + "/",) + ((str(Path("/") / CODEX_STATE_DIR) + "/",) if codex else ()))
     if codex:
         remove_excludes(folder, ("/.codex/hooks.json",))
@@ -4626,9 +4641,7 @@ def install_shared(folder, copy_dir, person: str, mode: str, codex: bool, openco
                    "the folder when asked, then type /hooks and trust each Relate hook. The command line is the "
                    "same in every mode, so a mode change needs no new approval.")
     if opencode:
-        out.append("OpenCode loads a project's plugins when it starts, with no approval step: a session started in this "
-                   f"folder after {OPENCODE_PLUGIN_PATH} is there hears the team. The plugin reads this clone's kit file at "
-                   "every moment, so a mode change needs no new copy of it.")
+        out.append(OPENCODE_NOTE.format(plugin=OPENCODE_PLUGIN_PATH))
     return out
 
 
