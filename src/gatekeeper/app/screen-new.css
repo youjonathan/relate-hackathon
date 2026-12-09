@@ -92,8 +92,13 @@
 /* a line an AI wrote that the person never changed (step 2) */
 .nw-ai{display:inline-block;margin-left:8px;font-size:11px;line-height:16px;color:var(--attn)}
 .nw-aihead{color:var(--attn)}
+/* a label and its line: the label above, small and muted, the line under it */
+.nw-kv{display:flex;flex-direction:column;gap:0;margin-bottom:10px}
+/* the foot bar is solid, like the other panels, so what scrolls behind it never shows through */
+.nw-wrap>.np-f{position:relative;z-index:2;background:var(--panel)}
+.sky-on .nw-wrap>.np-f{background:linear-gradient(rgba(110,135,220,.04),rgba(110,135,220,.04)),rgb(15,22,50);backdrop-filter:blur(4px) saturate(1.2);-webkit-backdrop-filter:blur(4px) saturate(1.2);border-top-color:rgba(190,210,255,.13)}
 /* the chat is docked and open (about 420 px): the right column (passkey, Based on) goes under the change, and "What you gave it" under the suggestion */
 body.td-open .nw-wrap .np:has(>.nw-side),body.td-open .nw-wrap .np:has(>.nw-l){flex-direction:column;overflow-y:auto}
-body.td-open .np>.nw-main,body.td-open .np>.nw-r{flex:none;overflow:visible}
+body.td-open .nw-wrap .np:is(:has(>.nw-side),:has(>.nw-l))>:is(.nw-main,.nw-r){flex:none;overflow:visible}
 body.td-open .nw-side{width:auto;flex:none;border-left:0;border-top:1px solid var(--line);padding:28px 49px 24px;overflow:visible}
 body.td-open .np>.nw-l{order:2;width:auto;flex:none;border-right:0;border-top:1px solid var(--line);padding:0 49px 24px;overflow:visible}

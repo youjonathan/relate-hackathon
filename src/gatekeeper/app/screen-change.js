@@ -9,9 +9,6 @@
   var QUESTIONS_EVERY_MS = 5000;   // GET /api/questions, only while the `questions` switch is on
   var LATE_AFTER_S = 30;      // a helper not heard this many seconds after the signing is late
   var EVERY_MS = 2000;
-  var DOTS = '<circle cx="3.5" cy="7" r=".9" fill="currentColor" stroke="none"/>' +
-    '<circle cx="7" cy="7" r=".9" fill="currentColor" stroke="none"/>' +
-    '<circle cx="10.5" cy="7" r=".9" fill="currentColor" stroke="none"/>';
   var CHEVRON_RIGHT = '<path d="M5.5 4.5L8 7l-2.5 2.5"/>';
   var KIND_OF = { 'stop': ['stop', 'Stopped'], 'warning': ['warned', 'Warned'], 'carry on': ['go', 'Carried on'] };
 
@@ -131,7 +128,7 @@
     return names;
   }
 
-  function summaryHtml(graph, answer, replacing) {
+  function summaryHtml(graph, answer, replacing, canOpen) {
     var parts = graph && graph.parts, ids = parts ? Object.keys(parts) : [];
     if (!ids.length) return '';
     var names = partNames(graph, answer);
@@ -139,13 +136,26 @@
       return ids.filter(function (k) { return parts[k] === kind; }).map(function (k) { return names[k] || k; })
         .sort(natural);
     }
-    var all = '<span class="lnk inert">All ' + ids.length + ' parts</span>';
-    if (!replacing) return '<div class="sum">' + all + '</div>';
+    var all = canOpen ? '<span class="lnk ch-allp" data-ch-tab="parts">All ' + ids.length + ' parts</span>' : '';
+    if (!replacing) return all ? '<div class="sum">' + all + '</div>' : '';
     var dropped = list('dropped'), added = list('new'), kept = list('kept'), bits = [];
     if (dropped.length) bits.push('<span class="k red">Dropped</span>' + esc(dropped.join(', ')));
     if (added.length) bits.push('<span class="k acc">New</span>' + esc(added.join(', ')));
     bits.push('<span class="k">' + kept.length + ' kept</span>');
     return '<div class="sum">' + bits.join('<span class="gap"></span>') + all + '</div>';
+  }
+
+  // The Parts tab: each part of this version, under Dropped, New or Kept (what /api/graph?version= holds in `parts`).
+  var PART_KINDS = [['dropped', 'Dropped'], ['new', 'New'], ['kept', 'Kept']];
+  function partsHtml(graph, answer) {
+    var parts = graph && graph.parts, ids = parts ? Object.keys(parts) : [], names = partNames(graph, answer), out = '';
+    PART_KINDS.forEach(function (k) {
+      var list = ids.filter(function (id) { return parts[id] === k[0]; }).map(function (id) { return names[id] || id; }).sort(natural);
+      if (!list.length) return;
+      out += '<div class="thd">' + k[1] + '<span class="n">' + list.length + '</span></div>';
+      list.forEach(function (n) { out += '<div class="ch-part" title="' + esc(n) + '">' + esc(n) + '</div>'; });
+    });
+    return out;
   }
 
   function becameHtml(ver, before) {
@@ -155,7 +165,7 @@
       '<div class="now"><span>' + esc(ver.product) + '</span></div></div>';
   }
 
-  function openHtml(h, rec) {
+  function openHtml(h, rec, line) {   // line: what the helper hears at its next step (/api/changes/<id> `opening`)
     var owner = rec && U.ownerOf(rec) ? U.personName(U.ownerOf(rec)) : null;
     var seen = rec && rec.last_seen ? U.clockTime(rec.last_seen) : '';
     var who = owner || 'its owner';
@@ -163,9 +173,8 @@
       'It has either stopped or is in the middle of work it started before the change. It will hear at its next ' +
       'step, and anything it builds before then is marked “built before it heard”. Nothing for you to do: if it has ' +
       'stopped, ' + esc(who) + ' starts it again.</span>' +
-      '<div class="acts"><span class="btn sm inert">' + U.ico(U.ICON.copy) + 'Copy a message for ' + esc(who) + '</span>' +
-      '<span class="btn sm ghost" data-go="#/helpers/' + encodeURIComponent(h.id) + '">Open ' + esc(h.name) +
-      '<kbd>↵</kbd></span></div></div>';
+      '<div class="acts">' + (line ? U.copyButtonHtml(line, 'Copy a message for ' + who) : '') +
+      '<span class="btn sm" data-go="#/helpers/' + encodeURIComponent(h.id) + '">Open ' + esc(h.name) + '</span></div></div>';
   }
 
   function rowHtml(ctx, h, at, f, n) {   // f: the page's facts; n: the row's place among the not heard (for its ticking wait)
@@ -177,8 +186,8 @@
     if (!h.heard && U.noHooks(who.tool, who.listed_by)) {   // no hooks: it never hears, so no waiting and no "will hear"
       return '<div class="tr g5 unheard">' + name + taskCell + '<span>' + U.noHooksPill() + '</span>' +
         '<span class="secs"></span><span class="t3">' + U.ico(U.ICON.chevron) + '</span></div>' +
-        '<div class="open"><span>' + esc(U.noHooksLine(who.tool, who.listed_by)) + '</span><div class="acts"><span class="btn sm ghost" data-go="#/helpers/' +
-        encodeURIComponent(h.id) + '">Open ' + esc(h.name) + '<kbd>↵</kbd></span></div></div>';
+        '<div class="open"><span>' + esc(U.noHooksLine(who.tool, who.listed_by)) + '</span><div class="acts"><span class="btn sm" data-go="#/helpers/' +
+        encodeURIComponent(h.id) + '">Open ' + esc(h.name) + '</span></div></div>';
     }
     if (!h.heard) {
       var pill = f.late ? U.pill('attn', 'Not heard yet') :
@@ -187,7 +196,7 @@
       if (f.elapsed != null) f.ticks.push(['ch-wait-' + n, U.dur(f.elapsed)]);
       return '<div class="tr g5 unheard">' + name + taskCell + '<span>' + pill + '</span>' +
         '<span class="secs">' + wait + '</span><span class="t3">' + U.ico(U.ICON.chevron) + '</span></div>' +
-        openHtml(h, rec);
+        openHtml(h, rec, f.opening && typeof f.opening[h.id] === 'string' ? f.opening[h.id] : '');
     }
     var k = KIND_OF[h.answer], heardAt = ms(h.heard_at);
     // the helper's own line for this version, an untrusted text: only through esc
@@ -296,13 +305,13 @@
     var rid = (ver.replaces || [])[0], before = rid ? byId(ctx.versions, rid) : null;
     var signer = ver.signer ? U.personName(ver.signer) : '';
     // what changes every second is in its own small element (an id), filled in place after the page is set
-    var f = { late: late, elapsed: elapsed, ticks: [] };
+    var f = { late: late, elapsed: elapsed, ticks: [], opening: a.opening };
     if (elapsed != null) f.ticks.push(['ch-ago', U.dur(elapsed)]);
 
     var h = '<section class="detail one ch-detail"><div class="onec">';
     h += '<div class="d-head">' + (n == null ? '' : tag(n)) +
       (late ? '<span class="pill attn"><span class="dot hollow attn"></span><span>' + waiting.length + ' not heard for <span class="ch-tick" id="ch-late"></span></span></span>' : '') +
-      '<span class="grow"></span><span class="ib inert">' + U.ico(DOTS) + '</span></div>';
+      '<span class="grow"></span></div>';
     h += '<h1 class="d-title">' + esc(ver.sentence) + '</h1>';
     h += questionLines(ver.id);
     h += '<div class="d-meta">' + (signer ? U.avatar(U.first(signer)) : '') + '<span>' +
@@ -311,14 +320,16 @@
       (before && linkTag(ctx, before.id) ? ', replacing' : '') + '</span>' + (before ? linkTag(ctx, before.id) : '') + '</div>';
     if (ver.reason) h += '<div class="ch-said">' + (signer ? esc(signer) + ': ' : '') + '“' + esc(ver.reason) + '”</div>';
     h += App.talkRecord ? App.talkRecord(ver.id) : '';   // "From Talk": the turn whose words led to this change (talk-record.js, switch talk)
-    h += summaryHtml(st.graph, a, !!before);
+    var nParts = st.graph && st.graph.parts ? Object.keys(st.graph.parts).length : 0;
+    if (st.tab === 'parts' && (replaced || !nParts)) st.tab = null;
+    h += summaryHtml(st.graph, a, !!before, !replaced);
     h += becameHtml(ver, before);
     h += basedOnHtml(a.based_on);
     if (!replaced) {
-      var parts = st.graph && st.graph.parts ? Object.keys(st.graph.parts).length : null;
-      h += '<div class="tabs"><span class="tab act">AI helpers<span class="n">' + helpers.length + '</span></span>' +
-        '<span class="tab inert">Parts' + (parts ? '<span class="n">' + parts + '</span>' : '') + '</span></div>';
-      h += tableHtml(ctx, helpers, at, f);
+      var onParts = st.tab === 'parts';
+      h += '<div class="tabs" id="ch-tabs"><span class="tab' + (onParts ? '' : ' act') + '" data-ch-tab="helpers">AI helpers<span class="n">' + helpers.length + '</span></span>' +
+        (nParts ? '<span class="tab' + (onParts ? ' act' : '') + '" data-ch-tab="parts">Parts<span class="n">' + nParts + '</span></span>' : '') + '</div>';
+      h += onParts ? partsHtml(st.graph, a) : tableHtml(ctx, helpers, at, f);
     }
     if (App.switchOn('research')) h += linkedHtml(a.linked_by_helpers);   // a helper's claim, not a signed fact: shown with the research switch on
     h += '</div></section>' + sideHtml(ctx, ver, a, at, waiting);
@@ -326,6 +337,14 @@
     return { html: '<div class="split">' + h + '</div>', ticks: f.ticks };
   }
 
+  function onTabClick(e) {   // the AI helpers / Parts tabs, and "All N parts" (which opens Parts and brings the tabs into view)
+    var t = e.target && e.target.closest ? e.target.closest('[data-ch-tab]') : null;
+    if (!t || !st) return;
+    st.tab = t.getAttribute('data-ch-tab') === 'parts' ? 'parts' : null;
+    App.redraw();
+    var bar = document.getElementById('ch-tabs');
+    if (bar && t.classList && t.classList.contains('ch-allp') && bar.scrollIntoView) bar.scrollIntoView({ block: 'start' });
+  }
   function onOvClick(e) { if (ov) ov.click(e); }
   function onOvInput(e) { if (ov) ov.input(e); }
 
@@ -340,6 +359,7 @@
         App.get('/api/changes/' + encodeURIComponent(s.id)).then(function (json) { if (st === s) { s.answer = json; App.redraw(); } }, function () {});
       } });
       document.addEventListener('click', onOvClick);
+      document.addEventListener('click', onTabClick);
       document.addEventListener('input', onOvInput);
     },
     draw: function (el, ctx) {
@@ -357,6 +377,7 @@
     },
     unmount: function () {
       document.removeEventListener('click', onOvClick);
+      document.removeEventListener('click', onTabClick);
       document.removeEventListener('input', onOvInput);
       ov = null; st = null;
     }
