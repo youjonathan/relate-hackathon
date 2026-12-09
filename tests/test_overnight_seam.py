@@ -17,6 +17,8 @@ from gatekeeper.overnight import layout, procs, prompt
 
 ROOT = Path(__file__).resolve().parents[1]
 ENV = {**os.environ, "PYTHONPATH": str(ROOT / "src"), "DO_NOT_TRACK": "1"}
+# The programs a test runs turn the `overnight` switch on, as conftest does for the test process itself.
+ENV["RELATE_SWITCHES_ON"] = ",".join(n for n in [ENV.get("RELATE_SWITCHES_ON", ""), "overnight"] if n)
 COMMIT = ("-c", "user.name=t", "-c", "user.email=t@example.com")
 
 

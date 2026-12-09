@@ -150,14 +150,14 @@ def test_a_plan_with_two_current_versions_says_so_names_both_and_shows_no_start_
     t = text(out["screen"])
     assert "This plan has two current versions: a person must pick one before agents can start." in t
     assert "Volunteers sign up by text" in t and "maya" in t and "Volunteers sign up on a web page" in t and "dev" in t
-    assert "No plan is signed yet" not in t
+    assert "No plan is confirmed yet" not in t
     assert "Start Claude Code" not in t and "Start Codex" not in t and 'data-ag="start"' not in out["screen"]
 
 
 def test_plan_error_shows_as_one_quiet_line_above_the_parts():
     plan = {"version": None, "fork": False, "parts": [], "not_live": []}
     t = text(run(answer(plan=plan, plan_error="The plan file could not be read."))["screen"])
-    assert "The plan file could not be read." in t and "No plan is signed yet" not in t
+    assert "The plan file could not be read." in t and "No plan is confirmed yet" not in t
     html = run(answer(plan_error="The plan file could not be read."))["screen"]
     assert html.index("The plan file could not be read.") < html.index("Calendar view")
 
@@ -173,7 +173,7 @@ def test_a_part_that_needs_other_parts_says_so_quietly():
 def test_no_signed_plan_says_so():
     plan = {"version": None, "fork": False, "parts": [], "not_live": []}
     t = text(run(answer(plan=plan))["screen"])
-    assert "No plan is signed yet." in t and "Start Claude Code" not in t
+    assert "No plan is confirmed yet." in t and "Start Claude Code" not in t
 
 
 # ---- the run strip ----
