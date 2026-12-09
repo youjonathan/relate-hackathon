@@ -920,8 +920,8 @@
     var h = '<div class="nw-wrap"><div class="np"><div class="np-r nw-r nw-main"><div class="np-h hd">You are about to confirm</div>';
     if (nAi) h += '<div class="note nw-bnote nw-aihead">' + nAi + (nAi === 1 ? ' line was' : ' lines were') + ' written by the AI and not changed: read ' + (nAi === 1 ? 'it' : 'them') + ' before you confirm.</div>';
     h += '<div class="field" style="padding-top:0;padding-bottom:6px">' + esc(st.sentence) + mk('sentence') + '</div>';
-    if (st.idea_title) h += '<div class="s12 t2" style="margin-bottom:6px"><span class="t3">Name</span> ' + esc(st.idea_title) + '</div>';
-    if (nonEmpty(st.reason)) h += '<div class="s12 t2" style="margin-bottom:10px"><span class="t3">Why</span> ' + esc(st.reason) + mk('reason') + '</div>';
+    if (st.idea_title) h += '<div class="s12 t2 nw-kv"><span class="t3">Name</span><span>' + esc(st.idea_title) + '</span></div>';
+    if (nonEmpty(st.reason)) h += '<div class="s12 t2 nw-kv"><span class="t3">Why</span><span>' + esc(st.reason) + mk('reason') + '</span></div>';
     var sum = [];
     if (dropNames.length) sum.push('<span class="k red">Dropped</span>' + names(dropNames));
     if (newNames.length) sum.push('<span class="k acc">New</span>' + names(newNames));
@@ -957,7 +957,6 @@
     if (rows) h += '<div class="gapv"></div><div class="nw-notes">' + rows + '</div>';
     h += basedReview(st, ai);
     h += cutCards(st);
-    h += '<div style="margin-top:16px"><span class="btn sm ghost">' + U.ico(U.ICON.graph) + 'See what it reaches</span></div>';
     if (S.pk && S.pk.open) h += passkeyPanel();
     h += '</div></div>';
     var name = U.personName(ctx.person || st.person);
