@@ -297,6 +297,9 @@ def test_review_shows_the_exact_statement_and_signing_goes_through_sign_draft(st
     assert "You are about to confirm" in review and "Your passkey will confirm exactly this text:" in review
     assert re.search(r'<div class="ev-code">(.*?)</div>', review, re.S).group(1).replace("&quot;", '"').replace("&#39;", "'").replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">") == text_
     assert "which is Dec 12, 2026 @ 2:00am UTC in your time zone" in text(review) and "Confirm as Maya" in text(review)
+    src_line = re.search(r'<div class="ev-src">.*?</span></div>', review, re.S).group(0)   # the page's line (the signed text below keeps the raw date and fingerprint)
+    assert "read 3 Dec." in text(src_line) and "sha256" not in text(src_line) and "2026-12-03" not in text(src_line)
+    assert re.search(r'<span class="ev-lt" title="sha256 [0-9a-f]{64}">', src_line)   # the fingerprint is the hover text
     assert out["values"][-2] == [["event-laptop-1", text_]]
     assert out["values"][-1] == "read"   # signed: back to the read view
 

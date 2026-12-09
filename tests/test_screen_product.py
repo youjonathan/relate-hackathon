@@ -542,3 +542,17 @@ def test_handed_to_comes_from_the_field_of_talks_message_even_when_the_sentence_
     now = rows_of(out["steps"][1]["screen"], "In it now")
     texts_row = [r for r in now if 'class="nm">Texts<' in r][0]
     assert "Handed to priya-claude" in texts_row and "No one is building" not in texts_row
+
+
+def test_the_descriptions_refit_when_the_column_changes_width_and_the_fallback_is_an_ellipsis():
+    css = (ROOT / "src" / "gatekeeper" / "app" / "screen-product.css").read_text()
+    assert ".pr-lists .o1>.ds{grid-column:4;width:auto;color:var(--text3);text-overflow:ellipsis}" in css
+    watch = ("window.clearTimeout = window.clearTimeout || function () {}; window.__ro = []; window.ResizeObserver = function (cb) { this.cb = cb; this.seen = []; this.gone = false;"
+             " window.__ro.push(this); }; window.ResizeObserver.prototype.observe = function (n) { this.seen.push(n); };"
+             " window.ResizeObserver.prototype.disconnect = function () { this.gone = true; }; 1")
+    out = run(answers_after(), steps=[{"eval": watch}, {"hash": "#/graph"}, {"hash": "#/product"},
+                                      {"eval": "window.__ro.filter(function (r) { return !r.gone; }).length"},
+                                      {"eval": "window.__ro.filter(function (r) { return !r.gone; })[0].seen.length"},
+                                      {"eval": "window.__ro.filter(function (r) { return !r.gone; })[0].cb(); 'refit'"}])
+    assert out["values"][-3:] == [1, 1, "refit"]   # one observer on the screen's column, and its callback runs the refit without error
+    assert not out["errors"]

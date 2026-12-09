@@ -78,7 +78,7 @@ def test_the_feed_for_the_example_has_the_item_in_team_and_the_news_in_you(fullp
     assert [(b["id"], b["label"], b["kind"]) for b in q["buttons"]] == [
         ("helper:agent-priya-claude1", "priya-claude", "reply"), ("helper:agent-theo-codex1", "theo-codex-1", "reply"),
         ("notyet", "Not yet", "reply")]
-    assert q["edit"] is None and q["note"] == "5 more things wait."   # no brief box before the tap
+    assert q["edit"] is None and q["note"] == "6 more things wait."   # no brief box before the tap
     assert all(m["from"] == "agent" and m["to"] == "" for m in f["team"]["messages"])
     assert "would pick" not in json.dumps(f) and "pick" not in q["text"].lower()   # the agent names no pick
     news = f["you"]["messages"]
@@ -288,6 +288,15 @@ LINES = {"l1": (30, ["a"]), "l2": (25, ["b", "c"]), "l3": (20, ["b"])}
 
 def take(helpers, ev=None, held=None, versions=("v2",)):
     return talkchat.take_part(helpers, ev or event(["a", "b", "c"], LINES), held or {}, list(versions))
+
+
+def test_it_counts_the_other_unbuilt_parts_a_free_helper_will_be_asked_about():
+    two = [helper("h1"), helper("h2")]
+    got = take(two)
+    assert got["part"]["id"] == "b" and got["others"] == 1          # parts a and c are unbuilt too, but only one more helper is left
+    assert take([helper("h1")])["others"] == 0                       # the one helper takes this part: no other take is asked
+    assert take(two, event(["a", "b", "c"], {"l1": (30, ["a"]), "l2": (25, ["b"])}))["others"] == 1
+    assert take(two, event(["a", "b", "c"], {"l2": (25, ["b"])}))["others"] == 0
 
 
 def test_it_appears_only_with_an_unbuilt_part_and_a_free_helper():
@@ -594,6 +603,8 @@ def test_a_pick_then_go_on_keeps_the_next_turn_and_the_new_question_comes_last(f
                             ("agent", "Groundwork a", False), ("agent", "theo-codex-1", True)]
     msgs = body["team"]["messages"]
     assert msgs[4]["text"].endswith("After that, 5 more things wait for the team.")
+    # the count steps down with each handled item: 6 wait behind the Texts card, 5 behind the Groundwork step and its card
+    assert msgs[-1]["note"] == "5 more things wait."
     assert [b["label"] for b in msgs[-1]["buttons"]] == ["theo-codex-1", "Not yet"] and msgs[-1]["id"].endswith(":q")
     # asking again changes nothing: the same order, the same live buttons
     assert _shape(feed(fullpage)) == _shape(body)
@@ -650,8 +661,19 @@ def test_decided_block_link_is_empty_or_the_product_route():
 
 def test_a_news_line_no_demo_step_shows_offers_no_open_the_demo_button():
     from gatekeeper import talknext
-    lines = [{"id": "a", "line": "Texts was added.", "at": "2026-11-28T11:00:00Z", "check": talknext.CHECK_NONE},
-             {"id": "b", "line": "Reminders was changed.", "at": "2026-11-28T11:01:00Z", "check": "All worked."},
+    lines = [{"id": "a", "line": "Texts was added.", "at": "2026-11-28T11:00:00Z", "check": talknext.CHECK_NONE, "shown": False},
+             {"id": "b", "line": "Reminders was changed.", "at": "2026-11-28T11:01:00Z", "check": "All worked.", "shown": True},
              {"id": "c", "line": "Groundwork was kept.", "at": "2026-11-28T11:02:00Z"}]
     out = {m["id"]: [b["label"] for b in m["buttons"]] for m in talkchat._live_news({"lines": lines}, [])}
     assert out == {"news:a": [], "news:b": ["Open the demo", "Later"], "news:c": []}
+
+
+def test_a_line_about_two_parts_neither_shown_offers_no_open_the_demo_button():
+    from gatekeeper import talknext
+    parts = [("t", "Texts"), ("d", "Dashboard")]
+    check = talknext.check_text(parts, {})
+    assert check != talknext.CHECK_NONE and "No demo step shows it yet" in check   # the words alone cannot tell
+    assert talknext.check_shown(parts, {}) is False and talknext.check_shown(parts, {"d": [{"state": "worked", "at": "t1"}]}) is True
+    assert talknext.check_shown(parts, None) is False and talknext.check_shown([], {}) is False
+    line = {"id": "a", "line": "Texts and Dashboard changed.", "at": "2026-11-28T11:00:00Z", "check": check, "shown": talknext.check_shown(parts, {})}
+    assert [m["buttons"] for m in talkchat._live_news({"lines": [line]}, [])] == [[]]
