@@ -35,6 +35,7 @@ MAX_HOURS = 24
 STOP_WAIT = 60          # seconds `stop` waits for the runner to finish
 LIVE_EVERY = 60         # seconds between checks that a running helper's part is still in the plan
 DEFAULT_TICK = 5.0
+MAX_TEST_TIMEOUT_MIN = 60  # the longest a merge's test command may be given: it runs while no helper is added
 HEARTBEAT_EVERY = 30.0
 FORK_LINE = "the idea has two current versions: a person must pick a version first"
 SCRIPT = layout.SCRIPT
@@ -287,8 +288,10 @@ def cmd_start(args) -> int:
     until = parse_until(args.until)
     cap = usage.parse_cap(args.cap)
     timeout_min = getattr(args, "test_timeout", 20)
-    if not isinstance(timeout_min, int) or timeout_min < 1:
+    if not isinstance(timeout_min, int) or isinstance(timeout_min, bool) or timeout_min < 1:
         raise OvernightError("the test time limit must be at least 1 minute")
+    if timeout_min > MAX_TEST_TIMEOUT_MIN:
+        raise OvernightError(f"the test time limit is at most {MAX_TEST_TIMEOUT_MIN} minutes")
 
     # the helpers' programs
     claude_cmd = getattr(args, "claude", None) or "claude"
@@ -314,8 +317,13 @@ def cmd_start(args) -> int:
     if not use_claude and cap["kind"] == "percent":
         raise OvernightError("a percent cap reads the week of the Claude subscription, and no Claude helper runs "
                              "under a stored token tonight; give helper-hours such as 6")
-    if cap["kind"] == "percent" and claude.weekly_reading(claude_cmd, dict(os.environ)) is None:
-        raise OvernightError(f"{claude.NO_WEEK}; give an hours cap such as --cap 6")
+    if cap["kind"] == "percent":
+        week = claude.weekly_reading(claude_cmd, dict(os.environ))
+        if week is None:
+            raise OvernightError(f"{claude.NO_WEEK}; give an hours cap such as --cap 6")
+        if week >= cap["value"]:
+            raise OvernightError(f"Claude's week is already at {usage._shown(round(week))}%, at or past the cap of "
+                                 f"{usage._shown(cap['value'])}%, so no run starts")
 
     # notes for the summary
     if not hooks.decide_allowed(kit.copy):
