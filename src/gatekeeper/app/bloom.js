@@ -28,6 +28,7 @@
   var WORK_LIMIT = 150000;
   var LINES_ON = true;   // whether lines count against labels in the search (see solve)
   var OWN_MARK = 16, LINE_STEP = 3;   // a line is not counted against its own mark's label within 16 px of the mark; sample spacing
+  var MIN_SIZE = { w: 700, h: 840 }, STEP = 40;   // the smallest size the layout is made for; below it the screen scales the drawing down
   var SAFE = { x: 6, top: 52, bottom: 56 };   // the frame's tools sit above and below the area
 
   function px(font) { var m = /(\d+(?:\.\d+)?)px/.exec(font); return m ? parseFloat(m[1]) : 13; }
@@ -1171,10 +1172,10 @@
   }
 
   // the drawing's elements are gone from the area (something emptied it): forget them, so the next render draws everything again
-  function forget(wrap) {
+  function forget(wrap, keepLayouts) {
     var old = wrap.querySelectorAll ? wrap.querySelectorAll('[data-bloom]') : [];
     for (var i = 0; i < old.length; i++) if (old[i].parentNode) old[i].parentNode.removeChild(old[i]);
-    states.delete(wrap); cache.delete(wrap);
+    states.delete(wrap); if (!keepLayouts) cache.delete(wrap);
     clearQuestions(wrap);
   }
   function intact(wrap, st) {
@@ -1190,20 +1191,42 @@
     return s;
   }
 
+  // The area's size as the screen measured it (data.size {w, h}); without it, or with nonsense, the design's 912 x 840.
+  // The drawing is laid out at the area's size rounded down to a multiple of STEP (so a window being dragged lays out only now and
+  // then), but never below MIN_SIZE, where the labels still fit; in a smaller area the screen shrinks the whole drawing to fit
+  // (`render` returns `size`, the size it was laid out at, and `scale`, at most 1).
+  function sizeOf(sz) {
+    var w = sz && +sz.w, h = sz && +sz.h;
+    if (!(w > 0) || !(h > 0)) return { w: 912, h: 840, scale: 1 };
+    var lw = Math.max(MIN_SIZE.w, Math.floor(w / STEP) * STEP), lh = Math.max(MIN_SIZE.h, Math.floor(h / STEP) * STEP);
+    return { w: lw, h: lh, scale: Math.min(1, w / lw, h / lh) };
+  }
+
   function render(wrap, data) {
     if (!data || !data.graph) {   // nothing to draw: clear the area and forget what was drawn
       forget(wrap);
       return { overlaps: 0, lit: 0, dark: 0, late: 0, labels: 0 };
     }
     var graph = data.graph, view = data.view || {}, reduced = !!data.reducedMotion;
-    var size = { w: 912, h: 840 };
-    if (states.has(wrap) && !intact(wrap, states.get(wrap))) forget(wrap);
+    var size = sizeOf(data.size);
+    var had = states.get(wrap);
+    if (had && !intact(wrap, had)) { forget(wrap); had = null; }
+    else if (had && (had.w !== size.w || had.h !== size.h)) {   // the area changed size: laid out and drawn again, the opening light kept as done
+      var done = had.introDone;
+      forget(wrap, true);
+      stateOf(wrap).introDone = done;
+    }
     var st = stateOf(wrap);
+    st.w = size.w; st.h = size.h;
     // the layout depends on what is drawn, not on what each helper has heard, so it is kept between polls
-    var sig = layoutKey(graph, data.version) + '#' + fontEpoch;   // a face that loads late measures the labels again
-    var cached = cache.get(wrap), lay;
-    if (cached && cached.sig === sig) lay = cached.lay;
-    else { lay = layout(graph, data.version, browserMeasure, size); cache.set(wrap, { sig: sig, lay: lay }); }
+    var sig = layoutKey(graph, data.version) + '#' + fontEpoch + '#' + size.w + 'x' + size.h;   // a face that loads late measures the labels again
+    var cached = cache.get(wrap) || { sigs: [], lays: {} }, lay = cached.lays[sig];   // the last few sizes are kept, so the dock shown and hidden again lays out only once each
+    if (!lay) {
+      lay = layout(graph, data.version, browserMeasure, size);
+      cached.lays[sig] = lay; cached.sigs.push(sig);
+      while (cached.sigs.length > 4) delete cached.lays[cached.sigs.shift()];
+      cache.set(wrap, cached);
+    }
     var m = lay.model, D = m.D;
     var specs = lines(m, view);
     var focus = view.focus || null;
@@ -1354,14 +1377,14 @@
     });
     // z-order: the card, marks and labels stay above the lines (they are appended after the layers)
     st.kinds = kinds;
-    var result = { overlaps: m.overlaps, lit: litN, dark: darkN, late: lateN, labels: labels };
+    var result = { size: { w: size.w, h: size.h }, scale: size.scale, overlaps: m.overlaps, lit: litN, dark: darkN, late: lateN, labels: labels };
     if (data.questions != null || qstates.has(wrap)) result.questions = renderQuestions(wrap, lay, data.questions, size);
     return result;
   }
 
   var Bloom = {
     render: render, layout: layout, questionsLayout: questionsLayout, lines: function (lay, view) { return lines(lay.model, view); },
-    versionNumber: versionNumber, layoutKey: layoutKey,
+    versionNumber: versionNumber, layoutKey: layoutKey, areaSize: sizeOf,
     colours: COL,
     fonts: { get name() { return fontName(); }, get small() { return fontSmall(); } },
     // the page calls this when the text face has loaded (or --font-text changed): labels are measured again

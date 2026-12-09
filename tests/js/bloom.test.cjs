@@ -352,3 +352,29 @@ test('render: with a helper that has not heard in focus, the lines to helpers th
     for (const c of lines(wrap2, 'core')) if (c.attrs['data-helper'] !== ids[1]) assert.equal(String(c.attrs['stroke-opacity']), '0.5');
   } finally { delete global.document; }
 });
+
+// the drawing is laid out for the room it is given: a size handed in, rounded down to 40, never below 700 x 840; in a smaller room the screen shrinks it
+test('areaSize: the design size with none given, the room rounded down to 40, the smallest layout size, and the scale that fits', () => {
+  assert.deepEqual(Bloom.areaSize(null), { w: 912, h: 840, scale: 1 });
+  assert.deepEqual(Bloom.areaSize({ w: 0, h: 500 }), { w: 912, h: 840, scale: 1 });
+  assert.deepEqual(Bloom.areaSize({ w: 1100, h: 850 }), { w: 1080, h: 840, scale: 1 });
+  const narrow = Bloom.areaSize({ w: 490, h: 840 });
+  assert.equal(narrow.w, 700); assert.equal(narrow.h, 840);
+  assert.ok(Math.abs(narrow.scale - 0.7) < 1e-9);
+  const short = Bloom.areaSize({ w: 1000, h: 500 });
+  assert.equal(short.h, 840); assert.ok(Math.abs(short.scale - 500 / 840) < 1e-9);
+});
+
+test('the example lays out clear and inside the area at the smallest size and at a wide one', () => {
+  for (const size of [{ w: 700, h: 840 }, { w: 1400, h: 840 }]) {
+    const g = fixture('graph-example.json');
+    const L = Bloom.layout(g, { id: g.version, sentence: SENTENCE }, measure, size);
+    assert.equal(L.overlaps, 0, `${size.w}x${size.h}`);
+    for (const m of L.marks) {
+      for (const b of [markBox(m), m.label].filter(Boolean)) {
+        assert.ok(b.x >= 0 && b.y >= 0 && b.x + b.w <= size.w && b.y + b.h <= size.h, `${m.name} inside ${size.w}x${size.h}`);
+      }
+    }
+    assert.ok(L.card.x >= 0 && L.card.x + L.card.w <= size.w && L.card.y >= 0 && L.card.y + L.card.h <= size.h, 'the card inside');
+  }
+});
