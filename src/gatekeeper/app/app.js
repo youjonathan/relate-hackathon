@@ -762,6 +762,7 @@
       h += '<div class="lap"><span class="dot"></span>' + esc(l.name) +
         (l.here ? '<span class="st">this laptop</span>' : '') + '</div>';
     });
+    if (switchOn('invite') && window.Invite) h += Invite.sidebar(state);
     h += '<span class="grow"></span>';
     if (ctx.person) {
       h += '<div class="me">' + avatar(first(personName(ctx.person))) + esc(personName(ctx.person)) +

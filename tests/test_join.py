@@ -793,3 +793,28 @@ def test_join_says_the_same_line_when_the_committed_files_have_more_moments_than
     assert "The files depend on the switches the person who ran `start` had on" in (REPO / "docs" / "hooks.md").read_text()
     assert "so two people who run `start` with different switches each find the committed files not current and each rewrite them" in (REPO / "docs" / "hooks.md").read_text()
     assert "fewer moments than this laptop's switches want, or more" in (REPO / "docs" / "join.md").read_text()
+
+
+def test_an_invite_made_in_the_app_without_a_login_is_finished_with_join_invite_name_when_the_request_is_already_there(world):
+    from gatekeeper import invites
+    world.make_owner()
+    made = invites.make(world.oh.root, NEW_COPY)
+    assert made["line"] == f"{join.script_line()} {made['code']}" and "--github" not in made["line"]
+    jn = world.join(made["code"])
+    jn.expect("Waiting for the owner to admit")
+    request = json.loads(world.request_path(world.jh).read_text())
+    world.carry()
+    assert [(d["name"], d["status"], d["key_id"]) for d in invites.state(world.oh.root)] == [(NEW_COPY, "asked", request["key_id"])]
+    inv = world.invite()   # the request is there: it is read, not waited for
+    answer_question(inv, request["key_id"])
+    inv.send("yes")
+    inv.expect("Owner key passphrase")
+    inv.send(PASSPHRASE)
+    code_, out = inv.finish()
+    assert code_ == 0 and PASSPHRASE not in out, out
+    book, errors = copy_mod.load_slipbook(Copy.open(world.oh.copy))
+    assert errors == [] and book.current(NEW_COPY + "-helper") is not None
+    assert [d["status"] for d in invites.state(world.oh.root)] == ["admitted"]
+    world.carry()
+    jn.expect("Ready.")
+    assert jn.finish()[0] == 0

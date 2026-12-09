@@ -80,6 +80,7 @@ const LABELS = {
   demo: 'Demo', deadline: 'Deadline', steps: 'Steps', run: 'Run', step: 'Step', result: 'Result',
   event: 'Event', name: 'Name', deadline_words: 'The page’s words for the deadline', sources: 'Pages it was read from',
   lines: 'Scoring lines', items: 'Required items', answers: 'Answers', marks: 'Marks',
+  ask: 'Ask answered', answer: 'Answer', askanswer: 'Answer’s id', words: 'Their words',
 };
 // The most important fields first, in this order; any other field follows in the statement's own order.
 const FIRST = {
@@ -88,9 +89,10 @@ const FIRST = {
   'demo run': ['what', 'person', 'step', 'result'],
   event: ['what', 'person', 'name', 'deadline', 'lines', 'items'],
   answers: ['what', 'person', 'marks'],
+  'ask answer': ['what', 'person', 'answer', 'ask', 'words'],
 };
 const FALLBACK_FIRST = ['what', 'person'];
-const ID_KEYS = new Set(['version', 'idea', 'replaces', 'demo', 'run', 'step', 'event', 'answers']);
+const ID_KEYS = new Set(['version', 'idea', 'replaces', 'demo', 'run', 'step', 'event', 'answers', 'ask']);
 const ID_LISTS = new Set(['stays', 'goes']);
 
 // An id shown as an id; when the page server's read routes give the id a title, the (shortened) title follows,

@@ -15,13 +15,15 @@ import threading
 import time
 from datetime import datetime, timezone
 
-from . import assistant, client, decided, handout, questiondraft, talknext, talkchat, talkrecords
+from . import assistant, client, decided, handout, invites, invitetalk, questiondraft, queuestate, switches, talknext, talkchat, talkrecords
 from .appwrites import WriteError
 from .pagedata import PageDataError
 
 OFF = "the talk box is switched off on this laptop: switches.json"
 NO_PERSON = "this page server was started without --person, so it replies for nobody"
 GONE = "that question is not waiting any more"
+ASK_DRAFTED = {"once": "Allow once for “{what}”", "always": "Always for this team: every {action} action caught by the pattern “{match}”",
+               "no": "No to “{what}”"}   # stand-in
 NO_LAPTOP = "{name}'s laptop is not known, so the part cannot be handed to it"
 PENDING_FOR = 20.0       # seconds a hand-off just made is held here while the reader has not shown it yet
 FIT = 60                 # the longest part title kept in a handout's reason
@@ -123,10 +125,17 @@ class TalkChatWrites:
             event = None
         versions = [c["id"] for c in changes if c.get("current")]
         titles = {p["id"]: p["title"] or p["id"] for p in (event or {}).get("parts") or []}
+        listed = []
+        if switches.is_on("invite", self.root):
+            try:
+                home = invites.owner_home(self.root)
+                listed = invites.state(home) if home is not None else []
+            except invites.InviteError:   # a join.json that cannot be read lists no invites; the page's own screen says why
+                listed = []
         return talkchat.Inputs(
             person=self.person, turns=turns, state=cstate, found=found, news=news,
             take=talkchat.take_part(helpers, event, held, versions), handed=talkchat.handed_of(held, titles),
-            people=self._team_people(), decided=self._decided(data), asks=asks), helpers, held, nstate
+            people=self._team_people(), decided=self._decided(data), asks=asks, invites=listed), helpers, held, nstate
 
     def _feed(self):
         inp, helpers, held, nstate = self._inputs()
@@ -247,7 +256,7 @@ class TalkChatWrites:
             return None
         if mid.endswith(":ask") and bid == "ask":
             return self._ask_team(mid[:-len(":ask")], inp, state)
-        if mid.endswith(":step") and mid.startswith(("take:", "next:")):
+        if mid.endswith(":step") and mid.startswith(("take:", "next:", "invite:")):
             return self._step(mid[:-len(":step")], bid, inp, held, nstate, state)
         if mid.startswith("take:") and mid.endswith(":q"):
             return self._take(mid[5:-2], bid, edited, inp, held, state)
@@ -255,6 +264,8 @@ class TalkChatWrites:
             return self._update_brief(mid[len("handed:"):], edited, inp, state)
         if mid.startswith("next:") and mid.endswith(":q"):
             return self._next(mid[5:-2], bid, nstate)
+        if mid.startswith("invite:"):
+            return invitetalk.reply(self, mid, bid, text, state)
         if mid.startswith("news:") and bid == "later":
             state["later"] = [*state["later"], mid[5:]][-talkchat.LOCAL_KEPT:]
             return None
@@ -270,6 +281,8 @@ class TalkChatWrites:
             raise WriteError(404, "that message has no such button")
         if item_id.startswith("take:"):
             return self._take(item_id[5:], "notyet", None, inp, held, state)
+        if item_id.startswith("invite:"):
+            return invitetalk.reply(self, item_id + ":q", "notyet", None, state)
         return self._next(item_id[5:], "notyet", nstate)
 
     def _step_to_next(self, mid, bid, state):
@@ -361,7 +374,9 @@ class TalkChatWrites:
         if item is None or item["key"] != key:
             raise WriteError(409, GONE)
         said = None
-        if bid.startswith("opt:"):
+        if item["kind"] == "ask" and bid.startswith("opt:"):
+            said = self._ask_answered(item, bid[4:])
+        elif bid.startswith("opt:"):
             q = found["question"]
             o = next((o for o in (q or {}).get("options") or [] if o["id"] == bid[4:]), None)
             if o is None:
@@ -382,6 +397,15 @@ class TalkChatWrites:
         except OSError as e:
             raise WriteError(500, f"the answer could not be kept ({e.strerror or e})") from None
         return said
+
+    def _ask_answered(self, item: dict, answer: str) -> dict:
+        """A tap on a waiting ask's "Allow once", "Always for this team" or "No": the person's `ask answer` draft
+        (`AppWrites.make_ask_draft`), left for them to confirm."""
+        label = dict(queuestate.ASK_BUTTONS).get(answer)
+        if label is None:
+            raise WriteError(409, GONE)
+        made = self.writes.make_ask_draft({"ask": item["id"].removeprefix("ask:"), "answer": answer})[1]
+        return self._drafted(made["id"], ASK_DRAFTED[answer].format(**item["ask"]))
 
     @staticmethod
     def _drafted(draft_id: str, what: str) -> dict:

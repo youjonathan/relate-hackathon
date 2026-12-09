@@ -94,7 +94,7 @@
     var news = newsHtml(a.news);
     if (!a.item && !news) return '';
     var h = '<div class="tn">' + news;
-    if (!a.item) return h + '</div>';
+    if (!a.item || a.item.kind === 'ask') return news ? h + '</div>' : '';   // an ask is answered by the chat's own buttons, not here
     var it = a.item, q = it.question || null;
     if (a.happened) h += '<div class="tn-said t2">' + esc(clock(a.happened)) + '</div>';
     h += '<div class="tn-call">The team’s call: ' + esc(q ? q.title : it.title) + '</div>';

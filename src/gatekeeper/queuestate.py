@@ -29,7 +29,7 @@ ASKED_MAX = 2000          # the most item ids kept as asked
 MARK_MOMENTS = ("event", "report")   # moments that open once for each new event or report
 LIST_MOMENTS = ("cut", "writeup")    # moments that open once for each draft or each event
 SEEN_KEYS = {"seen", "dismiss", "opened", "moment", "key"}
-HELPER_WAITING = False    # the asks of a later brief set this per item; no ask exists today
+HELPER_WAITING = False    # a later brief may set this for more kinds; an `ask` item always sets it
 
 WHY_JUDGMENT = "Taste: whether it is {name} is the team's call"
 WHY_MIXED = "Judgment: the AI listed the facts; whether it is {name} is the team's call"
@@ -42,6 +42,18 @@ NAME_MAX = 40             # characters of a library's or file's name in a card's
 SIDE_NAMES = 2            # the most names shown for one side of a "same thing" card
 WHY_LOCAL = "It names people: shared only if you say so"
 WHY_QUESTION = "Which option the team takes is the team’s call"
+TITLE_ASK = "{who} wants to {phrase} ({action}, pattern “{match}”): {what}"   # stand-in
+WHY_ASK = ("A helper is waiting for this. Kind of action: {action}. Pattern: {match}. “Always for this team” covers every "
+           "{action} action caught by that pattern, not only this command.")   # stand-in
+ASK_BUTTONS = (("once", "Allow once"), ("always", "Always for this team"), ("no", "No"))   # the rights doc's words
+WAITING_ASKS = ("MATCH (k:Ask) WHERE NOT EXISTS { MATCH (:AskAnswer)-[:ANSWERS]->(k) } "
+                "OPTIONAL MATCH (a:Agent)-[:ASKED]->(k) "
+                "RETURN k.id AS id, k.action AS action, k.match AS match, k.what AS what, k.at AS at, "
+                "a.id AS agent, a.name AS agent_name ORDER BY id")
+# the current answers (every one nothing replaces), with the Ask each answers; the newest per Ask is kept and only an `always` covers: an Ask a later one covers (same class and pattern) is not waiting,
+# because its helper's next try passes on that answer (unless a line resting on it was overturned: `hooks.CARRY_TURNED`)
+COVERING_ANSWERS = ("MATCH (x:AskAnswer)-[:ANSWERS]->(k:Ask) WHERE NOT EXISTS { MATCH (:AskAnswer)-[:SUPERSEDES]->(x) } "
+                    "RETURN k.id AS ask, x.id AS id, x.answer AS answer, x.at AS at, k.action AS action, k.match AS match")
 
 
 def _now() -> str:
@@ -109,9 +121,9 @@ def write_state(root, person: str, state: dict) -> None:
         raise
 
 
-def _item(id_, kind, title, why, at, opens, parts=()) -> dict:
+def _item(id_, kind, title, why, at, opens, parts=(), waiting=HELPER_WAITING) -> dict:
     return {"id": id_, "kind": kind, "title": title, "why": why, "at": at, "opens": opens,
-            "parts": sorted(set(parts)), "helper_waiting": HELPER_WAITING}
+            "parts": sorted(set(parts)), "helper_waiting": waiting}
 
 
 def _judgment_items(research: dict) -> list[dict]:
@@ -237,6 +249,56 @@ def _raised_items(questions: dict | None, copy_dir) -> list[dict]:
     return out
 
 
+def waiting_asks(data) -> list[dict]:
+    """The Asks no person has answered yet (`rights.md`, "The ask flow"), only with the `carry_over` switch on and
+    for a copy whose kinds have `Ask` and `AskAnswer`; `[]` otherwise. A used `once` is answered, and the hook's
+    next ask for the same command is a new Ask, so it shows as a new item. An Ask a later team `always` for the same
+    class and pattern covers (its helper's next try passes) is left out, unless a line resting on that answer was overturned."""
+    from . import sorting, switches
+    if not switches.on("carry_over", data.root) or not {"Ask", "AskAnswer"} <= set(data.kinds.fields):
+        return []
+
+    def read():
+        waiting = sorting.run(data.conn, WAITING_ASKS)
+        if not waiting:
+            return []
+        answers = sorting.run(data.conn, COVERING_ANSWERS)
+        try:
+            turned = sorting.run(data.conn, hooks.CARRY_TURNED) if answers else []
+        except Exception:
+            turned = []  # a copy whose kinds have no Overturn has no overturned line
+        return waiting, answers, turned
+    found = data._read(read)
+    if not found:
+        return []
+    waiting, answers, turned = found
+    newest: dict = {}  # only the newest answer to each Ask counts, as `rights.answers_for` has it (by time, then id)
+    for x in answers:
+        if x["ask"] not in newest or (x["at"] or "", x["id"]) > (newest[x["ask"]]["at"] or "", newest[x["ask"]]["id"]):
+            newest[x["ask"]] = x
+    answers = [x for x in newest.values() if x["answer"] == "always"]
+
+    def covers(k, x):
+        if x["ask"] == k["id"] or (x["action"], x["match"]) != (k["action"], k["match"]) or (x["at"] or "") < (k["at"] or ""):
+            return False
+        return not any(str(r["id"])[-16:] == hooks.sha16(r["agent"], r["type"], r["chose"], x["id"], r["over"] or "") for r in turned)
+    return [k for k in waiting if not any(covers(k, x) for x in answers)]
+
+
+def _ask_items(asks) -> list[dict]:
+    """One item for each waiting Ask, with the class and the pattern said plainly (they are what "Always for this
+    team" covers) and the command. Its id is `ask:<the Ask's id>`."""
+    out = []
+    for k in asks or []:
+        action, match = str(k.get("action") or ""), str(k.get("match") or "")
+        title = TITLE_ASK.format(who=_name(k.get("agent_name")) or "A helper", phrase=hooks.ACTION_PHRASE.get(action, action),
+                                 action=action, match=match, what=" ".join(str(k.get("what") or "").split()))
+        what = " ".join(str(k.get("what") or "").split())
+        out.append({**_item(f"ask:{k['id']}", "ask", title, WHY_ASK.format(action=action, match=match), k.get("at") or "",
+                            "#/talk", waiting=True), "ask": {"action": action, "match": match, "what": what}})
+    return out
+
+
 def _name(text) -> str:
     """A name a helper wrote, on one line without control characters, cut to NAME_MAX characters."""
     one = " ".join(re.sub(r"[\x00-\x1f\x7f-\x9f]+", " ", str(text or "")).split())
@@ -282,13 +344,14 @@ def _same_thing_items(entries) -> list[dict]:
 
 
 def build(research: dict, answers_of, state: dict, person: str | None = None, *, questions: dict | None = None,
-          same_kind=None, copy_dir=None) -> dict:
+          same_kind=None, copy_dir=None, asks=None) -> dict:
     """`GET /api/queue`: see docs/page-data.md. `research` is `PageData.research`'s answer, `answers_of` the event
     screen's answer for an idea (or None), `state` the person's kept answers (`read_state`), `questions` the answer of
     `questionstate.read` (None with the `questions` switch off), `same_kind` the pairs `builtstate.same_kind` reads
-    (none unless the `built` switch is on), `copy_dir` the copy whose switches apply."""
+    (none unless the `built` switch is on), `copy_dir` the copy whose switches apply, `asks` the rows of
+    `waiting_asks` (none unless the `carry_over` switch is on)."""
     every = [*_judgment_items(research), *_suggestion_items(research), *_mark_items(research, answers_of), *_local_items(research),
-             *_question_items(questions, copy_dir), *_raised_items(questions, copy_dir), *_same_thing_items(same_kind)]
+             *_question_items(questions, copy_dir), *_raised_items(questions, copy_dir), *_same_thing_items(same_kind), *_ask_items(asks)]
     items = sorted((i for i in every if i["id"] not in state["settled"]), key=lambda i: (i["at"] or "", i["id"]))
     current = {i["id"] for i in items}
     # new since the last look: made after it, or (a "same thing" card) never asked of this person before

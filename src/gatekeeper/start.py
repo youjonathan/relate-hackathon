@@ -34,6 +34,7 @@ from .cli import (CliError, _ask_passphrase, _make_owner_key,
                   _new_passphrase, default_key_path, new_key_example)
 from .copy import Copy, CopyError
 from .gatekeeper import GatekeeperError
+from .invitecodes import COPY_SUFFIX, HELPER_SUFFIX, PERSON_MAX, Home, StartError, check_person, read_json  # noqa: F401
 from .name import PRODUCT_NAME
 from .schema import COPY_NAME_MAX
 
@@ -44,9 +45,6 @@ FIRST_PORT = 8770
 LAST_PORT = 8870
 DEFAULT_MODE = "tell"
 WAIT_PASSKEY_SECONDS = 20 * 60  # how long a run waits for the person to make their passkey
-COPY_SUFFIX = "-laptop"
-HELPER_SUFFIX = "-helper"
-PERSON_MAX = COPY_NAME_MAX - len(COPY_SUFFIX)  # so that "<person>-laptop" is a copy name
 PASSPHRASE_TRIES = 3
 HELPER_COMMANDS = ("claude", "codex", "opencode", "cursor-agent", "aider", "gemini")  # what the helper check calls an AI coding helper
 SHELL_MARKER = "/.claude/shell-snapshots/"   # a shell Claude Code starts carries this in its command line
@@ -55,10 +53,6 @@ HELPER_PATH_END = re.compile(r"/(?:" + "|".join(map(re.escape, HELPER_COMMANDS))
 PARENT_LEVELS = 4   # how many parents up the helper check looks
 HELPER_COMMAND_SHOWN = 80   # how much of a helper's command the check prints
 ADMISSION_FILE = re.compile(r"\A(?P<name>.+)-(?P<fingerprint>[0-9a-f]{16})\.json\Z")
-
-
-class StartError(Exception):
-    """A plain reason the command cannot go on; printed as one line, exit 1."""
 
 
 def say(text: str = "") -> None:
@@ -83,29 +77,6 @@ def default_home(project: Path) -> Path:
     label = re.sub(r"[^A-Za-z0-9._-]", "-", project.name) or "project"
     digest = hashlib.sha256(str(project).encode("utf-8")).hexdigest()[:8]
     return Path.home() / ".local" / "share" / PRODUCT_NAME / f"{label}-{digest}"
-
-
-class Home:
-    def __init__(self, root: Path):
-        self.root = root
-
-    copy = property(lambda s: s.root / "copy")
-    shared = property(lambda s: s.root / "shared")
-    logs = property(lambda s: s.root / "logs")
-    state = property(lambda s: s.root / "start.json")
-    page = property(lambda s: s.root / "pageserver.json")
-
-
-def read_json(path: Path) -> dict | None:
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        return None
-    except (OSError, ValueError):
-        raise StartError(f"{path} cannot be read; it should be a small JSON file this command wrote") from None
-    if not isinstance(data, dict):
-        raise StartError(f"{path} cannot be read; it should be a small JSON file this command wrote")
-    return data
 
 
 def write_json(path: Path, data: dict) -> None:
@@ -238,15 +209,6 @@ def ask(prompt: str) -> str:
 
 
 # ---- the checks that come before anything is made -------------------------------------------
-
-def check_person(name: str) -> str:
-    if (not isinstance(name, str) or not slips.HELPER_NAME.fullmatch(name) or name == slips.OWNER
-            or len(name) > PERSON_MAX):
-        raise StartError(f"{name!r} is not a name this can use: lowercase letters, digits and hyphens, "
-                         f"starting with a letter, at most {PERSON_MAX} characters, and not \"{slips.OWNER}\" "
-                         "(for example maya)")
-    return name
-
 
 def check_owner_key(key_path: Path, person: str | None = None) -> bool:
     """True when the key is there and encrypted (to use); False when there is none (to make).
