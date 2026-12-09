@@ -15,7 +15,8 @@ AUTO=--auto
 for kv in "$@"; do export "$kv"; done
 [ -n "${NO_AUTO:-}" ] && AUTO=""
 PORT=${STANDIN_PORT:-19001}
-V2=; case "$(opencode --version 2>/dev/null)" in 2.*|v2.*|opencode\ v2.*) V2=1;; esac   # OpenCode V2 (@opencode/cli): own server flags
+LL=DEBUG; V2=; case "$(opencode --version 2>/dev/null)" in 2.*|v2.*|opencode\ v2.*) V2=1;; esac   # OpenCode V2 (@opencode/cli): own server flags
+[ -n "$V2" ] && LL=debug   # 1.x wants DEBUG, 2.x debug
 python3 /work/check/standin_chat.py $PORT $OUT/requests $SCEN > $OUT/standin.out 2>&1 &
 SP=$!
 trap 'kill $SP 2>/dev/null' EXIT
@@ -51,7 +52,7 @@ if [ -n "${SERVE:-}" ] && [ -n "$V2" ]; then   # V2: the background service stay
   sleep ${SERVE_WAIT:-4}   # the session sits idle here, the server still up
   opencode service stop >> $OUT/exit.txt 2>&1
 elif [ -n "${SERVE:-}" ]; then   # a server that stays up, a client attached to it: the idle session can be woken
-  opencode serve --port 4097 --print-logs --log-level debug > $OUT/serve.log 2>&1 &
+  opencode serve --port 4097 --print-logs --log-level $LL > $OUT/serve.log 2>&1 &
   SRV=$!
   trap 'kill $SP $SRV 2>/dev/null' EXIT
   for i in $(seq 1 40); do curl -s --max-time 20 -o /dev/null http://127.0.0.1:4097/session && break; sleep 1; done
@@ -70,7 +71,7 @@ elif [ -n "${SERVE:-}" ]; then   # a server that stays up, a client attached to 
   kill $SRV 2>/dev/null; wait $SRV 2>/dev/null
 else
   SA=; [ -n "$V2" ] && SA=--standalone   # V2 `run` otherwise talks to the background service, which stays up after the run
-  timeout ${RUN_TIMEOUT:-420} opencode run $SA --format json --print-logs --log-level debug $AUTO -m standin/standin "$PROMPT" > $OUT/run.jsonl 2> $OUT/run.stderr < /dev/null
+  timeout ${RUN_TIMEOUT:-420} opencode run $SA --format json --print-logs --log-level $LL $AUTO -m standin/standin "$PROMPT" > $OUT/run.jsonl 2> $OUT/run.stderr < /dev/null
   echo "opencode exit $?" > $OUT/exit.txt
 fi
 (cd $PROJ && git status --short > $OUT/project-status.txt; find . -path ./.git -prune -o -type f -print | grep -v node_modules > $OUT/project-files.txt)

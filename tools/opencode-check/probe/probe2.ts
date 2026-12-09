@@ -6,6 +6,7 @@
 //   PROBE_PROMPT_MODE=text   the prompt hook appends PROBE_CONTEXT to prompt.text (default); `synthetic` calls session.synthetic instead
 //   PROBE_RESULT=text        execute.after adds text to the tool's result (PROBE_RESULT_FIELD=output (default) or content: a text part added to the content list)
 //   PROBE_IDLE_PROMPT=text   the experimental.idle hook sends that text with session.prompt (once)
+//   PROBE_IDLE_DELAY=ms      the idle hook waits that long before sending (what a hook program's run costs)
 //   PROBE_SHELL_ENV=1        shell.hook("create.before") sets RELATE_HOOKS_SESSION in env (only when it can be told which session)
 import { appendFileSync } from "node:fs"
 import { execSync } from "node:child_process"
@@ -41,6 +42,7 @@ export default {
       log("session.idle-hook", e)
       if (process.env.PROBE_IDLE_PROMPT && !idleSent) {
         idleSent = true
+        if (process.env.PROBE_IDLE_DELAY) await new Promise((r) => setTimeout(r, Number(process.env.PROBE_IDLE_DELAY)))
         try { log("idle-prompt-result", await ctx.session.prompt({ sessionID: e.sessionID, text: process.env.PROBE_IDLE_PROMPT })) } catch (x) { log("idle-prompt-error", String(x)) }
       }
     }))
