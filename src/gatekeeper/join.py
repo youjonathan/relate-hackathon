@@ -20,6 +20,7 @@ import argparse
 import base64
 import binascii
 import contextlib
+import fcntl
 import hashlib
 import json
 import os
@@ -38,42 +39,23 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from . import copy as copy_mod, githubadmit, githubkeys, hooks, keys, slips, start, sync
 from .cli import CliError, _ask_passphrase
 from .copy import COPY_NAME, Copy, CopyError
+from .invitecodes import (CODE_PREFIX, GITHUB_FIELDS, HELPER_SUFFIX, JOIN_SCRIPT, NAME_MAX, SMALL,  # noqa: F401
+                          JoinError, JoinHome, _checksum, check_name, github_problem, helper_slip_in,
+                          invite_line, login_problem, make_code, names_in_use, now_utc, public_from_b64,
+                          read_owner_state, read_small, request_id, request_problem, save_entry, script_line,
+                          slip_names_in, group4)
 from .start import StartError, ask, need_terminal, read_json, say, write_json
 
 REPO = start.REPO
 TEAM_KINDS = start.TEAM_KINDS
-JOIN_SCRIPT = REPO / "join"
-CODE_PREFIX = "rj1"            # "rj" and the format version
-NAME_MAX = 23                  # a copy name here: "<name>-helper" is then a name `gatekeeper.session` can play back
-HELPER_SUFFIX = start.HELPER_SUFFIX
 WAIT_SECONDS = 20 * 60         # how long either command waits for the other machine (--wait-seconds)
 POLL = 0.5
-GITHUB_FIELDS = ("person", "person_key", "github")   # the part of a request that asks for a GitHub person
-SMALL = 1 << 16                # the most bytes read of a request or a slip from the shared folder
 PASSPHRASE_TRIES = start.PASSPHRASE_TRIES
 PERSON_OF_COPY = re.compile(r"\A(?P<person>.+)-m[0-9]+\Z")
 HEX16, HEX64 = re.compile(r"\A[0-9a-f]{16}\Z"), re.compile(r"\A[0-9a-f]{64}\Z")
 
 
-class JoinError(StartError):
-    """A plain reason the command cannot go on; printed as one line, exit 1."""
-
-
-class JoinHome(start.Home):
-    join = property(lambda s: s.root / "join.json")
-    requests = property(lambda s: s.shared / "joins")
-    slips = property(lambda s: s.shared / "slips")
-
-
 # ---- small helpers ------------------------------------------------------------------------------
-
-def group4(key_id: str) -> str:
-    return " ".join(key_id[i:i + 4] for i in range(0, len(key_id), 4))
-
-
-def now_utc() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-
 
 def atomic_write(path: Path, data: bytes) -> None:
     """Write by a temporary file in the same folder and `os.replace`, so a reader never sees half a file."""
@@ -88,82 +70,7 @@ def atomic_write(path: Path, data: bytes) -> None:
         raise
 
 
-def read_small(path: Path) -> bytes | None:
-    """The bytes of a small regular file from the shared folder; None when it is not there. A named pipe
-    cannot hang this (opened without blocking, type checked on the open file); a folder, a device or a
-    file over 64 KB is a JoinError."""
-    try:
-        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
-    except FileNotFoundError:
-        return None
-    except OSError as e:
-        raise JoinError(f"{path} cannot be read ({e.strerror})") from None
-    with os.fdopen(fd, "rb") as f:
-        if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
-            raise JoinError(f"{path} is not a regular file")
-        data = f.read(SMALL + 1)
-    if len(data) > SMALL:
-        raise JoinError(f"{path} is longer than {SMALL} bytes")
-    return data
-
-
-def public_from_b64(text) -> Ed25519PublicKey:
-    """A public key from the base64 of its raw 32 bytes (the spelling `keys.public_key_b64` writes)."""
-    try:
-        raw = base64.b64decode(text, validate=True)
-        key = Ed25519PublicKey.from_public_bytes(raw)
-    except (binascii.Error, ValueError, TypeError):
-        raise JoinError("the key is not a public key (the base64 of 32 bytes)") from None
-    if keys.public_key_b64(key) != text:
-        raise JoinError("the key is not spelled the one way a public key is written")
-    return key
-
-
-def request_id(helper_b64: str, github: dict | None) -> str:
-    """The id the joining machine reads out and the owner is asked about. Without `--github` it is the helper
-    key's id, as ever. For a GitHub request it covers the helper key, the person, her carrier key and her
-    login together (16 hex characters of the SHA-256 of their canonical join), so a request whose person key
-    was swapped shows another id."""
-    if github is None:
-        return keys.key_id(public_from_b64(helper_b64))
-    body = "\n".join(["relate-join-request-v1", helper_b64, *(github[f] for f in GITHUB_FIELDS)])
-    return hashlib.sha256(body.encode("utf-8")).hexdigest()[:16]
-
-
-def check_name(name) -> str:
-    if not isinstance(name, str) or not COPY_NAME.fullmatch(name) or len(name) > NAME_MAX:
-        raise JoinError(f"{name!r} is not a name this can use for the new copy: lowercase letters, digits and "
-                        f"hyphens, starting with a letter, at most {NAME_MAX} characters (longer names cannot "
-                        "be played back by gatekeeper.session). Nothing was made")
-    return name
-
-
 # ---- the code ---------------------------------------------------------------------------------------
-
-def _checksum(body: str) -> str:
-    return hashlib.sha256(body.encode("ascii")).hexdigest()[:4]
-
-
-def script_line(home: Path | None = None) -> str:
-    """The `join` script as the line for the other machine shows it: `~/Relate/join` when the repo is under
-    the owner's home (the path is the owner's, so a teammate's own folder is what they type instead), else
-    the full path."""
-    home = Path.home() if home is None else home
-    try:
-        rel = JOIN_SCRIPT.relative_to(home)
-    except ValueError:
-        return shlex.quote(str(JOIN_SCRIPT))
-    return "~/" + shlex.quote(str(rel)) if str(rel) != "." else shlex.quote(str(JOIN_SCRIPT))
-
-
-def make_code(owner_public: Ed25519PublicKey, kinds_sha256: str, copy_name: str, invite: str) -> str:
-    """`rj1.<owner public key, base64url>.<sha256 of kinds.toml>.<new copy name>.<invite id>.<check>`:
-    plain text, nothing secret. The last four characters catch a mistyped or cut code."""
-    raw = keys._raw(owner_public)
-    key = base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
-    body = ".".join([CODE_PREFIX, key, kinds_sha256, copy_name, invite])
-    return f"{body}.{_checksum(body)}"
-
 
 def parse_code(text: str) -> dict:
     parts = (text or "").strip().split(".")
@@ -209,24 +116,6 @@ def exchange(copy: Copy, shared: Path, state: sync.SlipSharing) -> None:
     sync.exchange_slips(_CopyOnly(copy), shared, state, warn=say)
 
 
-def slip_names_in(*folders: Path) -> set[str]:
-    """Every copy name and helper name that the slips in `folders` mention (unreadable ones are skipped)."""
-    names = set()
-    for folder in folders:
-        for p in folder.glob("*.toml") if folder.is_dir() else ():
-            try:
-                data = read_small(p)
-                data = tomllib.loads(data.decode("utf-8")) if data is not None else {}
-            except (JoinError, UnicodeDecodeError, tomllib.TOMLDecodeError):
-                continue
-            for field in ("copy", "helper"):
-                if isinstance(data.get(field), str):
-                    names.add(data[field])
-                    if field == "helper" and data[field].endswith(HELPER_SUFFIX):
-                        names.add(data[field][:-len(HELPER_SUFFIX)])
-    return names
-
-
 # ---- the owner's side: `join invite` ---------------------------------------------------------------------
 
 def owner_home(args) -> tuple[JoinHome, dict, Path]:
@@ -241,30 +130,6 @@ def owner_home(args) -> tuple[JoinHome, dict, Path]:
         raise JoinError(f"this project's kit uses the owner key at {saved['key']}, not {key_path}; "
                         "nothing was changed")
     return home, saved, key_path
-
-
-def read_owner_state(home: JoinHome) -> dict:
-    data = read_json(home.join)
-    if data is None:
-        return {"version": 1, "role": "owner", "invites": {}}
-    if data.get("role") != "owner" or not isinstance(data.get("invites"), dict):
-        raise JoinError(f"{home.join} is not an owner's invite file; nothing was changed")
-    return data
-
-
-def names_in_use(home: JoinHome, copy: Copy, state: dict) -> set[str]:
-    """Names the new copy cannot have: the owner machine's copy, every copy that has a record file, a join
-    request or a slip in the shared folder, any slip in the copy, and every invite already made."""
-    used = {copy.name, *state["invites"]}
-    for pattern, folder in (("*.jsonl", home.shared), ("*.json", home.requests)):
-        for p in folder.glob(pattern) if folder.is_dir() else ():
-            used.add(p.name[:-len(".jsonl")] if pattern == "*.jsonl" else p.name[:-len(".json")])
-    return used | slip_names_in(home.slips, copy.slips_dir)
-
-
-def helper_slip_in(copy: Copy, helper: str) -> bool:
-    book, _errors = copy_mod.load_slipbook(copy)
-    return book.current(helper) is not None
 
 
 def pick_name(args, home: JoinHome, saved: dict, copy: Copy, state: dict) -> str:
@@ -291,61 +156,6 @@ def pick_name(args, home: JoinHome, saved: dict, copy: Copy, state: dict) -> str
         if name not in taken:
             return check_name(name)
         k += 1
-
-
-def request_problem(raw: bytes, name: str, invite: str, kinds_sha256: str) -> tuple[dict, Ed25519PublicKey]:
-    """The checks on a join request (a JoinError says what is wrong): it names this copy, helper, invite and
-    kinds file, and holds a real public key whose key id it states correctly."""
-    try:
-        data = json.loads(raw.decode("utf-8"))
-    except (ValueError, UnicodeDecodeError, RecursionError):
-        raise JoinError(f"the join request for {name} is not readable JSON") from None
-    fields = ("copy", "helper", "key", "key_id", "kinds_sha256", "invite", "made_at")
-    if not isinstance(data, dict) or any(not isinstance(data.get(f), str) for f in fields):
-        raise JoinError(f"the join request for {name} is missing a field ({', '.join(fields)})")
-    if data["copy"] != name or data["helper"] != name + HELPER_SUFFIX:
-        raise JoinError(f"the join request in joins/{name}.json names another copy or helper")
-    if data["invite"] != invite:
-        raise JoinError(f"the join request for {name} names another invite than this one; it is ignored")
-    if data["kinds_sha256"] != kinds_sha256:
-        raise JoinError(f"the join request for {name} was made with another kinds file than this copy's: the "
-                        "other machine must run the same commit as this one. It is ignored")
-    key = public_from_b64(data["key"])
-    github_problem(data, name)
-    github = {f: data[f] for f in GITHUB_FIELDS} if "github" in data else None
-    if data["key_id"] != request_id(data["key"], github):
-        raise JoinError(f"the join request for {name} states a key id that is not what its fields give; it is "
-                        "ignored")
-    return data, key
-
-
-def github_problem(data: dict, name: str) -> None:
-    """The checks on the GitHub part of a request (`person`, `person_key`, `github`): all three or none,
-    each exact; a request with none of them is today's request."""
-    present = [f for f in GITHUB_FIELDS if f in data]
-    if not present:
-        return
-    if len(present) != len(GITHUB_FIELDS) or any(not isinstance(data[f], str) for f in GITHUB_FIELDS):
-        raise JoinError(f"the join request for {name} has some of {', '.join(GITHUB_FIELDS)} but not all of them "
-                        "as text; it is ignored")
-    if not githubkeys.is_login(data["github"]):
-        raise JoinError(f"the join request for {name} names {data['github']!r}, which is not a GitHub login; "
-                        "it is ignored")
-    try:
-        start.check_person(data["person"])
-    except StartError:
-        raise JoinError(f"the join request for {name} names {data['person']!r}, which is not a name a person "
-                        "can have here; it is ignored") from None
-    if data["person"] in (name, name + HELPER_SUFFIX):
-        raise JoinError(f"the join request for {name} names the person {data['person']!r}, the same as the "
-                        "copy or its helper; it is ignored")
-    try:
-        public_from_b64(data["person_key"])
-        if data["person_key"] == data["key"]:
-            raise JoinError("it is the machine's helper key")
-    except JoinError as e:
-        raise JoinError(f"the join request for {name} has a person_key that is not usable ({e}); it is "
-                        "ignored") from None
 
 
 def wait_for_request(home: JoinHome, name: str, invite: str, kinds_sha256: str, seconds: float):
@@ -472,6 +282,15 @@ def pending_person_request(home: JoinHome, copy: Copy, name: str, invite: str, k
 
 def cmd_invite(args) -> int:
     start.check_wait_seconds(args.wait_seconds)
+    if args.person and not args.github:
+        raise JoinError("--person goes with --github (the name for the person who signs with that GitHub login); "
+                        "nothing was made")
+    if args.github is not None and not githubkeys.is_login(args.github):
+        raise JoinError(f"{args.github!r} is not a GitHub login (1 to 39 letters, digits and single hyphens); "
+                        "nothing was made")
+    if args.github and not args.person:
+        raise JoinError("--github needs --person NAME, the name the team will know them by (a name nobody on the "
+                        "team has); nothing was made")
     home, saved, key_path = owner_home(args)
     pub_path = key_path.parent / "owner.pub"
     start.check_owner_key(key_path)
@@ -480,6 +299,11 @@ def cmd_invite(args) -> int:
     copy = Copy.open(home.copy)
     state = read_owner_state(home)
     name = pick_name(args, home, saved, copy, state)
+    if args.github:   # the teammate's `join` refuses these, so they are refused here, before a line is printed
+        start.check_person(args.person)
+        if args.person in (name, name + HELPER_SUFFIX):
+            raise JoinError(f"The person {args.person} cannot share a name with the copy that carries them; name the "
+                            f"copy another way with --name. Nothing was made")
     helper = name + HELPER_SUFFIX
     kinds_sha = copy.kinds.sha256
     entry = state["invites"].get(name)
@@ -491,7 +315,7 @@ def cmd_invite(args) -> int:
         if pending_person_request(home, copy, name, entry["invite"], kinds_sha) is None:
             if not entry.get("admitted"):
                 entry.update(admitted=True, admitted_at=now_utc())
-                write_json(home.join, state)
+                save_entry(home, name, entry)
             say(f"{name} is already admitted (its helper slip is in this copy and in the shared folder). "
                 "Nothing new was admitted.")
             return 0
@@ -499,8 +323,16 @@ def cmd_invite(args) -> int:
     if entry is None:
         entry = state["invites"][name] = {"invite": secrets.token_hex(8), "kinds_sha256": kinds_sha,
                                           "created_at": now_utc(), "admitted": False}
-        home.root.mkdir(parents=True, exist_ok=True)
-        write_json(home.join, state)
+        if args.github:
+            entry.update(github=args.github, person=args.person)
+        save_entry(home, name, entry)
+    elif args.github and not entry.get("admitted") and not person_only:
+        if entry.get("github") and entry["github"].lower() != args.github.lower():
+            raise JoinError(f"the invite for {name} was made for the GitHub login {entry['github']}, not "
+                            f"{args.github}; nothing was changed")
+        if entry.get("github") is None:
+            entry.update(github=args.github, person=args.person)
+            save_entry(home, name, entry)
     invite = entry["invite"]
     code = make_code(copy.owner_public_key, kinds_sha, name, invite)
 
@@ -510,7 +342,7 @@ def cmd_invite(args) -> int:
         say(f"To add the machine {name}, run this on that machine, in the project's folder (its code must be at "
             "the same commit as this machine's):")
         say("")
-        say(f"  {script_line()} {code}")
+        say(f"  {invite_line(code, name, entry)}")
         say("")
         say("The code holds nothing secret: this machine's public key, the kinds file's fingerprint, the new "
             "name and an invite number. Give it to the other machine yourself, straight from you (a chat message "
@@ -521,6 +353,7 @@ def cmd_invite(args) -> int:
 
     raw, data, key = wait_for_request(home, name, invite, kinds_sha, args.wait_seconds)
     key_id = data["key_id"]   # worked out again by `request_problem` from the request's own fields
+    login_problem(data, args.github or entry.get("github"), home, name)
     if "github" in data:
         start.check_helpers(start.project_of(Path.cwd()), {p for p in (start.up_pid(copy.root),) if p})
         who = f", for the person {data['person']} with the GitHub account {data['github']},"
@@ -556,7 +389,7 @@ def cmd_invite(args) -> int:
     entry.update(admitted=True, admitted_at=now_utc(), key_id=key_id)
     if "github" in data:
         entry.update(person=data["person"], github=data["github"])
-    write_json(home.join, state)
+    save_entry(home, name, entry)
     if person_only:
         say(f"Signed and installed the slip for {data['person']} (GitHub account {github_user.login}), and put it "
             f"in {home.slips}.")
@@ -899,6 +732,9 @@ def invite_parser() -> argparse.ArgumentParser:
     p.add_argument("--home", metavar="DIR", help="the owner's home (default: the one start made for this project)")
     p.add_argument("--key", metavar="PATH", help="the owner key (default: the one start used)")
     p.add_argument("--name", metavar="COPY", help=f"the new copy's name (default <person>-m2, -m3 ...; at most {NAME_MAX} characters)")
+    p.add_argument("--github", metavar="LOGIN", help="the invite is for a person who signs with this GitHub login: the "
+                   "line then carries --github and --person, and a request from another login is refused")
+    p.add_argument("--person", metavar="NAME", help="with --github: the name the team will know the person by")
     p.add_argument("--key-fingerprint", metavar="FP", help="for a GitHub person: the fingerprint of the `Relate ` key "
                    "to admit, when the newest was not made in the last 30 minutes or there are several")
     p.add_argument("--wait-seconds", type=float, default=WAIT_SECONDS, metavar="N",

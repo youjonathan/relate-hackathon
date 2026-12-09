@@ -9,8 +9,9 @@ comes first and who a message is for; the agent names no pick among the buttons 
 
 Where a new kind of item plugs in: `ITEM_BUILDERS` lists, in order, the functions that may make the one thing that
 waits at the foot of the chat. Each is called with the `Inputs` and answers an `Item` or None; the first that answers
-wins, so a new kind goes in the list at the place it should come in. `take_part` ("Who takes <part>?") is the first;
-the queue's own item (`queue_item`) is the last.
+wins, so a new kind goes in the list at the place it should come in. `take_item` ("Who takes <part>?") is the first,
+then the queue's own item (`queue_item`); `invite_item` (the key-id check of an invite that has asked, the switch
+`invite`) is the last.
 
 A person's own messages never count as unread. Unread is kept per person and conversation in
 `DIR/talk/chat/<person>.json` (`read_state`, `write_state`), beside the talk box's `DIR/talk/next/<person>.json`.
@@ -127,6 +128,7 @@ class Inputs:
     decided: dict
     local_replies: list = field(default_factory=list)
     asks: list = field(default_factory=list)   # the AI helpers' questions to the team (`talkrecords.helper_questions`)
+    invites: list = field(default_factory=list)   # `invites.state`, filled only while the switch `invite` is on and this laptop is the owner's
 
 
 # ---- small words ---------------------------------------------------------------------------------
@@ -543,6 +545,11 @@ def take_item(inp: Inputs) -> Item | None:
                 subject=subject, after=more)
 
 
+def with_stop(text: str) -> str:
+    """The words with a full stop after them, unless they already end in one, or in "?" or "!"."""
+    return text if text and text[-1] in ".?!" else text + "."
+
+
 def queue_item(inp: Inputs) -> Item | None:
     found = inp.found
     if not found or not found["item"]:
@@ -558,13 +565,19 @@ def queue_item(inp: Inputs) -> Item | None:
     more = found["more"]
     why = str(item.get("why") or "")
     tail = MORE_WAIT.format(n=more, s="" if more == 1 else "s", es="s" if more == 1 else "") if more else ""
-    note = " ".join(x for x in ((why if not why or why[-1] in ".?!" else why + "."), tail) if x)
+    note = " ".join(x for x in ((with_stop(why) if why else ""), tail) if x)
     return Item(id="next:" + item["key"], text=CALL + str(item.get("title") or ""), buttons=buttons, note=note,
                 happened=plain_times(found.get("happened") or ""), for_people=found.get("for") or [],
-                subject=str(item.get("title") or "") + ".", after=more)
+                subject=with_stop(str(item.get("title") or "")), after=more)
 
 
-ITEM_BUILDERS = (take_item, queue_item)
+def invite_item(inp: Inputs) -> Item | None:
+    """The key-id check of an invite that has asked (the switch `invite`); `invitetalk.py` makes it."""
+    from . import invitetalk   # inside the function: invitetalk reads this module's types
+    return invitetalk.item(inp)
+
+
+ITEM_BUILDERS = (take_item, queue_item, invite_item)
 
 
 def the_item(inp: Inputs) -> Item | None:

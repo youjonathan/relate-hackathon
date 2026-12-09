@@ -40,6 +40,11 @@ let statusLocked = false;      // an error line is showing ('replay' when the re
 let clock = 0;                 // the page's clock (ms)
 if (window.Sky) window.Sky.setNow(() => clock);   // the sky's moon follows the replay's clock, not the wall's
 let playing = false, timer = null, lastWall = 0;
+let capStep = null;            // Try mode: the database never goes past this step, whatever the clock says
+let paceScale = 1;             // Try mode: wall time is run this many times faster, so a play ends in time
+let onPlayEnd = null;          // Try mode: called when a play reaches its end
+let redact = null;             // Try mode: leaves a held line out of a query's table
+let resetHook = null;          // Try mode: the Reset buttons put the story back instead of replaying the session
 let versionId = null;          // the id the drawer's queries use
 let docQueries = [];           // [{label, text}] read from the docs page
 
@@ -58,7 +63,7 @@ function setStatus(text, bad, kind) {
   if (bad) statusLocked = kind || true;
 }
 function refreshStatus() {   // the one line of what is going on
-  if (statusLocked || document.body.dataset.rpState !== 'ready') return;
+  if (statusLocked || document.body.dataset.rpState !== 'ready' || document.body.dataset.rpMode === 'try') return;
   setStatus('Relate is running in this page: the saved session’s records were replayed into it. ' +
     (playing ? 'Play is running; pause it, drag the slider or step at any time.' : 'Drag the slider or press Play.'));
 }
@@ -76,7 +81,10 @@ async function getJson(url, what) {
 }
 
 // ---- the clock and the database ----
-function stepNumber() { return replayer.stepAtTime(iso(clock)); }
+function stepNumber() {
+  const n = replayer.stepAtTime(iso(clock));
+  return capStep === null ? n : Math.min(n, capStep);
+}
 // Moves the clock. `jump` is a move the judge made (a drag, a step, Reset, a start): a signed change it
 // lands on within its opening light's time starts the Graph fresh, as does any move across a signing.
 function setClock(ms, jump) {
@@ -162,8 +170,8 @@ function fit() {   // the app's frame keeps its own size and is scaled as a whol
 }
 
 // ---- Play ----
-function advance(wallMs) {   // moves the clock by wallMs of watching; real time in a window, FAST outside
-  let left = wallMs, t = clock, guard = 0;
+function advance(wallMs, from = clock) {   // moves the clock by wallMs of watching; real time in a window, FAST outside
+  let left = wallMs * paceScale, t = from, guard = 0;
   while (left > 0 && t < last && guard++ < 50) {
     const w = windows.find((x) => t >= x[0] && t < x[1]);
     if (w) {
@@ -192,7 +200,7 @@ function setPlaying(on) {
       const wall = now - lastWall;
       lastWall = now;
       setClock(advance(wall), false);
-      if (clock >= last) setPlaying(false);
+      if (clock >= last) { setPlaying(false); if (onPlayEnd) onPlayEnd(); }
     }, TICK_MS);
   }
 }
@@ -272,7 +280,8 @@ function queryText(i) {
 }
 function cell(v) {
   if (v === null || v === undefined) return '<span class="t3">null</span>';
-  return esc(typeof v === 'string' ? v : JSON.stringify(v));
+  const s = typeof v === 'string' ? v : JSON.stringify(v);
+  return esc(redact ? redact(s) : s);
 }
 function beforeNote(text, out) {   // no rows because the clock stands before the change the query names
   if (out.error || out.rows.length || !versionId || !text.includes(versionId)) return '';
@@ -306,6 +315,7 @@ function openDrawer(on) {
   document.body.classList.toggle('rp-drawer-open', on);
 }
 function reset() {   // the database again from step 0 to the clock's step; whatever a judge wrote is gone
+  if (resetHook) { resetHook(); return; }
   stop();
   const n = stepNumber();
   const old = replayer;
@@ -358,9 +368,124 @@ function openingPlay() {
   setPlaying(true);
 }
 
+// ---- Try it yourself (?try): everything it needs is here and in try.js; the saved session's path below is untouched ----
+const PLAY_MAX_MS = 30 * 1000;   // a play after a click ends within about this long (the visitor can also skip to its end)
+let pending = null;              // Try mode: the play that is running, { play, done }
+function stepAt(n) { return Date.parse(replay.steps[n].at); }
+function timeline() {            // the clock's reach and the real-time windows, from the steps the story holds now
+  const stamped = replay.steps.filter((s) => s.at);
+  first = Date.parse(stamped[0].at);
+  times = [...new Set(stamped.map((s) => Date.parse(s.at)))].sort((a, b) => a - b);
+  signs = [...new Set(stamped.filter((s) => s.entry && s.entry.record && s.entry.record.action &&
+    s.entry.record.action.action === 'change_of_mind').map((s) => Date.parse(s.at)))].sort((a, b) => a - b);
+  windows = signs.map((t) => [t - BEFORE_MS, t + AFTER_MS]);
+}
+function wallEstimate(from, to) {   // how long a play from one time to another takes to watch, at the page's own pace
+  const keep = [paceScale, last];
+  paceScale = 1; last = to;
+  let t = from, wall = 0;
+  while (t < to && wall < 3600000) { t = advance(TICK_MS, t); wall += TICK_MS; }
+  [paceScale, last] = keep;
+  return wall;
+}
+// What try.js uses of the page: the database and the clock (moved by step number), the drawer, the veil.
+function tryHost() {
+  return {
+    stepTime: (n) => stepAt(n),
+    position: () => replayer.position(),
+    run: (cypher) => replayer.run(cypher),
+    // a fresh database for these steps, standing at step n; the app draws it (first: the page has not drawn yet)
+    begin(rep, n, firstTime) {
+      stop();
+      pending = null; onPlayEnd = null; paceScale = 1; afterLift = null;
+      const old = replayer;
+      replay = rep;
+      replayer = openReplay(relate, rep);
+      if (old) old.close();
+      timeline();
+      capStep = n;
+      last = stepAt(n);
+      replayer.seek(n);
+      wipePending = true;
+      if (firstTime) {
+        clock = last;
+        draw();
+        fit();
+        document.body.dataset.rpState = 'ready';
+        window.RelateShim.onAnswer((name, phase) => {
+          if (name === 'graph' && phase === 'before' && wipePending && document.body.dataset.rpVeil !== 'on') wipeGraph();
+        });
+        veilOn();
+        window.RelateShim.ready(context);
+      } else {
+        jump(last);
+      }
+    },
+    append(steps) { replay.steps.push(...steps); timeline(); },   // the chosen helper's steps follow the trunk
+    // the step `run` at once, then play up to `play` at the page's own pace; done runs when it has played
+    go(run, play, done) {
+      stop();
+      last = stepAt(play);
+      pending = { play, done };
+      const start = () => {
+        capStep = play;
+        if (!pending) return;
+        if (play === run || clock >= last) { const p = pending; pending = null; p.done(); return; }
+        paceScale = Math.max(1, wallEstimate(clock, last) / PLAY_MAX_MS);
+        onPlayEnd = () => { const p = pending; pending = null; onPlayEnd = null; paceScale = 1; if (p) p.done(); };
+        setPlaying(true);
+      };
+      capStep = run;
+      if (replayer.position() >= run) { start(); return; }
+      afterLift = start;
+      jump(stepAt(run));
+    },
+    playing: () => pending !== null,
+    skip() {   // the visitor jumps to the end of the play
+      if (!pending) return;
+      const p = pending;
+      pending = null; onPlayEnd = null; paceScale = 1;
+      stop();
+      capStep = p.play;
+      afterLift = p.done;
+      jump(last);
+    },
+    setQueries(list, line) {
+      docQueries = list; versionId = null; docVersion = null;
+      drawQueryList();
+      $('rp-d-id').textContent = line;
+    },
+    onReset(fn) { resetHook = fn; },
+    redact(fn) { redact = fn; },
+    note(text) { $('rp-d-out').innerHTML = `<div class="note">${esc(text)}</div>`; }
+  };
+}
+async function mainTry() {
+  document.body.dataset.rpMode = 'try';
+  const link = $('rp-try');
+  link.textContent = 'Back to the saved session';   // the link stays and points at the page with no ?try, so the default session opens
+  link.setAttribute('href', '?');
+  let story;
+  try {
+    try {
+      story = await getJson('sessions/try/story.json', 'Try it yourself');
+    } catch (e) {
+      if (/\b404\b/.test(e.message)) throw new Error('Try it yourself is not ready: its story file, web/sessions/try/story.json, is not made yet.');
+      throw e;
+    }
+    if (!story || story.format !== 1 || story.kind !== 'story') throw new Error('Try it yourself is not ready: its story file, web/sessions/try/story.json, is not in a format this page reads (format 1, kind "story").');
+    queries = await getJson('queries.json', 'The queries file');
+    relate = await loadRelateBrowser();
+    const mod = await import('./try.js');
+    await mod.startTry({ relate, story, openReplay, setStatus, shim: window.RelateShim, root: $('root'), host: tryHost(), whenText });
+  } catch (e) { fail(e.message || String(e)); }
+}
+
 // ---- start ----
 async function main() {
   wire();
+  if (new URLSearchParams(location.search).has('try')) { await mainTry(); return; }
+  document.body.dataset.rpMode = 'replay';
   let index;
   try {
     index = await getJson('sessions/index.json', 'The list of saved sessions');

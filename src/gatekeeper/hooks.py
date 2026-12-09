@@ -2978,7 +2978,8 @@ def write_ask(run: Run, ask_id: str, action: str, name: str, what: str) -> tuple
     return True, ""
 
 
-def ask_outcome(run: Run, ag: dict, answers: list, action: str, name: str, what: str, spent: list) -> dict | None:
+def ask_outcome(run: Run, ag: dict, answers: list, action: str, name: str, what: str, spent: list,
+                carried: list | None = None) -> dict | None:
     """The spec's order of checks for one match a person keeps: None when the call passes it, else the refusal.
     The person's own `no` on this helper's ask for this very command comes first (the most specific answer
     wins over a team `always`). A `once` that lets the call pass is put in `spent`, to be marked used only when
@@ -2991,20 +2992,31 @@ def ask_outcome(run: Run, ag: dict, answers: list, action: str, name: str, what:
     own = current_answer(answers, chain[-1]) if chain and chain[-1] in asks else None
     if own is not None and own["answer"] == "no":
         return pre_tool(f"A person answered No to: {short}.{quoted_words(own)} Do not run it. Carry on with other work, or say what else you need.")
+    carry = carried is not None and carry_on(run.copy)
+    turned = False  # an `always` skipped because a line resting on it was overturned (`carry_over`)
     for a in answers:  # an `always` is the team's: that class and pattern pass for any helper and any command
         if a.get("answer") == "always" and current_answer(answers, a["ask"]) is a:
             known = asks.get(a["ask"]) or {}
             if (a.get("action") or known.get("action"), a.get("match") or known.get("match")) == (action, name):
+                if not carry:
+                    return None
+                got = carry_answer(run, ag, a)
+                if got["overturned"]:
+                    turned = True
+                    continue
+                carried.append((a, got, action, what))
                 return None
     if chain and chain[-1] in asks:
         if own is None:
             return pre_tool(f"Still waiting for a person to answer the ask about: {short}. Carry on with other work.")
         if own["answer"] == "always":
-            return None
-        used = ag.setdefault("used", [])  # once
-        if answer_key(own) not in used:
-            spent.append(answer_key(own))
-            return None
+            if not turned:
+                return None
+        else:  # once
+            used = ag.setdefault("used", [])
+            if answer_key(own) not in used:
+                spent.append(answer_key(own))
+                return None
     generation = len(chain)  # a try that could not be written is not in the chain, so its id is tried again
     ask_id = ask_item_id(run.copy_name, run.agent_id, action, name, what, generation)
     ok, reason = write_ask(run, ask_id, action, name, what)
@@ -3041,17 +3053,19 @@ def check_rights(run: Run, subject) -> dict | None:
         return None
     what = subject_what(run, subject)
     ag = run.st.agent(run.key)
-    spent, went_ahead = [], []
+    spent, went_ahead, carried = [], [], []
     for action, who, name in found:
         if who == "ai":
             went_ahead.append(action)
             continue
-        denial = ask_outcome(run, ag, answers, action, name, what, spent)
+        denial = ask_outcome(run, ag, answers, action, name, what, spent, carried)
         if denial is not None:
             return denial
     ag.setdefault("used", []).extend(spent)
     for action in went_ahead:
         decided_line(run, action, what)
+    for a, got, action, said in carried:
+        carried_line(run, a, got, action, said)
     return None
 
 
@@ -3063,6 +3077,78 @@ def decided_line(run: Run, action: str, what: str) -> None:
             run.register()
         decide(run.copy, f"went ahead with a {action} action: {what}"[:120], f"the team's rights let the AI decide {action}"[:120],
                "asking a person", False, run.folder, run.session, run.inner)
+    except (HooksError, Abandon):
+        pass
+
+
+# `carry_over` (docs/rights.md, "A team's answer carries over"): the current answer to an Ask with the person who recorded it, and
+# every Decided line that has an Overturn, with its helper; both read through Relate's read-only server, kept RIGHTS_KEEP seconds
+CARRY_SWITCH = "carry_over"
+CARRY_ANSWERS = ("MATCH (x:AskAnswer)-[:ANSWERS]->(k:Ask) WHERE NOT EXISTS { MATCH (:AskAnswer)-[:SUPERSEDES]->(x) } "
+                 "OPTIONAL MATCH (x)-[:RECORDED_BY]->(p:Person) RETURN k.id AS ask, x.id AS id, x.at AS at, p.name AS who")
+CARRY_TURNED = ("MATCH (a:Agent)-[:DECIDED]->(t:Decided)<-[:OVERTURNS]-(:Overturn) "
+                "RETURN DISTINCT a.id AS agent, t.id AS id, t.type AS type, t.chose AS chose, t.over AS over")
+
+
+def carry_on(copy_dir=None) -> bool:
+    """Whether the `carry_over` switch is on, read through the one reader of the switches with the copy folder."""
+    return switches.on(CARRY_SWITCH, copy_dir)
+
+
+def carry_facts(run: Run, ag: dict) -> dict:
+    """{"answers": [rows of CARRY_ANSWERS], "turned": [rows of CARRY_TURNED]}, kept RIGHTS_KEEP seconds in the session
+    state; a part that cannot be read is empty (the call then passes as it did before the line)."""
+    kept = ag.get("carry")
+    if isinstance(kept, dict) and time.time() - kept.get("at", 0) < RIGHTS_KEEP:
+        return kept
+    from . import sorting
+    from .pagedata import ReadOnlyConnection
+    facts = {"at": time.time(), "answers": [], "turned": []}
+    with contextlib.suppress(Exception):
+        conn = ReadOnlyConnection(Path(run.copy) / "graph")
+        try:
+            for field, query in (("answers", CARRY_ANSWERS), ("turned", CARRY_TURNED)):
+                with contextlib.suppress(Exception):
+                    facts[field] = [dict(r) for r in sorting.run(conn, query, {})]
+        finally:
+            conn.close()
+    ag["carry"] = facts
+    return facts
+
+
+def carry_answer(run: Run, ag: dict, a: dict) -> dict:
+    """What a carried-over line rests on: `id`, the AskAnswer's own id (from the `rights` answer; `answer_key` only for a
+    gatekeeper too old to send it), `who` (the person who recorded it, or None), `at`, and `overturned`: whether a line
+    resting on that answer, from any helper, has an Overturn. A line's id ends in `sha16` of its helper, type, `chose`,
+    the answer's id (in the `why` place) and `over`; the match is by that id, never by the line's words."""
+    facts = carry_facts(run, ag)
+    ident = a.get("id") or answer_key(a)  # the id the `rights` answer carries, so a failed second read cannot change it
+    mine = [r for r in facts["answers"] if r.get("id") == ident]
+    row = mine[0] if mine else {}
+    turned = any(str(r["id"])[-16:] == sha16(r["agent"], r["type"], r["chose"], ident, r["over"] or "") for r in facts["turned"])
+    return {"id": ident, "who": row.get("who"), "at": a.get("at") or row.get("at"), "overturned": turned}
+
+
+CARRY_WHY = "the team answered Always for this team on {when}"   # stand-in (docs/rights.md, "A team's answer carries over")
+CARRY_WHO = " ({who})"   # stand-in
+CARRY_WHEN_UNKNOWN = "an earlier time"   # stand-in
+CARRY_OVER = "asking a person again"   # stand-in
+
+
+def carried_line(run: Run, a: dict, got: dict, action: str, what: str) -> None:
+    """A team `always` let this call pass instead of asking: one Decided line says so, naming the answer it rests on,
+    under the Agent that ran the call. Written as the `ai` class's line is; a copy that cannot write it passes the call
+    and says nothing."""
+    try:
+        when = datetime.strptime(got["at"], "%Y-%m-%dT%H:%M:%SZ").strftime("%Y-%m-%d %H:%M UTC")
+    except (TypeError, ValueError):
+        when = plain(got["at"], 40) if got["at"] else CARRY_WHEN_UNKNOWN
+    why = CARRY_WHY.format(when=when) + (CARRY_WHO.format(who=person_name(got["who"])) if got["who"] else "")
+    try:
+        with contextlib.suppress(Abandon):
+            run.register()
+        decide(run.copy, f"went ahead with a {action} action: {what}"[:120], why[:120], CARRY_OVER, False,
+               run.folder, run.session, run.inner, key=got["id"])
     except (HooksError, Abandon):
         pass
 
@@ -3728,7 +3814,7 @@ def session_work(base, session: str) -> str | None:
 
 
 def decide(copy_dir, chose: str, why: str, over: str = "", left_out: bool = False, folder=None,
-           session: str | None = None, inner: str = "") -> list[str]:
+           session: str | None = None, inner: str = "", key: str | None = None) -> list[str]:
     """Record this session's Agent's own account of one choice: a Decided item, the DECIDED link from the
     Agent and, when the session has a task, the ABOUT link to its Work. Returns the plain lines to print;
     raises HooksError when nothing was recorded. Nothing is noted when the gatekeeper is down."""
@@ -3744,7 +3830,7 @@ def decide(copy_dir, chose: str, why: str, over: str = "", left_out: bool = Fals
         raise HooksError(f"{copy} is not a copy folder")
     agent = agent_item_id(name, session, inner)
     kind = decided.LEFT_OUT if left_out else decided.CHOICE
-    did = decided_item_id(name, agent, kind, chose, why, over)
+    did = decided_item_id(name, agent, kind, chose, why if key is None else key, over)  # `key` stands for the why in the id
     work = session_work(base, session)
     gate = Gate(copy)
     down = "The gatekeeper is not running, so the choice was not recorded."

@@ -709,7 +709,7 @@ def in_force(conn) -> dict:
 
 
 def answers_for(conn, agent_id: str) -> list[dict]:
-    """The answers this Agent needs, as `{"ask", "action", "match", "answer", "words", "at", "team"}` sorted by
+    """The answers this Agent needs, as `{"ask", "id", "action", "match", "answer", "words", "at", "team"}` sorted by
     ask id: the latest answer to each of this Agent's own asks (the newest `at` when two copies each answered,
     a tie going to the larger id), plus every current `always` answer in the copy, whoever asked. `action` and
     `match` are copied from the Ask. `team` is true for an `always` (it covers that class and pattern for the
@@ -725,7 +725,7 @@ def answers_for(conn, agent_id: str) -> list[dict]:
         if r["ask"] not in best or key > (best[r["ask"]]["at"] or "", best[r["ask"]]["id"]):
             best[r["ask"]] = r
     kept = [k for k in sorted(best) if best[k]["answer"] == "always" or best[k]["agent"] == agent_id]
-    return [{"ask": k, "action": best[k]["action"] or "", "match": best[k]["match"] or "",
+    return [{"ask": k, "id": best[k]["id"], "action": best[k]["action"] or "", "match": best[k]["match"] or "",
              "answer": best[k]["answer"], "words": best[k]["words"] or "", "at": best[k]["at"] or "",
              "team": best[k]["answer"] == "always"} for k in kept]
 

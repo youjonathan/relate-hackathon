@@ -84,6 +84,14 @@ def test_pressing_the_row_opens_the_panel_with_one_question_per_item_its_why_and
     assert {} in posted(closed)   # closing the panel is a look: the time is kept
 
 
+def test_an_ask_item_says_a_helper_is_waiting_once():
+    ask = {"id": "ask:ask-laptop-1", "kind": "ask", "title": "A helper wants to publish something (publish, pattern “npm-publish”): npm publish",
+           "why": "A helper is waiting for this. Kind of action: publish. Pattern: npm-publish.", "at": "2026-12-05T12:00:00Z",
+           "opens": "#/talk", "parts": [], "helper_waiting": True, "ask": {"action": "publish", "match": "npm-publish", "what": "npm publish"}}
+    qp = go(queue(items=[ask], waiting=True), steps=[ROW])["steps"][0]["els"]["qp"]
+    assert text(qp).count("A helper is waiting for this.") == 1
+
+
 def test_the_panel_foots_the_products_own_counts():
     out = go(queue(counts={"asked": 7, "answered": 4, "dismissed": 1}), steps=[ROW])
     assert "7 asked, 4 answered, 1 left alone" in text(out["steps"][0]["els"]["qp"])
