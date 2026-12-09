@@ -392,7 +392,8 @@ def test_stop_blocks_with_the_facts_once_and_a_clean_stop_answers_nothing(world,
                           adds=[("choice-laptop-c1", "version-laptop-w1", "c1")]))
     prompt = context(ohook(world, "UserPromptSubmit", session=OS2, extra={"prompt": "x"})[0])
     block = ohook(world, "Stop", session=OS, extra={"stop_hook_active": True})[0]["reason"]
-    assert block.replace(OS, "S") == prompt.replace(OS2, "S")
+    same = lambda t, sid: t.replace(sid, "S").replace(sid[-8:], "S")  # (the session id and the name's short form)
+    assert same(block, OS) == same(prompt, OS2)
 
 
 def test_stop_asks_for_a_line_back_when_the_sayback_ask_switch_is_on(world, ups, monkeypatch):
@@ -402,7 +403,7 @@ def test_stop_asks_for_a_line_back_when_the_sayback_ask_switch_is_on(world, ups,
     context(ohook(world, "UserPromptSubmit", extra={"prompt": "go"})[0])  # heard, no line said back
     out = ohook(world, "Stop", extra={"stop_hook_active": False})[0]
     assert out["decision"] == "block" and "Before you stop, the team's setup asks one thing" in out["reason"]
-    assert f"--version {V2}" in out["reason"]
+    assert V2 in out["reason"] and "say-back" in out["reason"]
     assert ohook(world, "Stop", extra={"stop_hook_active": True})[0] is None  # asked once
 
 
@@ -531,6 +532,7 @@ def test_the_waiter_ignores_the_claude_code_attended_variable_and_ends_with_the_
     sign(world, up, first(version="version-laptop-w1", idea="idea-laptop-j1", sentence="Another idea.",
                           adds=[("choice-laptop-c1", "version-laptop-w1", "c1")]))
     ohook(world, "Stop", extra={"stop_hook_active": False})  # (the Stop tells it: heard)
+    (world.laptop / "switches-on.json").unlink(missing_ok=True)  # the run `up` holds also names the switches on
     t0 = time.monotonic()
     assert owait(world, env={"RELATE_SWITCHES_ON": "sayback_ask"}) == ("", "", 0) and time.monotonic() - t0 < 10  # wake off: at once
 
