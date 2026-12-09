@@ -176,8 +176,8 @@
   var LINE_OF = { stop: 'Heard it, stopped after ', warned: 'Heard it, warned after ', go: 'Heard it, carried on after ' };
   var BARE_OF = { stop: 'Heard it, stopped', warned: 'Heard it, warned', go: 'Heard it, carried on' };   // no time known
 
-  // The programs the kit has hooks for. OpenCode joins this list when its listener is installed by the kit.
-  var HOOKED_PROGRAMS = ['claude-code', 'codex'];
+  // The programs the kit has hooks for (pinned to `hooks.PROGRAMS` by a test).
+  var HOOKED_PROGRAMS = ['claude-code', 'codex', 'opencode'];
   // A helper cannot hear when a person listed it (`listed`) or when its program is not in the list (no hooks);
   // an Agent with no program keeps the usual waiting.
   function noHooks(tool, listed) { return !!listed || (tool != null && tool !== '' && HOOKED_PROGRAMS.indexOf(tool) < 0); }

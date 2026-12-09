@@ -305,7 +305,7 @@
   // PageData._listed: {Agent id: the name of the Person who listed it}; empty when the copy's kinds have no
   // LISTED_BY link
   // pagedata.cannot_hear: the program has no hooks (not in hooks.PROGRAMS) or a person listed the helper; no program keeps the usual waiting
-  var HOOK_PROGRAMS = ['claude-code', 'codex'];
+  var HOOK_PROGRAMS = ['claude-code', 'codex', 'opencode'];
   function cannotHear(tool, listed) {
     return !!listed || (!!tool && HOOK_PROGRAMS.indexOf(tool) < 0);
   }
