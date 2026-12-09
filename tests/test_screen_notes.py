@@ -41,7 +41,7 @@ def test_the_screen_is_built_and_the_top_bar_is_the_designs():
     assert "This screen is not built yet" not in out["screen"]
     assert 'class="ni act" data-go="#/notes"' in out["sb"]
     assert out["tb"].count("<span>Notes</span>") == 1
-    assert "Search" in out["tb"] and "New change" in out["tb"] and 'data-go="#/new"' in out["tb"]
+    assert "searchbox" not in out["tb"] and "Search" not in out["tb"] and "New change" in out["tb"] and 'data-go="#/new"' in out["tb"]
 
 
 # ---- the document ----
@@ -122,7 +122,7 @@ def test_the_empty_state():
     a["/api/changes"] = {"changes": []}
     s = run(a)["screen"]
     assert "No changes yet" in s and "Say a change once. Every AI helper hears it at its next step." in s
-    assert re.search(r'<span class="btn" data-go="#/new" role="link" tabindex="0">.*New change<kbd>C</kbd></span>', s)
+    assert re.search(r'<span class="btn" data-go="#/new">.*New change<kbd>C</kbd></span>', s)
     assert "nt-doc" not in s and "What is in it" not in s
 
 
