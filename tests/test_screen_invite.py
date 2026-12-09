@@ -69,8 +69,8 @@ def test_the_switch_on_draws_a_closed_control_under_the_laptops():
 def test_opened_the_form_has_two_boxes_a_button_and_close():
     out = go(listing(), steps=[OPEN])
     sb = out["steps"][0]["sb"]
-    assert 'data-iv-f="name"' in sb and 'data-iv-f="github"' in sb and "Make the invite" in sb and ">Close<" in sb
-    assert 'placeholder="their name"' in sb and 'placeholder="their-github-login"' in sb
+    assert 'data-iv-f="name"' in sb and 'data-iv-f="github"' in sb and "Make invite" in sb and ">Close<" in sb
+    assert 'placeholder="Their name"' in sb and 'placeholder="Their login"' in sb
     assert "priya" not in (APP / INVITE).read_text(encoding="utf-8")
     shut = go(listing(), steps=[OPEN, OPEN])["steps"][1]["sb"]
     assert "iv-panel" not in shut
@@ -110,9 +110,9 @@ def test_each_status_draws_its_parts():
     parts = re.split(r'(?=<div class="iv-inv )', sb)[1:]
     waiting, asked, admitted = parts
     assert "a-laptop" in waiting and "Waiting" in waiting and LINE in waiting and 'data-iv-key="line:a-laptop"' in waiting
-    assert '<div class="iv-keyid">3f9a 1c7e 22b0 4d58</div>' in asked and "Asked" in asked
-    assert ADMIT in asked and 'data-iv-key="admit:b-laptop"' in asked and "Then finish it in Terminal" in asked
-    assert "Admitted" in admitted and "In the team." in admitted and "data-iv=\"copy\"" not in admitted
+    assert '<div class="iv-keyid">3f9a 1c7e 22b0 4d58</div>' in asked and "Asked to join" in asked
+    assert ADMIT in asked and 'data-iv-key="admit:b-laptop"' in asked and "If it matches, finish in Terminal" in asked
+    assert "Admitted" in admitted and "On the team." in admitted and "data-iv=\"copy\"" not in admitted
 
 
 def test_the_page_confirms_and_signs_nothing():

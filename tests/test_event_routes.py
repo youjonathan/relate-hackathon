@@ -552,7 +552,7 @@ def test_the_suggestion_route_with_no_key_is_a_503_line(world, ups, monkeypatch)
     page = page_for(world)
     try:
         status, a = page.post("/api/event/suggest", {"source": "a", "paste": RULES})
-        assert status == 503 and "needs your own ANTHROPIC_API_KEY" in a["reason"], a
+        assert status == 503 and "uses Claude Code on this laptop" in a["reason"], a
         assert page.get("/api/assistant")[1]["source"] == "none"
         assert not (world.laptop / "suggestions").exists() or not list((world.laptop / "suggestions").glob("*"))
     finally:

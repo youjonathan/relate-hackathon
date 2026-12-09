@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from gatekeeper import pageserver
+from gatekeeper import assistant, pageserver
 from talknext_standin import TalkNextStandIn
 from test_question_reads import A2, NOTE2, NOTE3, T, asked, clock, note, put, world  # noqa: F401  (fixtures)
 from test_question_statements import O1, O2, Q1
@@ -162,7 +162,8 @@ def test_a_failed_suggestion_shows_one_plain_reason_and_the_item_still_comes(pag
 
 
 def test_no_key_means_no_suggestion_and_no_call(world, clock, standin, on, monkeypatch):
-    monkeypatch.delenv("ANTHROPIC_API_KEY")
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setattr(assistant, "_HELD_KEY", "")
     open_question(world, clock)
     page = Live(world.laptop)
     try:
@@ -290,7 +291,8 @@ def looked(page, at):
 
 
 def test_the_news_lines_come_in_fixed_words_with_the_demo_check_of_the_part_they_are_about(newsy, standin, monkeypatch):
-    monkeypatch.delenv("ANTHROPIC_API_KEY")   # no key: the newest four lines show, with the count of the rest
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setattr(assistant, "_HELD_KEY", "")   # no key: the newest four lines show, with the count of the rest
     answer = newsy.get("/api/talk/next")[1]
     n = answer["news"]
     assert set(n) == {"lines", "summary", "more", "looked_at"} and n["looked_at"] == ""
@@ -416,7 +418,8 @@ def test_a_failed_call_is_one_plain_reason_and_the_key_is_in_no_file_and_no_answ
 
 
 def test_no_key_means_no_summary_and_no_call(newsy, standin, monkeypatch):
-    monkeypatch.delenv("ANTHROPIC_API_KEY")
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setattr(assistant, "_HELD_KEY", "")
     n = newsy.get("/api/talk/next")[1]["news"]
     assert n["summary"] == {"state": "none"} and n["more"] == 3 and len(n["lines"]) == 4 and standin.calls == 0
 

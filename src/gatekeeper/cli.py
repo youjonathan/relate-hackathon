@@ -1478,7 +1478,8 @@ def build_parser() -> argparse.ArgumentParser:
                     help="seconds between syncs (default 5)")
     sp.add_argument("--project", metavar="FOLDER",
                     help="the team's project folder on this laptop: with the switch demo_tests on, a demo step's "
-                         "test (the checkout's demo-tests/tests.toml) is run again after a change under it")
+                         "test (the checkout's demo-tests/tests.toml) is run again after a change under it; with the switch "
+                         "room on, it is where the room reading looks for Claude Code's transcripts")
 
     sp = add("rebuild", cmd_rebuild, "rebuild a copy's graph from its change log")
     sp.add_argument("dir")

@@ -226,7 +226,7 @@ def test_a_turn_kept_on_this_laptop_only_says_so_with_its_reason():
 def test_the_box_has_its_words_and_the_line_says_where_what_you_ask_goes():
     s = go(talk(turn()))["screen"]
     assert 'placeholder="Ask about the plan, or ask for a change"' in s and 'maxlength="20000"' in s
-    assert "What you ask, and the plan’s lines (names of people and helpers included), go to Anthropic’s Claude on this laptop’s own key." in text(s)
+    assert "What you ask, and the plan’s lines (names of people and helpers included), go to Anthropic’s Claude through this laptop’s own Claude Code (or the key this page was started with)." in text(s)
 
 
 def test_ask_posts_the_trimmed_words_to_api_talk_and_reads_the_conversation_again():
@@ -263,16 +263,22 @@ def refused(tmp_path, status, body):
 def test_a_refusal_is_shown_in_plain_words(tmp_path):
     assert "The question is empty." in refused(tmp_path, 422, {"ok": False, "reason": "The question is empty."})
     assert "That cannot be asked. It must have words, and be at most 20000 characters." in refused(tmp_path, 422, {})
-    assert "Talk is not connected: this page has no Anthropic key, or no person set." in refused(tmp_path, 503, {})
+    assert "Talk is not connected: Claude Code on this laptop is not signed in, or no person is set." in refused(tmp_path, 503, {})
     assert "no assistant is connected: this page server has no ANTHROPIC_API_KEY" in refused(
         tmp_path, 503, {"reason": "no assistant is connected: this page server has no ANTHROPIC_API_KEY"})
     assert "Three questions are being answered already." in refused(tmp_path, 429, {})
     assert "The server answered 500." in refused(tmp_path, 500, {})
 
 
+def test_a_page_server_answering_source_claude_shows_talk_connected():
+    s = go(talk(turn(), source="claude"))["screen"]
+    assert 'data-tk="ask"' in s and "<textarea" in s and "Talk is not connected yet." not in text(s)
+    assert "through this laptop’s own Claude Code" in text(s)
+
+
 def test_no_key_shows_the_not_connected_panel_and_no_box():
     s = go(talk(turn(), source="none"))["screen"]
-    assert "Talk is not connected yet." in text(s) and "ANTHROPIC_API_KEY" in s
+    assert "Talk is not connected yet. It uses Claude Code on this laptop: open Terminal, run claude once and sign in." in text(s) and "ANTHROPIC_API_KEY" not in s
     assert "<textarea" not in s and 'data-tk="ask"' not in s
     assert "Who has not heard the change?" in s   # the team's questions can still be read
 
@@ -290,7 +296,8 @@ def test_no_word_signed_is_on_the_screen():
     for source in ("key", "none"):
         out = go(talk(t, source=source), steps=[click("sentence", turn=TID, i="0")])
         for s in (out["screen"], out["steps"][0]["screen"], out["sb"], out["tb"]):
-            assert not re.search(r"\bsign(?:s|ed|ing)?\b|\bsignature\b|\bunsigned\b", text(s), re.I), text(s)
+            words = text(s).replace("run claude once and sign in", "")   # the not-connected line asks for a sign-in to Claude Code, not a signed change
+            assert not re.search(r"\bsign(?:s|ed|ing)?\b|\bsignature\b|\bunsigned\b", words, re.I), text(s)
 
 
 # ---- New change, for a suggestion Talk drafted ----
@@ -330,7 +337,7 @@ def test_with_no_plan_the_quiet_line_and_the_placeholder_say_to_tell_it_what_you
     assert QUIET_FIRST in text(s) and "It answers only from what is in the plan" not in text(s)
     assert 'placeholder="%s"' % HINT_FIRST in s and 'maxlength="20000"' in s
     assert "Talk to All-Nighter" in text(s) and "Nobody has asked anything yet." in text(s)
-    assert 'data-tk="ask"' in s and "go to Anthropic’s Claude on this laptop’s own key." in text(s)
+    assert 'data-tk="ask"' in s and "go to Anthropic’s Claude through this laptop’s own Claude Code (or the key this page was started with)." in text(s)
 
 
 def test_the_box_takes_a_pasted_chat_of_twenty_thousand_characters_and_posts_it_trimmed():

@@ -913,6 +913,7 @@ class Runner:
         is not set, so the person's browser opens for the passkey."""
         env = {k: v for k, v in os.environ.items() if k not in ("RELATE_NO_BROWSER", SWITCHES_ENV)}
         env.update({k: v for k, v in self.mac.switch_env().items() if v is not None})
+        env["RELATE_ASSISTANT_CLAUDE"] = "/usr/bin/false"   # `start` passes --claude-code: the page server's answers never use the real claude (the helpers' own `claude` runs are the check)
         proc = subprocess.Popen([str(a) for a in argv], cwd=str(cwd), env=env)
         self.children.append(proc)
         return proc
@@ -1682,9 +1683,10 @@ class Runner:
     def restart_env(self, on):
         """The environment `start` would give `up` and the page server, with the extras' switches on: this process's own, with
         RELATE_SWITCHES_ON set, and (person mode, where `start` ran without it) RELATE_NO_BROWSER removed."""
-        names = (SWITCHES_ENV, "RELATE_NO_BROWSER")
+        names = (SWITCHES_ENV, "RELATE_NO_BROWSER", "RELATE_ASSISTANT_CLAUDE")
         saved = {k: os.environ.get(k) for k in names}
         os.environ[SWITCHES_ENV] = ",".join(on)
+        os.environ["RELATE_ASSISTANT_CLAUDE"] = "/usr/bin/false"   # `start_page_server` passes --claude-code: never the real claude
         if self.args.signer == "person":
             os.environ.pop("RELATE_NO_BROWSER", None)
         try:

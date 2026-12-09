@@ -22,7 +22,7 @@
   var REASONS = {
     422: 'That cannot be asked. It must have words, and be at most ' + ASK_MAX + ' characters.',
     429: 'Three questions are being answered already. Wait a moment, then ask again.',
-    503: 'Talk is not connected: this page has no Anthropic key, or no person set.'
+    503: 'Talk is not connected: Claude Code on this laptop is not signed in, or no person is set.'   // stand-in words: Jonathan's pick
   };
 
   var ui = { open: null, tab: 'team', feed: null, rev: 0, text: '', busy: false, err: '', started: false,

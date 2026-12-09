@@ -12,11 +12,11 @@ items, and when they last looked, in `DIR/talk/next/<person>.json`; the queue's 
 asked, a hand-off, a message, a said-back line, a claim), each as a numbered fact line in fixed words with its time,
 and, for a line about a part, what that part's demo steps show (`demostate`, in fixed words) so a helper's word is
 checked against the record before the team hears it. At most `news_shown` lines show as they are; with more, one call
-on the person's own key writes a few sentences that cite them (`news_facts`, `news_body`, `validate_news`), and a
+through the person's own Claude Code or key writes a few sentences that cite them (`news_facts`, `news_body`, `validate_news`), and a
 sentence that states a demo result no cited line says is refused. The decision itself is never news.
 
 The model only writes the reason for a suggestion. `suggestion_facts` numbers the question, its options and its
-notes; `ask` sends them to Claude on the person's own `ANTHROPIC_API_KEY` (never the relay); `validate` keeps an
+notes; `ask` sends them to Claude through the person's own Claude Code or `ANTHROPIC_API_KEY` (never the relay); `validate` keeps an
 answer only when its option is one of the question's and every sentence cites lines that exist. The caps, the system
 prompt and the template are the `talk_next` section of `assistant_contract.json`. A suggestion never picks: a person
 picks on the question's own page.
@@ -50,7 +50,8 @@ NOTES_SHOWN = 6              # the notes listed under one option on the screen
 REFUSED = "All-Nighter would not give a suggestion for this question."
 TOO_LONG = "All-Nighter ran out of room before it finished."
 COULD_NOT = "All-Nighter could not answer. Try again in a minute."
-NO_KEY = "No assistant is connected: this page server has no ANTHROPIC_API_KEY."
+NO_KEY = ("No assistant is connected: Claude Code on this laptop is not signed in. Open Terminal, run claude once "
+          "and sign in.")  # stand-in words: Jonathan's pick
 _REFUSED_BY_ASSISTANT = "The assistant declined to write a suggestion for this text."
 _CUT_OFF_BY_ASSISTANT = "The assistant ran out of room before it finished."
 
@@ -303,11 +304,11 @@ def body(facts: list[dict], option_ids: list[str]) -> dict:
 
 
 def ask(facts: list[dict], option_ids: list[str]) -> dict:
-    """The model's answer, not yet validated. Raises TalkNextError (one plain line) for no own key or any failure of
-    the call. Only the person's own key: the relay does not carry this call."""
-    key = assistant._key()
-    if not key:
+    """The model's answer, not yet validated. Raises TalkNextError (one plain line) for no assistant (the person's own
+    key or Claude Code here) or any failure of the call. The relay does not carry this call."""
+    if not assistant.connected():
         raise TalkNextError(NO_KEY)
+    key = assistant._key()   # "" on the Claude Code path
     try:
         return assistant._anthropic_answer(body(facts, option_ids))
     except SuggestionError as e:
@@ -318,7 +319,7 @@ def ask(facts: list[dict], option_ids: list[str]) -> dict:
             line = TOO_LONG
     except Exception:  # never let a message that may hold the key out
         line = COULD_NOT
-    raise TalkNextError(COULD_NOT if key in line else line)
+    raise TalkNextError(COULD_NOT if key and key in line else line)
 
 
 def _bad(why: str) -> TalkNextError:
@@ -585,10 +586,10 @@ def news_body(facts: list[dict]) -> dict:
 
 
 def ask_news(facts: list[dict]) -> dict:
-    """The model's summary, not yet validated; the same rules as `ask` (own key only, one plain line on failure)."""
-    key = assistant._key()
-    if not key:
+    """The model's summary, not yet validated; the same rules as `ask` (Claude Code or own key, never the relay, one plain line on failure)."""
+    if not assistant.connected():
         raise TalkNextError(NEWS_NO_KEY)
+    key = assistant._key()   # "" on the Claude Code path
     try:
         return assistant._anthropic_answer(news_body(facts))
     except SuggestionError as e:
@@ -599,7 +600,7 @@ def ask_news(facts: list[dict]) -> dict:
             line = TOO_LONG
     except Exception:  # never let a message that may hold the key out
         line = COULD_NOT
-    raise TalkNextError(COULD_NOT if key in line else line)
+    raise TalkNextError(COULD_NOT if key and key in line else line)
 
 
 def validate_news(raw, facts: list[dict], lines: list[dict], kept: bool = False) -> dict:

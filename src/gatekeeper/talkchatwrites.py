@@ -126,13 +126,20 @@ class TalkChatWrites:
         versions = [c["id"] for c in changes if c.get("current")]
         titles = {p["id"]: p["title"] or p["id"] for p in (event or {}).get("parts") or []}
         listed = []
-        if switches.is_on("invite", self.root):
+        if switches.is_on("invite", self.root) and switches.is_on("invite_talk", self.root):
             try:
                 home = invites.owner_home(self.root)
                 listed = invites.state(home) if home is not None else []
             except invites.InviteError:   # a join.json that cannot be read lists no invites; the page's own screen says why
                 listed = []
+        rooms = None
+        if switches.is_on("room", self.root):
+            try:
+                rooms = data.rooms()
+            except Exception:   # a reading that cannot be read leaves the order as it was, with every reading unknown
+                rooms = []
         return talkchat.Inputs(
+            rooms=rooms, tools={h["id"]: h.get("tool") for h in helpers},
             person=self.person, turns=turns, state=cstate, found=found, news=news,
             take=talkchat.take_part(helpers, event, held, versions), handed=talkchat.handed_of(held, titles),
             people=self._team_people(), decided=self._decided(data), asks=asks, invites=listed), helpers, held, nstate
@@ -142,7 +149,7 @@ class TalkChatWrites:
         return talkchat.build(inp), inp, helpers, held, nstate
 
     def _answer(self, feed: dict) -> dict:
-        if self.person is not None and assistant._key():
+        if self.person is not None and assistant.connected():
             ask = {"can_ask": True, "cannot_ask": ""}
         else:
             ask = {"can_ask": False, "cannot_ask": talkchat.NO_PERSON if self.person is None else talkchat.NO_KEY}

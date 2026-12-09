@@ -7,7 +7,6 @@ import json
 import pytest
 
 from gatekeeper import invites, invitetalk, join, keys, start, talkchat
-from test_invite_seam import invite_off  # noqa: F401  (the switch left off)
 from test_invites import Owned, owned, world  # noqa: F401
 from test_join import home_is_a_temporary_folder  # noqa: F401
 from test_talk_chat import feed, reply
@@ -72,7 +71,7 @@ def test_without_a_login_it_asks_for_one_and_makes_nothing(world):  # noqa: F811
 def test_a_refused_invite_is_its_one_plain_line(world):  # noqa: F811
     invitetalk.answer(world.oh.copy, "maya", "invite Priya @priya-dev")
     again = invitetalk.answer(world.oh.copy, "maya", "invite Priya @priya-dev")
-    assert "already used" in again["answer"] and "\n" not in again["answer"]
+    assert "already taken" in again["answer"] and "\n" not in again["answer"]
 
 
 def test_on_a_laptop_that_is_not_the_owners(example):  # noqa: F811
@@ -84,7 +83,7 @@ def test_a_turn_that_is_not_an_invite_request_is_left_alone(world):  # noqa: F81
 
 
 def test_the_request_through_the_page_makes_the_invite_and_calls_no_model(owned, standin, monkeypatch):  # noqa: F811
-    monkeypatch.setenv("RELATE_SWITCHES_ON", "talk,invite")
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "talk,invite,invite_talk")
     page = Live(owned.oh.copy)
     try:
         turn = page.ask("invite Quinn @quinn-dev")
@@ -99,7 +98,7 @@ def test_the_request_through_the_page_makes_the_invite_and_calls_no_model(owned,
 
 
 def test_without_a_key_the_request_is_still_answered(owned, standin, monkeypatch):  # noqa: F811
-    monkeypatch.setenv("RELATE_SWITCHES_ON", "talk,invite")
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "talk,invite,invite_talk")
     monkeypatch.delenv("ANTHROPIC_API_KEY")
     page = Live(owned.oh.copy)
     try:
@@ -108,12 +107,26 @@ def test_without_a_key_the_request_is_still_answered(owned, standin, monkeypatch
         page.stop()
 
 
-def test_with_the_switch_off_an_invite_request_is_just_a_turn_for_the_model(owned, standin, monkeypatch):  # noqa: F811
-    monkeypatch.setenv("RELATE_SWITCHES_ON", "talk")
+def test_with_the_switch_off_an_invite_request_is_just_a_turn_for_the_model(owned, standin, invite_talk_off, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "talk,invite")
     page = Live(owned.oh.copy)
     try:
         page.ask("invite Quinn @quinn-dev")
         assert invites.state(owned.oh.root) == [] and standin.calls >= 1
+    finally:
+        page.stop()
+
+
+def test_with_invite_on_and_invite_talk_off_a_turn_makes_no_invite_and_gets_no_program_sentence(owned, standin, invite_talk_off, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "talk,invite")
+    page = Live(owned.oh.copy)
+    try:
+        page.ask("invite priya @priya-gh")
+        assert invites.state(owned.oh.root) == [] and standin.calls >= 1
+        seen = json.dumps(feed(page))
+        for sentence in (invitetalk.MADE, invitetalk.MADE_NEXT, invitetalk.NEEDS_LOGIN):
+            assert sentence.format(name="priya") not in seen
+        assert invitetalk.NOT_OWNER not in seen
     finally:
         page.stop()
 
@@ -142,7 +155,7 @@ def set_the_others_aside(page):
 
 
 def test_the_item_waits_for_the_request_shows_the_key_in_fours_and_goes_when_admitted(owned, standin, monkeypatch):  # noqa: F811
-    monkeypatch.setenv("RELATE_SWITCHES_ON", "talk,invite")
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "talk,invite,invite_talk")
     page = Live(owned.oh.copy)
     try:
         made = invites.make(owned.oh.root, "kim")
@@ -163,7 +176,7 @@ def test_the_item_waits_for_the_request_shows_the_key_in_fours_and_goes_when_adm
 
 
 def test_not_yet_holds_the_item_until_the_request_changes(owned, standin, monkeypatch):  # noqa: F811
-    monkeypatch.setenv("RELATE_SWITCHES_ON", "talk,invite")
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "talk,invite,invite_talk")
     page = Live(owned.oh.copy)
     try:
         invites.make(owned.oh.root, "kim")
@@ -181,7 +194,7 @@ def test_not_yet_holds_the_item_until_the_request_changes(owned, standin, monkey
 
 
 def test_a_tap_on_an_invite_that_is_gone_or_has_no_such_button_is_refused(owned, standin, monkeypatch):  # noqa: F811
-    monkeypatch.setenv("RELATE_SWITCHES_ON", "talk,invite")
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "talk,invite,invite_talk")
     page = Live(owned.oh.copy)
     try:
         invites.make(owned.oh.root, "kim")
@@ -193,8 +206,8 @@ def test_a_tap_on_an_invite_that_is_gone_or_has_no_such_button_is_refused(owned,
         page.stop()
 
 
-def test_with_the_switch_off_there_is_no_item(owned, standin, monkeypatch):  # noqa: F811
-    monkeypatch.setenv("RELATE_SWITCHES_ON", "talk")
+def test_with_the_switch_off_there_is_no_item(owned, standin, invite_talk_off, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "talk,invite")
     page = Live(owned.oh.copy)
     try:
         invites.make(owned.oh.root, "kim")
@@ -212,7 +225,7 @@ def visible(page, conv):
 
 
 def test_the_item_behind_a_next_step_goes_on_and_later_holds_it(owned, standin, monkeypatch):  # noqa: F811
-    monkeypatch.setenv("RELATE_SWITCHES_ON", "talk,invite")
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "talk,invite,invite_talk")
     page = Live(owned.oh.copy)
     try:
         invites.make(owned.oh.root, "kim")
@@ -241,7 +254,7 @@ def test_the_item_behind_a_next_step_goes_on_and_later_holds_it(owned, standin, 
 
 
 def test_later_on_the_invite_step_holds_the_item(owned, standin, monkeypatch):  # noqa: F811
-    monkeypatch.setenv("RELATE_SWITCHES_ON", "talk,invite")
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "talk,invite,invite_talk")
     page = Live(owned.oh.copy)
     try:
         invites.make(owned.oh.root, "kim")
@@ -261,7 +274,7 @@ def test_later_on_the_invite_step_holds_the_item(owned, standin, monkeypatch):  
 
 
 def test_an_unreadable_join_json_does_not_take_talk_down(owned, standin, monkeypatch):  # noqa: F811
-    monkeypatch.setenv("RELATE_SWITCHES_ON", "talk,invite")
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "talk,invite,invite_talk")
     page = Live(owned.oh.copy)
     try:
         (owned.oh.root / "join.json").write_text("{not json")
@@ -279,7 +292,7 @@ def test_ordinary_words_are_not_names(asked):
 
 
 def test_a_request_with_an_ordinary_word_goes_to_the_model(owned, standin, monkeypatch):  # noqa: F811
-    monkeypatch.setenv("RELATE_SWITCHES_ON", "talk,invite")
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "talk,invite,invite_talk")
     page = Live(owned.oh.copy)
     try:
         page.ask("Invite everyone!")
@@ -291,7 +304,7 @@ def test_a_request_with_an_ordinary_word_goes_to_the_model(owned, standin, monke
 @pytest.mark.parametrize("asked, other", [("invite\tkim @kim-gh", "who did\twe invite"), ("invite\x1cjo @jo-gh", "who did\x1cwe invite"), ("invite\x01kim @kim-gh", "who\x01 is"),
                                           ("invite " + "a" * 20001, "who " + "a" * 20001)])
 def test_an_invite_turn_gets_the_refusals_any_turn_gets(owned, standin, monkeypatch, asked, other):  # noqa: F811
-    monkeypatch.setenv("RELATE_SWITCHES_ON", "talk,invite")
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "talk,invite,invite_talk")
     page = Live(owned.oh.copy)
     try:
         status, body = page.post("/api/talk", {"asked": asked})
@@ -303,7 +316,7 @@ def test_an_invite_turn_gets_the_refusals_any_turn_gets(owned, standin, monkeypa
 
 
 def test_5000_letters_are_a_bad_name_not_a_crash(owned, standin, monkeypatch):  # noqa: F811
-    monkeypatch.setenv("RELATE_SWITCHES_ON", "talk,invite")
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "talk,invite,invite_talk")
     page = Live(owned.oh.copy)
     try:
         page.ask("invite " + "a" * 5000 + " @a-gh")
@@ -315,7 +328,7 @@ def test_5000_letters_are_a_bad_name_not_a_crash(owned, standin, monkeypatch):  
 
 
 def test_the_programs_invite_answer_is_for_the_asker_alone(owned, standin, monkeypatch):  # noqa: F811
-    monkeypatch.setenv("RELATE_SWITCHES_ON", "talk,invite")
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "talk,invite,invite_talk")
     page = Live(owned.oh.copy)
     try:
         page.ask("invite Quinn @quinn-dev")
@@ -329,7 +342,7 @@ def test_the_programs_invite_answer_is_for_the_asker_alone(owned, standin, monke
 
 
 def test_an_asked_invite_with_a_problem_shows_it_instead_of_the_key_id_words(owned, standin, monkeypatch):  # noqa: F811
-    monkeypatch.setenv("RELATE_SWITCHES_ON", "talk,invite")
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "talk,invite,invite_talk")
     page = Live(owned.oh.copy)
     try:
         invites.make(owned.oh.root, "kim", "kim-gh")

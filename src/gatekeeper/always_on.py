@@ -19,7 +19,7 @@ import threading
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import changes, codexwake, demo, demostate, demotests, handoutheard, switches
+from . import changes, codexwake, demo, demostate, demotests, handoutheard, room, switches
 from . import sync as sync_mod
 from .client import MAX_LINE, PENDING_LOCK_NAME, socket_address
 from .gatekeeper import Gatekeeper, GatekeeperError, Outcome
@@ -28,6 +28,10 @@ IDLE_SECONDS = 300  # a connection that sends nothing for this long is closed
 STOP_WAIT = 30.0  # how long a stop waits for the requests in hand
 WORKING_NAME = "pending.working.jsonl"
 PROGRESS_NAME = "pending.working.progress"
+# this laptop's own Agent's readings, newest first (the tick writes a tool again only when its newest differs)
+ROOM_AGENT = "MATCH (a:Agent {id: $a}) RETURN a.id AS id"
+ROOM_NEWEST = ("MATCH (:Agent {id: $a})-[:READ_ROOM]->(r:Room) RETURN r.tool AS tool, r.reading AS reading, "
+               "r.left AS left, r.at AS at ORDER BY r.at DESC")
 
 
 def _now() -> str:
@@ -84,8 +88,10 @@ class AlwaysOn:
         self._state_lock_waker = threading.Lock()
         self._wake_thread: threading.Thread | None = None  # started when the switch `wake` is first read on
         self._wake_lock = threading.Lock()
+        self._room_thread: threading.Thread | None = None  # started when the switch `room` is first read on
         # the demo tests' re-run (docs/always-on.md, "Running a demo test again"): `project` comes only from this
-        # laptop's own command line, never from a record
+        # laptop's own command line, never from a record; the room reading (`_room_transcripts`) finds Claude Code's
+        # transcript folders from it too
         self.project = Path(project).resolve() if project is not None else None
         self.tests_now = threading.Event()  # a round of the demo tests' re-run is due
         self._tests_thread: threading.Thread | None = None  # started when the switch `demo_tests` is first read on
@@ -254,6 +260,7 @@ class AlwaysOn:
             self._last_sync = {"at": _now(), "exported": self._info["own_records"],
                                "brought": counts, "arrivals": sum(counts.values())}
             self._ensure_wake_thread()
+            self._ensure_room_thread()
             self.wake_now.set()
             self._ensure_tests_thread()
             self.tests_now.set()
@@ -738,8 +745,97 @@ class AlwaysOn:
             t.start()
             self._threads.append(t)
         self._ensure_wake_thread()
+        self._ensure_room_thread()
         self._ensure_tests_thread()
         self.tests_now.set()
+
+    def room_tick(self) -> None:
+        """One look at this laptop's room readings, run by the `gatekeeper-room` thread every `room.EVERY_SECONDS`
+        and only with the switch `room` on; never on the writer thread's hot path, never raises. It reads both tools
+        through `room`, and for each tool whose reading or `left` differs from the newest `Room` this laptop's own
+        Agent (the talk box's) wrote, as read from the graph, adds a `Room` item and its `READ_ROOM` link as the
+        laptop's helper. A copy whose kinds or slip lack the `Room` lines writes nothing and says so once
+        (docs/room.md, "In the plan")."""
+        try:
+            self._room_look()
+        except Exception as e:  # a reading that cannot be taken must never stop `up`
+            print(f"warning: room reading did not finish ({type(e).__name__}: {e})", file=sys.stderr, flush=True)
+
+    def _room_say_once(self, line: str) -> None:
+        if getattr(self, "_room_said", None) != line:
+            self._room_said = line
+            print(f"room: {line}", file=sys.stderr, flush=True)
+
+    def _room_transcripts(self) -> list[str]:
+        """This project's Claude Code transcript folders (`<Claude config dir, CLAUDE_CONFIG_DIR or ~/.claude>/projects/
+        <the project folder's path with every character that is not a letter or digit as a hyphen>`, and the same name
+        with more after it, which are its worktrees). The project is `up --project`; without it the working folder as
+        `hooks.find_folder` finds it. Folder paths only; none is read."""
+        import glob
+        import re
+        from . import hooks
+        folder = getattr(self, "project", None) or hooks.find_folder(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
+        if folder is None:
+            return []
+        base = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude").expanduser() / "projects"
+        name = re.sub(r"[^A-Za-z0-9]", "-", str(folder))
+        return [str(p) for p in sorted(base.glob(glob.escape(name) + "*")) if p.is_dir()]
+
+    def _room_look(self) -> None:
+        from datetime import datetime, timezone
+        from . import actions, decided, sorting, talkrecords
+        kinds = self.gk.copy.kinds
+        if room.KIND not in kinds.fields or room.LINK not in kinds.links:
+            return self._room_say_once(room.NO_KINDS)
+        if not talkrecords._slip_allows(self.gk._book.current(self.helper), kinds, room.SLIP_LINES):
+            return self._room_say_once(room.NO_SLIP)
+        now = datetime.now(timezone.utc)
+        codex_home = os.environ.get("CODEX_HOME") or str(Path.home() / ".codex")
+        readings = [room.read_codex(codex_home, now),
+                    room.read_claude(room.status_file(self.copy.root), self._room_transcripts(), now)]
+        records = room.coarse([r for r in readings if r])
+        agent = f"agent-{self.copy.name}-talkbox"
+        newest = self._read(lambda conn, last: {r["tool"]: (r["reading"], r["left"]) for r in reversed(sorting.run(
+            conn, ROOM_NEWEST, {"a": agent}))})
+        made_agent = bool(records) and bool(self._read(lambda conn, last: sorting.run(conn, ROOM_AGENT, {"a": agent})))
+        for rec in records:
+            left = "" if rec["left"] is None else str(rec["left"])
+            if newest.get(rec["tool"]) == (rec["reading"], left):
+                continue
+            if not made_agent:  # the talk box's Agent is this laptop's own; being there already counts as done
+                out = self._submit({"action": "add_item", "kind": "Agent", "item_id": agent,
+                                    "fields": {"name": decided.TALKBOX_NAME, "tool": sorting.TALKBOX_TOOL}})
+                if out.outcome != "accepted" and "taken" not in str(out.reason):
+                    return self._room_say_once(f"the Agent was not taken: {out.reason}")
+                made_agent = True
+            rid = actions.new_item_id(room.KIND, self.copy.name)
+            made = self._submit({"action": "add_item", "kind": room.KIND, "item_id": rid,
+                                 "fields": {"tool": rec["tool"], "reading": rec["reading"], "left": left}})
+            if made.outcome != "accepted":
+                return self._room_say_once(f"a reading was not taken: {made.reason}")
+            linked = self._submit({"action": "add_link", "link": room.LINK, "from_id": agent, "to_id": rid})
+            if linked.outcome != "accepted":
+                self._room_say_once(f"a reading's link was not taken: {linked.reason}")
+
+    def _room_loop(self) -> None:
+        while not self.stop_event.wait(room.EVERY_SECONDS):
+            if switches.is_on("room", self.copy.root):
+                try:
+                    self.room_tick()
+                except Exception as e:  # a reading that cannot be taken must never stop `up`
+                    print(f"warning: room reading did not finish ({type(e).__name__}: {e})",
+                          file=sys.stderr, flush=True)
+
+    def _ensure_room_thread(self) -> None:
+        """Start the `gatekeeper-room` thread once the switch `room` is read on (at the start and after each sync
+        round); with the switch off no thread is made."""
+        with self._wake_lock:
+            if self._room_thread is not None or self.stop_event.is_set() or not switches.is_on("room", self.copy.root):
+                return
+            t = threading.Thread(target=self._room_loop, name="gatekeeper-room", daemon=True)
+            self._room_thread = t
+            t.start()
+            self._threads.append(t)
 
     def stop(self) -> None:
         """Finish the requests in hand, close the gatekeeper cleanly, remove the socket and
@@ -758,7 +854,7 @@ class AlwaysOn:
         with self._cond:
             self._cond.wait_for(lambda: self._busy == 0, STOP_WAIT)
         for t in self._threads:
-            if t.name in ("gatekeeper-sync", "gatekeeper-wake", "gatekeeper-demo-tests"):
+            if t.name in ("gatekeeper-sync", "gatekeeper-wake", "gatekeeper-room", "gatekeeper-demo-tests"):
                 t.join(STOP_WAIT)
         error = None
         try:

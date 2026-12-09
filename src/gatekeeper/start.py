@@ -36,7 +36,6 @@ from .copy import Copy, CopyError
 from .gatekeeper import GatekeeperError
 from .invitecodes import COPY_SUFFIX, HELPER_SUFFIX, PERSON_MAX, Home, StartError, check_person, read_json  # noqa: F401
 from .name import PRODUCT_NAME
-from .schema import COPY_NAME_MAX
 
 REPO = Path(__file__).resolve().parents[2]
 TEAM_KINDS = REPO / "kinds" / "team.toml"
@@ -152,11 +151,12 @@ def log_tail(path: Path, offset: int = 0, lines: int = 6) -> str:
     return "\n".join(text.strip().splitlines()[-lines:])
 
 
-def spawn(argv: list[str], log_path: Path, cwd: Path) -> subprocess.Popen:
+def spawn(argv: list[str], log_path: Path, cwd: Path, drop: tuple = ()) -> subprocess.Popen:
     """Start a program that keeps running after this command ends: a new session, no input,
-    its output in a log."""
+    its output in a log. `drop` names environment variables the program does not get."""
     log_path.parent.mkdir(parents=True, exist_ok=True)
-    env = dict(os.environ, PYTHONPATH=str(REPO / "src"), DO_NOT_TRACK="1")
+    env = {k: v for k, v in os.environ.items() if k not in drop}
+    env.update(PYTHONPATH=str(REPO / "src"), DO_NOT_TRACK="1")
     with open(log_path, "ab") as log:
         return subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
                                 cwd=str(cwd), env=env, start_new_session=True)
@@ -396,7 +396,8 @@ def start_page_server(home: Home, port: int, person: str, project: Path | None =
     log_path = home.logs / "pageserver.log"
     offset = log_path.stat().st_size if log_path.exists() else 0
     proc = spawn([sys.executable, "-u", "-m", "gatekeeper.pageserver", str(home.copy), "--port", str(port),
-                  "--person", person, *(["--project", str(project)] if project else [])], log_path, home.root)
+                  "--person", person, "--claude-code", *(["--project", str(project)] if project else [])],
+                 log_path, home.root)
     # its process id is kept at once, so that an interrupted wait leaves nothing running untracked
     record = {"up": True, "pid": proc.pid, "port": port, "copy": str(home.copy), "person": person,
               "log": str(log_path)}
@@ -428,7 +429,8 @@ def start_up(home: Home, copy: Copy, helper: str, project: Path | None = None) -
     log_path = home.logs / "up.log"
     offset = log_path.stat().st_size if log_path.exists() else 0
     proc = spawn([sys.executable, "-m", "gatekeeper", "up", str(home.copy), "--shared", str(home.shared),
-                  "--helper", helper, "--project", str(project)], log_path, home.root)
+                  "--helper", helper, "--project", str(project)], log_path, home.root,
+                 drop=("ANTHROPIC_API_KEY",))   # `up` never needs the key; the page server holds its own copy
 
     def ready():
         if proc.poll() is not None:
@@ -1068,6 +1070,8 @@ def hooks_step(project: Path, home: Home, state: dict, person: str, mode: str) -
             say(line)
         if codex:
             say(hooks.CODEX_APPROVE)
+    for line in hooks.statusline_sync(project, home.copy):  # whatever is in place: the switch `room` may have changed
+        say(line)
     return hook_rows(project)
 
 
@@ -1469,7 +1473,7 @@ def run(args) -> int:
         stop_up(home)
         up = None
     if up is None:
-        up = start_up(home, copy, helper)
+        up = start_up(home, copy, helper, project)
         say(f"Started up for {helper} (process id {up}).")
 
     # -- hooks --
