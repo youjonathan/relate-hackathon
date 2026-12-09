@@ -169,11 +169,11 @@
     if (pl.fork) {
       h += '<div class="ag-fork attn">This plan has two current versions: a person must pick one before agents can start.</div>';
       (pl.versions || []).forEach(function (v) {
-        h += '<div class="note ag-quiet">' + esc(cut(v.sentence, 120)) + (v.signer ? '<span class="t3"> Signed by ' + esc(oneLine(v.signer)) + '</span>' : '') + '</div>';
+        h += '<div class="note ag-quiet">' + esc(cut(v.sentence, 120)) + (v.signer ? '<span class="t3"> Confirmed by ' + esc(oneLine(v.signer)) + '</span>' : '') + '</div>';
       });
       return h + '</div>';
     }
-    if (!pl.version) return h + (err ? '' : '<div class="note ag-quiet">No plan is signed yet.</div>') + '</div>';
+    if (!pl.version) return h + (err ? '' : '<div class="note ag-quiet">No plan is confirmed yet.</div>') + '</div>';
     h += '<div class="note ag-quiet">' + esc(cut(pl.version.sentence, 120)) + '</div>';
     var ids = {}, byParent = {}, roots = [];
     pl.parts.forEach(function (p) { ids[p.id] = true; });

@@ -1,5 +1,5 @@
 #!/bin/sh
-# From a project with a kit to a night of AI helpers working its team plan: ./all-nighter start --parts ... --until 08:00 --cap 80%. Run it in your project's folder (docs/overnight.md).
+# From a project with a kit to a night of AI helpers working its team plan: ./all-nighter start --parts ... --until 08:00 --cap 6. Run it in your project's folder (docs/overnight.md).
 self=$0
 while [ -L "$self" ]; do
     target=$(readlink "$self")
