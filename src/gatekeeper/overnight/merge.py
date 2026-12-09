@@ -503,6 +503,56 @@ def merge_lock(integration_worktree: Path):
             fcntl.flock(held, fcntl.LOCK_UN)
 
 
+MERGED_AT = "merged-at.json"  # in the run folder: where the run's merged branch must be ({"commit"}; the run alone writes it)
+MOVED = "merged-moved.json"  # in the run folder: written once when something else moved the merged branch ({"expected","found"})
+
+
+def _short(commit: str | None) -> str:
+    return (commit or "nothing")[:7]
+
+
+def _moved_check(tree: Path, log_path: Path | None) -> dict | None:
+    """Whether something other than the run moved the run's merged branch or the integration worktree's HEAD.
+    The run keeps where they must be in its own folder (`MERGED_AT`: the commit of its last merge; before any
+    merge, the run's `base_commit`), found from a helper's test log (`<run folder>/helpers/<nn>/tests.txt`).
+    Returns None when they are there (or the run folder says nothing to compare), else a refused result: from
+    the first find on `MOVED` is kept, so no later merge is tried either, and only that first result carries
+    the card's question. A branch that cannot be read counts as moved."""
+    if not log_path:
+        return None
+    root = Path(log_path).parent.parent.parent
+    run_json = layout.read_json(root / "run.json")
+    if not isinstance(run_json, dict) or not run_json.get("integration_branch"):
+        return None
+    branch = run_json["integration_branch"]
+    kept = layout.read_json(root / MOVED)
+    first = not isinstance(kept, dict)
+    if first:
+        saved = layout.read_json(root / MERGED_AT)
+        expected = saved.get("commit") if isinstance(saved, dict) else None
+        expected = expected or run_json.get("base_commit")
+        if not isinstance(expected, str) or not expected:
+            return None
+        found = branch_tip(tree, f"refs/heads/{branch}")
+        head = _head(tree)
+        if found == expected and head == expected:
+            return None
+        found = found if found != expected else head
+        kept = {"expected": expected, "found": found}
+        try:
+            layout.write_json(root / MOVED, kept)
+        except OSError:
+            pass
+    expected, found = kept.get("expected"), kept.get("found")
+    result = {"merged": False, "commit": None, "tests_passed": None,
+              "reason": f"{branch} was moved by something other than the run, so nothing was merged"}
+    if first:
+        result.update(card_question=f"{branch} was moved by something other than the run (from {_short(expected)} to "
+                                    f"{_short(found)}); nothing more was merged tonight. Who looks at it?",
+                      card_why=_person_line(11))
+    return result
+
+
 def _recover_half_merge(tree: Path) -> str | None:
     """When the integration worktree is in the middle of a merge (its `MERGE_HEAD` exists: the process that
     began it died), undoes it with `git merge --abort` and cleans the worktree. Returns a plain line about it, else None."""
@@ -532,7 +582,15 @@ def try_merge(integration_worktree: Path, branch: str, test_cmd: str | None, tim
 
     def go() -> dict:
         recovered = _recover_half_merge(tree)
+        moved = _moved_check(tree, log_path)
+        if moved:
+            return moved
         result = _try_merge(tree, branch, test_cmd, timeout_min, log_path, start, bool(expected_token), shallow_file, poll)
+        if result.get("merged") and result.get("commit") and log_path:
+            try:  # where the merged branch must be from now on: the run's own merge commit
+                layout.write_json(Path(log_path).parent.parent.parent / MERGED_AT, {"commit": result["commit"]})
+            except OSError:
+                pass
         return {**result, "recovered": recovered} if recovered else result
 
     if locked:

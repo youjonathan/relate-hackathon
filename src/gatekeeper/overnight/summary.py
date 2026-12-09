@@ -797,6 +797,17 @@ def _readable(record: dict) -> dict:
     return out
 
 
+def _moved_after_last_merge(run_json: dict, merges: list, integration: str) -> str | None:
+    """The full id of the run's last merge commit when the run's merged branch no longer points at it (something
+    other than the run moved it, or it cannot be read), else None. Read-only, through the run's safe git settings."""
+    last = next((m.get("commit") for m in reversed(merges)
+                 if isinstance(m, dict) and m.get("merged") and isinstance(m.get("commit"), str) and m["commit"]), None)
+    project = run_json.get("project")
+    if not last or not (isinstance(project, str) and project):
+        return None
+    return None if merge.branch_tip(Path(project), f"refs/heads/{integration}") == last else last
+
+
 def build(run: RunPaths) -> dict:
     """The summary as data: cards first, then each helper (part, branch, how it ended, where it
     stopped), merges with their undo lines, sleep and restart gaps, the usage reading, the demo
@@ -837,8 +848,12 @@ def build(run: RunPaths) -> dict:
     demo = _demo_part(run, run_json)
     merged_any = any(h["merged"] for h in helpers)
     bring_in = None
+    moved_from = None
     if merged_any:
         bring_in = (f"git merge {integration}", run_json.get("project"))
+        moved_from = _moved_after_last_merge(run_json, merges, integration)
+        if moved_from:  # only what the run merged and checked is offered, never the branch a helper moved
+            bring_in = (f"git merge {moved_from}", run_json.get("project"))
     brings = [h["part"].get("title") or h["part"].get("id") or "a part" for h in helpers if h["merged"]]
     left_out = [{"part": h["part"], "branch": h["branch"]} for h in helpers
                 if h["branch"] and not h["merged"] and not h["did_not_start"]]
@@ -867,7 +882,10 @@ def build(run: RunPaths) -> dict:
         "cards": waiting,
         "demo": demo,
         "bring_in": ({"command": bring_in[0], "folder": bring_in[1], "brings": brings, "left_out": left_out,
-                      "text": f"To bring the work in, run this in {bring_in[1]}: {bring_in[0]}"}
+                      "text": (f"{integration} was moved after the run's last merge, so it is not offered. To bring in "
+                               f"only what the run merged and checked, run this in {bring_in[1]}: {bring_in[0]}"
+                               if moved_from else f"To bring the work in, run this in {bring_in[1]}: {bring_in[0]}"),
+                      **({"moved": True} if moved_from else {})}
                      if bring_in else None),
     }
 
