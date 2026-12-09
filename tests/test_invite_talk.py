@@ -71,7 +71,7 @@ def test_without_a_login_it_asks_for_one_and_makes_nothing(world):  # noqa: F811
 def test_a_refused_invite_is_its_one_plain_line(world):  # noqa: F811
     invitetalk.answer(world.oh.copy, "maya", "invite Priya @priya-dev")
     again = invitetalk.answer(world.oh.copy, "maya", "invite Priya @priya-dev")
-    assert "already used" in again["answer"] and "\n" not in again["answer"]
+    assert "already taken" in again["answer"] and "\n" not in again["answer"]
 
 
 def test_on_a_laptop_that_is_not_the_owners(example):  # noqa: F811

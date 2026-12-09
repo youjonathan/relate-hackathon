@@ -74,7 +74,7 @@ def test_with_a_github_login_the_line_offers_the_person_path(world):
     assert got["line"] == f"{join.script_line()} {got['code']} --github priya-gh --person priya"
     assert join.parse_code(got["code"])["copy"] == "priya-laptop"
     assert entry_of(world, "priya-laptop")["github"] == "priya-gh" and entry_of(world, "priya-laptop")["person"] == "priya"
-    with pytest.raises(invites.InviteError, match="already used"):   # the person is now in use
+    with pytest.raises(invites.InviteError, match="already taken"):   # the person is now in use
         invites.make(world.oh.root, "priya", github="priya-gh")
     named = invites.make(world.oh.root, "priya-mac", github="priya-gh", person="priya-p")
     assert named["name"] == "priya-mac" and named["line"].endswith(" --github priya-gh --person priya-p")
@@ -111,15 +111,15 @@ def test_an_invite_made_while_join_invite_waits_is_kept(world):
 
 
 @pytest.mark.parametrize("name, github, person, word", [
-    ("", None, None, "Give the invite a name"),
-    ("Not A Name!", None, None, "lowercase letters, digits and hyphens"),
-    ("a" * 24, None, None, "at most 23"),
-    ("maya-laptop", None, None, "already used"),
-    ("priya", "-bad-", None, "not a GitHub login"),
-    ("priya", "has space", None, "not a GitHub login"),
-    ("priya", None, "priya-p", "goes with a GitHub login"),
-    ("priya", "priya-gh", "maya", "already used"),
-    ("priya", "priya-gh", "Not Valid!", "is not a name"),
+    ("", None, None, invites.NAME_NEEDED),
+    ("Not A Name!", None, None, "A name uses letters, numbers and hyphens"),
+    ("a" * 24, None, None, "up to 23"),
+    ("maya-laptop", None, None, "already taken"),
+    ("priya", "-bad-", None, "isn’t a GitHub login"),
+    ("priya", "has space", None, "isn’t a GitHub login"),
+    ("priya", None, "priya-p", "needs a GitHub login too"),
+    ("priya", "priya-gh", "maya", "already taken"),
+    ("priya", "priya-gh", "Not Valid!", "can’t be a name here"),
 ])
 def test_refusals_are_one_plain_line_and_make_nothing(world, name, github, person, word):
     with pytest.raises(invites.InviteError) as e:
@@ -130,16 +130,16 @@ def test_refusals_are_one_plain_line_and_make_nothing(world, name, github, perso
 
 def test_a_taken_name_is_refused_once_made_or_asked(world):
     invites.make(world.oh.root, "priya")
-    with pytest.raises(invites.InviteTaken, match="already used"):
+    with pytest.raises(invites.InviteTaken, match="already taken"):
         invites.make(world.oh.root, "priya")
     world.plant_request("noor", "0123456789abcdef")
-    with pytest.raises(invites.InviteTaken, match="already used"):
+    with pytest.raises(invites.InviteTaken, match="already taken"):
         invites.make(world.oh.root, "noor")
 
 
 def test_a_laptop_that_is_not_the_owners_cannot_make_or_list(world):
     for fn in (lambda: invites.make(world.jh.root, "priya"), lambda: invites.state(world.jh.root)):
-        with pytest.raises(invites.InviteTaken, match="not the owner's"):
+        with pytest.raises(invites.InviteTaken, match=invites.NOT_OWNER):
             fn()
 
 
@@ -168,7 +168,7 @@ def test_on_the_routes_make_and_list(owned, monkeypatch):
         assert status == 200 and got["can_invite"] is True and got["why"] == ""
         assert [(d["name"], d["status"], d["line"]) for d in got["invites"]] == [(made["name"], "waiting", made["line"])]
         status, body = page.post("/api/invite", {"name": made["name"]})
-        assert status == 409 and body["ok"] is False and "already used" in body["reason"]
+        assert status == 409 and body["ok"] is False and "already taken" in body["reason"]
         for bad, code in (({"name": "Not Valid!"}, 422), ({"name": "x", "github": "-no-"}, 422), ({"name": 5}, 422),
                           ({}, 422), ({"name": "x", "person": "y"}, 422)):
             status, body = page.post("/api/invite", bad)
@@ -183,9 +183,9 @@ def test_on_a_laptop_that_is_not_the_owners_it_says_so_plainly(example, monkeypa
     try:
         status, got = page.get("/api/invite")
         assert status == 200 and got["can_invite"] is False and got["invites"] == []
-        assert "not the owner's" in got["why"] and "\n" not in got["why"]
+        assert got["why"] == invites.NOT_OWNER and "\n" not in got["why"]
         status, body = page.post("/api/invite", {"name": "quinn"})
-        assert status == 409 and "not the owner's" in body["reason"]
+        assert status == 409 and body["reason"] == invites.NOT_OWNER
     finally:
         page.stop()
 
