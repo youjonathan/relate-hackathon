@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -23,6 +24,8 @@ if _REAL_SESSION not in sys.path:
     sys.path.insert(0, _REAL_SESSION)
 
 import claude_token  # noqa: E402
+
+from ..name import PRODUCT_NAME  # noqa: E402
 
 LOGIN_NAMES = ("SSH_AUTH_SOCK", "GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN",
                "GIT_ASKPASS", "SSH_ASKPASS", "NPM_TOKEN", "NODE_AUTH_TOKEN", "YARN_NPM_AUTH_TOKEN", "TWINE_PASSWORD",
@@ -192,25 +195,85 @@ def _lines(folder: Path, *args: str) -> list[str]:
     return [line for line in done.stdout.split("\0") if line]
 
 
-def files_holding(worktree: Path, secret: str) -> list[str]:
-    """The staged or untracked files (not ignored) in `worktree` whose content holds `secret`, as paths
-    relative to it. With no secret, none."""
-    if not secret or len(secret) < 8:
+def _as_list(secret) -> list[str]:
+    """`secret` (one text, or a list of them) as the texts long enough to count: a shorter one matches too much."""
+    found = [secret] if isinstance(secret, str) else list(secret or ())
+    return [s for s in found if s and len(s) >= 8 and "\n" not in s]
+
+
+def files_holding(worktree: Path, secret) -> list[str]:
+    """The staged or untracked files (not ignored) in `worktree` whose content holds `secret` (one text, or a
+    list of them: any one counts), as paths relative to it. With no secret, none."""
+    secrets = _as_list(secret)
+    if not secrets:
         return []
     worktree = Path(worktree)
     found = set()
-    # the secret goes in on standard input (`-f -`), never in an argument list another program could read
+    # the secrets go in on standard input (`-f -`), one per line, never in an argument list another program could read
     done = subprocess.run(git_args("-C", str(worktree), "grep", "--cached", "-l", "-z", "-F", "-f", "-"),
-                          input=secret + "\n", capture_output=True, text=True, env=git_env())
+                          input="\n".join(secrets) + "\n", capture_output=True, text=True, env=git_env())
     found.update(name for name in done.stdout.split("\0") if name)
-    needle = secret.encode()
+    needles = [s.encode() for s in secrets]
     for name in _lines(worktree, "ls-files", "-z", "--others", "--exclude-standard"):
         try:
-            if needle in (worktree / name).read_bytes():
-                found.add(name)
+            data = (worktree / name).read_bytes()
         except OSError:
             continue
+        if any(n in data for n in needles):
+            found.add(name)
     return sorted(found)
+
+
+# ---- the kit's private keys -------------------------------------------------------------------
+
+KEY_TAIL = 32  # characters from the end of a key's base64 text that count as the key on their own
+
+
+def config_folder() -> Path:
+    """The kit's config folder (`~/.config/relate-hackathon`): `owner.key` is there."""
+    return Path.home() / ".config" / PRODUCT_NAME
+
+
+def key_folders(copy) -> list[Path]:
+    """The folders a helper may not read: the copy's `keys/` and the kit's config folder."""
+    return [Path(copy) / "keys", config_folder()]
+
+
+def _key_needles(text: str) -> list[str]:
+    """What counts as one key's text, each a single line: the base64 body of a PEM key on one line (what a
+    copy of only the body, or the whole file, holds), the last `KEY_TAIL` characters of it (the part that is the
+    secret itself, not the fixed start every key of its kind shares; it still matches when the body is wrapped
+    on lines at least that long), and for any other private key file (an encrypted one is JSON) each run of
+    32 or more base64 characters and the last `KEY_TAIL` of it. Not the key's armor lines (`-----BEGIN ...`):
+    any key has those."""
+    found = []
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    body = "".join(line for line in lines if not line.startswith("-----"))
+    for run in [body, *re.findall(r"[A-Za-z0-9+/=_-]{32,}", text)]:
+        if len(run) >= KEY_TAIL:
+            found += [run, run[-KEY_TAIL:]]
+    return list(dict.fromkeys(found))
+
+
+def key_texts(copy, config: Path | None = None) -> list[str]:
+    """The strings that stand for the kit's private keys, from each file in the copy's `keys/` folder and
+    `owner.key` in the config folder (read now, never kept: a key added tonight counts). A folder or file that
+    is not there or cannot be read gives nothing (a run with no keys is not an error). Never printed."""
+    config = config_folder() if config is None else Path(config)
+    paths = []
+    try:
+        paths = sorted(p for p in (Path(copy) / "keys").iterdir() if p.is_file()) if copy else []
+    except OSError:
+        pass
+    paths.append(config / "owner.key")
+    found = []
+    for path in paths:
+        try:
+            text = path.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            continue
+        found += _key_needles(text)
+    return list(dict.fromkeys(found))
 
 
 def _needles(secret: str) -> list[bytes]:
@@ -222,18 +285,29 @@ def _needles(secret: str) -> list[bytes]:
 
 def history_holds(folder: Path, base: str, branch: str, secret: str, timeout: float | None = None,
                   strict: bool = False, shallow_file=None) -> bool:
-    """Whether any commit in `base..branch` holds `secret`, read two ways with the safe settings above. (1) The
+    """Whether any commit in `base..branch` holds `secret` (see `history_finds`: this is one text in one
+    group). With no secret, False."""
+    return bool(history_finds(folder, base, branch, {"secret": secret}, timeout, strict, shallow_file))
+
+
+def history_finds(folder: Path, base: str, branch: str, groups: dict, timeout: float | None = None,
+                  strict: bool = False, shallow_file=None) -> set:
+    """The names in `groups` (name -> a text, or a list of texts) that any commit in `base..branch` holds (any
+    one text of a name counts), read two ways with the safe settings above, once for all of them. (1) The
     raw commit objects (`git rev-list`, then `git cat-file --batch`): every header (author, committer, any extra
     header or signature) and the message exactly as stored, searched as UTF-8, UTF-16 and UTF-32 bytes. (2) The
     text of `git log -p` with the settings that change it pinned (`READ_CONFIG`, `--encoding=UTF-8`,
     `--no-show-signature`, `--diff-merges=separate`, root commits shown, no text conversion and no outside diff
     program): the message decoded, the author and committer names and emails, the file names and every added
-    line, binary files as text, a merge commit's changes against each parent. Read here in Python: the secret
-    is never in an argument. With no secret, False. `timeout` (seconds) is for the whole read: past it
+    line, binary files as text, a merge commit's changes against each parent. Read here in Python: a secret
+    is never in an argument. A text shorter than 8 characters (or with a line break in it) is left out; with
+    nothing left, the empty set. `timeout` (seconds) is for the whole read: past it
     `subprocess.TimeoutExpired` is raised (the git process group is killed); `strict` raises `RuntimeError` when
     git fails (otherwise a failed read is an empty history). `shallow_file` is `read_env`'s."""
-    if not secret or len(secret) < 8:
-        return False
+    groups = {name: _as_list(texts) for name, texts in groups.items()}
+    groups = {name: texts for name, texts in groups.items() if texts}
+    if not groups:
+        return set()
     deadline = None if timeout is None else time.monotonic() + timeout
 
     def left() -> float | None:
@@ -250,20 +324,23 @@ def history_holds(folder: Path, base: str, branch: str, secret: str, timeout: fl
     if listed.returncode != 0:
         if strict:
             raise RuntimeError("git could not read the history")
-        return False
+        return set()
+    found: set = set()
     ids = [line for line in listed.stdout.split() if line]
     if ids:
         raw = run_limited(git_args(*where, "cat-file", "--batch"), env, left(), input=("\n".join(ids) + "\n").encode())
         if raw.returncode != 0 and strict:
             raise RuntimeError("git could not read the history")
-        if any(n in raw.stdout for n in _needles(secret)):
-            return True
+        found |= {name for name, texts in groups.items()
+                  if any(n in raw.stdout for text in texts for n in _needles(text))}
+    if len(found) == len(groups):
+        return found
     done = run_limited(git_args(*READ_CONFIG, *where, "log", "-p", "-a", "--diff-merges=separate", "--no-renames",
                                 *READ_DIFF, "--no-show-signature", "--no-color", "--encoding=UTF-8",
                                 "--format=%H%n%an%n%ae%n%cn%n%ce%n%B", f"{base}..{branch}"), env, left())
     if strict and done.returncode != 0:
         raise RuntimeError("git could not read the history")
-    return secret.encode() in done.stdout
+    return found | {name for name, texts in groups.items() if any(t.encode() in done.stdout for t in texts)}
 
 
 # ---- the test command's own sandbox -----------------------------------------------------------

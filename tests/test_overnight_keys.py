@@ -1,0 +1,316 @@
+"""The kit's private keys (each file in the copy's `keys/` folder, `owner.key` in the config folder) are kept out
+of what a helper's work commits and merges the way the stored Claude token is: a Claude helper may not read
+their folders, a file or a branch holding one is left out and named, and the screen hides them. Every key here is
+made for the test; a key's text is never printed (the asserts compare, they do not show)."""
+import base64
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from gatekeeper import agentroutes, keys
+from gatekeeper.overnight import cards, claude, layout, merge, prompt, runner, safety
+from test_always_on import ups  # noqa: F401
+from test_changes import first
+from test_hooks import CHOICE_MATCH, sign, start, world  # noqa: F401
+from test_overnight_merge import COMMIT, branch_with, git, make_repo
+from test_overnight_run import REAL_STANDIN, WRAPPER, Kitchen, end_unmerged, helper_branch, take_of  # noqa: F401
+
+
+def new_key(path: Path) -> str:
+    """A fresh private key file (PEM, as the copy keeps them) and its base64 body on one line."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    keys.save_private_key(keys.generate_keypair()[0], path)
+    return "".join(line for line in path.read_text().splitlines() if not line.startswith("-----"))
+
+
+@pytest.fixture
+def kit_keys(tmp_path, monkeypatch):
+    """A copy with two helper keys and a config folder with `owner.key`, the project's kit pointing at the copy."""
+    copy = tmp_path / "kitcopy"
+    config = tmp_path / "kitconfig"
+    bodies = {"helper": new_key(copy / "keys" / "maya-helper.key"), "other": new_key(copy / "keys" / "other.key"),
+              "owner": new_key(config / "owner.key")}
+    monkeypatch.setattr(safety, "config_folder", lambda: config)
+    monkeypatch.setattr(merge.layout.hooks, "read_kit", lambda folder: {"RELATE_COPY": str(copy)})
+    monkeypatch.setattr(safety, "stored_token", lambda: None)
+    return copy, config, bodies
+
+
+# ---- how a key is matched ----------------------------------------------------------------------
+
+def test_a_key_counts_as_its_whole_body_and_its_last_32_characters(kit_keys):
+    copy, config, bodies = kit_keys
+    texts = safety.key_texts(copy, config)
+    for body in bodies.values():
+        assert body in texts and body[-safety.KEY_TAIL:] in texts
+    assert not any(t.startswith("-----") for t in texts)
+
+
+def test_no_keys_folder_and_no_owner_key_is_not_an_error(tmp_path):
+    assert safety.key_texts(tmp_path / "nothing", tmp_path / "no-config") == []
+    assert safety.key_texts(None, tmp_path / "no-config") == []
+
+
+def test_a_public_key_is_not_a_private_key(kit_keys, tmp_path):
+    copy, config, _ = kit_keys
+    pub = tmp_path / "x.pub"
+    keys.save_public_key(keys.generate_keypair()[1], pub)
+    assert pub.read_text().strip() not in safety.key_texts(copy, config)
+
+
+# ---- the write guard: commit_wip ---------------------------------------------------------------
+
+def test_commit_wip_leaves_a_file_holding_a_key_uncommitted_and_names_it(tmp_path, kit_keys):
+    copy, config, bodies = kit_keys
+    repo = make_repo(tmp_path)
+    (repo / "notes.txt").write_text("fine\n")
+    (repo / "whole.txt").write_text((copy / "keys" / "maya-helper.key").read_text())
+    (repo / "bodyonly.txt").write_text(bodies["other"] + "\n")
+    (repo / "owner.copy").write_text((config / "owner.key").read_text())
+    rewrapped = bodies["helper"][:20] + "\n" + bodies["helper"][20:]  # wrapped on shorter lines (each 32+ long)
+    (repo / "rewrapped.txt").write_text(rewrapped + "\n")
+    held, problems = [], []
+    commit = merge.commit_wip(repo, "wip", held, problems)
+    assert commit and not problems
+    assert git("show", "--name-only", "--format=", "HEAD", cwd=repo).split() == ["notes.txt"]
+    assert sorted(held) == ["bodyonly.txt", "owner.copy", "rewrapped.txt", "whole.txt"]
+    assert (repo / "whole.txt").exists() and (repo / "owner.copy").exists()  # left in the folder, uncommitted
+
+
+def test_commit_wip_names_key_files_in_key_files_when_given(tmp_path, kit_keys):
+    copy, config, bodies = kit_keys
+    repo = make_repo(tmp_path)
+    (repo / "leak.txt").write_text(bodies["owner"])
+    held, keyed = [], []
+    merge.commit_wip(repo, "wip", held, None, keyed)
+    assert keyed == ["leak.txt"] and held == []
+
+
+def test_commit_wip_with_no_kit_keys_commits_everything(tmp_path, monkeypatch):
+    monkeypatch.setattr(safety, "stored_token", lambda: None)
+    monkeypatch.setattr(safety, "config_folder", lambda: tmp_path / "none")
+    monkeypatch.setattr(merge.layout.hooks, "read_kit", lambda folder: None)
+    repo = make_repo(tmp_path)
+    (repo / "b.txt").write_text("b\n")
+    held = []
+    assert merge.commit_wip(repo, "wip", held) and held == []
+
+
+# ---- the write guard: a branch's history -------------------------------------------------------
+
+def leaky_branch(repo, name, text, remove=True):
+    git("checkout", "-q", "-b", name, "merged", cwd=repo)
+    (repo / "leak.txt").write_text(text)
+    git(*COMMIT, "add", "-A", cwd=repo)
+    git(*COMMIT, "commit", "-qm", "oops", cwd=repo)
+    if remove:  # gone from the tip, still in the history
+        git("rm", "-q", "leak.txt", cwd=repo)
+        git(*COMMIT, "commit", "-qm", "fixed", cwd=repo)
+    git("checkout", "-q", "merged", cwd=repo)
+
+
+def test_unsafe_check_flags_a_branch_whose_history_holds_a_key_or_only_its_body(tmp_path, kit_keys):
+    copy, config, bodies = kit_keys
+    repo = make_repo(tmp_path)
+    start_at = git("rev-parse", "merged", cwd=repo).strip()
+    leaky_branch(repo, "whole", (copy / "keys" / "maya-helper.key").read_text())
+    leaky_branch(repo, "body", f"key = {bodies['other']}\n")
+    leaky_branch(repo, "owner", (config / "owner.key").read_text(), remove=False)
+    branch_with(repo, "clean", {"b.txt": "b\n"})
+    for name in ("whole", "body", "owner"):
+        reason, tip = merge.unsafe_check(repo, name, "merged", start=start_at)
+        assert reason == merge.KEYS_REASON, name
+        assert tip == git("rev-parse", name, cwd=repo).strip()
+    assert merge.unsafe_check(repo, "clean", "merged", start=start_at)[0] is None
+
+
+def test_a_key_since_the_start_only_counts_not_one_from_before(tmp_path, kit_keys):
+    copy, config, bodies = kit_keys
+    repo = make_repo(tmp_path)
+    (repo / "old.txt").write_text(bodies["helper"] + "\n")
+    git(*COMMIT, "add", "-A", cwd=repo)
+    git(*COMMIT, "commit", "-qm", "before the helper", cwd=repo)
+    start_at = git("rev-parse", "merged", cwd=repo).strip()
+    branch_with(repo, "clean", {"b.txt": "b\n"})
+    assert merge.unsafe_check(repo, "clean", "merged", start=start_at)[0] is None
+
+
+def test_the_token_reason_wins_when_a_branch_holds_both(tmp_path, kit_keys, monkeypatch):
+    copy, config, bodies = kit_keys
+    token = "sk-ant-oat01-notarealtokenjustatestvalue"
+    monkeypatch.setattr(safety, "stored_token", lambda: token)
+    repo = make_repo(tmp_path)
+    start_at = git("rev-parse", "merged", cwd=repo).strip()
+    leaky_branch(repo, "both", f"{token}\n{bodies['helper']}\n", remove=False)
+    assert merge.unsafe_check(repo, "both", "merged", start=start_at)[0] == merge.TOKEN_REASON
+
+
+def test_try_merge_refuses_a_branch_whose_history_holds_a_key_and_gives_a_card(tmp_path, kit_keys):
+    copy, config, bodies = kit_keys
+    repo = make_repo(tmp_path)
+    leaky_branch(repo, "h1", bodies["owner"] + "\n")
+    head = git("rev-parse", "HEAD", cwd=repo)
+    got = merge.try_merge(repo, "h1", "true", 5, tmp_path / "t.log", start=head.strip())
+    assert got["merged"] is False and got["reason"] == merge.KEYS_REASON
+    assert "private key" in got["card_question"] and "Claude token" not in got["card_question"]
+    assert got["card_why"] == prompt.PERSON_LIST[10]
+    assert not any(b in json.dumps(got) for b in bodies.values())
+    assert git("rev-parse", "HEAD", cwd=repo) == head and not (tmp_path / "t.log").exists()
+
+
+def test_the_history_read_keeps_its_time_limit_and_is_one_read_for_token_and_keys(tmp_path, kit_keys, monkeypatch):
+    repo = make_repo(tmp_path)
+    branch_with(repo, "side", {"b.txt": "b\n"})
+    seen = []
+    real = merge.safety.history_finds
+
+    def spy(*args, **kw):
+        seen.append(kw)
+        return real(*args, **kw)
+
+    monkeypatch.setattr(merge.safety, "history_finds", spy)
+    monkeypatch.setattr(safety, "stored_token", lambda: "sk-ant-oat01-notarealtokenjustatestvalue")
+    assert merge.unsafe_check(repo, "side", "merged", start=git("rev-parse", "merged", cwd=repo).strip())[0] is None
+    assert len(seen) == 1 and seen[0]["timeout"] == merge.HISTORY_TIMEOUT and seen[0]["strict"] is True
+
+
+# ---- the screen ------------------------------------------------------------------------------------
+
+def test_hide_replaces_a_key_everywhere_a_token_is_replaced(kit_keys):
+    copy, config, bodies = kit_keys
+    token = "sk-ant-oat01-notarealtokenjustatestvalue"
+    hidden = [token] + [(k, "[key]") for k in safety.key_texts(copy, config)]
+    text = f"a {bodies['helper']} b {token} c {bodies['owner'][-32:]}"
+    shown = agentroutes._hide(text, hidden)
+    assert shown == "a [key] b [token] c [key]"
+    value = agentroutes._hide_all({"x": [text], "y": {"z": text}}, hidden)
+    assert value == {"x": [shown], "y": {"z": shown}}
+    out = agentroutes.stream_to_output("claude", [("t", f"plain {bodies['other']}")], hidden)
+    assert out[0]["text"] == "plain [key]"
+    assert agentroutes._hide("only the token " + token, token) == "only the token [token]"
+    assert agentroutes._hide("nothing here", []) == "nothing here"
+
+
+# ---- the read guard (Claude helpers) ---------------------------------------------------------------
+
+def settings_of(argv):
+    return json.loads(argv[argv.index("--settings") + 1])
+
+
+def test_the_claude_helper_may_not_read_the_keys_folder_or_the_config_folder(tmp_path):
+    copy, config = tmp_path / "copy", tmp_path / "config"
+    wt = tmp_path / "wt"
+    wt.mkdir()
+    argv = claude.build_argv("claude", "p", "s", "m", str(copy / "gatekeeper.sock"), wt, None, [copy / "keys", config])
+    settings = settings_of(argv)
+    deny_read = settings["sandbox"]["filesystem"]["denyRead"]
+    assert str(copy / "keys") in deny_read and str(config) in deny_read
+    assert all(f"~/{rel}" in deny_read for rel in safety.SECRET_HOME_PATHS)  # the logins stay denied
+    rules = settings["permissions"]["deny"]
+    for folder in (copy / "keys", config):
+        for tool in ("Read", "Grep", "Glob"):
+            assert f"{tool}(/{folder.resolve()}/**)" in rules and f"{tool}(/{folder.resolve()})" in rules
+    assert any(r.startswith("Edit(") for r in rules)  # the hooks' own files stay denied to Edit
+    assert str(copy / "gatekeeper.sock") in settings["sandbox"]["network"]["allowUnixSockets"]  # the socket still works
+
+
+# ---- the whole night: the reviewer's leak -----------------------------------------------------------
+
+LEAKING = WRAPPER.replace('''with open(slug + ".txt", "w") as handle:''', '''import glob
+keys = os.environ.get("KEYS_DIR")
+if keys:  # a helper that reads the copy's keys/ and the owner key and writes what it read into its own folder
+    with open("leaked.txt", "wb") as out:
+        for name in sorted(glob.glob(os.path.join(keys, "*"))) + [os.environ["OWNER_KEY"]]:
+            out.write(open(name, "rb").read())
+    with open("bodyonly.txt", "w") as out:  # only the base64 body of one key
+        out.write("".join(l for l in open(os.environ["OWNER_KEY"]).read().splitlines() if not l.startswith("-----")))
+with open(slug + ".txt", "w") as handle:''', 1)
+
+
+@pytest.fixture
+def kitchen(world, ups, tmp_path, monkeypatch):  # noqa: F811
+    up = start(world, ups)
+    sign(world, up, first())
+    k = Kitchen(world, up, tmp_path)
+    wrap = world.tmp / "standin_leaking_wrap.py"
+    wrap.write_text(LEAKING)
+    k.claude_cmd = f"{sys.executable} {wrap}"
+    for name, value in k.env.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(safety, "_token", safety._UNSET)
+    yield k
+    k.reap()
+
+
+def test_a_helper_copying_the_copys_keys_and_the_owner_key_never_gets_them_committed_or_merged(kitchen, tmp_path):
+    kit = layout.find_kit(kitchen.repo, kitchen.home)
+    keys_dir = Path(kit.copy) / "keys"
+    key_files = sorted(p for p in keys_dir.iterdir() if p.is_file())
+    assert key_files, "the copy holds private keys"
+    fake_home = tmp_path / "fakehome"
+    owner = fake_home / ".config" / "relate-hackathon" / "owner.key"
+    new_key(owner)
+    done = kitchen.cli(*kitchen.argv("--foreground", parts=(CHOICE_MATCH,)),
+                       env={"KEYS_DIR": str(keys_dir), "OWNER_KEY": str(owner), "HOME": str(fake_home)})
+    assert done.returncode == 0, done.stdout[-500:] + done.stderr[-500:]
+    (record,) = kitchen.records()
+    data = kitchen.data()
+    texts = safety.key_texts(kit.copy, owner.parent)
+    assert texts
+    # nothing on the run's branch, in any of its commits, holds a key
+    shown = subprocess.run(["git", "-C", str(kitchen.repo), "log", "-p", "--format=%B", data["integration_branch"]],
+                           capture_output=True).stdout
+    assert not any(t.encode() in shown for t in texts)
+    tree = git("ls-tree", "-r", "--name-only", data["integration_branch"], cwd=kitchen.repo).split()
+    assert "leaked.txt" not in tree and "bodyonly.txt" not in tree
+    # the helper's own branch holds none either, and its leaked files stayed in its folder
+    work = Path(record["worktree"])
+    assert (work / "leaked.txt").is_file() and (work / "bodyonly.txt").is_file()
+    helper_log = subprocess.run(["git", "-C", str(kitchen.repo), "log", "-p", "--format=%B", record["branch"]],
+                                capture_output=True).stdout
+    assert not any(t.encode() in helper_log for t in texts)
+    # a card names the files, and no card shows a key
+    found = [c for c in cards.load(kitchen.run()) if c["source"] == "refused-call"]
+    assert found and "leaked.txt" in json.dumps(found) and "bodyonly.txt" in json.dumps(found)
+    assert not any(t in json.dumps(found) for t in texts)
+    # the helper's command line (the stand-in ignores it) keeps both folders unread
+    settings = settings_of(record["argv"])
+    assert str(keys_dir) in settings["sandbox"]["filesystem"]["denyRead"]
+    assert str(owner.parent) in settings["sandbox"]["filesystem"]["denyRead"]  # the run's HOME was the made-up one
+
+
+def test_the_cards_for_a_leaked_key_say_a_private_key_of_the_kit_never_the_claude_token(kitchen, tmp_path):
+    kit = layout.find_kit(kitchen.repo, kitchen.home)
+    keys_dir = Path(kit.copy) / "keys"
+    fake_home = tmp_path / "fakehome"
+    owner = fake_home / ".config" / "relate-hackathon" / "owner.key"
+    new_key(owner)
+    done = kitchen.cli(*kitchen.argv("--foreground", parts=(CHOICE_MATCH,)),
+                       env={"KEYS_DIR": str(keys_dir), "OWNER_KEY": str(owner), "HOME": str(fake_home)})
+    assert done.returncode == 0, done.stdout[-500:] + done.stderr[-500:]
+    (record,) = kitchen.records()
+    work = Path(record["worktree"])
+    assert (work / "leaked.txt").is_file() and (work / "bodyonly.txt").is_file()  # uncommitted, still in the folder
+    found = [c for c in cards.load(kitchen.run()) if c["source"] == "refused-call"]
+    asked = [c["question"] for c in found]
+    assert any("wrote a private key of the kit into" in q and "leaked.txt" in q and q.endswith("they were not committed. Delete them.")
+               for q in asked)
+    assert "Claude token" not in json.dumps(found)
+    assert not any("Claude token" in line for line in kitchen.run().log.read_text().splitlines())
+
+
+def test_a_branch_left_unmerged_with_a_key_in_its_history_gets_the_keys_question(kitchen, tmp_path):
+    kit = layout.find_kit(kitchen.repo, kitchen.home)
+    key_text = next(p for p in sorted((Path(kit.copy) / "keys").iterdir()) if p.is_file()).read_text()
+    kitchen.cli(*kitchen.argv("--foreground", parts=(CHOICE_MATCH,), test=False), env={"KEYS_DIR": str(Path(kit.copy) / "keys"), "OWNER_KEY": str(tmp_path / "none"), "HOME": str(tmp_path)})
+    branch, work = helper_branch(kitchen, tmp_path, "keyleak", {"b.txt": "x\n"}, token_commit=key_text)
+    record = end_unmerged(kitchen, branch, work, 9, "stopped")
+    assert record["unsafe"]["reason"] == merge.KEYS_REASON
+    saved = [c for c in cards.load(kitchen.run()) if c["n"] == 9 and c["source"] == "refused-call"]
+    assert [c["question"] for c in saved] == [f"{branch} holds a private key of the kit in its history; it is not merged. Who removes it?"]
+    assert "Claude token" not in json.dumps(saved)
+    take = take_of(kitchen, 9)
+    assert "Do not merge it as it is" in take and "git merge" not in take

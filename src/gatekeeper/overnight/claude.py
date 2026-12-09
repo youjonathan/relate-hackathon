@@ -95,7 +95,10 @@ DENIED_TOOLS = tuple(rule for rule, _ in DENIED)
 # `decide` and `say-back` work, and the person's logins on disk cannot be read. The sandbox covers shell
 # commands only; the file tools are held to the worktree by `permissions.blockWritesOutsideWorkingDirectories`
 # (v2.1.314 and later) and one `Edit(//<worktree>/**)` allow rule (Edit rules cover Write and MultiEdit too).
-# The hooks' own files in the worktree are denied to both.
+# The hooks' own files in the worktree are denied to both. The copy's `keys/` folder and the kit's config
+# folder (`owner.key`) are denied to the sandbox (`denyRead`) and, as `Read` rules (which Claude Code also
+# applies to Grep and Glob), to the file tools: the hooks run outside the sandbox and the gatekeeper holds the
+# keys itself, so neither needs a helper's read.
 REGISTRIES = ("registry.npmjs.org", "pypi.org", "files.pythonhosted.org")
 HOOK_PATHS = (".relate-hook", ".claude/settings.json", ".claude/settings.local.json", ".codex",
               ".git")  # not `.claude/relate-hooks/`; `.git` is the worktree's pointer to its git folder
@@ -117,9 +120,18 @@ def hook_entries(kit) -> dict:
     return hooks.claude_hooks(kit.copy, kit.mode, kit.person, launcher)
 
 
-def sandbox_settings(socket: str | None, worktree: Path | None = None, hook_groups: dict | None = None) -> dict:
+def _rule_paths(path) -> list[str]:
+    """The absolute path of a folder as a permission rule writes it (`//` + the path), as it is and with its
+    links resolved when they differ, each with the folder's contents."""
+    given, real = str(Path(path).absolute()), str(Path(path).resolve())
+    return [f"/{p}{suffix}" for p in dict.fromkeys((given, real)) for suffix in ("", "/**")]
+
+
+def sandbox_settings(socket: str | None, worktree: Path | None = None, hook_groups: dict | None = None,
+                     keep_out: tuple | list = ()) -> dict:
     """The `--settings` object: the sandbox and the permission limits, with the gatekeeper's socket and the
-    helper's `worktree` when given, and the hooks (`hook_entries`) when given. Holds no token."""
+    helper's `worktree` when given, and the hooks (`hook_entries`) when given. `keep_out` is the folders no
+    shell command and no file tool may read (`safety.key_folders`). Holds no token."""
     unix = [socket] if socket else []
     allow_write: list[str] = []
     box: dict = {
@@ -132,6 +144,10 @@ def sandbox_settings(socket: str | None, worktree: Path | None = None, hook_grou
                        "denyWrite": []},
     }
     settings: dict = {"sandbox": box, "permissions": {"blockWritesOutsideWorkingDirectories": True}}
+    if keep_out:
+        box["filesystem"]["denyRead"] += [str(Path(p).absolute()) for p in keep_out]
+        settings["permissions"]["deny"] = [f"{tool}({rule})" for p in keep_out for rule in _rule_paths(p)
+                                           for tool in ("Read", "Grep", "Glob")]
     if hook_groups:
         settings["hooks"] = hook_groups
     if worktree is not None:
@@ -139,7 +155,8 @@ def sandbox_settings(socket: str | None, worktree: Path | None = None, hook_grou
         guarded = [f"{root}/{rel}" for rel in HOOK_PATHS]
         box["filesystem"]["denyWrite"] = guarded
         settings["permissions"]["allow"] = [f"Edit(/{root}/**)"]  # `//` + the absolute path, as an Edit rule writes it
-        settings["permissions"]["deny"] = [f"Edit(/{path}{'/**' if path.endswith('.codex') else ''})" for path in guarded]
+        settings["permissions"]["deny"] = settings["permissions"].get("deny", []) + [
+            f"Edit(/{path}{'/**' if path.endswith('.codex') else ''})" for path in guarded]
     return settings
 
 
@@ -268,15 +285,16 @@ def claim(ctx: HelperContext, session: str) -> tuple[bool, str]:
 
 
 def build_argv(claude_cmd: str, prompt: str, session: str, model: str, socket: str | None = None,
-               worktree: Path | None = None, hook_groups: dict | None = None) -> list[str]:
+               worktree: Path | None = None, hook_groups: dict | None = None,
+               keep_out: tuple | list = ()) -> list[str]:
     """The helper's command line (stream-json output, hook events, the session id, the model, the
-    deny-list, the sandbox with the gatekeeper's `socket`, file writes held to `worktree`, the hooks the run
+    deny-list, the sandbox with the gatekeeper's `socket`, file writes held to `worktree`, the folders of the kit's keys kept unread, the hooks the run
     gives it in `--settings` and no settings file loaded but the worktree's `local` one). Holds no token."""
     return [*shlex.split(claude_cmd), "-p", prompt, "--model", model, "--session-id", session,
             "--output-format", "stream-json", "--verbose", "--include-hook-events",
             "--setting-sources", SETTING_SOURCES, "--disable-slash-commands", "--max-turns", str(MAX_TURNS),
             "--allowedTools", ",".join(ALLOWED_TOOLS), "--disallowedTools", ",".join(DENIED_TOOLS),
-            "--settings", json.dumps(sandbox_settings(socket, worktree, hook_groups), separators=(",", ":"))]
+            "--settings", json.dumps(sandbox_settings(socket, worktree, hook_groups, keep_out), separators=(",", ":"))]
 
 
 def exclude_local_settings(worktree: Path) -> None:
@@ -322,7 +340,7 @@ def start(ctx: HelperContext) -> dict:
     text = prompt.helper_prompt(ctx.part, ctx.version, "claude", None, settings.get("test"))
     paths.prompt.write_text(text, encoding="utf-8")
     argv = build_argv(claude_cmd, text, session, model, str(ctx.kit.copy / "gatekeeper.sock"), ctx.worktree,
-                      groups)
+                      groups, safety.key_folders(ctx.kit.copy))
     record["pid"] = procs.spawn_stamped(argv, ctx.worktree, env, paths)
     record["argv"] = argv
     write_json(paths.record, record)

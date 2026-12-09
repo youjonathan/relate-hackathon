@@ -741,7 +741,7 @@ def test_a_branch_that_could_not_be_checked_says_so_and_gets_no_merge_line(tmp_p
     add_helper(run, 1, CAL, end="stopped", wip_commit="abc",
                unsafe={"reason": None, "checked": False, "why": "git could not list what the branch changes"})
     take = summary.build(run)["helpers"][0]["take_it"]
-    assert take == ("Its work is committed on its branch. It could not be checked for the stored Claude token or for "
+    assert take == ("Its work is committed on its branch. It could not be checked for the stored Claude token, a private key of the kit or for "
                     "changes to the hooks' own files, so look at it before you merge it "
                     "(git could not list what the branch changes).")
     assert "git merge" not in take

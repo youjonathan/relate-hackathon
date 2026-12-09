@@ -6,7 +6,7 @@ import re
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .layout import OvernightError, RunPaths, parse_utc
+from .layout import OvernightError, RunPaths, parse_utc, read_json
 from .procs import read_stamped
 
 MIN_REPORTED_PERCENT = 75   # Claude Code reports its week only past this percent
@@ -189,6 +189,9 @@ def died_end(run: RunPaths, rec: dict, now: datetime) -> datetime | None:
     from . import power
     seen = [beat["when"] for beat in power._read_heartbeats(run)[-1:]]
     if isinstance(rec.get("n"), int):
+        ended = time_of((read_json(run.helper(rec["n"]).exit) or {}).get("at"))  # its wrapper stopped it when the runner was gone
+        if ended is not None:
+            seen.append(ended)
         for when, _line in reversed(read_stamped(run.helper(rec["n"]).stream)):
             found = time_of(when)
             if found is not None:
@@ -287,7 +290,7 @@ def _window_name(window: str) -> str:
     return {"five_hour": "5-hour", "seven_day": "week", "unknown": "usage"}.get(window, window.replace("_", " "))
 
 
-def check(run: RunPaths, settings: dict, records: list[dict], now: datetime) -> dict:
+def check(run: RunPaths, settings: dict, records: list[dict], now: datetime, write: bool = True) -> dict:
     """Returns {"over": bool, "line": str, "reading": dict|None, "codex_limit": bool, "claude_limit": str|None}.
 
     A percent cap: the newest reading of the week window (`seven_day`) across every Claude helper's
@@ -297,7 +300,8 @@ def check(run: RunPaths, settings: dict, records: list[dict], now: datetime) -> 
     limit was reached: "claude_limit" then holds that window's name (such as "5-hour") and `line` says so;
     it does not by itself make `over` true (other helpers may go on). A Codex limit is said in `line` and
     in "codex_limit" and does not by itself make `over` true. Each new reading is added once to
-    usage.jsonl. Each stream is read only from where the last call stopped."""
+    usage.jsonl (not with `write=False`, for a caller that is not the runner: the Agents screen's Start only
+    asks whether the cap is reached). Each stream is read only from where the last call stopped."""
     cap = settings.get("cap") or {}
     rows, claude, codex_hit = [], [], False
     for rec in records:
@@ -332,7 +336,8 @@ def check(run: RunPaths, settings: dict, records: list[dict], now: datetime) -> 
     last_hours = [r for r in last if r.get("source") == "hours"]
     if last_hours and last_hours[-1].get("value") == rows[-1]["value"]:
         rows.pop()
-    _append(run, [r for r in rows if r["at"]])
+    if write:
+        _append(run, [r for r in rows if r["at"]])
 
     week = sorted((r for r in claude if r["window"] == WEEK and r["percent"] is not None),
                   key=lambda r: r["at"])

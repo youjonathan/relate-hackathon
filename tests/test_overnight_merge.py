@@ -827,11 +827,11 @@ def test_unsafe_reason_is_none_for_a_clean_branch_and_gives_the_history_read_a_t
     git("branch", "side", cwd=repo)
     monkeypatch.setattr(merge.safety, "stored_token", lambda: SECRET)
     seen = {}
-    real = merge.safety.history_holds
+    real = merge.safety.history_finds
     def spy(*args, **kw):
         seen.update(kw)
         return real(*args, **kw)
-    monkeypatch.setattr(merge.safety, "history_holds", spy)
+    monkeypatch.setattr(merge.safety, "history_finds", spy)
     assert merge.unsafe_reason(repo, "side", "merged", start=git("rev-parse", "merged", cwd=repo).strip()) is None
     assert seen["timeout"] == merge.HISTORY_TIMEOUT and seen["strict"] is True
 
@@ -842,13 +842,13 @@ def test_unsafe_reason_raises_when_the_history_read_runs_too_long_or_fails(tmp_p
     monkeypatch.setattr(merge.safety, "stored_token", lambda: SECRET)
     def slow(*a, **k):
         raise subprocess.TimeoutExpired("git", 1)
-    monkeypatch.setattr(merge.safety, "history_holds", slow)
+    monkeypatch.setattr(merge.safety, "history_finds", slow)
     start = git("rev-parse", "merged", cwd=repo).strip()
     with pytest.raises(merge.CouldNotCheck, match="too long"):
         merge.unsafe_reason(repo, "side", "merged", start=start)
     def broken(*a, **k):
         raise RuntimeError("git failed")
-    monkeypatch.setattr(merge.safety, "history_holds", broken)
+    monkeypatch.setattr(merge.safety, "history_finds", broken)
     with pytest.raises(merge.CouldNotCheck, match="history"):
         merge.unsafe_reason(repo, "side", "merged", start=start)
 
@@ -1178,14 +1178,14 @@ def test_a_branch_that_moves_after_it_was_checked_is_merged_as_checked_not_as_mo
     moved = git("rev-parse", "later", cwd=repo).strip()
     git("checkout", "-q", "merged", cwd=repo)
     start = git("rev-parse", "merged", cwd=repo).strip()
-    real = merge._history_holds_token
+    real = merge._history_holds
 
     def check_then_move(*a, **k):
         found = real(*a, **k)
         git("update-ref", "refs/heads/side", moved, cwd=repo)  # the helper is still running: the branch moves
         return found
 
-    monkeypatch.setattr(merge, "_history_holds_token", check_then_move)
+    monkeypatch.setattr(merge, "_history_holds", check_then_move)
     got = merge.try_merge(repo, "side", "true", 5, tmp_path / "t.log", start=start)
     assert got["merged"] is True, got
     assert git("rev-parse", "HEAD^2", cwd=repo).strip() == checked  # the commit that was read is the one merged

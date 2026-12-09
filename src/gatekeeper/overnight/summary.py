@@ -50,7 +50,8 @@ LIMIT_NOTE = re.compile(r"Claude's (.+?) limit was reached")
 TAMPERED = "Helper {n} changed the hook launcher in its folder"
 TAMPERED_ENDED = "was stopped because it changed the hook files in its folder"
 # how `merge.try_merge` words a branch it refused for safety
-UNSAFE_REASONS = ("it changes the hooks' own files", "a commit of it holds the stored Claude token")
+UNSAFE_REASONS = ("it changes the hooks' own files", "a commit of it holds the stored Claude token",
+                  "a commit of it holds a private key of the kit")
 UNSAFE_TAKE = 'Do not merge it as it is: see its card under "Waiting for you".'
 TAMPERED_NO_MERGE = "the helper changed the hook files in its folder and was stopped, so no merge was tried"
 GAP_WORDS = {
@@ -298,7 +299,7 @@ def _tampered(record: dict, saved_cards) -> bool:
 
 def _unsafe_branch(record: dict, last: dict | None, tampered: bool, saved_cards) -> bool:
     """Whether the run refused this helper's branch for safety, so it must not be merged as it is: its newest
-    merge try was refused for the stored Claude token or for changing the hooks' own files (`merge.try_merge`),
+    merge try was refused for the stored Claude token, a private key of the kit or for changing the hooks' own files (`merge.try_merge`),
     the run saved the card for that refusal (it names the branch), or the helper was stopped for changing the
     hook files in its folder (`tampered`)."""
     if tampered:
@@ -309,11 +310,12 @@ def _unsafe_branch(record: dict, last: dict | None, tampered: bool, saved_cards)
     branch, n = record.get("branch"), record.get("n")
     return bool(branch) and any(
         isinstance(c, dict) and c.get("n") == n and c.get("source") == "refused-call"
-        and str(c.get("question") or "").startswith((f"{branch} changes ", f"{branch} holds the stored Claude token"))
+        and str(c.get("question") or "").startswith((f"{branch} changes ", f"{branch} holds the stored Claude token",
+                                                      f"{branch} holds a private key of the kit"))
         for c in saved_cards)
 
 
-UNCHECKED_TAKE = ("It could not be checked for the stored Claude token or for changes to the hooks' own files, "
+UNCHECKED_TAKE = ("It could not be checked for the stored Claude token, a private key of the kit or for changes to the hooks' own files, "
                   "so look at it before you merge it")
 
 
