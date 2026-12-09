@@ -38,7 +38,7 @@ def git_project(tmp_path):
 def fake_home(tmp_path, cls=start.Home):
     home = cls(tmp_path / "kit")
     home.copy.mkdir(parents=True)
-    (home.copy / "copy.toml").write_text('name = "maya-laptop"\n')
+    (home.copy / "copy.toml").write_text('name = "jonathan-laptop"\n')
     return home
 
 
@@ -105,7 +105,7 @@ def test_yes_installs_the_plugin_names_it_in_the_commit_note_and_is_not_asked_ag
     with_opencode_folder(second)
     home, state = fake_home(tmp_path), {}
     asked = terminal(monkeypatch, ["yes"])
-    rows = start.hooks_step(project, home, state, "maya", "tell")
+    rows = start.hooks_step(project, home, state, "jonathan", "tell")
     assert len(asked) == 1 and asked[0].startswith(f"OpenCode was found in this project (a .opencode folder in {second}).")
     assert state["opencode_hooks"] == "yes" and json.loads(home.state.read_text())["opencode_hooks"] == "yes"
     assert hooks.opencode_plugin_current(project) and not (second / PLUGIN).exists()
@@ -113,7 +113,7 @@ def test_yes_installs_the_plugin_names_it_in_the_commit_note_and_is_not_asked_ag
     out = capsys.readouterr().out
     assert f"{LAUNCHER}, {CLAUDE}, {PLUGIN}." in out
     assert out.count(hooks.OPENCODE_NOTE.format(plugin=PLUGIN)) == 1
-    start.hooks_step(project, home, dict(state), "maya", "tell")
+    start.hooks_step(project, home, dict(state), "jonathan", "tell")
     assert len(asked) == 1 and capsys.readouterr().out == ""
 
 
@@ -122,10 +122,10 @@ def test_no_is_kept_and_installs_no_plugin(tmp_path, monkeypatch, capsys):
     with_opencode_folder(second)
     home, state = fake_home(tmp_path), {}
     asked = terminal(monkeypatch, ["no"])
-    start.hooks_step(project, home, state, "maya", "tell")
+    start.hooks_step(project, home, state, "jonathan", "tell")
     assert state["opencode_hooks"] == "no" and not (project / PLUGIN).exists()
     assert hooks.OPENCODE_NOTE.format(plugin=PLUGIN) not in capsys.readouterr().out
-    start.hooks_step(project, home, dict(state), "maya", "tell")
+    start.hooks_step(project, home, dict(state), "jonathan", "tell")
     assert len(asked) == 1
 
 
@@ -133,7 +133,7 @@ def test_nothing_found_asks_nothing(tmp_path, monkeypatch):
     project, _second = git_project(tmp_path)
     home, state = fake_home(tmp_path), {}
     asked = terminal(monkeypatch, [])
-    start.hooks_step(project, home, state, "maya", "tell")
+    start.hooks_step(project, home, state, "jonathan", "tell")
     assert asked == [] and "opencode_hooks" not in state
 
 
@@ -142,14 +142,14 @@ def test_no_terminal_keeps_nothing_and_prints_the_command_with_codex_when_wanted
     with_opencode_folder(second)
     home, state = fake_home(tmp_path), {"codex_hooks": "yes"}
     no_terminal(monkeypatch)
-    start.hooks_step(project, home, state, "maya", "tell")
+    start.hooks_step(project, home, state, "jonathan", "tell")
     out = capsys.readouterr().out
     assert "opencode_hooks" not in state and not home.state.exists() and not (project / PLUGIN).exists()
     assert "Not asked (no terminal): OpenCode was found" in out
-    assert (f"python -m gatekeeper.hooks install {project} --shared --copy {home.copy} --person maya --mode tell "
+    assert (f"python -m gatekeeper.hooks install {project} --shared --copy {home.copy} --person jonathan --mode tell "
             "--codex --opencode") in out
     state = {}
-    start.hooks_step(project, home, state, "maya", "tell")
+    start.hooks_step(project, home, state, "jonathan", "tell")
     assert "--mode tell --opencode" in capsys.readouterr().out and "opencode_hooks" not in state
 
 
@@ -158,22 +158,22 @@ def test_a_kept_yes_installs_without_asking_and_a_kept_answer_means_no_search(tm
     home = fake_home(tmp_path)
     asked = terminal(monkeypatch, [])
     monkeypatch.setattr(start, "opencode_found", lambda p: pytest.fail("searched although an answer was kept"))
-    start.hooks_step(project, home, {"opencode_hooks": "yes"}, "maya", "tell")
+    start.hooks_step(project, home, {"opencode_hooks": "yes"}, "jonathan", "tell")
     assert asked == [] and hooks.opencode_plugin_current(project)
 
 
 def test_hooks_in_place_wants_the_plugin_to_be_the_current_copy_only_when_asked(tmp_path):
     project, _second = git_project(tmp_path)
     home = fake_home(tmp_path)
-    start.install_hooks(project, home.copy, "maya", "tell")
-    assert start.hooks_in_place(project, home.copy, "maya", "tell")
-    assert not start.hooks_in_place(project, home.copy, "maya", "tell", opencode=True)
-    changed = start.install_hooks(project, home.copy, "maya", "tell", opencode=True)
+    start.install_hooks(project, home.copy, "jonathan", "tell")
+    assert start.hooks_in_place(project, home.copy, "jonathan", "tell")
+    assert not start.hooks_in_place(project, home.copy, "jonathan", "tell", opencode=True)
+    changed = start.install_hooks(project, home.copy, "jonathan", "tell", opencode=True)
     assert changed == [PLUGIN]
-    assert start.hooks_in_place(project, home.copy, "maya", "tell", opencode=True)
+    assert start.hooks_in_place(project, home.copy, "jonathan", "tell", opencode=True)
     (project / PLUGIN).write_text(hooks.OPENCODE_PLUGIN_MARK + " an older copy\n")   # older: not the current copy
-    assert not start.hooks_in_place(project, home.copy, "maya", "tell", opencode=True)
-    assert start.hooks_in_place(project, home.copy, "maya", "tell")
+    assert not start.hooks_in_place(project, home.copy, "jonathan", "tell", opencode=True)
+    assert start.hooks_in_place(project, home.copy, "jonathan", "tell")
 
 
 def test_shared_files_and_bytes_include_the_plugin_only_when_wanted(tmp_path):
@@ -185,8 +185,8 @@ def test_shared_files_and_bytes_include_the_plugin_only_when_wanted(tmp_path):
 def test_the_closing_line_counts_working_folders_with_the_plugin(tmp_path):
     project, second = git_project(tmp_path)
     home = fake_home(tmp_path)
-    start.install_hooks(project, home.copy, "maya", "tell", opencode=True)
-    state = {"project": str(project), "person": "maya", "port": 1, "mode": "tell", "opencode_hooks": "yes"}
+    start.install_hooks(project, home.copy, "jonathan", "tell", opencode=True)
+    state = {"project": str(project), "person": "jonathan", "port": 1, "mode": "tell", "opencode_hooks": "yes"}
     words = start.closing_words(home, state, 1, 2, start.hook_rows(project))
     assert [w for w in words if w.startswith("  OpenCode plugin:")] == [start.opencode_closing_line(state)]
     assert "1 of 2 working folders" in start.opencode_closing_line(state)
@@ -221,32 +221,32 @@ def test_the_main_flow_makes_the_agents_offer_by_that_rule():
 def join_world(tmp_path):
     project, second = git_project(tmp_path)
     home = fake_home(tmp_path, JoinHome)
-    return project, second, home, {"version": 1, "project": str(project), "person": "maya", "mode": "tell"}
+    return project, second, home, {"version": 1, "project": str(project), "person": "jonathan", "mode": "tell"}
 
 
 def test_join_with_the_plugin_committed_asks_nothing_and_writes_nothing(tmp_path, monkeypatch):
     project, _second, home, state = join_world(tmp_path)
-    start.install_hooks(project, home.copy, "maya", "tell", opencode=True)
+    start.install_hooks(project, home.copy, "jonathan", "tell", opencode=True)
     before = (project / PLUGIN).read_bytes()
     no_terminal(monkeypatch)
-    assert join.join_opencode(project, home, state, "maya", "tell") is False
+    assert join.join_opencode(project, home, state, "jonathan", "tell") is False
     assert "opencode_hooks" not in state and (project / PLUGIN).read_bytes() == before
 
 
 def test_join_asks_once_where_the_plugin_is_absent_and_yes_writes_only_the_plugin(tmp_path, monkeypatch, capsys):
     project, second, home, state = join_world(tmp_path)
     with_opencode_folder(second)
-    start.install_hooks(project, home.copy, "maya", "tell")   # the owner's committed Claude files
+    start.install_hooks(project, home.copy, "jonathan", "tell")   # the owner's committed Claude files
     claude_before = {rel: (project / rel).read_bytes() for rel in (LAUNCHER, CLAUDE)}
     asked = terminal(monkeypatch, ["yes"])
-    assert join.join_opencode(project, home, state, "maya", "tell") is True
+    assert join.join_opencode(project, home, state, "jonathan", "tell") is True
     assert len(asked) == 1 and state["opencode_hooks"] == "yes"
     assert hooks.opencode_plugin_current(project)
     assert {rel: (project / rel).read_bytes() for rel in (LAUNCHER, CLAUDE)} == claude_before
     out = capsys.readouterr().out
     assert f"Commit these files in {project}: {PLUGIN}." in out
     assert "/.opencode/relate-hooks/" in hooks.exclude_file(project).read_text()
-    assert join.join_opencode(project, home, state, "maya", "tell") is False   # a second run: nothing to do
+    assert join.join_opencode(project, home, state, "jonathan", "tell") is False   # a second run: nothing to do
     assert len(asked) == 1
 
 
@@ -254,25 +254,25 @@ def test_join_no_is_kept_and_not_asked_again_and_no_terminal_prints_the_command(
     project, second, home, state = join_world(tmp_path)
     with_opencode_folder(second)
     asked = terminal(monkeypatch, ["no"])
-    assert join.join_opencode(project, home, state, "maya", "tell") is True
+    assert join.join_opencode(project, home, state, "jonathan", "tell") is True
     assert state["opencode_hooks"] == "no" and not (project / PLUGIN).exists()
-    assert join.join_opencode(project, home, state, "maya", "tell") is False and len(asked) == 1
+    assert join.join_opencode(project, home, state, "jonathan", "tell") is False and len(asked) == 1
     capsys.readouterr()
     monkeypatch.undo()
     monkeypatch.setattr(start, "processes_in", lambda folders: [])
     monkeypatch.setattr(start.shutil, "which", lambda name: None)
     fresh = {"version": 1, "project": str(project)}
-    assert join.join_opencode(project, home, fresh, "maya", "tell") is False
+    assert join.join_opencode(project, home, fresh, "jonathan", "tell") is False
     out = capsys.readouterr().out
-    assert "Not asked (no terminal): OpenCode was found" in out and "--person maya --mode tell --opencode" in out
+    assert "Not asked (no terminal): OpenCode was found" in out and "--person jonathan --mode tell --opencode" in out
     assert "opencode_hooks" not in fresh and not (project / PLUGIN).exists()
 
 
 def test_join_finding_no_opencode_asks_nothing(tmp_path, monkeypatch):
     project, _second, home, state = join_world(tmp_path)
     no_terminal(monkeypatch)
-    assert join.join_opencode(project, home, state, "maya", "tell") is False and state == {
-        "version": 1, "project": str(project), "person": "maya", "mode": "tell"}
+    assert join.join_opencode(project, home, state, "jonathan", "tell") is False and state == {
+        "version": 1, "project": str(project), "person": "jonathan", "mode": "tell"}
 
 
 def test_join_offers_the_sentences_yes_adds_no_declines_present_is_silent(tmp_path, monkeypatch, capsys):
@@ -301,11 +301,11 @@ def test_join_offers_the_agents_file_only_when_opencode_is_in_place_and_the_file
     project, _second, home, state = join_world(tmp_path)
     (project / "CLAUDE.md").write_text("# Notes\n")
     (project / "AGENTS.md").write_text("# Agents\n")
-    start.install_hooks(project, home.copy, "maya", "tell")   # no plugin: no AGENTS.md offer
+    start.install_hooks(project, home.copy, "jonathan", "tell")   # no plugin: no AGENTS.md offer
     asked = terminal(monkeypatch, ["no", "yes"])
     join.join_sentences(project, state)
     assert len(asked) == 1 and "agents_sentence" not in state and "say_back_sentence_agents" not in state
-    start.install_hooks(project, home.copy, "maya", "tell", opencode=True)   # plugin committed: the offer is made
+    start.install_hooks(project, home.copy, "jonathan", "tell", opencode=True)   # plugin committed: the offer is made
     join.join_sentences(project, state)
     assert len(asked) == 2 and str(project / "AGENTS.md") in asked[1]
     assert start.SAY_BACK_SENTENCE in (project / "AGENTS.md").read_text()
