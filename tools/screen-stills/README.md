@@ -13,7 +13,7 @@ From the repo root:
 
 The third play's wait holds for the whole demo story: the play has ended and `/api/demo` gives the same steps twice running, whatever state each step is in (with `demo_tests` on, step 2 reads "broken (test failed)", not "run it again").
 
-`--switch queue` or `--switch decided` takes only that screen's picture, with only that switch added through `RELATE_SWITCHES_ON` (the page server's environment): the saved example played to its end at the example's clock, `queue.png` being Product with the "Your turn" panel open (a moment may have opened it already; the tool presses the row only when it is closed) and `decided.png` being Product scrolled to its "AI decided" feed. On this code the example's record has no Decided lines (the code that writes them is not on `main`, `docs/decided.md`), so `decided.png` shows the feed's `no_code` state; the queue has its items.
+`--switch queue` or `--switch decided` takes only that screen's picture, with only that switch added through `RELATE_SWITCHES_ON` (the page server's environment): the saved example played to its end at the research clock (2026-12-11 18:00 UTC, 8 hours left), `queue.png` being Product with the "Your turn" panel open (a moment may have opened it already; the tool presses the row only when it is closed) and `decided.png` being Product scrolled to its "AI decided" feed. On this code the example's record has no Decided lines (the code that writes them is not on `main`, `docs/decided.md`), so `decided.png` shows the feed's `no_code` state; the queue has its items.
 
 It needs `/opt/miniconda3/bin/python` with Playwright, and the repo's `.venv` and `src/`.
 
@@ -36,26 +36,26 @@ It needs `/opt/miniconda3/bin/python` with Playwright, and the repo's `.venv` an
 | `research-card.png` | `#/research`, one waiting judgment card in full (its line, evidence, question and answer box), scrolled to the middle of the picture; nothing typed or sent |
 | `change-based-on.png` | `#/change/<version 2's id>`, with its "Based on" section in view |
 | `event-write-up.png` | `#/event`, scrolled to its "Before the write-up" line (how many questions wait for the team, with the link to Research) |
-| `research-open.png` | `#/research` at the example's clock, the first card's "Evidence" and "How we know" opened on the answered scoring line (with "Change my answer") |
-| `new-research.png` | `#/new`: the change in the main column, the passkey prompt and "Based on" in the right column |
-| `notes-research.png` | `#/notes` |
-| `event-research.png` | `#/event`: "Where the rules came from" and "About this event" in the right column |
+| `research-open.png` | `#/research` at 8 hours left (the research server's clock is 2026-12-11 18:00 UTC), the first card's "Evidence" and "How we know" opened on the answered scoring line (with "Change my answer") |
+| `new-research.png` | `#/new`, at 8 hours left: the change in the main column, the passkey prompt and "Based on" in the right column |
+| `notes-research.png` | `#/notes`, at 8 hours left |
+| `event-research.png` | `#/event`, at 8 hours left: "Where the rules came from" and "About this event" in the right column |
 
 `stills.log` beside them says what was taken, at which session time, and any page console errors.
 
 ## What it does
 1. plays the example into a new folder under `$TMPDIR` at the pace `instant until 11:01:30, 1x until 11:02:48, 0.0001x` (all times UTC): the records to 11:01:30 are written at once, the signing at 11:02:00 and the four hearings at 11:02:07 in real time, then so slowly that neither the 11:04:00 work of theo-codex-1 nor its 11:08:00 hearing arrives while the pictures are taken;
-2. starts every page server and play with `TZ=UTC`, the browser's own zone, and every page server on the example's fixed clock (2026-11-28 11:30:00 UTC, set the way `./try` reads it: `demostate.utcnow` is replaced in the tool's own command, the app is not changed), so Demo, Event, Product and the sky all say the same hours left (326.5) and a run on any day reads alike; serves the played copy with the page server (`--person maya`) and opens headless Chromium;
+2. starts every page server and play with `TZ=UTC`, the browser's own zone, and every page server on a fixed clock, set in the tool's own command (the example's clock, 2026-11-28 11:30:00 UTC, for every server but the research one in step 6 and the `--switch` run, which use the research clock, 2026-12-11 18:00 UTC; set the way `./try` reads it: `demostate.utcnow` is replaced in the tool's own command, the app is not changed), so Demo, Event, Product and the sky all say the same hours left (326.5 on the example's clock, 8 on the research clock) and a run on any day reads alike; serves the played copy with the page server (`--person maya`) and opens headless Chromium;
 3. reads version 2, the Calendar view part and theo-codex-1 from `/api/changes`, `/api/graph` and `/api/helpers`, waits until the session clock reaches 11:02:46, and takes each picture once its screen has finished drawing (for Notes: either its "not built" line or more than 40 characters of text is on the page; for the others: its marks are on the page, no "not built" line and no "No change with this id" line; for all: the fonts are loaded and its HTML has not changed for about 0.6 s);
 4. stops that page server and play, starts a second one that holds only version 1 (`instant until 11:01:30, 0.0001x`) and takes `product-before.png`;
-5. stops that page server and play, plays every record at once (`instant`), serves it on the example's clock (below), and takes `demo.png`, `event.png` and `product-event.png`; then drops Dashboard on New change, types a sentence and a reason, presses Review and sign (a draft is made; nothing is signed) and takes `newchange-breaks.png`;
-6. serves the same played copy with another page server (on the same clock) and takes `research.png`, `research-card.png`, `change-based-on.png`, `event-write-up.png`, `research-open.png`, `new-research.png`, `notes-research.png` and `event-research.png`;
+5. stops that page server and play, plays every record at once (`instant`), serves it on the example's clock, and takes `demo.png`, `event.png` and `product-event.png`; then drops Dashboard on New change, types a sentence and a reason, presses Review and sign (a draft is made; nothing is signed) and takes `newchange-breaks.png`;
+6. serves the same played copy with another page server (at the research clock, 8 hours left) and takes `research.png`, `research-card.png`, `change-based-on.png`, `event-write-up.png`, `research-open.png`, `new-research.png`, `notes-research.png` and `event-research.png`;
 7. prints the page's console errors, stops everything it started and removes its temporary folders.
 
 The exit code is 0 only when all twenty pictures were taken and the page console had no error.
 
 ## What it starts and stops
-Three plays and four page servers (the fourth serves the third play's copy after the third page server is stopped), one after the other: each page server and play is stopped, by its printed process id, before the next pair starts, so one page server runs at a time. A play and a page server are also stopped by id on Ctrl-C or SIGTERM. The headless browser is closed by Playwright, not stopped by a printed id.
+Three plays and four page servers (the fourth, at the research clock, serves the third play's copy after the third page server is stopped), one after the other: each page server and play is stopped, by its printed process id, before the next pair starts, so one page server runs at a time. A play and a page server are also stopped by id on Ctrl-C or SIGTERM. The headless browser is closed by Playwright, not stopped by a printed id.
 
 ## What it does not prove
 - The pictures are of the saved example, not of a real session.

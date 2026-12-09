@@ -270,6 +270,8 @@ def main():
                 ov = page.locator('.pr-dec [data-ov="open"]')
                 check(ov.count() == 2 and ov.first.inner_text().strip() == "Overturn" and page.locator(".pr-dl").evaluate_all("els => els.every(e => e.querySelector('[data-ov=open]'))"),
                       "3: each of the two lines has an Overturn control (%d)" % ov.count())
+                # the dock's count is read on the page server's own connection, which follows `up` a moment late: the picture waits for it to match the feed
+                until(lambda: page.locator(".td .tc-decided").count() == 1 and "decided 2 things" in page.locator(".td .tc-decided").inner_text(), "the dock's decided line to count both choices before the picture", 60)
                 page.locator(".pr-dec").scroll_into_view_if_needed()
                 page.screenshot(path=str(out / "decided-feed.png"))
                 if args.until < 4:

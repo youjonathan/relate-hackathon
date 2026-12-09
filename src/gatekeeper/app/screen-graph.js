@@ -280,7 +280,7 @@
     els = {};
     qwatch = null; sortRead = null;   // the frame stops every watch on leaving
     if (resizer) { resizer.disconnect(); resizer = null; }
-    if (onWin) { window.removeEventListener('resize', onWin); onWin = null; }
+    if (onWin) { if (typeof window.removeEventListener === 'function') window.removeEventListener('resize', onWin); onWin = null; }
   }
 
   // The questions drawn on the Graph (docs/bloom.md): read for the idea of the version shown while the `questions` switch is on.
