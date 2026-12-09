@@ -6,16 +6,18 @@ One still picture of each of the app's screens on the saved example (`demo/sessi
 From the repo root:
 
 ```
-/opt/miniconda3/bin/python tools/screen-stills/stills.py OUT_DIR [--port N] [--browser PATH] [--helper NAME] [--assistant] [--switch queue|decided]
+/opt/miniconda3/bin/python tools/screen-stills/stills.py OUT_DIR [--port N] [--browser PATH] [--helper NAME] [--assistant] [--switch queue|decided] [--size WxH] [--scale N]
 ```
 
-`OUT_DIR` is made if missing. `--port` is the first page server's port (a free one by default). `--browser` is a Chromium headless shell to launch instead of the one found in Playwright's cache. `--helper` is the helper selected on the AI helpers picture, by the name the page shows (default `theo-codex-1`; `priya-claude-2` shows its `Said back` line in the side panel).
+`OUT_DIR` is made if missing. `--port` is the first page server's port (a free one by default). `--browser` is a Chromium headless shell to launch instead of the one found in Playwright's cache. `--helper` is the helper selected on the AI helpers picture, by the name the page shows (default `theo-codex-1`; `priya-claude-2` shows its `Said back` line in the side panel). `--size WxH` is the browser window in CSS px (default `1440x900`) and `--scale N` is Playwright's `device_scale_factor` (default 1): a picture is W x N by H x N px (`--size 1440x900 --scale 2` gives 2880 x 1800). `stills.py` keeps the one place for the size; the other two tools reuse it.
+
+The third play's wait holds for the whole demo story: the play has ended and `/api/demo` gives the same steps twice running, whatever state each step is in (with `demo_tests` on, step 2 reads "broken (test failed)", not "run it again").
 
 `--switch queue` or `--switch decided` takes only that screen's picture, with only that switch added through `RELATE_SWITCHES_ON` (the page server's environment): the saved example played to its end at 8 hours left (the research stills' clock), `queue.png` being Product with the "Your turn" panel open (a moment may have opened it already; the tool presses the row only when it is closed) and `decided.png` being Product scrolled to its "AI decided" feed. On this code the example's record has no Decided lines (the code that writes them is not on `main`, `docs/decided.md`), so `decided.png` shows the feed's `no_code` state; the queue has its items.
 
 It needs `/opt/miniconda3/bin/python` with Playwright, and the repo's `.venv` and `src/`.
 
-## Pictures (1440 x 900, time zone UTC)
+## Pictures (1440 x 900 by default, time zone UTC)
 | File | Route |
 | --- | --- |
 | `product.png` | `#/product` |
