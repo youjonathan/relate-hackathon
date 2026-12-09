@@ -223,6 +223,19 @@ def helper_hours(records: list[dict], now: datetime, died: RunPaths | None = Non
     return total / 3600.0
 
 
+def _to_exit_notes(run: RunPaths, records: list[dict]) -> list[dict]:
+    """The records with each running helper that has an exit note ended at the note's time: a helper that ended
+    on its own counts up to then, not up to now, while the run has not yet written its end."""
+    out = []
+    for rec in records:
+        if not rec.get("ended_at") and isinstance(rec.get("n"), int):
+            ended = time_of((read_json(run.helper(rec["n"]).exit) or {}).get("at"))
+            if ended is not None:
+                rec = {**rec, "ended_at": ended.strftime("%Y-%m-%dT%H:%M:%SZ")}
+        out.append(rec)
+    return out
+
+
 def _read_lines(path: Path) -> list[dict]:
     out = []
     try:
@@ -236,10 +249,10 @@ def _read_lines(path: Path) -> list[dict]:
     return out
 
 
-def _append(run: RunPaths, rows: list[dict]) -> None:
-    """Adds the rows not already in usage.jsonl (the same at, source, kind, value and n is one row)."""
-    seen = {(r.get("at"), r.get("source"), r.get("kind"), r.get("value"), r.get("n"))
-            for r in _read_lines(run.usage)}
+def _append(run: RunPaths, rows: list[dict], existing: list[dict]) -> None:
+    """Adds the rows not already in usage.jsonl, whose rows `existing` holds as just read (the same at, source,
+    kind, value and n is one row)."""
+    seen = {(r.get("at"), r.get("source"), r.get("kind"), r.get("value"), r.get("n")) for r in existing}
     fresh = []
     for row in rows:
         key = (row["at"], row["source"], row["kind"], row["value"], row["n"])
@@ -340,15 +353,15 @@ def _check(run: RunPaths, settings: dict, records: list[dict], now: datetime, wr
             codex_hit = codex_hit or state["codex"]
         else:
             claude.extend(state["readings"])
-    hours = helper_hours(records, now)
-    rows.append({"at": now.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "source": "hours",
-                 "kind": "helper-hours", "value": round(hours, 2), "n": 0})
-    last = _read_lines(run.usage)
-    last_hours = [r for r in last if r.get("source") == "hours"]
-    if last_hours and last_hours[-1].get("value") == rows[-1]["value"]:
-        rows.pop()
-    if write:
-        _append(run, [r for r in rows if r["at"]])
+    hours = helper_hours(_to_exit_notes(run, records), now)
+    if write:  # usage.jsonl is read once per call, and only by a caller that writes to it
+        rows.append({"at": now.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "source": "hours",
+                     "kind": "helper-hours", "value": round(hours, 2), "n": 0})
+        existing = _read_lines(run.usage)
+        last_hours = [r for r in existing if r.get("source") == "hours"]
+        if last_hours and last_hours[-1].get("value") == rows[-1]["value"]:
+            rows.pop()
+        _append(run, [r for r in rows if r["at"]], existing)
 
     week = sorted((r for r in claude if r["window"] == WEEK and r["percent"] is not None),
                   key=lambda r: r["at"])

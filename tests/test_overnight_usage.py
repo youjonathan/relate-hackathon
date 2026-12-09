@@ -364,5 +364,51 @@ class DiedEndOfAHelperThatEndedOnItsOwn(unittest.TestCase):
             self.assertEqual(got, datetime(2026, 12, 9, 3, 30, tzinfo=timezone.utc))
 
 
+class TheLiveHoursCheck(unittest.TestCase):
+    def helper(self, run, exit_note=True):
+        paths = run.helper(1)
+        paths.root.mkdir(parents=True)
+        record = {"n": 1, "program": "claude", "pid": 999999, "part": {"id": "p1"},
+                  "started_at": "2026-12-05T19:20:00Z"}
+        if exit_note:
+            paths.exit.write_text(json.dumps({"code": 0, "at": "2026-12-05T19:25:00Z"}))
+        return record
+
+    def test_a_helper_that_already_exited_counts_only_up_to_its_exit_note(self):
+        with TemporaryDirectory() as tmp:
+            run = RunPaths(Path(tmp) / "run")
+            record = self.helper(run)  # 40 minutes before NOW, exited 35 minutes before it: 5 real minutes
+            out = usage.check(run, {"cap": {"kind": "hours", "value": 0.5}}, [record], NOW, write=False)
+            self.assertFalse(out["over"], out["line"])
+            self.assertEqual(out["reading"]["value"], 0.08)
+            self.assertIn("0.1 helper-hours", out["line"])
+
+    def test_a_helper_without_an_exit_note_still_counts_to_now(self):
+        with TemporaryDirectory() as tmp:
+            run = RunPaths(Path(tmp) / "run")
+            record = self.helper(run, exit_note=False)
+            out = usage.check(run, {"cap": {"kind": "hours", "value": 0.5}}, [record], NOW, write=False)
+            self.assertTrue(out["over"], out["line"])
+
+    def test_usage_jsonl_is_read_once_per_call_that_writes_and_not_at_all_otherwise(self):
+        with TemporaryDirectory() as tmp:
+            run = RunPaths(Path(tmp) / "run")
+            record = self.helper(run)
+            reads = []
+            real = usage._read_lines
+            usage._read_lines = lambda path: (reads.append(Path(path).name), real(path))[1]
+            try:
+                usage.check(run, {"cap": {"kind": "hours", "value": 6}}, [record], NOW)
+                self.assertEqual(reads.count("usage.jsonl"), 1)
+                usage.check(run, {"cap": {"kind": "hours", "value": 6}}, [record], NOW)  # same value: no new row
+                self.assertEqual(reads.count("usage.jsonl"), 2)
+                usage.check(run, {"cap": {"kind": "hours", "value": 6}}, [record], NOW, write=False)
+                self.assertEqual(reads.count("usage.jsonl"), 2)
+            finally:
+                usage._read_lines = real
+            rows = [json.loads(x) for x in run.usage.read_text().splitlines()]
+            self.assertEqual([(r["source"], r["value"]) for r in rows], [("hours", 0.08)])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -206,7 +206,8 @@ class RunPaths:
     demo_start = property(lambda s: s.root / "demo-start.json")
     demo_end = property(lambda s: s.root / "demo-end.json")
     stop_request = property(lambda s: s.root / "stop-request.json")
-    # written (with the reason) once under `lock` when the run begins to stop: from then on no helper is added
+    # written (with the reason) once, without taking `lock`, when the run first notices a stop: from then on no helper is added
+    # (a Start already building its helper holds `lock`; `finish` waits for it before it writes `stopped_at`)
     stopping = property(lambda s: s.root / "stopping")
     lock = property(lambda s: s.root / "run.lock")
     # the project's own shallow file as it was when the run started (empty when it had none): the safety

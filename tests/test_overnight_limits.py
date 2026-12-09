@@ -9,13 +9,13 @@ import subprocess
 import sys
 import threading
 import time
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
 from pathlib import Path
 
-from gatekeeper.overnight import claude, layout, merge, procs, runner, summary
+from gatekeeper.overnight import claude, layout, merge, power, procs, runner, summary
 from gatekeeper.overnight.__main__ import main as overnight_main
 from gatekeeper.overnight.layout import OvernightError
 from test_always_on import ups, wait_for  # noqa: F401
@@ -378,3 +378,243 @@ def test_a_helper_that_finished_during_another_helpers_merge_gets_its_own_end_ti
     exit_at = layout.parse_utc(json.loads(run.helper(signin["n"]).exit.read_text())["at"])
     assert signin["end_reason"] == "finished"
     assert layout.parse_utc(signin["ended_at"]) == exit_at, (signin["ended_at"], exit_at)
+
+
+# ---- 3: the stop thread, `finish` and the first stop reason (a hand-made run, no `up`, no model) -------------------
+
+HAND_RUN = "20261209-hand"
+
+
+def hand_run(tmp_path, until_minutes=10):
+    """A git project with the kit file, a kit home and a run folder shaped as `start` writes it; returns
+    (run paths, project, home)."""
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    subprocess.run(["git", "init", "-q", "-b", "main"], cwd=proj, check=True, capture_output=True)
+    (proj / "a.txt").write_text("a\n")
+    subprocess.run(["git", "add", "-A"], cwd=proj, check=True, capture_output=True)
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "c"], cwd=proj,
+                   check=True, capture_output=True)
+    base = subprocess.run(["git", "rev-parse", "HEAD"], cwd=proj, check=True, capture_output=True, text=True).stdout.strip()
+    home = tmp_path / "kithome"
+    copy = home / "copy"
+    copy.mkdir(parents=True)
+    (proj / ".git" / "relate-kit.env").write_text(f"RELATE_COPY={copy}\nRELATE_MODE=tell\nRELATE_PERSON=p1\n")
+    root = layout.run_root(home, HAND_RUN)
+    root.mkdir(parents=True)
+    until = (datetime.now(timezone.utc) + timedelta(minutes=until_minutes)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    layout.write_json(root / "run.json", {
+        "id": HAND_RUN, "display_name": "All-Nighter", "project": str(proj), "home": str(home), "copy": str(copy),
+        "mode": "tell", "person": "p1",
+        "settings": {"parts": [{"id": "p1", "title": "P one"}], "until": until, "cap": {"kind": "hours", "value": 6},
+                     "test": None, "test_timeout_min": 20, "codex": False, "claude": False, "helpers": 2,
+                     "model": "m", "idea": None, "claude_cmd": "claude", "codex_cmd": "codex", "modal": False},
+        "started_at": layout.utc_now(), "runner_pid": None, "caffeinate_pid": None, "base_branch": "main",
+        "base_commit": base, "integration_branch": f"overnight/{HAND_RUN}/merged",
+        "integration_worktree": str(root / "worktrees" / "merged"), "stopped_at": None, "stop_reason": None,
+        "notes": []})
+    return layout.RunPaths(root), proj, home
+
+
+def hand_helper(run, n, seconds=120):
+    """A helper-shaped process group (the stamp wrapper leading a `sleep`) and its running record."""
+    paths = run.helper(n)
+    paths.root.mkdir(parents=True, exist_ok=True)
+    pid = procs.spawn_stamped(["/bin/sleep", str(seconds)], run.root, dict(os.environ), paths)
+    record = {"n": n, "part": {"id": f"p{n}", "title": f"P {n}"}, "program": "claude", "session": f"s{n}",
+              "branch": f"overnight/{HAND_RUN}/{n:02d}", "worktree": str(run.root / "worktrees" / f"{n:02d}"),
+              "pid": pid, "started_at": layout.utc_now()}
+    layout.write_json(paths.record, record)
+    return record
+
+
+def reap(pid):
+    if isinstance(pid, int) and procs.any_left(pid):
+        procs.stop_group(pid, runner.STAMP, grace=1)
+
+
+@pytest.fixture
+def quiet_finish(monkeypatch):
+    monkeypatch.setattr(summary, "demo_snapshot", lambda kit, idea: {"steps": [], "note": ""})
+    monkeypatch.setattr(summary, "write", lambda run: {})
+
+
+def test_a_start_that_was_building_its_helper_when_the_stop_came_is_ended_with_the_run(tmp_path, monkeypatch, quiet_finish):
+    """The Start holds run_lock and has passed its check; the mark is written without the lock; `finish` waits for
+    the Start (one last listing under the lock) and ends the helper it made, before `stopped_at` is written."""
+    run, proj, home = hand_run(tmp_path)
+    kit = layout.find_kit(proj, home)
+    entered, go = threading.Event(), threading.Event()
+    monkeypatch.setattr(runner, "up_running", lambda kit: True)
+    monkeypatch.setattr(runner.plan, "read_plan", lambda copy, idea=None: {
+        "parts": [{"id": "p9", "title": "P nine"}], "versions": [{}], "fork": False})
+    monkeypatch.setattr(runner.plan, "why_not", lambda *a, **k: None)
+
+    def slow_ready(cmd, environ):  # stands for `claude --version`, the worktree and the hooks
+        entered.set()
+        assert go.wait(120)
+
+    monkeypatch.setattr(runner, "_claude_ready", slow_ready)
+    made = {}
+
+    def start_helper(self, the_plan, part, program):
+        n = self.claim_number()
+        made["record"] = hand_helper(self.run, n, seconds=120)
+        return made["record"]
+
+    monkeypatch.setattr(runner.Night, "start_helper", start_helper)
+    agent = threading.Thread(target=lambda: runner.start_one(kit, run, "p9", "claude"))
+    agent.start()
+    finisher = None
+    try:
+        assert entered.wait(60)
+        night = runner.Night(run)
+        night.stop_reason = "stop-time"
+        finisher = threading.Thread(target=lambda: night.finish("stop-time"))
+        finisher.start()
+        wait_for(run.stopping.exists, "the stopping mark, written without the Start's lock", 30)
+        time.sleep(2)
+        assert finisher.is_alive()  # `finish` waits for the Start; stopped_at is not written yet
+        assert not (layout.read_json(run.run_json) or {}).get("stopped_at")
+        go.set()
+        finisher.join(120)
+        agent.join(120)
+        assert not finisher.is_alive()
+        record = layout.read_json(run.helper(made["record"]["n"]).record)
+        assert record.get("ended_at") and record.get("end_reason") == "stop-time", record
+        assert not procs.any_left(record["pid"])
+        assert (layout.read_json(run.run_json) or {}).get("stopped_at")
+        assert runner.state_of(run)["helpers"][-1]["state"] != "running"
+    finally:
+        go.set()
+        if finisher is not None:
+            finisher.join(60)
+        agent.join(60)
+        reap((made.get("record") or {}).get("pid"))
+
+
+def test_a_failed_stop_on_the_checker_thread_is_tried_again_by_the_next_check(tmp_path):
+    run, proj, home = hand_run(tmp_path)
+    record = hand_helper(run, 1)
+    try:
+        night = runner.Night(run)
+        layout.write_json(run.stop_request, {"at": layout.utc_now()})
+        real = night.stop_group_of
+        calls = []
+
+        def flaky(rec):
+            calls.append(rec["n"])
+            if len(calls) == 1:
+                raise OSError(35, "Resource temporarily unavailable")  # `ps` could not be started
+            return real(rec)
+
+        night.stop_group_of = flaky
+        with pytest.raises(OSError):
+            night.stop_check()  # the checker thread logs this and goes on
+        assert night.stop_reason == "stopped"
+        wait_for(lambda: (time.sleep(1.1), night.stop_check(), not procs.any_left(record["pid"]))[-1],
+                 "the next check to stop the helper", 60)
+        assert len(calls) >= 2
+        assert 1 in night.stop_done
+        before = len(calls)
+        night.stop_check()
+        assert len(calls) == before  # once the group is gone it is left alone
+    finally:
+        reap(record["pid"])
+
+
+def test_watch_leaves_a_helper_the_checker_just_stopped_to_finish_with_the_runs_reason(tmp_path, monkeypatch):
+    """Forced interleaving: the main thread's `watch` has passed its stop_reason check for this helper when the
+    checker thread stops it; `natural_end` then reads the wrapper's exit note (the signal's code, "error")."""
+    run, proj, home = hand_run(tmp_path)
+    record = hand_helper(run, 1)
+    try:
+        night = runner.Night(run)
+        real_natural = runner.Night.natural_end
+        ended = []
+
+        def natural_with_checker_in_between(self, rec):
+            if self.stop_reason is None:  # the checker thread acts here
+                self.stop_reason = "stop-time"
+                self.stopped_early[int(rec["n"])] = layout.utc_now()
+                self.stop_group_of(rec)
+            return real_natural(self, rec)
+
+        monkeypatch.setattr(runner.Night, "natural_end", natural_with_checker_in_between)
+        monkeypatch.setattr(runner.Night, "end_helper",
+                            lambda self, rec, reason, leftovers=True, ended_at=None: ended.append(reason))
+        night.watch(runner._records(run))
+        assert ended == []
+        # and `finish`'s way of ending it uses the run's reason and the exit note's time
+        monkeypatch.setattr(runner.Night, "natural_end", real_natural)
+        night.stopped_early[1] = "2000-01-01T00:00:00Z"  # the checker's guess, long before the helper really stopped
+        record = layout.read_json(run.helper(1).record)
+        got = []
+        monkeypatch.setattr(runner.Night, "end_helper",
+                            lambda self, rec, reason, leftovers=True, ended_at=None: got.append((reason, ended_at)))
+        night.stop_and_end(record, "stop-time")
+        exit_at = layout.read_json(run.helper(1).exit)["at"]
+        assert got == [("stop-time", exit_at)], got
+    finally:
+        reap(record["pid"])
+
+
+def test_the_first_stop_reason_wins_in_the_loop_the_run_json_and_the_helpers(tmp_path, monkeypatch, quiet_finish):
+    """The checker notes the cap while `tick` is inside `fill`, which then returns "no-parts": the cap stands."""
+    run, proj, home = hand_run(tmp_path)
+    monkeypatch.setattr(power, "start_caffeinate", lambda pid: None)
+    record = hand_helper(run, 1)
+
+    def tick(self):
+        self.set_stop_reason("cap", "usage-cap")  # what look_for_stop on the checker thread does
+        self.mark_stopping("cap")
+        return "no-parts"
+
+    monkeypatch.setattr(runner.Night, "tick", tick)
+    try:
+        runner.run_loop(run.root)
+        data = layout.read_json(run.run_json)
+        assert run.stopping.read_text().strip() == "cap"
+        assert data["stop_reason"] == "cap" and data.get("stop_cause") == "usage-cap", data
+        assert layout.read_json(run.helper(1).record)["end_reason"] == "cap"
+    finally:
+        reap(record["pid"])
+
+
+def test_a_signal_or_a_late_reason_never_replaces_the_first_stop_reason(tmp_path):
+    run, proj, home = hand_run(tmp_path)
+    night = runner.Night(run)
+    assert night.set_stop_reason("stopped") == "stopped"
+    layout.write_json(run.helper(1).record, {"n": 1})
+    night.settings["until"] = "2020-01-01T00:00:00Z"
+    night.look_for_stop()  # the stop time has passed too, but the first reason stands
+    assert night.set_stop_reason("cap", "usage-cap") == "stopped"
+    assert night.stop_reason == "stopped" and night.cause is None
+    assert run.stopping.read_text().strip() == "stopped"
+
+
+def test_the_mark_is_written_once_on_a_disk_without_hard_links(tmp_path, monkeypatch, quiet_finish):
+    run, proj, home = hand_run(tmp_path)
+
+    def no_links(src, dst, *a, **k):
+        raise OSError(1, "Operation not permitted")  # exFAT, some network shares
+
+    monkeypatch.setattr(runner.os, "link", no_links)
+    night = runner.Night(run)
+    night.mark_stopping("cap")
+    night.mark_stopping("stopped")  # the first reason stays
+    assert run.stopping.read_text() == "cap\n"
+    assert not list(run.root.glob("stopping.*.tmp"))
+    # `finish` goes on to stop the helpers and write the stop record even when the mark cannot be made at all
+    run.stopping.unlink()
+    record = hand_helper(run, 1)
+    def no_mark(self, reason):
+        raise OSError(30, "Read-only file system")
+
+    monkeypatch.setattr(runner.Night, "mark_stopping", no_mark)
+    try:
+        runner.Night(run).finish("stopped")
+        assert not procs.any_left(record["pid"])
+        assert layout.read_json(run.run_json)["stopped_at"]
+    finally:
+        reap(record["pid"])
