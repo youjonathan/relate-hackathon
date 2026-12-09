@@ -280,7 +280,10 @@ def test_the_graph_label_says_cannot_hear_and_a_helper_with_hooks_keeps_its_own_
 
 
 def test_the_graph_panel_is_unchanged_for_a_helper_with_hooks():
-    out = run_app({"answers": graph_answers("claude-code"), "meta": META})
+    answers = graph_answers("claude-code")
+    # the Graph draws "Copy a message for" only when the change's answer gives the helper's `opening` line (the exact line it will hear)
+    answers["/api/changes/" + gl.quote(gl.ODD_VER, safe="")] = {"found": True, "opening": {gl.ODD_HELPER: "Maya made a change at 11:02: \u201cVolunteers sign up by text message, not in an app.\u201d"}}
+    out = run_app({"answers": answers, "meta": META})
     t = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", out["els"]["props"]))
     assert "It hears at its next step" in t and LINE not in t and "Copy a message for" in t
 

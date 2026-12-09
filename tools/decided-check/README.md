@@ -6,16 +6,16 @@ A browser check of the "AI decided" feed on Product, its Overturn, and the Talk 
 From the repo root:
 
 ```
-/opt/miniconda3/bin/python tools/decided-check/check.py OUT_DIR [--browser PATH] [--until N]
+/opt/miniconda3/bin/python tools/decided-check/check.py OUT_DIR [--browser PATH] [--size WxH] [--scale N] [--until N]
 ```
 
-`OUT_DIR` is made if missing. `--browser` is a Chromium headless shell to launch instead of the newest one in `~/Library/Caches/ms-playwright/`. `--until N` stops after step N (a debugging aid). It needs `/opt/miniconda3/bin/python` with Playwright and the repo's `.venv` and `src/`. A run takes about 20 seconds.
+`OUT_DIR` is made if missing. `--browser` is a Chromium headless shell to launch instead of the newest one in `~/Library/Caches/ms-playwright/`. `--size WxH` (default `1440x900`) and `--scale N` (default 1) are as in `tools/screen-stills/README.md`. `--until N` stops after step N (a debugging aid). It needs `/opt/miniconda3/bin/python` with Playwright and the repo's `.venv` and `src/`. A run takes about 20 seconds.
 
 ## What it does
 It prints one `PASS:` or `FAIL:` line per check and exits 1 on any FAIL or any console error on the page.
 1. Setup: a fresh team copy (a fresh `HOME`, an owner key with no passphrase), `up` and the page server (`--person maya`) with `RELATE_SWITCHES_ON=talk,decided` and `RELATE_NO_BROWSER=1`; the passkey is made through New change and a first version with two parts is confirmed through the page; `GET /api/switches` answers `talk` and `decided` true.
-2. Choices: a helper session folder gets a `SessionStart` hook run (so the hooks have recorded the session and its Agent), then `python -m gatekeeper.hooks decide --copy DIR --session S --folder F --chose ... --why ... --over ...` once as a choice and once with `--left-out`. `GET /api/decided` lists two lines, the left out one first.
-3. Product (`#/product`, 1440 x 900, as Maya): the "AI decided" feed draws each line's words, the "Left out" tag on the left out line only, and an Overturn control on each line. Still `decided-feed.png`.
+2. Choices: a helper session folder is named `priya-claude` and gets a `SessionStart` hook run with the session id `1` (so the hooks have recorded the session and its Agent, which the page shows as `priya-claude 1`, a name a hook session always has with a space), a task `Text sign-up` taken under Sign-up with `python -m gatekeeper.hooks claim`, then `python -m gatekeeper.hooks decide --copy DIR --session S --folder F --chose ... --why ... --over ...` once as a choice and once with `--left-out`. `GET /api/decided` lists two lines, the left out one first.
+3. Product (`#/product`, as Maya): the "AI decided" feed draws each line's words, the "Left out" tag on the left out line only, and an Overturn control on each line. Still `decided-feed.png`.
 4. The Talk dock shows "AI helpers decided 2 things without a person." (the count matches the record) and a "See the choice log" link to `#/product`; the page is first moved to the Graph, where the dock is drawn, and clicking the link there goes to Product with the feed in view. Still `decided-talk-link.png`.
 5. Overturn: on the left out line, Overturn is opened, "Add the calendar link back" typed and Confirm pressed; the page's own sign step uses the virtual authenticator. `GET /api/decided` then shows that line `overturned` with those words and `by` maya, the feed draws it as overturned, the other line is not overturned. Still `decided-overturned.png`.
 6. The helper hears it: a `UserPromptSubmit` hook run in the same session (the helper's next step) is told the overturn; what it heard goes to `heard-overturn.txt` and must hold Maya's words and "Maya overturned a choice you logged".

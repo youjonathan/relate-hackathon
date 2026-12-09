@@ -804,8 +804,7 @@ def not_yours(path: Path) -> StartError:
 
 @dataclass(frozen=True)
 class AdmissionTexts:
-    """What `choose_admission` says and asks. The defaults are `start`'s own words (the owner admitting
-    their own passkey); `add-person` gives the words for a person beside the owner."""
+    """What `choose_admission` says and asks: `start`'s own words (the owner admitting their own passkey)."""
     first_question: str = "Does the page show the same fingerprint? (yes/no) "
     choose_action: str = "choose which passkey is yours"
     only_one: str = ("Only one is yours: the one your page shows as \"Your passkey's fingerprint\". Any other was "

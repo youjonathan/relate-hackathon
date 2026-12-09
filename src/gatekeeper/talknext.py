@@ -446,6 +446,12 @@ def check_text(parts: list, by_part: dict | None) -> str:
     return " ".join(f"“{_fit(t, QUOTE_MAX)}”: {check_for(by_part.get(i, []))}" for i, t in parts[:CHECK_PARTS_MAX])
 
 
+def check_shown(parts: list, by_part: dict | None) -> bool:
+    """Whether at least one of the parts `check_text` names (all of one part, else the first `CHECK_PARTS_MAX`) has a
+    demo step that shows it (so the demo has something to open)."""
+    return bool(parts and by_part is not None and any(by_part.get(i) for i, _ in parts[:CHECK_PARTS_MAX]))
+
+
 def build_events(changes: list, questions: list, helpers: list, handouts: dict, messages: list, names: dict) -> list[dict]:
     """The events of the news, oldest first, each `{"id", "kind", "item", "line", "at", "parts": [(id, title)]}`:
     a change made, a question asked, a pick, a hand-off, a message (with whether it was heard or said back), a
@@ -556,7 +562,7 @@ def news(data, person: str | None, looked_at: str, project=None, skip=None) -> d
     kept = events[:SECTION["news_lines_max"]] if skip is not None else events[-SECTION["news_lines_max"]:]
     by_part = demo_steps_by_part(data, project) if any(e["parts"] for e in kept) else {}
     return {"lines": [{"id": e["id"], "kind": e["kind"], "item": e["item"], "line": e["line"], "at": e["at"],
-                       "check": check_text(e["parts"], by_part)} for e in kept], "total": len(events), "again": again}
+                       "check": check_text(e["parts"], by_part), "shown": check_shown(e["parts"], by_part)} for e in kept], "total": len(events), "again": again}
 
 
 def news_facts(lines: list[dict]) -> list[dict]:

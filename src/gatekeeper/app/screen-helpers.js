@@ -214,7 +214,7 @@
         '<div class="hp-ps">' + esc(line) + '</div>';
       if (p.problem) h += '<div class="hp-pp">' + esc('This cannot be confirmed now: ' + stop(p.problem)) + '</div>';
       else if (said[p.id]) h += '<div class="hp-pp">' + esc(stop(said[p.id])) + '</div>';
-      h += '<div class="acts">' + (p.problem ? '<span class="btn sm inert">Confirm</span>' :
+      h += '<div class="acts">' + (p.problem ? '' :   // a listing that cannot be confirmed has no button: the line above says why, and Drop clears it
         '<span class="btn sm pri" data-hp-confirm="' + id + '">' + (busy[p.id] ? 'Confirming\u2026' : 'Confirm') + '</span>') +
         '<span class="btn sm ghost" data-hp-drop="' + id + '">Drop</span></div></div>';
     });
@@ -365,7 +365,8 @@
     out += endHtml(h);
     if (ver) {
       out += '<div class="acts" style="margin-top:12px">';
-      if (wait && !bare) out += '<span class="btn sm inert">' + ico(ICON.copy) + 'Copy a message for ' + esc(name || 'its owner') + '</span>';
+      var msg = wait && !bare ? openingOf(ctx, h) : '';   // the exact line the helper will hear; with none known there is nothing to copy
+      if (msg) out += U.copyButtonHtml(msg, 'Copy a message for ' + (name || 'its owner'));
       out += '<span class="btn sm ghost" data-go="#/change/' + encodeURIComponent(ver.id) + '">Open the change</span></div>';
     }
     if (ver && (row || h.ended)) {

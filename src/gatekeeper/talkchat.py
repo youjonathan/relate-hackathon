@@ -490,14 +490,19 @@ def free_helpers(helpers: list, live: set, handouts: dict | None = None) -> list
     return out
 
 
-def take_part(helpers: list, event: dict | None, handouts: dict, versions: list) -> dict | None:
-    """The part no one builds that answers the most points of the event's scoring lines, with what the item says,
-    or None. Unbuilt: live in the current version, no helper's current task serves it, and no laptop was handed it.
-    Most points: the sum of the points of the lines it answers; a tie goes to the part that comes first in the plan's
-    own order of parts (`event["parts"]`, by id). A part that answers no scoring line is never chosen, and nothing
-    appears with no free helper."""
-    if not event or not event.get("event") or not event.get("lines"):
-        return None
+def held_holds(stored: str | None, part: str, free_ids: set, versions: list) -> bool:
+    """Whether a "Not yet" kept as `stored` (a card's sig) still hides this part: the same part and version, and no free
+    helper that was not free then. A helper that has since been handed work leaves the set and does not bring the
+    card back; one that newly becomes free does."""
+    bits = (stored or "").split("|")
+    return (len(bits) == 3 and bits[0] == part and bits[2] == ",".join(sorted(versions))
+            and free_ids <= {i for i in bits[1].split(",") if i})
+
+
+def _best_part(helpers: list, event: dict, handouts: dict, versions: list, held: dict) -> dict | None:
+    """The one part `take_part` offers next, given who holds which part: the unbuilt part that answers the most
+    points, with the facts of its card. A part the person said "Not yet" to (its `take:<part>` in `held`, with the
+    sig it was held under, see `held_holds`) is passed over, so the next part comes in its place."""
     parts = list(event.get("parts") or [])
     live = {p["id"] for p in parts}
     free = free_helpers(helpers, live, handouts)
@@ -505,21 +510,49 @@ def take_part(helpers: list, event: dict | None, handouts: dict, versions: list)
         return None
     served = {p for t in current_tasks(helpers, live).values() for p in t["parts"]}
     lines = event["lines"]
+    sig_of = lambda pid: "|".join([pid, ",".join(sorted(f["id"] for f in free)), ",".join(sorted(versions))])
     best = None
     for p in parts:
-        if p["id"] in served or (handouts.get(p["id"]) or {}).get("laptop"):
+        if p["id"] in served or (handouts.get(p["id"]) or {}).get("laptop") or held_holds(held.get("take:" + p["id"]), p["id"], {f["id"] for f in free}, versions):
             continue
         answered = [ln for ln in lines if any(a["id"] == p["id"] for a in ln.get("answered_by") or [])]
         if not answered:
             continue
         points = sum(ln["points"] for ln in answered if isinstance(ln.get("points"), int))
         if best is None or points > best["p"]:
-            best = {"part": p, "n": len(answered), "p": points}
+            best = {"part": p, "n": len(answered), "p": points, "free": free, "sig": sig_of(p["id"])}
+    return best
+
+
+def take_part(helpers: list, event: dict | None, handouts: dict, versions: list, held: dict | None = None) -> dict | None:
+    """The part no one builds that answers the most points of the event's scoring lines, with what the item says,
+    or None. Unbuilt: live in the current version, no helper's current task serves it, and no laptop was handed it.
+    Most points: the sum of the points of the lines it answers; a tie goes to the part that comes first in the plan's
+    own order of parts (`event["parts"]`, by id). A part that answers no scoring line is never chosen, and nothing
+    appears with no free helper. `held` is the person's `take:<part>` "Not yet" taps (`read_state`'s `held`).
+
+    `others` is how many more "Who takes ...?" cards follow this one when it is tapped: the same choice, run again
+    with this part handed to a free helper's laptop (which holds back every helper on that laptop), until nothing
+    is offered. So the count is made by the code that decides what comes next, never estimated beside it."""
+    if not event or not event.get("event") or not event.get("lines"):
+        return None
+    held = held or {}
+    best = _best_part(helpers, event, handouts, versions, held)
     if best is None:
         return None
-    total = sum(ln["points"] for ln in lines if isinstance(ln.get("points"), int))
-    best.update(m=len(lines), total=total, free=free)
-    best["sig"] = "|".join([best["part"]["id"], ",".join(sorted(f["id"] for f in free)), ",".join(sorted(versions))])
+    best["total"] = sum(ln["points"] for ln in event["lines"] if isinstance(ln.get("points"), int))
+    best["m"] = len(event["lines"])
+    sim, cur, others = dict(handouts), best, 0
+    while True:
+        pick = next((f for f in cur["free"] if f["laptop"]), None)
+        if pick is None:
+            break
+        sim[cur["part"]["id"]] = {"laptop": pick["laptop"], "at": "9999"}   # handed, and no claim yet
+        cur = _best_part(helpers, event, sim, versions, held)
+        if cur is None:
+            break
+        others += 1
+    best["others"] = others
     return best
 
 
@@ -562,12 +595,13 @@ def room_order(free: list, rooms: list, tools: dict) -> list:
 
 def take_item(inp: Inputs) -> Item | None:
     take = inp.take
-    if not take or inp.state["held"].get("take:" + take["part"]["id"]) == take["sig"]:
+    if not take:
         return None
     title = take["part"]["title"] or take["part"]["id"]
     more = 0
     if inp.found:
         more = inp.found["more"] + (1 if inp.found["item"] else 0)
+    more += take.get("others", 0)
     note = MORE_WAIT.format(n=more, s="" if more == 1 else "s", es="s" if more == 1 else "") if more else ""
     free = take["free"]
     if inp.rooms is None:
@@ -644,6 +678,7 @@ def handed_messages(handed: list) -> list:
     for h in handed:
         m = msg(f"handed:{h['part']}", "agent", TAKE_HANDED.format(part=h["title"], laptop=h["laptop"], helper=h["helper"]), h["at"],
                 note=(BRIEF_LABEL + ": " + h["brief"]) if h["brief"] else "")
+        m["handed_to"] = h["helper"]   # the helper's name as its own field: the screens read this, never the sentence
         m["_by"], m["_brief"], m["_handout"] = h["by"], h["brief"], h["handout"]
         out.append(m)
     return out
@@ -724,7 +759,7 @@ def _live_news(news: dict | None, later: list) -> list:
     for l in news.get("lines") or []:
         if l["id"] in later:
             continue
-        buttons = [button("demo", OPEN_DEMO, "open", "#/demo"), button("later", LATER)] if l.get("check") else []
+        buttons = [button("demo", OPEN_DEMO, "open", "#/demo"), button("later", LATER)] if l.get("shown") else []
         out.append(msg(f"news:{l['id']}", "agent", plain_times(l["line"]), l.get("at") or "", note=plain_times(l.get("check") or ""),
                        buttons=buttons))
     if news.get("more"):

@@ -193,7 +193,7 @@ def test_a_listing_that_no_longer_fits_has_no_confirm_and_says_why():
     out = screen({"problem": why})
     t = re.sub(r"\s+", " ", hp.text(out["screen"]))
     assert "This cannot be confirmed now: " + why + "." in t
-    assert "data-hp-confirm" not in out["screen"] and 'class="btn sm inert">Confirm' in out["screen"] and "data-hp-drop" in out["screen"]
+    assert "data-hp-confirm" not in out["screen"] and ">Confirm<" not in out["screen"] and "data-hp-drop" in out["screen"]
 
 
 def test_confirm_goes_through_the_draft_confirm_step_and_shows_a_refusal_in_plain_words():

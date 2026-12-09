@@ -32,7 +32,7 @@ def with_marks():
 def test_a_scoring_lines_does_not_count_line_sits_in_its_row_under_what_answers_it_not_in_the_fold():
     html = run(with_marks())["screen"]
     r = row(html, "data-line", "line-1")
-    said = 'A mark on “Google sign-in” does not count: Maya cut it at 28 Nov 2026, 11:02 (UTC+0).'
+    said = 'A mark on “Google sign-in” does not count: Maya cut it at 28 Nov, 11:02.'
     assert said in text(outside_folds(r)), text(r)
     assert r.index("answers it.") < r.index("does not count") < r.index("The contest’s words")
     folded = "".join(re.findall(r"<details.*?</details>", r, flags=re.S))
