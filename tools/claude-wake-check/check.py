@@ -275,13 +275,13 @@ def run_case(name: str, out_root: Path) -> dict:
         env = claude_files(c, proj)
         env["ANTHROPIC_BASE_URL"] = f"http://127.0.0.1:{si.port}"
         ctrl = c.root / "pty"
-        cmd = ["claude", "--debug-file", str(c.out / "claude-debug.log")]
+        cmd = ["claude", "--permission-mode", "default", "--debug-file", str(c.out / "claude-debug.log")]
         drv = subprocess.Popen([PYTHON, str(REPO / "tools" / "codex-check" / "pty_drive.py"), str(ctrl), "--", *cmd],
                                env=env, cwd=proj, stdin=subprocess.DEVNULL, stdout=open(c.out / "pty-driver.log", "w"),
                                stderr=subprocess.STDOUT, start_new_session=True)
         c.pids["pty_drive"] = drv.pid
         c.mark("claude started in the pseudo-terminal", stand_in_port=si.port)
-        ready = wait_for(lambda: any(w in screen(ctrl) for w in ("? for shortcuts", "Try \"", "bypass permissions", "> ")), 90)
+        ready = wait_for(lambda: any(w in screen(ctrl) for w in ("? for shortcuts", "Try \"", "❯")), 90)
         time.sleep(3)
         snap(c, ctrl, "01-start")
         result["input_ready"] = ready
