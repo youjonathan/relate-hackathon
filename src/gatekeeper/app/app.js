@@ -893,14 +893,14 @@
       if (st.done[target] != null) return doneHtml({ words: st.done[target] });
       var id = esc(target);
       if (!st.open[target]) {
-        return '<div class="ovt"><span class="btn sm ghost" data-ov="open" data-target="' + id + '">Overturn</span></div>';
+        return '<div class="ovt"><button type="button" class="btn sm" data-ov="open" data-target="' + id + '">Overturn</button></div>';
       }
       var busy = !!st.busy[target];
       return '<div class="ovt"><textarea class="ovt-in" rows="2" maxlength="' + OVERTURN_MAX + '" data-jf="ov:' + id +
         '" placeholder="What you want instead, in your own words" aria-label="What you want instead">' + esc(st.words[target] || '') + '</textarea>' +
         (st.foot[target] ? '<div class="note ovt-foot">' + esc(st.foot[target]) + '</div>' : '') +
-        '<div class="acts ovt-act"><span class="btn sm pri' + (busy || !ready(target) ? ' off' : '') + '"' + (busy || !ready(target) ? ' aria-disabled="true"' : '') + ' data-ov="confirm" data-target="' + id +
-        '">Confirm</span><span class="btn sm ghost' + (busy ? ' off' : '') + '" data-ov="cancel" data-target="' + id + '">Cancel</span></div></div>';
+        '<div class="acts ovt-act"><button type="button" class="btn sm pri' + (busy || !ready(target) ? ' off' : '') + '"' + (busy || !ready(target) ? ' aria-disabled="true"' : '') + ' data-ov="confirm" data-target="' + id +
+        '">Confirm</button><button type="button" class="btn sm ghost' + (busy ? ' off' : '') + '" data-ov="cancel" data-target="' + id + '">Cancel</button></div></div>';
     }
     function confirm(target) {
       if (st.busy[target] || !ready(target)) return;

@@ -13,9 +13,10 @@
 .pr-lists .o1h .c4{grid-column:5;width:auto;text-align:right}
 .pr-lists .o1>.mk{grid-column:1}
 .pr-lists .o1>.nm{grid-column:2;width:auto;min-width:0}
-.pr-lists .o1.ind>.nm{width:auto}
+.pr-lists .o1.ind{padding-left:0}
+.pr-lists .o1.ind>.nm{width:auto}   /* a nested part: only its name is indented (the padding is on the name) */
 .pr-lists .o1>.who{grid-column:3;width:auto}
-.pr-lists .o1>.ds{grid-column:4;width:auto;color:var(--text3);text-overflow:ellipsis}
+.pr-lists .o1>.ds{grid-column:4;width:auto;color:var(--text3);text-overflow:clip}
 .pr-lists .o1>.end{grid-column:5;width:auto;justify-self:end}
 .pr-row>.mk{height:35px}
 .pr-row>.ds{line-height:35px}
@@ -53,9 +54,14 @@
 .pr-dl{border-top:1px solid var(--line);padding:8px 0;display:flex;flex-direction:column;gap:2px;min-width:0}
 .pr-dt{overflow-wrap:anywhere;text-wrap:pretty;line-height:20px}
 .pr-dm{overflow-wrap:anywhere}
-.pr-dq{margin-top:12px;display:flex;flex-direction:column;gap:2px;overflow-wrap:anywhere}
+.pr-dnone{padding:2px 0 6px}
+.pr-dq{margin-top:14px;display:flex;flex-direction:column;gap:0;min-width:0}
+.pr-dqh{font-weight:600;padding-bottom:4px}
+.pr-dqr{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1.3fr) 64px 48px;column-gap:12px;align-items:baseline;padding:3px 0;border-top:1px solid var(--line)}
+.pr-dqr>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pr-dqr>.pr-dqf,.pr-dqr>.pr-dqt{text-align:right}
 .ovt{margin-top:4px;display:flex;flex-direction:column;gap:6px;min-width:0}
-.ovt>.btn{align-self:flex-start;margin-left:-8px}
+.ovt>.btn{align-self:flex-start}
 .ovt-in{width:100%;min-width:0;background:var(--bg);border:1px solid var(--line2);border-radius:6px;color:var(--text);font:400 13px/18px var(--font-text);outline:none;padding:6px 8px;resize:vertical;overflow-wrap:anywhere}
 .ovt-in:focus{border-color:var(--accent)}
 .ovt-in::placeholder{color:var(--text3)}
@@ -78,7 +84,7 @@ body.td-open .scr:has(>.pr-side){flex-direction:column;overflow-y:auto}
 body.td-open .pr-ov{flex:none;overflow:visible}
 body.td-open .pr-ov .ov-col{width:100%;max-width:760px}
 body.td-open .pr-col,body.td-open .pr-lists{flex:none}
-body.td-open .pr-side{width:auto;flex:none;border-left:0;border-top:1px solid var(--line);padding:28px 49px 24px;overflow:visible}
+body.td-open .pr-side{width:auto;flex:none;border-left:0;border-top:1px solid var(--line);padding:28px 24px 40px;overflow:visible}
 /* the layout that leads with the scoring lines (only while the `product_lead` switch is on): one column that scrolls, left-aligned
    where the built column starts (49 px in), up to about 1000 px wide; with the chat docked and open it takes the room left of the chat.
    Every box in it has min-width:0 and the lists wrap, so nothing runs sideways at 1440 by 900 with the chat open (the column is about 780 px

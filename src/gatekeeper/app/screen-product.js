@@ -44,6 +44,23 @@
     return cut.replace(/[\s,;:.\-]+$/, '') + '…';
   }
 
+  // A description that still does not fit its column is cut again at a word, so it ends in one ellipsis with no
+  // space before it, never where the style sheet would clip it.
+  function fitDescs(el) {
+    if (!el || !el.querySelectorAll) return;
+    var cells = el.querySelectorAll('.pr-row>.ds');
+    for (var i = 0; i < cells.length; i++) {
+      var n = cells[i], full = n.getAttribute('data-full') || n.textContent || '';
+      n.textContent = full;
+      if (!(n.clientWidth > 0)) continue;
+      var words = String(full).replace(/…$/, '').split(' ');
+      while (n.scrollWidth > n.clientWidth && words.length > 1) {
+        words.pop();
+        n.textContent = words.join(' ').replace(/[\s,;:.\-]+$/, '') + '…';
+      }
+    }
+  }
+
   function helperList(ctx) { return (ctx.helpers && ctx.helpers.helpers) || []; }
   function helperById(ctx, id) {
     var list = helperList(ctx);
@@ -170,13 +187,26 @@
     return Object.keys(o.parts).some(function (x) { return under(x) && helperLines(o.serving, x).length > 0; });
   }
 
+  // Who a tap on Talk's "Who takes <part>?" handed the part to, until that helper's claim arrives: the Talk dock's own
+  // feed holds the hand-off as the Team message `handed:<part id>` ("Handed X to maya's laptop, where priya-claude is free.").
+  function handedTo(partId) {
+    var feed = App.talkDock && App.talkDock.state ? App.talkDock.state().feed : null;
+    var msgs = (feed && feed.team && feed.team.messages) || [];
+    for (var i = 0; i < msgs.length; i++) {
+      if (msgs[i].id !== 'handed:' + partId) continue;
+      var m = /, where (.+) is free\.\s*$/.exec(String(msgs[i].text || ''));
+      return m ? m[1] : '';
+    }
+    return '';
+  }
+
   function rowHtml(ctx, ver, o) {
     var id = o.id, dropped = o.dropped, after = o.after;
     var selected = ctx.params[0] === id;
     var lines = helperLines(o.serving, id);
     var status = o.parts[id];
     var cls = 'o1 pr-row' + (o.depth ? ' ind' : '') + (dropped ? ' pr-gone' : '') + (selected ? ' sel' : '');
-    var pad = o.depth ? ' style="padding-left:' + (24 * o.depth) + 'px"' : '';
+    var pad = o.depth ? ' style="padding-left:' + (24 * o.depth) + 'px"' : '';   // only the name is indented
     var desc = dropped ? o.reasons[id] : o.notes[id];
     var mk = dropped ? 'goes' : (after && status === 'new' ? 'new' : 'stays');
     var who = '', end = '';
@@ -189,13 +219,16 @@
         if (after) end += '<div class="pr-hl">' + pillFor(ctx, l, o.rows, o.sort, id) + '</div>';
       });
     } else {
-      if (!dropped && !anyoneUnder(o, id)) who = '<div class="pr-hl"><span class="t3">No one is building this yet</span></div>';
+      if (!dropped && !anyoneUnder(o, id)) {
+        var handed = handedTo(id);
+        who = '<div class="pr-hl"><span class="t3">' + (handed ? 'Handed to ' + esc(handed) : 'No one is building this yet') + '</span></div>';
+      }
       if (after && !dropped && status === 'new') end = '<div class="pr-hl"><span class="s12 acc">new</span></div>';
     }
     var to = selected ? '#/product' : '#/product/' + enc(id);
-    return '<div class="' + cls + '" data-go="' + esc(to) + '"' + pad + '>' +
-      '<span class="mk ' + mk + '"><i></i></span><span class="nm">' + esc(o.names[id] || id) + openMark(o.openUnder, id) + '</span>' +
-      '<span class="who">' + who + '</span><span class="ds">' + esc(cutDesc(desc)) + '</span>' +
+    return '<div class="' + cls + '" data-go="' + esc(to) + '">' +
+      '<span class="mk ' + mk + '"><i></i></span><span class="nm"' + pad + '>' + esc(o.names[id] || id) + openMark(o.openUnder, id) + '</span>' +
+      '<span class="who">' + who + '</span><span class="ds" data-full="' + esc(cutDesc(desc)) + '">' + esc(cutDesc(desc)) + '</span>' +
       '<span class="end">' + end + '</span></div>';
   }
 
@@ -311,8 +344,8 @@
     h += '<div class="ov-as">As of <span class="lk" data-go="' + esc(to) + '">' + esc(how) + '</span>' +
       (tag ? '<span class="tag pr-tag" data-go="' + esc(to) + '">' + esc(tag) + '</span>' : '') + '</div>';
     if (after) {
-      h += '<div class="ov-as"><span class="btn sm inert">' + ico('<path d="M4.5 3.2v7.6l6-3.8z"/>') +
-        'See how it came to this version</span></div>';
+      h += '<div class="ov-as"><button type="button" class="btn sm" data-go="' + esc(to) + '">' + ico('<path d="M4.5 3.2v7.6l6-3.8z"/>') +
+        'See how it came to this version</button></div>';
     }
     return h;
   }
@@ -366,9 +399,9 @@
         'before then is marked “built before it heard”. If it has stopped, ' + (owner || 'its owner') + ' starts it again.';
       h += '<div class="pr-late"><span class="dot attn"></span><div class="s12 t2 pr-pre"><b>' + esc(lead) + '</b> ' +
         esc(rest) + '</div></div>';
-      h += '<div class="acts pr-acts"><span class="btn sm inert">' + ico(ICON.copy) + 'Copy a message for ' +
-        esc(owner || 'its owner') + '</span><span class="btn sm ghost" data-go="#/helpers/' + enc(r.helper) + '">Open ' +
-        esc(name) + '<kbd>↵</kbd></span></div>';
+      var said = watched && watched.sort && watched.sort.opening && typeof watched.sort.opening[r.helper] === 'string' ? watched.sort.opening[r.helper] : '';
+      h += '<div class="acts pr-acts">' + (said ? U.copyButtonHtml(said, 'Copy a message for ' + (owner || 'its owner')) : '') +
+        '<span class="btn sm ghost" data-go="#/helpers/' + enc(r.helper) + '">Open ' + esc(name) + '</span></div>';
     });
     return h;
   }
@@ -467,6 +500,7 @@
 
 
   // ---- the AI decided feed (docs/decided.md, docs/app-screens.md), only while the `decided` switch is on ----
+  var lastDecided = null;    // the newest /api/decided answer, kept while the person is on another screen
   var lookedMemory = null;   // the time the person last left this screen, when the browser keeps nothing
   function readLooked() {
     try { var v = window.localStorage && window.localStorage.getItem(LOOKED_KEY); if (v) return v; } catch (e) { /* no storage */ }
@@ -479,21 +513,32 @@
 
   function decidedOn() { return App.switchOn('decided'); }
 
-  function decidedLine(d, ov) {
+  // A helper's name for the feed: its own name, or from the helpers list when the record's name is a bare id
+  // ("helper 450acfb1"); with no name to show, the program, else "an AI helper".
+  function bareName(n) { return !n || /^(helper|project|agent)[ -][0-9a-f]{6,}$/i.test(String(n).trim()) || /^agent-/.test(String(n).trim()); }
+  function helperWords(ctx, h) {
+    if (!h) return 'an AI helper';
+    var rec = h.agent && ctx ? helperById(ctx, h.agent) : null;
+    if (h.name && !bareName(h.name)) return h.name;
+    if (rec && rec.name && !bareName(rec.name)) return rec.name;
+    var prog = U.programName(h.program || (rec && rec.tool) || '');
+    return prog || 'an AI helper';
+  }
+
+  function decidedLine(ctx, d, ov) {
     var left = d.type === 'left out';
-    var what = left ? 'Left out: ' + d.chose + '.' : 'Chose ' + d.chose + '.';
+    var what = d.chose + '.';
     var why = d.why ? ' Why: ' + d.why + '.' : '';
     var over = d.over ? (left ? ' Asked for: ' : ' Over: ') + d.over + '.' : '';
-    var meta = [];
-    if (d.helper && d.helper.name) meta.push(d.helper.name);
-    meta.push(d.task && d.task.title ? d.task.title : 'no task');
+    var meta = [helperWords(ctx, d.helper)];
+    if (d.task && d.task.title) meta.push(d.task.title);
     if (d.at && clockTime(d.at)) meta.push(clockTime(d.at));
     return '<div class="pr-dl' + (left ? ' pr-dleft' : '') + '"><div class="pr-dt">' +
-      (left ? '<span class="tag">Left out</span> ' : '') + esc(what + why + over) + '</div>' +
+      (left ? '<span class="tag">Left out</span> ' : '') + esc((left ? what : 'Chose ' + what) + why + over) + '</div>' +
       '<div class="s12 t3 pr-dm">' + esc(meta.join(' · ')) + '</div>' + ov.box(d.id, d.overturned) + '</div>';
   }
 
-  function decidedHtml() {
+  function decidedHtml(ctx) {
     if (!decidedOn() || !watched || !watched.ov) return '';
     var j = watched.decided;
     if (!j || typeof j !== 'object') return '';   // not asked yet, or not readable just now: nothing, quietly
@@ -505,16 +550,14 @@
     var base = watched.looked == null ? null : ms(watched.looked), fresh = 0;
     list.forEach(function (d) { var t = ms(d.at); if (base == null || (t != null && t > base)) fresh++; });
     var h = '<div class="pr-dec"><div class="pr-dech">AI decided, ' + fresh + ' since you last looked</div>';
-    if (!list.length && !quiet.length) h += '<div class="s12 t3">No choices have been logged yet.</div>';
-    list.forEach(function (d) { h += decidedLine(d, watched.ov); });
+    if (!list.length) h += '<div class="s12 t3 pr-dnone">No choices have been logged yet.</div>';
+    list.forEach(function (d) { h += decidedLine(ctx, d, watched.ov); });
     if (quiet.length) {
-      h += '<div class="pr-dq s12 t3"><div>No choices logged</div>';
+      h += '<div class="pr-dq"><div class="pr-dqh s12 t2">Work with no choice logged</div>';
       quiet.forEach(function (w) {
-        var bits = [w.title || w.work];
-        if (w.helper && w.helper.name) bits.push(w.helper.name);
-        if (w.files != null) bits.push(plural(w.files, 'file', 'files'));
-        if (w.at && clockTime(w.at)) bits.push(clockTime(w.at));
-        h += '<div>' + esc(bits.join(' · ')) + '</div>';
+        h += '<div class="pr-dqr s12 t3"><span class="pr-dqp">' + esc(w.title || w.work) + '</span><span class="pr-dqh2">' +
+          esc(helperWords(ctx, w.helper)) + '</span><span class="pr-dqf">' + (w.files != null ? esc(plural(w.files, 'file', 'files')) : '') +
+          '</span><span class="pr-dqt">' + (w.at && clockTime(w.at) ? esc(clockTime(w.at)) : '') + '</span></div>';
       });
       h += '</div>';
     }
@@ -527,6 +570,7 @@
   }
   function onInput(e) { if (watched && watched.ov) watched.ov.input(e); }
   var listeners = null;
+  function onResize() { var scr = document.querySelector && document.querySelector('.scr'); if (watched && scr) fitDescs(scr); }
 
   function keepDecided() {   // started and stopped by the switch
     if (!watched) return;
@@ -534,8 +578,8 @@
       var w = watched;
       w.looked = readLooked();
       w.ov = App.overturns({ redraw: App.redraw, refresh: function () { if (watched === w) pollDecided(w); } });
-      w.decidedWatch = App.watch('/api/decided', DECIDED_EVERY_MS, function (json) { if (watched === w) w.decided = json; });
-      w.decided = w.decidedWatch.last();
+      w.decidedWatch = App.watch('/api/decided', DECIDED_EVERY_MS, function (json) { lastDecided = json; if (watched === w) w.decided = json; });
+      w.decided = w.decidedWatch.last() || lastDecided;   // coming back from another screen, the last answer shows at once
     } else if (!decidedOn() && watched.decidedWatch) {
       watched.decidedWatch.stop();
       watched.decidedWatch = null; watched.decided = null; watched.ov = null;
@@ -550,8 +594,7 @@
     return '<div class="pr-empty"><div class="emptyst"><span class="ic">' + ico('<path d="M2.5 4.5h8l-2-2M11.5 9.5h-8l2 2"/>') +
       '</span><b style="color:var(--text)">No changes yet</b>' +
       '<span class="s12">Say a change once. Every AI helper hears it at its next step.</span>' +
-      '<div class="acts" style="gap:8px"><span class="btn" data-go="#/new">' + ico(ICON.plus) + 'New change<kbd>C</kbd></span>' +
-      '<span class="btn ghost inert">Show me around</span></div></div></div>';
+      '<div class="acts" style="gap:8px"><span class="btn" data-go="#/new">' + ico(ICON.plus) + 'New change<kbd>C</kbd></span></div></div></div>';
   }
 
   // ---- watches: the current version's sorting, and each older version's graph once ----
@@ -757,7 +800,7 @@
       leadStatement(ver, tag != null ? 'v' + tag : '') + '</div><div class="pl-clock">' + clockBlock(lines, model) + '</div></div>';
     h += scoringHtml(lines);
     h += '<div class="pl-two"><div class="pl-c">' + inNowHtml(ctx, model) + '</div><div class="pl-c">' + demoHtml(ej ? ej.items : null) + '</div></div>';
-    h += '<div class="pl-below"><div class="pr-lists pl-lists">' + (model ? questionsHtml() : '') + decidedHtml() +
+    h += '<div class="pl-below"><div class="pr-lists pl-lists">' + (model ? questionsHtml() : '') + decidedHtml(ctx) +
       (model ? listHtml(ctx, ver, Object.assign({}, model, { dropped: true })) : '') + '</div>';
     if (model) h += '<div class="pl-now">' + rightNow(ctx, ver, model.names) + '</div>';
     return h + '<div class="pl-how" id="pl-how">' + howItGotHere(ctx, ver) + '</div></div></div></div>';
@@ -773,11 +816,11 @@
     var ver = ctx.ver;
     if (!ver) {
       var loaded = ctx.versions.length > 0 || (watched && watched.loadWatch && watched.loadWatch.last());
-      return loaded ? '<div class="pr-noev">' + eventHtml() + decidedHtml() + emptyHtml() + '</div>' : '';
+      return loaded ? '<div class="pr-noev">' + eventHtml() + decidedHtml(ctx) + emptyHtml() + '</div>' : '';
     }
     var tag = U.versionNumber(ctx.versions, ver.id);
     if (leadOn()) return leadHtml(ctx, ver, tag);
-    var left = '<div class="ov-top"><div class="ov-tl pr-tl">' + statementHtml(ctx, ver, tag != null ? 'v' + tag : '') + '</div></div>' + decidedHtml();
+    var left = '<div class="ov-top"><div class="ov-tl pr-tl">' + statementHtml(ctx, ver, tag != null ? 'v' + tag : '') + '</div></div>' + decidedHtml(ctx);
     var right = '';
     if (ctx.graph) {
       var o = partsModel(ctx, ver);
@@ -796,6 +839,7 @@
       watched = { older: {}, sortId: null, sort: null, sortWatch: null, event: null, eventTimer: null, eventIdea: null };
       watched.loadWatch = App.watch('/api/changes', 5000);   // tells "no version yet" from "not loaded yet"
       listeners = [['click', onClick], ['input', onInput]];
+      if (typeof window.addEventListener === 'function') window.addEventListener('resize', onResize);
       listeners.forEach(function (l) { document.addEventListener(l[0], l[1]); });
     },
     draw: function (el, ctx) {
@@ -804,6 +848,7 @@
       if (el._html === h) return;
       var kept = SCROLLERS.map(function (sel) { var n = el.querySelector(sel); return n ? n.scrollTop : 0; });
       App.keepJudgeFocus(el, function () { U.setHtml(el, h); });
+      fitDescs(el);
       SCROLLERS.forEach(function (sel, i) {   // a redraw keeps the scrolled list and panel where they were
         var n = el.querySelector(sel);
         if (n && kept[i]) n.scrollTop = kept[i];
@@ -811,6 +856,7 @@
     },
     unmount: function () {
       (listeners || []).forEach(function (l) { document.removeEventListener(l[0], l[1]); });
+      if (typeof window.removeEventListener === 'function') window.removeEventListener('resize', onResize);
       listeners = null;
       if (watched) {
         if (watched.decidedWatch) { watched.decidedWatch.stop(); writeLooked(new Date().toISOString()); }

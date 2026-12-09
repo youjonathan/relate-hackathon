@@ -95,8 +95,11 @@ def paths(heard_theo1=False):
     return out
 
 
+OPENING = "Maya changed the plan: Google sign-in is dropped."
+
+
 def sorting(heard_theo1=False):
-    return {"version": V2, "helpers": [
+    return {"version": V2, "opening": {"agent-theo-codex1": OPENING}, "helpers": [
         {"id": hid, "name": name, "answer": ANSWER[hid], "heard": hid != "agent-theo-codex1" or heard_theo1,
          "works": [{"id": w, "title": t, "answer": ANSWER[hid], "choices": [{"id": cid(k), "title": NAMES[k]}]} for w, t, at, k in works]}
         for hid, name, tool, laptop, works, seen in HELPERS]}
@@ -178,7 +181,7 @@ def test_statement_after_a_change():
     assert re.search(r'As of <span class="lk" data-go="#/change/version-maya-2">the change Maya made at 11:02</span>'
                      r'<span class="tag pr-tag" data-go="#/change/version-maya-2">v2</span>', s)
     assert "write-up" not in s and "Notes" not in s   # the statement leads; the full write-up is on Notes (the side bar)
-    assert "See how it came to this version" in s
+    assert '<button type="button" class="btn sm" data-go="#/change/version-maya-2">' in s and "See how it came to this version</button>" in s
     # the picture column is left out
     for gone in ["No picture of", "Add a picture", 'class="pic"', 'class="shot"', "added by"]:
         assert gone not in s
@@ -232,7 +235,7 @@ def test_in_it_now_for_a_first_version_has_no_last_change_and_nests():
     assert '<span class="c1">In it now<span class="n">7</span></span>' in s
     assert 'class="mk new"' not in s and 'acc">new<' not in s
     drag = [r for r in now if "Drag-to-swap" in r][0]
-    assert 'class="o1 pr-row ind' in drag and 'style="padding-left:24px"' in drag.split('<span class="mk')[0] and 'class="nm">' in drag   # the whole row is indented
+    assert 'class="o1 pr-row ind' in drag and 'padding-left' not in drag.split('<span class="mk')[0] and 'class="nm" style="padding-left:24px">' in drag   # only the name is indented
     names = names_in(now)
     assert names.index("Drag-to-swap") == names.index("Calendar view") + 1
 
@@ -353,11 +356,11 @@ def test_right_now_with_one_late_helper():
     assert "It hears at its next step, and what it builds before then is marked “built before it heard”." in s
     assert "If it has stopped, its owner starts it again." in s
     assert "Copy a message for its owner" in s
-    assert 'data-go="#/helpers/agent-theo-codex1">Open theo-codex-1<kbd>↵</kbd></span>' in s
+    assert 'data-go="#/helpers/agent-theo-codex1">Open theo-codex-1</span>' in s and "<kbd>↵</kbd>" not in s
     assert 'class="dot attn"' in s
     assert "was idle" not in s and "woke" not in s
-    copy_btn = re.search(r'<span class="btn sm inert">[^<]*(?:<[^>]*>)*Copy a message', s)
-    assert copy_btn and "data-go" not in copy_btn.group(0)
+    copy_btn = re.search(r'<button type="button" class="btn sm" data-copy="([^"]*)">', s)
+    assert copy_btn and copy_btn.group(1) == OPENING   # the line the helper will hear at its next step
 
 
 def test_late_helper_with_an_owner_and_without_last_seen():
@@ -451,7 +454,7 @@ def test_the_empty_state():
     assert 'class="pr-empty"' in s and 'class="emptyst"' in s
     assert "No changes yet" in s and "Say a change once. Every AI helper hears it at its next step." in s
     assert 'data-go="#/new">' in s and "New change<kbd>C</kbd>" in s
-    assert re.search(r'<span class="btn ghost inert">Show me around</span>', s)
+    assert "Show me around" not in s and "inert" not in s
     assert "In it now" not in s and "Right now" not in s
     assert "M2.5 4.5h8l-2-2M11.5 9.5h-8l2 2" in s
 
