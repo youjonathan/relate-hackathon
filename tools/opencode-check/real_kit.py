@@ -543,7 +543,14 @@ def judge(name, c: Case, world, proj, result, t_sign):
         result["denial_reason"] = reason
         r3 = reqs.get(3)
         result["request_after_refusal"] = {"n": r3[0], "last_tool_result": last_tool_text(r3[1])[:3000]} if r3 else None
-        ok["reason_reached_the_model"] = bool(reason and r3 and json.dumps(reason)[1:-1] in whole(r3[1]))
+        # the tool result is OpenCode's error wrapper (JSON) holding the reason, so compare the decoded message
+        # (a raw substring test of the request body fails on any quote mark in the reason)
+        seen = last_tool_text(r3[1]) if r3 else ""
+        try:
+            seen = json.loads(seen)["error"]["message"]
+        except Exception:  # noqa: BLE001
+            pass
+        ok["reason_reached_the_model"] = bool(reason and r3 and reason in seen)
         ok["no_post_tool_for_refused_call"] = not any(x["event"] == "PostToolUse" and x["tool"] == "Bash" and x["start"] > (t_sign or 0)
                                                     for x in calls if x["kind"] == "run")
     if name == "wake":
@@ -568,7 +575,10 @@ def judge(name, c: Case, world, proj, result, t_sign):
         ok["bash_file_recorded"] = "made-by-bash.txt" in paths
         ok["both_under_the_work"] = bool(g["took"]) and {r["work"] for r in g["changed"]} <= {r["work"] for r in g["took"]}
     if name == "record":
-        allbodies = " ".join(whole(v[1]) for v in reqs.values())
+        # only what the model was told (system, user and tool-result messages), not its own tool-call arguments:
+        # the stand-in's own `claim` command appears in the requests that follow it
+        allbodies = " ".join(texts(m.get("content")) for v in reqs.values() for m in v[1].get("messages", [])
+                             if m.get("role") in ("system", "user", "tool"))
         ok["nothing_told"] = V2_WORDS not in allbodies and "gatekeeper.hooks claim" not in allbodies and "All-Nighter" not in allbodies
         denies = [x for x in calls if x["kind"] == "run" and '"deny"' in (x["stdout"] or "")]
         ok["nothing_refused"] = not denies and (proj / "made-after-v2.txt").exists()
