@@ -168,7 +168,7 @@ def settings_report(c: Case, proj: Path, wake_on: bool) -> dict:
     for ev, groups in data.get("hooks", {}).items():
         for g in groups:
             for h in g.get("hooks", []):
-                if hooks.is_wait(h):
+                if hooks.is_wait(h) or str(h.get("command", "")).endswith(" wait"):
                     waits.append({"event": ev, "asyncRewake": h.get("asyncRewake"), "timeout": h.get("timeout"), "command": h.get("command")})
     for extra in (".claude/settings.local.json",):
         if (proj / extra).exists():
@@ -201,7 +201,7 @@ def claude_files(c: Case, proj: Path) -> dict:
     (cfg / "settings.json").write_text(json.dumps({"permissions": {"allow": ["Bash"]}}))
     return {**c.env, "CLAUDE_CONFIG_DIR": str(cfg), "ANTHROPIC_API_KEY": FAKE_KEY,
             "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1", "DISABLE_AUTOUPDATER": "1", "TERM": "xterm-256color",
-            "PYTHONPATH": ""}
+            "PYTHONPATH": "/opt/pyte"}
 
 
 def screen(ctrl: Path) -> str:

@@ -6,7 +6,7 @@
 `--case` is prompt-idle, start-idle, stop-mode, wake-off or all (`check.py`); `--cmd` runs one shell line in the same
 container as the plain user `tester` (for a look at the real thing). The container (Debian, Python 3.12, Node 22, git,
 Claude Code from npm at CLAUDE_CODE_VERSION, the repo's tracked files with `./setup` run: the pinned packages in
-`.venv` and the Linux `relate` 1.3.0 program checked against its SHA256SUMS, and `pyte`) ends by itself when the
+`.venv` and the Linux `relate` 1.3.0 program checked against its SHA256SUMS, and `pyte` in /opt/pyte for the terminal driver) ends by itself when the
 check ends (a Modal function: no sandbox is left running). Everything under /out comes back into --out. No key and no
 token goes in: Claude Code gets a made-up key and talks to `standin_anthropic.py` on 127.0.0.1.
 """
