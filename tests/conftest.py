@@ -110,6 +110,18 @@ def decided_off(monkeypatch, tmp_path_factory):
 
 
 @pytest.fixture
+def invite_off(monkeypatch, tmp_path_factory):
+    """The `invite` switch off, every other switch as the shipped file has it, the same way as `off` does for `talk`."""
+    _switches_off(monkeypatch, tmp_path_factory, "invite")
+
+
+@pytest.fixture
+def invite_talk_off(monkeypatch, tmp_path_factory):
+    """The `invite_talk` switch off, every other switch as the shipped file has it, the same way as `off` does for `talk`."""
+    _switches_off(monkeypatch, tmp_path_factory, "invite_talk")
+
+
+@pytest.fixture
 def demo_tests_off(monkeypatch, tmp_path_factory):
     """The `demo_tests` switch off, every other switch as the shipped file has it, the same way as `off` does for `talk`."""
     _switches_off(monkeypatch, tmp_path_factory, "demo_tests")

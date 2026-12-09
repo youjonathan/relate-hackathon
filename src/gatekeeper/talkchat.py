@@ -11,7 +11,7 @@ Where a new kind of item plugs in: `ITEM_BUILDERS` lists, in order, the function
 waits at the foot of the chat. Each is called with the `Inputs` and answers an `Item` or None; the first that answers
 wins, so a new kind goes in the list at the place it should come in. `take_item` ("Who takes <part>?") is the first,
 then the queue's own item (`queue_item`); `invite_item` (the key-id check of an invite that has asked, the switch
-`invite`) is the last.
+`invite_talk`) is the last.
 
 A person's own messages never count as unread. Unread is kept per person and conversation in
 `DIR/talk/chat/<person>.json` (`read_state`, `write_state`), beside the talk box's `DIR/talk/next/<person>.json`.
@@ -134,7 +134,7 @@ class Inputs:
     decided: dict
     local_replies: list = field(default_factory=list)
     asks: list = field(default_factory=list)   # the AI helpers' questions to the team (`talkrecords.helper_questions`)
-    invites: list = field(default_factory=list)   # `invites.state`, filled only while the switch `invite` is on and this laptop is the owner's
+    invites: list = field(default_factory=list)   # `invites.state`, filled only while the switch `invite_talk` is on and this laptop is the owner's
     rooms: list | None = None        # `PageData.rooms()`'s rows while the switch `room` is on, else None (the take item is then as it always was)
     tools: dict = field(default_factory=dict)   # helper id to its program (`claude-code`, `codex`), read with `rooms`
 
@@ -613,7 +613,7 @@ def queue_item(inp: Inputs) -> Item | None:
 
 
 def invite_item(inp: Inputs) -> Item | None:
-    """The key-id check of an invite that has asked (the switch `invite`); `invitetalk.py` makes it."""
+    """The key-id check of an invite that has asked (the switch `invite_talk`); `invitetalk.py` makes it."""
     from . import invitetalk   # inside the function: invitetalk reads this module's types
     return invitetalk.item(inp)
 

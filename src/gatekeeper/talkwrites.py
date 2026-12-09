@@ -245,7 +245,7 @@ class TalkWrites:
         everyone = body.get("everyone", False)
         if not isinstance(everyone, bool):
             raise WriteError(400, "everyone is true or false")
-        if switches.is_on("invite", self.root) and invitetalk.parse(asked) is not None:
+        if switches.is_on("invite", self.root) and switches.is_on("invite_talk", self.root) and invitetalk.parse(asked) is not None:
             self._check_asked(asked)   # an invite turn gets the refusals any turn gets, before the program answers it
             kept = self._invite_turn(asked)
             if kept is not None:
@@ -304,7 +304,7 @@ class TalkWrites:
         return asked
 
     def _invite_turn(self, asked: str) -> tuple[int, dict] | None:
-        """The switch `invite`: an invite request (`invitetalk.answer`) is answered with the program's own words, with no
+        """The switch `invite_talk`: an invite request (`invitetalk.answer`) is answered with the program's own words, with no
         model call and no key, and saved as a finished turn the way a model's is (one sentence, no facts, nothing drafted).
         None when it is not an invite request."""
         made = invitetalk.answer(self.root, self.person, asked)

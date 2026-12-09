@@ -21,24 +21,20 @@ class InviteTaken(InviteError):
     answers 409; any other InviteError is a 422."""
 
 
-# ---- the words (the owner picks the wording later) ----------------------------------------------------
+# ---- the words ----------------------------------------------------------------------------------------
 
-NOT_OWNER = "This laptop is not the owner's, so it cannot make an invite."                                   # stand-in
-COPY_UNREADABLE = "This laptop's copy cannot be read, so it cannot make an invite."                         # stand-in
-NAME_NEEDED = "Give the invite a name."                                                                     # stand-in
-NEEDS_GITHUB = "A person name goes with a GitHub login; give both or neither."                              # stand-in
-NOT_LOGIN = "{github!r} is not a GitHub login (1 to 39 letters, digits and single hyphens)."                # stand-in
-KEY_MISSING = "This laptop's owner key is missing, so it cannot make an invite."                            # stand-in
-BAD_PERSON = ("{person!r} is not a name a person can have here: lowercase letters, digits and hyphens, "
-              "starting with a letter, at most {max} characters.")                                          # stand-in
-PERSON_TAKEN = "The name {person} is already used by a person or laptop here."                              # stand-in
-BAD_NAME = ("A name is lowercase letters, digits and hyphens, starting with a letter, "
-            "at most {max} characters.")                                                                    # stand-in
-NAME_TAKEN = "The name {name} is already used by a laptop here."                                            # stand-in
-PROBLEM_WRONG_LOGIN = ("This invite is for the GitHub login {expected}, but the request names {got}, so it "
-                       "cannot be admitted. Delete the request and ask them to run join again.")            # stand-in
-PROBLEM_NO_LOGIN = ("This invite is for the GitHub login {expected}, but the request names no GitHub login, "
-                    "so it cannot be admitted. Delete the request and ask them to run join again.")         # stand-in
+NOT_OWNER = "Only the team owner’s laptop can make invites."
+COPY_UNREADABLE = "This laptop’s copy can’t be read, so it can’t make invites."
+NAME_NEEDED = "Type their name."
+NEEDS_GITHUB = "A person’s name needs a GitHub login too."
+NOT_LOGIN = "{github!r} isn’t a GitHub login. A login is 1 to 39 letters, numbers or single hyphens."
+KEY_MISSING = "This laptop’s owner key is missing, so it can’t make invites."
+BAD_PERSON = "{person!r} can’t be a name here. Use letters, numbers and hyphens, starting with a letter, up to {max} characters."
+PERSON_TAKEN = "The name {person} is already taken by a person or laptop on this team."
+BAD_NAME = "A name uses letters, numbers and hyphens, starts with a letter, and is up to {max} characters."
+NAME_TAKEN = "The name {name} is already taken by a laptop on this team."
+PROBLEM_WRONG_LOGIN = "This invite is for GitHub login {expected}, but the request names {got}, so it can’t be admitted. Delete the request and ask them to run the line again."
+PROBLEM_NO_LOGIN = "This invite is for GitHub login {expected}, but the request names no GitHub login, so it can’t be admitted. Delete the request and ask them to run the line again."
 
 
 def owner_home(copy_dir) -> Path | None:
@@ -124,7 +120,7 @@ def _one_line(e) -> str:
 
 
 def _login_problem(data: dict, expected) -> str:
-    """The check `join invite` makes after a request arrives (`invitecodes.login_problem`), as one stand-in sentence: "" when
+    """The check `join invite` makes after a request arrives (`invitecodes.login_problem`), as one sentence: "" when
     the request is from the GitHub login the invite was made for, or the invite has none."""
     if not isinstance(expected, str) or not expected:
         return ""

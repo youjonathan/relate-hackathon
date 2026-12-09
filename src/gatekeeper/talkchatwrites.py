@@ -126,7 +126,7 @@ class TalkChatWrites:
         versions = [c["id"] for c in changes if c.get("current")]
         titles = {p["id"]: p["title"] or p["id"] for p in (event or {}).get("parts") or []}
         listed = []
-        if switches.is_on("invite", self.root):
+        if switches.is_on("invite", self.root) and switches.is_on("invite_talk", self.root):
             try:
                 home = invites.owner_home(self.root)
                 listed = invites.state(home) if home is not None else []
