@@ -408,6 +408,7 @@ def test_start_one_starts_a_helper_inside_a_run(kitchen):
                                  capture_output=True, text=True).stdout
     assert integration.strip()
     layout.write_json(kitchen.run().run_json, data)
+    kitchen.run().stopping.unlink()  # the ended run left its stopping mark; a run that is going has none
     work = Path(data["integration_worktree"])
     git("worktree", "add", "-q", str(work), data["integration_branch"], cwd=kitchen.repo)
     try:
@@ -618,26 +619,41 @@ def test_the_heartbeat_keeps_coming_while_a_slow_test_command_runs_and_the_start
     assert f"Stop it: {script} stop --project {kitchen.repo} --home {kitchen.home}" in done.stdout
 
 
-def test_stop_on_a_run_whose_runner_was_killed_stops_its_helpers_commits_and_writes_the_summary(kitchen):
+def test_stop_on_a_run_whose_runner_was_killed_commits_the_helpers_work_and_writes_the_summary(kitchen):
     started = kitchen.cli(*kitchen.argv(), env={"STANDIN_HOLD": "300"})
     assert started.returncode == 0, started.stdout + started.stderr
     run, runner_pid = kitchen.run(), kitchen.data()["runner_pid"]
     wait_for(lambda: len(kitchen.records()) == 2 and all(r["pid"] for r in kitchen.records()), "two helpers")
     helper_pids = [r["pid"] for r in kitchen.records()]
+    # each stand-in has written its file (it does at its start, then holds): there is work to commit when it stops
+    wait_for(lambda: all(git("status", "--porcelain", cwd=r["worktree"]).strip() for r in kitchen.records()),
+             "each helper to write its file", 60)
+    killed_at = datetime.now(timezone.utc).replace(microsecond=0)
     os.kill(runner_pid, signal.SIGKILL)
     wait_for(lambda: not procs.alive(runner_pid), "the runner to be gone", 20)
-    assert all(procs.any_left(p) for p in helper_pids)  # the helpers outlive it
+    # a helper does not outlive its runner: each one's wrapper sees the runner gone and stops its helper
+    wait_for(lambda: not any(procs.any_left(p) for p in helper_pids), "the helpers to stop with their runner", 30)
+    exits = [read_exit(run, n) for n in (1, 2)]
+    assert all(e["by_wrapper"] == "runner-gone" for e in exits), exits
+    typed_at = datetime.now(timezone.utc)
     done = kitchen.cli("stop", *kitchen.where())
     assert done.returncode == 0, done.stdout + done.stderr
-    assert "Stopped helper 01" in done.stdout and "Stopped helper 02" in done.stdout
+    assert "had already gone" in done.stdout and "Stopped helper" not in done.stdout  # nothing was left to stop
     assert "Traceback" not in done.stdout + done.stderr
     assert not any(procs.any_left(p) for p in helper_pids)
     records = kitchen.records()
     assert [r["end_reason"] for r in records] == ["stopped", "stopped"]
-    assert all(r["ended_at"] and r["wip_commit"] for r in records)
+    assert all(r["ended_at"] and r["wip_commit"] for r in records)  # each one's work is still committed on its branch
+    for record, exit_ in zip(records, exits):  # each ended when its wrapper stopped it, not when stop was typed
+        assert layout.parse_utc(record["ended_at"]) == layout.parse_utc(exit_["at"])
+        assert killed_at <= layout.parse_utc(record["ended_at"]) < typed_at
     data = kitchen.data()
     assert data["stopped_at"] and data["stop_reason"] == "stopped"
     assert run.summary_txt.is_file() and run.summary_json.is_file()
+
+
+def read_exit(run, n):
+    return json.loads(run.helper(n).exit.read_text())
 
 
 def test_a_codex_hooks_check_failure_turns_codex_off_and_the_part_runs_with_claude(kitchen, capsys, monkeypatch):
@@ -1064,10 +1080,34 @@ def test_stop_on_a_dead_run_ends_a_helper_at_the_runs_last_sign_of_life_not_now(
     runner.write_json(run.helper(1).record, dict(record, pid=gone.pid, end_reason=None, ended_at=None, started_at=started))
     run.heartbeat.write_text(json.dumps({"at": stamp, "mono": 1, "boot": None}) + "\n")
     run.helper(1).stream.write_text(f"{stamp}\t{{}}\n")
+    run.helper(1).exit.unlink()  # the earlier run's end note is not this helper's: it never wrote one
     runner._stop_orphans(run, runner.find_kit(kitchen.repo, kitchen.home))
     (after,) = kitchen.records()
     assert after["end_reason"] == "stopped" and after["ended_at"] == stamp
     assert (layout.parse_utc(after["ended_at"]) - layout.parse_utc(after["started_at"])).total_seconds() == 3600
+
+
+def test_stop_on_a_dead_run_ends_a_helper_when_its_wrapper_stopped_it_not_now(kitchen, capsys):
+    done = kitchen.cli(*kitchen.argv("--foreground", parts=(CHOICE_MATCH,)))
+    assert done.returncode == 0, done.stdout + done.stderr
+    gone = subprocess.Popen([sys.executable, "-c", "pass"])
+    gone.wait()
+    run = kitchen.run()
+    nine_ago = datetime.now(timezone.utc) - timedelta(hours=9)
+    stamp = nine_ago.strftime("%Y-%m-%dT%H:%M:%SZ")
+    (record,) = kitchen.records()
+    data = kitchen.data()
+    data["stopped_at"], data["stop_reason"], data["runner_pid"] = None, None, None
+    runner.write_json(run.run_json, data)
+    started = (nine_ago - timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    runner.write_json(run.helper(1).record, dict(record, pid=gone.pid, end_reason=None, ended_at=None, started_at=started))
+    run.heartbeat.write_text(json.dumps({"at": stamp, "mono": 1, "boot": None}) + "\n")
+    run.helper(1).stream.write_text(f"{(nine_ago - timedelta(minutes=5)).strftime('%Y-%m-%dT%H:%M:%SZ')}\t{{}}\n")
+    stopped = (nine_ago + timedelta(seconds=4)).strftime("%Y-%m-%dT%H:%M:%SZ")  # the wrapper's own stop note
+    run.helper(1).exit.write_text(json.dumps({"code": -15, "at": stopped, "by_wrapper": "runner-gone"}))
+    runner._stop_orphans(run, runner.find_kit(kitchen.repo, kitchen.home))
+    (after,) = kitchen.records()
+    assert after["end_reason"] == "stopped" and after["ended_at"] == stopped
 
 
 def test_the_start_line_says_the_test_command_runs_offline_only_when_there_is_one(kitchen):
@@ -1253,13 +1293,15 @@ def test_a_click_on_a_part_that_needs_a_part_in_the_run_is_not_told_it_is_outsid
 
     the_plan = {"parts": [part("a"), part("b", ["a"])], "fork": None}
 
-    class FakeNight:
+    until = (datetime.now(timezone.utc) + timedelta(hours=3)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    class FakeNight:  # what start_one reads of a real Night: its run, its data and its settings (a stop time and a cap)
         data = {}
-        settings = {"parts": [{"id": "a", "title": "A"}]}
+        settings = {"parts": [{"id": "a", "title": "A"}], "until": until, "cap": {"kind": "hours", "value": 6}}
         environ = {}
 
         def __init__(self, run):
-            pass
+            self.run = run
 
         def tonight(self, records):
             return {}
@@ -1270,7 +1312,7 @@ def test_a_click_on_a_part_that_needs_a_part_in_the_run_is_not_told_it_is_outsid
     monkeypatch.setattr(runner.plan, "read_plan", lambda *a, **k: the_plan)
     for records, picked in (([], [{"id": "a", "title": "A"}]), ([{"part": {"id": "a"}, "pid": 1}], [])):
         monkeypatch.setattr(runner, "_records", lambda run, r=records: r)
-        FakeNight.settings = {"parts": picked}
+        FakeNight.settings = {"parts": picked, "until": until, "cap": {"kind": "hours", "value": 6}}
         with pytest.raises(layout.OvernightError) as got:
             runner.start_one(layout.find_kit(kitchen.repo, kitchen.home), layout.RunPaths(tmp_path), "b", "claude")
         assert "waits for A to be merged tonight" in str(got.value)
