@@ -450,8 +450,16 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def switch_on_for_this_world() -> None:
+    """The check's own throwaway world has the `overnight` switch on through `RELATE_SWITCHES_ON` (added to what is there),
+    never by editing switches.json: the world's `up` and the commands read it from this environment."""
+    names = [n for n in os.environ.get("RELATE_SWITCHES_ON", "").split(",") if n.strip()]
+    os.environ["RELATE_SWITCHES_ON"] = ",".join(names + ["overnight"])
+
+
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
+    switch_on_for_this_world()
     console = Console()
     if args.minutes <= 0:
         console.say("refused: --minutes must be more than 0")

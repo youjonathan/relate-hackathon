@@ -48,7 +48,7 @@ def answer(agents=(), plan=None, run=None, codex=True, token=False, week=None, *
 
 
 def spec(ans=None, steps=(), hash_="#/agents", extra=None):
-    answers = {"/api/agents": answer() if ans is None else ans}
+    answers = {"/api/switches": {"overnight": True}, "/api/agents": answer() if ans is None else ans}
     week = answers["/api/agents"].pop("weekly_reading", False) if isinstance(answers["/api/agents"], dict) else False
     answers["/api/agents/weekly"] = {"$status": 202, "$body": {"ok": True, "id": "week-1", "status": "done", "weekly_reading": week}}
     answers.update(extra or {})
@@ -96,7 +96,7 @@ def test_the_screen_is_the_agents_route_with_no_side_bar_row_and_its_top_bar():
 
 def test_a_bad_first_answer_shows_one_quiet_line_not_a_blank_screen():
     line = "The Agents screen could not be read just now."
-    assert text(run_app({"hash": "#/agents", "answers": {}}, SCREEN)["screen"]) == line
+    assert text(run_app({"hash": "#/agents", "answers": {"/api/switches": {"overnight": True}}}, SCREEN)["screen"]) == line
     assert text(run({"$status": 500, "$body": {"ok": False}})["screen"]) == line
     assert text(run({"$fail": True})["screen"]) == line
 

@@ -91,11 +91,32 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+SWITCH = "overnight"
+SWITCHED_OFF = f"{DISPLAY} is switched off here (the switch {SWITCH} in src/gatekeeper/app/switches.json)"
+NEEDS_SWITCH = ("start", "parts", "done-when")   # status, stop and summary keep working so a run that was started can be watched
+
+
+def refuse_when_off(args) -> None:
+    """With the switch off, the commands that start or plan anything refuse before they do anything. The switch is read
+    through `switches.is_on` with the copy folder the command's kit names (a copy whose `up` was given the name counts)."""
+    from .. import switches
+    from .layout import find_kit
+    try:
+        copy = find_kit(Path(args.project) if getattr(args, "project", None) else None,
+                        Path(args.home) if getattr(args, "home", None) else None).copy
+    except (OvernightError, OSError):
+        copy = None
+    if not switches.is_on(SWITCH, copy):
+        raise OvernightError(SWITCHED_OFF)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     try:
         from . import donewhen, runner, summary
+        if args.command in NEEDS_SWITCH:
+            refuse_when_off(args)
         if args.command == "parts":
             return runner.cmd_parts(args)
         if args.command == "start":

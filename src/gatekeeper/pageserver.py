@@ -84,6 +84,12 @@ def talk_on(copy_dir=None) -> bool:
     return switches(copy_dir).get("talk") is True
 
 
+def agents_on(copy_dir=None) -> bool:
+    """Whether the All-Nighter (the Agents screen's routes) is switched on, read at each request as `talk_on` is: while
+    it is off every `/api/agents` address answers exactly as an address the server does not know."""
+    return switches(copy_dir).get("overnight") is True
+
+
 def log(text: str) -> None:
     print(text, flush=True)
 
@@ -176,7 +182,7 @@ class Handler(BaseHTTPRequestHandler):
             return ("event_draft", None)
         if path == "/api/answers/drafts":
             return ("answers_draft", None)
-        if agentroutes.is_write(path):
+        if agentroutes.is_write(path) and agents_on(self.server.data.root):
             return ("agents", path)
         if path == "/api/judgments/drafts":
             return ("judgment_draft", None)
@@ -390,7 +396,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._answer(self.server.writes.list_suggestions)
             elif path.startswith("/api/suggestions/"):
                 self._answer(lambda: self.server.writes.get_suggestion(path[len("/api/suggestions/"):]))
-            elif path == "/api/agents" or path.startswith("/api/agents/"):
+            elif (path == "/api/agents" or path.startswith("/api/agents/")) and agents_on(data.root):
                 self._answer(lambda: agentroutes.get(self.server, path))
             elif path == "/api/graph":
                 versions = parse_qs(url.query).get("version")

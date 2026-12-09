@@ -92,6 +92,31 @@ def demo_tests_off(monkeypatch, tmp_path_factory):
     _switches_off(monkeypatch, tmp_path_factory, "demo_tests")
 
 
+@pytest.fixture
+def overnight_off(monkeypatch, tmp_path_factory):
+    """The `overnight` switch off, every other switch as the shipped file has it, the same way as `off` does for `talk`."""
+    _switches_off(monkeypatch, tmp_path_factory, "overnight")
+
+
+def needs_overnight_on(module_name: str) -> bool:
+    """The All-Nighter's own test modules (every one but `test_overnight_switch`, which sets the switch itself) work with the
+    `overnight` switch on, whatever the shipped file says."""
+    return (module_name.startswith("test_overnight_") and module_name != "test_overnight_switch") \
+        or module_name in ("test_agentroutes", "test_screen_agents")
+
+
+@pytest.fixture(autouse=True)
+def all_nighter_tests_have_the_switch_on(request, monkeypatch):
+    """In an All-Nighter test module `overnight` is added to `RELATE_SWITCHES_ON` in this process and in
+    `test_always_on.ENV` (for the programs a test starts), so the tests pass whether the shipped file says false or true."""
+    if not needs_overnight_on(request.module.__name__.rsplit(".", 1)[-1]):
+        return
+    from test_always_on import ENV
+    for env in (ENV, os.environ):
+        names = [n for n in env.get("RELATE_SWITCHES_ON", "").split(",") if n.strip()]
+        monkeypatch.setitem(env, "RELATE_SWITCHES_ON", ",".join(names + ["overnight"]))
+
+
 def reads_the_real_keychain_item(module_name: str) -> bool:
     """The All-Nighter's test modules never read the real Keychain item: `tests/test_overnight_*.py` and `tests/test_agentroutes.py`."""
     return module_name.startswith("test_overnight_") or module_name == "test_agentroutes"
