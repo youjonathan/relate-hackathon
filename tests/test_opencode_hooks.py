@@ -521,7 +521,7 @@ def test_a_waiter_ends_when_the_mode_in_the_kit_file_is_no_longer_its_own(world,
     assert V2 not in heard(world)
 
 
-def test_the_waiter_ignores_the_claude_code_attended_variable_and_ends_with_the_switch_off(world, ups, monkeypatch):
+def test_the_waiter_ignores_the_claude_code_attended_variable_and_ends_with_the_switch_off(world, ups, monkeypatch, wake_off):
     monkeypatch.setitem(ENV, "RELATE_SWITCHES_ON", "wake")
     up, _ = begin(world, ups)
     ohook(world, "Stop", extra={"stop_hook_active": False})
@@ -537,7 +537,7 @@ def test_the_waiter_ignores_the_claude_code_attended_variable_and_ends_with_the_
     assert owait(world, env={"RELATE_SWITCHES_ON": "sayback_ask"}) == ("", "", 0) and time.monotonic() - t0 < 10  # wake off: at once
 
 
-def test_with_the_wake_switch_off_no_waiter_marks_are_written(world, ups):
+def test_with_the_wake_switch_off_no_waiter_marks_are_written(world, ups, wake_off):
     up, _ = begin(world, ups)
     for event, extra in (("UserPromptSubmit", {"prompt": "go"}), ("PreToolUse", bash("ls")),
                          ("PostToolUse", write_call(project(world) / "a.py", response="ok")), ("Stop", {"stop_hook_active": False}),

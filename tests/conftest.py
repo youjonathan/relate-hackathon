@@ -127,6 +127,12 @@ def demo_tests_off(monkeypatch, tmp_path_factory):
     _switches_off(monkeypatch, tmp_path_factory, "demo_tests")
 
 
+@pytest.fixture
+def wake_off(monkeypatch, tmp_path_factory):
+    """The `wake` switch off, every other switch as the shipped file has it, the same way as `off` does for `talk`."""
+    _switches_off(monkeypatch, tmp_path_factory, "wake")
+
+
 _TEAM_FILE = Path(__file__).resolve().parent.parent / "kinds" / "team.toml"
 _UNSIGNED_DIR = Path(tempfile.mkdtemp(prefix="unsigned-team-"))
 atexit.register(shutil.rmtree, _UNSIGNED_DIR, ignore_errors=True)
