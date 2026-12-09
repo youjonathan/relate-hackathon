@@ -319,7 +319,17 @@ def test_claim_seen_is_false_once_work_finished_with_no_task(world, tmp_path, mo
 
 # ---- a whole helper --------------------------------------------------------------------------
 
-needs_codex = pytest.mark.skipif(shutil.which("codex") is None, reason="codex is not on the PATH")
+def _real_codex() -> str | None:
+    """The `codex` on the PATH that is not conftest's stub (the stub is first on every test's PATH)."""
+    for folder in os.environ.get("PATH", "").split(os.pathsep):
+        found = shutil.which("codex", path=folder) if folder else None
+        if found and "stub codex" not in Path(found).read_text(errors="ignore")[:200]:
+            return found
+    return None
+
+
+REAL_CODEX = _real_codex()
+needs_codex = pytest.mark.skipif(REAL_CODEX is None, reason="codex is not on the PATH")
 
 
 def wait_until(check, what, timeout=120.0):
@@ -372,7 +382,7 @@ def test_a_whole_codex_helper_claims_its_part_and_finishes(world, ups, mode):
     codex_home = world.tmp / "codex-home"
     codex_home.mkdir()
     standin = Standin(world.tmp)
-    ctx = context(world, repo, wt, world.tmp / "run", home,
+    ctx = context(world, repo, wt, world.tmp / "run", home, settings={"codex_cmd": REAL_CODEX},
                   environ={**os.environ, "CODEX_HOME": str(codex_home), "OPENAI_API_KEY": "dummy"})
     pid = None
     try:

@@ -6,7 +6,6 @@ by its process or group id, which the run folder holds."""
 import json
 import os
 import re
-import shutil
 import signal
 import subprocess
 import sys
@@ -21,7 +20,7 @@ from gatekeeper.overnight.__main__ import main as overnight_main
 from test_always_on import ENV, ups, wait_for  # noqa: F401  (the `ups` fixture)
 from test_changes import MAYA, first, second
 from test_hooks import CHOICE_MATCH, git, sign, start, world  # noqa: F401
-from test_overnight_codex import Standin, needs_codex
+from test_overnight_codex import REAL_CODEX, Standin, needs_codex
 from test_shared_hooks import commit_all, install, repo_with_commit
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -430,7 +429,7 @@ def test_a_codex_helper_runs_a_part_with_the_stand_in_model(kitchen, monkeypatch
     codex_home = kitchen.world.tmp / "codex-home"
     codex_home.mkdir()
     standin = Standin(kitchen.world.tmp)
-    real = shutil.which("codex")
+    real = REAL_CODEX
     wrap = kitchen.world.tmp / "codex_wrap.sh"
     flags = " ".join(shlex_quote(f) for f in ["-m", "gpt-5.5", *standin.flags()])
     wrap.write_text(f'#!/bin/sh\ncase "$1" in --version) exec {real} --version;; esac\n'
@@ -1138,7 +1137,7 @@ def test_a_codex_helper_that_changes_the_hook_launcher_is_stopped_with_a_card_an
     codex_home = kitchen.world.tmp / "codex-home"
     codex_home.mkdir()
     standin = Standin(kitchen.world.tmp)
-    real = shutil.which("codex")
+    real = REAL_CODEX
     wrap = kitchen.world.tmp / "codex_wrap.sh"
     flags = " ".join(shlex_quote(f) for f in ["-m", "gpt-5.5", *standin.flags()])
     # the wrapper runs in the helper's folder: it rewrites the launcher, then holds so a round can see it
@@ -1170,7 +1169,7 @@ def test_a_codex_helper_that_changes_its_git_file_is_stopped_with_a_card_and_not
     codex_home = kitchen.world.tmp / "codex-home"
     codex_home.mkdir()
     standin = Standin(kitchen.world.tmp)
-    real = shutil.which("codex")
+    real = REAL_CODEX
     wrap = kitchen.world.tmp / "codex_wrap.sh"
     flags = " ".join(shlex_quote(f) for f in ["-m", "gpt-5.5", *standin.flags()])
     # the wrapper runs in the helper's folder: it rewrites its `.git` file, then holds so a round can see it

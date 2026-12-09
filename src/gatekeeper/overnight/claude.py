@@ -113,18 +113,8 @@ def hook_entries(kit) -> dict:
     env = [f"PYTHONPATH={shlex.quote(kit.src)}", "DO_NOT_TRACK=1"] if kit.src else ["DO_NOT_TRACK=1"]
     if kit.relate:
         env.append(f"RELATE_PROGRAM={shlex.quote(kit.relate)}")
-    command = (" ".join(env) + f" {shlex.quote(kit.python or sys.executable)} -P {hooks.RUN_MARK} --copy "
-               f"{shlex.quote(str(kit.copy))} --mode {kit.mode} --person {shlex.quote(kit.person)}")
-    out: dict = {}
-    for event in hooks.EVENTS:
-        if event == "PreToolUse" and kit.mode != "stop":
-            continue
-        group = {"matcher": "*", "hooks": [{"type": "command", "command": command,
-                                            "timeout": hooks.event_timeout(event)}]}
-        if event in ("SessionStart", "UserPromptSubmit", "SessionEnd"):
-            group = {"hooks": group["hooks"]}
-        out.setdefault(event, []).append(group)
-    return out
+    launcher = (env, f"{shlex.quote(kit.python or sys.executable)} -P")
+    return hooks.claude_hooks(kit.copy, kit.mode, kit.person, launcher)
 
 
 def sandbox_settings(socket: str | None, worktree: Path | None = None, hook_groups: dict | None = None) -> dict:

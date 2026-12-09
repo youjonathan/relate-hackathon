@@ -489,28 +489,33 @@ def named_id(copy_dir, kind: str, value: str) -> str:
     return actions.named_item_id(kind, {kinds.named_by[kind]: value}, kinds)
 
 
-def hook_command(copy_dir, mode: str, person: str, program: str = TOOL) -> str:
-    """The shell line Claude Code (or Codex, with `program`) runs for every hook moment."""
-    return " ".join(_hook_words(copy_dir, mode, person, program, RUN_MARK))
+def hook_command(copy_dir, mode: str, person: str, program: str = TOOL, launcher=None) -> str:
+    """The shell line Claude Code (or Codex, with `program`) runs for every hook moment. `launcher` (environment
+    words, python words) stands in for this program's own when a kit's Python runs the hook."""
+    return " ".join(_hook_words(copy_dir, mode, person, program, RUN_MARK, launcher))
 
 
-def _hook_words(copy_dir, mode: str, person: str, program: str, mark: str) -> list[str]:
+def _hook_words(copy_dir, mode: str, person: str, program: str, mark: str, launcher=None) -> list[str]:
     """The environment words and then the python command of a hook line, `mark` being `-m gatekeeper.hooks run` or `wait`."""
-    src = Path(__file__).resolve().parents[1]
-    env = [f"PYTHONPATH={shlex.quote(str(src))}", "DO_NOT_TRACK=1"]
-    with contextlib.suppress(Exception):
-        from .pagedata import relate_program
-        env.append(f"RELATE_PROGRAM={shlex.quote(relate_program())}")
-    return [*env, shlex.quote(sys.executable), mark, "--copy", shlex.quote(str(copy_dir)), "--mode", mode,
+    if launcher:
+        env, python = launcher
+    else:
+        src = Path(__file__).resolve().parents[1]
+        env = [f"PYTHONPATH={shlex.quote(str(src))}", "DO_NOT_TRACK=1"]
+        with contextlib.suppress(Exception):
+            from .pagedata import relate_program
+            env.append(f"RELATE_PROGRAM={shlex.quote(relate_program())}")
+        python = shlex.quote(sys.executable)
+    return [*env, python, mark, "--copy", shlex.quote(str(copy_dir)), "--mode", mode,
             "--person", shlex.quote(person)] + (["--program", program] if program != TOOL else [])
 
 
-def wait_command(copy_dir, mode: str, person: str) -> str:
+def wait_command(copy_dir, mode: str, person: str, launcher=None) -> str:
     """The shell line Claude Code runs for the waiting hook. A checkout whose `hooks.py` has no `wait` answers it
     with argparse's own exit code 2, which Claude Code reads as "wake the session", so the checkout is asked first
     (`wait --help`) and a line that fails the question ends 0, as the shared launcher does; a checkout that has it
     runs the waiter itself (`exec`: the waiter's own process is the hook's)."""
-    words = _hook_words(copy_dir, mode, person, TOOL, WAIT_MARK)
+    words = _hook_words(copy_dir, mode, person, TOOL, WAIT_MARK, launcher)
     at = words.index(WAIT_MARK)
     probe = " ".join(words[:at + 1]) + " --help >/dev/null 2>&1 || exit 0"
     return f"{probe}; exec env {' '.join(words)}"
@@ -3980,6 +3985,24 @@ def strip_ours(hooks: dict, copy_dir: str | None = None, ours=None) -> int:
     return removed
 
 
+def claude_hooks(copy_dir, mode: str, person: str, launcher=None) -> dict:
+    """The `hooks` entries of a per-folder Claude Code install: the moments, groups, matchers, limits and wake handling.
+    `install_one` writes them; the All-Nighter's helpers get them with their own `launcher` (see `hook_command`)."""
+    command = hook_command(copy_dir, mode, person, launcher=launcher)
+    wake = switches.is_on(SWITCH_WAKE, copy_dir)
+    out: dict = {}
+    for event in events_for(copy_dir):
+        # PreToolUse in every mode (the action classes); outside stop it is asked only for shell and `mcp__` tools
+        matcher = "Bash|mcp__.*" if event == "PreToolUse" and mode != "stop" else "*"
+        group = {"matcher": matcher, "hooks": [{"type": "command", "command": command, "timeout": event_timeout(event)}]}
+        if event in ("SessionStart", "UserPromptSubmit", "Stop", "SessionEnd"):
+            group = {"hooks": group["hooks"]}
+        if wake and event in WAKE_EVENTS:  # in every mode; only with the `wake` switch on, so the switch off adds no launch at a turn's end
+            group["hooks"].append(wake_handler(wait_command(copy_dir, mode, person, launcher)))
+        out.setdefault(event, []).append(group)
+    return out
+
+
 def install_one(folder: Path, copy_dir, person: str, mode: str) -> str:
     path = folder / SETTINGS
     data, text = read_settings(path)
@@ -3989,17 +4012,8 @@ def install_one(folder: Path, copy_dir, person: str, mode: str) -> str:
         marker.write_text(json.dumps({"had_hooks_entry": "hooks" in data}), encoding="utf-8")
     hooks = data.setdefault("hooks", {})
     strip_ours(hooks)
-    command = hook_command(copy_dir, mode, person)
-    wake = switches.is_on(SWITCH_WAKE, copy_dir)
-    for event in events_for(copy_dir):
-        # PreToolUse in every mode (the action classes); outside stop it is asked only for shell and `mcp__` tools
-        matcher = "Bash|mcp__.*" if event == "PreToolUse" and mode != "stop" else "*"
-        group = {"matcher": matcher, "hooks": [{"type": "command", "command": command, "timeout": event_timeout(event)}]}
-        if event in ("SessionStart", "UserPromptSubmit", "Stop", "SessionEnd"):
-            group = {"hooks": group["hooks"]}
-        if wake and event in WAKE_EVENTS:  # in every mode; only with the `wake` switch on, so the switch off adds no launch at a turn's end
-            group["hooks"].append(wake_handler(wait_command(copy_dir, mode, person)))
-        hooks.setdefault(event, []).append(group)
+    for event, groups in claude_hooks(copy_dir, mode, person).items():
+        hooks.setdefault(event, []).extend(groups)
     write_settings(path, data, text)
     add_excludes(folder, EXCLUDES)
     return f"{folder}: hooks installed ({mode} mode)"
