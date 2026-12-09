@@ -296,6 +296,7 @@ _CHECK_LOCK = threading.RLock()  # the runner's main thread and its stop-check t
 
 
 def check(run: RunPaths, settings: dict, records: list[dict], now: datetime, write: bool = True) -> dict:
+    """The runner's usage check (`_check` has the details), one caller at a time."""
     with _CHECK_LOCK:  # `_SEEN` and the usage file are changed by each call
         return _check(run, settings, records, now, write)
 
