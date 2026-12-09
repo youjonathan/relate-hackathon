@@ -1,6 +1,7 @@
 """Starting and stopping helper processes: always by process id or group id, never by name."""
 from __future__ import annotations
 
+import json
 import os
 import signal
 import subprocess
@@ -8,19 +9,10 @@ import sys
 import time
 from pathlib import Path
 
+from . import safety
+from . import layout
 from .layout import HelperPaths, read_json
-
-
-def started_of(pid) -> str:
-    """When the process began, as `ps` shows it (`lstart`); empty when it is gone. With the process id it names
-    one process: a reused id has another start time."""
-    if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
-        return ""
-    try:
-        return " ".join(subprocess.run(["ps", "-p", str(pid), "-o", "lstart="], capture_output=True, text=True,
-                                       timeout=10).stdout.split())
-    except (OSError, subprocess.SubprocessError):
-        return ""
+from .stamp import started_of  # noqa: F401  the one `started_of` (the wrapper compares its text)
 
 
 def watch_args(paths: HelperPaths) -> list[str]:
@@ -46,11 +38,24 @@ def spawn_stamped(argv: list[str], cwd: Path, env: dict, paths: HelperPaths) -> 
     # `-P` keeps the helper's folder out of the wrapper's imports; the wrapper hands its environment on, so
     # the program it starts gets `env` as it was given (no `PYTHONSAFEPATH`, and `PYTHONPATH` only as it was)
     back = [f"PYTHONPATH={env['PYTHONPATH']}"] if env.get("PYTHONPATH") else ["-u", "PYTHONPATH"]
+    # the kit's key texts go to the wrapper on a pipe (never an argument or the environment), read once at its start
+    values = layout.hooks.read_kit(cwd) or {}
+    texts = safety.key_texts(values.get("RELATE_COPY") or None)
+    read_end, write_end = os.pipe()
     command = [sys.executable, "-P", "-m", "gatekeeper.overnight.stamp", "--out", str(paths.stream),
-               "--err", str(paths.stderr), "--exit", str(paths.exit), *watch_args(paths), "--",
-               "/usr/bin/env", "-u", "PYTHONSAFEPATH", *back, *argv]
-    proc = subprocess.Popen(command, cwd=str(cwd), env=child_env, stdin=subprocess.DEVNULL,
-                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+               "--err", str(paths.stderr), "--exit", str(paths.exit), *watch_args(paths),
+               "--keys-fd", str(read_end), "--", "/usr/bin/env", "-u", "PYTHONSAFEPATH", *back, *argv]
+    try:
+        proc = subprocess.Popen(command, cwd=str(cwd), env=child_env, stdin=subprocess.DEVNULL,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
+                                pass_fds=(read_end,))
+    finally:
+        os.close(read_end)
+    try:
+        with os.fdopen(write_end, "w", encoding="utf-8") as handle:
+            handle.write(json.dumps(texts))
+    except OSError:
+        pass
     return proc.pid
 
 

@@ -234,9 +234,27 @@ def config_folder() -> Path:
     return Path.home() / ".config" / PRODUCT_NAME
 
 
+def saved_key_path(copy) -> Path | None:
+    """The owner key's path as `start` saved it (`"key"` in `<home>/start.json`, the home being the copy's parent
+    folder); None when there is no such file, it cannot be read or it names no path. The path need not exist."""
+    if not copy:
+        return None
+    try:
+        saved = json.loads((Path(copy).parent / "start.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    value = saved.get("key") if isinstance(saved, dict) else None
+    return Path(value).expanduser() if isinstance(value, str) and value.strip() else None
+
+
 def key_folders(copy) -> list[Path]:
-    """The folders a helper may not read: the copy's `keys/` and the kit's config folder."""
-    return [Path(copy) / "keys", config_folder()]
+    """The folders and files a helper may not read: the copy's `keys/`, the kit's config folder and the owner key
+    where `start` saved it (it can be outside both, given with `--key`)."""
+    found = [Path(copy) / "keys", config_folder()]
+    saved = saved_key_path(copy)
+    if saved is not None and saved not in found:
+        found.append(saved)
+    return found
 
 
 def _key_needles(text: str) -> list[str]:
@@ -256,18 +274,26 @@ def _key_needles(text: str) -> list[str]:
 
 
 def key_texts(copy, config: Path | None = None) -> list[str]:
-    """The strings that stand for the kit's private keys, from each file in the copy's `keys/` folder and
-    `owner.key` in the config folder (read now, never kept: a key added tonight counts). A folder or file that
-    is not there or cannot be read gives nothing (a run with no keys is not an error). Never printed."""
+    """The strings that stand for the kit's private keys, from each file in the copy's `keys/` folder, each
+    private key file in the config folder (subfolders too: `<name>/owner.key`; not `.pub` files) and the owner
+    key where `start` saved it (`saved_key_path`), read now and never kept: a key added tonight counts. A folder
+    or file that is not there or cannot be read gives nothing (a run with no keys is not an error). Never
+    printed."""
     config = config_folder() if config is None else Path(config)
     paths = []
     try:
         paths = sorted(p for p in (Path(copy) / "keys").iterdir() if p.is_file()) if copy else []
     except OSError:
         pass
-    paths.append(config / "owner.key")
+    try:
+        paths += sorted(p for p in config.rglob("*") if p.is_file() and p.suffix != ".pub")
+    except OSError:
+        pass
+    saved = saved_key_path(copy)
+    if saved is not None:
+        paths.append(saved)
     found = []
-    for path in paths:
+    for path in dict.fromkeys(paths):
         try:
             text = path.read_text(encoding="utf-8", errors="ignore")
         except OSError:

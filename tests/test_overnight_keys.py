@@ -4,14 +4,16 @@ their folders, a file or a branch holding one is left out and named, and the scr
 made for the test; a key's text is never printed (the asserts compare, they do not show)."""
 import base64
 import json
+import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
 
 from gatekeeper import agentroutes, keys
-from gatekeeper.overnight import cards, claude, layout, merge, prompt, runner, safety
+from gatekeeper.overnight import cards, claude, layout, merge, procs, prompt, runner, safety
 from test_always_on import ups  # noqa: F401
 from test_changes import first
 from test_hooks import CHOICE_MATCH, sign, start, world  # noqa: F401
@@ -314,3 +316,80 @@ def test_a_branch_left_unmerged_with_a_key_in_its_history_gets_the_keys_question
     assert "Claude token" not in json.dumps(saved)
     take = take_of(kitchen, 9)
     assert "Do not merge it as it is" in take and "git merge" not in take
+
+
+# ---- keys outside the usual places, and the stamped stream --------------------------------------
+
+def test_every_private_key_in_the_config_folder_and_the_saved_key_count(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    copy = home / "copy"
+    (copy / "keys").mkdir(parents=True)
+    config = tmp_path / "kitconfig"
+    second = new_key(config / "jonathan" / "owner.key")
+    elsewhere = tmp_path / "usb" / "mine.key"
+    outside = new_key(elsewhere)
+    (home / "start.json").write_text(json.dumps({"key": str(elsewhere), "copy_dir": str(copy)}))
+    pub = config / "jonathan" / "owner.pub"
+    keys.save_public_key(keys.generate_keypair()[1], pub)
+    texts = safety.key_texts(copy, config)
+    assert second in texts and outside in texts
+    assert pub.read_text().strip() not in texts and pub.read_text().strip() not in "".join(texts)
+    assert safety.saved_key_path(copy) == elsewhere
+
+
+def test_a_saved_key_path_that_is_not_there_or_not_readable_is_no_error(tmp_path):
+    home = tmp_path / "home"
+    copy = home / "copy"
+    copy.mkdir(parents=True)
+    assert safety.saved_key_path(copy) is None and safety.saved_key_path(None) is None
+    (home / "start.json").write_text("not json")
+    assert safety.saved_key_path(copy) is None
+    (home / "start.json").write_text(json.dumps({"key": str(tmp_path / "gone.key")}))
+    assert safety.key_texts(copy, tmp_path / "no-config") == []
+    (home / "start.json").write_text(json.dumps({"key": 5}))
+    assert safety.saved_key_path(copy) is None
+
+
+def test_claude_helpers_may_not_read_the_saved_key(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    copy = home / "copy"
+    copy.mkdir(parents=True)
+    config = tmp_path / "kitconfig"
+    monkeypatch.setattr(safety, "config_folder", lambda: config)
+    saved = tmp_path / "usb" / "mine.key"
+    (home / "start.json").write_text(json.dumps({"key": str(saved)}))
+    assert safety.key_folders(copy) == [copy / "keys", config, saved]
+    (home / "start.json").write_text(json.dumps({"key": str(config / "owner.key")}))
+    assert safety.key_folders(copy) == [copy / "keys", config, config / "owner.key"]
+
+
+def test_the_stamped_stream_shows_a_printed_key_as_key(tmp_path):
+    src = str(Path(__file__).resolve().parents[1] / "src")
+    body = new_key(tmp_path / "keys" / "maya.key")
+    key_file = tmp_path / "keys" / "maya.key"
+    texts = safety.key_texts(tmp_path, tmp_path / "no-config") + safety.key_texts(None, tmp_path / "keys")
+    read_end, write_end = os.pipe()
+    out, err, ex = tmp_path / "stream.txt", tmp_path / "err", tmp_path / "exit.json"
+    proc = subprocess.Popen([sys.executable, "-P", "-m", "gatekeeper.overnight.stamp", "--out", str(out),
+                             "--err", str(err), "--exit", str(ex), "--keys-fd", str(read_end), "--", "/bin/sh", "-c",
+                             f"cat {key_file}; echo {body} 1>&2; echo says-{body}"],
+                            env={**os.environ, "PYTHONPATH": src}, pass_fds=(read_end,))
+    os.close(read_end)
+    with os.fdopen(write_end, "w") as handle:
+        handle.write(json.dumps(texts))
+    proc.wait(timeout=30)
+    for path in (out, err):
+        text = path.read_text()
+        assert body not in text and body[-safety.KEY_TAIL:] not in text and "[key]" in text
+
+
+def test_spawn_stamped_hands_the_wrapper_the_kits_keys(tmp_path, kit_keys):
+    copy, config, bodies = kit_keys
+    paths = layout.HelperPaths(tmp_path / "h")
+    pid = procs.spawn_stamped(["/bin/sh", "-c", f"echo {bodies['owner']}; echo {bodies['helper']}"], tmp_path,
+                              dict(os.environ), paths)
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline and not paths.exit.exists():
+        time.sleep(0.1)
+    text = paths.stream.read_text()
+    assert bodies["owner"] not in text and bodies["helper"] not in text and text.count("[key]") == 2
