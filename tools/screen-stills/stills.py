@@ -10,8 +10,8 @@ Maya signed version 2 (theo-codex-1 not yet heard). A second play that holds onl
 Product before the change. A third play holds every record (the event, signed at 10:58, the research from 11:01,
 the demo story, 11:20 to 11:26, the marks, 11:28, and Maya's judgment, 11:29) and gives the Demo screen (demo.png), the Event screen's read view (event.png),
 Product with the event's lines at its top (product-event.png) and New change's review of a drafted cut that
-breaks a demo step (newchange-breaks.png); its page server reads the demo and the event against the example's
-clock, 11:30:00, so the deadline line is the same on every run. It writes stills.log beside the pictures. Everything it starts is stopped
+breaks a demo step (newchange-breaks.png); every page server it starts reads the demo, the event and the hours left against the
+example's clock, 2026-11-28 11:30:00 UTC, so every picture says the same hours left and every run reads alike. It writes stills.log beside the pictures. Everything it starts is stopped
 by process id, also on Ctrl-C (tools/screen-stills/README.md).
 """
 import argparse
@@ -37,7 +37,9 @@ PACE_AFTER = "instant until 11:01:30, 1x until 11:02:48, 0.0001x"
 PACE_BEFORE = "instant until 11:01:30, 0.0001x"
 PACE_ALL = "instant"
 DEMO_CLOCK = "datetime(2026, 11, 28, 11, 30, tzinfo=timezone.utc)"   # the example's clock for the Demo screen (as ./try reads it)
-RESEARCH_CLOCK = "datetime(2026, 12, 11, 18, 0, tzinfo=timezone.utc)"   # the research stills' clock: 8 hours before the example event's deadline (2026-12-12T02:00Z)
+RESEARCH_CLOCK = "datetime(2026, 12, 11, 18, 0, tzinfo=timezone.utc)"   # 8 hours before the example event's deadline (2026-12-12T02:00Z); stills8.py serves at it, this tool does not
+SERVE_AT_CLOCK = ("import sys; from datetime import datetime, timezone; from gatekeeper import demostate, pageserver; "
+                  "demostate.utcnow = lambda: %s; sys.exit(pageserver.main(sys.argv[1:]))")   # a page server on one fixed clock (the app is not changed)
 SESSION = "demo/sessions/example"
 MOMENT = datetime.timedelta(hours=11, minutes=2, seconds=48)   # session time of the pictures, UTC
 LIMIT = 90         # seconds any single wait may take
@@ -202,7 +204,7 @@ def stop_children():
     return gone
 
 
-def play_and_serve(label, pace, port, extra_env=None, clock=None):
+def play_and_serve(label, pace, port, extra_env=None):
     """Plays the example at `pace` into a new folder and serves the played copy; returns (play, page server, folder)."""
     folder = tempfile.mkdtemp(prefix="screen-stills-", dir=os.environ.get("TMPDIR") or "/tmp")
     folders.append(folder)
@@ -213,10 +215,7 @@ def play_and_serve(label, pace, port, extra_env=None, clock=None):
                "the played copy's graph folder", 40)
     if play.poll() not in (None, 0):   # an instant play ends by itself, cleanly, once every record is in
         raise Failure("The %s play stopped early." % label)
-    serve = ["-m", "gatekeeper.pageserver"]
-    if clock:   # the same page server, with the demo read against the example's clock instead of the real one
-        serve = ["-c", "import sys; from datetime import datetime, timezone; from gatekeeper import demostate, pageserver; "
-                       "demostate.utcnow = lambda: %s; sys.exit(pageserver.main(sys.argv[1:]))" % clock]
+    serve = ["-c", SERVE_AT_CLOCK % DEMO_CLOCK]   # every page server reads the example's clock, so every picture says the same hours left
     server = start("%s page server on port %d" % (label, port),
                    serve + [os.path.join(folder, "maya"), "--port", str(port), "--person", "maya"],
                    log_path=os.path.join(folder, "pageserver.log"), extra_env=extra_env)
@@ -348,7 +347,7 @@ def run(args):
 
             # ---- every record: the demo story ----
             port3 = free_port()
-            play3, server3, folder3 = play_and_serve("third", PACE_ALL, port3, clock=DEMO_CLOCK)
+            play3, server3, folder3 = play_and_serve("third", PACE_ALL, port3)
 
             story = []
 
@@ -396,8 +395,7 @@ def run(args):
             server3.terminate()   # the third page server, by its process id (it holds the copy's folder open no longer than needed)
             server3.wait(timeout=20)
             server4 = start("research page server on port %d" % port4,
-                            ["-c", "import sys; from datetime import datetime, timezone; from gatekeeper import demostate, pageserver; "
-                                   "demostate.utcnow = lambda: %s; sys.exit(pageserver.main(sys.argv[1:]))" % RESEARCH_CLOCK,
+                            ["-c", SERVE_AT_CLOCK % DEMO_CLOCK,
                              os.path.join(folder3, "maya"), "--port", str(port4), "--person", "maya"],
                             log_path=os.path.join(folder3, "pageserver-research.log"),
                             extra_env={"HOME": iso_home, "RELATE_NO_BROWSER": "1"})
@@ -430,7 +428,7 @@ def run(args):
             page.evaluate("() => document.getElementById('ev-write').scrollIntoView({block: 'start'})")
             nap(0.4)
             page.screenshot(path=os.path.join(out, "event-write-up.png"))
-            # the redesigned screens (8 hours left, research switch on): Research with its first evidence and a "How we know" opened, then New change, Notes and Event
+            # the redesigned screens (research switch on): Research with its first evidence and a "How we know" opened, then New change, Notes and Event
             take(page, out, "research-open", "#/research", {"sel": ["#rs-sc", ".rs-sc .rs-ct", "#rs-crew", ".jc-card"]}, port4, errors)
             page.evaluate("() => { const e = document.querySelector('.jc-card .fold > summary'); if (e) e.click(); }")
             settled(page, {"sel": [".jc-card .fold[open]"]}, "research (first evidence open)")
@@ -524,7 +522,7 @@ def run_assistant(args):
 
 def run_switch(args):
     """The pictures of a screen that is switched off in `switches.json`, with only its own switch added through
-    RELATE_SWITCHES_ON (`--switch queue` or `--switch decided`), on the saved example played to its end at 8 hours left:
+    RELATE_SWITCHES_ON (`--switch queue` or `--switch decided`), on the saved example played to its end at the example's clock:
     `queue.png` is Product with the "Your turn" panel open, `decided.png` is Product scrolled to its "AI decided" feed."""
     out = os.path.abspath(args.out_dir)
     os.makedirs(out, exist_ok=True)
@@ -533,7 +531,7 @@ def run_switch(args):
     port = args.port or free_port()
     iso_home = tempfile.mkdtemp(prefix="screen-stills-home-", dir=os.environ.get("TMPDIR") or "/tmp")
     folders.append(iso_home)
-    play, server, folder = play_and_serve("%s switch" % args.switch, PACE_ALL, port, clock=RESEARCH_CLOCK,
+    play, server, folder = play_and_serve("%s switch" % args.switch, PACE_ALL, port,
                                           extra_env={"RELATE_SWITCHES_ON": args.switch, "HOME": iso_home, "RELATE_NO_BROWSER": "1"})
     if get_json(port, "/api/switches").get(args.switch) is not True:
         raise Failure("The %s switch is not on in /api/switches." % args.switch)

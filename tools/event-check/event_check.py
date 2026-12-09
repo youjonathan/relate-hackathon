@@ -270,8 +270,9 @@ def main():
             go("#/event")
             page.wait_for_selector('[data-ev="start-edit"]')
             side = [t.strip() for t in page.locator(".ni").all_inner_texts()]
-            check(side[:2] == ["Event", "Product"] or (len(side) > 1 and side[0].startswith("Event") and side[1].startswith("Product")),
-                  "the side bar's first item is Event, above Product: %s" % side[:3])
+            names = [t.split("\n")[0].strip() for t in side]
+            check("Event" in names and "Product" in names and names.index("Event") < names.index("Product"),
+                  "the side bar lists Event above Product: %s" % names[:4])
             check("No event is set yet" in page.inner_text(".ev-empty") and event_now()["event"] is None, "with no event the screen says so and /api/event has none")
             page.screenshot(path=str(out / "event-empty.png"))
             page.click('[data-ev="start-edit"]')

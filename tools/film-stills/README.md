@@ -40,5 +40,5 @@ For every picture path present in both folders it writes `OUT_DIR/<same path>`: 
 | "A powerful graph that tracks which agent is working on what, and shows you exactly how changes affect each one." | `graph`, `change` |
 | "Each AI agent hears about the decision change immediately before its next steps" | `graph`, `helpers`, `change`, `new` |
 | "every decision the AI made on its own can be listed, allowing you to overturn any of them" | `decided-feed`, `decided-overturned`, `decided-talk-link` |
-| "a one time join code, a quick Github integrated login, or a terminal install command" | Invite a teammate (not on `main` yet; added when it lands) |
-| "You can feel safe knowing that All-Nighter will keep working while you dream." | the overnight runner (not on `main` yet; added when it lands) |
+| "a one time join code, a quick Github integrated login, or a terminal install command" | `product` (the side bar's closed "Invite a teammate" row, under Laptops); no tool takes a picture of the opened control |
+| "You can feel safe knowing that All-Nighter will keep working while you dream." | the Agents screen (`#/agents`, side bar entry behind the switch `overnight`): no picture row until the overnight runner's screen exists |
