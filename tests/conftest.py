@@ -40,6 +40,18 @@ _STUB_CLAUDE.write_text("#!/bin/sh\n"
 _STUB_CLAUDE.chmod(0o755)
 os.environ["RELATE_ASSISTANT_CLAUDE"] = str(_STUB_CLAUDE)
 
+# No test may post to the real Anthropic address: the default is a closed local port. A test that wants a server sets
+# its own `RELATE_ANTHROPIC_URL` (monkeypatch), which wins.
+os.environ.setdefault("RELATE_ANTHROPIC_URL", "http://127.0.0.1:9/")
+
+
+@pytest.fixture(autouse=True)
+def _no_held_key(monkeypatch):
+    """A page server built in the test process moves its made-up key into `assistant._HELD_KEY` (`hold_key`); no later
+    test may see it. Every test starts with none, and monkeypatch puts the old value back."""
+    from gatekeeper import assistant
+    monkeypatch.setattr(assistant, "_HELD_KEY", "")
+
 
 @pytest.fixture
 def store(tmp_path):

@@ -171,7 +171,7 @@
     if (!source) {   // not connected: the panel as it always was
       return '<aside class="asst"><div class="asst-h">' + ico(ICON.helpers) + 'Assistant</div><div class="asst-b">' +
         '<div class="note">The assistant is not connected yet. It uses Claude Code on this laptop: open Terminal, run claude once and sign in.</div>' +   // stand-in words: Jonathan's pick
-        '<div class="note">Nothing here reads what you paste or writes Notes for you until then.</div>' +
+        '<div class="note">Nothing here reads what you paste or writes Notes for you until then.</div>' +   // stand-in words: Jonathan's pick
         '<div class="note">To change the product, write the change yourself.</div>' +
         '<div><span class="btn sm" data-go="#/new">' + ico(ICON.plus) + 'New change<kbd>C</kbd></span></div></div></aside>';
     }

@@ -34,7 +34,8 @@ def test_every_file_tool_is_denied_and_a_read_deny_is_in_the_settings(standin):
         assert name in denied, name
     assert argv[argv.index("--tools") + 1] == ""
     settings = json.loads(argv[argv.index("--settings") + 1])
-    assert "Read(**)" in settings["permissions"]["deny"]
+    assert settings["permissions"]["deny"] == ["Read", "Edit", "Bash", "WebFetch", "WebSearch"]   # bare names cover every path
+    assert call["env_names"].count("CLAUDE_CODE_DISABLE_ATTACHMENTS") == 1   # attachments are off; the run still answered
 
 
 def test_no_at_sign_reaches_stdin_it_becomes_the_full_width_one(standin):
@@ -232,3 +233,37 @@ def test_start_up_drops_the_key_for_up_and_start_page_server_does_not(tmp_path, 
     (up_argv, up_drop), (page_argv, page_drop) = seen
     assert "up" in up_argv and "ANTHROPIC_API_KEY" in up_drop
     assert "gatekeeper.pageserver" in page_argv and "ANTHROPIC_API_KEY" not in page_drop
+
+
+# ---- a run that starts while the page server is stopping --------------------------------------------
+
+def test_while_closing_ask_refuses_and_a_run_that_just_started_is_stopped_at_once(standin, monkeypatch):
+    claudecode.stop_all()
+    assert claudecode._closing
+    with pytest.raises(SuggestionError) as e:
+        claudecode.ask(REQUEST)
+    assert str(e.value) == assistant.NOT_CONNECTED and calls(standin) == []
+    # the other order: `ask` got past its own check, and `stop_all` ran between `Popen` and the running set
+    claudecode._reset()
+    monkeypatch.setenv("CLAUDE_STANDIN_FAIL", "hang")
+    real_popen = subprocess.Popen
+    started = []
+
+    def popen_then_close(*a, **k):
+        proc = real_popen(*a, **k)
+        started.append(proc.pid)
+        claudecode.stop_all()
+        return proc
+
+    monkeypatch.setattr(claudecode.subprocess, "Popen", popen_then_close)
+    with pytest.raises(SuggestionError) as e:
+        claudecode.ask(REQUEST, timeout=60)
+    assert str(e.value) == assistant.NOT_CONNECTED
+    assert gone(started[0]) and claudecode._running == set()
+
+
+def test_a_check_that_began_before_a_reset_does_not_write_its_answer(standin):
+    claudecode.enable()
+    claudecode._reset()
+    time.sleep(1.0)   # the first check ends after the reset
+    assert claudecode._signed is False

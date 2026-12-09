@@ -488,7 +488,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"cannot start: {e}", file=sys.stderr)
         return 1
     def on_term(*_):
-        claudecode.stop_all()   # runs in flight end with the server, by process id
+        # no stop_all() here: a signal handler runs on the main thread, which may hold claudecode's lock (in `_refresh`), and
+        # `stop_all` takes it, so it would wait on itself; the `finally` below calls it, outside any handler.
         raise KeyboardInterrupt()
     signal.signal(signal.SIGTERM, on_term)
     port = server.server_address[1]
