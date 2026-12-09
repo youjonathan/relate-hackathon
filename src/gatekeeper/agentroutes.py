@@ -910,20 +910,27 @@ def _click_merge(run: RunPaths, data: dict, n: int) -> dict:
         if known and known["merged"]:
             return {"merged": True, "commit": known["commit"], "tests_passed": known["tests_passed"],
                     "reason": ALREADY_MERGED, "already": True}
-        try:
-            if _contained(kit, record["branch"], integration):
-                return {"merged": True, "commit": None, "tests_passed": None, "reason": ALREADY_MERGED, "already": True}
-        except Exception:  # the merge below says why git cannot read the branch
-            pass
         temporary = False
         try:
             try:
                 if not tree.is_dir():
                     tree = workspace.add_integration_worktree(kit, run, integration)
                     temporary = True
-                result = merge.try_merge(tree, record["branch"], settings.get("test"),
-                                         settings.get("test_timeout_min", DEFAULT_TEST_TIMEOUT), paths.root / "tests.txt",
-                                         locked=True)
+                log_path = paths.root / "tests.txt"
+                # first: whether something other than the run moved the run's branch (as the run's own merge checks
+                # first). A moved branch can hold the helper's tip as a second parent, and is then not "merged".
+                result = merge._moved_check(tree, log_path)
+                if result is None:
+                    try:
+                        if _contained(kit, record["branch"], integration):
+                            return {"merged": True, "commit": None, "tests_passed": None, "reason": ALREADY_MERGED,
+                                    "already": True}
+                    except Exception:  # the merge below says why git cannot read the branch
+                        pass
+                    result = merge.try_merge(tree, record["branch"], settings.get("test"),
+                                             settings.get("test_timeout_min", DEFAULT_TEST_TIMEOUT), log_path,
+                                             locked=True)
+                safety.hide_in_file(log_path, kit.copy)  # the test log is a file a helper can read
             except Exception as e:  # the click's merge never leaves the screen waiting for ever
                 result = {"merged": False, "commit": None, "tests_passed": None,
                           "reason": "the merge could not be tried: " + (_first_line(str(e)) or type(e).__name__)}

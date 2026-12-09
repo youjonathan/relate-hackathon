@@ -28,6 +28,13 @@ def watch_args(paths: HelperPaths) -> list[str]:
     return args
 
 
+def key_args(values: dict) -> list[str]:
+    """The wrapper's arguments for reading the kit's keys again during the night: the copy folder and the
+    config folder, as paths (no secret in them; a helper may see them in `ps`). Empty with no copy."""
+    copy = values.get("RELATE_COPY")
+    return ["--keys-copy", str(copy), "--keys-config", str(safety.config_folder())] if copy else []
+
+
 def spawn_stamped(argv: list[str], cwd: Path, env: dict, paths: HelperPaths) -> int:
     """Starts `argv` under the stamping wrapper as the leader of a new process group. Returns the
     wrapper's process id, which is also the group id."""
@@ -44,7 +51,7 @@ def spawn_stamped(argv: list[str], cwd: Path, env: dict, paths: HelperPaths) -> 
     read_end, write_end = os.pipe()
     command = [sys.executable, "-P", "-m", "gatekeeper.overnight.stamp", "--out", str(paths.stream),
                "--err", str(paths.stderr), "--exit", str(paths.exit), *watch_args(paths),
-               "--keys-fd", str(read_end), "--", "/usr/bin/env", "-u", "PYTHONSAFEPATH", *back, *argv]
+               "--keys-fd", str(read_end), *key_args(values), "--", "/usr/bin/env", "-u", "PYTHONSAFEPATH", *back, *argv]
     try:
         proc = subprocess.Popen(command, cwd=str(cwd), env=child_env, stdin=subprocess.DEVNULL,
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,

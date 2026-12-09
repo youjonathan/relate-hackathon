@@ -393,3 +393,117 @@ def test_spawn_stamped_hands_the_wrapper_the_kits_keys(tmp_path, kit_keys):
         time.sleep(0.1)
     text = paths.stream.read_text()
     assert bodies["owner"] not in text and bodies["helper"] not in text and text.count("[key]") == 2
+
+
+# ---- a review's four findings: the merge's test command, the summary, a key added tonight ----------------------
+
+needs_sandbox = pytest.mark.skipif(not os.access(safety.SANDBOX_EXEC, os.X_OK), reason="needs sandbox-exec")
+
+
+def _kit_with_a_saved_key(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    config = home / ".config" / "relate-hackathon"
+    monkeypatch.setattr(safety, "config_folder", lambda: config)
+    bodies = {"owner": new_key(config / "owner.key")}
+    copy = tmp_path / "kithome" / "copy"
+    bodies["helper"] = new_key(copy / "keys" / "maya.key")
+    saved = tmp_path / "usb" / "mine.key"
+    bodies["saved"] = new_key(saved)
+    (copy.parent / "start.json").write_text(json.dumps({"key": str(saved)}))
+    return home, config, copy, saved, bodies
+
+
+@needs_sandbox
+@pytest.mark.parametrize("by_kit_file", [False, True])
+def test_the_merge_test_command_cannot_read_a_kit_key_or_leave_one_in_an_ignored_file(tmp_path, monkeypatch, by_kit_file):
+    home, config, copy, saved, bodies = _kit_with_a_saved_key(tmp_path, monkeypatch)
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    git("init", "-q", cwd=repo)
+    (repo / ".gitignore").write_text("cache/\n")
+    git("add", ".gitignore", cwd=repo)
+    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "c", cwd=repo)
+    temp = tmp_path / "t"
+    temp.mkdir()
+    if by_kit_file:  # what the merge does: it names no copy, the project's kit file does
+        monkeypatch.setattr(safety, "_kit_copy", lambda worktree: copy)
+    named = {} if by_kit_file else {"copy": copy}
+    for source in (config / "owner.key", copy / "keys" / "maya.key", saved):  # one at a time: a refused read hides no other
+        argv = safety.sandboxed_command(f"mkdir -p cache && cat {source} > cache/k", repo, home=home, temp=temp, **named)
+        subprocess.run(argv, cwd=repo, capture_output=True, text=True)
+        git("clean", "-fdq", cwd=repo)  # what try_merge does after the tests
+        kept = repo / "cache" / "k"
+        assert not kept.exists() or kept.read_text() == "", f"the test command read {source.name}"
+
+
+def test_the_test_log_never_holds_a_key_or_the_token(tmp_path, kit_keys, monkeypatch):
+    copy, config, bodies = kit_keys
+    monkeypatch.setattr(safety, "stored_token", lambda: "sk-ant-oat01-MADEUPMADEUPMADEUP")
+    log = tmp_path / "tests.txt"
+    log.write_text(f"$ pytest\nowner {bodies['owner']}\nhelper {bodies['helper']}\ntoken sk-ant-oat01-MADEUPMADEUPMADEUP\nok\n")
+    assert safety.hide_in_file(log, copy) is True
+    text = log.read_text()
+    for body in bodies.values():
+        assert body not in text and body[-safety.KEY_TAIL:] not in text
+    assert "sk-ant-oat01" not in text and text.count("[key]") == 2 and "[token]" in text and text.endswith("ok\n")
+    assert safety.hide_in_file(log, copy) is False  # nothing left to hide
+    assert safety.hide_in_file(tmp_path / "none.txt", copy) is False
+
+
+def test_the_summary_hides_keys_and_the_token_in_decided_lines_and_left_out_cards(tmp_path, kit_keys, monkeypatch):
+    import test_overnight_summary as ts
+    copy, config, bodies = kit_keys
+    secret_token = "sk-ant-oat01-MADEUPMADEUPMADEUP"
+    monkeypatch.setattr(safety, "stored_token", lambda: secret_token)
+    run = ts.make_run(tmp_path, copy=str(copy))
+    ts.add_helper(run, 1, ts.CAL)
+    hot = ts.line(f"used {bodies['owner']} here", "calendar view", kind="left out", over=f"{secret_token} or {bodies['helper']}")
+    hot["why"] = f"kept {bodies['other']}"
+    monkeypatch.setattr(ts.power, "sleep_report", lambda run, now=None, end=None: {"last_heartbeat": ts.STOP, "gaps": [], "restarted": False, "pmset": []})
+    monkeypatch.setattr(ts.decided, "show", lambda c, since=None: {"copy": "c", "since": ts.START, "count": 1, "left_out": 1,
+                                                                    "note": "", "no_choices_logged": [], "decided": [hot]})
+    monkeypatch.setattr(ts.cards, "from_left_out", lambda lines, by_work: [
+        {"id": "c2", "part": ts.CAL, "n": 1, "question": f"Is leaving out {bodies['owner']} fine?", "evidence": "",
+         "call": None, "why_person": "smaller", "source": "left-out", "at": ts.STOP}])
+    monkeypatch.setattr(ts.merge, "branch_state", lambda wt: None)
+    monkeypatch.setattr(ts.merge, "unsafe_reason", lambda *a, **k: None)
+    monkeypatch.setattr(ts, "demo_snapshot", lambda kit, idea: {"steps": [], "note": ""}, raising=False)
+    monkeypatch.setattr(ts.summary, "demo_snapshot", lambda kit, idea: {"steps": [], "note": ""})
+    summary = ts.summary.write(run)
+    everything = json.dumps(summary) + ts.summary.as_text(summary) + run.summary_txt.read_text() + run.summary_json.read_text()
+    for body in bodies.values():
+        assert body not in everything and body[-safety.KEY_TAIL:] not in everything
+    assert secret_token not in everything and "[key]" in everything and "[token]" in everything
+
+
+def test_a_key_added_during_the_night_is_hidden_in_the_stream_within_the_refresh_time(tmp_path):
+    src = str(Path(__file__).resolve().parents[1] / "src")
+    copy, config = tmp_path / "copy", tmp_path / "config"
+    first = new_key(copy / "keys" / "first.key")
+    out, err, ex = tmp_path / "stream.txt", tmp_path / "err", tmp_path / "exit.json"
+    later = tmp_path / "later.txt"
+    proc = subprocess.Popen(
+        [sys.executable, "-P", "-m", "gatekeeper.overnight.stamp", "--out", str(out), "--err", str(err), "--exit", str(ex),
+         "--keys-copy", str(copy), "--keys-config", str(config), "--keys-every", "0.3", "--",
+         sys.executable, "-c",
+         f"import time, pathlib; print('a', '{first}', flush=True); time.sleep(1.5); "
+         f"print('b', pathlib.Path('{later}').read_text().strip(), flush=True)"],
+        env={**os.environ, "PYTHONPATH": src})
+    time.sleep(0.4)
+    added = new_key(copy / "keys" / "added-tonight.key")
+    later.write_text(added)
+    proc.wait(timeout=30)
+    text = out.read_text()
+    assert first not in text and added not in text and added[-safety.KEY_TAIL:] not in text and text.count("[key]") == 2
+
+
+def test_the_wrapper_is_given_paths_only_never_a_key_in_its_arguments_or_environment(tmp_path, kit_keys):
+    copy, config, bodies = kit_keys
+    paths = layout.HelperPaths(tmp_path / "h")
+    pid = procs.spawn_stamped(["/bin/sh", "-c", "sleep 2"], tmp_path, dict(os.environ), paths)
+    try:
+        command = procs.command_of(pid)
+        assert "--keys-copy" in command and str(copy) in command
+        assert not any(body in command or body[-safety.KEY_TAIL:] in command for body in bodies.values())
+    finally:
+        procs.stop_group(pid, "gatekeeper.overnight.stamp", grace=1)
