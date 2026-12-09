@@ -21,7 +21,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import queuestate, slips
+from . import claudecode, queuestate, slips
 from . import switches as switch_file
 from .name import DISPLAY_NAME
 from .appwrites import AppWrites, WriteError
@@ -452,7 +452,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--project", metavar="FOLDER",
                         help="the project's main working folder; with it \"Can we demo right now?\" also "
                              "compares recorded files' modification times with the run times")
+    parser.add_argument("--claude-code", action="store_true",
+                        help="let Talk, the Notes assistant and the event suggestion use the Claude Code signed in on "
+                             "this laptop (without it, only ANTHROPIC_API_KEY or the relay can answer)")
     args = parser.parse_args(argv)
+    if args.claude_code:
+        claudecode.enable()
     try:
         server = make_server(args.dir, args.port, args.person, args.project)
     except (PageDataError, OSError) as e:

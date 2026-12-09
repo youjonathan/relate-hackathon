@@ -30,6 +30,17 @@ atexit.register(shutil.rmtree, _STUB_DIR, ignore_errors=True)
 os.environ["PATH"] = f"{_STUB_DIR}{os.pathsep}{os.environ.get('PATH', '')}"
 
 
+# No test, and no process a test starts, may run the real `claude` for an answer (src/gatekeeper/claudecode.py): the
+# command it runs is a stub that says `auth status` is not signed in and fails anything else. A test that needs Claude
+# Code puts tests/claude_standin.py there instead (RELATE_ASSISTANT_CLAUDE).
+_STUB_CLAUDE = _STUB_DIR / "claude-stub"
+_STUB_CLAUDE.write_text("#!/bin/sh\n"
+                        "if [ \"$1\" = \"auth\" ]; then echo '{\"loggedIn\": false}'; exit 1; fi\n"
+                        "echo 'stub claude: no test runs the real claude' >&2\nexit 1\n")
+_STUB_CLAUDE.chmod(0o755)
+os.environ["RELATE_ASSISTANT_CLAUDE"] = str(_STUB_CLAUDE)
+
+
 @pytest.fixture
 def store(tmp_path):
     s = Store.open(tmp_path / "store")

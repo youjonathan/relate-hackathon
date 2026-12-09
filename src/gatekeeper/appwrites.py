@@ -806,7 +806,7 @@ class AppWrites:
             raise WriteError(400, "give exactly source (the page's key) and paste, each as text")
         if not SOURCE_KEY.fullmatch(key):
             raise WriteError(422, "a source key is 1 to 20 lowercase letters or digits")
-        if assistant._key() == "":
+        if not assistant.connected():
             raise WriteError(503, assistant.NEEDS_KEY)
         try:
             rec = assistant.begin_event(self.root, paste, person)
@@ -814,7 +814,7 @@ class AppWrites:
             raise WriteError(429, str(e)) from None
         except assistant.SuggestionError as e:
             why = str(e)
-            if "ANTHROPIC_API_KEY" in why:
+            if why == assistant.NEEDS_KEY:
                 raise WriteError(503, why) from None
             raise WriteError(413 if "longer than" in why else 422, why) from None
         threading.Thread(target=self._finish_event_suggestion, args=(rec,), daemon=True).start()
@@ -1235,8 +1235,7 @@ class AppWrites:
         if not isinstance(pasted, str) or not isinstance(version, str):
             raise WriteError(400, "give pasted and version, each as text")
         if assistant.source() == "none":
-            raise WriteError(503, "no assistant is connected: this page server has no "
-                                  "ANTHROPIC_API_KEY and no relay address")
+            raise WriteError(503, assistant.NOT_CONNECTED)
         if assistant._broken(pasted):
             raise WriteError(422, "The pasted text holds a broken character.")
         pasted = pasted.strip()
