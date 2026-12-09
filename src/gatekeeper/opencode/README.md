@@ -1,82 +1,57 @@
 # The OpenCode listener: `relate.ts` and its contract with `hooks.py`
 
-OpenCode (sst/opencode, `opencode-ai` on npm) is a coding agent. `relate.ts` is a plugin that makes an OpenCode session hear the team the way a Claude Code or Codex session does. It holds no logic of its own: at each moment it runs the hook program and turns its JSON answer into what OpenCode understands. Checked on OpenCode **1.19.6** (npm `latest`, published 2026-11-17) on Modal, with a stand-in model (`tools/opencode-check/`); the evidence is in the vault, `Projects/Relate Hackathon/Evidence/OpenCode listener 2026-12-06/`.
+OpenCode (npm `@opencode/cli`, "V2") is a coding agent. `relate.ts` is a plugin that makes an OpenCode session hear the team the way a Claude Code or Codex session does. It holds no logic of its own: at each moment it runs the hook program and turns its JSON answer into what OpenCode understands. Install it as `.opencode/plugins/relate.ts` (or `~/.config/opencode/plugins/`); it needs no package install and does nothing without a Relate kit file.
 
-## What OpenCode 1.19.6 loads
-A file `.opencode/plugins/*.ts` (project) or `~/.config/opencode/plugins/` (global), loaded with no config. The form it loads is the **older one**: a module whose default export is `{ id, server: async (ctx) => hooks }`, or a bare exported function. The newer `@opencode-ai/plugin/v2` form (`define({ id, setup })`) exists in 1.19.6's package but its context has only agent, catalog, command, integration, skill, reference and aisdk parts: no session, tool or permission hooks. The docs page that shows `ctx.session.prompt` and `ctx.permission.hook("evaluate")` describes a later version than 1.19.6 and was not run.
+**Targeted and shown: `@opencode/cli` 2.5.0** (npm `latest`, published 2026-12-09), on Modal, with a stand-in model and a stand-in hook program (`tools/opencode-check/`, which holds the case scripts; the evidence of 2026-12-09 is in `/Users/jonathanyou/Projects/relate-hearing-evidence-2026-12-09/opencode-plugin/`, one folder per script, one subfolder per case). OpenCode 1.x (`opencode-ai`, 1.19.6) is the old line; the same file also carries its own `server` form for it (see the last section for what was and was not run).
 
-The hooks 1.19.6 has, names exactly: `event`, `config`, `tool`, `auth`, `provider`, `chat.message`, `chat.params`, `chat.headers`, `permission.ask`, `command.execute.before`, `tool.execute.before`, `tool.execute.after`, `shell.env`, `experimental.chat.messages.transform`, `experimental.chat.system.transform`, `experimental.provider.small_model`, `experimental.session.compacting`, `experimental.compaction.autocontinue`, `experimental.text.complete`, `tool.definition`, `dispose`. The plugin gets `ctx = { client, project, directory, worktree, serverUrl, $, experimental_workspace }`; `ctx.client` is the SDK client (`client.session.prompt`, `client.session.promptAsync`).
+## One file, two forms
+`export default { id, setup, server }`. OpenCode 2.x calls `setup(ctx)` (the V2 API of `@opencode/plugin`: `ctx.session.hook`, `ctx.tool.hook`, `ctx.shell.hook`, `ctx.event.subscribe`; no import is needed because `Plugin.define` returns its argument). OpenCode 1.x calls `server(ctx)` with its own hook names. The docs say V1 hooks are not translated into V2 hooks, so each form is written on its own API and shares only the kit reader, the hook runner and the tool-name map.
 
-## The moments
-
-| Relate moment | OpenCode hook | Hook JSON `hook_event_name` |
+## The moments (2.x)
+| Relate moment | V2 hook | Hook JSON `hook_event_name` |
 | --- | --- | --- |
-| Session start | first `chat.message` of a session id | `SessionStart` |
-| Submitted prompt | `chat.message` | `UserPromptSubmit` |
-| Before a tool call | `tool.execute.before` | `PreToolUse` |
-| After a tool call | `tool.execute.after` | `PostToolUse` |
-| Idle (end of a turn) | `event` with `session.idle` | `Stop` |
-| Session end | `dispose` (the plugin is unloaded: the server or `run` ends), for each session it saw | `SessionEnd` |
+| Session start | first `session.hook("prompt")` of a session id (a child session's own first prompt too), or its first `tool.hook("execute.before")` if no prompt came first | `SessionStart` (`source` `startup`, or `resume` when the session already holds messages) |
+| Submitted prompt | `session.hook("prompt")` | `UserPromptSubmit` |
+| Before a tool call | `tool.hook("execute.before")` | `PreToolUse` |
+| After a tool call | `tool.hook("execute.after")`, only when `status` is `completed` | `PostToolUse` |
+| Idle | `session.hook("experimental.idle")` | `Stop` |
+| Session end | event `session.deleted`, and the plugin's cleanup (the server unloads it) for every session it saw | `SessionEnd` |
 
-## What the plugin runs
-`<python> -m gatekeeper.hooks run --copy DIR --mode MODE --person NAME --program opencode`, working folder = OpenCode's project directory, `PYTHONPATH=<src>`, `DO_NOT_TRACK=1`, `RELATE_PROGRAM` when the kit has it, the hook's JSON on stdin, a 30-second limit (3 seconds for `SessionEnd`). It reads the kit file `relate-kit.env` at every call (so `start` switching the mode, or a kit made later, is met at the next call; shown in `review-kit-made-late`), not the launcher `.relate-hook`, whose program list has no `opencode`, and takes the values from it in the git common folder (`git rev-parse --git-common-dir`), the same file and the same `RELATE_NAME='value'` form `.relate-hook` reads (`RELATE_PY`, `RELATE_SRC`, `RELATE_PROGRAM`, `RELATE_COPY`, `RELATE_MODE`, `RELATE_PERSON`). With no kit, or a kit whose python or `src` is missing, the plugin returns no hooks and does nothing. A failed, silent or slow hook run lets the work through. Phase 2 may instead make `.relate-hook` accept `opencode` and have the plugin call `.relate-hook opencode`; the stdin and the answer below stay the same.
+A hook never throws except the deliberate refusal. A kit file is read at every call (`relate-kit.env` in the git common folder, `RELATE_PY`, `RELATE_SRC`, `RELATE_PROGRAM`, `RELATE_COPY`, `RELATE_MODE`, `RELATE_PERSON`); no kit, or a kit whose python or `src` is missing: nothing is run. The hook program runs as `<RELATE_PY> -m gatekeeper.hooks run --copy DIR --mode MODE --person NAME --program opencode`, working folder = the project directory, env `PYTHONPATH`, `DO_NOT_TRACK=1`, `RELATE_KIT_FILE`, `RELATE_PROGRAM` when set, the JSON on stdin, 30 seconds (3 for `SessionEnd`); a failed, silent or slow run lets the work through.
 
-## Input shapes (stdin, one JSON object)
-All have `hook_event_name`, `session_id` (OpenCode's `ses_...`), `cwd` (the project directory).
-- `SessionStart`: nothing more.
-- `UserPromptSubmit`: `prompt` (the text parts of the user's message that are not synthetic, joined with newlines). OpenCode's `run` wraps a command-line message in double quotes; that is OpenCode's, not the plugin's.
-- `PreToolUse`: `tool_name`, `tool_input`, `tool_use_id` (OpenCode's `callID`).
-- `PostToolUse`: the same, and `tool_response` = `{ title, output, metadata }` as OpenCode gives them.
-- `Stop`: `stop_hook_active` (true when the idle follows a wake-up this plugin sent for a Stop answer).
-- All: `parent_session_id` when the session is a task-tool child (from OpenCode's own `session.created` event, no extra request; shown in `review-task-parent-session`).
-- `SessionEnd`: nothing more.
+## Input shapes (stdin)
+All: `hook_event_name`, `session_id`, `cwd`, and `parent_session_id` when the session is a task child (`ctx.session.get` -> `parentID`, asked once per session). `UserPromptSubmit`: `prompt` (the person's text as it was before the plugin added words). `PreToolUse`: `tool_name`, `tool_input`, `tool_use_id`. `PostToolUse`: the same and `tool_response` = `{title, output, metadata}`; `title` is always empty (V2 has none) and `output` is the tool's text parts joined. `Stop`: `stop_hook_active` (true when this idle follows a message the plugin sent). `SessionEnd`: nothing more.
 
-`tool_name` is Claude Code's name for OpenCode's tool so `hooks.py`'s existing code reads it: `bash` -> `Bash`, `write` -> `Write`, `edit` -> `Edit`, `multiedit` -> `MultiEdit`, `patch` and `apply_patch` -> `Edit`, `read` -> `Read`, `glob` -> `Glob`, `grep` -> `Grep`, `list` -> `LS`, `webfetch` -> `WebFetch`, `task` -> `Task`; any other name (OpenCode's `todowrite`, `skill`, an MCP server's `<server>_<tool>`) passes unchanged. `tool_input` is OpenCode's own arguments (`write`: `filePath`, `content`; `edit`: `filePath`, `oldString`, `newString`; `bash`: `command`, `description`) with `file_path` added: the absolute path (`filePath` resolved against the project directory). A file edit through the `apply_patch` tool (OpenCode offers it to some models) carries the patch text in its own argument, which `hooks.py` reads as it does for Codex (`patch_paths`).
+`tool_name` is Claude Code's name: `shell` (V2's name for the shell tool; 1.x `bash`) -> `Bash`, `write` -> `Write`, `edit` -> `Edit`, `multiedit` -> `MultiEdit`, `patch`/`apply_patch` -> `apply_patch`, `read` -> `Read`, `glob` -> `Glob`, `grep` -> `Grep`, `list` -> `LS`, `webfetch` -> `WebFetch`, `subagent` (1.x `task`) -> `Task`; anything else unchanged (`websearch`, `skill`, `question`, `execute`, an MCP tool's own name). `tool_input` is OpenCode's own arguments (V2: `write`/`edit`/`read` take `path`; the shell tool takes `command`, `workdir`) plus `file_path`, absolute, when they name a file. 2.x has no `list` or `apply_patch` tool in the stand-in's list; they are mapped in case a model's tool set offers them.
 
-## Answer mapping (stdout, as Claude Code's answers)
-- `{"hookSpecificOutput": {"additionalContext": TEXT}}` after `SessionStart` or `UserPromptSubmit`: TEXT becomes a synthetic text part of the user's message, so it is saved in the session and the model reads it at every later step. After `PostToolUse`: TEXT is appended to the tool's result, so it stays in the conversation.
-- `{"hookSpecificOutput": {"permissionDecision": "deny", "permissionDecisionReason": R}}` after `PreToolUse`: the plugin throws `Error(R)`; the tool does not run and the model's next request carries R as the tool's result.
-- `{"decision": "block", "reason": R}` after `Stop`: the plugin sends R to the idle session as a new user message (`client.session.promptAsync`); the model answers it. At most 8 wakes in a row per session (a prompt that is not the plugin's own wake-up starts the count again); `stop_hook_active` is true from the second Stop on; an idle after the person aborted (`session.error` `MessageAbortedError`) is not woken (written, not shown). Shown with a hook that always blocks: 9 model requests, 8 Stop calls (`review-wake-cap-8`).
-- A deny with an empty reason refuses with the reason `refused` (`review-deny-empty-reason`).
+## Answer mapping (2.x)
+- `additionalContext` TEXT after `SessionStart` or `UserPromptSubmit`: TEXT is added after the person's text in the same user message (`prompt.text = text + "\n\n" + TEXT`), so it is in the conversation at every later request. Shown, `e2e-a` / `e2e-tell`: all four model requests carry both texts in the first user message. A `SessionStart` answer that comes from a tool hook (a session whose first sight was a tool call) is kept and added to that tool's result.
+- `additionalContext` TEXT after `PostToolUse`: TEXT is added as one more text part of the tool's `content`, which is what the model reads. Shown, `e2e-tell`: the first tool result in requests 3, 4 and 5 holds it once.
+- `permissionDecision: "deny"` with reason R after `PreToolUse`: `execute.before` throws `Error(R)`. The tool does not run (shown, `e2e-b` / `e2e-refuse`: no file made, no `PostToolUse`). **What the model reads is OpenCode's error wrapper with R inside, not R alone:** `{"error":{"type":"unknown","message":"R"},"content":[]}`. V2 cannot give a refused call a plain result: `execute.after` cannot turn an error into a completed result (tried, `probe4-a`), and the `permission.hook("evaluate")` route gives the same wrapper with `"type":"permission.rejected"` (tried, `probe3-b`) and runs only for tools that ask permission, so the throw is used (it covers every tool, also the calls inside `execute`'s code). An empty R gives `refused` (shown, `e2e-refuse-empty`).
+- `{"decision": "block", "reason": R}` after `Stop`: the plugin sends R to the session as a new user message with `ctx.session.prompt`, at most 8 in a row per session (a prompt that is not one of the plugin's own texts starts the count again); the next `Stop` has `stop_hook_active: true`. V2's idle hook does not run after an interruption or failure, so an aborted turn is not woken. Shown in a lone `opencode run --standalone` (`e2e-c` / `e2e-stop-standalone`): the idle hook may admit a prompt and the run goes on instead of ending, so the lone `run` that could not be woken on 1.19.6 now can. Not shown: with the background service the same send did not reach the model in `e2e-stop-service` (see "Not finished").
+- The helper's own shell commands: `shell.hook("create.before")` sets `RELATE_HOOKS_SESSION=<session id>` in the command's `env`. The hook has no session id of its own, so the plugin remembers the command text and session at `execute.before` and matches on the command; with one session known and no match it uses that one. Shown, `e2e-e` / `e2e-env` (the file `envseen.txt` holds the session id).
 - Anything else, empty output or a non-JSON line: nothing.
 
-## What phase 2 must add to `hooks.py` (not done here)
-1. `--program opencode` in `PROGRAMS`: tool name `opencode`, state folder (for example `.opencode/relate-hooks/`, added to the git excludes), the folder found like Codex's (the top of the git tree that holds `cwd`), session names (OpenCode ids `ses_` plus time-ordered characters, so the last 8 as Codex).
-2. The events `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `Stop`, `SessionEnd` handled as for Codex: the `Stop` answer as Codex's end-of-turn block; the helper's `claim`, `say-back`, `decide`, `note` commands: OpenCode's `bash` tool runs a shell in the project and OpenCode has no sandbox, so the helper can run them itself (the hook need not do them), but the guard in `stop` mode must read OpenCode's `Bash` input and the `.opencode` folder and `opencode.json` as it reads `.codex` for Codex.
-3. Files: the `Write` and `Edit` inputs carry `file_path`, so `changed_paths` works; a `Bash` call has no changed-file list (OpenCode's `file.edited` event is for its own write and edit tools only), so use the Codex `git status` path for `Bash`.
-4. The text limit: OpenCode adds no per-message limit that was seen; keep the 9,000 characters of Claude Code's.
-5. The install: `.opencode/plugins/relate.ts` committed with the project (a copy of this file), `.relate-hook` taking `opencode` if the plugin is to call it, `status`/`uninstall` listing it. The plugin needs no package install: it imports only Node's own modules. OpenCode itself writes `.opencode/package.json`, `package-lock.json` and `.gitignore` into the folder the first time it runs there.
-6. Agent `tool` value `opencode` (the saved example team's `maya-opencode`).
+## Waking an idle session
+At `Stop` and at `SessionStart` the plugin starts one background `<RELATE_PY> -m gatekeeper.hooks wait --copy ... --program opencode` per session (stdin `{hook_event_name, session_id, cwd}`, the same env), and a new one at the next `Stop` when the last has ended. When it exits 2 its stderr text is sent to the session with `ctx.session.prompt` (that prompt then runs `UserPromptSubmit` as any prompt); any other exit does nothing. Every waiter is killed when the plugin unloads. Shown with the background service up (`e2e-d` / `e2e-wake-service`): the stand-in waiter exits 2 after 5 seconds while the session is idle, the model's next request is the session's conversation plus that text, and `UserPromptSubmit` ran for it.
 
-## What was shown (OpenCode 1.19.6, Modal, stand-in model, stand-in hook program; evidence in the vault folder named at the top, subfolder per case)
-- **Tell (shown), `e2e-tell-and-files`.** `SessionStart` and `UserPromptSubmit` text, added as synthetic text parts of the user message, is in the model's request at every step (requests 2 to 5). `PostToolUse` text is appended to that tool's result (`output.output` in `tool.execute.after`); OpenCode 1.19.6 keeps that change in the saved conversation, so requests 3, 4 and 5 each hold it once, inside the first tool result (`review-after-tool-words-persist`). A system-text version (the first try) reached request 3 only. The title request (a separate request with no tools, sent before the first reply) also carries the user-message parts.
-- **Files (shown for `write` and `edit`), same case.** `PostToolUse` for `Write` and `Edit` carries `tool_input.file_path` (absolute). A `Bash` call carries no file list (the `git status` path in `hooks.py` is needed).
-- **Refuse (shown), `e2e-refuse`, `refuse-probe`.** A `PreToolUse` deny makes `tool.execute.before` throw: the shell command did not run (no `ran-bash.txt`), no `PostToolUse` followed, the tool part is an error, and the model's next request holds the reason word for word as the tool result (`FAKE-DENY-REASON: this helper was stopped by a signed change`). Nothing is added to it: no prefix.
-- **Wake from the plugin (shown), `e2e-wake-from-plugin-on-stop`.** `session.idle` fires after every finished turn, also after the turn the plugin itself woke; a `Stop` block calls `client.session.promptAsync`, the model's next request ends with the reason as a user message, and the following `Stop` says `stop_hook_active: true`. `client.session.prompt` from the probe plugin also works (`wake-from-plugin-probe`). Needs a server that stays up: `opencode run --attach` to an `opencode serve`.
-- **Wake from outside (shown), `wake-from-outside-http`.** `POST /session/{id}/prompt_async` with `{"parts":[{"type":"text","text":...}]}` answers 204 and the idle session answers it.
-- **`permission.ask` (not usable).** Run without `--auto`, a write outside the project is rejected by OpenCode itself ("The user rejected permission to use this specific tool call") and `permission.ask` is never called, so it is not a way to refuse or approve. `tool.execute.before` runs before the permission check and is the way to refuse.
-- **`SessionEnd` (shown for `opencode run`, not for a server stop).** `dispose` runs when `opencode run` ends: the fake hook log ends with `SessionEnd`. When a lasting `opencode serve` is stopped, `SessionEnd` was not shown (the server was killed by `kill`).
+**Where the session can be reached once idle:** OpenCode 2.x's `opencode run` and the terminal screen use the background service by default (process `serve --service`), which outlives a turn. `opencode run --standalone` starts a private server (`serve --stdio --port 0`) as its child and ends with the run. The plugin starts no waiter when it is that server (its argv has `--stdio` and its parent's command line says `run`; shown in `e2e-wake-standalone`, where no waiter was started). A `Stop` block is still sent there, because the idle hook can admit a prompt before the run ends.
 
-## Limits found
-- The first start of OpenCode in a fresh folder stalls for about 3 minutes before any plugin loads (its background dependency install fails after "process terminated"; the run goes on afterwards). A test needs a wait of several minutes; real use pays it once per folder.
-- `opencode run "text"` wraps the message in double quotes; the prompt the hook sees is `"text"`.
-- Hooks run with a 30-second limit each; a slow hook delays the tool call or turn it belongs to.
-- Only what was run on the stand-in model is shown: a real model's tool names (`apply_patch` for some models) were not tried.
+## What V2 cannot do, and what OpenCode does instead
+- Refuse with a bare result: the model reads the reason inside an error object (above).
+- `PostToolUse` `title`: none; it is sent empty.
+- `SessionStart` on compaction (`source: compact`): not sent. A session resumed from OpenCode's own history gets `source: resume`.
+- MCP tools as `mcp__<server>__<tool>`: not done (OpenCode's own name is passed). Not looked at in a run; see "Not finished".
+- A session that began before the kit file existed gets no `SessionStart` (the plugin marks it started at its first sight and the kit is read at each call).
+- The person's message is changed: the added words follow their text in the same message, so a person who scrolls up sees them.
 
-## Phase 2: what `hooks.py` must add for `--program opencode`
-The list above ("What phase 2 must add") stands. Confirmed by the runs: the six hook events and the input and answer shapes above; the `Stop` answer must be a block with `reason` to wake, and must answer nothing when the stop is clean (the plugin wakes on any block, and `stop_hook_active` is true on the turn after a wake); `PreToolUse` deny reasons reach the model unchanged, so the reason text is the instruction; `PostToolUse` answers appear once.
+## Words the plugin adds (helper-facing)
+None beyond the blank line that separates added text from the person's text (`"\n\n"`) and the text of a Stop reason or a waiter's stderr passed through unchanged. A deny with an empty reason says `refused` (`relate.ts` line 84), an empty Stop reason is sent as `stop` (lines 271 and 390), and the blank lines between added texts are line 220. All are marked `stand-in words (picks page)` in the code.
 
-More for `hooks.py` (found in review):
-7. The state-folder lookups (`find_folder`, `session_files`, `program_of`, `hooks.py` lines 362 to 399, and the folder `claim` chooses, about line 2478) know only `.claude` and `.codex`; they need `.opencode` (the state folder of item 1).
-8. How the session id reaches the helper's own commands: Claude Code uses `CLAUDE_ENV_FILE`, Codex uses `--session`. For OpenCode the plugin's `shell.env` hook can set `RELATE_HOOKS_SESSION` (it is called with the session id before each shell command); the plugin does not do this yet.
-9. `helper_command` (the allow-with-rewrite, `hooks.py` about line 1431) stays off for OpenCode: the plugin ignores a rewritten command.
-10. OpenCode names an MCP server's tools `<server>_<tool>`, so `rights_subject` (`hooks.py` about line 2144, `mcp__` only) and the starter patterns never match them.
-11. The shell tool's `workdir` argument must be read for the other-repo, outside-folder and `git status` checks.
-12. `reach_of` (`hooks.py` about line 277) needs an OpenCode reach (the plugin can pass `ctx.serverUrl`).
-13. Task-tool children: the hook JSON of a child session carries `parent_session_id` (taken from OpenCode's own `session.created` event, no extra request), so `hooks.py` can treat it as an inner helper.
-14. The patch tool's argument name is not yet seen (the stand-in never used it).
-15. A `Stop` block under a lone `opencode run` (no lasting server) is recorded as heard but never delivered: the process ends at the idle. The plugin should tell `hooks.py` whether a lasting server is attached, or skip `Stop` there.
-16. `SessionStart` does not rerun after compaction (Claude Code reruns it).
-17. Python starts before every tool call; the shared launcher skips Python for non-shell tools outside stop mode (`pre-tool`): the plugin could do the same by tool name and the mode of the kit file.
-18. A test file fed with the captured inputs in `fake-hook-logs` (as `test_codex_hooks.py`).
-19. `docs/hooks.md` line 185 ("OpenCode has no hooks here") changes, and `start` offers the OpenCode install.
+## OpenCode 1.19.6
+The `server` form is the 12/6 plugin with the tool-name map shared (`patch`/`apply_patch` now map to `apply_patch`). Its 12/6 evidence (tell, refuse, wake with `promptAsync`, no waiter, no `RELATE_HOOKS_SESSION`, no `parent_session_id` beyond events) stands for 1.19.6 only. It was **not rerun with this file** (`v1-check.sh` is written; its first run failed on a wrong log-level flag, fixed in `case.sh`, not rerun). Say plainly that 1.19.6 is not covered by the 2026-12-09 evidence.
+
+## Not finished (see the hand-off note)
+- `e2e-c` service case: the Stop block did not reach the model with the background service up; `probe5-a` is the run that tests whether the delay of the hook program's run is the cause.
+- Cases `e2e-wake-cap` (h) ran: 8 wakes, 9 model requests with tools; its Stop count was not read out of the fake log.
+- `tools/opencode-check/v1-check.sh` rerun, and an MCP server probe for tool names.

@@ -81,7 +81,7 @@ function runHook(kit: Kit, cwd: string, input: Record<string, unknown>, ms = CAL
         const h = j.hookSpecificOutput ?? {}
         finish({
           context: typeof h.additionalContext === "string" ? h.additionalContext : undefined,
-          deny: h.permissionDecision === "deny" ? String(h.permissionDecisionReason ?? "") || "refused" : undefined,
+          deny: h.permissionDecision === "deny" ? String(h.permissionDecisionReason ?? "") || "refused" /* stand-in words (picks page) */ : undefined,
           block: j.decision === "block" ? String(j.reason ?? "") : undefined,
         })
       } catch {
@@ -217,7 +217,7 @@ async function setupV2(ctx: any): Promise<() => Promise<void>> {
         if (!own.has(prompt)) wakes.delete(sid) // a prompt that is not our own starts the Stop count again
         const c = (await call({ ...(await base(sid, "UserPromptSubmit")), prompt })).context
         if (c) texts.push(c)
-        if (texts.length) e.prompt.text = `${prompt}\n\n${texts.join("\n\n")}`
+        if (texts.length) e.prompt.text = `${prompt}\n\n${texts.join("\n\n")}` // stand-in words (picks page): only the blank lines between texts
       } catch {}
     }),
   )
@@ -268,7 +268,7 @@ async function setupV2(ctx: any): Promise<() => Promise<void>> {
         if (n >= MAX_WAKES) return
         const a = await call({ ...(await base(sid, "Stop")), stop_hook_active: n > 0 })
         if (a.block !== undefined) {
-          const text = a.block || "stop"
+          const text = a.block || "stop" // stand-in words (picks page): an empty Stop reason is sent as "stop"
           wakes.set(sid, n + 1)
           own.add(text)
           await send(sid, text)
@@ -387,7 +387,7 @@ async function serverV1(ctx: any) {
         if (n >= MAX_WAKES) return
         const a = await call({ ...base(sid, "Stop"), stop_hook_active: n > 0 })
         if (a.block !== undefined) {
-          const text = a.block || "stop"
+          const text = a.block || "stop" // stand-in words (picks page): an empty Stop reason is sent as "stop"
           wakes.set(sid, n + 1)
           wakeText.set(sid, text)
           await ctx.client.session.promptAsync({ path: { id: sid }, body: { parts: [{ type: "text", text }] } })
