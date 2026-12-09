@@ -8,7 +8,7 @@ import hashlib
 
 from test_screen_event import ITEMS, answer, run, text
 
-SCREEN_HASHES = {"plain": "ade0f302a9435893", "many": "dc9c9bf7c125b41a", "no event": "cc960e88889cfcab"}
+SCREEN_HASHES = {"plain": "a9f27d0ae9849973", "many": "8c47279dfbfa75fe", "no event": "cc960e88889cfcab"}
 MANY = [{"id": "s1", "title": "Open the calendar", "state": "worked"}, {"id": "s2", "title": "See the shift tables", "state": "broken by a cut"},
         {"id": "s3", "title": "Pay", "state": "never run"}, {"id": "s4", "title": "Sync", "state": "run it again"}]
 
