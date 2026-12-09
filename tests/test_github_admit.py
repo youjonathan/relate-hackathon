@@ -14,7 +14,7 @@ from gatekeeper import copy as copy_mod, githubkeys, passkeys
 from gatekeeper.copy import Copy
 from test_github_slips import ANN  # noqa: F401  (keeps the helper tests' names in one place)
 from test_githubkeys import StandIn, fake_gh, new_ssh_key
-from test_start import (ENV, PASSPHRASE, PERSON, TEST_FOLDERS, Run, World, first_run, processes_naming, tree)
+from test_start import (PASSPHRASE, PERSON, TEST_FOLDERS, World, first_run, processes_naming, tree)
 
 LOGIN = "maya-gh"
 
