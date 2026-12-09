@@ -125,7 +125,7 @@ def test_top_bar_crumbs_and_no_lit_row():
     out = run_screen(spec())
     assert text(out["tb"]).startswith("Product › How it got here › v2")
     assert 'data-go="#/product">Product<' in out["tb"] and 'data-go="#/product">How it got here<' in out["tb"]
-    assert "Search" in out["tb"] and "New change" in out["tb"]
+    assert "searchbox" not in out["tb"] and "Search" not in out["tb"] and "New change" in out["tb"]
     assert 'class="ni act"' not in out["sb"]
 
 

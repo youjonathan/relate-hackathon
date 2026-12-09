@@ -101,11 +101,57 @@
     }
     return n;
   }
-  function topRight(searchLabel) {   // the design's right side of the top bar
-    return '<div class="searchbox inert">' + ico(ICON.search) + '<span>' + esc(searchLabel) +
-      '</span><span class="grow"></span><kbd>/</kbd></div>' +
-      '<span class="ib inert">' + ico(ICON.braces) + '</span>' +
-      '<span class="btn" data-go="#/new">' + ico(ICON.plus) + 'New change<kbd>C</kbd></span>';
+  function topRight() {   // the right side of the top bar: the New change button (its key label C works: see onKeyC)
+    return '<span class="btn" data-go="#/new" role="link" tabindex="0">' + ico(ICON.plus) + 'New change<kbd>C</kbd></span>';
+  }
+  // A real button that copies `text`; one click handler on the page does the copying (copyPress) and shows "Copied" for 2 s
+  function copyButtonHtml(text, label) {
+    return '<button type="button" class="btn sm" data-copy="' + esc(text) + '">' + ico(ICON.copy) +
+      '<span class="cp-l" data-label="' + esc(label) + '">' + esc(label) + '</span></button>';
+  }
+  function copyText(text) {   // a promise of true when the text was copied
+    function fallback() {
+      try {
+        var ta = document.createElement('textarea');
+        ta.value = text; ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed'; ta.style.top = '0'; ta.style.left = '-9999px'; ta.style.opacity = '0';
+        document.body.appendChild(ta); ta.select();
+        var ok = document.execCommand('copy');
+        document.body.removeChild(ta);
+        return !!ok;
+      } catch (_) { return false; }
+    }
+    if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
+      return Promise.resolve().then(function () { return navigator.clipboard.writeText(text); })
+        .then(function () { return true; }, function () { return fallback(); });
+    }
+    return Promise.resolve(fallback());
+  }
+  function copyPress(e) {   // true when the press was a copy button
+    var b = e.target && e.target.closest ? e.target.closest('[data-copy]') : null;
+    if (!b) return false;
+    var l = b.querySelector('.cp-l');
+    copyText(b.getAttribute('data-copy')).then(function (ok) {
+      if (!ok || !l) return;
+      l.textContent = 'Copied';
+      if (b._cpTimer) clearTimeout(b._cpTimer);
+      b._cpTimer = setTimeout(function () { l.textContent = l.getAttribute('data-label'); b._cpTimer = null; }, 2000);
+    });
+    return true;
+  }
+  function typingTarget(t) {
+    if (!t) return false;
+    var tag = String(t.tagName || '').toUpperCase();
+    return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || !!t.isContentEditable ||
+      (t.getAttribute && /^(|true|plaintext-only)$/.test(t.getAttribute('contenteditable') == null ? 'no' : t.getAttribute('contenteditable')));
+  }
+  function onKeyC(e) {   // "c" with no modifier opens New change, unless a field has the focus or New change is open
+    if (e.key !== 'c' && e.key !== 'C') return;
+    if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.defaultPrevented) return;
+    if (typingTarget(e.target)) return;
+    if (/^#\/new(\/|$)/.test(location.hash)) return;
+    e.preventDefault();
+    go('#/new');
   }
 
   // ---- state: the last good answer of each address ----
@@ -693,8 +739,7 @@
       (ctx.graph ? (ctx.graph.paths || []).length : null);
     var dot = ctx.lateCount > 0 ? '<span class="dot attn"></span>' : '';
     var h = '<div class="ws"><span class="wsav">' + esc(first(idea)) + '</span><b>' + esc(idea) + '</b>' +
-      ico(ICON.chevron) + '<span class="grow"></span><span class="ib inert">' + ico(ICON.search) +
-      '</span><span class="ib inert">' + ico(ICON.pencil) + '</span></div>';
+      '</div>';
     if (window.App && window.App.queue) h += window.App.queue.row(nav);   // "Your turn" (queue.js), only while its switch is on
     if (switchOn('talk')) h += navItem('talk', ICON.talk, 'Talk', '', nav === 'talk');
     h += navItem('event', ICON.event, 'Event', '', nav === 'event');
@@ -725,8 +770,6 @@
     h += '<div class="foot"><span>' + (c ? 'Synced across ' + plural(laptops.length, 'laptop', 'laptops') : '') +
       '</span><span>' + esc(displayName()) + '</span></div>';
     if (window.Sky) h += window.Sky.switchHtml();   // "Sky behind the app" (sky.js)
-    h += '<div class="foot inert"><span>Show me around</span></div>';
-    h += '<div class="foot inert"><span>Command menu</span><kbd>⌘</kbd><kbd>K</kbd></div>';
     return h;
   }
 
@@ -741,6 +784,7 @@
     if (window.Sky) window.Sky.mount();   // the sky behind the app, its clock and its switch
     root.addEventListener('click', function (e) {   // every link inside a screen is an element with data-go
       if (toggleFold(e)) return;
+      if (copyPress(e)) return;
       if (toggleProof(e)) return;   // a "Show proof" button sits inside cards that are links: it opens its proof and goes nowhere
       var n = e.target && e.target.closest ? e.target.closest('[data-go]') : null;
       if (n) go(n.getAttribute('data-go'));
@@ -908,7 +952,7 @@
       esc: esc, ico: ico, ICON: ICON, setHtml: setHtml, clockTime: clockTime, dur: dur, plural: plural,
       cutShort: cutShort, first: first, personName: personName, programName: programName, isMine: isMine, thisLaptop: thisLaptop,
       ownerOf: ownerOf, helperLetter: helperLetter, avatar: avatar, pill: pill, versionNumber: versionNumber,
-      topRight: topRight, flagWords: flagWords, proofHtml: proofHtml, foldHtml: foldHtml, noteProofRows: noteProofRows, sourceName: sourceName, hostOf: hostOf, judgeKind: judgeKind, askedLines: askedLines, KIND_WORD: KIND_WORD, ANSWER_WORD: ANSWER_WORD, ANSWER_MARK: ANSWER_MARK
+      topRight: topRight, copyButtonHtml: copyButtonHtml, flagWords: flagWords, proofHtml: proofHtml, foldHtml: foldHtml, noteProofRows: noteProofRows, sourceName: sourceName, hostOf: hostOf, judgeKind: judgeKind, askedLines: askedLines, KIND_WORD: KIND_WORD, ANSWER_WORD: ANSWER_WORD, ANSWER_MARK: ANSWER_MARK
     }
   };
 
@@ -916,6 +960,13 @@
   function start() {
     build();
     window.addEventListener('hashchange', draw);
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' && e.target && e.target.closest) {   // a focused link made of a span (New change) opens like a press
+        var n = e.target.closest('[role="link"][data-go]');
+        if (n) { e.preventDefault(); go(n.getAttribute('data-go')); return; }
+      }
+      onKeyC(e);
+    });
     if (document.fonts && document.fonts.addEventListener) {   // the text face loads late: the Graph's labels are measured again in it
       document.fonts.addEventListener('loadingdone', function () {
         if (window.Bloom && window.Bloom.fontsChanged) window.Bloom.fontsChanged();

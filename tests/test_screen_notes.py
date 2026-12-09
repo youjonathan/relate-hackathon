@@ -41,7 +41,7 @@ def test_the_screen_is_built_and_the_top_bar_is_the_designs():
     assert "This screen is not built yet" not in out["screen"]
     assert 'class="ni act" data-go="#/notes"' in out["sb"]
     assert out["tb"].count("<span>Notes</span>") == 1
-    assert "Search" in out["tb"] and "New change" in out["tb"] and 'data-go="#/new"' in out["tb"]
+    assert "searchbox" not in out["tb"] and "Search" not in out["tb"] and "New change" in out["tb"] and 'data-go="#/new"' in out["tb"]
 
 
 # ---- the document ----
