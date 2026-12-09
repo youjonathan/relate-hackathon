@@ -1082,10 +1082,22 @@ def test_the_start_line_says_the_test_command_runs_offline_only_when_there_is_on
 
 
 def test_a_percent_cap_is_accepted_and_saved_as_a_percent_when_a_weekly_reading_was_made(kitchen, capsys, monkeypatch):
-    monkeypatch.setattr(claude, "weekly_reading", lambda *a, **k: 82.0)
+    monkeypatch.setattr(claude, "weekly_reading", lambda *a, **k: 62.0)
     out = start_in_process(kitchen, monkeypatch, capsys, kitchen.argv(parts=(CHOICE_MATCH,), cap="80%"))
     assert kitchen.data()["settings"]["cap"] == {"kind": "percent", "value": 80}
     assert "at the cap of 80% of Claude's week" in out
+
+
+def test_a_percent_cap_the_week_is_already_at_or_past_stops_with_one_line_and_starts_no_run(kitchen, capsys, monkeypatch):
+    monkeypatch.setattr(claude, "weekly_reading", lambda *a, **k: 82.0)
+    text = refused(kitchen, capsys, kitchen.argv(parts=(CHOICE_MATCH,), cap="80%"),
+                   "Claude's week is already at 82%, at or past the cap of 80%, so no run starts")
+    assert "--cap" not in text
+
+
+def test_a_test_time_limit_over_an_hour_is_refused_at_start(kitchen, capsys):
+    refused(kitchen, capsys, kitchen.argv("--test-timeout", "61", parts=(CHOICE_MATCH,)),
+            "the test time limit is at most 60 minutes")
 
 
 def test_a_percent_cap_without_a_weekly_reading_stops_with_one_line_and_starts_no_run(kitchen, capsys, monkeypatch):
@@ -1349,7 +1361,7 @@ def test_a_stop_time_that_has_gone_today_says_tomorrow_and_how_far_away_in_the_s
 
 
 def test_a_percent_cap_is_said_as_a_part_of_claudes_week(kitchen, capsys, monkeypatch):
-    monkeypatch.setattr(claude, "weekly_reading", lambda *a, **k: 82.0)
+    monkeypatch.setattr(claude, "weekly_reading", lambda *a, **k: 62.0)
     out = start_in_process(kitchen, monkeypatch, capsys, kitchen.argv(parts=(CHOICE_MATCH,), cap="80%"))
     assert "at the cap of 80% of Claude's week, or when no parts are left." in out and "Note: the cap of" not in out
 
