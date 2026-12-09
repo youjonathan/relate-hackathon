@@ -21,6 +21,15 @@
       share: { ask: null, busy: false, foot: {} } };   // a kept note's one confirmation (its id), a share running, a refusal's plain reason by note id   // the crew panel: the one confirmation, a call running, a plain line, rule overrides typed
   }
 
+  // A fold or button pressed with the pointer shows no focus ring; the keyboard still does (screen-*.css, html[data-ptr]).
+  function pointerMode(on) {
+    var r = typeof document !== 'undefined' ? document.documentElement : null;
+    if (!r || !r.setAttribute) return;
+    if (on) r.setAttribute('data-ptr', '1'); else r.removeAttribute('data-ptr');
+  }
+  function onPointer() { pointerMode(true); }
+  function onAnyKey(e) { if (e && e.key && !/^(Shift|Control|Alt|Meta)$/.test(e.key)) pointerMode(false); }
+
   // ---- small helpers ----
   function safeLink(address) {   // the address when it is an http or https one with no white space, else null
     var a = String(address == null ? '' : address).trim();
@@ -503,7 +512,7 @@
       var mine = S;
       S.watch = App.watch('/api/research', EVERY_MS, function (json) { if (S === mine) S.ans = json; });
       S.ans = S.watch.last();
-      listeners = [['click', onClick], ['input', onInput]];
+      listeners = [['click', onClick], ['input', onInput], ['pointerdown', onPointer], ['keydown', onAnyKey]];
       listeners.forEach(function (l) { document.addEventListener(l[0], l[1]); });
     },
     draw: function (el, ctx) {
@@ -529,6 +538,7 @@
     unmount: function () {
       (listeners || []).forEach(function (l) { document.removeEventListener(l[0], l[1]); });
       listeners = null;
+      pointerMode(false);
       if (S && S.watch) S.watch.stop();
       S = null;
     },

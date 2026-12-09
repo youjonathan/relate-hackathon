@@ -216,11 +216,11 @@ def test_the_tests_line_and_its_cannot_see_lines_come_with_the_answers_own_lines
 # ---- the switch off ----
 
 OFF_SHA = {
-    'closed': 'c9c6f85d9f53ab74bcb957b661bb50334eb2b79e8302c24dbd9d6decaf1acca1',
-    'opened': 'cf5354b524a837462e1d4b9ed886950db22b04f1d5e2e691d8b1302ef524f0d5',
-    'see': '24269afbea63ef0f90ed43a333ceea2447153e63bc92c7a98d46291973980de5',
-    'ran': 'd0b259ff0903be99d90e829021e3d03ce172fb878aa7a300163793248496ad71',
-}   # the sha256 of the screen's HTML, made with the screen as it was before the tests part
+    'closed': 'e5bd49385c9fa43dee983fcef9af67b1159e995d34021e332fda97b77685d2e0',
+    'opened': '64697b180e81804df3b7e6fd33aea4fd5c1acbb496513461645e441bc8a1c67a',
+    'see': 'a8e400ccdcd38f7d457af5e91c4f32bb479ee8c491aa16f7143b1b01660c4a99',
+    'ran': '544b427bc06b78db7a35d557c79226e831807103ddf05f5827d714636612d274',
+}   # the sha256 of the screen's HTML, made with the screen as it was before the tests part, then re-made when the answer line's counts were kept whole (spans)
 
 
 def off_outputs(screen=SCREEN):
