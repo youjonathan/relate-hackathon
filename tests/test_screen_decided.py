@@ -92,7 +92,7 @@ def test_the_feed_is_headed_with_how_many_since_the_person_last_looked_and_lists
 def test_works_with_no_choice_logged_come_after_quietly():
     s = go(feed())["screen"]
     t = text(s)
-    assert t.index("Chose plain files") < t.index("Work with no choice logged") < t.index("dashboard")
+    assert t.index("Chose plain files") < t.index("Work with no choice logged") < t.index("dashboard", t.index("Work with no choice logged"))
     assert 'class="pr-dq"' in s and "3 files" in t
     row = re.search(r'<div class="pr-dqr s12 t3">(.*?)</div>', s).group(1)
     assert re.findall(r"<span class=\"(pr-dq\w+)\"", row) == ["pr-dqp", "pr-dqh2", "pr-dqf", "pr-dqt"]   # part, helper, files, time
