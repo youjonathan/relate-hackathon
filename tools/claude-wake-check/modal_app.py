@@ -94,6 +94,6 @@ def main(case: str = "all", cmd: str = "", out: str = ""):
     if out:
         Path(out).mkdir(parents=True, exist_ok=True)
         with tarfile.open(fileobj=io.BytesIO(base64.b64decode(r["out_tgz"])), mode="r:gz") as t:
-            t.extractall(out, filter="data")
+            t.extractall(out, members=[m for m in t if m.isfile() or m.isdir()], filter="data")  # a link (the debug log's `latest`) is left out
         (Path(out) / "run-output.txt").write_text(r["output"])
     print(f"exit code {r['code']}; container ran {r['seconds']} s; wall {round(time.time() - started)} s")
