@@ -27,6 +27,8 @@ Packaging is `@electron/packager` into an asar; Electron and the two build tools
 9. The data folder is `~/Library/Application Support/<PRODUCT_NAME>-desktop`, computed from `os.homedir()`, so `HOME` set to a temporary folder keeps every write there (Electron's own default on macOS is replaced by `app.setPath` for userData, sessionData, logs, crashDumps and cache).
 10. Hardening: `contextIsolation`, `sandbox`, no `nodeIntegration`; every permission request is refused. The team's page sees only `window.relateDesktop` (below); the app's own bundled pages (`file:`) also get `window.relateSetup`, whose calls main checks again by the page's address.
 
+Talk and the Notes assistant use the person's own Claude Code: the app passes `--claude-code` to its page server (step 3), so an answer is one `claude -p` run of the Claude Code installed and signed in (once, with `claude`) on this Mac, found even from the Dock's short PATH. The app reads and stores no login or key; a key in the page server's own environment would win.
+
 Two page servers on one copy (the one `start` runs and this app's): each starts its own read-only Relate process on the copy's graph and writes nothing, and `start`'s server already runs beside the copy's gatekeeper, so by the code they can run side by side. This was not run live with both at once.
 
 ## Signing in with GitHub, once per Mac
