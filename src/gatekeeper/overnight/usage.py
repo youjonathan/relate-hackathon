@@ -183,15 +183,16 @@ def time_of(text) -> datetime | None:
 
 
 def died_end(run: RunPaths, rec: dict, now: datetime) -> datetime | None:
-    """Where a helper's time ends in a run whose runner is gone and which wrote no end for it: the later of
-    the run's last heartbeat and the helper's last stream line, and never after `now`. None when neither
-    can be read (the helper then counts no time)."""
+    """Where a helper's time ends in a run whose runner is gone and which wrote no end for it: its wrapper's
+    exit note time when there is one (the helper ended then, whenever the runner went); otherwise the later of
+    the run's last heartbeat and the helper's last stream line. Never after `now`. None when none can be read
+    (the helper then counts no time)."""
     from . import power
     seen = [beat["when"] for beat in power._read_heartbeats(run)[-1:]]
     if isinstance(rec.get("n"), int):
-        ended = time_of((read_json(run.helper(rec["n"]).exit) or {}).get("at"))  # its wrapper stopped it when the runner was gone
+        ended = time_of((read_json(run.helper(rec["n"]).exit) or {}).get("at"))
         if ended is not None:
-            seen.append(ended)
+            return min(ended, now)
         for when, _line in reversed(read_stamped(run.helper(rec["n"]).stream)):
             found = time_of(when)
             if found is not None:

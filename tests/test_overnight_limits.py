@@ -136,6 +136,65 @@ def test_a_slow_merge_test_does_not_let_another_helper_run_past_the_stop_time(ki
     assert not procs.any_left(held["pid"])
 
 
+# holds each part for the seconds `STANDIN_HOLD_SECS` (a json object by title) gives it, else not at all
+SECS_HOLD = """import json, os, re, runpy, sys
+args = sys.argv[1:]
+prompt = args[args.index("-p") + 1] if "-p" in args else ""
+found = re.search(r"Your part of the team's plan is: (.+)", prompt)
+title = found.group(1).strip() if found else "part"
+secs = json.loads(os.environ.get("STANDIN_HOLD_SECS", "{{}}"))
+os.environ["STANDIN_HOLD"] = str(next((v for k, v in secs.items() if k in title), 0))
+sys.argv = [{wrap!r}] + args
+runpy.run_path({wrap!r}, run_name="__main__")
+"""
+
+
+def secs_hold(kitchen):
+    wrap = kitchen.world.tmp / "standin_secs_hold.py"
+    wrap.write_text(SECS_HOLD.format(wrap=str(kitchen.world.tmp / "standin_claude_wrap.py")))
+    kitchen.claude_cmd = f"{sys.executable} {wrap}"
+
+
+def test_the_stopping_mark_is_written_when_the_stop_comes_during_a_merge_test_so_a_start_is_refused(kitchen):
+    secs_hold(kitchen)
+    kitchen.test_cmd = f'{sys.executable} -c "import time; time.sleep(45)"'
+    done = kitchen.cli(*kitchen.argv(parts=(CHOICE_MATCH, SIGNIN), until=in_seconds(600)),
+                       env={"STANDIN_HOLD_SECS": json.dumps({"Google sign-in": 300})})
+    assert done.returncode == 0, done.stdout + done.stderr
+    run = kitchen.run()
+    kit = layout.find_kit(kitchen.repo, kitchen.home)
+    wait_for(lambda: any((run.helper(r["n"]).root / "tests.txt").is_file() for r in kitchen.records()), "a merge test", 90)
+    time.sleep(1)
+    stopper = subprocess.Popen([sys.executable, "-m", "gatekeeper.overnight", "stop", *kitchen.where()],
+                               env={**os.environ, **kitchen.env}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                               cwd=kitchen.repo)
+    try:
+        wait_for(lambda: run.stopping.exists(), "the stopping mark while the tests still run", 30)
+        assert not kitchen.data().get("stopped_at")  # the run has not finished stopping: the tests are still going
+        with pytest.raises(OvernightError) as error:
+            runner.start_one(kit, run, CALENDAR, "claude")
+        assert str(error.value) == runner.STOPPING_LINE
+    finally:
+        assert stopper.wait(240) == 0
+    wait_for(lambda: kitchen.data().get("stopped_at"), "the run to stop", 120)
+
+
+def test_a_helper_that_finished_during_a_merge_test_keeps_its_own_end_and_is_merged(kitchen):
+    secs_hold(kitchen)
+    kitchen.test_cmd = f'{sys.executable} -c "import time; time.sleep(40)"'
+    done = kitchen.cli(*kitchen.argv("--foreground", parts=(CHOICE_MATCH, SIGNIN), until=in_seconds(30)),
+                       env={"STANDIN_HOLD_SECS": json.dumps({"Google sign-in": 4})}, timeout=300)
+    assert done.returncode == 0, done.stdout[-800:] + done.stderr[-800:]
+    until_utc = layout.parse_utc(kitchen.data()["settings"]["until"])
+    signin = next(r for r in kitchen.records() if r["part"]["id"] == SIGNIN)
+    exit_at = layout.parse_utc(json.loads(kitchen.run().helper(signin["n"]).exit.read_text())["at"])
+    assert exit_at < until_utc  # it ended on its own, before the stop time
+    assert signin["end_reason"] == "finished", signin["end_reason"]
+    assert layout.parse_utc(signin["ended_at"]) == exit_at
+    assert signin.get("merge"), "its finished work was not merged"
+    assert kitchen.data()["stop_reason"] == "stop-time"
+
+
 # ---- 3: a helper never outlives its runner or the stop time ----------------------------------------------------
 
 def test_a_helper_stops_within_seconds_of_its_runner_being_killed(kitchen):

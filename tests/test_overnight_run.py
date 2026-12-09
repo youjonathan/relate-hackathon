@@ -1469,3 +1469,25 @@ def test_status_of_a_run_that_is_still_stopping_after_its_stop_time_says_so(kitc
     text = say(capsys)
     assert f"Its stop time, {runner._hm(data['settings']['until'])}, has passed; it is stopping." in text
     assert "Stops " not in text and "in 0 minutes" not in text
+
+
+def test_the_runner_starts_no_helper_after_the_stop_time_when_a_step_before_fill_is_slow(kitchen, monkeypatch):
+    """A slow step inside one round (here the end-of-helper safety check) must not be followed by a new helper
+    started past the stop time: `fill` looks at the stop time again right before each start."""
+    until = datetime.now() + timedelta(seconds=25)
+    until_utc = until.astimezone(timezone.utc)
+    real = runner.Night.check_unsafe
+
+    def slow(self, record, part, worktree):
+        real(self, record, part, worktree)
+        while datetime.now(timezone.utc) < until_utc + timedelta(seconds=2):
+            time.sleep(0.2)
+
+    monkeypatch.setattr(runner.Night, "check_unsafe", slow)
+    code = overnight_main(kitchen.argv("--foreground", parts=(CHOICE_MATCH, SIGNIN), until=until.isoformat(timespec="seconds"),
+                                       helpers=1, test=False))
+    assert code == 0
+    stop = layout.parse_utc(kitchen.data()["settings"]["until"])
+    late = [r for r in kitchen.records() if layout.parse_utc(r["started_at"]) > stop]
+    assert not late, [r["part"]["id"] for r in late]
+    assert kitchen.data()["stop_reason"] == "stop-time"

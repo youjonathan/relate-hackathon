@@ -339,5 +339,30 @@ class Check(unittest.TestCase):
         self.assertEqual(len([r for r in self.usage_rows() if r["source"] == "claude"]), 3)
 
 
+class DiedEndOfAHelperThatEndedOnItsOwn(unittest.TestCase):
+    def test_a_helper_that_ended_before_the_runner_died_ends_at_its_own_exit_note(self):
+        with TemporaryDirectory() as tmp:
+            run = RunPaths(Path(tmp) / "run")
+            paths = run.helper(1)
+            paths.root.mkdir(parents=True)
+            paths.exit.write_text(json.dumps({"code": 0, "at": "2026-12-09T03:00:00Z"}))
+            paths.stream.write_text('2026-12-09T03:00:05.000Z\t{"type": "result"}\n')
+            run.heartbeat.write_text(json.dumps({"at": "2026-12-09T03:30:00Z", "mono": 1.0, "boot": 1}) + "\n")
+            now = datetime(2026, 12, 9, 8, tzinfo=timezone.utc)
+            got = usage.died_end(run, {"n": 1, "started_at": "2026-12-09T02:00:00Z"}, now)
+            self.assertEqual(got, datetime(2026, 12, 9, 3, 0, tzinfo=timezone.utc))
+
+    def test_without_an_exit_note_it_is_the_later_of_the_last_heartbeat_and_its_last_output(self):
+        with TemporaryDirectory() as tmp:
+            run = RunPaths(Path(tmp) / "run")
+            paths = run.helper(1)
+            paths.root.mkdir(parents=True)
+            paths.stream.write_text('2026-12-09T03:00:05.000Z\t{"type": "result"}\n')
+            run.heartbeat.write_text(json.dumps({"at": "2026-12-09T03:30:00Z", "mono": 1.0, "boot": 1}) + "\n")
+            now = datetime(2026, 12, 9, 8, tzinfo=timezone.utc)
+            got = usage.died_end(run, {"n": 1, "started_at": "2026-12-09T02:00:00Z"}, now)
+            self.assertEqual(got, datetime(2026, 12, 9, 3, 30, tzinfo=timezone.utc))
+
+
 if __name__ == "__main__":
     unittest.main()

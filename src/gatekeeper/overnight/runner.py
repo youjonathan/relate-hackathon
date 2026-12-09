@@ -973,20 +973,16 @@ class Night:
         if n in self.stopped_early or done.get("by_wrapper"):
             natural = None  # the run (or the wrapper, at the stop time) stopped it: that is not the helper's own end
             ended_at = ended_at or done.get("at")
-        if natural is not None:
-            self.end_helper(record, natural)
+        if natural is not None:  # it ended on its own: its own reason and time, then the end of any finished helper
+            self.end_helper(record, natural, ended_at=done.get("at") if isinstance(done.get("at"), str) else None)
             return
         self.stop_group_of(record)
         self.end_helper(record, reason, ended_at=ended_at)
 
-    def stop_check(self) -> None:
-        """Called about once a second while a merge's test command runs inside the loop: the stop request, the
-        stop time and the cap are looked at here, since the loop itself waits for the tests. When one has come
-        the run's stop reason is set and the running helpers' groups are stopped at once (they are ended, with
-        the run's reason, by `finish`); the tests themselves go on within their own time limit."""
-        if time.monotonic() - self.last_check < 1.0 and self.stop_reason is None:
-            return
-        self.last_check = time.monotonic()
+    def look_for_stop(self) -> None:
+        """Looks at the stop request, the stop time and the cap; when one has come the run's stop reason is set.
+        Once a stop reason is set (here, or by the signal handler) the stopping mark is written, so a Start from
+        the Agents screen is refused from that moment, not only when `finish` runs."""
         if self.stop_reason is None:
             now = datetime.now(timezone.utc)
             if self.run.stop_request.is_file():
@@ -995,9 +991,31 @@ class Night:
                 self.stop_reason = "stop-time"
             elif usage.check(self.run, self.settings, _records(self.run), now)["over"]:
                 self.cause, self.stop_reason = "usage-cap", "cap"
+        if self.stop_reason is not None:
+            self.mark_stopping(self.stop_reason)
+
+    def mark_stopping(self, reason: str) -> None:
+        """Writes the stopping mark under the run's lock (a Start and the stop never pass each other); once."""
+        with run_lock(self.run):
+            if not self.run.stopping.exists():
+                self.run.stopping.write_text(reason + "\n", encoding="utf-8")
+
+    def stop_check(self) -> None:
+        """Called about once a second while a merge's test command runs inside the loop: the stop request, the
+        stop time and the cap are looked at here, since the loop itself waits for the tests. When one has come
+        the run's stop reason is set, the stopping mark is written, and the running helpers' groups are stopped
+        at once (they are ended, with the run's reason, by `finish`); a helper whose own exit note is already
+        written had ended before and is left to end with its own reason. The tests themselves go on within
+        their own time limit."""
+        if time.monotonic() - self.last_check < 1.0 and self.stop_reason is None:
+            return
+        self.last_check = time.monotonic()
+        self.look_for_stop()
         if self.stop_reason is None:
             return
         for record in [r for r in _records(self.run) if _is_running(r) and int(r["n"]) not in self.stopped_early]:
+            if self.run.helper(int(record["n"])).exit.is_file():  # it ended on its own before the stop
+                continue
             self.stopped_early[int(record["n"])] = utc_now()
             log(self.run, f"helper {int(record['n']):02d}: stopped now, the run is stopping ({self.stop_reason})")
             self.stop_group_of(record)
@@ -1104,6 +1122,9 @@ class Night:
             if not programs:
                 return None if running else "no-parts"
             n = (records[-1]["n"] if records else 0) + 1
+            self.look_for_stop()  # an earlier slow step of this round (or reading the plan) may have run past the stop time or the cap
+            if self.stop_reason is not None:
+                return None
             self.start_helper(the_plan, ready[0], programs[(n - 1) % len(programs)])
         return None
 
@@ -1147,8 +1168,7 @@ class Night:
         log(self.run, f"stopping: {reason}")
         if error:
             self.note(f"the run stopped with an error: {error}")
-        with run_lock(self.run):  # a Start from the Agents screen lands before this (and is stopped below) or is refused
-            self.run.stopping.write_text(reason + "\n", encoding="utf-8")
+        self.mark_stopping(reason)  # a Start from the Agents screen lands before this (and is stopped below) or is refused
         tried: set[int] = set()
         while True:  # listed again until none is left: one may have been added just before the mark
             running = [r for r in _records(self.run) if _is_running(r) and int(r["n"]) not in tried]
