@@ -146,11 +146,17 @@
     return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || !!t.isContentEditable ||
       (t.getAttribute && /^(|true|plaintext-only)$/.test(t.getAttribute('contenteditable') == null ? 'no' : t.getAttribute('contenteditable')));
   }
+  function newChangeShown() {   // false where the page hides New change (the judges' page): its key does nothing there
+    var b = document.querySelector && document.querySelector('[data-go="#/new"]');
+    if (!b || typeof getComputedStyle !== 'function') return true;
+    return getComputedStyle(b).display !== 'none';
+  }
   function onKeyC(e) {   // "c" with no modifier opens New change, unless a field has the focus or New change is open
     if (e.key !== 'c' && e.key !== 'C') return;
     if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.defaultPrevented) return;
     if (typingTarget(e.target)) return;
     if (/^#\/new(\/|$)/.test(location.hash)) return;
+    if (!newChangeShown()) return;
     e.preventDefault();
     go('#/new');
   }

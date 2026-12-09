@@ -16,7 +16,7 @@
 .pr-lists .o1.ind{padding-left:0}
 .pr-lists .o1.ind>.nm{width:auto}   /* a nested part: only its name is indented (the padding is on the name) */
 .pr-lists .o1>.who{grid-column:3;width:auto}
-.pr-lists .o1>.ds{grid-column:4;width:auto;color:var(--text3);text-overflow:clip}
+.pr-lists .o1>.ds{grid-column:4;width:auto;color:var(--text3);text-overflow:ellipsis}
 .pr-lists .o1>.end{grid-column:5;width:auto;justify-self:end}
 .pr-row>.mk{height:35px}
 .pr-row>.ds{line-height:35px}

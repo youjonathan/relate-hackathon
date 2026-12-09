@@ -19,14 +19,14 @@ function frame(opts) {
   const label = { textContent: 'Copy a message for Theo', getAttribute: (k) => (k === 'data-label' ? 'Copy a message for Theo' : null) };
   const button = { _t: null, getAttribute: (k) => (k === 'data-copy' ? opts.text || 'Theo, please stop.' : null), querySelector: (s) => (s === '.cp-l' ? label : null) };
   const ta = { style: {}, setAttribute() {}, select() {} };
-  const document = { createElement: () => ta, body: { appendChild() {}, removeChild() {} }, execCommand: (c) => { fallbackCopies.push([c, ta.value]); return true; } };
+  const document = { querySelector: opts.hidden ? () => ({}) : undefined, createElement: () => ta, body: { appendChild() {}, removeChild() {} }, execCommand: (c) => { fallbackCopies.push([c, ta.value]); return true; } };
   document.execCommand = document.execCommand.bind(document);
   const navigator = opts.noClipboard ? {} : { clipboard: { writeText: (t) => (opts.refuse ? Promise.reject(new Error('no')) : (copied.push(t), Promise.resolve())) } };
   const location = { hash: opts.hash || '#/product' };
   const setTimeout = (f, ms) => { timers.push({ f, ms }); return timers.length; };
-  const mk = new Function('esc', 'ico', 'ICON', 'go', 'document', 'navigator', 'location', 'setTimeout', 'clearTimeout',
+  const mk = new Function('esc', 'ico', 'ICON', 'go', 'document', 'navigator', 'location', 'setTimeout', 'clearTimeout', 'getComputedStyle',
     src.slice(a, b) + '; return { topRight: topRight, copyButtonHtml: copyButtonHtml, copyPress: copyPress, onKeyC: onKeyC };');
-  const f = mk(esc, ico, ICON, (h) => went.push(h), document, navigator, location, setTimeout, () => {});
+  const f = mk(esc, ico, ICON, (h) => went.push(h), document, navigator, location, setTimeout, () => {}, opts.hidden ? () => ({ display: 'none' }) : undefined);
   return Object.assign(f, { went, timers, copied, fallbackCopies, label, button, location });
 }
 const press = (f) => f.copyPress({ target: { closest: (s) => (s === '[data-copy]' ? f.button : null) } });
@@ -81,6 +81,12 @@ test('the key c opens New change, but not in a field, with a modifier, or on New
   assert.deepStrictEqual(f.went, ['#/new']);
   for (const h of ['#/new', '#/new/suggested/s1']) { f.location.hash = h; f.onKeyC(ev()); }
   assert.deepStrictEqual(f.went, ['#/new']);
+});
+
+test('the key c does nothing where the page hides New change (the judges\' page)', () => {
+  const f = frame({ hidden: true });
+  f.onKeyC({ key: 'c', target: { tagName: 'DIV' }, preventDefault() { throw new Error('must not take the key'); } });
+  assert.deepStrictEqual(f.went, []);
 });
 
 test('the top bar draws New change and nothing that does nothing', () => {

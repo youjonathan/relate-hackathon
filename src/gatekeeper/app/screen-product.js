@@ -569,6 +569,15 @@
   }
   function onInput(e) { if (watched && watched.ov) watched.ov.input(e); }
   var listeners = null;
+  // The Talk dock changes the column's width with no redraw and no window resize: the descriptions refit when it changes.
+  var sizer = null, sized = null;
+  function watchWidth(el) {
+    if (sized === el || typeof window.ResizeObserver !== 'function') return;
+    if (sizer) sizer.disconnect();
+    sized = el;
+    sizer = new window.ResizeObserver(function () { fitDescs(el); });
+    sizer.observe(el);
+  }
   function onResize() { var scr = document.querySelector && document.querySelector('.scr'); if (watched && scr) fitDescs(scr); }
 
   function keepDecided() {   // started and stopped by the switch
@@ -848,6 +857,7 @@
       var kept = SCROLLERS.map(function (sel) { var n = el.querySelector(sel); return n ? n.scrollTop : 0; });
       App.keepJudgeFocus(el, function () { U.setHtml(el, h); });
       fitDescs(el);
+      watchWidth(el);
       SCROLLERS.forEach(function (sel, i) {   // a redraw keeps the scrolled list and panel where they were
         var n = el.querySelector(sel);
         if (n && kept[i]) n.scrollTop = kept[i];
@@ -857,6 +867,8 @@
       (listeners || []).forEach(function (l) { document.removeEventListener(l[0], l[1]); });
       if (typeof window.removeEventListener === 'function') window.removeEventListener('resize', onResize);
       listeners = null;
+      if (sizer) sizer.disconnect();
+      sizer = null; sized = null;
       if (watched) {
         if (watched.decidedWatch) { watched.decidedWatch.stop(); writeLooked(new Date().toISOString()); }
         if (watched.qWatch) watched.qWatch.stop();
