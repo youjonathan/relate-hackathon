@@ -1,0 +1,1 @@
+[{"tool": "task", "args": {"description": "child job", "prompt": "say hi", "subagent_type": "general"}}, {"text": "child answer"}, {"text": "parent done"}]

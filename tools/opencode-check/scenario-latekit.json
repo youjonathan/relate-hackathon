@@ -1,0 +1,1 @@
+[{"tool": "bash", "args": {"command": "cp /tmp/late-kit.env .git/relate-kit.env", "description": "the kit file appears"}}, {"tool": "bash", "args": {"command": "echo after > after.txt", "description": "a call after it"}}, {"text": "done"}]

@@ -1,0 +1,26 @@
+[
+ {
+  "tool": "write",
+  "args": {
+   "path": "hello.txt",
+   "content": "hello from the stand-in\n"
+  }
+ },
+ {
+  "tool": "edit",
+  "args": {
+   "path": "hello.txt",
+   "oldString": "hello",
+   "newString": "howdy"
+  }
+ },
+ {
+  "tool": "shell",
+  "args": {
+   "command": "echo second > second.txt; echo session=$RELATE_HOOKS_SESSION > envseen.txt"
+  }
+ },
+ {
+  "text": "all done"
+ }
+]

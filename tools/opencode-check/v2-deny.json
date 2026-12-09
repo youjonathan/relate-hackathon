@@ -1,0 +1,18 @@
+[
+ {
+  "tool": "write",
+  "args": {
+   "path": "hello.txt",
+   "content": "hello\n"
+  }
+ },
+ {
+  "tool": "shell",
+  "args": {
+   "command": "echo refused-if-run > ran-bash.txt"
+  }
+ },
+ {
+  "text": "finished"
+ }
+]
