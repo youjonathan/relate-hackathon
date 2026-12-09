@@ -279,7 +279,8 @@ def main():
                 say("== 4. the Talk dock counts the choices and links to the feed")
                 page.goto(base + "#/graph")
                 until(lambda: page.evaluate("location.hash") == "#/graph" and page.locator(".pr-dec").count() == 0, "the page to leave Product for the Graph", 30)
-                until(lambda: page.locator(".td .tc-decided").count() == 1, "the dock's decided line on the Graph", 40)
+                # the dock's count is read on the page server's own connection, which follows `up` a moment late: wait for both lines
+                until(lambda: page.locator(".td .tc-decided").count() == 1 and "decided 2 things" in page.locator(".td .tc-decided").inner_text(), "the dock's decided line on the Graph to count both choices", 60)
                 dec = page.locator(".td .tc-decided")
                 dtxt = " ".join(dec.inner_text().split())
                 link = dec.locator("a.tc-lk")
@@ -288,6 +289,7 @@ def main():
                       "4: the dock has a 'See the choice log' link whose target is %s" % (link.get_attribute("href") if link.count() else "missing"))
                 page.evaluate("window.scrollTo(0, 0); document.querySelectorAll('.scr').forEach(e => e.scrollTop = 0)")
                 link.click()
+                until(lambda: page.evaluate("location.hash") == "#/product" and page.locator(".pr-dec").count() == 1, "Product to draw the feed after the link", 30)   # the feed is drawn after the page asks /api/decided
                 time.sleep(1.2)
                 box = page.locator(".pr-dec").bounding_box() if page.locator(".pr-dec").count() else None
                 inview = bool(box) and box["y"] < S.HEIGHT and box["y"] + box["height"] > 0
