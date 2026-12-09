@@ -15,7 +15,7 @@ It needs `/opt/miniconda3/bin/python` with Playwright and Pillow, and the repo's
 
 ## Why these sizes
 
-The film records the app at 1440 x 900 with device scale 2 (`1440x900@2`: pictures of 2880 x 1800 px) and stages it into 1920 x 1080 frames. `1920x1080@1` is a full-HD screen: the same app laid out in a wider window. A change to a screen has to hold at both.
+The film records the app at 1440 x 900 with device scale 2 (`1440x900@2`: pictures of 2880 x 1800 px) and stages it into 1920 x 1080 frames. `1920x1080@1` is a full-HD screen: the same app laid out in a wider window. A change to a screen has to hold at both. The app draws a fixed 1440 x 900 stage (`look.css`: `html, body` are 1440 px wide), so at `1920x1080@1` the picture holds that stage in its top left corner and the rest is the page's dark background.
 
 ## run.py
 
