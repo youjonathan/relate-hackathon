@@ -313,7 +313,7 @@ def test_the_panel_for_a_helper_that_has_not_heard():
     assert ("No step since 11:00. It has either stopped or is in the middle of work it started before the change. "
             "It will hear at its next step, and anything it builds before then is marked “built before it heard”. "
             "Nothing for you to do: if it has stopped, its owner starts it again.") in t
-    assert "Copy a message for its owner" in t and 'class="btn sm inert"' in p
+    assert "Copy a message for its owner" in t and 'data-copy="' in p and 'inert' not in p   # a working copy button, holding the line the helper will hear
     assert 'data-go="#/change/' + VER + '">Open the change' in p
     assert t.endswith("Timeline 11:00 Last reported step 11:02 The change was confirmed. It has not heard.")
 
@@ -323,7 +323,7 @@ def test_the_panel_leaves_out_the_step_line_without_last_seen_and_says_its_owner
     p = panel(run(helpers=[ownerless]))
     t = text(p)
     assert "No step since" not in t and t.startswith("T theo-codex-1 Program Codex, on theo") and "Last reported step" not in t
-    assert "Nothing for you to do: if it has stopped, its owner starts it again." in t and "Copy a message for its owner" in t
+    assert "Nothing for you to do: if it has stopped, its owner starts it again." in t and "Copy a message" not in t   # no line known for it: nothing to copy
     assert t.endswith("11:02 The change was confirmed. It has not heard.")
 
 

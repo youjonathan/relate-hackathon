@@ -251,8 +251,9 @@
   function answerHtml(steps) {   // the same words; each count stays with its words on one line, the two lines are balanced
     var bits = answerBits(steps), ok = countOf(steps, 'worked');
     if (!bits.length) return esc(answerLine(steps));
-    var nb = function (t) { return '<span class="dm-nb">' + esc(t) + '</span>'; };
-    return 'Not yet: ' + bits.map(nb).join(', ') + '.' + (ok ? ' ' + nb(ok + ' worked.') : '');
+    var last = bits.length - 1;
+    var nb = function (t) { return '<span class="dm-nb">' + esc(t) + '</span>'; };   // the comma or full stop stays with its count
+    return 'Not yet: ' + bits.map(function (b, i) { return nb(b + (i < last ? ',' : '.')); }).join(' ') + (ok ? ' ' + nb(ok + ' worked.') : '');
   }
 
   function clock(iso) { return iso ? clockTime(iso) : ''; }
