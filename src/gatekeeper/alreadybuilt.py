@@ -614,9 +614,9 @@ def _relative(run, raw: str) -> str | None:
 
 
 def _patch_added(run) -> list[str]:
-    """Codex: the paths of the `*** Add File:` lines of this call's patch, relative to the folder."""
+    """Codex and OpenCode: the paths of the `*** Add File:` lines of this call's patch, relative to the folder."""
     tin = run.data.get("tool_input")
-    if not run.codex or not isinstance(tin, dict) or run.data.get("tool_name") not in hooks.PATCH_TOOLS:
+    if not (run.codex or run.opencode) or not isinstance(tin, dict) or run.data.get("tool_name") not in hooks.PATCH_TOOLS:
         return []
     found = []
     for key in ("command", "input", "patch"):
@@ -659,7 +659,7 @@ def _created(run, rels: list[str]) -> list[str]:
     tool, response = run.data.get("tool_name"), run.data.get("tool_response")
     if tool == "Write" and not run.codex:
         return rels if isinstance(response, dict) and response.get("type") == "create" else []
-    if run.codex and tool in hooks.PATCH_TOOLS:
+    if (run.codex or run.opencode) and tool in hooks.PATCH_TOOLS:
         added = set(_patch_added(run))
         return [r for r in rels if r in added]
     if tool == "Bash":
@@ -690,7 +690,7 @@ def _added_to(run, rel: str, kept: dict) -> list[str]:
     tool, tin, response = run.data.get("tool_name"), run.data.get("tool_input"), run.data.get("tool_response")
     names = dependency_names(rel, text)
     skip = False
-    if run.codex and rel in _patch_added(run):
+    if (run.codex or run.opencode) and rel in _patch_added(run):
         baseline = set()  # a file the patch added had nothing before
     elif before_text(tool, tin, response, text) is not None:
         baseline = None  # the hook's input says exactly what was there
