@@ -1378,7 +1378,7 @@ def test_the_page_server_is_started_with_the_projects_folder_for_the_demo_check(
         start.start_page_server(home, 8799, PERSON, tmp_path / "project")
     pid = json.loads(home.page.read_text())["pid"]
     try:
-        assert seen["argv"][-4:] == ["--person", PERSON, "--project", str(tmp_path / "project")]
+        assert seen["argv"][-5:] == ["--person", PERSON, "--claude-code", "--project", str(tmp_path / "project")]
         assert "gatekeeper.pageserver" in seen["argv"]
     finally:
         if not start.pid_gone(pid):

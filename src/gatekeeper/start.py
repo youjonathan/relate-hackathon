@@ -434,7 +434,8 @@ def start_page_server(home: Home, port: int, person: str, project: Path | None =
     log_path = home.logs / "pageserver.log"
     offset = log_path.stat().st_size if log_path.exists() else 0
     proc = spawn([sys.executable, "-u", "-m", "gatekeeper.pageserver", str(home.copy), "--port", str(port),
-                  "--person", person, *(["--project", str(project)] if project else [])], log_path, home.root)
+                  "--person", person, "--claude-code", *(["--project", str(project)] if project else [])],
+                 log_path, home.root)
     # its process id is kept at once, so that an interrupted wait leaves nothing running untracked
     record = {"up": True, "pid": proc.pid, "port": port, "copy": str(home.copy), "person": person,
               "log": str(log_path)}

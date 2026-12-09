@@ -133,7 +133,7 @@ class TalkChatWrites:
         return talkchat.build(inp), inp, helpers, held, nstate
 
     def _answer(self, feed: dict) -> dict:
-        if self.person is not None and assistant._key():
+        if self.person is not None and assistant.connected():
             ask = {"can_ask": True, "cannot_ask": ""}
         else:
             ask = {"can_ask": False, "cannot_ask": talkchat.NO_PERSON if self.person is None else talkchat.NO_KEY}

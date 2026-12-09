@@ -7,9 +7,12 @@ Answers `--version`, `auth status` and `-p` runs. Behaviour comes from environme
   CLAUDE_STANDIN_LOG         a file; every call is appended as one JSON line: argv, the environment names and values
                              that matter, stdin, the working folder and the process id
   CLAUDE_STANDIN_ANSWER      a file holding the structured answer a `-p` run gives (JSON)
-  CLAUDE_STANDIN_KIND        "notes" or "event": a good answer built from the run's own schema or stdin, when no file
+  CLAUDE_STANDIN_KIND        "notes", "event", "talk" or "talknext": a good answer built from the run's own schema or
+                             stdin (talk and talknext by the rules of tests/talk_standin.py and talknext_standin.py),
+                             when no file
   CLAUDE_STANDIN_FAIL        "not_signed_in", "limit", "garbage", "text_result", "exit1" or "hang" for a `-p` run
   CLAUDE_STANDIN_STATUS_SLEEP  seconds `auth status` waits before it answers
+  CLAUDE_STANDIN_RUN_SLEEP   seconds a `-p` run waits before it answers (a test that must see "writing")
 """
 
 import importlib.util
@@ -55,6 +58,25 @@ def good_event(stdin):
     return mod.event_suggestion(pasted)
 
 
+def good_talk(stdin, schema):
+    """The answer of tests/talk_standin.py's rules to the talk box's message, with what its server adds by the schema."""
+    sys.path.insert(0, str(ROOT / "tests"))
+    import talk_standin
+    answer = talk_standin.rules(stdin, schema)
+    props = (schema or {}).get("properties") or {}
+    if "team_call" in props:
+        answer.setdefault("team_call", {"is": False, "class": "", "ask": {"wants": False, "title": "", "options": [], "under": ""}})
+    if "decided" in props:
+        answer.setdefault("decided", {"wants": False, "chose": "", "why": "", "rests": []})
+    return answer
+
+
+def good_talknext(stdin):
+    sys.path.insert(0, str(ROOT / "tests"))
+    import talknext_standin
+    return talknext_standin.news_rule(stdin) if "numbered lines:\nn1: " in stdin else talknext_standin.rule(stdin)
+
+
 def value_of(argv, flag):
     return argv[argv.index(flag) + 1] if flag in argv else None
 
@@ -98,6 +120,7 @@ def main(argv):
     if fail == "hang":
         time.sleep(600)
         return 0
+    time.sleep(float(os.environ.get("CLAUDE_STANDIN_RUN_SLEEP", "0")))
     schema = json.loads(value_of(argv, "--json-schema") or "{}")
     kind = os.environ.get("CLAUDE_STANDIN_KIND", "")
     path = os.environ.get("CLAUDE_STANDIN_ANSWER")
@@ -107,6 +130,10 @@ def main(argv):
         answer = good_notes(schema)
     elif kind == "event":
         answer = good_event(stdin)
+    elif kind == "talk":
+        answer = good_talk(stdin, schema)
+    elif kind == "talknext":
+        answer = good_talknext(stdin)
     else:
         answer = {"ok": True}
     if fail == "text_result":
