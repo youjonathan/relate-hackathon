@@ -3,7 +3,7 @@ and `decided`): the real `up`, the real page server and Product in headless Chro
 and a helper session that writes its choices with `python -m gatekeeper.hooks decide`, as a helper does.
 
 Run from the repo root:
-    /opt/miniconda3/bin/python tools/decided-check/check.py OUT_DIR [--browser PATH] [--until N]
+    /opt/miniconda3/bin/python tools/decided-check/check.py OUT_DIR [--browser PATH] [--size WxH] [--scale N] [--until N]
 
 It needs Playwright in /opt/miniconda3/bin/python, `.venv` (the repo's Python) and `src/`. Everything lives in a
 temporary folder (a fresh HOME, a fresh team copy, an owner key with no passphrase); `RELATE_SWITCHES_ON=talk,decided`
@@ -15,6 +15,8 @@ import argparse, glob, http.client, json, os, re, shlex, shutil, signal, socket,
 from pathlib import Path
 
 REPO = Path(os.getcwd())
+sys.path.insert(0, str(REPO / "tools" / "screen-stills"))
+import stills as S   # noqa: E402  (the one place for the size: --size, --scale and the context's arguments)
 PY = str(REPO / ".venv" / "bin" / "python")
 ENV = dict(os.environ, PYTHONPATH=str(REPO / "src"), DO_NOT_TRACK="1", RELATE_NO_BROWSER="1", RELATE_SWITCHES_ON="talk,decided", TZ="UTC")
 for _k in ("ANTHROPIC_API_KEY", "RELATE_ANTHROPIC_URL", "RELATE_HOME", "RELATE_CONFIG", "RELATE_HOOKS_SESSION", "CODEX_COMPANION_SESSION_ID"):
@@ -150,8 +152,10 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("out_dir")
     ap.add_argument("--browser")
+    S.add_size_args(ap)
     ap.add_argument("--until", type=int, default=99, help="stop after this step (a debugging aid)")
     args = ap.parse_args()
+    S.apply_size(args)
     signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
     out = Path(args.out_dir).resolve()
     out.mkdir(parents=True, exist_ok=True)
@@ -176,7 +180,7 @@ def main():
         from playwright.sync_api import sync_playwright
         with sync_playwright() as pw:
             browser = pw.chromium.launch(headless=True, executable_path=pick_browser(args.browser))
-            ctx = browser.new_context(viewport={"width": 1440, "height": 900}, timezone_id="UTC")
+            ctx = browser.new_context(**S.context_args())
             page = ctx.new_page()
             PAGE[0] = page
             page.on("console", lambda m: errors.append("console: " + m.text + " " + str(m.location)) if m.type == "error" else None)
@@ -282,7 +286,7 @@ def main():
                 link.click()
                 time.sleep(1.2)
                 box = page.locator(".pr-dec").bounding_box() if page.locator(".pr-dec").count() else None
-                inview = bool(box) and box["y"] < 900 and box["y"] + box["height"] > 0
+                inview = bool(box) and box["y"] < S.HEIGHT and box["y"] + box["height"] > 0
                 check(page.evaluate("location.hash") == "#/product" and page.locator(".pr-dec").is_visible() and inview,
                       "4: clicking the link on the Graph moves to Product with the feed in view (hash %s, feed box %s)" % (page.evaluate("location.hash"), box))
                 page.screenshot(path=str(out / "decided-talk-link.png"))

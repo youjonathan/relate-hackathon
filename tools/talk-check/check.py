@@ -1,13 +1,13 @@
 """The talk box's chat, docked, checked on the saved example in a real browser, with stills.
 
 Run from the repo root:
-    /opt/miniconda3/bin/python tools/talk-check/check.py OUT_DIR [--browser PATH]
+    /opt/miniconda3/bin/python tools/talk-check/check.py OUT_DIR [--browser PATH] [--size WxH] [--scale N]
 
 It plays demo/sessions/example whole into a new folder under $TMPDIR, gives the played copy a helper that may
 record (tools/talk-check/make_helper.py), runs `up` on it, the stand-in for Anthropic (tests/talk_standin.py: no
 key, no real call) and the page server on a port from 8990 up with RELATE_SWITCHES_ON=talk,questions, and opens the
-app as Maya in headless Chromium at 1440 x 900. Every program it starts has TZ=UTC. It takes talk-waits, talk-after, talk-next,
-talk-you, talk-demo, talk-hidden and talk-wide, then product-off and demo-off from a second page server with the
+app as Maya in headless Chromium at --size (default 1440 x 900) and --scale (default 1). Every program it starts has TZ=UTC. It takes talk-waits, talk-after, talk-next,
+talk-you, talk-demo, talk-hidden, talk-wide and talk-draft (a change Talk drafted, open in New change), then product-off and demo-off from a second page server with the
 talk switch off, checks in the page's DOM what each must show, prints one line per check and exits 1 on any FAIL.
 Everything it starts is stopped by process id (tools/talk-check/README.md). It reuses tools/screen-stills/stills.py.
 """
@@ -152,10 +152,10 @@ def run(args):
         exe, why = S.pick_browser(pw, args.browser)
         S.say(why)
         browser = pw.chromium.launch(headless=True, executable_path=exe)
-        S.say("Started headless Chromium at %dx%d, time zone UTC." % (S.WIDTH, S.HEIGHT))
+        S.say("Started headless Chromium at %dx%d, scale %s, time zone UTC." % (S.WIDTH, S.HEIGHT, S.SCALE))
         try:
             def new_page(p):
-                context = browser.new_context(viewport={"width": S.WIDTH, "height": S.HEIGHT}, timezone_id="UTC")
+                context = browser.new_context(**S.context_args())
                 context.clock.set_fixed_time(datetime.datetime(2026, 12, 11, 18, 0, tzinfo=datetime.timezone.utc))   # the sky's moon follows the page's clock: 8 hours left, as the server's
                 page = context.new_page()
                 page.on("console", lambda m: errors.append("console: " + m.text) if m.type == "error" else None)
@@ -285,6 +285,27 @@ def run(args):
             wd = js(page, PROBE)
             check(wd["wide"] and wd["hide"] == 0 and wd["box"] == 1, "wide: body.td-wide, no Hide, the box is there")
             shoot(page, out, "talk-wide", "#/talk wide")
+
+            # 7. a drafted change, opened in New change and left there (the stand-in drafts a cut for "drop <part>")
+            before = len(S.get_json(port, "/api/changes")["changes"])
+            page.evaluate("(h) => { location.hash = h; }", "#/product")
+            S.settled(page, {"sel": [".pr-lists"]}, "product")
+            settle_chat(page, "product (for the draft)")
+            page.click('.td-tab[data-tab="you"]')
+            S.wait_until(lambda: js(page, PROBE)["conv"] == "you", "the You conversation", 20, 0.2)
+            page.fill("#td-in", "Drop Dashboard")
+            page.click('[data-td="ask"]')
+            S.wait_until(lambda: js(page, "() => !!document.querySelector('.td a.tc-open')"), "the drafted change's 'Open in New change' link", 40, 0.2)
+            page.click(".td a.tc-open")
+            S.wait_until(lambda: js(page, "() => location.hash").startswith("#/new/suggested/"), "New change to open the drafted change", 30, 0.2)
+            S.settled(page, {"sel": ['[data-nw="sg-all"]', '[data-nw="review"]']}, "New change (the drafted change)")
+            S.nap(0.8)
+            dr = js(page, "() => ({hash: location.hash, accept: !!document.querySelector('[data-nw=sg-all]'), review: !!document.querySelector('[data-nw=review]'),"
+                          " text: (document.querySelector('.main') || {innerText: ''}).innerText})")
+            after = len(S.get_json(port, "/api/changes")["changes"])
+            check(dr["hash"].startswith("#/new/suggested/") and dr["accept"] and dr["review"] and "Dashboard" in dr["text"] and after == before,
+                  "draft: the drafted cut of Dashboard waits in New change, Accept all and Review there, nothing confirmed (%s; versions %d, then %d)" % (dr["hash"], before, after))
+            shoot(page, out, "talk-draft", "New change holding the change Talk drafted, not confirmed")
             context.close()
 
             # the switch off
@@ -325,7 +346,9 @@ def main():
     ap = argparse.ArgumentParser(description="Check the talk box's docked chat on the saved example and take its stills.")
     ap.add_argument("out_dir")
     ap.add_argument("--browser", help="a Chromium headless shell to launch instead of the one found in Playwright's cache")
+    S.add_size_args(ap)
     args = ap.parse_args()
+    S.apply_size(args)
     signal.signal(signal.SIGTERM, lambda *_: S.interrupted.append("TERM"))
     signal.signal(signal.SIGINT, lambda *_: S.interrupted.append("INT"))
     code = 0
