@@ -831,7 +831,7 @@ class AppWrites:
         return words if len(words) <= 80 else words[:80].rstrip() + "…"
 
     def make_event_suggestion(self, body: dict) -> tuple[int, dict]:
-        """`POST /api/event/suggest`: the assistant's suggestion for one pasted page, on the person's own key."""
+        """`POST /api/event/suggest`: the assistant's suggestion for one pasted page, through Claude Code or the person's own key."""
         person = self._need_person()
         if set(body) != {"source", "paste"}:
             raise WriteError(400, "give exactly source (the page's key) and paste, each as text")
