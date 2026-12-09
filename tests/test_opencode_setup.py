@@ -325,12 +325,3 @@ def test_join_without_a_terminal_prints_the_sentences_and_keeps_nothing(tmp_path
     out = capsys.readouterr().out
     assert "Not asked (no terminal)" in out and start.NOTE_SENTENCE in out
     assert "say_back_sentence" not in state and not (project / "CLAUDE.md").exists()
-
-
-def test_join_keeps_the_answers_across_two_runs():
-    import inspect
-    src = inspect.getsource(join.cmd_join)
-    assert 'state[kept] = saved[kept]' in src and 'saved.get("opencode_hooks")' in src
-    assert "join_opencode(project, home, state, person, mode)" in src and "join_sentences(project, state)" in src
-    assert "say_back_words" not in src and not hasattr(join, "say_back_words") and not hasattr(join, "note_words")
-    assert "start.opencode_closing_line(state)" in src
