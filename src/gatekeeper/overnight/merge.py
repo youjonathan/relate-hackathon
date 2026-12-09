@@ -565,7 +565,7 @@ def _recover_half_merge(tree: Path) -> str | None:
 
 def try_merge(integration_worktree: Path, branch: str, test_cmd: str | None, timeout_min: int, log_path: Path,
               locked: bool = False, start: str | None = None, expected_token: bool | None = None,
-              shallow_file: str | None = None, poll=None) -> dict:
+              shallow_file: str | None = None, poll=None, copy=None) -> dict:
     """`_try_merge` under `merge_lock` (blocking, held for the whole merge), so two merges into one run's
     branch (the runner's and the app's Merge click) never overlap. With `locked=True` the caller already
     holds `merge_lock` for that worktree and it is not taken again. Once the lock is held, a merge left half
@@ -573,7 +573,9 @@ def try_merge(integration_worktree: Path, branch: str, test_cmd: str | None, tim
     began) and `expected_token` (whether the run's Claude helpers used the stored token) are what the safety
     checks use; when not given they are read from what the run saved next to `log_path` (`saved_start`).
     `shallow_file` (the project's shallow file as the run saved it at its start) is read from there too
-    (`saved_shallow`) when not given. `poll` is called about once a second while the test command runs."""
+    (`saved_shallow`) when not given. `poll` is called about once a second while the test command runs. `copy` (the run's kit copy) is where the
+    sandbox and the log scrub find the kit's keys; when not given the project's kit file names it. When the
+    test command has ended, `log_path` is rewritten with key text as `[key]` and the token as `[token]`."""
     tree = Path(integration_worktree)
     saved = saved_start(log_path)
     start = start or saved[0]
@@ -585,7 +587,12 @@ def try_merge(integration_worktree: Path, branch: str, test_cmd: str | None, tim
         moved = _moved_check(tree, log_path)
         if moved:
             return moved
-        result = _try_merge(tree, branch, test_cmd, timeout_min, log_path, start, bool(expected_token), shallow_file, poll)
+        try:
+            result = _try_merge(tree, branch, test_cmd, timeout_min, log_path, start, bool(expected_token), shallow_file,
+                                poll, copy)
+        finally:  # the test log is a file a helper can read
+            if log_path:
+                safety.hide_in_file(log_path, copy or safety._kit_copy(tree))
         if result.get("merged") and result.get("commit") and log_path:
             try:  # where the merged branch must be from now on: the run's own merge commit
                 layout.write_json(Path(log_path).parent.parent.parent / MERGED_AT, {"commit": result["commit"]})
@@ -600,7 +607,7 @@ def try_merge(integration_worktree: Path, branch: str, test_cmd: str | None, tim
 
 
 def _try_merge(integration_worktree: Path, branch: str, test_cmd: str | None, timeout_min: int, log_path: Path,
-               start: str | None = None, expected_token: bool = False, shallow_file: str | None = None, poll=None) -> dict:
+               start: str | None = None, expected_token: bool = False, shallow_file: str | None = None, poll=None, copy=None) -> dict:
     """Merges `branch` (the commit it points at when the checks begin: it is looked up by name once, that commit
     is checked, and that same commit, never the name again, is merged) with --no-ff --no-commit, runs `test_cmd` (through the shell, in its own process
     group, with the time limit, under macOS's `sandbox-exec` when this computer has it; output to `log_path`),
@@ -668,7 +675,7 @@ def _try_merge(integration_worktree: Path, branch: str, test_cmd: str | None, ti
                 "reason": "git began a merge of another commit than the one checked, so nothing was merged"}
     temp = temp_folder_for(log_path)
     staged = _tree_id(tree)
-    argv = safety.sandboxed_command(str(test_cmd), tree, temp=temp)
+    argv = safety.sandboxed_command(str(test_cmd), tree, temp=temp, copy=copy)
     unboxed = {} if argv else {"tests_sandboxed": False}
     note = "" if argv else " (the test command ran without sandbox-exec, which this computer does not have)"
     try:

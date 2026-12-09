@@ -507,3 +507,19 @@ def test_the_wrapper_is_given_paths_only_never_a_key_in_its_arguments_or_environ
         assert not any(body in command or body[-safety.KEY_TAIL:] in command for body in bodies.values())
     finally:
         procs.stop_group(pid, "gatekeeper.overnight.stamp", grace=1)
+
+
+@pytest.mark.parametrize("named", [True, False])
+def test_the_merge_tests_log_shows_a_key_the_test_command_printed_as_key(tmp_path, kit_keys, named):
+    copy, config, bodies = kit_keys
+    repo = make_repo(tmp_path)
+    head = git("rev-parse", "HEAD", cwd=repo).strip()
+    branch_with(repo, "h1", {"b.txt": "two\n"})
+    log = tmp_path / "t.log"
+    got = merge.try_merge(repo, "h1", f"cat {copy / 'keys' / 'maya-helper.key'}; echo {bodies['other']}", 5, log,
+                          start=head, copy=copy if named else None)
+    text = log.read_text()
+    assert got["merged"] is True
+    assert "[key]" in text
+    for body in bodies.values():
+        assert body not in text and body[-safety.KEY_TAIL:] not in text

@@ -841,7 +841,7 @@ class Night:
             result = merge.try_merge(Path(self.data["integration_worktree"]), record["branch"], self.settings.get("test"),
                                      self.settings.get("test_timeout_min", 20), paths.root / "tests.txt",
                                      start=self.start_of(record), expected_token=self.token_expected(),
-                                     poll=self.stop_check)
+                                     poll=self.stop_check, copy=self.kit.copy)
             at = utc_now()
             append_jsonl(self.run.merges, {"n": n, "branch": record["branch"], "merged": result["merged"],
                                            "commit": result["commit"], "tests_passed": result["tests_passed"],
