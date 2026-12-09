@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var U = App.util;
+  var U = App.util, pointerMode = U.pointerMode, onPointer = U.onPointer, onAnyKey = U.onAnyKey;
   var esc = U.esc, ico = U.ico, ICON = U.ICON;
 
   var EVERY_MS = 3000;       // the answer is read again this often while the screen is shown
@@ -20,15 +20,6 @@
       crew: { confirm: false, busy: false, foot: null, edit: {} },
       share: { ask: null, busy: false, foot: {} } };   // a kept note's one confirmation (its id), a share running, a refusal's plain reason by note id   // the crew panel: the one confirmation, a call running, a plain line, rule overrides typed
   }
-
-  // A fold or button pressed with the pointer shows no focus ring; the keyboard still does (screen-*.css, html[data-ptr]).
-  function pointerMode(on) {
-    var r = typeof document !== 'undefined' ? document.documentElement : null;
-    if (!r || !r.setAttribute) return;
-    if (on) r.setAttribute('data-ptr', '1'); else r.removeAttribute('data-ptr');
-  }
-  function onPointer() { pointerMode(true); }
-  function onAnyKey(e) { if (e && e.key && !/^(Shift|Control|Alt|Meta)$/.test(e.key)) pointerMode(false); }
 
   // ---- small helpers ----
   function safeLink(address) {   // the address when it is an http or https one with no white space, else null

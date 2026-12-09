@@ -505,7 +505,7 @@ def take_part(helpers: list, event: dict | None, handouts: dict, versions: list)
         return None
     served = {p for t in current_tasks(helpers, live).values() for p in t["parts"]}
     lines = event["lines"]
-    best = None
+    best, others = None, 0
     for p in parts:
         if p["id"] in served or (handouts.get(p["id"]) or {}).get("laptop"):
             continue
@@ -513,12 +513,15 @@ def take_part(helpers: list, event: dict | None, handouts: dict, versions: list)
         if not answered:
             continue
         points = sum(ln["points"] for ln in answered if isinstance(ln.get("points"), int))
+        others += 1
         if best is None or points > best["p"]:
             best = {"part": p, "n": len(answered), "p": points}
     if best is None:
         return None
     total = sum(ln["points"] for ln in lines if isinstance(ln.get("points"), int))
-    best.update(m=len(lines), total=total, free=free)
+    # `others`: the other unbuilt parts this tap leaves waiting for a "Who takes ...?" of their own (each needs a helper
+    # still free after this one is handed a part), so the count on the card counts them with the queue
+    best.update(m=len(lines), total=total, free=free, others=min(others - 1, len(free) - 1))
     best["sig"] = "|".join([best["part"]["id"], ",".join(sorted(f["id"] for f in free)), ",".join(sorted(versions))])
     return best
 
@@ -568,6 +571,7 @@ def take_item(inp: Inputs) -> Item | None:
     more = 0
     if inp.found:
         more = inp.found["more"] + (1 if inp.found["item"] else 0)
+    more += take.get("others", 0)
     note = MORE_WAIT.format(n=more, s="" if more == 1 else "s", es="s" if more == 1 else "") if more else ""
     free = take["free"]
     if inp.rooms is None:
@@ -725,7 +729,7 @@ def _live_news(news: dict | None, later: list) -> list:
     for l in news.get("lines") or []:
         if l["id"] in later:
             continue
-        buttons = [button("demo", OPEN_DEMO, "open", "#/demo"), button("later", LATER)] if l.get("check") and l["check"] != talknext.CHECK_NONE else []
+        buttons = [button("demo", OPEN_DEMO, "open", "#/demo"), button("later", LATER)] if l.get("shown") else []
         out.append(msg(f"news:{l['id']}", "agent", plain_times(l["line"]), l.get("at") or "", note=plain_times(l.get("check") or ""),
                        buttons=buttons))
     if news.get("more"):

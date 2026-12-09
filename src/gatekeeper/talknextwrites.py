@@ -198,7 +198,7 @@ class TalkNextWrites:
         found = talknext.news(data or self.data, self.person, looked_at, self.project)
         lines, shown = found["lines"], talknext.SECTION["news_shown"]
         more = max(found["total"] - shown, 0)
-        return {"lines": [{k: l[k] for k in ("id", "line", "at", "check")} for l in lines[-shown:]],
+        return {"lines": [{k: l[k] for k in ("id", "line", "at", "check", "shown")} for l in lines[-shown:]],
                 "summary": self.summary(lines) if more else None, "more": more, "looked_at": looked_at}
 
     def chat_news(self, looked_at: str, data, skip) -> dict:
@@ -208,7 +208,7 @@ class TalkNextWrites:
         (where "and N more" goes), and each skipped event's line as it reads now."""
         found = talknext.news(data, self.person, looked_at, self.project, skip)
         lines = found["lines"]
-        return {"lines": [{k: l[k] for k in ("id", "line", "at", "check")} for l in lines], "more": max(found["total"] - len(lines), 0),
+        return {"lines": [{k: l[k] for k in ("id", "line", "at", "check", "shown")} for l in lines], "more": max(found["total"] - len(lines), 0),
                 "more_at": lines[-1]["at"] if lines and found["total"] > len(lines) else "", "kept_lines": found.get("again", {}),
                 "looked_at": looked_at}
 

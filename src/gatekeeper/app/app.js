@@ -110,6 +110,14 @@
     return '<button type="button" class="btn sm" data-copy="' + esc(text) + '">' + ico(ICON.copy) +
       '<span class="cp-l" data-label="' + esc(label) + '">' + esc(label) + '</span></button>';
   }
+  // A fold or button pressed with the pointer shows no focus ring; the keyboard still does (screen-*.css, html[data-ptr]).
+  function pointerMode(on) {
+    var r = typeof document !== 'undefined' ? document.documentElement : null;
+    if (!r || !r.setAttribute) return;
+    if (on) r.setAttribute('data-ptr', '1'); else r.removeAttribute('data-ptr');
+  }
+  function onPointer() { pointerMode(true); }
+  function onAnyKey(e) { if (e && e.key && !/^(Shift|Control|Alt|Meta)$/.test(e.key)) pointerMode(false); }
   function copyText(text) {   // a promise of true when the text was copied
     function fallback() {
       try {
@@ -961,7 +969,7 @@
       esc: esc, ico: ico, ICON: ICON, setHtml: setHtml, clockTime: clockTime, dur: dur, plural: plural,
       cutShort: cutShort, first: first, personName: personName, programName: programName, isMine: isMine, thisLaptop: thisLaptop,
       ownerOf: ownerOf, helperLetter: helperLetter, avatar: avatar, pill: pill, versionNumber: versionNumber,
-      topRight: topRight, copyButtonHtml: copyButtonHtml, flagWords: flagWords, proofHtml: proofHtml, foldHtml: foldHtml, noteProofRows: noteProofRows, sourceName: sourceName, hostOf: hostOf, judgeKind: judgeKind, askedLines: askedLines, KIND_WORD: KIND_WORD, ANSWER_WORD: ANSWER_WORD, ANSWER_MARK: ANSWER_MARK
+      topRight: topRight, copyButtonHtml: copyButtonHtml, pointerMode: pointerMode, onPointer: onPointer, onAnyKey: onAnyKey, flagWords: flagWords, proofHtml: proofHtml, foldHtml: foldHtml, noteProofRows: noteProofRows, sourceName: sourceName, hostOf: hostOf, judgeKind: judgeKind, askedLines: askedLines, KIND_WORD: KIND_WORD, ANSWER_WORD: ANSWER_WORD, ANSWER_MARK: ANSWER_MARK
     }
   };
 
