@@ -57,7 +57,8 @@ if modal.is_local():
         .run_commands(
             f"chown -R tester:tester {REPO_IN_BOX}",
             f"cd {REPO_IN_BOX} && chmod 755 setup && su tester -c 'DO_NOT_TRACK=1 ./setup' "
-            f"&& su tester -c '{REPO_IN_BOX}/.venv/bin/python -m pip install --quiet pyte' && .tools/relate --version || true",
+            "&& test -x .tools/relate",
+            "pip install --no-cache-dir --target /opt/pyte pyte && chmod -R a+rX /opt/pyte",
         )
         .add_local_dir(HERE, "/work/check")
     )
