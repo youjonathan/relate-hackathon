@@ -153,7 +153,7 @@
     var side = '<div class="ev-sec">Where the rules came from</div>';   // the right column: where the rules came from, the small print, what this cannot see
     (e.sources || []).forEach(function (s) {
       side += '<div class="ev-src"><span class="tag">' + esc(s.key) + '</span><span class="ev-lt">' +
-        (s.address ? esc(s.address) : 'No address given') + ', read on ' + esc(s.read) + '.</span></div>';
+        (s.address ? esc(s.address) : 'No address given') + ', read on ' + esc(readDate(s.read)) + '.</span></div>';
     });
     side += '<div class="ev-sec">About this event</div>';
     if (e.deadline_words) side += '<div class="s12 t2 ev-note">The page says: “' + esc(e.deadline_words) + '”' +

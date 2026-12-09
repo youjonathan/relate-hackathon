@@ -264,7 +264,7 @@
       '<div class="split" id="graphview"><div class="canvas" id="canvas"><div class="halo"></div>' +
       '<div class="gwrap" id="gwrap"></div>' +
       '<div id="toastbox"></div>' +
-      '<div class="glegend" style="right:16px;flex-wrap:wrap;gap:6px 16px"><span><i></i>heard</span><span><i class="dim"></i>not affected</span>' +
+      '<div class="glegend" style="right:16px;flex-wrap:wrap;gap:6px 16px;color:var(--text2)"><span><i></i>heard</span><span><i class="dim"></i>not affected</span>' +
       '<span><i class="dash"></i>not heard yet</span>' +
       '<span style="display:flex;align-items:center;gap:6px;margin-left:8px"><span class="mk stays"><i></i></span>part</span>' +
       '<span style="display:flex;align-items:center;gap:6px"><span class="tk"><i></i></span>task</span>' +

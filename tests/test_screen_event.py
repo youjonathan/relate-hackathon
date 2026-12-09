@@ -108,7 +108,7 @@ def test_the_read_view_shows_the_event_the_deadline_the_sources_the_lines_and_th
     t = text(run()["screen"])
     assert "Relate Hackathon" in t and "326.5 hours left" in t
     assert "The page says: “Dec 11, 2026 @ 6:00pm PST”" in t
-    assert "https://x.example/rules, read on 2026-11-27" in t
+    assert "https://x.example/rules, read on 27 Nov" in t
     assert "Scoring lines out of 30 points" in t
     assert "20 Usefulness Calendar view answers it. The contest’s words Usefulness (20 points): How useful it is." in t
     assert t.index("10 Creativity") > t.index("20 Usefulness")
