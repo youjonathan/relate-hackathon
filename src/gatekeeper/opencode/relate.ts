@@ -121,6 +121,8 @@ async function setupV2(ctx: any): Promise<() => Promise<void>> {
   const parents = new Map<string, string | null>() // session id -> parent session id (a task-tool child), asked of OpenCode once
   const pending = new Map<string, string>() // session id -> start words not yet delivered (the session began with a tool call)
   const bashSession = new Map<string, string>() // a bash command's text -> the session running it, for RELATE_HOOKS_SESSION
+  const mcpTools = new Map<string, string>() // OpenCode's name for an MCP tool (`<server>_<tool>`) -> `mcp__<server>__<tool>`
+  let mcpAt = 0
   const waiters = new Map<string, ReturnType<typeof spawn>>()
   const regs: Array<{ dispose: () => Promise<void> }> = []
   const ac = new AbortController()
@@ -136,6 +138,26 @@ async function setupV2(ctx: any): Promise<() => Promise<void>> {
       }
     }
     return parents.get(sid) ?? null
+  }
+  // The name the hook program reads. OpenCode 2.x joins an MCP tool's server and tool names with `_`, which cannot be split back
+  // (both may hold `_`), so the tool's own name and namespace come from `ctx.tool.list()` and the server's own name from `ctx.mcp.list()`
+  // (a namespace is a server's name with every character but letters, digits, `_` and `-` made `_`). Read again when a name is not known
+  // and the last read is over 5 seconds old, so a server connected later is met.
+  const toolName = async (tool: string): Promise<string> => {
+    if (TOOL_NAMES[tool]) return TOOL_NAMES[tool]
+    if (!mcpTools.has(tool) && Date.now() - mcpAt > 5_000) {
+      mcpAt = Date.now()
+      try {
+        const l: any = await ctx.mcp.list()
+        const servers: string[] = (Array.isArray(l) ? l : (l?.data ?? [])).map((s: any) => String(s.name))
+        for (const t of (await ctx.tool.list()) as any[]) {
+          const ns = t.options?.namespace
+          const server = typeof ns === "string" ? servers.find((n) => n.replace(/[^A-Za-z0-9_-]/g, "_") === ns) : undefined
+          if (server !== undefined) mcpTools.set(t.id, `mcp__${server}__${t.name}`)
+        }
+      } catch {}
+    }
+    return mcpTools.get(tool) ?? tool
   }
   const base = async (sid: string, event: string) => {
     const p = await parentOf(sid)
@@ -230,7 +252,7 @@ async function setupV2(ctx: any): Promise<() => Promise<void>> {
       if (c0) pending.set(sid, [pending.get(sid), c0].filter(Boolean).join("\n\n"))
       const input = toolInput(e.input, directory)
       if ((e.tool === "shell" || e.tool === "bash") && typeof input.command === "string") bashSession.set(input.command, sid)
-      const a = await call({ ...(await base(sid, "PreToolUse")), tool_name: TOOL_NAMES[e.tool] ?? e.tool, tool_input: input, tool_use_id: e.id })
+      const a = await call({ ...(await base(sid, "PreToolUse")), tool_name: await toolName(e.tool), tool_input: input, tool_use_id: e.id })
       if (a.deny !== undefined) throw new Error(a.deny)
     }),
   )
@@ -247,7 +269,7 @@ async function setupV2(ctx: any): Promise<() => Promise<void>> {
       const shown = parts.filter((p) => p?.type === "text").map((p) => p.text).join("\n")
       const a = await call({
         ...(await base(sid, "PostToolUse")),
-        tool_name: TOOL_NAMES[e.tool] ?? e.tool,
+        tool_name: await toolName(e.tool),
         tool_input: toolInput(e.input, directory),
         tool_response: { title: "", output: shown || (typeof r.output === "string" ? r.output : r.output === undefined ? "" : JSON.stringify(r.output)), metadata: r.metadata ?? {} },
         tool_use_id: e.id,
