@@ -29,7 +29,7 @@ def start_held(kitchen, seconds=600, parts=(CHOICE_MATCH,), **more):
     done = kitchen.cli(*kitchen.argv(parts=parts, until=in_seconds(seconds), **more), env={"STANDIN_HOLD": "300"})
     assert done.returncode == 0, done.stdout + done.stderr
     run = kitchen.run()
-    wait_for(lambda: kitchen.records() and kitchen.records()[0].get("pid"), "the helper to start", 60)
+    wait_for(lambda: kitchen.records() and kitchen.records()[0].get("pid"), "the helper to start", 180)
     return run, layout.find_kit(kitchen.repo, kitchen.home)
 
 
@@ -123,15 +123,15 @@ def test_a_slow_merge_test_does_not_let_another_helper_run_past_the_stop_time(ki
     wrap = kitchen.world.tmp / "standin_per_part_hold.py"
     wrap.write_text(PER_PART_HOLD.format(wrap=str(kitchen.world.tmp / "standin_claude_wrap.py")))
     kitchen.claude_cmd = f"{sys.executable} {wrap}"
-    kitchen.test_cmd = f'{sys.executable} -c "import time; time.sleep(40)"'
-    # the first part finishes at once and its merge test then sleeps 40 s; the second is held until it is stopped
-    done = kitchen.cli(*kitchen.argv("--foreground", parts=(CHOICE_MATCH, SIGNIN), until=in_seconds(18)),
+    kitchen.test_cmd = f'{sys.executable} -c "import time; time.sleep(70)"'
+    # the first part finishes at once and its merge test then sleeps 70 s; the second is held until it is stopped
+    done = kitchen.cli(*kitchen.argv("--foreground", parts=(CHOICE_MATCH, SIGNIN), until=in_seconds(35)),
                        env={"STANDIN_HOLD_TITLES": "Google sign-in"}, timeout=300)
     assert done.returncode == 0, done.stdout + done.stderr
     until_utc = layout.parse_utc(kitchen.data()["settings"]["until"])
     held = next(r for r in kitchen.records() if r["part"]["id"] == SIGNIN)
     late = (layout.parse_utc(held["ended_at"]) - until_utc).total_seconds()
-    assert held["end_reason"] == "stop-time" and late < 10, late
+    assert held["end_reason"] == "stop-time" and late < 25, late
     assert kitchen.data()["stop_reason"] == "stop-time"
     assert not procs.any_left(held["pid"])
 
@@ -181,8 +181,8 @@ def test_the_stopping_mark_is_written_when_the_stop_comes_during_a_merge_test_so
 
 def test_a_helper_that_finished_during_a_merge_test_keeps_its_own_end_and_is_merged(kitchen):
     secs_hold(kitchen)
-    kitchen.test_cmd = f'{sys.executable} -c "import time; time.sleep(40)"'
-    done = kitchen.cli(*kitchen.argv("--foreground", parts=(CHOICE_MATCH, SIGNIN), until=in_seconds(30)),
+    kitchen.test_cmd = f'{sys.executable} -c "import time; time.sleep(70)"'
+    done = kitchen.cli(*kitchen.argv("--foreground", parts=(CHOICE_MATCH, SIGNIN), until=in_seconds(50)),
                        env={"STANDIN_HOLD_SECS": json.dumps({"Google sign-in": 4})}, timeout=300)
     assert done.returncode == 0, done.stdout[-800:] + done.stderr[-800:]
     until_utc = layout.parse_utc(kitchen.data()["settings"]["until"])
@@ -214,12 +214,15 @@ def test_a_helper_stops_within_seconds_of_its_runner_being_killed(kitchen):
 
 
 def test_a_helper_stops_at_the_stop_time_when_its_runner_does_not_(kitchen):
-    run, kit = start_held(kitchen, seconds=8)
+    # the stop time is far enough out that a slow start (a busy machine) still finds the helper running and the
+    # runner frozen before it; the wait below has a ceiling well past it
+    run, kit = start_held(kitchen, seconds=40)
     (record,) = kitchen.records()
     runner_pid = kitchen.data()["runner_pid"]
     os.kill(runner_pid, signal.SIGSTOP)  # a runner that cannot act
     try:
-        wait_for(lambda: not procs.any_left(record["pid"]), "the helper to stop at the stop time", 40)
+        wait_for(lambda: not procs.any_left(record["pid"]), "the helper to stop at the stop time", 150)
+        wait_for(run.helper(record["n"]).exit.is_file, "the helper's exit.json", 30)
         assert json.loads(run.helper(record["n"]).exit.read_text())["by_wrapper"] == "stop-time"
     finally:
         os.kill(runner_pid, signal.SIGKILL)

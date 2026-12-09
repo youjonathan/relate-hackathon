@@ -12,7 +12,7 @@ import pytest
 from gatekeeper.overnight import cards, layout, summary
 from test_always_on import ups  # noqa: F401
 from test_hooks import world  # noqa: F401
-from test_overnight_run import CHOICE_MATCH, SIGNIN, kitchen, never_the_real_keychain  # noqa: F401
+from test_overnight_run import CALENDAR, CHOICE_MATCH, SIGNIN, kitchen, never_the_real_keychain  # noqa: F401
 
 # Wraps the kitchen's stand-in `claude`: once the run's branch holds a merge, the helper commits the copy's key files
 # onto `overnight/<run>/merged` itself with `git update-ref` (once), then ends as any helper does.
@@ -99,3 +99,32 @@ def test_the_closing_line_is_unchanged_when_nothing_moved_the_merged_branch(k):
     assert built["bring_in"]["text"] == f"To bring the work in, run this in {k.repo}: git merge {integ}"
     assert not built["bring_in"].get("moved")
     assert not (k.run().root / "merged-moved.json").exists()
+
+
+def test_a_helper_started_after_the_branch_moved_starts_from_the_runs_own_last_merge(k, tmp_path):
+    kit = layout.find_kit(k.repo, k.home)
+    keys_dir = Path(kit.copy) / "keys"
+    moved = tmp_path / "moved.txt"
+    parts = (CHOICE_MATCH, SIGNIN, CALENDAR)
+    done = k.cli(*k.argv("--foreground", parts=parts, until=in_seconds(90), helpers=1),
+                 env={"MOVE_MERGED": "1", "KEYS_DIR": str(keys_dir), "MOVED_FILE": str(moved), "SCRATCH": str(tmp_path)},
+                 timeout=400)
+    assert done.returncode == 0, done.stdout[-800:] + done.stderr[-800:]
+    foreign = moved.read_text()
+    last = [m for m in merged_lines(k) if m["merged"]][-1]["commit"]
+    assert (k.run().root / "merged-moved.json").is_file()
+    records = [json.loads(p.read_text()) for p in sorted((k.run().root / "helpers").glob("*/record.json"))]
+    assert any(r["n"] > 2 for r in records), "no helper started after the branch moved"
+    for record in records:
+        branch = record["branch"]
+        inside = subprocess.run(["git", "-C", str(k.repo), "merge-base", "--is-ancestor", foreign, branch])
+        if record["n"] > 2:  # started after the move: made from the run's own last merge, never the moved branch
+            assert record["start_commit"] == last
+            assert inside.returncode != 0, f"{branch} carries the commit that moved the merged branch"
+    text = (k.run().root / "summary.txt").read_text()
+    for record in records:
+        shown = subprocess.run(["git", "-C", str(k.repo), "show", f"{record['branch']}:stolen.key"], capture_output=True)
+        if shown.returncode == 0:
+            assert f"git merge {record['branch']}" not in text
+    integ = k.data()["integration_branch"]
+    assert f"git merge {integ}" not in text

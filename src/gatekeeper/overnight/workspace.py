@@ -13,7 +13,7 @@ from pathlib import Path
 from gatekeeper import hooks
 from gatekeeper.launcher import LAUNCHER, LAUNCHER_PATH
 
-from . import safety
+from . import layout, merge, safety
 from .layout import Kit, OvernightError, RunPaths
 
 SLUG_MAX = 40
@@ -71,15 +71,29 @@ def make_integration(kit: Kit, run: RunPaths, run_id: str) -> dict:
     return {"branch": branch, "worktree": worktree, "base_branch": base_branch, "base_commit": base_commit}
 
 
+def recorded_commit(run: RunPaths) -> str | None:
+    """Where the run's merged branch must be: `merged-at.json` in the run folder (the run's last merge commit),
+    else the run's `base_commit`; None when the run folder says neither."""
+    saved = layout.read_json(run.root / merge.MERGED_AT)
+    commit = saved.get("commit") if isinstance(saved, dict) else None
+    if not commit:
+        data = layout.read_json(run.run_json)
+        commit = data.get("base_commit") if isinstance(data, dict) else None
+    return commit if isinstance(commit, str) and commit else None
+
+
 def make_helper_worktree(kit: Kit, run: RunPaths, run_id: str, integration_branch: str, n: int, part: dict) -> dict:
-    """Makes branch `overnight/<run id>/<nn>-<slug>` from the integration branch's current head and its
-    worktree `<nn>-<slug>` under the run folder's `worktrees/`. Returns {"branch", "worktree", "start_commit"}:
-    `start_commit` is the commit the branch is made from, read before the helper exists; the runner saves it
-    in the helper's record, which a helper cannot write, as where the branch started."""
+    """Makes branch `overnight/<run id>/<nn>-<slug>` from the commit the run recorded for its integration branch
+    (`recorded_commit`: its last merge commit, before any merge its first commit), never from where the branch
+    points now, since something else may have moved it, and its worktree `<nn>-<slug>` under the run folder's
+    `worktrees/`. With nothing recorded (no run folder yet) the branch's head is used. Returns {"branch",
+    "worktree", "start_commit"}: `start_commit` is the commit the branch is made from, read before the helper
+    exists; the runner saves it in the helper's record, which a helper cannot write, as where the branch started."""
     name = helper_name(n, part)
     branch = f"overnight/{run_id}/{name}"
     worktree = run.worktrees / name
-    start_commit = git(kit.project, "rev-parse", f"{integration_branch}^{{commit}}")
+    recorded = recorded_commit(run)
+    start_commit = git(kit.project, "rev-parse", f"{recorded or integration_branch}^{{commit}}")
     git(kit.project, "worktree", "add", "-b", branch, str(worktree), start_commit)
     return {"branch": branch, "worktree": worktree, "start_commit": start_commit}
 
