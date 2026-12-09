@@ -9,6 +9,7 @@ import fcntl
 import hashlib
 import json
 import os
+import re
 import secrets
 import shlex
 import stat
@@ -20,6 +21,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from . import copy as copy_mod, keys, slips, sshkeys
 from .copy import COPY_NAME, Copy
+from .name import PRODUCT_NAME
 from .schema import COPY_NAME_MAX
 
 REPO = Path(__file__).resolve().parents[2]
@@ -30,6 +32,10 @@ PERSON_MAX = COPY_NAME_MAX - len(COPY_SUFFIX)  # so that "<person>-laptop" is a 
 CODE_PREFIX = "rj1"            # "rj" and the format version
 NAME_MAX = 23                  # a copy name here: "<name>-helper" is then a name `gatekeeper.session` can play back
 GITHUB_FIELDS = ("person", "person_key", "github")   # the part of a request that asks for a GitHub person
+HEX16, HEX64 = re.compile(r"\A[0-9a-f]{16}\Z"), re.compile(r"\A[0-9a-f]{64}\Z")
+INSTALL_URL = "https://raw.githubusercontent.com/youjonathan/relate-hackathon/main/install.sh"
+INVITES_DIR = "invites"        # in the shared folder: the invite files for people who sign in with GitHub
+LINE_MAX = 4096                # the longest line `parse_join_line` reads
 SMALL = 1 << 16                # the most bytes read of a request or a slip from the shared folder
 
 
@@ -118,14 +124,22 @@ def public_from_b64(text) -> Ed25519PublicKey:
     return key
 
 
-def request_id(helper_b64: str, github: dict | None) -> str:
-    """The id the joining machine reads out and the owner is asked about. Without `--github` it is the helper
-    key's id, as ever. For a GitHub request it covers the helper key, the person, her carrier key and her
-    login together (16 hex characters of the SHA-256 of their canonical join), so a request whose person key
-    was swapped shows another id."""
+def request_id_v1(helper_b64: str, github: dict | None) -> str:
+    """The id an older version of join computed; kept only to recognise an older request."""
     if github is None:
         return keys.key_id(public_from_b64(helper_b64))
     body = "\n".join(["relate-join-request-v1", helper_b64, *(github[f] for f in GITHUB_FIELDS)])
+    return hashlib.sha256(body.encode("utf-8")).hexdigest()[:16]
+
+
+def request_id(helper_b64: str, github: dict | None, *, owner_b64: str, invite: str, copy: str,
+               kinds_sha256: str) -> str:
+    """The id the joining machine reads out and the owner is asked about: 16 hex characters of the SHA-256 of
+    the owner key, the invite, the copy name, the kinds file's fingerprint, the helper key and (for a GitHub
+    request) the person, her carrier key and her login, so a request or an invite changed on the way (another
+    owner key, a swapped person key) shows another id."""
+    body = "\n".join(["relate-join-request-v2", owner_b64, invite, copy, kinds_sha256, helper_b64,
+                      *(github[f] for f in GITHUB_FIELDS if github is not None)])
     return hashlib.sha256(body.encode("utf-8")).hexdigest()[:16]
 
 
@@ -139,6 +153,30 @@ def check_name(name) -> str:
 
 def _checksum(body: str) -> str:
     return hashlib.sha256(body.encode("ascii")).hexdigest()[:4]
+
+
+def parse_code(text: str) -> dict:
+    parts = (text or "").strip().split(".")
+    bad = JoinError("that is not a join code; copy the whole line the owner's `join invite` printed "
+                    "(it starts rj1.). Nothing was made")
+    if len(parts) != 6 or not parts[0].startswith("rj"):
+        raise bad
+    if parts[0] != CODE_PREFIX:
+        raise JoinError("this code is from a different version of join; ask the owner for a new code made by "
+                        "the same commit as this repo. Nothing was made")
+    if parts[5] != _checksum(".".join(parts[:5])):
+        raise JoinError("the code does not check out (a character is wrong or missing); copy it again from the "
+                        "owner. Nothing was made")
+    _prefix, key, kinds_sha, name, invite = parts[:5]
+    try:
+        raw = base64.urlsafe_b64decode(key + "=" * (-len(key) % 4))
+        owner = Ed25519PublicKey.from_public_bytes(raw)
+    except (binascii.Error, ValueError):
+        raise bad from None
+    if not HEX64.fullmatch(kinds_sha) or not HEX16.fullmatch(invite):
+        raise bad
+    return {"owner_public": owner, "owner_b64": keys.public_key_b64(owner), "kinds_sha256": kinds_sha,
+            "copy": check_name(name), "invite": invite}
 
 
 def script_line(home: Path | None = None) -> str:
@@ -204,9 +242,9 @@ def helper_slip_in(copy: Copy, helper: str) -> bool:
     return book.current(helper) is not None
 
 
-def request_problem(raw: bytes, name: str, invite: str, kinds_sha256: str) -> tuple[dict, Ed25519PublicKey]:
+def request_problem(raw: bytes, name: str, invite: str, kinds_sha256: str, owner_b64: str) -> tuple[dict, Ed25519PublicKey]:
     """The checks on a join request (a JoinError says what is wrong): it names this copy, helper, invite and
-    kinds file, and holds a real public key whose key id it states correctly."""
+    kinds file, and holds a real public key whose key id (which covers this owner key) it states correctly."""
     try:
         data = json.loads(raw.decode("utf-8"))
     except (ValueError, UnicodeDecodeError, RecursionError):
@@ -224,7 +262,12 @@ def request_problem(raw: bytes, name: str, invite: str, kinds_sha256: str) -> tu
     key = public_from_b64(data["key"])
     github_problem(data, name)
     github = {f: data[f] for f in GITHUB_FIELDS} if "github" in data else None
-    if data["key_id"] != request_id(data["key"], github):
+    if data["key_id"] != request_id(data["key"], github, owner_b64=owner_b64, invite=data["invite"],
+                                    copy=data["copy"], kinds_sha256=data["kinds_sha256"]):
+        if data["key_id"] == request_id_v1(data["key"], github):
+            # stand-in words (picks page)
+            raise JoinError(f"the join request for {name} was made by an older version of join; the other "
+                            "machine must run the same commit as this one. It is ignored")
         raise JoinError(f"the join request for {name} states a key id that is not what its fields give; it is "
                         "ignored")
     return data, key
@@ -297,3 +340,256 @@ def login_problem(data: dict, expected: str | None, home: JoinHome, name: str) -
     came = f"names {got}" if isinstance(got, str) else "names no GitHub login"
     raise JoinError(f"This invite is for the GitHub login {expected}, but the request {came}. Nothing was signed. "
                     f"Delete {home.requests / (name + '.json')} and ask them to run join again with the right login.")
+
+
+def person_problem(data: dict, expected_person: str | None, home: JoinHome, name: str) -> None:
+    """A request must name the person the invite was made for (exactly); an invite that names no person lets any
+    person through. Refused before a word is asked or a slip made."""
+    if expected_person is None:
+        return
+    got = data.get("person")
+    if got == expected_person:
+        return
+    got = got if isinstance(got, str) else "no person"
+    # stand-in words (picks page)
+    raise JoinError(f"This invite is for the person {expected_person}, but the request names {got}. Nothing was "
+                    f"signed. Delete {home.requests / (name + '.json')} and ask them to run join again with the "
+                    "line as sent.")
+
+
+def install_line(code: str, name: str, entry: dict) -> str:
+    """The one line that installs the kit and the app on the other machine and joins with the code (the same
+    ` --github LOGIN --person NAME` as `invite_line`)."""
+    line = f"curl -fsSL {INSTALL_URL} | bash -s -- --join {code}"
+    if entry.get("github"):
+        line += f" --github {entry['github']} --person {entry.get('person') or name}"
+    return line
+
+
+def projectless_home() -> Path:
+    """Where a laptop with no project folder keeps its join home (it follows `HOME`, read at call time)."""
+    return Path.home() / ".local" / "share" / PRODUCT_NAME / "no-project"
+
+
+# ---- reading a line the owner sent, for the desktop app ----------------------------------------------------
+
+LINE_WORDS = {
+    # stand-in words (picks page)
+    "empty": "Paste the line or the code the owner sent.",
+    # stand-in words (picks page)
+    "long": "That is too long to be the line the owner sent. Paste only the line or the code.",
+    # stand-in words (picks page)
+    "lines": "Paste one line only: the line or the code the owner sent.",
+    # stand-in words (picks page)
+    "chars": "That line has something in it that a join line never has. Paste it again as the owner sent it.",
+    # stand-in words (picks page)
+    "not_join": "That is not a line the owner's invite makes. Paste the line or the code as sent.",
+    # stand-in words (picks page)
+    "two_codes": "That has more than one code in it. Paste one line with one code.",
+    # stand-in words (picks page)
+    "unknown_flag": "That line has a part this does not know ({flag}). Paste it again as the owner sent it.",
+    # stand-in words (picks page)
+    "pair": "A GitHub login and a person name go together; the line has only one of them.",
+    # stand-in words (picks page)
+    "login": "{login!r} is not a GitHub login.",
+}
+
+
+def _line_error(key: str, **fields) -> JoinError:
+    return JoinError(LINE_WORDS[key].format(**fields))
+
+
+def _program_is_join(token: str) -> bool:
+    return token.rsplit("/", 1)[-1] == "join"
+
+
+def _install_tokens(text: str) -> list[str] | None:
+    """The tokens after `bash -s --` of an install line (`curl -fsSL URL | bash -s -- --join CODE ...`), or None
+    when the text has a `|` that is not that line's one."""
+    left, bar, right = text.partition("|")
+    if not bar or "|" in right:
+        return None
+    try:
+        before, after = shlex.split(left), shlex.split(right)
+    except ValueError:
+        return None
+    if before != ["curl", "-fsSL", INSTALL_URL] or after[:4] != ["bash", "-s", "--", "--join"]:
+        return None
+    return ["--join", *after[4:]]
+
+
+def parse_join_line(text: str) -> dict:
+    """What the owner sent, as the desktop app gets it pasted: a bare code, a join line (`join CODE`, then maybe
+    `--github LOGIN --person NAME`) or an install line. Never run by a shell: only read by `shlex.split`.
+    Answers `{"code", "github", "person", "copy"}`; a JoinError says in one line what is wrong."""
+    text = text.strip() if isinstance(text, str) else ""
+    if not text:
+        raise _line_error("empty")
+    if len(text) > LINE_MAX:
+        raise _line_error("long")
+    if "\n" in text or "\r" in text:
+        raise _line_error("lines")
+    if any(c in text for c in (";", "&", "`", "$(", ">", "<")):
+        raise _line_error("chars")
+    if "|" in text:
+        tokens = _install_tokens(text)
+        if tokens is None:
+            raise _line_error("chars")
+    else:
+        try:
+            tokens = shlex.split(text)
+        except ValueError:
+            raise _line_error("chars") from None
+        if tokens and _program_is_join(tokens[0]):
+            tokens = ["--join", *tokens[1:]]
+        elif tokens and tokens[0].startswith("rj"):
+            tokens = ["--join", *tokens]
+        else:
+            raise _line_error("not_join")
+    # tokens now start with the marker `--join`, then the code and any flags
+    codes, flags = [], {}
+    rest = iter(tokens[1:])
+    for token in rest:
+        if not token.startswith("--"):
+            codes.append(token)
+            continue
+        flag, equals, value = token.partition("=")
+        if flag not in ("--github", "--person") or flag in flags:
+            raise _line_error("unknown_flag", flag=flag)
+        if not equals:
+            value = next(rest, "")
+        flags[flag] = value
+    if len(codes) != 1:
+        raise _line_error("two_codes" if codes else "not_join")
+    parsed = parse_code(codes[0])
+    github, person = flags.get("--github"), flags.get("--person")
+    if (github is None) != (person is None):
+        raise _line_error("pair")
+    if github is not None:
+        if not sshkeys.is_login(github):
+            raise _line_error("login", login=github)
+        try:
+            check_person(person)
+        except StartError as e:
+            raise JoinError(str(e)) from None
+    return {"code": codes[0], "github": github, "person": person, "copy": parsed["copy"]}
+
+
+# ---- the invite file: how a GitHub invite reaches the other machine through the shared folder ------------
+
+MADE_AT = re.compile(r"\A\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ\Z")
+FUTURE_SLACK = 5 * 60          # seconds an invite's `made_at` may be ahead of this machine's clock
+
+
+def invite_file_name(github: str, invite: str) -> str:
+    return f"{github.lower()}.{invite}.json"
+
+
+def _invites_folder(shared_dir: Path) -> Path | None:
+    """`<shared>/invites` when it is a real folder (not a link); None when it is not there; a JoinError otherwise."""
+    folder = Path(shared_dir) / INVITES_DIR
+    try:
+        mode = os.lstat(folder).st_mode
+    except FileNotFoundError:
+        return None
+    except OSError as e:
+        raise JoinError(f"{folder} cannot be read ({e.strerror})") from None
+    if not stat.S_ISDIR(mode):
+        raise JoinError(f"{folder} is not a folder (a link or a file); nothing was written")
+    return folder
+
+
+def publish_invite(shared_dir: Path, code: str, entry: dict, owner_person: str | None) -> Path:
+    """Write the invite for a GitHub person into `<shared>/invites/`, where the person's app finds it (the same
+    code the owner sends, nothing secret). Files there are only ever added: the same bytes again is a no-op, other
+    bytes under the same name are left alone and refused."""
+    github = entry.get("github")
+    if not sshkeys.is_login(github):
+        raise JoinError("an invite file is only made for an invite made for a GitHub login; nothing was written")
+    parsed = parse_code(code)
+    data = {"v": 1, "code": code, "github": github, "person": entry.get("person") or parsed["copy"],
+            "owner": owner_person, "made_at": entry.get("created_at")}
+    raw = (json.dumps(data, sort_keys=True) + "\n").encode("utf-8")
+    folder = _invites_folder(shared_dir)
+    if folder is None:
+        Path(shared_dir).mkdir(parents=True, exist_ok=True)
+        folder = Path(shared_dir) / INVITES_DIR
+        folder.mkdir(exist_ok=True)
+        folder = _invites_folder(shared_dir)
+    path = folder / invite_file_name(github, parsed["invite"])
+    if os.path.lexists(path):
+        if os.path.islink(path) or read_small(path) != raw:
+            raise JoinError(f"{path} already holds a different invite; it was left as it is (files there are "
+                            "only ever added)")
+        return path
+    tmp = folder / f".{path.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp"
+    try:
+        tmp.write_bytes(raw)
+        os.replace(tmp, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            tmp.unlink()
+        raise
+    return path
+
+
+def _invite_from(path: Path, login: str, kinds_sha256: str, now: datetime) -> dict | None:
+    """One invite file's answer, or None when it is not a good invite for `login` (the file is untrusted)."""
+    try:
+        if not stat.S_ISREG(os.lstat(path).st_mode):
+            return None
+        raw = read_small(path)
+        data = json.loads(raw.decode("utf-8")) if raw is not None else None
+    except (OSError, JoinError, ValueError, UnicodeDecodeError, RecursionError):
+        return None
+    if not isinstance(data, dict) or type(data.get("v")) is not int or data["v"] != 1:
+        return None
+    github, person, owner, made_at = (data.get(k) for k in ("github", "person", "owner", "made_at"))
+    try:
+        if not isinstance(data.get("code"), str):
+            return None
+        code = parse_code(data["code"])
+        if not isinstance(person, str):
+            return None
+        check_person(person)
+        if owner is not None:
+            check_person(owner)
+    except StartError:
+        return None
+    if code["kinds_sha256"] != kinds_sha256 or not sshkeys.is_login(github) or github.lower() != login.lower():
+        return None
+    if path.name != invite_file_name(github, code["invite"]):
+        return None
+    if not isinstance(made_at, str) or not MADE_AT.fullmatch(made_at):
+        return None
+    try:
+        made = datetime.strptime(made_at, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None
+    if (made - now).total_seconds() > FUTURE_SLACK:
+        return None
+    return {"code": data["code"], "github": github, "person": person, "owner": owner, "made_at": made_at,
+            "copy": code["copy"], "invite": code["invite"], "file": path}
+
+
+def find_invites(shared_dir: Path, login: str, kinds_sha256: str) -> list[dict]:
+    """The good invites in `<shared>/invites/` for the GitHub login (any case) and this kinds file, newest first.
+    A bad file is skipped, never raised."""
+    try:
+        folder = _invites_folder(shared_dir)
+    except JoinError:
+        return []
+    if folder is None:
+        return []
+    now = datetime.now(timezone.utc)
+    out = []
+    try:
+        names = sorted(p for p in os.listdir(folder) if p.endswith(".json"))
+    except OSError:
+        return []
+    for name in names:
+        found = _invite_from(folder / name, login, kinds_sha256, now)
+        if found is not None:
+            out.append(found)
+    out.sort(key=lambda d: d["made_at"], reverse=True)   # stable: ties stay in file-name order
+    return out

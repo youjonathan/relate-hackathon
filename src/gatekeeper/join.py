@@ -40,7 +40,7 @@ from .invitecodes import (CODE_PREFIX, GITHUB_FIELDS, HELPER_SUFFIX, JOIN_SCRIPT
                           JoinError, JoinHome, _checksum, check_name, github_problem, helper_slip_in,
                           invite_line, login_problem, make_code, names_in_use, now_utc, public_from_b64,
                           read_owner_state, read_small, request_id, request_problem, save_entry, script_line,
-                          slip_names_in, group4)
+                          slip_names_in, group4, HEX16, HEX64, parse_code)
 from .start import StartError, ask, need_terminal, read_json, say, write_json
 
 REPO = start.REPO
@@ -49,7 +49,6 @@ WAIT_SECONDS = 20 * 60         # how long either command waits for the other mac
 POLL = 0.5
 PASSPHRASE_TRIES = start.PASSPHRASE_TRIES
 PERSON_OF_COPY = re.compile(r"\A(?P<person>.+)-m[0-9]+\Z")
-HEX16, HEX64 = re.compile(r"\A[0-9a-f]{16}\Z"), re.compile(r"\A[0-9a-f]{64}\Z")
 
 
 # ---- small helpers ------------------------------------------------------------------------------
@@ -68,30 +67,6 @@ def atomic_write(path: Path, data: bytes) -> None:
 
 
 # ---- the code ---------------------------------------------------------------------------------------
-
-def parse_code(text: str) -> dict:
-    parts = (text or "").strip().split(".")
-    bad = JoinError("that is not a join code; copy the whole line the owner's `join invite` printed "
-                    "(it starts rj1.). Nothing was made")
-    if len(parts) != 6 or not parts[0].startswith("rj"):
-        raise bad
-    if parts[0] != CODE_PREFIX:
-        raise JoinError("this code is from a different version of join; ask the owner for a new code made by "
-                        "the same commit as this repo. Nothing was made")
-    if parts[5] != _checksum(".".join(parts[:5])):
-        raise JoinError("the code does not check out (a character is wrong or missing); copy it again from the "
-                        "owner. Nothing was made")
-    _prefix, key, kinds_sha, name, invite = parts[:5]
-    try:
-        raw = base64.urlsafe_b64decode(key + "=" * (-len(key) % 4))
-        owner = Ed25519PublicKey.from_public_bytes(raw)
-    except (binascii.Error, ValueError):
-        raise bad from None
-    if not HEX64.fullmatch(kinds_sha) or not HEX16.fullmatch(invite):
-        raise bad
-    return {"owner_public": owner, "owner_b64": keys.public_key_b64(owner), "kinds_sha256": kinds_sha,
-            "copy": check_name(name), "invite": invite}
-
 
 # ---- slips in the shared folder ----------------------------------------------------------------------
 
@@ -155,7 +130,7 @@ def pick_name(args, home: JoinHome, saved: dict, copy: Copy, state: dict) -> str
         k += 1
 
 
-def wait_for_request(home: JoinHome, name: str, invite: str, kinds_sha256: str, seconds: float):
+def wait_for_request(home: JoinHome, name: str, invite: str, kinds_sha256: str, seconds: float, owner_b64: str):
     path = home.requests / f"{name}.json"
     stopped = StartError(f"Stopped waiting for {name}. Nothing was admitted. Run `join invite --name {name}` "
                          "again to carry on (the same code stays good).")
@@ -166,7 +141,7 @@ def wait_for_request(home: JoinHome, name: str, invite: str, kinds_sha256: str, 
             try:
                 raw = read_small(path)
                 if raw is not None:
-                    return raw, *request_problem(raw, name, invite, kinds_sha256)
+                    return raw, *request_problem(raw, name, invite, kinds_sha256, owner_b64)
             except JoinError as e:
                 seen = hashlib.sha256(str(e).encode()).hexdigest()
                 if seen not in complained:
@@ -262,14 +237,15 @@ def github_person_slip(copy: Copy, home: JoinHome, state: dict, name: str, data:
     return text.encode("utf-8"), user
 
 
-def pending_person_request(home: JoinHome, copy: Copy, name: str, invite: str, kinds_sha256: str):
+def pending_person_request(home: JoinHome, copy: Copy, name: str, invite: str, kinds_sha256: str,
+                           owner_b64: str):
     """The request in `joins/` when it is a good one for this invite that asks for a GitHub person whose slip
     this copy does not hold yet; else None."""
     try:
         raw = read_small(home.requests / f"{name}.json")
         if raw is None:
             return None
-        data, _key = request_problem(raw, name, invite, kinds_sha256)
+        data, _key = request_problem(raw, name, invite, kinds_sha256, owner_b64)
     except JoinError:
         return None
     if "github" not in data or person_slip_matches(copy, name, data):
@@ -309,7 +285,8 @@ def cmd_invite(args) -> int:
     exchange(copy, home.shared, sharing)
     person_only = False
     if entry is not None and (entry.get("admitted") or helper_slip_in(copy, helper)):
-        if pending_person_request(home, copy, name, entry["invite"], kinds_sha) is None:
+        if pending_person_request(home, copy, name, entry["invite"], kinds_sha,
+                                  keys.public_key_b64(copy.owner_public_key)) is None:
             if not entry.get("admitted"):
                 entry.update(admitted=True, admitted_at=now_utc())
                 save_entry(home, name, entry)
@@ -348,7 +325,8 @@ def cmd_invite(args) -> int:
         say(f"Everything else travels through the shared folder ({home.shared}), by the bridge or any synced folder.")
         say(f"Waiting for {name}'s request. Press Ctrl-C to stop; `join invite --name {name}` carries on.")
 
-    raw, data, key = wait_for_request(home, name, invite, kinds_sha, args.wait_seconds)
+    raw, data, key = wait_for_request(home, name, invite, kinds_sha, args.wait_seconds,
+                                      keys.public_key_b64(copy.owner_public_key))
     key_id = data["key_id"]   # worked out again by `request_problem` from the request's own fields
     login_problem(data, args.github or entry.get("github"), home, name)
     if "github" in data:
@@ -634,7 +612,8 @@ def cmd_join(args) -> int:
     github = None
     if login is not None:   # the person's own carrier key lives here, in this copy's `keys/`
         github = {"person": person, "person_key": start.carrier_public_b64(copy, person), "github": login}
-    key_id = request_id(helper_b64, github)
+    key_id = request_id(helper_b64, github, owner_b64=code["owner_b64"], invite=code["invite"], copy=name,
+                        kinds_sha256=code["kinds_sha256"])
     request_path = home.requests / f"{name}.json"
     old = read_small(request_path)
     wanted = request_bytes(code, helper_b64, key_id, old, github)

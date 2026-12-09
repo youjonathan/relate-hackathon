@@ -7,7 +7,7 @@ import os
 import secrets
 from pathlib import Path
 
-from . import invitecodes, sshkeys
+from . import invitecodes, keys, sshkeys
 from .copy import Copy, CopyError
 from .invitecodes import StartError
 
@@ -156,7 +156,8 @@ def state(home) -> list[dict]:
             try:
                 raw = invitecodes.read_small(home.requests / f"{name}.json")
                 if raw is not None:
-                    data, _key = invitecodes.request_problem(raw, name, entry["invite"], entry.get("kinds_sha256") or copy.kinds.sha256)
+                    data, _key = invitecodes.request_problem(raw, name, entry["invite"], entry.get("kinds_sha256") or copy.kinds.sha256,
+                                                           keys.public_key_b64(copy.owner_public_key))
                     status, key_id, asked_at = "asked", data["key_id"], data["made_at"]
                     problem = _login_problem(data, entry.get("github"))
             except invitecodes.JoinError:
