@@ -52,6 +52,10 @@ EXCLUDES = ("/.claude/settings.local.json", "/.claude/relate-hooks/")
 CODEX_STATE_DIR = Path(".codex") / "relate-hooks"
 CODEX_SETTINGS = Path(".codex") / "hooks.json"
 CODEX_EXCLUDES = ("/.codex/hooks.json", "/.codex/relate-hooks/")
+OPENCODE_TOOL = "opencode"
+RUN_PROGRAMS = PROGRAMS + (OPENCODE_TOOL,)  # what `run` takes: OpenCode's plugin runs it, but it is not in `PROGRAMS` until its install and screens are in
+OPENCODE_STATE_DIR = Path(".opencode") / "relate-hooks"
+OPENCODE_EXCLUDES = ("/.opencode/relate-hooks/",)  # the plugin `.opencode/plugins/relate.ts` is committed with the project
 CODEX_EVENTS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", "SessionEnd")
 BASE_EVENTS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse")  # the moments installed with every switch off (with `SessionEnd`, and Codex's `Stop`)
 PATCH_TOOLS = ("apply_patch", "Edit", "Write")  # the names Codex's file edits may arrive under
@@ -357,7 +361,7 @@ def now() -> str:
 
 def short_session(session: str, codex: bool = False) -> str:
     """The short form of a session id shown in an Agent's name: the first 8 characters (Claude
-    Code), or the last 8 (Codex)."""
+    Code), or the last 8 (Codex and OpenCode, whose ids are time-ordered; `codex` says which)."""
     return session[-8:] if codex else session[:8]
 
 
@@ -458,6 +462,8 @@ def reach_of(program: str, session: str) -> str:
     when its file name starts with this session's own `CLAUDE_PID`; only when there is no such
     socket, the host id, and only when `CLAUDE_CODE_SESSION_ATTENDED` is `1` (the helper's is `0`
     and its host id is its parent's)."""
+    if program == OPENCODE_TOOL:  # the plugin wakes its own session; nothing outside reads this, and `up`'s Codex wake ignores it
+        return f"opencode-plugin:{session}" if session else ""
     if program == CODEX_TOOL:  # a headless `codex exec` is never reached by `codex queue`: it has no reach
         return f"codex-thread:{session}" if session and not codex_headless() else ""
     env = os.environ
@@ -558,12 +564,17 @@ def decide_command(copy_dir, session: str = "SESSION_ID") -> str:
 
 # ---- the state each session keeps in its working folder -------------------------------------
 
+def state_dir_of(program: str) -> Path:
+    """The folder, in a working folder, where this program's sessions keep their state."""
+    return CODEX_STATE_DIR if program == CODEX_TOOL else OPENCODE_STATE_DIR if program == OPENCODE_TOOL else STATE_DIR
+
+
 def find_folder(start) -> Path | None:
-    """The working folder that holds `.claude/relate-hooks` (or `.codex/relate-hooks`), looking
-    upward from `start`."""
+    """The working folder that holds `.claude/relate-hooks` (or `.codex/relate-hooks`, or
+    `.opencode/relate-hooks`), looking upward from `start`."""
     p = Path(start).resolve()
     for d in (p, *p.parents):
-        if (d / STATE_DIR).is_dir() or (d / CODEX_STATE_DIR).is_dir():
+        if any((d / sd).is_dir() for sd in (STATE_DIR, CODEX_STATE_DIR, OPENCODE_STATE_DIR)):
             return d
     return None
 
@@ -579,8 +590,8 @@ def git_top(start) -> Path:
 
 
 def session_files(folder) -> list[Path]:
-    """Every session state file in the folder, in both state folders (`install.json` is not one)."""
-    return [f for d in (STATE_DIR, CODEX_STATE_DIR) for f in (Path(folder) / d).glob("*.json")
+    """Every session state file in the folder, in every state folder (`install.json` is not one)."""
+    return [f for d in (STATE_DIR, CODEX_STATE_DIR, OPENCODE_STATE_DIR) for f in (Path(folder) / d).glob("*.json")
             if f.name != "install.json"]
 
 
@@ -588,8 +599,10 @@ def program_of(folder, session: str) -> str:
     """Which program a session in this folder belongs to, by where its state file is; a session
     with none yet is Claude Code's (as `claim` has always treated it)."""
     name = f"{sha16(session)}.json"
-    if not (Path(folder) / STATE_DIR / name).exists() and (Path(folder) / CODEX_STATE_DIR / name).exists():
-        return CODEX_TOOL
+    if not (Path(folder) / STATE_DIR / name).exists():
+        for program in (CODEX_TOOL, OPENCODE_TOOL):
+            if (Path(folder) / state_dir_of(program) / name).exists():
+                return program
     return TOOL
 
 
@@ -1208,14 +1221,21 @@ class Run:
         self.told_now: tuple[list, list] = ([], [])  # what `hear` told last: versions, overturns
         self.program = program
         self.codex = program == CODEX_TOOL
-        self.tool = CODEX_TOOL if self.codex else TOOL
-        self.state_dir = CODEX_STATE_DIR if self.codex else STATE_DIR
+        self.opencode = program == OPENCODE_TOOL
+        self.late_ids = self.codex or self.opencode  # session ids that are time-ordered: their last characters tell them apart
+        self.tool = CODEX_TOOL if self.codex else OPENCODE_TOOL if self.opencode else TOOL
+        self.state_dir = state_dir_of(program)
         self.event = data.get("hook_event_name")
         self.session = str(data.get("session_id") or "")
         self.inner = str(data.get("agent_id") or "")
-        if self.codex:  # no CLAUDE_PROJECT_DIR: the top of the git tree that holds the session's cwd
+        if self.opencode and data.get("parent_session_id"):  # a task-tool child: an inner helper of its parent session
+            self.session, self.inner = str(data["parent_session_id"]), self.session
+        if self.late_ids:  # no CLAUDE_PROJECT_DIR: the top of the git tree that holds the session's cwd
             self.cwd = Path(data.get("cwd") or os.getcwd()).resolve()
             self.folder = git_top(self.cwd)
+            workdir = (data.get("tool_input") or {}).get("workdir") if self.opencode and isinstance(data.get("tool_input"), dict) else None
+            if isinstance(workdir, str) and workdir.strip() and data.get("tool_name") == "Bash":  # OpenCode's shell call runs there
+                self.cwd = Path(self.cwd, os.path.expanduser(workdir)).resolve()
         else:
             self.folder = Path(os.environ.get("CLAUDE_PROJECT_DIR") or data.get("cwd") or os.getcwd()).resolve()
             # where the shell is now (Claude Code keeps it inside its allowed folders), not always the project folder
@@ -1225,7 +1245,7 @@ class Run:
         self.agent_id = agent_item_id(self.copy_name, self.session, self.inner)
         self.key = self.inner or "main"
         # Codex session ids are time-ordered, so their first characters repeat: its Agents use the last 8
-        self.agent_name = agent_name(f"{self.folder.name} {short_session(self.session, self.codex)}" + (f" ({data.get('agent_type') or self.inner[:6]})"
+        self.agent_name = agent_name(f"{self.folder.name} {short_session(self.session, self.late_ids)}" + (f" ({data.get('agent_type') or (self.inner[-6:] if self.opencode else self.inner[:6])})"
                                                                            if self.inner else ""))
         self.person_id = None
         with contextlib.suppress(Exception):
@@ -1800,7 +1820,7 @@ class Run:
 
     # -- files
     def note_shell_start(self) -> None:
-        """Codex: a shell call's start time, kept under its `tool_use_id` (older entries dropped)."""
+        """Codex and OpenCode: a shell call's start time, kept under its `tool_use_id` (older entries dropped)."""
         if self.data.get("tool_name") != "Bash" or not self.data.get("tool_use_id"):
             return
         t = time.time()
@@ -1821,7 +1841,8 @@ class Run:
         if start is None:
             return []
         try:
-            out = subprocess.run(["git", "--no-optional-locks", "-C", str(self.folder), "status", "--porcelain=v1", "-z",
+            top = git_top(self.cwd) if self.opencode else self.folder  # OpenCode's shell call may have run in another repo (`workdir`)
+            out = subprocess.run(["git", "--no-optional-locks", "-C", str(top), "status", "--porcelain=v1", "-z",
                                   "--untracked-files=all"],
                                  capture_output=True, timeout=GIT_WAIT).stdout.decode("utf-8", "surrogateescape")
         except (OSError, subprocess.SubprocessError):
@@ -1836,9 +1857,9 @@ class Run:
             if "D" in code or path.startswith(str(self.state_dir) + "/"):
                 continue
             with contextlib.suppress(OSError):
-                st = (self.folder / path).stat()  # a nested repo or folder shows as `nested/`: not a file
+                st = (top / path).stat()  # a nested repo or folder shows as `nested/`: not a file
                 if stat.S_ISREG(st.st_mode) and st.st_mtime >= start - 1:
-                    found.append(str(self.folder / path))
+                    found.append(str(top / path))
         if len(found) > SHELL_FILES_MAX:
             print(f"hooks: {len(found) - SHELL_FILES_MAX} more files changed in this shell call than the "
                   f"{SHELL_FILES_MAX} recorded; the rest were skipped", file=sys.stderr)
@@ -1847,7 +1868,7 @@ class Run:
     def changed_paths(self) -> list[str]:
         tool, tin = self.data.get("tool_name"), self.data.get("tool_input") or {}
         raw: list[str] = []
-        if self.codex:  # an apply_patch call: the paths in its patch text; a shell call: what git shows changed in it
+        if self.codex or (self.opencode and tool in ("Bash", "apply_patch")):  # an apply_patch call: the paths in its patch text; a shell call: what git shows changed in it
             raw = patch_paths(tool, tin) if tool != "Bash" else self.shell_changed(self.shell_start)
         elif tool in WRITE_TOOLS:
             raw = [p for p in (tin.get("file_path"), tin.get("notebook_path")) if isinstance(p, str)]
@@ -1913,12 +1934,16 @@ def patch_paths(tool, tin) -> list[str]:
     if tool not in PATCH_TOOLS or not isinstance(tin, dict):
         return []
     out = []
-    for key in ("command", "input", "patch"):
+    for key in ("command", "input", "patch", "patchText"):  # (`patchText`: OpenCode's apply_patch)
         if isinstance(tin.get(key), str):
             out += [m.strip() for m in PATCH_PATH.findall(tin[key])]
     if isinstance(tin.get("file_path"), str):
         out.append(tin["file_path"])
     return list(dict.fromkeys(p for p in out if p))
+
+
+GUARD_WHY = ("this call would change the gatekeeper's hook settings or the copy folder, "
+             "which the hooks refuse while the switch is on stop")
 
 
 def codex_guard_reason(run: Run) -> str | None:
@@ -1929,8 +1954,7 @@ def codex_guard_reason(run: Run) -> str | None:
     `claim` or `say-back` command passes."""
     tool, tin = run.data.get("tool_name"), run.data.get("tool_input") or {}
     copy_real = os.path.realpath(run.copy)
-    why = ("this call would change the gatekeeper's hook settings or the copy folder, "
-           "which the hooks refuse while the switch is on stop")
+    why = GUARD_WHY
     if tool in PATCH_TOOLS:
         copy_low = copy_real.lower()  # the Mac's disk does not tell .Codex from .codex
         for p in patch_paths(tool, tin):
@@ -1962,8 +1986,7 @@ def guard_reason(run: Run) -> str | None:
     the hooks' own state, or the copy folder. A guard, not a wall."""
     tool, tin = run.data.get("tool_name"), run.data.get("tool_input") or {}
     copy_real = os.path.realpath(run.copy)
-    why = ("this call would change the gatekeeper's hook settings or the copy folder, "
-           "which the hooks refuse while the switch is on stop")
+    why = GUARD_WHY
     if tool in WRITE_TOOLS:
         for p in (tin.get("file_path"), tin.get("notebook_path")):
             if not isinstance(p, str):
@@ -1987,6 +2010,33 @@ def guard_reason(run: Run) -> str | None:
                  f"-m {MODULE} install", f"-m {MODULE} uninstall", "disableAllHooks")
         if any(n in cmd for n in names):
             return why
+    return None
+
+
+def opencode_guard_reason(run: Run) -> str | None:
+    """`guard_reason` for OpenCode: Claude Code's guard, and besides it an edit (a file tool or an apply_patch) of anything
+    under a `.opencode` folder (the plugin and the hooks' state) or of `opencode.json` or `opencode.jsonc`, or of the copy
+    folder (names compared without regard to case), and a shell command that names `.opencode` or `opencode.json`
+    (which also catches `opencode.jsonc`). One exact helper command passes."""
+    reason = guard_reason(run)
+    if reason:
+        return reason
+    tool, tin = run.data.get("tool_name"), run.data.get("tool_input") or {}
+    if tool == "Bash":
+        cmd = str(tin.get("command") or "")
+        if len(cmd) <= FORM_MAX and helper_form(cmd, run.copy):
+            return None
+        low = cmd.lower()
+        return GUARD_WHY if ".opencode" in low or "opencode.json" in low else None
+    if tool in WRITE_TOOLS or tool in PATCH_TOOLS:
+        copy_low = os.path.realpath(run.copy).lower()
+        named = [p for p in (tin.get("file_path"), tin.get("notebook_path")) if isinstance(p, str)] + patch_paths(tool, tin)
+        for p in named:
+            path = os.path.realpath(p if os.path.isabs(p) else run.cwd / p).lower()
+            if path == copy_low or path.startswith(copy_low + os.sep):
+                return GUARD_WHY
+            if ".opencode" in Path(path).parts or Path(path).name in ("opencode.json", "opencode.jsonc"):
+                return GUARD_WHY
     return None
 
 
@@ -3206,7 +3256,7 @@ def handle(run: Run) -> dict | None:
         with contextlib.suppress(Abandon):
             run.confirm_woken()
     if ev == "PreToolUse":
-        if run.codex:
+        if run.late_ids:
             run.note_shell_start()
         does = helper_command(run)  # Codex: a claim, say-back or decide is done here, in every mode
         subject = None if does else rights_subject(run)  # the action classes apply in every mode
@@ -3214,7 +3264,7 @@ def handle(run: Run) -> dict | None:
             return None
         reason = None
         if run.mode == "stop":
-            reason = codex_guard_reason(run) if run.codex else guard_reason(run)
+            reason = codex_guard_reason(run) if run.codex else opencode_guard_reason(run) if run.opencode else guard_reason(run)
             if reason is None:
                 e = run.stopped()
                 reason = deny_reason(e, SHARED_SHOWN if run.codex else None, run.copy) if e else None
@@ -3239,7 +3289,9 @@ def handle(run: Run) -> dict | None:
         with contextlib.suppress(Abandon):
             run.end_session()
         return None
-    if ev == "Stop" and not run.codex:  # Claude Code: only the ask of `sayback_ask`; nothing else is done at a turn's end
+    if ev == "Stop" and run.opencode and run.inner:  # a task child going idle: its parent session's own `Stop` tells
+        return None
+    if ev == "Stop" and not (run.codex or run.opencode):  # Claude Code: only the ask of `sayback_ask`; nothing else is done at a turn's end
         with contextlib.suppress(Abandon):
             reason = run.ask_text()
             return {"decision": "block", "reason": reason} if reason else None
@@ -3249,7 +3301,7 @@ def handle(run: Run) -> dict | None:
     with contextlib.suppress(Abandon):
         run.register()
     if ev == "PostToolUse":
-        if run.codex:
+        if run.late_ids:
             run.shell_start = run.take_shell_start()
         with contextlib.suppress(Abandon):
             run.record_files()
@@ -3265,12 +3317,12 @@ def handle(run: Run) -> dict | None:
         run.register_session(run.st.agent(run.key))
     if woken:
         text = run.wake_ending(text)
-    if ev == "Stop":  # Codex: what is not heard yet goes back to the helper as the reason to go on, else the ask
+    if ev == "Stop":  # Codex and OpenCode: what is not heard yet goes back to the helper as the reason to go on, else the ask
         if not text:
             with contextlib.suppress(Abandon):
                 text = run.ask_text()
         return {"decision": "block", "reason": text} if text else None
-    if ev == "SessionStart" and not run.codex:
+    if ev == "SessionStart" and not run.late_ids:  # (OpenCode's plugin sets the variable itself in the helper's shell)
         env_file = os.environ.get("CLAUDE_ENV_FILE")
         if env_file:
             with contextlib.suppress(OSError), open(env_file, "a") as f:
@@ -3462,7 +3514,7 @@ def wake_look(run: Run) -> tuple[str | None, bool]:
 
 
 def wait_for(copy_dir, mode: str, person: str, data: dict, timeout: float | None = None,
-             poll: float | None = None) -> str | None:
+             poll: float | None = None, program: str = TOOL) -> str | None:
     """The waiting hook (docs/hooks.md, "Waking an idle session"): with the `wake` switch on, ask the running
     gatekeeper every `WAKE_POLL` seconds whether this session has a record it has not heard, and return what the
     other moments would have told it (and the line `WAKE_READ` or `WAKE_QUIET`). Nothing is recorded as heard here: the
@@ -3475,10 +3527,12 @@ def wait_for(copy_dir, mode: str, person: str, data: dict, timeout: float | None
     poll = WAKE_POLL if poll is None else poll
     if not switches.is_on(SWITCH_WAKE, copy_dir) or mode == "record" or not isinstance(data, dict):
         return None
-    if (data.get("hook_event_name") not in WAKE_EVENTS or not data.get("session_id") or data.get("agent_id")
-            or os.environ.get("CLAUDE_CODE_SESSION_ATTENDED") == "0"):
+    opencode = program == OPENCODE_TOOL  # its plugin starts no waiter where it cannot deliver; a task child has none
+    if (data.get("hook_event_name") not in WAKE_EVENTS or not data.get("session_id")
+            or data.get("agent_id") or (opencode and data.get("parent_session_id"))
+            or (not opencode and os.environ.get("CLAUDE_CODE_SESSION_ATTENDED") == "0")):
         return None
-    run = Run(copy_dir, mode, person, data)
+    run = Run(copy_dir, mode, person, data, program)
     margin = WAKE_MARGIN if timeout > 10 * WAKE_MARGIN else 0
     began, ppid = time.time(), os.getppid()
     deadline = time.monotonic() + timeout - margin
@@ -3528,7 +3582,7 @@ def wait_main(args) -> int:
             event = data.get("hook_event_name") if isinstance(data, dict) else None
             if local_entries_work(args.via_shared, args.program, event if isinstance(event, str) else None, wait=True):
                 return 0
-        text = wait_for(args.copy, args.mode, args.person, data)
+        text = wait_for(args.copy, args.mode, args.person, data, program=args.program)
         if text:
             print(text, file=sys.stderr, flush=True)
             return 2
@@ -3579,7 +3633,7 @@ def claim(copy_dir, choice: str, title: str, folder=None, session: str | None = 
     if name is None:
         raise HooksError(f"{copy} is not a copy folder")
     program = program_of(base, session)
-    with State(base, session, CODEX_STATE_DIR if program == CODEX_TOOL else STATE_DIR) as st:
+    with State(base, session, state_dir_of(program)) as st:
         return claim_in(st, copy, name, choice, title, base, session, program, option)
 
 
@@ -3591,7 +3645,7 @@ def claim_in(st, copy: Path, name: str, choice: str, title: str, base: Path, ses
     person = st.data.get("person") or ""
     run = Run(copy, "record", person, {"session_id": session, "hook_event_name": "claim"}, program)
     run.folder, run.st = base, st
-    run.agent_name = agent_name(f"{base.name} {short_session(session, program == CODEX_TOOL)}")
+    run.agent_name = agent_name(f"{base.name} {short_session(session, program in (CODEX_TOOL, OPENCODE_TOOL))}")
     run.gate = gate
     try:
         if option is not None:  # a task on an option: refused unless the option is open
@@ -3653,7 +3707,7 @@ HEARD_QUERY = ("MATCH (a:Agent {id: $a})-[:HEARD]->(h:Heard {id: $h})-[:OF]->(v:
 def said_path(base, session: str) -> Path:
     """The file of the versions this session has recorded a line for, next to its state file (no lock: lines are
     only appended, and `sayback_ask` only reads it)."""
-    state_dir = CODEX_STATE_DIR if program_of(base, session) == CODEX_TOOL else STATE_DIR
+    state_dir = state_dir_of(program_of(base, session))
     return Path(base) / state_dir / f"{sha16(session)}.said"
 
 
@@ -3804,7 +3858,7 @@ def session_work(base, session: str) -> str | None:
     """The id of the session's current Work (its latest claim), read from the session's state file;
     None when it has taken no task."""
     try:
-        data = json.loads((Path(base) / (CODEX_STATE_DIR if program_of(base, session) == CODEX_TOOL else STATE_DIR)
+        data = json.loads((Path(base) / state_dir_of(program_of(base, session))
                            / f"{sha16(session)}.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
@@ -3890,6 +3944,9 @@ def installed_mode(base, program: str) -> str | None:
     entries when they would run `UserPromptSubmit` (`local_entries_work`), else this clone's kit file when the
     shared files are in the folder (`shared_present`); None when neither is there or it cannot be read."""
     try:
+        if program == OPENCODE_TOOL:  # no settings file of its own: the plugin reads the kit file at every moment
+            found = (read_kit(base) or {}).get("RELATE_MODE")
+            return found if found in MODES else None
         codex = program == CODEX_TOOL
         if local_entries_work(base, program, "UserPromptSubmit"):
             found = status_in(base, CODEX_SETTINGS if codex else SETTINGS).get("mode")
@@ -4693,14 +4750,14 @@ def main(argv=None) -> int:
     r.add_argument("--copy", required=True)
     r.add_argument("--mode", choices=MODES, required=True)
     r.add_argument("--person", default="")
-    r.add_argument("--program", choices=PROGRAMS, default=TOOL)
+    r.add_argument("--program", choices=RUN_PROGRAMS, default=TOOL)
     r.add_argument("--via-shared", metavar="FOLDER",
                    help="run by the shared launcher: do nothing when FOLDER's local entries work and run this moment")
     w = sub.add_parser("wait", help="the waiting hook of `wake`: wakes an idle Claude Code session (exit code 2) when a record for it comes")
     w.add_argument("--copy", required=True)
     w.add_argument("--mode", choices=MODES, required=True)
     w.add_argument("--person", default="")
-    w.add_argument("--program", choices=(TOOL,), default=TOOL)
+    w.add_argument("--program", choices=(TOOL, OPENCODE_TOOL), default=TOOL)
     w.add_argument("--via-shared", metavar="FOLDER", help="run by the shared launcher: do nothing when FOLDER's local entries run the waiter")
     c = sub.add_parser("claim", help="take a task: a Work that serves a part")
     c.add_argument("--copy", required=True)
