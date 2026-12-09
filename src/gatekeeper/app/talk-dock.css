@@ -5,7 +5,7 @@
 body.td-open .scr{margin-right:420px}
 .sky-on .td{background:transparent;border-left-color:rgba(190,210,255,.13)}
 .sky-on .td::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:linear-gradient(rgba(110,135,220,.04),rgba(110,135,220,.04)),rgb(15,22,50);
-  -webkit-mask-image:linear-gradient(90deg,transparent 0,#000 64px);mask-image:linear-gradient(90deg,transparent 0,#000 64px)}   /* the glass of the main card painted in full over the card's own moon layer (the moon is that layer's top picture, so nothing behind the panel can blur it away); at the dock's left border the glass thins to nothing over 64 px, so the moon's glow fades out into the panel instead of ending on a hard vertical edge, and no word sits on it (the first bubble starts 40 px in, where the glass is two thirds painted) */
+  -webkit-mask-image:linear-gradient(90deg,transparent 0,#000 40px);mask-image:linear-gradient(90deg,transparent 0,#000 40px)}   /* the glass of the main card painted in full over the card's own moon layer (the moon is that layer's top picture, so nothing behind the panel can blur it away); at the dock's left border the glass thins to nothing over 40 px, so the moon's glow fades out into the panel instead of ending on a hard vertical edge, and no word sits on it (the first bubble starts 40 px in, where the glass is whole) */
 .sky-on .td .near-moon{background-image:none}   /* no moon shows here, so no plate behind a word, and a word the sky marked moon-white goes back to the colour its own rule gives it */
 .sky-on .td .moonlit{color:inherit}
 .sky-on .td :is(.tc-lk,.tc-err,.tc-edit-l,.tr-go,.tn-note,.td-hide,.td-cant,.td-err,.tc-pill.tc-small,.tc-b.tc-failed).moonlit{color:var(--text2)}
