@@ -646,3 +646,12 @@ def test_decided_block_link_is_empty_or_the_product_route():
     assert talkchat.decided_block({"count": 0}) == {"count": 0, "line": "", "link": ""}
     assert talkchat.decided_block({"count": 1})["line"] == "AI helpers decided 1 thing without a person."
     assert talkchat.decided_block({"count": 3})["link"] == "#/product"
+
+
+def test_a_news_line_no_demo_step_shows_offers_no_open_the_demo_button():
+    from gatekeeper import talknext
+    lines = [{"id": "a", "line": "Texts was added.", "at": "2026-11-28T11:00:00Z", "check": talknext.CHECK_NONE},
+             {"id": "b", "line": "Reminders was changed.", "at": "2026-11-28T11:01:00Z", "check": "All worked."},
+             {"id": "c", "line": "Groundwork was kept.", "at": "2026-11-28T11:02:00Z"}]
+    out = {m["id"]: [b["label"] for b in m["buttons"]] for m in talkchat._live_news({"lines": lines}, [])}
+    assert out == {"news:a": [], "news:b": ["Open the demo", "Later"], "news:c": []}
