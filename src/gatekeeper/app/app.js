@@ -37,6 +37,7 @@
     laptop: '<path d="M2.5 4h9M4.2 7h5.6M5.8 10h2.4"/>',
     demo: '<rect x="2.5" y="3" width="9" height="8" rx="1.5"/><path d="M6 5.6v2.8l2.4-1.4z"/>',
     research: '<path d="M3 3.5h8M3 7h8M3 10.5h5"/><circle cx="10.5" cy="10.5" r="1.6"/>',
+    agents: '<rect x="2.5" y="2.5" width="9" height="9" rx="2"/><path d="M5 7.2l1.5 1.5L9.2 5.6"/>',
     event: '<path d="M4 12V2.5"/><path d="M4 3h6.2l-1.4 2.3 1.4 2.3H4"/>',
     copy: '<rect x="5" y="5" width="6.5" height="6.5" rx="1.2"/>' +
       '<path d="M9 5V3.7a1.2 1.2 0 0 0-1.2-1.2H3.7a1.2 1.2 0 0 0-1.2 1.2v4.1A1.2 1.2 0 0 0 3.7 9H5"/>'
@@ -748,6 +749,7 @@
     h += navItem('notes', ICON.notes, 'Notes', '', nav === 'notes');
     if (switchOn('research')) h += navItem('research', ICON.research, 'Research', '', nav === 'research');
     h += navItem('helpers', ICON.helpers, 'AI helpers', dot + (nHelpers == null ? '' : nHelpers), nav === 'helpers');
+    if (switchOn('overnight')) h += navItem('agents', ICON.agents, 'Agents', '', nav === 'agents');
     h += navItem('graph', ICON.graph, 'Graph', '', nav === 'graph');
     var laptops = [];
     var c = state.copies;
