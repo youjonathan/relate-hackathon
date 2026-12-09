@@ -618,3 +618,99 @@ def test_the_mark_is_written_once_on_a_disk_without_hard_links(tmp_path, monkeyp
         assert layout.read_json(run.run_json)["stopped_at"]
     finally:
         reap(record["pid"])
+
+
+def test_a_start_writing_its_record_again_after_finishs_first_pass_does_not_leave_it_running(tmp_path, monkeypatch, quiet_finish):
+    """The Start (holding run_lock) has written its record with a pid; finish's first, lock-free pass ends it; then
+    the Start writes its own in-memory copy again, which wipes `ended_at`. The last listing under the lock ends any
+    record that still says running, whether or not the first pass tried it."""
+    run, proj, home = hand_run(tmp_path)
+    kit = layout.find_kit(proj, home)
+    monkeypatch.setattr(runner, "up_running", lambda kit: True)
+    monkeypatch.setattr(runner.plan, "read_plan", lambda copy, idea=None: {
+        "parts": [{"id": "p9", "title": "P nine"}], "versions": [{}], "fork": False})
+    monkeypatch.setattr(runner.plan, "why_not", lambda *a, **k: None)
+    monkeypatch.setattr(runner, "_claude_ready", lambda cmd, environ: None)
+    written, first_pass_done, made = threading.Event(), threading.Event(), {}
+    check_refs = runner.Night.check_refs
+
+    def after_first_pass(self):  # `finish` calls this right after its first, lock-free listing
+        first_pass_done.set()
+        return check_refs(self)
+
+    monkeypatch.setattr(runner.Night, "check_refs", after_first_pass)
+
+    def start_helper(self, the_plan, part, program):
+        n = self.claim_number()
+        rec = hand_helper(self.run, n, seconds=60)
+        made["record"] = rec
+        written.set()
+        first_pass_done.wait(60)
+        layout.write_json(self.run.helper(n).record, dict(rec, start_commit="abc"))  # its second write, from its own copy
+        return rec
+
+    monkeypatch.setattr(runner.Night, "start_helper", start_helper)
+    agent = threading.Thread(target=lambda: runner.start_one(kit, run, "p9", "claude"))
+    agent.start()
+    try:
+        assert written.wait(30)
+        runner.Night(run).finish("stop-time")
+        agent.join(60)
+        record = layout.read_json(run.helper(made["record"]["n"]).record)
+        assert layout.read_json(run.run_json)["stopped_at"]
+        assert record.get("ended_at") and record["end_reason"] == "stop-time"
+        assert not procs.any_left(record["pid"])
+    finally:
+        reap((made.get("record") or {}).get("pid"))
+
+
+def test_a_start_adding_to_its_record_keeps_what_the_run_wrote_to_it_meanwhile(tmp_path):
+    run, proj, home = hand_run(tmp_path)
+    night = runner.Night(run)
+    held = {"n": 1, "pid": 5, "part": {"id": "p1", "title": "P"}}
+    layout.write_json(run.helper(1).record, dict(held, ended_at="2026-01-01T00:00:00Z", end_reason="stopped",
+                                                 wip_commit="abc123"))
+    merged = night.add_to_record(1, held, start_commit="def")
+    on_disk = layout.read_json(run.helper(1).record)
+    assert merged == on_disk
+    assert on_disk["start_commit"] == "def" and on_disk["ended_at"] and on_disk["wip_commit"] == "abc123"
+
+
+def test_a_helper_ended_twice_keeps_the_work_in_progress_commit_of_the_first_end(tmp_path):
+    run, proj, home = hand_run(tmp_path)
+    night = runner.Night(run)
+    record = hand_helper(run, 1, seconds=1)
+    try:
+        record["wip_commit"] = "abc123"  # nothing is left to commit now: the worktree does not exist
+        ended = night.end_helper(record, "stopped")
+        assert ended["wip_commit"] == "abc123"
+    finally:
+        reap(record["pid"])
+
+
+def test_a_mark_that_cannot_be_written_does_not_keep_the_checker_from_stopping_helpers(tmp_path, monkeypatch):
+    run, proj, home = hand_run(tmp_path)
+    record = hand_helper(run, 1, seconds=60)
+    try:
+        night = runner.Night(run)
+        layout.write_json(run.stop_request, {"at": layout.utc_now()})
+        tries = []
+
+        def no_room(self, reason):
+            tries.append(reason)
+            raise OSError(28, "No space left on device")
+
+        monkeypatch.setattr(runner.Night, "mark_stopping", no_room)
+        night.stop_check()  # does not raise
+        assert night.stop_reason == "stopped" and night.stopped_early
+        deadline = time.monotonic() + 10
+        while procs.any_left(record["pid"]) and time.monotonic() < deadline:
+            time.sleep(0.1)
+        assert not procs.any_left(record["pid"])
+        assert "the stopping mark could not be written: [Errno 28]" in run.log.read_text()
+        time.sleep(1.05)
+        night.stop_check()  # the next check tries the mark again
+        assert len(tries) == 2
+        assert run.log.read_text().count("the stopping mark could not be written") == 1  # said once
+    finally:
+        reap(record["pid"])

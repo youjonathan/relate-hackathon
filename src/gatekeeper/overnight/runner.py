@@ -506,6 +506,7 @@ class Night:
         self.stop_done: set[int] = set()        # the helpers whose group the stop checks have seen gone
         self.stop_tries: dict[int, int] = {}    # helper -> how many times the stop checks tried to stop its group
         self.last_check = 0.0
+        self.mark_problem: str | None = None    # the last reason the stopping mark could not be written (logged once)
         self.check_guard = threading.Lock()  # one stop check at a time: the checker thread and the merge's own poll share it
         self.cause: str | None = None   # why a "cap" stop came: "usage-cap", "claude-limit" or "codex-limit"
         self.skipped: set[str] = set()
@@ -616,12 +617,9 @@ class Night:
         git_digest = self.git_file_digest(worktree) if program == "codex" else None
         record = (codex if program == "codex" else claude).start(ctx)
         if start_commit:  # where its branch started: the safety checks start there, not at a branch it can move
-            record["start_commit"] = start_commit
-            write_json(self.run.helper(n).record, record)
+            record = self.add_to_record(n, record, start_commit=start_commit)
         if digest and not record.get("end_reason"):
-            record["hooks_json_sha256"] = digest
-            record["git_file_sha256"] = git_digest
-            write_json(self.run.helper(n).record, record)
+            record = self.add_to_record(n, record, hooks_json_sha256=digest, git_file_sha256=git_digest)
         if record.get("end_reason"):
             line = record.get("claim_line") or record["end_reason"]
             log(self.run, f"helper {n:02d} ({part['title']}): not started: {line}")
@@ -633,6 +631,16 @@ class Night:
         else:
             log(self.run, f"helper {n:02d} ({part['title']}): started {program}, process {record['pid']}")
         return record
+
+    def add_to_record(self, n: int, record: dict, **fields) -> dict:
+        """Adds fields to the helper's record as it is on disk now, not as the Start holds it: the checker thread or
+        `finish` may have ended the helper since `claude.start` wrote it, and writing the Start's own copy back would
+        make an ended helper run again. Returns the record written."""
+        path = self.run.helper(n).record
+        merged = dict(read_json(path) or record)
+        merged.update(fields)
+        write_json(path, merged)
+        return merged
 
     def codex_hooks_failed(self, the_plan: dict, part: dict, record: dict, line: str) -> dict | None:
         """The hooks check refused a Codex helper: Codex is off for the rest of the night and the part is not
@@ -818,9 +826,9 @@ class Night:
         held: list[str] = []
         failed: list[str] = []
         keyed: list[str] = []
-        record["wip_commit"] = merge.commit_wip(
+        record["wip_commit"] = (merge.commit_wip(
             worktree, f"{DISPLAY}: {part.get('title', '')} (helper {n}, {reason})", held,
-            failed, keyed) if worktree.is_dir() else None
+            failed, keyed) if worktree.is_dir() else None) or record.get("wip_commit")  # an end done twice keeps the first one's commit
         if failed:
             log(self.run, f"helper {n:02d}: its work could not be committed: {failed[0]}")
             self.note(f"Helper {n}'s work could not be committed ({failed[0]}); it stays uncommitted in its folder, "
@@ -1005,7 +1013,15 @@ class Night:
                 self.set_stop_reason("cap", "usage-cap")
         reason = self.stop_reason
         if reason is not None:
-            self.mark_stopping(reason)
+            try:
+                self.mark_stopping(reason)
+            except Exception as problem:  # the mark must never keep the checker from stopping the helpers; the next check tries it again
+                if self.mark_problem != str(problem):
+                    self.mark_problem = str(problem)
+                    try:
+                        log(self.run, f"the stopping mark could not be written: {problem}")
+                    except Exception:
+                        pass
 
     def set_stop_reason(self, reason: str, cause: str | None = None) -> str:
         """The one place the run's stop reason is set: the first reason stays (the checker thread, the signal
@@ -1280,7 +1296,7 @@ class Night:
         except Exception as problem:
             log(self.run, f"the closing demo check could not be saved: {problem}")
         with run_lock(self.run):  # waits for a Start that was building its helper when the stop came, which then has its record
-            self.end_running(reason, tried)  # one last listing: ends any helper that appeared
+            self.end_running(reason, set())  # one last listing: ends any helper that appeared, and any record a Start wrote again as running after the first pass
             self.data["stopped_at"] = utc_now()  # written under the lock: no Start can add a helper after this
             self.data["stop_reason"] = reason
             if reason == "cap" and self.cause:
