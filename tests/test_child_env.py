@@ -13,6 +13,7 @@ import signal
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 import pytest
 
@@ -36,7 +37,10 @@ def children_env_names(world) -> list:
 
 
 def environment_of(pid: int) -> str:
-    """The environment a running process was started with, as `ps` shows it (own processes only)."""
+    """The environment a running process was started with (own processes only): /proc on Linux, `ps -Eww` on macOS."""
+    proc = Path(f"/proc/{pid}/environ")
+    if proc.exists():
+        return " ".join(proc.read_bytes().decode("utf-8", "replace").split("\0"))
     return subprocess.run(["ps", "-Eww", "-p", str(pid), "-o", "command="], capture_output=True, text=True).stdout
 
 
