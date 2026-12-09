@@ -693,7 +693,7 @@
     return h;
   }
 
-  function hasBuilder(model, id) { return helperLines(model.serving, id).length > 0 || anyoneUnder(model, id); }
+  function hasBuilder(model, id) { return helperLines(model.serving, id).length > 0 || anyoneUnder(model, id) || !!handedTo(id); }
 
   // How many scoring lines have a part answering them that no one is building (the rule "No one is building this yet" uses).
   function waitingLines(lines, model) {
