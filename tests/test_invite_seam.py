@@ -7,7 +7,7 @@ import json
 
 import pytest
 
-from gatekeeper import invites, invitetalk, pageserver, switches, talkchat
+from gatekeeper import invites, invitetalk, invitewrites, pageserver, switches, talkchat
 from test_pageserver import run_app
 from test_talk_routes import Live, example  # noqa: F401  (the saved example copy)
 
@@ -42,9 +42,9 @@ def test_on_the_routes_answer_for_a_laptop_that_is_not_the_owners(example, monke
     page = Live(example)
     try:
         status, got = page.get("/api/invite")
-        assert status == 200 and got["can_invite"] is False and got["invites"] == [] and "not the owner's" in got["why"]
+        assert status == 200 and got["can_invite"] is False and got["invites"] == [] and got["why"] == invitewrites.NOT_OWNER_PAGE
         status, body = page.post("/api/invite", {"name": "priya"})
-        assert status == 409 and body["ok"] is False and "not the owner's" in body["reason"]
+        assert status == 409 and body["ok"] is False and body["reason"] == invites.NOT_OWNER
         assert page.get("/api/switches")[1]["invite"] is True
     finally:
         page.stop()

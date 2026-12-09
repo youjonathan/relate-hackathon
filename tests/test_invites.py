@@ -10,7 +10,7 @@ import shutil
 
 import pytest
 
-from gatekeeper import invites, join, keys, start
+from gatekeeper import invites, invitewrites, join, keys, start
 from test_join import World, home_is_a_temporary_folder  # noqa: F401
 from test_talk_routes import Live, example  # noqa: F401  (the saved example copy, which is not an owner's)
 
@@ -183,7 +183,7 @@ def test_on_a_laptop_that_is_not_the_owners_it_says_so_plainly(example, monkeypa
     try:
         status, got = page.get("/api/invite")
         assert status == 200 and got["can_invite"] is False and got["invites"] == []
-        assert got["why"] == invites.NOT_OWNER and "\n" not in got["why"]
+        assert got["why"] == invitewrites.NOT_OWNER_PAGE and "\n" not in got["why"]
         status, body = page.post("/api/invite", {"name": "quinn"})
         assert status == 409 and body["reason"] == invites.NOT_OWNER
     finally:
