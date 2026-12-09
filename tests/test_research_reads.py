@@ -490,7 +490,7 @@ def test_get_api_switches_over_http(empty):
         page.stop()
 
 
-def test_the_page_server_reads_the_copy_folders_run_file_as_everything_else_does(tmp_path, monkeypatch):
+def test_the_page_server_reads_the_copy_folders_run_file_as_everything_else_does(tmp_path, monkeypatch, wake_off):
     from gatekeeper import pageserver, switches
     monkeypatch.setenv(switches.ENV, "wake")
     assert switches.write_run(tmp_path)  # what `up` writes for its run

@@ -755,7 +755,7 @@ def test_join_never_changes_committed_hook_files_that_are_older_than_the_code(tm
     assert "Commit these files" in out
 
 
-def test_join_says_the_same_line_when_the_committed_files_have_more_moments_than_this_laptops_switches_want(tmp_path, capsys, monkeypatch):
+def test_join_says_the_same_line_when_the_committed_files_have_more_moments_than_this_laptops_switches_want(tmp_path, capsys, monkeypatch, wake_off):
     """The owner ran `start` with `wake` on (the files hold Stop and the waiting entries); this laptop's switches are off."""
     from gatekeeper import join as join_mod
 
