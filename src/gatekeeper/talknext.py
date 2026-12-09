@@ -447,8 +447,9 @@ def check_text(parts: list, by_part: dict | None) -> str:
 
 
 def check_shown(parts: list, by_part: dict | None) -> bool:
-    """Whether at least one of these parts has a demo step that shows it (so the demo has something to open)."""
-    return bool(parts and by_part is not None and any(by_part.get(i) for i, _ in parts))
+    """Whether at least one of the parts `check_text` names (all of one part, else the first `CHECK_PARTS_MAX`) has a
+    demo step that shows it (so the demo has something to open)."""
+    return bool(parts and by_part is not None and any(by_part.get(i) for i, _ in parts[:CHECK_PARTS_MAX]))
 
 
 def build_events(changes: list, questions: list, helpers: list, handouts: dict, messages: list, names: dict) -> list[dict]:
