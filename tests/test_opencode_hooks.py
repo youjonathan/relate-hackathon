@@ -129,9 +129,9 @@ def state_of(world, session=OS):
 
 # ---- the program, its folder and its names -------------------------------------------------
 
-def test_opencode_is_a_run_program_but_not_yet_one_that_can_hear():
-    assert hooks.OPENCODE_TOOL == "opencode" and "opencode" not in hooks.PROGRAMS  # the screens' list waits for the install
-    assert hooks.RUN_PROGRAMS == hooks.PROGRAMS + ("opencode",)
+def test_opencode_is_a_run_program_and_one_that_can_hear():
+    assert hooks.OPENCODE_TOOL == "opencode" and "opencode" in hooks.PROGRAMS  # the screens' lists are pinned to it
+    assert hooks.RUN_PROGRAMS == hooks.PROGRAMS
     assert hooks.short_session(OS, True) == OS[-8:]
 
 
