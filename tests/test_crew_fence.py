@@ -82,7 +82,7 @@ def team_context():
 
 def test_a_job_call_and_the_editor_call_get_the_swapped_prompt_and_no_team_text_in_argv(tmp_path, monkeypatch):
     log = env_for(tmp_path, monkeypatch, {"editor": {"text": "report"}})
-    r = runner(tmp_path, team_context())
+    r = runner(tmp_path / "team@home", team_context())   # the editor's input path holds an at sign
     job = r.jobs[0]
     for j in r.jobs:
         (r.dir / j.name).mkdir(exist_ok=True)
@@ -100,6 +100,10 @@ def test_a_job_call_and_the_editor_call_get_the_swapped_prompt_and_no_team_text_
     for c in got:
         assert "@" not in c["prompt"]
         assert "id_rsa" not in " ".join(c["argv"]) and "Shift Match" not in " ".join(c["argv"])
+        assert crew.AT_NOTE in c["prompt"]   # both the job's prompt and the editor's tell the call what ＠ means
+    editor = next(c for c in got if c["job"] == "editor")
+    assert f"team{AT}home" in editor["prompt"] and "team@home" not in editor["prompt"]   # the input path, swapped
+    assert "team@home" not in " ".join(editor["argv"]) and "Job: editor" not in " ".join(editor["argv"])   # no prompt text in argv
     mine = next(c for c in got if c["job"] == job.name)
     assert "Shift Match ＠~/.ssh/id_rsa" in mine["prompt"] and "Calendar ＠~/.ssh/id_rsa" in mine["prompt"]
     assert "original, see ＠~/.ssh/id_rsa" in mine["prompt"]   # the event's scoring line
@@ -127,6 +131,7 @@ def test_the_closing_line_is_read_back_with_at_signs(tmp_path):
     review = next(x for x in r.jobs if x.name == "review-1")
     item = review.checklist[0]["item"]
     assert "@~/.ssh/id_rsa" in item   # a checklist item that quotes a team's part title
+    review.checklist[0]["key"] = None   # no part id to match by: only the item's own words, so only `restored` can make them match
     review.call = Said({"done": [claudecode.fence(item)], "left": []})
     r.end_call(review, stopped=False)
     assert review.done[0] is True

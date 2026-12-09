@@ -458,6 +458,12 @@ def context_text(ctx: dict, pages: dict, tags: bool = False) -> str:
     return "\n".join(lines)
 
 
+# every prompt is sent with each at sign swapped for `＠` (claudecode.fence), so the model is told what the swap means; the
+# sentence itself names the at sign in words, since the swap would change a literal one
+AT_NOTE = ("In this prompt the full-width ＠ stands for the at sign: in any web address you fetch or file path you read, "
+           "write a plain at sign in its place.")
+
+
 def render_prompt(job: str, round_no: int, rounds: int, ctx: dict, pages: dict, checklist: list[dict],
                   done: list[bool], own_titles: list[str]) -> str:
     kind = "review" if job.startswith("review-") else job
@@ -474,7 +480,7 @@ def render_prompt(job: str, round_no: int, rounds: int, ctx: dict, pages: dict, 
     body = (text.replace("{{CONTEXT}}", context_text(ctx, pages, tags=judge)).replace("{{NOTE_USAGE}}", NOTE_USAGE)
             .replace("{{OWN_NOTES}}", mine).replace("{{FINAL_LINE}}", final)
             .replace("{{CHECKLIST}}", "\n".join(f"- [ ] {c['item']}" for c in checklist)))
-    return f"Job: {job}\nRound: {round_no} of {rounds}\n\n{body}"
+    return f"Job: {job}\nRound: {round_no} of {rounds}\n\n{AT_NOTE}\n\n{body}"
 
 
 def editor_reserve(cap_usd: float) -> float:
@@ -1093,7 +1099,7 @@ class Runner:
         input_path.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
         prompt = (PROMPTS / "editor.md").read_text(encoding="utf-8").replace("{{STOPPED}}", str(self.reason)).replace(
             "{{INPUT_FILE}}", str(input_path))
-        prompt = f"Job: editor\nRound: 1 of 1\n\n{prompt}"
+        prompt = f"Job: editor\nRound: 1 of 1\n\n{AT_NOTE}\n\n{prompt}"
         left = round(editor_reserve(self.rules["cap_usd"]) + max(self.jobs_cap - self.cost, 0.0), 4)  # the reserve plus what the jobs left
         capped = left < MIN_CALL_USD  # nothing (or under a cent) is left: the runner writes the report itself
         argv = tools_argv(self.opts["claude"], model=self.rules["model"], session="", resume=False, budget=left, read_only=True)
