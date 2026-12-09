@@ -343,7 +343,7 @@
     st.tab = t.getAttribute('data-ch-tab') === 'parts' ? 'parts' : null;
     App.redraw();
     var bar = document.getElementById('ch-tabs');
-    if (bar && t.classList.contains('ch-allp') && bar.scrollIntoView) bar.scrollIntoView({ block: 'start' });
+    if (bar && t.classList && t.classList.contains('ch-allp') && bar.scrollIntoView) bar.scrollIntoView({ block: 'start' });
   }
   function onOvClick(e) { if (ov) ov.click(e); }
   function onOvInput(e) { if (ov) ov.input(e); }

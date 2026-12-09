@@ -88,9 +88,13 @@ LAPTOPS2 = [{"copy": "maya", "signed_here": True, "has_it_at": SIGNED},
             {"copy": "theo", "signed_here": False, "has_it_at": HEARD}]
 
 
+OPENING = "The team changed the product at 11:02: Volunteers sign up by text message, not in an app."
+
+
 def change2(helpers=None, laptops=None):
     return {"found": True, "current": True, "version": {"id": V2}, "helpers": copy.deepcopy(HELPERS2 if helpers is None else helpers),
-            "laptops": copy.deepcopy(LAPTOPS2 if laptops is None else laptops), "coverage": "x"}
+            "laptops": copy.deepcopy(LAPTOPS2 if laptops is None else laptops), "coverage": "x",
+            "opening": {"agent-theo-codex1": OPENING}}
 
 
 def spec(after=48, vid=V2, changes=None, answer=None, parts=PARTS2, recs=None, hash_=None, copies_over=None, extra=None):
@@ -156,9 +160,9 @@ def test_head_counts_every_helper_not_heard():
     assert "2 not heard for 1 min" in text(page)
 
 
-def test_the_dots_button_does_nothing():
+def test_the_head_has_no_dots_button():
     page = run_screen(spec())["screen"]
-    assert re.search(r'<span class="ib inert">', page)
+    assert 'class="ib' not in page.split('<h1 class="d-title">')[0]
 
 
 # ---- title, signed line, reason ----
@@ -194,12 +198,12 @@ def test_summary_names_dropped_new_and_counts_kept():
     page = run_screen(spec())["screen"]
     assert re.search(r'<span class="k red">Dropped</span>Calendar view, Drag-to-swap, Google sign-in<span class="gap"></span>'
                      r'<span class="k acc">New</span>Texts<span class="gap"></span><span class="k">4 kept</span>'
-                     r'<span class="lnk inert">All 8 parts</span>', page)
+                     r'<span class="lnk ch-allp" data-ch-tab="parts">All 8 parts</span>', page)
 
 
-def test_summary_of_a_first_version_is_all_parts_only():
+def test_a_replaced_version_has_no_parts_link_since_it_has_no_tabs_to_open():
     page = run_screen(spec(hash_="#/change/" + V1))["screen"]
-    assert '<div class="sum"><span class="lnk inert">All 7 parts</span></div>' in page
+    assert "All 7 parts" not in page and 'class="sum"' not in page and "data-ch-tab" not in page
 
 
 def test_summary_leaves_out_dropped_when_nothing_dropped():
@@ -231,8 +235,8 @@ def test_became_with_neither_is_left_out():
 
 def test_tabs():
     page = run_screen(spec())["screen"]
-    assert '<span class="tab act">AI helpers<span class="n">5</span></span>' in page
-    assert '<span class="tab inert">Parts<span class="n">8</span></span>' in page
+    assert '<span class="tab act" data-ch-tab="helpers">AI helpers<span class="n">5</span></span>' in page
+    assert '<span class="tab" data-ch-tab="parts">Parts<span class="n">8</span></span>' in page
 
 
 def test_groups_come_not_heard_first_then_heard_each_by_name():
@@ -276,7 +280,7 @@ def test_not_heard_row_opens_with_the_explanation_and_the_last_step():
     assert ("It will hear at its next step, and anything it builds before then is marked “built before it heard”. "
             "Nothing for you to do: if it has stopped, its owner starts it again.") in page
     assert "Copy a message for its owner" in page
-    assert f'data-go="#/helpers/agent-theo-codex1">Open theo-codex-1<kbd>↵</kbd>' in page
+    assert f'<span class="btn sm" data-go="#/helpers/agent-theo-codex1">Open theo-codex-1</span>' in page
 
 
 def test_the_explanation_names_the_owner_when_the_helper_has_a_person():
@@ -465,6 +469,28 @@ def test_the_copy_button_uses_the_frames_copy_icon():
     assert '<rect x="5" y="5" width="6.5" height="6.5" rx="1.2"/>' in page.split("Copy a message")[0].split('<div class="acts">')[-1]
 
 
+def test_the_copy_button_copies_the_line_the_helper_hears_at_its_next_step():
+    page = run_screen(spec())["screen"]
+    btn = re.search(r'<button type="button" class="btn sm" data-copy="([^"]*)">', page)
+    assert btn and htmllib.unescape(btn.group(1)) == OPENING
+
+
+def test_no_copy_button_when_the_page_has_no_line_for_the_helper():
+    ans = change2()
+    ans["opening"] = {}
+    page = run_screen(spec(answer=ans))["screen"]
+    assert "data-copy" not in page and "Copy a message" not in page and "Open theo-codex-1" in page
+
+
+def test_the_parts_tab_lists_the_parts_and_all_parts_opens_it():
+    out = run_screen(dict(spec(), steps=[{"click": {"attrs": {"data-ch-tab": "parts"}}}]))
+    page = out["steps"][-1]["screen"]
+    t = text(page)
+    assert '<span class="tab act" data-ch-tab="parts">Parts' in page and "Has not heard" not in t
+    assert "Dropped 3 Calendar view Drag-to-swap Google sign-in New 1 Texts Kept 4" in t
+    assert 'class="lnk ch-allp" data-ch-tab="parts">All 8 parts' in page
+
+
 def test_yours_by_laptop_when_the_helper_has_no_person():
     page = run_screen(spec(copies_over={"replay_of": "theo", "person": None}))["screen"]
     assert re.findall(r'title="([\w-]+)">[\w-]+</span><span class="mine">yours', page) == ["theo-codex-1", "theo-codex-2"]
@@ -542,7 +568,7 @@ def test_a_hostile_line_is_only_ever_text(hostile):
     out = run_screen(spec(answer=with_said({"agent-maya-opencode": hostile})))
     html = out["screen"]
     assert "<script" not in html and "<img" not in html and "<b onmouseover" not in html
-    assert not re.search(r"<(?!/?(?:div|span|aside|section|h1|svg|path|rect|circle|g|kbd|b)\b)", html)
+    assert not re.search(r"<(?!/?(?:div|span|aside|section|h1|svg|path|rect|circle|g|kbd|b|button)\b)", html)
     got = saylines(html)
     assert len(got) == 1
     assert htmllib.unescape(got[0][0]) == htmllib.unescape(got[0][1]) == "Said back: “" + hostile + "”"
