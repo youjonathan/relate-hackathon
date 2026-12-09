@@ -123,7 +123,7 @@
   };
   var PILL_LOOK = {   // the pill's and the dot's classes for each state
     'broken by a cut': ['pill dm-st', 'dot stop'],
-    'broken (test failed)': ['pill dm-st dm-tf', 'dot stop dm-sq'],   // a square red mark, a red outline: not the cut's round dot
+    'broken (test failed)': ['pill dm-st dm-tf', 'dot stop dm-sq'],   // a square red mark; the pill itself is the others'
     'run it again': ['pill attn dm-st', 'dot hollow attn'],
     'never run': ['pill soon dm-st', 'dot hollow'],
     'worked': ['pill dm-st', 'dot go']
@@ -234,15 +234,25 @@
   function countOf(steps, state) { return steps.filter(function (st) { return st.state === state; }).length; }
 
   // The answer, worked out from the steps' states: "Not yet: 1 step broken by a cut, 1 to run again, 1 never run. 1 worked."
-  function answerLine(steps) {
-    var cut = countOf(steps, 'broken by a cut'), failed = countOf(steps, TEST_FAILED), again = countOf(steps, 'run it again'), never = countOf(steps, 'never run'), ok = countOf(steps, 'worked');
+  function answerBits(steps) {   // "1 step broken by a cut", ...: each counts with its words
+    var cut = countOf(steps, 'broken by a cut'), failed = countOf(steps, TEST_FAILED), again = countOf(steps, 'run it again'), never = countOf(steps, 'never run');
     var bits = [];
     if (cut) bits.push(cut + (cut === 1 ? ' step' : ' steps') + ' broken by a cut');
     if (failed) bits.push(failed + (failed === 1 ? ' step' : ' steps') + ' broken by a failed test');
     if (again) bits.push(again + ' to run again');
     if (never) bits.push(never + ' never run');
+    return bits;
+  }
+  function answerLine(steps) {
+    var bits = answerBits(steps), ok = countOf(steps, 'worked');
     if (!bits.length) return 'Yes: every step worked.';
     return 'Not yet: ' + bits.join(', ') + '.' + (ok ? ' ' + ok + ' worked.' : '');
+  }
+  function answerHtml(steps) {   // the same words; each count stays with its words on one line, the two lines are balanced
+    var bits = answerBits(steps), ok = countOf(steps, 'worked');
+    if (!bits.length) return esc(answerLine(steps));
+    var nb = function (t) { return '<span class="dm-nb">' + esc(t) + '</span>'; };
+    return 'Not yet: ' + bits.map(nb).join(', ') + '.' + (ok ? ' ' + nb(ok + ' worked.') : '');
   }
 
   function clock(iso) { return iso ? clockTime(iso) : ''; }
@@ -295,7 +305,7 @@
     var steps = d.steps.slice().sort(function (x, y) { return (x.rank - y.rank) || (x.number - y.number); });
     var dl = deadline() ? deadlineLine(deadline()).replace(/ \(\d{4}-\d\d-\d\dT[^)]*\)/, '') : '';
     var h = '<div class="dm-grid"><div class="dm-wrap"><div class="dm-col" id="dm-col"><div class="dm-name">Can we demo right now?</div>';
-    h += '<div class="dm-answer">' + esc(answerLine(steps)) + '</div>';
+    h += '<div class="dm-answer">' + answerHtml(steps) + '</div>';
     if (dl) h += '<div class="dm-dl">' + dl + '</div>';
     if (!signer()) h += '<div class="note dm-warn dm-nosigner">No one is set to confirm changes on this laptop, so nothing here can be confirmed. <span class="lk dm-link" data-go="#/new">Open New change</span></div>';
     h += '<div class="dm-list' + (testsOn() ? ' dm-tx' : '') + '">' + steps.map(stepHtml).join('') + '</div></div></div>';
