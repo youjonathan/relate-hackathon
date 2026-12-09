@@ -2,7 +2,7 @@
 
 ## AI tools used so far
 - Claude Code (Anthropic). Claude Opus 5.5 plans and reviews; Claude Sonnet and Claude Haiku build (write code and run tests).
-- Claude Opus 5.5 (`claude-opus-5-5`, set in `src/gatekeeper/assistant_contract.json`) is called by the app at run time, through Anthropic's API, to suggest a change from what a person pastes into Notes. A person checks, edits and signs every change; the model signs nothing. The pasted text and the product's signed state are sent to Anthropic, directly with the page server's own key or through the relay below. No real call has been made yet. `docs/assistant.md`.
+- Claude Opus 5.5 (`claude-opus-5-5`, set in `src/gatekeeper/assistant_contract.json`) is called by the app at run time to suggest a change from what a person pastes into Notes, to answer in Talk, to write Talk's news and what-next suggestions, and to suggest the event's name, deadline and scoring from a pasted page. The call goes through the person's own Claude Code on their laptop or through their own Anthropic key, or, for Notes only, through the relay below. A person checks, edits and signs every change; the model signs nothing. The pasted text, the team's words and the product's signed state are sent to Anthropic. The Notes assistant's and Talk's answers have been made for real through Claude Code (2026-12-08). `docs/assistant.md`.
 - The relay (`relay/`) is a Cloudflare Worker that holds the owner's Anthropic key so a laptop without a key can still get suggestions. It is not deployed. It passes the pasted text and the state to Anthropic and keeps no copy of its own.
 - The real Claude Code check of the hooks ran a Haiku-model helper (`tools/hooks-real-check/`, 2026-11-28).
 

@@ -5,29 +5,28 @@
 // (the line to send). It never signs, confirms, stores a key or asks for a passphrase: the key-id yes and the passphrase
 // stay in Terminal, and the page only shows the command that finishes an invite there. Every text from the server is set as text.
 (function () {
-  // stand-in: wording waits for the owner's pick
   var WORDS = {
     open: 'Invite a teammate',
     close: 'Close',
     nameLabel: 'Name',
-    namePlaceholder: 'their name',
+    namePlaceholder: 'Their name',
     githubLabel: 'GitHub login',
-    githubPlaceholder: 'their-github-login',
-    make: 'Make the invite',
-    making: 'Making the invite',
+    githubPlaceholder: 'Their login',
+    make: 'Make invite',
+    making: 'Making invite…',
     lineHead: 'Send this line to your teammate',
     copy: 'Copy',
     copied: 'Copied',
     listHead: 'Invites',
     waiting: 'Waiting',
-    waitingNote: 'Your teammate has not answered yet. You can send the line again.',
-    asked: 'Asked',
-    askedKeyId: 'Their key id. Compare it with your teammate by voice or video.',
-    askedFinish: 'Then finish it in Terminal:',
+    waitingNote: 'They haven’t run the line yet. You can send it again.',
+    asked: 'Asked to join',
+    askedKeyId: 'Their key ID. Compare it with theirs by voice or video.',
+    askedFinish: 'If it matches, finish in Terminal:',
     admitted: 'Admitted',
-    admittedNote: 'In the team.',
-    notReached: 'The server could not be reached.',
-    notMade: 'The invite could not be made.'
+    admittedNote: 'On the team.',
+    notReached: 'Couldn’t reach the server. Try again.',
+    notMade: 'Couldn’t make the invite.'
   };
   var EVERY_MS = 4000, COPIED_MS = 2000;
 

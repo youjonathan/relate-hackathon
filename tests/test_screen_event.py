@@ -44,7 +44,7 @@ def answer(event_=EVENT, lines=LINES, items=ITEMS, marks=None, person="maya", **
 
 def spec(ans=None, steps=(), key=False, person="maya", extra=None):
     answers = {"/api/event": answer() if ans is None else ans,
-               "/api/assistant": {"source": "key" if key else "none", "model": "m", "relay_host": None}}
+               "/api/assistant": {"source": key if isinstance(key, str) else "key" if key else "none", "model": "m", "relay_host": None}}
     answers.update(extra or {})
     return {"hash": "#/event", "person": person, "answers": answers, "steps": list(steps)}
 
@@ -178,6 +178,12 @@ def test_the_suggest_button_is_there_only_when_the_server_says_a_key_is_set():
     assert 'data-ev="suggest"' not in run(answer(event_=None), steps)["steps"][-1]["screen"]
     with_key = run(answer(event_=None), steps, key=True)["steps"][-1]["screen"]
     assert with_key.count('data-ev="suggest"') == 1 and "Suggest from this page" in with_key
+
+
+def test_the_suggest_button_is_there_when_the_server_says_source_claude():
+    steps = [click("start-edit"), type_into("paste:a", RULES)]
+    screen = run(answer(event_=None), steps, key="claude")["steps"][-1]["screen"]
+    assert screen.count('data-ev="suggest"') == 1 and "Suggest from this page" in screen
 
 
 SUG = {"ok": True, "id": "suggestion-1", "status": "ready", "sha256": "0" * 64, "name": "Rules",

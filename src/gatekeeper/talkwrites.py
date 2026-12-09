@@ -26,7 +26,8 @@ from .pagedata import PageDataError
 
 TURN_ID = re.compile(r"talkturn-[a-z0-9][a-z0-9-]{0,40}-[0-9a-f]{16}")
 TURNS_AT_ONCE = 3   # turns being answered in one server process; more would only spend the key
-NO_KEY = "no assistant is connected: this page server has no ANTHROPIC_API_KEY"
+NO_KEY = ("no assistant is connected: Claude Code on this laptop is not signed in (open Terminal, run claude once "
+          "and sign in)")  # stand-in words: Jonathan's pick
 FAILED = "Something went wrong while answering. Try again."
 CANNOT_CHECK = "This laptop could not check whether it may share talk turns."
 BROKEN = "The question holds a character that cannot be kept."
@@ -187,7 +188,7 @@ class TalkWrites:
             handouts = self._handouts()
         except PageDataError as e:
             raise WriteError(503, f"the read-only server could not answer: {e}") from None
-        return 200, {"ok": True, "person": self.person, "source": "key" if assistant._key() else "none",
+        return 200, {"ok": True, "person": self.person, "source": assistant.source() if assistant.connected() else "none",
                      "can_share": can, "why_not_shared": why, "has_plan": has_plan, "turns": turns,
                      "handouts": handouts, "coverage": coverage}
 
@@ -244,12 +245,12 @@ class TalkWrites:
         everyone = body.get("everyone", False)
         if not isinstance(everyone, bool):
             raise WriteError(400, "everyone is true or false")
-        if switches.is_on("invite", self.root) and invitetalk.parse(asked) is not None:
+        if switches.is_on("invite", self.root) and switches.is_on("invite_talk", self.root) and invitetalk.parse(asked) is not None:
             self._check_asked(asked)   # an invite turn gets the refusals any turn gets, before the program answers it
             kept = self._invite_turn(asked)
             if kept is not None:
                 return kept
-        if not assistant._key():
+        if not assistant.connected():
             raise WriteError(503, NO_KEY)
         asked = self._check_asked(asked)
         name = client.copy_name(self.root)
@@ -303,7 +304,7 @@ class TalkWrites:
         return asked
 
     def _invite_turn(self, asked: str) -> tuple[int, dict] | None:
-        """The switch `invite`: an invite request (`invitetalk.answer`) is answered with the program's own words, with no
+        """The switch `invite_talk`: an invite request (`invitetalk.answer`) is answered with the program's own words, with no
         model call and no key, and saved as a finished turn the way a model's is (one sentence, no facts, nothing drafted).
         None when it is not an invite request."""
         made = invitetalk.answer(self.root, self.person, asked)
@@ -507,7 +508,7 @@ class TalkWrites:
         sid = f"suggestion-{now:%Y%m%d%H%M%S}-{secrets.token_hex(4)}"
         self.writes._save_suggestion({
             "id": sid, "created_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "person": rec["by"], "version": version,
-            "source": "key", "pasted": pasted or rec["asked"], "state": state, "status": "ready", "suggestion": change,
+            "source": assistant.source(), "pasted": pasted or rec["asked"], "state": state, "status": "ready", "suggestion": change,
             "kind": "talk", "turn": rec["id"], "first": first})
         return {"id": sid, "status": "ready", "first": first}
 

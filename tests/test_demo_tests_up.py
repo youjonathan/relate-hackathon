@@ -472,7 +472,7 @@ def test_start_passes_the_project_folder_to_up(tmp_path, monkeypatch):
         def poll(self):
             return 0
 
-    monkeypatch.setattr(start, "spawn", lambda argv, log, cwd: seen.append(argv) or Gone())
+    monkeypatch.setattr(start, "spawn", lambda argv, log, cwd, **k: seen.append(argv) or Gone())
     home = start.Home(tmp_path / "home")
     home.logs.mkdir(parents=True)
     project = tmp_path / "proj"

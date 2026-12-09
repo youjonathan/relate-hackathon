@@ -165,7 +165,7 @@ async function startServer(home) {
   await stopServer();
   const port = await lib.firstFreePort(portIsFree);
   const log = fs.openSync(LOG_FILE, 'a');
-  const args = ['-u', '-m', 'gatekeeper.pageserver', home.copy_dir, '--port', String(port)];
+  const args = ['-u', '-m', 'gatekeeper.pageserver', home.copy_dir, '--port', String(port), '--claude-code'];
   if (home.person) args.push('--person', home.person);
   if (home.project) args.push('--project', home.project);
   const child = spawn(path.join(REPO, '.venv', 'bin', 'python'), args, { cwd: REPO, stdio: ['ignore', log, log],

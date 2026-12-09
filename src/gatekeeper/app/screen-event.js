@@ -883,7 +883,7 @@
       S.ctx = ctx;
       startWatch(ctx.ver && ctx.ver.idea_id ? ctx.ver.idea_id : null);
       var mounted = S;
-      App.get('/api/assistant').then(function (a) { if (S === mounted) { S.key = !!a && a.source === 'key'; render(); } }, function () { /* no suggest button */ });
+      App.get('/api/assistant').then(function (a) { if (S === mounted) { S.key = !!a && (a.source === 'key' || a.source === 'claude'); render(); } }, function () { /* no suggest button */ });
       listeners = [['click', onClick], ['input', onInput], ['keydown', onKey]];
       listeners.forEach(function (l) { document.addEventListener(l[0], l[1]); });
     },
