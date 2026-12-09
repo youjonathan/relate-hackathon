@@ -1,6 +1,5 @@
 {
  "tests/test_actions.py": 0.08,
- "tests/test_add_person.py": 183.77,
  "tests/test_already_built.py": 0.41,
  "tests/test_already_built_hooks.py": 47.4,
  "tests/test_always_on.py": 39.47,
