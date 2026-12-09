@@ -303,7 +303,7 @@ def test_a_listed_helper_reads_as_cannot_hear_and_never_as_waiting(world, monkey
     assert row["tool"] == "opencode" and row["tool"] in hooks.PROGRAMS  # listed, so it cannot hear whatever its program
     s = helpers_spec(monkeypatch, tool=row["tool"])
     for h in s["answers"]["/api/helpers"]["helpers"]:
-        if h["id"] == AGENT:
+        if h["id"] == "agent-maya-opencode":   # the row `maya_row` reads: the saved example's helper, given the real read's listing
             h["listed_by"] = row["listed_by"]
     out = hp.go(s)
     assert LISTED_LINE in re.sub(r"\s+", " ", maya_row(out)) and LISTED_LEAD in hp.text(out["screen"])
