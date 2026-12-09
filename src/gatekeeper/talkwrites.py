@@ -244,7 +244,7 @@ class TalkWrites:
         everyone = body.get("everyone", False)
         if not isinstance(everyone, bool):
             raise WriteError(400, "everyone is true or false")
-        if switches.is_on("invite_talk", self.root) and invitetalk.parse(asked) is not None:
+        if switches.is_on("invite", self.root) and switches.is_on("invite_talk", self.root) and invitetalk.parse(asked) is not None:
             self._check_asked(asked)   # an invite turn gets the refusals any turn gets, before the program answers it
             kept = self._invite_turn(asked)
             if kept is not None:

@@ -59,9 +59,9 @@ def test_the_contract_is_built_and_refuses_what_is_not_an_owners_home(tmp_path):
     assert invitetalk.answer("x", "maya", "invite Priya") == {"answer": invitetalk.NOT_OWNER}
 
 
-def test_talk_feed_and_item_are_unchanged_by_the_stubs(example, invite_off, monkeypatch):  # noqa: F811
-    """The item builder is in the list after the existing ones and answers nothing; the feed reads no invites while the
-    switch is off, and a laptop that is not the owner's lists no invites while it is on."""
+def test_talk_feed_and_item_are_unchanged_by_the_stubs(example, invite_off, invite_talk_off, monkeypatch):  # noqa: F811
+    """The item builder is in the list after the existing ones and answers nothing; the feed reads no invites while both
+    switches are off, and `invite_talk` on with `invite` off shows nothing of Talk's half either."""
     assert talkchat.ITEM_BUILDERS[-1] is talkchat.invite_item and talkchat.ITEM_BUILDERS[:2] == (talkchat.take_item, talkchat.queue_item)
     assert talkchat.Inputs.__dataclass_fields__["invites"].default_factory() == []
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test-0123456789-invite-not-a-real-key")

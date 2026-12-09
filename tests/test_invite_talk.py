@@ -107,7 +107,7 @@ def test_without_a_key_the_request_is_still_answered(owned, standin, monkeypatch
         page.stop()
 
 
-def test_with_the_switch_off_an_invite_request_is_just_a_turn_for_the_model(owned, standin, monkeypatch):  # noqa: F811
+def test_with_the_switch_off_an_invite_request_is_just_a_turn_for_the_model(owned, standin, invite_talk_off, monkeypatch):  # noqa: F811
     monkeypatch.setenv("RELATE_SWITCHES_ON", "talk,invite")
     page = Live(owned.oh.copy)
     try:
@@ -117,7 +117,7 @@ def test_with_the_switch_off_an_invite_request_is_just_a_turn_for_the_model(owne
         page.stop()
 
 
-def test_with_invite_on_and_invite_talk_off_a_turn_makes_no_invite_and_gets_no_program_sentence(owned, standin, monkeypatch):  # noqa: F811
+def test_with_invite_on_and_invite_talk_off_a_turn_makes_no_invite_and_gets_no_program_sentence(owned, standin, invite_talk_off, monkeypatch):  # noqa: F811
     monkeypatch.setenv("RELATE_SWITCHES_ON", "talk,invite")
     page = Live(owned.oh.copy)
     try:
@@ -206,7 +206,7 @@ def test_a_tap_on_an_invite_that_is_gone_or_has_no_such_button_is_refused(owned,
         page.stop()
 
 
-def test_with_the_switch_off_there_is_no_item(owned, standin, monkeypatch):  # noqa: F811
+def test_with_the_switch_off_there_is_no_item(owned, standin, invite_talk_off, monkeypatch):  # noqa: F811
     monkeypatch.setenv("RELATE_SWITCHES_ON", "talk,invite")
     page = Live(owned.oh.copy)
     try:
