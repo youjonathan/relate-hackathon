@@ -498,7 +498,7 @@ class Night:
         if merge.token_expected(self.settings):
             safety.stored_token()  # read once now and kept in memory: the safety checks need it all night
         self.stop_reason: str | None = None
-        self.stopped_early: set[int] = set()  # helpers whose group was stopped while a merge's tests ran
+        self.stopped_early: dict[int, str] = {}  # helper -> when its group was stopped while a merge's tests ran
         self.last_check = 0.0
         self.cause: str | None = None   # why a "cap" stop came: "usage-cap", "claude-limit" or "codex-limit"
         self.skipped: set[str] = set()
@@ -957,14 +957,18 @@ class Night:
     def stop_and_end(self, record: dict, reason: str) -> None:
         """Ends a running helper: its own reason when it had already ended, else it is stopped by its
         group and ends with `reason`."""
+        n = int(record["n"])
         natural = self.natural_end(record)
-        if int(record["n"]) in self.stopped_early or (read_json(self.run.helper(int(record["n"])).exit) or {}).get("by_wrapper"):
+        done = read_json(self.run.helper(n).exit) or {}
+        ended_at = self.stopped_early.get(n)
+        if n in self.stopped_early or done.get("by_wrapper"):
             natural = None  # the run (or the wrapper, at the stop time) stopped it: that is not the helper's own end
+            ended_at = ended_at or done.get("at")
         if natural is not None:
             self.end_helper(record, natural)
             return
         self.stop_group_of(record)
-        self.end_helper(record, reason)
+        self.end_helper(record, reason, ended_at=ended_at)
 
     def stop_check(self) -> None:
         """Called about once a second while a merge's test command runs inside the loop: the stop request, the
@@ -985,7 +989,7 @@ class Night:
         if self.stop_reason is None:
             return
         for record in [r for r in _records(self.run) if _is_running(r) and int(r["n"]) not in self.stopped_early]:
-            self.stopped_early.add(int(record["n"]))
+            self.stopped_early[int(record["n"])] = utc_now()
             log(self.run, f"helper {int(record['n']):02d}: stopped now, the run is stopping ({self.stop_reason})")
             self.stop_group_of(record)
 
