@@ -3,7 +3,7 @@ first, what happened, who it is for, and a suggestion for it.
 
 The program, never the model, picks what comes first. `next_thing` reads the queue's items (`PageData.queue`) and the
 open questions with their notes (`questionstate.read`, through `PageData._questions_for_queue`), drops what this
-person dismissed, puts the rest in a fixed order (an open question with options, then a judgment line, then a crew
+person dismissed, puts the rest in a fixed order (a helper's waiting ask, then an open question with options, then a judgment line, then a crew
 suggestion, then drafted marks, then a kept note; the oldest waiting first in each kind) and returns the first with
 the count of the rest. It writes nothing. `read_state` and `write_state` keep the person's own shown and dismissed
 items, and when they last looked, in `DIR/talk/next/<person>.json`; the queue's own file is never touched.
@@ -28,9 +28,10 @@ import os
 import re
 import secrets
 import unicodedata
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import assistant, handout
+from . import assistant, handout, queuestate
 from .assistant import SuggestionError
 from .talk import _fit
 
@@ -40,8 +41,9 @@ CACHE_DIR = "suggestions"
 KEY_MAX = 300
 TIME_RE = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
 LIST_MAX = 500
-KIND_ORDER = {"question": 0, "judgment": 1, "suggestion": 2, "marks": 3, "local-note": 4}
-NO_OPTIONS_LAST = 5          # an open question with no option yet waits behind every kind
+KIND_ORDER = {"ask": 0, "question": 1, "judgment": 2, "suggestion": 3, "marks": 4, "local-note": 5}   # an ask first: a helper is blocked on it
+ASK_HIDDEN = timedelta(minutes=30)   # a tap or "Not yet" on an ask hides it this long (the helper stays blocked); a signed answer ends it sooner
+NO_OPTIONS_LAST = 6          # an open question with no option yet waits behind every kind
 STANCES = {"supports": "supports", "contradicts": "contradicts", "concerns": "is about", "is about": "is about"}
 QUOTE_MAX = 120
 NOTES_SHOWN = 6              # the notes listed under one option on the screen
@@ -137,6 +139,20 @@ def _question_of(item: dict, by_id: dict) -> dict | None:
     return None
 
 
+def _hidden(item: dict, key: str, state: dict) -> bool:
+    """Whether this person put the item away: for good, except an ask, which comes back after ASK_HIDDEN."""
+    at = state["dismissed"].get(key)
+    if at is None:
+        return False
+    if item["kind"] != "ask":
+        return True
+    try:
+        then = datetime.strptime(at, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    except ValueError:
+        return True
+    return datetime.now(timezone.utc) - then < ASK_HIDDEN
+
+
 def item_key(item: dict, by_id: dict) -> str:
     """What a dismissal is keyed on: a question's own id (so new notes do not bring it back), else the item's id."""
     q = _question_of(item, by_id)
@@ -212,7 +228,7 @@ def next_thing(data, person: str | None, state: dict) -> dict:
     questions = (qread or {}).get("questions") or []
     by_id = {q["id"]: q for q in questions if q.get("pick") is None}
     keyed = [(i, item_key(i, by_id)) for i in queue["items"]]
-    waiting = sorted((p for p in keyed if p[1] not in state["dismissed"]), key=lambda p: _rank(p[0], by_id))
+    waiting = sorted((p for p in keyed if not _hidden(p[0], p[1], state)), key=lambda p: _rank(p[0], by_id))
     try:
         said = happened(data.changes()["changes"], questions)
     except PageDataError:
@@ -222,6 +238,9 @@ def next_thing(data, person: str | None, state: dict) -> dict:
     if waiting:
         first, key = waiting[0]
         out["item"] = {**first, "key": key}
+        if first["kind"] == "ask":   # its three answers reach the chat as buttons the way a question's options do
+            out["item"]["question"] = {"id": first["id"], "title": first["title"],
+                                       "options": [{"id": i, "title": t, "for": [], "against": []} for i, t in queuestate.ASK_BUTTONS]}
         q = _question_of(first, by_id)
         if q is not None:
             out["item"]["question"] = _question_view(q)

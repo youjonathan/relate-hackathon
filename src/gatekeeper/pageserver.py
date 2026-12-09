@@ -30,6 +30,7 @@ from .eventstate import EventStateError
 from .schema import ITEM_ID
 from .pagedata import NotFound, PageData, PageDataError
 from .talkheadsup import Background as TalkHeadsUp
+from .invitewrites import InviteWrites
 from .talkchatwrites import TalkChatWrites
 from .talknextwrites import TalkNextWrites
 from .talkwrites import TalkWrites
@@ -39,12 +40,12 @@ MAX_BODY = 1_000_000  # bytes; the most a write request may carry (a record line
 ADDRESSES = ["/api/copies", "/api/changes", "/api/changes/<id>", "/api/helpers", "/api/graph",
              "/api/assistant", "/api/suggestions", "/api/suggestions/<id>", "/api/passkey", "/api/demo", "/api/event",
              "/api/event/suggest/<id>", "/api/research", "/api/queue", "/api/decided", "/api/switches", "/api/questions", "/api/listings",
-             "/api/talk", "/api/talk/next", "/api/talk/chat", "/api/talk/<id>"]
+             "/api/talk", "/api/talk/next", "/api/talk/chat", "/api/talk/<id>", "/api/invite"]
 WRITE_ADDRESSES = ["/api/drafts", "/api/drafts/<id>", "/api/drafts/<id>/preview",
                    "/api/drafts/<id>/challenge", "/api/drafts/<id>/sign", "/api/drafts/<id>/drop", "/api/listings/<id>/end", "/api/admission",
                    "/api/suggestions", "/api/demo/drafts", "/api/demo/runs", "/api/event/suggest",
-                   "/api/event/drafts", "/api/answers/drafts", "/api/judgments/drafts", "/api/overturns/drafts", "/api/research/crew", "/api/research/crew/stop", "/api/research/share", "/api/queue/seen", "/api/talk", "/api/talk/<id>/handout", "/api/talk/<id>/message", "/api/talk/<id>/answer", "/api/talk/next/dismiss", "/api/talk/next/seen", "/api/talk/reply", "/api/talk/chat/read",
-                   "/api/questions/drafts", "/api/questions/<id>/build"]
+                   "/api/event/drafts", "/api/answers/drafts", "/api/judgments/drafts", "/api/overturns/drafts", "/api/asks/drafts", "/api/research/crew", "/api/research/crew/stop", "/api/research/share", "/api/queue/seen", "/api/talk", "/api/talk/<id>/handout", "/api/talk/<id>/message", "/api/talk/<id>/answer", "/api/talk/next/dismiss", "/api/talk/next/seen", "/api/talk/reply", "/api/talk/chat/read",
+                   "/api/questions/drafts", "/api/questions/<id>/build", "/api/invite"]
 APP_DIR = Path(__file__).resolve().parent / "app"
 SWITCHES_FILE = switch_file.FILE   # the one place a screen is switched on (docs/app-screens.md)
 SWITCHES_ENV = switch_file.ENV          # comma-separated names switched on for this run, over the file
@@ -60,7 +61,7 @@ FONT_FILES = {   # the typefaces, each with its licence beside it (docs/app-scre
     "fonts/fraunces/Fraunces-var.woff2": "font/woff2", "fonts/fraunces/OFL.txt": "text/plain",
     "fonts/doto/Doto-var.woff2": "font/woff2", "fonts/doto/OFL.txt": "text/plain",
     "fonts/shantell-sans/ShantellSans-latin-var.woff2": "font/woff2", "fonts/shantell-sans/OFL.txt": "text/plain"}
-APP_FILES = {"index.html": "text/html", "look.css": "text/css",
+APP_FILES = {"index.html": "text/html", "look.css": "text/css", "invite.js": "text/javascript", "invite.css": "text/css",
              "app.js": "text/javascript", "bloom.js": "text/javascript", **FRAME_FILES, **SKY_FILES, **FONT_FILES,
              **{f"screen-{n}.js": "text/javascript" for n in SCREENS},
              **{f"screen-{n}.css": "text/css" for n in SCREENS if n != "graph"}}  # the only names under /app/
@@ -80,6 +81,18 @@ def talk_on(copy_dir=None) -> bool:
     this page server's copy folder: while it is off every `/api/talk` address answers exactly as an address
     the server does not know."""
     return switches(copy_dir).get("talk") is True
+
+
+def invite_on(copy_dir=None) -> bool:
+    """Whether "Invite a teammate" is switched on, read at each request as `talk_on` reads its switch: while it is
+    off `/api/invite` answers exactly as an address the server does not know."""
+    return switches(copy_dir).get("invite") is True
+
+
+def carry_on(copy_dir=None) -> bool:
+    """Whether a team's answer to an ask is switched on (`carry_over`), read at each request as `talk_on` reads its
+    switch: while it is off `/api/asks/drafts` answers exactly as an address the server does not know."""
+    return switches(copy_dir).get("carry_over") is True
 
 
 def log(text: str) -> None:
@@ -178,6 +191,8 @@ class Handler(BaseHTTPRequestHandler):
             return ("judgment_draft", None)
         if path == "/api/overturns/drafts":
             return ("overturn_draft", None)
+        if path == "/api/asks/drafts" and carry_on(self.server.data.root):
+            return ("ask_draft", None)
         if path == "/api/research/crew":
             return ("crew_start", None)
         if path == "/api/research/crew/stop":
@@ -203,6 +218,8 @@ class Handler(BaseHTTPRequestHandler):
             return ("talk_reply", None)
         if path == "/api/talk/chat/read" and talk_on(self.server.data.root):
             return ("talk_chat_read", None)
+        if path == "/api/invite" and invite_on(self.server.data.root):
+            return ("invite_make", None)
         if path == "/api/questions/drafts":
             return ("question_draft", None)
         if len(parts) == 5 and parts[:3] == ["", "api", "questions"] and parts[4] == "build":
@@ -284,6 +301,7 @@ class Handler(BaseHTTPRequestHandler):
                  "event_draft": lambda: w.make_event_draft(body), "answers_draft": lambda: w.make_answers_draft(body),
                  "judgment_draft": lambda: w.make_judgment_draft(body),
                  "overturn_draft": lambda: w.make_overturn_draft(body),
+                 "ask_draft": lambda: w.make_ask_draft(body),
                  "crew_start": lambda: self.server.crew.start(body), "crew_stop": lambda: self.server.crew.stop(body),
                  "research_share": lambda: self.server.crew.share(body),
                  "queue_seen": lambda: self.server.queue.seen(body),
@@ -295,6 +313,7 @@ class Handler(BaseHTTPRequestHandler):
                  "talk_next_seen": lambda: self.server.talk_next.seen(body),
                  "talk_reply": lambda: self.server.talk_chat.reply(body),
                  "talk_chat_read": lambda: self.server.talk_chat.read(body),
+                 "invite_make": lambda: self.server.invite.make(body),
                  "question_draft": lambda: self._question_draft(w, body),
                  "question_build": lambda: self._question_build(w, draft_id, body),
                  "preview": lambda: w.preview(draft_id), "challenge": lambda: w.challenge(draft_id),
@@ -370,6 +389,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._answer(self.server.talk_next.get)
             elif path.startswith("/api/talk/") and talk_on(self.server.data.root):
                 self._answer(lambda: self.server.talk.get_turn(path[len("/api/talk/"):]))
+            elif path == "/api/invite" and invite_on(self.server.data.root):
+                self._answer(self.server.invite.get)
             elif path == "/api/questions":
                 from . import questionstate
                 ideas = parse_qs(url.query).get("idea")
@@ -437,6 +458,7 @@ def make_server(copy_dir, port: int = DEFAULT_PORT, person: str | None = None,
     server.talk = TalkWrites(copy_dir, person, data, server.writes)
     server.talk_next = TalkNextWrites(copy_dir, person, data, project)
     server.talk_chat = TalkChatWrites(copy_dir, person, data, server.talk, server.talk_next, server.writes, project)
+    server.invite = InviteWrites(copy_dir, person)
     server.person = person
     server.headsup = TalkHeadsUp(copy_dir, person, lambda: talk_on(copy_dir), log)   # checks every 30 seconds while the talk switch is on
     server.headsup.start()

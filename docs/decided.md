@@ -6,6 +6,8 @@ An AI coding helper makes many small choices while it works: which library, whic
 
 **The switch.** `decided` is `true` in `src/gatekeeper/app/switches.json`. With it on, Product draws the "AI decided" feed with an Overturn on each line, the change page and AI helpers draw an Overturn on a said-back line, the Talk chat's line "AI helpers decided N things without a person." links "See the choice log" to `#/product`, and a helper that can say an overturn back is told the line about it (`SWITCH_DECIDED` in `hooks.py`). With it off none of these is drawn or told, and the Talk line has no link. A test of the off case uses the `decided_off` fixture in `tests/conftest.py` (with `off`, `talk` is off too) and does not rely on the file. The feed reads the record through `GET /api/decided` (`docs/page-data.md`). Until the kinds change is in force on a copy, that copy has no Decided items and the read says so ("no_kinds", below).
 
+**A source of lines: a carried-over answer.** With the `carry_over` switch on, the ask flow writes a line when a team `always` lets a call pass instead of asking a person: `over` is `asking a person again` and `why` names the answer it rests on (`docs/rights.md`, "A team's answer carries over"). Overturning it makes the next matching call ask again.
+
 ## The kind
 
 `kinds/team.toml` gains one kind and two links (added only; a copy made earlier takes them with the kinds upgrade `start` offers, `docs/kinds.md`).

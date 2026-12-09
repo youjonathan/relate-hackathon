@@ -82,6 +82,15 @@ def test_with_no_item_the_block_shows_nothing_at_all():
     assert block(out) == ""
 
 
+def test_an_ask_is_left_to_the_chats_own_buttons_and_is_not_drawn_here_as_a_question():
+    ask = item(id="ask:ask-laptop-3f9a1c0be7d24a55", key="ask:ask-laptop-3f9a1c0be7d24a55", kind="ask", title="priya-claude-1 wants to publish something",
+               why="A helper is waiting for this. Kind of action: publish.", opens="#/talk", helper_waiting=True,
+               question={"id": "ask:x", "title": "t", "options": [{"id": "once", "title": "Allow once", "for": [], "against": []}]})
+    html = block(go(nxt(item=ask, more=0, suggestion=None)))
+    assert "Allow once" not in html and "Open the question" not in html and "waiting for this" not in html
+    assert text(block(go(nxt(item=ask, more=0, suggestion=None, news={"lines": [{"line": "Maya asked.", "check": ""}], "more": 0, "summary": None})))).startswith("Since you last looked")
+
+
 def test_another_kind_of_item_shows_its_title_why_and_its_own_link_and_no_option_or_pick():
     other = {"id": "judgment:line1:", "key": "judgment:line1:", "kind": "judgment", "title": "Is this actually clear?", "why": "Taste: whether it is clear is the team’s call",
              "at": "t", "opens": "#/research", "parts": [], "helper_waiting": False}

@@ -20,7 +20,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import assistant, client, decided, handout, hooks, research, talk, talklookback, talkrecords
+from . import assistant, client, decided, handout, hooks, invitetalk, research, switches, talk, talklookback, talkrecords
 from .appwrites import STOPPED, WriteError
 from .pagedata import PageDataError
 
@@ -245,15 +245,14 @@ class TalkWrites:
         everyone = body.get("everyone", False)
         if not isinstance(everyone, bool):
             raise WriteError(400, "everyone is true or false")
+        if switches.is_on("invite", self.root) and invitetalk.parse(asked) is not None:
+            self._check_asked(asked)   # an invite turn gets the refusals any turn gets, before the program answers it
+            kept = self._invite_turn(asked)
+            if kept is not None:
+                return kept
         if not assistant.connected():
             raise WriteError(503, NO_KEY)
-        if assistant._broken(asked) or talkrecords._BAD_CHAR.search(asked.strip()):
-            raise WriteError(422, BROKEN)
-        asked = asked.strip()
-        if not asked:
-            raise WriteError(422, "there is nothing asked")
-        if len(asked) > talk.TALK["asked_max_chars"]:
-            raise WriteError(422, f"the question is longer than {talk.TALK['asked_max_chars']} characters")
+        asked = self._check_asked(asked)
         name = client.copy_name(self.root)
         if name is None:
             raise WriteError(503, "this folder is not a full copy, so nothing can be asked")
@@ -290,6 +289,39 @@ class TalkWrites:
                 raise WriteError(500, "the turn could not be written to the talk folder") from None
             self._busy.add(rec["id"])
         threading.Thread(target=self._answer, args=(rec, facts, state, version, ctx, lookback), daemon=True).start()
+        return 202, {"ok": True, "id": rec["id"]}
+
+    @staticmethod
+    def _check_asked(asked: str) -> str:
+        """The refusals every turn gets (control characters, nothing asked, too long); answers the text stripped."""
+        if assistant._broken(asked) or talkrecords._BAD_CHAR.search(asked.strip()):
+            raise WriteError(422, BROKEN)
+        asked = asked.strip()
+        if not asked:
+            raise WriteError(422, "there is nothing asked")
+        if len(asked) > talk.TALK["asked_max_chars"]:
+            raise WriteError(422, f"the question is longer than {talk.TALK['asked_max_chars']} characters")
+        return asked
+
+    def _invite_turn(self, asked: str) -> tuple[int, dict] | None:
+        """The switch `invite`: an invite request (`invitetalk.answer`) is answered with the program's own words, with no
+        model call and no key, and saved as a finished turn the way a model's is (one sentence, no facts, nothing drafted).
+        None when it is not an invite request."""
+        made = invitetalk.answer(self.root, self.person, asked)
+        if made is None:
+            return None
+        name = client.copy_name(self.root)
+        if name is None:
+            raise WriteError(503, "this folder is not a full copy, so nothing can be asked")
+        rec = {"id": talkrecords.turn_id(name), "at": _now(), "by": self.person, "asked": asked.strip(),
+               "status": "ready", "reason": "", "ns": time.time_ns(), "everyone": False, "answered": True,
+               "sentences": [{"text": made["answer"], "rests": []}], "rests_on": [], "drafted": "", "draft": None,
+               "draft_problem": "", "offers_held_back": False, "version": "", "shared": False, "shared_reason": "",
+               "team_call": None, "decided": None, "decided_problem": "", "kind": "asked", "for": [self.person]}
+        try:
+            self._save(rec)
+        except OSError:
+            raise WriteError(500, "the turn could not be written to the talk folder") from None
         return 202, {"ok": True, "id": rec["id"]}
 
     def _answer(self, rec: dict, facts: list, state, version: str, ctx=None, lookback=None) -> None:

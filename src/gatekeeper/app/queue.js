@@ -100,7 +100,7 @@
   function itemHtml(i) {
     return '<div class="qi" data-item="' + esc(i.id) + '"><div class="qi-t">' + esc(i.title) + '</div>' +
       '<div class="qi-w s12 t2">' + esc(i.why) + '</div>' +
-      (i.helper_waiting ? '<div class="qi-h s12"><span class="dot attn"></span> A helper is waiting for this.</div>' : '') +
+      (i.helper_waiting && i.kind !== 'ask' ? '<div class="qi-h s12"><span class="dot attn"></span> A helper is waiting for this.</div>' : '') +
       '<div class="acts qi-a"><span class="btn sm" data-q="go" data-go="' + esc(i.opens) + '" data-id="' + esc(i.id) + '">' + esc(OPEN_WORD[i.kind] || 'Open') + '</span>' +
       '<span class="btn sm ghost" data-q="leave" data-id="' + esc(i.id) + '">' + esc(LEAVE_WORD[i.kind] || 'Leave it') + '</span></div></div>';
   }

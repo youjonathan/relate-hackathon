@@ -10,7 +10,7 @@ The plan lives in Relate, the embedded graph database, on every laptop, with not
 
 This is an entry in the Relate by Neo4j hackathon. It is built on Relate, the embedded graph database: every laptop keeps its own graph store, and one program, the gatekeeper (defined just below), is the only thing that writes to it.
 
-**Two things to know first.** In the saved example the helpers are scripted records played through the real gatekeeper, not live AI sessions; one real Claude Code helper was checked for hearing a change, and four for saying it back, and one real Codex helper for hearing a change ([evidence](docs/evidence.md)). And the app's page loads its typeface from Google Fonts over the network.
+**Two things to know first.** In the saved example the helpers are scripted records played through the real gatekeeper, not live AI sessions; one real Claude Code helper was checked for hearing a change, and four for saying it back, and one real Codex helper for hearing a change ([evidence](docs/evidence.md)). On the web page the shared agent's replies are scripted recordings, with no model and no key. And the app's page loads its typeface from Google Fonts over the network.
 
 ## Words used here
 
@@ -116,7 +116,7 @@ On a real laptop each copy's store is `<copy folder>/graph` ([docs/gatekeeper.md
 
 ### Open it in your browser, nothing to install
 
-[https://youjonathan.github.io/relate-hackathon/web/](https://youjonathan.github.io/relate-hackathon/web/) opens once the repo is public and GitHub Pages is switched on. It replays the saved example in the page: Relate's WebAssembly build runs in your browser, and you watch Maya's change run out on the Graph, each helper light up as it hears, and run the five queries yourself. To open it from a clone, run `python3 -m http.server 8000` in the repo's top folder and open `http://localhost:8000/web/`. How it works and what it leaves out: [docs/web-page.md](docs/web-page.md).
+[https://youjonathan.github.io/relate-hackathon/web/](https://youjonathan.github.io/relate-hackathon/web/) opens once the repo is public and GitHub Pages is switched on. It replays the saved example in the page: Relate's WebAssembly build runs in your browser, and you watch Maya's change run out on the Graph, each helper light up as it hears, and run the five queries yourself. To open it from a clone, run `python3 -m http.server 8000` in the repo's top folder and open `http://localhost:8000/web/`. The same page has Try it yourself at `?try` (`web/?try`): you play Maya, tell the shared agent a decision, confirm it and tap who takes the new part. How it works and what it leaves out: [docs/web-page.md](docs/web-page.md).
 
 ### In the terminal
 
