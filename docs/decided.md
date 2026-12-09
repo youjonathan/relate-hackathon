@@ -112,6 +112,7 @@ The JSON (`--json`, and what `show` returns):
 - `decided` is in the order above. `task` is `null` when there is no `ABOUT` link. `over` is `""` when empty. `helper.laptop` is the copy that made the Agent (its id is `agent-<copy>-<16 hex>`), `helper.program` the Agent's tool (`claude-code` or `codex`).
 - `no_choices_logged`: each Work that has at least one `CHANGED` file and no Decided item `ABOUT` it, newest first, with the number of files and a helper that took it (`helper` is `null` when no Agent took the work, so such a work is still listed).
 - `count` is the length of `decided`, `left_out` how many of them are left out.
+- **How Product draws it.** A left-out line carries the tag "Left out" and its `chose` as written (no "Left out:" in the words). A line's helper reads as a name: the Agent's name, else the helpers list's name for that Agent, else the program (`Claude Code`, `Codex`), else "an AI helper"; a bare id such as "helper 450acfb1" is never shown. With no task the line leaves "no task" out. The works in `no_choices_logged` are one quiet list under "Work with no choice logged", one row each in four columns (part, helper, files, time). Overturn is a button (`.btn sm`), as are its Confirm and Cancel.
 - With `--show-query` the object also has `queries` (the Cypher of each read, by name).
 - A copy whose kinds in force have no `Decided` gives `"no_kinds": true`, empty lists and `count` 0 (exit 0); the feed shows nothing for it rather than an error.
 

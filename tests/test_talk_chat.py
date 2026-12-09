@@ -235,6 +235,7 @@ def test_a_tap_on_who_takes_hands_the_part_to_that_helpers_laptop_and_the_agent_
     assert by_id(body, "team", "take:choice-maya-texts:q") is None
     said = by_id(body, "team", "handed:choice-maya-texts")
     assert said["text"] == f"Handed Texts to {laptop}'s laptop, where priya-claude is free."
+    assert said["handed_to"] == "priya-claude"   # the helper's name is its own field, which the screens read
     assert said["edit"] == {"label": "Brief for the helper", "text": "Take Texts, please.", "max": 2000, "opener": "Edit the brief"}
     assert said["note"] == "Brief for the helper: Take Texts, please."   # the brief shows once, as the note
     assert [b["label"] for b in said["buttons"]] == ["Update the brief"]
@@ -645,3 +646,12 @@ def test_decided_block_link_is_empty_or_the_product_route():
     assert talkchat.decided_block({"count": 0}) == {"count": 0, "line": "", "link": ""}
     assert talkchat.decided_block({"count": 1})["line"] == "AI helpers decided 1 thing without a person."
     assert talkchat.decided_block({"count": 3})["link"] == "#/product"
+
+
+def test_a_news_line_no_demo_step_shows_offers_no_open_the_demo_button():
+    from gatekeeper import talknext
+    lines = [{"id": "a", "line": "Texts was added.", "at": "2026-11-28T11:00:00Z", "check": talknext.CHECK_NONE},
+             {"id": "b", "line": "Reminders was changed.", "at": "2026-11-28T11:01:00Z", "check": "All worked."},
+             {"id": "c", "line": "Groundwork was kept.", "at": "2026-11-28T11:02:00Z"}]
+    out = {m["id"]: [b["label"] for b in m["buttons"]] for m in talkchat._live_news({"lines": lines}, [])}
+    assert out == {"news:a": [], "news:b": ["Open the demo", "Later"], "news:c": []}

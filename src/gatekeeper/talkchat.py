@@ -644,6 +644,7 @@ def handed_messages(handed: list) -> list:
     for h in handed:
         m = msg(f"handed:{h['part']}", "agent", TAKE_HANDED.format(part=h["title"], laptop=h["laptop"], helper=h["helper"]), h["at"],
                 note=(BRIEF_LABEL + ": " + h["brief"]) if h["brief"] else "")
+        m["handed_to"] = h["helper"]   # the helper's name as its own field: the screens read this, never the sentence
         m["_by"], m["_brief"], m["_handout"] = h["by"], h["brief"], h["handout"]
         out.append(m)
     return out
@@ -724,7 +725,7 @@ def _live_news(news: dict | None, later: list) -> list:
     for l in news.get("lines") or []:
         if l["id"] in later:
             continue
-        buttons = [button("demo", OPEN_DEMO, "open", "#/demo"), button("later", LATER)] if l.get("check") else []
+        buttons = [button("demo", OPEN_DEMO, "open", "#/demo"), button("later", LATER)] if l.get("check") and l["check"] != talknext.CHECK_NONE else []
         out.append(msg(f"news:{l['id']}", "agent", plain_times(l["line"]), l.get("at") or "", note=plain_times(l.get("check") or ""),
                        buttons=buttons))
     if news.get("more"):
