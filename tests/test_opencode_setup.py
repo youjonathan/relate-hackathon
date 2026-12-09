@@ -47,6 +47,7 @@ def terminal(monkeypatch, answers):
     monkeypatch.setattr(start, "ask", lambda prompt: (asked.append(prompt), answers.pop(0))[1])
     monkeypatch.setattr(start.sys, "stdin", Tty())
     monkeypatch.setattr(start.sys, "stdout", Tty(start.sys.stdout))
+    monkeypatch.setattr(join, "ask", start.ask)
     monkeypatch.setattr(join.sys, "stdin", Tty())
     monkeypatch.setattr(join.sys, "stdout", Tty(join.sys.stdout))
     return asked
@@ -211,7 +212,7 @@ def test_agents_offer_for_opencode_only_when_agents_md_exists_and_never_creates_
 
 def test_the_main_flow_makes_the_agents_offer_by_that_rule():
     import inspect
-    src = inspect.getsource(start.main)
+    src = inspect.getsource(start.run)
     assert "agents_offer_wanted(project, state)" in src and 'SENTENCES, "AGENTS.md", "_agents"' in src
     assert 'for kept in ("codex_hooks", "opencode_hooks")' in src   # carried from the saved start.json
 
