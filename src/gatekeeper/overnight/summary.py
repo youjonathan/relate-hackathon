@@ -799,13 +799,14 @@ def _readable(record: dict) -> dict:
 
 def _moved_after_last_merge(run_json: dict, merges: list, integration: str) -> str | None:
     """The full id of the run's last merge commit when the run's merged branch no longer points at it (something
-    other than the run moved it, or it cannot be read), else None. Read-only, through the run's safe git settings."""
+    other than the run moved it), else None (also when the branch cannot be read: there is nothing to merge then). Read-only, through the run's safe git settings."""
     last = next((m.get("commit") for m in reversed(merges)
                  if isinstance(m, dict) and m.get("merged") and isinstance(m.get("commit"), str) and m["commit"]), None)
     project = run_json.get("project")
     if not last or not (isinstance(project, str) and project):
         return None
-    return None if merge.branch_tip(Path(project), f"refs/heads/{integration}") == last else last
+    tip = merge.branch_tip(Path(project), f"refs/heads/{integration}")
+    return last if tip and tip != last else None
 
 
 def build(run: RunPaths) -> dict:
