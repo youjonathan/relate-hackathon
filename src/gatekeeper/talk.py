@@ -20,7 +20,8 @@ from .eventstate import EventStateError
 from .pagedata import PageDataError, cannot_hear
 
 TALK = assistant.CONTRACT["talk"]
-NO_KEY = "No assistant is connected: this page server has no ANTHROPIC_API_KEY."
+NO_KEY = ("No assistant is connected: Claude Code on this laptop is not signed in. Open Terminal, run claude once "
+          "and sign in.")  # stand-in words: Jonathan's pick
 NO_STATE = "There is no current version of the product, so no change can be drafted."
 TALK_BOX_TOOL = "talk box"   # the `tool` of the team's one agent, never a helper
 NO_PLAN = "There is no plan yet: nobody has made a first version."
@@ -504,25 +505,26 @@ def body(asked: str, facts_: list[dict], state, first=None, offers=None) -> dict
 
 
 def ask(asked: str, facts_: list[dict], state, first=None, offers=None) -> dict:
-    """The model's answer, not yet validated. Raises TalkError (one plain line) for no own key, or any
-    failure of the call. Only the person's own key: the relay does not carry this call."""
+    """The model's answer, not yet validated. Raises TalkError (one plain line) for no assistant (the person's own
+    key or Claude Code here), or any failure of the call. The relay does not carry this call."""
     return _call(lambda: assistant._anthropic_answer(body(asked, facts_, state, first, offers)))
 
 
 def ask_looking_back(asked: str, facts_: list[dict], state, first, offers, lookback):
     """`(answer, facts, looked)` as `ask` gives the answer, but the model may look back through `lookback`
     (`talklookback.Lookback`) first: `facts` are `facts_` with the looked-back lines added and `looked` the ids
-    of those lines. With nothing to look back through, it is one `ask` and `looked` is empty."""
-    if not lookback:
+    of those lines. With nothing to look back through, or through the person's own Claude Code (one model call,
+    no tools), it is one `ask` and `looked` is empty."""
+    if not lookback or assistant.source() == "claude":
         return ask(asked, facts_, state, first, offers), facts_, set()
     from . import talklookback
     return _call(lambda: talklookback.converse(asked, facts_, state, first, offers, lookback))
 
 
 def _call(make):
-    key = assistant._key()
-    if not key:
+    if not assistant.connected():
         raise TalkError(NO_KEY)
+    key = assistant._key()   # "" on the Claude Code path
     try:
         return make()
     except SuggestionError as e:
@@ -533,7 +535,7 @@ def _call(make):
             line = TOO_LONG
     except Exception:  # never let a message that may hold the key out
         line = COULD_NOT
-    raise TalkError(WENT_WRONG if key in line else _own_words(line))
+    raise TalkError(WENT_WRONG if key and key in line else _own_words(line))
 
 
 # ---- the rules --------------------------------------------------------------------------------

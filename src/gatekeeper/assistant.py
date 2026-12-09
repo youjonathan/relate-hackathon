@@ -69,8 +69,19 @@ class SuggestionError(Exception):
 
 # ---- where a suggestion comes from ------------------------------------------------------------
 
+_HELD_KEY = ""   # the key a page server took out of its environment (`hold_key`)
+
+
 def _key() -> str:
-    return os.environ.get("ANTHROPIC_API_KEY", "").strip()
+    return os.environ.get("ANTHROPIC_API_KEY", "").strip() or _HELD_KEY
+
+
+def hold_key() -> None:
+    """Take `ANTHROPIC_API_KEY` out of this process's environment and keep it here, so that no child this process
+    starts (git, gh, ps, the crew's runner, a test run, Claude Code) can inherit it. `_key()` still answers."""
+    global _HELD_KEY
+    held = os.environ.pop("ANTHROPIC_API_KEY", "").strip()
+    _HELD_KEY = held or _HELD_KEY
 
 
 def relay_url() -> str:

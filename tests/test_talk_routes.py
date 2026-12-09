@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from gatekeeper import hooks, pageserver, talk, talkrecords
+from gatekeeper import hooks, pageserver, talk, talkrecords, talkwrites
 from gatekeeper.pagedata import PageData
 from talk_standin import StandIn
 from test_always_on import wait_for
@@ -220,7 +220,7 @@ def test_the_refusals(example, standin, monkeypatch):
         assert status == 503 and "without --person" in body["reason"]
         monkeypatch.delenv("ANTHROPIC_API_KEY")
         status, body = page.post("/api/talk", {"asked": WHO})
-        assert status == 503 and body["reason"] == "no assistant is connected: this page server has no ANTHROPIC_API_KEY"
+        assert status == 503 and body["reason"] == talkwrites.NO_KEY
         listing = page.get("/api/talk")[1]
         assert listing["source"] == "none" and listing["turns"] == []
         monkeypatch.setenv("ANTHROPIC_API_KEY", FAKE_KEY)

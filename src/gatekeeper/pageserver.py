@@ -21,7 +21,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import claudecode, queuestate, slips
+from . import assistant, claudecode, queuestate, slips
 from . import switches as switch_file
 from .name import DISPLAY_NAME
 from .appwrites import AppWrites, WriteError
@@ -456,6 +456,7 @@ def main(argv: list[str] | None = None) -> int:
                         help="let Talk, the Notes assistant and the event suggestion use the Claude Code signed in on "
                              "this laptop (without it, only ANTHROPIC_API_KEY or the relay can answer)")
     args = parser.parse_args(argv)
+    assistant.hold_key()   # no child of this server inherits the key
     if args.claude_code:
         claudecode.enable()
     try:

@@ -1281,7 +1281,7 @@ class AppWrites:
                 print(f"suggestion {record['id']} failed: {type(e).__name__}", flush=True)
                 done = {**record, "status": "failed",
                         "reason": "Something went wrong while writing the suggestion. Try again."}
-            key = os.environ.get("ANTHROPIC_API_KEY", "").strip()
+            key = assistant._key()
             if key and key in json.dumps(done):
                 done = {**record, "status": "failed",
                         "reason": "Something went wrong while writing the suggestion. Try again."}

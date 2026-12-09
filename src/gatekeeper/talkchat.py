@@ -82,9 +82,9 @@ NEXT = "Next: {subject}"
 NEXT_FREE = " {names} {is_are} still free."
 NEXT_AFTER = " After that, {n} more thing{s} {wait} for the team."
 SEE_LOG = "See the choice log"
-NO_KEY = ("Talk is not connected yet. To connect it, start this page with your own Anthropic key in ANTHROPIC_API_KEY. "
-          "Until then you can read what the team has asked, but you cannot ask.")
-NO_PERSON = "Talk is not connected: this page has no Anthropic key, or no person set."
+NO_KEY = ("Talk is not connected yet. It uses Claude Code on this laptop: open Terminal, run claude once and sign in. "
+          "Until then you can read what the team has asked, but you cannot ask.")  # stand-in words: Jonathan's pick
+NO_PERSON = "Talk is not connected: no person is set for this page."
 EVERYONE_SEES = "Everyone on the team sees this"   # stand-in, when no person is admitted yet
 ONLY_YOU = "Only you see this"
 

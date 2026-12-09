@@ -26,7 +26,8 @@ from .pagedata import PageDataError
 
 TURN_ID = re.compile(r"talkturn-[a-z0-9][a-z0-9-]{0,40}-[0-9a-f]{16}")
 TURNS_AT_ONCE = 3   # turns being answered in one server process; more would only spend the key
-NO_KEY = "no assistant is connected: this page server has no ANTHROPIC_API_KEY"
+NO_KEY = ("no assistant is connected: Claude Code on this laptop is not signed in (open Terminal, run claude once "
+          "and sign in)")  # stand-in words: Jonathan's pick
 FAILED = "Something went wrong while answering. Try again."
 CANNOT_CHECK = "This laptop could not check whether it may share talk turns."
 BROKEN = "The question holds a character that cannot be kept."
@@ -187,7 +188,7 @@ class TalkWrites:
             handouts = self._handouts()
         except PageDataError as e:
             raise WriteError(503, f"the read-only server could not answer: {e}") from None
-        return 200, {"ok": True, "person": self.person, "source": "key" if assistant._key() else "none",
+        return 200, {"ok": True, "person": self.person, "source": assistant.source() if assistant.connected() else "none",
                      "can_share": can, "why_not_shared": why, "has_plan": has_plan, "turns": turns,
                      "handouts": handouts, "coverage": coverage}
 
@@ -244,7 +245,7 @@ class TalkWrites:
         everyone = body.get("everyone", False)
         if not isinstance(everyone, bool):
             raise WriteError(400, "everyone is true or false")
-        if not assistant._key():
+        if not assistant.connected():
             raise WriteError(503, NO_KEY)
         if assistant._broken(asked) or talkrecords._BAD_CHAR.search(asked.strip()):
             raise WriteError(422, BROKEN)
@@ -475,7 +476,7 @@ class TalkWrites:
         sid = f"suggestion-{now:%Y%m%d%H%M%S}-{secrets.token_hex(4)}"
         self.writes._save_suggestion({
             "id": sid, "created_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "person": rec["by"], "version": version,
-            "source": "key", "pasted": pasted or rec["asked"], "state": state, "status": "ready", "suggestion": change,
+            "source": assistant.source(), "pasted": pasted or rec["asked"], "state": state, "status": "ready", "suggestion": change,
             "kind": "talk", "turn": rec["id"], "first": first})
         return {"id": sid, "status": "ready", "first": first}
 

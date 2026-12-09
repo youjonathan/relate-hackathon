@@ -34,6 +34,10 @@ test('main.js: a packaged self-test cannot reach safeStorage, the real Keychain 
   assert.match(MAIN, /RELATE_DESKTOP_SELFTEST_LIMIT/);                 // the overall time limit
 });
 
+test('main.js: the page server is started with --claude-code, so Talk and Notes can use the person\'s own Claude Code', () => {
+  assert.match(MAIN, /const args = \['-u', '-m', 'gatekeeper\.pageserver', home\.copy_dir, '--port', String\(port\), '--claude-code'\]/);
+});
+
 // run main.js under plain node with a fake `electron` that throws, in a copy of the app's files
 function crashRun(breakFile) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'crash-'));
