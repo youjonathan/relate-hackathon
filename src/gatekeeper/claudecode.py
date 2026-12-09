@@ -32,27 +32,33 @@ CHECK_LIMIT = 30       # seconds `claude auth status` may take
 MAX_TURNS = "3"        # the structured answer is a tool call of its own, so one turn may not be enough
 OUTPUT_LIMIT = 4_000_000  # bytes of the program's output that are read
 
-NOT_SIGNED_IN = "Claude Code on this laptop is not signed in. Open Terminal, run claude once and sign in."  # stand-in words: Jonathan\'s pick
-NOT_FOUND = "Claude Code is not installed on this laptop, so it cannot write an answer."  # stand-in words: Jonathan\'s pick
-BUSY = "Claude Code has used its limit or is busy. Try again in a minute."  # stand-in words: Jonathan\'s pick
-TIMED_OUT = "Claude Code did not answer in time. Try again in a minute."  # stand-in words: Jonathan\'s pick
-UNREADABLE = "Claude Code's answer could not be read."  # stand-in words: Jonathan\'s pick
-COULD_NOT = "Claude Code could not write an answer. Try again in a minute."  # stand-in words: Jonathan\'s pick
+NOT_SIGNED_IN = "Claude Code on this laptop is not signed in. Open Terminal, run claude once and sign in."  # stand-in words: Jonathan's pick
+NOT_FOUND = "Claude Code is not installed on this laptop, so it cannot write an answer."  # stand-in words: Jonathan's pick
+BUSY = "Claude Code has used its limit or is busy. Try again in a minute."  # stand-in words: Jonathan's pick
+TIMED_OUT = "Claude Code did not answer in time. Try again in a minute."  # stand-in words: Jonathan's pick
+UNREADABLE = "Claude Code's answer could not be read."  # stand-in words: Jonathan's pick
+COULD_NOT = "Claude Code could not write an answer. Try again in a minute."  # stand-in words: Jonathan's pick
 
 # What keeps the person's own setup out of a print-mode run without dropping their login (never `--bare`: it
 # ignores the login). `--safe-mode` turns off their CLAUDE.md files, skills, plugins, hooks, MCP servers, agents,
 # output styles and themes and keeps auth, model choice and permissions; `--restricted` ignores their user, project
 # and local settings files; the two environment names stop auto-memory and CLAUDE.md discovery.
-# `@path` in a prompt can attach a file, even outside the working folder, and the team's words go on stdin: every `@`
-# in them becomes the full-width `＠` (U+FF20), which no `@`-mention reads; and every file, search and shell tool is
-# denied by name beside the empty `--tools ""`, with a `Read(**)` deny in the `--settings` JSON as a third lock.
+# `@path` in a prompt can attach a file, even outside the working folder, and the team's words go on stdin. Each lock:
+# every `@` in the words becomes the full-width `＠` (U+FF20), which no `@`-mention reads; `--tools ""` offers the
+# model no tool; `--disallowedTools` names every file, search and shell tool and `mcp__*`; the `--settings` JSON denies
+# the bare names `Read`, `Edit`, `Bash`, `WebFetch` and `WebSearch`, and a bare name covers every path (a path
+# pattern such as `Read(**)` is narrower, and `Write(**)` never matches in Claude Code's own rule check, so none is
+# written); `CLAUDE_CODE_DISABLE_ATTACHMENTS=1` makes this Claude Code skip file attachments altogether.
 AT_SIGN = "\uff20"
 DENIED_TOOLS = "mcp__*,Read,Grep,Glob,LS,NotebookRead,Edit,Write,WebFetch,WebSearch,Bash"
-SETTINGS = json.dumps({"permissions": {"deny": ["Read(**)", "Edit(**)", "Write(**)", "Bash", "WebFetch", "WebSearch"]}})
-ISOLATION_ENV = {"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1", "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"}
+SETTINGS = json.dumps({"permissions": {"deny": ["Read", "Edit", "Bash", "WebFetch", "WebSearch"]}})
+ISOLATION_ENV = {"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1", "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+                 "CLAUDE_CODE_DISABLE_ATTACHMENTS": "1"}
 
 _lock = threading.Lock()
 _running: set[int] = set()   # process ids of the runs in flight (each leads its own process group)
+_generation = 0              # bumped by `_reset`: a check that began before it may not write its answer
+_closing = False             # set by `stop_all` (the page server's exit): no new run starts after it
 _enabled = False
 _signed = False
 _checked_at: float | None = None   # when the last check began; None before the first
@@ -75,9 +81,10 @@ def enabled() -> bool:
 
 def _reset() -> None:
     """Back to the start: off, not signed in, nothing checked (for tests)."""
-    global _enabled, _signed, _checked_at, _checking
+    global _enabled, _signed, _checked_at, _checking, _closing, _generation
     with _lock:
-        _enabled, _signed, _checked_at, _checking = False, False, None, False
+        _generation += 1
+        _enabled, _signed, _checked_at, _checking, _closing = False, False, None, False, False
 
 
 def command() -> list[str] | None:
@@ -110,7 +117,7 @@ def _environment(cmd: list[str], **extra) -> dict:
     return env
 
 
-def _check() -> None:
+def _check(generation: int) -> None:
     """One `claude auth status`; keeps whether it says `loggedIn` true. Runs on a thread of its own."""
     global _signed, _checking
     signed = False
@@ -128,7 +135,8 @@ def _check() -> None:
     except (OSError, subprocess.SubprocessError, ValueError):
         signed = False
     with _lock:
-        _signed, _checking = signed, False
+        if generation == _generation:
+            _signed, _checking = signed, False
 
 
 def _refresh() -> threading.Thread | None:
@@ -138,7 +146,7 @@ def _refresh() -> threading.Thread | None:
         if _checking:
             return None
         _checking, _checked_at = True, time.monotonic()
-    thread = threading.Thread(target=_check, daemon=True)
+    thread = threading.Thread(target=_check, args=(_generation,), daemon=True)
     thread.start()
     return thread
 
@@ -169,7 +177,15 @@ def _run(argv: list[str], env: dict, message: str, cwd: str, timeout: float) -> 
     proc = subprocess.Popen(argv, cwd=cwd, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                             stderr=subprocess.DEVNULL, start_new_session=True)
     with _lock:
-        _running.add(proc.pid)
+        closing = _closing
+        if not closing:
+            _running.add(proc.pid)
+    if closing:   # the server is stopping: this run never starts
+        with contextlib.suppress(OSError):
+            os.killpg(proc.pid, signal.SIGKILL)
+        with contextlib.suppress(Exception):
+            proc.communicate(timeout=10)
+        raise assistant.SuggestionError(assistant.NOT_CONNECTED)
     try:
         return _wait(proc, message, timeout)
     finally:
@@ -179,7 +195,9 @@ def _run(argv: list[str], env: dict, message: str, cwd: str, timeout: float) -> 
 
 def stop_all() -> None:
     """Stop every run in flight, each process group by its process id (the page server's exit)."""
+    global _closing
     with _lock:
+        _closing = True
         pids = list(_running)
     for pid in pids:
         with contextlib.suppress(OSError):
@@ -247,6 +265,8 @@ def _failure(result: dict | None, code: int) -> str:
 def ask(request: dict, *, timeout: float = assistant.TIMEOUT) -> dict:
     """One `claude -p` run for `request` (a Messages request body); the parsed JSON answer, not yet validated.
     Raises `assistant.SuggestionError` with one plain line."""
+    if _closing:
+        raise assistant.SuggestionError(assistant.NOT_CONNECTED)
     cmd = command()
     if cmd is None:
         raise assistant.SuggestionError(NOT_FOUND)
