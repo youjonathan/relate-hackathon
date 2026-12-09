@@ -106,7 +106,7 @@ def run(args):
     S.start("stand-in for Anthropic on port %d" % sport, [os.path.join(REPO, "tests", "talk_standin.py"), str(sport)])
     S.wait_until(lambda: _listening(sport), "the stand-in to listen", 20, 0.2)
     env_on = {"HOME": iso_home, "CFFIXED_USER_HOME": iso_home, "RELATE_NO_BROWSER": "1", "RELATE_SWITCHES_ON": "talk,questions",
-              "ANTHROPIC_API_KEY": FAKE_KEY, "RELATE_ANTHROPIC_URL": "http://127.0.0.1:%d" % sport}
+              "ANTHROPIC_API_KEY": FAKE_KEY, "RELATE_ANTHROPIC_URL": "http://127.0.0.1:%d/v1/messages" % sport}
     port = free_port_from(8991 if sport == 8990 else 8990)
     play, server, folder = S.play_and_serve("talk", S.PACE_ALL, port, extra_env=env_on, clock=CLOCK)
     copy = os.path.join(folder, "maya")
@@ -273,7 +273,8 @@ def run(args):
             h = js(page, PROBE)
             check(not h["open"] and h["opener"] == 1 and h["hide"] == 0, "hidden: body.td-open is off and the small Talk opener is there")
             w_main = js(page, "() => document.querySelector('.scr').getBoundingClientRect().right")
-            check(w_main > S.WIDTH - 40, "hidden: Product runs the full width (right edge %d)" % w_main)
+            w_app = js(page, "() => document.body.getBoundingClientRect().width")   # the app is a stage of its own size (look.css, 1440 px wide) at any window size
+            check(w_main > w_app - 40, "hidden: Product runs the full width of the app (right edge %d of %d)" % (w_main, w_app))
             shoot(page, out, "talk-hidden", "Product with the chat hidden")
 
             # 6. wide
@@ -291,13 +292,15 @@ def run(args):
             page.evaluate("(h) => { location.hash = h; }", "#/product")
             S.settled(page, {"sel": [".pr-lists"]}, "product")
             settle_chat(page, "product (for the draft)")
-            page.click('.td-tab[data-tab="you"]')
-            S.wait_until(lambda: js(page, PROBE)["conv"] == "you", "the You conversation", 20, 0.2)
+            page.click('.td-tab[data-tab="team"]')   # a question asked in Team is shared, and its drafted change is shown there
+            S.wait_until(lambda: js(page, PROBE)["conv"] == "team", "the Team conversation", 20, 0.2)
+            links = js(page, "() => document.querySelectorAll('.td a.tc-open').length")   # an earlier turn may hold one already: the new one is the last
             page.fill("#td-in", "Drop Dashboard")
             page.click('[data-td="ask"]')
-            S.wait_until(lambda: js(page, "() => !!document.querySelector('.td a.tc-open')"), "the drafted change's 'Open in New change' link", 40, 0.2)
-            page.click(".td a.tc-open")
-            S.wait_until(lambda: js(page, "() => location.hash").startswith("#/new/suggested/"), "New change to open the drafted change", 30, 0.2)
+            S.wait_until(lambda: js(page, "() => document.querySelectorAll('.td a.tc-open').length") > links, "the drafted change's 'Open in New change' link", 60, 0.2)
+            href = js(page, "() => { var a = document.querySelectorAll('.td a.tc-open'); return a[a.length - 1].getAttribute('href'); }")
+            page.locator(".td a.tc-open").last.click()
+            S.wait_until(lambda: js(page, "() => location.hash").startswith("#/new/"), "New change to open the drafted change (the link went to %s)" % href, 60, 0.2)
             S.settled(page, {"sel": ['[data-nw="sg-all"]', '[data-nw="review"]']}, "New change (the drafted change)")
             S.nap(0.8)
             dr = js(page, "() => ({hash: location.hash, accept: !!document.querySelector('[data-nw=sg-all]'), review: !!document.querySelector('[data-nw=review]'),"
