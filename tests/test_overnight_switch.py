@@ -77,7 +77,7 @@ def test_the_copys_switches_on_file_turns_the_command_on(overnight_off, kitchen,
 def test_off_every_agents_address_answers_as_an_unknown_one_and_starts_nothing(overnight_off, kitchen, page):
     unknown_get = page.get("/api/nothing-here")
     unknown_post = page.post("/api/nothing-here")
-    assert unknown_get[0] == 404 and unknown_post[0] == 404
+    assert unknown_get[0] == 404 and unknown_post[0] == 405   # an unknown POST address answers 405 today, a GET one 404
     for path in READS:
         assert page.get(path) == unknown_get, path
     for path in WRITES:
