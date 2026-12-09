@@ -286,8 +286,7 @@
     out += '<div class="pr"><span class="k">Replaced by</span>' + (after ?
       '<span class="v">' + linkTag(ctx, after.id) + (after.signer ? '<span class="t2">by ' + esc(U.personName(after.signer)) + '</span>' : '') + '</span>' :
       '<span class="v t3">Nothing yet</span>') + '</div>';
-    return out + '<span class="grow"></span><span class="btn sm ghost ch-graph" data-go="#/graph">See it in the Graph' +
-      '<kbd>G</kbd><kbd>G</kbd></span></aside>';
+    return out + '<span class="grow"></span><span class="btn sm ghost ch-graph" data-go="#/graph">See it in the Graph</span></aside>';
   }
 
   function pageHtml(ctx) {

@@ -10,7 +10,7 @@
 (function () {
   'use strict';
 
-  var U = App.util;
+  var U = App.util, pointerMode = U.pointerMode, onPointer = U.onPointer, onAnyKey = U.onAnyKey;
   var esc = U.esc, ico = U.ico, ICON = U.ICON, plural = U.plural, personName = U.personName;
 
   var SUGGEST_EVERY_MS = 1500;      // a suggestion being written is asked about this often
@@ -33,15 +33,6 @@
       research: null, rw: null,   // GET /api/research's last answer and its watch (only with the research switch on)
       cm: { off: {}, busy: false, foot: null, passkey: false, done: false } };   // the crew's drafted marks: the unticked, a call running, a plain line
   }
-
-  // A fold or button pressed with the pointer shows no focus ring; the keyboard still does (screen-*.css, html[data-ptr]).
-  function pointerMode(on) {
-    var r = typeof document !== 'undefined' ? document.documentElement : null;
-    if (!r || !r.setAttribute) return;
-    if (on) r.setAttribute('data-ptr', '1'); else r.removeAttribute('data-ptr');
-  }
-  function onPointer() { pointerMode(true); }
-  function onAnyKey(e) { if (e && e.key && !/^(Shift|Control|Alt|Meta)$/.test(e.key)) pointerMode(false); }
 
   // ---- small helpers ----
   function pad(n) { return (n < 10 ? '0' : '') + n; }
@@ -429,7 +420,7 @@
     if (ed.sources.length > 1 && !usedBy(ed, s.key)) h += btn('Remove this page', 'src-rm', ' data-key="' + esc(s.key) + '"', 'sm ghost');
     h += '</div>';
     if (s.paste === null) {
-      h += '<div class="s12 t2 ev-note">This page is saved on this laptop (read ' + esc(s.read) + '). Lines from it are checked by the server when you press Review and confirm.</div>' +
+      h += '<div class="s12 t2 ev-note">This page is saved on this laptop (read ' + esc(readDate(s.read)) + '). Lines from it are checked by the server when you press Review and confirm.</div>' +
         '<div class="acts">' + btn('Paste this page again', 'src-repaste', ' data-key="' + esc(s.key) + '"', 'sm') + '</div>';
     } else {
       if (s.unsaved && s.paste.trim() === '') h += '<div class="s12 t2 ev-note">This page is not saved on this laptop; paste it again to check new lines.</div>';
@@ -516,8 +507,8 @@
       h += '<div class="ev-dl"><b>' + esc(p.name) + '</b></div>';
       h += '<div class="ev-note">' + (p.deadline === '' ? 'No deadline is set.' : 'Deadline: \u201c' + esc(p.words) + '\u201d, which is ' + esc(mine(p.deadline)) + ' in your time zone.') + '</div>';
       h += '<div class="ev-sec">Pages</div>' + p.sources.map(function (s) {
-        return '<div class="ev-src"><span class="tag">' + esc(s.key) + '</span><span class="ev-lt">' + (s.address ? esc(s.address) : 'No address given') + ', read ' + esc(s.read) +
-          '. <span class="t3">sha256 ' + esc(s.sha.slice(0, 12)) + '\u2026</span></span></div>'; }).join('');
+        return '<div class="ev-src"><span class="tag">' + esc(s.key) + '</span><span class="ev-lt" title="sha256 ' + esc(s.sha) + '">' + (s.address ? esc(s.address) : 'No address given') + ', read ' + esc(readDate(s.read)) +
+          '.</span></div>'; }).join('');
       h += '<div class="ev-sec">Scoring lines</div><div class="ev-list">' + p.lines.map(function (l, i) {
         return '<div class="ev-row"><span class="ev-n">' + (i + 1) + '</span><div class="ev-b"><div class="ev-top"><span class="ev-text">' + esc(l.name) +
           '</span><span class="tag ev-pts">' + esc(l.points) + ' points</span>' + (kindOk(p.kinds[l.id]) ? '<span class="tag ev-pts">' + esc(kindName(p.kinds[l.id])) + '</span>' : '') +

@@ -360,7 +360,7 @@ def test_a_first_version_has_no_replaces_block():
 
 def test_foot_goes_to_the_graph():
     side = run_screen(spec())["screen"].split('<aside class="props')[1]
-    assert 'data-go="#/graph">See it in the Graph<kbd>G</kbd><kbd>G</kbd>' in side
+    assert 'data-go="#/graph">See it in the Graph</span>' in side
 
 
 # ---- a replaced version and an unknown id ----
