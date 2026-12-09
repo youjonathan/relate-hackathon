@@ -9,6 +9,10 @@ title" and does not use up a reply.
   {"text": "words"}                              a plain text message
   {"tool": "write", "args": {"filePath": ...}}   one tool call (name and arguments as OpenCode offers them)
   {"tools": [{"tool": ..., "args": ...}, ...]}   several tool calls in one reply
+A reply may also carry {"hold_until": "/path"}: the stand-in answers only once that file exists (up to 240 seconds), so a
+check can do something (sign a change) while the helper is between two steps. Each request also adds one line to
+OUTDIR/requests.jsonl at its arrival: {n, t (epoch), clock, reply (the reply's number, or null for a request with no tools),
+holding}.
 Every request body is saved as OUTDIR/request-NNN.json (all of them, titles too), headers in request-NNN.headers.json.
 Stop it with `kill PID`. Port 8770 is refused (Jonathan's live copy).
 """
@@ -62,8 +66,17 @@ class H(BaseHTTPRequestHandler):
             if body.get("tools"):
                 USED[0] += 1; u = USED[0]
                 reply = SCEN[u - 1] if u <= len(SCEN) else {"text": "done"}
+                u_used = u
             else:
-                reply = {"text": "stand-in title"}
+                reply = {"text": "stand-in title"}; u_used = None
+            with open(os.path.join(OUT, "requests.jsonl"), "a") as f:
+                f.write(json.dumps({"n": k, "t": time.time(), "clock": time.strftime("%H:%M:%S"), "reply": u_used,
+                                    "holding": bool(reply.get("hold_until"))}) + "\n")
+        hold = reply.get("hold_until")
+        if hold:
+            end = time.time() + 240
+            while not os.path.exists(hold) and time.time() < end:
+                time.sleep(0.1)
         uid = uuid.uuid4().hex[:12]
         calls = calls_of(reply)
         tcs = [{"index": i, "id": "call_%s_%d" % (uid, i), "type": "function",

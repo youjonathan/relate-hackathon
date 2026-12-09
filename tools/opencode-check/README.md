@@ -13,3 +13,31 @@ OpenCode is installed only on Modal, never on the laptop. Nothing here uses a mo
 - Output folder (`/out/<case>/` in the box, `<script>/out/<case>/` in the evidence folder): `requests/` (what the model was sent), `probe.log` (probe runs), `exit.txt`, `run.jsonl`, the project's files afterwards, OpenCode's logs; `/out/fake/` holds the stand-in hook program's log and config.
 
 The harness puts a run's folder at `DIR/out/<case>/` when `DIR` is `<evidence>/<script>/out`, so evidence paths read `<script>/out/out/<case>/`.
+
+## The real-kit check: `modal_real.py` and `real_kit.py` (2026-12-09)
+Real OpenCode 2.5.0, the real plugin (`src/gatekeeper/opencode/relate.ts` at `.opencode/plugins/relate.ts`), the real hook program (`python -m gatekeeper.hooks run|wait --program opencode`), a real `up` and real signed versions made with this repo's own tools; only the model is a stand-in (`standin_chat.py`). Modal only: never run `opencode` on the laptop.
+
+    /opt/miniconda3/bin/modal run tools/opencode-check/modal_real.py --case CASE --out EVIDENCE_DIR      # CASE: tell | stop | wake | sayback | files | record
+    /opt/miniconda3/bin/modal run tools/opencode-check/modal_real.py --cmd 'opencode --version'          # any shell line in the same container
+
+Run from the worktree, in the background with one wait; do not edit `tools/` or `src/` while a run is starting. The run ends with `<case> PASS {...}` (or `FAIL`) and `exit code N` (the container's exit code; the case result is the PASS/FAIL line). The case folder holds `result.json` (the checks), `timeline.json`, `standin/requests/` (what the model was sent), `hook-calls/` (each hook call's stdin, stdout, stderr), `graph.json`, and OpenCode's logs.
+- `tell` (mode tell): a helper claims work; version 2 is signed while it is mid-task; its next model request carries version 2's facts and a `Heard` record for version 2 is written.
+- `stop` (mode stop): a signed change drops the helper's work; its next shell call is refused, the command does not run, no `PostToolUse` follows, and the reason reaches the model (inside OpenCode's error wrapper, compared decoded).
+- `wake` (mode tell, switch `wake` on for the run, through the harness's `RELATE_SWITCHES_ON` (a `switches-on.json` in its own world, never the repo's `switches.json`); the background service): an idle helper with a waiter armed is sent the waiter's text (the facts, ending with `hooks.WAKE_READ`) as a new prompt with no keystroke, and `Heard` is written for versions 3 and 2.
+- `sayback`: as `tell`, then the helper runs the `say-back` and `decide` commands from the facts; both are in the graph and linked from its agent and work.
+- `files`: a file made by the `write` tool and one made by a shell command are recorded as changed files under the helper's work.
+- `record` (mode record): nothing is told and nothing refused (the model is told nothing, counting only system, user and tool-result messages, not its own `claim` call); the file is recorded; no `Heard`.
+
+Results on `build/hearing-oc-e2e` (merged with `build/hearing` at 9754ef3f), evidence in `/Users/jonathanyou/Projects/relate-hearing-evidence-2026-12-09/opencode-real-kit/`:
+| case | result | folder |
+| --- | --- | --- |
+| tell | PASS | `run2-tell/` (`run1-tell/` the first run, before the merge) |
+| wake | PASS | `run1-wake/` |
+| stop | PASS | `run2-stop/` (`run1-stop/` FAIL: harness fault, below) |
+| sayback | PASS | `run1-sayback/` |
+| files | PASS | `run1-files/` |
+| record | PASS | `run2-record/` (`run1-record/` FAIL: harness fault, below) |
+
+Two harness faults found and fixed (the plugin was right both times): `stop` compared the refusal reason as a raw substring of the request body, which fails because the reason holds quote marks and reaches the model as JSON inside OpenCode's error wrapper (it is now compared decoded); `record` looked for the words `gatekeeper.hooks claim` anywhere in the requests, but the stand-in's own `claim` tool call is in every request after it (it now reads only system, user and tool-result messages).
+
+Types check: `types-2.5.0.txt` in the same evidence folder, from `@opencode/plugin@2.5.0` packed and installed inside the container only. The plugin's names `session.hook` (`"prompt"`, `"experimental.idle"`), `tool.hook` (`"execute.before"`, `"execute.after"`), `shell.hook` (`"create.before"`), `event.subscribe`, `session.prompt`/`get`/`context`, `tool.list`, `mcp.list` are all declared; the event types `session.deleted` and `session.idle` are declared in `@opencode/client`. Whether a single file directly in `.opencode/plugins/` is loaded is not in the types (the CLI is a compiled binary); the runs show it loads.
