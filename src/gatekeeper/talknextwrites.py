@@ -3,7 +3,7 @@
 address otherwise).
 
 A read answers from `talknext.next_thing` and, for an open question with at least two options, from its suggestion.
-The suggestion is one call to Claude on this laptop's own `ANTHROPIC_API_KEY`, started in the background by the read
+The suggestion is one call to Claude through this laptop's own Claude Code or `ANTHROPIC_API_KEY`, started in the background by the read
 that needs it (the facts are read in the request, so the thread never touches the page's read-only connection), and
 only one runs at a time. A ready suggestion is kept in `DIR/talk/next/suggestions/<key>.json`, one for each question,
 its options and the notes it saw, so the same evidence never asks twice. A failed call is remembered here for a minute
@@ -79,7 +79,7 @@ class TalkNextWrites:
     def suggestion(self, question: dict | None) -> dict:
         """`{"state": "none"|"working"|"ready"|"failed", ...}` for the open question shown, starting the one
         background call when it is needed and nothing is running."""
-        if not talknext.suggestible(question) or not assistant._key():
+        if not talknext.suggestible(question) or not assistant.connected():
             return {"state": "none"}
         facts = talknext.suggestion_facts(question)
         option_ids = [o["id"] for o in question["options"]]
@@ -150,7 +150,7 @@ class TalkNextWrites:
     def summary(self, lines: list) -> dict:
         """`{"state": "none"|"working"|"ready"|"failed", ...}` for the lines of the news: nothing with `news_shown`
         lines or fewer or with no key; else the kept sentences, or the one background call started when none runs."""
-        if len(lines) <= talknext.SECTION["news_shown"] or not assistant._key():
+        if len(lines) <= talknext.SECTION["news_shown"] or not assistant.connected():
             return {"state": "none"}
         facts = talknext.news_facts(lines)
         key = talknext.news_cache_key(self.person or "", lines)

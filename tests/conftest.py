@@ -30,6 +30,29 @@ atexit.register(shutil.rmtree, _STUB_DIR, ignore_errors=True)
 os.environ["PATH"] = f"{_STUB_DIR}{os.pathsep}{os.environ.get('PATH', '')}"
 
 
+# No test, and no process a test starts, may run the real `claude` for an answer (src/gatekeeper/claudecode.py): the
+# command it runs is a stub that says `auth status` is not signed in and fails anything else. A test that needs Claude
+# Code puts tests/claude_standin.py there instead (RELATE_ASSISTANT_CLAUDE).
+_STUB_CLAUDE = _STUB_DIR / "claude-stub"
+_STUB_CLAUDE.write_text("#!/bin/sh\n"
+                        "if [ \"$1\" = \"auth\" ]; then echo '{\"loggedIn\": false}'; exit 1; fi\n"
+                        "echo 'stub claude: no test runs the real claude' >&2\nexit 1\n")
+_STUB_CLAUDE.chmod(0o755)
+os.environ["RELATE_ASSISTANT_CLAUDE"] = str(_STUB_CLAUDE)
+
+# No test may post to the real Anthropic address: the default is a closed local port. A test that wants a server sets
+# its own `RELATE_ANTHROPIC_URL` (monkeypatch), which wins.
+os.environ.setdefault("RELATE_ANTHROPIC_URL", "http://127.0.0.1:9/")
+
+
+@pytest.fixture(autouse=True)
+def _no_held_key(monkeypatch):
+    """A page server built in the test process moves its made-up key into `assistant._HELD_KEY` (`hold_key`); no later
+    test may see it. Every test starts with none, and monkeypatch puts the old value back."""
+    from gatekeeper import assistant
+    monkeypatch.setattr(assistant, "_HELD_KEY", "")
+
+
 @pytest.fixture
 def store(tmp_path):
     s = Store.open(tmp_path / "store")
@@ -84,6 +107,18 @@ def decided_off(monkeypatch, tmp_path_factory):
     """The `decided` switch off, every other switch as the shipped file has it, the same way as `off` does for `talk`.
     A test that needs both off asks for `off` and `decided_off` together (the second file wins, so it sets both)."""
     _switches_off(monkeypatch, tmp_path_factory, "decided")
+
+
+@pytest.fixture
+def invite_off(monkeypatch, tmp_path_factory):
+    """The `invite` switch off, every other switch as the shipped file has it, the same way as `off` does for `talk`."""
+    _switches_off(monkeypatch, tmp_path_factory, "invite")
+
+
+@pytest.fixture
+def invite_talk_off(monkeypatch, tmp_path_factory):
+    """The `invite_talk` switch off, every other switch as the shipped file has it, the same way as `off` does for `talk`."""
+    _switches_off(monkeypatch, tmp_path_factory, "invite_talk")
 
 
 @pytest.fixture

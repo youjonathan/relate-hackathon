@@ -35,7 +35,7 @@ class HandoutError(Exception):
 
 
 ROOMS = ("room", "near", "unknown")
-_RANK = {"room": 0, "unknown": 1}
+_RANK = {"room": 0, "unknown": 1, "near": 2}
 
 
 def _check(open_parts, laptops, names, files_by=None):
@@ -75,6 +75,13 @@ def _check(open_parts, laptops, names, files_by=None):
             raise ValueError("The files-by list must be a dict of part id to a list of copy names.")
 
 
+def rank_key(entry: dict) -> tuple:
+    """How a laptop's reading ranks (room first, then not known, then near; a known larger `left` first): the one key
+    `assign` and Talk's buttons both order by."""
+    left = entry.get("left")
+    return (_RANK[entry["room"]], left is None, -(left or 0))
+
+
 def assign(open_parts, laptops, names=None, files_by=None):
     """Give each laptop that may take work at most one new part. Returns
     {copy name: {"part": id or None, "why": one plain line}} for every laptop given.
@@ -91,9 +98,7 @@ def assign(open_parts, laptops, names=None, files_by=None):
     free = [p for p in open_parts if p not in held]
 
     def key(name):
-        facts = laptops[name]
-        left = facts.get("left")
-        return (_RANK[facts["room"]], left is None, -(left or 0), name)
+        return (*rank_key(laptops[name]), name)
 
     takers = sorted((n for n in laptops if laptops[n]["room"] != "near"), key=key)
     out = {}

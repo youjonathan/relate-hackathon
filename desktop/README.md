@@ -27,6 +27,8 @@ Packaging is `@electron/packager` into an asar; Electron and the two build tools
 9. The data folder is `~/Library/Application Support/<PRODUCT_NAME>-desktop`, computed from `os.homedir()`, so `HOME` set to a temporary folder keeps every write there (Electron's own default on macOS is replaced by `app.setPath` for userData, sessionData, logs, crashDumps and cache).
 10. Hardening: `contextIsolation`, `sandbox`, no `nodeIntegration`; every permission request is refused. The team's page sees only `window.relateDesktop` (below); the app's own bundled pages (`file:`) also get `window.relateSetup`, whose calls main checks again by the page's address.
 
+Talk and the Notes assistant use the person's own Claude Code: the app passes `--claude-code` to its page server (step 3), so an answer is one `claude -p` run of the Claude Code installed and signed in (once, with `claude`) on this Mac, found even from the Dock's short PATH. The app reads and stores no login or key; a key in the page server's own environment would win.
+
 Two page servers on one copy (the one `start` runs and this app's): each starts its own read-only Relate process on the copy's graph and writes nothing, and `start`'s server already runs beside the copy's gatekeeper, so by the code they can run side by side. This was not run live with both at once.
 
 ## Signing in with GitHub, once per Mac
@@ -61,9 +63,9 @@ A packaged app ignores all of these; they work only when `app.isPackaged` is fal
 - Unpackaged, the app takes its name and repo from `src/gatekeeper/name.py` and its own checkout instead of `build-info.json`.
 
 ## Check it without a person
-`RELATE_DESKTOP_SELFTEST=/abs/path.png` makes the app, after its page loads, save a picture of its window there, print `selftest port=N pid=P` on stdout and `selftest window isVisible() = false, ...` on stderr, and quit (stopping the server). The self-test is hidden: the app becomes an accessory app with no dock icon, the window is made with `show: false` and offscreen rendering (so the picture still paints) and never shown or focused. `RELATE_DESKTOP_SELFTEST_SIZE=WxH` sets the window's content size for the run. Without `RELATE_DESKTOP_SELFTEST_UNTIL` the self-test skips GitHub sign-in (the app as it was); `RELATE_DESKTOP_SELFTEST_UNTIL=notadmitted.html` (or `signin.html`) keeps sign-in on and takes the picture 1.5 seconds after that bundled page loads. `RELATE_DESKTOP_SELFTEST_UNTIL` is ignored in a packaged run, and a packaged self-test never calls `safeStorage`, GitHub or the real Keychain (it gets a mock one). In a self-test and in an unpackaged dev run an uncaught error never opens Electron's error box: it goes to stderr, the page server is stopped and the app exits with code 3. The page's "open GitHub" button only prints a line in a self-test; no browser opens. Run it with `HOME` and `CFFIXED_USER_HOME` both set to a temporary folder holding a home (`start.json` plus `copy/`); without `CFFIXED_USER_HOME` macOS writes the app's preferences to the real home:
+`RELATE_DESKTOP_SELFTEST=/abs/path.png` makes the app, after its page loads, save a picture of its window there, print `selftest port=N pid=P` on stdout and `selftest window isVisible() = false, ...` on stderr, and quit (stopping the server). The self-test is hidden: the app becomes an accessory app with no dock icon, the window is made with `show: false` and offscreen rendering (so the picture still paints) and never shown or focused. `RELATE_DESKTOP_SELFTEST_SIZE=WxH` sets the window's content size for the run. Without `RELATE_DESKTOP_SELFTEST_UNTIL` the self-test skips GitHub sign-in (the app as it was); `RELATE_DESKTOP_SELFTEST_UNTIL=notadmitted.html` (or `signin.html`) keeps sign-in on and takes the picture 1.5 seconds after that bundled page loads. `RELATE_DESKTOP_SELFTEST_UNTIL` is ignored in a packaged run, and a packaged self-test never calls `safeStorage`, GitHub or the real Keychain (it gets a mock one). In a self-test and in an unpackaged dev run an uncaught error never opens Electron's error box: it goes to stderr, the page server is stopped and the app exits with code 3. The page's "open GitHub" button only prints a line in a self-test; no browser opens. Run it with `HOME` and `CFFIXED_USER_HOME` both set to a temporary folder holding a home (`start.json` plus `copy/`); without `CFFIXED_USER_HOME` macOS writes the app's preferences to the real home. The app starts its page server with `--claude-code`, so every self-test also sets `RELATE_ASSISTANT_CLAUDE=/usr/bin/false` (a stub that is "not signed in"): no self-test ever reaches the real `claude`:
 ```
-HOME=/tmp/h CFFIXED_USER_HOME=/tmp/h RELATE_DESKTOP_SELFTEST=/tmp/h/shot.png desktop/out/<name>.app/Contents/MacOS/<name>
+HOME=/tmp/h CFFIXED_USER_HOME=/tmp/h RELATE_ASSISTANT_CLAUDE=/usr/bin/false RELATE_DESKTOP_SELFTEST=/tmp/h/shot.png desktop/out/<name>.app/Contents/MacOS/<name>
 ```
 
 ### The hidden Confirm-window self-test
@@ -77,7 +79,7 @@ T=$(mktemp -d); mkdir -p "$T/home"
 ```
 ```
 node desktop/test/standin/github.js 8950 > $T/standin.log &        # the stand-in GitHub; stop it by its pid afterwards
-HOME=$T/home CFFIXED_USER_HOME=$T/home RELATE_NO_BROWSER=1 \
+HOME=$T/home CFFIXED_USER_HOME=$T/home RELATE_NO_BROWSER=1 RELATE_ASSISTANT_CLAUDE=/usr/bin/false \
 RELATE_GITHUB_BASE=http://127.0.0.1:8950 RELATE_GITHUB_API=http://127.0.0.1:8950 RELATE_GITHUB_CLIENT_ID=standin-client \
 RELATE_DESKTOP_TEST_STORE=plain RELATE_DESKTOP_SELFTEST=$T/shot.png RELATE_DESKTOP_SELFTEST_UNTIL=notadmitted.html \
 RELATE_DESKTOP_SELFTEST_SIZE=1000x640 $T/Electron.app/Contents/MacOS/Electron desktop/ > $T/app.out 2> $T/app.err

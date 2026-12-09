@@ -34,6 +34,8 @@ Measured on one Mac with a fast connection and git already there, on a fresh hom
 
 ## After installing
 
+Opened from the Dock, the app's Talk and Notes assistant use your own Claude Code on this Mac: it must be installed and signed in once (open Terminal, run `claude`, sign in). The app starts its page server with `--claude-code`, and each answer is one `claude -p` run of your Claude Code, on your own login. The app reads and stores no login or key.
+
 The app is where you confirm changes. Three things happen once, in this order: you sign in to the app with GitHub, the project is started or joined in Terminal, and the owner checks your key with you. Terminal is the window where you type commands; the lines below are pasted into it, never typed by hand.
 
 ### 1. Sign in to the app with GitHub, once

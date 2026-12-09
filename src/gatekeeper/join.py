@@ -20,25 +20,22 @@ import argparse
 import base64
 import binascii
 import contextlib
-import fcntl
 import hashlib
 import json
 import os
 import re
 import secrets
 import shlex
-import stat
 import sys
 import time
 import tomllib
-from datetime import datetime, timezone
 from pathlib import Path
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from . import copy as copy_mod, githubadmit, githubkeys, hooks, keys, slips, start, sync
 from .cli import CliError, _ask_passphrase
-from .copy import COPY_NAME, Copy, CopyError
+from .copy import Copy, CopyError
 from .invitecodes import (CODE_PREFIX, GITHUB_FIELDS, HELPER_SUFFIX, JOIN_SCRIPT, NAME_MAX, SMALL,  # noqa: F401
                           JoinError, JoinHome, _checksum, check_name, github_problem, helper_slip_in,
                           invite_line, login_problem, make_code, names_in_use, now_utc, public_from_b64,
@@ -412,6 +409,14 @@ def join_hooks(project: Path, copy_root: Path, person: str, mode: str) -> None:
     """join's hooks step. The project's committed shared hook files are the owner's to change: where they are
     there only this clone's kit file is written (with one line when they are older than the code's groups);
     they are written only when missing."""
+    try:
+        _join_hooks(project, copy_root, person, mode)
+    finally:
+        for line in hooks.statusline_sync(project, copy_root):  # on this laptop, whatever the committed files say
+            say(line)
+
+
+def _join_hooks(project: Path, copy_root: Path, person: str, mode: str) -> None:
     if start.hooks_in_place(project, copy_root, person, mode):
         return
     main = hooks.worktrees(project)[0]
@@ -663,7 +668,7 @@ def cmd_join(args) -> int:
     # -- up, then the hooks --
     up = start.up_pid(home.copy)
     if up is None:
-        up = start.start_up(home, copy, helper)
+        up = start.start_up(home, copy, helper, project)
         say(f"Started up for {helper} (process id {up}).")
     join_hooks(project, home.copy, person, mode)
     rows = start.hook_rows(project)

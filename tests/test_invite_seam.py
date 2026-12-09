@@ -7,22 +7,18 @@ import json
 
 import pytest
 
-from gatekeeper import invites, invitetalk, pageserver, switches, talkchat
+from gatekeeper import invites, invitetalk, invitewrites, pageserver, switches, talkchat
 from test_pageserver import run_app
 from test_talk_routes import Live, example  # noqa: F401  (the saved example copy)
 
 
-def test_the_switch_is_shipped_off():
-    assert json.loads(switches.FILE.read_text(encoding="utf-8"))["invite"] is False
+def test_the_switches_are_shipped_invite_on_and_talk_half_off():
+    shipped = json.loads(switches.FILE.read_text(encoding="utf-8"))
+    assert shipped["invite"] is True and shipped["invite_talk"] is False
 
 
 def test_the_routes_are_listed():
     assert "/api/invite" in pageserver.ADDRESSES and "/api/invite" in pageserver.WRITE_ADDRESSES
-
-
-@pytest.fixture
-def invite_off(monkeypatch):
-    monkeypatch.delenv("RELATE_SWITCHES_ON", raising=False)
 
 
 def test_off_the_routes_answer_like_an_unknown_address(example, invite_off):  # noqa: F811
@@ -46,9 +42,9 @@ def test_on_the_routes_answer_for_a_laptop_that_is_not_the_owners(example, monke
     page = Live(example)
     try:
         status, got = page.get("/api/invite")
-        assert status == 200 and got["can_invite"] is False and got["invites"] == [] and "not the owner's" in got["why"]
+        assert status == 200 and got["can_invite"] is False and got["invites"] == [] and got["why"] == invitewrites.NOT_OWNER_PAGE
         status, body = page.post("/api/invite", {"name": "priya"})
-        assert status == 409 and body["ok"] is False and "not the owner's" in body["reason"]
+        assert status == 409 and body["ok"] is False and body["reason"] == invites.NOT_OWNER
         assert page.get("/api/switches")[1]["invite"] is True
     finally:
         page.stop()
@@ -63,14 +59,14 @@ def test_the_contract_is_built_and_refuses_what_is_not_an_owners_home(tmp_path):
     assert invitetalk.answer("x", "maya", "invite Priya") == {"answer": invitetalk.NOT_OWNER}
 
 
-def test_talk_feed_and_item_are_unchanged_by_the_stubs(example, monkeypatch):  # noqa: F811
-    """The item builder is in the list after the existing ones and answers nothing; the feed reads no invites while the
-    switch is off, and a laptop that is not the owner's lists no invites while it is on."""
+def test_talk_feed_and_item_are_unchanged_by_the_stubs(example, invite_off, invite_talk_off, monkeypatch):  # noqa: F811
+    """The item builder is in the list after the existing ones and answers nothing; the feed reads no invites while both
+    switches are off, and `invite_talk` on with `invite` off shows nothing of Talk's half either."""
     assert talkchat.ITEM_BUILDERS[-1] is talkchat.invite_item and talkchat.ITEM_BUILDERS[:2] == (talkchat.take_item, talkchat.queue_item)
     assert talkchat.Inputs.__dataclass_fields__["invites"].default_factory() == []
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test-0123456789-invite-not-a-real-key")
     feeds = {}
-    for label, on in (("off", "talk"), ("on", "talk,invite")):
+    for label, on in (("off", "talk"), ("on", "talk,invite_talk")):
         monkeypatch.setenv("RELATE_SWITCHES_ON", on)
         page = Live(example)
         try:
