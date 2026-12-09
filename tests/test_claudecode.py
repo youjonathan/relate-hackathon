@@ -76,7 +76,7 @@ def test_the_run_holds_the_required_flags_and_never_bare_or_the_message(standin)
     assert "--bare" not in argv
     assert argv[argv.index("--output-format") + 1] == "json"
     assert argv[argv.index("--model") + 1] == assistant.CONTRACT["model"] == REQUEST["model"]
-    assert argv[argv.index("--tools") + 1] == "" and argv[argv.index("--disallowedTools") + 1] == "mcp__*"
+    assert argv[argv.index("--tools") + 1] == "" and argv[argv.index("--disallowedTools") + 1] == claudecode.DENIED_TOOLS
     assert argv[argv.index("--system-prompt") + 1] == assistant.CONTRACT["system"]
     assert json.loads(argv[argv.index("--json-schema") + 1]) == REQUEST["output_config"]["format"]["schema"]
     message = REQUEST["messages"][0]["content"]
@@ -243,6 +243,7 @@ def test_it_is_not_signed_in_until_turned_on_and_asks_nothing_before(standin):
 
 def test_signed_in_never_waits_for_the_check_and_is_true_once_it_ends(standin, monkeypatch):
     monkeypatch.setenv("CLAUDE_STANDIN_STATUS_SLEEP", "1.5")
+    monkeypatch.setattr(claudecode, "FIRST_CHECK_WAIT", 0)   # `enable` waiting for the first check has its own test
     claudecode.enable()
     assert claudecode.enabled() is True
     start = time.monotonic()

@@ -255,9 +255,11 @@ def ask_anthropic(state: dict, pasted: str) -> dict:
 def _anthropic_answer(request: dict) -> dict:
     """The answer's JSON for one request body, not yet validated: from the person's own Claude Code when the
     source is "claude", else POSTed to Anthropic with the person's key."""
-    if source() == "claude":
-        from . import claudecode
-        return claudecode.ask(request)
+    from . import claudecode
+    if source() == "claude" or (not _key() and claudecode.enabled()):
+        return claudecode.ask(request)   # also when the sign-in check flipped after the choice: never an empty key
+    if not _key():
+        raise SuggestionError(NOT_CONNECTED)
     url = os.environ.get("RELATE_ANTHROPIC_URL") or ANTHROPIC_URL
     headers = {"x-api-key": _key(), "anthropic-version": CONTRACT["anthropic_version"],
                "content-type": "application/json"}
@@ -653,7 +655,7 @@ def finish_event(copy_dir, record: dict) -> dict:
 def suggest_event(copy_dir, pasted: str, person: str = "") -> dict:
     """Read ONE pasted page and save what it says, in `copy_dir/suggestions/`; returns the saved record.
 
-    Needs no idea, version or part. Runs on the person's own key only, on the caller's thread (the page
+    Needs no idea, version or part. Runs through Claude Code or the person's own key, on the caller's thread (the page
     server uses `begin_event` and `finish_event` instead, the second on a thread of its own). Refused
     before anything is saved as `begin_event` says. Otherwise the record's `status` is `ready`
     (`suggestion` holds what validate_event kept) or `failed` (`reason`)."""

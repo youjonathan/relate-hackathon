@@ -441,6 +441,7 @@ class PageServer(HTTPServer):
 
 def make_server(copy_dir, port: int = DEFAULT_PORT, person: str | None = None,
                 project: str | None = None) -> HTTPServer:
+    assistant.hold_key()   # whoever makes a server, no child of it inherits the key (twice is harmless)
     if person is not None and not slips.HELPER_NAME.fullmatch(person):
         raise PageDataError(f"{person!r} is not a person's name (a lowercase name like \"maya\")")
     if project is not None and not Path(project).is_dir():
@@ -486,7 +487,10 @@ def main(argv: list[str] | None = None) -> int:
     except (PageDataError, OSError) as e:
         print(f"cannot start: {e}", file=sys.stderr)
         return 1
-    signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
+    def on_term(*_):
+        claudecode.stop_all()   # runs in flight end with the server, by process id
+        raise KeyboardInterrupt()
+    signal.signal(signal.SIGTERM, on_term)
     port = server.server_address[1]
     log(f"listening on http://localhost:{port}/ (press Ctrl-C to stop)")
     try:
@@ -494,6 +498,7 @@ def main(argv: list[str] | None = None) -> int:
     except KeyboardInterrupt:
         log("stopped")
     finally:
+        claudecode.stop_all()
         server.server_close()
         server.data.close()
     return 0

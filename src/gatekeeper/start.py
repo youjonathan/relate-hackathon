@@ -152,11 +152,12 @@ def log_tail(path: Path, offset: int = 0, lines: int = 6) -> str:
     return "\n".join(text.strip().splitlines()[-lines:])
 
 
-def spawn(argv: list[str], log_path: Path, cwd: Path) -> subprocess.Popen:
+def spawn(argv: list[str], log_path: Path, cwd: Path, drop: tuple = ()) -> subprocess.Popen:
     """Start a program that keeps running after this command ends: a new session, no input,
-    its output in a log."""
+    its output in a log. `drop` names environment variables the program does not get."""
     log_path.parent.mkdir(parents=True, exist_ok=True)
-    env = dict(os.environ, PYTHONPATH=str(REPO / "src"), DO_NOT_TRACK="1")
+    env = {k: v for k, v in os.environ.items() if k not in drop}
+    env.update(PYTHONPATH=str(REPO / "src"), DO_NOT_TRACK="1")
     with open(log_path, "ab") as log:
         return subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
                                 cwd=str(cwd), env=env, start_new_session=True)
@@ -429,7 +430,8 @@ def start_up(home: Home, copy: Copy, helper: str, project: Path | None = None) -
     log_path = home.logs / "up.log"
     offset = log_path.stat().st_size if log_path.exists() else 0
     proc = spawn([sys.executable, "-m", "gatekeeper", "up", str(home.copy), "--shared", str(home.shared),
-                  "--helper", helper, "--project", str(project)], log_path, home.root)
+                  "--helper", helper, "--project", str(project)], log_path, home.root,
+                 drop=("ANTHROPIC_API_KEY",))   # `up` never needs the key; the page server holds its own copy
 
     def ready():
         if proc.poll() is not None:
