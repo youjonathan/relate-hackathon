@@ -15,6 +15,7 @@ AUTO=--auto
 for kv in "$@"; do export "$kv"; done
 [ -n "${NO_AUTO:-}" ] && AUTO=""
 PORT=${STANDIN_PORT:-19001}
+MCP_JSON=; [ -n "${MCP_SERVER:-}" ] && MCP_JSON=",\"mcp\": { \"${MCP_NAME:-relateprobe}\": { \"type\": \"local\", \"command\": [\"python3\", \"$MCP_SERVER\"] } }"   # a local MCP server (MCP_SERVER=path, MCP_NAME=its name in opencode.json)
 LL=DEBUG; V2=; case "$(opencode --version 2>/dev/null)" in 2.*|v2.*|opencode\ v2.*) V2=1;; esac   # OpenCode V2 (@opencode/cli): own server flags
 [ -n "$V2" ] && LL=debug   # 1.x wants DEBUG, 2.x debug
 python3 /work/check/standin_chat.py $PORT $OUT/requests $SCEN > $OUT/standin.out 2>&1 &
@@ -30,7 +31,7 @@ cat > opencode.json <<JSON
   "model": "standin/standin",
   "provider": { "standin": { "npm": "@ai-sdk/openai-compatible", "name": "standin",
     "options": { "baseURL": "http://127.0.0.1:$PORT/v1", "apiKey": "none" },
-    "models": { "standin": { "name": "standin", "tool_call": true, "limit": { "context": 100000, "output": 4000 } } } } }
+    "models": { "standin": { "name": "standin", "tool_call": true, "limit": { "context": 100000, "output": 4000 } } } } }$MCP_JSON
 }
 JSON
 if [ -n "${KIT_SRC:-}" ]; then   # a Relate kit file in the project's git folder, as `install --shared` writes it (KIT_LATE=1: at /tmp/late-kit.env, for the run to copy in)

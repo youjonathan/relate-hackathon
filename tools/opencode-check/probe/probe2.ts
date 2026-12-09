@@ -7,6 +7,7 @@
 //   PROBE_RESULT=text        execute.after adds text to the tool's result (PROBE_RESULT_FIELD=output (default) or content: a text part added to the content list)
 //   PROBE_IDLE_PROMPT=text   the experimental.idle hook sends that text with session.prompt (once)
 //   PROBE_IDLE_DELAY=ms      the idle hook waits that long before sending (what a hook program's run costs)
+//   PROBE_LIST=1             at the first tool call, log ctx.tool.list() and ctx.mcp.list() (what tells an MCP tool's server from its tool)
 //   PROBE_SHELL_ENV=1        shell.hook("create.before") sets RELATE_HOOKS_SESSION in env (only when it can be told which session)
 import { appendFileSync } from "node:fs"
 import { execSync } from "node:child_process"
@@ -46,7 +47,13 @@ export default {
         try { log("idle-prompt-result", await ctx.session.prompt({ sessionID: e.sessionID, text: process.env.PROBE_IDLE_PROMPT })) } catch (x) { log("idle-prompt-error", String(x)) }
       }
     }))
+    let listed = false
     regs.push(await ctx.tool.hook("execute.before", async (e: any) => {
+      if (process.env.PROBE_LIST && !listed) {
+        listed = true
+        try { log("tool-list", (await ctx.tool.list()).map((t: any) => ({ ...t, schema: undefined, inputSchema: undefined, parameters: undefined, description: String(t.description ?? "").slice(0, 80) }))) } catch (x) { log("tool-list-error", String(x)) }
+        try { log("mcp-list", await ctx.mcp.list()) } catch (x) { log("mcp-list-error", String(x)) }
+      }
       log("tool.execute.before", { tool: e.tool, sessionID: e.sessionID, agent: e.agent, messageID: e.messageID, id: e.id, input: e.input, codemode: e.codemode })
       if (process.env.PROBE_DENY && e.tool === process.env.PROBE_DENY) {
         const mode = process.env.PROBE_DENY_MODE || "throw"
