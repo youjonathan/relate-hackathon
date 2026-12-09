@@ -86,7 +86,8 @@ def panel(out):
 def test_source_none_or_a_missing_route_is_todays_panel_word_for_word():
     for a in (notes_answers("none"), notes_answers(None), notes_answers("bogus")):
         p = panel(run_notes(a))
-        assert "The assistant is not connected yet. Nothing here reads what you paste or writes Notes for you." in p
+        assert "The assistant is not connected yet. It uses Claude Code on this laptop: open Terminal, run claude once and sign in." in p
+        assert "Nothing here reads what you paste or writes Notes for you until then." in p
         assert "To change the product, write the change yourself." in p
         assert "Paste or say anything" not in p and "asst-in" not in p and "Send" not in p and "Anthropic" not in p
         assert p.count("data-go") == 1
@@ -103,6 +104,12 @@ def test_a_key_shows_the_box_the_notice_and_a_disabled_send():
     assert 'placeholder="Paste or say anything: a transcript, a chat, rough notes"' in p
     assert re.search(r'<span class="btn sm off" data-nt="send">Send<kbd>⌘</kbd><kbd>↵</kbd></span>', p)
     assert "not connected" not in p
+
+
+def test_claude_code_shows_the_box_and_says_it_goes_through_this_laptops_claude_code():
+    p = panel(run_notes(notes_answers("claude")))
+    assert "What you paste is sent to Anthropic’s Claude, through this laptop’s own Claude Code, to write a suggestion." in p
+    assert 'placeholder="Paste or say anything: a transcript, a chat, rough notes"' in p and "not connected" not in p
 
 
 def test_a_relay_says_so_in_the_notice_before_anything_is_sent():

@@ -32,7 +32,7 @@ When the plan has a part that nobody builds, Talk is the one to say so. The prog
 **What comes after.** When there is nothing to take, the chat's one waiting thing is the first item of the queue, in a fixed order: an open question with options, a judgment line, a crew suggestion, drafted marks, a kept note, oldest first in each kind (`talknext.py`). The new things are listed in `talkchat.ITEM_BUILDERS`, in the order they come: `take_item`, then `queue_item`.
 
 ## One thing at a time and the news
-`GET /api/talk/next` answers the one thing that waits, who it is for, what happened, and how many more wait. For an open question with at least two options, one call on the person's own key writes the reason for a suggested option, kept in `DIR/talk/next/suggestions/<key>.json`. The suggestion never picks: a person picks on the question's own page, and no button is marked as the agent's choice.
+`GET /api/talk/next` answers the one thing that waits, who it is for, what happened, and how many more wait. For an open question with at least two options, one call (the same sources as an answer, below) writes the reason for a suggested option, kept in `DIR/talk/next/suggestions/<key>.json`. The suggestion never picks: a person picks on the question's own page, and no button is marked as the agent's choice.
 
 "Since you last looked" is the news: what happened since this person pressed "Seen" (in the dock, since they last read You, as the rule below says) (a change made, a pick, a question asked, a hand-off, a message, a said-back line, a claim), each as a numbered line in fixed words with its time. For a line about a part, the demo steps that part serves are checked in fixed words, so a helper's word is checked against the record before the team hears it. On the old Talk screen's Next panel, at most `news_shown` lines show as they are; with more, one call writes a few sentences that cite them, and a sentence that states a demo result no cited line says is dropped. In the docked chat's You there is no summary and no model call, so reading You spends no key: You lists the lines, oldest first, up to 40 at a time (`news_lines_max`), then "and N more" for the newer ones, right after them; all of it sits by time among the person's own turns. The lines the page drew and the person has not yet had kept are the unread ones ("and N more" is never counted). A read of You carries the ids of the lines the dock drew; it keeps, as that person's own messages, the oldest of them that are still waiting (in order, with no gap), and moves "since you last looked" to the newest one kept, so no waiting line is skipped over; a line that reaches this laptop late, with a time older than "since you last looked", is never news. A read that keeps nothing marks nothing read. The next view shows the next batch, which is unread, so the dock reads on and stops when none is left. Kept lines keep their own event time and the newest 100 by that time stay; lines kept at the very second "since you last looked" names are remembered, so any number of lines in one second still drain, as long as no more than 5,000 ids are remembered (`TIED_KEPT` in `src/gatekeeper/talkchat.py`). A kept message line shows what it says now ("It heard it at ..."), not the words it had when it was kept. The decision itself is never news.
 
@@ -45,11 +45,15 @@ A question goes to `POST /api/talk`, which answers 202 with the turn's id and wo
 
 **The model and the limits.** The model, the caps, the system prompt and the message template are in the `talk` and `talk_next` sections of `src/gatekeeper/assistant_contract.json`; the model is named only there.
 
-**The key.** Talk runs on the person's own `ANTHROPIC_API_KEY` in the page server's environment, never the relay. With no key, or no `--person`, the box says so and the person can still read what the team asked. No key is ever in a file, a turn or an answer.
+**Where an answer comes from.** Talk runs on the person's own Claude Code on this laptop, signed in once with `claude` (open Terminal, run `claude`, sign in): the page server was started with `--claude-code`, which `./start` and the desktop app pass. If the page server was started with `ANTHROPIC_API_KEY` in its environment, that key is used instead and wins: it is the person's explicit choice for that server, it is how someone without Claude Code runs Talk, and it skips a program start, so it is faster. Never the relay. With neither, or no `--person`, the box says "Talk is not connected yet. It uses Claude Code on this laptop: open Terminal, run claude once and sign in." and the person can still read what the team asked. No key or login is ever in a file, a turn or an answer, and All-Nighter never reads or stores Claude Code's login.
 
-**What goes to Anthropic.** The numbered lines, the product state (the parts and the product statement, for drafting), the question between `<asked>` tags, the earlier lines `look_back` returns, and, for the opening and the news, the question, its options and the notes for and against each. Each call also carries the model's rules from the contract. Nothing else of the copy leaves the laptop.
+**How long an answer takes.** Through Claude Code, an answer takes about `<measured: N s>`.
 
-**Tests.** No test makes a real call. `tests/talk_standin.py` (and `tests/talknext_standin.py` for the news and the suggestion) answer in the real response shape by fixed rules, and `RELATE_ANTHROPIC_URL` points the page server at them on 127.0.0.1.
+**What goes to Anthropic.** The numbered lines, the product state (the parts and the product statement, for drafting), the question between `<asked>` tags, the earlier lines `look_back` returns (on a key only), and, for the opening and the news, the question, its options and the notes for and against each. Each call also carries the model's rules from the contract. Nothing else of the copy leaves the laptop.
+
+Through Claude Code the same system prompt goes as the run's system prompt, the question and the facts go on the run's standard input (never on its command line), and the answer comes back as the JSON the contract's shape asks for. Claude Code uses its own login, on the person's plan or the key they signed in with. All-Nighter reads and stores none of it. Each answer is one `claude -p` run: no tools, one turn, not saved as a Claude Code session, in an empty temporary folder, so no project's instructions or hooks load. Talk's look-back tool is not offered through Claude Code: there Talk answers from its numbered facts, as it does when it does not look back.
+
+**Tests.** No test makes a real call and none reaches the real `claude`. `tests/talk_standin.py` (and `tests/talknext_standin.py` for the news and the suggestion) answer in the real response shape by fixed rules, and `RELATE_ANTHROPIC_URL` points the page server at them on 127.0.0.1. For Claude Code, `tests/claude_standin.py` stands in for `claude`, named by `RELATE_ASSISTANT_CLAUDE`.
 
 **When the sorting is changing.** The sorting that tells each helper what a version means is read again when the store changes under it. If it keeps changing, Talk answers "All-Nighter could not answer. Try again in a minute." and asks no model; it never answers from an older reading.
 
@@ -95,9 +99,9 @@ Every route is on the page server, on `127.0.0.1`, and every write needs the pag
 
 | Route | What it does |
 |---|---|
-| `GET /api/talk` | the turns (the team's and this laptop's own), the hand-offs in force, `can_share`, `has_plan`, and the coverage line |
+| `GET /api/talk` | the turns (the team's and this laptop's own), the hand-offs in force, `can_share`, `has_plan`, `source` (`key`, `claude` or `none`), and the coverage line |
 | `GET /api/talk/<id>` | one turn; 404 for an id there is none of |
-| `POST /api/talk` | `{"asked", "everyone"?}`: answers 202 with the turn's id; 503 with no key or no person, 422 for empty, too long or a bad character, 429 when three are being answered |
+| `POST /api/talk` | `{"asked", "everyone"?}`: answers 202 with the turn's id; 503 with no assistant connected (no key, Claude Code not signed in) or no person, 422 for empty, too long or a bad character, 429 when three are being answered |
 | `POST /api/talk/<id>/handout` | `{"brief"?}`: records the turn's open offer as a hand-off; 409 when no offer is open |
 | `POST /api/talk/<id>/answer` | `{"words"}`: sends the answer to the AI helper that asked the helper turn `<id>`; 404 for a turn that is not a helper's question, 409 when it is answered already, 422 for empty or bad words, 503 with no person |
 | `POST /api/talk/<id>/message` | `{"words"}`: sends the turn's open message offer; 409 when none is open, 422 for bad words |
@@ -119,7 +123,7 @@ No `/api/talk` address answers, the side bar and every screen are as before, no 
 ## Left out on purpose
 - No model call decides who takes a part, which part comes first, who a message is for, or which option a question picks.
 - The agent names no pick among a question's buttons; none is marked.
-- The relay never serves Talk; there is no Talk without the person's own key.
+- The relay never serves Talk; there is no Talk without the person's own Claude Code or key.
 - A question that is not about the plan or the team's own words is not answered.
 
 ## Where the build differs from its design

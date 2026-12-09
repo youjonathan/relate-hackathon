@@ -26,13 +26,13 @@
   var QUIET = 'Ask about the plan, or ask for a change. It answers only from what is in the plan, and a drafted change waits for someone to confirm it.';
   var QUIET_FIRST = 'Tell it what you are building, in your own words or by pasting your team’s chat, and it drafts your first plan. A person confirms it in New change.';
   var GROW_MAX = 320;         // the box grows with its words up to this many pixels, then scrolls
-  var SENT = 'What you ask, and the plan’s lines (names of people and helpers included), go to Anthropic’s Claude on this laptop’s own key.';
-  var NO_KEY = 'Talk is not connected yet. To connect it, start this page with your own Anthropic key in ANTHROPIC_API_KEY. ' +
+  var SENT = 'What you ask, and the plan’s lines (names of people and helpers included), go to Anthropic’s Claude through this laptop’s own Claude Code (or the key this page was started with).';   // stand-in words: Jonathan's pick
+  var NO_KEY = 'Talk is not connected yet. It uses Claude Code on this laptop: open Terminal, run claude once and sign in. ' +   // stand-in words: Jonathan's pick
     'Until then you can read what the team has asked, but you cannot ask.';
   var REASONS = {
     422: 'That cannot be asked. It must have words, and be at most ' + ASK_MAX + ' characters.',
     429: 'Three questions are being answered already. Wait a moment, then ask again.',
-    503: 'Talk is not connected: this page has no Anthropic key, or no person set.'
+    503: 'Talk is not connected: Claude Code on this laptop is not signed in, or no person is set.'   // stand-in words: Jonathan's pick
   };
 
   var CHANGED_A = 'This rested on “';        // stand-ins: the words for an answer whose line has changed
@@ -77,7 +77,7 @@
     return null;
   }
   function hasPlan() { return !(S && S.ans && S.ans.has_plan === false); }   // an older server says nothing: there is a plan
-  function connected() { return !!(S && S.ans && S.ans.source === 'key'); }
+  function connected() { return !!(S && S.ans && (S.ans.source === 'key' || S.ans.source === 'claude')); }
   function grow(box) {   // browsers without field-sizing: the box takes the height of its words, up to GROW_MAX
     if (!box || !box.style || typeof CSS !== 'undefined' && CSS.supports && CSS.supports('field-sizing', 'content')) return;
     box.style.height = 'auto';
