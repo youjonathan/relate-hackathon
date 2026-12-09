@@ -9,6 +9,8 @@
 
   var selection = null;   // null (automatic), {type: 'card'} or {type: 'helper', id}
   var els = {};
+  var QUESTIONS_EVERY_MS = 10000;   // GET /api/questions, only while the `questions` switch is on
+  var qwatch = null;   // { watch, idea } of the questions read, started and stopped by the switch
   var kept = null;   // the screen's own elements, kept while another screen is shown, so the drawing keeps its place
 
   function helperRecord(ctx, id) {
@@ -42,9 +44,11 @@
 
   // ---- the side panel ----
   function heardCounts(rows) {
-    var n = { stop: 0, warned: 0, go: 0, notHeard: 0 };
+    var n = { stop: 0, warned: 0, go: 0, notHeard: 0, cannot: 0 };
     rows.forEach(function (r) {
-      if (r.kind === 'stop' || r.kind === 'warned' || r.kind === 'go') n[r.kind]++; else n.notHeard++;
+      if (r.kind === 'stop' || r.kind === 'warned' || r.kind === 'go') n[r.kind]++;
+      else if (r.kind === 'nohooks') n.cannot++;   // it cannot hear: never counted as not heard
+      else n.notHeard++;
     });
     return n;
   }
@@ -73,16 +77,18 @@
       else if (r.kind === 'go') seg += '<i style="flex:1;background:var(--go)"></i>';
     });
     if (n.notHeard) seg += '<i style="flex:' + n.notHeard + ';background:var(--line2)"></i>';
+    if (n.cannot) seg += '<i style="flex:' + n.cannot + ';background:var(--line2)"></i>';
     var words = [];
     if (n.stop) words.push(n.stop + ' stopped');
     if (n.warned) words.push(n.warned + ' warned');
     if (n.go) words.push(n.go + ' carried on');
     if (n.notHeard) words.push(n.notHeard + ' not heard yet');
-    var h = '<div style="font:590 15px/20px Inter,system-ui,sans-serif;letter-spacing:-.01em;margin:10px 0 8px">' +
+    if (n.cannot) words.push(n.cannot + ' cannot hear');
+    var h = '<div style="font:700 15px/20px var(--font-heading);letter-spacing:-.01em;margin:10px 0 8px">' +
       esc(ver.sentence) + '</div>';
     if (ver.signer) {
       var signer = U.personName(ver.signer);
-      h += '<div class="pr"><span class="k">Signed by</span><span class="v">' + avatar(U.first(signer)) +
+      h += '<div class="pr"><span class="k">Made by</span><span class="v">' + avatar(U.first(signer)) +
         esc(signer) + (ver.at ? ' at ' + clockTime(ver.at) : '') + '</span></div>';
     }
     h += '<div class="pr"><span class="k">Reaches</span><span class="v">' + esc(reaches) + '</span></div>';
@@ -133,15 +139,17 @@
     var p = row.path;
     var rec = helperRecord(ctx, p.helper);
     var person = U.ownerOf(rec);
-    var h = '<div style="display:flex;align-items:center;gap:8px;font:590 15px/20px Inter,system-ui,sans-serif;margin:10px 0 8px">' +
+    var h = '<div style="display:flex;align-items:center;gap:8px;font:700 15px/20px var(--font-heading);margin:10px 0 8px">' +
       avatar(U.helperLetter({ person: person, name: p.name })) + esc(p.name) + '</div>';
     var pill, secs = '';
     if (row.kind === 'late') {
       pill = U.pill('attn', 'Not heard yet');
       secs = '<span class="secs">' + dur(row.wait) + '</span>';
+    } else if (row.kind === 'nohooks') {
+      pill = U.noHooksPill();
     } else if (row.kind === 'soon') {
       pill = '<span class="pill soon"><span class="dot hollow"></span>Not heard yet</span>';
-      if (row.wait != null) secs = '<span class="secs">waiting ' + dur(row.wait) + '</span>';
+      if (row.wait != null && row.kind === 'soon') secs = '<span class="secs">waiting ' + dur(row.wait) + '</span>';
     } else {
       pill = U.pill(row.kind, WORD_OF[row.kind]);
       if (row.wait != null) secs = '<span class="secs">' + dur(row.wait) + '</span>';
@@ -158,7 +166,10 @@
     h += '<div class="gapv"></div>';
     h += '<div class="hd">Why this change reaches it<span class="n"></span></div>';
     h += chainHtml(ctx, ver, row, graph);
-    var notHeard = row.kind === 'late' || row.kind === 'soon';
+    var bare = row.kind === 'nohooks', notHeard = row.kind === 'late' || row.kind === 'soon';
+    if (bare) {
+      h += '<div class="gapv"></div><div class="s12 t2" style="margin-top:4px">' + esc(U.noHooksLine(row.tool, row.listed_by)) + '</div>';
+    }
     if (notHeard) {
       h += '<div class="gapv"></div>';
       var text = '';
@@ -181,10 +192,10 @@
 
   function toastHtml(ver, work) {
     if (work.elapsed == null || work.elapsed >= work.lateAfterS) return '';
-    var n = heardCounts(work.rows), heard = n.stop + n.warned + n.go, total = work.rows.length;
+    var n = heardCounts(work.rows), heard = n.stop + n.warned + n.go, total = work.rows.length - n.cannot;
     if (!total || heard >= total) return '';
-    return '<div class="toast"><span class="dot acc"></span><b>Signed.</b><span class="t2">Each AI helper hears at its next step: ' +
-      heard + ' of ' + total + ' so far</span><span class="bar"><i style="width:' +
+    return '<div class="toast"><span class="dot acc"></span><b>' + (ver.signer ? esc(U.personName(ver.signer)) + ' made this change.' : 'Change confirmed.') + '</b><span class="t2">Each AI hears it at its next step: ' +
+      heard + ' of ' + total + ' so far' + (n.cannot ? '; ' + n.cannot + ' cannot hear' : '') + '</span><span class="bar"><i style="width:' +
       Math.round(100 * heard / total) + '%"></i></span></div>';
   }
 
@@ -235,6 +246,23 @@
 
   function unmount() {   // the drawing is not cleared: Bloom keeps what it drew, and the elements are kept for the next visit
     els = {};
+    qwatch = null;   // the frame stops every watch on leaving
+  }
+
+  // The questions drawn on the Graph (docs/bloom.md): read for the idea of the version shown while the `questions` switch is on.
+  function keepQuestions(ctx) {
+    if (!App.switchOn('questions') || !ctx.ver) {
+      if (qwatch) { qwatch.watch.stop(); qwatch = null; }
+      return;
+    }
+    var idea = ctx.ver.idea_id || '';
+    if (qwatch && qwatch.idea === idea) return;
+    if (qwatch) qwatch.watch.stop();
+    qwatch = { idea: idea, watch: App.watch('/api/questions' + (idea ? '?idea=' + encodeURIComponent(idea) : ''), QUESTIONS_EVERY_MS) };
+  }
+  function questionsToDraw() {   // the list to hand Bloom; null while the switch is off or nothing has been read
+    var j = App.switchOn('questions') && qwatch ? qwatch.watch.last() : null;
+    return j && Array.isArray(j.questions) ? j.questions : null;
   }
 
   function renderBloom(ctx, pick) {
@@ -258,15 +286,18 @@
       },
       reducedMotion: !!(reduced && reduced.matches)
     };
+    var questions = questionsToDraw();
+    if (questions) data.questions = questions;
     try { window.Bloom.render(els.gwrap, data); } catch (e) { console.error('Bloom.render failed: ' + e); }
   }
 
   function draw(el, ctx) {
+    keepQuestions(ctx);
     var ver = ctx.ver, graph = ctx.graph, work = ctx.work;
     var pick = work ? choose(work) : { focus: null, card: false };
     var html;
     if (!ver || !work) {
-      html = ver ? '' : '<div class="note" style="margin-top:10px">No change signed yet.</div>';
+      html = ver ? '' : '<div class="note" style="margin-top:10px">No change confirmed yet.</div>';
     } else if (pick.focus) {
       var row = work.rows.filter(function (r) { return r.path.helper === pick.focus; })[0];
       html = helperPanel(ctx, ver, graph, row);

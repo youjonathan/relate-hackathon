@@ -4,7 +4,8 @@
 // event with their passkey; and mark which part answers which scoring line and which demo step shows which item.
 // It reads GET /api/event and GET /api/assistant and writes through POST /api/event/suggest (answered at once; the
 // screen asks GET /api/event/suggest/<id> until the suggestion is ready), /api/event/drafts and /api/answers/drafts,
-// then App.signDraft. Text from the graph or the page is set as text, never as markup.
+// then App.signDraft. With the research switch on it also reads GET /api/research and shows the crew judge's drafted
+// marks for the idea (unsigned, each with a checkmark, one Confirm). Text from the graph or the page is set as text, never as markup.
 // A classic script that registers with window.App.
 (function () {
   'use strict';
@@ -27,7 +28,10 @@
 
   function fresh() {
     return { ans: null, loaded: false, idea: null, watch: null, ctx: null, mode: 'read', key: false,
-      ed: null, mk: null, seeOpen: false, nextKey: 1 };
+      ed: null, mk: null, seeOpen: false, nextKey: 1,
+      jc: null,   // the judgment cards of "Before the write-up" (App.judgeCards), made when first needed
+      research: null, rw: null,   // GET /api/research's last answer and its watch (only with the research switch on)
+      cm: { off: {}, busy: false, foot: null, passkey: false, done: false } };   // the crew's drafted marks: the unticked, a call running, a plain line
   }
 
   // ---- small helpers ----
@@ -83,76 +87,119 @@
   function utcOk(t) { return /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(t) && !isNaN(Date.parse(t)); }
   function bar(html) { return '<div class="acts ev-bar">' + html + '</div>'; }
   function btn(label, action, extra, cls) {
-    return '<span class="btn ' + (cls || '') + '" data-ev="' + action + '"' + (extra || '') + '>' + label + '</span>';
+    return '<span class="btn ' + (cls || '') + '"' + (/(^| )off( |$)/.test(cls || '') ? ' aria-disabled="true"' : '') + ' data-ev="' + action + '"' + (extra || '') + '>' + label + '</span>';
   }
 
   // ---- the read view ----
+  var ITEM_STATE = [[/worked/i, 'worked'], [/never run/i, 'never run'], [/run it again/i, 'run again'], [/broken by a cut/i, 'broken by a cut'], [/broken \(test failed\)/i, 'test failed']];   // the last is the state with the switch demo_tests on
+  function andList(a) { return a.length <= 1 ? (a[0] || '') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]; }
+  function notCounting(r) {   // a mark that does not count, with the server's reason
+    return (r.not_counting || []).map(function (n) {
+      return '<div class="ev-det t3">A mark on “' + esc(n.title) + '” does not count: ' + esc(localTimes(n.why)) + '.</div>';
+    }).join('');
+  }
+  function itemStatus(it) {   // a short status for a required item: what shows it and how that step stands
+    var by = it.shown_by || [];
+    if (!by.length) return ['Not shown yet', true];
+    var seen = [];
+    by.forEach(function (s) {
+      var w = ''; ITEM_STATE.forEach(function (x) { if (!w && x[0].test(String(s.state || ''))) w = x[1]; });
+      if (w && seen.indexOf(w) < 0) seen.push(w);
+    });
+    return [(by.length === 1 ? 'A demo step' : by.length + ' demo steps') + (seen.length ? ', ' + andList(seen) : ''), false];
+  }
+  function lineHtml(l) {
+    var parts = (l.answered_by || []).map(function (p) { return esc(p.title); });
+    var ans = parts.length ? '<div class="ev-ans">' + andList(parts) + (parts.length === 1 ? ' answers it.' : ' answer it.') + '</div>'
+      : '<div class="ev-ans ev-none">Nothing answers it.</div>';
+    return '<div class="ev-row" data-line="' + esc(l.id) + '"><span class="ev-big">' + esc(l.points) + '</span><div class="ev-b">' +
+      '<div class="ev-top"><span class="ev-text">' + esc(l.name) + '</span></div>' + ans +
+      notCounting(l) +   // a mark that does not count is said in the row, under what answers it; the fold holds the contest's words only
+      U.foldHtml('evw:' + l.id, 'The contest’s words', '<div class="ev-words">' + esc(l.words) + '</div>') + '</div></div>';
+  }
+  function itemHtml(it, i) {
+    var st = itemStatus(it), line = '<span class="ev-words">' + esc(it.words) + '</span><span class="ev-st' + (st[1] ? ' ev-none' : '') + '">' + esc(st[0]) + '</span>';
+    var det = '';   // the fold holds what shows the item; a mark that does not count is said in the row, under the line
+    if ((it.shown_by || []).length) det = '<div class="ev-det">Shown by ' + it.shown_by.map(function (s) {
+      var tl = s.test && s.test.line ? ': ' + esc(oneLine(localTimes(s.test.line))) : '';   // a step's test result, in one line (never its output); the line comes from another laptop's record
+      var sq = /broken \(test failed\)/i.test(String(s.state || '')) ? '<span class="dot stop ev-sq"></span>' : '';   // a square mark, not the cut's round dot
+      return '\u201c' + esc(s.title) + '\u201d' + (s.state ? ', ' + sq + esc(s.state) : '') + tl;
+    }).join('; ') + '.</div>';
+    return '<div class="ev-row" data-item="' + esc(it.id) + '"><span class="ev-n">' + (i + 1) + '</span><div class="ev-b">' +
+      (det ? U.foldHtml('evi:' + it.id, line, det) : '<div class="ev-irow">' + line + '</div>') + notCounting(it) + '</div></div>';
+  }
   function readHtml() {
     var a = S.ans, e = a.event, clock = a.clock || {};
-    var h = '<div class="ev-wrap"><div class="ev-col" id="ev-col"><div class="ev-name">' + esc(e.name) + '</div>';
-    h += '<div class="ev-dl">' + esc(clock.line || 'No deadline is set.') + '</div>';
-    if (e.deadline_words) h += '<div class="s12 t2 ev-note">The page says: \u201c' + esc(e.deadline_words) + '\u201d' +
-      (e.deadline ? ' (' + esc(e.deadline) + ', which is ' + esc(mine(e.deadline)) + ')' : '') + '.</div>';
-    h += '<div class="s12 t3 ev-note">Signed by ' + esc(personName(e.signed_by) || 'someone') + (e.at ? ' at ' + esc(mine(e.at)) : '') + '.</div>';
-    h += '<div class="ev-sec">Where the rules came from</div>';
+    var h = '<div class="ev-row2"><div class="ev-wrap"><div class="ev-col" id="ev-col"><div class="ev-name">' + esc(e.name) + '</div>';
+    h += '<div class="ev-dl">' + esc(String(clock.line || 'No deadline is set.').replace(/ \(\d{4}-\d\d-\d\dT[^)]*\)/, '')) + '</div>';
+    var side = '<div class="ev-sec">Where the rules came from</div>';   // the right column: where the rules came from, the small print, what this cannot see
     (e.sources || []).forEach(function (s) {
-      h += '<div class="ev-src"><span class="tag">' + esc(s.key) + '</span><span class="ev-lt">' +
+      side += '<div class="ev-src"><span class="tag">' + esc(s.key) + '</span><span class="ev-lt">' +
         (s.address ? esc(s.address) : 'No address given') + ', read on ' + esc(s.read) + '.</span></div>';
     });
-    h += '<div class="ev-sec">Scoring lines <span class="t3">' + esc(plural((a.lines || []).length, 'line', 'lines')) + '</span></div><div class="ev-list">';
-    (a.lines || []).forEach(function (l, i) {
-      h += '<div class="ev-row" data-line="' + esc(l.id) + '"><span class="ev-n">' + (i + 1) + '</span><div class="ev-b">' +
-        '<div class="ev-top"><span class="ev-text">' + esc(l.name) + '</span><span class="tag ev-pts">' + esc(l.points) + ' points</span></div>' +
-        '<div class="ev-words">' + esc(l.words) + '</div>';
-      if ((l.answered_by || []).length) {
-        h += '<div class="ev-det">Answered by ' + l.answered_by.map(function (p) { return '<span class="tag ev-part">' + esc(p.title) + '</span>'; }).join(' ') + '</div>';
-      } else {
-        h += '<div class="ev-det ev-none">Nothing answers it.</div>';
-      }
-      (l.not_counting || []).forEach(function (n) {
-        h += '<div class="ev-det t3">A mark on \u201c' + esc(n.title) + '\u201d does not count: ' + esc(localTimes(n.why)) + '.</div>';
-      });
-      h += '</div></div>';
-    });
+    side += '<div class="ev-sec">About this event</div>';
+    if (e.deadline_words) side += '<div class="s12 t2 ev-note">The page says: “' + esc(e.deadline_words) + '”' +
+      (e.deadline ? ' (' + esc(e.deadline) + ', which is ' + esc(mine(e.deadline)) + ')' : '') + '.</div>';
+    side += '<div class="s12 t3 ev-note">Made by ' + esc(personName(e.signed_by) || 'someone') + (e.at ? ' at ' + esc(mine(e.at)) : '') + '.</div>';
+    side += '<details class="ev-see"' + (S.seeOpen ? ' open' : '') + '><summary data-ev="see-toggle">What this cannot see</summary><div class="ev-seeb">';
+    (a.cannot_see || []).forEach(function (t) { side += '<div class="ev-li"><span class="tk"><i></i></span><span class="ev-lt">' + esc(t) + '</span></div>'; });
+    side += '</div></details>';
+    var total = 0; (a.lines || []).forEach(function (l) { total += parseInt(l.points, 10) || 0; });
+    h += '<div class="ev-sec">Scoring lines <span class="t3">out of ' + esc(total) + ' points</span></div><div class="ev-list ev-score">';
+    (a.lines || []).forEach(function (l) { h += lineHtml(l); });
     h += '</div><div class="ev-sec">Required submission items <span class="t3">' + esc(plural((a.items || []).length, 'item', 'items')) + '</span></div><div class="ev-list">';
-    (a.items || []).forEach(function (it, i) {
-      h += '<div class="ev-row" data-item="' + esc(it.id) + '"><span class="ev-n">' + (i + 1) + '</span><div class="ev-b">' +
-        '<div class="ev-words">' + esc(it.words) + '</div>';
-      if ((it.shown_by || []).length) {
-        h += '<div class="ev-det">Shown by ' + it.shown_by.map(function (s) {
-          return '<span class="tag ev-part">' + esc(s.title) + '</span> <span class="t3">' + esc(s.state || '') + '</span>';
-        }).join(', ') + '</div>';
-      } else {
-        h += '<div class="ev-det ev-none">Nothing in the record shows it yet.</div>';
-      }
-      (it.not_counting || []).forEach(function (n) {
-        h += '<div class="ev-det t3">A mark on \u201c' + esc(n.title) + '\u201d does not count: ' + esc(localTimes(n.why)) + '.</div>';
-      });
-      h += '</div></div>';
-    });
-    h += '</div>';
-    if (!signer()) h += '<div class="note ev-warn">No one is set to sign on this laptop, so nothing here can be signed. <span class="lk ev-link" data-go="#/new">Open New change</span></div>';
-    h += '<details class="ev-see"' + (S.seeOpen ? ' open' : '') + '><summary data-ev="see-toggle">What this cannot see</summary><div class="ev-seeb">';
-    (a.cannot_see || []).forEach(function (t) { h += '<div class="ev-li"><span class="tk"><i></i></span><span class="ev-lt">' + esc(t) + '</span></div>'; });
-    return h + '</div></details></div></div>';
+    (a.items || []).forEach(function (it, i) { h += itemHtml(it, i); });
+    h += '</div>' + crewMarksHtml() + writeUpHtml();
+    if (!signer()) h += '<div class="note ev-warn">No one is set to confirm changes on this laptop, so nothing here can be confirmed. <span class="lk ev-link" data-go="#/new">Open New change</span></div>';
+    return h + '</div></div><aside class="ev-side">' + side + '</aside></div>';
   }
 
   function emptyHtml() {
     return '<div class="ev-wrap"><div class="ev-col"><div class="ev-empty"><div class="emptyst"><span class="ic">' + ico(ICON.event) + '</span>' +
       '<b style="color:var(--text)">No event is set yet</b>' +
       '<span class="s12">The event is the hackathon this work is for: its deadline, its scoring lines with their points and the items a submission must have, ' +
-      'copied word for word from the hackathon\u2019s own page and signed with your passkey. Once it is signed, this page says what answers each line and what shows each item.</span>' +
+      'copied word for word from the hackathon\u2019s own page and confirmed with your passkey. Once it is confirmed, this page says what answers each line and what shows each item.</span>' +
       '<div class="acts" style="gap:8px">' + btn('Set the event', 'start-edit', '', 'pri') + '</div></div></div></div></div>';
   }
 
   // ---- the event editor ----
-  function blankLine(source) { return { key: S.nextKey++, id: null, source: source, name: '', points: '', words: '', orig: null }; }
+  function blankLine(source) { return { key: S.nextKey++, id: null, source: source, name: '', points: '', words: '', kind: '', orig: null }; }
   function blankItem(source) { return { key: S.nextKey++, id: null, source: source, words: '', orig: null }; }
   function nextSourceKey(ed) {
     for (var i = 0; i < KEYS.length; i++) if (!ed.sources.some(function (s) { return s.key === KEYS.charAt(i); })) return KEYS.charAt(i);
     return null;
   }
   function blankSource(ed) { return { key: nextSourceKey(ed), address: '', read: today(), paste: '', sha256: null, busy: false, from: null }; }
+
+  // ---- the scoring lines' tags (research switch on): checkable, judgment or mixed ----
+  var KINDS = [['checkable', 'Checkable', 'Facts the AI can check with proof.'], ['judgment', 'Judgment', 'Taste: the team decides.'],
+    ['mixed', 'Mixed', 'The AI lists the facts, the team judges.']];
+  function kindName(k) { var f = ''; KINDS.forEach(function (x) { if (x[0] === k) f = x[1]; }); return f; }
+  function kindOk(k) { return KINDS.some(function (x) { return x[0] === k; }); }
+  function kindOf(l) {   // what the signed event or the research answer says about this line; '' when nothing was chosen
+    if (!App.switchOn('research')) return '';
+    var a = S.ans, m = a && a.line_kinds, k = m && !Array.isArray(m) && l.id ? m[l.id] : '';
+    if (!kindOk(k)) k = kindOk(l.kind) && l.tagged !== false ? l.kind : '';
+    if (!kindOk(k) && S.research && S.research.scorecard && Array.isArray(S.research.scorecard.lines)) {
+      S.research.scorecard.lines.forEach(function (x) { if (x && x.id === l.id && x.tagged === true && kindOk(x.kind)) k = x.kind; });
+    }
+    return kindOk(k) ? k : '';
+  }
+  function kindsPayload() {   // {line id: kind} for the chosen lines that keep their id; null when there is none to send
+    var out = {}, n = 0;
+    if (!App.switchOn('research')) return null;
+    S.ed.lines.forEach(function (l) { if (kindOk(l.kind) && l.id && !lineChanged(l)) { out[l.id] = l.kind; n++; } });
+    return n ? out : null;
+  }
+  function kindsHtml(l) {
+    var h = '<div class="ev-kinds" role="radiogroup" aria-label="What kind of line this is">';
+    KINDS.forEach(function (k) {
+      var on = l.kind === k[0];
+      h += '<span class="btn sm ev-kind' + (on ? ' on' : '') + '" role="radio" aria-checked="' + on + '" data-ev="ln-kind" data-key="' + l.key + '" data-kind="' + k[0] + '" title="' + esc(k[2]) + '">' +
+        (on ? '<span aria-hidden="true">\u2713</span>' : '') + k[1] + '</span>';
+    });
+    return h + '</div>';
+  }
 
   function openEditor(blank) {
     var e = blank ? null : ev();
@@ -164,7 +211,7 @@
         ed.sources.push({ key: s.key, address: s.address || '', read: s.read, paste: kept ? null : '', sha256: kept ? s.sha256 : null, busy: false, unsaved: !kept });
       });
       (S.ans.lines || []).forEach(function (l) {
-        ed.lines.push({ key: S.nextKey++, id: l.id, source: l.source, name: l.name, points: String(l.points), words: l.words,
+        ed.lines.push({ key: S.nextKey++, id: l.id, source: l.source, name: l.name, points: String(l.points), words: l.words, kind: kindOf(l),
           orig: [l.source, l.name, String(l.points), l.words] });
       });
       (S.ans.items || []).forEach(function (it) {
@@ -242,7 +289,7 @@
 
   function payload() {   // the draft as POST /api/event/drafts takes it; a changed row has no id
     var ed = S.ed;
-    return {
+    var out = {
       name: ed.name.trim(), deadline_words: normal(ed.words), deadline: ed.utc.trim(),
       sources: ed.sources.map(function (s) {
         var o = { key: s.key, address: s.address.trim(), read: s.read };
@@ -252,6 +299,7 @@
       lines: ed.lines.map(function (l) {
         var o = { source: l.source, name: l.name.trim(), points: l.points.trim(), words: l.words.trim() };
         if (l.id && !lineChanged(l)) o.id = l.id;
+        if (App.switchOn('research') && kindOk(l.kind)) o.kind = l.kind;   // every chosen line carries its kind, new and changed ones too
         return o;
       }),
       items: ed.items.map(function (i) {
@@ -260,6 +308,9 @@
         return o;
       })
     };
+    var kinds = kindsPayload();
+    if (kinds) out.line_kinds = kinds;
+    return out;
   }
 
   function review() {
@@ -284,14 +335,15 @@
     if (ed.words.trim() === '' && b.deadline) { ed.words = b.deadline.words; ed.utc = b.deadline.utc || ''; }
     (b.lines || []).forEach(function (l) {
       if (ed.lines.some(function (x) { return x.source === key && normal(x.words) === normal(l.words); })) return;
-      if (ed.lines.length < MAX_LINES) ed.lines.push({ key: S.nextKey++, id: null, source: key, name: l.name, points: String(l.points), words: l.words, orig: null });
+      if (ed.lines.length < MAX_LINES) ed.lines.push({ key: S.nextKey++, id: null, source: key, name: l.name, points: String(l.points), words: l.words,
+        kind: App.switchOn('research') && kindOk(l.kind) ? l.kind : '', orig: null });
     });
     (b.items || []).forEach(function (i) {
       if (ed.items.some(function (x) { return x.source === key && cleanItem(x.words) === i.words; })) return;
       if (ed.items.length < MAX_ITEMS) ed.items.push({ key: S.nextKey++, id: null, source: key, words: i.words, orig: null });
     });
     ed.left = b.left_out || [];
-    ed.foot = 'The assistant\u2019s lines are filled in below. Check each one against the page before you sign.';
+    ed.foot = 'The assistant\u2019s lines are filled in below. Check each one against the page before you confirm.';
   }
 
   function suggest(key) {
@@ -331,6 +383,11 @@
     return { person: o.person, name: o.name, deadline: o.deadline, words: o.deadline_words, replaces: o.replaces,
       sources: o.sources.map(function (s) { var p = cut(s, 3); return { key: p[0], read: p[1], sha: p[2], address: p[3] }; }),
       lines: o.lines.map(function (s) { var p = cut(s, 4); return { id: p[0], source: p[1], points: p[2], name: p[3], words: p[4] }; }),
+      kinds: (function () {   // "<line id>|<kind>", the kind after the last bar
+        var m = {};
+        (Array.isArray(o.line_kinds) ? o.line_kinds : []).forEach(function (s) { var at = String(s).lastIndexOf('|'); if (at > 0) m[String(s).slice(0, at)] = String(s).slice(at + 1); });
+        return m;
+      })(),
       items: o.items.map(function (s) { var p = cut(s, 2); return { id: p[0], source: p[1], words: p[2] }; }) };
   }
 
@@ -354,7 +411,7 @@
     if (ed.sources.length > 1 && !usedBy(ed, s.key)) h += btn('Remove this page', 'src-rm', ' data-key="' + esc(s.key) + '"', 'sm ghost');
     h += '</div>';
     if (s.paste === null) {
-      h += '<div class="s12 t2 ev-note">This page is saved on this laptop (read ' + esc(s.read) + '). Lines from it are checked by the server when you press Review and sign.</div>' +
+      h += '<div class="s12 t2 ev-note">This page is saved on this laptop (read ' + esc(s.read) + '). Lines from it are checked by the server when you press Review and confirm.</div>' +
         '<div class="acts">' + btn('Paste this page again', 'src-repaste', ' data-key="' + esc(s.key) + '"', 'sm') + '</div>';
     } else {
       if (s.unsaved && s.paste.trim() === '') h += '<div class="s12 t2 ev-note">This page is not saved on this laptop; paste it again to check new lines.</div>';
@@ -396,12 +453,15 @@
     else if (u !== '') h += '<div class="s12 ev-warn ev-note">Not a UTC time like 2026-12-12T02:00:00Z.</div>';
     else if (ed.words.trim() !== '') h += '<div class="s12 t3 ev-note">Left empty, the server reads the words (for example \u201cDec 11, 2026 @ 6:00pm PST\u201d). If it cannot read them with certainty it says so and you type the UTC time.</div>';
     h += '<div class="ev-sec">Scoring lines <span class="t3">' + esc(plural(ed.lines.length, 'line', 'lines')) + '</span></div>';
+    var tagging = App.switchOn('research');
+    if (tagging) h += '<div class="s12 t2 ev-note">Say what kind of line each one is. Checkable: facts the AI can check with proof. Judgment: taste, the team decides. Mixed: the AI lists the facts, the team judges. A line with no choice is treated as a judgment line.</div>';
     ed.lines.forEach(function (l, i) {
       var why = lineProblem(ed, l), changed = lineChanged(l);
       h += '<div class="ev-row ev-ed"><span class="ev-n">' + (i + 1) + '</span><div class="ev-b">' +
         '<textarea class="ev-in" rows="2" data-f="lwords:' + l.key + '" placeholder="The whole line, copied from the page" maxlength="' + WORDS_MAX + '">' + esc(l.words) + '</textarea>' +
         '<div class="ev-two"><input class="ev-in" type="text" data-f="lname:' + l.key + '" value="' + esc(l.name) + '" placeholder="Its name, a part of the words" maxlength="' + NAME_MAX + '">' +
         '<input class="ev-in ev-pt" type="text" data-f="lpoints:' + l.key + '" value="' + esc(l.points) + '" placeholder="Points"></div>' +
+        (tagging ? kindsHtml(l) : '') +
         '<div class="ev-mini">' + sourceSelect(ed, 'lsource', l) + (why ? '<span class="s12 ev-warn">' + esc(why) + '</span>' :
           (l.id ? '<span class="s12 t3">' + (changed ? 'Changed: becomes a new line.' : 'Unchanged: keeps its marks.') + '</span>' : '')) +
         '<span class="grow"></span>' + btn('Move up', 'ln-up', ' data-key="' + l.key + '"', 'sm ghost' + (i === 0 ? ' off' : '')) +
@@ -426,15 +486,15 @@
       ed.left.forEach(function (x) { h += '<div class="ev-li s12 t2"><span class="tk"><i></i></span><span class="ev-lt">' + esc(x.what) + ': ' + esc(x.reason) + (x.words ? ' (\u201c' + esc(x.words) + '\u201d)' : '') + '</span></div>'; });
     }
     if (ed.foot) h += '<div class="note ev-foot' + (/filled in/.test(ed.foot) ? '' : ' ev-warn') + '">' + esc(ed.foot) + '</div>';
-    h += bar(btn((ed.busy ? SPIN : '') + 'Review and sign', 'ed-review', '', 'pri' + (ed.busy ? ' off' : '')) + btn('Cancel<kbd>Esc</kbd>', 'ed-cancel', '', 'ghost'));
+    h += bar(btn((ed.busy ? SPIN : '') + 'Review and confirm', 'ed-review', '', 'pri' + (ed.busy ? ' off' : '')) + btn('Cancel<kbd>Esc</kbd>', 'ed-cancel', '', 'ghost'));
     return h + '</div></div>';
   }
 
   function reviewHtml() {
     var ed = S.ed, st = ed.draft.statement, p = parseEvent(st);
-    var h = '<div class="ev-wrap"><div class="ev-col" id="ev-col"><div class="ev-name">You are about to sign <span class="tag">Draft</span></div>';
+    var h = '<div class="ev-wrap"><div class="ev-col" id="ev-col"><div class="ev-name">You are about to confirm <span class="tag">Draft</span></div>';
     if (p) {
-      h += '<div class="s12 t2 ev-note"><b>' + esc(personName(p.person)) + '</b> signs this event' + (p.replaces ? ', which replaces the one now signed' : '') + ':</div>';
+      h += '<div class="s12 t2 ev-note"><b>' + esc(personName(p.person)) + '</b> confirms this event' + (p.replaces ? ', which replaces the one now confirmed' : '') + ':</div>';
       h += '<div class="ev-dl"><b>' + esc(p.name) + '</b></div>';
       h += '<div class="ev-note">' + (p.deadline === '' ? 'No deadline is set.' : 'Deadline: \u201c' + esc(p.words) + '\u201d, which is ' + esc(p.deadline) + ', or ' + esc(mine(p.deadline)) + ' in your time zone.') + '</div>';
       h += '<div class="ev-sec">Pages</div>' + p.sources.map(function (s) {
@@ -442,17 +502,18 @@
           '. <span class="t3">sha256 ' + esc(s.sha.slice(0, 12)) + '\u2026</span></span></div>'; }).join('');
       h += '<div class="ev-sec">Scoring lines</div><div class="ev-list">' + p.lines.map(function (l, i) {
         return '<div class="ev-row"><span class="ev-n">' + (i + 1) + '</span><div class="ev-b"><div class="ev-top"><span class="ev-text">' + esc(l.name) +
-          '</span><span class="tag ev-pts">' + esc(l.points) + ' points</span></div><div class="ev-words">' + esc(l.words) + '</div></div></div>'; }).join('') + '</div>';
+          '</span><span class="tag ev-pts">' + esc(l.points) + ' points</span>' + (kindOk(p.kinds[l.id]) ? '<span class="tag ev-pts">' + esc(kindName(p.kinds[l.id])) + '</span>' : '') +
+          '</div><div class="ev-words">' + esc(l.words) + '</div></div></div>'; }).join('') + '</div>';
       h += '<div class="ev-sec">Required submission items</div><div class="ev-list">' + p.items.map(function (it, i) {
         return '<div class="ev-row"><span class="ev-n">' + (i + 1) + '</span><div class="ev-b"><div class="ev-words">' + esc(it.words) + '</div></div></div>'; }).join('') + '</div>';
     } else {
-      h += '<div class="note ev-warn">This page could not read the statement, so nothing can be signed. The exact text is below.</div>';
+      h += '<div class="note ev-warn">This page could not read the statement, so nothing can be confirmed. The exact text is below.</div>';
     }
     var w = App.signWords();
     h += '<div class="s12 t2 ev-note">' + esc(w.will) + ':</div><div class="ev-code">' + esc(st) + '</div>';
     if (ed.passkey) h += '<div class="note ev-warn">' + esc(w.none) + (w.desktop || w.github ? '' : ' Make one in New change. <span class="lk ev-link" data-go="#/new">Open New change</span>') + '</div>';
     if (ed.foot) h += '<div class="note ev-foot ev-warn">' + esc(ed.foot) + '</div>';
-    h += bar(btn((ed.busy ? SPIN : '') + 'Sign as ' + esc(personName(p ? p.person : signer() || '')), 'ed-sign', '', 'pri' + (ed.busy || !p ? ' off' : '')) +
+    h += bar(btn((ed.busy ? SPIN : '') + 'Confirm as ' + esc(personName(p ? p.person : signer() || '')), 'ed-sign', '', 'pri' + (ed.busy || !p ? ' off' : '')) +
       btn('Back<kbd>Esc</kbd>', 'ed-back', '', 'ghost' + (ed.busy ? ' off' : '')));
     return h + '</div></div>';
   }
@@ -476,12 +537,13 @@
     render();
   }
 
-  function markList() {   // the ticked marks in the order the lines and items, then the parts and steps, are shown
+  function markListOf(set) {   // the marks in a set, in the order the lines and items, then the parts and steps, are shown
     var out = [], a = S.ans;
-    (a.lines || []).forEach(function (l) { (a.parts || []).forEach(function (p) { if (S.mk.set[markKey(p.id, l.id)]) out.push([p.id, l.id]); }); });
-    (a.items || []).forEach(function (it) { (a.steps || []).forEach(function (s) { if (S.mk.set[markKey(s.id, it.id)]) out.push([s.id, it.id]); }); });
+    (a.lines || []).forEach(function (l) { (a.parts || []).forEach(function (p) { if (set[markKey(p.id, l.id)]) out.push([p.id, l.id]); }); });
+    (a.items || []).forEach(function (it) { (a.steps || []).forEach(function (s) { if (set[markKey(s.id, it.id)]) out.push([s.id, it.id]); }); });
     return out;
   }
+  function markList() { return markListOf(S.mk.set); }   // the ticked marks
 
   function tick(thing, target, title) {
     var on = !!S.mk.set[markKey(thing, target)];
@@ -509,7 +571,7 @@
     var n = markList().length;
     if (n > MAX_MARKS) h += '<div class="note ev-warn">An answers list holds at most ' + MAX_MARKS + ' marks.</div>';
     if (mk.foot) h += '<div class="note ev-foot ev-warn">' + esc(mk.foot) + '</div>';
-    h += bar(btn((mk.busy ? SPIN : '') + 'Review and sign', 'mk-review', '', 'pri' + (mk.busy || n > MAX_MARKS ? ' off' : '')) + btn('Cancel<kbd>Esc</kbd>', 'mk-cancel', '', 'ghost') +
+    h += bar(btn((mk.busy ? SPIN : '') + 'Review and confirm', 'mk-review', '', 'pri' + (mk.busy || n > MAX_MARKS ? ' off' : '')) + btn('Cancel<kbd>Esc</kbd>', 'mk-cancel', '', 'ghost') +
       '<span class="s12 t3">' + esc(plural(n, 'mark', 'marks')) + ' ticked</span>');
     return h + '</div></div>';
   }
@@ -566,24 +628,132 @@
 
   function marksReviewHtml() {
     var mk = S.mk, st = mk.draft.statement, p = parseAnswers(st);
-    var h = '<div class="ev-wrap"><div class="ev-col" id="ev-col"><div class="ev-name">You are about to sign <span class="tag">Draft</span></div>';
+    var h = '<div class="ev-wrap"><div class="ev-col" id="ev-col"><div class="ev-name">You are about to confirm <span class="tag">Draft</span></div>';
     if (p) {
-      h += '<div class="s12 t2 ev-note"><b>' + esc(personName(p.person)) + '</b> signs ' + esc(plural(p.marks.length, 'mark', 'marks')) + (p.replaces ? ', replacing the list now signed' : '') + ':</div><div class="ev-list">';
+      h += '<div class="s12 t2 ev-note"><b>' + esc(personName(p.person)) + '</b> confirms ' + esc(plural(p.marks.length, 'mark', 'marks')) + (p.replaces ? ', replacing the list now confirmed' : '') + ':</div><div class="ev-list">';
       if (!p.marks.length) h += '<div class="ev-row"><div class="ev-b"><div class="ev-words">No marks: nothing answers any line and nothing shows any item.</div></div></div>';
       p.marks.forEach(function (m, i) {
         h += '<div class="ev-row"><span class="ev-n">' + (i + 1) + '</span><div class="ev-b"><div class="ev-words">\u201c' + esc(titleOf(m[0])) + '\u201d answers or shows \u201c' + esc(titleOf(m[1])) + '\u201d</div></div></div>';
       });
       h += '</div>';
     } else {
-      h += '<div class="note ev-warn">This page could not read the statement, so nothing can be signed. The exact text is below.</div>';
+      h += '<div class="note ev-warn">This page could not read the statement, so nothing can be confirmed. The exact text is below.</div>';
     }
     var w = App.signWords();
     h += '<div class="s12 t2 ev-note">' + esc(w.will) + ':</div><div class="ev-code">' + esc(st) + '</div>';
     if (mk.passkey) h += '<div class="note ev-warn">' + esc(w.none) + (w.desktop || w.github ? '' : ' Make one in New change. <span class="lk ev-link" data-go="#/new">Open New change</span>') + '</div>';
     if (mk.foot) h += '<div class="note ev-foot ev-warn">' + esc(mk.foot) + '</div>';
-    h += bar(btn((mk.busy ? SPIN : '') + 'Sign as ' + esc(personName(p ? p.person : signer() || '')), 'mk-sign', '', 'pri' + (mk.busy || !p ? ' off' : '')) +
+    h += bar(btn((mk.busy ? SPIN : '') + 'Confirm as ' + esc(personName(p ? p.person : signer() || '')), 'mk-sign', '', 'pri' + (mk.busy || !p ? ' off' : '')) +
       btn('Back<kbd>Esc</kbd>', 'mk-back', '', 'ghost' + (mk.busy ? ' off' : '')));
     return h + '</div></div>';
+  }
+
+
+  // ---- "Before the write-up": one pointer line to Research (research switch on) ----
+  function writeUpHtml() {   // one line pointing to Research; nothing at all while the research switch is off
+    var sc = S.research && S.research.scorecard;
+    if (!App.switchOn('research') || S.mode !== 'read' || !sc || !Array.isArray(sc.lines)) return '';
+    var asked = U.askedLines(sc);
+    if (!asked.length) return '';
+    if (sc.event && App.queue) App.queue.moment('writeup', { key: sc.event });   // the queue opens once for this event (queue.js)
+    var waiting = asked.filter(function (l) { return l.waiting; }).length;
+    return '<div class="ev-sec" id="ev-write">Before the write-up</div><div class="ev-ptr">' +
+      (waiting ? esc(plural(waiting, 'question waits', 'questions wait')) + ' for the team. <span class="lk ev-link" data-go="#/research">' + (waiting === 1 ? 'Answer it' : 'Answer them') + ' on Research</span>'
+        : 'Every question is answered. <span class="lk ev-link" data-go="#/research">See them on Research</span>') + '</div>';
+  }
+
+  // ---- the crew judge's drafted marks (docs/app-screens.md): unsigned, shown with the research switch on ----
+  function fits(thing, target) {   // a part answers a scoring line, or a demo step shows a required item, in the answer on screen
+    var a = S.ans, has = function (list, id) { return (list || []).some(function (x) { return x.id === id; }); };
+    return (has(a.parts, thing) && has(a.lines, target)) || (has(a.steps, thing) && has(a.items, target));
+  }
+  function signedSet() {   // the current answers list's marks that still fit
+    var set = {};
+    ((S.ans.answers && S.ans.answers.marks) || []).forEach(function (m) { if (fits(m[0], m[1])) set[markKey(m[0], m[1])] = [m[0], m[1]]; });
+    return set;
+  }
+  function leftOutMarks() {   // the current answers list's marks that no longer fit, named: Confirm does not carry them into the new list
+    var out = [];
+    ((S.ans.answers && S.ans.answers.marks) || []).forEach(function (m) { if (!fits(m[0], m[1])) out.push('“' + titleOf(m[0]) + '” answering or showing “' + titleOf(m[1]) + '”'); });
+    return out;
+  }
+  // The newest report (for the idea on screen) with the marks it drafted, as { rows: [{ key, thing, target, why, fits, signed }] }, or null.
+  function crewMarks() {
+    if (!S || !S.ans || !App.switchOn('research') || !S.research || !Array.isArray(S.research.runs)) return null;
+    var v = S.ctx && S.ctx.ver, mine = [S.ans.idea, S.idea, v && v.idea_id, v && v.idea].filter(Boolean), report = null;
+    S.research.runs.forEach(function (r) {
+      if (!report && r && r.report && mine.indexOf(r.idea) >= 0) report = r.report;
+    });
+    var marks = report && Array.isArray(report.marks) ? report.marks : [];
+    var signed = signedSet(), seen = {}, rows = [];
+    marks.forEach(function (m) {
+      var t = m && m.thing && m.thing.id, g = m && m.target && m.target.id;
+      if (!t || !g) return;
+      var key = markKey(t, g);
+      if (seen[key]) return;
+      seen[key] = true;
+      rows.push({ key: key, thing: t, target: g, tname: m.thing.name || titleOf(t), gname: m.target.name || titleOf(g), why: m.why || '',
+        fits: fits(t, g), signed: !!signed[key] });
+    });
+    return rows.length ? { rows: rows } : null;
+  }
+  function ticked(row) { return row.fits && !S.cm.off[row.key]; }
+  function mergedMarks(v) {   // the current answers list's marks and the ticked drafted ones, none twice
+    var set = signedSet();
+    v.rows.forEach(function (r) { if (ticked(r)) set[r.key] = [r.thing, r.target]; });
+    return markListOf(set);
+  }
+  function newMarks(v) { return v.rows.filter(function (r) { return ticked(r) && !r.signed; }).length; }
+
+  function crewMarksHtml() {
+    var v = crewMarks();
+    if (!v || S.mode !== 'read') return '';
+    var cm = S.cm, n = newMarks(v), merged = mergedMarks(v);
+    var h = '<div class="ev-sec" id="ev-crew">Marks drafted by the crew’s judge <span class="tag">Not confirmed yet</span></div>' +
+      '<div class="s12 t2 ev-note">The crew’s stand-in judge drafted which part answers each scoring line and which demo step shows each required item. ' +
+      'Nothing here is confirmed. Untick any mark you do not agree with, then press Confirm.</div><div class="ev-list">';
+    v.rows.forEach(function (r) {
+      var on = ticked(r);
+      h += '<div class="ev-cm"><span class="ev-tickrow" data-ev="cm-toggle" data-key="' + esc(r.key) + '" role="checkbox" aria-checked="' + on + '"' + (r.fits ? '' : ' aria-disabled="true"') + '>' +
+        '<span class="ev-tick ev-ck' + (on ? ' on' : '') + '"></span><span class="ev-tt">“' + esc(r.tname) + '” answers or shows “' + esc(r.gname) + '”</span></span>' +
+        (r.why ? '<div class="ev-det ev-cwhy">' + esc(r.why) + '</div>' : '') +
+        (r.signed ? '<div class="ev-det t3 ev-cwhy">Already in the confirmed list.</div>' : '') +
+        (r.fits ? '' : '<div class="ev-det ev-warn ev-cwhy">This part, step, line or item is no longer there, so this mark is left out.</div>') + '</div>';
+    });
+    h += '</div>';
+    var left = leftOutMarks();
+    if (left.length) h += '<div class="s12 t3 ev-note">' + esc(plural(left.length, 'earlier mark', 'earlier marks')) + ' left out of the new list because the part, step, line or item is no longer there: ' + esc(left.join('; ')) + '.</div>';
+    if (merged.length > MAX_MARKS) h += '<div class="note ev-warn">An answers list holds at most ' + MAX_MARKS + ' marks.</div>';
+    if (cm.done) h += '<div class="s12 t2 ev-note">Confirmed. The ticked marks are now in the answers list.</div>';
+    if (cm.passkey) { var w = App.signWords(); h += '<div class="note ev-warn">' + esc(w.none) + '</div>'; }
+    if (cm.foot) h += '<div class="note ev-foot ev-warn">' + esc(cm.foot) + '</div>';
+    var off = cm.busy || n === 0 || merged.length > MAX_MARKS;
+    h += bar(btn((cm.busy ? SPIN : '') + 'Confirm ' + esc(plural(n, 'mark', 'marks')), 'cm-confirm', '', 'pri' + (off ? ' off' : '')) +
+      (n === 0 ? '<span class="s12 t3">Nothing new is ticked.</span>' : ''));
+    return h;
+  }
+
+  function confirmCrewMarks() {
+    var cm = S && S.cm, v = crewMarks();
+    if (!cm || !v || cm.busy || S.mode !== 'read' || newMarks(v) === 0) return;
+    var list = mergedMarks(v);
+    if (list.length > MAX_MARKS) return;
+    cm.busy = true; cm.foot = null; cm.passkey = false; cm.done = false;
+    render();
+    // the same two steps as the marks editor: the draft, then the signing path every answers list takes (App.signDraft)
+    App.post('/api/answers/drafts', markBody(list)).then(function (r) {
+      if (!(r.status === 201 && r.body && r.body.id && typeof r.body.statement === 'string')) { cm.foot = refusal(r); return null; }
+      var p = parseAnswers(r.body.statement), want = list.map(function (m) { return m[0] + '|' + m[1]; }).sort().join('\n');
+      if (!p || p.marks.map(function (m) { return m[0] + '|' + m[1]; }).sort().join('\n') !== want) {
+        cm.foot = 'Not confirmed: the server’s draft is not the marks shown.'; return null;
+      }
+      return App.signDraft(r.body.id, r.body.statement).then(function (res) {
+        if (res.ok) { cm.off = {}; cm.done = true; refresh(); }
+        else if (res.passkey) cm.passkey = true;
+        else cm.foot = res.reason;
+      });
+    }, function () { cm.foot = 'The server could not be reached.'; })
+      .then(function () { cm.busy = false; if (S) render(); });
   }
 
   // ---- drawing ----
@@ -643,6 +813,11 @@
     else if (a === 'mk-review') reviewMarks();
     else if (a === 'mk-sign') signMarks();
     else if (a === 'ed-back' || a === 'mk-back') back();
+    else if (a === 'cm-confirm') confirmCrewMarks();
+    else if (a === 'cm-toggle' && S.mode === 'read') {
+      var ck = attr(n, 'data-key'), v = crewMarks(), row = v && v.rows.filter(function (r) { return r.key === ck; })[0];
+      if (row && row.fits) { if (S.cm.off[ck]) delete S.cm.off[ck]; else S.cm.off[ck] = true; S.cm.foot = null; S.cm.done = false; render(); }
+    }
     else if (a === 'mk-toggle' && S.mode === 'marks' && S.mk) {
       var k = markKey(attr(n, 'data-thing'), attr(n, 'data-target'));
       if (S.mk.set[k]) delete S.mk.set[k]; else S.mk.set[k] = [attr(n, 'data-thing'), attr(n, 'data-target')];
@@ -655,6 +830,7 @@
       else if (a === 'src-repaste' && s) { s.paste = ''; s.sha256 = null; render(); }
       else if (a === 'ln-add') { if (ed.lines.length < MAX_LINES) { ed.lines.push(blankLine(ed.sources[0].key)); ed.foot = null; render(); } }
       else if (a === 'it-add') { if (ed.items.length < MAX_ITEMS) { ed.items.push(blankItem(ed.sources[0].key)); ed.foot = null; render(); } }
+      else if (a === 'ln-kind' && l && App.switchOn('research') && kindOk(attr(n, 'data-kind'))) { l.kind = l.kind === attr(n, 'data-kind') ? '' : attr(n, 'data-kind'); ed.foot = null; render(); }
       else if (a === 'ln-rm' && l) { ed.lines.splice(ed.lines.indexOf(l), 1); ed.foot = null; render(); }
       else if (a === 'it-rm' && it) { ed.items.splice(ed.items.indexOf(it), 1); ed.foot = null; render(); }
       else if (a === 'ln-up' && l) { move(ed.lines, l, -1); render(); }
@@ -716,15 +892,22 @@
       S.ctx = ctx;
       var idea = ctx.ver && ctx.ver.idea_id ? ctx.ver.idea_id : null;
       if (idea && idea !== S.idea) startWatch(idea);
+      if (App.switchOn('research') && !S.rw) {   // the research answer is read only while the switch is on
+        var owner = S;
+        S.rw = App.watch('/api/research', EVERY_MS, function (j) { if (S === owner) S.research = j; });
+        S.research = S.rw.last();
+      }
       var out = html();
       if (el._html === out) return;
-      var box = el.querySelector ? el.querySelector('.ev-wrap') : null, scroll = box ? box.scrollTop : 0;
+      var cols = ['.ev-wrap', '.ev-side'], scrolls = cols.map(function (c) { var b = el.querySelector ? el.querySelector(c) : null; return b ? b.scrollTop : 0; });
       var a = typeof document !== 'undefined' ? document.activeElement : null;
       var key = a && a.getAttribute ? a.getAttribute('data-f') : null, s0, s1;
       if (key != null) { s0 = a.selectionStart; s1 = a.selectionEnd; }
-      U.setHtml(el, out);
-      var again = el.querySelector ? el.querySelector('.ev-wrap') : null;
-      if (again && scroll) again.scrollTop = scroll;   // a redraw keeps the scroll position
+      App.keepJudgeFocus(el, function () { U.setHtml(el, out); });
+      cols.forEach(function (c, i) {   // a redraw keeps each column's scroll position
+        var again = el.querySelector ? el.querySelector(c) : null;
+        if (again && scrolls[i]) again.scrollTop = scrolls[i];
+      });
       if (key != null && el.querySelector) {
         var n = el.querySelector('[data-f="' + key + '"]');
         if (n) { n.focus(); try { n.setSelectionRange(s0, s1); } catch (e2) { /* not a text field */ } }
@@ -734,6 +917,7 @@
       (listeners || []).forEach(function (l) { document.removeEventListener(l[0], l[1]); });
       listeners = null;
       if (S && S.watch) S.watch.stop();
+      if (S && S.rw) S.rw.stop();
       S = null;
     },
     // the plain functions, so tests can call them

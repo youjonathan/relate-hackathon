@@ -166,7 +166,7 @@ def test_the_dots_button_does_nothing():
 def test_title_and_signed_line_with_a_replaced_version():
     page = run_screen(spec())["screen"]
     assert '<h1 class="d-title">Volunteers sign up by text message, not in an app.</h1>' in page
-    assert "Maya signed this at 11:02, 48 s ago, replacing v1" in text(page)
+    assert "Maya made this at 11:02, 48 s ago, replacing v1" in text(page)
     assert '<span class="av">M</span>' in page
     assert f'<span class="tag" data-go="#/change/{V1}">v1</span>' in page
 
@@ -175,7 +175,7 @@ def test_signed_line_of_a_first_version_ends_after_the_time():
     ch = versions()
     ch["changes"][0].update(replaces=[])
     page = run_screen(spec(changes=ch))["screen"]
-    assert "Maya signed this at 11:02, 48 s ago" in text(page) and "replacing" not in page
+    assert "Maya made this at 11:02, 48 s ago" in text(page) and "replacing" not in page
     assert f"#/change/{V1}" not in page.split('class="props')[0]
 
 
@@ -306,7 +306,7 @@ def test_yours_is_the_helper_on_this_laptop():
 def test_laptops_that_have_it():
     page = run_screen(spec(48))["screen"]
     side = page.split('<aside class="props')[1]
-    assert re.search(r'<span class="k" title="maya">maya</span><span class="v">signed here</span>', side)
+    assert re.search(r'<span class="k" title="maya">maya</span><span class="v">made here</span>', side)
     assert re.search(r'<span class="k" title="priya">priya</span><span class="v"><span class="secs">7 s</span></span>', side)
     assert re.search(r'<span class="k" title="theo">theo</span><span class="v"><span class="secs">7 s</span>'
                      r'<span class="attn s12">1 helper not heard</span></span>', side)
@@ -334,7 +334,7 @@ def test_a_late_arrival_is_a_duration():
 def test_replaces_and_replaced_by_nothing_yet():
     side = run_screen(spec())["screen"].split('<aside class="props')[1]
     assert f'<span class="k">Replaces</span><span class="v"><span class="tag" data-go="#/change/{V1}">v1</span><span class="t2">by Maya</span>' in side
-    assert "Volunteers pick food-bank shifts on a calendar, in an app. Signed at 11:00." in text(side)
+    assert "Volunteers pick food-bank shifts on a calendar, in an app. Confirmed at 11:00." in text(side)
     assert '<span class="k">Replaced by</span><span class="v t3">Nothing yet</span>' in side
 
 
@@ -365,9 +365,9 @@ def test_a_replaced_version_has_no_tabs_or_table_but_the_rest():
     page = run_screen(spec(hash_="#/change/" + V1))["screen"]
     assert 'class="tabs"' not in page and 'class="th g5"' not in page and "not heard for" not in page
     assert "Volunteers pick food-bank shifts on a calendar, in an app." in page
-    assert "Maya signed this at 11:00, 2 min ago" in text(page)
+    assert "Maya made this at 11:00, 2 min ago" in text(page)
     assert "Replaces" not in page.split('<aside class="props')[1]
-    assert '<span class="k" title="maya">maya</span><span class="v">signed here</span>' in page
+    assert '<span class="k" title="maya">maya</span><span class="v">made here</span>' in page
 
 
 def test_an_unknown_id_shows_the_frame_and_one_line():

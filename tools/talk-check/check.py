@@ -1,0 +1,363 @@
+"""The talk box's chat, docked, checked on the saved example in a real browser, with stills.
+
+Run from the repo root:
+    /opt/miniconda3/bin/python tools/talk-check/check.py OUT_DIR [--browser PATH]
+
+It plays demo/sessions/example whole into a new folder under $TMPDIR, gives the played copy a helper that may
+record (tools/talk-check/make_helper.py), runs `up` on it, the stand-in for Anthropic (tests/talk_standin.py: no
+key, no real call) and the page server on a port from 8990 up with RELATE_SWITCHES_ON=talk,questions, and opens the
+app as Maya in headless Chromium at 1440 x 900. Every program it starts has TZ=UTC. It takes talk-waits, talk-after, talk-next,
+talk-you, talk-demo, talk-hidden and talk-wide, then product-off and demo-off from a second page server with the
+talk switch off, checks in the page's DOM what each must show, prints one line per check and exits 1 on any FAIL.
+Everything it starts is stopped by process id (tools/talk-check/README.md). It reuses tools/screen-stills/stills.py.
+"""
+import argparse
+import datetime
+import json
+import os
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+
+REPO = os.getcwd()
+sys.path.insert(0, os.path.join(REPO, "tools", "screen-stills"))
+import stills as S   # noqa: E402  (its children, say, waits and page-server start are this tool's too)
+
+CLOCK = S.RESEARCH_CLOCK   # 8 hours before the example event's deadline, as the design draws it
+FAKE_KEY = "sk-ant-talk-check-made-up"
+results = []
+
+
+def free_port_from(start):
+    for port in range(start, start + 200):
+        s = socket.socket()
+        try:
+            s.bind(("127.0.0.1", port))
+            return port
+        except OSError:
+            continue
+        finally:
+            s.close()
+    raise S.Failure("No free port from %d." % start)
+
+
+def check(ok, line):
+    results.append(bool(ok))
+    S.say("%s  %s" % ("PASS" if ok else "FAIL", line))
+
+
+def js(page, code, arg=None):
+    return page.evaluate(code, arg)
+
+
+def settle_chat(page, what):
+    """The dock has drawn: its head and either a bubble or a placeholder show, and the HTML is still."""
+    S.wait_until(lambda: js(page, "() => !!document.querySelector('.td-head .td-tab')"), "the chat's tabs (%s)" % what, 40, 0.2)
+    S.nap(0.9)
+
+
+def shoot(page, out, name, note):
+    path = os.path.join(out, name + ".png")
+    page.screenshot(path=path)
+    S.say("Took %s (%s)." % (path, note))
+
+
+PROBE = """() => {
+  const q = s => [...document.querySelectorAll(s)];
+  const vis = e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+  const conv = document.querySelector('.td [data-tc-conv]');
+  return {
+    open: document.body.classList.contains('td-open'),
+    wide: document.body.classList.contains('td-wide'),
+    conv: conv ? conv.getAttribute('data-tc-conv') : null,
+    activeTab: (document.querySelector('.td-tab.act') || {}).textContent || '',
+    dots: q('.td-dot').filter(vis).length,
+    dotOn: q('.td-tab').filter(t => t.querySelector('.td-dot')).map(t => t.getAttribute('data-tab')),
+    opener: q('.td-opener').filter(vis).length,
+    buttons: q('.tc-pill[data-tc-reply]').map(b => b.textContent.trim()),
+    marked: q('.tc-pill[data-tc-reply]').filter(b => b.classList.length > 1 || b.getAttribute('aria-pressed') === 'true').length,
+    bubbles: q('.td .tc-b').map(b => b.textContent.trim()),
+    mine: q('.td .tc-me .tc-b').map(b => b.textContent.trim()),
+    who: (document.querySelector('.td-who') || {}).textContent || '',
+    hide: q('.td-hide').filter(vis).length,
+    box: q('.td-in').filter(vis).length,
+    edits: q('.td .tc-edit').filter(vis).length,
+    briefNotes: q('.td .tc-note').filter(n => n.textContent.includes('Brief for the helper')).length,
+    briefAny: (document.querySelector('.td-body') || {innerText: ''}).innerText.split('Brief for the helper').length - 1,
+    editBtn: q('.td [data-tc-open]').filter(vis).map(b => b.textContent.trim()),
+    notes: q('.td .tc-note').map(n => n.textContent.trim()),
+  };
+}"""
+
+
+def run(args):
+    out = os.path.abspath(args.out_dir)
+    os.makedirs(out, exist_ok=True)
+    errors = []
+    iso_home = tempfile.mkdtemp(prefix="talk-check-home-", dir=os.environ.get("TMPDIR") or "/tmp")
+    S.folders.append(iso_home)
+    # the stand-in for Anthropic (no key, no real call)
+    sport = free_port_from(8990)
+    S.start("stand-in for Anthropic on port %d" % sport, [os.path.join(REPO, "tests", "talk_standin.py"), str(sport)])
+    S.wait_until(lambda: _listening(sport), "the stand-in to listen", 20, 0.2)
+    env_on = {"HOME": iso_home, "CFFIXED_USER_HOME": iso_home, "RELATE_NO_BROWSER": "1", "RELATE_SWITCHES_ON": "talk,questions",
+              "ANTHROPIC_API_KEY": FAKE_KEY, "RELATE_ANTHROPIC_URL": "http://127.0.0.1:%d" % sport}
+    port = free_port_from(8991 if sport == 8990 else 8990)
+    play, server, folder = S.play_and_serve("talk", S.PACE_ALL, port, extra_env=env_on, clock=CLOCK)
+    copy = os.path.join(folder, "maya")
+    S.wait_until(lambda: play.poll() is not None, "the play to end", 60, 0.2)
+    helper = subprocess.run([os.path.join(REPO, ".venv/bin/python"), os.path.join(REPO, "tools/talk-check/make_helper.py"), copy, "talk-check-helper"],
+                            cwd=REPO, env=dict(os.environ, PYTHONPATH="src", DO_NOT_TRACK="1", TZ="UTC"), capture_output=True, text=True)
+    if helper.returncode:
+        raise S.Failure("make_helper.py failed: " + helper.stderr[-300:])
+    shared = tempfile.mkdtemp(prefix="talk-check-shared-", dir=os.environ.get("TMPDIR") or "/tmp")
+    S.folders.append(shared)
+    up = S.start("gatekeeper (up) on the played copy",
+                 ["-m", "gatekeeper", "up", copy, "--shared", shared, "--helper", "talk-check-helper", "--every", "1"],
+                 log_path=os.path.join(folder, "up.log"))
+    S.wait_until(lambda: up.poll() is not None or os.path.exists(os.path.join(copy, "gatekeeper.sock")), "the gatekeeper's socket", 30, 0.2)
+    if up.poll() is not None:
+        raise S.Failure("The gatekeeper (up) stopped early: " + open(os.path.join(folder, "up.log")).read()[-300:])
+    sw = S.get_json(port, "/api/switches")
+    check(sw.get("talk") is True and sw.get("questions") is True, "the page server answers talk and questions switched on (/api/switches)")
+    # the same copy, page server with the talk switch off: the file has talk on and is never edited, so a temporary
+    # switch file (the shipped one with talk false) and a sitecustomize.py that points switches.FILE at it come first
+    # on this one process's PYTHONPATH, in the check's own temporary folder
+    port_off = free_port_from(port + 1)
+    off_dir = tempfile.mkdtemp(prefix="talk-check-switches-off-", dir=os.environ.get("TMPDIR") or "/tmp")
+    S.folders.append(off_dir)
+    shipped = json.loads(open(os.path.join(REPO, "src", "gatekeeper", "app", "switches.json"), encoding="utf-8").read())
+    with open(os.path.join(off_dir, "switches.json"), "w", encoding="utf-8") as f:
+        json.dump(dict(shipped, talk=False), f)
+    with open(os.path.join(off_dir, "sitecustomize.py"), "w", encoding="utf-8") as f:
+        f.write("import pathlib\nfrom gatekeeper import switches\n"
+                "switches.FILE = pathlib.Path(%r)\n" % os.path.join(off_dir, "switches.json"))
+    env_off = {"HOME": iso_home, "CFFIXED_USER_HOME": iso_home, "RELATE_NO_BROWSER": "1", "RELATE_SWITCHES_ON": "",
+               "PYTHONPATH": off_dir + os.pathsep + "src"}
+    server_off = S.start("page server with talk off on port %d" % port_off,
+                         ["-c", "import sys; from datetime import datetime, timezone; from gatekeeper import demostate, pageserver; "
+                                "demostate.utcnow = lambda: %s; sys.exit(pageserver.main(sys.argv[1:]))" % CLOCK,
+                          copy, "--port", str(port_off), "--person", "maya"],
+                         log_path=os.path.join(folder, "pageserver-off.log"), extra_env=env_off)
+    S.wait_until(lambda: _answers(port_off), "the talk-off page server", 40, 0.2)
+    check(S.get_json(port_off, "/api/switches").get("talk") is False, "the second page server answers talk switched off")
+
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as pw:
+        exe, why = S.pick_browser(pw, args.browser)
+        S.say(why)
+        browser = pw.chromium.launch(headless=True, executable_path=exe)
+        S.say("Started headless Chromium at %dx%d, time zone UTC." % (S.WIDTH, S.HEIGHT))
+        try:
+            def new_page(p):
+                context = browser.new_context(viewport={"width": S.WIDTH, "height": S.HEIGHT}, timezone_id="UTC")
+                context.clock.set_fixed_time(datetime.datetime(2026, 12, 11, 18, 0, tzinfo=datetime.timezone.utc))   # the sky's moon follows the page's clock: 8 hours left, as the server's
+                page = context.new_page()
+                page.on("console", lambda m: errors.append("console: " + m.text) if m.type == "error" else None)
+                page.on("pageerror", lambda e: errors.append("page error: " + str(e)))
+                page.goto("http://localhost:%d/#/product" % p)
+                return context, page
+
+            context, page = new_page(port)
+            S.settled(page, {"sel": [".pr-lists"]}, "product")
+            settle_chat(page, "product")
+            S.wait_until(lambda: js(page, PROBE)["buttons"], "the opening item's reply buttons", 40, 0.2)
+            S.nap(0.8)
+
+            # 1. the question waits
+            p = js(page, PROBE)
+            check(p["open"] and p["conv"] == "team" and p["activeTab"].strip().startswith("Team"), "waits: body.td-open, the Team conversation is open")
+            check(p["who"].startswith("Maya") and p["who"].endswith(("see this", "sees this")),
+                  "waits: the line names the admitted people (%r; the saved example admits only Maya)" % p["who"])
+            asked = [b for b in p["bubbles"] if b.startswith("Who takes") or "Who takes" in b]
+            check(len(asked) == 1 and "Texts" in asked[0], "waits: the opening item asks 'Who takes Texts?' (%r)" % (asked[:1],))
+            check(len(p["buttons"]) >= 3 and "Not yet" in p["buttons"] and any(b.startswith(("priya-claude", "theo-codex")) for b in p["buttons"]),
+                  "waits: reply buttons for the free helpers and Not yet (%s)" % ", ".join(p["buttons"]))
+            check(p["edits"] == 0 and p["briefAny"] == 0 and p["editBtn"] == [], "waits: no brief box before the tap (%d boxes, %d mentions of a brief)" % (p["edits"], p["briefAny"]))
+            check(any(n.endswith("more things wait.") for n in p["notes"]), "waits: the note line 'N more things wait.' shows (%s)" % p["notes"])
+            check(p["marked"] == 0 and p["mine"] == [], "waits: no reply button is marked and nothing of Maya's is shown yet")
+            check(p["dots"] == 1 and p["dotOn"] == ["you"], "waits: one amber dot, on You (dots %d on %s)" % (p["dots"], p["dotOn"]))
+            check(p["hide"] == 1 and p["box"] == 1, "waits: Hide and the box at the foot are there")
+            shoot(page, out, "talk-waits", "Product, Team open, the item waiting")
+
+            # 2. Maya taps a helper's button
+            tap = next(b for b in p["buttons"] if b.startswith("priya-claude"))
+            page.click('.tc-pill[data-tc-reply]:has-text("%s")' % tap)
+            S.wait_until(lambda: any(b.startswith("Handed") for b in js(page, PROBE)["bubbles"]), "the agent's 'Handed' line", 40, 0.2)
+            S.wait_until(lambda: any(b.startswith("Next:") for b in js(page, PROBE)["bubbles"]), "the agent's 'Next' step", 40, 0.2)
+            S.nap(1.0)
+            q = js(page, PROBE)
+            check(tap in q["mine"], "after: her tap shows as her own message (%s)" % q["mine"])
+            handed = [b for b in q["bubbles"] if b.startswith("Handed")]
+            check(len(handed) == 1 and "Texts" in handed[0], "after: the agent says 'Handed Texts ...' (%r)" % (handed[:1],))
+            gone = js(page, "() => { const b = [...document.querySelectorAll('.td .tc-b')].find(x => /Who takes Texts/.test(x.textContent));"
+                            " return !b || !b.closest('.tc-col').querySelector('.tc-pills'); }")
+            check(gone, "after: the Texts question's reply buttons are gone (the next item's, for Groundwork, may follow: %s)" % q["buttons"])
+            order = js(page, "() => [...document.querySelectorAll('.td .tc-b')].map(b => b.classList.contains('tc-me') || !!b.closest('.tc-me'))")
+            first_me = order.index(True) if True in order else -1
+            check(first_me >= 0 and any(b.startswith("Handed") for b in q["bubbles"][first_me:]), "after: the agent's line comes after her tap")
+            check(q["briefAny"] == 1 and q["briefNotes"] == 1 and q["edits"] == 0 and q["editBtn"] == ["Edit the brief"],
+                  "after: the brief shows once, as its grey note, with one small 'Edit the brief' button and no box (%d mentions, %d boxes, buttons %s)" % (q["briefAny"], q["edits"], q["editBtn"]))
+            nxt = [b for b in q["bubbles"] if b.startswith("Next:")]
+            check(len(nxt) == 1 and nxt[0].startswith("Next: Groundwork has no builder, and theo-codex-1 is still free. After that, ") and nxt[0].endswith(" for the team."),
+                  "after: the agent says the Next step (%r)" % (nxt[:1],))
+            check(q["buttons"] == ["Go on", "Later"], "after: the Next step has the reply pills Go on and Later (%s)" % q["buttons"])
+            check(not any("priya-claude" in b and b != tap for b in q["buttons"]) and not any("priya-claude" in b for b in q["bubbles"] if b.startswith("Next:") or "Who takes Groundwork" in b),
+                  "after: priya-claude is not offered again for Groundwork")
+            check(q["dots"] <= 1 and q["dotOn"] in ([], ["you"]), "after: at most one amber dot (%d on %s)" % (q["dots"], q["dotOn"]))
+            shoot(page, out, "talk-after", "Product, after the tap")
+
+            # 2b. Go on: the next item's full question
+            page.click('.tc-pill[data-tc-reply]:has-text("Go on")')
+            S.wait_until(lambda: any("Who takes Groundwork" in b for b in js(page, PROBE)["bubbles"]), "the Groundwork question", 40, 0.2)
+            S.nap(1.0)
+            g = js(page, PROBE)
+            check(g["buttons"] == ["theo-codex-1", "Not yet"], "next: Go on shows the full question with theo-codex-1 and Not yet only (%s)" % g["buttons"])
+            check("Go on" in g["mine"], "next: her 'Go on' shows as her own message (%s)" % g["mine"])
+            check(g["edits"] == 0, "next: still no brief box before the tap")
+            seq = js(page, "() => [...document.querySelectorAll('.td .tc-b')].map(b => b.textContent.trim())")
+
+            def at(prefix, start=0):
+                return next((i for i in range(start, len(seq)) if seq[i].startswith(prefix) or seq[i].endswith(prefix)), -1)
+            i_q = at("Who takes Texts?")
+            i_tap = at(tap, i_q + 1)
+            i_handed = at("Handed", i_tap + 1)
+            i_next = at("Next:", i_handed + 1)
+            i_go = at("Go on", i_next + 1)
+            i_gq = at("Who takes Groundwork?", i_go + 1)
+            check(0 <= i_q < i_tap < i_handed < i_next < i_go < i_gq,
+                  "order: the Texts question, her tap, 'Handed', 'Next', 'Go on', the Groundwork question (at %s)" % [i_q, i_tap, i_handed, i_next, i_go, i_gq])
+            check(js(page, "() => { const rows = [...document.querySelectorAll('.td .tc-col')];"
+                           " const has = (re) => { const r = rows.find(x => re.test(x.textContent)); return r ? r.querySelectorAll('.tc-pill').length : -1; };"
+                           " return [has(/Who takes Texts/), has(/Next: Groundwork/)]; }") == [0, 0],
+                  "order: the answered Texts question and the 'Next' turn have no live buttons")
+            shoot(page, out, "talk-next", "Product, after Go on")
+
+            # 3. Maya's own chat
+            page.click('.td-tab[data-tab="you"]')
+            S.wait_until(lambda: js(page, PROBE)["conv"] == "you", "the You conversation", 20, 0.2)
+            S.nap(1.2)
+            y = js(page, PROBE)
+            check(y["who"] == "Only you see this", "you: the line reads 'Only you see this' (%r)" % y["who"])
+            check(y["dots"] == 0, "you: no amber dot in Maya's own chat (%d)" % y["dots"])
+            said = js(page, "() => (document.querySelector('.td-body') || {}).innerText || ''")
+            check(y["open"] and "demo step" in said.lower() and "Open the demo" in said, "you: body.td-open, and the demo check lines show with 'Open the demo'")
+            shoot(page, out, "talk-you", "Maya's own chat")
+
+            # 4. Demo with the chat docked
+            page.click('.td-tab[data-tab="team"]')
+            page.evaluate("(h) => { location.hash = h; }", "#/demo")
+            S.settled(page, {"sel": [".dm-step"]}, "demo")
+            settle_chat(page, "demo")
+            d = js(page, PROBE)
+            geo = js(page, "() => { const s = [...document.querySelectorAll('.dm-step')], a = document.querySelector('.dm-side');"
+                           " return a ? {last: Math.max(...s.map(x => x.getBoundingClientRect().bottom)), top: a.getBoundingClientRect().top,"
+                           " head: (a.querySelector('.dm-sh') || {}).textContent} : null; }")
+            check(d["open"] and d["conv"] == "team", "demo: body.td-open, the chat docked on Team")
+            check(geo and geo["head"] == "About this check" and geo["top"] >= geo["last"] - 1,
+                  "demo: About this check is below the steps (top %s, last step ends %s)" % (geo and round(geo["top"]), geo and round(geo["last"])))
+            shoot(page, out, "talk-demo", "Demo with the chat docked")
+
+            # 5. Hide
+            page.evaluate("(h) => { location.hash = h; }", "#/product")
+            S.settled(page, {"sel": [".pr-lists"]}, "product")
+            settle_chat(page, "product")
+            page.click(".td-hide")
+            S.wait_until(lambda: not js(page, PROBE)["open"], "the chat to fold away", 20, 0.2)
+            S.nap(0.6)
+            h = js(page, PROBE)
+            check(not h["open"] and h["opener"] == 1 and h["hide"] == 0, "hidden: body.td-open is off and the small Talk opener is there")
+            w_main = js(page, "() => document.querySelector('.scr').getBoundingClientRect().right")
+            check(w_main > S.WIDTH - 40, "hidden: Product runs the full width (right edge %d)" % w_main)
+            shoot(page, out, "talk-hidden", "Product with the chat hidden")
+
+            # 6. wide
+            page.click(".td-opener")
+            page.evaluate("(h) => { location.hash = h; }", "#/talk")
+            S.wait_until(lambda: js(page, "() => document.body.classList.contains('td-wide')"), "#/talk to open wide", 30, 0.2)
+            settle_chat(page, "wide")
+            S.nap(0.8)
+            wd = js(page, PROBE)
+            check(wd["wide"] and wd["hide"] == 0 and wd["box"] == 1, "wide: body.td-wide, no Hide, the box is there")
+            shoot(page, out, "talk-wide", "#/talk wide")
+            context.close()
+
+            # the switch off
+            context, page = new_page(port_off)
+            for name, route, sel in (("product-off", "#/product", ".pr-lists"), ("demo-off", "#/demo", ".dm-step")):
+                page.evaluate("(h) => { location.hash = h; }", route)
+                S.settled(page, {"sel": [sel]}, name)
+                S.nap(1.5)
+                o = js(page, "() => ({open: document.body.classList.contains('td-open'), wide: document.body.classList.contains('td-wide'),"
+                                 " dock: document.querySelectorAll('.td, .td-opener, .td-head').length,"
+                                 " talk: [...document.querySelectorAll('.side a, .nav a, a[href=\"#/talk\"]')].length})")
+                check(not o["open"] and not o["wide"] and o["dock"] == 0, "%s: no body.td-open, no chat or opener in the page (%s)" % (name, o))
+                shoot(page, out, name, "%s with the talk switch off" % route)
+            context.close()
+        finally:
+            browser.close()
+    return errors
+
+
+def _listening(port):
+    s = socket.socket()
+    try:
+        s.settimeout(0.5)
+        return s.connect_ex(("127.0.0.1", port)) == 0
+    finally:
+        s.close()
+
+
+def _answers(port):
+    try:
+        S.get_json(port, "/api/changes")
+        return True
+    except Exception:
+        return False
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Check the talk box's docked chat on the saved example and take its stills.")
+    ap.add_argument("out_dir")
+    ap.add_argument("--browser", help="a Chromium headless shell to launch instead of the one found in Playwright's cache")
+    args = ap.parse_args()
+    signal.signal(signal.SIGTERM, lambda *_: S.interrupted.append("TERM"))
+    signal.signal(signal.SIGINT, lambda *_: S.interrupted.append("INT"))
+    code = 0
+    try:
+        errors = run(args)
+        console = [e for e in errors if e.startswith(("console", "page error"))]
+        check(not console, "page console errors: %s" % ("none" if not console else "; ".join(console)))
+    except S.Failure as e:
+        S.say("Failed: %s" % e)
+        code = 1
+    except KeyboardInterrupt:
+        S.say("Interrupted.")
+        code = 1
+    except Exception as e:
+        S.say("Failed: %s: %s" % (type(e).__name__, e))
+        code = 1
+    finally:
+        if not S.stop_children():
+            code = 1
+        for d in S.folders:
+            shutil.rmtree(d, ignore_errors=True)
+        S.say("Removed the temporary folders.")
+    if results and not all(results):
+        code = 1
+    S.say("%d of %d checks passed." % (sum(results), len(results)))
+    try:
+        with open(os.path.join(os.path.abspath(args.out_dir), "talk-check.log"), "w", encoding="utf-8") as fh:
+            fh.write("\n".join(S.log_lines) + "\n")
+    except OSError:
+        pass
+    sys.exit(code)
+
+
+if __name__ == "__main__":
+    main()

@@ -37,7 +37,7 @@ function linesThroughLabels(L, view) {
   }
   return out;
 }
-const SECOND_WIDEST = 'Carried on after 99 h 59 min';
+const SECOND_WIDEST = 'Heard it, carried on after 99 h 59 min';
 
 const memo = new Map();
 function laid(graph) {
@@ -187,7 +187,14 @@ test('example: the version tag is counted from the replaces chain', () => {
 test('example: a task named like its part has no label; a lone version is v1', () => {
   const g = fixture('graph-example.json');
   const L = laid(g);
-  for (const m of L.marks.filter((x) => x.type === 'task')) assert.equal(m.label, null, m.name);
+  const items = Object.fromEntries(g.items.map((i) => [i.id, i]));
+  const serves = Object.fromEntries(g.links.filter((l) => l.link === 'SERVES').map((l) => [l.from, l.to]));
+  const tasks = L.marks.filter((x) => x.type === 'task');
+  for (const m of tasks) {   // only a task named exactly like its part goes without a label ("Dashboard filters" under "Dashboard" keeps one)
+    const same = items[serves[m.id]].name.trim().toLowerCase() === m.name.trim().toLowerCase();
+    assert.equal(m.label === null, same, m.name);
+  }
+  assert.ok(tasks.some((m) => m.label === null) && tasks.some((m) => m.label !== null));
   const noChain = { ...g, links: g.links.filter((l) => l.link !== 'REPLACES') };
   const one = Bloom.layout(noChain, { id: g.version, sentence: SENTENCE }, measure, SIZE);
   assert.equal(one.card.number, 1);
@@ -286,14 +293,14 @@ test('render: a helper renamed between two renders gets its second line and dot 
     const label = () => wrap.all().find((n) => n.attrs['data-bloom'] === 'lb:' + id);
     const second = () => label().lastChild;
     const text = () => second().lastChild.nodeValue, dotClass = () => second().firstChild.className;
-    draw(g, 'Stopped after 7 s', 'stop');
-    assert.equal(text(), 'Stopped after 7 s');
+    draw(g, 'Heard it, stopped after 7 s', 'stop');
+    assert.equal(text(), 'Heard it, stopped after 7 s');
     assert.equal(dotClass(), 'dot stop');
     const renamed = JSON.parse(JSON.stringify(g));
     renamed.items.find((i) => i.id === id).name = 'A new name';
-    draw(renamed, 'Stopped after 7 s', 'stop');   // same second line and kind, new contents
+    draw(renamed, 'Heard it, stopped after 7 s', 'stop');   // same second line and kind, new contents
     assert.equal(label().firstChild.firstChild.nodeValue, 'A new name');
-    assert.equal(text(), 'Stopped after 7 s');
+    assert.equal(text(), 'Heard it, stopped after 7 s');
     assert.equal(dotClass(), 'dot stop');
     draw(renamed, 'Not heard for 40 s', 'late');
     assert.equal(text(), 'Not heard for 40 s');
@@ -316,5 +323,32 @@ test('render: each helper line carries data-helper and data-role, one heard line
     assert.equal(waiting.length + late.length, out.dark);
     assert.equal(late.length, out.late);
     assert.equal(new Set([...heard, ...waiting, ...late]).size, ids.length);
+  } finally { delete global.document; }
+});
+
+test('render: with a helper that has not heard in focus, the lines to helpers that have heard stay lit', () => {
+  const dom = fakeDom();
+  global.document = dom.document;
+  global.document.createElement = (t) => { const n = new dom.Node(t); if (t === 'canvas') n.getContext = () => ({ measureText: (s) => ({ width: s.length * 6 }) }); return n; };
+  try {
+    const g = fixture('graph-example.json'), ids = g.paths.map((p) => p.helper);
+    const lateId = ids[0];
+    const run = (focus) => {
+      const wrap = new dom.Node('div');
+      const helpers = Object.fromEntries(ids.map((h) => [h, { kind: h === lateId ? 'late' : 'go', line: 'x' }]));
+      Bloom.render(wrap, { graph: g, version: { id: g.version, sentence: SENTENCE }, view: { helpers, focus, cardSelected: false, justSigned: false }, reducedMotion: true });
+      return wrap;
+    };
+    const lines = (wrap, layerName) => wrap.querySelector(`svg[data-bloom="${layerName}"]`).all().filter((n) => n.attrs['data-role'] === 'heard');
+    const wrap = run(lateId);
+    const core = lines(wrap, 'core'), glow = wrap.querySelector('svg[data-bloom="glow"]').all().filter((n) => n.attrs.stroke);
+    assert.equal(core.length, ids.length - 1);
+    for (const c of core) assert.equal(c.attrs['stroke-opacity'], undefined, 'a heard helper\'s line is at full strength');
+    assert.ok(glow.length >= ids.length - 1, 'heard lines keep a glow');
+    assert.equal(wrap.querySelector('svg[data-bloom="late"]').all().filter((n) => n.attrs['data-role'] === 'late').length, 1);
+    assert.equal(wrap.all().filter((n) => /\bdim\b/.test(n.className || '') && /\bbh\b/.test(n.className)).length, 0);
+    // a focus on a helper that has heard still quiets the others
+    const wrap2 = run(ids[1]);
+    for (const c of lines(wrap2, 'core')) if (c.attrs['data-helper'] !== ids[1]) assert.equal(String(c.attrs['stroke-opacity']), '0.5');
   } finally { delete global.document; }
 });

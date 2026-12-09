@@ -97,6 +97,18 @@ def test_an_idea_with_no_demo_yet_lists_its_parts_for_the_step_editor(app):
     assert status == 404 and refused["ok"] is False and "no idea" in refused["reason"]
 
 
+def test_the_top_level_deadline_is_the_demos_own_when_no_event_is_signed(app):
+    from datetime import datetime, timedelta, timezone
+    v1, parts = app.with_idea()
+    due = (datetime.now(timezone.utc) + timedelta(hours=40)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    app.sign_demo(app.steps([{"text": "Open the calendar", "parts": [parts[0]]}], deadline=due)["id"])
+    answer = wait_for(lambda: app.demo() if app.demo()["demo"] else None, "the demo on GET /api/demo")
+    top = answer["deadline"]
+    assert top["source"] == "demo" and top["at"] == due and top["passed"] is False
+    assert 39.8 <= top["hours_left"] <= 40.0 and "hours left" in top["line"]
+    assert top["line"] == answer["demo"]["deadline"]["line"] or top["hours_left"] == answer["demo"]["deadline"]["hours_left"]
+
+
 def test_a_demo_steps_draft_signed_through_challenge_and_sign_shows_in_the_state(app):
     v1, parts = app.with_idea()
     draft = app.steps([{"text": "Open the calendar", "parts": [parts[0]]},

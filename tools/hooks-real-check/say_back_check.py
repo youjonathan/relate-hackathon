@@ -232,7 +232,7 @@ def main(root: Path, model: str, copy_evidence: Path | None, claude_md: str | No
     proof = None
     if claude_md:
         # not a helper run: one short question, before the hooks exist, showing CLAUDE.md is loaded with these sources
-        ask = "Without using any tool: quote word for word any standing instruction about signed changes in the instructions you were given, or say none."
+        ask = "Without using any tool: quote word for word any standing instruction about changes the hooks tell you of, in the instructions you were given, or say none."
         out = subprocess.run(["claude", "-p", ask, "--model", model, "--max-turns", "2", "--no-session-persistence",
                               "--setting-sources", sources, "--tools", "Write,Bash", "--disable-slash-commands"],
                              cwd=proj, env={**os.environ, "DO_NOT_TRACK": "1"}, capture_output=True, text=True, timeout=240)

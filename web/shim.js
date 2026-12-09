@@ -16,8 +16,8 @@
 (function () {
   'use strict';
 
-  var NO_WRITE = 'This page shows a saved session; signing and writing need the app on your laptop (./try).';
-  var NO_PERSON = 'this page server was started without --person, so it signs for nobody';   // appwrites._need_person
+  var NO_WRITE = 'This page shows a saved session; confirming and writing need the app on your laptop (./try).';
+  var NO_PERSON = 'this page server was started without --person, so it confirms for nobody';   // appwrites._need_person
   var realFetch = window.fetch.bind(window);
 
   var contextFn = null;   // gives a fresh context once the replay is ready
@@ -87,6 +87,8 @@
         { status: 405, headers: { 'Content-Type': 'application/json', Allow: 'GET' } }));
     }
     if (path === '/api/passkey' && method === 'GET') return Promise.resolve(refuse(503, NO_PERSON));
+    // the sky behind the app asks for the demo's finished parts; this page answers {demo: null}: the step states of answers/event.js (demoSteps) are not connected to this answer and carry no parts, so its sky shows no stars for finished demo steps
+    if (path === '/api/demo' && method === 'GET') return Promise.resolve(reply(200, { demo: null }));
     var r = method === 'GET' ? route(path, u.searchParams) : null;
     if (!r) return Promise.resolve(refuse(501, NO_WRITE));
     // the answer is for the clock at the moment of the request (once the replay is there)
@@ -119,8 +121,17 @@
     return answer(raw, method);
   };
 
+  // The switch demo_tests, read once from the app's own switch file; off if it cannot be read. No other switch is read,
+  // and /api/switches stays unanswered. Every context carries it as switches: {demo_tests: <value>} (answers/event.js).
+  var demoTests = false;
+  var switchesRead = realFetch('../src/gatekeeper/app/switches.json').then(function (r) { return r.ok ? r.json() : null; })
+    .then(function (j) { demoTests = !!(j && j.demo_tests === true); }, function () {});
+  function withSwitches(fn) {
+    return function () { return Object.assign({}, fn.apply(this, arguments), { switches: { demo_tests: demoTests } }); };
+  }
+
   window.RelateShim = {
-    ready: function (fn) { contextFn = fn; settle(); },
+    ready: function (fn) { switchesRead.then(function () { contextFn = withSwitches(fn); settle(); }); },   // answers wait for the one switch file read
     fail: function (reason) { failure = String(reason); settle(); },
     expect: function (need, done) {
       var n = {};

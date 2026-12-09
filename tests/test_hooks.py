@@ -206,8 +206,8 @@ def test_a_signed_change_is_heard_at_the_next_step_with_the_signers_words(world,
     out, code, _ = hook(world, "PostToolUse", extra=write_tool(folder_of(world) / "more.py"))
     assert code == 0
     text = context(out)
-    assert "version-laptop-v2" in text and "signed by Maya" in text
-    assert 'Signed sentence from Maya, word for word: "Volunteers sign up by text message, not in an app."' in text
+    assert "version-laptop-v2" in text and "made by Maya" in text
+    assert 'Sentence from Maya, word for word: "Volunteers sign up by text message, not in an app."' in text
     assert "This change drops:" in text and '"Calendar view"' in text and '"Google sign-in"' in text
     assert "For this helper" in text and "stop:" in text and '"Drag-to-swap"' in text
     assert heard_versions(world) == ["version-laptop-v1", "version-laptop-v2"]
@@ -304,7 +304,7 @@ def test_stop_mode_refuses_a_stopped_helper_with_the_reason(world, ups):
     reason = spec["permissionDecisionReason"]
     assert 'word for word: "Volunteers sign up by text message, not in an app."' in reason
     assert '"Calendar view"' in reason and '"Google sign-in"' in reason and '"Drag-to-swap"' in reason
-    assert "signed by Maya" in reason and "stops this helper" in reason
+    assert "made by Maya" in reason and "stops this helper" in reason
     # any tool is refused, not only a write
     assert hook(world, "PreToolUse", "stop", extra={"tool_name": "Read", "tool_input": {"file_path": "x"}})[0] is not None
     # the refusal carried the signer's sentence, so the helper counts as having heard it, and the
@@ -434,9 +434,12 @@ def make_repo(tmp_path):
     return repo, second_tree
 
 
-def cli(*args, cwd):
+def cli(*args, cwd, env=None):
     return subprocess.run([sys.executable, "-m", "gatekeeper.hooks", *args], capture_output=True, text=True,
-                          cwd=cwd, env=ENV, timeout=120)
+                          cwd=cwd, env=env or ENV, timeout=120)
+
+
+WAKE_ON = {**ENV, "RELATE_SWITCHES_ON": "wake"}  # an install made with the `wake` switch on has the Stop, SessionEnd and waiting entries
 
 
 def test_install_merges_into_an_existing_file_and_uninstall_leaves_it_as_it_was(world):
@@ -447,29 +450,31 @@ def test_install_merges_into_an_existing_file_and_uninstall_leaves_it_as_it_was(
     text = json.dumps(existing, indent=2) + "\n"
     (repo / ".claude").mkdir()
     (repo / ".claude" / "settings.local.json").write_text(text)
-    done = cli("install", str(repo), "--copy", str(world.laptop), "--person", MAYA, "--mode", "tell", cwd=repo)
+    done = cli("install", str(repo), "--copy", str(world.laptop), "--person", MAYA, "--mode", "tell", cwd=repo, env=WAKE_ON)
     assert done.returncode == 0, done.stderr
     assert "installed in 2 of 2 working folders" in done.stdout
     merged = json.loads((repo / ".claude" / "settings.local.json").read_text())
     assert merged["permissions"] == existing["permissions"]
-    assert merged["hooks"]["Stop"] == existing["hooks"]["Stop"]
+    assert merged["hooks"]["Stop"][0] == existing["hooks"]["Stop"][0]  # theirs first; ours (the ask and the waiter) after it
+    assert len(merged["hooks"]["Stop"]) == 2
     post = merged["hooks"]["PostToolUse"]
     assert post[0] == existing["hooks"]["PostToolUse"][0]  # theirs, untouched and first
     ours = [h for g in post[1:] for h in g["hooks"]]
     assert len(ours) == 1 and "-m gatekeeper.hooks run --copy" in ours[0]["command"] and "--mode tell" in ours[0]["command"]
-    assert set(merged["hooks"]) == {"PostToolUse", "Stop", "SessionStart", "UserPromptSubmit", "SessionEnd"}  # no PreToolUse in tell
+    assert set(merged["hooks"]) == {"PostToolUse", "Stop", "SessionStart", "UserPromptSubmit", "SessionEnd", "PreToolUse"}  # PreToolUse in every mode (the action classes)
+    assert [g["matcher"] for g in merged["hooks"]["PreToolUse"]] == ["Bash|mcp__.*"]  # outside stop only for shell and mcp tools
     # the second working folder of the same repo is covered
     assert (other / ".claude" / "settings.local.json").exists()
     # the file is not tracked and git does not list it
     assert git("status", "--porcelain", cwd=repo).strip() == ""
     assert git("status", "--porcelain", cwd=other).strip() == ""
     assert subprocess.run(["git", "check-ignore", "-q", ".claude/settings.local.json"], cwd=repo).returncode == 0
-    # installing again changes nothing more; stop mode adds the pre-tool entry
-    cli("install", str(repo), "--copy", str(world.laptop), "--person", MAYA, "--mode", "tell", cwd=repo)
+    # installing again changes nothing more; stop mode makes the pre-tool entry match every tool
+    cli("install", str(repo), "--copy", str(world.laptop), "--person", MAYA, "--mode", "tell", cwd=repo, env=WAKE_ON)
     assert json.loads((repo / ".claude" / "settings.local.json").read_text()) == merged
-    cli("install", str(repo), "--copy", str(world.laptop), "--person", MAYA, "--mode", "stop", cwd=repo)
-    assert "PreToolUse" in json.loads((repo / ".claude" / "settings.local.json").read_text())["hooks"]
-    status = cli("status", str(other), cwd=repo)
+    cli("install", str(repo), "--copy", str(world.laptop), "--person", MAYA, "--mode", "stop", cwd=repo, env=WAKE_ON)
+    assert [g["matcher"] for g in json.loads((repo / ".claude" / "settings.local.json").read_text())["hooks"]["PreToolUse"]] == ["*"]
+    status = cli("status", str(other), cwd=repo, env=WAKE_ON)
     assert "2 of 2 working folders have the hooks" in status.stdout and "(stop mode" in status.stdout
     # uninstall removes only ours, in both working folders
     gone = cli("uninstall", str(repo), cwd=repo)
@@ -541,8 +546,8 @@ def test_the_signers_sentence_is_one_marked_line(world, ups):
     assert claim(world, CHOICE_MATCH, "m").returncode == 0
     sign(world, up, second(sentence="first line\nsecond line\n\nthird"))
     text = context(hook(world, "UserPromptSubmit", extra={"prompt": "x"})[0])
-    marked = [l for l in text.splitlines() if l.startswith("Signed sentence from Maya, word for word: ")]
-    assert marked == ['Signed sentence from Maya, word for word: "first line second line third"'], text
+    marked = [l for l in text.splitlines() if l.startswith("Sentence from Maya, word for word: ")]
+    assert marked == ['Sentence from Maya, word for word: "first line second line third"'], text
 
 
 def test_the_whole_context_stays_under_nine_thousand_characters(world, ups):
@@ -610,8 +615,8 @@ def test_ten_steps_while_down_note_the_agent_once(world, ups):
     assert rows(world, "MATCH (a:Agent {id: $a}) RETURN count(a) AS n", a=agent_id(world, new)) == [{"n": 1}]
 
 
-@pytest.mark.parametrize("original", ['{}\n', '{"hooks": {}}\n', '{"hooks": {"Stop": []}}\n',
-                                      '{\n    "hooks": {\n        "Stop": []\n    },\n    "model": "x"\n}\n',
+@pytest.mark.parametrize("original", ['{}\n', '{"hooks": {}}\n', '{"hooks": {"Notification": []}}\n',
+                                      '{\n    "hooks": {\n        "Notification": []\n    },\n    "model": "x"\n}\n',
                                       '{\n\t"model": "x"\n}'])
 def test_uninstall_never_deletes_the_file_or_touches_what_is_not_ours(world, original):
     folder = world.tmp / "plain2"

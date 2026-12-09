@@ -1,4 +1,5 @@
 import atexit
+import json
 import os
 import shutil
 import tempfile
@@ -10,6 +11,23 @@ from gatekeeper.store import Store
 
 # No test, and no process a test starts, may open a browser on the machine (start.open_in_browser).
 os.environ["RELATE_NO_BROWSER"] = "1"
+
+# No test, and no process a test starts, may write the demo tests' lock files into the real home: one temporary
+# folder for the whole session, set here so every `up` a test starts inherits it (test_always_on.ENV copies this
+# environment).
+_LOCK_DIR = Path(tempfile.mkdtemp(prefix="demo-tests-locks-"))
+atexit.register(shutil.rmtree, _LOCK_DIR, ignore_errors=True)
+os.environ["RELATE_DEMO_TESTS_DIR"] = str(_LOCK_DIR / "demo-tests")
+
+
+# No test, and no process a test starts, may run the real `codex` (it would read ~/.codex): a stub `codex`
+# that does nothing is first on the PATH of every test and of every program a test starts (test_always_on.ENV
+# copies this environment). A test that needs a recording `codex` puts its own in front.
+_STUB_DIR = Path(tempfile.mkdtemp(prefix="stub-codex-"))
+atexit.register(shutil.rmtree, _STUB_DIR, ignore_errors=True)
+(_STUB_DIR / "codex").write_text("#!/bin/sh\necho 'stub codex: no test runs the real codex' >&2\nexit 0\n")
+(_STUB_DIR / "codex").chmod(0o755)
+os.environ["PATH"] = f"{_STUB_DIR}{os.pathsep}{os.environ.get('PATH', '')}"
 
 
 @pytest.fixture
@@ -34,6 +52,44 @@ def make_store(tmp_path):
     yield make
     for s in opened:
         s.close()
+
+
+def _switches_off(monkeypatch, tmp_path_factory, *names):
+    from test_always_on import ENV
+
+    from gatekeeper import switches
+    folder = tmp_path_factory.mktemp("switches-off")
+    shipped = json.loads(switches.FILE.read_text(encoding="utf-8"))
+    (folder / "switches.json").write_text(json.dumps({**shipped, **{n: False for n in names}}), encoding="utf-8")
+    (folder / "sitecustomize.py").write_text(
+        "import pathlib\nfrom gatekeeper import switches\n"
+        f"switches.FILE = pathlib.Path({str(folder / 'switches.json')!r})\n", encoding="utf-8")
+    monkeypatch.setitem(ENV, "PYTHONPATH", f"{folder}{os.pathsep}{ENV['PYTHONPATH']}")
+    monkeypatch.setitem(ENV, "RELATE_SWITCHES_ON", "")
+    monkeypatch.delenv("RELATE_SWITCHES_ON", raising=False)
+    monkeypatch.setattr(switches, "FILE", folder / "switches.json")
+
+
+@pytest.fixture
+def off(monkeypatch, tmp_path_factory):
+    """The `talk` switch off, every other switch as the shipped file has it, for this process and for every `up`,
+    hook and command a test starts through `test_always_on.ENV`: a `sitecustomize` first on their PYTHONPATH reads the
+    switches from a file of the test's own. A test that checks the off case of `talk` uses this and does not rely on
+    the shipped file; one that needs another switch off too uses `decided_off` or says so itself."""
+    _switches_off(monkeypatch, tmp_path_factory, "talk")
+
+
+@pytest.fixture
+def decided_off(monkeypatch, tmp_path_factory):
+    """The `decided` switch off, every other switch as the shipped file has it, the same way as `off` does for `talk`.
+    A test that needs both off asks for `off` and `decided_off` together (the second file wins, so it sets both)."""
+    _switches_off(monkeypatch, tmp_path_factory, "decided")
+
+
+@pytest.fixture
+def demo_tests_off(monkeypatch, tmp_path_factory):
+    """The `demo_tests` switch off, every other switch as the shipped file has it, the same way as `off` does for `talk`."""
+    _switches_off(monkeypatch, tmp_path_factory, "demo_tests")
 
 
 def reads_the_real_keychain_item(module_name: str) -> bool:

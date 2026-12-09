@@ -13,12 +13,13 @@ import os
 import signal
 import socket
 import stat
+import subprocess
 import sys
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import changes
+from . import changes, codexwake, demo, demostate, demotests, handoutheard, switches
 from . import sync as sync_mod
 from .client import MAX_LINE, PENDING_LOCK_NAME, socket_address
 from .gatekeeper import Gatekeeper, GatekeeperError, Outcome
@@ -64,7 +65,7 @@ def _shown(text, limit: int = 40) -> str:
 
 
 class AlwaysOn:
-    def __init__(self, gk: Gatekeeper, shared, helper: str, every: float):
+    def __init__(self, gk: Gatekeeper, shared, helper: str, every: float, project=None):
         self.gk, self.copy = gk, gk.copy
         self.shared, self.helper, self.every = Path(shared), helper, every
         self.stop_event = threading.Event()
@@ -78,6 +79,24 @@ class AlwaysOn:
         self._threads: list[threading.Thread] = []
         self._started_at = _now()
         self._last_sync: dict | None = None
+        self.wake_now = threading.Event()  # a round of the Codex wake is due (docs/always-on.md, "The wake")
+        self._waker: codexwake.Waker | None = None  # made when the switch `wake` is first found on
+        self._state_lock_waker = threading.Lock()
+        self._wake_thread: threading.Thread | None = None  # started when the switch `wake` is first read on
+        self._wake_lock = threading.Lock()
+        # the demo tests' re-run (docs/always-on.md, "Running a demo test again"): `project` comes only from this
+        # laptop's own command line, never from a record
+        self.project = Path(project).resolve() if project is not None else None
+        self.tests_now = threading.Event()  # a round of the demo tests' re-run is due
+        self._tests_thread: threading.Thread | None = None  # started when the switch `demo_tests` is first read on
+        self._tests_lock = threading.Lock()
+        self._tests_ran: dict[str, str] = {}  # step id -> what was last run for it (the newest result's id and the reasons)
+        self._tests_info = {"running": None, "last": None, "error": None}
+        self._checkout: Path | None = None
+        self._looked = None  # (change log size, the checkout's HEAD, the tests file's state) at the last good look at the demo steps
+        self._ro = None  # the demo-tests thread's own read-only connection to the store (made on first look)
+        self._file_error = False  # the error in `_tests_info` is the tests file's
+        self._closed = False  # the final state file (`up` false) has been written: no later write may undo it
         self._slips = sync_mod.SlipSharing()  # the slip exchange's memory between rounds
         self._waiting: list[dict] = []  # records the last sync left waiting
         self._notes = {"taken": 0, "refused": 0, "unreadable": 0}
@@ -89,7 +108,8 @@ class AlwaysOn:
                      "check_statement": self._op_check_statement,
                      "sync": self._op_sync, "ping": self._op_ping, "unheard": self._op_unheard,
                      "start": self._op_start, "choice": self._op_choice,
-                     "heard": self._op_heard, "may_decide": self._op_may_decide}
+                     "heard": self._op_heard, "may_decide": self._op_may_decide,
+                     "rights": self._op_rights, "built": self._op_built, "option": self._op_option}
 
     # -- state file --
 
@@ -97,7 +117,7 @@ class AlwaysOn:
         if up:
             with contextlib.suppress(GatekeeperError):
                 self._info = self.gk.info()
-        return {"copy": self.copy.name, "up": up, "pid": os.getpid(), "helper": self.helper,
+        out = {"copy": self.copy.name, "up": up, "pid": os.getpid(), "helper": self.helper,
                 "started_at": self._started_at, "socket": str(self.copy.socket_path),
                 "shared": str(self.shared), "every": self.every,
                 "last_sync": self._last_sync, "last_change": self._info["last_change"],
@@ -105,9 +125,23 @@ class AlwaysOn:
                 "waiting": list(self._waiting), "slips_held": self._slips.held,
                 "slips_refused": self._slips.refused_list(), "notes": dict(self._notes),
                 "taking_notes": self._taking_notes}
+        if switches.is_on("wake", self.copy.root):  # with the switch off the file has no `wake` key
+            out["wake"] = {"on": True, **self._the_waker().info()}
+        if self.project is not None and switches.is_on(demotests.SWITCH, self.copy.root):  # with the switch off, or no project, no `demo_tests` key
+            out["demo_tests"] = {"on": True, "project": str(self.project), **self._tests_info}
+        return out
+
+    def _the_waker(self) -> codexwake.Waker:
+        with self._state_lock_waker:
+            if self._waker is None:
+                self._waker = codexwake.Waker(self.copy.root)
+            return self._waker
 
     def write_state(self, up: bool = True) -> None:
         with self._state_lock:
+            if self._closed:
+                return  # after the final write nothing is written, so `"up": true` never comes back
+            self._closed = not up
             _atomic_write(self.copy.state_path, json.dumps(self.state(up), indent=1) + "\n")
 
     def _write_state_quietly(self) -> None:
@@ -219,6 +253,10 @@ class AlwaysOn:
             self._info = self.gk.info()
             self._last_sync = {"at": _now(), "exported": self._info["own_records"],
                                "brought": counts, "arrivals": sum(counts.values())}
+            self._ensure_wake_thread()
+            self.wake_now.set()
+            self._ensure_tests_thread()
+            self.tests_now.set()
             self._write_state_quietly()
             return {"exported": self._info["own_records"], "brought": counts,
                     "arrivals": arrivals}
@@ -236,6 +274,183 @@ class AlwaysOn:
                 self._write_state_quietly()
             self.sync_now.wait(self.every)
             self.sync_now.clear()
+
+    def _ensure_wake_thread(self) -> None:
+        """Start the `gatekeeper-wake` thread once the switch `wake` is read on (at the start and after each sync round);
+        with the switch off no thread is made."""
+        with self._wake_lock:
+            if self._wake_thread is not None or self.stop_event.is_set() or not switches.is_on("wake", self.copy.root):
+                return
+            t = threading.Thread(target=self._wake_loop, name="gatekeeper-wake", daemon=True)
+            self._wake_thread = t
+            t.start()
+            self._threads.append(t)
+
+    def _wake_loop(self) -> None:
+        """Wake Codex sessions with something unheard, one round each time something may have arrived
+        (after a sync round and after an accepted person's change); a round is a no-op with the switch off."""
+        wait = None
+        while not self.stop_event.is_set():
+            self.wake_now.wait(wait)  # a record that waits for its session or a retry is looked at again after `POLL`
+            self.wake_now.clear()
+            wait = None
+            if self.stop_event.is_set():
+                return
+            if switches.is_on("wake", self.copy.root):
+                waker = self._the_waker()
+                waker.run(self._read, self.gk.copy.kinds, self.gk.copy.name, self.stop_event.is_set)
+                wait = codexwake.POLL if waker.deferred else None
+                self._write_state_quietly()
+
+    # -- the demo tests, run again after a change (docs/demo-tests.md, "Running again after a change") --
+
+    def _ensure_tests_thread(self) -> None:
+        """Start the `gatekeeper-demo-tests` thread once the switch `demo_tests` is read on and a project folder was
+        given (at the start and after each sync round); with the switch off or no project no thread is made."""
+        with self._tests_lock:
+            if (self._tests_thread is not None or self.project is None or self.stop_event.is_set()
+                    or not switches.is_on(demotests.SWITCH, self.copy.root)):
+                return
+            t = threading.Thread(target=self._tests_loop, name="gatekeeper-demo-tests", daemon=True)
+            self._tests_thread = t
+            t.start()
+            self._threads.append(t)
+
+    def _tests_loop(self) -> None:
+        """One round each time something may have changed (after a sync round and after an accepted person's
+        change). One test at a time, here, never on the writer thread."""
+        try:
+            while not self.stop_event.is_set():
+                self.tests_now.wait()
+                self.tests_now.clear()
+                if self.stop_event.is_set():
+                    return
+                if switches.is_on(demotests.SWITCH, self.copy.root):
+                    self._tests_round()
+        finally:
+            self._close_reader()
+
+    def _open_reader(self):
+        """This thread's own read-only connection to the store, as the page server has (Relate's live read-only
+        server): it reads while the writer thread writes and never waits behind it."""
+        from .pagedata import ReadOnlyConnection  # not at the top: `up` without the switch never loads it
+        return ReadOnlyConnection(self.copy.graph_dir)
+
+    def _close_reader(self) -> None:
+        ro, self._ro = self._ro, None
+        if ro is not None:
+            with contextlib.suppress(Exception):
+                ro.close()
+
+    def _signature(self) -> tuple:
+        """What could have changed the answer: the change log's size (it only grows), the checkout's HEAD (read
+        without taking git's lock) and the state of its tests file (exists, size, modification time)."""
+        try:
+            size = self.copy.changes_path.stat().st_size
+        except OSError:
+            size = None
+        try:
+            head = subprocess.run(["git", "-C", str(self._checkout), "rev-parse", "HEAD"], capture_output=True,
+                                  text=True, timeout=10, env={**os.environ, "GIT_OPTIONAL_LOCKS": "0"}).stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            head = None
+        try:
+            st = demotests.tests_path(self._checkout).stat()
+            file = (st.st_size, st.st_mtime_ns)
+        except OSError:
+            file = None
+        return size, head or None, file
+
+    def _look(self) -> list[dict]:
+        """The runner's view of every idea that has a current demo (step ids are unique across ideas), read on
+        this thread's own connection."""
+        if self._ro is None or self._ro.broken:
+            self._close_reader()
+            self._ro = self._open_reader()
+        reader = demostate.Reader(self._ro)
+        view: list[dict] = []
+        for idea in reader(demostate.IDEAS):
+            if demo.pick_current(reader(demo.CURRENT_DEMOS, {"i": idea["id"]})) is None:
+                continue  # an idea whose steps are not confirmed yet has nothing to run
+            view += demostate.runner_view(self._ro, self.copy.changes_path, self.project, self.copy.name, idea["id"])
+        return view
+
+    def _tests_error(self, text: str | None) -> None:
+        if text and text != self._tests_info["error"]:  # the same trouble is said once
+            print(f"warning: demo tests: {text}", file=sys.stderr, flush=True)
+        self._tests_info["error"] = text
+
+    def _tests_round(self) -> None:
+        """Run, once each and one after the other, the tests of the steps this laptop has a result for, that have a
+        reason to be tested again and a test in THIS checkout's own tests file. Never raises."""
+        try:
+            if self._checkout is None:
+                self._checkout = demotests.checkout_of(self.project)
+            signature = self._signature()  # taken before the look, so a change during it is looked at next round
+            if signature == self._looked:
+                return  # nothing changed since the last good look
+            try:  # the tests file first: it is cheap, and with no test in it there is nothing to look at
+                tests = demotests.load_tests(self._checkout)
+            except demotests.DemoTestsError as e:
+                self._file_error = True
+                return self._tests_error(str(e))
+            if self._file_error:  # the tests file reads now; a result that was not recorded stays said
+                self._file_error = False
+                self._tests_error(None)
+            if not tests:
+                self._looked = signature
+                return
+            if demotests.checkout_busy(self._checkout):
+                return  # another run holds the checkout: its result is not recorded yet, so look again next round
+            try:
+                view = self._look()
+            except Exception as e:  # said in one line, never silently; the next round looks again
+                self._file_error = True
+                return self._tests_error(f"could not read the demo steps: {_shown(f'{type(e).__name__}: {e}', 200)}")
+            if demotests.checkout_busy(self._checkout):
+                return  # one began during the look: the view may miss its result
+            self._looked = signature
+            for row in view:
+                if self.stop_event.is_set():
+                    return
+                again = row["test_again"]
+                test = tests.get(row["id"])
+                if row["test"] is None or not again or test is None:
+                    continue
+                # what this run is for: the newest result and the reasons since it. The same pair is never run twice,
+                # so a result that could not be recorded does not run the test over and over.
+                key = json.dumps([row["test"]["id"], again], sort_keys=True, default=str)
+                if self._tests_ran.get(row["id"]) == key:
+                    continue
+                self._tests_ran[row["id"]] = key
+                self._run_demo_test(test)
+        except Exception as e:  # one round's trouble never stops the next
+            self._tests_error(f"{type(e).__name__}: {e}")
+
+    def _run_demo_test(self, test) -> None:
+        self._tests_info["running"] = test.step
+        self._write_state_quietly()
+        try:
+            result = demotests.run_test(test, self._checkout, self.stop_event)
+        except demotests.TestStopped:
+            return
+        finally:
+            self._tests_info["running"] = None
+        recorded = False
+        try:
+            for action in demotests.testrun_actions(self.copy.name, test.step, result):
+                out = self._submit(action)
+                if out.outcome != "accepted":
+                    raise demotests.DemoTestsError(f"the gatekeeper did not take the result: {out.reason or out.headline}")
+            recorded = True
+        except Exception as e:
+            self._file_error = False
+            self._tests_error(f"{test.step}: {e}")
+        else:
+            self._tests_error(None)
+            self.sync_now.set()
+        self._tests_info["last"] = {"step": test.step, "result": result["result"], "at": _now(), "recorded": recorded}
+        self._write_state_quietly()
 
     # -- the socket --
 
@@ -375,6 +590,8 @@ class AlwaysOn:
             out = submit(person, statement, assertion, credential)
         if out.outcome == "accepted":
             self.sync_now.set()  # share it straight away
+            self.wake_now.set()  # and wake a Codex session that has not heard it
+            self.tests_now.set()  # and see whether a demo test is to run again
         self._write_state_quietly()
         return {"ok": True, "outcome": out.to_dict()}
 
@@ -414,19 +631,36 @@ class AlwaysOn:
             return _error('"since" is a change number or nothing')
         from . import hooks  # the one place the answer's shape is made, shared with the hook's old path
 
+        from . import research
+
         book = self.gk._book.current(self.helper)
         say_back = hooks.may_say_back(self.gk.copy.kinds, book)
+        say_back_overturn = hooks.may_say_back_overturn(self.gk.copy.kinds, book)  # the same, for a line about an overturn
+        notes = research.may_note(self.gk.copy.kinds, book)
         # whether THIS gatekeeper, with the kinds in force and the slip it holds now, would take a
         # session's records (a newer slip on disk that it has not read yet does not count)
         sessions = hooks.may_register_sessions(self.gk.copy.kinds, book)
         decided = hooks.may_decide(self.gk.copy.kinds, book)  # the same, for a helper's choices
+        kinds = self.gk.copy.kinds
+        messages = hooks.may_hear_messages(kinds, book)  # the same, for a message heard: none is sent unless it can be recorded
+        handouts = handoutheard.may_hear(kinds, book)  # the same, for a hand-off heard
+        asks = hooks.kinds_allow_asks(kinds) and hooks.slip_allows_asks(book)  # whether this copy can take an Ask (the hooks skip the rights check when not)
+        overturns = hooks.kinds_allow_overturns(kinds)  # whether a person's overturn of a helper's line can be told
+        from . import questionhooks
+        try:
+            may_raise = questionhooks.may_raise(kinds, book, self.gk.copy.root)
+        except Exception:   # a failing raise check tells no helper about raising (as an older `up`); the other answers stand
+            may_raise = False
 
         def read(conn, last):
             if since is not None and since == last:
-                return {"ok": True, "last_change": last, "unchanged": True, "sessions": sessions, "decided": decided}
-            view = hooks.view_on(conn, agent, person, bool(request.get("all", False)), with_live)
-            return {"ok": True, "last_change": last, "view": view, "say_back": say_back, "sessions": sessions,
-                    "decided": decided}
+                return {"ok": True, "last_change": last, "unchanged": True, "sessions": sessions, "decided": decided,
+                        "asks": asks, "overturns": overturns}
+            view = hooks.view_on(conn, agent, person, bool(request.get("all", False)), with_live, kinds, messages, self.gk.copy.root, handouts)
+            return {"ok": True, "last_change": last, "view": view, "say_back": say_back, "say_back_overturn": say_back_overturn,
+                    "notes": notes,
+                    "sessions": sessions, "decided": decided, "asks": asks, "overturns": overturns,
+                    **({"raise": True} if may_raise else {})}
         return self._read(read)
 
     def _op_unheard(self, request) -> dict:
@@ -437,6 +671,14 @@ class AlwaysOn:
     def _op_start(self, request) -> dict:
         """What a session's start needs: `unheard` and the live choices. Never writes."""
         return self._view(request, with_live=True)
+
+    def _op_rights(self, request) -> dict:
+        """The team's rights in force and this Agent's answers to its asks (docs/rights.md). Never writes."""
+        agent = request.get("agent")
+        if not isinstance(agent, str) or not agent:
+            return _error('this needs an "agent" (text)')
+        from . import rights
+        return self._read(lambda conn, last: rights.op_answer(conn, agent))
 
     def _op_choice(self, request) -> dict:
         choice = request.get("id")
@@ -469,6 +711,16 @@ class AlwaysOn:
                 conn, "MATCH (a:Agent {id: $id}) RETURN a.id AS id", {"id": agent})))
         return out
 
+    def _op_option(self, request) -> dict:
+        """Whether an Option has this id, its question and its state (`open`, `picked` or `set aside`,
+        with the part a picked option became and who picked). `claim --option` asks before it
+        records a task. Never writes."""
+        option = request.get("id")
+        if not isinstance(option, str) or not option:
+            return _error('this needs an "id" (text)')
+        from . import questionhooks
+        return self._read(lambda conn, last: {"ok": True, **questionhooks.option_info(conn, option)})
+
     def _op_sync(self, request) -> dict:
         return {"ok": True, "sync": self.sync_round()}
 
@@ -479,12 +731,15 @@ class AlwaysOn:
         with self._sync_lock:
             self.take_in_notes()
         self.bind()
+        switches.write_run(self.copy.root)  # the switches this run holds, where every hook of the copy reads them
         self._write_state_quietly()
-        for target, name in ((self._accept_loop, "gatekeeper-accept"),
-                             (self._sync_loop, "gatekeeper-sync")):
+        for target, name in ((self._accept_loop, "gatekeeper-accept"), (self._sync_loop, "gatekeeper-sync")):
             t = threading.Thread(target=target, name=name, daemon=True)
             t.start()
             self._threads.append(t)
+        self._ensure_wake_thread()
+        self._ensure_tests_thread()
+        self.tests_now.set()
 
     def stop(self) -> None:
         """Finish the requests in hand, close the gatekeeper cleanly, remove the socket and
@@ -493,6 +748,8 @@ class AlwaysOn:
             self._stopping = True
         self.stop_event.set()
         self.sync_now.set()
+        self.wake_now.set()
+        self.tests_now.set()
         if self._listener is not None:
             with contextlib.suppress(OSError):
                 self._listener.close()
@@ -501,7 +758,7 @@ class AlwaysOn:
         with self._cond:
             self._cond.wait_for(lambda: self._busy == 0, STOP_WAIT)
         for t in self._threads:
-            if t.name == "gatekeeper-sync":
+            if t.name in ("gatekeeper-sync", "gatekeeper-wake", "gatekeeper-demo-tests"):
                 t.join(STOP_WAIT)
         error = None
         try:
@@ -510,15 +767,37 @@ class AlwaysOn:
             error = e
         with contextlib.suppress(OSError):
             self.write_state(up=False)
+        switches.clear_run(self.copy.root)  # the run is over: its switches are not the next run's
         if error is not None:
             raise error
 
+    def _op_built(self, request) -> dict:
+        """What the team's other helpers built, for one agent (`builtstate.facts_for`), and whether the
+        copy's kinds and this laptop's helper slip let the hooks record a library and a created file. With
+        `"facts": false` only that flag and the last change number, the facts unread. With `since` equal
+        to the last change number: `unchanged` and no facts. Never writes."""
+        agent, since = request.get("agent"), request.get("since")
+        if not isinstance(agent, str) or not agent:
+            return _error('this needs an "agent" (text)')
+        if since is not None and (not isinstance(since, int) or isinstance(since, bool)):
+            return _error('"since" is a change number or nothing')
+        from . import alreadybuilt, builtstate
+        record = alreadybuilt.may_record(self.gk.copy.kinds, self.gk._book.current(self.helper))
 
-def run(copy_dir, shared, helper: str, every: float) -> int:
+        def read(conn, last):
+            if request.get("facts") is False:
+                return {"ok": True, "last_change": last, "record": record}
+            if since is not None and since == last:
+                return {"ok": True, "last_change": last, "unchanged": True, "record": record}
+            return {"ok": True, "last_change": last, "facts": builtstate.facts_for(conn, agent), "record": record}
+        return self._read(read)
+
+
+def run(copy_dir, shared, helper: str, every: float, project=None) -> int:
     """Run `up` until SIGTERM or Ctrl-C; returns 0 after a clean close."""
     root = Path(copy_dir).resolve()
     gk = Gatekeeper.open(root, lock_attempts=4)
-    up = AlwaysOn(gk, shared, helper, every)
+    up = AlwaysOn(gk, shared, helper, every, project)
     for signum in (signal.SIGTERM, signal.SIGINT):
         signal.signal(signum, lambda *_: up.stop_event.set())
     try:

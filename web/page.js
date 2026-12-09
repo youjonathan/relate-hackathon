@@ -38,6 +38,7 @@ let dragging = false, dragTimer = null;
 let autoPending = false;       // the page plays by itself once the first drawing is up, unless the judge acts first
 let statusLocked = false;      // an error line is showing ('replay' when the replay stopped, which Reset clears)
 let clock = 0;                 // the page's clock (ms)
+if (window.Sky) window.Sky.setNow(() => clock);   // the sky's moon follows the replay's clock, not the wall's
 let playing = false, timer = null, lastWall = 0;
 let versionId = null;          // the id the drawer's queries use
 let docQueries = [];           // [{label, text}] read from the docs page
@@ -58,7 +59,7 @@ function setStatus(text, bad, kind) {
 }
 function refreshStatus() {   // the one line of what is going on
   if (statusLocked || document.body.dataset.rpState !== 'ready') return;
-  setStatus('Relate is running in this page: the saved session’s signed records were replayed into it. ' +
+  setStatus('Relate is running in this page: the saved session’s records were replayed into it. ' +
     (playing ? 'Play is running; pause it, drag the slider or step at any time.' : 'Drag the slider or press Play.'));
 }
 function fail(text) {
@@ -92,8 +93,9 @@ function draw() {
   const s = replay.steps[Math.max(0, replayer.position())];
   if (!dragging) $('rp-slider').value = String(Math.round((clock - first) / 1000));
   $('rp-time').textContent = whenText(clock);
+  if (window.Sky) window.Sky.repaint();
   $('rp-time').title = `${iso(clock)} (UTC)`;
-  const who = s.origin && !s.what.startsWith(s.origin + ' ') ? `${s.origin}: ` : '';   // the line says the name once
+  const who = s.origin && !s.what.toLowerCase().startsWith(s.origin.toLowerCase() + ' ') ? `${s.origin}: ` : '';   // the line says the name once
   $('rp-step').textContent = `Step ${s.n} of ${replay.steps.length - 1}. ${who}${s.what}${s.at ? ' at ' + whenText(Date.parse(s.at)) : ''}`;
   $('rp-step').title = `${s.n}. ${who}${s.what}${s.at ? ' at ' + s.at : ''}`;
   $('rp-back').disabled = clock <= first;
@@ -259,8 +261,8 @@ function findVersion() {
 }
 function drawQueryList() {
   $('rp-d-id').innerHTML = versionId
-    ? `Queries use the newest signed version that replaces another: <b>${esc(versionId)}</b>.`
-    : 'This session has no signed version yet, so the queries run as the docs write them.';
+    ? `Queries use the newest change that replaces another.`
+    : 'This session has no change yet that replaces another, so the queries run as the docs write them.';
   $('rp-d-list').innerHTML = docQueries.map((q, i) =>
     `<button class="rp-q" type="button" data-q="${i}"><span class="rp-qn">${i + 1}</span>${esc(q.label)}</button>`).join('');
 }
@@ -275,7 +277,7 @@ function cell(v) {
 function beforeNote(text, out) {   // no rows because the clock stands before the change the query names
   if (out.error || out.rows.length || !versionId || !text.includes(versionId)) return '';
   const r = replayer.run(`MATCH (v:Version {id: '${versionId.replace(/['\\]/g, '')}'}) RETURN v.id AS id`);
-  return !r.error && !r.rows.length ? ' The slider stands before this change is signed.' : '';
+  return !r.error && !r.rows.length ? ' The slider stands before this change is confirmed.' : '';
 }
 function showResult(text, out) {
   const el = $('rp-d-out');
@@ -373,7 +375,7 @@ async function main() {
   }
   $('rp-title').textContent = entry.title || entry.name;
   $('rp-note').textContent = entry.note || '';
-  $('rp-note').title = entry.note || '';
+  $('rp-about').hidden = !entry.note;
   try {
     replay = await getJson(`sessions/${encodeURIComponent(entry.name)}/replay.json`, 'The saved session');
   } catch (e) { fail(e.message); return; }

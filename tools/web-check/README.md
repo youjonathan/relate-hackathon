@@ -19,7 +19,7 @@ From the repo root:
 ## What it does
 1. Serves the repo with Python's `http.server` on 127.0.0.1, on a free port from 8841 up, from a temporary folder that holds a link `relate-hackathon` to the repo, so the page is at `/relate-hackathon/web/` as on GitHub Pages. A second server serves the repo's top folder, for the last check.
 2. Opens the page, waits for the replay to be ready, and runs the checks. The browser is headless only (Playwright's Chromium headless shell, found the way `tools/graph-recording/record.py` finds it).
-3. Counts any console error, page error, failed request or 4xx/5xx answer as a failure, except the Google Fonts request the app's page makes (it fails offline).
+3. Counts any console error, page error, failed request or 4xx/5xx answer as a failure. Any request to Google Fonts (`fonts.googleapis.com`, `fonts.gstatic.com`) is a failure too: the typefaces ship in the repo.
 4. Stops both servers by their process handles and removes the temporary folder (the link only, never the repo).
 
 ## The newer checks
@@ -27,14 +27,17 @@ From the repo root:
 - After a jump, no frame shown to the judge (a frame counted once per animation frame, with the veil not showing) says a helper is late by minutes.
 - The whole Graph at 1440 x 900, 1440 x 800 and 1280 x 720: every helper's mark and label inside the visible frame and clear of the legend.
 - The shim's edge answers (blank query values, trailing slashes, HEAD), Product without its dangling sentence, and a session with no records (a throwaway copy of `web/sessions/` in a temporary folder).
+- The helpers the check expects are the example's Agents whose tool is not `crew`: the crew's Agents are in the database (a typed count query sees them) but are no helpers, so the Graph, the helper list and the helper count leave them out.
 - The example's facts (step numbers, times, helper names, stopped helpers) are read from its `replay.json` and the app's own answers, not written in the check.
 - The check opens `?session=example` for every check that reads the example's facts, so it does not depend on which session `web/sessions/index.json` names as default (`webreplay add ... --default` changes that); one check opens the page with no `?session=` and finds the default.
 - The control bar keeps a time slider of at least 240 px at 1366 x 768, 1024 x 700 and 800 x 600.
 - While the WebAssembly file is held back (a few seconds, through Playwright's route) the app is covered with a solid veil and the loading line, and no empty Graph shows.
 - The opening play waits for a visible tab; opening on the Graph adds no history entry; the step line says the person's name once; a query with no rows because the slider stands before its change says so; `/api/copies` carries `"person": null`.
 
+- The switch `demo_tests`: a fresh page counts its requests for `src/gatekeeper/app/switches.json` over a load and four screens (exactly one), and `/api/event` (answered in the page) carries `tests.on` as the file says and a result line for each step with a test (the saved example's five `TestRun`s are four steps' newest results). The page has no Event or Demo screen, so no screen draws a test line; the check says so and `product-switch-on.png` shows Product, the home.
+
 ## Pictures
-`control-bar.png`, `control-bar-1366x768.png`, `control-bar-1024x700.png`, `control-bar-800x600.png`, `loading.png`, `drawer-query.png`, `drawer-typed.png`, `drawer-reset.png`; with the answers also `graph-end.png`, `product.png`, `change.png`, `helpers.png` and `graph-mid-light.png`, `graph-opening-light.png`, `graph-1440x900.png`, `graph-1440x800.png`, `graph-1280x720.png` and `product-1440x800.png`, `change-1440x800.png`, `helpers-1440x800.png`.
+`control-bar.png`, `control-bar-1366x768.png`, `control-bar-1024x700.png`, `control-bar-800x600.png`, `loading.png`, `drawer-query.png`, `drawer-typed.png`, `drawer-reset.png`; with the answers also `graph-end.png`, `product.png`, `change.png`, `helpers.png` and `graph-mid-light.png`, `graph-opening-light.png`, `graph-1440x900.png`, `graph-1440x800.png`, `graph-1280x720.png` and `product-switch-on.png` and `product-1440x800.png`, `change-1440x800.png`, `helpers-1440x800.png`.
 
 ## What it needs
 `/opt/miniconda3/bin/python` with Playwright (the repo's `.venv` does not have it) and a Chromium headless shell in `~/Library/Caches/ms-playwright/`.

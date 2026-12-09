@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from gatekeeper import demo, demostate, event, eventstate, pagedata, session
+from gatekeeper import demo, demostate, event, eventstate, pagedata, researchstate, session, switches
 from test_webreplay import require_fresh
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -65,8 +65,8 @@ def _moments(replay: dict) -> dict[str, str]:
         out["after_runs"] = runs[-1]["at"]
     if event_step and before(event_step):
         out["before_event"] = before(event_step)
-    if event_step and answers_step and event_step["at"] < answers_step["at"]:
-        out["event_only"] = event_step["at"]
+    if event_step and answers_step and before(answers_step) and event_step["at"] <= before(answers_step):
+        out["event_only"] = before(answers_step)   # the event is signed and no answers list yet
     out["last"] = replay["last_at"]
     return out
 
@@ -84,22 +84,28 @@ def _cut_session(to: Path, at: str) -> Path:
     return to
 
 
-def _page_answers(copy_dir: Path, now: str, ideas: list) -> list[dict]:
-    """For each idea: the page server's answer (real clock), the same read with `now`, or the error."""
+def _page_answers(copy_dir: Path, now: str, ideas: list, tests: bool = False) -> list[dict]:
+    """For each idea: the page server's answer (real clock), the same read with `now`, or the error. With
+    `tests` the switch `demo_tests` is on for the page server (its environment name), so `pd.event` itself passes it."""
     out = []
-    with pagedata.PageData(copy_dir) as pd:
+    with pytest.MonkeyPatch.context() as mp, pagedata.PageData(copy_dir) as pd:
+        if tests:
+            mp.setenv("RELATE_SWITCHES_ON", "demo_tests")
         for idea in ideas:
             try:
                 real = pd.event(idea)
             except eventstate.EventStateError as e:
                 out.append({"status": e.status, "reason": str(e)})
                 continue
-            state = eventstate.event_state(demostate.Reader(pd.conn), pd.root / "changes.jsonl", idea, now=now)
+            state = eventstate.event_state(demostate.Reader(pd.conn), pd.root / "changes.jsonl", idea, now=now,
+                                           tests=tests)
             if state["event"]:
                 for src in state["event"]["sources"]:
                     src["saved"] = pd._source_saved(src["sha256"])
+            tags = (researchstate.read_line_kinds(demostate.Reader(pd.conn), pd.kinds, state["event"]["id"])
+                    if state["event"] else {})
             same_time = {"ok": True, "idea": state["idea"], "person": None,
-                         **{k: v for k, v in state.items() if k != "idea"}}
+                         **{k: v for k, v in state.items() if k != "idea"}, **({"line_kinds": tags} if tags else {})}
             out.append({"answer": real, "same_time": same_time})
     return out
 
@@ -130,7 +136,9 @@ def results(replay, tmp_path_factory):
              for s in (3 * 86400 + 5, 566011, 90000, 3600, 3599, 5400, 900, 2700, 150, 90, 30, 29, 1, 0, -1,
                        -45, -90, -3600, -9000, -450, -54000, 10, 8 * 60 + 30, 3 * 3600 + 1500)]
     spec = tmp_path_factory.mktemp("spec") / "cases.json"
-    spec.write_text(json.dumps({"cases": cases, "clock": clock,
+    on_cases = [{"at": t, "idea": None} for t in times] + [{"at": t, "idea": idea} for t in times] + [
+        {"at": last, "idea": "idea-nobody-has"}]
+    spec.write_text(json.dumps({"cases": cases, "on_cases": on_cases, "clock": clock,
                                 "sha": ["", "abc", "Dashboard é \U0001f600 x" * 20, "a" * 55, "a" * 56, "a" * 64]}),
                     encoding="utf-8")
     env = dict(os.environ, HOME=str(tmp_path_factory.mktemp("home")), DO_NOT_TRACK="1")
@@ -139,13 +147,22 @@ def results(replay, tmp_path_factory):
     assert proc.returncode == 0, proc.stderr
     js = json.loads(proc.stdout.strip().splitlines()[-1])
     py = {}
-    os.environ["HOME"] = str(tmp_path_factory.mktemp("pyhome"))
-    for t in times:
-        cut = _cut_session(tmp_path_factory.mktemp("cut") / "example", t) if t != last else SESSION
-        root = tmp_path_factory.mktemp("played")
-        graph = make.play_session(cut, "maya", root)
-        py[t] = _page_answers(graph.parent, t, [None, idea, "idea-nobody-has"])
-    return cases, js, py, times, idea, moments
+    # HOME is a temporary folder while this module's tests run, and is put back when they finish, so tests that
+    # run later in the same process see the HOME they started with
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setenv("HOME", str(tmp_path_factory.mktemp("pyhome")))
+        # the answers with no switch: the page server reads a switch file with `demo_tests` off, as the judges' page's context has no switch
+        off_file = tmp_path_factory.mktemp("switch-off") / "switches.json"
+        off_file.write_text(json.dumps({**json.loads(switches.FILE.read_text(encoding="utf-8")), "demo_tests": False}), encoding="utf-8")
+        mp.setattr(switches, "FILE", off_file)
+        for t in times:
+            cut = _cut_session(tmp_path_factory.mktemp("cut") / "example", t) if t != last else SESSION
+            root = tmp_path_factory.mktemp("played")
+            graph = make.play_session(cut, "maya", root)
+            py[t] = _page_answers(graph.parent, t, [None, idea, "idea-nobody-has"])
+            py[(t, "on")] = _page_answers(graph.parent, t, [None, idea, "idea-nobody-has"], tests=True)
+        js["on_cases"] = on_cases
+        yield cases, js, py, times, idea, moments
 
 
 def _expected(py, case, idea):
@@ -216,7 +233,7 @@ def test_no_demo_yet(results):
     if "before_demo" not in moments:
         pytest.skip("the session has no moment before the demo steps are signed")
     answer = by[(moments["before_demo"], idea)]["answer"]
-    assert answer["steps"] == [] and answer["clock"]["source"] is None
+    assert answer["steps"] == [] and answer["clock"]["source"] == ("event" if answer["event"] else None)
 
 
 def test_an_event_and_no_answers_list_yet(results):
@@ -263,7 +280,7 @@ def test_the_copied_cypher_texts_are_the_python_constants(results):
         "NEEDS_OUT": demostate.NEEDS_OUT, "UP_STEP": demostate.UP_STEP, "DROPPED_BY": demostate.DROPPED_BY,
         "EVENT_DEADLINE": demostate.EVENT_DEADLINE, "PART_TITLES": demostate.PART_TITLES,
         "FILE_PATHS": demostate.FILE_PATHS, "WORK_TITLES": demostate.WORK_TITLES,
-        "AGENT_NAMES": demostate.AGENT_NAMES,
+        "AGENT_NAMES": demostate.AGENT_NAMES, "TEST_RUNS": demostate.TEST_RUNS, "LINE_TAGS": researchstate._LINE_TAGS,
     }
     assert texts == python
     queries = json.loads((ROOT / "web" / "queries.json").read_text(encoding="utf-8"))
@@ -286,3 +303,47 @@ def test_the_walk_texts_the_answer_names_are_the_python_ones(results):
     for got in js["answers"]:
         for q in got.get("answer", {}).get("queries", []):
             assert q["what"] != "query"
+
+
+def test_the_js_answer_with_the_switch_on_equals_the_page_servers(results):
+    """With `switches.demo_tests` on in the context, the JS answer is `event_state(..., tests=True)` for the
+    same graph and log, with no project folder (so never a `work landed` reason)."""
+    cases, js, py, times, idea, moments = results
+    on_cases = js["on_cases"]
+    assert len(js["on_answers"]) == len(on_cases)
+    ideas = [None, idea, "idea-nobody-has"]
+    for case, got in zip(on_cases, js["on_answers"]):
+        want = py[(case["at"], "on")][ideas.index(case["idea"])]
+        if "answer" in want:
+            assert got["answer"] == want["same_time"], case
+            assert _no_clock(got["answer"]) == _no_clock(want["answer"]), case
+        else:
+            assert (got["status"], got["reason"]) == (want["status"], want["reason"]), case
+
+
+def test_the_saved_example_has_five_results_and_the_switch_on_shows_the_newest_of_each_step(results):
+    cases, js, py, times, idea, moments = results
+    ids = {json.loads(line)["action"].get("item_id") for f in (SESSION / "records").glob("*.jsonl")
+           for line in f.read_text(encoding="utf-8").splitlines()
+           if json.loads(line)["action"].get("kind") == "TestRun"}
+    assert len(ids) == 5
+    last = next(a for c, a in zip(js["on_cases"], js["on_answers"]) if c == {"at": moments["last"], "idea": idea})
+    answer = last["answer"]
+    shown = [s["test"] for s in answer["steps"] if s["test"] is not None]
+    assert shown and {t["id"] for t in shown} < ids   # the newest of each step: fewer than the five
+    assert answer["tests"]["on"] and answer["tests"]["line"].startswith(f"{len(shown)} of {len(answer['steps'])} steps")
+    assert all(set(s) == {"id", "title", "state", "test", "test_again"} for s in answer["steps"])
+    assert all(s["test"]["line"] and s["state"] for s in answer["steps"] if s["test"])
+
+
+def test_with_no_switch_in_the_context_the_js_answer_has_no_new_key(results):
+    """The judges' page carries no switches (it answers no `/api/switches`): the answer is the old one."""
+    cases, js, *_ = results
+    for got in js["answers"]:
+        if "answer" in got:
+            assert "tests" not in got["answer"]
+            assert all(set(s) == {"id", "title"} for s in got["answer"]["steps"])
+
+
+def test_the_test_runs_text_is_the_python_constant(results):
+    assert results[1]["texts"]["TEST_RUNS"] == demostate.TEST_RUNS

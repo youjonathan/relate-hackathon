@@ -7,8 +7,8 @@ It plays demo/sessions/example into a new folder under $TMPDIR, serves the playe
 page server (--person maya) and takes 1440 x 900 pictures in headless Chromium (time zone UTC) of
 Product, Product with a part pressed, a change's page, AI helpers, Graph and Notes, 48 seconds after
 Maya signed version 2 (theo-codex-1 not yet heard). A second play that holds only version 1 gives
-Product before the change. A third play holds every record (the demo story, 11:20 to 11:26, and the event
-with its marks, 11:27 and 11:28) and gives the Demo screen (demo.png), the Event screen's read view (event.png),
+Product before the change. A third play holds every record (the event, signed at 10:58, the research from 11:01,
+the demo story, 11:20 to 11:26, the marks, 11:28, and Maya's judgment, 11:29) and gives the Demo screen (demo.png), the Event screen's read view (event.png),
 Product with the event's lines at its top (product-event.png) and New change's review of a drafted cut that
 breaks a demo step (newchange-breaks.png); its page server reads the demo and the event against the example's
 clock, 11:30:00, so the deadline line is the same on every run. It writes stills.log beside the pictures. Everything it starts is stopped
@@ -37,6 +37,7 @@ PACE_AFTER = "instant until 11:01:30, 1x until 11:02:48, 0.0001x"
 PACE_BEFORE = "instant until 11:01:30, 0.0001x"
 PACE_ALL = "instant"
 DEMO_CLOCK = "datetime(2026, 11, 28, 11, 30, tzinfo=timezone.utc)"   # the example's clock for the Demo screen (as ./try reads it)
+RESEARCH_CLOCK = "datetime(2026, 12, 11, 18, 0, tzinfo=timezone.utc)"   # the research stills' clock: 8 hours before the example event's deadline (2026-12-12T02:00Z)
 SESSION = "demo/sessions/example"
 MOMENT = datetime.timedelta(hours=11, minutes=2, seconds=48)   # session time of the pictures, UTC
 LIMIT = 90         # seconds any single wait may take
@@ -70,7 +71,8 @@ def free_port():
 
 def start(name, args, log_path=None, extra_env=None):
     """Starts a child with the repo's Python; its output goes to `log_path`, or is read by the caller."""
-    env = dict(os.environ, PYTHONPATH="src", DO_NOT_TRACK="1", PYTHONUNBUFFERED="1", **(extra_env or {}))
+    env = dict(os.environ, PYTHONPATH="src", DO_NOT_TRACK="1", PYTHONUNBUFFERED="1", TZ="UTC")   # TZ=UTC: the page servers and the browser (UTC) show one clock
+    env.update(extra_env or {})   # a caller's name wins, PYTHONPATH included
     sink = open(log_path, "w", encoding="utf-8") if log_path else subprocess.PIPE
     p = subprocess.Popen([os.path.join(REPO, ".venv/bin/python")] + args, cwd=REPO, env=env,
                          stdout=sink, stderr=subprocess.STDOUT, text=True, bufsize=1)
@@ -253,7 +255,8 @@ def run(args):
     out = os.path.abspath(args.out_dir)
     os.makedirs(out, exist_ok=True)
     errors = []
-    names = ["product", "product-part", "change", "helpers", "graph", "notes", "new", "product-before", "demo", "event", "product-event", "newchange-breaks"]
+    names = ["product", "product-part", "change", "helpers", "graph", "notes", "new", "product-before", "demo", "event", "product-event", "newchange-breaks",
+             "research", "research-card", "change-based-on", "event-write-up", "research-open", "new-research", "notes-research", "event-research"]
     from playwright.sync_api import sync_playwright
     with sync_playwright() as pw:
         exe, why = pick_browser(pw, args.browser)
@@ -341,7 +344,7 @@ def run(args):
             context, page = new_page(port3)
             take(page, out, "demo", "#/demo", {"sel": [".dm-step"]}, port3, errors)
             take(page, out, "event", "#/event", {"sel": [".ev-row[data-line]", ".ev-row[data-item]"]}, port3, errors)
-            take(page, out, "product-event", "#/product", {"sel": [".pr-lists", ".pr-evl"]}, port3, errors)
+            take(page, out, "product-event", "#/product", {"sel": [".pr-lists", ".pr-ev"]}, port3, errors)
             # a cut drafted, never signed: Dashboard dropped, the review step open (nothing is sent but the draft)
             page.evaluate("(h) => { location.hash = h; }", "#/new")
             settled(page, {"sel": ['[data-nw="drop"]']}, "new (for the cut)")
@@ -355,6 +358,64 @@ def run(args):
             path = os.path.join(out, "newchange-breaks.png")
             page.screenshot(path=path)
             say("Took %s (#/new, step 2 with a drafted cut of Dashboard; not signed)." % path)
+            context.close()
+            stop_children_of(up, "gatekeeper (up)")
+
+            # ---- the research stills: the same played copy, a page server at the research clock (research is on in switches.json) ----
+            port4 = free_port()
+            iso_home = tempfile.mkdtemp(prefix="screen-stills-home-", dir=os.environ.get("TMPDIR") or "/tmp")
+            folders.append(iso_home)
+            server3.terminate()   # the third page server, by its process id (it holds the copy's folder open no longer than needed)
+            server3.wait(timeout=20)
+            server4 = start("research page server on port %d" % port4,
+                            ["-c", "import sys; from datetime import datetime, timezone; from gatekeeper import demostate, pageserver; "
+                                   "demostate.utcnow = lambda: %s; sys.exit(pageserver.main(sys.argv[1:]))" % RESEARCH_CLOCK,
+                             os.path.join(folder3, "maya"), "--port", str(port4), "--person", "maya"],
+                            log_path=os.path.join(folder3, "pageserver-research.log"),
+                            extra_env={"HOME": iso_home, "RELATE_NO_BROWSER": "1"})
+            def answers4():
+                if server4.poll() is not None:
+                    raise Failure("The research page server stopped early.")
+                try:
+                    get_json(port4, "/api/changes")
+                    return True
+                except Exception:
+                    return False
+            wait_until(answers4, "the research page server to answer /api/changes", 40, 0.2)
+            if get_json(port4, "/api/switches").get("research") is not True:
+                raise Failure("The research switch is not on in /api/switches.")
+            v2b = [c for c in get_json(port4, "/api/changes")["changes"] if c["current"]][0]
+            context, page = new_page(port4)
+            take(page, out, "research", "#/research", {"sel": ["#rs-sc", ".rs-sc .rs-ct", "#rs-crew", ".jc-card"]}, port4, errors)
+            page.evaluate("(h) => { location.hash = h; }", "#/research")
+            settled(page, {"sel": [".jc-card[data-line]"]}, "research (for the card)")
+            page.evaluate("() => { const c = [...document.querySelectorAll('.jc-card')].find(x => !x.classList.contains('jc-done')) || document.querySelector('.jc-card');"
+                          " c.scrollIntoView({block: 'center'}); }")
+            settled(page, {"sel": [".jc-card[data-line]"]}, "research card")
+            page.screenshot(path=os.path.join(out, "research-card.png"))
+            say("Took %s (#/research, one waiting judgment card in view; nothing typed or sent)." % os.path.join(out, "research-card.png"))
+            take(page, out, "change-based-on", "#/change/" + enc(v2b["id"]), {"sel": [".ch-task", ".ch-based"]}, port4, errors)
+            page.evaluate("() => document.querySelector('.ch-based').scrollIntoView({block: 'center'})")
+            nap(0.4)
+            page.screenshot(path=os.path.join(out, "change-based-on.png"))
+            take(page, out, "event-write-up", "#/event", {"sel": [".ev-row[data-line]", "#ev-write"]}, port4, errors)
+            page.evaluate("() => document.getElementById('ev-write').scrollIntoView({block: 'start'})")
+            nap(0.4)
+            page.screenshot(path=os.path.join(out, "event-write-up.png"))
+            # the redesigned screens (8 hours left, research switch on): Research with its first evidence and a "How we know" opened, then New change, Notes and Event
+            take(page, out, "research-open", "#/research", {"sel": ["#rs-sc", ".rs-sc .rs-ct", "#rs-crew", ".jc-card"]}, port4, errors)
+            page.evaluate("() => { const e = document.querySelector('.jc-card .fold > summary'); if (e) e.click(); }")
+            settled(page, {"sel": [".jc-card .fold[open]"]}, "research (first evidence open)")
+            # the "How we know" of an answered line holds "Change my answer"; the line is found again after the redraw
+            page.evaluate("() => { const l = [...document.querySelectorAll('.rs-sl')].find(x => x.querySelector('[data-jc=reopen]')) || document.querySelectorAll('.rs-sl')[1];"
+                          " const e = l && l.querySelector('.fold > summary'); if (e) e.click(); }")
+            settled(page, {"sel": [".rs-sl .fold[open] [data-jc=reopen]"]}, "research (an answered line's How we know open)")
+            page.evaluate("() => { const m = document.querySelector('.rs-main'); if (m) m.scrollTop = 0; }")
+            nap(0.4)
+            page.screenshot(path=os.path.join(out, "research-open.png"))
+            take(page, out, "new-research", "#/new", {"sel": [".nw-side", ".nw-r .srow"]}, port4, errors)
+            take(page, out, "notes-research", "#/notes", {"sel": [".nt-col", ".asst"]}, port4, errors)
+            take(page, out, "event-research", "#/event", {"sel": [".ev-row[data-line]", ".ev-side"]}, port4, errors)
             context.close()
         finally:
             browser.close()
@@ -433,6 +494,53 @@ def run_assistant(args):
     return errors, [os.path.join(out, n + ".png") for n in ("notes-assistant-standin", "new-suggested-standin")]
 
 
+def run_switch(args):
+    """The pictures of a screen that is switched off in `switches.json`, with only its own switch added through
+    RELATE_SWITCHES_ON (`--switch queue` or `--switch decided`), on the saved example played to its end at 8 hours left:
+    `queue.png` is Product with the "Your turn" panel open, `decided.png` is Product scrolled to its "AI decided" feed."""
+    out = os.path.abspath(args.out_dir)
+    os.makedirs(out, exist_ok=True)
+    errors = []
+    from playwright.sync_api import sync_playwright
+    port = args.port or free_port()
+    iso_home = tempfile.mkdtemp(prefix="screen-stills-home-", dir=os.environ.get("TMPDIR") or "/tmp")
+    folders.append(iso_home)
+    play, server, folder = play_and_serve("%s switch" % args.switch, PACE_ALL, port, clock=RESEARCH_CLOCK,
+                                          extra_env={"RELATE_SWITCHES_ON": args.switch, "HOME": iso_home, "RELATE_NO_BROWSER": "1"})
+    if get_json(port, "/api/switches").get(args.switch) is not True:
+        raise Failure("The %s switch is not on in /api/switches." % args.switch)
+    with sync_playwright() as pw:
+        exe, why = pick_browser(pw, args.browser)
+        say(why)
+        browser = pw.chromium.launch(headless=True, executable_path=exe)
+        try:
+            context = browser.new_context(viewport={"width": WIDTH, "height": HEIGHT}, timezone_id="UTC")
+            page = context.new_page()
+            page.on("console", lambda m: errors.append("console: " + m.text) if m.type == "error" else None)
+            page.on("pageerror", lambda e: errors.append("page error: " + str(e)))
+            page.goto("http://localhost:%d/#/product" % port)
+            settled(page, {"sel": [".pr-lists"]}, "product")
+            if args.switch == "queue":
+                wait_until(lambda: page.query_selector('[data-q="toggle"]') is not None, "the Your turn row", 40, 0.2)
+                nap(2.5)   # a moment may open the panel by itself (docs/app-screens.md, "The queue"); pressing the row then would close it
+                if page.query_selector(".qp") is None:
+                    page.click('[data-q="toggle"]')
+                wait_until(lambda: page.query_selector(".qp .qi") is not None, "the queue panel's items", 40, 0.2)
+                name = "queue"
+            else:
+                wait_until(lambda: page.query_selector(".pr-dec") is not None, "the AI decided feed", 40, 0.2)
+                page.evaluate("() => document.querySelector('.pr-dec').scrollIntoView({block: 'center'})")
+                name = "decided"
+            nap(0.6)
+            path = os.path.join(out, name + ".png")
+            page.screenshot(path=path)
+            say("Took %s (#/product, %s switch on)." % (path, args.switch))
+            context.close()
+        finally:
+            browser.close()
+    return errors, [os.path.join(out, name + ".png")]
+
+
 def stop_children_of(proc, label):
     """Stops one child early by its process id (the first play, once its pictures are taken)."""
     if proc.poll() is None:
@@ -452,6 +560,8 @@ def main():
                     help="the helper selected on the AI helpers picture (default %s)" % LATE_HELPER)
     ap.add_argument("--assistant", action="store_true",
                     help="take only the two Notes assistant pictures, against a stand-in for Anthropic")
+    ap.add_argument("--switch", choices=("queue", "decided"),
+                    help="take only that screen's picture (queue.png or decided.png), with only its own switch on")
     ap.add_argument("--browser", help="a Chromium headless shell to launch instead of the one found in Playwright's cache")
     args = ap.parse_args()
     signal.signal(signal.SIGTERM, lambda *_: interrupted.append("TERM"))
@@ -459,7 +569,7 @@ def main():
     code = 0
     files = []
     try:
-        errors, files = (run_assistant if args.assistant else run)(args)
+        errors, files = (run_assistant if args.assistant else run_switch if args.switch else run)(args)
         console = [e for e in errors if e.startswith(("console", "page error"))]
         say("Page console errors: %s." % ("none" if not console else "; ".join(console)))
         missing = [f for f in files if not os.path.isfile(f)]

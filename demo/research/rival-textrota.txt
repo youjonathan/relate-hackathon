@@ -1,0 +1,5 @@
+Made up for the saved example; not a real page.
+TextRota (entry page, as read)
+TextRota texts each volunteer a weekly rota and lets the volunteer reply YES or
+NO. It has no way to swap a shift with another volunteer and no screen for the
+organizer; the page says the organizer reads replies in the phone's messages.

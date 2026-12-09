@@ -6,6 +6,7 @@
 (function () {
   'use strict';
   var U = App.util, esc = U.esc;
+  var QUESTIONS_EVERY_MS = 5000;   // GET /api/questions, only while the `questions` switch is on
   var LATE_AFTER_S = 30;      // a helper not heard this many seconds after the signing is late
   var EVERY_MS = 2000;
   var DOTS = '<circle cx="3.5" cy="7" r=".9" fill="currentColor" stroke="none"/>' +
@@ -14,6 +15,7 @@
   var CHEVRON_RIGHT = '<path d="M5.5 4.5L8 7l-2.5 2.5"/>';
   var KIND_OF = { 'stop': ['stop', 'Stopped'], 'warning': ['warned', 'Warned'], 'carry on': ['go', 'Carried on'] };
 
+  var ov = null;              // the Overturn box of a said-back line (App.overturns), made on mount
   var st = null;              // { id, answer, graph, missing } for the version shown
 
   function ms(iso) { var t = Date.parse(iso); return isNaN(t) ? null : t; }
@@ -53,6 +55,54 @@
       if (st !== s) return;
       if (/answered 404/.test(String(e && e.message))) { s.missing = true; App.redraw(); } else start();
     });
+  }
+
+  // The questions this change asks, adds options to or picks (docs/questions.md), only while the `questions` switch is on:
+  // one plain line each under the sentence, linking to the question. Read from GET /api/questions for the change's idea.
+  function keepQuestions(ctx) {
+    if (!st || !st.id) return;
+    if (!App.switchOn('questions')) {
+      if (st.qWatch) { st.qWatch.stop(); st.qWatch = null; st.q = null; st.qIdea = null; }
+      return;
+    }
+    var ver = byId(ctx.versions, st.id);
+    if (!ver || (st.qWatch && st.qIdea === (ver.idea_id || ''))) return;
+    if (st.qWatch) st.qWatch.stop();
+    var s = st, idea = ver.idea_id || '';
+    s.qIdea = idea; s.q = null;
+    s.qWatch = App.watch('/api/questions' + (idea ? '?idea=' + encodeURIComponent(idea) : ''), QUESTIONS_EVERY_MS, function (json) {
+      if (st === s && s.qIdea === idea) s.q = json;
+    });
+    s.watches.push(s.qWatch);
+  }
+  function quoted(t) { return '\u2018' + t + '\u2019'; }
+  function questionLines(versionId) {
+    var list = App.switchOn('questions') && st && st.qWatch && st.q && Array.isArray(st.q.questions) ? st.q.questions : [];
+    var out = '';
+    function line(q, text) {
+      return '<div class="ch-ql s12 t2" data-go="#/question/' + esc(encodeURIComponent(q.id)) + '"><span class="lk">' + esc(text) + '</span></div>';
+    }
+    list.forEach(function (q) {
+      var opts = q.options || [];
+      if (q.asked_in === versionId) out += line(q, 'Asked: ' + quoted(q.title) + ', ' + U.plural(opts.length, 'option', 'options'));
+      var offered = opts.filter(function (o) { return o.offered_in === versionId; });
+      if (offered.length && q.asked_in !== versionId) {
+        out += line(q, 'Offered ' + offered.map(function (o) { return quoted(o.title); }).join(', ') + ' for ' + quoted(q.title));
+      }
+      var picks = Array.isArray(q.all_picks) && q.all_picks.length ? q.all_picks : (q.pick ? [q.pick] : []);
+      picks.forEach(function (p) {
+        if (p.version !== versionId) return;
+        var how = p.rested === 'best call' ? '; best call'
+          : p.rested === 'evidence'
+            ? ((p.rested_on || []).length ? '; rested on: ' + p.rested_on.map(function (n) { return quoted(n.title); }).join(', ')
+              : '; rested on notes this laptop does not hold')
+            : '';
+        out += line(q, 'Picked ' + quoted(p.option_title) + ' for ' + quoted(q.title) + how);
+        var aside = opts.filter(function (o) { return o.id !== p.option; });
+        if (aside.length) out += line(q, 'Set aside, kept: ' + aside.map(function (o) { return quoted(o.title); }).join(', '));
+      });
+    });
+    return out ? '<div class="ch-qs">' + out + '</div>' : '';
   }
 
   // Reads the scroll position of the page's column and right panel; the function it returns puts them back.
@@ -124,6 +174,12 @@
     var name = '<span class="nm">' + U.avatar(U.helperLetter(who)) + '<span class="ch-nm" title="' + esc(h.name) + '">' +
       esc(h.name) + '</span>' + (U.isMine(who) ? '<span class="mine">yours</span>' : '') + '</span>';
     var taskCell = '<span class="ch-task">' + esc(task) + '</span>';
+    if (!h.heard && U.noHooks(who.tool, who.listed_by)) {   // no hooks: it never hears, so no waiting and no "will hear"
+      return '<div class="tr g5 unheard">' + name + taskCell + '<span>' + U.noHooksPill() + '</span>' +
+        '<span class="secs"></span><span class="t3">' + U.ico(U.ICON.chevron) + '</span></div>' +
+        '<div class="open"><span>' + esc(U.noHooksLine(who.tool, who.listed_by)) + '</span><div class="acts"><span class="btn sm ghost" data-go="#/helpers/' +
+        encodeURIComponent(h.id) + '">Open ' + esc(h.name) + '<kbd>↵</kbd></span></div></div>';
+    }
     if (!h.heard) {
       var pill = f.late ? U.pill('attn', 'Not heard yet') :
         '<span class="pill soon"><span class="dot hollow"></span>Not heard yet</span>';
@@ -140,14 +196,47 @@
     return '<div class="tr g5" data-go="#/helpers/' + encodeURIComponent(h.id) + '">' + name + taskCell + '<span>' +
       (k ? U.pill(k[0], k[1]) : '') + '</span><span class="secs">' + esc(after) + '</span><span class="t3">' +
       U.ico(CHEVRON_RIGHT) + '</span></div>' +
-      (said ? '<div class="ch-sayline" title="' + esc(said) + '">' + esc(said) + '</div>' : '');
+      (said ? '<div class="ch-sayline" title="' + esc(said) + '">' + esc(said) + '</div>' : '') +
+      (said && ov && h.said_id && App.switchOn('decided') ? '<div class="ch-ov">' + ov.box(h.said_id, h.said_overturned) + '</div>' : '');
+  }
+
+  // The research notes the signed change cites (`based_on`) and, apart and smaller, the ones helpers linked to it
+  // (`supported_by`). A missing or empty list leaves its section out.
+  function researchLink(id) { return '#/research/' + encodeURIComponent(id); }
+  function basedOnHtml(list) {
+    if (!Array.isArray(list) || !list.length) return '';
+    var h = '<div class="ch-based"><div class="hd">Based on<span class="n">' + list.length + '</span></div>';
+    list.forEach(function (n) {
+      var name = U.sourceName(n.address, n.sha256);
+      var src = name || n.read ? '<div class="ch-nm2 t3">' + esc([name, n.read ? 'read on ' + n.read : ''].filter(Boolean).join(', ')) + '</div>' : '';
+      h += '<div class="ch-notew"><div class="ch-note" data-go="' + esc(researchLink(n.id)) + '"><div class="ch-nt">' + esc(n.title) + '</div>' +
+        (n.summary ? '<div class="ch-ns t2">' + esc(n.summary) + '</div>' : '') +
+        (n.flags || []).map(function (f) {
+          return '<div class="ch-nf"><span class="dot hollow attn"></span><span>' + esc(U.flagWords(f)) + '</span></div>';
+        }).join('') + '</div>' + U.foldHtml('based-src:' + n.id, 'Source', src + U.proofHtml('based:' + n.id, U.noteProofRows(n))) + '</div>';
+    });
+    return h + '</div>';
+  }
+  var STANCE_WORD = { supports: 'supports', contradicts: 'contradicts', concerns: 'is about' };
+  function addedName(a) { return a && typeof a === 'object' ? a.name : a; }
+  function linkedHtml(list) {
+    if (!Array.isArray(list) || !list.length) return '';
+    var h = '<div class="ch-linked"><div class="hd">Linked by helpers<span class="n">' + list.length + '</span></div>';
+    list.forEach(function (n) {
+      h += '<div class="ch-lk" data-go="' + esc(researchLink(n.id)) + '"><span class="lk">' + esc(n.title) + '</span>' +
+        (addedName(n.added_by) ? '<span class="t3">' + esc(addedName(n.added_by)) + '</span>' : '') +
+        (STANCE_WORD[n.stance] ? '<span class="t3">' + STANCE_WORD[n.stance] + '</span>' : '') + '</div>';
+    });
+    return h + '</div>';
   }
 
   function tableHtml(ctx, helpers, at, f) {
     if (!helpers.length) return '';
     function sorted(list) { return list.slice().sort(function (a, b) { return natural(a.name, b.name); }); }
     var out = '<div class="th g5"><span>Name</span><span>Task</span><span>What it did</span><span>Heard</span><span></span></div>';
-    [['Has not heard', sorted(helpers.filter(function (h) { return !h.heard; }))],
+    function cannot(h) { var r = byId(ctx.helpers && ctx.helpers.helpers, h.id) || h; return !h.heard && U.noHooks(r.tool, r.listed_by); }
+    [['Has not heard', sorted(helpers.filter(function (h) { return !h.heard && !cannot(h); }))],
+     ['Cannot hear', sorted(helpers.filter(cannot))],
      ['Heard', sorted(helpers.filter(function (h) { return h.heard; }))]].forEach(function (g) {
       if (!g[1].length) return;
       out += '<div class="thd">' + g[0] + '<span class="n">' + g[1].length + '</span></div>';
@@ -160,7 +249,7 @@
     var out = '<div class="hd">Laptops that have it<span class="n"></span></div>';
     (a.laptops || []).forEach(function (l) {
       var v;
-      if (l.signed_here) v = 'signed here';
+      if (l.signed_here) v = 'made here';
       else {
         var t = ms(l.has_it_at);
         v = t != null && at != null ? '<span class="secs">' + esc(U.dur((t - at) / 1000)) + '</span>' : '';
@@ -182,7 +271,7 @@
     if (before) {
       out += '<div class="pr"><span class="k">Replaces</span><span class="v">' + linkTag(ctx, before.id) +
         (before.signer ? '<span class="t2">by ' + esc(U.personName(before.signer)) + '</span>' : '') + '</span></div>' +
-        '<div class="ch-was">' + esc(before.sentence) + (before.at ? ' Signed at ' + esc(U.clockTime(before.at)) + '.' : '') + '</div>';
+        '<div class="ch-was">' + esc(before.sentence) + (before.at ? ' Confirmed at ' + esc(U.clockTime(before.at)) + '.' : '') + '</div>';
     }
     var after = (ctx.versions || []).filter(function (v) { return (v.replaces || []).indexOf(ver.id) >= 0; })[0];
     out += '<div class="pr"><span class="k">Replaced by</span>' + (after ?
@@ -201,7 +290,8 @@
     var helpers = replaced ? [] : (a.helpers || []);
     var notHeard = helpers.filter(function (h) { return !h.heard; });
     var lateAfter = ctx.work && ctx.work.lateAfterS != null ? ctx.work.lateAfterS : LATE_AFTER_S;
-    var late = notHeard.length > 0 && elapsed != null && elapsed >= lateAfter;
+    var waiting = notHeard.filter(function (h) { var r = byId(ctx.helpers && ctx.helpers.helpers, h.id); return !U.noHooks((r || h).tool, (r || h).listed_by); });
+    var late = waiting.length > 0 && elapsed != null && elapsed >= lateAfter;
     var n = U.versionNumber(ctx.versions, ver.id);
     var rid = (ver.replaces || [])[0], before = rid ? byId(ctx.versions, rid) : null;
     var signer = ver.signer ? U.personName(ver.signer) : '';
@@ -211,43 +301,64 @@
 
     var h = '<section class="detail one ch-detail"><div class="onec">';
     h += '<div class="d-head">' + (n == null ? '' : tag(n)) +
-      (late ? '<span class="pill attn"><span class="dot hollow attn"></span><span>' + notHeard.length + ' not heard for <span class="ch-tick" id="ch-late"></span></span></span>' : '') +
+      (late ? '<span class="pill attn"><span class="dot hollow attn"></span><span>' + waiting.length + ' not heard for <span class="ch-tick" id="ch-late"></span></span></span>' : '') +
       '<span class="grow"></span><span class="ib inert">' + U.ico(DOTS) + '</span></div>';
     h += '<h1 class="d-title">' + esc(ver.sentence) + '</h1>';
+    h += questionLines(ver.id);
     h += '<div class="d-meta">' + (signer ? U.avatar(U.first(signer)) : '') + '<span>' +
-      (signer ? '<b class="ch-who">' + esc(signer) + '</b> signed' : 'Signed') + ' this' +
+      (signer ? '<b class="ch-who">' + esc(signer) + '</b> made' : 'Confirmed') + ' this' +
       (at != null ? ' at ' + esc(U.clockTime(ver.at)) : '') + (elapsed != null ? ', <span class="ch-tick" id="ch-ago"></span> ago' : '') +
       (before && linkTag(ctx, before.id) ? ', replacing' : '') + '</span>' + (before ? linkTag(ctx, before.id) : '') + '</div>';
     if (ver.reason) h += '<div class="ch-said">' + (signer ? esc(signer) + ': ' : '') + '“' + esc(ver.reason) + '”</div>';
+    h += App.talkRecord ? App.talkRecord(ver.id) : '';   // "From Talk": the turn whose words led to this change (talk-record.js, switch talk)
     h += summaryHtml(st.graph, a, !!before);
     h += becameHtml(ver, before);
+    h += basedOnHtml(a.based_on);
     if (!replaced) {
       var parts = st.graph && st.graph.parts ? Object.keys(st.graph.parts).length : null;
       h += '<div class="tabs"><span class="tab act">AI helpers<span class="n">' + helpers.length + '</span></span>' +
         '<span class="tab inert">Parts' + (parts ? '<span class="n">' + parts + '</span>' : '') + '</span></div>';
       h += tableHtml(ctx, helpers, at, f);
     }
-    h += '</div></section>' + sideHtml(ctx, ver, a, at, notHeard);
+    if (App.switchOn('research')) h += linkedHtml(a.linked_by_helpers);   // a helper's claim, not a signed fact: shown with the research switch on
+    h += '</div></section>' + sideHtml(ctx, ver, a, at, waiting);
     if (late) f.ticks.push(['ch-late', U.dur(elapsed)]);
     return { html: '<div class="split">' + h + '</div>', ticks: f.ticks };
   }
 
+  function onOvClick(e) { if (ov) ov.click(e); }
+  function onOvInput(e) { if (ov) ov.input(e); }
+
   App.screen('change', {
     built: true, nav: '',
     topbar: function (ctx) { return crumbs(ctx) + '<span class="grow"></span>' + U.topRight('Search'); },
-    mount: function (el, ctx) { st = null; ensure(ctx); },
+    mount: function (el, ctx) {
+      st = null; ensure(ctx);
+      ov = App.overturns({ redraw: App.redraw, refresh: function () {   // read the page's answer again at once, after an Overturn
+        var s = st;
+        if (!s || !s.id) return;
+        App.get('/api/changes/' + encodeURIComponent(s.id)).then(function (json) { if (st === s) { s.answer = json; App.redraw(); } }, function () {});
+      } });
+      document.addEventListener('click', onOvClick);
+      document.addEventListener('input', onOvInput);
+    },
     draw: function (el, ctx) {
       ensure(ctx);
+      keepQuestions(ctx);
       if (!st.answer && st.missing) { U.setHtml(el, '<div class="nb note">No change with this id here.</div>'); return; }
       var page = pageHtml(ctx);
       var scrolls = el._html !== page.html ? keepScroll(el) : null;
-      U.setHtml(el, page.html);
+      App.keepJudgeFocus(el, function () { U.setHtml(el, page.html); });
       if (scrolls) scrolls();
       page.ticks.forEach(function (t) {   // the counters, set in place
         var n = document.getElementById(t[0]), html = esc(t[1]);
         if (n && n.innerHTML !== html) n.innerHTML = html;
       });
     },
-    unmount: function () { st = null; }
+    unmount: function () {
+      document.removeEventListener('click', onOvClick);
+      document.removeEventListener('input', onOvInput);
+      ov = null; st = null;
+    }
   });
 })();

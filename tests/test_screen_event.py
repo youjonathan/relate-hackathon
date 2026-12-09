@@ -109,20 +109,20 @@ def test_the_read_view_shows_the_event_the_deadline_the_sources_the_lines_and_th
     assert "Relate Hackathon" in t and "326.5 hours left" in t
     assert "The page says: “Dec 11, 2026 @ 6:00pm PST”" in t
     assert "https://x.example/rules, read on 2026-11-27" in t
-    assert "Usefulness 20 points Usefulness (20 points): How useful it is." in t
-    assert "Answered by Calendar view" in t
-    assert t.index("Creativity 10 points") > t.index("Usefulness 20 points")
-    assert "A short video." in t and "Shown by Open the calendar worked" in t
+    assert "Scoring lines out of 30 points" in t
+    assert "20 Usefulness Calendar view answers it. The contest’s words Usefulness (20 points): How useful it is." in t
+    assert t.index("10 Creativity") > t.index("20 Usefulness")
+    assert "A short video. A demo step, worked" in t and "Shown by “Open the calendar”, worked." in t
 
 
 def test_what_nothing_answers_or_shows_is_said_plainly_and_marks_that_do_not_count_say_why():
     t = text(run()["screen"])
     assert t.count("Nothing answers it.") == 1
-    assert t.count("Nothing in the record shows it yet.") == 1
+    assert t.count("Not shown yet") == 1
     assert "A mark on “Old part” does not count: it was cut by theo at 28 Nov 2026, 11:30 (UTC+0)." in t   # the harness runs in UTC
     assert "2026-11-28T11:30:00Z" not in t
     plain = text(run(answer(lines=[dict(LINES[0], answered_by=[])], items=[dict(ITEMS[0], shown_by=[])]))["screen"])
-    assert plain.count("Nothing answers it.") == 1 and plain.count("Nothing in the record shows it yet.") == 1
+    assert plain.count("Nothing answers it.") == 1 and plain.count("Not shown yet") == 1
 
 
 def test_with_no_event_one_paragraph_says_what_it_is_for_and_a_button_sets_it():
@@ -288,9 +288,9 @@ def test_review_shows_the_exact_statement_and_signing_goes_through_sign_draft(st
     sent = json.loads(out["posted"][0]["body"])
     assert out["posted"][0]["path"] == "/api/event/drafts" and sent["lines"][0]["points"] == "20" and sent["items"][0]["words"] == "A short video."
     review = out["steps"][11]["screen"]
-    assert "You are about to sign" in review and "Your passkey will sign exactly this text:" in review
+    assert "You are about to confirm" in review and "Your passkey will confirm exactly this text:" in review
     assert re.search(r'<div class="ev-code">(.*?)</div>', review, re.S).group(1).replace("&quot;", '"').replace("&#39;", "'").replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">") == text_
-    assert "or 12 Dec 2026, 02:00 (UTC+0) in your time zone" in text(review) and "Sign as Maya" in text(review)
+    assert "or 12 Dec 2026, 02:00 (UTC+0) in your time zone" in text(review) and "Confirm as Maya" in text(review)
     assert out["values"][-2] == [["event-laptop-1", text_]]
     assert out["values"][-1] == "read"   # signed: back to the read view
 
@@ -328,7 +328,7 @@ def test_ticking_changes_the_marks_and_review_posts_exactly_the_ticked_pairs(stu
     assert out["values"][0] == [["c-match", "line-2"], ["s1", "item-1"]]
     assert out["posted"][0]["path"] == "/api/answers/drafts" and json.loads(out["posted"][0]["body"]) == {"marks": [["c-match", "line-2"], ["s1", "item-1"]], "idea": "idea-1"}
     review = text(out["steps"][4]["screen"])
-    assert "signs 1 mark, replacing the list now signed" in review and "“Shift tables” answers or shows “Creativity”" in review
+    assert "confirms 1 mark, replacing the list now confirmed" in review and "“Shift tables” answers or shows “Creativity”" in review
     assert out["values"][1] == [["answers-laptop-1", body["statement"]]]
 
 

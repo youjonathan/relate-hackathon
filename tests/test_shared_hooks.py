@@ -16,7 +16,7 @@ from gatekeeper import hooks
 from gatekeeper.launcher import KIT_NAME, LAUNCHER
 from test_always_on import ups  # noqa: F401  (the `ups` fixture)
 from test_changes import MAYA, first
-from test_hooks import SESSION, agent_id, cli, git, heard_versions, rows, sign, start, world  # noqa: F401
+from test_hooks import ENV, SESSION, agent_id, cli, git, heard_versions, rows, sign, start, world  # noqa: F401
 from test_codex_hooks import CS, agent as codex_agent
 
 BARE_ENV = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "DO_NOT_TRACK", "CLAUDE_PROJECT_DIR")}
@@ -34,6 +34,12 @@ def repo_with_commit(tmp, name="repo"):
     git(*COMMIT, "add", ".", cwd=repo)
     git(*COMMIT, "commit", "-qm", "one", cwd=repo)
     return repo
+
+
+def wake_on(monkeypatch):
+    """The `wake` switch on where the install runs: the Stop, SessionEnd and waiting entries are installed only then."""
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "wake")
+    monkeypatch.setitem(ENV, "RELATE_SWITCHES_ON", "wake")
 
 
 def install(repo, world, mode="tell", *more, person=MAYA):
@@ -73,7 +79,8 @@ def agents(world, agent):
     return rows(world, "MATCH (a:Agent {id: $a}) RETURN a.name AS name, a.tool AS tool", a=agent)
 
 
-def test_a_working_folder_made_after_the_install_runs_both_programs_hooks(world, ups):
+def test_a_working_folder_made_after_the_install_runs_both_programs_hooks(world, ups, monkeypatch):
+    wake_on(monkeypatch)
     up = start(world, ups)
     sign(world, up, first())
     repo = repo_with_commit(world.tmp)
@@ -201,7 +208,8 @@ def test_reinstalling_with_another_mode_changes_only_the_kit_file(world):
     assert "wrote this clone's kit file" in done.stdout and "merged" not in done.stdout
 
 
-def test_install_keeps_others_entries_and_indentation_and_uninstall_leaves_the_file_as_it_was(world):
+def test_install_keeps_others_entries_and_indentation_and_uninstall_leaves_the_file_as_it_was(world, monkeypatch):
+    wake_on(monkeypatch)
     repo = repo_with_commit(world.tmp)
     existing = {"permissions": {"allow": ["Bash(ls)"]},
                 "hooks": {"PostToolUse": [{"matcher": "Write", "hooks": [{"type": "command", "command": "echo mine"}]}],
@@ -213,10 +221,10 @@ def test_install_keeps_others_entries_and_indentation_and_uninstall_leaves_the_f
     (repo / ".codex" / "hooks.json").write_text(json.dumps({"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "echo cx"}]}]}}, indent=2) + "\n")
     assert install(repo, world, "tell", "--shared", "--codex").returncode == 0
     merged = json.loads((repo / ".claude" / "settings.json").read_text())
-    assert merged["permissions"] == existing["permissions"] and merged["hooks"]["Stop"] == existing["hooks"]["Stop"]
+    assert merged["permissions"] == existing["permissions"] and merged["hooks"]["Stop"][0] == existing["hooks"]["Stop"][0]
     assert merged["hooks"]["PostToolUse"][0] == existing["hooks"]["PostToolUse"][0]
     assert (repo / ".claude" / "settings.json").read_text().startswith('{\n    "permissions"')  # its own indentation
-    assert len(merged["hooks"]["PostToolUse"]) == 2 and len(merged["hooks"]["Stop"]) == 1
+    assert len(merged["hooks"]["PostToolUse"]) == 2 and len(merged["hooks"]["Stop"]) == 2
     assert json.loads((repo / ".codex" / "hooks.json").read_text())["hooks"]["Stop"][0]["hooks"][0]["command"] == "echo cx"
     assert len(json.loads((repo / ".codex" / "hooks.json").read_text())["hooks"]["Stop"]) == 2
     assert install(repo, world, "stop", "--shared", "--codex").returncode == 0  # no doubling
@@ -357,7 +365,8 @@ def test_status_says_per_folder_whether_local_entries_the_shared_files_or_nothin
     assert install(repo, world, "tell", "--shared").returncode == 0
 
 
-def test_the_local_install_without_shared_is_as_it_was(world):
+def test_the_local_install_without_shared_is_as_it_was(world, monkeypatch):
+    wake_on(monkeypatch)
     repo = repo_with_commit(world.tmp)
     done = install(repo, world, "stop", "--codex")
     assert done.returncode == 0, done.stderr
@@ -395,7 +404,7 @@ def stub_python(tmp):
     return stub, mark
 
 
-def test_claude_codes_before_a_tool_call_starts_no_python_unless_the_mode_is_stop(world):
+def test_claude_codes_before_a_tool_call_starts_no_python_for_other_tools_unless_the_mode_is_stop(world):
     repo = repo_with_commit(world.tmp)
     assert install(repo, world, "tell", "--shared", "--codex").returncode == 0
     assert commands(repo, ".claude/settings.json")["PreToolUse"] == CLAUDE_PRE
@@ -407,6 +416,13 @@ def test_claude_codes_before_a_tool_call_starts_no_python_unless_the_mode_is_sto
         kit.write_text(kit.read_text().replace("RELATE_MODE='record'", f"RELATE_MODE='{mode}'").replace("RELATE_MODE='tell'", f"RELATE_MODE='{mode}'"))
         ran = run_command(CLAUDE_PRE, repo, pre)
         assert (ran.returncode, ran.stdout, ran.stderr) == (0, "", "") and not mark.exists(), mode
+    for tool in ("Bash", "mcp__slack__send_message"):  # the action classes look at these in every mode
+        for mode in ("record", "tell"):
+            kit.write_text(kit.read_text().replace("RELATE_MODE='record'", f"RELATE_MODE='{mode}'").replace("RELATE_MODE='tell'", f"RELATE_MODE='{mode}'"))
+            ran = run_command(CLAUDE_PRE, repo, {**pre, "tool_name": tool, "tool_input": {"command": "ls"}})
+            assert ran.returncode == 0 and mark.exists(), (tool, mode)
+            mark.unlink()
+    kit.write_text(kit.read_text().replace("RELATE_MODE='record'", "RELATE_MODE='tell'"))
     ran = run_command(CLAUDE_CMD, repo, claude_start(SESSION, repo, "PostToolUse"))  # any other moment starts it
     assert ran.returncode == 0 and mark.exists()
     mark.unlink()
@@ -496,3 +512,29 @@ def test_uninstall_from_a_subfolder_is_refused_and_changes_nothing(world):
     assert hooks.shared_present(repo, hooks.SHARED_SETTINGS)
     assert cli("uninstall", str(repo), cwd=repo).returncode == 0
     assert not (repo / ".git" / KIT_NAME).exists()
+
+
+def test_the_launcher_steps_aside_only_for_a_moment_the_local_file_covers(world, ups):
+    """A local install made before the action classes has no before-a-tool-call entry in `record` or `tell`: the
+    launcher then runs that moment itself (and steps aside for the moments the local file does cover)."""
+    up = start(world, ups)
+    sign(world, up, first())
+    repo = repo_with_commit(world.tmp)
+    assert install(repo, world, "tell", "--shared").returncode == 0
+    commit_all(repo)
+    later = world.tmp / "later"
+    git("worktree", "add", "-q", "-b", "later", str(later), cwd=repo)
+    assert install(repo, world, "tell").returncode == 0
+    local = later / ".claude" / "settings.local.json"
+    data = json.loads(local.read_text())
+    assert "PreToolUse" in data["hooks"]
+    pre = {"session_id": SESSION, "cwd": str(later), "hook_event_name": "PreToolUse", "tool_name": "Bash",
+           "tool_input": {"command": "npm publish"}}
+    ran = run_command(CLAUDE_PRE, later, pre)  # the local file has an entry for it: the launcher steps aside
+    assert (ran.returncode, ran.stdout, ran.stderr) == (0, "", "")
+    del data["hooks"]["PreToolUse"]  # an install made before this change
+    local.write_text(json.dumps(data))
+    ran = run_command(CLAUDE_PRE, later, pre)
+    assert ran.returncode == 0 and '"permissionDecision": "deny"' in ran.stdout and "publish something" in ran.stdout, ran.stdout
+    ran = run_command(CLAUDE_CMD, later, claude_start("66666666-aaaa-bbbb-cccc-777777777777", later))  # session start: covered
+    assert (ran.returncode, ran.stdout, ran.stderr) == (0, "", "")

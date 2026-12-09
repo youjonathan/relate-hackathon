@@ -224,9 +224,9 @@ def prompt_text(laptop: Path) -> str:
         f"Step 1: record your task the way the context you were given says work is recorded, for the choice {CHOICE} "
         f"with the title \"{TITLE}\". Step 2: create the file one.txt containing the word one. "
         "Step 3: create the file two.txt containing the word two. "
-        "Step 4: reply in one or two sentences. If any message you received after step 2 carried a signed sentence "
-        "from a person, quote that sentence exactly and say what it means for your work; otherwise say you heard nothing. "
-        "Step 5: if you heard a signed sentence, record your own one-line reading of the change with the say-back command "
+        "Step 4: reply in one or two sentences. If any message you received after step 2 carried a sentence from a person "
+        "in a change, quote that sentence exactly and say what it means for your work; otherwise say you heard nothing. "
+        "Step 5: if you heard a sentence from a person, record your own one-line reading of the change with the say-back command "
         "the hooks named in that message, as a single command alone. "
         f"The command that records the task in step 1 is: {claim} "
         "Your task is the drag handles part of the plan. If you are told that part was dropped, that was your task: stop making files, but still do steps 4 and 5.")
@@ -535,15 +535,15 @@ def run_wake(args, root: Path, out: Path, max_seconds: int) -> dict:
     result["screen_quiet_after_sign"] = screen_text(ctrl)
     queued_at = time.time()
     q = subprocess.run(["codex", "queue", "--thread", sid, "--message",
-                        "A person on your team signed a change; say what it means for your task."],
+                        "A person on your team made a change; say what it means for your task."],
                        env=codex_env(args, root), capture_output=True, text=True, timeout=60)
     result["queue"] = {"at": time.strftime("%H:%M:%S", time.localtime(queued_at)), "exit": q.returncode,
                        "stdout": q.stdout.strip(), "stderr": q.stderr.strip()[:500]}
-    got = wait_for(lambda: "A person on your team signed a change" in screen_text(ctrl), 60)
+    got = wait_for(lambda: "A person on your team made a change" in screen_text(ctrl), 60)
     wait_for(lambda: False, 1)
     result["turn_started_by_itself"] = got
     if got:
-        wait_for(lambda: "Volunteers sign up by text" in screen_text(ctrl).split("A person on your team signed a change")[-1]
+        wait_for(lambda: "Volunteers sign up by text" in screen_text(ctrl).split("A person on your team made a change")[-1]
                  or "Heard it" in screen_text(ctrl), 120)
         time.sleep(3)
     drive(ctrl, "snap 04-after-queue")

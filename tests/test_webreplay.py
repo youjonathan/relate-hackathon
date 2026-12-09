@@ -179,8 +179,9 @@ def test_no_private_key_in_a_replay():
 
 def test_the_queries_file_holds_the_modules_cypher():
     data = json.loads((ROOT / "web" / "queries.json").read_text(encoding="utf-8"))
-    assert set(data) == {"pagedata", "sorting", "eventstate"}
+    assert set(data) == {"pagedata", "sorting", "eventstate", "researchstate"}
     assert "CHANGES" in data["pagedata"] and "VERSION" in data["sorting"] and "EVENT_FACTS" in data["eventstate"]
+    assert "NOTES" in data["researchstate"] and "CITED_BY" in data["researchstate"]
     assert all(v.startswith(webreplay._CYPHER_START) for d in data.values() for v in d.values())
 
 

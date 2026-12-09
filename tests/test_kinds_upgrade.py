@@ -65,6 +65,60 @@ def problems_of(**changes) -> list[str]:
     return kindsupgrade.problems(BASE, kinds_mod.loads(toml(**changes)))
 
 
+def with_drafts(text: bytes, table: str) -> bytes:
+    """A kinds file from `toml` with a draft kind C (accepted by the signed kind A) and a [drafts] table."""
+    return text.replace(b"[links]", b'[kinds.C]\nfields = ["q"]\n[links]', 1) + b"\n[drafts]\n" + table.encode()
+
+
+
+DRAFTS_OLD = kinds_mod.loads(with_drafts(toml(), 'C = "A"\n'))
+
+
+def test_a_new_drafts_entry_is_only_adding_and_is_described():
+    without = kinds_mod.loads(with_drafts(toml(), "").replace(b"\n[drafts]\n", b"\n"))
+    assert dict(without.drafts) == {}
+    assert kindsupgrade.problems(without, DRAFTS_OLD) == []
+    assert kindsupgrade.additions(without, DRAFTS_OLD) == [
+        "C is a draft kind: it counts only when a person's A accepts it"]
+    assert kindsupgrade.problems(BASE, DRAFTS_OLD) == [] or all("C" not in p or "drafts" not in p
+                                                                for p in kindsupgrade.problems(BASE, DRAFTS_OLD))
+
+
+def test_a_drafts_entry_for_an_old_kind_is_only_adding():
+    old = kinds_mod.loads(toml(kinds={"A": (["x"], None), "B": (["n"], "n"), "C": (["q"], None)},
+                               links={"L": [["A", "B"]]}, signed_links=(("L", "A", "B"),)))
+    new = kinds_mod.loads(toml(kinds={"A": (["x"], None), "B": (["n"], "n"), "C": (["q"], None)},
+                               links={"L": [["A", "B"]]}, signed_links=(("L", "A", "B"),)) + b'\n[drafts]\nC = "A"\n')
+    assert kindsupgrade.problems(old, new) == []
+
+
+def test_a_drafts_entry_taken_out_or_changed_is_a_problem_naming_the_draft_kind():
+    taken = kinds_mod.loads(with_drafts(toml(), "").replace(b"\n[drafts]\n", b"\n"))
+    assert kindsupgrade.problems(DRAFTS_OLD, taken) == ["the draft kind C is taken out of [drafts]"]
+    changed = kinds_mod.loads(with_drafts(toml(signed_kinds=("A", "B")), 'C = "B"\n'))
+    wrong = kindsupgrade.problems(DRAFTS_OLD, changed)
+    assert "the draft kind C is accepted by A and the newer file says B" in wrong
+
+
+def test_a_copy_that_has_a_drafts_entry_holds_a_file_without_it_and_a_file_with_more_is_refused():
+    taken = kinds_mod.loads(with_drafts(toml(), "").replace(b"\n[drafts]\n", b"\n"))
+    assert kindsupgrade.held(DRAFTS_OLD, taken) is True  # the copy already holds all of it
+    assert kindsupgrade.held(taken, DRAFTS_OLD) is False  # the other way it only adds
+    act = kindsupgrade.make_action(with_drafts(toml(kinds={"A": (["x", "y"], None), "B": (["n"], "n"), "D": (["z"], None)},
+                                                    links={"L": [["A", "B"]], "M": [["A", "A"]]}), "").decode(), DRAFTS_OLD.sha256)
+    with pytest.raises(kindsupgrade.UpgradeError):
+        kindsupgrade.step([DRAFTS_OLD.sha256], DRAFTS_OLD, act)
+
+
+def test_the_team_file_adds_its_drafts_to_the_file_before_the_rights():
+    before = kinds_mod.load(REPO / "tests" / "fixtures" / "team-before-rights.toml")
+    now = kinds_mod.load(TEAM_FILE)
+    assert dict(before.drafts) == {}
+    assert kindsupgrade.problems(before, now) == []
+    assert kindsupgrade.problems(now, before)  # the other way is not only adding
+    assert "Card is a draft kind: it counts only when a person's Judgment accepts it" in kindsupgrade.additions(before, now)
+
+
 # ---- the rule: only adds ------------------------------------------------------------------------
 
 def test_a_file_that_only_adds_is_taken_and_described():
@@ -918,3 +972,20 @@ def test_labels_read_the_whole_log_when_an_upgrade_comment_holds_u2028(trio):
     log = trio.dirs["laptop"] / "changes.jsonl"
     assert "\u2028" in log.read_text(encoding="utf-8")
     assert len(labels.read_log(log)) == log.read_bytes().count(b"\n")
+
+
+def test_the_team_file_is_the_union_of_main_and_the_rights_branch():
+    """The merged `kinds/team.toml` only adds to `main`'s file and to the rights branch's file as each
+    was before the two met, and holds every kind, link, signed entry and draft of both."""
+    fixtures = REPO / "tests" / "fixtures"
+    main_side = kinds_mod.load(fixtures / "team-main-before-rights-merge.toml")
+    rights_side = kinds_mod.load(fixtures / "team-rights-branch-before-main-merge.toml")
+    merged = kinds_mod.load(TEAM_FILE)
+    for old in (main_side, rights_side):
+        assert kindsupgrade.problems(old, merged) == []
+        assert not set(old.fields) - set(merged.fields)
+        assert not set(old.links) - set(merged.links)
+        assert old.signed_kinds <= merged.signed_kinds and old.signed_links <= merged.signed_links
+        assert set(old.drafts.items()) <= set(merged.drafts.items())
+    assert {"Overturn", "Rights", "Ask", "AskAnswer", "Session", "Decided"} <= set(merged.fields)
+    assert {"OVERTURNS", "ASKED", "DECIDED"} <= set(merged.links)

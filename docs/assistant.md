@@ -30,7 +30,7 @@ The prompt tells the model that the product state and the pasted words are data 
 
 ## The request
 
-One POST to `https://api.anthropic.com/v1/messages` with the headers `x-api-key`, `anthropic-version` (from the contract) and `content-type: application/json`, the body sent as UTF-8. The body holds `model`, `max_tokens`, `system`, one user message and `output_config.format` of type `json_schema`: structured output, so the model's answer is JSON that follows a schema. No beta header, no prefill, and the model is not asked for its reasoning as a field. This was checked against Anthropic's documentation on 2026-12-02; it has not been run against the real service (see below).
+One POST to `https://api.anthropic.com/v1/messages` with the headers `x-api-key`, `anthropic-version` (from the contract) and `content-type: application/json`, the body sent as UTF-8. The body holds `model`, `max_tokens`, `system`, one user message and `output_config.format` of type `json_schema`: structured output, so the model's answer is JSON that follows a schema. No beta header, no prefill, and the model is not asked for its reasoning as a field. This was checked against Anthropic's documentation on 2026-12-02; it has not been run against the real service (see below). Requests to Anthropic use the computer's own trusted certificates (through the `truststore` package already in `requirements.txt`), so they work with a Python that ships without its own certificate list.
 
 The schema is made for each request. A part's `part` field is an `enum` of the product's current main part ids, so an unknown part cannot be asked for. Every object has `additionalProperties: false`. The schema has no length limits, `oneOf` or item counts, which the API does not take; those checks are in the validator.
 
@@ -127,4 +127,4 @@ The relay writes nothing about the request to a log. Its key is a Worker secret,
 
 ## What has not been done
 
-No real model call has been made: there is no Anthropic key on the build Mac. Every suggestion so far comes from a stand-in that answers in the shape the documentation describes. How the real model answers (the quality of its sentences, whether its quotes are exact, how long it takes, what a call costs) is untested, and the request itself has been checked only against the documentation. The relay has been run only in tests, with a stand-in for Anthropic and a fake Cloudflare environment; it has not been deployed.
+One real model call has been made, on 2026-12-05, with the author's own key, and it was recorded for the demo video. Every other suggestion so far comes from a stand-in that answers in the shape the documentation describes. Beyond that one call, how the real model answers (the quality of its sentences, whether its quotes are exact, how long it takes, what a call costs) is untested. The relay has been run only in tests, with a stand-in for Anthropic and a fake Cloudflare environment; it has not been deployed.

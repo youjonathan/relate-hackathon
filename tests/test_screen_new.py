@@ -294,7 +294,7 @@ def test_a_first_version_sends_the_idea_name_and_only_added_parts(tmp_path):
         "sentence": "Volunteers sign up in an app", "reason": "", "idea_title": "Shift Match", "add": ["Calendar"],
         "part_notes": [["Calendar", "Pick a day"]], "product": "A food bank fills shifts."}
     assert "/api/drafts/" + st["version"] + "/preview" not in paths(out)   # nothing to compare
-    assert "You are about to sign" in out["screen"] and "On signing" not in out["screen"]
+    assert "You are about to confirm" in out["screen"] and "On confirming" not in out["screen"]
 
 
 def test_a_first_version_step_has_no_keep_or_drop_list_and_asks_for_a_name(tmp_path):
@@ -310,7 +310,7 @@ def test_step_one_is_drawn_from_the_data(tmp_path):
     assert "What Shift Match becomes" in s and 'placeholder="Say why"' in s and '<span class="tag">Draft</span>' in s
     assert "Calendar view" in s and "dropped with Calendar view" in s and "Why it goes" in s
     assert "Kept: Dashboard, Google sign-in, Reminders" in s
-    assert "2 dropped, 1 new, 3 kept" in s and "Signing as" in s and "Maya" in s and "Review and sign" in s
+    assert "2 dropped, 1 new, 3 kept" in s and "Confirming as" in s and "Maya" in s and "Review and confirm" in s
     assert "What you gave it" not in s and "Accept all" not in s
     assert out["tb"].count("Discard") == 1 and 'data-go="#/notes"' in out["tb"]
     assert 'data-nw="drop" data-id="choice-cal"' in s
@@ -325,7 +325,7 @@ def test_the_old_product_text_is_struck_through_only_once_it_is_edited(tmp_path)
 
 def test_signing_as_is_left_out_when_the_server_has_no_person(tmp_path):
     out = run({"answers": answers(person=None), "steps": []}, tmp_path)
-    assert "Signing as" not in out["screen"]
+    assert "Confirming as" not in out["screen"]
 
 
 # ---- 2. a refusal, and the move to step 2 ----
@@ -333,7 +333,7 @@ def test_signing_as_is_left_out_when_the_server_has_no_person(tmp_path):
 def test_a_422_refusal_stays_on_step_one_with_the_servers_reason_in_the_foot(tmp_path):
     reason = "every top-level part of the replaced version must be kept or dropped"
     out = run({"steps": FILL + [click("review")], "posts": {"/api/drafts": {"status": 422, "body": {"ok": False, "reason": reason}}}}, tmp_path)
-    assert reason in out["screen"] and "nw-warn" in out["screen"] and "You are about to sign" not in out["screen"]
+    assert reason in out["screen"] and "nw-warn" in out["screen"] and "You are about to confirm" not in out["screen"]
     assert paths(out) == ["/api/drafts"]
 
 
@@ -347,7 +347,7 @@ def test_a_preview_refusal_stays_on_step_one(tmp_path):
     text, posts = drafted(statement())
     posts["/api/drafts/" + statement()["version"] + "/preview"] = {"status": 503, "body": {"ok": False, "reason": "the gatekeeper is not running"}}
     out = run({"steps": FILL + [click("review")], "posts": posts}, tmp_path)
-    assert "the gatekeeper is not running" in out["screen"] and "You are about to sign" not in out["screen"]
+    assert "the gatekeeper is not running" in out["screen"] and "You are about to confirm" not in out["screen"]
 
 
 def test_an_empty_sentence_or_reason_is_not_sent(tmp_path):
@@ -365,13 +365,13 @@ def test_step_two_shows_what_the_statement_holds_not_what_the_form_held(tmp_path
     assert "Words only the server&#39;s statement has" in s or "Words only the server's statement has" in s
     assert "Volunteers sign up by text message</div>" not in s    # the form's sentence is not shown
     assert paths(out) == ["/api/drafts", "/api/drafts/" + st["version"] + "/preview"]
-    assert "You are about to sign" in s
+    assert "You are about to confirm" in s
     # the summary row: dropped (with what is nested under it), new, kept
     assert '<span class="k red">Dropped</span><span class="nw-cut" title="Calendar view">Calendar view,</span> <span class="nw-cut" title="Drag-to-swap">' in s
     assert '<span class="k acc">New</span><span class="nw-cut" title="Texts">Texts</span>' in s and "3 kept" in s
     assert '<span class="t3">Why</span> Nobody installs an app' in s   # the signed reason, read from the statement
     assert "Shift Match becomes: " in s and "by text message." in s
-    assert "Signed changes can’t be edited, only replaced." in s and "Sign as Maya" in s and "See what it reaches" in s
+    assert "Confirmed changes can’t be edited, only replaced." in s and "Confirm as Maya" in s and "See what it reaches" in s
     assert out["tb"].count("Discard") == 0
 
 
@@ -409,22 +409,22 @@ def test_step_two_for_a_first_version_has_no_on_signing(tmp_path):
     text, posts = drafted(st, first=True)
     out = run({"answers": answers(first=True), "steps": [type_("name", "Shift Match"), type_("sentence", "x"), click("review")], "posts": posts}, tmp_path)
     s = out["screen"]
-    assert "On signing" not in s and "Shift Match becomes: " in s and s.count('<span class="tag">Note</span>') == 1
-    assert "kept" not in s.split("You are about to sign")[1].split("np-f")[0]
+    assert "On confirming" not in s and "Shift Match becomes: " in s and s.count('<span class="tag">Note</span>') == 1
+    assert "kept" not in s.split("You are about to confirm")[1].split("np-f")[0]
 
 
 def test_back_returns_to_step_one_with_the_form_as_it_was_and_esc_does_the_same(tmp_path):
     text, posts = drafted(statement())
     out = run({"steps": FILL + [click("review"), {"nw": "back", "snap": True}, click("review"), {"key_": "Escape", "snap": True}], "posts": posts}, tmp_path)
     for snap in out["steps"]:
-        assert "Volunteers sign up by text message" in snap["screen"] and "Review and sign" in snap["screen"]
-        assert "You are about to sign" not in snap["screen"] and snap["hash"] == "#/new"
+        assert "Volunteers sign up by text message" in snap["screen"] and "Review and confirm" in snap["screen"]
+        assert "You are about to confirm" not in snap["screen"] and snap["hash"] == "#/new"
 
 
 def test_keys_command_return_reviews_and_esc_discards(tmp_path):
     text, posts = drafted(statement())
     out = run({"steps": FILL + [{"key_": "Enter", "meta": True}], "posts": posts}, tmp_path)
-    assert "/api/drafts" in paths(out) and "You are about to sign" in out["screen"]
+    assert "/api/drafts" in paths(out) and "You are about to confirm" in out["screen"]
     out = run({"steps": [{"key_": "Escape"}]}, tmp_path)
     assert out["hash"] == "#/product"
     out = run({"steps": [{"key_": "Escape"}], "history": True}, tmp_path)
@@ -462,7 +462,7 @@ def test_a_challenge_that_is_not_the_hash_of_the_text_is_refused_before_the_pass
     text, spec = signing_spec(statement(), challenge=b64u(b"\x00" * 32))
     out = run(spec, tmp_path)
     assert out["credCalls"] == [] and not any(p["path"].endswith("/sign") for p in out["posted"])
-    assert "Not signed: the statement does not match its fingerprint." in out["screen"] and out["hash"] == "#/new"
+    assert "Not confirmed: the statement does not match its fingerprint." in out["screen"] and out["hash"] == "#/new"
 
 
 def test_a_409_from_the_gatekeeper_shows_its_headline_and_reason_and_stays(tmp_path):
@@ -470,7 +470,7 @@ def test_a_409_from_the_gatekeeper_shows_its_headline_and_reason_and_stays(tmp_p
         "ok": False, "outcome": "refused", "headline": "the passkey signature does not match this change", "reason": "the challenge differs"}})
     out = run(spec, tmp_path)
     assert "the passkey signature does not match this change: the challenge differs" in out["screen"]
-    assert "nw-warn" in out["screen"] and out["hash"] == "#/new" and "You are about to sign" in out["screen"]
+    assert "nw-warn" in out["screen"] and out["hash"] == "#/new" and "You are about to confirm" in out["screen"]
 
 
 def test_a_503_from_the_server_shows_its_reason(tmp_path):
@@ -482,7 +482,7 @@ def test_a_503_from_the_server_shows_its_reason(tmp_path):
 def test_a_cancelled_passkey_prompt_is_a_plain_line(tmp_path):
     text, spec = signing_spec(statement(), getFails="NotAllowedError")
     out = run(spec, tmp_path)
-    assert "Not signed: the passkey was not used." in out["screen"] and out["hash"] == "#/new"
+    assert "Not confirmed: the passkey was not used." in out["screen"] and out["hash"] == "#/new"
     assert not any(p["path"].endswith("/sign") for p in out["posted"])
 
 
@@ -496,7 +496,7 @@ def test_the_sign_key_is_command_shift_return(tmp_path):
 
 def test_the_passkey_link_is_always_there_and_the_panel_opens_with_a_refusal_for_no_slip(tmp_path):
     st = statement()
-    refusal = {"status": 409, "body": {"ok": False, "reason": "maya has no owner-signed person slip with a passkey on this copy yet, so nothing can be signed"}}
+    refusal = {"status": 409, "body": {"ok": False, "reason": "maya has no owner-signed person slip with a passkey on this copy yet, so nothing can be confirmed"}}
     text, spec = signing_spec(st, challenge_reply=refusal)
     out = run(spec, tmp_path)
     s = out["screen"]
@@ -514,7 +514,7 @@ def test_the_passkey_link_is_left_out_with_no_person(tmp_path):
     spec["answers"] = answers(person=None)
     spec["steps"] = [type_("sentence", "x"), type_("reason", "y"), click("review")]
     s = run(spec, tmp_path)["screen"]
-    assert "You are about to sign" not in s or "Make a passkey for this laptop" not in s
+    assert "You are about to confirm" not in s or "Make a passkey for this laptop" not in s
 
 
 def test_making_a_passkey_posts_the_admission_and_shows_the_fingerprint_and_the_commands(tmp_path):
@@ -534,7 +534,7 @@ def test_making_a_passkey_posts_the_admission_and_shows_the_fingerprint_and_the_
     assert f"Fingerprint: <b>{MADE_FP}</b>" in s
     for c in commands:
         assert f'<div class="nw-code">{c}</div>' in s
-    assert "The owner runs the first command once on this laptop, the second once where the owner key is, and the third on every laptop, then restarts the gatekeeper on each; then you can sign." in s
+    assert "The owner runs the first command once on this laptop, the second once where the owner key is, and the third on every laptop, then restarts the gatekeeper on each; then you can confirm." in s
 
 
 def test_an_admission_refusal_is_shown_in_the_panel(tmp_path):
@@ -600,7 +600,7 @@ def test_a_challenge_whose_statement_is_not_the_one_shown_is_refused(tmp_path):
     text, spec = signing_spec(st, challenge_reply={"status": 200, "body": {
         "ok": True, "id": st["version"], "statement": canon(statement(sentence="Another")), "challenge": "x", "credential": "AA", "origin": "o"}})
     out = run(spec, tmp_path)
-    assert "Not signed: the server’s statement is not the one shown." in out["screen"]
+    assert "Not confirmed: the server’s statement is not the one shown." in out["screen"]
     assert out["credCalls"] == [] and not any(p["path"].endswith("/sign") for p in out["posted"])
 
 
@@ -664,10 +664,10 @@ TICK = {"fire": 2000}
 
 def test_the_panel_is_the_first_thing_on_step_one_when_there_is_no_passkey_and_the_form_stays_below_it():
     s = pk_app([NONE])["screen"]
-    assert 'class="box nw-pk nw-pk1"' in s and 'data-nw="pk-make">Make a passkey' in s
-    assert "Changes on this laptop are signed with your passkey. You unlock it with your fingerprint, device password or PIN." in s
+    assert 'class="nw-pk nw-pk1"' in s and 'data-nw="pk-make">Make a passkey' in s
+    assert "Changes on this laptop are confirmed with your passkey. You unlock it with your fingerprint, device password or PIN." in s
     assert "Waiting to be admitted" not in s
-    assert s.index("nw-pk1") < s.index('data-f="sentence"') < s.index('data-f="reason"')
+    assert s.index('data-f="sentence"') < s.index('data-f="reason"') < s.index('<aside class="nw-side">') < s.index("nw-pk1")   # the prompt is the right column's first block
     assert s.index('class="np-h hd">New change') < s.index("nw-pk1")
 
 
@@ -692,8 +692,8 @@ def test_after_the_page_makes_its_key_it_shows_the_fingerprint_it_worked_out_fro
     start, team = s.index("If you started the kit with the start command"), s.index("On a team, the owner admits you with three commands.")
     assert "asks you to compare it with the one above" in s and start < team and 'data-nw="pk-make"' not in s
     # the fingerprint and "compare it with your terminal" come before everything else the panel says
-    assert s.index("nw-fp") < start < s.index("Changes on this laptop are signed with your passkey")
-    assert s.index("Your passkey’s fingerprint") < s.index("Changes on this laptop are signed with your passkey")
+    assert s.index("nw-fp") < start < s.index("Changes on this laptop are confirmed with your passkey")
+    assert s.index("Your passkey’s fingerprint") < s.index("Changes on this laptop are confirmed with your passkey")
     # the team sentence is one line, folded: a closed disclosure the person opens
     assert '<details class="nw-team"><summary data-nw="team-toggle">On a team, the owner admits you with three commands.</summary>' in s
     assert "<details class=\"nw-team\" open>" not in s
@@ -727,7 +727,7 @@ def test_it_polls_every_two_seconds_says_admitted_in_one_line_and_stops_when_the
     out = pk_app([waiting(), waiting(), ADMITTED], [{}, TICK, TICK, TICK])
     first, second, third = out["steps"][0]["screen"], out["steps"][1]["screen"], out["steps"][2]["screen"]
     assert "nw-pk1" in first and "nw-pk1" in second and "nw-pk1" not in third
-    assert third.count("Your passkey is admitted. Write the change below and sign it.") == 1 and 'data-f="sentence"' in third
+    assert third.count("Your passkey is admitted. Write the change below and confirm it.") == 1 and 'data-f="sentence"' in third
     asked = out["fetched"].count("/api/passkey")
     assert asked == 4 and "nw-pk1" not in out["screen"]
     left = pk_app([waiting(), ADMITTED], [{}, {"hash": "#/graph"}, TICK, TICK, TICK])
@@ -747,16 +747,17 @@ def test_nothing_shows_with_no_person_or_before_the_first_answer():
 
 def test_a_slip_for_another_page_is_said_plainly_and_a_new_passkey_can_be_made():
     s = pk_app([{**NONE, "slip_origin": "http://localhost:9999"}])["screen"]
-    assert "Your admitted passkey is for http://localhost:9999, not this page, so it cannot sign here." in s and 'data-nw="pk-make"' in s
+    assert "was made for a different address than the one this page is opened from, so it cannot confirm changes here" in s and 'data-nw="pk-make"' in s
+    assert "localhost" not in s and "9999" not in s   # the address is never on screen
 
 
-def test_the_fingerprint_the_origin_and_the_name_are_text_never_markup(tmp_path):
+def test_the_fingerprint_and_the_name_are_text_never_markup_and_the_origin_is_not_shown(tmp_path):
     evil = '<img src=x onerror=alert(1)>'
     spec = made_waiting(waiting(evil), steps=[click("pk-make"), {"tick": True}])
     s = run(spec, tmp_path)["screen"]
     assert evil not in s and "&lt;img src=x onerror=alert(1)&gt;" in s
     s = pk_app([{**NONE, "person": "ma<i>ya", "slip_origin": "http://x/<b>"}], person="ma<i>ya")["screen"]
-    assert "<b>" not in s and "http://x/&lt;b&gt;" in s
+    assert "<b>" not in s and "http://x/" not in s
 
 
 def test_step_two_keeps_its_own_passkey_link_when_admitted_and_never_the_first_panel(tmp_path):
@@ -797,7 +798,7 @@ def test_making_a_passkey_from_step_one_posts_the_same_admission_and_then_waits_
 
 def test_a_refused_first_sign_still_opens_step_twos_own_panel_after_a_passkey_was_made_on_step_one(tmp_path):
     st = statement()
-    refusal = {"status": 409, "body": {"ok": False, "reason": "maya has no owner-signed person slip with a passkey on this copy yet, so nothing can be signed"}}
+    refusal = {"status": 409, "body": {"ok": False, "reason": "maya has no owner-signed person slip with a passkey on this copy yet, so nothing can be confirmed"}}
     text, spec = signing_spec(st, challenge_reply=refusal)
     spec["answers"] = {**answers(), "/api/passkey": NONE}
     spec["posts"]["/api/admission"] = {"status": 200, "body": {"ok": True, "name": "maya", "fingerprint": MADE_FP, "request_file": "r", "owner_commands": [], "note": "n"}}
@@ -979,7 +980,7 @@ def test_the_review_lists_each_step_the_cut_breaks_with_why(tmp_path):
     assert why("\u201cREM\u201d needs \u201cCAL\u201d, through \u201cMID\u201d, \u201cFAR\u201d, which is dropped.") in s
     assert "\u201cINNER\u201d (nested under the step\u2019s part \u201cREM\u201d) needs \u201cGOOG\u201d, which is dropped" in s
     # the steps come after the preview groups
-    assert s.index("On signing") < s.index("This cut breaks")
+    assert s.index("On confirming") < s.index("This cut breaks")
 
 
 def test_steps_sent_back_to_run_again_are_separate_and_quieter(tmp_path):
@@ -1006,7 +1007,7 @@ def test_with_no_demo_steps_nothing_about_steps_shows(tmp_path):
     for none in (None,):
         s = screen2(none, tmp_path)
         assert "This cut breaks" not in s and "run it again" not in s and "Already broken" not in s and "No demo step" not in s
-        assert "On signing" in s
+        assert "On confirming" in s
     # an answer with no `breaks` at all (a server that does not send it) is the same
     st = statement()
     text, posts = drafted(st)
@@ -1052,7 +1053,7 @@ def test_the_breaks_never_block_signing(tmp_path):
     assert paths(out)[-2:] == ["/api/drafts/" + st["version"] + "/challenge", "/api/drafts/" + st["version"] + "/sign"]
     assert out["hash"] == "#/graph"
     s = run({"steps": FILL + [click("review", snap=True)], "posts": posts}, tmp_path)["steps"][-1]["screen"]
-    assert 'data-nw="sign"' in s and 'btn pri off' not in s and "Sign as Maya" in s
+    assert 'data-nw="sign"' in s and 'btn pri off' not in s and "Confirm as Maya" in s
 
 
 def test_going_back_and_reviewing_again_reads_the_new_breaks(tmp_path):
@@ -1068,7 +1069,7 @@ def test_going_back_and_reviewing_again_reads_the_new_breaks(tmp_path):
 # ---- GitHub-form person: New change in a plain browser, and in the desktop app ----
 
 GITHUB = {"ok": True, "person": "maya", "state": "github", "github": "maya-gh", "fingerprint": "1a2b 3c4d 5e6f 7a8b"}
-BROWSER_LINE = "Not signed: this person confirms changes in the desktop app, not in a browser."
+BROWSER_LINE = "Not confirmed: this person confirms changes in the desktop app, not in a browser."
 
 
 def github_spec(st, **kw):
@@ -1083,7 +1084,7 @@ def test_a_github_person_in_a_plain_browser_has_the_sign_button_off_and_the_plai
     spec["steps"] = FILL + [click("review"), {"tick": True}, click("sign")]
     out = run(spec, tmp_path)
     s = out["screen"]
-    assert "You are about to sign" in s and BROWSER_LINE in s
+    assert "You are about to confirm" in s and BROWSER_LINE in s
     assert re.search(r'class="btn pri off" data-nw="sign"', s)
     assert "Make a passkey" not in s   # nothing to make for this person
     assert not any(p["path"].endswith(("/challenge", "/sign")) for p in out["posted"]) and out["credCalls"] == []

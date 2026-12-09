@@ -44,7 +44,7 @@ def _part_way(replay: dict) -> tuple[str, int]:
     session has no such moment."""
     steps = replay["steps"]
     signed = [(s["n"], s["at"], x["p"]["from_id"]) for s in steps for x in s["statements"]
-              if "`REPLACES`" in x["q"]]
+              if "`REPLACES`" in x["q"] and str(x["p"]["from_id"]).startswith("version-")]   # a version's, not a research note's
     if not signed:
         pytest.skip("no version in this session replaces another")
     n, at, version = signed[-1]
@@ -182,6 +182,18 @@ def test_the_answers_between_the_signing_and_the_last_hearing_equal_the_page_ser
     assert any(heard) and not all(heard)
 
 
+@pytest.mark.parametrize("cut_at", ["2026-11-28T11:03:30Z", "2026-11-28T11:20:00Z"])
+def test_the_opening_lines_after_a_cut_equal_the_page_servers_and_show_who_heard_what(home, replay, tmp_path, cut_at):
+    cut = _cut_session(tmp_path / "cut", cut_at)
+    py = _python_answers(_play(cut, tmp_path / "root"))
+    js = _node(REPLAY, QUERIES, cut_at)
+    _same_but_wall_clock(js, py, replay)
+    _compare(js, py)
+    opening = py["change"]["version-maya-2"]["opening"]
+    assert (opening["agent-priya-claude2"] is None) == (cut_at > "2026-11-28T11:26")   # its own new work comes at 11:26
+    assert opening["agent-priya-claude2"] is not None or cut_at > "2026-11-28T11:26"
+
+
 # ---- the labels -----------------------------------------------------------------------
 
 def _label_cases() -> dict:
@@ -239,3 +251,35 @@ def test_the_labels_in_javascript_equal_the_python_labels(tmp_path):
     # the three labels all occur among the inputs
     seen = {l[2] for name in js for l in js[name].get("labels", [])}
     assert seen == set(labels.LABELS)
+
+
+def test_a_talk_box_agent_in_a_replay_is_no_helper_and_is_not_drawn(tmp_path):
+    """The JS answers leave out the talk box's Agent as the Python does (`sorting.NON_HELPER_TOOLS`): the helpers
+    and the Graph are the same with the Agent in the replay as without it."""
+    replay = json.loads(REPLAY.read_text(encoding="utf-8"))
+    plain = _node(REPLAY, QUERIES)
+    replay["steps"][-1]["statements"].append(
+        {"p": {"created_by": "theo-helper", "fields": {"name": "talk box", "tool": "talk box"}, "id": "agent-maya-talkbox"},
+         "q": "CREATE (n:`Agent` {id: $id, created_by: $created_by}) SET n += $fields"})
+    boxed_file = tmp_path / "replay.json"
+    boxed_file.write_text(json.dumps(replay), encoding="utf-8")
+    boxed = _node(boxed_file, QUERIES)
+    assert boxed["helpers"] == plain["helpers"]
+    assert not [h for h in boxed["helpers"]["helpers"] if h["tool"] == "talk box"]
+    assert boxed["graph"] == plain["graph"]
+    assert "agent-maya-talkbox" not in json.dumps(boxed["graph"])
+
+
+def test_two_changes_in_one_second_list_the_later_log_record_first_in_javascript(tmp_path):
+    """The same case as tests/test_pagedata.py: two changes made in one second, the later one's id sorting
+    first, and a version the log has no change record of (last)."""
+    from test_labels import change
+    same = "2026-11-28T11:50:00Z"
+    ids = ("version-zzz-earlier", "version-aaa-later", "version-not-in-log")
+    rows = [{"id": v, "sentence": "s", "reason": "r", "signer": "maya", "at": same, "replaces": [], "current": True,
+             "idea": "Shift Match", "idea_id": None, "product": None, "part_notes": None, "drop_reasons": None}
+            for v in ids]
+    entries = [rec("laptop", n, change(v, "", "laptop", "Shift Match")) for n, v in enumerate(ids[:2], 1)]
+    path = tmp_path / "case.json"
+    path.write_text(json.dumps({"rows": rows, "entries": entries}), encoding="utf-8")
+    assert _node("--changes", path) == ["version-aaa-later", "version-zzz-earlier", "version-not-in-log"]

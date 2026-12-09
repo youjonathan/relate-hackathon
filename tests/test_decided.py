@@ -14,9 +14,9 @@ import pytest
 
 import test_changes
 from gatekeeper import decided, hooks, kinds as kinds_mod, kindsupgrade, keys, slips
-from gatekeeper.copy import Copy, install_slip
+from gatekeeper.copy import Copy, init_copy, install_slip, store_helper_key
 from test_always_on import ENV, ups  # noqa: F401  (the `ups` fixture)
-from test_changes import L, MAYA, TEAM_FILE, b64, first, second
+from test_changes import C, L, MAYA, TEAM_FILE, b64, first, helper_slip, second
 from test_codex_hooks import CS, bash, begin as codex_begin, chook, printed, project  # noqa: F401
 from gatekeeper.sync import sync
 from test_hooks import (CHOICE_DRAG, CHOICE_MATCH, SESSION, agent_id, claim, context, files_of, folder_of,  # noqa: F401
@@ -64,17 +64,28 @@ def with_task(world, ups, mode="tell"):
 
 
 def install_slip_without(world, dropped, version=3):
-    lines = "".join(f'  "{a}",\n' for a in hooks.SLIP_LINES if a not in dropped)
+    kinds = Copy.open(world.laptop).kinds   # a copy from before a kind cannot hold the lines that name it: they are left out too
+
+    def holds(line):
+        try:
+            slips.parse_grant(line, kinds)
+            return True
+        except slips.SlipError:
+            return False
+    lines = "".join(f'  "{a}",\n' for a in hooks.SLIP_LINES if a not in dropped and holds(a))
     data = (f'helper = "{L}"\nversion = {version}\nkey = "{b64(world.helper_keys[L][1])}"\ncopy = "laptop"\n'
             f"allow = [\n{lines}]\n").encode()
     install_slip(Copy.open(world.laptop), data, keys.sign(world.owner, data))
 
 
 def old_team_text() -> str:
-    """kinds/team.toml as it was before Decided: that table and the two links cut out."""
+    """kinds/team.toml as it was before Decided: that table and the two links (and the Overturn pair for it) cut out."""
     text = re.sub(r"# a helper's own one-line account of one choice.*?\[kinds\.Decided\]\nfields = \[[^\n]*\n\n", "",
                   TEAM_FILE.read_text(), flags=re.S)
-    return re.sub(r"\nDECIDED +=[^\n]*\nABOUT +=[^\n]*", "", text)
+    text = re.sub(r"\nDECIDED +=[^\n]*\nABOUT +=[^\n]*", "", text)
+    text = text.replace('OVERTURNS     = [["Overturn", "Decided"], ["Overturn", "SaidBack"]]', 'OVERTURNS     = [["Overturn", "SaidBack"]]')
+    text = text.replace('DECIDED_IN    = [["Decided", "TalkTurn"]]\n', "")   # the record's link names Decided
+    return text.replace('  ["OVERTURNS", "Overturn", "Decided"],\n', "")
 
 
 # ---- the kinds file only adds ----------------------------------------------------------------
@@ -90,7 +101,7 @@ def test_the_kinds_file_only_adds_the_decided_kind_and_its_two_links():
     assert any("Decided" in a for a in added) and any("DECIDED" in a for a in added) and any("ABOUT" in a for a in added), added
     assert kindsupgrade.problems(new, old) != []  # the other way round it removes things
     assert set(new.fields["Decided"]) == {"chose", "why", "over", "type", "at"}
-    assert new.links["DECIDED"] == {("Agent", "Decided")} and new.links["ABOUT"] == {("Decided", "Work")}
+    assert new.links["DECIDED"] == {("Agent", "Decided")} and new.links["ABOUT"] >= {("Decided", "Work")}
     assert "Decided" not in new.signed_kinds
     for kind in old.fields:  # no field was added to a kind that was already there
         assert new.fields[kind] == old.fields[kind], kind
@@ -201,7 +212,7 @@ def test_older_kinds_refuse_the_command_and_say_nothing_to_the_helper(tmp_path, 
     monkeypatch.setattr(test_changes, "TEAM_FILE", old)
     w = test_changes.World(tmp_path)
     try:
-        install_slip_without(w, DECIDED_LINES, version=2)
+        install_slip_without(w, DECIDED_LINES + ("add Ask (action, match, what, at)", "link Agent ASKED Ask", "link Ask ABOUT Work", "link Decided DECIDED_IN TalkTurn"), version=2)
         up = start(w, ups)
         sign(w, up, first())
         out, code, err = hook(w, "SessionStart", extra={"source": "startup"})
@@ -341,7 +352,10 @@ def test_the_stop_mode_guard_passes_the_strict_form_and_refuses_a_near_miss(worl
                 or "hook settings or the copy folder" in out["hookSpecificOutput"]["permissionDecisionReason"])
     near = strict_command(world, text='--chose "it costs $5" --why "x"')
     out, _, _ = hook(world, "PreToolUse", "stop", extra={"tool_name": "Bash", "tool_input": {"command": near}})
-    assert "claim, say-back or decide command" in out["hookSpecificOutput"]["permissionDecisionReason"]
+    assert "claim, say-back, decide, note, note-link or ask-team command" in out["hookSpecificOutput"]["permissionDecisionReason"]
+    out, _, _ = hook(world, "PreToolUse", "stop", extra={"tool_name": "Bash", "tool_input": {"command": near}},
+                     env={"RELATE_SWITCHES_ON": "talk"})  # with the talk switch on the reason names ask-team too
+    assert "claim, say-back, decide, note, note-link or ask-team command" in out["hookSpecificOutput"]["permissionDecisionReason"]
     assert not hooks.DECIDE_FORM.match(near) and not hooks.DECIDE_FORM.match("python " * 700)
 
 
@@ -558,6 +572,272 @@ def test_a_project_that_has_the_say_back_sentence_is_offered_only_the_decided_on
     state = {}
     assert start_mod.offer_say_back_sentence(other, state)
     assert len(asked) == 1 and "these sentences" in asked[0]
-    assert (other / "CLAUDE.md").read_text() == start_mod.SAY_BACK_SENTENCE + " " + start_mod.DECIDED_SENTENCE + "\n"
+    assert (other / "CLAUDE.md").read_text() == start_mod.SAY_BACK_SENTENCE + "\n\n" + start_mod.DECIDED_SENTENCE + "\n"
     assert state == {"say_back_sentence": "added", "decided_sentence": "added"}
     assert "decide command" in start_mod.DECIDED_SENTENCE
+
+
+# ---- writing from code ---------------------------------------------------------------------
+
+def rec(world, *args, **kw):
+    return decided.record(world.laptop, *args, **kw)
+
+
+def talkbox(world):
+    """An Agent that is no session (no Session record), the way the talk box adds its own."""
+    agent = "agent-laptop-talkbox"
+    out = hooks.client.call(world.laptop, {"op": "submit", "request": {
+        "action": "add_item", "kind": "Agent", "item_id": agent, "fields": {"name": "talk box", "tool": "talk box"}}})
+    assert out["ok"] and out["outcome"]["outcome"] == "accepted", out
+    return agent
+
+
+def test_record_writes_the_same_line_and_id_as_the_command(world, ups):
+    with_task(world, ups)
+    work = rows(world, "MATCH (a:Agent {id: $a})-[:TOOK]->(w:Work) RETURN w.id AS id", a=agent_id(world))[0]["id"]
+    said = rec(world, agent_id(world), "Used SQLite", "One file, no server to run", "Postgres", work_id=work)
+    assert said == 'Recorded the choice: "Used SQLite" because "One file, no server to run", over "Postgres" (3 of 3 steps accepted)'
+    [row] = items(world)
+    assert row["id"] == hooks.decided_item_id("laptop", agent_id(world), "choice", "Used SQLite", "One file, no server to run", "Postgres")
+    assert links(world) == [{"id": row["id"], "work": work}]
+    done = decide(world)   # the command, same line: the same item
+    assert done.returncode == 0 and "already recorded" in done.stdout and len(items(world)) == 1
+
+
+def test_the_command_and_record_agree_on_a_fresh_line(world, ups):
+    with_task(world, ups)
+    by_command = decide(world, "Kept it short", "Fewer words", "A long one")
+    assert by_command.stdout.strip() == 'Recorded the choice: "Kept it short" because "Fewer words", over "A long one" (3 of 3 steps accepted)'
+    said = rec(world, agent_id(world), " Kept   it short", "Fewer words", "A long one")
+    assert said == ("This choice is already recorded for this helper; it stays as it was (nothing new was recorded).")
+    assert len(items(world)) == 1
+
+
+def test_record_twice_is_one_line_and_left_out_is_another(world, ups):
+    started(world, ups)
+    assert rec(world, agent_id(world), "A", "B").startswith("Recorded the choice")
+    assert rec(world, agent_id(world), " A ", "B") == ("This choice is already recorded for this helper; it stays as it was "
+                                                       "(nothing new was recorded).")
+    assert rec(world, agent_id(world), "A", "B", left_out=True).startswith("Recorded what was left out")
+    assert len(items(world)) == 2
+
+
+def test_record_for_an_agent_that_is_no_session_and_with_no_task(world, ups):
+    started(world, ups)
+    agent = talkbox(world)
+    said = rec(world, agent, "Answered in the box", "One line was asked")
+    assert said.endswith("(2 of 2 steps accepted)")
+    [row] = items(world)
+    assert row["id"] == hooks.decided_item_id("laptop", agent, "choice", "Answered in the box", "One line was asked", "")
+    assert rows(world, "MATCH (a:Agent {id: $a})-[:DECIDED]->(d:Decided) RETURN d.id AS id", a=agent) == [{"id": row["id"]}]
+
+
+def test_the_same_line_under_a_later_task_is_linked_now(world, ups):
+    started(world, ups)
+    agent = talkbox(world)
+    work = f"work-laptop-{'0' * 8}"
+    hooks.client.call(world.laptop, {"op": "submit", "request": {
+        "action": "add_item", "kind": "Work", "item_id": work, "fields": {"title": "a task"}}})
+    rec(world, agent, "A", "B")
+    said = rec(world, agent, "A", "B", work_id=work)
+    assert said == "This choice is already recorded for this helper; it is now also linked to its current task."
+
+
+@pytest.mark.parametrize("kw, reason", [({"chose": " "}, "empty"), ({"why": ""}, "empty"), ({"chose": "x" * 121}, "120")])
+def test_record_refuses_empty_and_too_long_texts(world, ups, kw, reason):
+    started(world, ups)
+    args = {"chose": "A", "why": "B", **kw}
+    with pytest.raises(decided.DecidedError) as e:
+        rec(world, agent_id(world), args["chose"], args["why"])
+    assert reason in str(e.value) and "\n" not in str(e.value) and items(world) == []
+
+
+def test_record_refuses_when_up_is_down(world, ups):
+    up = started(world, ups)[0]
+    assert up.stop() == 0
+    with pytest.raises(decided.DecidedError, match="The gatekeeper is not running"):
+        rec(world, agent_id(world), "A", "B")
+
+
+def test_record_refuses_an_agent_not_in_the_graph(world, ups):
+    started(world, ups)
+    with pytest.raises(decided.DecidedError, match="not in the team's record"):
+        rec(world, "agent-laptop-nobody", "A", "B")
+    assert items(world) == []
+
+
+def test_record_refuses_when_the_slip_lacks_the_decided_lines(world, ups):
+    install_slip_without(world, DECIDED_LINES)
+    started(world, ups)
+    with pytest.raises(decided.DecidedError, match="lack the Decided lines"):
+        rec(world, agent_id(world), "A", "B")
+    assert items(world) == []
+
+
+def test_record_refuses_a_work_that_is_not_in_the_graph_and_writes_nothing(world, ups):
+    started(world, ups)
+    with pytest.raises(decided.DecidedError, match="task work-laptop-nope is not in the team's record"):
+        rec(world, agent_id(world), "A", "B", work_id="work-laptop-nope")
+    assert items(world) == []
+
+
+# ---- writing from code: whose Agent, an older `up`, the same words, the laptop shown -------------
+
+@pytest.mark.parametrize("bad", ["", None, 5, b"agent-laptop-x", "agent-other-talkbox", "agent-other-0123456789abcdef",
+                                 "agent-laptopx-talkbox", "work-laptop-12345678"])
+def test_record_refuses_an_agent_id_that_is_not_this_copys_before_writing(world, ups, bad):
+    started(world, ups)
+    with pytest.raises(decided.DecidedError) as e:
+        rec(world, bad, "A", "B")
+    assert "\n" not in str(e.value) and "no choice was recorded" in str(e.value)
+    assert items(world) == []
+
+
+def make_other_copy(world, name):
+    """A copy of another laptop that holds one helper's slip, and that slip on this laptop's copy too (before `up`
+    starts); returns the other copy's folder and its helper."""
+    if name == "cloud":
+        return world.cloud, C
+    helper = f"{name}-helper"
+    pair = keys.generate_keypair()
+    root = init_copy(world.tmp / name, name, world.tmp / "owner.pub", TEAM_FILE)
+    data = helper_slip(helper, name, pair[1])
+    for r in (root, world.laptop):
+        install_slip(Copy.open(r), data, keys.sign(world.owner, data))
+    store_helper_key(Copy.open(root), helper, pair[0])
+    return root, helper
+
+
+def arrive_by_sync(world, up, root, helper, agent):
+    """The other copy adds its Agent (as its own helper, on its own copy), shares it, and the running `up` takes it in."""
+    gk = world.open(root)
+    out = gk.submit(helper, {"action": "add_item", "kind": "Agent", "item_id": agent,
+                             "fields": {"name": "talk box", "tool": "talk box"}})
+    assert out.outcome == "accepted", out
+    assert not [o for o in sync(gk, world.shared) if o.outcome not in ("received",)]
+    gk.close()
+    assert up.call({"op": "sync"}, timeout=120)["ok"]
+    assert rows(world, "MATCH (a:Agent {id: $a}) RETURN a.id AS id", a=agent) == [{"id": agent}]
+
+
+@pytest.mark.parametrize("copy_name", ["cloud", "laptop-b"])
+def test_record_refuses_another_copys_agent_that_arrived_by_sync(world, ups, copy_name):
+    root, helper = make_other_copy(world, copy_name)
+    up, _ = started(world, ups)
+    other = f"agent-{copy_name}-talkbox"   # really in this copy's graph, made on another copy and synced in
+    arrive_by_sync(world, up, root, helper, other)
+    before = items(world)
+    with pytest.raises(decided.DecidedError, match="not one of this copy's Agents"):
+        rec(world, other, "A", "B")
+    assert items(world) == before == []
+    assert rows(world, "MATCH (:Agent)-[l:DECIDED]->(:Decided) RETURN l") == []
+
+
+def test_the_copy_rule_for_an_agent_id(world):
+    """The rule itself: another copy whose name starts with this copy's name (`laptop-b` against `laptop`) is not this copy's."""
+    assert decided.is_copys_agent("agent-laptop-talkbox", "laptop") and decided.is_copys_agent("agent-laptop-0123456789abcdef", "laptop")
+    assert not decided.is_copys_agent("agent-laptop-b-talkbox", "laptop") and not decided.is_copys_agent("agent-laptop-b-0123456789abcdef", "laptop")
+    assert not decided.is_copys_agent("agent-laptop-", "laptop") and not decided.is_copys_agent("agent-other-talkbox", "laptop")
+    assert decided.laptop_of("agent-laptop-b-x1", "laptop") is None and decided.laptop_of("agent-laptop-x1", "laptop") == "laptop"
+    assert decided.laptop_of("agent-laptop-b-talkbox", "laptop") == "laptop-b"
+
+
+# ---- the talk box makes its Agent ------------------------------------------------------------
+
+def talkbox_rows(world):
+    return rows(world, "MATCH (a:Agent) WHERE a.tool = 'talk box' RETURN a.id AS id, a.name AS name, a.tool AS tool ORDER BY id")
+
+
+def test_talkbox_agent_adds_the_agent_once_and_returns_its_id(world, ups):
+    start(world, ups)
+    assert decided.talkbox_agent(world.laptop) == "agent-laptop-talkbox"
+    assert talkbox_rows(world) == [{"id": "agent-laptop-talkbox", "name": "talk box", "tool": "talk box"}]
+    assert decided.talkbox_agent(world.laptop) == "agent-laptop-talkbox"   # already there is success
+    assert len(talkbox_rows(world)) == 1
+
+
+def test_talkbox_agent_then_record_writes_a_line(world, ups):
+    started(world, ups)
+    agent = decided.talkbox_agent(world.laptop)
+    assert rec(world, agent, "Answered in the box", "One line").startswith("Recorded the choice")
+    assert [r["chose"] for r in items(world)] == ["Answered in the box"]
+
+
+def test_two_talkbox_agent_calls_at_once_both_succeed_with_one_agent(world, ups):
+    from concurrent.futures import ThreadPoolExecutor
+    start(world, ups)
+    with ThreadPoolExecutor(4) as pool:
+        got = list(pool.map(lambda _: decided.talkbox_agent(world.laptop), range(4)))
+    assert got == ["agent-laptop-talkbox"] * 4
+    assert len(talkbox_rows(world)) == 1
+
+
+def test_talkbox_agent_says_so_when_up_is_not_running_or_the_folder_is_no_copy(world, tmp_path):
+    with pytest.raises(decided.DecidedError, match="The gatekeeper is not running, so the talk box's Agent was not added"):
+        decided.talkbox_agent(world.laptop)
+    with pytest.raises(decided.DecidedError, match="is not a copy folder"):
+        decided.talkbox_agent(tmp_path / "nowhere")
+
+
+def test_talkbox_agent_gives_the_gatekeepers_reason_when_the_slip_lacks_add_agent(world, ups):
+    install_slip_without(world, ["add Agent (name, tool)"])
+    start(world, ups)
+    with pytest.raises(decided.DecidedError, match="the gatekeeper did not take the talk box's Agent"):
+        decided.talkbox_agent(world.laptop)
+    assert talkbox_rows(world) == []
+
+
+def _old_up(monkeypatch):
+    real = hooks.client.call
+
+    def old_up(copy_dir, request, timeout=2.0):
+        if request.get("op") == "may_decide":
+            return {"ok": False, "error": "unknown op 'may_decide'"}
+        return real(copy_dir, request, timeout=timeout)
+    monkeypatch.setattr(hooks.client, "call", old_up)
+
+
+def test_with_an_older_up_a_missing_agent_is_still_refused_and_nothing_is_written(world, ups, monkeypatch):
+    started(world, ups)
+    _old_up(monkeypatch)
+    with pytest.raises(decided.DecidedError, match="not in the team's record"):
+        rec(world, "agent-laptop-nobody", "A", "B")
+    assert items(world) == []
+    assert rec(world, agent_id(world), "A", "B").startswith("Recorded the choice")   # an Agent that exists still works
+    assert len(items(world)) == 1
+
+
+def test_record_says_the_commands_words_when_up_stops_part_way_or_does_not_answer(world, ups, monkeypatch):
+    started(world, ups)
+    real = hooks.Gate.submit
+    calls = []
+
+    def stops(self, request, note=True):
+        calls.append(request["action"])
+        return real(self, request, note) if len(calls) == 1 else None
+    monkeypatch.setattr(hooks.Gate, "submit", stops)
+    with pytest.raises(decided.DecidedError, match="nothing was noted. Run the command again to finish it"):
+        rec(world, agent_id(world), "A", "B")
+
+    def silent(self, request, note=True):
+        raise hooks.Abandon
+    monkeypatch.setattr(hooks.Gate, "submit", silent)
+    with pytest.raises(decided.DecidedError, match="recorded, and nothing was noted. Check again before asking twice"):
+        rec(world, agent_id(world), "C", "D")
+
+
+def test_the_read_shows_this_laptop_for_the_talk_boxs_lines(world, ups):
+    started(world, ups)
+    agent = talkbox(world)
+    rec(world, agent, "Answered in the box", "One line was asked")
+    [line] = read_json(world)["decided"]
+    assert line["helper"]["agent"] == agent and line["helper"]["laptop"] == "laptop"
+    assert "laptop laptop" in read(world).stdout
+
+
+def test_laptop_of_reads_the_talk_boxs_id_and_any_id_with_this_copys_prefix():
+    assert decided.laptop_of("agent-laptop-0123456789abcdef") == "laptop"
+    assert decided.laptop_of("agent-laptop-talkbox") == "laptop"
+    assert decided.laptop_of("agent-mac-b-talkbox") == "mac-b"
+    assert decided.laptop_of("agent-laptop-odd", "laptop") == "laptop"
+    assert decided.laptop_of("agent-laptop-odd") is None and decided.laptop_of(None) is None

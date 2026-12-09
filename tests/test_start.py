@@ -47,11 +47,16 @@ def free_port() -> int:
         return s.getsockname()[1]
 
 
-SAY_BACK_ONLY = ("When the hooks tell you about a signed change, record in one line, with the say-back command "
+SAY_BACK = ("When the hooks tell you about a signed change, record in one line, with the say-back command "
                  "they name, what the change means for your task.")
 DECIDED = ("When you make a choice or leave out part of what was asked, record it in one line, with the "
            "decide command the hooks name: what you chose, why, and what over.")
-SAY_BACK = SAY_BACK_ONLY + " " + DECIDED   # what the offer writes: both standing sentences, as one paragraph
+PAIR = SAY_BACK + "\n\n" + DECIDED   # what `offer_say_back_sentence` writes: the say-back and decide sentences, each its own paragraph
+
+
+NOTE = ("When you read something for this project that the team should keep (a page, a thread, a talk, "
+        "another team's entry), save it as a research note with the note command the hooks name, saying "
+        "what it supports, contradicts or concerns.")
 
 
 class Run:
@@ -174,8 +179,8 @@ class World:
         git("add", "README.txt")
         git("commit", "-q", "-m", "first")
         git("worktree", "add", "-q", str(self.second), "-b", "second")
-        # the project already asks for say-backs (a sentence added by hand), so a run does not ask about it
-        (self.project / "CLAUDE.md").write_text("# Notes\n\n" + SAY_BACK + "\n")
+        # the project already asks for say-backs and notes (sentences added by hand), so a run does not ask about them
+        (self.project / "CLAUDE.md").write_text("# Notes\n\n" + SAY_BACK + "\n\n" + NOTE + "\n\n" + DECIDED + "\n")
         self.fake_home = self.base / "fakehome"
         self.fake_home.mkdir()
         self.key = self.base / "owner" / "owner.key"
@@ -331,6 +336,15 @@ def tree(root: Path, without_up_clock: bool = False) -> dict:
     return out
 
 
+def up_synced(copy_dir: Path) -> bool:
+    """Whether the running `up`'s state file shows a finished sync round (its `last_sync` has a time)."""
+    try:
+        state = json.loads((copy_dir / "state.json").read_text())
+    except (OSError, ValueError):
+        return False
+    return bool(isinstance(state, dict) and isinstance(state.get("last_sync"), dict) and state["last_sync"].get("at"))
+
+
 def first_run(world, passkey):
     """Type through a first run: the owner key's passphrase twice, the passkey made on the page,
     "yes" to the fingerprint, the passphrase once more for the slips. Returns the output."""
@@ -384,7 +398,7 @@ def test_yes_adds_the_standing_sentence_once_and_a_second_run_asks_nothing(world
     r.send("yes")
     code, out = r.finish()
     assert code == 0, out
-    assert path.read_bytes() == before + b"\n" + SAY_BACK.encode() + b"\n"
+    assert path.read_bytes() == before + b"\n" + SAY_BACK.encode() + b"\n\n" + NOTE.encode() + b"\n\n" + DECIDED.encode() + b"\n"
     flat = " ".join(out.split())
     assert "changed a file in your repo" in flat and "you commit it yourself" in flat
     assert json.loads(world.home.joinpath("start.json").read_text())["say_back_sentence"] == "added"
@@ -425,7 +439,7 @@ def test_a_missing_file_is_created_only_on_yes(world, answer):
     code, out = r.finish()
     assert code == 0, out
     if answer == "y":
-        assert claude_md(world).read_bytes() == SAY_BACK.encode() + b"\n"
+        assert claude_md(world).read_bytes() == SAY_BACK.encode() + b"\n\n" + NOTE.encode() + b"\n\n" + DECIDED.encode() + b"\n"
     else:
         assert not claude_md(world).exists()
 
@@ -448,12 +462,12 @@ def test_the_sentence_is_appended_after_a_missing_final_newline(tmp_path, monkey
     path.write_bytes(b"line")
     changed, state = offer_on(monkeypatch, tmp_path)
     assert changed and state == {"say_back_sentence": "added", "decided_sentence": "added"}
-    assert path.read_bytes() == b"line\n\n" + SAY_BACK.encode() + b"\n"
+    assert path.read_bytes() == b"line\n\n" + PAIR.encode() + b"\n"
 
 
 def test_a_sentence_wrapped_over_two_lines_or_spaced_differently_is_already_there(tmp_path, monkeypatch):
     path = tmp_path / "CLAUDE.md"
-    words = SAY_BACK.split()
+    words = PAIR.split()
     before = ("# Notes\n\n" + " ".join(words[:8]) + "\n  " + "   ".join(words[8:]) + "\n").encode()
     path.write_bytes(before)
     changed, state = offer_on(monkeypatch, tmp_path)
@@ -464,23 +478,23 @@ def test_the_files_own_line_ending_is_kept(tmp_path, monkeypatch):
     path = tmp_path / "CLAUDE.md"
     path.write_bytes(b"# Notes\r\n\r\nSome notes.\r\n")
     offer_on(monkeypatch, tmp_path)
-    assert path.read_bytes() == b"# Notes\r\n\r\nSome notes.\r\n\r\n" + SAY_BACK.encode() + b"\r\n"
+    assert path.read_bytes() == b"# Notes\r\n\r\nSome notes.\r\n\r\n" + PAIR.replace("\n", "\r\n").encode() + b"\r\n"
     path.write_bytes(b"x\r\ny")   # no final newline, Windows endings
     offer_on(monkeypatch, tmp_path)
-    assert path.read_bytes() == b"x\r\ny\r\n\r\n" + SAY_BACK.encode() + b"\r\n"
+    assert path.read_bytes() == b"x\r\ny\r\n\r\n" + PAIR.replace("\n", "\r\n").encode() + b"\r\n"
 
 
 def test_blank_lines_in_the_file_are_kept_and_the_sentence_goes_after_them(tmp_path, monkeypatch):
     path = tmp_path / "CLAUDE.md"
     path.write_bytes(b"\n\n\n")
     offer_on(monkeypatch, tmp_path)
-    assert path.read_bytes() == b"\n\n\n" + SAY_BACK.encode() + b"\n"
+    assert path.read_bytes() == b"\n\n\n" + PAIR.encode() + b"\n"
     path.write_bytes(b"\r\n\r\n")
     offer_on(monkeypatch, tmp_path)
-    assert path.read_bytes() == b"\r\n\r\n" + SAY_BACK.encode() + b"\r\n"
+    assert path.read_bytes() == b"\r\n\r\n" + PAIR.replace("\n", "\r\n").encode() + b"\r\n"
     path.write_bytes(b"text\n\n\n")   # already ends in blank lines: nothing is added before the sentence
     offer_on(monkeypatch, tmp_path)
-    assert path.read_bytes() == b"text\n\n\n" + SAY_BACK.encode() + b"\n"
+    assert path.read_bytes() == b"text\n\n\n" + PAIR.encode() + b"\n"
 
 
 def closing(output: str) -> str:
@@ -1168,6 +1182,9 @@ def test_a_single_request_the_person_says_is_not_the_pages_admits_nothing(world)
 def test_a_run_from_a_subfolder_or_the_second_working_folder_finds_the_first_kit_and_changes_nothing(world):
     world.use_default_home()
     out = first_run(world, passkeys.SoftwarePasskey())
+    # `start` returns once `up` says it is running; `up`'s first sync round, which writes this copy's records (none yet)
+    # to the shared folder as maya-laptop.jsonl, runs on its own thread just after, so the snapshot waits for it to end
+    assert start.wait_until(lambda: up_synced(world.copy_dir), 60), "up's first sync round did not end in 60 s"
     sub = world.project / "sub"
     sub.mkdir()
     watched = [world.home / "start.json", world.home / "pageserver.json", world.project / SETTINGS, world.project / LAUNCHER,
@@ -1249,7 +1266,8 @@ def test_a_wait_that_is_not_a_positive_number_is_one_plain_line_before_anything_
 
 def test_the_owner_key_gone_but_the_copy_still_there_stops_and_changes_nothing(world):
     first_run(world, passkeys.SoftwarePasskey())
-    before_home, pids = tree(world.home), world.pids()
+    assert start.wait_until(lambda: up_synced(world.copy_dir), 60), "up's first sync round did not end in 60 s"
+    before_home, pids = tree(world.home, without_up_clock=True), world.pids()
     shutil.rmtree(world.key.parent)
     code, out = world.run().finish(timeout=90)
     flat = " ".join(out.split())
@@ -1257,7 +1275,7 @@ def test_the_owner_key_gone_but_the_copy_still_there_stops_and_changes_nothing(w
     assert f"there is no owner key at {world.key}" in flat and str(world.copy_dir / "owner.pub") in flat
     assert "will not make a new key for an existing copy" in flat and "nothing was changed" in flat
     assert not world.key.parent.exists()   # no new key made
-    assert tree(world.home) == before_home and world.pids() == pids
+    assert tree(world.home, without_up_clock=True) == before_home and world.pids() == pids
 
 
 def test_the_closing_words_say_first_version_only_when_none_is_signed():

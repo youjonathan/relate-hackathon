@@ -39,13 +39,20 @@ MEMORY_MB = 2048
 SETUP_GUESS_SECONDS = 90    # ./setup in a container: the venv, the pinned packages, the relate download
 BUDGET_CPU_MINUTES = 60     # the estimate may not pass this without a stop and a report
 
+NODE_VERSION = "22.23.5"   # the nodejs.org Linux x64 tarball, checked against its published SHA-256
+NODE_SHA256 = "c54118104acc524633b5abe106bbf44a53126ec8b4e5fa105cb92b5d7de8a1a1"
 REPO_IN_BOX = "/home/tester/repo"   # the container's copy of the tracked files
 
 app = modal.App("relate-full-suite")
 
 image = (
     modal.Image.debian_slim(python_version="3.12")
-    .apt_install("git", "curl", "ca-certificates", "procps", "lsof")   # procps: ps and pgrep; lsof: the tests use all three
+    .apt_install("git", "curl", "ca-certificates", "procps", "lsof", "python3")   # procps: ps and pgrep; lsof: the tests use all three; python3: the tests look for /usr/bin/python3
+    .run_commands(   # node 22, as on the laptop (Debian's own package is 18): the screens' tests run in node, and skip without it
+        f"curl -fsSL https://nodejs.org/dist/v{NODE_VERSION}/node-v{NODE_VERSION}-linux-x64.tar.gz -o /tmp/node.tar.gz",
+        f'echo "{NODE_SHA256}  /tmp/node.tar.gz" | sha256sum -c -',
+        "tar -xzf /tmp/node.tar.gz -C /usr/local --strip-components=1 --no-same-owner && rm /tmp/node.tar.gz && node --version",
+    )
     .add_local_file(REPO / "requirements.txt", "/tmp/requirements.txt", copy=True)
     .run_commands("pip install --no-cache-dir -r /tmp/requirements.txt", "useradd -m tester")  # tests run as a plain user, as on a laptop
 )
@@ -107,7 +114,7 @@ def run_group(index, files):
         return result
 
     t = time.time()
-    run = subprocess.run([".venv/bin/python", "-m", "pytest", "-q", "-p", "no:cacheprovider",
+    run = subprocess.run([".venv/bin/python", "-m", "pytest", "-q", "-rs", "-p", "no:cacheprovider",
                           "--junitxml=/home/tester/repo/junit.xml", *files], env=env, capture_output=True, text=True, **as_user)
     pytest_seconds = time.time() - t
     out = run.stdout + run.stderr

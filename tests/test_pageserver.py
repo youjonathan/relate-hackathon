@@ -94,7 +94,7 @@ def test_every_address_answers(server):
         assert got[path]["coverage"], path
     assert got["/api/copies"]["copy"] == "maya-laptop"
     assert [c["id"] for c in got["/api/changes"]["changes"]] == ["version-2", "version-1"]
-    assert got["/api/changes/version-2"]["coverage"] == "5 of 5 helpers with work sorted; 4 of 5 have heard version-2"
+    assert got["/api/changes/version-2"]["coverage"] == "5 of 5 helpers with work sorted; 3 of 5 have heard version-2; 1 cannot hear"
     assert got["/api/helpers"]["coverage"].startswith("5 of 5 helpers")
     assert got["/api/graph"]["paths"] == [] and len(got["/api/graph?version=version-2"]["paths"]) == 5
 
@@ -176,9 +176,45 @@ def test_an_unexpected_error_is_a_json_500_and_the_server_goes_on(tmp_path, caps
         server.data.close()
 
 
+def test_a_route_that_sorts_answers_its_last_good_answer_when_the_store_keeps_changing(tmp_path, monkeypatch, capsys):
+    """`GET /api/changes/<id>` and `GET /api/graph?version=`: the same route and arguments answer again
+    what they answered before; with no answer before, the 500 of any unexpected error (`SortingChanged`
+    is no `PageDataError`)."""
+    from gatekeeper import sorting
+    from gatekeeper.pageserver import make_server
+    server = make_server(make_copy(tmp_path / "copy"), 0)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        change = call(port, "/api/changes/version-2")
+        graph = call(port, "/api/graph?version=version-2")
+        assert change[0] == 200 and graph[0] == 200
+
+        def always_changing(conn, version_id):
+            raise sorting.SortingChanged("the store changed while the sorting was reading")
+        monkeypatch.setattr(sorting, "sort_version", always_changing)
+        assert call(port, "/api/changes/version-2") == change
+        assert call(port, "/api/graph?version=version-2") == graph
+        out = capsys.readouterr().out  # one line each for the two last good answers, on stdout
+        assert "/api/changes/version-2 served the last good answer" in out
+        assert "/api/graph?version=version-2 served the last good answer" in out
+        status, body = call(port, "/api/changes/version-1")  # never answered before: no made-up answer
+        assert status == 500 and json.loads(body)["ok"] is False
+        assert call(port, "/api/helpers")[0] == 200
+    finally:
+        server.shutdown()
+        thread.join(timeout=10)
+        server.server_close()
+        server.data.close()
+
+
 APP = ROOT / "src" / "gatekeeper" / "app"
-SCREENS = ("graph", "product", "change", "helpers", "new", "notes", "demo", "event", "agents")
-STATIC = {"index.html": "text/html", "look.css": "text/css", "app.js": "text/javascript",
+SCREENS = ("graph", "product", "change", "helpers", "new", "notes", "demo", "event", "agents", "research", "talk", "question")
+STATIC = {"index.html": "text/html", "look.css": "text/css", "app.js": "text/javascript", "queue.js": "text/javascript",
+          "queue.css": "text/css", "talk-next.js": "text/javascript", "talk-next.css": "text/css",
+          "talk-record.js": "text/javascript", "talk-record.css": "text/css",
+          "talk-chat.js": "text/javascript", "talk-chat.css": "text/css", "talk-dock.js": "text/javascript", "talk-dock.css": "text/css",
           **{f"screen-{n}.js": "text/javascript" for n in SCREENS},
           **{f"screen-{n}.css": "text/css" for n in SCREENS if n != "graph"}}
 
@@ -187,7 +223,7 @@ def test_the_root_is_the_page(server):
     _, port, _ = server
     status, headers, body = call_full(port, "/")
     assert status == 200 and headers["content-type"] == "text/html; charset=utf-8"
-    assert body == (APP / "index.html").read_bytes()
+    assert body == (APP / "index.html").read_bytes().replace(b"{{DISPLAY_NAME}}", b"All-Nighter")
     assert call_full(port, "/app/index.html")[2] == body
 
 
@@ -197,7 +233,8 @@ def test_each_static_file_answers_with_its_type(server):
         status, headers, body = call_full(port, f"/app/{name}")
         assert status == 200, name
         assert headers["content-type"] == f"{kind}; charset=utf-8", name
-        assert body == (APP / name).read_bytes(), name
+        want = (APP / name).read_bytes()
+        assert body == (want.replace(b"{{DISPLAY_NAME}}", b"All-Nighter") if name == "index.html" else want), name
         assert headers["cache-control"] == "no-store", name
     # bloom.js is in the table; it answers when the file is there and is 404 when it is not
     status, headers, _ = call_full(port, "/app/bloom.js")
@@ -223,7 +260,8 @@ def test_the_page_has_a_security_header(server):
     for path in ("/", "/app/index.html", "/app/look.css", "/app/app.js"):
         policy = call_full(port, path)[1]["content-security-policy"]
         assert "default-src 'none'" in policy and "script-src 'self'" in policy, path
-        assert "https://fonts.googleapis.com" in policy and "https://fonts.gstatic.com" in policy, path
+        assert "font-src 'self'" in policy and "style-src 'self' 'unsafe-inline';" in policy, path
+        assert "googleapis" not in policy and "gstatic" not in policy, path
         assert "frame-ancestors 'none'" in policy, path
     assert "content-security-policy" not in call_full(port, "/api/copies")[1]
 
@@ -245,7 +283,8 @@ def test_the_static_addresses_keep_the_server_rules(server):
 def test_every_app_file_is_in_the_table_and_is_on_disk(server):
     _, port, _ = server
     from gatekeeper.pageserver import APP_FILES
-    assert APP_FILES == {**STATIC, "bloom.js": "text/javascript"}
+    from gatekeeper.pageserver import FONT_FILES
+    assert APP_FILES == {**STATIC, **FONT_FILES, "bloom.js": "text/javascript", "sky.js": "text/javascript", "sky.css": "text/css"}
     for name in STATIC:
         assert (APP / name).is_file(), name
     page = call_full(port, "/")[2].decode("utf-8")
@@ -366,7 +405,7 @@ def test_app_js_draws_again_every_second_with_a_fresh_view():
     assert out["hasInterval"] and out["steps"][1]["renders"] == out["steps"][0]["renders"] + 1
     assert out["renders"][-2]["view"]["helpers"]["h2"]["line"] == "Not heard for 48 s"
     assert out["renders"][-1]["view"]["helpers"]["h2"]["line"] == "Not heard for 53 s"
-    assert "2 not heard for 53 s" in out["tb"]
+    assert "1 not heard for 53 s" in out["tb"]   # h3 runs OpenCode, which has no hooks: it is never late
 
 
 def seconds(text):
@@ -379,7 +418,7 @@ def test_app_js_pill_and_late_helper_label_show_the_same_seconds():
     # the slower poll re-reads the clock from a new copies answer
     slow = run_app({"steps": [{"clock": 5000}, {"interval": True}, {"clock": 6500}, {"fire": 2000}]})
     assert seconds(slow["tb"]) == [48] and seconds(slow["renders"][-1]["view"]["helpers"]["h2"]["line"]) == [48]
-    assert seconds(slow["renders"][-1]["view"]["helpers"]["h3"]["line"]) == [48]
+    assert slow["renders"][-1]["view"]["helpers"]["h3"]["line"] == "Cannot hear"   # OpenCode has no hooks
 
 
 def test_app_js_asks_bloom_to_clear_its_own_area_and_never_empties_it():
@@ -604,9 +643,11 @@ def test_a_data_go_click_navigates_and_the_stub_shows_its_screen(STUBS):
 
 
 def test_every_side_bar_row_is_a_data_go_link():
-    sb = run_app()["sb"]
+    sb = run_app()["sb"]   # Research is switched off until /api/switches says otherwise
     assert re.findall(r'class="ni(?: act)?" data-go="(#/\w+)"', sb) == ["#/event", "#/product", "#/demo", "#/notes", "#/helpers", "#/graph"]
     assert "data-route" not in sb
+    on = run_app({"answers": {"/api/switches": {"research": True}}})["sb"]
+    assert re.findall(r'class="ni(?: act)?" data-go="(#/\w+)"', on) == ["#/event", "#/product", "#/demo", "#/notes", "#/research", "#/helpers", "#/graph"]
 
 
 def test_top_rights_new_change_goes_to_new_on_every_screen(STUBS):
@@ -776,17 +817,17 @@ def test_sign_draft_gives_a_plain_reason_when_the_server_refuses_the_challenge(p
 
 def test_sign_draft_signs_nothing_when_the_statement_is_not_the_one_shown_or_not_its_fingerprint(passkey):
     out = run_app(sign_spec(shown='{"what":"demo run","step":"s2"}'), passkey)
-    assert out["values"][0] == {"ok": False, "reason": "Not signed: the server’s statement is not the one shown.", "passkey": False}
+    assert out["values"][0] == {"ok": False, "reason": "Not confirmed: the server’s statement is not the one shown.", "passkey": False}
     assert out["values"][1] == [] and len(out["posted"]) == 1
     wrong = {"ok": True, "statement": STATEMENT, "challenge": "AAAA", "credential": CREDENTIAL}
     out = run_app(sign_spec(challenge=wrong), passkey)
-    assert out["values"][0]["reason"] == "Not signed: the statement does not match its fingerprint."
+    assert out["values"][0]["reason"] == "Not confirmed: the statement does not match its fingerprint."
     assert out["values"][1] == [["digest", "SHA-256", STATEMENT]] and len(out["posted"]) == 1   # the passkey was never asked
 
 
 def test_sign_draft_says_when_the_passkey_was_not_used_or_the_signature_is_refused(passkey):
     out = run_app(sign_spec(pre="window.deny = true"), passkey)
-    assert out["values"][1] == {"ok": False, "reason": "Not signed: the passkey was not used.", "passkey": False}
+    assert out["values"][1] == {"ok": False, "reason": "Not confirmed: the passkey was not used.", "passkey": False}
     assert len(out["posted"]) == 1   # nothing was sent to /sign
     refused = {"$status": 409, "$body": {"ok": False, "reason": "the passkey signature does not match this demo step or run"}}
     out = run_app(sign_spec(sign=refused), passkey)
@@ -795,11 +836,11 @@ def test_sign_draft_says_when_the_passkey_was_not_used_or_the_signature_is_refus
 
 def test_sign_draft_never_throws_without_a_passkey_api_or_a_server(passkey):
     out = run_app(sign_spec(pre="delete window.navigator.credentials"), passkey)
-    assert out["values"][1]["reason"] == "Not signed: this browser cannot use a passkey here." and len(out["posted"]) == 1
+    assert out["values"][1]["reason"] == "Not confirmed: this browser cannot use a passkey here." and len(out["posted"]) == 1
     bare = run_app(sign_spec())   # no browser stand-ins at all: no crypto, no passkey
-    assert bare["values"][0]["ok"] is False and bare["values"][0]["reason"].startswith("Not signed:")
+    assert bare["values"][0]["ok"] is False and bare["values"][0]["reason"].startswith("Not confirmed:")
     down = run_app(sign_spec(challenge={"$fail": True}), passkey)
-    assert down["values"][0] == {"ok": False, "reason": "Not signed: network down", "passkey": False}
+    assert down["values"][0] == {"ok": False, "reason": "Not confirmed: network down", "passkey": False}
 
 
 DESKTOP_JS = """
@@ -827,16 +868,16 @@ def test_sign_draft_in_the_desktop_app_maps_a_refusal_and_a_failure_to_its_own_s
     spec = sign_spec(pre=DESKTOP_JS + 'window.confirmAnswer = {ok: false, reason: "no person slip for maya on this copy"}')
     assert run_app(spec, passkey)["values"][1]["passkey"] is True
     spec = sign_spec(pre=DESKTOP_JS + "window.confirmAnswer = null")
-    assert run_app(spec, passkey)["values"][1] == {"ok": False, "reason": "Not signed: the app did not confirm the change.", "passkey": False}
+    assert run_app(spec, passkey)["values"][1] == {"ok": False, "reason": "Not confirmed: the app did not confirm the change.", "passkey": False}
     spec = sign_spec(pre=DESKTOP_JS + "window.confirmThrows = true")   # confirm never rejects, but the page does not trust that
-    assert run_app(spec, passkey)["values"][1] == {"ok": False, "reason": "Not signed: the bridge is gone", "passkey": False}
+    assert run_app(spec, passkey)["values"][1] == {"ok": False, "reason": "Not confirmed: the bridge is gone", "passkey": False}
 
 
 def test_sign_draft_in_a_browser_for_a_github_person_says_to_use_the_desktop_app(passkey):
     github = {"ok": True, "person": "ann", "state": "github", "github": "ann-gh", "fingerprint": "1a2b 3c4d 5e6f 7a8b"}
     out = run_app(sign_spec(answers={"/api/passkey": github}), passkey)
     assert out["values"][0] == {"ok": False, "passkey": False,
-                                "reason": "Not signed: this person confirms changes in the desktop app, not in a browser."}
+                                "reason": "Not confirmed: this person confirms changes in the desktop app, not in a browser."}
     assert out["posted"] == [] and out["values"][1] == []   # no challenge asked, no passkey asked
     admitted = {"ok": True, "person": "maya", "state": "admitted", "fingerprint": "x"}
     out = run_app(sign_spec(answers={"/api/passkey": admitted}), passkey)
@@ -848,7 +889,7 @@ def test_the_signing_words_are_the_apps_in_the_desktop_app_the_passkeys_in_a_bro
             "steps": [{"eval": "App.signWords()"}, {"eval": "App.signWords()"}, {"eval": DESKTOP_JS + "App.signWords()"}]}
     out = run_app(spec, passkey)
     first, second, desktop = out["values"]
-    assert first["will"] == "Your passkey will sign exactly this text" and first["none"].startswith("You have no admitted passkey")
+    assert first["will"] == "Your passkey will confirm exactly this text" and first["none"].startswith("You have no admitted passkey")
     assert second["github"] is True and "desktop app" in second["will"] and "desktop app" in second["none"]   # once the page has asked
     assert desktop == {"desktop": True, "will": "You will confirm exactly this text in the app",
                        "none": "You are not admitted on this page yet, so nothing can be confirmed. Ask the team\u2019s owner to admit you with your GitHub login."}

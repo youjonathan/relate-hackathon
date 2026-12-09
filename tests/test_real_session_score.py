@@ -382,3 +382,135 @@ def test_unusable_clock_readings_are_named(tmp_path):
     s = load(root)
     assert s["clock_offset"]["readings"] == 3
     assert any("clock_offset.readings: 1 reading(s)" in x for x in s["problems"])
+
+
+# ---- a fifth helper and records after the scored end (run.py --extras) -----------------------------------------------
+
+END = 420      # scored_end_at: 18:07:00 on the Mac's clock, after every scored step of make_run
+
+
+def with_end(root, extras=False):
+    """make_run's folder with `scored_end_at` in run.json; with `extras`, also an H5 and records after that time on both machines."""
+    run = json.loads((root / "run.json").read_text())
+    run["scored_end_at"] = at(END)
+    if extras:
+        run["helpers"]["H5"] = {"machine": "mac", "part": None, "worktree": "/work/H5", "started_at": at(END + 30), "ended_at": at(END + 90),
+                                "end_reason": "finished", "exit_code": 0, "prompts": [{"file": "H5-extras.md", "given_at": at(END + 30)}]}
+        run["extras"] = ["ask-team"]
+        run["versions"]["change3"] = {"version_id": "version-mac-4", "signed_at": at(END + 10)}   # a change of the extras: signed after the end
+        run["heard"]["items"] += [{"helper": "H5", "version": "change3", "at": at(END + 40)},
+                                  {"helper": "H1", "version": "change3", "at": at(END + 50)},
+                                  {"helper": "H3", "version": "change3", "at": at(END + 60, "other")}]
+        run["arrivals"] += [{"version": "change3", "machine": "mac", "at": at(END + 70)},
+                            {"version": "change3", "machine": "other", "at": at(END + 75, "other")}]
+        write(root / "events" / "H5.jsonl", json.dumps({"t": at(END + 35), "clock": "mac", "tool": "Write", "path": "pantry/roster.py", "action": "write"}) + "\n")
+        for h, sec in (("H1", END + 20), ("H3", END + 25)):   # a late write by a scored helper: it is after the end, so it is left out
+            with open(root / "events" / f"{h}.jsonl", "a") as f:
+                f.write(json.dumps(ev(h, sec, "pantry/reminders.py" if h == "H3" else "pantry/roster.py", "edit")) + "\n")
+        for m, h, sec in (("mac", "H1", END + 20), ("other", "H3", END + 25), ("mac", "H5", END + 36)):
+            data = json.loads((root / "mtimes" / f"{m}.json").read_text())
+            data["files"].append({"helper": h, "path": "pantry/late.py", "mtime": at(sec, m)})
+            write(root / "mtimes" / f"{m}.json", data)
+        sb = json.loads((root / "saidback.json").read_text())
+        sb["items"] += [{"helper": "H1", "version": "change2", "line": "after the end", "at": at(END + 30)},
+                        {"helper": "H5", "version": "change2", "line": "the extras' helper", "at": at(END + 45)}]
+        write(root / "saidback.json", sb)
+    write(root / "run.json", run)
+    return root
+
+
+def test_a_fifth_helper_and_records_after_the_scored_end_change_nothing(tmp_path):
+    plain = load(with_end(make_run(tmp_path / "plain", "tell")))
+    extra = load(with_end(make_run(tmp_path / "extra", "tell"), extras=True))
+    assert plain["ok"] and plain["missing"] == [] and plain["problems"] == []
+    assert list(extra["helpers"]) == ["H1", "H2", "H3", "H4"]
+    assert extra == plain
+    assert extra["m4"]["count"] == 2 and all(r["helper"] != "H5" for r in extra["m3"]["rows"])
+
+
+def test_without_scored_end_at_the_late_records_would_count_which_shows_the_cut_does_the_work(tmp_path):
+    root = with_end(make_run(tmp_path / "extra", "tell"), extras=True)
+    run = json.loads((root / "run.json").read_text())
+    del run["scored_end_at"]
+    write(root / "run.json", run)
+    uncut = load(root)
+    assert list(uncut["helpers"]) == ["H1", "H2", "H3", "H4"]    # H5 is never scored, cut or not
+    plain = load(with_end(make_run(tmp_path / "plain", "tell")))
+    assert uncut["m4"]["count"] == 3 and uncut["m2"]["total"] != plain["m2"]["total"]
+    assert {k: v for k, v in uncut.items() if k not in ("m2", "m3", "m4", "m1", "timeline", "helpers")} == {
+        k: v for k, v in plain.items() if k not in ("m2", "m3", "m4", "m1", "timeline", "helpers")} | {"notes": uncut["notes"]}
+
+
+# ---- the bridge's ssh round trip ----------------------------------------------------------------------------------
+
+def bridge_log(root, readings, local=False, late=()):
+    lines = [{"t": at(10 + 20 * i), "event": "clock", "offset_s": 3.0, "rtt_s": r} for i, r in enumerate(readings)]
+    if local:
+        lines = [{"t": at(10), "event": "clock", "offset_s": 0.0, "rtt_s": 0.0, "note": "local folders: same clock, offset 0"}]
+    lines.insert(1, {"t": at(11), "event": "sync", "files": 3})
+    lines += [{"t": at(END + 5), "event": "clock", "offset_s": 3.0, "rtt_s": r} for r in late]
+    write(root / "bridge.log", "".join(json.dumps(x) + "\n" for x in lines))
+
+
+def test_a_modal_like_bridge_log_gives_the_round_trip_in_m3_and_the_text(tmp_path):
+    root = with_end(make_run(tmp_path / "r", "tell"))
+    bridge_log(root, [2.4, 2.6, 2.5, 2.5], late=(9.0,))     # a reading after scored_end_at is left out
+    s = load(root)
+    assert s["m3"]["bridge_rtt"] == {"median_s": 2.5, "min_s": 2.4, "max_s": 2.6, "n": 4}
+    assert "bridge ssh round trip: median 2.5 s (min 2.4, max 2.6, 4 readings)" in score.render_run(s)
+
+
+def test_a_local_bridge_log_says_no_network(tmp_path):
+    root = make_run(tmp_path / "r", "tell")
+    bridge_log(root, [], local=True)
+    s = load(root)
+    assert s["m3"]["bridge_rtt"] == {"local": True}
+    assert "bridge ssh round trip: local folders: no network" in score.render_run(s)
+
+
+@pytest.mark.parametrize("how", ["absent", "garbage", "no_clock"])
+def test_a_missing_or_unreadable_bridge_log_is_missing_never_a_number(tmp_path, how):
+    root = make_run(tmp_path / "r", "record")
+    if how == "garbage":
+        write(root / "bridge.log", "not json\n")
+    elif how == "no_clock":
+        write(root / "bridge.log", json.dumps({"event": "sync"}) + "\n")
+    s = load(root)
+    assert set(s["m3"]["bridge_rtt"]) == {"missing"}
+    assert "bridge ssh round trip: missing (" in score.render_run(s)
+
+
+def test_the_two_run_comparison_has_a_round_trip_row(tmp_path):
+    a, b = make_run(tmp_path / "a", "record"), make_run(tmp_path / "b", "tell")
+    bridge_log(a, [1.2, 1.4]), bridge_log(b, [2.4, 2.6])
+    text = score.render_compare(load(a), load(b))
+    row = next(l for l in text.splitlines() if l.startswith("M3 bridge ssh round trip"))
+    assert row.split()[-3:] == ["1.3", "2.5", "1.2"]
+
+
+def test_a_change_signed_before_the_end_keeps_its_slow_arrival_and_hearing(tmp_path):
+    """change 2 arriving 14 s after it was signed, with scored_end_at only 2 s after the signing, still scores its travel."""
+    root = make_run(tmp_path / "r", "tell")
+    run = json.loads((root / "run.json").read_text())
+    run["scored_end_at"] = at(C2 + 2)
+    run["arrivals"] = [a if not (a["version"] == "change2" and a["machine"] == "other") else {**a, "at": at(C2 + 14, "other")} for a in run["arrivals"]]
+    write(root / "run.json", run)
+    s = load(root)
+    rows = {(r["helper"], r["change"]): r for r in s["m3"]["rows"]}
+    assert rows[("H3", "change2")]["travel_s"] == 14.0 and rows[("H4", "change2")]["travel_s"] == 14.0
+    assert rows[("H3", "change2")]["next_step_s"] is not None and rows[("H3", "change2")]["heard"] == "heard"
+    assert s["missing"] == []
+
+
+def test_the_comparison_shows_local_for_a_run_with_local_folders(tmp_path):
+    a, b = make_run(tmp_path / "a", "record"), make_run(tmp_path / "b", "tell")
+    bridge_log(a, [], local=True), bridge_log(b, [2.4, 2.6])
+    row = next(l for l in score.render_compare(load(a), load(b)).splitlines() if l.startswith("M3 bridge ssh round trip"))
+    assert "local" in row and "2.5" in row
+
+
+def test_an_extras_only_run_is_not_scored_and_says_so(tmp_path, capsys):
+    (tmp_path / "run.json").write_text(json.dumps({"extras_only": True, "kind": "extras-only"}))
+    assert score.main([str(tmp_path)]) == 0
+    assert capsys.readouterr().out.strip() == "extras-only run: nothing scored" and not (tmp_path / "score.json").exists()
+    assert score.main([str(tmp_path), str(tmp_path)]) == 2

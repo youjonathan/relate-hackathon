@@ -16,6 +16,7 @@ from pathlib import Path
 
 from . import demo, demostate, event
 from .demostate import DemoStateError, Reader
+from .hooks import person_name
 
 NOTHING_ANSWERS = "nothing answers it"
 NOTHING_SHOWS = "nothing in the record shows it yet"
@@ -102,7 +103,7 @@ OTHER_SOURCES = ("the pasted pages named in the event's sources are not read: th
 
 CANNOT_SEE = (
     "Whether a part really answers a line, or a step really shows an item: a mark says what the "
-    "person who signed it thinks.",
+    "person who made it thinks.",
     "Whether the words of a line or an item are on the event's page: that is checked when the draft "
     "is made, against the paste the laptop saved.",
     "A part that is live under the idea but has no mark: it answers nothing, whatever it is for.",
@@ -188,17 +189,17 @@ def read_event(reader, event_id: str) -> dict:
 def _why(part: str, cuts: list[dict]) -> str:
     """Why a marked part does not count, in one plain line, from who cut it if the graph says."""
     if not cuts:
-        return "it is not under any current version of the idea, and no version of the idea drops it"
+        return "it is not in any current version of the idea"
     c = min(cuts, key=lambda r: (r["distance"], r["at"] or "", r["version"]))
-    who = f" by {c['signer']}" if c["signer"] else ""
     when = f" at {c['at']}" if c["at"] else ""
+    cut = f"{person_name(c['signer'])} cut" if c["signer"] else None
     if c["cut_part"] == part:
-        return f"it was cut{who}{when} (version {c['version']} drops it)"
-    return (f"the part it is nested under, {c['cut_title'] or c['cut_part']}, was cut{who}{when} "
-            f"(version {c['version']} drops it)")
+        return f"{cut} it{when}" if cut else f"it was cut{when}"
+    title = c["cut_title"] or c["cut_part"]
+    return f"{cut} {title}{when}, the part it is nested under" if cut else f"{title} was cut{when}, the part it is nested under"
 
 
-def event_state(conn, changes_path, idea: str | None = None, now=None, project=None) -> dict:
+def event_state(conn, changes_path, idea: str | None = None, now=None, project=None, tests: bool = False) -> dict:
     """The home screen's questions for an idea (`docs/event-check.md`), as plain data.
 
     `conn` is a Relate connection (or a `Reader`), `changes_path` the copy's `changes.jsonl` (the
@@ -206,7 +207,12 @@ def event_state(conn, changes_path, idea: str | None = None, now=None, project=N
     the real time when None), `project` as for `demostate.demo_state`. Returns `{"idea", "event",
     "clock", "lines", "items", "answers", "parts", "steps", "queries", "reads", "cannot_see",
     "other_sources"}`; `event` is None when no event is signed (and `lines` and `items` are then
-    empty). `idea` is the idea id, or None for a copy with no idea."""
+    empty). `idea` is the idea id, or None for a copy with no idea.
+
+    With `tests` (the switch `demo_tests`, docs/event-check.md) each entry of `steps` also has `state`,
+    `test` and `test_again` as `demostate.demo_state(..., tests=True)` gives them, the states used
+    elsewhere are the tests-on states, and the answer has `tests` (`demostate`'s part, None for a copy with
+    no demo); without it no key is added anywhere."""
     reader = conn if isinstance(conn, Reader) else Reader(conn)
     idea_id = resolve_idea(reader, idea)
     current = demo.pick_current(reader(event.CURRENT_EVENTS))
@@ -216,12 +222,16 @@ def event_state(conn, changes_path, idea: str | None = None, now=None, project=N
     demo_deadline = reader(demostate.DEMO_FACTS, {"d": demo_id})[0]["deadline"] if demo_id else None
     clock = demostate.deadline_line(demo_deadline, now, demostate.event_deadline(reader))
 
-    parts, steps, states = [], [], {}
+    parts, steps, states, tests_part = [], [], {}, None
     if idea_id:
         parts = [{"id": r["id"], "title": r["title"]} for r in reader(LIVE_PARTS, {"i": idea_id})]
     if demo_id:
-        state = demostate.demo_state(reader, changes_path, idea_id, now=now, project=project)
-        steps = [{"id": s["id"], "title": s["text"]} for s in sorted(state["steps"], key=lambda s: s["number"])]
+        state = demostate.demo_state(reader, changes_path, idea_id, now=now, project=project, tests=tests)
+        ordered_steps = sorted(state["steps"], key=lambda s: s["number"])
+        steps = [{"id": s["id"], "title": s["text"],
+                  **({"state": s["state"], "test": s["test"], "test_again": s["test_again"]} if tests else {})}
+                 for s in ordered_steps]
+        tests_part = state.get("tests")
         states = {s["id"]: s["state"] for s in state["steps"]}
 
     answers = None
@@ -261,10 +271,13 @@ def event_state(conn, changes_path, idea: str | None = None, now=None, project=N
              for it in ev["items"]] if ev else []
     if ev:
         ev = {k: ev[k] for k in ("id", "name", "deadline", "deadline_words", "at", "signed_by", "sources")}
-    return {"idea": idea_id, "event": ev, "clock": clock, "lines": lines, "items": items,
-            "answers": answers, "parts": parts, "steps": steps,
-            "queries": [{"what": _WHAT.get(q["cypher"], q["name"]), "cypher": q["cypher"],
-                         "times": q["times"]} for q in reader.queries()],
-            "reads": reader.reads, "cannot_see": list(CANNOT_SEE),
-            "other_sources": list(OTHER_SOURCES) + ([f"the change log ({Path(changes_path).name}), read "
-                                                     "for each step's state"] if demo_id else [])}
+    out = {"idea": idea_id, "event": ev, "clock": clock, "lines": lines, "items": items,
+           "answers": answers, "parts": parts, "steps": steps,
+           "queries": [{"what": _WHAT.get(q["cypher"], q["name"]), "cypher": q["cypher"],
+                        "times": q["times"]} for q in reader.queries()],
+           "reads": reader.reads, "cannot_see": list(CANNOT_SEE),
+           "other_sources": list(OTHER_SOURCES) + ([f"the change log ({Path(changes_path).name}), read "
+                                                    "for each step's state"] if demo_id else [])}
+    if tests:
+        out["tests"] = tests_part
+    return out

@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from gatekeeper import hooks, launcher, passkeys, start
-from test_start import PASSPHRASE, SAY_BACK, World
+from test_start import PAIR, PASSPHRASE, SAY_BACK, World
 
 NO_BROWSER = {"RELATE_NO_BROWSER": "1"}
 CODEX = hooks.CODEX_SETTINGS   # the shared files, in the main working folder only
@@ -253,12 +253,12 @@ def test_the_agents_offer_adds_the_sentence_as_its_own_paragraph_and_claude_md_i
     terminal(monkeypatch, ["yes"])
     state = {}
     assert start.offer_say_back_sentence(tmp_path, state, "AGENTS.md", "say_back_sentence_agents")
-    assert agents.read_bytes() == b"# Agents\n\nNotes.\n\n" + SAY_BACK.encode() + b"\n"
+    assert agents.read_bytes() == b"# Agents\n\nNotes.\n\n" + PAIR.encode() + b"\n"
     assert state == {"say_back_sentence_agents": "added", "decided_sentence_agents": "added"} and claude.read_bytes() == b"# Claude\n"
     assert not start.offer_say_back_sentence(tmp_path, state, "AGENTS.md", "say_back_sentence_agents")
     terminal(monkeypatch, ["yes"])   # the CLAUDE.md offer, with its own key, asks and adds as before
     assert start.offer_say_back_sentence(tmp_path, state)
-    assert claude.read_bytes() == b"# Claude\n\n" + SAY_BACK.encode() + b"\n"
+    assert claude.read_bytes() == b"# Claude\n\n" + PAIR.encode() + b"\n"
     assert state == {"say_back_sentence_agents": "added", "decided_sentence_agents": "added", "say_back_sentence": "added", "decided_sentence": "added"}
 
 
@@ -303,9 +303,10 @@ def test_the_whole_command_yes_installs_both_files_offers_agents_md_and_a_second
     assert json.dumps(hooks.SHARED_CODEX_COMMAND)[1:-1] in (world.project / CODEX).read_text()
     assert json.dumps(hooks.SHARED_CLAUDE_COMMAND)[1:-1] in (world.project / CLAUDE).read_text()
     assert not (world.second / CODEX).exists() and "not covered yet" in out
-    assert (world.project / "AGENTS.md").read_text() == SAY_BACK + "\n"
+    assert (world.project / "AGENTS.md").read_text() == SAY_BACK + "\n\n" + start.NOTE_SENTENCE + "\n\n" + start.DECIDED_SENTENCE + "\n"
     state = json.loads((world.home / "start.json").read_text())
     assert state["codex_hooks"] == "yes" and state["say_back_sentence_agents"] == "added"
+    assert state["note_sentence_agents"] == "added" and state["decided_sentence_agents"] == "added"
     watched = [world.home / "start.json", world.project / "AGENTS.md", world.project / CODEX, world.project / LAUNCHER,
                world.project / CLAUDE, hooks.common_dir(world.project) / launcher.KIT_NAME]
     before = {str(p): p.read_bytes() for p in watched}
@@ -350,8 +351,9 @@ def test_a_rerun_of_start_after_a_shared_install_and_a_commit_writes_no_per_fold
     assert f"{project}: covered by Claude Code: the shared files with this clone's kit file; Codex: the shared files with this clone's kit file" in out
 
 
-def test_a_project_installed_before_a_moment_was_added_gets_it_on_the_next_start(tmp_path, capsys):
+def test_a_project_installed_before_a_moment_was_added_gets_it_on_the_next_start(tmp_path, capsys, monkeypatch):
     """`hooks_in_place` wants exactly the code's current groups for every moment, timeouts included."""
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "wake")  # SessionEnd is a moment only with the `wake` switch on
     project, _second = git_project(tmp_path)
     home = fake_copy(tmp_path)
     state = {"codex_hooks": "yes"}

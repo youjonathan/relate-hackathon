@@ -1,0 +1,7 @@
+Made up for the saved example; not a real page.
+How Shift Match uses Relate (made-up notes of the example's team)
+Mode: directory store at data/shiftmatch.graph.
+Items: Shift and Volunteer. Link: SIGNED_UP from a volunteer to a shift.
+Saved queries: open shifts, and who is coming by shift.
+The store is not committed; the README says how to make it again.
+Not used: search by meaning, the MCP server, the browser build.

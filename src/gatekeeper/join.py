@@ -584,10 +584,10 @@ def join_hooks(project: Path, copy_root: Path, person: str, mode: str) -> None:
     main = hooks.worktrees(project)[0]
     if shared_files_there(main):
         hooks.write_kit(main, copy_root, person, mode)
-        if not hooks.shared_current(main, hooks.SHARED_SETTINGS, False):
-            say("The project's committed hook files are older than this code's (they have no SessionEnd), so "
-                "only this clone's kit file was written; the owner's next `start` updates the committed files, "
-                "and until then helpers here record no session end.")
+        if not hooks.shared_current(main, hooks.SHARED_SETTINGS, False, copy_root):
+            say("The project's committed hook files do not match this code and this run's switches (they have fewer moments "
+                "than this laptop's switches want, or more), so only this clone's kit file was written; the next `start` run "
+                "with these switches rewrites the committed files, and until then helpers here run the moments the files have.")
         rows = start.hook_rows(project)
         say(f"Wrote this clone's kit file: {sum(1 for r in rows if r['installed'])} of {len(rows)} working folder(s) covered.")
     else:
@@ -731,6 +731,16 @@ def say_back_words(project: Path) -> list[str]:
             *[f"  {x}" for x in missing]]
 
 
+def note_words(project: Path) -> list[str]:
+    path = project / "CLAUDE.md"
+    with contextlib.suppress(OSError, UnicodeDecodeError):
+        if path.exists() and start.NOTE_SENTENCE in " ".join(path.read_text(encoding="utf-8").split()):
+            return [f"{path} already holds the standing sentence that makes helpers save what they read as research notes."]
+    return ["For helpers to save what they read as research notes, add this sentence to the project's CLAUDE.md "
+            f"yourself ({path}, as its own paragraph); this command never writes that file:",
+            f"  {start.NOTE_SENTENCE}"]
+
+
 def cmd_join(args) -> int:
     start.check_wait_seconds(args.wait_seconds)
     code = parse_code(args.code)
@@ -825,7 +835,7 @@ def cmd_join(args) -> int:
     join_hooks(project, home.copy, person, mode)
     rows = start.hook_rows(project)
 
-    for line in say_back_words(project):
+    for line in [*say_back_words(project), *note_words(project)]:
         say(line)
     have = sum(1 for r in rows if r["installed"])
     stop = f"{shlex.quote(str(JOIN_SCRIPT))} --stop --home {shlex.quote(str(home.root))}"

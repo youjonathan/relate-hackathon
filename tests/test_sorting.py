@@ -77,10 +77,10 @@ def test_the_example_answers(conn):
     assert [(w["way"], w["needed"]) for w in by["maya-opencode"]["why"]] == [("needs", "google-sign-in")]
     assert by["priya-claude-1"]["works"][0]["title"] == "Drag-to-swap"
     # heard
-    assert {a["id"] for a in res["agents"] if not a["heard"]} == {"theo-codex-1"}
+    assert {a["id"] for a in res["agents"] if not a["heard"]} == {"theo-codex-1", "maya-opencode"}   # OpenCode has no hooks: it never hears
     assert by["theo-codex-2"]["heard_at"] == "2026-11-28T11:02:07Z"
     assert by["theo-codex-1"]["heard_at"] is None
-    assert res["coverage"] == {"with_work": 5, "sorted": 5, "heard": 4}
+    assert res["coverage"] == {"with_work": 5, "sorted": 5, "heard": 3}
 
 
 def test_paths(conn):
@@ -181,15 +181,16 @@ def test_through_the_read_only_server(tmp_path):
         }
     finally:
         c.close()
-    assert embedded["coverage"] == {"with_work": 5, "sorted": 5, "heard": 4}
+    assert embedded["coverage"] == {"with_work": 5, "sorted": 5, "heard": 3}
     closed = {}
+    quiet = open(os.devnull, "w")  # the server's errors go nowhere, as in pagedata.py
 
     async def main():
         params = StdioServerParameters(
             command=str(RELATE), args=["serve", "--mcp", "stdio", "--database", str(store), "--read-only=live"],
             env=dict(os.environ, DO_NOT_TRACK="1"))
         loop = asyncio.get_running_loop()
-        async with stdio_client(params) as (r, w):
+        async with stdio_client(params, errlog=quiet) as (r, w):
             async with ClientSession(r, w) as session:
                 await session.initialize()
                 assert "write_cypher" not in [t.name for t in (await session.list_tools()).tools]
@@ -217,6 +218,7 @@ def test_through_the_read_only_server(tmp_path):
                 return await asyncio.to_thread(work)
 
     got, queries = asyncio.run(main())
+    quiet.close()
     assert got == embedded
     assert queries == embedded_queries
     # stdio_client closed stdin on leaving the block, so the server exits
@@ -440,7 +442,7 @@ def test_hand_off_helpers_on_the_same_work_are_each_sorted(conn):
     assert [w["id"] for w in a["aaa-handoff"]["works"]] == ["work-drag-to-swap"]
     assert [w["id"] for w in a["priya-claude-1"]["works"]] == ["work-drag-to-swap"]
     assert a["aaa-handoff"]["path"]["items"][-1]["id"] == "aaa-handoff"
-    assert res["coverage"] == {"with_work": 7, "sorted": 7, "heard": 4}
+    assert res["coverage"] == {"with_work": 7, "sorted": 7, "heard": 3}
     assert [r["agent"] for r in sorting.stops(conn)].count("aaa-handoff") == 1
 
 
@@ -470,7 +472,7 @@ def test_a_fork_keeps_a_choice_live_under_either_current_version(conn):
     assert a["b-agent"]["path"]["items"][0]["id"] == "v3b"
     text = "\n".join(trycmd.report(res))
     assert text.startswith("FORK: this idea has 2 current versions")
-    assert "A person must pick one" in text and "signed by Theo" in text
+    assert "A person must pick one" in text and "made by Theo" in text
 
 
 def test_what_if_in_a_fork_uses_only_that_versions_choices(conn):
@@ -555,7 +557,7 @@ def test_an_agent_with_no_work_is_not_counted_and_a_work_with_no_choice_is_not_s
     res = sorting.sort_version(conn, "version-2")
     assert "idle" not in by_id(res)
     assert by_id(res)["nc"]["answer"] is None
-    assert res["coverage"] == {"with_work": 6, "sorted": 5, "heard": 4}
+    assert res["coverage"] == {"with_work": 6, "sorted": 5, "heard": 3}
     lines = trycmd.report(res)
     assert "NOT SORTED (their work serves no part at all): No-choice helper" in lines
     assert not any(l.startswith("NOT SORTED") and "neither" in l for l in lines)
@@ -751,3 +753,121 @@ def test_speed_with_14_rounds_of_a_version_replacing_two_versions():
         assert a["answer"] == "stop" and a["why"][0]["fate"]["kind"] == "left out" and a["path"]
     finally:
         conn.close()
+
+
+def test_a_version_that_becomes_current_between_two_reads_cannot_raise(conn):
+    # sort_version reads the current versions, builds the spreads, then live_choices is given them:
+    # a version that became current in between is not in the spreads and must not raise.
+    spreads = {v["id"]: sorting.live_under(conn, v["id"])[0] for v in sorting.current_versions(conn)}
+    add_version(conn, "late", "version-2", keeps=["dashboard"], sentence="arrived late")
+    assert "late" in [v["id"] for v in sorting.current_versions(conn)]
+    rows = sorting.live_choices(conn, spreads)
+    assert {r["version"] for r in rows} == set(spreads)
+    assert rows == sorted(rows, key=lambda r: (r["id"], r["version"]))
+
+
+# ---- reading while the store changes (docs/sorting.md, "Reading while the store changes") ----------
+
+class Landing:
+    """A connection function that lets `write` land right after the named query (once, or on every
+    run of it), as a write by `up` would between two reads through the live read-only server."""
+
+    def __init__(self, conn, after: str, write, every: bool = False):
+        self.conn, self.after, self.write, self.every = conn, after, write, every
+        self.landed = 0
+        self.runs = 0
+
+    def __call__(self, statement, params):
+        rows = sorting.run(self.conn, statement, params)
+        if statement == sorting.CURRENT_VERSIONS:
+            self.runs += 1
+        if statement == self.after and (self.every or not self.landed):
+            self.landed += 1
+            self.write(self.landed)
+        return rows
+
+
+def a_live_choice_and_agent(conn):
+    agent = sorting.run(conn, "MATCH (a:Agent) RETURN a.id AS id ORDER BY id LIMIT 1")[0]["id"]
+    live = sorted({r["id"] for r in sorting.live_choices(conn)})
+    return agent, live[0]
+
+
+def take_work(conn, agent, choice, n):
+    conn.execute("MATCH (a:Agent {id: $a}), (ch:Choice {id: $c}) "
+                 "CREATE (a)-[:TOOK]->(:Work {id: $w, title: 'late'})-[:SERVES]->(ch)",
+                 {"a": agent, "c": choice, "w": f"work-late-{n}"})
+
+
+def test_a_work_taken_after_the_works_read_is_read_again_not_a_key_error(conn):
+    """sorting.py `tail` (the Work's title) and `note` (the Work's entry) index what WORKS read."""
+    quiet = sorting.sort_version(conn, "version-2")
+    agent, live = a_live_choice_and_agent(conn)
+    land = Landing(conn, sorting.WORKS, lambda n: take_work(conn, agent, live, n))
+    res = sorting.sort_version(land, "version-2")
+    assert land.landed == 1
+    assert any(w["id"] == "work-late-1" for a in res["agents"] for w in a["works"])
+    assert len(res["agents"]) == len(quiet["agents"])
+
+
+def test_a_work_taken_between_the_stops_and_the_carry_on_reads_is_read_again(conn):
+    agent, live = a_live_choice_and_agent(conn)
+    land = Landing(conn, sorting.STOPS, lambda n: take_work(conn, agent, live, n))
+    res = sorting.sort_version(land, "version-2")
+    assert land.landed == 1
+    assert any(w["id"] == "work-late-1" for a in res["agents"] for w in a["works"])
+
+
+def test_a_new_choice_and_its_work_after_the_non_live_read_is_read_again(conn):
+    """sorting.py `titles[...]` in the stop loop: the Choice is in STOPS but not in the titles read before."""
+    agent, _ = a_live_choice_and_agent(conn)
+
+    def write(n):
+        conn.execute("MATCH (a:Agent {id: $a}) CREATE (a)-[:TOOK]->(:Work {id: $w, title: 'new'})"
+                     "-[:SERVES]->(:Choice {id: $c, title: 'brand new'})",
+                     {"a": agent, "w": f"work-new-{n}", "c": f"choice-new-{n}"})
+    land = Landing(conn, sorting.NON_LIVE_CHOICES, write)
+    res = sorting.sort_version(land, "version-2")
+    assert land.landed == 1
+    stops = [e for a in res["agents"] for e in a["why"] if e.get("choice") == "choice-new-1"]
+    assert stops and stops[0]["choice_title"] == "brand new"
+
+
+def test_the_current_versions_changing_between_the_reads_is_read_again(conn):
+    def write(n):
+        conn.execute("CREATE (:Version {id: 'version-other', sentence: 'other'})")
+    land = Landing(conn, sorting.CURRENT_VERSIONS, write)
+    res = sorting.sort_version(land, "version-2")
+    assert land.landed == 1 and land.runs == 4  # two reads each try: the first try is thrown away
+    assert [v["id"] for v in res["current_versions"]] == ["version-2", "version-other"]
+
+
+def test_a_store_that_keeps_changing_raises_the_named_error_after_three_tries(conn):
+    agent, live = a_live_choice_and_agent(conn)
+    land = Landing(conn, sorting.WORKS, lambda n: take_work(conn, agent, live, n), every=True)
+    with pytest.raises(sorting.SortingChanged):
+        sorting.sort_version(land, "version-2")
+    assert land.landed == sorting.SORT_TRIES == 3
+
+
+def test_a_quiet_store_is_read_once(conn):
+    land = Landing(conn, "never", lambda n: None)
+    sorting.sort_version(land, "version-2")
+    assert land.landed == 0 and land.runs == 2  # the current versions: once at the start, once to check
+
+
+def test_a_shared_file_work_taken_after_the_works_read_is_read_again_in_note(conn):
+    """sorting.py `note` indexes the Work entry: reached with no path (the dropped choice has no fate)."""
+    agent, live = a_live_choice_and_agent(conn)
+    conn.execute("MATCH (a:Agent {id: $a}) CREATE (a)-[:TOOK]->(w:Work {id: 'work-orphan', title: 'o'})"
+                 "-[:SERVES]->(:Choice {id: 'choice-orphan', title: 'orphan'}), (w)-[:CHANGED]->(:File {id: 'file-x', path: 'x.py'})",
+                 {"a": agent})
+
+    def write(n):
+        conn.execute("MATCH (a:Agent {id: $a}), (ch:Choice {id: $c}), (f:File {id: 'file-x'}) "
+                     "CREATE (a)-[:TOOK]->(w:Work {id: $w, title: 'late'})-[:SERVES]->(ch), (w)-[:CHANGED]->(f)",
+                     {"a": agent, "c": live, "w": f"work-late-{n}"})
+    land = Landing(conn, sorting.WORKS, write)
+    res = sorting.sort_version(land, "version-2")
+    assert land.landed == 1
+    assert any(w["id"] == "work-late-1" for a in res["agents"] for w in a["works"])
