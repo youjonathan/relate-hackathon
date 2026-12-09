@@ -353,20 +353,20 @@ test('render: with a helper that has not heard in focus, the lines to helpers th
   } finally { delete global.document; }
 });
 
-// the drawing is laid out for the room it is given: a size handed in, rounded down to 40, never below 700 x 840; in a smaller room the screen shrinks it
+// the drawing is laid out for the room it is given: a size handed in, rounded down to 40, never below 700 x 840 (taller when the room is narrower than 700); in a smaller room the screen shrinks it
 test('areaSize: the design size with none given, the room rounded down to 40, the smallest layout size, and the scale that fits', () => {
   assert.deepEqual(Bloom.areaSize(null), { w: 912, h: 840, scale: 1 });
   assert.deepEqual(Bloom.areaSize({ w: 0, h: 500 }), { w: 912, h: 840, scale: 1 });
   assert.deepEqual(Bloom.areaSize({ w: 1100, h: 850 }), { w: 1080, h: 840, scale: 1 });
   const narrow = Bloom.areaSize({ w: 490, h: 840 });
-  assert.equal(narrow.w, 700); assert.equal(narrow.h, 840);
+  assert.equal(narrow.w, 700); assert.equal(narrow.h, 1200);   // as tall as the room is after the shrink
   assert.ok(Math.abs(narrow.scale - 0.7) < 1e-9);
   const short = Bloom.areaSize({ w: 1000, h: 500 });
   assert.equal(short.h, 840); assert.ok(Math.abs(short.scale - 500 / 840) < 1e-9);
 });
 
 test('the example lays out clear and inside the area at the smallest size and at a wide one', () => {
-  for (const size of [{ w: 700, h: 840 }, { w: 1400, h: 840 }]) {
+  for (const size of [{ w: 700, h: 840 }, { w: 700, h: 1200 }, { w: 1400, h: 840 }]) {
     const g = fixture('graph-example.json');
     const L = Bloom.layout(g, { id: g.version, sentence: SENTENCE }, measure, size);
     assert.equal(L.overlaps, 0, `${size.w}x${size.h}`);

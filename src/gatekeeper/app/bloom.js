@@ -1193,12 +1193,13 @@
 
   // The area's size as the screen measured it (data.size {w, h}); without it, or with nonsense, the design's 912 x 840.
   // The drawing is laid out at the area's size rounded down to a multiple of STEP (so a window being dragged lays out only now and
-  // then), but never below MIN_SIZE, where the labels still fit; in a smaller area the screen shrinks the whole drawing to fit
+  // then), but never below MIN_SIZE, where the labels still fit, and as tall as the area is after the shrink; in a smaller area the screen shrinks the whole drawing to fit
   // (`render` returns `size`, the size it was laid out at, and `scale`, at most 1).
   function sizeOf(sz) {
     var w = sz && +sz.w, h = sz && +sz.h;
     if (!(w > 0) || !(h > 0)) return { w: 912, h: 840, scale: 1 };
-    var lw = Math.max(MIN_SIZE.w, Math.floor(w / STEP) * STEP), lh = Math.max(MIN_SIZE.h, Math.floor(h / STEP) * STEP);
+    var lw = Math.max(MIN_SIZE.w, Math.floor(w / STEP) * STEP), fit = Math.min(1, w / lw);
+    var lh = Math.max(MIN_SIZE.h, Math.floor(h / fit / STEP) * STEP);   // a narrow room is laid out taller, so the shrunk drawing still fills its height
     return { w: lw, h: lh, scale: Math.min(1, w / lw, h / lh) };
   }
 
