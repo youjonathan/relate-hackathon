@@ -1,3 +1,6 @@
-C=/work/check
-bash $C/case.sh probe-ask-deny $C/scenario-ask.json "Write /tmp/outside-relate-check.txt" $C/probe/probe.ts NO_AUTO=1 PROBE_ASK_DENY=1 RUN_TIMEOUT=300
-bash $C/case.sh probe-ask-allow $C/scenario-ask.json "Write /tmp/outside-relate-check.txt" $C/probe/probe.ts NO_AUTO=1 RUN_TIMEOUT=300 STANDIN_PORT=19002
+C=/work/check; K=KIT_SRC=$C/fakekit
+cp /work/plugin/relate.ts /tmp/relate.ts
+mkdir -p /out/fake
+# (g) the task tool starts a child session: its hook JSON carries parent_session_id
+echo '{}' > /out/fake/g.json
+bash $C/case.sh e2e-task-parent $C/v2-task.json "Use the task tool" /tmp/relate.ts $K FAKE_HOOK_LOG=/out/fake/g.log FAKE_HOOK_CONFIG=/out/fake/g.json

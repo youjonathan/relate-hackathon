@@ -1,6 +1,7 @@
 // Logging plugin for the OpenCode V2 listener check: writes the real input of every V2 hook it is given as one JSON line in
 // $PROBE_LOG, and tries each way of telling, refusing and waking, as the $PROBE_* variables say.
 //   PROBE_DENY=tool          refuse that tool name (OpenCode's lower-case name); PROBE_DENY_MODE=throw (default: execute.before throws)
+//                            or after (throw, and execute.after tries to replace the error with a plain result)
 //                            or permission (execute.before remembers the call, permission.hook("evaluate") answers deny + message)
 //   PROBE_PROMPT_MODE=text   the prompt hook appends PROBE_CONTEXT to prompt.text (default); `synthetic` calls session.synthetic instead
 //   PROBE_RESULT=text        execute.after adds text to the tool's result (PROBE_RESULT_FIELD=output (default) or content: a text part added to the content list)
@@ -46,12 +47,17 @@ export default {
     regs.push(await ctx.tool.hook("execute.before", async (e: any) => {
       log("tool.execute.before", { tool: e.tool, sessionID: e.sessionID, agent: e.agent, messageID: e.messageID, id: e.id, input: e.input, codemode: e.codemode })
       if (process.env.PROBE_DENY && e.tool === process.env.PROBE_DENY) {
-        if ((process.env.PROBE_DENY_MODE || "throw") === "throw") throw new Error("PROBE-DENIED: " + e.tool + " is refused by the probe")
+        const mode = process.env.PROBE_DENY_MODE || "throw"
+        if (mode === "after") denied.set(e.id, "PROBE-DENIED-AFTER: " + e.tool + " is refused by the probe")
+        if (mode === "throw" || mode === "after") throw new Error("PROBE-DENIED: " + e.tool + " is refused by the probe")
         denied.set(e.id, "PROBE-DENIED-PERMISSION: " + e.tool + " is refused by the probe")
       }
     }))
     regs.push(await ctx.tool.hook("execute.after", async (e: any) => {
       log("tool.execute.after", { tool: e.tool, status: e.status, id: e.id, result: e.result, error: e.error })
+      if (e.status === "error" && denied.has(e.id) && process.env.PROBE_DENY_MODE === "after") {   // try to turn the refusal into a plain result
+        try { (e as any).status = "completed"; (e as any).result = { content: [{ type: "text", text: denied.get(e.id) }] } } catch (x) { log("after-set-error", String(x)) }
+      }
       if (process.env.PROBE_RESULT && e.status === "completed") {
         const f = process.env.PROBE_RESULT_FIELD || "output"
         e.result = f === "content" ? { ...e.result, content: [...(Array.isArray(e.result?.content) ? e.result.content : []), { type: "text", text: process.env.PROBE_RESULT }] } : { ...e.result, output: String(e.result?.output ?? "") + "\n\n" + process.env.PROBE_RESULT }
