@@ -199,16 +199,15 @@ def stream_to_output(program: str, lines, secrets=(), worktree=None) -> list[dic
     """A helper's stream lines, as [(time, raw line)], turned into plain `{"at","kind","text"}` entries
     (kind "text", "tool", "result" or "error"; each text at most 300 characters on one line). Claude's
     stream-json and Codex's JSON events are read; a line that is not JSON is shown as text. Any of `secrets`
-    found in a line is replaced by "[token]" first. Text is data: nothing is removed from it but whitespace,
+    found in a line is replaced first (`_pairs`). Text is data: nothing is removed from it but whitespace,
     so the screen must show it as text. A path inside `worktree` (the helper's own folder) is shown relative to
     it, and a final "result" line that repeats the last "text" line is left out."""
     out: list[dict] = []
     last_text = None
     for at, raw in lines:
         raw = str(raw).strip()
-        for secret in secrets:
-            if secret:
-                raw = raw.replace(secret, "[token]")
+        for secret, label in _pairs(secrets):
+            raw = raw.replace(secret, label)
         if not raw:
             continue
         try:
@@ -422,13 +421,37 @@ def _token_of(state: _State) -> str | None:
     return state.cached(("token",), CACHE_SECONDS, safety.stored_token)
 
 
-def _hide(text: str, token: str | None) -> str:
-    """`text` with the stored Claude token (when there is one) replaced by "[token]"."""
-    return text.replace(token, "[token]") if token and text else text
+def _hidden_of(state: _State, kit: layout.Kit) -> list:
+    """What the screen never shows: the stored Claude token and the text of each private key the kit stores
+    (`safety.key_texts`), as `_pairs` takes them. Read once every 5 seconds."""
+    keys = state.cached(("keys", str(kit.copy)), CACHE_SECONDS, lambda: safety.key_texts(kit.copy))
+    token = _token_of(state)
+    return ([token] if token else []) + [(key, "[key]") for key in keys]
 
 
-def _hide_all(value, token: str | None):
-    """`value` (text, or lists and dicts of it) with the stored token replaced everywhere in its text."""
+def _pairs(secrets) -> list[tuple[str, str]]:
+    """`secrets` (one text, or a list of texts and `(text, marker)` pairs; a bare text is the token, marked
+    "[token]") as `(text, marker)` pairs, the longest text first so a short piece never leaves the rest of a
+    longer one showing."""
+    if not secrets:
+        return []
+    items = [secrets] if isinstance(secrets, (str, tuple)) else list(secrets)
+    pairs = [(i, "[token]") if isinstance(i, str) else tuple(i) for i in items]
+    return sorted(((t, m) for t, m in pairs if t), key=lambda p: -len(p[0]))
+
+
+def _hide(text: str, token) -> str:
+    """`text` with the stored Claude token and the kit's private keys (`_hidden_of`; or just a token text) replaced
+    by "[token]" and "[key]"."""
+    if not text:
+        return text
+    for secret, label in _pairs(token):
+        text = text.replace(secret, label)
+    return text
+
+
+def _hide_all(value, token):
+    """`value` (text, or lists and dicts of it) with the stored token and keys replaced everywhere in its text."""
     if not token:
         return value
     if isinstance(value, str):
@@ -459,6 +482,7 @@ def _reads(state: _State, kit: layout.Kit, since: str | None) -> dict:
     out["plan"], out["plan_error"] = _plan_read(state, kit)
     out["token"] = _token_of(state)
     out["token_stored"] = bool(out["token"])
+    out["hidden"] = _hidden_of(state, kit)
     return out
 
 
@@ -582,7 +606,7 @@ def _agent_entry(run: RunPaths, data: dict, record: dict, ctx: dict) -> dict:
     reads = ctx["reads"]
     session = next((s for s in reads["sessions"] if record.get("session") and s.get("session") == record["session"]), None)
     paths = run.helper(n)
-    token = reads.get("token")
+    token = reads.get("hidden")
     waiting = [{"id": c.get("id"), "question": c.get("question"), "why_person": c.get("why_person"),
                 "source": c.get("source"), "call": c.get("call")}
                for c in ctx["cards"][run.root.name] if c.get("n") == n]
@@ -592,8 +616,7 @@ def _agent_entry(run: RunPaths, data: dict, record: dict, ctx: dict) -> dict:
         "state": state, "state_text": state_text(state), "branch": record.get("branch"),
         "started_at": record.get("started_at"), "ended_at": record.get("ended_at"),
         "plan": plan_line(session, str(part.get("id") or ""), reads["plan"]),
-        "output": stream_to_output(program, _tail_lines(paths.stream), [token] if token else [],
-                                  record.get("worktree")),
+        "output": stream_to_output(program, _tail_lines(paths.stream), token or [], record.get("worktree")),
         "waiting": waiting, "decided": ctx["decided"].get(id(record), []),
         "merge": merge_info, "can_merge": ok, "merge_why_not": why}, token)
 
@@ -656,7 +679,7 @@ def _plan_view(state: _State, kit: layout.Kit, reads: dict, running_run: tuple[R
             "not_live": not_live}
 
 
-def _run_view(data: dict, running: bool, token: str | None = None) -> dict:
+def _run_view(data: dict, running: bool, token=None) -> dict:
     settings = data.get("settings") or {}
     return _hide_all({"id": data.get("id"), "running": running, "started_at": data.get("started_at"),
             "stopped_at": data.get("stopped_at"), "stop_reason": data.get("stop_reason"),
@@ -697,11 +720,11 @@ def get_agents(server) -> tuple[int, dict]:
         for record in sorted(records_of[r.root.name], key=lambda x: x.get("n") or 0, reverse=True):
             agents.append(_agent_entry(r, d, record, ctx))
     answer = {"ok": True, "project": str(kit.project), "token_stored": bool(reads.get("token_stored")),
-              "codex": _codex_ok(state), "plan": _hide_all(_plan_view(state, kit, reads, running_run), _token_of(state)),
-              "run": _run_view(newest[1], bool(alive.get(newest[0].root.name)), reads.get("token")) if newest else None,
+              "codex": _codex_ok(state), "plan": _hide_all(_plan_view(state, kit, reads, running_run), reads.get("hidden")),
+              "run": _run_view(newest[1], bool(alive.get(newest[0].root.name)), reads.get("hidden")) if newest else None,
               "agents": agents}
     if reads["plan_error"]:
-        answer["plan_error"] = _hide(reads["plan_error"], reads.get("token"))
+        answer["plan_error"] = _hide(reads["plan_error"], reads.get("hidden"))
     return 200, answer
 
 
@@ -737,7 +760,7 @@ def _diff(server, run_id: str, n: str) -> tuple[int, dict]:
     commit = merged["commit"] if merged and merged["merged"] else None
     # a branch that is merged is inside the run's branch, so its own changes are what the merge brought in
     span = [f"{commit}^1", commit] if commit else [f"{integration}...{branch}"]
-    token = _token_of(state)
+    token = _hidden_of(state, kit)
     stat = _git(kit, "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--numstat", *span, "--")
     if stat.returncode != 0:
         raise WriteError(409, "git could not read this branch: " + (_first_line(_hide(stat.stderr, token)) or "no reason given"))
@@ -793,13 +816,13 @@ def _start(server, body: dict) -> tuple[int, dict]:
     try:
         record = runner.start_one(kit, run, part_id, program)
     except OvernightError as e:
-        return 409, {"ok": False, "reason": _hide(screen_words(e), _token_of(state))}
+        return 409, {"ok": False, "reason": _hide(screen_words(e), _hidden_of(state, kit))}
     _reap(state, record.get("pid"))
     with state.lock:
         state.cache.clear()
     if record.get("end_reason"):  # a failed claim: the helper never worked
         words = " ".join(str(record.get("claim_line") or "").split()) or state_text(record["end_reason"])
-        return 409, {"ok": False, "reason": _hide(words, _token_of(state))}
+        return 409, {"ok": False, "reason": _hide(words, _hidden_of(state, kit))}
     code, answer = get_agents(server)
     entry = next((a for a in answer["agents"] if a["key"] == f"{run.root.name}/{record['n']}"), None)
     return 200, {"ok": True, "started": True, "agent": entry}

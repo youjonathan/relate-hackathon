@@ -92,13 +92,23 @@ def _reason_line(done: subprocess.CompletedProcess, none: str) -> str:
     return fatal[0] if fatal else lines[-1] if lines else none
 
 
+def _key_texts(folder: Path) -> list[str]:
+    """The texts that stand for the kit's private keys (`safety.key_texts`), the copy being the one the project's
+    kit file names (it is in the shared git folder, read from any folder of the project). Nothing when the
+    kit or the keys are not there."""
+    values = layout.hooks.read_kit(folder) or {}
+    return safety.key_texts(values.get("RELATE_COPY") or None)
+
+
 def commit_wip(worktree: Path, message: str, secret_files: list | None = None,
-               problems: list | None = None) -> str | None:
+               problems: list | None = None, key_files: list | None = None) -> str | None:
     """Commits everything in the worktree (`git add -A` follows `.gitignore` and `.git/info/exclude`, where
     the hooks' state folders are), except any file holding the stored Claude token: those are unstaged
     (`git reset -q -- <file>`), left in the folder uncommitted, and their names are appended to
-    `secret_files` (the out-parameter the runner reads to make a card). With no stored token the check is
-    skipped. Uses the project's name and email, else All-Nighter's for that one commit. Returns the commit
+    `secret_files` (the out-parameter the runner reads to make a card). The same for a file holding the text of
+    a private key the kit stores (each key in the copy's `keys/` folder, `owner.key` in the config folder: see
+    `safety.key_texts`), named in `key_files` when that out-parameter is given, else in `secret_files`. With no
+    stored token the token check is skipped. Uses the project's name and email, else All-Nighter's for that one commit. Returns the commit
     id, None when there was nothing to commit or the commit failed; a failed `git add`, `git diff` or commit also appends git's reason (its first `fatal:` or `error:` line, else its last) to
     `problems` (the out-parameter), so a caller can tell the two apart."""
     worktree = Path(worktree)
@@ -114,6 +124,14 @@ def commit_wip(worktree: Path, message: str, secret_files: list | None = None,
             _git(worktree, "reset", "-q", "--", name)
         if held and secret_files is not None:
             secret_files.extend(held)
+    texts = _key_texts(worktree)
+    if texts:
+        keyed = safety.files_holding(worktree, texts)
+        for name in keyed:
+            _git(worktree, "reset", "-q", "--", name)
+        out = key_files if key_files is not None else secret_files
+        if keyed and out is not None:
+            out.extend(keyed)
     staged = _git(worktree, "diff", "--cached", "--quiet")
     if staged.returncode == 0:
         return None
@@ -278,6 +296,7 @@ def _restore(tree: Path, branch_ref: str | None, before: str | None) -> None:
 
 HOOKS_REASON = "it changes the hooks' own files: "
 TOKEN_REASON = "a commit of it holds the stored Claude token"
+KEYS_REASON = "a commit of it holds a private key of the kit"
 NO_TOKEN_READ = ("the stored Claude token could not be read from the Keychain, so its history could not be "
                  "checked for it")
 NOT_CHECKED = "it could not be checked for the stored Claude token or for changes to the hooks' own files"
@@ -397,22 +416,23 @@ def _hook_files_changed(tree: Path, branch: str, base: str = "HEAD", shallow_fil
     return sorted(found)
 
 
-def _history_holds_token(folder: Path, start: str, branch: str, expected: bool, shallow_file=None) -> bool:
-    """Whether a commit in `start..branch` holds the stored token. With no token readable: False when this
-    run's helpers did not use one, `CouldNotCheck` when they did. Raises `CouldNotCheck` for a git failure
-    or a read past `HISTORY_TIMEOUT`."""
+def _history_holds(folder: Path, start: str, branch: str, expected: bool, shallow_file=None) -> str | None:
+    """`TOKEN_REASON` when a commit in `start..branch` holds the stored token, else `KEYS_REASON` when one holds
+    the text of a private key the kit stores (`safety.key_texts`), else None; one read of the history for both
+    (within `HISTORY_TIMEOUT`). With no token readable: the token is not looked for when this run's helpers
+    did not use one, `CouldNotCheck` when they did. No keys to find (no kit keys) is not an error. Raises
+    `CouldNotCheck` for a git failure or a read past `HISTORY_TIMEOUT`."""
     token = safety.stored_token()
-    if not token:
-        if expected:
-            raise CouldNotCheck(NO_TOKEN_READ)
-        return False
+    if not token and expected:
+        raise CouldNotCheck(NO_TOKEN_READ)
     try:
-        return safety.history_holds(folder, start, branch, token, timeout=HISTORY_TIMEOUT, strict=True,
-                                    shallow_file=shallow_file)
+        found = safety.history_finds(folder, start, branch, {"token": token, "keys": _key_texts(folder)},
+                                     timeout=HISTORY_TIMEOUT, strict=True, shallow_file=shallow_file)
     except subprocess.TimeoutExpired:
         raise CouldNotCheck("reading its history took too long") from None
     except RuntimeError:
         raise CouldNotCheck("git could not read its history") from None
+    return TOKEN_REASON if "token" in found else KEYS_REASON if "keys" in found else None
 
 
 def unsafe_check(folder: Path, branch: str, integration: str, fallback_start: str | None = None,
@@ -434,8 +454,7 @@ def unsafe_check(folder: Path, branch: str, integration: str, fallback_start: st
     names = _hook_files_changed(folder, tip, found, shallow_file)
     if names:
         return HOOKS_REASON + ", ".join(names), tip
-    held = _history_holds_token(folder, found, tip, expected_token, shallow_file)
-    return (TOKEN_REASON if held else None), tip
+    return _history_holds(folder, found, tip, expected_token, shallow_file), tip
 
 
 def unsafe_reason(folder: Path, branch: str, integration: str, fallback_start: str | None = None,
@@ -534,14 +553,15 @@ def _try_merge(integration_worktree: Path, branch: str, test_cmd: str | None, ti
 
     Before anything is merged the branch is refused (no merge, no tests) when it changes the hooks' own
     files (`.relate-hook`, `.claude/settings.json`, `.claude/settings.local.json`, anything under `.codex/`)
-    or when a commit since the branch started holds the stored Claude token (the start is `start`: the commit
+    or when a commit since the branch started holds the stored Claude token or the text of a private key the kit
+    stores (`KEYS_REASON`; the start is `start`: the commit
     the helper's branch was made from, else the run's first commit, both saved by the run; with neither, the
     integration branch's head). A check that cannot be made (git fails, the history read takes too long, the
     stored token cannot be read though the run's helpers used it) merges nothing and says so in the reason.
     Returns {"merged","commit","tests_passed","reason"}, plus "tests_sandboxed": False when the test
     command ran without `sandbox-exec` (then the reason says so), plus "card_question" and "card_why" when
     the refusal is one a person must look at: "card_why" is the line of `prompt.PERSON_LIST` that applies
-    (the token in the history: line 11) or "a call the run does not let a helper make" (the hooks' own
+    (the token or a key in the history: line 11) or "a call the run does not let a helper make" (the hooks' own
     files changed), and "card_question" is one plain question."""
     tree = Path(integration_worktree)
     if not test_cmd or not str(test_cmd).strip():
@@ -554,13 +574,17 @@ def _try_merge(integration_worktree: Path, branch: str, test_cmd: str | None, ti
         if not _commit_exists(tree, start, shallow_file):
             raise CouldNotCheck("where the branch started cannot be found")
         changed = _hook_files_changed(tree, tip, start, shallow_file)
-        held = False if changed else _history_holds_token(tree, start, tip, expected_token, shallow_file)
+        held = None if changed else _history_holds(tree, start, tip, expected_token, shallow_file)
     except CouldNotCheck as error:
         return {"merged": False, "commit": None, "tests_passed": None,
                 "reason": f"{NOT_CHECKED} ({error}), so nothing was merged"}
     if changed:
         return _refused(HOOKS_REASON + ", ".join(changed),
                         f"{branch} changes {', '.join(changed)}; may that stay out of the merge?", NOT_A_HELPER_CALL)
+    if held == KEYS_REASON:
+        return _refused(KEYS_REASON,
+                        f"{branch} holds a private key of the kit in its history; it is not merged. Who removes it?",
+                        _person_line(11))
     if held:
         return _refused(TOKEN_REASON,
                         f"{branch} holds the stored Claude token in its history; it is not merged. Who removes it?",
