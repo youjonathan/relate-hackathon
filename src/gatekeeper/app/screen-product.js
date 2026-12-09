@@ -188,14 +188,13 @@
   }
 
   // Who a tap on Talk's "Who takes <part>?" handed the part to, until that helper's claim arrives: the Talk dock's own
-  // feed holds the hand-off as the Team message `handed:<part id>` ("Handed X to maya's laptop, where priya-claude is free.").
+  // feed holds the hand-off as the Team message `handed:<part id>`, whose field `handed_to` is the helper's name.
   function handedTo(partId) {
     var feed = App.talkDock && App.talkDock.state ? App.talkDock.state().feed : null;
     var msgs = (feed && feed.team && feed.team.messages) || [];
     for (var i = 0; i < msgs.length; i++) {
       if (msgs[i].id !== 'handed:' + partId) continue;
-      var m = /, where (.+) is free\.\s*$/.exec(String(msgs[i].text || ''));
-      return m ? m[1] : '';
+      return String(msgs[i].handed_to || '');
     }
     return '';
   }

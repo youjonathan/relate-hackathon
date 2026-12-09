@@ -1,6 +1,7 @@
 """The Product screen (src/gatekeeper/app/screen-product.js), run in node through tests/js/app_harness.cjs
 with made-up answers shaped like the real ones and holding the saved example's own values."""
 
+import json
 import re
 from copy import deepcopy
 
@@ -526,3 +527,18 @@ def test_css_hover_wrapped_names_and_statement_width():
     assert ".pr-tl{max-width:432px}" in css
     assert "line-height:35px" not in css.split(".pr-row>.nm{")[1].split("}")[0]
     assert 'class="ov-tl pr-tl"' in run(answers_after())["screen"]
+
+
+def test_handed_to_comes_from_the_field_of_talks_message_even_when_the_sentence_is_reworded(monkeypatch):
+    from gatekeeper import talkchat
+    monkeypatch.setattr(talkchat, "TAKE_HANDED", "{laptop} will do {part} with {helper} at the wheel.")
+    said = talkchat.handed_messages([{"part": "choice-maya-texts", "title": "Texts", "laptop": "priya", "helper": "priya-claude",
+                                      "at": "2026-11-28T12:00:00Z", "by": "maya", "brief": "", "handout": "h1"}])[0]
+    assert "is free" not in said["text"] and said["handed_to"] == "priya-claude"
+    public = {k: v for k, v in said.items() if not k.startswith("_")}   # what /api/talk sends
+    feed = {"team": {"messages": [public]}}
+    dock = "App.talkDock={state:function(){return {feed:" + json.dumps(feed) + "};}};"
+    out = run(answers_after(), steps=[{"eval": dock}, {"hash": "#/product/choice-maya-texts"}])
+    now = rows_of(out["steps"][1]["screen"], "In it now")
+    texts_row = [r for r in now if 'class="nm">Texts<' in r][0]
+    assert "Handed to priya-claude" in texts_row and "No one is building" not in texts_row

@@ -235,6 +235,7 @@ def test_a_tap_on_who_takes_hands_the_part_to_that_helpers_laptop_and_the_agent_
     assert by_id(body, "team", "take:choice-maya-texts:q") is None
     said = by_id(body, "team", "handed:choice-maya-texts")
     assert said["text"] == f"Handed Texts to {laptop}'s laptop, where priya-claude is free."
+    assert said["handed_to"] == "priya-claude"   # the helper's name is its own field, which the screens read
     assert said["edit"] == {"label": "Brief for the helper", "text": "Take Texts, please.", "max": 2000, "opener": "Edit the brief"}
     assert said["note"] == "Brief for the helper: Take Texts, please."   # the brief shows once, as the note
     assert [b["label"] for b in said["buttons"]] == ["Update the brief"]
