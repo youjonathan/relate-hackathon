@@ -2,7 +2,7 @@
 
 `facts` turns the answers the page already gives (`PageData.changes`, `change`, `helpers`, `event`)
 and the earlier talk turns into numbered plain lines. `ask` sends them, the product state and the
-question to Claude on the person's own `ANTHROPIC_API_KEY` (never the relay), and `validate_answer`
+question to Claude through the person's own Claude Code, or their own `ANTHROPIC_API_KEY` (never the relay), and `validate_answer`
 keeps only an answer whose every sentence cites lines that exist. `to_turn` makes the dict that
 `talkrecords` records. Nothing here writes to the graph, signs, or reads any other part of the plan.
 

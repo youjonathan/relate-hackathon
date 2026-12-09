@@ -12,11 +12,11 @@ items, and when they last looked, in `DIR/talk/next/<person>.json`; the queue's 
 asked, a hand-off, a message, a said-back line, a claim), each as a numbered fact line in fixed words with its time,
 and, for a line about a part, what that part's demo steps show (`demostate`, in fixed words) so a helper's word is
 checked against the record before the team hears it. At most `news_shown` lines show as they are; with more, one call
-on the person's own key writes a few sentences that cite them (`news_facts`, `news_body`, `validate_news`), and a
+through the person's own Claude Code or key writes a few sentences that cite them (`news_facts`, `news_body`, `validate_news`), and a
 sentence that states a demo result no cited line says is refused. The decision itself is never news.
 
 The model only writes the reason for a suggestion. `suggestion_facts` numbers the question, its options and its
-notes; `ask` sends them to Claude on the person's own `ANTHROPIC_API_KEY` (never the relay); `validate` keeps an
+notes; `ask` sends them to Claude through the person's own Claude Code or `ANTHROPIC_API_KEY` (never the relay); `validate` keeps an
 answer only when its option is one of the question's and every sentence cites lines that exist. The caps, the system
 prompt and the template are the `talk_next` section of `assistant_contract.json`. A suggestion never picks: a person
 picks on the question's own page.
@@ -586,7 +586,7 @@ def news_body(facts: list[dict]) -> dict:
 
 
 def ask_news(facts: list[dict]) -> dict:
-    """The model's summary, not yet validated; the same rules as `ask` (own key only, one plain line on failure)."""
+    """The model's summary, not yet validated; the same rules as `ask` (Claude Code or own key, never the relay, one plain line on failure)."""
     if not assistant.connected():
         raise TalkNextError(NEWS_NO_KEY)
     key = assistant._key()   # "" on the Claude Code path

@@ -142,6 +142,8 @@ class Lookback:
 def _message(request: dict) -> dict:
     """One Messages request with the person's key: the whole answer message, or SuggestionError (the Notes
     assistant's own lines for a failure)."""
+    if not assistant._key():
+        raise SuggestionError(assistant.NOT_CONNECTED)   # never a request with an empty key
     url = os.environ.get("RELATE_ANTHROPIC_URL") or assistant.ANTHROPIC_URL
     headers = {"x-api-key": assistant._key(), "anthropic-version": assistant.CONTRACT["anthropic_version"],
                "content-type": "application/json"}

@@ -55,7 +55,7 @@ def good_event(stdin):
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     pasted = stdin.split("<pasted>\n", 1)[1].rsplit("\n</pasted>", 1)[0]
-    return mod.event_suggestion(pasted)
+    return mod.event_suggestion(pasted.replace("\uff20", "@"))   # a model reads the full-width sign as the plain one
 
 
 def good_talk(stdin, schema):

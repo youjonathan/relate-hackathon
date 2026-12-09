@@ -1338,7 +1338,7 @@ def test_an_interrupt_while_the_page_server_starts_stops_it_and_its_process_id_w
     home.logs.mkdir()
     seen = {}
 
-    def fake_spawn(argv, log_path, cwd):
+    def fake_spawn(argv, log_path, cwd, drop=()):
         return subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"], start_new_session=True)
 
     def interrupted(check, seconds, step=0.2):
@@ -1365,7 +1365,7 @@ def test_the_page_server_is_started_with_the_projects_folder_for_the_demo_check(
     home.logs.mkdir()
     seen = {}
 
-    def fake_spawn(argv, log_path, cwd):
+    def fake_spawn(argv, log_path, cwd, drop=()):
         seen["argv"] = argv
         return subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"], start_new_session=True)
 

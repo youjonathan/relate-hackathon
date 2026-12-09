@@ -913,6 +913,7 @@ class Runner:
         is not set, so the person's browser opens for the passkey."""
         env = {k: v for k, v in os.environ.items() if k not in ("RELATE_NO_BROWSER", SWITCHES_ENV)}
         env.update({k: v for k, v in self.mac.switch_env().items() if v is not None})
+        env["RELATE_ASSISTANT_CLAUDE"] = "/usr/bin/false"   # `start` passes --claude-code: the page server's answers never use the real claude (the helpers' own `claude` runs are the check)
         proc = subprocess.Popen([str(a) for a in argv], cwd=str(cwd), env=env)
         self.children.append(proc)
         return proc

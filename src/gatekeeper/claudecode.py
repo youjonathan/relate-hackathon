@@ -27,24 +27,32 @@ from . import assistant, crew, crewwrites
 COMMAND_ENV = "RELATE_ASSISTANT_CLAUDE"  # the command that runs `claude`, for tests (the stand-in); wins over the crew's
 INSTALL_PLACES = ("~/.local/bin/claude", "~/.claude/local/claude", "/opt/homebrew/bin/claude", "/usr/local/bin/claude")
 CHECK_EVERY = 60       # seconds before a page read asks `claude auth status` again (in the background)
+FIRST_CHECK_WAIT = 5   # seconds `enable` waits for the first check
 CHECK_LIMIT = 30       # seconds `claude auth status` may take
 MAX_TURNS = "3"        # the structured answer is a tool call of its own, so one turn may not be enough
 OUTPUT_LIMIT = 4_000_000  # bytes of the program's output that are read
 
-NOT_SIGNED_IN = "Claude Code on this laptop is not signed in. Open Terminal, run claude once and sign in."
-NOT_FOUND = "Claude Code is not installed on this laptop, so it cannot write an answer."
-BUSY = "Claude Code has used its limit or is busy. Try again in a minute."
-TIMED_OUT = "Claude Code did not answer in time. Try again in a minute."
-UNREADABLE = "Claude Code's answer could not be read."
-COULD_NOT = "Claude Code could not write an answer. Try again in a minute."
+NOT_SIGNED_IN = "Claude Code on this laptop is not signed in. Open Terminal, run claude once and sign in."  # stand-in words: Jonathan\'s pick
+NOT_FOUND = "Claude Code is not installed on this laptop, so it cannot write an answer."  # stand-in words: Jonathan\'s pick
+BUSY = "Claude Code has used its limit or is busy. Try again in a minute."  # stand-in words: Jonathan\'s pick
+TIMED_OUT = "Claude Code did not answer in time. Try again in a minute."  # stand-in words: Jonathan\'s pick
+UNREADABLE = "Claude Code's answer could not be read."  # stand-in words: Jonathan\'s pick
+COULD_NOT = "Claude Code could not write an answer. Try again in a minute."  # stand-in words: Jonathan\'s pick
 
 # What keeps the person's own setup out of a print-mode run without dropping their login (never `--bare`: it
 # ignores the login). `--safe-mode` turns off their CLAUDE.md files, skills, plugins, hooks, MCP servers, agents,
 # output styles and themes and keeps auth, model choice and permissions; `--restricted` ignores their user, project
 # and local settings files; the two environment names stop auto-memory and CLAUDE.md discovery.
+# `@path` in a prompt can attach a file, even outside the working folder, and the team's words go on stdin: every `@`
+# in them becomes the full-width `＠` (U+FF20), which no `@`-mention reads; and every file, search and shell tool is
+# denied by name beside the empty `--tools ""`, with a `Read(**)` deny in the `--settings` JSON as a third lock.
+AT_SIGN = "\uff20"
+DENIED_TOOLS = "mcp__*,Read,Grep,Glob,LS,NotebookRead,Edit,Write,WebFetch,WebSearch,Bash"
+SETTINGS = json.dumps({"permissions": {"deny": ["Read(**)", "Edit(**)", "Write(**)", "Bash", "WebFetch", "WebSearch"]}})
 ISOLATION_ENV = {"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1", "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"}
 
 _lock = threading.Lock()
+_running: set[int] = set()   # process ids of the runs in flight (each leads its own process group)
 _enabled = False
 _signed = False
 _checked_at: float | None = None   # when the last check began; None before the first
@@ -52,10 +60,13 @@ _checking = False
 
 
 def enable() -> None:
-    """Turn it on (the page server's `--claude-code`) and start the first sign-in check in the background."""
+    """Turn it on (the page server's `--claude-code`), run the first sign-in check and wait for it (up to
+    `FIRST_CHECK_WAIT` seconds, so the page's first read is true); later checks run in the background."""
     global _enabled
     _enabled = True
-    _refresh()
+    first = _refresh()
+    if first is not None:
+        first.join(FIRST_CHECK_WAIT)   # the first screen must not say "not connected" for a check still running
 
 
 def enabled() -> bool:
@@ -106,8 +117,12 @@ def _check() -> None:
     try:
         cmd = command()
         if cmd is not None:
-            out = subprocess.run([*cmd, "auth", "status"], capture_output=True, text=True, timeout=CHECK_LIMIT,
-                                 env=_environment(cmd), stdin=subprocess.DEVNULL, cwd=tempfile.gettempdir())
+            folder = tempfile.mkdtemp(prefix="relate-claude-")   # `auth status` takes no `--restricted`: a fresh empty folder
+            try:
+                out = subprocess.run([*cmd, "auth", "status"], capture_output=True, text=True, timeout=CHECK_LIMIT,
+                                     env=_environment(cmd), stdin=subprocess.DEVNULL, cwd=folder)
+            finally:
+                shutil.rmtree(folder, ignore_errors=True)
             status = json.loads(out.stdout)
             signed = isinstance(status, dict) and status.get("loggedIn") is True
     except (OSError, subprocess.SubprocessError, ValueError):
@@ -116,14 +131,16 @@ def _check() -> None:
         _signed, _checking = signed, False
 
 
-def _refresh() -> None:
-    """Start a check in the background unless one is running."""
+def _refresh() -> threading.Thread | None:
+    """Start a check in the background unless one is running (then None)."""
     global _checking, _checked_at
     with _lock:
         if _checking:
-            return
+            return None
         _checking, _checked_at = True, time.monotonic()
-    threading.Thread(target=_check, daemon=True).start()
+    thread = threading.Thread(target=_check, daemon=True)
+    thread.start()
+    return thread
 
 
 def signed_in() -> bool:
@@ -141,7 +158,7 @@ def argv_for(cmd: list[str], request: dict) -> list[str]:
     schema = request["output_config"]["format"]["schema"]
     return [*cmd, "-p", "--output-format", "json", "--model", request["model"],
             "--system-prompt", request["system"], "--json-schema", json.dumps(schema, ensure_ascii=False),
-            "--tools", "", "--disallowedTools", "mcp__*", "--max-turns", MAX_TURNS,
+            "--tools", "", "--disallowedTools", DENIED_TOOLS, "--settings", SETTINGS, "--max-turns", MAX_TURNS,
             "--no-session-persistence", "--restricted", "--strict-mcp-config", "--disable-slash-commands",
             "--safe-mode"]
 
@@ -151,6 +168,25 @@ def _run(argv: list[str], env: dict, message: str, cwd: str, timeout: float) -> 
     then stopped by the program's process id."""
     proc = subprocess.Popen(argv, cwd=cwd, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                             stderr=subprocess.DEVNULL, start_new_session=True)
+    with _lock:
+        _running.add(proc.pid)
+    try:
+        return _wait(proc, message, timeout)
+    finally:
+        with _lock:
+            _running.discard(proc.pid)
+
+
+def stop_all() -> None:
+    """Stop every run in flight, each process group by its process id (the page server's exit)."""
+    with _lock:
+        pids = list(_running)
+    for pid in pids:
+        with contextlib.suppress(OSError):
+            os.killpg(pid, signal.SIGKILL)
+
+
+def _wait(proc: subprocess.Popen, message: str, timeout: float) -> tuple[int, str] | None:
     try:
         out, _ = proc.communicate(message.encode("utf-8"), timeout=timeout)
     except subprocess.TimeoutExpired:
@@ -168,6 +204,18 @@ def _run(argv: list[str], env: dict, message: str, cwd: str, timeout: float) -> 
     with contextlib.suppress(OSError):
         os.killpg(proc.pid, signal.SIGKILL)   # nothing it started outlives it
     return proc.returncode, out[:OUTPUT_LIMIT].decode("utf-8", errors="replace")
+
+
+def _restored(value):
+    """The answer with every `＠` turned back into `@`, so a quote the model copied from the team's words still
+    matches the text it was copied from (the check on quotes is word for word)."""
+    if isinstance(value, str):
+        return value.replace(AT_SIGN, "@")
+    if isinstance(value, list):
+        return [_restored(v) for v in value]
+    if isinstance(value, dict):
+        return {k: _restored(v) for k, v in value.items()}
+    return value
 
 
 def _result_of(out: str) -> dict | None:
@@ -207,6 +255,9 @@ def ask(request: dict, *, timeout: float = assistant.TIMEOUT) -> dict:
         argv = argv_for(cmd, request)
     except (KeyError, IndexError, TypeError):
         raise assistant.SuggestionError(COULD_NOT) from None
+    if not isinstance(message, str):
+        raise assistant.SuggestionError(COULD_NOT)
+    message = message.replace("@", AT_SIGN)
     if len(message.encode("utf-8")) > assistant.LIMITS["max_body_bytes"]:
         raise assistant.SuggestionError("This text and product are too long to send in one request.")
     folder = tempfile.mkdtemp(prefix="relate-claude-")
@@ -223,7 +274,7 @@ def ask(request: dict, *, timeout: float = assistant.TIMEOUT) -> dict:
     if result is not None and result.get("is_error") is not True and code == 0:
         answer = result.get("structured_output")
         if isinstance(answer, dict):
-            return answer
+            return _restored(answer)
         text = result.get("result")
         if isinstance(text, str):
             try:
@@ -231,7 +282,7 @@ def ask(request: dict, *, timeout: float = assistant.TIMEOUT) -> dict:
             except ValueError:
                 raise assistant.SuggestionError(UNREADABLE) from None
             if isinstance(answer, dict):
-                return answer
+                return _restored(answer)
         raise assistant.SuggestionError(UNREADABLE)
     line = _failure(result, code)
     if line == NOT_SIGNED_IN and _enabled:

@@ -141,7 +141,7 @@ def test_an_event_suggestion_is_made_through_claude_code_and_saved_like_the_keys
         on_disk = json.loads(path.read_text(encoding="utf-8"))
         assert on_disk["kind"] == "event" and on_disk["source"] == "claude" and on_disk["status"] == "ready"
         (run,) = runs(env)
-        assert RULES.strip() in run["stdin"] and RULES.strip() not in " ".join(run["argv"])
+        assert RULES.strip().replace("@", "\uff20") in run["stdin"] and RULES.strip() not in " ".join(run["argv"])
     finally:
         out = page.stop()
     assert "Traceback" not in out

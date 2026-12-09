@@ -3,7 +3,7 @@
 address otherwise).
 
 A read answers from `talknext.next_thing` and, for an open question with at least two options, from its suggestion.
-The suggestion is one call to Claude on this laptop's own `ANTHROPIC_API_KEY`, started in the background by the read
+The suggestion is one call to Claude through this laptop's own Claude Code or `ANTHROPIC_API_KEY`, started in the background by the read
 that needs it (the facts are read in the request, so the thread never touches the page's read-only connection), and
 only one runs at a time. A ready suggestion is kept in `DIR/talk/next/suggestions/<key>.json`, one for each question,
 its options and the notes it saw, so the same evidence never asks twice. A failed call is remembered here for a minute
