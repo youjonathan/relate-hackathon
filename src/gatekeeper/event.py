@@ -1034,7 +1034,9 @@ def program_refusal(program: str) -> str | None:
     """Why a person cannot list a helper of this program, or None: a program with hooks hears for
     itself, and the research crew's helpers are not listed by a person."""
     from . import hooks, sorting
-    if program in hooks.PROGRAMS:
+    # OpenCode has hooks but a person may still list an OpenCode helper: one on a laptop without the plugin cannot hear, and a
+    # listing signed before the plugin existed (the saved example's maya-opencode) is checked again when it is replayed or arrives
+    if program in hooks.PROGRAMS and program != hooks.OPENCODE_TOOL:
         label = PROGRAM_LABELS.get(program, program)
         return (f"{label} has hooks, so a person cannot list a {label} helper: set up hooks for it "
                 "instead (./start and ./join install them) and it hears for itself")

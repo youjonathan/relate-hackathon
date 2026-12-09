@@ -1,4 +1,5 @@
-"""A helper whose program has no hooks (the saved example's maya-opencode) never hears: its row says so
+"""A helper whose program has no hooks (here aider; the saved example's maya-opencode is a listed OpenCode helper, which
+cannot hear because it is listed) never hears: its row says so
 instead of waiting (docs/app-screens.md). A Claude Code or Codex helper that has not heard is unchanged."""
 import copy
 import re
@@ -11,14 +12,14 @@ import test_screen_helpers as hp
 import test_screen_product as pr
 from test_pageserver import run_app
 
-LINE = "All-Nighter has no hooks for OpenCode, so it cannot hear."
-LEAD = "4 of 5 AI helpers have heard it. 1 cannot hear: All-Nighter has no hooks for OpenCode."
+LINE = "All-Nighter has no hooks for aider, so it cannot hear."
+LEAD = "4 of 5 AI helpers have heard it. 1 cannot hear: All-Nighter has no hooks for aider."
 META = {"display-name": "All-Nighter"}   # the name the page server writes into the page
 
 
 # ---- the AI helpers screen ----
 
-def helpers_spec(monkeypatch, tool="opencode", now=hp.NOW, everyone_but=True, tool_less=False):
+def helpers_spec(monkeypatch, tool="aider", now=hp.NOW, everyone_but=True, tool_less=False):
     """The saved example as the app has it: maya-opencode never heard (no Heard record); theo-codex-1 heard, so the
     only one not heard is the no-hooks one."""
     monkeypatch.setitem(hp.ANSWERS, "agent-maya-opencode", (None, None))
@@ -38,7 +39,7 @@ def maya_row(out):
 def test_the_opencode_row_shows_grey_not_heard_yet_and_the_no_hooks_line(monkeypatch):
     out = hp.go(helpers_spec(monkeypatch))
     t = re.sub(r"\s+", " ", maya_row(out))
-    assert "OpenCode Reminders Cannot hear " + LINE in t
+    assert "aider Reminders Cannot hear " + LINE in t
     assert 'class="pill soon"' in out["screen"] and "pill attn" not in out["screen"]
     assert "yet" not in LINE and "Not heard yet" not in re.sub(r"\s+", " ", maya_row(out))
     assert "Waiting for its next step" not in out["screen"] and "It will hear" not in out["screen"]
@@ -60,20 +61,20 @@ def test_two_with_no_hooks_read_two_have(monkeypatch):
     s = helpers_spec(monkeypatch)
     for h in s["answers"]["/api/helpers"]["helpers"]:
         if h["id"] == "agent-theo-codex2":
-            h["tool"] = "opencode"
+            h["tool"] = "aider"
     monkeypatch.setitem(hp.ANSWERS, "agent-theo-codex2", (None, None))
     s = dict(hp.spec(helpers=s["answers"]["/api/helpers"]["helpers"]), meta=META)
-    assert "3 of 5 AI helpers have heard it. 2 cannot hear: All-Nighter has no hooks for OpenCode." in hp.text(hp.go(s)["screen"])
+    assert "3 of 5 AI helpers have heard it. 2 cannot hear: All-Nighter has no hooks for aider." in hp.text(hp.go(s)["screen"])
 
 
 def test_two_programs_read_one_or_the_other(monkeypatch):
     s = helpers_spec(monkeypatch)
     for h in s["answers"]["/api/helpers"]["helpers"]:
         if h["id"] == "agent-theo-codex2":
-            h["tool"] = "aider"
+            h["tool"] = "goose"
     monkeypatch.setitem(hp.ANSWERS, "agent-theo-codex2", (None, None))
     s = dict(hp.spec(helpers=s["answers"]["/api/helpers"]["helpers"]), meta=META)
-    assert "2 cannot hear: All-Nighter has no hooks for aider or OpenCode." in hp.text(hp.go(s)["screen"])
+    assert "2 cannot hear: All-Nighter has no hooks for goose or aider." in hp.text(hp.go(s)["screen"])
 
 
 def test_every_helper_heard_keeps_its_line_and_has_no_second_sentence():
@@ -118,10 +119,10 @@ def test_a_helper_with_no_program_keeps_waiting(monkeypatch):
     assert "Waiting for its next step" in out["screen"] and LINE not in out["screen"]
 
 
-def listed_spec(monkeypatch, waiting=False, now=hp.NOW):
+def listed_spec(monkeypatch, waiting=False, now=hp.NOW, tool="aider"):
     """The example as the app has it with maya-opencode listed by Maya (listed_by, one task taken at 11:00:21); with
     `waiting` theo-codex-1 has not heard yet (the example at 11:05)."""
-    s = helpers_spec(monkeypatch, now=now)
+    s = helpers_spec(monkeypatch, tool=tool, now=now)
     for h in s["answers"]["/api/helpers"]["helpers"]:
         if h["id"] == "agent-maya-opencode":
             h["listed_by"] = "Maya"
@@ -139,7 +140,7 @@ def listed_spec(monkeypatch, waiting=False, now=hp.NOW):
 
 
 NAMES_WAITING = ("3 of 5 AI helpers have heard it. 1 has not heard yet. "
-                 "1 cannot hear: All-Nighter has no hooks for OpenCode.")
+                 "1 cannot hear: All-Nighter has no hooks for aider.")
 
 
 def test_the_lead_names_the_waiting_helper_too_and_drops_it_once_it_hears(monkeypatch):
@@ -159,7 +160,7 @@ def test_two_waiting_read_have_not_heard_yet(monkeypatch):
 def test_a_listed_row_says_listed_by_under_its_program(monkeypatch):
     out = hp.go(listed_spec(monkeypatch))
     t = re.sub(r"\s+", " ", maya_row(out))
-    assert "maya-opencode yours OpenCode Listed by Maya Reminders Cannot hear " + LINE in t
+    assert "maya-opencode yours aider Listed by Maya Reminders Cannot hear " + LINE in t
     other = [r["text"] for r in hp.rows(out["screen"]) if "theo-codex-2" in r["text"]][0]
     assert "Listed by" not in other
 
@@ -196,9 +197,9 @@ def product_answers(tool):
 
 
 def test_the_product_screen_shows_the_grey_pill_the_second_sentence_and_names_no_late_helper():
-    out = run_app({"defaults": False, "answers": product_answers("opencode"), "hash": "#/product", "meta": META}, pr.SCREEN)
+    out = run_app({"defaults": False, "answers": product_answers("aider"), "hash": "#/product", "meta": META}, pr.SCREEN)
     t = pr.text(out["screen"])
-    assert "4 of 5 AI helpers have heard the last change. 1 cannot hear: All-Nighter has no hooks for OpenCode." in t
+    assert "4 of 5 AI helpers have heard the last change. 1 cannot hear: All-Nighter has no hooks for aider." in t
     assert "Waiting for its next step" not in t and "It will hear" not in t and "pill attn" not in out["screen"]
     assert "maya-opencode has not heard" not in t and "Copy a message" not in t
     assert "Cannot hear" in out["screen"] and 'class="pill soon"' in out["screen"]
@@ -208,14 +209,14 @@ def test_the_product_screen_names_the_waiting_helper_too():
     a = pr.answers_after(heard_theo1=False)
     for h in a["/api/helpers"]["helpers"]:
         if h["id"] == "agent-maya-opencode":
-            h["tool"] = "opencode"
+            h["tool"] = "aider"
             h["heard"] = [{"version": pr.V2, "heard": False, "at": None}]
     for p in a["/api/graph?version=" + pr.V2]["paths"]:
         if p["helper"] == "agent-maya-opencode":
             p.update(answer=None, lit=False, heard_at=None)
     t = pr.text(run_app({"defaults": False, "answers": a, "hash": "#/product", "meta": META}, pr.SCREEN)["screen"])
     assert ("3 of 5 AI helpers have heard the last change. 1 has not heard yet. "
-            "1 cannot hear: All-Nighter has no hooks for OpenCode.") in t
+            "1 cannot hear: All-Nighter has no hooks for aider.") in t
 
 
 def test_the_product_screen_is_unchanged_for_a_helper_with_hooks():
@@ -240,7 +241,7 @@ def change_spec(tool, after=48):
 
 
 def test_the_change_page_shows_the_line_and_no_late_count_for_it():
-    out = ch.run_screen(change_spec("opencode", after=3000))
+    out = ch.run_screen(change_spec("aider", after=3000))
     assert LINE in out["screen"] and "Cannot hear" in out["screen"] and "Not heard yet" not in out["screen"].replace("Not heard yet</span></span><span class=\"secs\">", "", 0)
     assert "Waiting" not in out["screen"] and "It will hear" not in out["screen"] and "will hear at its next" not in out["screen"]
     assert "pill attn" not in out["screen"] and "not heard for" not in ch.text(out["screen"])
@@ -263,7 +264,7 @@ def graph_answers(tool):
 
 
 def test_the_graph_panel_says_the_line_once_and_nothing_is_late():
-    out = run_app({"answers": graph_answers("opencode"), "meta": META, "steps": [{"canvas": {"helper": gl.ODD_HELPER}}]})
+    out = run_app({"answers": graph_answers("aider"), "meta": META, "steps": [{"canvas": {"helper": gl.ODD_HELPER}}]})
     panel = out["els"]["props"]
     t = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", panel))
     assert t.count(LINE) == 1 and "Cannot hear" in t and "yet" not in t.split("Why this change")[0]
@@ -272,7 +273,7 @@ def test_the_graph_panel_says_the_line_once_and_nothing_is_late():
 
 
 def test_the_graph_label_says_cannot_hear_and_a_helper_with_hooks_keeps_its_own_line():
-    out = run_app({"answers": graph_answers("opencode"), "meta": META})
+    out = run_app({"answers": graph_answers("aider"), "meta": META})
     assert out["renders"][-1]["view"]["helpers"][gl.ODD_HELPER]["line"] == "Cannot hear"
     out = run_app({"answers": graph_answers("claude-code"), "meta": META})
     assert out["renders"][-1]["view"]["helpers"][gl.ODD_HELPER]["line"].startswith("Not heard")
@@ -286,7 +287,7 @@ def test_the_graph_panel_is_unchanged_for_a_helper_with_hooks():
 
 # ---- the helper that cannot hear is never counted as not heard (the Graph card, the Graph toast, the change page) ----
 
-def graph_toast_answers(tool="opencode"):
+def graph_toast_answers(tool="aider"):
     """The Graph's answers with a third helper that can hear and has not: so the toast has someone still to wait for."""
     a = graph_answers(tool)
     path = copy.deepcopy(a["/api/graph?version=" + gl.quote(gl.ODD_VER, safe="")]["paths"][1])
@@ -305,7 +306,7 @@ def test_the_graph_card_counts_it_as_cannot_hear_never_as_not_heard_yet():
     t = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", out["els"]["props"]))
     assert "1 stopped, 1 not heard yet, 1 cannot hear" in t
     assert t.count("not heard yet") == 1   # the one that can hear, not the one with no hooks
-    only = run_app({"answers": graph_answers("opencode"), "meta": META, "steps": [{"canvas": {"card": True}}]})
+    only = run_app({"answers": graph_answers("aider"), "meta": META, "steps": [{"canvas": {"card": True}}]})
     t = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", only["els"]["props"]))
     assert "1 stopped, 1 cannot hear" in t and "not heard" not in t
 
@@ -316,13 +317,13 @@ def test_the_graph_toast_leaves_it_out_of_the_total_and_says_it_cannot_hear():
     spec = {"answers": answers, "meta": META}
     t = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", run_app(spec)["els"]["toastbox"]))
     assert "1 of 2 so far; 1 cannot hear" in t and "1 of 3" not in t
-    spec["answers"] = graph_answers("opencode")
+    spec["answers"] = graph_answers("aider")
     spec["answers"]["/api/changes"]["changes"][0]["at"] = "2026-11-28T12:00:40Z"   # the only one left cannot hear: nobody to wait for, so no toast
     assert run_app(spec)["els"]["toastbox"] == ""
 
 
 def test_the_change_page_groups_it_under_cannot_hear_and_not_under_has_not_heard():
-    html = ch.run_screen(change_spec("opencode", after=3000))["screen"]
+    html = ch.run_screen(change_spec("aider", after=3000))["screen"]
     groups = re.findall(r'<div class="thd">([^<]*)<span class="n">(\d+)</span></div>(.*?)(?=<div class="thd">|$)', html, re.S)
     by = {g[0]: (int(g[1]), g[2]) for g in groups}
     assert "Has not heard" not in by
@@ -330,3 +331,13 @@ def test_the_change_page_groups_it_under_cannot_hear_and_not_under_has_not_heard
     assert "maya-opencode" not in by.get("Heard", (0, ""))[1]
     late = ch.run_screen(change_spec("codex", after=3000))["screen"]   # with hooks, the same helper is one that has not heard
     assert "Has not heard" in late and "Cannot hear" not in late
+
+
+# ---- a listed OpenCode helper: OpenCode has hooks, so it cannot hear because it is listed ----
+
+def test_a_listed_opencode_row_says_it_is_listed_not_that_opencode_has_no_hooks(monkeypatch):
+    out = hp.go(listed_spec(monkeypatch, tool="opencode"))
+    t = re.sub(r"\s+", " ", maya_row(out))
+    assert "maya-opencode yours OpenCode Listed by Maya Reminders Cannot hear It is listed, so All-Nighter cannot tell it about changes." in t
+    assert "no hooks" not in out["screen"]
+    assert "4 of 5 AI helpers have heard it. 1 cannot hear: All-Nighter cannot tell 1 listed helper about changes." in hp.text(out["screen"])

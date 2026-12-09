@@ -140,3 +140,28 @@ def test_the_shared_status_line_names_the_plugin(world):
     assert any("OpenCode: the plugin with this clone's kit file" in line for line in lines)
     (hooks.common_dir(repo) / hooks.KIT_NAME).unlink()
     assert any("OpenCode: the plugin is here but this clone has no kit file" in line for line in hooks.shared_status([repo]))
+
+
+# ---- the two gaps the `--program opencode` build found ---------------------------------------------
+
+def test_session_work_reads_an_opencode_sessions_state_folder(tmp_path):
+    from gatekeeper import questionhooks
+    state = tmp_path / ".opencode" / "relate-hooks"
+    state.mkdir(parents=True)
+    (state / f"{hooks.sha16('ses_x')}.json").write_text(json.dumps({"work": {"id": "work-laptop-1"}}))
+    assert questionhooks.session_work(tmp_path, "ses_x") == "work-laptop-1"
+    assert questionhooks.session_work(tmp_path, "ses_other") is None
+
+
+def test_an_opencode_patch_that_adds_a_file_counts_as_a_file_it_made(tmp_path):
+    from types import SimpleNamespace
+    from gatekeeper import alreadybuilt
+    patch = "*** Begin Patch\n*** Add File: src/new.py\n+x = 1\n*** End Patch\n"
+    for program, codex, opencode in (("opencode", False, True), ("codex", True, False)):
+        run = SimpleNamespace(codex=codex, opencode=opencode, folder=tmp_path, cwd=tmp_path,
+                              data={"tool_name": "apply_patch", "tool_input": {"patch": patch}})
+        assert alreadybuilt._patch_added(run) == ["src/new.py"], program
+        assert alreadybuilt._created(run, ["src/new.py", "src/old.py"]) == ["src/new.py"], program
+    claude = SimpleNamespace(codex=False, opencode=False, folder=tmp_path, cwd=tmp_path,
+                             data={"tool_name": "apply_patch", "tool_input": {"patch": patch}})
+    assert alreadybuilt._patch_added(claude) == []
