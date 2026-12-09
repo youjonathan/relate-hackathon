@@ -11,7 +11,6 @@ import shutil
 import pytest
 
 from gatekeeper import invites, join, keys, start
-from test_invite_seam import invite_off  # noqa: F401  (the switch left off)
 from test_join import World, home_is_a_temporary_folder  # noqa: F401
 from test_talk_routes import Live, example  # noqa: F401  (the saved example copy, which is not an owner's)
 
