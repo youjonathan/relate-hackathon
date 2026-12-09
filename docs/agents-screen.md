@@ -3,9 +3,11 @@
 The Agents screen is where a person starts, watches, reviews and merges AI coding agents (Claude Code, and Codex when it is installed) on the parts of the team's plan, and where they "pull an all-nighter" over chosen parts. It is the app's face for the All-Nighter engine (`docs/overnight.md`): every agent here is one of that engine's helpers, in a run, in its own git worktree and branch, and a merge is the engine's own merge (into the run's branch, only when the test command passes).
 
 ## Opening it
-Go to `#/agents` (the page server's address followed by `#/agents`). There is no side bar row for it yet, so no row is lit; the top bar shows the crumb "Agents" and the button "Pull an all-nighter". The page server must have been started with `--project` (the team's project folder, `docs/app-writes.md`); without one, or when the project's kit belongs to another copy than the page server's own (any 409 answer of `GET /api/agents`), the screen shows the one line the server gave as its reason, no parts and no button in the top bar.
+Go to `#/agents` (the page server's address followed by `#/agents`). There is no side bar row for it, so no row is lit; the top bar shows the crumb "Agents" and the button "Pull an all-nighter". The page server must have been started with `--project` (the team's project folder, `docs/app-writes.md`); without one, or when the project's kit belongs to another copy than the page server's own (any 409 answer of `GET /api/agents`), the screen shows the one line the server gave as its reason, no parts and no button in the top bar.
 
 The code is `src/gatekeeper/app/screen-agents.js` and `screen-agents.css` (every class starts `ag-`) and, on the server, `src/gatekeeper/agentroutes.py`. The screen reads `GET /api/agents` every 2 seconds on its own and writes only through the three POST routes below. When the read fails to show anything it says "The Agents screen could not be read just now." Every text from the server goes into the page as text, never as markup.
+
+The screen is behind the switch `overnight` (`true` in `src/gatekeeper/app/switches.json`; `docs/overnight.md`, "The switch"). With it off, every `/api/agents...` address answers 404 and starts nothing, `#/agents` and `#/agents/<run>/<n>` open what any unknown address opens, and the screen never asks `/api/agents`; there is no side bar row in either state.
 
 ## What is on it
 The screen has three columns: the parts of the plan (left), the agents grouped by part (middle) and, when open, the run settings panel (right). A strip over them tells how the run stands.
