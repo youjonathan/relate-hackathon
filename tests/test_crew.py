@@ -210,9 +210,10 @@ def test_a_report_with_no_editor_still_says_how_the_run_ended_and_falls_back_to_
 # ---- a call is limited to the tools a job may use, and is stopped only by its pid ------------------------
 
 def test_a_jobs_call_allows_only_the_note_wrapper_and_never_skips_permission_checks():
-    argv = crew.tools_argv("claude", "PROMPT", model="sonnet", session="s-1", resume=False, budget=1.5, add_dir="/p",
+    argv = crew.tools_argv("claude", model="sonnet", session="s-1", resume=False, budget=1.5, add_dir="/p",
                            settings="/run/job/.claude/settings.local.json")
     text = " ".join(argv)
+    assert "PROMPT" not in text and argv[argv.index("-p") + 1] == "--model"   # the prompt goes on stdin, not here
     assert "dangerously" not in text and "bypass" not in text.lower()
     assert argv[argv.index("--permission-mode") + 1] == "dontAsk" and argv[argv.index("--permission-prompts") + 1] == "none"
     allowed = argv[argv.index("--allowedTools") + 1:]
@@ -223,9 +224,9 @@ def test_a_jobs_call_allows_only_the_note_wrapper_and_never_skips_permission_che
     # Claude Code ignore the folder's settings files, so the job's hooks come in through `--settings`
     assert "--restricted" in argv and "--setting-sources" not in argv and argv.count("--add-dir") == 1
     assert argv[argv.index("--settings") + 1] == "/run/job/.claude/settings.local.json"
-    later = crew.tools_argv("claude", "PROMPT", model="sonnet", session="s-1", resume=True, budget=None)
+    later = crew.tools_argv("claude", model="sonnet", session="s-1", resume=True, budget=None)
     assert "--resume" in later and "--session-id" not in later and "--add-dir" not in later and "--max-budget-usd" not in later
-    editor = crew.tools_argv("claude", "PROMPT", model="sonnet", session="", resume=False, budget=None, read_only=True)
+    editor = crew.tools_argv("claude", model="sonnet", session="", resume=False, budget=None, read_only=True)
     assert editor[editor.index("--tools") + 1] == "Read" and editor[editor.index("--allowedTools") + 1:] == ["Read"]
     assert "--restricted" in editor and "--add-dir" not in editor
 
@@ -442,7 +443,7 @@ def test_every_call_of_the_crew_scrubs_the_sign_in_names(monkeypatch, tmp_path):
             seen.append(kw.get("env"))
             super().__init__(*a, **kw)
     monkeypatch.setattr(crew.subprocess, "Popen", Spy)
-    call = crew.Call([sys.executable, "-c", "print('{}')"], tmp_path, tmp_path / "t.jsonl", tmp_path / "e.log")
+    call = crew.Call([sys.executable, "-c", "print('{}')"], "p", tmp_path, tmp_path / "t.jsonl", tmp_path / "e.log")
     call.start()
     call.proc.wait()
     assert seen and "ANTHROPIC_API_KEY" not in seen[0] and "CLAUDE_CODE_USE_BEDROCK" not in seen[0] and seen[0]["DO_NOT_TRACK"] == "1"
