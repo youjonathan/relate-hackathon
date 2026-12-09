@@ -1,7 +1,8 @@
 """The stamping wrapper: runs a helper's command and writes every line it prints with the time.
 
     python -m gatekeeper.overnight.stamp --out OUT --err ERR --exit EXIT [--grace SECONDS]
-        [--until UTC] [--runner-pid PID --runner-started LSTART] [--keys-fd FD] -- ARGV...
+        [--until UTC] [--runner-pid PID --runner-started LSTART] [--keys-fd FD]
+        [--keys-copy COPY --keys-config FOLDER [--keys-every SECONDS]] -- ARGV...
 
 The child gets the same environment and no stdin. Each stdout line goes to OUT and each stderr line to
 ERR as `<UTC with milliseconds>\\t<line>`, flushed per line. When the child ends, EXIT gets
@@ -11,7 +12,10 @@ whole process group, `UNTIL_SLACK` seconds after that time (the runner stops it 
 `--runner-pid` and `--runner-started` it is stopped within a few seconds of the runner's going (the process id
 no longer names a process that began at that time: a reused id does not count). `EXIT` then also says
 `"by_wrapper": "stop-time"` or `"runner-gone"`. With `--keys-fd` the kit's key texts (a JSON list) are read from
-that descriptor once and shown as `[key]`, as the token is as `[token]`, before a line is written. Standard library only."""
+that descriptor once and shown as `[key]`, as the token is as `[token]`, before a line is written. With `--keys-copy` (the kit's copy folder; paths only, no secret) the wrapper
+also reads the kit's keys again every `--keys-every` seconds (60) the way the runner does (`safety.key_texts`, `--keys-config`
+the config folder), so a key added during the night is hidden from then on; the list lives only in this process, and a text
+once known stays hidden. Standard library only, apart from that read."""
 from __future__ import annotations
 
 import argparse
@@ -51,14 +55,45 @@ def keys_from(fd: int | None) -> list[str]:
                   key=lambda t: -len(t))
 
 
-def pump(source, path: str, keys: list[str] | None = None) -> None:
+KEYS_EVERY = 60.0  # seconds between the wrapper's own reads of the kit's keys
+
+
+class Keys:
+    """The key texts to hide: `known` (the list the runner handed over at the start) and, with `copy`, what
+    `safety.key_texts` finds there now, read again when `every` seconds have passed (checked as each line is
+    written, so a quiet helper costs nothing). The union only grows; longest first. Held in this process only."""
+
+    def __init__(self, known: list[str] | None = None, copy: str | None = None, config: str | None = None,
+                 every: float = KEYS_EVERY):
+        self.texts = sorted(set(known or ()), key=lambda t: -len(t))
+        self.copy, self.config, self.every = copy, config, every
+        self.checked = float("-inf")  # the first line written reads them too
+        self.lock = threading.Lock()
+
+    def current(self) -> list[str]:
+        if self.copy and time.monotonic() - self.checked >= self.every:
+            with self.lock:
+                if time.monotonic() - self.checked >= self.every:
+                    self.checked = time.monotonic()
+                    try:
+                        from . import safety  # late: the first read needs nothing else of the wrapper
+                        found = safety.key_texts(self.copy, self.config)
+                    except Exception:  # a read that fails keeps the list as it was
+                        found = []
+                    self.texts = sorted(set(self.texts) | {t for t in found if t}, key=lambda t: -len(t))
+        return self.texts
+
+
+def pump(source, path: str, keys: "list[str] | Keys | None" = None) -> None:
     token = token_in_environment()
+    if not isinstance(keys, Keys):
+        keys = Keys(keys)
     with open(path, "a", encoding="utf-8", errors="replace") as out:
         for raw in iter(source.readline, b""):
             line = raw.decode("utf-8", errors="replace").rstrip("\r\n")
             if token:
                 line = line.replace(token, "[token]")
-            for key in keys or ():
+            for key in keys.current():
                 line = line.replace(key, "[key]")
             out.write(f"{stamp()}\t{line}\n")
             out.flush()
@@ -122,9 +157,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--runner-pid", type=int, default=None)
     parser.add_argument("--runner-started", default=None)
     parser.add_argument("--keys-fd", type=int, default=None)
+    parser.add_argument("--keys-copy", default=None)
+    parser.add_argument("--keys-config", default=None)
+    parser.add_argument("--keys-every", type=float, default=KEYS_EVERY)
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args(argv)
-    keys = keys_from(args.keys_fd)
+    keys = Keys(keys_from(args.keys_fd), args.keys_copy, args.keys_config, args.keys_every)
     command = args.command[1:] if args.command[:1] == ["--"] else args.command
     if not command:
         parser.error("no command after --")

@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from gatekeeper import decided
-from . import cards, donewhen, layout, merge, power, procs, usage
+from . import cards, donewhen, layout, merge, power, procs, safety, usage
 from .layout import Kit, RunPaths
 
 OVERTURN_NOTE = "Overturning one line is not built yet; undo the part instead."
@@ -809,7 +809,33 @@ def _moved_after_last_merge(run_json: dict, merges: list, integration: str) -> s
     return last if tip and tip != last else None
 
 
+def _hidden(value, pairs):
+    """`value` (text, or lists and dicts of it) with each `(text, marker)` of `pairs` (longest text first)
+    replaced by its marker everywhere in its text."""
+    if isinstance(value, str):
+        for secret, marker in pairs:
+            value = value.replace(secret, marker)
+        return value
+    if isinstance(value, list):
+        return [_hidden(v, pairs) for v in value]
+    if isinstance(value, dict):
+        return {k: _hidden(v, pairs) for k, v in value.items()}
+    return value
+
+
 def build(run: RunPaths) -> dict:
+    """The summary as data, with the stored Claude token and the text of each private key the kit stores
+    (`safety.key_texts`, read now) shown as `[token]` and `[key]` in every line of it: the Decided lines and
+    the "left out" cards come from records a helper can write (`_build` says what is in it)."""
+    summary = _build(run)
+    run_json = layout.read_json(run.run_json) or {}
+    token = safety.stored_token()
+    pairs = [(t, "[key]") for t in safety.key_texts(run_json.get("copy") or None)]
+    pairs += [(token, "[token]")] if token else []
+    return _hidden(summary, sorted(pairs, key=lambda p: -len(p[0]))) if pairs else summary
+
+
+def _build(run: RunPaths) -> dict:
     """The summary as data: cards first, then each helper (part, branch, how it ended, where it
     stopped), merges with their undo lines, sleep and restart gaps, the usage reading, the demo
     steps whose state changed, and the person's morning list."""

@@ -369,18 +369,54 @@ def history_finds(folder: Path, base: str, branch: str, groups: dict, timeout: f
     return found | {name for name, texts in groups.items() if any(t.encode() in done.stdout for t in texts)}
 
 
+def hide_in_file(path: Path, copy=None) -> bool:
+    """Rewrites the text file `path` with the stored Claude token as `[token]` and each private key of the kit
+    (`key_texts` of `copy`, read now) as `[key]`, as the stream is. For a log a helper can read (the merge's
+    `tests.txt`). True when it changed the file; a file that is not there or cannot be read or written is left
+    alone."""
+    path = Path(path)
+    try:
+        text = path.read_text(encoding="utf-8", errors="surrogateescape")
+    except OSError:
+        return False
+    token = stored_token()
+    pairs = [(t, "[key]") for t in key_texts(copy)] + ([(token, "[token]")] if token else [])
+    new = text
+    for secret, marker in sorted(pairs, key=lambda p: -len(p[0])):
+        new = new.replace(secret, marker)
+    if new == text:
+        return False
+    try:
+        tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+        tmp.write_text(new, encoding="utf-8", errors="surrogateescape")
+        tmp.replace(path)
+    except OSError:
+        return False
+    return True
+
+
 # ---- the test command's own sandbox -----------------------------------------------------------
 
 def _quoted(path) -> str:
     return json.dumps(str(path))  # a JSON string is a valid sandbox-profile string
 
 
-def sandbox_profile(worktree: Path, home: Path | None = None, temp: Path | None = None, extra_write=()) -> str:
+def _kit_copy(worktree: Path) -> Path | None:
+    """The copy the project's kit file names (it is in the shared git folder, read from any folder of the
+    project), None when there is no kit."""
+    from .. import hooks  # late: `hooks` is a large module and nothing else here needs it
+    values = hooks.read_kit(worktree) or {}
+    return Path(values["RELATE_COPY"]) if values.get("RELATE_COPY") else None
+
+
+def sandbox_profile(worktree: Path, home: Path | None = None, temp: Path | None = None, extra_write=(),
+                    copy=None) -> str:
     """The `sandbox-exec` profile for the test command: everything allowed except what follows. The
     network is closed apart from this computer's own address and Unix sockets under `worktree` and `temp`
     (the run gives each test command a temporary folder of its own, so no other program's socket is there); the person's logins on disk (`SECRET_HOME_PATHS` under `home`) cannot be read; the
     Keychain, LaunchServices, Apple events and the security daemon cannot be looked up and no launchd job
-    can be made; `launchctl`, `open`, `osascript`
+    can be made, nor can the kit's private keys (`key_folders` of `copy`, else of the copy the project's kit file
+    names; the config folder always): the test command runs helper-written code; `launchctl`, `open`, `osascript`
     and `docker` cannot be started; writes go only to `worktree`'s files, `$TMPDIR` (`temp`) and the devices
     a program needs (`extra_write` adds folders), never to the git folder (`worktree/.git`, or the git
     folder a linked worktree points to), so the test command cannot move the integration branch."""
@@ -405,6 +441,10 @@ def sandbox_profile(worktree: Path, home: Path | None = None, temp: Path | None 
     lines.append(f'(deny process-exec {execs} (regex #"/docker[^/]*$"))')
     for rel in SECRET_HOME_PATHS:
         for base in {str(home / rel), os.path.realpath(home / rel)}:
+            lines.append(f"(deny file-read* (subpath {_quoted(base)}))")
+    copy = copy or _kit_copy(worktree)
+    for key_path in key_folders(copy) if copy else [config_folder()]:
+        for base in {str(key_path), os.path.realpath(key_path)}:
             lines.append(f"(deny file-read* (subpath {_quoted(base)}))")
     lines.append("(deny file-write*)")
     for path in sorted(allowed):
@@ -436,9 +476,10 @@ def git_dir_of(worktree: Path) -> str | None:
     return done.stdout.strip() or None if done.returncode == 0 else None
 
 
-def sandboxed_command(command: str, worktree: Path, home: Path | None = None, temp: Path | None = None) -> list[str] | None:
+def sandboxed_command(command: str, worktree: Path, home: Path | None = None, temp: Path | None = None,
+                      copy=None) -> list[str] | None:
     """The argument list that runs the shell command `command` under `sandbox-exec` with `sandbox_profile`, or
     None when this computer has no `sandbox-exec`."""
     if not os.access(SANDBOX_EXEC, os.X_OK):
         return None
-    return [SANDBOX_EXEC, "-p", sandbox_profile(worktree, home, temp), "/bin/sh", "-c", command]
+    return [SANDBOX_EXEC, "-p", sandbox_profile(worktree, home, temp, copy=copy), "/bin/sh", "-c", command]

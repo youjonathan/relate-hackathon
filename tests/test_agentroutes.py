@@ -492,6 +492,35 @@ def test_a_click_cannot_race_the_runs_own_merge(page, kitchen):
     assert agent_of(page, key)["merge"]["merged"] is True
 
 
+def test_a_click_on_a_moved_merged_branch_is_refused_not_shown_as_merged(page, kitchen):
+    """A helper moved the run's merged branch to a commit whose second parent is its own tip (nothing the run
+    wrote): the click gets the refusal the run gives, a card, and no "Merged"."""
+    run = ended_run(page, kitchen, [CHOICE_MATCH], slow(3))
+    key = f"{run.root.name}/1"
+    data = json.loads(run.run_json.read_text())
+    branch = json.loads(run.helper(1).record.read_text())["branch"]
+    integration = data["integration_branch"]
+    git = ["git", "-C", str(kitchen.repo)]
+
+    def rev(ref):
+        return subprocess.run([*git, "rev-parse", ref], capture_output=True, text=True, check=True).stdout.strip()
+    faked = subprocess.run([*git, "-c", "user.name=t", "-c", "user.email=t@t", "commit-tree", f"{rev(integration)}^{{tree}}",
+                            "-p", rev(integration), "-p", rev(f"refs/heads/{branch}"), "-m", "moved by a helper"],
+                           capture_output=True, text=True, check=True).stdout.strip()
+    subprocess.run([*git, "update-ref", f"refs/heads/{integration}", faked], check=True)
+    assert page.post(f"/api/agents/{key}/merge")[0] == 202
+    click = run.helper(1).root / "click-merge.json"
+    done = wait_for(lambda: (json.loads(click.read_text()) if json.loads(click.read_text())["state"] == "done" else None),
+                    "the worker to finish", timeout=120)
+    assert done["merged"] is False and "moved by something other than the run" in done["reason"], done
+    assert rev(integration) == faked, "nothing was merged onto the moved branch"
+    assert (run.root / "merged-moved.json").is_file()
+    shown = agent_of(page, key)
+    assert shown["merge"]["merged"] is False and shown["merge_why_not"] != "Merged"
+    no_temporary_folder(kitchen, run)
+    wait_for(lambda: not zombies(), "no zombie child")
+
+
 def test_two_clicks_on_two_helpers_of_an_ended_run_leave_no_temporary_folder(page, kitchen):
     run = ended_run(page, kitchen, [CHOICE_MATCH, SIGNIN], slow(3))
     no_temporary_folder(kitchen, run)
