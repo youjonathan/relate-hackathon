@@ -13,7 +13,10 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from gatekeeper.overnight import claude, layout, procs, runner, summary
+from pathlib import Path
+
+from gatekeeper.overnight import claude, layout, merge, procs, runner, summary
+from gatekeeper.overnight.__main__ import main as overnight_main
 from gatekeeper.overnight.layout import OvernightError
 from test_always_on import ups, wait_for  # noqa: F401
 from test_hooks import world  # noqa: F401
@@ -239,3 +242,139 @@ def test_a_percent_cap_at_the_weeks_reading_is_refused_and_one_just_under_it_sta
     out = start_in_process(kitchen, monkeypatch, capsys, kitchen.argv(parts=(CHOICE_MATCH,), cap="80%"))
     assert kitchen.data()["settings"]["cap"] == {"kind": "percent", "value": 80}
     assert "at the cap of 80% of Claude's week" in out
+
+
+# ---- 5: the stop checks hold while the runner's main thread is busy anywhere else -----------------------------
+# The checks run on a thread of their own (about once a second), so a merge lock another process holds, a slow
+# safety read in a merge or a commit never keeps the cap, the stop time or `stop` waiting.
+
+SHIFT_TABLES = {"Google sign-in": 300, "Shift tables": 5}  # the first part finishes after 5 s; the second is held
+
+
+def helper_of(kitchen, part_id):
+    return next(r for r in kitchen.records() if r["part"]["id"] == part_id)
+
+
+def ran_seconds(record):
+    return (layout.parse_utc(record["ended_at"]) - layout.parse_utc(record["started_at"])).total_seconds()
+
+
+def test_the_cap_stops_a_helper_while_the_runner_waits_for_the_merge_lock(kitchen):
+    secs_hold(kitchen)
+    # cap 0.01 h = 36 helper-seconds; the first helper finishes after 5 s and its merge then waits on the lock
+    done = kitchen.cli(*kitchen.argv(parts=(CHOICE_MATCH, SIGNIN), until=in_seconds(600), cap="0.01"),
+                       env={"STANDIN_HOLD_SECS": json.dumps(SHIFT_TABLES)})
+    assert done.returncode == 0, done.stdout + done.stderr
+    run = kitchen.run()
+    tree = Path(kitchen.data()["integration_worktree"])
+    with merge.merge_lock(tree):  # stands for the Agents screen's Merge click, whose tests run for a long time
+        wait_for(lambda: len(kitchen.records()) == 2 and all(r.get("pid") for r in kitchen.records()), "two helpers", 90)
+        wait_for(lambda: run.stopping.exists(), "the stopping mark while the merge lock is held", 150)
+        held = helper_of(kitchen, SIGNIN)
+        wait_for(lambda: not procs.any_left(held["pid"]), "the held helper to stop at the cap", 30)
+        assert not kitchen.data().get("stopped_at")  # the runner is still waiting on the lock
+    wait_for(lambda: kitchen.data().get("stopped_at"), "the run to stop", 120)
+    signin = helper_of(kitchen, SIGNIN)
+    assert signin["end_reason"] == "cap" and kitchen.data()["stop_reason"] == "cap"
+    assert ran_seconds(signin) < 60, ran_seconds(signin)  # the cap is 36 helper-seconds (the other ran about 5)
+
+
+def test_the_cap_stops_a_helper_while_a_merge_reads_the_history(kitchen, monkeypatch):
+    secs_hold(kitchen)
+    monkeypatch.setenv("STANDIN_HOLD_SECS", json.dumps(SHIFT_TABLES))
+    real = merge._history_holds
+    slept = []
+
+    def slow(*a, **k):
+        if not slept:
+            slept.append(1)
+            time.sleep(60)  # stands for a long history read (its limit is 300 s)
+        return real(*a, **k)
+
+    monkeypatch.setattr(merge, "_history_holds", slow)
+    code = overnight_main(kitchen.argv("--foreground", parts=(CHOICE_MATCH, SIGNIN), until=in_seconds(600), cap="0.01"))
+    assert code == 0
+    signin = helper_of(kitchen, SIGNIN)
+    assert signin["end_reason"] == "cap"
+    assert ran_seconds(signin) < 55, ran_seconds(signin)  # 36 helper-seconds is the cap; the read took 60 s
+
+
+def test_a_stop_while_the_merge_lock_is_held_writes_the_mark_and_refuses_a_start(kitchen):
+    secs_hold(kitchen)
+    done = kitchen.cli(*kitchen.argv(parts=(CHOICE_MATCH, SIGNIN), until=in_seconds(600)),
+                       env={"STANDIN_HOLD_SECS": json.dumps(SHIFT_TABLES)})
+    assert done.returncode == 0, done.stdout + done.stderr
+    run = kitchen.run()
+    kit = layout.find_kit(kitchen.repo, kitchen.home)
+    tree = Path(kitchen.data()["integration_worktree"])
+    with merge.merge_lock(tree):
+        wait_for(lambda: len(kitchen.records()) == 2 and all(r.get("pid") for r in kitchen.records()), "two helpers", 90)
+        wait_for(lambda: (helper_of(kitchen, CHOICE_MATCH).get("end_reason") or
+                          run.helper(helper_of(kitchen, CHOICE_MATCH)["n"]).exit.is_file()), "the first helper to finish", 60)
+        time.sleep(2)  # its merge now waits on the lock
+        held = helper_of(kitchen, SIGNIN)
+        stopper = subprocess.Popen([sys.executable, "-m", "gatekeeper.overnight", "stop", *kitchen.where()],
+                                   env={**os.environ, **kitchen.env}, stdout=subprocess.PIPE, text=True, cwd=kitchen.repo)
+        try:
+            wait_for(lambda: run.stopping.exists(), "the stopping mark while the lock is held", 15)
+            with pytest.raises(OvernightError) as error:
+                runner.start_one(kit, run, CALENDAR, "claude")
+            assert str(error.value) == runner.STOPPING_LINE
+            wait_for(lambda: not procs.any_left(held["pid"]), "the held helper to stop", 15)
+            assert not kitchen.data().get("stopped_at")
+        finally:
+            pass
+    out = stopper.communicate(timeout=240)[0]
+    assert stopper.returncode == 0 and "Asked the run to stop" in out, out
+    wait_for(lambda: kitchen.data().get("stopped_at"), "the run to stop", 120)
+    assert kitchen.data()["stop_reason"] == "stopped"
+
+
+def test_finish_stops_every_running_helper_before_any_helpers_end_steps(kitchen, monkeypatch):
+    secs_hold(kitchen)
+    done = kitchen.cli(*kitchen.argv(parts=(CHOICE_MATCH, SIGNIN), until=in_seconds(600)),
+                       env={"STANDIN_HOLD_SECS": json.dumps({"Google sign-in": 300, "Shift tables": 20})})
+    assert done.returncode == 0, done.stdout + done.stderr
+    run = kitchen.run()
+    runner_pid = kitchen.data()["runner_pid"]
+    wait_for(lambda: len(kitchen.records()) == 2 and all(r.get("pid") for r in kitchen.records()), "two helpers", 120)
+    os.kill(runner_pid, signal.SIGSTOP)  # this test calls `finish` itself: the runner must not (the first helper holds 20 s)
+    try:
+        first, held = helper_of(kitchen, CHOICE_MATCH), helper_of(kitchen, SIGNIN)
+        assert first["n"] < held["n"]
+        wait_for(run.helper(first["n"]).exit.is_file, "the first helper to finish", 90)
+        assert not first.get("ended_at") and procs.any_left(held["pid"])
+        night = runner.Night(run)
+        seen = []
+        real = merge.try_merge
+
+        def watching(*a, **k):
+            seen.append(procs.any_left(held["pid"]))  # is the higher-numbered helper still running at this merge?
+            return real(*a, **k)
+
+        monkeypatch.setattr(merge, "try_merge", watching)
+        night.finish("stopped")
+    finally:
+        os.kill(runner_pid, signal.SIGKILL)
+    assert seen == [False], seen
+    assert helper_of(kitchen, CHOICE_MATCH)["end_reason"] == "finished"
+    assert helper_of(kitchen, SIGNIN)["end_reason"] == "stopped"
+
+
+def test_a_helper_that_finished_during_another_helpers_merge_gets_its_own_end_time(kitchen):
+    secs_hold(kitchen)
+    kitchen.test_cmd = f'{sys.executable} -c "import time; time.sleep(25)"'
+    # the first finishes after 3 s and its merge test runs 25 s; the second finishes after 8 s, during it
+    done = kitchen.cli(*kitchen.argv(parts=(CHOICE_MATCH, SIGNIN), until=in_seconds(600)),
+                       env={"STANDIN_HOLD_SECS": json.dumps({"Google sign-in": 8, "Shift tables": 3})})
+    assert done.returncode == 0, done.stdout + done.stderr
+    run = kitchen.run()
+    try:
+        wait_for(lambda: len(kitchen.records()) == 2 and all(r.get("ended_at") for r in kitchen.records()),
+                 "both helpers to end", 240)
+    finally:
+        stop_run(kitchen)
+    signin = helper_of(kitchen, SIGNIN)
+    exit_at = layout.parse_utc(json.loads(run.helper(signin["n"]).exit.read_text())["at"])
+    assert signin["end_reason"] == "finished"
+    assert layout.parse_utc(signin["ended_at"]) == exit_at, (signin["ended_at"], exit_at)

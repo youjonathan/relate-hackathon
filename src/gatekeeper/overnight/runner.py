@@ -500,6 +500,7 @@ class Night:
         self.stop_reason: str | None = None
         self.stopped_early: dict[int, str] = {}  # helper -> when its group was stopped while a merge's tests ran
         self.last_check = 0.0
+        self.check_guard = threading.Lock()  # one stop check at a time: the checker thread and the merge's own poll share it
         self.cause: str | None = None   # why a "cap" stop came: "usage-cap", "claude-limit" or "codex-limit"
         self.skipped: set[str] = set()
         self.claim_ok: set[int] = set()
@@ -995,30 +996,59 @@ class Night:
             self.mark_stopping(self.stop_reason)
 
     def mark_stopping(self, reason: str) -> None:
-        """Writes the stopping mark under the run's lock (a Start and the stop never pass each other); once."""
-        with run_lock(self.run):
-            if not self.run.stopping.exists():
-                self.run.stopping.write_text(reason + "\n", encoding="utf-8")
+        """Writes the stopping mark, once, without waiting on any lock: another process (a Start, the Agents
+        screen's Merge click) can hold the run's lock for minutes, and the mark must exist from the moment a stop
+        is noticed. The mark is made whole in a temporary file and linked into place, which fails when it exists,
+        so a reader never sees half of it and the first reason stays. A Start that passed its check before the
+        mark is stopped by `stop_running_helpers`, which goes on while the run is stopping."""
+        mark = self.run.stopping
+        if mark.exists():
+            return
+        temp = mark.with_name(f"{mark.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+        try:
+            temp.write_text(reason + "\n", encoding="utf-8")
+            os.link(temp, mark)
+        except FileExistsError:
+            pass
+        finally:
+            temp.unlink(missing_ok=True)
+
+    def stop_running_helpers(self) -> None:
+        """Stops the process group of every running helper that has no exit note, and records for each the time
+        it really stopped (the wrapper's exit note when it is written, else now) in `stopped_early`, which
+        `stop_and_end` uses later. A helper whose own exit note is already written had ended before and is left to
+        end with its own reason. Safe on any thread; listed again on every call, so a helper that a Start added
+        just after the mark is stopped by the next call."""
+        for record in [r for r in _records(self.run) if _is_running(r) and int(r["n"]) not in self.stopped_early]:
+            n = int(record["n"])
+            if self.run.helper(n).exit.is_file():  # it ended on its own before the stop
+                continue
+            self.stopped_early[n] = utc_now()
+            log(self.run, f"helper {n:02d}: stopped now, the run is stopping ({self.stop_reason})")
+            self.stop_group_of(record)
+            at = (read_json(self.run.helper(n).exit) or {}).get("at")
+            if isinstance(at, str):
+                self.stopped_early[n] = at
 
     def stop_check(self) -> None:
-        """Called about once a second while a merge's test command runs inside the loop: the stop request, the
-        stop time and the cap are looked at here, since the loop itself waits for the tests. When one has come
-        the run's stop reason is set, the stopping mark is written, and the running helpers' groups are stopped
-        at once (they are ended, with the run's reason, by `finish`); a helper whose own exit note is already
-        written had ended before and is left to end with its own reason. The tests themselves go on within
-        their own time limit."""
+        """The stop request, the stop time and the cap are looked at here, about once a second: on the checker
+        thread (`run_loop`), which works whatever the main thread is doing, and in the loop that waits for a
+        merge's test command. When one has come the run's stop reason is set, the stopping mark is written, and
+        the running helpers' groups are stopped at once (they are ended, with the run's reason, by `finish`).
+        One check at a time: a call that finds another running returns. The tests themselves go on within their
+        own time limit."""
         if time.monotonic() - self.last_check < 1.0 and self.stop_reason is None:
             return
-        self.last_check = time.monotonic()
-        self.look_for_stop()
-        if self.stop_reason is None:
+        if not self.check_guard.acquire(blocking=False):
             return
-        for record in [r for r in _records(self.run) if _is_running(r) and int(r["n"]) not in self.stopped_early]:
-            if self.run.helper(int(record["n"])).exit.is_file():  # it ended on its own before the stop
-                continue
-            self.stopped_early[int(record["n"])] = utc_now()
-            log(self.run, f"helper {int(record['n']):02d}: stopped now, the run is stopping ({self.stop_reason})")
-            self.stop_group_of(record)
+        try:
+            self.last_check = time.monotonic()
+            self.look_for_stop()
+            if self.stop_reason is None:
+                return
+            self.stop_running_helpers()
+        finally:
+            self.check_guard.release()
 
     # -- the tick
 
@@ -1040,8 +1070,9 @@ class Night:
                     self.end_helper(record, "claim-missing")
                     continue
             reason = self.natural_end(record)
-            if reason is not None:
-                self.end_helper(record, reason)
+            if reason is not None:  # the time it really ended, not the time this loop noticed (a merge may have held the loop)
+                at = (read_json(self.run.helper(n).exit) or {}).get("at")
+                self.end_helper(record, reason, ended_at=at if isinstance(at, str) else None)
         if self.stop_reason is None and time.monotonic() - self.last_live >= LIVE_EVERY:
             self.last_live = time.monotonic()
             for record in [r for r in _records(self.run) if _is_running(r)]:
@@ -1168,9 +1199,11 @@ class Night:
         log(self.run, f"stopping: {reason}")
         if error:
             self.note(f"the run stopped with an error: {error}")
+        self.stop_reason = self.stop_reason or reason
         self.mark_stopping(reason)  # a Start from the Agents screen lands before this (and is stopped below) or is refused
         tried: set[int] = set()
         while True:  # listed again until none is left: one may have been added just before the mark
+            self.stop_running_helpers()  # every helper still running is stopped before any helper's end steps begin
             running = [r for r in _records(self.run) if _is_running(r) and int(r["n"]) not in tried]
             if not running:
                 break
@@ -1256,6 +1289,19 @@ def run_loop(run_root: Path) -> int:
 
     beater = threading.Thread(target=beats, name="heartbeat", daemon=True)
     beater.start()
+
+    def checks():  # its own thread: the stop time, the cap and a stop must hold whatever the main thread is waiting on
+        while not beat_stop.wait(1.0):
+            try:
+                night.stop_check()
+            except Exception as problem:
+                try:
+                    log(run, f"the stop check failed: {problem}")
+                except Exception:
+                    pass
+
+    checker = threading.Thread(target=checks, name="stop-check", daemon=True)
+    checker.start()
     try:
         try:
             while reason is None:
@@ -1275,6 +1321,7 @@ def run_loop(run_root: Path) -> int:
     finally:
         beat_stop.set()
         beater.join(5)
+        checker.join(5)
         for sig, handler in saved.items():
             signal.signal(sig, handler)
     return 1 if reason == "error" else 0

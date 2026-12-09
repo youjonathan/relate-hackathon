@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -291,7 +292,15 @@ def _window_name(window: str) -> str:
     return {"five_hour": "5-hour", "seven_day": "week", "unknown": "usage"}.get(window, window.replace("_", " "))
 
 
+_CHECK_LOCK = threading.RLock()  # the runner's main thread and its stop-check thread both call `check`
+
+
 def check(run: RunPaths, settings: dict, records: list[dict], now: datetime, write: bool = True) -> dict:
+    with _CHECK_LOCK:  # `_SEEN` and the usage file are changed by each call
+        return _check(run, settings, records, now, write)
+
+
+def _check(run: RunPaths, settings: dict, records: list[dict], now: datetime, write: bool = True) -> dict:
     """Returns {"over": bool, "line": str, "reading": dict|None, "codex_limit": bool, "claude_limit": str|None}.
 
     A percent cap: the newest reading of the week window (`seven_day`) across every Claude helper's
