@@ -226,13 +226,18 @@ class World:
     def request_path(self, home=None, name=NEW_COPY):
         return (home or self.oh).shared / "joins" / f"{name}.json"
 
+    def request_id_of(self, data, github=None):
+        """The key id a request's own fields give for this world's owner key (the joining machine's formula)."""
+        return join.request_id(data["key"], github, owner_b64=keys.public_key_b64(self.public), invite=data["invite"],
+                               copy=data["copy"], kinds_sha256=data["kinds_sha256"])
+
     def plant_request(self, name, invite, **over):
         """A request file as a program on the owner's machine could write it (its own key, which is not any
         machine's): returns its key id."""
         _private, public = keys.generate_keypair()
         data = {"copy": name, "helper": name + "-helper", "key": keys.public_key_b64(public),
-                "key_id": keys.key_id(public), "kinds_sha256": KINDS_SHA, "invite": invite,
-                "made_at": "2026-12-03T00:00:00Z", **over}
+                "kinds_sha256": KINDS_SHA, "invite": invite, "made_at": "2026-12-03T00:00:00Z", **over}
+        data.setdefault("key_id", self.request_id_of(data))
         join.atomic_write(self.request_path(name=name), json.dumps(data).encode())
         return data["key_id"]
 

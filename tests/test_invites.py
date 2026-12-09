@@ -244,8 +244,9 @@ def test_the_not_owner_why_is_the_page_servers_constant(example):  # noqa: F811
 def plant_request_from(world, name, **over):
     entry = entry_of(world, name)
     _private, public = keys.generate_keypair()
-    data = {"copy": name, "helper": name + "-helper", "key": keys.public_key_b64(public), "key_id": keys.key_id(public),
+    data = {"copy": name, "helper": name + "-helper", "key": keys.public_key_b64(public),
             "kinds_sha256": entry["kinds_sha256"], "invite": entry["invite"], "made_at": "2026-12-03T00:00:00Z", **over}
+    data.setdefault("key_id", world.request_id_of(data))
     join.atomic_write(world.oh.shared / "joins" / f"{name}.json", json.dumps(data).encode())
 
 
