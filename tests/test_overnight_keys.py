@@ -16,7 +16,7 @@ from test_always_on import ups  # noqa: F401
 from test_changes import first
 from test_hooks import CHOICE_MATCH, sign, start, world  # noqa: F401
 from test_overnight_merge import COMMIT, branch_with, git, make_repo
-from test_overnight_run import REAL_STANDIN, WRAPPER, Kitchen  # noqa: F401
+from test_overnight_run import REAL_STANDIN, WRAPPER, Kitchen, end_unmerged, helper_branch, take_of  # noqa: F401
 
 
 def new_key(path: Path) -> str:
@@ -280,3 +280,37 @@ def test_a_helper_copying_the_copys_keys_and_the_owner_key_never_gets_them_commi
     settings = settings_of(record["argv"])
     assert str(keys_dir) in settings["sandbox"]["filesystem"]["denyRead"]
     assert str(owner.parent) in settings["sandbox"]["filesystem"]["denyRead"]  # the run's HOME was the made-up one
+
+
+def test_the_cards_for_a_leaked_key_say_a_private_key_of_the_kit_never_the_claude_token(kitchen, tmp_path):
+    kit = layout.find_kit(kitchen.repo, kitchen.home)
+    keys_dir = Path(kit.copy) / "keys"
+    fake_home = tmp_path / "fakehome"
+    owner = fake_home / ".config" / "relate-hackathon" / "owner.key"
+    new_key(owner)
+    done = kitchen.cli(*kitchen.argv("--foreground", parts=(CHOICE_MATCH,)),
+                       env={"KEYS_DIR": str(keys_dir), "OWNER_KEY": str(owner), "HOME": str(fake_home)})
+    assert done.returncode == 0, done.stdout[-500:] + done.stderr[-500:]
+    (record,) = kitchen.records()
+    work = Path(record["worktree"])
+    assert (work / "leaked.txt").is_file() and (work / "bodyonly.txt").is_file()  # uncommitted, still in the folder
+    found = [c for c in cards.load(kitchen.run()) if c["source"] == "refused-call"]
+    asked = [c["question"] for c in found]
+    assert any("wrote a private key of the kit into" in q and "leaked.txt" in q and q.endswith("they were not committed. Delete them.")
+               for q in asked)
+    assert "Claude token" not in json.dumps(found)
+    assert not any("Claude token" in line for line in kitchen.run().log.read_text().splitlines())
+
+
+def test_a_branch_left_unmerged_with_a_key_in_its_history_gets_the_keys_question(kitchen, tmp_path):
+    kit = layout.find_kit(kitchen.repo, kitchen.home)
+    key_text = next(p for p in sorted((Path(kit.copy) / "keys").iterdir()) if p.is_file()).read_text()
+    kitchen.cli(*kitchen.argv("--foreground", parts=(CHOICE_MATCH,), test=False), env={"KEYS_DIR": str(Path(kit.copy) / "keys"), "OWNER_KEY": str(tmp_path / "none"), "HOME": str(tmp_path)})
+    branch, work = helper_branch(kitchen, tmp_path, "keyleak", {"b.txt": "x\n"}, token_commit=key_text)
+    record = end_unmerged(kitchen, branch, work, 9, "stopped")
+    assert record["unsafe"]["reason"] == merge.KEYS_REASON
+    saved = [c for c in cards.load(kitchen.run()) if c["n"] == 9 and c["source"] == "refused-call"]
+    assert [c["question"] for c in saved] == [f"{branch} holds a private key of the kit in its history; it is not merged. Who removes it?"]
+    assert "Claude token" not in json.dumps(saved)
+    take = take_of(kitchen, 9)
+    assert "Do not merge it as it is" in take and "git merge" not in take

@@ -737,7 +737,7 @@ def test_a_failed_work_commit_gives_a_log_line_and_a_note(kitchen, monkeypatch, 
     work = tmp_path / "wip"
     work.mkdir()
 
-    def failing(worktree, message, secret_files=None, problems=None):
+    def failing(worktree, message, secret_files=None, problems=None, key_files=None):
         problems.append("fatal: unable to auto-detect email address")
 
     monkeypatch.setattr(runner.merge, "commit_wip", failing)
@@ -864,7 +864,7 @@ def test_a_branch_that_does_not_exist_is_saved_as_not_checked_and_gets_no_merge_
     record["wip_commit"] = "abc1234"  # the same record as if its work had been committed before the folder went
     kitchen.run().helper(11).record.write_text(json.dumps(record))
     take = take_of(kitchen, 11)
-    assert "could not be checked for the stored Claude token or for changes to the hooks' own files" in take
+    assert "could not be checked for the stored Claude token, a private key of the kit or for changes to the hooks' own files" in take
     assert "look at it before you merge it" in take and "git merge" not in take
 
 

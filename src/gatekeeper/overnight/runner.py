@@ -810,9 +810,10 @@ class Night:
         worktree = Path(record["worktree"])
         held: list[str] = []
         failed: list[str] = []
+        keyed: list[str] = []
         record["wip_commit"] = merge.commit_wip(
             worktree, f"{DISPLAY}: {part.get('title', '')} (helper {n}, {reason})", held,
-            failed) if worktree.is_dir() else None
+            failed, keyed) if worktree.is_dir() else None
         if failed:
             log(self.run, f"helper {n:02d}: its work could not be committed: {failed[0]}")
             self.note(f"Helper {n}'s work could not be committed ({failed[0]}); it stays uncommitted in its folder, "
@@ -822,6 +823,12 @@ class Night:
             log(self.run, f"helper {n:02d}: files holding the Claude token were not committed: {names}")
             cards.save(self.run, [cards._card(
                 part, n, f"Helper {n} wrote the Claude token into {names}; they were not committed. Delete them.",
+                f"files left uncommitted in {worktree}: {names}", prompt.PERSON_LIST[10], "refused-call", None)])
+        if keyed:
+            names = ", ".join(sorted(set(keyed)))
+            log(self.run, f"helper {n:02d}: files holding a private key of the kit were not committed: {names}")
+            cards.save(self.run, [cards._card(
+                part, n, f"Helper {n} wrote a private key of the kit into {names}; they were not committed. Delete them.",
                 f"files left uncommitted in {worktree}: {names}", prompt.PERSON_LIST[10], "refused-call", None)])
         if reason == "finished" and self.hook_tampered(record):
             reason = record["end_reason"] = "stopped"
@@ -890,6 +897,8 @@ class Night:
             log(self.run, f"helper {n:02d}: its branch is not safe to merge: {reason}")
             hooks = reason.startswith(merge.HOOKS_REASON)
             question = (f"{branch} changes {reason[len(merge.HOOKS_REASON):]}; may that stay out of the merge?" if hooks
+                        else f"{branch} holds a private key of the kit in its history; it is not merged. Who removes it?"
+                        if reason == merge.KEYS_REASON
                         else f"{branch} holds the stored Claude token in its history; it is not merged. Who removes it?")
             cards.save(self.run, [cards._card(part, n, question, reason, merge.NOT_A_HELPER_CALL if hooks
                                               else prompt.PERSON_LIST[10], "refused-call", None)])
