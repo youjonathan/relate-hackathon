@@ -24,7 +24,8 @@ run.json:
                   "model": str, "idea": str|null, "claude_cmd": str, "codex_cmd": str, "modal": bool,
                   "claude": bool (Claude helpers may start: a stored token or a stand-in),
                   "done_when": {part id: [item]} (the accepted 'done when' list of each picked part that has one)},
-     "started_at", "runner_pid", "caffeinate_pid", "base_branch", "base_commit",
+     "started_at", "runner_pid", "runner_started" (when that process began, as `ps` shows it: the helpers' wrappers
+     stop their helper when the pair is gone), "caffeinate_pid", "base_branch", "base_commit",
      "integration_branch", "integration_worktree", "stopped_at",
      "stop_reason" (null|"stop-time"|"cap"|"no-parts"|"stopped"|"error"), "notes": [str],
      "stop_cause" (only with stop_reason "cap": "usage-cap" the person's cap, "claude-limit" or "codex-limit" a limit of the
@@ -205,6 +206,9 @@ class RunPaths:
     demo_start = property(lambda s: s.root / "demo-start.json")
     demo_end = property(lambda s: s.root / "demo-end.json")
     stop_request = property(lambda s: s.root / "stop-request.json")
+    # written (with the reason) once under `lock` when the run begins to stop: from then on no helper is added
+    stopping = property(lambda s: s.root / "stopping")
+    lock = property(lambda s: s.root / "run.lock")
     # the project's own shallow file as it was when the run started (empty when it had none): the safety
     # checks read history with this copy, so a helper's later change to `.git/shallow` is ignored
     shallow_at_start = property(lambda s: s.root / SHALLOW_AT_START)

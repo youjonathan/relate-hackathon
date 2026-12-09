@@ -8,7 +8,32 @@ import sys
 import time
 from pathlib import Path
 
-from .layout import HelperPaths
+from .layout import HelperPaths, read_json
+
+
+def started_of(pid) -> str:
+    """When the process began, as `ps` shows it (`lstart`); empty when it is gone. With the process id it names
+    one process: a reused id has another start time."""
+    if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
+        return ""
+    try:
+        return " ".join(subprocess.run(["ps", "-p", str(pid), "-o", "lstart="], capture_output=True, text=True,
+                                       timeout=10).stdout.split())
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def watch_args(paths: HelperPaths) -> list[str]:
+    """The wrapper's own arguments that tie a helper to its run: the stop time and the runner's process id and
+    start time (from the run's `run.json`, two folders up). Arguments, never the environment the helper sees.
+    Empty when there is no such run (a helper started on its own)."""
+    data = read_json(paths.root.parent.parent / "run.json") or {}
+    until = (data.get("settings") or {}).get("until")
+    args: list[str] = ["--until", str(until)] if until else []
+    pid, began = data.get("runner_pid"), data.get("runner_started")
+    if isinstance(pid, int) and not isinstance(pid, bool) and pid > 0 and began:
+        args += ["--runner-pid", str(pid), "--runner-started", str(began)]
+    return args
 
 
 def spawn_stamped(argv: list[str], cwd: Path, env: dict, paths: HelperPaths) -> int:
@@ -22,7 +47,7 @@ def spawn_stamped(argv: list[str], cwd: Path, env: dict, paths: HelperPaths) -> 
     # the program it starts gets `env` as it was given (no `PYTHONSAFEPATH`, and `PYTHONPATH` only as it was)
     back = [f"PYTHONPATH={env['PYTHONPATH']}"] if env.get("PYTHONPATH") else ["-u", "PYTHONPATH"]
     command = [sys.executable, "-P", "-m", "gatekeeper.overnight.stamp", "--out", str(paths.stream),
-               "--err", str(paths.stderr), "--exit", str(paths.exit), "--",
+               "--err", str(paths.stderr), "--exit", str(paths.exit), *watch_args(paths), "--",
                "/usr/bin/env", "-u", "PYTHONSAFEPATH", *back, *argv]
     proc = subprocess.Popen(command, cwd=str(cwd), env=child_env, stdin=subprocess.DEVNULL,
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)

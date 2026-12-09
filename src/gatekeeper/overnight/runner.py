@@ -7,6 +7,8 @@ Which parts are running, finished, merged or skipped tonight is read from the he
 tick, so a helper started by `start_one` is seen by the loop."""
 from __future__ import annotations
 
+import contextlib
+import fcntl
 import hashlib
 import json
 import math
@@ -163,6 +165,24 @@ def _command_ok(command: str) -> bool:
     except (OSError, subprocess.SubprocessError):
         return False
     return done.returncode == 0
+
+
+@contextlib.contextmanager
+def run_lock(run: RunPaths):
+    """The run's own lock (exclusive, blocking, across processes): held while a helper is added and while the
+    run takes its stopping mark, so a Start and the stop never pass each other."""
+    run.root.mkdir(parents=True, exist_ok=True)
+    with open(run.lock, "a") as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(held, fcntl.LOCK_UN)
+
+
+STOPPING_LINE = "The run is stopping, so no agent can be added now."
+TIME_UP_LINE = "The run's stop time has passed, so no agent can be added now."
+CAP_REACHED_LINE = "The run's usage cap has been reached, so no agent can be added now."
 
 
 def _runner_alive(data: dict) -> bool:
@@ -478,6 +498,8 @@ class Night:
         if merge.token_expected(self.settings):
             safety.stored_token()  # read once now and kept in memory: the safety checks need it all night
         self.stop_reason: str | None = None
+        self.stopped_early: set[int] = set()  # helpers whose group was stopped while a merge's tests ran
+        self.last_check = 0.0
         self.cause: str | None = None   # why a "cap" stop came: "usage-cap", "claude-limit" or "codex-limit"
         self.skipped: set[str] = set()
         self.claim_ok: set[int] = set()
@@ -810,7 +832,8 @@ class Night:
         if reason == "finished":
             result = merge.try_merge(Path(self.data["integration_worktree"]), record["branch"], self.settings.get("test"),
                                      self.settings.get("test_timeout_min", 20), paths.root / "tests.txt",
-                                     start=self.start_of(record), expected_token=self.token_expected())
+                                     start=self.start_of(record), expected_token=self.token_expected(),
+                                     poll=self.stop_check)
             at = utc_now()
             append_jsonl(self.run.merges, {"n": n, "branch": record["branch"], "merged": result["merged"],
                                            "commit": result["commit"], "tests_passed": result["tests_passed"],
@@ -935,16 +958,43 @@ class Night:
         """Ends a running helper: its own reason when it had already ended, else it is stopped by its
         group and ends with `reason`."""
         natural = self.natural_end(record)
+        if int(record["n"]) in self.stopped_early or (read_json(self.run.helper(int(record["n"])).exit) or {}).get("by_wrapper"):
+            natural = None  # the run (or the wrapper, at the stop time) stopped it: that is not the helper's own end
         if natural is not None:
             self.end_helper(record, natural)
             return
         self.stop_group_of(record)
         self.end_helper(record, reason)
 
+    def stop_check(self) -> None:
+        """Called about once a second while a merge's test command runs inside the loop: the stop request, the
+        stop time and the cap are looked at here, since the loop itself waits for the tests. When one has come
+        the run's stop reason is set and the running helpers' groups are stopped at once (they are ended, with
+        the run's reason, by `finish`); the tests themselves go on within their own time limit."""
+        if time.monotonic() - self.last_check < 1.0 and self.stop_reason is None:
+            return
+        self.last_check = time.monotonic()
+        if self.stop_reason is None:
+            now = datetime.now(timezone.utc)
+            if self.run.stop_request.is_file():
+                self.stop_reason = "stopped"
+            elif now >= parse_utc(self.settings["until"]):
+                self.stop_reason = "stop-time"
+            elif usage.check(self.run, self.settings, _records(self.run), now)["over"]:
+                self.cause, self.stop_reason = "usage-cap", "cap"
+        if self.stop_reason is None:
+            return
+        for record in [r for r in _records(self.run) if _is_running(r) and int(r["n"]) not in self.stopped_early]:
+            self.stopped_early.add(int(record["n"]))
+            log(self.run, f"helper {int(record['n']):02d}: stopped now, the run is stopping ({self.stop_reason})")
+            self.stop_group_of(record)
+
     # -- the tick
 
     def watch(self, records: list[dict]) -> None:
         for record in [r for r in records if _is_running(r)]:
+            if self.stop_reason is not None:  # a merge's tests ran so long that the run's stop came meanwhile
+                return
             n, part = int(record["n"]), record.get("part") or {}
             if record.get("program") == "codex" and self.hook_tampered(record):
                 self.stop_tampered(record)
@@ -961,7 +1011,7 @@ class Night:
             reason = self.natural_end(record)
             if reason is not None:
                 self.end_helper(record, reason)
-        if time.monotonic() - self.last_live >= LIVE_EVERY:
+        if self.stop_reason is None and time.monotonic() - self.last_live >= LIVE_EVERY:
             self.last_live = time.monotonic()
             for record in [r for r in _records(self.run) if _is_running(r)]:
                 try:
@@ -1084,15 +1134,23 @@ class Night:
         log(self.run, f"stopping: {reason}")
         if error:
             self.note(f"the run stopped with an error: {error}")
-        for record in [r for r in _records(self.run) if _is_running(r)]:
-            try:
-                self.stop_and_end(record, reason if reason in ("stop-time", "cap", "stopped") else "stopped")
-            except Exception as problem:  # one helper's trouble must not leave the others running
-                log(self.run, f"helper {int(record['n']):02d}: could not be ended cleanly: {problem}")
+        with run_lock(self.run):  # a Start from the Agents screen lands before this (and is stopped below) or is refused
+            self.run.stopping.write_text(reason + "\n", encoding="utf-8")
+        tried: set[int] = set()
+        while True:  # listed again until none is left: one may have been added just before the mark
+            running = [r for r in _records(self.run) if _is_running(r) and int(r["n"]) not in tried]
+            if not running:
+                break
+            for record in running:
+                tried.add(int(record["n"]))
                 try:
-                    self.stop_group_of(record)
-                except Exception:
-                    pass
+                    self.stop_and_end(record, reason if reason in ("stop-time", "cap", "stopped") else "stopped")
+                except Exception as problem:  # one helper's trouble must not leave the others running
+                    log(self.run, f"helper {int(record['n']):02d}: could not be ended cleanly: {problem}")
+                    try:
+                        self.stop_group_of(record)
+                    except Exception:
+                        pass
         try:
             self.check_refs()
         except Exception as problem:
@@ -1129,6 +1187,7 @@ def run_loop(run_root: Path) -> int:
     run = RunPaths(Path(run_root))
     night = Night(run)
     night.data["runner_pid"] = os.getpid()
+    night.data["runner_started"] = procs.started_of(os.getpid())  # with the id: what the helpers' wrappers watch for
     if night.data.get("boot_at_start") is None:
         night.data["boot_at_start"] = power.boot_time()
     night.save()
@@ -1194,9 +1253,29 @@ def start_one(kit: Kit, run: RunPaths, part_id: str, program: str) -> dict:
     """One helper on one part (for the app's Agents screen). Returns the helper's record."""
     if program not in ("claude", "codex"):
         raise OvernightError(f"the program is claude or codex, not {program}")
-    night = Night(run)
+    with run_lock(run):  # the stopping mark is taken under this lock too: a Start and the stop never pass each other
+        return _start_one_locked(kit, run, part_id, program)
+
+
+def _refuse_start(night: "Night") -> str | None:
+    """The line that says why no agent can be added to this run now, None when one can."""
     if night.data.get("stopped_at"):
-        raise OvernightError("this run has ended")
+        return "this run has ended"
+    if night.run.stopping.exists():
+        return STOPPING_LINE
+    now = datetime.now(timezone.utc)
+    if now >= parse_utc(night.settings["until"]):
+        return TIME_UP_LINE
+    if usage.check(night.run, night.settings, _records(night.run), now, write=False)["over"]:
+        return CAP_REACHED_LINE
+    return None
+
+
+def _start_one_locked(kit: Kit, run: RunPaths, part_id: str, program: str) -> dict:
+    night = Night(run)
+    why = _refuse_start(night)
+    if why:
+        raise OvernightError(why)
     if not up_running(kit):
         raise OvernightError(layout.not_running_line(kit.project))
     the_plan = plan.read_plan(kit.copy, night.settings.get("idea"))
