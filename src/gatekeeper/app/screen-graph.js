@@ -11,6 +11,8 @@
   var els = {};
   var QUESTIONS_EVERY_MS = 10000;   // GET /api/questions, only while the `questions` switch is on
   var qwatch = null;   // { watch, idea } of the questions read, started and stopped by the switch
+  var SORT_EVERY_MS = 3000;   // GET /api/changes/<version id>: the line a late helper will hear
+  var sortRead = null;   // { id, watch } of that read, started by the drawn version and stopped on leaving
   var kept = null;   // the screen's own elements, kept while another screen is shown, so the drawing keeps its place
 
   function helperRecord(ctx, id) {
@@ -97,7 +99,7 @@
     h += '<div class="stack">' + seg + '</div>';
     h += '<div class="note">' + esc(words.join(', ')) + '</div>';
     h += '<span class="grow"></span>';
-    h += '<span class="btn sm ghost" style="align-self:flex-start"' + goAttr('change', ver.id) + '>Open change<kbd>↵</kbd></span>';
+    h += '<span class="btn sm ghost" style="align-self:flex-start" role="link" tabindex="0"' + goAttr('change', ver.id) + '>Open change</span>';
     return h;
   }
 
@@ -133,6 +135,20 @@
       }
     });
     return h + '</div>';
+  }
+
+  // The line the helper will hear at its next step: the sorting of the drawn version, read here (the same read the AI helpers screen makes).
+  function openingLine(ctx, helperId) {
+    var s = sortRead && ctx.ver && sortRead.id === ctx.ver.id ? sortRead.watch.last() : null;
+    var o = s && s.opening;
+    var t = o && Object.prototype.hasOwnProperty.call(o, helperId) ? o[helperId] : '';
+    return typeof t === 'string' ? t : '';
+  }
+  function keepSorting(ctx) {
+    var id = ctx.ver ? ctx.ver.id : null;
+    if (sortRead && sortRead.id === id) return;
+    if (sortRead) sortRead.watch.stop();
+    sortRead = id ? { id: id, watch: App.watch('/api/changes/' + encodeURIComponent(id), SORT_EVERY_MS) } : null;
   }
 
   function helperPanel(ctx, ver, graph, row) {
@@ -183,10 +199,9 @@
       h += '<div class="s12 t2" style="margin-top:4px">' + esc(text) + '</div>';
     }
     h += '<div class="acts" style="margin-top:12px;flex-wrap:wrap;gap:8px">';
-    if (notHeard) {
-      h += '<span class="btn sm inert">' + ico(ICON.copy) + 'Copy a message for ' + esc(person || 'its owner') + '</span>';
-    }
-    h += '<span class="btn sm ghost"' + goAttr('helpers', p.helper) + '>Open helper<kbd>↵</kbd></span></div>';
+    var line = notHeard ? openingLine(ctx, p.helper) : '';
+    if (line) h += U.copyButtonHtml(line, 'Copy a message for ' + (person || 'its owner'));
+    h += '<span class="btn sm ghost" role="link" tabindex="0"' + goAttr('helpers', p.helper) + '>Open helper</span></div>';
     return h;
   }
 
@@ -203,7 +218,7 @@
   var reduced = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
 
   function onCanvasClick(e) {
-    if (e.target.closest('.gtools, .gzoom, .glegend, .toast')) return;
+    if (e.target.closest('.glegend, .toast')) return;
     var h = e.target.closest('[data-helper]');
     if (h) selection = { type: 'helper', id: h.getAttribute('data-helper') };
     else if (e.target.closest('.gcard')) selection = { type: 'card' };
@@ -219,34 +234,53 @@
     return h + '<span class="grow"></span>' + U.topRight('Find in graph');
   }
 
+  // The drawing is laid out for the room the area has (the Talk dock open or hidden, the window resized) and again when it changes.
+  var resizer = null, onWin = null;
+  function watchSize() {
+    if (!els.canvas) return;
+    if (window.ResizeObserver) {
+      resizer = new window.ResizeObserver(function () { App.redraw(); });
+      resizer.observe(els.canvas);
+    } else if (window.addEventListener) {
+      onWin = function () { App.redraw(); };
+      window.addEventListener('resize', onWin);
+    }
+  }
+  function areaSize() {   // the drawing area's own size; null when the page cannot say (the drawing keeps the design's size)
+    var w = els.canvas && els.canvas.clientWidth, h = els.canvas && els.canvas.clientHeight;
+    var lg = els.canvas && els.canvas.querySelector && els.canvas.querySelector('.glegend');
+    if (lg && lg.offsetHeight > 16) h -= lg.offsetHeight + 22 - 56 + 4;   // a legend that wraps to a second row takes more of the bottom band than the layout keeps free
+    return w > 0 && h > 0 ? { w: w, h: h } : null;
+  }
+
   function mount(el) {
     if (kept && el.appendChild) {   // back on the Graph: the same drawing area, so the opening light does not play again
       el.appendChild(kept.view);
       els = kept.els;
+      watchSize();
       return;
     }
     el.innerHTML =
       '<div class="split" id="graphview"><div class="canvas" id="canvas"><div class="halo"></div>' +
       '<div class="gwrap" id="gwrap"></div>' +
-      '<div class="gtools"><span class="chip on inert">Parts</span><span class="chip on inert">Tasks</span>' +
-      '<span class="chip inert">Files</span><span class="chip on inert">AI helpers</span>' +
-      '<span class="chip inert">Finished tasks</span><span class="chip inert">' + ico(ICON.laptop) + 'Laptop</span></div>' +
       '<div id="toastbox"></div>' +
-      '<div class="glegend"><span><i></i>heard</span><span><i class="dim"></i>not affected</span>' +
+      '<div class="glegend" style="right:16px;flex-wrap:wrap;gap:6px 16px"><span><i></i>heard</span><span><i class="dim"></i>not affected</span>' +
       '<span><i class="dash"></i>not heard yet</span>' +
       '<span style="display:flex;align-items:center;gap:6px;margin-left:8px"><span class="mk stays"><i></i></span>part</span>' +
       '<span style="display:flex;align-items:center;gap:6px"><span class="tk"><i></i></span>task</span>' +
       '<span style="display:flex;align-items:center;gap:6px"><span class="av" style="width:14px;height:14px;line-height:14px;font-size:9px">T</span>AI helper</span></div>' +
-      '<div class="gzoom inert"><span>−</span><span>100%</span><span>+</span><span>Fit<kbd>1</kbd></span></div>' +
       '</div><aside class="props" id="props" style="width:288px"></aside></div>';
     ['canvas', 'gwrap', 'toastbox', 'props'].forEach(function (id) { els[id] = el.querySelector('#' + id); });
     els.canvas.addEventListener('click', onCanvasClick);
+    watchSize();
     if (el.firstChild) kept = { view: el.firstChild, els: els };
   }
 
   function unmount() {   // the drawing is not cleared: Bloom keeps what it drew, and the elements are kept for the next visit
     els = {};
-    qwatch = null;   // the frame stops every watch on leaving
+    qwatch = null; sortRead = null;   // the frame stops every watch on leaving
+    if (resizer) { resizer.disconnect(); resizer = null; }
+    if (onWin) { window.removeEventListener('resize', onWin); onWin = null; }
   }
 
   // The questions drawn on the Graph (docs/bloom.md): read for the idea of the version shown while the `questions` switch is on.
@@ -275,6 +309,7 @@
     }
     var helpers = {};
     Object.keys(work.views).forEach(function (id) { helpers[id] = work.views[id]; });
+    var size = areaSize();
     var data = {
       graph: graph,
       version: { id: ver.id, sentence: ver.sentence, at: ver.at },
@@ -286,13 +321,30 @@
       },
       reducedMotion: !!(reduced && reduced.matches)
     };
+    if (size) data.size = size;
     var questions = questionsToDraw();
     if (questions) data.questions = questions;
-    try { window.Bloom.render(els.gwrap, data); } catch (e) { console.error('Bloom.render failed: ' + e); }
+    var out;
+    try { out = window.Bloom.render(els.gwrap, data); } catch (e) { console.error('Bloom.render failed: ' + e); }
+    fitDrawing(out, size);
+  }
+
+  // The drawing is as big as Bloom laid it out (look.css says 912 x 840); in a room smaller than that it is shrunk as a whole, in a bigger one centred.
+  function fitDrawing(out, size) {
+    var g = els.gwrap;
+    if (!g || !g.style || !size || !out || !out.size) return;
+    var sc = out.scale > 0 ? out.scale : 1;
+    g.style.width = out.size.w + 'px';
+    g.style.height = out.size.h + 'px';
+    g.style.transformOrigin = '0 0';
+    g.style.transform = sc < 1 ? 'scale(' + Math.round(sc * 1000) / 1000 + ')' : '';
+    g.style.left = Math.max(0, Math.round((size.w - out.size.w * sc) / 2)) + 'px';
+    g.style.top = Math.max(0, Math.round((size.h - out.size.h * sc) / 2)) + 'px';
   }
 
   function draw(el, ctx) {
     keepQuestions(ctx);
+    keepSorting(ctx);
     var ver = ctx.ver, graph = ctx.graph, work = ctx.work;
     var pick = work ? choose(work) : { focus: null, card: false };
     var html;

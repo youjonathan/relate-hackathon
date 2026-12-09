@@ -41,14 +41,36 @@ def test_the_change_panel_opens_the_drawn_change():
     assert after["hash"] == "#/change/version-laptop-q7x2k9ab"
 
 
-def test_the_late_helpers_panel_opens_that_helper_and_the_copy_button_stays_inert():
+LINE = "Maya made a change at 11:02: \u201cVolunteers sign up by text message, not in an app.\u201d"
+SORTING = {"/api/changes/version-laptop-q7x2k9ab": {"found": True, "opening": {"h2": LINE, "h1": None}}}
+
+
+def test_the_late_helpers_panel_opens_that_helper_and_has_no_key_label():
     out = run_app()
     panel = out["els"]["props"]
     assert gos(panel) == ["#/helpers/h2"]
-    assert re.search(r'data-go="#/helpers/h2">Open helper', panel)
-    assert re.search(r'<span class="btn sm inert">[^<]*(<svg.*?</svg>)?Copy a message for theo</span>', panel, re.S)
+    assert re.search(r'data-go="#/helpers/h2">Open helper</span>', panel)
+    assert "<kbd" not in panel and "\u21b5" not in panel
     after = run_app({"steps": [{"click": "#/helpers/h2"}]})
     assert after["hash"] == "#/helpers/h2"
+    ch = run_app({"steps": [{"canvas": {"card": True}}]})["els"]["props"]
+    assert "<kbd" not in ch and re.search(r'data-go="#/change/[^"]*">Open change</span>', ch)
+
+
+def test_the_copy_button_copies_the_line_the_helper_will_hear():
+    out = run_app({"answers": SORTING})
+    panel = out["els"]["props"]
+    m = re.search(r'<button type="button" class="btn sm" data-copy="([^"]*)">(<svg.*?</svg>)?<span class="cp-l" data-label="([^"]*)">', panel, re.S)
+    assert m, panel
+    assert m.group(1) == LINE
+    assert m.group(3) == "Copy a message for theo"
+    assert "inert" not in panel
+    # the press itself (copy, then Copied for 2 s) is the frame's, tested in tests/js/frame_copy.test.cjs
+
+
+def test_without_the_line_there_is_no_copy_button_that_would_do_nothing():
+    panel = run_app()["els"]["props"]   # the sorting is not answered: the line is not known
+    assert "data-copy" not in panel and "Copy a message" not in panel and "inert" not in panel
 
 
 def test_the_top_bar_pill_opens_the_drawn_change_and_new_change_opens_new():
@@ -77,13 +99,20 @@ def test_ids_are_escaped_in_every_link():
         assert " " not in link and "?" not in link and "&" not in link
 
 
-def test_the_other_controls_still_carry_no_link():
+def test_the_graph_draws_no_control_that_does_nothing():
     out = run_app({"steps": [{"canvas": {"card": True}}]})
     assert set(gos(out["screen"] + out["els"]["props"])) == {"#/change/version-laptop-q7x2k9ab"}   # only "Open change"
-    assert out["screen"].count("inert") >= 5   # the filter chips, the zoom box and the rest keep the inert look
+    for word in ("gtools", "gzoom", "chip", "Finished tasks", "Fit", "100%", "inert"):
+        assert word not in out["screen"] + out["els"]["props"], word
+    assert "glegend" in out["screen"]   # the legend stays: it is a key, not a control
     late = run_app()
     assert set(gos(late["screen"] + late["els"]["props"])) == {"#/helpers/h2"}   # only "Open helper"
-    assert 'class="btn sm inert">' in late["els"]["props"] and "Copy a message for theo" in late["els"]["props"]
     for word in ("Show me around", "Command menu"):
         assert word not in late["sb"]   # the frame draws no control that does nothing
     assert "searchbox" not in late["tb"]
+
+
+def test_the_panels_buttons_are_the_apps_buttons():
+    panel = run_app({"answers": SORTING})["els"]["props"]
+    for tag in re.findall(r'<(?:span|button)[^>]*class="(btn[^"]*)"', panel):
+        assert tag.startswith("btn sm"), tag   # one height, from look.css
