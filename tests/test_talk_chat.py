@@ -290,13 +290,70 @@ def take(helpers, ev=None, held=None, versions=("v2",)):
     return talkchat.take_part(helpers, ev or event(["a", "b", "c"], LINES), held or {}, list(versions))
 
 
-def test_it_counts_the_other_unbuilt_parts_a_free_helper_will_be_asked_about():
-    two = [helper("h1"), helper("h2")]
-    got = take(two)
-    assert got["part"]["id"] == "b" and got["others"] == 1          # parts a and c are unbuilt too, but only one more helper is left
-    assert take([helper("h1")])["others"] == 0                       # the one helper takes this part: no other take is asked
-    assert take(two, event(["a", "b", "c"], {"l1": (30, ["a"]), "l2": (25, ["b"])}))["others"] == 1
-    assert take(two, event(["a", "b", "c"], {"l2": (25, ["b"])}))["others"] == 0
+def walk_taps(helpers, ev, handouts=None):
+    """The cards the program really offers when each one is tapped (the first helper listed): the part ids in order."""
+    held, out = dict(handouts or {}), []
+    while True:
+        got = talkchat.take_part(helpers, ev, held, ["v2"])
+        if got is None:
+            return out
+        out.append((got["part"]["id"], got["others"]))
+        held[got["part"]["id"]] = {"laptop": got["free"][0]["laptop"], "at": "9999"}
+
+
+def walk_not_yet(helpers, ev):
+    """The cards offered when each one is answered "Not yet": the part ids in order, with each card's count."""
+    state, out = {}, []
+    while True:
+        got = talkchat.take_part(helpers, ev, {}, ["v2"], state)
+        if got is None:
+            return out
+        out.append((got["part"]["id"], got["others"]))
+        state["take:" + got["part"]["id"]] = got["sig"]
+
+
+def test_the_count_is_exactly_the_cards_that_follow_a_tap():
+    ev3 = event(["a", "b", "c"], {"l1": (30, ["a"]), "l2": (25, ["b"]), "l3": (20, ["c"])})
+    each = [helper("h1", laptop="l1"), helper("h2", laptop="l2"), helper("h3", laptop="l3")]
+    walked = walk_taps(each, ev3)
+    assert [p for p, _ in walked] == ["a", "b", "c"]
+    assert all(n == len(walked) - 1 - i for i, (_, n) in enumerate(walked))   # each card counts the cards after it
+    two = [helper("h1", laptop="l1"), helper("h2", laptop="l2")]               # two helpers: two cards, the second counts none
+    assert [n for _, n in walk_taps(two, ev3)] == [1, 0]
+    assert [n for _, n in walk_taps([helper("h1")], ev3)] == [0]                # one free helper
+    assert take([helper("h1")], event(["a"], {"l1": (30, ["a"])}))["others"] == 0   # one part left
+    held = {"a": {"laptop": "l1", "at": "9999"}, "b": {"laptop": "l2", "at": "9999"}}
+    assert take([helper("h1", laptop="l3")], ev3, held)["others"] == 0
+    busy = [helper("h1", works=[("w1", "t1", ["a", "b", "c"])])]
+    assert take(busy, ev3) is None                                              # no free helper: no card at all
+
+
+def test_two_free_helpers_on_one_laptop_count_as_one():
+    """A hand-off holds back every helper on that laptop, so a third part is never offered to them."""
+    ev3 = event(["a", "b", "c"], {"l1": (30, ["a"]), "l2": (25, ["b"]), "l3": (20, ["c"])})
+    free = [helper("priya-claude", laptop="priya"), helper("priya-claude-2", laptop="priya"), helper("theo-codex-1", tool="codex", laptop="theo")]
+    walked = walk_taps(free, ev3)
+    assert walked == [("a", 1), ("b", 0)]       # a handed to priya holds both priya helpers back: b goes to theo, c is not offered
+    assert [n for _, n in walk_taps(free[:2], ev3)] == [0]
+
+
+def test_not_yet_passes_the_part_over_and_the_count_adds_up():
+    """"Not yet" hides that part and the next part comes in its place; with a laptop for each part the count on each card
+    is the number of cards that follow it, on the "Not yet" path as on the tap path."""
+    ev3 = event(["a", "b", "c"], {"l1": (30, ["a"]), "l2": (25, ["b"]), "l3": (20, ["c"])})
+    each = [helper("h1", laptop="l1"), helper("h2", laptop="l2"), helper("h3", laptop="l3")]
+    walked = walk_not_yet(each, ev3)
+    assert [p for p, _ in walked] == ["a", "b", "c"]
+    assert all(n == len(walked) - 1 - i for i, (_, n) in enumerate(walked))
+    assert walked == [(p, n) for p, n in walk_taps(each, ev3)]
+    # the part passed over is not offered again while the free helpers stay the same
+    first = talkchat.take_part(each, ev3, {}, ["v2"])
+    assert talkchat.take_part(each, ev3, {}, ["v2"], {"take:a": first["sig"]})["part"]["id"] == "b"
+    assert talkchat.take_part(each, ev3, {}, ["v2"], {"take:a": "an older set"})["part"]["id"] == "a"
+    # one free helper: one card, nothing after it, whichever way it is answered
+    assert walk_not_yet([helper("h1")], ev3)[0] == ("a", 0)
+
+
 
 
 def test_it_appears_only_with_an_unbuilt_part_and_a_free_helper():
@@ -675,5 +732,8 @@ def test_a_line_about_two_parts_neither_shown_offers_no_open_the_demo_button():
     assert check != talknext.CHECK_NONE and "No demo step shows it yet" in check   # the words alone cannot tell
     assert talknext.check_shown(parts, {}) is False and talknext.check_shown(parts, {"d": [{"state": "worked", "at": "t1"}]}) is True
     assert talknext.check_shown(parts, None) is False and talknext.check_shown([], {}) is False
+    four = [("a", "A"), ("b", "B"), ("c", "C"), ("d", "D")]      # the note names the first three only
+    assert talknext.check_shown(four, {"d": [{"state": "worked", "at": "t1"}]}) is False
+    assert talknext.check_shown(four, {"c": [{"state": "worked", "at": "t1"}]}) is True
     line = {"id": "a", "line": "Texts and Dashboard changed.", "at": "2026-11-28T11:00:00Z", "check": check, "shown": talknext.check_shown(parts, {})}
     assert [m["buttons"] for m in talkchat._live_news({"lines": [line]}, [])] == [[]]
