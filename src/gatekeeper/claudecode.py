@@ -224,15 +224,21 @@ def _wait(proc: subprocess.Popen, message: str, timeout: float) -> tuple[int, st
     return proc.returncode, out[:OUTPUT_LIMIT].decode("utf-8", errors="replace")
 
 
-def _restored(value):
+def fence(text: str) -> str:
+    """The team's words with every `@` turned into `＠`: Claude Code reads `@path` as "attach this file", even outside
+    the working folder, so no `@` of theirs may reach it. `restored` turns it back in the answer."""
+    return text.replace("@", AT_SIGN)
+
+
+def restored(value):
     """The answer with every `＠` turned back into `@`, so a quote the model copied from the team's words still
     matches the text it was copied from (the check on quotes is word for word)."""
     if isinstance(value, str):
         return value.replace(AT_SIGN, "@")
     if isinstance(value, list):
-        return [_restored(v) for v in value]
+        return [restored(v) for v in value]
     if isinstance(value, dict):
-        return {k: _restored(v) for k, v in value.items()}
+        return {k: restored(v) for k, v in value.items()}
     return value
 
 
@@ -277,7 +283,7 @@ def ask(request: dict, *, timeout: float = assistant.TIMEOUT) -> dict:
         raise assistant.SuggestionError(COULD_NOT) from None
     if not isinstance(message, str):
         raise assistant.SuggestionError(COULD_NOT)
-    message = message.replace("@", AT_SIGN)
+    message = fence(message)
     if len(message.encode("utf-8")) > assistant.LIMITS["max_body_bytes"]:
         raise assistant.SuggestionError("This text and product are too long to send in one request.")
     folder = tempfile.mkdtemp(prefix="relate-claude-")
@@ -294,7 +300,7 @@ def ask(request: dict, *, timeout: float = assistant.TIMEOUT) -> dict:
     if result is not None and result.get("is_error") is not True and code == 0:
         answer = result.get("structured_output")
         if isinstance(answer, dict):
-            return _restored(answer)
+            return restored(answer)
         text = result.get("result")
         if isinstance(text, str):
             try:
@@ -302,7 +308,7 @@ def ask(request: dict, *, timeout: float = assistant.TIMEOUT) -> dict:
             except ValueError:
                 raise assistant.SuggestionError(UNREADABLE) from None
             if isinstance(answer, dict):
-                return _restored(answer)
+                return restored(answer)
         raise assistant.SuggestionError(UNREADABLE)
     line = _failure(result, code)
     if line == NOT_SIGNED_IN and _enabled:
