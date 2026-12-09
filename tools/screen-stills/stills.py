@@ -41,7 +41,7 @@ RESEARCH_CLOCK = "datetime(2026, 12, 11, 18, 0, tzinfo=timezone.utc)"   # the re
 SESSION = "demo/sessions/example"
 MOMENT = datetime.timedelta(hours=11, minutes=2, seconds=48)   # session time of the pictures, UTC
 LIMIT = 90         # seconds any single wait may take
-WIDTH, HEIGHT = 1440, 900
+WIDTH, HEIGHT, SCALE = 1440, 900, 1   # the pictures' size in CSS px and Playwright's device_scale_factor; set once by apply_size (--size, --scale)
 CACHE = os.path.expanduser("~/Library/Caches/ms-playwright")
 SHELL_PATH = "chrome-headless-shell-mac-arm64/chrome-headless-shell"
 REPO = os.getcwd()
@@ -54,6 +54,29 @@ log_lines = []
 
 class Failure(Exception):
     pass
+
+
+def add_size_args(ap):
+    """The two size flags every picture tool takes (talk-check and decided-check call this too)."""
+    ap.add_argument("--size", default="%dx%d" % (WIDTH, HEIGHT), metavar="WxH",
+                    help="the browser window in CSS px (default %dx%d)" % (WIDTH, HEIGHT))
+    ap.add_argument("--scale", type=float, default=SCALE, metavar="N",
+                    help="Playwright's device_scale_factor: a picture is the size times N px (default %d)" % SCALE)
+
+
+def apply_size(args):
+    """Sets WIDTH, HEIGHT and SCALE from the flags; a bad value stops the tool with one line."""
+    global WIDTH, HEIGHT, SCALE
+    m = re.fullmatch(r"(\d+)x(\d+)", args.size.strip().lower())
+    if not m or int(m.group(1)) < 320 or int(m.group(2)) < 320 or not 0 < args.scale <= 4:
+        sys.exit("--size must look like 1440x900 (each side 320 or more) and --scale must be above 0 and at most 4.")
+    WIDTH, HEIGHT = int(m.group(1)), int(m.group(2))
+    SCALE = int(args.scale) if args.scale == int(args.scale) else args.scale
+
+
+def context_args():
+    """What every browser context of the picture tools is opened with."""
+    return {"viewport": {"width": WIDTH, "height": HEIGHT}, "device_scale_factor": SCALE, "timezone_id": "UTC"}
 
 
 def say(line):
@@ -262,10 +285,10 @@ def run(args):
         exe, why = pick_browser(pw, args.browser)
         say(why)
         browser = pw.chromium.launch(headless=True, executable_path=exe)
-        say("Started headless Chromium at %dx%d, time zone UTC." % (WIDTH, HEIGHT))
+        say("Started headless Chromium at %dx%d, scale %s, time zone UTC." % (WIDTH, HEIGHT, SCALE))
         try:
             def new_page(port):
-                context = browser.new_context(viewport={"width": WIDTH, "height": HEIGHT}, timezone_id="UTC")
+                context = browser.new_context(**context_args())
                 page = context.new_page()
                 page.on("console", lambda m: errors.append("console: " + m.text) if m.type == "error" else None)
                 page.on("pageerror", lambda e: errors.append("page error: " + str(e)))
@@ -327,10 +350,15 @@ def run(args):
             port3 = free_port()
             play3, server3, folder3 = play_and_serve("third", PACE_ALL, port3, clock=DEMO_CLOCK)
 
-            def story_in():
+            story = []
+
+            def story_in():   # the whole story: the instant play has ended and /api/demo has said the same steps twice running
+                if play3.poll() is None:
+                    return False
                 steps = (get_json(port3, "/api/demo").get("demo") or {}).get("steps") or []
-                return any(s["state"] == "run it again" for s in steps)
-            wait_until(story_in, "the demo story (step 2 'run it again') in /api/demo", 60, 0.3)
+                story.append(json.dumps(steps, sort_keys=True))
+                return bool(steps) and len(story) > 1 and story[-1] == story[-2]
+            wait_until(story_in, "the whole demo story in /api/demo", 60, 0.5)
             # the review of a draft is asked of a running gatekeeper (`up`) on the copy; it signs nothing here
             shared = tempfile.mkdtemp(prefix="screen-stills-shared-", dir=os.environ.get("TMPDIR") or "/tmp")
             folders.append(shared)
@@ -449,7 +477,7 @@ def run_assistant(args):
         exe, why = pick_browser(pw, args.browser)
         say(why)
         browser = pw.chromium.launch(headless=True, executable_path=exe)
-        say("Started headless Chromium at %dx%d, time zone UTC." % (WIDTH, HEIGHT))
+        say("Started headless Chromium at %dx%d, scale %s, time zone UTC." % (WIDTH, HEIGHT, SCALE))
         try:
             port = args.port or free_port()
             env = {"RELATE_ANTHROPIC_URL": "http://127.0.0.1:%d/v1/messages" % standin_port, "ANTHROPIC_API_KEY": FAKE_KEY}
@@ -459,7 +487,7 @@ def run_assistant(args):
             if info.get("source") != "key":
                 raise Failure("The page server does not report the key source: %s" % info)
             say("The page server's assistant source is %s (a made-up key, the stand-in's address)." % info["source"])
-            context = browser.new_context(viewport={"width": WIDTH, "height": HEIGHT}, timezone_id="UTC")
+            context = browser.new_context(**context_args())
             page = context.new_page()
             page.on("console", lambda m: errors.append("console: " + m.text) if m.type == "error" else None)
             page.on("pageerror", lambda e: errors.append("page error: " + str(e)))
@@ -514,7 +542,7 @@ def run_switch(args):
         say(why)
         browser = pw.chromium.launch(headless=True, executable_path=exe)
         try:
-            context = browser.new_context(viewport={"width": WIDTH, "height": HEIGHT}, timezone_id="UTC")
+            context = browser.new_context(**context_args())
             page = context.new_page()
             page.on("console", lambda m: errors.append("console: " + m.text) if m.type == "error" else None)
             page.on("pageerror", lambda e: errors.append("page error: " + str(e)))
@@ -563,7 +591,9 @@ def main():
     ap.add_argument("--switch", choices=("queue", "decided"),
                     help="take only that screen's picture (queue.png or decided.png), with only its own switch on")
     ap.add_argument("--browser", help="a Chromium headless shell to launch instead of the one found in Playwright's cache")
+    add_size_args(ap)
     args = ap.parse_args()
+    apply_size(args)
     signal.signal(signal.SIGTERM, lambda *_: interrupted.append("TERM"))
     signal.signal(signal.SIGINT, lambda *_: interrupted.append("INT"))
     code = 0
