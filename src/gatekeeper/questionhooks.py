@@ -576,7 +576,7 @@ def session_work(folder, session: str, st=None) -> str | None:
     else:
         name = f"{hooks.sha16(session)}.json"
         data = {}
-        for state_dir in (hooks.STATE_DIR, hooks.CODEX_STATE_DIR):
+        for state_dir in (hooks.STATE_DIR, hooks.CODEX_STATE_DIR, hooks.OPENCODE_STATE_DIR):
             try:
                 data = json.loads((Path(folder) / state_dir / name).read_text(encoding="utf-8"))
                 break
