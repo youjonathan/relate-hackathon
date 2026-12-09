@@ -40,7 +40,7 @@ MAX_BODY = 1_000_000  # bytes; the most a write request may carry (a record line
 ADDRESSES = ["/api/copies", "/api/changes", "/api/changes/<id>", "/api/helpers", "/api/graph",
              "/api/assistant", "/api/suggestions", "/api/suggestions/<id>", "/api/passkey", "/api/demo", "/api/event",
              "/api/event/suggest/<id>", "/api/research", "/api/queue", "/api/decided", "/api/switches", "/api/questions", "/api/listings",
-             "/api/talk", "/api/talk/next", "/api/talk/chat", "/api/talk/<id>", "/api/invite"]
+             "/api/talk", "/api/talk/next", "/api/talk/chat", "/api/talk/<id>", "/api/invite", "/api/room"]
 WRITE_ADDRESSES = ["/api/drafts", "/api/drafts/<id>", "/api/drafts/<id>/preview",
                    "/api/drafts/<id>/challenge", "/api/drafts/<id>/sign", "/api/drafts/<id>/drop", "/api/listings/<id>/end", "/api/admission",
                    "/api/suggestions", "/api/demo/drafts", "/api/demo/runs", "/api/event/suggest",
@@ -93,6 +93,12 @@ def carry_on(copy_dir=None) -> bool:
     """Whether a team's answer to an ask is switched on (`carry_over`), read at each request as `talk_on` reads its
     switch: while it is off `/api/asks/drafts` answers exactly as an address the server does not know."""
     return switches(copy_dir).get("carry_over") is True
+
+
+def room_on(copy_dir=None) -> bool:
+    """Whether room readings are switched on (`room`), read at each request as `talk_on` reads its switch: while it is
+    off `/api/room` answers exactly as an address the server does not know."""
+    return switches(copy_dir).get("room") is True
 
 
 def log(text: str) -> None:
@@ -391,6 +397,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._answer(lambda: self.server.talk.get_turn(path[len("/api/talk/"):]))
             elif path == "/api/invite" and invite_on(self.server.data.root):
                 self._answer(self.server.invite.get)
+            elif path == "/api/room" and room_on(self.server.data.root):
+                self._json(200, {"rooms": data.rooms()})
             elif path == "/api/questions":
                 from . import questionstate
                 ideas = parse_qs(url.query).get("idea")

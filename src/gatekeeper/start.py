@@ -36,7 +36,6 @@ from .copy import Copy, CopyError
 from .gatekeeper import GatekeeperError
 from .invitecodes import COPY_SUFFIX, HELPER_SUFFIX, PERSON_MAX, Home, StartError, check_person, read_json  # noqa: F401
 from .name import PRODUCT_NAME
-from .schema import COPY_NAME_MAX
 
 REPO = Path(__file__).resolve().parents[2]
 TEAM_KINDS = REPO / "kinds" / "team.toml"
@@ -1071,6 +1070,8 @@ def hooks_step(project: Path, home: Home, state: dict, person: str, mode: str) -
             say(line)
         if codex:
             say(hooks.CODEX_APPROVE)
+    for line in hooks.statusline_sync(project, home.copy):  # whatever is in place: the switch `room` may have changed
+        say(line)
     return hook_rows(project)
 
 
@@ -1472,7 +1473,7 @@ def run(args) -> int:
         stop_up(home)
         up = None
     if up is None:
-        up = start_up(home, copy, helper)
+        up = start_up(home, copy, helper, project)
         say(f"Started up for {helper} (process id {up}).")
 
     # -- hooks --
