@@ -122,7 +122,7 @@ def test_the_empty_state():
     a["/api/changes"] = {"changes": []}
     s = run(a)["screen"]
     assert "No changes yet" in s and "Say a change once. Every AI helper hears it at its next step." in s
-    assert re.search(r'<span class="btn" data-go="#/new">.*New change<kbd>C</kbd></span>', s)
+    assert re.search(r'<span class="btn" data-go="#/new" role="link" tabindex="0">.*New change<kbd>C</kbd></span>', s)
     assert "nt-doc" not in s and "What is in it" not in s
 
 

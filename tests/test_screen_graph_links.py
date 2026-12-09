@@ -85,5 +85,5 @@ def test_the_other_controls_still_carry_no_link():
     assert set(gos(late["screen"] + late["els"]["props"])) == {"#/helpers/h2"}   # only "Open helper"
     assert 'class="btn sm inert">' in late["els"]["props"] and "Copy a message for theo" in late["els"]["props"]
     for word in ("Show me around", "Command menu"):
-        assert re.search(r'class="foot inert"><span>' + word, late["sb"])
-    assert re.search(r'class="searchbox inert"', late["tb"])
+        assert word not in late["sb"]   # the frame draws no control that does nothing
+    assert "searchbox" not in late["tb"]
