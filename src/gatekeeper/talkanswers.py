@@ -13,6 +13,14 @@ it is the counted answer and no answer box waits, then one `Decided` line by the
 turn. Each question is looked at once, on the laptop whose agent asked (the turn's id starts with this copy's prefix);
 what was done is kept in `DIR/talk/answers-looked.json` and nothing there syncs.
 
+Path "team" (the question is the team's): the program records one Talk turn of kind `says` for everyone, in fixed words
+(`TEAM_SAYS`) naming the helper, the Rights line's words and the question, and nothing reaches the helper. With the
+`questions` switch on (`talk.questions_allowed`), Talk's own call (`talk.ask`, `talk.validate_answer`: its team call and
+open-question offer, drafted by the model in its own words) may add a drafted open question with 2 to 4 options; it is
+kept in this laptop's own copy of the turn (`DIR/talk/<turn>.json`, as every Talk turn's offer is) for the person here,
+whose click is the existing "Ask the team" button (`/api/questions/drafts` with `talk_turn`). A draft that is missing or
+malformed leaves only the fixed turn. The helper's question keeps its answer box.
+
 `Background` runs `run_once` every `INTERVAL` seconds for the page server while `talk` and `talk_answers` are on and an
 assistant is connected (a person's own key or Claude Code), in a thread of its own."""
 
@@ -20,10 +28,11 @@ import json
 import os
 import re
 import secrets
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import actions, assistant, client, decided, hooks, talk, talkheadsup, talkrecords
+from . import actions, assistant, client, decided, hooks, research, talk, talkheadsup, talkrecords
 
 SECTION = assistant.CONTRACT["talk_answers"]
 PLAN_MAX = SECTION["plan_lines_max"]
@@ -43,6 +52,8 @@ WHERE_VERSION = "the plan now, version {n}"
 WHERE_IDEA = "the idea of version {n}"
 WHERE_PRODUCT = "the product statement of version {n}"
 WHERE_PART = "part “{name}” of version {n}"
+# stand-in words (picks page): what the talk box says to the team when a helper's question is the team's to decide
+TEAM_SAYS = "{helper} asks something that is the team's to decide ({rights}): “{question}”"
 
 
 class Refused(Exception):
@@ -212,6 +223,16 @@ def result(copy_dir, turn_id: str) -> dict | None:
     return looked(copy_dir).get(turn_id)
 
 
+def _write_json(path: Path, value) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.parent / f".{path.name}.{secrets.token_hex(4)}.tmp"
+    try:
+        tmp.write_text(json.dumps(value, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
 def _keep(copy_dir, turn_id: str, entry: dict) -> None:
     path = _path(copy_dir)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -222,6 +243,74 @@ def _keep(copy_dir, turn_id: str, entry: dict) -> None:
         os.replace(tmp, path)
     finally:
         tmp.unlink(missing_ok=True)
+
+
+# ---- the team's questions -----------------------------------------------------------------------
+
+def team_turn_id(copy_name: str, turn_id: str) -> str:
+    """The `says` turn's id: `talkturn-<copy>-<16 hex of the question's turn>`, so it is written once."""
+    return f"{actions.id_prefix(talkrecords.KIND, copy_name)}{hooks.sha16('team question', turn_id)}"
+
+
+def team_words(helper: str, rights: str, question: str) -> str:
+    """The fixed sentence for the team's conversation, at most `talkrecords.SENTENCE_MAX` characters: the helper's name,
+    the Rights line's words and the question are each cut at a word (with "…") to fit, the question last."""
+    helper, rights = _cut(_one_line(helper), 40), _cut(_one_line(rights), 80)
+    bare = len(TEAM_SAYS.format(helper=helper, rights=rights, question=""))
+    return TEAM_SAYS.format(helper=helper, rights=rights, question=_cut(_one_line(question), talkrecords.SENTENCE_MAX - bare))
+
+
+def draft_question(copy_dir, data, question: str, ask=None) -> dict | None:
+    """Talk's own team call for the helper's question, `{"class", "label", "ask": {"title", "options", "under", "idea"}}`,
+    or None: no `questions` switch or kinds, no plan, the call failing, or an answer Talk's own checks (`validate_answer`:
+    2 to 4 distinct options, a title, a live part or none) do not keep. `ask(question, facts, state, first, offers)`
+    is the model's answer (default `talk.ask`). Never raises."""
+    try:
+        copy = Path(copy_dir)
+        if not talk.questions_allowed(research._kinds_in_force(copy), copy):
+            return None
+        state = talk.state_for(data)
+        now = talk._current(data.changes()["changes"])
+        if state is None or not now:
+            return None
+        offers = {"questions": True, "idea": str(now[0].get("idea_id") or "")}
+        facts = talk.facts(data, [], None)
+        raw = (ask or talk.ask)(question, facts, state, False, offers)
+        call = talk.validate_answer(raw, facts, state, question, False, offers, ())["team_call"]
+    except Exception:   # a draft that could not be had or was not valid: only the fixed turn is recorded
+        return None
+    return call if call and call["ask"] else None
+
+
+def record_team(copy, name: str, q: dict, rights: str, person: str, call: dict | None, data, log) -> dict:
+    """Record the fixed `says` turn for everyone (`DIR` graph, through `talkrecords.record_turn`) and, when `call`
+    holds a drafted question and a person is here, this laptop's own copy of the turn that carries it (the person's
+    click is the existing button). Returns `{"turn": id, "offered": bool}`; a turn that could not be recorded is logged
+    and `{}` is returned: the question waits as it does without the turn."""
+    tid = team_turn_id(name, q["id"])
+    at = _now()
+    text = team_words(q["agent_name"], rights, q["asked"])
+    turn = {"at": at, "by": "", "asked": "", "answered": True, "sentences": [{"text": text, "rests": []}],
+            "rests_on": [], "drafted": "", "version": ""}
+    try:
+        if tid not in {t["id"] for t in talkrecords.read_turns(data, 10 ** 6)[0]}:
+            talkrecords.record_turn(copy, tid, turn, "", kind="says")
+    except talkrecords.TalkRecordError as e:
+        log(f"talk box answers: the team's turn for {q['id']} could not be recorded ({e})")
+        return {}
+    offered = False
+    if call is not None and person:
+        rec = {"id": tid, "at": at, "by": person, "asked": "", "status": "ready", "reason": "", "ns": time.time_ns(),
+               "everyone": True, "answered": True, "sentences": [{"text": text, "rests": []}], "rests_on": [],
+               "drafted": "", "draft": None, "draft_problem": "", "offers_held_back": False, "version": "",
+               "shared": True, "shared_reason": "", "team_call": call, "decided": None, "decided_problem": "",
+               "kind": "says", "for": []}
+        try:
+            _write_json(Path(copy) / "talk" / f"{tid}.json", rec)
+            offered = True
+        except OSError:
+            log(f"talk box answers: the drafted question for {q['id']} could not be kept on this laptop")
+    return {"turn": tid, "offered": offered}
 
 
 # ---- recording --------------------------------------------------------------------------------
@@ -251,11 +340,13 @@ def _record_plan(copy, name: str, ask: dict, text: str, used: list[dict], log) -
         log(f"talk box answers: the choice line for {ask['id']} could not be written ({type(e).__name__})")
 
 
-def run_once(copy_dir, data, ask=None, tries: dict | None = None, log=print) -> list[str]:
+def run_once(copy_dir, data, ask=None, tries: dict | None = None, log=print, person: str = "", draft=None) -> list[str]:
     """Look at each AI helper's question that this laptop's agent asked, has no answer and was not looked at, once
     (see the top of this file). `ask(question, plan, team)` is the model's answer (default: the assistant). Returns one
     plain line for each question looked at. A call or a write that fails is tried again at the next check (`tries`
-    counts them), then the question waits. Never raises for one question's failure."""
+    counts them), then the question waits. Never raises for one question's failure. Path "team" also records the team's
+    `says` turn (`record_team`); `person` is who is here (the one who can click the drafted question) and `draft` the
+    model's answer for Talk's question offer (default `talk.ask`)."""
     copy = Path(copy_dir)
     name = client.copy_name(copy)
     if name is None:
@@ -293,6 +384,9 @@ def run_once(copy_dir, data, ask=None, tries: dict | None = None, log=print) -> 
                     entry = {"path": path}
                     if path == "team":
                         entry["team_line"] = chosen
+                        words_ = next(t["words"] for t in team if t["key"] == chosen)
+                        call = draft_question(copy, data, q["asked"], draft)
+                        entry.update(record_team(copy, name, q, words_, person, call, data, log))
                     elif path == "plan":
                         by_id = {p["id"]: p for p in plan}
                         made = words([by_id[i] for i in chosen])
@@ -332,7 +426,7 @@ class Background(talkheadsup.Background):
         try:
             if self._data is None:
                 self._data = PageData(self.copy)
-            lines = run_once(self.copy, self._data, tries=self._tries, log=self.log)
+            lines = run_once(self.copy, self._data, tries=self._tries, log=self.log, person=self.person)
             self._last = ""
             return lines
         except Exception as e:   # the check must never stop; the message may not be safe to show
