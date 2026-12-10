@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 
 from gatekeeper import hooks
+from gatekeeper.name import DISPLAY_NAME
 from test_always_on import ENV, ups, wait_for  # noqa: F401  (the `ups` fixture)
 from test_changes import MAYA, first, second
 from test_hooks import (CHOICE_DRAG, CHOICE_MATCH, SESSION, cli, files_of, git, make_repo, rows, sign,  # noqa: F401
@@ -500,8 +501,11 @@ def test_the_claude_code_path_gives_the_same_output_as_before(world, ups, tmp_pa
         assert done.returncode == 0, done.stderr
         out = done.stdout.replace(session, "SESSION").replace(str(pythonpath), "SRC")
         for was, now in (("signed a change", "made a change"), (", signed by ", ", made by "), ("Signed sentence from", "Sentence from"),
-                         ("Version version-laptop-v1 was signed by", "This change was made by")):
-            out = out.replace(was, now)   # the earlier hooks.py words these three sentences with "signed"
+                         ("Version version-laptop-v1 was signed by", "This change was made by"),
+                         ("recorded with a gatekeeper that keeps", f"recorded with {DISPLAY_NAME}, which keeps"),
+                         ("The gatekeeper's sorting", f"{DISPLAY_NAME}'s sorting"),
+                         ("change the gatekeeper's hook settings", f"change {DISPLAY_NAME}'s hook settings")):
+            out = out.replace(was, now)   # the earlier hooks.py words these three sentences with "signed", and names the app "a gatekeeper"
         if not out.strip():
             return out
         # the statements added since (the note command, the decide command, the ask-team command) are not "as before"; the rest is
