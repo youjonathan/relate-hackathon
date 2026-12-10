@@ -103,13 +103,13 @@ def test_a_key_shows_the_box_the_notice_and_a_disabled_send():
     assert "A suggestion can be wrong: you check every line before you confirm." in p
     assert 'placeholder="Paste or say anything: a transcript, a chat, rough notes"' in p
     assert re.search(r'<span class="btn sm off" data-nt="send">Send<kbd>⌘</kbd><kbd>↵</kbd></span>', p)
-    assert "not connected" not in p
+    assert "needs Claude Code on this laptop" not in p
 
 
 def test_claude_code_shows_the_box_and_says_it_goes_through_this_laptops_claude_code():
     p = panel(run_notes(notes_answers("claude")))
     assert "What you paste goes to Anthropic’s Claude, through this laptop’s own Claude Code, to write a suggestion." in p
-    assert 'placeholder="Paste or say anything: a transcript, a chat, rough notes"' in p and "not connected" not in p
+    assert 'placeholder="Paste or say anything: a transcript, a chat, rough notes"' in p and "needs Claude Code on this laptop" not in p
 
 
 def test_a_relay_says_so_in_the_notice_before_anything_is_sent():
