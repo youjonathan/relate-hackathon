@@ -1,4 +1,4 @@
-"""The command `python -m gatekeeper video` (docs/video.md): `rules`, `check`, `show`, `note` and `keep`, behind the switch `video`.
+"""The command `python -m gatekeeper video` (docs/video.md): `rules`, `check`, `show`, `note`, `keep` and the maker's `make`, `script`, `moments`, `voice` and `render`, behind the switch `video`.
 
 It is split from `check` and `rules` the way `demotestscmd` is split from `demotests`: this file reads the project's
 checkout and the copy, and prints.
@@ -8,7 +8,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from . import check, codechecks, helpers as helpers_mod, media, rules as rules_mod
+from . import check, codechecks, helpers as helpers_mod, make as make_mod, media, rules as rules_mod
 
 SWITCH = "video"
 
@@ -75,7 +75,48 @@ def _parser() -> argparse.ArgumentParser:
     s.add_argument("dir", metavar="DIR", help="the copy folder")
     s.add_argument("--check", metavar="ID", help="the check (default: the newest)")
     s.add_argument("--project", metavar="FOLDER", help="the project checkout (default: the current folder's git top folder)")
+    _make_parsers(sub)
     return p
+
+
+# stand-in words (picks page): every help text and argument description below
+def _make_parsers(sub) -> None:
+    def base(name, help_text):
+        q = sub.add_parser(name, help=help_text)
+        q.add_argument("dir", metavar="DIR", help="the copy folder")
+        q.add_argument("--project", metavar="FOLDER", help="the project checkout (default: the current folder's git top folder)")
+        return q
+
+    def helper_args(q):
+        q.add_argument("--claude", metavar="CMD", default="claude", help="the claude command the helper runs (default: claude)")
+        q.add_argument("--minutes", metavar="N", type=float, default=helpers_mod.DEFAULT_MINUTES, help="the helper's time box in minutes")
+        q.add_argument("--cap-usd", metavar="X", type=float, default=helpers_mod.DEFAULT_CAP_USD, help="the most the helper may cost, in dollars")
+
+    m = base("make", "start or continue the newest make of the demo video, and say where each step stands")
+    m.add_argument("--new", action="store_true", help="start a new make instead of continuing the newest")
+    m.add_argument("--status", action="store_true", help="print the steps only; do nothing")
+    m.add_argument("--limit-seconds", metavar="N", type=float, help="the video's length limit in seconds (default: the event's)")
+    helper_args(m)
+    sc = base("script", "the script: draft it with a helper, then edit and approve the lines")
+    g = sc.add_mutually_exclusive_group()
+    g.add_argument("--show", action="store_true", help="print the lines and whether they are approved")
+    g.add_argument("--edit", nargs=2, metavar=("ID", "WORDS"), help="change a line's words (clears the approval)")
+    g.add_argument("--add-after", nargs=2, metavar=("ID", "WORDS"), help="add a line after a line (clears the approval)")
+    g.add_argument("--drop", metavar="ID", help="take a line out (clears the approval)")
+    g.add_argument("--approve", action="store_true", help="approve the lines as they are now")
+    sc.add_argument("--person", metavar="NAME", help="with --approve: who approves (default: the person this copy runs for)")
+    sc.add_argument("--redraft", action="store_true", help="draft again over a script that is there (the edits are lost)")
+    sc.add_argument("--limit-seconds", metavar="N", type=float, help="the video's length limit in seconds (default: the event's)")
+    helper_args(sc)
+    base("moments", "make the moments from the approved script (picks already made stay)")
+    v = base("voice", "give the team's voice: one take, or one clip for each line")
+    g = v.add_mutually_exclusive_group(required=True)
+    g.add_argument("--take", metavar="FILE", help="one recording of all the lines, with a pause between them")
+    g.add_argument("--clips", metavar="FOLDER", help="one audio file for each line, named L1.*, L2.*, ...")
+    r = base("render", "draw the moments, join them with the voice, write the cut and check it")
+    r.add_argument("--first-options", action="store_true", help="take the first option of an open choice instead of refusing")
+    r.add_argument("--no-helpers", action="store_true", help="check the cut with programs only; ask no helper")
+    helper_args(r)
 
 
 def _checkout(args) -> Path:
@@ -215,6 +256,100 @@ def _show(args) -> int:
     return 0
 
 
+def _mk(args, new: bool = False) -> Path:
+    return make_mod.current(args.dir, new)
+
+
+def _make(args) -> int:
+    checkout = _checkout(args)
+    if args.status:
+        mk = make_mod.newest(args.dir)
+        if mk is None:
+            # stand-in words (picks page)
+            raise VideoError("there is no make yet (video make DIR)")
+    else:
+        mk = _mk(args, args.new)
+        if make_mod.load_script(checkout) is None:
+            try:
+                make_mod.draft_script(args.dir, checkout, mk, claude=args.claude, minutes=args.minutes, cap_usd=args.cap_usd,
+                                      limit_seconds=args.limit_seconds)
+            finally:
+                print("\n".join(make_mod.status_lines(mk, checkout)))
+            # stand-in words (picks page)
+            print("read the lines, edit them, then approve: video script DIR --approve --person NAME")
+            return 0
+        if make_mod.is_approved(make_mod.load_script(checkout)):
+            make_mod.build_moments(checkout, mk)
+    print("\n".join(make_mod.status_lines(mk, checkout)))
+    return 0
+
+
+def _script(args) -> int:
+    checkout = _checkout(args)
+    if args.show:
+        print("\n".join(make_mod.show_script(make_mod.load_script(checkout))))
+        return 0
+    mk = make_mod.newest(args.dir)
+    if args.edit:
+        make_mod.edit_line(checkout, args.edit[0], args.edit[1], mk)
+        # stand-in words (picks page)
+        print(f"changed {args.edit[0]}; the script needs a new approval")
+    elif args.add_after:
+        # stand-in words (picks page)
+        print(f"added {make_mod.add_after(checkout, args.add_after[0], args.add_after[1], mk)}; the script needs a new approval")
+    elif args.drop:
+        make_mod.drop_line(checkout, args.drop, mk)
+        # stand-in words (picks page)
+        print(f"dropped {args.drop}; the script needs a new approval")
+    elif args.approve:
+        from .. import crew
+        from ..copy import CopyError
+        try:
+            who = crew.person_of(Path(args.dir), args.person)
+        except (crew.CrewError, CopyError):
+            # stand-in words (picks page)
+            raise VideoError("say who approves the script: --person NAME") from None
+        script = make_mod.approve(checkout, who, mk)
+        # stand-in words (picks page)
+        print(f"approved by {who}: {len(script['lines'])} lines")
+    else:
+        script = make_mod.draft_script(args.dir, checkout, _mk(args), claude=args.claude, minutes=args.minutes, cap_usd=args.cap_usd,
+                                       limit_seconds=args.limit_seconds, redraft=args.redraft)
+        print("\n".join(make_mod.show_script(script)))
+    return 0
+
+
+def _moments(args) -> int:
+    checkout = _checkout(args)
+    data = make_mod.build_moments(checkout, _mk(args))
+    for m in data["moments"]:
+        # stand-in words (picks page)
+        print(f"{m['id']}  {m['line']}  {m['kind']}  {'/'.join(m['options']) or 'no template fits'}  pick: {m['pick'] or 'none'}  {m['seconds']:.2f} s")
+    return 0
+
+
+def _voice(args) -> int:
+    checkout = _checkout(args)
+    lengths = make_mod.record_voice(args.dir, checkout, _mk(args), take=args.take, clips=args.clips)
+    # stand-in words (picks page)
+    print(f"voice for {len(lengths)} lines, {sum(lengths.values()):.1f} seconds; the moments are re-timed to it")
+    return 0
+
+
+def _render(args) -> int:
+    checkout = _checkout(args)
+    out = make_mod.render(args.dir, checkout, _mk(args), claude=args.claude, first_options=args.first_options,
+                          helpers_on=not args.no_helpers, minutes=args.minutes, cap_usd=args.cap_usd)
+    # stand-in words (picks page)
+    print(f"wrote {out['path']} ({out['seconds']:.1f} seconds) and {out['json']}")
+    for w in out["warnings"]:
+        print(f"note: {w}")
+    if out["voice_note"]:
+        print(f"note: {out['voice_note']}")
+    print_report(out["check"], rules_mod.load_or_starter(checkout))
+    return 0
+
+
 def _dir_in(argv: list[str]):
     """The copy folder named after the sub-command, found before the arguments are parsed (None when there is none)."""
     return argv[1] if len(argv) > 1 and not argv[1].startswith("-") else None
@@ -235,8 +370,10 @@ def main(argv=None) -> int:
     args.dir = str(check.copy_of(args.dir))
     try:
         return {"rules": _rules, "check": _check, "show": _show, "note": _note,
-                                "keep": _keep}[args.sub](args)
-    except (VideoError, rules_mod.RulesError, check.CheckError, media.MediaError, helpers_mod.HelperError) as e:
+                                "keep": _keep, "make": _make, "script": _script, "moments": _moments,
+                                "voice": _voice, "render": _render}[args.sub](args)
+    except (VideoError, rules_mod.RulesError, check.CheckError, media.MediaError, helpers_mod.HelperError,
+            make_mod.MakeError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
     except OSError as e:

@@ -179,5 +179,31 @@ def silences(path, noise_db: float = -40.0, min_seconds: float = 0.5) -> list[tu
             found.append((start, float(m.group(1))))
             start = None
     if start is not None:
-        found.append((start, probe(path)["seconds"]))
+        found.append((start, duration(path)))
     return found
+
+
+def duration(path) -> float:
+    """The length in seconds of any media file ffprobe can read (an audio file included)."""
+    r = _run([tool("ffprobe"), "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", str(path)],
+             PROBE_TIMEOUT)
+    try:
+        return round(float(r.stdout.strip()), 3)
+    except ValueError:
+        # stand-in words (picks page)
+        raise MediaError(f"{Path(path).name} is not an audio or video file ffmpeg can read") from None
+
+
+def run_ffmpeg(args: list[str], what: str, timeout: int = 600) -> None:
+    """One ffmpeg call that must work; `MediaError` says in one line what failed (`what`) and the program's last line."""
+    r = _ffmpeg(args, timeout)
+    if r.returncode != 0:
+        last = next((x for x in reversed(r.stderr.strip().splitlines()) if x.strip()), "no message")
+        # stand-in words (picks page)
+        raise MediaError(f"ffmpeg could not {what}: {last[:200]}")
+
+
+def has_filter(name: str) -> bool:
+    """Whether this `ffmpeg` has the filter (`drawtext` is missing from some builds)."""
+    r = _ffmpeg(["-filters"], PROBE_TIMEOUT)
+    return re.search(rf"^\s*\S+\s+{re.escape(name)}\s", r.stdout, flags=re.M) is not None

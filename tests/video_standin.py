@@ -3,10 +3,12 @@
 (as `tests/crew_standin.py` has them), no model, no login, no network, no cost. It is not a test file.
 
 Answers `--version` and `auth status` (so `crew.check_claude` passes), and a `-p` call: the prompt comes on standard
-input; its first line is `Job: judge` or `Job: keep`.
+input; its first line is `Job: judge`, `Job: keep` or `Job: script`.
   judge: one valid note for each rule of the batch (`- R3 (frames): ...` lines), at second 1 (or the middle of a
          shorter video), on a picture it finds in its working folder; invalid ones too when the script asks.
   keep:  a proposal built from the note's words.
+  script: lines made from `plan.json` in its working folder: an opening line, one "screen" line for each demo step
+         (showing that step), and a closing line.
 
 Behaviour comes from a JSON script named by `VIDEO_STANDIN_SCRIPT`:
   {"judge": {"<batch number>" or "default": {"bad": ["rule", "at_beyond", "at_text", "frame_missing", "frame_path",
@@ -14,6 +16,8 @@ Behaviour comes from a JSON script named by `VIDEO_STANDIN_SCRIPT`:
                                               "extra": N (more valid notes, to pass the limit of 20),
                                               "cost": 0.5, "no_cost": true, "sleep": seconds, "fail": true,
                                               "garbage": true}},
+   "script": {"bad": "few" | "many" | "long_line" | "empty_line" | "bad_shows" | "bad_kind" | "over_limit" | "no_moment",
+              "lines": [...] (these lines, as the helper's answer), "cost": 0.5, "fail": true, "garbage": true},
    "keep": {"keep": false, "words": "...", "why": "...", "check": "...", "bad": true, "cost": 0, "fail": true,
             "garbage": true}}
 `VIDEO_STANDIN_LOG` names a file; every call is appended to it as one JSON line (arguments, folder, process id,
@@ -79,6 +83,37 @@ def keep_reply(prompt: str, entry: dict) -> str:
     return "Reviewed.\n" + json.dumps(proposal)
 
 
+def script_reply(entry: dict) -> str:
+    plan = json.loads(Path("plan.json").read_text(encoding="utf-8"))
+    lines = [{"words": "This is the stand-in script's opening line.", "moment": {"kind": "words", "shows": ""}}]
+    for step in plan["steps"]:
+        lines.append({"words": f"Here the stand-in shows the step {step['id']}.", "moment": {"kind": "screen", "shows": step["id"]}})
+    lines.append({"words": "This is the stand-in script's closing line.", "moment": {"kind": "ending", "shows": ""}})
+    while len(lines) < 3:
+        lines.insert(1, {"words": "One more stand-in line.", "moment": {"kind": "words", "shows": ""}})
+    if "lines" in entry:
+        lines = entry["lines"]
+    bad = entry.get("bad")
+    if bad == "few":
+        lines = lines[:2]
+    elif bad == "many":
+        lines = [lines[1]] * 21
+    elif bad == "long_line":
+        lines[1]["words"] = "x" * 301
+    elif bad == "empty_line":
+        lines[1]["words"] = "  "
+    elif bad == "bad_shows":
+        lines[1]["moment"]["shows"] = "step-that-is-not-there"
+    elif bad == "bad_kind":
+        lines[1]["moment"]["kind"] = "dance"
+    elif bad == "no_moment":
+        del lines[1]["moment"]
+    elif bad == "over_limit":
+        lines[1]["words"] = " ".join(["word"] * 280)
+        lines[2]["words"] = " ".join(["word"] * 280)
+    return "Drafted.\n" + json.dumps({"lines": lines})
+
+
 def main(argv=None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     if "--version" in argv:
@@ -95,7 +130,7 @@ def main(argv=None) -> int:
     job = prompt.splitlines()[0].removeprefix("Job: ").strip() if prompt else "?"
     batch = Path.cwd().name
     by_batch = script().get(job) or {}
-    entry = by_batch.get(batch) or by_batch.get("default") or (by_batch if job == "keep" else {})
+    entry = by_batch.get(batch) or by_batch.get("default") or (by_batch if job in ("keep", "script") else {})
     if os.environ.get("VIDEO_STANDIN_LOG"):
         with open(os.environ["VIDEO_STANDIN_LOG"], "a", encoding="utf-8") as f:
             f.write(json.dumps({"argv": argv, "cwd": os.getcwd(), "pid": os.getpid(), "job": job, "batch": batch,
@@ -110,7 +145,8 @@ def main(argv=None) -> int:
     while slept < float(entry.get("sleep", 0)):
         time.sleep(0.1)
         slept += 0.1
-    reply = "I cannot tell." if entry.get("garbage") else (judge_reply(prompt, entry) if job == "judge" else keep_reply(prompt, entry))
+    replies = {"judge": lambda: judge_reply(prompt, entry), "keep": lambda: keep_reply(prompt, entry), "script": lambda: script_reply(entry)}
+    reply = "I cannot tell." if entry.get("garbage") else replies[job]()
     emit({"type": "assistant", "message": {"model": "standin", "id": "msg_" + uuid.uuid4().hex[:24], "type": "message",
                                            "role": "assistant", "content": [{"type": "text", "text": reply}],
                                            "stop_reason": "end_turn"},
