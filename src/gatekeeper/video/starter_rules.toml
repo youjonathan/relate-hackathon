@@ -1,0 +1,768 @@
+# stand-in words (picks page): the rule words, reasons and names in this file
+# Made by tools/video/make_starter.py from the mined video feedback.
+
+names_to_flag = ["John Doe", "Jane Doe", "Acme", "Lorem ipsum", "Foo Bar", "Company Name"]
+team_next = 1
+
+[[rule]]
+id = "R1"
+words = "Real-looking over drawn: real apps, real devices, real props, real images; a thing must read as what it is at first glance"
+why = "Viewers trust what looks real at first glance, and a drawn stand-in reads as fake."
+check = "frames"
+on = true
+scope = "any team"
+source = "starter"
+
+[[rule.quotes]]
+text = "Also in general, when we polish something, like for the designers and writers moment, we want to try to make realistic looking things like the Figma screen, google docs, and coding desktop"
+said_by = "Jonathan"
+at = "2026-12-09 10:10"
+
+[[rule.quotes]]
+text = "These aren't very realistic..."
+said_by = "Jonathan"
+at = "2026-12-08 14:07"
+
+[[rule.quotes]]
+text = "I like flat but real. I want the erased words like in the Now version, and can we make the writing look more like handwriting when we polish?"
+said_by = "Jonathan"
+at = "2026-12-09 19:25"
+
+[[rule]]
+id = "R2"
+words = "Choose from drafts you can see side by side, several and contrasting, then less rough, then polish"
+why = "Seeing several different drafts side by side is how he chooses; one draft at a time hides the choice."
+check = "eye"
+on = true
+scope = "any team"
+source = "starter"
+
+[[rule.quotes]]
+text = "Instead of giving me all this, can you make a prototype where it makes it easier for me to compare or something? It's just a hassle to scroll through everything and zoom in and zoom out etc. Or do you think this is the best way?"
+said_by = "Jonathan"
+at = "2026-11-28 13:40"
+
+[[rule.quotes]]
+text = "Can you actually make each of these ideas as a rough draft for me to see and compare and pick visually?"
+said_by = "Jonathan"
+at = "2026-12-09 06:41"
+
+[[rule.quotes]]
+text = "I like 1 or 6. Can you make those a bit less of a rough draft so I can compare?"
+said_by = "Jonathan"
+at = "2026-12-09 06:55"
+
+[[rule]]
+id = "R3"
+words = "The maker approves the words; once the script is final, pictures follow it word for word, and the maker's own sentences stay"
+why = "The maker owns the words, so a script that changes after approval breaks trust."
+check = "transcript"
+on = true
+scope = "any team"
+source = "starter"
+
+[[rule.quotes]]
+text = "AI takes care of the annoying parts of a hackathon. You do the parts that actually matter. … It's not going to choose the idea."
+said_by = "Jonathan"
+at = "2026-12-05 07:10"
+
+[[rule.quotes]]
+text = "Why did the script lowk regress"
+said_by = "Jonathan"
+at = "2026-12-07 07:22"
+
+[[rule.quotes]]
+text = "Wait i THOUGHT THE SCRIPT WAS FINALIZED?"
+said_by = "Jonathan"
+at = "2026-12-09 05:42"
+
+[[rule]]
+id = "R4"
+words = "The night sky and the moon: visible, realistic, kind, part of the brand, handing into the app"
+why = "The moon is part of the brand and has to look right and kind."
+check = "frames"
+on = false
+scope = "taste"
+source = "starter"
+
+[[rule.quotes]]
+text = "Rn it's very very simple. Which can be good in some contexted, but I feel like in our context, it should be a little more... what are some adjectives... cute? cozy? kind? encouraging?"
+said_by = "Jonathan"
+at = "2026-12-05 13:39"
+
+[[rule.quotes]]
+text = "Ok now that the moon is bigger I like 1 the more realistic one."
+said_by = "Jonathan"
+at = "2026-12-06 02:39"
+
+[[rule.quotes]]
+text = "Also when we zoom in on the moon I think it's too bright, and it doesn't look realistic and you can barely see the textures"
+said_by = "Jonathan"
+at = "2026-12-09 06:52"
+
+[[rule]]
+id = "R5"
+words = "References are for borrowing elements, not copying, and each must be studied closely"
+why = "A reference gives elements to borrow, never a film to copy, and only after a close look."
+check = "eye"
+on = true
+scope = "any team"
+source = "starter"
+
+[[rule.quotes]]
+text = "Wait yeah these things aren't necessarily me telling to change the entire direction of the demo video. These are just good references as inspiration, yk?"
+said_by = "Jonathan"
+at = "2026-12-05 09:41"
+
+[[rule.quotes]]
+text = "Wait we don't need to COPY and match it EXACTLY. Just for reference yk?"
+said_by = "Jonathan"
+at = "2026-12-09 06:04"
+
+[[rule.quotes]]
+text = "I don't think you actually looked at the framer animation. Please set off a session to do it fully"
+said_by = "Jonathan"
+at = "2026-12-09 08:37"
+
+[[rule]]
+id = "R6"
+words = "Nothing may look AI-made: no default AI fonts, names, interfaces, drawings or objects"
+why = "Anything that looks AI-made makes the whole film feel cheap."
+check = "frames"
+on = true
+scope = "any team"
+source = "starter"
+
+[[rule.quotes]]
+text = "Hm. Yes it's most used but it is def not often done with AI slop one shot projects. Can you give me the links to the projects most similar to mine and I'll watch their videos and see how good they are?"
+said_by = "Jonathan"
+at = "2026-11-27 21:58"
+
+[[rule.quotes]]
+text = "Also we really need to change the names. They're the default AI generated named"
+said_by = "Jonathan"
+at = "2026-12-08 06:41"
+
+[[rule.quotes]]
+text = "The whiteboard in general just looks like. An AI generated object. I would like for it to polish into something better. Do you understand what I mean?"
+said_by = "Jonathan"
+at = "2026-12-09 17:32"
+
+[[rule]]
+id = "R7"
+words = "One video: script and pictures are planned together and serve one core promise"
+why = "One film with one core promise holds together; two plans pull it apart."
+check = "transcript"
+on = true
+scope = "any team"
+source = "starter"
+
+[[rule.quotes]]
+text = "I think one of the problem is that the script and the video are not being thought of as ONE DEMO VIDEO"
+said_by = "Jonathan"
+at = "2026-12-06 14:10"
+
+[[rule.quotes]]
+text = "They need to be aligned with each other and WORK TOGETHER"
+said_by = "Jonathan"
+at = "2026-12-06 14:10"
+
+[[rule.quotes]]
+text = "Why tf would I make two separate videos"
+said_by = "Jonathan"
+at = "2026-12-06 13:57"
+
+[[rule]]
+id = "R8"
+words = "A human voice: silent videos and AI voices lose the viewer"
+why = "A human voice carries the film; silence or a synthetic voice loses the viewer."
+check = "code:voice"
+on = true
+scope = "any team"
+source = "starter"
+
+[[rule.quotes]]
+text = "6. ai voice, actually a very good presentation. doesn't hook me in though because of the ai voice sounding dead inside."
+said_by = "Jonathan"
+at = "2026-12-05 02:39"
+
+[[rule.quotes]]
+text = "The rest are silent or AI voices."
+said_by = "Jonathan"
+at = "2026-11-27 22:03"
+
+[[rule.quotes]]
+text = "I'll record my voice clips today btw, if that's helpful"
+said_by = "Jonathan"
+at = "2026-12-09 10:47"
+
+[[rule]]
+id = "R9"
+words = "An intentional, restrained frame: fewer colours, sharp white, every object chosen and well placed, tidy but full"
+why = "A restrained frame looks chosen: few colours, every object placed on purpose."
+check = "frames"
+on = false
+scope = "taste"
+source = "starter"
+
+[[rule.quotes]]
+text = "Another thing about Framer's scenes; it's not like they are devoid of objects. They just seem very like. Intentionally chosen?"
+said_by = "Jonathan"
+at = "2026-12-08 13:56"
+
+[[rule.quotes]]
+text = "Like we don't want a fully bare set up. We just need it to be well placed and well designed"
+said_by = "Jonathan"
+at = "2026-12-08 13:56"
+
+[[rule.quotes]]
+text = "I feel like the white isn't sharp enough if that makes sense. and then the dark has too many colors?"
+said_by = "Jonathan"
+at = "2026-12-08 13:15"
+
+[[rule]]
+id = "R10"
+words = "One consistent typography across the whole film, distinctive and not a default face"
+why = "One distinctive typeface across the film looks designed; many default faces look assembled."
+check = "frames"
+on = true
+scope = "any team"
+source = "starter"
+
+[[rule.quotes]]
+text = "Can we make sure everything is using the typography we decided on?"
+said_by = "Jonathan"
+at = "2026-12-09 12:50"
+
+[[rule.quotes]]
+text = "Are there more unique fonts/typography we could come up with?"
+said_by = "Jonathan"
+at = "2026-12-05 16:11"
+
+[[rule.quotes]]
+text = "I like treatment C but it's very AI slop I think. Is it using our app's typography? I'm starting to think our typography all needs to change too if it is"
+said_by = "Jonathan"
+at = "2026-12-09 17:47"
+
+[[rule]]
+id = "R11"
+words = "Camera and motion with intent: close on one thing then pull back, zoom to what matters, clicks like one confident hand"
+why = "Camera moves and clicks should look like one confident hand with a reason for each move."
+check = "timing"
+on = true
+scope = "any team"
+source = "starter"
+
+[[rule.quotes]]
+text = "For the hears shot, I really like the movement in B, but I agree that what's shown is not necessarily the best/most relevant"
+said_by = "Jonathan"
+at = "2026-12-06 04:36"
+
+[[rule.quotes]]
+text = "Yes, it should read as one confident hand just sped up"
+said_by = "Jonathan"
+at = "2026-12-09 12:28"
+
+[[rule.quotes]]
+text = "Also why does the first two have a weird path? It goes like in an arch almost from the first point to the second which is weird"
+said_by = "Jonathan"
+at = "2026-12-09 12:39"
+
+[[rule]]
+id = "R12"
+words = "A creative, visual launch film that still shows the real product, built around its biggest features only"
+why = "The film should be creative and still show the real product, built on the biggest features only."
+check = "code:length"
+on = true
+scope = "any team"
+source = "starter"
+
+[[rule.quotes]]
+text = "I think our idea of a demo video that is visually appealing in a creative way, is better than a technical breakdown explanation of the product."
+said_by = "Jonathan"
+at = "2026-11-27 22:04"
+
+[[rule.quotes]]
+text = "Not only that, but Framer is like. A very elegant showcase of each feature, rather than just a video of the product running"
+said_by = "Jonathan"
+at = "2026-11-28 21:19"
+
+[[rule.quotes]]
+text = "But we don't have time in the demo to showcase all of that. Framer also has a lot of features. But they framed the biggest ones in their video right?"
+said_by = "Jonathan"
+at = "2026-12-05 00:03"
+
+[[rule]]
+id = "R13"
+words = "Believable, varied example content: real-sounding names, not the AI-default ones, more than one example project"
+why = "Believable, varied examples show the product works for more than one case."
+check = "transcript"
+on = true
+scope = "any team"
+source = "starter"
+
+[[rule.quotes]]
+text = "Also we really need to change the names. They're the default AI generated named"
+said_by = "Jonathan"
+at = "2026-12-08 06:41"
+
+[[rule.quotes]]
+text = "Also I realized we don't need to have one single project for every moment. We can have multiple projects, just like how Framer had a lot of different website designs\n\nLike I don't think Clipboard is the best project to use for the taste moment"
+said_by = "Jonathan"
+at = "2026-12-09 10:18"
+
+[[rule.quotes]]
+text = "Can we change the teammates names too"
+said_by = "Jonathan"
+at = "2026-12-09 12:04"
+
+[[rule]]
+id = "R14"
+words = "Pacing: leave text up long enough to read, start slow then speed up hard, and don't let finished things linger"
+why = "Text has to stay up long enough to read, and the film should start slow and speed up."
+check = "timing"
+on = true
+scope = "any team"
+source = "starter"
+
+[[rule.quotes]]
+text = "I approve downloading if needed. Also, I think the timing of the first two could be slower, and the speed up could be more dramatic"
+said_by = "Jonathan"
+at = "2026-12-09 12:20"
+
+[[rule.quotes]]
+text = "They fade last, which is too slow"
+said_by = "Jonathan"
+at = "2026-12-09 12:37"
+
+[[rule.quotes]]
+text = "I think for the iterating moment, I like Framer's own speed, but to fill the line, instead of making it slower, just add more like shots?"
+said_by = "Jonathan"
+at = "2026-12-09 09:36"
+
+[[rule]]
+id = "R15"
+words = "Polish to a professional, sleek, Apple-like finish"
+why = "A professional, sleek finish is what separates a launch film from a draft."
+check = "eye"
+on = false
+scope = "taste"
+source = "starter"
+
+[[rule.quotes]]
+text = "for my demo, I really want it to be like an Apple product reveal"
+said_by = "Jonathan"
+at = "2026-11-26 03:49"
+
+[[rule.quotes]]
+text = "I worry about the angles and the filming. I want it to look professional."
+said_by = "Jonathan"
+at = "2026-11-27 22:14"
+
+[[rule.quotes]]
+text = "Ugh. I just. Idk. I wish it could look even more polished in a sense? Or maybe not polished. Just like more aesthetic? I kinda feel like right now it's not?"
+said_by = "Jonathan"
+at = "2026-12-08 13:14"
+
+[[rule]]
+id = "R16"
+words = "Seamless transitions: no pause, white flash, jump in background, or something showing through"
+why = "A pause, a white flash or a jump in the background breaks the flow between moments."
+check = "code:cuts"
+on = true
+scope = "any team"
+source = "starter"
+
+[[rule.quotes]]
+text = "Why is there a slight pause here before the interface shows up? It should be a seamless transition"
+said_by = "Jonathan"
+at = "2026-12-09 06:50"
+
+[[rule.quotes]]
+text = "Also I just realized. For each of these screens, we need to make sure the transitions are good and seamless."
+said_by = "Jonathan"
+at = "2026-12-09 10:01"
+
+[[rule.quotes]]
+text = "Can you have a session take frames of the video where it moves from the moon to the interface? It's still a bit jarring because the background also goes from the blank color to suddenly having stars and stuff"
+said_by = "Jonathan"
+at = "2026-12-09 08:53"
+
+[[rule]]
+id = "R17"
+words = "Research the craft before making: how launch films are written and made, and the tools for it"
+why = "Knowing how launch films are written and made comes before making one."
+check = "eye"
+on = true
+scope = "any team"
+source = "starter"
+
+[[rule.quotes]]
+text = "Ugh how come on the internet people say they use claude to generate amazing fully code based animations and yet you don't even know what I'm talking about"
+said_by = "Jonathan"
+at = "2026-12-03 00:18"
+
+[[rule.quotes]]
+text = "Can you look up online for skills for doing things like this? Like generating film scenes and stuff"
+said_by = "Jonathan"
+at = "2026-12-02 23:55"
+
+[[rule.quotes]]
+text = "For the script, do you remember that one website link I sent you with a shit ton of product launches? Did we mine and analyze all the scripts for those?"
+said_by = "Jonathan"
+at = "2026-12-06 02:57"
+
+[[rule]]
+id = "R18"
+words = "Show, don't tell: each line gets a picture of the idea, not the words of it on screen"
+why = "A picture of the idea works better than the idea written on the screen."
+check = "transcript"
+on = true
+scope = "any team"
+source = "starter"
+
+[[rule.quotes]]
+text = "I don't particularly like any of the stay in charge moments? I feel like it's focusing too much on the second half of the sentence and telling it, instead of showing like the idea of \"You stay in charge\". Remember, we always want to show, not tell"
+said_by = "Jonathan"
+at = "2026-12-09 10:09"
+
+[[rule.quotes]]
+text = "I really like the framer and the one tiktok's thign of like. It didn't necessarily show the interface? It showed like things it could do really cleanly? Or something like that?"
+said_by = "Jonathan"
+at = "2026-12-05 12:27"
+
+[[rule.quotes]]
+text = "We can just have fake features pop up. It'll be a little bit more design but it'll show the care and production that went into this."
+said_by = "Jonathan"
+at = "2026-12-05 13:32"
+
+[[rule]]
+id = "R19"
+words = "Do not show the same app screen over and over; each moment needs something new to look at"
+why = "The same app screen shown again and again gives the viewer nothing new to look at."
+check = "code:repeat"
+on = true
+scope = "any team"
+source = "starter"
+
+[[rule.quotes]]
+text = "6. You can bring even bigger and bolder ideas... We should do something where we show bigger and bolder ideas. A lot of these comments I think are just we need to think of new things to show instead of just showing the same interface over and over again."
+said_by = "Jonathan"
+at = "2026-12-09 06:34"
+
+[[rule.quotes]]
+text = "Yeah I agree I also don't like the fact that the interface is shown so early? I feel like we could show something else, no? Do you remember what Framer began with?"
+said_by = "Jonathan"
+at = "2026-12-07 09:08"
+
+[[rule.quotes]]
+text = "8. Polish the one time join code, github login, terminal install. We should rethink how to show this without repeating the bullets idea."
+said_by = "Jonathan"
+at = "2026-12-09 06:34"
+
+[[rule]]
+id = "R20"
+words = "Script lines must sound written by a person: whole spoken sentences, no hedges, no short choppy fragments, no formula patterns"
+why = "Lines that sound written by a person need whole sentences, no hedges and no choppy runs."
+check = "code:script"
+on = true
+scope = "any team"
+source = "starter"
+
+[[rule.quotes]]
+text = "I don't want this type of wording please: Honestly, I think they can take the annoying parts now"
+said_by = "Jonathan"
+at = "2026-12-05 10:08"
+
+[[rule.quotes]]
+text = "\"I think\" what kind of product launch video would have that in it"
+said_by = "Jonathan"
+at = "2026-12-05 10:09"
+
+[[rule.quotes]]
+text = "The 2 script sounds super AI with the times."
+said_by = "Jonathan"
+at = "2026-12-06 03:26"
+
+[[rule]]
+id = "R21"
+words = "If people are filmed: real use, no acted panic or cliché reactions, no shots too hard to film"
+why = "People on screen should be really using the thing, never acting panic or cliche reactions."
+check = "frames"
+on = true
+scope = "any team"
+source = "starter"
+
+[[rule.quotes]]
+text = "Ok I actually think these things are too hard to film: then the camera slowly walks in on you, and you look up with a small, sure smile\n\nI prefer Slack's mockumentary esque filming rather than this type of trying to be aestethic / film major type filming"
+said_by = "Jonathan"
+at = "2026-12-05 01:39"
+
+[[rule.quotes]]
+text = "These are stupid btw imo: the panicked face, the person with hands on their head, or the open palms"
+said_by = "Jonathan"
+at = "2026-12-05 01:39"
+
+[[rule.quotes]]
+text = "Like for example we could take advantage of the fact that we can zoom in on someone's face, or do a time lapse video of us working, etc"
+said_by = "Jonathan"
+at = "2026-12-03 00:30"
+
+[[rule]]
+id = "R22"
+words = "Hook the viewer in the first 30 seconds"
+why = "A viewer decides in the first 30 seconds whether to keep watching."
+check = "code:hook"
+on = true
+scope = "any team"
+source = "starter"
+
+[[rule.quotes]]
+text = "(note we should have the ai helpers grade the first 30 seconds of the transcript as well to grade if its a good hook or not)"
+said_by = "Jonathan"
+at = "2026-12-05 02:39"
+
+[[rule.quotes]]
+text = "Idk if the focus of this first sentence of the readme is the best? But also I need to separate in my mind the difference between a viral hook in the first 30 seconds of a demo and the technical description within the readme of a repo"
+said_by = "Jonathan"
+at = "2026-12-05 09:33"
+
+[[rule.quotes]]
+text = "Wait why did we remove it if I meant that the video's hook was bad?"
+said_by = "Jonathan"
+at = "2026-12-05 10:12"
+
+[[rule]]
+id = "R23"
+words = "Few words and few things on screen at once; nobody reads a text-heavy frame"
+why = "Nobody reads a frame full of text, so each frame holds few words and few things."
+check = "frames"
+on = true
+scope = "any team"
+source = "starter"
+
+[[rule.quotes]]
+text = "I like the first one with tabs collapse. I don't like how the report has a bunch of text though, because nobody's going to read that."
+said_by = "Jonathan"
+at = "2026-12-09 08:09"
+
+[[rule.quotes]]
+text = "Yes, but I feel like. Hm. Do you think there's too many words? Or is it just supposed to be like this. We should add a tour to the prototype"
+said_by = "Jonathan"
+at = "2026-11-28 10:36"
+
+[[rule.quotes]]
+text = "Another thing we should really think about for the demo video, not necessarily the filmed parts, but the rest of it, is like not having too many words and things on the screen overwhelming the person. Remember, Framer and Slack videos from before that you showed me are probably our best references."
+said_by = "Jonathan"
+at = "2026-12-03 00:36"
+
+[[rule]]
+id = "R24"
+words = "The logo: one standalone, unique symbol rather than set text"
+why = "One standalone symbol is a logo; set text is only a name."
+check = "eye"
+on = false
+scope = "taste"
+source = "starter"
+
+[[rule.quotes]]
+text = "For the wordmark, I'm starting to actually think instead of having the text, we should have a logo. Like this standalone is a lot better."
+said_by = "Jonathan"
+at = "2026-12-09 14:55"
+
+[[rule.quotes]]
+text = "Like it should be unique and almost like a logo or brand name"
+said_by = "Jonathan"
+at = "2026-12-09 11:17"
+
+[[rule.quotes]]
+text = "Didn't I have the wordmark session do research on how to make good wordmarks? Can it also make new things not built around 07?"
+said_by = "Jonathan"
+at = "2026-12-09 12:32"
+
+[[rule]]
+id = "R25"
+words = "Tell it from a problem the maker really lived, in the maker's own framing"
+why = "A problem the maker really lived, in the maker's own framing, is more believable."
+check = "transcript"
+on = true
+scope = "any team"
+source = "starter"
+
+[[rule.quotes]]
+text = "I think the main problem, like we said before, is that everyone plans together, then kinda splits off to work alone? Then like my interviewee said, they have to combine everything back together and it wastes a lot of time"
+said_by = "Jonathan"
+at = "2026-12-07 23:19"
+
+[[rule.quotes]]
+text = "There was one time where the Github issue watcher wasn't working as intended on one of the laptops because of the way it was written, idk if you remember or if it was even noted down, but because of that it missed a BUNCH of stuff."
+said_by = "Jonathan"
+at = "2026-11-27 21:08"
+
+[[rule.quotes]]
+text = "But also. Hm. Like the AI should bring the rubric back to the user. Because the user is more able to decide like. Is this actually creative? Is this actually useful? AI is quite bad at that"
+said_by = "Jonathan"
+at = "2026-12-05 07:11"
+
+[[rule]]
+id = "R26"
+words = "Look at every render and frame yourself before showing it; check it against the reference"
+why = "Every render and frame gets looked at by a person before anyone is shown it."
+check = "eye"
+on = true
+scope = "any team"
+source = "starter"
+
+[[rule.quotes]]
+text = "Are you able to screenshot what the models look like though so you can actually see it to review it? Also please look at the framer frames that inspired this for reference (just for stylistic reference because we want it to look realistic like that)"
+said_by = "Jonathan"
+at = "2026-12-07 10:22"
+
+[[rule.quotes]]
+text = "Can you have a session take frame by frame pictures of when the zoom happens? Because there's this weird like moment when it's zooming in the blur moves to split the screen idk how to describe it"
+said_by = "Jonathan"
+at = "2026-12-09 09:01"
+
+[[rule.quotes]]
+text = "Can we also try to somehow make the actual scene itself look more. Intentional? Does that make sense? if you were given the framer shots and my shots, looking at every item there, the angles, etc, what would you say makes mine look sloppy in comparison?"
+said_by = "Jonathan"
+at = "2026-12-08 13:35"
+
+[[rule]]
+id = "R27"
+words = "Review like a first-time viewer: a fresh reviewer, the whole cut chunk by chunk, a list of what changed"
+why = "A fresh reviewer who knows nothing sees what the maker no longer can."
+check = "eye"
+on = true
+scope = "any team"
+source = "starter"
+
+[[rule.quotes]]
+text = "DECIDED (his): a standing reviewer for the video."
+said_by = "Jonathan"
+at = "2026-12-06 01:37"
+
+[[rule.quotes]]
+text = "I think we should go over the entire demo video like chunk by chunk."
+said_by = "Jonathan"
+at = "2026-12-07 07:35"
+
+[[rule.quotes]]
+text = "What other changes did you make?"
+said_by = "Jonathan"
+at = "2026-12-06 23:41"
+
+[[rule]]
+id = "R28"
+words = "Plain words a first-time viewer understands: no product jargon, no claims nobody would believe"
+why = "A first-time viewer has to understand the words, with no product jargon or unbelievable claims."
+check = "transcript"
+on = true
+scope = "any team"
+source = "starter"
+
+[[rule.quotes]]
+text = "The script is shit though. It starts talking about signing but who tf knows what signing is. Why are we even emphasizing signing. Also the hook is bad too"
+said_by = "Jonathan"
+at = "2026-12-05 07:00"
+
+[[rule.quotes]]
+text = "I feel like nobody actually does this though: \"Instead of re-pasting context into five separate prompts.\""
+said_by = "Jonathan"
+at = "2026-12-07 23:12"
+
+[[rule.quotes]]
+text = "I like script 1 a lot more now. I think this could be explained more: \"Is your idea actually useful? An AI is bad at judging that, so the agents bring the evidence for and against, and your team decides.\" Like AI is good at doing research, validating, etc, but it's bad at deciding what's important/good, just like how I've been working with you."
+said_by = "Jonathan"
+at = "2026-12-06 03:26"
+
+[[rule]]
+id = "R29"
+words = "Same style for matching pieces (continuity)"
+why = "Matching pieces in the same style look like one film."
+check = "frames"
+on = true
+scope = "any team"
+source = "starter"
+
+[[rule.quotes]]
+text = "Because ideally they should all be the same style, yk? Continuity"
+said_by = "Jonathan"
+at = "2026-12-05 13:35"
+
+[[rule.quotes]]
+text = "I think the sketch fits the style. It could do with significantly more polish though, no?"
+said_by = "Jonathan"
+at = "2026-12-06 03:26"
+
+[[rule.quotes]]
+text = "Can you draw the picture of every laptop around the plan so I can look at it? I fear it won't fit the demo video's vibe, but we can try to fit it into the same style."
+said_by = "Jonathan"
+at = "2026-12-06 02:57"
+
+[[rule]]
+id = "R30"
+words = "The app screens filmed must be finished and polished before they are filmed"
+why = "Filming a screen that is not finished puts the unfinished screen in the film."
+check = "frames"
+on = true
+scope = "any team"
+source = "starter"
+
+[[rule.quotes]]
+text = "The interfaces have to be finished because we can use them for the film"
+said_by = "Jonathan"
+at = "2026-12-08 16:08"
+
+[[rule.quotes]]
+text = "Another thing is though I still have to polish the interfaces and stuff right?"
+said_by = "Jonathan"
+at = "2026-12-08 16:00-16:08 (entry range)"
+
+[[rule.quotes]]
+text = "Shouldn't we decide these once we've finalized the design of the actual app? Or is this fine to do now and just update later?"
+said_by = "Jonathan"
+at = "2026-12-05 13:37"
+
+[[rule]]
+id = "R31"
+words = "Once it looks good, fix only what shows; light reviews"
+why = "Once it looks good, only what shows gets fixed, and reviews stay light."
+check = "eye"
+on = true
+scope = "any team"
+source = "starter"
+
+[[rule.quotes]]
+text = "I don't think the review needs to be so robust though? It already looks good enough that small things are just dtm"
+said_by = "Jonathan"
+at = "2026-12-08 12:58"
+
+[[rule.quotes]]
+text = "I feel like the reader's comments are not the best. But I think the feedback is good for me to think and iterate myself. Mainly like. Wdym filler. Does it think the Framer video was all filler too? Like bruh."
+said_by = "Jonathan"
+at = "2026-12-08 05:29"
+
+[[rule.quotes]]
+text = "Because the opening is basically done I think, but we still have the remaining screens and stuff to render for the script"
+said_by = "Jonathan"
+at = "2026-12-08 16:00"
+
+[[rule]]
+id = "R32"
+words = "Plan the music with the cut: a beat drop at the turn"
+why = "Music planned with the cut puts the beat drop at the turn of the film."
+check = "timing"
+on = true
+scope = "any team"
+source = "starter"
+
+[[rule.quotes]]
+text = "Hm. Also do we have music planned to use for our video. "
+said_by = "Jonathan"
+at = "2026-12-08 05:21"
+
+[[rule.quotes]]
+text = "beat drop"
+said_by = "Jonathan"
+at = "2026-12-08 06:19"
