@@ -64,6 +64,9 @@ def settle_chat(page, what):
 def shoot(page, out, name, note):
     path = os.path.join(out, name + ".png")
     page.screenshot(path=path)
+    g = js(page, GAP)
+    if g:   # where the first message sits in every picture: the empty space above it is the owner's ask
+        S.say("   [%s] first message %s px under the body's top edge (scrolled %s of %s, widest gap between rows %s)" % (name, g["gap"], g["scrollTop"], g["scrollH"] - g["clientH"], g["maxRowGap"]))
     S.say("Took %s (%s)." % (path, note))
 
 
