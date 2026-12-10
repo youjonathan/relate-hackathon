@@ -22,7 +22,7 @@ app = modal.App("research-check")
 
 image = (
     modal.Image.debian_slim(python_version="3.12")
-    .apt_install("git", "procps", "lsof")
+    .apt_install("git", "curl", "ca-certificates", "procps", "lsof")
     .add_local_file(REPO / "requirements.txt", "/tmp/requirements.txt", copy=True)
     .run_commands("pip install --no-cache-dir -r /tmp/requirements.txt playwright==1.52.0", "playwright install --with-deps chromium")
 )
