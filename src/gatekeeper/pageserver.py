@@ -35,6 +35,7 @@ from .invitewrites import InviteWrites
 from .talkchatwrites import TalkChatWrites
 from .talknextwrites import TalkNextWrites
 from .talkwrites import TalkWrites
+from .video.routes import VideoRoutes
 
 DEFAULT_PORT = 8770
 MAX_BODY = 1_000_000  # bytes; the most a write request may carry (a record line is at most this)
@@ -52,7 +53,7 @@ WRITE_ADDRESSES = ["/api/drafts", "/api/drafts/<id>", "/api/drafts/<id>/preview"
 APP_DIR = Path(__file__).resolve().parent / "app"
 SWITCHES_FILE = switch_file.FILE   # the one place a screen is switched on (docs/app-screens.md)
 SWITCHES_ENV = switch_file.ENV          # comma-separated names switched on for this run, over the file
-SCREENS = ("graph", "product", "change", "helpers", "new", "notes", "demo", "event", "agents", "rights", "research", "talk", "question")
+SCREENS = ("graph", "product", "change", "helpers", "new", "notes", "demo", "event", "agents", "rights", "research", "talk", "question", "video")
 FRAME_FILES = {"queue.js": "text/javascript", "queue.css": "text/css", "talk-next.js": "text/javascript", "talk-next.css": "text/css",
                "talk-record.js": "text/javascript", "talk-record.css": "text/css",
                "talk-chat.js": "text/javascript", "talk-chat.css": "text/css", "talk-dock.js": "text/javascript", "talk-dock.css": "text/css"}   # the queue panel and the talk box (docs/app-screens.md)
@@ -69,7 +70,7 @@ APP_FILES = {"index.html": "text/html", "look.css": "text/css", "invite.js": "te
              **{f"screen-{n}.js": "text/javascript" for n in SCREENS},
              **{f"screen-{n}.css": "text/css" for n in SCREENS if n != "graph"}}  # the only names under /app/
 PAGE_POLICY = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
-               "font-src 'self'; connect-src 'self'; img-src 'self' data:; "
+               "font-src 'self'; connect-src 'self'; img-src 'self' data:; media-src 'self'; "
                "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 
 
@@ -121,6 +122,12 @@ def room_on(copy_dir=None) -> bool:
     """Whether room readings are switched on (`room`), read at each request as `talk_on` reads its switch: while it is
     off `/api/room` answers exactly as an address the server does not know."""
     return switches(copy_dir).get("room") is True
+
+
+def video_on(copy_dir=None) -> bool:
+    """Whether the demo video is switched on (`video`), read at each request as `talk_on` reads its switch: while it is
+    off every `/api/video` address answers exactly as an address the server does not know."""
+    return switches(copy_dir).get("video") is True
 
 
 def log(text: str) -> None:
@@ -235,6 +242,8 @@ class Handler(BaseHTTPRequestHandler):
             return ("queue_seen", None)
         if path == "/api/talk" and talk_on(self.server.data.root):
             return ("talk_ask", None)
+        if (path == "/api/video" or path.startswith("/api/video/")) and video_on(self.server.data.root):
+            return ("video", path)
         parts = path.split("/")
         if len(parts) == 5 and parts[:3] == ["", "api", "talk"] and parts[4] == "handout" and talk_on(self.server.data.root):
             return ("talk_handout", parts[3])
@@ -347,6 +356,7 @@ class Handler(BaseHTTPRequestHandler):
                  "talk_reply": lambda: self.server.talk_chat.reply(body),
                  "talk_chat_read": lambda: self.server.talk_chat.read(body),
                  "invite_make": lambda: self.server.invite.make(body),
+                 "video": lambda: self.server.video.post(draft_id, body),
                  "question_draft": lambda: self._question_draft(w, body),
                  "question_build": lambda: self._question_build(w, draft_id, body),
                  "preview": lambda: w.preview(draft_id), "challenge": lambda: w.challenge(draft_id),
@@ -434,6 +444,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._answer(self.server.invite.get)
             elif path == "/api/rights" and rights_on(self.server.data.root):
                 self._answer(self.server.writes.get_rights)
+            elif (path == "/api/video" or path.startswith("/api/video/")) and video_on(self.server.data.root):
+                self.server.video.read(self, path)
             elif path == "/api/room" and room_on(self.server.data.root):
                 self._json(200, {"rooms": data.rooms()})
             elif path == "/api/questions":
@@ -510,6 +522,7 @@ def make_server(copy_dir, port: int = DEFAULT_PORT, person: str | None = None,
     server.talk_next = TalkNextWrites(copy_dir, person, data, project)
     server.talk_chat = TalkChatWrites(copy_dir, person, data, server.talk, server.talk_next, server.writes, project)
     server.invite = InviteWrites(copy_dir, person)
+    server.video = VideoRoutes(copy_dir, person, project, server.writes, data)
     server.person = person
     server.headsup = TalkHeadsUp(copy_dir, person, lambda: talk_on(copy_dir), log)   # checks every 30 seconds while the talk switch is on
     server.headsup.start()

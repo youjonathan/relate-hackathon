@@ -275,6 +275,7 @@
  "tests/test_tls.py": 0.06,
  "tests/test_try.py": 39.4,
  "tests/test_up_push_marker.py": 5.95,
+ "tests/test_video_rules.py": 0.39,
  "tests/test_wake_hooks.py": 81.87,
  "tests/test_wake_joint.py": 53.87,
  "tests/test_web_answers.py": 15.92,
