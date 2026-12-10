@@ -30,6 +30,16 @@ A step between two marks more than 15 degrees apart round the centre (a wide fan
 
 The curves that bend (a "shares a file" step and a "needs" step) keep their control point between the angles of their two marks round the centre, no nearer the centre than the inner mark and no further out than a little past the outer one (0.08 of the ellipse), so a curve stays in its own sector and never swings round a neighbour.
 
+## What a dense plan may still show
+The saved example, the short plan and every ordinary plan lay out with none of the overlaps above. A plan of many helpers with long names, where the helper labels cannot all stand clear on one ring, may keep some; `tests/js/bloom.test.cjs` holds the most each category may count, as a ratchet whose numbers only go down. Counts by size (912 x 840, 700 x 840, 1280 x 840):
+
+| Plan | Labels over a label, mark, card or tag | Labels outside the margins | Bright lines through labels | Dim lines through labels |
+| --- | --- | --- | --- | --- |
+| the large plan (12 helpers, 20 parts) | 3, 2, 0 | 7, 7, 2 | 2, 5, 3 | 5, 3, 1 |
+| 16 helpers with 40-character names | 0, 0, 0 | 0, 13, 0 | 4, 2, 0 | 0, 0, 0 |
+
+A bright line is a route, heard, waiting or late line. `tests/js/bloom_shapes_baseline.json` lists the generated plans, by check and size, that still fail the sweep in `tests/js/bloom_shapes.test.cjs`; a plan not in that list that fails makes the sweep fail, and the sweep prints how many listed ones now pass so they can be removed.
+
 ## Link tags
 Each tag ("shares a file", "needs") stands beside its own curve, never on it, at the clearest of the places the layout tries: eleven points from 0.25 to 0.75 of the way along the curve and both sides of it, each 4 px beside the curve. A place is clear when the tag's box is at least 13 px from every other line (lit, waiting, late and "not affected" alike), at least 17 px from the card, off every label, mark and tag already placed, and inside the frame's margins; among the clear places the one farthest from other lines (up to 40 px) and nearest the middle of the curve wins. Tags are placed once the labels and marks are final, one after another in the order of the paths. A tag with no clear place is not in the layout's `furniture`: the line for its own curve carries its words as `title` (the page draws them as the curve's hover text, a `<title>` in the SVG path). The cheaper place beside the curve's bend is used only while the search for label places runs, so no tag is drawn on a crossing.
 
