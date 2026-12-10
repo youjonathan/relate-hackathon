@@ -3,17 +3,24 @@
 A listed helper sends no signal, so only the person who listed it can say it is gone: a signed `end-listing`
 statement writes `ENDED_BY` from the Agent to that Person. From the ending on, the helper is out of the counts
 of every change signed after it: Python, the JavaScript mirror, `./try` and every screen read this one rule.
+A finished sub-helper (`finished_in`) is out of the counts of a version it has not heard, whatever the order.
 Order is the change log's, never a clock: a change is "after" the ending when the change's own record saw the
 ending's record (`records.saw`), as `pagedata` orders hearing. Earlier changes keep their history."""
 
 from . import changes as changes_mod
 from . import event
 from . import labels as labels_mod
+from . import sorting
 from .records import RecordError, saw
 
 LINK = "ENDED_BY"
 ENDED = (
     "MATCH (a:Agent)-[:ENDED_BY]->(p:Person) RETURN a.id AS agent, p.name AS by ORDER BY agent")
+
+
+FINISHED = (
+    "MATCH (a:Agent)-[:ENDED]->(e:Ended) WHERE NOT EXISTS { MATCH (a)-[:REGISTERED]->(:Session) } "
+    "RETURN a.id AS agent, max(e.at) AS at ORDER BY agent")
 
 
 def records_of(entries: list[dict]) -> dict[str, dict]:
@@ -78,6 +85,21 @@ def out_of(entries: list[dict], version_id: str | None, ended: dict[str, dict]) 
     return frozenset(a for a, info in ended.items() if info["rec"] is not None and saw(sign, info["rec"]))
 
 
+def finished_in(conn) -> dict[str, str | None]:
+    """{Agent id: the time of its end} for each finished sub-helper: an Agent with an ENDED link and no REGISTERED link
+    (a main session's end always comes with its Session item). A copy whose kinds lack either link has none."""
+    try:
+        return {r["agent"]: r["at"] if isinstance(r["at"], str) else None for r in sorting.run(conn, FINISHED)}
+    except Exception:
+        return {}
+
+
+def finished_out(res: dict, finished, signed: bool = True) -> frozenset[str]:
+    """The finished sub-helpers that are out of this sorting's counts: the ones that have not heard the version
+    (a draft: nobody has heard it, so every finished one). One that heard it stays in, as heard."""
+    return frozenset(a["id"] for a in res["agents"] if a["id"] in finished and not (signed and a["heard"]))
+
+
 def leave_out(res: dict, out: frozenset[str]) -> dict:
     """The sorting `res` without the helpers in `out`, its coverage counted again."""
     if not out:
@@ -91,7 +113,9 @@ def leave_out(res: dict, out: frozenset[str]) -> dict:
 def leave_out_ended(conn, res: dict, changes_path, signed: bool = True) -> dict:
     """The sorting `res` without the helpers whose listing ended before this change was signed; a draft (`signed`
     false) is after every ending. The one rule `./try`, the New change preview and `change-draft` all use. A copy whose
-    kinds lack `ENDED_BY`, or a log that cannot be read, leaves everyone in."""
+    kinds lack `ENDED_BY`, or a log that cannot be read, leaves the listings in. A finished sub-helper that has not
+    heard the change is left out too (`finished_out`), whatever the log says."""
+    res = leave_out(res, finished_out(res, finished_in(conn), signed))
     try:
         by = {r["agent"]: r["by"] for r in conn.execute(ENDED).fetchall()}
     except Exception:

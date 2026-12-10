@@ -800,6 +800,7 @@ class PageData:
             raise NotFound(f"no change with the id {version_id!r}") from None
         out_of = endings.out_of(entries, version_id, self._endings(entries))
         res = endings.leave_out(res, out_of)  # a listing that ended before this change was signed is out of its counts
+        res = endings.leave_out(res, endings.finished_out(res, self._finished()))  # so is a finished sub-helper that has not heard it
         helpers = [self._helper_answer(a) for a in res["agents"]]
         said, overturned, listed = self._said_back(), self._overturned(), self._listed()
         cannot = sum(1 for h in helpers if not h.get("heard") and cannot_hear(h["tool"], h["id"] in listed))
@@ -899,6 +900,13 @@ class PageData:
         return endings.endings(self._log_entries()[0] if entries is None else entries,
                                {r["agent"]: r["by"] for r in self._rows(ENDED)})
 
+    def _finished(self) -> dict[str, str | None]:
+        """{Agent id: the time of its end} for each finished sub-helper (`endings.finished_in`); empty when the copy's
+        kinds lack the ENDED or REGISTERED link or the Ended item (an older copy): then nobody is finished."""
+        if not ("ENDED" in self.kinds.links and "REGISTERED" in self.kinds.links and "Ended" in self.kinds.fields):
+            return {}
+        return endings.finished_in(self.conn)
+
     def _said_back(self) -> dict[tuple[str, str], tuple[str, str | None, str]]:
         """{(Agent id, Version id): (cleaned line, its time, its SaidBack id)} for the lines helpers
         recorded; empty when the copy's kinds have no SaidBack or no SAID link (a copy whose kinds
@@ -942,6 +950,7 @@ class PageData:
         entries = self._log_entries()[0]
         ended = self._endings(entries)
         out_of = {v: endings.out_of(entries, v, ended) for v in current}
+        finished = self._finished()
         out = []
         for a in agents:
             info = ended.get(a["id"])
@@ -951,6 +960,9 @@ class PageData:
                 "laptop": laptops.get(a["id"]),
                 "listed_by": listed.get(a["id"]),
                 "ended": {"by": info["by"], "at": info["at"], "out_of": [v for v in current if a["id"] in out_of[v]]} if info else None,
+                # a finished sub-helper is out of each current version it has not heard
+                "finished": {"at": finished[a["id"]], "out_of": [v for v in current if not (heard[v].get(a["id"]) or {}).get("heard")]}
+                if a["id"] in finished else None,
                 "works": list(works.get(a["id"], {}).values()),
                 "heard": [{"version": v, "heard": bool(h and h["heard"]), "at": h["at"] if h and h["heard"] else None,
                            "said": said.get((a["id"], v), (None, None, None))[0],
@@ -960,12 +972,14 @@ class PageData:
                           for v in current for h in [heard[v].get(a["id"])]],
                 "last_seen": seen.get(a["id"])})
         # a listing that ended before a version was signed is out of that version's counts
-        pool = [[h for h in out if not (h["ended"] and v in h["ended"]["out_of"])] for v in current]
+        pool = [[h for h in out if not (h["ended"] and v in h["ended"]["out_of"]) and not (h["finished"] and v in h["finished"]["out_of"])]
+                for v in current]
         counts = ", ".join(
             f"{sum(1 for h in pool[i] if h['heard'][i]['heard'])} of {len(pool[i])} have heard {v}"
             for i, v in enumerate(current))
         cannot = sum(1 for h in out if not any(x["heard"] for x in h["heard"]) and cannot_hear(h["tool"], h["listed_by"] is not None)
-                     and not (h["ended"] and current and all(v in h["ended"]["out_of"] for v in current)))
+                     and not (h["ended"] and current and all(v in h["ended"]["out_of"] for v in current))
+                     and not (h["finished"] and current and all(v in h["finished"]["out_of"] for v in current)))
         if cannot:
             counts += f"; {cannot_hear_words(cannot)}"
         return {"helpers": out,
@@ -1025,6 +1039,14 @@ class PageData:
             out["coverage"] = (f"all {_plural(len(out['items']), 'item')} and {_plural(len(out['links']), 'link')} "
                                f"of the {self.kinds.name} kinds; {_plural(len(gone), 'ended listing')} left out")
         res = endings.leave_out(res, gone)
+        done = endings.finished_out(res, self._finished())  # a finished sub-helper that has not heard it has no light: left out too
+        if done:
+            out["items"] = [i for i in out["items"] if i["id"] not in done]
+            out["links"] = [e for e in out["links"] if e["from"] not in done and e["to"] not in done]
+            out["coverage"] = (f"all {_plural(len(out['items']), 'item')} and {_plural(len(out['links']), 'link')} "
+                               f"of the {self.kinds.name} kinds; " + (f"{_plural(len(gone), 'ended listing')} and " if gone else "")
+                               + f"{_plural(len(done), 'finished sub-helper')} left out")
+            res = endings.leave_out(res, done)
         for a in res["agents"]:
             out["paths"].append({"helper": a["id"], "name": a["name"], "answer": self._option_answer(a),
                                  "lit": bool(a["heard"]), "heard_at": a["heard_at"], "path": a["path"]})
