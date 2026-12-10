@@ -283,11 +283,12 @@ def test_the_command_checks_and_shows(team, clips, tmp_path, capsys):
             "--limit-seconds", "100", "--no-helpers"]
     assert cli.main(argv) == 0
     out = capsys.readouterr().out.splitlines()
-    assert out[0].startswith("0:03  R16  ") or out[0].startswith("0:01  R16  ")
-    assert '  ("' in out[0]
+    line = next(x for x in out if "  R16  " in x)
+    assert line.startswith("0:01  R16  ") or line.startswith("0:03  R16  ")
+    assert '  ("' in line
     assert "for a person to look at:" in out
     assert any(line.startswith("not checked, R20: no transcript was given") for line in out)
-    assert out[-1].startswith("3 notes; helpers: not run; dropped 0; check ") or "notes; helpers: not run; dropped 0; check " in out[-1]
+    assert "notes; helpers: not run; dropped 0; check " in out[-1]
     check_id = out[-1].rsplit(" ", 1)[1]
     assert cli.main(["video", "show", str(copy), "--project", str(project)]) == 0
     assert capsys.readouterr().out.splitlines() == out

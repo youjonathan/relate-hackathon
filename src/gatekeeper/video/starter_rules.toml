@@ -717,7 +717,7 @@ at = "2026-12-08 16:08"
 [[rule.quotes]]
 text = "Another thing is though I still have to polish the interfaces and stuff right?"
 said_by = "Jonathan"
-at = "2026-12-08 16:00-16:08 (entry range)"
+at = "2026-12-08 16:00"
 
 [[rule.quotes]]
 text = "Shouldn't we decide these once we've finalized the design of the actual app? Or is this fine to do now and just update later?"

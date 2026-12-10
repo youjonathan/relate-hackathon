@@ -117,7 +117,7 @@ def main(argv) -> int:
             p = pieces.get(fid)
             if not p or banned(p["quote"]) or p.get("kind") != "quote" and len(quotes) >= 1:
                 continue
-            quotes.append({"text": p["quote"], "said_by": "Jonathan", "at": p["when"]})
+            quotes.append({"text": p["quote"], "said_by": "Jonathan", "at": re.match(r"\d{4}-\d\d-\d\d \d\d:\d\d", p["when"]).group(0)})
             if len(quotes) == MAX_QUOTES:
                 break
         if not quotes:
