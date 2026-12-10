@@ -185,7 +185,14 @@ def test_a_part_a_person_moved_away_while_its_helper_runs_still_finishes_and_nev
 
 # ---- the other doors ------------------------------------------------------------------------------------
 
-def test_with_the_switch_off_a_missing_parts_is_todays_error(kitchen):
+@pytest.fixture
+def runner_next_off(monkeypatch, tmp_path_factory):
+    """`runner_next` off, every other switch as the shipped file has it (conftest's `_switches_off`)."""
+    from conftest import _switches_off
+    _switches_off(monkeypatch, tmp_path_factory, "runner_next")
+
+
+def test_with_the_switch_off_a_missing_parts_is_todays_error(runner_next_off, kitchen):
     done = kitchen.cli(*argv(kitchen), env={"RELATE_SWITCHES_ON": "overnight"})
     assert done.returncode == 1 and done.stdout == ""
     assert done.stderr.startswith("error: --parts is needed: the parts the helpers may work on, by id or exact title")
