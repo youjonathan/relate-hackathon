@@ -496,7 +496,7 @@ main() {
     step "Checking git is installed (macOS may open a window: click Install, then Agree)."
     if ! dry_skip; then ensure_git; fi
     stop_here
-    step "Getting the project into $DIR (the newest release, or the one --release names; a project you ran this from is used as it is)."
+    step "Getting the project into $DIR (or updating it; a project you ran this from is used as it is)."
     if ! dry_skip; then ensure_repo; fi
     stop_here
     step "Checking uv (a small tool that fetches Python) is installed."
