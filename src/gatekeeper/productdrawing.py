@@ -637,7 +637,6 @@ def read(copy, data, person, version_id) -> dict:
                 placed = set(tagged_parts(tree))
                 for p in top:
                     state_of[p] = "live" if p in placed else ("being-drawn" if sketch["state"] == "running" else "not-placed")
-                dropped = {p: shown_live[p] for p in placed - set(live) if p in shown_live}
         else:
             hash_, ext = found["hash"], found["ext"]
             if found["picture"] and pictures.path_of(copy, hash_, ext):
@@ -652,7 +651,6 @@ def read(copy, data, person, version_id) -> dict:
                               regions=regions)
                 for p in top:
                     state_of[p] = "live" if p in boxed else "not-placed"
-                dropped = {p: shown_live[p] for p in boxed - set(live) if p in shown_live}
     if answer["shows"] == "plain":
         frame = _plain_frame(version, rows)
         try:
@@ -663,6 +661,7 @@ def read(copy, data, person, version_id) -> dict:
         state_of = {p: "live" for p in top}
     elif shown_version != version_id:
         answer["from_version"] = shown_version
+        dropped = {p: f for p, f in shown_live.items() if p not in live}
     answer["frames"] = _frames_for(answer["frame"])
     builders = _builders(data, version_id)
     parts = []
