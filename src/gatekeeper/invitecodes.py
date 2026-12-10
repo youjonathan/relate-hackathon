@@ -33,6 +33,9 @@ HELPER_SUFFIX = "-helper"
 PERSON_MAX = COPY_NAME_MAX - len(COPY_SUFFIX)  # so that "<person>-laptop" is a copy name
 CODE_PREFIX = "rj1"            # "rj" and the format version
 GIT_CODE_PREFIX = "rj2"        # a code that also carries the transport (git) and the repo address
+LEGACY_PREFIX = "relate/"      # the branch prefix of a home made before the prefix was kept, and of an rj2 code without one
+DEFAULT_PREFIX = "all-nighter/records/"   # the branch prefix of a new team: each laptop's records are on `<prefix><copy>`
+BRANCH_PREFIX = re.compile(r"[a-z][a-z0-9-]{0,30}/(?:[a-z][a-z0-9-]{0,30}/){0,2}")
 NAME_MAX = 23                  # a copy name here: "<name>-helper" is then a name `gatekeeper.session` can play back
 GITHUB_FIELDS = ("person", "person_key", "github")   # the part of a request that asks for a GitHub person
 HEX16, HEX64 = re.compile(r"\A[0-9a-f]{16}\Z"), re.compile(r"\A[0-9a-f]{64}\Z")
@@ -212,11 +215,13 @@ def parse_code(text: str) -> dict:
         raise JoinError("the code does not check out (a character is wrong or missing); copy it again from the "
                         "owner. Nothing was made")
     prefix, key, kinds_sha, name, invite = parts[:5]
-    repo = None
+    repo = branch_prefix = None
     if prefix == GIT_CODE_PREFIX:
         invite, colon, rest = invite.partition(":git:")
+        rest, _colon, pre = rest.partition(":")
         try:
             repo = base64.urlsafe_b64decode(rest + "=" * (-len(rest) % 4)).decode("utf-8") if colon and rest else None
+            branch_prefix = check_prefix(base64.urlsafe_b64decode(pre + "=" * (-len(pre) % 4)).decode("ascii")) if pre else LEGACY_PREFIX
             if repo is not None:
                 check_git_address(repo)
         except (binascii.Error, ValueError):
@@ -234,7 +239,8 @@ def parse_code(text: str) -> dict:
     if not HEX64.fullmatch(kinds_sha) or not HEX16.fullmatch(invite):
         raise bad
     return {"owner_public": owner, "owner_b64": keys.public_key_b64(owner), "kinds_sha256": kinds_sha,
-            "copy": check_name(name), "invite": invite, "transport": "git" if repo else "folder", "repo": repo}
+            "copy": check_name(name), "invite": invite, "transport": "git" if repo else "folder", "repo": repo,
+            "prefix": branch_prefix if repo else None}
 
 
 def script_line(home: Path | None = None) -> str:
@@ -255,18 +261,29 @@ def script_line(home: Path | None = None) -> str:
     return "~/" + shlex.quote(str(rel)) if str(rel) != "." else shlex.quote(str(JOIN_SCRIPT))
 
 
+def check_prefix(prefix) -> str:
+    """The branch prefix itself (`relate/`, `all-nighter/records/`), or a StartError in one line."""
+    if not isinstance(prefix, str) or not BRANCH_PREFIX.fullmatch(prefix):
+        raise StartError("the branch prefix is not one this can use (lowercase words joined by hyphens, each ending in a slash)")
+    return prefix
+
+
 def make_code(owner_public: Ed25519PublicKey, kinds_sha256: str, copy_name: str, invite: str,
-              repo: str | None = None) -> str:
+              repo: str | None = None, prefix: str | None = None) -> str:
     """`rj1.<owner public key, base64url>.<sha256 of kinds.toml>.<new copy name>.<invite id>.<check>`:
     plain text, nothing secret. The last four characters catch a mistyped or cut code. With `repo` (git mode)
     the code is `rj2.` and the invite part reads `<invite id>:git:<repo address, base64url>`: the same six
-    parts, so a reader that knows only rj1 refuses it by its version, in plain words."""
+    parts, so a reader that knows only rj1 refuses it by its version, in plain words. A `prefix` other than
+    `relate/` (the branch prefix of the team's records, `all-nighter/records/` for a new team) follows the address
+    as `:<prefix, base64url>`; without it the code means `relate/`."""
     raw = keys._raw(owner_public)
     key = base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
     if repo is None:
         body = ".".join([CODE_PREFIX, key, kinds_sha256, copy_name, invite])
     else:
         where = base64.urlsafe_b64encode(repo.encode("utf-8")).decode("ascii").rstrip("=")
+        if prefix is not None and prefix != LEGACY_PREFIX:
+            where += ":" + base64.urlsafe_b64encode(check_prefix(prefix).encode("ascii")).decode("ascii").rstrip("=")
         body = ".".join([GIT_CODE_PREFIX, key, kinds_sha256, copy_name, f"{invite}:git:{where}"])
     return f"{body}.{_checksum(body)}"
 

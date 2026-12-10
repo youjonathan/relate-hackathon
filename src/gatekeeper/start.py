@@ -36,7 +36,7 @@ from .cli import (CliError, _ask_passphrase, _make_owner_key,
                   _new_passphrase, default_key_path, new_key_example)
 from .copy import Copy, CopyError
 from .gatekeeper import GatekeeperError
-from .invitecodes import (COPY_SUFFIX, HELPER_SUFFIX, PERSON_MAX, Home, StartError, check_git_address,  # noqa: F401
+from .invitecodes import (COPY_SUFFIX, DEFAULT_PREFIX, HELPER_SUFFIX, LEGACY_PREFIX, PERSON_MAX, Home, StartError, check_git_address,  # noqa: F401
                           check_person, command_of, read_json)
 from .name import PRODUCT_NAME
 
@@ -777,11 +777,11 @@ def last_line(text: bytes) -> str:
     return (keep[-1] if keep else "no answer")[:200]
 
 
-def remote_relate_branches(url: str, config=()) -> dict[str, str]:
-    """`relate/<copy>` branch name (the part after `relate/`) -> commit id, by `git ls-remote`; a
+def remote_relate_branches(url: str, config=(), prefix: str = LEGACY_PREFIX) -> dict[str, str]:
+    """`<prefix><copy>` branch name (the part after the prefix) -> commit id, by `git ls-remote`; a
     StartError, one plain line, when the remote does not answer."""
     try:
-        done = subprocess.run(["git", "ls-remote", "--heads", "--", url, "refs/heads/relate/*"],
+        done = subprocess.run(["git", "ls-remote", "--heads", "--", url, f"refs/heads/{prefix}*"],
                               capture_output=True, timeout=60, stdin=subprocess.DEVNULL, env=git_env(config))
     except (OSError, subprocess.SubprocessError) as e:
         raise StartError(f"cannot reach {url} ({type(e).__name__}); nothing was made. Check the address and "
@@ -792,13 +792,13 @@ def remote_relate_branches(url: str, config=()) -> dict[str, str]:
     found = {}
     for line in done.stdout.decode("utf-8", "replace").splitlines():
         sha, _, ref = line.partition("\t")
-        if ref.startswith("refs/heads/relate/") and re.fullmatch(r"[0-9a-f]{40}", sha):
-            found[ref[len("refs/heads/relate/"):]] = sha
+        if ref.startswith("refs/heads/" + prefix) and re.fullmatch(r"[0-9a-f]{40}", sha):
+            found[ref[len("refs/heads/" + prefix):]] = sha
     return found
 
 
-def branch_home_id(url: str, copy_name: str, config=()) -> str | None:
-    """The home id named by the last commit of the remote's `relate/<copy_name>` (the bridge's first
+def branch_home_id(url: str, copy_name: str, config=(), prefix: str = LEGACY_PREFIX) -> str | None:
+    """The home id named by the last commit of the remote's `<prefix><copy_name>` (the bridge's first
     line, `relate-home <id>`); None when the branch cannot be read or its last commit names no home.
     Read by fetching only that branch into a store that is thrown away."""
     folder = tempfile.mkdtemp(prefix="relate-branch-")
@@ -808,7 +808,7 @@ def branch_home_id(url: str, copy_name: str, config=()) -> str | None:
         subprocess.run(["git", "init", "--bare", "-q", "--template=", folder], capture_output=True,
                        timeout=30, stdin=subprocess.DEVNULL, env=env, check=True)
         got = subprocess.run([*base, "fetch", "-q", "--no-tags", "--depth=1", "--", url,
-                              f"+refs/heads/relate/{copy_name}:refs/relate-check"],
+                              f"+refs/heads/{prefix}{copy_name}:refs/relate-check"],
                              capture_output=True, timeout=120, stdin=subprocess.DEVNULL, env=env)
         if got.returncode != 0:
             return None
@@ -822,19 +822,19 @@ def branch_home_id(url: str, copy_name: str, config=()) -> str | None:
     return m[1] if m else None
 
 
-def check_copy_name_free(url: str, copy_name: str, home_id: str, advice: str, config=()) -> None:
+def check_copy_name_free(url: str, copy_name: str, home_id: str, advice: str, config=(), prefix: str = LEGACY_PREFIX) -> None:
     """Fetch first, on the run that makes the copy (callers skip it on a rerun: the bridge pushes its own
     files over anything on its branch): a remote that does not answer stops the run with nothing made; a
-    `relate/<copy_name>` branch on the remote whose last commit names another home is shown, and only a typed
+    `<prefix><copy_name>` branch on the remote whose last commit names another home is shown, and only a typed
     yes carries on (the name may be this person's own, or the claim junk); anything else stops with nothing made."""
-    heads = remote_relate_branches(url, config)
+    heads = remote_relate_branches(url, config, prefix)
     if copy_name not in heads:
         return
-    other = branch_home_id(url, copy_name, config)
+    other = branch_home_id(url, copy_name, config, prefix)
     if other is None or other == home_id:
         return
     need_terminal("answer whether the copy name is yours")
-    say(f"The copy name {copy_name} is already claimed on {url}: its branch relate/{copy_name} was last pushed by "
+    say(f"The copy name {copy_name} is already claimed on {url}: its branch {prefix}{copy_name} was last pushed by "
         f"another home (id {other[:8]}), and a second home with the same name would fight it. {advice}")
     if ask("If you are sure this name is yours or the claim is junk, type yes to carry on: ").lower() != "yes":
         raise StartError(f"the copy name {copy_name} is already claimed on {url} by another home (id {other[:8]}); "
@@ -874,7 +874,7 @@ def bridge_blocked(home: Home) -> bool:
     return False
 
 
-def publish_paragraph(url: str, seen: str) -> str:
+def publish_paragraph(url: str, seen: str, prefix: str = LEGACY_PREFIX) -> str:
     if seen == "public":
         opening = f"{url} is a public repository: anyone on the internet can read it."
     elif seen == "private":
@@ -883,7 +883,7 @@ def publish_paragraph(url: str, seen: str) -> str:
     else:
         opening = (f"This could not tell whether {url} is public (a network that is down, a time-out, or an answer it does not "
                    "know). If it is public, anyone on the internet can read it.")
-    return (f"{opening} The team's plan is pushed to it, on branches named relate/<copy>, every few seconds. So all of this "
+    return (f"{opening} The team's plan is pushed to it, on branches named {prefix}<copy>, every few seconds. So all of this "
             "becomes readable by anyone: every signed change with its words and reasons, who signed it and when, which AI "
             "helpers heard it and when, the demo steps and runs, the event, the research notes, and the permission slips "
             "with their GitHub logins and key fingerprints. Old versions stay readable by their commit id even after they "
@@ -891,7 +891,7 @@ def publish_paragraph(url: str, seen: str) -> str:
             "(leave out --share git to use a shared folder instead).")
 
 
-def publish_step(url: str, kept: dict | None, blocked: bool = False, also=()) -> dict:
+def publish_step(url: str, kept: dict | None, blocked: bool = False, also=(), prefix: str = LEGACY_PREFIX) -> dict:
     """Whether the team's plan may be pushed to this repo, asked once (before the bridge first starts): whenever the kept answer
     does not agree to a public repo and the anonymous look says public or cannot tell (or the bridge says it is holding its
     pushes, `blocked`), it names what becomes readable and goes on only on a typed yes (or y); anything else is a StartError and
@@ -913,7 +913,7 @@ def publish_step(url: str, kept: dict | None, blocked: bool = False, also=()) ->
     if seen == "private" and not blocked:
         return kept if same and kept.get("seen") == "private" else fresh
     need_terminal("answer whether the team's plan may be pushed to a repo anyone can read")
-    say(publish_paragraph(url, seen))
+    say(publish_paragraph(url, seen, prefix))
     if ask("Type yes to push the plan to this repo: ").lower() not in ("yes", "y"):
         raise StartError(f"not carried on: the plan was not agreed to be pushed to {url}, which looked "
                          f"{'public' if seen == 'public' else 'private' if seen == 'private' else 'of unknown visibility'}. "
@@ -1091,7 +1091,8 @@ def git_settings_step(project: Path, saved: dict | None) -> list[str]:
     return now
 
 
-def start_bridge(home: Home, copy_name: str, home_id: str, url: str, git_config: list[str] = ()) -> int:
+def start_bridge(home: Home, copy_name: str, home_id: str, url: str, git_config: list[str] = (),
+                 prefix: str = LEGACY_PREFIX) -> int:
     """Start the bridge in git mode (`tools/shared-bridge/bridge.py`, with the kit's `.venv` Python) for this
     home's copy (the kept git settings go in a private file of mode 0600, `--git-config-file`); its process id is kept at once in `bridge.json`. An earlier bridge of this home that is
     still exiting is waited for first (up to 30 seconds), so two never run together. A StartError, with the
@@ -1121,6 +1122,7 @@ def start_bridge(home: Home, copy_name: str, home_id: str, url: str, git_config:
                   "--python", py, "--log", str(home.logs / "bridge.log"),
                   "--publish-file", str(home.root / "publish.json"), "--push-marker", str(push_marker_path(home)),
                   *(["--github-repo", slug] if slug else []),
+                  *(["--branch-prefix", prefix] if prefix != LEGACY_PREFIX else []),
                   *(["--git-config-file", str(config_file)] if git_config else [])], log_path, home.root,
                  drop=("ANTHROPIC_API_KEY",))   # no git, ssh or credential-helper program the bridge runs can read the key
     record = {"up": True, "pid": proc.pid, "store": str(home.plan), "url": url, "log": str(log_path)}
@@ -1863,7 +1865,7 @@ def closing_words(home: Home, state: dict, up: int, page: int, rows, github: str
         *app,
         f"  up (All-Nighter): running, process id {up}",
         f"  Page server:     running, process id {page}",
-        *([f"  Bridge (git):    running, process id {bridge}; the team's plan travels on relate/* branches of "
+        *([f"  Bridge (git):    running, process id {bridge}; the team's plan travels on {state.get('branch_prefix') or LEGACY_PREFIX}* branches of "
            f"{state['git_url']}"] if bridge is not None else []),
         f"  The copy folder: {copy_root}",
         f"  Hooks:           {have} of {len(rows)} working folders of {state['project']} covered now, in {state['mode']} mode",
@@ -1960,6 +1962,11 @@ def _origin_now(project: Path) -> str | None:
         return None
 
 
+# stand-in words (picks page)
+FOLDER_DEFAULT_LINE = ("Your team shares its records through a folder on this laptop. To share through git instead, add a remote to "
+                       "this project (git remote add origin ADDRESS) before the first start, or let the app make a private repo.")
+
+
 def run(args) -> int:
     project = project_of(Path.cwd())
     home = Home(Path(args.home).expanduser().resolve() if args.home else default_home(project))
@@ -1993,7 +2000,15 @@ def run(args) -> int:
     if args.github is not None and not githubkeys.is_login(args.github):
         raise StartError(f"{args.github!r} is not a GitHub login (1 to 39 letters, digits and single hyphens); "
                          "nothing was changed")
-    share = args.share or (saved or {}).get("share") or "folder"
+    if saved:   # a kept answer wins
+        share = saved.get("share") or "folder"
+    elif args.share:
+        share = args.share
+    else:
+        from . import share as share_mod
+        share = share_mod.default_share(project)
+        if share == "folder":
+            say(FOLDER_DEFAULT_LINE)
     if saved and args.share and args.share != (saved.get("share") or "folder"):
         raise StartError(f"this project's kit shares through {'git' if saved.get('share') == 'git' else 'a folder'}, "
                          f"so --share {args.share} cannot be used with it; nothing was changed. To change, "
@@ -2023,6 +2038,7 @@ def run(args) -> int:
     copy_exists = check_copy(home, copy_name, pub_path if key_present else None)
     upgrade = pending_upgrade(home) if copy_exists else None
     git_url = home_id = None
+    prefix = LEGACY_PREFIX
     if git:   # read the origin once, show it, keep it; fetch first and refuse a copy name another home uses
         if saved:
             git_url, home_id = saved["git_url"], saved["home_id"]
@@ -2031,13 +2047,16 @@ def run(args) -> int:
         else:
             git_url, home_id = project_origin(project), new_home_id()
         git_config = git_settings_step(project, saved)
+        kept_prefix = saved.get("branch_prefix") if saved else DEFAULT_PREFIX   # a home made before keeps relate/
+        prefix = kept_prefix or LEGACY_PREFIX
         if saved is None:   # only the run that makes the copy; a rerun is not stopped by anything on the remote
             check_copy_name_free(git_url, copy_name, home_id,
-                                 "If it is not yours, stop here and start again with another name (--person NAME).")
+                                 "If it is not yours, stop here and start again with another name (--person NAME).",
+                                 prefix=prefix)
         if not saved:
-            say(f"Git mode: the team's plan will travel on branches named relate/<copy> of the project's own "
+            say(f"Git mode: the team's plan will travel on branches named {prefix}<copy> of the project's own "
                 f"repository, {git_url} (its `origin`, read once and kept). Anyone who can read that repo can read the plan.")
-        publish = publish_step(git_url, (saved or {}).get("publish"), bridge_blocked(home))   # public or unknown: asked, once, before anything is pushed
+        publish = publish_step(git_url, (saved or {}).get("publish"), bridge_blocked(home), prefix=prefix)   # public or unknown: asked, once, before anything is pushed
     page_running = page_pid(home)
     if saved:
         port = saved["port"]
@@ -2064,6 +2083,8 @@ def run(args) -> int:
     if git:
         state.update(share="git", home_id=home_id, git_url=git_url, git_config=git_config, git_store=str(home.plan),
                      publish=publish)
+        if kept_prefix:
+            state["branch_prefix"] = kept_prefix
         write_publish(home, publish)
     for key, *_ in SENTENCES:
         for kept in (key, key + "_agents"):
@@ -2149,7 +2170,7 @@ def run(args) -> int:
     if git:
         bridge = bridge_pid(home)
         if bridge is None:
-            bridge = start_bridge(home, copy_name, home_id, git_url, git_config)
+            bridge = start_bridge(home, copy_name, home_id, git_url, git_config, prefix)
             say(f"Started the bridge to {git_url} (process id {bridge}).")
 
     # -- hooks --
@@ -2185,9 +2206,9 @@ def build_parser() -> argparse.ArgumentParser:
                    "offers to switch")
     p.add_argument("--key-fingerprint", metavar="FP", help="with --github: pick the Relate key with this "
                    "fingerprint (when the newest is older than 30 minutes, or there are several)")
-    p.add_argument("--share", choices=("folder", "git"), help="how copies swap records: a shared folder (default; "
-                   "the folder bridge or a synced folder) or git, on branches of the project's own repository "
-                   "(its origin; docs/sync.md); kept")
+    p.add_argument("--share", choices=("folder", "git"), help="how copies swap records: git, on branches of the "
+                   "project's own repository (its origin; docs/sync.md; the default when the project has an origin), or a "
+                   "shared folder (the folder bridge or a synced folder; the default when it has none); kept")
     p.add_argument("--no-open", action="store_true", help="do not open the browser; just print the address")
     p.add_argument("--wait-seconds", type=float, default=WAIT_PASSKEY_SECONDS, metavar="N",
                    help=f"how long to wait for your passkey (default {WAIT_PASSKEY_SECONDS})")
