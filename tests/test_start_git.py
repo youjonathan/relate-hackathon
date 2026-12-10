@@ -443,20 +443,20 @@ def test_a_copy_name_another_home_claims_on_the_remote_is_shown_and_a_no_makes_n
 
 def test_the_name_check_by_the_remote_branchs_last_commit_and_the_typed_yes(world, typed, capsys):
     url, mine = world.url, "a" * 24
-    start.check_copy_name_free(url, OWNER_COPY, mine, "advice")   # no such branch: fine, nothing asked
+    start.check_copy_name_free(url, OWNER_COPY, mine, "advice", prefix=PREFIX)   # no such branch: fine, nothing asked
     world.plant_branch(OWNER_COPY, f"relate-home {mine}")
-    start.check_copy_name_free(url, OWNER_COPY, mine, "advice")   # this home's own branch: fine
+    start.check_copy_name_free(url, OWNER_COPY, mine, "advice", prefix=PREFIX)   # this home's own branch: fine
     assert typed == [] and capsys.readouterr().out == ""
     for answer in ("no", "y", ""):   # another home's branch: only a typed yes carries on
         typed.append(answer)
         with pytest.raises(start.StartError, match="claimed .* by another home"):
-            start.check_copy_name_free(url, OWNER_COPY, "b" * 24, "advice")
+            start.check_copy_name_free(url, OWNER_COPY, "b" * 24, "advice", prefix=PREFIX)
     typed.append("yes")
-    start.check_copy_name_free(url, OWNER_COPY, "b" * 24, "advice")   # the override
+    start.check_copy_name_free(url, OWNER_COPY, "b" * 24, "advice", prefix=PREFIX)   # the override
     world.plant_branch("someone-else", "relate-home " + "c" * 24)   # another name: not in the way
-    start.check_copy_name_free(url, "mine-too", mine, "advice")
+    start.check_copy_name_free(url, "mine-too", mine, "advice", prefix=PREFIX)
     world.plant_branch("plain-junk", "just a message")   # a branch that names no home is not another home
-    start.check_copy_name_free(url, "plain-junk", mine, "advice")
+    start.check_copy_name_free(url, "plain-junk", mine, "advice", prefix=PREFIX)
 
 
 def test_an_unreachable_remote_at_first_start_is_one_plain_line_and_nothing_is_made(world):

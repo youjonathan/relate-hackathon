@@ -370,7 +370,8 @@ def test_join_with_the_same_owner_and_repo_at_another_host_shows_both_and_goes_o
 
 def test_join_shows_a_copy_name_another_home_claims_and_a_no_makes_nothing(world):
     _private, public = keys.generate_keypair()
-    code = join.make_code(public, join.hashlib.sha256(join.TEAM_KINDS.read_bytes()).hexdigest(), NEW_COPY, "ab" * 8, world.url)
+    code = join.make_code(public, join.hashlib.sha256(join.TEAM_KINDS.read_bytes()).hexdigest(), NEW_COPY, "ab" * 8, world.url,
+                          "all-nighter/records/")
     world.plant_branch(NEW_COPY, "relate-home someotherhome1234")
     r = world.join(code)
     r.expect("type yes to carry on:", timeout=90)
