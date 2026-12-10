@@ -43,6 +43,7 @@ if (location.protocol === 'file:') {
     openGitHub: () => ipcRenderer.invoke('relate:setup-open'),
     continueWithout: () => ipcRenderer.invoke('relate:setup-skip'),
     recheck: () => ipcRenderer.invoke('relate:setup-recheck'),
+    signOut: () => ipcRenderer.invoke('relate:setup-signout'),
     commands: () => ipcRenderer.invoke('relate:setup-commands'),
     hasCopy: () => ipcRenderer.invoke('relate:setup-has-copy'),
   });

@@ -11,7 +11,7 @@ Pictures: <screen>-sky-on.png and <screen>-sky-off.png (the side bar's "Sky behi
 `relate.sky`, "on" or "off") for Product, Event, AI helpers, Notes, Research, a change's page, New change, Graph, Demo and the judges' Product and Graph.
 
 It also checks, on every screen, that every heading look.css's top-block rule names has the settings computed on it
-(`font-size-adjust` .496 and `font-variation-settings` "SOFT" 100, "WONK" 1), that each screen shows at least one such
+(`font-size-adjust` .496, `font-variation-settings` normal and `font-synthesis-weight` none), that each screen shows at least one such
 head, that every font request is for the app's own files, and that no request leaves localhost. It writes report.json
 and exits 1 when any check fails. Everything it starts is stopped by process id.
 """
@@ -35,8 +35,8 @@ spec.loader.exec_module(stills)
 WEB_HOURS = """async (h) => { const j = await (await fetch('/api/event')).json();
   Sky.setNow(() => Date.parse(j.clock.at) - h * 3600000); }"""
 HEADS = """(sel) => { const els = Array.from(document.querySelectorAll(sel)).filter(e => e.getClientRects().length);
-  const bad = els.filter(e => { const c = getComputedStyle(e); return parseFloat(c.fontSizeAdjust) !== 0.496 || !/"SOFT" 100/.test(c.fontVariationSettings) || !/"WONK" 1/.test(c.fontVariationSettings); })
-    .map(e => e.className + ' ' + e.tagName + ': ' + getComputedStyle(e).fontSizeAdjust + ' / ' + getComputedStyle(e).fontVariationSettings);
+  const bad = els.filter(e => { const c = getComputedStyle(e); return parseFloat(c.fontSizeAdjust) !== 0.496 || c.fontVariationSettings !== 'normal' || c.fontSynthesisWeight !== 'none'; })
+    .map(e => e.className + ' ' + e.tagName + ': ' + getComputedStyle(e).fontSizeAdjust + ' / ' + getComputedStyle(e).fontVariationSettings + ' / ' + getComputedStyle(e).fontSynthesisWeight);
   return [els.length, bad]; }"""
 FACES = """async () => { const o = {}; for (const f of document.fonts) o[f.family + ' ' + f.style] = f.status; o.status = document.fonts.status; return o; }"""
 LOCAL = ("http://localhost", "http://127.0.0.1", "data:", "blob:")
@@ -44,7 +44,7 @@ LOCAL = ("http://localhost", "http://127.0.0.1", "data:", "blob:")
 
 def head_selector():
     css = open(os.path.join(REPO, "src", "gatekeeper", "app", "look.css"), encoding="utf-8").read()
-    m = re.search(r"\n([^\n{]*\[style\*=\"var\(--font-heading\)\"\])\{[^}]*SOFT[^}]*\}", css)
+    m = re.search(r"\n([^\n{]*\[style\*=\"var\(--font-heading\)\"\])\{[^}]*font-synthesis-weight[^}]*\}", css)
     if not m:
         raise stills.Failure("look.css has no top-block rule for the heading settings.")
     return m.group(1)
