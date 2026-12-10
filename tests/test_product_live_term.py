@@ -146,13 +146,14 @@ class Client:
         self.sock.settimeout(timeout)
         while True:
             if len(self.buf) >= 2:
-                n = self.buf[1] & 0x7F
-                pos = 2
+                n, pos = self.buf[1] & 0x7F, 2
                 if n == 126 and len(self.buf) >= 4:
                     n, pos = struct.unpack(">H", self.buf[2:4])[0], 4
                 elif n == 127 and len(self.buf) >= 10:
                     n, pos = struct.unpack(">Q", self.buf[2:10])[0], 10
-                if not (self.buf[1] & 0x7F in (126, 127) and pos == 2) and len(self.buf) >= pos + n:
+                elif n >= 126:
+                    pos = None
+                if pos is not None and len(self.buf) >= pos + n:
                     op, payload = self.buf[0] & 0x0F, self.buf[pos:pos + n]
                     self.buf = self.buf[pos + n:]
                     return op, bytes(payload)
@@ -483,7 +484,7 @@ def test_input_keeps_it_from_idling(world, monkeypatch):
         time.sleep(0.4)
         c.send({"t": "in", "d": "x"})
     assert {"t": "bye", "why": "idle"} not in c.msgs
-    c.until({"t": "bye", "why": "idle"}.__eq__ and (lambda m: {"t": "bye", "why": "idle"} in m), timeout=5)
+    c.until(lambda m: {"t": "bye", "why": "idle"} in m, timeout=5)
 
 
 def test_the_environment_holds_no_keys(world, monkeypatch):
