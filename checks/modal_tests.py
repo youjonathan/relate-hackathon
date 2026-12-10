@@ -29,15 +29,26 @@ Rule for this file: nothing at module top level may depend on the local machine 
 beyond this file's own location). Modal imports this file again inside the container; anything local is resolved inside
 `main` (the local entrypoint) and passed as an argument or baked into the image.
 
+Guards on every run (the `--files` mode and the parts): the entrypoint first imports this file once in a short child Python
+process with a stripped environment (as the container has it) and refuses to send anything if that import fails; it prints
+the Modal app id first, so a stuck run can be found and stopped; `run_group` has `retries=0` (the streaming function has none: Modal refuses retries on generators); and the entrypoint gives up
+with a non-zero exit if a deadline passes: `--files` also needs the container's first line within `--first-line-seconds`
+(default 180), and every run stops after `--timeout-seconds` (default 1800 for `--files`, 3900 for a part). Modal's own
+retries do not cover a container that crashes while starting (a failing import); Modal restarts such a container until a
+failure rate is passed, which is why the rehearsal and the first-line deadline exist. `--skip-rehearsal` exists only to test
+those guards.
+
 Uses only the signed-in Modal client; no token is read, printed or written here.
 """
 import datetime
 import json
+import queue
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -91,7 +102,7 @@ def _counts(line):
     return out
 
 
-@app.function(image=image, cpu=CPUS, memory=MEMORY_MB, timeout=3600)
+@app.function(image=image, cpu=CPUS, memory=MEMORY_MB, timeout=3600, retries=0)
 def run_group(index, files, per_file=False):
     """One container: copy the repo, run ./setup, run pytest on `files`. Returns what happened."""
     import os
@@ -165,6 +176,54 @@ def run_group(index, files, per_file=False):
     return result
 
 
+@app.function(image=image, cpu=CPUS, memory=MEMORY_MB, timeout=3600)   # a generator function takes no `retries` setting in Modal
+def run_group_stream(files):
+    """`--files`: yields a first line as soon as the container is running, then the run_group result."""
+    yield {"started": True}
+    yield {"result": run_group.local(1, files, True)}
+
+
+# What the container has: no local variables. The child imports this file with Modal's container-side flag set.
+_REHEARSAL = """
+import importlib.util, sys
+from modal._runtime.container_io_manager import _ContainerIOManager
+_ContainerIOManager._singleton = object()   # modal.is_local() is False, as in the container
+spec = importlib.util.spec_from_file_location("modal_tests_rehearsal", sys.argv[1])
+spec.loader.exec_module(importlib.util.module_from_spec(spec))
+"""
+
+
+def rehearse():
+    """Import this file once in a child Python with a stripped environment; stop the run if the import fails.
+    One short process, an import only: no tests, no network, no Modal call."""
+    r = subprocess.run([sys.executable, "-I", "-c", _REHEARSAL, str(Path(__file__).resolve())],
+                       env={"PATH": "/usr/bin:/bin", "MODAL_IS_REMOTE": "1"}, capture_output=True, text=True,
+                       cwd="/")
+    if r.returncode != 0:
+        sys.exit("the rehearsal import of this file with a stripped environment failed, so it would fail in the "
+                 f"container too: stopping, nothing was sent\n{r.stderr.strip()}")
+
+
+def within(fn, seconds, what):
+    """Run fn() in a thread; give up with a clear message and a non-zero exit after `seconds`."""
+    box = {}
+
+    def target():
+        try:
+            box["value"] = fn()
+        except BaseException as e:   # handed back to the caller's thread
+            box["error"] = e
+
+    thread = threading.Thread(target=target, daemon=True)
+    thread.start()
+    thread.join(seconds)
+    if thread.is_alive():
+        sys.exit(f"{what} did not finish within {seconds:.0f} s: giving up (stop the app in Modal if it is still listed)")
+    if "error" in box:
+        raise box["error"]
+    return box["value"]
+
+
 def split(files, timings, n):
     """Longest file first into the lightest group: balances the groups by last time's seconds."""
     known = [timings[f] for f in files if f in timings]
@@ -216,7 +275,7 @@ def _commit_info():
     return commit, changed
 
 
-def run_chosen(files_arg):
+def run_chosen(files_arg, first_line_seconds, timeout_seconds):
     """`--files`: validate the named files, run them in one container, print each file's summary and the last line."""
     targets = files_arg.split()
     tracked = set(subprocess.run(["git", "ls-files", "-z"], cwd=REPO, capture_output=True, text=True,
@@ -237,7 +296,34 @@ def run_chosen(files_arg):
         sys.exit(f"these files are estimated at {estimate:.0f} CPU-minutes in one container, over the "
                  f"{BUDGET_CPU_MINUTES}: choose fewer files or run --part K: stopping, nothing was run")
     print(f"{len(targets)} chosen files in one container; estimate {estimate:.0f} CPU-minutes (stop above {BUDGET_CPU_MINUTES})")
-    result = run_group.remote(1, targets, True)
+    items = queue.Queue()
+
+    def pump():
+        try:
+            for item in run_group_stream.remote_gen(targets):
+                items.put(item)
+            items.put({"end": True})
+        except BaseException as e:
+            items.put({"error": e})
+
+    threading.Thread(target=pump, daemon=True).start()
+    began = time.time()
+    result, started = None, False
+    while result is None:
+        deadline = began + (timeout_seconds if started else min(first_line_seconds, timeout_seconds))
+        try:
+            item = items.get(timeout=max(deadline - time.time(), 0.01))
+        except queue.Empty:
+            if not started:
+                sys.exit(f"no first line from the container within {first_line_seconds:.0f} s (it probably fails while "
+                         "starting): giving up, nothing ran; the app id above finds it in Modal")
+            sys.exit(f"the run did not finish within {timeout_seconds:.0f} s: giving up (app id above)")
+        started = True
+        if "error" in item:
+            raise item["error"]
+        if "end" in item:
+            sys.exit("the container ended without a result")
+        result = item.get("result")
     if not result["setup_ok"]:
         print(result["setup_output"])
         sys.exit("./setup failed in the container: no tests ran")
@@ -252,9 +338,14 @@ def run_chosen(files_arg):
 
 
 @app.local_entrypoint()
-def main(groups: int = 0, part: int = 0, estimate_only: bool = False, files: str = ""):
+def main(groups: int = 0, part: int = 0, estimate_only: bool = False, files: str = "",
+         first_line_seconds: float = 180, timeout_seconds: float = 0, skip_rehearsal: bool = False):
+    if not estimate_only:
+        if not skip_rehearsal:
+            rehearse()
+        print(f"Modal app id: {app.app_id}")
     if files:
-        return run_chosen(files)
+        return run_chosen(files, first_line_seconds, timeout_seconds or 1800)
     files = sorted(f"tests/{p.name}" for p in (REPO / "tests").glob("test_*.py"))
     timings = json.loads(TIMINGS.read_text()) if TIMINGS.exists() else {}
     try:
@@ -286,7 +377,8 @@ def main(groups: int = 0, part: int = 0, estimate_only: bool = False, files: str
     ran_files = 0
     for i, estimate, plan in chosen:
         t0 = time.time()
-        results = list(run_group.starmap([(g + 1, fs) for g, (_, fs) in enumerate(plan)]))
+        results = within(lambda: list(run_group.starmap([(g + 1, fs) for g, (_, fs) in enumerate(plan)])),
+                         timeout_seconds or 3900, f"part {i}")
         p_reserved = sum(r["wall_seconds"] for r in results) * CPUS
         p_used = sum(r.get("cpu_used_seconds", 0.0) for r in results)
         reserved += p_reserved
