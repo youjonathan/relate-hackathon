@@ -1,0 +1,463 @@
+"""`productlive.LiveRunner` and `clean_env`: the throwaway checkout of main, the static page server, a start command,
+the one-per-laptop lock, the idle stop and state.json (docs/product-live-runner.md). No test reaches the network or a model."""
+
+import http.client
+import json
+import os
+import socket
+import subprocess
+import time
+from pathlib import Path
+
+import pytest
+
+from gatekeeper import productlive as pl
+
+SERVER = '''import http.server, os
+open("envnames.txt", "w").write("\\n".join(sorted(os.environ)))
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        body = b"hello from the product"
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+    def log_message(self, *a):
+        pass
+http.server.ThreadingHTTPServer(("127.0.0.1", int(os.environ["PORT"])), H).serve_forever()
+'''
+
+
+def _git(cwd, *args):
+    env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
+           "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com"}
+    return subprocess.run(["git", "-C", str(cwd), *args], check=True, capture_output=True, text=True, env=env).stdout
+
+
+def make(root: Path, files: dict, executable=()) -> Path:
+    for rel, text in files.items():
+        p = root / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text if isinstance(text, str) else json.dumps(text))
+        if rel in executable:
+            p.chmod(0o755)
+    _git(root, "init", "-q", "-b", "main")
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", "first")
+    return root
+
+
+def commit(root: Path, files: dict, message="next"):
+    for rel, text in files.items():
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text(text)
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", message)
+
+
+@pytest.fixture(autouse=True)
+def live_dir(tmp_path, monkeypatch):
+    monkeypatch.setenv("RELATE_PRODUCT_LIVE_DIR", str(tmp_path / "live"))
+    monkeypatch.setattr(pl, "WATCH_TICK", 0.1)
+    return tmp_path / "live"
+
+
+@pytest.fixture
+def runner(tmp_path):
+    made = []
+
+    def new(project, name="copy"):
+        r = pl.LiveRunner(tmp_path / name, project)
+        made.append(r)
+        return r
+
+    yield new
+    for r in made:
+        r.close()
+
+
+def wait(cond, seconds=20.0, what="the condition"):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if cond():
+            return
+        time.sleep(0.05)
+    raise AssertionError(f"timed out waiting for {what}")
+
+
+def get(url, path="/", method="GET"):
+    host, port = url.split("//")[1].rstrip("/").split(":")
+    c = http.client.HTTPConnection(host, int(port), timeout=5)
+    c.request(method, path)
+    r = c.getresponse()
+    body = r.read()
+    c.close()
+    return r.status, dict(r.getheaders()), body
+
+
+def raw_get(url, target):
+    """A request line sent as it is, so a `../` reaches the server unchanged."""
+    host, port = url.split("//")[1].rstrip("/").split(":")
+    with socket.create_connection((host, int(port)), timeout=5) as s:
+        s.sendall(f"GET {target} HTTP/1.0\r\nHost: x\r\n\r\n".encode())
+        data = b""
+        while chunk := s.recv(65536):
+            data += chunk
+    return int(data.split(b" ", 2)[1]), data
+
+
+def group_gone(pgid):
+    try:
+        os.killpg(pgid, 0)
+    except (ProcessLookupError, PermissionError):
+        return True
+    return False
+
+
+def web_project(tmp_path, name="web", procfile="web: python3 server.py\n"):
+    return make(tmp_path / name, {"Procfile": procfile, "server.py": SERVER})
+
+
+# ---- clean_env
+
+def test_clean_env_keeps_the_allow_list_and_drops_secrets(monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-api03-aaaa")
+    monkeypatch.setenv("GITHUB_TOKEN", "ghp_aaaa")
+    monkeypatch.setenv("GH_HOST", "x")
+    monkeypatch.setenv("RELATE_OWNER_KEY_FILE", "/home/x/owner.key")
+    monkeypatch.setenv("RELATE_ANYTHING", "1")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "s")
+    monkeypatch.setenv("MY_PASSWORD", "p")
+    monkeypatch.setenv("OTHER_AUTH_THING", "a")
+    monkeypatch.setenv("SOME_RANDOM", "kept-not")
+    env = pl.clean_env({"PORT": "123", "HOST": "127.0.0.1", "BROWSER": "none", "TERM": "xterm", "COLUMNS": "80",
+                        "LINES": "24", "PYTHONPATH": "src", "NODE_ENV": "development",
+                        "GITHUB_TOKEN": "ghp_bbbb", "ANTHROPIC_API_KEY": "sk-ant-x", "RELATE_OWNER_KEY_FILE": "/x",
+                        "GH_TOKEN": "t", "STRIPE_KEY": "k"})
+    assert env["PORT"] == "123" and env["PYTHONPATH"] == "src" and env["NODE_ENV"] == "development"
+    assert env["TERM"] == "xterm" and env["COLUMNS"] == "80" and "PATH" in env and "HOME" in env
+    for gone in ("ANTHROPIC_API_KEY", "GITHUB_TOKEN", "GH_HOST", "GH_TOKEN", "RELATE_OWNER_KEY_FILE", "RELATE_ANYTHING",
+                 "AWS_SECRET_ACCESS_KEY", "MY_PASSWORD", "OTHER_AUTH_THING", "STRIPE_KEY", "SOME_RANDOM"):
+        assert gone not in env
+    assert not any("sk-ant" in v or "ghp_" in v or "owner.key" in v for v in env.values())
+
+
+def test_live_root_is_private(live_dir):
+    root = pl.live_root()
+    assert root == live_dir and (root.stat().st_mode & 0o077) == 0
+
+
+# ---- the checkout
+
+def test_checkout_is_main_not_the_working_folder(tmp_path, runner):
+    top = make(tmp_path / "repo", {"a.txt": "committed\n", ".gitignore": "node_modules\n", "index.html": "<p>"})
+    (top / "a.txt").write_text("dirty\n")
+    (top / "new.txt").write_text("untracked\n")
+    (top / "node_modules" / "dep").mkdir(parents=True)
+    r = runner(top)
+    out = r.checkout()
+    assert (out / "a.txt").read_text() == "committed\n" and not (out / "new.txt").exists()
+    assert (top / "a.txt").read_text() == "dirty\n" and (top / "new.txt").read_text() == "untracked\n"
+    assert (out / "node_modules").is_symlink() and (out / "node_modules").resolve() == (top / "node_modules").resolve()
+    assert out.parent == pl.live_root() and len(out.name) == 16
+    assert _git(top, "status", "--short").count("\n") == 2   # a.txt and new.txt only; nothing of ours
+    assert not (top / ".git" / "index.lock").exists()
+
+
+def test_checkout_follows_main_not_the_branch_and_is_remade_when_main_moves(tmp_path, runner):
+    top = make(tmp_path / "repo", {"a.txt": "one\n"})
+    _git(top, "checkout", "-q", "-b", "feature")
+    commit(top, {"a.txt": "feature\n"})
+    r = runner(top)
+    out = r.checkout()
+    assert (out / "a.txt").read_text() == "one\n"
+    again = r.checkout()
+    assert again == out and (again / "a.txt").read_text() == "one\n"
+    _git(top, "checkout", "-q", "main")
+    commit(top, {"a.txt": "two\n"})
+    third = r.checkout()
+    assert third == out and (third / "a.txt").read_text() == "two\n"
+    assert _git(top, "worktree", "list").count("\n") == 2   # the project and one throwaway
+
+
+def test_checkout_of_a_subfolder_project_and_master_fallback(tmp_path, runner):
+    top = tmp_path / "repo"
+    top.mkdir()
+    (top / "apps" / "web").mkdir(parents=True)
+    (top / "apps" / "web" / "index.html").write_text("<p>")
+    _git(top, "init", "-q", "-b", "master")
+    _git(top, "add", "-A")
+    _git(top, "commit", "-q", "-m", "x")
+    r = runner(top / "apps" / "web")
+    out = r.checkout()
+    assert out.name == "web" and out.parent.name == "apps" and (out / "index.html").is_file()
+
+
+def test_checkout_refuses_a_folder_that_is_not_in_git(tmp_path, runner):
+    (tmp_path / "plain").mkdir()
+    with pytest.raises(pl.LiveError):
+        runner(tmp_path / "plain").checkout()
+
+
+# ---- static
+
+def test_static_serves_files_the_fallback_and_refuses_escapes(tmp_path, runner):
+    secret = tmp_path / "secret.txt"
+    secret.write_text("outside")
+    top = tmp_path / "repo"
+    (top / "site" / "sub").mkdir(parents=True)
+    (top / "site" / "index.html").write_text("<p>home")
+    (top / "site" / "app.js").write_text("console.log(1)")
+    (top / "site" / "sub" / "index.html").write_text("<p>sub")
+    (top / "site" / "leak").symlink_to(secret)
+    (top / "site" / "leak.txt").symlink_to(secret)
+    (top / "site" / ".hidden").write_text("dot")
+    (top / "pl.py").write_text("")
+    (top / pl.OVERRIDE_FILE).parent.mkdir()
+    (top / pl.OVERRIDE_FILE).write_text('kind = "website"\nstatic = "site"\n')
+    _git(top, "init", "-q", "-b", "main")
+    _git(top, "add", "-A")
+    _git(top, "commit", "-q", "-m", "x")
+    r = runner(top)
+    st = r.start()
+    assert st["running"] and st["url"].startswith("http://127.0.0.1:") and st["error"] == "" and st["since"]
+    url = st["url"]
+    status, headers, body = get(url)
+    assert (status, body) == (200, b"<p>home") and headers["Cache-Control"] == "no-store"
+    assert get(url, "/app.js")[1]["Content-Type"].startswith("text/javascript")
+    assert get(url, "/sub/")[2] == b"<p>sub" and get(url, "/sub")[2] == b"<p>sub"
+    assert get(url, "/some/route")[2] == b"<p>home"                       # no dot: the app's own route
+    assert get(url, "/missing.png")[0] == 404                             # a dot: a real file that is not there
+    assert get(url, "/", "POST")[0] == 405
+    assert get(url, "/", "HEAD")[0] == 200
+    for target in ("/../secret.txt", "/%2e%2e/secret.txt", "/sub/../../secret.txt", "/..%2fsecret.txt", "/.hidden"):
+        status, data = raw_get(url, target)
+        assert status in (404, 400) and b"outside" not in data
+    for target in ("/leak", "/leak.txt"):
+        status, data = raw_get(url, target)
+        assert status == 404 and b"outside" not in data
+
+
+def test_static_serves_the_committed_clipboard_build(tmp_path, runner):
+    repo = Path(__file__).resolve().parent.parent
+    dist = repo / "templates" / "clipboard" / "dist"
+    top = tmp_path / "repo"
+    (top / "dist").mkdir(parents=True)
+    for p in dist.rglob("*"):
+        if p.is_file():
+            (top / "dist" / p.relative_to(dist)).parent.mkdir(parents=True, exist_ok=True)
+            (top / "dist" / p.relative_to(dist)).write_bytes(p.read_bytes())
+    (top / "app.json").write_text('{"expo": {"name": "Clipboard"}}')
+    (top / "package.json").write_text('{"name": "clipboard", "dependencies": {"expo": "1"}}')
+    _git(top, "init", "-q", "-b", "main")
+    _git(top, "add", "-A")
+    _git(top, "commit", "-q", "-m", "x")
+    r = runner(top)
+    assert r.found().how == "static"
+    st = r.start()
+    assert st["running"]
+    status, _, body = get(st["url"])
+    assert status == 200 and b"<html" in body.lower()
+
+
+# ---- a start command
+
+def test_command_comes_up_answers_and_stops_leaving_nothing(tmp_path, runner):
+    top = web_project(tmp_path)
+    r = runner(top)
+    st = r.start()
+    assert st["starting"] or st["running"]
+    wait(lambda: r.state()["running"], what="the product to answer")
+    st = r.state()
+    assert st["url"].startswith("http://127.0.0.1:") and not st["starting"] and st["error"] == ""
+    assert get(st["url"])[2] == b"hello from the product"
+    pgid = r._proc.pid
+    r.stop("test")
+    assert r.state() == {"running": False, "starting": False, "url": None, "error": "", "elsewhere": False, "since": None}
+    assert group_gone(pgid)
+    with pytest.raises(OSError):
+        get(st["url"])
+
+
+def test_command_environment_holds_no_key_and_runs_in_the_checkout(tmp_path, runner, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-api03-zzzz")
+    monkeypatch.setenv("GITHUB_TOKEN", "ghp_zzzz")
+    monkeypatch.setenv("RELATE_OWNER_KEY_FILE", "/x/owner.key")
+    top = web_project(tmp_path)
+    (top / "server.py").write_text(SERVER + "# edited, not committed\n")
+    r = runner(top)
+    r.start()
+    wait(lambda: r.state()["running"])
+    names = (r.checkout() / "envnames.txt").read_text().split("\n")
+    assert {"PORT", "HOST", "BROWSER", "PATH"} <= set(names)
+    assert not [n for n in names if n.startswith(("ANTHROPIC_", "GITHUB_", "RELATE_", "GH_"))]
+    assert not (top / "envnames.txt").exists()   # it ran in the throwaway checkout
+    r.stop()
+
+
+def test_start_while_running_returns_the_state_as_is(tmp_path, runner):
+    r = runner(web_project(tmp_path))
+    r.start()
+    wait(lambda: r.state()["running"])
+    first = r.state()
+    assert r.start() == first
+    r.stop()
+
+
+def test_command_that_never_answers_fails_with_the_reason(tmp_path, runner, monkeypatch):
+    monkeypatch.setattr(pl, "READY_SECONDS", 1.5)
+    r = runner(web_project(tmp_path, procfile="web: echo warming up; sleep 60\n"))
+    r.start()
+    wait(lambda: r.state()["error"], 15, "the failure")
+    st = r.state()
+    assert not st["running"] and not st["starting"] and st["url"] is None
+    assert "didn't answer within 1.5 seconds" in st["error"] and "warming up" in st["error"]
+    assert not st["elsewhere"]   # the lock was let go
+
+
+def test_command_that_exits_early_shows_its_last_lines_with_secrets_hidden(tmp_path, runner):
+    r = runner(web_project(tmp_path, procfile="web: echo 'line one'; echo 'token sk-ant-api03-abcdefgh1234'; exit 3\n"))
+    r.start()
+    wait(lambda: r.state()["error"], 15, "the failure")
+    st = r.state()
+    assert not st["running"] and "stopped before it answered" in st["error"] and "line one" in st["error"]
+    assert "sk-ant-api03-abcdefgh1234" not in st["error"]
+
+
+def test_a_product_that_dies_later_is_noticed(tmp_path, runner):
+    r = runner(web_project(tmp_path))
+    r.start()
+    wait(lambda: r.state()["running"])
+    os_pid = r._proc.pid
+    import signal
+    os.killpg(os_pid, signal.SIGKILL)
+    wait(lambda: not r.state()["running"], 10, "the stop to be noticed")
+    assert "stopped by itself" in r.state()["error"]
+    assert not r.state()["elsewhere"]
+
+
+def test_missing_things_stop_the_start_with_the_reason(tmp_path, runner):
+    top = make(tmp_path / "n", {"package.json": {"scripts": {"start": "node s.js"}, "dependencies": {"x": "1"}}, "s.js": ""})
+    r = runner(top)
+    st = r.start()
+    assert not st["running"] and not st["starting"]
+    assert st["error"] in ("Its dependencies aren't installed in the project folder", "Node isn't installed on this laptop")
+    empty = make(tmp_path / "e", {"README.md": "x"})
+    assert "no product" in runner(empty).start()["error"]
+
+
+# ---- the lock
+
+def test_one_running_product_per_laptop(tmp_path, runner):
+    a = runner(web_project(tmp_path, "one"), "copy1")
+    b = runner(web_project(tmp_path, "two"), "copy2")
+    a.start()
+    wait(lambda: a.state()["running"])
+    assert b.state()["elsewhere"] is True
+    st = b.start()
+    assert st["elsewhere"] is True and not st["running"] and not st["starting"] and b._proc is None
+    assert a.state()["elsewhere"] is False
+    a.stop()
+    assert b.state()["elsewhere"] is False
+    b.start()
+    wait(lambda: b.state()["running"])
+    assert a.state()["elsewhere"] is True
+    b.stop()
+
+
+# ---- idle
+
+def test_idle_stops_a_web_product_and_touch_keeps_it(tmp_path, runner, monkeypatch):
+    monkeypatch.setattr(pl, "IDLE_SECONDS", 1.0)
+    r = runner(web_project(tmp_path))
+    r.start()
+    wait(lambda: r.state()["running"])
+    pgid = r._proc.pid
+    for _ in range(12):   # 2.4 seconds of heartbeats, longer than the idle time
+        r.touch()
+        time.sleep(0.2)
+    assert r.state()["running"]
+    wait(lambda: not r.state()["running"], 8, "the idle stop")
+    assert group_gone(pgid)
+    assert r.state()["error"] == ""
+
+
+def test_idle_stops_a_static_product(tmp_path, runner, monkeypatch):
+    monkeypatch.setattr(pl, "IDLE_SECONDS", 0.5)
+    top = make(tmp_path / "s", {"index.html": "<p>"})
+    r = runner(top)
+    url = r.start()["url"]
+    assert get(url)[0] == 200
+    wait(lambda: not r.state()["running"], 8, "the idle stop")
+    with pytest.raises(OSError):
+        get(url)
+
+
+# ---- a tool
+
+def test_tool_start_only_prepares_the_checkout(tmp_path, runner):
+    top = make(tmp_path / "t", {"bin/clip": "#!/bin/sh\necho hi\n", ".gitignore": ".venv\n"}, executable=("bin/clip",))
+    r = runner(top)
+    f = r.found()
+    assert f.how == "tool"
+    st = r.start()
+    assert st["running"] and st["url"] is None and st["error"] == ""
+    out = r.checkout()
+    assert (out / "bin" / "clip").is_file()
+    assert subprocess.run(list(f.argv), cwd=out, capture_output=True, text=True).stdout.strip() == "hi"
+    r.stop()
+    assert not r.state()["running"]
+
+
+# ---- state.json
+
+def test_state_json_is_written_and_found_at_only_moves_with_what_is_found(tmp_path, runner):
+    top = web_project(tmp_path)
+    r = runner(top)
+    path = pl.state_dir(tmp_path / "copy") / "state.json"
+    r.found()
+    first = json.loads(path.read_text())
+    assert first["found"] == {"kind": "website", "how": "command", "source": "Procfile web: line", "name": "web",
+                              "frame": "browser", "missing": ""}
+    assert first["live_at"] is None and first["live_shows"] is None and first["found_at"].endswith("Z")
+    r.start()
+    wait(lambda: r.state()["running"])
+    live = json.loads(path.read_text())
+    assert live["live_shows"] == "live-website" and live["live_at"].endswith("Z") and live["found_at"] == first["found_at"]
+    r.stop()
+    after = json.loads(path.read_text())
+    assert after["live_at"] is None and after["live_shows"] is None and after["found_at"] == first["found_at"]
+    assert not list(path.parent.glob("*.tmp"))
+    # a new page server on the same folder keeps found_at; another product moves it
+    r2 = runner(top)
+    r2.found()
+    assert json.loads(path.read_text())["found_at"] == first["found_at"]
+    time.sleep(1.1)
+    commit(top, {"Procfile": "x: y\n", "index.html": "<p>"})
+    r2.found()
+    moved = json.loads(path.read_text())
+    assert moved["found"]["how"] == "static" and moved["found_at"] != first["found_at"]
+
+
+def test_state_json_for_nothing_found_and_the_tool_first_run(tmp_path, runner):
+    r = runner(make(tmp_path / "n", {"README.md": "x"}))
+    r.found()
+    body = json.loads((pl.state_dir(tmp_path / "copy") / "state.json").read_text())
+    assert body["found"] is None and body["live_at"] is None
+    t = make(tmp_path / "t", {"Makefile": "run:\n\techo hi\n"})
+    r2 = runner(t, "copy2")
+    r2.start()
+    r2.mark_live()
+    body = json.loads((pl.state_dir(tmp_path / "copy2") / "state.json").read_text())
+    assert body["live_shows"] == "live-cli" and body["live_at"].endswith("Z")
+    r2.stop()
+    assert json.loads((pl.state_dir(tmp_path / "copy2") / "state.json").read_text())["live_at"] is None
+
+
+def test_found_is_cached_and_looked_again_when_the_head_moves(tmp_path, runner):
+    top = make(tmp_path / "w", {"index.html": "<p>"})
+    r = runner(top)
+    a = r.found()
+    assert r.found() is a
+    commit(top, {"Procfile": "web: x\n", "package.json": '{"scripts": {"dev": "vite"}}'})
+    assert r.found() is not a and r.found().argv == ("npm", "run", "dev")
