@@ -1,0 +1,65 @@
+# No part taken twice
+
+Switch `no_double_take` in `src/gatekeeper/app/switches.json` (on). A test of its off case uses the `no_double_take_off` fixture in `tests/conftest.py`; `RELATE_SWITCHES_ON=no_double_take` turns it on for one run. With it off a claim is recorded as it always was, `up` starts no new thread and nothing a person sees changes.
+
+## Who holds a part
+
+A helper holds a part from its claim (`python -m gatekeeper.hooks claim`: a Work it TOOK that SERVES the part) until one of these:
+
+- it takes another task (its newest Work is what it holds);
+- its session ends: the `SessionEnd` hook records `Ended` (any laptop's copy sees it after a sync);
+- a person ends its listing (`ENDED_BY`, for a listed helper);
+- its program's process is gone, on the laptop where it claimed.
+
+Only an Agent with a session record (the hooks registered it) or a person's listing is a holder. An inner helper shares its session's Work and is never a holder of its own. The read is `holders.py` (`holders`, `read`), one walk over the graph through Relate's read-only server; `python -m gatekeeper.holders DIR [--json]` prints the parts held now.
+
+**Never silence.** A helper's busy mark is renewed only at the start and end of a tool call, so a helper inside one long call (a test run, which the All-Nighter allows 20 minutes by default and up to 60) says nothing for that long. No silence limit is used at all: neither the busy mark (`BUSY_STALE`), nor the time since the claim, nor any heartbeat frees a part.
+
+**The process check.** A claim made on this laptop keeps the claiming program's process id and start time in `<copy>/holders/<agent key>.json` (never synced): from the claim's parent process up, the first that is not a shell or a wrapper (`sh`, `bash`, `zsh`, `sandbox-exec`, `env`, the launcher...). For Claude Code that is the `claude` process whose Bash tool ran the claim; for Codex the program whose hook ran it. The holder is gone only when that process is no longer running, or its id now belongs to a process that started later. A holder with no kept process (another laptop's, or a sandbox that kept the claim from writing the file) is gone only when the record says so. An All-Nighter helper whose run says it is not running, or whose process group is gone (`runner.stale_sessions`), counts as gone too.
+
+## A claim turned away
+
+Before `claim` records a task on a part, `claimcheck.check` reads the part's holders. When another live helper holds it, the claim is turned away: nothing is recorded as work, the command exits 1, and the helper reads one statement:
+
+```
+error: "History" is already taken: emma-claude 1a2b3c4d on laptop laptop has held it since 10:02, so your task was not recorded. The next part ready is "Account sign-in" (choice-laptop-accountsignin). To take it, run: ... claim --copy ... --choice choice-laptop-accountsignin "task title"
+```
+
+or, with no part ready, `No other part is ready now; ask your person before you take one.` The next part is the one runner-next would give this laptop (`overnight/takenext.py`, read only, no Handout written): a part handed to this laptop first, then the first open leaf part in the plan's order, one whose needs are all merged.
+
+The turn-away is one line in the plan's record: a `Decided` by the turned-away helper, `Left "<part>" to <holder>` because `held since 10:02; the claim was turned away`, shown in the "AI decided" feed. It is written only when the copy's kinds and this laptop's slip allow choices, and never noted while `up` is down (the statement is still shown: the graph can be read without `up`).
+
+A claim whose check cannot read the graph goes on as before: the check never blocks work on an error.
+
+## A holder that has gone lets go
+
+Two places free a gone holder and give its part back:
+
+- **At a claim.** The check frees each holder of this laptop whose process is gone (it writes the `Ended` the holder's own `SessionEnd` would have written, same ids), then the claim goes on.
+- **`up`, every 60 seconds** (`holders.EVERY_SECONDS`; thread `gatekeeper-letgo`, only with the switch on): the same for every holder of this laptop, and also for holders whose session the record says ended (since an hour before this `up` started, so turning the switch on writes no notes for old sessions).
+
+With the `Ended` in the record every copy agrees the part is free: the plan's `taken_by` (`overnight/plan.py`) no longer names it, runner-next can give it out, and the next claim takes it.
+
+**The state note** (`giveback.py`). Once per holder and part, the program writes what the record knows as `.given-back/<part id>.md`, committed on the holder's branch (the branch checked out in the session's working folder): the part, who held it and since when, why it let go, the branch, its last commit, the last test result (the All-Nighter's result for that helper, else a demo test recorded on that commit, else "none recorded") and the files the task changed. The commit is made with git's plumbing on top of the branch's tip; no file is checked out and no repository hook runs. When the branch is checked out in a worktree, that worktree gets the same file and index entry, so it shows nothing changed. It never writes on `main`, `master`, the remote's default branch or a detached head: the note is then kept in `<copy>/holders/notes/` on this laptop. The done list is `<copy>/holders/given-back.json`.
+
+`giveback.py` knows nothing of claims, so another give-back (a person taking a part back, a queue step) can use `note_text` and `write_on_branch` as they are.
+
+## A person's hand-out still decides
+
+A part a person handed to a laptop (a Handout in force whose `by` is a person) may be taken by a helper of that laptop whoever holds it on another laptop; a helper of any other laptop is turned away from it, with `Jonathan handed "History" to laptop cloud, so your task was not recorded.` The old holder is not stopped mid-step: it finishes its step, as before, and any new claim it makes on the part is turned away. A program's Handout (runner-next's) does not override a live holder.
+
+## What it cannot stop
+
+- **Two copies apart.** Each copy sees only its own claim until they swap records, so both are recorded.
+- **Helpers without hooks.** A listed helper's Work is written by a person's statement, not by a claim, and an OpenCode helper on a laptop with no plugin runs no check.
+- **Two claims at one moment** on one laptop: both read before either is written.
+
+Then the part is held by two. `python -m gatekeeper.holders DIR` shows it, and the Agents screen's "2 agents on this part" mark gets one line under it (`working_why` in `GET /api/agents`, only with the switch on), from `holders.why_two`:
+
+- two laptops: `emma-claude (laptop) and matthew-codex-1 (cloud) took it on two laptops whose copies had not swapped records yet, so neither claim could be turned away.`
+- no hooks: `jonathan-opencode (laptop) works without the claim check (a listed or OpenCode helper), so nothing turned the second take away.`
+- else: `Both took it before either claim was checked (the check was off, or both claimed at the same moment).`
+
+## Tests
+
+`tests/test_no_double_take.py`: the reads, the one line, the process check, the note on a branch, and end to end with real `up`, hooks and claims: a second claim turned away and offered the next part, the switch off, an ended session's part given back with its note, a holder whose program is gone, a holder inside a 25-minute stand-in test call that is not freed, `up` letting go by itself (`RELATE_HOLDERS_EVERY`, tests only), two copies apart shown as held by two, and a person's hand-out.
