@@ -1,7 +1,7 @@
 """The product drawn's seam (src/gatekeeper/productdrawing.py, drawingroutes.py, docs/product-drawing.md): the switch is shipped
 off and last, switched off every drawing address answers like an unknown one and the Product screen is as it was, switched
-on each route reaches its stub and answers 501, and `record_drawing` writes a ProductDrawing through a real running
-gatekeeper and refuses a bad source or link."""
+on each route reaches its module, the kit and frame tables and the kind's fields and links are the contract, and
+`record_drawing` writes a ProductDrawing through a real running gatekeeper and refuses a bad source or link."""
 
 import hashlib
 import json
@@ -71,8 +71,7 @@ def test_switched_off_every_drawing_address_answers_like_an_unknown_one(copy, pr
 
 
 def test_switched_on_every_route_reaches_its_module(on):
-    """The core piece is built: an unknown version or file is its plain 404 and a write for one is refused 404 (the sketch
-    piece's functions are the stubs that remain)."""
+    """An unknown version or file is its plain 404 and a write for one is refused 404."""
     for path in GETS:
         status, _, body = on.request("GET", path)
         assert status == 404 and body != {"error": "not built yet"}, path
@@ -105,14 +104,6 @@ def test_the_kit_and_the_frames_are_the_contract():
     assert "sidebar" not in productdrawing.FRAME_BLOCKS["phone"]
     assert (productdrawing.TEXT_MAX, productdrawing.ITEMS_MAX, productdrawing.DEPTH_MAX, productdrawing.BLOCKS_MAX,
             productdrawing.TREE_BYTES_MAX) == (120, 12, 4, 60, 20_000)
-
-
-def test_the_stubs_say_what_they_are_for():
-    calls = (lambda: productsketch.pick_frame("", []), lambda: productsketch.maybe_start(".", None, "p", False),
-             lambda: productsketch.status(".", "v"))
-    for call in calls:
-        with pytest.raises(NotImplementedError):
-            call()
 
 
 def test_the_kinds_links_and_slip_lines_are_the_contract():
@@ -196,3 +187,13 @@ def test_a_bad_source_link_or_value_is_refused_with_nothing_recorded(world, runn
 
 def test_without_the_kinds_or_a_running_gatekeeper_nothing_is_recorded(world):
     assert "not running" in refused(world)
+
+
+def test_a_failing_start_never_stops_the_read(on, monkeypatch, capsys):
+    def boom(*args):
+        raise RuntimeError("secret detail")
+    monkeypatch.setattr(productsketch, "maybe_start", boom)
+    status, _, body = on.request("GET", "/api/product/drawing?version=version-laptop-v1")
+    assert status == 200 and isinstance(body, dict)
+    out = capsys.readouterr().out
+    assert "RuntimeError" in out and "secret detail" not in out

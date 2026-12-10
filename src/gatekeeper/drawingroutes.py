@@ -2,8 +2,7 @@
 person's picture with each part boxed. Only with the switch `product_drawn` on: `pageserver.py` hands over these paths only
 then, and with it off they answer exactly as an address the server does not know (GET 404, POST 405).
 
-Each route calls one function in `productdrawing`; a function that raises NotImplementedError (a piece not built yet) is
-answered 501 `{"error": "not built yet"}` by the page server. A refusal is a `WriteError`: its status and plain reason. The
+Each route calls one function in `productdrawing`. A refusal is a `WriteError`: its status and plain reason. The
 POST needs the page's own Origin (403) and a `--person` on the page server (503)."""
 
 import re
@@ -62,8 +61,8 @@ class DrawingRoutes:
             raise WriteError(400, NO_VERSION)
         try:
             productsketch.maybe_start(self.copy, data, self.person, claudecode.enabled())
-        except NotImplementedError:   # the sketch piece is not built yet: the read still answers
-            pass
+        except Exception as e:   # a failed start never stops the read
+            print(f"product drawing start failed: {type(e).__name__}", flush=True)
         return 200, productdrawing.read(self.copy, data, self.person, argument)
 
     def file(self, name: str):

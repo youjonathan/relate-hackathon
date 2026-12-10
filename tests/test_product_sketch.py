@@ -3,7 +3,7 @@ the frame picked by words, one background run for each version and only on the s
 the relay, a bad answer refused whole with nothing recorded, a good one stored and recorded, and the redraw that keeps the parts
 that did not change. Every answer comes from a stand-in on 127.0.0.1 (`tests/drawing_standin.py`, `tests/claude_standin.py`);
 the core functions (`validate_tree`, `store_tree`, `read_file`) and the recording are small stand-ins here, except the one test
-that runs the real ones and skips until core is built."""
+that runs the real ones."""
 
 import hashlib
 import json
@@ -434,13 +434,52 @@ def test_keep_unchanged_puts_the_earlier_block_back_wherever_it_sits():
     assert kept["children"][0]["children"][0]["text"] == "old" and kept["children"][1]["text"] == "new"
 
 
+def test_keep_unchanged_does_not_bring_back_another_part_that_sat_inside(  ):
+    earlier = {"type": "group", "children": [{"type": "group", "part": "a", "children": [
+        {"type": "card", "text": "old a"}, {"type": "card", "part": "b", "text": "old b"}]}]}
+    new = {"type": "group", "children": [{"type": "card", "part": "a", "text": "new a"}, {"type": "card", "part": "b", "text": "new b"}]}
+    kept = productsketch.keep_unchanged(new, earlier, ["a"])
+    assert _tagged(kept) == ["a", "b"] and kept["children"][1]["text"] == "new b"
+    assert kept["children"][0]["children"] == [{"type": "card", "text": "old a"}]
+    productdrawing.validate_tree(kept, ["a", "b"], "phone")
+
+
+def test_a_claimed_run_is_not_started_by_a_second_process(copy_dir, data, key, core):
+    path = productsketch._state_file(copy_dir, V2)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("not json yet", encoding="utf-8")   # another process just created it
+    start(copy_dir, data)
+    assert key.calls == 0 and core == []
+    assert productsketch._claim(copy_dir, V2) is False
+
+
+def test_two_calls_racing_start_one_run(copy_dir, data, key, core, monkeypatch):
+    import threading
+    real = productsketch._read_state
+    barrier = threading.Barrier(2)
+
+    def slow(copy, version):
+        found = real(copy, version)
+        try:
+            barrier.wait(5)
+        except threading.BrokenBarrierError:
+            pass
+        return found
+    monkeypatch.setattr(productsketch, "_read_state", slow)
+    monkeypatch.setattr(productsketch, "_lock", type("L", (), {"__enter__": lambda s: None, "__exit__": lambda s, *a: False})())
+    calls = [threading.Thread(target=start, args=(copy_dir, data)) for _ in range(2)]
+    [t.start() for t in calls]
+    [t.join(30) for t in calls]
+    monkeypatch.setattr(productsketch, "_read_state", real)
+    assert wait(copy_dir) == "done"
+    assert key.calls == 1 and len(core) == 1
+
+
 # ---- with the real core -------------------------------------------------------------------------
 
 def test_the_real_core_refuses_an_extra_key():
     try:
         productdrawing.validate_tree({"type": "text", "text": "x"}, [], "phone")
-    except NotImplementedError:
-        pytest.skip("core (productdrawing.validate_tree) is not built yet")
     except ProductDrawingError:
         pass
     with pytest.raises(ProductDrawingError):

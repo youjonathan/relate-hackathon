@@ -59,7 +59,8 @@ FRAME_FILES = {"queue.js": "text/javascript", "queue.css": "text/css", "talk-nex
                "talk-record.js": "text/javascript", "talk-record.css": "text/css",
                "talk-chat.js": "text/javascript", "talk-chat.css": "text/css", "talk-dock.js": "text/javascript", "talk-dock.css": "text/css",
                "pin-layer.js": "text/javascript", "pin-layer.css": "text/css",
-               "screen-product-drawn.js": "text/javascript", "screen-product-drawn.css": "text/css"}   # the queue panel and the talk box (docs/app-screens.md)
+               "screen-product-drawn.js": "text/javascript", "screen-product-drawn.css": "text/css",
+               "product-kit.js": "text/javascript", "product-kit.css": "text/css"}   # the queue panel and the talk box (docs/app-screens.md)
 SKY_FILES = {"sky.js": "text/javascript", "sky.css": "text/css"}   # the night sky behind the app (docs/app-screens.md)
 FONT_FILES = {   # the typefaces, each with its licence beside it (docs/app-screens.md, "The type")
     "fonts/atkinson-hyperlegible-next/AtkinsonHyperlegibleNext-var.woff2": "font/woff2",

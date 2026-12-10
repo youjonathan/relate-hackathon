@@ -74,6 +74,20 @@ def _write_state(copy, version_id, state: str, reason: str = "") -> None:
         raise
 
 
+def _claim(copy, version_id) -> bool:
+    """Create the run's state file as `running`, only if no file is there yet (an exclusive create, so of two processes
+    asking at once one wins). False when another already holds it."""
+    path = _state_file(copy, version_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+    except FileExistsError:
+        return False
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(json.dumps({"state": "running", "at": time.time(), "reason": ""}) + "\n")
+    return True
+
+
 def _read_state(copy, version_id) -> dict | None:
     try:
         found = json.loads(_state_file(copy, version_id).read_text(encoding="utf-8"))
@@ -268,9 +282,22 @@ def keep_unchanged(tree, earlier_tree, kept: list[str]):
     for part in kept:
         was, now = _find(earlier_tree, part), _find(tree, part)
         if was is not None and now is not None and was != now:
+            back = _copy.deepcopy(was)
+            _strip_tagged_inside(back)
             now.clear()
-            now.update(_copy.deepcopy(was))
+            now.update(back)
     return tree
+
+
+def _strip_tagged_inside(block) -> None:
+    """Remove from `block` every descendant block that carries a `part` (another top-level part sitting inside this one), so a
+    copy put back never brings a changed part's old block with it."""
+    kids = block.get("children")
+    if isinstance(kids, list):
+        block["children"] = [c for c in kids if not (isinstance(c, dict) and isinstance(c.get("part"), str))]
+        for c in block["children"]:
+            if isinstance(c, dict):
+                _strip_tagged_inside(c)
 
 
 def _tagged(block) -> list[str]:
@@ -341,7 +368,8 @@ def maybe_start(copy, data, person, claude_code: bool) -> None:
         earlier = found["earlier"]
         request = request_body({"statement": found["statement"], "parts": found["parts"]}, frame, earlier)
         kept = [p for p in mains if earlier is not None and p not in earlier["changed"] and p not in earlier["new"]]
-        _write_state(copy, version_id, "running")
+        if not _claim(copy, version_id):
+            return
         thread = threading.Thread(target=_run, args=(copy, version_id, mine[0]["signer"], request, mains, earlier, kept),
                                   daemon=True, name=f"product drawing {version_id}")
         _threads[(str(copy), version_id)] = thread
