@@ -199,8 +199,8 @@ def test_graph_lists_every_item_and_link(data):
     names = {i["id"]: (i["kind"], i["name"]) for i in got["items"]}
     assert names["account-sign-in"] == ("Choice", "Account sign-in")
     assert names["jonathan"] == ("Person", "Jonathan")
-    assert names["file-app-py"] == ("File", "clipboard.py")
-    assert names["version-2"] == ("Version", "You paste earlier copies from the keyboard, not…")
+    assert names["file-clipboard-py"] == ("File", "clipboard.py")
+    assert names["version-2"] == ("Version", "You paste earlier copies from the keybo…")
     assert names["version-1"] == ("Version", "version-1")
     assert got["paths"] == []
 
