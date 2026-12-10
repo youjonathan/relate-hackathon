@@ -25,7 +25,7 @@ def line_keys(rights: dict | None) -> list[str]:
 def line_words(rights: dict | None, key: str) -> str:
     """The words of line `key` in `rights`, else the starter's words for that key."""
     line = in_force_or_starter(rights)["lines"].get(key) or _rights.starter_in_force()["lines"].get(key)
-    return (line or {}).get("words") or f"the line {key} of what only a person decides"
+    return (line or {}).get("words") or f"the line {key} of what only a person decides"   # stand-in words (picks page)
 
 
 def words_of(rights: dict | None, who: tuple[str, ...]) -> list[str]:
