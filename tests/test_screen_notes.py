@@ -236,7 +236,7 @@ def test_the_bar_counts_the_added_replaced_and_removed_lines_and_says_whose_word
 
 def test_the_bar_leaves_out_replaced_when_none_is_replaced():
     b = bar(run(with_notes(notes()))["screen"])
-    assert "replaced" not in b and "lines added" in b or "line added" in b
+    assert "replaced" not in b and " added" in b
 
 
 def test_the_bar_with_a_draft_names_the_signature_and_has_the_review_button():
