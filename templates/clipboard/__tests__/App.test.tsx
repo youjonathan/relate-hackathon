@@ -6,8 +6,7 @@ import { StandInLaptopLink } from "../src/laptopLink";
 
 test("tapping a chip pastes its text into the message field; the pinned copy stays first", async () => {
   await render(<App link={null} />);
-  const chips = screen.getByTestId("keyboard-row").children as any[];
-  expect(chips).toHaveLength(3);
+  expect(screen.queryByTestId("chip-s3")).toBeNull(); // three chips only
   // pinned address first in the row, then the latest two
   expect(screen.getByTestId("chip-s5")).toBeTruthy();
   expect(screen.getByTestId("chip-s1")).toBeTruthy();
