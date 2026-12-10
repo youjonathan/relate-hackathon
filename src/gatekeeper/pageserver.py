@@ -251,8 +251,6 @@ class Handler(BaseHTTPRequestHandler):
         if len(parts) == 5 and parts[:3] == ["", "api", "listings"] and parts[4] == "end":
             return ("end_listing", parts[3])
         if len(parts) == 5 and parts[:3] == ["", "api", "drafts"] and parts[4] in ("preview", "challenge", "sign", "drop"):
-            if parts[3].startswith("rights-") and not rights_on(self.server.data.root):
-                return None   # a rights draft is not there while the switch is off
             return (parts[4], parts[3])
         return None
 
@@ -347,7 +345,12 @@ class Handler(BaseHTTPRequestHandler):
                  "sign": lambda: w.sign(draft_id, body), "drop": lambda: w.drop_listing(draft_id),
                  "end_listing": lambda: w.end_listing(draft_id),
                  "agents": lambda: agentroutes.post(self.server, draft_id, body)}
-        ask = calls[name]
+        if draft_id and draft_id.startswith("rights-") and name in ("preview", "challenge", "sign", "drop") \
+                and not rights_on(self.server.data.root):   # a rights draft is not there while the switch is off
+            def ask():
+                raise WriteError(404, "there is no such draft")
+        else:
+            ask = calls[name]
         if turn:
             ask = lambda ask=ask: self._noting(turn, ask())
         self._answer(ask)
@@ -392,7 +395,7 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/listings":
                 self._answer(self.server.writes.listings)
             elif path.startswith("/api/drafts/rights-") and not rights_on(data.root):
-                self._json(404, {"ok": False, "reason": "not found"})
+                self._json(404, {"ok": False, "reason": "there is no such draft"})
             elif path.startswith("/api/drafts/"):
                 self._answer(lambda: self.server.writes.get_draft(path[len("/api/drafts/"):]))
             elif path == "/api/demo":

@@ -83,6 +83,19 @@ def test_with_the_switch_off_the_routes_answer_as_addresses_the_server_does_not_
     assert rights_drafts(off_app) == []
 
 
+def test_with_the_switch_off_a_rights_draft_is_not_there_to_read_challenge_or_sign(off_app):
+    rid = "rights-laptop-ffff0000ffff0000"
+    text = rights.build_from(MAYA, "laptop", rid, None, "", {"taste": "ai"})
+    folder = off_app.world.laptop / "drafts"
+    folder.mkdir(exist_ok=True)
+    (folder / f"{rid}.json").write_text(json.dumps({"statement": text}), encoding="utf-8")
+    missing = "/api/drafts/rights-laptop-0000ffff0000ffff"
+    for path, post in ((f"/api/drafts/{rid}", False), (f"/api/drafts/{rid}/challenge", True), (f"/api/drafts/{rid}/sign", True)):
+        got = off_app.page.post(path, {}) if post else off_app.page.get(path)
+        want = off_app.page.post(path.replace(rid, missing.rsplit("/", 1)[1]), {}) if post else off_app.page.get(missing)
+        assert got[0] == 404 and got == want, (path, got, want)
+
+
 # ---- the read ----------------------------------------------------------------------------------------------
 
 def test_a_copy_with_nothing_signed_gives_the_starters_14_lines_byte_for_byte_and_the_floors_fixed_lines(app):
