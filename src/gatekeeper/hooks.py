@@ -4657,8 +4657,8 @@ def install_shared(folder, copy_dir, person: str, mode: str, codex: bool, openco
     # stand-in words (picks page)
     out.append(f"commit these {len(files)} files: {', '.join(files)}")
     # stand-in words (picks page)
-    out.append("then push them: a working folder Claude Code makes with --worktree starts from the pushed branch, "
-               "so until they are pushed it has no hooks")
+    out.append("then get them onto the remote's default branch (for example main): a working folder Claude Code makes "
+               "with --worktree starts from the remote's default branch, so until the files are there it has no hooks")
     out.append("Every working folder made from a commit that has them gets the hooks with nothing else done; "
                "a working folder on an older commit gets them when it merges that commit. A teammate without "
                "this kit is not affected: the launcher does nothing where no kit file is.")

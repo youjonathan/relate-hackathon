@@ -36,7 +36,8 @@ Worktree results on `build/worktree-hearing`, evidence in `~/Projects/relate-hac
 - `worktree`: PASS (`worktree-ev/`)
 - `cc-worktree`: PASS (`cc-worktree-ev/`)
 - `cc-worktree-unpushed`: INFO, no hooks in the new folder and never heard (`cc-worktree-unpushed-ev/`)
-- `cc-worktree-branch`: result pending
+- `cc-worktree-branch`: INFO, the worktree was based on `origin/HEAD` (main), not `origin/clipboard-feature`; no hooks; version 2 not heard (`cc-worktree-branch-ev/`)
+- `cc-worktree` rerun: PASS, `session_folder_is_the_new_worktree` true (`cc-worktree2-ev/`)
 
 Saved per case in `EVIDENCE_DIR/<case>/`: `result.json` (the answers above), `timeline.json`, `standin/requests/NNN.json` (every request body, key header left out) and `standin/requests.jsonl`, `state-*.json` (the session's hook state: waiter place, woken, told), `screen-*.txt` (the terminal at each step), `installed-settings.json`, `relate-kit.env`, `claude-debug.log`, `up.log`, `pty-driver.log`.
 

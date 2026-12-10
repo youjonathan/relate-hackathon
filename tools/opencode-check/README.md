@@ -48,5 +48,6 @@ Results on `build/worktree-hearing`, evidence in `~/Projects/relate-hackathon-wt
 | case | result | folder |
 | --- | --- | --- |
 | worktree | PASS | `oc-worktree-ev/` |
+| worktree (rerun after the `real_kit.py` fix) | PASS | `oc-worktree2-ev/` |
 
 Types check: `types-2.5.0.txt` in the same evidence folder, from `@opencode/plugin@2.5.0` packed and installed inside the container only. The plugin's names `session.hook` (`"prompt"`, `"experimental.idle"`), `tool.hook` (`"execute.before"`, `"execute.after"`), `shell.hook` (`"create.before"`), `event.subscribe`, `session.prompt`/`get`/`context`, `tool.list`, `mcp.list` are all declared; the event types `session.deleted` and `session.idle` are declared in `@opencode/client`. Whether a single file directly in `.opencode/plugins/` is loaded is not in the types (the CLI is a compiled binary); the runs show it loads.

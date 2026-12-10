@@ -997,8 +997,9 @@ def commit_note(main: Path, changed: list[Path]) -> list[str]:
 def start_commit_why() -> str:
     # stand-in words (picks page)
     return ("Why: so every working folder made from a commit that has them gets the hooks; helpers in folders "
-            "on older commits are told once those folders take the commit. Push the files too: a working folder "
-            "Claude Code makes with --worktree starts from the pushed copy and has no hooks until then. "
+            "on older commits are told once those folders take the commit. The files must reach the remote's default "
+            "branch (for example main) too: a working folder Claude Code makes with --worktree starts from it, so until the "
+            "files are there it has no hooks. "
             "Nothing is committed for you.")
 
 

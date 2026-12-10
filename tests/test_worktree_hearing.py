@@ -36,8 +36,8 @@ def test_the_install_tells_the_person_to_push_the_files_too(world, ups):
     repo, done = shared_repo(world, ups)
     lines = done.stdout.splitlines()
     i = [n for n, l in enumerate(lines) if l.startswith("commit these 4 files")][0]
-    assert lines[i + 1] == ("then push them: a working folder Claude Code makes with --worktree starts from the pushed "
-                            "branch, so until they are pushed it has no hooks")
+    assert lines[i + 1] == ("then get them onto the remote's default branch (for example main): a working folder Claude Code makes "
+                            "with --worktree starts from the remote's default branch, so until the files are there it has no hooks")
 
 
 def test_a_claude_code_worktree_nested_in_the_repo_hears_version_1(world, ups):

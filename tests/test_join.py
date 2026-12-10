@@ -849,7 +849,7 @@ def test_start_and_join_notes_tell_the_person_to_push_the_files_too(tmp_path, ca
     capsys.readouterr()
     join_mod.join_hooks(bare, copy_dir, "emma", "tell")
     flat = " ".join(capsys.readouterr().out.split())
-    assert flat.count("Push the files too: a working folder Claude Code makes with --worktree starts from the pushed copy") == 1
+    assert flat.count("The files must reach the remote's default branch (for example main) too: a working folder Claude Code makes with --worktree starts from it") == 1
     assert "Commit these files in" in flat and "Nothing is committed for you." in flat
     note = start.commit_note(bare, [hooks.LAUNCHER_PATH])   # start's own run says the same, from the same function
-    assert len(note) == 1 and "Push the files too" in note[0]
+    assert len(note) == 1 and "The files must reach the remote's default branch" in note[0]
