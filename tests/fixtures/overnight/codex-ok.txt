@@ -1,0 +1,2 @@
+2026-12-05T18:40:00.000Z	{"type":"item.completed","item":{"id":"item_0","type":"error","message":"`--dangerously-bypass-hook-trust` is enabled. Enabled hooks may run without review for this invocation."}}
+2026-12-05T18:41:00.000Z	{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}

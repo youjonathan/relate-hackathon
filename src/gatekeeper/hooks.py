@@ -306,9 +306,21 @@ def overturn_targets(kinds) -> list[tuple]:
             and ("Agent", t[0]) in kinds.links.get(t[1], ())]
 
 
+def answer_overturns_allowed(kinds) -> bool:
+    """True when the kinds let a helper be told a person's overturn of the talk box's answer to its question (a
+    `Decided` line that is `DECIDED_IN` the `TalkTurn` the helper `ASKED_TEAM`; docs/talk.md, "Talk answers")."""
+    return ({"at", "words"} <= set(kinds.fields.get("Overturn", ()))
+            and ("Overturn", "Person") in kinds.links.get("RECORDED_BY", ())
+            and "Decided" in kinds.fields and "asked" in kinds.fields.get("TalkTurn", ())
+            and ("Overturn", "Decided") in kinds.links.get("OVERTURNS", ())
+            and ("Decided", "TalkTurn") in kinds.links.get("DECIDED_IN", ())
+            and ("Agent", "TalkTurn") in kinds.links.get("ASKED_TEAM", ()))
+
+
 def kinds_allow_overturns(kinds) -> bool:
-    """True when a helper's line can be overturned on a copy with these kinds: the helper can be told."""
-    return bool(overturn_targets(kinds))
+    """True when a helper's line, or the talk box's answer to its question, can be overturned on a copy with these
+    kinds: the helper can be told."""
+    return bool(overturn_targets(kinds)) or answer_overturns_allowed(kinds)
 
 
 def may_hear_messages(kinds, slip) -> bool:
@@ -508,28 +520,33 @@ def named_id(copy_dir, kind: str, value: str) -> str:
     return actions.named_item_id(kind, {kinds.named_by[kind]: value}, kinds)
 
 
-def hook_command(copy_dir, mode: str, person: str, program: str = TOOL) -> str:
-    """The shell line Claude Code (or Codex, with `program`) runs for every hook moment."""
-    return " ".join(_hook_words(copy_dir, mode, person, program, RUN_MARK))
+def hook_command(copy_dir, mode: str, person: str, program: str = TOOL, launcher=None) -> str:
+    """The shell line Claude Code (or Codex, with `program`) runs for every hook moment. `launcher` (environment
+    words, python words) stands in for this program's own when a kit's Python runs the hook."""
+    return " ".join(_hook_words(copy_dir, mode, person, program, RUN_MARK, launcher))
 
 
-def _hook_words(copy_dir, mode: str, person: str, program: str, mark: str) -> list[str]:
+def _hook_words(copy_dir, mode: str, person: str, program: str, mark: str, launcher=None) -> list[str]:
     """The environment words and then the python command of a hook line, `mark` being `-m gatekeeper.hooks run` or `wait`."""
-    src = Path(__file__).resolve().parents[1]
-    env = [f"PYTHONPATH={shlex.quote(str(src))}", "DO_NOT_TRACK=1"]
-    with contextlib.suppress(Exception):
-        from .pagedata import relate_program
-        env.append(f"RELATE_PROGRAM={shlex.quote(relate_program())}")
-    return [*env, shlex.quote(sys.executable), mark, "--copy", shlex.quote(str(copy_dir)), "--mode", mode,
+    if launcher:
+        env, python = launcher
+    else:
+        src = Path(__file__).resolve().parents[1]
+        env = [f"PYTHONPATH={shlex.quote(str(src))}", "DO_NOT_TRACK=1"]
+        with contextlib.suppress(Exception):
+            from .pagedata import relate_program
+            env.append(f"RELATE_PROGRAM={shlex.quote(relate_program())}")
+        python = shlex.quote(sys.executable)
+    return [*env, python, mark, "--copy", shlex.quote(str(copy_dir)), "--mode", mode,
             "--person", shlex.quote(person)] + (["--program", program] if program != TOOL else [])
 
 
-def wait_command(copy_dir, mode: str, person: str) -> str:
+def wait_command(copy_dir, mode: str, person: str, launcher=None) -> str:
     """The shell line Claude Code runs for the waiting hook. A checkout whose `hooks.py` has no `wait` answers it
     with argparse's own exit code 2, which Claude Code reads as "wake the session", so the checkout is asked first
     (`wait --help`) and a line that fails the question ends 0, as the shared launcher does; a checkout that has it
     runs the waiter itself (`exec`: the waiter's own process is the hook's)."""
-    words = _hook_words(copy_dir, mode, person, TOOL, WAIT_MARK)
+    words = _hook_words(copy_dir, mode, person, TOOL, WAIT_MARK, launcher)
     at = words.index(WAIT_MARK)
     probe = " ".join(words[:at + 1]) + " --help >/dev/null 2>&1 || exit 0"
     return f"{probe}; exec env {' '.join(words)}"
@@ -872,8 +889,9 @@ def view_on(conn, agent_id: str, person_id: str | None, all_versions: bool, with
     if with_live:
         view["live"] = [list(x) for x in sorted({(r["id"], r["title"]) for r in sorting.live_choices(conn)})]
     targets = overturn_targets(kinds) if kinds is not None else []
-    if targets:
-        view["overturns"] = overturns_on(conn, agent_id, targets)
+    answers = kinds is not None and answer_overturns_allowed(kinds)
+    if targets or answers:
+        view["overturns"] = overturns_on(conn, agent_id, targets, answers)
     from . import questionhooks  # nothing is added to the view of a copy with no Question
     asked = questionhooks.facts(conn, agent_id, list(versions))
     for vid, found in asked.pop("versions", {}).items():
@@ -891,10 +909,12 @@ def view_on(conn, agent_id: str, person_id: str | None, all_versions: bool, with
     return view
 
 
-def overturns_on(conn, agent_id: str, targets: list[tuple]) -> list[dict]:
+def overturns_on(conn, agent_id: str, targets: list[tuple], answers: bool = False) -> list[dict]:
     """Each person's overturn of a line this Agent wrote itself, newest first: the overturn's id, kind of
     line, line id, the line as the helper wrote it, the person's name, the record's UTC time and the
-    person's words. Read-only."""
+    person's words. With `answers`, also each overturn of a `Decided` line (the talk box's, whoever wrote it) that is
+    `DECIDED_IN` a `TalkTurn` this Agent `ASKED_TEAM`: the same fields, `line` being the line's `why` (the plan line
+    it quoted) and `asked` the helper's question (the one sign that it is an answer). Read-only."""
     from . import sorting
     out = []
     for kind, link, field in targets:
@@ -905,6 +925,15 @@ def overturns_on(conn, agent_id: str, targets: list[tuple]) -> list[dict]:
                 {"a": agent_id}):
             out.append({"id": r["id"], "kind": kind, "target": r["target"], "line": r["line"], "who": r["who"],
                         "at": r["at"], "words": r["words"]})
+    if answers:   # the read above starts from the Agent's own DECIDED/SAID link, so the talk box's line never matched
+        for r in sorting.run(
+                conn, "MATCH (a:Agent {id: $a})-[:ASKED_TEAM]->(q:TalkTurn)<-[:DECIDED_IN]-(t:Decided)<-[:OVERTURNS]-(o:Overturn) "
+                      "OPTIONAL MATCH (o)-[:RECORDED_BY]->(p:Person) "
+                      "RETURN o.id AS id, o.at AS at, o.words AS words, p.name AS who, t.id AS target, t.why AS line, "
+                      "q.asked AS asked",
+                {"a": agent_id}):
+            out.append({"id": r["id"], "kind": "Decided", "target": r["target"], "line": r["line"] or "", "who": r["who"],
+                        "at": r["at"], "words": r["words"], "asked": r["asked"] or ""})
     return sorted(out, key=lambda o: (o["at"] or "", o["id"]), reverse=True)
 
 
@@ -1127,6 +1156,8 @@ def overturn_facts(o: dict, codex: bool = False, copy_dir=None, session: str = "
     signer = person_name(o["who"])
     at = local_time(o["at"])
     what = "a choice you logged" if o["kind"] == "Decided" else "a line you said back"
+    if o.get("asked"):   # stand-in words (picks page): the talk box's answer from the plan to this helper's question, overturned
+        what = f"the talk box's answer from the plan to your question {quoted(o['asked'])}"
     first = f"{signer} overturned {what}" + (f" at {at}." if at else ".")
     earlier = o.get("replaces")
     if earlier:  # the helper was told an earlier overturn of this same line
@@ -1134,7 +1165,8 @@ def overturn_facts(o: dict, codex: bool = False, copy_dir=None, session: str = "
         first += f" This replaces {person_name(earlier['who'])}'s earlier overturn" + (f" at {before}." if before else ".")
     words = sentence_text(o["words"]).replace('"', "'")  # the person's own double quotes become single, as `quoted` does
     lines = [first,
-             f"What was overturned, your own line: {quoted(o['line'])}",
+             (f"What was overturned, the plan line it quoted: {quoted(o['line'])}" if o.get("asked")  # stand-in words (picks page)
+              else f"What was overturned, your own line: {quoted(o['line'])}"),
              f"Words from {signer}, word for word: \"{words}\""]
     if copy_dir is not None:  # this helper may record its one line about it
         lines.append("Your one line about it is recorded by running: "
@@ -4138,6 +4170,24 @@ def strip_ours(hooks: dict, copy_dir: str | None = None, ours=None) -> int:
     return removed
 
 
+def claude_hooks(copy_dir, mode: str, person: str, launcher=None) -> dict:
+    """The `hooks` entries of a per-folder Claude Code install: the moments, groups, matchers, limits and wake handling.
+    `install_one` writes them; the All-Nighter's helpers get them with their own `launcher` (see `hook_command`)."""
+    command = hook_command(copy_dir, mode, person, launcher=launcher)
+    wake = switches.is_on(SWITCH_WAKE, copy_dir)
+    out: dict = {}
+    for event in events_for(copy_dir):
+        # PreToolUse in every mode (the action classes); outside stop it is asked only for shell and `mcp__` tools
+        matcher = "Bash|mcp__.*" if event == "PreToolUse" and mode != "stop" else "*"
+        group = {"matcher": matcher, "hooks": [{"type": "command", "command": command, "timeout": event_timeout(event)}]}
+        if event in ("SessionStart", "UserPromptSubmit", "Stop", "SessionEnd"):
+            group = {"hooks": group["hooks"]}
+        if wake and event in WAKE_EVENTS:  # in every mode; only with the `wake` switch on, so the switch off adds no launch at a turn's end
+            group["hooks"].append(wake_handler(wait_command(copy_dir, mode, person, launcher)))
+        out.setdefault(event, []).append(group)
+    return out
+
+
 def install_one(folder: Path, copy_dir, person: str, mode: str) -> str:
     path = folder / SETTINGS
     data, text = read_settings(path)
@@ -4147,17 +4197,8 @@ def install_one(folder: Path, copy_dir, person: str, mode: str) -> str:
         marker.write_text(json.dumps({"had_hooks_entry": "hooks" in data}), encoding="utf-8")
     hooks = data.setdefault("hooks", {})
     strip_ours(hooks)
-    command = hook_command(copy_dir, mode, person)
-    wake = switches.is_on(SWITCH_WAKE, copy_dir)
-    for event in events_for(copy_dir):
-        # PreToolUse in every mode (the action classes); outside stop it is asked only for shell and `mcp__` tools
-        matcher = "Bash|mcp__.*" if event == "PreToolUse" and mode != "stop" else "*"
-        group = {"matcher": matcher, "hooks": [{"type": "command", "command": command, "timeout": event_timeout(event)}]}
-        if event in ("SessionStart", "UserPromptSubmit", "Stop", "SessionEnd"):
-            group = {"hooks": group["hooks"]}
-        if wake and event in WAKE_EVENTS:  # in every mode; only with the `wake` switch on, so the switch off adds no launch at a turn's end
-            group["hooks"].append(wake_handler(wait_command(copy_dir, mode, person)))
-        hooks.setdefault(event, []).append(group)
+    for event, groups in claude_hooks(copy_dir, mode, person).items():
+        hooks.setdefault(event, []).extend(groups)
     write_settings(path, data, text)
     add_excludes(folder, EXCLUDES)
     return f"{folder}: hooks installed ({mode} mode)"

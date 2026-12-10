@@ -1,0 +1,4 @@
+2026-12-05T18:04:09.100Z	{"type":"system","subtype":"init","session_id":"s1"}
+2026-12-05T18:04:12.250Z	{"type":"rate_limit_event","rate_limit_info":{"status":"allowed_warning","resetsAt":1796446800,"rateLimitType":"seven_day","utilization":0.78,"unifiedWindows":{"seven_day":{"utilization":0.78,"resetsAt":1796446800,"status":"allowed_warning","surpassedThreshold":0.75}}},"session_id":"s1"}
+2026-12-05T18:09:30.500Z	{"type":"rate_limit_event","rate_limit_info":{"status":"allowed_warning","resetsAt":1796446800,"rateLimitType":"seven_day","utilization":0.94,"unifiedWindows":{"seven_day":{"utilization":0.94,"resetsAt":1796446800,"status":"allowed_warning","surpassedThreshold":0.75}}},"session_id":"s1"}
+2026-12-05T18:09:31.000Z	not json: a plain line

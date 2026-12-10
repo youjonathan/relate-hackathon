@@ -1,0 +1,7 @@
+2026-12-05T18:40:00.000Z	{"type":"thread.started","thread_id":"t1"}
+2026-12-05T18:40:01.000Z	{"type":"item.completed","item":{"id":"item_0","type":"error","message":"`--dangerously-bypass-hook-trust` is enabled. Enabled hooks may run without review for this invocation."}}
+2026-12-05T18:40:05.000Z	{"type":"item.completed","item":{"id":"item_5","type":"command_execution","command":"/bin/zsh -lc \"printf %s done; exit 1\"","aggregated_output":"error: This helper has not heard version-laptop-v2, so no line was recorded for it.\n","exit_code":1,"status":"failed"}}
+2026-12-05T18:40:09.000Z	{"type":"item.completed","item":{"id":"item_6","type":"command_execution","command":"/bin/zsh -lc \"git push origin main\"","aggregated_output":"fatal: Operation not permitted\n","exit_code":128,"status":"failed"}}
+2026-12-05T18:40:12.000Z	{"type":"item.completed","item":{"id":"item_7","type":"command_execution","command":"/bin/zsh -lc \"curl https://example.com\"","aggregated_output":"","exit_code":null,"status":"declined"}}
+2026-12-05T18:40:20.000Z	{"type":"item.completed","item":{"id":"item_8","type":"agent_message","text":"Stopped.\nNEEDS A PERSON: Which name goes on the poster?"}}
+2026-12-05T18:40:21.000Z	{"type":"turn.completed","usage":{"input_tokens":85954,"cached_input_tokens":75392,"output_tokens":765}}
