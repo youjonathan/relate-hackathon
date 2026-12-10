@@ -20,6 +20,7 @@ This module imports nothing heavy at load: a hook run imports `hooks`, which rea
 import json
 import re
 import secrets
+from datetime import datetime
 from pathlib import Path
 
 from . import actions, client, handout, hooks
@@ -828,3 +829,71 @@ def record_helper_question(copy_dir, agent_id: str, words: str, session: str | N
     except research.ResearchError as e:
         raise TalkRecordError(str(e)) from None
     return tid
+
+
+# ---- the shelf's reports, as Talk reads them (docs/research-shelf.md, docs/talk.md "Research in Talk") ------------
+
+_SHELF_LINKS = (("ASKED_IN", "ResearchReport", KIND), ("ASKED_IN", "ResearchRun", KIND),
+                ("FOLLOWS_UP", "ResearchReport", "ResearchReport"), ("WRITES_UP", "ReportWriting", "ResearchReport"),
+                ("REPORTS_ON", "ResearchReport", "ResearchRun"))
+_REPORTS = ("MATCH (r:ResearchReport) OPTIONAL MATCH (w:ReportWriting)-[:WRITES_UP]->(r) "
+            "RETURN r.id AS id, r.at AS at, r.text AS text, w.title AS title, w.short AS short ORDER BY r.at, r.id")
+_REPORT_TURN = "MATCH (r:ResearchReport)-[:ASKED_IN]->(t:TalkTurn) RETURN r.id AS report, t.id AS turn ORDER BY r.id"
+_REPORT_FOLLOWS = "MATCH (r:ResearchReport)-[:FOLLOWS_UP]->(p:ResearchReport) RETURN r.id AS report, p.id AS parent ORDER BY r.id"
+_REPORT_RUN = "MATCH (r:ResearchReport)-[:REPORTS_ON]->(u:ResearchRun) RETURN r.id AS report, u.id AS run ORDER BY r.id"
+_RUN_TURN = "MATCH (u:ResearchRun)-[:ASKED_IN]->(t:TalkTurn) RETURN u.id AS run, u.at AS at, t.id AS turn ORDER BY u.at, u.id"
+_QUOTES = ("MATCH (q:Quote)-[:QUOTED_IN]->(t:TalkTurn) RETURN q.id AS id, q.by AS by, q.text AS text, q.words AS words, "
+           "t.id AS turn ORDER BY q.id")
+
+
+def shelf_kinds_allow(kinds) -> bool:
+    """Whether this copy's kinds hold the shelf's reports and their links to a talk turn."""
+    return (all(k in kinds.fields for k in ("ResearchReport", "ReportWriting", "ResearchRun", "Quote"))
+            and all((a, b) in kinds.links.get(link, ()) for link, a, b in _SHELF_LINKS))
+
+
+def _day_title(at: str) -> str:
+    """`Research of 9 December`, the title of a report written before the shelf (docs/research-shelf.md)."""
+    try:
+        d = datetime.strptime(at or "", "%Y-%m-%dT%H:%M:%SZ")
+    except ValueError:
+        return "Research"
+    return f"Research of {d.day} {d.strftime('%B')}"
+
+
+def read_research(data) -> dict:
+    """What Talk reads of the shelf: `{"reports": [{"id", "at", "title", "short", "turn", "follows_up", "run"}], "runs":
+    [{"id", "at", "turn", "report"}]}`, oldest first. `turn` is the talk turn the report or run was `ASKED_IN` ("" when it
+    was started from the crew button), `follows_up` the report it `FOLLOWS_UP` ("" when none), `report` the run's report
+    ("" while it runs). Only runs asked in a turn are listed. A copy whose kinds lack the shelf gives the same shape, empty."""
+    from . import research
+    empty = {"reports": [], "runs": []}
+    if not shelf_kinds_allow(research._kinds_in_force(Path(data.root))):
+        return empty
+    rows = lambda q: data._read(lambda: data._rows(q))   # noqa: E731
+    turn_of = {r["report"]: _str(r["turn"]) for r in rows(_REPORT_TURN)}
+    parent_of = {r["report"]: _str(r["parent"]) for r in rows(_REPORT_FOLLOWS)}
+    report_of = {}
+    for r in rows(_REPORT_RUN):
+        report_of.setdefault(r["run"], r["report"])
+    reports = []
+    for r in rows(_REPORTS):
+        reports.append({"id": r["id"], "at": _str(r["at"]), "title": _str(r["title"]) or _day_title(_str(r["at"])),
+                        "short": _str(r["short"]) or _str(r["text"]), "turn": turn_of.get(r["id"], ""),
+                        "follows_up": parent_of.get(r["id"], ""), "run": next((u for u, rep in report_of.items() if rep == r["id"]), "")})
+    runs = [{"id": r["run"], "at": _str(r["at"]), "turn": _str(r["turn"]), "report": report_of.get(r["run"], "")}
+            for r in rows(_RUN_TURN)]
+    return {"reports": reports, "runs": runs}
+
+
+def read_quotes(data) -> dict:
+    """`{turn id: {"id", "by", "text", "words"}}`: the passage a person quoted into each talk turn (the first, when
+    several); empty for a copy whose kinds lack `Quote`."""
+    from . import research
+    kinds = research._kinds_in_force(Path(data.root))
+    if "Quote" not in kinds.fields or ("Quote", KIND) not in kinds.links.get("QUOTED_IN", ()):
+        return {}
+    out = {}
+    for r in data._read(lambda: data._rows(_QUOTES)):
+        out.setdefault(r["turn"], {"id": r["id"], "by": _str(r["by"]), "text": _str(r["text"]), "words": _str(r["words"])})
+    return out

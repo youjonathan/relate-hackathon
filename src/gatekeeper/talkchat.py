@@ -143,6 +143,7 @@ class Inputs:
     invites: list = field(default_factory=list)   # `invites.state`, filled only while the switch `invite_talk` is on and this laptop is the owner's
     rooms: list | None = None        # `PageData.rooms()`'s rows while the switch `room` is on, else None (the take item is then as it always was)
     tools: dict = field(default_factory=dict)   # helper id to its program (`claude-code`, `codex`), read with `rooms`
+    research: dict | None = None     # `talkrecords.read_research` with each run's jobs: the shelf as `talkacts.research_messages` reads it
 
 
 # ---- small words ---------------------------------------------------------------------------------
@@ -185,6 +186,8 @@ def href_of(kind: str, item: str) -> str:
         return "#/event"
     if kind == "TalkTurn":
         return f"#/talk/{item}"
+    if kind == "ResearchReport":
+        return f"#/research/{item}"
     return ""
 
 
@@ -342,6 +345,9 @@ def turn_messages(t: dict, person: str | None) -> list:
     asked = t.get("asked") or ""
     if asked and kind in ("asked", "reply"):
         out.append(msg(f"{tid}:asked", "me" if by == person else "person", asked, at, by=by, to=to))
+        q = t.get("quote")
+        if isinstance(q, dict) and q.get("text"):
+            out[-1]["quote"] = {"text": q["text"], "by": q.get("by") or ""}   # the report passage the person quoted, shown above their words
     if kind == "reply":
         return out
     status = t.get("status") or "ready"
@@ -368,7 +374,34 @@ def turn_messages(t: dict, person: str | None) -> list:
             _join_note(last, HELD_BACK)
         if t.get("shared") is False and t.get("status") == "ready":
             _join_note(last, KEPT + (": " + t["shared_reason"] if t.get("shared_reason") else "."))
-    out += _drafted(t, person) + _handout(t, person) + _message(t, person) + _whose(t, person)
+        if isinstance(t.get("research_problem"), str) and t["research_problem"]:
+            _join_note(last, t["research_problem"])
+    out += _drafted(t, person) + _handout(t, person) + _message(t, person) + _whose(t, person) + _research(t, person)
+    return out
+
+
+KEPT_VIEW = "Kept as {who}’s view"   # the final mock's words
+READ_REPORTS = "Read {both} reports; no new research needed"   # the final mock's words, "both" for two
+WRITE_UP = "Write this up as a report on the shelf"   # the final mock's words
+WRITE_UP_TEXT = "I can write this comparison up for the shelf."   # stand-in words (picks page)
+
+
+def _research(t: dict, person) -> list:
+    """What a turn did with the shelf besides sending researchers (those come from `talkacts.research_messages`): a judgment of
+    a quoted passage kept as the person's view, and a comparison answered from the reports read, with the offer to write it up."""
+    out, at = [], t.get("at")
+    q, r = t.get("quote"), t.get("research")
+    if isinstance(q, dict) and q.get("words") and not (isinstance(r, dict) and r.get("kind") == "ask"):
+        name = who(q.get("by") or t.get("by"))
+        line = KEPT_VIEW.format(who=name)
+        out.append(msg(f"{t['id']}:view", "agent", line, at,
+                       act=talkacts.make("kept", line, [name], detail="“" + str(q["words"]) + "”", phrase=line)))
+    if isinstance(r, dict) and r.get("kind") == "compare":
+        n = len(r.get("reports") or [])
+        line = READ_REPORTS.format(both="both" if n == 2 else f"all {n}")
+        out.append(msg(f"{t['id']}:read", "agent", line, at, act=talkacts.make("read", line, phrase=line)))
+        if t.get("mine") and not t.get("writeup"):
+            out.append(msg(f"{t['id']}:compare", "agent", WRITE_UP_TEXT, at, buttons=[button("writeup", WRITE_UP)]))
     return out
 
 
@@ -917,7 +950,11 @@ def build(inp: Inputs) -> dict:
     convs["team"] = merge_by_time(convs["team"], [m for i, m in handed.items() if i not in placed])   # a hand-off no tap of this person's caused goes by its own time
     convs["team"] = merge_by_time(convs["team"], helper_messages(inp.asks, person))   # an AI helper's question and its answer go by their own times
     for source in talkacts.SOURCES:   # what other builds did, by their own times
-        convs["team"] = merge_by_time(convs["team"], source(inp))
+        made = source(inp)
+        for c in CONVERSATIONS:   # a message may say which conversation it is for; Team otherwise
+            convs[c] = merge_by_time(convs[c], [m for m in made if m.get("conv", "team") == c])
+        for m in made:
+            m.pop("conv", None)
     convs["you"] = merge_by_time(convs["you"], news_messages(inp.news, inp.state["later"], inp.state["news"]))   # and so does each news line
     item = the_item(inp)
     if item is not None:

@@ -106,6 +106,39 @@ def team_call_label(call_id: str, calls: list[dict] | None = None) -> str:
     return words.split(".", 1)[0].strip()
 
 
+# ---- research asked in Talk (docs/talk.md, "Research in Talk") ------------------------------------------------
+
+RESEARCH_KINDS = ("", "ask", "view", "compare")
+RESEARCH_QUESTION_MAX = 300
+RESEARCH_REPORTS_MAX = 6   # the reports one compare names, and the newest reports an answer may name
+# stand-in words (picks page): the line added to Talk's system text while the shelf has reports to name
+RESEARCH_LINE = ("The facts may hold lines about the shelf's research reports: a ResearchReport line gives a report's title and its "
+                 "short version. Set research.kind to \"ask\" with the question in research.question (and follows_up the report it "
+                 "builds on, when the person quotes a report passage or names a report) only when the person asks for new "
+                 "research; the program then sends researchers, and nothing starts without that. Set it to \"view\" when the "
+                 "person reacts to a quoted report passage with a judgment, not a change to the plan. Set it to \"compare\" "
+                 "with research.reports (two or more report ids) when the person asks to compare reports they named or "
+                 "picked; answer from the reports' own lines, and no new research is needed. Otherwise research.kind is "
+                 "\"\".")
+
+
+def shelf_reports(data, also=()) -> list[dict]:
+    """The newest `RESEARCH_REPORTS_MAX` reports of the shelf, and any in `also` (ids a person quoted or picked), oldest
+    first (`talkrecords.read_research`); none for a copy that cannot be read as having a shelf."""
+    try:
+        got = talkrecords.read_research(data)["reports"]
+    except Exception:   # a copy with no shelf, or one that cannot be read, has no reports to name
+        return []
+    keep = {r["id"] for r in got[-RESEARCH_REPORTS_MAX:]} | set(also)
+    return [r for r in got if r["id"] in keep]
+
+
+def report_line(rep: dict) -> str:
+    """One report as a fact line: its title, when it was written and its short version."""
+    follows = " It follows up an earlier report." if rep.get("follows_up") else ""
+    return f'Report "{rep["title"]}", written at {_when(rep["at"])}.{follows} {rep["short"]}'.strip()
+
+
 def system_text(calls: list[dict] | None = None, offers=None) -> str:
     """The contract's system prompt with `{{team_calls}}` filled from the list, one line for each entry; with
     `offers["video"]` (the switch `video` is on) one more line about the demo video."""
@@ -114,6 +147,8 @@ def system_text(calls: list[dict] | None = None, offers=None) -> str:
     if offers and offers.get("video"):
         from .video import talkbits
         text += "\n\n" + talkbits.SYSTEM_LINE
+    if offers and offers.get("research") is not None:
+        text += "\n\n" + RESEARCH_LINE
     return text
 
 
@@ -403,6 +438,9 @@ def facts(data, turns, handouts=None) -> list[dict]:
         for kind, item, line in talkbits.facts_for(data.root):
             add(kind, item, line, "GET /api/video")
 
+    for rep in shelf_reports(data):   # the shelf's reports, so an answer can name one and compare two (docs/talk.md)
+        add("ResearchReport", rep["id"], report_line(rep), "GET /api/research")
+
     shown = list(turns)[-TALK["turns_in_facts"]:]
     # The demo test lines come after the plan's own lines and before the earlier turns. They take only the room
     # the plan's lines leave once the earlier turns' lines are kept, so they never crowd either out; when there
@@ -522,6 +560,13 @@ def schema_for(facts_: list[dict], state, first=None, offers=None) -> dict:
     if offers is not None and not first and offers.get("video"):
         from .video import talkbits
         props["video"] = talkbits.SCHEMA
+    if offers is not None and not first and offers.get("research") is not None:
+        ids = [r["id"] for r in offers["research"]["reports"]]
+        props["research"] = {"type": "object", "properties": {
+            "kind": {"type": "string", "enum": list(RESEARCH_KINDS)}, "question": {"type": "string"},
+            "follows_up": {"type": "string", "enum": [*ids, ""]},
+            "reports": {"type": "array", "items": {"type": "string", "enum": ids} if ids else {"type": "string"}}},
+            "required": ["kind", "question", "follows_up", "reports"], "additionalProperties": False}
     if not first:
         under = [p["id"] for p in (state or {}).get("parts", [])]
         props["team_call"] = {"type": "object", "properties": {
@@ -669,6 +714,7 @@ def validate_answer(raw, facts_: list[dict], state, asked: str, first=None, offe
     if isinstance(raw, dict) and offers is not None and not first:
         want |= {k for k, held in (("handout", "parts"), ("message", "agents")) if k in raw and held in offers}
         want |= {"video"} if "video" in raw and offers.get("video") else set()
+        want |= {"research"} if "research" in raw and offers.get("research") is not None else set()
     if not isinstance(raw, dict) or set(raw) != want:
         raise _bad("it does not have the fields of an answer")
     if not isinstance(raw["answered"], bool) or not isinstance(raw[wish], bool):
@@ -680,10 +726,13 @@ def validate_answer(raw, facts_: list[dict], state, asked: str, first=None, offe
     if offers and offers.get("video") and not first:
         from .video import talkbits
         video = {"video": talkbits.checked(raw.get("video"), asked, looked) and raw["answered"]}
+    research_ = {}   # with a shelf to name: what the answer asks of the research crew (docs/talk.md, "Research in Talk")
+    if offers and offers.get("research") is not None and not first:
+        research_ = {"research": _research(raw.get("research"), offers, looked) if raw["answered"] else None}
     if not raw["answered"]:
         return {"answered": False, "sentences": [], "change": None, "plan": None, "offer": None,
                 "message": None, "offers_held_back": False, "draft_problem": "", "team_call": call,
-                "decided": None if first or raw[wish] else _decided(raw["decided"], facts_, looked), **video}
+                "decided": None if first or raw[wish] else _decided(raw["decided"], facts_, looked), **video, **research_}
     if not 1 <= len(raw["sentences"]) <= TALK["sentences_max"]:
         raise _bad(f"an answer has 1 to {TALK['sentences_max']} sentences")
     known = {f["id"] for f in facts_}
@@ -739,7 +788,30 @@ def validate_answer(raw, facts_: list[dict], state, asked: str, first=None, offe
     drafts = raw[wish] or change is not None or plan is not None or offer is not None or message is not None
     return {"answered": True, "sentences": sentences, "change": change, "plan": plan, "offer": offer,
             "message": message, "offers_held_back": looked_back and asked_for, "draft_problem": problem,
-            "team_call": call, "decided": None if first or drafts else _decided(raw["decided"], facts_, looked), **video}
+            "team_call": call, "decided": None if first or drafts else _decided(raw["decided"], facts_, looked), **video,
+            **research_}
+
+
+def _research(raw, offers, looked):
+    """The answer's research field as `{"kind", "question", "follows_up", "reports"}`, or None when it asks nothing or is
+    not usable. "ask" holds a question of 1 to `RESEARCH_QUESTION_MAX` characters and a `follows_up` that is one of the
+    offered reports or ""; "compare" holds two or more different offered reports; "view" holds nothing more. Nothing is kept
+    when any look-up returned a line: something said in the chat is not the team's word."""
+    if (looked or not isinstance(raw, dict) or set(raw) != {"kind", "question", "follows_up", "reports"}
+            or raw["kind"] not in RESEARCH_KINDS[1:]):
+        return None
+    ids = {r["id"] for r in offers["research"]["reports"]}
+    follows, reports = raw["follows_up"], raw["reports"]
+    if not isinstance(follows, str) or (follows and follows not in ids) or not isinstance(reports, list):
+        return None
+    if raw["kind"] == "ask":
+        question = _plain_text(raw["question"], RESEARCH_QUESTION_MAX)
+        return {"kind": "ask", "question": question, "follows_up": follows, "reports": []} if question else None
+    if raw["kind"] == "compare":
+        if not all(isinstance(i, str) and i in ids for i in reports) or len(set(reports)) < 2:
+            return None
+        return {"kind": "compare", "question": "", "follows_up": "", "reports": list(dict.fromkeys(reports))}
+    return {"kind": "view", "question": "", "follows_up": follows, "reports": []}
 
 
 def _plain_text(value, limit: int):
