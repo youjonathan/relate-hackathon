@@ -165,9 +165,11 @@ def test_two_laptops_each_take_the_plans_next_parts_and_no_part_is_held_twice(wo
         laptop.go.write_text("go")
         wait_for(lambda: len([r for r in laptop.records() if r.get("merge")]) == 3, "the laptop's three parts merged", 200)
         assert [r["part"]["id"] for r in cloud.started()] == [o0, o2]   # the cloud took nothing meanwhile (its helpers hold both slots)
-        # the laptop's run does not stop while the cloud, still taking work, holds live parts: it waits
-        time.sleep(4)
-        assert laptop.data()["stopped_at"] is None and l_thread.is_alive()
+        # nothing more can come to the laptop: the cloud's two parts are acted on (its helpers claimed them), so they
+        # never come back, and no part is open or handed here, so the laptop's run ends with no-parts while the cloud works
+        l_thread.join(timeout=200)
+        assert not l_thread.is_alive() and laptop.data()["stop_reason"] == "no-parts"
+        assert cloud.data().get("stopped_at") is None and c_thread.is_alive()
         cloud.go.write_text("go")
         c_thread.join(timeout=300)
         assert not c_thread.is_alive()
