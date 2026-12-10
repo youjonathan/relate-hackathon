@@ -800,7 +800,7 @@ class Night:
             changes.append({"ref": ref, "was": was, "now": is_now, "text": text})
             cards.save(self.run, [cards._card({"id": "", "title": "the whole run"}, 0, text, text,
                                               cards.NOT_ALLOWED, "refused-call", None)])
-            log(self.run, text)
+            self.say(text)
         if changes != self.data.get("ref_changes", []):
             self.data["ref_changes"] = changes
             self.save()
@@ -905,14 +905,14 @@ class Night:
                                              shallow_file=str(shallow) if shallow.is_file() else None)
         except Exception as error:  # a check that cannot run must not stop the night
             why = str(error) if isinstance(error, merge.CouldNotCheck) else "the check itself failed"
-            log(self.run, f"helper {n:02d}: its branch could not be checked for safety: {why}")
+            self.say(f"helper {n:02d}: its branch could not be checked for safety: {why}")
             record["unsafe"] = {"reason": None, "checked": False, "why": why}
             write_json(self.run.helper(n).record, record)
             return
         record["unsafe"] = {"reason": reason, "tip": tip}  # the commit that was checked: the summary offers a merge only while the branch still points at it
         write_json(self.run.helper(n).record, record)
         if reason:
-            log(self.run, f"helper {n:02d}: its branch is not safe to merge: {reason}")
+            self.say(f"helper {n:02d}: its branch is not safe to merge: {reason}")
             hooks = reason.startswith(merge.HOOKS_REASON)
             question = (f"{branch} changes {reason[len(merge.HOOKS_REASON):]}; may that stay out of the merge?" if hooks
                         else f"{branch} holds a private key of the kit in its history; it is not merged. Who removes it?"
@@ -951,13 +951,13 @@ class Night:
                 found = donewhen.draft_lines(text)
                 if found and donewhen.save_draft(self.kit.home, part, found):
                     record["drafted_done_when"] = True
-                    log(self.run, f"helper {n:02d} ({part.get('title', '')}): drafted a 'done when' list of {len(found)}")
+                    self.say(f"helper {n:02d} ({part.get('title', '')}): drafted a 'done when' list of {len(found)}")
                 return reason
             if reason != "finished":
                 return reason
             result = donewhen.verdict(items, donewhen.report_lines(text, len(items)))
         except Exception as error:  # a message that cannot be read must not stop the night
-            log(self.run, f"helper {n:02d}: the 'done when' lines could not be read: {error}")
+            self.say(f"helper {n:02d}: the 'done when' lines could not be read: {error}")
             items = (self.settings.get("done_when") or {}).get(part.get("id")) or []
             if items and reason == "finished":  # a verdict that cannot be read is not a pass
                 record["done_when"] = {"all_passed": False, "items": [
@@ -968,12 +968,12 @@ class Night:
             return reason
         record["done_when"] = result
         if result["all_passed"]:
-            log(self.run, f"helper {n:02d} ({part.get('title', '')}): all {len(items)} 'done when' items passed")
+            self.say(f"helper {n:02d} ({part.get('title', '')}): all {len(items)} 'done when' items passed")
             return reason
         record["end_reason"] = "checklist-failed"
         failed = [f"{r['k']} ({r['item']})" + ("" if r["passed"] is False else " not reported") for r in result["items"]
                   if r["passed"] is not True]
-        log(self.run, f"helper {n:02d} ({part.get('title', '')}): 'done when' items failed: " + "; ".join(failed))
+        self.say(f"helper {n:02d} ({part.get('title', '')}): 'done when' items failed: " + "; ".join(failed))
         self.skipped.add(part.get("id"))
         return "checklist-failed"
 
@@ -1144,7 +1144,7 @@ class Night:
                 elif seen is False:
                     if n in self.stopped_early or self.stop_reason is not None:
                         return
-                    log(self.run, f"helper {n:02d} ({part.get('title', '')}): {line}")
+                    self.say(f"helper {n:02d} ({part.get('title', '')}): {line}")
                     self.stop_group_of(record)
                     self.end_helper(record, "claim-missing")
                     continue
@@ -1162,7 +1162,7 @@ class Night:
                 except OvernightError:
                     continue
                 if not live:
-                    log(self.run, f"helper {int(record['n']):02d}: its part is no longer in the plan")
+                    self.say(f"helper {int(record['n']):02d}: its part is no longer in the plan")
                     self.stop_group_of(record)
                     self.end_helper(record, "dropped")
 
@@ -1578,7 +1578,7 @@ def _stop_orphans(run: RunPaths, kit: Kit) -> bool:
             leave = True
         else:
             said = f"Helper {n:02d} ({title}) had already gone."
-        log(run, said)
+        night.say(said)
         try:
             night.end_helper(record, "stopped", leftovers=not leave,
                              ended_at=last.strftime("%Y-%m-%dT%H:%M:%SZ") if last else None)
@@ -1590,7 +1590,7 @@ def _stop_orphans(run: RunPaths, kit: Kit) -> bool:
     try:
         night.check_refs()
     except Exception as problem:
-        log(run, f"the refs could not be compared: {problem}")
+        night.say(f"the refs could not be compared: {problem}")
     data = read_json(run.run_json) or {}
     if not data.get("stopped_at"):
         data["stopped_at"] = utc_now()

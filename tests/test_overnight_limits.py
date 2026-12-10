@@ -880,3 +880,49 @@ def test_end_helper_drops_an_earlier_wip_commit_for_a_record_not_ended_before(tm
     assert ended["wip_commit"] is None
     again = night.end_helper(dict(ended, wip_commit="abc123"), "stopped", leftovers=False)  # ended before: keeps it
     assert again["wip_commit"] == "abc123"
+
+
+def _full_disk(monkeypatch):
+    def full_disk(run, line):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(runner, "log", full_disk)
+
+
+def test_a_helper_with_a_drafted_done_when_list_is_recorded_as_ended_when_the_log_cannot_be_written(tmp_path, monkeypatch):
+    run, proj, home = hand_run(tmp_path)
+    night = runner.Night(run)
+    record = {"n": 1, "part": {"id": "p1", "title": "P 1"}, "program": "claude", "session": "s1", "branch": None,
+              "worktree": str(run.root / "worktrees" / "01"), "started_at": layout.utc_now()}
+    run.helper(1).root.mkdir(parents=True, exist_ok=True)
+    layout.write_json(run.helper(1).record, record)
+    monkeypatch.setattr(night, "last_message", lambda record: "text")
+    monkeypatch.setattr(runner.donewhen, "draft_lines", lambda text: ["one"])
+    monkeypatch.setattr(runner.donewhen, "save_draft", lambda home, part, items: {"items": items})
+    _full_disk(monkeypatch)
+    night.end_helper(dict(record), "needs-person", leftovers=False)  # does not raise
+    saved = layout.read_json(run.helper(1).record)
+    assert saved["end_reason"] == "needs-person" and saved["drafted_done_when"] is True
+
+
+def test_the_unsafe_result_is_saved_when_the_log_cannot_be_written(tmp_path, monkeypatch):
+    run, proj, home = hand_run(tmp_path)
+    night = runner.Night(run)
+    record = {"n": 1, "part": {"id": "p1", "title": "P 1"}, "program": "claude", "session": "s1", "branch": "b",
+              "worktree": str(run.root / "worktrees" / "01"), "started_at": layout.utc_now()}
+    run.helper(1).root.mkdir(parents=True, exist_ok=True)
+    layout.write_json(run.helper(1).record, record)
+    monkeypatch.setattr(runner.merge, "unsafe_check", lambda *a, **k: ("it holds a private key", "tip1"))
+    _full_disk(monkeypatch)
+    night.check_unsafe(dict(record), record["part"], Path(record["worktree"]))  # does not raise
+    assert layout.read_json(run.helper(1).record)["unsafe"]["reason"] == "it holds a private key"
+
+
+def test_the_ref_changes_are_saved_when_the_log_cannot_be_written(tmp_path, monkeypatch):
+    run, proj, home = hand_run(tmp_path)
+    night = runner.Night(run)
+    night.data["refs_at_start"] = {"refs/heads/x": "a" * 40}
+    monkeypatch.setattr(runner, "refs_of", lambda project, run_id: {})
+    _full_disk(monkeypatch)
+    night.check_refs()  # does not raise
+    assert layout.read_json(run.run_json)["ref_changes"][0]["ref"] == "refs/heads/x"
