@@ -26,7 +26,6 @@ def blocks():
     css = (APP / "people.css").read_text(encoding="utf-8")
     cut = css.index('\n[data-look="light"]')   # the rule, not the comment's mention of it
     return css[css.index(":root{"):cut], css[cut:]
-    return dark, light
 
 
 @pytest.mark.skipif(NODE is None, reason="node is not on the path here, so the people's colours test does not run")
