@@ -50,6 +50,7 @@ RIGHTS_NO_LINE = "there is no such line"   # stand-in words (picks page)
 RIGHTS_FIXED = "this line stays with a person"   # stand-in words (picks page)
 RIGHTS_NO_CHANGE = "the line is set that way already"   # stand-in words (picks page)
 RIGHTS_STALE = "the team's rights changed since this was drafted; nothing was confirmed. Draft it again"   # stand-in words (picks page)
+RIGHTS_NOT_A_FLIP = "this draft changes more than who holds a line, which the screen never does; nothing was confirmed"   # stand-in words (picks page)
 RIGHTS_SENTENCE = "{words} Now: {old}. After: {new}."   # stand-in words (picks page)
 JUDGMENT_DRAFT_FIELDS = {"line", "answer", "words", "evidence", "replaces", "card"}
 EVENT_SOURCE_FIELDS = {"key", "address", "read", "paste", "sha256"}
@@ -286,7 +287,9 @@ class AppWrites:
         st = draft.statement
         if not isinstance(st, rights.RightsStatement):
             raise WriteError(404, "there is no such draft")
-        now = self._rights_read(rights.in_force)["lines"]
+        force = self._rights_read(rights.in_force)
+        self._check_rights_flip(st, force)
+        now = force["lines"]
         changed = [e for e in st.lines if e.key in now and e.who != now[e.key]["who"]]
         sentence = " ".join(RIGHTS_SENTENCE.format(words=e.words, old=now[e.key]["who"], new=e.who) for e in changed)
         return 200, {"id": draft.id, "statement": draft.text, "person": st.person, "sentence": sentence,
@@ -642,12 +645,27 @@ class AppWrites:
             if not rows:
                 raise WriteError(404, ASK_GONE)
 
+    @staticmethod
+    def _check_rights_flip(st, force: dict) -> None:
+        """The confirm sentence shows only the lines' `who`, so a `rights-` draft that differs from the rights in force in
+        anything else (classes, patterns, words, kinds) is refused (422): the screen never makes one."""
+        flips = {e.key: e.who for e in st.lines if e.key in force["lines"] and e.who != force["lines"][e.key]["who"]}
+        try:
+            same = rights.parse_rights(rights.build_from(st.person, st.copy, st.rights, force, st.replaces, flips))
+        except changes.ChangeError:   # a DemoError is one
+            raise WriteError(422, RIGHTS_NOT_A_FLIP) from None
+        if same != st:
+            raise WriteError(422, RIGHTS_NOT_A_FLIP)
+
     def _check_rights_current(self, draft) -> None:
         """A `rights` draft replaces the record in force when it was made; if another was signed since, it is not
-        signed (409), and no passkey is asked for."""
+        signed (409), and no passkey is asked for. A draft that is more than a flip of lines' `who` is refused too."""
         st = getattr(draft, "statement", None)
-        if isinstance(st, rights.RightsStatement) and (self._rights_read(rights.in_force)["id"] or "") != st.replaces:
-            raise WriteError(409, RIGHTS_STALE)
+        if isinstance(st, rights.RightsStatement):
+            force = self._rights_read(rights.in_force)
+            if (force["id"] or "") != st.replaces:
+                raise WriteError(409, RIGHTS_STALE)
+            self._check_rights_flip(st, force)
 
     def challenge(self, draft_id: str) -> tuple[int, dict]:
         draft = self._signable(draft_id)

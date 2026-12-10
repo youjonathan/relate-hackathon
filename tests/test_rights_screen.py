@@ -175,6 +175,24 @@ def test_a_flip_of_a_fixed_line_and_other_bad_asks_are_refused_before_any_draft_
     assert rights_drafts(app) == []
 
 
+def test_a_hand_written_draft_that_changes_more_than_a_line_s_who_is_refused_at_the_read_and_the_challenge(app):
+    base = rights.starter_in_force()
+    base["lines"]["taste"] = {**base["lines"]["taste"], "words": "something else entirely"}
+    base["classes"]["send"] = {**base["classes"]["send"], "bash": [["x", "starts", "^x$"]]}
+    folder = app.world.laptop / "drafts"
+    folder.mkdir(exist_ok=True)
+    for n, which in enumerate(("lines", "classes")):
+        rid = f"rights-laptop-aaaa0000bbbb000{n}"
+        use = {**rights.starter_in_force(), which: base[which]}
+        text = rights.build_from(MAYA, "laptop", rid, use, "", {"taste": "ai"})
+        (folder / f"{rid}.json").write_text(json.dumps({"statement": text}), encoding="utf-8")
+        for got in (app.page.get(f"/api/drafts/{rid}"), app.page.post(f"/api/drafts/{rid}/challenge")):
+            assert got[0] == 422 and got[1]["ok"] is False and "more than who holds a line" in got[1]["reason"], got
+    good = flip(app, "taste", "ai")   # the screen's own draft still reads and challenges
+    assert app.page.get(f"/api/drafts/{good['id']}")[0] == 200
+    assert app.confirm(good["id"])["statement"] == good["statement"]
+
+
 def test_the_route_needs_a_person(world, ups, on):  # noqa: F811
     up, page = build(world, ups, person=None)
     try:
