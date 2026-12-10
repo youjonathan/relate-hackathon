@@ -104,8 +104,14 @@ def test_web_build_is_committed_and_complete():
 
 
 def test_no_node_modules_or_source_maps_are_tracked():
-    out = subprocess.run(["git", "ls-files", "templates/clipboard"], cwd=REPO, capture_output=True, text=True).stdout
-    for f in out.splitlines():
+    try:   # a checkout lists its tracked files; a copy of them (no .git) is read as it is
+        run = subprocess.run(["git", "ls-files", "templates/clipboard"], cwd=REPO, capture_output=True, text=True)
+        files = run.stdout.splitlines() if run.returncode == 0 else None
+    except FileNotFoundError:
+        files = None
+    if files is None:
+        files = [str(p.relative_to(REPO)) for p in T.rglob("*") if p.is_file()]
+    for f in files:
         assert "node_modules/" not in f and not f.endswith(".map"), f
 
 
