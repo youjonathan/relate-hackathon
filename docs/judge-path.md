@@ -1,0 +1,45 @@
+# The judge's path
+
+A judge who installs the desktop app with the one-line Mac install has no team yet, so the app opens on "No team copy on this Mac yet". The judge's path turns that page into a start: one button makes a real Clipboard project on the Mac, plays the saved example's story into a team copy of its own, and opens the app on Product with a short tour. Nothing leaves the Mac and no Terminal is needed.
+
+It is behind the switch `judge_path` in `src/gatekeeper/app/switches.json`, which is on (`true`). A test of its off case uses the `judge_path_off` fixture in `tests/conftest.py`; `RELATE_SWITCHES_ON=judge_path` turns it on for one run. With it off, nothing a person sees changes: the no-copy page is as it was, `python -m gatekeeper.judgepath make` refuses with one line, and `/api/judge` and `/api/judge/tour-seen` answer as addresses the page server does not know.
+
+## What a judge sees
+
+1. The app opens on "No team copy on this Mac yet". Above the start and join guidance is a blue button, "Try this out if you're a Relate judge", with one line under it saying what it does.
+2. Pressing it opens the Mac's folder picker (a save panel), with `~/All-Nighter Clipboard` filled in. The judge can keep it or pick another name and place.
+3. While "Making your Clipboard project…" shows, the app runs `python -m gatekeeper.judgepath make FOLDER` (about ten seconds). It:
+   - copies `templates/clipboard/` (the Expo app with its ready web build in `dist/`, the Python laptop side and its tests) into the new folder, leaving out `node_modules` and caches;
+   - makes the folder a git repo with one commit, under the person's own git name, or `All-Nighter` / `all-nighter@localhost` only when git has none;
+   - plays the saved example (`demo/sessions/example/`, the session `./try` plays, through `session.play`) into a team copy in a home of its own, `~/.local/share/relate-hackathon/judge-<folder>-<8 hex>/`, next to the homes `start` makes. Its name differs from `start.default_home`'s, so a later `./start` in the same folder makes its own home and never meets this one;
+   - writes that home's `start.json` (with `"judge": true`, no person and no port) and `judge.json` (whether the tour was seen, and the notes).
+4. The app opens that copy on Product (`#/product`). It starts the page server without `--person`, so nothing can be confirmed in it, and it asks for no GitHub match, because a played copy has no person of the judge's.
+5. A bar at the bottom of every screen says "From the example's story" and "Everything here was played from the saved Clipboard example; what you do from now on is your own.", with a "Tour" link.
+6. The tour opens by itself the first time. It has one card per main screen, each one sentence long: Product, Graph, Notes, Research (when `research` is on), AI helpers and Demo. Each card has Next, Back and Skip, opens its screen and rings that screen's row in the side bar (`.tour`, `.tourcard` and `.tt` in `look.css`). The last card, "Now build on it", opens Talk (Product when `talk` is off). Skip or the last card records the tour as seen (`POST /api/judge/tour-seen`), so later launches show only the bar; the "Tour" link opens it again.
+
+## When something is missing
+
+`judgepath check` (run first by `make`) says each problem in plain words, with the one step that fixes it, and the page lists them under "The Clipboard project was not made:". The page never shows a stack trace or an empty screen:
+
+| What | The step that fixes it |
+|---|---|
+| no git (the Mac's `git` is only a stub until the Command Line Tools are in) | Open Terminal, run `xcode-select --install`, let it finish, press the button again. |
+| the folder exists | Pick a new folder name, or move that one away. |
+| the place picked is in a folder that is not there | Pick a place inside a folder that exists. |
+| the template or the example is missing from the kit | Run the one-line install again. |
+| a judge's copy for that folder is already on the Mac | Pick another folder name. |
+
+Claude Code missing does not stop anything. It becomes a note that the bar shows, with its step: "Open Terminal, run `curl -fsSL https://claude.ai/install.sh | bash`, then run `claude` once and sign in". `judgepath` only looks for Claude Code (on the PATH, `~/.local/bin/claude`, `~/.claude/local/claude`, `/opt/homebrew/bin/claude`, `/usr/local/bin/claude`) and never starts it. A `make` that fails part way removes only what it made.
+
+## What the copy is, and its limit
+
+The judge's copy is a played session's copy, a viewer: it holds the example's records and no private key, so no `up` runs for it. Every screen has the example's content, and Talk reads it. A judge's own AI helpers in the folder are heard only after `./start` is run there. That makes the judge's own team home and copy, which the app's "Choose another team copy…" then offers beside this one.
+
+## The pieces
+
+- `src/gatekeeper/judgepath.py`: `check`, `make`, `page_state`, `tour_seen` and the command line (`default`, `check PROJECT`, `make PROJECT`, one JSON answer each, exit 0). Every line and fix is in `WORDS`, marked as stand-in words.
+- `src/gatekeeper/desktop.py`: `homes` lists such a home with kind `judge`.
+- `src/gatekeeper/pageserver.py`: `GET /api/judge` and `POST /api/judge/tour-seen` (`docs/page-data.md`), and `tour.js` among the app's files.
+- `src/gatekeeper/app/tour.js`: the bar and the tour (`window.JudgeTour`).
+- `desktop/pages/none.html` (the `#judge` block), `desktop/main.js` (the handler `relate:judge-start`; with `lib.needsPersonCheck` and `lib.homeUrl`), `desktop/preload.js` (`judgeStart`) and `desktop/lib.js` (`JUDGE_WORDS`, `judgeFolderDefault`, `judgeFolderOk`, `judgeVerdict`). An unpackaged run takes the folder from `RELATE_DESKTOP_TEST_JUDGE_FOLDER` in place of the picker. A self-test never opens the picker.
+- Tests: `tests/test_judgepath.py` (a temporary HOME; the whole `make`, the problems, the routes on and off), `tests/test_screen_tour.py` (the tour in `node` through `tests/js/app_harness.cjs`), `desktop/test/judgepage.test.js` (the button on the no-copy page) and the judge cases in `desktop/test/main.test.js`.

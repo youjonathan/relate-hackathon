@@ -235,7 +235,7 @@ test('main.js: relate:setup-state adds only keep; the sign-out handler answers o
   assert.match(out, /else keptHas = await kept\.has\(\);/);
   const preload = fs.readFileSync(path.join(DESKTOP, 'preload.js'), 'utf8');
   assert.match(preload, /signOut: \(\) => ipcRenderer\.invoke\('relate:setup-signout'\),/);
-  assert.equal([...preload.matchAll(/^    (\w+): \(\) =>/gm)].map((m) => m[1]).join(), 'state,start,openGitHub,continueWithout,recheck,signOut,commands,hasCopy,joinSwitches,joinChooseFolder,joinSignIn,joinInvites,joinState,joinMatch,joinNoMatch,joinOpen,joinWaitAgain,joinBack,joinTestLine');   // the join methods are the join_paths switch's
+  assert.equal([...preload.matchAll(/^    (\w+): \(\) =>/gm)].map((m) => m[1]).join(), 'state,start,openGitHub,continueWithout,recheck,signOut,commands,hasCopy,joinSwitches,joinChooseFolder,joinSignIn,joinInvites,joinState,joinMatch,joinNoMatch,joinOpen,joinWaitAgain,joinBack,joinTestLine,judgeStart');   // the join methods are the join_paths switch's; judgeStart is judge_path's
 });
 
 test('main.js: the Sign out menu entry exists only when the permission is kept, and the token goes nowhere', () => {
@@ -315,4 +315,45 @@ test('the app is called by its display name in every new line, never Relate', ()
     assert.ok(!/\bRelate\b/.test(text), `${where} must not say Relate`);
   }
   assert.ok(!/\bRelate\b/.test(MAIN.split('\n').filter((l) => l.includes("label: 'Sign out of GitHub")).join('\n')));
+});
+
+// The judge's path (switch judge_path): its own section of main.js, one handler, one program, the person check skipped
+// only for a judge's home, and Product opened for it.
+const JUDGE_BLOCK = MAIN.slice(MAIN.indexOf("// ---- the judge's path"), MAIN.indexOf('// ---- start and quit'));
+test('main: the judge path runs only `gatekeeper.judgepath make`, answers only the bundled pages, and only with its switch on', () => {
+  assert.ok(JUDGE_BLOCK.length > 100);
+  const calls = [...JUDGE_BLOCK.matchAll(/python\(\[([^\]]*)\]/g)].map((m) => m[1].replace(/\s/g, ''));
+  assert.deepEqual(calls, ["'-m','gatekeeper.judgepath','make',folder"]);
+  assert.deepEqual([...JUDGE_BLOCK.matchAll(/ipcMain\.(handle|on)\('([^']+)'/g)].map((m) => m[2]), ['relate:judge-start']);
+  assert.match(JUDGE_BLOCK, /if \(!fromBundledPage\(e\) \|\| judgeBusy\) return null;/);
+  assert.match(JUDGE_BLOCK, /if \(\(await switchesNow\(\)\)\.judge_path !== true\) return null;/);
+  assert.match(JUDGE_BLOCK, /else if \(selfTestPath\) return \{ cancelled: true \};/);   // a self-test never opens the picker
+  assert.match(JUDGE_BLOCK, /!app\.isPackaged \? process\.env\.RELATE_DESKTOP_TEST_JUDGE_FOLDER : null/);
+  assert.match(JUDGE_BLOCK, /if \(!lib\.judgeFolderOk\(folder\)\) return lib\.judgeVerdict\(null\);/);
+  assert.match(JUDGE_BLOCK, /if \(verdict\.ok\) \{ writeJson\(CHOICE_FILE, \{ copy_dir: verdict\.copy_dir \}\); show\(\); \}/);
+  assert.ok(!/execFile|execSync|spawn/.test(JUDGE_BLOCK));
+  const doShow = MAIN.slice(MAIN.indexOf('async function doShow()'), MAIN.indexOf('async function selfTest()'));
+  assert.match(doShow, /if \(lib\.needsPersonCheck\(home, identity, skipped\)\)/);
+  assert.match(doShow, /await win\.loadURL\(lib\.homeUrl\(s\.port, home\)\);/);
+});
+
+test('lib: the judge path’s pure parts', () => {
+  assert.equal(lib.judgeFolderDefault('/Users/emma', 'All-Nighter'), '/Users/emma/All-Nighter Clipboard');
+  assert.equal(lib.judgeFolderOk('/Users/emma/All-Nighter Clipboard'), true);
+  for (const bad of ['', 'relative/folder', '/a\nb', '/a\0b', null, 3, '/' + 'x'.repeat(1100)]) assert.equal(lib.judgeFolderOk(bad), false, String(bad));
+  assert.equal(lib.needsPersonCheck({ kind: 'judge' }, { login: 'emma' }, false), false);
+  assert.equal(lib.needsPersonCheck({ kind: 'start' }, { login: 'emma' }, false), true);
+  assert.equal(lib.needsPersonCheck({ kind: 'start' }, { login: 'emma' }, true), false);
+  assert.equal(lib.needsPersonCheck({ kind: 'start' }, null, false), false);
+  assert.equal(lib.homeUrl(8801, { kind: 'judge' }), 'http://localhost:8801/#/product');
+  assert.equal(lib.homeUrl(8801, { kind: 'start' }), 'http://localhost:8801/');
+  const ok = lib.judgeVerdict({ ok: true, copy_dir: '/h/judge-x/copy', notes: [{ line: 'L', fix: 'F' }, { line: 1 }], stack: 'x' });
+  assert.deepEqual(ok, { ok: true, copy_dir: '/h/judge-x/copy', problems: [], notes: [{ line: 'L', fix: 'F' }] });
+  const no = lib.judgeVerdict({ ok: false, problems: [{ line: 'There is already something at /x.', fix: 'Pick a new folder name.' }] });
+  assert.deepEqual(no.problems, [{ line: 'There is already something at /x.', fix: 'Pick a new folder name.' }]);
+  for (const odd of [null, 'Traceback (most recent call last)', { ok: true }, { ok: false, problems: 'x' }]) {
+    const v = lib.judgeVerdict(odd);
+    assert.equal(v.ok, false);
+    assert.deepEqual(v.problems, [{ line: lib.JUDGE_WORDS.failed, fix: lib.JUDGE_WORDS.failedFix }]);
+  }
 });
