@@ -87,7 +87,7 @@ does not leave. A tool or product is never started without a click, apart from t
 `tests/js/product_live.test.cjs` runs the screen and the live frame in node with the real kit, a made-up DOM, a made-up
 `Terminal`, `WebSocket` and `fetch`: the iframe's attributes and scaling, the terminal's prompt, line editing and raw keys,
 each state's line and buttons, the overlay and its hiding, the toggle, the heartbeat and polling times, leaving, the switch
-off, and hostile texts. `tests/test_screen_product_live.py` runs that file and checks the switch-off and switch-on reads
+off, and hostile texts. `tests/test_screen_product_live.py` runs that file
 through the app harness. Both run on Modal with `tests/test_screen_product_drawn.py`:
 
 `node --test tests/js/product_live.test.cjs` (plain node, one run at a time)

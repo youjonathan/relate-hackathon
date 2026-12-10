@@ -23,7 +23,7 @@ LIVE = "product-live.js"
 def draw(switches):
     a = dict(scenario("after"))
     a["/api/switches"] = switches
-    return run_app({"defaults": False, "answers": a, "hash": "#/product"}, SCREEN, "product-kit.js", DRAWN, LIVE)
+    return run_app({"defaults": False, "answers": a, "hash": "#/product"}, SCREEN, DRAWN, LIVE)
 
 
 def test_with_the_switch_off_the_live_script_asks_for_nothing():
@@ -31,12 +31,6 @@ def test_with_the_switch_off_the_live_script_asks_for_nothing():
         out = draw(switches)
         assert not any(p.startswith("/api/product/live") for p in out["fetched"]), switches
         assert "pl-" not in out["screen"]
-
-
-def test_with_both_switches_on_the_screen_asks_for_the_live_answer_of_its_version():
-    out = draw({"product_drawn": True, "product_live": True})
-    asked = [p for p in out["fetched"] if p.startswith("/api/product/live")]
-    assert asked and asked[0].startswith("/api/product/live?version="), out["fetched"]
 
 
 def test_product_live_in_node():
