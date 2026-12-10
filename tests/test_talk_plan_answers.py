@@ -338,7 +338,7 @@ def test_a_write_that_fails_after_the_model_answered_is_tried_again_without_aski
     real = talkanswers._record_plan
 
     def flaky(*a, **k):
-        if not calls[1:]:
+        if not calls:
             calls.append("failed")
             raise talkrecords.TalkRecordError("the write failed")
         return real(*a, **k)

@@ -293,8 +293,9 @@ def record_team(copy, name: str, q: dict, rights: str, person: str, call: dict |
     tid = team_turn_id(name, q["id"])
     at = _now()
     text = team_words(q["agent_name"], rights, q["asked"])
-    turn = {"at": at, "by": "", "asked": q["asked"], "answered": True, "sentences": [{"text": text, "rests": []}],
-            "rests_on": [], "drafted": "", "version": ""}
+    rests = [{"kind": talkrecords.KIND, "item": q["id"], "line": _cut(_one_line(q["asked"]), talkrecords.LINE_MAX)}]   # the sentence rests on the helper's question, as a reply rests on the turn it answers
+    turn = {"at": at, "by": "", "asked": q["asked"], "answered": True, "sentences": [{"text": text, "rests": [0]}],
+            "rests_on": rests, "drafted": "", "version": ""}
     try:
         if tid not in {t["id"] for t in talkrecords.read_turns(data, 10 ** 6)[0]}:
             talkrecords.record_turn(copy, tid, turn, "", kind="says")
@@ -304,7 +305,7 @@ def record_team(copy, name: str, q: dict, rights: str, person: str, call: dict |
     offered = False
     if call is not None and person:
         rec = {"id": tid, "at": at, "by": person, "asked": q["asked"], "status": "ready", "reason": "", "ns": time.time_ns(),
-               "everyone": True, "answered": True, "sentences": [{"text": text, "rests": []}], "rests_on": [],
+               "everyone": True, "answered": True, "sentences": [{"text": text, "rests": [0]}], "rests_on": rests,
                "drafted": "", "draft": None, "draft_problem": "", "offers_held_back": False, "version": "",
                "shared": True, "shared_reason": "", "team_call": call, "decided": None, "decided_problem": "",
                "kind": "says", "for": []}
