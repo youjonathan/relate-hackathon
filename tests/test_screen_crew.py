@@ -210,3 +210,39 @@ def test_everything_from_the_server_is_escaped():
               ans([], crew=dict(CREW, can_start=False, why_not=BAD))):
         s = run(a)["screen"]
         assert "<img" not in s and "&lt;img src=x onerror=alert(1)&gt;" in s
+
+
+# ---- the orchestrator decides (switch `orchestrator_decides`): no fields, one line, the start sends nothing ----
+
+LINE = "It stops at whichever comes first: 20 minutes, 10 dollars of your Claude usage, or 4 rounds (model: sonnet). 20 minutes, so it ends before the deadline at 6:00 PM."
+CHOICE = {"minutes": 20, "dollars": 10, "rounds": 4, "model": "sonnet", "why": {"minutes": "20 minutes, so it ends before the deadline at 6:00 PM"}, "line": LINE}
+ON = {"/api/switches": {"research": True, "orchestrator_decides": True}}
+
+
+def test_with_the_switch_on_the_four_fields_are_gone_and_the_line_shows_under_the_one_button():
+    out = run(ans(crew=dict(CREW, choice=CHOICE)), extra=ON)
+    s = out["screen"]
+    assert "data-rf" not in s and 'class="rs-in"' not in s and "Usage cap (dollars)" not in s and "Rounds at most" not in s
+    assert s.count('data-rs="crew-ask"') == 1 and LINE in text(s) and s.index('data-rs="crew-ask"') < s.index("rs-chosen")
+    assert "Rules and judges" in text(s) and out["posted"] == []
+
+
+def test_the_start_sends_nothing_for_the_server_to_fill_from_its_own_choice():
+    out = run(ans(crew=dict(CREW, choice=CHOICE)), [click("crew-ask")], extra={**ON, **STARTED})
+    t = text(out["steps"][0]["screen"])
+    assert "Start the crew?" in t and "your own Claude Code login" in t and LINE in t and "data-rf" not in out["steps"][0]["screen"]
+    out = run(ans(crew=dict(CREW, choice=CHOICE)), [click("crew-ask"), click("crew-go")], extra={**ON, **STARTED})
+    assert posts(out) == [("/api/research/crew", {})]
+    assert "The crew has started." in text(out["steps"][-1]["screen"])
+
+
+def test_the_line_is_escaped_and_a_typed_field_event_changes_nothing():
+    out = run(ans(crew=dict(CREW, choice=dict(CHOICE, line=BAD))), [typed("minutes", "45")], extra=ON)
+    assert BAD not in out["screen"] and "&lt;img" in out["screen"]
+    out = run(ans(crew=dict(CREW, choice=CHOICE)), [typed("minutes", "45"), click("crew-ask"), click("crew-go")], extra={**ON, **STARTED})
+    assert posts(out) == [("/api/research/crew", {})]
+
+
+def test_with_the_switch_off_the_server_gives_no_choice_and_the_fields_stay():
+    s = run(ans(), extra={"/api/switches": {"research": True, "orchestrator_decides": False}})["screen"]
+    assert s.count("data-rf=") == 4 and "rs-chosen" not in s
