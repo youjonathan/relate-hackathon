@@ -315,8 +315,10 @@ def test_a_refused_force_push_is_said_plainly_and_retried(world):
     r = world.run(a)
     assert r.returncode == 1
     assert any("refused the push of relate/alpha" in w and "force-push" in w for w in world.warnings(a))
+    assert world.state(a)["push_problem"]  # the app's connection line shows a refusal
     git("config", "receive.denyNonFastForwards", "false", cwd=world.remote)
     assert world.run(a).returncode == 0  # no permanent stop
+    assert world.state(a)["push_problem"] is None
     assert world.state(a)["pushes"] == 2
 
 

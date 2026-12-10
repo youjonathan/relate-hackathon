@@ -26,6 +26,7 @@ from .client import MAX_LINE, PENDING_LOCK_NAME, socket_address
 from .gatekeeper import Gatekeeper, GatekeeperError, Outcome
 
 IDLE_SECONDS = 300  # a connection that sends nothing for this long is closed
+MARKER_PACE = 2.0  # seconds: a burst of accepted records asks the bridge for at most one push in this time
 INBOUND_POLL = 0.5  # seconds between looks at what other copies put in the shared folder while waiting for the next round
 STOP_WAIT = 30.0  # how long a stop waits for the requests in hand
 WORKING_NAME = "pending.working.jsonl"
@@ -78,6 +79,7 @@ class AlwaysOn:
         # written so the bridge pushes at once; it lives outside the shared folder and holds only the time
         self.push_marker = Path(push_marker) if push_marker is not None else None
         self._marker_due = False
+        self._marker_at = None  # monotonic time of the last marker left
         self.stop_event = threading.Event()
         self.sync_now = threading.Event()
         self._stopping = False
@@ -276,11 +278,17 @@ class AlwaysOn:
 
     def _sync_loop(self) -> None:
         while not self.stop_event.is_set():
-            due, self._marker_due = self._marker_due, False  # a change accepted from here on waits for the next round
+            if self._marker_due and self._marker_at is not None:
+                # records accepted in a burst share one round and one marker: wait out the pace first, so they all go in it
+                left = self._marker_at + MARKER_PACE - time.monotonic()
+                if left > 0 and self.stop_event.wait(left):
+                    return
+            due, self._marker_due = self._marker_due, False  # a record accepted from here on waits for the next round
             try:
                 self.sync_round()
                 if due:
                     self._leave_push_marker()
+                    self._marker_at = time.monotonic()
             except Exception as e:
                 if self.stop_event.is_set():
                     return
@@ -322,7 +330,7 @@ class AlwaysOn:
                 return
 
     def _leave_push_marker(self) -> None:
-        """Tell the git-mode bridge a person's change is in the shared folder now (nothing without `--push-marker`)."""
+        """Tell the git-mode bridge an accepted record is in the shared folder now (nothing without `--push-marker`)."""
         if self.push_marker is None:
             return
         with contextlib.suppress(OSError):
@@ -618,6 +626,9 @@ class AlwaysOn:
         if "request" not in request:
             return _error('a submit needs a "request"')
         out = self._submit(request["request"])
+        if out.outcome == "accepted":
+            self._marker_due = True  # every signed record leaves the laptop at once, a helper's too
+            self.sync_now.set()
         self._write_state_quietly()
         return {"ok": True, "outcome": out.to_dict()}
 

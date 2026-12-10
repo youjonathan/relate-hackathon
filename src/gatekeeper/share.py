@@ -33,6 +33,7 @@ WORDS = {
     "not_found": "{where} was not found, or this laptop's git sign-in is not allowed to read it. Ask the owner to add you to the repo.",
     "offline": "Could not reach {where}. Check this laptop's internet connection, then try again.",
     "bad_address": "{where} is not a repo address this can use.",
+    "cannot_send": "Records can't be sent to {where}: {why}",
     "speed": "A signed change reaches a teammate in about {median} seconds (the slowest took {slowest}).",
     "has_other": "This project already has a different remote ({now}), so {new} was not added.",
     "git_missing": "Git did not run on this laptop, so the remote was not added.",
@@ -109,6 +110,11 @@ def find_invites(login: str, *, project=None, repo_url=None) -> list[dict]:
         try:
             subprocess.run(["git", "init", "--bare", "-q", "--template=", str(store)], capture_output=True,
                            timeout=30, stdin=subprocess.DEVNULL, env=_env(), check=True)
+            listed = _git(base, "ls-remote", "--heads", "--", url, *(f"refs/heads/{p}*" for p in PREFIXES))
+            if listed.returncode != 0:
+                raise _plain_failure(listed.stderr.decode("utf-8", "replace"), url)
+            if not listed.stdout.strip():
+                return []  # no records branches yet: nothing to find, and nothing wrong
             got = _git(base, "fetch", "-q", "--no-tags", "--depth=1", "--", url,
                        *(f"+refs/heads/{p}*:refs/records/{i}/*" for i, p in enumerate(PREFIXES)))
         except subprocess.TimeoutExpired:
@@ -119,7 +125,7 @@ def find_invites(login: str, *, project=None, repo_url=None) -> list[dict]:
             raise _plain_failure(got.stderr.decode("utf-8", "replace"), url)
         refs = _git(base, "for-each-ref", "--format=%(refname)", "refs/records/").stdout.decode("utf-8", "replace").split()
         (out / "invites").mkdir(parents=True)
-        seen: dict[str, str] = {}
+        seen: set[str] = set()   # an invite name found on two branches is taken once
         taken = 0
         for ref in sorted(refs):
             tree = _git(base, "ls-tree", "-l", f"{ref}:invites")
@@ -135,7 +141,7 @@ def find_invites(login: str, *, project=None, repo_url=None) -> list[dict]:
                 blob = _git(base, "cat-file", "blob", parts[2])
                 if blob.returncode == 0:
                     (out / "invites" / name).write_bytes(blob.stdout)
-                    seen[name] = ref.split("/", 3)[3] if ref.count("/") >= 3 else ref
+                    seen.add(name)
                     taken += 1
         found = invitecodes.find_invites(out, login, kinds_sha)
         for item in found:
@@ -159,7 +165,9 @@ def connection(home_root) -> dict:
     `MEASURED_SECONDS` holds the measured figure (no key while it is None). `last_swap` is when this laptop last took in that
     laptop's records (the time its file in the shared folder last changed); for this laptop's own entry, when it last
     sent its own (git: the bridge's last push; folder: its file's last change). No credential value is read; the
-    answer holds an address and names only."""
+    answer holds an address and names only. In git mode `"problem": "Records can't be sent to OWNER/REPO: <why>"` when
+    the bridge's last push was refused by the remote (a repo this person cannot push to), from the bridge's state file;
+    no key otherwise."""
     root = Path(home_root)
     saved = None
     for name in ("start.json", "join.json"):
@@ -180,6 +188,15 @@ def connection(home_root) -> dict:
         words = WORDS["words_git"].format(repo=repo) if repo else WORDS["words_git_other"].format(repo=url)
     else:
         where, words = str(shared), WORDS["words_folder"]
+    problem = None
+    if git:
+        try:
+            held = json.loads((Path(saved.get("git_store") or root / "plan.git") / "relate-state.json").read_text(encoding="utf-8"))
+            why = held.get("push_problem") if isinstance(held, dict) else None
+        except (OSError, ValueError):
+            why = None
+        if isinstance(why, str) and why.strip():
+            problem = WORDS["cannot_send"].format(where=where, why=start.strip_login(why.strip())[:200])
     swaps: dict[str, str | None] = {}
     try:
         for path in sorted(shared.glob("*.jsonl")):
@@ -200,6 +217,8 @@ def connection(home_root) -> dict:
     order = ([mine] if mine else []) + sorted(c for c in swaps if c != mine)
     out = {"how": "git" if git else "folder", "where": where, "words": words,
            "laptops": [{"copy": c, "last_swap": swaps[c]} for c in order]}
+    if problem:
+        out["problem"] = problem
     if git and MEASURED_SECONDS is not None:   # the measured figure, once the real measurement has filled it
         median, slowest = MEASURED_SECONDS
         out["speed"] = WORDS["speed"].format(median=f"{median:g}", slowest=f"{slowest:g}")

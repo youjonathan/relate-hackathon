@@ -841,47 +841,6 @@ def find_rewrite(https_url: str, config=()):
     return None if best is None else (best[1], best[2], best[3])
 
 
-def check_no_rewrite(https_url: str, config=()) -> None:
-    """A JoinError, one plain line, when this laptop's git settings (an `insteadOf` or a `pushInsteadOf` in its own
-    configuration or in the project's, or a saved remote named by the repo's address with its own `url` or `pushurl`) would send
-    the repo's https address somewhere else: the kept GitHub permission is an https one and would not be used (git's push
-    applies `pushInsteadOf` and a saved remote's `pushurl`, which `git ls-remote --get-url` does not show, so the settings are
-    listed). The look that applies the rewrites is kept too. A login in an address is never shown. Offline; nothing is printed
-    or kept."""
-    found = find_rewrite(https_url, config)
-    if found is not None:
-        kind, target, _base = found
-        shown = start.strip_login(target)
-        names = {"insteadOf": "an address rewrite, `url.<address>.insteadOf`",
-                 "pushInsteadOf": "an address rewrite for pushes, `url.<address>.pushInsteadOf`",
-                 "url": "a saved remote named by that address, `remote.<address>.url`",
-                 "pushurl": "a saved remote named by that address for pushes, `remote.<address>.pushurl`"}[kind]
-        pushes = kind in ("pushInsteadOf", "pushurl")
-        # stand-in words (picks page)
-        if not shown:
-            what = f"({names}) " + (f"sends pushes for {https_url} to nothing" if pushes else f"sets {https_url} to nothing")
-        elif shown == https_url:
-            what = f"({names}) adds a login to {https_url}" + (" for pushes" if pushes else "")
-        else:
-            what = f"({names}) " + (f"sends pushes for {https_url} to {shown}" if pushes else f"turns {https_url} into {shown}")
-        raise JoinError(f"a git setting on this laptop {what}, but the GitHub permission kept by {DISPLAY_NAME} works "
-                        "only with the https address. Remove "
-                        "that rewrite for github.com, then run the same join line again. Nothing was made")
-    try:
-        done = subprocess.run(["git", "ls-remote", "--get-url", "--", https_url], capture_output=True, timeout=30,
-                              stdin=subprocess.DEVNULL, env=start.git_env(config))
-    except (OSError, subprocess.SubprocessError):
-        return
-    got = done.stdout.decode("utf-8", "replace").strip() if done.returncode == 0 else ""
-    if got and got.rstrip("/") != https_url.rstrip("/"):
-        shown = start.strip_login(got)
-        # stand-in words (picks page)
-        what = (f"adds a login to {https_url}" if shown.rstrip("/") == https_url.rstrip("/") else f"turns {https_url} into {shown}")
-        raise JoinError(f"a git setting on this laptop (an address rewrite, `url.<address>.insteadOf`) {what}, but the GitHub "
-                        f"permission kept by {DISPLAY_NAME} works only with the https address. Remove "
-                        "that rewrite for github.com, then run the same join line again. Nothing was made")
-
-
 def check_repo_sign_in(url: str, config=(), prefix: str = LEGACY_PREFIX) -> None:
     """Before anything is made: this laptop's git (its own sign-in: credential helpers, ssh keys; nothing is printed or
     kept) must reach the repo. A JoinError, one plain line, when it cannot: the first when git has no sign-in that

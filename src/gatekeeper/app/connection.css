@@ -5,3 +5,5 @@
 .cn-name{overflow-wrap:anywhere}
 .cn-here{color:var(--text3)}
 .cn-when{flex:none}
+.cn-speed{margin-top:8px;color:var(--text3)}
+.cn-problem{margin-top:8px;color:var(--attn);font-weight:600}

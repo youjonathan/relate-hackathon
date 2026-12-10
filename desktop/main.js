@@ -458,15 +458,16 @@ ipcMain.handle('relate:join-line', async (e, line, project) => {
   show();
   return { ok: true };
 });
-// One look for invites: `target` is [] (the shared folder on this Mac), ['--project', DIR] or ['--repo', ADDRESS]. Only the newest look sets `lastInvite`.
+// One look for invites: `target` is [] (the shared folder on this Mac), ['--project', DIR] or ['--repo', ADDRESS]; `folder` is the project folder
+// the person looked in (null for the other two). Only the newest look sets `lastInvite`, which keeps that folder for the join.
 let inviteLook = 0;
-async function lookForInvites(who, target) {
+async function lookForInvites(who, target, folder = null) {
   const mine = ++inviteLook;
   const none = { invite: null, shared: null, reason: null };
   let found = null;
   try { found = JSON.parse(await python(['-m', 'gatekeeper.desktop', 'invites', who.login, ...target])); } catch { return none; }
   const invite = lib.pickInvite(found, joinState.refused);
-  if (mine === inviteLook) lastInvite = invite;
+  if (mine === inviteLook) lastInvite = invite ? { ...invite, folder } : null;
   return { invite: invite ? { person: invite.person, owner: typeof invite.owner === 'string' ? invite.owner.slice(0, 200) : null, file: invite.name } : null,
     shared: typeof found.shared === 'string' ? found.shared : null, reason: typeof found.reason === 'string' ? found.reason.slice(0, 400) : null };
 }
@@ -482,7 +483,7 @@ ipcMain.handle('relate:join-look', async (e, project, repo) => {
   if (!who) return { invite: null, shared: null, reason: lib.JOIN_WORDS.noSignIn };
   if (!(await joinPathsOn())) return { invite: null, shared: null, reason: lib.JOIN_WORDS.cannotRun };
   if (repo) return lookForInvites(who, ['--repo', lib.repoAddress(repo)]);
-  if (project && isFolder(project)) return lookForInvites(who, ['--project', project]);
+  if (project && isFolder(project)) return lookForInvites(who, ['--project', project], project);
   return { invite: null, shared: null, reason: project ? lib.JOIN_WORDS.badFolder : lib.JOIN_WORDS.pickWhere };
 });
 ipcMain.handle('relate:join-found', async (e, file) => {
@@ -491,8 +492,9 @@ ipcMain.handle('relate:join-found', async (e, file) => {
   if (!who) return refuseJoin(lib.JOIN_WORDS.noSignIn);
   if (!lastInvite || lastInvite.name !== file || !(await joinPathsOn())) return refuseJoin(lib.JOIN_WORDS.noInvite);
   joinNotice = null;
-  // an invite found in the shared folder always joins with no project: only the no-project home's shared/ is where it arrived
-  joinState = lib.newJoinState(2, { code: lastInvite.code, github: who.login, person: lastInvite.person, project: null, copy: lastInvite.copy, file: lastInvite.name }, joinState.refused);
+  // an invite found through a project folder joins with that folder; one found in the shared folder or a repo address joins with no project
+  const project = lastInvite.folder && isFolder(lastInvite.folder) ? lastInvite.folder : null;
+  joinState = lib.newJoinState(2, { code: lastInvite.code, github: who.login, person: lastInvite.person, project, copy: lastInvite.copy, file: lastInvite.name }, joinState.refused);
   saveJoin();
   try { await runJoin(); } catch { return refuseJoin(); }
   show();

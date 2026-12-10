@@ -1026,17 +1026,6 @@ def app_git_config(https_url: str, protocol: str, host: str) -> list[str]:
     return [f"{key}=", f"{key}=!{' '.join(shlex.quote(x) for x in credential_helper_argv(protocol, host))}"]
 
 
-def app_permission_present(protocol: str, host: str) -> bool:
-    """Whether the helper has a usable permission to give for this host (an item that is there, valid and not
-    expired): one run of the helper itself, only whether it answered; nothing it prints is kept."""
-    try:
-        done = subprocess.run([*credential_helper_argv(protocol, host), "get"], input=f"protocol={protocol}\nhost={host}\n\n".encode(),
-                              capture_output=True, timeout=60)
-    except (OSError, subprocess.SubprocessError):
-        return False
-    return done.returncode == 0 and done.stdout.startswith(b"username=") and b"\npassword=" in done.stdout
-
-
 def new_home_id() -> str:
     return secrets.token_hex(12)
 
@@ -1965,6 +1954,20 @@ def _origin_now(project: Path) -> str | None:
 # stand-in words (picks page)
 FOLDER_DEFAULT_LINE = ("Your team shares its records through a folder on this laptop. To share through git instead, add a remote to "
                        "this project (git remote add origin ADDRESS) before the first start, or let the app make a private repo.")
+FOLDER_DEFAULT_LINE_BAD_ORIGIN = ("Your team shares its records through a folder on this laptop. This project's remote address holds a "
+                                  "login or token, so it cannot be used for records. Set the remote to the plain address "
+                                  "(git remote set-url origin ADDRESS) before the first start to share through git.")
+
+
+def folder_default_line(project) -> str:
+    """The line said when the folder is the default: one about a remote whose address holds a login or token when the
+    project has such an `origin`, else the one about adding a remote."""
+    try:
+        project_origin(Path(project))
+    except StartError as e:
+        if "holds a password or a token" in str(e):
+            return FOLDER_DEFAULT_LINE_BAD_ORIGIN
+    return FOLDER_DEFAULT_LINE
 
 
 def run(args) -> int:
@@ -2008,7 +2011,7 @@ def run(args) -> int:
         from . import share as share_mod
         share = share_mod.default_share(project)
         if share == "folder":
-            say(FOLDER_DEFAULT_LINE)
+            say(folder_default_line(project))
     if saved and args.share and args.share != (saved.get("share") or "folder"):
         raise StartError(f"this project's kit shares through {'git' if saved.get('share') == 'git' else 'a folder'}, "
                          f"so --share {args.share} cannot be used with it; nothing was changed. To change, "
