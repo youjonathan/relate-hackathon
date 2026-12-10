@@ -60,7 +60,10 @@ def act_of(m: dict) -> dict | None:
     """The act of a message: its own, else by its id through `PREFIXES`, else None."""
     own = m.get("act")
     if isinstance(own, dict):
-        return {**make("did", ""), **own}
+        a = {**make("did", ""), **own}
+        if a["kind"] not in KINDS:
+            a["kind"] = "did"   # a kind this build does not know is still one thing done
+        return a
     if m.get("from") != "agent" or _waits(m):
         return None
     for key, kind in PREFIXES.items():
@@ -87,28 +90,41 @@ def _group(acts: list) -> dict:
             "to": first.get("to") or "", "text": text, "summary": text, "note": "", "buttons": [], "edit": None, "acts": acts}
 
 
+def _turn(m: dict) -> str:
+    """The turn a message belongs to: the part of its id before the first ":"."""
+    return str(m.get("id") or "").split(":", 1)[0]
+
+
 def fold(messages: list) -> list:
-    """One conversation's messages (oldest first) with the actions of each run of agent messages replaced by one group
-    at the start of the run, the run's other messages after it. A run ends at a message from a person."""
-    out, run = [], []
+    """One conversation's messages (oldest first), time order kept, with each action in a group. An action of a turn that
+    has a reply (a message of the same turn that is not an action) joins the group placed just above that turn's first
+    reply message. An action of no reply (a hand-off from a tap, a heads-up, a pin line, an action from `SOURCES`) joins
+    the actions of no reply next to it in time, in a group that stays at its own place. Nothing moves above an earlier
+    message, so a new action lands at the bottom of the chat."""
+    found = [act_of(m) for m in messages]
+    replying = {_turn(m) for m, a in zip(messages, found) if a is None and m.get("from") not in ("me", "person")}
+    kept: dict = {}      # turn -> its actions, for the turns that have a reply
+    for m, a in zip(messages, found):
+        if a is not None and _turn(m) in replying:
+            kept.setdefault(_turn(m), []).append(m if m.get("act") == a else {**m, "act": a})
+    out, loose, given = [], [], set()
 
     def close():
-        acts, rest = [], []
-        for m in run:
-            a = act_of(m)
-            if a is None:
-                rest.append(m)
-            else:
-                acts.append(m if m.get("act") == a else {**m, "act": a})
-        out.extend(([_group(acts)] if acts else []) + rest)
-        run.clear()
+        if loose:
+            out.append(_group(list(loose)))
+            loose.clear()
 
-    for m in messages:
-        if m.get("from") in ("me", "person"):
-            close()
-            out.append(m)
-        else:
-            run.append(m)
+    for m, a in zip(messages, found):
+        if a is not None:
+            if _turn(m) not in replying:
+                loose.append(m if m.get("act") == a else {**m, "act": a})
+            continue
+        close()
+        t = _turn(m)
+        if m.get("from") not in ("me", "person") and t in kept and t not in given:
+            given.add(t)
+            out.append(_group(kept[t]))
+        out.append(m)
     close()
     return messages if len(out) == len(messages) and all(a is b for a, b in zip(out, messages)) else out
 

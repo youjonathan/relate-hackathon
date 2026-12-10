@@ -12,6 +12,7 @@ body.td-open .scr{margin-right:420px}
 .sky-on .td :is(.tc-to,.tc-by,.tc-note,.tc-rests,.tc-decided,.tc-count,.td-who,.td-hide,.td-tab:not(.act),.tc-say.tc-wait,.tc-sum,.tc-goto).moonlit{color:var(--text3)}
 /* wide Talk: the dock's host (.td, with the glass above) is hidden and the chat is drawn inside the screen, so nothing opaque sits between a bubble and the card's own moon layer; the translucent bubble and pill fills would show the moon through. Each gets the glass colour under its own fill (the same navy as .td::before), so a bubble is whole wherever the moon is. */
 .sky-on .td-wide-wrap .tc-b{background:linear-gradient(rgba(225,228,240,.075),rgba(225,228,240,.075)),rgb(15,22,50)}
+.sky-on .td-wide-wrap :is(.tc-me,.tc-other) .tc-b{background:linear-gradient(rgba(122,138,240,.30),rgba(122,138,240,.30)),rgb(15,22,50)}
 .sky-on .td-wide-wrap .tc-pill:not(.tc-open){background:linear-gradient(rgba(91,108,240,.10),rgba(91,108,240,.10)),rgb(15,22,50)}
 .sky-on .td-wide-wrap .tc-pill:not(.tc-open):hover{background:linear-gradient(rgba(91,108,240,.24),rgba(91,108,240,.24)),rgb(15,22,50)}
 .sky-on .td-wide-wrap .tc-pill.tc-open{background:linear-gradient(rgba(24,32,54,.6),rgba(24,32,54,.6)),rgb(15,22,50)}

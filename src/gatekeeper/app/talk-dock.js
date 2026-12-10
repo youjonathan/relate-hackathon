@@ -3,7 +3,7 @@
 // unread messages and is not open) and Hide (the panel folds into a small "Talk" opener at the top right; the choice is
 // kept in localStorage). Which tab opens: Team, except You on the first open of the day (the local date is kept in
 // localStorage) and when You has unread lines as the dock first draws on a screen; a tab the person picks by hand is
-// kept for that screen and wins afterwards. Its body is App.talkChat(el, conversation, feed, onReply) (talk-chat.js),
+// kept for that screen and replaces only the Team default afterwards. Its body is App.talkChat(el, conversation, feed, onReply) (talk-chat.js),
 // which draws the turns; until that script is loaded a plain list of each message's text stands in. Its foot is the
 // box with its round send arrow, and under it the small grey line of who sees the open conversation: in Team the post
 // carries everyone: true, in You it does not; when the feed says can_ask is false the feed's cannot_ask line takes the
@@ -64,7 +64,7 @@
       } catch (e) { /* the day just is not kept */ }
     }
     var unread = first && ui.feed.you && ui.feed.you.unread > 0;
-    ui.tab = kept === 'team' || kept === 'you' ? kept : (firstOfDay || unread ? 'you' : 'team');
+    ui.tab = firstOfDay || unread ? 'you' : (kept === 'you' ? 'you' : 'team');   // the You rules win; otherwise the screen's remembered tab replaces only the Team default
   }
   function pick(tab) {   // a tab picked by hand is kept for this screen
     ui.tab = tab;
@@ -252,7 +252,8 @@
     var t = target(e);
     if (!t) return;
     var what = t.getAttribute('data-td');
-    if (what === 'tab') { var k = t.getAttribute('data-tab'); if (k === 'team' || k === 'you') { pick(k); App.redraw(); } }
+    if (what === 'tabnow') { var n = t.getAttribute('data-tab'); if (n === 'team' || n === 'you') { ui.tab = n; App.redraw(); } }   // a line that points to the other conversation: switch for now, not remembered
+    else if (what === 'tab') { var k = t.getAttribute('data-tab'); if (k === 'team' || k === 'you') { pick(k); App.redraw(); } }
     else if (what === 'hide') { setOpen(false); App.redraw(); }
     else if (what === 'show') { setOpen(true); App.redraw(); }
     else if (what === 'ask') ask();

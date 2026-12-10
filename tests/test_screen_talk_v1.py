@@ -114,7 +114,7 @@ def test_the_sentences_of_one_answer_are_one_paragraph_with_one_fold_of_the_line
 def test_a_line_that_goes_to_the_other_conversation_is_one_quiet_button_that_switches_to_it():
     go_line = msg("t3:routed", "Answered in You: only you see this", goto="you", answered=True)
     html, _, _ = draw(feed(go_line))
-    assert '<button type="button" class="tc-goto" data-td="tab" data-tab="you">Answered in You: only you see this</button>' in html
+    assert '<button type="button" class="tc-goto" data-td="tabnow" data-tab="you">Answered in You: only you see this</button>' in html
 
 
 def test_open_lines_and_rows_stay_open_when_a_new_feed_is_drawn():
@@ -170,9 +170,10 @@ def test_a_tab_picked_by_hand_is_remembered_for_that_screen_only(tmp_path):
     assert s[3]["value"] == "team" and s[5]["value"] == "you"      # Team on the other screen, You again on this one
 
 
-def test_a_remembered_tab_wins_over_unread_and_over_the_first_open_of_the_day(tmp_path):
-    assert dock(tmp_path, dock_feed(you_unread=3), steps=[TAB], held=TEAM)["steps"][-1]["value"] == "team"
-    assert dock(tmp_path, steps=[TAB], held=FIRST + TEAM)["steps"][-1]["value"] == "team"
+def test_a_remembered_tab_replaces_only_the_team_default_and_the_you_rules_still_win(tmp_path):
+    assert dock(tmp_path, dock_feed(you_unread=3), steps=[TAB], held=TEAM)["steps"][-1]["value"] == "you"
+    assert dock(tmp_path, steps=[TAB], held=FIRST + TEAM)["steps"][-1]["value"] == "you"
+    assert dock(tmp_path, steps=[TAB], held=TEAM)["steps"][-1]["value"] == "team"
     assert dock(tmp_path, steps=[TAB], held="window.__store['td-tab-product'] = 'you';")["steps"][-1]["value"] == "you"
 
 
@@ -184,3 +185,18 @@ def test_the_wide_screen_keeps_its_own_choice_under_its_own_name(tmp_path):
 def test_the_stand_in_text_list_and_the_chat_both_start_on_the_same_tab(tmp_path):
     out = dock(tmp_path, dock_feed(you_unread=1, you=[dock_msg(3, "Demo step 3 is yours.")]))
     assert "Demo step 3 is yours." in out["els"]["td-body"]
+
+
+def test_with_the_switch_off_the_talk_address_is_unknown_and_nothing_of_the_wide_chat_is_drawn(tmp_path):
+    out = go(tmp_path, dock_feed(), on=False, hash="#/talk", steps=[{"eval": "location.hash"}, {"eval": "document.body.classList.contains('td-wide')"}])
+    assert "td-head" not in out["els"] and "td-body" not in out["els"]
+    assert out["steps"][-1]["value"] is False
+    assert not any(p.startswith("/api/talk") for p in out["fetched"])
+
+
+def test_a_line_that_goes_to_the_other_conversation_switches_for_now_and_is_not_remembered(tmp_path):
+    go_line = msg("t3:routed", "Answered in You: only you see this", goto="you", answered=True)
+    f = dock_feed(team=[go_line])
+    out = dock(tmp_path, f, steps=[{"click": {"attrs": {"data-td": "tabnow", "data-tab": "you"}, "tag": "BUTTON"}}, TAB, STORE])
+    s = out["steps"]
+    assert s[1]["value"] == "you" and s[2]["value"][:2] == [None, None]

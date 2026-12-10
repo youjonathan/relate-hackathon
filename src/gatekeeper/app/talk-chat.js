@@ -172,7 +172,7 @@
   // a turn answered in the other conversation: one quiet line that goes there
   function goto(m) {
     var to = m.goto === 'you' ? 'you' : 'team';
-    return '<div class="tc-row tc-agent"><div class="tc-col"><button type="button" class="tc-goto" data-td="tab" data-tab="' + to + '">' + nb(m.text) + '</button></div></div>';
+    return '<div class="tc-row tc-agent"><div class="tc-col"><button type="button" class="tc-goto" data-td="tabnow" data-tab="' + to + '">' + nb(m.text) + '</button></div></div>';
   }
 
   function decided(d) {
