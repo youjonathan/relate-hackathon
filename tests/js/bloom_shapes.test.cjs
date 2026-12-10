@@ -19,8 +19,8 @@ const memo = new Map();
 function laid(c, size) {
   const key = `${c.name}@${size.w}x${size.h}`;
   if (!memo.has(key)) {
-    const t = Date.now(), L = S.layoutOf(Bloom, c, size);
-    memo.set(key, { L, ms: Date.now() - t, view: S.viewFor(L) });
+    const t = process.cpuUsage(), L = S.layoutOf(Bloom, c, size), used = process.cpuUsage(t);   // processor time, so a busy machine does not count
+    memo.set(key, { L, ms: Math.round((used.user + used.system) / 1000), view: S.viewFor(L) });
   }
   return memo.get(key);
 }
@@ -146,6 +146,9 @@ test('e: one more helper with its own path keeps the order of the marks round ev
   }));
 });
 
-test(`f: no single layout takes more than ${SLOWEST_MS} ms`, () => {
-  expectClean('f', sweep((c, size) => { const ms = laid(c, size).ms; return ms <= SLOWEST_MS ? [] : [`${ms} ms`]; }));
+test(`f: no single layout takes more than ${SLOWEST_MS} ms of processor time`, () => {
+  const r = sweep((c, size) => { const ms = laid(c, size).ms; return ms <= SLOWEST_MS ? [] : [`${ms} ms`]; });
+  const all = [...memo.values()].map((m) => m.ms).sort((a, b) => a - b);
+  console.log(`f: layouts ${all.length}, median ${all[all.length >> 1]} ms, slowest ${all[all.length - 1]} ms`);
+  expectClean('f', r);
 });
