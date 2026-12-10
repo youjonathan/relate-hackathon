@@ -722,7 +722,7 @@ def record_picture_route(copy, data, person, body) -> dict:
     (frame `diagram`; a picture has none to show) and answers `{"drawing": id}`. The picture is a pins Picture, each region's
     part a live top-level part of the version, each part boxed once, fractions 0 to 1 with `x + w` and `y + h` at most 1.
     Raises `appwrites.WriteError(status, reason)` for a refusal."""
-    from . import pins, sorting
+    from . import pictures, pins, sorting
     from .appwrites import WriteError
     from .schema import ITEM_ID
     version_id, picture_id, regions = _body(body, "version", "picture", "regions")
@@ -737,6 +737,8 @@ def record_picture_route(copy, data, person, body) -> dict:
     rows = data._read(lambda: sorting.run(data.conn, _PICTURE, {"id": picture_id}))
     if not rows:
         raise WriteError(422, NOT_A_PICTURE)
+    if pictures.path_of(copy, rows[0]["hash"], rows[0]["ext"]) is None:
+        raise WriteError(422, pictures.NOT_HERE)
     seen = set()
     for r in regions:
         if not isinstance(r, dict) or set(r) != {"part", "x", "y", "w", "h"}:

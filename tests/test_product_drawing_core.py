@@ -427,8 +427,11 @@ def test_the_frame_route_refusals(world, page):
 
 
 def test_the_picture_route_records_a_picture_and_refuses_what_does_not_fit(world, page):
+    from gatekeeper import pins
     top = v1_top(world)
-    pic = a_picture(world)
+    got = pictures.store_bytes(world.laptop, png(30, 20, shade=1))
+    pic = pins.record_picture(world.laptop, hash=got["hash"], ext="png", width=30, height=20, source="pasted", by=PERSON, part=CHOICE_MATCH)
+    unstored = a_picture(world, "zz")   # recorded, but its bytes are not a picture on this laptop
     post = lambda body: page.request("POST", "/api/product/drawing/picture", body)
     box = {"part": top[0], "x": 0.1, "y": 0.1, "w": 0.4, "h": 0.4}
     cases = [({"version": V1, "picture": pic, "regions": [{**box, "x": 0.7}]}, "edge"),
@@ -440,6 +443,7 @@ def test_the_picture_route_records_a_picture_and_refuses_what_does_not_fit(world
              ({"version": V1, "picture": pic, "regions": "x"}, "not a list"),
              ({"version": V1, "picture": V1, "regions": []}, "not a picture"),
              ({"version": V1, "picture": "picture-nope-1", "regions": []}, "not a picture"),
+             ({"version": V1, "picture": unstored, "regions": []}, "not stored on this laptop"),
              ({"version": V1, "picture": pic}, "form expected")]
     for body, why in cases:
         status, _, answer = post(body)
