@@ -5,9 +5,11 @@ Raw helper writes into a real copy; no real Claude Code or OpenCode runs here.""
 
 import re
 
+import pytest
 import relate
 
 from gatekeeper import endings, sorting, trycmd
+from gatekeeper import gatekeeper as gkmod
 from gatekeeper.pagedata import PageData
 from test_listed_helpers import MATCHING, with_idea, world  # noqa: F401  (world is a fixture)
 from test_changes import L, second
@@ -19,6 +21,17 @@ ENDED_AT = "2026-11-28T11:20:00Z"
 
 LATER = "2026-11-28T11:30:00Z"     # after ENDED_AT: the sub-helper's activity once it was resumed
 AGAIN = "2026-11-28T11:40:00Z"     # after LATER: its second end
+BEFORE = "2026-11-28T11:00:00Z"    # before ENDED_AT: the sub-helper's own work and what it heard
+
+# The team kinds stamp `at` themselves, from the record's own time (`gatekeeper._now`); a request that sends `at` is
+# refused. So the tests set that clock instead of sending the time.
+CLOCK = {"t": BEFORE}
+
+
+@pytest.fixture(autouse=True)
+def record_clock(monkeypatch):
+    CLOCK["t"] = BEFORE
+    monkeypatch.setattr(gkmod, "_now", lambda: CLOCK["t"])
 
 
 def make_agent(laptop, agent, tag, heard=False, ended=False, session=False):
@@ -33,11 +46,14 @@ def make_agent(laptop, agent, tag, heard=False, ended=False, session=False):
     if session:
         steps += [("add_item", {"kind": "Session", "item_id": "session-laptop-" + tag, "fields": {"session": "s1", "reach": "none", "folder": "/x"}}),
                   ("add_link", {"link": "REGISTERED", "from_id": agent, "to_id": "session-laptop-" + tag})]
-    if ended:
-        steps += [("add_item", {"kind": "Ended", "item_id": "ended-laptop-" + tag, "fields": {"at": ENDED_AT}}),
-                  ("add_link", {"link": "ENDED", "from_id": agent, "to_id": "ended-laptop-" + tag})]
+    CLOCK["t"] = BEFORE
     for action, body in steps:
         assert laptop.submit(L, dict(body, action=action)).outcome == "accepted", (action, body)
+    if ended:
+        CLOCK["t"] = ENDED_AT
+        for action, body in [("add_item", {"kind": "Ended", "item_id": "ended-laptop-" + tag, "fields": {}}),
+                             ("add_link", {"link": "ENDED", "from_id": agent, "to_id": "ended-laptop-" + tag})]:
+            assert laptop.submit(L, dict(body, action=action)).outcome == "accepted", (action, body)
 
 
 def reads(world):
@@ -115,13 +131,15 @@ def test_an_ended_main_session_is_counted_as_before(world):
 def resume(laptop, agent, tag, at=LATER):
     """The resumed sub-helper's mark, as the hook writes it (`hooks.resume_item_id`): a dated Heard of no version, linked
     HEARD from the Agent. Its Work and its TOOK link stay as they were: it works on the same Work."""
-    for action, body in [("add_item", {"kind": "Heard", "item_id": "heard-laptop-" + tag + "-resumed", "fields": {"at": at}}),
+    CLOCK["t"] = at
+    for action, body in [("add_item", {"kind": "Heard", "item_id": "heard-laptop-" + tag + "-resumed", "fields": {}}),
                          ("add_link", {"link": "HEARD", "from_id": agent, "to_id": "heard-laptop-" + tag + "-resumed"})]:
         assert laptop.submit(L, dict(body, action=action)).outcome == "accepted", (action, body)
 
 
 def end_again(laptop, agent, tag, at=AGAIN):
-    for action, body in [("add_item", {"kind": "Ended", "item_id": "ended-laptop-" + tag + "-2", "fields": {"at": at}}),
+    CLOCK["t"] = at
+    for action, body in [("add_item", {"kind": "Ended", "item_id": "ended-laptop-" + tag + "-2", "fields": {}}),
                          ("add_link", {"link": "ENDED", "from_id": agent, "to_id": "ended-laptop-" + tag + "-2"})]:
         assert laptop.submit(L, dict(body, action=action)).outcome == "accepted", (action, body)
 
