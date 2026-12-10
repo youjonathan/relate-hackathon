@@ -266,7 +266,7 @@ class Hub(World):
         self.url = f"{self.server.url}/{person}/{repo}.git"
         self.server.allow(self.repo_name, {token})
         git("remote", "set-url", "origin", self.url, cwd=self.project)
-        git("config", f"credential.{self.server.url}.helper", f"!f() {{ echo username={person}; echo password={token}; }}; f", cwd=self.project)
+        git("config", f"credential.{self.server.url}.helper", f"!f() {{ cat >/dev/null; test \"$1\" = get && {{ echo username={person}; echo password={token}; }}; true; }}; f", cwd=self.project)
         self.keychain = self.base / "keychain.json"
         self.emma_home = self.base / "emma-fakehome"
         self.emma_home.mkdir()
@@ -286,6 +286,23 @@ class Hub(World):
                                 f"printf '%s\\n' \"$out\"\nexit $rc\n")
         self.program.chmod(0o755)
         self.emma_runs = []
+        self.oh = start.Home(self.home)
+
+    def run(self, extra=(), args=None, cwd=None, script=None):
+        """The owner's runs: like `World.run`, but git reads no system or global settings (Apple's git names the macOS
+        Keychain as a credential helper there, and no test may touch the real Keychain)."""
+        env = {**os.environ, "DO_NOT_TRACK": "1", "HOME": str(self.fake_home), "RELATE_NO_BROWSER": "1", "GIT_CONFIG_NOSYSTEM": "1",
+               "GIT_CONFIG_GLOBAL": "/dev/null"}
+        from test_start_git import START
+        r = EmmaRun(script or START, (args if args is not None else self.args) + list(extra), cwd or self.project, env)
+        self.runs.append(r)
+        return r
+
+    def admit(self, passkey):
+        status, answer = self.post("/api/admission", {
+            "name": self.person, "passkey": passkeys.b64u_encode(passkey.public_key_spki_der),
+            "credential": passkeys.b64u_encode(passkey.credential_id), "origin": f"http://localhost:{self.port}"})
+        assert status == 200, answer
 
     @property
     def args(self):
@@ -329,6 +346,7 @@ def clipboard():
     w = Hub("jonathan", "clipboard", JONATHAN_TOKEN)
     TEST_FOLDERS.append(w.base)
     keep(w.keychain, record())
+    w.server.allow(w.repo_name, {JONATHAN_TOKEN, EMMA_TOKEN})   # Emma is a collaborator of the repo
     try:
         yield w
     finally:
