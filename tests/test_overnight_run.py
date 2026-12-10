@@ -727,7 +727,7 @@ def test_a_file_holding_the_claude_token_is_not_committed_and_gives_a_card(kitch
     assert shown == ["notes.txt"]
     (card,) = [c for c in cards.load(run) if c["source"] == "refused-call"]
     assert card["question"] == "Helper 7 wrote the Claude token into leak.env; they were not committed. Delete them."
-    assert card["why_person"] == prompt.PERSON_LIST[10] and card["why_person"].startswith("11. ")
+    assert card["why_person"] == prompt.line_words(None, "signin") and card["why_person"].startswith("Steps only")
     assert token not in json.dumps(card)
 
 
@@ -969,13 +969,13 @@ def test_a_merge_result_with_card_keys_becomes_a_card(kitchen, capsys, monkeypat
     def refusing(*args, **kw):
         result = real(*args, **kw)
         return dict(result, merged=False, commit=None, reason="its history holds the Claude token",
-                    card_question="Helper 1's branch holds the Claude token. Delete it?", card_why=prompt.PERSON_LIST[10])
+                    card_question="Helper 1's branch holds the Claude token. Delete it?", card_why=prompt.line_words(None, "signin"))
 
     monkeypatch.setattr(runner.merge, "try_merge", refusing)
     assert foreground(kitchen, parts=(CHOICE_MATCH,)) == 0, say(capsys)
     (card,) = [c for c in cards.load(kitchen.run()) if c["source"] == "refused-call"]
     assert card["question"] == "Helper 1's branch holds the Claude token. Delete it?"
-    assert card["why_person"] == prompt.PERSON_LIST[10] and card["part"]["id"] == CHOICE_MATCH
+    assert card["why_person"] == prompt.line_words(None, "signin") and card["part"]["id"] == CHOICE_MATCH
 
 
 # ---- the third review's fixes (r3b) ----------------------------------------------------------------------------
@@ -1414,7 +1414,7 @@ def test_the_percent_range_says_75_to_100(kitchen, capsys):
     refused(kitchen, capsys, kitchen.argv(cap="50%"), "75%")
 
 
-def test_a_missing_setting_is_one_error_line_with_what_it_is_and_an_example(kitchen, capsys):
+def test_a_missing_setting_is_one_error_line_with_what_it_is_and_an_example(runner_next_off, kitchen, capsys):
     done = kitchen.cli("start", *kitchen.where())
     assert done.returncode == 1 and done.stdout == "", done.stdout
     lines = done.stderr.strip().splitlines()

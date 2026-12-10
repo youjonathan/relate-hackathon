@@ -768,7 +768,7 @@ class Gatekeeper:
         demo.require_kinds(self.copy.kinds, st)
         if rights.is_statement(st):
             rights.check_facts(st, rights.facts(self._store, st), self.copy.name)
-            if (why := rights.starter_problem(st)) is not None:
+            if (why := rights.starter_problem(st) or rights.stale_problem(st, self._store.connection)) is not None:
                 raise demo.DemoError(why)
         else:
             demo.check_facts(st, self._store.demo_facts(st), self.copy.name)
@@ -1184,6 +1184,13 @@ class Gatekeeper:
         if (why := rights.starter_problem(st) if rights.is_statement(st) else None) is not None:
             return out("invalid", helper, "the rights drop a kind the starter names", why,
                        item_id=item, slip_version=version)
+        if rights.is_statement(st) and self._facts_fit(st):  # the facts first, so a statement that does not fit says that (as `_check_person_statement` does)
+            why = rights.stale_problem(st, self._store.connection)
+        else:
+            why = None
+        if why is not None:
+            return out("invalid", helper, "the rights in force changed", why,
+                       item_id=item, slip_version=version)
         if (big := self._size_problem(helper, actions.to_dict(action))) is not None:
             return out("invalid", helper, "the record is too big to share", big,
                        item_id=item, slip_version=version)
@@ -1195,6 +1202,15 @@ class Gatekeeper:
         outcome, _ = self._record_own(helper, private, actions.to_dict(action), at,
                                       result.detail, item, version)
         return outcome
+
+    def _facts_fit(self, st) -> bool:
+        """Whether a rights statement fits this copy's graph (`rights.check_facts`); the apply step
+        that follows says why when it does not."""
+        try:
+            rights.check_facts(st, rights.facts(self._store, st), self.copy.name)
+        except changes.ChangeError:  # a DemoError is one; the id and copy checks raise the plain kind
+            return False
+        return True
 
     def _change_problem(self, helper, copy_name, action, st, slip,
                         cut_problem=None) -> tuple[str, str, str] | None:

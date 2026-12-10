@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 
 from gatekeeper.overnight import cards
 from gatekeeper.overnight.layout import RunPaths
-from gatekeeper.overnight.prompt import PERSON_LIST
+from gatekeeper.overnight.prompt import line_words
 
 FIX = Path(__file__).parent / "fixtures" / "overnight"
 PART = {"id": "laptop-drag", "title": "drag handles"}
@@ -20,12 +20,12 @@ class FromClaude(unittest.TestCase):
         self.assertEqual(push["question"], "The helper on drag handles wanted to run "
                          "git push origin overnight/20261205-180000/laptop-drag. Should it?")
         self.assertEqual(push["call"], "git push origin overnight/20261205-180000/laptop-drag")
-        self.assertEqual(push["why_person"], PERSON_LIST[8])
+        self.assertEqual(push["why_person"], line_words(None, "public"))
         self.assertIn("Bash", push["evidence"])
         self.assertIn("git push", push["evidence"])
         self.assertEqual(push["part"], PART)
         self.assertEqual(push["n"], 2)
-        self.assertEqual(got[1]["why_person"], PERSON_LIST[7])
+        self.assertEqual(got[1]["why_person"], line_words(None, "money"))
         self.assertEqual(got[2]["question"], 'Should the pitch line say "built overnight"?')
         self.assertEqual(got[2]["why_person"], "the helper said this needs a person")
         self.assertIsNone(got[2]["call"])
@@ -50,7 +50,7 @@ class FromClaudeWhole(unittest.TestCase):
         self.assertEqual(sorted(c["source"] for c in got), ["helper-asked", "refused-call"])
         refused = [c for c in got if c["source"] == "refused-call"][0]
         self.assertEqual(refused["call"], "git push origin overnight/x/drag")
-        self.assertEqual(refused["why_person"], PERSON_LIST[8])
+        self.assertEqual(refused["why_person"], line_words(None, "public"))
         asked = [c for c in got if c["source"] == "helper-asked"][0]
         self.assertEqual(asked["question"], "Which colour is the handle?")
 
@@ -89,7 +89,7 @@ class FromClaudeCompound(unittest.TestCase):
         self.assertIn("git push", got[0]["call"])
         self.assertNotIn("farewell", got[0]["call"])
         self.assertIn("git push", got[0]["question"])
-        self.assertEqual(got[0]["why_person"], PERSON_LIST[8])
+        self.assertEqual(got[0]["why_person"], line_words(None, "public"))
         self.assertIn("farewell", got[0]["evidence"])  # the whole command stays as evidence
 
     def test_with_no_denial_text_the_first_part_the_deny_list_refuses_is_shown(self):
@@ -98,7 +98,7 @@ class FromClaudeCompound(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             got = cards.from_claude(self.write(tmp, lines), PART, 1)
         self.assertEqual(got[0]["call"], "git push 2>&1")
-        self.assertEqual(got[0]["why_person"], PERSON_LIST[8])
+        self.assertEqual(got[0]["why_person"], line_words(None, "public"))
 
     def test_a_push_inside_quotes_is_not_split_out_and_a_plain_command_stays_whole(self):
         self.assertEqual(cards.refused_part("echo 'a; git push' && ls"), "echo 'a; git push' && ls")
@@ -112,7 +112,7 @@ class RefusedPartOfALongCommand(unittest.TestCase):
         self.assertEqual(cards._segments(command), ["cat > notes.txt <<'EOF'", "security find-generic-password -s thing -w"])
         got = cards._refused_card(PART, 1, command, "Bash {}", None, "Permission denied for that call.")
         self.assertEqual(got["call"], "security find-generic-password -s thing -w")
-        self.assertEqual(got["why_person"], PERSON_LIST[10])
+        self.assertEqual(got["why_person"], line_words(None, "signin"))
 
     def test_every_here_document_form_and_the_quote_escape(self):
         for opener, closer in (("<<EOF", "EOF"), ('<<"EOF"', "EOF"), ("<<'EOF'", "EOF"), ("<<-EOF", "\t\tEOF")):
@@ -157,10 +157,10 @@ class RefusedPartOfALongCommand(unittest.TestCase):
         command = "cd " + "d" * 80 + " && pytest -q tests | tail -20 && GIT_TRACE=0 git push origin HEAD"
         assert len(command) > 120
         got = cards._refused_card(PART, 1, command, "Bash {}", None)
-        self.assertEqual(got["why_person"], PERSON_LIST[8])
+        self.assertEqual(got["why_person"], line_words(None, "public"))
         self.assertLessEqual(len(got["call"]), 120)
         exact = "cd " + "d" * 80 + " && pytest -q tests | tail -20 && " + "x" * 40 + " && GIT_TRACE=0 git push origin HEAD"
-        self.assertEqual(cards._refused_card(PART, 1, exact, "", None)["why_person"], PERSON_LIST[8])
+        self.assertEqual(cards._refused_card(PART, 1, exact, "", None)["why_person"], line_words(None, "public"))
 
     def test_evidence_keeps_the_refused_part_the_denial_text_and_the_whole_command(self):
         command = "echo " + "z" * 790 + "; git push"
@@ -219,7 +219,7 @@ class FromCodex(unittest.TestCase):
         got = cards.from_codex(FIX / "codex-refused.txt", PART, 3)
         self.assertEqual([c["source"] for c in got], ["refused-call", "refused-call", "helper-asked"])
         self.assertEqual(got[0]["call"], "git push origin main")
-        self.assertEqual(got[0]["why_person"], PERSON_LIST[8])
+        self.assertEqual(got[0]["why_person"], line_words(None, "public"))
         self.assertEqual(got[1]["call"], "curl https://example.com")
         self.assertEqual(got[1]["why_person"], cards.NOT_ALLOWED)
         self.assertEqual(got[2]["question"], "Which name goes on the poster?")
@@ -242,12 +242,12 @@ class FromText(unittest.TestCase):
 class Table(unittest.TestCase):
     def test_mapping(self):
         cases = {
-            "git push origin main": 9, "npm publish": 9, "gh pr create": 9, "sendmail a@b.c": 9,
-            "railway up": 8, "aws s3 ls": 8, "ssh host": 11, "security find-generic-password": 11,
-            "git branch -D old": 12, "git push --force origin x": 12,
+            "git push origin main": "public", "npm publish": "public", "gh pr create": "public", "sendmail a@b.c": "public",
+            "railway up": "money", "aws s3 ls": "money", "ssh host": "signin", "security find-generic-password": "signin",
+            "git branch -D old": "smaller", "git push --force origin x": "smaller",
         }
-        for command, number in cases.items():
-            self.assertEqual(cards.why_for(command), PERSON_LIST[number - 1], command)
+        for command, key in cases.items():
+            self.assertEqual(cards.why_for(command), line_words(None, key), command)
         self.assertEqual(cards.why_for("ls -la"), cards.NOT_ALLOWED)
         self.assertEqual(cards.why_for("curl https://x"), cards.NOT_ALLOWED)
 
@@ -266,7 +266,7 @@ class LeftOut(unittest.TestCase):
         self.assertEqual(card["question"], "The helper left out: Left out the calendar link "
                          "(because Reminders go out by text only). Keep it out, or put it back?")
         self.assertEqual(card["source"], "left-out")
-        self.assertEqual(card["why_person"], PERSON_LIST[11])
+        self.assertEqual(card["why_person"], line_words(None, "smaller"))
         self.assertEqual(card["part"], {"id": "reminders", "title": "reminder texts"})
         self.assertEqual(card["at"], "2026-12-05T18:04:09Z")
 

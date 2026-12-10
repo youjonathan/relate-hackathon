@@ -514,7 +514,7 @@ def test_with_no_key_and_no_relay_it_says_none_and_posting_is_503(copy_dir):
     try:
         assert page.get("/api/assistant") == (200, {"source": "none", "model": "claude-opus-5-5", "relay_host": None})
         status, answer = page.post("/api/suggestions", {"pasted": PASTED, "version": "version-2"})
-        assert status == 503 and answer["ok"] is False and "not connected" in answer["reason"]
+        assert status == 503 and answer["ok"] is False and answer["reason"] == assistant.NOT_CONNECTED
         assert page.get("/api/suggestions")[1]["suggestions"] == []
         assert page.get("/api/changes")[0] == 200  # the rest is as before
         assert not (copy_dir / "suggestions").exists()

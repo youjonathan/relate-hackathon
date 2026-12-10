@@ -35,24 +35,25 @@ from .invitewrites import InviteWrites
 from .talkchatwrites import TalkChatWrites
 from .talknextwrites import TalkNextWrites
 from .talkwrites import TalkWrites
+from .video.routes import VideoRoutes
 
 DEFAULT_PORT = 8770
 MAX_BODY = 1_000_000  # bytes; the most a write request may carry (a record line is at most this)
 ADDRESSES = ["/api/copies", "/api/changes", "/api/changes/<id>", "/api/helpers", "/api/graph",
              "/api/assistant", "/api/suggestions", "/api/suggestions/<id>", "/api/passkey", "/api/demo", "/api/event",
              "/api/event/suggest/<id>", "/api/research", "/api/queue", "/api/decided", "/api/switches", "/api/questions", "/api/listings",
-             "/api/talk", "/api/talk/next", "/api/talk/chat", "/api/talk/<id>", "/api/invite", "/api/room",
+             "/api/talk", "/api/talk/next", "/api/talk/chat", "/api/talk/<id>", "/api/invite", "/api/room", "/api/rights",
              "/api/agents", "/api/agents/weekly/<id>", "/api/agents/<run>/<n>/diff"]
 WRITE_ADDRESSES = ["/api/drafts", "/api/drafts/<id>", "/api/drafts/<id>/preview",
                    "/api/drafts/<id>/challenge", "/api/drafts/<id>/sign", "/api/drafts/<id>/drop", "/api/listings/<id>/end", "/api/admission",
                    "/api/suggestions", "/api/demo/drafts", "/api/demo/runs", "/api/event/suggest",
-                   "/api/event/drafts", "/api/answers/drafts", "/api/judgments/drafts", "/api/overturns/drafts", "/api/asks/drafts", "/api/research/crew", "/api/research/crew/stop", "/api/research/share", "/api/queue/seen", "/api/talk", "/api/talk/<id>/handout", "/api/talk/<id>/message", "/api/talk/<id>/answer", "/api/talk/next/dismiss", "/api/talk/next/seen", "/api/talk/reply", "/api/talk/chat/read",
+                   "/api/event/drafts", "/api/answers/drafts", "/api/judgments/drafts", "/api/overturns/drafts", "/api/asks/drafts", "/api/rights/drafts", "/api/research/crew", "/api/research/crew/stop", "/api/research/share", "/api/queue/seen", "/api/talk", "/api/talk/<id>/handout", "/api/talk/<id>/message", "/api/talk/<id>/answer", "/api/talk/next/dismiss", "/api/talk/next/seen", "/api/talk/reply", "/api/talk/chat/read",
                    "/api/questions/drafts", "/api/questions/<id>/build", "/api/invite",
                    "/api/agents/start", "/api/agents/overnight", "/api/agents/weekly", "/api/agents/<run>/<n>/merge"]
 APP_DIR = Path(__file__).resolve().parent / "app"
 SWITCHES_FILE = switch_file.FILE   # the one place a screen is switched on (docs/app-screens.md)
 SWITCHES_ENV = switch_file.ENV          # comma-separated names switched on for this run, over the file
-SCREENS = ("graph", "product", "change", "helpers", "new", "notes", "demo", "event", "agents", "research", "talk", "question")
+SCREENS = ("graph", "product", "change", "helpers", "new", "notes", "demo", "event", "agents", "rights", "research", "talk", "question", "video")
 FRAME_FILES = {"queue.js": "text/javascript", "queue.css": "text/css", "talk-next.js": "text/javascript", "talk-next.css": "text/css",
                "talk-record.js": "text/javascript", "talk-record.css": "text/css",
                "talk-chat.js": "text/javascript", "talk-chat.css": "text/css", "talk-dock.js": "text/javascript", "talk-dock.css": "text/css"}   # the queue panel and the talk box (docs/app-screens.md)
@@ -69,7 +70,7 @@ APP_FILES = {"index.html": "text/html", "look.css": "text/css", "invite.js": "te
              **{f"screen-{n}.js": "text/javascript" for n in SCREENS},
              **{f"screen-{n}.css": "text/css" for n in SCREENS if n != "graph"}}  # the only names under /app/
 PAGE_POLICY = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
-               "font-src 'self'; connect-src 'self'; img-src 'self' data:; "
+               "font-src 'self'; connect-src 'self'; img-src 'self' data:; media-src 'self'; "
                "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 
 
@@ -111,10 +112,22 @@ def carry_on(copy_dir=None) -> bool:
     return switches(copy_dir).get("carry_over") is True
 
 
+def rights_on(copy_dir=None) -> bool:
+    """Whether the Rights screen is switched on (`team_calls`), read at each request as `talk_on` reads its switch: while it
+    is off `/api/rights` and `/api/rights/drafts` answer exactly as an address the server does not know."""
+    return switches(copy_dir).get("team_calls") is True
+
+
 def room_on(copy_dir=None) -> bool:
     """Whether room readings are switched on (`room`), read at each request as `talk_on` reads its switch: while it is
     off `/api/room` answers exactly as an address the server does not know."""
     return switches(copy_dir).get("room") is True
+
+
+def video_on(copy_dir=None) -> bool:
+    """Whether the demo video is switched on (`video`), read at each request as `talk_on` reads its switch: while it is
+    off every `/api/video` address answers exactly as an address the server does not know."""
+    return switches(copy_dir).get("video") is True
 
 
 def log(text: str) -> None:
@@ -217,6 +230,8 @@ class Handler(BaseHTTPRequestHandler):
             return ("overturn_draft", None)
         if path == "/api/asks/drafts" and carry_on(self.server.data.root):
             return ("ask_draft", None)
+        if path == "/api/rights/drafts" and rights_on(self.server.data.root):
+            return ("rights_draft", None)
         if path == "/api/research/crew":
             return ("crew_start", None)
         if path == "/api/research/crew/stop":
@@ -227,6 +242,8 @@ class Handler(BaseHTTPRequestHandler):
             return ("queue_seen", None)
         if path == "/api/talk" and talk_on(self.server.data.root):
             return ("talk_ask", None)
+        if (path == "/api/video" or path.startswith("/api/video/")) and video_on(self.server.data.root):
+            return ("video", path)
         parts = path.split("/")
         if len(parts) == 5 and parts[:3] == ["", "api", "talk"] and parts[4] == "handout" and talk_on(self.server.data.root):
             return ("talk_handout", parts[3])
@@ -326,6 +343,7 @@ class Handler(BaseHTTPRequestHandler):
                  "judgment_draft": lambda: w.make_judgment_draft(body),
                  "overturn_draft": lambda: w.make_overturn_draft(body),
                  "ask_draft": lambda: w.make_ask_draft(body),
+                 "rights_draft": lambda: w.make_rights_draft(body),
                  "crew_start": lambda: self.server.crew.start(body), "crew_stop": lambda: self.server.crew.stop(body),
                  "research_share": lambda: self.server.crew.share(body),
                  "queue_seen": lambda: self.server.queue.seen(body),
@@ -338,13 +356,19 @@ class Handler(BaseHTTPRequestHandler):
                  "talk_reply": lambda: self.server.talk_chat.reply(body),
                  "talk_chat_read": lambda: self.server.talk_chat.read(body),
                  "invite_make": lambda: self.server.invite.make(body),
+                 "video": lambda: self.server.video.post(draft_id, body),
                  "question_draft": lambda: self._question_draft(w, body),
                  "question_build": lambda: self._question_build(w, draft_id, body),
                  "preview": lambda: w.preview(draft_id), "challenge": lambda: w.challenge(draft_id),
                  "sign": lambda: w.sign(draft_id, body), "drop": lambda: w.drop_listing(draft_id),
                  "end_listing": lambda: w.end_listing(draft_id),
                  "agents": lambda: agentroutes.post(self.server, draft_id, body)}
-        ask = calls[name]
+        if draft_id and draft_id.startswith("rights-") and name in ("preview", "challenge", "sign", "drop") \
+                and not rights_on(self.server.data.root):   # a rights draft is not there while the switch is off
+            def ask():
+                raise WriteError(404, "there is no such draft")
+        else:
+            ask = calls[name]
         if turn:
             ask = lambda ask=ask: self._noting(turn, ask())
         self._answer(ask)
@@ -388,6 +412,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._answer(self.server.writes.list_drafts)
             elif path == "/api/listings":
                 self._answer(self.server.writes.listings)
+            elif path.startswith("/api/drafts/rights-") and not rights_on(data.root):
+                self._json(404, {"ok": False, "reason": "there is no such draft"})
             elif path.startswith("/api/drafts/"):
                 self._answer(lambda: self.server.writes.get_draft(path[len("/api/drafts/"):]))
             elif path == "/api/demo":
@@ -416,6 +442,10 @@ class Handler(BaseHTTPRequestHandler):
                 self._answer(lambda: self.server.talk.get_turn(path[len("/api/talk/"):]))
             elif path == "/api/invite" and invite_on(self.server.data.root):
                 self._answer(self.server.invite.get)
+            elif path == "/api/rights" and rights_on(self.server.data.root):
+                self._answer(self.server.writes.get_rights)
+            elif (path == "/api/video" or path.startswith("/api/video/")) and video_on(self.server.data.root):
+                self.server.video.read(self, path)
             elif path == "/api/room" and room_on(self.server.data.root):
                 self._json(200, {"rooms": data.rooms()})
             elif path == "/api/questions":
@@ -492,6 +522,7 @@ def make_server(copy_dir, port: int = DEFAULT_PORT, person: str | None = None,
     server.talk_next = TalkNextWrites(copy_dir, person, data, project)
     server.talk_chat = TalkChatWrites(copy_dir, person, data, server.talk, server.talk_next, server.writes, project)
     server.invite = InviteWrites(copy_dir, person)
+    server.video = VideoRoutes(copy_dir, person, project, server.writes, data)
     server.person = person
     server.headsup = TalkHeadsUp(copy_dir, person, lambda: talk_on(copy_dir), log)   # checks every 30 seconds while the talk switch is on
     server.headsup.start()

@@ -40,6 +40,7 @@ class Fake:
         self.answers = []
         self.unknown = False
         self.slow = False
+        self.down = False
         self.asked = 0
 
     def rights(self):
@@ -62,6 +63,8 @@ def fake(monkeypatch):
     def call(copy_dir, request, timeout=2.0):
         if request.get("op") == "rights":
             f.asked += 1
+            if f.down:
+                raise client.GatekeeperDown
             if f.slow:
                 raise client.NoAnswer
             if f.unknown:
@@ -388,6 +391,31 @@ def test_a_changed_rights_is_told_once(world, ups, fake):
     fake.who["delete"] = "ai"
     assert "The team's rights changed: delete: person to ai" in told(prompt(world, "b"))
     assert "rights changed" not in told(prompt(world, "c"))
+
+
+@pytest.mark.parametrize("program", ["claude-code", "codex"])
+def test_a_changed_rights_is_told_at_the_helpers_next_step_once(world, ups, fake, program):
+    """An overnight helper gets one prompt: it hears a flip at the step after its next tool call."""
+    started(world, ups)
+    assert "rights changed" not in told(post(world, program=program))
+    fake.who["delete"] = "ai"
+    assert "The team's rights changed: delete: person to ai" in told(post(world, program=program))
+    assert "rights changed" not in told(post(world, program=program))
+    assert "rights changed" not in told(prompt(world, "later", program=program))
+
+
+def test_a_flip_is_heard_once_and_a_gatekeeper_that_stops_and_returns_tells_nothing_more(world, ups, fake):
+    """With `up` down the starter is not the new baseline: no false "person to ai" and no second telling when it returns."""
+    started(world, ups)
+    assert "rights changed" not in told(post(world))
+    fake.who["delete"] = "ai"
+    assert "The team's rights changed: delete: person to ai" in told(post(world))
+    fake.down = True
+    assert "rights changed" not in told(post(world))
+    assert "rights changed" not in told(post(world))
+    fake.down = False
+    assert "rights changed" not in told(post(world))
+    assert "rights changed" not in told(prompt(world, "later"))
 
 
 # ---- who: ai and draft -----------------------------------------------------------------------------------

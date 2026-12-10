@@ -475,16 +475,18 @@ def unsafe_reason(folder: Path, branch: str, integration: str, fallback_start: s
     return unsafe_check(folder, branch, integration, fallback_start, start, expected_token, shallow_file)[0]
 
 
-def _person_line(number: int) -> str:
-    try:
-        return prompt.PERSON_LIST[number - 1]
-    except (AttributeError, IndexError):
-        return f"line {number} of the list of what only a person decides"
+def _person_line(key: str) -> str:
+    """The starter's words for the Rights line `key`; the run puts the words of its own Rights record in
+    place of them from the result's "card_line"."""
+    return prompt.line_words(None, key)
 
 
-def _refused(reason: str, question: str, why: str) -> dict:
-    return {"merged": False, "commit": None, "tests_passed": None, "reason": reason,
-            "card_question": question, "card_why": why}
+def _refused(reason: str, question: str, why: str, line: str | None = None) -> dict:
+    out = {"merged": False, "commit": None, "tests_passed": None, "reason": reason,
+           "card_question": question, "card_why": why}
+    if line:
+        out["card_line"] = line
+    return out
 
 
 @contextlib.contextmanager
@@ -549,7 +551,7 @@ def _moved_check(tree: Path, log_path: Path | None) -> dict | None:
     if first:
         result.update(card_question=f"{branch} was moved by something other than the run (from {_short(expected)} to "
                                     f"{_short(found)}); nothing more was merged tonight. Who looks at it?",
-                      card_why=_person_line(11))
+                      card_why=_person_line("signin"), card_line="signin")
     return result
 
 
@@ -625,8 +627,8 @@ def _try_merge(integration_worktree: Path, branch: str, test_cmd: str | None, ti
     stored token cannot be read though the run's helpers used it) merges nothing and says so in the reason.
     Returns {"merged","commit","tests_passed","reason"}, plus "tests_sandboxed": False when the test
     command ran without `sandbox-exec` (then the reason says so), plus "card_question" and "card_why" when
-    the refusal is one a person must look at: "card_why" is the line of `prompt.PERSON_LIST` that applies
-    (the token or a key in the history: line 11) or "a call the run does not let a helper make" (the hooks' own
+    the refusal is one a person must look at: "card_why" is the words of the team's Rights line that applies
+    (the token or a key in the history: the line `signin`, named in "card_line" so the run can use its own record's words) or "a call the run does not let a helper make" (the hooks' own
     files changed), and "card_question" is one plain question."""
     tree = Path(integration_worktree)
     if not test_cmd or not str(test_cmd).strip():
@@ -649,11 +651,11 @@ def _try_merge(integration_worktree: Path, branch: str, test_cmd: str | None, ti
     if held == KEYS_REASON:
         return _refused(KEYS_REASON,
                         f"{branch} holds a private key of the kit in its history; it is not merged. Who removes it?",
-                        _person_line(11))
+                        _person_line("signin"), "signin")
     if held:
         return _refused(TOKEN_REASON,
                         f"{branch} holds the stored Claude token in its history; it is not merged. Who removes it?",
-                        _person_line(11))
+                        _person_line("signin"), "signin")
     branch_ref = _git(tree, "symbolic-ref", "-q", "HEAD").stdout.strip() or None
     before = _head(tree)
     done = _git(tree, "merge", "--no-ff", "--no-commit", tip)

@@ -26,8 +26,8 @@ from .pagedata import PageDataError
 
 TURN_ID = re.compile(r"talkturn-[a-z0-9][a-z0-9-]{0,40}-[0-9a-f]{16}")
 TURNS_AT_ONCE = 3   # turns being answered in one server process; more would only spend the key
-NO_KEY = ("no assistant is connected: Claude Code on this laptop is not signed in (open Terminal, run claude once "
-          "and sign in)")  # stand-in words: Jonathan's pick
+NO_KEY = ("Claude Code on this laptop is not signed in (open Terminal, run claude once "
+          "and sign in)")
 FAILED = "Something went wrong while answering. Try again."
 CANNOT_CHECK = "This laptop could not check whether it may share talk turns."
 BROKEN = "The question holds a character that cannot be kept."
@@ -107,6 +107,12 @@ class TalkWrites:
         return {**own, "heard_at": None, "said_back": None} if isinstance(own, dict) else None
 
     def _shown(self, rec: dict, shared: bool, reason: str, sent: dict | None = None) -> dict:
+        shown = self._shown_turn(rec, shared, reason, sent)
+        if switches.is_on("video", self.root):   # the offer of a check of the team's video, while the switch is on
+            shown["video_offer"] = rec.get("video_offer") if rec.get("status") == "ready" else None
+        return shown
+
+    def _shown_turn(self, rec: dict, shared: bool, reason: str, sent: dict | None = None) -> dict:
         message = self._message_shown(rec, sent)
         return {"id": rec["id"], "at": rec.get("at", ""), "by": rec.get("by", ""), "asked": rec.get("asked", ""),
                 "status": rec.get("status", "failed"), "reason": rec.get("reason", ""),
@@ -355,7 +361,9 @@ class TalkWrites:
             offers.update(agents=sorted(ctx["agents"]))
         if not first:
             offers.update(questions=talk.questions_allowed(research._kinds_in_force(self.root), self.root),
-                          idea=self._idea_id())
+                          idea=self._idea_id(), calls=talk.team_calls(self.data))
+        if not first and switches.is_on("video", self.root):
+            offers.update(video=True)   # the answer may offer a check of the team's video (docs/talk.md)
         offers = offers or None
         raw, facts, looked = talk.ask_looking_back(asked, facts, state, first, offers, lookback)
         checked = talk.validate_answer(raw, facts, state, asked, first, offers, looked)
@@ -377,6 +385,9 @@ class TalkWrites:
             line = (f"Hand “{ctx['parts'][o['part']]}” to {o['laptop']}'s laptop." if o["laptop"]
                     else f"Take “{ctx['parts'][o['part']]}” back from every laptop.")
             done["offer"] = {**o, "line": line}
+        if checked.get("video"):
+            from .video import talkbits
+            done["video_offer"] = talkbits.newest_cut(self.root)
         if checked["message"] is not None:
             m = checked["message"]
             done["message_offer"] = {"agent": m["agent"], "name": ctx["agents"][m["agent"]]["name"], "words": m["words"]}

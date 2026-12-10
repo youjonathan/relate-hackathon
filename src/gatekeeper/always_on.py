@@ -69,9 +69,13 @@ def _shown(text, limit: int = 40) -> str:
 
 
 class AlwaysOn:
-    def __init__(self, gk: Gatekeeper, shared, helper: str, every: float, project=None):
+    def __init__(self, gk: Gatekeeper, shared, helper: str, every: float, project=None, push_marker=None):
         self.gk, self.copy = gk, gk.copy
         self.shared, self.helper, self.every = Path(shared), helper, every
+        # git mode only (`--push-marker`): after a sync round that follows an accepted person's change, this file is
+        # written so the bridge pushes at once; it lives outside the shared folder and holds only the time
+        self.push_marker = Path(push_marker) if push_marker is not None else None
+        self._marker_due = False
         self.stop_event = threading.Event()
         self.sync_now = threading.Event()
         self._stopping = False
@@ -270,17 +274,29 @@ class AlwaysOn:
 
     def _sync_loop(self) -> None:
         while not self.stop_event.is_set():
+            due, self._marker_due = self._marker_due, False  # a change accepted from here on waits for the next round
             try:
                 self.sync_round()
+                if due:
+                    self._leave_push_marker()
             except Exception as e:
                 if self.stop_event.is_set():
                     return
+                self._marker_due = self._marker_due or due
                 self._last_sync = {"at": _now(), "error": f"{type(e).__name__}: {e}"}
                 print(f"warning: sync did not finish ({type(e).__name__}: {e})",
                       file=sys.stderr, flush=True)
                 self._write_state_quietly()
             self.sync_now.wait(self.every)
             self.sync_now.clear()
+
+    def _leave_push_marker(self) -> None:
+        """Tell the git-mode bridge a person's change is in the shared folder now (nothing without `--push-marker`)."""
+        if self.push_marker is None:
+            return
+        with contextlib.suppress(OSError):
+            self.push_marker.parent.mkdir(parents=True, exist_ok=True)
+            _atomic_write(self.push_marker, f"{_now()}\n")
 
     def _ensure_wake_thread(self) -> None:
         """Start the `gatekeeper-wake` thread once the switch `wake` is read on (at the start and after each sync round);
@@ -596,6 +612,7 @@ class AlwaysOn:
                               "(text)")
             out = submit(person, statement, assertion, credential)
         if out.outcome == "accepted":
+            self._marker_due = True  # the bridge is told after the round that shares it
             self.sync_now.set()  # share it straight away
             self.wake_now.set()  # and wake a Codex session that has not heard it
             self.tests_now.set()  # and see whether a demo test is to run again
@@ -889,11 +906,11 @@ class AlwaysOn:
         return self._read(read)
 
 
-def run(copy_dir, shared, helper: str, every: float, project=None) -> int:
+def run(copy_dir, shared, helper: str, every: float, project=None, push_marker=None) -> int:
     """Run `up` until SIGTERM or Ctrl-C; returns 0 after a clean close."""
     root = Path(copy_dir).resolve()
     gk = Gatekeeper.open(root, lock_attempts=4)
-    up = AlwaysOn(gk, shared, helper, every, project)
+    up = AlwaysOn(gk, shared, helper, every, project, push_marker)
     for signum in (signal.SIGTERM, signal.SIGINT):
         signal.signal(signum, lambda *_: up.stop_event.set())
     try:

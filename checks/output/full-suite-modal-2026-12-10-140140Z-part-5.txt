@@ -1,0 +1,41 @@
+Full test suite on Modal, 2026-12-10 14:01:40 UTC, part 5 of 5
+Commit tested: e07c296f1666e636c250379df35bc650a997baaf (tracked files clean)
+Machine per group: 2 CPUs, 2048 MB, Linux 4.19.0-gvisor x86_64; parts run: 1 of 5
+Totals: 1729 passed, 18 skipped, 10 deselected across 59 of 283 test files (part 5 of 5: these Totals cover this part only)
+Whole run: 1610 s wall clock
+CPU-seconds: 3212 reserved (container seconds x 2 CPUs), 1390 used by setup and pytest
+Per part:
+  part 5 of 5: estimate 60 CPU-minutes, reserved 53.5 CPU-minutes, used 23.2, 1 containers, 1610 s wall clock
+Per group:
+  part 5 group 1: 59 files, setup 2 s, tests 1603 s, container 1606 s, CPU used 1390 s: 1729 passed, 18 skipped, 10 deselected in 1600.88s (0:26:40)
+
+===== part 5 group 1 files: tests/test_actions.py tests/test_already_built_hooks.py tests/test_bloom_js.py tests/test_changes.py tests/test_clash_convergence.py tests/test_copy.py tests/test_crew.py tests/test_crew_agents_not_helpers.py tests/test_demo_state.py tests/test_demo_tests_cli.py tests/test_desktop.py tests/test_fast_hooks.py tests/test_frame_copy_js.py tests/test_helpers_questions.py tests/test_join_paths_panel.py tests/test_join_paths_seam.py tests/test_listing_row.py tests/test_name.py tests/test_opencode_hooks.py tests/test_overnight_check.py tests/test_overnight_keychain_guard.py tests/test_overnight_prompt.py tests/test_overnight_safety.py tests/test_overnight_switch.py tests/test_overnight_workspace.py tests/test_pageserver.py tests/test_passkeys.py tests/test_permissions.py tests/test_plain_words.py tests/test_question_hooks.py tests/test_question_reads.py tests/test_queue_questions.py tests/test_raised_seam.py tests/test_real_session_run.py tests/test_research_start.py tests/test_saved_sessions.py tests/test_screen_agents.py tests/test_screen_demo.py tests/test_screen_demo_tests.py tests/test_screen_graph_links.py tests/test_screen_judgment_cards.py tests/test_screen_new_plan.py tests/test_screen_new_question.py tests/test_screen_product.py tests/test_screen_talk_dock.py tests/test_session.py tests/test_sessions.py tests/test_slip_sharing.py tests/test_slips.py tests/test_store.py tests/test_talk_chat_fixb.py tests/test_talk_chat_fixe.py tests/test_talk_demo_tests.py tests/test_talk_headsup.py tests/test_talk_lookback.py tests/test_talk_record.py tests/test_talk_routes.py tests/test_wake_joint.py tests/test_web_story.py
+--- ./setup output
+setup: platform Linux x86_64, relate file relate-linux-amd64
+setup: making .venv with uv
+setup: installed requirements.txt into .venv
+setup: downloading relate-linux-amd64
+setup: checked the SHA256 and saved .tools/relate
+setup done in 3 s. Run ./try
+--- pytest output
+...........................................................................................................................................................................................................................................................................................................s.........................................................................................................................................................................................................................................................................................................................................................ssss..ssss.ss............................................................................................................................................................................................................................................................................s...................ss................s...........................s...................ss.............................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................                                                                                                                                                                                                                                                      [100%]
+=========================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================== short test summary info ============================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================================
+SKIPPED [1] tests/test_crew.py:315: the commit before the crew's kinds is not in this checkout
+SKIPPED [1] tests/test_overnight_safety.py:232: no sandbox-exec on this machine
+SKIPPED [1] tests/test_overnight_safety.py:240: no sandbox-exec on this machine
+SKIPPED [1] tests/test_overnight_safety.py:249: no sandbox-exec on this machine
+SKIPPED [1] tests/test_overnight_safety.py:271: no sandbox-exec on this machine
+SKIPPED [1] tests/test_overnight_safety.py:304: no sandbox-exec on this machine
+SKIPPED [1] tests/test_overnight_safety.py:325: no sandbox-exec on this machine
+SKIPPED [1] tests/test_overnight_safety.py:338: no sandbox-exec on this machine
+SKIPPED [1] tests/test_overnight_safety.py:360: no sandbox-exec on this machine
+SKIPPED [1] tests/test_overnight_safety.py:386: no sandbox-exec on this machine
+SKIPPED [1] tests/test_overnight_safety.py:403: no sandbox-exec on this machine
+SKIPPED [1] tests/test_real_session_run.py:91: no live folder here to point a link at
+SKIPPED [1] tests/test_real_session_run.py:294: this machine has no rsync, which the copy needs
+SKIPPED [1] tests/test_real_session_run.py:317: this copy of the repo has no .git, so `git archive HEAD` has nothing to send
+SKIPPED [1] tests/test_real_session_run.py:604: this copy of the repo has no .git, so `git archive HEAD` has nothing to send
+SKIPPED [1] tests/test_real_session_run.py:993: this machine has no rsync, which the copy needs
+SKIPPED [2] tests/test_real_session_run.py:1291: this checkout has the extras' code
+1729 passed, 18 skipped, 10 deselected in 1600.88s (0:26:40)
+

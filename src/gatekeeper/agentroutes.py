@@ -45,7 +45,7 @@ from pathlib import Path
 
 from . import decided, hooks, sessions
 from .appwrites import WriteError
-from .overnight import cards, claude, donewhen, layout, merge, plan, procs, runner, safety, summary, workspace
+from .overnight import cards, claude, donewhen, layout, merge, plan, procs, prompt, runner, safety, summary, workspace
 from .overnight.layout import OvernightError, RunPaths
 
 NO_PROJECT = "the page server was started without --project, so the Agents screen has no project"
@@ -940,7 +940,9 @@ def _click_merge(run: RunPaths, data: dict, n: int) -> dict:
                                              "reason": result["reason"], "at": at})
             if result.get("card_question"):
                 cards.save(run, [cards._card(part, n, result["card_question"], result.get("reason") or "",
-                                             result.get("card_why") or cards.NOT_ALLOWED, "refused-call", None)])
+                                             (prompt.line_words(plan.read_rights(kit.copy), result["card_line"])
+                                              if result.get("card_line") else result.get("card_why") or cards.NOT_ALLOWED),
+                                             "refused-call", None)])
             if result["merged"]:
                 record = layout.read_json(paths.record) or record
                 record["merge"] = {"commit": result["commit"], "at": at, "tests_passed": result["tests_passed"]}

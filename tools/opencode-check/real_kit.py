@@ -1,6 +1,6 @@
 """The real-kit OpenCode check, run inside the Modal container (modal_real.py), never on the laptop.
 
-    real_kit.py CASE OUT_DIR        CASE: tell | stop | wake | sayback | files | record | child | oldkit | all
+    real_kit.py CASE OUT_DIR        CASE: tell | stop | wake | sayback | files | record | child | oldkit | worktree | all
 
 Real OpenCode (`@opencode/cli`), the real plugin (`src/gatekeeper/opencode/relate.ts`), the real hook program
 (`python -m gatekeeper.hooks run|wait --program opencode`), a real `up` and real signed versions; only the model is a
@@ -38,7 +38,7 @@ ROW_CHOICE = "choice-laptop-keyboardrow"
 V2, V3 = "version-laptop-v2", "version-laptop-v3"
 V2_WORDS, V3_WORDS = "You paste earlier copies from the keyboard", "You paste from the menu bar"
 PORT = 19001
-CASES = ("tell", "stop", "wake", "sayback", "files", "record", "child", "oldkit")
+CASES = ("tell", "stop", "wake", "sayback", "files", "record", "child", "oldkit", "worktree")
 SETTLE = 8            # seconds an idle session sits before a version is signed
 WAKE_WAIT = 150       # seconds to wait for a request that no keystroke caused
 WAKE_MARKS = (hooks.WAKE_READ, hooks.WAKE_QUIET)
@@ -199,15 +199,35 @@ exit $code
 """
 
 
-def make_project(c: Case, world, mode: str, reject_wait: bool = False):
-    proj = c.root / "project"
-    (proj / ".opencode" / "plugins").mkdir(parents=True)
-    git("init", "-q", "-b", "main", cwd=proj)
-    (proj / "README.md").write_text("a throwaway project\n")
-    shutil.copy(REPO / "src" / "gatekeeper" / "opencode" / "relate.ts", proj / ".opencode" / "plugins" / "relate.ts")
-    git("add", ".", cwd=proj)
-    git("commit", "-qm", "one", cwd=proj)
-    kit_file = Path(hooks.write_kit(proj, world.laptop, JONATHAN, mode))
+def make_project(c: Case, world, mode: str, reject_wait: bool = False, shared: bool = False):
+    """`shared`: the project is the main folder of a shared install (`hooks install --shared --opencode`), its files committed;
+    the folder OpenCode runs in is then a new `git worktree add` folder made after that commit."""
+    main = c.root / "project"
+    proj = c.root / "later" if shared else main
+    (main / ".opencode" / "plugins").mkdir(parents=True)
+    git("init", "-q", "-b", "main", cwd=main)
+    (main / "README.md").write_text("a throwaway project\n")
+    if shared:
+        git("add", ".", cwd=main)
+        git("commit", "-qm", "one", cwd=main)
+        done = subprocess.run([PYTHON, "-m", "gatekeeper.hooks", "install", str(main), "--copy", str(world.laptop), "--person", JONATHAN,
+                               "--mode", mode, "--shared", "--opencode"], capture_output=True, text=True,
+                              env={**os.environ, "PYTHONPATH": str(REPO / "src"), "DO_NOT_TRACK": "1"}, cwd=main)
+        (c.out / "install-shared.txt").write_text(done.stdout + done.stderr)
+        assert done.returncode == 0, done.stderr
+        kit_file = Path(hooks.common_dir(main)) / hooks.KIT_NAME
+        git("add", "-A", cwd=main)
+        git("commit", "-qm", "relate shared hook files", cwd=main)
+        c.mark("shared install done and committed in the main folder", files=git("show", "--stat", "--format=", "HEAD", cwd=main).split("\n"))
+        git("worktree", "add", "-q", "-b", "later", str(proj), cwd=main)
+        c.mark("worktree made after the commit", folder=str(proj), plugin_there=(proj / hooks.OPENCODE_PLUGIN_PATH).is_file(),
+               plugin_same=(proj / hooks.OPENCODE_PLUGIN_PATH).read_bytes() == (REPO / "src" / "gatekeeper" / "opencode" / "relate.ts").read_bytes(),
+               kit_file=str(kit_file), kit_in_common_folder=str(hooks.common_dir(proj)))
+    else:
+        shutil.copy(REPO / "src" / "gatekeeper" / "opencode" / "relate.ts", main / ".opencode" / "plugins" / "relate.ts")
+        git("add", ".", cwd=main)
+        git("commit", "-qm", "one", cwd=main)
+        kit_file = Path(hooks.write_kit(proj, world.laptop, JONATHAN, mode))
     wrapper = c.root / "relatepy.sh"
     calls = c.out / "hook-calls"
     wrapper.write_text(WRAPPER.replace("__DIR__", str(calls)).replace("__PY__", PYTHON).replace("__REJECT__", "1" if reject_wait else "0"))
@@ -252,7 +272,7 @@ def decide_command(world):
 def scenario(name, c, world):
     hold = str(c.root / "hold-v2")
     claim = sh(claim_of(world))
-    if name == "tell":
+    if name in ("tell", "worktree"):
         return [claim, sh("echo working > work.txt", hold_until=hold), {"text": "Done with the step (stand-in)."}]
     if name == "stop":
         return [claim, sh("echo ran > ran.txt", hold_until=hold), {"text": "Understood (stand-in)."}]
@@ -286,6 +306,7 @@ SPECS = {
     "wake": {"mode": "tell", "switches": "wake", "service": True, "mid": False},
     "child": {"mode": "tell", "switches": "wake", "service": True, "mid": False},
     "oldkit": {"mode": "tell", "switches": "wake", "service": True, "mid": False, "reject_wait": True},
+    "worktree": {"mode": "tell", "switches": "", "service": False, "mid": True, "shared": True},
 }
 
 # ---- reading what the model was sent ----------------------------------------------------------
@@ -398,7 +419,7 @@ def run_case(name: str, out_root: Path) -> dict:
         if name in ("wake", "oldkit"):
             sign(world, second())  # version 2 is there before the session; version 3 comes while it sits idle
             c.mark("version 2 signed before the session")
-        proj = make_project(c, world, spec["mode"], spec.get("reject_wait", False))
+        proj = make_project(c, world, spec["mode"], spec.get("reject_wait", False), spec.get("shared", False))
         scen = scenario(name, c, world)
         scen_file = c.root / "scenario.json"
         scen_file.write_text(json.dumps(scen, indent=1))
@@ -533,7 +554,7 @@ def judge(name, c: Case, world, proj, result, t_sign):
         result["session_start_facts_names_claim"] = "gatekeeper.hooks claim" in facts
     ok["agent_recorded"] = bool(g["agents"]) and not isinstance(g["agents"], dict)
     ok["claim_made_a_work"] = bool(g["took"]) and not isinstance(g["took"], dict)
-    if name in ("tell", "sayback"):
+    if name in ("tell", "sayback", "worktree"):
         r3 = reqs.get(3)
         if r3:
             body = whole(r3[1])
@@ -544,6 +565,19 @@ def judge(name, c: Case, world, proj, result, t_sign):
             ok["version_2_facts_in_next_request"] = V2_WORDS in body
         ok["claim_command_in_start_facts"] = bool(result.get("session_start_facts_names_claim"))
         ok["heard_version_2"] = any(r["version"] == V2 for r in g["heard"])
+    if name == "worktree":
+        # the plugin was found through the new folder's own committed file, and the kit through the git common folder
+        calls_run = [x for x in calls if x["kind"] == "run"]
+        main = c.root / "project"
+        ok["plugin_committed_in_the_new_folder"] = bool(git("ls-files", ".opencode/plugins/relate.ts", cwd=proj).strip())
+        ok["kit_file_in_the_git_common_folder"] = (main / ".git" / "relate-kit.env").is_file() and not (proj / "relate-kit.env").exists()
+        ok["new_folder_is_a_worktree_not_the_main_folder"] = (proj / ".git").is_file() and proj != main
+        starts = [x for x in calls_run if x["event"] == "SessionStart"]
+        ok["hook_calls_ran_in_the_new_folder"] = bool(starts) and all(str(proj) in (rd_in(c, x) or "") for x in starts)
+        ok["session_registered_in_the_new_folder"] = bool(g["sessions"]) and not isinstance(g["sessions"], dict)
+        ok["no_state_folder_in_main_status"] = "relate-hooks" not in git("status", "--porcelain", "--untracked-files=all", cwd=main)
+        result["found_via"] = {"plugin": str(proj / ".opencode/plugins/relate.ts"), "kit": str(main / ".git" / "relate-kit.env"),
+                               "agent_names": [a["name"] for a in g["agents"]] if not isinstance(g["agents"], dict) else None}
     if name == "sayback":
         ok["say_back_command_in_facts"] = "gatekeeper.hooks say-back" in whole(reqs[3][1]) if 3 in reqs else False
         ok["said_back_in_graph"] = any(r["version"] == V2 for r in g["said_back"])
