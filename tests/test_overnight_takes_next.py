@@ -139,8 +139,8 @@ def test_a_part_a_person_handed_to_this_laptop_goes_first_with_its_brief_in_the_
     assert done.returncode == 0, done.stdout + done.stderr
     records = kitchen.records()
     order = leaves(kitchen.world.laptop)
-    assert order[-1] == SIGNIN and len(order) == 3
-    assert [r["part"]["id"] for r in records] == [SIGNIN] + [i for i in order if i != SIGNIN]   # the plan's own order has it last
+    assert SIGNIN in order and SIGNIN != order[0] and len(order) == 3   # not first in the plan, so going first shows the hand-off
+    assert [r["part"]["id"] for r in records] == [SIGNIN] + [i for i in order if i != SIGNIN]   # the person's part first, then the plan's order
     data = kitchen.data()
     assert [(t["id"], t["by"]) for t in data["took"]] == [(SIGNIN, "Emma")] + [(i, "") for i in order if i != SIGNIN]
     assert data["took"][0]["why"] == "Emma asked for it first"
