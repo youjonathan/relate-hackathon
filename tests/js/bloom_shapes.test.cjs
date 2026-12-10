@@ -25,6 +25,11 @@ function laid(c, size) {
   return memo.get(key);
 }
 
+function crossingsOf(c, size) {   // worked out once for b1 and b2
+  const m = laid(c, size);
+  return m.crossings || (m.crossings = S.crossings(m.L, m.view));
+}
+
 // runs `check` on every case at every size; it returns a list of problems (empty when fine) or an object of such lists by kind
 function sweep(check, { skip } = {}) {
   const fails = [], kinds = {}, shapes = new Set();
@@ -108,16 +113,14 @@ test('a: no label problems, nothing outside the frame, no overlaps', () => {
 
 test('b1: a graph whose drawn links form a forest has no crossing', () => {
   expectClean('b1', sweep((c, size) => {
-    const { L, view } = laid(c, size);
-    const x = S.crossings(L, view);
+    const x = crossingsOf(c, size);
     return x.all === 0 ? [] : [`${x.all} crossings (${x.path} path, ${x.dim} with a dim line): ${x.pairs.slice(0, 2).join(', ')}`];
   }, { skip: (c) => !c.tree }));
 });
 
 test('b2: no graph has more crossings than links beyond a spanning forest', () => {
   expectClean('b2', sweep((c, size) => {
-    const { L, view } = laid(c, size);
-    const x = S.crossings(L, view);
+    const x = crossingsOf(c, size);
     return x.all <= c.extra ? [] : [`${x.all} crossings, extra ${c.extra}: ${x.pairs.slice(0, 2).join(', ')}`];
   }));
 });
