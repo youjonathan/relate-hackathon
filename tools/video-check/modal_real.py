@@ -52,6 +52,17 @@ WRAPPER = ("#!/bin/sh\n"
            "unset CLAUDECODE ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL ANTHROPIC_FOUNDRY_API_KEY\n"
            "CLAUDE_CODE_OAUTH_TOKEN=$(cat " + TOKEN_FILE + ") && export CLAUDE_CODE_OAUTH_TOKEN\n"
            "exec /home/tester/.local/bin/claude \"$@\"\n")
+# the command the video steps run as `--claude`: it keeps each helper's prompt (the standard input of a `-p` call) in /out/prompts, then runs the real
+# target (`claude`, the wrapper that brings the token, or the stand-in file). The prompt holds no token.
+RECORDER = "/work/record_claude.sh"
+
+
+def recorder_text(target: str) -> str:
+    return ("#!/bin/sh\n"
+            "case \" $* \" in *\" -p \"*) f=/out/prompts/$(date +%s%N)-$$.txt; cat > \"$f\"; exec " + target + " \"$@\" < \"$f\" ;; esac\n"
+            "exec " + target + " \"$@\"\n")
+
+
 # run by the repo's own Python under the user `tester`: draws each template on a real clip and checks the pieces the render relies on
 PARTS = r'''
 import json, subprocess, sys
@@ -174,8 +185,13 @@ def token_for(stand_in: bool, reader=keychain_token) -> str:
 
 
 def claude_command(stand_in: bool) -> str:
-    """The `--claude` command the video steps run: the stand-in file, or `claude` (the wrapper that uses the token file)."""
-    return f"{REPO_IN_BOX}/tests/video_standin.py" if stand_in else "claude"
+    """The `--claude` command the video steps run: the recorder (RECORDER), which runs `target_of(stand_in)`."""
+    return RECORDER
+
+
+def target_of(stand_in: bool) -> str:
+    """What the recorder runs: the stand-in file, or `claude` (the wrapper that uses the token file)."""
+    return f"{REPO_IN_BOX}/tests/video_standin.py" if stand_in else "/usr/local/bin/claude"
 
 
 def video_argv(sub, copy, project, *extra) -> list[str]:
@@ -473,6 +489,10 @@ def run(case: str, case_args: dict, token: str) -> dict:
     box = Box(log)
     os.chmod("/tmp", 0o1777)
     out = Path("/out")
+    (out / "prompts").mkdir(exist_ok=True)
+    os.chown(out / "prompts", box.uid, box.gid)
+    Path(RECORDER).write_text(recorder_text(target_of(not token)))
+    os.chmod(RECORDER, 0o755)
     ok, detail = False, "did not run"
     try:
         if token:

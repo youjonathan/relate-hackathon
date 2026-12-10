@@ -66,7 +66,9 @@ def test_no_argument_list_the_tool_builds_holds_the_token(tmp_path):
         claude = mr.claude_command(stand_in)
         lists.append(mr.video_argv("check", tmp_path / "copy", tmp_path / "p", "--file", "v.mp4", *mr.helper_flags(claude, mr.CAP_USD)))
         lists.append(mr.video_argv("render", tmp_path / "copy", tmp_path / "p", "--first-options", *mr.helper_flags(claude, mr.MAKE_CAP_USD)))
-    assert mr.claude_command(True).endswith("tests/video_standin.py") and mr.claude_command(False) == "claude"
+    assert mr.claude_command(True) == mr.claude_command(False) == mr.RECORDER
+    assert mr.target_of(True).endswith("tests/video_standin.py") and mr.target_of(False) == "/usr/local/bin/claude"
+    assert TOKEN not in mr.recorder_text(mr.target_of(False)) and "/out/prompts" in mr.recorder_text("x") and "exec x" in mr.recorder_text("x")
     for argv in lists:
         assert not any(TOKEN in a or "oat01" in a for a in argv)
     assert TOKEN not in mr.WRAPPER and "cat " + mr.TOKEN_FILE in mr.WRAPPER   # the wrapper reads the file; the token is not in it
