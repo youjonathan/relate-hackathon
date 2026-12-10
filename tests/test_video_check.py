@@ -284,7 +284,7 @@ def test_the_command_checks_and_shows(team, clips, tmp_path, capsys):
     assert cli.main(argv) == 0
     out = capsys.readouterr().out.splitlines()
     line = next(x for x in out if "  R16  " in x)
-    assert line.startswith("0:01  R16  ") or line.startswith("0:03  R16  ")
+    assert line.startswith(("0:02  R16  ", "0:03  R16  "))
     assert '  ("' in line
     assert "for a person to look at:" in out
     assert any(line.startswith("not checked, R20: no transcript was given") for line in out)

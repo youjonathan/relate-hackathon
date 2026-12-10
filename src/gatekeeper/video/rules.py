@@ -43,49 +43,65 @@ def check_ok(check) -> bool:
 def validate(data: dict, shown: str) -> dict:
     """The parsed file as `{"names_to_flag": [...], "team_next": N, "rules": [...]}`, or `RulesError`."""
     if not isinstance(data, dict):
+        # stand-in words (picks page)
         raise RulesError(f"{shown} is not a rules file")
     names = data.get("names_to_flag", [])
     if not isinstance(names, list) or not all(isinstance(n, str) and n.strip() for n in names):
+        # stand-in words (picks page)
         raise RulesError(f"{shown}: names_to_flag must be a list of names")
     team_next = data.get("team_next", 1)
     if isinstance(team_next, bool) or not isinstance(team_next, int) or team_next < 1:
+        # stand-in words (picks page)
         raise RulesError(f"{shown}: team_next must be a whole number from 1")
     rules = data.get("rule", data.get("rules", []))
     if not isinstance(rules, list):
+        # stand-in words (picks page)
         raise RulesError(f"{shown}: the rules must be a list")
     seen = set()
     for i, r in enumerate(rules, 1):
         rid = r.get("id") if isinstance(r, dict) else None
         where = f"{shown}: rule {rid}" if isinstance(rid, str) and rid else f"{shown}: rule number {i}"
         if not isinstance(r, dict):
+            # stand-in words (picks page)
             raise RulesError(f"{where} is not a table")
         if not isinstance(rid, str) or not _ID.fullmatch(rid):
+            # stand-in words (picks page)
             raise RulesError(f"{where} has no id like R1 or T1")
         if rid in seen:
+            # stand-in words (picks page)
             raise RulesError(f"{where} appears twice")
         seen.add(rid)
         extra = sorted(set(r) - _RULE_KEYS)
         if extra:
+            # stand-in words (picks page)
             raise RulesError(f"{where} has an unknown key {extra[0]}")
         for key in ("words", "why", "source"):
             if not isinstance(r.get(key), str) or not r[key].strip():
+                # stand-in words (picks page)
                 raise RulesError(f"{where} has no {key}")
         if not check_ok(r.get("check")):
+            # stand-in words (picks page)
             raise RulesError(f"{where} has an unknown check {r.get('check')!r}")
         if not isinstance(r.get("on"), bool):
+            # stand-in words (picks page)
             raise RulesError(f"{where}: on must be true or false")
         if r.get("scope") not in SCOPES:
+            # stand-in words (picks page)
             raise RulesError(f"{where} has an unknown scope {r.get('scope')!r}")
         quotes = r.get("quotes", [])
         if not isinstance(quotes, list):
+            # stand-in words (picks page)
             raise RulesError(f"{where}: quotes must be a list")
         for q in quotes:
             if not isinstance(q, dict) or not isinstance(q.get("text"), str) or not q["text"].strip():
+                # stand-in words (picks page)
                 raise RulesError(f"{where} has a quote without text")
             if set(q) - _QUOTE_KEYS:
+                # stand-in words (picks page)
                 raise RulesError(f"{where} has a quote with an unknown key {sorted(set(q) - _QUOTE_KEYS)[0]}")
             for key in ("said_by", "at"):
                 if not isinstance(q.get(key, ""), str):
+                    # stand-in words (picks page)
                     raise RulesError(f"{where}: a quote's {key} must be text")
         r["quotes"] = [{"text": q["text"], "said_by": q.get("said_by", ""), "at": q.get("at", "")} for q in quotes]
     return {"names_to_flag": list(names), "team_next": team_next, "rules": rules}
@@ -95,6 +111,7 @@ def loads(text: str, shown: str = FILE) -> dict:
     try:
         data = tomllib.loads(text)
     except tomllib.TOMLDecodeError as e:
+        # stand-in words (picks page)
         raise RulesError(f"{shown} is not valid TOML: {e}") from None
     return validate(data, shown)
 
@@ -104,8 +121,10 @@ def load(path) -> dict:
     try:
         text = path.read_text(encoding="utf-8")
     except FileNotFoundError:
+        # stand-in words (picks page)
         raise RulesError(f"there is no rules file at {path} (make one with video rules DIR --init)") from None
     except (OSError, UnicodeDecodeError) as e:
+        # stand-in words (picks page)
         raise RulesError(f"cannot read {path}: {getattr(e, 'strerror', None) or type(e).__name__}") from None
     return loads(text, path.name)
 
@@ -146,6 +165,7 @@ def starter() -> dict:
 def init(project) -> Path:
     target = rules_path(project)
     if target.exists():
+        # stand-in words (picks page)
         raise RulesError(f"{FOLDER}/{FILE} already exists in {project}: not overwritten")
     target.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(STARTER, target)
@@ -156,12 +176,14 @@ def find(data: dict, rule_id: str) -> dict:
     for r in data["rules"]:
         if r["id"] == rule_id:
             return r
+    # stand-in words (picks page)
     raise RulesError(f"there is no rule {rule_id} in {FOLDER}/{FILE}")
 
 
 def _clean(value, what: str) -> str:
     text = " ".join(str(value).split())
     if not text:
+        # stand-in words (picks page)
         raise RulesError(f"the rule's {what} is empty")
     return text
 
@@ -171,8 +193,10 @@ def add(project, words, why, check, scope="any team", source="team", quotes=None
     path = rules_path(project)
     data = load(path)
     if not check_ok(check):
+        # stand-in words (picks page)
         raise RulesError(f"unknown check {check!r}: use one of {', '.join(CHECKS)} or code:<{'|'.join(CODE_NAMES)}>")
     if scope not in SCOPES:
+        # stand-in words (picks page)
         raise RulesError(f"unknown scope {scope!r}: use one of {', '.join(SCOPES)}")
     rid = f"T{data['team_next']}"
     data["team_next"] += 1
@@ -188,6 +212,7 @@ def edit(project, rule_id, words=None, why=None, check=None, scope=None) -> None
     data = load(path)
     r = find(data, rule_id)
     if words is None and why is None and check is None and scope is None:
+        # stand-in words (picks page)
         raise RulesError(f"nothing to change in {rule_id}: give --words, --why, --check or --scope")
     if words is not None:
         r["words"] = _clean(words, "words")
@@ -195,10 +220,12 @@ def edit(project, rule_id, words=None, why=None, check=None, scope=None) -> None
         r["why"] = _clean(why, "why")
     if check is not None:
         if not check_ok(check):
+            # stand-in words (picks page)
             raise RulesError(f"unknown check {check!r}: use one of {', '.join(CHECKS)} or code:<{'|'.join(CODE_NAMES)}>")
         r["check"] = check
     if scope is not None:
         if scope not in SCOPES:
+            # stand-in words (picks page)
             raise RulesError(f"unknown scope {scope!r}: use one of {', '.join(SCOPES)}")
         r["scope"] = scope
     save(path, data)
