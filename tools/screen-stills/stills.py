@@ -541,7 +541,7 @@ def run_assistant(args):
             page.screenshot(path=path)
             say("Took %s (#/product, Talk open on Team: the pasted team chat sent, Talk's answer showing)." % path)
             wait_until(lambda: get_json(port, "/api/notes").get("newest"), "the assistant's first Notes edit", 60, 0.3)
-            page.click(".td-hide")
+            page.evaluate("() => document.querySelector('.td-hide').click()")   # the chat redraws every few seconds, so a pointer click may never find it still
             wait_until(lambda: not page.evaluate("() => document.body.classList.contains('td-open')"), "the chat to fold away", 20, 0.2)
             page.evaluate("(h) => { location.hash = h; }", "#/notes")
             settled(page, {"sel": [".nt-doc .ln.add", ".nt-bar", ".asst .msg"]}, "notes with the added lines")
