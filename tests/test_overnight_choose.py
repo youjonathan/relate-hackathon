@@ -82,7 +82,7 @@ def test_eight_today_when_it_is_still_ahead_by_fifteen_minutes():
     assert when == utc(2026, 12, 10, 16, 0)
     assert why.endswith("so it stops at 8:00 AM")
     near = utc(2026, 12, 10, 15, 50)    # 07:50: eight is under 15 minutes away
-    assert choose.stop_time(None, near, LA)[0] == utc(2026, 12, 11, 16, 0)
+    assert choose.stop_time(None, near, LA)[0] == near + timedelta(hours=24)   # tomorrow's eight is 24h10m away: held to a day
     exact = utc(2026, 12, 10, 15, 45)   # 07:45: exactly 15 minutes
     assert choose.stop_time(None, exact, LA)[0] == utc(2026, 12, 10, 16, 0)
 
@@ -91,9 +91,11 @@ def test_deadline_more_than_a_day_away():
     far = NOW + timedelta(hours=24, minutes=1)
     when, why = choose.stop_time(stamp(far), NOW, LA)
     assert when == utc(2026, 12, 11, 16, 0)
-    assert why == "the deadline is Friday 12:01 PM, more than a day away, so it stops at tomorrow 8:00 AM"
+    assert why == "the deadline is tomorrow 12:01 PM, more than a day away, so it stops at tomorrow 8:00 AM"
     edge, _ = choose.stop_time(stamp(NOW + timedelta(hours=24)), NOW, LA)
     assert edge == NOW + timedelta(hours=23)
+    later, why = choose.stop_time(stamp(NOW + timedelta(days=3)), NOW, LA)
+    assert later == utc(2026, 12, 11, 16, 0) and "the deadline is Sunday 12:00 PM, more than a day away" in why
 
 
 def test_time_zones_change_the_local_eight():
@@ -215,7 +217,7 @@ def test_line_names_a_day_when_it_is_not_today():
 
 @pytest.fixture
 def world(tmp_path, monkeypatch):
-    for sub in ("project", "home", "copy", "claude", "codex"):
+    for sub in ("project", "home", "copy", "claude"):
         (tmp_path / sub).mkdir()
     kit = layout.Kit(project=tmp_path / "project", home=tmp_path / "home", copy=tmp_path / "copy", mode="m", person="jonathan",
                      python="python3", src="src", relate=None)
