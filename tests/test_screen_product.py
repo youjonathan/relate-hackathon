@@ -167,7 +167,7 @@ def names_in(rows):
 # ---- the screen is built and the frame opens on it ----
 def test_the_frame_opens_on_product_and_it_is_built():
     out = run(answers_after(), hash="")
-    assert "This screen is not built yet" not in out["screen"]
+    assert out["screen"] != ""
     assert 'class="ni act" data-go="#/product"' in out["sb"]
     assert out["tb"].count('<span>Product</span>') == 1
     assert "New change" in out["tb"] and 'data-go="#/new"' in out["tb"]

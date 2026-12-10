@@ -106,7 +106,7 @@ def test_switched_off_there_is_no_request_and_the_frame_draws_its_own_line():
             assert "qu-wrap" not in out["screen"], (switches, hash_)
             # the address opens what an unknown address opens
             unknown = run_app({"hash": "#/nothing-here", "answers": {"/api/switches": switches}, "steps": [{"interval": True}]}, SCREEN)
-            assert out["screen"] == unknown["screen"] and "This screen is not built yet." not in out["screen"], (switches, hash_)
+            assert out["screen"] == unknown["screen"] and out["screen"] != "", (switches, hash_)
 
 
 def test_the_switch_turning_off_stops_the_reads():

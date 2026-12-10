@@ -8,7 +8,6 @@
   var LATE_AFTER_S = 30;   // a helper not heard this many seconds after signing is late
   var CHANGES_EVERY_MS = 1000;
   var SLOW_EVERY_MS = 2000;
-  var NOT_BUILT = '<div class="nb note">This screen is not built yet.</div>';
 
   // ---- small helpers (shared with the screens as App.util) ----
   function esc(t) {
@@ -762,7 +761,6 @@
     var dot = ctx.lateCount > 0 ? '<span class="dot attn"></span>' : '';
     var h = '<div class="ws"><span class="wsav">' + esc(first(idea)) + '</span><b>' + esc(idea) + '</b>' +
       '</div>';
-    if (window.App && window.App.queue) h += window.App.queue.row(nav);   // "Your turn" (queue.js), only while its switch is on
     if (switchOn('talk')) h += navItem('talk', ICON.talk, 'Talk', '', nav === 'talk');
     h += navItem('event', ICON.event, 'Event', '', nav === 'event');
     h += navItem('product', ICON.product, 'Product', '', nav === 'product');
@@ -804,8 +802,8 @@
     var root = document.getElementById('root');
     root.innerHTML =
       '<section class="screen">' + (window.Sky ? window.Sky.layersHtml() : '') + '<aside class="sb" id="sb"></aside><div class="main">' +
-      '<header class="tb" id="tb"></header><div id="qp"></div><div class="scr" id="scr"></div></div></section>';
-    ['sb', 'tb', 'qp', 'scr'].forEach(function (id) { els[id] = document.getElementById(id); });
+      '<header class="tb" id="tb"></header><div class="scr" id="scr"></div></div></section>';
+    ['sb', 'tb', 'scr'].forEach(function (id) { els[id] = document.getElementById(id); });
     if (window.Sky) window.Sky.mount();   // the sky behind the app, its clock and its switch
     root.addEventListener('click', function (e) {   // every link inside a screen is an element with data-go
       if (toggleFold(e)) return;
@@ -860,10 +858,9 @@
       else if (els.td) guard('talkDock', function () { window.App.talkDock.off(els.td); });
     }
     setHtml(els.sb, sidebarHtml(ctx, def ? def.nav : ''));
-    if (window.App && window.App.queue) guard('queue', function () { window.App.queue.draw(els.qp, ctx); });
     setHtml(els.tb, def && def.topbar ? guard(r.name + '.topbar', function () { return def.topbar(ctx); }) || '' : '');
     if (!def) return;
-    if (!def.built) { setHtml(els.scr, NOT_BUILT); return; }
+    if (!def.built) { setHtml(els.scr, ''); return; }   // a screen not built draws nothing
     if (def.draw) guard(r.name + '.draw', function () { def.draw(els.scr, ctx); });
   }
   function redraw() { draw(); }
@@ -887,9 +884,7 @@
   function pollSlow() {
     Promise.all([
       get('/api/switches').then(function (j) { state.switches = j && typeof j === 'object' ? j : {}; },
-        function () { state.switches = {}; }).then(function () {   // a failed request switches every screen off
-          return window.App && window.App.queue ? window.App.queue.refresh() : null;   // the queue is read only while its switch is on
-        }),
+        function () { state.switches = {}; }),   // a failed request switches every screen off
       get('/api/helpers').then(function (h) { state.helpers = h; }, function () {}),
       get('/api/copies').then(function (c) { state.copies = c; state.copiesAt = performance.now(); }, function () {})
     ]).then(function () {
