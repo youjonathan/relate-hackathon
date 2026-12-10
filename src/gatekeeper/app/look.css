@@ -1,15 +1,15 @@
 /* the faces, one job each: every rule reads these, so a later font pick is a one-line change here (bloom.js reads --font-text too).
-   Fraunces names the things and heads the screens; Atkinson Hyperlegible Next is for reading; Doto (--font-clock) is for the clock
-   figure, which Product's hours-left number reads when product_lead is on; Shantell Sans (--font-kind) is for the moon's kind line, which no rule reads. Files: fonts/<family>/ with its OFL.txt. */
-:root{--font-heading:"Fraunces",Georgia,serif; --font-text:"Atkinson Hyperlegible Next",system-ui,sans-serif; --weight-heading:650; --font-clock:"Doto",ui-monospace,monospace; --font-kind:"Shantell Sans",system-ui,sans-serif}
+   PT Serif Caption names the things and heads the screens, at one weight (400), the face of the launch film; Atkinson Hyperlegible Next is for reading; Doto (--font-clock) is for the clock
+   figure, which Product's hours-left number reads when product_lead is on; --font-kind names the PT Serif Caption family; the moon's kind line is meant to be set in its italic, which a rule reading it sets with font-style:italic (no rule reads it today). Files: fonts/<family>/ with its OFL.txt (PT Serif Caption: LICENSE.txt, the ParaType Free Font License). */
+:root{--font-heading:"PT Serif Caption",Georgia,serif; --font-text:"Atkinson Hyperlegible Next",system-ui,sans-serif; --weight-heading:400; --font-clock:"Doto",ui-monospace,monospace; --font-kind:"PT Serif Caption",Georgia,serif}
 @font-face{font-family:"Atkinson Hyperlegible Next";font-style:normal;font-weight:200 800;font-display:swap;src:url("fonts/atkinson-hyperlegible-next/AtkinsonHyperlegibleNext-var.woff2") format("woff2")}
 @font-face{font-family:"Atkinson Hyperlegible Next";font-style:italic;font-weight:200 800;font-display:swap;src:url("fonts/atkinson-hyperlegible-next/AtkinsonHyperlegibleNext-Italic-var.woff2") format("woff2")}
-@font-face{font-family:"Fraunces";font-style:normal;font-weight:100 900;font-display:swap;src:url("fonts/fraunces/Fraunces-var.woff2") format("woff2")}
+@font-face{font-family:"PT Serif Caption";font-style:normal;font-weight:400;font-display:swap;src:url("fonts/pt-serif-caption/PTSerifCaption-Regular.woff2") format("woff2")}
+@font-face{font-family:"PT Serif Caption";font-style:italic;font-weight:400;font-display:swap;src:url("fonts/pt-serif-caption/PTSerifCaption-Italic.woff2") format("woff2")}
 @font-face{font-family:"Doto";font-style:normal;font-weight:100 900;font-display:swap;src:url("fonts/doto/Doto-var.woff2") format("woff2")}
-@font-face{font-family:"Shantell Sans";font-style:normal;font-weight:300 800;font-display:swap;src:url("fonts/shantell-sans/ShantellSans-latin-var.woff2") format("woff2")}
-/* where the heading face is set (every rule that reads --font-heading, and the Graph's inline heads): soft and a little wonky, held at Atkinson's x-height so lines keep their length.
-   !important because every heading rule sets its face with the font shorthand (some inline), which resets both properties */
-.ov-name,.d-title,.field,.np-q,.nt-t,.crumb,.hpanel .ph,.gcard .s,.dm-name,.dm-answer,.dm-sh,.hp-q,.nw-side .nw-sh,.nw-title .nw-in,.ev-name,.ev-sec,.ev-big,.ev-score .ev-text,.rs-h1,.rs-h2,.rs-ct,.pr-evt,[style*="var(--font-heading)"]{font-variation-settings:"SOFT" 100,"WONK" 1 !important;font-size-adjust:.496 !important}
+/* where the heading face is set (every rule that reads --font-heading, and the Graph's inline heads): one weight, held at Atkinson's x-height so lines keep their length, with no browser-made bold.
+   !important because every heading rule sets its face with the font shorthand (some inline), which resets these properties */
+.ov-name,.d-title,.field,.np-q,.nt-t,.crumb,.hpanel .ph,.gcard .s,.dm-name,.dm-answer,.dm-sh,.hp-q,.nw-side .nw-sh,.nw-title .nw-in,.ev-name,.ev-sec,.ev-big,.ev-score .ev-text,.rs-h1,.rs-h2,.rs-ct,.pr-evt,.pl-sh,.pl-pts,.dm-grid .dm-name,.qu-h1,.qu-h2,.qu-st,.tk-name,.tk-sh,.tn-call,#tr-card h2,[style*="var(--font-heading)"]{font-variation-settings:normal !important;font-size-adjust:.496 !important;font-synthesis-weight:none !important}
 :root{
   /* surfaces */ --bg:#08090A; --panel:#0F1012; --raised:#16171B; --overlay:#1D1F25;
   /* lines */    --line:#23252a; --line2:#34343a;
@@ -151,7 +151,7 @@ button.btn.pri{color:var(--on-fill,#fff)}
 .gcard.lit{border-color:rgba(140,158,255,.7);box-shadow:0 0 28px rgba(110,139,255,.32)}
 .gcard.sel{box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--accent),0 0 28px rgba(110,139,255,.32)}
 .gcard .l{display:flex;align-items:center;font:600 11px/16px var(--font-text);color:var(--text3)}
-.gcard .s{font:700 15px/20px var(--font-heading);letter-spacing:-.01em}
+.gcard .s{font:var(--weight-heading) 15px/20px var(--font-heading);letter-spacing:-.01em}
 .gcard .m{font-size:12px;line-height:16px;color:var(--text2)}
 .gcard.small .s{font:600 13px/18px var(--font-text)}
 .gn{position:absolute;display:flex;align-items:center;gap:8px;padding:0 10px;border:1px solid var(--line2);border-radius:6px;background:var(--panel)}
