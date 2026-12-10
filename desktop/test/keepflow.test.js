@@ -23,6 +23,9 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // ---- the stand-in GitHub, as a child process ---------------------------------------------------------
 
+const net = require('node:net');
+const isFree = (port) => new Promise((resolve) => { const s = net.createServer(); s.once('error', () => resolve(false)); s.listen(port, '127.0.0.1', () => s.close(() => resolve(true))); });
+
 async function answers(port) {
   try { const r = await fetch(`http://127.0.0.1:${port}/_count`); return r.ok; } catch { return false; }
 }
@@ -30,6 +33,7 @@ async function answers(port) {
 // Starts `node github.js PORT` on the first free port from 8900 up; resolves {port, pid, base, stdout(), stop()}.
 async function startGithub(env = {}) {
   for (let port = 8900; port < 9100; port++) {
+    if (!(await isFree(port))) continue;
     let out = '';
     const child = spawn(process.execPath, [path.join(STANDIN, 'github.js'), String(port)], { stdio: ['ignore', 'pipe', 'ignore'], env: { PATH: '/usr/bin:/bin', ...env } });
     child.stdout.on('data', (b) => { out += b.toString('utf8'); });
