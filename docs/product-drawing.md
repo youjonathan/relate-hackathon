@@ -28,7 +28,7 @@ In `kinds/team.toml`, only added (`kindsupgrade`); not in `[signed]`. Every valu
 | --- | --- | --- |
 | ProductDrawing | at, by, source, frame, hash, ext, regions | the drawing of one signed version. `source` is `drawn` (the assistant's block tree) or `picture` (a teammate's screenshot boxed with the pins box tool); never `plain`. `frame` is one of `FRAMES` (`phone`, `browser`, `desktop`, `terminal`, `diagram`) or `FRAMES_EXTRA` (`android`, `tablet`, `windows`). `hash` is the sha256 hex (64 lowercase hex characters) of the stored file. `ext` is `json` for a drawn tree, `png` or `jpg` for a picture (then `hash` and `ext` name the pins Picture's file). `regions` is JSON text of at most 2000 characters: for a picture the list of `{"part","x","y","w","h"}` (fractions 0 to 1 of the picture; `x + w` and `y + h` at most 1; a part boxed once), for a drawn tree the sorted list of the part ids it tagged. The newest ProductDrawing for a version is in force. |
 
-`at` is set by the gatekeeper. `by` is the person who clicked (at most 100 characters). The id is
+`at` is set by the gatekeeper (whole seconds; two drawings of one version in the same second are told apart by their order in this copy's change log, then by id). `by` is the person who clicked (at most 100 characters). The id is
 `productdrawing-<copy>-<16 hex>` (`productdrawing.drawing_id`).
 
 | Link | From | To | What it means |
@@ -41,8 +41,8 @@ laptop's one helper identity after a person's click (or the assistant's finished
 a person's signature, never a passkey prompt (`productdrawing.record_drawing`, which refuses with `ProductDrawingError`, one
 plain line, nothing recorded). The slip lines are `productdrawing.SLIP_LINES`, appended to `hooks.SLIP_LINES` after pins'.
 
-The graph is not told to leave these out yet: `pagedata.py` and `web/answers/pagedata.js` (as for `PIN_KINDS`) are the
-screen or core piece's to change if a ProductDrawing dot should not show on the Graph.
+The graph never draws these: `ProductDrawing`, `DRAWS` and `DRAWN_ON` are in `pagedata.PIN_KINDS` and `PIN_LINKS`, mirrored in
+`web/answers/pagedata.js`.
 
 ## The switch
 
@@ -62,6 +62,21 @@ JSON. `FRAME_BLOCKS` says which types each frame allows (for example `keyboard` 
 `prompt_line` only in terminal; `sidebar` not in phone). A tree is valid when it holds only kit blocks and keys the frame
 allows, keeps the caps, every live top-level part is on exactly one block's `part` and no block names a part outside the
 version. There is no markup and no SVG anywhere.
+
+How the check treats parts: `validate_tree` takes the version's live **top-level** parts (a part whose parent is the version
+itself). Each must be on exactly one block, anywhere in the tree (a card inside a group counts). A block that names any other
+id is refused, a nested part's id included: **nested parts are never tagged**; they sit as untagged children inside their
+parent's block and share its spot. `validate_tree` also refuses a text with a control character (a newline is fine), a
+non-text `text` or `items`, a `part` that is not a part id, and a frame that is not one of `ALL_FRAMES`. Text stays text: a
+script-looking line is kept as written and the screen draws it as text. The cleaned copy holds only the keys a block had.
+`productdrawing.check_structure(tree)` is the same check with no frame and no parts (kit blocks, keys and caps only), used where
+a file arrives. `fallback_tree`'s root is a `group` holding the frame's top block (`nav_bar` with the name; `text` in a diagram,
+which has no bar; `prompt_line` in a terminal) and then one `card` per top-level part (a `text` in a terminal) carrying its
+`part` and title. Nested parts are untagged `text` children inside their parent's block, kept to `DEPTH_MAX` levels (deeper ones
+become siblings at the deepest level); over `BLOCKS_MAX` blocks the nested titles go into the parent's `items` instead; a
+product with more than 58 top-level parts has no fallback (`ProductDrawingError`, and the read answers `tree` null).
+Titles longer than `TEXT_MAX` are cut with an ellipsis. Parts are in plan order: by title (numbers in their numeric order),
+then id.
 
 ## The module's functions and who builds each
 
@@ -114,7 +129,7 @@ The page server also calls `productsketch.maybe_start` whenever it notices a new
  "tree": the cleaned tree, or the fallback tree, or null for a picture,
  "picture": {"hash", "ext", "url", "width", "height"} or null,
  "regions": [{"part", "x", "y", "w", "h"}],
- "parts": [{"id", "title", "state": "live" | "dropped" | "being-drawn" | "not-placed"}],
+ "parts": [{"id", "title", "state": "live" | "dropped" | "being-drawn" | "not-placed", "builder": name or null, "parent": id or null}],
  "sketch": {"state": "none" | "running" | "refused" | "done"},
  "can_record": bool,
  "can_record_why": text}
@@ -127,6 +142,17 @@ The page server also calls `productsketch.maybe_start` whenever it notices a new
 - `tree` is set for drawn and plain; `picture` and `regions` only for a picture (`regions` is `[]` otherwise). A picture's
   `url` is `/api/pictures/<hash>.<ext>`.
 - `from_version` is set when the drawing shown belongs to an earlier version because the asked one has none yet.
+- `parts` lists every live part of the asked version in plan order, nested ones included, then (for a plan change) the parts of
+  the earlier version that are gone, each `dropped`. `parent` is the id of the part it is nested in, or null for a top-level
+  part (the ones with a spot on the drawing). A nested part has the state of the top-level part it sits in. `builder` is the
+  name of the first helper (in the Product screen's helper order) whose work serves the part or a part nested in it, or null
+  ("no one yet": the screen's amber state); a dropped part and a replaced version have none.
+- `frames` is `FRAMES`, plus the current frame when it is one of `FRAMES_EXTRA`. A picture's `frame` is `diagram`.
+- `from_version` is the nearest earlier version (following `REPLACES`) that has a drawing; the shown tree is checked against
+  that version's own live top-level parts, since it was drawn for them. A stored tree that fails its check (the kit, the frame,
+  the caps, a part left off or doubled), a damaged file, a picture file not stored here, or a frame outside `ALL_FRAMES` makes
+  the answer the plain fallback for the asked version: never a broken drawing.
+- An id that is not a version is a 404 `{"ok": false, "reason": ...}`.
 - `sketch` is `productsketch.status` for the asked version. `can_record` is `productdrawing.may_record`'s answer and
   `can_record_why` its reason (empty when true).
 
@@ -139,7 +165,12 @@ part is `live`.
 ## Files and sync
 
 A drawn tree is stored at `<copy>/drawings/<hash>.json` (named by the sha256 of its bytes) and synced add-only through
-`SHARED/drawings/`; every receiver re-checks the hash and `validate_tree` on arrival and never keeps a file that fails. A
+`SHARED/drawings/` (`sync.exchange_drawings`, in each round after the pictures, as `exchange_pictures` does). The stored file is the
+cleaned tree as compact JSON with sorted keys and no ASCII escaping, so the same tree is the same file and hash on every laptop.
+A receiver takes a file in only when it is a plain file (never a link) of at most `TREE_BYTES_MAX` bytes, its bytes hash to its
+name, it is UTF-8 JSON and `check_structure` passes (kit blocks, keys, caps; which parts a tree names cannot be known on arrival).
+A file that fails is named once, left where it is and never kept. `read` and `GET /api/drawings/<hash>.json` check the same on
+every serve, and `read` checks the parts against the version. A
 picture is a pins `Picture` (`<copy>/pictures/`, `docs/pins.md`); its `ProductDrawing` links to it with `DRAWN_ON`.
 
 ## Who draws, and when
@@ -149,3 +180,17 @@ only when the assistant has a key or Claude Code (the same path as Notes and Tal
 the tree and the frame it picked (`pick_frame`). The tree is checked (`validate_tree`), stored (`store_tree`) and recorded
 (`record_drawing`, `by` the person who signed). A refused answer is not kept; `sketch.state` reads `refused` and the screen
 shows the plain fallback.
+
+## The two writes
+
+`record_picture_route` refuses with `WriteError`: 404 for a version that does not exist; 422 for a body that is not exactly
+`{version, picture, regions}`, a picture that is not a pins `Picture` or whose file is not stored on this laptop, a region that is not exactly `{part, x, y, w, h}`, a part
+that is not a live top-level part of the version, a part boxed twice, a fraction that is not a number from 0 to 1, or a box
+that runs past the edge (`x + w` or `y + h` over 1); 409 when the kinds, the helper slip or the gatekeeper do not allow
+recording. It records `source` `picture`, `frame` `diagram`, `hash` and `ext` of the Picture's file. Boxing no part at all is allowed
+(every part reads `not-placed`).
+
+`record_frame_route` takes `{version, frame}` with `frame` one of `ALL_FRAMES` (422 otherwise). It records a `drawn`
+ProductDrawing under the new frame: the version's own drawn tree when it is still sound and fits the new frame, otherwise the
+plain fallback tree in that frame (also when the version has no drawing of its own, or only an earlier version's shows). A
+version whose own drawing is a picture is refused 422: a picture has no frame.
