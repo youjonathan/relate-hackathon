@@ -134,9 +134,9 @@ def test_a_part_cut_after_it_was_marked_is_shown_as_not_counting_with_who_cut_it
     assert one["answered_by"] == []   # only cut parts: nothing answers it
     why = {n["id"]: n["why"] for n in one["not_counting"]}
     assert sorted(why) == [CAL, SLOT]
-    assert why[CAL] == f"it was cut by {MAYA} at 2026-11-28T12:00:00Z (version version-laptop-v2 drops it)"
-    assert why[SLOT] == ("the part it is nested under, Calendar view, was cut by " + MAYA +
-                         " at 2026-11-28T12:00:00Z (version version-laptop-v2 drops it)")
+    assert why[CAL] == f"{MAYA.capitalize()} cut it at 2026-11-28T12:00:00Z"
+    assert why[SLOT] == (f"{MAYA.capitalize()} cut Calendar view at 2026-11-28T12:00:00Z, "
+                         "the part it is nested under")
     assert [p["id"] for p in line(a, LN2)["answered_by"]] == [REPORTS]
     assert {p["id"] for p in a["parts"]}.isdisjoint({CAL, SLOT, DRAG})
 
@@ -313,9 +313,9 @@ def test_the_command_prints_the_event_the_deadline_the_lines_and_the_items(world
     assert "Scoring lines (2):" in lines
     assert "  25 points, Creativity: nothing answers it" in lines
     assert "  10 points, Polish: nothing answers it" in lines
-    assert any(l.startswith(f"    does not count: Calendar view ({CAL}): it was cut by {MAYA} at 2026-11-28T12:00:00Z")
+    assert any(l.startswith(f"    does not count: Calendar view ({CAL}): {MAYA.capitalize()} cut it at 2026-11-28T12:00:00Z")
                for l in lines)
-    assert any(l.startswith(f"    does not count: Slot ({SLOT}): the part it is nested under, Calendar view")
+    assert any(l.startswith(f"    does not count: Slot ({SLOT}): {MAYA.capitalize()} cut Calendar view")
                for l in lines)
     assert "Required items (2):" in lines
     assert f"  {I1[2]}: step 'Open the calendar' ({S1}) [{demostate.BROKEN}]" in lines

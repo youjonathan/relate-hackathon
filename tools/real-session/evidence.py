@@ -9,6 +9,7 @@ read-only connection and need the repo's `.venv` python (they add `<repo>/src` t
   evidence.py heard COPY_DIR --helper H1=W1 ... [--version change1=VERSION_ID ...] (the heard item)
   evidence.py saidback COPY_DIR --helper H1=W1 ... [--version ...]                 (saidback.json)
   evidence.py arrivals COPY_DIR --version change1=VERSION_ID ... [--machine mac]   (run.json arrivals items)
+  evidence.py records COPY_DIR --item NAME=ID ...                                  (is each id in this copy's change log, and when; how many requests it refused)
   evidence.py clock                                                                (time.time())
 """
 
@@ -174,6 +175,27 @@ def arrivals(copy_dir, versions: dict, machine=None) -> list:
     return out
 
 
+def records(copy_dir, items: dict) -> dict:
+    """For each named item id, the first change-log entry that holds it (it was accepted here: the log holds nothing else): its time and kind,
+    and in all how many requests this copy refused (`refusals.jsonl`). Reads files only."""
+    log, found = Path(copy_dir) / "changes.jsonl", {}
+    lines = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
+    for name, wanted in items.items():
+        found[name] = {"found": False, "at": None, "kind": None}
+        for line in lines:
+            if wanted in line:
+                try:
+                    entry = json.loads(line)
+                    at = entry.get("at") or (entry.get("record") or {}).get("at")
+                except (ValueError, AttributeError):
+                    entry, at = {}, None
+                found[name] = {"found": True, "at": at, "kind": entry.get("kind")}
+                break
+    refusals = Path(copy_dir) / "refusals.jsonl"
+    refused = len([l for l in refusals.read_text(encoding="utf-8").splitlines() if l.strip()]) if refusals.exists() else 0
+    return {"items": found, "refused": refused}
+
+
 def pairs(items, what: str) -> dict:
     out = {}
     for item in items or []:
@@ -203,6 +225,9 @@ def main(argv=None) -> int:
     a.add_argument("copy")
     a.add_argument("--version", action="append", required=True)
     a.add_argument("--machine", choices=("mac", "other"))
+    r = sub.add_parser("records")
+    r.add_argument("copy")
+    r.add_argument("--item", action="append", default=[])
     sub.add_parser("clock")
     args = ap.parse_args(argv)
     if args.cmd == "events":
@@ -216,6 +241,8 @@ def main(argv=None) -> int:
         print(json.dumps(fn(args.copy, pairs(args.helper, "--helper"), {v: k for k, v in pairs(args.version, "--version").items()}), indent=1))
     elif args.cmd == "arrivals":
         print(json.dumps(arrivals(args.copy, pairs(args.version, "--version"), args.machine), indent=1))
+    elif args.cmd == "records":
+        print(json.dumps(records(args.copy, pairs(args.item, "--item")), indent=1))
     else:
         print(repr(time.time()))
     return 0

@@ -1,0 +1,6 @@
+Made up for the saved example; not a real page.
+Reviewer's argument against the Dashboard
+The organizer already keeps the shifts in a shared spreadsheet, and the
+spreadsheet is open all day. A second screen that shows the same list adds a
+place to look and a place to be wrong. Unless the dashboard shows something the
+spreadsheet cannot, such as who has not replied to a text, it should be cut.

@@ -2,7 +2,7 @@
    `GET /api/event?idea=` gives a visitor with no person and no project folder, from the replayed
    database. A classic script: it sets window.RelateAnswers.event (module.exports when node loads it).
    A port of `PageData.event` and what it reaches in `eventstate.py`, `demostate.py` (the reads and
-   the steps' states), `sorting.py` (the live spread) and `labels.read_log`. ctx is
+   the steps' states), `sorting.py` (the live spread) and `labels.read_log`, and `researchstate.read_line_kinds` (the `line_kinds` of the answer). ctx is
    {rows, entries, now, copy, kinds, queries} (web/replay.js). Python's wall clock is `ctx.now`.
    Not ported, because a visitor has none: the project folder (file times), the person, the pasted
    pages in `sources/` (so every source says `saved: false`). */
@@ -40,12 +40,18 @@
     // demostate.IDEA_VERSIONS
     IDEA_VERSIONS: 'MATCH (v:Version)-[:OF]->(:Idea {id: $i}) WHERE NOT EXISTS { MATCH (:Version)-[:REPLACES]->(v) } ' +
       'RETURN v.id AS id ORDER BY id',
+    // researchstate._LINE_TAGS
+    LINE_TAGS: 'MATCH (k:LineKinds)-[:TAGS]->(e:Event {id: $e}) RETURN k.line_kinds AS text, k.at AS at ORDER BY at DESC',
     // demostate.DEMO_FACTS
     DEMO_FACTS: 'MATCH (d:Demo {id: $d}) OPTIONAL MATCH (d)-[:SIGNED_BY]->(p:Person) ' +
       'RETURN d.id AS id, d.at AS at, d.deadline AS deadline, d.order AS ord, p.name AS signer',
     // demostate.DEMO_STEPS
     DEMO_STEPS: 'MATCH (s:DemoStep)-[:STEP_OF]->(:Demo {id: $d}) OPTIONAL MATCH (s)-[:SHOWS]->(c:Choice) ' +
       'RETURN s.id AS id, s.title AS text, c.id AS part, c.title AS part_title ORDER BY id, part',
+    // demostate.TEST_RUNS
+    TEST_RUNS: 'MATCH (t:TestRun)-[:OF]->(s:DemoStep) WHERE s.id IN $steps ' +
+      'RETURN t.id AS id, s.id AS step, t.at AS at, t.result AS result, t.commit AS commit, t.dirty AS dirty, ' +
+      't.seconds AS seconds, t.exit_code AS exit_code, t.output AS output ORDER BY id',
     // demostate.RUNS
     RUNS: 'MATCH (r:Run)-[:OF]->(s:DemoStep) WHERE s.id IN $steps OPTIONAL MATCH (r)-[:SIGNED_BY]->(p:Person) ' +
       'RETURN r.id AS id, r.at AS at, s.id AS step, p.name AS signer ORDER BY id',
@@ -87,12 +93,12 @@
   // (`eventstate._WHAT` turns each name into words)
   var READ_NAMES = ['CURRENT_EVENTS', 'EVENT_DEADLINE', 'IDEAS', 'IDEA_VERSIONS', 'CURRENT_DEMOS', 'DEMO_FACTS',
     'DEMO_STEPS', 'RUNS', 'LIVE_STEP', 'NESTED_STEP', 'NEEDS_OUT', 'UP_STEP', 'DROPPED_BY', 'PART_TITLES',
-    'FILE_PATHS', 'WORK_TITLES', 'AGENT_NAMES'];
+    'FILE_PATHS', 'WORK_TITLES', 'AGENT_NAMES', 'TEST_RUNS'];
 
   // `eventstate.CANNOT_SEE`
   var CANNOT_SEE = [
     'Whether a part really answers a line, or a step really shows an item: a mark says what the ' +
-      'person who signed it thinks.',
+      'person who made it thinks.',
     'Whether the words of a line or an item are on the event\'s page: that is checked when the draft ' +
       'is made, against the paste the laptop saved.',
     'A part that is live under the idea but has no mark: it answers nothing, whatever it is for.',
@@ -105,6 +111,21 @@
 
   // `demostate` states and words
   var BROKEN = 'broken by a cut', NEVER_RUN = 'never run', WORKED = 'worked', RUN_AGAIN = 'run it again';
+  var TEST_FAILED = 'broken (test failed)';   // only with the demo tests on
+  var TEST_AGAIN_KINDS = ['part dropped', 'part added', 'need added'];   // the signed changes a test result is checked against
+  var TESTS_CANNOT_SEE = [   // demostate.TESTS_CANNOT_SEE
+    'A test says what its command returned on that laptop\'s checkout at that commit, and no more: it is only as ' +
+      'good as the test.',
+    'A result from another laptop was run on that laptop\'s checkout, which this laptop cannot see.',
+    'Uncommitted work, and work in a commit whose files no task recorded under the step, does not mark a step ' +
+      'to test again.',
+    'A program on a laptop that can reach that laptop\'s gatekeeper can record a result it did not get, as for ' +
+      'every helper record.'
+  ];
+  // demostate._TEST_COMMIT, _TEST_EXIT, _TEST_SECONDS, _TEST_ANSI, _TEST_CONTROL
+  var TEST_COMMIT = /^[0-9a-f]{4,64}$/, TEST_EXIT = /^-?[0-9]{1,4}$/;
+  var TEST_SECONDS = /^(?=[0-9.]{1,10}$)(?=.*[0-9])[0-9]*\.?[0-9]*$/;
+  var TEST_ANSI = /\x1b\[[0-9;?]*[A-Za-z]/g, TEST_CONTROL = /[\x00-\x08\x0b-\x1f\x7f]/g;
   var LOG_SOURCE = 'the change log';
   var MAX_NEEDS_STEPS = 10000;          // sorting.MAX_NEEDS_STEPS
   var TAKEN = ['own', 'received'];      // labels._TAKEN
@@ -411,7 +432,7 @@
     self.versions = reader(texts.IDEA_VERSIONS, { i: self.idea.id }).map(function (r) { return r.id; });
     var demoId = pickCurrent(reader(texts.CURRENT_DEMOS, { i: self.idea.id }));
     if (demoId === null) {
-      throw Object.assign(new Error('idea ' + self.idea.id + ' has no demo: no demo steps have been signed for it'),
+      throw Object.assign(new Error('idea ' + self.idea.id + ' has no demo: no demo steps have been confirmed for it'),
         { name: 'DemoStateError' });
     }
     self.demo = reader(texts.DEMO_FACTS, { d: demoId })[0];
@@ -635,14 +656,22 @@
     self.took = new Map();     // work -> [record order, agent] of the first TOOK
     self.versions = [];        // [record, statement]
     self.names = new Map();    // item id -> its name as the record that added it carries it
+    self.tests = new Map();    // test run id -> the record that added it
+    self.testLinks = new Map();   // test run id + NUL + step id -> the records of its OF links
     entries.forEach(function (e) {
       if (TAKEN.indexOf(e.kind) < 0) return;
       var rec = e.record, act = rec.action;
       switch (act.action) {
         case 'add_item': case 'add_if_absent':
-          self._name(act); break;
+          self._name(act);
+          if (act.kind === 'TestRun' && act.item_id && !self.tests.has(act.item_id)) self.tests.set(act.item_id, rec);
+          break;
         case 'add_link':
-          if (act.link === 'SERVES') self.serves.push([act.from_id, act.to_id, rec]);
+          if (act.link === 'OF') {
+            var lk = act.from_id + '\u0000' + act.to_id;
+            if (!self.testLinks.has(lk)) self.testLinks.set(lk, []);
+            self.testLinks.get(lk).push(rec);
+          } else if (act.link === 'SERVES') self.serves.push([act.from_id, act.to_id, rec]);
           else if (act.link === 'CHANGED') self.changed.push([act.from_id, act.to_id, rec]);
           else if (act.link === 'TOOK') {
             var a = act.from_id, b = act.to_id;
@@ -670,6 +699,18 @@
     if (!item && act.kind === 'File') item = 'file-' + sha256Hex(value).slice(0, 16);   // actions.named_item_id
     if (item && !this.names.has(item)) this.names.set(item, value);
   };
+  // `demostate._Log.link_counts`: a TestRun counts OF a step, for display, unless the log shows every record that
+  // linked it came from another copy than the record that added it (a record not in the log shows nothing)
+  Log.prototype.linkCounts = function (testId, stepId) {
+    var add = this.tests.get(testId), links = this.testLinks.get(testId + '\u0000' + stepId);
+    return !add || !links || !links.length || links.some(function (l) { return l.copy === add.copy; });
+  };
+  // `demostate._Log.is_own`: this copy wrote the record that added the TestRun and one that linked it OF the step
+  Log.prototype.isOwn = function (testId, stepId, copyName) {
+    var add = this.tests.get(testId);
+    return !!add && add.copy === copyName &&
+      (this.testLinks.get(testId + '\u0000' + stepId) || []).some(function (l) { return l.copy === copyName; });
+  };
   Log.prototype.agentOf = function (work) { return this.took.has(work) ? this.took.get(work)[1] : null; };
 
   // `demostate._name_all`: {id: name}: the graph's name, else the log's, else null
@@ -682,6 +723,37 @@
     var result = new Map();
     ids.forEach(function (i) { result.set(i, out.get(i) || log.names.get(i) || null); });
     return result;
+  }
+
+  // `demostate._version_changes`: the signed changes the record had not seen that drop a part under the step,
+  // add a part under its parts or add a need from a part under it
+  function versionChanges(graph, log, runRec, under) {
+    var items = [];
+    log.versions.forEach(function (vs) {
+      var rec = vs[0], st = vs[1];
+      if (saw(runRec, rec)) return;
+      var base = { source: LOG_SOURCE, version: st.version, who: st.person, at: rec.at };
+      var dropped = st.goes.length ? graph.droppedWith(st.goes) : new Map();
+      sortedStrings(Array.from(dropped.keys())).forEach(function (g) {
+        if (under.has(g)) {
+          items.push(Object.assign({ kind: 'part dropped' }, base, { part: graph.part(g),
+            cut_part: graph.part(dropped.get(g).cut_part), nested: dropped.get(g).nested }));
+        }
+      });
+      st.adds.forEach(function (a) {
+        if (under.has(a.parent)) {
+          items.push(Object.assign({ kind: 'part added' }, base, { part: { id: a.id, title: a.title },
+            parent: graph.part(a.parent) }));
+        }
+      });
+      st.needs.forEach(function (n) {
+        if (under.has(n.part)) {
+          items.push(Object.assign({ kind: 'need added' }, base, { part: graph.part(n.part),
+            needed: graph.part(n.needs) }));
+        }
+      });
+    });
+    return items;
   }
 
   // `demostate._changes_since`: what the run's record had not seen that sits under the step
@@ -714,35 +786,92 @@
       i.work_title = titlesOf.has(i.work) ? titlesOf.get(i.work) : null;
       i.agent_name = i.who ? (agentsOf.has(i.who) ? agentsOf.get(i.who) : null) : null;
     });
-    log.versions.forEach(function (vs) {
-      var rec = vs[0], st = vs[1];
-      if (saw(runRec, rec)) return;
-      var base = { source: LOG_SOURCE, version: st.version, who: st.person, at: rec.at };
-      var dropped = st.goes.length ? graph.droppedWith(st.goes) : new Map();
-      sortedStrings(Array.from(dropped.keys())).forEach(function (g) {
-        if (under.has(g)) {
-          items.push(Object.assign({ kind: 'part dropped' }, base, { part: graph.part(g),
-            cut_part: graph.part(dropped.get(g).cut_part), nested: dropped.get(g).nested }));
-        }
-      });
-      st.adds.forEach(function (a) {
-        if (under.has(a.parent)) {
-          items.push(Object.assign({ kind: 'part added' }, base, { part: { id: a.id, title: a.title },
-            parent: graph.part(a.parent) }));
-        }
-      });
-      st.needs.forEach(function (n) {
-        if (under.has(n.part)) {
-          items.push(Object.assign({ kind: 'need added' }, base, { part: graph.part(n.part),
-            needed: graph.part(n.needs) }));
-        }
-      });
-    });
+    items = items.concat(versionChanges(graph, log, runRec, under));
     return { items: sortedBy(items, function (i) { return [i.at, i.kind, pyDumps(i)]; }), works: works };
   }
 
+  // `demostate._hhmm`
+  function hhmm(at) {
+    return typeof at === 'string' && at.length >= 16 && epoch(at) !== null ? at.slice(11, 16) : 'an unknown time';
+  }
+  // `demostate.test_line`: one plain sentence for a test result
+  function testLine(t) {
+    var where = !t.commit ? 'outside git' : 'on commit ' + t.short + (t.dirty ? ' with uncommitted changes' : '');
+    var who = t.laptop ? 'on ' + t.laptop + '\'s laptop' : 'on a laptop this copy cannot name';
+    var at = hhmm(t.at);
+    if (t.result === 'timed out') {
+      var after = t.seconds !== '' && t.seconds !== null && t.seconds !== undefined ? ' after ' + t.seconds + ' seconds' : '';
+      return 'Test timed out at ' + at + after + ' ' + where + ' ' + who + '.';
+    }
+    var code = t.result === 'failed' && t.exit_code !== '' && t.exit_code !== null && t.exit_code !== undefined
+      ? ' (exit ' + t.exit_code + ')' : '';
+    return 'Test ' + t.result + ' at ' + at + ' ' + where + ' ' + who + code + '.';
+  }
+
+  // `demostate._test_fields`: a TestRun row read defensively; null when it is not a result
+  function testFields(r) {
+    function text(v) { return typeof v === 'string' ? v : null; }
+    var result = text(r.result), at = text(r.at);
+    if (demoTestResults().indexOf(result) < 0 || at === null || typeof r.id !== 'string') return null;
+    var commit = text(r.commit), code = text(r.exit_code), secs = text(r.seconds);
+    var output = text(r.output) || '';
+    return { result: result, at: at, commit: commit !== null && TEST_COMMIT.test(commit) ? commit : '',
+      dirty: r.dirty === 'yes', seconds: secs !== null && TEST_SECONDS.test(secs) ? secs : '',
+      exit_code: code !== null && TEST_EXIT.test(code) ? code : '',
+      output: output.replace(TEST_ANSI, '').replace(TEST_CONTROL, '') };
+  }
+  function demoTestResults() { return ['passed', 'failed', 'timed out']; }
+
+  // `demostate._Tests` with no project folder: each step's TestRun rows, read once, shaped and compared
+  function TestReads(graph, log) {
+    this.log = log;
+    this.graph = graph;
+    this.rows = new Map();
+    var self = this;
+    var ids = graph.steps.map(function (s) { return s.id; });
+    (ids.length ? graph.reader(graph.T.TEST_RUNS, { steps: ids }) : []).forEach(function (r) {
+      var f = testFields(r);
+      if (f === null || !log.linkCounts(r.id, r.step)) return;
+      if (!self.rows.has(r.step)) self.rows.set(r.step, []);
+      self.rows.get(r.step).push(Object.assign({ id: r.id, step: r.step }, f));
+    });
+  }
+  TestReads.prototype.newest = function (stepId) {
+    var mine = this.rows.get(stepId) || [];
+    if (!mine.length) return null;
+    var r = mine.reduce(function (a, b) { return lt([a.at, a.id], [b.at, b.id]) ? b : a; });
+    var rec = this.log.tests.get(r.id) || null;
+    var t = { id: r.id, result: r.result, at: r.at, laptop: rec ? rec.copy : null, commit: r.commit,
+      short: r.commit.slice(0, 7), dirty: r.dirty, seconds: r.seconds, exit_code: r.exit_code, output: r.output };
+    t.line = testLine(t);
+    return t;
+  };
+  // the reasons to test again since the result's own record (never "work landed": a visitor has no project folder)
+  TestReads.prototype.again = function (t, under) {
+    var rec = this.log.tests.get(t.id) || null;
+    if (rec === null) {
+      return [{ kind: 'no record', source: LOG_SOURCE, at: t.at,
+        what: 'the result\'s own record is not in this copy\'s change log, so what changed since cannot be told' }];
+    }
+    var items = versionChanges(this.graph, this.log, rec, under).filter(function (i) {
+      return TEST_AGAIN_KINDS.indexOf(i.kind) >= 0;
+    });
+    return sortedBy(items, function (i) { return [i.at, i.kind, pyDumps(i)]; });
+  };
+
+  // `demostate._tests_part`
+  function testsPart(steps) {
+    var seen = steps.filter(function (s) { return s.test !== null; }).map(function (s) { return s.test; });
+    function n(r) { return seen.filter(function (t) { return t.result === r; }).length; }
+    return { on: true,
+      line: seen.length + ' of ' + steps.length + ' steps have a test result: ' + n('passed') + ' passed, ' +
+        n('failed') + ' failed, ' + n('timed out') + ' timed out.',
+      to_test_again: steps.filter(function (s) { return s.test_again && s.test_again.length; }).length,
+      cannot_see: TESTS_CANNOT_SEE.slice() };
+  }
+
   // `demostate._state` with no project folder: each step of the current demo with its state
-  function demoSteps(graph, log, now) {
+  function demoSteps(graph, log, now, tests) {
     var T = graph.T, reader = graph.reader;
     var stepIds = graph.steps.map(function (s) { return s.id; });
     var newest = new Map();
@@ -750,6 +879,7 @@
       var n = newest.get(r.step);
       if (!n || lt([n.at || '', n.id], [r.at || '', r.id])) newest.set(r.step, r);
     });
+    var testReads = tests ? new TestReads(graph, log) : null;
     var out = [];
     graph.steps.forEach(function (step) {
       var under = graph.under(step);
@@ -774,7 +904,16 @@
         }
         state = items.length ? RUN_AGAIN : WORKED;
       }
-      out.push({ number: step.number, id: step.id, text: step.text, state: state, rank: state === BROKEN ? 0 : 1 });
+      var row = { number: step.number, id: step.id, text: step.text };
+      if (tests) {
+        var t = testReads.newest(step.id);
+        row.test = t;
+        row.test_again = t ? testReads.again(t, ids) : null;
+        if (state !== BROKEN && t && t.result !== 'passed') state = TEST_FAILED;
+      }
+      row.state = state;
+      row.rank = state === BROKEN || state === TEST_FAILED ? 0 : 1;
+      out.push(row);
     });
     return out;
   }
@@ -849,13 +988,21 @@
 
   // `eventstate._why`: why a marked part does not count, in one plain line
   function why(part, cuts) {
-    if (!cuts.length) return 'it is not under any current version of the idea, and no version of the idea drops it';
+    if (!cuts.length) return 'it is not in any current version of the idea';
     var c = sortedBy(cuts, function (r) { return [r.distance, r.at || '', r.version]; })[0];
-    var who = c.signer ? ' by ' + c.signer : '';
     var when = c.at ? ' at ' + c.at : '';
-    if (c.cut_part === part) return 'it was cut' + who + when + ' (version ' + c.version + ' drops it)';
-    return 'the part it is nested under, ' + (c.cut_title || c.cut_part) + ', was cut' + who + when +
-      ' (version ' + c.version + ' drops it)';
+    var cut = c.signer ? personName(c.signer) + ' cut' : null;   // hooks.person_name
+    if (c.cut_part === part) return cut ? cut + ' it' + when : 'it was cut' + when;
+    var title = c.cut_title || c.cut_part;
+    return cut ? cut + ' ' + title + when + ', the part it is nested under'
+      : title + ' was cut' + when + ', the part it is nested under';
+  }
+
+  // `hooks.person_name`: a name stored all in lower case starts with a capital
+  function personName(name) {
+    var n = String(name == null || name === '' ? 'someone' : name).replace(/[\x00-\x1f\x7f\s]+/g, ' ').trim();
+    if (n.length > 60) n = n.slice(0, 59).replace(/\s+$/, '') + '\u2026';
+    return n === n.toLowerCase() && n !== n.toUpperCase() && n ? n.charAt(0).toUpperCase() + n.slice(1) : n;
   }
 
   function push(map, key, value) {
@@ -864,7 +1011,7 @@
   }
 
   // `eventstate.event_state` for a copy with no project folder, `now` = ctx.now
-  function eventState(rows, entries, now, queries, idea) {
+  function eventState(rows, entries, now, queries, idea, tests) {
     var Q = queries.eventstate, S = queries.sorting;
     if (!Q || !S) throw new Error('the queries file has no `eventstate` or `sorting` part');
     ['EVENT_FACTS', 'EVENT_LINES', 'EVENT_ITEMS', 'ANSWERS_FACTS', 'LINE_WALK', 'ITEM_WALK', 'LIVE_PARTS', 'CUT_OF']
@@ -890,15 +1037,19 @@
     }
     var clock = deadlineLine(demoDeadline, now, evDeadline);
 
-    var parts = [], steps = [], states = new Map();
+    var parts = [], steps = [], states = new Map(), testsAnswer = null;
     if (ideaId) {
       parts = reader(Q.LIVE_PARTS, { i: ideaId }).map(function (r) { return { id: r.id, title: r.title }; });
     }
     if (demoId) {
       var graph = new Graph(reader, texts, ideaId, pickCurrent);
-      var stepRows = demoSteps(graph, new Log(entries), now);
+      var stepRows = demoSteps(graph, new Log(entries), now, tests);
       var byNumber = sortedBy(stepRows, function (s) { return s.number; });
-      steps = byNumber.map(function (s) { return { id: s.id, title: s.text }; });
+      steps = byNumber.map(function (s) {
+        return tests ? { id: s.id, title: s.text, state: s.state, test: s.test, test_again: s.test_again }
+          : { id: s.id, title: s.text };
+      });
+      if (tests) testsAnswer = testsPart(stepRows);
       stepRows.forEach(function (s) { states.set(s.id, s.state); });
     }
 
@@ -949,13 +1100,38 @@
     what.set(texts.CURRENT_EVENTS, 'the events no event replaces');
     what.set(texts.CURRENT_ANSWERS, "the idea's answers lists no list replaces");
 
-    return { idea: ideaId, event: ev, clock: clock, lines: lines, items: items, answers: answers, parts: parts,
+    var result = { idea: ideaId, event: ev, clock: clock, lines: lines, items: items, answers: answers, parts: parts,
       steps: steps,
       queries: reader.queries().map(function (q) {
         return { what: what.has(q.cypher) ? what.get(q.cypher) : 'query', cypher: q.cypher, times: q.times };
       }),
       reads: reader.stats.reads, cannot_see: CANNOT_SEE.slice(),
       other_sources: OTHER_SOURCES.concat(demoId ? ['the change log (changes.jsonl), read for each step\'s state'] : []) };
+    if (tests) result.tests = testsAnswer;   // null when the copy has no demo
+    return result;
+  }
+
+  // `researchstate.read_line_kinds`: {line id: tag} from the current Event's LineKinds item through TAGS;
+  // empty when the copy's kinds have no tags or the event has none. A separate reader, as in `PageData.event`
+  // (its read is not among the answer's queries).
+  var TAGS = ['checkable', 'judgment', 'mixed'];
+  function readLineKinds(ctx, eventId) {
+    var kinds = ctx.kinds, links = kinds.links && kinds.links.TAGS;
+    var ok = kinds.fields && Object.prototype.hasOwnProperty.call(kinds.fields, 'LineKinds') && links &&
+      links.some(function (p) { return p[0] === 'LineKinds' && p[1] === 'Event'; });
+    if (eventId === null || eventId === undefined || !ok) return {};
+    var found = ctx.rows(T.LINE_TAGS, { e: eventId });
+    for (var i = 0; i < found.length; i++) {
+      var pairs;
+      try { pairs = typeof found[i].text === 'string' ? JSON.parse(found[i].text) : []; } catch (e) { continue; }
+      var out = {};
+      if (!Array.isArray(pairs)) return out;
+      pairs.forEach(function (p) {
+        if (Array.isArray(p) && p.length === 2 && TAGS.indexOf(p[1]) >= 0) out[p[0]] = p[1];
+      });
+      return out;
+    }
+    return {};
   }
 
   // `PageData.event(idea, person=None, project=None)`: what GET /api/event gives a visitor. Throws an
@@ -963,8 +1139,11 @@
   // asked for), as `EventStateError` does.
   function event(ctx, idea) {
     var state;
+    // the switch `demo_tests`: the page answers no `/api/switches`, so a context with no `switches` has every
+    // switch off (as the app reads it); only a context that carries `switches.demo_tests === true` shows results
+    var tests = !!(ctx.switches && ctx.switches.demo_tests === true);
     try {
-      state = eventState(ctx.rows, ctx.entries, ctx.now, ctx.queries, idea);
+      state = eventState(ctx.rows, ctx.entries, ctx.now, ctx.queries, idea, tests);
     } catch (e) {
       if (e && e.name === 'DemoStateError') throw EventStateError(e.message);   // `PageData.event`: a plain 422
       throw e;
@@ -974,6 +1153,8 @@
     }
     var out = { ok: true, idea: state.idea, person: null };
     Object.keys(state).forEach(function (k) { if (k !== 'idea') out[k] = state[k]; });
+    var tags = state.event ? readLineKinds(ctx, state.event.id) : {};
+    if (Object.keys(tags).length) out.line_kinds = tags;
     return out;
   }
   event.EventStateError = EventStateError;

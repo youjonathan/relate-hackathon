@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from gatekeeper import client, copy as copy_mod, githubkeys, join, keys, passkeys, start
+from gatekeeper import client, copy as copy_mod, githubkeys, hooks, join, keys, launcher, passkeys, start
 from gatekeeper.changes import build_statement
 from gatekeeper.copy import Copy
 from test_githubkeys import StandIn, fake_gh, new_ssh_key
@@ -81,7 +81,7 @@ class GWorld(World):
         data.update(over)
         if "key_id" not in over:   # a request whose id is the one its fields give (as the joining machine writes it)
             with contextlib.suppress(Exception):
-                data["key_id"] = join.request_id(data["key"], {f: data[f] for f in join.GITHUB_FIELDS})
+                data["key_id"] = self.request_id_of(data, {f: data[f] for f in join.GITHUB_FIELDS})
         join.atomic_write(path, json.dumps(data).encode())
         return data["key_id"]
 
@@ -175,6 +175,9 @@ def test_a_github_person_joins_with_her_own_mac_signs_through_her_own_up_and_a_s
     assert not (Copy.open(world.oh.copy).keys_dir / (PERSON + ".key")).exists()   # the carrier key is only on her Mac
 
     world.carry()
+    jn.expect("these sentences to")   # the standing sentences are offered once; this run says no
+    jn.expect("(yes/no)")
+    jn.send("no")
     jn.expect("Ready.")
     code_, out = jn.finish()
     assert code_ == 0 and f"slip for {PERSON} (GitHub account {LOGIN}) is installed" in " ".join(out.split()), out
@@ -197,18 +200,22 @@ def test_a_github_person_joins_with_her_own_mac_signs_through_her_own_up_and_a_s
     assert any(e["record"]["action"].get("github_sig") == sig for e in got), got
 
     # each command a second time changes nothing
-    settings = (world.joiner_project / ".claude" / "settings.local.json").read_text()
+    settings = (world.joiner_project / hooks.SHARED_SETTINGS).read_text()   # the shared file; the kit file is this clone's own
+    kit_file = hooks.common_dir(world.joiner_project) / launcher.KIT_NAME
+    assert kit_file.is_file() and (world.joiner_project / hooks.LAUNCHER_PATH).is_file()
     watched = lambda: {"owner slips": tree(world.oh.copy / "slips"), "owner shared slips": tree(world.oh.shared / "slips"),
                        "join.json": (world.oh.root / "join.json").read_bytes(),
                        "joiner slips": tree(world.jh.copy / "slips"), "joiner keys": tree(world.jh.copy / "keys"),
                        "joiner request": world.request_path(world.jh).read_bytes(),
-                       "joiner join.json": (world.jh.root / "join.json").read_bytes(), "settings": settings}
+                       "joiner join.json": (world.jh.root / "join.json").read_bytes(), "settings": settings,
+                       "launcher": (world.joiner_project / hooks.LAUNCHER_PATH).read_bytes(), "kit file": kit_file.read_bytes()}
     before = watched()
     again = world.invite()
     code_, out = again.finish(timeout=60)   # a prompt would hang here: nobody types
     assert code_ == 0 and "already admitted" in " ".join(out.split()) and "passphrase" not in out.lower(), out
     code_, out = world.gjoin(code).finish(timeout=120)
     assert code_ == 0 and "Ready." in out and "Started up" not in out and f"process id {up_pid}" in out, out
+    assert "these sentences to" not in out and "(yes/no)" not in out   # the kept answers: no second question
     assert start.up_pid(world.jh.copy) == up_pid
     assert watched() == before
 
@@ -302,7 +309,7 @@ def test_a_request_with_a_bad_github_or_person_key_is_refused(world_of, github, 
         path = world.request_path(name=NEW_COPY)
         data = json.loads(path.read_text())
         data["person_key"] = data["key"]   # the carrier key is the machine's own helper key
-        data["key_id"] = join.request_id(data["key"], {f: data[f] for f in join.GITHUB_FIELDS})
+        data["key_id"] = world.request_id_of(data, {f: data[f] for f in join.GITHUB_FIELDS})
         join.atomic_write(path, json.dumps(data).encode())
     else:
         world.plant_github_request(invite, **over)
@@ -386,7 +393,7 @@ def test_a_request_whose_person_key_was_swapped_shows_another_id_and_is_refused_
     path = world.request_path()
     data = json.loads(path.read_text())
     data["person_key"] = keys.public_key_b64(keys.generate_keypair()[1])
-    data["key_id"] = join.request_id(data["key"], {f: data[f] for f in join.GITHUB_FIELDS})
+    data["key_id"] = world.request_id_of(data, {f: data[f] for f in join.GITHUB_FIELDS})
     join.atomic_write(path, json.dumps(data).encode())
     inv.expect("should show the key id ")
     shown = inv.seen.split("should show the key id ")[1].split(".")[0].strip()
@@ -399,7 +406,8 @@ def test_a_request_whose_person_key_was_swapped_shows_another_id_and_is_refused_
     # a swapped key whose stated id was not changed is ignored outright
     data["key_id"] = json.loads(world.request_path(world.jh).read_text())["key_id"]
     with pytest.raises(join.JoinError):
-        join.request_problem(json.dumps(data).encode(), NEW_COPY, code.split(".")[4], KINDS_SHA)
+        join.request_problem(json.dumps(data).encode(), NEW_COPY, code.split(".")[4], KINDS_SHA,
+                             keys.public_key_b64(world.public))
 
 
 def test_github_needs_person_and_a_changed_person_name_is_a_retry_not_a_block(world_of, github):
@@ -454,6 +462,9 @@ def test_a_machine_that_joined_without_github_adds_its_person_later(world_of, gi
     inv.send(PASSPHRASE)
     assert inv.finish()[0] == 0
     world.carry()
+    jn.expect("these sentences to")   # the standing sentences are offered once; this run says no
+    jn.expect("(yes/no)")
+    jn.send("no")
     jn.expect("Ready.")
     assert jn.finish()[0] == 0
     up_pid = start.up_pid(world.jh.copy)
@@ -487,6 +498,7 @@ def test_a_machine_that_joined_without_github_adds_its_person_later(world_of, gi
     world.carry()
     code_, out = world.gjoin(code).finish(timeout=120)
     assert code_ == 0 and "Ready." in out and f"process id {up_pid}" in out, out
+    assert "these sentences to" not in out and "(yes/no)" not in out   # asked once, on the first run
     assert installed(world.jh.copy, PERSON).github_key == app_key
 
 
@@ -496,3 +508,90 @@ def test_the_invite_line_is_spelled_from_the_owners_home_and_help_says_person_is
         assert join.script_line(home.parent) == "~/" + home.name + "/join"
     assert join.script_line(Path("/nonexistent-home")) == join.shlex.quote(str(join.JOIN_SCRIPT))
     assert "required with --github" in " ".join(join.join_parser().format_help().split())
+
+
+# ---- an invite made in the app (docs/join.md, "Made in the app") -------------------------------------------
+
+def test_an_invite_made_in_the_app_is_finished_with_join_invite_name_for_a_github_person(world_of, github):
+    from gatekeeper import invites
+    world = world_of()
+    app_private, app_key = add_user(github)
+    world.make_owner()
+    made = invites.make(world.oh.root, NEW_COPY, github=LOGIN, person=PERSON)
+    assert made["name"] == NEW_COPY and made["line"].endswith(f" --github {LOGIN} --person {PERSON}")
+    code = CODE_RE.findall(made["line"])[0]
+    assert code == made["code"]
+
+    inv = world.invite()   # `join invite --name maya-m2`: the same invite, the request has not come yet
+    inv.expect("Waiting for")
+    assert code in inv.seen and f"--github {LOGIN} --person {PERSON}" in inv.flat()
+    jn = world.gjoin(code)
+    jn.expect("Waiting for the owner to admit")
+    request = json.loads(world.request_path(world.jh).read_text())
+    assert request["invite"] == code.split(".")[4]
+    world.carry()
+    answer_question(inv, request["key_id"])
+    inv.send("yes")
+    inv.expect("Same? (yes/no)")
+    inv.send("yes")
+    inv.expect("Owner key passphrase")
+    inv.send(PASSPHRASE)
+    code_, out = inv.finish()
+    assert code_ == 0 and out.count("Owner key passphrase") == 1 and PASSPHRASE not in out, out
+    assert installed(world.oh.copy, PERSON).github_key == app_key
+    assert installed(world.oh.copy, NEW_COPY + "-helper") is not None
+    assert [(d["name"], d["status"]) for d in invites.state(world.oh.root)] == [(NEW_COPY, "admitted")]
+    world.carry()
+    jn.expect("these sentences to")   # the standing sentences are offered once; this run says no
+    jn.expect("(yes/no)")
+    jn.send("no")
+    jn.expect("Ready.")
+    assert jn.finish()[0] == 0
+    assert installed(world.jh.copy, PERSON).copy == NEW_COPY
+
+
+def test_the_person_flags_are_on_the_printed_line_and_need_both_words(world_of, github):
+    world = world_of()
+    world.make_owner()
+    inv = world.invite("--github", LOGIN, "--person", PERSON)
+    inv.expect("Waiting for")
+    assert f"{CODE_RE.findall(inv.seen)[0]} --github {LOGIN} --person {PERSON}" in inv.flat()
+    entry = json.loads((world.oh.root / "join.json").read_text())["invites"][NEW_COPY]
+    assert (entry["github"], entry["person"]) == (LOGIN, PERSON)
+    inv.abandon()
+    for argv, word in ((("--github", LOGIN), "--github needs --person NAME"), (("--person", PERSON), "--person goes with --github"),
+                       (("--github=-bad-", "--person", PERSON), "not a GitHub login")):
+        code_, out = world.invite(*argv, name="other-name").finish(timeout=60)
+        assert code_ == 1 and word in out and "nothing was made" in out, out
+    assert "other-name" not in json.loads((world.oh.root / "join.json").read_text())["invites"]
+
+
+@pytest.mark.parametrize("login, came", [("other-gh", "names other-gh"), (None, "names no GitHub login")])
+def test_a_request_from_a_different_github_login_is_refused_and_nothing_is_signed(world_of, github, login, came):
+    world = world_of()
+    add_user(github)
+    world.make_owner()
+    inv = world.invite("--github", LOGIN, "--person", PERSON)
+    code = world.code_of(inv)
+    jn = world.gjoin(code, login=login) if login else world.join(code)
+    jn.expect("Waiting for the owner to admit")
+    world.carry()
+    code_, out = inv.finish(timeout=60)
+    flat = " ".join(out.split())
+    assert code_ == 1 and f"This invite is for the GitHub login {LOGIN}, but the request {came}. Nothing was signed." in flat, out
+    assert "Does it?" not in out and "Owner key passphrase" not in out
+    assert not [p for p in (world.oh.shared / "slips").glob("*") if NEW_COPY in p.name or PERSON in p.name]
+    assert json.loads((world.oh.root / "join.json").read_text())["invites"][NEW_COPY]["admitted"] is False
+
+
+@pytest.mark.parametrize("person, word", [("Bad Name!", "not a name this can use"), (NEW_COPY, "cannot share a name with the copy"),
+                                          (NEW_COPY + "-helper", "cannot share a name with the copy")])
+def test_invite_github_checks_the_person_before_it_prints_a_line(world_of, github, person, word):
+    world = world_of()
+    world.make_owner()
+    before = (world.oh.root / "join.json").read_text() if (world.oh.root / "join.json").exists() else None
+    code, out = world.invite("--github", LOGIN, "--person", person).finish(timeout=60)
+    flat = " ".join(out.split())
+    assert code == 1 and word in flat and "Traceback" not in out, out
+    assert "Waiting for" not in out and "--github" not in out.replace(f"--github {LOGIN} --person {person}", "")
+    assert ((world.oh.root / "join.json").read_text() if (world.oh.root / "join.json").exists() else None) == before

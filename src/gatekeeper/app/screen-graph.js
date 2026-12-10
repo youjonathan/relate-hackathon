@@ -9,6 +9,10 @@
 
   var selection = null;   // null (automatic), {type: 'card'} or {type: 'helper', id}
   var els = {};
+  var QUESTIONS_EVERY_MS = 10000;   // GET /api/questions, only while the `questions` switch is on
+  var qwatch = null;   // { watch, idea } of the questions read, started and stopped by the switch
+  var SORT_EVERY_MS = 3000;   // GET /api/changes/<version id>: the line a late helper will hear
+  var sortRead = null;   // { id, watch } of that read, started by the drawn version and stopped on leaving
   var kept = null;   // the screen's own elements, kept while another screen is shown, so the drawing keeps its place
 
   function helperRecord(ctx, id) {
@@ -42,9 +46,11 @@
 
   // ---- the side panel ----
   function heardCounts(rows) {
-    var n = { stop: 0, warned: 0, go: 0, notHeard: 0 };
+    var n = { stop: 0, warned: 0, go: 0, notHeard: 0, cannot: 0 };
     rows.forEach(function (r) {
-      if (r.kind === 'stop' || r.kind === 'warned' || r.kind === 'go') n[r.kind]++; else n.notHeard++;
+      if (r.kind === 'stop' || r.kind === 'warned' || r.kind === 'go') n[r.kind]++;
+      else if (r.kind === 'nohooks') n.cannot++;   // it cannot hear: never counted as not heard
+      else n.notHeard++;
     });
     return n;
   }
@@ -73,16 +79,18 @@
       else if (r.kind === 'go') seg += '<i style="flex:1;background:var(--go)"></i>';
     });
     if (n.notHeard) seg += '<i style="flex:' + n.notHeard + ';background:var(--line2)"></i>';
+    if (n.cannot) seg += '<i style="flex:' + n.cannot + ';background:var(--line2)"></i>';
     var words = [];
     if (n.stop) words.push(n.stop + ' stopped');
     if (n.warned) words.push(n.warned + ' warned');
     if (n.go) words.push(n.go + ' carried on');
     if (n.notHeard) words.push(n.notHeard + ' not heard yet');
-    var h = '<div style="font:590 15px/20px Inter,system-ui,sans-serif;letter-spacing:-.01em;margin:10px 0 8px">' +
+    if (n.cannot) words.push(n.cannot + ' cannot hear');
+    var h = '<div style="font:var(--weight-heading) 15px/20px var(--font-heading);letter-spacing:-.01em;margin:10px 0 8px">' +
       esc(ver.sentence) + '</div>';
     if (ver.signer) {
       var signer = U.personName(ver.signer);
-      h += '<div class="pr"><span class="k">Signed by</span><span class="v">' + avatar(U.first(signer)) +
+      h += '<div class="pr"><span class="k">Made by</span><span class="v">' + avatar(U.first(signer)) +
         esc(signer) + (ver.at ? ' at ' + clockTime(ver.at) : '') + '</span></div>';
     }
     h += '<div class="pr"><span class="k">Reaches</span><span class="v">' + esc(reaches) + '</span></div>';
@@ -91,7 +99,7 @@
     h += '<div class="stack">' + seg + '</div>';
     h += '<div class="note">' + esc(words.join(', ')) + '</div>';
     h += '<span class="grow"></span>';
-    h += '<span class="btn sm ghost" style="align-self:flex-start"' + goAttr('change', ver.id) + '>Open change<kbd>↵</kbd></span>';
+    h += '<span class="btn sm ghost" style="align-self:flex-start" role="link" tabindex="0"' + goAttr('change', ver.id) + '>Open change</span>';
     return h;
   }
 
@@ -129,19 +137,35 @@
     return h + '</div>';
   }
 
+  // The line the helper will hear at its next step: the sorting of the drawn version, read here (the same read the AI helpers screen makes).
+  function openingLine(ctx, helperId) {
+    var s = sortRead && ctx.ver && sortRead.id === ctx.ver.id ? sortRead.watch.last() : null;
+    var o = s && s.opening;
+    var t = o && Object.prototype.hasOwnProperty.call(o, helperId) ? o[helperId] : '';
+    return typeof t === 'string' ? t : '';
+  }
+  function keepSorting(ctx) {
+    var id = ctx.ver ? ctx.ver.id : null;
+    if (sortRead && sortRead.id === id) return;
+    if (sortRead) sortRead.watch.stop();
+    sortRead = id ? { id: id, watch: App.watch('/api/changes/' + encodeURIComponent(id), SORT_EVERY_MS) } : null;
+  }
+
   function helperPanel(ctx, ver, graph, row) {
     var p = row.path;
     var rec = helperRecord(ctx, p.helper);
     var person = U.ownerOf(rec);
-    var h = '<div style="display:flex;align-items:center;gap:8px;font:590 15px/20px Inter,system-ui,sans-serif;margin:10px 0 8px">' +
+    var h = '<div style="display:flex;align-items:center;gap:8px;font:var(--weight-heading) 15px/20px var(--font-heading);margin:10px 0 8px">' +
       avatar(U.helperLetter({ person: person, name: p.name })) + esc(p.name) + '</div>';
     var pill, secs = '';
     if (row.kind === 'late') {
       pill = U.pill('attn', 'Not heard yet');
       secs = '<span class="secs">' + dur(row.wait) + '</span>';
+    } else if (row.kind === 'nohooks') {
+      pill = U.noHooksPill();
     } else if (row.kind === 'soon') {
       pill = '<span class="pill soon"><span class="dot hollow"></span>Not heard yet</span>';
-      if (row.wait != null) secs = '<span class="secs">waiting ' + dur(row.wait) + '</span>';
+      if (row.wait != null && row.kind === 'soon') secs = '<span class="secs">waiting ' + dur(row.wait) + '</span>';
     } else {
       pill = U.pill(row.kind, WORD_OF[row.kind]);
       if (row.wait != null) secs = '<span class="secs">' + dur(row.wait) + '</span>';
@@ -158,7 +182,10 @@
     h += '<div class="gapv"></div>';
     h += '<div class="hd">Why this change reaches it<span class="n"></span></div>';
     h += chainHtml(ctx, ver, row, graph);
-    var notHeard = row.kind === 'late' || row.kind === 'soon';
+    var bare = row.kind === 'nohooks', notHeard = row.kind === 'late' || row.kind === 'soon';
+    if (bare) {
+      h += '<div class="gapv"></div><div class="s12 t2" style="margin-top:4px">' + esc(U.noHooksLine(row.tool, row.listed_by)) + '</div>';
+    }
     if (notHeard) {
       h += '<div class="gapv"></div>';
       var text = '';
@@ -172,19 +199,18 @@
       h += '<div class="s12 t2" style="margin-top:4px">' + esc(text) + '</div>';
     }
     h += '<div class="acts" style="margin-top:12px;flex-wrap:wrap;gap:8px">';
-    if (notHeard) {
-      h += '<span class="btn sm inert">' + ico(ICON.copy) + 'Copy a message for ' + esc(person || 'its owner') + '</span>';
-    }
-    h += '<span class="btn sm ghost"' + goAttr('helpers', p.helper) + '>Open helper<kbd>↵</kbd></span></div>';
+    var line = notHeard ? openingLine(ctx, p.helper) : '';
+    if (line) h += U.copyButtonHtml(line, 'Copy a message for ' + (person || 'its owner'));
+    h += '<span class="btn sm ghost" role="link" tabindex="0"' + goAttr('helpers', p.helper) + '>Open helper</span></div>';
     return h;
   }
 
   function toastHtml(ver, work) {
     if (work.elapsed == null || work.elapsed >= work.lateAfterS) return '';
-    var n = heardCounts(work.rows), heard = n.stop + n.warned + n.go, total = work.rows.length;
+    var n = heardCounts(work.rows), heard = n.stop + n.warned + n.go, total = work.rows.length - n.cannot;
     if (!total || heard >= total) return '';
-    return '<div class="toast"><span class="dot acc"></span><b>Signed.</b><span class="t2">Each AI helper hears at its next step: ' +
-      heard + ' of ' + total + ' so far</span><span class="bar"><i style="width:' +
+    return '<div class="toast"><span class="dot acc"></span><b>' + (ver.signer ? esc(U.personName(ver.signer)) + ' made this change.' : 'Change confirmed.') + '</b><span class="t2">Each AI hears it at its next step: ' +
+      heard + ' of ' + total + ' so far' + (n.cannot ? '; ' + n.cannot + ' cannot hear' : '') + '</span><span class="bar"><i style="width:' +
       Math.round(100 * heard / total) + '%"></i></span></div>';
   }
 
@@ -192,7 +218,7 @@
   var reduced = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
 
   function onCanvasClick(e) {
-    if (e.target.closest('.gtools, .gzoom, .glegend, .toast')) return;
+    if (e.target.closest('.glegend, .toast')) return;
     var h = e.target.closest('[data-helper]');
     if (h) selection = { type: 'helper', id: h.getAttribute('data-helper') };
     else if (e.target.closest('.gcard')) selection = { type: 'card' };
@@ -208,33 +234,69 @@
     return h + '<span class="grow"></span>' + U.topRight('Find in graph');
   }
 
+  // The drawing is laid out for the room the area has (the Talk dock open or hidden, the window resized) and again when it changes.
+  var resizer = null, onWin = null;
+  function watchSize() {
+    if (!els.canvas) return;
+    if (window.ResizeObserver) {
+      resizer = new window.ResizeObserver(function () { App.redraw(); });
+      resizer.observe(els.canvas);
+    } else if (window.addEventListener) {
+      onWin = function () { App.redraw(); };
+      window.addEventListener('resize', onWin);
+    }
+  }
+  function areaSize() {   // the drawing area's own size; null when the page cannot say (the drawing keeps the design's size)
+    var w = els.canvas && els.canvas.clientWidth, h = els.canvas && els.canvas.clientHeight;
+    var lg = els.canvas && els.canvas.querySelector && els.canvas.querySelector('.glegend');
+    if (lg && lg.offsetHeight > 16) h -= lg.offsetHeight + 22 - 56 + 4;   // a legend that wraps to a second row takes more of the bottom band than the layout keeps free
+    return w > 0 && h > 0 ? { w: w, h: h } : null;
+  }
+
   function mount(el) {
     if (kept && el.appendChild) {   // back on the Graph: the same drawing area, so the opening light does not play again
       el.appendChild(kept.view);
       els = kept.els;
+      watchSize();
       return;
     }
     el.innerHTML =
       '<div class="split" id="graphview"><div class="canvas" id="canvas"><div class="halo"></div>' +
       '<div class="gwrap" id="gwrap"></div>' +
-      '<div class="gtools"><span class="chip on inert">Parts</span><span class="chip on inert">Tasks</span>' +
-      '<span class="chip inert">Files</span><span class="chip on inert">AI helpers</span>' +
-      '<span class="chip inert">Finished tasks</span><span class="chip inert">' + ico(ICON.laptop) + 'Laptop</span></div>' +
       '<div id="toastbox"></div>' +
-      '<div class="glegend"><span><i></i>heard</span><span><i class="dim"></i>not affected</span>' +
+      '<div class="glegend" style="right:16px;flex-wrap:wrap;gap:6px 16px;color:var(--text2)"><span><i></i>heard</span><span><i class="dim"></i>not affected</span>' +
       '<span><i class="dash"></i>not heard yet</span>' +
       '<span style="display:flex;align-items:center;gap:6px;margin-left:8px"><span class="mk stays"><i></i></span>part</span>' +
       '<span style="display:flex;align-items:center;gap:6px"><span class="tk"><i></i></span>task</span>' +
       '<span style="display:flex;align-items:center;gap:6px"><span class="av" style="width:14px;height:14px;line-height:14px;font-size:9px">T</span>AI helper</span></div>' +
-      '<div class="gzoom inert"><span>−</span><span>100%</span><span>+</span><span>Fit<kbd>1</kbd></span></div>' +
       '</div><aside class="props" id="props" style="width:288px"></aside></div>';
     ['canvas', 'gwrap', 'toastbox', 'props'].forEach(function (id) { els[id] = el.querySelector('#' + id); });
     els.canvas.addEventListener('click', onCanvasClick);
+    watchSize();
     if (el.firstChild) kept = { view: el.firstChild, els: els };
   }
 
   function unmount() {   // the drawing is not cleared: Bloom keeps what it drew, and the elements are kept for the next visit
     els = {};
+    qwatch = null; sortRead = null;   // the frame stops every watch on leaving
+    if (resizer) { resizer.disconnect(); resizer = null; }
+    if (onWin) { if (typeof window.removeEventListener === 'function') window.removeEventListener('resize', onWin); onWin = null; }
+  }
+
+  // The questions drawn on the Graph (docs/bloom.md): read for the idea of the version shown while the `questions` switch is on.
+  function keepQuestions(ctx) {
+    if (!App.switchOn('questions') || !ctx.ver) {
+      if (qwatch) { qwatch.watch.stop(); qwatch = null; }
+      return;
+    }
+    var idea = ctx.ver.idea_id || '';
+    if (qwatch && qwatch.idea === idea) return;
+    if (qwatch) qwatch.watch.stop();
+    qwatch = { idea: idea, watch: App.watch('/api/questions' + (idea ? '?idea=' + encodeURIComponent(idea) : ''), QUESTIONS_EVERY_MS) };
+  }
+  function questionsToDraw() {   // the list to hand Bloom; null while the switch is off or nothing has been read
+    var j = App.switchOn('questions') && qwatch ? qwatch.watch.last() : null;
+    return j && Array.isArray(j.questions) ? j.questions : null;
   }
 
   function renderBloom(ctx, pick) {
@@ -247,6 +309,7 @@
     }
     var helpers = {};
     Object.keys(work.views).forEach(function (id) { helpers[id] = work.views[id]; });
+    var size = areaSize();
     var data = {
       graph: graph,
       version: { id: ver.id, sentence: ver.sentence, at: ver.at },
@@ -258,15 +321,35 @@
       },
       reducedMotion: !!(reduced && reduced.matches)
     };
-    try { window.Bloom.render(els.gwrap, data); } catch (e) { console.error('Bloom.render failed: ' + e); }
+    if (size) data.size = size;
+    var questions = questionsToDraw();
+    if (questions) data.questions = questions;
+    var out;
+    try { out = window.Bloom.render(els.gwrap, data); } catch (e) { console.error('Bloom.render failed: ' + e); }
+    fitDrawing(out, size);
+  }
+
+  // The drawing is as big as Bloom laid it out (look.css says 912 x 840); in a room smaller than that it is shrunk as a whole, in a bigger one centred.
+  function fitDrawing(out, size) {
+    var g = els.gwrap;
+    if (!g || !g.style || !size || !out || !out.size) return;
+    var sc = out.scale > 0 ? out.scale : 1;
+    g.style.width = out.size.w + 'px';
+    g.style.height = out.size.h + 'px';
+    g.style.transformOrigin = '0 0';
+    g.style.transform = sc < 1 ? 'scale(' + Math.round(sc * 1000) / 1000 + ')' : '';
+    g.style.left = Math.max(0, Math.round((size.w - out.size.w * sc) / 2)) + 'px';
+    g.style.top = Math.max(0, Math.round((size.h - out.size.h * sc) / 2)) + 'px';
   }
 
   function draw(el, ctx) {
+    keepQuestions(ctx);
+    keepSorting(ctx);
     var ver = ctx.ver, graph = ctx.graph, work = ctx.work;
     var pick = work ? choose(work) : { focus: null, card: false };
     var html;
     if (!ver || !work) {
-      html = ver ? '' : '<div class="note" style="margin-top:10px">No change signed yet.</div>';
+      html = ver ? '' : '<div class="note" style="margin-top:10px">No change confirmed yet.</div>';
     } else if (pick.focus) {
       var row = work.rows.filter(function (r) { return r.path.helper === pick.focus; })[0];
       html = helperPanel(ctx, ver, graph, row);

@@ -28,7 +28,7 @@
     if (a.idea_id && b.idea_id) return a.idea_id === b.idea_id;
     return !!a.idea && a.idea === b.idea;
   }
-  function connected() { return !!(assistant && (assistant.source === 'key' || assistant.source === 'relay')); }
+  function connected() { return !!(assistant && (assistant.source === 'key' || assistant.source === 'claude' || assistant.source === 'relay')); }
   function helperList(ctx) { return (ctx.helpers && ctx.helpers.helpers) || []; }
 
   // A name that fits its column: cut with an ellipsis, the whole name in a title.
@@ -43,6 +43,7 @@
   function startsOf(ctx) {
     var starts = {};
     helperList(ctx).forEach(function (h) {
+      if (U.endedFor(h, ctx.ver)) return;   // a listing that ended before this change was signed builds nothing in it
       (h.works || []).forEach(function (w) {
         var t = ms(w.at);
         if (t == null) return;
@@ -134,7 +135,7 @@
     list.forEach(function (v) {
       var n = U.versionNumber(ctx.versions, v.id);
       var signer = v.signer ? personName(v.signer) : '';
-      var how = 'the change' + (signer ? ' ' + signer : '') + ' signed' + (v.at ? ' at ' + clockTime(v.at) : '');
+      var how = 'the change' + (signer ? ' ' + signer : '') + (signer ? ' made' : ' confirmed') + (v.at ? ' at ' + clockTime(v.at) : '');
       h += '<div class="nt-src">' + (n != null ? '<span class="tag">v' + n + '</span>' : '') +
         '<span class="lk" data-go="#/change/' + enc(v.id) + '">' + esc(how) + '</span></div>';
     });
@@ -143,9 +144,9 @@
 
   function docHtml(ctx, ver) {
     var n = U.versionNumber(ctx.versions, ver.id);
-    var tag = 'signed' + (n != null ? ', v' + n : '');
+    var tag = 'confirmed' + (n != null ? ', v' + n : '');
     var h = '<div class="nt-col"><div class="nt-ro">' + ico(ICON.notes) +
-      '<span>Notes shows what has been signed. ' + (connected() ? 'The assistant suggests changes; it writes nothing here.' : 'Nothing else writes here yet.') + '</span><span class="grow"></span>' +
+      '<span>Notes shows what has been confirmed. ' + (connected() ? 'The assistant suggests changes; it writes nothing here.' : 'Nothing else writes here yet.') + '</span><span class="grow"></span>' +
       (ver.at ? '<span>Updated ' + esc(clockTime(ver.at)) + '</span>' : '') + '</div>';
     h += '<div class="nt-t">' + esc(ver.idea || '') + '</div>';
     if (ver.product != null && ver.product !== '') {
@@ -160,8 +161,7 @@
     return '<div class="nt nt-empty"><div class="emptyst"><span class="ic">' + ico('<path d="M2.5 4.5h8l-2-2M11.5 9.5h-8l2 2"/>') +
       '</span><b style="color:var(--text)">No changes yet</b>' +
       '<span class="s12">Say a change once. Every AI helper hears it at its next step.</span>' +
-      '<div class="acts" style="gap:8px"><span class="btn" data-go="#/new">' + ico(ICON.plus) + 'New change<kbd>C</kbd></span>' +
-      '<span class="btn ghost inert">Show me around</span></div></div></div>';
+      '<div class="acts" style="gap:8px"><span class="btn" data-go="#/new">' + ico(ICON.plus) + 'New change<kbd>C</kbd></span></div></div></div>';
   }
 
   // ---- the panel ----
@@ -169,7 +169,8 @@
     var source = connected() ? assistant.source : null;
     if (!source) {   // not connected: the panel as it always was
       return '<aside class="asst"><div class="asst-h">' + ico(ICON.helpers) + 'Assistant</div><div class="asst-b">' +
-        '<div class="note">The assistant is not connected yet. Nothing here reads what you paste or writes Notes for you.</div>' +
+        '<div class="note">The assistant is not connected yet. It uses Claude Code on this laptop: open Terminal, run claude once and sign in.</div>' +   // stand-in words: Jonathan's pick
+        '<div class="note">Nothing here reads what you paste or writes Notes for you until then.</div>' +   // stand-in words: Jonathan's pick
         '<div class="note">To change the product, write the change yourself.</div>' +
         '<div><span class="btn sm" data-go="#/new">' + ico(ICON.plus) + 'New change<kbd>C</kbd></span></div></div></aside>';
     }
@@ -178,8 +179,8 @@
       return h + '<div class="note">A first version is written by hand, with the New change button.</div>' +
         '<div><span class="btn sm" data-go="#/new">' + ico(ICON.plus) + 'New change<kbd>C</kbd></span></div></div></aside>';
     }
-    h += '<div class="note">What you paste is sent to Anthropic\u2019s Claude' + (source === 'relay' ? ', through Jonathan\u2019s relay,' : '') +
-      ' to write a suggestion.</div><div class="note">A suggestion can be wrong: you check every line before you sign.</div>';
+    h += '<div class="note">What you paste is sent to Anthropic\u2019s Claude' + (source === 'relay' ? ', through Jonathan\u2019s relay,' : source === 'claude' ? ', through this laptop\u2019s own Claude Code,' : '') +   // stand-in words: Jonathan's pick
+      ' to write a suggestion.</div><div class="note">A suggestion can be wrong: you check every line before you confirm.</div>';
     if (sendError) h += '<div class="note nt-warn">' + esc(sendError) + '</div>';
     return h + '</div><div class="asst-in"><textarea class="nt-in" rows="4" data-nt-f="paste" placeholder="' + esc(BOX_HINT) + '">' + esc(pasted) +
       '</textarea><div class="acts" style="gap:8px"><span class="grow"></span><span class="btn sm' + (sendOff() ? ' off' : '') +

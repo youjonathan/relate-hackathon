@@ -24,7 +24,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import eventtext, sorting
+from . import eventtext, sorting, tls
 
 RELAY_URL = ""  # the relay's address, empty until it is deployed; RELATE_RELAY_URL overrides it
 ANTHROPIC_URL = "https://api.anthropic.com/v1/messages"  # RELATE_ANTHROPIC_URL overrides it (tests only)
@@ -58,6 +58,8 @@ def _lower_ascii(text: str) -> str:
     return re.sub("[A-Z]", lambda m: m.group().lower(), text)
 
 
+NOT_CONNECTED = ("The assistant is not connected yet. It uses Claude Code on this laptop: open Terminal, run "
+                 "claude once and sign in.")  # stand-in words: Jonathan's pick
 BROKEN_STATE = "This product holds a broken character, so the assistant cannot read it."
 
 
@@ -67,8 +69,19 @@ class SuggestionError(Exception):
 
 # ---- where a suggestion comes from ------------------------------------------------------------
 
+_HELD_KEY = ""   # the key a page server took out of its environment (`hold_key`)
+
+
 def _key() -> str:
-    return os.environ.get("ANTHROPIC_API_KEY", "").strip()
+    return os.environ.get("ANTHROPIC_API_KEY", "").strip() or _HELD_KEY
+
+
+def hold_key() -> None:
+    """Take `ANTHROPIC_API_KEY` out of this process's environment and keep it here, so that no child this process
+    starts (git, gh, ps, the crew's runner, a test run, Claude Code) can inherit it. `_key()` still answers."""
+    global _HELD_KEY
+    held = os.environ.pop("ANTHROPIC_API_KEY", "").strip()
+    _HELD_KEY = held or _HELD_KEY
 
 
 def relay_url() -> str:
@@ -76,10 +89,19 @@ def relay_url() -> str:
 
 
 def source() -> str:
-    """"key" when the environment holds a key, else "relay" when there is a relay address, else "none"."""
+    """"key" when the environment holds a key, else "claude" when the page server was started with --claude-code
+    and Claude Code here is signed in, else "relay" when there is a relay address, else "none"."""
+    from . import claudecode
     if _key():
         return "key"
+    if claudecode.enabled() and claudecode.signed_in():
+        return "claude"
     return "relay" if relay_url() else "none"
+
+
+def connected() -> bool:
+    """True when the model can be asked for Talk, its news suggestion and the event fill-in (not the relay)."""
+    return source() in ("key", "claude")
 
 
 def info() -> dict:
@@ -210,7 +232,7 @@ def _post(url: str, headers: dict, body: dict) -> tuple[int, bytes]:
         raise SuggestionError("This text and product are too long to send in one request.")
     req = urllib.request.Request(url, data=data, headers=headers, method="POST")
     try:
-        with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
+        with urllib.request.urlopen(req, timeout=TIMEOUT, context=tls.context()) as r:
             return r.status, r.read()
     except urllib.error.HTTPError as e:
         try:
@@ -231,7 +253,13 @@ def ask_anthropic(state: dict, pasted: str) -> dict:
 
 
 def _anthropic_answer(request: dict) -> dict:
-    """POST one request body to Anthropic with the person's key; the answer's JSON, not yet validated."""
+    """The answer's JSON for one request body, not yet validated: from the person's own Claude Code when the
+    source is "claude", else POSTed to Anthropic with the person's key."""
+    from . import claudecode
+    if source() == "claude" or (not _key() and claudecode.enabled()):
+        return claudecode.ask(request)   # also when the sign-in check flipped after the choice: never an empty key
+    if not _key():
+        raise SuggestionError(NOT_CONNECTED)
     url = os.environ.get("RELATE_ANTHROPIC_URL") or ANTHROPIC_URL
     headers = {"x-api-key": _key(), "anthropic-version": CONTRACT["anthropic_version"],
                "content-type": "application/json"}
@@ -289,11 +317,11 @@ def ask_relay(state: dict, pasted: str) -> dict:
 
 
 def suggest(state: dict, pasted: str) -> dict:
-    """One validated suggestion for the pasted words, from the key or the relay. Raises SuggestionError."""
+    """One validated suggestion for the pasted words, from the key, Claude Code or the relay. Raises SuggestionError."""
     src = source()
     if src == "none":
-        raise SuggestionError("No assistant is connected.")
-    raw = ask_anthropic(state, pasted) if src == "key" else ask_relay(state, pasted)
+        raise SuggestionError(NOT_CONNECTED)
+    raw = ask_relay(state, pasted) if src == "relay" else ask_anthropic(state, pasted)
     try:
         return validate(raw, state, pasted)
     except SuggestionError as e:
@@ -421,8 +449,8 @@ def validate(suggestion, state: dict, pasted: str) -> dict:
 
 EVENT = CONTRACT["event"]
 EVENT_AT_ONCE = 3  # event suggestions being written at the same time in this process
-NEEDS_KEY = ("The event suggestion needs your own ANTHROPIC_API_KEY: start the page server from a terminal "
-             "where it is set. The relay does not do this one.")
+NEEDS_KEY = ("The event suggestion uses Claude Code on this laptop: open Terminal, run claude once and "
+             "sign in.")  # stand-in words: Jonathan's pick
 _event_lock = threading.Lock()
 _event_writing: set[str] = set()
 
@@ -563,11 +591,11 @@ def event_running(sid: str) -> bool:
 def begin_event(copy_dir, pasted: str, person: str = "") -> dict:
     """The checks and the first save of an event suggestion: returns the record, `status` "writing", and
     counts it among those being written until `finish_event` ends. Raises SuggestionError (one plain line)
-    for no own key, a paste that is empty, broken or over 60,000 characters, or EventBusy when three are
+    for no connection (no own key, no signed-in Claude Code), a paste that is empty, broken or over 60,000 characters, or EventBusy when three are
     already being written. Nothing is asked of the model here."""
-    if _key() == "":
-        raise SuggestionError(NEEDS_KEY if source() == "relay" else "No assistant is connected: this "
-                              "page server has no ANTHROPIC_API_KEY.")
+    src = source()
+    if src not in ("key", "claude"):
+        raise SuggestionError(NEEDS_KEY)
     if not isinstance(pasted, str) or _broken(pasted):
         raise SuggestionError("The pasted text holds a broken character.")
     pasted = pasted.strip()
@@ -582,7 +610,7 @@ def begin_event(copy_dir, pasted: str, person: str = "") -> dict:
         now = datetime.now(timezone.utc)
         sid = f"suggestion-{now:%Y%m%d%H%M%S}-{secrets.token_hex(4)}"
         record = {"id": sid, "created_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "person": person,
-                  "kind": "event", "source": "key", "pasted": pasted,
+                  "kind": "event", "source": src, "pasted": pasted,
                   "pasted_sha256": eventtext.sha256_text(pasted), "status": "writing"}
         try:
             _save_event(folder, record)
@@ -611,7 +639,7 @@ def finish_event(copy_dir, record: dict) -> dict:
             print(f"event suggestion {sid} failed: {type(e).__name__}", flush=True)
             done = {**record, "status": "failed",
                     "reason": "Something went wrong while writing the suggestion. Try again."}
-        if _key() in json.dumps(done):
+        if _key() and _key() in json.dumps(done):
             done = {**record, "status": "failed",
                     "reason": "Something went wrong while writing the suggestion. Try again."}
         try:
@@ -627,7 +655,7 @@ def finish_event(copy_dir, record: dict) -> dict:
 def suggest_event(copy_dir, pasted: str, person: str = "") -> dict:
     """Read ONE pasted page and save what it says, in `copy_dir/suggestions/`; returns the saved record.
 
-    Needs no idea, version or part. Runs on the person's own key only, on the caller's thread (the page
+    Needs no idea, version or part. Runs through Claude Code or the person's own key, on the caller's thread (the page
     server uses `begin_event` and `finish_event` instead, the second on a thread of its own). Refused
     before anything is saved as `begin_event` says. Otherwise the record's `status` is `ready`
     (`suggestion` holds what validate_event kept) or `failed` (`reason`)."""

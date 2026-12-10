@@ -1,0 +1,4 @@
+[
+ {"tool": "execute", "args": {"code": "return await tools.rel_probe.echo_back({text: \"hi\"})"}},
+ {"text": "all done"}
+]

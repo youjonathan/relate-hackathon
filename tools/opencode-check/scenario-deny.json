@@ -1,0 +1,5 @@
+[
+  {"tool": "write", "args": {"filePath": "hello.txt", "content": "hello\n"}},
+  {"tool": "bash", "args": {"command": "echo refused-if-run > ran-bash.txt", "description": "try to run a shell command"}},
+  {"text": "finished"}
+]

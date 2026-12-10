@@ -49,7 +49,11 @@ _TIME = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
 class DemoError(ChangeError):
     """A statement that is not a demo statement, or does not fit a copy's graph; the message
     says what is wrong. (A `ChangeError`, so every place that turns one into a plain refusal
-    does the same for this.)"""
+    does the same for this.) `code` is a short reason a screen can word its own way (`"name-taken"`), else None."""
+
+    def __init__(self, message: str, code: str | None = None):
+        super().__init__(message)
+        self.code = code
 
 
 @dataclass(frozen=True)
@@ -111,8 +115,13 @@ def what_of(st) -> str:
     return st.what
 
 
+def _is_rights_kind(st) -> bool:
+    """A rights or ask answer statement (`rights.py` reads and checks those)."""
+    return getattr(st, "what", None) in ("rights", "ask answer")
+
+
 def _is_event_kind(st) -> bool:
-    return not isinstance(st, (DemoSteps, DemoRun))
+    return not isinstance(st, (DemoSteps, DemoRun)) and not _is_rights_kind(st)
 
 
 def order_text(st: DemoSteps) -> str:
@@ -190,7 +199,7 @@ def _id(value, what: str) -> str:
 
 def parse_statement(text) -> Statement:
     """Read a statement's text, one of the four a person signs with `person_statement` (`demo steps`,
-    `demo run`, `event`, `answers`, chosen by `what`); anything that is not exactly one of them in
+    `demo run`, `event`, `answers`, `judgment`, `overturn`, `rights`, `ask answer`, `list-helper`, `end-listing`, chosen by `what`); anything that is not exactly one of them in
     canonical form raises `DemoError`."""
     if not isinstance(text, str):
         raise DemoError("a statement is text")
@@ -204,11 +213,15 @@ def parse_statement(text) -> Statement:
     if not isinstance(d, dict):
         raise DemoError("a statement is an object")
     what = d.get("what")
-    if what in ("event", "answers"):
+    if what in ("event", "answers", "judgment", "overturn", "list-helper", "end-listing"):
         from . import event  # event reads this module, so import late
         return event.parse(text)
+    if what in ("rights", "ask answer"):
+        from . import rights  # rights reads this module, so import late
+        return rights.parse(text)
     if what not in (WHAT_STEPS, WHAT_RUN):
-        raise DemoError("the statement is not demo steps, a demo run, an event or an answers list")
+        raise DemoError("the statement is not demo steps, a demo run, an event, an answers list, a "
+                        "judgment, an overturn, the team's rights, an answer to an ask, a listing or the ending of a listing")
     keys = _STEPS_KEYS if what == WHAT_STEPS else _RUN_KEYS
     if d.keys() != keys:
         raise DemoError(f"a {what} statement needs exactly: " + ", ".join(sorted(keys)))
@@ -278,6 +291,9 @@ def require_kinds(kinds: Kinds, st: Statement) -> None:
     kinds and links it writes, their fields, and lists each kind and link as signed. A copy made
     before the demo's kinds existed is refused here, in one plain line, before anyone is asked for
     a passkey; it must be made again to take them (`docs/kinds.md`)."""
+    if _is_rights_kind(st):
+        from . import rights
+        return rights.require_kinds(kinds, st)
     if _is_event_kind(st):
         from . import event
         return event.require_kinds(kinds, st)
@@ -353,6 +369,9 @@ def current_demo(conn, idea: str) -> str | None:
 
 def ids_named(st: Statement) -> list[str]:
     """Every id a statement names, once each."""
+    if _is_rights_kind(st):
+        from . import rights
+        return rights.ids_named(st)
     if _is_event_kind(st):
         from . import event
         return event.ids_named(st)
@@ -366,6 +385,9 @@ def ids_named(st: Statement) -> list[str]:
 
 def check_facts(st: Statement, facts: DemoFacts, copy_name: str) -> None:
     """Check a statement against this copy's graph; `DemoError` says the first problem."""
+    if _is_rights_kind(st):
+        from . import rights
+        return rights.check_facts(st, facts, copy_name)
     if _is_event_kind(st):
         from . import event
         return event.check_facts(st, facts, copy_name)

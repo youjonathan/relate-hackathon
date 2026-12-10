@@ -31,13 +31,14 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import copy as copy_mod, githubadmit, githubkeys, hooks, keys, kindsupgrade, passkeys, slips
+from . import copy as copy_mod, githubadmit, githubkeys, hooks, invitecodes, keys, kindsupgrade, launcher, passkeys, slips
 from .cli import (CliError, _ask_passphrase, _make_owner_key,
                   _new_passphrase, default_key_path, new_key_example)
 from .copy import Copy, CopyError
 from .gatekeeper import GatekeeperError
+from .invitecodes import (COPY_SUFFIX, HELPER_SUFFIX, PERSON_MAX, Home, StartError, check_git_address,  # noqa: F401
+                          check_person, read_json)
 from .name import PRODUCT_NAME
-from .schema import COPY_NAME_MAX
 
 REPO = Path(__file__).resolve().parents[2]
 TEAM_KINDS = REPO / "kinds" / "team.toml"
@@ -47,9 +48,6 @@ FIRST_PORT = 8770
 LAST_PORT = 8870
 DEFAULT_MODE = "tell"
 WAIT_PASSKEY_SECONDS = 20 * 60  # how long a run waits for the person to make their passkey
-COPY_SUFFIX = "-laptop"
-HELPER_SUFFIX = "-helper"
-PERSON_MAX = COPY_NAME_MAX - len(COPY_SUFFIX)  # so that "<person>-laptop" is a copy name
 PASSPHRASE_TRIES = 3
 HELPER_COMMANDS = ("claude", "codex", "opencode", "cursor-agent", "aider", "gemini")  # what the helper check calls an AI coding helper
 SHELL_MARKER = "/.claude/shell-snapshots/"   # a shell Claude Code starts carries this in its command line
@@ -58,10 +56,6 @@ HELPER_PATH_END = re.compile(r"/(?:" + "|".join(map(re.escape, HELPER_COMMANDS))
 PARENT_LEVELS = 4   # how many parents up the helper check looks
 HELPER_COMMAND_SHOWN = 80   # how much of a helper's command the check prints
 ADMISSION_FILE = re.compile(r"\A(?P<name>.+)-(?P<fingerprint>[0-9a-f]{16})\.json\Z")
-
-
-class StartError(Exception):
-    """A plain reason the command cannot go on; printed as one line, exit 1."""
 
 
 def say(text: str = "") -> None:
@@ -86,31 +80,6 @@ def default_home(project: Path) -> Path:
     label = re.sub(r"[^A-Za-z0-9._-]", "-", project.name) or "project"
     digest = hashlib.sha256(str(project).encode("utf-8")).hexdigest()[:8]
     return Path.home() / ".local" / "share" / PRODUCT_NAME / f"{label}-{digest}"
-
-
-class Home:
-    def __init__(self, root: Path):
-        self.root = root
-
-    copy = property(lambda s: s.root / "copy")
-    shared = property(lambda s: s.root / "shared")
-    logs = property(lambda s: s.root / "logs")
-    state = property(lambda s: s.root / "start.json")
-    page = property(lambda s: s.root / "pageserver.json")
-    bridge = property(lambda s: s.root / "bridge.json")   # git mode: the bridge's process id
-    plan = property(lambda s: s.root / "plan.git")        # git mode: the bridge's bare repository
-
-
-def read_json(path: Path) -> dict | None:
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        return None
-    except (OSError, ValueError):
-        raise StartError(f"{path} cannot be read; it should be a small JSON file this command wrote") from None
-    if not isinstance(data, dict):
-        raise StartError(f"{path} cannot be read; it should be a small JSON file this command wrote")
-    return data
 
 
 def write_json(path: Path, data: dict) -> None:
@@ -161,15 +130,7 @@ def page_pid(home: Home) -> int | None:
 def bridge_pid(home: Home) -> int | None:
     """The git-mode bridge's process id, by the same rule, from `bridge.json` in the home: the file says
     up and `ps` shows `bridge.py` with this home's git store."""
-    try:
-        state = read_json(home.bridge)
-    except StartError:
-        return None
-    if not state or state.get("up") is not True:
-        return None
-    cmd = command_of(state.get("pid"))
-    ok = cmd and "bridge.py" in cmd and f"--git-store {home.plan} " in cmd + " "
-    return state["pid"] if ok else None
+    return invitecodes.bridge_pid(home, command_of)
 
 
 def pid_gone(pid: int) -> bool:
@@ -200,11 +161,12 @@ def log_tail(path: Path, offset: int = 0, lines: int = 6) -> str:
     return "\n".join(text.strip().splitlines()[-lines:])
 
 
-def spawn(argv: list[str], log_path: Path, cwd: Path) -> subprocess.Popen:
+def spawn(argv: list[str], log_path: Path, cwd: Path, drop: tuple = ()) -> subprocess.Popen:
     """Start a program that keeps running after this command ends: a new session, no input,
-    its output in a log."""
+    its output in a log. `drop` names environment variables the program does not get."""
     log_path.parent.mkdir(parents=True, exist_ok=True)
-    env = dict(os.environ, PYTHONPATH=str(REPO / "src"), DO_NOT_TRACK="1")
+    env = {k: v for k, v in os.environ.items() if k not in drop}
+    env.update(PYTHONPATH=str(REPO / "src"), DO_NOT_TRACK="1")
     with open(log_path, "ab") as log:
         return subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
                                 cwd=str(cwd), env=env, start_new_session=True)
@@ -257,15 +219,6 @@ def ask(prompt: str) -> str:
 
 
 # ---- the checks that come before anything is made -------------------------------------------
-
-def check_person(name: str) -> str:
-    if (not isinstance(name, str) or not slips.HELPER_NAME.fullmatch(name) or name == slips.OWNER
-            or len(name) > PERSON_MAX):
-        raise StartError(f"{name!r} is not a name this can use: lowercase letters, digits and hyphens, "
-                         f"starting with a letter, at most {PERSON_MAX} characters, and not \"{slips.OWNER}\" "
-                         "(for example maya)")
-    return name
-
 
 def check_owner_key(key_path: Path, person: str | None = None) -> bool:
     """True when the key is there and encrypted (to use); False when there is none (to make).
@@ -453,7 +406,8 @@ def start_page_server(home: Home, port: int, person: str, project: Path | None =
     log_path = home.logs / "pageserver.log"
     offset = log_path.stat().st_size if log_path.exists() else 0
     proc = spawn([sys.executable, "-u", "-m", "gatekeeper.pageserver", str(home.copy), "--port", str(port),
-                  "--person", person, *(["--project", str(project)] if project else [])], log_path, home.root)
+                  "--person", person, "--claude-code", *(["--project", str(project)] if project else [])],
+                 log_path, home.root)
     # its process id is kept at once, so that an interrupted wait leaves nothing running untracked
     record = {"up": True, "pid": proc.pid, "port": port, "copy": str(home.copy), "person": person,
               "log": str(log_path)}
@@ -480,11 +434,13 @@ def start_page_server(home: Home, port: int, person: str, project: Path | None =
     return proc.pid
 
 
-def start_up(home: Home, copy: Copy, helper: str) -> int:
+def start_up(home: Home, copy: Copy, helper: str, project: Path | None = None) -> int:
+    project = project if project is not None else project_of(Path.cwd())  # `start` and `join` run in the project's folder
     log_path = home.logs / "up.log"
     offset = log_path.stat().st_size if log_path.exists() else 0
     proc = spawn([sys.executable, "-m", "gatekeeper", "up", str(home.copy), "--shared", str(home.shared),
-                  "--helper", helper], log_path, home.root)
+                  "--helper", helper, "--project", str(project)], log_path, home.root,
+                 drop=("ANTHROPIC_API_KEY",))   # `up` never needs the key; the page server holds its own copy
 
     def ready():
         if proc.poll() is not None:
@@ -728,19 +684,6 @@ def warn_repo_access(login: str, project: Path) -> None:
 # ---- git mode: the team's plan on branches of the project's own repository (docs/sync.md) ---------
 
 HOME_LINE = re.compile(r"relate-home ([A-Za-z0-9_-]{8,64})")   # the first line of every commit the bridge pushes
-
-
-def check_git_address(url: str) -> str:
-    """The repo address the bridge will use, or a StartError in plain words (the bridge refuses the same ones)."""
-    if not url or url.startswith("-") or re.search(r"[\s\x00-\x1f]", url):
-        raise StartError("the repo address is not one this can use (empty, or with spaces or a leading dash); "
-                         "nothing was made")
-    url = re.sub(r"(?i)\A(https?://)[^/@:]+@", r"\1", url)   # a plain username is dropped: the person's own git login is used
-    if re.match(r"(?i)(https?|git|ftp)://[^/]*@", url) or re.match(r"(?i)ssh://[^/@]*:[^/@]*@", url):
-        raise StartError("the repo address holds a password or a token (user:token@); the bridge uses "
-                         "your own git login, so set the project's origin to the plain address and run again. "
-                         "Nothing was made")
-    return url
 
 
 def repo_key(url: str) -> str:
@@ -1286,8 +1229,7 @@ def not_yours(path: Path) -> StartError:
 
 @dataclass(frozen=True)
 class AdmissionTexts:
-    """What `choose_admission` says and asks. The defaults are `start`'s own words (the owner admitting
-    their own passkey); `add-person` gives the words for a person beside the owner."""
+    """What `choose_admission` says and asks: `start`'s own words (the owner admitting their own passkey)."""
     first_question: str = "Does the page show the same fingerprint? (yes/no) "
     choose_action: str = "choose which passkey is yours"
     only_one: str = ("Only one is yours: the one your page shows as \"Your passkey's fingerprint\". Any other was "
@@ -1412,28 +1354,95 @@ def canonical_lines(lines, kinds) -> set[str]:
 # ---- hooks -------------------------------------------------------------------------------------------
 
 def hook_rows(project: Path):
-    return [hooks.status_of(f) for f in hooks.worktrees(project)]
+    """One row per working folder: whether our Claude Code hooks cover it (`installed`: local entries, or the
+    shared files with this clone's kit file) and the same for Codex (`codex.installed`)."""
+    folders = hooks.worktrees(project)
+    kit = hooks.read_kit(folders[0]) if folders else None
+    rows = []
+    for f in folders:
+        local = hooks.status_of(f)
+        shared = kit is not None
+        rows.append({"folder": str(f),
+                     "installed": bool(local["installed"] or (shared and hooks.shared_present(f, hooks.SHARED_SETTINGS))),
+                     "codex": {"installed": bool(local["codex"]["installed"]
+                                                 or (shared and hooks.shared_present(f, hooks.CODEX_SETTINGS)))}})
+    return rows
 
 
-def hooks_in_place(rows, copy_root: Path, person: str, mode: str, codex: bool = False) -> bool:
-    """Every working folder holds our Claude Code entries as asked; with `codex`, our Codex entries too."""
-    def fits(r) -> bool:
-        return bool(r["installed"] and r.get("copy") == str(copy_root) and r.get("person") == person
-                    and r.get("mode") == mode)
-    return all(fits(r) and (not codex or fits(r.get("codex") or {})) for r in rows)
+def shared_files(codex: bool = False, opencode: bool = False) -> list[Path]:
+    return ([hooks.LAUNCHER_PATH, hooks.SHARED_SETTINGS] + ([hooks.CODEX_SETTINGS] if codex else [])
+            + ([hooks.OPENCODE_PLUGIN_PATH] if opencode else []))
 
 
-def install_hooks(project: Path, copy_root: Path, person: str, mode: str, codex: bool = False) -> None:
+def hooks_in_place(project: Path, copy_root: Path, person: str, mode: str, codex: bool = False,
+                   opencode: bool = False) -> bool:
+    """The project's main working folder holds the shared files with our entries (the launcher as the code
+    writes it; the Codex file too when `codex`; the OpenCode plugin as the current copy when `opencode`), and
+    this clone's kit file names this copy, person and mode."""
+    folders = hooks.worktrees(project)
+    if not folders:
+        return False
+    main = folders[0]
+    try:
+        if not (main / hooks.LAUNCHER_PATH).is_file() or \
+                (main / hooks.LAUNCHER_PATH).read_bytes() != launcher.LAUNCHER.encode("utf-8"):
+            return False
+    except OSError:
+        return False
+    if not hooks.shared_current(main, hooks.SHARED_SETTINGS, False, copy_root) or \
+            (codex and not hooks.shared_current(main, hooks.CODEX_SETTINGS, True, copy_root)):
+        return False   # every moment's group as the code writes it now, so a project gets a moment added since
+    if opencode and not hooks.opencode_plugin_current(main):
+        return False
+    if not hooks.excludes_present(main, hooks.opencode_state_excludes(main)):
+        return False   # a plugin that came by `git pull` after the last run: its state folder is still to be excluded
+    kit = hooks.read_kit(main)
+    return bool(kit and kit.get("RELATE_COPY") == str(Path(copy_root).resolve()) and kit.get("RELATE_PERSON") == person
+                and kit.get("RELATE_MODE") == mode)
+
+
+def shared_bytes(main: Path, codex: bool, opencode: bool = False) -> dict:
+    out = {}
+    for rel in shared_files(codex, opencode):
+        try:
+            out[rel] = (main / rel).read_bytes()
+        except OSError:
+            out[rel] = None
+    return out
+
+
+def commit_note(main: Path, changed: list[Path]) -> list[str]:
+    """What the person commits after an install that wrote or changed a shared file; never done for them."""
+    if not changed:
+        return []
+    names = ", ".join(str(c) for c in changed)
+    return [f"Commit these files in {main}: {names}. {start_commit_why()}"]
+
+
+def start_commit_why() -> str:
+    return ("Why: so every working folder made from a commit that has them gets the hooks; helpers in folders "
+            "on older commits are told once those folders take the commit. Nothing is committed for you.")
+
+
+def install_hooks(project: Path, copy_root: Path, person: str, mode: str, codex: bool = False,
+                  opencode: bool = False) -> list[Path]:
+    """`hooks install --shared` on the project's main working folder. Returns the shared files it wrote or
+    changed (relative names); a warning is passed on, the routine lines are summed up by the run."""
+    folders = hooks.worktrees(project)
+    main = folders[0] if folders else Path(project)
+    before = shared_bytes(main, codex, opencode)
     out, err = io.StringIO(), io.StringIO()
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-        code = hooks.main(["install", str(project), "--copy", str(copy_root), "--person", person,
-                           "--mode", mode, *(["--codex"] if codex else [])])
+        code = hooks.main(["install", str(main), "--copy", str(copy_root), "--person", person,
+                           "--mode", mode, "--shared", *(["--codex"] if codex else []),
+                           *(["--opencode"] if opencode else [])])
     if code != 0:
         raise StartError(f"the hooks were not installed: {err.getvalue().strip() or out.getvalue().strip()}")
-    for line in out.getvalue().splitlines():   # the routine lines are summed up by the run; a warning is passed on
-        if line.strip() and "hooks installed (" not in line and not line.startswith("installed in ") \
-                and line != hooks.CODEX_APPROVE:
+    for line in out.getvalue().splitlines():   # a warning or a file left as it was is passed on
+        if line.startswith("warning:") or ": left " in line:
             say(line)
+    after = shared_bytes(main, codex, opencode)
+    return [rel for rel in after if after[rel] != before[rel]]
 
 
 CODEX_PROGRAM = "codex"
@@ -1446,7 +1455,7 @@ def codex_found(project: Path) -> str | None:
     read-only, as the helper check is)."""
     folders = hooks.worktrees(project)
     for r in hook_rows(project):
-        if (r.get("codex") or {}).get("installed"):
+        if (r.get("codex") or {}).get("installed") or hooks.shared_present(Path(r["folder"]), hooks.CODEX_SETTINGS):
             return f"the Codex hooks are already installed in {r['folder']}"
     for f in folders:
         if (f / hooks.CODEX_SETTINGS.parent).is_dir():
@@ -1472,7 +1481,7 @@ def codex_hooks_wanted(project: Path, home: Home, state: dict, person: str, mode
         return False
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
         say(f"Not asked (no terminal): Codex was found in this project ({why}). To install the hooks for "
-            f"Codex too, run: python -m gatekeeper.hooks install {shlex.quote(str(project))} --copy "
+            f"Codex too, run: python -m gatekeeper.hooks install {shlex.quote(str(project))} --shared --copy "
             f"{shlex.quote(str(home.copy))} --person {shlex.quote(person)} --mode {mode} --codex")
         return False
     answer = ask(f"Codex was found in this project ({why}). Install the hooks for Codex too, so Codex helpers "
@@ -1482,18 +1491,81 @@ def codex_hooks_wanted(project: Path, home: Home, state: dict, person: str, mode
     return state["codex_hooks"] == "yes"
 
 
+OPENCODE_PROGRAM = "opencode"
+OPENCODE_COMMAND = re.compile(r"(?:\A|[/\s])opencode(?:\.(?:js|mjs|cjs|ts))?(?:\s|\Z)")
+
+
+def opencode_found(project: Path) -> str | None:
+    """A short reason when OpenCode is found in the project, else None: our plugin already in a working
+    folder, a `.opencode` folder in one, or (only where an `opencode` program is found) an OpenCode process
+    working in one (best effort and read-only, as the helper check is)."""
+    folders = hooks.worktrees(project)
+    for f in folders:
+        if hooks.opencode_plugin_state(f) in ("current", "older"):
+            # stand-in words (picks page)
+            return f"the OpenCode plugin is already in {f}"
+    for f in folders:
+        if (f / hooks.OPENCODE_PLUGIN_PATH.parent.parent).is_dir():
+            # stand-in words (picks page)
+            return f"a .opencode folder in {f}"
+    if shutil.which(OPENCODE_PROGRAM) is None:   # no opencode program here: no process to look for, and no scan
+        return None
+    mine = {os.getpid(), os.getppid()}
+    for pid, name, cmd in processes_in(folders) or []:
+        if pid not in mine and looks_like_helper(cmd, name) and (
+                name == OPENCODE_PROGRAM or OPENCODE_COMMAND.search(cmd.split(" -", 1)[0])):
+            # stand-in words (picks page)
+            return f"an OpenCode process, id {pid}, is working in this project"
+    return None
+
+
+def opencode_hooks_wanted(project: Path, home: Home, state: dict, person: str, mode: str) -> bool:
+    """Whether the OpenCode plugin is wanted: the answer kept in `state["opencode_hooks"]` ("yes" or "no"),
+    asked once when OpenCode is found in the project. Without a terminal it asks nothing and keeps nothing,
+    and prints the command to do it by hand."""
+    if state.get("opencode_hooks"):
+        return state["opencode_hooks"] == "yes"
+    why = opencode_found(project)
+    if why is None:
+        return False
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        # stand-in words (picks page)
+        say(f"Not asked (no terminal): OpenCode was found in this project ({why}). To be asked, and to install the "
+            f"plugin for OpenCode too, run this again in a terminal: "
+            f"cd {shlex.quote(str(project))} && {command_line(home, '--person ' + shlex.quote(person))}")
+        return False
+    # stand-in words (picks page)
+    answer = ask(f"OpenCode was found in this project ({why}). Install the plugin for OpenCode too, so OpenCode "
+                 "helpers hear a signed change? (yes/no) ")
+    state["opencode_hooks"] = "yes" if answer.lower() in ("yes", "y") else "no"
+    write_json(home.state, state)
+    return state["opencode_hooks"] == "yes"
+
+
+def opencode_count(project: Path) -> tuple[int, int]:
+    """(working folders that have our OpenCode plugin, working folders) of the project."""
+    folders = hooks.worktrees(project)
+    return sum(1 for f in folders if hooks.opencode_status(f)["installed"]), len(folders)
+
+
 def hooks_step(project: Path, home: Home, state: dict, person: str, mode: str) -> list:
-    """The run's hooks step: Claude Code's entries (and Codex's when wanted) installed where they are
-    not in place. The rows are returned."""
+    """The run's hooks step: the shared hook files (Claude Code's, and Codex's when wanted) and this clone's
+    kit file, installed where they are not in place. The rows are returned."""
     codex = codex_hooks_wanted(project, home, state, person, mode)
-    rows = hook_rows(project)
-    if not hooks_in_place(rows, home.copy, person, mode, codex):
-        install_hooks(project, home.copy, person, mode, codex)
+    opencode = opencode_hooks_wanted(project, home, state, person, mode)
+    if not hooks_in_place(project, home.copy, person, mode, codex, opencode):
+        changed = install_hooks(project, home.copy, person, mode, codex, opencode)
         rows = hook_rows(project)
-        say(f"Installed the hooks in {sum(1 for r in rows if r['installed'])} working folder(s).")
+        say(f"Installed the hooks: {sum(1 for r in rows if r['installed'])} of {len(rows)} working folder(s) covered.")
+        for line in commit_note(hooks.worktrees(project)[0], changed):
+            say(line)
         if codex:
             say(hooks.CODEX_APPROVE)
-    return rows
+        if opencode:
+            say(hooks.OPENCODE_NOTE.format(plugin=hooks.OPENCODE_PLUGIN_PATH))
+    for line in hooks.statusline_sync(project, home.copy):  # whatever is in place: the switch `room` may have changed
+        say(line)
+    return hook_rows(project)
 
 
 # ---- the standing sentence that makes a helper say a signed change back ---------------------------------------
@@ -1501,51 +1573,102 @@ def hooks_step(project: Path, home: Home, state: dict, person: str, mode: str) -
 SAY_BACK_SENTENCE = ("When the hooks tell you about a signed change, record in one line, with the say-back "
                      "command they name, what the change means for your task.")
 
+DECIDED_SENTENCE = ("When you make a choice or leave out part of what was asked, record it in one line, with the "
+                    "decide command the hooks name: what you chose, why, and what over.")
 
-def offer_say_back_sentence(project: Path, state: dict, filename: str = "CLAUDE.md",
-                            key: str = "say_back_sentence") -> bool:
-    """Once per project (answer kept in `state[key]`: "added", "declined" or "present"):
-    show the standing sentence and ask to put it in the project's `filename` (`CLAUDE.md`, or Codex's `AGENTS.md`). Only yes or y adds it, as its
-    own paragraph, touching nothing else. True when `state` changed. Needs a terminal to ask; without one it
-    asks nothing and keeps nothing."""
-    if state.get(key):
+NOTE_SENTENCE = ("When you read something for this project that the team should keep (a page, a thread, a talk, "
+                 "another team's entry), save it as a research note with the note command the hooks name, saying "
+                 "what it supports, contradicts or concerns.")
+
+# each standing sentence: its key in `start.json`, the words, the line before it is shown, and what it makes helpers do
+SENTENCES = (
+    ("say_back_sentence", SAY_BACK_SENTENCE, "say-back sentence",
+     "A helper records its own one-line reading of a signed change only when the project's instructions "
+     "ask it to. This is the sentence:",
+     "to make helpers record what a signed change means for them"),
+    ("note_sentence", NOTE_SENTENCE, "note sentence",
+     "A helper saves what it read as a research note for the team only when the project's instructions "
+     "ask it to. This is the sentence:",
+     "to make helpers save what they read as research notes"),
+    ("decided_sentence", DECIDED_SENTENCE, "decide sentence",
+     "A helper records the choices it makes, one line each, only when the project's instructions "
+     "ask it to. This is the sentence:",
+     "to make helpers record the choices they make"))
+
+
+def offer_sentences(project: Path, state: dict, which=SENTENCES, filename: str = "CLAUDE.md", suffix: str = "",
+                    answer: str | None = None) -> bool:
+    """Once per project and sentence (each answer kept in `state` under its key: "added", "declined" or
+    "present"): show the standing sentences not yet answered and ask once to put them in the project's
+    `filename` (`CLAUDE.md`, or Codex's `AGENTS.md` with `suffix` "_agents" on the keys). Only yes or y adds them, each as its own paragraph, touching nothing else. True when
+    `state` changed. Needs a terminal to ask; without one it asks nothing and keeps nothing. An `answer` ("yes" or
+    "no") is used as if typed, with or without a terminal, and nothing is asked."""
+    todo = [item for item in which if not state.get(item[0] + suffix)]
+    if not todo:
         return False
     path = project / filename
     try:
         text = path.read_bytes().decode("utf-8") if path.exists() else None
     except (OSError, UnicodeDecodeError):
-        say(f"Could not read {path}, so the say-back sentence was not offered; add it by hand: {SAY_BACK_SENTENCE}")
+        for _key, sentence, label, _intro, _why in todo:
+            say(f"Could not read {path}, so the {label} was not offered; add it by hand: {sentence}")
         return False
-    if text is not None and SAY_BACK_SENTENCE in " ".join(text.split()):   # wrapped or spaced differently by hand
-        state[key] = "present"
-        return True
-    if not (sys.stdin.isatty() and sys.stdout.isatty()):
-        say(f"Not asked (no terminal): to make helpers record what a signed change means for them, add this "
-            f"sentence to {path}: {SAY_BACK_SENTENCE}")
-        return False
-    say("A helper records its own one-line reading of a signed change only when the project's instructions "
-        "ask it to. This is the sentence:")
-    say(f"  {SAY_BACK_SENTENCE}")
-    verb = "Add this sentence to" if text is not None else "Create the file and add this sentence to"
-    if ask(f"{verb} {path}? (yes/no) ").lower() not in ("yes", "y"):
-        state[key] = "declined"
-        say(f"Nothing was added. To add it by hand later, put that sentence in {path} as its own paragraph.")
+    flat = " ".join(text.split()) if text is not None else ""
+    changed = False
+    for key, sentence, *_ in list(todo):
+        if text is not None and sentence in flat:   # wrapped or spaced differently by hand
+            state[key + suffix] = "present"
+            changed = True
+    todo = [item for item in todo if not state.get(item[0] + suffix)]
+    if not todo:
+        return changed
+    if answer is None and not (sys.stdin.isatty() and sys.stdout.isatty()):
+        for _key, sentence, _label, _intro, why in todo:
+            say(f"Not asked (no terminal): {why}, add this sentence to {path}: {sentence}")
+        return changed
+    many = len(todo) > 1
+    for _key, sentence, _label, intro, _why in todo:
+        say(intro)
+        say(f"  {sentence}")
+    what = "these sentences" if many else "this sentence"
+    verb = f"Add {what} to" if text is not None else f"Create the file and add {what} to"
+    if (answer if answer is not None else ask(f"{verb} {path}? (yes/no) ")).lower() not in ("yes", "y"):
+        for key, *_ in todo:
+            state[key + suffix] = "declined"
+        say(f"Nothing was added. To add {'them' if many else 'it'} by hand later, put "
+            f"{'those sentences' if many else 'that sentence'} in {path} as {'their own paragraphs' if many else 'its own paragraph'}.")
         return True
     crlf = (text or "").count("\r\n")
     eol = "\r\n" if crlf > (text or "").count("\n") - crlf else "\n"   # the file's own line ending
+    words = (eol * 2).join(item[1] for item in todo) + eol
     if not text:
-        new = SAY_BACK_SENTENCE + eol
+        new = words
     else:
         ends = text[len(text.rstrip("\r\n")):].count("\n")   # blank lines are kept, never removed
-        new = text + ("" if ends >= 2 else eol if ends == 1 else eol * 2) + SAY_BACK_SENTENCE + eol
+        new = text + ("" if ends >= 2 else eol if ends == 1 else eol * 2) + words
     try:
         path.write_bytes(new.encode("utf-8"))
     except OSError as e:
-        raise StartError(f"could not write {path}: {e}; the sentence was not added") from None
-    state[key] = "added"
-    say(f"Added the sentence to {path}. That changed a file in your repo: helpers in other worktrees see it only "
-        "once it is committed and in their checkout, and you commit it yourself.")
+        raise StartError(f"could not write {path}: {e}; the {'sentences were' if many else 'sentence was'} not added") from None
+    for key, *_ in todo:
+        state[key + suffix] = "added"
+    say(f"Added {'the sentences' if many else 'the sentence'} to {path}. That changed a file in your repo: helpers in "
+        "other worktrees see it only once it is committed and in their checkout, and you commit it yourself.")
     return True
+
+
+def agents_offer_wanted(project: Path, state: dict) -> bool:
+    """Whether the standing sentences are also offered in `AGENTS.md`: when Codex hooks are wanted (Codex reads
+    it), or when OpenCode is wanted and the project already has one. OpenCode reads `AGENTS.md` and, in a folder
+    without one, `CLAUDE.md` instead, so with none the `CLAUDE.md` offer covers it and none is made for it."""
+    return state.get("codex_hooks") == "yes" or (state.get("opencode_hooks") == "yes" and (project / "AGENTS.md").exists())
+
+
+def offer_say_back_sentence(project: Path, state: dict, filename: str = "CLAUDE.md",
+                            key: str = "say_back_sentence") -> bool:
+    """`offer_sentences` for the say-back and decide sentences without the note sentence (`key` is the
+    say-back state key, with "_agents" for `AGENTS.md`)."""
+    return offer_sentences(project, state, (SENTENCES[0], SENTENCES[2]), filename, key[len("say_back_sentence"):])
 
 
 # ---- the closing words ---------------------------------------------------------------------------------
@@ -1586,6 +1709,22 @@ def next_step_line(has: bool | None) -> str:
     return "Next, in the app: write and sign the idea's first version in New change. Nothing has been signed for you."
 
 
+def uncovered_lines(rows) -> list[str]:
+    """One line naming each working folder the hooks do not cover yet (a folder on a commit without the shared files)."""
+    left = [r["folder"] for r in rows if not r["installed"]]
+    if not left:
+        return []
+    return ["                   not covered yet: " + ", ".join(left)
+            + " (it gets the hooks once it takes the commit that has the shared files)"]
+
+
+def opencode_closing_line(state: dict) -> str:
+    have, total = opencode_count(Path(state["project"]))
+    # stand-in words (picks page)
+    return (f"  OpenCode plugin: {have} of {total} working folders; OpenCode loads it with no approval, "
+            "in a session started after the file is there")
+
+
 def closing_words(home: Home, state: dict, up: int, page: int, rows, github: str | None = None,
                   bridge: int | None = None) -> list[str]:
     copy_root = home.copy
@@ -1609,10 +1748,12 @@ def closing_words(home: Home, state: dict, up: int, page: int, rows, github: str
         *([f"  Bridge (git):    running, process id {bridge}; the team's plan travels on relate/* branches of "
            f"{state['git_url']}"] if bridge is not None else []),
         f"  The copy folder: {copy_root}",
-        f"  Hooks:           {have} of {len(rows)} working folders of {state['project']}, in {state['mode']} mode",
+        f"  Hooks:           {have} of {len(rows)} working folders of {state['project']} covered now, in {state['mode']} mode",
+        *uncovered_lines(rows),
         *([f"  Codex hooks:     {sum(1 for r in rows if (r.get('codex') or {}).get('installed'))} of {len(rows)} "
            "working folders; Codex runs them only after the person approves them in /hooks"]
           if state.get("codex_hooks") == "yes" else []),
+        *([opencode_closing_line(state)] if state.get("opencode_hooks") == "yes" else []),
         f"  Logs:            {home.logs}",
         "",
         next_step_line(has_version(copy_root)),
@@ -1806,7 +1947,11 @@ def run(args) -> int:
         state.update(share="git", home_id=home_id, git_url=git_url, git_config=git_config, git_store=str(home.plan),
                      publish=publish)
         write_publish(home, publish)
-    for kept in ("say_back_sentence", "say_back_sentence_agents", "codex_hooks"):
+    for key, *_ in SENTENCES:
+        for kept in (key, key + "_agents"):
+            if saved and saved.get(kept):
+                state[kept] = saved[kept]
+    for kept in ("codex_hooks", "opencode_hooks"):
         if saved and saved.get(kept):
             state[kept] = saved[kept]
     if not copy_exists:
@@ -1878,7 +2023,7 @@ def run(args) -> int:
         stop_up(home)
         up = None
     if up is None:
-        up = start_up(home, copy, helper)
+        up = start_up(home, copy, helper, project)
         say(f"Started up for {helper} (process id {up}).")
 
     # -- the bridge (git mode), after up --
@@ -1892,9 +2037,9 @@ def run(args) -> int:
     # -- hooks --
     rows = hooks_step(project, home, state, person, mode)
 
-    changed = offer_say_back_sentence(project, state)
-    if state.get("codex_hooks") == "yes":
-        changed = offer_say_back_sentence(project, state, "AGENTS.md", "say_back_sentence_agents") or changed
+    changed = offer_sentences(project, state)
+    if agents_offer_wanted(project, state):
+        changed = offer_sentences(project, state, SENTENCES, "AGENTS.md", "_agents") or changed
     if changed:
         write_json(home.state, state)
 

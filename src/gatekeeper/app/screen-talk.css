@@ -1,0 +1,51 @@
+/* The Talk screen: only tk- names and the design's own classes (docs/app-screens.md). */
+/* Product's grid: the content starts 49 px in and runs up to 760 px, no centring; the right column (340 px, a line on its left) shows what an answer rests on */
+.tk-row{flex:1;min-height:0;min-width:0;display:flex}
+.tk-wrap{flex:1;min-height:0;min-width:0;overflow-y:auto;display:flex;justify-content:flex-start;padding:40px 24px 24px 49px}
+.tk-col{width:100%;max-width:760px;min-width:0;display:flex;flex-direction:column;align-self:flex-start}
+.tk-col>*{flex:none}
+.tk-side{width:340px;flex:none;border-left:1px solid var(--line);padding:28px 20px 24px;overflow-y:auto;display:flex;flex-direction:column;gap:10px}
+.tk-side>*{flex:none}
+.tk-name{font:var(--weight-heading) 28px/34px var(--font-heading);letter-spacing:-.012em;overflow-wrap:anywhere}
+.tk-quiet{margin-top:8px;font-size:15px;line-height:22px;text-wrap:pretty}
+.tk-conv{margin-top:24px;border-bottom:1px solid var(--line)}
+.tk-turn{padding:16px 0;border-top:1px solid var(--line);min-width:0;display:flex;flex-direction:column;gap:6px}
+.tk-turn.hit{background:var(--raised)}
+.tk-q{font-weight:600;line-height:20px;overflow-wrap:anywhere;text-wrap:pretty;white-space:pre-wrap}
+.tk-ans{line-height:21px;overflow-wrap:anywhere;text-wrap:pretty}
+.tk-sn{margin-right:6px}
+.tk-s{cursor:pointer;border-radius:3px}
+.tk-s:hover,.tk-s.on{background:var(--raised)}
+.tk-m{cursor:pointer;margin-left:4px;height:16px;padding:0 4px;font-size:10px;vertical-align:1px}
+.tk-m:hover,.tk-m.on{border-color:var(--accent);color:var(--text)}
+.tk-wait{font-size:13px;line-height:18px}
+.tk-fail{color:var(--attn);font-size:13px;line-height:18px;overflow-wrap:anywhere}
+.tk-held,.tk-keep{margin-top:2px;overflow-wrap:anywhere}
+.tk-draft{margin-top:4px;padding:10px 12px;border:1px solid var(--line2);border-radius:6px;display:flex;flex-direction:column;gap:6px;font-size:13px;line-height:18px;overflow-wrap:anywhere}
+.tk-dh{font-size:12px;line-height:16px}
+.tk-none{margin-top:16px}
+.tk-box{margin-top:20px;border:1px solid var(--line2);border-radius:6px;padding:10px 12px;background:var(--bg)}
+.tk-in{box-sizing:border-box;width:100%;background:transparent;border:0;outline:none;resize:none;color:var(--text);
+  font:400 13px/19px var(--font-text);padding:0;min-height:57px;max-height:min(40vh,320px);overflow-y:auto;field-sizing:content}
+.tk-in::placeholder{color:var(--text3)}
+.tk-bar{display:flex;align-items:flex-end;gap:12px;margin-top:8px}
+.tk-sent{text-wrap:pretty}
+.tk-for{margin-top:1px}
+.tk-every{display:flex;align-items:center;gap:6px;margin-top:6px;cursor:pointer}
+.tk-warn{color:var(--attn);margin-top:6px}
+.tk-off{margin-top:20px;display:flex;align-items:flex-start;gap:8px;font-size:13px;line-height:18px;color:var(--text2);text-wrap:pretty}
+.tk-off .dot{margin-top:5px;flex:none}
+.tk-sh{font:var(--weight-heading) 15px/20px var(--font-heading);color:var(--text)}
+.tk-ul{margin:0;padding-left:18px;font-size:13px;line-height:20px;color:var(--text2)}
+.tk-never{font-size:13px;line-height:19px;color:var(--text);text-wrap:pretty}
+.tk-quote{font-size:13px;line-height:19px;overflow-wrap:anywhere}
+.tk-line{display:flex;gap:8px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--line);min-width:0}
+.tk-line .tk-m{cursor:default;margin-top:2px}
+.tk-lb{min-width:0;display:flex;flex-direction:column;gap:2px}
+.tk-lt{font-size:13px;line-height:19px;overflow-wrap:anywhere;text-wrap:pretty}
+.tk-read{overflow-wrap:anywhere}
+[data-tk]{cursor:pointer}
+.tk-hand{margin-top:4px;padding:10px 12px;border:1px solid var(--line2);border-radius:6px;display:flex;flex-direction:column;gap:6px;font-size:13px;line-height:18px;overflow-wrap:anywhere}
+.tk-part{color:var(--text)}
+.tk-call{margin-top:4px;font-size:13px;line-height:18px;overflow-wrap:anywhere}
+.tk-changed{margin-top:6px;font-size:14px;line-height:20px}

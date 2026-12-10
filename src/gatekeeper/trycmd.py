@@ -19,7 +19,9 @@ from pathlib import Path
 
 import relate
 
-from . import demostate, eventstate, saidback, session, sorting
+from . import demostate, endings, eventstate, hooks, researchstate, saidback, session, sorting
+from .name import DISPLAY_NAME
+from .pagedata import LISTED, cannot_hear, load_kinds_file
 from .sorting import short
 from .team_example import PEOPLE
 
@@ -97,6 +99,8 @@ def _why(a: dict) -> str:
     return "; ".join(dict.fromkeys(ways))
 
 
+PROGRAM_NAMES = {"opencode": "OpenCode"}  # the screens' words for the programs that have no hooks
+
 LATE_SECONDS = 30  # heard this long or longer after the version was signed counts as late
 
 
@@ -153,12 +157,20 @@ def _clauses(text: str) -> list[str]:
     return lines
 
 
-def report(res: dict, said: list[dict] | None = None) -> list[str]:
+def _listed_ids(conn) -> frozenset:
+    """The ids of the helpers a person listed (`docs/listed-helpers.md`); none on a copy whose kinds lack `LISTED_BY`."""
+    try:
+        return frozenset(r["agent"] for r in conn.execute(LISTED).fetchall())
+    except Exception:
+        return frozenset()
+
+
+def report(res: dict, said: list[dict] | None = None, listed=frozenset()) -> list[str]:
     v = res["version"]
     label = "the draft" if res.get("draft") else _label(v["id"])
     out = []
     if res.get("fork"):
-        cur = "; ".join(f'{_label(c["id"])} (signed by {_person(c["signer"])}: "{short(c["sentence"], 60)}")'
+        cur = "; ".join(f'{_label(c["id"])} (made by {_person(c["signer"])}: "{short(c["sentence"], 60)}")'
                         for c in res["current_versions"])
         out += [f"FORK: this idea has {len(res['current_versions'])} current versions, and no version replaces "
                 f"them: {cur}.", "A person must pick one. The sorting below is for "
@@ -166,7 +178,7 @@ def report(res: dict, said: list[dict] | None = None) -> list[str]:
     if res.get("draft"):
         out.append(f'The draft (a what-if) replaces the current version. Sentence: "{v["sentence"]}"')
     else:
-        out.append(f'{label.capitalize()} (the current version of {v["idea"]}), signed by {_person(v["signer"])}: '
+        out.append(f'{label.capitalize()} (the current version of {v["idea"]}), made by {_person(v["signer"])}: '
                    f'"{v["sentence"]}"')
     dropped = [short(c["title"]) for c in res["dropped"]]
     out.append("It drops: " + (", ".join(dropped) if dropped else "nothing") + ".")
@@ -195,13 +207,21 @@ def report(res: dict, said: list[dict] | None = None) -> list[str]:
     unsorted = [a for a in agents if not a["answer"]]
     if unsorted:
         out += ["", "NOT SORTED (their work serves no part at all): " + ", ".join(a["name"] for a in unsorted)]
-    late = [a for a in agents if not a["heard"]]
+    bare = [a for a in agents if not a["heard"] and cannot_hear(a["tool"], a["id"] in listed)]
+    late = [a for a in agents if not a["heard"] and not cannot_hear(a["tool"], a["id"] in listed)]
     out += ["", f"NOT HEARD {label}: {len(late)} of {len(agents)} helpers"]
     for a in late:
         out.append(f"  {a['name']}")
     if not late:
         out.append("  nobody")
     out += _query(sorting.HEARD, v["id"])
+    if bare:   # a helper whose program has no hooks (or that a person listed) never hears: it is not waiting
+        out += ["", f"CANNOT HEAR {label}: {len(bare)} of {len(agents)} helpers"]
+        for a in bare:
+            if a["tool"] in hooks.PROGRAMS:   # listed, but its program has hooks: the listing is why it cannot hear
+                out.append(f"  {a['name']}: It is listed, so {DISPLAY_NAME} cannot tell it about changes.")
+            else:
+                out.append(f"  {a['name']}: {DISPLAY_NAME} has no hooks for {PROGRAM_NAMES.get(a['tool'], a['tool'])}, so it cannot hear.")
     gaps = [(a, _seconds_after(v.get("at"), a["heard_at"])) for a in agents if a["heard"]]
     slow = [(a, g) for a, g in gaps if g is not None and g >= LATE_SECONDS]
     out += ["", f"HEARD LATE {label}: {len(slow)} of {len(agents)} helpers"]
@@ -213,7 +233,8 @@ def report(res: dict, said: list[dict] | None = None) -> list[str]:
         out += _query(SAID_BACK, v["id"])
     c = res["coverage"]
     out += ["", f"{c['sorted']} of {c['with_work']} helpers with work sorted; "
-                f"{c['heard']} of {c['with_work']} have heard {label}"]
+                f"{c['heard']} of {c['with_work']} have heard {label}"
+                + (f"; {len(bare)} cannot hear" if bare else "")]
     return out
 
 
@@ -226,15 +247,17 @@ def demo_section(conn, changes_path) -> list[str]:
     """DEMO: "can we demo right now?" for the saved example's demo (docs/demo-check.md): the deadline,
     each step with its state and why, and the queries that read the steps and their runs. A copy
     with no demo (an older saved session) prints one line saying so."""
+    from . import switches
     from .cli import _change_line, _reason_line
+    tests = switches.is_on("demo_tests", Path(changes_path).parent)
     try:
-        state = demostate.demo_state(conn, changes_path, now=DEMO_NOW)
+        state = demostate.demo_state(conn, changes_path, now=DEMO_NOW, tests=tests)
     except demostate.DemoStateError as e:
         return ["", f"DEMO: none ({e})"]
     d = state["demo"]
     steps = state["steps"]
     out = ["", f"DEMO ({state['idea']['title']}): can we demo right now? Read at {DEMO_NOW[11:19]}, "
-               f"the example's clock; the demo was signed by {d['signer']} at {d['at'][11:19]}.",
+               f"the example's clock; the demo was confirmed by {d['signer']} at {d['at'][11:19]}.",
            f"  {state['deadline']['line']}"]
     for s in steps:
         out.append(f"  {s['number']}. {s['text']}  [{s['state']}]")
@@ -245,7 +268,13 @@ def demo_section(conn, changes_path) -> list[str]:
             out.append(f"     last run: {s['run']['who']} at {s['run']['at'][11:19]}"
                        + (f", and {s['worked_means']}" if s["state"] == demostate.WORKED else ""))
         out += [f"     changed since the run: {_change_line(c)}" for c in s["changes"]]
-    counts = {name: sum(1 for s in steps if s["state"] == name) for name in demostate.STATES}
+        if tests:
+            out += [f"     {line}" for line in demostate.test_lines(s)]
+    if tests:
+        out.append(f"  {state['tests']['line']}")
+        out += [f"  {line}" for line in state["tests"]["cannot_see"]]
+    counts = {name: sum(1 for s in steps if s["state"] == name)
+              for name in demostate.STATES + ((demostate.TEST_FAILED,) if tests else ())}
     out.append("  " + ", ".join(f"{n} {name}" for name, n in counts.items() if n)
                + f" (of {len(steps)} steps; broken ones come first)")
     asked = {q["name"]: q for q in state["queries"]}
@@ -262,15 +291,17 @@ def event_section(conn, changes_path) -> list[str]:
     with what answers it, each required item with the steps that show it, and the queries that read
     the lines and the items. A copy with no event (an older saved session) prints one line saying so."""
     try:
-        state = eventstate.event_state(conn, changes_path, now=DEMO_NOW)
+        from . import switches
+        state = eventstate.event_state(conn, changes_path, now=DEMO_NOW,
+                                       tests=switches.is_on("demo_tests", Path(changes_path).parent))
     except demostate.DemoStateError as e:
         return ["", f"EVENT: none ({e})"]
     ev = state["event"]
     if ev is None:
-        return ["", "EVENT: none (no event is signed)"]
+        return ["", "EVENT: none (no event is confirmed)"]
     sources = ", ".join(f"{s['address']} (read {s['read']})" for s in ev["sources"])
     out = ["", f"EVENT ({ev['name']}): what answers each scoring line, and what shows each required item. "
-               f"Signed by {ev['signed_by']} at {ev['at'][11:19]}; its rules came from {sources}.",
+               f"Confirmed by {ev['signed_by']} at {ev['at'][11:19]}; its rules came from {sources}.",
            f"  {state['clock']['line']}", f"  Scoring lines ({len(state['lines'])}):"]
     for ln in state["lines"]:
         by = ", ".join(p["title"] for p in ln["answered_by"])
@@ -285,7 +316,33 @@ def event_section(conn, changes_path) -> list[str]:
     for cypher in (eventstate.LINE_WALK, eventstate.ITEM_WALK):
         if cypher in asked:   # an event with no answers list never ran the two walks
             out += _query(cypher, "")
-    out.append("  A mark says what its signer thinks answers a line or shows an item; nothing here judges whether it does.")
+    out.append("  A mark says what the person who made it thinks answers a line or shows an item; nothing here judges whether it does.")
+    return out
+
+
+def research_section(conn, changes_path) -> list[str]:
+    """RESEARCH: the example's research notes (docs/research.md, "Reading the notes"): each note with
+    its source, who added it, what it links to, the changes citing it and the flags, then the queries
+    that read them. A copy with no notes prints one line saying so."""
+    kinds = load_kinds_file(EXAMPLE / "kinds.toml")
+    if not researchstate.kinds_have_notes(kinds):
+        return ["", "RESEARCH: none (this copy's kinds have no research notes)"]
+    reader = demostate.Reader(conn)
+    notes = researchstate.read_notes(reader, kinds)["notes"]
+    card = researchstate.read_scorecard(reader, kinds, notes)
+    score = (["  How would we score right now? A line the AI may check shows what it found and its proof; a line the team "
+              "judges shows the team's answer, never a score:"] + ["    " + l for l in researchstate.scorecard_lines(card)]
+             if card["lines"] else [])
+    if not notes:
+        return ["", "RESEARCH: none (no research notes)", *score]
+    out = ["", f"RESEARCH ({len(notes)} {'note' if len(notes) == 1 else 'notes'}, newest first): what the team read, "
+               "what it backs and who cites it.", *score]
+    for n in notes:
+        n["saved"] = researchstate.page_saved(Path(changes_path).parent, n["sha256"])
+        out += ["  " + line for line in researchstate.note_lines(n)]
+    for q in researchstate.QUERIES:
+        out += _query(q["cypher"], "")
+    out.append("  A note is a helper's or a person's claim; only a confirmed change that cites it makes the plan rest on it.")
     return out
 
 
@@ -388,8 +445,9 @@ def _answer(conn, whatif: bool, drops: list[str], sentence: str | None, ask, cha
         raise BadArgument("the example has no single current version")
     vid = current[0]["id"]
     if not whatif:
-        lines = report(sorting.sort_version(conn, vid), _said_back(conn, vid))
-        return lines + demo_section(conn, changes_path) + event_section(conn, changes_path) if changes_path else lines
+        lines = report(endings.leave_out_ended(conn, sorting.sort_version(conn, vid), changes_path), _said_back(conn, vid), _listed_ids(conn))
+        return lines + demo_section(conn, changes_path) + event_section(conn, changes_path) \
+            + research_section(conn, changes_path) if changes_path else lines
     choices = sorting.live_choices(conn)
     if sentence is None:
         lines = [f"Parts of {_label(vid)}:"] + [f"  {n}. {c['title']}" for n, c in enumerate(choices, 1)]
@@ -400,7 +458,7 @@ def _answer(conn, whatif: bool, drops: list[str], sentence: str | None, ask, cha
         if not sentence:
             raise BadArgument("the draft needs a sentence")
     res = sorting.what_if(conn, vid, sentence, _resolve(drops, choices))
-    return report(res) + ["", "Nothing was saved: the draft was added in a batch of changes and thrown away; "
+    return report(endings.leave_out_ended(conn, res, changes_path, signed=False), listed=_listed_ids(conn)) + ["", "Nothing was saved: the draft was added in a batch of changes and thrown away; "
                               "the store is exactly as it was."]
 
 

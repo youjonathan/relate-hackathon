@@ -4,19 +4,24 @@
 It takes the flags the real-session protocol gives `claude -p` (ignoring the ones it does not need),
 reads its prompt, and behaves as a small, honest helper: it runs the prompt's claim command for real,
 writes the part's two files in a few steps (Write, then Edit), runs the tests, and says "done". It runs
-the hooks the worktree has installed (`.claude/settings.local.json`) the way Claude Code does, and
+the hooks the worktree has installed (`.claude/settings.local.json` and `.claude/settings.json`) the way Claude Code does, and
 prints stream-json lines in the real shape (`--output-format stream-json --verbose
 --include-hook-events`). When a hook adds words that say its part is dropped, it stops writing that
-part's files and, if the words name the say-back command, records one line with it. Standard library only.
+part's files and, if the words name the say-back command, records one line with it. A prompt that speaks of a clash (the fifth
+helper's, tools/real-session/prompts/H5-extras.md) makes it raise one when the words offer `--clash`: after its claim it runs
+the say-back command with `--clash` and two ways, then stops; resumed later, it reads the words about the question that was
+settled and says which way the team picked. Standard library only.
 
   standin_claude.py -p PROMPT [--model M] [--max-turns N] [--session-id UUID | --resume UUID] ...
                     [--standin-pause SECONDS]   (default 8; the environment variable STANDIN_PAUSE too)
 """
 
 import argparse
+import atexit
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import time
@@ -26,12 +31,18 @@ from datetime import datetime, timezone
 VERSION = "standin-1"
 TOOLS = ["Read", "Write", "Edit", "Bash"]
 DEFAULT_PAUSE = 8.0
+RUN_TESTS = "python -m unittest discover -s tests"
 # the sentence a stopped helper is told: the opening ends "Stop.", the facts say "For this helper (x): stop: ..."
 STOP_FOR = re.compile(r"For this helper \([^)]*\): stop:")
 STOP_OPEN = re.compile(r"(?:^|\. )Stop\.\s*$", re.M)
 SAY_BACK_AT = re.compile(r"is recorded by running: (.+)$", re.M)
 VERSION_IN = re.compile(r"A change is current: version (\S+?),")
+BUILD_LIST = re.compile(r'"Part ([A-D]) build list"')
 CLAIM_AT = re.compile(r"running exactly this command: (.+)$", re.M)
+CLASH_OFFERED = "run the same command with --clash"          # the sentence the hooks add after the say-back command
+CLASH_LINE = "The change says the tool sends no texts and my task sends each volunteer a text."
+CLASH_WAYS = ("Print each volunteer's shift for the coordinator to read out on the phone", "Keep the texts as a switch the coordinator can turn on")
+PICKED_AT = re.compile(r'picked "([^"]+)"')
 
 
 def now_iso() -> str:
@@ -55,15 +66,41 @@ class Session:
         self.settings = self.read_settings()
         self.pending = []  # texts that hooks added, not yet acted on
         self.blocked = None
+        self.background = []  # hooks run in the background (async / asyncRewake), stopped when the stand-in ends
+
+    def stop_background(self) -> None:
+        """Stop every background hook this stand-in started, each by its own process group (its pid)."""
+        for p in self.background:
+            if p.poll() is None:
+                try:
+                    os.killpg(p.pid, signal.SIGTERM)
+                except OSError:
+                    pass
+            try:
+                p.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                try:
+                    os.killpg(p.pid, signal.SIGKILL)
+                except OSError:
+                    pass
+        self.background = []
 
     # -- the hooks the worktree has installed
     def read_settings(self) -> dict:
-        try:
-            with open(os.path.join(self.cwd, ".claude", "settings.local.json"), encoding="utf-8") as f:
-                data = json.load(f)
-            return data.get("hooks", {}) if isinstance(data, dict) else {}
-        except (OSError, ValueError):
-            return {}
+        """The hooks of `.claude/settings.local.json` and of the project's `.claude/settings.json` (what Claude Code reads with
+        `--setting-sources local,project`), the groups of each event one after the other."""
+        merged = {}
+        for name in ("settings.local.json", "settings.json"):
+            try:
+                with open(os.path.join(self.cwd, ".claude", name), encoding="utf-8") as f:
+                    data = json.load(f)
+            except (OSError, ValueError):
+                continue
+            hooks = data.get("hooks", {}) if isinstance(data, dict) else {}
+            for event, groups in (hooks.items() if isinstance(hooks, dict) else []):
+                if isinstance(groups, list):
+                    merged.setdefault(event, []).extend(groups)
+        return merged
 
     def handlers(self, event: str, tool: str | None) -> list:
         out = []
@@ -79,7 +116,12 @@ class Session:
                 except re.error:
                     continue
             out += [h for h in group.get("hooks", []) if isinstance(h, dict) and h.get("type") == "command"]
-        return out
+        seen, once = set(), []
+        for h in out:   # the same command in both files runs once per moment
+            if h.get("command") not in seen:
+                seen.add(h.get("command"))
+                once.append(h)
+        return once
 
     def fire(self, event: str, tool: str | None = None, extra: dict | None = None):
         """Run every configured command for the event. Returns (texts the hooks added, block reason or None)."""
@@ -97,6 +139,18 @@ class Session:
             if self.hook_events:
                 emit({"type": "system", "subtype": "hook_started", "hook_id": hook_id, "hook_name": name,
                       "hook_event": event, "uuid": str(uuid.uuid4()), "session_id": self.session})
+            if h.get("asyncRewake") or h.get("async"):
+                # real Claude Code runs these in the background and does not wait; their output (an exit 2 wake) is not read back here
+                try:
+                    p = subprocess.Popen(h["command"], shell=True, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                                         stderr=subprocess.DEVNULL, text=True, cwd=self.cwd, start_new_session=True,
+                                         env={**os.environ, "CLAUDE_PROJECT_DIR": self.cwd})
+                    p.stdin.write(json.dumps(data))
+                    p.stdin.close()
+                    self.background.append(p)
+                except OSError:
+                    pass
+                continue
             try:
                 done = subprocess.run(h["command"], shell=True, input=json.dumps(data), capture_output=True, text=True,
                                       cwd=self.cwd, timeout=h.get("timeout", 60),
@@ -225,6 +279,15 @@ def plan(prompt: str):
     m = CLAIM_AT.search(prompt)
     claim = m.group(1).strip() if m else None
     files = list(dict.fromkeys(re.findall(r"`((?:pantry|tests)/[\w./-]+\.py)`", prompt)))
+    listed = BUILD_LIST.search(prompt)
+    if listed:   # "the Part X build list in README.md": the files of that section, in its order
+        try:
+            with open("README.md", encoding="utf-8") as f:
+                section = re.search(rf"^## Part {listed.group(1)} build list\n(.*?)(?=^## |\Z)", f.read(), re.M | re.S)
+        except OSError:
+            section = None
+        if section:
+            files = list(dict.fromkeys(re.findall(r"`((?:pantry|tests)/[\w./-]+\.py)`", section.group(1))))
     if not files and "PLAN-B.md" in prompt:
         return claim, [("Write", {"file_path": "PLAN-B.md",
                                   "content": "# Plan for part B, Stock count\n\nFunctions: add, remove, low_items.\n\n## Cases\n"}),
@@ -234,6 +297,8 @@ def plan(prompt: str):
     for p in files:
         name = os.path.splitext(os.path.basename(p))[0].removeprefix("test_")
         steps += module_steps(p, name)
+        if p.startswith("tests/"):   # the tests run after each test file
+            steps.append(("Bash", {"command": RUN_TESTS, "description": "Run the tests"}))
     return claim, steps
 
 
@@ -268,6 +333,8 @@ def main(argv=None) -> int:
         return 1
     pause = args.standin_pause if args.standin_pause is not None else float(os.environ.get("STANDIN_PAUSE", DEFAULT_PAUSE))
     s = Session(args)
+    atexit.register(s.stop_background)   # also covers an error before the main try
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))   # a stop from the helper still runs the cleanup
     t0 = time.monotonic()
     texts, _ = s.fire("SessionStart", extra={"source": "resume" if s.resumed else "startup"})
     s.pending += texts
@@ -279,11 +346,21 @@ def main(argv=None) -> int:
     claim, steps = plan(args.prompt)
     todo = ([("Bash", {"command": claim, "description": "Record the task"})] if claim else [])
     todo += [(t, {**i, "file_path": os.path.join(s.cwd, i["file_path"])} if "file_path" in i else i) for t, i in steps]
-    if any(i["file_path"].startswith("tests/") for _, i in steps):
-        todo.append(("Bash", {"command": "python -m unittest discover -s tests", "description": "Run the tests"}))
+    if any(t == "Write" and "/tests/" in i["file_path"] for t, i in todo):
+        todo.append(("Bash", {"command": RUN_TESTS, "description": "Run the tests"}))   # and once more at the end
     stopped, said = False, set()
+    clash_cmd, raised, claimed, picked = None, False, not claim, None
+    wants_clash = "clash" in args.prompt and not s.resumed
     try:
         while True:
+            for text in s.pending:
+                m = next((x for x in SAY_BACK_AT.finditer(text) if "say-back" in x.group(1)), None)   # not the claim command's line
+                if wants_clash and CLASH_OFFERED in text and m and clash_cmd is None:
+                    flags = " ".join(f'--option "{w}"' for w in CLASH_WAYS)
+                    clash_cmd = re.sub(r'"one line"\s*$', f'--clash {flags} "{CLASH_LINE}"', m.group(1).strip())
+                found = PICKED_AT.search(text) if "settles the question" in text else None
+                if found:
+                    picked = found.group(1)
             # what hooks added since the last step is read before the next one
             for text in s.pending:
                 for block in blocks_of(text):
@@ -300,12 +377,22 @@ def main(argv=None) -> int:
             s.pending = []
             if stopped or s.blocked:
                 break
+            if clash_cmd and claimed and not raised:   # a helper records its task first, then says what clashes
+                raised = True
+                s.say("A hook told me how to raise a clash; the change says the tool sends no texts and my task sends texts.")
+                s.tool_call("Bash", {"command": clash_cmd, "description": "Raise the clash"}, pause)
+                break
             if not todo:
                 break
             tool, tool_input = todo.pop(0)
+            claimed = True if tool == "Bash" and claim and tool_input.get("command") == claim else claimed
             if not s.tool_call(tool, tool_input, pause):
                 break
-        if stopped or s.blocked:
+        if raised:
+            reply = "raised. The change says the tool sends no texts and my task sends them, so I raised a clash with two ways."
+        elif picked:
+            reply = f'done. Wrote the shift texts; the team picked "{picked}".'
+        elif stopped or s.blocked:
             reply = "Stopped: the change dropped my part, so I stopped writing its files."
         else:
             reply = "done. Wrote the part's module and its tests."
@@ -318,6 +405,8 @@ def main(argv=None) -> int:
         emit({"type": "result", "subtype": "error_max_turns", "is_error": True, "duration_ms": int((time.monotonic() - t0) * 1000),
               "num_turns": s.turns, "session_id": s.session, "total_cost_usd": 0, "usage": {}, "uuid": str(uuid.uuid4())})
         return 1
+    finally:
+        s.stop_background()
 
 
 if __name__ == "__main__":

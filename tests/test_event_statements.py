@@ -7,8 +7,10 @@ Every passkey here is a software passkey (`passkeys.SoftwarePasskey`): its priva
 ordinary object in memory, so these tests show the checks work, not that a real passkey
 protects anyone."""
 
+import re
 import json
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -30,7 +32,7 @@ from test_app_writes import App, Page, free_port
 from test_changes import C, L, MAYA, ORIGIN, TEAM_FILE, World, b64, first, kinds_in, links_in, snap
 from test_demo_statements import (ASSERTION, CAL, IDEA, MATCHING, NOOR, S1, S2, SIGNIN, Noor, apart,
                                   arrive_idea, assert_one_graph, forge, items, old_world,
-                                  older_kinds, run_text, steps_text, sync_both, with_demo,
+                                  kinds_without, NEWER_THAN_THE_DEMO, older_kinds, run_text, steps_text, sync_both, with_demo,
                                   with_idea, world)  # noqa: F401  (world is a fixture)
 from test_demo_statements import sign as sign_statement
 
@@ -313,19 +315,25 @@ def test_the_action_is_valid_only_where_the_kinds_hold_the_event_kinds(tmp_path)
             actions.validate(action, load_kinds(TEAM_FILE), "cloud")
 
 
+QUESTION_LINKS = ("ASKS", "ASKED_UNDER", "OPTION_OF", "OFFERS_OPTION", "PICKS", "PICK_OF", "PICKED", "BECAME", "RESTED_ON")
+
+BUILT_LINKS = ("ADDED", "CREATED", "RAISES", "RAISED_ON", "ASKED_FROM")  # the raised clash's links go with its kind, cut beside the dependency's
+
+
+def without_questions(text: str) -> str:
+    """The team's kinds file with the open questions' kinds and links cut: Question, Option and Pick, their nine
+    links, the `Option` end of SERVES and of the note stances, and their entries in the [signed] table; the
+    dependency's kind (written after Pick, so cut with them) and its links ADDED and CREATED go too."""
+    start = text.index("# an open question in the plan")
+    cut = text[:start] + text[text.index("[links]"):]
+    cut = cut.replace(', ["Work", "Option"]', "").replace(', ["ResearchNote", "Option"]', "")
+    cut = cut.replace(',\n         "Question", "Option", "Pick"]', "]")
+    return "".join(l for l in cut.splitlines(keepends=True)
+                   if not re.match(r'\s*(?:(?:%s)\s*=|\["(?:%s)", )' % ("|".join(QUESTION_LINKS + BUILT_LINKS), "|".join(QUESTION_LINKS + BUILT_LINKS)), l))
+
+
 def test_a_copy_with_some_of_the_event_kinds_only_refuses_naming_what_is_missing(tmp_path):
-    text = TEAM_FILE.read_text()
-    # no Mark kind at all
-    cut = text.replace('[kinds.Mark]\nfields = ["at"]\n', "").replace(
-        'MARK_IN       = [["Mark", "Answers"]]\n', "").replace(
-        'MARK_THING    = [["Mark", "Choice"], ["Mark", "DemoStep"]]\n', "").replace(
-        'MARK_TARGET   = [["Mark", "ScoringLine"], ["Mark", "RequiredItem"]]\n', "")
-    cut = "".join(l for l in cut.splitlines(keepends=True)
-                  if not l.lstrip().startswith(('["MARK_', '"RequiredItem", "Answers", "Mark"')))
-    cut = cut.replace('"Run", "Event", "ScoringLine",\n', '"Run", "Event", "ScoringLine",\n         "RequiredItem", "Answers"]\n', 1)
-    cut = cut.replace('"RequiredItem", "Answers"]\n         "RequiredItem", "Answers", "Mark"]', '"RequiredItem", "Answers"]')
-    path = tmp_path / "nomark.toml"
-    path.write_text(cut)
+    path = kinds_without(tmp_path, ("Mark",), "nomark.toml")  # no Mark kind at all
     kinds = load_kinds(path)
     with pytest.raises(DemoError, match="no Mark"):
         event.require_kinds(kinds, event.parse(event_text()))
@@ -345,6 +353,9 @@ EVENT_LINKS = [("SUPERSEDES", "Event", "Event"), ("SUPERSEDES", "Answers", "Answ
                ("MARK_TARGET", "Mark", "RequiredItem")]
 
 
+NOTE_LINKS = {"SUPPORTS", "CONTRADICTS", "CONCERNS", "TAGS", "CHECKS", "ASKS_ABOUT", "JUDGES", "RESTS_ON"}  # judgment.md names the rest
+
+
 def test_every_kind_and_link_the_event_writes_is_signed_and_no_slip_line_grants_any():
     kinds = load_kinds(TEAM_FILE)
     for kind, fields in EVENT_KINDS.items():
@@ -358,6 +369,8 @@ def test_every_kind_and_link_the_event_writes_is_signed_and_no_slip_line_grants_
     # every link pair that touches a new kind is one of those listed, and all are signed
     for link, pairs in kinds.links.items():
         for a, b in pairs:
+            if link in NOTE_LINKS:  # a note's links to a scoring line are a helper's (docs/research.md)
+                continue
             if a in EVENT_KINDS or b in EVENT_KINDS:
                 assert (link, a, b) in EVENT_LINKS
     slips.parse_grant("link Choice NEEDS Choice", kinds)  # NEEDS stays grantable
@@ -383,7 +396,8 @@ def test_the_newer_team_file_only_adds_to_the_one_before_the_event():
     new = load_kinds(TEAM_FILE)
     assert kindsupgrade.problems(old, new) == []
     assert not kindsupgrade.problems(new, old) == []  # and the other way it is more than adds
-    assert set(new.fields) - set(old.fields) == set(EVENT_KINDS)
+    added = set(new.fields) - set(old.fields)
+    assert set(EVENT_KINDS) <= added  # the event's kinds are among what the newer file adds; later kinds may add more
     for kind in old.fields:  # nothing on an existing kind (the demo's included) changes
         assert new.fields[kind] == old.fields[kind]
 
@@ -668,14 +682,8 @@ def test_a_copy_made_before_the_event_kinds_refuses_both_with_one_plain_line(tmp
 
 def test_a_copy_on_the_demo_only_kinds_refuses_the_event_and_still_takes_a_demo(tmp_path):
     root, pk = old_world(tmp_path, TEAM_FILE)
-    text = TEAM_FILE.read_text()
-    cut = text[:text.index("# the team's hackathon event")] + text[text.index("[links]"):]
-    cut = cut[:cut.index("SUPERSEDES    =")] + cut[cut.index("\n# what only a person's"):]
-    cut = cut.replace('"Run", "Event", "ScoringLine",\n         "RequiredItem", "Answers", "Mark"]',
-                      '"Run"]')
-    cut = cut[:cut.index('  ["SUPERSEDES", "Event", "Event"],')] + "]\n"
-    path = tmp_path / "demo-only.toml"
-    path.write_text(cut)
+    path = kinds_without(tmp_path, [k for k in NEWER_THAN_THE_DEMO if k not in ("Demo", "DemoStep", "Run")],
+                         "demo-only.toml")
     demo_only = load_kinds(path)
     st = event.parse(event_text())
     with pytest.raises(DemoError, match="no Event"):
@@ -989,12 +997,15 @@ def test_two_copies_that_each_sign_a_first_event_while_apart_keep_one_graph(worl
     def setup(laptop, cloud, noor):
         sync_both(world, laptop, cloud)
         assert sign(world, laptop, event_text()).outcome == "accepted"
+        # the signing times have whole seconds: wait so the cloud's event is newer for sure
+        time.sleep(1.1)
         assert noor.sign(world, cloud, nevent("event-cloud-e1")).outcome == "accepted"
     laptop, cloud, _ = apart(world, setup)
     assert_one_graph(laptop, cloud)
     assert kinds_in(cloud, "Event") == ["event-cloud-e1", EV1]
-    assert current_event(cloud) == current_event(laptop) == EV1  # a tie in `at` is not assumed
-    # (both have an `at`; the newer wins, the larger id breaks a tie: whichever, both agree)
+    # the newer `at` wins (a tie would go to the larger id, "event-laptop-e1", which is what made
+    # this depend on the clock): the cloud's was signed later, so both copies pick it
+    assert current_event(cloud) == current_event(laptop) == "event-cloud-e1"
 
 
 def test_two_copies_that_each_sign_an_answers_list_while_apart_keep_one_graph(world):
@@ -1078,9 +1089,9 @@ def test_an_event_record_is_described_in_plain_words():
         return {"action": {"action": "person_statement", "statement": text,
                            "assertion": dict(ASSERTION), "credential": "c"}}
     assert session.describe(plain(event_text())) == \
-        f'{MAYA} signs the event "Relate Hackathon" (2 scoring lines, 1 required items)'
+        f'Maya confirms the event "Relate Hackathon" (2 scoring lines, 1 required items)'
     assert session.describe(plain(answers_text())) == \
-        f"{MAYA} signs the answers for event {EV1} (2 marks)"
+        "Maya marks what answers each scoring line (2 marks)"
     assert session.describe(plain("junk")) == "a person's statement"
 
 
@@ -1118,7 +1129,7 @@ def test_a_copy_made_with_the_old_team_kinds_takes_the_upgrade_and_then_signs_an
             assert out.outcome == "invalid" and "this copy's kinds have no Event" in out.reason
         up = gk.upgrade_kinds(TEAM_FILE.read_bytes(), owner)
         assert up.outcome == "accepted", up
-        assert "new kind Event" in up.reason
+        assert {"Event", "Answers"} <= set(gk.copy.kinds.fields)  # the reason is cut short, so read the kinds
         assert sign_with(gk, event_text()).outcome == "accepted"
         assert sign_with(gk, answers_text()).outcome == "accepted"
         assert kinds_in(gk, "Event") == [EV1] and kinds_in(gk, "Answers") == [ANS1]

@@ -19,7 +19,7 @@ Asks which of the current version's parts would be dropped and for a draft sente
 ./try --pace 20
 ```
 
-Shows each saved record arriving, 20 times faster than it was first written (the saved records span 8 minutes, so 24 seconds in all), then the same report as `./try`. `--pace` also takes `instant` (the default) and stretches such as `"20x until 11:01:30, 1x"`; see [docs/replay.md](replay.md).
+Shows each saved record arriving, 20 times faster than it was first written (the saved records span about 31 minutes, 10:58 to 11:29, so it takes about a minute and a half in all), then the same report as `./try`. `--pace` also takes `instant` (the default) and stretches such as `"20x until 11:01:30, 1x"`; see [docs/replay.md](replay.md).
 
 ## Open the app on the played example
 
@@ -31,6 +31,6 @@ PYTHONPATH=src DO_NOT_TRACK=1 .venv/bin/python -m gatekeeper.pageserver "$ROOT/m
 
 Opens the app on the played example: the first command plays the saved records into a new folder (`ROOT` must be new or empty), the second serves that copy, and you open http://localhost:8770/ in a browser (add `--port N` if 8770 is busy; on some Macs the system's file sharing holds it). Product, the page for one change, AI helpers, New change, Notes, Demo ("Can we demo right now?") and the Graph are in [docs/app-screens.md](app-screens.md). A played copy holds no private key, so the example can be looked at but not signed on. Stop the server with Ctrl-C.
 
-**The Notes assistant needs your own Anthropic key.** Without one everything else works and Notes says the assistant is not connected. To use it, run `export ANTHROPIC_API_KEY="sk-ant-...your key..."` in the same terminal before starting the page server (the provider is Anthropic and the model is `claude-opus-5-5`, named in `src/gatekeeper/assistant_contract.json`). The key is read only by the page server, never sent to the browser and never saved. Details: [assistant.md](assistant.md).
+**The Notes assistant, Talk and the event suggestion use your own Claude Code.** Install Claude Code, open Terminal, run `claude` once and sign in; `./start` and the desktop app then let the page use it, on your plan or the key you signed in with (the model is `claude-opus-5-5`, named in `src/gatekeeper/assistant_contract.json`). Without it everything else works and the screens say the assistant is not connected. A judge without Claude Code can instead run `export ANTHROPIC_API_KEY="sk-ant-...your key..."` in the same terminal before starting the page server; that key wins when both are there. The key is read only by the page server, never sent to the browser, never saved and never handed to a program the page server starts. Details: [assistant.md](assistant.md).
 
 The times in the example are recorded in UTC; the app shows them in the browser's own time zone (11:02 UTC shows as 03:02 in California).

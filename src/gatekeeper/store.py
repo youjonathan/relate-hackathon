@@ -1,5 +1,6 @@
 """The one writer of the Relate store: gathers facts, applies one action, dumps a snapshot."""
 
+import dataclasses
 import hashlib
 import json
 import os
@@ -12,10 +13,16 @@ import relate
 from .actions import (Action, AddIfAbsent, AddItem, AddLink, AttachedLink, ChangeOfMind,
                       EditField, Facts, InvalidAction, PersonStatement, RemoveItem, RemoveLink,
                       named_item_id, validate, validate_with_facts)
-from .changes import ChangeError, ChangeFacts, Statement, check_facts, ids_named
+from .changes import (ChangeError, ChangeFacts, Statement, check_facts, ids_named, require_based_on,
+                      require_questions)
 from .cypher import (statement_for, statements_for_answers, statements_for_change,
+                     statements_for_ending, statements_for_judgment, statements_for_listing,
+                     statements_for_overturn,
                      statements_for_demo_run, statements_for_demo_steps, statements_for_event)
-from . import demo, event
+from . import demo, event, questions
+
+# every link a helper writes starting at a listed Agent or at its listed Work is refused: only the person's
+# `list-helper` statement writes them (`docs/listed-helpers.md`)
 from .demo import DemoFacts, DemoRun, DemoSteps, StepFact
 from .kinds import Kinds
 from . import clashes, permissions, records
@@ -340,10 +347,26 @@ class Store:
             {"i": st.idea}).fetchall()[0]["c"]
         kept: frozenset[str] = frozenset()
         dropped: frozenset[str] = frozenset()
-        if st.replaces and (st.part_notes or st.drop_reasons or st.needs):
+        if st.replaces and (st.part_notes or st.drop_reasons or st.needs or questions.asked_under(st)):
             kept = frozenset(self._nested(st.stays)) - set(st.goes)
             dropped = frozenset(self._nested(st.goes)) - kept
-        return ChangeFacts(kind_of, choices, idea, versions, kept, dropped)
+        refused: frozenset[str] = frozenset()
+        absent = [n for n in (*st.based_on, *questions.notes_named(st)) if kind_of.get(n) is None]
+        if absent:  # a cited note this copy does not hold, but refused when it arrived
+            refused = frozenset(r["id"] for r in self._conn.execute(
+                "MATCH (r:Refusal) WHERE r.target_id IN $ids RETURN DISTINCT r.target_id AS id",
+                {"ids": absent}).fetchall())
+        return ChangeFacts(kind_of, choices, idea, versions, kept, dropped, refused,
+                           self._option_questions(st))
+
+    def _option_questions(self, st: Statement) -> dict[str, str]:
+        """For each option a statement's picks name, the question it is an option of (read only
+        when the statement has picks)."""
+        if not st.picks:
+            return {}
+        return {r["id"]: r["question"] for r in self._conn.execute(
+            "MATCH (o:Option)-[:OPTION_OF]->(q:Question) WHERE o.id IN $ids "
+            "RETURN o.id AS id, q.id AS question", {"ids": [p.option for p in st.picks]}).fetchall()}
 
     def event_facts(self, st: event.Statement) -> event.EventFacts:
         """What the graph says about the items an event or answers statement names, for
@@ -380,6 +403,51 @@ class Store:
                     {"i": e.id}).fetchall())
                 items[e.id] = event.ItemFact(r["source"], r["words"], listed)
             return event.EventFacts(kind_of, lines=lines, items=items)
+        if isinstance(st, event.EndingStatement):
+            rows = conn.execute("MATCH (a:Agent {id: $a})-[:LISTED_BY]->(p:Person) RETURN p.name AS by",
+                                {"a": st.agent}).fetchall() if "LISTED_BY" in self.kinds.links else []
+            ended = bool(conn.execute("MATCH (a:Agent {id: $a})-[:ENDED_BY]->(:Person) RETURN a.id AS id",
+                                      {"a": st.agent}).fetchall()) if "ENDED_BY" in self.kinds.links else False
+            return event.EventFacts(kind_of, listed_by=rows[0]["by"] if rows else None, ended=ended)
+        if isinstance(st, event.ListingStatement):
+            taken = bool(conn.execute(f"MATCH (a:Agent {{name: $n}}) {self._not_ended('a')}RETURN a.id AS id", {"n": st.name}).fetchall())
+            live: set[str] = set()
+            if kind_of.get(st.part) == "Choice":
+                for v in sorting.current_versions(conn):
+                    live |= set(sorting.live_under(conn, v["id"])[0])
+            return event.EventFacts(kind_of, live_parts=frozenset(live), name_taken=taken)
+        if isinstance(st, event.OverturnStatement):
+            refused = frozenset()
+            if kind_of.get(st.target) is None:  # a target this copy does not hold, but refused when it arrived
+                refused = frozenset(r["id"] for r in conn.execute(
+                    "MATCH (r:Refusal) WHERE r.target_id = $id RETURN DISTINCT r.target_id AS id",
+                    {"id": st.target}).fetchall())
+            return event.EventFacts(kind_of, refused=refused)
+        if isinstance(st, event.JudgmentStatement):
+            in_current = bool(conn.execute(
+                "MATCH (:ScoringLine {id: $l})-[:LISTED_IN]->(:Event) RETURN 1 AS x",
+                {"l": st.line}).fetchall())
+            replaced = None
+            if st.replaces:
+                rows = conn.execute(
+                    "MATCH (:Judgment {id: $j})-[:JUDGES]->(l:ScoringLine) RETURN l.id AS id",
+                    {"j": st.replaces}).fetchall()
+                replaced = rows[0]["id"] if len(rows) == 1 else None
+            card = None
+            if st.card:
+                rows = conn.execute(
+                    "MATCH (:Card {id: $c})-[:ASKS_ABOUT]->(l:ScoringLine) RETURN l.id AS id",
+                    {"c": st.card}).fetchall()
+                card = rows[0]["id"] if len(rows) == 1 else None
+            absent = [n for n in (*st.evidence, *([st.card] if st.card else []))
+                      if kind_of.get(n) is None]
+            refused: frozenset[str] = frozenset()
+            if absent:  # a named note or card this copy does not hold, but refused when it arrived
+                refused = frozenset(r["id"] for r in conn.execute(
+                    "MATCH (r:Refusal) WHERE r.target_id IN $ids RETURN DISTINCT r.target_id AS id",
+                    {"ids": absent}).fetchall())
+            return event.EventFacts(kind_of, line_in_current=in_current, replaced_line=replaced,
+                                    card_line=card, refused=refused)
         idea = None
         if st.replaces:
             rows = conn.execute(
@@ -490,13 +558,15 @@ class Store:
     # ---- writing -----------------------------------------------------------
 
     def apply(self, action: Action, helper: str, facts: Facts | None = None,
-              at: str | None = None, origin: str | None = None) -> ApplyResult:
+              at: str | None = None, origin: str | None = None, local: bool = False) -> ApplyResult:
         """Apply one action as one statement in one transaction; never a partial write.
 
         `at` and `origin` are the record's own time and copy: an add-only copy sets an item's
-        `at` field from the first and checks the new item's id against the second. An
+        `at` field from the first and checks the new item's id against the second. `local` is a new
+        request on this copy: only then is a helper name already held by an Agent refused. An
         `add_if_absent` for an item already there writes nothing and is `applied`."""
         try:
+            self._refuse_for_listed(action, local)
             actual = self.facts_for(action)
         except InvalidAction as e:
             return ApplyResult("invalid", str(e))
@@ -532,18 +602,54 @@ class Store:
         finally:
             conn.autocommit = True
 
+    def _not_ended(self, var: str) -> str:
+        """A WHERE clause that leaves out a listing that has ended (its name may be listed again); empty on a copy
+        whose kinds have no ENDED_BY (`docs/listed-helpers.md`)."""
+        if "ENDED_BY" not in self.kinds.links:
+            return ""
+        return f"WHERE NOT EXISTS {{ MATCH ({var})-[:ENDED_BY]->(:Person) }} "
+
+    def _refuse_for_listed(self, action: Action, local: bool = False) -> None:
+        """A listed helper (a person's signed listing: an Agent with a LISTED_BY link) has no hooks and no
+        key, so no helper may write a link that starts at it or at its listed Work, and no helper may make
+        an Agent with a listed helper's kind of id (`docs/listed-helpers.md`). A new request on this copy
+        cannot make an Agent with the name of a listed helper (two hook sessions may share a name: they are told apart by id); a record from another copy is never
+        refused for a name, so the copies agree."""
+        if isinstance(action, (AddItem, AddIfAbsent)) and action.kind == "Agent":
+            if action.item_id.rsplit("-", 1)[-1].startswith(event.LISTED_ID_MARK):
+                raise InvalidAction("an id that begins agent-<copy>-listed is a listed helper's: only a person's "
+                                    "signed listing makes one, so no helper can add it")
+            name = action.fields.get("name")
+            if local and isinstance(name, str) and self._kind(action.item_id) is None and self._conn.execute(
+                    f"MATCH (a:Agent {{name: $n}})-[:LISTED_BY]->(:Person) {self._not_ended('a')}RETURN a.id AS id", {"n": name}).fetchall():
+                raise InvalidAction(f"a helper named {name} is already here, so that name cannot be used: "
+                                    "choose another name")
+        if isinstance(action, AddLink) and "LISTED_BY" in self.kinds.links:
+            rows = self._conn.execute(
+                "MATCH (a:Agent {id: $id})-[:LISTED_BY]->(:Person) RETURN a.id AS id", {"id": action.from_id}).fetchall()
+            rows = rows or self._conn.execute(
+                "MATCH (a:Agent)-[:LISTED_BY]->(:Person) MATCH (a)-[:TOOK]->(w:Work {id: $id}) RETURN w.id AS id",
+                {"id": action.from_id}).fetchall()
+            if rows:
+                raise InvalidAction(f"{action.from_id} belongs to a helper a person listed: it has no hooks and cannot hear, "
+                                    f"so only the person's listing writes links from it ({action.link} is refused)")
+
     def apply_change(self, st: Statement, at: str, origin: str) -> ApplyResult:
         """Check a change of mind against the graph, then write all of it in one transaction:
         the Version (with the Idea when `idea_title` is given), its links, the new choices,
         the Person and SIGNED_BY. All or nothing. The statement's signature is checked by the
         caller, never here."""
         try:
+            require_based_on(st, self.kinds)  # before the graph is asked, so the line names the kinds
+            require_questions(st, self.kinds)
             facts = self.change_facts(st)
             check_facts(st, facts, origin)
             person_id = named_item_id("Person", {"name": st.person}, self.kinds)
             if self._kind(person_id) not in (None, "Person"):
                 raise ChangeError(f"id {person_id} is already taken by something else")
-            steps = statements_for_change(st, st.person, person_id, at, self.kinds)
+            steps = statements_for_change(st, st.person, person_id, at, self.kinds,
+                                          notes={n for n in (*st.based_on, *questions.notes_named(st))
+                                                 if facts.kind_of.get(n) in ("ResearchNote", "Raised")})
         except InvalidAction as e:
             return ApplyResult("invalid", str(e))
         if (failed := self._write_batch(steps, "the change")) is not None:
@@ -551,12 +657,15 @@ class Store:
         what = f"signed version {st.version}" + (f" of idea {st.idea}" if st.idea_title else "")
         return ApplyResult("applied", f"{st.person} {what}")
 
-    def apply_person_statement(self, st: demo.Statement, at: str, origin: str) -> ApplyResult:
+    def apply_person_statement(self, st: demo.Statement, at: str, origin: str, arrived: bool = False) -> ApplyResult:
         """Check a person's statement (demo steps, a demo run, an event or answers) against the graph, then write all of
         it in one transaction, as `apply_change` does for a change. The statement's signature is
-        checked by the caller, never here."""
+        checked by the caller, never here. `arrived` is a record from another copy or one replayed: a
+        listing is then never refused because another helper holds its name (`docs/listed-helpers.md`)."""
         try:
             facts = self.demo_facts(st)
+            if arrived and isinstance(st, event.ListingStatement):
+                facts = dataclasses.replace(facts, name_taken=False)
             demo.check_facts(st, facts, origin)
             person_id = named_item_id("Person", {"name": st.person}, self.kinds)
             if self._kind(person_id) not in (None, "Person"):
@@ -566,6 +675,17 @@ class Store:
                     st, {e.id for e in st.lines if facts.kind_of[e.id] is None},
                     {e.id for e in st.items if facts.kind_of[e.id] is None}, person_id, at,
                     self.kinds)
+            elif isinstance(st, event.ListingStatement):
+                steps = statements_for_listing(st, person_id, at, self.kinds)
+            elif isinstance(st, event.EndingStatement):
+                steps = statements_for_ending(st, person_id, at, self.kinds)
+            elif isinstance(st, event.OverturnStatement):
+                steps = statements_for_overturn(st, person_id, at, self.kinds,
+                                                absent=facts.kind_of.get(st.target) is None)
+            elif isinstance(st, event.JudgmentStatement):
+                steps = statements_for_judgment(
+                    st, person_id, at, self.kinds,
+                    absent=frozenset(n for n in (*st.evidence, st.card) if n and facts.kind_of.get(n) is None))
             elif isinstance(st, event.AnswersStatement):
                 steps = statements_for_answers(
                     st, {t: facts.kind_of[t] for t, _ in st.marks},
@@ -581,6 +701,15 @@ class Store:
             return failed
         if isinstance(st, event.EventStatement):
             return ApplyResult("applied", f"{st.person} signed the event {st.event}")
+        if isinstance(st, event.EndingStatement):
+            return ApplyResult("applied", f"{st.person} ended the listing of {st.agent}")
+        if isinstance(st, event.ListingStatement):
+            return ApplyResult("applied", f"{st.person} listed the helper {st.name} ({st.program}) with the task {st.title!r}")
+        if isinstance(st, event.OverturnStatement):
+            return ApplyResult("applied", f"{st.person} signed the overturn {st.overturn} of {st.target}")
+        if isinstance(st, event.JudgmentStatement):
+            return ApplyResult("applied", f"{st.person} signed the judgment {st.judgment} on "
+                                          f"scoring line {st.line}")
         if isinstance(st, event.AnswersStatement):
             return ApplyResult("applied", f"{st.person} signed the answers {st.answers} of idea "
                                           f"{st.idea} for event {st.event}")

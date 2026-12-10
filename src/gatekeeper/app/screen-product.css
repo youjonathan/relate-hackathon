@@ -4,10 +4,24 @@
 .pr-lists{flex:1;min-height:0;padding-bottom:24px}
 .pr-side{overflow-y:auto}
 .pr-pre{text-wrap:pretty}
-.pr-row{align-items:flex-start;cursor:pointer}
+.pr-row{cursor:pointer}
+/* a part's row: its mark, its name, its builder beside it with the program, what it is, its last change */
+.pr-lists .o1,.pr-lists .o1h{display:grid;grid-template-columns:22px 150px 236px minmax(0,1fr) 104px;column-gap:12px;align-items:start}
+.pr-lists .o1h{align-items:center}
+.pr-lists .o1h .c1{grid-column:1 / span 2;width:auto}
+.pr-lists .o1h .c3{grid-column:3;width:auto}
+.pr-lists .o1h .c4{grid-column:5;width:auto;text-align:right}
+.pr-lists .o1>.mk{grid-column:1}
+.pr-lists .o1>.nm{grid-column:2;width:auto;min-width:0}
+.pr-lists .o1.ind{padding-left:0}
+.pr-lists .o1.ind>.nm{width:auto}   /* a nested part: only its name is indented (the padding is on the name) */
+.pr-lists .o1>.who{grid-column:3;width:auto}
+.pr-lists .o1>.ds{grid-column:4;width:auto;color:var(--text3);text-overflow:ellipsis}
+.pr-lists .o1>.end{grid-column:5;width:auto;justify-self:end}
 .pr-row>.mk{height:35px}
 .pr-row>.ds{line-height:35px}
 .pr-row>.nm{display:flex;align-items:center;min-height:35px;padding:7px 0;line-height:20px;overflow-wrap:anywhere}
+.pr-pg{flex:none;font-size:12px;line-height:16px;color:var(--text3)}
 .pr-row:hover{background:var(--raised)}
 .pr-row.sel:hover{background:var(--overlay)}
 .pr-tl{max-width:432px}
@@ -28,11 +42,93 @@
 .pr-noev .pr-ev{width:760px;max-width:100%;flex:none}
 .pr-empty{flex:1;display:flex;align-items:center;justify-content:center}
 .pr-empty .emptyst{max-width:420px}
-.pr-ev{padding:0 0 16px;margin-bottom:16px;border-bottom:1px solid var(--line, var(--raised))}
-.pr-evdl{font-size:15px;line-height:22px;color:var(--text);text-wrap:pretty}
+.pr-ev{padding:0 0 12px}
+/* the event, one block at the top of the right column */
+.pr-evb{padding:0 0 16px;margin-bottom:16px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:4px}
+.pr-evt{font:var(--weight-heading) 15px/20px var(--font-heading);color:var(--text)}
+.pr-evd{font-size:13px;line-height:18px;color:var(--text);text-wrap:pretty}
 .pr-evq{margin:0}
-.pr-evh{margin-top:12px}
-.pr-evl{display:flex;gap:16px;align-items:flex-start;padding:6px 0}
-.pr-evn{flex:none;width:200px;color:var(--text)}
-.pr-evn .n{margin-left:8px}
-.pr-evp{flex:1;min-width:0;color:var(--text2);overflow-wrap:anywhere}
+/* the AI decided feed (only while its switch is on) and the Overturn box every screen shares (ovt- names) */
+.pr-dec{margin-top:20px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.pr-dech{font:700 13px/20px var(--font-text);color:var(--text);margin-bottom:4px}
+.pr-dl{border-top:1px solid var(--line);padding:8px 0;display:flex;flex-direction:column;gap:2px;min-width:0}
+.pr-dt{overflow-wrap:anywhere;text-wrap:pretty;line-height:20px}
+.pr-dm{overflow-wrap:anywhere}
+.pr-dnone{padding:2px 0 6px}
+.pr-dq{margin-top:14px;display:flex;flex-direction:column;gap:0;min-width:0}
+.pr-dqh{font-weight:600;padding-bottom:4px}
+.pr-dqr{display:grid;grid-template-columns:184px minmax(0,1fr) 64px 48px;column-gap:12px;align-items:baseline;padding:3px 0;border-top:1px solid var(--line)}
+.pr-dqr>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pr-dqr>.pr-dqf,.pr-dqr>.pr-dqt{text-align:right}
+.ovt{margin-top:4px;display:flex;flex-direction:column;gap:6px;min-width:0}
+.ovt>.btn{align-self:flex-start}
+.ovt-in{width:100%;min-width:0;background:var(--bg);border:1px solid var(--line2);border-radius:6px;color:var(--text);font:400 13px/18px var(--font-text);outline:none;padding:6px 8px;resize:vertical;overflow-wrap:anywhere}
+.ovt-in:focus{border-color:var(--accent)}
+.ovt-in::placeholder{color:var(--text3)}
+.ovt-act{gap:8px}
+.ovt-foot{color:var(--attn)}
+.ovt-done{margin-top:4px;overflow-wrap:anywhere;text-wrap:pretty}
+.ovt-w{color:var(--text)}
+/* the open questions (only while the `questions` switch is on) */
+.pr-qmark{flex:none;margin-left:8px;white-space:nowrap}
+.pr-lists .o1h.pr-qh{display:flex;justify-content:space-between;align-items:center}
+.pr-qask{cursor:pointer;font-size:12px;line-height:16px}
+.pr-q{cursor:pointer;display:flex;flex-direction:column;gap:2px;padding:8px 0 8px 34px;border-top:1px solid var(--line);min-width:0}
+.pr-q:hover{background:var(--raised)}
+.pr-qt{font-weight:600;overflow-wrap:anywhere}
+.pr-qm{overflow-wrap:anywhere;text-wrap:pretty}
+.pr-qdone .pr-qt{color:var(--text2)}
+.pr-qnone{padding:8px 0 8px 34px;border-top:1px solid var(--line)}
+/* the chat is docked and open (about 420 px): Right now and How it got here go under In it now and Dropped */
+body.td-open .scr:has(>.pr-side){flex-direction:column;overflow-y:auto}
+body.td-open .pr-ov{flex:none;overflow:visible}
+body.td-open .pr-ov .ov-col{width:100%;max-width:760px}
+body.td-open .pr-col,body.td-open .pr-lists{flex:none}
+body.td-open .pr-side{width:auto;flex:none;border-left:0;border-top:1px solid var(--line);padding:28px 24px 40px;overflow:visible}
+/* the layout that leads with the scoring lines (only while the `product_lead` switch is on): one column that scrolls, left-aligned
+   where the built column starts (49 px in), up to about 1000 px wide; with the chat docked and open it takes the room left of the chat.
+   Every box in it has min-width:0 and the lists wrap, so nothing runs sideways at 1440 by 900 with the chat open (the column is about 780 px
+   wide, about 700 px inside its padding) or hidden (about 1190 px wide, so the 1000 px cap holds). */
+.ov.pl-ov{flex:1;min-width:0;align-items:flex-start;padding:32px 33px 0 49px;overflow-x:hidden;overflow-y:auto}
+.pl-ov .pl-col{display:block;width:100%;max-width:1000px;min-width:0;padding-bottom:40px}
+.pl-head{display:flex;justify-content:space-between;align-items:flex-start;gap:32px}
+.pl-id{flex:1;min-width:0}
+.pl-id .ov-st{max-width:560px}
+.pl-name{font-size:26px;line-height:32px;overflow-wrap:anywhere}
+.pl-ver{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:10px}
+.pl-clock{flex:none;width:270px;min-width:0;display:flex;flex-direction:column;gap:4px}
+.pl-count{display:flex;align-items:baseline;gap:.6em;white-space:nowrap}
+.pl-num{font-family:var(--font-clock);font-variation-settings:"ROND" 100,"wght" 900;font-weight:900;font-size:44px;line-height:36px;letter-spacing:.04em;-webkit-font-smoothing:auto}
+.pl-unit{font-size:14px;line-height:20px;color:var(--text2)}
+.pl-words{font-size:15px;line-height:21px;font-weight:600;white-space:normal}
+.pl-words::first-letter{text-transform:uppercase}
+.pl-past{font-weight:400;color:var(--text2)}
+.pl-dead{font-size:12px;line-height:16px;color:var(--text2);overflow-wrap:anywhere}
+.pl-sum{margin-top:4px;text-wrap:pretty}
+.pl-ev{overflow-wrap:anywhere}
+.pl-sh{display:flex;align-items:baseline;gap:8px;margin:24px 0 8px;font:var(--weight-heading) 15px/20px var(--font-heading);color:var(--text)}
+.pl-sh .t3{font:600 12px/16px var(--font-text)}
+.pl-shr{margin-left:auto;font-family:var(--font-text);font-weight:400}
+.pl-line{display:grid;grid-template-columns:64px minmax(0,1fr);column-gap:14px;align-items:center;padding:4px 0;border-top:1px solid var(--line)}
+.pl-pts{display:flex;align-items:baseline;gap:4px;white-space:nowrap;font:var(--weight-heading) 26px/30px var(--font-heading)}
+.pl-pts .pl-unit{font:400 14px/20px var(--font-text);font-variation-settings:normal;font-size-adjust:none}
+.pl-ln{font-weight:600;overflow-wrap:anywhere}
+.pl-lb{min-width:0}
+.pl-two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 32px}
+.pl-c{min-width:0}
+.pl-p{display:flex;flex-direction:column;padding:5px 0;border-top:1px solid var(--line);cursor:pointer;min-width:0}
+.pl-p:hover{background:var(--raised)}
+.pl-p.sel{background:var(--overlay)}
+.pl-pn{display:flex;align-items:baseline;font-weight:600;overflow-wrap:anywhere}
+.pl-who{overflow-wrap:anywhere}
+.pl-ds{display:grid;grid-template-columns:22px minmax(0,1fr);column-gap:10px;row-gap:2px;padding:6px 0;border-top:1px solid var(--line);font-size:13px;line-height:19px}
+.pl-dn{color:var(--text3)}
+.pl-dt{overflow-wrap:anywhere}
+.pl-dst{grid-column:2;display:flex;align-items:center;gap:6px}
+.pl-nod{padding:6px 0;border-top:1px solid var(--line)}
+.pl-req{margin-top:14px;text-wrap:pretty}
+.pl-below{min-width:0}
+.pl-lists{padding-bottom:0}
+.pl-now{margin-top:24px}
+.pl-now .hd,.pl-how .hd{height:28px}
+.pl-how{margin-top:4px}

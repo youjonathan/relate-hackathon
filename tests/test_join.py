@@ -219,20 +219,25 @@ class World:
 
     def code_of(self, r):
         r.expect("Waiting for")
-        found = CODE_RE.findall(r.seen)
+        found = sorted(set(CODE_RE.findall(r.seen)))   # with `join_paths` on the install line repeats the one code
         assert len(found) == 1, r.seen
         return found[0]
 
     def request_path(self, home=None, name=NEW_COPY):
         return (home or self.oh).shared / "joins" / f"{name}.json"
 
+    def request_id_of(self, data, github=None):
+        """The key id a request's own fields give for this world's owner key (the joining machine's formula)."""
+        return join.request_id(data["key"], github, owner_b64=keys.public_key_b64(self.public), invite=data["invite"],
+                               copy=data["copy"], kinds_sha256=data["kinds_sha256"])
+
     def plant_request(self, name, invite, **over):
         """A request file as a program on the owner's machine could write it (its own key, which is not any
         machine's): returns its key id."""
         _private, public = keys.generate_keypair()
         data = {"copy": name, "helper": name + "-helper", "key": keys.public_key_b64(public),
-                "key_id": keys.key_id(public), "kinds_sha256": KINDS_SHA, "invite": invite,
-                "made_at": "2026-12-03T00:00:00Z", **over}
+                "kinds_sha256": KINDS_SHA, "invite": invite, "made_at": "2026-12-03T00:00:00Z", **over}
+        data.setdefault("key_id", self.request_id_of(data))
         join.atomic_write(self.request_path(name=name), json.dumps(data).encode())
         return data["key_id"]
 
@@ -381,17 +386,26 @@ def test_invite_join_yes_both_up_running_records_travel_run_twice_and_stop(world
 
     # the joining machine installs the slips that came, starts up and the hooks, and says it is ready
     world.carry()
+    jn.expect("these sentences to")   # the standing sentences are offered once; this run says no
+    jn.expect("(yes/no)")
+    jn.send("no")
     jn.expect("Ready.")
     code_, out = jn.finish()
     assert code_ == 0, out
     flat = " ".join(out.split())
-    assert start.SAY_BACK_SENTENCE in flat and not (world.joiner_project / "CLAUDE.md").exists()
+    assert (start.SAY_BACK_SENTENCE in flat and start.DECIDED_SENTENCE in flat and start.NOTE_SENTENCE in flat
+            and "Create the file and add these sentences to" in flat and not (world.joiner_project / "CLAUDE.md").exists())
+    kept = json.loads((world.jh.root / "join.json").read_text())   # the declined answers are kept in the state file
+    assert [kept[k] for k, *_ in start.SENTENCES] == ["declined"] * len(start.SENTENCES)
     assert str(world.jh.copy) in out and "in tell mode" in out and "--stop" in out
     up_pid = start.up_pid(world.jh.copy)
     assert up_pid is not None and f"process id {up_pid}" in out
-    settings = (world.joiner_project / ".claude" / "settings.local.json").read_text()
-    assert "gatekeeper.hooks run" in settings and "--mode tell" in settings and "--person maya" in settings
-    assert str(world.jh.copy) in settings
+    settings = (world.joiner_project / hooks.SHARED_SETTINGS).read_text()   # the shared file: nothing of this laptop in it
+    assert json.dumps(hooks.SHARED_CLAUDE_COMMAND)[1:-1] in settings and str(world.jh.copy) not in settings and "--mode" not in settings
+    assert (world.joiner_project / hooks.LAUNCHER_PATH).is_file()
+    kit = hooks.read_kit(world.joiner_project)
+    assert kit["RELATE_COPY"] == str(world.jh.copy.resolve()) and kit["RELATE_MODE"] == "tell" and kit["RELATE_PERSON"] == "maya"
+    assert " ".join(out.split()).count("Commit these files in") == 1   # the project has no committed shared files yet
     book, errors = copy_mod.load_slipbook(joiner_copy)
     assert errors == [] and book.current(NEW_COPY + "-helper") is not None
     assert book.current(OWNER_COPY + "-helper") is not None and book.current("maya").is_person
@@ -425,8 +439,11 @@ def test_invite_join_yes_both_up_running_records_travel_run_twice_and_stop(world
     jn2 = world.join(code)
     code_, out = jn2.finish(timeout=120)
     assert code_ == 0 and "Ready." in out and "Started up" not in out and f"process id {up_pid}" in out, out
+    assert "these sentences to" not in out and "(yes/no)" not in out and "Not asked" not in out   # the kept answers: no second question
+    assert {k: v for k, v in json.loads((world.jh.root / "join.json").read_text()).items() if k in kept} == kept
     assert start.up_pid(world.jh.copy) == up_pid
-    assert (world.joiner_project / ".claude" / "settings.local.json").read_text() == settings
+    assert (world.joiner_project / hooks.SHARED_SETTINGS).read_text() == settings
+    assert "Commit these files" not in out and "Installed the hooks" not in out
     assert watched() == before
 
     # join --stop stops this machine's up and nothing else
@@ -659,3 +676,160 @@ def test_the_default_home_and_default_key_land_in_a_temporary_folder(world, home
     flat = " ".join(out.split())
     assert code == 1 and str(world.fake_home) in flat and "nothing was started with this --home" in flat, out
     assert not (world.fake_home / ".config").exists()
+
+
+def test_a_clone_that_already_has_the_committed_shared_files_gets_only_its_kit_file(tmp_path):
+    """join's hooks step (`start.hooks_in_place`, then `start.install_hooks`) on a second machine's clone."""
+    def git(*a, cwd):
+        return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@e.com", *a], cwd=cwd, check=True,
+                              capture_output=True, text=True).stdout
+    copy_dir = tmp_path / "copy"
+    copy_dir.mkdir()
+    (copy_dir / "copy.toml").write_text('name = "maya-m2"\n')
+    other = tmp_path / "other-copy"
+    other.mkdir()
+    (other / "copy.toml").write_text('name = "owner-m1"\n')
+    first = tmp_path / "first-machine"
+    first.mkdir()
+    git("init", "-q", "-b", "main", cwd=first)
+    (first / "a.txt").write_text("a\n")
+    git("add", ".", cwd=first)
+    git("commit", "-q", "-m", "one", cwd=first)
+    start.install_hooks(first, other, "owner", "tell")   # the first machine's install, committed
+    git("add", "-A", cwd=first)
+    git("commit", "-q", "-m", "hooks", cwd=first)
+    clone = tmp_path / "clone"
+    git("clone", "-q", str(first), str(clone), cwd=tmp_path)
+    committed = {rel: (clone / rel).read_bytes() for rel in (hooks.LAUNCHER_PATH, hooks.SHARED_SETTINGS)}
+    assert not start.hooks_in_place(clone, copy_dir, "maya", "tell")   # no kit file in this clone yet
+    assert start.install_hooks(clone, copy_dir, "maya", "tell") == []   # no shared file written or changed
+    assert {rel: (clone / rel).read_bytes() for rel in committed} == committed
+    assert git("status", "--porcelain", cwd=clone).strip() == ""
+    kit = hooks.read_kit(clone)
+    assert kit["RELATE_COPY"] == str(copy_dir.resolve()) and kit["RELATE_PERSON"] == "maya"
+    assert start.hooks_in_place(clone, copy_dir, "maya", "tell")
+    assert start.commit_note(clone, []) == []   # so nothing is said about committing
+
+
+JOIN_MISMATCH = ("do not match this code and this run's switches (they have fewer moments than this laptop's switches want, or more), "
+                 "so only this clone's kit file was written")
+
+
+def test_join_never_changes_committed_hook_files_that_are_older_than_the_code(tmp_path, capsys, monkeypatch):
+    """join's hooks step on a clone whose committed files lack a moment added since (SessionEnd): only the kit
+    file is written, one line says the owner's next `start` updates the files; missing files are still written."""
+    import json as _json
+    from gatekeeper import join as join_mod
+
+    def git(*a, cwd):
+        return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@e.com", *a], cwd=cwd, check=True,
+                              capture_output=True, text=True).stdout
+    copy_dir = tmp_path / "copy"
+    copy_dir.mkdir()
+    (copy_dir / "copy.toml").write_text('name = "maya-m2"\n')
+    other = tmp_path / "other-copy"
+    other.mkdir()
+    (other / "copy.toml").write_text('name = "owner-m1"\n')
+    first = tmp_path / "first-machine"
+    first.mkdir()
+    git("init", "-q", "-b", "main", cwd=first)
+    (first / "a.txt").write_text("a\n")
+    git("add", ".", cwd=first)
+    git("commit", "-q", "-m", "one", cwd=first)
+    start.install_hooks(first, other, "owner", "tell")
+    settings = first / hooks.SHARED_SETTINGS   # the old event set: no SessionEnd entry
+    data = _json.loads(settings.read_text())
+    data["hooks"].pop("SessionEnd")
+    settings.write_text(_json.dumps(data, indent=2) + "\n")
+    git("add", "-A", cwd=first)
+    git("commit", "-q", "-m", "hooks, before SessionEnd", cwd=first)
+    clone = tmp_path / "clone"
+    git("clone", "-q", str(first), str(clone), cwd=tmp_path)
+    committed = {rel: (clone / rel).read_bytes() for rel in (hooks.LAUNCHER_PATH, hooks.SHARED_SETTINGS)}
+    capsys.readouterr()
+    join_mod.join_hooks(clone, copy_dir, "maya", "tell")
+    out = capsys.readouterr().out
+    assert {rel: (clone / rel).read_bytes() for rel in committed} == committed   # not touched
+    assert git("status", "--porcelain", cwd=clone).strip() == ""
+    assert hooks.read_kit(clone)["RELATE_PERSON"] == "maya"
+    assert JOIN_MISMATCH in out
+    assert "Commit these files" not in out
+    # a clone with no shared files at all gets them written, with the note
+    bare = tmp_path / "bare"
+    bare.mkdir()
+    git("init", "-q", "-b", "main", cwd=bare)
+    (bare / "a.txt").write_text("a\n")
+    git("add", ".", cwd=bare)
+    git("commit", "-q", "-m", "one", cwd=bare)
+    join_mod.join_hooks(bare, copy_dir, "maya", "tell")
+    out = capsys.readouterr().out
+    assert (bare / hooks.LAUNCHER_PATH).is_file() and hooks.shared_current(bare, hooks.SHARED_SETTINGS, False)
+    assert "Commit these files" in out
+
+
+def test_join_says_the_same_line_when_the_committed_files_have_more_moments_than_this_laptops_switches_want(tmp_path, capsys, monkeypatch, wake_off):
+    """The owner ran `start` with `wake` on (the files hold Stop and the waiting entries); this laptop's switches are off."""
+    from gatekeeper import join as join_mod
+
+    def git(*a, cwd):
+        return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@e.com", *a], cwd=cwd, check=True,
+                              capture_output=True, text=True).stdout
+    copy_dir = tmp_path / "copy"
+    copy_dir.mkdir()
+    (copy_dir / "copy.toml").write_text('name = "maya-m2"\n')
+    other = tmp_path / "other-copy"
+    other.mkdir()
+    (other / "copy.toml").write_text('name = "owner-m1"\n')
+    first = tmp_path / "first-machine"
+    first.mkdir()
+    git("init", "-q", "-b", "main", cwd=first)
+    (first / "a.txt").write_text("a\n")
+    git("add", ".", cwd=first)
+    git("commit", "-q", "-m", "one", cwd=first)
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "wake")
+    start.install_hooks(first, other, "owner", "tell")
+    git("add", "-A", cwd=first)
+    git("commit", "-q", "-m", "hooks, wake on", cwd=first)
+    assert "Stop" in json.loads((first / hooks.SHARED_SETTINGS).read_text())["hooks"]
+    clone = tmp_path / "clone"
+    git("clone", "-q", str(first), str(clone), cwd=tmp_path)
+    committed = {rel: (clone / rel).read_bytes() for rel in (hooks.LAUNCHER_PATH, hooks.SHARED_SETTINGS)}
+    monkeypatch.delenv("RELATE_SWITCHES_ON")
+    capsys.readouterr()
+    join_mod.join_hooks(clone, copy_dir, "maya", "tell")
+    out = capsys.readouterr().out
+    assert {rel: (clone / rel).read_bytes() for rel in committed} == committed
+    assert JOIN_MISMATCH in out
+    assert "next `start` run with these switches rewrites the committed files" in out
+    # the docs say the same, both ways
+    assert "The files depend on the switches the person who ran `start` had on" in (REPO / "docs" / "hooks.md").read_text()
+    assert "so two people who run `start` with different switches each find the committed files not current and each rewrite them" in (REPO / "docs" / "hooks.md").read_text()
+    assert "fewer moments than this laptop's switches want, or more" in (REPO / "docs" / "join.md").read_text()
+
+
+def test_an_invite_made_in_the_app_without_a_login_is_finished_with_join_invite_name_when_the_request_is_already_there(world):
+    from gatekeeper import invites
+    world.make_owner()
+    made = invites.make(world.oh.root, NEW_COPY)
+    assert made["line"] == f"{join.script_line()} {made['code']}" and "--github" not in made["line"]
+    jn = world.join(made["code"])
+    jn.expect("Waiting for the owner to admit")
+    request = json.loads(world.request_path(world.jh).read_text())
+    world.carry()
+    assert [(d["name"], d["status"], d["key_id"]) for d in invites.state(world.oh.root)] == [(NEW_COPY, "asked", request["key_id"])]
+    inv = world.invite()   # the request is there: it is read, not waited for
+    answer_question(inv, request["key_id"])
+    inv.send("yes")
+    inv.expect("Owner key passphrase")
+    inv.send(PASSPHRASE)
+    code_, out = inv.finish()
+    assert code_ == 0 and PASSPHRASE not in out, out
+    book, errors = copy_mod.load_slipbook(Copy.open(world.oh.copy))
+    assert errors == [] and book.current(NEW_COPY + "-helper") is not None
+    assert [d["status"] for d in invites.state(world.oh.root)] == ["admitted"]
+    world.carry()
+    jn.expect("these sentences to")
+    jn.expect("(yes/no)")
+    jn.send("no")
+    jn.expect("Ready.")
+    assert jn.finish()[0] == 0

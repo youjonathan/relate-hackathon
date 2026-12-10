@@ -136,7 +136,7 @@ def test_a_slip_put_in_the_copy_folder_while_running_is_noticed(pair):
     state = SlipSharing()
     pair.sync(gk, state)
     assert state.held == 1 and gk._book.current(C) is None
-    pair.install("laptop", C)  # as `slip-install`, `join` or `add-person` do, from outside
+    pair.install("laptop", C)  # as `slip-install` or `join` do, from outside
     assert exchange_slips(gk, pair.shared, state, pair.warn) is True
     assert gk._book.current(C) is not None and has_slip_item(gk, C) and state.held == 2
     assert exchange_slips(gk, pair.shared, state, pair.warn) is False  # nothing new, no reload
@@ -306,11 +306,14 @@ def test_state_shows_the_slips_held_and_refused_and_a_round_takes_a_new_slip_in(
     pair.slips.mkdir(exist_ok=True)
     (pair.slips / "junk.toml").write_text("x")
     up = AlwaysOn(laptop, pair.shared, L, 1.0)
-    up.sync_round()
-    state = json.loads(laptop.copy.state_path.read_text())
-    assert state["slips_held"] == 2
-    assert state["slips_refused"] == [{"file": "junk.toml", "in": "shared folder",
-                                       "reason": "not a slip file name"}]
+    try:
+        up.sync_round()   # with the switch `wake` on this starts a wake thread: it must be stopped
+        state = json.loads(laptop.copy.state_path.read_text())
+        assert state["slips_held"] == 2
+        assert state["slips_refused"] == [{"file": "junk.toml", "in": "shared folder",
+                                           "reason": "not a slip file name"}]
+    finally:
+        up.stop()
     assert laptop._book.current(C) is not None
 
 

@@ -20,13 +20,20 @@
       preview: null,       // the preview's answer (null for an idea's first version)
       breaks: null,        // the preview's read of the demo steps a cut breaks (null: no demo steps yet, or see breaksNote)
       breaksNote: '',      // one plain line beside it: why the cut could not be read, or that all current versions were read
+      based: {}, research: null,   // step 1: the research notes ticked in the Based on picker (by id), and GET /api/research's last answer
       needs: [], needOpen: {},   // step 1: [{ from, to }] (refs 'p:<part id>' | 'n:<added part's key>'), and the open pickers
       pk: null,            // the passkey panel: { open, working, result, error }
       pass: null,          // what GET /api/passkey last said: { person, state, fingerprint, slip_origin }
       admittedNow: false,  // the state turned to admitted while this screen was open
       ctx: null, changes: null,
       key: null,           // the route's own parameters, so a new suggestion starts the screen afresh
-      sg: null             // suggested mode: { id, data, status, acc, sugOf, filled, again }
+      sg: null,            // suggested mode: { id, data, status, acc, sugOf, filled, again }
+      jd: null,            // judgment mode (#/new/judgment/<judgment id>): { judgment, filled, missing }
+      qd: null,            // question mode (#/new/question/<draft id>): { id, data, missing, busy, done }
+      jc: null,            // the judgment cards of "Before the cut" (App.judgeCards), made when first needed
+      cr: null,            // crew mode (#/new/crew/<report id>/<n>): { report, index, filled, missing, left }
+      pl: null,            // plan mode (#/new/plan/<suggestion id>): { id, data, filled, missing }
+      ai: { text: {}, touched: {} }   // what an AI wrote into the form (by line key: sentence, reason, product, dw:<id>, at:<key>, ad:<key>, b:<note id>) and which of those lines the person then edited
     };
   }
 
@@ -99,6 +106,38 @@
     return d;
   }
   function chosenGoes(m) { return m.top.filter(function (id) { return S.drops[id]; }); }
+  // ---- the lines an AI wrote that the person has not touched (marked on step 2) ----
+  function aiSet(key, text) { if (nonEmpty(text)) S.ai.text[key] = String(text).trim(); }
+  function aiLine(key, shown) {   // the line is exactly what the AI wrote and was never edited
+    var a = S.ai.text[key];
+    return a != null && !S.ai.touched[key] && a === String(shown == null ? '' : shown).trim();
+  }
+  function aiBased(id) { return S.ai.text['b:' + id] != null && !S.ai.touched['b:' + id] && !!S.based[id]; }
+  function aiMark() { return '<span class="nw-ai">Written by the AI; you have not changed it</span>'; }
+  function addKeyOf(title) {   // the key of the added part with this title, or null
+    var k = null;
+    S.adds.forEach(function (a) { if (a.title.trim() === title && k == null) k = a.key; });
+    return k;
+  }
+  function aiMarks(st) {   // { line key: true } for each line of the statement an AI wrote and nobody changed
+    var out = {};
+    if (aiLine('sentence', st.sentence)) out.sentence = true;
+    if (aiLine('reason', st.reason)) out.reason = true;
+    if (aiLine('product', st.product)) out.product = true;
+    (st.drop_reasons || []).forEach(function (d) { var p = split(d, 3); if (aiLine('dw:' + p[0], p[1])) out['dw:' + p[0]] = true; });
+    var titleOf = {};   // an added part's id in the statement, and its name
+    (st.adds || []).forEach(function (a) {
+      var p = split(a, 3), k = addKeyOf(p[2]);
+      titleOf[p[0]] = p[2];
+      if (k != null && aiLine('at:' + k, p[2])) out['add:' + p[0]] = true;
+    });
+    (st.part_notes || []).forEach(function (n) {
+      var p = split(n, 2), k = titleOf[p[0]] != null ? addKeyOf(titleOf[p[0]]) : null;
+      if (k != null && aiLine('ad:' + k, p[1])) out['note:' + p[0]] = true;
+    });
+    (st.based_on || []).forEach(function (id) { if (aiBased(id)) out['b:' + id] = true; });
+    return out;
+  }
   function titledAdds() { return S.adds.filter(function (a) { return nonEmpty(a.title); }); }
 
   // ---- step 1: which part needs which ----
@@ -181,9 +220,187 @@
     if (notes.length) out.part_notes = notes;
     var needs = needPairs(m).map(function (n) { return [refSent(m, n.from), refSent(m, n.to)]; });
     if (needs.length) out.needs = needs;
+    var based = basedIds();
+    if (based.length) out.based_on = based;
+    var tk = (S.sg && S.sg.data) || (S.pl && S.pl.data);   // a change Talk drafted: the turn's id goes with the draft, so the record ties them (only with the talk switch on: the draft route refuses the field with it off)
+    if (tk && tk.kind === 'talk' && App.switchOn('talk') && typeof tk.turn === 'string' && tk.turn) out.talk_turn = tk.turn;
     var product = S.product != null ? S.product : (m.ver && m.ver.product) || '';
     if (nonEmpty(product)) out.product = product.trim();
     return out;
+  }
+
+  // ---- step 1: the "Based on" picker (the research notes, GET /api/research) ----
+  function researchNotes() {   // the notes the picker offers: none when the switch is off, the kinds have no notes, the request failed or there are none
+    var r = S && S.research;
+    return App.switchOn('research') && r && r.kinds !== false && Array.isArray(r.notes) ? r.notes.filter(function (n) { return n && n.id; }) : [];
+  }
+  function basedIds() {        // the ticked notes that are still listed, sorted
+    var have = {};
+    researchNotes().forEach(function (n) { have[n.id] = true; });
+    return Object.keys(S.based).filter(function (id) { return S.based[id] && have[id]; }).sort();
+  }
+  function basedPicker() {
+    var notes = researchNotes();
+    if (!notes.length) return '';
+    var h = '<div class="hd nw-sh">Based on<span class="n">' + basedIds().length + '</span></div>' +
+      '<div class="note nw-bnote">Tick the research notes this change rests on. The change cites them.</div>';
+    notes.forEach(function (n) {
+      var on = !!S.based[n.id];
+      h += '<div class="srow nw-based" role="checkbox" aria-checked="' + (on ? 'true' : 'false') + '" data-nw="based" data-id="' + esc(n.id) + '">' +
+        '<span class="nw-tick' + (on ? ' on' : '') + '"></span><span class="nw-bt2"><span class="nm">' + esc(n.title) + '</span>' +
+        '<span class="q">' + esc(n.summary) + '</span></span></div>';
+    });
+    return h;
+  }
+  // ---- step 1 written from one of the crew's suggested changes (#/new/crew/<report id>/<n>) ----
+  function crewSuggestion() {   // the suggestion the route names, from the last GET /api/research answer, or null
+    var r = S.research, c = S.cr;
+    if (!r || !c) return null;
+    var found = null;
+    (r.runs || []).forEach(function (run) {
+      if (run && run.report && run.report.id === c.report && Array.isArray(run.report.suggestions)) found = run.report.suggestions[c.index] || null;
+    });
+    return found;
+  }
+  function crewActive() { return !!(S.cr && App.switchOn('research')); }
+  function crewFill(ctx) {   // once: the sentence, the why, the parts to drop and the notes ticked; every field stays the person's to edit
+    var c = S.cr;
+    if (!c || c.filled || c.missing || !App.switchOn('research') || !S.research) return;
+    var m = model(ctx), sug = crewSuggestion();
+    if (!m.ready) return;
+    if (!sug || m.first) { c.missing = true; return; }
+    c.filled = true;
+    S.sentence = oneLine(sug.sentence); S.reason = oneLine(sug.reason);
+    aiSet('sentence', S.sentence); aiSet('reason', S.reason);
+    (sug.goes || []).forEach(function (g) {
+      if (g && m.top.indexOf(g.id) >= 0) S.drops[g.id] = true;
+      else c.left.push({ id: g && g.id, title: String((g && (g.title || g.id)) || ''), parent: g && m.parent && m.parent[g.id] ? m.nameOf(m.parent[g.id]) : '' });
+    });
+    (sug.based_on || []).forEach(function (n) { if (n && n.id) { S.based[n.id] = true; aiSet('b:' + n.id, '1'); } });
+  }
+  function crewLines() {   // one plain line saying where the form came from, and one for a part it could not keep
+    var c = S.cr;
+    if (!crewActive()) return '';
+    if (c.missing) return '<div class="note nw-warn nw-bnote">That suggestion is not in the crew\u2019s report any more. Write the change yourself.</div>';
+    if (!c.filled) return '';
+    var h = '<div class="note nw-bnote">Drafted from the crew\u2019s report. Check each line, change what you like, then review and confirm it yourself.</div>';
+    var gone = c.left.filter(function (x) { return !x.parent; }), nested = c.left.filter(function (x) { return x.parent; });
+    if (gone.length) {
+      var gt = gone.map(function (x) { return x.title; });
+      h += '<div class="note nw-warn nw-bnote">' + esc(list(gt)) + (gt.length === 1 ? ' is' : ' are') +
+        ' no longer a live part of the product, so ' + (gt.length === 1 ? 'it is' : 'they are') + ' left out of this change.</div>';
+    }
+    nested.forEach(function (x) {   // a change drops only top-level parts; a nested one goes with its parent
+      h += '<div class="note nw-warn nw-bnote">' + esc(x.title) + ' is part of ' + esc(x.parent) + ' and is dropped with it, not on its own.</div>';
+    });
+    return h;
+  }
+
+  // ---- step 1 written from a signed "no" (#/new/judgment/<judgment id>): the reason is their words, Based on is the evidence ----
+  function judgmentLine() {   // { line, judgment } for the route's judgment, from the last GET /api/research answer, or null
+    var r = S.research, d = S.jd, sc = r && r.scorecard, found = null;
+    if (!d || !sc || !Array.isArray(sc.lines)) return null;
+    sc.lines.forEach(function (l) { if (l && l.judgment && l.judgment.id === d.judgment && l.judgment.answer === 'no') found = l; });
+    return found;
+  }
+  function judgmentActive() { return !!(S.jd && App.switchOn('research')); }
+  function judgmentFill(ctx) {   // once: the reason and the notes ticked; the sentence and every field stay the person's to write
+    var d = S.jd;
+    if (!d || d.filled || d.missing || !App.switchOn('research') || !S.research) return;
+    var m = model(ctx);
+    if (!m.ready) return;
+    var l = judgmentLine();
+    if (!l) { d.missing = true; return; }
+    d.filled = true; d.line = l.name;
+    S.reason = oneLine(l.judgment.words);
+    (l.judgment.evidence || []).forEach(function (n) { if (n && n.id) { S.based[n.id] = true; aiSet('b:' + n.id, '1'); } });   // the reason is the person's own words, so only these notes are marked
+  }
+  function judgmentLines() {
+    var d = S.jd;
+    if (!judgmentActive()) return '';
+    if (d.missing) return '<div class="note nw-warn nw-bnote">That answer is not in the research record any more. Write the change yourself.</div>';
+    if (!d.filled) return '';
+    return '<div class="note nw-bnote">Started from your \u201cno\u201d on ' + esc(d.line) + '. The reason is your own words and the notes you weighed are ticked under Based on. Say the change, then review and confirm it yourself.</div>';
+  }
+
+  // ---- step 1 written from a first plan Talk drafted (#/new/plan/<suggestion id>) ----
+  var PLAN_EVERY_MS = 1000;
+  function planOf(d) {   // the drafted first plan a suggestion holds, or null
+    var p = d && d.status === 'ready' && d.kind === 'talk' && d.first === true ? d.suggestion : null;
+    return p && typeof p === 'object' && nonEmpty(p.idea) ? p : null;
+  }
+  function planFill(ctx) {   // once, when the plan is read and no version exists yet: the ordinary first-version form, every field the person's to edit
+    var d = S.pl;
+    if (!d || d.filled || !d.data) return;
+    var p = planOf(d.data), m = model(ctx);
+    if (!p || !m.ready || !m.first) return;
+    d.filled = true;
+    S.name = oneLine(p.idea); S.sentence = oneLine(p.sentence); S.reason = oneLine(p.reason); S.product = oneLine(p.product);
+    aiSet('sentence', S.sentence); aiSet('reason', S.reason); aiSet('product', S.product);
+    (Array.isArray(p.parts) ? p.parts : []).forEach(function (n) {
+      if (!n || !nonEmpty(n.title)) return;
+      var key = S.nextKey++;
+      S.adds.push({ key: key, title: oneLine(n.title), desc: oneLine(n.description) });
+      aiSet('at:' + key, oneLine(n.title)); aiSet('ad:' + key, oneLine(n.description));
+    });
+  }
+  function planLines(ctx) {   // one plain line saying where the form came from, or why nothing was filled
+    var d = S.pl;
+    if (!d) return '';
+    var talkOn = App.switchOn('talk');   // with the switch off the page names no Talk and links to none
+    var back = '<span class="grow"></span><span class="btn sm ghost" data-go="#/talk">Back to Talk</span>';
+    function line(text, warn, withBack) {
+      return '<div class="acts nw-bnote"><span class="note' + (warn ? ' nw-warn' : '') + '">' + esc(text) + '</span>' + (withBack && talkOn ? back : '') + '</div>';
+    }
+    var x = d.data;
+    if (!x) return d.missing ? line('That drafted plan is not on this laptop. Write the plan yourself.', true, false) : '';
+    if (x.status === 'writing') return line('The plan is still being drafted.', false, false);
+    if (x.status === 'failed') return line('That plan could not be drafted. Write the plan yourself.', true, false);
+    if (!planOf(x)) return line('That is not a drafted first plan. Write the plan yourself.', true, false);
+    if (ctx.ver) return line('A first plan has been confirmed since this was drafted.', true, true);
+    if (!d.filled) return '';
+    return talkOn ? line('Written from what you told Talk. It can be wrong: check each line.', false, true) : '';
+  }
+  function planFetch(id) {   // reads the drafted plan; asked again while it is still being written
+    function tick() {
+      if (!S || !S.pl || S.pl.id !== id) return;
+      App.get('/api/suggestions/' + encodeURIComponent(id)).then(function (j) {
+        if (S && S.pl && S.pl.id === id) S.pl.data = j && typeof j === 'object' ? j : null;
+        if (S && S.pl && S.pl.id === id && !S.pl.data) S.pl.missing = true;
+      }, function () { if (S && S.pl && S.pl.id === id) S.pl.missing = true; }).then(function () {
+        if (!S || !S.pl || S.pl.id !== id) return;
+        render();
+        if (S.pl.data && S.pl.data.status === 'writing') setTimeout(tick, PLAN_EVERY_MS);
+      });
+    }
+    tick();
+  }
+
+  // ---- step 2: "Before the cut" (the judgment cards; they never block signing) ----
+  function cards() {
+    if (!S.jc) S.jc = App.judgeCards({ lines: function () { var sc = S && S.research && S.research.scorecard; return sc && Array.isArray(sc.lines) ? sc.lines : []; },
+      redraw: render, refresh: function () { App.get('/api/research').then(function (j) { if (S) { S.research = j; render(); } }, function () { /* the watch asks again */ }); } });
+    return S.jc;
+  }
+  function cutCards(st) {
+    if (st && (st.goes || []).length && S.draft && App.queue) App.queue.moment('cut', { key: S.draft.id, parts: st.goes });   // the queue opens once for this draft (queue.js)
+    var sc = S.research && S.research.scorecard;
+    if (!App.switchOn('research') || !st || !(st.goes || []).length || !sc || !Array.isArray(sc.lines)) return '';
+    var jc = cards(), asked = U.askedLines(sc);
+    if (!asked.some(function (l) { return l.waiting || jc.st.done[l.id]; })) return '';
+    return '<div class="gapv"></div><div class="jc-sec" id="nw-cut"><div class="hd nw-quiet">Before the cut<span class="n">' +
+      jc.waiting(asked).length + '</span></div>' +
+      '<div class="note">This change drops a part. Your answers on the scoring lines are yours; none of this stops you confirming.</div>' + jc.cards(asked) + '</div>';
+  }
+
+  function basedReview(st, ai) {   // step 2: the titles of the notes the statement cites
+    var ids = st && Array.isArray(st.based_on) ? st.based_on : [];
+    if (!ids.length) return '';
+    var title = {};
+    ((S.research && S.research.notes) || []).forEach(function (n) { if (n && n.id) title[n.id] = n.title; });
+    var h = '<div class="gapv"></div><div class="hd nw-quiet">Based on<span class="n">' + ids.length + '</span></div><div class="nw-notes">';
+    ids.forEach(function (id) { h += '<div class="acts" style="gap:8px"><span class="tag">Note</span><span class="s12 t2">' + esc(title[id] || id) + '</span>' + (ai && ai['b:' + id] ? aiMark() : '') + '</div>'; });
+    return h + '</div>';
   }
 
   function counts(m) {
@@ -229,7 +446,7 @@
   }
   function signingAs(ctx) {
     if (!ctx.person) return '';
-    return '<span class="s12 t3" style="display:flex;align-items:center;gap:6px">Signing as ' + U.avatar(U.first(U.personName(ctx.person))) +
+    return '<span class="s12 t3" style="display:flex;align-items:center;gap:6px">Confirming as ' + U.avatar(U.first(U.personName(ctx.person))) +
       '<span class="t2">' + esc(U.personName(ctx.person)) + '</span></span>';
   }
   function footText(plain) {
@@ -255,8 +472,8 @@
     var m = model(ctx);
     if (!m.ready) return '<div class="nw-wrap"></div>';
     var idea = m.first ? (nonEmpty(S.name) ? S.name.trim() : '') : m.ver.idea;
-    var h = '<div class="nw-wrap"><div class="np"><div class="np-r nw-r"><div class="np-h hd">New change<span class="tag">Draft</span></div>';
-    h += passkeyFirst(ctx);
+    var h = '<div class="nw-wrap"><div class="np"><div class="np-r nw-r nw-main"><div class="np-h hd">New change<span class="tag">Draft</span></div>';
+    h += crewLines() + judgmentLines() + planLines(ctx);
     if (m.first) {
       h += '<div class="pbec"><div class="hd" style="height:24px">Name</div><div class="now nw-edit">' + field('name', S.name, '', 'input') + pencil() + '</div></div>';
     }
@@ -274,9 +491,11 @@
       if (kept.length) h += '<div class="srow"><span class="mk stays"><i></i></span><span class="t2">Kept: ' + esc(kept.join(', ')) + '</span></div>';
     }
     h += '<div class="srow"><span class="btn sm ghost" data-nw="add">' + U.ico(U.ICON.plus) + 'Add a part</span></div>';
-    h += '<div class="gapv"></div></div></div>';
-    h += '<div class="np-f">' + footText({ text: counts(m) }) + '<span class="grow"></span>' + signingAs(ctx) +
-      '<span class="btn pri' + (S.busy ? ' off' : '') + '" data-nw="review">' + (S.busy ? SPIN : '') + 'Review and sign<kbd>⌘</kbd><kbd>↵</kbd></span></div></div>';
+    h += '<div class="gapv"></div></div>';
+    var side = passkeyFirst(ctx) + basedPicker();   // the right column holds what supports the change: the passkey prompt, then "Based on"
+    if (side) h += '<aside class="nw-side">' + side + '</aside>';
+    h += '</div><div class="np-f">' + footText({ text: counts(m) }) + '<span class="grow"></span>' + signingAs(ctx) +
+      '<span class="btn pri' + (S.busy ? ' off' : '') + '" data-nw="review">' + (S.busy ? SPIN : '') + 'Review and confirm<kbd>⌘</kbd><kbd>↵</kbd></span></div></div>';
     return h;
   }
 
@@ -376,9 +595,16 @@
     return !!(d && d.status === 'ready' && d.suggestion && d.suggestion.fits !== false && ctx && ctx.ver && d.version === ctx.ver.id);
   }
   function sgHead() {
+    if (sgFromTalk()) return sgTalkHead();   // with the talk switch off it names no Talk and links to none
     return '<div class="np-h hd">Suggested change<span class="tag">Draft</span>' +
       (sgCurrent(S.ctx) ? '<span class="n">Written from what you pasted. It can be wrong: check each line.</span><span class="grow"></span>' +
         '<span class="btn sm ghost" data-nw="sg-edit">Edit what I pasted</span>' : '') + '</div>';
+  }
+  function sgFromTalk() { return !!(S.sg && S.sg.data && S.sg.data.kind === 'talk'); }   // a suggestion the Talk screen drafted
+  function sgTalkHead() {
+    return '<div class="np-h hd">Suggested change<span class="tag">Draft</span>' +
+      (App.switchOn('talk') && sgCurrent(S.ctx) ? '<span class="n">Written from what you asked in Talk. It can be wrong: check each line.</span><span class="grow"></span>' +
+        '<span class="btn sm ghost" data-go="#/talk">Back to Talk</span>' : '') + '</div>';
   }
   function sgShell(left, right, foot) {
     return '<div class="nw-wrap"><div class="np">' + left + '<div class="np-r nw-r">' + right + '</div></div><div class="np-f">' + foot + '</div></div>';
@@ -399,7 +625,7 @@
       '<span class="btn sm ghost" data-nw="sg-self">Write the sentence myself</span>';
   }
   function offFoot(ctx) {
-    return '<span class="grow"></span>' + signingAs(ctx) + '<span class="btn pri off">Review and sign<kbd>⌘</kbd><kbd>↵</kbd></span>';
+    return '<span class="grow"></span>' + signingAs(ctx) + '<span class="btn pri off">Review and confirm<kbd>⌘</kbd><kbd>↵</kbd></span>';
   }
 
   function suggested(ctx) {
@@ -423,29 +649,32 @@
     if (m.first || m.ver.id !== d.version) {
       var idea = m.first ? '' : m.ver.idea;
       return sgShell(pasteHtml(lines, null), sgHead() + sgFailBox('This suggestion is out of date.', 'It was written for an earlier version' +
-        (idea ? ' of ' + idea : '') + '. A newer one has been signed since. What you pasted is kept.', sgWays(m)), offFoot(ctx));
+        (idea ? ' of ' + idea : '') + '. A newer one has been confirmed since. What you pasted is kept.', sgWays(m)), offFoot(ctx));
     }
     var X = numbering(m, lines), t = sgTotals(m);
-    var h = sgHead() + passkeyFirst(ctx) + fieldBlocks(m, m.ver.idea);
+    var pk = passkeyFirst(ctx), h = sgHead() + pk + (pk ? '<div class="gapv"></div>' : '') + fieldBlocks(m, m.ver.idea);
     h += '<div class="hd" style="height:28px">What should change<span class="n">' + t.rows + '</span><span class="grow"></span>' +
       '<span class="btn sm" data-nw="sg-all">' + CHECK + 'Accept all</span></div>';
     m.top.forEach(function (id) { h += sgPartRows(m, id, 0, id, !!S.drops[id], X); });
     h += sgAddRows(m, X);
     h += '<div class="srow"><span class="btn sm ghost" data-nw="add">' + U.ico(U.ICON.plus) + 'Add a part</span></div><div class="gapv"></div>';
-    var foot = footText({ text: t.done + ' of ' + t.rows + ' accepted. Signing accepts the rest.' }) + '<span class="grow"></span>' + signingAs(ctx) +
-      '<span class="btn pri' + (S.busy ? ' off' : '') + '" data-nw="review">' + (S.busy ? SPIN : '') + 'Review and sign<kbd>⌘</kbd><kbd>↵</kbd></span>';
+    var foot = footText({ text: t.done + ' of ' + t.rows + ' accepted. Confirming accepts the rest.' }) + '<span class="grow"></span>' + signingAs(ctx) +
+      '<span class="btn pri' + (S.busy ? ' off' : '') + '" data-nw="review">' + (S.busy ? SPIN : '') + 'Review and confirm<kbd>⌘</kbd><kbd>↵</kbd></span>';
     return sgShell(pasteHtml(lines, X), h, foot);
   }
 
   // The suggestion's answer fills the form once: every field stays the person's to edit.
   function fillFrom(s) {   // never called for a suggestion that says the paste holds no change
     S.sentence = s.sentence || ''; S.reason = s.reason || ''; S.product = s.product || '';
+    aiSet('sentence', S.sentence); aiSet('reason', S.reason); aiSet('product', S.product);
     (s.parts || []).forEach(function (p) {
       S.sg.sugOf[p.part] = p;
-      if (p.keep === false) { S.drops[p.part] = true; S.dropWhy[p.part] = p.drop_reason || ''; }
+      if (p.keep === false) { S.drops[p.part] = true; S.dropWhy[p.part] = p.drop_reason || ''; aiSet('dw:' + p.part, S.dropWhy[p.part]); }
     });
     (s.new_parts || []).forEach(function (n) {
-      S.adds.push({ key: S.nextKey++, title: n.title || '', desc: n.description || '', quote: n.quote || '', sug: true });
+      var key = S.nextKey++;
+      S.adds.push({ key: key, title: n.title || '', desc: n.description || '', quote: n.quote || '', sug: true });
+      aiSet('at:' + key, n.title); aiSet('ad:' + key, n.description);
     });
   }
   function onSuggestion(id, j) {
@@ -481,7 +710,63 @@
     if (params[0] === 'suggested' && params[1]) {
       S.sg = { id: params[1], data: null, acc: {}, sugOf: {}, filled: false, missing: false, again: null };
       pollSuggestion(params[1]);
+    } else if (params[0] === 'crew' && params[1] && /^\d+$/.test(params[2] || '')) {
+      S.cr = { report: params[1], index: Number(params[2]), filled: false, missing: false, left: [] };
+    } else if (params[0] === 'judgment' && params[1]) {
+      S.jd = { judgment: params[1], filled: false, missing: false, line: '' };
+    } else if (params[0] === 'plan' && params[1]) {
+      S.pl = { id: params[1], data: null, filled: false, missing: false };
+      planFetch(params[1]);
+    } else if (params[0] === 'question' && params[1]) {
+      S.qd = { id: params[1], data: null, missing: false, busy: false, done: false };
+      qdFetch(params[1]);
     }
+  }
+
+  // ---- a drafted question or pick (#/new/question/<draft id>): the draft is read as it is, shown in plain words, and
+  // confirmed with App.signDraft, as the open question page confirms it ----
+  function qdFetch(id) {
+    App.get('/api/drafts/' + encodeURIComponent(id)).then(function (j) {
+      if (!S || !S.qd || S.qd.id !== id) return;
+      var ok = j && typeof j === 'object' && typeof j.statement === 'string';
+      S.qd.data = ok ? j : null; S.qd.missing = !ok;
+      render();
+    }, function () { if (S && S.qd && S.qd.id === id) { S.qd.missing = true; render(); } });
+  }
+  function qdLines(d) {   // the question lines of the draft's statement, in plain words
+    var s = {}, out = [];
+    try { s = JSON.parse(d.statement) || {}; } catch (e) { s = {}; }
+    function third(x) { return String(x).split('|').slice(2).join('|'); }
+    (s.asks || []).forEach(function (x) { out.push('Asks: ' + third(x)); });
+    (s.options || []).forEach(function (x) { out.push('Offers: ' + third(x)); });
+    (s.picks || []).forEach(function (x) { out.push('Picks: ' + String(x).split('|')[2]); });
+    return out;
+  }
+  function qdConfirm() {
+    var q = S && S.qd;
+    if (!q || !q.data || q.busy || q.done) return;
+    q.busy = true; S.foot = null; render();
+    App.signDraft(q.data.id, q.data.statement).then(function (res) {
+      if (!S || S.qd !== q) return;
+      q.busy = false;
+      if (res.ok) { q.done = true; App.go('#/graph'); return; }
+      S.foot = { text: res.passkey ? App.signWords().none : res.reason };
+      render();
+    });
+  }
+  function questionDraft() {
+    var q = S.qd, d = q.data, h = '';
+    if (!d) {
+      h = q.missing ? '<div class="nw-fail"><span class="dot attn"></span><span><b>That draft is not here.</b> <span class="t2">It is not on this laptop any more.</span></span></div>'
+        : '<div class="acts nw-wait">' + SPIN + 'Reading the draft…</div>';
+      return sgShell('', '<div class="np-h hd">Drafted question</div>' + h, '');
+    }
+    h = '<div class="np-h hd">' + (App.switchOn('talk') ? 'Drafted in Talk' : 'Drafted question') + '<span class="tag">Draft</span><span class="n">Nothing is made until you confirm it.</span></div>' +
+      '<div class="note nw-bnote">' + esc(d.sentence || '') + '</div>' + (d.reason ? '<div class="note nw-bnote">Why: ' + esc(d.reason) + '</div>' : '') +
+      qdLines(d).map(function (l) { return '<div class="srow">' + esc(l) + '</div>'; }).join('');
+    var foot = footText({ text: 'Check the lines, then confirm it yourself.' }) + '<span class="grow"></span>' +
+      '<span class="btn pri' + (q.busy ? ' off' : '') + '" data-nw="qd-confirm">' + (q.busy ? SPIN : '') + 'Confirm</span>';
+    return sgShell('', h, foot);
   }
 
   function sgAccept(key) { S.sg.acc[key] = true; }
@@ -523,7 +808,7 @@
     var kinds = [['stop', 'stop', 'Will stop'], ['warned', 'warning', 'Will be warned'], ['go', 'carry on', 'Will carry on']];
     var agents = (S.preview && S.preview.agents) || [], helpers = (ctx.helpers && ctx.helpers.helpers) || [];
     function rec(a) { return helpers.filter(function (x) { return x.id === a.id; })[0] || null; }
-    var h = '<div class="gapv"></div><div class="hd">On signing<span class="n"></span></div><div style="height:4px"></div>' +
+    var h = '<div class="gapv"></div><div class="hd">On confirming<span class="n"></span></div><div style="height:4px"></div>' +
       '<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));column-gap:24px">';
     var stopped = [];
     kinds.forEach(function (k) {
@@ -630,23 +915,26 @@
       }).join(' ');
     }
 
-    var h = '<div class="nw-wrap"><div class="np"><div class="np-r nw-r"><div class="np-h hd">You are about to sign</div>';
-    h += '<div class="field" style="padding-top:0;padding-bottom:6px">' + esc(st.sentence) + '</div>';
-    if (st.idea_title) h += '<div class="s12 t2" style="margin-bottom:6px"><span class="t3">Name</span> ' + esc(st.idea_title) + '</div>';
-    if (nonEmpty(st.reason)) h += '<div class="s12 t2" style="margin-bottom:10px"><span class="t3">Why</span> ' + esc(st.reason) + '</div>';
+    var ai = aiMarks(st), nAi = Object.keys(ai).length;
+    function mk(key) { return ai[key] ? aiMark() : ''; }
+    var h = '<div class="nw-wrap"><div class="np"><div class="np-r nw-r nw-main"><div class="np-h hd">You are about to confirm</div>';
+    if (nAi) h += '<div class="note nw-bnote nw-aihead">' + nAi + (nAi === 1 ? ' line was' : ' lines were') + ' written by the AI and not changed: read ' + (nAi === 1 ? 'it' : 'them') + ' before you confirm.</div>';
+    h += '<div class="field" style="padding-top:0;padding-bottom:6px">' + esc(st.sentence) + mk('sentence') + '</div>';
+    if (st.idea_title) h += '<div class="s12 t2 nw-kv"><span class="t3">Name</span><span>' + esc(st.idea_title) + '</span></div>';
+    if (nonEmpty(st.reason)) h += '<div class="s12 t2 nw-kv"><span class="t3">Why</span><span>' + esc(st.reason) + mk('reason') + '</span></div>';
     var sum = [];
     if (dropNames.length) sum.push('<span class="k red">Dropped</span>' + names(dropNames));
     if (newNames.length) sum.push('<span class="k acc">New</span>' + names(newNames));
     if (nKept) sum.push('<span class="k">' + nKept + ' kept</span>');
     if (sum.length) h += '<div class="sum" style="margin-top:0">' + sum.join('<span class="gap"></span>') + '</div>';
     if (nonEmpty(st.product)) {
-      h += '<div class="s12 t2" style="margin-top:10px">' + esc(idea) + ' becomes: <span style="color:var(--text)">' + esc(st.product) + '</span></div>';
+      h += '<div class="s12 t2" style="margin-top:10px">' + esc(idea) + ' becomes: <span style="color:var(--text)">' + esc(st.product) + '</span>' + mk('product') + '</div>';
     }
     if (S.preview) h += previewGroups(ctx);
     h += breaksHtml(S.breaks, S.breaksNote);
     var rows = '';
     inListOrder((st.part_notes || []).map(function (n) { return split(n, 2); }), function (p) { return p[0]; }).forEach(function (p) {
-      if (oldNote[p[0]] !== p[1]) rows += '<div class="acts" style="gap:8px"><span class="tag">Note</span><span class="s12 t2">' + esc(nameOf(p[0]) + ': ' + p[1]) + '</span></div>';
+      if (oldNote[p[0]] !== p[1]) rows += '<div class="acts" style="gap:8px"><span class="tag">Note</span><span class="s12 t2">' + esc(nameOf(p[0]) + ': ' + p[1]) + '</span>' + mk('note:' + p[0]) + '</div>';
     });
     // a kept part that had a description in the replaced version and has none in the statement
     var noted = {};
@@ -657,21 +945,26 @@
     });
     inListOrder((st.drop_reasons || []).map(function (d) { return split(d, 3); }), function (p) { return p[0]; }).forEach(function (p) {
       rows += '<div class="acts" style="gap:8px"><span class="tag nw-cut" title="' + esc(nameOf(p[0])) + '">' + esc(nameOf(p[0])) + '</span><span class="s12 t2">' + esc(p[1]) +
-        (nonEmpty(p[2]) ? ' The team said: ' + esc(p[2]) : '') + '</span></div>';
+        (nonEmpty(p[2]) ? ' The team said: ' + esc(p[2]) : '') + '</span>' + mk('dw:' + p[0]) + '</div>';
+    });
+    (st.adds || []).forEach(function (a) {
+      var p = split(a, 3);
+      if (ai['add:' + p[0]]) rows += '<div class="acts" style="gap:8px"><span class="tag">New</span><span class="s12 t2">' + esc(p[2]) + '</span>' + aiMark() + '</div>';
     });
     (st.needs || []).map(function (n) { return split(n, 2); }).forEach(function (p) {
       rows += '<div class="acts" style="gap:8px"><span class="tag">Needs</span><span class="s12 t2">' + esc(nameOf(p[0]) + ' needs ' + nameOf(p[1])) + '</span></div>';
     });
     if (rows) h += '<div class="gapv"></div><div class="nw-notes">' + rows + '</div>';
-    h += '<div style="margin-top:16px"><span class="btn sm ghost">' + U.ico(U.ICON.graph) + 'See what it reaches</span></div>';
+    h += basedReview(st, ai);
+    h += cutCards(st);
     if (S.pk && S.pk.open) h += passkeyPanel();
     h += '</div></div>';
     var name = U.personName(ctx.person || st.person);
     var blocked = githubInBrowser();
-    h += '<div class="np-f">' + footText(blocked ? { text: App.BROWSER_GITHUB, cls: 'nw-warn' } : { text: 'Signed changes can’t be edited, only replaced.', cls: 't2' }) + '<span class="grow"></span>' +
+    h += '<div class="np-f">' + footText(blocked ? { text: App.BROWSER_GITHUB, cls: 'nw-warn' } : { text: 'Confirmed changes can’t be edited, only replaced.', cls: 't2' }) + '<span class="grow"></span>' +
       (ctx.person && !(S.pass && S.pass.state === 'github') ? '<span class="btn sm ghost" data-nw="pk-open">Make a passkey for this laptop</span>' : '') +
       '<span class="btn ghost" data-nw="back">Back<kbd>Esc</kbd></span>' +
-      '<span class="btn pri' + (S.working || blocked ? ' off' : '') + '" data-nw="sign">' + (S.working ? SPIN : '') + 'Sign as ' + esc(name) +
+      '<span class="btn pri' + (S.working || blocked ? ' off' : '') + '" data-nw="sign">' + (S.working ? SPIN : '') + 'Confirm as ' + esc(name) +
       '<kbd>⌘</kbd><kbd>⇧</kbd><kbd>↵</kbd></span></div></div>';
     return h;
   }
@@ -688,12 +981,12 @@
       return App.inDesktop() ? '' : '<div class="note nw-warn">' + esc(App.signWords().none) + '</div>';
     }
     if (a.state === 'admitted') {
-      return S.admittedNow ? '<div class="acts nw-adm"><span class="dot go"></span><span class="s12 t2">Your passkey is admitted. Write the change below and sign it.</span></div>' : '';
+      return S.admittedNow ? '<div class="acts nw-adm"><span class="dot go"></span><span class="s12 t2">Your passkey is admitted. Write the change below and confirm it.</span></div>' : '';
     }
-    var p = S.pk || {}, h = '<div class="box nw-pk nw-pk1"><div class="lbl">Make a passkey for this laptop</div><div class="nw-pkbody">';
+    var p = S.pk || {}, h = '<div class="nw-pk nw-pk1"><div class="lbl">Make a passkey for this laptop</div><div class="nw-pkbody">';
     // with a fingerprint to show, the why sits under the compare line and is the same size as it (s12)
     var withFp = a.state === 'waiting' && p.mine && p.mine.fingerprint;
-    var intro = '<div class="' + (withFp ? 's12 t2' : 't2') + '">Changes on this laptop are signed with your passkey. You unlock it with your fingerprint, device password or PIN.</div>';
+    var intro = '<div class="' + (withFp ? 's12 t2' : 't2') + '">Changes on this laptop are confirmed with your passkey. You unlock it with your fingerprint, device password or PIN.</div>';
     if (!withFp) h += intro;   // with a fingerprint to show, that comes first
     if (a.state === 'waiting') {
       var mine = p.mine ? p.mine.fingerprint : '', who = esc(U.personName(ctx.person));
@@ -711,18 +1004,18 @@
         if (p.result && p.result.owner_commands) {
           h += '<details class="nw-team"' + (S.teamOpen ? ' open' : '') + '><summary data-nw="team-toggle">On a team, the owner admits you with three commands.</summary>';
           p.result.owner_commands.forEach(function (c) { h += '<div class="nw-code">' + esc(c) + '</div>'; });
-          h += '<div class="s12 t2">The owner runs the first command once on this laptop, the second once where the owner key is, and the third on every laptop, then restarts the gatekeeper on each; then you can sign.</div></details>';
+          h += '<div class="s12 t2">The owner runs the first command once on this laptop, the second once where the owner key is, and the third on every laptop, then restarts the gatekeeper on each; then you can confirm.</div></details>';
         }
       } else {
         h += '<div class="note nw-warn">This page cannot show which key is yours: it did not make one in this visit (for example, it was reloaded), and a fingerprint from the server could belong to anyone’s request. Make a passkey again here, and compare the fingerprint this page then shows.</div>';
         h += '<span class="btn sm' + (p.working ? ' off' : '') + '" data-nw="pk-make">' + (p.working ? SPIN : '') + 'Make a passkey</span>';
       }
     } else {
-      if (a.slip_origin) h += '<div class="s12 t2">Your admitted passkey is for ' + esc(a.slip_origin) + ', not this page, so it cannot sign here. Make one on this page.</div>';
+      if (a.slip_origin) h += '<div class="s12 t2">The passkey you were admitted with was made for a different address than the one this page is opened from, so it cannot confirm changes here. Make a new passkey on this page.</div>';
       h += '<span class="btn sm' + (p.working ? ' off' : '') + '" data-nw="pk-make">' + (p.working ? SPIN : '') + 'Make a passkey</span>';
     }
     if (p.error) h += '<div class="note nw-warn">' + esc(p.error) + '</div>';
-    return h + '</div></div><div class="gapv"></div>';
+    return h + '</div></div>';
   }
   function sameFp(x, y) { return String(x).replace(/\s+/g, '').toLowerCase() === String(y).replace(/\s+/g, '').toLowerCase(); }
   // the fingerprint of a public key, worked out here as passkeys.key_fingerprint does: the first 16 hex characters of the
@@ -744,7 +1037,7 @@
     if (p.result) {
       h += '<div class="s12 t2">Fingerprint: <b>' + esc(p.mine ? p.mine.fingerprint : '') + '</b></div>';
       (p.result.owner_commands || []).forEach(function (c) { h += '<div class="nw-code">' + esc(c) + '</div>'; });
-      h += '<div class="s12 t2">The owner runs the first command once on this laptop, the second once where the owner key is, and the third on every laptop, then restarts the gatekeeper on each; then you can sign.</div>';
+      h += '<div class="s12 t2">The owner runs the first command once on this laptop, the second once where the owner key is, and the third on every laptop, then restarts the gatekeeper on each; then you can confirm.</div>';
     } else {
       h += '<span class="btn sm' + (p.working ? ' off' : '') + '" data-nw="pk-make">' + (p.working ? SPIN : '') + 'Make a passkey</span>';
     }
@@ -829,10 +1122,10 @@
         return null;
       }
       got = r.body;
-      if (got.statement !== text) { S.foot = { text: 'Not signed: the server’s statement is not the one shown.' }; return null; }
+      if (got.statement !== text) { S.foot = { text: 'Not confirmed: the server’s statement is not the one shown.' }; return null; }
       return digest(text).then(function (hash) {
-        if (b64u(hash) !== got.challenge) { S.foot = { text: 'Not signed: the statement does not match its fingerprint.' }; return null; }
-        if (typeof navigator === 'undefined' || !navigator.credentials) { S.foot = { text: 'Not signed: this browser cannot use a passkey here.' }; return null; }
+        if (b64u(hash) !== got.challenge) { S.foot = { text: 'Not confirmed: the statement does not match its fingerprint.' }; return null; }
+        if (typeof navigator === 'undefined' || !navigator.credentials) { S.foot = { text: 'Not confirmed: this browser cannot use a passkey here.' }; return null; }
         return navigator.credentials.get({ publicKey: {
           rpId: 'localhost', challenge: hash, userVerification: 'required',
           allowCredentials: [{ type: 'public-key', id: unb64u(got.credential) }]
@@ -843,7 +1136,7 @@
           } });
         }, function (e) {
           if (!S) return null;
-          S.foot = { text: e && e.name === 'NotAllowedError' ? 'Not signed: the passkey was not used.' : 'Not signed: ' + (e && e.message ? e.message : 'the passkey was not used.') };
+          S.foot = { text: e && e.name === 'NotAllowedError' ? 'Not confirmed: the passkey was not used.' : 'Not confirmed: ' + (e && e.message ? e.message : 'the passkey was not used.') };
           return null;
         });
       });
@@ -852,7 +1145,7 @@
       if (r.status === 200 && r.body && r.body.ok) { App.go('#/graph'); return; }
       refuse(r);
     }, function (e) {
-      if (S) S.foot = { text: 'Not signed: ' + (e && e.message ? e.message : 'the server could not be reached.') };
+      if (S) S.foot = { text: 'Not confirmed: ' + (e && e.message ? e.message : 'the server could not be reached.') };
     }).then(function () { if (S) { S.working = false; render(); } });
   }
 
@@ -896,11 +1189,13 @@
     if (n && S && n.getAttribute('data-nw') === 'discard') discard();
   }
   function onClick(e) {
+    if (S && S.jc && S.jc.click(e)) return;
     var n = closestOf(e.target, '[data-nw]');
     if (!n || !S) return;
     var a = n.getAttribute('data-nw'), id = n.getAttribute('data-id');
     if (a === 'keep') { delete S.drops[id]; render(); }
     else if (a === 'drop') { S.drops[id] = true; render(); }
+    else if (a === 'based') { S.based[id] = !S.based[id]; S.ai.touched['b:' + id] = true; render(); }
     else if (a === 'need-open') { S.needOpen[id] = !S.needOpen[id]; render(); }
     else if (a === 'need') { toggleNeed(id, n.getAttribute('data-to')); render(); }
     else if (a === 'add') { S.adds.push({ key: S.nextKey++, title: '', desc: '' }); render(); }
@@ -914,6 +1209,7 @@
     else if (a === 'sg-again') sgAgain();
     else if (a === 'sg-self') App.go('#/new');
     else if (a === 'sg-edit') sgEdit();
+    else if (a === 'qd-confirm') qdConfirm();
     else if (a === 'review') review();
     else if (a === 'discard') discard();
     else if (a === 'back') back();
@@ -923,6 +1219,7 @@
     else if (a === 'pk-make') { S.pk = S.pk || { open: false, working: false, result: null, error: null }; makePasskey(); }
   }
   function onInput(e) {
+    if (S && S.jc && S.jc.input(e)) return;
     var t = e.target, f = t && t.getAttribute ? t.getAttribute('data-f') : null;
     if (f == null || !S) return;
     var v = oneLine(t.value);
@@ -935,6 +1232,7 @@
       var key = Number(f.slice(3));
       S.adds.forEach(function (x) { if (x.key === key) x[f.slice(0, 2) === 'at' ? 'title' : 'desc'] = v; });
     }
+    S.ai.touched[f] = true;
     if (S.foot) S.foot = null;
     render();
   }
@@ -973,6 +1271,10 @@
       S.ctx = ctx;
       var w = App.watch('/api/changes', 2000, function (j) { S.changes = j; });
       S.changes = w.last();
+      if (!(ctx.params && ctx.params[0] === 'suggested')) {   // the plain form only: no answer (an older server) means no picker
+        var rw = App.watch('/api/research', 5000, function (j) { if (S) S.research = j; });
+        S.research = rw.last();
+      }
       watchPasskey(ctx);
       if (!el._nw) {   // the container outlives the screen: listen once, the handlers check the state
         el._nw = true;
@@ -987,12 +1289,15 @@
       S.ctx = ctx;
       watchPasskey(ctx);
       syncRoute(ctx);
-      var html = S.step === 1 ? (S.sg ? suggested(ctx) : step1(ctx)) : step2(ctx);
+      crewFill(ctx);
+      judgmentFill(ctx);
+      planFill(ctx);
+      var html = S.qd ? questionDraft() : (S.step === 1 ? (S.sg ? suggested(ctx) : step1(ctx)) : step2(ctx));
       if (el._html === html) return;
       var box = el.querySelector ? el.querySelector('.nw-r') : null, scroll = box ? box.scrollTop : 0;
       var a = document.activeElement, key = a && a.getAttribute ? a.getAttribute('data-f') : null, s0, s1;
       if (key != null) { s0 = a.selectionStart; s1 = a.selectionEnd; }
-      U.setHtml(el, html);
+      App.keepJudgeFocus(el, function () { U.setHtml(el, html); });
       var again = el.querySelector ? el.querySelector('.nw-r') : null;
       if (again && scroll) again.scrollTop = scroll;   // a redraw keeps the scroll position
       if (key != null && el.querySelector) {

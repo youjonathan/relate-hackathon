@@ -11,23 +11,42 @@
 // status. The functions are copies(ctx), changes(ctx), change(ctx, id), helpers(ctx),
 // graph(ctx, versionId) and event(ctx, idea).
 //
+// RelateShim.route(fn) lets a mode of the page answer /api/ calls itself (web/try.js, docs/web-page.md "Try it
+// yourself"). With none set, every answer is as above. With one set, each /api/ request first calls
+// fn({ path, method, params, body }): path as normalised here, params its URLSearchParams, body the JSON
+// body of a POST with a string body (else null). A return of null or undefined goes on to the routing
+// above; a return of { status, body } is answered as a JSON response with that status; a Promise of
+// either is awaited. A route function that throws (or whose Promise fails) is answered with status 500 and
+// { ok: false, reason }, and logged to the console; fetch itself never throws on it, so the app's polling goes on.
+// RelateShim.clean(fn) sets a function that every body the shim works out itself passes through before it is
+// answered (try.js leaves held lines out of the screens' answers with it).
+//
 // page.js calls RelateShim.ready(fn) with a function that gives a fresh context, or
 // RelateShim.fail(reason) when the replay could not load. Calls made before either wait.
 (function () {
   'use strict';
 
-  var NO_WRITE = 'This page shows a saved session; signing and writing need the app on your laptop (./try).';
-  var NO_PERSON = 'this page server was started without --person, so it signs for nobody';   // appwrites._need_person
+  var NO_WRITE = 'This page shows a saved session; confirming and writing need the app on your laptop (./try).';
+  var NO_PERSON = 'this page server was started without --person, so it confirms for nobody';   // appwrites._need_person
   var realFetch = window.fetch.bind(window);
 
   var contextFn = null;   // gives a fresh context once the replay is ready
   var failure = null;     // the reason the replay could not load
   var waiting = [];
+  var cleanFn = null;     // try.js: every body the shim works out passes through it
+  var routeFn = null;     // try.js: answers a request first, or returns null to let the routing above go on
+  var tryMode = typeof location !== 'undefined' && /[?&]try(=|&|$)/.test(location.search);   // the address asks for Try it yourself; no address (Node) is not Try mode
+  var holding = [];       // requests that came before try.js set its route (the first reads of the app)
   var hook = null;        // page.js: called with a route name and 'before' just ahead of each answer
 
   function settle() {
     var list = waiting;
     waiting = [];
+    list.forEach(function (f) { f(); });
+  }
+  function release() {
+    var list = holding;
+    holding = [];
     list.forEach(function (f) { f(); });
   }
   function ready() {
@@ -78,15 +97,39 @@
     }
   }
 
-  function answer(raw, method) {
+  function answer(raw, method, init) {
+    if (tryMode && !routeFn && !failure) {   // try.js has not set its route yet: the request waits for it (or for a failure)
+      return new Promise(function (resolve) { holding.push(resolve); }).then(function () { return answer(raw, method, init); });
+    }
     var u = new URL(raw, 'http://page.invalid');
     var path = u.pathname.replace(/\/+$/, '') || '/';
+    if (routeFn) {
+      var body = null;
+      if (method === 'POST' && init && typeof init.body === 'string') {
+        try { body = JSON.parse(init.body); } catch (e) { body = null; }
+      }
+      var asked;
+      try { asked = Promise.resolve(routeFn({ path: path, method: method, params: u.searchParams, body: body })); }
+      catch (e) { asked = Promise.reject(e); }
+      return asked.then(function (r) {
+        return r ? reply(r.status, r.body) : plain(raw, method, u, path);
+      }).catch(function (e) {
+        console.error('The page could not answer ' + method + ' ' + path + ': ' + (e && e.message ? e.message : e));
+        return refuse(500, 'The page could not work out this answer.');
+      });
+    }
+    return plain(raw, method, u, path);
+  }
+
+  function plain(raw, method, u, path) {
     // the page server answers 405 to every method but GET (and the POSTs of its write routes)
     if (method !== 'GET' && method !== 'POST') {
       return Promise.resolve(new Response(JSON.stringify({ ok: false, reason: 'this address answers only GET' }),
         { status: 405, headers: { 'Content-Type': 'application/json', Allow: 'GET' } }));
     }
     if (path === '/api/passkey' && method === 'GET') return Promise.resolve(refuse(503, NO_PERSON));
+    // the sky behind the app asks for the demo's finished parts; this page answers {demo: null}: the step states of answers/event.js (demoSteps) are not connected to this answer and carry no parts, so its sky shows no stars for finished demo steps
+    if (path === '/api/demo' && method === 'GET') return Promise.resolve(reply(200, { demo: null }));
     var r = method === 'GET' ? route(path, u.searchParams) : null;
     if (!r) return Promise.resolve(refuse(501, NO_WRITE));
     // the answer is for the clock at the moment of the request (once the replay is there)
@@ -100,6 +143,7 @@
         if (hook) hook(r[0], 'before');
         var body = r[1](contextFn(), f.bind(fns));
         if (r[0] === 'copies') body = Object.assign({}, body, { person: null });   // the page server adds the person; a visitor has none
+        if (cleanFn) body = cleanFn(body);
         res = reply(200, body);
         noted(r[0], body);
       } catch (e) {
@@ -116,18 +160,34 @@
     var raw = typeof input === 'string' ? input : (input && input.url) || String(input);
     if (raw.indexOf('/api/') !== 0) return realFetch(input, init);
     var method = String((init && init.method) || (input && input.method) || 'GET').toUpperCase();
-    return answer(raw, method);
+    return answer(raw, method, init);
   };
 
+  // The switch demo_tests, read once from the app's own switch file; off if it cannot be read. No other switch is read,
+  // and /api/switches stays unanswered. Every context carries it as switches: {demo_tests: <value>} (answers/event.js).
+  var demoTests = false;
+  // Not in Try mode: there the story's own switches answer decides (try.js), and the file is not read.
+  var switchesRead = tryMode ? Promise.resolve() : realFetch('../src/gatekeeper/app/switches.json').then(function (r) { return r.ok ? r.json() : null; })
+    .then(function (j) { demoTests = !!(j && j.demo_tests === true); }, function () {});
+  function withSwitches(fn) {
+    return function () { return Object.assign({}, fn.apply(this, arguments), { switches: { demo_tests: demoTests } }); };
+  }
+
   window.RelateShim = {
-    ready: function (fn) { contextFn = fn; settle(); },
-    fail: function (reason) { failure = String(reason); settle(); },
+    ready: function (fn) {
+      // Try mode: the story's own /api/switches answer decides the switches; no switch is read or put on a context here
+      if (tryMode) { contextFn = fn; settle(); return; }
+      switchesRead.then(function () { contextFn = withSwitches(fn); settle(); });   // answers wait for the one switch file read
+    },
+    fail: function (reason) { failure = String(reason); settle(); release(); },
     expect: function (need, done) {
       var n = {};
       need.forEach(function (name) { n[name] = true; });
       want = { need: n, got: {}, done: done };
     },
     cancel: function () { want = null; },
-    onAnswer: function (fn) { hook = fn; }
+    onAnswer: function (fn) { hook = fn; },
+    clean: function (fn) { cleanFn = typeof fn === 'function' ? fn : null; },
+    route: function (fn) { routeFn = typeof fn === 'function' ? fn : null; release(); }
   };
 })();

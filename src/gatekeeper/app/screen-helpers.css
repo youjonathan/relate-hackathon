@@ -1,23 +1,58 @@
 /* the AI helpers screen's own lines (class names start with hp-) */
 .hp-row{cursor:pointer}
 .hpanel .ib[data-go],.hpanel .btn[data-go],.tb .chip[data-hp-filter]{cursor:pointer}
-/* the table scrolls with its header held; rows keep their drawn height; columns keep their drawn widths */
-.hp-table{overflow-y:auto;overflow-x:hidden}
+/* the table scrolls with its header held; its content sits 49 px in from the panel's edge and is up to 760 px wide */
+.hp-table{overflow-y:auto;overflow-x:hidden;padding:0 49px 24px}
+.hp-col{max-width:760px;min-width:0}
+.hp-lead{padding:36px 0 22px;border-bottom:1px solid var(--line)}
+.hp-q{font:var(--weight-heading) 24px/31px var(--font-heading);letter-spacing:-.01em;color:var(--text);overflow-wrap:anywhere;text-wrap:pretty}
+.hp-sub{margin-top:8px;font-size:14px;line-height:20px;color:var(--text2);text-wrap:pretty}
 .hp-table .th{position:sticky;top:0;z-index:1;background:var(--panel)}
-.hp-table .h6{grid-template-columns:168px 92px 126px 104px 80px 156px}
-.hp-row{flex:none}
-.hp-cut,.hp-name,.hp-pname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.hp-table .h6{display:grid;grid-template-columns:190px 120px minmax(0,1fr);column-gap:16px;height:auto;align-items:start}
+.hp-table.hp-hasbuilt .h6{grid-template-columns:190px 120px minmax(0,1fr) 140px}
+.hp-table .th.h6{padding-top:14px;padding-bottom:8px}
+.hp-table .tr.h6{padding-top:12px;padding-bottom:12px;white-space:normal}
+.hp-row{flex:none;cursor:pointer}
+.hp-name,.hp-pname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.hp-row .nm{flex-wrap:wrap;column-gap:8px;row-gap:2px}
 .hp-row .nm .av,.hp-row .nm .mine{flex:none}
+/* a long name is cut with an ellipsis (its full text is the hover title) so the letter, the name and "yours" stay on one line */
+.hp-row .nm .hp-name{max-width:calc(100% - 70px)}
+.hp-prog{flex-basis:100%;padding-left:26px;font-size:12px;line-height:16px;color:var(--text3)}
+.hp-task,.hp-built{font-size:13px;line-height:20px;overflow-wrap:anywhere}
+.hp-told{font-size:14px;line-height:20px;color:var(--text);min-width:0;overflow-wrap:anywhere}
+.hp-told>.pill{margin:0 8px 0 0;vertical-align:1px}
+.hp-told.pending{color:var(--text2)}
+.hp-said{display:block;margin-top:6px;font-size:13px;line-height:19px;color:var(--text2)}
 .hp-empty{padding:12px 4px}
 /* the panel scrolls; long text stays inside it */
-.hpanel{overflow-y:auto}
+.hpanel{width:340px;flex:none;overflow-y:auto}
 .hpanel .ph{flex:none}
 .hp-pname{flex:1}
 .hpanel .ph .ib{flex:none}
 .hpanel .pr .v{overflow-wrap:anywhere}
 .hp-text{overflow-wrap:anywhere}
+.hpanel .acts{flex-wrap:wrap}
 .hpanel .acts>.btn.ghost:first-child{margin-left:-8px}
 .hpanel>*{flex:none}
-/* a helper's own line under its row: one muted line, cut with an ellipsis (its words, shown to people only); contain:inline-size keeps the no-wrap text from widening the table and pushing the panel out */
-.hp-said{contain:inline-size;flex:none;height:24px;padding:0 4px 0 32px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
 .hp-saidtl{font-size:12px;line-height:18px;min-width:0;overflow-wrap:anywhere}
+.hp-ov{padding:2px 0 8px 0}
+/* the chat is docked and open (about 420 px): the helper's panel goes under the table */
+body.td-open .split:has(>.hpanel){flex-direction:column;overflow-y:auto}
+body.td-open .split>.hp-table{flex:none;overflow:visible}
+body.td-open .split>.hpanel{width:auto;flex:none;border-left:0;border-top:1px solid var(--line);padding:0 49px 24px;overflow:visible}
+/* a listing waiting to be confirmed: one row, what confirming records, Confirm and Drop */
+.hp-pend{padding:16px 0 4px;border-bottom:1px solid var(--line)}
+.hp-pr{padding:10px 0 14px}
+.hp-pt{font-size:13px;line-height:18px;font-weight:600;color:var(--text)}
+.hp-ps{margin-top:4px;font-size:13px;line-height:19px;color:var(--text2);overflow-wrap:anywhere;text-wrap:pretty}
+.hp-pp{margin-top:6px;font-size:13px;line-height:19px;color:var(--text);overflow-wrap:anywhere}
+.hp-pr .acts{margin-top:10px;flex-wrap:wrap}
+.hp-pr .btn[data-hp-confirm],.hp-pr .btn[data-hp-drop]{cursor:pointer}
+.hp-listed{margin-top:-2px}
+/* a raised clash (questions switch on): the mark, the ways the helper offered, and the button or the link to the question */
+.hp-raise{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin-top:6px;font-size:13px;line-height:19px}
+.hp-mark{font-weight:700;color:var(--attn)}
+.hp-ways{display:flex;flex-direction:column;flex-basis:100%;gap:2px;color:var(--text2)}
+.hp-way:before{content:"\2022\00a0"}
+.hp-asked{color:var(--text2)}

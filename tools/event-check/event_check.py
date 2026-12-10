@@ -270,8 +270,9 @@ def main():
             go("#/event")
             page.wait_for_selector('[data-ev="start-edit"]')
             side = [t.strip() for t in page.locator(".ni").all_inner_texts()]
-            check(side[:2] == ["Event", "Product"] or (len(side) > 1 and side[0].startswith("Event") and side[1].startswith("Product")),
-                  "the side bar's first item is Event, above Product: %s" % side[:3])
+            names = [t.split("\n")[0].strip() for t in side]
+            check("Event" in names and "Product" in names and names.index("Event") < names.index("Product"),
+                  "the side bar lists Event above Product: %s" % names[:4])
             check("No event is set yet" in page.inner_text(".ev-empty") and event_now()["event"] is None, "with no event the screen says so and /api/event has none")
             page.screenshot(path=str(out / "event-empty.png"))
             page.click('[data-ev="start-edit"]')
@@ -313,8 +314,8 @@ def main():
             page.click('[data-ev="ed-review"]')
             page.wait_for_selector('[data-ev="ed-sign"]')
             review = page.inner_text(".ev-col")
-            check("2026-12-12T02:00:00Z" in review and "11 Dec 2026, 18:00 (UTC-8)" in review,
-                  "the review shows the UTC time 2026-12-12T02:00:00Z and the local time 11 Dec 2026, 18:00 (UTC-8)")
+            check("Dec 11, 2026 @ 6:00pm PST" in review and "in your time zone" in review and "2026-12-12T02:00:00Z" not in review.replace(page.inner_text(".ev-code"), ""),
+                  "the review shows the deadline as Dec 11, 2026 @ 6:00pm PST in the browser's time zone, and no raw UTC time outside the exact statement")
             statement = json.loads(page.inner_text(".ev-code"))
             check(statement["what"] == "event" and statement["deadline_words"] == DEADLINE and len(statement["lines"]) == 2 and statement["deadline"] == "2026-12-12T02:00:00Z",
                   "the exact statement is the event with the page's deadline words, the UTC time the server read and two lines")
@@ -328,10 +329,10 @@ def main():
             check(ev1["sources"][0]["address"] == rules_addr and ev1["sources"][0]["read"] == rules_read, "the source keeps its address and date read")
             page.wait_for_selector(".ev-dl")
             until(lambda: "Deadline" in page.inner_text(".ev-dl"), "the read view's deadline line")
-            rv = page.inner_text(".ev-col")
-            check(event_now()["clock"]["line"] in page.inner_text(".ev-dl") and "Dec 11, 2026 @ 6:00pm PST" in rv and "2026-12-12T02:00:00Z" in rv,
-                  "the read view shows the server's deadline line and the page's words: %s" % page.inner_text(".ev-dl"))
-            check("11 Dec 2026, 18:00 (UTC-8)" in rv, "the read view shows the same moment in this browser's time zone")
+            rv = page.inner_text(".ev-row2")   # the main column and the right column
+            check(re.sub(r" \(\d{4}-\d\d-\d\dT[^)]*\)", "", event_now()["clock"]["line"]) in page.inner_text(".ev-dl") and "Dec 11, 2026 @ 6:00pm PST" in rv and "2026-12-12T02:00:00Z" not in rv,
+                  "the read view shows the server's deadline line and the page's words, and no raw UTC time: %s" % page.inner_text(".ev-dl"))
+            check("Dec 11, 2026 @ 6:00pm PST" in page.inner_text(".ev-dl"), "the read view writes the deadline in this browser's time zone, as Dec 11, 2026 @ 6:00pm PST")
             first_line_ids = [l["id"] for l in e1["lines"]]
 
             # Product with an event and no version
@@ -339,10 +340,9 @@ def main():
             time.sleep(2.5)
             ptext = page.inner_text(".main")
             say("note: Product with an event and no version shows: %s" % norm(ptext)[:300])
-            ev_line0 = event_now()["clock"]["line"]
-            check(page.locator(".pr-ev").count() == 1 and "No changes yet" in ptext and ptext.index(ev_line0) < ptext.index("No changes yet")
-                  and "hours left" in ptext and page.locator(".pr-evl").count() == 2 and page.locator('.pr-ev [data-go="#/event"]').count() == 1,
-                  "Product with an event and no version shows the event's hours-left line, its two scoring lines and the link to the Event screen above 'No changes yet'")
+            check(page.locator(".pr-ev").count() == 1 and "No changes yet" in ptext and (lambda m: m is not None and m.start() < ptext.index("No changes yet"))(re.search(r"\d+ (?:minutes?|hours?|days?) left\.", ptext))
+                  and "0 of 2 scoring lines answered." in norm(ptext) and page.locator('.pr-ev [data-go="#/event"]').count() == 1,
+                  "Product with an event and no version shows the event's hours-left line, how many of its two scoring lines are answered and the link to the Event screen above 'No changes yet'")
             page.screenshot(path=str(out / "product-event-noversion.png"))
 
             # ---- 3. the first version, its parts, and three demo steps ----
@@ -381,7 +381,8 @@ def main():
             dm_line = d["deadline"]["line"]
             check(d["deadline"]["source"] == "event" and d["deadline"]["words"] == DEADLINE and dm_line[:40] == ev_line[:40],
                   "the Demo screen's deadline is the event's (source %s): %s" % (d["deadline"]["source"], dm_line))
-            check(dm_line in page.inner_text(".dm-dl"), "the Demo screen shows that line: %s" % page.inner_text(".dm-dl"))
+            check(re.sub(r" \(\d{4}-\d\d-\d\dT[^)]*\)", "", dm_line) in page.inner_text(".dm-dl"),   # the screen leaves the UTC text off
+                   "the Demo screen shows that line: %s" % page.inner_text(".dm-dl"))
             page.wait_for_selector('[data-dm="edit"]')
             page.click('[data-dm="edit"]')
             page.wait_for_selector('[data-f^="text:"]')
@@ -498,36 +499,37 @@ def main():
             r2 = page.inner_text('[data-line="%s"]' % l2["id"])
             c1 = page.inner_text('[data-item="%s"]' % i1["id"])
             c2 = page.inner_text('[data-item="%s"]' % i2["id"])
-            check("Answered by" in r1 and "Calendar view" in r1 and "Nothing answers it." in r2 and "Nothing answers it." not in r1,
+            c1all = page.text_content('[data-item="%s"]' % i1["id"])   # the step's name sits behind the item's fold
+            check("Calendar view answers it." in r1 and "Nothing answers it." in r2 and "Nothing answers it." not in r1,
                   "the read view: the marked line shows its part, the other says Nothing answers it.")
-            check("Shown by" in c1 and words[0] in c1 and "never run" in c1.lower() and "Nothing in the record shows it yet." in c2 and I2 in c2,
-                  "the read view: the shown item names its step with its state, the other says Nothing in the record shows it yet.")
+            check("Shown by" in c1all and words[0] in c1all and "never run" in c1.lower() and "Not shown yet" in c2 and I2 in c2,
+                  "the read view: the shown item names its step with its state, the other says Not shown yet.")
             page.screenshot(path=str(out / "event-signed.png"))
 
             # ---- 7. Product ----
             say("-- 7. Product")
             go("#/")
-            page.wait_for_selector(".pr-evdl")
-            until(lambda: "Calendar view" in page.inner_text(".pr-ev"), "Product's scoring lines with their parts", 20)
+            page.wait_for_selector(".pr-evb .pr-evd")   # the event block, top of Product's right column
+            until(lambda: "1 of 2 scoring lines answered." in page.inner_text(".pr-evb"), "Product's event block to count the answered scoring lines", 20)
+
+            def strip_utc(t):   # the block shows the server's line with its UTC text left off
+                return re.sub(r" \(\d{4}-\d\d-\d\dT[^)]*\)", "", t)
 
             def lines_equal():
-                a, b, c = page.inner_text(".pr-evdl").strip(), event_now()["clock"]["line"], (demo_answer() or {})["deadline"]["line"]
+                a, b, c = page.inner_text(".pr-evb .pr-evd").strip(), strip_utc(event_now()["clock"]["line"]), strip_utc((demo_answer() or {})["deadline"]["line"])
                 return (a, b, c) if a == b == c else None
             same = None
             try:
                 same = until(lines_equal, "Product's, /api/event's and /api/demo's lines to agree", 12)
             except AssertionError:
                 pass
-            check(same is not None, "Product's hours-left line equals /api/demo's and /api/event's clock.line: %s" % (same[0] if same else
-                  (page.inner_text(".pr-evdl"), event_now()["clock"]["line"], (demo_answer() or {})["deadline"]["line"])))
-            pe = page.inner_text(".pr-ev")
-            row1 = page.locator(".pr-evl").nth(0).inner_text()
-            row2 = page.locator(".pr-evl").nth(1).inner_text()
-            check(NAME in pe and "hours left" in pe and page.locator(".pr-evl").count() == 2,
-                  "Product shows the event's name, the hours left and its two scoring lines")
-            check(N1 in row1 and "30 points" in row1 and "Calendar view" in row1 and N2 in row2 and "25 points" in row2 and "nothing answers it" in row2,
-                  "Product: line 1 names Calendar view, line 2 says nothing answers it: %s | %s" % (norm(row1), norm(row2)))
-            check(page.locator('.pr-ev [data-go="#/event"]').count() == 1, "Product links to the Event screen")
+            check(same is not None, "Product's deadline line equals /api/demo's and /api/event's clock.line: %s" % (same[0] if same else
+                  (page.inner_text(".pr-evb .pr-evd"), event_now()["clock"]["line"], (demo_answer() or {})["deadline"]["line"])))
+            pe = page.inner_text(".pr-evb")
+            check(NAME in pe and "hours left" in pe and "1 of 2 scoring lines answered." in norm(pe) and page.locator(".pr-evb .pr-evt").inner_text().strip() == NAME,
+                  "Product's event block shows the event's name, the hours left and how many of its two scoring lines are answered: %s" % norm(pe))
+            check(page.locator(".pr-evl").count() == 0 and N1 not in page.inner_text(".main"), "the scoring lines themselves stay on the Event screen")
+            check(page.locator('.pr-evb [data-go="#/event"]').count() == 1, "Product links to the Event screen from the event block")
             page.screenshot(path=str(out / "product-event.png"))
             browser.close()
             PAGE[0] = None
@@ -543,8 +545,12 @@ def main():
               "the command prints the event's name and the same deadline line: %s" % fin["clock"]["line"])
         check(all(l["name"] in o and ("%d points" % l["points"]) in o for l in fin["lines"]) and "Calendar view" in o and "nothing answers it" in o,
               "the command prints each scoring line with its points and what answers it (Calendar view; nothing answers it)")
-        check(all(i["words"] in o for i in fin["items"]) and words[0] in o and "nothing in the record shows it yet" in o,
-              "the command prints each required item with the step that shows it, or nothing in the record shows it yet")
+        def item_line(i):   # the command's own line for a required item: its words, then each step that shows it with its state, or the plain "nothing" words
+            by = ", ".join("step %r (%s) [%s]" % (s["title"], s["id"], s["state"] or "no demo state") for s in i["shown_by"])
+            return "%s: %s" % (i["words"], by or "nothing in the record shows it yet")
+        item_lines = [norm(l) for l in done.stdout.splitlines()]
+        check(all(norm(item_line(i)) in item_lines for i in fin["items"]) and any(i["shown_by"] for i in fin["items"]) and any(not i["shown_by"] for i in fin["items"]),
+              "the command prints each required item on its own line, followed by the steps that show it with their ids and states, or by \"nothing in the record shows it yet\" (one item of each kind here)")
         check("MATCH" in done.stdout, "--show-query prints the Cypher queries")
 
         check(errors == [], "the page console has no errors" + ("" if not errors else ": " + "; ".join(errors)))

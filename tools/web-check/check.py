@@ -1,7 +1,7 @@
 """Checks the judges' no-install page (web/index.html) in a headless browser.
 
 Run from anywhere:
-    /opt/miniconda3/bin/python tools/web-check/check.py OUT_DIR [--only-page] [--answers-stub FILE] [--browser PATH]
+    /opt/miniconda3/bin/python tools/web-check/check.py OUT_DIR [--only-page] [--only-try] [--answers-stub FILE] [--browser PATH]
 
 It serves the repo with Python's http.server on 127.0.0.1 (a free port from 8841 up) AT A SUB-PATH,
 as GitHub Pages does (the page is at /relate-hackathon/web/), opens the page at 1440x900, waits for
@@ -28,7 +28,7 @@ CACHE = os.path.expanduser("~/Library/Caches/ms-playwright")
 SHELL_PATH = "chrome-headless-shell-mac-arm64/chrome-headless-shell"
 LOAD_LIMIT = 60000       # ms the replay may take to be ready
 SCREEN_LIMIT = 15000     # ms a screen may take to show what it should (the app polls every 1 to 2 s)
-OUTSIDE = re.compile(r"^https://fonts\.(googleapis|gstatic)\.com/")   # the app's Google Fonts link; fails when offline
+OUTSIDE = re.compile(r"^https://fonts\.(googleapis|gstatic)\.com/")   # the Google Fonts hosts: the typefaces ship in the repo, so a request to either is a problem
 ANSWERS = "/web/answers/"
 SIZES = [(1440, 900), (1440, 800), (1280, 720)]   # the windows the whole Graph must be visible in
 BEFORE_S, AFTER_S = 30, 60    # the page's real-time window around a signed change (page.js)
@@ -127,6 +127,7 @@ class Watch:
         self.only_page = only_page
         page.on("console", self.console)
         page.on("pageerror", lambda e: self.problems.append("page error: %s" % e))
+        page.on("request", lambda r: self.problems.append("%s (a request to Google Fonts: the typefaces ship in the repo)" % r.url) if OUTSIDE.match(r.url) else None)
         page.on("requestfailed", lambda r: self.failed(r.url, r.failure))
         page.on("response", lambda r: self.failed(r.url, "status %d" % r.status) if r.status >= 400 else None)
 
@@ -136,8 +137,6 @@ class Watch:
             self.problems.append("console error: %s" % m.text)
 
     def failed(self, url, why):
-        if OUTSIDE.match(url):
-            return
         if self.only_page and ANSWERS in url:
             return    # the answers (web/answers/*.js) are other pieces of the build
         self.problems.append("%s (%s)" % (url, why))
@@ -207,15 +206,291 @@ def check(name, fn):
         record(name, False, why[:300])
 
 
+# ---- Try it yourself (web/?try, the story in web/sessions/try/story.json) ----
+TRY_LOAD_LIMIT = 15000   # ms Try mode may take to be ready to use
+TRY_STORY = os.path.join("web", "sessions", "try", "story.json")
+FINGERPRINT = re.compile(r"[0-9a-f]{4} [0-9a-f]{4} [0-9a-f]{4}")
+# every held word on the page (visible text, placeholder, title, aria-label, a textarea's value), "Go on" and "Later", a link to #/demo or #/research
+# (by prefix), and a reply button that is not one of the tap's recorded choices (`keep`: the pairs message id, button id)
+TRY_SCAN = """([held, keep]) => {
+  const out = [];
+  const bad = (t) => held.some((h) => t.includes(h)) || /\\b(Go on|Later)\\b/.test(t);
+  const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let n = w.nextNode(); n; n = w.nextNode()) { const p = n.parentNode.nodeName; if (p !== 'SCRIPT' && p !== 'STYLE' && bad(n.nodeValue)) out.push('text:' + n.nodeValue.slice(0, 50)); }
+  document.querySelectorAll('*').forEach((el) => ['placeholder', 'title', 'aria-label', 'value', 'alt'].forEach((a) => { const v = el.getAttribute(a); if (v && bad(v)) out.push(a + ':' + v.slice(0, 50)); }));
+  document.querySelectorAll('textarea,input').forEach((el) => { if (el.value && bad(el.value)) out.push('value:' + el.value.slice(0, 50)); });
+  document.querySelectorAll('a[href^="#/demo"], a[href^="#/research"]').forEach((a) => out.push('link:' + a.getAttribute('href')));
+  document.querySelectorAll('[data-tc-reply]').forEach((b) => { const pair = b.getAttribute('data-tc-msg') + '|' + b.getAttribute('data-tc-reply'); if (!keep.includes(pair)) out.push('button:' + pair.slice(0, 60)); });
+  return out;
+}"""
+# the shared agent's messages on screen: each carries the tag
+TRY_TAGS = """() => {
+  const ui = window.App.talkDock.state(); const conv = ui.feed[ui.tab];
+  const rows = [...document.querySelectorAll('.tc > .tc-row')];
+  const tagged = rows.filter((r) => r.querySelector('.tr-tag')).map((r) => (r.querySelector('.tc-b') || {}).textContent);
+  const want = conv.messages.filter((m) => m.from === 'agent' && m.text).map((m) => m.text);
+  return { want, tagged, tagTexts: [...document.querySelectorAll('.tr-tag')].map((t) => t.textContent) };
+}"""
+SIGNATURE = re.compile(r"[0-9a-f]{4} [0-9a-f]{4} [0-9a-f]{4} [0-9a-f]{4}")
+# typed sentences that are not the decision (the opposite, or only a mention of it): each writes nothing
+OPPOSITES = ["Keep the app; no texts.", "No texts.", "Who takes Texts?", "Volunteers sign up in an app, not by text message.", "What is the weather in Paris?"]
+
+
+def try_checks(browser, base, out):
+    """Plays Try it yourself end to end on the real story: the ask three ways, the confirm card, each choice with Reset between."""
+    with open(os.path.join(REPO, TRY_STORY), encoding="utf-8") as f:
+        story = json.load(f)
+    beats = {b["does"]: b for b in story["beats"]}
+    ask, confirm, tap = beats["ask"], beats["confirm"], beats["tap"]
+    held = [h["text"] for h in story["held"]]
+    pick = ask["pick"]
+    keep = [tap["message"] + "|" + c["button"] for c in tap["choices"]]
+    host = base.split("/")[2]
+    # the typed decision: other case and other punctuation
+    variants = [pick.upper(), re.sub(r"[,.]", "", pick).replace(" ", "  ").title() + "!", pick]
+    tap_message = [m for m in beats["confirm"]["answers"]["GET /api/talk/chat"]["body"]["you"]["messages"] + beats["confirm"]["answers"]["GET /api/talk/chat"]["body"]["team"]["messages"] if m["id"] == tap["message"]][0]
+    start_texts = [m["text"] for m in story["answers"]["GET /api/talk/chat"]["body"]["team"]["messages"] if m["text"]]
+    ctx = browser.new_context(viewport={"width": WIDTH, "height": HEIGHT})
+    page = ctx.new_page()
+    watch = Watch(page, False)
+    origins = set()
+    page.on("request", lambda r: origins.add(r.url.split("/")[2]) if r.url.startswith("http") else None)
+    found, tagbad, fingerprints = [], [], []
+
+    def scan(label):
+        bad = page.evaluate(TRY_SCAN, [held, keep])
+        if bad:
+            found.append("%s: %s" % (label, "; ".join(bad[:2])))
+
+    def tags(label):
+        for tab in ("team", "you"):
+            page.click('[data-td="tab"][data-tab="%s"]' % tab)
+            page.wait_for_timeout(300)
+            got = page.evaluate(TRY_TAGS)
+            missing = [w for w in got["want"] if w not in got["tagged"]]
+            extra = [t for t in got["tagged"] if t not in got["want"]]
+            if missing or extra or any(t != "Scripted reply" for t in got["tagTexts"]):
+                tagbad.append("%s, %s tab: missing %r, extra %r" % (label, tab, missing[:1], extra[:1]))
+        page.click('[data-td="tab"][data-tab="team"]')
+
+    def versions():
+        page.click("#rp-queries-btn")
+        page.fill("#rp-d-box", "MATCH (v:Version) RETURN count(v) AS n")
+        page.click("#rp-d-run")
+        n = page.inner_text("#rp-d-out table tbody td")
+        page.click("#rp-d-close")
+        return int(n)
+
+    def dock():
+        return page.evaluate("document.querySelector('.td') ? document.querySelector('.td').innerText : ''")
+
+    def load():
+        t0 = time.time()
+        page.goto(base + "?try")
+        page.wait_for_function("document.body.dataset.rpState==='ready' && document.body.dataset.rpVeil==='off' && document.querySelector('[data-td=\"in\"]')", timeout=60000)
+        secs = time.time() - t0
+        say("   Try mode ready to use after %.2f s" % secs)
+        assert page.is_visible("#tr-panel") and "Tell All-Nighter" in page.inner_text("#tr-panel"), "the Try panel does not show"
+        shot(page, out, "try-ask.png")
+        assert secs * 1000 <= TRY_LOAD_LIMIT, "ready after %.1f s, the limit is %d s" % (secs, TRY_LOAD_LIMIT // 1000)
+        scan("at the start")
+    check("Try: ?try loads, the Try panel shows, ready to use within %d s" % (TRY_LOAD_LIMIT // 1000), load)
+
+    def off_story():
+        n0, panel0 = versions(), page.inner_text("#tr-panel")
+        for sentence in OPPOSITES:
+            page.fill('[data-td="in"]', sentence)
+            page.click('[data-td="ask"]')
+            page.wait_for_selector(".td-err", timeout=10000)
+            page.wait_for_timeout(400)
+            assert "one scripted story" in dock() and pick in page.inner_text(".td-err") and "Pick it" in page.inner_text(".td-err"), "no plain line with the decision for %r: %r" % (sentence, dock()[-200:])
+            bubbles = page.evaluate("[...document.querySelectorAll('.tc-b')].map((b) => b.textContent)")
+            assert pick not in bubbles and sentence not in bubbles, "a bubble shows words she did not type for %r" % sentence
+            assert versions() == n0 and not page.query_selector('a.tc-open[href*="#/new/"]') and page.inner_text("#tr-panel") == panel0, "%r wrote something" % sentence
+        scan("after the off-story lines")
+    check("Try ask: %d sentences that are not the decision (the opposite, a mention of texts) get one plain line and write nothing" % len(OPPOSITES), off_story)
+
+    def the_start():
+        page.click('[data-td="tab"][data-tab="team"]')
+        text = dock()
+        assert all(t in text for t in start_texts), "the start answers are not all there: %r" % [t for t in start_texts if t not in text]
+    check("Try start: the story's start answers are on the chat", the_start)
+
+    def run_path(label, how, choice, first):
+        def the_ask():
+            n0 = versions()
+            if how == "pick":
+                hide = page.query_selector('[data-td="hide"]')
+                if hide:   # the Talk panel hidden: "Pick it" opens it again
+                    hide.click()
+                    page.wait_for_function("!document.querySelector('[data-td=\"in\"]')", timeout=10000)
+                page.click('[data-tr="pick"]')
+            else:
+                page.fill('[data-td="in"]', how)
+                page.click('[data-td="ask"]')
+            page.wait_for_selector('a.tc-open[href*="#/new/"]', timeout=20000)
+            scan("after the ask")
+            tags("after the ask")
+            state["n0"] = n0
+        check("Try ask (%s): the decision is sent and the drafted change appears" % label, the_ask)
+
+        def card():
+            page.click('a.tc-open[href*="#/new/"]')
+            page.wait_for_selector("#tr-card", timeout=10000)
+            text = page.inner_text("#tr-card")
+            assert confirm["statement"] in page.inner_text("#tr-card .tr-statement"), "the exact statement is not on the card"
+            miss = [l for l in confirm["shows"] if l not in text]
+            assert not miss, "the card lacks %r" % miss[0]
+            also = confirm.get("also") or []
+            assert not also or "This click also confirms:" in text, "no 'This click also confirms:' block"
+            miss = [l for a in also for l in a["shows"] if l not in text]
+            assert not miss, "the also block lacks %r" % miss[0]
+            statements = page.evaluate("[...document.querySelectorAll('#tr-card .tr-statement')].map((b) => b.textContent)")
+            assert statements == [confirm["statement"]] + [a["statement"] for a in also], "the card's exact statements are %r" % [t[:40] for t in statements]
+            if first:
+                shot(page, out, "try-confirm.png")
+            page.click("#tr-confirm")
+            page.wait_for_function("document.getElementById('tr-proof') && !document.getElementById('tr-proof').hidden && document.getElementById('tr-proof').textContent.length>0", timeout=10000)
+            proof = page.inner_text("#tr-proof")
+            fp = FINGERPRINT.search(proof)
+            assert "stand-in key made in this page" in proof and fp, "the key line is %r" % proof[:140]
+            sigs = page.evaluate("[...document.querySelectorAll('#tr-sigs li')].map((li) => li.textContent)")
+            assert len(sigs) == 1 + len(also) and all(SIGNATURE.search(t) for t in sigs), "the signature lines are %r" % sigs
+            assert len({SIGNATURE.search(t).group(0) for t in sigs}) == len(sigs), "two signatures read the same: %r" % sigs
+            fingerprints.append(fp.group(0))
+        check("Try confirm card (%s): the exact statement, every shows line, the also block with each exact text, the stand-in key's label and fingerprint, each signature" % label, card)
+
+        def play():
+            page.wait_for_selector('[data-tr="skip"]', timeout=20000)
+            page.click('[data-tr="skip"]')
+            page.wait_for_selector('.tc-pill[data-tc-msg="%s"]' % tap["message"], timeout=60000)
+            page.wait_for_timeout(500)
+            step = page.inner_text("#rp-step")
+            assert step.startswith("Step %d of" % confirm["play"]), "Skip to the end stopped at %r, the beat's play is step %d" % (step, confirm["play"])
+            assert tap_message["text"] in dock(), "%r is not asked" % tap_message["text"]
+            pills = page.evaluate("(m) => [...document.querySelectorAll('.tc-pill[data-tc-msg=\"' + m + '\"]')].map(b => b.textContent.trim())", tap["message"])
+            assert sorted(pills) == sorted(c["label"] for c in tap["choices"]), "the buttons are %r" % pills
+            assert versions() == state["n0"] + 1, "the confirm did not write one new version"
+            scan("after the confirm play")
+            tags("after the confirm play")
+        check("Try play (%s): Confirm runs the play, Skip to the end reaches its step, \"%s\" is asked" % (label, tap_message["text"].split(". ")[-1]), play)
+
+        def tapped():
+            page.click('.tc-pill[data-tc-reply="%s"]' % choice["button"])
+            page.wait_for_timeout(800)
+            if choice.get("heard"):
+                page.wait_for_function("document.querySelector('#tr-panel .tr-lines') && /heard the hand-off at \\S+/.test(document.querySelector('#tr-panel .tr-lines').innerText)", timeout=60000)
+                lines = page.inner_text("#tr-panel .tr-lines")
+                assert "%s heard the hand-off at " % choice["heard"]["helper"] in lines, "the lines are %r" % lines[:140]
+            else:
+                page.wait_for_timeout(1500)
+                assert "heard the hand-off" not in page.inner_text("#tr-panel"), "a 'heard' line shows after Not yet"
+            page.wait_for_timeout(1500)
+            if first:
+                shot(page, out, "try-after-tap.png")
+            scan("after tapping %s" % choice["label"])
+            tags("after tapping %s" % choice["label"])
+            page.click("#rp-queries-btn")
+            for i in range(len(story["queries"])):
+                page.click('[data-q="%d"]' % i)
+                page.wait_for_timeout(300)
+                scan("Queries drawer after query %d" % (i + 1))
+            page.click("#rp-d-close")
+            for h in ("#/graph", "#/product", "#/helpers"):
+                go(page, h)
+                page.wait_for_timeout(1500)
+                scan("screen " + h)
+            ch = page.evaluate("(async () => { const r = await fetch('/api/changes'); const j = await r.json(); return j.changes.map(c => c.id); })()")
+            assert ch, "no change page to open"
+            go(page, "#/change/" + ch[0])
+            page.wait_for_timeout(1500)
+            scan("the change page")
+            go(page, "#/graph")
+        check("Try tap (%s): %s" % (label, "the line that %s heard the hand-off, with a time" % choice["heard"]["helper"] if choice.get("heard") else "no 'heard' line after Not yet"), tapped)
+
+        def reset():
+            hide = page.query_selector('[data-td="hide"]')
+            if hide:
+                hide.click()
+            page.click('[data-tr="reset"]')
+            page.wait_for_function("document.querySelector('#tr-panel') && document.querySelector('#tr-panel').innerText.includes('Tell All-Nighter') && !document.querySelector('a.tc-open[href*=\"#/new/\"]')", timeout=20000)
+            page.wait_for_timeout(1500)
+            assert not page.query_selector('.tc-pill[data-tc-msg="%s"]' % tap["message"]), "the tap's buttons are still there"
+            assert page.query_selector('[data-td="in"]'), "the Talk panel is still hidden after Reset"
+            assert not page.query_selector(".tc-err"), "an error line survives Reset"
+            page.click('[data-td="tab"][data-tab="team"]')
+            assert all(t in dock() for t in start_texts), "the start answers are not back"
+            assert versions() == state["n0"], "Reset left the written version in the store"
+            scan("after Reset")
+        check("Try Reset (%s): back to the first beat, the start answers, the store as at the start" % label, reset)
+
+    def none_found(why):
+        def fn():
+            assert not why, " | ".join(why[:3])
+        return fn
+
+    state = {}
+    for label, how, choice in (("Pick it", "pick", tap["choices"][0]), ("typed, other case", variants[0], tap["choices"][1]), ("typed, other case and punctuation", variants[1], tap["choices"][2])):
+        found.clear(), tagbad.clear()
+        run_path(label + " / " + choice["label"], how, choice, not fingerprints)
+        check("Try held words (%s / %s): no held text, no \"Go on\" or \"Later\", no link under #/demo or #/research, no reply button but the recorded choices, after every beat and on Graph, Product, the change page, AI helpers and the Queries drawer" % (label, choice["label"]), none_found(list(found)))
+        check("Try tag (%s / %s): every shared-agent message carries the Scripted reply tag" % (label, choice["label"]), none_found(list(tagbad)))
+
+    def distinct_keys():
+        assert len(fingerprints) == 3 and len(set(fingerprints)) == 3, "the fingerprints are %r" % fingerprints
+    check("Try Reset: each run's stand-in key has a new fingerprint", distinct_keys)
+
+    def own_origin():
+        assert origins <= {host}, "requests went to %r" % sorted(origins - {host})
+    check("Try: no request to any origin but the page's own", own_origin)
+
+    def quiet():
+        assert not watch.problems, "; ".join(watch.problems[:5])
+    check("Try: no console error, page error or 4xx/5xx answer on any path", quiet)
+    ctx.close()
+
+
+def only_try(args, out):
+    """--only-try: serves the repo at a sub-path, opens the browser and runs the Try checks alone."""
+    from playwright.sync_api import sync_playwright
+    tmp = tempfile.mkdtemp(prefix="web-check-")
+    link = os.path.join(tmp, "relate-hackathon")
+    os.symlink(REPO, link)
+    browser = None
+    try:
+        port, _ = serve(tmp)
+        base = "http://127.0.0.1:%d/relate-hackathon/web/" % port
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(executable_path=pick_browser(pw, args.browser), headless=True)
+            say("Page at %s?try" % base)
+            try_checks(browser, base, out)
+            browser.close()
+            browser = None
+    finally:
+        if browser:
+            browser.close()
+        for p in servers:
+            p.terminate()
+            p.wait(timeout=10)
+        os.unlink(link)
+        os.rmdir(tmp)
+    bad = [r for r in results if not r[1]]
+    say("%d of %d checks passed. Pictures in %s." % (len(results) - len(bad), len(results), out))
+    return 1 if bad else 0
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("out", help="the folder the pictures go into")
     ap.add_argument("--only-page", action="store_true", help="only the checks that do not need the app's answers (web/answers/*.js)")
+    ap.add_argument("--only-try", action="store_true", help="only the checks of Try it yourself (web/?try)")
     ap.add_argument("--answers-stub", help="a script to load in place of web/answers/labels.js, to try the screen checks before the answers exist")
     ap.add_argument("--browser", help="a Chromium headless shell to launch instead of the one found in Playwright's cache")
     args = ap.parse_args()
     out = os.path.abspath(args.out)
     os.makedirs(out, exist_ok=True)
+    if args.only_try:
+        return only_try(args, out)
     from playwright.sync_api import sync_playwright
 
     replay, index = load_replay()
@@ -227,7 +502,18 @@ def main():
     sign_rel = int(round(time_ms(sign_at) / 1000)) - first          # the newest signing, in slider seconds
     last_n = len(replay["steps"]) - 1
     n_at = lambda sec: max(s["n"] for s in replay["steps"] if s["at"] and int(round(time_ms(s["at"]) / 1000)) - first <= sec)
-    agents = [m.group(1) for s in replay["steps"] for m in [re.match(r'add Agent "([^"]+)"', s["what"])] if m]
+    all_agents = [m.group(1) for s in replay["steps"] for m in [re.match(r'add Agent "([^"]+)"', s["what"])] if m]
+    # a helper a person lists (`list-helper`: one with no hooks, like the example's maya-opencode) is an Agent in the
+    # database too, added by that person's signed statement and not by an add step
+    all_agents += [st["name"] for s in replay["steps"]
+                   if s.get("entry") and s["entry"]["record"]["action"].get("action") == "person_statement"
+                   for st in [json.loads(s["entry"]["record"]["action"]["statement"])] if st.get("what") == "list-helper"]
+    # the crew's and the talk box's Agents (tools "crew", "talk box") are in the database but are no helpers: the page leaves them out of every helper list, count and the Graph
+    crew_agents = [s["entry"]["record"]["action"]["fields"]["name"] for s in replay["steps"]
+                   if s.get("entry") and s["entry"]["record"]["action"].get("action") == "add_item"
+                   and s["entry"]["record"]["action"].get("kind") == "Agent"
+                   and s["entry"]["record"]["action"]["fields"].get("tool") in ("crew", "talk box")]
+    agents = [a for a in all_agents if a not in crew_agents]
     # the first quiet stretch after a signing's real-time window, in slider seconds
     win_ends = [int(round(time_ms(t) / 1000)) - first + AFTER_S for t in signs]
     win_starts = [int(round(time_ms(t) / 1000)) - first - BEFORE_S for t in signs]
@@ -278,7 +564,10 @@ def main():
                 wait_veil_off(page)
                 title = [s for s in index["sessions"] if s["name"] == SESSION][0]
                 assert page.inner_text("#rp-title") == title["title"], "title is %r" % page.inner_text("#rp-title")
-                assert page.inner_text("#rp-note").strip() == title["note"].strip(), "the note is not the session's note"
+                assert page.text_content("#rp-note").strip() == title["note"].strip(), "the note is not the session's note"
+                assert page.inner_text("#rp-about summary") == "About this example", "no 'About this example' click"
+                assert not page.evaluate("document.getElementById('rp-about').open"), "the details are open by default"
+                assert not page.is_visible("#rp-note"), "the note shows in the top bar"
                 status = page.inner_text("#rp-status")
                 assert "Relate is running in this page" in status, "no one-line statement of what is happening"
                 assert "Play is running" in status, "the line does not say Play is running: %r" % status
@@ -287,7 +576,7 @@ def main():
                 m = re.match(r"Step (\d+) of %d\." % last_n, page.inner_text("#rp-step"))
                 assert m, "the step line is %r" % page.inner_text("#rp-step")
                 who = replay["steps"][int(m.group(1))]["origin"]
-                assert not who or who in page.inner_text("#rp-step"), "the step line does not say who"
+                assert not who or who.lower() in page.inner_text("#rp-step").lower(), "the step line does not say who"
                 # the page opens on the Graph
                 assert page.evaluate("location.hash") == "#/graph", "the page does not open on the Graph"
                 shot(page, out, "control-bar.png", clip={"x": 0, "y": 0, "width": WIDTH, "height": 100})
@@ -344,7 +633,7 @@ def main():
             def play():
                 at = lambda: int(page.input_value("#rp-slider"))
                 # real time inside the 30 s before to 60 s after a signed change of mind
-                set_slider(page, 0)
+                set_slider(page, max(0, win_starts[0] + 5))
                 page.click("#rp-play")
                 assert page.inner_text("#rp-play") == "Pause"
                 v0 = at()
@@ -375,12 +664,11 @@ def main():
                 page.click("#rp-queries-btn")
                 assert page.is_visible("#rp-drawer")
                 n = page.eval_on_selector_all("#rp-d-list [data-q]", "bs => bs.length")
-                assert n == 5, "%d queries listed, expected the five of docs/look-at-the-graph.md" % n
+                assert n == 6, "%d queries listed, expected the six of docs/look-at-the-graph.md" % n
                 shown = page.inner_text("#rp-d-id")
-                m = re.search(r"version-[\w-]+", shown)
-                assert m, "no version id shown: %r" % shown
-                newest = [s for s in replay["steps"] if s["entry"] and s["entry"]["record"]["action"]["action"] == "change_of_mind"][-1]
-                assert m.group(0) in newest["entry"]["record"]["action"]["statement"], "%s is not the newest signed version" % m.group(0)
+                # the drawer says in words which change the queries use; a version id is never shown
+                assert not re.search(r"version-[\w-]+", shown), "a version id is shown: %r" % shown
+                assert "newest change that replaces another" in shown, "the drawer does not say which change the queries use: %r" % shown
                 cols, rows, err = run_query(page, button=1)
                 assert not err, err
                 assert cols == ["helper", "work"], "columns %r" % cols
@@ -391,16 +679,16 @@ def main():
                     return d.helpers.filter(h => h.answer === 'stop').map(h => h.id).sort();
                 }""")
                 assert stopped, "the change page names no stopped helper"
-                assert sorted(r[0] for r in rows) == stopped, "rows %r, the change page says %r stop" % (rows, stopped)
+                assert sorted({r[0] for r in rows}) == stopped, "rows %r, the change page says %r stop" % (rows, stopped)
                 shot(page, out, "drawer-query.png")
-                for i in (0, 2, 3, 4):
+                for i in (0, 2, 3, 4, 5):
                     cols, rows, err = run_query(page, button=i)
                     assert not err and cols and rows, "query %d: %s" % (i + 1, err or "no rows")
-            check("drawer: the five queries from the docs, the version id shown, one click runs one, a plain table", need(drawer))
+            check("drawer: the six queries from the docs, the change named in words, one click runs one, a plain table", need(drawer))
 
             def typed():
                 cols, rows, err = run_query(page, text="MATCH (a:Agent) RETURN count(a) AS agents")
-                assert not err and cols == ["agents"] and rows == [[str(len(agents))]], "got %r %r %r" % (cols, rows, err)
+                assert not err and cols == ["agents"] and rows == [[str(len(all_agents))]], "got %r %r %r" % (cols, rows, err)
                 cols, rows, err = run_query(page, text="MATCH (")
                 assert err.strip(), "an engine error shows no text"
                 shot(page, out, "drawer-typed.png")
@@ -416,7 +704,7 @@ def main():
                 cols, rows, err = run_query(page, text="MATCH (z:Zzz) RETURN count(z) AS n")
                 assert rows == [["0"]], "Reset left the written item: %r %r" % (rows, err)
                 cols, rows, err = run_query(page, text="MATCH (a:Agent) RETURN count(a) AS agents")
-                assert rows == [[str(len(agents))]], "after Reset the session's agents are not all there: %r" % rows
+                assert rows == [[str(len(all_agents))]], "after Reset the session's agents are not all there: %r" % rows
                 shot(page, out, "drawer-reset.png")
                 page.click("#rp-d-close")
             check("Reset: undoes what a judge wrote and replays the session to the shown time", need(reset))
@@ -425,7 +713,7 @@ def main():
                 got = page.evaluate("""async () => {
                     const post = await fetch('/api/drafts', {method: 'POST', body: '{}'});
                     const passkey = await fetch('/api/passkey');
-                    const other = await fetch('/api/demo');
+                    const other = await fetch('/api/nothing-here');
                     const own = await fetch('page.css');
                     return [post.status, await post.json(), passkey.status, await passkey.json(), other.status, own.status];
                 }""")
@@ -610,13 +898,13 @@ def main():
             check("opening on the Graph adds no history entry", back_leaves)
 
             def step_name_once():
-                same = [x for x in replay["steps"] if x["origin"] and x["at"] and x["what"].startswith(x["origin"] + " ")]
+                same = [x for x in replay["steps"] if x["origin"] and x["at"] and x["what"].lower().startswith(x["origin"].lower() + " ")]
                 assert same, "the example has no step whose line starts with the person's name"
                 x = same[0]
                 set_slider(page, int(round(time_ms(x["at"]) / 1000)) - first)
                 line = page.inner_text("#rp-step")
                 assert line.startswith("Step %d of" % x["n"]), "the step line is %r" % line
-                assert x["origin"] + ": " + x["origin"] not in line, "the name is said twice: %r" % line
+                assert x["origin"] + ": " not in line, "the name is said twice: %r" % line
             check("the step line says the person's name once", need(step_name_once))
 
             def before_note():
@@ -628,7 +916,7 @@ def main():
                 page.click('[data-q="0"]')
                 page.wait_for_function("() => /0 rows/.test(document.getElementById('rp-d-out').innerText)", timeout=10000)
                 text = page.inner_text("#rp-d-out")
-                assert "slider stands before this change is signed" in text, "the note is %r" % text
+                assert "slider stands before this change is confirmed" in text, "the note is %r" % text
                 page.click("#rp-d-close")
             check("a query with no rows because the slider stands before its change says so", need(before_note))
 
@@ -644,7 +932,7 @@ def main():
                     jump_to(page, last - first)
                     go(page, "#/graph")
                     page.wait_for_function("(n) => document.querySelectorAll('.bh').length >= n", arg=len(agents), timeout=SCREEN_LIMIT)
-                    for word in ("Stopped after", "Warned after", "Carried on after"):
+                    for word in ("Heard it, stopped after", "Heard it, warned after", "Heard it, carried on after"):
                         wait_text(page, word)
                     shot(page, out, "graph-end.png")
                 check("Graph at the end: every helper, stopped, warned and carried on", need(graph_end))
@@ -682,11 +970,11 @@ def main():
                 def mid_light():
                     go(page, "#/graph")
                     jump_to(page, sign_rel + 1)    # one second after the signing: nobody has heard
-                    wait_text(page, "Stopped after", absent=True)
+                    wait_text(page, "Heard it, stopped after", absent=True)
                     wait_text(page, "Not heard yet")
                     t = sign_rel + first_heard + 3   # three seconds after the first helpers heard; a late one has not
                     jump_to(page, t)
-                    wait_text(page, "Stopped after %d s" % first_heard)
+                    wait_text(page, "Heard it, stopped after %d s" % first_heard)
                     wait_text(page, "Not heard yet")
                     shot(page, out, "graph-mid-light.png")
                     jump_to(page, last - first)
@@ -753,7 +1041,7 @@ def main():
                         jump_to(p2, last - first)
                         go(p2, "#/graph")
                         p2.wait_for_function("(n) => document.querySelectorAll('.bh').length >= n", arg=len(agents), timeout=SCREEN_LIMIT)
-                        for word in ("Stopped after", "Warned after", "Carried on after"):
+                        for word in ("Heard it, stopped after", "Heard it, warned after", "Heard it, carried on after"):
                             wait_text(p2, word)
                         p2.wait_for_timeout(2500)    # the app's labels settle
                         names = p2.evaluate("async () => (await (await fetch('/api/helpers')).json()).helpers.map(h => h.name)")
@@ -804,6 +1092,35 @@ def main():
                 for (w, h) in SIZES:
                     check("the whole Graph is visible, clear of the legend, at %dx%d" % (w, h), need(lambda w=w, h=h: fit_one(w, h)))
 
+            # ---- the switch demo_tests (read once from src/gatekeeper/app/switches.json) ----
+            def switch_read():
+                switches = json.load(open(os.path.join(REPO, "src", "gatekeeper", "app", "switches.json")))
+                p4 = browser.new_page(viewport={"width": WIDTH, "height": HEIGHT})
+                try:
+                    reads = []
+                    p4.on("request", lambda r: reads.append(r.url) if r.url.endswith("/switches.json") else None)
+                    p4.goto(ex)
+                    wait_ready(p4)
+                    jump_to(p4, last - first)   # at the end, where the results are in
+                    for h in ("#/product", "#/graph", "#/helpers", "#/product"):
+                        go(p4, h)
+                        time.sleep(0.5)
+                    ev = p4.evaluate("async () => await (await fetch('/api/event')).json()")
+                    assert len(reads) == 1, "the page asked for switches.json %d times: %s" % (len(reads), reads)
+                    assert (ev.get("tests") or {}).get("on") is (switches.get("demo_tests") is True), \
+                        "/api/event's tests part is %s with demo_tests %s in switches.json" % ((ev.get("tests") or {}).get("on"), switches.get("demo_tests"))
+                    if switches.get("demo_tests") is True:
+                        lines = [(st.get("test") or {}).get("line") for st in ev["steps"]]
+                        assert all(re.match(r"Test (passed|failed|timed out) at \d\d:\d\d ", l or "") for l in lines) and lines, "the steps' test lines are %s" % lines
+                        # this page has no Event or Demo screen (docs/web-page.md), so no screen draws a test line: Product, the home, is the one a judge sees
+                        text = p4.inner_text("#root")
+                        assert not re.search(r"Test (passed|failed) at", text), "Product shows a test line: the page has no screen for them"
+                    shot(p4, out, "product-switch-on.png")
+                finally:
+                    p4.close()
+            if not args.only_page:
+                check("demo_tests: switches.json read once, and the event answer carries the example's test results", need(switch_read))
+
             # ---- no errors ----
             def errors():
                 problems = [p for w in watches for p in w.problems]
@@ -824,6 +1141,8 @@ def main():
                 finally:
                     p3.close()
             check("served from the repo's top folder: loads, a query runs, no errors", top)
+
+            try_checks(browser, base, out)
             browser.close()
             browser = None
     finally:

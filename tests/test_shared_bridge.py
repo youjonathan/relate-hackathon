@@ -136,6 +136,59 @@ def test_linked_slips_folder_is_not_followed(sides, tmp_path):
     assert not (b / "slips" / SLIP).exists()
 
 
+INVITE = "emma-github.0123456789abcdef.json"
+
+
+def test_invite_travels_both_ways_and_is_never_replaced(sides, tmp_path):
+    a, b = sides
+    put(a, f"invites/{INVITE}", '{"one": 1}')
+    put(b, "invites/jonathan-1.fedcba9876543210.json", '{"two": 2}')
+    log = tmp_path / "log"
+    assert run(a, b, "alpha", "--log", str(log)).returncode == 0
+    assert (b / "invites" / INVITE).read_text() == '{"one": 1}'
+    assert (a / "invites" / "jonathan-1.fedcba9876543210.json").read_text() == '{"two": 2}'
+    put(b, f"invites/{INVITE}", '{"CHANGED": 1}')
+    assert run(a, b, "alpha", "--log", str(log)).returncode == 0
+    assert (b / "invites" / INVITE).read_text() == '{"CHANGED": 1}'
+    assert (a / "invites" / INVITE).read_text() == '{"one": 1}'
+    assert any("differs" in x.get("warning", "") for x in lines(log))
+    assert (a / "invites" / INVITE).read_text() == '{"one": 1}' and (b / "invites" / INVITE).read_text() == '{"CHANGED": 1}'
+
+
+def test_bad_invite_names_folders_and_links_do_not_travel(sides, tmp_path):
+    a, b = sides
+    bad = [
+        "Emma.0123456789abcdef.json",         # capital
+        "emma_x.0123456789abcdef.json",       # underscore
+        "emma--x.0123456789abcdef.json",      # double hyphen
+        "-emma.0123456789abcdef.json",        # leading hyphen
+        "emma-.0123456789abcdef.json",        # trailing hyphen
+        "emma.0123456789abcde.json",          # 15 hex
+        "emma.0123456789abcdef0.json",        # 17 hex
+        "emma.0123456789ABCDEF.json",         # capital hex
+        "emma.0123456789abcdef.json.tmp",
+        "emma.json",
+        f"{'a' * 40}.0123456789abcdef.json",  # login of 40
+        "sub/emma.0123456789abcdef.json",     # folder inside invites/
+    ]
+    for n in bad:
+        put(a, f"invites/{n}")
+    put(tmp_path, "outside.json", "secret")
+    os.symlink(tmp_path / "outside.json", a / "invites" / "link.0123456789abcdef.json")
+    put(a, f"invites/{'a' * 39}.0123456789abcdef.json", "ok")  # 39 is allowed
+    assert run(a, b).returncode == 0
+    assert sorted(p.relative_to(b).as_posix() for p in b.rglob("*") if p.is_file()) == [f"invites/{'a' * 39}.0123456789abcdef.json"]
+
+
+def test_linked_invites_folder_is_not_followed(sides, tmp_path):
+    a, b = sides
+    real = tmp_path / "real"
+    put(real, INVITE, "x")
+    os.symlink(real, a / "invites")
+    assert run(a, b).returncode == 0
+    assert not (b / "invites").exists()
+
+
 @pytest.mark.parametrize("name", ["copy.toml", "keys", "start.json"])
 def test_copy_or_home_is_refused(sides, name):
     a, b = sides
@@ -237,3 +290,31 @@ def test_rsync_path_with_a_stand_in_ssh(sides, tmp_path):
     assert subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=60).returncode == 0
     last = [x for x in lines(log) if x["event"] == "round"][-1]
     assert last["pushed"] == 0 and last["pulled"] == 0
+
+
+def test_slips_are_copied_before_the_copies_jsonl_files_in_each_round(sides, monkeypatch):
+    """A newer slip reaches a copy before the records written under it, both ways."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("shared_bridge_under_test", BRIDGE)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    a, b = sides
+    put(a, "alpha.jsonl", "mine\n")
+    put(a, f"slips/{SLIP}", "one")
+    put(b, "beta.jsonl", "theirs\n")
+    put(b, "slips/helper-b.v2.00ff.toml", "two")
+    seen = []
+    real = mod.Bridge.local_copy
+
+    def record(self, src_root, dst_root, names):
+        seen.append(list(names))
+        return real(self, src_root, dst_root, names)
+
+    monkeypatch.setattr(mod.Bridge, "local_copy", record)
+    assert mod.main([str(a), str(b), "--mine", "alpha", "--once"]) == 0
+    flat = [n for names in seen for n in names]
+    assert sorted(flat) == sorted(["alpha.jsonl", f"slips/{SLIP}", "beta.jsonl", "slips/helper-b.v2.00ff.toml"])
+    last_slip = max(i for i, n in enumerate(flat) if n.startswith("slips/"))
+    first_jsonl = min(i for i, n in enumerate(flat) if n.endswith(".jsonl"))
+    assert last_slip < first_jsonl
+    assert (b / "alpha.jsonl").read_text() == "mine\n" and (a / "beta.jsonl").read_text() == "theirs\n"

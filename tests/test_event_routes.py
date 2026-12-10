@@ -361,7 +361,7 @@ def test_answers_need_an_event_and_an_idea_then_are_signed_replaced_and_shown(ap
     assert status == 409 and "no idea" in a["reason"], a
     v1, parts = app.with_idea()
     status, a = app.page.post("/api/answers/drafts", {"marks": []})
-    assert status == 409 and "no event is signed" in a["reason"], a
+    assert status == 409 and "no event has been confirmed yet" in a["reason"], a
     app.signed_event()
     ev = app.event()
     s1, s2 = app.two_steps(parts)
@@ -552,7 +552,7 @@ def test_the_suggestion_route_with_no_key_is_a_503_line(world, ups, monkeypatch)
     page = page_for(world)
     try:
         status, a = page.post("/api/event/suggest", {"source": "a", "paste": RULES})
-        assert status == 503 and "needs your own ANTHROPIC_API_KEY" in a["reason"], a
+        assert status == 503 and "uses Claude Code on this laptop" in a["reason"], a
         assert page.get("/api/assistant")[1]["source"] == "none"
         assert not (world.laptop / "suggestions").exists() or not list((world.laptop / "suggestions").glob("*"))
     finally:

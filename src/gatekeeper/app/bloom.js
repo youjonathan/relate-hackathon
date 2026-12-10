@@ -5,18 +5,30 @@
 (function (root) {
   'use strict';
 
-  var FONT_NAME = '510 13px Inter, system-ui, sans-serif';
-  var FONT_SMALL = '510 11px Inter, system-ui, sans-serif';
-  var COL = { core: '#E8FAFF', glow: '#38C6F4', dim: '#34343a', wait: '#4A4E59', late: '#E8B44F', ring: '#23252a', dot: '#fff' };
+  // Labels are measured in the page's text face: look.css's --font-text, read once and read again after the face loads.
+  var FALLBACK_FACE = '"Atkinson Hyperlegible Next", system-ui, sans-serif';
+  var face = null, fontEpoch = 0;
+  function textFace() {
+    if (face == null) {
+      var v = '';
+      try { v = root.getComputedStyle(root.document.documentElement).getPropertyValue('--font-text'); } catch (e) { /* no page */ }
+      face = String(v || '').trim() || FALLBACK_FACE;
+    }
+    return face;
+  }
+  function fontName() { return '600 13px ' + textFace(); }
+  function fontSmall() { return '600 11px ' + textFace(); }
+  var COL = { core: '#E9FAFF', glow: '#55D4FF', dim: '#2A3552', wait: '#97A3BC', late: '#F2BE5C', ring: '#151D33', dot: '#E9FAFF' };
   var SIGNIN_STEP_MS = 350, FILL_MS = 600, PULSE_MS = 1600;
   var NUDGES = [0, 3, -3, 6, -6, 9, -9, 12, -12, 16, -16, 20, -20, 25, -25, 30, -30];
   var SCALES = [1, 0.94, 0.88, 0.82, 0.76, 0.7, 0.64, 0.58, 0.52];
-  var SECOND_LINES = ['Not heard yet', 'Not heard for 99 h 59 min', 'Stopped after 99 h 59 min', 'Warned after 99 h 59 min', 'Carried on after 99 h 59 min'];
+  var SECOND_LINES = ['Not heard yet', 'Cannot hear', 'Not heard for 99 h 59 min', 'Heard it, stopped after 99 h 59 min', 'Heard it, warned after 99 h 59 min', 'Heard it, carried on after 99 h 59 min'];
   var DOT_W = 13;   // the 8 px dot and its 5 px gap before the second line
   var WORK = 0;          // search steps taken so far in this layout; the search stops starting new tries past WORK_LIMIT
   var WORK_LIMIT = 150000;
   var LINES_ON = true;   // whether lines count against labels in the search (see solve)
   var OWN_MARK = 16, LINE_STEP = 3;   // a line is not counted against its own mark's label within 16 px of the mark; sample spacing
+  var MIN_SIZE = { w: 700, h: 840 }, STEP = 40;   // the smallest size the layout is made for; below it the screen scales the drawing down
   var SAFE = { x: 6, top: 52, bottom: 56 };   // the frame's tools sit above and below the area
 
   function px(font) { var m = /(\d+(?:\.\d+)?)px/.exec(font); return m ? parseFloat(m[1]) : 13; }
@@ -226,7 +238,7 @@
     });
 
     // labels: size and whether it is shown
-    var fh = px(FONT_NAME);
+    var FONT_NAME = fontName(), FONT_SMALL = fontSmall(), fh = px(FONT_NAME);
     list.forEach(function (n) {
       var lab = { show: true, lines: 1 };
       if (n.type === 'task') {
@@ -325,10 +337,10 @@
         var f = null;
         if (st.file) {
           f = { kind: 'tag', key: key, a: st.a, b: st.b, text: 'shares a file', h: 18 };
-          f.w = model.measure(f.text, FONT_SMALL) + 14;
+          f.w = model.measure(f.text, fontSmall()) + 14;
         } else if (st.link === 'NEEDS') {
           f = { kind: 'needs', key: key, a: st.a, b: st.b, text: 'needs', h: 16 };
-          f.w = model.measure(f.text, FONT_SMALL);
+          f.w = model.measure(f.text, fontSmall());
         }
         if (!f) return;
         seen[key] = 1; out.push(f);
@@ -834,6 +846,252 @@
              lines: function (view) { return lines(m, view); }, furniture: m.furniture, helperIds: m.D.helpers.map(function (h) { return h.id; }) };
   }
 
+
+  // ---------- the open questions, drawn beside the rest (docs/bloom.md, "Questions") ----------
+  // Only when render is given `data.questions` (the Graph screen gives it with the `questions` switch on). Nothing here runs
+  // otherwise, and nothing here moves a mark, a label or a line the layout placed: each question, its options and their
+  // notes are boxes placed afterwards in the free room around what is already there.
+  var Q_PADS = [5, 2, 0], Q_MAX = 6, Q_OPTIONS = 8, Q_NOTES = 3;
+  var Q_LINE_COST = 1500, Q_PULL = 2;   // a picked option's cost for each px between it and the part it became
+  var Q_CUT = { q: 30, o: 24, n: 26 };
+
+  function qcut(t, n) { t = String(t == null ? '' : t); return t.length > n ? t.slice(0, n - 1) + '…' : t; }
+  function qhit(a, b, pad) { return hit(a, b, pad); }
+  function inRect(p, b, g) { return p.x >= b.x - g && p.x <= b.x + b.w + g && p.y >= b.y - g && p.y <= b.y + b.h + g; }
+  function boxCentre(b) { return { x: b.x + b.w / 2, y: b.y + b.h / 2 }; }
+
+  // where a straight line from the centre of a box towards a point leaves the box
+  function leaveBox(b, to) {
+    var c = boxCentre(b), dx = to.x - c.x, dy = to.y - c.y;
+    if (!dx && !dy) return c;
+    var t = Math.min(dx ? (b.w / 2) / Math.abs(dx) : Infinity, dy ? (b.h / 2) / Math.abs(dy) : Infinity);
+    return { x: c.x + dx * t, y: c.y + dy * t };
+  }
+  function shortenTo(from, to, by) {   // the point `by` px before `to` on the way from `from`
+    var d = Math.hypot(to.x - from.x, to.y - from.y);
+    if (d <= by) return from;
+    return { x: to.x - (to.x - from.x) * by / d, y: to.y - (to.y - from.y) * by / d };
+  }
+
+  // what is already drawn: marks, their labels, the card, the tags, and the lines as sampled points
+  function questionObstacles(lay) {
+    var boxes = [], pts = [], labels = [];   // `pills` (filled as the questions are placed) are the boxes of the questions, options and notes
+    lay.marks.forEach(function (m) {
+      var r = m.type === 'helper' ? 12 : 8;
+      boxes.push({ x: m.x - r, y: m.y - r, w: 2 * r, h: 2 * r });
+      if (m.label) { var lb = { x: m.label.x, y: m.label.y, w: m.label.w, h: m.label.h }; boxes.push(lb); labels.push(lb); }
+    });
+    boxes.push({ x: lay.card.x, y: lay.card.y, w: lay.card.w, h: lay.card.h });
+    labels.push({ x: lay.card.x, y: lay.card.y, w: lay.card.w, h: lay.card.h });   // a question's line keeps off the card as well
+    (lay.furniture || []).forEach(function (f) { boxes.push({ x: f.x, y: f.y, w: f.w, h: f.h }); });
+    var m = lay.model, specs = [];
+    Object.keys(m.segs || {}).forEach(function (k) { specs.push(m.segs[k].q); });
+    (m.dim || []).forEach(function (d) { specs.push(d.q); });
+    specs.forEach(function (q) {
+      var n = Math.max(6, Math.min(120, Math.ceil(Math.hypot(q.b.x - q.a.x, q.b.y - q.a.y) * 1.15 / 6)));
+      for (var i = 0; i <= n; i++) pts.push(curveAt(q, i / n));
+    });
+    return { boxes: boxes, pts: pts, labels: labels, pills: [], segs: [] };
+  }
+
+  // how many labels of the marks, and boxes of other questions, options and notes, the straight line from a to b runs through
+  // (a question's line must keep clear of all of them); `own` are the boxes at the line's own ends, which it may touch
+  function lineOverLabels(ob, a, b, own) {
+    var n = Math.max(2, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 3)), hits = 0, all = ob.labels.concat(ob.pills);
+    for (var k = 0; k < all.length; k++) {
+      if (own && own.indexOf(all[k]) >= 0) continue;
+      for (var i = 0; i <= n; i++) {
+        if (inRect({ x: a.x + (b.x - a.x) * i / n, y: a.y + (b.y - a.y) * i / n }, all[k], 2)) { hits += k < ob.labels.length ? 3 : 1; break; }   // a label counts more than a pill
+      }
+    }
+    return hits;
+  }
+
+  // how many of the lines already drawn for the questions run through a box (a pill is not put on a line)
+  function segsThrough(ob, box) {
+    var hits = 0;
+    for (var k = 0; k < ob.segs.length; k++) {
+      var a = ob.segs[k][0], b = ob.segs[k][1], n = Math.max(2, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 3));
+      for (var i = 0; i <= n; i++) if (inRect({ x: a.x + (b.x - a.x) * i / n, y: a.y + (b.y - a.y) * i / n }, box, 1)) { hits++; break; }
+    }
+    return hits;
+  }
+
+  // the best free place for a box of w by h, near `centre`, preferring a direction; the cost of a candidate is its distance, a
+  // large number for each thing it would overlap, and a small one for each line of the graph it would lie on
+  function qplace(ob, size, w, h, centre, dists, pref, wide, extra, soft, pull) {
+    var best = null;
+    for (var pi = 0; pi < Q_PADS.length && (!best || best.bad || best.line); pi++) {   // a thinner margin is tried while something overlaps or a line runs over a label
+      var next = qplaceWith(ob, size, w, h, centre, dists, pref, wide, extra, Q_PADS[pi], soft, pull);
+      if (next && (!best || next.bad < best.bad || (next.bad === best.bad && next.line < best.line))) best = next;
+    }
+    return best;
+  }
+  function qplaceWith(ob, size, w, h, centre, dists, pref, wide, extra, pad, soft, pull) {   // the room is looked for with a wide margin first, then a thin one
+    var best = null;
+    for (var di = 0; di < dists.length; di++) {
+      for (var a = 0; a < 360; a += 5) {
+        var cx = centre.x + dists[di] * Math.cos(rad(a)), cy = centre.y + dists[di] * Math.sin(rad(a));
+        var box = { x: cx - w / 2, y: cy - h / 2, w: w, h: h };
+        if (outside(box, size)) continue;
+        var cost = dists[di], bad = 0;
+        if (pull) cost += Math.hypot(cx - pull.x, cy - pull.y) * Q_PULL;   // a picked option stays near the part it became: a short line leaves the room round it free for the pills placed after
+        if (pref != null) cost += Math.abs(norm(a - pref)) * (wide || 0.35);
+        for (var i = 0; i < ob.boxes.length; i++) if (qhit(box, ob.boxes[i], pad)) bad++;
+        for (var j = 0; j < ob.pts.length; j++) if (inRect(ob.pts[j], box, 2)) cost += 5;
+        var link = { x: cx, y: cy }, mid = { x: (centre.x + cx) / 2, y: (centre.y + cy) / 2 };
+        for (var k = 0; k < ob.boxes.length; k++) {   // the line back to `centre` should not run over a mark or a label
+          var b = ob.boxes[k];
+          if ((inRect(mid, b, 1) || inRect({ x: (centre.x * 3 + cx) / 4, y: (centre.y * 3 + cy) / 4 }, b, 1) || inRect({ x: (centre.x + cx * 3) / 4, y: (centre.y + cy * 3) / 4 }, b, 1)) && !inRect(link, b, 1) && !inRect(centre, b, 1)) cost += 300;
+        }
+        if (extra) { var e = extra(box, { x: cx, y: cy }); bad += e; }
+        var line = (soft ? soft(box, { x: cx, y: cy }) : 0) + segsThrough(ob, box);
+        cost += line * Q_LINE_COST;   // a line over a label costs more than any distance, less than an overlap
+        cost += bad * 10000;
+        if (!best || cost < best.cost) best = { box: box, cost: cost, bad: bad, line: line };
+      }
+    }
+    return best;
+  }
+
+  function questionsLayout(lay, questions, measure) {
+    var size = lay.size, ob = questionObstacles(lay), small = fontSmall(), name = fontName(), nodes = lay.model.nodes, C = lay.center;
+    var list = (questions || []).filter(function (q) { return q && q.id; });
+    list = list.filter(function (q) { return q.state === 'open'; }).concat(list.filter(function (q) { return q.state !== 'open'; })).slice(0, Q_MAX);
+    // a question with a pick has a long line to the part it became: it is placed first, so the other questions' boxes are put clear of that line
+    list = list.filter(function (q) { return q.pick; }).concat(list.filter(function (q) { return !q.pick; }));
+    var items = [], lines = [], overlaps = 0;
+    function take(box, bad) { ob.boxes.push(box); ob.pills.push(box); if (bad) overlaps++; }
+    function textBox(type, text, font, h) { return { w: Math.ceil(measure(qcut(text, Q_CUT[type]), font)) + 14, h: h }; }
+    function nodePoint(id) { var n = nodes[id]; return n ? { x: n.x, y: n.y } : null; }
+    list.forEach(function (q) {
+      var anchor = (q.under && nodePoint(q.under.id)) || { x: C.x, y: C.y };
+      var onCard = !(q.under && nodePoint(q.under.id));
+      var pickTo = q.pick && q.pick.became && nodePoint(q.pick.became.id);
+      var qs = textBox('q', q.title, name, 24);
+      var qd = []; for (var d = onCard ? 90 : 34; d <= 460; d += 14) qd.push(d);
+      var qp = qplace(ob, size, qs.w, qs.h, anchor, qd, null, 0, null, function (box, c) { return lineOverLabels(ob, c, anchor) + (pickTo ? lineOverLabels(ob, c, pickTo) : 0); });   // and the way on to the part a pick became
+      if (!qp) return;
+      take(qp.box, qp.bad);
+      var qbox = qp.box, qc = boxCentre(qbox);
+      var out = Math.atan2(qc.y - anchor.y, qc.x - anchor.x) * 180 / Math.PI;
+      items.push({ key: 'q:' + q.id, type: 'q', id: q.id, text: qcut(q.title, Q_CUT.q), full: q.title, state: q.state, x: qbox.x, y: qbox.y, w: qbox.w, h: qbox.h, go: '#/question/' + encodeURIComponent(q.id) });
+      var from = leaveBox(qbox, anchor), to = onCard ? leaveBox({ x: lay.card.x, y: lay.card.y, w: lay.card.w, h: lay.card.h }, qc) : shortenTo(from, anchor, 12);
+      ob.segs.push([from, to]);
+      lines.push({ key: 'ask:' + q.id, role: 'ask', d: 'M' + f1(from.x) + ' ' + f1(from.y) + 'L' + f1(to.x) + ' ' + f1(to.y), state: q.state });
+      var opts = (q.options || []).slice(0, Q_OPTIONS), placed = {};
+      opts.forEach(function (o, i) {
+        var os = textBox('o', o.title, small, 20), pref = out + (i - (opts.length - 1) / 2) * (opts.length > 4 ? 40 : 55);
+        var od = []; for (var dd = 60; dd <= 460; dd += 8) od.push(dd);
+        var picked = q.pick && q.pick.option === o.id && q.pick.became && nodePoint(q.pick.became.id);   // its line to the part it became is kept clear of labels too
+        var op = qplace(ob, size, os.w, os.h, qc, od, pref, 0.1, null, function (box, c) {
+          return lineOverLabels(ob, qc, c, [qbox]) + (picked ? lineOverLabels(ob, c, picked) : 0);
+        }, picked);
+        if (!op) return;
+        take(op.box, op.bad);
+        var ob2 = op.box, oc = boxCentre(ob2);
+        placed[o.id] = ob2;
+        if (picked) { var ps = leaveBox(ob2, picked); ob.segs.push([ps, shortenTo(ps, picked, 12)]); }   // the pick's line is kept clear by the pills placed after it
+        items.push({ key: 'o:' + o.id, type: 'o', id: o.id, text: qcut(o.title, Q_CUT.o), full: o.title, state: o.state, qstate: q.state, x: ob2.x, y: ob2.y, w: ob2.w, h: ob2.h, go: '#/question/' + encodeURIComponent(q.id) });
+        var f2 = leaveBox(qbox, oc), t2 = leaveBox(ob2, qc);
+        ob.segs.push([f2, t2]);
+        lines.push({ key: 'opt:' + o.id, role: 'opt', d: 'M' + f1(f2.x) + ' ' + f1(f2.y) + 'L' + f1(t2.x) + ' ' + f1(t2.y), state: o.state });
+        var notes = (o.evidence || []).slice(0, Q_NOTES), nout = Math.atan2(oc.y - qc.y, oc.x - qc.x) * 180 / Math.PI;
+        notes.forEach(function (n, j) {
+          var ns = textBox('n', n.title, small, 18), sw = Math.ceil(measure(n.stance || '', small)) + 8;
+          var nd = []; for (var d3 = 56; d3 <= 420; d3 += 12) nd.push(d3);
+          function stanceAt(c, t) { return { x: oc.x + (c.x - oc.x) * t - sw / 2, y: oc.y + (c.y - oc.y) * t - 7, w: sw, h: 14 }; }
+          function stanceFree(c, own) {   // the stance word stands on the line: half way, else nearer either end
+            var T = [0.5, 0.62, 0.38, 0.72, 0.28];
+            for (var ti = 0; ti < T.length; ti++) {
+              var sbx = stanceAt(c, T[ti]), ok = !qhit(sbx, own, 0);
+              for (var m = 0; m < ob.boxes.length && ok; m++) if (qhit(sbx, ob.boxes[m], 0)) ok = false;
+              if (ok) return sbx;
+            }
+            return null;
+          }
+          var np = qplace(ob, size, ns.w, ns.h, oc, nd, nout + (j - (notes.length - 1) / 2) * 50, 0.3, function (box, c) { return stanceFree(c, box) ? 0 : 1; }, function (box, c) { return lineOverLabels(ob, oc, c, [ob2]); });
+          if (!np) return;
+          var nb = np.box, nc = boxCentre(nb);
+          var sb = stanceFree(nc, nb) || stanceAt(nc, 0.5);   // asked before the note's own box is counted, as it was when the place was chosen
+          take(np.box, np.bad);
+          ob.boxes.push(sb);
+          items.push({ key: 'n:' + o.id + ':' + n.note, type: 'n', id: n.note, text: qcut(n.title, Q_CUT.n), full: n.title, state: o.state, x: nb.x, y: nb.y, w: nb.w, h: nb.h, go: '#/research/' + encodeURIComponent(n.note) });
+          items.push({ key: 'st:' + o.id + ':' + n.note, type: 'st', text: String(n.stance || ''), stance: n.stance, state: o.state, x: sb.x, y: sb.y, w: sb.w, h: sb.h });
+          var f3 = leaveBox(ob2, nc), t3 = leaveBox(nb, oc);
+          ob.segs.push([f3, t3]);
+          lines.push({ key: 'note:' + o.id + ':' + n.note, role: 'note', d: 'M' + f3.x.toFixed(1) + ' ' + f3.y.toFixed(1) + 'L' + t3.x.toFixed(1) + ' ' + t3.y.toFixed(1), state: o.state });
+        });
+      });
+      var pk = q.pick;   // a picked option is joined to the part it became
+      if (pk && pk.became && placed[pk.option] && nodePoint(pk.became.id)) {
+        var pb = placed[pk.option], target = nodePoint(pk.became.id), s0 = leaveBox(pb, target);
+        var e0 = shortenTo(s0, target, 12);
+        lines.push({ key: 'pick:' + q.id, role: 'pick', d: 'M' + f1(s0.x) + ' ' + f1(s0.y) + 'L' + f1(e0.x) + ' ' + f1(e0.y), state: 'picked' });
+      }
+    });
+    return { items: items, lines: lines, overlaps: overlaps, count: list.length };
+  }
+
+  var qstates = typeof WeakMap === 'function' ? new WeakMap() : null;
+  function clearQuestions(wrap) {
+    var s = qstates && qstates.get(wrap);
+    if (!s) return;
+    s.els.forEach(function (el) { if (el.parentNode) el.parentNode.removeChild(el); });
+    qstates.delete(wrap);
+  }
+  var Q_TONE = { supports: 'var(--go)', contradicts: 'var(--stop)' };
+  function renderQuestions(wrap, lay, questions, size) {
+    var list = Array.isArray(questions) ? questions.filter(function (q) { return q && q.id; }) : [];
+    if (!list.length) { clearQuestions(wrap); return { count: 0, overlaps: 0 }; }
+    var key = JSON.stringify(list), s = qstates.get(wrap);
+    if (s && s.lay === lay && s.key === key && s.els.length && s.els[0].parentNode === wrap) return s.out;
+    clearQuestions(wrap);
+    var L = questionsLayout(lay, list, browserMeasure), els = [];
+    var svg = document.createElementNS(SVGNS, 'svg');
+    svg.setAttribute('class', 'gl'); svg.setAttribute('data-bloom', 'questions');
+    svg.setAttribute('width', size.w); svg.setAttribute('height', size.h);
+    svg.setAttribute('viewBox', '0 0 ' + size.w + ' ' + size.h); svg.setAttribute('fill', 'none');
+    svg.setAttribute('style', 'pointer-events:none');
+    wrap.appendChild(svg); els.push(svg);
+    L.lines.forEach(function (ln) {
+      var p = document.createElementNS(SVGNS, 'path');
+      var picked = ln.role === 'pick', aside = ln.state === 'set aside';
+      p.setAttribute('d', ln.d); p.setAttribute('data-bloom-q', ln.key);
+      p.setAttribute('stroke', picked ? COL.core : COL.wait);
+      p.setAttribute('stroke-width', picked ? 1.8 : 1.2);
+      if (!picked) p.setAttribute('stroke-dasharray', ln.role === 'ask' ? '2 4' : '4 3');
+      if (aside) p.setAttribute('stroke-opacity', 0.35);
+      svg.appendChild(p);
+    });
+    L.items.forEach(function (it) {
+      var el = document.createElement('div');
+      el.setAttribute('data-bloom-q', it.key);
+      var aside = it.state === 'set aside', tone = it.type === 'st' ? (Q_TONE[it.stance] || 'var(--text3)') : '';
+      var st = 'position:absolute;left:' + Math.round(it.x) + 'px;top:' + Math.round(it.y) + 'px;white-space:nowrap;overflow:hidden;box-sizing:border-box;' +
+        (aside ? 'opacity:.45;' : '');
+      if (it.type === 'st') {
+        st += 'font:600 11px/14px var(--font-text);color:' + tone + ';text-align:center;background:var(--label-back);border-radius:4px;width:' + Math.round(it.w) + 'px;';
+      } else {
+        var big = it.type === 'q';
+        st += 'width:' + Math.round(it.w) + 'px;height:' + Math.round(it.h) + 'px;padding:0 7px;border-radius:' + (big ? 12 : 9) + 'px;' +
+          'font:600 ' + (big ? 13 : 11) + 'px/' + (it.h - 2) + 'px var(--font-text);text-overflow:ellipsis;cursor:pointer;' +
+          'background:var(--label-back);border:1px ' + (it.type === 'n' ? 'dotted' : 'solid') + ' ' +
+          (it.type === 'o' && it.state === 'picked' ? 'rgba(143,227,255,.9)' : big ? 'rgba(143,227,255,.5)' : 'var(--line2)') + ';' +
+          'color:' + (it.type === 'n' ? 'var(--text2)' : 'var(--text)') + ';';
+      }
+      el.setAttribute('style', st);
+      el.setAttribute('class', 'gq gq-' + it.type + (aside ? ' gq-aside' : ''));
+      if (it.go) el.setAttribute('data-go', it.go);
+      if (it.full != null && it.full !== it.text) el.setAttribute('title', it.full);
+      el.textContent = it.text;   // always text, never markup
+      wrap.appendChild(el); els.push(el);
+    });
+    var out = { count: L.count, overlaps: L.overlaps };
+    qstates.set(wrap, { lay: lay, key: key, els: els, out: out });
+    return out;
+  }
+
   // ---------- drawing ----------
 
   var SVGNS = 'http://www.w3.org/2000/svg';
@@ -914,10 +1172,11 @@
   }
 
   // the drawing's elements are gone from the area (something emptied it): forget them, so the next render draws everything again
-  function forget(wrap) {
+  function forget(wrap, keepLayouts) {
     var old = wrap.querySelectorAll ? wrap.querySelectorAll('[data-bloom]') : [];
     for (var i = 0; i < old.length; i++) if (old[i].parentNode) old[i].parentNode.removeChild(old[i]);
-    states.delete(wrap); cache.delete(wrap);
+    states.delete(wrap); if (!keepLayouts) cache.delete(wrap);
+    clearQuestions(wrap);
   }
   function intact(wrap, st) {
     var h = st.html;
@@ -932,20 +1191,43 @@
     return s;
   }
 
+  // The area's size as the screen measured it (data.size {w, h}); without it, or with nonsense, the design's 912 x 840.
+  // The drawing is laid out at the area's size rounded down to a multiple of STEP (so a window being dragged lays out only now and
+  // then), but never below MIN_SIZE, where the labels still fit, and as tall as the area is after the shrink; in a smaller area the screen shrinks the whole drawing to fit
+  // (`render` returns `size`, the size it was laid out at, and `scale`, at most 1).
+  function sizeOf(sz) {
+    var w = sz && +sz.w, h = sz && +sz.h;
+    if (!(w > 0) || !(h > 0)) return { w: 912, h: 840, scale: 1 };
+    var lw = Math.max(MIN_SIZE.w, Math.floor(w / STEP) * STEP), fit = Math.min(1, w / lw);
+    var lh = Math.max(MIN_SIZE.h, Math.floor(h / fit / STEP) * STEP);   // a narrow room is laid out taller, so the shrunk drawing still fills its height
+    return { w: lw, h: lh, scale: Math.min(1, w / lw, h / lh) };
+  }
+
   function render(wrap, data) {
     if (!data || !data.graph) {   // nothing to draw: clear the area and forget what was drawn
       forget(wrap);
       return { overlaps: 0, lit: 0, dark: 0, late: 0, labels: 0 };
     }
     var graph = data.graph, view = data.view || {}, reduced = !!data.reducedMotion;
-    var size = { w: 912, h: 840 };
-    if (states.has(wrap) && !intact(wrap, states.get(wrap))) forget(wrap);
+    var size = sizeOf(data.size);
+    var had = states.get(wrap);
+    if (had && !intact(wrap, had)) { forget(wrap); had = null; }
+    else if (had && (had.w !== size.w || had.h !== size.h)) {   // the area changed size: laid out and drawn again, the opening light kept as done
+      var done = had.introDone;
+      forget(wrap, true);
+      stateOf(wrap).introDone = done;
+    }
     var st = stateOf(wrap);
+    st.w = size.w; st.h = size.h;
     // the layout depends on what is drawn, not on what each helper has heard, so it is kept between polls
-    var sig = layoutKey(graph, data.version);
-    var cached = cache.get(wrap), lay;
-    if (cached && cached.sig === sig) lay = cached.lay;
-    else { lay = layout(graph, data.version, browserMeasure, size); cache.set(wrap, { sig: sig, lay: lay }); }
+    var sig = layoutKey(graph, data.version) + '#' + fontEpoch + '#' + size.w + 'x' + size.h;   // a face that loads late measures the labels again
+    var cached = cache.get(wrap) || { sigs: [], lays: {} }, lay = cached.lays[sig];   // the last few sizes are kept, so the dock shown and hidden again lays out only once each
+    if (!lay) {
+      lay = layout(graph, data.version, browserMeasure, size);
+      cached.lays[sig] = lay; cached.sigs.push(sig);
+      while (cached.sigs.length > 4) delete cached.lays[cached.sigs.shift()];
+      cache.set(wrap, cached);
+    }
     var m = lay.model, D = m.D;
     var specs = lines(m, view);
     var focus = view.focus || null;
@@ -978,6 +1260,7 @@
     function f4(n) { return Math.round(n); }
     sync(L.ring, rings, st);
     var dim = [], wait = [], glow = [], core = [], late = [], dots = [];
+    var focusKind = focus ? kindOf(m, view, focus) : null, notHeardFocus = focusKind === 'soon' || focusKind === 'late';
     specs.forEach(function (sp) {
       var who = sp.helper ? { 'data-helper': sp.helper, 'data-role': sp.role } : {};   // a helper's own last-step line says whose and which
       if (sp.role === 'dim') dim.push({ key: sp.key, attrs: { d: sp.d, stroke: COL.dim, 'stroke-width': 1.4 } });
@@ -985,8 +1268,10 @@
       else if (sp.role === 'late') late.push({ key: 'late:' + sp.key, attrs: assign({ d: sp.d, stroke: COL.late, 'stroke-width': 1.6, 'stroke-dasharray': '3 5', 'stroke-linecap': 'round' }, who) });
       else {   // route, heard, half: lit
         var strong = !focus || sp.focus;
-        if (strong) glow.push({ key: sp.key, attrs: { d: sp.d, stroke: COL.glow, 'stroke-opacity': 0.7, 'stroke-width': 6, 'stroke-linecap': 'round' }, sp: sp });
-        core.push({ key: sp.key, attrs: assign(strong ? { d: sp.d, stroke: COL.core, 'stroke-width': focus ? 1.8 : 1.6, 'stroke-linecap': 'round' }
+        // a focus on a helper that has not heard keeps the heard helpers' lines lit, a little dimmer than the selected path
+        var keep = !strong && notHeardFocus;
+        if (strong || keep) glow.push({ key: sp.key, attrs: { d: sp.d, stroke: COL.glow, 'stroke-opacity': strong ? 0.7 : 0.4, 'stroke-width': 6, 'stroke-linecap': 'round' }, sp: sp });
+        core.push({ key: sp.key, attrs: assign(strong || keep ? { d: sp.d, stroke: COL.core, 'stroke-width': focus && strong ? 1.8 : 1.6, 'stroke-linecap': 'round' }
                                                 : { d: sp.d, stroke: COL.core, 'stroke-opacity': 0.5, 'stroke-width': 1.6, 'stroke-linecap': 'round' }, who), sp: sp });
         if (sp.role === 'half') dots.push({ key: 'dot:' + sp.helper, tag: 'circle', attrs: { cx: f1(sp.dot.x), cy: f1(sp.dot.y), r: 3.2, fill: COL.dot } });
       }
@@ -1040,7 +1325,7 @@
     put('card', 'gcard small' + (anyLit && !focus ? ' lit' : '') + (view.cardSelected ? ' sel' : ''),
         'left:' + Math.round(cd.x) + 'px;top:' + Math.round(cd.y) + 'px;width:' + cd.w + 'px',
         '<span class="l">Change' + (cd.number != null ? '<span class="grow"></span><span class="tag">v' + esc(cd.number) + '</span>' : '') + '</span>' +
-        '<span class="s" style="font-weight:590">' + esc(cd.sentence) + '</span>');
+        '<span class="s" style="font-weight:700">' + esc(cd.sentence) + '</span>');
     var litN = 0, darkN = 0, lateN = 0, labels = 0;
     m.list.forEach(function (n) {
       var r = n.type === 'helper' ? 12 : 8;
@@ -1052,7 +1337,7 @@
       } else {
         var k = kindOf(m, view, n.id), cls = 'bh';
         if (k === 'soon') cls += ' soon'; else if (k === 'late') cls += ' late' + (focus === n.id ? ' sel' : '');
-        else if (focus && focus !== n.id) cls += ' dim';
+        else if (focus && focus !== n.id && !notHeardFocus) cls += ' dim';
         if (k !== 'soon' && k !== 'late') litN++; else darkN++;
         if (k === 'late') lateN++;
         put('mk:' + n.id, cls, 'left:' + Math.round(n.x - 12) + 'px;top:' + Math.round(n.y - 12) + 'px', esc((n.name.match(/[A-Za-z0-9]/) || [''])[0].toUpperCase()), n.id);
@@ -1093,13 +1378,18 @@
     });
     // z-order: the card, marks and labels stay above the lines (they are appended after the layers)
     st.kinds = kinds;
-    return { overlaps: m.overlaps, lit: litN, dark: darkN, late: lateN, labels: labels };
+    var result = { size: { w: size.w, h: size.h }, scale: size.scale, overlaps: m.overlaps, lit: litN, dark: darkN, late: lateN, labels: labels };
+    if (data.questions != null || qstates.has(wrap)) result.questions = renderQuestions(wrap, lay, data.questions, size);
+    return result;
   }
 
   var Bloom = {
-    render: render, layout: layout, lines: function (lay, view) { return lines(lay.model, view); },
-    versionNumber: versionNumber, layoutKey: layoutKey,
-    colours: COL, fonts: { name: FONT_NAME, small: FONT_SMALL }
+    render: render, layout: layout, questionsLayout: questionsLayout, lines: function (lay, view) { return lines(lay.model, view); },
+    versionNumber: versionNumber, layoutKey: layoutKey, areaSize: sizeOf,
+    colours: COL,
+    fonts: { get name() { return fontName(); }, get small() { return fontSmall(); } },
+    // the page calls this when the text face has loaded (or --font-text changed): labels are measured again
+    fontsChanged: function () { face = null; fontEpoch++; measures = {}; }
   };
   root.Bloom = Bloom;
   if (typeof module !== 'undefined' && module.exports) module.exports = Bloom;

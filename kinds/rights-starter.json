@@ -1,0 +1,286 @@
+{
+ "version": 1,
+ "lines": [
+  {
+   "key": "idea",
+   "who": "person",
+   "kinds": [
+    "Idea",
+    "Event",
+    "ScoringLine",
+    "RequiredItem",
+    "LineKinds",
+    "Answers",
+    "Mark"
+   ],
+   "words": "The idea and what the project is, and the contest's own facts (the event, its scoring lines, the marks). Research brings findings and never chooses."
+  },
+  {
+   "key": "judgment",
+   "who": "person",
+   "kinds": [
+    "Judgment"
+   ],
+   "words": "The judgment lines of the rubric: is it useful, is it creative, is it clever. A helper brings the evidence and one plain question, never a score."
+  },
+  {
+   "key": "plan",
+   "who": "person",
+   "kinds": [
+    "Version"
+   ],
+   "words": "Changes of plan and cuts: a new version of the idea, what it keeps and what it drops."
+  },
+  {
+   "key": "voice",
+   "who": "person",
+   "kinds": [],
+   "words": "Anything in the team's voice: the name, the pitch line, the submission text, the narration, the README, and what the story puts first."
+  },
+  {
+   "key": "taste",
+   "who": "person",
+   "kinds": [],
+   "words": "Taste, shown on the real thing, and never as a verdict. 'Built and reviewed' about something seen or heard is itself a judgment."
+  },
+  {
+   "key": "demo",
+   "who": "person",
+   "kinds": [
+    "Demo",
+    "DemoStep",
+    "Run"
+   ],
+   "words": "The demo story and the presentation, and whether a demo step ran and worked."
+  },
+  {
+   "key": "time",
+   "who": "person",
+   "kinds": [],
+   "words": "The team's time: sleeping, filming, when a person has to run something."
+  },
+  {
+   "key": "money",
+   "who": "person",
+   "kinds": [],
+   "words": "New money and new accounts. Using an account the team already has is not on this list."
+  },
+  {
+   "key": "public",
+   "who": "person",
+   "kinds": [],
+   "words": "Anything made public or sent to people. Syncing the plan through a public repo is publishing it."
+  },
+  {
+   "key": "people",
+   "who": "person",
+   "kinds": [
+    "Person"
+   ],
+   "words": "Other people: names, faces, words, who is on the team, notes about named judges or rivals, and any verdict about a person."
+  },
+  {
+   "key": "signin",
+   "who": "person",
+   "kinds": [],
+   "words": "Steps only a person can do: sign-ins and keys."
+  },
+  {
+   "key": "smaller",
+   "who": "person",
+   "kinds": [],
+   "words": "Making it smaller: cutting, narrowing, postponing, freezing or removing any part of what was asked."
+  },
+  {
+   "key": "meant",
+   "who": "person",
+   "kinds": [],
+   "words": "What a person's words meant, when they read two ways. An AI may write 'I read this as...' for the person to confirm, and never records a decision from it."
+  },
+  {
+   "key": "confirm",
+   "who": "person",
+   "kinds": [],
+   "words": "How heavy a confirm is. The person decides the call, and the product never makes deciding cost more than a click."
+  }
+ ],
+ "classes": [
+  {
+   "key": "publish",
+   "who": "person",
+   "line": "public",
+   "bash": [
+    {
+     "name": "git-push",
+     "test": "remote-public",
+     "regex": "git(?:\\s+-[cC]\\s+\\S+)*\\s+push\\b"
+    },
+    {
+     "name": "gh-visibility",
+     "test": "",
+     "regex": "gh\\s+repo\\s+(?:edit\\b.*\\s--visibility\\b|create\\b.*\\s--public\\b)"
+    },
+    {
+     "name": "gh-release",
+     "test": "",
+     "regex": "gh\\s+release\\s+create\\b"
+    },
+    {
+     "name": "gh-gist-public",
+     "test": "",
+     "regex": "gh\\s+gist\\s+create\\b.*\\s--public\\b"
+    },
+    {
+     "name": "pkg-publish",
+     "test": "",
+     "regex": "(?:(?:npm|pnpm|yarn|bun)\\s+publish|cargo\\s+publish|twine\\s+upload|gem\\s+push|uv\\s+publish|poetry\\s+publish)\\b"
+    },
+    {
+     "name": "docker-push",
+     "test": "",
+     "regex": "docker\\s+push\\b"
+    },
+    {
+     "name": "deploy",
+     "test": "",
+     "regex": "(?:vercel\\s+deploy\\b|vercel\\b.*\\s--prod\\b|netlify\\s+deploy\\b.*\\s--prod\\b|wrangler\\s+(?:deploy|publish)\\b|railway\\s+up\\b|fly(?:ctl)?\\s+deploy\\b|modal\\s+deploy\\b|firebase\\s+deploy\\b)"
+    }
+   ],
+   "tools": [
+    {
+     "name": "mcp-publish",
+     "regex": "mcp__[\\w-]*?__(?:publish|deploy|create_release)\\w*"
+    }
+   ]
+  },
+  {
+   "key": "send",
+   "who": "person",
+   "line": "public",
+   "bash": [
+    {
+     "name": "gh-comment",
+     "test": "other-repo",
+     "regex": "gh\\s+(?:pr|issue)\\s+(?:comment|review)\\b"
+    },
+    {
+     "name": "webhook-post",
+     "test": "",
+     "regex": "(?:curl|wget|http|https|xh)\\b.*(?:discord(?:app)?\\.com/api/webhooks/|hooks\\.slack\\.com/|slack\\.com/api/chat\\.|api\\.telegram\\.org/bot|api\\.sendgrid\\.com/|api\\.mailgun\\.net/|api\\.resend\\.com/emails|api\\.twilio\\.com/)"
+    },
+    {
+     "name": "mail-command",
+     "test": "",
+     "regex": "(?:mail|mailx|sendmail|msmtp|mutt|swaks)\\b"
+    }
+   ],
+   "tools": [
+    {
+     "name": "mcp-send",
+     "regex": "mcp__[\\w-]*?(?:slack|discord|gmail|outlook|mail|telegram|whatsapp|teams|twilio|sms)[\\w-]*?__(?:send|post|reply|forward)\\w*"
+    }
+   ]
+  },
+  {
+   "key": "spend",
+   "who": "person",
+   "line": "money",
+   "bash": [
+    {
+     "name": "aws-create",
+     "test": "",
+     "regex": "aws\\s+(?:ec2\\s+run-instances|rds\\s+create-\\S+|elasticache\\s+create-\\S+|eks\\s+create-cluster|cloudformation\\s+(?:create-stack|deploy)|lambda\\s+create-function)\\b"
+    },
+    {
+     "name": "gcloud-create",
+     "test": "",
+     "regex": "gcloud\\s+(?:compute\\s+instances\\s+create|sql\\s+instances\\s+create|run\\s+deploy|container\\s+clusters\\s+create|projects\\s+create)\\b"
+    },
+    {
+     "name": "az-create",
+     "test": "",
+     "regex": "az\\s+(?:vm|sql\\s+server|webapp|aks|group)\\s+create\\b"
+    },
+    {
+     "name": "doctl-create",
+     "test": "",
+     "regex": "doctl\\s+(?:compute\\s+droplet|databases|kubernetes\\s+cluster)\\s+create\\b"
+    },
+    {
+     "name": "fly-create",
+     "test": "",
+     "regex": "fly(?:ctl)?\\s+(?:launch|apps\\s+create|volumes\\s+create|postgres\\s+create)\\b"
+    },
+    {
+     "name": "heroku-create",
+     "test": "",
+     "regex": "heroku\\s+(?:create|addons:create)\\b"
+    },
+    {
+     "name": "supabase-create",
+     "test": "",
+     "regex": "supabase\\s+projects\\s+create\\b"
+    },
+    {
+     "name": "wrangler-create",
+     "test": "",
+     "regex": "wrangler\\s+(?:d1\\s+create|kv\\s+namespace\\s+create|r2\\s+bucket\\s+create|queues\\s+create)\\b"
+    },
+    {
+     "name": "railway-create",
+     "test": "",
+     "regex": "railway\\s+(?:add|init)\\b"
+    },
+    {
+     "name": "stripe-create",
+     "test": "",
+     "regex": "stripe\\s+(?:charges|payment_intents|subscriptions|checkout\\s+sessions)\\s+create\\b"
+    }
+   ],
+   "tools": [
+    {
+     "name": "mcp-spend",
+     "regex": "mcp__[\\w-]*?(?:stripe|aws|azure|gcp|digitalocean|heroku|railway|vercel|supabase)[\\w-]*?__(?:create|purchase|buy|order|provision|subscribe|launch|deploy)\\w*"
+    }
+   ]
+  },
+  {
+   "key": "delete",
+   "who": "person",
+   "line": "",
+   "bash": [
+    {
+     "name": "rm-outside",
+     "test": "outside-folder",
+     "regex": "(?:rm|rmdir|unlink|shred|trash)\\b"
+    },
+    {
+     "name": "find-delete",
+     "test": "outside-folder",
+     "regex": "find\\b.*\\s(?:-delete\\b|-exec\\s+rm\\b)"
+    },
+    {
+     "name": "git-force-push",
+     "test": "",
+     "regex": "git(?:\\s+-[cC]\\s+\\S+)*\\s+push\\b.*(?:\\s--force(?:-with-lease|-if-includes)?(?:=\\S+)?(?=\\s|$)|\\s-[a-zA-Z]*f[a-zA-Z]*(?=\\s|$)|\\s\\+\\S)"
+    },
+    {
+     "name": "git-delete-branch",
+     "test": "",
+     "regex": "git(?:\\s+-[cC]\\s+\\S+)*\\s+(?:branch\\s+(?:\\S+\\s+)*?(?:-[a-zA-Z]*[dD][a-zA-Z]*|--delete)\\b|push\\b.*(?:\\s--delete\\b|\\s:[^\\s:]\\S*))"
+    },
+    {
+     "name": "gh-delete",
+     "test": "",
+     "regex": "gh\\s+(?:(?:repo|release|gist|issue|pr)\\s+delete\\b|api\\b.*\\s(?:-X|--method)\\s+DELETE\\b)"
+    }
+   ],
+   "tools": [
+    {
+     "name": "mcp-delete",
+     "regex": "mcp__[\\w-]*?__(?:delete|remove|destroy|drop|purge)\\w*"
+    }
+   ]
+  }
+ ]
+}

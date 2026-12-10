@@ -41,18 +41,18 @@ def test_the_screen_is_built_and_the_top_bar_is_the_designs():
     assert "This screen is not built yet" not in out["screen"]
     assert 'class="ni act" data-go="#/notes"' in out["sb"]
     assert out["tb"].count("<span>Notes</span>") == 1
-    assert "Search" in out["tb"] and "New change" in out["tb"] and 'data-go="#/new"' in out["tb"]
+    assert "searchbox" not in out["tb"] and "Search" not in out["tb"] and "New change" in out["tb"] and 'data-go="#/new"' in out["tb"]
 
 
 # ---- the document ----
 def test_top_line_title_and_what_it_is():
     s = run(answers_after())["screen"]
-    assert "Notes shows what has been signed. Nothing else writes here yet." in s
+    assert "Notes shows what has been confirmed. Nothing else writes here yet." in s
     assert "Only the assistant writes here" not in s
     assert "<span>Updated 11:02</span>" in s
     assert '<div class="nt-t">Shift Match</div>' in s
     what = section(s, "What it is")
-    assert '<span class="sg">signed, v2</span>' in what and PRODUCT_V2 in what
+    assert '<span class="sg">confirmed, v2</span>' in what and PRODUCT_V2 in what
 
 
 def test_what_it_is_is_left_out_without_a_product():
@@ -62,7 +62,7 @@ def test_what_it_is_is_left_out_without_a_product():
 
 def test_what_is_in_it_rows_in_products_order_with_the_tag():
     s = run(answers_after())["screen"]
-    assert '<span class="sg">signed, v2</span>' in section(s, "What is in it")
+    assert '<span class="sg">confirmed, v2</span>' in section(s, "What is in it")
     got = rows(s, "What is in it")
     # new first; then by when the team started each part (Reminders 11:00:09, Shift tables 11:00:23, Dashboard 11:00:32);
     # Groundwork nobody has built, last
@@ -76,7 +76,7 @@ def test_nested_parts_sit_under_their_parent_and_a_first_version_is_ordered_the_
     s = run(a)["screen"]
     got = rows(s, "What is in it")
     names = [r[0] for r in got]
-    assert '<span class="sg">signed, v1</span>' in section(s, "What is in it")
+    assert '<span class="sg">confirmed, v1</span>' in section(s, "What is in it")
     # Drag-to-swap is a part of Calendar view; Calendar view is started by what is under it (Drag-to-swap 11:00:10)
     assert names == ["Google sign-in", "Reminders", "Calendar view", "Drag-to-swap", "Shift tables", "Dashboard", "Groundwork"]
     assert "padding-left" not in got[2][2] and 'class="n nt-nm" style="padding-left:8px"' in got[3][2]   # the name moves in, the row does not
@@ -86,7 +86,7 @@ def test_nested_parts_sit_under_their_parent_and_a_first_version_is_ordered_the_
 def test_what_was_dropped_rows_and_the_teams_words():
     s = run(answers_after())["screen"]
     sec = section(s, "What was dropped, and why")
-    assert '<span class="sg">signed, v2</span>' in sec
+    assert '<span class="sg">confirmed, v2</span>' in sec
     got = rows(s, "What was dropped, and why")
     assert [r[0] for r in got] == ["Calendar view", "Drag-to-swap", "Google sign-in"]
     assert got[0][1] == "Volunteers no longer use an app, so there is no calendar to pick from. “The calendar goes too”"
@@ -105,8 +105,8 @@ def test_where_this_came_from_one_line_per_version_newest_first_linked():
     s = run(answers_after())["screen"]
     sec = section(s, "Where this came from")
     lines = re.findall(r'<div class="nt-src"><span class="tag">(v\d)</span><span class="lk" data-go="([^"]*)">([^<]*)</span></div>', sec)
-    assert lines == [("v2", "#/change/" + V2, "the change Maya signed at 11:02"),
-                     ("v1", "#/change/" + V1, "the change Maya signed at 11:00")]
+    assert lines == [("v2", "#/change/" + V2, "the change Maya made at 11:02"),
+                     ("v1", "#/change/" + V1, "the change Maya made at 11:00")]
     assert 'class="nt-h nt-from"' in s
 
 
@@ -131,7 +131,8 @@ def test_the_panel_says_the_assistant_is_not_connected_and_has_one_button():
     s = run(answers_after())["screen"]
     panel = s[s.index('<aside class="asst">'):]
     assert re.search(r'<div class="asst-h">.*Assistant</div>', panel)
-    assert "The assistant is not connected yet. Nothing here reads what you paste or writes Notes for you." in panel
+    assert "The assistant is not connected yet. It uses Claude Code on this laptop: open Terminal, run claude once and sign in." in panel
+    assert "Nothing here reads what you paste or writes Notes for you until then." in panel
     assert "To change the product, write the change yourself." in panel
     assert re.search(r'<span class="btn sm" data-go="#/new">.*New change<kbd>C</kbd></span>', panel)
     for gone in ["It writes Notes from what you give it", "class=\"msg", "Paste or say anything", "Add a picture", "Send", "asst-in"]:

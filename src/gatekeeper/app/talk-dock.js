@@ -1,0 +1,253 @@
+// The Talk dock (docs/talk.md, the switch `talk`): the chat as a panel down the right side of every screen, and, on
+// #/talk, the same chat wide in the main area. Its head has two tabs, Team and You (an amber dot on a tab that has
+// unread messages and is not open), the line of who sees the open conversation, and Hide (the panel folds into a
+// small "Talk" opener at the top right; the choice is kept in localStorage). Its body is App.talkChat(el, conversation,
+// feed, onReply) (talk-chat.js), which draws the turns; until that script is loaded a plain list of each message's text
+// stands in. Its foot is the box: in Team the post carries everyone: true, in You it does not; when the feed says
+// can_ask is false the feed's cannot_ask line takes the box's place. It reads GET /api/talk/chat when the frame first
+// draws it and every 4 s while the switch is on, and writes POST /api/talk and POST /api/talk/chat/read. The frame
+// (app.js) mounts it in one place, talkHost(), and puts `td-open` on body while the panel is docked and open, `td-wide`
+// on #/talk. This file is loaded after screen-talk.js and registers the `talk` screen again, so today's card list is
+// not shown while the switch is on. Every text from the server is set as text, never as markup. A classic script.
+(function () {
+  'use strict';
+
+  var U = App.util;
+  var esc = U.esc;
+
+  var EVERY_MS = 4000;      // the feed is read again this often
+  var ASK_MAX = 20000;      // the longest question the server takes
+  var KEY = 'td-open';      // localStorage: '0' when the person hid the panel
+  var HINT = 'Ask about the plan, or ask for a change';
+  var REASONS = {
+    422: 'That cannot be asked. It must have words, and be at most ' + ASK_MAX + ' characters.',
+    429: 'Three questions are being answered already. Wait a moment, then ask again.',
+    503: 'Talk is not connected: Claude Code on this laptop is not signed in, or no person is set.'   // stand-in words: Jonathan's pick
+  };
+
+  var ui = { open: null, tab: 'team', feed: null, rev: 0, text: '', busy: false, err: '', started: false,
+    reading: {}, readDone: {}, seq: 0, newest: {}, scrolled: 0 };
+
+  function store() { try { return typeof localStorage !== 'undefined' ? localStorage : null; } catch (e) { return null; } }
+  function isOpen() {
+    if (ui.open === null) { var s = store(), v = s ? s.getItem(KEY) : null; ui.open = v !== '0'; }
+    return ui.open;
+  }
+  function setOpen(on) {
+    ui.open = on;
+    var s = store();
+    if (s) { try { s.setItem(KEY, on ? '1' : '0'); } catch (e) { /* the choice just is not kept */ } }
+  }
+  function bodyClass(name, on) {
+    var b = typeof document !== 'undefined' ? document.body : null;
+    if (b && b.classList) { if (on) b.classList.add(name); else b.classList.remove(name); }
+  }
+
+  // ---- reading ----
+  function fresh(f, began) {
+    // an answer the server worked out before a read of a conversation finished may still count it as unread: keep it read
+    ['team', 'you'].forEach(function (k) {
+      if (f[k] && f[k].unread > 0 && (ui.reading[k] || (ui.readDone[k] || 0) > began)) f[k] = Object.assign({}, f[k], { unread: 0 });
+    });
+    return f;
+  }
+  function load() {
+    if (!App.switchOn('talk')) { setTimeout(load, EVERY_MS); return Promise.resolve(); }
+    var began = ++ui.seq;
+    return App.get('/api/talk/chat').then(function (f) {
+      if (f && typeof f === 'object' && f.team && f.you) {
+        f = fresh(f, began);
+        var was = JSON.stringify(ui.feed);
+        if (was !== JSON.stringify(f)) { ui.feed = f; ui.rev++; App.redraw(); }
+      }
+    }, function () { /* keep the last good answer */ }).then(function () { setTimeout(load, EVERY_MS); });
+  }
+  function start() { if (!ui.started) { ui.started = true; load(); } }
+
+  function reload() {
+    var began = ++ui.seq;
+    return App.get('/api/talk/chat').then(function (f) {
+      if (f && f.team && f.you) { ui.feed = fresh(f, began); ui.rev++; App.redraw(); }
+    }, function () { /* the next poll will show it */ });
+  }
+
+  // A reply button (talk-chat.js calls this with the message, the button and any edited text): the server does what the
+  // button stands for and answers the whole feed again, which the dock shows; a refusal rejects with its one plain line.
+  function onReply(message, button, text) {
+    var body = { message: message, button: button };
+    if (text !== undefined && text !== null) body.text = text;
+    return App.post('/api/talk/reply', body).then(function (r) {
+      var f = r.body;
+      if (r.status === 200 && f && f.team && f.you) {
+        ui.feed = Object.assign({}, ui.feed || {}, f); ui.rev++; App.redraw();
+        return ui.feed;
+      }
+      throw new Error((f && f.reason) || REASONS[r.status] || 'The server answered ' + r.status + '.');
+    });
+  }
+
+  function markRead() {   // the shown conversation is read: tell the server once, and show it as read at once
+    var c = ui.feed && ui.feed[ui.tab];
+    if (!c || !(c.unread > 0) || ui.reading[ui.tab]) return;
+    var tab = ui.tab;
+    ui.reading[tab] = true;
+    ui.feed = Object.assign({}, ui.feed); ui.feed[tab] = Object.assign({}, c, { unread: 0 });
+    var done = function () { ui.reading[tab] = false; ui.readDone[tab] = ++ui.seq; };
+    var body = { conversation: tab };
+    if (tab === 'you') body.news = (c.messages || []).filter(function (m) { return m && typeof m.id === 'string' && m.id.indexOf('news:') === 0; }).map(function (m) { return m.id; });   // the news lines it drew: the server keeps and counts read only those
+    App.post('/api/talk/chat/read', body).then(done, done);
+  }
+
+  // ---- asking ----
+  function ask() {
+    var q = ui.text.trim();
+    if (ui.busy || q === '') return;
+    var body = { asked: q };
+    if (ui.tab === 'team') body.everyone = true;
+    ui.busy = true; ui.err = '';
+    App.post('/api/talk', body).then(function (r) {
+      ui.busy = false;
+      if (r.status === 202 && r.body && r.body.id) { ui.text = ''; ui.err = ''; reload(); }
+      else ui.err = (r.body && r.body.reason) || REASONS[r.status] || 'The server answered ' + r.status + '.';
+      App.redraw();
+    }, function () { ui.busy = false; ui.err = 'The server could not be reached.'; App.redraw(); });
+    App.redraw();
+  }
+
+  // ---- drawing ----
+  function headHtml(wide) {
+    var f = ui.feed, h = '<div class="td-tabs" role="tablist">';
+    ['team', 'you'].forEach(function (k) {
+      var on = ui.tab === k, unread = f && f[k] && f[k].unread > 0 && !on;
+      h += '<button class="td-tab' + (on ? ' act' : '') + '" role="tab" aria-selected="' + (on ? 'true' : 'false') +
+        '" data-td="tab" data-tab="' + k + '">' + (k === 'team' ? 'Team' : 'You') +
+        (unread ? '<i class="td-dot" aria-label="Unread messages"></i>' : '') + '</button>';
+    });
+    var who = f && f[ui.tab] ? f[ui.tab].who : '';
+    h += '</div><span class="td-who">' + esc(who || '') + '</span>';
+    if (!wide) h += '<button class="td-hide" data-td="hide">Hide</button>';
+    return h;
+  }
+
+  function footHtml() {
+    var f = ui.feed;
+    if (!f) return '';
+    if (f.can_ask === false) return '<div class="td-cant">' + esc(f.cannot_ask || '') + '</div>';
+    return '<div class="td-box"><textarea id="td-in" class="td-in" rows="1" data-td="in" placeholder="' + esc(HINT) +
+      '" aria-label="' + esc(HINT) + '">' + esc(ui.text) + '</textarea><button class="td-ask' + (ui.busy ? ' off' : '') +
+      '" data-td="ask">' + (ui.busy ? 'Asking…' : 'Ask') + '</button></div>' +
+      (ui.err ? '<div class="td-err">' + esc(ui.err) + '</div>' : '');
+  }
+
+  function plainBody(el, c) {   // the stand-in until talk-chat.js is loaded: each message's text
+    U.setHtml(el, ((c && c.messages) || []).map(function (m) { return '<div class="td-ph">' + esc(m.text) + '</div>'; }).join(''));
+  }
+
+  function newestKey(c) {
+    var m = c && c.messages && c.messages.length ? c.messages[c.messages.length - 1] : null;
+    return m ? m.id + ':' + m.status : '';
+  }
+
+  function drawBody(el) {
+    var f = ui.feed;
+    if (!f) return;
+    var key = ui.rev + ':' + ui.tab;
+    if (el._tdKey !== key) {
+      el._tdKey = key;
+      if (App.talkChat) App.talkChat(el, ui.tab, f, onReply); else plainBody(el, f[ui.tab]);
+    }
+    var n = newestKey(f[ui.tab]);   // a new message (or a waiting one that is ready) scrolls the chat to the newest
+    if (ui.newest[ui.tab] !== n || el._tdTab !== ui.tab) {
+      ui.newest[ui.tab] = n;
+      var a = typeof document !== 'undefined' ? document.activeElement : null;   // not while the person types in a box of the chat
+      var inBox = !!(a && a.getAttribute && a.getAttribute('data-tc-edit') != null && el._tdTab === ui.tab);
+      el._tdTab = ui.tab;
+      if (!inBox) { el.scrollTop = el.scrollHeight || 0; ui.scrolled++; }
+    }
+  }
+
+  function render(host, mode) {   // mode: 'panel' or 'wide'
+    var wide = mode === 'wide';
+    if (host._tdMode !== mode) {
+      host._tdMode = mode;
+      var sk = '<div class="td-in-wrap' + (wide ? ' td-wide-wrap' : '') + '"><div class="td-head" id="td-head"></div>' +
+        '<div class="td-body" id="td-body"></div><div class="td-foot" id="td-foot"></div></div>';
+      host.innerHTML = sk; host._html = sk;
+    }
+    var head = host.querySelector('#td-head'), body = host.querySelector('#td-body'), foot = host.querySelector('#td-foot');
+    if (!head || !body || !foot) return;
+    markRead();
+    U.setHtml(head, headHtml(wide));
+    var a = typeof document !== 'undefined' ? document.activeElement : null;
+    var typing = !!(a && a.getAttribute && a.getAttribute('data-td') === 'in'), s0, s1;
+    if (typing) { s0 = a.selectionStart; s1 = a.selectionEnd; }
+    var fh = footHtml();
+    if (foot._html !== fh) {
+      U.setHtml(foot, fh);
+      if (typing) {
+        var box = foot.querySelector('#td-in');
+        if (box && box.focus) { box.focus(); try { box.setSelectionRange(s0, s1); } catch (x) { /* not a text field */ } }
+      }
+    }
+    drawBody(body);
+  }
+
+  function shut(host) {   // the opener carries the same dot when something waits unread
+    if (host._tdMode !== 'shut') { host._tdMode = 'shut'; host.innerHTML = ''; host._html = ''; }
+    var f = ui.feed, dot = f && (f.team.unread > 0 || f.you.unread > 0);
+    U.setHtml(host, '<button class="td-opener" data-td="show">Talk' + (dot ? '<i class="td-dot" aria-label="Unread messages"></i>' : '') + '</button>');
+  }
+
+  // The frame calls this on every draw while the switch is on (host: the one element app.js mounts it in).
+  function frame(host, ctx) {
+    start();
+    var wide = ctx && ctx.route === 'talk', open = isOpen();
+    bodyClass('td-wide', !!wide);
+    bodyClass('td-open', !wide && open);
+    if (wide) { host.style.display = 'none'; if (host._tdMode) { host.innerHTML = ''; host._html = ''; host._tdMode = null; } return; }
+    host.style.display = '';
+    host.className = open ? 'td' : 'td td-shut';
+    if (open) render(host, 'panel'); else shut(host);
+  }
+  // The frame calls this when the switch is off or unknown: nothing of the dock stays.
+  function off(host) {
+    bodyClass('td-wide', false); bodyClass('td-open', false);
+    if (host) { host.style.display = 'none'; if (host._tdMode) { host.innerHTML = ''; host._html = ''; host._tdMode = null; } }
+  }
+
+  // ---- presses ----
+  function target(e) { return e && e.target && e.target.closest ? e.target.closest('[data-td]') : null; }
+  function onClick(e) {
+    var t = target(e);
+    if (!t) return;
+    var what = t.getAttribute('data-td');
+    if (what === 'tab') { var k = t.getAttribute('data-tab'); if (k === 'team' || k === 'you') { ui.tab = k; App.redraw(); } }
+    else if (what === 'hide') { setOpen(false); App.redraw(); }
+    else if (what === 'show') { setOpen(true); App.redraw(); }
+    else if (what === 'ask') ask();
+  }
+  function onInput(e) {
+    var t = target(e);
+    if (t && t.getAttribute('data-td') === 'in') ui.text = String(t.value || '').slice(0, ASK_MAX + 1);
+  }
+  function onKey(e) {
+    var t = target(e);
+    if (t && t.getAttribute('data-td') === 'in' && e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); ask(); }
+  }
+  if (typeof document !== 'undefined' && document.addEventListener) {
+    document.addEventListener('click', onClick);
+    document.addEventListener('input', onInput);
+    document.addEventListener('keydown', onKey);
+  }
+
+  App.talkDock = { frame: frame, off: off, state: function () { return ui; } };
+
+  // #/talk: the same chat, wide, in place of today's card list (screen-talk.js stays as it is, but is not shown)
+  App.screen('talk', {
+    built: true, nav: 'talk',
+    topbar: function () { return '<div class="crumb"><span>Talk</span></div><span class="grow"></span>' + U.topRight('Search'); },
+    mount: function (el) { start(); render(el, 'wide'); },
+    draw: function (el) { render(el, 'wide'); },
+    unmount: function (el) { el._tdMode = null; }
+  });
+})();

@@ -89,7 +89,7 @@ def test_a_down_gatekeeper_records_nothing_and_notes_nothing(world, ups):
     assert up.stop() == 0
     done = say(world, V2, "A line while the gatekeeper is away.")
     assert done.returncode == 1
-    assert "The gatekeeper is not running, so the line was not recorded." in done.stderr
+    assert "All-Nighter is not running, so the line was not recorded." in done.stderr
     assert not (world.laptop / "pending.jsonl").exists()
 
 
@@ -132,7 +132,7 @@ def test_a_helper_slip_without_the_say_back_lines_is_refused_with_a_plain_reason
     done = say(world, V2, "A line the slip does not allow.")
     assert done.returncode == 1
     err = done.stderr.strip()
-    assert err.startswith("error: the gatekeeper did not take the line") and "SaidBack" in err, err
+    assert err.startswith("error: All-Nighter did not take the line") and "SaidBack" in err, err
     assert "Traceback" not in err and every_saidback(world) == []
 
 
@@ -473,7 +473,8 @@ def test_the_answers_of_up_say_whether_the_helper_may_record_a_line(world, ups):
         assert answer["ok"] and answer["say_back"] is True
     unchanged = up.call({"op": "unheard", "agent": agent_id(world), "person": None, "all": False,
                          "since": answer["last_change"]})
-    assert unchanged == {"ok": True, "last_change": answer["last_change"], "unchanged": True}
+    assert unchanged == {"ok": True, "last_change": answer["last_change"], "unchanged": True, "sessions": True,
+                         "decided": True, "asks": True, "overturns": True}
     # a hook that reads again keeps the flag of the view it cached
     in_a_row = [hook(world, "UserPromptSubmit", "tell", extra={"prompt": "x"}) for _ in range(2)]
     assert all(code == 0 for _, code, _ in in_a_row)
@@ -574,6 +575,16 @@ def test_one_cleaner_serves_the_command_the_page_and_try():
     names = {a.name for n in imports for a in n.names} | {n.module for n in imports if isinstance(n, ast.ImportFrom)}
     assert not names & {"hooks", "pagedata", "trycmd", "gatekeeper.hooks"}
     assert not hasattr(trycmd, "_line") and not hasattr(pagedata, "_SAID_ODD")
+
+
+def test_a_line_with_no_visible_character_is_empty_for_every_reader(world, ups):
+    from gatekeeper import saidback
+    for invisible in ("\u200b", "\ufeff", "\u00ad", "\U000e0041\U000e0042", "\u0301\u0302", " \u200b \ufeff ", "\u200d"):
+        assert saidback.clean(invisible) == "" and saidback.shown(invisible) is None, repr(invisible)
+    assert saidback.clean("a\u200bb") == "a\u200bb" and saidback.clean("e\u0301") == "e\u0301"
+    heard_v2(world, ups)
+    done = say(world, V2, "\u200b\ufeff")
+    assert done.returncode == 1 and "the line is empty" in done.stderr and every_saidback(world) == []
 
 
 def test_the_command_cleans_the_direction_marks_and_still_refuses_over_the_limit(world, ups):

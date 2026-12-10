@@ -432,7 +432,12 @@ def cmd_up(args) -> int:
         raise CliError(f"bad helper name {args.helper!r}: like \"laptop-helper\"")
     if not args.every > 0:
         raise CliError("--every must be more than 0 seconds")
-    return always_on.run(args.dir, args.shared, args.helper, args.every)
+    project = None
+    if args.project is not None:
+        project = Path(args.project).expanduser().resolve()
+        if not project.is_dir():
+            raise CliError(f"--project {args.project} is not a folder")
+    return always_on.run(args.dir, args.shared, args.helper, args.every, project)
 
 
 def cmd_rebuild(args) -> int:
@@ -950,11 +955,14 @@ def cmd_demo(args) -> int:
     if args.project is not None and not Path(args.project).is_dir():
         raise CliError(f"the project folder {args.project} is not a folder")
     import relate
+    from . import switches
+    tests = switches.is_on("demo_tests", copy.root)
     conn = _open_read_only(copy)
     try:
         try:
             both = demostate.demo_and_cut(demostate.Reader(conn), copy.changes_path, idea=args.idea,
-                                          now=demostate.utcnow(), project=args.project, cut=args.cut or ())
+                                          now=demostate.utcnow(), project=args.project, cut=args.cut or (),
+                                          tests=tests)
         except demostate.DemoStateError as e:
             raise CliError(str(e)) from None
         except (RecordError, OSError, UnicodeError) as e:
@@ -972,7 +980,9 @@ def cmd_demo(args) -> int:
     print(f"Demo for {state['idea']['title']!r} ({d['id']}, signed by {d['signer']} at {_when(d['at'])})")
     print(state["deadline"]["line"])
     broken = sum(1 for s in state["steps"] if s["state"] == demostate.BROKEN)
-    print(f"{len(state['steps'])} steps" + (f", {broken} broken by a cut, shown first" if broken else "") + ":")
+    failed = sum(1 for s in state["steps"] if s["state"] == demostate.TEST_FAILED)
+    print(f"{len(state['steps'])} steps" + (f", {broken} broken by a cut, shown first" if broken else "")
+          + (f", {failed} broken by a failed test" if failed else "") + ":")
     for s in state["steps"]:
         print(f"{s['number']}. {s['text']}  [{s['state']}]")
         print("   parts: " + (", ".join(f"{p['title']} ({p['id']})" for p in s["parts"]) or "none"))
@@ -986,9 +996,14 @@ def cmd_demo(args) -> int:
             print(f"   changed since the run: {_change_line(c)}")
         for path in s["files_missing"]:
             print(f"   not on this laptop (not checked): {path}")
+        if tests:
+            for line in demostate.test_lines(s):
+                print(f"   {line}")
     print(state["files"]["line"])
+    if tests:
+        print(state["tests"]["line"])
     print("What this cannot see:")
-    for line in state["cannot_see"]:
+    for line in state["cannot_see"] + (state["tests"]["cannot_see"] if tests else []):
         print(f"  {line}")
     if cut is not None:
         print("A draft that cuts " + ", ".join(repr(p["title"]) for p in cut["cut"]) + ":")
@@ -1018,7 +1033,7 @@ def cmd_event(args) -> int:
     """Read-only, as `demo` is: an embedded read-only connection and the copy's change log; takes no
     lock, so it works while `up` runs. Prints what `GET /api/event` answers, with `--show-query` the
     Cypher of each read."""
-    from . import eventstate, demostate
+    from . import eventstate, demostate, switches
     copy = Copy.open(args.dir)
     if "Event" not in copy.kinds.fields:
         print(f"No event is signed: {copy.name}'s kinds have no Event, so it cannot hold one.")
@@ -1028,7 +1043,8 @@ def cmd_event(args) -> int:
     try:
         try:
             state = eventstate.event_state(demostate.Reader(conn), copy.changes_path, idea=args.idea,
-                                           now=demostate.utcnow())
+                                           now=demostate.utcnow(),
+                                           tests=switches.is_on("demo_tests", copy.root))
         except demostate.DemoStateError as e:
             raise CliError(str(e)) from None
         except (RecordError, OSError, UnicodeError) as e:
@@ -1068,6 +1084,58 @@ def cmd_event(args) -> int:
         print(f"Graph reads run in all: {state['reads']}.")
         print("Other sources, not read from the graph: " + "; ".join(state["other_sources"]) + ".")
     return 0
+
+
+def cmd_research(args) -> int:
+    """Read-only, as `event` is: an embedded read-only connection, no lock, so it works while `up`
+    runs. Prints what `GET /api/research` answers, with `--show-query` the Cypher of each read."""
+    from . import demostate, researchstate
+    from . import research as research_mod
+    copy = Copy.open(args.dir)
+    if not researchstate.kinds_have_notes(copy.kinds):
+        print(f"No research notes: {copy.name}'s kinds have no ResearchNote, so it cannot hold one; "
+              "take the newer kinds file.")
+        return 0
+    import relate
+    conn = _open_read_only(copy)
+    try:
+        try:
+            reader = demostate.Reader(conn)
+            notes = researchstate.read_notes(reader, copy.kinds)["notes"]
+            card = researchstate.read_scorecard(reader, copy.kinds, notes)
+        except relate.Error as e:
+            raise CliError(f"cannot read the graph of {copy.name} ({type(e).__name__}); "
+                           "is something else using it?") from None
+    finally:
+        conn.close()
+    for n in notes:
+        n["saved"] = researchstate.page_saved(copy.root, n["sha256"])
+    if card["lines"]:
+        print("How would we score right now? (a line the team judges shows the team's answer, never a score)")
+        print("\n".join("  " + l for l in researchstate.scorecard_lines(card)))
+    local = research_mod.local_notes(copy.root)
+    for n in local:
+        print(f'"{n["title"]}" ({n["id"]})\n  kept on this laptop only: names people, not shared with the team')
+    if not notes and not local:
+        print("No research notes yet.")
+    for n in notes:
+        print("\n".join(researchstate.note_lines(n)))
+    if args.show_query:
+        print("Cypher of each graph read:")
+        for q in researchstate.QUERIES:
+            print(f"-- {q['name']}")
+            print(q["cypher"])
+        print("Not read from the graph: whether a page is saved on this laptop (the sources/ folder).")
+    return 0
+
+
+def cmd_crew(args) -> int:
+    """The research crew (docs/crew.md): `crew DIR`, `crew DIR --stop`, `crew DIR --status`."""
+    from . import crew
+    try:
+        return crew.run(args)
+    except crew.CrewError as e:
+        raise CliError(str(e)) from None
 
 
 # ---- demo-setup -----------------------------------------------------------------------
@@ -1185,13 +1253,14 @@ def _preview_lines(result: dict, version: str) -> list[str]:
 
 def _preview_on_a_scratch_copy(copy: Copy, version: str, sentence: str, goes: list[str]) -> dict:
     """`sorting.what_if` on a scratch copy of the graph folder, so the real graph is never
-    opened for writing."""
-    from . import sorting
+    opened for writing; an ended listing is left out as it is for every later change."""
+    from . import endings, sorting
     with tempfile.TemporaryDirectory(prefix="change-preview-") as tmp:
         scratch = Path(tmp) / "graph"
         shutil.copytree(copy.graph_dir, scratch)
         with Store.open(scratch, copy.kinds) as store:
-            return sorting.what_if(store.connection, version, sentence, goes)
+            res = sorting.what_if(store.connection, version, sentence, goes)
+            return endings.leave_out_ended(store.connection, res, copy.changes_path, signed=False)
 
 
 def cmd_change_draft(args) -> int:
@@ -1236,7 +1305,7 @@ def cmd_change_draft(args) -> int:
             text = changes.build_statement(
                 args.person, copy.name, version, idea, args.sentence, args.reason,
                 args.replaces or "", stays, goes, adds, args.idea_title or None,
-                args.product, notes, drops)
+                args.product, notes, drops, based_on=sorted(args.based_on or []))
             st = changes.parse_statement(text)
             changes.require_fields(st, copy.kinds)
             changes.check_facts(st, store.change_facts(st), copy.name)
@@ -1264,6 +1333,44 @@ def cmd_change_draft(args) -> int:
         return 0
     for line in _preview_lines(result, st.replaces):
         print(line)
+    return 0
+
+
+def cmd_list_helper(args) -> int:
+    """A person lists an AI helper whose program has no hooks (`docs/listed-helpers.md`): the statement is
+    made, checked against this copy's graph with every check the copy makes when it is signed, and saved
+    unsigned in DIR/drafts/. Nothing signs at the command line."""
+    import relate
+    from . import demo, event
+    copy = Copy.open(args.dir)
+    if not HELPER_NAME.fullmatch(args.person):
+        raise CliError(f"bad person name {args.person!r}")
+    try:
+        agent, work = event.new_agent_id(copy.name), actions.new_item_id("Work", copy.name)
+        text = event.build_listing(args.person, copy.name, agent, args.name, args.program, work,
+                                   args.task, args.part)
+        st = event.parse_listing(text)
+        event.require_kinds(copy.kinds, st)
+        conn = relate.connect(str(copy.graph_dir), read_only=True)
+        try:
+            store = Store(conn, copy.kinds)
+            demo.check_facts(st, store.demo_facts(st), copy.name)
+        finally:
+            conn.close()
+        if (big := changes.size_problem(text, args.person, copy.name, "person_statement")) is not None:
+            raise CliError(big)
+    except (demo.DemoError, actions.InvalidAction) as e:
+        raise CliError(str(e)) from None
+    drafts = copy.root / "drafts"
+    drafts.mkdir(exist_ok=True)
+    path = drafts / f"{agent}.json"
+    with open(path, "x", encoding="utf-8") as f:
+        f.write(json.dumps({"statement": text}, indent=2) + "\n")
+    print(f"unsigned draft written to {path}")
+    print(f"{args.person} lists {args.name} ({args.program}) with the task {args.task!r} under part {args.part}.")
+    print("the exact text a person signs with a passkey or a GitHub key:")
+    print(text)
+    print(f"sign it as draft {agent} (POST /api/drafts/{agent}/challenge, then /sign); nothing signs at the command line")
     return 0
 
 
@@ -1369,6 +1476,10 @@ def build_parser() -> argparse.ArgumentParser:
                          "socket is signed as it")
     sp.add_argument("--every", type=float, default=5.0, metavar="SECONDS",
                     help="seconds between syncs (default 5)")
+    sp.add_argument("--project", metavar="FOLDER",
+                    help="the team's project folder on this laptop: with the switch demo_tests on, a demo step's "
+                         "test (the checkout's demo-tests/tests.toml) is run again after a change under it; with the switch "
+                         "room on, it is where the room reading looks for Claude Code's transcripts")
 
     sp = add("rebuild", cmd_rebuild, "rebuild a copy's graph from its change log")
     sp.add_argument("dir")
@@ -1463,6 +1574,17 @@ def build_parser() -> argparse.ArgumentParser:
                          "follow it with --words to give the team's words it came from")
     sp.add_argument("--words", metavar="TEXT", action=_Words, dest="drop_reason",
                     help="the team's words behind the --drop-reason just before it")
+    sp.add_argument("--based-on", action="append", metavar="NOTE_ID",
+                    help="a research note this change cites (repeat for more; at most 20)")
+
+    sp = add("list-helper", cmd_list_helper,
+             "list an AI helper whose program has no hooks: write its unsigned listing to DIR/drafts/ and show its text")
+    sp.add_argument("dir")
+    sp.add_argument("--person", required=True, metavar="NAME", help="who will sign it")
+    sp.add_argument("--name", required=True, help="the helper's name: one word of lowercase letters, digits and hyphens")
+    sp.add_argument("--program", required=True, help="its program, as the hooks name one (opencode, not claude-code or codex)")
+    sp.add_argument("--task", required=True, metavar="TITLE", help="the one task it is listed with")
+    sp.add_argument("--part", required=True, metavar="PART_ID", help="the part the task serves; it must be in the current version")
 
     sp = add("demo", cmd_demo,
              "can we demo right now? each step's state, what changed since its run, what a cut breaks")
@@ -1482,6 +1604,16 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--show-query", action="store_true",
                     help="also print the Cypher of each graph read and name the other sources")
 
+    sp = add("research", cmd_research,
+             "the research notes: who added each, what it supports or contradicts, which changes cite it")
+    sp.add_argument("dir")
+    sp.add_argument("--show-query", action="store_true", help="also print the Cypher of each graph read")
+
+    sp = add("crew", cmd_crew,
+             "AI helpers research and challenge the idea on their own, stop at set limits and write a report")
+    from . import crew
+    crew.add_arguments(sp)
+
     sp = add("demo-setup", cmd_demo_setup,
              "make the two-copy demo (laptop, cloud, shared); makes an owner key if there is none")
     sp.add_argument("dir", metavar="ROOT", help="a folder that does not exist yet")
@@ -1490,6 +1622,10 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else list(argv)
+    if argv[:2] == ["demo", "test"]:   # `demo test DIR ...`: the demo tests (docs/demo-tests.md)
+        from . import demotestscmd
+        return demotestscmd.main(argv[2:])
     args = build_parser().parse_args(argv)
     try:
         return args.fn(args)

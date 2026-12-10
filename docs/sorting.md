@@ -45,26 +45,26 @@ MATCH (c:Choice)-[:PART_OF]->(p:Choice) WHERE p.id IN $frontier RETURN DISTINCT 
 
 **What does each Agent work on?** Every Agent with each Work it TOOK and the parts that Work SERVES. (`WORKS`)
 ```cypher
-MATCH (a:Agent) OPTIONAL MATCH (a)-[:TOOK]->(w:Work) OPTIONAL MATCH (w)-[:SERVES]->(c:Choice) RETURN a.id AS agent, a.name AS agent_name, a.tool AS tool, w.id AS work, w.title AS work_title, c.id AS choice, c.title AS choice_title ORDER BY agent, work, choice
+MATCH (a:Agent) WHERE (a.tool IS NULL OR (a.tool <> 'crew' AND a.tool <> 'talk box')) OPTIONAL MATCH (a)-[:TOOK]->(w:Work) OPTIONAL MATCH (w)-[:SERVES]->(c:Choice) RETURN a.id AS agent, a.name AS agent_name, a.tool AS tool, w.id AS work, w.title AS work_title, c.id AS choice, c.title AS choice_title ORDER BY agent, work, choice
 ```
 
 **Who stops?** (`STOPS`)
 ```cypher
-MATCH (a:Agent)-[:TOOK]->(w:Work)-[:SERVES]->(c:Choice) WHERE NOT c.id IN $live RETURN a.id AS agent, w.id AS work, c.id AS choice ORDER BY agent, work, choice
+MATCH (a:Agent)-[:TOOK]->(w:Work)-[:SERVES]->(c:Choice) WHERE NOT c.id IN $live AND (a.tool IS NULL OR (a.tool <> 'crew' AND a.tool <> 'talk box')) RETURN a.id AS agent, w.id AS work, c.id AS choice ORDER BY agent, work, choice
 ```
 
 **Who carries on?** (`CARRY_ON`)
 ```cypher
-MATCH (a:Agent)-[:TOOK]->(w:Work)-[:SERVES]->(c:Choice) WHERE c.id IN $live RETURN a.id AS agent, w.id AS work, c.id AS choice ORDER BY agent, work, choice
+MATCH (a:Agent)-[:TOOK]->(w:Work)-[:SERVES]->(c:Choice) WHERE c.id IN $live AND (a.tool IS NULL OR (a.tool <> 'crew' AND a.tool <> 'talk box')) RETURN a.id AS agent, w.id AS work, c.id AS choice ORDER BY agent, work, choice
 ```
 
 **Who is warned, by a shared file?** Two reads and no path search. The first gives each file that work for a part that is not live changed, with those parts and Works; the second gives one row per Agent, Work and file for each Work serving a live part. A row of the second whose file is in the first is a warning, and it names the file. (`FILES_OF_NON_LIVE`, `FILES_OF_LIVE`)
 ```cypher
-MATCH (dw:Work)-[:SERVES]->(dc:Choice) WHERE NOT dc.id IN $live MATCH (dw)-[:CHANGED]->(f:File) RETURN f.id AS file_id, collect(DISTINCT [dc.id, dw.id, dw.title]) AS dropped ORDER BY file_id
+MATCH (dw:Work)-[:SERVES]->(dc:Choice) WHERE NOT dc.id IN $live MATCH (dw)-[:CHANGED]->(f:File) WITH f, dc, dw ORDER BY f.id, dc.id, dw.id RETURN f.id AS file_id, collect(DISTINCT [dc.id, dw.id, dw.title]) AS dropped ORDER BY file_id
 ```
 
 ```cypher
-MATCH (a:Agent)-[:TOOK]->(w:Work)-[:SERVES]->(lc:Choice) WHERE lc.id IN $live MATCH (w)-[:CHANGED]->(f:File) RETURN a.id AS agent, w.id AS work, lc.id AS choice, f.id AS file_id, f.path AS file ORDER BY agent, work, file_id
+MATCH (a:Agent)-[:TOOK]->(w:Work)-[:SERVES]->(lc:Choice) WHERE lc.id IN $live AND (a.tool IS NULL OR (a.tool <> 'crew' AND a.tool <> 'talk box')) MATCH (w)-[:CHANGED]->(f:File) RETURN a.id AS agent, w.id AS work, lc.id AS choice, f.id AS file_id, f.path AS file ORDER BY agent, work, file_id
 ```
 
 **Who is warned, by a need?** `NEEDS_STEP` is run on the parts that are not live, then on the parts it finds, and so on. A live part found this way is a warning, and the part it needs first leads back along the shortest chain. (`NEEDS_STEP`)
@@ -74,7 +74,7 @@ MATCH (x:Choice)-[:NEEDS]->(y:Choice) WHERE y.id IN $frontier RETURN DISTINCT x.
 
 **Who has heard it?** An Agent has heard the version when it HEARD a Heard item that is OF the version; the answer gives that item's `at`. With no such item the Agent has not heard. (`HEARD`)
 ```cypher
-MATCH (a:Agent) OPTIONAL MATCH (a)-[:HEARD]->(h:Heard)-[:OF]->(:Version {id: $v}) RETURN a.id AS agent, count(h) > 0 AS heard, max(h.at) AS at ORDER BY agent
+MATCH (a:Agent) WHERE (a.tool IS NULL OR (a.tool <> 'crew' AND a.tool <> 'talk box')) OPTIONAL MATCH (a)-[:HEARD]->(h:Heard)-[:OF]->(:Version {id: $v}) RETURN a.id AS agent, count(h) > 0 AS heard, max(h.at) AS at ORDER BY agent
 ```
 
 ## How a part went out, and the paths
@@ -103,16 +103,24 @@ Maya, Theo and Priya's Shift Match (`src/gatekeeper/team_example.py`). Version 2
 | priya-claude | stop | its work serves "Drag-to-swap", dropped by version 2 | yes, 2026-11-28T11:02:07Z |
 | theo-codex-1 | stop | its work serves "Google sign-in", dropped by version 2 | yes, 2026-11-28T11:08:00Z (late) |
 | priya-claude-2 | warning | its work changed `app.py`, which work for the dropped "Drag-to-swap" and "Google sign-in" also changed | yes, 2026-11-28T11:02:07Z |
-| maya-opencode | warning | "Reminders" needs "Google sign-in", dropped by version 2 | yes, 2026-11-28T11:02:07Z |
+| maya-opencode | warning | "Reminders" needs "Google sign-in", dropped by version 2 | cannot hear: All-Nighter has no hooks for OpenCode |
 | theo-codex-2 | carry on | its work serves "Shift tables", which is kept | yes, 2026-11-28T11:02:07Z |
 
-The times in the example are scripted. Version 2 is signed at 11:02:00; four helpers hear it at 11:02:07 and theo-codex-1 at 11:08:00.
+The times in the example are scripted. Version 2 is signed at 11:02:00; three helpers hear it at 11:02:07 and theo-codex-1 at 11:08:00; maya-opencode cannot hear (its program has no hooks, `docs/listed-helpers.md`), so it never hears it.
 
 `./try` also prints a HEARD LATE section after NOT HEARD: the helpers that heard the version 30 seconds or more after it was signed (the same 30 seconds the app's Graph screen uses to turn a line amber), each with the time it heard and how long after the change, and the `HEARD` query behind it. In the example it reads `HEARD LATE version 2: 1 of 5 helpers`, then `theo-codex-1: heard at 11:08:00, 6 min after the change`. Times are UTC, as in every report. With no late helper the section says `nobody`, as NOT HEARD does.
 
 ## Coverage
 
-Every report says how much it covers: `5 of 5 helpers with work sorted; 5 of 5 have heard version 2`. The first number counts Agents with a Work that got an answer, the second those that HEARD the version. The counts are in `coverage` (`with_work`, `sorted`, `heard`).
+Every report says how much it covers: `5 of 5 helpers with work sorted; 4 of 5 have heard version 2; 1 cannot hear`. The first number counts Agents with a Work that got an answer, the second those that HEARD the version, the last those that cannot hear (listed, or a program with no hooks; they are never counted as not heard). The counts are in `coverage` (`with_work`, `sorted`, `heard`). An Agent whose `tool` is `crew` (a research crew job, `docs/crew.md`) or `talk box` (the talk box's own Agent, `docs/decided.md`) is not a helper (`sorting.NON_HELPER_TOOLS`): every question above and every count skips it, so neither is ever one that "has not heard".
+
+## Reading while the store changes
+
+`sort_version` asks many questions one after the other. Through the page server's live read-only connection each question sees every commit `up` has made by then, so two questions can be answered from different moments (Relate gives one consistent read across several queries only over its HTTP surface, `docs/relate-notes.md`). A Work taken between the question that lists the Works and the one that lists the stops would otherwise be an id the first question never read.
+
+`sort_version` therefore checks its answer before it returns it. Every Work, Agent and Choice it names must have been read by the question that lists it, the version asked about must still be current, and the current versions read at the end must be the ones it sorted against. When one check fails it reads everything again, at most 3 times in all; then it raises `SortingChanged` (never a `KeyError`). On a store nothing is writing to, the check passes the first time and the answer is the same as before; the only cost is one more read of the current versions. `up` reads on its own connection between writes, so for it the check never fails. The check only confirms that every item the answer names was read, so a link written between two reads, between items already read, would not be caught. Today's write paths do not write such a link: a claim writes the Work, then SERVES, then TOOK, and received records apply in each sender's order.
+
+The page's own sorting (`web/answers/sorting.js`) runs in one thread on an in-memory store that nothing writes to while it reads, so it cannot see this and has no check.
 
 ## The "what if" preview
 
@@ -124,7 +132,7 @@ The report's "It drops" line for the draft lists only the parts named. Parts tha
 
 ### The example as a preview: drop the Dashboard
 
-`./try whatif --drop dashboard --sentence "..."` sorts all five helpers (coverage `5 of 5 helpers with work sorted; 0 of 5 have heard the draft`):
+`./try whatif --drop dashboard --sentence "..."` sorts all five helpers (coverage `5 of 5 helpers with work sorted; 0 of 5 have heard the draft; 1 cannot hear`):
 
 | Agent | Answer | Why |
 | --- | --- | --- |

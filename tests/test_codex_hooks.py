@@ -196,7 +196,7 @@ def test_a_signed_change_is_heard_at_the_next_post_tool_use_with_the_signers_wor
     text = context(out)
     assert text.startswith("Google sign-in was dropped by Maya at ") or "Calendar view was dropped by Maya at" in text
     assert "That was your task. Stop." in text or "your task" in text
-    assert 'Signed sentence from Maya, word for word: "Volunteers sign up by text message, not in an app."' in text
+    assert 'Sentence from Maya, word for word: "Volunteers sign up by text message, not in an app."' in text
     assert "This change drops:" in text and '"Calendar view"' in text and "stop:" in text and '"Drag-to-swap"' in text
     assert heard(world) == ["version-laptop-v1", "version-laptop-v2"]
     h = rows(world, "MATCH (a:Agent {id: $a})-[:HEARD]->(h:Heard)-[:OF]->(:Version {id: 'version-laptop-v2'}) RETURN h.at AS at",
@@ -242,7 +242,7 @@ def test_stop_blocks_with_the_facts_once_and_then_says_nothing(world, ups):
     assert code == 0, err
     assert set(out) == {"decision", "reason"} and out["decision"] == "block"
     reason = out["reason"]
-    assert 'Signed sentence from Maya, word for word: "Volunteers sign up by text message, not in an app."' in reason
+    assert 'Sentence from Maya, word for word: "Volunteers sign up by text message, not in an app."' in reason
     assert heard(world)[-1] == "version-laptop-v2"
     # the Heard record is what stops a loop: a second Stop, active or not, finds nothing unheard
     for active in (True, False, True, True, False):
@@ -358,11 +358,17 @@ def test_a_failing_codex_hook_lets_the_call_through(world, ups):
 
 # ---- install, uninstall, status ------------------------------------------------------------
 
+def wake_on(monkeypatch):
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "wake")
+    monkeypatch.setitem(ENV, "RELATE_SWITCHES_ON", "wake")
+
+
 def install(repo, world, mode="tell", *more):
     return cli("install", str(repo), "--copy", str(world.laptop), "--person", MAYA, "--mode", mode, *more, cwd=repo)
 
 
-def test_codex_install_merges_does_not_double_covers_both_folders_and_adds_excludes(world):
+def test_codex_install_merges_does_not_double_covers_both_folders_and_adds_excludes(world, monkeypatch):
+    wake_on(monkeypatch)  # the SessionEnd entry is installed only with the `wake` switch on
     repo, other = make_repo(world.tmp)
     existing = {"model": "x", "hooks": {"PostToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "echo mine"}]}],
                                          "Stop": [{"hooks": [{"type": "command", "command": "echo done"}]}]}}
@@ -380,9 +386,9 @@ def test_codex_install_merges_does_not_double_covers_both_folders_and_adds_exclu
     assert merged["hooks"]["PostToolUse"][0] == existing["hooks"]["PostToolUse"][0]  # theirs, first
     assert merged["hooks"]["Stop"][0] == existing["hooks"]["Stop"][0]
     # PreToolUse in every mode: the hook does the helper's claim and say-back there
-    assert set(merged["hooks"]) == {"PostToolUse", "Stop", "SessionStart", "UserPromptSubmit", "PreToolUse"}
+    assert set(merged["hooks"]) == {"PostToolUse", "Stop", "SessionStart", "UserPromptSubmit", "PreToolUse", "SessionEnd"}
     ours = [g for event in merged["hooks"].values() for g in event if hooks.is_ours(g["hooks"][0])]
-    assert len(ours) == 5 and all("matcher" not in g for g in ours)
+    assert len(ours) == 6 and all("matcher" not in g for g in ours)
     handler = ours[0]["hooks"][0]
     assert handler["type"] == "command" and handler["timeout"] == 30
     assert handler["command"].startswith("PYTHONPATH=") and "DO_NOT_TRACK=1" in handler["command"]
@@ -403,7 +409,8 @@ def test_codex_install_merges_does_not_double_covers_both_folders_and_adds_exclu
     assert len(again["hooks"]["PreToolUse"]) == 1 and len(again["hooks"]["Stop"]) == 2 and "--mode stop" in again["hooks"]["Stop"][1]["hooks"][0]["command"]
 
 
-def test_status_lists_codex_per_folder_and_uninstall_removes_ours_from_both_files(world):
+def test_status_lists_codex_per_folder_and_uninstall_removes_ours_from_both_files(world, monkeypatch):
+    wake_on(monkeypatch)  # the SessionEnd entry is installed only with the `wake` switch on
     repo, other = make_repo(world.tmp)
     (repo / ".codex").mkdir()
     keep = {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "echo done"}]}]}}
@@ -413,8 +420,8 @@ def test_status_lists_codex_per_folder_and_uninstall_removes_ours_from_both_file
     assert "Codex: 2 of 2 working folders have the hooks" in status.stdout
     assert "\n2 of 2 working folders have the hooks" in "\n" + status.stdout and "(stop mode" in status.stdout
     row = hooks.status_of(repo)
-    assert row["installed"] and row["mode"] == "stop" and row["entries"] == 4  # today's keys, unchanged
-    assert row["codex"] == {"installed": True, "mode": "stop", "copy": str(world.laptop.resolve()), "person": MAYA, "entries": 5}
+    assert row["installed"] and row["mode"] == "stop" and row["entries"] == 6  # one run entry for each of the six moments
+    assert row["codex"] == {"installed": True, "mode": "stop", "copy": str(world.laptop.resolve()), "person": MAYA, "entries": 6}
     gone = cli("uninstall", str(repo), cwd=repo)
     assert gone.returncode == 0, gone.stderr
     assert json.loads((repo / ".codex" / "hooks.json").read_text()) == keep  # never deleted, theirs as it was
@@ -491,7 +498,19 @@ def test_the_claude_code_path_gives_the_same_output_as_before(world, ups, tmp_pa
                                "--person", MAYA], input=json.dumps(data), capture_output=True, text=True, cwd=folder,
                               env={**ENV, "PYTHONPATH": str(pythonpath)}, timeout=120)
         assert done.returncode == 0, done.stderr
-        return done.stdout.replace(session, "SESSION").replace(str(pythonpath), "SRC")
+        out = done.stdout.replace(session, "SESSION").replace(str(pythonpath), "SRC")
+        for was, now in (("signed a change", "made a change"), (", signed by ", ", made by "), ("Signed sentence from", "Sentence from"),
+                         ("Version version-laptop-v1 was signed by", "This change was made by")):
+            out = out.replace(was, now)   # the earlier hooks.py words these three sentences with "signed"
+        if not out.strip():
+            return out
+        # the statements added since (the note command, the decide command, the ask-team command) are not "as before"; the rest is
+        spec = json.loads(out).get("hookSpecificOutput", {})
+        if "additionalContext" in spec:
+            spec["additionalContext"] = "\n".join(l for l in spec["additionalContext"].split("\n")
+                                                  if not l.startswith((hooks.NOTE_STATEMENT, "This helper's own choices, one line each"))
+                                                  and "-m gatekeeper.hooks ask-team" not in l)   # the ask-team line, with `talk` on
+        return json.dumps(json.loads(out) if not spec else {**json.loads(out), "hookSpecificOutput": spec}) + "\n"
 
     mine, theirs = "55555555-aaaa-0000-0000-000000000001", "55555555-bbbb-0000-0000-000000000002"
     steps = [("SessionStart", {"source": "startup"}), ("UserPromptSubmit", {"prompt": "x"}),
@@ -562,6 +581,48 @@ def test_the_hook_does_say_back_for_a_version_the_helper_heard(world, ups):
     # a version it has not heard
     text, rc = printed(chook(world, "PreToolUse", extra=bash(line.replace("version-laptop-v2", "version-laptop-v9")))[0])
     assert rc == 1 and "has not heard" in text
+
+
+def test_the_hook_does_note_and_note_link_under_the_codex_agent_and_reads_a_text_file_only_inside_the_folder(world, ups):
+    up, _ = begin(world, ups)
+    base = f"{sys.executable} -m gatekeeper.hooks"
+    line = (f"{base} note --copy {world.laptop} --session {CS} --title \"Beat the pile\" "
+            f"--summary \"one thing working beat many\" --address https://example.org/t --supports {CHOICE_DRAG}")
+    text, rc = printed(chook(world, "PreToolUse", extra=bash(line))[0])
+    assert rc == 0 and "Recorded note" in text and "Beat the pile" in text, text
+    note = rows(world, "MATCH (:Agent {id: $a})-[:NOTED]->(n:ResearchNote) RETURN n.id AS id", a=agent())
+    assert len(note) == 1
+    more = f"{base} note-link --copy {world.laptop} --note {note[0]['id']} --concerns {CHOICE_MATCH}"
+    text, rc = printed(chook(world, "PreToolUse", extra=bash(more))[0])
+    assert rc == 0 and "Linked note" in text, text
+    # a text file inside the working folder is read by the hook; one outside it is not
+    inside = world.tmp / "proj" / "page.txt"
+    inside.parent.mkdir(parents=True, exist_ok=True)
+    inside.write_text("the pasted page")
+    outside = world.tmp / "elsewhere.txt"
+    outside.write_text("not in the folder")
+    for path, ok in ((inside, True), (outside, False)):
+        cmd = (f"{base} note --copy {world.laptop} --session {CS} --title \"From file {ok}\" --summary \"s\" "
+               f"--text-file {path}")
+        text, rc = printed(chook(world, "PreToolUse", extra=bash(cmd))[0])
+        assert (rc == 0) == ok, text
+    assert "outside this working folder" in text
+    # --person is not run for a Codex helper, and another session is refused as for claim
+    text, rc = printed(chook(world, "PreToolUse", extra=bash(line + " --person maya"))[0])
+    assert rc == 1 and "--person" in text
+    out, _, _ = chook(world, "PreToolUse", extra=bash(line.replace(CS, "somebody-else")))
+    assert out["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+
+def test_a_codex_note_with_about_people_stays_on_this_laptop_and_is_not_a_record(world, ups):
+    up, _ = begin(world, ups)
+    base = f"{sys.executable} -m gatekeeper.hooks"
+    cmd = (f"{base} note --copy {world.laptop} --session {CS} --title \"What the judge said\" "
+           f"--summary \"about a named judge\" --address https://example.org/j --supports {CHOICE_DRAG} --about-people")
+    text, rc = printed(chook(world, "PreToolUse", extra=bash(cmd))[0])
+    assert rc == 0 and "Kept on this laptop only" in text, text
+    assert rows(world, "MATCH (n:ResearchNote) RETURN n.id AS id") == []
+    assert len(list((world.laptop / "local-notes").glob("*.json"))) == 1
 
 
 def test_a_command_for_another_session_or_copy_is_refused_and_other_shell_calls_are_left_alone(world, ups):
@@ -821,7 +882,7 @@ def test_codex_shows_at_most_five_shared_file_reasons_and_cuts_middle_facts_over
     cut = hooks.version_facts(entry_with(40, "Words " * 100), "agent", world.laptop, CS, codex=True)
     lines = cut.splitlines()
     assert len(cut) <= 1400
-    assert lines[0] == hooks.opening_text(entry_with(40)) and lines[1].startswith("Signed sentence from Maya, word for word:")
+    assert lines[0] == hooks.opening_text(entry_with(40)) and lines[1].startswith("Sentence from Maya, word for word:")
     assert lines[-1].startswith("This helper's own reading of this change") and "A change is current" not in cut
 
 

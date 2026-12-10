@@ -26,55 +26,35 @@ import os
 import re
 import secrets
 import shlex
-import stat
+import signal
+import subprocess
 import sys
 import time
 import tomllib
-from datetime import datetime, timezone
 from pathlib import Path
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
-from . import copy as copy_mod, githubadmit, githubkeys, hooks, keys, slips, start, sync
+from . import copy as copy_mod, githubadmit, githubkeys, hooks, keys, slips, start, switches, sync
 from .cli import CliError, _ask_passphrase
-from .copy import COPY_NAME, Copy, CopyError
+from .copy import Copy, CopyError
+from .invitecodes import (CODE_PREFIX, GIT_CODE_PREFIX, GITHUB_FIELDS, HELPER_SUFFIX, JOIN_SCRIPT, NAME_MAX, SMALL,  # noqa: F401
+                          JoinError, JoinHome, _checksum, check_name, github_problem, helper_slip_in,
+                          invite_line, login_problem, make_code, names_in_use, now_utc, public_from_b64,
+                          read_owner_state, read_small, request_id, request_problem, save_entry, script_line,
+                          slip_names_in, group4, HEX16, HEX64, parse_code, install_line, person_problem,
+                          projectless_home, publish_invite)
 from .start import StartError, ask, need_terminal, read_json, say, write_json
 
 REPO = start.REPO
 TEAM_KINDS = start.TEAM_KINDS
-JOIN_SCRIPT = REPO / "join"
-CODE_PREFIX = "rj1"            # "rj" and the format version
-GIT_CODE_PREFIX = "rj2"        # a code that also carries the transport (git) and the repo address
-NAME_MAX = 23                  # a copy name here: "<name>-helper" is then a name `gatekeeper.session` can play back
-HELPER_SUFFIX = start.HELPER_SUFFIX
 WAIT_SECONDS = 20 * 60         # how long either command waits for the other machine (--wait-seconds)
 POLL = 0.5
-GITHUB_FIELDS = ("person", "person_key", "github")   # the part of a request that asks for a GitHub person
-SMALL = 1 << 16                # the most bytes read of a request or a slip from the shared folder
 PASSPHRASE_TRIES = start.PASSPHRASE_TRIES
 PERSON_OF_COPY = re.compile(r"\A(?P<person>.+)-m[0-9]+\Z")
-HEX16, HEX64 = re.compile(r"\A[0-9a-f]{16}\Z"), re.compile(r"\A[0-9a-f]{64}\Z")
-
-
-class JoinError(StartError):
-    """A plain reason the command cannot go on; printed as one line, exit 1."""
-
-
-class JoinHome(start.Home):
-    join = property(lambda s: s.root / "join.json")
-    requests = property(lambda s: s.shared / "joins")
-    slips = property(lambda s: s.shared / "slips")
 
 
 # ---- small helpers ------------------------------------------------------------------------------
-
-def group4(key_id: str) -> str:
-    return " ".join(key_id[i:i + 4] for i in range(0, len(key_id), 4))
-
-
-def now_utc() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-
 
 def atomic_write(path: Path, data: bytes) -> None:
     """Write by a temporary file in the same folder and `os.replace`, so a reader never sees half a file."""
@@ -89,127 +69,110 @@ def atomic_write(path: Path, data: bytes) -> None:
         raise
 
 
-def read_small(path: Path) -> bytes | None:
-    """The bytes of a small regular file from the shared folder; None when it is not there. A named pipe
-    cannot hang this (opened without blocking, type checked on the open file); a folder, a device or a
-    file over 64 KB is a JoinError."""
-    try:
-        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
-    except FileNotFoundError:
-        return None
-    except OSError as e:
-        raise JoinError(f"{path} cannot be read ({e.strerror})") from None
-    with os.fdopen(fd, "rb") as f:
-        if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
-            raise JoinError(f"{path} is not a regular file")
-        data = f.read(SMALL + 1)
-    if len(data) > SMALL:
-        raise JoinError(f"{path} is longer than {SMALL} bytes")
-    return data
+# ---- the words and the events (the desktop app reads `--events`) ----------------------------------------
+
+WORDS = {
+    # stand-in words (picks page)
+    "install_lead": "Or give them this one line, which also installs the kit and the app on that machine:",
+    # stand-in words (picks page)
+    "invite_file": "{login}'s desktop app, signed in with GitHub as {login}, finds this invite in the shared folder; "
+                   "nothing needs sending.",
+    # stand-in words (picks page)
+    "invite_file_failed": "The invite could not be put in the shared folder for the desktop app ({why}); the lines "
+                          "above still work.",
+    # stand-in words (picks page)
+    "no_repo": "This folder is not in a git project, so this machine joins with no project folder.",
+    # stand-in words (picks page)
+    "no_project_ready": "It joined with no project folder. No AI helper on this laptop is told about the team's record.",
+    # stand-in words (picks page)
+    "no_project_had": "{home} joined with the project at {project}, so --no-project cannot be used with it; nothing "
+                      "was changed",
+    # stand-in words (picks page)
+    "project_had": "{home} joined with no project folder, so a project cannot be used with it; nothing was changed",
+    # stand-in words (picks page)
+    "requested": "The request is made and the key id is above. Run the same command again, without --request-only, "
+                 "to wait for the owner's slips and finish.",
+    # stand-in words (picks page)
+    "needs_person": "Give --person NAME, the name the team will know you by; this run cannot ask. Nothing was made",
+    # stand-in words (picks page)
+    "stopped": "Stopped. Nothing is half done that the next run cannot carry on from.",
+    # stand-in words (picks page)
+    "opencode_question": "OpenCode was found in this project ({why}). Write the plugin for OpenCode here too, so "
+                         "OpenCode helpers hear a signed change?",
+    # stand-in words (picks page)
+    "sentences_add": "Add {what} to {path}?",
+    # stand-in words (picks page)
+    "sentences_create": "Create the file and add {what} to {path}?",
+    # stand-in words (picks page)
+    "bad_answer": "--answer takes opencode, sentences or sentences_agents, each =yes or =no, not {given}; nothing was made",
+    # stand-in words (picks page)
+    "opencode_file": "It writes the file {path} in the project's main folder; you commit it yourself.",
+    # stand-in words (picks page)
+    "agents_only_if": "This applies only if the OpenCode plugin is written too.",
+    # stand-in words (picks page)
+    "wrote_plugin": "Wrote the OpenCode plugin to {path}. Commit that file so every working folder gets it; nothing is committed for you.",
+    # stand-in words (picks page)
+    "wrote_sentences": "Added {what} to {path}. Commit that file so helpers in other working folders see it; nothing is committed for you.",
+}
+
+ANSWER_KEYS = ("opencode", "sentences", "sentences_agents")
 
 
-def public_from_b64(text) -> Ed25519PublicKey:
-    """A public key from the base64 of its raw 32 bytes (the spelling `keys.public_key_b64` writes)."""
-    try:
-        raw = base64.b64decode(text, validate=True)
-        key = Ed25519PublicKey.from_public_bytes(raw)
-    except (binascii.Error, ValueError, TypeError):
-        raise JoinError("the key is not a public key (the base64 of 32 bytes)") from None
-    if keys.public_key_b64(key) != text:
-        raise JoinError("the key is not spelled the one way a public key is written")
-    return key
+class StoppedWaiting(StartError):
+    """The wait for the owner's slips ran out or was interrupted; nothing is half done."""
+
+    def __init__(self, text: str, interrupted: bool = False):
+        super().__init__(text)
+        self.interrupted = interrupted
 
 
-def request_id(helper_b64: str, github: dict | None) -> str:
-    """The id the joining machine reads out and the owner is asked about. Without `--github` it is the helper
-    key's id, as ever. For a GitHub request it covers the helper key, the person, her carrier key and her
-    login together (16 hex characters of the SHA-256 of their canonical join), so a request whose person key
-    was swapped shows another id."""
-    if github is None:
-        return keys.key_id(public_from_b64(helper_b64))
-    body = "\n".join(["relate-join-request-v1", helper_b64, *(github[f] for f in GITHUB_FIELDS)])
-    return hashlib.sha256(body.encode("utf-8")).hexdigest()[:16]
+class Events:
+    """`--events`: stdout carries one JSON object per line and nothing else. The real stdout is kept for the
+    events; file descriptor 1 now leads to stderr (so a child process that writes to it cannot break the stream)
+    and `sys.stdout` turns every line other code prints into a `say` event."""
+
+    def __init__(self):
+        self.out = os.fdopen(os.dup(1), "w", encoding="utf-8", buffering=1)
+        sys.stdout.flush()
+        os.dup2(2, 1)
+        self.pending = ""
+        self.real_stdout = sys.stdout
+        sys.stdout = self
+
+    def send(self, event: str, **fields) -> None:
+        self.out.write(json.dumps({"event": event, **fields}) + "\n")
+        self.out.flush()
+
+    def write(self, text: str) -> int:
+        self.pending += text
+        while "\n" in self.pending:
+            line, self.pending = self.pending.split("\n", 1)
+            if line.strip():
+                self.send("say", text=line)
+        return len(text)
+
+    def flush(self) -> None:
+        pass
+
+    def isatty(self) -> bool:
+        return False
+
+    def close(self) -> None:
+        if self.pending.strip():
+            self.send("say", text=self.pending)
+        self.pending = ""
+        sys.stdout = self.real_stdout
 
 
-def check_name(name) -> str:
-    if not isinstance(name, str) or not COPY_NAME.fullmatch(name) or len(name) > NAME_MAX:
-        raise JoinError(f"{name!r} is not a name this can use for the new copy: lowercase letters, digits and "
-                        f"hyphens, starting with a letter, at most {NAME_MAX} characters (longer names cannot "
-                        "be played back by gatekeeper.session). Nothing was made")
-    return name
+EVENTS: Events | None = None
+
+
+def event(name: str, **fields) -> None:
+    if EVENTS is not None:
+        EVENTS.send(name, **fields)
 
 
 # ---- the code ---------------------------------------------------------------------------------------
-
-def _checksum(body: str) -> str:
-    return hashlib.sha256(body.encode("ascii")).hexdigest()[:4]
-
-
-def script_line(home: Path | None = None) -> str:
-    """The `join` script as the line for the other machine shows it: `~/Relate/join` when the repo is under
-    the owner's home (the path is the owner's, so a teammate's own folder is what they type instead), else
-    the full path."""
-    home = Path.home() if home is None else home
-    try:
-        rel = JOIN_SCRIPT.relative_to(home)
-    except ValueError:
-        return shlex.quote(str(JOIN_SCRIPT))
-    return "~/" + shlex.quote(str(rel)) if str(rel) != "." else shlex.quote(str(JOIN_SCRIPT))
-
-
-def make_code(owner_public: Ed25519PublicKey, kinds_sha256: str, copy_name: str, invite: str,
-              repo: str | None = None) -> str:
-    """`rj1.<owner public key, base64url>.<sha256 of kinds.toml>.<new copy name>.<invite id>.<check>`:
-    plain text, nothing secret. The last four characters catch a mistyped or cut code. With `repo` (git mode)
-    the code is `rj2.` and the invite part reads `<invite id>:git:<repo address, base64url>`: the same six
-    parts, so a reader that knows only rj1 refuses it by its version, in plain words."""
-    raw = keys._raw(owner_public)
-    key = base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
-    if repo is None:
-        body = ".".join([CODE_PREFIX, key, kinds_sha256, copy_name, invite])
-    else:
-        where = base64.urlsafe_b64encode(repo.encode("utf-8")).decode("ascii").rstrip("=")
-        body = ".".join([GIT_CODE_PREFIX, key, kinds_sha256, copy_name, f"{invite}:git:{where}"])
-    return f"{body}.{_checksum(body)}"
-
-
-def parse_code(text: str) -> dict:
-    parts = (text or "").strip().split(".")
-    bad = JoinError("that is not a join code; copy the whole line the owner's `join invite` printed "
-                    "(it starts rj1.). Nothing was made")
-    if len(parts) != 6 or not parts[0].startswith("rj"):
-        raise bad
-    if parts[0] not in (CODE_PREFIX, GIT_CODE_PREFIX):
-        raise JoinError("this code is from a different version of join; ask the owner for a new code made by "
-                        "the same commit as this repo. Nothing was made")
-    if parts[5] != _checksum(".".join(parts[:5])):
-        raise JoinError("the code does not check out (a character is wrong or missing); copy it again from the "
-                        "owner. Nothing was made")
-    prefix, key, kinds_sha, name, invite = parts[:5]
-    repo = None
-    if prefix == GIT_CODE_PREFIX:
-        invite, colon, rest = invite.partition(":git:")
-        try:
-            repo = base64.urlsafe_b64decode(rest + "=" * (-len(rest) % 4)).decode("utf-8") if colon and rest else None
-            if repo is not None:
-                start.check_git_address(repo)
-        except (binascii.Error, ValueError):
-            raise bad from None
-        except StartError:
-            raise JoinError("the repo address in the code is not one this can use; ask the owner for a new "
-                            "code. Nothing was made") from None
-        if repo is None:
-            raise bad
-    try:
-        raw = base64.urlsafe_b64decode(key + "=" * (-len(key) % 4))
-        owner = Ed25519PublicKey.from_public_bytes(raw)
-    except (binascii.Error, ValueError):
-        raise bad from None
-    if not HEX64.fullmatch(kinds_sha) or not HEX16.fullmatch(invite):
-        raise bad
-    return {"owner_public": owner, "owner_b64": keys.public_key_b64(owner), "kinds_sha256": kinds_sha,
-            "copy": check_name(name), "invite": invite, "transport": "git" if repo else "folder", "repo": repo}
-
 
 # ---- slips in the shared folder ----------------------------------------------------------------------
 
@@ -231,24 +194,6 @@ def exchange(copy: Copy, shared: Path, state: sync.SlipSharing) -> None:
     sync.exchange_slips(_CopyOnly(copy), shared, state, warn=say)
 
 
-def slip_names_in(*folders: Path) -> set[str]:
-    """Every copy name and helper name that the slips in `folders` mention (unreadable ones are skipped)."""
-    names = set()
-    for folder in folders:
-        for p in folder.glob("*.toml") if folder.is_dir() else ():
-            try:
-                data = read_small(p)
-                data = tomllib.loads(data.decode("utf-8")) if data is not None else {}
-            except (JoinError, UnicodeDecodeError, tomllib.TOMLDecodeError):
-                continue
-            for field in ("copy", "helper"):
-                if isinstance(data.get(field), str):
-                    names.add(data[field])
-                    if field == "helper" and data[field].endswith(HELPER_SUFFIX):
-                        names.add(data[field][:-len(HELPER_SUFFIX)])
-    return names
-
-
 # ---- the owner's side: `join invite` ---------------------------------------------------------------------
 
 def owner_home(args) -> tuple[JoinHome, dict, Path]:
@@ -263,30 +208,6 @@ def owner_home(args) -> tuple[JoinHome, dict, Path]:
         raise JoinError(f"this project's kit uses the owner key at {saved['key']}, not {key_path}; "
                         "nothing was changed")
     return home, saved, key_path
-
-
-def read_owner_state(home: JoinHome) -> dict:
-    data = read_json(home.join)
-    if data is None:
-        return {"version": 1, "role": "owner", "invites": {}}
-    if data.get("role") != "owner" or not isinstance(data.get("invites"), dict):
-        raise JoinError(f"{home.join} is not an owner's invite file; nothing was changed")
-    return data
-
-
-def names_in_use(home: JoinHome, copy: Copy, state: dict) -> set[str]:
-    """Names the new copy cannot have: the owner machine's copy, every copy that has a record file, a join
-    request or a slip in the shared folder, any slip in the copy, and every invite already made."""
-    used = {copy.name, *state["invites"]}
-    for pattern, folder in (("*.jsonl", home.shared), ("*.json", home.requests)):
-        for p in folder.glob(pattern) if folder.is_dir() else ():
-            used.add(p.name[:-len(".jsonl")] if pattern == "*.jsonl" else p.name[:-len(".json")])
-    return used | slip_names_in(home.slips, copy.slips_dir)
-
-
-def helper_slip_in(copy: Copy, helper: str) -> bool:
-    book, _errors = copy_mod.load_slipbook(copy)
-    return book.current(helper) is not None
 
 
 def pick_name(args, home: JoinHome, saved: dict, copy: Copy, state: dict) -> str:
@@ -315,62 +236,7 @@ def pick_name(args, home: JoinHome, saved: dict, copy: Copy, state: dict) -> str
         k += 1
 
 
-def request_problem(raw: bytes, name: str, invite: str, kinds_sha256: str) -> tuple[dict, Ed25519PublicKey]:
-    """The checks on a join request (a JoinError says what is wrong): it names this copy, helper, invite and
-    kinds file, and holds a real public key whose key id it states correctly."""
-    try:
-        data = json.loads(raw.decode("utf-8"))
-    except (ValueError, UnicodeDecodeError, RecursionError):
-        raise JoinError(f"the join request for {name} is not readable JSON") from None
-    fields = ("copy", "helper", "key", "key_id", "kinds_sha256", "invite", "made_at")
-    if not isinstance(data, dict) or any(not isinstance(data.get(f), str) for f in fields):
-        raise JoinError(f"the join request for {name} is missing a field ({', '.join(fields)})")
-    if data["copy"] != name or data["helper"] != name + HELPER_SUFFIX:
-        raise JoinError(f"the join request in joins/{name}.json names another copy or helper")
-    if data["invite"] != invite:
-        raise JoinError(f"the join request for {name} names another invite than this one; it is ignored")
-    if data["kinds_sha256"] != kinds_sha256:
-        raise JoinError(f"the join request for {name} was made with another kinds file than this copy's: the "
-                        "other machine must run the same commit as this one. It is ignored")
-    key = public_from_b64(data["key"])
-    github_problem(data, name)
-    github = {f: data[f] for f in GITHUB_FIELDS} if "github" in data else None
-    if data["key_id"] != request_id(data["key"], github):
-        raise JoinError(f"the join request for {name} states a key id that is not what its fields give; it is "
-                        "ignored")
-    return data, key
-
-
-def github_problem(data: dict, name: str) -> None:
-    """The checks on the GitHub part of a request (`person`, `person_key`, `github`): all three or none,
-    each exact; a request with none of them is today's request."""
-    present = [f for f in GITHUB_FIELDS if f in data]
-    if not present:
-        return
-    if len(present) != len(GITHUB_FIELDS) or any(not isinstance(data[f], str) for f in GITHUB_FIELDS):
-        raise JoinError(f"the join request for {name} has some of {', '.join(GITHUB_FIELDS)} but not all of them "
-                        "as text; it is ignored")
-    if not githubkeys.is_login(data["github"]):
-        raise JoinError(f"the join request for {name} names {data['github']!r}, which is not a GitHub login; "
-                        "it is ignored")
-    try:
-        start.check_person(data["person"])
-    except StartError:
-        raise JoinError(f"the join request for {name} names {data['person']!r}, which is not a name a person "
-                        "can have here; it is ignored") from None
-    if data["person"] in (name, name + HELPER_SUFFIX):
-        raise JoinError(f"the join request for {name} names the person {data['person']!r}, the same as the "
-                        "copy or its helper; it is ignored")
-    try:
-        public_from_b64(data["person_key"])
-        if data["person_key"] == data["key"]:
-            raise JoinError("it is the machine's helper key")
-    except JoinError as e:
-        raise JoinError(f"the join request for {name} has a person_key that is not usable ({e}); it is "
-                        "ignored") from None
-
-
-def wait_for_request(home: JoinHome, name: str, invite: str, kinds_sha256: str, seconds: float):
+def wait_for_request(home: JoinHome, name: str, invite: str, kinds_sha256: str, seconds: float, owner_b64: str):
     path = home.requests / f"{name}.json"
     stopped = StartError(f"Stopped waiting for {name}. Nothing was admitted. Run `join invite --name {name}` "
                          "again to carry on (the same code stays good).")
@@ -381,7 +247,7 @@ def wait_for_request(home: JoinHome, name: str, invite: str, kinds_sha256: str, 
             try:
                 raw = read_small(path)
                 if raw is not None:
-                    return raw, *request_problem(raw, name, invite, kinds_sha256)
+                    return raw, *request_problem(raw, name, invite, kinds_sha256, owner_b64)
             except JoinError as e:
                 seen = hashlib.sha256(str(e).encode()).hexdigest()
                 if seen not in complained:
@@ -481,14 +347,15 @@ def github_person_slip(copy: Copy, home: JoinHome, state: dict, name: str, data:
     return text.encode("utf-8"), user
 
 
-def pending_person_request(home: JoinHome, copy: Copy, name: str, invite: str, kinds_sha256: str):
+def pending_person_request(home: JoinHome, copy: Copy, name: str, invite: str, kinds_sha256: str,
+                           owner_b64: str):
     """The request in `joins/` when it is a good one for this invite that asks for a GitHub person whose slip
     this copy does not hold yet; else None."""
     try:
         raw = read_small(home.requests / f"{name}.json")
         if raw is None:
             return None
-        data, _key = request_problem(raw, name, invite, kinds_sha256)
+        data, _key = request_problem(raw, name, invite, kinds_sha256, owner_b64)
     except JoinError:
         return None
     if "github" not in data or person_slip_matches(copy, name, data):
@@ -498,6 +365,15 @@ def pending_person_request(home: JoinHome, copy: Copy, name: str, invite: str, k
 
 def cmd_invite(args) -> int:
     start.check_wait_seconds(args.wait_seconds)
+    if args.person and not args.github:
+        raise JoinError("--person goes with --github (the name for the person who signs with that GitHub login); "
+                        "nothing was made")
+    if args.github is not None and not githubkeys.is_login(args.github):
+        raise JoinError(f"{args.github!r} is not a GitHub login (1 to 39 letters, digits and single hyphens); "
+                        "nothing was made")
+    if args.github and not args.person:
+        raise JoinError("--github needs --person NAME, the name the team will know them by (a name nobody on the "
+                        "team has); nothing was made")
     home, saved, key_path = owner_home(args)
     pub_path = key_path.parent / "owner.pub"
     start.check_owner_key(key_path)
@@ -511,6 +387,11 @@ def cmd_invite(args) -> int:
     copy = Copy.open(home.copy)
     state = read_owner_state(home)
     name = pick_name(args, home, saved, copy, state)
+    if args.github:   # the teammate's `join` refuses these, so they are refused here, before a line is printed
+        start.check_person(args.person)
+        if args.person in (name, name + HELPER_SUFFIX):
+            raise JoinError(f"The person {args.person} cannot share a name with the copy that carries them; name the "
+                            f"copy another way with --name. Nothing was made")
     helper = name + HELPER_SUFFIX
     kinds_sha = copy.kinds.sha256
     entry = state["invites"].get(name)
@@ -519,10 +400,11 @@ def cmd_invite(args) -> int:
     exchange(copy, home.shared, sharing)
     person_only = False
     if entry is not None and (entry.get("admitted") or helper_slip_in(copy, helper)):
-        if pending_person_request(home, copy, name, entry["invite"], kinds_sha) is None:
+        if pending_person_request(home, copy, name, entry["invite"], kinds_sha,
+                                  keys.public_key_b64(copy.owner_public_key)) is None:
             if not entry.get("admitted"):
                 entry.update(admitted=True, admitted_at=now_utc())
-                write_json(home.join, state)
+                save_entry(home, name, entry)
             say(f"{name} is already admitted (its helper slip is in this copy and in the shared folder). "
                 "Nothing new was admitted.")
             return 0
@@ -530,8 +412,16 @@ def cmd_invite(args) -> int:
     if entry is None:
         entry = state["invites"][name] = {"invite": secrets.token_hex(8), "kinds_sha256": kinds_sha,
                                           "created_at": now_utc(), "admitted": False}
-        home.root.mkdir(parents=True, exist_ok=True)
-        write_json(home.join, state)
+        if args.github:
+            entry.update(github=args.github, person=args.person)
+        save_entry(home, name, entry)
+    elif args.github and not entry.get("admitted") and not person_only:
+        if entry.get("github") and entry["github"].lower() != args.github.lower():
+            raise JoinError(f"the invite for {name} was made for the GitHub login {entry['github']}, not "
+                            f"{args.github}; nothing was changed")
+        if entry.get("github") is None:
+            entry.update(github=args.github, person=args.person)
+            save_entry(home, name, entry)
     invite = entry["invite"]
     code = make_code(copy.owner_public_key, kinds_sha, name, invite, git_url)
 
@@ -541,8 +431,19 @@ def cmd_invite(args) -> int:
         say(f"To add the machine {name}, run this on that machine, in the project's folder (its code must be at "
             "the same commit as this machine's):")
         say("")
-        say(f"  {script_line()} {code}")
+        say(f"  {invite_line(code, name, entry)}")
         say("")
+        if switches.is_on("join_paths", copy.root):
+            say(WORDS["install_lead"])
+            say("")
+            say(f"  {install_line(code, name, entry)}")
+            say("")
+            if entry.get("github"):
+                try:
+                    publish_invite(home.shared, code, entry, saved.get("person"))
+                    say(WORDS["invite_file"].format(login=entry["github"]))
+                except (JoinError, OSError) as e:
+                    say(WORDS["invite_file_failed"].format(why=str(e).rstrip(".")))
         say("The code holds nothing secret: this machine's public key, the kinds file's fingerprint, the new "
             "name and an invite number. Give it to the other machine yourself, straight from you (a chat message "
             "or typed in). Whoever controls the code chooses which owner the new machine trusts, so a code that "
@@ -555,8 +456,11 @@ def cmd_invite(args) -> int:
             say(f"Everything else travels through the shared folder ({home.shared}), by the bridge or any synced folder.")
         say(f"Waiting for {name}'s request. Press Ctrl-C to stop; `join invite --name {name}` carries on.")
 
-    raw, data, key = wait_for_request(home, name, invite, kinds_sha, args.wait_seconds)
+    raw, data, key = wait_for_request(home, name, invite, kinds_sha, args.wait_seconds,
+                                      keys.public_key_b64(copy.owner_public_key))
     key_id = data["key_id"]   # worked out again by `request_problem` from the request's own fields
+    login_problem(data, args.github or entry.get("github"), home, name)
+    person_problem(data, entry.get("person"), home, name)
     if "github" in data:
         start.check_helpers(start.project_of(Path.cwd()), {p for p in (start.up_pid(copy.root),) if p})
         who = f", for the person {data['person']} with the GitHub account {data['github']},"
@@ -592,7 +496,7 @@ def cmd_invite(args) -> int:
     entry.update(admitted=True, admitted_at=now_utc(), key_id=key_id)
     if "github" in data:
         entry.update(person=data["person"], github=data["github"])
-    write_json(home.join, state)
+    save_entry(home, name, entry)
     if person_only:
         say(f"Signed and installed the slip for {data['person']} (GitHub account {github_user.login}), and put it "
             f"in {home.slips}.")
@@ -606,10 +510,55 @@ def cmd_invite(args) -> int:
     return 0
 
 
+def shared_files_there(main: Path) -> bool:
+    """The project already has the shared hook files with our entries: the launcher and `.claude/settings.json`."""
+    return (main / hooks.LAUNCHER_PATH).is_file() and hooks.shared_present(main, hooks.SHARED_SETTINGS)
+
+
+def join_hooks(project: Path, copy_root: Path, person: str, mode: str) -> None:
+    """join's hooks step. The project's committed shared hook files are the owner's to change: where they are
+    there only this clone's kit file is written (with one line when they are older than the code's groups);
+    they are written only when missing."""
+    try:
+        _join_hooks(project, copy_root, person, mode)
+    finally:
+        for line in hooks.statusline_sync(project, copy_root):  # on this laptop, whatever the committed files say
+            say(line)
+
+
+def _join_hooks(project: Path, copy_root: Path, person: str, mode: str) -> None:
+    if start.hooks_in_place(project, copy_root, person, mode):
+        return
+    main = hooks.worktrees(project)[0]
+    if shared_files_there(main):
+        hooks.write_kit(main, copy_root, person, mode)
+        if not hooks.shared_current(main, hooks.SHARED_SETTINGS, False, copy_root):
+            say("The project's committed hook files do not match this code and this run's switches (they have fewer moments "
+                "than this laptop's switches want, or more), so only this clone's kit file was written; the next `start` run "
+                "with these switches rewrites the committed files, and until then helpers here run the moments the files have.")
+        rows = start.hook_rows(project)
+        say(f"Wrote this clone's kit file: {sum(1 for r in rows if r['installed'])} of {len(rows)} working folder(s) covered.")
+    else:
+        changed = start.install_hooks(project, copy_root, person, mode)
+        rows = start.hook_rows(project)
+        say(f"Installed the hooks: {sum(1 for r in rows if r['installed'])} of {len(rows)} working folder(s) covered.")
+        for line in start.commit_note(hooks.worktrees(project)[0], changed):
+            say(line)
+
+
 # ---- the joining machine: `join CODE` ----------------------------------------------------------------------
 
-def joiner_home(args, project: Path) -> JoinHome:
-    home = JoinHome(Path(args.home).expanduser().resolve() if args.home else start.default_home(project))
+def in_git_repo(folder: Path) -> bool:
+    try:
+        return subprocess.run(["git", "-C", str(folder), "rev-parse", "--git-dir"], capture_output=True,
+                              check=False).returncode == 0
+    except OSError:
+        return False
+
+
+def joiner_home(args, project: Path | None) -> JoinHome:
+    default = projectless_home() if project is None else start.default_home(project)
+    home = JoinHome(Path(args.home).expanduser().resolve() if args.home else default)
     if home.state.exists():
         raise JoinError(f"{home.root} belongs to a kit that `start` made (the owner's machine); join needs a home of "
                         "its own: give --home with a new folder. Nothing was changed")
@@ -663,6 +612,8 @@ def person_for(args, saved: dict | None, copy_name: str) -> str:
         m = PERSON_OF_COPY.fullmatch(copy_name)
         if m:
             person = m["person"]
+        elif EVENTS is not None:
+            raise JoinError(WORDS["needs_person"])
         else:
             need_terminal("ask your name")
             person = ask("Your name, for the hooks (lowercase, like maya): ")
@@ -702,6 +653,7 @@ def wait_for_own_slip(copy: Copy, home: JoinHome, helper: str, helper_b64: str, 
                       github: dict | None = None) -> None:
     sharing = sync.SlipSharing()
     end = time.monotonic() + seconds
+    interrupted = False
     try:
         while True:
             exchange(copy, home.shared, sharing)
@@ -711,31 +663,136 @@ def wait_for_own_slip(copy: Copy, home: JoinHome, helper: str, helper_b64: str, 
                 break
             time.sleep(POLL)
     except KeyboardInterrupt:
-        pass
+        interrupted = True
     lacking = []
     if not own_slip_state_quiet(copy, helper, helper_b64):
         lacking.append(f"the machine's helper {helper}")
     if github is not None and not own_slip_state_quiet(copy, helper, helper_b64, github) and not lacking:
         lacking.append(f"the person {github['person']}")
     running = start.up_pid(home.copy) is not None
-    raise StartError(f"Stopped waiting for the owner's slip for {' and '.join(lacking) or 'this machine'}. "
-                     + ("This machine's `up` is still running as it was; nothing is half done. " if running else
-                        "Nothing is running yet and nothing is half done. ")
-                     + f"Run the same command again to carry on: {again}")
+    raise StoppedWaiting(f"Stopped waiting for the owner's slip for {' and '.join(lacking) or 'this machine'}. "
+                         + ("This machine's `up` is still running as it was; nothing is half done. " if running else
+                            "Nothing is running yet and nothing is half done. ")
+                         + f"Run the same command again to carry on: {again}", interrupted)
 
 
-def say_back_words(project: Path) -> list[str]:
-    path = project / "CLAUDE.md"
-    with contextlib.suppress(OSError, UnicodeDecodeError):
-        if path.exists() and start.SAY_BACK_SENTENCE in " ".join(path.read_text(encoding="utf-8").split()):
-            return [f"{path} already holds the standing sentence that makes helpers say a signed change back."]
-    return ["For helpers to say a signed change back, add this sentence to the project's CLAUDE.md yourself "
-            f"({path}, as its own paragraph); this command never writes that file:",
-            f"  {start.SAY_BACK_SENTENCE}"]
+def parse_answers(given: list[str] | None) -> dict:
+    """`--answer KEY=yes|no` (repeatable, the last one for a key wins) as {key: "yes"|"no"}; anything else is refused."""
+    answers = {}
+    for item in given or []:
+        key, _, value = item.partition("=")
+        if key not in ANSWER_KEYS or value not in ("yes", "no"):
+            raise JoinError(WORDS["bad_answer"].format(given=item))
+        answers[key] = value
+    return answers
+
+
+def join_opencode(project: Path, home: JoinHome, state: dict, person: str, mode: str, again: str | None = None,
+                  answers: dict | None = None, offers: list | None = None) -> bool:
+    """join's OpenCode step. Our plugin committed in the project is all OpenCode needs (the kit file join already
+    wrote): nothing more. Where it is absent and OpenCode is found on this laptop, asked once on a terminal (the
+    answer kept in `state["opencode_hooks"]`); yes writes only the plugin file and its exclude line, a missing
+    committed file and never a rewrite of the owner's files. An `--answer opencode=...` is used as if typed, with or
+    without a terminal; with no terminal and no answer, a question not asked is added to `offers` (for `--events`).
+    True when `state` changed."""
+    main = hooks.worktrees(project)[0]
+    plugin = hooks.opencode_plugin_state(main)
+    if plugin in ("current", "older") or state.get("opencode_hooks") == "no":
+        return False
+    if plugin == "foreign":
+        # stand-in words (picks page)
+        say(f"{main / hooks.OPENCODE_PLUGIN_PATH} is a file that is not ours, so the OpenCode plugin was not written.")
+        return False
+    given = (answers or {}).get("opencode")
+    answered_now = state.get("opencode_hooks") != "yes"   # written because of an answer this run, not a kept one
+    if state.get("opencode_hooks") != "yes":
+        why = start.opencode_found(project)
+        if why is None:
+            return False
+        if given is None and not (sys.stdin.isatty() and sys.stdout.isatty()):
+            # (`hooks install --shared` would rewrite the files the owner committed, which join never does: join, run
+            # again in a terminal, asks and writes only the plugin file)
+            # stand-in words (picks page)
+            say(f"Not asked (no terminal): OpenCode was found in this project ({why}). To be asked, and to install "
+                f"the plugin for OpenCode, run this again in a terminal: {again or 'the join command you ran'}")
+            if offers is not None:
+                path = str(main / hooks.OPENCODE_PLUGIN_PATH)
+                offers.append({"key": "opencode", "kind": "opencode", "why": why, "file": path,
+                               "text": WORDS["opencode_question"].format(why=why) + " " + WORDS["opencode_file"].format(path=path)})
+            return False
+        answer = given if given is not None else ask(WORDS["opencode_question"].format(why=why) + " (yes/no) ")
+        state["opencode_hooks"] = "yes" if answer.lower() in ("yes", "y") else "no"
+        if state["opencode_hooks"] == "no":
+            return True
+    wrote = hooks.write_opencode_plugin(main)
+    if wrote:
+        # stand-in words (picks page)
+        say(f"Wrote the OpenCode plugin. {start.commit_note(main, [hooks.OPENCODE_PLUGIN_PATH])[0]}")
+        if answered_now:
+            path = str(main / hooks.OPENCODE_PLUGIN_PATH)
+            event("wrote", text=WORDS["wrote_plugin"].format(path=path), files=[path])
+    return True
+
+
+def sentences_not_asked(project: Path, state: dict, filename: str, suffix: str = "", key: str = "sentences",
+                        note: str = "") -> dict | None:
+    """The `offer` event (answered by `--answer KEY=...`) for the standing sentences of `filename` that
+    `start.offer_sentences` could not ask (no terminal) and so left unanswered in `state`; None when none is left
+    or the file cannot be read. `note` is added to the text."""
+    todo = [item for item in start.SENTENCES if not state.get(item[0] + suffix)]
+    path = project / filename
+    try:
+        if path.exists():
+            path.read_bytes().decode("utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+    if not todo:
+        return None
+    what = "these sentences" if len(todo) > 1 else "this sentence"
+    words = WORDS["sentences_add" if path.exists() else "sentences_create"].format(what=what, path=path)
+    return {"key": key, "kind": "sentences", "text": f"{words} {note}".strip(), "file": str(path),
+            "sentences": [item[1] for item in todo]}
+
+
+def sentences_in_file(project: Path, state: dict, filename: str, suffix: str, key: str, answers: dict | None,
+                      offers: list | None) -> bool:
+    """`start.offer_sentences` for one file, answered only by its own `--answer KEY` (`sentences` for `CLAUDE.md`,
+    `sentences_agents` for `AGENTS.md`); with no terminal and no answer the sentences not asked go to `offers`.
+    A file the sentences were written to because of the answer is told as a `wrote` event."""
+    given = (answers or {}).get(key)
+    before = {item[0]: state.get(item[0] + suffix) for item in start.SENTENCES}
+    changed = start.offer_sentences(project, state, start.SENTENCES, filename, suffix, answer=given)
+    if given is None and offers is not None and (item := sentences_not_asked(project, state, filename, suffix, key)):
+        offers.append(item)
+    added = [item[1] for item in start.SENTENCES if before[item[0]] != "added" and state.get(item[0] + suffix) == "added"]
+    if added:
+        path = str(project / filename)
+        what = "the sentences" if len(added) > 1 else "the sentence"
+        event("wrote", text=WORDS["wrote_sentences"].format(what=what, path=path), files=[path])
+    return changed
+
+
+def join_sentences(project: Path, state: dict, answers: dict | None = None, offers: list | None = None) -> bool:
+    """The standing sentences join offers, as start does: `CLAUDE.md` (answer `sentences`), and `AGENTS.md`
+    (answer `sentences_agents`) when OpenCode is in place (our plugin committed, or wanted here) and the project
+    has one. Each answer applies only to its own file. With no terminal and no answer each file's sentences not
+    asked are added to `offers`; the `AGENTS.md` ones too when the OpenCode question was offered and a yes to it
+    would make `AGENTS.md` wanted, so the person can answer both in one go. True when `state` changed."""
+    changed = sentences_in_file(project, state, "CLAUDE.md", "", "sentences", answers, offers)
+    main = hooks.worktrees(project)[0]
+    opencode = state.get("opencode_hooks") == "yes" or hooks.opencode_plugin_state(main) in ("current", "older")
+    if start.agents_offer_wanted(project, {"opencode_hooks": "yes" if opencode else state.get("opencode_hooks")}):
+        changed = sentences_in_file(project, state, "AGENTS.md", "_agents", "sentences_agents", answers, offers) or changed
+    elif (offers is not None and any(o["key"] == "opencode" for o in offers) and "sentences_agents" not in (answers or {})
+          and start.agents_offer_wanted(project, {"opencode_hooks": "yes"})
+          and (item := sentences_not_asked(project, state, "AGENTS.md", "_agents", "sentences_agents", WORDS["agents_only_if"]))):
+        offers.append(item)
+    return changed
 
 
 def cmd_join(args) -> int:
     start.check_wait_seconds(args.wait_seconds)
+    answers = parse_answers(args.answer)
     code = parse_code(args.code)
     if args.github is not None and not args.person:
         raise JoinError("--github needs --person NAME, the name the team will know you by (a name nobody on the "
@@ -744,9 +801,16 @@ def cmd_join(args) -> int:
     if ours != code["kinds_sha256"]:
         raise JoinError("This repo's kinds/team.toml is not the owner machine's: run the same commit as the owner's "
                         "machine, then run this again. Nothing was made")
-    project = start.project_of(Path.cwd())
+    no_project = args.no_project
+    if not no_project and switches.is_on("join_paths") and not in_git_repo(Path.cwd()):
+        no_project = True
+        say(WORDS["no_repo"])
+    project = None if no_project else start.project_of(Path.cwd())
     git = code["transport"] == "git"
     git_url = None
+    if git and project is None:   # piece 2b: a laptop with no project folder in git mode
+        # stand-in words (picks page)
+        raise JoinError("this code is for a repo, so run join in a clone of it (joining with no project folder in git mode is not built yet). Nothing was made")
     if git:   # the code is for the owner's repo: the project here must be a clone of it
         try:
             origin = start.project_origin(project)
@@ -767,7 +831,11 @@ def cmd_join(args) -> int:
     saved = read_json(home.join)
     if saved is not None and saved.get("role") != "joiner":
         raise JoinError(f"{home.join} is not a joining machine's file; nothing was changed")
-    if saved and saved.get("project") != str(project):
+    if saved and no_project and saved.get("project") is not None:
+        raise JoinError(WORDS["no_project_had"].format(home=home.root, project=saved["project"]))
+    if saved and not no_project and "project" in saved and saved["project"] is None:
+        raise JoinError(WORDS["project_had"].format(home=home.root))
+    if saved and not no_project and saved.get("project") != str(project):
         raise JoinError(f"{home.root} belongs to the project at {saved.get('project')}; nothing was changed")
     if saved and (saved.get("share") or "folder") != code["transport"]:
         raise JoinError(f"this machine joined through {'git' if saved.get('share') == 'git' else 'a folder'}, "
@@ -823,13 +891,14 @@ def cmd_join(args) -> int:
     github = None
     if login is not None:   # the person's own carrier key lives here, in this copy's `keys/`
         github = {"person": person, "person_key": start.carrier_public_b64(copy, person), "github": login}
-    key_id = request_id(helper_b64, github)
+    key_id = request_id(helper_b64, github, owner_b64=code["owner_b64"], invite=code["invite"], copy=name,
+                        kinds_sha256=code["kinds_sha256"])
     request_path = home.requests / f"{name}.json"
     old = read_small(request_path)
     wanted = request_bytes(code, helper_b64, key_id, old, github)
     if wanted != old:
         atomic_write(request_path, wanted)
-    state = {"version": 1, "role": "joiner", "project": str(project), "person": person, "copy": name,
+    state = {"version": 1, "role": "joiner", "project": None if project is None else str(project), "person": person, "copy": name,
              "helper": helper, "mode": mode, "home": str(home.root), "copy_dir": str(home.copy),
              "shared": str(home.shared), "invite": code["invite"],
              "owner_key_id": keys.key_id(code["owner_public"])}
@@ -838,9 +907,17 @@ def cmd_join(args) -> int:
     if git:
         state.update(share="git", home_id=home_id, git_url=git_url, git_config=git_config, git_store=str(home.plan),
                      publish=publish)
+    for key, *_ in start.SENTENCES:   # answers kept across runs: this state is rebuilt each run
+        for kept in (key, key + "_agents"):
+            if saved and saved.get(kept):
+                state[kept] = saved[kept]
+    if saved and saved.get("opencode_hooks"):
+        state["opencode_hooks"] = saved["opencode_hooks"]
     if saved != state:
         write_json(home.join, state)
     say(f"Tell the owner this machine's key id: {group4(key_id)}")
+    event("key_id", key_id=key_id, grouped=group4(key_id), copy=name, home=str(home.root), shared=str(home.shared),
+          github=login, person=person)
     if github is not None:
         say(f"(This id covers the machine's key, the name {person}, your GitHub login {login} and your key, so "
             "the owner can tell if any of them was changed on the way.)")
@@ -856,40 +933,97 @@ def cmd_join(args) -> int:
             say(f"Started the bridge to {git_url} (process id {bridge}).")
 
     # -- the owner's slip for this machine's helper --
-    again = f"{shlex.quote(str(JOIN_SCRIPT))} {args.code.strip()}" + (f" --home {shlex.quote(str(home.root))}" if args.home else "")
+    if args.request_only:   # the request is made; the owner's slips are neither waited for nor installed
+        say(WORDS["requested"])
+        event("requested")
+        return 0
+    again = (f"{shlex.quote(str(JOIN_SCRIPT))} {args.code.strip()}" + (" --no-project" if no_project else "")
+             + (f" --home {shlex.quote(str(home.root))}" if args.home else ""))
     if not own_slip_state_quiet(copy, helper, helper_b64, github):
         say(f"Waiting for the owner to admit {name}: the owner's machine shows the key id and asks; the slip "
             f"comes back through {home.shared}. Press Ctrl-C to stop; the same command carries on.")
+        event("waiting")
     wait_for_own_slip(copy, home, helper, helper_b64, args.wait_seconds, again, github)
     say(f"The owner's slip for {helper} is installed.")
     if github is not None:
         say(f"The owner's slip for {person} (GitHub account {login}) is installed.")
+    event("admitted")
 
     # -- up, then the hooks --
     up = start.up_pid(home.copy)
     if up is None:
-        up = start.start_up(home, copy, helper)
+        up = start_up_without_project(home, copy, helper) if project is None else start.start_up(home, copy, helper, project)
         say(f"Started up for {helper} (process id {up}).")
-    rows = start.hook_rows(project)
-    if not start.hooks_in_place(rows, home.copy, person, mode):
-        start.install_hooks(project, home.copy, person, mode)
-        rows = start.hook_rows(project)
-        say(f"Installed the hooks in {sum(1 for r in rows if r['installed'])} working folder(s).")
-
-    for line in say_back_words(project):
-        say(line)
-    have = sum(1 for r in rows if r["installed"])
     stop = f"{shlex.quote(str(JOIN_SCRIPT))} --stop --home {shlex.quote(str(home.root))}"
+    if project is None:   # no project folder: no hooks, no CLAUDE.md sentences, no status line
+        say("")
+        say(f"Ready. The machine {name} has joined the team's record for {person}.")
+        say(WORDS["no_project_ready"])
+        say(f"  The copy folder: {home.copy}")
+        say(f"  up (gatekeeper): running, process id {up}")
+        say(f"  Logs:            {home.logs}")
+        say(f"To stop it (from any folder): {stop}")
+        event("ready", copy_dir=str(home.copy), up_pid=up, project=None)
+        return 0
+    join_hooks(project, home.copy, person, mode)
+    rows = start.hook_rows(project)
+    offers: list | None = [] if EVENTS is not None else None   # what `--events` could not ask, for the app to ask
+    changed = join_opencode(project, home, state, person, mode, again, answers, offers)
+    changed = join_sentences(project, state, answers, offers) or changed
+    if changed:
+        write_json(home.join, state)
+    opencode_have, _total = start.opencode_count(project)
+    have = sum(1 for r in rows if r["installed"])
     say("")
     say(f"Ready. The machine {name} has joined the team's record for {person}.")
     say(f"  The copy folder: {home.copy}")
     say(f"  up (gatekeeper): running, process id {up}")
     if bridge is not None:
         say(f"  Bridge (git):    running, process id {bridge}; the team's plan travels on relate/* branches of {git_url}")
-    say(f"  Hooks:           {have} of {len(rows)} working folders of {project}, in {mode} mode")
+    say(f"  Hooks:           {have} of {len(rows)} working folders of {project} covered now, in {mode} mode")
+    for line in start.uncovered_lines(rows):
+        say(line)
+    if opencode_have:
+        say(start.opencode_closing_line(state))
     say(f"  Logs:            {home.logs}")
     say(f"To stop it (from any folder): {stop}")
+    for item in offers or []:
+        event("offer", **item)
+    event("ready", copy_dir=str(home.copy), up_pid=up, project=str(project))
     return 0
+
+
+def start_up_without_project(home: JoinHome, copy: Copy, helper: str) -> int:
+    """`start.start_up` for a machine with no project folder: the same start and the same checks, but `up` gets no
+    `--project` (`start.start_up` would fall back to the working folder, which is not this machine's project)."""
+    log_path = home.logs / "up.log"
+    offset = log_path.stat().st_size if log_path.exists() else 0
+    proc = start.spawn([sys.executable, "-m", "gatekeeper", "up", str(home.copy), "--shared", str(home.shared),
+                        "--helper", helper], log_path, home.root, drop=("ANTHROPIC_API_KEY",))
+
+    def ready():
+        if proc.poll() is not None:
+            return True
+        try:
+            state = read_json(copy.state_path)
+        except StartError:
+            return False
+        return bool(state and state.get("up") is True and state.get("pid") == proc.pid
+                    and copy.socket_path.exists())
+
+    try:
+        start.wait_until(ready, 180)
+    except BaseException:   # Ctrl-C included: `up` has no process id kept yet, so stop what was started
+        if proc.poll() is None:
+            with contextlib.suppress(OSError):
+                proc.terminate()
+        raise
+    if proc.poll() is not None or start.up_pid(home.copy) != proc.pid:
+        if proc.poll() is None:
+            with contextlib.suppress(OSError):
+                proc.terminate()
+        raise StartError(f"`up` did not start (log: {log_path}): {start.log_tail(log_path, offset)}")
+    return proc.pid
 
 
 def own_slip_state_quiet(copy: Copy, helper: str, helper_b64: str, github: dict | None = None) -> bool:
@@ -900,8 +1034,12 @@ def own_slip_state_quiet(copy: Copy, helper: str, helper_b64: str, github: dict 
 
 def cmd_stop(args) -> int:
     """Stop this machine's `up` (and, in git mode, its bridge) by the rule in CLAUDE.md, and nothing else."""
-    project = start.project_of(Path.cwd())
-    home = JoinHome(Path(args.home).expanduser().resolve() if args.home else start.default_home(project))
+    if args.home:
+        home = JoinHome(Path(args.home).expanduser().resolve())
+    elif args.no_project:
+        home = JoinHome(projectless_home())
+    else:
+        home = JoinHome(start.default_home(start.project_of(Path.cwd())))
     if not home.root.is_dir():
         raise JoinError(f"nothing was started with this --home ({home.root}); nothing to stop")
     code = stop_up(home)
@@ -947,6 +1085,9 @@ def invite_parser() -> argparse.ArgumentParser:
     p.add_argument("--home", metavar="DIR", help="the owner's home (default: the one start made for this project)")
     p.add_argument("--key", metavar="PATH", help="the owner key (default: the one start used)")
     p.add_argument("--name", metavar="COPY", help=f"the new copy's name (default <person>-m2, -m3 ...; at most {NAME_MAX} characters)")
+    p.add_argument("--github", metavar="LOGIN", help="the invite is for a person who signs with this GitHub login: the "
+                   "line then carries --github and --person, and a request from another login is refused")
+    p.add_argument("--person", metavar="NAME", help="with --github: the name the team will know the person by")
     p.add_argument("--key-fingerprint", metavar="FP", help="for a GitHub person: the fingerprint of the `Relate ` key "
                    "to admit, when the newest was not made in the last 30 minutes or there are several")
     p.add_argument("--wait-seconds", type=float, default=WAIT_SECONDS, metavar="N",
@@ -970,11 +1111,20 @@ def join_parser() -> argparse.ArgumentParser:
     p.add_argument("--wait-seconds", type=float, default=WAIT_SECONDS, metavar="N",
                    help=f"how long to wait for the owner's slip (default {WAIT_SECONDS})")
     p.add_argument("--stop", action="store_true", help="stop this machine's up, and nothing else")
+    p.add_argument("--no-project", action="store_true", help="this machine has no project folder: join with a home of "
+                   "its own, install no hooks and start up with no --project (also what happens outside any git repo)")
+    p.add_argument("--request-only", action="store_true", help="make the request and show the key id, then stop; run "
+                   "again without this to wait for the owner's slips and finish")
+    p.add_argument("--answer", action="append", metavar="KEY=yes|no", help="answer a question join would ask, in advance "
+                   "(opencode=yes|no for the OpenCode plugin, sentences=yes|no for the standing sentences in CLAUDE.md, sentences_agents=yes|no for those in AGENTS.md; repeatable)")
+    p.add_argument("--events", action="store_true", help="for the desktop app: one JSON object per line on stdout, "
+                   "nothing else, and never a question")
     return p
 
 
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
+    global EVENTS
     try:
         if argv and argv[0] == "invite":
             return cmd_invite(invite_parser().parse_args(argv[1:]))
@@ -982,15 +1132,39 @@ def main(argv: list[str] | None = None) -> int:
         args = parser.parse_args(argv)
         if args.stop:
             return cmd_stop(args)
+        if args.events:
+            signal.signal(signal.SIGINT, signal.default_int_handler)   # a background start may have it ignored
+            EVENTS = Events()
         if not args.code:
+            if EVENTS is not None:
+                raise JoinError("give the code the owner sent; nothing was made")
             parser.error("give the code the owner's `join invite` printed (or --stop)")
         return cmd_join(args)
     except StartError as e:
-        print(str(e), file=sys.stderr, flush=True)
+        if EVENTS is None:
+            print(str(e), file=sys.stderr, flush=True)
+        else:
+            stopped = isinstance(e, StoppedWaiting)
+            if stopped and e.interrupted:
+                say(WORDS["stopped"])
+            event("error", text=str(e), stopped_waiting=stopped)
         return 1
     except KeyboardInterrupt:
-        print("Stopped. Nothing is half done that the next run cannot carry on from.", file=sys.stderr, flush=True)
+        if EVENTS is None:
+            print("Stopped. Nothing is half done that the next run cannot carry on from.", file=sys.stderr, flush=True)
+        else:
+            say(WORDS["stopped"])
+            event("error", text=WORDS["stopped"], stopped_waiting=True)
         return 1
+    except Exception as e:   # `--events` keeps its promise that stdout is only events
+        if EVENTS is None:
+            raise
+        event("error", text=f"{type(e).__name__}: {e}", stopped_waiting=False)
+        return 1
+    finally:
+        if EVENTS is not None:
+            EVENTS.close()
+            EVENTS = None
 
 
 if __name__ == "__main__":
