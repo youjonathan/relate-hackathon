@@ -883,7 +883,7 @@ class AlwaysOn:
         for d in done:
             where = (f"a note on {d['branch']}" if d.get("note") == "branch" else
                      "a note on this laptop" if d.get("note") == "local" else "no note")
-            print(f"let go: {d['agent']} no longer holds {d['part']} ({d['gone']}); {where}", file=sys.stderr, flush=True)
+            print(f"let go: {d['agent']} no longer holds {d['part']} ({d['gone']}); {where}", file=sys.stderr, flush=True)  # stand-in words (picks page)
         if any(d.get("freed") and d.get("gone") == "process" for d in done):
             self.sync_now.set()
         return done

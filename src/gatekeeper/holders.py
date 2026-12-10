@@ -362,12 +362,12 @@ def main(argv=None) -> int:
         return 0
     from .hooks import local_time, plain
     if not data["parts"]:
-        print("No part is held now.")
+        print("No part is held now.")  # stand-in words (picks page)
     for part in data["parts"]:
         names = ", ".join(f"{_who(h)} since {local_time(h['since']) or '?'}" for h in part["holders"])
         print(f"{plain(part['title'], 80)} ({part['part']}): {names}")
         if part["why"]:
-            print(f"  held by {len(part['holders'])}: {part['why']}")
+            print(f"  held by {len(part['holders'])}: {part['why']}")  # stand-in words (picks page)
     return 0
 
 

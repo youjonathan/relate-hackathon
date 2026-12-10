@@ -50,7 +50,7 @@ def note_text(facts: dict) -> str:
     ]
     lines += [f"- {f}" for f in files[:FILES_SHOWN]]
     if len(files) > FILES_SHOWN:
-        lines.append(f"- and {len(files) - FILES_SHOWN} more")
+        lines.append(f"- and {len(files) - FILES_SHOWN} more")  # stand-in words (picks page)
     lines += ["", "Written by the program from the team's record; nothing here was written by a helper."]  # stand-in words (picks page)
     return "\n".join(lines) + "\n"
 
