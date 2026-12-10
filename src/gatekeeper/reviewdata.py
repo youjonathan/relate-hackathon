@@ -13,13 +13,16 @@ How it is derived, in plain words:
   and the run's tests passed on its work -> "passing"; passed and the tests failed -> "tests-failed"; passed and no
   tests ran -> "reported" (the helper's word alone).
 - The tests are the run's test command on this helper's work, read from its merge line (`tests_passed`). With no
-  merge line that says true or false, the tests did not run.
+  merge line that says true or false, the tests did not run. A merge line refused because the test command changed
+  git's state (`CHANGED_STATE_REASON`) says nothing a person can trust about the tests: they count as not run
+  (`ran` false, `passed` null).
 - A promise names a test only when a test name (`test_x` or `testX`, at least 5 letters) is written in the proof AND
   the same name is on an added line of the helper's diff. A name found in the proof only is not named: never invented.
 - "changed" is a few plain sentences, at most 5: the helper's own commit subjects (oldest first, leaving out the
   run's own commits and any subject holding a path, a file name with an extension, a backtick or a test name), then
-  one sentence counting new and changed files, then, when every promise names a test, one sentence saying a check
-  was added for each promise.
+  one sentence counting new and changed files, then, when every promise names a test, one sentence saying how many
+  checks were added (one for each promise). A helper still working with no files yet has no sentences, and a helper
+  merged by something else (`merged_elsewhere`) has none either: its diff is empty, which says nothing.
 - The caller hides the stored token and private keys in every text of the result.
 """
 from __future__ import annotations
@@ -30,11 +33,16 @@ SENTENCES_MAX = 5
 TEST_NAME = re.compile(r"\b[Tt]est(?:_\w+|[A-Z]\w*)")  # test_name, testName, TestName: not "tests" or "testing"
 CODE_LIKE = re.compile(r"[/`]|\w\.[A-Za-z0-9]{1,5}\b")  # a slash, a backtick, or a file name with an extension
 EMPTY = {"ran": False, "passed": None}
+CHANGED_STATE_REASON = "changed the integration branch's git state"  # the reason `overnight/merge.py` gives for it
+NUMBER_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"]
 
 
 def tests_of(merge: dict | None) -> dict:
     """`{"ran", "passed"}` from the helper's merge view (`agentroutes._merge_view`) or merge line."""
-    passed = (merge or {}).get("tests_passed")
+    merge = merge or {}
+    if CHANGED_STATE_REASON in str(merge.get("reason") or ""):
+        return dict(EMPTY)  # the test command touched git's state: it ran, but its answer is not trusted
+    passed = merge.get("tests_passed")
     if passed is True or passed is False:
         return {"ran": True, "passed": passed}
     return dict(EMPTY)
@@ -128,27 +136,39 @@ def subject_sentences(subjects: list[str], own_prefix: str) -> list[str]:
     return out
 
 
+def checks_sentence(count: int) -> str:
+    """"Added three checks, one for each promise." (number words one to twelve, digits beyond)."""
+    if count == 1:
+        return "Added a check for the promise."  # stand-in words (review of a part)
+    word = NUMBER_WORDS[count] if count < len(NUMBER_WORDS) else str(count)
+    return f"Added {word} checks, one for each promise."  # stand-in words (review of a part)
+
+
 def changed_sentences(subjects: list[str], own_prefix: str, new: int, other: int, every_promise_tested: bool,
                       count_of_promises: int) -> list[str]:
     tail = [count_sentence(new, other)]
     if every_promise_tested and count_of_promises:
-        tail.append("Added a check for each promise." if count_of_promises > 1  # stand-in words (review of a part)
-                    else "Added a check for the promise.")  # stand-in words (review of a part)
+        tail.append(checks_sentence(count_of_promises))
     return subject_sentences(subjects, own_prefix)[:SENTENCES_MAX - len(tail)] + tail
 
 
 def review(record: dict, merge: dict | None, accepted: list[str], session_row: dict | None, subjects: list[str],
-           diff: str, own_prefix: str) -> dict:
+           diff: str, own_prefix: str, merged_elsewhere: bool = False) -> dict:
     """The `review` object. `merge` is the helper's merge view (or null), `accepted` the part's accepted list
     ([] when none), `session_row` the session list row of the helper's session (or null), `subjects` the commit
-    subjects of its branch, oldest first, `diff` its whole diff text."""
+    subjects of its branch, oldest first, `diff` its whole diff text. `merged_elsewhere`: something else merged the branch
+    (the merge line says it was already merged and holds no commit), so the diff is empty and shows nothing of it."""
     ended = bool(record.get("ended_at") or record.get("end_reason"))
     tests = tests_of(merge)
     listed, source = promises(record, accepted, ended, tests, diff)
     new, other = counts(diff)
-    sentences = changed_sentences(subjects, own_prefix, new, other,
-                                  bool(listed) and all(p["test"] for p in listed), len(listed))
+    if merged_elsewhere or (not ended and not (new or other)):
+        sentences = []
+    else:
+        sentences = changed_sentences(subjects, own_prefix, new, other,
+                                      bool(listed) and all(p["test"] for p in listed), len(listed))
     row = session_row or {}
     return {"name": row.get("name") or None, "laptop": row.get("laptop") or None, "ended": ended,
             "finished": record.get("end_reason") == "finished", "promises_from": source, "promises": listed,
-            "tests": tests, "files_new": new, "files_changed": other, "changed": sentences}
+            "tests": tests, "files_new": new, "files_changed": other, "changed": sentences,
+            "merged_elsewhere": bool(merged_elsewhere)}

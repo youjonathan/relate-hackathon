@@ -108,6 +108,21 @@ def test_the_answer_is_read_every_two_seconds_and_the_diff_again_only_when_the_s
     assert out["fetched"].count("/api/agents/run-1/1/diff") == 2
 
 
+def test_the_diff_is_read_again_when_the_merge_changes_and_not_when_nothing_does():
+    done = dict(state="done", can_merge=True, merge_why_not=None)
+    same = [answer(agents=[agent(**done)]), answer(agents=[agent(**done)])]
+    out = run_app(spec(same, hash_="#/review/run-1/1", steps=[{"fire": 2000}, {"fire": 2000}],
+                       extra={"/api/agents/run-1/1/diff": diff_of()}), *SCREENS)
+    assert out["fetched"].count("/api/agents/run-1/1/diff") == 1
+    merge = {"state": "done", "merged": True, "tests_passed": True, "reason": None, "at": "2026-12-10T02:00:00"}
+    for change in ({"state": "running", "merged": None, "tests_passed": None, "reason": None}, {"tests_passed": False},
+                   {"merged": False, "reason": "The tests failed."}, {"at": "2026-12-10T03:00:00"}):
+        both = [answer(agents=[agent(**done, merge=merge)]), answer(agents=[agent(**done, merge={**merge, **change})])]
+        out = run_app(spec(both, hash_="#/review/run-1/1", steps=[{"fire": 2000}, {"fire": 2000}],
+                           extra={"/api/agents/run-1/1/diff": diff_of()}), *SCREENS)
+        assert out["fetched"].count("/api/agents/run-1/1/diff") == 2, change
+
+
 def test_the_address_exposes_its_link_for_the_agents_list():
     out = run_app({"hash": "#/graph", "steps": [{"eval": "App.reviewHref('run 1', 2)"}]}, *SCREENS)
     assert out["values"] == ["#/review/run%201/2"]
@@ -159,6 +174,10 @@ def test_the_name_falls_back_to_the_agents_program_when_the_server_has_none():
     out = view(d=diff_of(review_of(name=None, laptop=None)))
     t = lines_of(out)
     assert "Claude Code finished Pins." in t and "Claude Code" in t and "laptop" not in t
+    assert "Claude Code, Claude Code" not in t and t.count("Claude Code") == 2   # the sentence and the agent line, once each
+    with_laptop = lines_of(view(d=diff_of(review_of(name=None))))
+    assert "Claude Code on emma’s laptop" in with_laptop and "Claude Code, Claude Code" not in with_laptop
+    assert "Built by E Claude Code on emma’s laptop" in lines_of(view("#/review/run-1/1/code", d=diff_of(review_of(name=None))))
     assert text(out["tb"]) == "AI helpers / Claude Code / Pins"
 
 
@@ -202,6 +221,42 @@ def test_one_file_reads_one_file_and_a_finished_helper_with_no_files_says_so():
     assert "No file was changed." in lines_of(none)
     running = view(d=diff_of(review_of(states("not-checked"), ended=False, finished=False), files=[], diff=""), agents=[agent()])
     assert "No file has changed yet." in lines_of(running) and "emma-claude-2 is working on Pins." in lines_of(running)
+
+
+def test_the_closed_view_leaves_paths_out_of_a_merge_reason_and_the_opened_view_shows_it_whole():
+    hooks = "The hooks refused the commit: src/app/Pins.swift and tests/test_pins.py were changed."
+    tests = "The tests failed (see /Users/e/runs/run-1/tests.txt)"
+    cases = [(hooks, "The hooks refused the commit."), (tests, "The tests failed."), ("The branch moved.", "The branch moved."),
+             ("See /tmp/x.txt", "It was not merged.")]
+    for reason, plain in cases:
+        merge = {"state": "done", "merged": False, "reason": reason}
+        closed = view(agents=[agent(state="done", can_merge=True, merge=merge)])
+        assert plain in lines_of(closed), reason
+        shown = re.search(r'<span class="rv-why attn">(.*?)</span>', closed["screen"]).group(1)
+        assert shown == plain and not any(bit in shown for bit in ("/", ".swift", ".py", "tests.txt", "(see")), reason
+        opened = view("#/review/run-1/1/code", agents=[agent(state="done", can_merge=True, merge=merge)])
+        assert reason in text(opened["tb"]), reason
+
+
+def test_a_helper_merged_by_something_else_says_so_and_never_that_no_file_was_changed():
+    rv = review_of(files_new=0, files_changed=0, changed=[], merged_elsewhere=True)
+    gone = diff_of(rv, files=[], diff="")
+    t = lines_of(view(d=gone))
+    assert "It was merged already, so its changes are not shown here." in t
+    assert "No file was changed." not in t and "Changed no files." not in t and "What it changed" not in t
+    assert "It was merged already, so its changes are not shown here." in lines_of(view("#/review/run-1/1/code", d=gone))
+    assert "No file has changed yet." not in lines_of(view("#/review/run-1/1/code", d=gone))
+    assert "It was merged already" not in lines_of(view(d=diff_of(review_of(merged_elsewhere=False))))
+    assert "It was merged already" not in lines_of(view(d=diff_of()))
+
+
+def test_a_helper_still_working_has_no_what_it_changed_list_while_it_has_no_files():
+    working = diff_of(review_of(states("not-checked"), ended=False, finished=False, changed=["Changed no files."]), files=[], diff="")
+    t = lines_of(view(d=working, agents=[agent()]))
+    assert "Changed no files." not in t and "What it changed" not in t and "No file has changed yet." in t
+    assert "Its changes show here once it ends: the run saves its work when the agent stops." in lines_of(view("#/review/run-1/1/code", d=working, agents=[agent()]))
+    with_files = diff_of(review_of(states("not-checked"), ended=False, finished=False, changed=["Made 1 new file."]))
+    assert "What it changed" in lines_of(view(d=with_files, agents=[agent()]))
 
 
 def test_the_foot_button_goes_to_the_opened_route_and_browser_back_returns():
@@ -321,6 +376,25 @@ def test_the_diff_parser_handles_renames_deleted_and_binary_files():
     assert [(f["added"], f["removed"]) for f in files] == [(1, 1), (0, 1), (0, 0)]
     assert files[1]["deleted"] and files[2]["binary"] and not files[0]["isNew"]
     assert [r["k"] for r in files[0]["rows"]] == ["gap", "del", "add"]
+
+
+def test_the_diff_parser_reads_git_quoted_names():
+    text_ = "\n".join(['diff --git "a/caf\\303\\251/m\\303\\274.js" "b/caf\\303\\251/m\\303\\274.js"', "new file mode 100644", "@@ -0,0 +1 @@", "+x",
+                       'diff --git "a/old \\"q\\".txt" "b/new\\ttab.txt"', "similarity index 90%", 'rename from "old \\"q\\".txt"',
+                       'rename to "new\\ttab.txt"', "@@ -1 +1 @@", "-a", "+b",
+                       'diff --git a/plain.txt "b/\\346\\227\\245\\346\\234\\254.txt"', "@@ -1 +1 @@", "-a", "+b", ""])
+    out = run_app({"hash": "#/graph", "steps": [{"eval": "JSON.stringify(App.screenDef('review').parseDiff(%s))" % json.dumps(text_)}]}, *SCREENS)
+    files = json.loads(out["values"][0])
+    assert [f["path"] for f in files] == ["café/mü.js", "new\ttab.txt", "日本.txt"]
+    assert files[0]["isNew"] and [r["k"] for r in files[0]["rows"]] == ["gap", "add"]
+
+
+def test_a_renamed_file_shows_its_lines_under_the_name_the_server_gives():
+    text_ = "\n".join(["diff --git a/src/{old => new}.js b/src/new.js".replace("{old => new}", "old"), "similarity index 90%", "rename from src/old.js",
+                       "rename to src/new.js", "@@ -1 +1 @@", "-a", "+b", ""])
+    d = diff_of(files=[{"path": "src/new.js", "added": 1, "removed": 1}], diff=text_)
+    html = view("#/review/run-1/1/code", d=d)["screen"]
+    assert '<span class="rv-dir">src/</span>new.js' in html and "+b" not in html and "<span>b</span>" in html
 
 
 def test_an_answer_with_no_review_still_draws_the_head_and_the_foot_and_nothing_made_up():

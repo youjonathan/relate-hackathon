@@ -2,7 +2,7 @@
 // each promise is checked and passing, what it changed, and the code itself. #/review/<run>/<n> is the closed view
 // (a summary for anyone), #/review/<run>/<n>/code the opened one (the promises with their tests beside the files and
 // their lines). It reads GET /api/agents every 2 seconds (its own loop, so a refusal's reason can be shown) and
-// GET /api/agents/<run>/<n>/diff once on entering and again when the agent's state changes; the diff answer's
+// GET /api/agents/<run>/<n>/diff once on entering and again when the agent's state or its merge changes; the diff answer's
 // `review` carries the promises and the plain sentences. It writes through POST /api/agents/<run>/<n>/merge only.
 // Every text from the server is set as text, never as markup. A classic script that registers with window.App.
 (function () {
@@ -29,6 +29,8 @@
   var NOT_READ = 'The review could not be read just now.';   // stand-in words (review of a part)
   var RUNNING_NOTE = 'Its changes show here once it ends: the run saves its work when the agent stops.';   // stand-in words (review of a part)
   var NO_FILES = 'No file has changed yet.';   // stand-in words (review of a part)
+  var MERGED_ELSEWHERE = 'It was merged already, so its changes are not shown here.';   // stand-in words (review of a part)
+  var NOT_MERGED = 'It was not merged.';   // stand-in words (review of a part)
 
   var S = null;                  // the shown screen's state; null when it is not shown
 
@@ -96,12 +98,17 @@
     });
   }
 
-  // the diff of the shown agent: asked once on entering and again when the agent's state changes
+  // what the review depends on besides the agent's state: its merge (which decides whether the tests passed)
+  function mergeSig(a) {
+    var m = a && a.merge;
+    return m ? JSON.stringify([m.state, m.merged, m.tests_passed, m.reason, m.at]) : '';
+  }
+  // the diff of the shown agent: asked once on entering and again when the agent's state or its merge changes
   function ensureDiff(ctx) {
     var key = keyOf(ctx);
     if (!S || !key) { if (S) { S.diffKey = null; S.diff = null; S.parsed = null; S.diffFail = false; S.diffState = null; } return; }
     if (!S.loaded) return;   // the first answer says which agent this is
-    var a = agentByKey(key), st = a ? a.state : null;
+    var a = agentByKey(key), st = a ? a.state + '|' + mergeSig(a) : null;
     if (S.diffKey === key && (!a || S.diffState === st)) return;
     var first = S.diffKey !== key;
     S.diffKey = key; S.diffState = st;
@@ -160,19 +167,56 @@
     if (n === 1) return 'Promised: one thing';   // stand-in words (review of a part)
     return 'Promised: ' + (p ? numWord(p) : 'none') + ' of ' + numWord(n) + ' checked and passing';   // stand-in words (review of a part)
   }
+  // a merge reason for the closed view: cut at "(see ...)" or at the first path-like token, trailing punctuation tidied
+  function plainReason(t) {
+    t = oneLine(t);
+    var cut = t.search(/\s*\((?:see|in)\b/i);
+    if (cut >= 0) t = t.slice(0, cut);
+    var words = t.split(/(\s+)/), out = '';
+    for (var i = 0; i < words.length; i++) {
+      if (/[\/\\`]|\w\.[A-Za-z0-9]{1,5}\b/.test(words[i])) break;
+      out += words[i];
+    }
+    out = out.replace(/[\s:;,(\-\u2013\u2014]+$/, '').replace(/\b(?:in|on|at|for|of|see|from|to|and|or|by)$/i, '').replace(/[\s:;,(\-\u2013\u2014]+$/, '');
+    if (!out) return NOT_MERGED;
+    return /[.!?]$/.test(out) ? out : out + '.';
+  }
   function pillHtml(state) {
     var w = STATE_WORDS[state] || STATE_WORDS['not-checked'];
     return '<span class="rv-pill rv-' + w.dot + '"><span class="dot ' + (w.dot === 'hollow' ? 'hollow' : w.dot) + '"></span>' + esc(w.pill) + '</span>';
   }
 
   // ---- the diff, cleaned of git's header lines ----
+  // a git-quoted name ("caf\303\251.js"): the escapes undone, the bytes read as UTF-8
+  function unquote(q) {
+    var bytes = [], enc = new TextEncoder(), esc1 = { n: 10, t: 9, r: 13, b: 8, f: 12, a: 7, v: 11 };
+    for (var i = 0; i < q.length; i++) {
+      var c = q.charAt(i);
+      if (c !== '\\') { enc.encode(c).forEach(function (b) { bytes.push(b); }); continue; }
+      var d = q.charAt(i + 1);
+      if (/[0-7]/.test(d)) {
+        var o = /^[0-7]{1,3}/.exec(q.slice(i + 1))[0];
+        bytes.push(parseInt(o, 8) & 255); i += o.length;
+      } else {
+        if (esc1[d] != null) bytes.push(esc1[d]); else enc.encode(d).forEach(function (b) { bytes.push(b); });
+        i += 1;
+      }
+    }
+    return new TextDecoder('utf-8').decode(new Uint8Array(bytes));
+  }
+  function quotedName(rest) {   // the name in `"..."` (git quotes a name with odd characters), else null
+    var m = /^"((?:[^"\\]|\\.)*)"$/.exec(rest);
+    return m ? unquote(m[1]) : null;
+  }
   function parseDiff(text) {
     var files = [], f = null, o = 0, n = 0, inHunk = false;
     String(text == null ? '' : text).split('\n').forEach(function (l) {
       var m;
       if (l.indexOf('diff --git ') === 0) {
-        m = / b\/(.*)$/.exec(l);
-        f = { path: m ? m[1] : l.slice(11), isNew: false, deleted: false, binary: false, added: 0, removed: 0, rows: [] };
+        m = / "b\/((?:[^"\\]|\\.)*)"$/.exec(l);   // a quoted name: git writes "b/..." with escapes
+        var quoted = m ? unquote(m[1]) : null;
+        if (!m) m = / b\/(.*)$/.exec(l);
+        f = { path: quoted != null ? quoted : m ? m[1] : l.slice(11), isNew: false, deleted: false, binary: false, added: 0, removed: 0, rows: [] };
         files.push(f); inHunk = false;
         return;
       }
@@ -181,7 +225,7 @@
         if (l.indexOf('new file mode') === 0) f.isNew = true;
         else if (l.indexOf('deleted file mode') === 0) f.deleted = true;
         else if (l.indexOf('Binary files') === 0) f.binary = true;
-        else if (l.indexOf('rename to ') === 0) f.path = l.slice(10);
+        else if (l.indexOf('rename to ') === 0) { var qn = quotedName(l.slice(10)); f.path = qn != null ? qn : l.slice(10); }
         else if (l.indexOf('@@') === 0) inHunk = true;
         else return;
         if (!inHunk) return;
@@ -247,7 +291,7 @@
     } else if (m && m.state === 'done' && m.merged) {
       h += U.pill('go', 'Merged');
     } else {
-      if (m && m.state === 'done') h += '<span class="rv-why attn">' + esc(oneLine(m.reason || 'It was not merged.')) + '</span>';
+      if (m && m.state === 'done') h += '<span class="rv-why attn">' + esc(small ? oneLine(m.reason || NOT_MERGED) : plainReason(m.reason || NOT_MERGED)) + '</span>';
       if (a.can_merge) h += '<span class="btn pri' + sz + '" data-rv="merge" data-key="' + esc(key) + '">' + mergeLabel() + '</span>';
       else {
         h += '<span class="btn pri' + sz + ' off">' + mergeLabel() + '</span>';
@@ -279,8 +323,9 @@
   // ---- the closed view ----
   function whoHtml(a) {
     var r = review(), name = nameOf(a), laptop = r && r.laptop ? oneLine(r.laptop) : '';
-    return '<span class="av">' + esc(U.first(name)) + '</span><span><b>' + esc(name) + '</b>, ' + esc(programOf(a)) +
-      (laptop ? ' on ' + esc(laptop) + '’s laptop' : '') + '</span>';   // stand-in words (review of a part)
+    var on = laptop ? ' on ' + esc(laptop) + '’s laptop' : '';   // stand-in words (review of a part)
+    if (!(r && r.name)) return '<span class="av">' + esc(U.first(name)) + '</span><span>' + esc(programOf(a)) + on + '</span>';   // no session name: the program once
+    return '<span class="av">' + esc(U.first(name)) + '</span><span><b>' + esc(name) + '</b>, ' + esc(programOf(a)) + on + '</span>';
   }
   function closedHtml(ctx, a) {
     var r = review(), title = partTitleOf(a), d = S.diff;
@@ -300,16 +345,17 @@
       ps.forEach(function (p) { h += '<div class="rv-prom"><div class="rv-pt">' + esc(oneLine(p.text)) + '</div>' + pillHtml(p.state) + '</div>'; });
       h += '</div>';
     }
+    var running = !!(a && a.state === 'running'), nf = (d.files || []).length, elsewhere = !!(r && r.merged_elsewhere);
     var ch = ((r && r.changed) || []).filter(function (t) { return oneLine(t).trim() !== ''; });
+    if (elsewhere || (running && !nf)) ch = [];   // nothing true to say yet, or nothing shown of a branch merged by something else
     if (ch.length) {
       h += '<div class="rv-chg"><div class="rv-lab">What it changed</div><ul>';   // stand-in words (review of a part)
       ch.forEach(function (t) { h += '<li>' + esc(oneLine(t)) + '</li>'; });
       h += '</ul></div>';
     }
-    var nf = (d.files || []).length, running = !!(a && a.state === 'running');
     h += '<div class="rv-foot"><span class="rv-open" data-go="' + esc(codeHref(ctx)) + '" role="link" tabindex="0">See the code changes' +
       ico('<path d="M5.5 3.5L9 7l-3.5 3.5"/>') + '</span>' +   // stand-in words (review of a part)
-      '<span>' + (nf ? (nf === 1 ? '1 file' : nf + ' files') + ', nothing else touched.' : (running ? 'No file has changed yet.' : 'No file was changed.')) + '</span></div>';   // stand-in words (review of a part)
+      '<span>' + (elsewhere ? MERGED_ELSEWHERE : nf ? (nf === 1 ? '1 file' : nf + ' files') + ', nothing else touched.' : (running ? 'No file has changed yet.' : 'No file was changed.')) + '</span></div>';   // stand-in words (review of a part)
     return h + '</div>';
   }
 
@@ -326,8 +372,12 @@
           (p.test ? '<span class="rv-testn">' + esc(oneLine(p.test)) + '</span>' : '<span class="rv-testn rv-words">' + esc(w.pill) + '</span>') + '</div>';
       });
     } else if (r) left += '<div class="note">' + esc(r.ended ? 'Its part had no promises written down.' : 'Its part has no promises written down.') + '</div>';   // stand-in words (review of a part)
-    if (a) left += '<div class="rv-lab rv-gap">Built by</div><div class="rv-agent">' + '<span class="av">' + esc(U.first(nameOf(a))) + '</span><div><b>' + esc(nameOf(a)) + '</b><div class="rv-s">' +
-      esc(programOf(a)) + (r && r.laptop ? ' on ' + esc(oneLine(r.laptop)) + '’s laptop' : '') + '</div></div></div>';   // stand-in words (review of a part)
+    if (a) {
+      var on = r && r.laptop ? ' on ' + esc(oneLine(r.laptop)) + '’s laptop' : '';   // stand-in words (review of a part)
+      left += '<div class="rv-lab rv-gap">Built by</div><div class="rv-agent"><span class="av">' + esc(U.first(nameOf(a))) + '</span>' +
+        (r && r.name ? '<div><b>' + esc(nameOf(a)) + '</b><div class="rv-s">' + esc(programOf(a)) + on + '</div></div>' :
+          '<div><b>' + esc(programOf(a)) + on + '</b></div>') + '</div>';
+    }
     left += '</div>';
     var right = '<div class="rv-r">';
     if (d) {
@@ -335,6 +385,7 @@
       right += '<div class="rv-filesbar"><span class="rv-t">' + (t.files === 1 ? '1 file' : t.files + ' files') + '</span><span class="rv-stat rv-add">+' + esc(t.added) + '</span><span class="rv-stat rv-del">−' + esc(t.removed) + '</span><span class="grow"></span>' +
         '<span class="rv-mono">' + esc(oneLine(d.branch)) + (d.against ? ' against ' + esc(oneLine(d.against)) : '') + '</span></div>';   // stand-in words (review of a part)
       if (a && a.state === 'running' && !(d.files || []).length) right += '<div class="note">' + esc(RUNNING_NOTE) + '</div>';
+      else if (r && r.merged_elsewhere && !bl.length) right += '<div class="note">' + esc(MERGED_ELSEWHERE) + '</div>';
       else if (!bl.length) right += '<div class="note">' + esc(NO_FILES) + '</div>';
       else bl.forEach(function (b) { right += fileHtml(b); });
       if (d.cut) right += '<div class="note rv-cut">' + esc(CUT_NOTE) + '</div>';

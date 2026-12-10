@@ -15,9 +15,10 @@ VERDICT = {"all_passed": True, "items": [{"k": 1, "item": "Pinned copies stay", 
                                           "proof": "test_pinnedCopy checks it"}]}
 
 
-def build(record=None, merge=None, accepted=(), row=None, subjects=(), diff=ADDED):
+def build(record=None, merge=None, accepted=(), row=None, subjects=(), diff=ADDED, merged_elsewhere=False):
     base = {"ended_at": "2026-12-10T01:00:00", "end_reason": "finished", "done_when": VERDICT}
-    return reviewdata.review({**base, **(record or {})}, merge, list(accepted), row, list(subjects), diff, PREFIX)
+    return reviewdata.review({**base, **(record or {})}, merge, list(accepted), row, list(subjects), diff, PREFIX,
+                             merged_elsewhere=merged_elsewhere)
 
 
 def states(**kw):
@@ -80,6 +81,7 @@ def test_changed_keeps_plain_subjects_and_counts_the_files():
                 "rename notes.py", "Add test_pinnedCopy", "Plain one."]
     got = build(subjects=subjects)["changed"]
     assert got == ["Pinned copies are kept.", "Plain one.", "Made 1 new file.", "Added a check for the promise."]
+    assert build(record={"ended_at": None, "end_reason": None}, diff="")["changed"] == []   # still working, no files yet
     for sentence in got:
         assert "/" not in sentence and "`" not in sentence and "test_" not in sentence
 
@@ -100,6 +102,32 @@ def test_the_count_sentences_and_the_five_sentence_cap():
     assert two["changed"][-1] == "Added a check for each promise."
     untested = build(diff="diff --git a/x b/x\n+1\n")
     assert untested["changed"] == ["Changed 1 file."]
+
+
+def test_the_checks_sentence_counts_with_number_words_to_twelve():
+    assert reviewdata.checks_sentence(1) == "Added a check for the promise."
+    assert reviewdata.checks_sentence(2) == "Added two checks, one for each promise."
+    assert reviewdata.checks_sentence(3) == "Added three checks, one for each promise."
+    assert reviewdata.checks_sentence(12) == "Added twelve checks, one for each promise."
+    assert reviewdata.checks_sentence(13) == "Added 13 checks, one for each promise."
+    three = {"done_when": {"items": [{"k": k, "item": "i", "passed": True, "proof": "test_pinnedCopy"} for k in (1, 2, 3)]}}
+    assert build(record=three)["changed"][-1] == "Added three checks, one for each promise."
+
+
+def test_tests_of_does_not_trust_a_merge_refused_because_the_test_command_changed_git():
+    changed = {"merged": False, "tests_passed": True,
+               "reason": "the test command changed the integration branch's git state"}
+    assert reviewdata.tests_of(changed) == {"ran": False, "passed": None}
+    assert reviewdata.tests_of({**changed, "tests_passed": False}) == {"ran": False, "passed": None}
+    assert states(merge=changed) == ["reported"]   # the helper's word alone: never "passing"
+    assert reviewdata.tests_of({"merged": False, "tests_passed": True, "reason": "x"}) == {"ran": True, "passed": True}
+    assert reviewdata.tests_of({"merged": False, "tests_passed": False, "reason": "x"}) == {"ran": True, "passed": False}
+
+
+def test_a_helper_merged_by_something_else_is_marked_and_has_no_changed_sentences():
+    got = build(subjects=["plain one"], diff="", merged_elsewhere=True)
+    assert got["merged_elsewhere"] is True and got["changed"] == [] and (got["files_new"], got["files_changed"]) == (0, 0)
+    assert build()["merged_elsewhere"] is False
 
 
 def test_the_name_laptop_and_ended_flags():
@@ -151,3 +179,76 @@ def test_the_diff_route_carries_the_review_and_hides_a_token(page, kitchen, monk
         {"n": 2, "branch": branch, "merged": False, "tests_passed": True, "reason": "x", "at": "2026-12-10T02:00:00"}) + "\n")
     page.server.agents_state.cache.clear()
     assert page.get(f"/api/agents/{run.root.name}/2/diff")[1]["review"]["promises"][0]["state"] == "passing"
+
+
+def commit_edit(kitchen, run, name, edit):
+    """A branch off the run's branch with one commit made by `edit(folder)`, which changes files in the folder."""
+    integration = json.loads(run.run_json.read_text())["integration_branch"]
+    folder = kitchen.world.tmp / f"wt-{name.replace('/', '-')}"
+    repo = str(kitchen.repo)
+    subprocess.run(["git", "-C", repo, "worktree", "add", "-q", "-b", name, str(folder), integration], check=True)
+    edit(folder)
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", str(folder)]
+    subprocess.run([*git, "add", "-A"], check=True)
+    subprocess.run([*git, "commit", "-q", "--no-verify", "-m", "edit"], check=True)
+    subprocess.run(["git", "-C", repo, "worktree", "remove", str(folder)], check=True)
+
+
+def test_the_files_list_names_a_renamed_file_by_its_new_path_and_a_non_ascii_name_whole(page, kitchen):
+    run = ended_run(page, kitchen, [CHOICE_MATCH], slow(1))
+    integration = json.loads(run.run_json.read_text())["integration_branch"]
+    tracked = subprocess.run(["git", "-C", str(kitchen.repo), "ls-tree", "-r", "--name-only", integration],
+                             capture_output=True, text=True, check=True).stdout.splitlines()
+    old = next(f for f in tracked if (kitchen.repo / f).is_file() and (kitchen.repo / f).stat().st_size > 40)
+
+    def edit(folder):
+        (folder / "moved dir").mkdir()
+        subprocess.run(["git", "-C", str(folder), "mv", old, "moved dir/renamed.txt"], check=True)
+        (folder / "caf\u00e9 \u65e5\u672c.py").write_text("x = 1\n")
+    branch = f"overnight/{run.root.name}/names"
+    commit_edit(kitchen, run, branch, edit)
+    add_helper(run, 2, branch, ended_at="2026-12-10T01:00:00", end_reason="finished")
+    page.server.agents_state.cache.clear()
+    code, answer = page.get(f"/api/agents/{run.root.name}/2/diff")
+    assert code == 200, answer
+    paths = sorted(f["path"] for f in answer["files"])
+    assert paths == sorted(["moved dir/renamed.txt", "caf\u00e9 \u65e5\u672c.py"])
+    assert not [f for f in answer["files"] if "=>" in f["path"] or "{" in f["path"]]
+    renamed = next(f for f in answer["files"] if f["path"] == "moved dir/renamed.txt")
+    assert (renamed["added"], renamed["removed"]) == (0, 0)  # a pure rename moves the lines, it changes none
+    assert "rename to moved dir/renamed.txt" in answer["diff"] or 'rename to "moved dir/renamed.txt"' in answer["diff"]
+
+
+def test_a_helper_merged_by_something_else_is_marked_in_the_route(page, kitchen):
+    run = ended_run(page, kitchen, [CHOICE_MATCH], slow(1))
+    integration = json.loads(run.run_json.read_text())["integration_branch"]
+    branch = f"overnight/{run.root.name}/elsewhere"
+    subprocess.run(["git", "-C", str(kitchen.repo), "branch", branch, integration], check=True)
+    add_helper(run, 2, branch, ended_at="2026-12-10T01:00:00", end_reason="finished")
+    merges = layout.read_jsonl(run.merges)
+    run.merges.write_text("".join(json.dumps(m) + "\n" for m in merges) + json.dumps(
+        {"n": 2, "branch": branch, "merged": True, "commit": None, "tests_passed": None,
+         "reason": "It is already merged", "at": "2026-12-10T02:00:00"}) + "\n")
+    page.server.agents_state.cache.clear()
+    code, answer = page.get(f"/api/agents/{run.root.name}/2/diff")
+    assert code == 200, answer
+    assert answer["files"] == [] and answer["review"]["merged_elsewhere"] is True and answer["review"]["changed"] == []
+    page.server.agents_state.cache.clear()
+    other = page.get(f"/api/agents/{run.root.name}/1/diff")[1]
+    assert other["review"]["merged_elsewhere"] is False
+
+
+def test_the_diff_route_reuses_the_cached_sessions_read(page, kitchen, monkeypatch):
+    from gatekeeper import agentroutes
+    run = ended_run(page, kitchen, [CHOICE_MATCH], slow(1))
+    calls = []
+    real = agentroutes.sessions.show
+
+    def counting(*a, **k):
+        calls.append(1)
+        return real(*a, **k)
+    monkeypatch.setattr(agentroutes.sessions, "show", counting)
+    page.server.agents_state.cache.clear()
+    assert page.get("/api/agents")[0] == 200
+    assert page.get(f"/api/agents/{run.root.name}/1/diff")[0] == 200
+    assert len(calls) == 1
