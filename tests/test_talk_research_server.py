@@ -10,6 +10,7 @@ import pytest
 from gatekeeper import research, talk, talkacts, talkchat, talkrecords, talkwrites
 from gatekeeper.appwrites import WriteError
 from talk_standin import rules as standin_rules
+from test_talk_records import world  # noqa: F401  (the team copies whose helpers may record talk turns)
 
 JONATHAN = "jonathan"
 TURN = "talkturn-jonathan-0123456789abcdef"
@@ -407,3 +408,20 @@ def test_the_write_up_tap_goes_through_the_feed_button_to_the_turn(tw):
     with pytest.raises(WriteError) as e:
         chat._do(TURN + ":other", "writeup", None, {"edit": None}, "team", None, None, None, None, {})
     assert e.value.status == 404
+
+
+# ---- the reads, against a real copy ----
+def test_the_shelf_reads_parse_on_a_copy_with_the_shelfs_kinds_and_answer_nothing_when_nothing_was_written(world):
+    from gatekeeper.pagedata import PageData
+    data = PageData(world.laptop)
+    try:
+        assert talkrecords.shelf_kinds_allow(research._kinds_in_force(world.laptop))
+        assert talkrecords.read_research(data) == {"reports": [], "runs": []}
+        assert talkrecords.read_quotes(data) == {}
+        assert talk.shelf_reports(data) == []
+    finally:
+        data.close()
+
+
+def test_a_report_written_before_the_shelf_is_titled_by_its_day():
+    assert talkrecords._day_title("2026-12-09T10:00:00Z") == "Research of 9 December" and talkrecords._day_title("") == "Research"
