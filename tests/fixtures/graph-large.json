@@ -29,7 +29,7 @@
   {
    "id": "agent-big-05",
    "kind": "Agent",
-   "name": "Dana's Claude Code helper for the row"
+   "name": "Dana's Claude Code helper for paste"
   },
   {
    "id": "agent-big-06",
@@ -64,42 +64,42 @@
   {
    "id": "choice-p01",
    "kind": "Choice",
-   "name": "Background saver"
+   "name": "Copy catching"
   },
   {
    "id": "choice-p02",
    "kind": "Choice",
-   "name": "Copy alerts"
+   "name": "Copy pop-ups"
   },
   {
    "id": "choice-p03",
    "kind": "Choice",
-   "name": "Account sign-in"
+   "name": "Sign in by key"
   },
   {
    "id": "choice-p04",
    "kind": "Choice",
-   "name": "Laptop link"
+   "name": "Sync link"
   },
   {
    "id": "choice-p05",
    "kind": "Choice",
-   "name": "History"
+   "name": "Copy history"
   },
   {
    "id": "choice-p06",
    "kind": "Choice",
-   "name": "Pins"
+   "name": "Pin board"
   },
   {
    "id": "choice-p07",
    "kind": "Choice",
-   "name": "Keyboard row"
+   "name": "Paste"
   },
   {
    "id": "choice-p08",
    "kind": "Choice",
-   "name": "Tap to paste a copy"
+   "name": "Tap to paste a copy from the panel"
   },
   {
    "id": "choice-p09",
@@ -109,52 +109,52 @@
   {
    "id": "choice-p10",
    "kind": "Choice",
-   "name": "List of your devices"
+   "name": "List of linked devices"
   },
   {
    "id": "choice-p11",
    "kind": "Choice",
-   "name": "Weekly email of old copies"
+   "name": "Weekly email digest of past copies"
   },
   {
    "id": "choice-p12",
    "kind": "Choice",
-   "name": "Setup screen for first-time users"
+   "name": "Setup screen for first-time copy users"
   },
   {
    "id": "choice-p13",
    "kind": "Choice",
-   "name": "Share a copy with a friend"
+   "name": "Share your copies"
   },
   {
    "id": "choice-p14",
    "kind": "Choice",
-   "name": "Skip passwords and codes"
+   "name": "No passwords needed"
   },
   {
    "id": "choice-p15",
    "kind": "Choice",
-   "name": "Pin from the keyboard row"
+   "name": "Pin using the keys"
   },
   {
    "id": "choice-p16",
    "kind": "Choice",
-   "name": "Weekly report of what you copied"
+   "name": "Weekly report of what you have copied"
   },
   {
    "id": "choice-p17",
    "kind": "Choice",
-   "name": "Menu-bar list on the laptop"
+   "name": "Menu-bar list on a Macbook"
   },
   {
    "id": "choice-p18",
    "kind": "Choice",
-   "name": "Export history to a file"
+   "name": "Export history to file"
   },
   {
    "id": "choice-p19",
    "kind": "Choice",
-   "name": "Dark mode for the keyboard row"
+   "name": "Dark mode for the keyboard row window"
   },
   {
    "id": "choice-p20",
@@ -259,62 +259,62 @@
   {
    "id": "work-big-00",
    "kind": "Work",
-   "name": "Background saver"
+   "name": "Copy catching"
   },
   {
    "id": "work-big-01",
    "kind": "Work",
-   "name": "Copy alerts"
+   "name": "Copy pop-ups"
   },
   {
    "id": "work-big-02",
    "kind": "Work",
-   "name": "Pins"
+   "name": "Pin board"
   },
   {
    "id": "work-big-03",
    "kind": "Work",
-   "name": "Account sign-in"
+   "name": "Sign in by key"
   },
   {
    "id": "work-big-04",
    "kind": "Work",
-   "name": "History"
+   "name": "Copy history"
   },
   {
    "id": "work-big-05",
    "kind": "Work",
-   "name": "Keyboard row"
+   "name": "Paste"
   },
   {
    "id": "work-big-06",
    "kind": "Work",
-   "name": "Tap to paste a copy"
+   "name": "Tap to paste a copy from the panel"
   },
   {
    "id": "work-big-07",
    "kind": "Work",
-   "name": "Pin from the keyboard row"
+   "name": "Pin using the keys"
   },
   {
    "id": "work-big-08",
    "kind": "Work",
-   "name": "Laptop link"
+   "name": "Sync link"
   },
   {
    "id": "work-big-09",
    "kind": "Work",
-   "name": "Weekly report of what you copied"
+   "name": "Weekly report of what you have copied"
   },
   {
    "id": "work-big-10",
    "kind": "Work",
-   "name": "Setup screen for first-time users"
+   "name": "Setup screen for first-time copy users"
   },
   {
    "id": "work-big-11",
    "kind": "Work",
-   "name": "Dark mode for the keyboard row"
+   "name": "Dark mode for the keyboard row window"
   },
   {
    "id": "work-big-x0",
@@ -324,7 +324,7 @@
   {
    "id": "work-big-x1",
    "kind": "Work",
-   "name": "Menu-bar list on the laptop"
+   "name": "Menu-bar list on a Macbook"
   }
  ],
  "links": [
@@ -883,12 +883,12 @@
      {
       "id": "choice-p01",
       "kind": "Choice",
-      "name": "Background saver"
+      "name": "Copy catching"
      },
      {
       "id": "work-big-00",
       "kind": "Work",
-      "name": "Background saver"
+      "name": "Copy catching"
      },
      {
       "id": "agent-big-00",
@@ -931,17 +931,17 @@
      {
       "id": "choice-p01",
       "kind": "Choice",
-      "name": "Background saver"
+      "name": "Copy catching"
      },
      {
       "id": "choice-p02",
       "kind": "Choice",
-      "name": "Copy alerts"
+      "name": "Copy pop-ups"
      },
      {
       "id": "work-big-01",
       "kind": "Work",
-      "name": "Copy alerts"
+      "name": "Copy pop-ups"
      },
      {
       "id": "agent-big-01",
@@ -989,12 +989,12 @@
      {
       "id": "choice-p03",
       "kind": "Choice",
-      "name": "Account sign-in"
+      "name": "Sign in by key"
      },
      {
       "id": "work-big-03",
       "kind": "Work",
-      "name": "Account sign-in"
+      "name": "Sign in by key"
      },
      {
       "id": "file-clipboard.py",
@@ -1004,7 +1004,7 @@
      {
       "id": "work-big-02",
       "kind": "Work",
-      "name": "Pins"
+      "name": "Pin board"
      },
      {
       "id": "agent-big-02",
@@ -1057,12 +1057,12 @@
      {
       "id": "choice-p03",
       "kind": "Choice",
-      "name": "Account sign-in"
+      "name": "Sign in by key"
      },
      {
       "id": "work-big-03",
       "kind": "Work",
-      "name": "Account sign-in"
+      "name": "Sign in by key"
      },
      {
       "id": "agent-big-03",
@@ -1105,12 +1105,12 @@
      {
       "id": "choice-p05",
       "kind": "Choice",
-      "name": "History"
+      "name": "Copy history"
      },
      {
       "id": "work-big-04",
       "kind": "Work",
-      "name": "History"
+      "name": "Copy history"
      },
      {
       "id": "agent-big-04",
@@ -1142,7 +1142,7 @@
    "heard_at": "2026-11-28T11:02:07Z",
    "helper": "agent-big-05",
    "lit": true,
-   "name": "Dana's Claude Code helper for the row",
+   "name": "Dana's Claude Code helper for paste",
    "path": {
     "items": [
      {
@@ -1153,12 +1153,12 @@
      {
       "id": "choice-p15",
       "kind": "Choice",
-      "name": "Pin from the keyboard row"
+      "name": "Pin using the keys"
      },
      {
       "id": "work-big-07",
       "kind": "Work",
-      "name": "Pin from the keyboard row"
+      "name": "Pin using the keys"
      },
      {
       "id": "file-keyboard.swift",
@@ -1168,12 +1168,12 @@
      {
       "id": "work-big-05",
       "kind": "Work",
-      "name": "Keyboard row"
+      "name": "Paste"
      },
      {
       "id": "agent-big-05",
       "kind": "Agent",
-      "name": "Dana's Claude Code helper for the row"
+      "name": "Dana's Claude Code helper for paste"
      }
     ],
     "links": [
@@ -1221,17 +1221,17 @@
      {
       "id": "choice-p07",
       "kind": "Choice",
-      "name": "Keyboard row"
+      "name": "Paste"
      },
      {
       "id": "choice-p08",
       "kind": "Choice",
-      "name": "Tap to paste a copy"
+      "name": "Tap to paste a copy from the panel"
      },
      {
       "id": "work-big-06",
       "kind": "Work",
-      "name": "Tap to paste a copy"
+      "name": "Tap to paste a copy from the panel"
      },
      {
       "id": "agent-big-06",
@@ -1279,12 +1279,12 @@
      {
       "id": "choice-p15",
       "kind": "Choice",
-      "name": "Pin from the keyboard row"
+      "name": "Pin using the keys"
      },
      {
       "id": "work-big-07",
       "kind": "Work",
-      "name": "Pin from the keyboard row"
+      "name": "Pin using the keys"
      },
      {
       "id": "agent-big-07",
@@ -1327,17 +1327,17 @@
      {
       "id": "choice-p03",
       "kind": "Choice",
-      "name": "Account sign-in"
+      "name": "Sign in by key"
      },
      {
       "id": "choice-p04",
       "kind": "Choice",
-      "name": "Laptop link"
+      "name": "Sync link"
      },
      {
       "id": "work-big-08",
       "kind": "Work",
-      "name": "Laptop link"
+      "name": "Sync link"
      },
      {
       "id": "agent-big-08",
@@ -1385,12 +1385,12 @@
      {
       "id": "choice-p12",
       "kind": "Choice",
-      "name": "Setup screen for first-time users"
+      "name": "Setup screen for first-time copy users"
      },
      {
       "id": "work-big-10",
       "kind": "Work",
-      "name": "Setup screen for first-time users"
+      "name": "Setup screen for first-time copy users"
      },
      {
       "id": "file-copied.py",
@@ -1400,7 +1400,7 @@
      {
       "id": "work-big-09",
       "kind": "Work",
-      "name": "Weekly report of what you copied"
+      "name": "Weekly report of what you have copied"
      },
      {
       "id": "agent-big-09",
@@ -1453,12 +1453,12 @@
      {
       "id": "choice-p12",
       "kind": "Choice",
-      "name": "Setup screen for first-time users"
+      "name": "Setup screen for first-time copy users"
      },
      {
       "id": "work-big-10",
       "kind": "Work",
-      "name": "Setup screen for first-time users"
+      "name": "Setup screen for first-time copy users"
      },
      {
       "id": "agent-big-10",
@@ -1501,17 +1501,17 @@
      {
       "id": "choice-p12",
       "kind": "Choice",
-      "name": "Setup screen for first-time users"
+      "name": "Setup screen for first-time copy users"
      },
      {
       "id": "choice-p19",
       "kind": "Choice",
-      "name": "Dark mode for the keyboard row"
+      "name": "Dark mode for the keyboard row window"
      },
      {
       "id": "work-big-11",
       "kind": "Work",
-      "name": "Dark mode for the keyboard row"
+      "name": "Dark mode for the keyboard row window"
      },
      {
       "id": "agent-big-11",

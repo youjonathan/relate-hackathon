@@ -70,25 +70,25 @@ def large():
     link(V, "person-big", "SIGNED_BY"); link(OLD, "person-big", "SIGNED_BY")
 
     parts = [  # id, name, state, parent (a part it sits under), needs (a part it needs)
-        ("p01", "Background saver", "dropped", None, None),
-        ("p02", "Copy alerts", "dropped", "p01", None),
-        ("p03", "Account sign-in", "dropped", None, None),
-        ("p04", "Laptop link", "kept", None, "p03"),
-        ("p05", "History", "kept", None, None),
-        ("p06", "Pins", "kept", None, None),
-        ("p07", "Keyboard row", "new", None, None),
-        ("p08", "Tap to paste a copy", "new", "p07", None),
+        ("p01", "Copy catching", "dropped", None, None),
+        ("p02", "Copy pop-ups", "dropped", "p01", None),
+        ("p03", "Sign in by key", "dropped", None, None),
+        ("p04", "Sync link", "kept", None, "p03"),
+        ("p05", "Copy history", "kept", None, None),
+        ("p06", "Pin board", "kept", None, None),
+        ("p07", "Paste", "new", None, None),
+        ("p08", "Tap to paste a copy from the panel", "new", "p07", None),
         ("p09", "Groundwork", "kept", None, None),
-        ("p10", "List of your devices", "kept", None, None),
-        ("p11", "Weekly email of old copies", "dropped", None, None),
-        ("p12", "Setup screen for first-time users", "kept", None, None),
-        ("p13", "Share a copy with a friend", "dropped", None, None),
-        ("p14", "Skip passwords and codes", "new", "p07", None),
-        ("p15", "Pin from the keyboard row", "new", None, "p07"),
-        ("p16", "Weekly report of what you copied", "kept", None, None),
-        ("p17", "Menu-bar list on the laptop", "kept", None, None),
-        ("p18", "Export history to a file", "dropped", None, None),
-        ("p19", "Dark mode for the keyboard row", "kept", None, None),
+        ("p10", "List of linked devices", "kept", None, None),
+        ("p11", "Weekly email digest of past copies", "dropped", None, None),
+        ("p12", "Setup screen for first-time copy users", "kept", None, None),
+        ("p13", "Share your copies", "dropped", None, None),
+        ("p14", "No passwords needed", "new", "p07", None),
+        ("p15", "Pin using the keys", "new", None, "p07"),
+        ("p16", "Weekly report of what you have copied", "kept", None, None),
+        ("p17", "Menu-bar list on a Macbook", "kept", None, None),
+        ("p18", "Export history to file", "dropped", None, None),
+        ("p19", "Dark mode for the keyboard row window", "kept", None, None),
         ("p20", "Backups", "kept", None, None),
     ]
     state = {}
@@ -111,18 +111,18 @@ def large():
 
     # (helper name, tool, part id, work name, extra)  extra: None, ("file", other helper index) or ("needs", needed part)
     helpers = [
-        ("jonathan-opencode", "p01", "Background saver", None),
-        ("emma-claude", "p02", "Copy alerts", None),
-        ("emma-claude-2", "p06", "Pins", ("file", 3)),
-        ("matthew-codex-1", "p03", "Account sign-in", None),
-        ("matthew-codex-2", "p05", "History", None),
-        ("Dana's Claude Code helper for the row", "p07", "Keyboard row", ("file", 7)),
-        ("Dana's second Claude Code helper (paste)", "p08", "Tap to paste a copy", None),
-        ("Omar's Cursor helper", "p15", "Pin from the keyboard row", None),
-        ("Omar's second Cursor helper", "p04", "Laptop link", ("needs", "p03")),
-        ("Lena's Codex helper for the report", "p16", "Weekly report of what you copied", ("file", 10)),
-        ("Lena's second Codex helper", "p12", "Setup screen for first-time users", None),
-        ("Sam's Claude Code helper", "p19", "Dark mode for the keyboard row", ("needs", "p12")),
+        ("jonathan-opencode", "p01", "Copy catching", None),
+        ("emma-claude", "p02", "Copy pop-ups", None),
+        ("emma-claude-2", "p06", "Pin board", ("file", 3)),
+        ("matthew-codex-1", "p03", "Sign in by key", None),
+        ("matthew-codex-2", "p05", "Copy history", None),
+        ("Dana's Claude Code helper for paste", "p07", "Paste", ("file", 7)),
+        ("Dana's second Claude Code helper (paste)", "p08", "Tap to paste a copy from the panel", None),
+        ("Omar's Cursor helper", "p15", "Pin using the keys", None),
+        ("Omar's second Cursor helper", "p04", "Sync link", ("needs", "p03")),
+        ("Lena's Codex helper for the report", "p16", "Weekly report of what you have copied", ("file", 10)),
+        ("Lena's second Codex helper", "p12", "Setup screen for first-time copy users", None),
+        ("Sam's Claude Code helper", "p19", "Dark mode for the keyboard row window", ("needs", "p12")),
     ]
     works = {}
     for i, (hname, pid, wname, extra) in enumerate(helpers):
@@ -134,7 +134,7 @@ def large():
         hid = "heard-big-%02d" % i
         item(hid, "Heard", hid); link(aid, hid, "HEARD"); link(hid, V, "OF")
     # two more tasks that no helper took
-    for k, (pid, wname) in enumerate([("p09", "Groundwork"), ("p17", "Menu-bar list on the laptop")]):
+    for k, (pid, wname) in enumerate([("p09", "Groundwork"), ("p17", "Menu-bar list on a Macbook")]):
         item("work-big-x%d" % k, "Work", wname); link("work-big-x%d" % k, "choice-" + pid, "SERVES")
     # files shared by pairs of work
     for a, b, f in ((2, 3, "clipboard.py"), (5, 7, "keyboard.swift"), (9, 10, "copied.py")):
