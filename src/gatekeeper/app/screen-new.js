@@ -383,7 +383,6 @@
     return S.jc;
   }
   function cutCards(st) {
-    if (st && (st.goes || []).length && S.draft && App.queue) App.queue.moment('cut', { key: S.draft.id, parts: st.goes });   // the queue opens once for this draft (queue.js)
     var sc = S.research && S.research.scorecard;
     if (!App.switchOn('research') || !st || !(st.goes || []).length || !sc || !Array.isArray(sc.lines)) return '';
     var jc = cards(), asked = U.askedLines(sc);
@@ -1004,7 +1003,7 @@
         if (p.result && p.result.owner_commands) {
           h += '<details class="nw-team"' + (S.teamOpen ? ' open' : '') + '><summary data-nw="team-toggle">On a team, the owner admits you with three commands.</summary>';
           p.result.owner_commands.forEach(function (c) { h += '<div class="nw-code">' + esc(c) + '</div>'; });
-          h += '<div class="s12 t2">The owner runs the first command once on this laptop, the second once where the owner key is, and the third on every laptop, then restarts the gatekeeper on each; then you can confirm.</div></details>';
+          h += '<div class="s12 t2">The owner runs the first command once on this laptop, the second once where the owner key is, and the third on every laptop, then restarts All-Nighter on each; then you can confirm.</div></details>';
         }
       } else {
         h += '<div class="note nw-warn">This page cannot show which key is yours: it did not make one in this visit (for example, it was reloaded), and a fingerprint from the server could belong to anyone’s request. Make a passkey again here, and compare the fingerprint this page then shows.</div>';
@@ -1037,7 +1036,7 @@
     if (p.result) {
       h += '<div class="s12 t2">Fingerprint: <b>' + esc(p.mine ? p.mine.fingerprint : '') + '</b></div>';
       (p.result.owner_commands || []).forEach(function (c) { h += '<div class="nw-code">' + esc(c) + '</div>'; });
-      h += '<div class="s12 t2">The owner runs the first command once on this laptop, the second once where the owner key is, and the third on every laptop, then restarts the gatekeeper on each; then you can confirm.</div>';
+      h += '<div class="s12 t2">The owner runs the first command once on this laptop, the second once where the owner key is, and the third on every laptop, then restarts All-Nighter on each; then you can confirm.</div>';
     } else {
       h += '<span class="btn sm' + (p.working ? ' off' : '') + '" data-nw="pk-make">' + (p.working ? SPIN : '') + 'Make a passkey</span>';
     }
@@ -1160,7 +1159,7 @@
       fail('This browser cannot make a passkey here.'); return done();
     }
     navigator.credentials.create({ publicKey: {
-      rp: { id: 'localhost', name: 'Relate' },
+      rp: { id: 'localhost', name: 'All-Nighter' },
       user: { id: crypto.getRandomValues(new Uint8Array(16)), name: ctx.person, displayName: U.personName(ctx.person) },
       challenge: crypto.getRandomValues(new Uint8Array(32)),
       pubKeyCredParams: [{ type: 'public-key', alg: -7 }],

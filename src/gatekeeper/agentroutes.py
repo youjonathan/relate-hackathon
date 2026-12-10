@@ -17,7 +17,8 @@ saved commands.
     POST /api/agents/start                {"part", "program"}: one helper in the run that is going; 200 `started` true,
                                           or 200 `started` false with `needs_settings` when no run is going; 409 refusals
     POST /api/agents/overnight            {"parts", "until", "cap", "test", "codex", "helpers", "program"}:
-                                          `all-nighter start`, detached; `"program": "codex"` is Codex only
+                                          `all-nighter start`, detached; `"program": "codex"` is Codex only; `"parts": []`
+                                          with the switch `runner_next` on starts a run that takes the plan's next parts itself
     POST /api/agents/<run>/<n>/merge      {}: 202, then the merge runs in a process of its own
 
 The page server is single-threaded, so nothing long runs in a request but the two starts (a worktree, a
@@ -43,7 +44,7 @@ from argparse import Namespace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import decided, hooks, sessions
+from . import decided, hooks, sessions, switches
 from .appwrites import WriteError
 from .overnight import cards, checks, claude, donewhen, layout, merge, plan, procs, prompt, runner, safety, summary, workspace
 from .overnight.layout import OvernightError, RunPaths
@@ -725,7 +726,8 @@ def get_agents(server) -> tuple[int, dict]:
     answer = {"ok": True, "project": str(kit.project), "token_stored": bool(reads.get("token_stored")),
               "codex": _codex_ok(state), "plan": _hide_all(_plan_view(state, kit, reads, running_run), reads.get("hidden")),
               "run": _run_view(newest[1], bool(alive.get(newest[0].root.name)), reads.get("hidden")) if newest else None,
-              "agents": agents}
+              "agents": agents,
+              "takes_next": switches.is_on(runner.SWITCH_NEXT, kit.copy)}   # the switch `runner_next`: the run panel may offer "take the next parts itself"
     if reads["plan_error"]:
         answer["plan_error"] = _hide(reads["plan_error"], reads.get("hidden"))
     return 200, answer
@@ -835,7 +837,8 @@ def _overnight(server, body: dict) -> tuple[int, dict]:
     kit = _kit_of(server)
     state = _state_of(server)
     parts = body.get("parts")
-    if not isinstance(parts, list) or not parts or not all(isinstance(p, str) and p.strip() for p in parts):
+    takes_next = isinstance(parts, list) and not parts and switches.is_on(runner.SWITCH_NEXT, kit.copy)  # `parts: []`: the run takes the plan's next parts itself
+    if not takes_next and (not isinstance(parts, list) or not parts or not all(isinstance(p, str) and p.strip() for p in parts)):
         raise WriteError(400, "parts is needed: the ids of the parts to work on")
     until = _need(body, "until", str, "the stop time, such as 08:00")
     cap = body.get("cap")
@@ -858,7 +861,7 @@ def _overnight(server, body: dict) -> tuple[int, dict]:
     if _running(kit) is not None:
         return 409, {"ok": False, "reason": "A run is already going: stop it or wait for it to end first."}
     before = {r.root.name for r, _ in _runs(kit)}
-    args = Namespace(project=str(kit.project), home=None, idea=None, parts=[p.strip() for p in parts],
+    args = Namespace(project=str(kit.project), home=None, idea=None, parts=None if takes_next else [p.strip() for p in parts],
                      until=until.strip(), cap=str(cap).strip(), test=(test or "").strip() or None,
                      test_timeout=DEFAULT_TEST_TIMEOUT, codex=want_codex or program == "codex",
                      codex_only=program == "codex", codex_cmd=_codex_cmd(),

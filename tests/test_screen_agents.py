@@ -606,3 +606,59 @@ def test_one_agent_or_none_on_a_part_shows_no_mark():
 def test_the_names_of_agents_on_a_part_go_through_esc():
     html = run(answer(agents=[agent(1)], plan=two_on(names=(EVIL, "matthew-codex-1"))))["screen"]
     assert "<img" not in html and "&lt;img src=x onerror=alert(1)&gt;" in html
+
+
+# ---- "take the plan's next parts itself" (the switch runner_next, sent by the agents answer as takes_next) ----
+
+TAKES = "Take the plan’s next parts itself"
+
+
+def test_the_take_next_choice_shows_only_when_the_switch_is_on():
+    assert TAKES in text(panel_run([], answer(takes_next=True))["screen"])
+    assert TAKES not in text(panel_run([], answer(takes_next=False))["screen"])
+    assert TAKES not in text(panel_run([])["screen"])   # an answer that says nothing: the switch is off
+
+
+def test_choosing_it_posts_an_empty_parts_list_and_needs_no_ticked_part():
+    out = panel_run([act("next"), type_into("until", "07:00"), type_into("cap", "6"), act("go")], answer(takes_next=True),
+                    extra={"/api/agents/overnight": {"ok": True, "run": "r", "lines": ["ok"]}})
+    assert posts(out, "/api/agents/overnight") == [{"parts": [], "until": "07:00", "cap": "6", "test": None,
+                                                    "codex": False, "helpers": 2}]
+    chosen = panel_run([act("next")], answer(takes_next=True))["screen"]
+    assert 'data-part="p-cal"' not in chosen.split('class="ag-panel"')[1]   # the part ticks are not shown
+    unchosen = panel_run([act("next"), act("next")], answer(takes_next=True))["screen"]
+    assert 'data-part="p-cal"' in unchosen.split('class="ag-panel"')[1]
+
+
+def test_without_the_choice_a_run_still_needs_a_ticked_part():
+    out = panel_run([type_into("until", "07:00"), type_into("cap", "6"), act("go")], answer(takes_next=True),
+                    extra={"/api/agents/overnight": {"ok": True, "run": "r", "lines": ["ok"]}})
+    assert posts(out, "/api/agents/overnight") == []
+
+
+NEEDS = {"ok": True, "started": False, "needs_settings": True, "reason": "No run is going: give the stop time and the cap first."}
+RAN = {"ok": True, "run": "r", "lines": ["ok"]}
+
+
+def test_a_ticked_choice_does_not_follow_the_person_into_a_parts_own_start():
+    steps = [OPEN, act("next"), act("close-panel"), act("start", part="p-drag", program="claude"),
+             type_into("until", "07:00"), type_into("cap", "6"), act("go")]
+    out = run(answer(takes_next=True), steps=steps, extra={"/api/agents/start": NEEDS, "/api/agents/overnight": RAN})
+    assert posts(out, "/api/agents/overnight") == [{"parts": ["p-drag"], "until": "07:00", "cap": "6", "test": None,
+                                                    "codex": False, "helpers": 2}]
+    shown = run(answer(takes_next=True), steps=steps[:4], extra={"/api/agents/start": NEEDS})["screen"]
+    assert TAKES not in text(shown)
+
+
+def test_the_choice_counts_for_nothing_once_the_switch_turns_off_while_it_was_ticked():
+    steps = [OPEN, act("next"), type_into("until", "07:00"), type_into("cap", "6"), {"fire": 2000}, act("go")]
+    out = run(steps=steps, ans=None, extra={"/api/agents": [answer(takes_next=True), answer(takes_next=False)],
+                                            "/api/agents/overnight": RAN})
+    assert TAKES not in text(out["screen"])
+    assert posts(out, "/api/agents/overnight") == []
+    assert 'class="btn pri off">Pull an all-nighter' in out["screen"]
+
+
+def test_choosing_and_unchoosing_the_choice_keeps_a_part_tick():
+    out = panel_run([pick("p-cal"), act("next"), act("next")], answer(takes_next=True))["screen"]
+    assert re.search(r'ag-check on" role="checkbox" aria-checked="true" data-ag="pick" data-part="p-cal"', out)

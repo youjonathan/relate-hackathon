@@ -369,6 +369,7 @@ class TalkChatWrites:
                  "idea": a.get("idea") or "", "sentence": "Open question: " + title,
                  "reason": "Asked in Talk: “" + " ".join(str(t.get("asked") or "").split())[:200] + "”"}
         made = questiondraft.page_draft(self.writes, draft)[1]
+        self.talk.note_version(turn_id, made["id"])   # the draft is tied to its turn, as the Talk screen's button ties it (`talk_turn` in pageserver.py)
         state["asked"] = [*state["asked"], turn_id][-talkchat.LOCAL_KEPT:]
         return self._drafted(made["id"], "“" + title + "”")
 

@@ -721,7 +721,7 @@ def preflight(copy_dir, opts: dict) -> dict:
     except hooks.Abandon:
         answer = None
     if gate.down or not answer or not answer.get("ok"):
-        raise CrewError("The gatekeeper is not running for this copy, so no research run was started; start it first "
+        raise CrewError("All-Nighter is not running for this copy, so no research run was started; start it first "
                         "(`./start`).")
     kinds = research._kinds_in_force(copy)
     if not kinds_allow_crew(kinds):
@@ -822,9 +822,9 @@ class Runner:
     def submit(self, request: dict, what: str) -> None:
         outcome = self.gate.submit(request, note=False)
         if outcome is None:
-            raise CrewError(f"the gatekeeper stopped answering, so the {what} was not written")
+            raise CrewError(f"All-Nighter stopped answering, so the {what} was not written")
         if outcome.get("outcome") != "accepted":
-            raise CrewError(f"the gatekeeper did not take the {what}: {outcome.get('headline')}: {outcome.get('reason')}")
+            raise CrewError(f"All-Nighter did not take the {what}: {outcome.get('headline')}: {outcome.get('reason')}")
 
     def write_run(self) -> None:
         ctx, plan = self.ctx, self.plan

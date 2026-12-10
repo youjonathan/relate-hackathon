@@ -209,7 +209,7 @@ def test_clash_ids_are_reserved(item_id):
 
 @pytest.mark.parametrize("action,facts", SYSTEM_FACTS)
 def test_system_items_are_never_writable(action, facts):
-    with pytest.raises(InvalidAction, match="system items are written only by the gatekeeper"):
+    with pytest.raises(InvalidAction, match="system items are written only by All-Nighter"):
         validate_with_facts(action, facts)
 
 
@@ -220,7 +220,7 @@ def test_every_action_type_is_covered_by_system_cases():
 
 @pytest.mark.parametrize("item_id", ["refusal-x", "helper-x", "slip-x", "slipline-x", "kind-x", "field-x"])
 def test_gatekeeper_only_id_prefixes_are_rejected(item_id):
-    with pytest.raises(InvalidAction, match="only the gatekeeper writes"):
+    with pytest.raises(InvalidAction, match="only All-Nighter writes"):
         validate(AddItem("Task", item_id, {"title": "t"}))
 
 

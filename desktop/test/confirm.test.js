@@ -337,11 +337,11 @@ test('through the app\u2019s own confirmer: a Cancel on one draft refuses every 
 
 test('a time-out or dropped connection on sign is "not known", never "refused"; a 504 too; a 503 is a plain refusal', async () => {
   const unknown = (a) => a.ok === false && a.unknown === true && /not known whether the change was signed/.test(a.reason) && /Check Changes/.test(a.reason) && !/refus/i.test(a.reason);
-  for (const sign of [() => [504, { ok: false, reason: 'the gatekeeper gave no answer' }], () => [502, {}], () => [500, {}]]) {
+  for (const sign of [() => [504, { ok: false, reason: 'All-Nighter gave no answer' }], () => [502, {}], () => [500, {}]]) {
     const r = await run({ sign });
     assert.ok(unknown(r.answer), JSON.stringify(r.answer));
   }
-  const r503 = await run({ sign: () => [503, { ok: false, reason: 'no gatekeeper (up) is running' }] });
+  const r503 = await run({ sign: () => [503, { ok: false, reason: 'All-Nighter (up) is not running on this copy' }] });
   assert.equal(r503.answer.ok, false);
   assert.ok(!r503.answer.unknown);
   // through a request that times out on the sign step, and one that is cut off

@@ -557,7 +557,7 @@ def test_the_handout_refusals_with_no_up_no_person_no_offer_and_an_unknown_turn(
         turn = page.ask("Hand Laptop link to jonathan's laptop")
         assert turn["offer"]["line"] == "Hand “Laptop link” to jonathan's laptop."
         status, body = page.post(f"/api/talk/{turn['id']}/handout", {})
-        assert status == 503 and body["ok"] is False and "gatekeeper is not running" in body["reason"]
+        assert status == 503 and body["ok"] is False and "All-Nighter is not running" in body["reason"]
         assert page.get(f"/api/talk/{turn['id']}")[1]["offer"] is not None   # still open
         plain = page.ask(WHO)
         assert plain["offer"] is None and plain["handout"] is None

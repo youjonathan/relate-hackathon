@@ -174,10 +174,10 @@ class AppWrites:
         try:
             return client.call(self.root, request, timeout=timeout)
         except GatekeeperDown:
-            raise WriteError(503, "no gatekeeper (up) is running on this copy, so nothing can "
+            raise WriteError(503, "All-Nighter (up) is not running on this copy, so nothing can "  # stand-in words (picks page)
                                   "be previewed or confirmed; start it and try again") from None
         except NoAnswer as e:
-            raise WriteError(504, f"the gatekeeper gave no answer ({e}); it may have applied "
+            raise WriteError(504, f"All-Nighter gave no answer ({e}); it may have applied "
                                   "the request, so look at the changes before trying again") from None
 
     def _draft_path(self, draft_id: str, prefixes=("version-",)) -> Path:
@@ -272,8 +272,8 @@ class AppWrites:
         st = draft.statement
         if not isinstance(st, rights.AskAnswerStatement):
             raise WriteError(404, "there is no such draft")
-        rows = self.data._read(lambda: sorting.run(
-            self.data.conn, "MATCH (k:Ask {id: $i}) RETURN k.action AS action, k.match AS match, k.what AS what", {"i": st.ask}))
+        rows = self._rights_read(lambda conn: sorting.run(
+            conn, "MATCH (k:Ask {id: $i}) RETURN k.action AS action, k.match AS match, k.what AS what", {"i": st.ask}))
         ask = rows[0] if rows else {}
         sentence = ASK_SENTENCE[st.answer].format(what=ask.get("what") or st.ask, action=ask.get("action") or "",
                                                   match=ask.get("match") or "")
@@ -572,7 +572,7 @@ class AppWrites:
         draft = self._draft(draft_id)
         answer = self._call({"op": "preview", "statement": draft.text}, PREVIEW_WAIT)
         if not answer.get("ok"):
-            raise WriteError(422, str(answer.get("error", "the gatekeeper refused the preview")))
+            raise WriteError(422, str(answer.get("error", "All-Nighter refused the preview")))
         breaks, breaks_note = self._breaks(draft.statement)
         out = {"ok": True, "id": draft.id, "preview": answer["preview"], "breaks": breaks,
                "note": "nothing was saved"}
@@ -634,14 +634,14 @@ class AppWrites:
         """Ask `up` whether a demo statement still fits, before any passkey is asked for."""
         answer = self._call({"op": "check_statement", "statement": draft.text}, PREVIEW_WAIT)
         if not answer.get("ok"):
-            raise WriteError(409, str(answer.get("error", "the gatekeeper refused the statement")))
+            raise WriteError(409, str(answer.get("error", "All-Nighter refused the statement")))
 
     def _check_ask_waiting(self, draft) -> None:
         """An `ask answer` draft whose Ask was answered since (or is not in the record) is not signed: 404, as the draft route says."""
         st = getattr(draft, "statement", None)
         if isinstance(st, rights.AskAnswerStatement):
-            rows = self.data._read(lambda: sorting.run(
-                self.data.conn, "MATCH (k:Ask {id: $i}) WHERE NOT EXISTS { MATCH (:AskAnswer)-[:ANSWERS]->(k) } RETURN k.id AS id", {"i": st.ask}))
+            rows = self._rights_read(lambda conn: sorting.run(
+                conn, "MATCH (k:Ask {id: $i}) WHERE NOT EXISTS { MATCH (:AskAnswer)-[:ANSWERS]->(k) } RETURN k.id AS id", {"i": st.ask}))
             if not rows:
                 raise WriteError(404, ASK_GONE)
 
@@ -728,7 +728,7 @@ class AppWrites:
                        "assertion": assertion, "credential": slip.credential}
         answer = self._call(request, SIGN_WAIT)
         if not answer.get("ok"):
-            raise WriteError(422, str(answer.get("error", "the gatekeeper refused the change")))
+            raise WriteError(422, str(answer.get("error", "All-Nighter refused the change")))
         out = answer["outcome"]
         if out.get("outcome") == "accepted":
             return 200, {"ok": True, "outcome": "accepted", "id": draft.id, "seq": out.get("seq")}
@@ -1229,7 +1229,11 @@ class AppWrites:
         ask, answer, words = _text(body, "ask"), _text(body, "answer"), _text(body, "words", "")
         if answer not in rights.ANSWER_VALUES:
             raise WriteError(422, ASK_BAD_ANSWER)
-        if not any(k["id"] == ask for k in queuestate.waiting_asks(self.data)):
+        try:
+            waiting = queuestate.waiting_asks(self.data)
+        except PageDataError as e:
+            raise WriteError(503, f"the read-only server could not answer: {e}") from None
+        if not any(k["id"] == ask for k in waiting):
             raise WriteError(404, ASK_GONE)
         copy_name = self.copy.name
         try:

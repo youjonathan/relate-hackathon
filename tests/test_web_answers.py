@@ -283,3 +283,76 @@ def test_two_changes_in_one_second_list_the_later_log_record_first_in_javascript
     path = tmp_path / "case.json"
     path.write_text(json.dumps({"rows": rows, "entries": entries}), encoding="utf-8")
     assert _node("--changes", path) == ["version-aaa-later", "version-zzz-earlier", "version-not-in-log"]
+
+
+# ---- a finished sub-helper ----------------------------------------------------------------
+
+def _finished_statements() -> list[dict]:
+    """The graph records of two sub-helpers added to the end of the example, as the hooks write them: one ended
+    and has not heard the newest change (finished), one that ended, was resumed (a dated Heard of no version) and
+    is running. The same statements go into the replay (JavaScript) and into the played copy (Python)."""
+    def item(kind, id_, fields, **extra):
+        return {"q": f"CREATE (n:`{kind}` {{id: $id, created_by: $by}}) SET n += $fields",
+                "p": {"by": "emma-helper", "fields": fields, "id": id_, **extra}}
+
+    def link(name, kind_from, from_id, kind_to, to_id):
+        return {"q": f"MATCH (a:`{kind_from}` {{id: $from_id}}), (b:`{kind_to}` {{id: $to_id}}) CREATE (a)-[r:`{name}`]->(b)",
+                "p": {"from_id": from_id, "to_id": to_id}}
+    out = []
+    for tag in ("fin", "run"):
+        a, w = f"agent-emma-sub{tag}", f"work-emma-sub{tag}"
+        out += [item("Agent", a, {"name": f"sub-{tag}", "tool": "claude-code"}),
+                item("Work", w, {"at": "2026-11-28T11:10:00Z", "title": "Keep history"}),
+                link("SERVES", "Work", w, "Choice", "choice-jonathan-history"), link("TOOK", "Agent", a, "Work", w),
+                item("Ended", f"ended-emma-sub{tag}", {"at": "2026-11-28T11:15:00Z"}),
+                link("ENDED", "Agent", a, "Ended", f"ended-emma-sub{tag}")]
+    out += [item("Heard", "heard-emma-subrun-resumed", {"at": "2026-11-28T11:16:00Z"}),
+            link("HEARD", "Agent", "agent-emma-subrun", "Heard", "heard-emma-subrun-resumed")]
+    return out
+
+
+def test_the_javascript_keeps_the_finished_queries_word_for_word():
+    """`endings.FINISHED` and `endings.ACTIVE` are copied into web/answers/pagedata.js (they are not in
+    web/queries.json); the string pieces of each copy, joined, are the Python text."""
+    import re
+    from gatekeeper import endings
+    js = (ROOT / "web" / "answers" / "pagedata.js").read_text(encoding="utf-8")
+    pieces = lambda chunk: re.findall(r"'((?:[^'\\]|\\.)*)'", chunk)   # noqa: E731
+    finished = js[js.index("var FINISHED = "):].split(";\n", 1)[0]
+    assert "".join(pieces(finished)) == endings.FINISHED
+    active = js[js.index("var ACTIVE = ["):].split("];", 1)[0]
+    assert pieces(active) == list(endings.ACTIVE)
+
+
+def test_a_finished_subhelper_that_has_not_heard_the_change_gives_the_same_answers_in_javascript(home, replay, tmp_path):
+    import relate
+    extra = _finished_statements()
+    folder = _play(SESSION, tmp_path / "root")
+    conn = relate.connect(str(folder / "graph"))
+    for s in extra:
+        conn.execute(s["q"], s["p"])
+    conn.commit()
+    conn.close()
+    py = _python_answers(folder)
+    boxed = json.loads(REPLAY.read_text(encoding="utf-8"))
+    boxed["steps"][-1]["statements"].extend(extra)
+    boxed_file = tmp_path / "replay.json"
+    boxed_file.write_text(json.dumps(boxed), encoding="utf-8")
+    js = _node(boxed_file, QUERIES)
+    _same_but_wall_clock(js, py, boxed)
+    _compare(js, py)
+    newest = "version-jonathan-2"
+    for answers in (py, js):
+        by = {h["id"]: h for h in answers["helpers"]["helpers"]}
+        assert by["agent-emma-subfin"]["finished"] == {"at": "2026-11-28T11:15:00Z", "out_of": [newest]}
+        assert by["agent-emma-subrun"]["finished"] is None      # resumed: its latest activity is after its end
+        assert [x["heard"] for x in by["agent-emma-subrun"]["heard"] if x["version"] == newest] == [False]   # the mark is no hearing
+        who = [h["id"] for h in answers["change"][newest]["helpers"]]
+        assert "agent-emma-subfin" not in who and "agent-emma-subrun" in who
+        graph = answers["graph"][newest]
+        ids = {i["id"] for i in graph["items"]}
+        assert "agent-emma-subfin" not in ids and "ended-emma-subfin" not in ids
+        assert "work-emma-subfin" in ids                        # its Work stays
+        assert not any({e["from"], e["to"]} & {"agent-emma-subfin", "ended-emma-subfin"} for e in graph["links"])   # no link of its Agent or its Ended item (its Work stays, as an ended listing's does)
+        assert "heard-emma-subrun-resumed" not in ids           # the resume mark is no lone dot
+        assert "1 finished sub-helper left out" in graph["coverage"]

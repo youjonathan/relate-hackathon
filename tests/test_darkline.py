@@ -139,7 +139,7 @@ def test_miss_gatekeeper_refuses_what_it_cannot_verify_and_stops_nothing(tmp_pat
         with pytest.raises(DarkLineError, match="cannot be read"):
             darkline.miss_gatekeeper(copy)
         write_state(copy, up=False, pid=sleeper.pid)
-        with pytest.raises(DarkLineError, match="does not say the gatekeeper is up"):
+        with pytest.raises(DarkLineError, match="does not say All-Nighter is up"):
             darkline.miss_gatekeeper(copy)
         for pid, why in ((mine, "is not `gatekeeper up`"), (plain.pid, "is not `gatekeeper up`"),
                          (sleeper.pid, "is not `gatekeeper up`"), (99999999, "is not running"),

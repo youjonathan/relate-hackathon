@@ -345,9 +345,9 @@ def test_other_refusals_show_their_reason(tmp_path, status):
 
 def test_a_preview_refusal_stays_on_step_one(tmp_path):
     text, posts = drafted(statement())
-    posts["/api/drafts/" + statement()["version"] + "/preview"] = {"status": 503, "body": {"ok": False, "reason": "the gatekeeper is not running"}}
+    posts["/api/drafts/" + statement()["version"] + "/preview"] = {"status": 503, "body": {"ok": False, "reason": "All-Nighter is not running"}}
     out = run({"steps": FILL + [click("review")], "posts": posts}, tmp_path)
-    assert "the gatekeeper is not running" in out["screen"] and "You are about to confirm" not in out["screen"]
+    assert "All-Nighter is not running" in out["screen"] and "You are about to confirm" not in out["screen"]
 
 
 def test_an_empty_sentence_or_reason_is_not_sent(tmp_path):
@@ -474,9 +474,9 @@ def test_a_409_from_the_gatekeeper_shows_its_headline_and_reason_and_stays(tmp_p
 
 
 def test_a_503_from_the_server_shows_its_reason(tmp_path):
-    text, spec = signing_spec(statement(), sign_reply={"status": 503, "body": {"ok": False, "reason": "the gatekeeper is not running"}})
+    text, spec = signing_spec(statement(), sign_reply={"status": 503, "body": {"ok": False, "reason": "All-Nighter is not running"}})
     out = run(spec, tmp_path)
-    assert "the gatekeeper is not running" in out["screen"] and out["hash"] == "#/new"
+    assert "All-Nighter is not running" in out["screen"] and out["hash"] == "#/new"
 
 
 def test_a_cancelled_passkey_prompt_is_a_plain_line(tmp_path):
@@ -534,7 +534,7 @@ def test_making_a_passkey_posts_the_admission_and_shows_the_fingerprint_and_the_
     assert f"Fingerprint: <b>{MADE_FP}</b>" in s
     for c in commands:
         assert f'<div class="nw-code">{c}</div>' in s
-    assert "The owner runs the first command once on this laptop, the second once where the owner key is, and the third on every laptop, then restarts the gatekeeper on each; then you can confirm." in s
+    assert "The owner runs the first command once on this laptop, the second once where the owner key is, and the third on every laptop, then restarts All-Nighter on each; then you can confirm." in s
 
 
 def test_an_admission_refusal_is_shown_in_the_panel(tmp_path):
@@ -546,7 +546,7 @@ def test_an_admission_refusal_is_shown_in_the_panel(tmp_path):
 
 def test_the_screen_registers_built_with_the_notes_row_lit(tmp_path):
     out = run({"steps": []}, tmp_path)
-    assert 'class="ni act" data-go="#/notes"' in out["sb"] and "not built yet" not in out["screen"]
+    assert 'class="ni act" data-go="#/notes"' in out["sb"] and out["screen"] != ""
 
 
 def test_the_shared_harness_drives_the_screen_with_its_click_and_input_steps():

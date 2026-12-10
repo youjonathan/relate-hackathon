@@ -1861,7 +1861,7 @@ def closing_words(home: Home, state: dict, up: int, page: int, rows, github: str
         f"Ready. The kit is running for {state['person']} on this laptop.",
         "",
         *app,
-        f"  up (gatekeeper): running, process id {up}",
+        f"  up (All-Nighter): running, process id {up}",
         f"  Page server:     running, process id {page}",
         *([f"  Bridge (git):    running, process id {bridge}; the team's plan travels on relate/* branches of "
            f"{state['git_url']}"] if bridge is not None else []),

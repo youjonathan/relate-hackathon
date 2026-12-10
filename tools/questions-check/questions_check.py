@@ -1,5 +1,5 @@
 """Browser check of open questions with options (switch `questions`): the real `up`, the real page server, the real
-question page, Product, the queue, the Graph and the AI helpers screen in headless Chromium with a virtual
+question page, Product, the Graph and the AI helpers screen in headless Chromium with a virtual
 authenticator, and two stand-in helpers (no model) building one option each on their own git branch.
 
 Run from the repo root (a worktree is fine):
@@ -7,7 +7,7 @@ Run from the repo root (a worktree is fine):
 
 It needs Playwright in /opt/miniconda3/bin/python, `git`, and `.venv` (the repo's Python). Everything lives in a
 temporary folder (a fresh HOME, a fresh team copy, an owner key with no passphrase, a small git project and two
-worktrees of it). `RELATE_SWITCHES_ON=questions,queue` and `RELATE_NO_BROWSER=1` reach every process it starts.
+worktrees of it). `RELATE_SWITCHES_ON=questions` and `RELATE_NO_BROWSER=1` reach every process it starts.
 It prints one line per check, saves the pictures and `checks.txt` into --out, stops every process it started by
 its process id (also on Ctrl-C) and deletes its temporary folder. Exit 0 only when every check passes.
 """
@@ -16,7 +16,7 @@ from pathlib import Path
 
 REPO = Path(os.getcwd())
 PY = str(REPO / ".venv" / "bin" / "python")
-ENV = dict(os.environ, PYTHONPATH=str(REPO / "src"), DO_NOT_TRACK="1", RELATE_NO_BROWSER="1", RELATE_SWITCHES_ON="questions,queue", TZ="UTC")   # TZ=UTC: every process and the browser show one clock
+ENV = dict(os.environ, PYTHONPATH=str(REPO / "src"), DO_NOT_TRACK="1", RELATE_NO_BROWSER="1", RELATE_SWITCHES_ON="questions", TZ="UTC")   # TZ=UTC: every process and the browser show one clock
 for _k in ("ANTHROPIC_API_KEY", "RELATE_ANTHROPIC_URL", "RELATE_HOME", "RELATE_CONFIG", "RELATE_HOOKS_SESSION", "CODEX_COMPANION_SESSION_ID"):
     ENV.pop(_k, None)   # a real key, the owner's folders or this app's own session never reach a process of this check
 CACHE = os.path.expanduser("~/Library/Caches/ms-playwright")
@@ -365,15 +365,9 @@ def main():
             page.wait_for_selector(".pr-qh")
             until(lambda: "1 note" in page.inner_text("body"), "Product's list to count the note", 20)
             page.screenshot(path=str(out / "product-question.png"))
-            page.click('[data-q="toggle"]')
-            page.wait_for_selector(".qp .qi")
-            # the queue is read again with the page's slow read, so the card may count the note a few seconds late
-            until(lambda: "1 note" in page.inner_text(".qp"), "the queue card to count the note", 60)
-            qi = page.inner_text(".qp")
-            check("How long to keep?" in qi and "waits for a pick" in qi and "1 note" in qi, "2: the queue card says the question waits for a pick, 2 options, 1 note: %s" % " ".join(qi.split())[:160])
-            time.sleep(1.5)   # the panel slides down: the picture is taken when it has stopped
-            page.screenshot(path=str(out / "queue-question.png"))
-            page.click('[data-q="close"]')
+            until(lambda: "1 note" in json.dumps(api("/api/queue")[1]), "GET /api/queue to count the note", 60)
+            qi = json.dumps(api("/api/queue")[1])
+            check("How long to keep?" in qi and "waits for a pick" in qi and "1 note" in qi, "2: the queue item says the question waits for a pick, 2 options, 1 note: %s" % qi[:160])
             page.goto(base + "#/graph")
             page.wait_for_selector('[data-bloom="questions"]', state="attached", timeout=20000)
             time.sleep(2)
@@ -660,7 +654,7 @@ def main():
             # The row reads the newest change; Jonathan's asking change is now the newest, so the raise (on the earlier change) is no longer on the row.
             say("note: after the question was asked the AI helpers screen says (row for the newest change): %s" % ht2[ht2.find("AI helpers Mine"):][:420])
             page.screenshot(path=str(out / "helpers-after-asked.png"))
-            # a second raise, with no question asked from it, for the queue card
+            # a second raise, with no question asked from it, for the queue's item
             st, made = call(port, "POST", "/api/drafts", {"replaces": head_version(api), "sentence": "Alerts go quiet at night",
                                                           "reason": "People asked for fewer notices", "add_under": [[parts["Background saver"], "Quiet hours"]]})
             res = page.evaluate("(a) => App.signDraft(a[0], a[1])", [made["id"], made["statement"]])
@@ -670,17 +664,10 @@ def main():
             until(lambda: any(r["question"] is None for r in questions().get("raised") or []), "the second raise on GET /api/questions")
             page.goto(base + "#/product")
             page.wait_for_selector(".pr-qh")
-            page.click('[data-q="toggle"]')
-            page.wait_for_selector(".qp .qi")
-            end = time.time() + 45
-            while time.time() < end and " says a change clashes with its work" not in page.inner_text(".qp"):
-                time.sleep(0.3)
-            qi = " ".join(page.inner_text(".qp").split())
-            check(" says a change clashes with its work" in qi and "Ask the team" in qi and "Not now" in qi and "Quiet alerts leave out" in qi,
-                  "7: the queue's Your turn panel holds the raise's card with 'Ask the team' and 'Not now': %s" % qi[:260])
-            time.sleep(1.5)
-            page.screenshot(path=str(out / "queue-raised.png"))
-            page.click('[data-q="close"]')
+            until(lambda: " says a change clashes with its work" in json.dumps(api("/api/queue")[1]), "GET /api/queue to hold the raise", 45)
+            qi = json.dumps(api("/api/queue")[1])
+            check(" says a change clashes with its work" in qi and "Quiet alerts leave out" in qi,
+                  "7: GET /api/queue holds an item for the raise: %s" % qi[:260])
             browser.close()
         check(errors == [], "the page console has no errors" + ("" if not errors else ": " + "; ".join(errors)))
         say("questions_check: %d ok, %d failed; pictures in %s" % (NOK[0], len(FAILS), out))

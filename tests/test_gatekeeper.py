@@ -301,14 +301,14 @@ def test_lock_retry_succeeds_then_fails_with_one_attempt(copy_dir):
 
 
 def test_second_open_of_open_copy_fails(copy_dir, gk):
-    with pytest.raises(GatekeeperError, match="another gatekeeper or rebuild"):
+    with pytest.raises(GatekeeperError, match="another running All-Nighter or a rebuild"):
         Gatekeeper.open(copy_dir, lock_attempts=3, lock_wait=0.05)
     assert gk.submit(C, {"action": "add_item", "kind": "Task",
                          "fields": {"title": "t"}}).outcome == "accepted"
 
 
 def test_rebuild_refuses_while_running(copy_dir, gk):
-    with pytest.raises(GatekeeperError, match="another gatekeeper or rebuild"):
+    with pytest.raises(GatekeeperError, match="another running All-Nighter or a rebuild"):
         Gatekeeper.rebuild(copy_dir, lock_attempts=2, lock_wait=0.05)
     assert not list(copy_dir.glob("graph.*"))
 
@@ -389,9 +389,9 @@ def lock_is_free(copy_dir):
 def test_gatekeeper_refuses_while_rebuild_holds_the_lock(copy_dir):
     fd = hold_copy_lock(copy_dir)
     try:
-        with pytest.raises(GatekeeperError, match="another gatekeeper or rebuild"):
+        with pytest.raises(GatekeeperError, match="another running All-Nighter or a rebuild"):
             Gatekeeper.open(copy_dir, lock_attempts=2, lock_wait=0.05)
-        with pytest.raises(GatekeeperError, match="another gatekeeper or rebuild"):
+        with pytest.raises(GatekeeperError, match="another running All-Nighter or a rebuild"):
             Gatekeeper.rebuild(copy_dir, lock_attempts=2, lock_wait=0.05)
     finally:
         os.close(fd)
@@ -501,9 +501,9 @@ def test_change_log_write_failure_stops_restart_refuses_rebuild_recovers(
     monkeypatch.setattr(Gatekeeper, "_append", staticmethod(failing))
     req = {"action": "add_item", "kind": "Task", "fields": {"title": "lost"}}
     out = gk.submit(C, req)
-    assert out.outcome == "invalid" and out.headline == "gatekeeper stopped"
+    assert out.outcome == "invalid" and out.headline == "All-Nighter stopped"
     again = gk.submit(C, {"action": "add_item", "kind": "Task", "fields": {"title": "x"}})
-    assert again.headline == "gatekeeper stopped"
+    assert again.headline == "All-Nighter stopped"
     gk.close()
     monkeypatch.undo()
     assert len(jsonl(copy_dir / "changes.jsonl")) == n
