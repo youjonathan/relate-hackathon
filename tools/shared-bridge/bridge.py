@@ -27,6 +27,9 @@ SLIP = re.compile(r"[a-z][a-z0-9-]{0,63}\.v[0-9]+\.[0-9a-f]+\.toml(?:\.sig)?")
 JOIN = re.compile(r"([a-z][a-z0-9-]{0,63})\.json")
 # invites/<login>.<16 hex>.json: a GitHub login (1 to 39 lowercase letters, digits, single hyphens), then the invite's own 16 hex
 INVITE = re.compile(r"(?=[a-z0-9-]{1,39}\.)[a-z0-9]+(?:-[a-z0-9]+)*\.[0-9a-f]{16}\.json")
+# pictures/<sha256 hex of the file's bytes>.<png|jpg>: the name is the check, so a file whose bytes do not hash to its name is not carried
+PICTURE = re.compile(r"[0-9a-f]{64}\.(?:png|jpg)")
+MAX_PICTURE = 5 * 1024 * 1024  # a picture over this is not carried
 FORBIDDEN = ("copy.toml", "keys", "start.json")
 HASH_LIMIT = 1_000_000  # slips and joins are small; bigger ones are not hashed (and so never compared)
 CLOCK_EVERY = 30.0
@@ -58,15 +61,17 @@ GIT_CONFIG_KEY = re.compile(r"(?i)core\.sshcommand|url\..+\.(?:push)?insteadof|c
 
 # One listing routine for both sides: run here in local mode, and through `python3 -` on the remote machine.
 # Prints one JSON object: whether the path is a folder, which forbidden names it holds, and the files that
-# match the four patterns (regular files only, never through a link): name -> [size, mtime, sha256 or null].
+# match the five patterns (regular files only, never through a link): name -> [size, mtime, sha256 or null].
+# A pictures/ name that is not a regular file, is over the size cap or does not hash to its name is listed in "bad", not in "files".
 LISTING = r'''
 import hashlib, json, os, re, stat, sys
 root = sys.argv[1]
 jsonl = re.compile(%r); slip = re.compile(%r); join = re.compile(%r); invite = re.compile(%r)
-out = {"isdir": os.path.isdir(root), "forbidden": [], "files": {}}
+picture = re.compile(%r)
+out = {"isdir": os.path.isdir(root), "forbidden": [], "files": {}, "bad": []}
 if out["isdir"]:
     out["forbidden"] = [n for n in %r if os.path.lexists(os.path.join(root, n))]
-    for sub, pat in (("", jsonl), ("slips", slip), ("joins", join), ("invites", invite)):
+    for sub, pat in (("", jsonl), ("slips", slip), ("joins", join), ("invites", invite), ("pictures", picture)):
         d = os.path.join(root, sub)
         try:
             if stat.S_ISLNK(os.lstat(d).st_mode) or not os.path.isdir(d):
@@ -80,6 +85,17 @@ if out["isdir"]:
             p = os.path.join(d, n)
             try:
                 st = os.lstat(p)
+                if sub == "pictures":
+                    if not stat.S_ISREG(st.st_mode) or st.st_size > %d:
+                        out["bad"].append(sub + "/" + n)
+                        continue
+                    with open(p, "rb") as f:
+                        sha = hashlib.sha256(f.read(%d + 1)).hexdigest()
+                    if sha != n.split(".")[0]:
+                        out["bad"].append(sub + "/" + n)
+                        continue
+                    out["files"][sub + "/" + n] = [st.st_size, st.st_mtime, sha]
+                    continue
                 if not stat.S_ISREG(st.st_mode):
                     continue
                 sha = None
@@ -90,7 +106,7 @@ if out["isdir"]:
             except OSError:
                 continue
 print(json.dumps(out))
-''' % (JSONL.pattern, SLIP.pattern, JOIN.pattern, INVITE.pattern, FORBIDDEN, HASH_LIMIT)
+''' % (JSONL.pattern, SLIP.pattern, JOIN.pattern, INVITE.pattern, PICTURE.pattern, FORBIDDEN, MAX_PICTURE, MAX_PICTURE, HASH_LIMIT)
 
 
 def now_iso():
@@ -282,7 +298,7 @@ class Bridge:
                 src, dst, out = (a, b, push) if owner_local else (b, a, pull)
                 if src and (not dst or self.differs(name, src, dst)):
                     out.append(name)
-            elif name.startswith(("slips/", "invites/")):  # add-only, both ways
+            elif name.startswith(("slips/", "invites/", "pictures/")):  # add-only, both ways
                 if a and not b:
                     push.append(name)
                 elif b and not a:
@@ -308,6 +324,14 @@ class Bridge:
                 tmp = os.path.join(d, f".bridge-{os.getpid()}-{os.path.basename(dst)}.tmp")
                 with open(tmp, "wb") as fout:
                     shutil.copyfileobj(fin, fout)
+                if PICTURE.fullmatch(os.path.basename(dst)) and os.path.basename(d) == "pictures":
+                    with open(tmp, "rb") as chk:
+                        data = chk.read(MAX_PICTURE + 1)
+                    if len(data) > MAX_PICTURE or hashlib.sha256(data).hexdigest() != os.path.basename(dst).split(".")[0]:
+                        os.unlink(tmp)
+                        # stand-in words (picks page)
+                        self.warn(("picture", src_root, n), f"{n} is not carried: its bytes do not match its name")
+                        continue
                 os.utime(tmp, (st.st_atime, st.st_mtime))
                 os.replace(tmp, dst)
                 total += st.st_size
@@ -350,6 +374,10 @@ class Bridge:
                 raise RuntimeError("a shared folder is gone; nothing copied")
             if loc["forbidden"] or far["forbidden"]:
                 raise RuntimeError("a side now holds copy.toml, keys or start.json; nothing copied")
+            for side, lst in ((self.local, loc), (self.far, far)):
+                for n in lst.get("bad", []):
+                    # stand-in words (picks page)
+                    self.warn(("picture", side.spec, n), f"{n} on {side.spec} is not carried: it is not a plain file, is over 5 MB, or its bytes do not match its name")
             push, pull = self.plan(loc, far)
             lsz = {n: v[0] for n, v in loc["files"].items()}
             rsz = {n: v[0] for n, v in far["files"].items()}
@@ -379,6 +407,7 @@ MAX_SIG = 1024
 MAX_SLIP_PAIRS = 200  # slip pairs read from one branch
 MAX_INVITE = HASH_LIMIT  # an invites/ file over this is not carried (the folder bridge does not compare one either)
 MAX_INVITES = 400  # invite files read from one branch, and carried from the local folder
+MAX_PICTURES = 1000  # picture files read from one branch, and put into one of this home's branches
 PUSH_PACE = 10.0  # seconds a laptop waits between its pushes, times the number of laptops (GitHub recommends at most 6 pushes a minute)
 MAX_BRANCHES = 64  # other copies' branches read in one round (copies named in installed slips first)
 MAX_FETCHES = 16  # branches fetched in one round (the rest wait for the next round)
@@ -803,15 +832,15 @@ class GitBridge:
         tag = f"relate/{name}"
         if info["commit"] in self.tree_cache:
             return self.tree_cache[info["commit"]]
-        found = {"jsonl": None, "join": None, "slips": {}, "invites": {}}
+        found = {"jsonl": None, "join": None, "slips": {}, "invites": {}, "pictures": {}}
         for mode, typ, oid, size, n in self.ls(info["commit"]):
             if n == f"{name}.jsonl":
                 if mode == "100644" and typ == "blob" and size <= MAX_JSONL:
                     found["jsonl"] = oid
                 else:
                     self.warn((tag, n, oid), f"{tag}: {n} is not a plain file under {MAX_JSONL // 1048576} MB; not taken")
-            elif n in ("joins", "slips", "invites") and mode == "040000" and typ == "tree":
-                for m2, t2, o2, s2, n2 in self.ls(oid)[: MAX_SLIP_PAIRS * 2 if n != "invites" else MAX_INVITES * 2]:
+            elif n in ("joins", "slips", "invites", "pictures") and mode == "040000" and typ == "tree":
+                for m2, t2, o2, s2, n2 in self.ls(oid)[: MAX_PICTURES * 2 if n == "pictures" else MAX_INVITES * 2 if n == "invites" else MAX_SLIP_PAIRS * 2]:
                     ok = m2 == "100644" and t2 == "blob"
                     if n == "joins" and n2 == f"{name}.json":
                         if ok and 0 <= s2 <= MAX_JOIN:
@@ -824,6 +853,14 @@ class GitBridge:
                         else:
                             # stand-in words (picks page)
                             self.warn((tag, n2, o2), f"{tag}: invites/{n2} is not a plain file under {MAX_INVITE // 1000} KB; not taken")
+                    elif n == "pictures" and n2 and PICTURE.fullmatch(n2):
+                        # stand-in words (picks page)
+                        if not (ok and 0 <= s2 <= MAX_PICTURE):
+                            self.warn((tag, n2, o2), f"{tag}: pictures/{n2} is not a plain file under 5 MB; not taken")
+                        elif len(found["pictures"]) >= MAX_PICTURES:
+                            self.warn((tag, "picture-cap"), f"{tag}: more than {MAX_PICTURES} pictures; the rest are not taken")
+                        else:
+                            found["pictures"][n2] = o2
                     elif n == "slips" and n2 and GIT_SLIP.fullmatch(n2):
                         if ok and 0 <= s2 <= (MAX_SIG if n2.endswith(".sig") else MAX_SLIP):
                             found["slips"][n2] = o2
@@ -850,6 +887,26 @@ class GitBridge:
             return hit[1]
         data = read_regular(path, cap)
         oid = blob_id(data) if data is not None else None
+        self.idcache[path] = (sig, oid)
+        return oid
+
+    def picture_id(self, path, name):
+        """The git blob id of a picture file whose bytes hash to its name (and are at most 5 MB), else None (said once)."""
+        try:
+            st = os.lstat(path)
+        except OSError:
+            return None
+        sig = ("pic", st.st_size, st.st_mtime_ns, st.st_ino)
+        hit = self.idcache.get(path)
+        if hit and hit[0] == sig:
+            return hit[1]
+        data = read_regular(path, MAX_PICTURE)
+        oid = None
+        if data is not None and hashlib.sha256(data).hexdigest() == name.split(".")[0]:
+            oid = blob_id(data)
+        else:
+            # stand-in words (picks page)
+            self.warn(("picture", path), f"pictures/{name} is not shared: it is not a plain file under 5 MB, or its bytes do not match its name")
         self.idcache[path] = (sig, oid)
         return oid
 
@@ -1011,6 +1068,25 @@ class GitBridge:
                     taken += 1
         return taken
 
+    def take_pictures(self, branches):
+        """pictures/ files: add-only. A file is written only when its bytes hash to its name and it is at most 5 MB."""
+        taken = 0
+        for x, f in sorted(branches.items()):
+            for n, oid in sorted(f["pictures"].items()):
+                p = os.path.join(self.root, "pictures", n)
+                if os.path.lexists(p):
+                    continue
+                data = self.blob(oid, MAX_PICTURE)
+                if data is None:
+                    continue
+                if hashlib.sha256(data).hexdigest() != n.split(".")[0]:
+                    # stand-in words (picks page)
+                    self.warn(("picturebad", x, n, oid), f"relate/{x}: pictures/{n} does not match its name; not taken")
+                    continue
+                if self.write_local(f"pictures/{n}", data):
+                    taken += 1
+        return taken
+
     def take_files(self, branches):
         taken = 0
         for x, f in sorted(branches.items()):
@@ -1068,6 +1144,25 @@ class GitBridge:
             oid = self.local_id(p, MAX_INVITE)
             if oid:
                 files[f"invites/{n}"] = (oid, p, MAX_INVITE)
+        if copy == min(self.mine):
+            # every valid picture here goes into one branch only (the first of this home's copies by name), so a home's
+            # branches never hold the same file twice
+            d = os.path.join(self.root, "pictures")
+            try:
+                names = [] if os.path.islink(d) else sorted(os.listdir(d))
+            except OSError:
+                names = []
+            names = [n for n in names if PICTURE.fullmatch(n)]
+            if len(names) > MAX_PICTURES:
+                # stand-in words (picks page)
+                self.say("pictures cap", f"more than {MAX_PICTURES} pictures here; only the first {MAX_PICTURES} are shared")
+            else:
+                self.say("pictures cap", None)
+            for n in names[:MAX_PICTURES]:
+                p = os.path.join(d, n)
+                oid = self.picture_id(p, n)
+                if oid:
+                    files[f"pictures/{n}"] = (oid, p, MAX_PICTURE)
         return files
 
     def make_tree(self, files):
@@ -1076,7 +1171,7 @@ class GitBridge:
         for rel, (oid, p, cap) in list(files.items()):
             if oid in missing:
                 data = read_regular(p, cap)
-                if data is None:
+                if data is None or (rel.startswith("pictures/") and hashlib.sha256(data).hexdigest() != rel[9:].split(".")[0]):
                     files.pop(rel)
                     continue
                 w = self.git("hash-object", "-w", "--stdin", "--no-filters", input=data)
@@ -1517,7 +1612,7 @@ class GitBridge:
                         self.warn(("notcommit", name, info["commit"]), f"relate/{name} is not a commit; skipped")
                         continue
                     branches[name] = self.tree_of(name, info)
-                taken += self.take_slips(branches, inuse) + self.take_invites(branches) + self.take_files(branches)  # slips before records
+                taken += self.take_slips(branches, inuse) + self.take_invites(branches) + self.take_pictures(branches) + self.take_files(branches)  # slips before records
 
             first = [n for n in order if n in inuse]
             others = [n for n in order if n not in inuse]
