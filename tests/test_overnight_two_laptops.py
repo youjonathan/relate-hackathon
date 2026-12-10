@@ -146,20 +146,20 @@ def test_two_laptops_each_take_the_plans_next_parts_and_no_part_is_held_twice(wo
         wait_for(lambda: len(cloud.started()) == 2, "the cloud's two helpers", 150)
         sync_wait(world.laptop, world.cloud)
         assert [r["part"]["id"] for r in cloud.started()] == [o0, o2]
-        # -- the laptop's run starts: O1 by files first
-        l_thread.start()
-        wait_for(lambda: len(laptop.started()) == 1, "the laptop's first helper", 150)
-        assert [r["part"]["id"] for r in laptop.started()] == [o1]
-        # -- a person hands the laptop O3, which no run has started, while both run
+        # -- a person hands the laptop O3, which no run has started, while the cloud's two helpers run (the cloud says it has no free
+        # slot, so the laptop would otherwise take O3 itself the moment its run starts)
         held = reading(world.laptop, handout.current)
         assert o3 not in held and o4 not in held
         person_id = handout.record(world.laptop, o3, "laptop", BRIEF_WHY, by=PERSON)
-        wait_for(lambda: len(laptop.started()) == 2, "the laptop's helper on the person's part", 150)
+        sync_wait(world.laptop, world.cloud)
+        # -- the laptop's run starts: the person's O3 first, then O1 by files
+        l_thread.start()
+        wait_for(lambda: len(laptop.started()) == 2, "the laptop's two helpers", 150)
         sync_wait(world.laptop, world.cloud)
         # while both O1 and O3 run on the laptop and the cloud's two helpers run, O4 (which needs O3) is handed to nobody
         for root in (world.laptop, world.cloud):
             assert o4 not in reading(root, handout.current)
-        assert [r["part"]["id"] for r in laptop.started()] == [o1, o3]
+        assert [r["part"]["id"] for r in laptop.started()] == [o3, o1]
         assert not any(r.get("merge") for r in laptop.records())
         # -- the laptop's helpers go: O3 merges, then O4 goes to the laptop that merged it
         laptop.go.write_text("go")
@@ -191,11 +191,11 @@ def test_two_laptops_each_take_the_plans_next_parts_and_no_part_is_held_twice(wo
 
     # 4. no part is held twice: one Handout per part, and each part started by exactly the laptop it names
     all_rows = items_of(world.laptop)
-    assert sorted(r["part"] for r in all_rows) == sorted(order)
+    assert sorted(r["part"] for r in all_rows) == sorted(order), [(r["part"][-8:], r["laptop"], r["by"], r["id"][-6:], r["at"]) for r in all_rows]
     assert items_of(world.laptop) == items_of(world.cloud)
     c_took, l_took = [t["id"] for t in c_data["took"]], [t["id"] for t in l_data["took"]]
     assert sorted(c_took + l_took) == sorted(order) and not set(c_took) & set(l_took)
-    assert c_took == [o0, o2] and l_took == [o1, o3, o4]
+    assert c_took == [o0, o2] and l_took == [o3, o1, o4]
     assert [r["part"]["id"] for r in c_records] == c_took and [r["part"]["id"] for r in l_records] == l_took
     for part in order:
         assert rows[part]["laptop"] == ("cloud" if part in c_took else "laptop")
@@ -230,7 +230,7 @@ def test_two_laptops_each_take_the_plans_next_parts_and_no_part_is_held_twice(wo
     assert o4 not in c_took
     assert rows[o4]["why"] == f"{titles[o4]} is open, and this laptop's helpers already changed its files."
 
-    # 5. the person's Handout made while both ran: only the laptop started O3, its `took` entry shows the person
+    # 5. the person's Handout made while the cloud ran: only the laptop started O3, its `took` entry shows the person
     assert rows[o3]["id"] == person_id and rows[o3]["by"] == PERSON and rows[o3]["why"] == BRIEF_WHY
     (took3,) = [t for t in l_data["took"] if t["id"] == o3]
     assert took3["by"] == PERSON and took3["why"] == BRIEF_WHY and took3["handout"] == person_id
