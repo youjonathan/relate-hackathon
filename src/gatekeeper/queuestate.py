@@ -232,9 +232,9 @@ def _question_items(questions: dict | None, copy_dir) -> list[dict]:
 
 def _raised_items(questions: dict | None, copy_dir) -> list[dict]:
     """One item for each raised clash nobody has asked a question from (`questions` is `questionstate.read`'s answer,
-    its `raised` list), only with the `queue` and the `questions` switches both on. Its id names the raise."""
+    its `raised` list), only with the `questions` switch on. Its id names the raise."""
     from . import switches
-    if not questions or not (switches.on("questions", copy_dir) and switches.on("queue", copy_dir)):
+    if not questions or not switches.on("questions", copy_dir):
         return []
     out = []
     for r in questions.get("raised") or []:

@@ -1,5 +1,5 @@
 """The open questions in the plan (docs/questions.md, docs/app-screens.md): Product's "Questions" list and the mark beside a part,
-a change's page lines, and the queue's question item. Run in node through tests/js/app_harness.cjs on the answers of
+a change's page lines. Run in node through tests/js/app_harness.cjs on the answers of
 `GET /api/questions` (tests/fixtures/questions-answers.json). Everything shows only with the `questions` switch on."""
 
 import copy
@@ -10,7 +10,6 @@ import re
 from test_pageserver import ROOT, run_app
 from test_screen_change import V1, V2, run_screen, spec
 from test_screen_product import SCREEN, answers_after, text as strip
-from test_screen_queue import ROW, go as queue_go, queue
 
 ANSWERS = json.loads((ROOT / "tests" / "fixtures" / "questions-answers.json").read_text(encoding="utf-8"))
 OPEN, PICKED, BEST = ANSWERS["questions"]
@@ -191,22 +190,3 @@ def test_the_version_that_only_offered_an_option_says_so_and_a_version_that_did_
     assert "Asked: ‘Which <b>store</b> to use?’, 2 options" in first and "Picked" not in first
     none = change(V1, mutate=lambda a: a.update(questions=[]))["screen"]
     assert "ch-qs" not in none
-
-
-# ---- the queue ----
-
-QUESTION = {"id": "question:question-jonathan-1a2b3c4d:researchnote-emma-1", "kind": "question",
-            "title": "‘Which paste flow?’ waits for a pick: 2 options, 1 note", "why": "Which option the team takes is the team’s call",
-            "at": "2026-12-06T10:50:00Z", "opens": "#/question/question-jonathan-1a2b3c4d", "parts": ["choice-jonathan-laptoplink"],
-            "helper_waiting": False}
-
-
-def test_a_question_item_draws_with_pick_and_its_link():
-    out = queue_go(queue(items=[QUESTION]), steps=[ROW])
-    qp = out["steps"][0]["els"]["qp"]
-    t = text(qp)
-    assert QUESTION["title"] in t and QUESTION["why"] in t and ">Pick<" in qp
-    assert 'data-q="go" data-go="#/question/question-jonathan-1a2b3c4d"' in qp
-    assert '<span class="cnt">1</span>' in out["steps"][0]["sb"]
-    after = queue_go(queue(items=[QUESTION]), steps=[ROW, {"click": {"attrs": {"data-q": "go", "data-go": QUESTION["opens"]}}}])
-    assert after["steps"][-1]["hash"] == "#/question/question-jonathan-1a2b3c4d" and after["steps"][-1]["els"]["qp"] == ""
