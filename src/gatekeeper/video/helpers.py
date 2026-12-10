@@ -57,6 +57,7 @@ def preflight(claude: str) -> None:
     try:
         crew.check_claude(claude)
     except crew.CrewError as e:
+        # stand-in words (picks page): the crew's refusal lines, with "the crew" said as "the video helpers"
         raise HelperError(str(e).replace("the crew", "the video helpers")) from None
 
 
@@ -125,7 +126,7 @@ def run_calls(calls, shares, minutes: float, cap_usd: float):
         running = [c for c in calls if not c.finished()]
         if not running:
             break
-        done_cost = sum(c.cost() or cap_usd / NO_COST_SHARE for c in calls if c.finished())
+        done_cost = sum(cap_usd / NO_COST_SHARE if c.cost() is None else c.cost() for c in calls if c.finished())
         if time.monotonic() >= end:
             stopped_by = "stopped by time box"
         elif done_cost >= cap_usd:
@@ -374,6 +375,7 @@ def keep(project, note_id: str, yes: bool, words: str | None = None) -> str:
         # stand-in words (picks page)
         raise HelperError(f"note {note_id} has no proposed rule words: give them with --words")
     check = proposed.get("check") if proposed.get("keep") and proposed.get("check") in KEEP_CHECKS else "frames"
+    # stand-in words (picks page): the rule's why when the helper gave none
     why = (proposed.get("why") if proposed.get("keep") else "") or f"the team asked for it in note {note_id}"
     rid = rules_mod.add(project, text, why, check, "any team", source=f"team note {note_id}",
                         quotes=[{"text": note["words"], "said_by": note.get("by", ""), "at": codechecks.mmss(note["at"])}])

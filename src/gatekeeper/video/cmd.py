@@ -184,7 +184,9 @@ def _note(args) -> int:
     elif proposal["keep"]:
         # stand-in words (picks page)
         print(f"proposed rule ({proposal['check']}): {proposal['words']}")
+        # stand-in words (picks page)
         print(f"why: {proposal['why']}")
+        # stand-in words (picks page)
         print(f"keep it with video keep DIR --note {note['id']} --yes, or leave it with --no")
     else:
         # stand-in words (picks page)
