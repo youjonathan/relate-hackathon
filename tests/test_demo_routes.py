@@ -227,7 +227,7 @@ def test_with_no_gatekeeper_running_a_demo_draft_cannot_be_challenged_or_signed(
     draft = app.steps([{"text": "Open the background saver", "parts": [parts[0]]}])
     assert app.up.stop() == 0
     status, answer = app.page.post(f"/api/drafts/{draft['id']}/challenge")
-    assert status == 503 and "no gatekeeper" in answer["reason"], answer
+    assert status == 503 and "All-Nighter (up) is not running" in answer["reason"], answer
     assert app.page.get("/api/demo")[0] == 200  # reading needs no up
 
 
