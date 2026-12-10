@@ -66,22 +66,24 @@ REPORTS = (
     "RETURN x.id AS id, x.at AS at, x.stopped_by AS stopped_by, x.text AS text, x.suggestions AS suggestions, "
     "x.marks AS marks, r.id AS run ORDER BY run, at, id")
 
-SHELF_REPORTS = (
+# the shelf's reads (private, as the scorecard's are, so `web/queries.json` is unchanged): the reports with the talk turn each was asked in, their
+# prose, who follows up and compares what, the quotes and the readings
+_SHELF_REPORTS = (
     "MATCH (x:ResearchReport) OPTIONAL MATCH (x)-[:ASKED_IN]->(t:TalkTurn) "
     "RETURN x.id AS id, x.at AS at, x.text AS text, t.id AS turn, t.by AS asked_by, t.asked AS asked_words ORDER BY at DESC, id")
-SHELF_WRITINGS = (
+_SHELF_WRITINGS = (
     "MATCH (w:ReportWriting)-[:WRITES_UP]->(x:ResearchReport) "
     "RETURN x.id AS report, w.id AS id, w.at AS at, w.title AS title, w.short AS short ORDER BY report, at, id")
-SHELF_SECTIONS = (
+_SHELF_SECTIONS = (
     "MATCH (s:ReportSection)-[:PART_OF]->(w:ReportWriting) "
     "RETURN w.id AS writing, s.id AS id, s.order AS ord, s.heading AS heading, s.text AS text ORDER BY writing, id")
-SHELF_FOLLOWS = "MATCH (x:ResearchReport)-[:FOLLOWS_UP]->(p:ResearchReport) RETURN x.id AS id, p.id AS parent ORDER BY id, parent"
-SHELF_COMPARES = "MATCH (x:ResearchReport)-[:COMPARES]->(p:ResearchReport) RETURN x.id AS id, p.id AS target ORDER BY id, target"
-SHELF_QUOTES = (
+_SHELF_FOLLOWS = "MATCH (x:ResearchReport)-[:FOLLOWS_UP]->(p:ResearchReport) RETURN x.id AS id, p.id AS parent ORDER BY id, parent"
+_SHELF_COMPARES = "MATCH (x:ResearchReport)-[:COMPARES]->(p:ResearchReport) RETURN x.id AS id, p.id AS target ORDER BY id, target"
+_SHELF_QUOTES = (
     "MATCH (q:Quote)-[:QUOTES]->(s:ReportSection) OPTIONAL MATCH (q)-[:QUOTED_IN]->(t:TalkTurn) "
     "RETURN q.id AS id, q.by AS by, q.text AS text, q.start AS start, q.end AS end, q.words AS words, q.at AS at, "
     "s.id AS section, t.id AS turn ORDER BY at, id")
-SHELF_READINGS = (
+_SHELF_READINGS = (
     "MATCH (r:Reading)-[:READS]->(x:ResearchReport) "
     "RETURN r.id AS id, r.by AS by, r.at AS at, r.until AS until, x.id AS report ORDER BY at, id")
 
@@ -127,13 +129,13 @@ QUERIES = [
     {"name": "the crew's runs", "cypher": RUNS},
     {"name": "the notes each run found", "cypher": RUN_NOTES},
     {"name": "the crew's reports", "cypher": REPORTS},
-    {"name": "the shelf's reports, with the talk turn each was asked in", "cypher": SHELF_REPORTS},
-    {"name": "the prose of each report", "cypher": SHELF_WRITINGS},
-    {"name": "the sections of each report's prose", "cypher": SHELF_SECTIONS},
-    {"name": "which report follows up which", "cypher": SHELF_FOLLOWS},
-    {"name": "which report compares which", "cypher": SHELF_COMPARES},
-    {"name": "the passages people quoted", "cypher": SHELF_QUOTES},
-    {"name": "who has had a report open", "cypher": SHELF_READINGS},
+    {"name": "the shelf's reports, with the talk turn each was asked in", "cypher": _SHELF_REPORTS},
+    {"name": "the prose of each report", "cypher": _SHELF_WRITINGS},
+    {"name": "the sections of each report's prose", "cypher": _SHELF_SECTIONS},
+    {"name": "which report follows up which", "cypher": _SHELF_FOLLOWS},
+    {"name": "which report compares which", "cypher": _SHELF_COMPARES},
+    {"name": "the passages people quoted", "cypher": _SHELF_QUOTES},
+    {"name": "who has had a report open", "cypher": _SHELF_READINGS},
     {"name": "the current versions of every idea", "cypher": sorting.CURRENT_VERSIONS},
     {"name": "the parts live under a version, one link at a time", "cypher": sorting.LIVE_STEP},
     {"name": "how the event's scoring lines are tagged", "cypher": _LINE_TAGS},
@@ -640,20 +642,20 @@ def read_shelf(conn, kinds, notes: list[dict], runs: list[dict], now: str | None
     from datetime import datetime, timezone
     now = now or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     reader = conn if isinstance(conn, Reader) else Reader(conn)
-    heads = reader(SHELF_REPORTS)
+    heads = reader(_SHELF_REPORTS)
     writing_of: dict[str, dict] = {}
-    for r in reader(SHELF_WRITINGS):   # a report's newest writing
+    for r in reader(_SHELF_WRITINGS):   # a report's newest writing
         writing_of[r["report"]] = r
     by_writing: dict[str, list[dict]] = {}
-    for r in reader(SHELF_SECTIONS):
+    for r in reader(_SHELF_SECTIONS):
         by_writing.setdefault(r["writing"], []).append(r)
-    follows = {r["id"]: r["parent"] for r in reader(SHELF_FOLLOWS)}
+    follows = {r["id"]: r["parent"] for r in reader(_SHELF_FOLLOWS)}
     compares: dict[str, list[str]] = {}
-    for r in reader(SHELF_COMPARES):
+    for r in reader(_SHELF_COMPARES):
         compares.setdefault(r["id"], []).append(r["target"])
     section_report = {s["id"]: rep for rep, w in writing_of.items() for s in by_writing.get(w["id"], [])}
     quotes_of: dict[str, list[dict]] = {}
-    for r in reader(SHELF_QUOTES):
+    for r in reader(_SHELF_QUOTES):
         rep = section_report.get(r["section"])
         if rep is not None:
             quotes_of.setdefault(rep, []).append({
@@ -661,7 +663,7 @@ def read_shelf(conn, kinds, notes: list[dict], runs: list[dict], now: str | None
                 "end": _digits_int(r["end"]), "text": r["text"] or "", "words": r["words"] or "", "at": r["at"] or "",
                 "turn": r["turn"] or ""})
     newest_reading: dict[tuple[str, str], dict] = {}
-    for r in reader(SHELF_READINGS):   # the rows come oldest first
+    for r in reader(_SHELF_READINGS):   # the rows come oldest first
         newest_reading[(r["report"], r["by"])] = r
     titles: dict[str, str] = {}
     built: dict[str, dict] = {}
