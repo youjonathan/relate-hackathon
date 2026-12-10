@@ -471,7 +471,7 @@ def test_the_switch_file_has_research_on_and_the_page_server_serves_it_read_only
     monkeypatch.delenv(switches.ENV, raising=False)
     assert pageserver.switches() == {"research": True, "queue": False, "decided": True, "wake": True, "sayback_ask": False, "built": False, "questions": False, "talk": True, "product_lead": False, "demo_tests": True, "invite": True, "invite_talk": False, "carry_over": False, "room": False, "talk_answers": True, "github_keep": False, "overnight": True, "join_paths": True, "team_calls": True}
     monkeypatch.setenv(switches.ENV, "queue, other,")   # names turn on without editing the file
-    assert pageserver.switches() == {"research": True, "queue": True, "decided": True, "wake": True, "sayback_ask": False, "built": False, "questions": False, "talk": True, "product_lead": False, "demo_tests": True, "invite": True, "invite_talk": False, "carry_over": False, "room": False, "talk_answers": True, "github_keep": False, "overnight": True, "join_paths": True, "other": True}
+    assert pageserver.switches() == {"research": True, "queue": True, "decided": True, "wake": True, "sayback_ask": False, "built": False, "questions": False, "talk": True, "product_lead": False, "demo_tests": True, "invite": True, "invite_talk": False, "carry_over": False, "room": False, "talk_answers": True, "github_keep": False, "overnight": True, "join_paths": True, "team_calls": True, "other": True}
     monkeypatch.setattr(switches, "FILE", tmp_path / "missing.json")   # no file: nothing on but the named
     assert pageserver.switches() == {"queue": True, "other": True}
     monkeypatch.delenv(switches.ENV)
