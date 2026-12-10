@@ -679,7 +679,7 @@ def _usage_part(run: RunPaths, run_json: dict, records: list[dict]) -> dict | No
         at, resets = _local(five["at"]), _local(five["resets_at"])
         five_line = (f"Claude's 5-hour window read {five['percent']:g}%" + (f" at {at}" if at else "")
                      + (f" and resets at {resets}" if resets else "") + ".")
-    text = (f"Usage: the run {words}. {line}" if cap.get("kind") == usage.ROOM
+    text = (f"Usage: the run was {words}. {line}" if cap.get("kind") == usage.ROOM
             else f"Usage: the cap was {words}. {line}") + (f" {five_line}" if five_line else "")
     return {"cap": words, "hours": round(hours, 2), "week": week, "five_hour": five, "text": text}
 
