@@ -22,7 +22,7 @@ Run all of this from the `relay/` folder of the repo.
    ```
    curl -s https://relate-relay.<your-subdomain>.workers.dev/suggest \
      -H 'content-type: application/json' \
-     -d '{"pasted":"Jonathan: lets drop the dashboard. Matthew: agreed, do it.","state":{"version":"v1","idea":"Shifts","product":"Volunteers sign up for shifts.","parts":[{"id":"dashboard","name":"Dashboard","description":"","under":null}]}}'
+     -d '{"pasted":"Jonathan: lets drop the pins. Matthew: agreed, do it.","state":{"version":"v1","idea":"Clipboard","product":"You paste earlier copies from the keyboard.","parts":[{"id":"pins","name":"Pins","description":"","under":null}]}}'
    ```
    You should get back `{"ok":true,"suggestion":{...}}`. Before the key is set you get a 503 line, which is also the relay working as it should.
 7. **The one setting in the app.** In `src/gatekeeper/assistant.py` set `RELAY_URL = "https://relate-relay.<your-subdomain>.workers.dev"` (the base address, without `/suggest`) and commit it. To try it before committing, start the page server with the environment variable `RELATE_RELAY_URL` set to the same address instead.

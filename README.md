@@ -25,7 +25,7 @@ This is an entry in the Relate by Neo4j hackathon. It is built on Relate, the em
 In the example (the team is in "Use case"), Jonathan signs a change of mind, and `./try` reports what it means for each of five AI helpers.
 
 1. **Who has heard, and who heard late.** `./try` has a HEARD LATE section: a helper that heard 30 seconds or more after the signing. In the example `matthew-codex-1` heard six minutes late; the other four heard seven seconds after ([docs/example.md](docs/example.md)).
-2. **Which work was built before its helper heard.** Each piece of work is labelled built before the change, built before the helper heard, or built after it heard, worked out from the signed log ([docs/labels.md](docs/labels.md)). In the saved example five of the seven pieces were written before Jonathan signed, so they read "built before the change"; "Sign-in button" (taken by matthew-codex-1 at 11:04, after Jonathan signed and before it heard) reads "built before it heard"; "Dashboard filters" (taken by emma-claude-2 at 11:26, after it heard) reads "built after it heard".
+2. **Which work was built before its helper heard.** Each piece of work is labelled built before the change, built before the helper heard, or built after it heard, worked out from the signed log ([docs/labels.md](docs/labels.md)). In the saved example four of the seven pieces were written before Jonathan signed, so they read "built before the change"; "Sign-in button" (taken by matthew-codex-1 at 11:04, after Jonathan signed and before it heard) reads "built before it heard"; "Pin search" (taken by emma-claude-2 at 11:26, after it heard) reads "built after it heard".
 3. **Each helper's own reading of the change.** A Claude Code or Codex helper that has heard a version can record one line saying what it means for its task, and the app shows it as `Said back` ([docs/hooks.md](docs/hooks.md), "Saying it back"). The example's lines are written by its script (`demo/sessions/make_example.py`); in the real check, real helpers wrote one only when the project's `CLAUDE.md` asked (0 of 4 without, 4 of 4 with), files under `tools/hooks-real-check/output/`.
 4. **A line of light that stays dark.** In the Graph a line of light runs from the change to each helper that has heard it. One helper can be made to miss a change on purpose: its line stays dark while it is down and lights when it comes back and hears ([docs/darkline.md](docs/darkline.md)).
 5. **Can we demo right now?** `./try` also prints a DEMO section: each of the example's demo steps as worked, which to run again, and each step as broken by a cut, run it again, never run or worked, with the reason and the queries ([docs/demo-check.md](docs/demo-check.md)). The app has a Demo screen ("Can we demo right now?", `#/demo`) where a person signs "I ran it and it worked" with their passkey; in the example the demo steps and their runs are written by the example's script (`demo/sessions/make_example.py`), not by a person.
@@ -33,7 +33,7 @@ In the example (the team is in "Use case"), Jonathan signs a change of mind, and
 
 ## Use case
 
-The problem: when someone changes their mind, a helper keeps building the old thing, and nobody can see who has heard. The story used throughout is a small team: Jonathan, Matthew and Emma are building Clipboard, which a food bank uses to fill its volunteer shifts. Their AI helpers (Claude Code, Codex, OpenCode) each work on one task. Jonathan changes his mind, and the question is who needs to know, and what it means for each of them.
+The problem: when someone changes their mind, a helper keeps building the old thing, and nobody can see who has heard. The story used throughout is a small team: Jonathan, Matthew and Emma are building Clipboard, an app that keeps everything you copy on your iPhone so you can paste it again later. Their AI helpers (Claude Code, Codex, OpenCode) each work on one task. Jonathan changes his mind, and the question is who needs to know, and what it means for each of them.
 
 The relationships that carry the answer: a signed version drops parts; a part sits under or needs another part; a helper's work serves a part; a helper took that work; and a helper heard the version (or has not).
 
@@ -93,7 +93,7 @@ export DO_NOT_TRACK=1
 
 That is one link followed, from Jonathan's signed version to the parts it drops (a third dropped part, "Copy alerts", sits under "Background saver" and is dropped through `PART_OF`).
 
-The research notes are in the same store. This query lists the notes a signed change cites and the notes that back a part some version dropped:
+The research notes are in the same store. This query lists the notes a signed change cites and the notes that back a part some version dropped (in the saved example only the first kind exists: the note about Background saver argues against it):
 
 ```
 .tools/relate --database demo/store/graph --read-only --mode table "MATCH (n:ResearchNote) OPTIONAL MATCH (v:Version)-[:BASED_ON]->(n) OPTIONAL MATCH (n)-[:SUPPORTS]->(c:Choice)<-[:DROPS]-(d:Version) WITH n, v, c, d WHERE v IS NOT NULL OR c IS NOT NULL RETURN n.title AS note, v.id AS cited_by, c.title AS backs_dropped_part, d.id AS dropped_by ORDER BY note"
@@ -123,12 +123,12 @@ On a real laptop each copy's store is `<copy folder>/graph` ([docs/gatekeeper.md
 
 ```
 Version 2 (the current version of Clipboard), made by Jonathan: "You paste earlier copies from the keyboard, not from an app."
-It drops: Background saver, Copy alerts, Account sign-in.
+It drops: Account sign-in, Background saver, Copy alerts.
 
 STOP: 2 of 5 helpers
   emma-claude (work: "Copy alerts"): its work serves "Copy alerts", dropped by version 2
     version 2 -DROPS-> part "Background saver" <-PART_OF- part "Copy alerts" <-SERVES- work "Copy alerts" <-TOOK- emma-claude
-  matthew-codex-1 (work: "Account sign-in"): its work serves "Account sign-in", dropped by version 2
+  matthew-codex-1 (work: "Account sign-in", "Sign-in button"): its work serves "Account sign-in", dropped by version 2
     version 2 -DROPS-> part "Account sign-in" <-SERVES- work "Account sign-in" <-TOOK- matthew-codex-1
 ```
 

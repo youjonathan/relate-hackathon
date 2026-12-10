@@ -26,7 +26,7 @@ Keys, exactly: `what` (`judgment`), `person`, `copy`, `judgment`, `line`, `answe
 - No id is used twice in the statement.
 
 ```
-{"answer":"yes","copy":"laptop","evidence":["researchnote-laptop-n1"],"judgment":"judgment-laptop-j1","line":"line-laptop-l1","person":"jonathan","replaces":"","what":"judgment","words":"It is original: nobody else texts shifts."}
+{"answer":"yes","copy":"laptop","evidence":["researchnote-laptop-n1"],"judgment":"judgment-laptop-j1","line":"line-laptop-l1","person":"jonathan","replaces":"","what":"judgment","words":"It is original: nobody else pastes from the keyboard."}
 ```
 
 ## Every check
