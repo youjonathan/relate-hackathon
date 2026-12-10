@@ -107,9 +107,12 @@ function startOfDay(d: Date): number {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 }
 
-// A shorter label for a chip: a link loses its https://.
+// A shorter label for a chip: a link shows its site and path, without https:// and any subdomain.
 export function chipLabel(text: string): string {
-  return text.replace(/^https?:\/\/(www\.)?/, "");
+  const m = text.match(/^https?:\/\/([^/\s]+)(\/\S*)?$/);
+  if (!m) return text;
+  const host = m[1].split(".").slice(-2).join(".");
+  return host + (m[2] && m[2] !== "/" ? m[2] : "");
 }
 
 const ago = (now: Date, minutes: number) =>

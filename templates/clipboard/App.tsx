@@ -179,7 +179,7 @@ function LaptopBanner(props: {
     <View>
       <View style={s.banner} testID="laptop-banner">
         <DeviceMark device="laptop" color={colors.blue} />
-        <Text style={s.bannerText} numberOfLines={1}>
+        <Text style={s.bannerText} numberOfLines={2}>
           {status}
         </Text>
         {standIn ? (
@@ -209,8 +209,8 @@ const s = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   header: { paddingTop: Platform.OS === "ios" ? 58 : 22, paddingHorizontal: 20, paddingBottom: 6 },
   title: { fontSize: 32, fontWeight: "700", color: colors.ink, letterSpacing: 0.3, marginBottom: 10 },
-  banner: { flexDirection: "row", alignItems: "center", gap: 8, height: 36, paddingLeft: 11, paddingRight: 5, borderRadius: 10, backgroundColor: "#E6EEFC" },
-  bannerText: { flex: 1, fontSize: 12.5, color: "#2A4F94", fontWeight: "500" },
+  banner: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 44, paddingVertical: 5, paddingLeft: 11, paddingRight: 6, borderRadius: 10, backgroundColor: "#E6EEFC" },
+  bannerText: { flex: 1, fontSize: 12, lineHeight: 15, color: "#2A4F94", fontWeight: "500" },
   bannerButton: { height: 26, paddingHorizontal: 10, borderRadius: 7, backgroundColor: colors.blue, justifyContent: "center" },
   bannerButtonText: { color: "#fff", fontSize: 12.5, fontWeight: "600" },
   connect: { marginTop: 8, gap: 6 },

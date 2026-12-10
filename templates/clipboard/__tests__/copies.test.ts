@@ -79,8 +79,8 @@ test("when and where labels", () => {
   expect(formatWhen(at(130), NOW)).toBe("2 h ago");
 });
 
-test("chip label drops https://", () => {
-  expect(chipLabel("https://relate.devpost.com/rules")).toBe("relate.devpost.com/rules");
+test("chip label shows a link's site and path", () => {
+  expect(chipLabel("https://relate.devpost.com/rules")).toBe("devpost.com/rules");
   expect(chipLabel("Gate 14")).toBe("Gate 14");
 });
 
