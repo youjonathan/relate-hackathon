@@ -20,6 +20,9 @@ KINDS = {
     "decided": ("made {n} call", "made {n} calls"),
     "pin": ("passed on {n} pin", "passed on {n} pins"),
     "did": ("did {n} thing", "did {n} things"),
+    "researched": ("sent {n} researcher", "sent {n} researchers"),   # stand-in words (picks page), with " on <topic>" after
+    "kept": ("kept {n} view", "kept {n} views"),   # a kind that carries a `phrase` says its own words in the summary
+    "read": ("read {n} report", "read {n} reports"),
 }
 
 # id to kind for a message with no `act` of its own: a key is an id prefix, or an id suffix when it starts with "*"
@@ -28,16 +31,24 @@ PREFIXES = {
 }
 
 # functions `f(inputs) -> list of messages` (each built with talkchat.msg and carrying an `act`), called by
-# talkchat.build for the Team conversation and merged by time before folding; the orchestrator build appends its own
+# talkchat.build for the Team conversation and merged by time before folding; the orchestrator build appends its own.
+# A message of a source may carry `conv: "you"`, and goes to You instead (research asked in a kept turn)
 SOURCES: list = []
 
 SAYS = re.compile(r"“(?P<a>.*)” \((?P<na>.*)\) and “(?P<b>.*)” \((?P<nb>.*)\) both change (?P<path>.*)\.\Z", re.S)
 
 
-def make(kind: str, line: str, names=(), detail: str = "", brief: str = "", reassign: str = "") -> dict:
-    """An act; `names` that the line does not hold are left out, since the screen shows them brighter by finding them."""
-    return {"kind": kind if kind in KINDS else "did", "line": line, "names": [n for n in names if n and n in line],
-            "detail": detail, "brief": brief, "reassign": reassign}
+def make(kind: str, line: str, names=(), detail: str = "", brief: str = "", reassign: str = "", topic: str = "",
+         phrase: str = "") -> dict:
+    """An act; `names` that the line does not hold are left out, since the screen shows them brighter by finding them.
+    `topic` (what researchers look into) and `phrase` (the act's own summary words) are only there when given."""
+    out = {"kind": kind if kind in KINDS else "did", "line": line, "names": [n for n in names if n and n in line],
+           "detail": detail, "brief": brief, "reassign": reassign}
+    if topic:
+        out["topic"] = topic
+    if phrase:
+        out["phrase"] = phrase
+    return out
 
 
 def warned(says: str) -> dict:
@@ -73,10 +84,20 @@ def act_of(m: dict) -> dict | None:
 def summary(acts: list) -> str:
     """"Handed out 2 parts, warned 1 helper": each kind once, in order of first appearance, with its count."""
     counts: dict = {}
+    said: dict = {}   # kind -> the acts' own phrases and topics, in order, each once
     for a in acts:
-        k = (a.get("act") or a)["kind"]
+        act = a.get("act") or a
+        k = act["kind"]
         counts[k] = counts.get(k, 0) + 1
-    words = [KINDS[k][0 if n == 1 else 1].format(n=n) for k, n in counts.items()]
+        for key in ("phrase", "topic"):
+            if act.get(key) and act[key] not in said.setdefault((k, key), []):
+                said[(k, key)].append(act[key])
+    words = []
+    for k, n in counts.items():
+        if said.get((k, "phrase")):
+            words.append(", ".join(p[:1].lower() + p[1:] for p in said[(k, "phrase")]))
+        else:
+            words.append(KINDS[k][0 if n == 1 else 1].format(n=n) + (" on " + said[(k, "topic")][0] if said.get((k, "topic")) else ""))
     return (words[0][:1].upper() + words[0][1:] + "".join(", " + w for w in words[1:])) if words else ""
 
 
@@ -116,3 +137,74 @@ def fold(messages: list) -> list:
 def flat(messages: list) -> list:
     """The messages with each group replaced by its actions: what a read or a tap looks through."""
     return [x for m in messages for x in (m["acts"] if m.get("kind") == "acts" else [m])]
+
+
+# ---- research asked in Talk (docs/talk.md, "Research in Talk") ----------------------------------------------------------
+
+BACK_FOLLOW_UP = "They're back. I wrote it up as its own report, under the first one on the shelf."   # the final mock's words
+BACK_FIRST = "Here's the report."   # the final mock's words
+CARD_OPEN = "Open"   # the final mock's words
+TOPIC_MAX = 60
+
+
+def _topic(asked: str, said: str = "") -> str:
+    words = " ".join((said or asked or "").split())
+    return words if len(words) <= TOPIC_MAX else words[:TOPIC_MAX - 1].rstrip() + "…"
+
+
+def _row(job: dict, running: bool) -> str:
+    """One researcher's row: what it is looking into and, while the run goes, how far along."""
+    name = job.get("name") or "A researcher"
+    done, total, status = job.get("done") or 0, job.get("total") or 0, job.get("status")
+    if status in ("failed", "stopped"):
+        return f"{name}: {status}"   # stand-in words (picks page)
+    if running and status != "done" and total:
+        return f"{name}: {done} of {total} checked"   # stand-in words (picks page)
+    return f"{name}: " + ("finished" if status == "done" or not running else "starting")   # stand-in words (picks page)
+
+
+def research_messages(inp) -> list:
+    """The turns that sent researchers, as one act for each researcher ("Sent 3 researchers on <topic>", opened to one row
+    each: what it looks into and, while it runs, how far along), and the report that came back, as a message with a card
+    (`card`: title, meta, href, open) that opens its place on the shelf. They are read from `inp.research`
+    (`talkrecords.read_research` with each run's jobs); a turn kept in You keeps its research there."""
+    from . import talkchat
+    found = getattr(inp, "research", None)
+    if not found:
+        return []
+    turns = {t["id"]: t for t in inp.turns}
+    out = []
+
+    def conv_of(t):
+        return talkchat.conversation_of(t.get("for") or [], inp.person)
+
+    for run in found.get("runs") or []:
+        t = turns.get(run.get("turn"))
+        conv = conv_of(t) if t else None
+        if conv is None:
+            continue
+        topic = _topic(t.get("asked") or "", (t.get("research") or {}).get("question") or "")
+        jobs = run.get("jobs") or [{"name": "Looking into " + topic, "status": "done" if run.get("report") else None}]
+        running = bool(run.get("running"))
+        for n, job in enumerate(jobs):
+            line = _row(job, running)
+            m = talkchat.msg(f"research:{run['id']}:row{n}", "agent", line, run.get("at") or t.get("at") or "",
+                             act=make("researched", line, [job.get("name") or ""], topic=topic))
+            m["conv"] = conv
+            out.append(m)
+    for rep in found.get("reports") or []:
+        t = turns.get(rep.get("turn"))
+        conv = conv_of(t) if t else None
+        if conv is None:
+            continue
+        first = not rep.get("follows_up")
+        meta = ("report" if first else "follow-up") + " · " + talkchat.clock(rep.get("at") or "")   # "follow-up · 11:52" is the final mock's; "report" is stand-in words (picks page)
+        m = talkchat.msg(f"research:{rep['id']}:back", "agent", BACK_FIRST if first else BACK_FOLLOW_UP, rep.get("at") or "")
+        m["card"] = {"title": rep.get("title") or "", "meta": meta, "open": CARD_OPEN,
+                     "href": talkchat.href_of("ResearchReport", rep["id"])}
+        m["conv"] = conv
+        out.append(m)
+    return out
+
+
+SOURCES.append(research_messages)

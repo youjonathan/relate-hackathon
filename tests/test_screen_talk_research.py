@@ -1,0 +1,115 @@
+"""Research in Talk, on the screen (docs/talk.md, "Research in Talk"): the Research screen's two window events fill the box with
+a quote and report chips, a sent message carries them, the bubble shows the quote above the words, a report that came back is a
+card that opens its place on the shelf, and another person's name is in their own colour. Run in node through
+tests/js/app_harness.cjs, on feeds written to the contract of `GET /api/talk/chat`."""
+import re
+
+import json
+
+from test_pageserver import run_app
+from test_screen_talk_dock import click, feed, go, msg, posts, type_
+from test_talk_chat_screen import draw, feed as chat_feed, msg as chat_msg, scr
+
+# the window's listeners are kept, so a test can send the events the Research screen sends
+CATCH = ("window.__ev = {}; (function (add) { window.addEventListener = function (t, f) { window.__ev[t] = f; return add && add.apply(this, arguments); }; })(window.addEventListener);")
+QUOTE = {"report": "report-1", "section": "section-1", "start": 4, "end": 30, "text": "the clipboard is a solved problem"}
+SHELF = {"shelf": {"reports": [{"id": "report-1", "title": "Clipboard", "at": "2026-12-10T11:18:00Z"},
+                               {"id": "report-2", "title": "Pins", "at": "2026-12-10T11:40:00Z"}], "people": []}}
+
+
+def out_colour(out):   # what App.personColour says of the name, the number the server works out too
+    got = run_app({"defaults": False, "hash": "", "answers": {"/api/switches": {}}, "steps": [{"eval": "App.personColour('Emma')"}]}, "people.js", "talk-chat.js")
+    return got["steps"][0]["value"]
+
+
+def send(name, detail):
+    return {"eval": "window.__ev[%r]({ detail: %s }); 1" % (name, __import__("json").dumps(detail))}
+
+
+def foot(out):
+    return out["els"]["td-foot"]
+
+
+def test_a_quote_event_puts_the_passage_in_the_box_and_sending_carries_it_then_clears_it(tmp_path):
+    out = go(tmp_path, feed(), held=CATCH, steps=[send("relate:talk-quote", QUOTE), type_("this feels overhyped"), click("ask"), {"eval": "App.talkDock.state().quote"}])
+    shown = foot(out["steps"][0])
+    assert re.search(r'<div class="td-quote"><span class="td-q-t">the clipboard is a solved problem</span><button type="button" class="td-x" data-td="unquote"', shown)
+    assert shown.index("td-quote") < shown.index("<textarea")   # the passage sits above the words
+    asked = [b for p, b in posts(out) if p == "/api/talk"]
+    assert asked == [{"asked": "this feels overhyped", "everyone": True, "quote": QUOTE}]
+    assert out["steps"][-1]["value"] is None and "td-quote" not in foot(out)
+
+
+def test_the_quote_can_be_taken_back_out_of_the_box(tmp_path):
+    out = go(tmp_path, feed(), held=CATCH, steps=[send("relate:talk-quote", QUOTE), click("unquote"), type_("hello"), click("ask")])
+    assert "td-quote" not in foot(out)
+    assert [b for p, b in posts(out) if p == "/api/talk"] == [{"asked": "hello", "everyone": True}]
+
+
+def test_a_quote_with_no_words_or_no_place_is_not_taken(tmp_path):
+    out = go(tmp_path, feed(), held=CATCH, steps=[send("relate:talk-quote", {"report": "report-1", "text": "  "}), send("relate:talk-quote", {"text": "x"})])
+    assert "td-quote" not in foot(out)
+
+
+def test_a_pick_event_shows_one_chip_for_each_report_and_changes_the_placeholder(tmp_path):
+    out = go(tmp_path, feed(), held=CATCH, extra={"/api/research": SHELF}, steps=[send("relate:talk-pick", {"reports": ["report-1", "report-2"]})])
+    shown = foot(out)
+    assert 'placeholder="Reply, or pick more reports…"' in shown
+    chips = re.findall(r'<span class="td-chip">(.*?)<button', shown)
+    assert len(chips) == 2 and re.fullmatch(r"Clipboard, \d\d:\d\d", chips[0]) and re.fullmatch(r"Pins, \d\d:\d\d", chips[1])
+    assert "/api/research" in out["fetched"]
+    plain = go(tmp_path, feed())
+    assert 'placeholder="Ask the team, or ask for research…"' in foot(plain) and "td-chip" not in foot(plain)
+
+
+def test_sending_with_chips_names_the_reports_and_a_chip_can_be_left_out(tmp_path):
+    steps = [send("relate:talk-pick", {"reports": ["report-1", "report-2"]}), click("unpick", id="report-2"), type_("compare these"), click("ask")]
+    out = go(tmp_path, feed(), held=CATCH, extra={"/api/research": SHELF}, steps=steps)
+    assert [b for p, b in posts(out) if p == "/api/talk"] == [{"asked": "compare these", "everyone": True, "picked": ["report-1"]}]
+    assert "td-chip" not in foot(out)   # sent: the chips go
+
+
+def test_a_pick_when_the_shelf_cannot_be_read_still_shows_a_chip_with_the_reports_id(tmp_path):
+    out = go(tmp_path, feed(), held=CATCH, steps=[send("relate:talk-pick", {"reports": ["report-1"]})])
+    assert '<span class="td-chip">report-1<button' in foot(out)
+
+
+def test_the_dock_opens_for_an_event_when_the_person_had_hidden_it(tmp_path):
+    out = go(tmp_path, feed(), held=CATCH, stored=True, steps=[send("relate:talk-quote", QUOTE), {"eval": "window.__store['td-open']"}])
+    assert out["steps"][-1]["value"] == "1" and "td-quote" in foot(out)
+
+
+# ---- the chat's turns ----
+def test_a_message_that_quotes_a_passage_shows_it_above_the_words_in_the_bubble():
+    asked = chat_msg("t1:asked", "this feels overhyped", "me", by="jonathan", quote={"text": "the clipboard is a solved problem", "by": "jonathan"})
+    html, _, _ = draw(chat_feed(asked))
+    bubble = re.search(r'<div class="tc-b"><div class="tc-q">(.*?)</div>(.*?)</div>', html)
+    assert bubble and bubble.group(1) == "the clipboard is a solved problem" and bubble.group(2) == "this feels overhyped"
+    plain, _, _ = draw(chat_feed(chat_msg("t2:asked", "hello", "me", by="jonathan")))
+    assert "tc-q" not in plain
+
+
+def test_a_report_that_came_back_is_a_card_with_its_title_its_time_and_open_to_the_shelf():
+    back = chat_msg("research:report-2:back", "They're back. I wrote it up as its own report, under the first one on the shelf.",
+                    card={"title": "Clipboard, the keyboard question", "meta": "follow-up · 11:52", "open": "Open", "href": "#/research/report-2"})
+    html, _, _ = draw(chat_feed(back))
+    assert "They&#39;re back." in html or "They're back." in html
+    card = re.search(r'<a class="tc-card" href="#/research/report-2">(.*?)</a>', html, re.S)
+    assert card, html
+    words = re.sub(r"<[^>]+>", "", card.group(1))
+    assert words == "Clipboard, the keyboard questionfollow-up · 11:52Open"   # title, then its kind and time, then Open
+    assert 'class="tc-card" href="javascript' not in html
+
+
+def test_a_card_with_an_unsafe_address_has_none():
+    bad = chat_msg("research:r:back", "Here's the report.", card={"title": "T", "meta": "report · 11:00", "open": "Open", "href": "javascript:alert(1)"})
+    html, _, _ = draw(chat_feed(bad))
+    assert 'href="javascript' not in html and 'href=""' in html
+
+
+def test_another_persons_name_over_their_bubble_is_in_their_own_colour():
+    other = chat_msg("t3:asked", "what about pins?", "person", by="Emma")
+    first = ("App.talkChat(document.getElementById('scr'), 'team', %s, function () {}); 1" % json.dumps(chat_feed(other)))
+    out = run_app({"defaults": False, "hash": "", "answers": {"/api/switches": {}}, "steps": [{"eval": first}]}, "people.js", "talk-chat.js")
+    colour = re.search(r'<span class="tc-by" style="color:var\(--person-([0-7])\)">Emma</span>', out["steps"][0]["els"]["scr"])
+    assert colour and int(colour.group(1)) == out_colour(out)

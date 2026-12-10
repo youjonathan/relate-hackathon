@@ -21,6 +21,8 @@ document.body = { classList: { add: function (n) { window.__cls[n] = true; }, re
 window.localStorage = { getItem: function (k) { return k in window.__store ? window.__store[k] : null; },
                         setItem: function (k, v) { window.__store[k] = String(v); } };
 """
+DAY = "window.__store['td-day'] = (function () { var d = new Date(), p = function (n) { return (n < 10 ? '0' : '') + n; }; return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); })();"   # not the first open of the day
+TEAM = "window.__store['td-tab-product'] = 'team';"   # the person picked Team on this screen by hand, so the unread You does not open
 STORED = "window.__store['td-open'] = '0';"
 CHAT = """
 window.__chat = [];
@@ -56,7 +58,7 @@ def stub(tmp_path, *parts):
     return p
 
 
-def go(tmp_path, chat_feed=None, on=True, steps=(), hash="#/product", extra=None, chat=False, stored=False, screens=(SCREEN,), held=""):
+def go(tmp_path, chat_feed=None, on=True, steps=(), hash="#/product", extra=None, chat=False, stored=False, screens=(SCREEN,), held="", day=DAY):
     answers = dict(answers_after())
     answers["/api/switches"] = {"talk": on}
     if chat_feed is not None:
@@ -64,7 +66,7 @@ def go(tmp_path, chat_feed=None, on=True, steps=(), hash="#/product", extra=None
     answers["/api/talk"] = {"$status": 202, "$body": {"ok": True, "id": "talkturn-jonathan-1"}}
     answers["/api/talk/chat/read"] = {"ok": True}
     answers.update(extra or {})
-    files = [stub(tmp_path, STUB, STORED if stored else "", CHAT if chat else "", held)]
+    files = [stub(tmp_path, STUB, day, STORED if stored else "", CHAT if chat else "", held)]
     return run_app({"defaults": False, "hash": hash, "answers": answers, "steps": list(steps), "person": "jonathan",
                     "meta": {"display-name": "All-Nighter"}}, *screens, *files, TALK, DOCK)
 
@@ -113,13 +115,14 @@ def test_the_switch_turning_off_takes_the_panel_and_its_classes_away_and_the_pol
 
 
 # ---- the panel ----
-def test_the_panel_has_both_tabs_the_who_line_hide_the_box_and_the_body_class(tmp_path):
+def test_the_panel_has_both_tabs_hide_the_box_with_its_send_arrow_and_the_who_line_under_it(tmp_path):
     out = go(tmp_path, feed(), steps=[CLS])
     head, foot = out["els"]["td-head"], out["els"]["td-foot"]
     assert re.search(r'data-tab="team"[^>]*>Team', head) and re.search(r'data-tab="you"[^>]*>You', head)
     assert 'class="td-tab act" role="tab" aria-selected="true" data-td="tab" data-tab="team"' in head
-    assert "Jonathan, Emma and Matthew see this" in head and 'data-td="hide">Hide</button>' in head
-    assert 'placeholder="Ask about the plan, or ask for a change"' in foot and 'data-td="ask">Ask</button>' in foot
+    assert "see this" not in head and 'data-td="hide">Hide</button>' in head   # the head has only the tabs and Hide
+    assert '<div class="td-who">Jonathan, Emma and Matthew see this</div>' in foot and foot.index("</div><div class=\"td-who\"") > foot.index("td-box")
+    assert 'placeholder="Ask the team, or ask for research…"' in foot and 'data-td="ask" aria-label="Ask"><svg' in foot and ">Ask</button>" not in foot
     assert out["steps"][-1]["value"] == ["td-open"]
     assert "/api/talk/chat" in out["fetched"]
     assert "/api/talk" not in out["fetched"] and "/api/talk/next" not in out["fetched"]
@@ -156,13 +159,13 @@ def test_the_dock_is_not_redrawn_while_nothing_changed(tmp_path):
 def test_a_read_of_you_names_the_news_lines_it_drew_and_a_read_of_team_names_none(tmp_path):
     you = [msg(3, "Demo step 3 is yours."), msg(4, "Thing 4 happened.", id="news:event-4"), msg(5, "and 3 more", id="news:more"),
            msg(6, "Thing 5 happened.", id="news:event-5")]
-    out = go(tmp_path, feed(team_unread=1, you_unread=2, you=you), steps=[click("tab", tab="you")])
+    out = go(tmp_path, feed(team_unread=1, you_unread=2, you=you), steps=[click("tab", tab="you")], held=TEAM)
     assert posts(out) == [("/api/talk/chat/read", {"conversation": "team"}),
                           ("/api/talk/chat/read", {"conversation": "you", "news": ["news:event-4", "news:more", "news:event-5"]})]
 
 
 def test_the_dot_is_only_on_an_unread_tab_that_is_not_open(tmp_path):
-    out = go(tmp_path, feed(team_unread=1, you_unread=1))
+    out = go(tmp_path, feed(team_unread=1, you_unread=1), held=TEAM)
     head = out["els"]["td-head"]
     assert dots(head) == 1 and re.search(r'data-tab="you"[^>]*>You<i class="td-dot"', head)
     assert 'data-tab="team"' in head and not re.search(r'>Team<i class="td-dot"', head)
@@ -171,11 +174,11 @@ def test_the_dot_is_only_on_an_unread_tab_that_is_not_open(tmp_path):
 
 
 def test_showing_a_conversation_marks_it_read_and_the_dot_goes_when_it_is_open(tmp_path):
-    out = go(tmp_path, feed(team_unread=1, you_unread=2), steps=[click("tab", tab="you")])
+    out = go(tmp_path, feed(team_unread=1, you_unread=2), steps=[click("tab", tab="you")], held=TEAM)
     assert posts(out) == [("/api/talk/chat/read", {"conversation": "team"}), ("/api/talk/chat/read", {"conversation": "you", "news": []})]
     assert dots(out["els"]["td-head"]) == 0
     assert re.search(r'class="td-tab act"[^>]*data-tab="you"', out["els"]["td-head"])
-    assert "Only you see this" in out["els"]["td-head"]
+    assert "Only you see this" in out["els"]["td-foot"]
 
 
 def test_a_hidden_panel_reads_nothing_and_its_opener_carries_the_dot(tmp_path):
@@ -262,12 +265,12 @@ def test_the_feed_is_read_again_every_few_seconds(tmp_path):
 
 # ---- #/talk ----
 def test_the_talk_address_draws_the_same_chat_wide_and_not_the_card_list(tmp_path):
-    out = go(tmp_path, feed(team_unread=1, you_unread=1), hash="#/talk", steps=[CLS], chat=True)
+    out = go(tmp_path, feed(team_unread=1, you_unread=1), hash="#/talk", steps=[CLS], chat=True, held="window.__store['td-tab-talk'] = 'team';")
     assert out["steps"][-1]["value"] == ["td-wide"]
     assert 'td-wide-wrap' in out["screen"] and 'id="td-head"' in out["screen"]
     assert "tk-" not in out["screen"] and "/api/talk" not in out["fetched"]
     assert out["els"]["td"] == "" and "Hide" not in out["els"]["td-head"]
-    assert "Jonathan, Emma and Matthew see this" in out["els"]["td-head"]
+    assert "see this" not in out["els"]["td-head"] and "Jonathan, Emma and Matthew see this" in out["els"]["td-foot"]
     assert "Talk" in out["tb"] and 'data-go="#/talk"' in out["sb"]
 
 

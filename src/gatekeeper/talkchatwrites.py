@@ -139,10 +139,37 @@ class TalkChatWrites:
             except Exception:   # a reading that cannot be read leaves the order as it was, with every reading unknown
                 rooms = []
         return talkchat.Inputs(
+            research=self._research(data, turns),
             rooms=rooms, tools={h["id"]: h.get("tool") for h in helpers},
             person=self.person, turns=turns, state=cstate, found=found, news=news,
             take=talkchat.take_part(helpers, event, held, versions, cstate["held"]), handed=talkchat.handed_of(held, titles),
             people=self._team_people(), decided=self._decided(data), asks=asks, invites=listed), helpers, held, nstate
+
+    def _research(self, data, turns: list):
+        """What Talk shows of the shelf (`talkrecords.read_research`): the runs asked in a turn with each researcher's job and how
+        far along it is, and the reports that came back. None when there is nothing, or the copy cannot say."""
+        try:
+            found = talkrecords.read_research(self.data)
+        except Exception:
+            return None
+        ids = {t["id"] for t in turns}
+        found["runs"] = [r for r in found["runs"] if r["turn"] in ids]
+        found["reports"] = [r for r in found["reports"] if r["turn"] in ids]
+        if not found["runs"] and not found["reports"]:
+            return None
+        live = {}
+        if found["runs"]:
+            try:
+                live = {r["id"]: r for r in data.research(self.person)["runs"]}
+            except Exception:   # the rows then say only that the researchers are looking
+                live = {}
+        for run in found["runs"]:
+            seen = live.get(run["id"]) or {}
+            run["running"] = bool(seen.get("running"))
+            run["jobs"] = [{"name": j.get("name") or "", "status": j.get("status"),
+                            "done": sum(1 for c in j.get("checklist") or [] if c.get("done")), "total": len(j.get("checklist") or [])}
+                           for j in seen.get("jobs") or []]
+        return found
 
     def _feed(self):
         inp, helpers, held, nstate = self._inputs()
@@ -252,6 +279,9 @@ class TalkChatWrites:
         """Do the tap's action (raising WriteError with the plain reason when it cannot be done); returns the agent's
         own line to add (`{"text", "note", "buttons"}`) or None."""
         edited = found["edit"]["text"] if text is None and found["edit"] else text
+        if mid.endswith(":compare") and bid == "writeup":
+            self.talk.write_up(mid[:-len(":compare")])
+            return None
         if mid.endswith(":handout") and bid == "hand":
             self.talk.hand_over(mid[:-len(":handout")], {} if text is None else {"brief": text})
             return None
