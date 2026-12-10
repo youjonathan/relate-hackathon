@@ -1,5 +1,5 @@
 """The Notes answer of the judges' no-install page (`web/answers/notes.js`, `GET /api/notes` in `web/shim.js`) gives what the
-page server gives (`NotesWriter.get`, docs/notes.md) for a visitor with no person, no seen mark, no key and no pending change:
+page server gives (`NotesWrites.get`, docs/notes.md) for a visitor with no person, no seen mark, no key and no pending change:
 the same JSON on the played `jonathan` copy of `demo/sessions/example` at the end of the session and at earlier times (played
 from a copy of the session cut to the records at or before that time), and on made-up edits for the rules the example does not
 reach (a line that goes and comes back, a line removed, more edits than the log keeps, a turn link). `POST /api/notes/seen`
@@ -43,7 +43,7 @@ def _python_answer(copy_dir: Path) -> dict:
     with pytest.MonkeyPatch.context() as mp, pagedata.PageData(copy_dir) as pd:
         mp.delenv("ANTHROPIC_API_KEY", raising=False)
         mp.setattr(assistant, "source", lambda *a, **k: None)
-        status, body = noteswrites.NotesWriter(copy_dir, None, pd).get()
+        status, body = noteswrites.NotesWrites(copy_dir, None, pd).get()
     assert status == 200
     return body
 
