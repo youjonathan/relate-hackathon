@@ -14,7 +14,7 @@ import pytest
 from gatekeeper import alreadybuilt, demotests, handoutheard, hooks, keys, questionhooks, research, room, taking, talkrecords
 from gatekeeper.copy import Copy, install_slip
 from test_always_on import ENV, ups  # noqa: F401  (the `ups` fixture)
-from test_changes import L, MAYA, b64, first, second
+from test_changes import L, JONATHAN, b64, first, second
 from test_hooks import (CHOICE_DRAG, CHOICE_MATCH, SESSION, agent_id, claim, context, folder_of, hook,  # noqa: F401
                         rows, sign, start, started, stopped_helper, world, write_tool)
 
@@ -209,7 +209,7 @@ def in_process(world, monkeypatch, strip=False, old_reads=False, mode="tell"):
     monkeypatch.setattr(hooks.client, "call", call)
     monkeypatch.delenv("CLAUDE_PROJECT_DIR", raising=False)
     data = {"session_id": SESSION_B, "cwd": str(folder_of(world)), "hook_event_name": "SessionStart", "source": "startup"}
-    out = hooks.run_hook(world.laptop, mode, MAYA, json.dumps(data))
+    out = hooks.run_hook(world.laptop, mode, JONATHAN, json.dumps(data))
     return context(out) if out else ""
 
 
@@ -274,7 +274,7 @@ def test_the_guard_passes_exactly_one_note_or_note_link_command(world, ups):
     link = f"python -m gatekeeper.hooks note-link --copy {world.laptop} --session {SESSION} --note n-1 --supports a b"
     assert guard(world, link) is None and hooks.NOTE_FORM.match(link)
     for bad in (head + '--title "ok" ; rm x', head + '--title "a $(id)"', head + '--title "a `id`"',
-                head + '--title "a \\" b"', head + "--title (Google)", head + "--title a;b",
+                head + '--title "a \\" b"', head + "--title (Account)", head + "--title a;b",
                 head + '--title "ok" > f', head + "--title 'a' | cat", head + '--title "ok"\nrm x',
                 link + " ; echo hi", link + " && true"):
         assert denied(guard(world, bad)), bad

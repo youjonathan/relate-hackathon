@@ -1,0 +1,7 @@
+The example team's own short summary of a real page, written for the saved example; not a copy of the page.
+Checked against the page on 9 Dec 2026.
+
+Title: The Mac already keeps a clipboard history
+Source: https://www.macrumors.com/2025/11/04/more-spotlight-clipboard-settings-macos-26-1/ (4 Nov 2025)
+
+macOS Tahoe's Spotlight can keep clipboard contents for up to eight hours; macOS 26.1 adds 30 minutes, 8 hours or 7 days, and a button to clear the history.

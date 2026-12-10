@@ -88,14 +88,14 @@ def test_the_runners_line_of_a_crew_report_sits_behind_show_proof_and_the_rest_o
 
 
 def test_judgment_card_evidence_keeps_title_and_summary_and_hides_source_details_behind_a_button():
-    ev = {"for": [{"id": "n1", "title": "Volunteers answer texts", "summary": "A post about older volunteers.",
+    ev = {"for": [{"id": "n1", "title": "People paste from keyboards", "summary": "A post about iPhone users.",
                    "address": "https://relate.devpost.com/x", "sha256": SHA, "saved": False}], "against": [], "about": [], "rivals": []}
     a = ans([line("l-use", "Usefulness", "judgment", waiting=True, evidence=ev)])
     a["runs"] = [{"id": "run-1", "at": "2026-12-05T11:00:00Z", "running": False, "here": True, "notes": 3, "jobs": [],
                   "report": {"id": "report-1", "at": "2026-12-05T12:10:00Z", "stopped_by": "saturation", "text": "x", "suggestions": [], "marks": []}}]
     s = run(a)["screen"]
     t = text(s)
-    assert "Volunteers answer texts" in t and "A post about older volunteers." in t and "relate.devpost.com" in t
+    assert "People paste from keyboards" in t and "A post about iPhone users." in t and "relate.devpost.com" in t
     assert "https://relate.devpost.com/x" not in s and SHA not in s and "Show proof" in t
     key = "ev:l-use:n1"
     opened = run(a, steps=[{"click": {"attrs": {"data-pf": key}, "tag": "BUTTON"}}])["screen"]

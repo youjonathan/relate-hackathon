@@ -227,9 +227,9 @@ def test_start_up_drops_the_key_for_up_and_start_page_server_does_not(tmp_path, 
 
     monkeypatch.setattr(start, "spawn", fake_spawn)
     with pytest.raises(RuntimeError):
-        start.start_up(home, None, "maya", tmp_path)
+        start.start_up(home, None, "jonathan", tmp_path)
     with pytest.raises(RuntimeError):
-        start.start_page_server(home, 8799, "maya")
+        start.start_page_server(home, 8799, "jonathan")
     (up_argv, up_drop), (page_argv, page_drop) = seen
     assert "up" in up_argv and "ANTHROPIC_API_KEY" in up_drop
     assert "gatekeeper.pageserver" in page_argv and "ANTHROPIC_API_KEY" not in page_drop

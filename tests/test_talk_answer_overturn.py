@@ -36,10 +36,10 @@ def test_the_helper_who_asked_is_told_once_of_an_overturn_of_the_talk_boxs_answe
     before = everything(world)
     text = step(world, event_name="UserPromptSubmit")
     at = hooks.local_time(rows(world, "MATCH (o:Overturn {id: $o}) RETURN o.at AS at", o=oid)[0]["at"])
-    assert f'Maya overturned the talk box\'s answer from the plan to your question {hooks.quoted(QUESTION)} at {at}.' in text
+    assert f'Jonathan overturned the talk box\'s answer from the plan to your question {hooks.quoted(QUESTION)} at {at}.' in text
     assert hooks.quoted(QUESTION) == f'"{QUESTION[:39]}…"'   # the question is cut as the facts quote a name
     assert "What was overturned, the plan line it quoted: " in text
-    assert f'Words from Maya, word for word: "{SHOWN}"' in text.splitlines()
+    assert f'Words from Jonathan, word for word: "{SHOWN}"' in text.splitlines()
     assert everything(world) == before   # nothing is written to the graph for it
     for again in (step(world, name="again.py"), step(world, event_name="UserPromptSubmit")):
         assert again is None or "overturned" not in again   # told once
@@ -55,7 +55,7 @@ def test_up_and_the_direct_read_agree_and_another_helper_is_not_told(world, ups,
     answer = up.call({"op": "start", "agent": agent_id(world), "person": None, "all": False, "since": None})
     assert answer["ok"] and answer["overturns"] is True
     [o] = answer["view"]["overturns"]
-    assert (o["id"], o["target"], o["who"], o["words"], o["kind"], o["asked"]) == (oid, line, "maya", WORDS, "Decided", QUESTION)
+    assert (o["id"], o["target"], o["who"], o["words"], o["kind"], o["asked"]) == (oid, line, "jonathan", WORDS, "Decided", QUESTION)
     assert hooks.read_view(world.laptop, agent_id(world), None, False)["overturns"] == answer["view"]["overturns"]
     other = up.call({"op": "unheard", "agent": agent_id(world, OTHER), "person": None, "all": False, "since": None})
     assert other["view"]["overturns"] == []

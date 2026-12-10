@@ -666,7 +666,7 @@ def test_a_joiners_laptop_gets_the_status_line_though_the_committed_hook_files_a
     joiner = repo.parent / "joiner-copy"
     joiner.mkdir()
     capsys.readouterr()
-    join_mod.join_hooks(clone, joiner, "maya", "tell")
+    join_mod.join_hooks(clone, joiner, "jonathan", "tell")
     assert hooks.is_our_statusline(local(clone)["statusLine"])
     assert hooks.statusline_command(joiner.resolve()) == local(clone)["statusLine"]["command"]
     assert git_in(clone, "status", "--porcelain", "-uall").strip() == ""   # never committed

@@ -15,7 +15,7 @@ from test_always_on import ups  # noqa: F401  (the `ups` fixture)
 from test_crew import crew_cli, make_world, render, sample_context
 from test_crew_run import ALL_DONE, calls, one_report, reports, run_ok, starts, state
 from test_event_statements import DEADLINE, EV1, I1, SRC
-from test_changes import MAYA
+from test_changes import JONATHAN
 from test_hooks import rows
 from test_research_command import started
 
@@ -39,8 +39,8 @@ def world(tmp_path):
 
 def ready_tagged(world, ups, tags=TAGS):
     up, _ = started(world, ups)
-    text = build_event(MAYA, "laptop", EV1, "A Contest", [SRC], LINES, [I1], "", *DEADLINE, line_kinds=tags)
-    answer = up.call({"op": "person_statement", "person": MAYA, "statement": text,
+    text = build_event(JONATHAN, "laptop", EV1, "A Contest", [SRC], LINES, [I1], "", *DEADLINE, line_kinds=tags)
+    answer = up.call({"op": "person_statement", "person": JONATHAN, "statement": text,
                       "assertion": world.sign(text), "credential": world.credential()})
     assert answer["ok"] and answer["outcome"]["outcome"] == "accepted", answer
     return up
@@ -51,13 +51,13 @@ def judge_script(**entry):
 
 
 GOOD = judge_script(
-    checks=[{"line": FN, "given": 24, "found": "the demo runs end to end", "proof": "app.py lines 1 to 40"},
+    checks=[{"line": FN, "given": 24, "found": "the demo runs end to end", "proof": "clipboard.py lines 1 to 40"},
             {"line": DOC, "given": "7", "found": "the README has two of three sections", "proof": "README.md headings"},
             {"line": USE, "given": 20, "found": "it is useful", "proof": "my opinion"},          # a judgment line: dropped
             {"line": CRE, "given": 25, "found": "very original", "proof": "none"}],               # a judgment line: dropped
     facts=[{"line": REL, "summary": "It uses the graph and the helpers and nothing else."},
            {"line": FN, "summary": "A fact on a checkable line"}],                               # not a mixed line: dropped
-    questions=[{"line": USE, "question": "Would a volunteer pick this over a spreadsheet?"},
+    questions=[{"line": USE, "question": "Would someone pick this over the clipboard they already have?"},
                {"line": CRE, "question": "Is this actually creative, given the closest rival?"}])
 
 
@@ -126,14 +126,14 @@ def test_a_run_writes_the_valid_checks_facts_and_cards_and_counts_what_it_droppe
     # one Check for each valid check, on the lines tagged checkable only, linked to the run
     assert [(c["line"], c["given"], c["found"], c["proof"], c["run"]) for c in got["checks"]] == [
         (DOC, "7", "the README has two of three sections", "README.md headings", run_id),
-        (FN, "24", "the demo runs end to end", "app.py lines 1 to 40", run_id)]
+        (FN, "24", "the demo runs end to end", "clipboard.py lines 1 to 40", run_id)]
     assert all(c["at"].endswith("Z") for c in got["checks"])
     # one note for the one valid fact: it concerns the mixed line, is FOUND_IN the run and is the crew judge's own
     assert [(f["line"], f["by"], f["tool"], f["summary"], f["address"], f["run"]) for f in got["facts"]] == [
         (REL, "crew judge", "crew", "It uses the graph and the helpers and nothing else.", "crew:judge", run_id)]
     # one Card for each line tagged judgment or mixed or not tagged: the judge's question, else the default
     assert {c["line"]: c["question"] for c in got["cards"]} == {
-        USE: "Would a volunteer pick this over a spreadsheet?", CRE: "Is this actually creative, given the closest rival?",
+        USE: "Would someone pick this over the clipboard they already have?", CRE: "Is this actually creative, given the closest rival?",
         REL: "Is this actually relate features?", POL: "Is this actually polish?"}
     assert all(c["run"] == run_id for c in got["cards"]) and len(got["cards"]) == 4
     # dropped: two checks for judgment lines, one fact for a checkable line (the stand-in's marks are none)
@@ -157,9 +157,9 @@ def test_the_scorecard_reads_what_a_run_wrote(world, ups):
     with PageData(world.laptop) as data:
         sc = data.research()["scorecard"]
     lines = {l["id"]: l for l in sc["lines"]}
-    assert (lines[FN]["check"]["given"], lines[FN]["check"]["proof"], lines[FN]["check"]["by"], lines[FN]["check"]["person"]) == (24, "app.py lines 1 to 40", "crew judge", "maya")
+    assert (lines[FN]["check"]["given"], lines[FN]["check"]["proof"], lines[FN]["check"]["by"], lines[FN]["check"]["person"]) == (24, "clipboard.py lines 1 to 40", "crew judge", "jonathan")
     assert lines[DOC]["check"]["given"] == 7 and sc["total"] is None
-    assert lines[USE]["question"] == "Would a volunteer pick this over a spreadsheet?" and lines[USE]["card"]["question"] == lines[USE]["question"]
+    assert lines[USE]["question"] == "Would someone pick this over the clipboard they already have?" and lines[USE]["card"]["question"] == lines[USE]["question"]
     assert lines[USE]["judgment"] is None and lines[USE]["waiting"] is True and lines[USE]["check"] is None
     assert lines[REL]["facts"]["summary"] == "It uses the graph and the helpers and nothing else."
     assert lines[POL]["question"] == "Is this actually polish?"

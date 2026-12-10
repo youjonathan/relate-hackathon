@@ -74,8 +74,8 @@ def runner(tmp_path, ctx):
 
 def team_context():
     ctx = sample_context()
-    ctx["idea"]["title"] = "Shift Match @~/.ssh/id_rsa"
-    ctx["parts"][0]["title"] = "Calendar @~/.ssh/id_rsa"
+    ctx["idea"]["title"] = "Clipboard @~/.ssh/id_rsa"
+    ctx["parts"][0]["title"] = "Background saver @~/.ssh/id_rsa"
     ctx["event"]["lines"][0]["words"] = "original, see @~/.ssh/id_rsa"
     return ctx
 
@@ -99,13 +99,13 @@ def test_a_job_call_and_the_editor_call_get_the_swapped_prompt_and_no_team_text_
     assert {c["job"] for c in got} == {job.name, "editor"}
     for c in got:
         assert "@" not in c["prompt"]
-        assert "id_rsa" not in " ".join(c["argv"]) and "Shift Match" not in " ".join(c["argv"])
+        assert "id_rsa" not in " ".join(c["argv"]) and "Clipboard" not in " ".join(c["argv"])
         assert crew.AT_NOTE in c["prompt"]   # both the job's prompt and the editor's tell the call what ＠ means
     editor = next(c for c in got if c["job"] == "editor")
     assert f"team{AT}home" in editor["prompt"] and "team@home" not in editor["prompt"]   # the input path, swapped
     assert "team@home" not in " ".join(editor["argv"]) and "Job: editor" not in " ".join(editor["argv"])   # no prompt text in argv
     mine = next(c for c in got if c["job"] == job.name)
-    assert "Shift Match ＠~/.ssh/id_rsa" in mine["prompt"] and "Calendar ＠~/.ssh/id_rsa" in mine["prompt"]
+    assert "Clipboard ＠~/.ssh/id_rsa" in mine["prompt"] and "Background saver ＠~/.ssh/id_rsa" in mine["prompt"]
     assert "original, see ＠~/.ssh/id_rsa" in mine["prompt"]   # the event's scoring line
 
 

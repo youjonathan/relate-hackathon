@@ -1,12 +1,12 @@
 # Screenshots
 
-Pictures of the app's screens, 1440 x 900, time zone UTC. `helpers.png` and `change.png` were retaken on 2026-12-03 at commit 2939cdf (plus the stills tool's `--helper` option) to show the helpers' `Said back` lines. The others were taken on 2026-12-02 from commit ada7392: a run at 2939cdf gives the same `product.png`, `graph.png` and `new-change.png` pixel for pixel, and a `notes.png` that differs only in a strip 9 pixels wide at the right edge; the two `*-standin.png` were not retaken. They show the saved example (`demo/sessions/example/`) 48 seconds after Maya signed version 2, with theo-codex-1 not yet heard. Nothing is drawn by hand: they are the app's own screens served by the page server.
+Pictures of the app's screens, 1440 x 900, time zone UTC. `helpers.png` and `change.png` were retaken on 2026-12-03 at commit 2939cdf (plus the stills tool's `--helper` option) to show the helpers' `Said back` lines. The others were taken on 2026-12-02 from commit ada7392: a run at 2939cdf gives the same `product.png`, `graph.png` and `new-change.png` pixel for pixel, and a `notes.png` that differs only in a strip 9 pixels wide at the right edge; the two `*-standin.png` were not retaken. They show the saved example (`demo/sessions/example/`) 48 seconds after Jonathan signed version 2, with matthew-codex-1 not yet heard. Nothing is drawn by hand: they are the app's own screens served by the page server.
 
 | File | Screen | Command |
 | --- | --- | --- |
 | `product.png` | Product | `/opt/miniconda3/bin/python tools/screen-stills/stills.py OUT_DIR` |
-| `change.png` | the change (version 2); in its AI helpers list, under priya-claude and priya-claude-2, each helper's `Said back` line | same run |
-| `helpers.png` | AI helpers, theo-codex-1 selected: `Said back` lines under priya-claude and priya-claude-2 (the second is cut with "…" at the table's edge), nothing under the other three helpers; the side panel is open on the right with its close X | same run (`--helper NAME` selects another helper) |
+| `change.png` | the change (version 2); in its AI helpers list, under emma-claude and emma-claude-2, each helper's `Said back` line | same run |
+| `helpers.png` | AI helpers, matthew-codex-1 selected: `Said back` lines under emma-claude and emma-claude-2 (the second is cut with "…" at the table's edge), nothing under the other three helpers; the side panel is open on the right with its close X | same run (`--helper NAME` selects another helper) |
 | `graph.png` | Graph | same run |
 | `notes.png` | Notes (the assistant is not connected) | same run |
 | `new-change.png` | New change, step 1 (`new.png` in the tool's output) | same run |
@@ -21,9 +21,9 @@ The two `Said back` lines in `helpers.png` and `change.png` are written by `demo
 
 ## The pictures
 
-The example's times are recorded in UTC (Maya signs at 11:02 UTC). The app shows each time in the browser's own time zone, so a judge in California sees 03:02, not 11:02; the pictures were taken with the time zone set to UTC.
+The example's times are recorded in UTC (Jonathan signs at 11:02 UTC). The app shows each time in the browser's own time zone, so a judge in California sees 03:02, not 11:02; the pictures were taken with the time zone set to UTC.
 
-Taken by `tools/screen-stills/stills.py` on the saved example, 48 seconds after Maya signed version 2, with theo-codex-1 not yet heard (how each was made: the table above). The first six are made with no model; the last two come from a stand-in for Anthropic and were taken before the one real model call (2026-12-05).
+Taken by `tools/screen-stills/stills.py` on the saved example, 48 seconds after Jonathan signed version 2, with matthew-codex-1 not yet heard (how each was made: the table above). The first six are made with no model; the last two come from a stand-in for Anthropic and were taken before the one real model call (2026-12-05).
 
 ![Product: what the team is building, as signed](product.png)
 
@@ -31,11 +31,11 @@ Product.
 
 ![The page for one change](change.png)
 
-The page for one change; under priya-claude and priya-claude-2 in its AI helpers list, each helper's `Said back` line.
+The page for one change; under emma-claude and emma-claude-2 in its AI helpers list, each helper's `Said back` line.
 
 ![AI helpers: each helper, whether it heard, and when](helpers.png)
 
-AI helpers, with theo-codex-1 selected: Priya's two Claude Code helpers show their own `Said back` lines (written by the example's script); the helpers with no line show nothing.
+AI helpers, with matthew-codex-1 selected: Emma's two Claude Code helpers show their own `Said back` lines (written by the example's script); the helpers with no line show nothing.
 
 ![Graph: the change and a line of light to each helper that has heard](graph.png)
 

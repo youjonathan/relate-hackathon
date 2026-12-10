@@ -6,13 +6,13 @@
 // environment variable RELATE_STANDIN_GITHUB_LOGIN when it is set (it wins over STANDIN_GITHUB_LOGIN).
 // Optional variables (none set: exactly as above): STANDIN_GITHUB_SCOPE (the scope the token answer names; default: what
 // the device-code request asked for, comma-separated as GitHub writes it), STANDIN_GITHUB_TOKEN (default standin-token),
-// STANDIN_GITHUB_LOGIN and STANDIN_GITHUB_ID (default maya-gh and 4242), STANDIN_GITHUB_EXPIRING=1 (the token answer adds
+// STANDIN_GITHUB_LOGIN and STANDIN_GITHUB_ID (default jonathan-gh and 4242), STANDIN_GITHUB_EXPIRING=1 (the token answer adds
 // expires_in, refresh_token and refresh_token_expires_in). GET /_count answers {requests: N}: the requests so far other
 // than the /_ ones, so a test can prove a step made no GitHub request.
 const http = require('node:http');
 const port = Number(process.argv[2]);
 const env = process.env;
-const login = env.STANDIN_GITHUB_LOGIN || 'maya-gh';
+const login = env.STANDIN_GITHUB_LOGIN || 'jonathan-gh';
 const userId = env.STANDIN_GITHUB_ID ? Number(env.STANDIN_GITHUB_ID) : 4242;
 let polls = 0;
 let requests = 0;

@@ -1,0 +1,8 @@
+The example team's own short summary of a real page, written for the saved example; not a copy of the page.
+Checked against the page on 9 Dec 2026.
+
+Title: People who switch to iPhone miss clipboard history
+Source: https://news.ycombinator.com/item?id=47004860 (13 Feb 2026)
+Also: https://discussions.apple.com/thread/255044773 (seen only as a search snippet)
+
+Someone who had just moved to iPhone listed 'no clipboard history' among the things that shocked them; Apple's own forum has threads begging for it.

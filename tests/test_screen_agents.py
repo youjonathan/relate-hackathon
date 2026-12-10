@@ -19,7 +19,7 @@ PARTS = [
     {"id": "p-auth", "title": "Sign in", "note": "A long note " + "about signing in " * 12, "parent": None, "can_start": False,
      "why_not": "A person has not signed the note for this part yet.", "done_when": None},
 ]
-PLAN = {"version": {"id": "v1", "sentence": "Volunteers sign up by text", "signer": "maya", "at": "2026-12-05T10:00:00Z"},
+PLAN = {"version": {"id": "v1", "sentence": "You paste from the keyboard", "signer": "jonathan", "at": "2026-12-05T10:00:00Z"},
         "fork": False, "parts": PARTS, "not_live": []}
 
 
@@ -141,15 +141,15 @@ def test_codex_buttons_show_only_when_codex_is_offered():
 
 
 FORK = {"version": None, "fork": True, "parts": [], "not_live": [],
-        "versions": [{"id": "v1", "sentence": "Volunteers sign up by text", "signer": "maya", "at": "2026-12-05T10:00:00Z"},
-                     {"id": "v2", "sentence": "Volunteers sign up on a web page", "signer": "dev", "at": "2026-12-05T11:00:00Z"}]}
+        "versions": [{"id": "v1", "sentence": "You paste from the keyboard", "signer": "jonathan", "at": "2026-12-05T10:00:00Z"},
+                     {"id": "v2", "sentence": "You paste from an app", "signer": "dev", "at": "2026-12-05T11:00:00Z"}]}
 
 
 def test_a_plan_with_two_current_versions_says_so_names_both_and_shows_no_start_button():
     out = run(answer(plan=FORK))
     t = text(out["screen"])
     assert "This plan has two current versions: a person must pick one before agents can start." in t
-    assert "Volunteers sign up by text" in t and "maya" in t and "Volunteers sign up on a web page" in t and "dev" in t
+    assert "You paste from the keyboard" in t and "jonathan" in t and "You paste from an app" in t and "dev" in t
     assert "No plan is confirmed yet" not in t
     assert "Start Claude Code" not in t and "Start Codex" not in t and 'data-ag="start"' not in out["screen"]
 
@@ -578,31 +578,31 @@ def test_entering_the_review_from_the_list_fetches_the_diff_and_the_back_link_re
 
 # ---- two agents on one part ----
 
-def two_on(part_index=0, names=("priya-claude", "theo-codex-1")):
+def two_on(part_index=0, names=("emma-claude", "matthew-codex-1")):
     plan = copy.deepcopy(PLAN)
-    plan["parts"][part_index]["working"] = [{"name": n, "program": "claude-code", "laptop": "priya"} for n in names]
+    plan["parts"][part_index]["working"] = [{"name": n, "program": "claude-code", "laptop": "emma"} for n in names]
     return plan
 
 
 def test_a_part_with_two_agents_shows_the_line_and_the_group_head_mark():
     out = run(answer(agents=[agent(1), agent(2)], plan=two_on()))
     html = out["screen"]
-    line = "2 agents on this part: priya-claude, theo-codex-1"
+    line = "2 agents on this part: emma-claude, matthew-codex-1"
     assert re.findall(r'<div class="ag-pnote ag-on t3"[^>]*>' + re.escape(line) + "</div>", html)
     head = re.search(r'<div class="hd ag-gh">(.*?)</div>', html).group(1)
     assert "2 agents on this part" in text(head) and "Calendar view" in text(head)
     t = text(html)
     for word in ("duplicate", "conflict", "clash", "warning"):
         assert word not in t.lower()
-    assert 'title="priya-claude: Claude Code, on priya; theo-codex-1: Claude Code, on priya"' in html
+    assert 'title="emma-claude: Claude Code, on emma; matthew-codex-1: Claude Code, on emma"' in html
 
 
 def test_one_agent_or_none_on_a_part_shows_no_mark():
-    for plan in (two_on(names=("priya-claude",)), two_on(names=()), copy.deepcopy(PLAN)):
+    for plan in (two_on(names=("emma-claude",)), two_on(names=()), copy.deepcopy(PLAN)):
         t = text(run(answer(agents=[agent(1)], plan=plan))["screen"])
         assert "on this part" not in t
 
 
 def test_the_names_of_agents_on_a_part_go_through_esc():
-    html = run(answer(agents=[agent(1)], plan=two_on(names=(EVIL, "theo-codex-1"))))["screen"]
+    html = run(answer(agents=[agent(1)], plan=two_on(names=(EVIL, "matthew-codex-1"))))["screen"]
     assert "<img" not in html and "&lt;img src=x onerror=alert(1)&gt;" in html

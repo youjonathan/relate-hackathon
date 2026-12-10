@@ -7,8 +7,8 @@ from test_screen_queue import ROW, go, posted, queue
 from test_screen_scorecard import text
 
 CARD = {"id": "same-thing:0123456789abcdef", "kind": "same-thing",
-        "title": 'Is this the same thing? Priya\'s helper added "sqlalchemy" and created "src/db.py" for Reminders, and '
-                 'Theo\'s helper added "peewee" for Shift tables. Both are about the database.',
+        "title": 'Is this the same thing? Emma\'s helper added "sqlalchemy" and created "src/db.py" for Laptop link, and '
+                 'Matthew\'s helper added "peewee" for History. Both are about the database.',
         "why": "Whether two helpers' work is the same thing is the team's call", "at": "2026-12-06T10:00:00Z",
         "opens": "#/new", "parts": ["c1", "c2"], "helper_waiting": False}
 SWITCHES = {"queue": True, "built": True}

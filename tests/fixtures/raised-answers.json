@@ -4,263 +4,263 @@
  "settled": 2,
  "questions": [
   {
-   "id": "question-maya-1a2b3c4d",
-   "title": "Which sign-up flow?",
+   "id": "question-jonathan-1a2b3c4d",
+   "title": "Which paste flow?",
    "at": "2026-12-06T10:30:00Z",
-   "asked_by": "maya",
-   "asked_in": "version-maya-2",
+   "asked_by": "jonathan",
+   "asked_in": "version-jonathan-2",
    "under": {
-    "id": "choice-maya-reminders",
-    "title": "Reminders"
+    "id": "choice-jonathan-laptoplink",
+    "title": "Laptop link"
    },
    "state": "open",
    "pick": null,
    "picks": 0,
    "options": [
     {
-     "id": "option-maya-aaaa0001",
-     "title": "Text message sign-up",
+     "id": "option-jonathan-aaaa0001",
+     "title": "Keyboard row paste",
      "at": "2026-12-06T10:30:00Z",
-     "offered_in": "version-maya-2",
+     "offered_in": "version-jonathan-2",
      "state": "open",
      "evidence": [
       {
-       "note": "researchnote-priya-1",
-       "title": "Volunteer interview: never reads email on her phone",
+       "note": "researchnote-emma-1",
+       "title": "Reader interview: never opens a clipboard app while typing",
        "summary": "s",
        "stance": "supports",
-       "added_by": "priya",
+       "added_by": "emma",
        "at": "2026-12-06T10:50:00Z",
        "about_people": false
       }
      ],
      "work": [
       {
-       "work": "work-theo-1",
-       "title": "Build text sign-up",
-       "agent": "agent-theo-codex1",
-       "agent_name": "theo-codex-1",
+       "work": "work-matthew-1",
+       "title": "Build row paste",
+       "agent": "agent-matthew-codex1",
+       "agent_name": "matthew-codex-1",
        "program": "codex",
-       "laptop": "theo",
+       "laptop": "matthew",
        "files": 2,
        "heard_pick": null,
        "heard_at": null
       }
      ],
-     "claim": "PYTHONPATH='/home/maya/Relate/src' /home/maya/Relate/.venv/bin/python -m gatekeeper.hooks claim --copy /home/maya/team/copy --option option-maya-aaaa0001 \"Build Text message sign-up\"",
-     "branch": "option/which-sign-up-flow-1a2b/text-message-sign-up",
-     "folder": "/home/maya/team/options/question-maya-1a2b3c4d/text-message-sign-up"
+     "claim": "PYTHONPATH='/home/jonathan/Relate/src' /home/jonathan/Relate/.venv/bin/python -m gatekeeper.hooks claim --copy /home/jonathan/team/copy --option option-jonathan-aaaa0001 \"Build Keyboard row paste\"",
+     "branch": "option/which-paste-flow-1a2b/keyboard-row-paste",
+     "folder": "/home/jonathan/team/options/question-jonathan-1a2b3c4d/keyboard-row-paste"
     },
     {
-     "id": "option-maya-aaaa0002",
-     "title": "Email link sign-up",
+     "id": "option-jonathan-aaaa0002",
+     "title": "Menu bar paste",
      "at": "2026-12-06T10:30:00Z",
-     "offered_in": "version-maya-2",
+     "offered_in": "version-jonathan-2",
      "state": "open",
      "evidence": [],
      "work": [],
-     "claim": "PYTHONPATH='/home/maya/Relate/src' /home/maya/Relate/.venv/bin/python -m gatekeeper.hooks claim --copy /home/maya/team/copy --option option-maya-aaaa0002 \"Build Email link sign-up\"",
+     "claim": "PYTHONPATH='/home/jonathan/Relate/src' /home/jonathan/Relate/.venv/bin/python -m gatekeeper.hooks claim --copy /home/jonathan/team/copy --option option-jonathan-aaaa0002 \"Build Menu bar paste\"",
      "branch": null,
      "folder": null
     }
    ],
-   "idea": "idea-maya-1",
+   "idea": "idea-jonathan-1",
    "all_picks": [],
    "raised_from": {
-    "id": "raised-priya-e60a4541378c8566",
-    "line": "Organisers on email means a second sign-up flow; mine assumes one",
-    "agent": "priya-claude-1"
+    "id": "raised-emma-e60a4541378c8566",
+    "line": "A menu bar means a second paste flow; mine assumes one",
+    "agent": "emma-claude-1"
    }
   },
   {
-   "id": "question-maya-5e6f7a8b",
-   "title": "Which <b>calendar</b> to use?",
+   "id": "question-jonathan-5e6f7a8b",
+   "title": "Which <b>store</b> to use?",
    "at": "2026-12-05T09:00:00Z",
-   "asked_by": "maya",
-   "asked_in": "version-maya-1",
+   "asked_by": "jonathan",
+   "asked_in": "version-jonathan-1",
    "under": {
-    "id": "choice-maya-dashboard",
-    "title": "Dashboard"
+    "id": "choice-jonathan-pins",
+    "title": "Pins"
    },
    "state": "picked",
    "picks": 1,
    "pick": {
-    "id": "pick-maya-0011223344556677",
-    "option": "option-maya-bbbb0001",
-    "option_title": "Own calendar",
+    "id": "pick-jonathan-0011223344556677",
+    "option": "option-jonathan-bbbb0001",
+    "option_title": "Own store",
     "became": {
-     "id": "choice-maya-texts",
-     "title": "Texts"
+     "id": "choice-jonathan-keyboardrow",
+     "title": "Keyboard row"
     },
     "rested": "evidence",
     "rested_on": [
      {
-      "note": "researchnote-priya-2",
-      "title": "Calendar vendors are slow"
+      "note": "researchnote-emma-2",
+      "title": "Store vendors are slow"
      }
     ],
-    "by": "maya",
+    "by": "jonathan",
     "at": "2026-12-05T11:00:00Z",
-    "version": "version-maya-2"
+    "version": "version-jonathan-2"
    },
    "options": [
     {
-     "id": "option-maya-bbbb0001",
-     "title": "Own calendar",
+     "id": "option-jonathan-bbbb0001",
+     "title": "Own store",
      "at": "2026-12-05T09:00:00Z",
-     "offered_in": "version-maya-1",
+     "offered_in": "version-jonathan-1",
      "state": "picked",
      "evidence": [
       {
-       "note": "researchnote-priya-2",
-       "title": "Calendar vendors are slow",
+       "note": "researchnote-emma-2",
+       "title": "Store vendors are slow",
        "summary": "s",
        "stance": "supports",
-       "added_by": "priya",
+       "added_by": "emma",
        "at": "2026-12-05T10:00:00Z",
        "about_people": false
       }
      ],
      "work": [
       {
-       "work": "work-theo-2",
-       "title": "Build own calendar",
-       "agent": "agent-theo-codex1",
-       "agent_name": "theo-codex-1",
+       "work": "work-matthew-2",
+       "title": "Build own store",
+       "agent": "agent-matthew-codex1",
+       "agent_name": "matthew-codex-1",
        "program": "codex",
-       "laptop": "theo",
+       "laptop": "matthew",
        "files": 3,
        "heard_pick": true,
        "heard_at": "2026-12-05T11:03:00Z"
       }
      ],
-     "claim": "PYTHONPATH='/home/maya/Relate/src' /home/maya/Relate/.venv/bin/python -m gatekeeper.hooks claim --copy /home/maya/team/copy --option option-maya-bbbb0001 \"Build Own calendar\"",
-     "branch": "option/which-calendar-5e6f/own-calendar",
-     "folder": "/home/maya/team/options/question-maya-5e6f7a8b/own-calendar"
+     "claim": "PYTHONPATH='/home/jonathan/Relate/src' /home/jonathan/Relate/.venv/bin/python -m gatekeeper.hooks claim --copy /home/jonathan/team/copy --option option-jonathan-bbbb0001 \"Build Own store\"",
+     "branch": "option/which-store-5e6f/own-store",
+     "folder": "/home/jonathan/team/options/question-jonathan-5e6f7a8b/own-store"
     },
     {
-     "id": "option-maya-bbbb0002",
-     "title": "Vendor <i>calendar</i>",
+     "id": "option-jonathan-bbbb0002",
+     "title": "Vendor <i>store</i>",
      "at": "2026-12-05T09:00:00Z",
-     "offered_in": "version-maya-1",
+     "offered_in": "version-jonathan-1",
      "state": "set aside",
      "evidence": [
       {
-       "note": "researchnote-priya-3",
+       "note": "researchnote-emma-3",
        "title": "Vendor price is high",
        "summary": "s",
        "stance": "contradicts",
-       "added_by": "priya",
+       "added_by": "emma",
        "at": "2026-12-05T10:10:00Z",
        "about_people": false
       }
      ],
      "work": [
       {
-       "work": "work-priya-2",
-       "title": "Build vendor calendar",
-       "agent": "agent-priya-claude1",
-       "agent_name": "priya-claude-1",
+       "work": "work-emma-2",
+       "title": "Build vendor store",
+       "agent": "agent-emma-claude1",
+       "agent_name": "emma-claude-1",
        "program": "claude-code",
-       "laptop": "priya",
+       "laptop": "emma",
        "files": 1,
        "heard_pick": false,
        "heard_at": null
       }
      ],
-     "claim": "PYTHONPATH='/home/maya/Relate/src' /home/maya/Relate/.venv/bin/python -m gatekeeper.hooks claim --copy /home/maya/team/copy --option option-maya-bbbb0002 \"Build Vendor calendar\"",
+     "claim": "PYTHONPATH='/home/jonathan/Relate/src' /home/jonathan/Relate/.venv/bin/python -m gatekeeper.hooks claim --copy /home/jonathan/team/copy --option option-jonathan-bbbb0002 \"Build Vendor store\"",
      "branch": null,
      "folder": null
     }
    ],
-   "idea": "idea-maya-1",
+   "idea": "idea-jonathan-1",
    "all_picks": [
     {
-     "id": "pick-maya-0011223344556677",
-     "option": "option-maya-bbbb0001",
-     "option_title": "Own calendar",
+     "id": "pick-jonathan-0011223344556677",
+     "option": "option-jonathan-bbbb0001",
+     "option_title": "Own store",
      "became": {
-      "id": "choice-maya-texts",
-      "title": "Texts"
+      "id": "choice-jonathan-keyboardrow",
+      "title": "Keyboard row"
      },
      "rested": "evidence",
      "rested_on": [
       {
-       "note": "researchnote-priya-2",
-       "title": "Calendar vendors are slow"
+       "note": "researchnote-emma-2",
+       "title": "Store vendors are slow"
       }
      ],
-     "by": "maya",
+     "by": "jonathan",
      "at": "2026-12-05T11:00:00Z",
-     "version": "version-maya-2"
+     "version": "version-jonathan-2"
     }
    ],
    "raised_from": null
   },
   {
-   "id": "question-maya-9c0d1e2f",
-   "title": "Do we need reminders?",
+   "id": "question-jonathan-9c0d1e2f",
+   "title": "Do we need alerts?",
    "at": "2026-12-04T09:00:00Z",
-   "asked_by": "theo",
-   "asked_in": "version-maya-1",
+   "asked_by": "matthew",
+   "asked_in": "version-jonathan-1",
    "under": null,
    "state": "picked",
    "picks": 1,
    "pick": {
-    "id": "pick-maya-8899aabbccddeeff",
-    "option": "option-maya-cccc0001",
-    "option_title": "Yes, a day before",
+    "id": "pick-jonathan-8899aabbccddeeff",
+    "option": "option-jonathan-cccc0001",
+    "option_title": "Yes, on every copy",
     "became": {
-     "id": "choice-maya-groundwork",
+     "id": "choice-jonathan-groundwork",
      "title": "Groundwork"
     },
     "rested": "best call",
     "rested_on": [],
-    "by": "maya",
+    "by": "jonathan",
     "at": "2026-12-04T11:00:00Z",
-    "version": "version-maya-2"
+    "version": "version-jonathan-2"
    },
    "options": [
     {
-     "id": "option-maya-cccc0001",
-     "title": "Yes, a day before",
+     "id": "option-jonathan-cccc0001",
+     "title": "Yes, on every copy",
      "at": "2026-12-04T09:00:00Z",
-     "offered_in": "version-maya-1",
+     "offered_in": "version-jonathan-1",
      "state": "picked",
      "evidence": [],
      "work": [],
-     "claim": "PYTHONPATH='/home/maya/Relate/src' /home/maya/Relate/.venv/bin/python -m gatekeeper.hooks claim --copy /home/maya/team/copy --option option-maya-cccc0001 \"Build Yes, a day before\"",
+     "claim": "PYTHONPATH='/home/jonathan/Relate/src' /home/jonathan/Relate/.venv/bin/python -m gatekeeper.hooks claim --copy /home/jonathan/team/copy --option option-jonathan-cccc0001 \"Build Yes, on every copy\"",
      "branch": null,
      "folder": null
     },
     {
-     "id": "option-maya-cccc0002",
-     "title": "No reminders",
+     "id": "option-jonathan-cccc0002",
+     "title": "No alerts",
      "at": "2026-12-04T09:00:00Z",
-     "offered_in": "version-maya-1",
+     "offered_in": "version-jonathan-1",
      "state": "set aside",
      "evidence": [],
      "work": [],
-     "claim": "PYTHONPATH='/home/maya/Relate/src' /home/maya/Relate/.venv/bin/python -m gatekeeper.hooks claim --copy /home/maya/team/copy --option option-maya-cccc0002 \"Build No reminders\"",
+     "claim": "PYTHONPATH='/home/jonathan/Relate/src' /home/jonathan/Relate/.venv/bin/python -m gatekeeper.hooks claim --copy /home/jonathan/team/copy --option option-jonathan-cccc0002 \"Build No alerts\"",
      "branch": null,
      "folder": null
     }
    ],
-   "idea": "idea-maya-1",
+   "idea": "idea-jonathan-1",
    "all_picks": [
     {
-     "id": "pick-maya-8899aabbccddeeff",
-     "option": "option-maya-cccc0001",
-     "option_title": "Yes, a day before",
+     "id": "pick-jonathan-8899aabbccddeeff",
+     "option": "option-jonathan-cccc0001",
+     "option_title": "Yes, on every copy",
      "became": {
-      "id": "choice-maya-groundwork",
+      "id": "choice-jonathan-groundwork",
       "title": "Groundwork"
      },
      "rested": "best call",
      "rested_on": [],
-     "by": "maya",
+     "by": "jonathan",
      "at": "2026-12-04T11:00:00Z",
-     "version": "version-maya-2"
+     "version": "version-jonathan-2"
     }
    ],
    "raised_from": null
@@ -268,46 +268,46 @@
  ],
  "raised": [
   {
-   "id": "raised-theo-4cf18ea1a3e8f675",
-   "line": "Reminders by text need a phone number we do not collect yet",
+   "id": "raised-matthew-4cf18ea1a3e8f675",
+   "line": "The laptop link needs a pairing code we do not build yet",
    "options": [],
    "at": "2026-12-06T11:20:00Z",
    "agent": {
-    "id": "agent-theo-codex1",
-    "name": "theo-codex-1",
+    "id": "agent-matthew-codex1",
+    "name": "matthew-codex-1",
     "tool": "codex",
-    "laptop": "theo"
+    "laptop": "matthew"
    },
-   "version": "version-maya-2",
-   "idea": "idea-maya-1",
+   "version": "version-jonathan-2",
+   "idea": "idea-jonathan-1",
    "part": null,
    "work": null,
    "question": null
   },
   {
-   "id": "raised-priya-e60a4541378c8566",
-   "line": "Organisers on email means a second sign-up flow; mine assumes one",
+   "id": "raised-emma-e60a4541378c8566",
+   "line": "A menu bar means a second paste flow; mine assumes one",
    "options": [
-    "Text message for everyone",
-    "Email for organisers, text for volunteers"
+    "Keyboard row for everyone",
+    "Menu bar on the laptop, keyboard row on the phone"
    ],
    "at": "2026-12-06T10:10:00Z",
    "agent": {
-    "id": "agent-priya-claude1",
-    "name": "priya-claude-1",
+    "id": "agent-emma-claude1",
+    "name": "emma-claude-1",
     "tool": "claude-code",
-    "laptop": "priya"
+    "laptop": "emma"
    },
-   "version": "version-maya-1",
-   "idea": "idea-maya-1",
+   "version": "version-jonathan-1",
+   "idea": "idea-jonathan-1",
    "part": {
-    "id": "choice-maya-reminders",
-    "title": "Reminders"
+    "id": "choice-jonathan-laptoplink",
+    "title": "Laptop link"
    },
-   "work": "work-priya-1",
-   "question": "question-maya-1a2b3c4d"
+   "work": "work-emma-1",
+   "question": "question-jonathan-1a2b3c4d"
   }
  ],
  "can_build": false,
- "copy_dir": "/home/maya/team/copy"
+ "copy_dir": "/home/jonathan/team/copy"
 }

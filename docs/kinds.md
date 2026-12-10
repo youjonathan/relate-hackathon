@@ -274,13 +274,13 @@ A Dependency, its `ADDED` link from a Work and a `CREATED` link from a Work to a
 An Agent TOOK a Work, and the Work SERVES a Choice. The Work CHANGED each File the first time it touched it. When the Agent hears a version, a Heard item is added: the Agent HEARD it, it is OF that version, and it carries the time. A helper that heard a version may add one SaidBack for it: the Agent SAID it, it is OF that version, and it carries the line and the time. A helper may add a Decided item for a choice it made: the Agent DECIDED it, it is ABOUT the Work the Agent was then on, and it carries the texts, the type and the time (`docs/decided.md`).
 
 ## Example
-On Shift Match, Maya signs version 2, "Volunteers sign up by text message, not in an app." It drops the parts "Calendar view" and "Google sign-in".
+On Clipboard, Jonathan signs version 2, "You paste earlier copies from the keyboard, not from an app." It drops the parts "Background saver" and "Account sign-in".
 
-- "Drag-to-swap" is a part nested under "Calendar view", so it is dropped with it.
-- "Dashboard", "Shift tables" and "Reminders" are kept, each with a PART_OF link to version 2.
-- "Reminders" NEEDS "Google sign-in".
+- "Copy alerts" is a part nested under "Background saver", so it is dropped with it.
+- "Pins", "History" and "Laptop link" are kept, each with a PART_OF link to version 2.
+- "Laptop link" NEEDS "Account sign-in".
 
-In the graph, version 2 has a REPLACES link to version 1 and a SIGNED_BY link to Maya, and two DROPS links: to "Calendar view" and to "Google sign-in". Version 1 is no longer current. "Calendar view" and "Google sign-in" are not live, and "Drag-to-swap" is not live because its parent is dropped.
+In the graph, version 2 has a REPLACES link to version 1 and a SIGNED_BY link to Jonathan, and two DROPS links: to "Background saver" and to "Account sign-in". Version 1 is no longer current. "Background saver" and "Account sign-in" are not live, and "Copy alerts" is not live because its parent is dropped.
 
 ## Messages
 A Message, its `SENT_TO` link (to the one agent it is for) and its `ASKED_IN` link (to the talk turn it was offered in, when that turn is in the graph) are written by the laptop's helper under its slip (`talkrecords.SLIP_LINES`, `talkrecords.MESSAGE_LINES`), after a person's click in the talk box. A Message is signed by the laptop's helper identity: it is the team's word, not a person's signature, and it changes no plan. An agent has heard a message when it has a `HEARD` link to a `Heard` item that is `OF` the message; its one line back is a `SaidBack` that is `OF` the message (`talkrecords.messages_for` reads the unheard ones, `talkrecords.messages_sent` every one with when it was heard and what was said back). A copy made with the team file before messages takes the newer file as an upgrade and records no message until it has, with one plain line ("This copy's kinds have no messages yet; ./start offers the upgrade."); a helper slip without the lines is refused with one too ("This laptop's helper slip does not allow messages yet; ./start offers a newer one.").

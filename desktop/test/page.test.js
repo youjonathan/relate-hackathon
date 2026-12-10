@@ -30,7 +30,7 @@ function makePage({ scrollable = true } = {}) {
   vm.runInContext(SCRIPT, ctx);
   const page = {
     els, answers, listeners,
-    async load(shown = false) { viewResolve({ person: 'maya', login: 'maya-gh', lines: ['a', 'b'], detail: 'exact', shown }); await new Promise((r) => setImmediate(r)); },
+    async load(shown = false) { viewResolve({ person: 'jonathan', login: 'jonathan-gh', lines: ['a', 'b'], detail: 'exact', shown }); await new Promise((r) => setImmediate(r)); },
     shown() { shownCallback(); },
     advance(ms) { now += ms; for (const t of timers.filter((x) => x.at <= now)) { timers.splice(timers.indexOf(t), 1); t.fn(); } },
     scrollToEnd() { els.scroll.scrollTop = els.scroll.scrollHeight - els.scroll.clientHeight; els.scroll.fire('scroll'); },

@@ -30,13 +30,13 @@ from gatekeeper import client, hooks, keys, sorting  # noqa: E402
 from gatekeeper.changes import build_statement  # noqa: E402
 from gatekeeper.copy import Copy, install_slip  # noqa: E402
 from gatekeeper.pagedata import ReadOnlyConnection  # noqa: E402
-from test_changes import World, first, second, b64, L, MAYA  # noqa: E402
+from test_changes import World, first, second, b64, L, JONATHAN  # noqa: E402
 
 PYTHON = sys.executable
-CHOICE, TITLE = "choice-laptop-drag", "drag handles"
-TEXTS_CHOICE = "choice-laptop-texts"
+CHOICE, TITLE = "choice-laptop-copyalerts", "alert sounds"
+ROW_CHOICE = "choice-laptop-keyboardrow"
 V2, V3 = "version-laptop-v2", "version-laptop-v3"
-V2_WORDS, V3_WORDS = "Volunteers sign up by text message", "Volunteers get a phone call"
+V2_WORDS, V3_WORDS = "You paste earlier copies from the keyboard", "You paste from the menu bar"
 PORT = 19001
 CASES = ("tell", "stop", "wake", "sayback", "files", "record", "child", "oldkit")
 SETTLE = 8            # seconds an idle session sits before a version is signed
@@ -45,9 +45,11 @@ WAKE_MARKS = (hooks.WAKE_READ, hooks.WAKE_QUIET)
 
 
 def third():
-    return build_statement(MAYA, "laptop", V3, "idea-laptop-i1", "Volunteers get a phone call, not a text message.",
-                           "texts are missed", V2, ("choice-laptop-matching",), (TEXTS_CHOICE,),
-                           [("choice-laptop-calls", V3, "Calls")])
+    # stand-in words (picks page): the two sentences a helper hears below ("You paste from the menu bar, not from the keyboard." and
+    # "the keyboard row is missed")
+    return build_statement(JONATHAN, "laptop", V3, "idea-laptop-i1", "You paste from the menu bar, not from the keyboard.",
+                           "the keyboard row is missed", V2, ("choice-laptop-history",), (ROW_CHOICE,),
+                           [("choice-laptop-menubar", V3, "Menu bar")])
 
 
 class Case:
@@ -103,7 +105,7 @@ def git(*args, cwd):
 
 
 def sign(world, text):
-    answer = client.call(world.laptop, {"op": "change", "person": MAYA, "statement": text,
+    answer = client.call(world.laptop, {"op": "change", "person": JONATHAN, "statement": text,
                                         "assertion": world.sign(text), "credential": world.credential()}, timeout=30)
     assert answer["ok"] and answer["outcome"]["outcome"] == "accepted", answer
     return answer["outcome"]
@@ -205,7 +207,7 @@ def make_project(c: Case, world, mode: str, reject_wait: bool = False):
     shutil.copy(REPO / "src" / "gatekeeper" / "opencode" / "relate.ts", proj / ".opencode" / "plugins" / "relate.ts")
     git("add", ".", cwd=proj)
     git("commit", "-qm", "one", cwd=proj)
-    kit_file = Path(hooks.write_kit(proj, world.laptop, MAYA, mode))
+    kit_file = Path(hooks.write_kit(proj, world.laptop, JONATHAN, mode))
     wrapper = c.root / "relatepy.sh"
     calls = c.out / "hook-calls"
     wrapper.write_text(WRAPPER.replace("__DIR__", str(calls)).replace("__PY__", PYTHON).replace("__REJECT__", "1" if reject_wait else "0"))
@@ -237,14 +239,14 @@ def claim_of(world, choice=CHOICE, title=TITLE):
 
 def said_command(world):
     return (hooks.say_back_command(world.laptop, V2, "SESSION_ID").replace("--session SESSION_ID", '--session "$RELATE_HOOKS_SESSION"')
-            .replace('"one line"', '"Texts mean the drag handles are dropped, so I stop that task."'))
+            .replace('"one line"', '"The keyboard row means the alert sounds are dropped, so I stop that task."'))
 
 
 def decide_command(world):
     cmd = hooks.decide_command(world.laptop, "SESSION_ID").replace("--session SESSION_ID", '--session "$RELATE_HOOKS_SESSION"')
     tail = '--chose "what it chose" --why "why" --over "what it chose over"'
     assert tail in cmd
-    return cmd.replace(tail, '--chose "stop the drag-handle work" --why "version 2 dropped it" --over "finishing the handles"')
+    return cmd.replace(tail, '--chose "stop the alert-sound work" --why "version 2 dropped it" --over "finishing the alert sounds"')
 
 
 def scenario(name, c, world):
@@ -265,7 +267,7 @@ def scenario(name, c, world):
                 {"tool": "write", "args": {"path": "made-after-v2.txt", "content": "written after version 2\n"}},
                 {"text": "Done (stand-in)."}]
     if name in ("wake", "oldkit"):
-        return [sh(claim_of(world, TEXTS_CHOICE, "text messages")), {"text": "Task recorded. Ready (stand-in)."},
+        return [sh(claim_of(world, ROW_CHOICE, "keyboard row")), {"text": "Task recorded. Ready (stand-in)."},
                 {"text": "Heard it (stand-in): the plan changed; I will not start new work."}]
     if name == "child":  # replies go out in request order: the parent runs the task tool, the child claims, then plain texts (the child
         # ends, the parent ends, OpenCode tells the parent the child went idle), then the wake

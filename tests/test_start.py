@@ -35,7 +35,7 @@ from gatekeeper.copy import Copy
 REPO = Path(__file__).resolve().parent.parent
 START = REPO / "start"
 PASSPHRASE = "test passphrase for start"
-PERSON = "maya"
+PERSON = "jonathan"
 SETTINGS = hooks.SHARED_SETTINGS   # the shared file `start` writes in the main working folder
 LAUNCHER = hooks.LAUNCHER_PATH
 ENV = {**os.environ, "DO_NOT_TRACK": "1"}
@@ -514,16 +514,16 @@ def test_the_script_runs_from_any_folder_and_the_default_home_is_outside_the_pro
 
 
 def test_person_names_must_fit_a_slip_and_a_copy_name():
-    assert start.check_person("maya") == "maya"
+    assert start.check_person("jonathan") == "jonathan"
     assert start.check_person("a" * start.PERSON_MAX)
-    for bad in ("Maya", "owner", "1maya", "ma ya", "a" * (start.PERSON_MAX + 1), ""):
+    for bad in ("Jonathan", "owner", "1jonathan", "ma ya", "a" * (start.PERSON_MAX + 1), ""):
         with pytest.raises(start.StartError):
             start.check_person(bad)
     assert len("a" * start.PERSON_MAX + start.COPY_SUFFIX) <= 30
 
 
 def test_a_bad_person_name_stops_before_anything_is_made(world):
-    r = world.run(args=["--person", "Maya", "--key", str(world.key), "--home", str(world.home), "--no-open"])
+    r = world.run(args=["--person", "Jonathan", "--key", str(world.key), "--home", str(world.home), "--no-open"])
     code, out = r.finish()
     assert code == 1 and "is not a name this can use" in out
     assert not world.home.exists() and not world.key.parent.exists()
@@ -649,7 +649,7 @@ def test_first_run_ready_to_sign_then_run_twice_stop_and_restart(world):
     # -- what the first run made --
     state = json.loads((world.home / "start.json").read_text())
     assert state["project"] == str(world.project) and state["person"] == PERSON
-    assert state["copy"] == "maya-laptop" and state["helper"] == "maya-laptop-helper"
+    assert state["copy"] == "jonathan-laptop" and state["helper"] == "jonathan-laptop-helper"
     assert state["port"] == port and state["key"] == str(world.key) and state["mode"] == "tell"
     assert PASSPHRASE not in json.dumps(state) and PASSPHRASE not in out
     assert keys.is_encrypted(world.key)
@@ -659,18 +659,18 @@ def test_first_run_ready_to_sign_then_run_twice_stop_and_restart(world):
     copy = Copy.open(world.copy_dir)
     book, errors = copy_mod.load_slipbook(copy)
     assert errors == []
-    person_slip, helper_slip = book.current(PERSON), book.current("maya-laptop-helper")
-    assert person_slip.is_person and person_slip.copy == "maya-laptop"
+    person_slip, helper_slip = book.current(PERSON), book.current("jonathan-laptop-helper")
+    assert person_slip.is_person and person_slip.copy == "jonathan-laptop"
     assert person_slip.origin == origin
     assert person_slip.passkey == passkeys.b64u_encode(passkey.public_key_spki_der)
-    assert not helper_slip.is_person and helper_slip.copy == "maya-laptop" and helper_slip.key is not None
+    assert not helper_slip.is_person and helper_slip.copy == "jonathan-laptop" and helper_slip.key is not None
     assert {g.line() for g in helper_slip.grants} == start.canonical_lines(hooks.SLIP_LINES, copy.kinds)
-    assert (copy.keys_dir / "maya-laptop-helper.key").exists() and (copy.keys_dir / f"{PERSON}.key").exists()
+    assert (copy.keys_dir / "jonathan-laptop-helper.key").exists() and (copy.keys_dir / f"{PERSON}.key").exists()
 
     # -- what is running --
     pids = world.pids()
     assert set(pids) == {"page", "up"}
-    assert client.call(world.copy_dir, {"op": "ping"}, timeout=30) == {"ok": True, "pong": True, "copy": "maya-laptop"}
+    assert client.call(world.copy_dir, {"op": "ping"}, timeout=30) == {"ok": True, "pong": True, "copy": "jonathan-laptop"}
     assert world.get("/api/changes")[0] == 200
     assert start.command_of(pids["up"]).count("gatekeeper up") == 1
     text = (world.project / SETTINGS).read_text()   # the shared file: no laptop path, mode, copy or person in it
@@ -696,8 +696,8 @@ def test_first_run_ready_to_sign_then_run_twice_stop_and_restart(world):
     assert str(world.copy_dir) in words.split("claim", 1)[1]
 
     # -- ready: the first version of an idea, drafted and signed through the page server's routes --
-    status, draft = world.post("/api/drafts", {"idea_title": "Shift Match", "sentence": "Volunteers sign up in an app",
-                                                "reason": "", "add": ["Calendar view", "Google sign-in"]})
+    status, draft = world.post("/api/drafts", {"idea_title": "Clipboard", "sentence": "Copies are saved in an app",
+                                                "reason": "", "add": ["Background saver", "Account sign-in"]})
     assert status == 201, draft
     status, shown = world.post(f"/api/drafts/{draft['id']}/challenge", {})
     assert status == 200, shown
@@ -771,7 +771,7 @@ def test_first_run_ready_to_sign_then_run_twice_stop_and_restart(world):
 # ---- a working folder made after `start` -------------------------------------------------------------
 
 from test_always_on import ups  # noqa: E402,F401  (the `ups` fixture)
-from test_changes import MAYA, first  # noqa: E402
+from test_changes import JONATHAN, first  # noqa: E402
 from test_hooks import SESSION, agent_id, cli as hooks_cli, git as hooks_git, rows as hooks_rows, sign as hooks_sign  # noqa: E402
 from test_hooks import start as hooks_start, world as hooks_world  # noqa: E402,F401
 from test_shared_hooks import claude_start, commands, commit_all, repo_with_commit, run_command  # noqa: E402
@@ -784,7 +784,7 @@ def test_a_working_folder_made_after_start_and_a_commit_is_covered_and_a_rerun_c
     repo = repo_with_commit(world.tmp)
     kit_home = types.SimpleNamespace(copy=world.laptop)
     state = {"codex_hooks": "no"}
-    rows = start.hooks_step(repo, kit_home, state, MAYA, "tell")
+    rows = start.hooks_step(repo, kit_home, state, JONATHAN, "tell")
     said = " ".join(capsys.readouterr().out.split())
     assert said.count("Commit these files in") == 1
     assert f"Commit these files in {repo.resolve()}: {hooks.LAUNCHER_PATH}, {hooks.SHARED_SETTINGS}." in said
@@ -793,20 +793,20 @@ def test_a_working_folder_made_after_start_and_a_commit_is_covered_and_a_rerun_c
     assert hooks_git("status", "--porcelain", "--untracked-files=all", cwd=repo).count("\n") == 2   # the two files, uncommitted
     # the shared files hold no laptop path, mode, copy or person
     shared_text = (repo / hooks.SHARED_SETTINGS).read_text()
-    assert all(x not in shared_text for x in (str(world.laptop), MAYA, "tell", sys.executable))
+    assert all(x not in shared_text for x in (str(world.laptop), JONATHAN, "tell", sys.executable))
     commit_all(repo)
     # a rerun with everything in place changes nothing and says nothing
     files = [repo / hooks.LAUNCHER_PATH, repo / hooks.SHARED_SETTINGS, hooks.common_dir(repo) / launcher.KIT_NAME]
     before = {str(f): f.read_bytes() for f in files}
-    start.hooks_step(repo, kit_home, dict(state), MAYA, "tell")
+    start.hooks_step(repo, kit_home, dict(state), JONATHAN, "tell")
     assert capsys.readouterr().out == "" and {str(f): f.read_bytes() for f in files} == before
     assert hooks_git("status", "--porcelain", cwd=repo).strip() == ""
     # a mode change rewrites only the kit file
-    start.hooks_step(repo, kit_home, dict(state), MAYA, "record")
+    start.hooks_step(repo, kit_home, dict(state), JONATHAN, "record")
     out = capsys.readouterr().out
     assert "Commit these files" not in out and hooks_git("status", "--porcelain", cwd=repo).strip() == ""
     assert "RELATE_MODE='record'" in files[2].read_text()
-    start.hooks_step(repo, kit_home, dict(state), MAYA, "tell")
+    start.hooks_step(repo, kit_home, dict(state), JONATHAN, "tell")
     capsys.readouterr()
     # THEN a working folder is made: nothing else is done, and it is covered
     later = world.tmp / "later"
@@ -1183,7 +1183,7 @@ def test_a_run_from_a_subfolder_or_the_second_working_folder_finds_the_first_kit
     world.use_default_home()
     out = first_run(world, passkeys.SoftwarePasskey())
     # `start` returns once `up` says it is running; `up`'s first sync round, which writes this copy's records (none yet)
-    # to the shared folder as maya-laptop.jsonl, runs on its own thread just after, so the snapshot waits for it to end
+    # to the shared folder as jonathan-laptop.jsonl, runs on its own thread just after, so the snapshot waits for it to end
     assert start.wait_until(lambda: up_synced(world.copy_dir), 60), "up's first sync round did not end in 60 s"
     sub = world.project / "sub"
     sub.mkdir()
@@ -1402,7 +1402,7 @@ def request_file(folder, passkey, name=PERSON, **over):
 def a_copy(tmp_path):
     private, public = keys.generate_keypair()
     keys.save_public_key(public, tmp_path / "owner.pub")
-    copy_mod.init_copy(tmp_path / "copy", "maya-laptop", tmp_path / "owner.pub", unsigned_team_kinds())
+    copy_mod.init_copy(tmp_path / "copy", "jonathan-laptop", tmp_path / "owner.pub", unsigned_team_kinds())
     return Copy.open(tmp_path / "copy")
 
 

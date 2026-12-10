@@ -71,7 +71,7 @@ def check_person(name: str) -> str:
             or len(name) > PERSON_MAX):
         raise StartError(f"{name!r} is not a name this can use: lowercase letters, digits and hyphens, "
                          f"starting with a letter, at most {PERSON_MAX} characters, and not \"{slips.OWNER}\" "
-                         "(for example maya)")
+                         "(for example jonathan)")
     return name
 
 

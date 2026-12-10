@@ -14,7 +14,7 @@ import test_changes
 from gatekeeper import hooks, keys, research, talkrecords
 from gatekeeper.copy import Copy, install_slip
 from test_always_on import ENV, ups  # noqa: F401  (the `ups` fixture)
-from test_changes import L, MAYA, World, first
+from test_changes import L, JONATHAN, World, first
 from test_codex_hooks import CS, bash, chook, printed
 from test_codex_hooks import begin as codex_begin
 from test_handout_records import OLD_FILE
@@ -23,7 +23,7 @@ from test_hooks import world  # noqa: F401  (the `world` fixture)
 from test_research_notes import helper_slip_text
 
 QUESTION = "Should the login page use passkeys or passwords?"
-ANSWER = "Passkeys. Maya checked it with the team."
+ANSWER = "Passkeys. Jonathan checked it with the team."
 DONE = "Your question is recorded. The team's answer is shown to this helper at a later step, once someone answers."
 RECORD_ONLY = "Your question is recorded. This session only records, so the team's answer will not be shown here."
 OPENING = "the team's answer is shown to the helper at a later step, once someone answers: "
@@ -56,27 +56,27 @@ def heard_messages(world, agent):
 
 
 def send(world, agent, words=ANSWER, turn=None):
-    return talkrecords.record_message(world.laptop, agent, words, MAYA, turn)
+    return talkrecords.record_message(world.laptop, agent, words, JONATHAN, turn)
 
 
 def install(world, mode):
     """The hooks installed in the working folder in `mode` (the command reads the mode from there, as `status` does)."""
-    hooks.install_one(folder_of(world), world.laptop, MAYA, mode)
+    hooks.install_one(folder_of(world), world.laptop, JONATHAN, mode)
 
 
-def person_turn(world, asked="Why did we drop Google sign-in?"):
+def person_turn(world, asked="Why did we drop Account sign-in?"):
     """A turn a person asked in the talk box (kind `asked`), not a helper's."""
     tid = talkrecords.turn_id("laptop")
-    talkrecords.record_turn(world.laptop, tid, {"at": "2026-11-28T11:05:12Z", "by": MAYA, "asked": asked, "answered": False,
+    talkrecords.record_turn(world.laptop, tid, {"at": "2026-11-28T11:05:12Z", "by": JONATHAN, "asked": asked, "answered": False,
                                                  "sentences": [], "rests_on": [], "drafted": "", "version": "version-laptop-v1",
-                                                 "kind": "asked", "for": [], "mentions": []}, MAYA)
+                                                 "kind": "asked", "for": [], "mentions": []}, JONATHAN)
     return tid
 
 
 def step(world, mode="tell", prompt="go"):
     """One UserPromptSubmit run in this process (so a test can change what the gatekeeper answers), the context or None."""
     data = {"session_id": SESSION, "cwd": str(folder_of(world)), "hook_event_name": "UserPromptSubmit", "prompt": prompt}
-    out = hooks.run_hook(world.laptop, mode, MAYA, json.dumps(data))
+    out = hooks.run_hook(world.laptop, mode, JONATHAN, json.dumps(data))
     return None if out is None else context(out)
 
 
@@ -216,7 +216,7 @@ def test_a_message_to_the_agent_is_shown_once_at_the_next_step_and_recorded_hear
     out, code, err = hook(world, "UserPromptSubmit", extra={"prompt": "go"})
     assert code == 0, err
     text = context(out)
-    assert text == f'The team answered this helper\'s question "{QUESTION}": "{ANSWER}" (sent by {MAYA})'
+    assert text == f'The team answered this helper\'s question "{QUESTION}": "{ANSWER}" (sent by {JONATHAN})'
     assert [m["id"] for m in heard_messages(world, agent_id(world))] == [mid]
     assert talkrecords.messages_for(lambda s, p: rows(world, s, **p), agent_id(world)) == []
     for event, extra in (("UserPromptSubmit", {"prompt": "again"}), ("PostToolUse", write_tool(folder_of(world) / "a.py"))):
@@ -228,7 +228,7 @@ def test_a_message_without_its_question_is_still_shown_and_a_second_one_after_th
     started(world, ups)
     first_id = send(world, agent_id(world), "First words")
     out, _, _ = hook(world, "UserPromptSubmit", extra={"prompt": "go"})
-    assert context(out) == f'A message from the team for this helper: "First words" (sent by {MAYA})'
+    assert context(out) == f'A message from the team for this helper: "First words" (sent by {JONATHAN})'
     second_id = send(world, agent_id(world), "Second words")
     out, _, _ = hook(world, "UserPromptSubmit", extra={"prompt": "go"})
     assert "Second words" in context(out) and "First words" not in context(out)
@@ -239,7 +239,7 @@ def test_a_message_sent_from_a_persons_own_turn_is_plain_not_an_answer(world, up
     started(world, ups)
     mid = send(world, agent_id(world), "Use passkeys", turn=person_turn(world))
     out, _, _ = hook(world, "UserPromptSubmit", extra={"prompt": "go"})
-    assert context(out) == f'A message from the team for this helper: "Use passkeys" (sent by {MAYA})'
+    assert context(out) == f'A message from the team for this helper: "Use passkeys" (sent by {JONATHAN})'
     assert [m["id"] for m in heard_messages(world, agent_id(world))] == [mid]
 
 
@@ -253,10 +253,10 @@ def test_only_a_turn_this_agent_asked_makes_a_message_an_answer(world, ups, on):
     theirs = next(t for t in turns(world) if t["agent"] == other)
     send(world, agent_id(world), "About theirs", turn=theirs["id"])  # a message to me on a turn another agent asked
     out, _, _ = hook(world, "UserPromptSubmit", extra={"prompt": "go"})
-    assert context(out) == f'A message from the team for this helper: "About theirs" (sent by {MAYA})'
+    assert context(out) == f'A message from the team for this helper: "About theirs" (sent by {JONATHAN})'
     send(world, agent_id(world), "About mine", turn=mine["id"])
     out, _, _ = hook(world, "UserPromptSubmit", extra={"prompt": "go"})
-    assert context(out) == f'The team answered this helper\'s question "A question of mine": "About mine" (sent by {MAYA})'
+    assert context(out) == f'The team answered this helper\'s question "A question of mine": "About mine" (sent by {JONATHAN})'
 
 
 def test_message_six_and_later_are_shown_when_the_first_five_could_not_be_recorded_heard(world, ups, on, monkeypatch):
@@ -443,7 +443,7 @@ def test_messages_to_gives_the_same_rows_as_the_older_query_on_a_graph_of_every_
             ("m09", other, None, False, True),
         ]
         for i, (mid, to, turn, mine_heard, other_heard) in enumerate(cases):
-            c.execute("MATCH (a:Agent {id: $a}) CREATE (:Message {id: $m, at: $at, by: 'Maya', words: 'words ' + $m})-[:SENT_TO]->(a)",
+            c.execute("MATCH (a:Agent {id: $a}) CREATE (:Message {id: $m, at: $at, by: 'Jonathan', words: 'words ' + $m})-[:SENT_TO]->(a)",
                       {"a": to, "m": mid, "at": f"2026-12-06T10:00:{i:02d}Z"})
             if turn:
                 c.execute("MATCH (m:Message {id: $m}), (t:TalkTurn {id: $t}) CREATE (m)-[:ASKED_IN]->(t)", {"m": mid, "t": turn})
@@ -460,7 +460,7 @@ def test_messages_to_gives_the_same_rows_as_the_older_query_on_a_graph_of_every_
             rows = [{k: v for k, v in m.items() if k != "heard_other"} for m in hooks.messages_to(st.connection, who)]
             assert rows == [m for m in old_messages_to(st.connection, who) if m["id"] != "m07"], who
         got = hooks.messages_to(st.connection, me)
-        assert [m.get("heard_other") for m in got] == [{"by": "Maya", "words": "words m02"}, None, None, None]
+        assert [m.get("heard_other") for m in got] == [{"by": "Jonathan", "words": "words m02"}, None, None, None]
         assert [m["id"] for m in got] == ["m01", "m03", "m05", "m06"]
         assert [bool(m["asked"]) for m in got] == [True, False, False, False]
         # the cut to MESSAGES_VIEW is in the query, oldest first
@@ -486,8 +486,8 @@ def git_folder(world):
 def test_broken_local_entries_in_record_mode_with_a_kit_file_in_tell_print_the_tell_sentence(world, ups, on):
     started(world, ups)
     folder = git_folder(world)
-    hooks.install_shared(folder, world.laptop, MAYA, "tell", False)   # the kit file says tell
-    hooks.install_one(folder, world.laptop, MAYA, "record")           # a local install in record mode, then broken
+    hooks.install_shared(folder, world.laptop, JONATHAN, "tell", False)   # the kit file says tell
+    hooks.install_one(folder, world.laptop, JONATHAN, "record")           # a local install in record mode, then broken
     assert hooks.installed_mode(folder, hooks.TOOL) == "record"
     local_entries_broken(world)
     assert hooks.local_entries_work(folder, hooks.TOOL, "UserPromptSubmit") is False
@@ -499,8 +499,8 @@ def test_broken_local_entries_in_record_mode_with_a_kit_file_in_tell_print_the_t
 def test_working_local_entries_win_over_the_kit_file(world, ups, on):
     started(world, ups)
     folder = git_folder(world)
-    hooks.install_shared(folder, world.laptop, MAYA, "tell", False)
-    hooks.install_one(folder, world.laptop, MAYA, "record")
+    hooks.install_shared(folder, world.laptop, JONATHAN, "tell", False)
+    hooks.install_one(folder, world.laptop, JONATHAN, "record")
     assert hooks.local_entries_work(folder, hooks.TOOL, "UserPromptSubmit") is True
     assert ask(world).stdout == RECORD_ONLY + "\n"
 
@@ -509,7 +509,7 @@ def test_working_local_entries_win_over_the_kit_file(world, ups, on):
 def test_with_only_the_shared_files_and_the_kit_file_the_line_is_the_kit_files_mode(world, ups, on, mode, line):
     started(world, ups)
     folder = git_folder(world)
-    hooks.install_shared(folder, world.laptop, MAYA, mode, False)
+    hooks.install_shared(folder, world.laptop, JONATHAN, mode, False)
     assert hooks.local_entries_work(folder, hooks.TOOL, "UserPromptSubmit") is False
     assert ask(world).stdout == line + "\n"
 

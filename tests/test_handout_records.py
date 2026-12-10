@@ -17,16 +17,16 @@ from gatekeeper.gatekeeper import Gatekeeper
 from gatekeeper.pagedata import PageData
 from gatekeeper.sync import sync
 from test_always_on import ups  # noqa: F401  (the `ups` fixture)
-from test_changes import C, L, MAYA, REPO, TEAM_FILE, World, first
+from test_changes import C, L, JONATHAN, REPO, TEAM_FILE, World, first
 from test_hooks import sign, start as start_up
 from test_research_notes import helper_slip_text
 
 QUESTION_LINKS = {"ASKS", "ASKED_UNDER", "OPTION_OF", "OFFERS_OPTION", "PICKS", "PICK_OF", "PICKED", "BECAME", "RESTED_ON", "RAISES", "RAISED_ON", "ASKED_FROM"}   # the open questions' own (their line)
 OLD_FILE = REPO / "tests" / "fixtures" / "team-before-talk.toml"  # the team kinds before talk turns and handouts
-CAL, SIGNIN, DRAG, MATCH = ("choice-laptop-calendar", "choice-laptop-signin", "choice-laptop-drag",
-                            "choice-laptop-matching")
+CAL, SIGNIN, DRAG, MATCH = ("choice-laptop-backgroundsaver", "choice-laptop-accountsignin", "choice-laptop-copyalerts",
+                            "choice-laptop-history")
 PLAN = [CAL, SIGNIN, DRAG, MATCH]
-NAMES = {CAL: "Calendar view", SIGNIN: "Google sign-in", DRAG: "Drag-to-swap", MATCH: "Shift tables"}
+NAMES = {CAL: "Background saver", SIGNIN: "Account sign-in", DRAG: "Copy alerts", MATCH: "History"}
 
 
 def room(left=None, kind="room"):
@@ -159,27 +159,27 @@ def test_each_refusal_has_its_plain_line_and_records_nothing(world, ups):
 
 def test_a_handout_is_recorded_with_its_links_and_the_gatekeepers_own_time(world, ups):
     up, _ = two_copies(world, ups)
-    hid = handout.record(world.laptop, CAL, "laptop", "Calendar view is the next open part.")
+    hid = handout.record(world.laptop, CAL, "laptop", "Background saver is the next open part.")
     assert hid.startswith("handout-laptop-")
     [row] = items_of(world.laptop)
     assert row["id"] == hid and row["part"] == CAL and row["laptop"] == "laptop" and row["by"] == ""
-    assert row["why"] == "Calendar view is the next open part." and row["at"].endswith("Z")
-    assert handout.record(world.laptop, DRAG, "cloud", "x" * 300, by=" maya ")   # the cloud is named by the plan
-    assert {r["part"]: r["by"] for r in items_of(world.laptop)} == {CAL: "", DRAG: "maya"}
+    assert row["why"] == "Background saver is the next open part." and row["at"].endswith("Z")
+    assert handout.record(world.laptop, DRAG, "cloud", "x" * 300, by=" jonathan ")   # the cloud is named by the plan
+    assert {r["part"]: r["by"] for r in items_of(world.laptop)} == {CAL: "", DRAG: "jonathan"}
     got = now_of(world.laptop)
-    assert got[CAL] == {"handout": hid, "laptop": "laptop", "by": "", "why": "Calendar view is the next open part.",
+    assert got[CAL] == {"handout": hid, "laptop": "laptop", "by": "", "why": "Background saver is the next open part.",
                         "at": row["at"], "brief": ""}
-    assert got[DRAG]["laptop"] == "cloud" and got[DRAG]["by"] == "maya"
+    assert got[DRAG]["laptop"] == "cloud" and got[DRAG]["by"] == "jonathan"
     assert list(got) == sorted(got)
 
 
 def test_a_brief_round_trips_through_current_is_cleaned_and_a_handout_without_one_reads_empty(world, ups):
     two_copies(world, ups)
-    brief = "  Calendar view shows the week.\r\nDone when a shift can be dragged.\n  "
-    hid = handout.record(world.laptop, CAL, "laptop", "why", by="maya", brief=brief)
+    brief = "  Background saver keeps copies while you work.\r\nDone when a copy alert can be shown.\n  "
+    hid = handout.record(world.laptop, CAL, "laptop", "why", by="jonathan", brief=brief)
     other = handout.record(world.laptop, DRAG, "laptop", "why")
     got = now_of(world.laptop)
-    assert got[CAL]["brief"] == "Calendar view shows the week.\nDone when a shift can be dragged."
+    assert got[CAL]["brief"] == "Background saver keeps copies while you work.\nDone when a copy alert can be shown."
     assert got[CAL]["handout"] == hid and got[DRAG]["brief"] == "" and got[DRAG]["handout"] == other
     assert {r["part"]: r["brief"] for r in items_of(world.laptop)} == {CAL: got[CAL]["brief"], DRAG: ""}
 
@@ -218,7 +218,7 @@ def test_hand_out_on_a_records_for_a_only_and_a_second_call_hands_out_another_pa
     up_a, up_b = two_copies(world, ups)
     got = handout.hand_out(world.laptop, PLAN, BOTH, NAMES)
     assert got["part"] == CAL and got["handout"].startswith("handout-laptop-")
-    assert got["why"] == "Calendar view is the next open part in the plan, and this laptop has room."
+    assert got["why"] == "Background saver is the next open part in the plan, and this laptop has room."
     rows = items_of(world.laptop)
     assert [(r["id"], r["part"], r["laptop"], r["by"], r["why"]) for r in rows] == [
         (got["handout"], CAL, "laptop", "", got["why"])]
@@ -240,16 +240,16 @@ def test_hand_out_gives_a_part_whose_files_this_laptop_changed_first(world, ups)
     two_copies(world, ups)
     got = handout.hand_out(world.laptop, PLAN, BOTH, NAMES, files_by={MATCH: ["laptop"]})
     assert got["part"] == MATCH
-    assert got["why"] == "Shift tables is open, and this laptop's helpers already changed its files."
+    assert got["why"] == "History is open, and this laptop's helpers already changed its files."
 
 
 def test_a_taken_back_part_shows_as_taken_back_and_stays_out_of_hand_out(world, ups):
     up_a, up_b = two_copies(world, ups)
     hid = handout.record(world.laptop, CAL, "laptop", "first")
     time.sleep(1.1)
-    back = handout.record(world.laptop, CAL, "", "Maya asked for it back.", by=MAYA, replaces=hid)
+    back = handout.record(world.laptop, CAL, "", "Jonathan asked for it back.", by=JONATHAN, replaces=hid)
     got = now_of(world.laptop)[CAL]
-    assert got["handout"] == back and got["laptop"] == "" and got["by"] == MAYA
+    assert got["handout"] == back and got["laptop"] == "" and got["by"] == JONATHAN
     before = items_of(world.laptop)
     # a part a person took back is never handed out by the program: nothing is recorded for it
     assert handout.hand_out(world.laptop, [CAL], BOTH, NAMES) is None
@@ -257,7 +257,7 @@ def test_a_taken_back_part_shows_as_taken_back_and_stays_out_of_hand_out(world, 
     other = handout.hand_out(world.laptop, [CAL, SIGNIN], BOTH, NAMES)
     assert other["part"] == SIGNIN   # the others still go out
     # only a person handing it through the talk box moves it again
-    again = handout.record(world.laptop, CAL, "laptop", "Maya handed it back.", by=MAYA, replaces=back)
+    again = handout.record(world.laptop, CAL, "laptop", "Jonathan handed it back.", by=JONATHAN, replaces=back)
     assert now_of(world.laptop)[CAL]["handout"] == again
     sync_all(world, up_a, up_b)
     assert now_of(world.cloud) == now_of(world.laptop)
@@ -270,11 +270,11 @@ def test_a_persons_handout_moves_the_part_and_wins(world, ups):
     up_a, up_b = (ups(world.laptop, world.shared, L, every="30").ready(),
                   ups(world.cloud, world.shared, C, every="30").ready())
     assert now_of(world.cloud)[CAL]["laptop"] == "laptop"
-    # Maya, on the cloud copy, moves the part to the cloud laptop, replacing the one in force
-    moved = handout.record(world.cloud, CAL, "cloud", "Asked for in Talk: “give it to cloud”", by=MAYA,
+    # Jonathan, on the cloud copy, moves the part to the cloud laptop, replacing the one in force
+    moved = handout.record(world.cloud, CAL, "cloud", "Asked for in Talk: “give it to cloud”", by=JONATHAN,
                            replaces=mine["handout"])
     got = now_of(world.cloud)[CAL]
-    assert got["handout"] == moved and got["laptop"] == "cloud" and got["by"] == MAYA
+    assert got["handout"] == moved and got["laptop"] == "cloud" and got["by"] == JONATHAN
     sync_all(world, up_a, up_b)
     assert now_of(world.laptop) == now_of(world.cloud)
     assert now_of(world.laptop)[CAL]["handout"] == moved   # the earlier one is replaced on both copies
@@ -284,7 +284,7 @@ def test_a_persons_handout_that_replaces_nothing_still_beats_the_programs_even_w
     up_a, up_b = two_copies(world, ups)
     program = handout.record(world.laptop, CAL, "laptop", "program chose it")   # earlier
     time.sleep(1.1)
-    person = handout.record(world.cloud, CAL, "cloud", "person asked", by=MAYA)  # later, written apart
+    person = handout.record(world.cloud, CAL, "cloud", "person asked", by=JONATHAN)  # later, written apart
     sync_all(world, up_a, up_b)
     for root in (world.laptop, world.cloud):
         assert now_of(root)[CAL]["handout"] == person
@@ -322,7 +322,7 @@ def test_the_same_second_goes_to_the_smaller_laptop_name_then_the_id(world, ups)
     two_copies(world, ups)
     row = lambda id, at, laptop, by="": {"id": id, "at": at, "laptop": laptop, "by": by, "why": "", "part": CAL}
     same = Fake([row("h-b", "2026-12-06T10:00:00Z", "zed"), row("h-a", "2026-12-06T10:00:00Z", "amy"),
-                 row("h-c", "2026-12-06T09:00:00Z", "zed", by="maya")])
+                 row("h-c", "2026-12-06T09:00:00Z", "zed", by="jonathan")])
     assert handout.current(same)[CAL]["handout"] == "h-c"   # a person's first
     same = Fake([row("h-b", "2026-12-06T10:00:00Z", "zed"), row("h-a", "2026-12-06T10:00:00Z", "amy"),
                  row("h-d", "2026-12-06T10:00:01Z", "aaa")])
@@ -377,7 +377,7 @@ def test_an_old_copy_gives_nothing_and_refuses_then_takes_the_upgrade_and_the_ne
     assert start.helper_slip_job(Copy.open(world.laptop), L, load_slipbook(Copy.open(world.laptop))[0].current(L)) is None
     up = start_up(world, ups)
     assert handout.may_record(world.laptop) == (True, "")
-    hid = handout.record(world.laptop, CAL, "laptop", "Calendar view is open.")
+    hid = handout.record(world.laptop, CAL, "laptop", "Background saver is open.")
     assert now_of(world.laptop)[CAL]["handout"] == hid
     got = handout.hand_out(world.laptop, [CAL, SIGNIN], {"laptop": room()}, NAMES)
     assert got["part"] == SIGNIN

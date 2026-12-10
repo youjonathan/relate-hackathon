@@ -1,7 +1,7 @@
-helper = "maya-helper"
+helper = "matthew-helper"
 version = 1
-key = "rXjYZCQ0Vh1GvDAmmfatQK8ee6EkShILWvnmY1Ppm3g="
-copy = "maya"
+key = "STBCuf8/lQTCDW6kPoE8190f0G4Zeo/zMZtZsqYA5s4="
+copy = "matthew"
 allow = [
   "add Work (title)",
   "add File (path)",
@@ -17,6 +17,9 @@ allow = [
   "link Agent SAID SaidBack",
   "link SaidBack OF Version",
   "link Agent WORKS_FOR Person",
+  "add Decided (chose, why, over, type, at)",
+  "link Agent DECIDED Decided",
+  "link Decided ABOUT Work",
   "add ResearchNote (title, summary, address, sha256, read, at)",
   "link Agent NOTED ResearchNote",
   "link Person NOTED ResearchNote",

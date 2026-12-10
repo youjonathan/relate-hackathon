@@ -102,7 +102,7 @@ class CCPage(Page):
              "RELATE_SWITCHES_ON": "talk", **stand_in_env(world, script), **extra}
         (world.tmp / "home").mkdir(exist_ok=True)
         argv = [sys.executable, "-u", "-m", "gatekeeper.pageserver", str(world.laptop), "--port", str(self.port),
-                "--person", "maya", "--claude-code"]
+                "--person", "jonathan", "--claude-code"]
         self.proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=e)
         line = self.proc.stdout.readline()
         assert f"listening on http://localhost:{self.port}/" in line, line

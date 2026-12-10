@@ -19,7 +19,7 @@ from gatekeeper.gatekeeper import Gatekeeper
 from gatekeeper.kinds import load as load_kinds
 from gatekeeper.store import same_snapshot
 from gatekeeper.sync import sync
-from test_changes import C, L, MAYA, ORIGIN, TEAM_FILE, World, b64, first, kinds_in, links_in, snap
+from test_changes import C, L, JONATHAN, ORIGIN, TEAM_FILE, World, b64, first, kinds_in, links_in, snap
 from test_demo_statements import ASSERTION, NOOR, Noor, forge, items, older_kinds, sync_both
 from test_demo_statements import sign as sign_statement
 from test_event_statements import DEADLINE, SRC, EV1, EV2, LN1, LN2, L1, L2, I1, event_text
@@ -32,8 +32,8 @@ N1, N2 = "researchnote-laptop-n1", "researchnote-laptop-n2"
 CARD1, CARD2 = "card-laptop-c1", "card-laptop-c2"
 
 
-def judgment_text(judgment=J1, line=LN1, answer="yes", words="It is original: nobody else texts shifts.",
-                  evidence=(N1,), replaces="", card=None, person=MAYA, copy="laptop"):
+def judgment_text(judgment=J1, line=LN1, answer="yes", words="It is original: nobody else pastes from the keyboard.",
+                  evidence=(N1,), replaces="", card=None, person=JONATHAN, copy="laptop"):
     return build_judgment(person, copy, judgment, line, answer, words, evidence, replaces, card)
 
 
@@ -77,8 +77,8 @@ def test_a_judgment_builds_to_canonical_text_and_parses_back():
     text = judgment_text(evidence=[N2, N1])
     assert passkeys.is_canonical(text.encode())
     assert json.loads(text) == {
-        "what": "judgment", "person": MAYA, "copy": "laptop", "judgment": J1, "line": LN1,
-        "answer": "yes", "words": "It is original: nobody else texts shifts.",
+        "what": "judgment", "person": JONATHAN, "copy": "laptop", "judgment": J1, "line": LN1,
+        "answer": "yes", "words": "It is original: nobody else pastes from the keyboard.",
         "evidence": [N1, N2], "replaces": ""}
     st = demo.parse_statement(text)
     assert isinstance(st, event.JudgmentStatement) and st.card is None
@@ -217,7 +217,7 @@ def test_a_judgment_is_written_in_one_batch(world):
     assert out.outcome == "accepted", out
     j = items(laptop, J1)
     assert j["fields"]["answer"] == "yes" and j["fields"]["words"].startswith("It is original")
-    assert j["fields"]["at"] == laptop.own_records()[-1]["at"] and j["fields"]["created_by"] == MAYA
+    assert j["fields"]["at"] == laptop.own_records()[-1]["at"] and j["fields"]["created_by"] == JONATHAN
     assert links_in(laptop, "JUDGES") == [(J1, LN1)]
     assert sorted(links_in(laptop, "WEIGHED")) == [(J1, N1), (J1, N2)]
     assert links_in(laptop, "ANSWERS") == [(J1, CARD1)]
@@ -328,12 +328,12 @@ def old_copy(tmp_path):
     root = init_copy(tmp_path / "old", "laptop", tmp_path / "owner.pub", BEFORE)
     copy = Copy.open(root)
     pk, (carrier, carrier_pub) = passkeys.SoftwarePasskey(), keys.generate_keypair()
-    data = (f'helper = "{MAYA}"\nversion = 1\nkey = "{b64(carrier_pub)}"\ncopy = "laptop"\n'
+    data = (f'helper = "{JONATHAN}"\nversion = 1\nkey = "{b64(carrier_pub)}"\ncopy = "laptop"\n'
             f'passkey = "{passkeys.b64u_encode(pk.public_key_spki_der)}"\n'
             f'credential = "{passkeys.b64u_encode(pk.credential_id)}"\norigin = "{ORIGIN}"\n'
             'allow = ["add Choice (text, title)"]\n').encode()
     install_slip(copy, data, keys.sign(owner, data))
-    store_helper_key(copy, MAYA, carrier)
+    store_helper_key(copy, JONATHAN, carrier)
     return root, owner, pk
 
 
@@ -342,13 +342,13 @@ def test_a_copy_without_the_judgment_kinds_refuses_in_one_line_and_takes_the_upg
     cred = passkeys.b64u_encode(pk.credential_id)
 
     def sign_with(gk, text):
-        return gk.submit_person_statement(MAYA, text, pk.assertion(text.encode(), ORIGIN), cred)
+        return gk.submit_person_statement(JONATHAN, text, pk.assertion(text.encode(), ORIGIN), cred)
 
     with Gatekeeper.open(root, lock_attempts=2, lock_wait=0.05) as gk:
         t1 = first()
-        assert gk.submit_change(MAYA, t1, pk.assertion(t1.encode(), ORIGIN), cred).outcome == "accepted"
+        assert gk.submit_change(JONATHAN, t1, pk.assertion(t1.encode(), ORIGIN), cred).outcome == "accepted"
         assert sign_with(gk, event_text()).outcome == "accepted"  # the event itself works on the old kinds
-        tagged = event.build_event(MAYA, "laptop", EV2, "Relate Hackathon", [SRC], [L1, L2], [I1], EV1,
+        tagged = event.build_event(JONATHAN, "laptop", EV2, "Relate Hackathon", [SRC], [L1, L2], [I1], EV1,
                                    *DEADLINE, line_kinds={LN1: "judgment"})
         for text, word in ((judgment_text(), "Judgment"), (tagged, "LineKinds")):
             with pytest.raises(DemoError, match=f"this copy's kinds have no {word}"):
@@ -507,10 +507,10 @@ def test_a_judgment_record_is_described_in_plain_words():
     plain = {"action": {"action": "person_statement", "statement": judgment_text(),
                         "assertion": dict(ASSERTION), "credential": "c"}}
     session._LINE_NAMES.pop(LN1, None)
-    assert session.describe(plain) == "Maya answers a scoring line (yes)"
+    assert session.describe(plain) == "Jonathan answers a scoring line (yes)"
     session.describe({"action": {"action": "person_statement", "statement": event_text(),
                                  "assertion": dict(ASSERTION), "credential": "c"}})
-    assert session.describe(plain) == f"Maya answers a scoring line: {session._LINE_NAMES[LN1]} (yes)"
+    assert session.describe(plain) == f"Jonathan answers a scoring line: {session._LINE_NAMES[LN1]} (yes)"
     assert LN1 not in session.describe(plain)
 
 

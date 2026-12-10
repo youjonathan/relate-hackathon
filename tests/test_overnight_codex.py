@@ -21,13 +21,13 @@ from gatekeeper.overnight import codex, layout, procs, prompt
 from gatekeeper.overnight.layout import HelperContext, HelperPaths, Kit, RunPaths
 from test_always_on import ENV, ups  # noqa: F401  (the `ups` fixture)
 from test_app_writes import free_port
-from test_changes import MAYA, first
+from test_changes import JONATHAN, first
 from test_hooks import CHOICE_MATCH, cli, git, sign, start, world  # noqa: F401
 from test_shared_hooks import COMMIT, commit_all, install, repo_with_commit
 
 ROOT = Path(__file__).resolve().parents[1]
 STANDIN = ROOT / "tools" / "overnight-check" / "standin_codex_model.py"
-PART = {"id": CHOICE_MATCH, "title": "Shift tables"}
+PART = {"id": CHOICE_MATCH, "title": "History"}
 
 
 def kit_of(repo: Path, home: Path) -> Kit:
@@ -136,9 +136,9 @@ def test_verify_hooks_fails_when_the_codex_config_mentions_hooks(world):
 
 def test_verify_hooks_local_form(world):
     repo = repo_with_commit(world.tmp)
-    done = cli("install", str(repo), "--copy", str(world.laptop), "--person", MAYA, "--mode", "tell", "--codex", cwd=repo)
+    done = cli("install", str(repo), "--copy", str(world.laptop), "--person", JONATHAN, "--mode", "tell", "--codex", cwd=repo)
     assert done.returncode == 0, done.stderr
-    kit = Kit(project=repo, home=world.tmp / "home", copy=world.laptop.resolve(), mode="tell", person=MAYA,
+    kit = Kit(project=repo, home=world.tmp / "home", copy=world.laptop.resolve(), mode="tell", person=JONATHAN,
               python=sys.executable, src=str(ROOT / "src"), relate=None)
     ok, line = codex.verify_hooks(kit, repo)
     assert ok, line
@@ -200,7 +200,7 @@ def test_helper_env_has_no_git_github_or_registry_login():
 
 
 def test_claim_text_is_the_form_the_hook_performs(world):
-    kit = Kit(project=world.tmp, home=world.tmp, copy=world.laptop, mode="tell", person=MAYA,
+    kit = Kit(project=world.tmp, home=world.tmp, copy=world.laptop, mode="tell", person=JONATHAN,
               python=sys.executable, src=str(ROOT / "src"), relate=None)
     text = codex.claim_text(kit, {"id": CHOICE_MATCH, "title": 'Shift "tables" $HOME `x` \\ end'})
     assert text is not None and hooks.helper_form(text) and "--session" not in text
@@ -216,7 +216,7 @@ def test_claim_text_is_the_form_the_hook_performs(world):
 
 def context(world, repo, wt, run_root, home, settings=None, environ=None, ctx_part=None) -> HelperContext:
     return HelperContext(kit=kit_of(repo, home), run=RunPaths(run_root), n=1, part=ctx_part or dict(PART),
-                         version={"id": "version-laptop-v1", "sentence": "volunteers use an app", "signer": MAYA},
+                         version={"id": "version-laptop-v1", "sentence": "you paste earlier copies from the keyboard, not from an app", "signer": JONATHAN},
                          worktree=wt, branch="overnight/x/part",
                          settings={"codex_cmd": "codex", "test": None, **(settings or {})},
                          environ=environ if environ is not None else dict(os.environ))

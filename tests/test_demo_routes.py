@@ -13,7 +13,7 @@ import pytest
 
 from test_always_on import wait_for, ups  # noqa: F401  (ups is a fixture)
 from test_app_writes import App, Page, free_port, world, ROOT  # noqa: F401  (world is a fixture)
-from test_changes import L, MAYA
+from test_changes import L, JONATHAN
 
 from gatekeeper import passkeys
 
@@ -22,7 +22,7 @@ NO_DEADLINE = {"at": None, "hours_left": None, "minutes_left": None, "seconds_le
 STARTED = []  # every page server this module started (stopped by process id in each test's finally)
 
 
-def page_for(world, project=None, person=MAYA):
+def page_for(world, project=None, person=JONATHAN):
     page = Page(world.laptop, world.port, person=person, project=project)
     STARTED.append(page)
     return page
@@ -59,8 +59,8 @@ class Demo(App):
         return {s["id"]: s["state"] for s in self.demo()["demo"]["steps"]}
 
     def two_steps(self, parts):
-        draft = self.steps([{"text": "Open the calendar", "parts": [parts[0]]},
-                            {"text": "See the shift tables", "parts": [parts[2]]}])
+        draft = self.steps([{"text": "Open the background saver", "parts": [parts[0]]},
+                            {"text": "See the history", "parts": [parts[2]]}])
         self.sign_demo(draft["id"])
         wait_for(lambda: self.demo()["demo"], "the signed demo on GET /api/demo")
         return [s["id"] for s in sorted(self.demo()["demo"]["steps"], key=lambda s: s["number"])]
@@ -80,17 +80,17 @@ def app(world, ups):  # noqa: F811
 
 def test_a_copy_with_no_idea_answers_no_demo_and_no_parts(app):
     answer = app.demo()
-    assert answer == {"ok": True, "idea": None, "demo": None, "parts": [], "person": MAYA,
+    assert answer == {"ok": True, "idea": None, "demo": None, "parts": [], "person": JONATHAN,
                       "deadline": NO_DEADLINE}
 
 
 def test_an_idea_with_no_demo_yet_lists_its_parts_for_the_step_editor(app):
     v1, parts = app.with_idea()
     answer = app.demo()
-    assert answer["demo"] is None and answer["person"] == MAYA and answer["idea"]
+    assert answer["demo"] is None and answer["person"] == JONATHAN and answer["idea"]
     assert answer["deadline"] == NO_DEADLINE
     assert answer["parts"] == sorted(
-        [{"id": p, "title": t} for p, t in zip(parts, ["Calendar view", "Google sign-in", "Shift tables"])],
+        [{"id": p, "title": t} for p, t in zip(parts, ["Background saver", "Account sign-in", "History"])],
         key=lambda p: p["id"])
     assert app.demo(idea=answer["idea"]) == answer
     status, refused = app.page.get("/api/demo?idea=idea-laptop-nope")
@@ -101,7 +101,7 @@ def test_the_top_level_deadline_is_the_demos_own_when_no_event_is_signed(app):
     from datetime import datetime, timedelta, timezone
     v1, parts = app.with_idea()
     due = (datetime.now(timezone.utc) + timedelta(hours=40)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    app.sign_demo(app.steps([{"text": "Open the calendar", "parts": [parts[0]]}], deadline=due)["id"])
+    app.sign_demo(app.steps([{"text": "Open the background saver", "parts": [parts[0]]}], deadline=due)["id"])
     answer = wait_for(lambda: app.demo() if app.demo()["demo"] else None, "the demo on GET /api/demo")
     top = answer["deadline"]
     assert top["source"] == "demo" and top["at"] == due and top["passed"] is False
@@ -111,25 +111,25 @@ def test_the_top_level_deadline_is_the_demos_own_when_no_event_is_signed(app):
 
 def test_a_demo_steps_draft_signed_through_challenge_and_sign_shows_in_the_state(app):
     v1, parts = app.with_idea()
-    draft = app.steps([{"text": "Open the calendar", "parts": [parts[0]]},
+    draft = app.steps([{"text": "Open the background saver", "parts": [parts[0]]},
                        {"text": "Sign in | and see the tables", "parts": [parts[1], parts[2]]}],
                       deadline="2026-12-05T17:00:00Z")
     assert draft["ok"] and draft["id"].startswith("demo-laptop-")
     d = json.loads(draft["statement"])
-    assert d["what"] == "demo steps" and d["person"] == MAYA and d["replaces"] == ""
+    assert d["what"] == "demo steps" and d["person"] == JONATHAN and d["replaces"] == ""
     assert (app.world.laptop / "drafts" / f"{draft['id']}.json").is_file()
     assert app.demo()["demo"] is None  # a draft is not a team record
 
     app.sign_demo(draft["id"])
     answer = wait_for(lambda: app.demo()["demo"], "the demo on GET /api/demo")
-    assert answer["demo"]["id"] == draft["id"] and answer["demo"]["signer"] == MAYA
+    assert answer["demo"]["id"] == draft["id"] and answer["demo"]["signer"] == JONATHAN
     steps = sorted(answer["steps"], key=lambda s: s["number"])
-    assert [s["text"] for s in steps] == ["Open the calendar", "Sign in | and see the tables"]
+    assert [s["text"] for s in steps] == ["Open the background saver", "Sign in | and see the tables"]
     assert {s["state"] for s in steps} == {"never run"}
     assert "2026-12-05T17:00:00Z" in json.dumps(answer["deadline"])
     assert answer["files"]["compared"] is False and answer["project"] is None
     # a second list replaces the first and reuses a step by its id
-    again = app.steps([{"id": steps[0]["id"], "text": "Open the calendar", "parts": [parts[0]]},
+    again = app.steps([{"id": steps[0]["id"], "text": "Open the background saver", "parts": [parts[0]]},
                        {"text": "A new last step", "parts": [parts[2]]}])
     assert json.loads(again["statement"])["replaces"] == draft["id"]
     app.sign_demo(again["id"])
@@ -147,14 +147,14 @@ def test_a_run_signed_the_same_way_turns_a_step_to_worked(app):
     wait_for(lambda: app.states()[s1] == "worked", "the step to say worked")
     assert app.states()[s2] == "never run"
     shown = next(s for s in app.demo()["demo"]["steps"] if s["id"] == s1)
-    assert shown["run"]["who"] == MAYA
+    assert shown["run"]["who"] == JONATHAN
 
 
 # ---- refusals and guards ----------------------------------------------------------------------
 
 def test_a_statement_that_no_longer_fits_is_refused_at_challenge_before_any_passkey(app):
     v1, parts = app.with_idea()
-    draft = app.steps([{"text": "Open the calendar", "parts": [parts[0]]}])
+    draft = app.steps([{"text": "Open the background saver", "parts": [parts[0]]}])
     app.sign_demo(draft["id"])
     log_before = (app.world.laptop / "changes.jsonl").read_bytes()
     status, answer = app.page.post(f"/api/drafts/{draft['id']}/challenge")
@@ -224,7 +224,7 @@ def test_a_page_server_without_a_person_answers_the_state_but_refuses_to_draft(w
 
 def test_with_no_gatekeeper_running_a_demo_draft_cannot_be_challenged_or_signed(app):
     v1, parts = app.with_idea()
-    draft = app.steps([{"text": "Open the calendar", "parts": [parts[0]]}])
+    draft = app.steps([{"text": "Open the background saver", "parts": [parts[0]]}])
     assert app.up.stop() == 0
     status, answer = app.page.post(f"/api/drafts/{draft['id']}/challenge")
     assert status == 503 and "no gatekeeper" in answer["reason"], answer
@@ -234,7 +234,7 @@ def test_with_no_gatekeeper_running_a_demo_draft_cannot_be_challenged_or_signed(
 def test_demo_drafts_are_absent_from_the_change_drafts(app):
     v1, parts = app.with_idea()
     v2, _ = app.draft(replaces=v1, sentence="s", reason="r", goes=[])
-    draft = app.steps([{"text": "Open the calendar", "parts": [parts[0]]}])
+    draft = app.steps([{"text": "Open the background saver", "parts": [parts[0]]}])
     status, listed = app.page.get("/api/drafts")
     assert status == 200 and {d["id"] for d in listed["drafts"]} == {v1, v2}
     assert draft["id"] not in {d["id"] for d in listed["drafts"]}
@@ -282,8 +282,8 @@ def test_the_preview_says_nothing_of_a_demo_when_there_is_none_and_which_steps_a
     assert breaks["break"][0]["reasons"]
     # nothing was saved by asking
     assert set(app.states().values()) == {"never run"}
-    # once a signed change makes the calendar need sign-in, dropping sign-in breaks the calendar step too
-    needs, _ = app.draft(replaces=v1, sentence="The calendar needs sign-in", reason="r", needs=[[parts[0], parts[1]]])
+    # once a signed change makes the background saver need sign-in, dropping sign-in breaks the background saver step too
+    needs, _ = app.draft(replaces=v1, sentence="The background saver needs sign-in", reason="r", needs=[[parts[0], parts[1]]])
     app.signed(needs)
     wait_for(lambda: needs in app.change_ids(), "the change with the need")
     v3, _ = app.draft(replaces=needs, sentence="Drop sign-in", reason="r", goes=[parts[1]])
@@ -292,7 +292,7 @@ def test_the_preview_says_nothing_of_a_demo_when_there_is_none_and_which_steps_a
     through = preview["breaks"]["break"][0]["reasons"][0]
     assert parts[1] in json.dumps(through)
     # and a draft that drops nothing a step uses leaves both steps alone
-    v4, _ = app.draft(replaces=needs, sentence="Add texts", reason="r", add=["Texts"])
+    v4, _ = app.draft(replaces=needs, sentence="Add keyboard row", reason="r", add=["Keyboard row"])
     status, preview = app.page.post(f"/api/drafts/{v4}/preview")
     assert status == 200 and preview["breaks"] == {"break": [], "run_again": [], "already_broken": []}
 
