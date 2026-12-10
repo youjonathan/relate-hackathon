@@ -79,14 +79,14 @@ def test_the_saved_example_holds_no_private_key():
 
 def test_the_example_holds_three_copies_one_per_laptop():
     s = session.load_session(EXAMPLE)
-    assert s.name == "example" and s.copies == ("maya", "theo", "priya")
+    assert s.name == "example" and s.copies == ("jonathan", "matthew", "emma")
     for c in s.copies:
         recs = [json.loads(l) for l in (EXAMPLE / "records" / f"{c}.jsonl").read_text().splitlines()]
         assert recs and {r["copy"] for r in recs} == {c}
-        assert {r["helper"] for r in recs} <= {f"{c}-helper", "maya"}
+        assert {r["helper"] for r in recs} <= {f"{c}-helper", "jonathan"}
         assert [r["seq"] for r in recs] == list(range(1, len(recs) + 1))
-    maya = [json.loads(l) for l in (EXAMPLE / "records" / "maya.jsonl").read_text().splitlines()]
-    assert [r["helper"] for r in maya if r["action"]["action"] == "change_of_mind"] == ["maya", "maya"]
+    jonathan = [json.loads(l) for l in (EXAMPLE / "records" / "jonathan.jsonl").read_text().splitlines()]
+    assert [r["helper"] for r in jonathan if r["action"]["action"] == "change_of_mind"] == ["jonathan", "jonathan"]
 
 
 def play_lines(folder, root, **kw):
@@ -97,11 +97,11 @@ def play_lines(folder, root, **kw):
 
 def test_play_takes_every_saved_record(tmp_path):
     summary, lines = play_lines(EXAMPLE, tmp_path / "root")
-    assert summary.total == len(lines) == 214 and summary.ok
-    assert summary.count("received") == 214
-    assert summary.lines()[0].startswith("Played 214 of 214 saved records into maya-replay: 214 accepted, 0 refused, 0 stopped")
-    assert lines[0].startswith("10:58:00  maya") and "confirms the event" in lines[0]  # the event is confirmed first
-    assert lines[1].startswith("11:00:00  maya") and "changes the plan" in lines[1] and "version-maya-1" not in lines[1]
+    assert summary.total == len(lines) == 226 and summary.ok
+    assert summary.count("received") == 226
+    assert summary.lines()[0].startswith("Played 226 of 226 saved records into jonathan-replay: 226 accepted, 0 refused, 0 stopped")
+    assert lines[0].startswith("10:58:00  jonathan") and "confirms the event" in lines[0]  # the event is confirmed first
+    assert lines[1].startswith("11:00:00  jonathan") and "changes the plan" in lines[1] and "version-jonathan-1" not in lines[1]
     assert [l[:8] for l in lines] == sorted(l[:8] for l in lines)
 
 
@@ -109,7 +109,7 @@ def answers_of(graph):
     import relate
     conn = relate.connect(str(graph), read_only=True)
     try:
-        res = sorting.sort_version(conn, "version-maya-2")
+        res = sorting.sort_version(conn, "version-jonathan-2")
     finally:
         conn.close()
     return {a["name"]: (a["answer"], a["heard"]) for a in res["agents"]}
@@ -125,8 +125,8 @@ def test_the_played_copy_sorts_as_the_scripted_example_does(tmp_path):
         ref = sorting.sort_version(conn, ex.VERSION_2)
     finally:
         conn.close()
-    # the scripted example never has theo-codex-1 hear; the saved example has it hear at 11:08:00
-    expected = {a["name"]: (a["answer"], a["heard"] or a["name"] == "theo-codex-1") for a in ref["agents"]}
+    # the scripted example never has matthew-codex-1 hear; the saved example has it hear at 11:08:00
+    expected = {a["name"]: (a["answer"], a["heard"] or a["name"] == "matthew-codex-1") for a in ref["agents"]}
     assert answers_of(summary.path / "graph") == expected
 
 
@@ -141,14 +141,14 @@ def test_two_plays_agree_step_for_step(tmp_path):
     def logged(path):
         return [(e["kind"], e["record"]["copy"], e["record"]["seq"]) for e in
                 (json.loads(l) for l in (path / "changes.jsonl").read_text().splitlines())]
-    assert logged(s1.path) == logged(s2.path) and len(logged(s1.path)) == 214
+    assert logged(s1.path) == logged(s2.path) and len(logged(s1.path)) == 226
 
 
 def test_a_played_copy_can_be_opened_by_a_gatekeeper_again(tmp_path):
     s, _ = play_lines(EXAMPLE, tmp_path / "a")
     gk = Gatekeeper.open(s.path)
     try:
-        assert gk.positions() == {"maya": 82, "priya": 73, "theo": 59}
+        assert gk.positions() == {"jonathan": 82, "emma": 79, "matthew": 65}
     finally:
         gk.close()
 
@@ -158,7 +158,7 @@ def test_a_played_copy_can_be_opened_by_a_gatekeeper_again(tmp_path):
 def tampered_copy(tmp_path, mutate, index=0):
     dest = tmp_path / "tampered"
     shutil.copytree(EXAMPLE, dest)
-    path = dest / "records" / "theo.jsonl"
+    path = dest / "records" / "matthew.jsonl"
     lines = path.read_text().splitlines()
     lines[index] = mutate(lines[index])
     path.write_text("\n".join(lines) + "\n")
@@ -166,23 +166,23 @@ def tampered_copy(tmp_path, mutate, index=0):
 
 
 def test_a_changed_byte_stops_that_record_and_the_summary_says_so(tmp_path):
-    dest = tampered_copy(tmp_path, lambda l: l.replace("theo-codex-1", "theo-codeX-1", 1))
-    assert "theo-codeX-1" in (dest / "records" / "theo.jsonl").read_text()
+    dest = tampered_copy(tmp_path, lambda l: l.replace("matthew-codex-1", "matthew-codeX-1", 1))
+    assert "matthew-codeX-1" in (dest / "records" / "matthew.jsonl").read_text()
     summary, lines = play_lines(dest, tmp_path / "root")
     assert not summary.ok and summary.count("stopped") >= 1
     first = next(l for l in lines if "stopped" in l)
-    assert "bad signature" in first and " theo " in first
+    assert "bad signature" in first and " matthew " in first
     text = "\n".join(summary.lines())
     assert "stopped" in text and "was not taken" in text and "Not every record was taken" in text
-    assert summary.count("received") < 214
+    assert summary.count("received") < 226
     # nothing of the changed line reached the graph; the other copies' records still arrived
     # (a record whose writer had read the changed one waits for it: it is not refused)
     assert (summary.count("received") + summary.count("stopped") + summary.count("refused")
-            + summary.count("waiting")) == 214
+            + summary.count("waiting")) == 226
 
 
 def test_the_command_exits_1_when_a_record_is_not_taken(tmp_path, capsys):
-    dest = tampered_copy(tmp_path, lambda l: l.replace("theo-codex-1", "theo-codeX-1", 1))
+    dest = tampered_copy(tmp_path, lambda l: l.replace("matthew-codex-1", "matthew-codeX-1", 1))
     assert session.main(["play", str(dest), "--into", str(tmp_path / "root")]) == 1
     assert "stopped" in capsys.readouterr().out
     assert session.main(["play", str(EXAMPLE), "--into", str(tmp_path / "root2")]) == 0
@@ -262,7 +262,7 @@ def test_instant_does_not_wait(tmp_path):
 
 def test_save_is_read_only_and_holds_each_copys_own_records(made, tmp_path):
     work, target = made
-    live = [work / "live" / c for c in ("maya", "theo", "priya")]
+    live = [work / "live" / c for c in ("jonathan", "matthew", "emma")]
     before = [tree(d) for d in live]
     out = save(live, tmp_path / "second", name="again")
     assert [tree(d) for d in live] == before
@@ -275,7 +275,7 @@ def test_save_is_read_only_and_holds_each_copys_own_records(made, tmp_path):
 
 
 def test_save_never_overwrites_and_never_goes_inside_a_copy(made, tmp_path):
-    live = [made[0] / "live" / c for c in ("maya", "theo")]
+    live = [made[0] / "live" / c for c in ("jonathan", "matthew")]
     with pytest.raises(SessionError, match="never overwrites"):
         save(live, made[1])
     with pytest.raises(SessionError, match="inside a copy"):
@@ -288,7 +288,7 @@ def test_save_never_overwrites_and_never_goes_inside_a_copy(made, tmp_path):
 
 
 def test_the_clock_line_is_kept_and_played_beside_the_time(made, tmp_path):
-    live = [made[0] / "live" / c for c in ("maya", "theo", "priya")]
+    live = [made[0] / "live" / c for c in ("jonathan", "matthew", "emma")]
     out = save(live, tmp_path / "clap", clap="11:02:00=14:31:05")
     assert session.load_session(out).clap == ("11:02:00", "14:31:05")
     assert session.load_session(out).camera_offset().total_seconds() == 3 * 3600 + 29 * 60 + 5
@@ -301,9 +301,9 @@ def test_the_clock_line_is_kept_and_played_beside_the_time(made, tmp_path):
 
 
 def test_save_command(made, tmp_path, capsys):
-    live = [str(made[0] / "live" / c) for c in ("maya", "theo", "priya")]
+    live = [str(made[0] / "live" / c) for c in ("jonathan", "matthew", "emma")]
     assert session.main(["save", *live, "--to", str(tmp_path / "s"), "--name", "n"]) == 0
-    assert "214 records from 3 of 3 copies" in capsys.readouterr().out
+    assert "226 records from 3 of 3 copies" in capsys.readouterr().out
     assert session.main(["save", *live, "--to", str(tmp_path / "s")]) == 1
 
 
@@ -315,8 +315,8 @@ def test_play_makes_the_marker_and_refuses_what_it_did_not_make(tmp_path):
     assert (root / session.MARKER).is_file()
     with pytest.raises(SessionError, match="already holds a played copy"):
         play(EXAMPLE, root)
-    play(EXAMPLE, root, copy="theo")  # a second copy joins the same folder
-    assert json.loads((root / session.MARKER).read_text())["copies"] == ["maya", "theo"]
+    play(EXAMPLE, root, copy="matthew")  # a second copy joins the same folder
+    assert json.loads((root / session.MARKER).read_text())["copies"] == ["jonathan", "matthew"]
     other = tmp_path / "other"
     other.mkdir()
     (other / "mine.txt").write_text("keep")
@@ -331,23 +331,23 @@ def test_play_makes_the_marker_and_refuses_what_it_did_not_make(tmp_path):
 
 def test_reset_puts_the_folder_back_and_sets_the_old_one_aside(tmp_path):
     root = tmp_path / "root"
-    played = play(EXAMPLE, root, copy="theo")
-    assert (root / "theo" / "changes.jsonl").stat().st_size > 0
+    played = play(EXAMPLE, root, copy="matthew")
+    assert (root / "matthew" / "changes.jsonl").stat().st_size > 0
     old = tree(root)
     aside = reset(EXAMPLE, root)
     assert aside.parent == root.parent and aside.name.startswith("root.before-reset-")
     assert tree(aside) == old  # nothing deleted or changed
-    fresh = Copy.open(root / "theo")
-    assert fresh.name == "theo-replay"
-    assert (root / "theo" / "changes.jsonl").read_bytes() == b"" and (root / "theo" / "refusals.jsonl").read_bytes() == b""
-    assert list((root / "theo" / "graph").iterdir()) == []
-    assert sorted(p.name for p in (root / "theo" / "slips").iterdir()) == sorted(
+    fresh = Copy.open(root / "matthew")
+    assert fresh.name == "matthew-replay"
+    assert (root / "matthew" / "changes.jsonl").read_bytes() == b"" and (root / "matthew" / "refusals.jsonl").read_bytes() == b""
+    assert list((root / "matthew" / "graph").iterdir()) == []
+    assert sorted(p.name for p in (root / "matthew" / "slips").iterdir()) == sorted(
         p.name for p in (EXAMPLE / "slips").iterdir())
-    assert not any((root / "theo" / "keys").iterdir())
+    assert not any((root / "matthew" / "keys").iterdir())
     # the folder plays again from the same starting point
     again = reset(EXAMPLE, root)
     assert again != aside and aside.exists()
-    shutil.rmtree(root / "theo")
+    shutil.rmtree(root / "matthew")
     (root / session.MARKER).write_text(json.dumps(
         {"made_by": "gatekeeper.session", "session": "example", "copies": []}) + "\n")
     play(EXAMPLE, root)
@@ -381,7 +381,7 @@ def test_reset_refuses_a_folder_it_did_not_make(tmp_path):
 def test_reset_refuses_a_copy_that_is_in_use(tmp_path):
     root = tmp_path / "root"
     play(EXAMPLE, root)
-    gk = Gatekeeper.open(root / "maya")
+    gk = Gatekeeper.open(root / "jonathan")
     try:
         with pytest.raises(SessionError, match="in use"):
             reset(EXAMPLE, root)
@@ -402,8 +402,8 @@ def test_reset_command(tmp_path, capsys):
 def test_a_saved_session_needs_its_files(tmp_path):
     dest = tmp_path / "s"
     shutil.copytree(EXAMPLE, dest)
-    (dest / "records" / "theo.jsonl").unlink()
-    with pytest.raises(SessionError, match="missing records/theo.jsonl"):
+    (dest / "records" / "matthew.jsonl").unlink()
+    with pytest.raises(SessionError, match="missing records/matthew.jsonl"):
         session.load_session(dest)
     with pytest.raises(SessionError, match="not a saved session"):
         session.load_session(tmp_path)
@@ -417,7 +417,7 @@ def test_no_word_freed(tmp_path):
 def test_a_changed_character_in_a_signature_that_decodes_the_same_is_stopped(tmp_path):
     dest = tmp_path / "s"
     shutil.copytree(EXAMPLE, dest)
-    path = dest / "records" / "theo.jsonl"
+    path = dest / "records" / "matthew.jsonl"
     lines = path.read_text().splitlines()
     rec = json.loads(lines[0])
     sig = rec["sig"]
@@ -437,9 +437,9 @@ def test_reset_then_play_repeats_through_the_commands(tmp_path, capsys):
     for _ in range(2):
         assert session.main(["reset", str(EXAMPLE), "--into", root]) == 0
         assert session.main(["play", str(EXAMPLE), "--into", root]) == 0
-        assert json.loads((Path(root) / session.MARKER).read_text())["copies"] == ["maya"]
+        assert json.loads((Path(root) / session.MARKER).read_text())["copies"] == ["jonathan"]
     assert session.main(["play", str(EXAMPLE), "--into", root]) == 1  # already played: reset first
-    assert "Played 214 of 214" in capsys.readouterr().out
+    assert "Played 226 of 226" in capsys.readouterr().out
 
 
 def test_an_until_outside_the_session_is_refused_in_utc(tmp_path):
@@ -456,7 +456,7 @@ def test_a_full_date_and_time_works_in_until_and_clap(made, tmp_path):
     assert summary.ok
     day = parse_pace("1x until 2026-11-29T00:30:00Z, 2x")  # a session that crosses midnight
     assert day.wall(datetime(2026, 11, 28, 23, 0), datetime(2026, 11, 29, 1, 0)) == pytest.approx(5400 + 900)
-    live = [made[0] / "live" / c for c in ("maya", "theo", "priya")]
+    live = [made[0] / "live" / c for c in ("jonathan", "matthew", "emma")]
     out = save(live, tmp_path / "clap", clap="2026-11-28T11:02:00Z=2026-11-28T14:31:05")
     assert session.load_session(out).camera_offset().total_seconds() == 3 * 3600 + 29 * 60 + 5
     with pytest.raises(SessionError):
@@ -522,7 +522,7 @@ def hearings(graph):
     import relate
     conn = relate.connect(str(graph), read_only=True)
     try:
-        rows = conn.execute("MATCH (a:Agent)-[:HEARD]->(h:Heard)-[:OF]->(:Version {id: 'version-maya-2'}) "
+        rows = conn.execute("MATCH (a:Agent)-[:HEARD]->(h:Heard)-[:OF]->(:Version {id: 'version-jonathan-2'}) "
                             "RETURN a.id AS agent, h.at AS at ORDER BY agent").fetchall()
         return {r["agent"]: r["at"] for r in rows}
     finally:
@@ -533,18 +533,18 @@ def test_the_saved_example_holds_the_hearing_at_11_08_00():
     def records(copy):
         return [json.loads(line) for line in (EXAMPLE / "records" / f"{copy}.jsonl").read_text().splitlines()]
 
-    late = [r for c in ("maya", "theo", "priya") for r in records(c) if r["at"] == "2026-11-28T11:08:00Z"]
-    assert len(late) == 3 and {r["copy"] for r in late} == {"theo"} and {r["helper"] for r in late} == {"theo-helper"}
+    late = [r for c in ("jonathan", "matthew", "emma") for r in records(c) if r["at"] == "2026-11-28T11:08:00Z"]
+    assert len(late) == 3 and {r["copy"] for r in late} == {"matthew"} and {r["helper"] for r in late} == {"matthew-helper"}
     assert [r["action"]["action"] for r in late] == ["add_item", "add_link", "add_link"]
-    assert late[0]["action"]["item_id"] == "heard-theo-codex1v2" and late[0]["sig"]
+    assert late[0]["action"]["item_id"] == "heard-matthew-codex1v2" and late[0]["sig"]
 
 
 def test_after_play_the_late_helper_heard_at_11_08_00_and_the_rest_at_11_02_07(tmp_path):
     summary = play(EXAMPLE, tmp_path / "root")
     assert summary.ok
     heard = hearings(summary.path / "graph")
-    assert len(heard) == 4   # OpenCode has no hooks: maya-opencode never hears
-    assert heard.pop("agent-theo-codex1") == "2026-11-28T11:08:00Z"
+    assert len(heard) == 4   # OpenCode has no hooks: jonathan-opencode never hears
+    assert heard.pop("agent-matthew-codex1") == "2026-11-28T11:08:00Z"
     assert set(heard.values()) == {"2026-11-28T11:02:07Z"} and len(heard) == 3
 
 
@@ -552,9 +552,9 @@ def test_a_paced_play_shows_the_late_hearing_then_the_demo_story_all_accepted(tm
     summary, lines = play_lines(EXAMPLE, tmp_path / "root", pace="20000x until 11:02:30, 5000x")
     assert summary.ok
     late = [l for l in lines if l.startswith("11:08:00")]
-    assert len(late) == 3 and all(l.startswith("11:08:00  theo") and "accepted" in l for l in late)
-    story = lines[lines.index(late[-1]) + 1:]  # the research notes follow (the made-up and real notes, the notes about this entry and the crew run: 136 records with the demo story), then the demo story: Maya's steps and two runs, 5 task records, the marks and Maya's judgment
-    assert len(story) == 131 and story[0].startswith("11:09:00  priya") and story[-1].startswith("11:29:00  maya")
+    assert len(late) == 3 and all(l.startswith("11:08:00  matthew") and "accepted" in l for l in late)
+    story = lines[lines.index(late[-1]) + 1:]  # the research notes follow (the made-up and real notes, the notes about this entry and the crew run: 136 records with the demo story), then the demo story: Jonathan's steps and two runs, 5 task records, the marks and Jonathan's judgment
+    assert len(story) == 140 and story[0].startswith("11:09:00  emma") and story[-1].startswith("11:29:00  jonathan")
     assert len([l for l in story if l[:8] >= "11:20:00"]) == 20
     assert all("accepted" in l for l in story)
 
@@ -576,11 +576,11 @@ def test_the_saved_example_holds_exactly_two_said_back_lines_for_version_2(tmp_p
     summary = play(EXAMPLE, tmp_path / "root")
     assert summary.ok
     rows = said_back(summary.path / "graph")
-    assert [r["name"] for r in rows] == ["priya-claude", "priya-claude-2"]
-    assert {r["tool"] for r in rows} == {"claude-code"} and {r["version"] for r in rows} == {"version-maya-2"}
+    assert [r["name"] for r in rows] == ["emma-claude", "emma-claude-2"]
+    assert {r["tool"] for r in rows} == {"claude-code"} and {r["version"] for r in rows} == {"version-jonathan-2"}
     assert [r["at"] for r in rows] == ["2026-11-28T11:02:19Z", "2026-11-28T11:02:24Z"]
     for r in rows:
-        assert r["id"] == actions.id_prefix("SaidBack", "priya") + hooks.sha16(r["agent"], "version-maya-2")
+        assert r["id"] == actions.id_prefix("SaidBack", "emma") + hooks.sha16(r["agent"], "version-jonathan-2")
         assert 0 < len(r["line"]) <= 200 and r["line"] == " ".join(r["line"].split()) and r["line"].isprintable()
     import relate
     conn = relate.connect(str(summary.path / "graph"), read_only=True)

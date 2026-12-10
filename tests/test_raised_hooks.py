@@ -22,8 +22,8 @@ from test_say_back import V2, heard_v2, said, say
 
 SWITCH_ON = {"RELATE_SWITCHES_ON": "questions"}
 RAISE_LINES = ("add Raised (options, at)", "link Raised RAISES SaidBack", "link Raised RAISED_ON Work")
-TWO = ["--clash", "--option", "Text message for everyone", "--option", "Email for organisers, text for volunteers"]
-LINE = "Organisers on email means a second sign-up flow; mine assumes one"
+TWO = ["--clash", "--option", "Keyboard row for everyone", "--option", "Menu bar for laptops, keyboard row for phones"]
+LINE = "A menu bar list means a second paste flow; mine assumes one"
 
 
 def raise_in(world, *args, line=LINE, session=SESSION, env=SWITCH_ON):
@@ -72,13 +72,13 @@ def test_a_clash_with_two_ways_records_the_say_back_and_the_raise_linked_to_both
     assert done.returncode == 0, done.stderr
     lines = done.stdout.strip().splitlines()
     assert lines[0] == f'Recorded for {V2}: "{LINE}" (3 of 3 steps accepted)'
-    assert lines[1].startswith(f'Raised a clash for {V2} with 2 ways: "Text message for everyone", '
-                               '"Email for organisers, text for volunteers" (3 of 3 steps accepted)')
+    assert lines[1].startswith(f'Raised a clash for {V2} with 2 ways: "Keyboard row for everyone", '
+                               '"Menu bar for laptops, keyboard row for phones" (3 of 3 steps accepted)')
     [row] = said(world)
     rid = questions.raised_item_id("laptop", agent_id(world), V2)
     [r] = raised(world)
     assert r["id"] == rid and r["at"].endswith("Z")  # the gatekeeper sets the time
-    assert json.loads(r["options"]) == ["Text message for everyone", "Email for organisers, text for volunteers"]
+    assert json.loads(r["options"]) == ["Keyboard row for everyone", "Menu bar for laptops, keyboard row for phones"]
     assert raises(world) == [{"r": rid, "s": row["id"]}]
     work = rows(world, "MATCH (:Agent {id: $a})-[:TOOK]->(w:Work) RETURN w.id AS w", a=agent_id(world))
     assert raised_on(world) == [{"r": rid, "w": work[0]["w"]}]
@@ -140,8 +140,8 @@ def test_a_different_raise_for_a_version_that_has_one_is_refused(world, ups):
     assert raise_in(world, *TWO).returncode == 0
     other = raise_in(world, "--clash", "--option", "Something else")
     assert other.returncode == 1 and "a different clash is already recorded" in other.stderr
-    assert [json.loads(r["options"]) for r in raised(world)] == [["Text message for everyone",
-                                                                  "Email for organisers, text for volunteers"]]
+    assert [json.loads(r["options"]) for r in raised(world)] == [["Keyboard row for everyone",
+                                                                  "Menu bar for laptops, keyboard row for phones"]]
     assert len(raises(world)) == 1
 
 
@@ -151,8 +151,8 @@ def test_running_the_command_again_finishes_a_partly_recorded_raise(world, ups):
     assert plain.returncode == 0, plain.stderr
     rid = questions.raised_item_id("laptop", agent_id(world), V2)
     made = up.submit({"action": "add_item", "kind": "Raised", "item_id": rid,
-                      "fields": {"options": json.dumps(["Text message for everyone",
-                                                        "Email for organisers, text for volunteers"], ensure_ascii=False)}})
+                      "fields": {"options": json.dumps(["Keyboard row for everyone",
+                                                        "Menu bar for laptops, keyboard row for phones"], ensure_ascii=False)}})
     assert made["outcome"]["outcome"] == "accepted", made  # the item only: no link yet
     assert raises(world) == [] and raised_on(world) == []
     done = raise_in(world, *TWO)
@@ -195,7 +195,7 @@ def test_a_slip_without_the_raise_lines_is_refused_naming_each_and_nothing_is_re
     w = make_world(tmp_path, [a for a in HOOK_ALLOW if a not in RAISE_LINES])
     try:
         up, _ = started(w, ups)
-        assert claim(w, CHOICE_DRAG, "drag handles").returncode == 0
+        assert claim(w, CHOICE_DRAG, "alert handles").returncode == 0
         sign(w, up, second())
         hook(w, "PostToolUse", extra=write_tool(folder_of(w) / "more.py"))
         done = raise_in(w, *TWO)
@@ -300,7 +300,7 @@ def test_the_sentence_follows_the_say_back_command_with_the_switch_on_and_is_abs
 
 def heard_unheard(world, ups):
     up, _ = started(world, ups)
-    assert claim(world, CHOICE_DRAG, "drag handles").returncode == 0
+    assert claim(world, CHOICE_DRAG, "alert handles").returncode == 0
     sign(world, up, second())
     return up
 
@@ -335,10 +335,10 @@ def test_a_session_start_that_tells_a_version_ends_with_the_say_back_fact_and_th
 
 
 def entry():
-    return {"id": "version-laptop-v2", "signer": "maya", "at": "2026-12-05T11:02:00Z", "sentence": "Volunteers sign up by text.",
-            "heard": False, "answer": "warning", "dropped": [{"id": "c", "title": "Calendar view"}],
+    return {"id": "version-laptop-v2", "signer": "jonathan", "at": "2026-12-05T11:02:00Z", "sentence": "You paste earlier copies from the keyboard.",
+            "heard": False, "answer": "warning", "dropped": [{"id": "c", "title": "Background saver"}],
             "why": [{"way": "shared file", "choice_title": None, "dropped_root_title": None, "file": f"src/file{i}.py",
-                     "needed_title": None, "dropped_titles": ["Calendar view"]} for i in range(40)]}
+                     "needed_title": None, "dropped_titles": ["Background saver"]} for i in range(40)]}
 
 
 def test_codex_cuts_the_sentence_before_the_say_back_fact_and_both_caps_hold(world, monkeypatch):

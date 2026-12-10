@@ -17,7 +17,7 @@ from gatekeeper.changes import ChangeError, build_statement, parse_statement, re
 from gatekeeper.copy import Copy, install_slip
 from gatekeeper.store import same_snapshot
 from test_always_on import ups, wait_for  # noqa: F401  (ups is a fixture)
-from test_changes import C, L, MAYA, first, links_in, snap
+from test_changes import C, L, JONATHAN, first, links_in, snap
 from test_question_drafts import app, ask_one, first_version, home, post, questions_of, world  # noqa: F401
 from test_question_reads import asked, clock, put, world as reads_world  # noqa: F401
 from test_question_statements import IDEA, O1, O2, O3, O4, Q1, Q2, TOP, V1, V2, V3, asking, settle, trio  # noqa: F401
@@ -31,7 +31,7 @@ def raise_through_up(app, version, line=LINE1, options=WAYS):
     """What a helper's say-back with `--clash` records, sent to the running `up` as the helper."""
     agent = "agent-laptop-a1"
     sid, rid = hooks.said_item_id("laptop", agent, version), questions.raised_item_id("laptop", agent, version)
-    for request in ({"action": "add_item", "kind": "Agent", "item_id": agent, "fields": {"name": "Priya", "tool": "claude-code"}},
+    for request in ({"action": "add_item", "kind": "Agent", "item_id": agent, "fields": {"name": "Emma", "tool": "claude-code"}},
                     {"action": "add_item", "kind": "SaidBack", "item_id": sid, "fields": {"line": line}},
                     {"action": "add_link", "link": "SAID", "from_id": agent, "to_id": sid},
                     {"action": "add_link", "link": "OF", "from_id": sid, "to_id": version},
@@ -43,7 +43,7 @@ def raise_through_up(app, version, line=LINE1, options=WAYS):
     return rid
 
 
-def from_raise(version, raised, question=Q2, copy="laptop", person=MAYA, replaces=V2, **kw):
+def from_raise(version, raised, question=Q2, copy="laptop", person=JONATHAN, replaces=V2, **kw):
     return asking(version=version, replaces=replaces, asks=[(question, "", "Who signs up by email?")],
                   options=[(f"option-{copy}-{question[-2:]}a", question, "Organisers only"),
                            (f"option-{copy}-{question[-2:]}b", question, "Everyone")],
@@ -78,7 +78,7 @@ def test_a_raise_may_be_named_only_for_a_question_the_same_change_asks_and_once(
     with pytest.raises(ChangeError, match="which this change does not ask"):
         parse_statement(asking(asked_from=[("question-laptop-q9", "raised-laptop-a")]))
     with pytest.raises(ChangeError, match="asked from two raises"):
-        build_statement(MAYA, "laptop", V3, IDEA, "s", "r", V2, TOP, (), (), asks=[(Q2, "", "t")],
+        build_statement(JONATHAN, "laptop", V3, IDEA, "s", "r", V2, TOP, (), (), asks=[(Q2, "", "t")],
                         options=[(O3, Q2, "a"), (O4, Q2, "b")], asked_from=[(Q2, "raised-laptop-a"), (Q2, "raised-laptop-b")])
 
 
@@ -161,7 +161,7 @@ def test_a_question_is_drafted_from_a_raise_confirmed_and_read_back(app):
     wait_for(lambda: [x.get("raised_from") for x in questions_of(app)] != [] and all(x.get("raised_from") for x in questions_of(app)),
              "the question's asked-from link")
     q, = questions_of(app)
-    assert q["id"] == qid and q["raised_from"] == {"id": rid, "line": LINE1, "agent": "Priya"}
+    assert q["id"] == qid and q["raised_from"] == {"id": rid, "line": LINE1, "agent": "Emma"}
     wait_for(lambda: app.page.get("/api/questions")[1]["raised"][0]["question"] == qid, "the raise to show its question")
     status, got = app.page.get("/api/questions")
     assert status == 200 and got["raised"][0]["id"] == rid and got["raised"][0]["question"] == qid
@@ -203,12 +203,12 @@ def test_the_command_drafts_from_a_raise(reads_world, clock, monkeypatch, capsys
     gk = asked(world, clock)
     rid = raise_(gk, A1, V2, LINE1, WAYS, clock.t)
     world.close_all()
-    assert questions.main(["ask", str(world.laptop), "--person", "maya", "--title", "Who signs up by email?", "--option", "a",
+    assert questions.main(["ask", str(world.laptop), "--person", "jonathan", "--title", "Who signs up by email?", "--option", "a",
                            "--option", "b", "--reason", "r", "--from-raised", rid]) == 0
     (path,) = sorted((world.laptop / "drafts").glob("*.json"))
     assert parse_statement(json.loads(path.read_text())["statement"]).asked_from[0].raised == rid
     capsys.readouterr()
-    assert questions.main(["ask", str(world.laptop), "--person", "maya", "--title", "t", "--option", "a", "--option", "b",
+    assert questions.main(["ask", str(world.laptop), "--person", "jonathan", "--title", "t", "--option", "a", "--option", "b",
                            "--reason", "r", "--from-raised", "raised-laptop-nothere"]) == 1
     assert "no raise raised-laptop-nothere here" in capsys.readouterr().err
 
@@ -216,9 +216,9 @@ def test_the_command_drafts_from_a_raise(reads_world, clock, monkeypatch, capsys
 # ---- three copies: waiting, and the order-free rule ----------------------------------------------
 
 def helper_raise(trio):
-    """Maya's laptop has the first version and a helper's raise on it; every copy has both."""
+    """Jonathan's laptop has the first version and a helper's raise on it; every copy has both."""
     trio.change("laptop", first())
-    trio.item("laptop", "Agent", "agent-laptop-a1", name="Priya", tool="claude-code")
+    trio.item("laptop", "Agent", "agent-laptop-a1", name="Emma", tool="claude-code")
     sid, rid = hooks.said_item_id("laptop", "agent-laptop-a1", V1), questions.raised_item_id("laptop", "agent-laptop-a1", V1)
     trio.item("laptop", "SaidBack", sid, line=LINE1)
     trio.link("laptop", "SAID", "agent-laptop-a1", sid)
@@ -228,15 +228,15 @@ def helper_raise(trio):
     return rid
 
 
-def theo_asks(rid):
-    return from_raise("version-cloud-v2", rid, question="question-cloud-q1", copy="cloud", person="theo", replaces=V1)
+def matthew_asks(rid):
+    return from_raise("version-cloud-v2", rid, question="question-cloud-q1", copy="cloud", person="matthew", replaces=V1)
 
 
 def test_a_question_whose_raise_has_not_arrived_waits_and_is_taken_once_it_has(trio):
     rid = helper_raise(trio)
     trio.export_all()
     trio.pull("cloud")
-    trio.change("cloud", theo_asks(rid))  # Theo has seen the helper's raise
+    trio.change("cloud", matthew_asks(rid))  # Matthew has seen the helper's raise
     trio.export_all()
     laptop_records, cloud_records = trio.gk["laptop"].own_records(), trio.gk["cloud"].own_records()
     viewer = trio.make("viewer")
@@ -256,7 +256,7 @@ def test_the_copies_end_equal_whichever_order_the_records_arrive_in(trio):
     rid = helper_raise(trio)
     trio.export_all()
     trio.pull("cloud")
-    trio.change("cloud", theo_asks(rid))
+    trio.change("cloud", matthew_asks(rid))
     settle(trio)
     for c in test_three_copies.COPIES:
         assert [(a, b) for a, t, b, *_ in trio.gk[c].snapshot()["links"] if t == "ASKED_FROM"] == [("question-cloud-q1", rid)], c
@@ -269,7 +269,7 @@ def test_two_copies_that_ask_from_one_raise_while_apart_hold_both_questions_and_
     trio.export_all()
     trio.pull("cloud")
     trio.pull("phone")
-    trio.change("cloud", theo_asks(rid))
+    trio.change("cloud", matthew_asks(rid))
     trio.change("laptop", from_raise(V2, rid, replaces=V1))
     settle(trio)
     for c in test_three_copies.COPIES:

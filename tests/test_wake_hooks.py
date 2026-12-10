@@ -20,7 +20,7 @@ import pytest
 import test_overturn_hooks as ot
 from gatekeeper import hooks
 from test_always_on import ENV, ups, wait_for  # noqa: F401  (the `ups` fixture)
-from test_changes import MAYA, second
+from test_changes import JONATHAN, second
 from test_hooks import (CHOICE_MATCH, SESSION, claim, folder_of, heard_versions, hook, sign, started,  # noqa: F401
                         world)
 
@@ -53,13 +53,13 @@ def data(world, event="Stop", session=SESSION, **more):
 def wait(world, timeout=1.5, mode="tell", **more):
     if hooks.KIT_ENV in os.environ:
         Path(os.environ[hooks.KIT_ENV]).write_text(f"RELATE_MODE='{mode}'\n", encoding="utf-8")
-    return hooks.wait_for(world.laptop, mode, MAYA, data(world, **more), timeout=timeout)
+    return hooks.wait_for(world.laptop, mode, JONATHAN, data(world, **more), timeout=timeout)
 
 
 def run_main(world, monkeypatch, capsys, timeout=1.5, **more):
     monkeypatch.setattr(hooks, "WAKE_TIMEOUT", timeout)
     monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(data(world, **more))))
-    code = hooks.main(["wait", "--copy", str(world.laptop), "--mode", "tell", "--person", MAYA])
+    code = hooks.main(["wait", "--copy", str(world.laptop), "--mode", "tell", "--person", JONATHAN])
     return code, capsys.readouterr()
 
 
@@ -67,7 +67,7 @@ def test_the_waiter_wakes_on_a_new_version_with_the_facts_and_the_next_hook_reco
     up, _ = started(world, ups)
     sign(world, up, second())
     text = wait(world)
-    assert 'Sentence from Maya, word for word: "Volunteers sign up by text message, not in an app."' in text
+    assert 'Sentence from Jonathan, word for word: "You paste earlier copies from the keyboard, not from an app."' in text
     assert text.endswith(hooks.WAKE_READ)
     assert "say-back" in text and f"--version {V2}" in text
     assert V2 not in heard_versions(world)  # printed, not yet confirmed: the session may be gone
@@ -84,7 +84,7 @@ def test_the_waiter_started_before_the_record_wakes_when_it_comes(world, ups):
     assert not got  # nothing unheard: it waits
     sign(world, up, second())
     t.join(30)
-    assert got and "Volunteers sign up by text message" in got[0]
+    assert got and "You paste earlier copies from the keyboard" in got[0]
 
 
 def test_one_wake_per_record(world, ups):
@@ -107,7 +107,7 @@ def test_the_command_exits_2_with_the_facts_on_stderr_and_nothing_else(world, up
     sign(world, up, second())
     code, seen = run_main(world, monkeypatch, capsys)
     assert code == 2 and seen.out == ""
-    assert "Volunteers sign up by text message" in seen.err and seen.err.rstrip().endswith(hooks.WAKE_READ)
+    assert "You paste earlier copies from the keyboard" in seen.err and seen.err.rstrip().endswith(hooks.WAKE_READ)
     assert hooks.WAIT_MARK  # the command line names the waiting hook, not the run hook
 
 
@@ -200,7 +200,7 @@ def test_an_overturn_of_its_own_line_wakes_it_and_asks_for_one_line_with_its_com
     hook(world, "Stop")  # the turn ends: idle
     oid = ot.overturn(world, up, target)
     text = wait(world)
-    assert "Maya overturned a choice you logged" in text and f'word for word: "{ot.SHOWN}"' in text
+    assert "Jonathan overturned a choice you logged" in text and f'word for word: "{ot.SHOWN}"' in text
     assert text.endswith(hooks.WAKE_READ)  # the one ending of a woken helper, whatever woke it
     assert f"say-back --copy {world.laptop} --overturn {oid}" in text
     assert wait(world, timeout=1.0) is None
@@ -209,7 +209,7 @@ def test_an_overturn_of_its_own_line_wakes_it_and_asks_for_one_line_with_its_com
 def test_a_session_idle_from_its_start_is_covered_at_session_start(world, ups):
     up = ot.with_task(world, ups)
     sign(world, up, second())
-    assert "Volunteers sign up" in wait(world, event="SessionStart")
+    assert "You paste earlier copies" in wait(world, event="SessionStart")
 
 
 def test_an_older_gatekeeper_still_wakes_and_its_notes_stay_out_of_the_text(world, ups, monkeypatch, capsys):
@@ -223,7 +223,7 @@ def test_an_older_gatekeeper_still_wakes_and_its_notes_stay_out_of_the_text(worl
         return real(copy_dir, request, timeout=timeout)
     monkeypatch.setattr(hooks.client, "call", old_up)
     code, seen = run_main(world, monkeypatch, capsys)
-    assert code == 2 and "Volunteers sign up by text message" in seen.err
+    assert code == 2 and "You paste earlier copies from the keyboard" in seen.err
     assert "restart `up`" not in seen.err
 
 
@@ -242,7 +242,7 @@ def test_the_local_install_adds_the_waiting_entry_to_stop_and_session_start(worl
     folder = tmp_path / "work"
     folder.mkdir()
     subprocess.run(["git", "init", "-q", str(folder)], check=True)
-    hooks.install_one(folder, world.laptop, MAYA, "tell")
+    hooks.install_one(folder, world.laptop, JONATHAN, "tell")
     data_ = json.loads((folder / hooks.SETTINGS).read_text())
     for event in ("SessionStart", "Stop"):
         run, waiter = handlers(data_, event)
@@ -317,7 +317,7 @@ def test_a_headless_codex_session_has_no_reach_but_records_its_end_like_an_inter
         monkeypatch.setattr(hooks, "codex_headless", lambda h=headless: h)
         base = {"session_id": other, "cwd": str(sub), "model": "gpt-5.5", "permission_mode": "default"}
         for event in ("SessionStart", "SessionEnd"):
-            hooks.run_hook(world.laptop, "tell", MAYA, json.dumps({**base, "hook_event_name": event}), "codex")
+            hooks.run_hook(world.laptop, "tell", JONATHAN, json.dumps({**base, "hook_event_name": event}), "codex")
     from test_hooks import rows
     got = {r["session"]: r["reach"] for r in rows(world, "MATCH (s:Session) RETURN s.session AS session, s.reach AS reach")}
     assert got["cdx00009-aaaa-bbbb-cccc-222222222222"] == ""
@@ -382,10 +382,10 @@ def test_the_session_start_race_never_gives_the_waiter_the_start_text(world, ups
         session = f"2222222{trial}-aaaa-bbbb-cccc-333333333333"
         sent = json.dumps(data(world, event="SessionStart", session=session, source="startup"))
         got = {}
-        waiter = threading.Thread(target=lambda: got.update(w=hooks.wait_for(world.laptop, "tell", MAYA, json.loads(sent), timeout=2.0)))
+        waiter = threading.Thread(target=lambda: got.update(w=hooks.wait_for(world.laptop, "tell", JONATHAN, json.loads(sent), timeout=2.0)))
         waiter.start()
         time.sleep(0.05 * (trial % 3))
-        told = hooks.run_hook(world.laptop, "tell", MAYA, sent)
+        told = hooks.run_hook(world.laptop, "tell", JONATHAN, sent)
         waiter.join(30)
         assert told and "version-laptop-v1" in told["hookSpecificOutput"]["additionalContext"], trial
         assert got["w"] is None, (trial, got["w"])
@@ -414,7 +414,7 @@ def test_a_failed_look_is_not_counted_as_seen(world, ups, monkeypatch):
     monkeypatch.setattr(hooks.client, "call", flaky)
     text = wait(world, timeout=10)
     assert seen_ops == ["unheard"], "the failing look did not happen"
-    assert text and "Volunteers sign up by text message" in text  # the same change is looked at again
+    assert text and "You paste earlier copies from the keyboard" in text  # the same change is looked at again
     hook(world, "UserPromptSubmit", extra={"prompt": "go on"})
     assert V2 in heard_versions(world)
 
@@ -475,7 +475,7 @@ def test_in_stop_mode_a_stopped_helper_is_woken_without_being_told_to_write_a_li
     stopped_helper(world, ups, "stop")
     hook(world, "Stop", "stop")
     text = wait(world, mode="stop")
-    assert "Volunteers sign up by text message" in text
+    assert "You paste earlier copies from the keyboard" in text
     assert text.endswith(hooks.WAKE_QUIET) and "say-back" not in text
 
 
@@ -494,7 +494,7 @@ def kit_for(tmp_path, source_files):
     for name, text in source_files.items():
         (src / "gatekeeper" / name).write_text(text)
     kit = (f"RELATE_PY='{sys.executable}'\nRELATE_SRC='{src}'\nRELATE_PROGRAM=''\nRELATE_COPY='{tmp_path / 'copy'}'\n"
-           "RELATE_MODE='tell'\nRELATE_PERSON='Maya'\n")
+           "RELATE_MODE='tell'\nRELATE_PERSON='Jonathan'\n")
     (clone / ".git" / "relate-kit.env").write_text(kit)
     return clone
 

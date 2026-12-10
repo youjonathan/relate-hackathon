@@ -7,11 +7,11 @@ Two real copies with a real `up` each, carried both ways through the shared fold
 from gatekeeper import hooks, talkchat, talkrecords
 from gatekeeper.pagedata import PageData, ReadOnlyConnection
 from test_always_on import ups  # noqa: F401  (the `ups` fixture)
-from test_changes import C, L, MAYA
+from test_changes import C, L, JONATHAN
 from test_handout_records import sync_all
 from test_talk_messages_records import CLOUD_AGENT, LAPTOP_AGENT, hear, with_agents, world  # noqa: F401
 
-THEO = "theo"
+MATTHEW = "matthew"
 
 
 def questions(root):
@@ -40,9 +40,9 @@ def both_answer(world, ups, first_by_cloud=True, hears_before_sync=False):
     sync_all(world, up_a, up_b)
     up_a, up_b = (ups(world.laptop, world.shared, L, every="30").ready(),
                   ups(world.cloud, world.shared, C, every="30").ready())
-    early = talkrecords.record_message(world.cloud, LAPTOP_AGENT, "Passkeys.", THEO, turn)
+    early = talkrecords.record_message(world.cloud, LAPTOP_AGENT, "Passkeys.", MATTHEW, turn)
     time.sleep(1.2)
-    late = talkrecords.record_message(world.laptop, LAPTOP_AGENT, "Passwords.", MAYA, turn)
+    late = talkrecords.record_message(world.laptop, LAPTOP_AGENT, "Passwords.", JONATHAN, turn)
     # before the sync each laptop counts the answer it gave
     assert questions(world.laptop)[0]["answer"]["id"] == late and questions(world.cloud)[0]["answer"]["id"] == early
     if hears_before_sync:
@@ -56,8 +56,8 @@ def test_two_laptops_that_each_answer_before_they_sync_show_the_same_counted_ans
     for root in (world.laptop, world.cloud):
         [q] = questions(root)
         assert q["id"] == turn
-        assert (q["answer"]["id"], q["answer"]["by"], q["answer"]["words"]) == (early, THEO, "Passkeys.")
-        assert [(m["id"], m["by"], m["words"]) for m in q["later"]] == [(late, MAYA, "Passwords.")]
+        assert (q["answer"]["id"], q["answer"]["by"], q["answer"]["words"]) == (early, MATTHEW, "Passkeys.")
+        assert [(m["id"], m["by"], m["words"]) for m in q["later"]] == [(late, JONATHAN, "Passwords.")]
     assert questions(world.laptop) == questions(world.cloud)
 
 
@@ -82,10 +82,10 @@ def team_lines(root, person):
 
 def test_both_laptops_team_chat_shows_the_counted_answer_and_the_later_one_under_it(world, ups):
     both_answer(world, ups)
-    ask = next(m["text"] for m in talkchat.helper_messages(questions(world.laptop), MAYA) if m["id"].endswith(":helperq"))
-    assert team_lines(world.laptop, MAYA) == [("agent", ask), ("agent", "Theo answered: “Passkeys.”"),
-                                              ("agent", "Maya also answered, later: “Passwords.”")]
-    assert team_lines(world.cloud, THEO) == [("agent", ask), ("me", "Passkeys."), ("agent", "Maya also answered, later: “Passwords.”")]
+    ask = next(m["text"] for m in talkchat.helper_messages(questions(world.laptop), JONATHAN) if m["id"].endswith(":helperq"))
+    assert team_lines(world.laptop, JONATHAN) == [("agent", ask), ("agent", "Matthew answered: “Passkeys.”"),
+                                              ("agent", "Jonathan also answered, later: “Passwords.”")]
+    assert team_lines(world.cloud, MATTHEW) == [("agent", ask), ("me", "Passkeys."), ("agent", "Jonathan also answered, later: “Passwords.”")]
 
 
 def test_a_helper_that_heard_nothing_is_shown_the_counted_answer_and_no_later_one(world, ups):
@@ -100,7 +100,7 @@ def test_a_helper_that_heard_the_later_answer_before_the_sync_is_told_once_which
     turn, early, late = both_answer(world, ups, hears_before_sync=True)
     [m] = shown_to_the_helper(world.laptop, LAPTOP_AGENT)
     assert m["id"] == early
-    assert hooks.message_text(m) == f"{THEO} answered first: “Passkeys.”. That answer counts; {MAYA}'s “Passwords.” came later."
+    assert hooks.message_text(m) == f"{MATTHEW} answered first: “Passkeys.”. That answer counts; {JONATHAN}'s “Passwords.” came later."
     up = ups(world.laptop, world.shared, L, every="30").ready()   # the sync stopped the first `up`
     hear(up, "laptop", LAPTOP_AGENT, early)   # what the hook records once it has shown the line
     assert shown_to_the_helper(world.laptop, LAPTOP_AGENT) == []
@@ -110,4 +110,4 @@ def test_a_helper_that_heard_no_answer_before_the_sync_gets_the_ordinary_answer_
     turn, early, late = both_answer(world, ups)
     [m] = shown_to_the_helper(world.laptop, LAPTOP_AGENT)
     assert "heard_other" not in m
-    assert hooks.message_text(m) == 'The team answered this helper\'s question "Passkeys or passwords?": "Passkeys." (sent by theo)'
+    assert hooks.message_text(m) == 'The team answered this helper\'s question "Passkeys or passwords?": "Passkeys." (sent by matthew)'

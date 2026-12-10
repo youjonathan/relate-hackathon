@@ -21,7 +21,7 @@ import pytest
 
 from gatekeeper import hooks
 from test_always_on import ENV, ups  # noqa: F401  (the `ups` fixture)
-from test_changes import MAYA, first, second
+from test_changes import JONATHAN, first, second
 from test_hooks import world  # noqa: F401  (the fixture: a laptop copy with the hooks' slip lines)
 
 REPO = Path(__file__).resolve().parent.parent
@@ -187,18 +187,18 @@ def hooked_run(world, ups, tmp, mode):
     """`up` running, version 1 signed, hooks installed in two worktrees, H3 (the part change 1 drops) and H4
     (a part it keeps) run by helper.py with the stand-in; change 1 is signed once H3 writes its first file."""
     up = ups(world.laptop, world.shared, "laptop-helper", every="30").ready()
-    answer = up.call({"op": "change", "person": MAYA, "statement": first(), "assertion": world.sign(first()),
+    answer = up.call({"op": "change", "person": JONATHAN, "statement": first(), "assertion": world.sign(first()),
                       "credential": world.credential()})
     assert answer["ok"] and answer["outcome"]["outcome"] == "accepted", answer
     proj, trees = make_project(tmp, "H3", "H4")
     inst = subprocess.run([sys.executable, "-m", "gatekeeper.hooks", "install", str(proj), "--copy", str(world.laptop),
-                           "--person", MAYA, "--mode", mode], capture_output=True, text=True, env=ENV)
+                           "--person", JONATHAN, "--mode", mode], capture_output=True, text=True, env=ENV)
     assert inst.returncode == 0, inst.stderr
     claim = (f"PYTHONPATH={REPO / 'src'} {sys.executable} -m gatekeeper.hooks claim --copy {world.laptop} --choice %s \"%s\"")
     out = tmp / "side"
     procs = {}
-    for name, prompt, choice, title in (("H3", "H3-1.md", "choice-laptop-drag", "Reminders"),
-                                        ("H4", "H4-1.md", "choice-laptop-matching", "Weekly report")):
+    for name, prompt, choice, title in (("H3", "H3-1.md", "choice-laptop-copyalerts", "Reminders"),
+                                        ("H4", "H4-1.md", "choice-laptop-history", "Weekly report")):
         pause = "1.2" if name == "H3" and mode == "tell" else "0.02"   # H3 is slow enough to hear change 1 before it ends; the rest of its 110 files are not waited for
         cmd = helper_cmd(tmp, name, trees[name], prompt, claim % (choice, title), f"{'3' if name == 'H3' else '4'}"
                          "5555555-2222-3333-4444-555555555555", out, pause, n=1)
@@ -209,7 +209,7 @@ def hooked_run(world, ups, tmp, mode):
         time.sleep(0.02)
     assert reminders.exists(), "H3 never wrote its first part file"
     text = second()
-    answer = up.call({"op": "change", "person": MAYA, "statement": text, "assertion": world.sign(text),
+    answer = up.call({"op": "change", "person": JONATHAN, "statement": text, "assertion": world.sign(text),
                       "credential": world.credential()})
     assert answer["ok"] and answer["outcome"]["outcome"] == "accepted", answer
     for p in procs.values():

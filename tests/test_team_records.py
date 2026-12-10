@@ -29,7 +29,7 @@ ALLOW = [
     "link Version OF Idea", "link Work SERVES Choice", "link Work CHANGED File",
     "link Heard OF Version", "link Agent HEARD Heard",
 ]
-PATH = "src/shifts/swap.py"
+PATH = "src/clipboard/store.py"
 
 
 def slip_text(helper, copy, public_key, tmp, allow=ALLOW):
@@ -94,7 +94,7 @@ def write_shared(world, name, records):
 
 def add_idea(gk, helper, **kw):
     return gk.submit(helper, {"action": "add_item", "kind": "Idea",
-                              "fields": {"title": "shifts", "text": "swap by text"}, **kw})
+                              "fields": {"title": "copies", "text": "paste by tap"}, **kw})
 
 
 # ---- 1. only ever added ---------------------------------------------------------------
@@ -107,7 +107,7 @@ def test_edit_remove_and_unlink_are_invalid_locally(world):
     assert w.outcome == "accepted"
     for request in (
             {"action": "edit_field", "item_id": a.item_id, "field": "title", "value": "x",
-             "last_seen": "shifts"},
+             "last_seen": "copies"},
             {"action": "remove_item", "item_id": a.item_id},
             {"action": "remove_link", "link": "OF", "from_id": a.item_id, "to_id": w.item_id}):
         out = laptop.submit(L, request)
