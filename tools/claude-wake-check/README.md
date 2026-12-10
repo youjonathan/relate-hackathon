@@ -10,7 +10,7 @@ It runs on Modal only. Never start Claude Code on the laptop for this.
     /opt/miniconda3/bin/modal run tools/claude-wake-check/modal_app.py --case prompt-idle --out EVIDENCE_DIR
     /opt/miniconda3/bin/modal run tools/claude-wake-check/modal_app.py --cmd 'claude --help'   # one shell line in the same container
 
-`--case` is `prompt-idle`, `start-idle`, `stop-mode`, `wake-off` or `all`. EVIDENCE_DIR must be outside the repo (the last run's evidence is kept outside the repo). The container ends by itself; the first run builds the image (a few minutes: Node 22, Claude Code `@anthropic-ai/claude-code@2.1.314` (the laptop's version), the repo's tracked files with `./setup`, `pyte`), later runs reuse it unless a tracked file of the repo changed.
+`--case` is `prompt-idle`, `start-idle`, `stop-mode`, `wake-off` or `all` (those four), or one of the three worktree cases below (not part of `all`). EVIDENCE_DIR must be outside the repo (the last run's evidence is kept outside the repo). The container ends by itself; the first run builds the image (a few minutes: Node 22, Claude Code `@anthropic-ai/claude-code@2.1.314` (the laptop's version), the repo's tracked files with `./setup`, `pyte`), later runs reuse it unless a tracked file of the repo changed.
 
 ## What is in the container
 
@@ -26,6 +26,9 @@ It runs on Modal only. Never start Claude Code on the laptop for this.
 | `start-idle` | `tell` mode, `wake` on, no prompt at all: the waiter armed by `SessionStart`. Version 2 signed while the session sits at its empty input line. Same questions. |
 | `stop-mode` | `stop` mode; the ending must be `WAKE_QUIET`. |
 | `wake-off` | `wake` off: no `Stop` and no waiting entry installed, nothing wakes; a control keystroke afterwards shows version 2 reaching the helper at its next step. |
+| `worktree` | The shared install (version 1 signed), the shared files committed, then `git worktree add` on a new branch; Claude Code started in the new folder; version 2 signed while it sits idle. Passes only if the session's own Agent has a `Heard` for version 2, the text reached the model, and the new folder has no per-folder `settings.local.json` hook entries (the shared files did it). |
+| `cc-worktree` | The throwaway project has a local bare repo as `origin` (`origin/HEAD` set) with the shared-files commit pushed. Claude Code makes the worktree itself (`claude --worktree NAME`) after setup; same judging. Saves the path Claude Code made, its branch and which commit it was based on (against local HEAD and `origin/HEAD`). |
+| `cc-worktree-unpushed` | As `cc-worktree`, but the shared-files commit is local only (origin has the commit before it). A finding, not a pass/fail: whether the new worktree has the shared files and whether the session heard; printed as `cc-worktree-unpushed INFO {...}`. |
 
 Saved per case in `EVIDENCE_DIR/<case>/`: `result.json` (the answers above), `timeline.json`, `standin/requests/NNN.json` (every request body, key header left out) and `standin/requests.jsonl`, `state-*.json` (the session's hook state: waiter place, woken, told), `screen-*.txt` (the terminal at each step), `installed-settings.json`, `relate-kit.env`, `claude-debug.log`, `up.log`, `pty-driver.log`.
 

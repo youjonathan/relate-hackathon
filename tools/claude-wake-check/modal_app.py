@@ -3,7 +3,8 @@
     /opt/miniconda3/bin/modal run tools/claude-wake-check/modal_app.py --case all --out EVIDENCE_DIR
     /opt/miniconda3/bin/modal run tools/claude-wake-check/modal_app.py --cmd 'claude --version'
 
-`--case` is prompt-idle, start-idle, stop-mode, wake-off or all (`check.py`); `--cmd` runs one shell line in the same
+`--case` is prompt-idle, start-idle, stop-mode, wake-off or all (the four), or worktree, cc-worktree or
+cc-worktree-unpushed (the session runs in a working folder made after the shared install; `check.py`); `--cmd` runs one shell line in the same
 container as the plain user `tester` (for a look at the real thing). The container (Debian, Python 3.12, Node 22, git,
 Claude Code from npm at CLAUDE_CODE_VERSION, the repo's tracked files with `./setup` run: the pinned packages in
 `.venv` and the Linux `relate` 1.3.0 program checked against its SHA256SUMS, and `pyte` in /opt/pyte for the terminal driver) ends by itself when the
