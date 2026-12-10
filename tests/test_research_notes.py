@@ -92,7 +92,7 @@ def test_the_newer_team_file_only_adds_to_the_one_before_research_notes():
     assert kindsupgrade.problems(new, old) != []
     later = {"LineKinds", "Check", "Card", "Judgment", "Overturn", "Session", "Ended", "Decided",
              "Rights", "RightsLine", "RightsClass", "Ask", "AskAnswer", "Dependency", "Question", "Option", "Pick", "Raised",
-             "TalkTurn", "Handout", "Message", "TestRun", "Room", "Taking"}  # room readings; the rights' kinds, the judgment's kinds (docs/judgment.md) and the sessions', decided and talk box's ones come after
+             "TalkTurn", "Handout", "Message", "TestRun", "Room", "Taking", "ReportWriting", "ReportSection", "Quote", "Reading"}  # room readings; the rights' kinds, the judgment's kinds (docs/judgment.md) and the sessions', decided and talk box's ones come after
     assert set(new.fields) - set(old.fields) - later == {"ResearchNote", "ResearchRun", "ResearchReport"}
     assert new.fields["ResearchNote"] == {"title", "summary", "address", "sha256", "read", "at"}
     for kind in old.fields:  # nothing on an existing kind changes
@@ -100,7 +100,7 @@ def test_the_newer_team_file_only_adds_to_the_one_before_research_notes():
     assert set(new.links) - set(old.links) - {"TAGS", "CHECKS", "CHECKED_IN", "ASKS_ABOUT", "CARD_IN", "JUDGES",
                                               "WEIGHED", "ANSWERS", "OVERTURNS", "REGISTERED", "ENDED", "DECIDED", "ABOUT", "ASKED", "ADDED", "CREATED", "ASKS", "ASKED_UNDER", "OPTION_OF", "OFFERS_OPTION", "PICKS",
                                               "PICK_OF", "PICKED", "BECAME", "RESTED_ON", "RAISES", "RAISED_ON", "ASKED_FROM", "LISTED_BY", "ENDED_BY",
-                                              "RESTS_ON", "HANDS", "SENT_TO", "ASKED_IN", "FOR", "MENTIONS", "DECIDED_IN", "ASKED_TEAM", "LED_TO", "READ_ROOM", "TAKES"} == {"NOTED", "SUPPORTS", "CONTRADICTS", "CONCERNS", "BASED_ON", "RUN_OF",
+                                              "RESTS_ON", "HANDS", "SENT_TO", "ASKED_IN", "FOR", "MENTIONS", "DECIDED_IN", "ASKED_TEAM", "LED_TO", "READ_ROOM", "TAKES", "WRITES_UP", "CITES", "FOLLOWS_UP", "COMPARES", "QUOTES", "QUOTED_IN", "READS", "SELECTS"} == {"NOTED", "SUPPORTS", "CONTRADICTS", "CONCERNS", "BASED_ON", "RUN_OF",
                                                "STARTED_BY", "FOUND_IN", "REPORTS_ON"}
     assert new.links["REPLACES"] - old.links["REPLACES"] == {("ResearchNote", "ResearchNote"), ("Handout", "Handout")}
     assert new.links["NOTED"] == {("Agent", "ResearchNote"), ("Person", "ResearchNote")}
@@ -390,3 +390,19 @@ def test_a_copy_that_lacks_only_the_based_on_link_refuses_with_the_same_line(tmp
     assert kinds.links["BASED_ON"] and "BASED_ON" not in trimmed.links
     with pytest.raises(ChangeError, match="have no ResearchNote"):
         require_fields(parse_statement(citing(NOTE1)), trimmed)
+
+
+def test_the_newer_team_file_only_adds_to_the_one_before_the_research_shelf():
+    """The shelf's kinds and links (docs/research-shelf.md) only add; its slip lines are in `hooks.SLIP_LINES` and apart from the crew's."""
+    old = kinds_mod.loads((Path(__file__).resolve().parent / "fixtures" / "team-before-research-shelf.toml").read_bytes())
+    new = load_kinds(TEAM_FILE)
+    assert kindsupgrade.problems(old, new) == [] and kindsupgrade.problems(new, old) != []
+    assert set(new.fields) - set(old.fields) == {"ReportWriting", "ReportSection", "Quote", "Reading"}
+    assert set(new.links) - set(old.links) == {"WRITES_UP", "CITES", "FOLLOWS_UP", "COMPARES", "QUOTES", "QUOTED_IN", "READS", "SELECTS"}
+    assert new.links["ASKED_IN"] - old.links["ASKED_IN"] == {("ResearchReport", "TalkTurn"), ("ResearchRun", "TalkTurn")}
+    assert new.links["RESTS_ON"] - old.links["RESTS_ON"] == {("TalkTurn", "ResearchReport")}
+    assert new.links["PART_OF"] - old.links["PART_OF"] == {("ReportSection", "ReportWriting")}
+    assert new.signed_kinds == old.signed_kinds and new.signed_links == old.signed_links
+    for line in research.SHELF_SLIP_LINES:
+        slips.parse_grant(line, new)
+        assert line in hooks.SLIP_LINES and line not in research.CREW_SLIP_LINES
