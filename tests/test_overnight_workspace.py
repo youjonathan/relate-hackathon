@@ -29,13 +29,13 @@ def make_project(tmp, shared=False):
     copy = tmp / "home" / "copy"
     copy.mkdir(parents=True)
     if shared:
-        hooks.install_shared(project, copy, "Maya", "tell", False)
+        hooks.install_shared(project, copy, "Jonathan", "tell", False)
         git(*COMMIT, "add", "-A", cwd=project)
         git(*COMMIT, "commit", "-qm", "hooks", cwd=project)
     else:
-        hooks.write_kit(project, copy, "Maya", "tell")
+        hooks.write_kit(project, copy, "Jonathan", "tell")
     values = hooks.read_kit(project)
-    kit = Kit(project=project, home=copy.parent, copy=copy, mode="tell", person="Maya",
+    kit = Kit(project=project, home=copy.parent, copy=copy, mode="tell", person="Jonathan",
               python=values["RELATE_PY"], src=values["RELATE_SRC"], relate=None)
     return kit, RunPaths(copy.parent / "overnight" / RUN_ID)
 

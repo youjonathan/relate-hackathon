@@ -11,16 +11,16 @@ ODD_HELPER = "h 2/#odd"
 
 def odd_answers():
     """The default example, with a version id and a helper id that need escaping in a hash."""
-    ver = {"id": ODD_VER, "sentence": "Volunteers sign up by text", "idea": "Shift Match", "signer": "maya",
+    ver = {"id": ODD_VER, "sentence": "You paste copies from the keyboard", "idea": "Clipboard", "signer": "jonathan",
            "at": "2026-11-28T12:00:00Z", "current": True, "replaces": []}
     paths = [
-        {"helper": "h1", "name": "Priya helper", "answer": "stop", "lit": True, "heard_at": "2026-11-28T12:00:07Z",
+        {"helper": "h1", "name": "Emma helper", "answer": "stop", "lit": True, "heard_at": "2026-11-28T12:00:07Z",
          "path": {"items": [], "links": []}},
-        {"helper": ODD_HELPER, "name": "Theo helper", "answer": None, "lit": False, "heard_at": None,
-         "path": {"items": [{"kind": "Version", "id": ODD_VER}, {"kind": "Agent", "id": ODD_HELPER, "name": "Theo helper"}],
+        {"helper": ODD_HELPER, "name": "Matthew helper", "answer": None, "lit": False, "heard_at": None,
+         "path": {"items": [{"kind": "Version", "id": ODD_VER}, {"kind": "Agent", "id": ODD_HELPER, "name": "Matthew helper"}],
                   "links": []}}]
-    helpers = [{"id": "h1", "name": "Priya helper", "tool": "codex", "person": "priya", "laptop": "priya-laptop", "works": []},
-               {"id": ODD_HELPER, "name": "Theo helper", "tool": "claude-code", "person": "theo", "laptop": "theo-laptop",
+    helpers = [{"id": "h1", "name": "Emma helper", "tool": "codex", "person": "emma", "laptop": "emma-laptop", "works": []},
+               {"id": ODD_HELPER, "name": "Matthew helper", "tool": "claude-code", "person": "matthew", "laptop": "matthew-laptop",
                 "works": []}]
     return {"/api/changes": {"changes": [ver]},
             "/api/graph?version=" + quote(ODD_VER, safe=""): {"version": ODD_VER, "items": [], "links": [], "parts": {}, "paths": paths},
@@ -41,7 +41,7 @@ def test_the_change_panel_opens_the_drawn_change():
     assert after["hash"] == "#/change/version-laptop-q7x2k9ab"
 
 
-LINE = "Maya made a change at 11:02: \u201cVolunteers sign up by text message, not in an app.\u201d"
+LINE = "Jonathan made a change at 11:02: \u201cYou paste earlier copies from the keyboard, not from an app.\u201d"
 SORTING = {"/api/changes/version-laptop-q7x2k9ab": {"found": True, "opening": {"h2": LINE, "h1": None}}}
 
 
@@ -63,7 +63,7 @@ def test_the_copy_button_copies_the_line_the_helper_will_hear():
     m = re.search(r'<button type="button" class="btn sm" data-copy="([^"]*)">(<svg.*?</svg>)?<span class="cp-l" data-label="([^"]*)">', panel, re.S)
     assert m, panel
     assert m.group(1) == LINE
-    assert m.group(3) == "Copy a message for theo"
+    assert m.group(3) == "Copy a message for matthew"
     assert "inert" not in panel
     # the press itself (copy, then Copied for 2 s) is the frame's, tested in tests/js/frame_copy.test.cjs
 

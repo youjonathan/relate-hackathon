@@ -9,10 +9,10 @@ from test_pageserver import run_app
 from test_screen_judgment_cards import USE, VER, drop_steps, event_run, new_answers
 from test_screen_scorecard import BAD, text
 
-SUG = {"id": "suggestion:report-1:0", "kind": "suggestion", "title": "Drop Google sign-in.", "why": "A change of plan is the team's",
+SUG = {"id": "suggestion:report-1:0", "kind": "suggestion", "title": "Drop Account sign-in.", "why": "A change of plan is the team's",
        "at": "2026-12-05T12:00:00Z", "opens": "#/new/crew/report-1/0", "parts": ["c1"], "helper_waiting": False}
 OTHER = dict(SUG, id="suggestion:report-1:1", title="Say the app texts first.", opens="#/new/crew/report-1/1", parts=["zz"])
-JUD = {"id": "judgment:l-use:n1", "kind": "judgment", "title": "Would volunteers use this?", "why": "Taste: whether it is usefulness is the team's call",
+JUD = {"id": "judgment:l-use:n1", "kind": "judgment", "title": "Would people use this?", "why": "Taste: whether it is usefulness is the team's call",
        "at": "2026-12-05T11:00:00Z", "opens": "#/research", "parts": [], "helper_waiting": False}
 MARKS = {"id": "marks:report-1", "kind": "marks", "title": "Check the crew judge's 2 marks", "why": "What answers what is the team's say",
          "at": "2026-12-05T12:00:00Z", "opens": "#/event", "parts": [], "helper_waiting": False}
@@ -24,7 +24,7 @@ LOOKED = {"event": "event-1", "report": "report-1"}
 
 def queue(items=(JUD, SUG, MARKS, LOCAL), acted=ACTED, since=(), marks=LOOKED, counts=None, **kw):
     items = [dict(i) for i in items]
-    a = {"ok": True, "person": "maya", "items": items, "count": len(items), "waiting": False, "seen_at": "2026-12-05T09:00:00Z",
+    a = {"ok": True, "person": "jonathan", "items": items, "count": len(items), "waiting": False, "seen_at": "2026-12-05T09:00:00Z",
          "since": list(since), "marks": dict(marks), "acted": copy.deepcopy(acted),
          "counts": counts or {"asked": len(items), "answered": 0, "dismissed": 0}}
     a.update(kw)
@@ -35,7 +35,7 @@ def go(q=None, on=True, steps=(), hash_="", extra=None, files=()):
     answers = {"/api/queue": q if q is not None else queue(), "/api/switches": {"queue": on},
                "/api/queue/seen": {"$status": 200, "$body": q if q is not None else queue()}}
     answers.update(extra or {})
-    return run_app({"hash": hash_, "answers": answers, "steps": list(steps), "person": "maya"}, "queue.js", *files)
+    return run_app({"hash": hash_, "answers": answers, "steps": list(steps), "person": "jonathan"}, "queue.js", *files)
 
 
 def posted(out):
@@ -128,7 +128,7 @@ def test_everything_from_the_server_is_escaped_in_the_row_and_the_panel():
 
 def test_with_the_switch_off_or_unnamed_or_unreadable_nothing_shows_and_nothing_is_asked():
     for sw in ({"queue": False}, {}, {"$fail": True}):
-        out = run_app({"hash": "", "answers": {"/api/queue": queue(acted={}, since=["x"]), "/api/switches": sw}, "person": "maya",
+        out = run_app({"hash": "", "answers": {"/api/queue": queue(acted={}, since=["x"]), "/api/switches": sw}, "person": "jonathan",
                        "steps": [ROW, {"fire": 2000}]}, "queue.js")
         assert "Your turn" not in out["sb"] and out["els"]["qp"] == "" and out["steps"][-1]["els"]["qp"] == ""
         assert "/api/queue" not in out["fetched"] and out["posted"] == []
@@ -137,7 +137,7 @@ def test_with_the_switch_off_or_unnamed_or_unreadable_nothing_shows_and_nothing_
 def test_the_switch_turned_off_while_open_closes_everything():
     on = {"queue": True}
     out = run_app({"hash": "", "answers": {"/api/queue": queue(), "/api/switches": [on, {"queue": False}], "/api/queue/seen": queue()},
-                   "person": "maya", "steps": [ROW, {"fire": 2000}]}, "queue.js")
+                   "person": "jonathan", "steps": [ROW, {"fire": 2000}]}, "queue.js")
     assert "Your turn" in out["steps"][0]["sb"] and out["steps"][0]["els"]["qp"] != ""
     assert "Your turn" not in out["steps"][-1]["sb"] and out["steps"][-1]["els"]["qp"] == ""
 
@@ -170,7 +170,7 @@ def test_moment_three_before_a_cut_shows_the_items_on_the_dropped_parts_and_the_
     a["/api/switches"] = {"research": True, "queue": True}
     a["/api/queue"] = queue(items=[JUD, SUG, OTHER, MARKS, LOCAL])
     a["/api/queue/seen"] = {"$status": 200, "$body": queue(items=[JUD, SUG, OTHER, MARKS, LOCAL])}
-    out = run_app({"hash": "#/new", "person": "maya", "answers": a, "steps": drop_steps()}, "queue.js", "screen-new.js")
+    out = run_app({"hash": "#/new", "person": "jonathan", "answers": a, "steps": drop_steps()}, "queue.js", "screen-new.js")
     qp = out["els"]["qp"]
     assert "Before the cut" in text(qp) and qp.count('class="qi"') == 2
     assert SUG["title"] in text(qp) and JUD["title"] in text(qp) and OTHER["title"] not in text(qp) and LOCAL["title"] not in text(qp)
@@ -185,9 +185,9 @@ def test_the_cut_moment_is_once_per_draft_and_not_without_a_drop_or_with_the_swi
         q = q or queue(items=[JUD, SUG])
         a["/api/queue"], a["/api/queue/seen"] = q, {"$status": 200, "$body": q}
         if not goes:
-            a["/api/drafts"]["$body"]["statement"] = json.dumps({"what": "change", "person": "maya", "sentence": "x", "reason": "y",
+            a["/api/drafts"]["$body"]["statement"] = json.dumps({"what": "change", "person": "jonathan", "sentence": "x", "reason": "y",
                                                                   "replaces": VER, "goes": [], "stays": ["c1"], "adds": []})
-        return run_app({"hash": "#/new", "person": "maya", "answers": a, "steps": steps or drop_steps(goes)}, "queue.js", "screen-new.js")
+        return run_app({"hash": "#/new", "person": "jonathan", "answers": a, "steps": steps or drop_steps(goes)}, "queue.js", "screen-new.js")
     assert new(goes=False)["els"]["qp"] == "" and posted(new(goes=False)) == [{}]
     assert new(on=False)["els"]["qp"] == "" and posted(new(on=False)) == []
     kept = new(q=queue(items=[JUD, SUG], acted=dict(ACTED, cut=["draft-1"])))

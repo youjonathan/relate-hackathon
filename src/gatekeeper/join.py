@@ -621,7 +621,7 @@ def person_for(args, saved: dict | None, copy_name: str) -> str:
             raise JoinError(WORDS["needs_person"])
         else:
             need_terminal("ask your name")
-            person = ask("Your name, for the hooks (lowercase, like maya): ")
+            person = ask("Your name, for the hooks (lowercase, like jonathan): ")
     return start.check_person(person)
 
 

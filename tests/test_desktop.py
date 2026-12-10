@@ -39,10 +39,10 @@ def test_no_homes(tmp_path):
 
 
 def test_one_home(tmp_path):
-    state = json.dumps({"project": "/p/team", "person": "maya", "port": 8771})
+    state = json.dumps({"project": "/p/team", "person": "jonathan", "port": 8771})
     found = homes_with(tmp_path, {"team-1": state, "half-made": None, "broken-2": "{not json"})
     home = tmp_path / ".local" / "share" / PRODUCT_NAME / "team-1"
-    assert found == [{"kind": "start", "project": "/p/team", "person": "maya", "copy_dir": str(home / "copy"),
+    assert found == [{"kind": "start", "project": "/p/team", "person": "jonathan", "copy_dir": str(home / "copy"),
                       "home": str(home), "port": 8771}]
 
 
@@ -56,10 +56,10 @@ def test_two_homes_in_order_and_person_may_be_missing(tmp_path):
 def test_joined_home_has_kind_join_and_no_person(tmp_path):
     joiner = json.dumps({"version": 1, "role": "joiner", "project": "/p/team", "person": "lee", "copy": "x"})
     owner_invites = json.dumps({"version": 1, "role": "owner", "invites": {}})
-    found = homes_with(tmp_path, {"a-owner": json.dumps({"project": "/p/a", "person": "maya", "port": 8771})},
+    found = homes_with(tmp_path, {"a-owner": json.dumps({"project": "/p/a", "person": "jonathan", "port": 8771})},
                        {"b-join": joiner, "a-owner": owner_invites, "c-bad": "{nope", "d-other": "[]"})
     root = tmp_path / ".local" / "share" / PRODUCT_NAME
-    assert [(h["kind"], h["project"], h["person"]) for h in found] == [("start", "/p/a", "maya"),
+    assert [(h["kind"], h["project"], h["person"]) for h in found] == [("start", "/p/a", "jonathan"),
                                                                        ("join", "/p/team", None)]
     assert found[1] == {"kind": "join", "project": "/p/team", "person": None,
                         "copy_dir": str(root / "b-join" / "copy"), "home": str(root / "b-join"), "port": None}
@@ -90,7 +90,7 @@ def node_key_and_signature(statement: str) -> dict:
 
 
 def people_in(tmp_path: Path, statement: str = "{}"):
-    """A copy with a passkey person (ann) and a GitHub person (maya, with a key the node code made),
+    """A copy with a passkey person (ann) and a GitHub person (jonathan, with a key the node code made),
     both slips signed by the owner; returns (copy folder, the node key's data)."""
     owner_private, owner_public = keys.generate_keypair()
     owner_pub = tmp_path / "owner.pub"
@@ -104,7 +104,7 @@ def people_in(tmp_path: Path, statement: str = "{}"):
     texts = {
         "ann": slips.person_slip_text("ann", keys.public_key_b64(carrier), "laptop", passkeys.b64u_encode(pk.public_key_spki_der),
                                       passkeys.b64u_encode(pk.credential_id), "http://localhost:8771", copy.kinds),
-        "maya": slips.github_slip_text("maya", keys.public_key_b64(carrier2), "laptop", "Maya-GH", "4242", made["public_key"],
+        "jonathan": slips.github_slip_text("jonathan", keys.public_key_b64(carrier2), "laptop", "Jonathan-GH", "4242", made["public_key"],
                                        1, copy.kinds),
     }
     for name, text in texts.items():
@@ -126,17 +126,17 @@ def test_people_lists_both_forms_with_their_fingerprints(tmp_path):
     run = people(folder, tmp_path)
     assert run.returncode == 0, run.stderr
     found = json.loads(run.stdout)
-    assert [p["person"] for p in found] == ["ann", "maya"]
-    ann, maya = found
+    assert [p["person"] for p in found] == ["ann", "jonathan"]
+    ann, jonathan = found
     assert ann == {"person": "ann", "form": "passkey", "github": None, "github_id": None, "github_key": None,
                    "fingerprint": passkeys.key_fingerprint(pk.public_key_spki_der)}
-    assert maya == {"person": "maya", "form": "github", "github": "Maya-GH", "github_id": "4242",
+    assert jonathan == {"person": "jonathan", "form": "github", "github": "Jonathan-GH", "github_id": "4242",
                     "github_key": made["public_key"], "fingerprint": made["fingerprint"]}
 
 
 def test_people_names_no_helper_and_fails_plainly_on_a_folder_that_is_not_a_copy(tmp_path):
     folder, _made, _pk = people_in(tmp_path)
-    assert [p["person"] for p in json.loads(people(folder, tmp_path).stdout)] == ["ann", "maya"]
+    assert [p["person"] for p in json.loads(people(folder, tmp_path).stdout)] == ["ann", "jonathan"]
     run = people(tmp_path / "nowhere", tmp_path)
     assert run.returncode == 1 and "not a copy folder" in run.stderr
     bad = subprocess.run([sys.executable, "-m", "gatekeeper.desktop", "people"], capture_output=True, text=True,

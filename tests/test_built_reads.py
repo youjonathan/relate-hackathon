@@ -11,11 +11,11 @@ from gatekeeper import actions, builtstate, hooks, keys
 from gatekeeper.copy import Copy, install_slip
 from gatekeeper.kinds import load as load_kinds
 from gatekeeper.pagedata import ReadOnlyConnection
-from test_changes import L, MAYA, TEAM_FILE, World, first
+from test_changes import L, JONATHAN, TEAM_FILE, World, first
 from test_research_notes import helper_slip_text
 
 KINDS = load_kinds(TEAM_FILE)
-P1, P2 = "choice-laptop-reminders", "choice-laptop-shifts"
+P1, P2 = "choice-laptop-laptoplink", "choice-laptop-history"
 A, B, C, D = ("agent-laptop-a", "agent-laptop-b", "agent-laptop-c", "agent-laptop-d")
 WA, WB, WD = "work-laptop-a", "work-laptop-b", "work-laptop-d"
 
@@ -43,7 +43,7 @@ class Team:
     def __init__(self, world):
         self.world = world
         self.gk = world.open(world.laptop)
-        adds = [(P1, "version-laptop-v1", "Reminders"), (P2, "version-laptop-v1", "Shift tables")]
+        adds = [(P1, "version-laptop-v1", "Laptop link"), (P2, "version-laptop-v1", "History")]
         assert world.submit(self.gk, first(adds=adds)).outcome == "accepted"
 
     def put(self, request):
@@ -62,7 +62,7 @@ class Team:
             self.link("WORKS_FOR", id_, self.person())
 
     def person(self):
-        return self.read("MATCH (p:Person {name: $n}) RETURN p.id AS id", n=MAYA)[0]["id"]
+        return self.read("MATCH (p:Person {name: $n}) RETURN p.id AS id", n=JONATHAN)[0]["id"]
 
     def work(self, id_, part, *agents):
         self.item("Work", id_, title="a task")
@@ -110,9 +110,9 @@ class Team:
 
 @pytest.fixture
 def team(world):
-    """Three Agents: A on Reminders, B on Shift tables, and C, an inner helper that shares A's Work; a fourth,
-    D, on Reminders too. A added `pypi:sqlalchemy` and created `src/reminders_view.py`; A and B both changed
-    `src/app.py`. (`src/db.py`, a file of the database category, is made by the tests that want it.)"""
+    """Three Agents: A on Laptop link, B on History, and C, an inner helper that shares A's Work; a fourth,
+    D, on Laptop link too. A added `pypi:sqlalchemy` and created `src/laptop_link_view.py`; A and B both changed
+    `src/clipboard.py`. (`src/db.py`, a file of the database category, is made by the tests that want it.)"""
     t = Team(world)
     t.agent(A, "shop-1a2b3c4d")
     t.agent(B, "shop-5e6f7a8b", person=False)
@@ -122,15 +122,15 @@ def team(world):
     t.work(WB, P2, B)
     t.work(WD, P1, D)
     t.added(WA, "pypi:sqlalchemy")
-    t.created(WA, "src/reminders_view.py")
-    t.changed(WA, "src/app.py")
-    t.changed(WB, "src/app.py")
+    t.created(WA, "src/laptop_link_view.py")
+    t.changed(WA, "src/clipboard.py")
+    t.changed(WB, "src/clipboard.py")
     return t
 
 
 def test_the_store_has_the_new_kinds_and_a_slip_with_the_lines_accepted(team):
     assert team.read("MATCH (:Work)-[:ADDED]->(d:Dependency) RETURN d.name AS n") == [{"n": "pypi:sqlalchemy"}]
-    assert team.read("MATCH (:Work)-[:CREATED]->(f:File) RETURN f.path AS p") == [{"p": "src/reminders_view.py"}]
+    assert team.read("MATCH (:Work)-[:CREATED]->(f:File) RETURN f.path AS p") == [{"p": "src/laptop_link_view.py"}]
 
 
 def test_another_helpers_library_and_shared_file_reach_b(team):
@@ -139,20 +139,20 @@ def test_another_helpers_library_and_shared_file_reach_b(team):
     assert list(f) == ["dependencies", "files", "same_file", "same_kind"]
     [dep] = f["dependencies"]
     assert dep == {"key": f"dep:{dep_id('pypi:sqlalchemy')}:{A}", "dep": dep_id("pypi:sqlalchemy"), "name": "sqlalchemy",
-                   "manager": "pypi", "agent": A, "agent_name": "shop-1a2b3c4d", "person": MAYA, "parts": ["Reminders"],
+                   "manager": "pypi", "agent": A, "agent_name": "shop-1a2b3c4d", "person": JONATHAN, "parts": ["Laptop link"],
                    "at": team.at(WA)}
     [new] = f["files"]
     assert new == {"key": f"new:{file_id('src/db.py')}", "file": file_id("src/db.py"), "path": "src/db.py", "agent": A,
-                   "agent_name": "shop-1a2b3c4d", "person": MAYA, "parts": ["Reminders"], "at": team.at(WA),
+                   "agent_name": "shop-1a2b3c4d", "person": JONATHAN, "parts": ["Laptop link"], "at": team.at(WA),
                    "why": "category"}
     assert f["same_kind"] == []
 
 
 def test_a_plain_file_on_another_part_is_not_told_but_is_to_a_helper_on_the_same_part(team):
     team.created(WA, "src/db.py")
-    assert "src/reminders_view.py" not in [x["path"] for x in team.facts(B)["files"]]
+    assert "src/laptop_link_view.py" not in [x["path"] for x in team.facts(B)["files"]]
     got = {x["path"]: x["why"] for x in team.facts(D)["files"]}
-    assert got == {"src/db.py": "same part", "src/reminders_view.py": "same part"}
+    assert got == {"src/db.py": "same part", "src/laptop_link_view.py": "same part"}
     assert [x["name"] for x in team.facts(D)["dependencies"]] == ["sqlalchemy"]
 
 
@@ -169,7 +169,7 @@ def test_an_inner_helper_shares_the_works_and_sees_nothing_of_its_session_as_an_
     team.created(WA, "src/db.py")
     assert team.facts(C)["files"] == []
     assert team.facts(A)["dependencies"] == []
-    assert [(x["agent"], x["path"]) for x in team.facts(A)["same_file"]] == [(B, "src/app.py")]
+    assert [(x["agent"], x["path"]) for x in team.facts(A)["same_file"]] == [(B, "src/clipboard.py")]
     # and B's view of A is the one Agent that owns the Work, the session's, never the inner helper
     assert {x["agent"] for x in team.facts(B)["dependencies"] + team.facts(B)["files"]} == {A}
 
@@ -177,11 +177,11 @@ def test_an_inner_helper_shares_the_works_and_sees_nothing_of_its_session_as_an_
 def test_a_file_both_changed_is_in_same_file_for_both(team):
     [fa] = team.facts(A)["same_file"]
     [fb] = team.facts(B)["same_file"]
-    assert fa == {"key": f"file:{file_id('src/app.py')}:{B}", "file": file_id("src/app.py"), "path": "src/app.py",
-                  "mine": ["Reminders"], "agent": B, "agent_name": "shop-5e6f7a8b", "person": None, "parts": ["Shift tables"],
+    assert fa == {"key": f"file:{file_id('src/clipboard.py')}:{B}", "file": file_id("src/clipboard.py"), "path": "src/clipboard.py",
+                  "mine": ["Laptop link"], "agent": B, "agent_name": "shop-5e6f7a8b", "person": None, "parts": ["History"],
                   "at": team.at(WB)}
-    assert fb["key"] == f"file:{file_id('src/app.py')}:{A}" and fb["mine"] == ["Shift tables"]
-    assert (fb["agent"], fb["person"], fb["parts"]) == (A, MAYA, ["Reminders"])
+    assert fb["key"] == f"file:{file_id('src/clipboard.py')}:{A}" and fb["mine"] == ["History"]
+    assert (fb["agent"], fb["person"], fb["parts"]) == (A, JONATHAN, ["Laptop link"])
 
 
 def test_two_helpers_each_adding_to_a_manifest_hear_the_libraries_and_no_same_file_line(team):
@@ -190,7 +190,7 @@ def test_two_helpers_each_adding_to_a_manifest_hear_the_libraries_and_no_same_fi
     team.added(WB, "pypi:peewee")
     for agent, other in ((A, B), (B, A)):
         f = team.facts(agent)
-        assert [x["path"] for x in f["same_file"]] == ["src/app.py"]
+        assert [x["path"] for x in f["same_file"]] == ["src/clipboard.py"]
         assert all(x["agent"] == other for x in f["same_file"])
     assert [d["name"] for d in team.facts(B)["dependencies"]] == ["sqlalchemy"]
     assert [x["category"] for x in team.facts(B)["same_kind"]] == ["database"]
@@ -199,11 +199,11 @@ def test_two_helpers_each_adding_to_a_manifest_hear_the_libraries_and_no_same_fi
 def test_a_file_that_is_no_manifest_is_still_told_when_both_changed_it(team):
     team.changed(WA, "src/settings.py")
     team.changed(WB, "src/settings.py")
-    assert sorted(x["path"] for x in team.facts(B)["same_file"]) == ["src/app.py", "src/settings.py"]
+    assert sorted(x["path"] for x in team.facts(B)["same_file"]) == sorted(["src/clipboard.py", "src/settings.py"])
     for manifest in ("pyproject.toml", "web/package.json", "requirements/dev.txt"):
         team.changed(WA, manifest)
         team.changed(WB, manifest)
-    assert sorted(x["path"] for x in team.facts(B)["same_file"]) == ["src/app.py", "src/settings.py"]
+    assert sorted(x["path"] for x in team.facts(B)["same_file"]) == sorted(["src/clipboard.py", "src/settings.py"])
 
 
 def things(*pairs):
@@ -220,9 +220,9 @@ def test_two_works_with_things_of_one_category_are_one_entry_for_each_and_one_in
     both_a = things((dep_id("pypi:sqlalchemy"), "sqlalchemy", "dependency"), (file_id("src/db.py"), "src/db.py", "file"))
     assert list(for_b) == ["key", "category", "mine", "theirs", "at"]
     assert for_b["mine"] == {"work": WB, "things": things((dep_id("pypi:peewee"), "peewee", "dependency")),
-                             "parts": ["Shift tables"]}
-    assert for_b["theirs"] == {"work": WA, "things": both_a, "parts": ["Reminders"], "agent": A,
-                               "agent_name": "shop-1a2b3c4d", "person": MAYA}
+                             "parts": ["History"]}
+    assert for_b["theirs"] == {"work": WA, "things": both_a, "parts": ["Laptop link"], "agent": A,
+                               "agent_name": "shop-1a2b3c4d", "person": JONATHAN}
     assert for_a["mine"]["things"] == both_a and for_a["theirs"]["agent"] == B
     assert for_b["at"] == max(team.at(WA), team.at(WB))
     [pair] = team.pairs()
@@ -265,10 +265,10 @@ def test_helpers_on_two_parts_with_plain_files_hear_nothing(world):
     t.agent(B, "shop-5e6f7a8b", person=False)
     t.work(WA, P1, A)
     t.work(WB, P2, B)
-    t.created(WA, "src/reminders_view.py")
-    t.created(WB, "src/shift_table.py")
-    t.changed(WA, "src/reminders.py")
-    t.changed(WB, "src/shifts.py")
+    t.created(WA, "src/laptop_link_view.py")
+    t.created(WB, "src/store.py")
+    t.changed(WA, "src/laptop_link.py")
+    t.changed(WB, "src/history.py")
     empty = {"dependencies": [], "files": [], "same_file": [], "same_kind": []}
     assert t.facts(A) == empty and t.facts(B) == empty
     assert t.pairs() == []
@@ -323,23 +323,23 @@ def fake(agents, added=(), created=(), changed=()):
     return conn
 
 
-FIRST = [("a1", "maya", "w1", "p1")]   # the first session: Maya, Reminders
+FIRST = [("a1", "jonathan", "w1", "p1")]   # the first session: Jonathan, Laptop link
 
 
 def test_a_new_session_of_the_same_person_on_the_same_part_hears_nothing_of_the_first_and_makes_no_card():
-    conn = fake(FIRST + [("a2", "maya", "w2", "p1")], added=[("w1", "pypi:sqlalchemy"), ("w2", "pypi:peewee")],
-                changed=[("w1", "src/app.py"), ("w2", "src/app.py")])
+    conn = fake(FIRST + [("a2", "jonathan", "w2", "p1")], added=[("w1", "pypi:sqlalchemy"), ("w2", "pypi:peewee")],
+                changed=[("w1", "src/clipboard.py"), ("w2", "src/clipboard.py")])
     f = builtstate.facts_for(conn, "a2")
     assert f == {"dependencies": [], "files": [], "same_file": [], "same_kind": []}
     assert builtstate.same_kind(conn) == []
 
 
-@pytest.mark.parametrize("second", [("a2", "theo", "w2", "p1"), ("a2", "maya", "w2", "p2"), ("a2", None, "w2", "p1")])
+@pytest.mark.parametrize("second", [("a2", "matthew", "w2", "p1"), ("a2", "jonathan", "w2", "p2"), ("a2", None, "w2", "p1")])
 def test_another_person_or_another_part_or_no_person_still_hears_and_pairs(second):
-    conn = fake(FIRST + [second], added=[("w1", "pypi:sqlalchemy"), ("w2", "pypi:peewee")], changed=[("w1", "src/app.py"), ("w2", "src/app.py")])
+    conn = fake(FIRST + [second], added=[("w1", "pypi:sqlalchemy"), ("w2", "pypi:peewee")], changed=[("w1", "src/clipboard.py"), ("w2", "src/clipboard.py")])
     f = builtstate.facts_for(conn, "a2")
     assert [d["name"] for d in f["dependencies"]] == ["sqlalchemy"]
-    assert [x["path"] for x in f["same_file"]] == ["src/app.py"] and len(f["same_kind"]) == 1
+    assert [x["path"] for x in f["same_file"]] == ["src/clipboard.py"] and len(f["same_kind"]) == 1
     assert len(builtstate.same_kind(conn)) == 1
 
 
@@ -350,7 +350,7 @@ def test_an_agent_with_no_person_is_never_the_same_person():
 
 def pair_of(x, y):
     """The pairs read from one library on each of two helpers of different people."""
-    conn = fake([("a1", "maya", "w1", "p1"), ("a2", "theo", "w2", "p2")], added=[("w1", x), ("w2", y)])
+    conn = fake([("a1", "jonathan", "w1", "p1"), ("a2", "matthew", "w2", "p2")], added=[("w1", x), ("w2", y)])
     both = builtstate.same_kind(conn)
     assert len(builtstate.facts_for(conn, "a1")["same_kind"]) == len(both)
     return both
@@ -370,19 +370,19 @@ def test_two_libraries_of_one_kind_and_role_are_a_pair(x, y):
 
 
 def test_a_library_and_a_created_file_are_no_pair_but_two_files_are():
-    conn = fake([("a1", "maya", "w1", "p1"), ("a2", "theo", "w2", "p2")], added=[("w1", "pypi:sqlalchemy")],
+    conn = fake([("a1", "jonathan", "w1", "p1"), ("a2", "matthew", "w2", "p2")], added=[("w1", "pypi:sqlalchemy")],
                 created=[("w2", "src/models/db.py")])
     assert builtstate.same_kind(conn) == []
-    conn = fake([("a1", "maya", "w1", "p1"), ("a2", "theo", "w2", "p2")], created=[("w1", "src/auth/login.py"), ("w2", "app/sign_in.tsx")])
+    conn = fake([("a1", "jonathan", "w1", "p1"), ("a2", "matthew", "w2", "p2")], created=[("w1", "src/auth/login.py"), ("w2", "app/sign_in.tsx")])
     assert len(builtstate.same_kind(conn)) == 1
 
 
 @pytest.mark.parametrize("lock", ["package-lock.json", "poetry.lock", "web/yarn.lock", "go.sum"])
 def test_lock_files_are_never_a_file_both_changed_nor_a_created_file_told(lock):
-    conn = fake([("a1", "maya", "w1", "p1"), ("a2", "theo", "w2", "p1")], changed=[("w1", lock), ("w2", lock)],
+    conn = fake([("a1", "jonathan", "w1", "p1"), ("a2", "matthew", "w2", "p1")], changed=[("w1", lock), ("w2", lock)],
                 created=[("w1", lock)])
     assert builtstate.facts_for(conn, "a2")["same_file"] == [] and builtstate.facts_for(conn, "a2")["files"] == []
-    conn = fake([("a1", "maya", "w1", "p1"), ("a2", "theo", "w2", "p1")], changed=[("w1", "src/a.py"), ("w2", "src/a.py")],
+    conn = fake([("a1", "jonathan", "w1", "p1"), ("a2", "matthew", "w2", "p1")], changed=[("w1", "src/a.py"), ("w2", "src/a.py")],
                 created=[("w1", "src/b.py")])
     assert len(builtstate.facts_for(conn, "a2")["same_file"]) == 1 and len(builtstate.facts_for(conn, "a2")["files"]) == 1
 
@@ -417,27 +417,27 @@ def test_any_other_read_error_is_raised():
 
 
 def test_in_a_real_store_a_second_session_of_the_same_person_on_the_same_part_is_not_an_other(team):
-    team.agent("agent-laptop-e", "shop-5a6b7c8d")   # Maya again, like a new session after /clear
+    team.agent("agent-laptop-e", "shop-5a6b7c8d")   # Jonathan again, like a new session after /clear
     team.work("work-laptop-e", P1, "agent-laptop-e")
     team.added("work-laptop-e", "pypi:peewee")
-    team.changed("work-laptop-e", "src/app.py")
+    team.changed("work-laptop-e", "src/clipboard.py")
     f = team.facts("agent-laptop-e")
     assert f["dependencies"] == [] and f["files"] == [] and f["same_kind"] == []
-    assert [x["agent"] for x in f["same_file"]] == [B]   # only B, who has no person, also changed src/app.py
+    assert [x["agent"] for x in f["same_file"]] == [B]   # only B, who has no person, also changed src/clipboard.py
     assert team.facts(A)["dependencies"] == [] and team.pairs() == []
     assert {x["agent"] for x in team.facts(B)["dependencies"]} == {A, "agent-laptop-e"}
 
 
-@pytest.mark.parametrize("x, y", [("src/db/reminders.py", "src/db/shifts.py"), ("src/auth/login.py", "src/auth/signup.py"),
-                                  ("migrations/001_reminders.sql", "migrations/002_shifts.sql")])
+@pytest.mark.parametrize("x, y", [("src/db/pins.py", "src/db/history.py"), ("src/auth/login.py", "src/auth/signup.py"),
+                                  ("migrations/001_pins.sql", "migrations/002_history.sql")])
 def test_two_files_in_one_folder_or_with_no_word_of_their_own_are_no_pair(x, y):
-    conn = fake([("a1", "maya", "w1", "p1"), ("a2", "theo", "w2", "p2")], created=[("w1", x), ("w2", y)])
+    conn = fake([("a1", "jonathan", "w1", "p1"), ("a2", "matthew", "w2", "p2")], created=[("w1", x), ("w2", y)])
     assert builtstate.same_kind(conn) == [] and builtstate.facts_for(conn, "a1")["same_kind"] == []
 
 
 def test_files_named_for_one_thing_pair_and_a_file_in_a_category_folder_is_still_told_as_shared():
-    conn = fake([("a1", "maya", "w1", "p1"), ("a2", "theo", "w2", "p2")], created=[("w1", "src/auth.py"), ("w2", "app/login.tsx")])
+    conn = fake([("a1", "jonathan", "w1", "p1"), ("a2", "matthew", "w2", "p2")], created=[("w1", "src/auth.py"), ("w2", "app/login.tsx")])
     assert len(builtstate.same_kind(conn)) == 1
-    conn = fake([("a1", "maya", "w1", "p1"), ("a2", "theo", "w2", "p2")], created=[("w2", "src/db/reminders.py")])
+    conn = fake([("a1", "jonathan", "w1", "p1"), ("a2", "matthew", "w2", "p2")], created=[("w2", "src/db/pins.py")])
     [shared] = builtstate.facts_for(conn, "a1")["files"]
-    assert shared["path"] == "src/db/reminders.py" and shared["why"] == "category"
+    assert shared["path"] == "src/db/pins.py" and shared["why"] == "category"

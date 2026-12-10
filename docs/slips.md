@@ -52,7 +52,7 @@ A loaded slip exposes `passkey`, `credential`, `origin`, `passkey_fingerprint` (
 A person who signs with a key registered on their GitHub account (`docs/github-signin.md`) has three lines in place of the passkey's, all together or none:
 
 ```toml
-github = "maya-gh"
+github = "jonathan-gh"
 github_id = "4242"
 github_key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI..."
 ```

@@ -18,12 +18,12 @@ out.decision = {
   spaces: isDecision('  ' + ask.pick.replace(/ /g, '   ') + '  ', ask.pick),
   empty: isDecision('', ask.pick),
   noPick: isDecision('anything', ''),
-  opposite: ['Keep the app; no texts.', 'No texts.', 'Who takes Texts?', 'Volunteers sign up in an app, not by text message.', 'text message', ask.pick + ' Not.'].map((t) => isDecision(t, ask.pick)),
+  opposite: ['Keep the app; no keyboard row.', 'No keyboard row.', 'Who takes Keyboard row?', 'You paste from an app, not from the keyboard.', 'keyboard', ask.pick + ' Not.'].map((t) => isDecision(t, ask.pick)),
 };
 
 const feed = {
-  person: 'maya',
-  team: { who: 'Maya sees this', unread: 0, messages: [
+  person: 'jonathan',
+  team: { who: 'Jonathan sees this', unread: 0, messages: [
     { id: 'a', from: 'agent', text: held[0], status: 'ready', buttons: [], rests_on: [], note: '' },
     { id: 'b', from: 'agent', text: 'Handed.', status: 'ready', note: 'Brief for the helper: ' + held[0], buttons: [{ id: 'x', label: held[0] }, { id: 'y', label: 'Keep' }], rests_on: [{ label: held[0], href: '' }, { label: 'Line', href: '' }], edit: { text: held[0] } },
   ] },

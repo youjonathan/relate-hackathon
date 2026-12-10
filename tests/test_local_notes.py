@@ -103,7 +103,7 @@ def test_sharing_records_the_note_and_its_links_noted_by_the_person_and_removes_
     [n] = notes(world)
     assert n["title"] == TITLE and n["sha"] == SHA
     noted = rows(world, "MATCH (a)-[:NOTED]->(n:ResearchNote) RETURN labels(a)[0] AS kind, a.name AS name, n.id AS id")
-    assert noted == [{"kind": "Person", "name": "maya", "id": n["id"]}]
+    assert noted == [{"kind": "Person", "name": "jonathan", "id": n["id"]}]
     assert [(r["a"], r["b"]) for r in rows(world, "MATCH (a:ResearchNote)-[:SUPPORTS]->(b) RETURN a.id AS a, b.id AS b")] == [(n["id"], LN1)]
     answer = p.research()
     assert [x["id"] for x in answer["notes"]] == [n["id"]] and not any(x.get("local") for x in answer["notes"])

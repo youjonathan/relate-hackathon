@@ -23,7 +23,7 @@ from gatekeeper import sorting
 ROOT = Path(__file__).resolve().parents[1]
 STORY = ROOT / "web" / "sessions" / "try" / "story.json"
 RECORDER = ROOT / "demo" / "stories" / "make_try.py"
-DECISION = "Volunteers sign up by text message, not in an app."
+DECISION = "You paste earlier copies from the keyboard, not from an app."
 
 
 def _load(name, path):
@@ -88,7 +88,7 @@ def test_the_fields_and_the_beats_are_the_ones_the_docs_list(story, cast):
     assert sorted(story) == sorted(["format", "kind", "name", "title", "note", "copy", "person", "kinds", "first_at", "last_at", "steps",
                                     "start", "switches", "answers", "beats", "queries", "held"])
     assert (story["format"], story["kind"], story["name"], story["title"]) == (1, "story", "try", "Try it yourself")
-    assert story["copy"] == cast.maya and story["person"]["name"] == cast.maya and story["person"]["display"] == cast.display
+    assert story["copy"] == cast.jonathan and story["person"]["name"] == cast.jonathan and story["person"]["display"] == cast.display
     assert story["switches"] == {"talk": True}
     assert sorted(story["answers"]) == ["GET /api/talk", "GET /api/talk/chat"]
     assert all(set(a) == {"status", "body"} for a in story["answers"].values())
@@ -115,11 +115,11 @@ def test_the_step_numbers_keep_the_order_rule(story):
         assert last <= c["run"] <= c["play"] <= end
 
 
-def test_one_choice_for_each_button_of_who_takes_texts(story, cast):
+def test_one_choice_for_each_button_of_who_takes_keyboard_row(story, cast):
     tap = _tap(story)
     feed = _in_force(story, 3)["GET /api/talk/chat"]["body"]["team"]["messages"]
     [message] = [m for m in feed if m["id"] == tap["message"]]
-    assert message["text"].endswith("Who takes Texts?")
+    assert message["text"].endswith("Who takes Keyboard row?")
     assert sorted(c["button"] for c in tap["choices"]) == sorted(b["id"] for b in message["buttons"])
     assert sorted(c["label"] for c in tap["choices"]) == sorted(["Not yet", cast.names[cast.said_aid], cast.late_name])
     for c in tap["choices"]:
@@ -191,14 +191,14 @@ def test_after_the_confirm_beat_the_decision_is_current_and_the_helpers_heard(st
 
 
 @pytest.mark.parametrize("which", ["said_aid", "late_aid"])
-def test_a_helper_choice_hands_texts_to_its_laptop_and_the_helper_hears_it(story, cast, which):
+def test_a_helper_choice_hands_keyboard_row_to_its_laptop_and_the_helper_hears_it(story, cast, which):
     label = cast.names[getattr(cast, which)]
     [c] = [c for c in _tap(story)["choices"] if c["label"] == label]
     steps = story["steps"] + c["steps"]
     conn = _store(steps)
     try:
         laptop = cast.owner[getattr(cast, which)]
-        rows = _rows(conn, "MATCH (h:Handout)-[:HANDS]->(p:Choice {title: 'Texts'}) RETURN h.id AS id, h.laptop AS laptop")
+        rows = _rows(conn, "MATCH (h:Handout)-[:HANDS]->(p:Choice {title: 'Keyboard row'}) RETURN h.id AS id, h.laptop AS laptop")
         assert [r["laptop"] for r in rows] == [laptop]
         heard = _rows(conn, "MATCH (a:Agent {name: $n})-[:HEARD]->(:Heard)-[:OF]->(h:Handout {id: $h}) RETURN a.name AS name", n=label, h=rows[0]["id"])
         assert heard == [{"name": label}]

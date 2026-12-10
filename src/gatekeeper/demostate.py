@@ -819,7 +819,7 @@ def _test_fields(r: dict) -> dict | None:
 
 
 def test_line(t: dict) -> str:
-    """One plain sentence for a test result: "Test passed at 11:21 on commit 3f2a9c1 on maya's laptop."
+    """One plain sentence for a test result: "Test passed at 11:21 on commit 3f2a9c1 on jonathan's laptop."
     Times are UTC, as the other run times are said."""
     where = "outside git" if not t["commit"] else (f"on commit {t['short']}"
                                                    + (" with uncommitted changes" if t["dirty"] else ""))

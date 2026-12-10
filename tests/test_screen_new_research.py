@@ -3,8 +3,8 @@ import json
 
 from test_screen_new import (VER, answers, canon, click, drafted, drafts_posts, run, statement, type_, FILL)
 
-NOTES = [{"id": "note-b", "title": "Second note", "summary": "Backs the text message idea"},
-         {"id": "note-a", "title": "First note", "summary": "Backs the calendar"}]
+NOTES = [{"id": "note-b", "title": "Second note", "summary": "Backs the keyboard idea"},
+         {"id": "note-a", "title": "First note", "summary": "Backs the saver"}]
 RESEARCH = {"kinds": True, "command": "x", "notes": NOTES, "queries": []}
 REFUSE = {"/api/drafts": {"status": 422, "body": {"ok": False, "reason": "no"}}}
 
@@ -27,7 +27,7 @@ def test_the_picker_lists_the_notes_and_ticked_ids_go_into_the_draft_sorted(tmp_
 def test_the_picker_shows_title_and_summary(tmp_path):
     out = run({"answers": with_research(), "steps": []}, tmp_path)
     s = out["screen"]
-    assert "Second note" in s and "Backs the calendar" in s and s.count('data-nw="based"') == 2
+    assert "Second note" in s and "Backs the saver" in s and s.count('data-nw="based"') == 2
     assert s.count('aria-checked="false"') == 2
 
 

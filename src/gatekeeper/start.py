@@ -1982,7 +1982,7 @@ def run(args) -> int:
         raise StartError(f"{home.root} belongs to the project at {saved.get('project')}; nothing was changed")
     if person is None:
         need_terminal("ask your name")
-        person = ask(f"Your name, for the signature on your changes (lowercase, like maya): ")
+        person = ask(f"Your name, for the signature on your changes (lowercase, like jonathan): ")
     person = check_person(person)
     if args.key_fingerprint is not None and args.github is None:
         raise StartError("--key-fingerprint goes with --github; nothing was changed")

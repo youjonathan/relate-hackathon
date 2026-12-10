@@ -52,7 +52,7 @@ test("the request to Anthropic is built from the contract and the caller's text 
   assert.ok(c.body.messages[0].content.includes(JSON.stringify(state, null, 2)));
   assert.ok(c.body.messages[0].content.includes(`<pasted>\n${pasted}\n</pasted>`));
   const schema = c.body.output_config.format.schema;
-  assert.deepEqual(schema.properties.parts.items.properties.part.enum, ["calendar-view", "dashboard", "google-sign-in", "reminders", "shift-matching"]);
+  assert.deepEqual(schema.properties.parts.items.properties.part.enum, ["background-saver", "pins", "account-sign-in", "laptop-link", "history"]);
   assert.equal(schema.additionalProperties, false);
   assert.deepEqual(Object.keys(c.body).sort(), ["max_tokens", "messages", "model", "output_config", "system"]);
 });
@@ -137,7 +137,7 @@ test("state with missing, extra or wrongly typed fields", async () => {
   await refused(bad((s) => { s.parts[1].id = s.parts[0].id; }), 422);
   await refused(bad((s) => { s.parts[5].under = "nowhere"; }), 422);
   await refused(bad((s) => { s.parts = s.parts.filter((p) => p.under !== null).slice(0, 0); }), 422);
-  await refused(bad((s) => { for (const p of s.parts) p.under = "calendar-view"; }), 422);
+  await refused(bad((s) => { for (const p of s.parts) p.under = "background-saver"; }), 422);
 });
 
 test("too long or too many", async () => {
@@ -364,12 +364,12 @@ test("a quote longer than the paste is cleared, never a refusal", () => {
 
 test("a part id in other capitals is matched only when unambiguous", () => {
   const st = structuredClone(state);
-  st.parts.push({ id: "Calendar-View", name: "Other", description: "", under: null });
+  st.parts.push({ id: "Background-Saver", name: "Other", description: "", under: null });
   const s = structuredClone(cases[0].suggestion);
-  s.parts.push({ part: "Calendar-View", keep: true, drop_reason: "", quote: "" });
-  s.parts[0].part = "calendar-view";
-  assert.equal(validate(s, st, pasted).parts[0].part, "calendar-view");
-  s.parts[0].part = "CALENDAR-VIEW";
+  s.parts.push({ part: "Background-Saver", keep: true, drop_reason: "", quote: "" });
+  s.parts[0].part = "background-saver";
+  assert.equal(validate(s, st, pasted).parts[0].part, "background-saver");
+  s.parts[0].part = "BACKGROUND-SAVER";
   assert.throws(() => validate(s, st, pasted), /not one of the product's main parts/);
 });
 

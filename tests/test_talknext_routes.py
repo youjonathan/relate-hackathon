@@ -90,13 +90,13 @@ def test_the_first_thing_is_the_open_question_with_what_happened_the_notes_and_a
     item = answer["item"]
     assert item["kind"] == "question" and item["key"] == Q1 and item["opens"] == f"#/question/{Q1}"
     assert answer["more"] == 0 and answer["for"] == []
-    assert answer["happened"] == "Maya asked the team at 2026-12-06T10:30:00Z: “Which sign-up flow?”"
+    assert answer["happened"] == "Jonathan asked the team at 2026-12-06T10:30:00Z: “Which paste flow?”"
     first, second = item["question"]["options"]
     assert [n["note"] for n in first["for"]] == [NOTE1] and first["against"] == []
     assert [n["note"] for n in second["against"]] == [NOTE2] and second["for"] == []
     s = answer["suggestion"]
-    assert s["state"] == "ready" and s["option"] == O1 and s["option_title"] == "Text message sign-up"
-    assert s["because"][0]["text"] == "The notes favour Text message sign-up." and len(s["because"][0]["lines"]) == 1
+    assert s["state"] == "ready" and s["option"] == O1 and s["option_title"] == "Keyboard row paste"
+    assert s["because"][0]["text"] == "The notes favour Keyboard row paste." and len(s["because"][0]["lines"]) == 1
     assert standin.calls == 1
 
 
@@ -128,8 +128,8 @@ def test_not_now_dismisses_for_this_person_keeps_it_dismissed_when_a_note_lands_
     first = settled(page)
     status, body = page.post("/api/talk/next/dismiss", {"item": first["item"]["id"]})
     assert status == 200 and body["item"] is None and body["more"] == 0 and body["suggestion"] == {"state": "none"}
-    assert body["happened"].startswith("Maya asked the team")   # what happened stays, there is only nothing to decide
-    state = json.loads((page.copy / "talk" / "next" / "maya.json").read_text(encoding="utf-8"))
+    assert body["happened"].startswith("Jonathan asked the team")   # what happened stays, there is only nothing to decide
+    state = json.loads((page.copy / "talk" / "next" / "jonathan.json").read_text(encoding="utf-8"))
     assert Q1 in state["dismissed"] and Q1 in state["shown"]
     assert not (page.copy / "queue").exists()   # the queue's own file is never written
     page.stop()
@@ -150,8 +150,8 @@ def test_a_dismissal_needs_a_waiting_item_and_a_plain_body(page):
     assert page.post("/api/talk/next/dismiss", {"item": 3})[0] == 400
     assert page.post("/api/talk/next/dismiss", {"item": ITEM, "extra": 1})[0] == 400
     assert page.post("/api/talk/next/dismiss", {"item": "x" * 301})[0] == 400
-    assert not (page.copy / "talk" / "next" / "maya.json").exists() or \
-        json.loads((page.copy / "talk" / "next" / "maya.json").read_text(encoding="utf-8"))["dismissed"] == {}
+    assert not (page.copy / "talk" / "next" / "jonathan.json").exists() or \
+        json.loads((page.copy / "talk" / "next" / "jonathan.json").read_text(encoding="utf-8"))["dismissed"] == {}
 
 
 def test_a_failed_suggestion_shows_one_plain_reason_and_the_item_still_comes(page, standin):
@@ -180,7 +180,7 @@ def test_with_the_questions_switch_off_there_is_no_question_item_and_the_rest_st
     try:
         status, answer = page.get("/api/talk/next")
         assert status == 200 and answer["item"] is None and answer["more"] == 0
-        assert answer["happened"].startswith("Maya made a change at ") and answer["suggestion"] == {"state": "none"}
+        assert answer["happened"].startswith("Jonathan made a change at ") and answer["suggestion"] == {"state": "none"}
         assert standin.calls == 0
     finally:
         page.stop()
@@ -205,7 +205,7 @@ def test_the_key_is_in_no_file_and_no_answer(page):
 
 
 def test_the_talk_box_own_routes_are_unchanged_by_the_new_ones(page):
-    assert page.get("/api/talk")[0] == 200 and page.get("/api/talk/talkturn-maya-0123456789abcdef")[0] == 404
+    assert page.get("/api/talk")[0] == 200 and page.get("/api/talk/talkturn-jonathan-0123456789abcdef")[0] == 404
     assert page.get("/api/talk/next")[0] == 200
 
 
@@ -229,13 +229,13 @@ from gatekeeper import talknext  # noqa: E402
 from test_changes import L  # noqa: E402
 
 STAMP = "2026-11-28T11:%02d:00Z"
-NEWS_FILE = Path("talk") / "next" / "maya.json"
+NEWS_FILE = Path("talk") / "next" / "jonathan.json"
 
 
 def news_world(world, clock):
-    """The demo test's laptop: version 1 at 11:00, Priya's first work under Calendar view (11:00), a demo whose four steps
-    were all run at 11:20; then at 11:30 a second work under Shift tables (so its step must run again), at 11:32 a work
-    under Google sign-in (no step shows it), at 11:35 a hand-off of Calendar view, at 11:36 a message to Priya and at
+    """The demo test's laptop: version 1 at 11:00, Emma's first work under Background saver (11:00), a demo whose four steps
+    were all run at 11:20; then at 11:30 a second work under History (so its step must run again), at 11:32 a work
+    under Account sign-in (no step shows it), at 11:35 a hand-off of Background saver, at 11:36 a message to Emma and at
     11:37 her said-back line about version 1."""
     gk = dstate.scene(world, clock)
     for minute, fn in ((30, lambda: dstate.take(gk, 2, dstate.MATCHING)), (32, lambda: dstate.take(gk, 3, dstate.SIGNIN)),
@@ -246,17 +246,17 @@ def news_world(world, clock):
 
 
 def handed(gk):
-    put(gk, action="add_item", kind="Handout", item_id="handout-laptop-h1", fields={"laptop": "cloud", "by": "maya", "why": "Priya is free"})
+    put(gk, action="add_item", kind="Handout", item_id="handout-laptop-h1", fields={"laptop": "cloud", "by": "jonathan", "why": "Emma is free"})
     put(gk, action="add_link", link="HANDS", from_id="handout-laptop-h1", to_id=dstate.CAL)
 
 
 def messaged(gk):
-    put(gk, action="add_item", kind="Message", item_id="message-laptop-m1", fields={"by": "maya", "words": "Do the calendar next"})
+    put(gk, action="add_item", kind="Message", item_id="message-laptop-m1", fields={"by": "jonathan", "words": "Do the saver next"})
     put(gk, action="add_link", link="SENT_TO", from_id="message-laptop-m1", to_id="agent-laptop-a1")
 
 
 def said_back(gk):
-    put(gk, action="add_item", kind="SaidBack", item_id="saidback-laptop-s1", fields={"line": "Calendar first."})
+    put(gk, action="add_item", kind="SaidBack", item_id="saidback-laptop-s1", fields={"line": "Saver first."})
     put(gk, action="add_link", link="SAID", from_id="agent-laptop-a1", to_id="saidback-laptop-s1")
     put(gk, action="add_link", link="OF", from_id="saidback-laptop-s1", to_id=dstate.V1)
 
@@ -301,17 +301,17 @@ def test_the_news_lines_come_in_fixed_words_with_the_demo_check_of_the_part_they
     by_id = {l["id"]: l for l in n["lines"]}
     assert list(by_id) == ["claim:work-laptop-w3", "handout:handout-laptop-h1", "message:message-laptop-m1", f"said:saidback-laptop-s1"]
     ran = dstate.RUN_AT
-    assert by_id["claim:work-laptop-w3"] == {"id": "claim:work-laptop-w3", "line": "Priya started “task 3” at 2026-11-28T11:32:00Z",
+    assert by_id["claim:work-laptop-w3"] == {"id": "claim:work-laptop-w3", "line": "Emma started “task 3” at 2026-11-28T11:32:00Z",
                                            "at": STAMP % 32, "check": "No demo step shows it yet."}
-    assert by_id["handout:handout-laptop-h1"]["line"] == "“Calendar view” was handed to cloud's laptop at 2026-11-28T11:35:00Z (Maya asked for it)"
+    assert by_id["handout:handout-laptop-h1"]["line"] == "“Background saver” was handed to cloud's laptop at 2026-11-28T11:35:00Z (Jonathan asked for it)"
     assert by_id["handout:handout-laptop-h1"]["check"] == f"Its demo step worked at {ran}."
-    assert by_id["message:message-laptop-m1"]["line"] == "Maya sent Priya a message at 2026-11-28T11:36:00Z: “Do the calendar next”. It has not heard it yet."
+    assert by_id["message:message-laptop-m1"]["line"] == "Jonathan sent Emma a message at 2026-11-28T11:36:00Z: “Do the saver next”. It has not heard it yet."
     assert by_id["message:message-laptop-m1"]["check"] == ""   # a message is about no part
     said = by_id["said:saidback-laptop-s1"]
-    assert said["line"] == "Priya said back at 2026-11-28T11:37:00Z: “Calendar first.”"
-    assert said["check"].startswith(f"“Calendar view”: Its demo step worked at {ran}. ") and "“task 3”" not in said["check"]
-    assert "“Shift tables”: Its demo step has not been run since its last change." in said["check"]
-    assert "“Google sign-in”: No demo step shows it yet." in said["check"]
+    assert said["line"] == "Emma said back at 2026-11-28T11:37:00Z: “Saver first.”"
+    assert said["check"].startswith(f"“Background saver”: Its demo step worked at {ran}. ") and "“task 3”" not in said["check"]
+    assert "“History”: Its demo step has not been run since its last change." in said["check"]
+    assert "“Account sign-in”: No demo step shows it yet." in said["check"]
 
 
 def test_the_three_demo_states_on_a_copy_with_a_demo_whose_steps_show_parts(newsy):
@@ -319,11 +319,11 @@ def test_the_three_demo_states_on_a_copy_with_a_demo_whose_steps_show_parts(news
         by_part = talknext.demo_steps_by_part(data)
         assert [s["state"] for s in by_part[dstate.CAL]] == ["worked"] and [s["state"] for s in by_part[dstate.MATCHING]] == ["run it again"]
         assert dstate.SIGNIN not in by_part
-        assert talknext.check_text([(dstate.CAL, "Calendar view")], by_part) == f"Its demo step worked at {dstate.RUN_AT}."
-        assert talknext.check_text([(dstate.MATCHING, "Shift tables")], by_part) == "Its demo step has not been run since its last change."
-        assert talknext.check_text([(dstate.SIGNIN, "Google sign-in")], by_part) == "No demo step shows it yet."
+        assert talknext.check_text([(dstate.CAL, "Background saver")], by_part) == f"Its demo step worked at {dstate.RUN_AT}."
+        assert talknext.check_text([(dstate.MATCHING, "History")], by_part) == "Its demo step has not been run since its last change."
+        assert talknext.check_text([(dstate.SIGNIN, "Account sign-in")], by_part) == "No demo step shows it yet."
         assert talknext.check_text([], by_part) == ""
-        lines = {l["id"]: l["check"] for l in talknext.news(data, "maya", "")["lines"]}
+        lines = {l["id"]: l["check"] for l in talknext.news(data, "jonathan", "")["lines"]}
         assert lines["claim:work-laptop-w1"] == f"Its demo step worked at {dstate.RUN_AT}."
         assert lines["claim:work-laptop-w2"] == "Its demo step has not been run since its last change."
         assert lines["claim:work-laptop-w3"] == "No demo step shows it yet."
@@ -334,12 +334,12 @@ def test_a_copy_with_no_demo_says_no_demo_step_shows_the_part_and_a_line_about_n
     gk = world.open(world.laptop)
     clock.t = "2026-11-28T11:00:00Z"
     assert world.submit(gk, dstate.v1_text()).outcome == "accepted"
-    put(gk, action="add_item", kind="Agent", item_id="agent-laptop-a1", fields={"name": "Priya", "tool": "claude-code"})
+    put(gk, action="add_item", kind="Agent", item_id="agent-laptop-a1", fields={"name": "Emma", "tool": "claude-code"})
     clock.t = STAMP % 5
     dstate.take(gk, 1, dstate.CAL)
     world.close_all()
     with PageData(world.laptop) as data:
-        lines = {l["id"]: l["check"] for l in talknext.news(data, "maya", "")["lines"]}
+        lines = {l["id"]: l["check"] for l in talknext.news(data, "jonathan", "")["lines"]}
     assert lines == {f"change:{dstate.V1}": "", "claim:work-laptop-w1": "No demo step shows it yet."}
 
 
@@ -359,7 +359,7 @@ def test_seen_sets_looked_at_to_now_keeps_it_per_person_and_the_news_starts_agai
     kept = json.loads((newsy.copy / NEWS_FILE).read_text(encoding="utf-8"))
     assert kept["looked_at"] == body["news"]["looked_at"] and kept["looked_at"] > "2026-12-01"
     assert newsy.get("/api/talk/next")[1]["news"]["lines"] == []
-    assert not (newsy.copy / "talk" / "next" / "theo.json").exists()
+    assert not (newsy.copy / "talk" / "next" / "matthew.json").exists()
     assert newsy.post("/api/talk/next/seen", {"extra": 1})[0] == 400
 
 
@@ -368,20 +368,20 @@ def test_more_than_four_lines_are_summed_up_once_in_the_background_and_the_summa
     s = first["summary"]
     assert s["state"] == "ready" and first["more"] == 3 and len(first["lines"]) == 4
     assert [x["rests"] for x in s["sentences"]] == [["said:saidback-laptop-s1"], ["message:message-laptop-m1"], ["handout:handout-laptop-h1"], ["claim:work-laptop-w3"]]
-    assert s["sentences"][0]["lines"][0]["check"].startswith("“Calendar view”: Its demo step worked at")
+    assert s["sentences"][0]["lines"][0]["check"].startswith("“Background saver”: Its demo step worked at")
     assert standin.calls == 1
     for _ in range(3):
         assert news_settled(newsy)["summary"] == s
     assert standin.calls == 1 and len(list((newsy.copy / "talk" / "next" / "news").glob("*.json"))) == 1
     content = standin.seen[0][2]["messages"][0]["content"]
-    assert "n7: Priya said back at 2026-11-28T11:37:00Z" in content and "Check: “Calendar view”: Its demo step worked" in content
+    assert "n7: Emma said back at 2026-11-28T11:37:00Z" in content and "Check: “Background saver”: Its demo step worked" in content
     looked(newsy, STAMP % 29)   # another set of lines (six) is another call
     assert news_settled(newsy)["summary"]["state"] == "ready" and standin.calls == 2
 
 
 def test_a_summary_is_kept_for_each_person(world, clock, standin, on):
     news_world(world, clock)
-    a, b = Live(world.laptop), Live(world.laptop, person="theo")
+    a, b = Live(world.laptop), Live(world.laptop, person="matthew")
     try:
         news_settled(a)
         assert news_settled(b)["summary"]["state"] == "ready" and standin.calls == 2
@@ -399,10 +399,10 @@ def test_a_summary_that_cites_a_line_that_does_not_exist_is_refused_with_one_pla
 
 
 def test_a_summary_that_states_a_demo_result_without_citing_a_demo_line_is_refused(newsy, standin):
-    standin.news_reply = {"sentences": [{"text": "The demo step for Calendar view worked.", "rests": ["n6"]}]}   # n6 is the message: no check
+    standin.news_reply = {"sentences": [{"text": "The demo step for Background saver worked.", "rests": ["n6"]}]}   # n6 is the message: no check
     n = news_settled(newsy)
     assert n["summary"]["state"] == "failed" and n["summary"]["reason"].endswith("sentence 1 states a demo result that no line it cites says.")
-    standin.news_reply = {"sentences": [{"text": "The demo step for Calendar view worked.", "rests": ["n5"]}]}   # n5 is the said-back line, whose check says worked
+    standin.news_reply = {"sentences": [{"text": "The demo step for Background saver worked.", "rests": ["n5"]}]}   # n5 is the said-back line, whose check says worked
     looked(newsy, STAMP % 29)   # five lines now: another set, so the refusal is not remembered for it
     assert news_settled(newsy)["summary"]["state"] == "ready"
 

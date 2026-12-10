@@ -102,7 +102,7 @@ def pre(world, tool_input, mode="tell", tool="Bash", session=SESSION, program="c
         data.update(tool_name=tool, tool_input=tool_input)
     if program == "codex":
         data.update(turn_id="t1", tool_use_id="call_1")
-    return hooks.run_hook(world.laptop, mode, test_changes.MAYA, json.dumps(data), program)
+    return hooks.run_hook(world.laptop, mode, test_changes.JONATHAN, json.dumps(data), program)
 
 
 def cmd(world, text, **kw):
@@ -178,7 +178,7 @@ def test_ordinary_commands_and_tools_pass_in_every_mode(world, ups, fake):
 def test_a_helpers_own_claim_say_back_and_decide_commands_never_match(world, ups, fake):
     with_task(world, ups)
     base = f"{sys.executable} -m gatekeeper.hooks"
-    for line in (f"{base} claim --copy {world.laptop} --session {SESSION} --choice choice-laptop-matching 'publish the release notes'",
+    for line in (f"{base} claim --copy {world.laptop} --session {SESSION} --choice choice-laptop-history 'publish the release notes'",
                  f"{base} say-back --copy {world.laptop} --session {SESSION} --version v 'npm publish it'",
                  f"{base} decide --copy {world.laptop} --session {SESSION} --chose 'git push' --why 'deploy'"):
         assert cmd(world, line) is None, line
@@ -525,8 +525,8 @@ def test_the_real_up_gives_the_tables_the_hook_reads_and_the_hook_refuses_with_i
 
 
 def person_answer(world, up, ask, answer, words="", n=1):
-    text = rights.build_ask_answer(test_changes.MAYA, "laptop", f"askanswer-laptop-t{n}", ask, answer, words)
-    got = up.call({"op": "person_statement", "person": test_changes.MAYA, "statement": text,
+    text = rights.build_ask_answer(test_changes.JONATHAN, "laptop", f"askanswer-laptop-t{n}", ask, answer, words)
+    got = up.call({"op": "person_statement", "person": test_changes.JONATHAN, "statement": text,
                    "assertion": world.sign(text), "credential": world.credential()})
     assert got["ok"] and got["outcome"]["outcome"] == "accepted", got
 

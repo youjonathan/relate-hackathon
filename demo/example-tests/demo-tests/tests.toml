@@ -3,18 +3,18 @@
 # (demo/sessions/make_example.py), not run. The format is real: one table per demo step id, `run` is run by
 # /bin/sh -c from the checkout's top folder, `limit` is the seconds it may take.
 
-[steps."demostep-maya-s1"]
-run = "python -m pytest -q demo-tests/test_texts.py"
+[steps."demostep-jonathan-s1"]
+run = "python -m pytest -q demo-tests/test_keyboard_row.py"
 limit = 30
 
-[steps."demostep-maya-s2"]
-run = "python -m pytest -q demo-tests/test_dashboard.py"
+[steps."demostep-jonathan-s2"]
+run = "python -m pytest -q demo-tests/test_pins.py"
 limit = 30
 
-[steps."demostep-maya-s3"]
-run = "python -m pytest -q demo-tests/test_reminders.py"
+[steps."demostep-jonathan-s3"]
+run = "python -m pytest -q demo-tests/test_laptop_link.py"
 limit = 30
 
-[steps."demostep-maya-s4"]
+[steps."demostep-jonathan-s4"]
 run = "python -m pytest -q demo-tests/test_fresh_start.py"
 limit = 120

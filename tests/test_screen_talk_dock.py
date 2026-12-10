@@ -40,9 +40,9 @@ def msg(i, text, frm="agent", **over):
 
 
 def feed(team_unread=0, you_unread=0, can_ask=True, team=None, you=None, **over):
-    f = {"person": "maya", "can_ask": can_ask, "cannot_ask": "" if can_ask else "Talk is not connected on this laptop.",
-         "team": {"who": "Maya, Priya and Theo see this", "unread": team_unread,
-                  "messages": team if team is not None else [msg(1, "Texts answers 3 of the 5 scoring lines."), msg(2, "Who takes Texts?")]},
+    f = {"person": "jonathan", "can_ask": can_ask, "cannot_ask": "" if can_ask else "Talk is not connected on this laptop.",
+         "team": {"who": "Jonathan, Emma and Matthew see this", "unread": team_unread,
+                  "messages": team if team is not None else [msg(1, "Keyboard row answers 3 of the 5 scoring lines."), msg(2, "Who takes Keyboard row?")]},
          "you": {"who": "Only you see this", "unread": you_unread,
                  "messages": you if you is not None else [msg(3, "Demo step 3 is yours.")]},
          "decided": {"count": 2, "line": "AI helpers decided 2 things without a person.", "link": "#/product"}}
@@ -61,11 +61,11 @@ def go(tmp_path, chat_feed=None, on=True, steps=(), hash="#/product", extra=None
     answers["/api/switches"] = {"talk": on}
     if chat_feed is not None:
         answers["/api/talk/chat"] = chat_feed
-    answers["/api/talk"] = {"$status": 202, "$body": {"ok": True, "id": "talkturn-maya-1"}}
+    answers["/api/talk"] = {"$status": 202, "$body": {"ok": True, "id": "talkturn-jonathan-1"}}
     answers["/api/talk/chat/read"] = {"ok": True}
     answers.update(extra or {})
     files = [stub(tmp_path, STUB, STORED if stored else "", CHAT if chat else "", held)]
-    return run_app({"defaults": False, "hash": hash, "answers": answers, "steps": list(steps), "person": "maya",
+    return run_app({"defaults": False, "hash": hash, "answers": answers, "steps": list(steps), "person": "jonathan",
                     "meta": {"display-name": "All-Nighter"}}, *screens, *files, TALK, DOCK)
 
 
@@ -93,7 +93,7 @@ def dots(html):
 @pytest.mark.parametrize("switches", [{}, {"talk": False}])
 def test_the_switch_off_leaves_the_frame_and_screens_exactly_as_they_are_and_never_asks(tmp_path, switches):
     for hash, screens in (("#/product", [SCREEN]), ("#/event", ["screen-event.js"]), ("#/notes", ["screen-notes.js"])):
-        spec = {"defaults": False, "hash": hash, "person": "maya", "meta": {"display-name": "All-Nighter"},
+        spec = {"defaults": False, "hash": hash, "person": "jonathan", "meta": {"display-name": "All-Nighter"},
                 "answers": dict(answers_after(), **{"/api/switches": switches, "/api/talk/chat": feed(1, 1)}),
                 "steps": [CLS]}
         plain = run_app(spec, *screens, stub(tmp_path))
@@ -118,7 +118,7 @@ def test_the_panel_has_both_tabs_the_who_line_hide_the_box_and_the_body_class(tm
     head, foot = out["els"]["td-head"], out["els"]["td-foot"]
     assert re.search(r'data-tab="team"[^>]*>Team', head) and re.search(r'data-tab="you"[^>]*>You', head)
     assert 'class="td-tab act" role="tab" aria-selected="true" data-td="tab" data-tab="team"' in head
-    assert "Maya, Priya and Theo see this" in head and 'data-td="hide">Hide</button>' in head
+    assert "Jonathan, Emma and Matthew see this" in head and 'data-td="hide">Hide</button>' in head
     assert 'placeholder="Ask about the plan, or ask for a change"' in foot and 'data-td="ask">Ask</button>' in foot
     assert out["steps"][-1]["value"] == ["td-open"]
     assert "/api/talk/chat" in out["fetched"]
@@ -127,21 +127,21 @@ def test_the_panel_has_both_tabs_the_who_line_hide_the_box_and_the_body_class(tm
 
 def test_until_talk_chat_exists_a_list_of_each_messages_text_stands_in(tmp_path):
     body = go(tmp_path, feed())["els"]["td-body"]
-    assert body.count('class="td-ph"') == 2 and "Texts answers 3 of the 5 scoring lines." in body and "Who takes Texts?" in body
+    assert body.count('class="td-ph"') == 2 and "Keyboard row answers 3 of the 5 scoring lines." in body and "Who takes Keyboard row?" in body
 
 
 def test_talk_chat_is_given_the_conversation_the_feed_and_a_reply_callback(tmp_path):
     out = go(tmp_path, feed(), chat=True, steps=[{"eval": "window.__chat"}, click("tab", tab="you"), {"eval": "window.__chat"}])
-    assert out["steps"][0]["value"] == [{"conv": "team", "n": 2, "person": "maya"}]
-    assert out["steps"][-1]["value"][-1] == {"conv": "you", "n": 1, "person": "maya"}
+    assert out["steps"][0]["value"] == [{"conv": "team", "n": 2, "person": "jonathan"}]
+    assert out["steps"][-1]["value"][-1] == {"conv": "you", "n": 1, "person": "jonathan"}
     assert "tc-stand-in" in out["els"]["td-body"] and ">you<" in out["els"]["td-body"]
     # a reply button posts to /api/talk/reply, and the whole feed that comes back is shown
-    new = feed(team=[msg(1, "a"), msg(2, "b"), msg(4, "Drafted: priya-claude.")])
+    new = feed(team=[msg(1, "a"), msg(2, "b"), msg(4, "Drafted: emma-claude.")])
     out = go(tmp_path, feed(), chat=True, extra={"/api/talk/reply": {"team": new["team"], "you": new["you"]}},
              steps=[{"eval": "window.__onReply('m2', 'b1', 'brief').then(function (f) { return f.team.messages.length; })"},
                     {"eval": "window.__chat[window.__chat.length - 1]"}])
     assert posts(out) == [("/api/talk/reply", {"message": "m2", "button": "b1", "text": "brief"})]
-    assert out["steps"][0]["value"] == 3 and out["steps"][-1]["value"] == {"conv": "team", "n": 3, "person": "maya"}
+    assert out["steps"][0]["value"] == 3 and out["steps"][-1]["value"] == {"conv": "team", "n": 3, "person": "jonathan"}
     out = go(tmp_path, feed(), chat=True, extra={"/api/talk/reply": {"$status": 422, "$body": {"ok": False, "reason": "No such button."}}},
              steps=[{"eval": "window.__onReply('m2', 'zz').then(function () { return 'ok'; }, function (e) { return e.message; })"}])
     assert out["steps"][0]["value"] == "No such button." and posts(out) == [("/api/talk/reply", {"message": "m2", "button": "zz"})]
@@ -211,8 +211,8 @@ def ask_steps(text, tab=None):
 
 
 def test_ask_in_team_posts_everyone_and_in_you_posts_as_today(tmp_path):
-    out = go(tmp_path, feed(), steps=ask_steps("Who has Texts?"))
-    assert [b for p, b in posts(out) if p == "/api/talk"] == [{"asked": "Who has Texts?", "everyone": True}]
+    out = go(tmp_path, feed(), steps=ask_steps("Who has Keyboard row?"))
+    assert [b for p, b in posts(out) if p == "/api/talk"] == [{"asked": "Who has Keyboard row?", "everyone": True}]
     out = go(tmp_path, feed(), steps=ask_steps("  Change it  ", tab="you"))
     assert [b for p, b in posts(out) if p == "/api/talk"] == [{"asked": "Change it"}]
 
@@ -267,7 +267,7 @@ def test_the_talk_address_draws_the_same_chat_wide_and_not_the_card_list(tmp_pat
     assert 'td-wide-wrap' in out["screen"] and 'id="td-head"' in out["screen"]
     assert "tk-" not in out["screen"] and "/api/talk" not in out["fetched"]
     assert out["els"]["td"] == "" and "Hide" not in out["els"]["td-head"]
-    assert "Maya, Priya and Theo see this" in out["els"]["td-head"]
+    assert "Jonathan, Emma and Matthew see this" in out["els"]["td-head"]
     assert "Talk" in out["tb"] and 'data-go="#/talk"' in out["sb"]
 
 

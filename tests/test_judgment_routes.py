@@ -11,7 +11,7 @@ import pytest
 from test_always_on import items_of, wait_for, ups  # noqa: F401  (ups is a fixture)
 from test_app_writes import world  # noqa: F401  (world is a fixture)
 from test_event_routes import EventApp, STARTED, good_body, page_for  # noqa: F401
-from test_changes import L, MAYA
+from test_changes import L, JONATHAN
 
 
 @pytest.fixture
@@ -43,7 +43,7 @@ def test_a_judgment_draft_is_saved_unsigned_challenged_signed_and_never_listed_i
                         "evidence": []})
     assert draft["ok"] and draft["id"].startswith("judgment-laptop-")
     d = json.loads(draft["statement"])
-    assert d == {"what": "judgment", "person": MAYA, "copy": "laptop", "judgment": draft["id"], "line": line,
+    assert d == {"what": "judgment", "person": JONATHAN, "copy": "laptop", "judgment": draft["id"], "line": line,
                  "answer": "yes", "words": "It is useful: I would use it.", "evidence": [], "replaces": ""}
     assert (app.world.laptop / "drafts" / f"{draft['id']}.json").is_file()
     status, listed = app.page.get("/api/drafts")
@@ -52,7 +52,7 @@ def test_a_judgment_draft_is_saved_unsigned_challenged_signed_and_never_listed_i
     status, refused = app.page.post(f"/api/drafts/{draft['id']}/preview")
     assert status == 422 and "no preview" in refused["reason"]
     shown = app.confirm(draft["id"])
-    assert shown["statement"] == draft["statement"] and shown["person"] == MAYA
+    assert shown["statement"] == draft["statement"] and shown["person"] == JONATHAN
     status, out = app.sign(draft["id"])
     assert status == 200 and out["outcome"] == "accepted", out
     # a replacing one

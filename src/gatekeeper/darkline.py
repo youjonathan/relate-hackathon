@@ -36,7 +36,7 @@ HELPER_MARK = f"{PKG}.darkline"
 SRC = Path(__file__).resolve().parents[1]
 REPO = Path(__file__).resolve().parents[2]
 TEAM_KINDS = REPO / "kinds" / "team.toml"
-EXAMPLE_RECORDS = REPO / "demo" / "sessions" / "example" / "records" / "maya.jsonl"
+EXAMPLE_RECORDS = REPO / "demo" / "sessions" / "example" / "records" / "jonathan.jsonl"
 ORIGIN = "http://localhost:8765"
 ENV = {**os.environ, "PYTHONPATH": str(SRC), "DO_NOT_TRACK": "1"}
 
@@ -44,13 +44,13 @@ KINDS = ("gatekeeper", "helper")
 WAIT = 90.0  # seconds to wait for an `up` to answer
 
 # the scene's people and helpers; every name comes from team_example.py or the saved example session
-MAYA, THEO = "maya", "theo"
-HELPER_OF = {MAYA: "maya-helper", THEO: "theo-helper"}
-SESSION = {MAYA: "3a7a1111-2222-4333-8444-555566667777", THEO: "7e0a1111-2222-4333-8444-555566667777"}
-WHO = {MAYA: "Maya's helper", THEO: "Theo's helper"}
-FIRST_TASK = ("Google sign-in", "signin.py")         # Theo's helper, before the failure
-MEANWHILE_TASK = ("Drag-to-swap", ["drag.py", "app.py"])  # Theo's helper, while the gatekeeper is down
-MAYA_TASK = ("Reminders", "remind.py")
+JONATHAN, MATTHEW = "jonathan", "matthew"
+HELPER_OF = {JONATHAN: "jonathan-helper", MATTHEW: "matthew-helper"}
+SESSION = {JONATHAN: "3a7a1111-2222-4333-8444-555566667777", MATTHEW: "7e0a1111-2222-4333-8444-555566667777"}
+WHO = {JONATHAN: "Jonathan's helper", MATTHEW: "Matthew's helper"}
+FIRST_TASK = ("Account sign-in", "account.py")       # Matthew's helper, before the failure
+MEANWHILE_TASK = ("Copy alerts", ["alerts.swift", "clipboard.py"])  # Matthew's helper, while the gatekeeper is down
+JONATHAN_TASK = ("Laptop link", "link.py")
 
 
 class DarkLineError(Exception):
@@ -374,14 +374,14 @@ def _build_world(root: Path, passkey) -> dict:
     keys.save_public_key(owner_pub, root / "owner.pub")
     shared = root / "shared"
     shared.mkdir()
-    copies = {n: init_copy(root / n, n, root / "owner.pub", TEAM_KINDS).resolve() for n in (MAYA, THEO)}
+    copies = {n: init_copy(root / n, n, root / "owner.pub", TEAM_KINDS).resolve() for n in (JONATHAN, MATTHEW)}
     carrier, carrier_pub = keys.generate_keypair()
-    helper_keys = {n: keys.generate_keypair() for n in (MAYA, THEO)}
-    texts = [slips.person_slip_text(MAYA, keys.public_key_b64(carrier_pub), MAYA,
+    helper_keys = {n: keys.generate_keypair() for n in (JONATHAN, MATTHEW)}
+    texts = [slips.person_slip_text(JONATHAN, keys.public_key_b64(carrier_pub), JONATHAN,
                                     passkeys.b64u_encode(passkey.public_key_spki_der),
                                     passkeys.b64u_encode(passkey.credential_id), ORIGIN, kinds).encode()]
     allow = "".join(f'  "{a}",\n' for a in hooks.SLIP_LINES)
-    for n in (MAYA, THEO):
+    for n in (JONATHAN, MATTHEW):
         texts.append((f'helper = "{HELPER_OF[n]}"\nversion = 1\nkey = "{keys.public_key_b64(helper_keys[n][1])}"\n'
                       f'copy = "{n}"\nallow = [\n{allow}]\n').encode())
     for n, root_dir in copies.items():
@@ -389,7 +389,7 @@ def _build_world(root: Path, passkey) -> dict:
         for data in texts:
             install_slip(copy, data, keys.sign(owner, data))
         store_helper_key(copy, HELPER_OF[n], helper_keys[n][0])
-    store_helper_key(Copy.open(copies[MAYA]), MAYA, carrier)
+    store_helper_key(Copy.open(copies[JONATHAN]), JONATHAN, carrier)
     return {"shared": shared.resolve(), "copies": copies}
 
 
@@ -423,18 +423,18 @@ def _swap(copies: list[Path]) -> None:
                 raise DarkLineError(f"a sync on {c} failed: {answer}")
 
 
-def _sign(maya: Path, passkey, text: str) -> None:
-    answer = client.call(maya, {"op": "change", "person": MAYA, "statement": text,
+def _sign(jonathan: Path, passkey, text: str) -> None:
+    answer = client.call(jonathan, {"op": "change", "person": JONATHAN, "statement": text,
                                 "assertion": passkey.assertion(text.encode("utf-8"), ORIGIN),
                                 "credential": passkeys.b64u_encode(passkey.credential_id)}, timeout=60)
     if not (answer.get("ok") and answer["outcome"]["outcome"] == "accepted"):
-        raise DarkLineError(f"Maya's signed change was not accepted: {answer}")
+        raise DarkLineError(f"Jonathan's signed change was not accepted: {answer}")
 
 
-def _read(maya: Path, names: dict[str, str]) -> dict:
-    """What pagedata reads on Maya's copy: for each helper, heard or not heard, lit or dark, for
+def _read(jonathan: Path, names: dict[str, str]) -> dict:
+    """What pagedata reads on Jonathan's copy: for each helper, heard or not heard, lit or dark, for
     the one current version."""
-    with PageData(maya) as pd:
+    with PageData(jonathan) as pd:
         current = [v for v in pd.changes()["changes"] if v["current"]]
         helpers = pd.helpers()
         version = current[0]["id"]
@@ -448,10 +448,10 @@ def _read(maya: Path, names: dict[str, str]) -> dict:
             "coverage": f"{helpers['coverage']}; {graph['coverage'].split('; ', 1)[-1]}"}
 
 
-def _works(maya: Path, names: dict[str, str], version: str) -> dict:
-    """The label of every piece of work, from Maya's change log, with each work's files."""
-    labelled = labels.labels_of(labels.read_log(maya / "changes.jsonl"), version)
-    with PageData(maya) as pd:
+def _works(jonathan: Path, names: dict[str, str], version: str) -> dict:
+    """The label of every piece of work, from Jonathan's change log, with each work's files."""
+    labelled = labels.labels_of(labels.read_log(jonathan / "changes.jsonl"), version)
+    with PageData(jonathan) as pd:
         graph = pd.graph()
     name = {i["id"]: i["name"] for i in graph["items"]}
     files: dict[str, list[str]] = {}
@@ -483,7 +483,7 @@ def run_scene(root, kind: str, say=print) -> dict:
     choice = {c.title: c.id for c in v1.adds}
     v2_drops = [c.title for c in v1.adds if c.id in v2.goes]
     passkey = passkeys.SoftwarePasskey()
-    names = {hooks.agent_item_id(n, SESSION[n]): WHO[n] for n in (MAYA, THEO)}
+    names = {hooks.agent_item_id(n, SESSION[n]): WHO[n] for n in (JONATHAN, MATTHEW)}
     result: dict = {"kind": kind, "root": str(root), "points": {}, "pids": {"up": [], "helper": []}}
     procs: list[subprocess.Popen] = []  # every `up` started, added the moment it starts
     helpers: list[Helper] = []
@@ -492,13 +492,13 @@ def run_scene(root, kind: str, say=print) -> dict:
         say(text)
 
     def point(key: str, title: str) -> dict:
-        got = _read(maya, names)
+        got = _read(jonathan, names)
         result["points"][key] = got
-        line(f"pagedata on Maya's copy, {title} (version {got['version']}):")
-        for who in (WHO[THEO], WHO[MAYA]):
+        line(f"pagedata on Jonathan's copy, {title} (version {got['version']}):")
+        for who in (WHO[MATTHEW], WHO[JONATHAN]):
             row = got["helpers"].get(who)
             if row is None:
-                line(f"  {who}: not in the graph on Maya's copy (no line)")
+                line(f"  {who}: not in the graph on Jonathan's copy (no line)")
                 continue
             line(f"  {who} ({row['agent']}): {'heard' if row['heard'] else 'not heard'}, "
                  f"line {'no line' if row['lit'] is None else 'lit' if row['lit'] else 'dark'}")
@@ -509,64 +509,64 @@ def run_scene(root, kind: str, say=print) -> dict:
         line(f"The dark line, kind: {kind}. Folder: {root}")
         line("What is real: the gatekeeper (`up`) on each laptop copy, the hooks program, the sorting, the labels, the")
         line("sync and the signing are the product as it runs. What is made on purpose: the failure, and the helper:")
-        line("Theo's helper and Maya's helper are scripted programs that run the real hooks exactly as Claude Code does")
+        line("Matthew's helper and Jonathan's helper are scripted programs that run the real hooks exactly as Claude Code does")
         line("(the same JSON on stdin). The passkey is a software passkey made for this scene; it protects nothing.")
         line()
         world = _build_world(root, passkey)
-        maya, theo, shared = world["copies"][MAYA], world["copies"][THEO], world["shared"]
-        both = [maya, theo]
+        jonathan, matthew, shared = world["copies"][JONATHAN], world["copies"][MATTHEW], world["shared"]
+        both = [jonathan, matthew]
         up = {}
-        for n, copy in ((MAYA, maya), (THEO, theo)):
+        for n, copy in ((JONATHAN, jonathan), (MATTHEW, matthew)):
             up[n] = _start_up(copy, shared, HELPER_OF[n], root / "logs" / f"{n}-up.log", procs)
         result["pids"]["up"] += [p.pid for p in procs]
-        line(f"1. Two laptop copies, each with its own `up`: Maya's (process id {up[MAYA].pid}) and Theo's "
-             f"(process id {up[THEO].pid}), sharing {shared}.")
-        _sign(maya, passkey, v1_text)
+        line(f"1. Two laptop copies, each with its own `up`: Jonathan's (process id {up[JONATHAN].pid}) and Matthew's "
+             f"(process id {up[MATTHEW].pid}), sharing {shared}.")
+        _sign(jonathan, passkey, v1_text)
         _swap(both)
-        line(f"2. Maya signs {v1.version}: \"{v1.sentence}\".")
-        theo_helper = Helper(theo, root / "work" / THEO, THEO, SESSION[THEO], root / "logs" / "theo-helper.log")
-        maya_helper = Helper(maya, root / "work" / MAYA, MAYA, SESSION[MAYA], root / "logs" / "maya-helper.log")
-        helpers += [theo_helper, maya_helper]
-        result["pids"]["helper"] += [theo_helper.pid, maya_helper.pid]
-        for h in (theo_helper, maya_helper):
+        line(f"2. Jonathan signs {v1.version}: \"{v1.sentence}\".")
+        matthew_helper = Helper(matthew, root / "work" / MATTHEW, MATTHEW, SESSION[MATTHEW], root / "logs" / "matthew-helper.log")
+        jonathan_helper = Helper(jonathan, root / "work" / JONATHAN, JONATHAN, SESSION[JONATHAN], root / "logs" / "jonathan-helper.log")
+        helpers += [matthew_helper, jonathan_helper]
+        result["pids"]["helper"] += [matthew_helper.pid, jonathan_helper.pid]
+        for h in (matthew_helper, jonathan_helper):
             answer = h.step("hook", event="SessionStart", extra={"source": "startup"})
             if answer["code"] != 0:
                 raise DarkLineError(f"a session start failed: {answer}")
         task, path = FIRST_TASK
-        for h, (title, file) in ((theo_helper, (task, path)), (maya_helper, MAYA_TASK)):
+        for h, (title, file) in ((matthew_helper, (task, path)), (jonathan_helper, JONATHAN_TASK)):
             claimed = h.step("claim", choice=choice[title], title=title)
             if claimed["code"] != 0:
                 raise DarkLineError(f"a task was not taken: {claimed}")
             h.step("write", path=file)
-        line(f"3. Theo's helper (process id {theo_helper.pid}) takes the task \"{task}\" and touches {path}; "
-             f"Maya's helper (process id {maya_helper.pid}) takes \"{MAYA_TASK[0]}\" and touches {MAYA_TASK[1]}.")
+        line(f"3. Matthew's helper (process id {matthew_helper.pid}) takes the task \"{task}\" and touches {path}; "
+             f"Jonathan's helper (process id {jonathan_helper.pid}) takes \"{JONATHAN_TASK[0]}\" and touches {JONATHAN_TASK[1]}.")
         _swap(both)
         point("before", "after version 1, before the failure")
         line()
 
         # the failure, made on purpose
         if kind == "gatekeeper":
-            said = miss_gatekeeper(theo)
-            up[THEO].wait(timeout=30)
+            said = miss_gatekeeper(matthew)
+            up[MATTHEW].wait(timeout=30)
         else:
-            said = miss_helper(theo_helper.pid, theo_helper.folder)
-            theo_helper.proc.wait(timeout=30)
+            said = miss_helper(matthew_helper.pid, matthew_helper.folder)
+            matthew_helper.proc.wait(timeout=30)
         line(f"4. {said}")
         result["miss"] = said
-        _sign(maya, passkey, v2_text)
-        line(f"5. Maya signs {v2.version}: \"{v2.sentence}\" (it drops {' and '.join(v2_drops)}).")
-        answer = maya_helper.step("hook", event="UserPromptSubmit")
+        _sign(jonathan, passkey, v2_text)
+        line(f"5. Jonathan signs {v2.version}: \"{v2.sentence}\" (it drops {' and '.join(v2_drops)}).")
+        answer = jonathan_helper.step("hook", event="UserPromptSubmit")
         if not answer["output"] or v2.sentence not in answer["output"]["hookSpecificOutput"]["additionalContext"]:
-            raise DarkLineError("Maya's helper did not hear her words")
+            raise DarkLineError("Jonathan's helper did not hear his words")
         if kind == "helper":
-            _swap(both)  # Theo's gatekeeper is up, so version 2 reaches his copy; his helper is not there to hear it
-        line("   Maya's helper takes its next step and hears her words.")
+            _swap(both)  # Matthew's gatekeeper is up, so version 2 reaches his copy; his helper is not there to hear it
+        line("   Jonathan's helper takes its next step and hears his words.")
         if kind == "gatekeeper":
             title, files = MEANWHILE_TASK
-            theo_helper.step("claim", choice=choice[title], title=title)
-            quiet = [theo_helper.step("write", path=f)["output"] for f in files]
+            matthew_helper.step("claim", choice=choice[title], title=title)
+            quiet = [matthew_helper.step("write", path=f)["output"] for f in files]
             result["meanwhile_told"] = quiet
-            line(f"6. The gatekeeper on Theo's laptop is down and his helper keeps working: it takes the task "
+            line(f"6. The gatekeeper on Matthew's laptop is down and his helper keeps working: it takes the task "
                  f"\"{title}\" and touches {' and '.join(files)}. The hooks let the work through and note it; "
                  "nothing is heard.")
             if any(q is not None for q in quiet):
@@ -578,64 +578,64 @@ def run_scene(root, kind: str, say=print) -> dict:
 
         # the failure ends
         if kind == "gatekeeper":
-            said, proc = back_gatekeeper(theo)
+            said, proc = back_gatekeeper(matthew)
             procs.append(proc)
             result["pids"]["up"].append(proc.pid)
             line(f"7. {said}")
-            line("   It took in the notes before it served anything. Maya's and Theo's copies swap records.")
+            line("   It took in the notes before it served anything. Jonathan's and Matthew's copies swap records.")
             _swap(both)
         else:
             said = back_helper()
             line(f"7. {said}")
-            theo_helper = Helper(theo, root / "work" / THEO, THEO, SESSION[THEO], root / "logs" / "theo-helper.log")
-            helpers.append(theo_helper)
-            result["pids"]["helper"].append(theo_helper.pid)
-            line(f"   Theo's helper starts a new session of the same conversation (process id {theo_helper.pid}).")
+            matthew_helper = Helper(matthew, root / "work" / MATTHEW, MATTHEW, SESSION[MATTHEW], root / "logs" / "matthew-helper.log")
+            helpers.append(matthew_helper)
+            result["pids"]["helper"].append(matthew_helper.pid)
+            line(f"   Matthew's helper starts a new session of the same conversation (process id {matthew_helper.pid}).")
         result["back"] = said
         point("after_back", "after it is back, before the helper's next step")
         if kind == "gatekeeper":
-            nxt = theo_helper.step("hook", event="UserPromptSubmit")
+            nxt = matthew_helper.step("hook", event="UserPromptSubmit")
             what = "the helper's next step (a prompt)"
         else:
-            nxt = theo_helper.step("hook", event="SessionStart", extra={"source": "resume"})
+            nxt = matthew_helper.step("hook", event="SessionStart", extra={"source": "resume"})
             what = "the new session's start, before its first step"
         told = (nxt["output"] or {}).get("hookSpecificOutput", {}).get("additionalContext", "")
         result["told"] = told
-        result["told_has_maya_words"] = v2.sentence in told
-        line(f"8. {what}: the hook gives Theo's helper "
-             f"{'Maya' + chr(39) + 's words, \"' + v2.sentence + '\"' if result['told_has_maya_words'] else 'nothing of Maya' + chr(39) + 's words'}.")
+        result["told_has_jonathan_words"] = v2.sentence in told
+        line(f"8. {what}: the hook gives Matthew's helper "
+             f"{'Jonathan' + chr(39) + 's words, \"' + v2.sentence + '\"' if result['told_has_jonathan_words'] else 'nothing of Jonathan' + chr(39) + 's words'}.")
         _swap(both)
         point("after_told", "after the helper hears")
         line()
-        done = _works(maya, names, v2.version)
+        done = _works(jonathan, names, v2.version)
         result["works"] = done["works"]
-        line(f"The label of every piece of work (from Maya's change log, {done['coverage']}):")
+        line(f"The label of every piece of work (from Jonathan's change log, {done['coverage']}):")
         for w in done["works"]:
             line(f"  {w['title']} ({w['work']}, {w['who']}; files {', '.join(w['files']) or 'none'}): {w['label']}")
-        theo_works = [w for w in done["works"] if w["who"] == WHO[THEO]]
+        matthew_works = [w for w in done["works"] if w["who"] == WHO[MATTHEW]]
 
         def row(point_key):
             return result["points"][point_key]["helpers"]
 
         checks = {
-            "after the failure Theo's helper is not heard (dark) on Maya's copy":
-                row("during").get(WHO[THEO], {}).get("heard") is False
-                and row("during").get(WHO[THEO], {}).get("lit") is False,
+            "after the failure Matthew's helper is not heard (dark) on Jonathan's copy":
+                row("during").get(WHO[MATTHEW], {}).get("heard") is False
+                and row("during").get(WHO[MATTHEW], {}).get("lit") is False,
             "after the failure every other helper is heard (lit)":
-                row("during").get(WHO[MAYA], {}).get("heard") is True
-                and all(r["heard"] and r["lit"] for who, r in row("during").items() if who != WHO[THEO]),
-            "after it is back the helper hears Maya's words before its next action": result["told_has_maya_words"],
-            "after it is back Theo's helper is heard and its line is lit":
-                row("after_told").get(WHO[THEO], {}).get("heard") is True
-                and row("after_told").get(WHO[THEO], {}).get("lit") is True,
+                row("during").get(WHO[JONATHAN], {}).get("heard") is True
+                and all(r["heard"] and r["lit"] for who, r in row("during").items() if who != WHO[MATTHEW]),
+            "after it is back the helper hears Jonathan's words before its next action": result["told_has_jonathan_words"],
+            "after it is back Matthew's helper is heard and its line is lit":
+                row("after_told").get(WHO[MATTHEW], {}).get("heard") is True
+                and row("after_told").get(WHO[MATTHEW], {}).get("lit") is True,
         }
         if kind == "gatekeeper":
-            meanwhile = [w for w in theo_works if sorted(w["files"]) == sorted(MEANWHILE_TASK[1])]
+            meanwhile = [w for w in matthew_works if sorted(w["files"]) == sorted(MEANWHILE_TASK[1])]
             checks["the two files touched meanwhile belong to work labelled built before it heard"] = (
                 len(meanwhile) == 1 and meanwhile[0]["label"] == labels.BEFORE_HEARD)
         else:
             checks["the helper built nothing while it was down"] = all(
-                w["label"] == labels.BEFORE_CHANGE for w in theo_works) and len(theo_works) == 1
+                w["label"] == labels.BEFORE_CHANGE for w in matthew_works) and len(matthew_works) == 1
         result["checks"] = checks
         result["ok"] = all(checks.values())
         line()
@@ -646,7 +646,7 @@ def run_scene(root, kind: str, say=print) -> dict:
             "points": {k: {who: (r["heard"], r["lit"]) for who, r in p["helpers"].items()}
                        for k, p in result["points"].items()},
             "works": sorted((w["title"], w["who"], w["label"], tuple(w["files"])) for w in done["works"]),
-            "told_has_maya_words": result["told_has_maya_words"]}
+            "told_has_jonathan_words": result["told_has_jonathan_words"]}
         return result
     finally:
         for h in helpers:

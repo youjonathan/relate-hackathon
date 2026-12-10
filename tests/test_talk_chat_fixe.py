@@ -70,8 +70,8 @@ def test_105_150_and_1000_lines_drain_to_unread_zero_with_no_call_to_the_model(f
     for n in (105, 150, 1000):
         count = [n]
         patch_news(monkeypatch, count)
-        talkchat.write_state(fullpage.copy, "maya", talkchat.empty_state())
-        talknext.write_state(fullpage.copy, "maya", talknext.empty_state())
+        talkchat.write_state(fullpage.copy, "jonathan", talkchat.empty_state())
+        talknext.write_state(fullpage.copy, "jonathan", talknext.empty_state())
         calls = standin.calls
         f = feed(fullpage)
         assert things(f) == [f"Thing {i} happened." for i in range(SHOWN)] and news_of(f)[-1]["text"] == f"and {n - SHOWN} more"
@@ -114,11 +114,11 @@ def test_a_read_that_keeps_nothing_marks_nothing_read(fullpage, monkeypatch):
     f = feed(fullpage)
     before = f["you"]["unread"]
     status, got = fullpage.post("/api/talk/chat/read", {"conversation": "you", "news": ["news:event-0005"]})   # it drew none of the waiting lines
-    assert status == 200 and talkchat.read_state(fullpage.copy, "maya")["news"] == [] and got["you"]["unread"] == before
-    assert talknext.read_state(fullpage.copy, "maya")["looked_at"] == ""
+    assert status == 200 and talkchat.read_state(fullpage.copy, "jonathan")["news"] == [] and got["you"]["unread"] == before
+    assert talknext.read_state(fullpage.copy, "jonathan")["looked_at"] == ""
     fullpage.post("/api/talk/chat/read", {"conversation": "you", "news": ["news:event-0000", "news:event-0001", "news:event-0003"]})   # a gap: the run stops
-    assert [k["id"] for k in talkchat.read_state(fullpage.copy, "maya")["news"]] == ["news:event-0000", "news:event-0001"]
-    assert talknext.read_state(fullpage.copy, "maya")["looked_at"] == "2026-11-28T10:00:01Z"
+    assert [k["id"] for k in talkchat.read_state(fullpage.copy, "jonathan")["news"]] == ["news:event-0000", "news:event-0001"]
+    assert talknext.read_state(fullpage.copy, "jonathan")["looked_at"] == "2026-11-28T10:00:01Z"
 
 
 def test_a_line_that_arrives_between_the_refresh_and_the_read_is_not_kept_or_counted_read(fullpage, monkeypatch):
@@ -127,7 +127,7 @@ def test_a_line_that_arrives_between_the_refresh_and_the_read_is_not_kept_or_cou
     f = feed(fullpage)
     count[0] = 4                                                                                 # it arrives now; the page drew three
     dock_read(fullpage, f)
-    assert [k["id"] for k in talkchat.read_state(fullpage.copy, "maya")["news"]] == ["news:event-0000", "news:event-0001", "news:event-0002"]
+    assert [k["id"] for k in talkchat.read_state(fullpage.copy, "jonathan")["news"]] == ["news:event-0000", "news:event-0001", "news:event-0002"]
     after = feed(fullpage)
     assert things(after)[-1] == "Thing 3 happened." and after["you"]["unread"] == 1
 
@@ -148,8 +148,8 @@ def test_the_news_trim_keeps_the_newest_100_by_time_and_remembers_the_tied_ids()
 
 
 def test_a_kept_message_line_turns_from_has_not_heard_to_heard_at(fullpage, monkeypatch):
-    unheard = "Maya sent theo-codex-1 a message at 2026-11-28T11:00:00Z: “Hi”. It has not heard it yet."
-    heard = "Maya sent theo-codex-1 a message at 2026-11-28T11:00:00Z: “Hi”. It heard it at 2026-11-28T11:07:00Z."
+    unheard = "Jonathan sent matthew-codex-1 a message at 2026-11-28T11:00:00Z: “Hi”. It has not heard it yet."
+    heard = "Jonathan sent matthew-codex-1 a message at 2026-11-28T11:00:00Z: “Hi”. It heard it at 2026-11-28T11:07:00Z."
     patch_news(monkeypatch, [1], text=unheard)
     f = feed(fullpage)
     assert "It has not heard it yet." in news_of(f)[0]["text"]

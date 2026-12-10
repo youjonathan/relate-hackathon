@@ -27,13 +27,13 @@ os.environ["DO_NOT_TRACK"] = "1"
 from gatekeeper import client, hooks, keys, sorting  # noqa: E402
 from gatekeeper.copy import Copy, install_slip  # noqa: E402
 from gatekeeper.pagedata import ReadOnlyConnection  # noqa: E402
-from test_changes import World, first, second, b64, L, MAYA  # noqa: E402
+from test_changes import World, first, second, b64, L, JONATHAN  # noqa: E402
 
 PYTHON = str(REPO / ".venv" / "bin" / "python")  # a worktree's .venv is a link to the main checkout's
 EVIDENCE = Path("/Users/jonathanyou/Obsidian Vault/Projects/Relate Hackathon/Evidence/Codex listeners 2026-12-05")
 OLD_CHECK = EVIDENCE.parent / "Fable review 2 2026-11-27" / "codex-local-model-check"
-CHOICE, TITLE = "choice-laptop-drag", "drag handles"
-SIGNED_SENTENCE = "Volunteers sign up by text message, not in an app."
+CHOICE, TITLE = "choice-laptop-copyalerts", "alert badge"
+SIGNED_SENTENCE = "You paste earlier copies from the keyboard, not from an app."
 SCENARIOS = ("codeword", "tell", "stop", "stophook", "wake")
 MODE = {"tell": "tell", "stop": "stop", "stophook": "tell", "wake": "tell"}
 DELAY = {"tell": 1.0, "stop": 1.0, "stophook": 3.0, "codeword": 0.0, "wake": 0.0}  # stand-in thinking time
@@ -142,7 +142,7 @@ def make_world(root: Path, mode: str, proj: Path):
         time.sleep(0.2)
     sign(world, first())
     inst = subprocess.run([PYTHON, "-m", "gatekeeper.hooks", "install", str(proj), "--copy", str(world.laptop),
-                           "--person", MAYA, "--mode", mode, "--codex"], capture_output=True, text=True,
+                           "--person", JONATHAN, "--mode", mode, "--codex"], capture_output=True, text=True,
                           env={**env, "HOME": os.environ["HOME"]})
     if inst.returncode:
         raise SystemExit(f"install failed: {inst.stdout} {inst.stderr}")
@@ -150,7 +150,7 @@ def make_world(root: Path, mode: str, proj: Path):
 
 
 def sign(world, text):
-    answer = client.call(world.laptop, {"op": "change", "person": MAYA, "statement": text,
+    answer = client.call(world.laptop, {"op": "change", "person": JONATHAN, "statement": text,
                                         "assertion": world.sign(text), "credential": world.credential()}, timeout=30)
     assert answer["ok"] and answer["outcome"]["outcome"] == "accepted", answer
     return answer["outcome"]
@@ -229,7 +229,7 @@ def prompt_text(laptop: Path) -> str:
         "Step 5: if you heard a sentence from a person, record your own one-line reading of the change with the say-back command "
         "the hooks named in that message, as a single command alone. "
         f"The command that records the task in step 1 is: {claim} "
-        "Your task is the drag handles part of the plan. If you are told that part was dropped, that was your task: stop making files, but still do steps 4 and 5.")
+        "Your task is the alert badge part of the plan. If you are told that part was dropped, that was your task: stop making files, but still do steps 4 and 5.")
 
 
 def standin_scenario(name: str, laptop: Path | None) -> list[dict]:
@@ -543,7 +543,7 @@ def run_wake(args, root: Path, out: Path, max_seconds: int) -> dict:
     wait_for(lambda: False, 1)
     result["turn_started_by_itself"] = got
     if got:
-        wait_for(lambda: "Volunteers sign up by text" in screen_text(ctrl).split("A person on your team made a change")[-1]
+        wait_for(lambda: "You paste earlier copies from the keyboard" in screen_text(ctrl).split("A person on your team made a change")[-1]
                  or "Heard it" in screen_text(ctrl), 120)
         time.sleep(3)
     drive(ctrl, "snap 04-after-queue")

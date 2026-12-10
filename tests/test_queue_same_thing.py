@@ -11,7 +11,7 @@ from gatekeeper import builtstate, queuestate
 from gatekeeper.pagedata import PageData
 from test_always_on import ENV
 from test_app_writes import Page, free_port
-from test_built_reads import (A, B, C, D, MAYA, P1, P2, WA, WB, Team, dep_id, team, world)  # noqa: F401
+from test_built_reads import (A, B, C, D, JONATHAN, P1, P2, WA, WB, Team, dep_id, team, world)  # noqa: F401
 
 WC = "work-laptop-c"
 
@@ -22,7 +22,7 @@ def switches_off(monkeypatch):
 
 
 def story(team):
-    """A's session added sqlalchemy and created src/db.py (Reminders); B added peewee (Shift tables)."""
+    """A's session added sqlalchemy and created src/db.py (Laptop link); B added peewee (History)."""
     team.created(WA, "src/db.py")
     team.added(WB, "pypi:peewee")
 
@@ -31,7 +31,7 @@ def same_things(answer):
     return [i for i in answer["items"] if i["kind"] == "same-thing"]
 
 
-def ask(world, person="maya"):
+def ask(world, person="jonathan"):
     with PageData(world.laptop) as data:
         return data.queue(person)
 
@@ -47,9 +47,9 @@ def test_with_the_switch_off_there_is_no_card_and_the_answer_is_the_old_one(team
         raise AssertionError("builtstate was read with the switch off")
     monkeypatch.setattr(builtstate, "same_kind", never)
     with PageData(team.world.laptop) as data:
-        answer = data.queue("maya")
-        research = data.research("maya")
-        old = queuestate.build(research, lambda idea: None, queuestate.read_state(data.root, "maya"), "maya")
+        answer = data.queue("jonathan")
+        research = data.research("jonathan")
+        old = queuestate.build(research, lambda idea: None, queuestate.read_state(data.root, "jonathan"), "jonathan")
     assert same_things(answer) == []
     assert {k: v for k, v in answer.items() if k != "marks"} == {k: v for k, v in old.items() if k != "marks"}
 
@@ -63,8 +63,8 @@ def test_with_the_switch_on_one_card_has_the_designs_words(team, monkeypatch):
     assert pair["a"]["work"] == WA
     assert card == {
         "id": key_id(pair["key"]), "kind": "same-thing",
-        "title": f'Is this the same thing? {MAYA.capitalize()}\'s helper added "sqlalchemy" and created "src/db.py" for Reminders, '
-                 f'and A helper added "peewee" for Shift tables. Both are about the database.',
+        "title": f'Is this the same thing? {JONATHAN.capitalize()}\'s helper added "sqlalchemy" and created "src/db.py" for Laptop link, '
+                 f'and A helper added "peewee" for History. Both are about the database.',
         "why": "Whether two helpers' work is the same thing is the team's call", "at": pair["at"], "opens": "#/new",
         "parts": sorted([P1, P2]), "helper_waiting": False}
 
@@ -79,8 +79,8 @@ def test_a_person_for_each_side_and_libraries_only_end_in_database_libraries(wor
     t.added(WB, "pypi:peewee")
     monkeypatch.setenv("RELATE_SWITCHES_ON", "built")
     [card] = same_things(ask(world))
-    assert card["title"] == (f'Is this the same thing? {MAYA.capitalize()}\'s helper added "sqlalchemy" for Reminders, and '
-                             f'{MAYA.capitalize()}\'s helper added "peewee" for Shift tables. Both are database libraries.')
+    assert card["title"] == (f'Is this the same thing? {JONATHAN.capitalize()}\'s helper added "sqlalchemy" for Laptop link, and '
+                             f'{JONATHAN.capitalize()}\'s helper added "peewee" for History. Both are database libraries.')
 
 
 def test_names_are_cut_and_at_most_two_a_side_then_more(world, monkeypatch):
@@ -96,7 +96,7 @@ def test_names_are_cut_and_at_most_two_a_side_then_more(world, monkeypatch):
     monkeypatch.setenv("RELATE_SWITCHES_ON", "built")
     [card] = same_things(ask(world))
     title = card["title"]
-    assert 'A helper added "sqlalchemy" and created "src/db.py" and 1 more for Reminders' in title
+    assert 'A helper added "sqlalchemy" and created "src/db.py" and 1 more for Laptop link' in title
     assert '"src/' + "x" * 35 + '…"' in title and "x" * 40 not in title
     assert title.endswith("Both are about the database.") and "\n" not in title
 
@@ -122,10 +122,10 @@ def test_leaving_a_card_keeps_it_away_for_that_person_only_and_a_new_pair_is_a_n
     monkeypatch.setenv("RELATE_SWITCHES_ON", "built")
     [card] = same_things(ask(team.world))
     with PageData(team.world.laptop) as data:
-        code, a = queuestate.QueueWrites(team.world.laptop, "maya", data.queue).seen({"dismiss": card["id"]})
+        code, a = queuestate.QueueWrites(team.world.laptop, "jonathan", data.queue).seen({"dismiss": card["id"]})
     assert code == 200 and same_things(a) == [] and a["counts"]["dismissed"] == 1
     assert same_things(ask(team.world)) == [] and a["counts"]["dismissed"] == ask(team.world)["counts"]["dismissed"]
-    assert len(same_things(ask(team.world, "theo"))) == 1
+    assert len(same_things(ask(team.world, "matthew"))) == 1
     team.agent("agent-laptop-e", "shop-3a4b5c6d", person=False)
     team.work(WC, P2, "agent-laptop-e")
     team.added(WC, "pypi:pony")
@@ -143,7 +143,7 @@ def test_over_http_the_card_comes_with_the_switch_and_dismiss_removes_it(team, m
     story(team)
     team.world.close_all()
     monkeypatch.setitem(ENV, "RELATE_SWITCHES_ON", "built")
-    page = Page(team.world.laptop, free_port(), person="maya")
+    page = Page(team.world.laptop, free_port(), person="jonathan")
     try:
         code, a = page.get("/api/queue")
         [card] = same_things(a)
@@ -160,13 +160,13 @@ def test_a_card_the_person_was_never_asked_is_new_since_their_last_look_whatever
     story(team)
     with PageData(team.world.laptop) as data:
         assert ask(team.world)["since"] == []   # no look yet: nothing is new
-        queuestate.QueueWrites(team.world.laptop, "maya", data.queue).seen({"seen": True})
+        queuestate.QueueWrites(team.world.laptop, "jonathan", data.queue).seen({"seen": True})
         [card] = same_things(ask(team.world))
         assert ask(team.world)["since"] == []   # asked at that look
-        state = queuestate.read_state(team.world.laptop, "maya")
+        state = queuestate.read_state(team.world.laptop, "jonathan")
         state["asked"] = [i for i in state["asked"] if i != card["id"]]
         state["seen_at"] = "2999-01-01T00:00:00Z"   # a look later than the card's own time
-        queuestate.write_state(team.world.laptop, "maya", state)
+        queuestate.write_state(team.world.laptop, "jonathan", state)
         assert ask(team.world)["since"] == [card["id"]]
         for other in ("judgment:x",):
             assert other not in ask(team.world)["since"]
@@ -177,6 +177,6 @@ def test_opening_a_card_takes_it_out_of_the_queue(team, monkeypatch):
     monkeypatch.setenv("RELATE_SWITCHES_ON", "built")
     [card] = same_things(ask(team.world))
     with PageData(team.world.laptop) as data:
-        code, a = queuestate.QueueWrites(team.world.laptop, "maya", data.queue).seen({"opened": card["id"]})
+        code, a = queuestate.QueueWrites(team.world.laptop, "jonathan", data.queue).seen({"opened": card["id"]})
     assert code == 200 and same_things(a) == [] and same_things(ask(team.world)) == []
-    assert queuestate.read_state(team.world.laptop, "maya")["settled"][card["id"]] == "opened"
+    assert queuestate.read_state(team.world.laptop, "jonathan")["settled"][card["id"]] == "opened"

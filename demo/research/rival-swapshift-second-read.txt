@@ -1,6 +1,0 @@
-Made up for the saved example; not a real page.
-Entry: SwapShift
-A calendar app where volunteers drag a shift onto a colleague to trade it.
-The page now adds a text-message reminder the day before a shift, and an
-organizer dashboard that lists who is coming. Sign-in is still with a Google
-account.

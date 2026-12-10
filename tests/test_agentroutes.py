@@ -105,11 +105,11 @@ def test_state_text_uses_the_summarys_words():
 
 
 def test_plan_line_says_whether_the_session_heard_every_current_version():
-    plan = {"versions": [{"id": "v2", "sentence": "volunteers use an app"}],
+    plan = {"versions": [{"id": "v2", "sentence": "you paste earlier copies from the keyboard, not from an app"}],
             "not_live": [{"id": "gone", "title": "Gone"}]}
     assert agentroutes.plan_line({"not_heard": []}, "p", plan) == {"on_current": True, "line": "On the current plan"}
     assert agentroutes.plan_line({"not_heard": ["v2"]}, "p", plan) == {
-        "on_current": False, "line": "Still on the old plan: it has not heard “volunteers use an app”"}
+        "on_current": False, "line": "Still on the old plan: it has not heard “you paste earlier copies from the keyboard, not from an app”"}
     assert agentroutes.plan_line({"not_heard": []}, "gone", plan) == {
         "on_current": False, "line": "Its part is no longer in the plan"}
     assert agentroutes.plan_line(None, "p", plan) == {"on_current": None, "line": "Not known yet"}
@@ -303,7 +303,7 @@ def test_reading_with_no_run_and_starting_with_no_run(page):
     plan = answer["plan"]
     assert plan["version"]["id"] and plan["version"]["sentence"] and plan["fork"] is False
     parts = {p["id"]: p for p in plan["parts"]}
-    assert parts[CHOICE_MATCH]["title"] == "Shift tables" and parts[CHOICE_MATCH]["can_start"] is True
+    assert parts[CHOICE_MATCH]["title"] == "History" and parts[CHOICE_MATCH]["can_start"] is True
     assert parts[CHOICE_MATCH]["why_not"] is None and parts[CHOICE_MATCH]["done_when"] is None
     # a second read inside 5 seconds answers from what it kept, and fast
     again = time.monotonic()
@@ -343,7 +343,7 @@ def test_a_run_from_the_screen_start_one_more_the_diff_and_a_merge_click(page, k
                       "the first helper")
     assert answer["state"] == "running" and answer["state_text"] == "Working"
     assert answer["can_merge"] is False and answer["merge_why_not"] == "It is still working"
-    assert answer["part"] == {"id": CHOICE_MATCH, "title": "Shift tables"} and answer["program"] == "claude"
+    assert answer["part"] == {"id": CHOICE_MATCH, "title": "History"} and answer["program"] == "claude"
     assert answer["program_name"] == "Claude Code" and answer["merge"] is None
     run = page.get("/api/agents")[1]["run"]
     assert run["id"] == run_id and run["running"] is True and run["cap_text"] == "6h" and run["helpers"] == 1
@@ -375,8 +375,8 @@ def test_a_run_from_the_screen_start_one_more_the_diff_and_a_merge_click(page, k
     code, diff = page.get(f"/api/agents/{key}/diff")
     assert code == 200 and diff["key"] == key and diff["against"] == f"overnight/{run_id}/merged"
     assert diff["part"]["id"] == CHOICE_MATCH and diff["cut"] is False
-    assert [f["path"] for f in diff["files"]] == ["shift-tables.txt"] and diff["files"][0]["added"] == 1
-    assert "+work on Shift tables" in diff["diff"]
+    assert [f["path"] for f in diff["files"]] == ["history.txt"] and diff["files"][0]["added"] == 1
+    assert "+work on History" in diff["diff"]
 
     # nothing merges with no test command; give the ended run one, as a person would have given it at the start
     run_json = layout.RunPaths(layout.run_root(kitchen.home, run_id)).run_json
@@ -401,7 +401,7 @@ def test_a_run_from_the_screen_start_one_more_the_diff_and_a_merge_click(page, k
         "click-merge.json").read_text())["state"] == "done"
     # a merged branch's diff is what the merge brought in
     code, diff = page.get(f"/api/agents/{key}/diff")
-    assert code == 200 and "+work on Shift tables" in diff["diff"]
+    assert code == 200 and "+work on History" in diff["diff"]
     # nothing this server started stays a zombie
     wait_for(lambda: not zombies(), "no zombie child")
 
@@ -604,15 +604,15 @@ def test_a_helpers_decided_lines_are_matched_by_its_own_session_only(page, kitch
     wait_ended(page, None, "the run to end")
     record = json.loads(run_paths(kitchen, run_id).helper(1).record.read_text())
     assert record["session"]
-    mine = hooks.agent_item_id("maya", record["session"])
-    theirs = hooks.agent_item_id("maya", "a-teammates-own-session")
+    mine = hooks.agent_item_id("jonathan", record["session"])
+    theirs = hooks.agent_item_id("jonathan", "a-teammates-own-session")
 
     def line(agent, chose):
         return {"id": chose, "type": "choice", "chose": chose, "why": "because", "over": "", "at": "2026-12-05T10:00:00Z",
-                "helper": {"agent": agent, "name": "claude", "program": "claude-code", "laptop": "maya"},
-                "task": {"work": "w", "title": "Shift tables"}}
+                "helper": {"agent": agent, "name": "claude", "program": "claude-code", "laptop": "jonathan"},
+                "task": {"work": "w", "title": "History"}}
     monkeypatch.setattr(decided, "show", lambda copy, since=None: {
-        "copy": "maya", "decided": [line(mine, "its own choice"), line(theirs, "a person's choice on the same part")]})
+        "copy": "jonathan", "decided": [line(mine, "its own choice"), line(theirs, "a person's choice on the same part")]})
     page.server.agents_state.cache.clear()
     shown = agent_of(page, f"{run_id}/1")
     assert [d["chose"] for d in shown["decided"]] == ["its own choice"]
@@ -620,8 +620,8 @@ def test_a_helpers_decided_lines_are_matched_by_its_own_session_only(page, kitch
 
 def test_a_fork_shows_both_versions_and_no_parts(page, monkeypatch):
     real = agentroutes.plan.read_plan
-    versions = [{"id": "v1", "sentence": "volunteers use an app", "signer": "maya", "at": "2026-12-05T10:00:00Z"},
-                {"id": "v2", "sentence": "volunteers get texts", "signer": "theo", "at": "2026-12-05T11:00:00Z"}]
+    versions = [{"id": "v1", "sentence": "you paste earlier copies from the keyboard, not from an app", "signer": "jonathan", "at": "2026-12-05T10:00:00Z"},
+                {"id": "v2", "sentence": "you paste earlier copies from an app", "signer": "matthew", "at": "2026-12-05T11:00:00Z"}]
     monkeypatch.setattr(agentroutes.plan, "read_plan",
                         lambda copy, idea=None: {**real(copy, idea), "fork": True, "parts": [], "versions": versions})
     code, answer = page.get("/api/agents")
@@ -641,7 +641,7 @@ def test_a_part_that_needs_another_part_can_start_and_says_what_it_needs(page, m
     code, answer = page.get("/api/agents")
     parts = {p["id"]: p for p in answer["plan"]["parts"]}
     assert parts[SIGNIN]["can_start"] is True and parts[SIGNIN]["why_not"] is None
-    assert parts[SIGNIN]["needs"] == [{"id": CHOICE_MATCH, "title": "Shift tables"}]
+    assert parts[SIGNIN]["needs"] == [{"id": CHOICE_MATCH, "title": "History"}]
     assert parts[CHOICE_MATCH]["needs"] == [] and parts[CHOICE_MATCH]["can_start"] is True
 
 
@@ -792,7 +792,7 @@ def test_the_stored_token_is_replaced_in_a_parts_done_when_items(page, kitchen, 
     from gatekeeper.overnight import donewhen
     token = "sk-ant-oat01-MADEUPMADEUPMADEUP"
     monkeypatch.setattr(safety, "stored_token", lambda: token)
-    donewhen.save_draft(kitchen.home, {"id": CHOICE_MATCH, "title": "Shift tables"}, [f"it prints {token}", "it passes"])
+    donewhen.save_draft(kitchen.home, {"id": CHOICE_MATCH, "title": "History"}, [f"it prints {token}", "it passes"])
     code, answer = page.get("/api/agents")
     assert code == 200
     part = next(p for p in answer["plan"]["parts"] if p["id"] == CHOICE_MATCH)
@@ -911,10 +911,10 @@ def test_a_part_of_an_ended_run_is_not_taken_by_a_helper_that_left_no_ended_reco
 
 # ---- two agents on one part ----------------------------------------------------------------------------------
 
-def fake_session(name, part, ended=False, session_id=None, program="claude-code", laptop="priya", title="a task"):
+def fake_session(name, part, ended=False, session_id=None, program="claude-code", laptop="emma", title="a task"):
     return {"name": name, "program": program, "laptop": laptop, "session": session_id or "s-" + name, "ended": ended,
             "task": {"work": "w-" + name, "title": title, "at": "2026-12-05T10:00:00Z",
-                     "serves": [{"id": part, "title": "Shift tables"}]}}
+                     "serves": [{"id": part, "title": "History"}]}}
 
 
 def with_sessions(monkeypatch, *found):
@@ -925,17 +925,17 @@ def with_sessions(monkeypatch, *found):
 
 
 def test_a_part_two_running_sessions_work_on_carries_both_names_and_a_stopped_one_does_not_count(page, monkeypatch):
-    with_sessions(monkeypatch, fake_session("theo-codex-1", CHOICE_MATCH, program="codex", laptop="theo"),
-                  fake_session("priya-claude", CHOICE_MATCH), fake_session("old-one", CHOICE_MATCH, ended=True),
+    with_sessions(monkeypatch, fake_session("matthew-codex-1", CHOICE_MATCH, program="codex", laptop="matthew"),
+                  fake_session("emma-claude", CHOICE_MATCH), fake_session("old-one", CHOICE_MATCH, ended=True),
                   fake_session("alone", SIGNIN))
     code, answer = page.get("/api/agents")
     assert code == 200
     parts = {p["id"]: p for p in answer["plan"]["parts"]}
-    assert parts[CHOICE_MATCH]["working"] == [{"name": "priya-claude", "program": "claude-code", "laptop": "priya"},
-                                              {"name": "theo-codex-1", "program": "codex", "laptop": "theo"}]
+    assert parts[CHOICE_MATCH]["working"] == [{"name": "emma-claude", "program": "claude-code", "laptop": "emma"},
+                                              {"name": "matthew-codex-1", "program": "codex", "laptop": "matthew"}]
     assert parts[SIGNIN]["working"] == []   # one agent on a part is no mark
     # a stopped one leaves one running agent: no mark
-    with_sessions(monkeypatch, fake_session("priya-claude", CHOICE_MATCH), fake_session("old-one", CHOICE_MATCH, ended=True))
+    with_sessions(monkeypatch, fake_session("emma-claude", CHOICE_MATCH), fake_session("old-one", CHOICE_MATCH, ended=True))
     page.server.agents_state.cache.clear()
     parts = {p["id"]: p for p in page.get("/api/agents")[1]["plan"]["parts"]}
     assert parts[CHOICE_MATCH]["working"] == []
@@ -943,14 +943,14 @@ def test_a_part_two_running_sessions_work_on_carries_both_names_and_a_stopped_on
 
 def test_a_gone_helper_of_this_kit_does_not_count_on_a_part(page, monkeypatch):
     monkeypatch.setattr(agentroutes.runner, "stale_sessions", lambda home, exclude_run=None: {"s-gone"})
-    with_sessions(monkeypatch, fake_session("priya-claude", CHOICE_MATCH),
+    with_sessions(monkeypatch, fake_session("emma-claude", CHOICE_MATCH),
                   fake_session("helper-1", CHOICE_MATCH, session_id="s-gone"))
     parts = {p["id"]: p for p in page.get("/api/agents")[1]["plan"]["parts"]}
     assert parts[CHOICE_MATCH]["working"] == []
-    with_sessions(monkeypatch, fake_session("priya-claude", CHOICE_MATCH), fake_session("theo", CHOICE_MATCH))
+    with_sessions(monkeypatch, fake_session("emma-claude", CHOICE_MATCH), fake_session("matthew", CHOICE_MATCH))
     page.server.agents_state.cache.clear()
     parts = {p["id"]: p for p in page.get("/api/agents")[1]["plan"]["parts"]}
-    assert [w["name"] for w in parts[CHOICE_MATCH]["working"]] == ["priya-claude", "theo"]
+    assert [w["name"] for w in parts[CHOICE_MATCH]["working"]] == ["emma-claude", "matthew"]
 
 
 def test_a_dead_helper_of_the_run_that_is_going_does_not_count_on_a_part(page, kitchen, monkeypatch):
@@ -964,19 +964,19 @@ def test_a_dead_helper_of_the_run_that_is_going_does_not_count_on_a_part(page, k
     dead = run.helper(9)
     dead.root.mkdir(parents=True, exist_ok=True)
     dead.record.write_text(json.dumps({"n": 9, "session": "s-dead", "pid": 2 ** 30, "ended_at": None, "end_reason": None,
-                                       "part": {"id": CHOICE_MATCH, "title": "Shift tables"}}))
-    with_sessions(monkeypatch, fake_session("priya-claude", CHOICE_MATCH),
+                                       "part": {"id": CHOICE_MATCH, "title": "History"}}))
+    with_sessions(monkeypatch, fake_session("emma-claude", CHOICE_MATCH),
                   fake_session("helper-9", CHOICE_MATCH, session_id="s-dead"))
     page.server.agents_state.cache.clear()
     answer = page.get("/api/agents")[1]
     assert answer["run"]["running"] is True
     parts = {p["id"]: p for p in answer["plan"]["parts"]}
     assert parts[CHOICE_MATCH]["working"] == []   # one live session on the part: no mark
-    with_sessions(monkeypatch, fake_session("priya-claude", CHOICE_MATCH), fake_session("theo", CHOICE_MATCH),
+    with_sessions(monkeypatch, fake_session("emma-claude", CHOICE_MATCH), fake_session("matthew", CHOICE_MATCH),
                   fake_session("helper-9", CHOICE_MATCH, session_id="s-dead"))
     page.server.agents_state.cache.clear()
     parts = {p["id"]: p for p in page.get("/api/agents")[1]["plan"]["parts"]}
-    assert [w["name"] for w in parts[CHOICE_MATCH]["working"]] == ["priya-claude", "theo"]
+    assert [w["name"] for w in parts[CHOICE_MATCH]["working"]] == ["emma-claude", "matthew"]
     shutil.rmtree(dead.root)  # the run ends on its own, with its own helper only
     wait_ended(page, None, "the run to end")
     wait_for(lambda: not procs.alive(json.loads(run.run_json.read_text()).get("runner_pid")), "the runner to exit")
