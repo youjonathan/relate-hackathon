@@ -147,13 +147,15 @@ def test_each_answer_makes_an_unsigned_ask_answer_draft(app, answer):
     assert json.loads(draft["statement"]) == {"what": "ask answer", "person": JONATHAN, "copy": "laptop", "askanswer": draft["id"],
                                               "ask": ASK, "answer": answer, "words": "fine", "replaces": ""}
     assert (app.world.laptop / "drafts" / f"{draft['id']}.json").is_file()
-    app.up.stop()
-    assert items_of(app.world.laptop, "AskAnswer") == []   # nothing is recorded until it is confirmed
+    # the page reads come first: its read-only reader follows the store's log, and stopping the gatekeeper and
+    # reopening the store to count items checkpoints it under the reader
     status, listed = app.page.get("/api/drafts")
     assert draft["id"] not in {x["id"] for x in listed["drafts"]}
     status, card = app.page.get(f"/api/drafts/{draft['id']}")   # what the confirm card reads
     assert status == 200 and card["statement"] == draft["statement"] and card["reason"] == "fine"
     assert (WHAT in card["sentence"]) == (answer != "always") and ("npm-publish" in card["sentence"]) == (answer == "always")
+    app.up.stop()
+    assert items_of(app.world.laptop, "AskAnswer") == []   # nothing is recorded until it is confirmed
 
 
 def test_signing_the_draft_writes_the_answer_and_the_item_goes_away(app):
@@ -167,10 +169,40 @@ def test_signing_the_draft_writes_the_answer_and_the_item_goes_away(app):
     assert status == 200 and out["outcome"] == "accepted", out
     wait_for(lambda: queue_ids(app)[0] == [], "the answered ask to leave the queue")
     assert next_item(app) is None
+    status, again = app.page.post("/api/asks/drafts", {"ask": ASK, "answer": "no"})   # a page read: before the store is closed under its reader
+    assert status == 404 and again["ok"] is False and "not waiting" in again["reason"]
     assert app.up.stop() == 0
     assert items_of(app.world.laptop, "AskAnswer") == [draft["id"]]
-    status, again = app.page.post("/api/asks/drafts", {"ask": ASK, "answer": "no"})
-    assert status == 404 and again["ok"] is False and "not waiting" in again["reason"]
+
+
+def _writes_whose_read_fails(monkeypatch):
+    """An `AppWrites` whose page read answers `PageDataError` (the read-only reader could not answer), and an ask answer draft."""
+    from gatekeeper.pagedata import PageDataError
+    writes = object.__new__(appwrites.AppWrites)
+
+    class Data:
+        conn = None
+
+        def _read(self, build):
+            raise PageDataError("the read-only server refused a query")
+    writes.data = Data()
+    st = appwrites.rights.AskAnswerStatement(JONATHAN, "laptop", "askanswer-laptop-1", ASK, "once", "", "")
+    monkeypatch.setattr(writes, "_demo_draft", lambda draft_id: type("D", (), {"statement": st})())
+    return writes, st
+
+
+def test_a_read_the_page_cannot_make_answers_503_for_the_ask_draft(monkeypatch):
+    writes, _ = _writes_whose_read_fails(monkeypatch)
+    with pytest.raises(appwrites.WriteError) as e:
+        writes._get_ask_draft("askanswer-laptop-1")
+    assert e.value.status == 503 and "could not answer" in e.value.reason
+
+
+def test_a_read_the_page_cannot_make_answers_503_when_checking_the_ask_still_waits(monkeypatch):
+    writes, st = _writes_whose_read_fails(monkeypatch)
+    with pytest.raises(appwrites.WriteError) as e:
+        writes._check_ask_waiting(type("D", (), {"statement": st})())
+    assert e.value.status == 503 and "could not answer" in e.value.reason
 
 
 def test_a_draft_that_does_not_fit_is_refused(app):
