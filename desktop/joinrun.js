@@ -2,14 +2,14 @@
 // Runs the repo's `join` for the app and keeps its state (desktop/README.md, "Joining in the app").
 // joinArgs(opts) -> string[]: the arguments after the python program, starting ['-u', '-m', 'gatekeeper.join', code, '--events'],
 //   then '--no-project' when opts.project is null, '--home', opts.home when given, '--github', g when opts.github, '--person', p when opts.person,
-//   '--request-only' when opts.requestOnly, '--wait-seconds', String(n) when opts.waitSeconds, '--app-permission' when opts.appPermission,
+//   '--request-only' when opts.requestOnly, '--wait-seconds', String(n) when opts.waitSeconds,
 //   then '--answer', 'opencode=yes|no', '--answer', 'sentences=yes|no' and '--answer', 'sentences_agents=yes|no' for each answer given (in that order).
 //   opts: { code, github = null, person = null, project = null (absolute folder), home = null (absolute), requestOnly = false, waitSeconds = null,
-//           answers = null ({ opencode?, sentences?, sentences_agents?: 'yes'|'no' }), appPermission = false (`join` pushes and fetches with the
-//           permission the app keeps in the Keychain, through its own credential helper: the app never reads it), env = null (the child's
+//           answers = null ({ opencode?, sentences?, sentences_agents?: 'yes'|'no' }), env = null (the child's
 //           environment in place of the runner's) }
-// permissionJoin({ env, isPackaged, keepOn, program, testProgram, has, repo }) -> { appPermission, env }: whether the join gets
-//   `--app-permission` (the switch is on, a Keychain program is set and its item is there: `has`, never the token) and the child's
+//   Never '--app-permission': the join pushes and fetches with the person's own git access, not with GitHub's permission to All-Nighter.
+// permissionJoin({ env, isPackaged, keepOn, program, testProgram, has, repo }) -> { appPermission, env }: `appPermission` is always false
+//   (the join never gets `--app-permission`; the field stays for main.js) and `env` is the child's
 //   environment: the app's own without RELATE_TEST_KEYCHAIN_PROGRAM, RELATE_STANDIN_KEYCHAIN and RELATE_GITHUB_GIT, which come back only in
 //   an unpackaged run whose Keychain program is the test override (`testProgram`): the repo's tests/standin_security.py, the app's own
 //   RELATE_STANDIN_KEYCHAIN and RELATE_GITHUB_GIT when it has them.
@@ -45,7 +45,6 @@ function joinArgs(opts) {
     const v = o.answers ? o.answers[k] : null;
     if (v === 'yes' || v === 'no') args.push('--answer', `${k}=${v}`);
   }
-  if (o.appPermission === true) args.push('--app-permission');
   return args;
 }
 
@@ -57,7 +56,7 @@ function permissionJoin(o) {
     env.RELATE_TEST_KEYCHAIN_PROGRAM = path.join(o.repo, 'tests', 'standin_security.py');
     for (const name of ['RELATE_STANDIN_KEYCHAIN', 'RELATE_GITHUB_GIT']) if (o.env && o.env[name]) env[name] = o.env[name];
   }
-  return { appPermission: Boolean(o.keepOn && o.program && o.has), env };
+  return { appPermission: false, env };
 }
 
 function text(v) { return v === null || v === undefined ? null : String(v); }

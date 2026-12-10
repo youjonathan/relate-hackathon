@@ -8,8 +8,6 @@ const crypto = require('node:crypto');
 const GITHUB = 'https://github.com';
 const API = 'https://api.github.com';
 const SCOPE = 'write:ssh_signing_key';
-// With the switch `github_keep` on, the sign-in also asks for `repo` and the person's permission is kept (keep.js).
-const KEEP_SCOPE = 'write:ssh_signing_key repo';
 const GRANT = 'urn:ietf:params:oauth:grant-type:device_code';
 const USER_AGENT = 'relate-desktop';
 const SIGNED_PREFIX = Buffer.from('relate-statement-v1\n', 'utf8');
@@ -151,7 +149,7 @@ async function pollForToken(args) { return (await pollForGrant(args)).accessToke
 // The permissions GitHub wrote, as a Set (comma- or space-separated).
 function grantedScopes(text) { return new Set(String(text || '').split(/[,\s]+/).filter(Boolean)); }
 
-// What is kept in the Keychain for a person who gave the `repo` permission (keep.js writes it as one item).
+// What is kept in the Keychain for a person who signed in with the switch `github_keep` on (keep.js writes it as one item).
 function permissionRecord({ who, grant, date }) {
   const record = { v: 1, login: who.login, id: who.id, scope: grant.scope, access_token: grant.accessToken, made_at: date.toISOString() };
   if (grant.refreshToken) record.refresh_token = grant.refreshToken;
@@ -187,8 +185,9 @@ async function registerKey({ fetch, api, token, title, publicKey }) {
 async function finishSignIn({ fetch, api, token, productName, date, saveKey, saveIdentity, forgetKey, keep = null, grant = null, existing = null }) {
   const who = await readUser({ fetch, api, token });
   if (keep) {
-    // stand-in words (picks page)
-    if (!grantedScopes(grant && grant.scope).has('repo')) throw new SignInError('scope', 'You did not give All-Nighter the repository permission on GitHub, so nothing was kept. Sign in again and allow it.');
+    // GitHub names what it granted; when it names something, the signing-key permission must be there (stand-in words, picks page)
+    const granted = grantedScopes(grant && grant.scope);
+    if (granted.size > 0 && !granted.has(SCOPE)) throw new SignInError('scope', 'You did not let All-Nighter add a signing key to your GitHub account, so nothing was kept. Sign in again and allow it.');
     // stand-in words (picks page)
     if (existing && existing.id !== who.id) throw new SignInError('other-account', `This Mac is signed in as ${existing.login}, and you signed in to GitHub as ${who.login}. Sign out of ${existing.login} first (File menu), then sign in again.`);
     try {
@@ -222,5 +221,5 @@ async function finishSignIn({ fetch, api, token, productName, date, saveKey, sav
   }
 }
 
-module.exports = { GITHUB, API, SCOPE, KEEP_SCOPE, USER_AGENT, SignInError, addresses, testStore, openSshPublicKey, parseOpenSsh, fingerprint, fingerprintOfRaw,
-  makeKey, signedBytes, signStatement, keyTitle, requestDeviceCode, pollForToken, pollForGrant, grantedScopes, permissionRecord, readUser, registerKey, finishSignIn };
+module.exports = { GITHUB, API, SCOPE, USER_AGENT, SignInError, addresses, testStore, openSshPublicKey, parseOpenSsh, fingerprint, fingerprintOfRaw,
+  makeKey, signedBytes, signStatement, keyTitle, requestDeviceCode, pollForToken, pollForGrant, grantedScopes, permissionRecord, readUser, registerKey, finishSignIn, call };
