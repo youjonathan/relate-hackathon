@@ -499,7 +499,8 @@ def cmd_start(args) -> int:
     asked = getattr(args, "helpers", None)
     helpers = int(asked) if asked is not None else int(choice["helpers"]) if decides else 2
     if laptop_on and decides and asked is None:
-        helpers = min(helpers, slots.read_settings(kit.home)["helpers"])
+        if "helpers" in slots.owner_set(kit.home):   # the number its owner saved is the most a run may have
+            helpers = min(helpers, slots.read_settings(kit.home)["helpers"])
     elif laptop_on:
         allowed = slots.read_settings(kit.home)["helpers"]
         if asked is None:
