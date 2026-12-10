@@ -110,9 +110,9 @@ def write_settings(home, changes: dict) -> dict:
         good = _valid(key, value)
         if good is None:
             if key == "load_line":
-                raise SlotError(f"the load line must be a number above 0 and at most {LOAD_MAX:g}")
+                raise SlotError(f"the load line must be a number above 0 and at most {LOAD_MAX:g}")  # stand-in words (picks page)
             low, high = LIMITS[key]
-            raise SlotError(f"{key.replace('_', ' ')} must be a whole number from {low} to {high}")
+            raise SlotError(f"{key.replace('_', ' ')} must be a whole number from {low} to {high}")  # stand-in words (picks page)
         out[key] = good
         keep.add(key)
     path = settings_path(home)
@@ -210,7 +210,7 @@ def _open(path: Path) -> int:
     try:
         return os.open(str(path), os.O_RDONLY)
     except FileNotFoundError:
-        raise SlotError(f"the slot file {path} is missing; the runner makes it when it starts") from None
+        raise SlotError(f"the slot file {path} is missing; the runner makes it when it starts") from None  # stand-in words (picks page)
 
 
 def take(home, kind: str, count: int | None = None, wake: threading.Event | None = None,
@@ -220,7 +220,7 @@ def take(home, kind: str, count: int | None = None, wake: threading.Event | None
     `wake` is the event it waits on: a caller that sets it from elsewhere (the run stopping) ends the wait, and then None is
     returned with no slot held."""
     if kind not in KINDS:
-        raise SlotError(f"there is no {kind} slot; the slots are {', '.join(KINDS)}")
+        raise SlotError(f"there is no {kind} slot; the slots are {', '.join(KINDS)}")  # stand-in words (picks page)
     count = int(count or read_settings(home)[KINDS[kind]])
     paths = slot_files(home, kind, count)
     fds: list[int] = []
@@ -294,7 +294,7 @@ def no_window_env(environ: dict) -> dict:
 def run_in_slot(home, kind: str, argv: list[str], out=sys.stderr) -> int:
     """`all-nighter slot KIND -- COMMAND`: waits for a slot, runs the command headless, frees the slot. Returns its exit code."""
     if not argv:
-        raise SlotError("give the command after --, for example: slot browser --home HOME -- npx playwright test")
+        raise SlotError("give the command after --, for example: slot browser --home HOME -- npx playwright test")  # stand-in words (picks page)
     word = headed_word(argv)
     if word is not None:
         # stand-in words (picks page)
@@ -449,7 +449,7 @@ def clean_leftovers(home, project, this_run: Path | None = None) -> dict:
                     out["removed"].append(str(folder))
                     continue
                 lines = (done.stderr or done.stdout).strip().splitlines()
-                why = "git would not remove it" + (f": {lines[0]}" if lines else "")
+                why = "git would not remove it" + (f": {lines[0]}" if lines else "")  # stand-in words (picks page)
             out["listed"].append({"path": str(folder), "why": why})
     # stand-in words (picks page)
     out["lines"] = ([*out["stopped"]] + [f"removed the left-over working folder {p}; its branch is kept" for p in out["removed"]]
