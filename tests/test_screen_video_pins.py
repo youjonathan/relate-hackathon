@@ -103,7 +103,7 @@ def test_with_pins_off_the_screen_is_what_it_was_and_asks_nothing_of_pins():
     for switches in ({"video": True}, {"video": True, "pins": False}):
         out = run_app({"hash": "#/video", "answers": {"/api/video": pinned_cut(), "/api/switches": switches, "/api/pins": {"pictures": PICTURES, "pins": PINS}}}, LAYER, VIDEO)
         assert hashlib.sha256(out["screen"].encode()).hexdigest() == hashlib.sha256(plain.encode()).hexdigest()
-        assert "data-pl" not in out["screen"] and "Pin this frame" not in out["screen"] and "/api/pins" not in out["fetched"]
+        assert 'data-pl="' not in out["screen"] and "Pin this frame" not in out["screen"] and "/api/pins" not in out["fetched"]
 
 
 def test_with_video_off_nothing_is_drawn_or_asked():
