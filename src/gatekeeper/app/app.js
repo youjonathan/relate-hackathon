@@ -317,7 +317,8 @@
   // ---- screens and routes ----
   var screens = {};
   var current = { name: null, watches: [] };
-  var ROUTE_NAMES = { product: 1, change: 1, helpers: 1, 'new': 1, notes: 1, graph: 1, demo: 1, event: 1, agents: 1, rights: 1, research: 1, talk: 1, question: 1, video: 1 };
+  var cameFrom = null;   // the screen shown before the current one (the review of a part names the screen it was opened from)
+  var ROUTE_NAMES = { product: 1, change: 1, helpers: 1, 'new': 1, notes: 1, graph: 1, demo: 1, event: 1, agents: 1, review: 1, rights: 1, research: 1, talk: 1, question: 1, video: 1 };
 
   function screen(name, def) { screens[name] = def || {}; }
   function screenDef(name) {   // the registered definition, so a screen's plain functions can hang on it and tests reach them
@@ -336,6 +337,7 @@
     if (m && Object.prototype.hasOwnProperty.call(ROUTE_NAMES, m[1]) && screens[m[1]] &&
         (m[1] !== 'talk' || switchOn('talk')) &&   // Talk's address is unknown while its switch is off
         (m[1] !== 'agents' || switchOn('overnight')) &&   // so is Agents' while the All-Nighter's switch is off
+        (m[1] !== 'review' || switchOn('overnight')) &&   // and the review of a part's
         (m[1] !== 'rights' || switchOn('team_calls')) &&   // and Rights' while the team calls switch is off
         !(screens[m[1]].unknownWhenOff && !screens[m[1]].built)) {   // a screen that is switched off has no address
       try {
@@ -852,7 +854,7 @@
     var def = screens[r.name];
     var ctx = makeCtx(r);
     if (window.Sky) guard('sky', function () { window.Sky.update(ctx, cannotHearId); });   // the little things: a shooting star when the last helper hears
-    if (current.name !== r.name) enter(r.name, ctx);
+    if (current.name !== r.name) { cameFrom = current.name; enter(r.name, ctx); }
     if (window.App && window.App.talkDock) {   // the chat's dock (talk-dock.js): drawn only while its switch is on
       if (switchOn('talk')) { var th = talkHost(); if (th) guard('talkDock', function () { window.App.talkDock.frame(th, ctx); }); }
       else if (els.td) guard('talkDock', function () { window.App.talkDock.off(els.td); });
@@ -969,6 +971,8 @@
 
   window.App = {
     overturns: overturns,
+    cameFrom: function () { return cameFrom; },
+    reviewHref: function (run, n) { return '#/review/' + encodeURIComponent(run) + '/' + encodeURIComponent(n); },   // the review of one agent's part
     screen: screen, screenDef: screenDef, watch: watch, get: get, post: post, signDraft: signDraft, signWords: signWords, inDesktop: inDesktop, BROWSER_GITHUB: BROWSER_GITHUB, go: go, redraw: redraw, switchOn: switchOn, judgeCards: judgeCards, keepJudgeFocus: keepJudgeFocus,
     util: {
       noHooks: noHooks, endedFor: endedFor, endedPill: endedPill, noHooksLine: noHooksLine, noHooksLead: noHooksLead, notHeardWords: notHeardWords, noHooksPill: noHooksPill,
