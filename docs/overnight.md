@@ -133,6 +133,7 @@ One folder per run, `<kit home>/overnight/<run id>/` (the run id is the UTC star
 - `heartbeat.jsonl`, `log.txt`, `merges.jsonl`, `usage.jsonl`: the heartbeat lines, the run's log, one line per merge tried, one line per usage reading.
 - `cards/`: the calls that go to a person, one file each.
 - `summary.txt` and `summary.json`: the morning summary.
+- `rights.json`: the team's rights the run last read (where the runner reads the plan); the summary's cards read it, and fall back to today's record when it is missing.
 - `demo-start.json` and `demo-end.json`: the demo check read at the start and at the end.
 - `merged-at.json`: where the run's merged branch must be: written after the run's first merge, then each merge commit the run makes; before it exists, `base_commit` in `run.json` is that commit.
 - `merged-moved.json`: written once when anything other than the run moved the merged branch (or the merge worktree's checked-out commit); nothing more merges after it.
