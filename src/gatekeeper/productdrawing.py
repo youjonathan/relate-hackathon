@@ -57,7 +57,6 @@ FRAME_BLOCKS = {   # which block types each frame allows
 SHOWS = ("drawn", "picture", "plain")
 SHOWS_LATER = ("live-website", "live-cli", "live-phone-web", "live-desktop-web")
 SHOWS_LINE_DRAWN = "Drawn from the plan"  # stand-in words (picks page)
-SHOWS_LINE_PICTURE = "Picture from {time}"  # stand-in words (picks page)
 
 # the slip lines the laptop's helper needs to record a drawing
 SLIP_LINES = (
@@ -601,12 +600,16 @@ def _plain_frame(version, rows) -> str:
     return frame if frame in ALL_FRAMES else "diagram"
 
 
-def _clock(at) -> str:
-    from datetime import datetime
+def _utc(at) -> str:
+    """`at` as ISO UTC (`2026-12-10T11:40:00Z`), or "" when it is not a time; the screen shows it in the page's own time."""
+    from datetime import datetime, timezone
     try:
-        return datetime.fromisoformat(str(at).replace("Z", "+00:00")).astimezone().strftime("%H:%M")
+        found = datetime.fromisoformat(str(at).replace("Z", "+00:00"))
     except ValueError:
         return ""
+    if found.tzinfo is None:
+        found = found.astimezone()
+    return found.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _picture_regions(text) -> list[dict]:
@@ -667,8 +670,9 @@ def read(copy, data, person, version_id) -> dict:
                     width, height = int(found["width"]), int(found["height"])
                 except (TypeError, ValueError):
                     width = height = 0
-                answer.update(shows="picture", shows_line=SHOWS_LINE_PICTURE.format(time=_clock(found["at"])), frame=found["frame"],
-                              picture={"hash": hash_, "ext": ext, "url": f"/api/pictures/{hash_}.{ext}", "width": width, "height": height},
+                answer.update(shows="picture", shows_line="", frame=found["frame"],
+                              picture={"hash": hash_, "ext": ext, "url": f"/api/pictures/{hash_}.{ext}", "width": width, "height": height,
+                                       "at": _utc(found["at"])},
                               regions=regions)
                 for p in top:
                     state_of[p] = "live" if p in boxed else "not-placed"

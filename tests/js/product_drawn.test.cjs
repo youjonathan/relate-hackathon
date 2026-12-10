@@ -129,7 +129,7 @@ test('both halves draw from a fed answer: the text on the left, the kit frame on
   assert.match(byClass(left, 'pd-ver')[0].textContent, /^Version 2, from the change Jonathan made at 11:02$/);
   assert.strictEqual(byClass(left, 'pd-lk')[0].getAttribute('data-go'), '#/change/v2');
   const rows = byClass(left, 'pd-pr');
-  assert.deepStrictEqual(rows.map((r) => byClass(r, 'pd-t')[0].textContent).sort(), ['History', 'Keyboard row', 'Laptop link', 'Pins']);
+  assert.deepStrictEqual(rows.map((r) => byClass(r, 'pd-t')[0].textContent), ['Keyboard row', 'Pins', 'Laptop link', 'History']);
   assert.match(rowOf(el, 'pins').textContent, /emma-claude-2/);
   assert.strictEqual(byClass(rowOf(el, 'pins'), 'pd-av')[0].textContent, 'E');
   assert.ok(byClass(right, 'pk-root').length === 1, 'the kit drew the frame in the holder');
@@ -211,8 +211,8 @@ test('a picture draws with a box over it for each placed part and the other part
   reset();
   const parts = PARTS.map((p) => Object.assign({}, p));
   parts.find((p) => p.id === 'history').state = 'not-placed';
-  const ans = drawnAnswer({ shows: 'picture', shows_line: 'Picture from 11:40', frame: 'phone', tree: null,
-    picture: { hash: 'b'.repeat(64), ext: 'png', url: '/api/pictures/' + 'b'.repeat(64) + '.png', width: 800, height: 600 },
+  const ans = drawnAnswer({ shows: 'picture', shows_line: '', frame: 'phone', tree: null,
+    picture: { hash: 'b'.repeat(64), ext: 'png', url: '/api/pictures/' + 'b'.repeat(64) + '.png', width: 800, height: 600, at: '2026-12-10T11:40:00Z' },
     regions: [{ part: 'keyboard-row', x: 0.1, y: 0.7, w: 0.8, h: 0.1 }, { part: 'pins', x: 0.1, y: 0.2, w: 0.3, h: 0.2 }, { part: 'laptop-link', x: 0.5, y: 0.2, w: 0.3, h: 0.2 }], parts });
   let el = await show(ctxOf(), ans);
   assert.strictEqual(layers.length, 1);
@@ -225,7 +225,7 @@ test('a picture draws with a box over it for each placed part and the other part
   const np = byClass(el, 'pd-np')[0];
   assert.match(np.textContent, /Not placed yet/);
   assert.ok(byClass(np, 'pd-npi').some((n) => n.textContent === 'History'));
-  assert.strictEqual(byClass(el, 'pd-shows-t')[0].textContent, 'Picture from 11:40');
+  assert.match(byClass(el, 'pd-shows-t')[0].textContent, /^Picture from \d\d:\d\d$/);
   assert.strictEqual(el.all((e) => e.tagName === 'SELECT').length, 0, 'a picture has no frame menu');
   // the selected part's box lights with its tag
   el = await show(ctxOf({ params: ['pins'] }), ans, el);

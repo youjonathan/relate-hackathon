@@ -39,6 +39,7 @@
     done: 'Done',
     save: 'Save the boxes',
     frame: 'Frame',
+    pictureFrom: 'Picture from ',
     handed: 'Handed to '
   };
   var GROUNDWORK = /^groundwork$/i;   // the part that holds the project's setup sits under the rest, not among them (its title is the only mark the plan gives it)
@@ -113,7 +114,7 @@
     if (!graph) return null;
     var parts = graph.parts || {}, parentOf = {}, kids = {};
     (graph.links || []).forEach(function (l) {
-      if (l.link === 'PART_OF' && parts[l.from] && parts[l.to]) { parentOf[l.from] = l.to; (kids[l.to] = kids[l.to] || []).push(l.from); }
+      if (l.link === 'PART_OF' && parts[l.from] && parts[l.to]) { parentOf[l.from] = l.to; if (parts[l.from] !== 'dropped') (kids[l.to] = kids[l.to] || []).push(l.from); }   // a dropped part does not count toward when its parent was started, as on Product
     });
     var names = partNames(graph, ver), notes = {}, reasons = {}, serving = servingOf(ctx);
     (ver.part_notes || []).forEach(function (n) { notes[n.part] = n.text; });
@@ -157,8 +158,8 @@
     var signer = ver.signer ? U.personName(ver.signer) : '';
     var at = ver.at ? U.clockTime(ver.at) : '';
     var atPart = at ? ' at ' + at : '';
-    var how = replaces ? 'the change' + (signer ? ' ' + signer : '') + (signer ? ' made' : ' confirmed') + atPart
-      : (signer ? 'the first version, which ' + signer + ' made' + atPart : 'the first version, confirmed' + atPart);
+    var how = replaces ? 'the change' + (signer ? ' ' + signer : '') + (signer ? ' made' : ' confirmed') + atPart   // stand-in words (picks page)
+      : (signer ? 'the first version, which ' + signer + ' made' + atPart : 'the first version, confirmed' + atPart);   // stand-in words (picks page)
     return { id: ver.id, name: String(ver.idea || ''), sentence: ver.product != null ? String(ver.product) : '', number: tag, how: how,
       rows: rows, ground: ground, dropped: replaces ? dropped : [] };
   }
@@ -209,7 +210,7 @@
     el('div', 'pd-name ov-name', model.name, top);
     if (model.sentence !== '') el('div', 'pd-sent', model.sentence, top);
     var ver = el('div', 'pd-ver', '', top);
-    ver.appendChild(document.createTextNode(model.number != null ? 'Version ' + model.number + ', from ' : 'From '));
+    ver.appendChild(document.createTextNode(model.number != null ? 'Version ' + model.number + ', from ' : 'From '));   // stand-in words (picks page)
     var link = el('span', 'pd-lk', model.how, ver);
     attr(attr(attr(link, 'data-go', '#/change/' + enc(model.id)), 'role', 'link'), 'tabindex', '0');
     if (model.rows.length) el('div', 'pd-lab', W.inIt, left);
@@ -349,7 +350,10 @@
     }
   }
 
-  function showsLine(ans) { return String(ans.shows_line || ''); }
+  function showsLine(ans) {   // the line under the frame: the answer's, or for a picture "Picture from HH:MM" in this page's time
+    if (ans.shows === 'picture' && ans.picture && ans.picture.at) return W.pictureFrom + U.clockTime(ans.picture.at);
+    return String(ans.shows_line || '');
+  }
 
   function drawRight(model, ans) {
     var pick = S.pick;
@@ -367,7 +371,7 @@
     }
     var parts = kitParts(model, ans);
     var key = JSON.stringify([ans.shows, ans.frame, ans.tree || null, ans.picture || null, ans.regions || [], parts, selected,
-      boxing ? ['box', pick.index, pick.boxes] : 0, ans.can_record, ans.can_record_why, ans.shows_line, ans.frames, pick ? [pick.stage, pick.error, pick.hint] : 0, model.rows.length]);
+      boxing ? ['box', pick.index, pick.boxes] : 0, ans.can_record, ans.can_record_why, showsLine(ans), ans.frames, pick ? [pick.stage, pick.error, pick.hint] : 0, model.rows.length, S.frameError || '']);
     if (S.rightKey === key) return;
     S.rightKey = key;
     var kit = window.App.productKit;
@@ -419,6 +423,7 @@
     var line = el('div', 'pd-shows', '', foot);
     var acts = el('div', 'pd-acts', '', foot);
     if (!pick) el('span', 'pd-shows-t', showsLine(ans), line);
+    if (!pick && S.frameError) el('div', 'pd-err', S.frameError, line);
     if (ans.can_record === false) {
       el('span', 'pd-why-not', String(ans.can_record_why || ''), acts);
       return;
@@ -502,14 +507,16 @@
   // ---- writes ----
   function reasonOf(r) {
     var b = r && r.body;
-    return b && (b.reason || b.headline) ? String(b.reason || b.headline) : 'The server answered ' + (r ? r.status : 'nothing') + '.';
+    return b && (b.reason || b.headline) ? String(b.reason || b.headline) : 'The server answered ' + (r ? r.status : 'nothing') + '.';   // stand-in words (picks page)
   }
   function postFrame(frame) {
     var st = S;
     window.App.post('/api/product/drawing/frame', { version: st.verId, frame: frame }).then(function (r) {
       if (S !== st) return;
-      if (r.status >= 400) { st.frameError = reasonOf(r); }
+      st.frameError = r.status >= 400 ? reasonOf(r) : '';
+      st.rightKey = null;   // the foot and the menu draw again: the menu returns to the frame actually shown
       readNow();
+      window.App.redraw();
     }, function () { if (S === st) readNow(); });
   }
 
@@ -541,14 +548,14 @@
           var rows = model ? model.rows.concat(model.ground) : [];
           st.pick = { stage: rows.length ? 'boxing' : 'ask', parts: rows.map(function (x) { return { id: x.id, title: x.title }; }), index: 0, boxes: [],
             info: { hash: info.hash, ext: info.ext, width: info.width, height: info.height }, picture: r.body.picture, error: '', hint: '' };
-          if (!rows.length) st.pick.error = 'There are no parts to box.';
+          if (!rows.length) st.pick.error = 'There are no parts to box.';   // stand-in words (picks page)
         } else st.pick = { stage: 'ask', parts: [], index: 0, boxes: [], info: null, picture: null, error: reasonOf(r), hint: '' };
         st.rightKey = null;
         window.App.redraw();
       });
     }).then(null, function (e) {
       if (S !== st) return;
-      st.pick = { stage: 'ask', parts: [], index: 0, boxes: [], info: null, picture: null, error: String((e && e.message) || 'The picture could not be saved.'), hint: '' };
+      st.pick = { stage: 'ask', parts: [], index: 0, boxes: [], info: null, picture: null, error: String((e && e.message) || 'The picture could not be saved.'), hint: '' };   // stand-in words (picks page)
       st.rightKey = null;
       window.App.redraw();
     });
@@ -583,7 +590,7 @@
       window.App.redraw();
     }, function () {
       if (S !== st) return;
-      pick.stage = 'boxing'; pick.index = pick.parts.length - 1; pick.error = 'The server could not be reached.';
+      pick.stage = 'boxing'; pick.index = pick.parts.length - 1; pick.error = 'The server could not be reached.';   // stand-in words (picks page)
       st.rightKey = null;
       window.App.redraw();
     });

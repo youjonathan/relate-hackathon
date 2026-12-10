@@ -434,7 +434,7 @@ def test_keep_unchanged_puts_the_earlier_block_back_wherever_it_sits():
     assert kept["children"][0]["children"][0]["text"] == "old" and kept["children"][1]["text"] == "new"
 
 
-def test_keep_unchanged_does_not_bring_back_another_part_that_sat_inside(  ):
+def test_keep_unchanged_does_not_bring_back_another_part_that_sat_inside():
     earlier = {"type": "group", "children": [{"type": "group", "part": "a", "children": [
         {"type": "card", "text": "old a"}, {"type": "card", "part": "b", "text": "old b"}]}]}
     new = {"type": "group", "children": [{"type": "card", "part": "a", "text": "new a"}, {"type": "card", "part": "b", "text": "new b"}]}

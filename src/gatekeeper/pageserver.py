@@ -655,6 +655,8 @@ class DrawingWatch:
         self._stop.set()
         if self._thread.is_alive():
             self._thread.join(timeout=30)
+        if self._thread.is_alive():   # still drawing: its connection is not closed under it
+            return
         data, self._data = self._data, None
         if data is not None:
             data.close()

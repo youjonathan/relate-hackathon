@@ -4,6 +4,7 @@ and the two POST routes through a real page server."""
 
 import hashlib
 import json
+import re
 import types
 
 import pytest
@@ -332,8 +333,9 @@ def test_a_picture_is_shown_with_its_boxes_and_the_unboxed_parts_are_not_placed(
     draw(copy, 1, "version-2", source="picture", picture=pic, regions=boxes, frame="diagram")
     got = read(copy, "version-2")
     assert (got["shows"], got["tree"], got["regions"]) == ("picture", None, boxes)
-    assert got["picture"] == {"hash": pic["hash"], "ext": "png", "url": f"/api/pictures/{pic['hash']}.png", "width": 30, "height": 20}
-    assert got["shows_line"].startswith("Picture from ") and len(got["shows_line"]) == len("Picture from 00:00")
+    assert got["picture"] == {"hash": pic["hash"], "ext": "png", "url": f"/api/pictures/{pic['hash']}.png", "width": 30, "height": 20,
+                              "at": got["picture"]["at"]}
+    assert got["shows_line"] == "" and re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", got["picture"]["at"])
     assert states(got) == {"history": "live", "pins": "live", "groundwork": "not-placed", "keyboard-row": "not-placed", "laptop-link": "not-placed"}
     (copy / "pictures" / f"{pic['hash']}.png").unlink()   # a picture that is not here is never a broken image
     assert read(copy, "version-2")["shows"] == "plain"
