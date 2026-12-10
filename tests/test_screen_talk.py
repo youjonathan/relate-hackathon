@@ -713,3 +713,8 @@ def test_with_the_talk_switch_off_a_talk_suggestion_names_no_talk_and_links_to_n
     right = run_app(spec, "screen-new.js")["screen"].split('<div class="np-r nw-r">')[1]
     assert "Back to Talk" not in right and 'data-go="#/talk"' not in right and "Written from what you asked in Talk" not in right
     assert "Suggested change" in right
+
+
+def test_a_persons_asked_bubble_keeps_the_line_breaks_of_a_pasted_chat():
+    css = (APP / "talk-chat.css").read_text(encoding="utf-8")
+    assert ".tc-me .tc-b,.tc-other .tc-b{white-space:pre-wrap}" in css
