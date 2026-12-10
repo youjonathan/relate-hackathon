@@ -150,7 +150,7 @@ def test_every_says_id_is_in_its_feed_and_every_held_text_in_an_answer(story):
 
 def test_held_follows_the_stand_in_marks_in_talkchat(story, recorder):
     named = {name for name, _ in recorder.stand_ins()}
-    assert not named and story["held"] == []   # Jonathan picked every line: none is held now
+    assert story["held"] == []   # the recorded story is the one with `orchestrator_decides` off: none of the marked lines is in its answers
     assert {h["source"].split()[-1] for h in story["held"]} <= named
 
 

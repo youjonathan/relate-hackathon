@@ -171,6 +171,12 @@ class Page:
         self.server.data.close()
 
 
+@pytest.fixture(autouse=True)
+def _the_settings_form_as_it_was(orchestrator_decides_off):
+    """The screen's settings form and `/api/agents/overnight` are the old behaviour, which these tests check; the file has the switch on,
+    so each test starts with it off. The tests of the decided behaviour (below) turn it on by name (`decides_on`)."""
+
+
 @pytest.fixture
 def page(kitchen, monkeypatch):
     """A page server on port 0 over the kitchen's copy and project, with the stand-in Claude as the server's own
