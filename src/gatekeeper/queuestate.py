@@ -126,23 +126,38 @@ def _item(id_, kind, title, why, at, opens, parts=(), waiting=HELPER_WAITING) ->
             "parts": sorted(set(parts)), "helper_waiting": waiting}
 
 
-def _judgment_items(research: dict) -> list[dict]:
-    """A judgment or mixed line that waits for an answer. Its id names the newest evidence note on the line, so new
-    evidence asks again and nothing else does."""
+def _judgment_items(research: dict, person: str | None = None) -> list[dict]:
+    """A judgment or mixed line that waits for this person's view: they have no Judgment on it newer than its newest
+    evidence (with no person, or a scorecard that lists no answers, the line's own `waiting`). Its id names the newest
+    evidence note on the line, so new evidence asks again and nothing else does. The item carries the line itself
+    (`line`: the contest's words, the crew's check or facts with proof, the evidence and this person's own answer) so
+    Talk's waiting thing can be answered where it is shown."""
     sc = research.get("scorecard") or {}
     by_id = {n.get("id"): n for n in research.get("notes") or []}
     out = []
     for line in sc.get("lines") or []:
-        if line.get("kind") not in ("judgment", "mixed") or not line.get("waiting"):
+        if line.get("kind") not in ("judgment", "mixed"):
             continue
         evidence = [n for group in (line.get("evidence") or {}).values() for n in group if isinstance(n, dict)]
         dated = sorted(((by_id.get(n.get("id")) or {}).get("at") or "", n.get("id") or "") for n in evidence)
         at, newest = dated[-1] if dated else ("", "")
+        mine = None
+        if person and isinstance(line.get("answers"), list):
+            mine = next((a for a in reversed(line["answers"]) if a.get("by") == person), None)
+            if mine is not None and (mine.get("at") or "") > at:
+                continue
+        elif not line.get("waiting"):
+            continue
         at = at or (line.get("card") or {}).get("at") or ""
         name = str(line.get("name") or "good").lower()
         why = (WHY_MIXED if line["kind"] == "mixed" else WHY_JUDGMENT).format(name=name)
-        out.append(_item(f"judgment:{line['id']}:{newest}", "judgment", line.get("question") or f"Is this actually {name}?",
-                         why, at, "#/research"))
+        item = _item(f"judgment:{line['id']}:{newest}", "judgment", line.get("question") or f"Is this actually {name}?",
+                     why, at, f"#/event/ask/{quote(str(line['id']), safe='')}")
+        item["line"] = {"id": line["id"], "name": line.get("name"), "points": line.get("points"), "words": line.get("words"),
+                        "kind": line["kind"], "question": item["title"], "card": line.get("card"), "evidence": line.get("evidence") or {},
+                        "check": line.get("check"), "facts": line.get("facts"), "judgment": mine or (None if isinstance(line.get("answers"), list) else line.get("judgment")),
+                        "answers": line.get("answers") or [], "waiting": True}
+        out.append(item)
     return out
 
 
@@ -350,7 +365,7 @@ def build(research: dict, answers_of, state: dict, person: str | None = None, *,
     `questionstate.read` (None with the `questions` switch off), `same_kind` the pairs `builtstate.same_kind` reads
     (none unless the `built` switch is on), `copy_dir` the copy whose switches apply, `asks` the rows of
     `waiting_asks` (none unless the `carry_over` switch is on)."""
-    every = [*_judgment_items(research), *_suggestion_items(research), *_mark_items(research, answers_of), *_local_items(research),
+    every = [*_judgment_items(research, person), *_suggestion_items(research), *_mark_items(research, answers_of), *_local_items(research),
              *_question_items(questions, copy_dir), *_raised_items(questions, copy_dir), *_same_thing_items(same_kind), *_ask_items(asks)]
     items = sorted((i for i in every if i["id"] not in state["settled"]), key=lambda i: (i["at"] or "", i["id"]))
     current = {i["id"] for i in items}

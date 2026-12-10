@@ -468,6 +468,7 @@ def read_scorecard(conn, kinds, notes: list[dict]) -> dict:
             if r["line"] in ids:
                 cards.setdefault(r["line"], r)
     current: dict[str, dict] = {}
+    each: dict[str, dict[str, dict]] = {}   # line -> person -> that person's newest Judgment that no newer one replaces
     if kinds_have_judgments(kinds):
         replaced = {r["id"] for r in reader(_SUPERSEDED)}
         weighed: dict[str, list[dict]] = {}
@@ -477,6 +478,8 @@ def read_scorecard(conn, kinds, notes: list[dict]) -> dict:
             if r["line"] in ids and r["id"] not in replaced:
                 current.setdefault(r["line"], {"id": r["id"], "answer": r["answer"], "words": r["words"], "by": r["by"],
                                                "at": r["at"], "evidence": weighed.get(r["id"], [])})
+                each.setdefault(r["line"], {}).setdefault(r["by"] or "", {"id": r["id"], "answer": r["answer"], "words": r["words"],
+                                                                         "by": r["by"], "at": r["at"]})
     on_line: dict[str, list[dict]] = {}   # the notes in the graph that link to each line, newest first
     for n in notes:
         for link in n["links"]:
@@ -496,7 +499,7 @@ def read_scorecard(conn, kinds, notes: list[dict]) -> dict:
         name = str(ln["name"] or "").lower()
         line = {"id": ln["id"], "name": ln["name"], "points": ln["points"], "words": ln["words"], "kind": kind,
                 "tagged": tag is not None, "check": None, "facts": None, "card": None, "judgment": None,
-                "waiting": False, "question": card["question"] if card and card["question"] else f"Is this actually {name}?",
+                "answers": [], "waiting": False, "question": card["question"] if card and card["question"] else f"Is this actually {name}?",
                 "evidence": evidence}
         if kind == "checkable":
             c = checks.get(ln["id"])
@@ -509,6 +512,7 @@ def read_scorecard(conn, kinds, notes: list[dict]) -> dict:
                 line["card"] = {"id": card["id"], "question": card["question"], "at": card["at"]}
             j = current.get(ln["id"])
             line["judgment"] = j
+            line["answers"] = sorted(each.get(ln["id"], {}).values(), key=lambda a: (a["at"] or "", a["id"]))   # each person's own, oldest first
             newest = max([n["at"] or "" for n, _ in mine], default="")   # a newer Card alone does not reopen a line
             line["waiting"] = j is None or not ((j["at"] or "") > newest)
             if kind == "mixed":
