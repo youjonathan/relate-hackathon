@@ -82,11 +82,12 @@ jobs:
           if ($LASTEXITCODE -ne 0 -and $null -ne $LASTEXITCODE) { exit 1 }
           $base = Join-Path $env:LOCALAPPDATA 'Programs\Python'
           $py = Join-Path $base 'Python312\python.exe'
-          $launcher = Join-Path $base 'Launcher\py.exe'
           & $py -c "import sys; print(sys.version); assert sys.version_info[:3] == (3, 12, 10)"
           if ($LASTEXITCODE -ne 0) { throw 'the installed python.exe does not run' }
-          & $launcher -3.12 -c "import sys; print(sys.executable)"
-          if ($LASTEXITCODE -ne 0) { throw 'the per-user py launcher does not run' }
+          # install.ps1's later steps use this python.exe by its own per-user path, so they need no py launcher; the runner may already have a machine-wide one, so only report on it
+          & $py -m venv (Join-Path $env:RUNNER_TEMP 'venv-check')
+          if ($LASTEXITCODE -ne 0) { throw 'the installed python.exe cannot make a virtual environment' }
+          Write-Host "py launcher on this machine: $((Get-Command py -ErrorAction SilentlyContinue).Source)"
           Get-ChildItem $base | Select-Object Name
 
       - name: A real git clone into a fresh RELATE_DIR at this commit (steps 1 to 4 of install.ps1, before setup)
