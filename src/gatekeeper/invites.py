@@ -7,7 +7,7 @@ import os
 import secrets
 from pathlib import Path
 
-from . import invitecodes, keys, sshkeys
+from . import invitecodes, keys, sshkeys, switches
 from .copy import Copy, CopyError
 from .invitecodes import StartError
 
@@ -35,6 +35,8 @@ BAD_NAME = "A name uses letters, numbers and hyphens, starts with a letter, and 
 NAME_TAKEN = "The name {name} is already taken by a laptop on this team."
 PROBLEM_WRONG_LOGIN = "This invite is for GitHub login {expected}, but the request names {got}, so it can’t be admitted. Delete the request and ask them to run the line again."
 PROBLEM_NO_LOGIN = "This invite is for GitHub login {expected}, but the request names no GitHub login, so it can’t be admitted. Delete the request and ask them to run the line again."
+# stand-in words (picks page)
+PROBLEM_WRONG_PERSON = "This invite is for the person {expected}, but the request names {got}, so it can’t be admitted. Delete the request and ask them to run the line again."
 
 
 def owner_home(copy_dir) -> Path | None:
@@ -112,7 +114,17 @@ def make(home, name, github=None, person=None) -> dict:
     except StartError as e:   # JoinError too: a file of ours that cannot be read, a person name that cannot be used
         raise InviteError(_one_line(e)) from None
     code = invitecodes.make_code(copy.owner_public_key, entry["kinds_sha256"], name, entry["invite"])
-    return {"name": name, "code": code, "line": invitecodes.invite_line(code, name, entry), "made_at": entry["created_at"]}
+    answer = {"name": name, "code": code, "line": invitecodes.invite_line(code, name, entry), "made_at": entry["created_at"]}
+    if switches.is_on("join_paths", copy.root):
+        answer["install_line"] = invitecodes.install_line(code, name, entry)
+        answer["published"] = False
+        if github is not None:
+            try:   # an error writing the invite file never fails the invite
+                invitecodes.publish_invite(home.shared, code, entry, saved.get("person"))
+                answer["published"] = True
+            except (StartError, OSError):
+                pass
+    return answer
 
 
 def _one_line(e) -> str:
@@ -130,6 +142,15 @@ def _login_problem(data: dict, expected) -> str:
     return PROBLEM_WRONG_LOGIN.format(expected=expected, got=got) if isinstance(got, str) else PROBLEM_NO_LOGIN.format(expected=expected)
 
 
+def _person_problem(data: dict, expected) -> str:
+    """The check `join invite` makes on the person (`invitecodes.person_problem`), as one sentence: "" when the request
+    names the person the invite was made for, or the invite names none."""
+    if not isinstance(expected, str) or not expected or data.get("person") == expected:
+        return ""
+    got = data.get("person")
+    return PROBLEM_WRONG_PERSON.format(expected=expected, got=got if isinstance(got, str) else "no person")
+
+
 def state(home) -> list[dict]:
     """One dict for each invite in `<home>/join.json`, newest first:
     `{"name", "github", "person", "status": "waiting" | "asked" | "admitted", "key_id": str | None,
@@ -137,8 +158,11 @@ def state(home) -> list[dict]:
     arrived (`key_id` is then its key id, `asked_at` the UTC time), "admitted" once its helper slip is in;
     `problem` is "" or, for an "asked" invite that `join invite` will refuse (a request from another GitHub login than
     the invite's), one plain sentence; `line` is the line to send; `admit` is the Terminal command that finishes it
-    (`~/Relate/join invite --name NAME`)."""
+    (`~/Relate/join invite --name NAME`). With the switch `join_paths` on, each also has `install_line` (the one line that
+    installs and joins) and `published` (true when its invite file is in `<home>/shared/invites/`), and `problem` also
+    covers a request from another person than the invite's."""
     home, _saved, copy = _owner(home)
+    paths_on = switches.is_on("join_paths", copy.root)
     try:
         invites = invitecodes.read_owner_state(home)["invites"]
     except StartError as e:
@@ -160,12 +184,20 @@ def state(home) -> list[dict]:
                                                            keys.public_key_b64(copy.owner_public_key))
                     status, key_id, asked_at = "asked", data["key_id"], data["made_at"]
                     problem = _login_problem(data, entry.get("github"))
+                    if not problem and paths_on:
+                        problem = _person_problem(data, entry.get("person"))
             except invitecodes.JoinError:
                 pass   # a request that is not this invite's is only a request: still waiting
         code = invitecodes.make_code(copy.owner_public_key, entry.get("kinds_sha256") or copy.kinds.sha256, name, entry["invite"])
-        out.append({"name": name, "github": entry.get("github"), "person": entry.get("person"), "status": status,
-                    "key_id": key_id, "asked_at": asked_at, "problem": problem, "line": invitecodes.invite_line(code, name, entry),
-                    "admit": f"{invitecodes.script_line()} invite --name {name}", "_made": str(entry.get("created_at") or "")})
+        item = {"name": name, "github": entry.get("github"), "person": entry.get("person"), "status": status,
+                "key_id": key_id, "asked_at": asked_at, "problem": problem, "line": invitecodes.invite_line(code, name, entry),
+                "admit": f"{invitecodes.script_line()} invite --name {name}", "_made": str(entry.get("created_at") or "")}
+        if paths_on:
+            github = entry.get("github")
+            item["install_line"] = invitecodes.install_line(code, name, entry)
+            item["published"] = bool(sshkeys.is_login(github) and (
+                home.shared / invitecodes.INVITES_DIR / invitecodes.invite_file_name(github, entry["invite"])).is_file())
+        out.append(item)
     out.sort(key=lambda d: (d["_made"], d["name"]), reverse=True)
     for d in out:
         del d["_made"]
