@@ -128,7 +128,7 @@ def test_an_ended_main_session_is_counted_as_before(world):
     assert "helper-main" in try_text(world, True)
 
 
-def resume(laptop, agent, tag, at=LATER):
+def resume(laptop, agent, at=LATER):
     """The resumed sub-helper's mark, as the hook writes it (`hooks.resume_item_id`): a dated Heard of no version, linked
     HEARD from the Agent. Its Work and its TOOK link stay as they were: it works on the same Work."""
     CLOCK["t"] = at
@@ -138,7 +138,7 @@ def resume(laptop, agent, tag, at=LATER):
         assert laptop.submit(L, dict(body, action=action)).outcome == "accepted", (action, body)
 
 
-def end_again(laptop, agent, tag, at=AGAIN):
+def end_again(laptop, agent, at=AGAIN):
     CLOCK["t"] = at
     eid = hooks.ended_item_id("laptop", agent, 1)   # the hook's own id for a second end (an id's suffix has no hyphen)
     for action, body in [("add_item", {"kind": "Ended", "item_id": eid, "fields": {}}),
@@ -158,7 +158,7 @@ def test_a_resumed_subhelper_on_the_same_work_has_not_heard_the_change_and_is_co
     _, helpers, _ = reads(world)
     assert row_of(helpers, SUB)["finished"] == {"at": ENDED_AT, "out_of": []}
     laptop = world.open(world.laptop)
-    resume(laptop, SUB, "sub")                     # resumed: no new Work, only the mark; it has not heard anything new yet
+    resume(laptop, SUB)                     # resumed: no new Work, only the mark; it has not heard anything new yet
     laptop.close()
     change, helpers, graph = reads(world)
     assert row_of(helpers, SUB)["finished"] is None
@@ -168,7 +168,7 @@ def test_a_resumed_subhelper_on_the_same_work_has_not_heard_the_change_and_is_co
     assert not any("resumed" in e["from"] + e["to"] for e in graph["links"])
     assert "helper-sub" in try_text(world, True)
     laptop = world.open(world.laptop)
-    end_again(laptop, SUB, "sub")                  # its second end is the latest
+    end_again(laptop, SUB)                  # its second end is the latest
     laptop.close()
     change, helpers, graph = reads(world)
     assert row_of(helpers, SUB)["finished"] == {"at": AGAIN, "out_of": []}   # finished again; it heard v1, so it stays in as heard
@@ -177,7 +177,7 @@ def test_a_resumed_subhelper_on_the_same_work_has_not_heard_the_change_and_is_co
 def test_a_resumed_subhelper_that_never_heard_is_counted_until_it_ends_again(world):
     laptop = with_idea(world)
     make_agent(laptop, SUB, "sub", ended=True)
-    resume(laptop, SUB, "sub")                     # active after its end: running again
+    resume(laptop, SUB)                     # active after its end: running again
     laptop.close()
     change, helpers, graph = reads(world)
     assert [h["id"] for h in change["helpers"]] == [SUB] and change["counts"]["heard"] == 0
@@ -186,7 +186,7 @@ def test_a_resumed_subhelper_that_never_heard_is_counted_until_it_ends_again(wor
     assert SUB in {p["helper"] for p in graph["paths"]}
     assert "helper-sub" in try_text(world, True)
     laptop = world.open(world.laptop)
-    end_again(laptop, SUB, "sub")                  # its second end is the latest
+    end_again(laptop, SUB)                  # its second end is the latest
     laptop.close()
     change, helpers, graph = reads(world)
     assert change["helpers"] == [] and row_of(helpers, SUB)["finished"] == {"at": AGAIN, "out_of": [V1]}
@@ -237,16 +237,17 @@ def test_the_screen_shows_finished_for_a_helper_out_of_the_version_and_does_not_
     h["heard"] = [{"version": hp.VER, "heard": False, "at": None}]
     h["finished"] = {"at": ENDED_AT, "out_of": [hp.VER]}
     spec = hp.spec(helpers=copy.deepcopy(hp.HELPERS) + [h], hash="#/helpers/agent-sub-1")
-    # the server leaves a finished helper out of the change's helpers and the graph's paths (`endings.finished_out`); only /api/helpers lists it
+    # the server leaves a finished helper out of the change's helpers and the graph's paths (`endings.finished_out`); only /api/helpers lists it.
+    # So the lead's counts are unchanged because the server leaves it out, not because the screen decides it; the test removes it by hand, as the server does
     ans = spec["answers"]
     ans["/api/changes/" + hp.VER] = dict(ans["/api/changes/" + hp.VER], helpers=[x for x in ans["/api/changes/" + hp.VER]["helpers"] if x["id"] != h["id"]])
     ans["/api/graph?version=" + hp.VER] = dict(ans["/api/graph?version=" + hp.VER], paths=[x for x in ans["/api/graph?version=" + hp.VER]["paths"] if x["helper"] != h["id"]])
     out = hp.go(spec)
     # `hp.rows` skips a row that carries the extra `pr-gone` class, so find this one by its own class list
-    row = re.search(r'<div class="tr h6 hp-row[^"]*" data-go="#/helpers/agent-sub-1">(.*?)</div>(?=<div class="(?:tr|thd)|</div>)', out["screen"], re.S)
+    row = re.search(r'<div class="tr h6 (hp-row[^"]*)" data-go="#/helpers/agent-sub-1">(.*?)</div>(?=<div class="(?:tr|thd)|</div>)', out["screen"], re.S)
     assert row, "the finished sub-helper has its row on the screen"
-    t = hp.text(row.group(1))
-    assert "pr-gone" in out["screen"] and "Finished" in t and "Finished at 11:20, before it heard this change." in t
+    t = hp.text(row.group(2))
+    assert "pr-gone" in row.group(1).split() and "Finished" in t and "Finished at 11:20, before it heard this change." in t
     assert "Not heard" not in t and "Waiting for its next step" not in t and "Listing ended" not in t
     panel = hp.text(hp.panel(out) or "")
     assert "Finished at 11:20, before it heard this change." in panel and "Changes made after that" not in panel
@@ -257,15 +258,17 @@ def test_the_screen_shows_finished_for_a_helper_out_of_the_version_and_does_not_
     spec["answers"] = dict(spec["answers"])
     h["finished"] = {"at": None, "out_of": [hp.VER]}
     assert "Finished, before it heard this change." in hp.text(hp.go(spec)["screen"])
-    h["finished"] = {"at": ENDED_AT, "out_of": []}        # it heard an earlier change only: this one still counts it
-    assert "Finished at" not in hp.text(hp.go(spec)["screen"])
+    h["finished"] = {"at": ENDED_AT, "out_of": []}        # it heard an earlier change only: this one still counts it, so the server keeps it in the change's helpers and paths
+    counted = hp.go(hp.spec(helpers=copy.deepcopy(hp.HELPERS) + [h], hash="#/helpers/agent-sub-1"))
+    assert "Finished at" not in hp.text(counted["screen"])
+    assert "4 of 6 AI helpers have heard it." in hp.text(re.search(r'<div class="hp-sub">.*?</div>', counted["screen"], re.S).group(0))
 
 
 def test_a_resumed_subhelper_is_counted_as_not_heard_for_a_new_version_it_has_not_heard(world):
     V2 = "version-laptop-v2"
     laptop = with_idea(world)
     make_agent(laptop, SUB, "sub", heard=True, ended=True)   # heard v1, then ended
-    resume(laptop, SUB, "sub")                                # resumed: the mark has no OF link
+    resume(laptop, SUB)                                # resumed: the mark has no OF link
     assert world.submit(laptop, second()).outcome == "accepted"   # a new version, signed after the resume
     laptop.close()
     with PageData(world.laptop) as data:

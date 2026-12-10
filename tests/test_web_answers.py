@@ -352,6 +352,7 @@ def test_a_finished_subhelper_that_has_not_heard_the_change_gives_the_same_answe
         graph = answers["graph"][newest]
         ids = {i["id"] for i in graph["items"]}
         assert "agent-emma-subfin" not in ids and "ended-emma-subfin" not in ids
+        assert "work-emma-subfin" in ids                        # its Work stays
         assert not any({e["from"], e["to"]} & {"agent-emma-subfin", "ended-emma-subfin"} for e in graph["links"])   # no link of its Agent or its Ended item (its Work stays, as an ended listing's does)
         assert "heard-emma-subrun-resumed" not in ids           # the resume mark is no lone dot
         assert "1 finished sub-helper left out" in graph["coverage"]

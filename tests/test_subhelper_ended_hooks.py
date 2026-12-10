@@ -131,11 +131,11 @@ def test_a_resumed_subagent_on_the_same_work_is_not_finished_while_a_new_version
     with PageData(world.laptop) as data:                # the page data says the same: listed, and not heard for the new version
         change, helpers = data.change("version-laptop-v2"), data.helpers()
     listed = [h["id"] for h in change["helpers"]]
-    assert sub in listed and change["counts"]["heard"] == 0 and change["counts"]["with_work"] == len(listed)   # the main session is listed too; neither has heard v2
+    assert sorted(listed) == sorted([agent(), sub]) and change["counts"]["heard"] == 0   # the main session is listed too; neither has heard v2
     row = next(h for h in helpers["helpers"] if h["id"] == sub)
     assert row["finished"] is None
     assert [(h["heard"], h["at"]) for h in row["heard"] if h["version"] == "version-laptop-v2"] == [(False, None)]
-    assert "0 of 1 have heard version-laptop-v2" in helpers["coverage"]
+    assert "0 of 2 have heard version-laptop-v2" in helpers["coverage"]
     time.sleep(1.1)
     out = inner_works(world, "inner3.py")               # resumed and running: told the new version, as a running sub-helper is
     assert "You paste earlier copies from the keyboard, not from an app." in context(out)
