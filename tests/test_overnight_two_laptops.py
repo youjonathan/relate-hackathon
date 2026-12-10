@@ -24,7 +24,7 @@ from gatekeeper import changes, handout, handoutheard, taking
 from gatekeeper.overnight import plan, procs
 from gatekeeper.pagedata import PageData
 from test_always_on import ENV, ups, wait_for  # noqa: F401  (the `ups` fixture)
-from test_changes import C, L, MAYA
+from test_changes import C, L
 from test_handout_records import items_of, world  # noqa: F401  (the `world` fixture: slips that allow handouts and taking work)
 from test_hooks import cli, sign
 from test_overnight_run import NO_SUCH_SERVICE, WRAPPER, Kitchen, never_the_real_keychain  # noqa: F401  (the guard is autouse)
@@ -49,7 +49,7 @@ class Stand(Kitchen):
     def __init__(self, world, up, root, name):
         self.world, self.up, self.root, self.name = world, up, root, name
         self.repo = repo_with_commit(world.tmp, f"proj-{name}")
-        done = cli("install", str(self.repo), "--copy", str(root), "--person", MAYA, "--mode", "tell", "--shared", "--codex",
+        done = cli("install", str(self.repo), "--copy", str(root), "--person", PERSON.lower(), "--mode", "tell", "--shared", "--codex",
                    cwd=self.repo)
         assert done.returncode == 0, done.stderr
         commit_all(self.repo)
@@ -93,7 +93,7 @@ def two(next_on, world, ups):
     """The cloud and the laptop: version 1 of the idea (five parts, O4 needs O3) on both, the laptop's helper's Work on O1's
     file, both `up`s swapping every second, and the laptop already taking work."""
     up_l = ups(world.laptop, world.shared, L, every="1").ready()
-    text = changes.build_statement(MAYA, "laptop", VERSION, IDEA, "volunteers use a clipboard app", "the first plan", "", (), (),
+    text = changes.build_statement(PERSON.lower(), "laptop", VERSION, IDEA, "volunteers use a clipboard app", "the first plan", "", (), (),
                                    ADDS, "Clipboard", needs=[("choice-laptop-texts", "choice-laptop-signin")])
     sign(world, up_l, text)
     up_c = ups(world.cloud, world.shared, C, every="1").ready()
@@ -109,7 +109,7 @@ def two(next_on, world, ups):
     fid = reading(world.laptop, lambda d: d._read(lambda: d._rows("MATCH (f:File {path: 'shared.py'}) RETURN f.id AS id")))[0]["id"]
     assert up_l.submit({"action": "add_link", "link": "CHANGED", "from_id": "work-laptop-0000000000000001",
                         "to_id": fid})["outcome"]["outcome"] == "accepted"
-    taking.record(world.laptop, FAR, 1)   # the laptop is taking work before the cloud's run starts
+    taking.record(world.laptop, FAR, 1, 1)   # the laptop is taking work before the cloud's run starts
     stands = {}
     for name, root in (("cloud", world.cloud), ("laptop", world.laptop)):
         stands[name] = Stand(world, up_c if name == "cloud" else up_l, root, name)

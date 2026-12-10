@@ -4,15 +4,15 @@ hand-off already made, on two real copies with stand-in records only. No helper 
 Passkeys are software passkeys, so these tests show the checks work, not that a real passkey protects anyone."""
 
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
 from gatekeeper import handout, taking
-from gatekeeper.overnight import plan, takenext
+from gatekeeper.overnight import layout, plan, takenext
 from gatekeeper.pagedata import PageData
 from test_always_on import ups  # noqa: F401  (the `ups` fixture)
-from test_changes import L, C, MAYA, first
+from test_changes import L, C, first
 from test_handout_records import items_of, sync_all, two_copies, world  # noqa: F401  (the `world` fixture)
 from test_hooks import sign
 
@@ -62,8 +62,8 @@ def restart(world, ups, *running):
 
 
 def both_taking(world, until_b=FAR):
-    taking.record(world.laptop, FAR, 3)
-    taking.record(world.cloud, until_b, 3)
+    taking.record(world.laptop, FAR, 3, 3)
+    taking.record(world.cloud, until_b, 3, 3)
 
 
 def reading(root, fn):
@@ -112,7 +112,7 @@ def test_a_laptop_with_no_live_taking_is_not_in_laptops_and_one_whose_until_is_n
     assert got["laptop"] == {"room": "unknown", "left": None, "holds": [CAL], "lent": False}
     assert got["cloud"] == {"room": "unknown", "left": None, "holds": [], "lent": False}
     time.sleep(1.1)   # `at` has one-second steps
-    taking.record(world.cloud, "2026-12-09T12:00:00Z", 3)   # until exactly now: not later
+    taking.record(world.cloud, "2026-12-09T12:00:00Z", 3, 3)   # until exactly now: not later
     up_a, up_b = restart(world, ups, up_a, up_b)
     assert who() == ["laptop"]
 
@@ -211,32 +211,32 @@ def test_a_persons_handout_to_b_wins_and_b_gets_it_with_its_brief(world, ups):
     both_taking(world)
     up_a, up_b = restart(world, ups, up_a, up_b)
     ids = order(world.laptop)
-    handout.record(world.cloud, ids[0], "cloud", "Asked for in Talk", by=MAYA, brief="Build it small.")
+    handout.record(world.cloud, ids[0], "cloud", "Asked for in Talk", by=EMMA, brief="Build it small.")
     up_a, up_b = restart(world, ups, up_a, up_b)
     one = takenext.next_for(world.laptop, make_plan(world.laptop), tonight(), [], NOW)
     assert one["part"]["id"] == ids[2]   # a never gets the part handed to b (cloud ranks first and takes ids[1])
     assert all(r["part"] != ids[0] for r in items_of(world.laptop) if r["laptop"] == "laptop")
     two = takenext.next_for(world.cloud, make_plan(world.cloud), tonight(), [], NOW)
-    assert two["part"]["id"] == ids[0] and two["by"] == MAYA and two["took"] is False and two["brief"] == "Build it small."
+    assert two["part"]["id"] == ids[0] and two["by"] == EMMA and two["took"] is False and two["brief"] == "Build it small."
     assert two["why"] == "Asked for in Talk"
 
 
 def test_a_part_with_a_persons_handout_still_waits_for_its_needs(world, ups):
     two_with_five(world, ups)
     ids = order(world.laptop)
-    handout.record(world.laptop, ids[1], "laptop", "Asked for in Talk", by=MAYA)
+    handout.record(world.laptop, ids[1], "laptop", "Asked for in Talk", by=EMMA)
     the_plan = make_plan(world.laptop, {ids[1]: [ids[0]]})
     held = reading(world.laptop, handout.current)
     assert takenext.mine(the_plan, tonight(), held, "laptop") is None
     got = takenext.mine(the_plan, tonight(merged={ids[0]}), held, "laptop")
-    assert got["part"]["id"] == ids[1] and got["by"] == MAYA and got["took"] is False
+    assert got["part"]["id"] == ids[1] and got["by"] == EMMA and got["took"] is False
 
 
 def test_a_persons_handout_comes_before_the_programs(world, ups):
     two_with_five(world, ups)
     ids = order(world.laptop)
     handout.record(world.laptop, ids[0], "laptop", "program chose it")
-    handout.record(world.laptop, ids[2], "laptop", "Asked for in Talk", by=MAYA)
+    handout.record(world.laptop, ids[2], "laptop", "Asked for in Talk", by=EMMA)
     held = reading(world.laptop, handout.current)
     got = takenext.mine(make_plan(world.laptop), tonight(), held, "laptop")
     assert got["part"]["id"] == ids[2]
@@ -263,31 +263,43 @@ def claim(up, root, agent, work, part):
     assert ok(up.submit({"action": "add_link", "link": "TOOK", "from_id": agent, "to_id": work}))
 
 
-def test_a_laptop_whose_helper_slots_are_all_held_is_not_taking_work(world, ups):
+def test_a_laptop_that_says_it_has_no_free_slot_is_not_taking_work_whatever_it_holds(world, ups):
     up_a, up_b = two_with_five(world, ups)
     ids = order(world.laptop)
     the_plan = make_plan(world.laptop)
-    the_plan["parts"][0]["taken_by"] = {"session": "other", "agent": B_AGENT, "program": "claude"}
 
     def who():
         return reading(world.laptop, lambda d: sorted(takenext.laptops(d, the_plan, "laptop", [ids[1]], NOW, world.laptop)))
-    taking.record(world.laptop, FAR, 1)
-    taking.record(world.cloud, FAR, 1)
+    taking.record(world.laptop, FAR, 1, 0)   # this laptop is always in, whatever it says
+    taking.record(world.cloud, FAR, 2, 0)
     up_a, up_b = restart(world, ups, up_a, up_b)
-    assert who() == ["laptop"]   # cloud holds one part with one slot; this laptop holds one and stays in
+    assert who() == ["laptop"]   # the cloud holds nothing, but its own newest record says no slot is free
     time.sleep(1.1)
-    taking.record(world.cloud, FAR, 2)
+    taking.record(world.cloud, FAR, 2, 1)   # a helper ended: its newest record says one is free
     up_a, up_b = restart(world, ups, up_a, up_b)
     assert who() == ["cloud", "laptop"]
-    the_plan["parts"][0]["taken_by"] = None
-    assert who() == ["cloud", "laptop"]
+    the_plan["parts"][0]["taken_by"] = {"session": "other", "agent": B_AGENT, "program": "claude"}
+    assert who() == ["cloud", "laptop"]   # `free` is what the laptop publishes: the parts the plan shows it holding do not matter
+
+
+def test_a_taking_record_with_no_free_falls_back_to_the_parts_held_against_its_helpers(world, ups, monkeypatch):
+    two_with_five(world, ups)
+    the_plan = make_plan(world.laptop)
+    the_plan["parts"][0]["taken_by"] = {"session": "other", "agent": B_AGENT, "program": "claude"}
+    rows = [{"copy": "cloud", "until": FAR, "at": "2026-12-09T11:00:00Z", "helpers": 1, "free": None}]
+    monkeypatch.setattr(taking, "newest", lambda data: rows)
+    assert reading(world.laptop, lambda d: sorted(takenext.laptops(d, the_plan, "laptop", [], NOW, world.laptop))) == ["laptop"]
+    rows[0]["helpers"] = 2
+    assert reading(world.laptop, lambda d: sorted(takenext.laptops(d, the_plan, "laptop", [], NOW, world.laptop))) == ["cloud", "laptop"]
+    rows[0].update(helpers=1, free=1)   # saying so beats the count
+    assert reading(world.laptop, lambda d: sorted(takenext.laptops(d, the_plan, "laptop", [], NOW, world.laptop))) == ["cloud", "laptop"]
 
 
 def test_a_taking_record_with_no_helpers_means_one_slot(world, ups, monkeypatch):
     two_with_five(world, ups)
     the_plan = make_plan(world.laptop)
     the_plan["parts"][0]["taken_by"] = {"session": "other", "agent": B_AGENT, "program": "claude"}
-    rows = [{"copy": "cloud", "until": FAR, "at": "2026-12-09T11:00:00Z", "helpers": None}]
+    rows = [{"copy": "cloud", "until": FAR, "at": "2026-12-09T11:00:00Z", "helpers": None, "free": None}]
     monkeypatch.setattr(taking, "newest", lambda data: rows)
     assert reading(world.laptop, lambda d: sorted(takenext.laptops(d, the_plan, "laptop", [], NOW, world.laptop))) == ["laptop"]
     the_plan["parts"][0]["taken_by"] = None
@@ -304,19 +316,58 @@ def test_acted_on_is_a_helpers_work_at_or_after_the_handouts_time(world, ups):
     acted = reading(world.laptop, lambda d: takenext.acted_on(d, "laptop"))
     assert [c for c, _ in acted[ids[3]]] == ["laptop"] and acted[ids[3]][0][1] < held[ids[3]]["at"]
     assert not takenext.was_acted(held[ids[3]], ids[3], acted)   # the Work is older than the Handout
-    assert takenext.mine(make_plan(world.laptop), tonight(), held, "laptop", acted)["part"]["id"] == ids[3]
+    assert takenext.mine(make_plan(world.laptop), tonight(), held, "laptop")["part"]["id"] == ids[3]
     time.sleep(1.1)
     claim(up_a, world.laptop, A_AGENT, "work-laptop-0000000000000002", ids[3])
     acted = reading(world.laptop, lambda d: takenext.acted_on(d, "laptop"))
     assert takenext.was_acted(held[ids[3]], ids[3], acted)
-    assert takenext.mine(make_plan(world.laptop), tonight(), held, "laptop", acted) is None   # a restart does not start it again
     assert not takenext.was_acted(dict(held[ids[3]], laptop="cloud"), ids[3], acted)   # the work is the laptop's, not the cloud's
-    # a person's newer Handout to this laptop is acted on afresh
+    # acted on but never merged (its helper was stopped, failed its tests or ended needing a person): it comes back
+    assert takenext.mine(make_plan(world.laptop), tonight(), held, "laptop")["part"]["id"] == ids[3]
+    # not the same night: this run's own record of it (running, finished, skipped, merged) keeps it from starting again
+    for key in ("running", "finished", "skipped", "merged"):
+        assert takenext.mine(make_plan(world.laptop), tonight(**{key: {ids[3]}}), held, "laptop") is None
+    # merged by one of this laptop's own runs after the Handout: done for good; merged before it: not
+    at = layout.parse_utc(held[ids[3]]["at"])
+    assert takenext.mine(make_plan(world.laptop), tonight(), held, "laptop", {ids[3]: at}) is None
+    assert takenext.mine(make_plan(world.laptop), tonight(), held, "laptop", {ids[3]: at - timedelta(seconds=1)})["part"]["id"] == ids[3]
+    # a person's newer Handout to this laptop is its own record: it is taken afresh
     time.sleep(1.1)
     handout.record(world.laptop, ids[3], "laptop", "Asked for in Talk", by=EMMA, replaces=old)
     held = reading(world.laptop, handout.current)
-    got = takenext.mine(make_plan(world.laptop), tonight(), held, "laptop", acted)
+    got = takenext.mine(make_plan(world.laptop), tonight(), held, "laptop", {ids[3]: at})
     assert got["part"]["id"] == ids[3] and got["by"] == EMMA
+
+
+def write_run(home, run_id, part, merge_at):
+    """A run folder of this laptop's with one helper that worked on `part` (merged at `merge_at`, or not merged)."""
+    import json
+    helper = home / "overnight" / run_id / "helpers" / "01"
+    helper.mkdir(parents=True)
+    (home / "overnight" / run_id / "run.json").write_text("{}")
+    (helper / "record.json").write_text(json.dumps({"n": 1, "part": {"id": part, "title": part},
+                                                    "merge": {"commit": "c", "at": merge_at, "tests_passed": True} if merge_at else None}))
+
+
+def test_merged_parts_reads_the_run_folders_and_next_for_takes_an_acted_on_part_again_but_not_a_merged_one(world, ups):
+    two_with_five(world, ups)
+    ids = order(world.laptop)
+    taking.record(world.laptop, FAR, 1, 1)
+    old = handout.record(world.laptop, ids[0], "laptop", "program chose it")   # night 1's hand-off
+    time.sleep(1.1)
+    claim_up = ups(world.laptop, world.shared, L, every="30").ready()
+    claim(claim_up, world.laptop, A_AGENT, "work-laptop-0000000000000003", ids[0])   # its helper claimed it
+    claim_up.stop()
+    home = world.laptop.parent
+    write_run(home, "20261209-010000", ids[0], None)   # night 1: stopped, never merged
+    write_run(home, "20261209-010001", "other-part", "2026-12-09T03:00:00Z")
+    got = takenext.merged_parts(home)
+    assert set(got) == {"other-part"} and got["other-part"].isoformat().startswith("2026-12-09T03:00:00")
+    again = takenext.next_for(world.laptop, make_plan(world.laptop), tonight(), [], NOW)
+    assert again["part"]["id"] == ids[0] and again["handout"] == old   # the same Handout, taken again
+    write_run(home, "20261209-010002", ids[0], "2099-01-01T00:00:00Z")   # a later night merged it
+    nxt = takenext.next_for(world.laptop, make_plan(world.laptop), tonight(), [], NOW)
+    assert nxt["part"]["id"] != ids[0]
 
 
 def test_a_program_handoff_to_a_laptop_that_is_not_taking_work_and_never_acted_lapses():
@@ -336,7 +387,7 @@ def test_a_program_handoff_to_a_laptop_that_is_not_taking_work_and_never_acted_l
 def test_a_lapsed_program_handoff_is_handed_again_and_replaced(world, ups):
     two_with_five(world, ups)
     ids = order(world.laptop)
-    taking.record(world.laptop, FAR, 1)
+    taking.record(world.laptop, FAR, 1, 1)
     lost = handout.record(world.laptop, ids[0], "cloud", "program chose it")   # cloud never took work
     one = takenext.next_for(world.laptop, make_plan(world.laptop), tonight(), [], NOW)
     assert one["part"]["id"] == ids[0] and one["by"] == "" and one["handout"] != lost
@@ -354,38 +405,52 @@ def test_only_leaf_parts_are_open_but_a_persons_handout_of_a_parent_is_returned(
     assert takenext.mine(the_plan, tonight(), held, "laptop")["part"]["id"] == "parent"
 
 
-def test_anything_left_is_true_while_a_part_is_open_handed_here_or_held_by_a_laptop_taking_work(world, ups):
+def test_anything_left_waits_only_on_what_can_come_back(world, ups):
     up_a, up_b = two_with_five(world, ups)
     ids = order(world.laptop)
     done = tonight(merged=set(ids[1:]), finished=set(ids[1:]))
 
     def left(the_plan, t=None):
         return takenext.anything_left(world.laptop, the_plan, t or done, [], NOW)
-    taking.record(world.laptop, FAR, 1)
+    taking.record(world.laptop, FAR, 1, 1)
     assert left(make_plan(world.laptop))   # ids[0] is open
     assert not left(make_plan(world.laptop), tonight(merged=set(ids), finished=set(ids)))
-    assert left(make_plan(world.laptop), tonight(merged=set(ids[1:]), running={ids[0]}) ) is False   # it runs here: the runner has it
-    # held by another laptop: not open; counts only while that laptop is taking work
+    assert left(make_plan(world.laptop), tonight(merged=set(ids[1:]), running={ids[0]})) is False   # it runs here: the runner has it
+    # claimed by a running session with no Handout: it reopens when that session ends, so the run waits, whichever laptop
+    # the session is on and whether or not that laptop is taking work
     held_plan = make_plan(world.laptop)
     held_plan["parts"][0]["taken_by"] = {"session": "other", "agent": B_AGENT, "program": "claude"}
-    assert not left(held_plan)
-    taking.record(world.cloud, FAR, 2)
-    up_a, up_b = restart(world, ups, up_a, up_b)
     assert left(held_plan)
+    held_plan["parts"][0]["taken_by"] = {"session": "mine", "agent": A_AGENT, "program": "claude"}
+    assert left(held_plan)
+    held_plan["parts"][0]["taken_by"] = {"session": "old", "agent": B_AGENT, "program": "claude"}
+    assert not takenext.anything_left(world.laptop, held_plan, dict(done, stale_sessions={"old"}), [], NOW)   # its session is gone
+    assert not left(held_plan, tonight(merged=set(ids), finished=set(ids)))   # nothing left in it
     # a Handout in force that hands an unacted part to this laptop
     handout.record(world.laptop, ids[0], "laptop", "Asked for in Talk", by=EMMA)
     assert left(make_plan(world.laptop))
-    # a Handout to a laptop taking work holds a live part
-    handout.record(world.laptop, ids[1], "cloud", "Asked for in Talk", by=EMMA)
-    assert left(make_plan(world.laptop), tonight(merged=set(ids[2:]) | {ids[0]}, finished=set(ids[2:]) | {ids[0]}))
-    assert not left(make_plan(world.laptop), tonight(merged=set(ids), finished=set(ids)))
+    # a part held under a Handout that another laptop acted on never comes back: not waited for
+    taking.record(world.cloud, FAR, 2, 2)
+    up_a, up_b = restart(world, ups, up_a, up_b)
+    handout.record(world.laptop, ids[1], "cloud", "program chose it")
+    all_but = tonight(merged=set(ids[2:]) | {ids[0]}, finished=set(ids[2:]) | {ids[0]})
+    assert left(make_plan(world.laptop), all_but)   # a program hand-off to a laptop taking work that has not acted: it may lapse back
+    time.sleep(1.1)   # `at` has one-second steps
+    claim(up_b, world.cloud, B_AGENT, "work-cloud-0000000000000009", ids[1])   # the cloud's helper acts on it
+    up_a, up_b = restart(world, ups, up_a, up_b)
+    assert takenext.was_acted(reading(world.laptop, handout.current)[ids[1]], ids[1],
+                              reading(world.laptop, lambda d: takenext.acted_on(d, "laptop")))
+    assert not left(make_plan(world.laptop), all_but)
+    # a person's Handout to another laptop never comes back either
+    handout.record(world.laptop, ids[2], "cloud", "Asked for in Talk", by=EMMA)
+    assert not left(make_plan(world.laptop), tonight(merged={ids[3], ids[4], ids[0]}, finished={ids[3], ids[4], ids[0]}, skipped={ids[1]}))
 
 
 # ---- Taking stays off the Graph screen ---------------------------------------------------------
 
 def test_the_graph_leaves_taking_out(world, ups):
     two_with_five(world, ups)
-    taking.record(world.laptop, FAR, 3)
+    taking.record(world.laptop, FAR, 3, 3)
     assert reading(world.laptop, taking.newest)
     g = PageData(world.laptop).graph(None)
     assert not [i for i in g["items"] if i["kind"] == "Taking"]

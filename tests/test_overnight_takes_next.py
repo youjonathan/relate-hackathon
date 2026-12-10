@@ -48,7 +48,7 @@ def argv(kitchen, *more, minutes=2, helpers=2, parts=()):
 def taking_rows(root):
     data = PageData(root)
     try:
-        rows = data._read(lambda: data._rows("MATCH (t:Taking) RETURN t.id AS id, t.at AS at, t.until AS until"))
+        rows = data._read(lambda: data._rows("MATCH (t:Taking) RETURN t.id AS id, t.at AS at, t.until AS until, t.free AS free"))
     finally:
         data.close()
     return sorted(rows, key=lambda r: (r["at"], r["id"]))
@@ -305,22 +305,49 @@ def test_a_second_run_on_the_same_laptop_does_not_start_a_part_the_first_run_mer
     assert list(again.helpers.glob("*/record.json")) == []   # it started nothing
 
 
+def records_of(run_root):
+    return [json.loads(p.read_text()) for p in sorted(layout.RunPaths(run_root).helpers.glob("*/record.json"))]
+
+
+def test_a_part_stopped_at_the_stop_time_is_taken_again_the_next_night_and_a_merged_one_is_not(next_on, kitchen):
+    until = (datetime.now() + timedelta(seconds=25)).isoformat(timespec="seconds")
+    args = argv(kitchen, "--foreground", helpers=1)
+    args[args.index("--until") + 1] = until
+    night_one = kitchen.cli(*args, env={"STANDIN_HOLD": "300"})   # its first helper is still working at the stop time
+    assert night_one.returncode == 0, night_one.stdout + night_one.stderr
+    (one,) = kitchen.runs()
+    (stopped,) = records_of(one)
+    assert stopped["end_reason"] == "stop-time" and stopped["merge"] is None
+    part = stopped["part"]["id"]
+    time.sleep(1.1)   # run folders are named by the second
+    night_two = kitchen.cli(*argv(kitchen, "--foreground"))
+    assert night_two.returncode == 0, night_two.stdout + night_two.stderr
+    two = kitchen.runs()[1]
+    taken = records_of(two)
+    assert [r["part"]["id"] for r in taken].count(part) == 1   # taken again, though the Handout was acted on
+    assert all(r["merge"] for r in taken) and len(taken) == 3
+    assert json.loads(layout.RunPaths(two).run_json.read_text())["stop_reason"] == "no-parts"
+    time.sleep(1.1)
+    night_three = kitchen.cli(*argv(kitchen, "--foreground"))
+    assert night_three.returncode == 0, night_three.stdout + night_three.stderr
+    assert records_of(kitchen.runs()[2]) == []   # night 2 merged every part: none is taken again
+
+
 # ---- the Taking never lapses while the runner lives -----------------------------------------------------
 
-def test_the_taking_is_refreshed_from_the_stop_check_thread_while_a_round_of_the_loop_is_blocked(next_on, kitchen, monkeypatch):
+def test_the_taking_is_refreshed_from_its_own_thread_while_a_round_of_the_loop_is_blocked(next_on, kitchen, monkeypatch):
     monkeypatch.setattr(taking, "FOR_SECONDS", 6)
     monkeypatch.setattr(taking, "EVERY_SECONDS", 3)   # a refresh is due when less than 3 seconds are left
     calls = []
     real = taking.record
 
-    def spy(copy_dir, until, helpers):
-        calls.append((threading.current_thread().name, until, helpers))
-        return real(copy_dir, until, helpers)
+    def spy(copy_dir, until, helpers, free):
+        calls.append((threading.current_thread().name, until, helpers, free))
+        return real(copy_dir, until, helpers, free)
     monkeypatch.setattr(taking, "record", spy)
     blocked, release = threading.Event(), threading.Event()
 
     def slow_tick(self):   # a stand-in slow step: a long merge test inside `tick`
-        self.refresh_taking()
         blocked.set()
         release.wait(60)
         return self.set_stop_reason("stopped")
@@ -330,19 +357,69 @@ def test_the_taking_is_refreshed_from_the_stop_check_thread_while_a_round_of_the
     thread.start()
     try:
         assert blocked.wait(60)
-        wait_for(lambda: len([c for c in calls if c[0] == "stop-check"]) >= 2, "two refreshes from the stop-check thread", 40)
+        wait_for(lambda: len([c for c in calls if c[0] == "taking-refresh"]) >= 2, "two refreshes from the Taking thread", 40)
     finally:
         release.set()
         thread.join(timeout=120)
     assert code == [0]
     assert all(c[2] == 2 for c in calls)   # `helpers` of the run
+    assert all(c[3] == 2 for c in calls[:-1])   # no helper ran: both slots free
     ended = calls[-1]
-    assert ended[0] != "stop-check"   # the ending one is the main thread's, after the helpers are stopped
+    assert ended[0] != "taking-refresh" and ended[3] == 0   # the ending one is the main thread's, after the helpers are stopped, and says no slot is free
     rows = taking_rows(kitchen.world.laptop)
     assert len(rows) == len(calls)
     (mine,) = _newest(kitchen.world.laptop)
-    assert utc(mine["until"]) <= utc(kitchen.data()["stopped_at"])
+    assert utc(mine["until"]) <= utc(kitchen.data()["stopped_at"]) and mine["free"] == 0
     assert taking.live(_newest(kitchen.world.laptop), datetime.now(timezone.utc)) == []
+
+
+def test_a_fresh_taking_is_written_when_the_free_slots_change_and_the_ending_one_says_none(next_on, kitchen):
+    done = kitchen.cli(*argv(kitchen, "--foreground", helpers=1), env={"STANDIN_HOLD": "4"})
+    assert done.returncode == 0, done.stdout + done.stderr
+    rows = taking_rows(kitchen.world.laptop)
+    assert {r["free"] for r in rows} == {"0", "1"}   # a slot free before a helper started, none while one worked
+    assert len(rows) < 14   # the clock alone would write one in this short run: the rest came from the helpers starting and ending
+    (newest,) = _newest(kitchen.world.laptop)
+    assert newest["free"] == 0 and utc(newest["until"]) <= utc(kitchen.data()["stopped_at"])
+
+
+def test_a_slow_gatekeeper_does_not_delay_the_stop_time(next_on, kitchen, monkeypatch):
+    release = threading.Event()
+    started = []
+
+    def slow(copy_dir, until, helpers, free):   # a stand-in gatekeeper that answers only when the test lets it
+        started.append(threading.current_thread().name)
+        release.wait(60)
+        return "taking-stand-in"
+    monkeypatch.setattr(taking, "record", slow)
+    until = (datetime.now() + timedelta(seconds=8)).isoformat(timespec="seconds")
+    args = argv(kitchen, "--foreground", helpers=1)
+    args[args.index("--until") + 1] = until
+    code = []
+    thread = threading.Thread(target=lambda: code.append(overnight_main(args)))
+    thread.start()
+    try:
+        wait_for(lambda: kitchen.runs() and kitchen.run().stopping.is_file(), "the stopping mark while the Taking is still stuck", 40)
+        assert release.is_set() is False and started[0] == "taking-refresh"   # the stop came while the gatekeeper was still being waited on
+    finally:
+        release.set()
+        thread.join(timeout=120)
+    assert code == [0] and kitchen.data()["stop_reason"] == "stop-time"
+
+
+def test_a_failed_taking_record_is_logged_once_for_each_message(next_on, kitchen, monkeypatch):
+    def broken(copy_dir, until, helpers, free):
+        raise taking.TakingError("the gatekeeper is stand-in broken")
+    monkeypatch.setattr(taking, "record", broken)
+    monkeypatch.setattr(runner_mod, "TAKING_RETRY", 0.2)
+    stop = threading.Timer(6, lambda: kitchen.runs() and kitchen.run().stop_request.write_text(json.dumps({"by": "test"})))
+    stop.start()
+    try:
+        assert overnight_main(argv(kitchen, "--foreground", minutes=3, helpers=1)) == 0
+    finally:
+        stop.cancel()
+    text = kitchen.run().log.read_text()
+    assert text.count("this laptop's taking of work could not be recorded: the gatekeeper is stand-in broken") == 1
 
 
 # ---- a Start from the Agents screen in a takes-next run -------------------------------------------------

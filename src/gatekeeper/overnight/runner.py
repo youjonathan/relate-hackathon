@@ -650,7 +650,7 @@ class Night:
             self.taking_until, self.taking_free = until, free
 
     def refresh_taking(self) -> None:
-        """Called every second from the Taking thread of `run_loop` (and each round): records a fresh Taking when one is due
+        """Called every second from the Taking thread of `run_loop` (the first call records it at the start): records a fresh Taking when one is due
         (`taking_due`). A call that finds the lock busy returns (the other thread is writing one), so the round of the main
         thread never waits on a slow gatekeeper; `record_taking` looks again inside the lock."""
         if not self.takes_next or self.taking_ended or self.taking_lock.locked():
@@ -1388,7 +1388,6 @@ class Night:
         now = datetime.now(timezone.utc)
         if now >= parse_utc(self.settings["until"]):
             return self.set_stop_reason("stop-time")
-        self.refresh_taking()  # the first round records it at the start, then every `taking.EVERY_SECONDS`
         records = _records(self.run)
         check = usage.check(self.run, self.settings, records, now)
         if check["line"] != self.usage_line:
