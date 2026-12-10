@@ -412,6 +412,10 @@ def test_the_frame_route_records_a_drawing_with_the_fallback_then_keeps_the_tree
     assert got["frame"] == "browser" and got["tree"] == tree   # the same tree under the new frame
     status, _, got = page.request("POST", "/api/product/drawing/frame", {"version": V1, "frame": "terminal"})
     after = page.request("GET", f"/api/product/drawing?version={V1}")[2]   # a card is not in a terminal: the fallback in that frame
+    with PageData(world.laptop) as d:
+        rows = d._rows(productdrawing._DRAWINGS)
+        dbg = (rows, productdrawing._tied_seqs(d, rows), [(e["record"]["action"].get("item_id"), e["record"].get("seq")) for e in d._log_entries()[0] if "ProductDrawing" in json.dumps(e)])
+    assert after["frame"] == "terminal", repr(dbg)
     assert after["frame"] == "terminal" and validate_tree(after["tree"], top, "terminal") == after["tree"] and after["tree"] != tree
     stored = productdrawing.read_file(world.laptop, f"{hashlib.sha256(productdrawing._compact(after['tree'])).hexdigest()}.json")
     assert stored is not None
@@ -430,6 +434,7 @@ def test_the_picture_route_records_a_picture_and_refuses_what_does_not_fit(world
     from gatekeeper import pins
     top = v1_top(world)
     got = pictures.store_bytes(world.laptop, png(30, 20, shade=1))
+    pic_hash = got["hash"]
     pic = pins.record_picture(world.laptop, hash=got["hash"], ext="png", width=30, height=20, source="pasted", by=PERSON, part=CHOICE_MATCH)
     unstored = a_picture(world, "zz")   # recorded, but its bytes are not a picture on this laptop
     post = lambda body: page.request("POST", "/api/product/drawing/picture", body)
@@ -454,7 +459,9 @@ def test_the_picture_route_records_a_picture_and_refuses_what_does_not_fit(world
     status, _, answer = post({"version": V1, "picture": pic, "regions": [box]})
     assert status == 200 and answer["drawing"].startswith("productdrawing-laptop-"), answer
     got = page.request("GET", f"/api/product/drawing?version={V1}")[2]
-    assert got["shows"] == "picture", got
+    with PageData(world.laptop) as d:
+        dbg = [productdrawing._context(d, V1)["drawings"], d._rows(productdrawing._DRAWINGS), pictures.path_of(world.laptop, pic_hash, "png")]
+    assert got["shows"] == "picture", repr(dbg)
     assert got["regions"] == [box] and got["picture"]["url"].startswith("/api/pictures/")
     assert states(got)[top[0]] == "live" and states(got)[top[1]] == "not-placed"
     status, _, answer = page.request("POST", "/api/product/drawing/frame", {"version": V1, "frame": "phone"})
