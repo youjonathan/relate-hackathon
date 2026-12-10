@@ -538,6 +538,13 @@ def run_assistant(args):
             settled(page, {"sel": [".pr-lists"]}, "product")
             wait_until(lambda: page.query_selector(".td-head .td-tab") is not None, "the chat's tabs", 40, 0.2)
             page.click('.td-tab[data-tab="team"]')
+            # Jonathan has read Notes before the chat: leaving it marks the signed product as seen, so only the assistant's lines are new
+            talk_dock(page, False)
+            page.evaluate("(h) => { location.hash = h; }", "#/notes")
+            settled(page, {"notes": True, "sel": []}, "notes (before the chat)")
+            page.evaluate("(h) => { location.hash = h; }", "#/product")
+            settled(page, {"sel": [".pr-lists"]}, "product (after Notes)")
+            talk_dock(page, True)
 
             def ask(words, done, what):
                 """Puts `words` in Talk's box with App.talkDock.open, sends them and waits for `done` in the chat."""
@@ -570,7 +577,11 @@ def run_assistant(args):
             wait_until(lambda: page.query_selector("#td-in") is not None, "the chat to open again", 20, 0.2)
             before = len(page.query_selector_all(".td a.tc-open"))
             ask(paste, "A change is drafted from what you said", "Talk's drafted change")
-            wait_until(lambda: len(page.query_selector_all(".td a.tc-open")) > before, "the drafted change's 'Open in New change' link", 60, 0.2)
+            try:
+                wait_until(lambda: len(page.query_selector_all(".td a.tc-open")) > before, "the drafted change's 'Open in New change' link", 40, 0.2)
+            except Failure:
+                raise Failure("No 'Open in New change' link after the chat; Talk shows: %s" % page.evaluate(
+                    "() => ((document.querySelector('.td-body') || {innerText: ''}).innerText).slice(-600)"))
             page.locator(".td a.tc-open").last.click()
             wait_until(lambda: "#/new/suggested/" in page.evaluate("location.hash"), "the suggested form to open", 30, 0.2)
             wait_until(lambda: page.query_selector('[data-nw="sg-all"]') is not None, "the ready suggestion to show", 40, 0.2)
