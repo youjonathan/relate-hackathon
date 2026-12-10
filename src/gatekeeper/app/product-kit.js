@@ -599,6 +599,8 @@
         if (def.family === 'pointer') ctx.sideWrap.setAttribute('data-has-side', '');
         top.forEach(function (c) { var k = build(c, ctx); if (k) wrapper.appendChild(k); });
       }
+      var carets = ctx.screen.querySelectorAll ? ctx.screen.querySelectorAll('.pk-caret') : [];   // one cursor in a terminal: the last prompt's
+      for (var ci = 0; ci + 1 < carets.length; ci++) carets[ci].parentNode.removeChild(carets[ci]);
       // parts waiting to be drawn or placed, with no block of their own, get a quiet dashed placeholder
       var waiting = Object.keys(h._parts).filter(function (id) { return PENDING_WORD[h._parts[id].state] && !regions[id]; });
       if (waiting.length && def.family !== 'diagram') {
