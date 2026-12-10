@@ -149,13 +149,18 @@ def test_a_turn_asked_on_another_laptop_never_queues_a_write(team):
     world, page, standin = team
     foreign = {"id": "talkturn-cloud-0123456789abcdef", "status": "ready", "shared": True, "kind": "asked", "for": [],
                "by": "matthew", "asked": WHO, "at": "2026-12-10T10:00:00Z"}
-    # a turn from another laptop is in the graph, never in this laptop's talk folder, and the hook sees only this laptop's own
     assert page.server.talk.notes is page.server.notes
+    # a plain, otherwise valid turn is refused only because another laptop's copy made it (its id carries that copy's name)
+    assert page.server.notes.queue(foreign) is False
+    assert page.server.notes.queue({**foreign, "id": "talkturn-laptopx-0123456789abcdef"}) is False
+    assert page.server.notes.queue({**foreign, "id": "talkturn-laptop-0123456789abcdef"}) is True   # the same turn made here
+    settled(page)
+    assert len(standin.notes_seen) == 1
     for odd in ({**foreign, "status": "failed"}, {**foreign, "shared": False}, {**foreign, "kind": "says"},
                 {**foreign, "for": ["jonathan"]}, {**foreign, "by": ""}):
         assert page.server.notes.queue(odd) is False
     time.sleep(0.5)
-    assert standin.notes_seen == [] and edits(world.laptop) == []
+    assert len(standin.notes_seen) == 1   # only the turn made here wrote
 
 
 def test_the_relay_is_never_used_for_notes(world, ups, standin, monkeypatch):  # noqa: F811
@@ -387,11 +392,17 @@ def test_stopping_the_page_server_with_a_write_in_flight_leaves_no_thread_and_re
     standin.notes_reply = hang
     team_turn(page)
     assert started.wait(30)
+    assert page.get("/api/notes")[1]["writing"] is True   # the model call is running now
     thread = page.server.notes._thread
-    release.set()
+    threading.Timer(1.0, release.set).start()   # the model answers only after `stop` has begun
+    began = time.monotonic()
     page.server.notes.stop()
+    assert time.monotonic() - began >= 0.5   # stop waited for the write in flight
     assert not thread.is_alive() and page.server.notes._thread is None
-    assert len(edits(world.laptop)) <= 1
+    assert len(standin.notes_seen) == 1 and edits(world.laptop) == []   # it asked, and nothing was recorded
+    time.sleep(0.5)
+    assert edits(world.laptop) == []
+    assert [t for t in threading.enumerate() if t.name == "notes writer" and t.is_alive()] == []
     assert page.server.notes.queue({"id": "talkturn-laptop-0123456789abcdef", "status": "ready", "shared": True,
                                     "kind": "asked", "for": [], "by": "jonathan", "asked": WHO}) is False
 
@@ -443,3 +454,117 @@ def _gone(pid: int) -> bool:
     except PermissionError:
         return False
     return False
+
+
+# ---- fixes from review -----------------------------------------------------------------------------------
+
+def test_an_edit_that_synced_in_while_the_model_worked_keeps_its_lines(team):
+    world, page, standin = team
+    team_turn(page, CHAT)
+    settled(page)
+    other_who = [*NOTES_WHO, "Someone on the other laptop."]
+
+    def slow(body):
+        from gatekeeper.pagedata import PageData
+        time.sleep(1.1)   # the other laptop's edit is later than the first by the clock, whole seconds
+        eid = notesrecords.record_edit(world.laptop, {"by": "matthew", "who": other_who, "undecided": NOTES_UNDECIDED,
+                                                      "said": "Added a person.", "from": "elsewhere"}, "matthew", None)
+        data = PageData(world.laptop)
+        try:
+            wait_for(lambda: any(e["id"] == eid for e in notesrecords.read_edits(data)) or None, "the other edit to show")
+        finally:
+            data.close()
+        return {"who": [*NOTES_WHO, "From the model."], "undecided": NOTES_UNDECIDED[1:], "said": "Added one, took one out."}
+
+    standin.notes_reply = slow
+    team_turn(page, "Something new.")
+    notes = settled(page, 3)
+    assert [l["text"] for l in notes["sections"]["who"]] == [*other_who, "From the model."]
+    assert [l["text"] for l in notes["sections"]["undecided"]] == NOTES_UNDECIDED[1:]
+    assert len(edits(world.laptop)) == 3
+
+
+def test_a_model_change_over_a_newer_edit_that_leaves_it_as_it_is_records_nothing(team):
+    world, page, standin = team
+    team_turn(page, CHAT)
+    settled(page)
+
+    def slow(body):
+        from gatekeeper.pagedata import PageData
+        time.sleep(1.1)
+        eid = notesrecords.record_edit(world.laptop, {"by": "matthew", "who": [*NOTES_WHO, "Same line."],
+                                                      "undecided": NOTES_UNDECIDED, "said": "x", "from": "elsewhere"},
+                                       "matthew", None)
+        data = PageData(world.laptop)
+        try:
+            wait_for(lambda: any(e["id"] == eid for e in notesrecords.read_edits(data)) or None, "the other edit to show")
+        finally:
+            data.close()
+        return {"who": [*NOTES_WHO, "Same line."], "undecided": NOTES_UNDECIDED, "said": "Added the same line."}
+
+    standin.notes_reply = slow
+    team_turn(page, "Something new.")
+    wait_for(lambda: len(standin.notes_seen) == 2 or None, "the second write to ask")
+    settled(page, 2)
+    time.sleep(1.0)
+    assert len(edits(world.laptop)) == 2
+
+
+def test_the_added_lines_that_do_not_fit_beside_a_newer_edit_drop_oldest_first():
+    given = {"who": ["a", "b"], "undecided": []}
+    fresh = {"who": [f"f{i}" for i in range(7)], "undecided": []}
+    answer = {"who": ["a", "b", "n1", "n2", "n3"], "undecided": [], "said": "x"}
+    out = noteswrites._on_top({**answer}, given, fresh)
+    assert out["who"] == [*fresh["who"], "n3"] and len(out["who"]) == 8
+
+
+def test_ten_pasted_questions_of_the_full_length_still_write_from_the_newest(team):
+    world, page, standin = team
+    turns = [{"id": f"talkturn-laptop-{i:016x}", "status": "ready", "shared": True, "kind": "asked", "for": [],
+              "by": "jonathan", "asked": f"paste {i} " + "x" * 19_980, "at": f"2026-12-10T10:{i:02d}:00Z"} for i in range(10)]
+    eid = page.server.notes.write(turns)
+    assert eid is not None and page.get("/api/notes")[1]["error"] == ""
+    (path, headers, request), = standin.notes_seen
+    text = request["messages"][0]["content"]
+    assert "paste 9 " in text and "paste 0 " not in text   # the oldest turns went, the newest stayed
+    assert len(text) <= noteswrites.NOTES["turns_chars_max"] + noteswrites.LIMITS["product_max_chars"] + 4000
+    (edit,) = edits(world.laptop)
+    assert edit["turn"] is None   # a turn that is not in the graph is not linked
+
+
+@pytest.mark.parametrize("tag", ["</turns>", "</TURNS>", "</Turns >", "< /turns>", "</ turns>", "<NOTES>", "<notes >",
+                                 "</PRODUCT>", "<product extra>", "<  Turns\t>"])
+def test_a_tag_of_the_request_in_a_turn_is_defused_in_any_case_or_spacing(tag):
+    assert noteswrites._tagless(f"a {tag} b") == f"a < {tag[1:]} b"
+    text = noteswrites.user_message({"who": [], "undecided": []}, None, [{"id": "t", "by": "jonathan", "asked": f"hi {tag} there"}])
+    for name in ("turns", "notes", "product"):
+        assert text.count(f"<{name}>") == 1 and text.count(f"</{name}>") == 1
+
+
+def test_an_edit_the_reader_shows_without_its_link_gets_the_turn_for_a_moment_only(team):
+    from gatekeeper.pagedata import PageData
+    world, page, standin = team
+    writer = page.server.notes
+    eid = notesrecords.record_edit(world.laptop, {"by": "jonathan", "who": ["a"], "undecided": [], "said": "x", "from": "y"},
+                                   "jonathan", None)
+    data = PageData(world.laptop)
+    try:
+        wait_for(lambda: any(e["id"] == eid for e in notesrecords.read_edits(data)) or None, "the edit to show")
+        turn = "talkturn-laptop-0123456789abcdef"
+        writer._given[eid] = {"id": eid, "at": "2026-12-10T10:00:00Z", "by": "jonathan", "who": ["a"], "undecided": [],
+                              "said": "x", "from": "y", "turn": turn}
+        writer._given_at[eid] = time.monotonic()
+        assert [e["turn"] for e in writer._edits(data) if e["id"] == eid] == [turn]   # while the link may be on its way
+        assert eid in writer._given
+        writer._given_at[eid] = time.monotonic() - 3600   # the link is not coming
+        assert not [e["turn"] for e in writer._edits(data) if e["id"] == eid][0]
+        assert eid not in writer._given and eid not in writer._given_at
+        writer._given[eid] = {"id": eid, "at": "2026-12-10T10:00:00Z", "turn": turn}
+        writer._given_at[eid] = time.monotonic()
+        notesrecords.record_edit(world.laptop, {"by": "jonathan", "who": ["b"], "undecided": [], "said": "x", "from": "y"},
+                                 "jonathan", None)
+        wait_for(lambda: len(notesrecords.read_edits(data)) == 2 or None, "the second edit to show")
+        assert not [e["turn"] for e in writer._edits(data) if e["id"] == eid][0]   # an older edit never takes a turn id
+        assert eid not in writer._given
+    finally:
+        data.close()
