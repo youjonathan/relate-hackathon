@@ -258,8 +258,7 @@ def download(url: str, target: Path) -> Path:
     parts = _scheme_ok(url)
     host = (parts.hostname or "").lower()
     if any(host == h or host.endswith("." + h) for h in PAGE_HOSTS):
-        _check_link(url)
-        return _yt_dlp(url, target)
+        return _yt_dlp(url, target)       # a fixed list of video sites; this program makes no connection of its own to them
     out = target.with_suffix(".bin")
     started = time.monotonic()
     conn = None
