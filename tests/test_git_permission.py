@@ -209,7 +209,7 @@ def test_a_mistyped_keychain_variable_gives_no_helper_settings_with_the_real_pro
         made += start.app_git_config(*target) if target else []
     assert made == []
     assert "/usr/bin/security" not in " ".join(made)
-    # the join line: no Keychain, so the no-permission stop line, before anything is made and without asking git or the server
+    # the join line with the option: the person's own git access is used, said in one line, and nothing is made when it reaches nothing
     code = join.make_code(keys.generate_keypair()[1], join.hashlib.sha256(join.TEAM_KINDS.read_bytes()).hexdigest(), "emma-claude",
                           "ab" * 8, "http://127.0.0.1:5555/team/clipboard.git")
     home = tmp_path / "emma-home"
@@ -217,7 +217,8 @@ def test_a_mistyped_keychain_variable_gives_no_helper_settings_with_the_real_pro
            "RELATE_GITHUB_GIT": "http://127.0.0.1:5555", "RELATE_TEST_KEYCHAIN_PROGRAM": "relative/program"}
     done = subprocess.run([str(JOIN), code, "--home", str(home), "--person", "emma", "--no-project", "--app-permission"],
                           capture_output=True, text=True, timeout=90, env=env, stdin=subprocess.DEVNULL)
-    assert done.returncode == 1 and "has no GitHub permission kept on this Mac" in done.stdout + done.stderr, done.stdout + done.stderr
+    said = " ".join((done.stdout + done.stderr).split())
+    assert done.returncode == 1 and "own git sign-in is used for the team's repo" in said and "has no sign-in that reaches" in said, said
     assert not home.exists()
 
 
