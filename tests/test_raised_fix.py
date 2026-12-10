@@ -12,7 +12,7 @@ from test_raised_reads import LINE1, Q2, R1, R2, example, raised_of  # noqa: F40
 
 
 def test_the_real_queue_read_carries_the_raise_nobody_asked_from(example, monkeypatch):
-    monkeypatch.setenv("RELATE_SWITCHES_ON", "questions,queue")
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "questions")
     world, gk = example
     world.close_all()
     with PageData(world.laptop) as data:
@@ -23,8 +23,8 @@ def test_the_real_queue_read_carries_the_raise_nobody_asked_from(example, monkey
     assert [r["id"] for r in direct["raised"]] == [R2, R1]
 
 
-def test_the_queue_has_no_raise_card_with_the_queue_switch_off(example, monkeypatch):
-    monkeypatch.setenv("RELATE_SWITCHES_ON", "questions")
+def test_the_queue_has_no_raise_card_with_the_questions_switch_off(example, monkeypatch):
+    monkeypatch.delenv("RELATE_SWITCHES_ON", raising=False)
     world, gk = example
     world.close_all()
     with PageData(world.laptop) as data:
