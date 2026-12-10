@@ -45,6 +45,7 @@ CREATE RANGE INDEX `item_id_ScoringLine` FOR (n:`ScoringLine`) ON (n.`id`);
 CREATE RANGE INDEX `item_id_Session` FOR (n:`Session`) ON (n.`id`);
 CREATE RANGE INDEX `item_id_Slip` FOR (n:`Slip`) ON (n.`id`);
 CREATE RANGE INDEX `item_id_SlipLine` FOR (n:`SlipLine`) ON (n.`id`);
+CREATE RANGE INDEX `item_id_Taking` FOR (n:`Taking`) ON (n.`id`);
 CREATE RANGE INDEX `item_id_TalkTurn` FOR (n:`TalkTurn`) ON (n.`id`);
 CREATE RANGE INDEX `item_id_TestRun` FOR (n:`TestRun`) ON (n.`id`);
 CREATE RANGE INDEX `item_id_Version` FOR (n:`Version`) ON (n.`id`);

@@ -1,29 +1,29 @@
 {
   "format_version": 5,
-  "next_node_id": 466,
-  "next_rel_id": 917,
-  "checkpoint_lsn": 275,
-  "commit_ts": 275,
+  "next_node_id": 471,
+  "next_rel_id": 921,
+  "checkpoint_lsn": 276,
+  "commit_ts": 276,
   "node_parts": [
     {
-      "path": "nodes/0-262144-8107d1c10d6f09029c7fa699ea6a5030.parquet",
+      "path": "nodes/0-262144-e3b2db5ef0af9028c56f410e9ad61a8a.parquet",
       "id_lo": 0,
       "id_hi": 262144,
-      "rows": 466,
-      "bytes": 29681
+      "rows": 471,
+      "bytes": 29829
     }
   ],
   "rel_parts": [
     {
-      "path": "relationships/0-262144-5758e0a1602294768014b2b7f3208733.parquet",
+      "path": "relationships/0-262144-1cb4a79e0bb5cc54d199a0fef6f81daf.parquet",
       "id_lo": 0,
       "id_hi": 262144,
-      "rows": 917,
-      "bytes": 11669
+      "rows": 921,
+      "bytes": 11731
     }
   ],
-  "bytes_per_node": 63.6931330472103,
-  "bytes_per_rel": 12.725190839694656,
+  "bytes_per_node": 63.3312101910828,
+  "bytes_per_rel": 12.737242128121608,
   "codec": "parquet",
   "indexes": [
     {
@@ -259,6 +259,11 @@
     {
       "name": "item_id_SlipLine",
       "label": "SlipLine",
+      "property": "id"
+    },
+    {
+      "name": "item_id_Taking",
+      "label": "Taking",
       "property": "id"
     },
     {
@@ -816,6 +821,17 @@
         ],
         "with_properties": []
       },
+      "item_id_Taking": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Taking"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
       "item_id_TalkTurn": {
         "kind": "Range",
         "relationship": false,
@@ -909,6 +925,7 @@
       "item_id_Session": {},
       "item_id_Slip": {},
       "item_id_SlipLine": {},
+      "item_id_Taking": {},
       "item_id_TalkTurn": {},
       "item_id_TestRun": {},
       "item_id_Version": {},
