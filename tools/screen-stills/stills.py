@@ -207,6 +207,15 @@ def stop_children():
 DRAWN_ENV = {}   # {"RELATE_SWITCHES_ON": "product_drawn"} with `--drawn`: the pages the main run takes show the drawn Product
 
 
+def with_drawn(extra_env):
+    """`extra_env` with `product_drawn` added to its RELATE_SWITCHES_ON when `--drawn` is given (never replacing what a play sets)."""
+    env = dict(extra_env or {})
+    if DRAWN_ENV:
+        on = [n for n in env.get("RELATE_SWITCHES_ON", "").split(",") if n]
+        env["RELATE_SWITCHES_ON"] = ",".join(on + [n for n in DRAWN_ENV["RELATE_SWITCHES_ON"].split(",") if n not in on])
+    return env
+
+
 def play_and_serve(label, pace, port, extra_env=None, clock=DEMO_CLOCK):
     """Plays the example at `pace` into a new folder and serves the played copy on `clock` (a datetime expression; default the example's clock); returns (play, page server, folder)."""
     folder = tempfile.mkdtemp(prefix="screen-stills-", dir=os.environ.get("TMPDIR") or "/tmp")
@@ -221,7 +230,7 @@ def play_and_serve(label, pace, port, extra_env=None, clock=DEMO_CLOCK):
     serve = ["-c", SERVE_AT_CLOCK % clock]   # by default the example's clock, so Demo and Product say the same hours left
     server = start("%s page server on port %d" % (label, port),
                    serve + [os.path.join(folder, "jonathan"), "--port", str(port), "--person", "jonathan"],
-                   log_path=os.path.join(folder, "pageserver.log"), extra_env=dict(DRAWN_ENV, **(extra_env or {})))
+                   log_path=os.path.join(folder, "pageserver.log"), extra_env=with_drawn(extra_env))
 
     def answers():
         if server.poll() is not None:
