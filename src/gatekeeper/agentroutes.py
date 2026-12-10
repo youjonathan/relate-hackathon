@@ -91,10 +91,17 @@ ADVICE_CUT = re.compile(r"[;,.]? give (?:--until and --cap|an hours cap such as 
 TELL_TALK = 'Tell All-Nighter in Talk what to use instead, for example "stop at 6".'  # stand-in words (picks page)
 
 
+PARTS_CUT = re.compile(r"\. The parts you can pick are listed by .*$")
+PICK_SHOWN = "Pick a part the screen shows."  # stand-in words (picks page)
+
+
 def decided_words(text) -> str:
     """A refusal reached by a start whose settings All-Nighter decides, in the words the screen uses: the terminal advice
     (give --until and --cap, give helper-hours) is cut, and the line ends by saying to tell All-Nighter in Talk."""
     text = _one_line(text)
+    listed = PARTS_CUT.search(text)
+    if listed:   # a part that is not in the plan: the terminal's list command is no use on the screen
+        return text[:listed.start()].rstrip(" .;,") + ". " + PICK_SHOWN
     found = ADVICE_CUT.search(text)
     if not found:
         return screen_words(text)

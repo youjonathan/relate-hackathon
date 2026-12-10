@@ -1182,6 +1182,8 @@ def test_a_refusal_in_a_decided_start_has_no_terminal_advice_and_says_to_tell_al
                  "a percent cap reads the week of the Claude subscription, and no Claude helper runs under a stored token tonight; give helper-hours such as 6"):
         out = agentroutes.decided_words(text)
         assert out.endswith(said) and "--" not in out and "give helper-hours" not in out and "Choose helper-hours" not in out, out
+    listed = agentroutes.decided_words("no part matches 'Nope'. The parts you can pick are listed by /x/all-nighter parts --project /p")
+    assert listed == "no part matches 'Nope'. " + agentroutes.PICK_SHOWN and "all-nighter" not in listed
     assert agentroutes.decided_words("no part was picked") == "no part was picked"   # no terminal advice in it: left as it is
     assert 'for example "stop at 6"' in said
 
@@ -1255,3 +1257,9 @@ def test_a_research_word_through_the_real_ask_path_changes_the_stored_value(kitc
         assert crewchoice._kept(kitchen.world.laptop)["minutes"]["value"] == 60
     finally:
         shown.stop()
+
+
+def test_a_decided_start_with_a_part_that_is_not_in_the_plan_says_so_in_screen_words(decides_on, page, kitchen):
+    code, answer = agentroutes.decided_start(page.server, ["no-such-part"])
+    assert code == 400 and answer["reason"].endswith(agentroutes.PICK_SHOWN), answer
+    assert "all-nighter" not in answer["reason"] and "--" not in answer["reason"] and kitchen.runs() == []

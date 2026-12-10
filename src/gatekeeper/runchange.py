@@ -1,5 +1,5 @@
 """Run changes: a person's change to one setting of tonight's run, said in Talk and kept as the team's record
-(docs/kinds.md, "Run changes"). Behind the `orchestrator_decides` switch (off on main).
+(docs/kinds.md, "Run changes"). Behind the `orchestrator_decides` switch.
 
 A change is a `RunChange` item (`at`, `setting`, `value`, `laptop`, `by`, `why`) and a `CHANGES_RUN` link from the laptop's
 own Agent (the talk box's), written through the running gatekeeper by the laptop's helper, the way `taking.record` writes a
@@ -28,7 +28,7 @@ SLIP_LINES = (
 
 SETTINGS = ("until", "keep", "helpers", "codex", "test")
 LIFETIME_HOURS = 24
-CLOCK_SLACK_MINUTES = 5   # a row stamped later than now plus this is from a wrong clock and does not count
+CLOCK_SLACK_MINUTES = 5   # a change dated further ahead than this does not count yet (another laptop's clock)
 BY_MAX = 100
 WHY_MAX = 300
 TEST_MAX = 500
@@ -45,7 +45,7 @@ BAD_TEST = "The test command must be text of at most 500 characters with no cont
 NO_ONE = "A run change needs the name of the person who asked, so nothing was recorded."  # stand-in words (picks page)
 
 _TIME = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
-_BAD_CHAR = re.compile("[\x00-\x1f\x7f-\x9f\u200e\u200f\u2028-\u202e\u2066-\u2069]")   # control, C1, line/paragraph and bidirectional marks
+_BAD_CHAR = re.compile(r"[\x00-\x1f\x7f]")
 
 ROWS = ("MATCH (a:Agent)-[:CHANGES_RUN]->(c:RunChange) RETURN a.id AS agent, c.id AS id, c.at AS at, "
         "c.setting AS setting, c.value AS value, c.laptop AS laptop, c.by AS by, c.why AS why")
@@ -215,19 +215,21 @@ def _newer(a: dict, b: dict) -> bool:
     return (a["at"], a["id"]) > (b["at"], b["id"])
 
 
-def own_agent(copy_name: str) -> str:
-    """The id of the Agent that writes a laptop's run changes: the laptop's own talk box (`agent-<copy>-talkbox`)."""
-    return f"agent-{copy_name}-talkbox"
+def written_by(row: dict, copy_name: str) -> bool:
+    """Whether `row` is a change this copy wrote: the row is for this laptop, its own id is one this copy made (an add-only
+    copy checks an item's id against the writing copy when the record arrives) and the Agent that links it is this copy's.
+    The link itself is not checked on arrival, so the Agent alone proves nothing."""
+    from . import actions
+    return (bool(copy_name) and row.get("laptop") == copy_name and actions.is_own_id("RunChange", copy_name, str(row.get("id") or ""))
+            and actions.is_own_id("Agent", copy_name, str(row.get("agent") or "")))
 
 
-def in_force(rows, now: datetime) -> dict:
-    """{key: row} for the rows whose `at` is within `LIFETIME_HOURS` before `now` and not later than `now` plus
-    `CLOCK_SLACK_MINUTES` (a row from a wrong clock never wins): per (setting, laptop) the newest `at` wins, then the larger
-    id. A `test` row is kept per writer too, with the key (`"test"`, laptop, the row's `agent`), so a teammate's newer
-    row cannot hide this laptop's own (`for_laptop` takes only the laptop's own). A row with a bad `at`, a setting not in
-    `SETTINGS`, or a value that fails `check_value` does not count. Pure."""
-    oldest = now - timedelta(hours=LIFETIME_HOURS)
-    newest = now + timedelta(minutes=CLOCK_SLACK_MINUTES)
+def in_force(rows, now: datetime, copy_name: str | None = None) -> dict:
+    """{(setting, laptop): row} for the rows whose `at` is within `LIFETIME_HOURS` before `now` and not more than
+    `CLOCK_SLACK_MINUTES` after it (a timezone-aware UTC time): per (setting, laptop) the newest `at` wins, then the larger
+    id. A row with a bad `at`, a setting not in `SETTINGS`, or a value that fails `check_value` does not count. With
+    `copy_name` a `test` row counts only when that copy wrote it (`written_by`), so another copy's row never hides it. Pure."""
+    oldest, newest = now - timedelta(hours=LIFETIME_HOURS), now + timedelta(minutes=CLOCK_SLACK_MINUTES)
     best: dict[tuple, dict] = {}
     for row in rows:
         at = _parse(row.get("at"))
@@ -237,9 +239,9 @@ def in_force(rows, now: datetime) -> dict:
             check_value(row["setting"], row.get("value"))
         except RunChangeError:
             continue
+        if copy_name and row["setting"] == "test" and not written_by(row, copy_name):
+            continue
         key = (row["setting"], row.get("laptop") or "")
-        if row["setting"] == "test":
-            key += (_s(row.get("agent")),)
         if key not in best or _newer(row, best[key]):
             best[key] = row
     return best
@@ -248,17 +250,16 @@ def in_force(rows, now: datetime) -> dict:
 def for_laptop(forced: dict, copy_name: str) -> dict:
     """{setting: row} for one laptop from `in_force`'s answer: for each setting the laptop's own row if any, else the row for
     every laptop (laptop ""); when both exist the newer `at` wins (then the larger id), so a later change for every laptop
-    overrides an earlier one for this laptop. A `test` row counts only when this laptop's own Agent wrote it
-    (`own_agent(copy_name)`), because the test command is run by the merge and put in each helper's prompt; a teammate's
-    `test` row is ignored here, and every other setting counts from any laptop. Pure."""
+    overrides an earlier one for this laptop. The `test` setting is code that runs here, so only a row this copy wrote for
+    itself counts (`written_by`), never a row for every laptop or one another copy wrote. Pure."""
     out = {}
-    mine = own_agent(copy_name)
     for setting in SETTINGS:
         if setting == "test":
-            own = forced.get((setting, copy_name, mine))
-            every = forced.get((setting, "", mine))
-        else:
-            own, every = forced.get((setting, copy_name)), forced.get((setting, ""))
+            own = forced.get((setting, copy_name))
+            if own is not None and written_by(own, copy_name):
+                out[setting] = own
+            continue
+        own, every = forced.get((setting, copy_name)), forced.get((setting, ""))
         if own is not None and every is not None:
             out[setting] = own if _newer(own, every) else every
         elif own is not None or every is not None:

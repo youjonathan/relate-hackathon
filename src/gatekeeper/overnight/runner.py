@@ -355,7 +355,8 @@ def run_changes_now(kit: Kit, now: datetime) -> dict:
         rows = runchange.read(data)
     finally:
         data.close()
-    return runchange.for_laptop(runchange.in_force(rows, now), client.copy_name(kit.copy) or "")
+    name = client.copy_name(kit.copy) or ""
+    return runchange.for_laptop(runchange.in_force(rows, now, name), name)
 
 
 def _codex_ready(codex_cmd: str, environ: dict) -> bool:
@@ -393,33 +394,52 @@ def _need_settings(args, project, home, takes_next: bool = False) -> None:
 
 
 RUN_GOING = "A run is already going: stop it or wait for it to end first."
-START_LOCK_WAIT = 5.0   # seconds a second start waits for the first to write the run's process id
+START_BUSY = "Another start is still going on here; try again in a moment."  # stand-in words (picks page)
+START_LOCK_WAIT = 60.0   # seconds a second start waits for the first (its checks, its worktree and the runner's first write take about 40)
 
 
 @contextlib.contextmanager
 def _start_lock(home: Path, wait: float = START_LOCK_WAIT):
     """The one exclusive start lock of a kit home: an `flock` on `overnight/start.lock`, taken from the check that no run is
     going until the run's process id is written, so two starts (the screen, Talk, the terminal, a second page server) never
-    both find the home free. The kernel frees it when its holder ends. A start that cannot take it within `wait` seconds is
-    refused with the line for a run that is going."""
+    both find the home free. The kernel frees it when its holder ends, a crash too. A second start waits for it with one
+    blocking wait (a thread blocks in `flock`, as `slots` does) for up to `wait` seconds; when that passes it looks itself
+    whether a run is going (`RUN_GOING`), else says another start is still busy (`START_BUSY`)."""
     folder = Path(home) / "overnight"
     folder.mkdir(parents=True, exist_ok=True)
     fd = os.open(folder / "start.lock", os.O_RDWR | os.O_CREAT, 0o600)
-    end = time.monotonic() + wait
-    try:
-        while True:
-            try:
-                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                break
-            except BlockingIOError:
-                if time.monotonic() >= end:
-                    raise OvernightError(RUN_GOING) from None
-                time.sleep(0.05)
+    got, guard, state = threading.Event(), threading.Lock(), {"over": False, "held": False, "failed": False}
+
+    def take() -> None:   # this thread owns the descriptor until the start has it or has given up
         try:
-            yield
-        finally:
-            fcntl.flock(fd, fcntl.LOCK_UN)
+            fcntl.flock(fd, fcntl.LOCK_EX)
+        except OSError:
+            os.close(fd)
+            state["failed"] = True
+            got.set()
+            return
+        with guard:
+            if not state["over"]:
+                state["held"] = True
+                got.set()
+                return
+        fcntl.flock(fd, fcntl.LOCK_UN)   # the start gave up before this: let it go
+        os.close(fd)
+
+    threading.Thread(target=take, name="start-lock", daemon=True).start()
+    got.wait(wait)
+    with guard:
+        held = state["held"]
+        if not held and not state["failed"]:
+            state["over"] = True   # still waiting: the thread frees and closes it if it ever gets it
+    if not held:
+        if not state["failed"]:
+            _check_no_run(home)
+        raise OvernightError(START_BUSY)
+    try:
+        yield
     finally:
+        fcntl.flock(fd, fcntl.LOCK_UN)
         os.close(fd)
 
 
