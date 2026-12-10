@@ -121,9 +121,9 @@
     if (!on() || !o || !o.make || !o.cut || t.mine === false) return '';
     var said = checking[t.id];
     if (said && said.done) return '<div class="vd-offer"><div class="t2">' + esc(said.done) + '</div></div>';
-    return '<div class="vd-offer"><span class="btn sm' + (said ? ' off' : '') + '" role="button" tabindex="0" data-vd="talk-check" data-turn="' + esc(t.id) +
+    return '<div class="vd-offer"><span class="btn sm' + (said && !said.err ? ' off' : '') + '" role="button" tabindex="0" data-vd="talk-check" data-turn="' + esc(t.id) +
       '" data-make="' + esc(o.make) + '" data-cut="' + esc(o.cut) + '">' + esc(o.line || W.checkOur) + '</span>' +
-      (said ? '<div class="t2">' + esc(W.talkWait) + '</div>' : '') + (said && said.err ? '<div class="note vd-warn">' + esc(said.err) + '</div>' : '') + '</div>';
+      (said && !said.err ? '<div class="t2">' + esc(W.talkWait) + '</div>' : '') + (said && said.err ? '<div class="note vd-warn">' + esc(said.err) + '</div>' : '') + '</div>';
   };
   function talkCheck(n) {
     var id = n.getAttribute('data-turn');
@@ -187,7 +187,7 @@
     else if (mk && !mk.picks_page) body += '<div class="vd-acts">' + btn(W.makePicks, 'step-picks', '', off) + '</div>';
     if (mk && mk.picks_page) body += '<div class="vd-acts"><a class="btn pri" href="' + esc(mk.picks_page) + '" target="_blank" rel="noopener">' + esc(W.picksOpen) + '</a></div>';
     (a.moments || []).forEach(function (m) {
-      body += '<div class="vd-pick' + (m.open ? ' vd-open' : '') + '"><span class="vd-ln t3">' + esc(m.id) + '</span><span class="vd-pw">' + esc(m.words || '') + '</span><span class="t2">' + esc(W.pickOf(m.template || m.id, m.pick).replace(/^[^:]*: /, '')) + '</span></div>';
+      body += '<div class="vd-pick' + (m.open ? ' vd-open' : '') + '"><span class="vd-ln t3">' + esc(m.id) + '</span><span class="vd-pw">' + esc(m.words || '') + '</span><span class="t2">' + esc(m.pick || W.notPicked) + '</span></div>';
     });
     return section('choices', W.sChoices, ps.state === 'not started' ? ms : ps, body + foot('choices'), a.running && /^(moments|picks)$/.test(a.running.what));
   }
@@ -241,7 +241,7 @@
         '<input class="vd-in vd-one" type="text" data-vf="note-words" placeholder="' + esc(W.noteWords) + '" value="' + esc(S.noteText) + '" aria-label="' + esc(W.noteWords) + '">' +
         btn(W.noteAt, 'note-add', '', S.busy) + '</div>' + foot('note');
     } else body += '<div class="t2">' + esc(W.noCut) + '</div>';
-    if (play) body += noteList(a, true);
+    if (play || (cut && !a.check && (a.notes || []).length)) body += noteList(a, true);
     return section('cut', W.sCut, stepOf(a, 'render'), body + foot('cut'), a.running && a.running.what === 'render');
   }
   function anotherHtml(a) {
