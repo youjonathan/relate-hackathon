@@ -28,8 +28,8 @@ from gatekeeper import handout, hooks, switches, taking
 from gatekeeper import start as gk_start
 from gatekeeper.launcher import LAUNCHER, LAUNCHER_PATH
 
-from . import (cards, claude, codex, donewhen, layout, merge, plan, power, procs, prompt, safety, summary, takenext, usage,
-               workspace)
+from . import (cards, claude, codex, donewhen, layout, merge, plan, power, procs, prompt, safety, slots, summary, takenext,
+               usage, workspace)
 from .layout import (DISPLAY, HelperContext, Kit, OvernightError, RunPaths, append_jsonl, find_kit, log,
                      new_run_id, open_run, parse_utc, read_json, run_root, utc_now, write_json)
 
@@ -269,6 +269,25 @@ def cmd_parts(args) -> int:
 
 # ---- start ---------------------------------------------------------------------------------
 
+def cmd_laptop(args) -> int:
+    """`all-nighter laptop [--helpers N] [--browsers N] [--test-runs N] [--load-line X]`: shows what helpers may use of this
+    laptop, or sets the numbers given (the others kept) and shows them. Kept in the kit home (`slots.settings_path`)."""
+    project, home = _where(args)
+    kit = find_kit(project, home)
+    changes = {"helpers": args.helpers, "browsers": args.browsers, "test_runs": args.test_runs, "load_line": args.load_line}
+    try:
+        values = (slots.write_settings(kit.home, changes) if any(v is not None for v in changes.values())
+                  else slots.read_settings(kit.home))
+    except slots.SlotError as error:
+        raise OvernightError(str(error)) from None
+    for line in slots.settings_lines(values):
+        print(line)
+    reading = slots.load_per_core()
+    if reading is not None:
+        print(f"Load now: {reading:.2f} per core")  # stand-in words (picks page)
+    return 0
+
+
 def takes_next_mode(args, project, home) -> bool:
     """True when the run takes the plan's next ready parts itself: no `--parts` and the switch `runner_next` on for the
     kit's copy (read as the `overnight` switch is, with the copy folder the kit names)."""
@@ -376,6 +395,19 @@ def cmd_start(args) -> int:
     if not hooks.decide_allowed(kit.copy):
         notes.append("this copy cannot record Decided lines yet")
 
+    # helpers at once: with the switch laptop_slots on, this laptop's own number is the default and the most
+    laptop_on = slots.is_on(kit.copy)
+    asked = getattr(args, "helpers", None)
+    helpers = int(asked) if asked is not None else 2
+    if laptop_on:
+        allowed = slots.read_settings(kit.home)["helpers"]
+        if asked is None:
+            helpers = allowed
+        elif helpers > allowed and "helpers" in slots.owner_set(kit.home):
+            notes.append(f"this laptop allows {allowed} helper{'' if allowed == 1 else 's'} at once "
+                         f"(all-nighter laptop), so the run has {allowed}, not {helpers}")  # stand-in words (picks page)
+            helpers = allowed
+
     # the run
     run_id = new_run_id()
     root = run_root(kit.home, run_id)
@@ -391,12 +423,14 @@ def cmd_start(args) -> int:
     settings = {
         "parts": [{"id": p["id"], "title": p["title"]} for p in picked],
         "until": _stamp(until), "cap": cap, "test": getattr(args, "test", None) or None,
-        "test_timeout_min": timeout_min, "codex": want_codex, "helpers": int(getattr(args, "helpers", 2)),
+        "test_timeout_min": timeout_min, "codex": want_codex, "helpers": helpers,
         "model": getattr(args, "model", None) or claude.DEFAULT_MODEL, "idea": getattr(args, "idea", None),
         "claude_cmd": claude_cmd, "codex_cmd": codex_cmd, "modal": False, "claude": use_claude,
         "done_when": {p["id"]: items for p in picked if (items := donewhen.accepted_items(kit.home, p["id"]))}}
     if takes_next:
         settings["takes_next"] = True
+    if laptop_on:
+        settings["laptop_slots"] = True   # the run keeps to this laptop's limits (`slots`), read again at each look
     data = {
         "id": run_id, "display_name": DISPLAY, "project": str(kit.project), "home": str(kit.home),
         "copy": str(kit.copy), "mode": kit.mode, "person": kit.person, "settings": settings,
@@ -557,6 +591,7 @@ class Night:
         self.taking_ended = False       # the ending Taking is written: no refresh may follow it
         self.taking_lock = threading.Lock()   # the main thread and the Taking thread both record
         self.handout_said: set[str] = set()   # the hand-out problems already logged (each is said once)
+        self.load_said = False          # the load is over the line and the log said so (said again only after it came down)
         self.stale_sessions = self._stale_sessions()
 
     def _stale_sessions(self) -> set[str]:
@@ -610,8 +645,47 @@ class Night:
         return bool(self.settings.get("takes_next"))
 
     def free_slots(self) -> int:
-        """How many of the run's helper slots are free now: `helpers` minus the helpers running."""
-        return max(0, int(self.settings["helpers"]) - len([r for r in _records(self.run) if _is_running(r)]))
+        """How many of the run's helper slots are free now: `helper_limit` minus the helpers running, and none while the
+        laptop's load is over its line (switch `laptop_slots`), so the hand-out counts the laptop as full."""
+        if self.laptop_slots and slots.over_line(self.kit.home)[0]:
+            return 0
+        return max(0, self.helper_limit() - len([r for r in _records(self.run) if _is_running(r)]))
+
+    # -- this laptop's limits (switch laptop_slots, kept in the run's settings at its start)
+
+    @property
+    def laptop_slots(self) -> bool:
+        return bool(self.settings.get("laptop_slots"))
+
+    def helper_limit(self) -> int:
+        """Helpers at once: the run's number, and never more than the laptop's own when its owner saved one, read again
+        each time (its owner may lower it during the night)."""
+        limit = int(self.settings["helpers"])
+        if self.laptop_slots and "helpers" in slots.owner_set(self.kit.home):
+            limit = min(limit, int(slots.read_settings(self.kit.home)["helpers"]))
+        return limit
+
+    def load_over_line(self) -> bool:
+        """Whether this laptop's load is over its line now; the log says so once each time it goes over and comes down."""
+        if not self.laptop_slots:
+            return False
+        values = slots.read_settings(self.kit.home)
+        over, reading = slots.over_line(self.kit.home, values)
+        if over and not self.load_said:
+            self.load_said = True
+            self.say(slots.over_line_words(reading, values["load_line"]))
+        elif not over and self.load_said:
+            self.load_said = False
+            self.say("this laptop's load is back under its load line, so it takes parts again")  # stand-in words (picks page)
+        return over
+
+    def test_slot(self):
+        """Takes a full-test-run slot for a merge's test command (`merge.try_merge`'s `test_slot`), waiting no longer than the
+        test command itself may take; None when none came free by then. A stop does not end the wait: a helper that finished
+        before the stop is still merged at the end, and at a stop the helpers holding slots are stopped, which frees them."""
+        return slots.take(self.kit.home, "test", timeout=60 * float(self.settings.get("test_timeout_min", 20)),
+                          on_wait=lambda: self.say(
+                              "a merge waits for a free full-test-run slot: this laptop's full test runs are all going"))  # stand-in words (picks page)
 
     def taking_due(self) -> bool:
         """Whether a fresh Taking is due: none yet, the free slots changed since the last one, or the last one runs out in
@@ -639,7 +713,7 @@ class Night:
             until = now if ended else min(now + timedelta(seconds=taking.FOR_SECONDS), parse_utc(self.settings["until"]))
             free = 0 if ended else self.free_slots()
             try:
-                taking.record(self.kit.copy, _stamp(until), self.settings["helpers"], free)
+                taking.record(self.kit.copy, _stamp(until), self.helper_limit(), free)
             except Exception as problem:  # TakingError, or anything the gatekeeper call raises: the run goes on
                 self.taking_failed = time.monotonic()
                 line = f"this laptop's taking of work could not be recorded: {problem}"  # stand-in words (picks page)
@@ -724,11 +798,17 @@ class Night:
                 self.settings.setdefault("done_when", {})[part["id"]] = items
                 self.save()
         rights = self.read_rights()  # read again at each start: a helper hears the record in force now
+        slot_words = {}
+        if self.laptop_slots:
+            slots.ensure_slot_files(self.kit.home)
+            values = slots.read_settings(self.kit.home)
+            slot_words = {kind: slots.slot_command(self.kit.home, kind) for kind in slots.KINDS}
+            slot_words.update({f"{kind}_count": values[key] for kind, key in slots.KINDS.items()})
         ctx = HelperContext(
             kit=self.kit, run=self.run, n=n,
             part={"id": part["id"], "title": part["title"], "note": part.get("note", ""),
                   "done_when": (self.settings.get("done_when") or {}).get(part["id"], []), "rights": rights,
-                  "brief": (taken or {}).get("brief") or ""},
+                  "brief": (taken or {}).get("brief") or "", "slots": slot_words},
             version={"id": version.get("id"), "sentence": version.get("sentence"), "signer": version.get("signer")},
             worktree=worktree, branch=made["branch"], settings=self.settings, environ=self.environ)
         digest = self.hooks_digest(worktree) if program == "codex" else None
@@ -983,7 +1063,8 @@ class Night:
             result = merge.try_merge(Path(self.data["integration_worktree"]), record["branch"], self.settings.get("test"),
                                      self.settings.get("test_timeout_min", 20), paths.root / "tests.txt",
                                      start=self.start_of(record), expected_token=self.token_expected(),
-                                     poll=self.stop_check, copy=self.kit.copy)
+                                     poll=self.stop_check, copy=self.kit.copy,
+                                     test_slot=self.test_slot if self.laptop_slots else None)
             at = utc_now()
             append_jsonl(self.run.merges, {"n": n, "branch": record["branch"], "merged": result["merged"],
                                            "commit": result["commit"], "tests_passed": result["tests_passed"],
@@ -1353,10 +1434,12 @@ class Night:
             tonight = self.tonight(records)
             ready = [] if takes_next else plan.next_parts(the_plan, picked, tonight)
             programs = self.programs()
-            free = len(running) < self.settings["helpers"]
+            free = len(running) < self.helper_limit()
             if not takes_next:  # a takes-next run picked nothing, so there is nothing to say about a part not started
                 self.note_not_started(the_plan, picked, tonight, records, free and bool(programs))
             if not free:
+                return None
+            if self.load_over_line():  # the laptop counts as full: nothing new starts until the load comes down
                 return None
             if not programs and (self.claude_limit or self.codex_limit):
                 if running:
@@ -1512,6 +1595,25 @@ class Night:
             self.say(text)
 
 
+def clean_after_crash(night: "Night") -> None:
+    """At the runner's start (switch `laptop_slots`): makes the slot files, and cleans up after earlier runs of this kit home
+    that crashed (`slots.clean_leftovers`), saying each thing it did or left in the log and keeping the whole answer in the
+    run folder's `leftovers.json`. A problem here is a log line, never a stop."""
+    try:
+        slots.ensure_slot_files(night.kit.home)
+        found = slots.clean_leftovers(night.kit.home, night.kit.project, night.run.root)
+    except Exception as problem:
+        night.say(f"the clean-up after earlier runs could not be done: {problem}")  # stand-in words (picks page)
+        return
+    for line in found["lines"]:
+        night.say(line)
+    if found["removed"] or found["listed"] or found["stopped"] or found["lines"]:
+        write_json(night.run.root / slots.LEFTOVERS, {k: found[k] for k in ("stopped", "removed", "listed", "lines")})
+    if found["listed"]:
+        night.note(f"{len(found['listed'])} working folder{'' if len(found['listed']) == 1 else 's'} of earlier runs that "
+                   f"stopped without ending were left as they are (see {slots.LEFTOVERS} in this run's folder)")  # stand-in words (picks page)
+
+
 def running_parts(records: list[dict]) -> set[str]:
     """The ids of the parts the run's running helpers work on."""
     return {(r.get("part") or {}).get("id") for r in records}
@@ -1587,6 +1689,8 @@ def run_loop(run_root: Path) -> int:
 
     refresher = threading.Thread(target=takings, name="taking-refresh", daemon=True)
     refresher.start()
+    if night.laptop_slots:
+        clean_after_crash(night)   # after the stop handling and the threads: a stop during it is still a clean stop
     try:
         try:
             while reason is None:

@@ -96,6 +96,16 @@ def _cut(text, limit: int = TEXT_MAX) -> str:
     return text if len(text) <= limit else text[:limit - 1].rstrip() + "…"
 
 
+def _test_slot(kit, settings):
+    """With the run's `laptop_slots` setting on, the click's merge takes one of this laptop's full-test-run slots for its
+    test command (one blocking wait while all are taken, no longer than the test time limit); otherwise None."""
+    if not settings.get("laptop_slots"):
+        return None
+    from .overnight import slots
+    limit = 60 * float(settings.get("test_timeout_min", DEFAULT_TEST_TIMEOUT))
+    return lambda: slots.take(kit.home, "test", timeout=limit)   # no longer than the test command may take
+
+
 def _first_line(text) -> str:
     for line in str(text or "").splitlines():
         if line.strip():
@@ -932,7 +942,7 @@ def _click_merge(run: RunPaths, data: dict, n: int) -> dict:
                         pass
                     result = merge.try_merge(tree, record["branch"], settings.get("test"),
                                              settings.get("test_timeout_min", DEFAULT_TEST_TIMEOUT), log_path,
-                                             locked=True)
+                                             locked=True, test_slot=_test_slot(kit, settings))
                 safety.hide_in_file(log_path, kit.copy)  # the test log is a file a helper can read
             except Exception as e:  # the click's merge never leaves the screen waiting for ever
                 result = {"merged": False, "commit": None, "tests_passed": None,
