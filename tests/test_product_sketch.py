@@ -254,7 +254,7 @@ def test_the_request_names_the_kit_the_parts_and_the_frame(copy_dir, data, key, 
         assert f'"id": "{part}"' in text
     assert "<statement>" in text and "The frame suggested by the program: diagram" in text
     assert "<earlier>" not in text
-    for needle in ("keyboard", "chip_row", "prompt_line", "120 characters", "60 blocks", "never a sketch"):
+    for needle in ("keyboard", "chip_row", "prompt_line", "120 characters", "60 blocks", "Never a sketch"):
         assert needle in body["system"]
     assert "{{" not in text and "{{" not in body["system"]
 
