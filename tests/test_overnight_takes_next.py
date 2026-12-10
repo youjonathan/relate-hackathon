@@ -228,17 +228,17 @@ def test_a_parent_part_a_person_handed_to_this_laptop_is_taken_and_the_program_h
 
 # ---- the stop rule: the run waits while the plan may still give it work ---------------------------------
 
-def other_laptop_taking(kitchen, until):
-    """A stand-in second laptop: an Agent of the copy `cloud` and a `Taking` of it (written through this copy's own `up`)."""
+def other_laptop_taking(up_cloud, until):
+    """A stand-in second laptop: its Agent (once) and a `Taking` of it, written through the cloud copy's own `up`."""
     ok = lambda r: r["outcome"]["outcome"] == "accepted"
     agent = "agent-cloud-00000000000000c1"
-    if not _has(kitchen.world.laptop, agent):
-        assert ok(kitchen.up.submit({"action": "add_item", "kind": "Agent", "item_id": agent,
-                                     "fields": {"name": "cloud helper", "tool": "claude-code"}}))
+    if not _has(up_cloud.root, agent):
+        assert ok(up_cloud.submit({"action": "add_item", "kind": "Agent", "item_id": agent,
+                                   "fields": {"name": "cloud helper", "tool": "claude-code"}}))
     tid = f"taking-cloud-{secrets.token_hex(8)}"
-    assert ok(kitchen.up.submit({"action": "add_item", "kind": "Taking", "item_id": tid,
-                                 "fields": {"until": until, "helpers": "1"}}))
-    assert ok(kitchen.up.submit({"action": "add_link", "link": "TAKES", "from_id": agent, "to_id": tid}))
+    assert ok(up_cloud.submit({"action": "add_item", "kind": "Taking", "item_id": tid,
+                               "fields": {"until": until, "helpers": "1"}}))
+    assert ok(up_cloud.submit({"action": "add_link", "link": "TAKES", "from_id": agent, "to_id": tid}))
 
 
 def _has(root, item):
@@ -249,12 +249,17 @@ def _has(root, item):
         data.close()
 
 
-def test_the_run_waits_while_another_laptop_taking_work_holds_a_part_and_stops_with_no_parts_once_nothing_is_left(next_on, kitchen):
-    mine_two, other = leaves(kitchen.world.laptop)[:2], leaves(kitchen.world.laptop)[2]
-    other_laptop_taking(kitchen, FAR_UNTIL)
-    handout.record(kitchen.world.laptop, other, "cloud", "the cloud laptop is on it")   # the other laptop's live part
+def test_the_run_waits_while_another_laptop_taking_work_holds_a_part_and_stops_with_no_parts_once_nothing_is_left(next_on, kitchen, ups):
+    from test_changes import C
+    world = kitchen.world
+    mine_two, other = leaves(world.laptop)[:2], leaves(world.laptop)[2]
+    up_cloud = ups(world.cloud, world.shared, C, every="1").ready()
+    wait_for(lambda: len(plan.read_plan(world.cloud)["parts"]) == 4, "the plan on the cloud copy", 60)
+    other_laptop_taking(up_cloud, FAR_UNTIL)
+    wait_for(lambda: [r for r in _newest(world.laptop) if r["copy"] == "cloud"], "the cloud's Taking on the laptop's copy", 90)
+    handout.record(world.laptop, other, "cloud", "the cloud laptop is on it")   # the other laptop's live part
     result = {}
-    runner = threading.Thread(target=lambda: result.update(done=kitchen.cli(*argv(kitchen, "--foreground", minutes=4, helpers=2))))
+    runner = threading.Thread(target=lambda: result.update(done=kitchen.cli(*argv(kitchen, "--foreground", minutes=8, helpers=2))))
     runner.start()
     try:
         wait_for(lambda: len([r for r in kitchen.records() if r.get("merge")]) == 2 if kitchen.runs() else False,
@@ -265,8 +270,8 @@ def test_the_run_waits_while_another_laptop_taking_work_holds_a_part_and_stops_w
         assert data["stopped_at"] is None and data["stop_reason"] is None
         # the other laptop stops taking work: its part comes back and the run takes it, then nothing is left
         time.sleep(1.1)   # `at` has one-second steps
-        other_laptop_taking(kitchen, PAST_UNTIL)
-        wait_for(lambda: len(kitchen.records()) == 3, "the returned part taken", 60)
+        other_laptop_taking(up_cloud, PAST_UNTIL)
+        wait_for(lambda: len(kitchen.records()) == 3, "the returned part taken", 120)
     finally:
         runner.join(timeout=200)
     done = result["done"]
@@ -324,7 +329,9 @@ def test_the_taking_is_refreshed_from_the_stop_check_thread_while_a_round_of_the
     ended = calls[-1]
     assert ended[0] != "stop-check"   # the ending one is the main thread's, after the helpers are stopped
     rows = taking_rows(kitchen.world.laptop)
-    assert len(rows) == len(calls) and utc(rows[-1]["until"]) <= utc(kitchen.data()["stopped_at"])
+    assert len(rows) == len(calls)
+    (mine,) = _newest(kitchen.world.laptop)
+    assert utc(mine["until"]) <= utc(kitchen.data()["stopped_at"])
     assert taking.live(_newest(kitchen.world.laptop), datetime.now(timezone.utc)) == []
 
 
@@ -357,10 +364,11 @@ def test_a_helper_started_from_the_agents_screen_is_checked_against_the_list_it_
 
 # ---- the start checks -----------------------------------------------------------------------------------
 
-def test_start_refuses_in_one_line_when_a_hand_out_cannot_be_recorded(next_on, kitchen, monkeypatch):
+def test_start_refuses_in_one_line_when_a_hand_out_cannot_be_recorded(next_on, kitchen, monkeypatch, capsys):
     monkeypatch.setattr(handout, "may_record", lambda copy: (False, handout.NO_SLIP))
-    done = kitchen.cli(*argv(kitchen))
-    assert (done.returncode, done.stdout, done.stderr) == (1, "", f"error: {handout.NO_SLIP}\n")
+    assert overnight_main(argv(kitchen)) == 1
+    out = capsys.readouterr()
+    assert (out.out, out.err) == ("", f"error: {handout.NO_SLIP}\n")
     assert kitchen.runs() == []
 
 
