@@ -541,10 +541,6 @@
     if (!decidedOn() || !watched || !watched.ov) return '';
     var j = watched.decided;
     if (!j || typeof j !== 'object') return '';   // not asked yet, or not readable just now: nothing, quietly
-    if (j.no_code) {
-      return '<div class="pr-dec"><div class="pr-dech">AI decided</div>' +
-        '<div class="s12 t2">The helpers’ choice log comes with the next build.</div></div>';
-    }
     var list = j.decided || [], quiet = j.no_choices_logged || [];
     var base = watched.looked == null ? null : ms(watched.looked), fresh = 0;
     list.forEach(function (d) { var t = ms(d.at); if (base == null || (t != null && t > base)) fresh++; });

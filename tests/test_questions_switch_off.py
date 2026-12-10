@@ -275,5 +275,5 @@ def test_a_question_address_opens_what_an_unknown_address_opens_and_asks_for_not
         unknown = run_app({"hash": "#/nothing-here", "answers": {"/api/switches": {"questions": False}},
                            "steps": [{"interval": True}]}, QUESTION_SCREEN)
         assert out["screen"] == unknown["screen"], hash_
-        assert "This screen is not built yet." not in out["screen"] and "qu-wrap" not in out["screen"], hash_
+        assert out["screen"] != "" and "qu-wrap" not in out["screen"], hash_
         assert not [p for p in out["fetched"] if p.startswith("/api/questions")] and out["posted"] == [], hash_

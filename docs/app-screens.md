@@ -62,7 +62,7 @@ The screen comes from the hash, written with `encodeURIComponent` for each id:
 
 The frame runs a screen's `mount` once, when the screen is entered, and not when only its params change (`#/change/a` to `#/change/b`): `draw` runs again with the new `ctx.params`. A screen whose watches depend on its params restarts them itself in `draw` when the params change (stop the old `App.watch` and start a new one). An empty or unknown hash (or one that does not decode, or one whose screen is not loaded) opens Product (Graph when Product is not registered as built). Every link inside a screen is an element with `data-go="#/..."`; one click handler on the page follows it (`App.go`). The top bar's "New change" button goes to `#/new` on every screen but New change itself (its top bar holds only the crumb and, on step 1, Discard); the top bar has no search box and no braces button, and a screen's own top bar buttons (Demo's "Edit the steps", Event's "Mark what answers what" and "Correct the event") sit right-aligned beside New change at the same height. Pressing `c` with no modifier goes to `#/new` (the "C" on the New change button), except while focus is in an `input`, `textarea`, `select` or `contenteditable` and except on New change itself.
 
-A screen registered with `built: false` shows the frame, its top bar and one line, "This screen is not built yet." None of the six is registered that way.
+A screen registered with `built: false` shows the frame and its top bar and an empty screen: no `mount`, no `draw`. None of the six is registered that way.
 
 ### `window.App`
 

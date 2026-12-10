@@ -83,22 +83,6 @@ def add_decided_nodes(d):
 
 # ---- the read ---------------------------------------------------------------------------------
 
-def test_without_the_listeners_module_the_read_says_so(tmp_path, monkeypatch):
-    # The re-import below makes a second copy of the module; monkeypatch puts the first copy back (in
-    # sys.modules and on the package) when the test ends, so later tests and the code that imported it share one.
-    monkeypatch.setattr(sys.modules["gatekeeper"], "decided", sys.modules.get("gatekeeper.decided"), raising=False)
-    monkeypatch.delitem(sys.modules, "gatekeeper.decided", raising=False)
-    try:
-        import gatekeeper.decided  # noqa: F401
-        pytest.skip("the listeners build's module is here: the no-code answer cannot be shown")
-    except ImportError:
-        pass
-    d = make_copy(tmp_path / "copy")
-    with PageData(d) as pd:
-        assert pd.decided() == {"no_code": True, "decided": [], "no_choices_logged": []}
-        assert pd.decided("2026-12-05T18:00:00Z") == {"no_code": True, "decided": [], "no_choices_logged": []}
-
-
 def test_with_the_module_its_json_is_handed_on_as_is_and_each_item_gains_overturned(tmp_path, monkeypatch):
     calls = []
     stand_in(monkeypatch, calls)

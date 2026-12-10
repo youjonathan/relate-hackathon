@@ -233,14 +233,14 @@ def play_and_serve(label, pace, port, extra_env=None, clock=DEMO_CLOCK):
 
 
 # True when the screen in the page has finished drawing: the route's own marks are there, nothing says
-# "not built" (Notes may show either its content or that line), and no loading or empty state shows.
+# "No change with this id", and no loading or empty state shows.
 READY = """(want) => {
   const main = document.querySelector('.main');
   if (!main || !document.fonts || document.fonts.status !== 'loaded') return false;
   const nb = main.querySelector('.nb');
   const text = main.innerText || '';
-  if (want.notes) return !!nb || text.trim().length > 40;
-  if (nb || /not built yet|No change with this id/.test(text)) return false;
+  if (want.notes) return text.trim().length > 40;
+  if (nb || /No change with this id/.test(text)) return false;
   if (!want.sel.every(s => !!main.querySelector(s))) return false;
   return true;
 }"""

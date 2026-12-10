@@ -8,7 +8,6 @@
   var LATE_AFTER_S = 30;   // a helper not heard this many seconds after signing is late
   var CHANGES_EVERY_MS = 1000;
   var SLOW_EVERY_MS = 2000;
-  var NOT_BUILT = '<div class="nb note">This screen is not built yet.</div>';
 
   // ---- small helpers (shared with the screens as App.util) ----
   function esc(t) {
@@ -861,7 +860,7 @@
     if (window.App && window.App.queue) guard('queue', function () { window.App.queue.draw(els.qp, ctx); });
     setHtml(els.tb, def && def.topbar ? guard(r.name + '.topbar', function () { return def.topbar(ctx); }) || '' : '');
     if (!def) return;
-    if (!def.built) { setHtml(els.scr, NOT_BUILT); return; }
+    if (!def.built) { setHtml(els.scr, ''); return; }   // a screen not built draws nothing
     if (def.draw) guard(r.name + '.draw', function () { def.draw(els.scr, ctx); });
   }
   function redraw() { draw(); }
