@@ -18,11 +18,17 @@ import re
 import time
 from datetime import datetime, timedelta, timezone
 
-from . import client, handout, runchange, switches, talk, talkchat, talkrecords
+from . import client, crewchoice, handout, runchange, switches, talk, talkchat, talkrecords
 from .appwrites import WriteError
 from .pagedata import PageDataError
 
-EXTRA: list = []
+
+def _research(text, person, ctx):
+    """The research crew's word commands ("research for 60 minutes"): `crewchoice.words` wants the copy folder and the time."""
+    return crewchoice.words(text, person, {"copy_dir": ctx.get("root"), "now": datetime.now(timezone.utc)})
+
+
+EXTRA: list = [_research]
 
 MAX_CHARS = 200
 SHORTEST = timedelta(minutes=15)
@@ -367,8 +373,8 @@ def turn(writes, asked) -> tuple[int, dict] | None:
     if not isinstance(asked, str) or (grammar(asked) is None and not EXTRA):
         return None
     ctx = context(writes)
-    if ctx is None:
-        answer = NO_PLAN if grammar(asked) is not None else None
+    if ctx is None:   # a message that is no plan command still reaches the grammars that need no plan
+        answer = NO_PLAN if grammar(asked) is not None else run(writes.root, writes.person, asked, {"root": writes.root})
     else:
         answer = run(writes.root, writes.person, asked, ctx)
     if answer is None:

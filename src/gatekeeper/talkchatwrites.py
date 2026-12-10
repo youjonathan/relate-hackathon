@@ -12,6 +12,7 @@ here: a draft is opened in New change, where a person confirms it. A tap is kept
 
 import copy as copymod
 import threading
+import types
 import time
 from datetime import datetime, timezone
 
@@ -20,6 +21,7 @@ from .appwrites import WriteError
 from .pagedata import PageDataError
 
 OFF = "the talk box is switched off on this laptop: switches.json"
+PULL_UNAVAILABLE = "All-Nighter could not start a run from here."  # stand-in words (picks page)
 NO_PERSON = "this page server was started without --person, so it replies for nobody"
 GONE = "that question is not waiting any more"
 ASK_DRAFTED = {"once": "Allow “{what}” once", "always": "Allow every {action} action that matches “{match}”, for this team",
@@ -67,6 +69,7 @@ class TalkChatWrites:
         self.writes = writes          # AppWrites: question drafts
         self.project = project
         self._lock = threading.Lock()
+        self.server = None            # the page server, when `pageserver` sets it: the tap on "Pull an all-nighter" starts its run through it
         self._pending: dict = {}      # part -> (when, the hand-off just recorded): the live reader lags `up` by a moment
 
     # ---- what the feed is built from -------------------------------------------------------------
@@ -139,10 +142,51 @@ class TalkChatWrites:
             except Exception:   # a reading that cannot be read leaves the order as it was, with every reading unknown
                 rooms = []
         return talkchat.Inputs(
-            rooms=rooms, tools={h["id"]: h.get("tool") for h in helpers}, auto=handoutauto.enabled(self.root),
+            rooms=rooms, tools={h["id"]: h.get("tool") for h in helpers}, auto=handoutauto.enabled(self.root), pull=self._pull_offered(),
             person=self.person, turns=turns, state=cstate, found=found, news=news,
             take=talkchat.take_part(helpers, event, held, versions, cstate["held"]), handed=talkchat.handed_of(held, titles),
             people=self._team_people(), decided=self._decided(data), asks=asks, invites=listed), helpers, held, nstate
+
+    def _the_server(self):
+        """The page server `agentroutes` reads the project, its kit and the started runs from: the one `pageserver` set,
+        else a stand-in with this page server's writes (the project and the copy are the same)."""
+        if self.server is None:
+            self.server = types.SimpleNamespace(writes=self.writes)
+        return self.server
+
+    def _pull_offered(self) -> bool:
+        """Whether Team ends with the standing "Pull an all-nighter" message: the switch `orchestrator_decides` (with `talk`)
+        is on, the page server has a project with an All-Nighter kit of this copy, and no run is going on this laptop."""
+        if not handoutauto.enabled(self.root) or self.project is None:
+            return False
+        from . import agentroutes
+        try:
+            kit = agentroutes._kit_of(self._the_server())
+            return agentroutes._running(kit) is None
+        except Exception:   # no kit, a kit of another copy, a run folder that cannot be read: no standing message
+            return False
+
+    def _pull(self, state):
+        """The tap on "Pull an all-nighter": All-Nighter starts a run with every setting decided by itself. The answer's
+        first line (what it chose) is shown as the reply until the run's own line is read; a refusal is its reason."""
+        from . import agentroutes
+        start = getattr(agentroutes, "decided_start", None)
+        if start is None:
+            raise WriteError(503, PULL_UNAVAILABLE)
+        try:
+            code, body = start(self._the_server())
+        except WriteError:
+            raise
+        except Exception as e:
+            raise WriteError(503, f"All-Nighter could not start: {e}") from None
+        if code != 200 or not isinstance(body, dict) or body.get("ok") is not True:
+            reason = " ".join(str((body or {}).get("reason") or PULL_UNAVAILABLE).split()) if isinstance(body, dict) else PULL_UNAVAILABLE
+            raise WriteError(code if code in (400, 409, 422, 503) else 409, reason)
+        lines = body.get("lines") or []
+        line = str(lines[0]) if lines else ""
+        if not line:
+            return None
+        return {"text": line, "note": "", "buttons": [], "draft": "pull-" + _now().replace(":", "").replace("-", "")}
 
     def _feed(self):
         inp, helpers, held, nstate = self._inputs()
@@ -252,6 +296,8 @@ class TalkChatWrites:
         """Do the tap's action (raising WriteError with the plain reason when it cannot be done); returns the agent's
         own line to add (`{"text", "note", "buttons"}`) or None."""
         edited = found["edit"]["text"] if text is None and found["edit"] else text
+        if mid == "pull:q" and bid == "pull":
+            return self._pull(state)
         if mid.endswith(":handout") and bid == "hand":
             self.talk.hand_over(mid[:-len(":handout")], {} if text is None else {"brief": text})
             return None
