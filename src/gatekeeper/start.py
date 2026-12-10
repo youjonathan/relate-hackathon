@@ -1046,6 +1046,14 @@ def kit_python() -> Path:
     return py if py.exists() else Path(sys.executable)
 
 
+def strip_login(text: str) -> str:
+    """An address or a git setting's name without any login part: the login runs to the LAST `@` before the first `/` after
+    `//` (`//u:p@ss@host/` becomes `//host/`). Every setting name and address that `start`, `join` or the bridge prints, logs
+    or raises goes through this one rule (the bridge keeps its own copy of it, `strip_login` in
+    `tools/shared-bridge/bridge.py`; the two are the same)."""
+    return re.sub(r"//[^/]*@", "//", text)
+
+
 def describe_git_config(items: list[str]) -> list[str]:
     """The project's git settings in plain words, for showing once. The values of `credential.*` and `http.*`
     (they can hold a token or a header) are never printed: only that they are set."""
@@ -1055,11 +1063,11 @@ def describe_git_config(items: list[str]) -> list[str]:
         if key == "core.sshcommand":
             lines.append(f"  ssh command: {value}")
         elif key.startswith("url.") and key.endswith(("insteadof", "pushinsteadof")):
-            base = re.sub(r"//[^/@]*@", "//", key[len("url."):key.rindex(".")])   # a login in an address is never shown
+            base = strip_login(key[len("url."):key.rindex(".")])   # a login in an address is never shown
             lines.append(f"  address rewrite{' (push)' if key.endswith('pushinsteadof') else ''}: {base} replaces "
-                         f"{re.sub(r'//[^/@]*@', '//', value)}")
+                         f"{strip_login(value)}")
         else:
-            lines.append(f"  {key}: set")
+            lines.append(f"  {strip_login(key)}: set")
     return lines
 
 
@@ -1071,7 +1079,7 @@ def git_settings_step(project: Path, saved: dict | None) -> list[str]:
     if saved is not None and isinstance(saved.get("git_config"), list):
         kept = [str(x) for x in saved["git_config"]]
         if sorted(now) != sorted(kept):
-            changed = sorted({x.partition("=")[0] for x in set(now) ^ set(kept)})
+            changed = sorted({strip_login(x.partition("=")[0]) for x in set(now) ^ set(kept)})
             say("Note: the project's own git settings for reaching its remote changed since the first run "
                 f"({', '.join(changed)}); this kit keeps using the ones it kept then.")
         return kept

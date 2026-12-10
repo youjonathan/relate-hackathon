@@ -38,8 +38,9 @@ except ImportError:
 # git's answer when it was given no credential (the app's kept GitHub permission is gone: the helper answered nothing)
 NO_CREDENTIAL = re.compile(r"could not read (?:username|password)|terminal prompts disabled|authentication failed|told us to quit", re.I)
 def strip_login(text):
-    """An address or a setting's name without any login part (`//user:token@` becomes `//`), for every line the bridge writes."""
-    return re.sub(r"//[^/@]*@", "//", text)
+    """An address or a setting's name without any login part (`//user:token@` becomes `//`), for every line the bridge writes. The login runs to the LAST `@` before the first `/`
+    after `//`. The same rule as `strip_login` in `gatekeeper/start.py` (this file does not import it; keep the two the same)."""
+    return re.sub(r"//[^/]*@", "//", text)
 
 
 # stand-in words (picks page)
@@ -208,7 +209,7 @@ def parse_args(argv):
     for kv in a.git_config:
         key, eq, val = kv.partition("=")
         if not eq or not GIT_CONFIG_KEY.fullmatch(key) or re.search(r"[\x00\r\n]", kv):
-            p.error(f"--git-config {key or kv!r}: only core.sshCommand, url.<base>.insteadOf (or pushInsteadOf), credential.* and "
+            p.error(f"--git-config {strip_login(key) or 'a setting'!r}: only core.sshCommand, url.<base>.insteadOf (or pushInsteadOf), credential.* and "
                     "http.* settings are allowed, as KEY=VALUE")
     ssh_opts = []
     for o in a.ssh_option:
@@ -1174,7 +1175,7 @@ class GitBridge:
                 continue
             if key.lower().startswith("remote."):
                 name, _dot, variable = key[7:].rpartition(".")
-                if name == self.url:
+                if name == self.url and value.rstrip("/") != self.url.rstrip("/"):   # a remote set to the address itself changes nothing
                     best = (1 << 30, f"remote.{strip_login(name)}.{'pushurl' if variable.lower() == 'pushurl' else 'url'}")
                 continue
             if not key.lower().startswith("url.") or not self.url.startswith(value):

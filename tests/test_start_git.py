@@ -667,3 +667,41 @@ def test_a_later_run_keeps_the_first_runs_settings_and_notes_a_change_without_pr
     out = " ".join(capsys.readouterr().out.split())
     assert "changed since the first run (core.sshcommand, http.extraheader)" in out and "second" not in out and "ssh -x" not in out
     assert start.git_settings_step(project, {}) == ["core.sshcommand=ssh -x", "http.extraheader=X-Token: second"]   # an older kit with none kept reads them now
+
+
+@pytest.mark.parametrize("text, shown", [
+    ("https://u:p@ss@github.com/o/r", "https://github.com/o/r"),   # a raw @ inside the password: the login runs to the last @
+    ("https://user@github.com/o/r", "https://github.com/o/r"),   # a name only
+    ("https://u:p%40ss@github.com/o/r", "https://github.com/o/r"),   # a percent-encoded @
+    ("credential.https://u:TOKEN@github.com.username", "credential.https://github.com.username"),   # no / after the host
+    ("http.https://x-access-token:ghp_FAKE123@github.com/.extraheader", "http.https://github.com/.extraheader"),
+    ("https://github.com/o/r", "https://github.com/o/r"),   # no login: unchanged
+    ("git@github.com:o/r.git", "git@github.com:o/r.git"),   # no // : unchanged
+])
+def test_one_function_strips_the_login_from_every_address_and_setting_name(text, shown):
+    assert start.strip_login(text) == shown
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("relate_bridge_strip_under_test", REPO / "tools" / "shared-bridge" / "bridge.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    assert mod.strip_login(text) == shown   # the bridge's own copy follows the same rule
+
+
+def test_a_token_that_is_part_of_a_settings_name_is_never_printed_or_noted_as_changed(tmp_path, capsys):
+    """`http.<url>.extraHeader` and `credential.<url>.username` carry the login in their NAME; the printout of the project's
+    settings and the note that they changed hold no part of it."""
+    token = "ghp_FAKE123456789"
+    project = tmp_path / "p"
+    project.mkdir()
+    git("init", "-q", "-b", "main", cwd=project)
+    git("config", f"http.https://x-access-token:{token}@github.com/.extraHeader", "X-Other: 1", cwd=project)
+    git("config", f"credential.https://u:{token}@github.com.username", "someone", cwd=project)
+    kept = start.git_settings_step(project, None)
+    out = capsys.readouterr().out
+    assert "http.https://github.com/.extraheader: set" in out and "credential.https://github.com.username: set" in out, out
+    assert token not in out and token[:6] not in out and "x-access-token" not in out, out
+    git("config", f"http.https://x-access-token:{token}@github.com/.extraHeader", "X-Other: 2", cwd=project)
+    assert start.git_settings_step(project, {"git_config": kept}) == kept
+    out = capsys.readouterr().out
+    assert "changed since the first run" in out and "http.https://github.com/.extraheader" in out, out
+    assert token not in out and token[:6] not in out and "x-access-token" not in out, out

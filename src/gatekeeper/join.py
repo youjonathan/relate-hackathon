@@ -828,7 +828,7 @@ def find_rewrite(https_url: str, config=()):
             continue
         if key.lower().startswith("remote."):
             name, _dot, variable = key[7:].rpartition(".")
-            if name == https_url:
+            if name == https_url and value.rstrip("/") != https_url.rstrip("/"):   # set to the address itself: changes nothing
                 return ("pushurl" if variable.lower() == "pushurl" else "url", value, name)
             continue
         if not key.lower().startswith("url.") or not https_url.startswith(value):
@@ -852,14 +852,16 @@ def check_no_rewrite(https_url: str, config=()) -> None:
     found = find_rewrite(https_url, config)
     if found is not None:
         kind, target, _base = found
-        shown = re.sub(r"//[^/@]*@", "//", target)
+        shown = start.strip_login(target)
         names = {"insteadOf": "an address rewrite, `url.<address>.insteadOf`",
                  "pushInsteadOf": "an address rewrite for pushes, `url.<address>.pushInsteadOf`",
                  "url": "a saved remote named by that address, `remote.<address>.url`",
                  "pushurl": "a saved remote named by that address for pushes, `remote.<address>.pushurl`"}[kind]
         pushes = kind in ("pushInsteadOf", "pushurl")
         # stand-in words (picks page)
-        if shown == https_url:
+        if not shown:
+            what = f"({names}) " + (f"sends pushes for {https_url} to nothing" if pushes else f"sets {https_url} to nothing")
+        elif shown == https_url:
             what = f"({names}) adds a login to {https_url}" + (" for pushes" if pushes else "")
         else:
             what = f"({names}) " + (f"sends pushes for {https_url} to {shown}" if pushes else f"turns {https_url} into {shown}")
@@ -873,7 +875,7 @@ def check_no_rewrite(https_url: str, config=()) -> None:
         return
     got = done.stdout.decode("utf-8", "replace").strip() if done.returncode == 0 else ""
     if got and got.rstrip("/") != https_url.rstrip("/"):
-        shown = re.sub(r"//[^/@]*@", "//", got)
+        shown = start.strip_login(got)
         # stand-in words (picks page)
         what = (f"adds a login to {https_url}" if shown.rstrip("/") == https_url.rstrip("/") else f"turns {https_url} into {shown}")
         raise JoinError(f"a git setting on this laptop (an address rewrite, `url.<address>.insteadOf`) {what}, but the GitHub "

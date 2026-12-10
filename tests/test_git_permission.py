@@ -1124,3 +1124,33 @@ def test_without_the_option_the_laptops_own_sign_in_is_used_and_it_has_none(clip
     assert code_ == 1 and "has no sign-in that reaches" in out and "`gh auth login`" in out, out
     made_nothing(w, home)
     assert keychain_calls(w.keychain) == [] and w.server.by_user == {}   # the app's permission is not read unless asked for
+
+
+def test_a_saved_remote_set_to_the_address_itself_is_no_rewrite_and_an_empty_one_says_nothing_is_set(monkeypatch):
+    url = "https://github.com/o/r"
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        conf = Path(d) / "g.gitconfig"
+        monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(conf))
+        monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+        for variable in ("url", "pushurl"):
+            for value in (url, url + "/"):
+                conf.write_text(f'[remote "{url}"]\n\t{variable} = {value}\n')
+                assert join.find_rewrite(url) is None, (variable, value)
+        conf.write_text(f'[remote "{url}"]\n\turl = https://u:tok@github.com/o/r\n')   # an added login is still a stop
+        assert join.find_rewrite(url) == ("url", "https://u:tok@github.com/o/r", url)
+        for variable, words in (("url", f"sets {url} to nothing"), ("pushurl", f"sends pushes for {url} to nothing")):
+            conf.write_text(f'[remote "{url}"]\n\t{variable} =\n')
+            with pytest.raises(join.JoinError) as e:
+                join.check_no_rewrite(url)
+            line = str(e.value)
+            assert words in line and "into " not in line.split("Remove")[0].split(url)[-1] and line.endswith("Nothing was made"), line
+
+
+def test_a_saved_remote_set_to_the_address_itself_does_not_stop_the_bridge(tmp_path, monkeypatch):
+    with running_bridge(tmp_path, monkeypatch) as (server, bare, shared, gconf, log, proc, ssh_log, url):
+        gconf.write_text(f'[remote "{url}"]\n\turl = {url}\n\tpushurl = {url}/\n')
+        remote_branch = lambda: subprocess.run(["git", "rev-parse", "--verify", "-q", "refs/heads/relate/emma-claude"], cwd=bare, capture_output=True, text=True).stdout.strip()
+        (shared / "emma-claude.jsonl").write_text("one\n")
+        wait_for(remote_branch, "the push to go through", timeout=60, step=0.2)
+        assert not [x for x in bridge_log_lines(log) if x.get("event") == "warning" and "would send" in x["warning"]]
