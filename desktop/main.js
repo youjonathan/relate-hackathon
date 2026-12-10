@@ -26,6 +26,7 @@ const { createKeyStore } = require('./keystore.js');
 const confirm = require('./confirm.js');
 const { createSignIn } = require('./signin.js');
 const { createJoinRunner } = require('./joinrun.js');
+const keep = require('./keep.js');
 
 // ---- the command line: refused before anything else -------------------------------------
 const refused = lib.refusedArgument(process.argv, process.defaultApp);
@@ -63,6 +64,18 @@ const oauth = (() => {
   if (!app.isPackaged && process.env.RELATE_GITHUB_CLIENT_ID) id = process.env.RELATE_GITHUB_CLIENT_ID;
   return /^[A-Za-z0-9._-]{1,100}$/.test(id) ? id : '';
 })();
+// ---- the kept GitHub permission (switch github_keep; off: none of this runs) -----------------------------
+// The Keychain program is the real one only for a person's run; a self-test or the plain test store gets the stand-in
+// (unpackaged RELATE_DESKTOP_TEST_SECURITY) or none at all, and with none the app behaves as with the switch off.
+const KEEP_ON = keep.switchOn('github_keep', { env: process.env, file: keep.switchesFile(REPO, process.env, app.isPackaged) });
+const KEEP_PROGRAM = keep.securityProgram(process.env, app.isPackaged, Boolean(TEST_STORE || process.env.RELATE_DESKTOP_SELFTEST));
+const KEEP_ENV = {};   // the stand-in's own variables, only when the program is the test override
+if (KEEP_PROGRAM && KEEP_PROGRAM !== keep.REAL_SECURITY) {
+  for (const name of ['RELATE_STANDIN_KEYCHAIN', 'RELATE_STANDIN_KEYCHAIN_LOCKED']) if (process.env[name]) KEEP_ENV[name] = process.env[name];
+}
+const kept = KEEP_ON && KEEP_PROGRAM ? keep.createKeptPermission({ service: keep.serviceName(PRODUCT), program: KEEP_PROGRAM, env: KEEP_ENV }) : null;
+let keptHas = false;   // whether the Keychain item is there (read once at start, then set by a sign-in and a sign-out); never the token
+const keptRead = kept ? kept.has().then((v) => { keptHas = v; }) : Promise.resolve();
 const SERVER_FILE = path.join(DATA, 'server.json');
 const CHOICE_FILE = path.join(DATA, 'choice.json');
 const LOG_FILE = path.join(DATA, 'pageserver.log');
@@ -88,7 +101,8 @@ let appPerson = null;              // the team person whose GitHub key is the ap
 let skipped = Boolean(selfTestPath && !selfTestUntil); // "continue without GitHub", for this run only
 // a packaged self-test never signs in: it gets no client id, so no run ever starts
 const signIn = createSignIn({ fetch, base: GH.base, api: GH.api, clientId: selfTestPath && app.isPackaged ? '' : oauth, productName: PRODUCT, store,
-  onSignedIn: async (id) => { identity = id; await show(); } });
+  keep: kept, existingIdentity: () => store.identity(),
+  onSignedIn: async (id) => { identity = id; if (kept) keptHas = true; await show(); } });
 const setup = signIn.state;
 // The self-test is hidden: no dock icon, no visible window, nothing takes focus from the person at the screen.
 // Info.plist says LSUIElement, so macOS starts the app without a Dock icon; a person's launch turns it on here.
@@ -243,12 +257,16 @@ function fail(message) {
 let showChain = Promise.resolve();
 function show() { showChain = showChain.then(doShow, doShow); return showChain; }
 
+// the File menu's sign-out page goes through the same queue, so a doShow already running cannot replace it
+function showSignOutQueued() { showChain = showChain.then(showSignOut, showSignOut); return showChain; }
+
 async function doShow() {
   if (!win) return;
   if (lib.resumeDecision(joinState) !== 'none') return showJoin();   // an unfinished join keeps the screen: only its own buttons move on
   if (!skipped) {
     identity = store.identity();
-    if (!identity) return showSignIn();
+    await keptRead;
+    if (keep.needsSignIn({ identity, keepOn: Boolean(kept), kept: keptHas })) return showSignIn();
   }
   try {
     const t0 = Date.now();
@@ -306,6 +324,13 @@ async function showSignIn() {
   return win.loadFile(path.join(__dirname, 'pages', 'signin.html'));
 }
 
+async function showSignOut() {
+  if (!win) return;
+  await stopServer();
+  win.setTitle(PRODUCT);
+  return win.loadFile(path.join(__dirname, 'pages', 'signout.html'));
+}
+
 // ---- what the pages may ask of main --------------------------------------------------------------------
 const PAGES_URL = pathToFileURL(path.join(__dirname, 'pages')).href + '/';
 // the sign-in and not-admitted pages (never the Confirm window) in the main window
@@ -319,7 +344,7 @@ ipcMain.on('relate:state', (e) => {
 ipcMain.handle('relate:setup-state', (e) => {
   if (!fromBundledPage(e)) return null;
   return { phase: setup.phase, code: setup.code, notice: setup.notice, message: setup.message,
-    identity: identity ? { login: identity.login, fingerprint: identity.fingerprint } : null };
+    identity: identity ? { login: identity.login, fingerprint: identity.fingerprint } : null, keep: Boolean(kept) };
 });
 ipcMain.handle('relate:setup-start', (e) => { if (fromBundledPage(e)) signIn.start(); });
 ipcMain.handle('relate:setup-open', (e) => {
@@ -329,6 +354,14 @@ ipcMain.handle('relate:setup-open', (e) => {
 });
 ipcMain.handle('relate:setup-skip', (e) => { if (!fromBundledPage(e)) return; signIn.cancel(); skipped = true; show(); });
 ipcMain.handle('relate:setup-recheck', (e) => { if (fromBundledPage(e)) show(); });
+// Sign out of GitHub (only with a kept permission): the page gets {ok, message} and nothing else.
+ipcMain.handle('relate:setup-signout', async (e) => {
+  if (!fromBundledPage(e) || !kept) return null;
+  const result = await signIn.signOut();
+  if (result.ok) { identity = null; keptHas = false; skipped = false; show(); }
+  else keptHas = await kept.has();   // signOut removes the Keychain item first: memory must match it
+  return { ok: result.ok === true, message: result.ok ? '' : String(result.message || '') };
+});
 // The no-copy page asks every few seconds whether `start` or `join` has made a copy yet (it then moves on by itself).
 ipcMain.handle('relate:setup-commands', (e) => (fromBundledPage(e) ? lib.noCopyCommands(identity && !skipped ? identity.login : null) : null));
 ipcMain.handle('relate:setup-has-copy', async (e) => {
@@ -596,6 +629,8 @@ if (!app.requestSingleInstanceLock()) {
       { role: 'appMenu' },
       { label: 'File', submenu: [
         { label: 'Choose another team copy…', click: () => { fs.rmSync(CHOICE_FILE, { force: true }); show(); } },
+        // stand-in words (picks page)
+        ...(kept ? [{ label: 'Sign out of GitHub…', click: () => showSignOutQueued() }] : []),
         { role: 'close' }] },
       { role: 'editMenu' }, { role: 'viewMenu' }, { role: 'windowMenu' },
     ]));
