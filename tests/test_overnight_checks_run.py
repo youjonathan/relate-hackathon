@@ -258,6 +258,12 @@ def test_a_codex_helper_is_resumed_in_the_same_thread_with_the_workspace_write_s
         assert "expected 3, got 2" in text
         # the resumed turn was told the sandbox as the first start had it
         assert "workspace-write" in text and "Network access is restricted" in text, text[:3000]
+        # what Codex itself recorded for each turn (first start and resumed turn): the sandbox and the network
+        policies = [json.loads(line)["payload"]["sandbox_policy"]
+                    for rollout in sorted(codex_home.glob("sessions/**/rollout-*.jsonl"))
+                    for line in rollout.read_text().splitlines() if '"turn_context"' in line[:80]]
+        assert len(policies) == 2, policies
+        assert all(p["type"] == "workspace-write" and p["network_access"] is False for p in policies), policies
         first_text = json.dumps(json.loads(requests[0].read_text()))
         assert "workspace-write" in first_text and "Network access is restricted" in first_text
     finally:
