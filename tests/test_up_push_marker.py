@@ -69,3 +69,32 @@ def test_up_without_the_option_writes_nothing_new_after_a_persons_change(world, 
         ref.stop()
     names = files_under(tmp_path)
     assert not [n for n in names if "push" in n.lower()], names
+
+
+def test_start_and_join_give_up_and_the_bridge_the_same_marker_in_the_home_in_git_mode_only(tmp_path, monkeypatch):
+    from gatekeeper import join, start
+    home = start.Home(tmp_path / "kit")
+    (home.root / "logs").mkdir(parents=True)
+    marker = start.push_marker_path(home)
+    assert marker == home.root / "push-now" and home.shared not in marker.parents  # never in the folder the bridge carries
+    seen = []
+
+    def fake_spawn(argv, log_path, cwd, drop=()):
+        seen.append(argv)
+        raise start.StartError("stop here")
+    monkeypatch.setattr(start, "spawn", fake_spawn)
+    copy = type("C", (), {"state_path": tmp_path / "none", "socket_path": tmp_path / "none"})()
+    for call in (lambda m: start.start_up(home, copy, "helper", tmp_path, m),
+                 lambda m: join.start_up_without_project(home, copy, "helper", m)):
+        for given in (marker, None):
+            with pytest.raises(start.StartError, match="stop here"):
+                call(given)
+            argv = seen[-1]
+            if given is None:
+                assert "--push-marker" not in argv  # folder mode: `up` is not told where
+            else:
+                assert argv[argv.index("--push-marker") + 1] == str(marker)
+    with pytest.raises(start.StartError, match="stop here"):
+        start.start_bridge(home, "alpha", "a" * 24, "file:///x/remote.git", [])
+    argv = seen[-1]
+    assert argv[argv.index("--push-marker") + 1] == str(marker)
