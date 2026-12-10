@@ -42,14 +42,14 @@ Old reports have no `ReportWriting`. They still show: the report's own `text` is
 
 ## Writes
 
-- `POST /api/research/quote` `{section, start, end, text, words, turn}` calls `research.record_quote` as the page server's person.
+- A quote has no route of its own: Talk records the `Quote` with `research.record_quote` inside `POST /api/talk`, once the turn exists, as the page server's person.
 - `POST /api/research/reading` `{report, until}` calls `research.record_reading`.
-- Both answer `{"ok": true, "quote": id}` or `{"ok": true, "reading": id}`; 400 for input that is not usable, 422 when the page server has no `--person` or the record cannot be made, and for a reading 429 when the same person's reading of the same report was recorded less than 2 seconds ago. `until` of a reading is at most 70 seconds ahead.
+- The reading route answers `{"ok": true, "reading": id}`; 400 for input that is not usable, 422 when the page server has no `--person` or the record cannot be made, and 429 when the same person's reading of the same report was recorded less than 2 seconds ago. `until` of a reading is at most 70 seconds ahead.
 - The prose is written by `research.write_report_prose(home, report_id, title, short, sections)` after a run's report is recorded.
 
 ## Browser events (on `window`)
 
-- `relate:talk-quote`, detail `{report, section, start, end, text}`: Research sends it when a person has selected a passage and chosen to quote it. Talk listens, puts the passage into the chat as a quote and, with the person's reaction, records it through `POST /api/research/quote` once the turn exists.
+- `relate:talk-quote`, detail `{report, section, start, end, text}`: Research sends it when a person has selected a passage and chosen to quote it. Talk listens, puts the passage into the chat as a quote and, with the person's reaction, records it inside `POST /api/talk` (`research.record_quote`) once the turn exists.
 - `relate:talk-pick`, detail `{reports: [ids]}`: Research sends it when a person has chosen two or more reports to compare. Talk listens and starts the question in the chat.
 
 ## The Talk hand-off
