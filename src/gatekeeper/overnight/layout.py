@@ -111,7 +111,6 @@ def no_kit_line(project) -> str:
 
 def not_running_line(project) -> str:
     """The error for a project whose gatekeeper is not running."""
-    # stand-in words (picks page)
     return (f"All-Nighter (the kit's background program) is not running for the project in {project}: in that folder, "
             f"run the kit's own start program, {shlex.quote(str(KIT_START))} (it is not this program's start). If you meant "
             f"another project, give --project DIR or change into that project's folder first")

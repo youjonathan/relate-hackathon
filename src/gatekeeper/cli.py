@@ -379,7 +379,7 @@ def cmd_serve(args) -> int:
     return _serve(args, Gatekeeper)
 
 
-TAMPERED_BANNER = "DEMO ONLY: this All-Nighter skips the slip check (it still signs)."
+TAMPERED_BANNER = "DEMO ONLY: this All-Nighter skips the slip check (it still signs)."  # stand-in words (picks page)
 
 
 def cmd_tampered_serve(args) -> int:
@@ -560,7 +560,7 @@ def cmd_sync(args) -> int:
         gk = _open_gatekeeper(args.dir, lock_attempts=4)
     except GatekeeperError as e:
         if "another running All-Nighter" in str(e):
-            raise CliError(f"{args.dir} is in use by a running serve or another All-Nighter; "
+            raise CliError(f"{args.dir} is in use by a running serve or another running All-Nighter; "  # stand-in words (picks page)
                            "stop it, then sync again") from None
         raise
     with gk:
@@ -708,7 +708,7 @@ def cmd_settle(args) -> int:
         gk = _open_gatekeeper(args.dir, lock_attempts=4)
     except GatekeeperError as e:
         if "another running All-Nighter" in str(e):
-            raise CliError(f"{args.dir} is in use by a running serve or another All-Nighter; "
+            raise CliError(f"{args.dir} is in use by a running serve or another running All-Nighter; "  # stand-in words (picks page)
                            "stop it, then settle again") from None
         raise
     with gk:
@@ -757,7 +757,7 @@ def cmd_kinds_upgrade(args) -> int:
         gk = _open_gatekeeper(args.dir, lock_attempts=4)
     except GatekeeperError as e:
         if "another running All-Nighter" in str(e):
-            raise CliError(f"{args.dir} is in use by a running up, serve or another All-Nighter; "
+            raise CliError(f"{args.dir} is in use by a running up, serve or another running All-Nighter; "  # stand-in words (picks page)
                            "stop it, then upgrade again") from None
         raise
     with gk:

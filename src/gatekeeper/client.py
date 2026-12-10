@@ -106,7 +106,7 @@ def call(copy_dir, request: dict, timeout: float = 2.0) -> dict:
             with socket_address(Path(copy_dir) / SOCKET_NAME) as address:
                 sock.connect(address)
         except OSError:
-            raise GatekeeperDown("no All-Nighter is listening on this copy") from None
+            raise GatekeeperDown("All-Nighter is not listening on this copy") from None
         try:
             sock.sendall(data)
         except OSError:
