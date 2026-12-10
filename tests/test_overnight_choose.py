@@ -3,6 +3,7 @@ helpers at once, Codex, the test command and the one line that says so. No model
 import json
 import os
 import stat
+import time
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -217,6 +218,8 @@ def test_line_names_a_day_when_it_is_not_today():
 
 @pytest.fixture
 def world(tmp_path, monkeypatch):
+    monkeypatch.setenv("TZ", LA)    # `decide` writes times in the system's zone
+    time.tzset()
     for sub in ("project", "home", "copy", "claude"):
         (tmp_path / sub).mkdir()
     kit = layout.Kit(project=tmp_path / "project", home=tmp_path / "home", copy=tmp_path / "copy", mode="m", person="jonathan",
@@ -243,7 +246,9 @@ def world(tmp_path, monkeypatch):
     def decide(changes=None, codex=None):
         return choose.decide(kit, NOW, changes, environ, codex_cmd=codex or str(tmp_path / "missing-codex"))
     w.decide = decide
-    return w
+    yield w
+    monkeypatch.undo()
+    time.tzset()
 
 
 def row(setting, value, by="Jonathan"):
