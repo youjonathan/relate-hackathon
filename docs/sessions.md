@@ -1,6 +1,6 @@
 # Sessions: which AI coding sessions are running, and how to reach each one
 
-The hooks (`docs/hooks.md`) already make each Claude Code or Codex session an Agent in the team's graph. This adds a record of the session itself, so a program on the same laptop can ask the graph which sessions are running, where, on what, and which address reaches each one. It is registration and one read. **Nothing is delivered to any session yet**: the graph can say which sessions a signed change touches and how to reach them, and a later piece would do the reaching.
+The hooks (`docs/hooks.md`) already make each Claude Code, Codex or OpenCode session an Agent in the team's graph. This adds a record of the session itself, so a program on the same laptop can ask the graph which sessions are running, where, on what, and which address reaches each one. It is registration and one read. **Nothing is delivered to any session yet**: the graph can say which sessions a signed change touches and how to reach them, and a later piece would do the reaching.
 
 ```
 python -m gatekeeper.sessions DIR [--version VERSION_ID] [--all] [--json] [--show-query]
