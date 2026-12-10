@@ -37,7 +37,7 @@ For every picture path present in both folders it writes `OUT_DIR/<same path>`: 
 | "build and test the full stack functionality" and "A end to end testing suite that makes sure your demo is ready to be presented." | `demo`, `talk-demo` |
 | "assign tasks across all your team's AI agents" | `talk-waits`, `talk-after`, `helpers` |
 | "One shared AI orchestrator that any teammate can talk to, who manages all your agents for you." | `talk-waits`, `talk-you`, `talk-wide`, `talk-draft` |
-| the Notes line (line 13 of the script) | `notes-added-standin` (Notes with the assistant's added lines, Talk hidden), `talk-paste-standin` (the team chat pasted in Talk); both from `tools/screen-stills/stills.py OUT_DIR --assistant`, and `notes-research` |
+| the Notes line (line 13 of the script) | `notes-added` (Notes on the played example with the assistant's added lines, Talk hidden; from `tools/screen-stills/stills.py OUT_DIR`), `talk-paste-standin` (the team chat pasted in Talk; from `stills.py OUT_DIR --assistant`), and `notes-research` |
 | "A powerful graph that tracks which agent is working on what, and shows you exactly how changes affect each one." | `graph`, `change` |
 | "Each AI agent hears about the decision change immediately before its next steps" | `graph`, `helpers`, `change`, `new` |
 | "every decision the AI made on its own can be listed, allowing you to overturn any of them" | `decided-feed`, `decided-overturned`, `decided-talk-link` |
