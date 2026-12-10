@@ -506,7 +506,7 @@ class Night:
         self.stop_done: set[int] = set()        # the helpers whose group the stop checks have seen gone
         self.stop_tries: dict[int, int] = {}    # helper -> how many times the stop checks tried to stop its group
         self.last_check = 0.0
-        self.mark_problem: str | None = None    # the last reason the stopping mark could not be written (logged once)
+        self.mark_problem: int | str | None = None    # the last reason the stopping mark could not be written (logged once)
         self.check_guard = threading.Lock()  # one stop check at a time: the checker thread and the merge's own poll share it
         self.cause: str | None = None   # why a "cap" stop came: "usage-cap", "claude-limit" or "codex-limit"
         self.skipped: set[str] = set()
@@ -620,7 +620,9 @@ class Night:
             record = self.add_to_record(n, record, start_commit=start_commit)
         if digest and not record.get("end_reason"):
             record = self.add_to_record(n, record, hooks_json_sha256=digest, git_file_sha256=git_digest)
-        if record.get("end_reason"):
+        if record.get("end_reason") and record.get("pid"):  # it did start: the run's stop ended it while the Start was still adding to its record
+            log(self.run, f"helper {n:02d} ({part['title']}): started {program}, process {record['pid']}, then stopped: {record['end_reason']}")
+        elif record.get("end_reason"):
             line = record.get("claim_line") or record["end_reason"]
             log(self.run, f"helper {n:02d} ({part['title']}): not started: {line}")
             ok, text = workspace.remove_worktree(self.kit, worktree)
@@ -1017,8 +1019,9 @@ class Night:
             try:
                 self.mark_stopping(reason)
             except Exception as problem:  # the mark must never keep the checker from stopping the helpers; the next check tries it again
-                if self.mark_problem != str(problem):
-                    self.mark_problem = str(problem)
+                kind = getattr(problem, "errno", None) or type(problem).__name__  # not the text: it holds each thread's own temporary file name
+                if self.mark_problem != kind:
+                    self.mark_problem = kind
                     try:
                         log(self.run, f"the stopping mark could not be written: {problem}")
                     except Exception:
@@ -1080,8 +1083,17 @@ class Night:
             self.stop_tries[n] = self.stop_tries.get(n, 0) + 1
             if n not in self.stopped_early:
                 self.stopped_early[n] = utc_now()
-                log(self.run, f"helper {n:02d}: stopped now, the run is stopping ({self.stop_reason})")
-            self.stop_group_of(record)
+                stopped_now = True
+            else:
+                stopped_now = False
+            try:
+                self.stop_group_of(record)
+            finally:
+                if stopped_now:  # after the stop, and a log that cannot be written never keeps a helper from being stopped
+                    try:
+                        log(self.run, f"helper {n:02d}: stopped now, the run is stopping ({self.stop_reason})")
+                    except Exception:
+                        pass
             at = (read_json(self.run.helper(n).exit) or {}).get("at")
             if isinstance(at, str):
                 self.stopped_early[n] = at
@@ -1276,26 +1288,37 @@ class Night:
                     except Exception:
                         pass
 
+    def say(self, line: str) -> None:
+        """A run-log line that never raises: `finish` must end the helpers and write the stop record and the
+        summary even when the log cannot be written."""
+        try:
+            log(self.run, line)
+        except Exception:
+            pass
+
     def finish(self, reason: str, error: str | None = None) -> None:
         """The stop steps: stop every helper, the closing demo check, the stop record, the summary."""
-        log(self.run, f"stopping: {reason}")
+        self.say(f"stopping: {reason}")
         if error:
-            self.note(f"the run stopped with an error: {error}")
+            try:
+                self.note(f"the run stopped with an error: {error}")
+            except Exception:  # the note is kept in run.json when it can be saved; a log that cannot be written must not stop `finish`
+                pass
         reason = self.set_stop_reason(reason)  # the first stop reason stands, whoever set it
         try:
             self.mark_stopping(reason)  # no lock: a Start already building its helper is waited for below
         except Exception as problem:  # the mark must never keep the helpers from being stopped and the summary written
-            log(self.run, f"the stopping mark could not be written: {problem}")
+            self.say(f"the stopping mark could not be written: {problem}")
         tried: set[int] = set()
         self.end_running(reason, tried)
         try:
             self.check_refs()
         except Exception as problem:
-            log(self.run, f"the refs could not be compared: {problem}")
+            self.say(f"the refs could not be compared: {problem}")
         try:
             write_json(self.run.demo_end, summary.demo_snapshot(self.kit, self.settings.get("idea")))
         except Exception as problem:
-            log(self.run, f"the closing demo check could not be saved: {problem}")
+            self.say(f"the closing demo check could not be saved: {problem}")
         with run_lock(self.run):  # waits for a Start that was building its helper when the stop came, which then has its record
             self.end_running(reason, set())  # one last listing: ends any helper that appeared, and any record a Start wrote again as running after the first pass
             self.data["stopped_at"] = utc_now()  # written under the lock: no Start can add a helper after this
@@ -1305,9 +1328,9 @@ class Night:
             self.save()
         try:
             summary.write(self.run)
-            log(self.run, "the morning summary is written")
+            self.say("the morning summary is written")
         except Exception as problem:
-            log(self.run, f"the morning summary could not be written: {problem}")
+            self.say(f"the morning summary could not be written: {problem}")
         pid = self.data.get("caffeinate_pid")
         if isinstance(pid, int) and "caffeinate" in procs.command_of(pid):
             try:
@@ -1318,7 +1341,7 @@ class Night:
         if worktree.is_dir():
             with merge.merge_lock(worktree):  # a merge the app's Merge click has begun finishes first
                 removed, text = workspace.remove_worktree(self.kit, worktree)
-            log(self.run, text)
+            self.say(text)
 
 
 def run_loop(run_root: Path) -> int:

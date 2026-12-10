@@ -715,3 +715,93 @@ def test_a_mark_that_cannot_be_written_does_not_keep_the_checker_from_stopping_h
         assert run.log.read_text().count("the stopping mark could not be written") == 1  # said once
     finally:
         reap(record["pid"])
+
+
+def test_a_mark_that_cannot_be_written_is_logged_once_even_when_two_threads_try_it_alternately(tmp_path, monkeypatch):
+    """The error text holds each thread's own temporary file name, so only the error number may be compared."""
+    from concurrent.futures import ThreadPoolExecutor
+    run, proj, home = hand_run(tmp_path)
+    night = runner.Night(run)
+    night.set_stop_reason("stopped")
+    real = Path.write_text
+
+    def no_room(self, *args, **kwargs):
+        if self.name.startswith("stopping."):
+            raise OSError(28, "No space left on device", str(self))
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "write_text", no_room)
+    with ThreadPoolExecutor(max_workers=1) as one, ThreadPoolExecutor(max_workers=1) as other:
+        for _ in range(5):
+            one.submit(night.look_for_stop).result(30)
+            other.submit(night.look_for_stop).result(30)
+    assert not run.stopping.exists()
+    assert run.log.read_text().count("the stopping mark could not be written") == 1
+
+
+def test_one_check_stops_every_running_helper_when_the_log_cannot_be_written(tmp_path, monkeypatch):
+    run, proj, home = hand_run(tmp_path)
+    records = [hand_helper(run, n, seconds=60) for n in (1, 2, 3)]
+    try:
+        night = runner.Night(run)
+        layout.write_json(run.stop_request, {"at": layout.utc_now()})
+
+        def full_disk(run, line):
+            raise OSError(28, "No space left on device")
+
+        monkeypatch.setattr(runner, "log", full_disk)
+        night.stop_check()  # does not raise
+        deadline = time.monotonic() + 15
+        while any(procs.any_left(r["pid"]) for r in records) and time.monotonic() < deadline:
+            time.sleep(0.1)
+        assert [procs.any_left(r["pid"]) for r in records] == [False, False, False]
+        assert set(night.stopped_early) == {1, 2, 3}
+    finally:
+        for r in records:
+            reap(r["pid"])
+
+
+def test_a_helper_that_started_and_was_stopped_at_once_is_not_logged_as_not_started(tmp_path, monkeypatch):
+    """The Start's `add_to_record` returns the record as it is on disk; when the run's stop ended the helper between
+    its spawn and that call, the returned record has an `end_reason` although the helper did start."""
+    run, proj, home = hand_run(tmp_path)
+    night = runner.Night(run)
+    part = {"id": "p1", "title": "P one"}
+    worktree = run.root / "worktrees" / "01"
+    worktree.mkdir(parents=True)
+    monkeypatch.setattr(runner.workspace, "make_helper_worktree", lambda *a, **k: {
+        "worktree": worktree, "branch": "b", "start_commit": "abc"})
+    monkeypatch.setattr(runner.workspace, "ensure_hooks", lambda *a, **k: (True, ""))
+    removed = []
+    monkeypatch.setattr(runner.workspace, "remove_worktree", lambda kit, w: removed.append(w) or (True, "removed"))
+
+    def spawn_then_stop(ctx):
+        record = {"n": ctx.n, "part": {"id": "p1", "title": "P one"}, "program": "claude", "pid": 4242,
+                  "worktree": str(worktree), "branch": "b", "end_reason": None}
+        layout.write_json(run.helper(ctx.n).record, dict(record, ended_at=layout.utc_now(), end_reason="stop-time"))
+        return record  # the Start's own copy still says running
+
+    monkeypatch.setattr(runner.claude, "start", spawn_then_stop)
+    night.start_helper({"versions": [{}]}, part, "claude")
+    text = run.log.read_text()
+    assert "not started" not in text
+    assert "started claude, process 4242" in text and "stop-time" in text
+    assert removed == [] and "p1" not in night.skip_lines
+
+
+def test_finish_still_ends_helpers_and_writes_the_stop_record_when_the_log_cannot_be_written(tmp_path, monkeypatch, quiet_finish):
+    run, proj, home = hand_run(tmp_path)
+    record = hand_helper(run, 1, seconds=60)
+    try:
+        night = runner.Night(run)
+
+        def full_disk(run, line):
+            raise OSError(28, "No space left on device")
+
+        monkeypatch.setattr(runner, "log", full_disk)
+        night.finish("stop-time")  # does not raise
+        assert layout.read_json(run.run_json)["stopped_at"]
+        assert layout.read_json(run.helper(1).record)["end_reason"] == "stop-time"
+        assert not procs.any_left(record["pid"])
+    finally:
+        reap(record["pid"])
