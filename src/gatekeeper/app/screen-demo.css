@@ -41,7 +41,7 @@
 .dm-grid>.dm-wrap{flex:1 1 auto;min-width:0;display:block;padding:40px 49px 32px}
 .dm-grid .dm-col{max-width:760px;width:auto}
 .dm-grid .dm-name{font:var(--weight-heading) 26px/32px var(--font-heading)}
-.dm-answer{margin-top:18px;font:700 20px/28px var(--font-heading);color:var(--text);text-wrap:balance}
+.dm-answer{margin-top:18px;font:var(--weight-heading) 20px/28px var(--font-heading);color:var(--text);text-wrap:balance}
 .dm-nb{white-space:nowrap}
 .dm-grid .dm-dl{margin-top:6px;color:var(--text2)}
 .dm-grid .dm-list{margin-top:26px;border-top:1px solid var(--line);border-bottom:0}

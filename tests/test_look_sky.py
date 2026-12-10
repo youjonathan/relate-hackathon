@@ -34,7 +34,7 @@ def test_no_rule_names_inter_or_linears_weights():
 
 def test_the_faces_sit_behind_variables_and_the_page_loads_its_own_fonts_and_the_sky():
     look = (APP / "look.css").read_text(encoding="utf-8")
-    assert re.search(r"--font-heading:\s*\"Fraunces\"", look)
+    assert re.search(r"--font-heading:\s*\"PT Serif Caption\"", look)
     assert re.search(r"--font-text:\s*\"Atkinson Hyperlegible Next\"", look)
     for f in APP.glob("*.css"):
         if f.name != "look.css":

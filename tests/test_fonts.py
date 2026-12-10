@@ -8,8 +8,8 @@ from test_pageserver import call_full, server  # noqa: F401  (the module's fixtu
 
 ROOT = Path(__file__).resolve().parent.parent
 APP = ROOT / "src" / "gatekeeper" / "app"
-FAMILIES = {"Atkinson Hyperlegible Next": "atkinson-hyperlegible-next", "Fraunces": "fraunces", "Doto": "doto",
-            "Shantell Sans": "shantell-sans"}
+FAMILIES = {"Atkinson Hyperlegible Next": "atkinson-hyperlegible-next", "PT Serif Caption": "pt-serif-caption", "Doto": "doto"}
+LICENCE_FILE = {"pt-serif-caption": "LICENSE.txt"}   # the others carry the SIL OFL.txt; PT Serif Caption the ParaType Free Font License
 WEB_PAGES = [ROOT / "web" / "index.html", APP / "index.html"]
 
 
@@ -38,17 +38,21 @@ def test_every_font_the_css_names_is_in_the_table_on_disk_with_a_licence():
     for fam, url, _ in font_faces():
         assert FONT_FILES.get(url) == "font/woff2", url
         assert (APP / url).is_file() and (APP / url).read_bytes()[:4] == b"wOF2", url
-        licence = (APP / url).parent / "OFL.txt"
-        assert licence.is_file() and f"fonts/{FAMILIES[fam]}/OFL.txt" in FONT_FILES, fam
+        name = LICENCE_FILE.get(FAMILIES[fam], "OFL.txt")
+        licence = (APP / url).parent / name
+        assert licence.is_file() and f"fonts/{FAMILIES[fam]}/{name}" in FONT_FILES, fam
         text = licence.read_text(encoding="utf-8")
-        assert "SIL OPEN FONT LICENSE Version 1.1" in text and text.startswith("Copyright "), fam
-        assert "Reserved Font Name" not in text.splitlines()[0], fam   # no family declares one; a file would then ship unmodified
+        if name == "OFL.txt":
+            assert "SIL OPEN FONT LICENSE Version 1.1" in text and text.startswith("Copyright "), fam
+            assert "Reserved Font Name" not in text.splitlines()[0], fam   # no family declares one; a file would then ship unmodified
+        else:
+            assert "ParaType" in text and "ParaType Free Font License" in text, fam
 
 
 def test_the_font_table_holds_only_fonts_and_licences_that_are_on_disk():
     for name, kind in FONT_FILES.items():
         assert name.startswith("fonts/") and ".." not in name and (APP / name).is_file(), name
-        assert kind == ("text/plain" if name.endswith("OFL.txt") else "font/woff2"), name
+        assert kind == ("text/plain" if name.endswith(("OFL.txt", "LICENSE.txt")) else "font/woff2"), name
         assert APP_FILES[name] == kind
     on_disk = {p.relative_to(APP).as_posix() for p in (APP / "fonts").rglob("*") if p.is_file()}
     assert on_disk == set(FONT_FILES)
@@ -59,7 +63,7 @@ def test_the_look_css_top_block_names_every_face_by_variable():
     root = re.search(r":root\{--font-heading:[^}]*\}", css).group(0)
     for var in ("--font-heading", "--font-text", "--weight-heading", "--font-clock", "--font-kind"):
         assert var + ":" in root, var
-    assert '--font-heading:"Fraunces"' in root and '--font-text:"Atkinson Hyperlegible Next"' in root
+    assert '--font-heading:"PT Serif Caption"' in root and '--weight-heading:400' in root and '--font-text:"Atkinson Hyperlegible Next"' in root
     # the clock and kind faces are shipped and set; Product's hours-left number (with product_lead on) reads the
     # clock face, in screen-product.css and in a .pl- rule only, and no rule reads the kind face yet
     for f in sorted(APP.glob("*.css")) + sorted(APP.glob("*.js")):
@@ -90,9 +94,9 @@ def test_the_page_server_serves_a_font_with_its_type(server):  # noqa: F811
 
 def test_the_page_server_serves_no_other_name_under_fonts(server):  # noqa: F811
     _, port, _ = server
-    for path in ("/app/fonts/", "/app/fonts", "/app/fonts/fraunces/", "/app/fonts/fraunces/Fraunces-var.ttf",
-                 "/app/fonts/../look.css", "/app/fonts/%2e%2e/look.css", "/app/fonts/fraunces/../doto/OFL.txt",
-                 "/app/fonts/other/OFL.txt", "/app/FONTS/fraunces/OFL.txt"):
+    for path in ("/app/fonts/", "/app/fonts", "/app/fonts/pt-serif-caption/", "/app/fonts/pt-serif-caption/PTSerifCaption-Regular.ttf",
+                 "/app/fonts/../look.css", "/app/fonts/%2e%2e/look.css", "/app/fonts/pt-serif-caption/../doto/OFL.txt",
+                 "/app/fonts/other/OFL.txt", "/app/FONTS/pt-serif-caption/LICENSE.txt"):
         assert call_full(port, path)[0] == 404, path
 
 
@@ -106,3 +110,12 @@ def test_the_preload_hrefs_are_the_font_face_urls():
         for href in hrefs:
             assert href.startswith(prefix) and href[len(prefix):] in urls, (page.name, href)
         assert len(set(hrefs)) == len(hrefs), page
+
+
+def test_no_app_file_names_a_retired_face_or_pairs_a_heading_face_with_a_literal_bold():
+    """One heading face at one weight: nothing names Fraunces or Shantell Sans or sets SOFT/WONK, and every heading rule reads --weight-heading."""
+    files = sorted(APP.glob("*.css")) + sorted(APP.glob("*.js")) + [APP / "index.html", ROOT / "web" / "index.html"] + sorted((ROOT / "web").glob("*.css")) + sorted((ROOT / "web").glob("*.js"))
+    for f in files:
+        text = f.read_text(encoding="utf-8")
+        assert not re.search(r"Fraunces|Shantell|\"SOFT\"|\"WONK\"", text), f
+        assert not re.search(r"font:\s*700\s[^;}\"']*var\(--font-heading", text), f
