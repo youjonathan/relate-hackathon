@@ -214,11 +214,11 @@ def test_the_newer_team_file_only_adds_to_the_one_on_main_before_the_questions()
     assert kindsupgrade.problems(old, new) == []
     assert set(new.fields) - set(old.fields) == {"Question", "Option", "Pick", "Dependency", "Raised", "Session", "Ended", "Decided",
                                                        "Rights", "RightsLine", "RightsClass", "Ask", "AskAnswer",
-                                                       "TalkTurn", "Handout", "Message", "TestRun", "Room", "Taking", "NotesEdit"}  # the notes page's edit; room readings; the last eight come from the listeners and rights builds  # the dependency's comes from the already-built build, the raise from the raised clash
+                                                       "TalkTurn", "Handout", "Message", "TestRun", "Room", "Taking", "SignIn", "GiveBack", "NotesEdit"}  # room readings, the work list; the last eight come from the listeners and rights builds  # the dependency's comes from the already-built build, the raise from the raised clash
     assert set(new.links) - set(old.links) == {"ASKS", "ASKED_UNDER", "OPTION_OF", "OFFERS_OPTION", "PICKS", "PICK_OF",
                                               "PICKED", "BECAME", "RESTED_ON", "ADDED", "CREATED", "RAISES", "RAISED_ON", "ASKED_FROM",
                                               "REGISTERED", "ENDED", "DECIDED", "ABOUT", "ASKED", "LISTED_BY", "ENDED_BY",
-                                              "RESTS_ON", "HANDS", "SENT_TO", "ASKED_IN", "FOR", "MENTIONS", "DECIDED_IN", "ASKED_TEAM", "LED_TO", "READ_ROOM", "TAKES", "WROTE_NOTES", "NOTES_FROM"}
+                                              "RESTS_ON", "HANDS", "SENT_TO", "ASKED_IN", "FOR", "MENTIONS", "DECIDED_IN", "ASKED_TEAM", "LED_TO", "READ_ROOM", "TAKES", "RUNS_UNDER", "TO_SIGNIN", "GIVES_BACK", "RETURNS", "GAVE_BACK", "CARRIES", "WROTE_NOTES", "NOTES_FROM"}
     assert new.fields["Pick"] == {"at", "rested"} and new.fields["Question"] == {"title", "at"}
     assert ("Work", "Option") in new.links["SERVES"] and ("ResearchNote", "Option") in new.links["SUPPORTS"]
     for link in ("CONTRADICTS", "CONCERNS"):

@@ -34,9 +34,9 @@ def lines_for_old_kinds(lines):
 def test_the_newer_team_file_only_adds_the_raise_to_the_one_before():
     old, new = kinds_mod.loads(OLD_FILE.read_bytes()), load_kinds(TEAM_FILE)
     assert kindsupgrade.problems(old, new) == []
-    assert set(new.fields) - set(old.fields) == {"Raised", "TalkTurn", "Handout", "Message", "TestRun", "Room", "Taking", "NotesEdit"}   # the notes page's edit; room readings; the talk box's kinds come from their own lines
+    assert set(new.fields) - set(old.fields) == {"Raised", "TalkTurn", "Handout", "Message", "TestRun", "Room", "Taking", "SignIn", "GiveBack", "NotesEdit"}   # room readings, the work list; the talk box's kinds come from their own lines
     assert set(new.links) - set(old.links) == {"RAISES", "RAISED_ON", "ASKED_FROM", "ASKED_IN", "ASKED_TEAM", "DECIDED_IN", "FOR", "HANDS",
-                                               "LED_TO", "MENTIONS", "RESTS_ON", "SENT_TO", "READ_ROOM", "TAKES", "WROTE_NOTES", "NOTES_FROM"}
+                                               "LED_TO", "MENTIONS", "RESTS_ON", "SENT_TO", "READ_ROOM", "TAKES", "RUNS_UNDER", "TO_SIGNIN", "GIVES_BACK", "RETURNS", "GAVE_BACK", "CARRIES", "WROTE_NOTES", "NOTES_FROM"}
     assert new.fields["Raised"] == {"options", "at"}
     assert new.links["RAISES"] == {("Raised", "SaidBack")} and new.links["RAISED_ON"] == {("Raised", "Work")}
     assert new.links["ASKED_FROM"] == {("Question", "Raised")}
