@@ -25,7 +25,7 @@ const github = require('./github.js');
 const { createKeyStore } = require('./keystore.js');
 const confirm = require('./confirm.js');
 const { createSignIn } = require('./signin.js');
-const { createJoinRunner } = require('./joinrun.js');
+const { createJoinRunner, permissionJoin } = require('./joinrun.js');
 const keep = require('./keep.js');
 
 // ---- the command line: refused before anything else -------------------------------------
@@ -404,7 +404,12 @@ function isFolder(p) { try { return fs.statSync(p).isDirectory(); } catch { retu
 // Starts the runner for the kept join; a start that cannot happen ends the join.
 async function runJoin() {
   if (!joinProgram.program) throw new Error('no program');
-  try { await runner.stop(); await runner.start(lib.joinRunOptions(joinState)); } catch (e) { joinState = lib.endedJoinState(joinState, false); saveJoin(); throw e; }
+  try {
+    await runner.stop(); await keptRead;
+    const permission = permissionJoin({ env: process.env, isPackaged: app.isPackaged, keepOn: KEEP_ON, program: KEEP_PROGRAM,
+      testProgram: Boolean(KEEP_PROGRAM && KEEP_PROGRAM !== keep.REAL_SECURITY), has: keptHas, repo: REPO });
+    await runner.start({ ...lib.joinRunOptions(joinState), appPermission: permission.appPermission, env: permission.env });
+  } catch (e) { joinState = lib.endedJoinState(joinState, false); saveJoin(); throw e; }
 }
 async function showJoin() {
   if (!win) return;

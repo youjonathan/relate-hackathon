@@ -249,9 +249,9 @@ test('main.js: the Sign out menu entry exists only when the permission is kept, 
   assert.equal(MAIN.match(/env: \{ \.\.\.process\.env, PYTHONPATH: path\.join\(REPO, 'src'\), DO_NOT_TRACK: '1' \}/g).length, 2);
 });
 
-test('the switch is off in switches.json, and the build copies keep.js and the pages folder', () => {
+test('the switch is on in switches.json, and the build copies keep.js and the pages folder', () => {
   const switches = JSON.parse(fs.readFileSync(path.join(DESKTOP, '..', 'src', 'gatekeeper', 'app', 'switches.json'), 'utf8'));
-  assert.equal(switches.github_keep, false);
+  assert.equal(switches.github_keep, true);
   const build = fs.readFileSync(path.join(DESKTOP, 'build.js'), 'utf8');
   assert.match(build, /'keep\.js'/);
   assert.match(build, /fs\.cpSync\(path\.join\(HERE, 'pages'\), path\.join\(stage, 'pages'\)/);   // signout.html goes with the folder
