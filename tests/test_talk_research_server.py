@@ -10,6 +10,8 @@ import pytest
 from gatekeeper import research, talk, talkacts, talkchat, talkrecords, talkwrites
 from gatekeeper.appwrites import WriteError
 from talk_standin import rules as standin_rules
+from test_always_on import ups  # noqa: F401  (the `ups` fixture)
+from test_research_command import ready
 from test_talk_records import world  # noqa: F401  (the team copies whose helpers may record talk turns)
 
 JONATHAN = "jonathan"
@@ -411,8 +413,9 @@ def test_the_write_up_tap_goes_through_the_feed_button_to_the_turn(tw):
 
 
 # ---- the reads, against a real copy ----
-def test_the_shelf_reads_parse_on_a_copy_with_the_shelfs_kinds_and_answer_nothing_when_nothing_was_written(world):
+def test_the_shelf_reads_parse_on_a_copy_with_the_shelfs_kinds_and_answer_nothing_when_nothing_was_written(world, ups):
     from gatekeeper.pagedata import PageData
+    ready(world, ups)   # the read-only server needs the graph a running `up` builds
     data = PageData(world.laptop)
     try:
         assert talkrecords.shelf_kinds_allow(research._kinds_in_force(world.laptop))

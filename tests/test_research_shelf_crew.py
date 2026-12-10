@@ -120,7 +120,7 @@ def test_a_run_asked_in_talk_links_the_run_and_its_report_to_the_turn_and_a_foll
     assert all("Is the rival really close?" in c["prompt"] for c in calls(world) if "argv" in c)
     # a person quotes a passage of the first report in a second turn, and the follow-up is asked from it
     _, sections = prose_of(world, first["id"])
-    passage = sections[0]["text"][4:24]
+    passage = sections[0]["text"][4:24].strip()   # a quote keeps its words trimmed
     turn2 = a_talk_turn(world, "Why is it that close?")
     quote = research.record_quote(world.laptop, JONATHAN, sections[0]["id"], 4, 24, passage, "this feels overhyped", turn2)
     run_ok(world, FULL, "--question=Why is it that close?", "--asked-in", turn2, "--follows-up", first["id"], "--quote-id", quote)
@@ -192,7 +192,11 @@ def test_start_from_talk_starts_a_run_with_the_defaults_and_compare_writeup_make
     status, _ = writes.compare_writeup(JONATHAN, [first, second], turn3)
     assert status == 202
     third = wait_for(lambda: rows(world, "MATCH (x:ResearchReport)-[:COMPARES]->(:ResearchReport) RETURN DISTINCT x.id AS id"), "the comparison", 120)[0]["id"]
-    wait_for(lambda: prose_of_or_none(world, third), "the comparison's prose", 60)
+    try:
+        wait_for(lambda: prose_of_or_none(world, third), "the comparison's prose", 60)
+    except AssertionError:
+        logs = "\n".join(p.read_text() for p in sorted((world.tmp / "crew").glob("runner-*.log")))
+        raise AssertionError("the comparison's prose was not written; the runners said:\n" + logs[-3000:]) from None
     assert sorted(b for a, b in links(world, "COMPARES", "ResearchReport") if a == third) == sorted([first, second])
     assert (third, turn3) in links(world, "ASKED_IN", "ResearchReport")
     new = [c for c in calls(world) if "argv" in c][before:]

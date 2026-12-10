@@ -23,7 +23,6 @@ from test_crew_run import FULL, starts, stand_in_env
 from test_event_statements import LN1
 from test_hooks import rows
 from test_pageserver import run_app
-from test_screen_crew import run as crew_screen
 from test_screen_crew import text as screen_text
 from test_screen_event import SCREEN as EVENT_SCREEN
 from test_research_command import ready
@@ -237,11 +236,9 @@ def test_a_start_the_runner_refuses_answers_202_at_once_and_writes_nothing_and_a
     why = refusal_of(world, "--claude", "/nonexistent/claude")
     wait_for(lambda: not crew.command_of(answer["pid"]), "the runner to give up")
     assert why in next((world.tmp / "crew").glob("runner-*.log")).read_text()
-    # the dead runner's refusal is the crew block's `last_error`; the screen shows it in place of "The crew has started."
+    # the dead runner's refusal is the crew block's `last_error`
     crew_block = p.research()["crew"]
     assert crew_block["last_error"] == why, crew_block
-    shown = screen_text(crew_screen(p.research(), [])["screen"])
-    assert why in shown and "The crew has started." not in shown
     nobody = page(person=None)
     status, answer = nobody.call("POST", "/api/research/crew", {})
     assert status == 422 and "--person" in answer["reason"]
@@ -293,12 +290,7 @@ def test_a_run_through_the_routes_is_read_while_it_runs_and_then_as_a_report(wor
         # a second start while it runs
         status, again = p.call("POST", "/api/research/crew", {})
         assert status == 409 and "already running" in again["reason"]
-        # the screens read the real answers: while it runs (the crew panel) ...
-        out = crew_screen(live, [], extra={"/api/research/crew/stop": {"$status": 200, "$body": {"stopped": True}}})
-        t = screen_text(out["screen"])
-        assert "The crew is researching" in t and "Rival entries" in t and "Round 1 of 4" in t and "Stop the run" in t
-        assert "The event's pages read" in t or "the event's pages read" in t
-        # ... and after it: the report
+        # the Research screen no longer has a crew panel (people ask in Talk); after the run: the report
         a_report(p)
         done = p.research()
         [run] = done["runs"]
@@ -313,9 +305,6 @@ def test_a_run_through_the_routes_is_read_while_it_runs_and_then_as_a_report(wor
         [mark] = run["report"]["marks"]
         assert mark["thing"] == {"id": CAL, "kind": "Choice", "name": "Background saver"}
         assert mark["target"] == {"id": LN1, "kind": "ScoringLine", "name": "Creativity"} and mark["why"]
-        out = crew_screen(done)
-        t = screen_text(out["screen"])
-        assert "The crew’s report" in t and "checklists done" in t and "Open in New change" in t and "Change 1: do the one thing well." in t
         # the Event screen shows the drafted marks from the same real answers
         event = p.call("GET", "/api/event")[1]
         out = run_app({"hash": "#/event", "person": "jonathan", "answers": {"/api/event": event, "/api/research": done, "/api/switches": {"research": True},

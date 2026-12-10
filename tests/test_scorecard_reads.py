@@ -135,7 +135,7 @@ def by_line(card_):
 def test_a_line_carries_its_tag_and_an_untagged_line_counts_as_a_judgment_line(world):
     start(world)
     sc, answer = scorecard(world)
-    assert list(answer) == ["kinds", "command", "notes", "queries", "crew", "runs", "scorecard"]
+    assert list(answer) == ["kinds", "command", "notes", "queries", "crew", "runs", "scorecard", "shelf"]
     assert sc["event"] == EV1 and sc["total"] is None
     assert [l["id"] for l in sc["lines"]] == [x[0] for x in LINES]   # the order the event lists them
     for l in sc["lines"]:
@@ -416,31 +416,16 @@ def test_the_real_scorecard_and_event_tags_are_what_the_screens_draw(world):
     with PageData(world.laptop) as data:
         research_answer, event_answer = data.research(), data.event()
     switches = {"/api/switches": {"research": True}}
-    out = run_app({"hash": "#/research", "answers": {"/api/research": research_answer, **switches}}, "screen-research.js")
-    s = out["screen"]
-    t = screen_text(s)
-    assert "How we would score now" in t
-    assert "24 of 30" in t and "Found: the demo runs end to end" in t and "clipboard.py lines 1 to 40" not in t   # the proof sits behind Show proof
-    opened = run_app({"hash": "#/research", "answers": {"/api/research": research_answer, **switches},
-                      "steps": [{"click": {"attrs": {"data-pf": "check:" + FN}, "tag": "BUTTON"}}]}, "screen-research.js")["steps"][-1]["screen"]
-    assert "Proof" in screen_text(opened) and "clipboard.py lines 1 to 40" in screen_text(opened)
-    assert "not checked yet" in t   # Documentation
-    assert "No tag was set for this line, so it is treated as a judgment line." in t   # Polish
-    assert "Your answer" in t and "Yes" in t and "It is fresh." in t   # a line with no answer says "Your answer"; the answered one shows its words under How we know
-    assert "Total" not in t
-    # a card with its question and its evidence, drawn by the shared renderer: Research draws the cards once the newest crew run has a
-    # report; the Event screen's "Before the write-up" is one line that points to Research
-    report = {"id": "report-1", "at": "2026-12-05T12:00:00Z", "stopped_by": "saturation", "text": "t", "suggestions": [], "marks": []}
-    with_report = dict(research_answer, runs=[{"id": "run-1", "at": "2026-12-05T11:00:00Z", "idea": "idea-1", "report": report}])
-    cards = run_app({"hash": "#/research", "person": "jonathan", "answers": {"/api/research": with_report, **switches}}, "screen-research.js")
-    et = screen_text(cards["screen"])
-    assert "Your turn" in et and "Would people use this?" in et
-    assert "People asked for it" in et and "Nobody asked" in et and "A close rival" in et
-    assert "Rival entries" in et and "Is this actually relate features?" in et
+    # Research no longer draws the scorecard or the cards (scoring answers are Talk's waiting things and show on the Event screen); the
+    # real answer still carries each line's check, its proof and the answered judgment for those two screens
+    sc = by_line(research_answer["scorecard"])
+    assert sc[FN]["check"] and "clipboard.py lines 1 to 40" in json.dumps(sc[FN]["check"])
+    assert sc[CRE]["judgment"] and "It is fresh." in json.dumps(sc[CRE]["judgment"]) and sc[USE]["card"]["question"] == "Would people use this?"
+    assert sc[DOC]["check"] is None and sc[POL]["tagged"] is False and research_answer["scorecard"]["total"] is None
     ev = run_app({"hash": "#/event", "person": "jonathan", "answers": {"/api/event": event_answer, "/api/research": research_answer,
                                                                      "/api/assistant": {"source": "none", "model": "m", "relay_host": None},
                                                                      **switches}}, EVENT_SCREEN)
-    assert "Before the write-up" in screen_text(ev["screen"]) and 'data-go="#/research"' in ev["screen"]
+    assert "Before the write-up" in screen_text(ev["screen"])
     # the Event editor's choices are prefilled from the real line_kinds
     edit = run_app({"hash": "#/event", "person": "jonathan", "steps": [{"click": {"attrs": {"data-ev": "edit"}}}],
                     "answers": {"/api/event": event_answer, "/api/research": research_answer,

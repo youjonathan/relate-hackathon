@@ -66,7 +66,7 @@ def test_a_quote_is_recorded_by_research_record_quote_and_what_is_not_usable_is_
     args = (world.laptop, "jonathan", sec["id"], 4, 24, sec["text"][4:24], "this feels overhyped", turn)
     quote = research.record_quote(*args)
     [q] = rows(world, "MATCH (q:Quote) RETURN q.id AS id, q.by AS by, q.text AS text, q.start AS start, q.end AS end, q.words AS words, q.at AS at")
-    assert q["id"] == quote and q["by"] == "jonathan" and q["text"] == sec["text"][4:24] and (q["start"], q["end"]) == ("4", "24")
+    assert q["id"] == quote and q["by"] == "jonathan" and q["text"] == sec["text"][4:24].strip() and (q["start"], q["end"]) == ("4", "24")
     assert q["words"] == "this feels overhyped" and q["at"].endswith("Z")
     assert links(world, "QUOTES", "Quote") == [(q["id"], sec["id"])] and links(world, "QUOTED_IN", "Quote") == [(q["id"], turn)]
     # words may be left out
