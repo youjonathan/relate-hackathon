@@ -310,7 +310,7 @@ def _gate(copy_dir, lines):
         raise SignInError(OFF)
     name = client.copy_name(copy)
     if name is None:
-        raise SignInError(f"{copy} is not a copy folder")
+        raise SignInError(f"{copy} is not a copy folder")   # stand-in words (picks page)
     kinds = research._kinds_in_force(copy)
     if not kinds_allow(kinds):
         raise SignInError(NO_KINDS)
@@ -346,11 +346,20 @@ ROOMS = ("MATCH (s:SignIn)-[:READ_ROOM]->(r:Room) RETURN s.id AS signin, r.readi
          "r.at AS at ORDER BY r.at DESC, r.id DESC")
 
 
+def _kinds_of(data):
+    """The kinds in force a `PageData` reads under (a stand-in with no `kinds` is read from its copy folder)."""
+    kinds = getattr(data, "kinds", None)
+    if kinds is not None:
+        return kinds
+    from . import research
+    return research._kinds_in_force(Path(data.root))
+
+
 def rows(data) -> list[dict]:
     """Every SignIn in the plan with its newest room reading: `{"id", "copy", "tool", "label", "reading", "left", "at"}`
     (`reading` "unknown" and `left` None when it has none; `at` the reading's time or None), sorted by copy, tool, label.
     [] when the kinds have no SignIn. Reads through `data`'s read-only connection."""
-    if not kinds_allow(data.kinds):
+    if not kinds_allow(_kinds_of(data)):
         return []
 
     def ask():
@@ -374,7 +383,7 @@ def rows(data) -> list[dict]:
 
 def agents(data) -> dict:
     """{Agent id: SignIn id} from `RUNS_UNDER` (an Agent with two, the larger SignIn id wins)."""
-    if not kinds_allow(data.kinds):
+    if not kinds_allow(_kinds_of(data)):
         return {}
     out: dict[str, str] = {}
     for r in data._read(lambda: data._rows(RUNNING)):
@@ -428,7 +437,7 @@ def main(argv=None) -> int:
             else:
                 print(f"There was no {args.tool} sign-in called {args.label}.")   # stand-in words (picks page)
     except SignInError as e:
-        print(f"error: {e}", file=sys.stderr)
+        print(f"error: {e}", file=sys.stderr)   # stand-in words (picks page)
         return 1
     return 0
 

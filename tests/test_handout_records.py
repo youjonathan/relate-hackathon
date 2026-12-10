@@ -123,8 +123,8 @@ def test_the_newer_team_file_only_adds_to_the_one_before_handouts():
     old, new = kinds_mod.loads(OLD_FILE.read_bytes()), kinds_mod.load(TEAM_FILE)
     assert kindsupgrade.problems(old, new) == [] and kindsupgrade.problems(new, old) != []
     assert set(new.fields) - set(old.fields) == {"TalkTurn", "Handout", "Message", "Question", "Option", "Pick",
-                                                           "Session", "Ended", "Decided", "Rights", "RightsLine", "RightsClass", "Ask", "AskAnswer", "Dependency", "Raised", "TestRun", "Room", "Taking"}   # and the sessions', decided, rights' and already-built ones, from their lines
-    assert set(new.links) - set(old.links) == {"ASKED", "RESTS_ON", "HANDS", "SENT_TO", "ASKED_IN", "FOR", "MENTIONS", *QUESTION_LINKS, "REGISTERED", "ENDED", "DECIDED", "ABOUT", "ADDED", "CREATED", "DECIDED_IN", "ASKED_TEAM", "LED_TO", "LISTED_BY", "ENDED_BY", "READ_ROOM", "TAKES"}
+                                                           "Session", "Ended", "Decided", "Rights", "RightsLine", "RightsClass", "Ask", "AskAnswer", "Dependency", "Raised", "TestRun", "Room", "Taking", "SignIn", "GiveBack"}   # and the sessions', decided, rights' and already-built ones, from their lines
+    assert set(new.links) - set(old.links) == {"ASKED", "RESTS_ON", "HANDS", "SENT_TO", "ASKED_IN", "FOR", "MENTIONS", *QUESTION_LINKS, "REGISTERED", "ENDED", "DECIDED", "ABOUT", "ADDED", "CREATED", "DECIDED_IN", "ASKED_TEAM", "LED_TO", "LISTED_BY", "ENDED_BY", "READ_ROOM", "TAKES", "RUNS_UNDER", "TO_SIGNIN", "GIVES_BACK", "RETURNS", "GAVE_BACK", "CARRIES"}
     assert new.links["REPLACES"] - old.links["REPLACES"] == {("Handout", "Handout")}
     assert new.signed_kinds - old.signed_kinds == {"Question", "Option", "Pick", "Rights", "RightsLine", "RightsClass", "AskAnswer"}
     assert {l for l in new.signed_links - old.signed_links if l[0] not in QUESTION_LINKS} == {("ANSWERS", "AskAnswer", "Ask"), ("ENDED_BY", "Agent", "Person"), ("LISTED_BY", "Agent", "Person"), ("LISTED_IN", "RightsClass", "Rights"), ("LISTED_IN", "RightsLine", "Rights"),
@@ -168,7 +168,7 @@ def test_a_handout_is_recorded_with_its_links_and_the_gatekeepers_own_time(world
     assert {r["part"]: r["by"] for r in items_of(world.laptop)} == {CAL: "", DRAG: "jonathan"}
     got = now_of(world.laptop)
     assert got[CAL] == {"handout": hid, "laptop": "laptop", "by": "", "why": "Background saver is the next open part.",
-                        "at": row["at"], "brief": ""}
+                        "at": row["at"], "brief": "", "signin": ""}
     assert got[DRAG]["laptop"] == "cloud" and got[DRAG]["by"] == "jonathan"
     assert list(got) == sorted(got)
 

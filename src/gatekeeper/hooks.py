@@ -4073,7 +4073,7 @@ GIVE_BACK_NO_TASK = "This helper has no current task on a part, so there is no p
 GIVE_BACK_NO_BRANCH = "This working folder is not on a branch, so the part was not given back."   # stand-in words (picks page)
 GIVE_BACK_NOTE_AT = "The note must be at {path} in this working folder."   # stand-in words (picks page)
 GIVE_BACK_NO_NOTE = ("The state note is not committed on {branch} yet. Write what is finished, what is left in order "   # stand-in words (picks page)
-                     "and where the work is at {path}, commit it on this branch, then run the command again.")
+                     "and where the work is at {path}, commit it on this branch, then run the command again.")   # stand-in words (picks page)
 
 
 def give_back(copy_dir, reason: str, note: str | None = None, folder=None, session: str | None = None) -> list[str]:
@@ -4086,7 +4086,7 @@ def give_back(copy_dir, reason: str, note: str | None = None, folder=None, sessi
     if not switches.is_on(SWITCH_WORK_LIST, copy_dir):
         raise HooksError(GIVE_BACK_OFF)
     if reason not in giveback.REASONS:
-        raise HooksError(f"the reason is one of {', '.join(giveback.REASONS)}")
+        raise HooksError(f"the reason is one of {', '.join(giveback.REASONS)}")   # stand-in words (picks page)
     base, session = find_session(folder, session, "the give-back", strict=True)
     copy = Path(copy_dir)
     name = client.copy_name(copy)
@@ -5085,10 +5085,10 @@ def main(argv=None) -> int:
     a.add_argument("--session")
     a.add_argument("--folder")
     a.add_argument("words")
-    gb = sub.add_parser("give-back", help="give this helper's part back to the open list, with its committed state note (switch work_list)")
+    gb = sub.add_parser("give-back", help="give this helper's part back to the open list, with its committed state note (switch work_list)")  # stand-in words (picks page)
     gb.add_argument("--copy", required=True)
     gb.add_argument("--reason", required=True, choices=("near", "ended", "cap"))
-    gb.add_argument("--note", help="the state note's path (it must be the part's note path in this working folder)")
+    gb.add_argument("--note", help="the state note's path (it must be the part's note path in this working folder)")  # stand-in words (picks page)
     gb.add_argument("--session")
     gb.add_argument("--folder")
     research.add_arguments(sub)

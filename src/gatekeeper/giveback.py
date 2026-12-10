@@ -208,7 +208,7 @@ def record(copy_dir, part: str, reason: str, note: str, branch: str, commit: str
     fields["why"] = _line(why or REASON_WHY[reason], "why", True, WHY_MAX)
     name = client.copy_name(copy)
     if name is None:
-        raise GiveBackError(f"{copy} is not a copy folder")
+        raise GiveBackError(f"{copy} is not a copy folder")   # stand-in words (picks page)
     ok, line = may_record(copy)
     if not ok:
         raise GiveBackError(line)
@@ -275,10 +275,19 @@ CARRIERS = "MATCH (h:Handout)-[:CARRIES]->(g:GiveBack) RETURN h.id AS handout, g
 RETURNED = "MATCH (g:GiveBack)-[:RETURNS]->(h:Handout) RETURN DISTINCT h.id AS id"
 
 
+def _kinds_of(data):
+    """The kinds in force a `PageData` reads under (a stand-in with no `kinds` is read from its copy folder)."""
+    kinds = getattr(data, "kinds", None)
+    if kinds is not None:
+        return kinds
+    from . import research
+    return research._kinds_in_force(Path(data.root))
+
+
 def returned(data) -> set[str]:
     """The ids of the Handouts a GiveBack RETURNS (no longer in force). A copy whose kinds have no GiveBack gives an
     empty set. Reads through `data`'s own read-only connection."""
-    if not kinds_allow(data.kinds):
+    if not kinds_allow(_kinds_of(data)):
         return set()
     return {r["id"] for r in data._read(lambda: data._rows(RETURNED))}
 
@@ -287,7 +296,7 @@ def every(data) -> list[dict]:
     """Every GiveBack, oldest first: `{"id", "at", "reason", "why", "note", "branch", "commit", "tests", "by", "part",
     "agent", "helper", "returns", "carried_by"}` (`carried_by` the Handout that carries it on, or None). [] when the
     kinds have none."""
-    if not kinds_allow(data.kinds):
+    if not kinds_allow(_kinds_of(data)):
         return []
 
     def ask():
@@ -329,6 +338,6 @@ def carry_line(name: str, part: str, helper: str, path: str, branch: str) -> str
 
 def carried(data) -> dict:
     """{Handout id: the id of the GiveBack it CARRIES}, for the Handouts that carry one."""
-    if not kinds_allow(data.kinds):
+    if not kinds_allow(_kinds_of(data)):
         return {}
     return {r["handout"]: r["giveback"] for r in data._read(lambda: data._rows(CARRIERS))}

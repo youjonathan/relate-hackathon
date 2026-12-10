@@ -226,10 +226,11 @@ def current(data) -> dict:
     from . import giveback, signins
     rows = data._read(lambda: data._rows(_HANDOUTS))
     replaced = {r["id"] for r in data._read(lambda: data._rows(_REPLACED))}
-    back = giveback.returned(data) if giveback.kinds_allow(data.kinds) else set()
+    kinds = research._kinds_in_force(Path(data.root))
+    back = giveback.returned(data) if giveback.kinds_allow(kinds) else set()
     chosen = {}
-    if signins.kinds_allow(data.kinds):
-        chosen = {r["id"]: r["signin"] for r in data._read(lambda: data._rows(TO_SIGNIN))}
+    if signins.kinds_allow(kinds):
+        chosen = {r["id"]: r["signin"] for r in data._read(lambda: data._rows(TO_SIGNIN)) if "signin" in r}
     return in_force(rows, replaced, back, chosen)
 
 

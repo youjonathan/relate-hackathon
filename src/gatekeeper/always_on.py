@@ -809,7 +809,7 @@ class AlwaysOn:
                 try:
                     self._room_look_signins()
                 except Exception as e:  # a reading that cannot be taken must never stop `up`
-                    print(f"warning: sign-in room reading did not finish ({type(e).__name__}: {e})",
+                    print(f"warning: sign-in room reading did not finish ({type(e).__name__}: {e})",   # stand-in words (picks page)
                           file=sys.stderr, flush=True)
 
     def _room_look_signins(self) -> None:
@@ -837,7 +837,7 @@ class AlwaysOn:
         try:
             entries = signins.load(self.copy.root.parent)
         except signins.SignInError as e:
-            return self._room_say_once(f"the sign-ins could not be read: {e}", "_signin_said")
+            return self._room_say_once(f"the sign-ins could not be read: {e}", "_signin_said")   # stand-in words (picks page)
         now = datetime.now(timezone.utc)
         only_claude = sum(1 for e in entries if e["tool"] == "claude") == 1
         for entry in entries:

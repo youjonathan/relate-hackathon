@@ -797,16 +797,19 @@ class Night:
                 self.note(f"Helper {n}'s part, {title}, could not be given back: {why}")   # stand-in words (picks page)
             return reason
         try:
-            from gatekeeper.pagedata import PageData
-            started = record.get("started_at") or ""
-            data = PageData(self.kit.copy)
-            try:
-                found = [g for g in giveback.every(data) if g["part"] == pid and (g["at"] or "") >= started]
-            finally:
-                data.close()
-            if found:   # given back already: by the helper itself, or by the program in an earlier end of this record
-                g = found[-1]
-                record["gave_back"] = {"id": g["id"], "reason": g["reason"], "by": g["by"], "note": g["note"]}
+            mine = record.get("gave_back")   # this record was ended before: the give-back it made then
+            if not isinstance(mine, dict) and record.get("session"):   # else one this helper's own Agent made (it ran the command itself)
+                from gatekeeper.pagedata import PageData
+                agent = hooks.agent_item_id(client.copy_name(self.kit.copy) or "", record["session"])
+                data = PageData(self.kit.copy)
+                try:   # by the Agent, not by the time: the gatekeeper's times have one-second steps, and a part given back is started again at once
+                    found = [g for g in giveback.every(data) if g["part"] == pid and g["agent"] == agent]
+                finally:
+                    data.close()
+                mine = ({"id": found[-1]["id"], "reason": found[-1]["reason"], "by": found[-1]["by"], "note": found[-1]["note"]}
+                        if found else None)
+            if isinstance(mine, dict):   # given back already: by the helper itself, or by the program in an earlier end of this record
+                record["gave_back"] = mine
                 return "given-back" if reason == "finished" else reason
             if given is None:
                 return reason
