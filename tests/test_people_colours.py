@@ -24,8 +24,8 @@ def colours(names):
 
 def blocks():
     css = (APP / "people.css").read_text(encoding="utf-8")
-    dark = css[css.index(":root{"):css.index('[data-look="light"]')]
-    light = css[css.index('[data-look="light"]'):]
+    cut = css.index('\n[data-look="light"]')   # the rule, not the comment's mention of it
+    return css[css.index(":root{"):cut], css[cut:]
     return dark, light
 
 
