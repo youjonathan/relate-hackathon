@@ -286,7 +286,7 @@ def test_the_picks_page_lists_every_open_choice_and_each_option(team, standin, c
     assert "python -m gatekeeper video pick" in text and "--moment M2 --option screen-tilt" in text
     assert 'location.protocol !== "file:"' in text
     drawn = [c for c in fake() if arg(c, "--seconds") == "3.000"]
-    assert len(drawn) == 4                                          # the four page templates; `plain` is ffmpeg's own
+    assert len(drawn) == 5                                          # the five page options; `plain` is ffmpeg's own
 
 
 def test_a_picked_option_shows_as_picked_and_a_moment_with_one_option_has_no_row(team, standin, capsys, fake, monkeypatch):
