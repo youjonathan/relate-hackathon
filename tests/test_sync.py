@@ -172,6 +172,53 @@ def test_export_is_atomic_and_counts(world):
     assert all(line == canonical(json.loads(line)).decode() for line in text.splitlines())
 
 
+def test_export_of_unchanged_records_leaves_the_file_alone(world):
+    laptop = world.open(world.laptop)
+    submit_all(laptop, L)
+    export_records(laptop, world.shared)
+    target = world.shared / "laptop.jsonl"
+    before = (target.stat().st_ino, target.stat().st_mtime_ns, target.stat().st_size)
+    assert export_records(laptop, world.shared) == 13
+    assert (target.stat().st_ino, target.stat().st_mtime_ns, target.stat().st_size) == before   # not rewritten
+    assert sorted(p.name for p in world.shared.iterdir()) == ["laptop.jsonl"]   # no temp file left
+    target.write_text("hand edited\n")
+    assert export_records(laptop, world.shared) == 13 and len(lines(target)) == 13   # a changed file is written back
+
+
+def test_two_up_loops_with_nothing_new_do_not_wake_each_other(tmp_path):
+    """Each copy's round exports its own file; with nothing changed the file is not rewritten, so the other copy's wait for its
+    next round (which starts early when a file in the shared folder changes) is not cut short: the rounds keep the pace."""
+    import types
+    from gatekeeper.always_on import AlwaysOn
+    shared = tmp_path / "shared"
+    for d in ("slips", "joins", "invites"):
+        (shared / d).mkdir(parents=True)
+    stop = threading.Event()
+    rounds = {"a": 0, "b": 0}
+
+    class Up(types.SimpleNamespace):
+        _inbound_signature = AlwaysOn._inbound_signature
+        _wait_for_round = AlwaysOn._wait_for_round
+
+    def loop(name):
+        gk = types.SimpleNamespace(copy=types.SimpleNamespace(name=name), own_records=lambda: [{"copy": name, "seq": 1}])
+        up = Up(shared=shared, copy=gk.copy, every=2.0, stop_event=stop, sync_now=threading.Event())
+        while not stop.is_set():
+            export_records(gk, shared)
+            rounds[name] += 1
+            up._wait_for_round()
+
+    threads = [threading.Thread(target=loop, args=(n,)) for n in ("a", "b")]
+    for t in threads:
+        t.start()
+    stop.wait(6.0)
+    stop.set()
+    for t in threads:
+        t.join()
+    # 6 s at 2 s a round is 3 or 4 rounds each; a loop that rewrote its file every round woke the other at each 0.5 s look
+    assert 3 <= rounds["a"] <= 5 and 3 <= rounds["b"] <= 5, rounds
+
+
 def test_read_positions_survive_a_restart(world):
     laptop, cloud = seeded_pair(world)
     laptop.close()
@@ -651,6 +698,7 @@ def test_a_failed_export_is_named_by_its_real_file_and_the_pull_still_runs(world
 
     def boom(*a, **k):
         raise PermissionError(13, "Permission denied")
+    (world.shared / "laptop.jsonl").write_text("")  # the file differs from the records, so the export has to write it
     monkeypatch.setattr(sync_mod.os, "replace", boom)
     warnings = []
     outs = sync(laptop, world.shared, warnings.append)

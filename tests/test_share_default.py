@@ -237,3 +237,33 @@ def test_connection_in_folder_and_git_homes(tmp_path):
     assert got["laptops"][0] == {"copy": "emma-laptop", "last_swap": "2026-12-10T10:00:00Z"}
     assert got["laptops"][1]["copy"] == "jonathan-laptop"
     assert share.connection(tmp_path / "nothing")["how"] == "folder"
+
+
+def test_connection_says_in_plain_words_when_the_remote_refuses_the_records(tmp_path):
+    home = tmp_path / "home-git"
+    (home / "shared").mkdir(parents=True)
+    (home / "plan.git").mkdir()
+    (home / "join.json").write_text(json.dumps({"copy": "emma-laptop", "share": "git", "shared": str(home / "shared"),
+                                                "git_url": "https://github.com/acme/proj.git", "git_store": str(home / "plan.git")}))
+    state = home / "plan.git" / "relate-state.json"
+    state.write_text(json.dumps({"push_problem": None}))
+    assert "problem" not in share.connection(home)
+    state.write_text(json.dumps({"push_problem": "remote: Permission to acme/proj.git denied to emma-gh."}))
+    got = share.connection(home)
+    assert got["problem"] == "Records can't be sent to acme/proj: remote: Permission to acme/proj.git denied to emma-gh.", got
+    state.write_text("not json")
+    assert "problem" not in share.connection(home)
+
+
+def test_find_invites_on_a_repo_with_no_records_branches_finds_none_and_does_not_say_offline(tmp_path, bare, team_kinds):
+    clone = repo(tmp_path, "clone", f"file://{bare}")
+    git("push", "-q", "origin", "main", cwd=clone)   # the bare repo holds only main
+    assert share.find_invites("emma-gh", project=clone) == []
+    assert share.find_invites("emma-gh", repo_url=f"file://{bare}") == []
+
+
+def test_start_with_an_origin_that_holds_a_token_does_not_say_to_add_a_remote(tmp_path):
+    code, out = start_run(tmp_path, repo(tmp_path, "p", "https://user:secret@github.com/acme/proj.git"))
+    assert "a folder on this laptop" in out and "login or token" in out and "cannot be used for records" in out, out
+    assert "add a remote" not in out and "git remote add origin" not in out and "secret" not in out, out
+    assert start.folder_default_line(repo(tmp_path, "q")) == start.FOLDER_DEFAULT_LINE

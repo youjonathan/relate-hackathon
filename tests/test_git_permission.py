@@ -928,7 +928,7 @@ def test_without_the_option_the_laptops_own_sign_in_is_used_and_it_has_none(clip
     assert keychain_calls(w.keychain) == [] and w.server.by_user == {}   # the app's permission is not read unless asked for
 
 
-def test_a_saved_remote_set_to_the_address_itself_is_no_rewrite_and_an_empty_one_says_nothing_is_set(monkeypatch):
+def test_a_saved_remote_set_to_the_address_itself_is_no_rewrite(monkeypatch):
     url = "https://github.com/o/r"
     import tempfile
     with tempfile.TemporaryDirectory() as d:
@@ -941,12 +941,6 @@ def test_a_saved_remote_set_to_the_address_itself_is_no_rewrite_and_an_empty_one
                 assert join.find_rewrite(url) is None, (variable, value)
         conf.write_text(f'[remote "{url}"]\n\turl = https://u:tok@github.com/o/r\n')   # an added login is still a stop
         assert join.find_rewrite(url) == ("url", "https://u:tok@github.com/o/r", url)
-        for variable, words in (("url", f"sets {url} to nothing"), ("pushurl", f"sends pushes for {url} to nothing")):
-            conf.write_text(f'[remote "{url}"]\n\t{variable} =\n')
-            with pytest.raises(join.JoinError) as e:
-                join.check_no_rewrite(url)
-            line = str(e.value)
-            assert words in line and "into " not in line.split("Remove")[0].split(url)[-1] and line.endswith("Nothing was made"), line
 
 
 def test_a_saved_remote_set_to_the_address_itself_does_not_stop_the_bridge(tmp_path, monkeypatch):

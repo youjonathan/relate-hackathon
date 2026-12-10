@@ -558,7 +558,7 @@ class GitBridge:
         self.state = {"home_id": self.home, "rounds": 0, "pushes": 0, "unchanged_skips": 0, "overwritten_rounds": 0,
                       "overwritten_by_copy": {}, "deleted_rounds": 0, "other_home_rounds": 0, "slow_rounds": 0,
                       "last_round_seconds": 0.0, "skipped_last_round": {}, "last_slow_round": None,
-                      "own_files_skipped": [], "fetch_backoff": {}, "last_error": None,
+                      "own_files_skipped": [], "fetch_backoff": {}, "last_error": None, "push_problem": None,
                       "repo_visibility": None, "repo_last_good_look": None, "publish_blocked": None, "publish_blocked_rounds": 0}
         self.warned, self.said, self.idcache = set(), {}, {}
         self.tree_cache, self.copy_cache, self.skipped, self.checks_left = {}, {}, {}, 0
@@ -1367,7 +1367,7 @@ class GitBridge:
         return max(self.args.idle_every, self.args.every)
 
     def wait_next(self):
-        """Wait out `next_wait()`, but end the wait the moment `up` leaves a new push marker (a signed change is waiting to go)."""
+        """Wait out `next_wait()`, but end the wait the moment `up` leaves a new push marker (a signed record is waiting to go)."""
         end = self.now() + self.next_wait()
         while not self.stop.is_set():
             left = end - self.now()
@@ -1458,9 +1458,13 @@ class GitBridge:
             self.last_push[copy] = time.monotonic()  # the wait counts from the end of the push, so two pushes are never closer than the wait
             if r.returncode != 0:
                 if not self.permission_gone(r):
-                    self.say(f"push {copy}", self.push_failure(copy, r))
+                    said = self.push_failure(copy, r)
+                    self.say(f"push {copy}", said)
+                    # the app's connection line shows a refusal (no right to push here, a branch rule) in words; an outage is not one
+                    self.state["push_problem"] = strip_login(GitBridge.err(r)) if said.startswith("the remote refused") else None
                 continue
             self.say(f"push {copy}", None)
+            self.state["push_problem"] = None
             self.git("update-ref", OWN_REFS + copy, commit)
             self.state["pushes"] += 1
             self.state["last_push_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())  # the app's "last sent" time
@@ -1491,7 +1495,7 @@ class GitBridge:
             self.fetched = listing is not None
             valid, names = listing or ({}, [])
             paused = self.publish_check()
-            marked = self.marker_seen()  # a person's change is waiting to go: this round pushes whatever the wait
+            marked = self.marker_seen()  # a signed record is waiting to go: this round pushes whatever the wait
             pushed = 0 if paused else self.sync_own(valid if listing else None, names, marked is not None)  # our own push comes first and never waits on the reading below
             # a person's change skips the wait once: the marker goes after the push was tried, even a failed one (the change itself
             # goes out at the next paced push, as the folder's content differs from the last push); with no push tried it stays

@@ -134,10 +134,13 @@ test('main: show() leaves an unfinished join’s page in place; only the join pa
   assert.match(JOIN_BLOCK, /joinReadyStep\(s, joinState\) === 'finish'\) \{ joinState = lib\.endedJoinState\(joinState, true\); saveJoin\(\); show\(\)/);
 });
 
-test('main: a found invite never passes a project; a refused one is kept by file name; Way 2 waits only after "It matches"', () => {
+test('main: a found invite joins with the folder it was looked for through, else none; a refused one is kept by file name; Way 2 waits only after "It matches"', () => {
   const found = JOIN_BLOCK.slice(JOIN_BLOCK.indexOf("ipcMain.handle('relate:join-found'"), JOIN_BLOCK.indexOf("ipcMain.handle('relate:join-state'"));
-  assert.match(found, /lib\.newJoinState\(2, \{[^}]*project: null,/);
-  assert.ok(!/project: (project|joinState)/.test(found));
+  assert.match(found, /const project = lastInvite\.folder && isFolder\(lastInvite\.folder\) \? lastInvite\.folder : null;/);
+  assert.match(found, /lib\.newJoinState\(2, \{[^}]*project,/);
+  assert.ok(!/project: joinState/.test(found));
+  assert.match(JOIN_BLOCK, /lookForInvites\(who, \['--project', project\], project\)/);
+  assert.match(JOIN_BLOCK, /lastInvite = invite \? \{ \.\.\.invite, folder \} : null/);
   assert.match(JOIN_BLOCK, /lib\.pickInvite\(found, joinState\.refused\)/);
   assert.match(JOIN_BLOCK, /lib\.setAsideJoinState\(joinState\)/);
   const match = JOIN_BLOCK.slice(JOIN_BLOCK.indexOf("ipcMain.handle('relate:join-match'"), JOIN_BLOCK.indexOf("ipcMain.handle('relate:join-nomatch'"));
