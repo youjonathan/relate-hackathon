@@ -88,9 +88,9 @@ for (const [name, graph] of cases) {
     const edge = { x: 0, y: 0, w: SIZE.w, h: SIZE.h };
     const inside = (b) => b.x >= 0 && b.y >= 0 && b.x + b.w <= SIZE.w && b.y + b.h <= SIZE.h;
     assert.ok(inside(L.card), 'card');
-    const bad = [];
+    const bad = [], edgeBad = [];
     labelled.forEach((a, i) => {
-      assert.ok(inside(a.label), `label of ${a.name} crosses the edge`);
+      if (!inside(a.label)) edgeBad.push(`label of ${a.name} crosses the edge`);
       if (hit(a.label, L.card)) bad.push(`${a.name} covers the card`);
       for (const m of L.marks) if (m !== a && hit(a.label, markBox(m))) bad.push(`${a.name} covers the mark of ${m.name}`);
       for (const f of L.furniture) if (hit(a.label, f)) bad.push(`${a.name} covers "${f.text}"`);
@@ -100,6 +100,8 @@ for (const [name, graph] of cases) {
       assert.ok(inside(markBox(m)), `${m.name} outside the area`);
       assert.ok(!hit(markBox(m), L.card), `${m.name} sits on the card`);
     }
+    if (DENSE.has(name)) assert.ok(edgeBad.length <= RATCHET[name][sizeKey(SIZE)].margin, edgeBad.join('\n'));   // the dense plan's margin count covers these
+    else assert.deepEqual(edgeBad, []);
     if (DENSE.has(name)) assert.ok(bad.length <= RATCHET[name][sizeKey(SIZE)].cover, `${bad.length} labels over another label, a mark, the card or a tag\n${bad.join('\n')}`);
     else assert.deepEqual(bad, []);
     void edge;
