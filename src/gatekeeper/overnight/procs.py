@@ -17,11 +17,14 @@ from .stamp import started_of  # noqa: F401  the one `started_of` (the wrapper c
 
 def watch_args(paths: HelperPaths) -> list[str]:
     """The wrapper's own arguments that tie a helper to its run: the stop time and the runner's process id and
-    start time (from the run's `run.json`, two folders up). Arguments, never the environment the helper sees.
+    start time (from the run's `run.json`, two folders up, which the wrapper also reads again for the stop time). Arguments, never the environment the helper sees.
     Empty when there is no such run (a helper started on its own)."""
-    data = read_json(paths.root.parent.parent / "run.json") or {}
+    run_json = paths.root.parent.parent / "run.json"
+    data = read_json(run_json) or {}
     until = (data.get("settings") or {}).get("until")
     args: list[str] = ["--until", str(until)] if until else []
+    if data:   # the wrapper reads the run's stop time again at each look, so a later or earlier one reaches it
+        args += ["--run-json", str(run_json)]
     pid, began = data.get("runner_pid"), data.get("runner_started")
     if isinstance(pid, int) and not isinstance(pid, bool) and pid > 0 and began:
         args += ["--runner-pid", str(pid), "--runner-started", str(began)]

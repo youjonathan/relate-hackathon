@@ -683,6 +683,12 @@ def test_with_the_switch_on_the_side_bar_has_no_agents_row_and_the_agents_addres
     assert text(out["tb"]).startswith("AI helpers")
 
 
+def test_with_the_switch_on_an_agents_address_with_only_a_run_opens_ai_helpers_too():
+    out = decided_run("#/agents/run-1", files=("screen-helpers.js", SCREEN))
+    assert 'class="ni act" data-go="#/helpers"' in out["sb"] and text(out["tb"]).startswith("AI helpers")
+    assert "ag-wrap" not in out["screen"] and out["screen"].strip() != ""
+
+
 def test_with_the_switch_on_the_review_goes_back_to_ai_helpers_and_draws_no_settings_or_start():
     out = decided_run("#/agents/run-1/1")
     t = text(out["screen"])

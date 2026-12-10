@@ -3,7 +3,9 @@
 Talk while it runs. `choose.decide`, `choose.line` and the Talk record are replaced here; the stand-in `claude` and
 temporary kits are the ones the other overnight tests use. No model is called and the Keychain is never read."""
 import json
+import os
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 
@@ -109,7 +111,8 @@ def test_with_the_switch_off_a_start_without_until_and_cap_is_refused_as_before(
 def test_a_chosen_stop_time_out_of_range_is_refused(kitchen, decides, capsys, monkeypatch):
     decides["choice"] = choice(until=stamp(timedelta(hours=30)))
     assert overnight_main(argv_no_until(kitchen)) == 1
-    assert "chose a stop time that is not within the next 24 hours" in say(capsys)
+    text = say(capsys)
+    assert "chose a stop time that is not within the next 24 hours" in text and "give --until and --cap" in text   # the terminal keeps its flag advice
     assert not kitchen.runs()
 
 
@@ -354,3 +357,112 @@ def test_a_reading_with_no_reset_time_expires_after_an_hour():
     now = datetime.now(timezone.utc)
     assert usage.stream_left([old], now) is None
     assert usage.stream_left([fresh], now) == 0
+
+
+# ---- the stamping wrapper follows the run's stop time ----------------------------------------------------------
+
+def run_json_with(path, until):
+    layout.write_json(path, {"settings": {"until": until}})
+
+
+def test_the_wrapper_follows_a_stop_time_moved_later_and_earlier(tmp_path):
+    from gatekeeper.overnight import stamp as wrapper
+    path = tmp_path / "run.json"
+    given = stamp(timedelta(seconds=-100))   # the stop time the wrapper was started with: already gone
+    run_json_with(path, stamp(timedelta(hours=3)))
+    held = wrapper.StopTime(given, str(path))
+    assert held.up() is False and held.current() == layout.read_json(path)["settings"]["until"]   # moved later: it goes on
+    run_json_with(path, stamp(timedelta(seconds=-100)))
+    assert held.up() is True   # moved earlier again: it stops
+    earlier = wrapper.StopTime(stamp(timedelta(hours=3)), str(path))
+    assert earlier.up() is True   # the run says an earlier time than the one it was given
+    run_json_with(path, stamp(timedelta(hours=5)))
+    assert earlier.up() is False
+
+
+def test_a_missing_or_half_written_run_file_keeps_the_last_good_stop_time(tmp_path):
+    from gatekeeper.overnight import stamp as wrapper
+    path = tmp_path / "run.json"
+    held = wrapper.StopTime(stamp(timedelta(hours=1)), str(path))
+    given = held.current()
+    assert held.up() is False and given   # missing: the time it was given
+    run_json_with(path, stamp(timedelta(seconds=-100)))
+    assert held.up() is True
+    path.write_text('{"settings": {"until": "20')
+    assert held.up() is True   # half written: the last good value stays
+    path.write_text('{"settings": {"until": "not a time"}}')
+    assert held.up() is True
+    path.unlink()
+    assert held.up() is True   # gone with the runner: its known stop time still stops the helper
+
+
+def test_a_stop_time_is_never_later_than_a_day_after_the_wrapper_began(tmp_path):
+    from gatekeeper.overnight import stamp as wrapper
+    import time
+    path = tmp_path / "run.json"
+    run_json_with(path, stamp(timedelta(hours=40)))
+    assert wrapper.StopTime(None, str(path), began=time.time() - 25 * 3600).up() is True
+    assert wrapper.StopTime(None, str(path), began=time.time() - 3600).up() is False
+
+
+def test_a_running_wrapper_stops_its_helper_when_the_run_moves_the_stop_time_earlier_not_before(tmp_path):
+    import subprocess
+    import sys
+    import time
+    path = tmp_path / "run.json"
+    run_json_with(path, stamp(timedelta(hours=3)))
+    out, err, done = tmp_path / "out", tmp_path / "err", tmp_path / "exit.json"
+    src = str(Path(runner.__file__).resolve().parents[2])
+    proc = subprocess.Popen([sys.executable, "-P", "-m", "gatekeeper.overnight.stamp", "--out", str(out), "--err", str(err),
+                             "--exit", str(done), "--grace", "1", "--until", stamp(timedelta(seconds=-100)), "--run-json", str(path),
+                             "--", sys.executable, "-c", "import time; time.sleep(60)"],
+                            env={**os.environ, "PYTHONPATH": src})
+    try:
+        time.sleep(4)
+        assert proc.poll() is None and not done.exists()   # the run's later stop time reached it: the old one did not stop it
+        run_json_with(path, stamp(timedelta(seconds=-100)))
+        assert proc.wait(timeout=30) is not None
+        assert json.loads(done.read_text())["by_wrapper"] == "stop-time"
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+
+
+def test_the_helpers_wrapper_is_given_the_run_file(tmp_path):
+    from gatekeeper.overnight import procs
+    run, proj, home = hand_run(tmp_path)
+    args = procs.watch_args(run.helper(1))
+    assert args[args.index("--run-json") + 1] == str(run.run_json) and "--until" in args
+
+
+# ---- one start at a time -------------------------------------------------------------------------------------
+
+def test_two_starts_at_once_make_one_run(kitchen, capsys, monkeypatch):
+    import threading
+    import time
+    monkeypatch.setattr(runner, "_runner_alive", lambda data: data.get("runner_pid") is not None and not data.get("stopped_at"))
+
+    def detach(root):   # the seconds before the runner's process id is written
+        time.sleep(1.0)
+        data = layout.read_json(root / "run.json")
+        data["runner_pid"] = os.getpid()
+        layout.write_json(root / "run.json", data)
+        return 0
+    monkeypatch.setattr(runner, "_detach", detach)
+    codes = []
+    threads = [threading.Thread(target=lambda: codes.append(overnight_main(kitchen.argv()))) for _ in (1, 2)]
+    [t.start() for t in threads]
+    [t.join(timeout=60) for t in threads]
+    assert sorted(codes) == [0, 1], codes
+    assert len(kitchen.runs()) == 1
+    assert runner.RUN_GOING in say(capsys)
+
+
+def test_a_start_that_cannot_take_the_lock_in_time_says_a_run_is_going(tmp_path):
+    with runner._start_lock(tmp_path):
+        with pytest.raises(layout.OvernightError, match="A run is already going"):
+            with runner._start_lock(tmp_path, wait=0.2):
+                pass
+    with runner._start_lock(tmp_path, wait=0.2):   # freed when the first is released
+        pass

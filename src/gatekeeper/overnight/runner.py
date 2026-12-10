@@ -392,9 +392,54 @@ def _need_settings(args, project, home, takes_next: bool = False) -> None:
                              f"{parts_cmd} lists the parts.")
 
 
+RUN_GOING = "A run is already going: stop it or wait for it to end first."
+START_LOCK_WAIT = 5.0   # seconds a second start waits for the first to write the run's process id
+
+
+@contextlib.contextmanager
+def _start_lock(home: Path, wait: float = START_LOCK_WAIT):
+    """The one exclusive start lock of a kit home: an `flock` on `overnight/start.lock`, taken from the check that no run is
+    going until the run's process id is written, so two starts (the screen, Talk, the terminal, a second page server) never
+    both find the home free. The kernel frees it when its holder ends. A start that cannot take it within `wait` seconds is
+    refused with the line for a run that is going."""
+    folder = Path(home) / "overnight"
+    folder.mkdir(parents=True, exist_ok=True)
+    fd = os.open(folder / "start.lock", os.O_RDWR | os.O_CREAT, 0o600)
+    end = time.monotonic() + wait
+    try:
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= end:
+                    raise OvernightError(RUN_GOING) from None
+                time.sleep(0.05)
+        try:
+            yield
+        finally:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+    finally:
+        os.close(fd)
+
+
+def _check_no_run(home: Path) -> None:
+    """Refuses (with the line for a run that is going) when a run of this home has not stopped and its runner lives."""
+    for root in layout.list_runs(home):
+        data = read_json(root / "run.json") or {}
+        if not data.get("stopped_at") and _runner_alive(data):
+            raise OvernightError(RUN_GOING)
+
+
 def cmd_start(args) -> int:
     """`all-nighter start ...`: checks the settings, makes the run folder and detaches the runner (or
-    runs it here with --foreground). Returns the exit code."""
+    runs it here with --foreground). Returns the exit code. Holds the kit home's start lock from the check that no run
+    is going until the runner's process id is written."""
+    with contextlib.ExitStack() as held:
+        return _start_locked(args, held)
+
+
+def _start_locked(args, held: contextlib.ExitStack) -> int:
     project, home = _where(args)
     decides = decides_mode(args, project, home)
     takes_next = (not getattr(args, "parts", None)) if decides else takes_next_mode(args, project, home)
@@ -403,6 +448,8 @@ def cmd_start(args) -> int:
     kit = find_kit(project, home)
     if not up_running(kit):
         raise OvernightError(layout.not_running_line(kit.project))
+    held.enter_context(_start_lock(kit.home))
+    _check_no_run(kit.home)
     choice, changes_note = None, None
     if decides:  # All-Nighter chooses until, cap, test, helpers and Codex itself; a flag given still wins
         now_utc = datetime.now(timezone.utc)
@@ -597,6 +644,9 @@ def cmd_start(args) -> int:
     sys.stdout.flush()
 
     if getattr(args, "foreground", False):
+        data["runner_pid"] = os.getpid()   # this process is the runner: written before the lock goes, so a second start sees it
+        write_json(run.run_json, data)
+        held.close()
         return run_loop(root)
     return _detach(root)
 

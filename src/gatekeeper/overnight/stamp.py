@@ -1,7 +1,7 @@
 """The stamping wrapper: runs a helper's command and writes every line it prints with the time.
 
     python -m gatekeeper.overnight.stamp --out OUT --err ERR --exit EXIT [--grace SECONDS]
-        [--until UTC] [--runner-pid PID --runner-started LSTART] [--keys-fd FD]
+        [--until UTC] [--run-json PATH] [--runner-pid PID --runner-started LSTART] [--keys-fd FD]
         [--keys-copy COPY --keys-config FOLDER [--keys-every SECONDS]] -- ARGV...
 
 The child gets the same environment and no stdin. Each stdout line goes to OUT and each stderr line to
@@ -10,7 +10,11 @@ ERR as `<UTC with milliseconds>\\t<line>`, flushed per line. When the child ends
 gets SIGTERM by its process id, then SIGKILL after the grace time. With `--until` the helper is stopped, its
 whole process group, `UNTIL_SLACK` seconds after that time (the runner stops it first when it can); with
 `--runner-pid` and `--runner-started` it is stopped within a few seconds of the runner's going (the process id
-no longer names a process that began at that time: a reused id does not count). `EXIT` then also says
+no longer names a process that began at that time: a reused id does not count). With `--run-json` the stop
+time follows the run: at each look the wrapper reads `settings.until` from that file again (only when the file has
+changed; a missing or half-written file keeps the last good value), so a stop time moved later or earlier by a
+change made in Talk reaches the helper; it is never later than `HARD_HOURS` after the wrapper began, and with the
+runner gone the last known stop time still stops it. `EXIT` then also says
 `"by_wrapper": "stop-time"` or `"runner-gone"`. With `--keys-fd` the kit's key texts (a JSON list) are read from
 that descriptor once and shown as `[key]`, as the token is as `[token]`, before a line is written. With `--keys-copy` (the kit's copy folder; paths only, no secret) the wrapper
 also reads the kit's keys again every `--keys-every` seconds (60) the way the runner does (`safety.key_texts`, `--keys-config`
@@ -124,16 +128,59 @@ def runner_gone(pid: int | None, began: str | None) -> bool:
     return found != " ".join(began.split())
 
 
-def time_up(until: str | None) -> bool:
-    if not until:
-        return False
+def _when(until: str | None) -> float | None:
+    """A stop time as seconds since the epoch; None when there is none or it cannot be read."""
+    if not until or not isinstance(until, str):
+        return None
     try:
         when = datetime.fromisoformat(until.strip().replace("Z", "+00:00"))
     except ValueError:
-        return False
+        return None
     if when.tzinfo is None:
         when = when.replace(tzinfo=timezone.utc)
-    return datetime.now(timezone.utc).timestamp() >= when.timestamp() + UNTIL_SLACK
+    return when.timestamp()
+
+
+def time_up(until: str | None) -> bool:
+    when = _when(until)
+    return when is not None and time.time() >= when + UNTIL_SLACK
+
+
+HARD_HOURS = 24.0   # a helper's stop time is never later than this long after its wrapper began (a change moves a run's stop time by at most this much)
+
+
+class StopTime:
+    """The stop time the wrapper holds: `until` as given, and, with `run_json`, the run's own `settings.until`,
+    read again whenever the file's modification time or size has changed. A file that is missing, half written or
+    holds no usable time keeps the last good value. Never later than `HARD_HOURS` after `began` (a clock reading)."""
+
+    def __init__(self, until: str | None, run_json: str | None = None, began: float | None = None):
+        self.until = until
+        self.run_json = run_json
+        self.began = time.time() if began is None else began
+        self.seen: tuple | None = None
+
+    def current(self) -> str | None:
+        if self.run_json:
+            try:
+                info = os.stat(self.run_json)
+                mark = (info.st_mtime_ns, info.st_size, info.st_ino)
+                if mark != self.seen:
+                    with open(self.run_json, "r", encoding="utf-8") as handle:
+                        found = ((json.load(handle) or {}).get("settings") or {}).get("until")
+                    self.seen = mark
+                    if isinstance(found, str) and _when(found) is not None:
+                        self.until = found
+            except (OSError, ValueError, AttributeError):   # a file that cannot be read now is tried again at the next look
+                pass
+        return self.until
+
+    def up(self) -> bool:
+        when = _when(self.current())
+        if when is None:
+            return False
+        when = min(when, self.began + HARD_HOURS * 3600)
+        return time.time() >= when + UNTIL_SLACK
 
 
 def write_exit(path: str, code: int, by: str | None = None) -> None:
@@ -154,6 +201,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--exit", required=True, dest="exit_path")
     parser.add_argument("--grace", type=float, default=10.0)
     parser.add_argument("--until", default=None)
+    parser.add_argument("--run-json", default=None)
     parser.add_argument("--runner-pid", type=int, default=None)
     parser.add_argument("--runner-started", default=None)
     parser.add_argument("--keys-fd", type=int, default=None)
@@ -176,10 +224,11 @@ def main(argv: list[str] | None = None) -> int:
         return 127
     stopping = threading.Event()
     by: list[str] = []
+    stop_time = StopTime(args.until, args.run_json)
 
     def watch() -> None:
         while child.poll() is None and not stopping.is_set():
-            why = "stop-time" if time_up(args.until) else (
+            why = "stop-time" if stop_time.up() else (
                 "runner-gone" if runner_gone(args.runner_pid, args.runner_started) else None)
             if why:
                 by.append(why)
@@ -209,7 +258,7 @@ def main(argv: list[str] | None = None) -> int:
 
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
-    if args.until or args.runner_pid:
+    if args.until or args.run_json or args.runner_pid:
         threading.Thread(target=watch, daemon=True).start()
     threads = [threading.Thread(target=pump, args=(child.stdout, args.out, keys), daemon=True),
                threading.Thread(target=pump, args=(child.stderr, args.err, keys), daemon=True)]

@@ -341,7 +341,7 @@
       try {
         var rest = m[2].replace(/^\//, '').replace(/\/$/, '');   // "#/helpers/" has no params
         var params = rest === '' ? [] : rest.split('/').map(decodeURIComponent);
-        if (m[1] === 'agents' && !params.length && switchOn('orchestrator_decides')) return { name: 'helpers', params: [] };   // All-Nighter decides: no Agents screen, AI helpers shows the run
+        if (m[1] === 'agents' && params.length < 2 && switchOn('orchestrator_decides')) return { name: 'helpers', params: [] };   // All-Nighter decides: no Agents screen, AI helpers shows the run; #/agents/<run> alone has no screen either
         return { name: m[1], params: params };
       } catch (e) { /* a malformed hash is an unknown one */ }
     }

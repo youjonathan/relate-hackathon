@@ -1148,3 +1148,104 @@ def test_with_the_switch_off_the_reading_has_no_choice_and_a_start_still_needs_s
     code, answer = page.post("/api/agents/start", {"part": CHOICE_MATCH, "program": "claude"})
     assert code == 200 and answer["needs_settings"] is True
     assert agentroutes.decided_start(page.server)[0] == 409
+
+
+def test_with_the_switch_off_an_agent_entry_has_no_name_and_with_it_on_it_does(page, kitchen, decides_on_later, monkeypatch):
+    monkeypatch.setenv("STANDIN_HOLD", "4")
+    code, answer = page.post("/api/agents/overnight", {"parts": [CHOICE_MATCH], "until": until_soon(), "cap": "6",
+                                                       "test": None, "codex": False, "helpers": 1})
+    assert code == 200, answer
+    wait_for(lambda: page.get("/api/agents")[1]["agents"], what="a helper in the reading")
+    assert all("name" not in a for a in page.get("/api/agents")[1]["agents"])
+    decides_on_later()
+    assert all("name" in a for a in page.get("/api/agents")[1]["agents"])
+
+
+@pytest.fixture
+def decides_on_later(monkeypatch):
+    """Turns the switch `orchestrator_decides` on in this process only when the test says so."""
+    return lambda: monkeypatch.setitem(os.environ, "RELATE_SWITCHES_ON",
+                                       ",".join([n for n in os.environ.get("RELATE_SWITCHES_ON", "").split(",") if n.strip()] + ["orchestrator_decides"]))
+
+
+def test_a_refusal_in_a_decided_start_has_no_terminal_advice_and_says_to_tell_all_nighter_in_talk():
+    said = agentroutes.TELL_TALK
+    for text in ("All-Nighter could not choose its settings: no reading; give --until and --cap",
+                 "All-Nighter chose a stop time that is not within the next 24 hours; give --until and --cap",
+                 "Claude gave no weekly reading under this sign-in, so this run is capped in helper-hours; give an hours cap such as --cap 6",
+                 "a percent cap reads the week of the Claude subscription, and no Claude helper runs under a stored token tonight; give helper-hours such as 6"):
+        out = agentroutes.decided_words(text)
+        assert out.endswith(said) and "--" not in out and "give helper-hours" not in out and "Choose helper-hours" not in out, out
+    assert agentroutes.decided_words("no part was picked") == "no part was picked"   # no terminal advice in it: left as it is
+    assert 'for example "stop at 6"' in said
+
+
+def test_a_decided_start_that_cannot_choose_says_it_in_screen_words_and_the_terminal_keeps_its_advice(decides_on, page, kitchen, monkeypatch):
+    from gatekeeper.overnight import choose
+
+    def broken(kit, now, **k):
+        raise RuntimeError("no reading")
+    monkeypatch.setattr(choose, "decide", broken)
+    code, answer = agentroutes.decided_start(page.server)
+    assert code == 400 and answer["reason"].endswith(agentroutes.TELL_TALK) and "--until" not in answer["reason"], answer
+    assert "no reading" in answer["reason"] and kitchen.runs() == []
+
+
+def talk_page(kitchen, monkeypatch):
+    """A page server with a person and the project, over the kitchen's copy, with the Talk switch on too."""
+    for env in (os.environ,):
+        names = [n for n in env.get("RELATE_SWITCHES_ON", "").split(",") if n.strip()]
+        monkeypatch.setitem(env, "RELATE_SWITCHES_ON", ",".join(names + ["talk"]))
+    kitchen.home = kitchen.world.laptop.parent
+    monkeypatch.setenv("RELATE_AGENTS_CLAUDE_CMD", kitchen.claude_cmd)
+    monkeypatch.setenv("RELATE_AGENTS_CODEX_CMD", str(kitchen.world.tmp / "no-such-codex"))
+    return Page(pageserver.make_server(kitchen.world.laptop, 0, "jonathan", str(kitchen.repo)))
+
+
+def team_texts(got):
+    return [m["text"] for m in got["team"]["messages"]]
+
+
+def test_a_talk_pull_tap_starts_a_real_run_through_decided_start_and_its_line_shows(decides_on, kitchen, monkeypatch):
+    shown = talk_page(kitchen, monkeypatch)
+    try:
+        code, feed = shown.get("/api/talk/chat")
+        assert code == 200 and any(m["id"] == "pull:q" for m in feed["team"]["messages"]), feed
+        state = agentroutes._state_of(shown.server)
+        state.cached(("marker",), 1000, lambda: 1)   # the real server's cache, as the page read it
+        code, got = shown.post("/api/talk/reply", {"message": "pull:q", "button": "pull"})
+        assert code == 200, got
+        assert len(kitchen.runs()) == 1
+        assert decides_on in team_texts(got) and not any(m["id"] == "pull:q" for m in got["team"]["messages"])
+        assert ("marker",) not in state.cache   # the tap cleared this server's own cache, not a stand-in's
+        assert shown.server.talk_chat.server is shown.server
+        assert agentroutes._running(agentroutes._kit_of(shown.server)) is not None
+    finally:
+        shown.stop()
+
+
+def test_two_quick_pull_taps_give_one_run(decides_on, kitchen, monkeypatch):
+    shown = talk_page(kitchen, monkeypatch)
+    results = []
+    try:
+        threads = [threading.Thread(target=lambda: results.append(shown.post("/api/talk/reply", {"message": "pull:q", "button": "pull"})[0]))
+                   for _ in (1, 2)]
+        [t.start() for t in threads]
+        [t.join(timeout=120) for t in threads]
+        assert len(kitchen.runs()) == 1, results
+        assert 200 in results and len(results) == 2
+    finally:
+        shown.stop()
+
+
+def test_a_research_word_through_the_real_ask_path_changes_the_stored_value(kitchen, monkeypatch):
+    from gatekeeper import crewchoice
+    shown = talk_page(kitchen, monkeypatch)
+    monkeypatch.setitem(os.environ, "RELATE_SWITCHES_ON", os.environ["RELATE_SWITCHES_ON"] + ",orchestrator_decides")
+    try:
+        code, body = shown.post("/api/talk", {"asked": "research for 60 minutes"})
+        assert code == 202, body
+        wait_for(lambda: crewchoice._kept(kitchen.world.laptop).get("minutes"), what="the research time kept")
+        assert crewchoice._kept(kitchen.world.laptop)["minutes"]["value"] == 60
+    finally:
+        shown.stop()

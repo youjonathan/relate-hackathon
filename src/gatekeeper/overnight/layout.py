@@ -45,7 +45,7 @@ run.json:
 helpers/<nn>/record.json:
     {"n", "part": {"id","title"}, "program": "claude"|"codex", "session", "branch", "worktree",
      "pid", "started_at", "ended_at",
-     "end_reason" (null|"finished"|"needs-person"|"error"|"max-turns"|"stopped"|"cap"|"stop-time"
+     "end_reason" (null|"finished"|"needs-person"|"error"|"max-turns"|"stopped"|"cap"|"usage-line"|"stop-time"
                    |"dropped"|"claim-missing"|"checklist-failed"),
      "exit_code", "argv", "wip_commit", "merge": null|{"commit","at","tests_passed"},
      "hooks_json_sha256" (a Codex helper: the hash of its worktree's `.codex/hooks.json` at start; a change stops it),
