@@ -101,7 +101,7 @@ def record(page, who, undecided, pause=True, **over):
     if pause:
         time.sleep(1.1)   # a team copy sets `at` to the second
     eid = notesrecords.record_edit(page.world.laptop, an_edit(who=who, undecided=undecided, **over))
-    wait_for(lambda: any(e["id"] == eid for e in page.get("/api/notes")[1]["log"]) or None, "the edit to show")
+    wait_for(lambda: any(e["edit"] == eid for e in page.get("/api/notes")[1]["log"]) or None, "the edit to show")
     return eid
 
 

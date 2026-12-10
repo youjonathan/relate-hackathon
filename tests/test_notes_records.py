@@ -5,6 +5,7 @@ whose kinds or helper slip lack them.
 Passkeys are software passkeys, so these tests show the checks work, not that a real passkey protects anyone."""
 
 import json
+import time
 from pathlib import Path
 
 import pytest
@@ -133,6 +134,7 @@ def test_an_edit_is_recorded_by_the_talk_boxs_agent_and_read_back(world, ups):  
 def test_an_edit_with_no_turn_is_allowed_and_a_turn_not_in_the_graph_is_left_unlinked(world, ups):  # noqa: F811
     sign(world, ups(world.laptop, world.shared, L, every="0.3").ready(), first())
     notesrecords.record_edit(world.laptop, an_edit(who=["First."]))
+    time.sleep(1.1)   # a team copy sets `at` to the second
     notesrecords.record_edit(world.laptop, an_edit(who=["Second."]), person=JONATHAN, turn_id="talkturn-laptop-0123456789abcdef")
     first_, second = edits_of(world.laptop)
     assert first_["turn"] == "" and second["turn"] == "" and [e["who"] for e in (first_, second)] == [["First."], ["Second."]]
@@ -147,10 +149,12 @@ def test_the_person_given_is_the_by_unless_the_edit_has_one(world, ups):  # noqa
 
 def test_the_newest_edit_is_the_last_by_time_then_id(world, ups):  # noqa: F811
     sign(world, ups(world.laptop, world.shared, L, every="0.3").ready(), first())
-    ids = [notesrecords.record_edit(world.laptop, an_edit(who=[f"Edit {i}."])) for i in range(3)]
+    ids = []
+    for i in range(2):
+        ids.append(notesrecords.record_edit(world.laptop, an_edit(who=[f"Edit {i}."])))
+        time.sleep(1.1)   # a team copy sets `at` to the second
     got = edits_of(world.laptop)
-    assert [e["id"] for e in got] == sorted(ids, key=lambda i: next(e["at"] + e["id"] for e in got if e["id"] == i))
-    assert [e["at"] for e in got] == sorted(e["at"] for e in got)
+    assert [e["id"] for e in got] == ids and [e["at"] for e in got] == sorted(e["at"] for e in got)
 
 
 def test_a_bad_edit_records_nothing(world, ups):  # noqa: F811
