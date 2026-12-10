@@ -499,7 +499,8 @@ def test_the_command_checks_and_shows(team, clips, tmp_path, capsys):
     assert cli.main(["video", "show", str(copy), "--project", str(project), "--check", check_id]) == 0
     assert cli.main(["video", "show", str(copy), "--project", str(project), "--check", "nope"]) == 1
     assert "no check nope" in capsys.readouterr().err[-40:]
-    assert cli.main(["video", "check", str(copy), "--project", str(project), "--file", str(tmp_path / "x.mp4")]) == 1
+    assert cli.main(["video", "check", str(copy), "--project", str(project), "--file", str(tmp_path / "x.mp4"),
+                     "--no-helpers"]) == 1
     assert "there is no video file" in capsys.readouterr().err
 
 

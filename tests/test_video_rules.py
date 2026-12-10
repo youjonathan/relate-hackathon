@@ -80,7 +80,7 @@ def test_round_trip_keeps_everything():
     assert again == data
     odd = {"names_to_flag": ['A "quoted" name', "caf\u00e9"], "team_next": 4, "rules": [
         {"id": "T3", "words": 'say "hi"\\now', "why": "tab\there \u2014 dash", "check": "code:cuts", "on": False,
-         "scope": "taste", "source": "team note n1",
+         "scope": "taste", "source": "team note n1", "pieces": 0,
          "quotes": [{"text": "line one\nline two \x7f", "said_by": "Emma", "at": "2026-12-09 10:00"}]}]}
     assert rules.loads(rules.dumps(odd)) == odd
     assert tomllib.loads(rules.dumps(odd))["rule"][0]["id"] == "T3"
