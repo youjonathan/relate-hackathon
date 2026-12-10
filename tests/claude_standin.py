@@ -7,7 +7,7 @@ Answers `--version`, `auth status` and `-p` runs. Behaviour comes from environme
   CLAUDE_STANDIN_LOG         a file; every call is appended as one JSON line: argv, the environment names and values
                              that matter, stdin, the working folder and the process id
   CLAUDE_STANDIN_ANSWER      a file holding the structured answer a `-p` run gives (JSON)
-  CLAUDE_STANDIN_KIND        "notes", "event", "talk" or "talknext": a good answer built from the run's own schema or
+  CLAUDE_STANDIN_KIND        "notes", "notes_edit" (the Notes writer's sections), "event", "talk" or "talknext": a good answer built from the run's own schema or
                              stdin (talk and talknext by the rules of tests/talk_standin.py and talknext_standin.py),
                              when no file
   CLAUDE_STANDIN_FAIL        "not_signed_in", "limit", "garbage", "text_result", "exit1" or "hang" for a `-p` run
@@ -71,6 +71,12 @@ def good_talk(stdin, schema):
     return answer
 
 
+def good_notes_edit(stdin):
+    sys.path.insert(0, str(ROOT / "tests"))
+    import talk_standin
+    return talk_standin.notes_rule(stdin)
+
+
 def good_talknext(stdin):
     sys.path.insert(0, str(ROOT / "tests"))
     import talknext_standin
@@ -128,6 +134,8 @@ def main(argv):
         answer = json.loads(Path(path).read_text(encoding="utf-8"))
     elif kind == "notes":
         answer = good_notes(schema)
+    elif kind == "notes_edit":
+        answer = good_notes_edit(stdin)
     elif kind == "event":
         answer = good_event(stdin)
     elif kind == "talk":

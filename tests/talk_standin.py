@@ -31,6 +31,10 @@ program refused is still a call), then gives its answer. After a look-back, a lo
 not hold: one sentence citing it and, with a product state, a change that adds a part with those words, its
 reason "<Name> said at <HH:MM>: “<words>”". `reply` may be a function of the request body.
 
+A Notes request (the user message holds `<notes>` and `<turns>`, src/gatekeeper/noteswrites.py) is answered with `reply` when
+the test sets one, else with the fixed Notes answer of `notes_rule` (the same two lists for any turns, so a second write
+over notes that already hold them is unchanged); the Notes words below are test data only.
+
 A sorting of a helper's question (the user message holds `<helper_question>`) is answered with `reply` (a dict, or a
 function of the request body, so a test can make it point at chosen ids, an invalid id, a team key, nothing, or carry
 its own sentence in an extra field) and by default points at nothing: `{"plan_lines": [], "team_line": null}`.
@@ -128,6 +132,22 @@ def message_offer(facts: dict, schema, asked: str):
     cite = next((i for i, l in facts.items() if m.group(1).lower() in l.lower()), next(iter(facts), None))
     return ({"text": f"A message to {m.group(1)} is drafted. Nothing is sent until a person clicks.", "facts": [cite]},
             {"wants": True, "agent": agent, "words": words})
+
+
+NOTES_WHO = ["People who copy several things on an iPhone and paste them later, in another app.",
+             "People who type fast and will not stop to open an app."]
+NOTES_UNDECIDED = ["How long a copy is kept without a pin: the helpers chose 8 hours; the team has not.",
+                   "Whether images are saved at all."]
+NOTES_SAID = "Wrote who it is for and two open questions from what Jonathan pasted."
+
+
+def is_notes(content: str) -> bool:
+    return "<notes>" in content and "<turns>" in content
+
+
+def notes_rule(content: str) -> dict:
+    """The fixed Notes answer for the Clipboard example, whatever the turns say."""
+    return {"who": list(NOTES_WHO), "undecided": list(NOTES_UNDECIDED), "said": NOTES_SAID}
 
 
 def rules(content: str, schema=None) -> dict:
@@ -250,7 +270,8 @@ class StandIn:
             return 404, b"{}"
         content = body.get("messages", [{}])[0].get("content", "")
         helper = "<helper_question>" in content   # the talk box's sorting of a helper's question (talkanswers.py)
-        if "<asked>" not in content and not helper:
+        notes = is_notes(content)   # the Notes writer's request (noteswrites.py)
+        if "<asked>" not in content and not helper and not notes:
             return 400, json.dumps({"type": "error", "error": {"message": "not a talk request"}}).encode()
         m = self.mode
         if m in ("401", "429", "500"):
@@ -261,7 +282,7 @@ class StandIn:
             return 200, json.dumps(message('{"answered": tr', stop="max_tokens")).encode()
         if m == "garbage":
             return 200, b"<html>"
-        step = None if helper else self.look_step(body)
+        step = None if helper or notes else self.look_step(body)
         if step is not None:
             return 200, json.dumps(step).encode()
         schema = (body.get("output_config") or {}).get("format", {}).get("schema")
@@ -269,6 +290,8 @@ class StandIn:
             answer = self.reply(body)
         elif self.reply is not None:
             answer = self.reply
+        elif notes:
+            answer = notes_rule(content)
         elif helper:
             answer = {"plan_lines": [], "team_line": None}
         else:
