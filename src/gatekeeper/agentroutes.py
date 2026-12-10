@@ -44,7 +44,7 @@ from argparse import Namespace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import decided, hooks, sessions, switches
+from . import decided, hooks, reviewdata, sessions, switches
 from .appwrites import WriteError
 from .overnight import cards, claude, donewhen, layout, merge, plan, procs, prompt, runner, safety, summary, workspace
 from .overnight.layout import OvernightError, RunPaths
@@ -751,6 +751,25 @@ def _git(kit: layout.Kit, *args: str) -> subprocess.CompletedProcess:
                           text=True, env=env, timeout=60)
 
 
+def _session_row(state: _State, kit: layout.Kit, record: dict) -> dict | None:
+    """The session list row of the helper's session (what the AI helpers screen shows), read once every 5 seconds."""
+    def make():
+        try:
+            return sessions.show(kit.copy, show_all=True).get("sessions") or []
+        except sessions.SessionsError:
+            return []
+    rows = state.cached(("sessions", str(kit.copy)), CACHE_SECONDS, make)
+    return next((s for s in rows if record.get("session") and s.get("session") == record["session"]), None)
+
+
+def _subjects(kit: layout.Kit, integration: str, branch: str, commit) -> list[str]:
+    """The commit subjects of the helper's own work, oldest first: its branch past the run's branch, or, for a merged
+    helper, the second side of its merge commit."""
+    span = f"{commit}^1..{commit}^2" if commit else f"{integration}..{branch}"
+    done = _git(kit, "log", "--format=%s", "--no-merges", "--reverse", span, "--")
+    return done.stdout.splitlines() if done.returncode == 0 else []
+
+
 def _diff(server, run_id: str, n: str) -> tuple[int, dict]:
     kit = _kit_of(server)
     state = _state_of(server)
@@ -774,6 +793,7 @@ def _diff(server, run_id: str, n: str) -> tuple[int, dict]:
                       "removed": int(removed) if removed.isdigit() else 0})
     done = _git(kit, "diff", "--no-color", "--no-ext-diff", "--no-textconv", *span, "--")
     text = _hide(done.stdout, token) if done.returncode == 0 else ""
+    whole = text  # the review counts and looks through the whole diff, not the part the screen is sent
     cut = len(text.encode("utf-8")) > DIFF_MAX
     if cut:
         text = text.encode("utf-8")[:DIFF_MAX].decode("utf-8", errors="ignore")
@@ -784,10 +804,13 @@ def _diff(server, run_id: str, n: str) -> tuple[int, dict]:
         if p["id"] == part.get("id"):
             note = p.get("note") or ""
     items = (data.get("settings") or {}).get("done_when", {}).get(part.get("id"))
+    review = reviewdata.review(record, merged, donewhen.accepted_items(kit.home, str(part.get("id") or "")),
+                               _session_row(state, kit, record), _subjects(kit, integration, branch, commit),
+                               whole, f"{layout.DISPLAY}: ")
     return 200, {"ok": True, "key": f"{run.root.name}/{int(n)}", "branch": branch, "against": integration,
                  "part": _hide_all({"id": part.get("id"), "title": part.get("title"), "note": note,
                                    "done_when": [str(i) for i in items] if items else None}, token),
-                 "files": files, "diff": text, "cut": cut}
+                 "files": files, "diff": text, "cut": cut, "review": _hide_all(review, token)}
 
 
 # ---- starting ----------------------------------------------------------------------------------------------------------
