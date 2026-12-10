@@ -25,6 +25,7 @@
   var DOT_W = 13;   // the 8 px dot and its 5 px gap before the second line
   var WORK = 0;          // search steps taken so far in this layout; no more arrangements are tried past WORK_LIMIT
   var WORK_LIMIT = 25000;
+  var WORK_MARKS = 26;    // a plan with more marks than this gets WORK_LIMIT scaled down by the same ratio (a step costs more the more marks there are)
   var WORK_EACH = 3000;   // the most one arrangement (variant) may use, so a hard first one does not take the budget of the others
   var LIMIT = WORK_LIMIT; // the work count the arrangement being made stops its search at
   var ANNEAL_STEPS = 1500;   // the random search's steps, when the first arrangements leave an overlap
@@ -132,6 +133,7 @@
   var DF_MAX = 0.1;       // the furthest a mark stands from its ring for a label, as a fraction of the ellipse
   var FAN_DEG = 15;       // a step between marks further than this round the centre is drawn as a fan (see fanCurve)
   var FAN_PAST = 0.25;    // how far past its outer end a fan's control point may stand, as a fraction of the ellipse
+  var SPIN_FROM = 4;      // the drawing is turned for helper label room only when this many helpers (a slanted-out one counts half) lack it
   var NAME_MAX = 168;     // a mark's name label is at most this wide (px, at its font); a longer name is cut with an ellipsis
   var CROSS_NEAR = 6;     // crossings this close to an end of either line do not count
 
@@ -327,7 +329,7 @@
       return sum;
     }
     var base = pen(0), best = 0, bp = base;
-    if (base === 0) return 0;
+    if (base < SPIN_FROM) return 0;
     for (var t = -180; t < 180; t += 5) {
       var v = pen(t) + Math.abs(t) * 0.0005;
       if (v < bp - 0.4) { bp = v; best = t; }
@@ -420,13 +422,14 @@
   // the layout: the first arrangement of the tree that comes out clear (no crossing, nothing overlapping); when the first cannot be
   // made clear the next of a fixed list is tried, and the arrangement with the fewest crossings, then overlaps, is kept
   function build(graph, version, measure, size) {
-    var best = null;
+    var best = null, cap = WORK_LIMIT;
     WORK = 0;
     for (var v = 0; v < VARIANTS.length; v++) {
-      LIMIT = Math.min(WORK_LIMIT, WORK + WORK_EACH);
+      LIMIT = Math.min(cap, WORK + WORK_EACH);
       var m = buildVariant(graph, version, measure, size, v);
       if (!best || m.cross < best.cross || (m.cross === best.cross && (m.hard < best.hard || (m.hard === best.hard && m.overlaps < best.overlaps)))) best = m;
-      if ((best.cross === 0 && best.overlaps === 0) || WORK >= WORK_LIMIT) break;
+      cap = Math.round(WORK_LIMIT * Math.min(1, WORK_MARKS / m.list.length));   // a step costs more the more marks there are
+      if ((best.cross === 0 && best.overlaps === 0) || WORK >= cap) break;
     }
     return best;
   }
