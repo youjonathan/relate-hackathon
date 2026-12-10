@@ -112,6 +112,32 @@ def test_a_detached_head_gives_nothing_back(world, ups, switch_on):
     assert rows(world, GIVEBACKS) == []
 
 
+def test_a_session_cannot_give_back_a_part_its_agent_does_not_hold(world, ups, switch_on):
+    import json
+    folder = working_repo(world)
+    started(world, ups)
+    assert claim(world, CHOICE_DRAG, "the sounds").returncode == 0
+    other = "choice-laptop-somethingelse"
+    note(folder, other)
+    state = (folder / hooks.state_dir_of(hooks.program_of(folder, SESSION)) / f"{hooks.sha16(SESSION)}.json")
+    data = json.loads(state.read_text())
+    data["work"]["choice"] = other   # the helper's own file now says another part; the plan does not
+    state.write_text(json.dumps(data))
+    done = give_back(world, "--reason", "near")
+    assert done.returncode == 1 and done.stderr.strip() == "error: " + giveback.NOT_HELD
+    assert rows(world, GIVEBACKS) == []
+
+
+def test_a_branch_name_that_is_not_plain_gives_nothing_back(world, ups, switch_on):
+    folder = working_repo(world, branch="odd#branch")
+    started(world, ups)
+    assert claim(world, CHOICE_DRAG, "the sounds").returncode == 0
+    note(folder, CHOICE_DRAG)
+    done = give_back(world, "--reason", "near")
+    assert done.returncode == 1 and "plain branch name" in done.stderr
+    assert rows(world, GIVEBACKS) == []
+
+
 # ---- Codex: the hook does the command --------------------------------------------------------
 
 def test_the_command_has_a_codex_form_only_with_the_switch_on(work_list_off, world, monkeypatch):

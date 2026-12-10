@@ -15,11 +15,12 @@ from gatekeeper import kinds as kinds_mod
 from gatekeeper.pagedata import PageData
 from test_always_on import ups  # noqa: F401  (the `ups` fixture)
 from test_changes import L, REPO, TEAM_FILE, first
-from test_handout_records import CAL, SIGNIN, world  # noqa: F401  (the `world` fixture)
+from test_handout_records import CAL, SIGNIN, two_copies, world  # noqa: F401  (the `world` fixture)
 from test_hooks import sign
 
 OLD_FILE = REPO / "tests" / "fixtures" / "team-before-taking.toml"
 AGENT = "agent-laptop-00000000000000a1"
+BR = "overnight/r1/01-saver"   # the branch repo_with_branch checks out
 
 
 @pytest.fixture
@@ -128,7 +129,7 @@ def test_a_long_test_line_is_cut_in_the_note():
 
 def test_the_note_is_committed_on_the_branch_with_the_repos_own_author(tmp_path, plain_git):
     main, tree = repo_with_branch(tmp_path)
-    commit = giveback.write_note(tree, CAL, "Done: the grid.\nLeft: the header.", "Give back the calendar")
+    commit = giveback.write_note(tree, CAL, "Done: the grid.\nLeft: the header.", "Give back the calendar", BR)
     assert commit == git(tree, "rev-parse", "HEAD") == git(main, "rev-parse", "overnight/r1/01-saver")
     assert (tree / giveback.note_path(CAL)).read_text() == "Done: the grid.\nLeft: the header.\n"
     assert git(tree, "log", "-1", "--format=%an <%ae>|%cn <%ce>|%s") == "Emma <emma@example.com>|Emma <emma@example.com>|Give back the calendar"
@@ -144,14 +145,14 @@ def test_the_note_is_committed_on_the_branch_with_the_repos_own_author(tmp_path,
 
 def test_with_no_author_in_the_repo_the_run_s_own_is_used(tmp_path, plain_git):
     main, tree = repo_with_branch(tmp_path, user=False)
-    giveback.write_note(tree, CAL, "a note", "m")
+    giveback.write_note(tree, CAL, "a note", "m", BR)
     assert git(tree, "log", "-1", "--format=%an <%ae>|%cn <%ce>") == "All-Nighter <all-nighter@localhost>|All-Nighter <all-nighter@localhost>"
 
 
 def test_only_a_missing_half_of_the_author_is_filled_in(tmp_path, plain_git):
     main, tree = repo_with_branch(tmp_path, user=False)
     git(main, "config", "user.name", "Emma")
-    giveback.write_note(tree, CAL, "a note", "m")
+    giveback.write_note(tree, CAL, "a note", "m", BR)
     assert git(tree, "log", "-1", "--format=%an <%ae>") == "Emma <all-nighter@localhost>"
 
 
@@ -161,7 +162,7 @@ def test_an_author_in_the_environment_counts_as_the_persons_own(tmp_path, plain_
     monkeypatch.setenv("GIT_AUTHOR_EMAIL", "matthew@example.com")
     monkeypatch.setenv("GIT_COMMITTER_NAME", "Matthew")
     monkeypatch.setenv("GIT_COMMITTER_EMAIL", "matthew@example.com")
-    giveback.write_note(tree, CAL, "a note", "m")
+    giveback.write_note(tree, CAL, "a note", "m", BR)
     assert git(tree, "log", "-1", "--format=%an <%ae>") == "Matthew <matthew@example.com>"
 
 
@@ -179,7 +180,7 @@ def test_no_repository_hook_runs_and_other_changes_stay_out_of_the_commit(tmp_pa
     (tree / "staged.py").write_text("x = 1\n")
     git(tree, "add", "staged.py")
     (tree / "loose.py").write_text("y = 2\n")
-    giveback.write_note(tree, CAL, "a note", "m")
+    giveback.write_note(tree, CAL, "a note", "m", BR)
     assert not marker.exists()
     assert git(tree, "show", "--name-only", "--format=", "HEAD") == giveback.note_path(CAL)
     status = git(tree, "status", "--porcelain")
@@ -188,23 +189,23 @@ def test_no_repository_hook_runs_and_other_changes_stay_out_of_the_commit(tmp_pa
 
 def test_writing_the_same_note_again_commits_nothing_new(tmp_path, plain_git):
     main, tree = repo_with_branch(tmp_path)
-    one = giveback.write_note(tree, CAL, "a note", "m")
-    assert giveback.write_note(tree, CAL, "a note", "m") == one
+    one = giveback.write_note(tree, CAL, "a note", "m", BR)
+    assert giveback.write_note(tree, CAL, "a note", "m", BR) == one
     assert git(tree, "rev-list", "--count", "HEAD") == "2"
-    two = giveback.write_note(tree, CAL, "a changed note", "m2")
+    two = giveback.write_note(tree, CAL, "a changed note", "m2", BR)
     assert two != one and git(tree, "rev-list", "--count", "HEAD") == "3"
 
 
 def test_a_folder_that_is_no_worktree_or_no_branch_is_one_plain_line(tmp_path, plain_git):
     (tmp_path / "plain").mkdir()
-    assert "not a git worktree" in refused(giveback.write_note, tmp_path / "plain", CAL, "x", "m")
-    assert "not a git worktree" in refused(giveback.write_note, tmp_path / "missing", CAL, "x", "m")
+    assert "not a git worktree" in refused(giveback.write_note, tmp_path / "plain", CAL, "x", "m", BR)
+    assert "not a git worktree" in refused(giveback.write_note, tmp_path / "missing", CAL, "x", "m", BR)
     main, tree = repo_with_branch(tmp_path)
     git(tree, "checkout", "-q", "--detach")
-    assert "not on a branch" in refused(giveback.write_note, tree, CAL, "x", "m")
+    assert "not on a branch" in refused(giveback.write_note, tree, CAL, "x", "m", BR)
     assert not (tree / ".all-nighter").exists()
     for bad in ("../x", "Choice", "a b", ""):
-        assert "not a part id" in refused(giveback.write_note, tree, bad, "x", "m")
+        assert "not a part id" in refused(giveback.write_note, tree, bad, "x", "m", BR)
 
 
 # ---- the record ---------------------------------------------------------------------------------
@@ -349,3 +350,77 @@ def test_reads_are_empty_for_kinds_without_give_backs(tmp_path):
     assert read(root, giveback.every) == [] and read(root, giveback.returned) == set()
     assert read(root, giveback.open_givebacks) == {} and read(root, giveback.carried) == {}
     assert read(root, handout.current) == {}
+
+
+# ---- the review's fixes: safe git, the branch, the handout, the note, the test line ---------------
+
+def test_the_note_is_written_with_the_runs_own_git_and_only_on_the_branch_it_is_told(tmp_path, plain_git, monkeypatch):
+    from gatekeeper.overnight import merge
+    main, tree = repo_with_branch(tmp_path)
+    marker = tmp_path / "fsmonitor-ran"
+    script = tmp_path / "fsmonitor.sh"
+    script.write_text(f"#!/bin/sh\ntouch {marker}\n")
+    script.chmod(0o755)
+    git(tree, "config", "core.fsmonitor", str(script))   # a helper can write the shared git settings
+    calls = []
+    real = merge._git
+    monkeypatch.setattr(merge, "_git", lambda folder, *a, **kw: (calls.append(a), real(folder, *a, **kw))[1])
+    giveback.write_note(tree, CAL, "a note", "m", BR)
+    assert calls and any(a[:1] == ("add",) for a in calls) and any("commit" in a for a in calls)   # the run's own git, every call
+    assert not marker.exists()   # `core.fsmonitor=false`: the program a helper named never ran
+    assert "not on other/branch" not in refused(giveback.write_note, tree, CAL, "a note", "m", BR + "x")
+    assert f"is on {BR}, not {BR}x" in refused(giveback.write_note, tree, CAL, "a note", "m", BR + "x")
+    for bad in ("", "-x", "a b", "../x", "x" * 201, None):
+        assert "plain branch name" in refused(giveback.write_note, tree, CAL, "a note", "m", bad)
+    assert git(tree, "log", "--format=%s") .count("\n") == 1   # the refused calls committed nothing: seed and one note
+
+
+def test_a_link_where_the_note_goes_is_refused_and_nothing_is_written_outside(tmp_path, plain_git):
+    main, tree = repo_with_branch(tmp_path)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (tree / ".all-nighter").symlink_to(outside)
+    assert "link" in refused(giveback.write_note, tree, CAL, "a note", "m", BR)
+    assert list(outside.iterdir()) == []
+
+
+def test_the_note_the_branch_and_the_test_line_are_the_programs_own(world, ups, on):
+    one_copy(world, ups)
+    assert f"must be at {giveback.note_path(CAL)}" in refused(giveback.record, world.laptop, **args(note="notes/other.md"))
+    assert f"must be at {giveback.note_path(SIGNIN)}" in refused(giveback.record, world.laptop, **args(note=giveback.note_path(CAL), part=SIGNIN))
+    for bad in ("-rf", "a b", "x/../y", "x;rm", "end.lock", "/abs"):
+        assert "plain branch name" in refused(giveback.record, world.laptop, **args(branch=bad))
+    assert "longer than the 200" in refused(giveback.record, world.laptop, **args(branch="x" * 201))
+    assert read(world.laptop, giveback.every) == []
+    giveback.record(world.laptop, **args(branch="feature/ok_1.2-x"))
+    giveback.record(world.laptop, **args(tests="2 failed in /home/emma/secret/proj/tests/a.py and ~/.config/x, 3 passed\t\x07ok"))
+    shown = [g["tests"] for g in read(world.laptop, giveback.every)]
+    assert shown[1] == "2 failed in and , 3 passed ok" and "/" not in shown[1] and "~" not in shown[1]
+    assert giveback.clean_tests("tests/a.py::t PASSED (0.1s)") == "tests/a.py::t PASSED (0.1s)"
+    assert len(giveback.clean_tests("y" * 900)) == giveback.TESTS_MAX
+
+
+def test_the_program_note_holds_no_path_from_the_test_line():
+    text = giveback.program_note("Calendar", CAL, "cap", "overnight/r1/01-cal", "abc1234", "failed in /Users/emma/x/t.py", "helper 01")
+    assert "/Users" not in text and "failed in" in text
+
+
+def test_a_part_handed_to_another_laptop_is_never_reopened_by_this_laptops_give_back(world, ups, on):
+    two_copies(world, ups)
+    cloud = handout.record(world.laptop, CAL, "cloud", "the cloud takes it", by="Jonathan")
+    assert refused(giveback.record, world.laptop, **args()) == giveback.NOT_YOURS
+    assert refused(giveback.record, world.laptop, **args(), by="program") == giveback.NOT_YOURS
+    assert read(world.laptop, giveback.every) == []
+    assert read(world.laptop, handout.current)[CAL]["handout"] == cloud   # still in force
+    time.sleep(1.1)
+    mine = handout.record(world.laptop, CAL, "laptop", "this laptop, by a person", by="Jonathan", replaces=cloud)
+    giveback.record(world.laptop, **args())
+    assert read(world.laptop, giveback.returned) == {mine}   # a person's hand-off to this laptop is returned
+
+
+def test_agent_holds_is_true_only_for_the_part_of_the_agents_current_task(world, ups, on):
+    up = one_copy(world, ups)
+    assert up.submit({"action": "add_item", "kind": "Agent", "item_id": AGENT,
+                      "fields": {"name": "emma-claude", "tool": "claude-code"}})["outcome"]["outcome"] == "accepted"
+    assert not giveback.agent_holds(world.laptop, AGENT, CAL)   # no task yet
+    assert not giveback.agent_holds(world.laptop, "agent-laptop-nobody", CAL)

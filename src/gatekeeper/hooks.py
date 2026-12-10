@@ -4107,8 +4107,11 @@ def give_back(copy_dir, reason: str, note: str | None = None, folder=None, sessi
         raise HooksError(GIVE_BACK_NO_BRANCH)
     if not giveback.note_on_branch(base, branch, part):
         raise HooksError(GIVE_BACK_NO_NOTE.format(branch=branch, path=path))
+    agent = agent_item_id(name, session)
     try:
-        giveback.record(copy, part, reason, path, branch, commit, "", by="helper", agent=agent_item_id(name, session))
+        if not giveback.agent_holds(copy, agent, part):   # the session's own file says the part; the plan must agree
+            raise HooksError(giveback.NOT_HELD)
+        giveback.record(copy, part, reason, path, branch, commit, "", by="helper", agent=agent)
     except giveback.GiveBackError as e:
         raise HooksError(str(e)) from None
     except Abandon:

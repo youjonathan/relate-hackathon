@@ -153,16 +153,16 @@ def test_a_helper_that_died_gives_its_part_back_and_the_part_is_started_again_an
     assert kitchen.data()["stop_reason"] == "no-parts"   # every part was done in the end, the given-back one too
 
 
-def test_a_part_given_back_more_than_twice_in_one_run_is_not_started_again_that_night(work_on, kitchen):
+def test_a_part_given_back_twice_in_one_run_is_not_started_a_third_time_that_night(work_on, kitchen):
     with_prefix(kitchen)
     part = leaves(kitchen.world.laptop)[0]
     title = {p["id"]: p["title"] for p in runner_mod.plan.read_plan(kitchen.world.laptop)["parts"]}[part]
     done = kitchen.cli(*argv(kitchen, "--foreground", helpers=1), env=one_helper_env(kitchen, STANDIN_DIE_ALWAYS=title))
     assert done.returncode == 0, done.stdout + done.stderr
     mine = [r for r in kitchen.records() if r["part"]["id"] == part]
-    assert [r["end_reason"] for r in mine] == ["error"] * (runner_mod.MAX_GIVE_BACKS + 1)   # started three times, then skipped for the night
+    assert [r["end_reason"] for r in mine] == ["error"] * runner_mod.MAX_GIVE_BACKS   # two helpers, each gave it back: no third starts on it
     assert all(r["gave_back"]["reason"] == "ended" for r in mine)
-    assert len([g for g in givebacks(kitchen.world.laptop) if g["part"] == part]) == runner_mod.MAX_GIVE_BACKS + 1   # each one is in the plan
+    assert len([g for g in givebacks(kitchen.world.laptop) if g["part"] == part]) == runner_mod.MAX_GIVE_BACKS   # each one is in the plan
     others = [r for r in kitchen.records() if r["part"]["id"] != part]
     assert others and all(r["end_reason"] == "finished" for r in others)   # the night went on with the other parts
 
@@ -267,3 +267,81 @@ def test_with_the_switch_off_the_pieces_do_nothing(work_list_off, next_only, kit
     record = {"n": 1, "part": {"id": "choice-laptop-x", "title": "X"}, "branch": "b", "worktree": "/nowhere"}
     assert night.give_back_part(record, "cap") == "cap" and "gave_back" not in record
     assert night.give_back_part(dict(record), "finished") == "finished"
+
+
+# ---- a sign-in is its own account, and its folder is the model's to leave alone -------------------------------------
+
+REAL_CMD = "claude"   # not a stand-in, so the stored token is looked for
+
+
+def test_a_helper_under_a_claude_sign_in_gets_its_folder_and_not_the_stored_token(monkeypatch, tmp_path):
+    from gatekeeper.overnight import claude, safety
+    monkeypatch.setattr(safety, "stored_token", lambda: "stored-token-value")
+    environ = {"PATH": os.environ.get("PATH", ""), "CLAUDE_CODE_OAUTH_TOKEN": "an-inherited-token"}
+    plain = claude.helper_env(environ, REAL_CMD)
+    assert plain["CLAUDE_CODE_OAUTH_TOKEN"] == "stored-token-value"   # the usual helper: the stored token
+    entry = {"tool": "claude", "label": "school", "folder": str(tmp_path / "claude-school"), "helpers": 1}
+    under = claude.helper_env({**environ, "CLAUDE_CONFIG_DIR": "/somewhere/else"}, REAL_CMD, entry)
+    assert "CLAUDE_CODE_OAUTH_TOKEN" not in under and "stored-token-value" not in json.dumps(under) and "an-inherited-token" not in json.dumps(under)
+    assert under["CLAUDE_CONFIG_DIR"] == entry["folder"] and under["CLAUDE_CODE_SUBPROCESS_ENV_SCRUB"] == "1"
+    monkeypatch.setattr(safety, "stored_token", lambda: None)   # no stored token: a sign-in's helper needs none
+    assert claude.helper_env(environ, REAL_CMD, entry)["CLAUDE_CONFIG_DIR"] == entry["folder"]
+
+
+def test_every_sign_ins_folder_is_kept_from_the_model_and_the_test_command(tmp_path):
+    from gatekeeper.overnight import claude, safety
+    home = tmp_path / "kit"
+    copy = home / "copy"
+    (copy / "keys").mkdir(parents=True)
+    personal, school = tmp_path / "claude-personal", tmp_path / "claude-school"
+    for folder in (personal, school):
+        folder.mkdir()
+    signins.add(home, "claude", "personal", str(personal))
+    signins.add(home, "claude", "school", str(school), 2)
+    found = safety.key_folders(copy)
+    assert personal in found and school in found and copy / "keys" in found
+    assert safety.key_folders(copy, home) == found
+    settings = claude.sandbox_settings(None, tmp_path / "tree", None, found)
+    for folder in (personal, school):   # the shell's sandbox and the three file tools
+        assert str(folder) in settings["sandbox"]["filesystem"]["denyRead"]
+        for tool in ("Read", "Grep", "Glob"):
+            assert f"{tool}(/{folder})" in settings["permissions"]["deny"] and f"{tool}(/{folder}/**)" in settings["permissions"]["deny"]
+    profile = safety.sandbox_profile(tmp_path / "tree", home=tmp_path / "h", temp=tmp_path / "t", copy=copy)
+    for folder in (personal, school):   # the merge's test command
+        assert f'(deny file-read* (subpath {json.dumps(str(folder))}))' in profile
+    (home / signins.FILE_NAME).write_text("not json")   # a broken file names no folder; it is not a crash
+    assert safety.key_folders(copy) == [copy / "keys", safety.config_folder()]
+
+
+def test_a_percent_cap_is_refused_when_the_laptop_has_claude_sign_ins(work_on, kitchen, tmp_path):
+    folder = tmp_path / "claude-school"
+    folder.mkdir()
+    cap = lambda *a: [("80%" if x == "6h" else x) for x in a]   # noqa: E731
+    args = cap(*argv(kitchen, "--foreground", helpers=1))
+    plain = kitchen.cli(*args)   # no sign-ins: the percent cap is judged as ever (the stand-in gives no weekly reading)
+    assert runner_mod.PERCENT_WITH_SIGNINS not in plain.stderr + plain.stdout
+    signins.add(kitchen.home, "claude", "school", str(folder))
+    done = kitchen.cli(*args)
+    assert done.returncode == 1 and done.stderr.strip() == "error: " + runner_mod.PERCENT_WITH_SIGNINS and kitchen.runs() == []
+    assert str(kitchen.home) not in done.stderr
+    hours = kitchen.cli(*argv(kitchen, "--foreground", helpers=1))   # helper-hours are as ever
+    assert hours.returncode == 0, hours.stdout + hours.stderr
+
+
+def test_with_the_switch_off_a_percent_cap_ignores_the_sign_ins(work_list_off, next_only, kitchen, tmp_path):
+    folder = tmp_path / "claude-school"
+    folder.mkdir()
+    signins.add(kitchen.home, "claude", "school", str(folder))
+    done = kitchen.cli(*[("80%" if x == "6h" else x) for x in argv(kitchen, "--foreground", helpers=1)])
+    assert runner_mod.PERCENT_WITH_SIGNINS not in done.stderr + done.stdout
+
+
+def test_a_broken_signins_file_names_the_file_and_not_the_folder_in_the_runs_notes(work_on, kitchen):
+    kitchen.home.mkdir(parents=True, exist_ok=True)
+    (kitchen.home / signins.FILE_NAME).write_text("not json")
+    done = kitchen.cli(*argv(kitchen, "--foreground", helpers=1))
+    assert done.returncode == 0, done.stdout + done.stderr
+    notes = kitchen.data()["notes"]
+    assert any(signins.FILE_NAME in n for n in notes)
+    text = json.dumps(notes) + kitchen.run().summary_txt.read_text()
+    assert str(kitchen.home) not in text

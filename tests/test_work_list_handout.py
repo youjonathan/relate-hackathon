@@ -9,7 +9,7 @@ import time
 
 import pytest
 
-from gatekeeper import giveback, handout, handoutheard, hooks, keys, signins
+from gatekeeper import giveback, handout, handoutheard, hooks, keys, signins, taking
 from gatekeeper.copy import Copy, install_slip
 from gatekeeper.overnight import takenext
 from gatekeeper.pagedata import PageData, ReadOnlyConnection
@@ -86,13 +86,48 @@ def test_in_force_leaves_out_what_a_give_back_returns_and_its_old_callers_see_no
     rows = [row("h1", "p1"), row("h2", "p2"), row("h3", "p2", at="2026-12-09T11:00:00Z")]
     assert set(handout.in_force(rows, set())) == {"p1", "p2"}
     assert handout.in_force(rows, set())["p2"]["handout"] == "h2"
-    assert handout.in_force(rows, set(), {"h2"})["p2"]["handout"] == "h3"
+    assert "p2" not in handout.in_force(rows, set(), {"h2"})   # returned and nothing says what came after: the part is open
+    assert handout.in_force(rows, set(), {"h2": "2026-12-09T10:30:00Z"})["p2"]["handout"] == "h3"   # made after the give-back
     assert set(handout.in_force(rows, set(), {"h1", "h2", "h3"})) == set()
     assert handout.in_force(rows, {"h2"}, {"h3"}) == {"p1": handout.in_force(rows, set())["p1"]}
     assert handout.in_force(rows, set(), frozenset()) == handout.in_force(rows, set())
     assert all("signin" not in h for h in handout.in_force(rows, set()).values())   # the old shape, as it was
     named = handout.in_force(rows, set(), signins={"h1": "signin-laptop-0123456789abcdef"})
-    assert named["p1"]["signin"] == "signin-laptop-0123456789abcdef" and named["p2"]["signin"] == ""
+    assert named["p1"]["signin"] == "signin-laptop-0123456789abcdef" and "signin" not in named["p2"]
+
+
+def test_returning_a_handout_only_reopens_the_part_and_never_hands_it_to_the_runner_up():
+    early, late = row("h1", "p1", at="2026-12-09T10:00:00Z"), row("h2", "p1", at="2026-12-09T10:00:05Z", laptop="cloud")
+    assert handout.in_force([early, late], set())["p1"]["handout"] == "h1"   # h2 is the runner-up, never replaced
+    given_back = {"h1": "2026-12-09T10:10:00Z"}
+    assert handout.in_force([early, late], set(), given_back) == {}   # the part is open, not h2's
+    new = row("h3", "p1", at="2026-12-09T10:20:00Z", laptop="matthew")   # a new hand-off after the give-back
+    assert handout.in_force([early, late, new], set(), given_back)["p1"]["handout"] == "h3"
+    same_second = row("h4", "p1", at="2026-12-09T10:10:00Z")
+    assert handout.in_force([early, late, same_second], set(), given_back)["p1"]["handout"] == "h4"   # a tie goes to the new one
+    assert handout.in_force([early, late], set(), {"h1"}) == {}   # ids only: the same answer
+    assert handout.in_force([early, late], {"h1"}) == {"p1": handout.in_force([late], set())["p1"]}   # REPLACES is not a give-back
+
+
+def test_with_the_switch_on_only_a_sign_in_handout_names_one_and_a_returned_one_is_open(world, ups, kit):
+    two_with_five(world, ups)
+    ids = order(world.laptop)
+    sign_ins(world, kit, ("school", 2))
+    handout.record(world.laptop, ids[0], "laptop", "plain")
+    handout.record(world.laptop, ids[1], "laptop", "to school", signin=SCHOOL)
+    on_now = current(world.laptop)
+    assert "signin" not in on_now[ids[0]] and on_now[ids[1]]["signin"] == SCHOOL
+    giveback.record(world.laptop, part=ids[0], reason="near", note=giveback.note_path(ids[0]), branch="b", commit="c")
+    assert ids[0] not in current(world.laptop) and ids[1] in current(world.laptop)
+
+
+def test_switch_off_current_has_no_signin_key_and_a_returned_handout_still_holds(work_list_off, world, ups, kit):
+    two_with_five(world, ups)
+    ids = order(world.laptop)
+    hid = handout.record(world.laptop, ids[0], "laptop", "plain")
+    off_before = current(world.laptop)
+    assert off_before[ids[0]] == {"handout": hid, "laptop": "laptop", "by": "", "why": "plain", "at": off_before[ids[0]]["at"], "brief": ""}
+    assert "signin" not in off_before[ids[0]]   # nothing about a sign-in reaches Talk's facts with the switch off
 
 
 # ---- current and record --------------------------------------------------------------------------
@@ -102,7 +137,7 @@ def test_current_names_no_sign_in_for_a_plain_handout(world, ups):
     ids = order(world.laptop)
     hid = handout.record(world.laptop, ids[0], "laptop", "chosen")
     assert current(world.laptop) == {ids[0]: {"handout": hid, "laptop": "laptop", "by": "", "why": "chosen",
-                                              "at": current(world.laptop)[ids[0]]["at"], "brief": "", "signin": ""}}
+                                              "at": current(world.laptop)[ids[0]]["at"], "brief": ""}}
 
 
 def test_a_handout_to_a_sign_in_and_one_that_carries_a_give_back_are_recorded_and_read_back(world, ups, on, kit):
@@ -133,7 +168,7 @@ def test_the_new_arguments_are_refused_in_one_plain_line(work_list_off, world, u
     assert "not a sign-in of no laptop" in refused(world.laptop, ids[0], "", "x", signin=SCHOOL)
     assert "not a sign-in in the plan" in refused(world.laptop, ids[0], "laptop", "x", signin=signins.signin_id("laptop", "claude", "ghost"))
     assert "not a give-back of the part" in refused(world.laptop, ids[0], "laptop", "x", carries="giveback-laptop-0123456789abcdef")
-    gid = giveback.record(world.laptop, part=ids[1], reason="near", note="n", branch="b", commit="c")
+    gid = giveback.record(world.laptop, part=ids[1], reason="near", note=giveback.note_path(ids[1]), branch="b", commit="c")
     assert "not a give-back of the part" in refused(world.laptop, ids[0], "laptop", "x", carries=gid)   # one of another part
     assert refused(world.laptop, ids[1], "laptop", "x", carries=7) == "The give-back must be an id, so nothing was recorded."
     assert items_of(world.laptop) == []
@@ -247,7 +282,7 @@ def test_with_the_switch_off_or_no_file_the_choice_is_as_it_was(work_list_off, w
     signins.add(kit, "claude", "school", str(kit / "folder-school"), 7)
     one = takenext.next_for(world.laptop, make_plan(world.laptop), tonight(), [], NOW, kit)   # switch off, a file
     assert set(one) == {"part", "handout", "why", "by", "brief", "took"}
-    assert current(world.laptop)[one["part"]["id"]]["signin"] == ""
+    assert current(world.laptop)[one["part"]["id"]].get("signin", "") == ""
     monkeypatch.setenv("RELATE_SWITCHES_ON", "work_list")
     two = takenext.next_for(world.laptop, make_plan(world.laptop), tonight(running={one["part"]["id"]}), [], NOW, kit.parent / "no-file")
     assert set(two) == {"part", "handout", "why", "by", "brief", "took"}   # switch on, no file
@@ -420,3 +455,183 @@ def test_a_sign_in_that_left_the_file_is_not_guessed_at(world, ups, on, kit):
     signins.drop(kit, "claude", "school")
     got = takenext.next_for(world.laptop, make_plan(world.laptop), tonight(), [], NOW, kit)
     assert got["part"]["id"] == ids[2] and got["signin"] is None and got["handout"]   # the runner is told it has no local entry
+
+
+# ---- two laptops with sign-ins: the same takers on both ------------------------------------------
+
+B1, B2, A1 = (signins.signin_id(c, "claude", n) for c, n in (("cloud", "b1"), ("cloud", "b2"), ("laptop", "a1")))
+
+
+def two_laptops(world, ups, tmp_path, cloud_free):
+    """Laptop `a` has sign-in a1 (room 50); `cloud` has b1 (room 90, helpers 1, holds the first part) and b2 (room 10,
+    helpers 1). Only the second part is open. Returns (the ups, the kit homes, the part ids)."""
+    up_a, up_b = two_with_five(world, ups)
+    kits = {}
+    for copy, labels in (("laptop", [("a1", 1)]), ("cloud", [("b1", 1), ("b2", 1)])):
+        kits[copy] = tmp_path / f"kit-{copy}"
+        kits[copy].mkdir()
+        for label, helpers in labels:
+            (kits[copy] / f"folder-{label}").mkdir()
+            signins.add(kits[copy], "claude", label, str(kits[copy] / f"folder-{label}"), helpers)
+    ids = order(world.laptop)
+    for root, label, room in ((world.laptop, "a1", 50), (world.cloud, "b1", 90), (world.cloud, "b2", 10)):
+        signins.record_room(root, signins.ensure(root, "claude", label), "room", room)
+    handout.record(world.cloud, ids[0], "cloud", "b1 has the first part", signin=B1)   # b1's one helper is full
+    taking.record(world.laptop, FAR, 2, 1)
+    taking.record(world.cloud, FAR, 2, cloud_free)
+    up_a, up_b = restart(world, ups, up_a, up_b)   # the graphs are in step now, and both gatekeepers run again
+    return (up_a, up_b), kits, ids
+
+
+def takers_of(world, root, copy, kit):
+    mine = [{**e, "id": signins.signin_id(copy, e["tool"], e["label"])} for e in signins.load(kit)]
+    data = PageData(root)
+    try:
+        the_plan = make_plan(root)
+        return takenext._taker_entries(data, the_plan, copy, mine, [], NOW, root, handout.current(data))
+    finally:
+        data.close()
+
+
+def test_every_laptop_gives_assign_the_same_takers_and_a_part_is_never_taken_twice_whatever_a_full_sign_in_is(world, ups, on, tmp_path):
+    (up_a, up_b), kits, ids = two_laptops(world, ups, tmp_path, cloud_free=1)
+    a_view, b_view = takers_of(world, world.laptop, "laptop", kits["laptop"]), takers_of(world, world.cloud, "cloud", kits["cloud"])
+    assert sorted(a_view) == sorted(b_view) == sorted([A1, B1, B2])   # cloud says a slot is free, so b1 is a taker for both
+    assert {k: (v["room"], v["left"]) for k, v in a_view.items()} == {k: (v["room"], v["left"]) for k, v in b_view.items()}
+    now = tonight(merged=set(ids[2:]), finished=set(ids[2:]))
+    got_a = takenext.next_for(world.laptop, make_plan(world.laptop), now, [], NOW, kits["laptop"])
+    got_b = takenext.next_for(world.cloud, make_plan(world.cloud), {**now, "running": {ids[0]}}, [ids[0]], NOW, kits["cloud"])
+    # ranks b1 > a1 > b2 and the only open part goes to b1, which is full: nobody takes it, and above all not both
+    assert got_a is None and got_b is None
+    assert len(items_of(world.laptop)) == 1 and len(items_of(world.cloud)) == 1   # only the first hand-off exists
+
+
+def test_a_cloud_with_no_free_slot_leaves_the_part_to_the_one_laptop_that_can_take_it(world, ups, on, tmp_path):
+    (up_a, up_b), kits, ids = two_laptops(world, ups, tmp_path, cloud_free=0)
+    now = tonight(merged=set(ids[2:]), finished=set(ids[2:]))
+    assert sorted(takers_of(world, world.laptop, "laptop", kits["laptop"])) == [A1]   # the cloud says no slot is free
+    got_b = takenext.next_for(world.cloud, make_plan(world.cloud), {**now, "running": {ids[0]}}, [ids[0]], NOW, kits["cloud"])
+    got_a = takenext.next_for(world.laptop, make_plan(world.laptop), now, [], NOW, kits["laptop"])
+    assert got_b is None   # on the cloud b1 is out (it holds a part and no slot is free) and a1 outranks b2
+    assert got_a["part"]["id"] == ids[1] and got_a["signin"]["id"] == A1
+
+
+def test_a_laptop_that_publishes_nothing_is_seen_by_no_one_and_its_own_helpers_count_decides(world, ups, on, kit):
+    two_with_five(world, ups)
+    signins.add(kit, "claude", "school", str(kit / "folder-school"), 2)
+    school = signins.ensure(world.laptop, "claude", "school")
+    ids = order(world.laptop)
+    handout.record(world.laptop, ids[0], "laptop", "one held", signin=school)
+    mine = [{"id": school, "tool": "claude", "label": "school", "folder": "/x", "helpers": 2}]
+    data = PageData(world.laptop)
+    try:
+        assert list(takenext._taker_entries(data, make_plan(world.laptop), "laptop", mine, [], NOW, world.laptop, handout.current(data))) == [school]
+        mine[0]["helpers"] = 1
+        assert takenext._taker_entries(data, make_plan(world.laptop), "laptop", mine, [], NOW, world.laptop, handout.current(data)) == {}
+    finally:
+        data.close()
+
+
+# ---- a part given back is no longer held ---------------------------------------------------------
+
+def held_by_school(world, ups, kit):
+    """A part (the first) a school helper holds by a session that keeps running: its Work, `RUNS_UNDER`, and `taken_by`."""
+    up_a, _ = two_with_five(world, ups)
+    signins.add(kit, "claude", "school", str(kit / "folder-school"), 1)
+    school = signins.ensure(world.laptop, "claude", "school")
+    ids = order(world.laptop)
+    agent(up_a, A_SCHOOL, "emma-claude")
+    signins.runs_under(world.laptop, A_SCHOOL, school)
+    ok(up_a.submit({"action": "add_item", "kind": "Work", "item_id": "work-laptop-0000000000000001", "fields": {"title": "w"}}))
+    ok(up_a.submit({"action": "add_link", "link": "SERVES", "from_id": "work-laptop-0000000000000001", "to_id": ids[0]}))
+    ok(up_a.submit({"action": "add_link", "link": "TOOK", "from_id": A_SCHOOL, "to_id": "work-laptop-0000000000000001"}))
+    return school, ids
+
+
+def plan_taken(world, ids):
+    the_plan = make_plan(world.laptop)
+    for p in the_plan["parts"]:
+        p["taken_by"] = {"session": "s1", "agent": A_SCHOOL, "program": "claude"} if p["id"] == ids[0] else None
+    return the_plan
+
+
+def test_a_helper_that_gave_its_part_back_while_its_session_runs_no_longer_holds_it(world, ups, on, kit):
+    school, ids = held_by_school(world, ups, kit)
+    only = tonight(merged=set(ids[1:]), finished=set(ids[1:]))
+    assert takenext.next_for(world.laptop, plan_taken(world, ids), only, [], NOW, kit) is None   # held by a running session
+    assert takenext.anything_left(world.laptop, plan_taken(world, ids), only, [], NOW, kit) is True   # it may end
+    gid = giveback.record(world.laptop, part=ids[0], reason="near", note=giveback.note_path(ids[0]), branch="b", commit="c", agent=A_SCHOOL)
+    got = takenext.next_for(world.laptop, plan_taken(world, ids), only, [], NOW, kit)   # the plan still names the helper
+    assert got["part"]["id"] == ids[0] and got["signin"]["id"] == school and got["carries"] == gid
+    data = PageData(world.laptop)
+    try:
+        assert takenext.released(data, "laptop") == {(A_SCHOOL, ids[0])}
+    finally:
+        data.close()
+
+
+def test_a_dead_helpers_part_given_back_by_the_program_is_released_and_a_later_claim_holds_it_again(world, ups, on, kit):
+    school, ids = held_by_school(world, ups, kit)
+    time.sleep(1.1)
+    giveback.record(world.laptop, part=ids[0], reason="ended", note=giveback.note_path(ids[0]), branch="b", commit="c")   # the talk box's
+    data = PageData(world.laptop)
+    try:
+        assert takenext.released(data, "laptop") == {(A_SCHOOL, ids[0])}
+        the_plan = takenext.release(plan_taken(world, ids), takenext.released(data, "laptop"))
+        assert all(p["taken_by"] is None for p in the_plan["parts"])
+        # a helper that claims the part after the give-back holds it
+        other = "agent-laptop-00000000000000a9"
+    finally:
+        data.close()
+    time.sleep(1.1)
+    up = ups(world.laptop, world.shared, L, every="30").ready()
+    agent(up, other, "matthew-claude")
+    ok(up.submit({"action": "add_item", "kind": "Work", "item_id": "work-laptop-0000000000000002", "fields": {"title": "w2"}}))
+    ok(up.submit({"action": "add_link", "link": "SERVES", "from_id": "work-laptop-0000000000000002", "to_id": ids[0]}))
+    ok(up.submit({"action": "add_link", "link": "TOOK", "from_id": other, "to_id": "work-laptop-0000000000000002"}))
+    data = PageData(world.laptop)
+    try:
+        assert (other, ids[0]) not in takenext.released(data, "laptop")
+    finally:
+        data.close()
+
+
+def test_with_the_switch_off_a_give_back_releases_nobody(work_list_off, world, ups, kit):
+    two_with_five(world, ups)
+    data = PageData(world.laptop)
+    try:
+        assert takenext.released(data, "laptop") == set()
+    finally:
+        data.close()
+
+
+# ---- carrying a given-back part on, with no sign-ins ----------------------------------------------
+
+def test_a_part_given_back_goes_out_carrying_its_give_back_with_no_sign_ins_and_when_a_person_hands_it(world, ups, on, kit):
+    two_with_five(world, ups)
+    ids = order(world.laptop)
+    first = takenext.next_for(world.laptop, make_plan(world.laptop), tonight(), [], NOW, kit)   # no signins.json: the old path
+    assert first["part"]["id"] == ids[0] and "signin" not in first
+    gid = giveback.record(world.laptop, part=ids[0], reason="near", note=giveback.note_path(ids[0]), branch="b", commit="c")
+    assert list(reading(world.laptop, giveback.open_givebacks)) == [ids[0]]
+    only = tonight(merged=set(ids[1:]), finished=set(ids[1:]))
+    time.sleep(1.1)
+    again = takenext.next_for(world.laptop, make_plan(world.laptop), only, [], NOW, kit)
+    assert again["part"]["id"] == ids[0] and again["handout"] != first["handout"]
+    assert reading(world.laptop, giveback.carried) == {again["handout"]: gid}
+    assert reading(world.laptop, giveback.open_givebacks) == {}   # the give-back is no longer waiting
+    # a person's hand-off (what Talk records) carries a give-back the same way
+    gid2 = giveback.record(world.laptop, part=ids[0], reason="near", note=giveback.note_path(ids[0]), branch="b", commit="c2")
+    time.sleep(1.1)
+    mine = handout.record(world.laptop, ids[0], "cloud", "Jonathan asked", by="jonathan")
+    assert reading(world.laptop, giveback.carried)[mine] == gid2
+    # a take-back (no laptop) and a part with nothing given back carry nothing
+    plain = handout.record(world.laptop, ids[2], "laptop", "plain")
+    assert plain not in reading(world.laptop, giveback.carried)
+
+
+def test_with_the_switch_off_a_hand_off_carries_nothing(work_list_off, world, ups):
+    two_with_five(world, ups)
+    ids = order(world.laptop)
+    hid = handout.record(world.laptop, ids[0], "laptop", "plain")
+    assert hid and reading(world.laptop, giveback.carried) == {}

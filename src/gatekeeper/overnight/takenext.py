@@ -38,6 +38,46 @@ def acted_on(data, me: str) -> dict:
     return out
 
 
+def released(data, me: str) -> set:
+    """{(Agent id, part id)}: the Agents whose hold on a part a give-back ended (switch `work_list`; none with it off or kinds
+    without give-backs). A GiveBack of the part by an Agent releases that Agent when it was made at or after the Agent's
+    newest Work on the part (a helper that gave its part back keeps running, so the plan's `taken_by` still names it). A
+    GiveBack the program made from the record (the laptop's talk-box Agent, because the helper's process died with no `Ended`
+    record) releases each other Agent of that laptop whose newest Work on the part is strictly older (a helper started on
+    the part in the give-back's own second is not released). A claim made after the give-back holds the part again."""
+    from .. import decided, giveback, switches
+    if not switches.is_on("work_list", data.root):
+        return set()
+    gbs = [g for g in giveback.every(data) if g["part"] and g["at"]]
+    if not gbs:
+        return set()
+    newest: dict[tuple, str] = {}
+    for r in data._read(lambda: data._rows(ACTED)):
+        key = (r["agent"], r["part"])
+        newest[key] = max(newest.get(key, ""), r["at"] if isinstance(r["at"], str) else "")
+    out = set()
+    for g in gbs:
+        giver = g.get("agent") or ""
+        for (agent, part), at in newest.items():
+            if part != g["part"]:
+                continue
+            if agent == giver and at <= g["at"]:
+                out.add((agent, part))
+            elif giver.endswith("-talkbox") and agent != giver and at < g["at"] \
+                    and decided.laptop_of(agent, me) == decided.laptop_of(giver, me):
+                out.add((agent, part))
+    return out
+
+
+def release(the_plan: dict, gone: set) -> dict:
+    """The plan with `taken_by` cleared for each part whose holder `released` says gave it up (the same plan object when none)."""
+    if not gone:
+        return the_plan
+    parts = [{**p, "taken_by": None} if p.get("taken_by") and (p["taken_by"]["agent"], p["id"]) in gone else p
+             for p in the_plan["parts"]]
+    return {**the_plan, "parts": parts}
+
+
 def merged_parts(home) -> dict:
     """{part id: the latest time one of this laptop's own runs merged it} from the run folders under the kit home
     (`<home>/overnight/<run id>/helpers/<nn>/record.json`: the helper's `part` and its `merge`). Reads only; a folder or
@@ -178,8 +218,9 @@ def _taking_names(data, me: str, now) -> set:
 
 
 def _read_all(copy: Path, me: str, the_plan: dict, tonight: dict, running_parts, now, for_hand_out: bool, home=None):
-    """Everything the choice reads from the graph, in one read: {"held", "acted", "names", "first", "opens", "lapse",
-    "taking_now", "by_files"}. With `for_hand_out` False the last three are None (`anything_left` needs no more)."""
+    """Everything the choice reads from the graph, in one read: {"plan", "held", "acted", "names", "first", "opens", "lapse",
+    "taking_now", "by_files", "waiting"} ("plan" is the plan with the holds a give-back ended cleared, `release`; "waiting" is
+    `giveback.open_givebacks`' answer, {} with the switch `work_list` off). With `for_hand_out` False the last three are None (`anything_left` needs no more)."""
     from .. import handout
     from ..pagedata import PageData, PageDataError
     try:
@@ -188,13 +229,17 @@ def _read_all(copy: Path, me: str, the_plan: dict, tonight: dict, running_parts,
         raise handout.HandoutError(f"the plan could not be read ({e}), so nothing was handed out") from None
     try:
         try:
+            from .. import giveback, switches
+            the_plan = release(the_plan, released(data, me))
             held = handout.current(data)
             acted = acted_on(data, me)
             names = _taking_names(data, me, now)
             first = mine(the_plan, tonight, held, me, merged_parts(home or copy.parent))
             opens = open_parts(the_plan, tonight, held, names, acted)
-            out = {"held": held, "acted": acted, "names": names, "first": first, "opens": opens,
-                   "lapse": lapsed(held, names, acted), "taking_now": None, "by_files": None}
+            out = {"plan": the_plan, "held": held, "acted": acted, "names": names, "first": first, "opens": opens,
+                   "lapse": lapsed(held, names, acted), "taking_now": None, "by_files": None, "waiting": {}}
+            if switches.is_on("work_list", copy) and opens:
+                out["waiting"] = giveback.open_givebacks(data)
             if for_hand_out and first is None and opens:
                 out["taking_now"] = laptops(data, the_plan, me, running_parts, now, copy)
                 out["by_files"] = files_by(data, the_plan, tonight, me)
@@ -225,13 +270,16 @@ def next_for(copy_dir, the_plan: dict, tonight: dict, running_parts, now, home=N
         return got["first"]
     if not got["opens"]:
         return None
+    the_plan = got["plan"]
     by_id = {p["id"]: p for p in the_plan["parts"]}
     names = {p["id"]: p["title"] for p in the_plan["parts"]}
     mine_now = handout.assign(got["opens"], got["taking_now"], names, got["by_files"]).get(me)
     if not mine_now or mine_now["part"] is None:
         return None
     part = mine_now["part"]
-    hid = handout.record(copy, part, me, mine_now["why"], by="", replaces=got["lapse"].get(part))
+    back = got["waiting"].get(part)   # a given-back part goes out carrying its give-back, with or without sign-ins
+    hid = handout.record(copy, part, me, mine_now["why"], by="", replaces=got["lapse"].get(part),
+                         carries=back["id"] if back else None)
     return {"part": by_id[part], "handout": hid, "why": mine_now["why"], "by": "", "brief": "", "took": True}
 
 
@@ -266,9 +314,18 @@ def files_by_agents(data, the_plan: dict) -> dict:
 
 def _taker_entries(data, the_plan, me, mine_signins, running_parts, now, copy, held):
     """Everyone `assign` may give a part to, keyed by sign-in id (this laptop's and other laptops' sign-ins) or by copy
-    name (a laptop taking work with no SignIn): {key: facts}. A sign-in of this laptop that holds as many parts as its
-    `helpers` is left out."""
-    from .. import handout, signins
+    name (a laptop taking work with no SignIn): {key: facts}.
+
+    The one rule for every sign-in, this laptop's too, so that each laptop gives `assign` the same takers as far as the
+    graphs are in step (a sign-in's `helpers` is in a laptop's own `signins.json` only, so no other laptop can use it): a
+    sign-in of a laptop that is taking work (`laptops`) is a taker when it holds no part, or when its laptop's newest live
+    `Taking` says `free` is above 0 (the one count of slots the laptop publishes). A laptop with no live `Taking` is seen by
+    no other laptop; for this laptop's own sign-ins then, and only then, `helpers` decides (a sign-in is a taker while it holds
+    fewer parts than its helpers). A sign-in of this laptop that is a taker by the shared rule but holds as many parts as its
+    own `helpers` stays in the list, so this laptop and the others agree who is ahead; `full_here` names it, and the part
+    `assign` gives it is not taken here (no laptop takes it; the next call, after the sign-in or the laptop's `Taking`
+    moved, gives it again). The price: a part can wait a round, and no part is ever handed to two laptops."""
+    from .. import handout, signins, taking
     rows = signins.rows(data)
     by_agent = signins.agents(data)
     taken_under: dict[str, set] = {}
@@ -284,13 +341,20 @@ def _taker_entries(data, the_plan, me, mine_signins, running_parts, now, copy, h
 
     def holds(sid):
         return sorted(handed.get(sid, set()) | taken_under.get(sid, set()))
+    newest = taking.newest(data)
+    live_now = set(taking.live(newest, now))
+    published = {r["copy"]: r for r in newest if r["copy"] in live_now}
     seen = {r["id"]: r for r in rows}
     readings = signins.for_assign([r for r in rows if r["copy"] == me])
+
+    def slot_free(copy_name):
+        row = published.get(copy_name)
+        return row is not None and isinstance(row.get("free"), int) and row["free"] > 0
     out = {}
     for e in mine_signins:
         mine_holds = holds(e["id"])
-        if len(mine_holds) >= e["helpers"]:
-            continue   # every helper of this sign-in has a part
+        if mine_holds and not slot_free(me) and (me in published or len(mine_holds) >= e["helpers"]):
+            continue   # it holds a part and no slot is published free (nobody else counts it either)
         facts = readings.get(e["id"]) or signins.for_assign([{"id": e["id"]}])[e["id"]]
         out[e["id"]] = {**facts, "holds": mine_holds}
     others = laptops(data, the_plan, me, running_parts, now, copy)
@@ -302,8 +366,28 @@ def _taker_entries(data, the_plan, me, mine_signins, running_parts, now, copy, h
             out[name] = others[name]
             continue
         for r in theirs:
-            out[r["id"]] = {**signins.for_assign([r])[r["id"]], "holds": holds(r["id"])}
+            h = holds(r["id"])
+            if h and not slot_free(name):
+                continue   # it holds a part, and its laptop does not say a slot is free
+            out[r["id"]] = {**signins.for_assign([r])[r["id"]], "holds": h}
     return out
+
+
+def full_here(data, the_plan, mine_signins, held) -> set:
+    """The ids of this laptop's sign-ins that hold as many parts as their own `helpers`: a part `assign` gives one of them
+    is not taken here (see `_taker_entries`)."""
+    from .. import signins
+    by_agent = signins.agents(data)
+    count: dict[str, set] = {}
+    for p in the_plan["parts"]:
+        taken = p.get("taken_by")
+        sid = by_agent.get(taken["agent"]) if taken else None
+        if sid:
+            count.setdefault(sid, set()).add(p["id"])
+    for part, h in held.items():
+        if h.get("signin"):
+            count.setdefault(h["signin"], set()).add(part)
+    return {e["id"] for e in mine_signins if len(count.get(e["id"], ())) >= e["helpers"]}
 
 
 def _next_for_signins(copy: Path, me: str, mine_signins: list, the_plan: dict, tonight: dict, running_parts, now, home):
@@ -322,6 +406,7 @@ def _next_for_signins(copy: Path, me: str, mine_signins: list, the_plan: dict, t
         raise handout.HandoutError(f"the plan could not be read ({e}), so nothing was handed out") from None
     try:
         try:
+            the_plan = release(the_plan, released(data, me))
             held = handout.current(data)
             acted = acted_on(data, me)
             names = _taking_names(data, me, now)
@@ -344,6 +429,7 @@ def _next_for_signins(copy: Path, me: str, mine_signins: list, the_plan: dict, t
                     files.setdefault(p["id"], set()).update(ids)
             files = {part: sorted(v - {""}) for part, v in files.items()}
             waiting = giveback.open_givebacks(data)
+            full = full_here(data, the_plan, mine_signins, held)
         except PageDataError as e:
             raise handout.HandoutError(f"the plan could not be read ({e}), so nothing was handed out") from None
     finally:
@@ -351,7 +437,7 @@ def _next_for_signins(copy: Path, me: str, mine_signins: list, the_plan: dict, t
     by_id = {p["id"]: p for p in the_plan["parts"]}
     titles = {p["id"]: p["title"] for p in the_plan["parts"]}
     given = handout.assign(opens, takers, titles, files)
-    winners = sorted((k for k in ids if given.get(k, {}).get("part")),
+    winners = sorted((k for k in ids if given.get(k, {}).get("part") and k not in full),
                      key=lambda k: (*handout.rank_key(takers[k]), k))
     if not winners:
         return None
@@ -378,6 +464,7 @@ def anything_left(copy_dir, the_plan: dict, tonight: dict, running_parts, now, h
     got = _read_all(copy, me, the_plan, tonight, running_parts, now, False, home)
     if got["first"] is not None or got["opens"]:
         return True
+    the_plan = got["plan"]
     gone = set(tonight.get("merged", ())) | set(tonight.get("skipped", ()))
     stale = set(tonight.get("stale_sessions", ()))
     if any(p.get("taken_by") and p["taken_by"]["session"] not in stale and p["id"] not in got["held"] and p["id"] not in gone

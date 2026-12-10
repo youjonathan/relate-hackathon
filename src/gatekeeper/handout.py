@@ -213,21 +213,26 @@ def _s(value) -> str:
 
 
 def current(data) -> dict:
-    """{part id: {"handout", "laptop", "by", "why", "at", "brief", "signin"}} for every part that has a Handout: the one in
-    force. `signin` is the SignIn id the Handout's `TO_SIGNIN` names, or "" (also for a copy whose kinds have no sign-ins).
-    A Handout another one REPLACES is not in force, and neither is one a GiveBack RETURNS (the part is open again;
-    read only when the kinds hold give-backs); of the rest for one part (two laptops wrote before
-    their graphs were in step) a person's (`by` not empty) wins over the program's, then the earliest `at`,
-    then the smaller laptop name. Read through `data`'s own read-only connection; a copy whose kinds have no
-    Handout gives {}."""
-    from . import research
-    if not _kinds_allow(research._kinds_in_force(Path(data.root))):
+    """{part id: {"handout", "laptop", "by", "why", "at", "brief"}} for every part that has a Handout: the one in force.
+    A Handout another one REPLACES is not in force; of the rest for one part (two laptops wrote before their graphs were
+    in step) a person's (`by` not empty) wins over the program's, then the earliest `at`, then the smaller laptop name.
+    Read through `data`'s own read-only connection; a copy whose kinds have no Handout gives {}.
+
+    With the switch `work_list` on (and kinds that hold them) two more things: a Handout a GiveBack RETURNS is not in
+    force and the part is open again (`in_force` says what then happens to the other Handouts of that part), and an entry
+    whose Handout the `TO_SIGNIN` link names also holds `signin`, that SignIn's id (no key for a Handout with none). With
+    the switch off the answer is exactly what it was before the work list."""
+    from . import research, switches
+    root = Path(data.root)
+    kinds = research._kinds_in_force(root)
+    if not _kinds_allow(kinds):
         return {}
-    from . import giveback, signins
     rows = data._read(lambda: data._rows(_HANDOUTS))
     replaced = {r["id"] for r in data._read(lambda: data._rows(_REPLACED))}
-    kinds = research._kinds_in_force(Path(data.root))
-    back = giveback.returned(data) if giveback.kinds_allow(kinds) else set()
+    if not switches.is_on("work_list", root):
+        return in_force(rows, replaced)
+    from . import giveback, signins
+    back = returned_at(data) if giveback.kinds_allow(kinds) else {}
     chosen = {}
     if signins.kinds_allow(kinds):
         chosen = {r["id"]: r["signin"] for r in data._read(lambda: data._rows(TO_SIGNIN)) if "signin" in r}
@@ -235,31 +240,66 @@ def current(data) -> dict:
 
 
 TO_SIGNIN = "MATCH (h:Handout)-[:TO_SIGNIN]->(s:SignIn) RETURN h.id AS id, s.id AS signin ORDER BY s.id"
+RETURNED_AT = "MATCH (g:GiveBack)-[:RETURNS]->(h:Handout) RETURN h.id AS id, g.at AS at"
+
+
+def returned_at(data) -> dict:
+    """{Handout id: the time of the newest GiveBack that RETURNS it} (the kinds must hold give-backs; the caller checks)."""
+    out: dict[str, str] = {}
+    for r in data._read(lambda: data._rows(RETURNED_AT)):
+        at = _s(r.get("at"))
+        out[r["id"]] = max(out.get(r["id"], ""), at)
+    return out
 
 
 def in_force(rows: list, replaced: set, returned=frozenset(), signins=None) -> dict:
-    """`current`'s rule on rows read already (`_HANDOUTS`' columns), the ids that another Handout REPLACES and the ids a
-    GiveBack RETURNS (`returned`, none by default): the same answer wherever the rows were read. `signins` is {Handout
-    id: SignIn id}; when it is given every entry also holds `signin` ("" for a Handout it does not name)."""
-    best: dict[str, tuple] = {}
+    """`current`'s rule on rows read already (`_HANDOUTS`' columns), the ids that another Handout REPLACES and the Handouts a
+    GiveBack RETURNS (`returned`, none by default): the same answer wherever the rows were read. `returned` is a set of
+    ids or, better, {Handout id: the time of the GiveBack}; `signins` is {Handout id: SignIn id} and an entry holds
+    `signin` only when its Handout has one.
+
+    Returning only reopens the part. A returned Handout is never in force, and neither is another Handout of the part that
+    was made before the give-back (a runner-up the winner had out-ranked, never replaced): it must not come back into
+    force because the winner went. A Handout made at or after the give-back's time is a new hand-off and counts as any
+    other (a tie goes to the new one: the gatekeeper's times have one-second steps, so a runner-up written in the very
+    second of the give-back is the one case this cannot tell). With only a set of ids (no times) the part has no Handout
+    in force when the winner is returned."""
+    at_of = returned if isinstance(returned, dict) else {i: "" for i in returned}
+    groups: dict[str, list] = {}
     for r in rows:
-        if r["id"] in replaced or r["id"] in returned or not isinstance(r.get("part"), str):
+        if r["id"] in replaced or not isinstance(r.get("part"), str):
             continue
         entry = {"handout": r["id"], "laptop": _s(r.get("laptop")), "by": _s(r.get("by")),
                  "why": _s(r.get("why")), "at": _s(r.get("at")), "brief": _s(r.get("brief"))}
-        if signins is not None:
+        if signins and signins.get(r["id"]):
             entry["signin"] = _s(signins.get(r["id"]))
         rank = (entry["by"] == "", entry["at"], entry["laptop"], entry["handout"])
-        if r["part"] not in best or rank < best[r["part"]][0]:
-            best[r["part"]] = (rank, entry)
-    return {part: best[part][1] for part in sorted(best)}
+        groups.setdefault(r["part"], []).append((rank, entry))
+    out = {}
+    for part in sorted(groups):
+        group = groups[part]
+        cut = max((at_of[e["handout"]] for _, e in group if e["handout"] in at_of), default="")
+        if cut:
+            pool = [g for g in group if g[1]["handout"] not in at_of and g[1]["at"] >= cut]
+        else:
+            pool = group
+        if not pool:
+            continue
+        rank, entry = min(pool, key=lambda g: g[0])
+        if not cut and entry["handout"] in at_of:
+            continue   # the winner went back and no time says what came after: the part is open
+        out[part] = entry
+    return out
 
 
 def record(copy_dir, part, laptop, why, by="", replaces=None, brief="", signin=None, carries=None) -> str:
     """Record a Handout through the running gatekeeper as the laptop's helper: the item, `HANDS` to the part
     and, when `replaces` names an earlier Handout of the same part, `REPLACES` to it. `signin` (a SignIn of `laptop`
     that is in the plan) adds `TO_SIGNIN`, and `carries` (a GiveBack of that part) adds `CARRIES`; both need the
-    switch `work_list` on, the kinds and the slip lines, and with both None nothing differs. `laptop` is a copy name
+    switch `work_list` on, the kinds and the slip lines. With `carries` None and the switch on, a Handout to a laptop for a
+    part that has an open give-back (one no Handout in force carries on) carries it by itself, so every way a part is handed
+    out (the runner, Talk, a person) carries it on; when the kinds or the slip lack the link it is left out and the Handout
+    is made as before. With the switch off, or no open give-back, nothing differs. `laptop` is a copy name
     the plan knows, or "" for "taken back from every laptop"; `by` is "" when the program chose it, else the
     person who asked; `brief` is the helper's brief (at most `BRIEF_MAX` characters, "" for none). Returns the Handout's id; raises HandoutError with one plain line when nothing was
     recorded."""
@@ -305,6 +345,8 @@ def record(copy_dir, part, laptop, why, by="", replaces=None, brief="", signin=N
                 from . import giveback
                 if not any(g["id"] == carries and g["part"] == part for g in giveback.every(data)):
                     raise HandoutError(f"{carries} is not a give-back of the part {part}, so nothing was recorded.")   # stand-in words (picks page)
+            else:
+                carries = _open_giveback(copy, data, part, laptop)
         except PageDataError as e:
             raise HandoutError(f"the plan could not be read ({e}), so nothing was recorded") from None
     finally:
@@ -328,6 +370,22 @@ def record(copy_dir, part, laptop, why, by="", replaces=None, brief="", signin=N
     except research.ResearchError as e:
         raise HandoutError(str(e)) from None
     return hid
+
+
+def _open_giveback(copy, data, part: str, laptop: str):
+    """The id of the open give-back of `part` a Handout to `laptop` carries on by itself, or None: the switch `work_list` is on, the
+    kinds hold give-backs and the helper's slip may link it, and the part has a GiveBack no Handout in force carries."""
+    from . import giveback, research, switches
+    if not laptop or not switches.is_on("work_list", copy) or not giveback.kinds_allow(research._kinds_in_force(copy)):
+        return None
+    back = giveback.open_givebacks(data).get(part)
+    if not back:
+        return None
+    try:
+        _check_work_list(copy, None, back["id"], laptop)
+    except HandoutError:
+        return None
+    return back["id"]
 
 
 def _check_work_list(copy, signin, carries, laptop) -> None:

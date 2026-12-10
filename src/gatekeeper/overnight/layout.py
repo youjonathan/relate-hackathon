@@ -323,3 +323,4 @@ class HelperContext:
     branch: str
     settings: dict       # the `settings` object of run.json
     environ: dict        # the environment to start from
+    signin: dict | None = None   # the laptop's sign-in this helper runs under (an entry of signins.json), else None

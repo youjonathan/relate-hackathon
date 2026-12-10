@@ -87,7 +87,7 @@ def check_label(label) -> str:
 
 
 def _entry(tool, label, folder, helpers, n=None, path=None) -> dict:
-    where = f"Entry {n} of the sign-ins file {path}: " if n else ""   # stand-in words (picks page)
+    where = f"Entry {n} of {FILE_NAME}: " if n else ""   # stand-in words (picks page)
     try:
         if tool not in TOOLS:
             raise SignInError(BAD_TOOL)
@@ -125,27 +125,28 @@ def _write(home, entries: list) -> None:
 def load(home) -> list[dict]:
     """The laptop's sign-ins from `<home>/signins.json`, each `{"tool", "label", "folder", "helpers"}` (`helpers` 1 when
     the entry has none); [] when there is no file.
-    A file that cannot be read or has a bad entry raises SignInError with one plain line (nothing is guessed)."""
+    A file that cannot be read or has a bad entry raises SignInError with one plain line (nothing is guessed) that names
+    the file as `signins.json`, never the folder it is in: the line reaches a run's notes and summary."""
     path = Path(home) / FILE_NAME
     try:
         text = path.read_text(encoding="utf-8")
     except FileNotFoundError:
         return []
     except (OSError, UnicodeDecodeError) as e:
-        raise SignInError(f"The sign-ins file {path} cannot be read ({type(e).__name__}).") from None   # stand-in words (picks page)
+        raise SignInError(f"{FILE_NAME} cannot be read ({type(e).__name__}).") from None   # stand-in words (picks page)
     try:
         found = json.loads(text)
     except ValueError:
-        raise SignInError(f"The sign-ins file {path} is not JSON, so no sign-in was read.") from None   # stand-in words (picks page)
+        raise SignInError(f"{FILE_NAME} is not JSON, so no sign-in was read.") from None   # stand-in words (picks page)
     if not isinstance(found, list):
-        raise SignInError(f"The sign-ins file {path} is not a list, so no sign-in was read.")   # stand-in words (picks page)
+        raise SignInError(f"{FILE_NAME} is not a list, so no sign-in was read.")   # stand-in words (picks page)
     out, seen = [], set()
     for n, e in enumerate(found, 1):
         if not isinstance(e, dict):
-            raise SignInError(f"Entry {n} of the sign-ins file {path} is not an object.")   # stand-in words (picks page)
+            raise SignInError(f"Entry {n} of {FILE_NAME} is not an object.")   # stand-in words (picks page)
         entry = _entry(e.get("tool"), e.get("label"), e.get("folder"), e.get("helpers", 1), n, path)
         if (entry["tool"], entry["label"]) in seen:
-            raise SignInError(f"Entry {n} of the sign-ins file {path} repeats a tool and label.")   # stand-in words (picks page)
+            raise SignInError(f"Entry {n} of {FILE_NAME} repeats a tool and label.")   # stand-in words (picks page)
         seen.add((entry["tool"], entry["label"]))
         out.append(entry)
     return out

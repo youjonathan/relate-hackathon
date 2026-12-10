@@ -118,13 +118,13 @@ class Night:
         if by == "helper":
             words = f"NOTE-WORDS-{part}: the grid is done; the header and the tests are left, in that order."
             self.note_words[part] = words
-            commit = giveback.write_note(self.tree[part], part, words, f"{title}: a note for whoever takes it next")
+            commit = giveback.write_note(self.tree[part], part, words, f"{title}: a note for whoever takes it next", branch)
             agent = self.helper[part]
         else:
             commit = git(self.tree[part], "rev-parse", "HEAD")
             text = giveback.program_note(title, part, "near", branch, commit, "2 passed", HELPER_NAME)
             self.note_words[part] = text
-            commit = giveback.write_note(self.tree[part], part, text, f"{title}: the program's note")
+            commit = giveback.write_note(self.tree[part], part, text, f"{title}: the program's note", branch)
             agent = None
         return giveback.record(self.root, part=part, reason="near", note=giveback.note_path(part), branch=branch, commit=commit,
                                tests="2 passed", by=by, agent=agent)

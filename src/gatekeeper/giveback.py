@@ -19,8 +19,8 @@ Everything else is imported inside the functions that need it."""
 
 from __future__ import annotations
 
-import os
 import re
+import subprocess
 from pathlib import Path
 
 KIND = "GiveBack"
@@ -51,8 +51,14 @@ NO_KINDS = "This copy's kinds have no give-backs yet; ./start offers the upgrade
 NO_SLIP = "This laptop's helper slip does not allow give-backs yet; ./start offers a newer one."   # stand-in words (picks page)
 OFF = "Giving a part back is switched off here (the switch work_list in src/gatekeeper/app/switches.json)."   # stand-in words (picks page)
 NOT_UP = "The gatekeeper is not running, so nothing was recorded."   # stand-in words (picks page)
+NOT_YOURS = ("That part was handed to another laptop, so this laptop cannot give it back; nothing was recorded.")   # stand-in words (picks page)
+NOT_HELD = "This helper's current task is not on that part, so it cannot give it back; nothing was recorded."   # stand-in words (picks page)
 TEXT_MAX = 200
+BRANCH_MAX = 200
 _PART = re.compile(r"[a-z][a-z0-9-]{0,63}")
+_BRANCH = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,%d}" % (BRANCH_MAX - 1))
+# an absolute or home path inside a test result line: it names this laptop's folders and is never recorded
+_PATH = re.compile(r"(?<![\w./~-])~?/[^\s:;,)\]\"']+")
 
 
 class GiveBackError(Exception):
@@ -62,6 +68,22 @@ class GiveBackError(Exception):
 def note_path(part_id: str) -> str:
     """The note's path in the repo for one part: `<NOTE_DIR>/<part id>.md` (a part id is `choice-...`, safe as a name)."""
     return f"{NOTE_DIR}/{part_id}.md"
+
+
+def clean_tests(text, limit: int = TESTS_MAX) -> str:
+    """A test result as one line of printable text, any absolute (or `~`) path removed, cut at `limit` with `…`."""
+    text = re.sub(r"[\x00-\x1f\x7f]", " ", str(text or ""))
+    text = re.sub(r"\s+", " ", _PATH.sub("", "".join(c for c in text if c.isprintable() or c == " "))).strip()
+    return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
+
+
+def check_branch(branch) -> str:
+    """The branch name when it is one a run or a helper's folder can have (letters, digits, `.`, `_`, `/` and `-`, at
+    most 200, not starting with `-` or `.`, no `..`, not ending `.lock`: the run's own `overnight/<run id>/<nn>-<slug>`
+    is one), else GiveBackError."""
+    if (not isinstance(branch, str) or not _BRANCH.fullmatch(branch) or ".." in branch or branch.endswith((".lock", "/", "."))):
+        raise GiveBackError("The branch is not a plain branch name, so nothing was recorded.")   # stand-in words (picks page)
+    return branch
 
 
 def kinds_allow(kinds) -> bool:
@@ -108,7 +130,7 @@ def program_note(part_title: str, part_id: str, reason: str, branch: str, commit
     def one(text, n=TEXT_MAX):
         text = re.sub(r"\s+", " ", re.sub(r"[\x00-\x1f\x7f]", " ", str(text or ""))).strip()
         return text if len(text) <= n else text[: n - 1].rstrip() + "…"
-    tests = one(tests, TESTS_MAX)
+    tests = clean_tests(tests)
     return "\n".join([
         f"# {one(part_title) or part_id}",   # stand-in words (picks page)
         "",
@@ -122,53 +144,59 @@ def program_note(part_title: str, part_id: str, reason: str, branch: str, commit
         ""])
 
 
-def write_note(worktree, part_id: str, text: str, message: str) -> str:
-    """Write `text` to `note_path(part_id)` in the git worktree and commit it on the branch checked out there (author and
-    committer from the repo's own settings, falling back to the overnight run's; no repository hooks run:
-    `-c core.hooksPath=/dev/null`). Returns the new commit id. Raises GiveBackError, one plain line, when the folder is
-    not a worktree on a branch or git fails."""
-    import subprocess
+def write_note(worktree, part_id: str, text: str, message: str, branch: str) -> str:
+    """Write `text` to `note_path(part_id)` in the git worktree and commit it on `branch`, which must be the branch
+    checked out there. Every git command is the run's own (`overnight.merge._git`: no repository hook, no fsmonitor, no
+    replace objects, no logins, no lazy fetch, no optional locks, the author from the repo's own settings falling back
+    to the run's) and the diff takes no textconv or external program. Returns the new commit id. Raises GiveBackError,
+    one plain line, when the folder is not a worktree on `branch`, a link stands where the note goes, or git fails."""
+    from .overnight import merge   # late: this module imports nothing heavy at load
     if not isinstance(part_id, str) or not _PART.fullmatch(part_id):
         raise GiveBackError(f"{part_id!r} is not a part id, so no note was written.")   # stand-in words (picks page)
+    check_branch(branch)
     tree = Path(worktree)
-    base = ["git", "-C", str(tree), "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false"]
 
-    def git(*args, extra=()):
+    def git(*args, **kw):
         try:
-            done = subprocess.run([*base, *extra, *args], capture_output=True, text=True, timeout=60)
-        except (OSError, subprocess.SubprocessError) as e:
-            raise GiveBackError(f"git could not run in {tree} ({type(e).__name__}), so no note was written.") from None   # stand-in words (picks page)
-        return done
+            return merge._git(tree, *args, **kw)
+        except (OSError, ValueError, subprocess.SubprocessError, merge.CouldNotCheck) as e:
+            raise GiveBackError(f"git could not run in the working folder ({type(e).__name__}), so no note was written.") from None   # stand-in words (picks page)
 
     inside = git("rev-parse", "--is-inside-work-tree")
     if inside.returncode != 0 or inside.stdout.strip() != "true":
-        raise GiveBackError(f"{tree} is not a git worktree, so no note was written.")   # stand-in words (picks page)
+        raise GiveBackError("The working folder is not a git worktree, so no note was written.")   # stand-in words (picks page)
     head = git("symbolic-ref", "--short", "-q", "HEAD")
     if head.returncode != 0 or not head.stdout.strip():
-        raise GiveBackError(f"{tree} is not on a branch, so no note was written.")   # stand-in words (picks page)
+        raise GiveBackError("The working folder is not on a branch, so no note was written.")   # stand-in words (picks page)
+    if head.stdout.strip() != branch:
+        raise GiveBackError(f"The working folder is on {head.stdout.strip()}, not {branch}, so no note was written.")   # stand-in words (picks page)
     path = tree / note_path(part_id)
+    for link in (tree / NOTE_DIR.split("/")[0], tree / NOTE_DIR, path):   # a link a helper left would send the note elsewhere
+        if link.is_symlink():
+            raise GiveBackError("A link stands where the note goes, so no note was written.")   # stand-in words (picks page)
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text if text.endswith("\n") else text + "\n", encoding="utf-8")
     except OSError as e:
-        raise GiveBackError(f"The note could not be written in {tree} ({type(e).__name__}).") from None   # stand-in words (picks page)
+        raise GiveBackError(f"The note could not be written in the working folder ({type(e).__name__}).") from None   # stand-in words (picks page)
     added = git("add", "--", note_path(part_id))
     if added.returncode != 0:
         raise GiveBackError(f"git did not take the note: {added.stderr.strip()[:200]}")   # stand-in words (picks page)
-    extra = []
-    for what, config, env_names in (("name", "user.name", ("GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME")),
-                                    ("email", "user.email", ("GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL", "EMAIL"))):
-        if not git("config", "--get", config).stdout.strip() and not any(os.environ.get(n) for n in env_names):
-            extra += ["-c", f"{config}={'All-Nighter' if what == 'name' else 'all-nighter@localhost'}"]
-    if git("diff", "--cached", "--quiet", "--", note_path(part_id)).returncode != 0:
-        done = git("commit", "--no-verify", "--no-gpg-sign", "-m", message or "Give the part back", "--", note_path(part_id),
-                   extra=extra)
+    if git("diff", "--cached", "--quiet", *safety_diff(), "--", note_path(part_id)).returncode != 0:
+        done = git("-c", "commit.gpgsign=false", "commit", "--no-verify", "--no-gpg-sign", "-m", message or "Give the part back",
+                   "--", note_path(part_id), identity=True)
         if done.returncode != 0:
             raise GiveBackError(f"git did not commit the note: {(done.stderr or done.stdout).strip()[:200]}")   # stand-in words (picks page)
     out = git("rev-parse", "HEAD")
     if out.returncode != 0:
-        raise GiveBackError(f"git could not name the note's commit in {tree}.")   # stand-in words (picks page)
+        raise GiveBackError("git could not name the note's commit, so no note was written.")   # stand-in words (picks page)
     return out.stdout.strip()
+
+
+def safety_diff() -> tuple:
+    """The flags that keep a diff from starting a program (`overnight.safety.READ_DIFF`)."""
+    from .overnight import safety
+    return safety.READ_DIFF
 
 
 def note_on_branch(worktree, branch: str, part_id: str) -> bool:
@@ -182,6 +210,26 @@ def note_on_branch(worktree, branch: str, part_id: str) -> bool:
     except (OSError, subprocess.SubprocessError):
         return False
     return done.returncode == 0
+
+
+def agent_holds(copy_dir, agent: str, part: str) -> bool:
+    """Whether the Agent `agent` has a current task (its newest claim, `workstate.tasks_of`) that serves `part`, read
+    through the copy's read-only connection. False for an Agent with no task, an ended one, or one the plan does not
+    know. Raises GiveBackError, one plain line, when the plan cannot be read."""
+    from . import workstate
+    from .pagedata import PageData, PageDataError
+    try:
+        data = PageData(Path(copy_dir))
+    except PageDataError as e:
+        raise GiveBackError(f"The plan could not be read ({e}), so nothing was recorded.") from None   # stand-in words (picks page)
+    try:
+        try:
+            helpers = data.helpers().get("helpers", [])
+        except PageDataError as e:
+            raise GiveBackError(f"The plan could not be read ({e}), so nothing was recorded.") from None   # stand-in words (picks page)
+    finally:
+        data.close()
+    return any(t["helper"] == agent and part in t["parts"] for t in workstate.tasks_of(helpers))
 
 
 def record(copy_dir, part: str, reason: str, note: str, branch: str, commit: str, tests: str = "", by: str = "program",
@@ -204,7 +252,10 @@ def record(copy_dir, part: str, reason: str, note: str, branch: str, commit: str
     fields = {"reason": reason, "by": by}
     for key, value in (("note", note), ("branch", branch), ("commit", commit)):
         fields[key] = _line(value, key, True)
-    fields["tests"] = _line(tests, "tests", False, TESTS_MAX, cut=True)
+    if not _PART.fullmatch(part) or fields["note"] != note_path(part):   # the note is where the program says, never a path a helper names
+        raise GiveBackError(f"The note must be at {note_path(part)}, so nothing was recorded.")   # stand-in words (picks page)
+    check_branch(fields["branch"])
+    fields["tests"] = clean_tests(_line(tests, "tests", False, 10 * TESTS_MAX, cut=True))
     fields["why"] = _line(why or REASON_WHY[reason], "why", True, WHY_MAX)
     name = client.copy_name(copy)
     if name is None:
@@ -235,6 +286,8 @@ def record(copy_dir, part: str, reason: str, note: str, branch: str, commit: str
         data.close()
     if part not in parts:
         raise GiveBackError(f"The part {part} is not a part in the plan now, so nothing was recorded.")   # stand-in words (picks page)
+    if held and held["laptop"] and held["laptop"] != name:   # another laptop's part (a person's choice or the program's) is not this laptop's to reopen
+        raise GiveBackError(NOT_YOURS)
     try:
         giver = agent or decided.talkbox_agent(copy)
     except decided.DecidedError as e:

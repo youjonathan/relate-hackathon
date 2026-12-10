@@ -36,7 +36,7 @@ from .layout import (DISPLAY, HelperContext, Kit, OvernightError, RunPaths, appe
 STAMP = "gatekeeper.overnight.stamp"
 SWITCH_NEXT = "runner_next"
 SWITCH_WORK_LIST = "work_list"   # the shared work list: a part a helper could not finish goes back to open (docs/work-list.md)
-MAX_GIVE_BACKS = 2       # a part given back this many times in one run is not carried on again that night (a helper that dies at once must not be started on it for ever)
+MAX_GIVE_BACKS = 2       # a part given back this many times in one run is not carried on again that night: no third helper starts on it (a helper that dies at once must not be started on it for ever)
 GIVE_BACK_REASONS = {"cap": "cap", "error": "ended"}   # a helper's end reason -> the give-back's reason (a stop by the person or at the stop time is not one)
 MAX_HOURS = 24
 STOP_WAIT = 60          # seconds `stop` waits for the runner to finish
@@ -272,6 +272,21 @@ def cmd_parts(args) -> int:
 
 # ---- start ---------------------------------------------------------------------------------
 
+PERCENT_WITH_SIGNINS = ("a percent cap reads the week of the stored Claude sign-in only, and this laptop has Claude sign-ins "   # stand-in words (picks page)
+                        "of its own that the reading does not cover; give helper-hours such as 6")   # stand-in words (picks page)
+
+
+def _claude_signins(kit) -> bool:
+    """Whether the work list applies to a run that takes parts itself (the switch `work_list` on) and this laptop's
+    signins file holds a Claude sign-in. A file that cannot be read counts as none (it names no sign-in to start under)."""
+    if not switches.is_on(SWITCH_WORK_LIST, kit.copy):
+        return False
+    try:
+        return any(e["tool"] == "claude" for e in signins.load(kit.home))
+    except signins.SignInError:
+        return False
+
+
 def takes_next_mode(args, project, home) -> bool:
     """True when the run takes the plan's next ready parts itself: no `--parts` and the switch `runner_next` on for the
     kit's copy (read as the `overnight` switch is, with the copy folder the kit names)."""
@@ -367,6 +382,8 @@ def cmd_start(args) -> int:
     if not use_claude and cap["kind"] == "percent":
         raise OvernightError("a percent cap reads the week of the Claude subscription, and no Claude helper runs "
                              "under a stored token tonight; give helper-hours such as 6")
+    if cap["kind"] == "percent" and takes_next and _claude_signins(kit):
+        raise OvernightError(PERCENT_WITH_SIGNINS)
     if cap["kind"] == "percent":
         week = claude.weekly_reading(claude_cmd, dict(os.environ))
         if week is None:
@@ -597,7 +614,7 @@ class Night:
                 merged.add(pid)
                 finished.add(pid)
             elif record.get("ended_at") and not record.get("hooks_check_failed"):
-                if record.get("gave_back") and gave.get(pid, 0) <= MAX_GIVE_BACKS:
+                if record.get("gave_back") and gave.get(pid, 0) < MAX_GIVE_BACKS:
                     continue   # given back: open again for another sign-in, as the plan says
                 skipped.add(pid)
                 if record.get("end_reason") in ("finished", "needs-person"):
@@ -837,7 +854,7 @@ class Night:
                 if not worktree.is_dir():
                     return fail("its working folder is gone, so no state note could be written")   # stand-in words (picks page)
                 text = giveback.program_note(title, pid, given, branch, head, tests, f"helper {n:02d}")
-                commit = giveback.write_note(worktree, pid, text, f"{DISPLAY}: state note for {title} (given back, {given})")
+                commit = giveback.write_note(worktree, pid, text, f"{DISPLAY}: state note for {title} (given back, {given})", branch)
                 by, agent = "program", None
             gid = giveback.record(self.kit.copy, pid, given, path, branch, commit, tests, by=by, agent=agent)
         except Exception as error:   # GiveBackError, a git failure, a gatekeeper that is down: the night goes on
@@ -888,7 +905,8 @@ class Night:
                   "brief": (taken or {}).get("brief") or ""},
             version={"id": version.get("id"), "sentence": version.get("sentence"), "signer": version.get("signer")},
             worktree=worktree, branch=made["branch"], settings=self.settings,
-            environ={**self.environ, **signins.environ_for(signin)} if signin else self.environ)
+            environ={**self.environ, **signins.environ_for(signin)} if signin else self.environ,
+            signin=signin)
         digest = self.hooks_digest(worktree) if program == "codex" else None
         git_digest = self.git_file_digest(worktree) if program == "codex" else None
         record = (codex if program == "codex" else claude).start(ctx)

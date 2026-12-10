@@ -168,7 +168,7 @@ def test_a_handout_is_recorded_with_its_links_and_the_gatekeepers_own_time(world
     assert {r["part"]: r["by"] for r in items_of(world.laptop)} == {CAL: "", DRAG: "jonathan"}
     got = now_of(world.laptop)
     assert got[CAL] == {"handout": hid, "laptop": "laptop", "by": "", "why": "Background saver is the next open part.",
-                        "at": row["at"], "brief": "", "signin": ""}
+                        "at": row["at"], "brief": ""}
     assert got[DRAG]["laptop"] == "cloud" and got[DRAG]["by"] == "jonathan"
     assert list(got) == sorted(got)
 

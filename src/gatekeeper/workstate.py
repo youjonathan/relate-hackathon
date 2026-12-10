@@ -91,6 +91,17 @@ def _holder(part: str, handout: dict | None, tasks: list, agent_signin: dict, by
     return None
 
 
+def _taken_again(given: dict, handout: dict | None, serving: list) -> bool:
+    """Whether a part with an open give-back is held again: a Handout in force that names a laptop was made at or after the
+    give-back (a Handout the give-back RETURNS is not in force, so one that is was made after it; a tie counts, as the times
+    have one-second steps), or a helper's task serving the part was claimed after the give-back. An older state than that is
+    stale: the part is Held, not Given back."""
+    at = given.get("at") or ""
+    if handout is not None and handout.get("laptop") and (handout.get("at") or "") >= at:
+        return True
+    return any((t["at"] or "") > at for t in serving)
+
+
 def build(parts: list, needs: dict, done: set, handouts: dict, opens: dict, tasks: list, agent_signin: dict,
           signin_rows: list) -> dict:
     """The answer from rows read already. `parts` is `[{"id", "title"}]` in the plan's order; `needs` `{part: [ids]}`;
@@ -107,7 +118,7 @@ def build(parts: list, needs: dict, done: set, handouts: dict, opens: dict, task
         if pid in done:
             row["state"] = "done"
             row["waiting_for"] = []
-        elif pid in opens:
+        elif pid in opens and not _taken_again(opens[pid], handouts.get(pid), [t for t in tasks if pid in t["parts"]]):
             g = opens[pid]
             row["state"] = "given_back"
             row["given_back"] = {k: g.get(k) or "" for k in ("id", "at", "reason", "why", "note", "branch", "commit",

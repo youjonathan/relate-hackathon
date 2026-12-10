@@ -20,6 +20,10 @@ Room is read and handed out per sign-in, not per laptop and tool (`src/gatekeepe
 
 **The helper's own way.** `python -m gatekeeper.hooks give-back --copy DIR --reason near|ended|cap` records a give-back after the helper committed its note at `.all-nighter/given-back/<part id>.md` on its branch; the session's opening facts name it only with the switch on.
 
+**What a give-back changes, exactly.** Returning a hand-off only reopens the part: the returned Handout is out of force, and so is any other Handout of that part made before the give-back (a runner-up the winner had out-ranked), so it never comes back by itself; a Handout made at or after the give-back's time is a new hand-off and counts. A helper whose part was given back (by itself, or by the program from the record when its process died with no `Ended` record) no longer holds that part: the plan's `taken_by` still names its session, but `takenext.released` drops the hold when a give-back of the part is at or after the helper's newest Work on it (a program give-back by the laptop's talk box releases that laptop's other helpers whose Work on it is strictly older), and a claim made after the give-back holds the part again. Every hand-off of a part with an open give-back carries it (`handout.record` finds it by itself with the switch on): the runner with or without sign-ins, Talk's, a person's. With the switch off `handout.current` is exactly what it was before the work list.
+
+**Who counts as a taker, on every laptop.** A sign-in's `helpers` is in its laptop's own `signins.json` only, so the rule uses what every laptop can read: a sign-in of a laptop taking work is a taker when it holds no part, or when its laptop's newest live `Taking` says `free` is above 0. A laptop with no live `Taking` is seen by no other laptop, so only for its own sign-ins `helpers` decides then. A sign-in of this laptop that is a taker by that rule yet holds as many parts as its own `helpers` stays in the list (so all laptops agree who is ahead) and the part it is given is simply not taken here: a part can wait a round, and no part is handed to two laptops. This laptop is always counted for itself, as before; its own `Taking` is the one published fact, so a stale `free` of 0 can still differ between the laptops until the next refresh (a few seconds).
+
 ## Sign-in setup
 
 ```
@@ -30,6 +34,10 @@ python -m gatekeeper.signins list --home KIT_HOME
 A helper records the sign-in it runs under when its tool's folder variable (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `OPENCODE_DATA_DIR`, or the tool's default folder) matches an entry. The overnight run starts a helper handed to a sign-in with that folder in its environment.
 
 **Room per sign-in, and the `room` switch.** `docs/room.md` gives no reason in words for `room` being off; what it describes is why turning it on is a decision for the team, not a build: with it on, `hooks install --shared` writes a status line into each working folder's `.claude/settings.local.json` on every laptop, `up` starts a reading thread and every laptop's readings go into the shared plan, and the readers have only been checked against stand-in files (a Claude Code status line input and Codex rollout files), not a live sign-in's limits. This build does not turn it on: with `room` off every sign-in reads `unknown`, and `unknown` still takes work, so the work list and the hand-out per sign-in work without it. With both on, `up` also reads each sign-in's own folder (Codex's rollout files; Claude Code's limit-hit entries under `<folder>/projects`, and the status file only when the laptop has one Claude sign-in, since the status line writes one file per copy) and writes a `Room` linked from the `SignIn`.
+
+## Sign-ins in the overnight run
+
+A part handed to a Claude sign-in starts a helper with `CLAUDE_CONFIG_DIR` set to that sign-in's folder and without the stored token: `CLAUDE_CODE_OAUTH_TOKEN` beats `CLAUDE_CONFIG_DIR`, so a helper that carried it would spend the stored token's account whatever the sign-in. Claude Code then uses the folder's own login. Every sign-in's folder (`signins.json`), the helper's own included, is kept from the model's tools and shell (the sandbox's `denyRead` and `Read`, `Grep` and `Glob` rules) and from the merge's test command, as the kit's key folders are; Claude Code's own process still reads its folder. A helper under no sign-in gets the stored token as before. Because the week reading belongs to the stored sign-in only, a percent cap (`80%`) is refused at start, in a run that takes parts itself with the work list on, when `signins.json` holds a Claude sign-in; give helper-hours. A file that cannot be read names no folder and no sign-in; its error line names it as `signins.json`, never the folder it is in. A part given back twice in one run is not started a third time that night.
 
 ## The screen
 
@@ -45,11 +53,11 @@ Below the parts, "Sign-ins": one row for each (laptop, tool, label, its newest r
 
 ## What stays off
 
-With `work_list` off: no `Work list` row, `#/work` opens what an unknown address opens, `GET /api/work` answers as an unknown address (404, and 405 for a POST), and the screen never asks for it. The switch is apart from `queue`. A copy whose kinds have no `GiveBack` or `SignIn` shows no give-backs and no sign-ins; every part is still listed.
+With `work_list` off: no `Work list` row, `#/work` opens what an unknown address opens, `GET /api/work` answers as an unknown address (404, and 405 for a POST), and the screen never asks for it. The switch is apart from `queue`. A part whose give-back is older than a Handout in force made after it, or a claim after it, shows as Held, not Given back. A copy whose kinds have no `GiveBack` or `SignIn` shows no give-backs and no sign-ins; every part is still listed.
 
 ## What is not built
 
-- The overnight run's Claude helpers sign in with the one stored token, so a Claude sign-in's folder moves Claude Code's own files and transcripts but not its account; separate accounts per sign-in in the overnight run need one stored token per sign-in.
+- The overnight run's Claude helpers started under a sign-in use that sign-in's own account (below). A run still needs the stored token to start any Claude helper (its start check, the percent reading and the token-in-history merge check all use it), so a laptop with sign-ins and no stored token runs no Claude helper; a sign-in whose folder holds no working login ends its helper with an error, and the part goes back (at most twice a night).
 - A carried-on part on another laptop: the given-back branch lives in the first laptop's git folder (the run never pushes), so the second laptop's helper hears where the note is but cannot read it until the branch is pushed.
 - Done is read from this laptop's own runs (above).
 

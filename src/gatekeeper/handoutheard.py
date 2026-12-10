@@ -105,7 +105,7 @@ def handouts_to(conn, agent_id: str, copy_dir) -> list[dict]:
     the laptop, only while no helper of the laptop has claimed the part since (`talkchat.unclaimed_laptops`).
     An inner helper never hears one: the hook asks for none (`Run.handout_news`). Reads only; a copy whose kinds
     lack Handout gives []."""
-    from . import giveback, handout, sessions, sorting, talkchat
+    from . import handout, sessions, sorting, talkchat
     laptop = sessions.laptop_of(agent_id)
     if not laptop:
         return []
@@ -113,7 +113,11 @@ def handouts_to(conn, agent_id: str, copy_dir) -> list[dict]:
         back, with_signins = _work_list(copy_dir)
         rows = sorting.run(conn, handout._HANDOUTS)
         replaced = {r["id"] for r in sorting.run(conn, handout._REPLACED)}
-        gone = {r["id"] for r in sorting.run(conn, giveback.RETURNED)} if back else frozenset()
+        gone = {}   # {Handout id: when it was given back}, read as `handout.current` reads it (only with the switch `work_list` on)
+        if back:
+            for r in sorting.run(conn, handout.RETURNED_AT):
+                at = r["at"] if isinstance(r["at"], str) else ""
+                gone[r["id"]] = max(gone.get(r["id"], ""), at)
         mine = in_force_for(rows, replaced, laptop, gone)
         if not mine:
             return []
@@ -154,7 +158,8 @@ def handouts_to(conn, agent_id: str, copy_dir) -> list[dict]:
 
 
 def in_force_for(rows: list, replaced: set, laptop: str, returned=frozenset()) -> dict:
-    """The hand-offs in force that go to `laptop`: {part id: the entry}. `returned` is the Handouts a GiveBack RETURNS."""
+    """The hand-offs in force that go to `laptop`: {part id: the entry}. `returned` is the Handouts a GiveBack RETURNS
+    (ids, or {id: time} as `handout.in_force` reads it); the rule of `handout.current` and this one is the same one."""
     from . import handout
     return {p: h for p, h in handout.in_force(rows, replaced, returned).items() if h["laptop"] == laptop}
 

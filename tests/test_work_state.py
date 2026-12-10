@@ -246,3 +246,19 @@ def test_the_real_seam_reads_answer_on_the_example_once_they_are_built(example, 
         assert all(p["state"] in workstate.STATES for p in ans["parts"])
     finally:
         page.stop()
+
+
+def test_a_give_back_older_than_a_handout_in_force_or_a_later_claim_shows_the_part_as_held():
+    """The state of a given-back part is stale once the part is handed on or claimed again, with or without a carrying link."""
+    new = {"handout": "handout-matthew-2", "laptop": "matthew", "by": "", "why": "w", "at": "2026-12-06T10:30:00Z", "brief": ""}
+    ans = built(opens={P4: GIVEBACK}, handouts={P4: new})
+    row = next(r for r in ans["parts"] if r["id"] == P4)
+    assert row["state"] == "held" and row["held"]["laptop"] == "matthew" and row["given_back"] is None
+    older = {**new, "at": "2026-12-06T09:59:59Z"}   # a Handout older than the give-back (a runner-up) is not the part handed on
+    assert next(r for r in built(opens={P4: GIVEBACK}, handouts={P4: older})["parts"] if r["id"] == P4)["state"] == "given_back"
+    claimed = {"helper": "agent-matthew-9", "name": "m", "laptop": "matthew", "tool": "claude-code", "parts": [P4],
+               "at": "2026-12-06T10:05:00Z"}
+    row = next(r for r in built(opens={P4: GIVEBACK}, tasks=[claimed])["parts"] if r["id"] == P4)
+    assert row["state"] == "held" and row["held"]["helper"] == "agent-matthew-9"
+    before = {**claimed, "at": "2026-12-06T09:00:00Z"}   # the helper that gave it back: its claim is older
+    assert next(r for r in built(opens={P4: GIVEBACK}, tasks=[before])["parts"] if r["id"] == P4)["state"] == "given_back"
