@@ -69,7 +69,7 @@ def a_record(tmp, gone=True, session="sess-1"):
     worktree = tmp / "wt"
     if not gone:
         worktree.mkdir()
-    return {"n": 1, "part": {"id": CHOICE_MATCH, "title": "Shift tables"}, "branch": "overnight/x/part",
+    return {"n": 1, "part": {"id": CHOICE_MATCH, "title": "History"}, "branch": "overnight/x/part",
             "worktree": str(worktree), "session": session,
             "checks": [{"round": 2, "results": [{"kind": "tests", "passed": False, "line": FAILING}]}]}
 
@@ -81,7 +81,7 @@ def turns(root):
     return query(root, "MATCH (t:TalkTurn) RETURN t.id AS id, t.kind AS kind, t.answer AS answer")
 
 
-SENTENCE = (f"“Shift tables” was given back: the run's check of its work failed ({FAILING}). "
+SENTENCE = (f"“History” was given back: the run's check of its work failed ({FAILING}). "
             f"Its note is all-nighter-notes/{CHOICE_MATCH}.md on overnight/x/part.")
 
 
@@ -131,13 +131,13 @@ def test_a_world_that_cannot_take_the_turn_says_so_and_the_card_is_still_made(wo
 
 def test_the_talk_line_cuts_the_headline_first_to_fit(tmp_path):
     long = "x" * 900
-    line = checks.talk_line({"id": "p", "title": "Shift tables"}, long, "all-nighter-notes/p.md", "overnight/x/p")
-    assert len(line) <= talkrecords.SENTENCE_MAX and line.startswith("“Shift tables” was given back")
+    line = checks.talk_line({"id": "p", "title": "History"}, long, "all-nighter-notes/p.md", "overnight/x/p")
+    assert len(line) <= talkrecords.SENTENCE_MAX and line.startswith("“History” was given back")
     assert line.endswith("Its note is all-nighter-notes/p.md on overnight/x/p.")
 
 
 def test_a_round_one_note_says_why_the_helper_was_not_sent_back_and_round_two_says_twice():
-    part, record = {"id": "p", "title": "Shift tables"}, {"branch": "b"}
+    part, record = {"id": "p", "title": "History"}, {"branch": "b"}
     stopping = checks.note_text(part, record, {"round": 1, "failing": ["x"], "not_sent_back": "the run is stopping"}, [], None, "/proj")
     assert "The check failed once, and the run did not send it back: the run is stopping, so the part was given back." in stopping
     other = checks.note_text(part, record, {"round": 1, "failing": ["x"], "not_sent_back": "its folder is gone"}, [], None, "/proj")

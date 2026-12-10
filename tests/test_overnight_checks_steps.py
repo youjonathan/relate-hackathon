@@ -84,7 +84,7 @@ def test_step_plan_says_when_there_is_no_tests_file(world, tmp_path, monkeypatch
     make_demo(world)
     plan = checks.step_plan(world.laptop, project_with(tmp_path, None), CAL, None, None)
     assert plan.runs == [] and [n["line"] for n in plan.notes] == [
-        "demo step 1 (“Open the calendar”) shows this part but this project has no demo-tests/tests.toml, so its test was not run"]
+        "demo step 1 (“Open the background saver”) shows this part but this project has no demo-tests/tests.toml, so its test was not run"]
     assert all(n["kind"] == "note" and n["passed"] is None for n in plan.notes)
 
 
@@ -93,7 +93,7 @@ def test_step_plan_says_when_a_step_has_no_table(world, tmp_path, monkeypatch):
     make_demo(world)
     plan = checks.step_plan(world.laptop, project_with(tmp_path, f'[steps."{S2}"]\nrun = "true"\n'), CAL, None, None)
     assert plan.runs == [] and [n["line"] for n in plan.notes] == [
-        "demo step 1 (“Open the calendar”) has no test in demo-tests/tests.toml"]
+        "demo step 1 (“Open the background saver”) has no test in demo-tests/tests.toml"]
 
 
 def test_step_plan_says_when_the_tests_file_cannot_be_read(world, tmp_path, monkeypatch):

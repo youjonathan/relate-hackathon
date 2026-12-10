@@ -56,7 +56,7 @@ def _night(kitchen, env, **more):
 def test_a_part_whose_items_pass_but_whose_test_fails_hears_the_line_and_merges_after_the_fix(kitchen, capsys):
     use_resume_wrapper(kitchen)
     add_list(kitchen, capsys)
-    _night(kitchen, {**ON, "STANDIN_RESULT_EXTRA": PASS_LINES + "\nCHANGED: shift-tables.txt",
+    _night(kitchen, {**ON, "STANDIN_RESULT_EXTRA": PASS_LINES + "\nCHANGED: history.txt",
                      "STANDIN_RESUME_WRITE": "fixed.txt",
                      "STANDIN_RESUME_EXTRA": PASS_LINES + "\nCHANGED: fixed.txt"})
     (record,) = kitchen.records()
@@ -101,7 +101,7 @@ def test_a_report_naming_a_file_its_branch_does_not_change_is_sent_back_with_one
     use_resume_wrapper(kitchen, test_script="")  # the test command always passes
     add_list(kitchen, capsys)
     _night(kitchen, {**ON, "STANDIN_RESULT_EXTRA": PASS_LINES + "\nCHANGED: src/not_there.py",
-                     "STANDIN_RESUME_EXTRA": PASS_LINES + "\nCHANGED: shift-tables.txt"})
+                     "STANDIN_RESUME_EXTRA": PASS_LINES + "\nCHANGED: history.txt"})
     (record,) = kitchen.records()
     first, second = record["checks"]
     assert first["then"] == "sent-back" and first["failing"] == [
@@ -117,7 +117,7 @@ def test_a_report_naming_a_file_its_branch_does_not_change_is_sent_back_with_one
 
 def test_all_passing_on_the_first_round_merges_with_one_round(kitchen, capsys):
     add_list(kitchen, capsys)
-    _night(kitchen, {**ON, "STANDIN_RESULT_EXTRA": PASS_LINES + "\nCHANGED: shift-tables.txt"})
+    _night(kitchen, {**ON, "STANDIN_RESULT_EXTRA": PASS_LINES + "\nCHANGED: history.txt"})
     (record,) = kitchen.records()
     (only,) = record["checks"]
     assert (only["round"], only["passed"], only["then"], only["failing"]) == (1, True, "merged", [])
@@ -406,7 +406,7 @@ def test_a_failing_demo_step_test_keeps_the_merge_out_and_asks_for_a_send_back_w
                                                                                          monkeypatch):
     toml = f'[steps."{S1}"]\nrun = "echo no-calendar; exit 1"\nlimit = 30\n'
     repo, record, result, sent, asked = a_merge_of_a_branch_with(tmp_path, demo_world, {"b.txt": "b\n"}, toml, monkeypatch)
-    line = "the test of demo step 1 (\u201cOpen the calendar\u201d) failed: no-calendar"
+    line = "the test of demo step 1 (\u201cOpen the background saver\u201d) failed: no-calendar"
     assert result["merged"] is False and result["reason"] == line
     (rnd,) = record["checks"]
     assert (rnd["round"], rnd["passed"], rnd["failing"], rnd["then"]) == (1, False, [line], "sent-back")
@@ -422,7 +422,7 @@ def test_a_branch_that_edits_the_demo_tests_file_does_not_change_its_own_check(t
         tmp_path, demo_world, {"b.txt": "b\n", "demo-tests/tests.toml": edited}, toml, monkeypatch)
     (rnd,) = record["checks"]
     assert result["merged"] is False and rnd["passed"] is False
-    assert rnd["failing"] == ["the test of demo step 1 (\u201cOpen the calendar\u201d) failed: still-failing"]
+    assert rnd["failing"] == ["the test of demo step 1 (\u201cOpen the background saver\u201d) failed: still-failing"]
     assert (repo / "demo-tests" / "tests.toml").read_text() == toml and asked == [rnd]
 
 
