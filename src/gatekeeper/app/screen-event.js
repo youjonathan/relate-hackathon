@@ -665,7 +665,6 @@
     if (!App.switchOn('research') || S.mode !== 'read' || !sc || !Array.isArray(sc.lines)) return '';
     var asked = U.askedLines(sc);
     if (!asked.length) return '';
-    if (sc.event && App.queue) App.queue.moment('writeup', { key: sc.event });   // the queue opens once for this event (queue.js)
     var waiting = asked.filter(function (l) { return l.waiting; }).length;
     return '<div class="ev-sec" id="ev-write">Before the write-up</div><div class="ev-ptr">' +
       (waiting ? esc(plural(waiting, 'question waits', 'questions wait')) + ' for the team. <span class="lk ev-link" data-go="#/research">' + (waiting === 1 ? 'Answer it' : 'Answer them') + ' on Research</span>'

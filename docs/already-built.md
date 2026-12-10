@@ -29,7 +29,7 @@ From the team's other helpers since this helper last heard:
 ```
 
    Emma's helper hears `Your task, Laptop link, added "sqlalchemy" and created "src/db.py", and Matthew's helper "shop-5e6f7a8b" (for History) added "peewee": both are about the database. A person on the team is asked whether they are the same thing.`
-5. The same moment, a card appears in the queue's "Your turn" panel for each person (kept by the queue, so each person answers or leaves it for themselves):
+5. The same moment, an item of kind `same-thing` is in `GET /api/queue` for each person (kept by the queue, so each person answers or leaves it for themselves). It has no screen:
 
 ```
 Is this the same thing? Emma's helper added "sqlalchemy" and created "src/db.py" for Laptop link, and Matthew's helper added "peewee" for History. Both are about the database.
@@ -41,7 +41,7 @@ Is this the same thing? Emma's helper added "sqlalchemy" and created "src/db.py"
 ## The switch
 `src/gatekeeper/app/switches.json` has `"built": false`. `alreadybuilt.switched_on()` reads it by the rule of `pageserver.switches()`: the file's line, then every name in `RELATE_SWITCHES_ON` turned on (`RELATE_SWITCHES_ON=built`); a file that cannot be read switches nothing on. It is a copy of that rule in our own module.
 
-With the switch off nothing a person sees or a helper hears changes. The hooks record no `Dependency`, `ADDED` or `CREATED`, ask `up` nothing new and add no text, and `GET /api/queue` has no such item (the read is not made). The only changes with it off are the kinds file and the helper slip lines: `./start` offers the kinds upgrade and a newer helper slip, as it did for research notes (`docs/start.md`, step 6). The card also needs the `queue` switch (`RELATE_SWITCHES_ON=queue,built`).
+With the switch off nothing a person sees or a helper hears changes. The hooks record no `Dependency`, `ADDED` or `CREATED`, ask `up` nothing new and add no text, and `GET /api/queue` has no such item (the read is not made). The only changes with it off are the kinds file and the helper slip lines: `./start` offers the kinds upgrade and a newer helper slip, as it did for research notes (`docs/start.md`, step 6).
 
 ## What is recorded
 Three additions to `kinds/team.toml` (`docs/kinds.md`), none of them signed: the kind `Dependency` (`name`, written `<manager>:<name>`, such as `pypi:sqlalchemy` or `npm:pg`; one item per name), and the links `ADDED` from Work to Dependency and `CREATED` from Work to File. The File item and its `CHANGED` link are made as for any changed file. The slip lines are `alreadybuilt.SLIP_LINES`: `add Dependency (name)`, `link Work ADDED Dependency` and `link Work CREATED File`, appended to `hooks.SLIP_LINES`.
@@ -92,7 +92,7 @@ Two pieces of work are a pair when each added or created something of one catego
 The family and role tables are in `builtstate.py`.
 
 ## The card
-With the `built` and `queue` switches on, `GET /api/queue` has one item of kind `same-thing` for each pair of pieces of work from `builtstate.same_kind` (`docs/page-data.md`). It shows where the team's other cards show, in the queue's "Your turn" panel (`docs/app-screens.md`). Its two buttons are "Same thing: make a change", which opens New change (`#/new`) where the person writes what stays, and "Not the same", the queue's leave. Pressing "Same thing: make a change" first posts `{"opened": id}` to the queue's seen route (kept like the leave, on this laptop), so the card leaves the person's queue once they act, and then goes to New change. A card the person has never been asked (it is not among the items the queue has counted as asked) counts as new since their last look, whatever its time, so the "Since you last looked" moment names it. Leaving is kept for the person on this laptop (`POST /api/queue/seen` with `{"dismiss": id}`); it is not shared, and it changes nothing the helpers hear. A new pair of work is a new card. A store whose kinds have no `Dependency` gives no card; any other read error is raised, never read as "nothing built".
+With the `built` switch on, `GET /api/queue` has one item of kind `same-thing` for each pair of pieces of work from `builtstate.same_kind` (`docs/page-data.md`). It has no screen (`docs/app-screens.md`, "The queue"). Leaving is kept for the person on this laptop (`POST /api/queue/seen` with `{"dismiss": id}`); it is not shared, and it changes nothing the helpers hear. A new pair of work is a new card. A store whose kinds have no `Dependency` gives no card; any other read error is raised, never read as "nothing built".
 
 ## The reads
 `builtstate.facts_for(conn, agent_id)` returns four lists for one Agent, newest first, at most 200 each: `dependencies`, `files`, `same_file` and `same_kind`. "Others" are the Agents that are not the listener, share no Work with it, and are not the same person on a part the listener's Work serves (the first line under "What a helper hears"). Pairs from `same_kind` leave out two pieces of work whose Agents share a person and a part in the same way. `builtstate.same_kind(conn)` returns every pair across the team, once for each category and pair of pieces of work, which is what the card reads. Both are read-only, a handful of queries each, with no lock, and work while `up` runs. They answer with nothing only for a store whose kinds lack `Dependency` (it still answers a read of its Agents); a store that fails any other read raises the error.
@@ -108,4 +108,4 @@ With the `built` and `queue` switches on, `GET /api/queue` has one item of kind 
 
 ## Tests and checks
 - `tests/test_already_built.py` (manifests, names, categories, the text, the cap), `tests/test_already_built_hooks.py` (the hooks against a real running `up`), `tests/test_built_reads.py` (`facts_for` and `same_kind`), `tests/test_queue_same_thing.py` (the card in the queue's answer) and `tests/test_screen_queue_same_thing.py` (the card's buttons, in `node`).
-- `tools/already-built-check/` (`README.md`): `card_still.py` makes a team copy with the story above, runs `up` and the page server, and saves a picture of the card and of New change opening from its button, in headless Chromium; `heard.py` plays the story with real hooks against a real `up` and saves the text each helper hears at each step as `heard.txt`, also with the switch off.
+- `tools/already-built-check/` (`README.md`): `heard.py` plays the story with real hooks against a real `up` and saves the text each helper hears at each step as `heard.txt`, also with the switch off.
