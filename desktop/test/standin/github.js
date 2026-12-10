@@ -18,7 +18,7 @@ http.createServer((req, res) => {
       polls += 1; note(`poll ${polls}`);
       return send(200, polls < 2 ? { error: 'authorization_pending' } : { access_token: 'standin-token', token_type: 'bearer', scope: 'write:ssh_signing_key' });
     }
-    if (req.method === 'GET' && req.url === '/user') { note(`auth=${req.headers.authorization ? 'bearer' : 'none'}`); return send(200, { login: 'maya-gh', id: 4242 }); }
+    if (req.method === 'GET' && req.url === '/user') { note(`auth=${req.headers.authorization ? 'bearer' : 'none'}`); return send(200, { login: 'jonathan-gh', id: 4242 }); }
     if (req.method === 'POST' && req.url === '/user/ssh_signing_keys') { const k = JSON.parse(body); keys.push(k); note(`title=${k.title}`); return send(201, { id: keys.length, title: k.title, key: k.key }); }
     if (req.method === 'GET' && req.url === '/_keys') return send(200, keys);
     note('unknown'); send(404, { message: 'not found' });

@@ -9,7 +9,7 @@ import hashlib
 from test_screen_event import ITEMS, answer, run, text
 
 SCREEN_HASHES = {"plain": "a9f27d0ae9849973", "many": "8c47279dfbfa75fe", "no event": "cc960e88889cfcab"}
-MANY = [{"id": "s1", "title": "Open the calendar", "state": "worked"}, {"id": "s2", "title": "See the shift tables", "state": "broken by a cut"},
+MANY = [{"id": "s1", "title": "Paste from the keyboard row", "state": "worked"}, {"id": "s2", "title": "See the history", "state": "broken by a cut"},
         {"id": "s3", "title": "Pay", "state": "never run"}, {"id": "s4", "title": "Sync", "state": "run it again"}]
 
 
@@ -41,35 +41,35 @@ def test_with_the_switch_off_the_screen_is_what_it_was():
 
 
 def test_a_passed_test_shows_its_line_and_never_its_output():
-    html = shown({"id": "s1", "title": "Open the calendar", "state": "worked", "test": result_of("passed", "Passed on kiri at 11:20, 3.2 seconds.")})
+    html = shown({"id": "s1", "title": "Paste from the keyboard row", "state": "worked", "test": result_of("passed", "Passed on kiri at 11:20, 3.2 seconds.")})
     assert "Passed on kiri at 11:20, 3.2 seconds." in text(html)
     assert "SECRET OUTPUT" not in html and "worked" in text(html)
 
 
 def test_a_failed_test_has_its_own_word_and_a_square_mark_apart_from_a_cut():
-    failed = shown({"id": "s1", "title": "Open the calendar", "state": "broken (test failed)", "test": result_of("failed", "Failed on kiri at 11:20 (exit 1).")})
+    failed = shown({"id": "s1", "title": "Paste from the keyboard row", "state": "broken (test failed)", "test": result_of("failed", "Failed on kiri at 11:20 (exit 1).")})
     t = text(failed)
     assert "A demo step, test failed" in t and "broken (test failed)" in t and "Failed on kiri at 11:20 (exit 1)." in t
     assert 'class="dot stop ev-sq"' in failed
-    cut = shown({"id": "s1", "title": "Open the calendar", "state": "broken by a cut"})
+    cut = shown({"id": "s1", "title": "Paste from the keyboard row", "state": "broken by a cut"})
     assert "A demo step, broken by a cut" in text(cut) and "ev-sq" not in cut and "test failed" not in text(cut)
 
 
 def test_a_timed_out_test_and_a_step_with_no_result():
-    timed = shown({"id": "s1", "title": "Open the calendar", "state": "broken (test failed)", "test": result_of("timed out", "Timed out on kiri at 11:20 after 60 seconds.", exit_code=None)})
+    timed = shown({"id": "s1", "title": "Paste from the keyboard row", "state": "broken (test failed)", "test": result_of("timed out", "Timed out on kiri at 11:20 after 60 seconds.", exit_code=None)})
     assert "Timed out on kiri at 11:20 after 60 seconds." in text(timed) and "test failed" in text(timed)
-    none = shown({"id": "s1", "title": "Open the calendar", "state": "never run", "test": None})
-    assert text(none).count("Shown by") == 1 and "Open the calendar”, never run." in text(none)
+    none = shown({"id": "s1", "title": "Paste from the keyboard row", "state": "never run", "test": None})
+    assert text(none).count("Shown by") == 1 and "Paste from the keyboard row”, never run." in text(none)
 
 
 def test_a_cut_step_that_also_has_a_failed_test_shows_the_cut_and_the_line():
-    html = shown({"id": "s1", "title": "Open the calendar", "state": "broken by a cut", "test": result_of("failed", "Failed on kiri at 11:20 (exit 1).")})
+    html = shown({"id": "s1", "title": "Paste from the keyboard row", "state": "broken by a cut", "test": result_of("failed", "Failed on kiri at 11:20 (exit 1).")})
     t = text(html)
     assert "A demo step, broken by a cut" in t and "Failed on kiri at 11:20 (exit 1)." in t and "ev-sq" not in html
 
 
 def test_the_line_is_text_not_markup():
     bad = '<img src=x onerror=alert(1)>'
-    html = shown({"id": "s1", "title": "Open the calendar", "state": "broken (test failed)", "test": result_of("failed", bad + "\nsecond line")})
+    html = shown({"id": "s1", "title": "Paste from the keyboard row", "state": "broken (test failed)", "test": result_of("failed", bad + "\nsecond line")})
     assert "<img" not in html and "&lt;img src=x onerror=alert(1)&gt;" in html
     assert "\n" not in html.split("Shown by")[1].split("</div>")[0]

@@ -1,5 +1,5 @@
 // "From Talk" on a change's page (docs/talk.md): with the switch `talk` on, a change that a person confirmed from what Talk
-// drafted shows one line, "From Talk: Maya asked at 11:02: “…”", linking to that turn in Talk. App.talkRecord(versionId)
+// drafted shows one line, "From Talk: Jonathan asked at 11:02: “…”", linking to that turn in Talk. App.talkRecord(versionId)
 // returns the line's html ('' with the switch off or when no turn led to the change). It reads GET /api/talk (each turn's
 // `became`: the ids of the changes it led to) every 10 s while its screen is shown, and starts that read itself, only with
 // the switch on. Every text from the server is set as text, never as markup. A classic script that registers with window.App.

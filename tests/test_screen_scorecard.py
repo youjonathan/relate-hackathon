@@ -21,14 +21,14 @@ def line(id_, name, kind, points=20, **kw):
     return l
 
 
-CHECK = {"id": "check-1", "given": "15", "found": "The demo runs end to end.", "proof": "https://x.example/run/1", "by": "crew judge", "person": "maya", "at": "2026-12-05T12:00:00Z"}
-YES = {"id": "judgment-1", "answer": "yes", "words": "Volunteers would use it.", "by": "maya", "at": "2026-12-05T12:30:00Z", "evidence": []}
+CHECK = {"id": "check-1", "given": "15", "found": "The demo runs end to end.", "proof": "https://x.example/run/1", "by": "crew judge", "person": "jonathan", "at": "2026-12-05T12:00:00Z"}
+YES = {"id": "judgment-1", "answer": "yes", "words": "People would use it.", "by": "jonathan", "at": "2026-12-05T12:30:00Z", "evidence": []}
 LINES = [
     line("l-fn", "Functionality", "checkable", check=CHECK),
     line("l-doc", "Documentation", "checkable"),
     line("l-use", "Usefulness", "judgment", waiting=True),
     line("l-cre", "Creativity", "judgment", judgment=YES),
-    line("l-rel", "Relate", "mixed", waiting=True, facts={"note": "note-f", "title": "Features used", "summary": "Three of five features are used.", "by": "crew judge", "person": "maya", "at": "2026-12-05T12:00:00Z"}),
+    line("l-rel", "Relate", "mixed", waiting=True, facts={"note": "note-f", "title": "Features used", "summary": "Three of five features are used.", "by": "crew judge", "person": "jonathan", "at": "2026-12-05T12:00:00Z"}),
     line("l-x", "Polish", "judgment", tagged=False, waiting=True),
 ]
 
@@ -69,7 +69,7 @@ def test_a_checkable_line_shows_given_of_points_its_finding_its_proof_and_the_no
     s = opened(ans())
     t = text(block(s, "Functionality"))
     assert "Checkable" in t and "20 points" in t and "15 of 20" in t and "Found: The demo runs end to end." in t
-    assert "Proof https://x.example/run/1" in t and 'href="https://x.example/run/1"' in block(s, "Functionality") and "by the crew\u2019s judge (Maya\u2019s crew)" in t and "Crew judge" not in t and "by Maya" not in t
+    assert "Proof https://x.example/run/1" in t and 'href="https://x.example/run/1"' in block(s, "Functionality") and "by the crew\u2019s judge (Jonathan\u2019s crew)" in t and "Crew judge" not in t and "by Jonathan" not in t
     assert "not checked yet" in text(block(s, "Documentation"))
 
 
@@ -82,7 +82,7 @@ def test_a_proof_that_is_not_a_web_address_is_text_not_a_link():
 def test_a_judgment_line_shows_the_persons_answer_who_and_when_or_that_it_is_needed_and_never_a_number():
     s = run(ans())["screen"]
     t = text(block(s, "Creativity"))
-    assert "Yes" in t and "Volunteers would use it." in t and "Maya" in t and "12:30" in t
+    assert "Yes" in t and "People would use it." in t and "Jonathan" in t and "12:30" in t
     assert "Your answer" in text(block(s, "Usefulness")) and "rs-need" in block(s, "Usefulness")
     sneaky = [line("l-use", "Usefulness", "judgment", waiting=True, check=dict(CHECK, given="99"), score={"given": "99"})]
     b = text(block(run(ans(sneaky))["screen"], "Usefulness"))
@@ -94,7 +94,7 @@ def test_a_mixed_line_shows_the_facts_note_summary_and_the_persons_answer_or_tha
     b = block(s, "Relate")
     t = text(b)
     assert "Mixed" in t and "Features used" in t and "Three of five features are used." in t and "Your answer" in t
-    assert "by the crew\u2019s judge (Maya\u2019s crew)" in t and "by Maya" not in t
+    assert "by the crew\u2019s judge (Jonathan\u2019s crew)" in t and "by Jonathan" not in t
     assert 'data-go="#/research/note-f"' in b
     answered = [line("l-rel", "Relate", "mixed", judgment=dict(YES, answer="no", words="Only two matter."))]
     t = text(block(run(ans(answered))["screen"], "Relate"))
@@ -135,6 +135,6 @@ def test_everything_from_the_server_is_escaped():
 
 
 def test_a_check_that_could_not_be_read_says_so_and_never_shows_a_number():
-    l = [line("l-fn", "Functionality", "checkable", check={"id": "check-9", "given": None, "unreadable": True, "found": "x", "proof": None, "by": "crew judge", "person": "maya", "at": "2026-12-05T12:00:00Z"})]
+    l = [line("l-fn", "Functionality", "checkable", check={"id": "check-9", "given": None, "unreadable": True, "found": "x", "proof": None, "by": "crew judge", "person": "jonathan", "at": "2026-12-05T12:00:00Z"})]
     t = text(block(run(ans(l))["screen"], "Functionality"))
     assert "a check that could not be read" in t and "not checked yet" not in t and " of 20" not in t

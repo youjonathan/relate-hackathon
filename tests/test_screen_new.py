@@ -118,7 +118,7 @@ const snap = () => ({ hash, tb: els.tb ? els.tb.innerHTML : '', screen: els.scr 
 })();
 """
 
-VER = "version-maya-aaaa1111"
+VER = "version-jonathan-aaaa1111"
 SERVED = "2026-12-01T12:00:00Z"
 
 
@@ -143,26 +143,26 @@ def challenge_of(text: str) -> str:
     return b64u(hashlib.sha256(text.encode("utf-8")).digest())
 
 
-PARTS = [("choice-cal", "Calendar view", VER), ("choice-drag", "Drag-to-swap", "choice-cal"),
-         ("choice-goog", "Google sign-in", VER), ("choice-rem", "Reminders", VER), ("choice-dash", "Dashboard", VER)]
-NOTES = [{"part": "choice-rem", "name": "Reminders", "text": "Reminders knows volunteers by Google sign-in"},
-         {"part": "choice-dash", "name": "Dashboard", "text": "Organizers see who is coming"}]
-PRODUCT = "A food bank fills its volunteer shifts in an app."
+PARTS = [("choice-bgs", "Background saver", VER), ("choice-alert", "Copy alerts", "choice-bgs"),
+         ("choice-acct", "Account sign-in", VER), ("choice-link", "Laptop link", VER), ("choice-pins", "Pins", VER)]
+NOTES = [{"part": "choice-link", "name": "Laptop link", "text": "Laptop link follows your copies by Account sign-in"},
+         {"part": "choice-pins", "name": "Pins", "text": "Pinned copies stay at the top"}]
+PRODUCT = "Everything you copy on your iPhone is saved in one app."
 
 
-def answers(first=False, person="maya", helpers=None):
+def answers(first=False, person="jonathan", helpers=None):
     a = {
-        "/api/copies": {"copy": "maya-desk", "replay_of": None, "served_at": SERVED, "own_records": 1, "person": person, "others": []},
+        "/api/copies": {"copy": "jonathan-desk", "replay_of": None, "served_at": SERVED, "own_records": 1, "person": person, "others": []},
         "/api/helpers": {"helpers": helpers if helpers is not None else [
-            {"id": "h-priya", "name": "priya-claude", "tool": "claude-code", "person": "priya", "laptop": "priya-laptop", "works": []},
-            {"id": "h-theo", "name": "theo-codex-1", "tool": "codex", "person": "theo", "laptop": "theo-laptop", "works": []},
-            {"id": "h-maya", "name": "maya-opencode", "tool": "opencode", "person": "maya", "laptop": "maya-laptop", "works": []},
+            {"id": "h-emma", "name": "emma-claude", "tool": "claude-code", "person": "emma", "laptop": "emma-laptop", "works": []},
+            {"id": "h-matthew", "name": "matthew-codex-1", "tool": "codex", "person": "matthew", "laptop": "matthew-laptop", "works": []},
+            {"id": "h-jonathan", "name": "jonathan-opencode", "tool": "opencode", "person": "jonathan", "laptop": "jonathan-laptop", "works": []},
             {"id": "h-none", "name": "loose-helper", "tool": "codex", "person": None, "laptop": "other", "works": []}]},
     }
     if first:
         a["/api/changes"] = {"changes": []}
         return a
-    a["/api/changes"] = {"changes": [{"id": VER, "sentence": "Volunteers sign up in an app", "idea": "Shift Match", "signer": "maya",
+    a["/api/changes"] = {"changes": [{"id": VER, "sentence": "An app saves everything you copy", "idea": "Clipboard", "signer": "jonathan",
                                       "at": SERVED, "current": True, "replaces": [], "product": PRODUCT,
                                       "part_notes": NOTES, "drop_reasons": []}]}
     a["/api/graph?version=" + VER] = {
@@ -208,22 +208,22 @@ def click(nw, **kw):
 # ---- the statement the server would return, and the canned replies ----
 
 def statement(**over):
-    st = {"what": "change of mind", "person": "maya", "copy": "maya-desk", "version": "version-maya-bbbb2222", "idea": "idea-maya-1",
-          "sentence": "Volunteers sign up by text message", "reason": "Nobody installs an app", "replaces": VER,
-          "stays": ["choice-dash", "choice-goog", "choice-rem"], "goes": ["choice-cal"],
-          "adds": ["choice-maya-t1|version-maya-bbbb2222|Texts"],
-          "product": "A food bank fills its volunteer shifts by text message.",
-          "part_notes": ["choice-dash|Organizers see who is coming", "choice-maya-t1|Reply YES to take a shift",
-                         "choice-rem|Reminders knows volunteers by phone number"],
-          "drop_reasons": ["choice-cal|Nobody opens a calendar|"]}
+    st = {"what": "change of mind", "person": "jonathan", "copy": "jonathan-desk", "version": "version-jonathan-bbbb2222", "idea": "idea-jonathan-1",
+          "sentence": "You paste earlier copies from the keyboard", "reason": "Nobody opens a clipboard app in the middle of typing", "replaces": VER,
+          "stays": ["choice-pins", "choice-acct", "choice-link"], "goes": ["choice-bgs"],
+          "adds": ["choice-jonathan-t1|version-jonathan-bbbb2222|Keyboard row"],
+          "product": "Everything you copied today is one tap away, in a row above the keyboard.",
+          "part_notes": ["choice-pins|Pinned copies stay at the top", "choice-jonathan-t1|Tap a copy to paste it",
+                         "choice-link|Laptop link follows your copies by device name"],
+          "drop_reasons": ["choice-bgs|Nobody opens a saver|"]}
     st.update(over)
     return {k: v for k, v in st.items() if v is not None}
 
 
 PREVIEW = {"agents": [
-    {"id": "h-priya", "name": "priya-claude", "answer": "stop"},
-    {"id": "h-theo", "name": "theo-codex-1", "answer": "stop"},
-    {"id": "h-maya", "name": "maya-opencode", "answer": "warning"},
+    {"id": "h-emma", "name": "emma-claude", "answer": "stop"},
+    {"id": "h-matthew", "name": "matthew-codex-1", "answer": "stop"},
+    {"id": "h-jonathan", "name": "jonathan-opencode", "answer": "warning"},
     {"id": "h-none", "name": "loose-helper", "answer": "carry on"}], "coverage": {}}
 
 
@@ -235,64 +235,64 @@ def drafted(st, preview=PREVIEW, first=False):
     return text, posts
 
 
-FILL = [type_("sentence", "Volunteers sign up by text message"), type_("reason", "Nobody installs an app")]
+FILL = [type_("sentence", "You paste earlier copies from the keyboard"), type_("reason", "Nobody opens a clipboard app in the middle of typing")]
 
 
 # ---- 1. step 1: the fields sent ----
 
 def test_a_replacing_version_sends_exactly_the_draft_the_person_wrote(tmp_path):
     steps = FILL + [
-        click("drop", id="choice-cal"), type_("dw:choice-cal", "Nobody opens a calendar"),
-        click("add"), type_("at:1", "Texts"), type_("ad:1", "Reply YES to take a shift"),
+        click("drop", id="choice-bgs"), type_("dw:choice-bgs", "Nobody opens a saver"),
+        click("add"), type_("at:1", "Keyboard row"), type_("ad:1", "Tap a copy to paste it"),
         click("add"), type_("at:2", "Plain"),
-        type_("product", "A food bank fills its volunteer shifts by text message."),
+        type_("product", "Everything you copied today is one tap away, in a row above the keyboard."),
         {"nw": "review"}]
     out = run({"steps": steps, "posts": {"/api/drafts": {"status": 422, "body": {"ok": False, "reason": "no"}}}}, tmp_path)
     body = drafts_posts(out)[0]["body"]
     assert body == {
-        "sentence": "Volunteers sign up by text message", "reason": "Nobody installs an app", "replaces": VER,
-        "goes": ["choice-cal"], "drop_reasons": [["choice-cal", "Nobody opens a calendar", ""]],
-        "add": ["Texts", "Plain"],
+        "sentence": "You paste earlier copies from the keyboard", "reason": "Nobody opens a clipboard app in the middle of typing", "replaces": VER,
+        "goes": ["choice-bgs"], "drop_reasons": [["choice-bgs", "Nobody opens a saver", ""]],
+        "add": ["Keyboard row", "Plain"],
         # every kept part carries its current description; the dropped part and the part nested under it carry none
-        "part_notes": [["choice-rem", NOTES[0]["text"]], ["choice-dash", NOTES[1]["text"]], ["Texts", "Reply YES to take a shift"]],
-        "product": "A food bank fills its volunteer shifts by text message."}
+        "part_notes": [["choice-link", NOTES[0]["text"]], ["choice-pins", NOTES[1]["text"]], ["Keyboard row", "Tap a copy to paste it"]],
+        "product": "Everything you copied today is one tap away, in a row above the keyboard."}
     assert "person" not in body
 
 
 def test_nothing_dropped_and_the_product_left_alone_carries_the_current_text(tmp_path):
     out = run({"steps": FILL + [click("review")], "posts": {"/api/drafts": {"status": 422, "body": {"ok": False, "reason": "no"}}}}, tmp_path)
     assert drafts_posts(out)[0]["body"] == {
-        "sentence": "Volunteers sign up by text message", "reason": "Nobody installs an app", "replaces": VER,
-        "part_notes": [["choice-rem", NOTES[0]["text"]], ["choice-dash", NOTES[1]["text"]]], "product": PRODUCT}
+        "sentence": "You paste earlier copies from the keyboard", "reason": "Nobody opens a clipboard app in the middle of typing", "replaces": VER,
+        "part_notes": [["choice-link", NOTES[0]["text"]], ["choice-pins", NOTES[1]["text"]]], "product": PRODUCT}
 
 
 def test_keep_after_drop_undoes_it_and_an_empty_drop_reason_is_not_sent(tmp_path):
-    steps = FILL + [click("drop", id="choice-goog"), click("drop", id="choice-cal"), click("keep", id="choice-cal"), click("review")]
+    steps = FILL + [click("drop", id="choice-acct"), click("drop", id="choice-bgs"), click("keep", id="choice-bgs"), click("review")]
     out = run({"steps": steps, "posts": {"/api/drafts": {"status": 422, "body": {"ok": False, "reason": "no"}}}}, tmp_path)
     body = drafts_posts(out)[0]["body"]
-    assert body["goes"] == ["choice-goog"] and "drop_reasons" not in body
+    assert body["goes"] == ["choice-acct"] and "drop_reasons" not in body
 
 
 def test_an_added_part_without_a_description_or_a_title_and_a_removed_one(tmp_path):
-    steps = FILL + [click("add"), type_("at:1", "Texts"), click("add"), type_("ad:2", "no title, so it is not sent"),
+    steps = FILL + [click("add"), type_("at:1", "Keyboard row"), click("add"), type_("ad:2", "no title, so it is not sent"),
                     click("add"), type_("at:3", "Gone"), click("rm", key=3), click("review")]
     out = run({"steps": steps, "posts": {"/api/drafts": {"status": 422, "body": {"ok": False, "reason": "no"}}}}, tmp_path)
     body = drafts_posts(out)[0]["body"]
-    assert body["add"] == ["Texts"]
-    assert [n for n in body["part_notes"] if n[0] == "Texts"] == []
+    assert body["add"] == ["Keyboard row"]
+    assert [n for n in body["part_notes"] if n[0] == "Keyboard row"] == []
 
 
 def test_a_first_version_sends_the_idea_name_and_only_added_parts(tmp_path):
-    steps = [type_("name", "Shift Match"), type_("sentence", "Volunteers sign up in an app"),
-             type_("product", "A food bank fills shifts."), click("add"), type_("at:1", "Calendar"), type_("ad:1", "Pick a day"),
+    steps = [type_("name", "Clipboard"), type_("sentence", "An app saves everything you copy"),
+             type_("product", "An app saves your copies."), click("add"), type_("at:1", "Background saver"), type_("ad:1", "Pick a copy"),
              click("review")]
-    st = statement(replaces="", idea_title="Shift Match", stays=[], goes=[], reason="", part_notes=[], drop_reasons=[],
-                   adds=["choice-maya-c1|version-maya-bbbb2222|Calendar"])
+    st = statement(replaces="", idea_title="Clipboard", stays=[], goes=[], reason="", part_notes=[], drop_reasons=[],
+                   adds=["choice-jonathan-c1|version-jonathan-bbbb2222|Background saver"])
     text, posts = drafted(st, first=True)
     out = run({"answers": answers(first=True), "steps": steps, "posts": posts}, tmp_path)
     assert drafts_posts(out)[0]["body"] == {
-        "sentence": "Volunteers sign up in an app", "reason": "", "idea_title": "Shift Match", "add": ["Calendar"],
-        "part_notes": [["Calendar", "Pick a day"]], "product": "A food bank fills shifts."}
+        "sentence": "An app saves everything you copy", "reason": "", "idea_title": "Clipboard", "add": ["Background saver"],
+        "part_notes": [["Background saver", "Pick a copy"]], "product": "An app saves your copies."}
     assert "/api/drafts/" + st["version"] + "/preview" not in paths(out)   # nothing to compare
     assert "You are about to confirm" in out["screen"] and "On confirming" not in out["screen"]
 
@@ -305,15 +305,15 @@ def test_a_first_version_step_has_no_keep_or_drop_list_and_asks_for_a_name(tmp_p
 
 
 def test_step_one_is_drawn_from_the_data(tmp_path):
-    out = run({"steps": [click("drop", id="choice-cal"), click("add"), type_("at:1", "Texts"), {"nw": "keep", "id": "none", "snap": True}]}, tmp_path)
+    out = run({"steps": [click("drop", id="choice-bgs"), click("add"), type_("at:1", "Keyboard row"), {"nw": "keep", "id": "none", "snap": True}]}, tmp_path)
     s = out["steps"][-1]["screen"]
-    assert "What Shift Match becomes" in s and 'placeholder="Say why"' in s and '<span class="tag">Draft</span>' in s
-    assert "Calendar view" in s and "dropped with Calendar view" in s and "Why it goes" in s
-    assert "Kept: Dashboard, Google sign-in, Reminders" in s
-    assert "2 dropped, 1 new, 3 kept" in s and "Confirming as" in s and "Maya" in s and "Review and confirm" in s
+    assert "What Clipboard becomes" in s and 'placeholder="Say why"' in s and '<span class="tag">Draft</span>' in s
+    assert "Background saver" in s and "dropped with Background saver" in s and "Why it goes" in s
+    assert "Kept: Pins, Account sign-in, Laptop link" in s
+    assert "2 dropped, 1 new, 3 kept" in s and "Confirming as" in s and "Jonathan" in s and "Review and confirm" in s
     assert "What you gave it" not in s and "Accept all" not in s
     assert out["tb"].count("Discard") == 1 and 'data-go="#/notes"' in out["tb"]
-    assert 'data-nw="drop" data-id="choice-cal"' in s
+    assert 'data-nw="drop" data-id="choice-bgs"' in s
 
 
 def test_the_old_product_text_is_struck_through_only_once_it_is_edited(tmp_path):
@@ -363,15 +363,15 @@ def test_step_two_shows_what_the_statement_holds_not_what_the_form_held(tmp_path
     out = run({"steps": FILL + [click("review", snap=True)], "posts": posts}, tmp_path)
     s = out["screen"]
     assert "Words only the server&#39;s statement has" in s or "Words only the server's statement has" in s
-    assert "Volunteers sign up by text message</div>" not in s    # the form's sentence is not shown
+    assert "You paste earlier copies from the keyboard</div>" not in s    # the form's sentence is not shown
     assert paths(out) == ["/api/drafts", "/api/drafts/" + st["version"] + "/preview"]
     assert "You are about to confirm" in s
     # the summary row: dropped (with what is nested under it), new, kept
-    assert '<span class="k red">Dropped</span><span class="nw-cut" title="Calendar view">Calendar view,</span> <span class="nw-cut" title="Drag-to-swap">' in s
-    assert '<span class="k acc">New</span><span class="nw-cut" title="Texts">Texts</span>' in s and "3 kept" in s
-    assert '<span class="t3">Why</span><span>Nobody installs an app' in s   # the signed reason, read from the statement
-    assert "Shift Match becomes: " in s and "by text message." in s
-    assert "Confirmed changes can’t be edited, only replaced." in s and "Confirm as Maya" in s and "See what it reaches" not in s
+    assert '<span class="k red">Dropped</span><span class="nw-cut" title="Background saver">Background saver,</span> <span class="nw-cut" title="Copy alerts">' in s
+    assert '<span class="k acc">New</span><span class="nw-cut" title="Keyboard row">Keyboard row</span>' in s and "3 kept" in s
+    assert '<span class="t3">Why</span><span>Nobody opens a clipboard app in the middle of typing' in s   # the signed reason, read from the statement
+    assert "Clipboard becomes: " in s and "from the keyboard." in s
+    assert "Confirmed changes can’t be edited, only replaced." in s and "Confirm as Jonathan" in s and "See what it reaches" not in s
     assert out["tb"].count("Discard") == 0
 
 
@@ -380,13 +380,13 @@ def test_step_two_groups_the_preview_and_names_who_sees_why(tmp_path):
     out = run({"steps": FILL + [click("review")], "posts": posts}, tmp_path)
     s = out["screen"]
     assert "Will stop<span class=\"n\">2</span>" in s and "Will be warned<span class=\"n\">1</span>" in s and "Will carry on<span class=\"n\">1</span>" in s
-    assert "priya-claude" in s and "theo-codex-1" in s
-    assert '<b>maya-opencode</b><span class="o">yours</span>' in s
-    assert "Priya and Theo see why on their laptops." in s and "A stopped helper pauses. Nothing is deleted." in s
+    assert "emma-claude" in s and "matthew-codex-1" in s
+    assert '<b>jonathan-opencode</b><span class="o">yours</span>' in s
+    assert "Emma and Matthew see why on their laptops." in s and "A stopped helper pauses. Nothing is deleted." in s
 
 
 def test_the_see_why_half_is_left_out_when_a_stopped_helper_has_no_owner(tmp_path):
-    preview = {"agents": [{"id": "h-priya", "name": "priya-claude", "answer": "stop"}, {"id": "h-none", "name": "loose-helper", "answer": "stop"}]}
+    preview = {"agents": [{"id": "h-emma", "name": "emma-claude", "answer": "stop"}, {"id": "h-none", "name": "loose-helper", "answer": "stop"}]}
     text, posts = drafted(statement(), preview=preview)
     out = run({"steps": FILL + [click("review")], "posts": posts}, tmp_path)
     s = out["screen"]
@@ -398,18 +398,18 @@ def test_step_two_note_rows_show_only_descriptions_that_differ_and_the_drop_reas
     out = run({"steps": FILL + [click("review")], "posts": posts}, tmp_path)
     s = out["screen"]
     assert s.count('<span class="tag">Note</span>') == 2
-    assert "Texts: Reply YES to take a shift" in s and "Reminders: Reminders knows volunteers by phone number" in s
-    assert s.index("Reminders: ") < s.index("Texts: ")      # the parts list's order: existing parts, then new ones
-    assert "Organizers see who is coming" not in s               # unchanged from the current version
-    assert '<span class="tag nw-cut" title="Calendar view">Calendar view</span><span class="s12 t2">Nobody opens a calendar' in s
+    assert "Keyboard row: Tap a copy to paste it" in s and "Laptop link: Laptop link follows your copies by device name" in s
+    assert s.index("Laptop link: ") < s.index("Keyboard row: ")      # the parts list's order: existing parts, then new ones
+    assert "Pinned copies stay at the top" not in s               # unchanged from the current version
+    assert '<span class="tag nw-cut" title="Background saver">Background saver</span><span class="s12 t2">Nobody opens a saver' in s
 
 
 def test_step_two_for_a_first_version_has_no_on_signing(tmp_path):
-    st = statement(replaces="", idea_title="Shift Match", stays=[], goes=[], reason="", drop_reasons=[], part_notes=["choice-maya-t1|Reply YES"])
+    st = statement(replaces="", idea_title="Clipboard", stays=[], goes=[], reason="", drop_reasons=[], part_notes=["choice-jonathan-t1|Tap to paste"])
     text, posts = drafted(st, first=True)
-    out = run({"answers": answers(first=True), "steps": [type_("name", "Shift Match"), type_("sentence", "x"), click("review")], "posts": posts}, tmp_path)
+    out = run({"answers": answers(first=True), "steps": [type_("name", "Clipboard"), type_("sentence", "x"), click("review")], "posts": posts}, tmp_path)
     s = out["screen"]
-    assert "On confirming" not in s and "Shift Match becomes: " in s and s.count('<span class="tag">Note</span>') == 1
+    assert "On confirming" not in s and "Clipboard becomes: " in s and s.count('<span class="tag">Note</span>') == 1
     assert "kept" not in s.split("You are about to confirm")[1].split("np-f")[0]
 
 
@@ -417,7 +417,7 @@ def test_back_returns_to_step_one_with_the_form_as_it_was_and_esc_does_the_same(
     text, posts = drafted(statement())
     out = run({"steps": FILL + [click("review"), {"nw": "back", "snap": True}, click("review"), {"key_": "Escape", "snap": True}], "posts": posts}, tmp_path)
     for snap in out["steps"]:
-        assert "Volunteers sign up by text message" in snap["screen"] and "Review and confirm" in snap["screen"]
+        assert "You paste earlier copies from the keyboard" in snap["screen"] and "Review and confirm" in snap["screen"]
         assert "You are about to confirm" not in snap["screen"] and snap["hash"] == "#/new"
 
 
@@ -437,7 +437,7 @@ def signing_spec(st, **kw):
     text, posts = drafted(st)
     chal = kw.pop("challenge", challenge_of(text))
     posts["/api/drafts/" + st["version"] + "/challenge"] = kw.pop("challenge_reply", {"status": 200, "body": {
-        "ok": True, "id": st["version"], "statement": text, "challenge": chal, "credential": b64u(b"\x0a\x0b\x0c"), "origin": "http://localhost:8770", "person": "maya"}})
+        "ok": True, "id": st["version"], "statement": text, "challenge": chal, "credential": b64u(b"\x0a\x0b\x0c"), "origin": "http://localhost:8770", "person": "jonathan"}})
     if "sign_reply" in kw:
         posts["/api/drafts/" + st["version"] + "/sign"] = kw.pop("sign_reply")
     else:
@@ -496,7 +496,7 @@ def test_the_sign_key_is_command_shift_return(tmp_path):
 
 def test_the_passkey_link_is_always_there_and_the_panel_opens_with_a_refusal_for_no_slip(tmp_path):
     st = statement()
-    refusal = {"status": 409, "body": {"ok": False, "reason": "maya has no owner-signed person slip with a passkey on this copy yet, so nothing can be confirmed"}}
+    refusal = {"status": 409, "body": {"ok": False, "reason": "jonathan has no owner-signed person slip with a passkey on this copy yet, so nothing can be confirmed"}}
     text, spec = signing_spec(st, challenge_reply=refusal)
     out = run(spec, tmp_path)
     s = out["screen"]
@@ -519,17 +519,17 @@ def test_the_passkey_link_is_left_out_with_no_person(tmp_path):
 
 def test_making_a_passkey_posts_the_admission_and_shows_the_fingerprint_and_the_commands(tmp_path):
     st = statement()
-    commands = ["python -m gatekeeper person-slip /t/maya maya --from /t/maya/admission/maya-x.json /t/x.slip.toml",
+    commands = ["python -m gatekeeper person-slip /t/jonathan jonathan --from /t/jonathan/admission/jonathan-x.json /t/x.slip.toml",
                 "python -m gatekeeper slip-sign /t/x.slip.toml --kinds /t/kinds.toml",
-                "python -m gatekeeper slip-install /t/maya /t/x.slip.toml  (on every copy)"]
+                "python -m gatekeeper slip-install /t/jonathan /t/x.slip.toml  (on every copy)"]
     text, spec = signing_spec(st)
-    spec["posts"]["/api/admission"] = {"status": 200, "body": {"ok": True, "name": "maya", "fingerprint": MADE_FP, "request_file": "/t/r.json",
+    spec["posts"]["/api/admission"] = {"status": 200, "body": {"ok": True, "name": "jonathan", "fingerprint": MADE_FP, "request_file": "/t/r.json",
                                                               "owner_commands": commands, "note": "n"}}
     spec["steps"] = FILL + [click("review"), click("pk-open"), click("pk-make")]
     out = run(spec, tmp_path)
     adm = [p for p in out["posted"] if p["path"] == "/api/admission"][0]["body"]
-    assert adm == {"name": "maya", "passkey": b64u(bytes([20, 21, 22, 23])), "credential": b64u(bytes([10, 11, 12])), "origin": "http://localhost:8770"}
-    assert out["credCalls"] == [{"kind": "create", "rp": "localhost", "uv": "required", "alg": [-7], "user": "maya", "attestation": "none"}]
+    assert adm == {"name": "jonathan", "passkey": b64u(bytes([20, 21, 22, 23])), "credential": b64u(bytes([10, 11, 12])), "origin": "http://localhost:8770"}
+    assert out["credCalls"] == [{"kind": "create", "rp": "localhost", "uv": "required", "alg": [-7], "user": "jonathan", "attestation": "none"}]
     s = out["screen"]
     assert f"Fingerprint: <b>{MADE_FP}</b>" in s
     for c in commands:
@@ -554,7 +554,7 @@ def test_the_shared_harness_drives_the_screen_with_its_click_and_input_steps():
     sys.path.insert(0, str(ROOT / "tests"))
     from test_pageserver import run_app
     reason = "the harness answer"
-    out = run_app({"hash": "#/new", "person": "maya",
+    out = run_app({"hash": "#/new", "person": "jonathan",
                    "answers": {"/api/drafts": {"$status": 422, "$body": {"ok": False, "reason": reason}}},
                    "steps": [{"input": {"attrs": {"data-f": "sentence"}, "value": "A change"}},
                              {"input": {"attrs": {"data-f": "reason"}, "value": "A reason"}},
@@ -568,31 +568,31 @@ def test_parts_stay_in_the_list_when_the_graph_holds_the_links_of_three_versions
     a = answers()
     g = a["/api/graph?version=" + VER]
     # links of two older versions, one sorting before and one after the current id, listed before and after the current links
-    g["links"] = ([{"from": "choice-goog", "to": "version-aaa-old", "link": "PART_OF"},
-                   {"from": "choice-drag", "to": "version-zzz-old", "link": "PART_OF"}] + g["links"] +
-                  [{"from": "choice-cal", "to": "version-zzz-old", "link": "PART_OF"},
-                   {"from": "choice-rem", "to": "version-aaa-old", "link": "PART_OF"},
-                   {"from": "choice-dash", "to": "version-aaa-old", "link": "PART_OF"}])
+    g["links"] = ([{"from": "choice-acct", "to": "version-aaa-old", "link": "PART_OF"},
+                   {"from": "choice-alert", "to": "version-zzz-old", "link": "PART_OF"}] + g["links"] +
+                  [{"from": "choice-bgs", "to": "version-zzz-old", "link": "PART_OF"},
+                   {"from": "choice-link", "to": "version-aaa-old", "link": "PART_OF"},
+                   {"from": "choice-pins", "to": "version-aaa-old", "link": "PART_OF"}])
     steps = FILL + [click("review")]
-    out = run({"answers": a, "steps": [click("drop", id="choice-cal", snap=True)] + steps[:-1] + [{"nw": "none", "snap": True}],
+    out = run({"answers": a, "steps": [click("drop", id="choice-bgs", snap=True)] + steps[:-1] + [{"nw": "none", "snap": True}],
                "posts": {"/api/drafts": {"status": 422, "body": {"ok": False, "reason": "no"}}}}, tmp_path)
     s = out["steps"][-1]["screen"]
-    for pid in ("choice-cal", "choice-goog", "choice-rem", "choice-dash"):
+    for pid in ("choice-bgs", "choice-acct", "choice-link", "choice-pins"):
         assert f'data-nw="drop" data-id="{pid}"' in s
-    assert 'data-id="choice-drag"' not in s and "dropped with Calendar view" in s    # nested, not top-level
-    assert s.index("Calendar view") < s.index("Drag-to-swap") < s.index("Why it goes")  # the reason row after the children
+    assert 'data-id="choice-alert"' not in s and "dropped with Background saver" in s    # nested, not top-level
+    assert s.index("Background saver") < s.index("Copy alerts") < s.index("Why it goes")  # the reason row after the children
 
 
 def test_a_nested_kept_part_carries_its_description(tmp_path):
     a = answers()
     ch = a["/api/changes"]["changes"][0]
-    ch["part_notes"] = NOTES + [{"part": "choice-drag", "name": "Drag-to-swap", "text": "Drag a shift to swap it"}]
+    ch["part_notes"] = NOTES + [{"part": "choice-alert", "name": "Copy alerts", "text": "See an alert for a copy"}]
     out = run({"answers": a, "steps": FILL + [click("review")], "posts": {"/api/drafts": {"status": 422, "body": {"ok": False, "reason": "no"}}}}, tmp_path)
     body = drafts_posts(out)[0]["body"]
-    assert ["choice-drag", "Drag a shift to swap it"] in body["part_notes"]
+    assert ["choice-alert", "See an alert for a copy"] in body["part_notes"]
     # dropped with its parent, it carries nothing
-    out = run({"answers": a, "steps": FILL + [click("drop", id="choice-cal"), click("review")], "posts": {"/api/drafts": {"status": 422, "body": {"ok": False, "reason": "no"}}}}, tmp_path)
-    assert all(n[0] != "choice-drag" for n in drafts_posts(out)[0]["body"]["part_notes"])
+    out = run({"answers": a, "steps": FILL + [click("drop", id="choice-bgs"), click("review")], "posts": {"/api/drafts": {"status": 422, "body": {"ok": False, "reason": "no"}}}}, tmp_path)
+    assert all(n[0] != "choice-alert" for n in drafts_posts(out)[0]["body"]["part_notes"])
 
 
 def test_a_challenge_whose_statement_is_not_the_one_shown_is_refused(tmp_path):
@@ -606,31 +606,31 @@ def test_a_challenge_whose_statement_is_not_the_one_shown_is_refused(tmp_path):
 
 def test_step_two_shows_a_first_versions_name_and_every_signed_fact(tmp_path):
     long = "A" * 80
-    st = statement(replaces="", idea_title="Shift Match", stays=[], goes=[], reason="the first plan", drop_reasons=[],
-                   adds=["choice-maya-c1|version-maya-bbbb2222|" + long], part_notes=["choice-maya-c1|Pick a day"])
+    st = statement(replaces="", idea_title="Clipboard", stays=[], goes=[], reason="the first plan", drop_reasons=[],
+                   adds=["choice-jonathan-c1|version-jonathan-bbbb2222|" + long], part_notes=["choice-jonathan-c1|Pick a copy"])
     text, posts = drafted(st, first=True)
-    out = run({"answers": answers(first=True), "steps": [type_("name", "Shift Match"), type_("sentence", "x"), click("review")], "posts": posts}, tmp_path)
+    out = run({"answers": answers(first=True), "steps": [type_("name", "Clipboard"), type_("sentence", "x"), click("review")], "posts": posts}, tmp_path)
     s = out["screen"]
-    assert '<span class="t3">Name</span><span>Shift Match' in s and '<span class="t3">Why</span><span>the first plan' in s
-    assert f'title="{long}"' in s and f"{long}: Pick a day" in s
+    assert '<span class="t3">Name</span><span>Clipboard' in s and '<span class="t3">Why</span><span>the first plan' in s
+    assert f'title="{long}"' in s and f"{long}: Pick a copy" in s
 
 
 def test_a_drop_reason_with_the_teams_words_shows_them(tmp_path):
-    text, posts = drafted(statement(drop_reasons=["choice-cal|Nobody opens a calendar|by phone number"]))
+    text, posts = drafted(statement(drop_reasons=["choice-bgs|Nobody opens a saver|by device name"]))
     out = run({"steps": FILL + [click("review")], "posts": posts}, tmp_path)
-    assert "Nobody opens a calendar The team said: by phone number" in out["screen"]
+    assert "Nobody opens a saver The team said: by device name" in out["screen"]
 
 
 def test_a_kept_part_whose_description_the_statement_drops_gets_a_row(tmp_path):
-    # Reminders and Dashboard had descriptions; the statement carries only Dashboard's
-    text, posts = drafted(statement(part_notes=["choice-dash|Organizers see who is coming"]))
+    # Laptop link and Pins had descriptions; the statement carries only Pins'
+    text, posts = drafted(statement(part_notes=["choice-pins|Pinned copies stay at the top"]))
     out = run({"steps": FILL + [click("review")], "posts": posts}, tmp_path)
     s = out["screen"]
-    assert "Reminders: no description" in s and "Dashboard: no description" not in s
+    assert "Laptop link: no description" in s and "Pins: no description" not in s
     # a dropped part is not "kept", so no row for it
-    text, posts = drafted(statement(goes=["choice-rem"], stays=["choice-cal", "choice-dash", "choice-goog"], part_notes=["choice-dash|Organizers see who is coming"],
+    text, posts = drafted(statement(goes=["choice-link"], stays=["choice-bgs", "choice-pins", "choice-acct"], part_notes=["choice-pins|Pinned copies stay at the top"],
                                     drop_reasons=[]))
-    assert "Reminders: no description" not in run({"steps": FILL + [click("review")], "posts": posts}, tmp_path)["screen"]
+    assert "Laptop link: no description" not in run({"steps": FILL + [click("review")], "posts": posts}, tmp_path)["screen"]
 
 
 def test_the_passkey_panel_does_not_shrink_inside_the_scrolling_column():
@@ -644,7 +644,7 @@ FP = "ab12 cd34 ef56 7890"
 HARNESS_VER = "version-laptop-q7x2k9ab"
 
 
-def pk_app(states, steps=(), person="maya", **extra):
+def pk_app(states, steps=(), person="jonathan", **extra):
     import sys
     sys.path.insert(0, str(ROOT / "tests"))
     from test_pageserver import run_app
@@ -654,11 +654,11 @@ def pk_app(states, steps=(), person="maya", **extra):
 
 
 def waiting(fp=FP, **kw):
-    return {"ok": True, "person": "maya", "state": "waiting", "fingerprint": fp, "slip_origin": None, **kw}
+    return {"ok": True, "person": "jonathan", "state": "waiting", "fingerprint": fp, "slip_origin": None, **kw}
 
 
-NONE = {"ok": True, "person": "maya", "state": "none", "fingerprint": None, "slip_origin": None}
-ADMITTED = {"ok": True, "person": "maya", "state": "admitted", "fingerprint": FP, "slip_origin": None}
+NONE = {"ok": True, "person": "jonathan", "state": "none", "fingerprint": None, "slip_origin": None}
+ADMITTED = {"ok": True, "person": "jonathan", "state": "admitted", "fingerprint": FP, "slip_origin": None}
 TICK = {"fire": 2000}
 
 
@@ -681,7 +681,7 @@ def test_waiting_after_a_reload_shows_no_fingerprint_as_the_persons_and_offers_a
 def made_waiting(*polls, **kw):
     """The page makes its passkey (the driver's stand-in), then each poll answers in turn."""
     return {"answers": {**answers(), "/api/passkey": NONE}, "answerLists": {"/api/passkey": [NONE, *polls]},
-            "posts": {"/api/admission": {"status": 200, "body": {"ok": True, "name": "maya", "fingerprint": MADE_FP, "request_file": "r",
+            "posts": {"/api/admission": {"status": 200, "body": {"ok": True, "name": "jonathan", "fingerprint": MADE_FP, "request_file": "r",
                                                                   "owner_commands": ["cmd-one"], "note": "n"}}}, **kw}
 
 
@@ -708,7 +708,7 @@ def test_a_newer_request_after_the_page_made_its_key_does_not_replace_the_pages_
     spec = made_waiting(waiting(MADE_FP), waiting(other), steps=[click("pk-make"), {"tick": True}, {"tick": True}])
     s = run(spec, tmp_path)["screen"]
     assert f'<div class="nw-fp">{MADE_FP}</div>' in s and f'<div class="nw-fp">{other}</div>' not in s
-    assert f"Another request for Maya arrived, with the fingerprint <b>{other}</b>" in s
+    assert f"Another request for Jonathan arrived, with the fingerprint <b>{other}</b>" in s
     assert "Do not answer yes to it on the terminal" in s and "Waiting to be admitted." not in s
 
 
@@ -773,15 +773,15 @@ def test_step_two_keeps_its_own_passkey_link_when_admitted_and_never_the_first_p
 
 
 def test_making_a_passkey_from_step_one_posts_the_same_admission_and_then_waits_with_the_commands_under_the_team_sentence(tmp_path):
-    commands = ["python -m gatekeeper person-slip /t/maya maya --from /t/r.json /t/x.slip.toml",
+    commands = ["python -m gatekeeper person-slip /t/jonathan jonathan --from /t/r.json /t/x.slip.toml",
                 "python -m gatekeeper slip-sign /t/x.slip.toml --kinds /t/kinds.toml",
-                "python -m gatekeeper slip-install /t/maya /t/x.slip.toml  (on every copy)"]
+                "python -m gatekeeper slip-install /t/jonathan /t/x.slip.toml  (on every copy)"]
     spec = {"answers": {**answers(), "/api/passkey": NONE}, "steps": [click("pk-make")],
-            "posts": {"/api/admission": {"status": 200, "body": {"ok": True, "name": "maya", "fingerprint": MADE_FP, "request_file": "/t/r.json",
+            "posts": {"/api/admission": {"status": 200, "body": {"ok": True, "name": "jonathan", "fingerprint": MADE_FP, "request_file": "/t/r.json",
                                                                   "owner_commands": commands, "note": "n"}}}}
     out = run(spec, tmp_path)
     adm = [p for p in out["posted"] if p["path"] == "/api/admission"]
-    assert [p["body"] for p in adm] == [{"name": "maya", "passkey": b64u(bytes([20, 21, 22, 23])), "credential": b64u(bytes([10, 11, 12])),
+    assert [p["body"] for p in adm] == [{"name": "jonathan", "passkey": b64u(bytes([20, 21, 22, 23])), "credential": b64u(bytes([10, 11, 12])),
                                          "origin": "http://localhost:8770"}]
     s = out["screen"]
     assert f'<div class="nw-fp">{MADE_FP}</div>' in s and "Waiting to be admitted." in s and 'data-nw="pk-make"' not in s
@@ -798,10 +798,10 @@ def test_making_a_passkey_from_step_one_posts_the_same_admission_and_then_waits_
 
 def test_a_refused_first_sign_still_opens_step_twos_own_panel_after_a_passkey_was_made_on_step_one(tmp_path):
     st = statement()
-    refusal = {"status": 409, "body": {"ok": False, "reason": "maya has no owner-signed person slip with a passkey on this copy yet, so nothing can be confirmed"}}
+    refusal = {"status": 409, "body": {"ok": False, "reason": "jonathan has no owner-signed person slip with a passkey on this copy yet, so nothing can be confirmed"}}
     text, spec = signing_spec(st, challenge_reply=refusal)
     spec["answers"] = {**answers(), "/api/passkey": NONE}
-    spec["posts"]["/api/admission"] = {"status": 200, "body": {"ok": True, "name": "maya", "fingerprint": MADE_FP, "request_file": "r", "owner_commands": [], "note": "n"}}
+    spec["posts"]["/api/admission"] = {"status": 200, "body": {"ok": True, "name": "jonathan", "fingerprint": MADE_FP, "request_file": "r", "owner_commands": [], "note": "n"}}
     spec["steps"] = [click("pk-make")] + FILL + [click("review"), click("sign")]
     s = run(spec, tmp_path)["screen"]
     assert 'class="box nw-pk"' in s and "no owner-signed person slip" in s
@@ -818,110 +818,110 @@ def refused():
 
 
 def test_a_need_between_kept_parts_is_sent_by_part_ids(tmp_path):
-    steps = FILL + [click("need-open", id="p:choice-rem"), click("need", id="p:choice-rem", to="p:choice-goog"),
-                    click("need", id="p:choice-rem", to="p:choice-dash"), click("review")]
+    steps = FILL + [click("need-open", id="p:choice-link"), click("need", id="p:choice-link", to="p:choice-acct"),
+                    click("need", id="p:choice-link", to="p:choice-pins"), click("review")]
     out = run({"steps": steps, "posts": refused()}, tmp_path)
-    assert sent(out)["needs"] == [["choice-rem", "choice-goog"], ["choice-rem", "choice-dash"]]
+    assert sent(out)["needs"] == [["choice-link", "choice-acct"], ["choice-link", "choice-pins"]]
 
 
 def test_a_need_that_involves_a_new_part_is_sent_by_the_new_parts_title_at_either_end(tmp_path):
-    steps = FILL + [click("add"), type_("at:1", "Texts"), click("add"), type_("at:2", "Phone numbers"),
-                    click("need", id="n:1", to="p:choice-rem"), click("need", id="p:choice-dash", to="n:1"),
+    steps = FILL + [click("add"), type_("at:1", "Keyboard row"), click("add"), type_("at:2", "Device names"),
+                    click("need", id="n:1", to="p:choice-link"), click("need", id="p:choice-pins", to="n:1"),
                     click("need", id="n:1", to="n:2"), click("review")]
     out = run({"steps": steps, "posts": refused()}, tmp_path)
-    assert sent(out)["needs"] == [["Texts", "choice-rem"], ["choice-dash", "Texts"], ["Texts", "Phone numbers"]]
+    assert sent(out)["needs"] == [["Keyboard row", "choice-link"], ["choice-pins", "Keyboard row"], ["Keyboard row", "Device names"]]
 
 
 def test_no_needs_key_when_none_is_chosen_and_choosing_twice_takes_it_back(tmp_path):
-    steps = FILL + [click("need", id="p:choice-rem", to="p:choice-goog"), click("need", id="p:choice-rem", to="p:choice-goog"), click("review")]
+    steps = FILL + [click("need", id="p:choice-link", to="p:choice-acct"), click("need", id="p:choice-link", to="p:choice-acct"), click("review")]
     out = run({"steps": steps, "posts": refused()}, tmp_path)
     assert "needs" not in sent(out)
 
 
 def test_a_need_on_a_part_that_is_then_dropped_or_removed_is_not_sent(tmp_path):
-    steps = FILL + [click("add"), type_("at:1", "Texts"),
-                    click("need", id="p:choice-rem", to="p:choice-goog"), click("need", id="p:choice-dash", to="n:1"),
-                    click("need", id="n:1", to="p:choice-rem"),
-                    click("drop", id="choice-goog"), click("rm", key=1), click("review")]
+    steps = FILL + [click("add"), type_("at:1", "Keyboard row"),
+                    click("need", id="p:choice-link", to="p:choice-acct"), click("need", id="p:choice-pins", to="n:1"),
+                    click("need", id="n:1", to="p:choice-link"),
+                    click("drop", id="choice-acct"), click("rm", key=1), click("review")]
     out = run({"steps": steps, "posts": refused()}, tmp_path)
     assert "needs" not in sent(out)
     # and it comes back, as chosen, when the part is kept again
-    out = run({"steps": FILL + [click("need", id="p:choice-rem", to="p:choice-goog"), click("drop", id="choice-goog"),
-                                 click("keep", id="choice-goog"), click("review")], "posts": refused()}, tmp_path)
-    assert sent(out)["needs"] == [["choice-rem", "choice-goog"]]
+    out = run({"steps": FILL + [click("need", id="p:choice-link", to="p:choice-acct"), click("drop", id="choice-acct"),
+                                 click("keep", id="choice-acct"), click("review")], "posts": refused()}, tmp_path)
+    assert sent(out)["needs"] == [["choice-link", "choice-acct"]]
 
 
 def test_a_need_that_names_a_part_by_its_title_follows_the_title_as_it_is_typed(tmp_path):
-    steps = FILL + [click("add"), type_("at:1", "Tex"), click("need", id="n:1", to="p:choice-rem"), type_("at:1", "Texts"), click("review")]
+    steps = FILL + [click("add"), type_("at:1", "Tex"), click("need", id="n:1", to="p:choice-link"), type_("at:1", "Keyboard row"), click("review")]
     out = run({"steps": steps, "posts": refused()}, tmp_path)
-    assert sent(out)["needs"] == [["Texts", "choice-rem"]]
+    assert sent(out)["needs"] == [["Keyboard row", "choice-link"]]
 
 
 def test_the_picker_never_offers_a_dropped_part_a_part_nested_under_one_or_the_part_itself(tmp_path):
-    steps = FILL + [click("drop", id="choice-cal"), click("need-open", id="p:choice-rem"), {"nw": "none", "snap": True}]
+    steps = FILL + [click("drop", id="choice-bgs"), click("need-open", id="p:choice-link"), {"nw": "none", "snap": True}]
     out = run({"steps": steps}, tmp_path)
     s = out["steps"][-1]["screen"]
-    picker = s.split('data-nw="need" data-id="p:choice-rem"')
+    picker = s.split('data-nw="need" data-id="p:choice-link"')
     offered = [c.split('data-to="')[1].split('"')[0] for c in picker[1:]]
-    assert offered == ["p:choice-dash", "p:choice-goog"]   # the parts list's order
-    assert "p:choice-cal" not in s.split("nw-need")[1] and "p:choice-drag" not in s.split("nw-need")[1]
+    assert offered == ["p:choice-pins", "p:choice-acct"]   # the parts list's order
+    assert "p:choice-bgs" not in s.split("nw-need")[1] and "p:choice-alert" not in s.split("nw-need")[1]
     # a dropped part and what is nested under it carry no control of their own
-    assert 'data-nw="need-open" data-id="p:choice-cal"' not in s and 'data-nw="need-open" data-id="p:choice-drag"' not in s
-    assert 'data-nw="need-open" data-id="p:choice-rem"' in s
+    assert 'data-nw="need-open" data-id="p:choice-bgs"' not in s and 'data-nw="need-open" data-id="p:choice-alert"' not in s
+    assert 'data-nw="need-open" data-id="p:choice-link"' in s
 
 
 def test_a_new_part_is_offered_once_it_has_a_title_and_can_be_picked(tmp_path):
-    steps = FILL + [click("add"), click("need-open", id="p:choice-rem"), {"nw": "none", "snap": True},
-                    type_("at:1", "Texts"), {"nw": "none", "snap": True}]
+    steps = FILL + [click("add"), click("need-open", id="p:choice-link"), {"nw": "none", "snap": True},
+                    type_("at:1", "Keyboard row"), {"nw": "none", "snap": True}]
     out = run({"steps": steps}, tmp_path)
     assert 'data-to="n:1"' not in out["steps"][0]["screen"] and 'data-nw="need-open" data-id="n:1"' not in out["steps"][0]["screen"]
     after = out["steps"][1]["screen"]
     assert 'data-to="n:1"' in after and 'data-nw="need-open" data-id="n:1"' in after
     # a new part is not offered to itself
-    out = run({"steps": [click("add"), type_("at:1", "Texts"), click("need-open", id="n:1"), {"nw": "none", "snap": True}]}, tmp_path)
+    out = run({"steps": [click("add"), type_("at:1", "Keyboard row"), click("need-open", id="n:1"), {"nw": "none", "snap": True}]}, tmp_path)
     assert 'data-to="n:1"' not in out["steps"][-1]["screen"]
 
 
 def test_a_need_the_graph_already_holds_is_not_offered_again(tmp_path):
     a = answers()
-    a["/api/graph?version=" + VER]["links"].append({"from": "choice-rem", "to": "choice-goog", "link": "NEEDS"})
-    out = run({"answers": a, "steps": [click("need-open", id="p:choice-rem"), {"nw": "none", "snap": True}]}, tmp_path)
+    a["/api/graph?version=" + VER]["links"].append({"from": "choice-link", "to": "choice-acct", "link": "NEEDS"})
+    out = run({"answers": a, "steps": [click("need-open", id="p:choice-link"), {"nw": "none", "snap": True}]}, tmp_path)
     s = out["steps"][-1]["screen"]
-    assert 'data-id="p:choice-rem" data-to="p:choice-goog"' not in s and 'data-id="p:choice-rem" data-to="p:choice-dash"' in s
+    assert 'data-id="p:choice-link" data-to="p:choice-acct"' not in s and 'data-id="p:choice-link" data-to="p:choice-pins"' in s
     # the other way round is a different need
-    out = run({"answers": a, "steps": [click("need-open", id="p:choice-goog"), {"nw": "none", "snap": True}]}, tmp_path)
-    assert 'data-id="p:choice-goog" data-to="p:choice-rem"' in out["steps"][-1]["screen"]
+    out = run({"answers": a, "steps": [click("need-open", id="p:choice-acct"), {"nw": "none", "snap": True}]}, tmp_path)
+    assert 'data-id="p:choice-acct" data-to="p:choice-link"' in out["steps"][-1]["screen"]
 
 
 def test_the_needs_button_shows_how_many_and_the_chosen_names_stay_in_a_line_when_the_picker_is_closed(tmp_path):
-    steps = FILL + [click("need", id="p:choice-rem", to="p:choice-goog"), click("need", id="p:choice-rem", to="p:choice-dash"), {"nw": "none", "snap": True}]
+    steps = FILL + [click("need", id="p:choice-link", to="p:choice-acct"), click("need", id="p:choice-link", to="p:choice-pins"), {"nw": "none", "snap": True}]
     s = run({"steps": steps}, tmp_path)["steps"][-1]["screen"]
-    assert 'data-nw="need-open" data-id="p:choice-rem" title="Say which other part this one needs">Needs <span class="t3">2</span>' in s
-    assert "Needs Google sign-in, Dashboard</span>" in s and 'data-nw="need"' not in s
+    assert 'data-nw="need-open" data-id="p:choice-link" title="Say which other part this one needs">Needs <span class="t3">2</span>' in s
+    assert "Needs Account sign-in, Pins</span>" in s and 'data-nw="need"' not in s
 
 
 def test_a_first_version_can_say_one_new_part_needs_another(tmp_path):
-    st = statement(replaces="", idea_title="Shift Match", stays=[], goes=[], reason="", part_notes=[], drop_reasons=[],
-                   adds=["choice-maya-c1|version-maya-bbbb2222|Calendar", "choice-maya-c2|version-maya-bbbb2222|Texts"])
+    st = statement(replaces="", idea_title="Clipboard", stays=[], goes=[], reason="", part_notes=[], drop_reasons=[],
+                   adds=["choice-jonathan-c1|version-jonathan-bbbb2222|Background saver", "choice-jonathan-c2|version-jonathan-bbbb2222|Keyboard row"])
     text, posts = drafted(st, first=True)
-    steps = [type_("name", "Shift Match"), type_("sentence", "x"), click("add"), type_("at:1", "Calendar"), click("add"), type_("at:2", "Texts"),
+    steps = [type_("name", "Clipboard"), type_("sentence", "x"), click("add"), type_("at:1", "Background saver"), click("add"), type_("at:2", "Keyboard row"),
              click("need", id="n:1", to="n:2"), click("review")]
     out = run({"answers": answers(first=True), "steps": steps, "posts": posts}, tmp_path)
-    assert sent(out)["needs"] == [["Calendar", "Texts"]]
+    assert sent(out)["needs"] == [["Background saver", "Keyboard row"]]
 
 
 def test_the_suggested_form_has_the_control_too_and_sends_needs(tmp_path):
-    out = run({"hash": "#/new", "steps": FILL + [click("need", id="p:choice-rem", to="p:choice-dash"), click("review")], "posts": refused()}, tmp_path)
-    assert sent(out)["needs"] == [["choice-rem", "choice-dash"]]
+    out = run({"hash": "#/new", "steps": FILL + [click("need", id="p:choice-link", to="p:choice-pins"), click("review")], "posts": refused()}, tmp_path)
+    assert sent(out)["needs"] == [["choice-link", "choice-pins"]]
 
 
 def test_a_need_is_a_row_on_step_two_read_from_the_statement(tmp_path):
-    st = statement(needs=["choice-maya-t1|choice-rem", "choice-dash|choice-goog"])
+    st = statement(needs=["choice-jonathan-t1|choice-link", "choice-pins|choice-acct"])
     text, posts = drafted(st)
     out = run({"steps": FILL + [click("review")], "posts": posts}, tmp_path)
     s = out["screen"]
-    assert '<span class="tag">Needs</span><span class="s12 t2">Texts needs Reminders</span>' in s
-    assert "Dashboard needs Google sign-in" in s
+    assert '<span class="tag">Needs</span><span class="s12 t2">Keyboard row needs Laptop link</span>' in s
+    assert "Pins needs Account sign-in" in s
 
 
 def reason(part, within=None, needed=None, via=(), cut=None, nested=False):
@@ -938,17 +938,17 @@ def step(n, text, **over):
 
 BREAKS = {
     "break": [
-        step(1, "Sign up for a shift", reasons=[reason("cal", cut="cal")]),
-        step(2, "Swap a shift by dragging", reasons=[reason("drag", cut="cal", nested=True)]),
-        step(3, "See the roster", reasons=[reason("dash", within="tile", cut="cal", nested=True)]),
-        step(4, "Get a reminder", reasons=[reason("rem", needed="goog", cut="goog")]),
-        step(5, "Get a text", reasons=[reason("rem", needed="cal", via=("mid", "far"), cut="cal"),
-                                       reason("rem", within="inner", needed="goog", cut="cal", nested=True)])],
-    "run_again": [step(6, "Pick a day", dropped=[{"part": {"id": "x", "title": "Day picker"}, "how": "nested under a part",
-                                                     "cut_part": {"id": "cal", "title": "CAL"}, "nested": True, "version": None}]),
+        step(1, "Save a copy", reasons=[reason("bgs", cut="bgs")]),
+        step(2, "See an alert for a copy", reasons=[reason("alert", cut="bgs", nested=True)]),
+        step(3, "See the history", reasons=[reason("pins", within="tile", cut="bgs", nested=True)]),
+        step(4, "See a copy on the laptop", reasons=[reason("link", needed="acct", cut="acct")]),
+        step(5, "Paste from the keyboard row", reasons=[reason("link", needed="bgs", via=("mid", "far"), cut="cal"),
+                                       reason("link", within="inner", needed="acct", cut="bgs", nested=True)])],
+    "run_again": [step(6, "Pick a copy", dropped=[{"part": {"id": "x", "title": "Copy picker"}, "how": "nested under a part",
+                                                     "cut_part": {"id": "cal", "title": "BGS"}, "nested": True, "version": None}]),
                   step(7, "Pay", dropped=[{"part": {"id": "y", "title": "Card"}, "how": "needed",
                                            "cut_part": {"id": "y", "title": "Card"}, "nested": False, "version": None}])],
-    "already_broken": [step(8, "Export the roster")],
+    "already_broken": [step(8, "Export the history")],
     "unaffected": 2, "cut": [], "queries": [], "reads": 5}
 
 
@@ -970,15 +970,15 @@ def screen2(breaks, tmp_path, inside=False):
 def test_the_review_lists_each_step_the_cut_breaks_with_why(tmp_path):
     s = screen2(BREAKS, tmp_path)
     assert 'This cut breaks<span class="n">5</span>' in s
-    for n, text in [(1, "Sign up for a shift"), (2, "Swap a shift by dragging"), (3, "See the roster"), (4, "Get a reminder"), (5, "Get a text")]:
+    for n, text in [(1, "Save a copy"), (2, "See an alert for a copy"), (3, "See the history"), (4, "See a copy on the laptop"), (5, "Paste from the keyboard row")]:
         assert '<span class="tag">%d</span><span class="nw-bt">%s</span>' % (n, text) in s
     why = lambda t: '<div class="nw-bw">' + t + '</div>'
-    assert why("\u201cCAL\u201d is dropped.") in s                                                           # the part itself
-    assert why("\u201cDRAG\u201d is dropped with \u201cCAL\u201d.") in s                                       # nested under a dropped part
-    assert why("\u201cTILE\u201d (nested under the step\u2019s part \u201cDASH\u201d) is dropped with \u201cCAL\u201d.") in s
-    assert why("\u201cREM\u201d needs \u201cGOOG\u201d, which is dropped.") in s                              # needs a dropped part
-    assert why("\u201cREM\u201d needs \u201cCAL\u201d, through \u201cMID\u201d, \u201cFAR\u201d, which is dropped.") in s
-    assert "\u201cINNER\u201d (nested under the step\u2019s part \u201cREM\u201d) needs \u201cGOOG\u201d, which is dropped" in s
+    assert why("\u201cBGS\u201d is dropped.") in s                                                           # the part itself
+    assert why("\u201cALERT\u201d is dropped with \u201cBGS\u201d.") in s                                       # nested under a dropped part
+    assert why("\u201cTILE\u201d (nested under the step\u2019s part \u201cPINS\u201d) is dropped with \u201cBGS\u201d.") in s
+    assert why("\u201cLINK\u201d needs \u201cACCT\u201d, which is dropped.") in s                              # needs a dropped part
+    assert why("\u201cLINK\u201d needs \u201cBGS\u201d, through \u201cMID\u201d, \u201cFAR\u201d, which is dropped.") in s
+    assert "\u201cINNER\u201d (nested under the step\u2019s part \u201cLINK\u201d) needs \u201cACCT\u201d, which is dropped" in s
     # the steps come after the preview groups
     assert s.index("On confirming") < s.index("This cut breaks")
 
@@ -988,17 +988,17 @@ def test_steps_sent_back_to_run_again_are_separate_and_quieter(tmp_path):
     assert 'nw-quiet">It sends back to run it again<span class="n">2</span>' in s
     assert s.index("This cut breaks") < s.index("It sends back to run it again")
     again = s.split("It sends back to run it again")[1]
-    assert '<span class="tag">6</span><span class="nw-bt">Pick a day</span>' in again
-    assert "\u201cDay picker\u201d (nested under the step\u2019s part) is dropped with \u201cCAL\u201d." in again
+    assert '<span class="tag">6</span><span class="nw-bt">Pick a copy</span>' in again
+    assert "\u201cCopy picker\u201d (nested under the step\u2019s part) is dropped with \u201cBGS\u201d." in again
     assert "\u201cCard\u201d (a part the step needs) is dropped." in again
-    assert "Pick a day" not in s.split("It sends back to run it again")[0]
+    assert "Pick a copy" not in s.split("It sends back to run it again")[0]
 
 
 def test_already_broken_steps_are_listed_apart_without_a_reason(tmp_path):
     s = screen2(BREAKS, tmp_path)
     tail = s.split('nw-quiet">Already broken<span class="n">1</span>')[1]
-    assert '<span class="tag">8</span><span class="nw-bt">Export the roster</span>' in tail
-    assert "Export the roster" not in s.split("Already broken")[0]
+    assert '<span class="tag">8</span><span class="nw-bt">Export the history</span>' in tail
+    assert "Export the history" not in s.split("Already broken")[0]
     s = screen2({"break": [], "run_again": [], "already_broken": []}, tmp_path)
     assert "No demo step is broken by this change." in s and "run it again" not in s and "Already broken" not in s
 
@@ -1053,7 +1053,7 @@ def test_the_breaks_never_block_signing(tmp_path):
     assert paths(out)[-2:] == ["/api/drafts/" + st["version"] + "/challenge", "/api/drafts/" + st["version"] + "/sign"]
     assert out["hash"] == "#/graph"
     s = run({"steps": FILL + [click("review", snap=True)], "posts": posts}, tmp_path)["steps"][-1]["screen"]
-    assert 'data-nw="sign"' in s and 'btn pri off' not in s and "Confirm as Maya" in s
+    assert 'data-nw="sign"' in s and 'btn pri off' not in s and "Confirm as Jonathan" in s
 
 
 def test_going_back_and_reviewing_again_reads_the_new_breaks(tmp_path):
@@ -1068,7 +1068,7 @@ def test_going_back_and_reviewing_again_reads_the_new_breaks(tmp_path):
 
 # ---- GitHub-form person: New change in a plain browser, and in the desktop app ----
 
-GITHUB = {"ok": True, "person": "maya", "state": "github", "github": "maya-gh", "fingerprint": "1a2b 3c4d 5e6f 7a8b"}
+GITHUB = {"ok": True, "person": "jonathan", "state": "github", "github": "jonathan-gh", "fingerprint": "1a2b 3c4d 5e6f 7a8b"}
 BROWSER_LINE = "Not confirmed: this person confirms changes in the desktop app, not in a browser."
 
 
