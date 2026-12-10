@@ -204,20 +204,33 @@
   // What All-Nighter chose for the newest run, its strip and the run's agents, each with the link to the review of its part.
   // The strip, the state words and the review link come from the Agents screen's own functions (screen-agents.js).
   function agentsDef() { return App.screenDef('agents'); }
+  var TONIGHT_FAST = 4000, TONIGHT_SLOW = 30000, TONIGHT_DAY = 24 * 3600 * 1000;
   function readTonight() {
     if (tonightOn) return;
     tonightOn = true;
     (function again() {
       if (!tonightOn) return;
-      fetch('/api/agents', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+      var gone = false;
+      fetch('/api/agents', { cache: 'no-store' }).then(function (r) {
+        if (r.status === 404 || r.status === 409) gone = true;   // no project here: not asked again until the screen is opened again
+        return r.ok ? r.json() : null;
+      }).then(function (j) {
         if (tonightOn && j && j.ok) { tonight = j; App.redraw(); }   // a 404 or 409 shows nothing new and no error
-      }).catch(function () { /* keep the last good answer */ }).then(function () { if (tonightOn) setTimeout(again, 4000); });
+      }).catch(function () { /* keep the last good answer */ }).then(function () {
+        if (!tonightOn || gone) return;
+        setTimeout(again, tonight && tonight.run && tonight.run.running ? TONIGHT_FAST : TONIGHT_SLOW);   // quick only while a run is running
+      });
     })();
   }
   function stopTonight() { tonightOn = false; tonight = null; }
+  function tonightRecent(run) {   // a run that is running, or ended (else began) within the last 24 hours
+    if (run.running) return true;
+    var at = Date.parse(run.stopped_at || run.started_at || '');
+    return !isNaN(at) && Date.now() - at <= TONIGHT_DAY;
+  }
   function tonightHtml() {
     var def = agentsDef(), run = tonight && tonight.run;
-    if (!def || !run) return '';
+    if (!def || !run || !tonightRecent(run)) return '';
     var list = (tonight.agents || []).filter(function (a) { return a.run === run.id; });
     var line = tonight.choice && tonight.choice.line ? '<div class="hp-choice">' + esc(String(tonight.choice.line)) + '</div>' : '';
     var h = '<div class="hp-tonight"><div class="hp-tlab">Tonight’s run</div>' + line + def.runStripHtml(run, 'hp');   // stand-in words (picks page)

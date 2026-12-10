@@ -2,6 +2,7 @@
 example's own helpers: the table by laptop, the three chips, the selection and the side panel."""
 
 import copy
+from datetime import datetime, timedelta, timezone
 import html as htmllib
 import re
 
@@ -613,10 +614,37 @@ def test_no_run_shows_nothing_and_no_empty_box():
     assert "hp-tonight" not in out["screen"] and "Tonight" not in out["screen"]
 
 
+def ago(hours):
+    return (datetime.now(timezone.utc) - timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 def test_an_ended_run_shows_its_ending_sentence():
-    ended = dict(TONIGHT_RUN, running=False, ended_line="All-Nighter ended at 06:40: the stop time came.")
+    ended = dict(TONIGHT_RUN, running=False, stopped_at=ago(2), ended_line="All-Nighter ended at 06:40: the stop time came.")
     t = text(go(tonight_spec(tonight_answer(run=ended)), "screen-agents.js")["screen"])
     assert "All-Nighter ended at 06:40: the stop time came." in t and "is running" not in t
+
+
+def test_a_run_that_ended_more_than_a_day_ago_is_not_shown_as_tonights():
+    old = dict(TONIGHT_RUN, running=False, started_at=ago(200), stopped_at=ago(190), ended_line="All-Nighter ended.")
+    out = go(tonight_spec(tonight_answer(run=old)), "screen-agents.js")
+    assert "hp-tonight" not in out["screen"] and "Tonight" not in out["screen"]
+    recent = dict(old, started_at=ago(30), stopped_at=ago(23))
+    assert "hp-tonight" in go(tonight_spec(tonight_answer(run=recent)), "screen-agents.js")["screen"]
+
+
+def test_it_is_read_every_four_seconds_while_a_run_runs_and_every_thirty_otherwise():
+    ended = dict(TONIGHT_RUN, running=False, stopped_at=ago(1), ended_line="All-Nighter ended.")
+    out = go(dict(tonight_spec(tonight_answer(run=ended)), steps=[{"fire": 4000}]), "screen-agents.js")
+    assert out["fetched"].count("/api/agents") == 1
+    out = go(dict(tonight_spec(tonight_answer(run=ended)), steps=[{"fire": 30000}]), "screen-agents.js")
+    assert out["fetched"].count("/api/agents") == 2
+
+
+def test_it_is_not_asked_again_after_a_404_or_409_until_the_screen_is_opened_again():
+    for code in (404, 409):
+        answer = {"$status": code, "$body": {"ok": False, "reason": "no"}}
+        out = go(dict(tonight_spec(answer), steps=[{"fire": 4000}, {"fire": 30000}]), "screen-agents.js")
+        assert out["fetched"].count("/api/agents") == 1
 
 
 def test_an_answer_of_404_or_409_shows_nothing_new_and_no_error():

@@ -164,7 +164,7 @@ class StopTime:
         if self.run_json:
             try:
                 info = os.stat(self.run_json)
-                mark = (info.st_mtime_ns, info.st_size)
+                mark = (info.st_mtime_ns, info.st_size, info.st_ino)
                 if mark != self.seen:
                     with open(self.run_json, "r", encoding="utf-8") as handle:
                         found = ((json.load(handle) or {}).get("settings") or {}).get("until")
