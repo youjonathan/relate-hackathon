@@ -244,7 +244,7 @@ class World:
 
     def first_run(self, passkey, extra=()):
         """Type through a first run: the owner key's passphrase twice, the passkey made on the page, "yes" to
-        the fingerprint, the passphrase once more for the slips. Returns the output."""
+        the fingerprint, the passphrase once more for the slips, "no" to the standing sentences. Returns the output."""
         r = self.run(extra)
         r.expect("New passphrase for the owner key:")
         r.send(PASSPHRASE)
@@ -256,6 +256,9 @@ class World:
         r.send("yes")
         r.expect("Owner key passphrase")
         r.send(PASSPHRASE)
+        r.expect("Add these sentences to")   # the project's research-note and decision sentences are asked about once
+        r.expect("(yes/no)")
+        r.send("no")
         code, out = r.finish(timeout=240)
         assert code == 0, out
         return out

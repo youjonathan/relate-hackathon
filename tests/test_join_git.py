@@ -60,7 +60,7 @@ class JoinWorld(World):
     def code_of(self, r):
         r.expect("Waiting for")
         found = CODE_RE.findall(r.seen)
-        assert len(found) == 1, r.seen
+        assert len(set(found)) == 1, r.seen   # the form prints the same code in the join command and in the install line
         return found[0]
 
 
@@ -152,6 +152,9 @@ def test_start_share_git_then_a_teammates_join_both_slips_travel_by_the_branches
     assert code_ == 0, out
 
     # the slip comes back by the owner's branch; the teammate's up and hooks start; both copies hold both slips
+    jn.expect("these sentences to", timeout=240)   # the standing sentences are offered once; this run says no
+    jn.expect("(yes/no)")
+    jn.send("no")
     jn.expect("Ready.", timeout=240)
     code_, out = jn.finish(timeout=120)
     assert code_ == 0 and "Bridge (git):" in out, out
