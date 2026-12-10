@@ -113,8 +113,8 @@ def test_a_group_with_one_unread_action_counts_as_one_and_reading_clears_all(ful
     q = by_id(feed(fullpage), "team", ":q")
     assert reply(fullpage, q["id"], "helper:agent-emma-claude1")[0] == 200
     f = feed(fullpage)
-    groups = [m for m in f["team"]["messages"] if m.get("kind") == "acts"]
-    assert len(groups) == 1 and groups[0]["summary"] == "Handed out 1 part"
+    groups = [m for m in f["team"]["messages"] if m.get("kind") == "acts" and m["summary"] == "Handed out 1 part"]   # the example's research rows are acts too
+    assert len(groups) == 1
     assert any(m["id"] == "handed:choice-jonathan-keyboardrow" for m in groups[0]["acts"])
     assert f["team"]["unread"] >= 1
     got = fullpage.post("/api/talk/chat/read", {"conversation": "team"})[1]
@@ -131,7 +131,7 @@ def test_a_tap_on_the_brief_button_of_an_action_inside_a_group_still_saves_the_b
     f = feed(fullpage)
     assert by_id(f, "team", "handed:choice-jonathan-keyboardrow") is not None
     assert not any(m["id"].startswith("handed:") for m in f["team"]["messages"])   # it sits inside the group
-    g = next(m for m in f["team"]["messages"] if m.get("kind") == "acts")
+    g = next(m for m in f["team"]["messages"] if m.get("kind") == "acts" and m["summary"] == "Handed out 1 part")
     a = g["acts"][0]
     assert a["act"] == {"kind": "handout", "line": "Handed Keyboard row to emma-claude", "names": ["Keyboard row", "emma-claude"],
                         "detail": f"On {held['choice-jonathan-keyboardrow']['laptop']}'s laptop.", "brief": "Take Keyboard row, please.",
