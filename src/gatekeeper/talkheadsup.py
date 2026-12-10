@@ -155,7 +155,7 @@ def _people_of(copy: Path, name: str) -> set[str]:
 
 
 def _is_ours(name: str, agent: str, work: str, works_for: dict[str, set[str]], people: set[str]) -> bool:
-    return (agent.startswith(actions.id_prefix("Agent", name)) or work.startswith(actions.id_prefix("Work", name))
+    return (actions.is_own_id("Agent", name, agent) or actions.is_own_id("Work", name, work)
             or bool(works_for.get(agent, set()) & people))
 
 
@@ -248,6 +248,8 @@ def link_became(copy_dir, data) -> list[str]:
     prefix = actions.id_prefix(talkrecords.KIND, name)
     waiting = {}
     for path in sorted(folder.glob(f"{prefix}*.json")):
+        if not actions.is_own_id(talkrecords.KIND, name, path.stem):   # not `talkturn-<name>-2-…`, another copy's
+            continue
         try:
             rec = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):

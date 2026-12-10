@@ -74,8 +74,7 @@ def is_copys_agent(agent_id: str, copy_name: str) -> bool:
     """Whether `agent_id` is an Agent id this copy makes: `agent-<copy>-` and then letters and digits only
     (the rule `actions` holds every id made on a copy to), so `agent-mac-b-talkbox` is not copy `mac`'s."""
     from . import actions
-    prefix = actions.id_prefix("Agent", copy_name)
-    return agent_id.startswith(prefix) and bool(actions._SUFFIX.fullmatch(agent_id[len(prefix):]))
+    return actions.is_own_id("Agent", copy_name, agent_id)
 
 
 def talkbox_agent(copy_dir) -> str:
