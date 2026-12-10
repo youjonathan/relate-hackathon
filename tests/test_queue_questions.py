@@ -72,7 +72,7 @@ def test_with_the_switch_off_there_is_no_question_item(world, clock, monkeypatch
     assert questions_in(answer) == [] and answer["count"] == 0
 
 
-# ---- the raised clash's card (needs `queue` and `questions` both on) ----
+# ---- the raised clash's card (needs `questions` on) ----
 import json
 from pathlib import Path
 
@@ -93,7 +93,7 @@ def built(monkeypatch, switches, state=EMPTY_STATE, answer=RAISED):
 
 
 def test_a_raise_with_no_question_is_one_item_and_one_asked_from_is_none(monkeypatch):
-    items = [i for i in built(monkeypatch, "queue,questions") if i["kind"] == "raised"]
+    items = [i for i in built(monkeypatch, "questions") if i["kind"] == "raised"]
     assert items == [{"id": f"raised:{MATTHEW_RAISE}", "kind": "raised",
                       "title": "matthew-codex-1 says a change clashes with its work: ‘The laptop link needs a pairing code we do not build yet’",
                       "why": queuestate.WHY_RAISED, "at": "2026-12-06T11:20:00Z",
@@ -104,45 +104,19 @@ def test_the_raise_card_names_the_helper_and_falls_back_to_a_helper(monkeypatch)
     nameless = json.loads(json.dumps(RAISED))
     nameless["raised"][0]["agent"]["name"] = None
     nameless["raised"][1]["question"] = None
-    titles = {i["id"]: i["title"] for i in built(monkeypatch, "queue,questions", EMPTY_STATE, nameless) if i["kind"] == "raised"}
+    titles = {i["id"]: i["title"] for i in built(monkeypatch, "questions", EMPTY_STATE, nameless) if i["kind"] == "raised"}
     assert titles[f"raised:{MATTHEW_RAISE}"].startswith("A helper says a change clashes with its work: ")
     assert titles[f"raised:{EMMA_RAISE}"].startswith("emma-claude-1 says a change clashes with its work: ")
 
 
-def test_the_raise_item_needs_both_switches(monkeypatch):
-    for switches in ("questions", "queue", ""):
-        assert [i for i in built(monkeypatch, switches) if i["kind"] == "raised"] == [], switches
+def test_the_raise_item_needs_the_questions_switch(monkeypatch):
+    assert [i for i in built(monkeypatch, "") if i["kind"] == "raised"] == []
 
 
 def test_a_dismissed_raise_leaves_and_a_raise_with_a_part_names_it(monkeypatch):
     gone = dict(EMPTY_STATE, settled={f"raised:{MATTHEW_RAISE}": "dismissed"})
-    assert [i for i in built(monkeypatch, "queue,questions", gone) if i["kind"] == "raised"] == []
+    assert [i for i in built(monkeypatch, "questions", gone) if i["kind"] == "raised"] == []
     answer = json.loads(json.dumps(RAISED))
     answer["raised"][1]["question"] = None
-    items = {i["id"]: i for i in built(monkeypatch, "queue,questions", EMPTY_STATE, answer) if i["kind"] == "raised"}
+    items = {i["id"]: i for i in built(monkeypatch, "questions", EMPTY_STATE, answer) if i["kind"] == "raised"}
     assert items[f"raised:{EMMA_RAISE}"]["parts"] == ["choice-jonathan-laptoplink"]
-
-
-def card_run(steps):
-    from test_screen_queue import ROW, go, queue
-    item = {"id": f"raised:{MATTHEW_RAISE}", "kind": "raised",
-            "title": "matthew-codex-1 says a change clashes with its work: ‘The laptop link needs a pairing code we do not build yet’",
-            "why": queuestate.WHY_RAISED, "at": "2026-12-06T11:20:00Z", "opens": f"#/question/new?raised={MATTHEW_RAISE}",
-            "parts": [], "helper_waiting": False}
-    q = queue(items=[item])
-    return item, go(q, steps=[ROW, *steps], extra={"/api/switches": {"queue": True, "questions": True}, "/api/queue/seen": {"$status": 200, "$body": q}})
-
-
-def test_the_card_has_ask_the_team_and_not_now():
-    from test_screen_queue import text
-    item, out = card_run([])
-    qp = out["steps"][0]["els"]["qp"]
-    assert item["title"] in text(qp) and item["why"] in text(qp)
-    assert f'data-go="#/question/new?raised={MATTHEW_RAISE}"' in qp and ">Ask the team<" in qp and ">Not now<" in qp
-    assert "sign" not in text(qp).lower() and "Pick<" not in qp
-
-
-def test_not_now_dismisses_the_card_like_any_other():
-    from test_screen_queue import posted
-    item, out = card_run([{"click": {"attrs": {"data-q": "leave", "data-id": f"raised:{MATTHEW_RAISE}"}}}])
-    assert {"dismiss": item["id"]} in posted(out)

@@ -83,7 +83,7 @@ Only with the switch `video` on (read at each request); off, every `/api/video` 
 
 - no field, or `"seen": true`: the person has looked now. The time is kept (it becomes `seen_at`) and the items on the list are kept as asked.
 - `"dismiss": id`: leave the item for good. `"opened": id`: the person opened the place that answers it (a suggested change). Either leaves the item out of the queue from then on. The id must be an item of the queue now (404 with a plain reason otherwise).
-- `"moment": name` with `"key": text`: a moment opened the panel. `event` and `report` keep the newest event's or report's id; `cut` and `writeup` add the draft's id or the event's id to a list (at most 200). A moment never keeps `seen_at`.
+- `"moment": name` with `"key": text`: a moment of the screen asked to be kept once. `event` and `report` keep the newest event's or report's id; `cut` and `writeup` add the draft's id or the event's id to a list (at most 200). A moment never keeps `seen_at`.
 
 Answers 200 with the queue's new answer (the same body as `GET /api/queue`), 400 for a field it does not know or a value it cannot keep, 422 when the page server was started without `--person`.
 

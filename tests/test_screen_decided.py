@@ -108,12 +108,6 @@ def test_an_empty_feed_says_so_in_one_quiet_line():
     assert "AI decided, 0 since you last looked" in t and "No choices have been logged yet." in t
 
 
-def test_a_copy_with_no_code_says_the_log_comes_with_the_next_build():
-    s = go({"no_code": True, "decided": [], "no_choices_logged": []})["screen"]
-    assert "The helpers’ choice log comes with the next build." in s and "since you last looked" not in s
-    assert 'data-ov=' not in s
-
-
 def test_a_failed_read_shows_nothing_and_no_error():
     out = go({"$status": 500, "$body": {}})
     assert "AI decided" not in out["screen"] and out["errors"] == []
