@@ -17,7 +17,7 @@ The harness puts a run's folder at `DIR/out/<case>/` when `DIR` is `<evidence>/<
 ## The real-kit check: `modal_real.py` and `real_kit.py` (2026-12-09)
 Real OpenCode 2.5.0, the real plugin (`src/gatekeeper/opencode/relate.ts` at `.opencode/plugins/relate.ts`), the real hook program (`python -m gatekeeper.hooks run|wait --program opencode`), a real `up` and real signed versions made with this repo's own tools; only the model is a stand-in (`standin_chat.py`). Modal only: never run `opencode` on the laptop.
 
-    /opt/miniconda3/bin/modal run tools/opencode-check/modal_real.py --case CASE --out EVIDENCE_DIR      # CASE: tell | stop | wake | sayback | files | record
+    /opt/miniconda3/bin/modal run tools/opencode-check/modal_real.py --case CASE --out EVIDENCE_DIR      # CASE: tell | stop | wake | sayback | files | record | child | oldkit
     /opt/miniconda3/bin/modal run tools/opencode-check/modal_real.py --cmd 'opencode --version'          # any shell line in the same container
 
 Run from the worktree, in the background with one wait; do not edit `tools/` or `src/` while a run is starting. The run ends with `<case> PASS {...}` (or `FAIL`) and `exit code N` (the container's exit code; the case result is the PASS/FAIL line). The case folder holds `result.json` (the checks), `timeline.json`, `standin/requests/` (what the model was sent), `hook-calls/` (each hook call's stdin, stdout, stderr), `graph.json`, and OpenCode's logs.
@@ -26,6 +26,8 @@ Run from the worktree, in the background with one wait; do not edit `tools/` or 
 - `wake` (mode tell, switch `wake` on for the run, through the harness's `RELATE_SWITCHES_ON` (a `switches-on.json` in its own world, never the repo's `switches.json`, in which `wake` is now on by default); the background service): an idle helper with a waiter armed is sent the waiter's text (the facts, ending with `hooks.WAKE_READ`) as a new prompt with no keystroke, and `Heard` is written for versions 3 and 2.
 - `sayback`: as `tell`, then the helper runs the `say-back` and `decide` commands from the facts; both are in the graph and linked from its agent and work.
 - `files`: a file made by the `write` tool and one made by a shell command are recorded as changed files under the helper's work.
+- `child` (mode tell, `wake` on, the background service): the stand-in model runs the task tool (`subagent`); the child runs a `claim` and ends; the parent ends and sits idle; version 2 is signed. No waiter is started for the child, the child is never prompted (no extra model request before version 2), the claim is recorded under the parent's helper (one Agent, typed `opencode`, none named after the child), and the parent is woken by version 2 with `Heard` written.
+- `oldkit` (mode tell, `wake` on, the background service): the kit's python line is a wrapper that rejects `wait` (including `wait --help`) as a checkout from before the waiting hook does. The plugin asks once, starts no waiter, and no request reaches the model when version 3 is signed.
 - `record` (mode record): nothing is told and nothing refused (the model is told nothing, counting only system, user and tool-result messages, not its own `claim` call); the file is recorded; no `Heard`.
 
 Results on `build/hearing-oc-e2e` (merged with `build/hearing` at 9754ef3f), evidence kept outside the repo:
