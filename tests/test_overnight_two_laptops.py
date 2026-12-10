@@ -203,8 +203,8 @@ def test_two_laptops_each_take_the_plans_next_parts_and_no_part_is_held_twice(wo
     # 1. parts go out in the plan's order across both laptops: the cloud ranks first (the room of neither is known, so the
     # copy name decides), so the plan's first open part is its first, and its next is the next open one the laptop has no claim
     # on by files (O1 is the laptop's)
-    first_by_time = sorted(all_rows, key=lambda r: (r["at"], r["id"]))[0]
-    assert first_by_time["part"] == o0 and first_by_time["laptop"] == "cloud"
+    assert rows[o0]["laptop"] == "cloud" and all(rows[o0]["at"] <= r["at"] for r in all_rows)   # (`at` has one-second steps: a tie is fine)
+    assert rows[o0]["at"] <= rows[o2]["at"] <= rows[o1]["at"]   # the cloud's run began first and took its two before the laptop's began
     assert rows[o0]["by"] == "" and rows[o2]["by"] == ""
     for part in (o0, o2):
         assert rows[part]["why"] == f"{titles[part]} is the next open part in the plan, and this laptop's room is not known, so it still takes work."
