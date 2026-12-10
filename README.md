@@ -22,18 +22,18 @@ This is an entry in the Relate by Neo4j hackathon. It is built on Relate, the em
 
 ## What only this project does
 
-In the example (the team is in "Use case"), Maya signs a change of mind, and `./try` reports what it means for each of five AI helpers.
+In the example (the team is in "Use case"), Jonathan signs a change of mind, and `./try` reports what it means for each of five AI helpers.
 
-1. **Who has heard, and who heard late.** `./try` has a HEARD LATE section: a helper that heard 30 seconds or more after the signing. In the example `theo-codex-1` heard six minutes late; the other four heard seven seconds after ([docs/example.md](docs/example.md)).
-2. **Which work was built before its helper heard.** Each piece of work is labelled built before the change, built before the helper heard, or built after it heard, worked out from the signed log ([docs/labels.md](docs/labels.md)). In the saved example five of the seven pieces were written before Maya signed, so they read "built before the change"; "Google sign-in button" (taken by theo-codex-1 at 11:04, after Maya signed and before it heard) reads "built before it heard"; "Dashboard filters" (taken by priya-claude-2 at 11:26, after it heard) reads "built after it heard".
+1. **Who has heard, and who heard late.** `./try` has a HEARD LATE section: a helper that heard 30 seconds or more after the signing. In the example `matthew-codex-1` heard six minutes late; the other four heard seven seconds after ([docs/example.md](docs/example.md)).
+2. **Which work was built before its helper heard.** Each piece of work is labelled built before the change, built before the helper heard, or built after it heard, worked out from the signed log ([docs/labels.md](docs/labels.md)). In the saved example four of the seven pieces were written before Jonathan signed, so they read "built before the change"; "Sign-in button" (taken by matthew-codex-1 at 11:04, after Jonathan signed and before it heard) reads "built before it heard"; "Pin search" (taken by emma-claude-2 at 11:26, after it heard) reads "built after it heard".
 3. **Each helper's own reading of the change.** A Claude Code, Codex or OpenCode helper that has heard a version can record one line saying what it means for its task, and the app shows it as `Said back` ([docs/hooks.md](docs/hooks.md), "Saying it back"). The example's lines are written by its script (`demo/sessions/make_example.py`); in the real check, real helpers wrote one only when the project's `CLAUDE.md` asked (0 of 4 without, 4 of 4 with), files under `tools/hooks-real-check/output/`.
 4. **A line of light that stays dark.** In the Graph a line of light runs from the change to each helper that has heard it. One helper can be made to miss a change on purpose: its line stays dark while it is down and lights when it comes back and hears ([docs/darkline.md](docs/darkline.md)).
 5. **Can we demo right now?** `./try` also prints a DEMO section: each of the example's demo steps as worked, which to run again, and each step as broken by a cut, run it again, never run or worked, with the reason and the queries ([docs/demo-check.md](docs/demo-check.md)). The app has a Demo screen ("Can we demo right now?", `#/demo`) where a person signs "I ran it and it worked" with their passkey; in the example the demo steps and their runs are written by the example's script (`demo/sessions/make_example.py`), not by a person.
-6. **The contest this entry is for.** `./try` ends with an EVENT section for the saved example's own event, "Relate by Neo4j Hackathon": its deadline in the page's words, each of its five scoring lines with the parts that answer it (every line has a live part marked by Maya; the 20 point line also keeps a mark on a part Maya cut), and each of its eleven required items with the demo step that shows it or "nothing in the record shows it yet". `python -m gatekeeper event DIR` reads the same from any copy ([docs/event-check.md](docs/event-check.md), [docs/example.md](docs/example.md)).
+6. **The contest this entry is for.** `./try` ends with an EVENT section for the saved example's own event, "Relate by Neo4j Hackathon": its deadline in the page's words, each of its five scoring lines with the parts that answer it (every line has a live part marked by Jonathan; the 20 point line also keeps a mark on a part Jonathan cut), and each of its eleven required items with the demo step that shows it or "nothing in the record shows it yet". `python -m gatekeeper event DIR` reads the same from any copy ([docs/event-check.md](docs/event-check.md), [docs/example.md](docs/example.md)).
 
 ## Use case
 
-The problem: when someone changes their mind, a helper keeps building the old thing, and nobody can see who has heard. The story used throughout is a small team: Maya, Theo and Priya are building Shift Match, which a food bank uses to fill its volunteer shifts. Their AI helpers (Claude Code, Codex, OpenCode) each work on one task. Maya changes her mind, and the question is who needs to know, and what it means for each of them.
+The problem: when someone changes their mind, a helper keeps building the old thing, and nobody can see who has heard. The story used throughout is a small team: Jonathan, Matthew and Emma are building Clipboard, an app that keeps everything you copy on your iPhone so you can paste it again later. Their AI helpers (Claude Code, Codex, OpenCode) each work on one task. Jonathan changes his mind, and the question is who needs to know, and what it means for each of them.
 
 The relationships that carry the answer: a signed version drops parts; a part sits under or needs another part; a helper's work serves a part; a helper took that work; and a helper heard the version (or has not).
 
@@ -55,7 +55,7 @@ Needs `curl`, and either `uv` or a Python from 3.11 to 3.13. No sudo.
 ./try
 ```
 
-`./setup` makes a `.venv` folder and a `.tools/` folder inside the clone, installs the pinned Python packages and downloads the `relate` 1.3.0 program, checking it against the release's `SHA256SUMS`. Machines it was run on and the steps: [docs/install.md](docs/install.md). `./try` prints the report of what Maya's signed change means for each helper: its first section is `STOP: 2 of 5 helpers`, and its coverage line reads `5 of 5 helpers with work sorted; 4 of 5 have heard version 2; 1 cannot hear`, after which the DEMO section (see "Can we demo right now?") follows. More under "Try it".
+`./setup` makes a `.venv` folder and a `.tools/` folder inside the clone, installs the pinned Python packages and downloads the `relate` 1.3.0 program, checking it against the release's `SHA256SUMS`. Machines it was run on and the steps: [docs/install.md](docs/install.md). `./try` prints the report of what Jonathan's signed change means for each helper: its first section is `STOP: 2 of 5 helpers`, and its coverage line reads `5 of 5 helpers with work sorted; 4 of 5 have heard version 2; 1 cannot hear`, after which the DEMO section (see "Can we demo right now?") follows. More under "Try it".
 
 ### The desktop app (optional)
 
@@ -79,36 +79,35 @@ Judges need nothing beyond the browser way above.
 
 ```
 export DO_NOT_TRACK=1
-.tools/relate --database demo/store/graph --read-only --mode table "MATCH (v:Version {id: 'version-maya-2'})-[:DROPS]->(d:Choice) RETURN v.sentence AS sentence, d.title AS dropped ORDER BY dropped"
+.tools/relate --database demo/store/graph --read-only --mode table "MATCH (v:Version {id: 'version-jonathan-2'})-[:DROPS]->(d:Choice) RETURN v.sentence AS sentence, d.title AS dropped ORDER BY dropped"
 ```
 
 ```
-+------------------------------------------------------+------------------+
-| sentence                                             | dropped          |
-+------------------------------------------------------+------------------+
-| "Volunteers sign up by text message, not in an app." | "Calendar view"  |
-| "Volunteers sign up by text message, not in an app." | "Google sign-in" |
-+------------------------------------------------------+------------------+
++----------------------------------------------------------------+--------------------+
+| sentence                                                       | dropped            |
++----------------------------------------------------------------+--------------------+
+| "You paste earlier copies from the keyboard, not from an app." | "Account sign-in"  |
+| "You paste earlier copies from the keyboard, not from an app." | "Background saver" |
++----------------------------------------------------------------+--------------------+
 ```
 
-That is one link followed, from Maya's signed version to the parts it drops (a third dropped part, "Drag-to-swap", sits under "Calendar view" and is dropped through `PART_OF`).
+That is one link followed, from Jonathan's signed version to the parts it drops (a third dropped part, "Copy alerts", sits under "Background saver" and is dropped through `PART_OF`).
 
-The research notes are in the same store. This query lists the notes a signed change cites and the notes that back a part some version dropped:
+The research notes are in the same store. This query lists the notes a signed change cites and the notes that back a part some version dropped (in the saved example only the first kind exists: the note about Background saver argues against it):
 
 ```
 .tools/relate --database demo/store/graph --read-only --mode table "MATCH (n:ResearchNote) OPTIONAL MATCH (v:Version)-[:BASED_ON]->(n) OPTIONAL MATCH (n)-[:SUPPORTS]->(c:Choice)<-[:DROPS]-(d:Version) WITH n, v, c, d WHERE v IS NOT NULL OR c IS NOT NULL RETURN n.title AS note, v.id AS cited_by, c.title AS backs_dropped_part, d.id AS dropped_by ORDER BY note"
 ```
 
 ```
-+-----------------------------------------------------------+------------------+--------------------+------------------+
-| note                                                      | cited_by         | backs_dropped_part | dropped_by       |
-+-----------------------------------------------------------+------------------+--------------------+------------------+
-| "Google sign-in cut forgotten passwords at one food bank" | <null>           | "Google sign-in"   | "version-maya-2" |
-| "One thing working end to end beat many half-done parts"  | "version-maya-2" | <null>             | <null>           |
-+-----------------------------------------------------------+------------------+--------------------+------------------+
++----------------------------------------------------------+----------------------+--------------------+------------+
+| note                                                     | cited_by             | backs_dropped_part | dropped_by |
++----------------------------------------------------------+----------------------+--------------------+------------+
+| "iPhone apps can't read the clipboard in the background" | "version-jonathan-2" | <null>             | <null>     |
++----------------------------------------------------------+----------------------+--------------------+------------+
 ```
 
-The same store holds one scripted research crew run with its checks and questions, Maya's signed answer to one question, and twelve notes about this repository's own entry, each titled "This entry:" and kept apart from the made-up team (what is scripted, made up and real is in [docs/example.md](docs/example.md)).
+The same store holds one scripted research crew run with its checks and questions, Jonathan's signed answer to one question, and twelve notes about this repository's own entry, each titled "This entry:" and kept apart from the made-up team (what is scripted, made up and real is in [docs/example.md](docs/example.md)).
 
 On a real laptop each copy's store is `<copy folder>/graph` ([docs/gatekeeper.md](docs/gatekeeper.md)). The browser page replays the same session from `web/sessions/`, one file of Cypher statements per saved session, into an in-memory database.
 
@@ -116,21 +115,21 @@ On a real laptop each copy's store is `<copy folder>/graph` ([docs/gatekeeper.md
 
 ### Open it in your browser, nothing to install
 
-[https://youjonathan.github.io/relate-hackathon/web/](https://youjonathan.github.io/relate-hackathon/web/) opens once the repo is public and GitHub Pages is switched on. It replays the saved example in the page: Relate's WebAssembly build runs in your browser, and you watch Maya's change run out on the Graph, each helper light up as it hears, and run the five queries yourself. To open it from a clone, run `python3 -m http.server 8000` in the repo's top folder and open `http://localhost:8000/web/`. The same page has Try it yourself at `?try` (`web/?try`): you play Maya, tell the shared agent a decision, confirm it and tap who takes the new part. How it works and what it leaves out: [docs/web-page.md](docs/web-page.md).
+[https://youjonathan.github.io/relate-hackathon/web/](https://youjonathan.github.io/relate-hackathon/web/) opens once the repo is public and GitHub Pages is switched on. It replays the saved example in the page: Relate's WebAssembly build runs in your browser, and you watch Jonathan's change run out on the Graph, each helper light up as it hears, and run the five queries yourself. To open it from a clone, run `python3 -m http.server 8000` in the repo's top folder and open `http://localhost:8000/web/`. The same page has Try it yourself at `?try` (`web/?try`): you play Jonathan, tell the shared agent a decision, confirm it and tap who takes the new part. How it works and what it leaves out: [docs/web-page.md](docs/web-page.md).
 
 ### In the terminal
 
-`./try` plays a saved example session (Maya, Theo and Priya's weekend) into a fresh temporary copy, prints what Maya's signed change means for each helper, and removes the copy. It took 0.66 seconds on a Mac with the files cached and 2.4 seconds in a fresh clone, at commit `318e520` ([checks/output/try-timing-2026-12-03.txt](checks/output/try-timing-2026-12-03.txt)). The start of its output:
+`./try` plays a saved example session (Jonathan, Matthew and Emma's weekend) into a fresh temporary copy, prints what Jonathan's signed change means for each helper, and removes the copy. It took 0.66 seconds on a Mac with the files cached and 2.4 seconds in a fresh clone, at commit `318e520` ([checks/output/try-timing-2026-12-03.txt](checks/output/try-timing-2026-12-03.txt)). The start of its output:
 
 ```
-Version 2 (the current version of Shift Match), made by Maya: "Volunteers sign up by text message, not in an app."
-It drops: Calendar view, Drag-to-swap, Google sign-in.
+Version 2 (the current version of Clipboard), made by Jonathan: "You paste earlier copies from the keyboard, not from an app."
+It drops: Account sign-in, Background saver, Copy alerts.
 
 STOP: 2 of 5 helpers
-  priya-claude (work: "Drag-to-swap"): its work serves "Drag-to-swap", dropped by version 2
-    version 2 -DROPS-> part "Calendar view" <-PART_OF- part "Drag-to-swap" <-SERVES- work "Drag-to-swap" <-TOOK- priya-claude
-  theo-codex-1 (work: "Google sign-in"): its work serves "Google sign-in", dropped by version 2
-    version 2 -DROPS-> part "Google sign-in" <-SERVES- work "Google sign-in" <-TOOK- theo-codex-1
+  emma-claude (work: "Copy alerts"): its work serves "Copy alerts", dropped by version 2
+    version 2 -DROPS-> part "Background saver" <-PART_OF- part "Copy alerts" <-SERVES- work "Copy alerts" <-TOOK- emma-claude
+  matthew-codex-1 (work: "Account sign-in", "Sign-in button"): its work serves "Account sign-in", dropped by version 2
+    version 2 -DROPS-> part "Account sign-in" <-SERVES- work "Account sign-in" <-TOOK- matthew-codex-1
 ```
 
 The whole example, with the warned, carry-on, not-heard, heard-late and said-back answers: [docs/example.md](docs/example.md). `KEEP=1 ./try` leaves the Relate store on disk to query yourself. Other ways to run it (`./try whatif`, `./try --pace 20`, and the app, with a screen for the product, each change, the AI helpers, notes, the demo check and the graph): [docs/try-more.md](docs/try-more.md).
@@ -143,7 +142,7 @@ The assistant on the Notes screen and Talk use Anthropic's Claude; the provider 
 export ANTHROPIC_API_KEY="sk-ant-...your key..."
 ROOT="${TMPDIR:-/tmp}/relate-app"
 PYTHONPATH=src DO_NOT_TRACK=1 .venv/bin/python -m gatekeeper.session play demo/sessions/example --into "$ROOT"
-PYTHONPATH=src DO_NOT_TRACK=1 .venv/bin/python -m gatekeeper.pageserver "$ROOT/maya" --person maya
+PYTHONPATH=src DO_NOT_TRACK=1 .venv/bin/python -m gatekeeper.pageserver "$ROOT/jonathan" --person jonathan
 ```
 
 To use your Claude Code instead of a key, leave out the `export` line and add `--claude-code` to the last command. `ROOT` must be a new or empty folder (`play` refuses a folder that holds anything it did not make). Then open http://localhost:8770/ (add `--port N` if 8770 is busy). A key stays on your laptop: only the page server reads it, it is never sent to the browser and never saved in a file; each answer is one call to Claude, paid on your key. Through Claude Code, the app reads and stores no login or key: Claude Code uses its own. Without either, everything else works, and Notes and Talk say they are not connected. The relay (a Cloudflare Worker that could hold a key for you) is switched off: it is not deployed and the app does not use it. No key is in this repository. One real call to the model was made on 2026-12-05 with the author's own key and recorded for the demo video; the pictures marked "stand-in" in [docs/screens/README.md](docs/screens/README.md) are older and come from a stand-in for Anthropic. Details: [docs/assistant.md](docs/assistant.md).
@@ -192,7 +191,7 @@ What works, each with its evidence in [docs/evidence.md](docs/evidence.md):
 
 ![Graph: the change and a line of light to each helper that has heard](docs/screens/graph.png)
 
-These are the app's own screens on the saved example, 48 seconds after Maya signed, with `theo-codex-1` not yet heard. All eight, including the two marked "stand-in", with how each was made and the time-zone note: [docs/screens/README.md](docs/screens/README.md).
+These are the app's own screens on the saved example, 48 seconds after Jonathan signed, with `matthew-codex-1` not yet heard. All eight, including the two marked "stand-in", with how each was made and the time-zone note: [docs/screens/README.md](docs/screens/README.md).
 
 ### Not yet
 

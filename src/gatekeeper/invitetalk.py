@@ -1,4 +1,4 @@
-"""Talk's side of "Invite a teammate" (the switch `invite_talk`; docs/talk.md): "invite Priya" is recognized by the program
+"""Talk's side of "Invite a teammate" (the switch `invite_talk`; docs/talk.md): "invite Emma" is recognized by the program
 before any model call, and the key-id check is one of Talk's one-at-a-time items. The hooks that call these functions are
 in `talkwrites.py` (`ask`), `talkchat.py` (`invite_item`, `Inputs.invites`) and `talkchatwrites.py` (`_inputs`, `_do`).
 The line to send and the admit command are made by `invites.py`, never by a model; every sentence here is fixed.

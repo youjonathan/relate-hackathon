@@ -7,10 +7,10 @@ A turn's `at` is the time the gatekeeper signs its record (a team copy sets ever
 after the question was asked; `fields_of` still checks the asked time it is given.
 
 A turn as a dict (`record_turn` takes it, `read_turns` gives it back):
-    {"at": "2026-11-28T11:05:12Z", "by": "maya", "asked": "Who has not heard the change?", "answered": True,
-     "sentences": [{"text": "theo-codex-1 has not heard version 2 yet.", "rests": [0]}],
-     "rests_on": [{"kind": "Agent", "item": "agent-theo-codex1", "line": "theo-codex-1 has not heard ..."}],
-     "drafted": "", "version": "version-maya-2", "kind": "asked", "for": [], "mentions": []}
+    {"at": "2026-11-28T11:05:12Z", "by": "jonathan", "asked": "Who has not heard the change?", "answered": True,
+     "sentences": [{"text": "matthew-codex-1 has not heard version 2 yet.", "rests": [0]}],
+     "rests_on": [{"kind": "Agent", "item": "agent-matthew-codex1", "line": "matthew-codex-1 has not heard ..."}],
+     "drafted": "", "version": "version-jonathan-2", "kind": "asked", "for": [], "mentions": []}
 `kind` is `asked`, `says` or `reply`; `for` is the names of the people a turn is for (`[]` for everyone) and
 `mentions` the ids of the parts it mentions; both come from links and are given by `read_turns` only.
 

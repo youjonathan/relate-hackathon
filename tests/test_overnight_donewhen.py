@@ -12,7 +12,7 @@ from gatekeeper.overnight import donewhen, layout
 from gatekeeper.overnight.__main__ import main as overnight_main
 from test_overnight_seam import ROOT, COMMIT, git
 
-PART = {"id": "choice-maya-shiftmatching", "title": "Shift tables"}
+PART = {"id": "choice-jonathan-history", "title": "History"}
 
 
 # ---- storage ------------------------------------------------------------------------------------------------
@@ -21,7 +21,7 @@ def test_a_persons_list_is_accepted_at_once_and_replaces_an_earlier_one(tmp_path
     assert donewhen.load(tmp_path, PART["id"]) is None and donewhen.accepted_items(tmp_path, PART["id"]) == []
     data = donewhen.write_person(tmp_path, PART, ["it loads", "it saves"])
     assert data["status"] == "accepted" and data["by"] == "person" and data["at"]
-    assert donewhen.path_of(tmp_path, PART["id"]) == tmp_path / "overnight" / "done-when" / "choice-maya-shiftmatching.json"
+    assert donewhen.path_of(tmp_path, PART["id"]) == tmp_path / "overnight" / "done-when" / "choice-jonathan-history.json"
     assert json.loads(donewhen.path_of(tmp_path, PART["id"]).read_text())["items"] == ["it loads", "it saves"]
     donewhen.write_person(tmp_path, PART, ["only this"])
     assert donewhen.accepted_items(tmp_path, PART["id"]) == ["only this"]
@@ -199,12 +199,12 @@ def say(capsys):
 def test_add_show_and_accept(where, capsys):
     args, home = where
     assert overnight_main(["done-when", PART["id"], *args]) == 0
-    assert "No 'done when' list for Shift tables" in say(capsys)
+    assert "No 'done when' list for History" in say(capsys)
     assert overnight_main(["done-when", PART["id"], "--add", "it loads", "it saves", *args]) == 0
     text = say(capsys)
     assert "Saved 2 items" in text and "1. it loads" in text and "2. it saves" in text
     assert donewhen.accepted_items(home, PART["id"]) == ["it loads", "it saves"]
-    assert overnight_main(["done-when", "Shift Tables", "--show", *args]) == 0  # by title, any case
+    assert overnight_main(["done-when", "History", "--show", *args]) == 0  # by title, any case
     assert "accepted, written by a person" in say(capsys)
     # --add replaces the earlier list
     assert overnight_main(["done-when", PART["id"], "--add", "only one", *args]) == 0
@@ -252,7 +252,7 @@ def test_an_unknown_part_and_bad_use_are_one_line_errors(where, capsys):
 
 def test_every_printed_command_carries_the_project_the_home_and_the_idea(where, capsys):
     args, home = where
-    idea = "idea-maya-shiftapp"
+    idea = "idea-jonathan-clipboardapp"
     carried = f" {' '.join(args)} --idea {idea}"
     assert overnight_main(["done-when", PART["id"], *args, "--idea", idea]) == 0
     text = say(capsys)

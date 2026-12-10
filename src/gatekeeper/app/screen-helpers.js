@@ -123,7 +123,7 @@
   // (App.signDraft). An ended listing shows the way the app shows a part that is no longer there (`pr-gone`) and
   // the dashed grey pill of a helper that cannot hear.
   function endedAtOf(h) { return h.ended && typeof h.ended.at === 'string' ? clockTime(h.ended.at) : ''; }
-  function endedWords(h) {   // "Maya ended this listing at 11:20."
+  function endedWords(h) {   // "Jonathan ended this listing at 11:20."
     return U.personName(h.ended.by) + ' ended this listing' + (endedAtOf(h) ? ' at ' + endedAtOf(h) : '') + '.';
   }
   function endHtml(h) {
@@ -201,7 +201,7 @@
   // A person's listing of a helper that has no hooks is saved as an unsigned draft (`list-helper`). Each one is a row here
   // that says what confirming records; nothing is recorded until the person presses Confirm and uses their passkey.
   function stop(reason) { return /[.!?]$/.test(reason) ? reason : reason + '.'; }
-  function pendingHtml(ctx) {   // a played copy is named "maya-replay" but shows the laptop it replays, as the rest of the screen does
+  function pendingHtml(ctx) {   // a played copy is named "jonathan-replay" but shows the laptop it replays, as the rest of the screen does
     if (!pending.length) return '';
     var h = '<div class="hp-pend">';
     pending.forEach(function (p) {

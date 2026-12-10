@@ -1,0 +1,7 @@
+The example team's own short summary of a real page, written for the saved example; not a copy of the page.
+Checked against the page on 9 Dec 2026.
+
+Title: iPhone apps can't read the clipboard in the background
+Source: https://pasteapp.io/blog/iphone-clipboard-history (31 Jul 2026)
+
+Paste's own guide says iOS lets an app see the clipboard only while it is open, so it cannot save copies silently; on iPhone, Paste saves a copy when you open it, from the share sheet, or from its keyboard.

@@ -11,7 +11,7 @@ Each of these works on the saved example and needs only `./setup` done once. Run
 Asks which of the current version's parts would be dropped and for a draft sentence, then shows what that draft would mean for each helper. Nothing is saved: the draft is added in a batch of changes and thrown away. To give the answers on the command line:
 
 ```
-./try whatif --drop reminders --sentence "no reminders in the first release"
+./try whatif --drop pins --sentence "no pins in the first release"
 ```
 ## Watch the records arrive
 
@@ -26,7 +26,7 @@ Shows each saved record arriving, 20 times faster than it was first written (the
 ```
 ROOT="${TMPDIR:-/tmp}/relate-app"
 PYTHONPATH=src DO_NOT_TRACK=1 .venv/bin/python -m gatekeeper.session play demo/sessions/example --into "$ROOT"
-PYTHONPATH=src DO_NOT_TRACK=1 .venv/bin/python -m gatekeeper.pageserver "$ROOT/maya" --person maya
+PYTHONPATH=src DO_NOT_TRACK=1 .venv/bin/python -m gatekeeper.pageserver "$ROOT/jonathan" --person jonathan
 ```
 
 Opens the app on the played example: the first command plays the saved records into a new folder (`ROOT` must be new or empty), the second serves that copy, and you open http://localhost:8770/ in a browser (add `--port N` if 8770 is busy; on some Macs the system's file sharing holds it). Product, the page for one change, AI helpers, New change, Notes, Demo ("Can we demo right now?") and the Graph are in [docs/app-screens.md](app-screens.md). A played copy holds no private key, so the example can be looked at but not signed on. Stop the server with Ctrl-C.

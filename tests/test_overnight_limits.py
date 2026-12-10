@@ -129,7 +129,7 @@ def test_a_slow_merge_test_does_not_let_another_helper_run_past_the_stop_time(ki
     kitchen.test_cmd = f'{sys.executable} -c "import time; time.sleep(70)"'
     # the first part finishes at once and its merge test then sleeps 70 s; the second is held until it is stopped
     done = kitchen.cli(*kitchen.argv("--foreground", parts=(CHOICE_MATCH, SIGNIN), until=in_seconds(35)),
-                       env={"STANDIN_HOLD_TITLES": "Google sign-in"}, timeout=300)
+                       env={"STANDIN_HOLD_TITLES": "Account sign-in"}, timeout=300)
     assert done.returncode == 0, done.stdout + done.stderr
     until_utc = layout.parse_utc(kitchen.data()["settings"]["until"])
     held = next(r for r in kitchen.records() if r["part"]["id"] == SIGNIN)
@@ -162,7 +162,7 @@ def test_the_stopping_mark_is_written_when_the_stop_comes_during_a_merge_test_so
     secs_hold(kitchen)
     kitchen.test_cmd = f'{sys.executable} -c "import time; time.sleep(45)"'
     done = kitchen.cli(*kitchen.argv(parts=(CHOICE_MATCH, SIGNIN), until=in_seconds(600)),
-                       env={"STANDIN_HOLD_SECS": json.dumps({"Google sign-in": 300})})
+                       env={"STANDIN_HOLD_SECS": json.dumps({"Account sign-in": 300})})
     assert done.returncode == 0, done.stdout + done.stderr
     run = kitchen.run()
     kit = layout.find_kit(kitchen.repo, kitchen.home)
@@ -186,7 +186,7 @@ def test_a_helper_that_finished_during_a_merge_test_keeps_its_own_end_and_is_mer
     secs_hold(kitchen)
     kitchen.test_cmd = f'{sys.executable} -c "import time; time.sleep(70)"'
     done = kitchen.cli(*kitchen.argv("--foreground", parts=(CHOICE_MATCH, SIGNIN), until=in_seconds(50)),
-                       env={"STANDIN_HOLD_SECS": json.dumps({"Google sign-in": 4})}, timeout=300)
+                       env={"STANDIN_HOLD_SECS": json.dumps({"Account sign-in": 4})}, timeout=300)
     assert done.returncode == 0, done.stdout[-800:] + done.stderr[-800:]
     until_utc = layout.parse_utc(kitchen.data()["settings"]["until"])
     signin = next(r for r in kitchen.records() if r["part"]["id"] == SIGNIN)
@@ -248,7 +248,7 @@ def test_a_percent_cap_at_the_weeks_reading_is_refused_and_one_just_under_it_sta
 # The checks run on a thread of their own (about once a second), so a merge lock another process holds, a slow
 # safety read in a merge or a commit never keeps the cap, the stop time or `stop` waiting.
 
-SHIFT_TABLES = {"Google sign-in": 300, "Shift tables": 5}  # the first part finishes after 5 s; the second is held
+CLIPBOARD_HISTORY = {"Account sign-in": 300, "History": 5}  # the first part finishes after 5 s; the second is held
 
 
 def helper_of(kitchen, part_id):
@@ -263,7 +263,7 @@ def test_the_cap_stops_a_helper_while_the_runner_waits_for_the_merge_lock(kitche
     secs_hold(kitchen)
     # cap 0.01 h = 36 helper-seconds; the first helper finishes after 5 s and its merge then waits on the lock
     done = kitchen.cli(*kitchen.argv(parts=(CHOICE_MATCH, SIGNIN), until=in_seconds(600), cap="0.01"),
-                       env={"STANDIN_HOLD_SECS": json.dumps(SHIFT_TABLES)})
+                       env={"STANDIN_HOLD_SECS": json.dumps(CLIPBOARD_HISTORY)})
     assert done.returncode == 0, done.stdout + done.stderr
     run = kitchen.run()
     tree = Path(kitchen.data()["integration_worktree"])
@@ -281,7 +281,7 @@ def test_the_cap_stops_a_helper_while_the_runner_waits_for_the_merge_lock(kitche
 
 def test_the_cap_stops_a_helper_while_a_merge_reads_the_history(kitchen, monkeypatch):
     secs_hold(kitchen)
-    monkeypatch.setenv("STANDIN_HOLD_SECS", json.dumps(SHIFT_TABLES))
+    monkeypatch.setenv("STANDIN_HOLD_SECS", json.dumps(CLIPBOARD_HISTORY))
     real = merge._history_holds
     slept = []
 
@@ -302,7 +302,7 @@ def test_the_cap_stops_a_helper_while_a_merge_reads_the_history(kitchen, monkeyp
 def test_a_stop_while_the_merge_lock_is_held_writes_the_mark_and_refuses_a_start(kitchen):
     secs_hold(kitchen)
     done = kitchen.cli(*kitchen.argv(parts=(CHOICE_MATCH, SIGNIN), until=in_seconds(600)),
-                       env={"STANDIN_HOLD_SECS": json.dumps(SHIFT_TABLES)})
+                       env={"STANDIN_HOLD_SECS": json.dumps(CLIPBOARD_HISTORY)})
     assert done.returncode == 0, done.stdout + done.stderr
     run = kitchen.run()
     kit = layout.find_kit(kitchen.repo, kitchen.home)
@@ -333,7 +333,7 @@ def test_a_stop_while_the_merge_lock_is_held_writes_the_mark_and_refuses_a_start
 def test_finish_stops_every_running_helper_before_any_helpers_end_steps(kitchen, monkeypatch):
     secs_hold(kitchen)
     done = kitchen.cli(*kitchen.argv(parts=(CHOICE_MATCH, SIGNIN), until=in_seconds(600)),
-                       env={"STANDIN_HOLD_SECS": json.dumps({"Google sign-in": 300, "Shift tables": 20})})
+                       env={"STANDIN_HOLD_SECS": json.dumps({"Account sign-in": 300, "History": 20})})
     assert done.returncode == 0, done.stdout + done.stderr
     run = kitchen.run()
     runner_pid = kitchen.data()["runner_pid"]
@@ -366,7 +366,7 @@ def test_a_helper_that_finished_during_another_helpers_merge_gets_its_own_end_ti
     kitchen.test_cmd = f'{sys.executable} -c "import time; time.sleep(25)"'
     # the first finishes after 3 s and its merge test runs 25 s; the second finishes after 8 s, during it
     done = kitchen.cli(*kitchen.argv(parts=(CHOICE_MATCH, SIGNIN), until=in_seconds(600)),
-                       env={"STANDIN_HOLD_SECS": json.dumps({"Google sign-in": 8, "Shift tables": 3})})
+                       env={"STANDIN_HOLD_SECS": json.dumps({"Account sign-in": 8, "History": 3})})
     assert done.returncode == 0, done.stdout + done.stderr
     run = kitchen.run()
     try:

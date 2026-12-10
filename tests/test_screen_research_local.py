@@ -39,7 +39,7 @@ def test_a_kept_note_is_marked_with_its_links_and_a_share_button_and_a_shared_no
     t = text(s)
     assert "Kept on this laptop: names people" in t and "Share with the team" in t
     assert s.count("rs-lmark") == 1 and s.count('data-rs="share-ask"') == 1   # only the kept note
-    assert "Usefulness" in t and "Calendar" in t   # its intended links
+    assert "Usefulness" in t and "Background saver" in t   # its intended links
     assert 'data-rs="share-go"' not in s
 
 

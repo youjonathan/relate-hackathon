@@ -19,7 +19,7 @@ from gatekeeper.gatekeeper import Gatekeeper
 from gatekeeper.kinds import load as load_kinds
 from gatekeeper.store import same_snapshot
 from gatekeeper.sync import export_records, pull
-from test_changes import C, L, MAYA, TEAM_FILE, World, first, kinds_in, links_in, snap
+from test_changes import C, L, JONATHAN, TEAM_FILE, World, first, kinds_in, links_in, snap
 from test_demo_statements import ASSERTION, NOOR, Noor, forge, items, sync_both
 from test_demo_statements import sign as sign_statement
 from test_judgment_statements import BEFORE, old_copy
@@ -28,10 +28,10 @@ from test_research_notes import helper_slip_text
 O1, O2 = "overturn-laptop-o1", "overturn-laptop-o2"
 S1, S2 = "saidback-laptop-s1", "saidback-laptop-s2"
 D1 = "decided-laptop-0123456789abcdef"
-WORDS = "Use the calendar link as well."
+WORDS = "Use the phone badge as well."
 
 
-def overturn_text(overturn=O1, target=S1, words=WORDS, person=MAYA, copy="laptop"):
+def overturn_text(overturn=O1, target=S1, words=WORDS, person=JONATHAN, copy="laptop"):
     return build_overturn(person, copy, overturn, target, words)
 
 
@@ -41,7 +41,7 @@ def sign(world, gk, text, **kw):
 
 def add_said(gk, helper=L, said=S1):
     out = gk.submit(helper, {"action": "add_item", "kind": "SaidBack", "item_id": said,
-                             "fields": {"line": "Reminders go out by text only."}})
+                             "fields": {"line": "Copies sync by pairing only."}})
     assert out.outcome == "accepted", out
 
 
@@ -99,7 +99,7 @@ def add_decided(gk, helper=L, decided=D1):
 def test_an_overturn_builds_to_canonical_text_and_parses_back():
     text = overturn_text()
     assert passkeys.is_canonical(text.encode())
-    assert json.loads(text) == {"what": "overturn", "person": MAYA, "copy": "laptop", "overturn": O1,
+    assert json.loads(text) == {"what": "overturn", "person": JONATHAN, "copy": "laptop", "overturn": O1,
                                 "target": S1, "words": WORDS}
     st = demo.parse_statement(text)
     assert isinstance(st, event.OverturnStatement)
@@ -195,7 +195,7 @@ def test_an_overturn_is_written_in_one_batch(world):
     assert out.outcome == "accepted", out
     o = items(laptop, O1)
     assert o["fields"]["words"] == WORDS and o["fields"]["at"] == laptop.own_records()[-1]["at"]
-    assert o["fields"]["created_by"] == MAYA
+    assert o["fields"]["created_by"] == JONATHAN
     assert links_in(laptop, "OVERTURNS") == [(O1, S1)]
     person = kinds_in(laptop, "Person")
     assert len(person) == 1 and (O1, person[0]) in links_in(laptop, "RECORDED_BY")
@@ -259,7 +259,7 @@ def test_check_person_statement_checks_a_draft_and_saves_nothing(world):
 def test_an_overturn_record_is_described_in_plain_words():
     plain = {"action": {"action": "person_statement", "statement": overturn_text(),
                         "assertion": dict(ASSERTION), "credential": "c"}}
-    assert session.describe(plain) == f'Maya overturns an earlier decision: "{WORDS}"'
+    assert session.describe(plain) == f'Jonathan overturns an earlier decision: "{WORDS}"'
 
 
 # ---- a copy without the Decided kind, a copy without Overturn --------------------------------
@@ -282,11 +282,11 @@ def test_a_copy_without_the_overturn_kinds_refuses_in_one_line_and_takes_the_upg
     cred = passkeys.b64u_encode(pk.credential_id)
 
     def sign_with(gk, text):
-        return gk.submit_person_statement(MAYA, text, pk.assertion(text.encode(), test_changes.ORIGIN), cred)
+        return gk.submit_person_statement(JONATHAN, text, pk.assertion(text.encode(), test_changes.ORIGIN), cred)
 
     with Gatekeeper.open(root, lock_attempts=2, lock_wait=0.05) as gk:
         t1 = first()
-        assert gk.submit_change(MAYA, t1, pk.assertion(t1.encode(), test_changes.ORIGIN), cred).outcome == "accepted"
+        assert gk.submit_change(JONATHAN, t1, pk.assertion(t1.encode(), test_changes.ORIGIN), cred).outcome == "accepted"
         text = overturn_text()
         with pytest.raises(DemoError, match="this copy's kinds have no Overturn"):
             gk.check_person_statement(text)
@@ -384,7 +384,7 @@ def test_a_hand_edited_overturn_record_is_refused_on_arrival(world):
     assert world.submit(laptop, first()).outcome == "accepted"
     sync_both(world, laptop, cloud)
     text = overturn_text()
-    edited = text.replace("calendar", "calendax")
+    edited = text.replace("phone badge", "phone badgx")
     arrival = cloud.receive(forge(world, len(laptop.own_records()) + 1, edited, assertion=world.sign(text)))
     assert arrival.outcome == "refused", arrival
     assert "passkey signature does not match" in arrival.headline

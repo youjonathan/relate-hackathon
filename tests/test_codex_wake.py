@@ -13,7 +13,7 @@ import pytest
 
 from gatekeeper import codexwake, hooks
 from test_always_on import ENV, ups, wait_for  # noqa: F401  (the `ups` fixture)
-from test_changes import MAYA, build_statement, first, second
+from test_changes import JONATHAN, build_statement, first, second
 from test_codex_hooks import CS, CS2, chook, claim_cmd, project
 from test_hooks import CHOICE_MATCH, rows, sign, start, world  # noqa: F401
 from test_overturn_hooks import codex_decide, overturn
@@ -87,8 +87,8 @@ def calls_after(fake, n, what, timeout=40.0):
     return wait_for(lambda: len(fake.all()) >= n and fake.all(), what, timeout)
 
 
-V3 = build_statement(MAYA, "laptop", "version-laptop-v3", "idea-laptop-i1", "Texts only, no calendar.",
-                     "keep it simple", "version-laptop-v2", ("choice-laptop-matching", "choice-laptop-texts"),
+V3 = build_statement(JONATHAN, "laptop", "version-laptop-v3", "idea-laptop-i1", "Keyboard row only, no background saver.",
+                     "keep it simple", "version-laptop-v2", ("choice-laptop-history", "choice-laptop-keyboardrow"),
                      (), [("choice-laptop-extra", "version-laptop-v3", "Extra")])
 
 

@@ -6,7 +6,7 @@ Run from the repo root (a worktree is fine):
 
 It needs Playwright in /opt/miniconda3/bin/python and `.venv` (the repo's Python). It makes a fresh team
 copy and an owner key (--no-passphrase) in a temporary folder, starts `up` and the page server
-(`--person maya`), uses Chromium's virtual authenticator for the passkey, runs the three commands the
+(`--person jonathan`), uses Chromium's virtual authenticator for the passkey, runs the three commands the
 page shows, saves new-step1.png and new-step2.png (the second change's two steps) into --out, prints one line
 per check, and stops every process it started by its process id (also on Ctrl-C), deleting its temporary folder. Exit 0 only when every check passes and the console has no errors.
 """
@@ -16,6 +16,14 @@ from pathlib import Path
 REPO = Path(os.getcwd())
 PY = str(REPO / ".venv" / "bin" / "python")
 ENV = dict(os.environ, PYTHONPATH=str(REPO / "src"), DO_NOT_TRACK="1", RELATE_NO_BROWSER="1")
+# the spec's words for Clipboard's first and second version
+V1_PRODUCT = ("Everything you copy on your iPhone is saved in one app. The app watches the clipboard and tells you each time it saves a copy; "
+              "you sign in so your copies follow you to your laptop.")
+V2_PRODUCT = ("Everything you copied today is one tap away, in a row above the keyboard. Copies you pin stay at the top, and what you copy on your laptop "
+              "shows up on your phone, with no account to sign in to.")
+V2_REASON = "iOS doesn't let an app read the clipboard in the background, so the app missed most copies; people paste from the keyboard"
+SAVER_NOTE = "The app watches the clipboard and saves each copy."
+HISTORY_NOTE = "Where copies are kept, with when and where each was copied."
 CACHE = os.path.expanduser("~/Library/Caches/ms-playwright")
 SHELL = "chrome-headless-shell-mac-arm64/chrome-headless-shell"
 children = []
@@ -130,7 +138,7 @@ def main():
         up_args = [PY, "-m", "gatekeeper", "up", str(laptop), "--shared", str(shared), "--helper", "laptop-helper", "--every", "1"]
         up = start(up_args, stdout=subprocess.DEVNULL, stderr=open(tmp / "up.log", "w"))
         port = free_port()
-        page_proc = start([PY, "-u", "-m", "gatekeeper.pageserver", str(laptop), "--port", str(port), "--person", "maya"],
+        page_proc = start([PY, "-u", "-m", "gatekeeper.pageserver", str(laptop), "--port", str(port), "--person", "jonathan"],
                           stdout=open(tmp / "pageserver.log", "w"), stderr=subprocess.STDOUT)
         until(lambda: "listening on" in (tmp / "pageserver.log").read_text(), "the page server's listening line")
         until(lambda: (tmp / "laptop" / "gatekeeper.sock").exists(), "up's socket")
@@ -151,10 +159,10 @@ def main():
 
             # ---- the first version: sign is refused until the person has a passkey here ----
             page.wait_for_selector('[data-f="name"]')
-            page.fill('[data-f="name"]', "Shift Match")
-            page.fill('[data-f="sentence"]', "Volunteers sign up for shifts in an app")
-            page.fill('[data-f="product"]', "A food bank fills its volunteer shifts in an app.")
-            for i, (n, d) in enumerate([("Calendar view", "Pick a day on a calendar"), ("Google sign-in", ""), ("Shift tables", "Who works when")] +
+            page.fill('[data-f="name"]', "Clipboard")
+            page.fill('[data-f="sentence"]', "An app saves everything you copy, so you can paste it again later")
+            page.fill('[data-f="product"]', V1_PRODUCT)
+            for i, (n, d) in enumerate([("Background saver", SAVER_NOTE), ("Account sign-in", ""), ("History", HISTORY_NOTE)] +
                                      [("Filler %02d" % k, "Filler description %02d" % k) for k in range(1, 23)], 1):
                 page.click('[data-nw="add"]')
                 page.fill('[data-f="at:%d"]' % i, n)
@@ -206,20 +214,20 @@ def main():
             page.evaluate("location.hash = '#/new'")
             page.wait_for_selector('[data-f="sentence"]')
             page.wait_for_selector('[data-nw="drop"]')
-            page.fill('[data-f="sentence"]', "Volunteers sign up by text message, not in an app")
-            page.fill('[data-f="reason"]', "Volunteers will not install an app")
-            page.locator(".srow", has_text="Google sign-in").locator('[data-nw="drop"]').click()
-            page.fill('[data-f^="dw:"]', "Texts replace the sign-in")
+            page.fill('[data-f="sentence"]', "You paste earlier copies from the keyboard, not from an app")
+            page.fill('[data-f="reason"]', V2_REASON)
+            page.locator(".srow", has_text="Account sign-in").locator('[data-nw="drop"]').click()
+            page.fill('[data-f^="dw:"]', "Copies go only between your own phone and laptop now, so there is no account.")
             page.click('[data-nw="add"]')
-            page.fill('[data-f="at:1"]', "Texts")
-            page.fill('[data-f="ad:1"]', "A volunteer replies YES to take a shift")
-            page.fill('[data-f="product"]', "A food bank fills its volunteer shifts by text message.")
+            page.fill('[data-f="at:1"]', "Keyboard row")
+            page.fill('[data-f="ad:1"]', "A row above the keyboard shows your latest copies; tap one to paste it.")
+            page.fill('[data-f="product"]', V2_PRODUCT)
             page.screenshot(path=str(out / "new-step1.png"))
             page.click('[data-nw="review"]')
             page.wait_for_selector("text=You are about to confirm")
             page.screenshot(path=str(out / "new-step2.png"))
             result["second_step2_text"] = page.inner_text(".nw-r")
-            check("Why" in result["second_step2_text"] and "Volunteers will not install an app" in result["second_step2_text"], "step 2 shows the signed reason")
+            check("Why" in result["second_step2_text"] and V2_REASON in result["second_step2_text"], "step 2 shows the signed reason")
             page.click('[data-nw="sign"]')
             until(lambda: page.evaluate("location.hash") == "#/graph", "the Graph after signing; the foot says: " + page.inner_text(".np-f"))
             check(True, "the second version signed in the app; the page went to the Graph")
@@ -232,16 +240,16 @@ def main():
             page.wait_for_selector('[data-nw="drop"]')
             rows = page.locator('[data-nw="drop"]').count()
             result["third_top_level_rows"] = rows
-            check(rows == 25, "the third version lists all 25 parts (22 fillers, Calendar view, Shift tables, Texts), found %d" % rows)
-            page.fill('[data-f="sentence"]', "Volunteers get a text and reply YES")
-            page.fill('[data-f="reason"]', "The calendar was never opened")
-            page.locator(".srow", has_text="Calendar view").locator('[data-nw="drop"]').click()
+            check(rows == 25, "the third version lists all 25 parts (22 fillers, Background saver, History, Keyboard row), found %d" % rows)
+            page.fill('[data-f="sentence"]', "You paste earlier copies from the keyboard, and passwords and codes are never kept")
+            page.fill('[data-f="reason"]', "The saver missed most copies")
+            page.locator(".srow", has_text="Background saver").locator('[data-nw="drop"]').click()
             page.screenshot(path=str(out / "third-step1.png"))
             page.click('[data-nw="review"]')
             page.wait_for_selector("text=You are about to confirm")
             page.screenshot(path=str(out / "third-step2.png"))
             result["third_step2_text"] = page.inner_text(".nw-r")
-            check("The calendar was never opened" in result["third_step2_text"], "step 2 of the third change shows its reason")
+            check("The saver missed most copies" in result["third_step2_text"], "step 2 of the third change shows its reason")
             page.click('[data-nw="sign"]')
             until(lambda: page.evaluate("location.hash") == "#/graph", "the Graph after the third signing; the foot says: " + page.inner_text(".np-f"))
             check(True, "the third version signed in the app; the page went to the Graph")
@@ -250,19 +258,19 @@ def main():
         changes = until(lambda: (lambda c: c if len(c) == 3 else None)(call(port, "GET", "/api/changes")[1]["changes"]), "all three changes on /api/changes")
         result["changes"] = [{k: c.get(k) for k in ("sentence", "reason", "signer", "product", "part_notes", "drop_reasons", "replaces")} for c in changes]
         third, new, old = changes[0], changes[1], changes[2]
-        check(old["signer"] == new["signer"] == "maya", "the first two versions are signed by maya")
-        check(old["product"] == "A food bank fills its volunteer shifts in an app.", "the first version\'s product line is as written")
-        named = ("Calendar view", "Shift tables", "Texts")
-        check({n["name"]: n["text"] for n in old["part_notes"] if n["name"] in named} == {"Calendar view": "Pick a day on a calendar", "Shift tables": "Who works when"}, "the first version\'s part notes read as written")
+        check(old["signer"] == new["signer"] == "jonathan", "the first two versions are signed by jonathan")
+        check(old["product"] == V1_PRODUCT, "the first version\'s product line is as written")
+        named = ("Background saver", "History", "Keyboard row")
+        check({n["name"]: n["text"] for n in old["part_notes"] if n["name"] in named} == {"Background saver": SAVER_NOTE, "History": HISTORY_NOTE}, "the first version\'s part notes read as written")
         check(len(old["part_notes"]) == 24, "the first version holds its 24 parts")
-        check(new["product"] == "A food bank fills its volunteer shifts by text message.", "the second version\'s product line is as written")
+        check(new["product"] == V2_PRODUCT, "the second version\'s product line is as written")
         notes = {n["name"]: n["text"] for n in new["part_notes"] if n["name"] in named}
-        check(notes == {"Calendar view": "Pick a day on a calendar", "Shift tables": "Who works when", "Texts": "A volunteer replies YES to take a shift"}, "the second version carries the part notes, including Texts")
-        check([(d["name"], d["reason"], d["words"]) for d in new["drop_reasons"]] == [("Google sign-in", "Texts replace the sign-in", "")], "the second version drops Google sign-in with its reason")
-        check(new["reason"] == "Volunteers will not install an app" and new["replaces"] == [old["id"]], "the second version has its reason and replaces the first")
+        check(notes == {"Background saver": SAVER_NOTE, "History": HISTORY_NOTE, "Keyboard row": "A row above the keyboard shows your latest copies; tap one to paste it."}, "the second version carries the part notes, including Keyboard row")
+        check([(d["name"], d["reason"], d["words"]) for d in new["drop_reasons"]] == [("Account sign-in", "Copies go only between your own phone and laptop now, so there is no account.", "")], "the second version drops Account sign-in with its reason")
+        check(new["reason"] == V2_REASON and new["replaces"] == [old["id"]], "the second version has its reason and replaces the first")
         # noise the page's own fonts can make when the Mac is offline is reported, not hidden
         result["console_errors"] = errors
-        check(third["reason"] == "The calendar was never opened" and third["replaces"] == [new["id"]] and third["signer"] == "maya", "the third version has its reason, replaces the second, signed by maya")
+        check(third["reason"] == "The saver missed most copies" and third["replaces"] == [new["id"]] and third["signer"] == "jonathan", "the third version has its reason, replaces the second, signed by jonathan")
         check([d["name"] for d in third["drop_reasons"]] == [] and third["product"] == new["product"], "the third version drops no part and keeps the product line")
         check(errors == [], "the page console has no errors" + ("" if not errors else ": " + "; ".join(errors)))
         print("sign_check: every check passed; pictures new-step1.png and new-step2.png in %s" % out, flush=True)

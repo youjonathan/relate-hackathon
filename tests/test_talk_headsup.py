@@ -12,18 +12,18 @@ import pytest
 from gatekeeper import hooks, pageserver, talkheadsup, talkrecords
 from gatekeeper.pagedata import PageData
 from test_always_on import ups, wait_for  # noqa: F401  (the `ups` fixture)
-from test_changes import C, L, MAYA
+from test_changes import C, L, JONATHAN
 from test_hooks import CHOICE_DRAG, CHOICE_MATCH
 from test_talk_messages_records import (CLOUD_AGENT, LAPTOP_AGENT, hear, query, sent_of, turns_of,  # noqa: F401
                                         unheard, with_agents, world)
 from test_handout_records import sync_all
 
-PATH = "src/auth/login.py"
-SAYS = "“Shift tables” (laptop helper) and “Drag-to-swap” (cloud helper) both change " + PATH + "."
-TO_LAPTOP = ("Heads-up from the talk box: your part “Shift tables” and cloud helper's part "
-             "“Drag-to-swap” both change " + PATH + ". Nothing is asked of you.")
-TO_CLOUD = ("Heads-up from the talk box: your part “Drag-to-swap” and laptop helper's part "
-            "“Shift tables” both change " + PATH + ". Nothing is asked of you.")
+PATH = "src/clipboard/account.py"
+SAYS = "“History” (laptop helper) and “Copy alerts” (cloud helper) both change " + PATH + "."
+TO_LAPTOP = ("Heads-up from the talk box: your part “History” and cloud helper's part "
+             "“Copy alerts” both change " + PATH + ". Nothing is asked of you.")
+TO_CLOUD = ("Heads-up from the talk box: your part “Copy alerts” and laptop helper's part "
+            "“History” both change " + PATH + ". Nothing is asked of you.")
 
 
 def take(up, root, agent, work, part, path=PATH):
@@ -66,12 +66,12 @@ def counts(root):
 
 
 def two_touching(world, ups):
-    """Two laptops, the laptop's agent on "Calendar view" first and the cloud's agent on a second part later, both
+    """Two laptops, the laptop's agent on "Background saver" first and the cloud's agent on a second part later, both
     changing one file; both copies hold both works."""
     up_a, up_b = with_agents(world, ups)
-    take(up_a, world.laptop, LAPTOP_AGENT, "work-laptop-calendar", CHOICE_MATCH)
+    take(up_a, world.laptop, LAPTOP_AGENT, "work-laptop-backgroundsaver", CHOICE_MATCH)
     time.sleep(1.1)   # a work's time is kept to the second: the laptop's is plainly the earlier
-    take(up_b, world.cloud, CLOUD_AGENT, "work-cloud-signup", CHOICE_DRAG)
+    take(up_b, world.cloud, CLOUD_AGENT, "work-cloud-keyboard", CHOICE_DRAG)
     return restart(world, ups, up_a, up_b)
 
 
@@ -82,7 +82,7 @@ def test_a_pair_of_works_on_different_parts_by_different_agents_on_one_file_is_f
     for root in (world.laptop, world.cloud):
         [pair] = found(root)
         assert pair["file"] == PATH
-        assert pair["works"] == ["work-laptop-calendar", "work-cloud-signup"]   # the earlier first
+        assert pair["works"] == ["work-laptop-backgroundsaver", "work-cloud-keyboard"]   # the earlier first
         assert [p["id"] for p in pair["parts"]] == [CHOICE_MATCH, CHOICE_DRAG]
         assert [a["id"] for a in pair["agents"]] == [LAPTOP_AGENT, CLOUD_AGENT]
         assert [a["name"] for a in pair["agents"]] == ["laptop helper", "cloud helper"]
@@ -130,8 +130,8 @@ def test_each_laptop_messages_only_its_own_agent_and_one_turn_exists_after_a_syn
     [turn] = turns_of(world.laptop)
     assert turn["kind"] == "says" and turn["by"] == "" and turn["asked"] == "" and turn["for"] == []
     assert turn["answered"] is True and [s["text"] for s in turn["sentences"]] == [SAYS]
-    assert [(r["kind"], r["item"]) for r in turn["rests_on"]] == [("Work", "work-laptop-calendar"),
-                                                                  ("Work", "work-cloud-signup")]
+    assert [(r["kind"], r["item"]) for r in turn["rests_on"]] == [("Work", "work-laptop-backgroundsaver"),
+                                                                  ("Work", "work-cloud-keyboard")]
     assert query(world.laptop, "MATCH (m:Message)-[:SENT_TO]->(a:Agent) RETURN a.id AS a") == [{"a": LAPTOP_AGENT}]
     [m] = sent_of(world.laptop)
     assert m["by"] == "" and m["words"] == TO_LAPTOP and m["agent"] == LAPTOP_AGENT and m["turn"] == turn["id"]
@@ -178,15 +178,15 @@ def test_the_heads_up_is_heard_until_the_agent_has_heard_it(world, ups):
 
 def test_the_words_are_fixed_and_a_long_title_is_cut_to_fit(world):
     pair = {"file": PATH, "works": ["work-laptop-a", "work-cloud-b"],
-            "parts": [{"id": "choice-a", "title": "Calendar view"}, {"id": "choice-b", "title": "Text sign-up"}],
-            "agents": [{"id": "agent-a", "name": "priya-claude-2"}, {"id": "agent-b", "name": "theo-codex-1"}]}
+            "parts": [{"id": "choice-a", "title": "Background saver"}, {"id": "choice-b", "title": "Keyboard row"}],
+            "agents": [{"id": "agent-a", "name": "emma-claude-2"}, {"id": "agent-b", "name": "matthew-codex-1"}]}
     assert talkheadsup.words(pair) == {
-        "says": "“Calendar view” (priya-claude-2) and “Text sign-up” (theo-codex-1) both change "
-                "src/auth/login.py.",
-        "messages": ["Heads-up from the talk box: your part “Calendar view” and theo-codex-1's part "
-                     "“Text sign-up” both change src/auth/login.py. Nothing is asked of you.",
-                     "Heads-up from the talk box: your part “Text sign-up” and priya-claude-2's part "
-                     "“Calendar view” both change src/auth/login.py. Nothing is asked of you."]}
+        "says": "“Background saver” (emma-claude-2) and “Keyboard row” (matthew-codex-1) both change "
+                "src/clipboard/account.py.",
+        "messages": ["Heads-up from the talk box: your part “Background saver” and matthew-codex-1's part "
+                     "“Keyboard row” both change src/clipboard/account.py. Nothing is asked of you.",
+                     "Heads-up from the talk box: your part “Keyboard row” and emma-claude-2's part "
+                     "“Background saver” both change src/clipboard/account.py. Nothing is asked of you."]}
     long = {**pair, "file": "src/" + "deep/" * 60 + "file.py",
             "parts": [{"id": "x", "title": "T" * 80}, {"id": "y", "title": "U\n" * 40}],
             "agents": [{"id": "a", "name": "N" * 100}, {"id": "b", "name": "M" * 100}]}
@@ -200,13 +200,13 @@ def test_the_words_are_fixed_and_a_long_title_is_cut_to_fit(world):
 
 def test_whose_agent_it_is_is_decided_by_ids_and_by_the_person_slips(world):
     people = talkheadsup._people_of(world.laptop, "laptop")
-    assert people == {MAYA} and talkheadsup._people_of(world.cloud, "cloud") == set()
+    assert people == {JONATHAN} and talkheadsup._people_of(world.cloud, "cloud") == set()
     ours = talkheadsup._is_ours
     assert ours("laptop", "agent-laptop-1", "work-cloud-x", {}, set())          # its own claims made the agent
     assert ours("laptop", "agent-cloud-1", "work-laptop-x", {}, set())          # its claims made the work
     assert not ours("laptop", "agent-cloud-1", "work-cloud-x", {}, people)
-    assert ours("laptop", "agent-cloud-1", "work-cloud-x", {"agent-cloud-1": {MAYA}}, people)   # works for Maya
-    assert not ours("laptop", "agent-cloud-1", "work-cloud-x", {"agent-cloud-1": {"theo"}}, people)
+    assert ours("laptop", "agent-cloud-1", "work-cloud-x", {"agent-cloud-1": {JONATHAN}}, people)   # works for Jonathan
+    assert not ours("laptop", "agent-cloud-1", "work-cloud-x", {"agent-cloud-1": {"matthew"}}, people)
 
 
 # ---- the page server's background check ------------------------------------------------------
@@ -214,7 +214,7 @@ def test_whose_agent_it_is_is_decided_by_ids_and_by_the_person_slips(world):
 class Served:
     """A page server in this process on a port the system gives it, with its heads-up check every 0.2 seconds."""
 
-    def __init__(self, copy, monkeypatch, person=MAYA):
+    def __init__(self, copy, monkeypatch, person=JONATHAN):
         monkeypatch.setattr(talkheadsup, "INTERVAL", 0.2)
         self.server = pageserver.make_server(copy, 0, person)   # port 0: the system hands out one
 
@@ -259,7 +259,7 @@ def test_closing_the_page_server_stops_the_check_and_no_person_starts_none(world
 
 def test_a_failed_check_is_logged_in_one_plain_line_once_and_the_check_carries_on(world, ups, monkeypatch):
     logged = []
-    background = talkheadsup.Background(world.laptop, MAYA, lambda: True, logged.append)
+    background = talkheadsup.Background(world.laptop, JONATHAN, lambda: True, logged.append)
     up_a, up_b = two_touching(world, ups)
     try:
         calls = []
@@ -288,7 +288,7 @@ def test_nothing_runs_without_a_person_or_a_switch_or_an_up(world, ups, monkeypa
     logged = []
     called = []
     monkeypatch.setattr(talkheadsup, "run_once", lambda *a: called.append(1) or [])
-    assert talkheadsup.Background(world.laptop, MAYA, lambda: False, logged.append).check() == []
+    assert talkheadsup.Background(world.laptop, JONATHAN, lambda: False, logged.append).check() == []
     assert talkheadsup.Background(world.laptop, None, lambda: True, logged.append).check() == []
-    assert talkheadsup.Background(world.laptop, MAYA, lambda: True, logged.append).check() == []   # no `up` yet
+    assert talkheadsup.Background(world.laptop, JONATHAN, lambda: True, logged.append).check() == []   # no `up` yet
     assert called == [] and logged == []

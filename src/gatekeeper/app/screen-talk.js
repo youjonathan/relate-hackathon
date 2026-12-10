@@ -8,8 +8,8 @@
 // has a button that posts to /api/talk/<id>/handout; the right column lists who has which part. A turn that carries an offer
 // of a message to one named agent (only on the laptop that asked) shows its words in a box the person may edit and a button
 // that posts them to /api/talk/<id>/message; a sent message shows on every laptop with where it stands. Under the box a tick
-// box "Ask everyone" (off by default) makes the post carry everyone: true, and each turn says who it is for ("To Priya",
-// "To Maya and Theo", "To everyone") from its `for` names. Every text from the server is set as text, never as markup.
+// box "Ask everyone" (off by default) makes the post carry everyone: true, and each turn says who it is for ("To Emma",
+// "To Jonathan and Matthew", "To everyone") from its `for` names. Every text from the server is set as text, never as markup.
 // A classic script that registers with window.App.
 (function () {
   'use strict';

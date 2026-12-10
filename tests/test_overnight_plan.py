@@ -11,16 +11,16 @@ from gatekeeper import session, trycmd
 from gatekeeper.overnight import layout, plan
 from gatekeeper.overnight.plan import next_parts, pick, read_plan, still_live, why_not
 
-CAL = "choice-maya-calendarview"
-DRAG = "choice-maya-dragtoswap"
-GOOGLE = "choice-maya-googlesignin"
-REM = "choice-maya-reminders"
-SHIFTS = "choice-maya-shiftmatching"
-TEXTS = "choice-maya-texts"
-DASH = "choice-maya-dashboard"
-GROUND = "choice-maya-groundwork"
-IDEA = "idea-maya-shiftapp"
-AGENT = "agent-maya-replay-0123456789abcdef"
+CAL = "choice-jonathan-backgroundsaver"
+DRAG = "choice-jonathan-copyalerts"
+GOOGLE = "choice-jonathan-accountsignin"
+REM = "choice-jonathan-laptoplink"
+SHIFTS = "choice-jonathan-history"
+TEXTS = "choice-jonathan-keyboardrow"
+DASH = "choice-jonathan-pins"
+GROUND = "choice-jonathan-groundwork"
+IDEA = "idea-jonathan-clipboardapp"
+AGENT = "agent-jonathan-replay-0123456789abcdef"
 
 
 @pytest.fixture
@@ -68,7 +68,7 @@ def start_session(copy, session_id="s1", agent=AGENT, part=SHIFTS, ended=False, 
 def test_the_example_plan(copy):
     p = read_plan(copy)
     assert p["idea"] == IDEA and not p["fork"]
-    assert [v["id"] for v in p["versions"]] == ["version-maya-2"]
+    assert [v["id"] for v in p["versions"]] == ["version-jonathan-2"]
     assert p["versions"][0]["signer"]
     parts = by_id(p)
     assert sorted(parts) == sorted([DASH, GROUND, REM, SHIFTS, TEXTS])
@@ -82,7 +82,7 @@ def test_blocked_by_and_needs(copy):
     parts = by_id(read_plan(copy))
     assert parts[REM]["needs"] == [GOOGLE]
     assert [b["id"] for b in parts[REM]["blocked_by"]] == [GOOGLE]
-    assert parts[REM]["blocked_by"][0]["title"] == "Google sign-in"
+    assert parts[REM]["blocked_by"][0]["title"] == "Account sign-in"
     assert parts[SHIFTS]["blocked_by"] == [] and parts[SHIFTS]["needs"] == []
 
 
@@ -95,12 +95,12 @@ def test_blocked_by_follows_needs_at_any_depth(copy):
 
 def test_note_is_the_newest_signed_one(copy):
     parts = by_id(read_plan(copy))
-    assert parts[SHIFTS]["note"] == "Where shifts and sign-ups are kept."
-    assert parts[REM]["note"] == "A text the day before a shift, sent to the volunteer's phone number."
+    assert parts[SHIFTS]["note"] == "Where copies are kept, with when and where each was copied."
+    assert parts[REM]["note"] == "What you copy on the laptop shows up on the phone, with no account."
 
 
 def test_a_part_with_no_note_has_an_empty_one(copy):
-    write(copy, ("MATCH (v:Version {id: 'version-maya-2'}) CREATE (n:Choice {id: 'choice-bare', title: 'Bare'})"
+    write(copy, ("MATCH (v:Version {id: 'version-jonathan-2'}) CREATE (n:Choice {id: 'choice-bare', title: 'Bare'})"
                  "-[:PART_OF]->(v)", {}))
     assert by_id(read_plan(copy))["choice-bare"]["note"] == ""
 
@@ -139,13 +139,13 @@ def test_several_ideas_need_a_given_one(copy):
 def test_a_fork_has_no_parts_but_parts_stay_live(copy):
     write(copy,
           "CREATE (v:Version {id: 'v3a', sentence: 'a'})",
-          "MATCH (a:Version {id: 'v3a'}), (b:Version {id: 'version-maya-2'}), (i:Idea {id: 'idea-maya-shiftapp'}) "
+          "MATCH (a:Version {id: 'v3a'}), (b:Version {id: 'version-jonathan-2'}), (i:Idea {id: 'idea-jonathan-clipboardapp'}) "
           "CREATE (a)-[:REPLACES]->(b), (a)-[:OF]->(i)",
           "CREATE (v:Version {id: 'v3b', sentence: 'b'})",
-          "MATCH (a:Version {id: 'v3b'}), (b:Version {id: 'version-maya-2'}), (i:Idea {id: 'idea-maya-shiftapp'}) "
+          "MATCH (a:Version {id: 'v3b'}), (b:Version {id: 'version-jonathan-2'}), (i:Idea {id: 'idea-jonathan-clipboardapp'}) "
           "CREATE (a)-[:REPLACES]->(b), (a)-[:OF]->(i)",
-          "MATCH (c:Choice {id: 'choice-maya-shiftmatching'}), (v:Version {id: 'v3a'}) CREATE (c)-[:PART_OF]->(v)",
-          "MATCH (c:Choice {id: 'choice-maya-texts'}), (v:Version {id: 'v3b'}) CREATE (c)-[:PART_OF]->(v)")
+          "MATCH (c:Choice {id: 'choice-jonathan-history'}), (v:Version {id: 'v3a'}) CREATE (c)-[:PART_OF]->(v)",
+          "MATCH (c:Choice {id: 'choice-jonathan-keyboardrow'}), (v:Version {id: 'v3b'}) CREATE (c)-[:PART_OF]->(v)")
     p = read_plan(copy)
     assert p["fork"] and p["parts"] == []
     assert [v["id"] for v in p["versions"]] == ["v3a", "v3b"]
@@ -175,23 +175,23 @@ def test_only_the_latest_task_takes_a_part(copy):
 
 def test_pick_by_id_by_title_in_another_case_and_in_order(copy):
     p = read_plan(copy)
-    got, errors = pick(p, [TEXTS, "reminders", "SHIFT TABLES", SHIFTS])
+    got, errors = pick(p, [TEXTS, "laptop link", "HISTORY", SHIFTS])
     assert errors == []
     assert [x["id"] for x in got] == [TEXTS, REM, SHIFTS]  # the person's order; the same part twice is one
 
 
 def test_pick_errors_are_one_plain_line_each(copy):
     p = read_plan(copy)
-    got, errors = pick(p, ["Nonsense", "Google sign-in", CAL, SHIFTS])
+    got, errors = pick(p, ["Nonsense", "Account sign-in", CAL, SHIFTS])
     assert [x["id"] for x in got] == [SHIFTS]
-    assert errors == ["no part matches 'Nonsense'", "Google sign-in is not in the current plan",
+    assert errors == ["no part matches 'Nonsense'", "Account sign-in is not in the current plan",
                       f"{CAL} is not in the current plan"]
 
 
 def test_pick_two_parts_with_one_title(copy):
-    write(copy, "MATCH (v:Version {id: 'version-maya-2'}) CREATE (:Choice {id: 'choice-dup', title: 'REMINDERS'})-[:PART_OF]->(v)")
+    write(copy, "MATCH (v:Version {id: 'version-jonathan-2'}) CREATE (:Choice {id: 'choice-dup', title: 'LAPTOP LINK'})-[:PART_OF]->(v)")
     p = read_plan(copy)
-    got, errors = pick(p, ["reminders"])
+    got, errors = pick(p, ["laptop link"])
     assert got == [] and len(errors) == 1 and "choice-dup" in errors[0] and REM in errors[0]
     got, errors = pick(p, ["choice-dup"])
     assert [x["id"] for x in got] == ["choice-dup"] and errors == []
@@ -236,7 +236,7 @@ def test_blocked_part(copy):
     p = read_plan(copy)
     picked, _ = pick(p, [REM, SHIFTS])
     assert [x["id"] for x in agree(p, picked, tonight())] == [SHIFTS]
-    assert why_not(p, picked[0], tonight()) == "blocked: it needs Google sign-in, which is no longer in the plan"
+    assert why_not(p, picked[0], tonight()) == "blocked: it needs Account sign-in, which is no longer in the plan"
 
 
 def test_taken_part_unless_the_session_is_tonights(copy):
@@ -263,7 +263,7 @@ def test_waits_for_a_needed_live_part(copy):
     p = read_plan(copy)
     both, _ = pick(p, [TEXTS, SHIFTS])
     assert [x["id"] for x in agree(p, both, tonight())] == [SHIFTS]
-    assert why_not(p, both[0], tonight()) == "waits for Shift tables to be merged tonight"
+    assert why_not(p, both[0], tonight()) == "waits for History to be merged tonight"
     assert [x["id"] for x in agree(p, both, tonight(merged={SHIFTS}))] == [TEXTS]  # SHIFTS itself is merged
 
 
@@ -273,7 +273,7 @@ def test_needs_a_live_part_that_is_not_picked(copy):
     only, _ = pick(p, [TEXTS])
     assert agree(p, only, tonight()) == []
     line = why_not(p, only[0], tonight(), only)
-    assert line == "needs Shift tables, which is not in tonight's parts"
+    assert line == "needs History, which is not in tonight's parts"
     assert agree(p, only, tonight(merged={SHIFTS})) == only
-    assert why_not(p, only[0], tonight(skipped={SHIFTS}), only)== "needs Shift tables, which was skipped tonight"
+    assert why_not(p, only[0], tonight(skipped={SHIFTS}), only)== "needs History, which was skipped tonight"
     assert why_not(p, only[0], tonight(picked={SHIFTS}), only).startswith("waits for ")

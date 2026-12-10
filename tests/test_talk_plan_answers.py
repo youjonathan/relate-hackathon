@@ -12,7 +12,7 @@ from gatekeeper.pagedata import PageData
 from talk_standin import StandIn
 from test_always_on import ENV, ups  # noqa: F401  (the `ups` fixture)
 from test_ask_team import QUESTION, ANSWER
-from test_changes import MAYA
+from test_changes import JONATHAN
 from test_hooks import agent_id, context, hook, rows, world  # noqa: F401
 from test_talk_answers import asked, helper_message, messages, name_of, shown
 from test_talk_chat import by_id, feed
@@ -180,7 +180,7 @@ def test_no_plan_line_fits_or_an_empty_answer_leaves_the_question_to_a_person(wo
         # a person answers as always
         status, got = page.post(f"/api/talk/{turn['id']}/answer", {"words": ANSWER})
         assert status == 200, got
-        assert [m["by"] for m in messages(world)] == [MAYA]
+        assert [m["by"] for m in messages(world)] == [JONATHAN]
     finally:
         page.stop()
 
@@ -210,7 +210,7 @@ def test_a_team_line_sends_nothing_to_the_helper_and_the_decision_is_kept(world,
 def test_a_question_a_person_answered_or_another_laptops_or_with_no_assistant_is_not_looked_at(world, ups, standin, monkeypatch):
     turn = asked(world, ups)
     standin.reply = pointing(plan(world)[0]["id"])
-    talkrecords.record_message(world.laptop, agent_id(world), ANSWER, MAYA, turn["id"])   # a person got there first
+    talkrecords.record_message(world.laptop, agent_id(world), ANSWER, JONATHAN, turn["id"])   # a person got there first
     assert look(world) == ([], []) and standin.calls == 0 and len(messages(world)) == 1
     # another laptop's question (its turn's id starts with that copy's name) is that laptop's to look at
     real = talkrecords.helper_questions
@@ -244,7 +244,7 @@ def test_the_switches_decide_whether_anything_runs(world, ups, standin, monkeypa
     turn = asked(world, ups)
     standin.reply = pointing(plan(world)[0]["id"])
     on = {"v": False}
-    bg = talkanswers.Background(world.laptop, MAYA, lambda: on["v"], lambda line: None)
+    bg = talkanswers.Background(world.laptop, JONATHAN, lambda: on["v"], lambda line: None)
     try:
         assert bg.check() == [] and standin.calls == 0 and messages(world) == []   # off: nothing at all
         no_person = talkanswers.Background(world.laptop, None, lambda: True, lambda line: None)
@@ -274,7 +274,7 @@ def test_the_page_server_starts_the_check_and_stops_it(world, ups, standin):
     asked(world, ups)
     page = Live(world.laptop)
     try:
-        assert page.server.answers.person == MAYA and page.server.answers._thread is not None
+        assert page.server.answers.person == JONATHAN and page.server.answers._thread is not None
         thread = page.server.answers._thread
     finally:
         page.stop()

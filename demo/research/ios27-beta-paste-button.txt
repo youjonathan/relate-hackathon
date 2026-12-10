@@ -1,0 +1,7 @@
+The example team's own short summary of a real page, written for the saved example; not a copy of the page.
+Checked against the page on 9 Dec 2026.
+
+Title: iOS 27 beta: a paste button above the keyboard
+Source: https://www.iphoneincanada.ca/2026/06/09/this-ios-27-keyboard-feature-is-a-game-changer/ (9 Jun 2026)
+
+In the June iOS 27 beta, copying something adds a one-tap paste button to the bar above the keyboard, for links, text and images; the article mentions no history of earlier copies.

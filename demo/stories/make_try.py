@@ -2,13 +2,13 @@
 
     PYTHONPATH=src DO_NOT_TRACK=1 .venv/bin/python demo/stories/make_try.py [--check]
 
-The visitor plays the person on the saved example's store just before her version 2. This script builds that
+The visitor plays the person on the saved example's store just before his version 2. This script builds that
 store the way `demo/sessions/make_example.py` does (its own building blocks, imported), runs the real `up`
 for each of the three laptops and the real page server for the person's inside this one process (threads, on
-127.0.0.1), and plays three beats through the page server's own routes: she asks the shared agent the
-decision (the stand-in for Anthropic, `tests/talk_standin.py`, answers: no model is called), she confirms the
-drafted change with the example's software passkey, the helpers hear it, and she taps a button of "Who takes
-Texts?". The helper that gets the part hears the hand-off through the real hooks. Every write the person's store
+127.0.0.1), and plays three beats through the page server's own routes: he asks the shared agent the
+decision (the stand-in for Anthropic, `tests/talk_standin.py`, answers: no model is called), he confirms the
+drafted change with the example's software passkey, the helpers hear it, and he taps a button of "Who takes
+Keyboard row?". The helper that gets the part hears the hand-off through the real hooks. Every write the person's store
 commits is recorded as the Cypher statements a browser runs (as `webreplay` does), and every answer the page
 server gives is kept as it was given. The story is played once for each button; the beats up to the tap are
 the same each time and are checked to be.
@@ -56,7 +56,7 @@ from gatekeeper.store import Store, same_snapshot  # noqa: E402
 TARGET = REPO / "web" / "sessions" / "try" / "story.json"
 REMAKE = "PYTHONPATH=src DO_NOT_TRACK=1 .venv/bin/python demo/stories/make_try.py"
 FORMAT = 1
-DECISION = "Volunteers sign up by text message, not in an app."
+DECISION = "You paste earlier copies from the keyboard, not from an app."
 FAKE_KEY = "sk-made-up-for-the-story-not-a-key"   # the page server needs one set; the stand-in ignores it
 ORIGIN = "http://localhost:8765"   # the origin in the example's passkey slip: the page server is told to expect it
 START_AT = "11:01:40"
@@ -98,12 +98,12 @@ def set_cast(me) -> None:
     said, late = me.SAID_BACK[0][0], next(a for a, t in tools.items() if t == "codex")
     deaf = next(a for a, t in tools.items() if t == "opencode")
     owner = me.OWNER_OF_AGENT
-    maya = me.COPIES[0]
+    jonathan = me.COPIES[0]
     CAST = types.SimpleNamespace(
-        maya=maya, display=maya.capitalize(), priya=owner[said], theo=owner[late], said_aid=said, late_aid=late, deaf_aid=deaf,
+        jonathan=jonathan, display=jonathan.capitalize(), emma=owner[said], matthew=owner[late], said_aid=said, late_aid=late, deaf_aid=deaf,
         tools=tools, names=names, owner=owner, hears=sorted(n for a, n in names.items() if a != deaf), late_name=names[late],
         session_of={a: f"story-session-{owner[a]}-{a.split('-')[1]}" for a in (said, late)},
-        v1=f"version-{maya}-1", idea=f"idea-{maya}-shiftapp")
+        v1=f"version-{jonathan}-1", idea=f"idea-{jonathan}-clipboardapp")
 
 
 # ---- the fixed world: one clock, ids that count ------------------------------------------------------
@@ -172,12 +172,12 @@ def fixed_world():
         yield
 
 
-# ---- recording the committed writes of Maya's copy ----------------------------------------------------
+# ---- recording the committed writes of Jonathan's copy ----------------------------------------------------
 
 class Recorder:
     """What `webreplay.record_session` does for a replayed copy, for a copy that is written to as it runs: every
-    statement the person's store commits is kept (`webreplay._Recorder`), and every log entry she gets (her own, or
-    another copy's that she receives) becomes one step with the statements committed since the last."""
+    statement the person's store commits is kept (`webreplay._Recorder`), and every log entry he gets (his own, or
+    another copy's that he receives) becomes one step with the statements committed since the last."""
 
     def __init__(self):
         self.root = None
@@ -294,7 +294,7 @@ def recording():
         Store.project_permissions = real_project
 
 
-# ---- the start state: the example, just before Maya's version 2 ---------------------------------------
+# ---- the start state: the example, just before Jonathan's version 2 ---------------------------------------
 
 class _Stop(Exception):
     """Raised by the example's own script where it would sign version 2."""
@@ -338,7 +338,7 @@ def build_start(me, base: Path) -> None:
         return real_sign(self, statement)
 
     allow = list(me.HELPER_ALLOW) + [l for l in hooks.SLIP_LINES if l not in me.HELPER_ALLOW]
-    REC.watch(base / CAST.maya)
+    REC.watch(base / CAST.jonathan)
     with mock.patch.object(me, "HELPER_ALLOW", allow), mock.patch.object(me.Script, "__init__", init), \
             mock.patch.object(me.Script, "do", do), mock.patch.object(me.Script, "sign", sign), \
             mock.patch.object(me.Script, "close", lambda self: None):
@@ -371,7 +371,7 @@ def free_port(start: int = 9200) -> int:
 
 class World:
     """The three laptops' `up` (the real always-on gatekeeper, its socket and its requests; the sync timer is left
-    to the story, which swaps records when the story says so), the person's page server with `--person <her name>`, and the
+    to the story, which swaps records when the story says so), the person's page server with `--person <his name>`, and the
     stand-in for Anthropic. `close` stops every one of them."""
 
     def __init__(self, me, root: Path, reply):
@@ -400,7 +400,7 @@ class World:
                 up._threads.append(t)
                 self.ups[c] = up
             self.port = free_port()
-            self.server = pageserver.make_server(root / CAST.maya, self.port, CAST.maya)
+            self.server = pageserver.make_server(root / CAST.jonathan, self.port, CAST.jonathan)
             self.server.headsup.stop()   # the 30-second heads-up check is the story's to run, never a timer's
             self.server.writes.origin = ORIGIN   # the example's passkey slip is for this origin
             self.thread = threading.Thread(target=self.server.serve_forever, daemon=True, name="page server")
@@ -456,9 +456,9 @@ def reply_for(me):
     """The stand-in's `reply` (a function of the request): the question gets the sentences the stand-in's own
     rules write for a part that would be dropped, one for each main part version 2 drops, citing the first fact
     that names the part; and a change that is version 2 of the example (its sentence, reason, product statement,
-    what stays and goes, Texts added). Any other question gets the stand-in's own rules."""
+    what stays and goes, Keyboard row added). Any other question gets the stand-in's own rules."""
     from talk_standin import read_request, rules
-    drops = {me._cid(key): (why, words) for key, why, words in me.V2_DROP_REASONS if key != "drag-to-swap"}
+    drops = {me._cid(key): (why, words) for key, why, words in me.V2_DROP_REASONS if key != "copy-alerts"}
 
     def reply(body):
         content = body["messages"][0]["content"]
@@ -479,7 +479,7 @@ def reply_for(me):
             "product": me.V2_PRODUCT,
             "parts": [{"part": p["id"], "keep": p["id"] not in drops,
                        "drop_reason": drops[p["id"]][0] if p["id"] in drops else "", "quote": ""} for p in mains],
-            "new_parts": [{"title": dict(me.ex.CHOICES)["texts"], "description": me.V2_PART_NOTES["texts"], "quote": ""}]})
+            "new_parts": [{"title": dict(me.ex.CHOICES)["keyboard-row"], "description": me.V2_PART_NOTES["keyboard-row"], "quote": ""}]})
         return out
     return reply
 
@@ -522,13 +522,13 @@ def note_id(me, key: str) -> str:
 
 
 def draft_body(me, version: str, turn: str) -> dict:
-    """The draft she confirms: version 2 of the example, word for word (its sentence, reason, product statement,
-    what stays and goes, Texts added, part notes and drop reasons, the note it cites), kept as a talk turn's."""
+    """The draft he confirms: version 2 of the example, word for word (its sentence, reason, product statement,
+    what stays and goes, Keyboard row added, part notes and drop reasons, the note it cites), kept as a talk turn's."""
     cid = me._cid
     drops = [[cid(c), why, words] if words else [cid(c), why] for c, why, words in me.V2_DROP_REASONS]
-    notes = [["Texts" if c == "texts" else cid(c), t] for c, t in me.V2_PART_NOTES.items()]
+    notes = [["Keyboard row" if c == "keyboard-row" else cid(c), t] for c, t in me.V2_PART_NOTES.items()]
     return {"replaces": version, "sentence": me.ex.VERSION_2_SENTENCE, "reason": me.V2_REASON,
-            "goes": [cid("calendar-view"), cid("google-sign-in")], "add": ["Texts"], "product": me.V2_PRODUCT,
+            "goes": [cid("background-saver"), cid("account-sign-in")], "add": ["Keyboard row"], "product": me.V2_PRODUCT,
             "part_notes": notes, "drop_reasons": drops, "based_on": [note_id(me, k) for k in me.CITED_NOTES],
             "talk_turn": turn}
 
@@ -574,7 +574,7 @@ def heard_by_hook(me, w, tmp: Path, copy: str, aid: str, program: str, version: 
     with hook_folders(tmp):
         out = hooks.run_hook(str(w.root / copy), "tell", copy, json.dumps(data), program)
     said = ((out or {}).get("hookSpecificOutput") or {}).get("additionalContext", "")
-    line = f"{CAST.display} handed you “Texts” (version {version})."
+    line = f"{CAST.display} handed you “Keyboard row” (version {version})."
     if line not in said:
         raise StoryError(f"{aid} did not hear the hand-off through the hook: {said[:100]!r}")
     return line
@@ -586,7 +586,7 @@ def start_state(me, base: Path) -> dict:
         build_start(me, base)
     steps = REC.steps
     kinds = steps[0].pop("_kinds")
-    offset = len((base / CAST.maya / "changes.jsonl").read_bytes())
+    offset = len((base / CAST.jonathan / "changes.jsonl").read_bytes())
     return {"steps": steps, "kinds": kinds, "offset": offset}
 
 
@@ -601,17 +601,17 @@ def feed_of(answers: dict) -> dict:
 def real_snapshot(w) -> dict:
     """What the person's store holds now, as the real gatekeeper keeps it (`Store.snapshot`: every node with its labels and
     properties, every link with its properties, sorted)."""
-    gk = w.gks[CAST.maya]
+    gk = w.gks[CAST.jonathan]
     return gk._call(gk._store.snapshot)
 
 
 def play_pass(me, start: dict, base: Path, work: Path, number: int) -> dict:
-    """The whole story once, from a copy of the start state, ending with the tap on button number `number` of \"Who takes Texts?\"."""
+    """The whole story once, from a copy of the start state, ending with the tap on button number `number` of \"Who takes Keyboard row?\"."""
     root = work / f"pass-{number}"
     shutil.copytree(base, root, symlinks=True, ignore=shutil.ignore_patterns("*.sock"))
     REC.steps = copy_mod.deepcopy(start["steps"])
     REC.kinds = start["kinds"]
-    REC.watch(root / CAST.maya, start["offset"])
+    REC.watch(root / CAST.jonathan, start["offset"])
     COUNTER.n = 0
     CLOCK.at(START_AT)
     start_n = len(REC.steps) - 1
@@ -646,18 +646,18 @@ def play_pass(me, start: dict, base: Path, work: Path, number: int) -> dict:
             raise StoryError(f"the page server refused the draft ({status}): {draft}")
         v2 = draft["id"]
         status, _ = post(w, f"/api/drafts/{v2}/challenge", {}, drafting)
-        passkey = me.ExamplePasskey(f"{CAST.maya} passkey")
+        passkey = me.ExamplePasskey(f"{CAST.jonathan} passkey")
         passkey.counter = 2   # the person's passkey has signed the event and version 1
         status, signed = post(w, f"/api/drafts/{v2}/sign", {"statement": draft["statement"],
                               "assertion": passkey.assertion(draft["statement"].encode("utf-8"), ORIGIN)}, drafting)
         if status != 200 or signed.get("outcome") != "accepted":
             raise StoryError(f"the change was not confirmed ({status}): {signed}")
-        CLOCK.at("11:02:01")   # the person's marks (which part answers which scoring line) are confirmed by the same click, so the program can see Texts has no builder
+        CLOCK.at("11:02:01")   # the person's marks (which part answers which scoring line) are confirmed by the same click, so the program can see Keyboard row has no builder
         goes = draft_body(me, version_before, turn["id"])["goes"]   # no mark on a part this change removes: the card would list it beside "Goes"
-        kept = [(c, name) for c, name in me.LINE_MARKS if c == "texts" or me._cid(c) not in goes]
-        marks = [(draft_texts(draft) if c == "texts" else me._cid(c), me._line_id(name)) for c, name in kept]
-        statement = me.event.build_answers(CAST.maya, CAST.maya, me.ANSWERS_ID, CAST.idea, me.EVENT_ID, marks)
-        out = w.gks[CAST.maya].submit_person_statement(CAST.maya, statement, passkey.assertion(statement.encode("utf-8"), ORIGIN),
+        kept = [(c, name) for c, name in me.LINE_MARKS if c == "keyboard-row" or me._cid(c) not in goes]
+        marks = [(draft_keyboard_row(draft) if c == "keyboard-row" else me._cid(c), me._line_id(name)) for c, name in kept]
+        statement = me.event.build_answers(CAST.jonathan, CAST.jonathan, me.ANSWERS_ID, CAST.idea, me.EVENT_ID, marks)
+        out = w.gks[CAST.jonathan].submit_person_statement(CAST.jonathan, statement, passkey.assertion(statement.encode("utf-8"), ORIGIN),
                                                     me.passkeys.b64u_encode(passkey.credential_id))
         if out.outcome != "accepted":
             raise StoryError(f"{CAST.display}'s marks were refused: {out.headline}")
@@ -672,20 +672,20 @@ def play_pass(me, start: dict, base: Path, work: Path, number: int) -> dict:
                     hear(me, w, copy, aid, v2)
         for aid, hms, line in me.SAID_BACK:
             CLOCK.at(hms)
-            said = me.actions.id_prefix("SaidBack", CAST.priya) + hooks.sha16(ids[aid], v2)
-            helper_does(w, CAST.priya, {"action": "add_item", "kind": "SaidBack", "item_id": said, "fields": {"line": line}})
-            helper_does(w, CAST.priya, {"action": "add_link", "link": "SAID", "from_id": ids[aid], "to_id": said})
-            helper_does(w, CAST.priya, {"action": "add_link", "link": "OF", "from_id": said, "to_id": v2})
+            said = me.actions.id_prefix("SaidBack", CAST.emma) + hooks.sha16(ids[aid], v2)
+            helper_does(w, CAST.emma, {"action": "add_item", "kind": "SaidBack", "item_id": said, "fields": {"line": line}})
+            helper_does(w, CAST.emma, {"action": "add_link", "link": "SAID", "from_id": ids[aid], "to_id": said})
+            helper_does(w, CAST.emma, {"action": "add_link", "link": "OF", "from_id": said, "to_id": v2})
         w.swap()
         CLOCK.at(LATE_AT)   # the first Codex helper is away for six minutes and hears version 2 then
-        hear(me, w, CAST.theo, CAST.late_aid, v2)
+        hear(me, w, CAST.matthew, CAST.late_aid, v2)
         w.swap()
         confirm_answers.update(answers_of(w, ["/api/talk/chat", "/api/talk"]))
         trunk_n = len(REC.steps) - 1
         proof["confirm"] = (trunk_n, real_snapshot(w))
         take = next((m for m in feed_of(confirm_answers)["team"]["messages"] if m["id"].startswith("take:") and m["id"].endswith(":q")), None)
         if take is None:
-            raise StoryError('"Who takes Texts?" is not in the feed')
+            raise StoryError('"Who takes Keyboard row?" is not in the feed')
         confirm = {"id": "confirm", "does": "confirm", "draft": turn["draft"]["id"], "statement": draft["statement"],
                    "shows": shows(me, draft_body(me, version_before, turn["id"])), "also": also,
                    "run": confirm_run, "play": trunk_n, "answers": confirm_answers,
@@ -725,18 +725,18 @@ def play_pass(me, start: dict, base: Path, work: Path, number: int) -> dict:
         w.close()
 
 
-def draft_texts(draft: dict) -> str:
-    """The id the new part Texts was given in the draft."""
+def draft_keyboard_row(draft: dict) -> str:
+    """The id the new part Keyboard row was given in the draft."""
     import re
-    return re.search(rf'"(choice-{CAST.maya}-[0-9a-f]+)\|[^|"]*\|Texts"', draft["statement"].replace("\\", "")).group(1)
+    return re.search(rf'"(choice-{CAST.jonathan}-[0-9a-f]+)\|[^|"]*\|Keyboard row"', draft["statement"].replace("\\", "")).group(1)
 
 
 def shows(me, body: dict) -> list:
     titles = dict(me.ex.CHOICES)
-    stays = [titles[c] for c in ("dashboard", "groundwork", "reminders", "shift-matching")]
+    stays = [titles[c] for c in ("pins", "groundwork", "laptop-link", "history")]
     return [f"The plan now says: “{body['sentence']}”",
-            f"Goes: {titles['calendar-view']} (with {titles['drag-to-swap']}) and {titles['google-sign-in']}.",
-            f"Added: {titles['texts']}.",
+            f"Goes: {titles['background-saver']} (with {titles['copy-alerts']}) and {titles['account-sign-in']}.",
+            f"Added: {titles['keyboard-row']}.",
             f"Stays: {', '.join(stays[:-1])} and {stays[-1]}.",
             f"Reason: {body['reason']}."]
 
@@ -829,7 +829,7 @@ def make_story(me, proof: dict | None = None) -> dict:
         if same(other) != same(one):
             raise StoryError("two plays of the beats before the tap differ, so the story is not fixed")
     kinds = me.load_kinds(me.TEAM_KINDS)
-    person = me.actions.named_item_id("Person", {kinds.named_by["Person"]: CAST.maya}, kinds)
+    person = me.actions.named_item_id("Person", {kinds.named_by["Person"]: CAST.jonathan}, kinds)
     first = one["trunk"][0]
     tap = {"id": "tap", "does": "tap", "message": one["take"]["id"], "run": one["trunk_n"], "play": one["trunk_n"],
            "answers": {k: v for k, v in one["confirm"]["answers"].items() if k in ("GET /api/talk/chat", "GET /api/talk")},
@@ -843,7 +843,7 @@ def make_story(me, proof: dict | None = None) -> dict:
     for choice in tap["choices"]:
         choice["answers"] = {k: v for k, v in choice["answers"].items() if force.get(k) != v}
     return {"format": FORMAT, "kind": "story", "name": "try", "title": "Try it yourself", "note": NOTE.format(display=CAST.display),
-            "copy": CAST.maya, "person": {"id": person, "name": CAST.maya, "display": CAST.display},
+            "copy": CAST.jonathan, "person": {"id": person, "name": CAST.jonathan, "display": CAST.display},
             "kinds": start["kinds"], "first_at": one["trunk"][1]["at"], "last_at": one["trunk"][-1]["at"],
             "steps": one["trunk"], "start": one["start_n"], "switches": {"talk": True},
             "answers": one["start_answers"], "beats": beats, "queries": QUERIES, "held": held_lines(beats)}
@@ -988,7 +988,7 @@ def check_story(story: dict, proof: dict | None = None) -> None:
             if "heard" in c:
                 name = c["heard"]["helper"]
                 laptop = name.split("-")[0]
-                rows = _rows(conn, "MATCH (h:Handout)-[:HANDS]->(p:Choice {title: 'Texts'}) WHERE h.laptop = $l "
+                rows = _rows(conn, "MATCH (h:Handout)-[:HANDS]->(p:Choice {title: 'Keyboard row'}) WHERE h.laptop = $l "
                                    "OPTIONAL MATCH (a:Agent {name: $n})-[:HEARD]->(:Heard)-[:OF]->(h) RETURN h.id AS h, a.name AS heard", {"l": laptop, "n": name})
                 need(len(rows) == 1 and rows[0]["heard"] == name, f"after the {c['label']} choice the hand-off is not heard by {name}")
                 step = (trunk + c["steps"])[c["heard"]["step"]]

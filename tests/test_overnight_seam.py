@@ -213,7 +213,7 @@ def test_person_list_and_needs_lines():
 
 
 PART = {"id": "p1", "title": "The title screen", "note": "keep it plain"}
-VERSION = {"id": "v1", "sentence": "A game about rest.", "signer": "Maya"}
+VERSION = {"id": "v1", "sentence": "A game about rest.", "signer": "Jonathan"}
 
 
 def test_helper_prompt_both_programs():
@@ -222,7 +222,7 @@ def test_helper_prompt_both_programs():
     for text in (claude, codex):
         assert text.count(name.DISPLAY_NAME) == 1
         assert prompt.NEEDS_PREFIX in text and "The title screen" in text and "keep it plain" in text
-        assert "A game about rest." in text and "Maya" in text and "--left-out" in text
+        assert "A game about rest." in text and "Jonathan" in text and "--left-out" in text
         assert all(item in text for item in prompt.PERSON_LIST)
     assert "make test" in claude and "make test" not in codex
     assert "hooks claim" in codex and "hooks claim" not in claude

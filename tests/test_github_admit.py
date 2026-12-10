@@ -16,7 +16,7 @@ from test_github_slips import ANN  # noqa: F401  (keeps the helper tests' names 
 from test_githubkeys import StandIn, fake_gh, new_ssh_key
 from test_start import (PASSPHRASE, PERSON, TEST_FOLDERS, World, first_run, processes_naming, tree)
 
-LOGIN = "maya-gh"
+LOGIN = "jonathan-gh"
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -101,7 +101,7 @@ def test_start_github_admits_the_owner_by_login_without_a_passkey_and_a_second_r
     assert "Waiting for it" not in out and "Make a passkey" not in out
     slip = slip_of(world, PERSON)
     assert slip.form == "github" and slip.github == LOGIN and slip.github_id == "4242"
-    assert slip.github_key == text and slip.passkey is None and slip.copy == "maya-laptop"
+    assert slip.github_key == text and slip.passkey is None and slip.copy == "jonathan-laptop"
     assert set(world.pids()) == {"page", "up"}
     assert world.get("/api/passkey")[1]["state"] == "github"
     flat = " ".join(out.split())
@@ -136,7 +136,7 @@ def test_start_github_with_no_recent_key_stops_with_a_plain_line(world, github):
     r.send(PASSPHRASE)
     code, out = r.finish()
     assert code == 1 and "30 minutes" in " ".join(out.split()) and "Nothing was changed" in out
-    assert "Traceback" not in out and out.strip().splitlines()[-1].startswith("none of maya-gh")   # one plain line
+    assert "Traceback" not in out and out.strip().splitlines()[-1].startswith("none of jonathan-gh")   # one plain line
     assert slip_of(world, PERSON) is None
 
 
@@ -154,8 +154,8 @@ def test_start_github_offers_a_person_with_a_passkey_a_switch_and_keeps_the_key_
     env = gh_env(world, github)
     # one passkey change is signed first: the copy's last own record is number 1, so the cut-off is 2
     origin = f"http://localhost:{world.port}"
-    status, draft = world.post("/api/drafts", {"idea_title": "Shift Match", "sentence": "Volunteers sign up in an app",
-                                                "reason": "", "add": ["Calendar view", "Google sign-in"]})
+    status, draft = world.post("/api/drafts", {"idea_title": "Clipboard", "sentence": "An app saves everything you copy",
+                                                "reason": "", "add": ["Background saver", "Account sign-in"]})
     assert status == 201, draft
     status, shown = world.post(f"/api/drafts/{draft['id']}/challenge", {})
     assert status == 200, shown
@@ -164,14 +164,14 @@ def test_start_github_offers_a_person_with_a_passkey_a_switch_and_keeps_the_key_
     assert status == 200 and signed["outcome"] == "accepted", signed
     # a "no" changes nothing
     r = world.run(extra=["--github", LOGIN], env_extra=env)
-    r.expect("Switch maya to GitHub?")
+    r.expect("Switch jonathan to GitHub?")
     r.expect("last passkey change")
     r.send("no")
     code, out = r.finish()
     assert code == 1 and "Not switched" in out and slip_of(world, PERSON).version == 1
     # a "yes" switches
     r = world.run(extra=["--github", LOGIN], env_extra=env)
-    r.expect("Switch maya to GitHub?")
+    r.expect("Switch jonathan to GitHub?")
     r.send("yes")
     r.expect("Same? (yes/no)")
     r.send("yes")
@@ -219,7 +219,7 @@ def test_a_change_log_that_cannot_be_read_is_one_plain_line_not_a_traceback(worl
     with open(world.copy_dir / "changes.jsonl", "a", encoding="utf-8") as f:
         f.write("this is not a record\n")
     r = world.run(extra=["--github", LOGIN], env_extra=env)
-    r.expect("Switch maya to GitHub?")
+    r.expect("Switch jonathan to GitHub?")
     r.send("yes")
     r.expect("Same? (yes/no)")
     r.send("yes")

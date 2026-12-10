@@ -16,7 +16,7 @@ from gatekeeper import hooks, kindsupgrade, keys
 from gatekeeper import kinds as kinds_mod
 from gatekeeper.copy import Copy, install_slip
 from test_always_on import ENV, ups, wait_for  # noqa: F401  (the `ups` fixture)
-from test_changes import L, MAYA, b64, first, second
+from test_changes import L, JONATHAN, b64, first, second
 import test_changes
 from test_codex_hooks import CS, chook, project
 from test_hooks import (CHOICE_DRAG, CHOICE_MATCH, SESSION, claim, folder_of, hook, rows, sign, start,  # noqa: F401
@@ -338,12 +338,12 @@ def test_the_messaging_token_appears_nowhere(world, ups):
 # ---- the read ---------------------------------------------------------------------------------
 
 def three_sessions(world, ups, tmp_socket):
-    """`up` running; version 1 signed; a Claude Code session on the drag part (with a socket file), one on
-    the matching part that has ended, and a Codex session with no task; then version 2 (drops the drag part)."""
+    """`up` running; version 1 signed; a Claude Code session on the copy alerts part (with a socket file), one on
+    the history part that has ended, and a Codex session with no task; then version 2 (drops the copy alerts part)."""
     up = start(world, ups)
     sign(world, up, first())
     assert hook(world, "SessionStart", extra={"source": "startup"}, env=own(sock=str(tmp_socket)))[1] == 0
-    assert claim(world, CHOICE_DRAG, "drag handles").returncode == 0
+    assert claim(world, CHOICE_DRAG, "alert handles").returncode == 0
     assert hook(world, "SessionStart", extra={"source": "startup"}, session=S2,
                 env=own(session=S2, host="local_s2"))[1] == 0
     assert claim(world, CHOICE_MATCH, "matching tables", session=S2).returncode == 0
@@ -363,7 +363,7 @@ def test_the_read_lists_running_sessions_with_their_task_and_what_they_have_not_
     work, cx = [l for l in lines if l.startswith("  ")]
     assert "work 11111111" in work and "program claude-code" in work and "laptop laptop" in work
     assert f"folder {folder_of(world).resolve()}" in work and f"reach uds:{sock} (socket file exists)" in work
-    assert "task 'drag handles' serving 'Drag-to-swap'" in work and "has not heard version-laptop-v2" in work
+    assert "task 'alert handles' serving 'Copy alerts'" in work and "has not heard version-laptop-v2" in work
     assert "program codex" in cx and f"reach codex-thread:{CS}" in cx and "task none taken" in cx
     assert "local_s2" not in done.stdout  # it ended
     sock.unlink()
@@ -371,7 +371,7 @@ def test_the_read_lists_running_sessions_with_their_task_and_what_they_have_not_
     everything = read(world, "--all").stdout
     assert "3 sessions running and ended in laptop:" in everything
     ended = [l for l in everything.splitlines() if "local_s2" in l]
-    assert len(ended) == 1 and "ended at " in ended[0] and "task 'matching tables' serving 'Shift tables'" in ended[0]
+    assert len(ended) == 1 and "ended at " in ended[0] and "task 'matching tables' serving 'History'" in ended[0]
     up.stop()
 
 
@@ -379,12 +379,12 @@ def test_the_read_with_a_version_lists_only_the_sessions_it_touches(world, ups, 
     up = three_sessions(world, ups, tmp_path / "4242.sock")
     done = read(world, "--version", "version-laptop-v2")
     body = [l for l in done.stdout.splitlines() if l.startswith("  ")]
-    assert len(body) == 1 and "drag handles" in body[0] and "version-laptop-v2: stop, not heard" in body[0], done.stdout
+    assert len(body) == 1 and "alert handles" in body[0] and "version-laptop-v2: stop, not heard" in body[0], done.stdout
     # once it has heard, the read says so
     assert hook(world, "UserPromptSubmit", extra={"prompt": "go"})[1] == 0
     done = read(world, "--version", "version-laptop-v2", "--json")
     data = json.loads(done.stdout)
-    assert [s["task"]["title"] for s in data["sessions"]] == ["drag handles"]
+    assert [s["task"]["title"] for s in data["sessions"]] == ["alert handles"]
     v = data["sessions"][0]["version"]
     assert v["id"] == "version-laptop-v2" and v["answer"] == "stop" and v["heard"] is True and v["heard_at"]
     bad = read(world, "--version", "version-laptop-v1", check=False)  # replaced: not current
@@ -404,7 +404,7 @@ def test_the_read_as_json_and_with_the_query(world, ups, tmp_path):
     s1 = by[SESSION]
     assert s1["program"] == "claude-code" and s1["laptop"] == "laptop" and s1["this_laptop"] is True
     assert s1["reach"] == f"uds:{sock}" and s1["socket"] == "exists" and s1["not_heard"] == ["version-laptop-v2"]
-    assert s1["task"]["title"] == "drag handles" and s1["task"]["serves"] == [{"id": CHOICE_DRAG, "title": "Drag-to-swap"}]
+    assert s1["task"]["title"] == "alert handles" and s1["task"]["serves"] == [{"id": CHOICE_DRAG, "title": "Copy alerts"}]
     assert s1["ended"] is False and s1["ended_at"] is None
     assert by[CS]["task"] is None and by[S2]["socket"] is None and by[S2]["reach"] == "local_s2"
     text = read(world, "--show-query").stdout

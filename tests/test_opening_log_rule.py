@@ -14,8 +14,8 @@ from gatekeeper.pagedata import _LogFacts, _same_as_heard
 
 ROOT = Path(__file__).resolve().parents[1]
 NODE = shutil.which("node")
-V1, V2, AGENT = "version-maya-1", "version-maya-2", "agent-theo-codex2"
-SHIFT, GS, TEXTS = "choice-maya-shiftmatching", "choice-maya-googlesignin", "choice-maya-texts"
+V1, V2, AGENT = "version-jonathan-1", "version-jonathan-2", "agent-matthew-codex2"
+SHIFT, GS, TEXTS = "choice-jonathan-clipboarding", "choice-jonathan-accountsignin", "choice-jonathan-keyboardrow"
 
 
 def rec(copy, seq, action, seen=None, at="2026-11-28T11:00:00Z"):
@@ -23,9 +23,9 @@ def rec(copy, seq, action, seen=None, at="2026-11-28T11:00:00Z"):
 
 
 def change(copy, seq, version, replaces, needs=(), goes=(), stays=()):
-    text = build_statement("maya", copy, version, "idea-maya", "a sentence", "a reason", replaces, stays, goes,
-                           [] if replaces else [(SHIFT, version, "Shift tables"), (GS, version, "Google sign-in")],
-                           None if replaces else "Shift app", needs=needs)
+    text = build_statement("jonathan", copy, version, "idea-jonathan", "a sentence", "a reason", replaces, stays, goes,
+                           [] if replaces else [(SHIFT, version, "History"), (GS, version, "Account sign-in")],
+                           None if replaces else "Clipboard app", needs=needs)
     return rec(copy, seq, {"action": "change_of_mind", "statement": text, "assertion": {}, "credential": "x"})
 
 
@@ -34,17 +34,17 @@ LINK = lambda n, a, b: {"action": "add_link", "link": n, "from_id": a, "to_id": 
 
 
 def base(v1_needs=()):
-    """Maya's version 1 (with the given needs written in its statement) and version 2, which drops Google sign-in;
-    theo's helper took a task under Shift tables, then heard version 2 having seen maya's records."""
-    return [change("maya", 1, V1, "", needs=v1_needs),
-            change("maya", 2, V2, V1, goes=(GS,), stays=(SHIFT,)),
-            rec("theo", 1, ITEM("Agent", AGENT, name="a", tool="codex")),
-            rec("theo", 2, ITEM("Work", "work-theo-s", title="Shift")),
-            rec("theo", 3, LINK("SERVES", "work-theo-s", SHIFT)),
-            rec("theo", 4, LINK("TOOK", AGENT, "work-theo-s")),
-            rec("theo", 5, ITEM("Heard", "heard-theo-2"), {"maya": 2}),
-            rec("theo", 6, LINK("OF", "heard-theo-2", V2), {"maya": 2}),
-            rec("theo", 7, LINK("HEARD", AGENT, "heard-theo-2"), {"maya": 2})]
+    """Jonathan's version 1 (with the given needs written in its statement) and version 2, which drops Account sign-in;
+    matthew's helper took a task under History, then heard version 2 having seen jonathan's records."""
+    return [change("jonathan", 1, V1, "", needs=v1_needs),
+            change("jonathan", 2, V2, V1, goes=(GS,), stays=(SHIFT,)),
+            rec("matthew", 1, ITEM("Agent", AGENT, name="a", tool="codex")),
+            rec("matthew", 2, ITEM("Work", "work-matthew-s", title="History")),
+            rec("matthew", 3, LINK("SERVES", "work-matthew-s", SHIFT)),
+            rec("matthew", 4, LINK("TOOK", AGENT, "work-matthew-s")),
+            rec("matthew", 5, ITEM("Heard", "heard-matthew-2"), {"jonathan": 2}),
+            rec("matthew", 6, LINK("OF", "heard-matthew-2", V2), {"jonathan": 2}),
+            rec("matthew", 7, LINK("HEARD", AGENT, "heard-matthew-2"), {"jonathan": 2})]
 
 
 def python_says(entries, answer, why):
@@ -61,7 +61,7 @@ def js_says(entries, answer, why):
     return json.loads(out.stdout.strip().splitlines()[-1])
 
 
-NEEDS_WHY = [{"way": "needs", "choice": SHIFT, "needed": GS, "choice_title": "Shift tables", "needed_title": "Google sign-in"}]
+NEEDS_WHY = [{"way": "needs", "choice": SHIFT, "needed": GS, "choice_title": "History", "needed_title": "Account sign-in"}]
 pytestmark = pytest.mark.skipif(NODE is None, reason="node is not on the PATH")
 
 
@@ -72,25 +72,25 @@ def both(entries, answer, why):
 
 
 def test_a_need_written_inside_a_confirmed_change_counts_and_the_line_is_shown():
-    entries = base(v1_needs=[(SHIFT, GS)])   # "Shift tables needs Google sign-in", the way New change writes needs
+    entries = base(v1_needs=[(SHIFT, GS)])   # "History needs Account sign-in", the way New change writes needs
     assert both(entries, "warning", NEEDS_WHY) is True
 
 
 def test_the_same_need_with_no_record_of_it_before_the_hearing_is_not_shown():
     assert both(base(), "warning", NEEDS_WHY) is False
-    later = base() + [rec("priya", 1, LINK("NEEDS", SHIFT, GS))]   # a separate need, not seen by theo's laptop
+    later = base() + [rec("emma", 1, LINK("NEEDS", SHIFT, GS))]   # a separate need, not seen by matthew's laptop
     assert both(later, "warning", NEEDS_WHY) is False
 
 
 def test_a_need_added_by_a_change_after_the_hearing_is_not_shown():
-    after = base() + [change("priya", 1, "version-priya-3", V2, needs=[(SHIFT, GS)], stays=(SHIFT,))]
+    after = base() + [change("emma", 1, "version-emma-3", V2, needs=[(SHIFT, GS)], stays=(SHIFT,))]
     assert both(after, "warning", NEEDS_WHY) is False   # a signed change after the hearing rewrites everything
 
 
 def test_a_helper_whose_work_serves_no_part_keeps_its_words():
     entries = base()
-    entries[3:6] = [rec("theo", 3, ITEM("Work", "work-theo-s", title="Shift")), rec("theo", 4, LINK("TOOK", AGENT, "work-theo-s"))]
+    entries[3:6] = [rec("matthew", 3, ITEM("Work", "work-matthew-s", title="History")), rec("matthew", 4, LINK("TOOK", AGENT, "work-matthew-s"))]
     entries += []
     assert both(entries, None, []) is True
     # and work that came to serve a part later is a record the answer was not told of: it now has an answer
-    assert both(entries + [rec("priya", 1, LINK("SERVES", "work-theo-s", TEXTS))], "carry on", []) is False
+    assert both(entries + [rec("emma", 1, LINK("SERVES", "work-matthew-s", TEXTS))], "carry on", []) is False

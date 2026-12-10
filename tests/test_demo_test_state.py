@@ -194,9 +194,9 @@ def test_a_signed_change_after_the_test_is_a_reason_and_one_before_it_is_not(two
     r = s["test_again"][0]        # Reports and the widget inside it were both dropped
     assert [x["kind"] for x in s["test_again"]] == ["part dropped", "part dropped"]
     assert (r["kind"], r["version"], r["who"], r["at"], r["source"]) == (
-        "part dropped", V2, "maya", "2026-11-28T12:00:00Z", "the change log")
+        "part dropped", V2, "jonathan", "2026-11-28T12:00:00Z", "the change log")
     assert r["part"]["id"] == REPORTS and demostate.test_lines(s)[1] == (
-        "To test again: version version-laptop-v2 dropped Reports (signed by maya at 12:00).")
+        "To test again: version version-laptop-v2 dropped Reports (signed by jonathan at 12:00).")
     assert a["tests"]["to_test_again"] == 1 and step(a, S2)["test_again"] is None
     at(clock, "2026-11-28T12:30:00Z")
     result_of(laptop, "a2", S3)                      # a newer result, after the change: nothing to test again
@@ -208,7 +208,7 @@ def test_new_work_and_a_new_file_do_not_mark_a_step_to_test_again(tworld, clock)
     at(clock, "2026-11-28T11:45:00Z")
     result_of(laptop, "a1", S1)
     take(laptop, 2, CAL)
-    touch(laptop, "work-laptop-w2", "filters.py")
+    touch(laptop, "work-laptop-w2", "search.py")
     assert step(tread(laptop), S1)["test_again"] == []
 
 
@@ -254,7 +254,7 @@ def repo(tmp_path):
     folder = tmp_path / "repo"
     folder.mkdir()
     git(folder, "init", "-q")
-    (folder / "calendar.py").write_text("a\n")
+    (folder / "watcher.swift").write_text("a\n")
     (folder / "other.py").write_text("a\n")
     git(folder, "add", ".")
     git(folder, "commit", "-q", "-m", "A")
@@ -274,11 +274,11 @@ def test_work_landed_names_the_recorded_files_a_later_commit_changed(tworld, clo
     at(clock, "2026-11-28T11:45:00Z")
     result_of(laptop, "a1", S1, commit=a_id)
     assert step(tread(laptop, project=repo), S1)["test_again"] == []     # HEAD is the test's commit
-    b_id = commit_change(repo, "calendar.py", "b\n")
+    b_id = commit_change(repo, "watcher.swift", "b\n")
     s = step(tread(laptop, project=repo), S1)
     assert s["test_again"] == [{"kind": "work landed", "source": "this laptop's git history", "commit_from": a_id,
-                                "commit_to": b_id, "files": ["calendar.py"], "at": "2026-11-28T13:00:00Z"}]
-    assert demostate.test_lines(s)[-1] == f"To test again: work landed in commit {b_id[:7]}: calendar.py."
+                                "commit_to": b_id, "files": ["watcher.swift"], "at": "2026-11-28T13:00:00Z"}]
+    assert demostate.test_lines(s)[-1] == f"To test again: work landed in commit {b_id[:7]}: watcher.swift."
     assert step(tread(laptop), S1)["test_again"] == []                   # no project folder: no git reason
     assert step(tread(laptop, project=repo), S2)["test"] is None
 
@@ -298,10 +298,10 @@ def test_an_uncommitted_edit_never_marks_a_step_and_an_unknown_commit_or_no_git_
     at(clock, "2026-11-28T11:45:00Z")
     result_of(laptop, "a1", S1, commit=a_id)
     result_of(laptop, "u1", S2, commit="f" * 40)
-    (repo / "calendar.py").write_text("edited, not committed\n")
+    (repo / "watcher.swift").write_text("edited, not committed\n")
     a = tread(laptop, project=repo)
     assert step(a, S1)["test_again"] == [] and step(a, S2)["test_again"] == []
-    commit_change(repo, "calendar.py", "b\n")
+    commit_change(repo, "watcher.swift", "b\n")
     a = tread(laptop, project=repo)
     assert step(a, S2)["test_again"] == []                                # unknown commit
     plain = tmp_path / "not-git"
@@ -396,10 +396,10 @@ def test_try_prints_the_test_lines_in_its_demo_section_only_with_the_switch_on(m
     r = try_cmd()
     assert r.returncode == 0 and r.stderr == ""
     on = r.stdout
-    demo_on = on.partition("\nDEMO (Shift Match)")[2].partition("\nEVENT (")[0]
-    demo_off = off.partition("\nDEMO (Shift Match)")[2].partition("\nEVENT (")[0]
+    demo_on = on.partition("\nDEMO (Clipboard)")[2].partition("\nEVENT (")[0]
+    demo_off = off.partition("\nDEMO (Clipboard)")[2].partition("\nEVENT (")[0]
     # the saved example has five scripted test results: every step has one (steps 1 and 4 passed; step 2 passed, then failed on
-    # priya's laptop; step 3 failed)
+    # emma's laptop; step 3 failed)
     assert demo_on.count("No test result yet.") == 0 and "4 of 4 steps have a test result: 2 passed, 2 failed, 0 timed out" in demo_on
     assert all(c in demo_on for c in demostate.TESTS_CANNOT_SEE)
     for word in ("No test result", "have a test result", "To test again"):
@@ -408,7 +408,7 @@ def test_try_prints_the_test_lines_in_its_demo_section_only_with_the_switch_on(m
                          if "No test result yet." not in ln and "have a test result" not in ln
                          and ln.strip() not in demostate.TESTS_CANNOT_SEE)
     graph_reads = re.compile(r"\d+ graph reads in all")   # the test read is one more graph read
-    # With the example's results in, step 2 reads "broken (test failed)" (its latest result, priya's, failed) where it
+    # With the example's results in, step 2 reads "broken (test failed)" (its latest result, emma's, failed) where it
     # reads "run it again" with the switch off, and broken steps come first: so the lines are compared apart from their
     # order, with that status and the summary line of counts and the per-step "Test passed/failed at" lines set aside.
     def lines_of(text, on_side):

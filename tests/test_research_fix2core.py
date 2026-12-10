@@ -17,7 +17,7 @@ from test_event_statements import LN1, event_text
 from test_judgment_statements import J1, N1, add_card, judgment_text, sign
 from test_research_notes import add_note, helper_slip_text
 from test_scorecard_reads import (CRE, FN, TAGS, USE, check, by_line, card, judge, note, scorecard, start, tick,
-                                  world as score_world, AGENT_THEO, N, J1 as SJ1)  # noqa: F401  (a fixture)
+                                  world as score_world, AGENT_MATTHEW, N, J1 as SJ1)  # noqa: F401  (a fixture)
 
 CARD1 = "card-laptop-c1"
 N_CLOUD = "researchnote-cloud-n2"
@@ -140,16 +140,16 @@ def test_a_readable_check_is_a_score_and_counts_in_the_total(score_world):  # no
 
 def test_an_answered_line_stays_answered_after_a_new_card_and_waits_again_after_a_new_note(score_world):  # noqa: F811
     gk = start(score_world)
-    note(gk, "for", AGENT_THEO, "Volunteers asked for it", supports=[USE])
+    note(gk, "for", AGENT_MATTHEW, "People asked for it", supports=[USE])
     tick()
     judge(score_world, gk, SJ1, USE, evidence=[N["for"]])
     assert by_line(scorecard(score_world)[0])[USE]["waiting"] is False
     tick()
-    card(gk, "card-laptop-q1", USE, "Would volunteers still use this?")   # a new crew run asks again
+    card(gk, "card-laptop-q1", USE, "Would people still use this?")   # a new crew run asks again
     l = by_line(scorecard(score_world)[0])[USE]
     assert l["waiting"] is False and l["card"]["id"] == "card-laptop-q1"
     tick()
-    note(gk, "late", AGENT_THEO, "A late voice", concerns=[USE])
+    note(gk, "late", AGENT_MATTHEW, "A late voice", concerns=[USE])
     assert by_line(scorecard(score_world)[0])[USE]["waiting"] is True
 
 
@@ -159,5 +159,5 @@ def test_the_scorecard_lines_use_display_names(score_world):  # noqa: F811
     gk = start(score_world)
     judge(score_world, gk, SJ1, CRE, answer="yes", words="It is fresh.")
     lines = researchstate.scorecard_lines(scorecard(score_world)[0])
-    assert "  Maya answered yes: It is fresh." in lines
-    assert not any("maya answered" in l for l in lines)
+    assert "  Jonathan answered yes: It is fresh." in lines
+    assert not any("jonathan answered" in l for l in lines)

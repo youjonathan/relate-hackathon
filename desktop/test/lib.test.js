@@ -14,7 +14,7 @@ test('port choice starts at 8800 and skips 8770', async () => {
 
 test('stop rule needs the pid, the copy and the port in the command', () => {
   const rec = { pid: 123, port: 8801, copy: '/h/copy' };
-  const cmd = '/r/.venv/bin/python -u -m gatekeeper.pageserver /h/copy --port 8801 --person maya';
+  const cmd = '/r/.venv/bin/python -u -m gatekeeper.pageserver /h/copy --port 8801 --person jonathan';
   assert.equal(lib.leftoverPid(rec, () => cmd), 123);
   assert.equal(lib.leftoverPid(rec, () => null), null);
   assert.equal(lib.leftoverPid(rec, () => '/usr/bin/vim'), null);
@@ -88,7 +88,7 @@ test('a copy appeared', () => {
 });
 
 test('the no-copy page’s lines: GitHub forms only when signed in', () => {
-  assert.deepEqual(lib.noCopyCommands('maya-gh'), { owner: '~/Relate/start --github maya-gh', teammate: '~/Relate/join CODE --github maya-gh --person NAME' });
+  assert.deepEqual(lib.noCopyCommands('jonathan-gh'), { owner: '~/Relate/start --github jonathan-gh', teammate: '~/Relate/join CODE --github jonathan-gh --person NAME' });
   for (const none of [null, undefined, '']) assert.deepEqual(lib.noCopyCommands(none), { owner: '~/Relate/start', teammate: '~/Relate/join CODE' });
 });
 

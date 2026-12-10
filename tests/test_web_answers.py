@@ -143,8 +143,8 @@ def _make_store():
 
 
 def _play(folder: Path, root: Path) -> Path:
-    """Play the session into `root` at instant pace; the played `maya` copy's folder."""
-    return _make_store().play_session(folder, "maya", root).parent
+    """Play the session into `root` at instant pace; the played `jonathan` copy's folder."""
+    return _make_store().play_session(folder, "jonathan", root).parent
 
 
 def _cut_session(to: Path, at: str) -> Path:
@@ -189,9 +189,9 @@ def test_the_opening_lines_after_a_cut_equal_the_page_servers_and_show_who_heard
     js = _node(REPLAY, QUERIES, cut_at)
     _same_but_wall_clock(js, py, replay)
     _compare(js, py)
-    opening = py["change"]["version-maya-2"]["opening"]
-    assert (opening["agent-priya-claude2"] is None) == (cut_at > "2026-11-28T11:26")   # its own new work comes at 11:26
-    assert opening["agent-priya-claude2"] is not None or cut_at > "2026-11-28T11:26"
+    opening = py["change"]["version-jonathan-2"]["opening"]
+    assert (opening["agent-emma-claude2"] is None) == (cut_at > "2026-11-28T11:26")   # its own new work comes at 11:26
+    assert opening["agent-emma-claude2"] is not None or cut_at > "2026-11-28T11:26"
 
 
 # ---- the labels -----------------------------------------------------------------------
@@ -205,7 +205,7 @@ def _label_cases() -> dict:
              rec("cloud", 4, link("HEARD", "agent-laptop-a1", "heard-cloud-h1"))]
     partial = work_records(1, {"cloud": 3, "laptop": 2}, copy="phone")
     full = work_records(4, {"cloud": 4, "laptop": 2}, copy="phone")
-    lost = rec("laptop", 5, link("SERVES", "work-laptop-lost", "choice-laptop-matching"))
+    lost = rec("laptop", 5, link("SERVES", "work-laptop-lost", "choice-laptop-history"))
     refused = base(AGENT) + work_records(3)
     refused[-3]["kind"] = "refused"
     cases = {
@@ -219,7 +219,7 @@ def _label_cases() -> dict:
             rec("laptop", 6, {"action": "add_item", "kind": "Heard", "item_id": "heard-laptop-h1", "fields": {}}),
             rec("laptop", 7, link("OF", "heard-laptop-h1", V2)),
             rec("laptop", 8, link("HEARD", "agent-laptop-a1", "heard-laptop-h1")), v2({"laptop": 2})], V2),
-        "work with no record": (base(AGENT) + [rec("laptop", 3, link("SERVES", "work-laptop-lost", "choice-laptop-matching")), v2({})], V2),
+        "work with no record": (base(AGENT) + [rec("laptop", 3, link("SERVES", "work-laptop-lost", "choice-laptop-history")), v2({})], V2),
         "one with, one without": (base(AGENT) + work_records(3) + [lost, v2({"laptop": 5})], V2),
         "the first version": (mixed, V1),
         "an unsigned version": (base(AGENT), "version-nobody-v9"),
@@ -259,7 +259,7 @@ def test_a_talk_box_agent_in_a_replay_is_no_helper_and_is_not_drawn(tmp_path):
     replay = json.loads(REPLAY.read_text(encoding="utf-8"))
     plain = _node(REPLAY, QUERIES)
     replay["steps"][-1]["statements"].append(
-        {"p": {"created_by": "theo-helper", "fields": {"name": "talk box", "tool": "talk box"}, "id": "agent-maya-talkbox"},
+        {"p": {"created_by": "matthew-helper", "fields": {"name": "talk box", "tool": "talk box"}, "id": "agent-jonathan-talkbox"},
          "q": "CREATE (n:`Agent` {id: $id, created_by: $created_by}) SET n += $fields"})
     boxed_file = tmp_path / "replay.json"
     boxed_file.write_text(json.dumps(replay), encoding="utf-8")
@@ -267,7 +267,7 @@ def test_a_talk_box_agent_in_a_replay_is_no_helper_and_is_not_drawn(tmp_path):
     assert boxed["helpers"] == plain["helpers"]
     assert not [h for h in boxed["helpers"]["helpers"] if h["tool"] == "talk box"]
     assert boxed["graph"] == plain["graph"]
-    assert "agent-maya-talkbox" not in json.dumps(boxed["graph"])
+    assert "agent-jonathan-talkbox" not in json.dumps(boxed["graph"])
 
 
 def test_two_changes_in_one_second_list_the_later_log_record_first_in_javascript(tmp_path):
@@ -276,10 +276,10 @@ def test_two_changes_in_one_second_list_the_later_log_record_first_in_javascript
     from test_labels import change
     same = "2026-11-28T11:50:00Z"
     ids = ("version-zzz-earlier", "version-aaa-later", "version-not-in-log")
-    rows = [{"id": v, "sentence": "s", "reason": "r", "signer": "maya", "at": same, "replaces": [], "current": True,
-             "idea": "Shift Match", "idea_id": None, "product": None, "part_notes": None, "drop_reasons": None}
+    rows = [{"id": v, "sentence": "s", "reason": "r", "signer": "jonathan", "at": same, "replaces": [], "current": True,
+             "idea": "Clipboard", "idea_id": None, "product": None, "part_notes": None, "drop_reasons": None}
             for v in ids]
-    entries = [rec("laptop", n, change(v, "", "laptop", "Shift Match")) for n, v in enumerate(ids[:2], 1)]
+    entries = [rec("laptop", n, change(v, "", "laptop", "Clipboard")) for n, v in enumerate(ids[:2], 1)]
     path = tmp_path / "case.json"
     path.write_text(json.dumps({"rows": rows, "entries": entries}), encoding="utf-8")
     assert _node("--changes", path) == ["version-aaa-later", "version-zzz-earlier", "version-not-in-log"]

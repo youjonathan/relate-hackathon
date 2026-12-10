@@ -23,7 +23,7 @@ from gatekeeper import client, hooks, keys, sorting  # noqa: E402
 from gatekeeper.changes import build_statement  # noqa: E402
 from gatekeeper.copy import Copy, install_slip  # noqa: E402
 from gatekeeper.pagedata import ReadOnlyConnection  # noqa: E402
-from test_changes import World, first, second, b64, L, MAYA  # noqa: E402
+from test_changes import World, first, second, b64, L, JONATHAN  # noqa: E402
 
 ENV = {**os.environ, "PYTHONPATH": str(REPO / "src"), "DO_NOT_TRACK": "1"}
 ALLOW = hooks.SLIP_LINES
@@ -40,7 +40,7 @@ def git(*args, cwd):
 
 
 def sign(world, text):
-    answer = client.call(world.laptop, {"op": "change", "person": MAYA, "statement": text,
+    answer = client.call(world.laptop, {"op": "change", "person": JONATHAN, "statement": text,
                                         "assertion": world.sign(text), "credential": world.credential()}, timeout=30)
     assert answer["ok"] and answer["outcome"]["outcome"] == "accepted", answer
     return answer["outcome"]
@@ -55,9 +55,9 @@ def rows(world, statement, **params):
 
 
 def third():
-    return build_statement(MAYA, "laptop", "version-laptop-v3", "idea-laptop-i1",
-                           "texts are dropped too; volunteers get a printed sheet", "the texts cost money",
-                           "version-laptop-v2", ("choice-laptop-matching",), ("choice-laptop-texts",), [])
+    return build_statement(JONATHAN, "laptop", "version-laptop-v3", "idea-laptop-i1",
+                           "the keyboard row is dropped too; copies are listed on the laptop", "the keyboard needs Full Access",
+                           "version-laptop-v2", ("choice-laptop-history",), ("choice-laptop-keyboardrow",), [])
 
 
 def run_session(world, folder, label, choice, title, next_text, next_version):
@@ -177,14 +177,14 @@ def main(root: Path) -> int:
             except client.GatekeeperDown:
                 time.sleep(0.2)
         sign(world, first())
-        say("signed version 1 (a person, with a software passkey): volunteers use an app")
+        say("signed version 1 (a person, with a software passkey): an app saves what you copy")
         inst = subprocess.run([sys.executable, "-m", "gatekeeper.hooks", "install", str(proj), "--copy", str(world.laptop),
-                               "--person", MAYA, "--mode", "tell"], capture_output=True, text=True, env=ENV)
+                               "--person", JONATHAN, "--mode", "tell"], capture_output=True, text=True, env=ENV)
         say(inst.stdout.strip())
         say(subprocess.run([sys.executable, "-m", "gatekeeper.hooks", "status", str(two)], capture_output=True, text=True,
                            env=ENV).stdout.strip())
-        a = run_session(world, proj, "folder 1", "choice-laptop-drag", "drag handles", second(), "version-laptop-v2")
-        b = run_session(world, two, "folder 2", "choice-laptop-texts", "text reminders", third(), "version-laptop-v3")
+        a = run_session(world, proj, "folder 1", "choice-laptop-copyalerts", "alert badge", second(), "version-laptop-v2")
+        b = run_session(world, two, "folder 2", "choice-laptop-keyboardrow", "keyboard row", third(), "version-laptop-v3")
         ok = a and b
         say(f"OVERALL: {'PASS' if ok else 'FAIL'}: {int(a) + int(b)} of 2 working folders showed a real helper hearing a signed change")
     finally:

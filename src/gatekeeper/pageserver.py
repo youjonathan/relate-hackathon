@@ -487,7 +487,7 @@ def make_server(copy_dir, port: int = DEFAULT_PORT, person: str | None = None,
                 project: str | None = None) -> HTTPServer:
     assistant.hold_key()   # whoever makes a server, no child of it inherits the key (twice is harmless)
     if person is not None and not slips.HELPER_NAME.fullmatch(person):
-        raise PageDataError(f"{person!r} is not a person's name (a lowercase name like \"maya\")")
+        raise PageDataError(f"{person!r} is not a person's name (a lowercase name like \"jonathan\")")
     if project is not None and not Path(project).is_dir():
         raise PageDataError(f"the project folder {project} is not a folder")
     data = PageData(copy_dir)

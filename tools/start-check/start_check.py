@@ -6,7 +6,7 @@ Run from the repo root (a worktree is fine):
 
 It needs Playwright in /opt/miniconda3/bin/python and `.venv` (the repo's Python). In a temporary folder it
 makes a project (a git repo with a second working folder), runs `start` from inside it with `--home`, `--key`,
-`--person maya` and `--no-open` (the owner key is made with a test passphrase typed on the terminal), makes the
+`--person jonathan` and `--no-open` (the owner key is made with a test passphrase typed on the terminal), makes the
 passkey on the page with Chromium's virtual authenticator, compares the fingerprint, signs the first version
 in New change, runs `start` again, runs `start --stop`, saves the transcript and three pictures into --out,
 prints one line per check and stops what it started by process id. Exit 0 only when every check passes.
@@ -23,7 +23,7 @@ START = REPO / "start"
 FORBIDDEN_PORT = 8770   # Jonathan's own copy runs there: this check never binds, connects to or names it
 FIRST_PORT = 8790
 PASSPHRASE = "pelican walnut 4417 lantern"   # a made-up test passphrase; it must not appear in anything saved
-PERSON = "maya"
+PERSON = "jonathan"
 CACHE = os.path.expanduser("~/Library/Caches/ms-playwright")
 SHELL = "chrome-headless-shell-mac-arm64/chrome-headless-shell"
 ENV = dict(os.environ, DO_NOT_TRACK="1", RELATE_NO_BROWSER="1",
@@ -326,10 +326,10 @@ def main():
             check("admitted" in page.inner_text(".nw-adm"), "the page turned to the admitted line by itself, with no reload")
             check(page.locator(".nw-pk1").count() == 0, "the passkey panel is gone")
             page.screenshot(path=str(out / "start-ready.png"))
-            page.fill('[data-f="name"]', "Shift Match")
-            page.fill('[data-f="sentence"]', "Volunteers sign up for shifts in an app")
-            page.fill('[data-f="product"]', "A food bank fills its volunteer shifts in an app.")
-            for i, (n, d) in enumerate([("Calendar view", "Pick a day on a calendar"), ("Google sign-in", ""), ("Shift tables", "Who works when")], 1):
+            page.fill('[data-f="name"]', "Clipboard")
+            page.fill('[data-f="sentence"]', "An app saves everything you copy, so you can paste it again later")
+            page.fill('[data-f="product"]', "Everything you copy on your iPhone is saved in one app. The app watches the clipboard and tells you each time it saves a copy; you sign in so your copies follow you to your laptop.")
+            for i, (n, d) in enumerate([("Background saver", "The app watches the clipboard and saves each copy."), ("Account sign-in", ""), ("History", "Where copies are kept, with when and where each was copied.")], 1):
                 page.click('[data-nw="add"]')
                 page.fill('[data-f="at:%d"]' % i, n)
                 if d:
@@ -339,7 +339,7 @@ def main():
             page.click('[data-nw="sign"]')
             until(lambda: page.evaluate("location.hash") == "#/graph", "the Graph after signing; the foot says: " + page.inner_text(".np-f"))
             changes = until(lambda: call(port, "GET", "/api/changes")[1]["changes"], "the first change on /api/changes")
-            check(len(changes) == 1 and changes[0]["signer"] == PERSON and changes[0]["sentence"] == "Volunteers sign up for shifts in an app",
+            check(len(changes) == 1 and changes[0]["signer"] == PERSON and changes[0]["sentence"] == "An app saves everything you copy, so you can paste it again later",
                   "/api/changes shows the first version signed by %s" % changes[0]["signer"])
             time.sleep(2)
             page.screenshot(path=str(out / "start-signed.png"))

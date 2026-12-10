@@ -63,7 +63,7 @@
   }
   function first(text) { return text ? String(text).trim().charAt(0).toUpperCase() : ''; }
   function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
-  function cutShort(text) {   // "Volunteers sign up by text…"
+  function cutShort(text) {   // "You paste earlier copies…"
     text = String(text || '').trim();
     if (text.length <= 28) return text;
     var cut = text.slice(0, 28), at = cut.lastIndexOf(' ');
