@@ -25,7 +25,7 @@ It needs `/opt/miniconda3/bin/python` with Playwright, and the repo's `.venv` an
 | `change.png` | `#/change/<version 2's id>` |
 | `helpers.png` | `#/helpers/<the --helper helper's id>` (matthew-codex-1 selected by default) |
 | `graph.png` | `#/graph` |
-| `notes.png` | `#/notes` |
+| `notes.png` | `#/notes`, Talk's dock hidden |
 | `new.png` | `#/new`, step 1 ("Review the change"), once its Keep/Drop list is drawn; nothing is typed or sent |
 | `product-before.png` | `#/product` with only version 1 |
 | `demo.png` | `#/demo`, the Demo screen at the end of the example (every record played; the deadline line is the same on every run) |
@@ -38,7 +38,7 @@ It needs `/opt/miniconda3/bin/python` with Playwright, and the repo's `.venv` an
 | `event-write-up.png` | `#/event`, scrolled to its "Before the write-up" line (how many questions wait for the team, with the link to Research) |
 | `research-open.png` | `#/research` at 8 hours left (the research server's clock is 2026-12-11 18:00 UTC), the first card's "Evidence" and "How we know" opened on the answered scoring line (with "Change my answer") |
 | `new-research.png` | `#/new`, at 8 hours left: the change in the main column, the passkey prompt and "Based on" in the right column |
-| `notes-research.png` | `#/notes`, at 8 hours left |
+| `notes-research.png` | `#/notes`, at 8 hours left, Talk's dock hidden |
 | `event-research.png` | `#/event`, at 8 hours left: "Where the rules came from" and "About this event" in the right column |
 
 `stills.log` beside them says what was taken, at which session time, and any page console errors.

@@ -477,6 +477,14 @@ Emma: Let's leave how long a copy is kept open for now.
 Jonathan: Agreed. Who it is for is clear enough to write down."""
 
 
+def notes_newest(port):
+    """The newest Notes edit's id, or "" (also while the page server is busy with the write: a slow answer is not an error)."""
+    try:
+        return get_json(port, "/api/notes").get("newest") or ""
+    except OSError:
+        return ""
+
+
 def run_assistant(args):
     """The Talk and Notes assistant pictures, against a stand-in for Anthropic (standin_anthropic.py): Talk with a team
     chat pasted and answered (`talk-paste-standin`), Notes with the lines the assistant added (`notes-added-standin`, the
@@ -560,7 +568,7 @@ def run_assistant(args):
             path = os.path.join(out, "talk-paste-standin.png")
             page.screenshot(path=path)
             say("Took %s (#/product, Talk open on Team: the pasted team chat sent, Talk's answer showing)." % path)
-            wait_until(lambda: get_json(port, "/api/notes").get("newest"), "the assistant's first Notes edit", 60, 0.3)
+            wait_until(lambda: notes_newest(port), "the assistant's first Notes edit", 90, 0.3)
             page.evaluate("() => document.querySelector('.td-hide').click()")   # the chat redraws every few seconds, so a pointer click may never find it still
             wait_until(lambda: not page.evaluate("() => document.body.classList.contains('td-open')"), "the chat to fold away", 20, 0.2)
             page.evaluate("(h) => { location.hash = h; }", "#/notes")
