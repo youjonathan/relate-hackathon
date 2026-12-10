@@ -57,7 +57,7 @@ Answers 200 with:
 | `log` | the newest 20 edits, oldest first: `{"edit", "at", "by", "from", "said"}` |
 | `seen` | this person's seen mark `{"edit", "version", "at"}`, or null |
 | `newest` | the newest edit's id, or "" |
-| `pending` | the changes Talk drafted that wait for a signature (below) |
+| `pending` | the changes Talk drafted that wait to be confirmed (below) |
 
 `src` of a line is the `n` of the edit that first added that exact line in the unbroken run of edits in which it stays. `added` is true for a line that is not in the base state. The base is the state as of the person's seen edit (`seen.edit`; a mark with an empty edit means before any edit), or with no seen mark the state just before the newest edit, so the newest edit's lines show as added; `removed` is the base's lines that are not in the current state.
 

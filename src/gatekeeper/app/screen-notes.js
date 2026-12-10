@@ -3,7 +3,7 @@
 // "Where this came from". The signed sections are drawn from the frame's version; the two unsigned ones come from
 // GET /api/notes (watched every 3 s). What is new since the person last looked shows as added lines (a plus and a
 // tint) and gone lines struck with a minus; a Talk draft that waits for a confirmation shows the same way with a
-// "Needs a signature" pill. The panel on the right is read-only: the line that only the assistant writes here, a
+// "Needs confirming" pill. The panel on the right is read-only: the line that only the assistant writes here, a
 // button that opens Talk, and the log of what it wrote. Leaving the screen, or "Mark as seen", posts
 // POST /api/notes/seen. Nothing here types, and nothing calls a language model. A classic script that registers
 // with window.App.
@@ -106,7 +106,7 @@
     return '<div class="nt-h">' + esc(title) + (tag ? '<span class="sg">' + esc(tag) + '</span>' : '') + (pill ? needsSig() : '') + '</div>';
   }
   // The design's pill for a signed section a Talk draft would change.
-  function needsSig() { return U.pill('attn', 'Needs a signature'); }   // stand-in words (picks page)
+  function needsSig() { return U.pill('attn', 'Needs confirming'); }   // stand-in words (picks page)
   function textMap(list) {
     var m = {};
     (list || []).forEach(function (n) { if (n.part && n.text) m[n.part] = n.text; });
@@ -255,7 +255,7 @@
     }
     var counts = plural(C.added, 'line', 'lines') + ' added, ' + C.replaced + ' replaced' + (C.removed ? ', ' + C.removed + ' removed' : '');
     return '<div class="nt-bar"><span class="nt-bt"><b>' + counts + '</b>' + from + '.' +
-      (pend ? ' Some change the product and wait for a signature.' : '') + '</span><span class="grow"></span>' +   // stand-in words (picks page)
+      (pend ? ' Some change the product and wait to be confirmed.' : '') + '</span><span class="grow"></span>' +   // stand-in words (picks page)
       (pend ? '<span class="btn sm" data-go="#/new/suggested/' + enc(pend.id) + '">Review the change</span>' : '') +
       '<span class="btn sm ghost" data-nt="seen">Mark as seen</span></div>';
   }
@@ -290,7 +290,7 @@
     var since = base ? changeGroups([passOf(base, null)]) : '';
     h += live ? barHtml(C, pend, notes) : '';
     if (live) h += unsignedHtml('Who it is for', who);
-    if (waiting) h += headHtml('Waiting for a signature', '', true) + waiting;
+    if (waiting) h += headHtml('Waiting to be confirmed', '', true) + waiting;
     if (since) h += headHtml('Changed since you last looked', '', false) + since;
     if (!waiting && !since) {
       h += '<div class="nt-quiet nt-prod">The product as confirmed is on <span class="lk" data-go="#/product">Product</span>.</div>';   // stand-in words (picks page)

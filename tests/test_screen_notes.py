@@ -1,7 +1,7 @@
 """The Notes screen (src/gatekeeper/app/screen-notes.js), run in node through tests/js/app_harness.cjs with the
 Product screen's made-up answers (the saved example's own ids, names and times) and made-up answers for GET /api/notes
 in the shape of the contract: Notes is read-only, the assistant's lines show as added lines, a Talk draft that waits
-for a signature shows as a diff, what changed since the person last looked is marked, and leaving posts the seen mark."""
+to be confirmed shows as a diff, what changed since the person last looked is marked, and leaving posts the seen mark."""
 
 import html as htmllib
 import json
@@ -119,8 +119,8 @@ def test_the_read_only_line_title_and_the_sections_in_order():
     assert "Only the assistant writes here. People read it, and confirm what changes the product." in s
     assert "<span>Updated 11:02</span>" in s and '<div class="nt-t">Clipboard</div>' in s
     heads = [text(h) for h in re.findall(r'<div class="nt-h[^"]*">.*?</div>', s)]
-    names = [re.sub(r"(from Talk|Needs a signature).*", "", h).strip() for h in heads]
-    assert names == ["Who it is for", "Waiting for a signature", "Not decided yet", "Where this came from"]
+    names = [re.sub(r"(from Talk|Needs confirming).*", "", h).strip() for h in heads]
+    assert names == ["Who it is for", "Waiting to be confirmed", "Not decided yet", "Where this came from"]
     assert s.index('<div class="nt-t">') < s.index('<div class="nt-bar">') < s.index("Who it is for")
 
 
@@ -131,10 +131,10 @@ def test_added_lines_carry_the_plus_removed_lines_the_minus_and_every_line_its_s
                                           ("", "", "Anyone who types a lot"), ("del", "", "Only people with an account")]
     assert lines(s, "Not decided yet") == [("add", "", "Does a copy stay after a restart?")]
     who = section(s, "Who it is for")
-    assert '<span class="sg">from Talk</span>' in who and "Needs a signature" not in who
+    assert '<span class="sg">from Talk</span>' in who and "Needs confirming" not in who
     assert who.count('<span class="src nt-chip" title="Source 1">1</span>') == 2          # the removed line has no number
     assert '<span class="g" aria-hidden="true">+</span>' in who and '<span class="g" aria-hidden="true">−</span>' in who
-    assert "Needs a signature" not in s
+    assert "Needs confirming" not in s
 
 
 def test_only_the_sources_of_the_assistants_lines_are_listed_under_where_this_came_from():
@@ -156,7 +156,7 @@ def test_a_section_with_no_lines_says_the_assistant_writes_it_from_talk():
 # ---- the signed product is Product's: Notes draws it only as a change ----
 def test_the_unchanged_signed_sections_are_not_drawn_and_a_line_points_to_product():
     s = run(with_notes(notes()))["screen"]
-    for gone in ["What it is", "What is in it", "What was dropped", "confirmed, v2", "Waiting for a signature", "Changed since you last looked"]:
+    for gone in ["What it is", "What is in it", "What was dropped", "confirmed, v2", "Waiting to be confirmed", "Changed since you last looked"]:
         assert gone not in s, gone
     assert PRODUCT_V2 not in s and "Keyboard row" not in s
     assert 'The product as confirmed is on <span class="lk" data-go="#/product">Product</span>.' in s
@@ -165,22 +165,22 @@ def test_the_unchanged_signed_sections_are_not_drawn_and_a_line_points_to_produc
     assert "The product as confirmed is on" in run(answers_after())["screen"]          # also with no notes answer
 
 
-# ---- B3: a Talk draft that waits for a signature ----
+# ---- B3: a Talk draft that waits to be confirmed ----
 def test_a_pending_draft_draws_as_a_diff_under_waiting_for_a_signature_with_the_pill_and_a_review_link():
     s = run(with_notes(notes(pending=[pending()], sections={"who": [], "undecided": []}, removed={"who": [], "undecided": []})))["screen"]
-    sec = section(s, "Waiting for a signature")
-    assert sec.count('<span class="pill attn"><span class="dot hollow attn"></span>Needs a signature</span>') == 1 and s.count("Needs a signature") == 1
-    assert group(s, "Waiting for a signature", "What it is") == [("del", "", PRODUCT_V2), ("add", "", pending()["product"])]
-    assert group(s, "Waiting for a signature", "What is in it") == [
+    sec = section(s, "Waiting to be confirmed")
+    assert sec.count('<span class="pill attn"><span class="dot hollow attn"></span>Needs confirming</span>') == 1 and s.count("Needs confirming") == 1
+    assert group(s, "Waiting to be confirmed", "What it is") == [("del", "", PRODUCT_V2), ("add", "", pending()["product"])]
+    assert group(s, "Waiting to be confirmed", "What is in it") == [
         ("del", "Pins", "Copies you pin stay at the top and are never cleared."), ("add", "Pinned row", "A short row of copies you pinned.")]
-    assert group(s, "Waiting for a signature", "What was dropped, and why") == [("add", "Pins", "Pinned copies move into the row itself.")]
+    assert group(s, "Waiting to be confirmed", "What was dropped, and why") == [("add", "Pins", "Pinned copies move into the row itself.")]
     assert "The product as confirmed is on" not in s and "Keyboard row" not in s       # unchanged parts are not drawn
     assert 'data-go="#/new/suggested/suggestion-jonathan-0007">Review the change</span>' in s
 
 
 def test_with_no_pending_draft_there_is_no_pill_and_no_review_button():
     s = run(with_notes(notes()))["screen"]
-    assert "Needs a signature" not in s and "Review the change" not in s and "Some change the product" not in s
+    assert "Needs confirming" not in s and "Review the change" not in s and "Some change the product" not in s
 
 
 def test_the_review_link_goes_to_the_draft():
@@ -192,7 +192,7 @@ def test_the_review_link_goes_to_the_draft():
 def test_signed_lines_new_since_the_seen_version_are_added_and_gone_ones_struck_with_no_pill():
     n = notes(seen={"edit": E1, "version": V1, "at": ""}, sections={"who": [], "undecided": []}, removed={"who": [], "undecided": []})
     s = run(with_notes(n))["screen"]
-    assert "Needs a signature" not in s and "Waiting for a signature" not in s and "The product as confirmed is on" not in s
+    assert "Needs confirming" not in s and "Waiting to be confirmed" not in s and "The product as confirmed is on" not in s
     what = group(s, "Changed since you last looked", "What it is")
     assert [g[0] for g in what] == ["del", "add"] and what[1][2] == PRODUCT_V2
     init = group(s, "Changed since you last looked", "What is in it")
@@ -215,8 +215,8 @@ def test_with_no_seen_mark_the_drawn_version_is_compared_with_the_one_before_it(
 def test_a_draft_and_a_signed_change_show_under_their_own_headings():
     n = notes(seen={"edit": E1, "version": V1, "at": ""}, pending=[pending()], sections={"who": [], "undecided": []}, removed={"who": [], "undecided": []})
     s = run(with_notes(n))["screen"]
-    assert s.index("Waiting for a signature") < s.index("Changed since you last looked")
-    assert s.count("Needs a signature") == 1
+    assert s.index("Waiting to be confirmed") < s.index("Changed since you last looked")
+    assert s.count("Needs confirming") == 1
 
 
 # ---- B5: the bar ----
@@ -225,14 +225,14 @@ def test_the_bar_counts_the_added_replaced_and_removed_lines_and_says_whose_word
     b = bar(run(with_notes(n))["screen"])
     # added: Keyboard row, three drops, a who line and an open question = 6; replaced: the statement and Laptop link = 2; removed: three parts, one who line = 4
     assert "<b>6 lines added, 2 replaced, 4 removed</b>, from Jonathan’s pasted chat, 9 lines in Talk at 11:03." in b
-    assert "wait for a signature" not in b and '>Mark as seen</span>' in b and "Review the change" not in b
+    assert "wait to be confirmed" not in b and '>Mark as seen</span>' in b and "Review the change" not in b
 
 
 def test_the_bar_with_a_draft_names_the_signature_and_has_the_review_button():
     n = notes(pending=[pending()], sections={"who": [], "undecided": []}, removed={"who": [], "undecided": []})
     b = bar(run(with_notes(n))["screen"])
     assert "<b>2 lines added, 1 replaced, 1 removed</b>" in b                       # Pinned row and the drop's reason; the statement; Pins
-    assert "Some change the product and wait for a signature." in b
+    assert "Some change the product and wait to be confirmed." in b
     assert re.search(r'data-go="#/new/suggested/suggestion-jonathan-0007">Review the change</span>', b) and 'data-nt="seen">Mark as seen</span>' in b
     assert "from Emma’s draft in Talk at 11:04" in b
 
@@ -245,7 +245,7 @@ def test_the_bar_is_left_out_when_nothing_is_marked():
 
 def test_the_screens_fixed_new_sentences_carry_the_marker():
     src = (APP / SCREEN).read_text(encoding="utf-8")
-    for sentence in ["Only the assistant writes here.", "Some change the product and wait for a signature.", "Needs a signature",
+    for sentence in ["Only the assistant writes here.", "Some change the product and wait to be confirmed.", "Needs confirming",
                      "The assistant writes this from what the team says in Talk.", "The assistant is writing Notes from what was just said.",
                      "Only the assistant writes Notes, from what the team says in Talk."]:
         line = [l for l in src.splitlines() if sentence in l and not l.lstrip().startswith("//")]
