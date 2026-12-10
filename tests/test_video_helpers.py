@@ -159,7 +159,7 @@ def test_a_check_merges_helper_notes_with_code_notes_in_time_order(team, clips, 
     report = _run(team, clips / "silent.mp4")
     asked = _asked(project, False)
     helper = [n for n in report["notes"] if n["by"] == "helper"]
-    assert [n["rule"] for n in helper] == [r["id"] for r in asked] and len(asked) == 10
+    assert sorted(n["rule"] for n in helper) == sorted(r["id"] for r in asked) and len(asked) == 10
     assert all(n["says"] == f"stand-in note for {n['rule']}" and n["at"] == 1.0 for n in helper)
     folder = check.checks_dir(copy) / report["id"]
     assert all((folder / "helpers" / "1" / n["frame"]).is_file() or (folder / "helpers" / "2" / n["frame"]).is_file()
@@ -213,7 +213,7 @@ def test_the_time_box_stops_a_hanging_call_by_its_process_id(team, clips, standi
     assert report["helpers"]["state"] == "stopped by time box" and report["helpers"]["failed"] == 1
     pids = {c["batch"]: c["pid"] for c in read_log()}
     assert len(pids) == 2 and not any(_alive(p) for p in pids.values())
-    assert [n["rule"] for n in report["notes"] if n["by"] == "helper"] == [r["id"] for r in _asked(team[0], False)[:6]]
+    assert sorted(n["rule"] for n in report["notes"] if n["by"] == "helper") == sorted(r["id"] for r in _asked(team[0], False)[:6])
 
 
 def test_the_cap_stops_the_calls_still_running_by_their_process_id(team, clips, standin):

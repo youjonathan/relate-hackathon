@@ -489,7 +489,7 @@ def test_the_command_checks_and_shows(team, clips, tmp_path, capsys):
     out = capsys.readouterr().out.splitlines()
     line = next(x for x in out if "  R16  " in x)
     assert line.startswith("0:02  R16  the picture stands still for more than 0.3 seconds before the cut")
-    assert '  ("' in line
+    assert "  (rule: " in line and "pieces of feedback)" in line
     assert "for a person to look at:" in out
     assert any(line.startswith("not checked, R20: no transcript was given") for line in out)
     assert "notes; helpers: not run; dropped 0; check " in out[-1]
