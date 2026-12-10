@@ -2,7 +2,7 @@
 .vd-wrap{flex:1;min-height:0;overflow-y:auto;display:flex;justify-content:center;padding:32px 24px 32px}
 .vd-inner{width:100%;max-width:920px;min-width:0;display:flex;flex-direction:column;align-self:flex-start}
 .vd-inner>*{flex:none}
-.vd-name{font:var(--weight-heading) 20px/26px var(--font-heading);letter-spacing:-.012em;font-variation-settings:"SOFT" 100,"WONK" 1;font-size-adjust:.496}
+.vd-name{font:var(--weight-heading) 20px/26px var(--font-heading);letter-spacing:-.012em;font-size-adjust:.496}
 .vd-crumb{cursor:pointer}
 .vd-banner{display:flex;align-items:center;gap:8px;margin-top:12px;padding:8px 12px;border:1px solid var(--line2);border-radius:6px;color:var(--text2);overflow-wrap:anywhere}
 .vd-banner.vd-bad{border-color:var(--stop);color:var(--stop)}

@@ -92,7 +92,7 @@ def test_a_page_has_seek_and_no_outside_address_and_only_the_apps_fonts(page):
 
 
 def test_the_pages_use_the_apps_faces_by_name():
-    assert "Fraunces" in (PACKAGE / "moments" / "words.html").read_text() and "Fraunces" in (PACKAGE / "moments" / "ending.html").read_text()
+    assert "PT Serif Caption" in (PACKAGE / "moments" / "words.html").read_text() and "PT Serif Caption" in (PACKAGE / "moments" / "ending.html").read_text()
     assert "Atkinson Hyperlegible Next" in (PACKAGE / "moments" / "ending.html").read_text()
 
 

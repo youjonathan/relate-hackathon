@@ -81,10 +81,10 @@ Each template is a name in `templates.TEMPLATES` with the kinds of moment it fit
 |---|---|---|
 | `screen` | screen | the filmed clip (or still) in a plain browser window on a quiet background; a slow push-in toward `focus` (x, y as fractions, default the centre); no caption; 0.3 s fade in and out to the background colour |
 | `screen-tilt` | screen | the same, tilted 16 degrees and settling flat in 1.4 s, then the push-in |
-| `words` | words, ending | one short line, large, in Fraunces (the app's serif), shown from the first fade to the last (the maker already gives a moment its reading time) |
+| `words` | words, ending | one short line, large, in PT Serif Caption (the app's heading face), shown from the first fade to the last (the maker already gives a moment its reading time) |
 | `plain` | words | the words on a plain background, drawn by `ffmpeg`'s `drawtext` alone (no browser); the fallback |
 | `split` | split | two clips side by side (before and after, or two people's screens), no caption |
-| `ending` | ending | the product's name (Fraunces) and its one sentence (Atkinson Hyperlegible Next); the name and sentence come from the idea in the copy, else the line's own words |
+| `ending` | ending | the product's name (PT Serif Caption) and its one sentence (Atkinson Hyperlegible Next); the name and sentence come from the idea in the copy, else the line's own words |
 
 - The five pages are in `src/gatekeeper/video/moments/*.html`: 1920 x 1080, no outside address, no picture by address, the app's own faces by the relative path `../../app/fonts/...` (so a page is drawn where it lies; nothing is copied), and `window.seek(t)` (seconds; may return a promise). Nothing in a page runs on its own clock: the drawer sets the time. Its parameters are `window.MOMENT` (JSON put in before the page's script): `words`, `seconds`, `fps`, `focus`, `product`, `sentence`, and `clips.clip` / `clips.clip2` (the filmed pictures, below). Their fixed words: none (each file carries the comment `stand-in words (picks page)`).
 - Colour is the app's own dark palette (`look.css`): `#08090A` and `#0F1012` grounds, `#E8E9EC` text, one accent `#8C9EFF` (only the ending's rule). Motion: one slow ease, no flash.
