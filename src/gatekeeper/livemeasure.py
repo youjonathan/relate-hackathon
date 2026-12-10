@@ -1,9 +1,9 @@
-"""The live frame's part overlay measure (docs/product-live-routes.md, "The measure"): where each top-level part of a version sits
+"""The live frame's part overlay measure (docs/product-live.md, "The routes and the part overlay", "The measure"): where each top-level part of a version sits
 on the team's running web page. A headless browser (`liveshot.py`, a standalone script run under a Python that has Playwright,
 the way `pincapture.py` runs `pinshot.py`) opens the page at the frame's size, saves a picture and lists the visible elements.
 A part's exact box is the first element a quoted phrase of one of its demo steps names; the parts left go to the assistant once,
 with words and boxes only (never the picture, never anything typed); what is still left is not placed. The result is two files
-in `productlive.state_dir(copy)`, on this laptop only: `picture.png` and `measure.json` (docs/product-live-routes.md).
+in `productlive.state_dir(copy)`, on this laptop only: `picture.png` and `measure.json` (docs/product-live.md, "The measure").
 
 `measure` is synchronous and takes the shot runner and the assistant as parameters, so tests drive it with fakes; `Measurer`
 runs one at a time on a thread."""
@@ -28,10 +28,9 @@ TEXT_MAX = 200             # characters of an element's words kept
 NOTE_MAX = 300             # characters of a part's note listed to the assistant
 PICTURE_MAX = 20_000_000   # bytes of a picture file
 BY = ("step", "assistant")
-# stand-in words (picks page)
-NO_PICTURE = "the browser saved no picture"
-BAD_ELEMENTS = "the browser listed nothing the measure can read"
-GENERIC = "the page could not be measured"
+NO_PICTURE = "the browser saved no picture"   # stand-in words (picks page)
+BAD_ELEMENTS = "the browser listed nothing the measure can read"   # stand-in words (picks page)
+GENERIC = "the page could not be measured"   # stand-in words (picks page)
 
 PLACE_SYSTEM = (  # the assistant's task; the words never reach a person
     "You place parts of a product on its running web page. You are given the parts (an id, a title and a note) and a numbered "
@@ -44,7 +43,10 @@ PLACE_SHAPE = {"type": "object", "additionalProperties": False, "required": ["pl
                    "properties": {"part": {"type": "string"}, "element": {"type": "integer"}}}}}}
 PLACE_MAX_TOKENS = 2000
 
-_QUOTED = re.compile(r'"([^"]+)"|“([^”]+)”|(?<!\w)\'([^\']+)\'(?!\w)')
+# A double or curly quote pairs with the next one of its kind (an empty pair `""` is consumed, so it can never pair with a later
+# quote); a single quote only opens after a space or the start and only closes before a space, punctuation or the end, so an
+# apostrophe inside a word ("it's", "don't") never counts.
+_QUOTED = re.compile(r'"([^"]*)"|“([^”]*)”|(?<!\S)\'([^\']*)\'(?=\s|[.,;:!?)\]]|$)')
 
 
 class MeasureError(Exception):

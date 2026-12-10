@@ -66,7 +66,7 @@ class LiveRunner:                           # one per page server
 {"found": {"kind", "how", "source", "name", "frame", "native_bridge", "missing"} | null,
  "frame": one of the kit's frames, "size": {"w", "h"},
  "running": bool, "starting": bool, "url": text | null, "error": text, "elsewhere": bool,
- "needs_click": bool,                    # true for "command" and "tool"; "static" starts when the screen opens
+ "needs_click": bool,                    # true for "command" and "tool" and for a "static" product with a build step; a "static" built folder starts when the screen opens
  "shows": "live-..." | "picture" | "drawn", "shows_line": text (built by the screen for a picture time),
  "token": text,                          # the page server's per-launch token, for the terminal socket
  "picture": {"url": "/api/product/live/picture.png", "at": iso, "width", "height"} | null,   # the last screenshot of the live page, this laptop only
@@ -97,7 +97,7 @@ server -> client: `{"t": "ready", "prompt": "$ <name> "}`, `{"t": "out", "d": "<
 ## Choosing the product (find), in order
 1. `.all-nighter/product.toml` in the project (`kind = "cli"|"website"|"phone-web"|"desktop-web"`, `run = ["argv", ...]` or `static = "folder"`): a person names the product by hand (the project's own file, reviewed like `demo-tests/tests.toml`; never a record).
 2. Phone or desktop app with a web build: Expo/React Native (`dist/index.html` built by `expo export` -> static; else a `web` script or `react-native-web` dependency -> command `npx expo start --web --port $PORT` or the project's web script), Flutter (`web/` folder; `flutter` on PATH -> build `flutter build web`, static `build/web`; else missing), Electron (renderer dev server script or built renderer `index.html`), Tauri (`tauri.conf.json` `build.devUrl` dev command / `build.frontendDist` static), Ionic/Capacitor (`capacitor.config.*` `webDir` static, else its web script).
-3. Website: package.json scripts `start`, `dev`, `preview`, `serve` (in that order) -> command with `PORT`; `Procfile` `web:`; Makefile `serve`/`start`/`dev`; a plain `index.html` at the top or in `public/`, `dist/`, `build/`, `out/`, `site/` -> static.
+3. Website: package.json scripts `dev`, `start`, `preview`, `serve` (in that order: a fresh checkout has no build, so `next start` would fail) -> command with `PORT`, and `--port <port> --host 127.0.0.1 --strictPort` appended when the script runs Vite; `Procfile` `web:`; Makefile `serve`/`start`/`dev`; a plain `index.html` at the top or in `public/`, `dist/`, `build/`, `out/`, `site/` -> static.
 4. Command-line tool: package.json `bin`, pyproject `[project.scripts]`, Makefile `run` target (no typed arguments: Enter runs `make run`), a single executable in `bin/`.
 5. Nothing found: `None` (the screen shows the drawing).
 
@@ -106,7 +106,7 @@ server -> client: `{"t": "ready", "prompt": "$ <name> "}`, `{"t": "out", "d": "<
 
 ### How the product is found
 
-`find(project)` reads files and runs nothing. `project` may be a subfolder of a git repo; `Found.subdir` is its path from the git top. The first rule that matches wins:
+`find(project)` reads files and asks git read-only questions (whether a built folder is on main); it runs no team code. A built folder (every `static` find without a build step) counts only when its `index.html` is committed on main. `project` may be a subfolder of a git repo; `Found.subdir` is its path from the git top. The first rule that matches wins:
 
 1. **The override file** `.all-nighter/product.toml` in the project, written by hand and reviewed like `demo-tests/tests.toml`: `kind = "website" | "phone-web" | "desktop-web" | "cli"` and either `run = ["argv", "words"]` (a command; for `cli` a tool whose typed words are appended) or `static = "folder"` (a built folder inside the project; not for `cli`). A file that is not valid, names no known kind, or has neither `run` nor a folder inside the project is skipped and the next rule runs.
 2. **A phone or desktop app with a web build** (kind `phone-web` or `desktop-web`), each in this order:
@@ -115,7 +115,7 @@ server -> client: `{"t": "ready", "prompt": "$ <name> "}`, `{"t": "out", "d": "<
    - Electron: a built renderer `index.html` (`dist/renderer`, `dist`, `build/renderer`, `build`, `out/renderer`, `out`, `renderer/dist`, `renderer/build`, `src/renderer`) is served as static (no code runs); else a renderer script (`dev:renderer`, `start:renderer`, `renderer`, `dev:web`, `web`, `dev`, `serve`) that does not itself start `electron`.
    - Tauri: `tauri.conf.json` (or `src-tauri/`) `build.frontendDist` (or `distDir`) folder with an `index.html` is static; else `build.beforeDevCommand` runs as `("/bin/sh", "-c", line)` (the team's own file).
    - Ionic / Capacitor: `capacitor.config.*` `webDir` with an `index.html` is static; else the `web`, `start`, `dev` or `serve` script.
-3. **A website:** `package.json` scripts `start`, `dev`, `preview`, `serve` (in that order; a script that starts electron, tauri or react-native is skipped) run as `npm run <script>`; else the `Procfile` `web:` line as `("/bin/sh", "-c", line)`; else a Makefile target `serve`, `start` or `dev` as `("make", "-s", target)`; else a plain `index.html` at the top or in `public/`, `dist/`, `build/`, `out/`, `site/` as static.
+3. **A website:** `package.json` scripts `dev`, `start`, `preview`, `serve` (in that order, because a fresh checkout has no build and `start` often serves one; a script that starts electron, tauri or react-native is skipped) run as `npm run <script>`; else the `Procfile` `web:` line as `("/bin/sh", "-c", line)`; else a Makefile target `serve`, `start` or `dev` as `("make", "-s", target)`; else a plain `index.html` at the top or in `public/`, `dist/`, `build/`, `out/`, `site/` as static.
 4. **A command-line tool** (kind `cli`, how `tool`): `package.json` `bin` as `("node", <bin file>)`; a `pyproject.toml` `[project.scripts]` entry `name = "pkg.mod:func"` as `(<python>, "-c", "import sys; sys.path[:0] = [...]; import pkg.mod as m; sys.argv[0] = 'name'; sys.exit(m.func())")`; a Makefile `run` target as `("make", "-s", "run")`; a single executable in `bin/` as `("./bin/<name>",)`.
 5. Nothing: `find` answers `None` and the screen shows the drawing.
 
@@ -126,7 +126,7 @@ Every `Found` has `source` in plain words (for example `dist/index.html (Expo we
 - **`native_bridge`** is a scan of the product's own source files (`.js .jsx .ts .tsx .mjs .cjs .html .vue .svelte .json`; not `node_modules`, dotfolders, `dist`, `build`, `out`, `ios`, `android`) and of the built folder, for `window.electron`, `window.__TAURI__` and `@capacitor/`. It reads at most 1 MB of one file, 4 MB in all and 4000 files.
 - **`missing`** is `""` or one plain reason: `Node isn't installed on this laptop` (a node command: `node`, `npm`, `npx`, `yarn`, `pnpm`, `bun`, also as the first word of a shell line, with Node not on PATH); `its dependencies aren't installed in the project folder` (a node command, the package declares dependencies, and the project folder has no `node_modules`); `the Flutter SDK isn't installed on this laptop`; `make isn't installed on this laptop`; `Python isn't installed on this laptop`. A product with `missing` is not started.
 - `templates/clipboard` (an Expo app with a committed `dist/index.html`) comes out as kind `phone-web`, how `static`, `static_dir` `dist`, source `dist/index.html (Expo web build)`.
-- A `static` product with a `build` (Flutter) runs that build step in the checkout, then serves the built folder: team code runs, so the screen asks for a "Run" click for it, as for every command.
+- A `static` product with a `build` (Flutter) runs that build step in the checkout, then serves the built folder: team code runs, so the screen asks for a "Run" click for it, as for every command: `needs_click` is true whenever `found.build` is set, not only for `command` and `tool`.
 - A command must honour `PORT` (and `HOST`). A fixed port in the team's own script is not changed; such a product does not answer on the port the runner waits on and fails after 90 seconds with its last output.
 
 ### The throwaway checkout
@@ -137,14 +137,15 @@ Every `Found` has `source` in plain words (for example `dist/index.html (Expo we
 - When main's commit has moved, the old worktree is removed with `git worktree remove --force` (allowed only for this throwaway folder, which sits directly under `live_root()` and which nobody edits), then `git worktree prune`, and a fresh one is made. A running product is not remade underneath itself.
 - `node_modules` of the project folder (and of the git top, for a subfolder project) and the project's `.venv` (when the tool's python is it) are linked in; nothing is ever installed.
 - `checkout()` returns `worktree/subdir`. It raises `LiveError` (one plain line) when the project is not in git or its folder is not on main.
-- A built folder that exists only in the working folder (not committed) is served read-only from there when the checkout lacks it.
+- Only the checkout of main is served. A built folder that is not committed on main is not found as static (`find` asks git whether `<folder>/index.html` is in `main`, else `master`, else `HEAD`), and the team's working folder is never served from. A built folder whose real path lies outside the checkout (a committed link such as `public -> /somewhere`) is refused with a plain line and not served.
+- **Dependencies are linked, not installed.** The checkout's `node_modules` is a link to the project folder's, read and write, because nothing is installed: whatever a dev server writes into `node_modules` (Vite's `node_modules/.vite`, the `node_modules/.cache` of webpack, Babel and ESLint) is written into the team's own folder, and a dependency changed in the working folder is what the live product uses. Tools offer no reliable environment setting that moves those caches, so they are left alone; only files under `node_modules` are written there, never the team's source, and the throwaway checkout of main holds the product's own files.
 
 ### What runs, and with what
 
 `clean_env(extra)` is an allow-list: `PATH HOME USER LOGNAME SHELL LANG LC_ALL LC_CTYPE TMPDIR TERM` plus `extra`. Then any name containing `KEY`, `TOKEN`, `SECRET`, `PASSWORD` or `AUTH`, and anything starting `RELATE_`, `ANTHROPIC_`, `GITHUB_` or `GH_`, is removed, even when passed in `extra`; only `PORT`, `HOST`, `BROWSER`, `TERM`, `COLUMNS`, `LINES`, `PYTHONPATH` and `NODE_ENV` are exempt from that second step.
 
 - **static:** a `ThreadingHTTPServer` on 127.0.0.1, port 0, in a thread. It serves only files under the built folder: a `..` part or any dotfile is refused, a path that resolves (a link) outside the folder is refused (404), a folder answers its `index.html`, a path whose last part has no dot and is not a file falls back to the root `index.html`; GET and HEAD only; `Cache-Control: no-store`. Nothing runs.
-- **command:** the build step if any, then the start command in the checkout's product folder, in its own process group, with `clean_env({"PORT", "HOST": "127.0.0.1", "BROWSER": "none"})` and a port picked free beforehand. For Expo (`expo` in the argv or in the script it runs) `--port <port>` is added (`-- --port` after `npm run`) and `CI=1` is set. It is ready when `127.0.0.1:<port>` accepts a connection and answers HTTP, within 90 seconds (`READY_SECONDS`); otherwise it is stopped and `error` holds the last lines of its output, cleaned by `demotests.clean_output`. Its output goes to a 64 KB buffer, never to the page server's stdout.
+- **command:** the build step if any, then the start command in the checkout's product folder, in its own process group, with `clean_env({"PORT", "HOST": "127.0.0.1", "BROWSER": "none"})` and a port picked free beforehand. For Expo (`expo` in the argv or in the script it runs) `--port <port>` is added (`-- --port` after `npm run`) and `CI=1` is set. For a command that runs Vite (`vite` in the argv or in the script it runs) `--port <port> --host 127.0.0.1 --strictPort` is added the same way, because Vite ignores `PORT`; for `astro` the same without `--strictPort`. `PORT` and `HOST` stay in the environment for everything else. It is ready when `127.0.0.1:<port>` accepts a connection and answers HTTP, within 90 seconds (`READY_SECONDS`); otherwise it is stopped and `error` holds the last lines of its output, cleaned by `demotests.clean_output`. Its output goes to a 64 KB buffer, never to the page server's stdout.
 - **tool:** only `checkout()`. `start()` ends with `running: True` and `url: None`; the terminal (`liveterm`) runs the typed words itself and calls `LiveRunner.mark_live()` at the first run.
 
 `start()` returns `state()` and does the work on a thread (static and tool answer within the call; a command answers `starting: True` and the page polls). `start()` while running or starting returns the state as is.
@@ -161,17 +162,17 @@ Every `Found` has `source` in plain words (for example `dist/index.html (Expo we
 
 ### state.json
 
-`state_dir(copy)/state.json` is `<copy>/live/state.json`, written whole to a temporary name in the same folder and renamed over, this laptop only: `{"found": {"kind", "how", "source", "name", "frame", "missing"} | null, "found_at", "live_at", "live_shows"}`. `found_at` is kept while kind, source and name stay the same. `live_at` and `live_shows` are set when a web product first answers on its port (or a tool's first run, by `mark_live()`) and cleared on stop. `found()` is cached and looked at again when the project's HEAD, the override file or the main manifest files (`package.json`, `Procfile`, `Makefile`, `pyproject.toml`, `pubspec.yaml`) change.
+`state_dir(copy)/state.json` is `<copy>/live/state.json`, written whole to a temporary name in the same folder and renamed over, this laptop only: `{"found": {"kind", "how", "source", "name", "frame", "missing"} | null, "found_at", "live_at", "live_shows"}`. `found_at` is kept while kind, source and name stay the same. `live_at` and `live_shows` are set when a web product first answers on its port (or a tool's first run, by `mark_live()`) and cleared on stop. `found()` is cached: git's HEAD and the manifest files (the override file, `package.json`, `Procfile`, `Makefile`, `pyproject.toml`, `pubspec.yaml`, `app.json`, `index.html`, `tauri.conf.json`, `capacitor.config.*`, `bin/`) are looked at again at most every 10 seconds (`KEY_SECONDS`), outside the runner's lock, and `find` runs again only when one changed.
 
 ### Tests
 
-`tests/test_product_live_find.py` (every rule in order, the real `templates/clipboard`, subfolders, missing Node/Flutter on a PATH with nothing on it, the native scan) and `tests/test_product_live_runner.py` (clean_env, the checkout, static serving and escapes, a start command, the failure path, the lock, idle, state.json). They run on Modal:
+`tests/test_product_live_find.py` (every rule in order, the real `templates/clipboard`, subfolders, missing Node/Flutter on a PATH with nothing on it, the native scan) and `tests/test_product_live_runner.py` (clean_env, the checkout, static serving and escapes, a start command, the failure path, the lock, idle, state.json). They run on Modal with the repo's runner, the full suite:
 
 ```
-/private/tmp/claude-501/s/880195619012/scratchpad/live/mrun.sh <worktree> "tests/test_product_live_find.py tests/test_product_live_runner.py" <out file>
+/opt/miniconda3/bin/modal run checks/modal_tests.py
 ```
 
-which is `modal run` of the planner's `modal_files.py --files "..."` from the worktree's tracked files. The tests set `RELATE_PRODUCT_LIVE_DIR` to a temporary folder and shorten `READY_SECONDS`, `IDLE_SECONDS` and `WATCH_TICK`; none reaches the network or a model.
+(`--part K` runs one part of it). The tests set `RELATE_PRODUCT_LIVE_DIR` to a temporary folder and shorten `READY_SECONDS`, `IDLE_SECONDS` and `WATCH_TICK`; none reaches the network or a model.
 
 ## The terminal
 `src/gatekeeper/liveterm.py` takes over one WebSocket upgrade on `GET /api/product/live/term` and runs the team's own
@@ -254,9 +255,7 @@ the error line "the live terminal needs pywinpty on Windows" and closes. The Win
 
 `tests/test_product_live_term.py` starts a small socket server with a minimal handler, a fake runner (`found`, `checkout`,
 `copy_dir`) and a fixture Python tool, and drives them with a masking WebSocket client written in the test. It needs a POSIX
-pseudo-terminal, so it runs on Modal like every pytest file:
-
-    /private/tmp/.../mrun.sh <worktree> "tests/test_product_live_term.py" <out file>
+pseudo-terminal, so it runs on Modal like every pytest file, with `/opt/miniconda3/bin/modal run checks/modal_tests.py` (the full suite, or `--part K`).
 
 ## The routes and the part overlay
 The Product screen's drawn frame (`docs/product-drawing.md`) can show the team's real running product. This section covers the page server's live routes (`src/gatekeeper/liveroutes.py`) and the measure that finds where each part of the plan sits on a running web page (`src/gatekeeper/livemeasure.py`, with the browser script `src/gatekeeper/liveshot.py`). Finding and running the product is `productlive.py`; the terminal socket is `liveterm.py`. The names and words every piece shares are in `productlive.py`.
@@ -273,7 +272,7 @@ The answer:
 - `found`: `{"kind", "how", "source", "name", "frame", "native_bridge", "missing"}`, or null when nothing was found.
 - `frame`, `size`: `FRAME_OF[kind]`, except the version's drawing frame is kept when it is in the same family (phone, android or tablet for a phone app's web build; desktop or windows for a desktop app's page). `size` is `SIZES[frame]` as `{"w", "h"}`; a terminal has `{"w": 0, "h": 0}`. With nothing found, `frame` is the drawing's.
 - `running`, `starting`, `url`, `error`, `elsewhere`: the runner's state, as it gave it.
-- `needs_click`: true when `how` is not `static` (a static build starts when the screen opens).
+- `needs_click`: true when `how` is not `static`, or when `found.build` is set (Flutter's `flutter build web` runs team code, so it waits for a click); a built folder served as it is starts when the screen opens.
 - `shows`, `shows_line`: while the product runs, `SHOWS[kind]` and its line (`LINES`, or `NATIVE_LINE` when the code reaches for a native bridge). Not running: `picture` with an empty line (the screen writes "Picture from HH:MM, the product isn't running" from the picture's or capture's `at`) when there is a picture or a capture, else `drawn` with "Drawn from the plan". A product that cannot run here (`found.missing`) is never running, so it shows a picture or the drawing.
 - `token`: the page server's per-launch token, for the terminal socket.
 - `picture`: `{"url": "/api/product/live/picture.png", "at", "width", "height"}` for a web product with a finished measure of this frame, else null.
@@ -292,7 +291,7 @@ The last screenshot of the live page, with `Content-Type: image/png`, `Cache-Con
 Only for web products (`website`, `phone-web`, `desktop-web`), on a thread, one at a time. A read of a running web product starts one when none was started for this run (the runner's `since`), this version and this frame, and none of this run is already on disk; "Show parts" is the measure write.
 
 1. **The browser.** `liveshot.py --address http://127.0.0.1:<port>/ --size WxH --out DIR` opens the page in headless Chromium at the frame's size, waits for load and a short rest, and saves `shot.png` (the viewport only) and `elements.json`: up to 300 visible elements in document order, each `{"text", "role", "name", "x", "y", "w", "h"}` with the box in CSS pixels clipped to the viewport. It exits 0, or 1 with one line `error: ...`. Only a page on this laptop is opened. The package never imports it: `livemeasure.run_shot` runs it under a Python that has Playwright, found as `pincapture.py` finds one for `pinshot.py` (`video/templates.find_python`, never the package's `.venv`). The package checks and clips the elements again.
-2. **Exact boxes.** For each live top-level part of the version, the current demo's steps that show the part are read (in step order). Every quoted phrase in a step's words (straight double, curly double or single quotes; an apostrophe inside a word is not a quote) is matched against the elements' text and accessible name, exactly first, then in any capitals. The first match's box is the part's region, `by: "step"`.
+2. **Exact boxes.** For each live top-level part of the version, the current demo's steps that show the part are read (in step order). Every quoted phrase in a step's words (straight double, curly double or single quotes; a quote pairs with the next one of its kind, an empty `""` pair counts as nothing, and a single quote opens only after a space or the start and closes only before a space, punctuation or the end, so an apostrophe inside a word is not a quote) is matched against the elements' text and accessible name, exactly first, then in any capitals. The first match's box is the part's region, `by: "step"`.
 3. **The assistant.** The parts left go in one request, asked the way the product drawing is (the person's key, else their Claude Code, never the relay; with neither, this step is skipped): the part titles and notes and the numbered list of elements (role, words, box), nothing else. The answer is `{"placements": [{"part", "element"}]}`, element 0 meaning none. It is checked: element numbers whole and in range, part ids in the version, each part at most once, no other keys. One failure refuses the whole answer and none of its placements are kept; an assistant that cannot answer places nothing and the measure still finishes. Accepted ones are `by: "assistant"`; a part the steps already placed keeps its exact box.
 4. **Not placed.** Parts left are in `not_placed`.
 
@@ -304,7 +303,7 @@ Regions are fractions 0..1 of `size`. A failed measure (the browser could not op
 ### How to test
 - `tests/test_product_live_measure.py`: the quoted phrases, the exact matches, clipping, the assistant's placement through `tests/live_standin.py` (a stand-in for the messages address on 127.0.0.1, pointed at by `RELATE_ANTHROPIC_URL` with a made-up key), every refusal of an answer, the two files written whole, one measure at a time. The browser is a fake shot runner passed to `livemeasure.measure`.
 - `tests/test_product_live_routes.py`: every route switched off and on through the real page server, the Origin and person rules, `shows` and `shows_line` for each state, the frame family rule, the picture's headers, and the measure started by a read and by a write. The runner is a fake.
-- Both run on Modal (Playwright is not in that image): `checks/modal_tests.py`'s runner, never on the laptop.
+- Both run on Modal (Playwright is not in that image) with `/opt/miniconda3/bin/modal run checks/modal_tests.py` (the full suite, or `--part K`), never on the laptop.
 - `liveshot.py` itself is run by hand against a small page served on port 0, under a Python that has Playwright (`/opt/miniconda3/bin/python src/gatekeeper/liveshot.py --address http://127.0.0.1:<port>/ --size 393x852 --out <folder>`); stop the server by its process number afterwards.
 
 ## The screen
@@ -388,7 +387,7 @@ stamp (`measure_at`, else `picture.at`) or after it was seen `measuring`; `faile
 While a live web product is shown (running, not a terminal) the screen posts `/api/product/live/touch` every 60 seconds.
 On leaving the screen (a hash change away from `#/product`, or `pagehide`, or no draw for 6 seconds) the terminal socket is
 closed and `/api/product/live/stop` is posted with `fetch(..., {keepalive: true})`. Selecting a part (`#/product/<id>`)
-does not leave. A tool or product is never started without a click, apart from the static build above.
+does not leave. A tool or product is never started without a click, apart from a built folder served as it is.
 
 ### How it is tested
 
@@ -396,7 +395,7 @@ does not leave. A tool or product is never started without a click, apart from t
 `Terminal`, `WebSocket` and `fetch`: the iframe's attributes and scaling, the terminal's prompt, line editing and raw keys,
 each state's line and buttons, the overlay and its hiding, the toggle, the heartbeat and polling times, leaving, the switch
 off, and hostile texts. `tests/test_screen_product_live.py` runs that file
-through the app harness. Both run on Modal with `tests/test_screen_product_drawn.py`:
+through the app harness. `tests/test_screen_product_live.py` runs on Modal with `tests/test_screen_product_drawn.py`, through `/opt/miniconda3/bin/modal run checks/modal_tests.py` (the full suite, or `--part K`); the node file alone runs here:
 
 `node --test tests/js/product_live.test.cjs` (plain node, one run at a time)
 
@@ -421,4 +420,4 @@ They are the news lines of the docked chat's own read (`talknext.news` with `ski
 The only input is `<copy>/live/state.json` (`productlive.state_dir`), written by the runner on this laptop. Nothing is recorded or synced, nothing goes to a model, Team never shows them. A missing or unreadable file gives no line and no error. With either switch off, nothing of `live/` is read and Talk is exactly as before.
 
 ### How to test
-`tests/test_product_live_talk.py` (run on Modal: `checks/modal_tests.py`) writes a `state.json` into a copy's `live/` folder and checks each line's words and time, the button, the stable ids, a missing or broken file, both switches off with the file never read, and that no record is made. `tests/test_pins_talk.py` and `tests/test_talk_chat.py` show the rest of Talk is unchanged.
+`tests/test_product_live_talk.py` (run on Modal with `/opt/miniconda3/bin/modal run checks/modal_tests.py`) writes a `state.json` into a copy's `live/` folder and checks each line's words and time, the button, the stable ids, a missing or broken file, both switches off with the file never read, and that no record is made. `tests/test_pins_talk.py` and `tests/test_talk_chat.py` show the rest of Talk is unchanged.

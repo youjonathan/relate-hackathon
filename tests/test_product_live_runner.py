@@ -1,5 +1,5 @@
 """`productlive.LiveRunner` and `clean_env`: the throwaway checkout of main, the static page server, a start command,
-the one-per-laptop lock, the idle stop and state.json (docs/product-live-runner.md). No test reaches the network or a model."""
+the one-per-laptop lock, the idle stop and state.json (docs/product-live.md, "The throwaway checkout"). No test reaches the network or a model."""
 
 import http.client
 import json
@@ -411,7 +411,8 @@ def test_tool_start_only_prepares_the_checkout(tmp_path, runner):
 
 # ---- state.json
 
-def test_state_json_is_written_and_found_at_only_moves_with_what_is_found(tmp_path, runner):
+def test_state_json_is_written_and_found_at_only_moves_with_what_is_found(tmp_path, runner, monkeypatch):
+    monkeypatch.setattr(pl, "KEY_SECONDS", 0)
     top = web_project(tmp_path)
     r = runner(top)
     path = pl.state_dir(tmp_path / "copy") / "state.json"
@@ -454,10 +455,137 @@ def test_state_json_for_nothing_found_and_the_tool_first_run(tmp_path, runner):
     assert json.loads((pl.state_dir(tmp_path / "copy2") / "state.json").read_text())["live_at"] is None
 
 
-def test_found_is_cached_and_looked_again_when_the_head_moves(tmp_path, runner):
+def test_found_is_cached_and_looked_again_when_the_head_moves(tmp_path, runner, monkeypatch):
+    monkeypatch.setattr(pl, "KEY_SECONDS", 0)
     top = make(tmp_path / "w", {"index.html": "<p>"})
     r = runner(top)
     a = r.found()
     assert r.found() is a
     commit(top, {"Procfile": "web: x\n", "package.json": '{"scripts": {"dev": "vite"}}'})
     assert r.found() is not a and r.found().argv == ("npm", "run", "dev")
+
+
+def test_found_looks_at_git_at_most_every_ten_seconds_and_not_under_the_lock(tmp_path, runner, monkeypatch):
+    top = make(tmp_path / "w", {"index.html": "<p>"})
+    r = runner(top)
+    looks, held = [], []
+    real = r._key
+
+    def counting():
+        looks.append(1)
+        held.append(r._mu._is_owned())   # the runner's lock is not held while git is asked
+        return real()
+
+    monkeypatch.setattr(r, "_key", counting)
+    assert pl.KEY_SECONDS == 10.0
+    first = r.found()
+    for _ in range(20):
+        assert r.found() is first
+    assert len(looks) == 1 and held == [False]
+    monkeypatch.setattr(pl, "KEY_SECONDS", 0)
+    commit(top, {"Procfile": "web: x\n", "package.json": '{"scripts": {"dev": "vite"}}'})
+    assert r.found() is not first and len(looks) == 2
+
+
+def test_the_files_that_name_a_product_invalidate_the_cache(tmp_path, runner, monkeypatch):
+    monkeypatch.setattr(pl, "KEY_SECONDS", 0)
+    top = make(tmp_path / "w", {"README": "x"})
+    r = runner(top)
+    assert r.found() is None
+    (top / "index.html").write_text("<p>")           # not committed: still not found
+    assert r.found() is None
+    (top / "bin").mkdir()
+    (top / "bin" / "clip").write_text("#!/bin/sh\n")
+    (top / "bin" / "clip").chmod(0o755)
+    assert r._key()[1] != ()                          # `index.html` and `bin` are among the files that are watched
+    names = {rel for rel, *_ in r._key()[1]}
+    assert {"index.html", "bin"} <= names
+
+
+def _static_found(folder):
+    return pl.Found(kind="website", how="static", argv=(), static_dir=folder, build=(), subdir="", source="x", name="x",
+                    native_bridge=False, missing="")
+
+
+def test_a_static_folder_that_is_a_link_out_of_the_checkout_is_refused(tmp_path, runner):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "index.html").write_text("outside secret")
+    top = tmp_path / "repo"
+    top.mkdir()
+    (top / "public").symlink_to(outside)
+    make(top, {"README": "x"})
+    r = runner(top)
+    product = r.checkout()
+    with pytest.raises(pl.LiveError, match="leads outside the project"):
+        r._serve_static(_static_found("public"), product, pl.threading.Event())
+    assert r.state()["running"] is False and r._server is None
+
+
+def test_a_built_folder_kept_only_in_the_working_folder_is_never_served(tmp_path, runner):
+    top = make(tmp_path / "repo", {"README": "x"})
+    (top / "dist").mkdir()
+    (top / "dist" / "index.html").write_text("<p>not committed")
+    r = runner(top)
+    assert r.found() is None
+    product = r.checkout()
+    with pytest.raises(pl.LiveError, match="isn't on the main branch"):
+        r._serve_static(_static_found("dist"), product, pl.threading.Event())
+    assert r._server is None
+
+
+def test_a_launch_that_stop_cancelled_never_marks_a_later_run_as_running(tmp_path, runner):
+    r = runner(web_project(tmp_path))
+    found = r.found()
+    stale = pl.threading.Event()
+    r._cancel = pl.threading.Event()   # the later run's own event
+    stale.set()                        # the first run was stopped; its launch thread is still on its way up
+    r._up("http://127.0.0.1:1/old/", found, stale)
+    assert r.state()["running"] is False and r.state()["url"] is None
+    # even an event nobody set cannot count when it is not the current run's
+    r._up("http://127.0.0.1:1/old/", found, pl.threading.Event())
+    assert r.state()["running"] is False and r._url is None
+    r._up("http://127.0.0.1:2/new/", found, r._cancel)
+    assert r.state()["running"] is True and r.state()["url"] == "http://127.0.0.1:2/new/"
+    r.stop()
+
+
+def test_stop_then_run_again_comes_up_with_the_new_url_only(tmp_path, runner):
+    r = runner(web_project(tmp_path))
+    r.start()
+    wait(lambda: r.state()["running"])
+    old = r.state()["url"]
+    r.stop("stopped")
+    r.start()
+    wait(lambda: r.state()["running"])
+    assert r.state()["url"] != old and get(r.state()["url"])[2] == b"hello from the product"
+    r.stop()
+
+
+@pytest.mark.parametrize("scripts, deps, extra", [
+    ({"dev": "vite"}, {}, ("--", "--port", "4567", "--host", "127.0.0.1", "--strictPort")),
+    ({"dev": "vite --open && echo ok"}, {}, ("--", "--port", "4567", "--host", "127.0.0.1", "--strictPort")),
+    ({"dev": "astro dev"}, {}, ("--", "--port", "4567", "--host", "127.0.0.1")),
+    ({"dev": "next dev"}, {}, ()),
+    ({"dev": "nodemon --watch invite.js"}, {}, ()),
+])
+def test_a_vite_start_command_gets_its_port_by_flag(tmp_path, runner, scripts, deps, extra):
+    top = make(tmp_path / "w", {"package.json": {"scripts": scripts, "dependencies": deps}})
+    r = runner(top)
+    found = r.found()
+    assert found.argv == ("npm", "run", "dev")
+    assert r._command_argv(found, r.checkout(), 4567) == ("npm", "run", "dev") + extra
+
+
+def test_a_vite_command_by_override_gets_the_flags_without_a_double_dash(tmp_path, runner):
+    top = make(tmp_path / "w", {pl.OVERRIDE_FILE: 'kind = "website"\nrun = ["npx", "vite"]\n'})
+    r = runner(top)
+    assert r._command_argv(r.found(), r.checkout(), 4567) == ("npx", "vite", "--port", "4567", "--host", "127.0.0.1", "--strictPort")
+
+
+def test_a_runner_with_no_project_finds_nothing_and_says_why(tmp_path, runner):
+    r = runner(None)
+    assert r.found() is None
+    assert r.start()["error"] == "no product was found in the project"
+    with pytest.raises(pl.LiveError, match="no project folder"):
+        r.checkout()

@@ -1,4 +1,4 @@
-"""`productlive.find`: which product a project holds, by the rules in order (docs/product-live-runner.md). Reads files only."""
+"""`productlive.find`: which product a project holds, by the rules in order (docs/product-live.md, "How the product is found"). Reads files only."""
 
 import json
 import os
@@ -151,7 +151,30 @@ def test_website_scripts_in_order_and_missing(tmp_path, fakebin):
     (top / "node_modules").mkdir()
     assert pl.find(top).missing == ""
     g = pl.find(make(tmp_path / "s", pkg(scripts={"start": "node s.js", "dev": "x"})))
-    assert g.argv == ("npm", "run", "start") and g.missing == ""   # no dependencies declared: nothing to install
+    assert g.argv == ("npm", "run", "dev") and g.missing == ""   # `dev` before `start`; no dependencies declared: nothing to install
+    h = pl.find(make(tmp_path / "t", pkg(scripts={"serve": "x", "preview": "p", "start": "node s.js"})))
+    assert h.argv == ("npm", "run", "start")
+    i = pl.find(make(tmp_path / "u", pkg(scripts={"serve": "x", "preview": "p"})))
+    assert i.argv == ("npm", "run", "preview")
+
+
+def test_a_built_folder_that_main_does_not_hold_is_not_found_as_static(tmp_path):
+    top = make(tmp_path / "w", {"README": "x"})
+    (top / "dist").mkdir()
+    (top / "dist" / "index.html").write_text("<p>built, never committed")
+    assert pl.find(top) is None
+    (top / ".all-nighter").mkdir()
+    (top / pl.OVERRIDE_FILE).write_text('kind = "website"\nstatic = "dist"\n')
+    assert pl.find(top) is None                       # the override's folder is held to the same rule
+    _git(top, "add", "-A")
+    _git(top, "commit", "-q", "-m", "build")
+    assert (pl.find(top).how, pl.find(top).static_dir) == ("static", "dist")
+    other = make(tmp_path / "x", {"README": "x"})
+    _git(other, "checkout", "-q", "-b", "work")
+    (other / "index.html").write_text("<p>only on the work branch")
+    _git(other, "add", "-A")
+    _git(other, "commit", "-q", "-m", "page")
+    assert pl.find(other) is None                     # main has none, whatever branch is checked out
 
 
 def test_procfile_makefile_and_plain_index(tmp_path):

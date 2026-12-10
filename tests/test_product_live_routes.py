@@ -1,4 +1,4 @@
-"""The live frame's page server routes (src/gatekeeper/liveroutes.py, docs/product-live-routes.md): every route switched off and
+"""The live frame's page server routes (src/gatekeeper/liveroutes.py, docs/product-live.md, "The routes and the part overlay"): every route switched off and
 on, the Origin and person rules, the read's `shows` and `shows_line` for a running product, a picture, a capture, a drawing and a
 product that cannot run here, the frame family rule, the measure started by a read and by a write, and the picture's headers.
 The runner is a fake (the finding and the running are `productlive.py`'s own tests), the browser is a fake shot runner and the
@@ -519,3 +519,12 @@ def test_closing_the_page_server_closes_the_runner(copy, monkeypatch):
     runner = page.live.runner
     page.stop()
     assert "close" in runner.calls
+
+
+def test_a_static_product_with_a_build_step_waits_for_a_click(page):
+    import dataclasses
+    runner = page.live.runner
+    runner._found = dataclasses.replace(found(kind="phone-web", how="static"), static_dir="build/web", build=("flutter", "build", "web"))
+    assert read(page)["needs_click"] is True      # `flutter build web` runs team code
+    runner._found = dataclasses.replace(found(kind="phone-web", how="static"), static_dir="dist")
+    assert read(page)["needs_click"] is False     # a built folder served as it is shows at once

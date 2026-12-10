@@ -1,7 +1,7 @@
-"""The live frame's part overlay measure (src/gatekeeper/livemeasure.py, docs/product-live-routes.md, "The measure"): the quoted
+"""The live frame's part overlay measure (src/gatekeeper/livemeasure.py, docs/product-live.md, "The measure"): the quoted
 phrases of demo steps, the exact boxes, the assistant's placement (through tests/live_standin.py) and its refusals, the two files
 written whole, one measure at a time. The browser is a fake shot runner passed in: Playwright is not in the test image, and
-`liveshot.py` itself is run once by hand (docs/product-live-routes.md, "How to test")."""
+`liveshot.py` itself is run once by hand (docs/product-live.md, "The routes and the part overlay", "How to test")."""
 
 import json
 import threading

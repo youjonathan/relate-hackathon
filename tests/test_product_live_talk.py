@@ -1,4 +1,4 @@
-"""The live Product frame in Talk (src/gatekeeper/talknext.py `live_events`, talkchat.py, docs/product-live-talk.md): what was
+"""The live Product frame in Talk (src/gatekeeper/talknext.py `live_events`, talkchat.py, docs/product-live.md, "Talk"): what was
 found for the product, what is missing, and when the frame began showing it live are fixed-word lines in You (and so in
 "Since you last looked"), read from this laptop's own `<copy>/live/state.json`; nothing recorded, nothing sent to a model; with
 either switch off nothing of `live/` is read. Real page servers in this process on a port the system gives (never 8770)."""
