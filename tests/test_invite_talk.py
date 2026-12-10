@@ -18,8 +18,11 @@ def plant(home, name):
     `plant_request`): returns its key id. A second call changes the request, so the key id is another one."""
     entry = json.loads((home / "join.json").read_text())["invites"][name]
     _private, public = keys.generate_keypair()
-    data = {"copy": name, "helper": name + "-helper", "key": keys.public_key_b64(public), "key_id": keys.key_id(public),
+    data = {"copy": name, "helper": name + "-helper", "key": keys.public_key_b64(public),
             "kinds_sha256": entry["kinds_sha256"], "invite": entry["invite"], "made_at": "2026-12-03T00:00:00Z"}
+    owner_b64 = keys.public_key_b64(join.Copy.open(home / "copy").owner_public_key)
+    data["key_id"] = join.request_id(data["key"], None, owner_b64=owner_b64, invite=data["invite"], copy=name,
+                                     kinds_sha256=data["kinds_sha256"])
     (home / "shared" / "joins").mkdir(parents=True, exist_ok=True)
     join.atomic_write(home / "shared" / "joins" / f"{name}.json", json.dumps(data).encode())
     return data["key_id"]

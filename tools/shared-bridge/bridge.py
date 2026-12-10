@@ -23,21 +23,23 @@ COPY_NAME = re.compile(r"[a-z][a-z0-9-]{0,63}")
 JSONL = re.compile(r"([a-z][a-z0-9-]{0,63})\.jsonl")
 SLIP = re.compile(r"[a-z][a-z0-9-]{0,63}\.v[0-9]+\.[0-9a-f]+\.toml(?:\.sig)?")
 JOIN = re.compile(r"([a-z][a-z0-9-]{0,63})\.json")
+# invites/<login>.<16 hex>.json: a GitHub login (1 to 39 lowercase letters, digits, single hyphens), then the invite's own 16 hex
+INVITE = re.compile(r"(?=[a-z0-9-]{1,39}\.)[a-z0-9]+(?:-[a-z0-9]+)*\.[0-9a-f]{16}\.json")
 FORBIDDEN = ("copy.toml", "keys", "start.json")
 HASH_LIMIT = 1_000_000  # slips and joins are small; bigger ones are not hashed (and so never compared)
 CLOCK_EVERY = 30.0
 
 # One listing routine for both sides: run here in local mode, and through `python3 -` on the remote machine.
 # Prints one JSON object: whether the path is a folder, which forbidden names it holds, and the files that
-# match the three patterns (regular files only, never through a link): name -> [size, mtime, sha256 or null].
+# match the four patterns (regular files only, never through a link): name -> [size, mtime, sha256 or null].
 LISTING = r'''
 import hashlib, json, os, re, stat, sys
 root = sys.argv[1]
-jsonl = re.compile(%r); slip = re.compile(%r); join = re.compile(%r)
+jsonl = re.compile(%r); slip = re.compile(%r); join = re.compile(%r); invite = re.compile(%r)
 out = {"isdir": os.path.isdir(root), "forbidden": [], "files": {}}
 if out["isdir"]:
     out["forbidden"] = [n for n in %r if os.path.lexists(os.path.join(root, n))]
-    for sub, pat in (("", jsonl), ("slips", slip), ("joins", join)):
+    for sub, pat in (("", jsonl), ("slips", slip), ("joins", join), ("invites", invite)):
         d = os.path.join(root, sub)
         try:
             if stat.S_ISLNK(os.lstat(d).st_mode) or not os.path.isdir(d):
@@ -61,7 +63,7 @@ if out["isdir"]:
             except OSError:
                 continue
 print(json.dumps(out))
-''' % (JSONL.pattern, SLIP.pattern, JOIN.pattern, FORBIDDEN, HASH_LIMIT)
+''' % (JSONL.pattern, SLIP.pattern, JOIN.pattern, INVITE.pattern, FORBIDDEN, HASH_LIMIT)
 
 
 def now_iso():
@@ -194,13 +196,13 @@ class Bridge:
                 src, dst, out = (a, b, push) if owner_local else (b, a, pull)
                 if src and (not dst or self.differs(name, src, dst)):
                     out.append(name)
-            elif name.startswith("slips/"):
+            elif name.startswith(("slips/", "invites/")):  # add-only, both ways
                 if a and not b:
                     push.append(name)
                 elif b and not a:
                     pull.append(name)
                 elif a[2] != b[2]:
-                    self.warn(("slip", name), f"{name} differs between the two sides; left as it is")
+                    self.warn(("add-only", name), f"{name} differs between the two sides; left as it is")
         return push, pull
 
     def local_copy(self, src_root, dst_root, names):

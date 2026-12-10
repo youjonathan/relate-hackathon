@@ -1,0 +1,1 @@
+2026-12-05T18:31:00.000Z	{"type":"result","subtype":"success","is_error":false,"total_cost_usd":0.8241,"usage":{},"permission_denials":[],"result":"All done.","session_id":"s5"}

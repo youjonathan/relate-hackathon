@@ -123,5 +123,164 @@ function selfTestUntil(env, isPackaged) {
   return env.RELATE_DESKTOP_SELFTEST && !isPackaged && /^[a-z]+\.html$/.test(env.RELATE_DESKTOP_SELFTEST_UNTIL || '') ? env.RELATE_DESKTOP_SELFTEST_UNTIL : null;
 }
 
-module.exports = { selfTestUntil, ownPerson, FIRST_PORT, NEVER_PORT, MIN_WIDTH, MIN_HEIGHT, PAGE_WIDTH, PAGE_HEIGHT, firstFreePort, refusedArgument, contentSizeFor, zoomFor, leftoverPid,
+// ---- joining in the app (docs: desktop/README.md, "Joining in the app") -------------------------------------
+// The lines main itself answers a page with. stand-in words (picks page): each entry, until the owner picks the wording.
+const JOIN_WORDS = {
+  // stand-in words (picks page)
+  needGithub: 'This line has no GitHub login in it. Ask the owner for an invite made with your GitHub login, or run the line in Terminal.',
+  // stand-in words (picks page)
+  notSignedIn: (login) => `This line is for the GitHub login ${login}. Sign in to GitHub in this app as ${login} first.`,
+  // stand-in words (picks page)
+  otherLogin: (line, mine) => `This line is for the GitHub login ${line}, but this app is signed in as ${mine}. The owner only lets in the login named in the line.`,
+  // stand-in words (picks page)
+  noInvite: 'That invite is not there any more. Look again.',
+  // stand-in words (picks page)
+  noSignIn: 'Sign in to GitHub in this app first.',
+  // stand-in words (picks page)
+  askForLine: 'Ask the owner for the join line and paste it on the first page instead.',
+  // stand-in words (picks page)
+  badFolder: 'That project folder is not a folder on this Mac.',
+  // stand-in words (picks page)
+  cannotRun: 'The app could not run that step. Try again.',
+};
+
+const JOIN_LINE_MAX = 4096;
+const JOIN_WAIT_SECONDS = 1200;
+const JOIN_STATE_KEYS = ['way', 'code', 'github', 'person', 'project', 'home', 'copy', 'file', 'confirmed', 'finished', 'answers', 'wrote', 'refused'];
+const REFUSED_MAX = 200;
+const WROTE_MAX = 10;        // the `wrote` lines kept for one join, each at most WROTE_CHARS characters (as joinrun.js keeps them)
+const WROTE_CHARS = 500;
+
+// The yes/no answers to what `join` offered in a project (`join --answer`): only these three keys, only "yes" or "no", at least one; else null.
+// `sentences` is the standing sentences in CLAUDE.md, `sentences_agents` the ones in AGENTS.md.
+const ANSWER_KEYS = ['opencode', 'sentences', 'sentences_agents'];
+function checkedAnswers(v) {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const keys = Object.keys(v);
+  if (!keys.length || !keys.every((k) => ANSWER_KEYS.includes(k) && (v[k] === 'yes' || v[k] === 'no'))) return null;
+  return Object.fromEntries(ANSWER_KEYS.filter((k) => k in v).map((k) => [k, v[k]]));
+}
+
+const str = (v, max) => (typeof v === 'string' && v.length > 0 && v.length <= max ? v : null);
+
+// The shape of join-state.json (no secret is ever in it): a missing or damaged file is the empty state.
+function emptyJoinState(refused = []) {
+  return { way: null, code: null, github: null, person: null, project: null, home: null, copy: null, file: null, confirmed: false, finished: true, answers: null, wrote: [], refused };
+}
+function normalizeJoinState(raw) {
+  const out = emptyJoinState();
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  if (Array.isArray(raw.refused)) out.refused = [...new Set(raw.refused.filter((f) => str(f, 300) !== null))].slice(-REFUSED_MAX);
+  if (raw.way !== 1 && raw.way !== 2) return out;
+  if (Array.isArray(raw.wrote)) out.wrote = raw.wrote.filter((l) => typeof l === 'string' && l.length > 0).map((l) => l.slice(0, WROTE_CHARS)).slice(0, WROTE_MAX);
+  const code = str(raw.code, JOIN_LINE_MAX);
+  if (!code) return out;
+  out.way = raw.way; out.code = code;
+  for (const k of ['github', 'person', 'copy']) out[k] = str(raw[k], 200);
+  for (const k of ['project', 'home', 'file']) out[k] = str(raw[k], 4096);
+  out.confirmed = raw.confirmed === true;
+  out.finished = raw.finished === true;
+  out.answers = checkedAnswers(raw.answers);
+  return out;
+}
+// What launch does with a kept join: 'none' (nothing to bring back), 'wait' (Way 1, or Way 2 once confirmed: run it again in
+// wait mode) or 'request' (Way 2 not yet confirmed: --request-only again, then the key id and the two buttons).
+function resumeDecision(js) {
+  if (!js || js.finished || !js.way || !js.code) return 'none';
+  if (js.way === 2 && !js.confirmed) return 'request';
+  return 'wait';
+}
+// The runner's options for a kept join. Way 2 is request-only until the person has pressed "It matches".
+function joinRunOptions(js) {
+  return { code: js.code, github: js.github, person: js.person, project: js.way === 2 ? null : js.project || null, home: null,
+    requestOnly: js.way === 2 && !js.confirmed, waitSeconds: JOIN_WAIT_SECONDS, ...(js.answers ? { answers: js.answers } : {}) };
+}
+// True while the latest `offer` events (from `join --events`) include one, with a key `join --answer` takes, that the kept answers do not cover
+// (so an offer that first appears on a rerun is asked too): the join page stays and shows them.
+function offersPending(offers, js) {
+  if (!Array.isArray(offers) || !js) return false;
+  const given = js.answers || {};
+  return offers.some((o) => o && typeof o === 'object' && ANSWER_KEYS.includes(o.key) && !(given[o.key] === 'yes' || given[o.key] === 'no'));
+}
+// What main does when the runner's state changes and the join is at Ready (the one place the join ends):
+// 'none' (not at Ready, or no unfinished join), 'offers' (offers wait for an answer: the join page asks them), 'wrote' (the rerun wrote
+// something: the join page tells what and where, and its one button opens the team page) or 'finish' (open the team page now).
+function joinReadyStep(s, js) {
+  if (!s || s.phase !== 'ready' || !js || !js.way || js.finished) return 'none';
+  if (offersPending(s.offers, js)) return 'offers';
+  if (keptWrote(js, s.wrote).length > 0) return 'wrote';
+  return 'finish';
+}
+// The lines of what the join wrote, over every rerun of it: the ones kept in join-state.json, then the ones in the runner's latest `wrote`
+// not kept yet (at most 10, each cut to 500 characters). A rerun that writes nothing (or a relaunch) still tells what an earlier one wrote.
+function keptWrote(js, latest) {
+  const out = Array.isArray(js && js.wrote) ? js.wrote.filter((l) => typeof l === 'string' && l.length > 0).map((l) => l.slice(0, WROTE_CHARS)).slice(0, WROTE_MAX) : [];
+  for (const l of Array.isArray(latest) ? latest : []) {
+    const line = typeof l === 'string' ? l.slice(0, WROTE_CHARS) : '';
+    if (line && !out.includes(line) && out.length < WROTE_MAX) out.push(line);
+  }
+  return out;
+}
+// A new join's state (a Way 1 line, or a Way 2 invite file's basename in `file`).
+function newJoinState(way, fields, refused) {
+  return normalizeJoinState({ way, ...fields, confirmed: false, finished: false, refused });
+}
+// A set-aside join: its fields are cleared and the invite file's name joins `refused`.
+function setAsideJoinState(js) {
+  const refused = js.file ? [...js.refused.filter((f) => f !== js.file), js.file].slice(-REFUSED_MAX) : js.refused;
+  return emptyJoinState(refused);
+}
+// A finished or left join keeps only `refused`.
+function endedJoinState(js, ready) { return ready ? { ...js, finished: true, wrote: [] } : emptyJoinState(js.refused); }
+
+// What a pasted line may do in the app. `parsed` is `gatekeeper.desktop parse-line`'s answer, `identity` {login} or null.
+// A line must carry --github and --person, and the app must be signed in as that login (case does not matter).
+function joinLineVerdict(parsed, identity) {
+  if (!parsed || typeof parsed !== 'object') return { ok: false, reason: JOIN_WORDS.cannotRun };
+  if (parsed.ok !== true) return { ok: false, reason: str(parsed.reason, 400) || JOIN_WORDS.cannotRun };
+  const code = str(parsed.code, JOIN_LINE_MAX); const github = str(parsed.github, 100); const person = str(parsed.person, 100);
+  if (!code || !github || !person) return { ok: false, reason: JOIN_WORDS.needGithub };
+  if (!identity || typeof identity.login !== 'string' || !identity.login) return { ok: false, signIn: true, reason: JOIN_WORDS.notSignedIn(github) };
+  if (identity.login.toLowerCase() !== github.toLowerCase()) return { ok: false, reason: JOIN_WORDS.otherLogin(github, identity.login) };
+  return { ok: true, code, github: identity.login, person, copy: str(parsed.copy, 200) };
+}
+
+// The invite the page shows: the newest one whose file the person has not answered "It does not match" for.
+// `found` is `gatekeeper.desktop invites LOGIN`'s answer; `refused` the file names kept in join-state.json.
+function pickInvite(found, refused) {
+  if (!found || typeof found !== 'object' || !Array.isArray(found.invites)) return null;
+  const skip = new Set(refused || []);
+  const list = found.invites
+    .filter((i) => i && typeof i === 'object' && str(i.code, JOIN_LINE_MAX) && str(i.file, 4096) && str(i.person, 100))
+    .map((i) => ({ ...i, name: path.basename(i.file) }))
+    .filter((i) => !skip.has(i.name));
+  list.sort((a, b) => String(b.made_at || '').localeCompare(String(a.made_at || '')));   // stable: ties keep the python order
+  return list[0] || null;
+}
+
+// The checks on what a page sends through a `relate:join-*` call.
+const joinCheck = {
+  line: (v) => typeof v === 'string' && v.length > 0 && v.length <= JOIN_LINE_MAX && !v.includes('\0'),
+  folder: (v) => v === null || (typeof v === 'string' && v.length > 0 && v.length <= 4096 && path.isAbsolute(v) && !v.includes('\0')),
+  answers: (v) => checkedAnswers(v),
+  fileName: (v) => typeof v === 'string' && /^[A-Za-z0-9._-]{1,300}$/.test(v) && v !== '.' && v !== '..',
+};
+
+// `RELATE_DESKTOP_TEST_JOIN=/abs/script.js` (unpackaged only): the runner's program becomes `node` running that script.
+// Answers {script} or null (not set, packaged, or not an absolute .js path).
+function testJoinScript(env, isPackaged) {
+  const v = env.RELATE_DESKTOP_TEST_JOIN;
+  return !isPackaged && typeof v === 'string' && path.isAbsolute(v) && v.endsWith('.js') && !v.includes('\0') ? v : null;
+}
+// The first `name` on a PATH string that `isFile` accepts, or null.
+function findOnPath(name, pathVar, isFile) {
+  for (const dir of String(pathVar || '').split(path.delimiter)) if (dir && path.isAbsolute(dir) && isFile(path.join(dir, name))) return path.join(dir, name);
+  return null;
+}
+// `RELATE_DESKTOP_SELFTEST_JOIN_LINE=<text>`: the line a hidden self-test submits on the no-copy page by itself.
+function selfTestJoinLine(env, isPackaged) {
+  return env.RELATE_DESKTOP_SELFTEST && !isPackaged && joinCheck.line(env.RELATE_DESKTOP_SELFTEST_JOIN_LINE || '') ? env.RELATE_DESKTOP_SELFTEST_JOIN_LINE : null;
+}
+
+module.exports = { JOIN_WORDS, JOIN_STATE_KEYS, JOIN_WAIT_SECONDS, emptyJoinState, normalizeJoinState, resumeDecision, joinRunOptions, offersPending, joinReadyStep, keptWrote, newJoinState, setAsideJoinState, endedJoinState, joinLineVerdict, pickInvite, joinCheck, testJoinScript, findOnPath, selfTestJoinLine, selfTestUntil, ownPerson, FIRST_PORT, NEVER_PORT, MIN_WIDTH, MIN_HEIGHT, PAGE_WIDTH, PAGE_HEIGHT, firstFreePort, refusedArgument, contentSizeFor, zoomFor, leftoverPid,
   classifyNavigation, pickFromUrl, chooseHome, copyAppeared, noCopyCommands, windowTitle, dataDir, productNameFrom };

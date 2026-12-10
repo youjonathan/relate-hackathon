@@ -61,7 +61,7 @@ test('an error while loading is caught: one line on stderr, exit 3, no hang', ()
 test('the build copies every file the app loads by require("./...")', () => {
   const build = fs.readFileSync(path.join(DESKTOP, 'build.js'), 'utf8');
   const listed = new Set(/for \(const f of \[([^\]]*)\]/.exec(build)[1].split(',').map((x) => x.trim().replace(/'/g, '')));
-  for (const f of ['main.js', 'lib.js', 'github.js', 'keystore.js', 'confirm.js', 'signin.js', 'preload.js']) {
+  for (const f of ['main.js', 'lib.js', 'github.js', 'keystore.js', 'confirm.js', 'signin.js', 'joinrun.js', 'preload.js']) {
     const text = fs.readFileSync(path.join(DESKTOP, f), 'utf8');
     for (const m of text.matchAll(/require\('\.\/([^']+)'\)/g)) if (m[1] !== 'package.json') assert.ok(listed.has(m[1]), `${f} requires ${m[1]}, which the build does not copy`);
     assert.ok(listed.has(f), `${f} is not copied`);
@@ -91,6 +91,100 @@ test('the Confirm window: app-owned modal child, sandboxed, not navigable, answe
 test('the shared guard lives in the one confirmer main builds, and main answers through it', () => {
   assert.match(MAIN, /const confirmer = confirm\.createConfirmer\(/);
   assert.match(MAIN, /return confirmer\.run\(draftId, shownText\)/);
+});
+
+// ---- joining in the app (B2-3): what main may run, who may ask, what show() leaves alone ----
+const JOIN_BLOCK = MAIN.slice(MAIN.indexOf('// ---- joining in the app'), MAIN.indexOf('// ---- the Confirm window'));
+const PRELOAD = fs.readFileSync(path.join(DESKTOP, 'preload.js'), 'utf8');
+
+test('main: every relate:join-* handler answers bundled pages only', () => {
+  const handlers = [...JOIN_BLOCK.matchAll(/ipcMain\.handle\('(relate:join-[a-z-]+)'/g)].map((m) => m[1]);
+  assert.deepEqual(handlers.sort(), ['relate:join-answers', 'relate:join-back', 'relate:join-choose-folder', 'relate:join-found', 'relate:join-invites', 'relate:join-line', 'relate:join-match',
+    'relate:join-nomatch', 'relate:join-open', 'relate:join-signin', 'relate:join-state', 'relate:join-switches', 'relate:join-test-line', 'relate:join-wait-again']);
+  for (const h of handlers) {
+    const i = JOIN_BLOCK.indexOf(`ipcMain.handle('${h}'`);
+    const body = JOIN_BLOCK.slice(i, JOIN_BLOCK.indexOf('\nipcMain.handle', i + 10) > 0 ? JOIN_BLOCK.indexOf('\nipcMain.handle', i + 10) : undefined);
+    assert.match(body, /fromBundledPage\(e\)/, h);
+  }
+  assert.ok(!MAIN.includes("ipcMain.on('relate:join"));
+});
+
+test('main: the only programs the join code runs are `gatekeeper.join` (the runner) and the four `gatekeeper.desktop` subcommands', () => {
+  const calls = [...JOIN_BLOCK.matchAll(/python\(\[([^\]]*)\]/g)].map((m) => m[1].replace(/\s/g, ''));
+  assert.deepEqual([...new Set(calls)].sort(), ["'-m','gatekeeper.desktop','invites',who.login", "'-m','gatekeeper.desktop','parse-line'", "'-m','gatekeeper.desktop','set-aside',home", "'-m','gatekeeper.desktop','switches'"]);
+  assert.ok(!/execFile|execSync|spawnSync|shell\./.test(JOIN_BLOCK.replace(/shell\.openExternal/g, '')));
+  assert.match(JOIN_BLOCK, /createJoinRunner\(\{ spawn: joinProgram\.spawn, python: joinProgram\.program, repo: REPO/);
+  assert.ok(!fs.readFileSync(path.join(DESKTOP, 'joinrun.js'), 'utf8').includes("'gatekeeper.desktop'"));
+});
+
+test('main: show() leaves an unfinished join’s page in place; only the join page’s own buttons move on', () => {
+  const doShow = MAIN.slice(MAIN.indexOf('async function doShow()'), MAIN.indexOf('async function selfTest()'));
+  assert.ok(doShow.indexOf("lib.resumeDecision(joinState) !== 'none'") < doShow.indexOf('store.identity()'));   // before the sign-in and the home choice
+  assert.match(doShow, /return showJoin\(\)/);
+  assert.match(JOIN_BLOCK, /if \(win\.webContents\.getURL\(\)\.endsWith\('\/pages\/join\.html'\)\) return;/);
+  // the buttons that end or advance a join
+  assert.match(JOIN_BLOCK, /joinReadyStep\(s, joinState\) === 'finish'\) \{ joinState = lib\.endedJoinState\(joinState, true\); saveJoin\(\); show\(\)/);
+});
+
+test('main: a found invite never passes a project; a refused one is kept by file name; Way 2 waits only after "It matches"', () => {
+  const found = JOIN_BLOCK.slice(JOIN_BLOCK.indexOf("ipcMain.handle('relate:join-found'"), JOIN_BLOCK.indexOf("ipcMain.handle('relate:join-state'"));
+  assert.match(found, /lib\.newJoinState\(2, \{[^}]*project: null,/);
+  assert.ok(!/project: (project|joinState)/.test(found));
+  assert.match(JOIN_BLOCK, /lib\.pickInvite\(found, joinState\.refused\)/);
+  assert.match(JOIN_BLOCK, /lib\.setAsideJoinState\(joinState\)/);
+  const match = JOIN_BLOCK.slice(JOIN_BLOCK.indexOf("ipcMain.handle('relate:join-match'"), JOIN_BLOCK.indexOf("ipcMain.handle('relate:join-nomatch'"));
+  assert.match(match, /runner\.state\(\)\.phase !== 'requested'/);
+  assert.ok(match.indexOf('confirmed: true') < match.indexOf('runJoin()'));
+});
+
+test('main: a launch brings an unfinished join back, quitting stops the join before the page server, self-test overrides are unpackaged only', () => {
+  assert.match(JOIN_BLOCK, /joinState = lib\.normalizeJoinState\(readJson\(JOIN_FILE\)\)/);
+  assert.match(JOIN_BLOCK, /if \(runner\.state\(\)\.phase === 'idle'\) \{[^}]*await runJoin\(\)/);
+  assert.match(MAIN, /runner\.stop\(\)\.catch\(\(\) => \{\}\)\.then\(stopServer\)/);
+  assert.match(JOIN_BLOCK, /lib\.testJoinScript\(process\.env, app\.isPackaged\)/);
+  assert.match(JOIN_BLOCK, /RELATE_DESKTOP_TEST_JOIN is refused: no node on the PATH/);
+  assert.match(JOIN_BLOCK, /if \(!fromBundledPage\(e\) \|\| selfTestPath\) return null;      \/\/ a self-test never opens the picker/);
+  assert.match(JOIN_BLOCK, /fromBundledPage\(e\) && selfTestPath \? lib\.selfTestJoinLine\(process\.env, app\.isPackaged\)/);
+  assert.match(JOIN_BLOCK, /properties: \['openDirectory'\]/);
+});
+
+test('preload: the join calls exist only for the app’s own bundled pages (file:), never for the team page', () => {
+  const setup = PRELOAD.slice(PRELOAD.indexOf("if (location.protocol === 'file:')"));
+  const names = [...setup.matchAll(/^    (join\w+): /gm)].map((m) => m[1]);
+  assert.deepEqual(names.sort(), ['joinAnswers', 'joinBack', 'joinChooseFolder', 'joinFound', 'joinInvites', 'joinLine', 'joinMatch', 'joinNoMatch', 'joinOpen', 'joinSignIn', 'joinState', 'joinSwitches', 'joinTestLine', 'joinWaitAgain']);
+  assert.ok(!PRELOAD.slice(0, PRELOAD.indexOf("if (location.protocol === 'file:')")).includes('relate:join'));
+  for (const n of names) assert.match(setup, new RegExp(`${n}: .*invoke\\('relate:join-`));
+});
+
+// ---- Y2: the offers step (the yes for the OpenCode plugin and the standing sentences) ----
+test('main: relate:join-answers answers bundled pages only, checks the answers’ shape, and runs the join again only after offers were shown', () => {
+  assert.ok(JOIN_BLOCK.includes("ipcMain.handle('relate:join-answers'"));
+  const i = JOIN_BLOCK.indexOf("ipcMain.handle('relate:join-answers'");
+  const body = JOIN_BLOCK.slice(i, JOIN_BLOCK.indexOf('\nipcMain.handle', i + 10));
+  assert.match(body, /fromBundledPage\(e\)/);
+  assert.match(body, /lib\.joinCheck\.answers\(answers\)/);
+  assert.match(body, /!a \|\|/);                                            // no valid answers: refused
+  assert.match(body, /lib\.offersPending\(s\.offers, joinState\)/);          // only while offers wait
+  assert.ok(body.indexOf("answers: {") < body.indexOf('saveJoin()') && body.indexOf('saveJoin()') < body.indexOf('runJoin()'));   // kept in join-state.json before the rerun
+  assert.match(PRELOAD, /joinAnswers: \(answers\) => ipcRenderer\.invoke\('relate:join-answers', answers\)/);
+});
+
+test('main: the end of a join is decided by lib.joinReadyStep (tested in lib.test.js): only `finish` ends it, and the page is shown what the step says', () => {
+  const onChange = JOIN_BLOCK.slice(JOIN_BLOCK.indexOf('onChange: (s) =>'), JOIN_BLOCK.indexOf('const joinIdle'));
+  assert.match(onChange, /lib\.joinReadyStep\(s, joinState\) === 'finish'\) \{ joinState = lib\.endedJoinState\(joinState, true\)/);
+  assert.ok(!/offersPending/.test(onChange));
+  assert.match(JOIN_BLOCK, /offers: step === 'offers' \? s\.offers : \[\], wrote: step === 'wrote' \? lib\.keptWrote\(joinState, s\.wrote\) : \[\]/);
+  assert.match(onChange, /const kept = lib\.keptWrote\(joinState, s\.wrote\);[^]*joinState = \{ \.\.\.joinState, wrote: kept \}; saveJoin\(\)/);   // kept before the step is read
+  assert.ok(onChange.indexOf('keptWrote') < onChange.indexOf('joinReadyStep'));
+});
+
+test('main: relate:join-open ends the join only while a rerun’s written lines wait, and relate:join-answers adds to the kept answers', () => {
+  const i = JOIN_BLOCK.indexOf("ipcMain.handle('relate:join-open'");
+  const body = JOIN_BLOCK.slice(i, JOIN_BLOCK.indexOf('\nipcMain.handle', i + 10));
+  assert.match(body, /lib\.joinReadyStep\(runner\.state\(\), joinState\) !== 'wrote'\) return refuseJoin\(\)/);
+  assert.match(body, /lib\.endedJoinState\(joinState, true\)/);
+  assert.match(JOIN_BLOCK, /answers: \{ \.\.\.\(joinState\.answers \|\| \{\}\), \.\.\.a \}/);
+  assert.match(PRELOAD, /joinOpen: \(\) => ipcRenderer\.invoke\('relate:join-open'\)/);
 });
 
 // ---- the kept GitHub permission (switch github_keep) ----------------------------------------------------
@@ -141,7 +235,7 @@ test('main.js: relate:setup-state adds only keep; the sign-out handler answers o
   assert.match(out, /else keptHas = await kept\.has\(\);/);
   const preload = fs.readFileSync(path.join(DESKTOP, 'preload.js'), 'utf8');
   assert.match(preload, /signOut: \(\) => ipcRenderer\.invoke\('relate:setup-signout'\),/);
-  assert.equal([...preload.matchAll(/^    (\w+): \(\) =>/gm)].map((m) => m[1]).join(), 'state,start,openGitHub,continueWithout,recheck,signOut,commands,hasCopy');
+  assert.equal([...preload.matchAll(/^    (\w+): \(\) =>/gm)].map((m) => m[1]).join(), 'state,start,openGitHub,continueWithout,recheck,signOut,commands,hasCopy,joinSwitches,joinChooseFolder,joinSignIn,joinInvites,joinState,joinMatch,joinNoMatch,joinOpen,joinWaitAgain,joinBack,joinTestLine');   // the join methods are the join_paths switch's
 });
 
 test('main.js: the Sign out menu entry exists only when the permission is kept, and the token goes nowhere', () => {

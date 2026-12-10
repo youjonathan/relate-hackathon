@@ -21,7 +21,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import assistant, claudecode, queuestate, slips
+from . import agentroutes, assistant, claudecode, queuestate, slips
 from . import switches as switch_file
 from .name import DISPLAY_NAME
 from .appwrites import AppWrites, WriteError
@@ -40,16 +40,18 @@ MAX_BODY = 1_000_000  # bytes; the most a write request may carry (a record line
 ADDRESSES = ["/api/copies", "/api/changes", "/api/changes/<id>", "/api/helpers", "/api/graph",
              "/api/assistant", "/api/suggestions", "/api/suggestions/<id>", "/api/passkey", "/api/demo", "/api/event",
              "/api/event/suggest/<id>", "/api/research", "/api/queue", "/api/decided", "/api/switches", "/api/questions", "/api/listings",
-             "/api/talk", "/api/talk/next", "/api/talk/chat", "/api/talk/<id>", "/api/invite", "/api/room"]
+             "/api/talk", "/api/talk/next", "/api/talk/chat", "/api/talk/<id>", "/api/invite", "/api/room",
+             "/api/agents", "/api/agents/weekly/<id>", "/api/agents/<run>/<n>/diff"]
 WRITE_ADDRESSES = ["/api/drafts", "/api/drafts/<id>", "/api/drafts/<id>/preview",
                    "/api/drafts/<id>/challenge", "/api/drafts/<id>/sign", "/api/drafts/<id>/drop", "/api/listings/<id>/end", "/api/admission",
                    "/api/suggestions", "/api/demo/drafts", "/api/demo/runs", "/api/event/suggest",
                    "/api/event/drafts", "/api/answers/drafts", "/api/judgments/drafts", "/api/overturns/drafts", "/api/asks/drafts", "/api/research/crew", "/api/research/crew/stop", "/api/research/share", "/api/queue/seen", "/api/talk", "/api/talk/<id>/handout", "/api/talk/<id>/message", "/api/talk/<id>/answer", "/api/talk/next/dismiss", "/api/talk/next/seen", "/api/talk/reply", "/api/talk/chat/read",
-                   "/api/questions/drafts", "/api/questions/<id>/build", "/api/invite"]
+                   "/api/questions/drafts", "/api/questions/<id>/build", "/api/invite",
+                   "/api/agents/start", "/api/agents/overnight", "/api/agents/weekly", "/api/agents/<run>/<n>/merge"]
 APP_DIR = Path(__file__).resolve().parent / "app"
 SWITCHES_FILE = switch_file.FILE   # the one place a screen is switched on (docs/app-screens.md)
 SWITCHES_ENV = switch_file.ENV          # comma-separated names switched on for this run, over the file
-SCREENS = ("graph", "product", "change", "helpers", "new", "notes", "demo", "event", "research", "talk", "question")
+SCREENS = ("graph", "product", "change", "helpers", "new", "notes", "demo", "event", "agents", "research", "talk", "question")
 FRAME_FILES = {"queue.js": "text/javascript", "queue.css": "text/css", "talk-next.js": "text/javascript", "talk-next.css": "text/css",
                "talk-record.js": "text/javascript", "talk-record.css": "text/css",
                "talk-chat.js": "text/javascript", "talk-chat.css": "text/css", "talk-dock.js": "text/javascript", "talk-dock.css": "text/css"}   # the queue panel and the talk box (docs/app-screens.md)
@@ -81,6 +83,12 @@ def talk_on(copy_dir=None) -> bool:
     this page server's copy folder: while it is off every `/api/talk` address answers exactly as an address
     the server does not know."""
     return switches(copy_dir).get("talk") is True
+
+
+def agents_on(copy_dir=None) -> bool:
+    """Whether the All-Nighter (the Agents screen's routes) is switched on, read at each request as `talk_on` is: while
+    it is off every `/api/agents` address answers exactly as an address the server does not know."""
+    return switches(copy_dir).get("overnight") is True
 
 
 def invite_on(copy_dir=None) -> bool:
@@ -193,6 +201,8 @@ class Handler(BaseHTTPRequestHandler):
             return ("event_draft", None)
         if path == "/api/answers/drafts":
             return ("answers_draft", None)
+        if agentroutes.is_write(path) and agents_on(self.server.data.root):
+            return ("agents", path)
         if path == "/api/judgments/drafts":
             return ("judgment_draft", None)
         if path == "/api/overturns/drafts":
@@ -324,7 +334,8 @@ class Handler(BaseHTTPRequestHandler):
                  "question_build": lambda: self._question_build(w, draft_id, body),
                  "preview": lambda: w.preview(draft_id), "challenge": lambda: w.challenge(draft_id),
                  "sign": lambda: w.sign(draft_id, body), "drop": lambda: w.drop_listing(draft_id),
-                 "end_listing": lambda: w.end_listing(draft_id)}
+                 "end_listing": lambda: w.end_listing(draft_id),
+                 "agents": lambda: agentroutes.post(self.server, draft_id, body)}
         ask = calls[name]
         if turn:
             ask = lambda ask=ask: self._noting(turn, ask())
@@ -414,6 +425,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._answer(self.server.writes.list_suggestions)
             elif path.startswith("/api/suggestions/"):
                 self._answer(lambda: self.server.writes.get_suggestion(path[len("/api/suggestions/"):]))
+            elif (path == "/api/agents" or path.startswith("/api/agents/")) and agents_on(data.root):
+                self._answer(lambda: agentroutes.get(self.server, path))
             elif path == "/api/graph":
                 versions = parse_qs(url.query).get("version")
                 self._json(200, data.graph(versions[0] if versions else None))

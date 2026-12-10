@@ -1,0 +1,4 @@
+2026-12-05T18:00:00.000Z	{"type": "thread.started", "thread_id": "t1"}
+2026-12-05T18:01:00.000Z	{"type": "item.completed", "item": {"id": "i1", "type": "agent_message", "text": "Claimed.\nNEEDS A PERSON: Which name goes on the poster?"}}
+2026-12-05T18:02:00.000Z	{"type": "item.completed", "item": {"id": "i2", "type": "agent_message", "text": "All finished."}}
+2026-12-05T18:03:00.000Z	{"type": "turn.completed", "usage": {}}
