@@ -60,6 +60,13 @@ def _events(path):
         return []
 
 
+def _text(path):
+    try:
+        return Path(path).read_text(errors="replace")
+    except OSError:
+        return ""
+
+
 def _started(path):
     return [e[1] for e in _events(path) if e[0] == "start"]
 
@@ -96,11 +103,10 @@ def test_the_laptop_command_shows_and_sets_the_numbers_and_refuses_while_the_swi
     assert say(capsys) == "error: test runs must be a whole number from 1 to 4\n"
 
 
-def test_with_the_switch_off_the_laptop_command_refuses_in_one_line(kitchen, capsys, monkeypatch):
-    monkeypatch.setenv("RELATE_SWITCHES_ON", "overnight")
-    monkeypatch.setattr(switches, "from_file", lambda: {**json.loads(switches.FILE.read_text()), "laptop_slots": False})
+def test_with_the_switch_off_the_laptop_command_refuses_in_one_line(laptop_slots_off, kitchen, capsys):
     assert overnight_main(["laptop", *kitchen.where()]) == 1
-    assert "switched off" in say(capsys)
+    assert say(capsys) == ("error: this laptop's limits are switched off here (the switch laptop_slots in "
+                           "src/gatekeeper/app/switches.json)\n")
     assert not slots.settings_path(kitchen.home).exists()
 
 
@@ -272,8 +278,8 @@ def test_a_merges_test_run_waits_while_a_helpers_full_test_run_holds_the_only_sl
                                     "--test", test_cmd],
                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=kitchen.env, cwd=kitchen.repo)
     try:
-        wait_for(lambda: kitchen.runs() and "a merge waits for a free full-test-run slot"
-                 in (kitchen.run().root / "log.txt").read_text(errors="replace"), "the merge's wait", timeout=90)
+        wait_for(lambda: kitchen.runs() and "a merge waits for a free full-test-run slot" in _text(kitchen.run().root / "log.txt"),
+                 "the merge's wait", timeout=90)
         time.sleep(1.0)
         assert "merge" not in _started(marks)   # the second full test run waits
         gate.unlink()
@@ -294,6 +300,21 @@ def test_a_merges_test_run_waits_while_a_helpers_full_test_run_holds_the_only_sl
     assert record["merge"] and record["merge"]["tests_passed"]
 
 
+def test_an_unsaved_laptop_number_leaves_the_runs_helpers_as_given(slots_on, kitchen):
+    done = kitchen.cli(*kitchen.argv("--foreground", helpers=3))
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "this laptop allows" not in done.stdout and kitchen.data()["settings"]["helpers"] == 3
+
+
+def test_without_helpers_given_the_run_takes_the_laptops_number(slots_on, kitchen):
+    slots.write_settings(kitchen.home, {"helpers": 3})
+    argv = kitchen.argv("--foreground")
+    at = argv.index("--helpers")
+    done = kitchen.cli(*(argv[:at] + argv[at + 2:]))
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert kitchen.data()["settings"]["helpers"] == 3
+
+
 def test_the_runs_helpers_never_pass_the_laptops_own_number(slots_on, kitchen):
     slots.write_settings(kitchen.home, {"helpers": 1})
     done = kitchen.cli(*kitchen.argv("--foreground", helpers=3))
@@ -302,11 +323,8 @@ def test_the_runs_helpers_never_pass_the_laptops_own_number(slots_on, kitchen):
     assert kitchen.data()["settings"]["helpers"] == 1 and kitchen.data()["settings"]["laptop_slots"] is True
 
 
-def test_with_the_switch_off_the_run_has_no_slots_and_the_prompt_says_nothing_of_them(kitchen, monkeypatch):
-    names = [n for n in ENV.get("RELATE_SWITCHES_ON", "").split(",") if n.strip() and n != slots.SWITCH]
-    monkeypatch.setitem(ENV, "RELATE_SWITCHES_ON", ",".join(names))
-    off = kitchen.world.tmp / "switches-off.json"
-    off.write_text(json.dumps({**json.loads(switches.FILE.read_text()), "laptop_slots": False}))
+def test_with_the_switch_off_the_run_has_no_slots_and_the_prompt_says_nothing_of_them(laptop_slots_off, kitchen):
+    slots.write_settings(kitchen.home, {"helpers": 1})   # a saved number counts for nothing with the switch off
     done = kitchen.cli(*kitchen.argv("--foreground", parts=(CHOICE_MATCH,)), env={"RELATE_TEST_LOAD": "50"})
     assert done.returncode == 0, done.stdout + done.stderr
     data = kitchen.data()
@@ -314,7 +332,7 @@ def test_with_the_switch_off_the_run_has_no_slots_and_the_prompt_says_nothing_of
     [record] = kitchen.records()   # the load reading counts for nothing with the switch off
     assert record["merge"]
     assert "slot" not in kitchen.run().helper(record["n"]).prompt.read_text()
-    assert not slots.slot_dir(kitchen.home).exists()
+    assert not (kitchen.run().root / slots.LEFTOVERS).exists()
 
 
 def test_a_load_over_the_line_hands_the_laptop_nothing_new(slots_on, next_on, kitchen):

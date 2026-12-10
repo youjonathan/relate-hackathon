@@ -90,9 +90,20 @@ def read_settings(home) -> dict:
     return out
 
 
+def owner_set(home) -> set[str]:
+    """The names whose value the owner saved (valid ones only): a saved `helpers` is the most any run may have; unsaved,
+    a run's `--helpers` stands as it always has (its default is then 2)."""
+    try:
+        saved = json.loads(settings_path(home).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return set()
+    return {key for key in DEFAULTS if isinstance(saved, dict) and _valid(key, saved.get(key)) is not None}
+
+
 def write_settings(home, changes: dict) -> dict:
     """Saves the given numbers (the others kept) and returns the four. Raises SlotError for a value out of range."""
     out = read_settings(home)
+    keep = owner_set(home)
     for key, value in changes.items():
         if value is None:
             continue
@@ -103,10 +114,11 @@ def write_settings(home, changes: dict) -> dict:
             low, high = LIMITS[key]
             raise SlotError(f"{key.replace('_', ' ')} must be a whole number from {low} to {high}")
         out[key] = good
+        keep.add(key)
     path = settings_path(home)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(out, indent=2) + "\n", encoding="utf-8")
+    tmp.write_text(json.dumps({k: out[k] for k in DEFAULTS if k in keep}, indent=2) + "\n", encoding="utf-8")
     os.replace(tmp, path)
     ensure_slot_files(home, out)
     return out

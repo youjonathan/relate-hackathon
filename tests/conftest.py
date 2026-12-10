@@ -11,6 +11,9 @@ from gatekeeper.store import Store
 
 # No test, and no process a test starts, may open a browser on the machine (start.open_in_browser).
 os.environ["RELATE_NO_BROWSER"] = "1"
+# a stand-in load reading for the switch laptop_slots: a busy test machine never makes a run take nothing; a test of the
+# load line gives its own reading (tests/test_laptop_slots.py)
+os.environ["RELATE_TEST_LOAD"] = "0"
 
 # No test, and no process a test starts, may write the demo tests' lock files into the real home: one temporary
 # folder for the whole session, set here so every `up` a test starts inherits it (test_always_on.ENV copies this
@@ -143,6 +146,12 @@ def demo_tests_off(monkeypatch, tmp_path_factory):
 def overnight_off(monkeypatch, tmp_path_factory):
     """The `overnight` switch off, every other switch as the shipped file has it, the same way as `off` does for `talk`."""
     _switches_off(monkeypatch, tmp_path_factory, "overnight")
+
+
+@pytest.fixture
+def laptop_slots_off(monkeypatch, tmp_path_factory):
+    """The `laptop_slots` switch off (no slots, no load line, no clean-up after a crash), every other switch as shipped."""
+    _switches_off(monkeypatch, tmp_path_factory, "laptop_slots")
 
 
 @pytest.fixture

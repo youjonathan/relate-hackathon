@@ -403,7 +403,7 @@ def cmd_start(args) -> int:
         allowed = slots.read_settings(kit.home)["helpers"]
         if asked is None:
             helpers = allowed
-        elif helpers > allowed:
+        elif helpers > allowed and "helpers" in slots.owner_set(kit.home):
             notes.append(f"this laptop allows {allowed} helper{'' if allowed == 1 else 's'} at once "
                          f"(all-nighter laptop), so the run has {allowed}, not {helpers}")  # stand-in words (picks page)
             helpers = allowed
@@ -659,10 +659,10 @@ class Night:
         return bool(self.settings.get("laptop_slots"))
 
     def helper_limit(self) -> int:
-        """Helpers at once: the run's number, and never more than the laptop's own, read again each time (its owner may
-        lower it during the night)."""
+        """Helpers at once: the run's number, and never more than the laptop's own when its owner saved one, read again
+        each time (its owner may lower it during the night)."""
         limit = int(self.settings["helpers"])
-        if self.laptop_slots:
+        if self.laptop_slots and "helpers" in slots.owner_set(self.kit.home):
             limit = min(limit, int(slots.read_settings(self.kit.home)["helpers"]))
         return limit
 
