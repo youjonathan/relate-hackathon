@@ -45,7 +45,7 @@ async function startGithub(env = {}) {
     const get = async (p) => (await fetch(base + p)).json();
     return {
       port, pid: child.pid, base, stdout: () => out,
-      keys: () => get('/_keys'), count: async () => (await get('/_count')).requests,
+      keys: () => get('/_keys'), scopes: () => get('/_scopes'), count: async () => (await get('/_count')).requests,
       async stop() { if (!exited) { process.kill(child.pid); await gone; } },
     };
   }
@@ -118,7 +118,8 @@ test('a sign-in with the switch on keeps the permission in one Keychain item and
     const record = await mac.kept().read();
     assert.equal(record.login, 'emma-gh');
     assert.equal(record.id, '7001');
-    assert.ok(record.scope.split(/[,\s]+/).includes('repo'), record.scope);
+    assert.deepEqual(record.scope.split(/[,\s]+/).filter(Boolean), ['write:ssh_signing_key']);
+    assert.deepEqual(await gh.scopes(), ['write:ssh_signing_key']);   // the request asked for the signing key and nothing else
     assert.equal(record.refresh_token, undefined);
     assert.equal((await gh.keys()).length, 1);   // and the signing key was registered once
     assert.equal(mac.store().identity().login, 'emma-gh');
@@ -201,12 +202,12 @@ test('another GitHub account on a signed-in Mac is refused, nothing is kept, and
   });
 });
 
-test('when GitHub does not grant the repo permission the run ends in an error with nothing kept and no key made', async () => {
+test('when GitHub grants something without the signing-key permission the run ends in an error with nothing kept and no key made', async () => {
   await onAMac(async (mac) => {
-    const gh = await mac.github({ STANDIN_GITHUB_SCOPE: 'write:ssh_signing_key' });
+    const gh = await mac.github({ STANDIN_GITHUB_SCOPE: 'read:user' });
     const r = await mac.signIn(gh, { keep: mac.kept() });
     assert.equal(r.phase, 'error');
-    assert.match(r.message, /repository permission/);
+    assert.match(r.message, /signing key/);
     assert.equal(await mac.kept().has(), false);
     assert.deepEqual(mac.items(), {});
     assert.equal(mac.store().identity(), null);

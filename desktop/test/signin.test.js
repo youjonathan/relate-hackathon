@@ -116,9 +116,9 @@ function ghKeep(tokens, { login = 'emma-gh', id = 77, interval = 0.01 } = {}) {
 }
 const keepStore = (over = {}) => { const k = { saved: [], forgot: 0, order: [] }; return Object.assign(k, { async save(r) { k.order.push('keep.save'); k.saved.push(r); }, async forget() { k.order.push('keep.forget'); k.forgot++; return true; } }, over); };
 const makeKeep = (g, store, keep, extra = {}) => createSignIn({ fetch: g.fetch, base: 'http://b', api: 'http://a', clientId: 'cid', productName: 'p', store, onSignedIn: async () => {}, keep, ...extra });
-const GRANTED = { access_token: KEPT_TOKEN, scope: 'repo,write:ssh_signing_key' };
+const GRANTED = { access_token: KEPT_TOKEN, scope: 'write:ssh_signing_key' };
 
-test('a run with keep asks for the key and repo, keeps one record, and the token is never in the state', async () => {
+test('a run with keep asks for the signing key only, keeps one record, and the token is never in the state', async () => {
   const g = ghKeep([{ error: 'authorization_pending' }, GRANTED]);
   const keep = keepStore(); const store = memoryStore();
   const s = makeKeep(g, store, keep);
@@ -127,7 +127,7 @@ test('a run with keep asks for the key and repo, keeps one record, and the token
   await s.start();
   clearInterval(watch);
   seen.push(JSON.stringify(s.state));
-  assert.equal(new URLSearchParams(g.forms.find((f) => f.url.endsWith('/device/code')).body).get('scope'), 'write:ssh_signing_key repo');
+  assert.equal(new URLSearchParams(g.forms.find((f) => f.url.endsWith('/device/code')).body).get('scope'), 'write:ssh_signing_key');
   assert.equal(keep.saved.length, 1);
   assert.equal(keep.saved[0].access_token, KEPT_TOKEN);
   assert.equal(keep.saved[0].login, 'emma-gh');
@@ -137,8 +137,8 @@ test('a run with keep asks for the key and repo, keeps one record, and the token
   assert.ok(seen.every((t) => !t.includes(KEPT_TOKEN) && !t.includes('access_token')));
 });
 
-test('a run with keep ends in a plain error, with the token nowhere in the state, when repo was not granted', async () => {
-  const g = ghKeep([{ access_token: KEPT_TOKEN, scope: 'write:ssh_signing_key' }]);
+test('a run with keep ends in a plain error, with the token nowhere in the state, when GitHub granted something without the signing-key permission', async () => {
+  const g = ghKeep([{ access_token: KEPT_TOKEN, scope: 'read:user' }]);
   const keep = keepStore(); const store = memoryStore();
   const s = makeKeep(g, store, keep);
   await s.start();

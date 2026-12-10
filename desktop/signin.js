@@ -34,7 +34,7 @@ function createSignIn({ fetch, base, api, clientId, productName, store, onSigned
       while (!token) {
         state.phase = 'starting';
         try {
-          const code = await github.requestDeviceCode(keep ? { fetch, base, clientId, scope: github.KEEP_SCOPE } : { fetch, base, clientId });
+          const code = await github.requestDeviceCode({ fetch, base, clientId });
           if (!mine()) return;
           state.code = code.userCode;
           state.verification = `${base}/login/device`;

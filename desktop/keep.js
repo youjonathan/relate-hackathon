@@ -1,5 +1,5 @@
 'use strict';
-// Keeps GitHub's access token (the `repo` permission) in ONE item of the Mac's login Keychain, so reopening
+// Keeps GitHub's access token (the permission to add a signing key) in ONE item of the Mac's login Keychain, so reopening
 // the app or joining a second project needs no new sign-in; signing out removes the item. The token goes to the
 // Keychain program only on its stdin (`security -i`), never in an argv, an environment, a log or a message.
 // The Keychain program is passed in: tests use the stand-in desktop/test/standin/security.js, never the real one.
