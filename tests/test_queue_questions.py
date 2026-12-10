@@ -110,8 +110,7 @@ def test_the_raise_card_names_the_helper_and_falls_back_to_a_helper(monkeypatch)
 
 
 def test_the_raise_item_needs_the_questions_switch(monkeypatch):
-    for switches in ("",):
-        assert [i for i in built(monkeypatch, switches) if i["kind"] == "raised"] == [], switches
+    assert [i for i in built(monkeypatch, "") if i["kind"] == "raised"] == []
 
 
 def test_a_dismissed_raise_leaves_and_a_raise_with_a_part_names_it(monkeypatch):

@@ -311,7 +311,9 @@ def test_in_wide_talk_every_translucent_bubble_and_pill_sits_on_the_glass_colour
     css = (APP / "talk-dock.css").read_text(encoding="utf-8")
     glass = re.search(r"\.sky-on \.td::before\{[^}]*?(rgb\(\d+,\d+,\d+\))", css).group(1)
     for sel in (r"\.sky-on \.td-wide-wrap \.tc-b", r"\.sky-on \.td-wide-wrap :is\(\.tc-me,\.tc-other\) \.tc-b",
-                r"\.sky-on \.td-wide-wrap \.tc-pill:not\(\.tc-open\)", r"\.sky-on \.td-wide-wrap \.tc-pill:not\(\.tc-open\):hover"):
+                r"\.sky-on \.td-wide-wrap \.tc-pill:not\(\.tc-open\)", r"\.sky-on \.td-wide-wrap \.tc-pill:not\(\.tc-open\):hover",
+                r"\.sky-on \.td-wide-wrap \.tc-pill\.tc-open", r"\.sky-on \.td-wide-wrap \.tc-pill\.tc-open:hover",
+                r"\.sky-on \.td-wide-wrap \.tc-edit-t", r"\.sky-on \.td-wide-wrap \.td-ph"):
         m = re.search(sel + r"\{background:linear-gradient\([^{}]*\),(rgb\(\d+,\d+,\d+\))\}", css)
         assert m, sel
         assert m.group(1) == glass

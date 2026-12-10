@@ -73,6 +73,7 @@ A screen registered with `built: false` shows the frame and its top bar and an e
 - `App.watch(path, everyMs, onAnswer)` fetches `path` now and every `everyMs` while the screen is shown, keeps the last good answer, calls `onAnswer(json)` and redraws. It returns `{stop(), last()}`. The frame stops every watch a screen started when the screen is left. A failed fetch keeps the last good answer.
 - `App.screenDef(name)` returns the definition object registered for `name` (`null` for a name no screen has registered), the same object the frame calls. A screen hangs its plain functions on its own definition (`def.parse = function ...`) so a test reaches them through the harness's `eval` step (`tests/js/app_harness.cjs`).
 - `App.get(path)` is a promise of the JSON; `App.post(path, obj)` is a promise of `{status, body}` (a JSON body, `Content-Type: application/json`, same origin); `App.go(hash)` navigates; `App.redraw()` draws again now.
+- `App.util` holds what every screen shares: `esc`, `ico`, `ICON`, `setHtml` (sets only when the HTML changed), `clockTime`, `dur`, `plural`, `cutShort`, `first` (a name's capital first letter), `personName`, `programName`, `isMine(helper)`, `ownerOf(helper)`, `helperLetter(helper)`, `avatar(letter)`, `pill(kind, text)`, `versionNumber(versions, id)` and `topRight(searchLabel)`.
 ### Display rules
 
 - A person's name: written all in lower case it is shown with a capital first letter (`jonathan` is `Jonathan`); any other name as stored. The Graph shows the signer so ("Jonathan at 11:02").
@@ -239,7 +240,7 @@ With the research switch on, the Event screen's read view also reads `GET /api/r
 
 ### The queue
 
-There is no screen for the queue now: the side bar has no "Your turn" row and no panel draws. The server still keeps it (`GET /api/queue`, `docs/page-data.md`), because the chat's "Next" offers read it (`docs/talk.md`). The card "Is this the same thing?" (kind `same-thing`) is one of its items, made when two helpers' work each adds or creates a different thing of one kind and the `built` switch is on; it has no screen.
+The queue has no screen. The server keeps it (`GET /api/queue`, `docs/page-data.md`), because the chat's "Next" offers read it (`docs/talk.md`). The card "Is this the same thing?" (kind `same-thing`) is one of its items, made when two helpers' work each adds or creates a different thing of one kind and the `built` switch is on.
 
 ### AI decided and Overturn
 

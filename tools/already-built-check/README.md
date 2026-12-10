@@ -1,6 +1,6 @@
 # Already built check
 
-What helpers hear when two of them touch the same thing, on a fresh team copy holding one story. The card that asked "Is this the same thing?" had its screen in the side bar's "Your turn" panel; that panel is gone, so the card has no screen now and no browser check of it.
+What helpers hear when two of them touch the same thing, on a fresh team copy holding one story. The card "Is this the same thing?" has no screen, so there is no browser check of it.
 
 ## `heard.py`
 Plays the design's story with a real `up` and the real hooks and saves what each hook adds as `heard.txt`. From the repo root:
