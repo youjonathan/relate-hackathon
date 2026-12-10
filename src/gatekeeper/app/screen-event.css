@@ -116,3 +116,12 @@ body.td-open .ev-row2{flex-direction:column;overflow-y:auto}
 body.td-open .ev-row2>.ev-wrap{flex:none;overflow:visible}
 body.td-open .ev-side{width:auto;flex:none;border-left:0;border-top:1px solid var(--line);padding:28px 49px 32px;overflow:visible}
 .ev-sq{display:inline-block;vertical-align:middle;border-radius:2px;margin-right:4px}   /* the mark for a step whose test failed: square, so not the round dot of a cut */
+/* the countdown on the band (docs/event-screen.md): over the band's left side, in the read view only; tabular figures so it does not jiggle as it ticks */
+.ev-col{position:relative;container-type:inline-size}
+.ev-cd{margin-bottom:8px;font:600 15px/22px var(--font-text);font-variant-numeric:tabular-nums;color:var(--text);white-space:nowrap}
+.sky-on .ev-col:not(:has(.ev-empty))>.ev-cd{position:absolute;top:0;left:22%;height:40px;margin:0;font-size:16px;line-height:40px;pointer-events:none;
+  text-shadow:0 1px 3px rgba(10,18,46,.9),0 0 10px rgba(10,18,46,.7)}
+/* the longest line ("Deadline passed 123 hr 59 min 59 sec ago", 40 characters, about 22 em at 0.55 em each) must stay on the band: under a 451 px
+   column it starts at the band's left padding (12 px), 16 px type then fits from 376 px; under 376 px the type is 13 px (286 px, fits from 298 px) */
+@container (max-width: 450px){ .sky-on .ev-col:not(:has(.ev-empty))>.ev-cd{left:12px} }
+@container (max-width: 375px){ .sky-on .ev-col:not(:has(.ev-empty))>.ev-cd{font-size:13px} }
