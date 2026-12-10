@@ -397,7 +397,7 @@ def test_app_js_lists_a_real_laptop_that_has_only_read_its_teammates_records():
 def test_app_js_version_tag_comes_from_bloom_and_is_left_out_without_it():
     assert '<span class="tag">v2</span>' in run_app()["els"]["props"]
     without = run_app({"bloom": {"versionNumber": False}})["els"]["props"]
-    assert 'class="tag"' not in without and "You paste earlier copies" in without
+    assert 'class="tag"' not in without and "You paste copies from the…" in without
 
 
 def test_app_js_draws_again_every_second_with_a_fresh_view():

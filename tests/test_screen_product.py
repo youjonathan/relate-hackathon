@@ -259,7 +259,7 @@ def test_dropped_rows():
     assert 'class="mk goes"' in account
     assert "Copies go only between your own phone and…" in account
     assert "matthew-codex-1" in account and '<span class="dot stop"></span>Stopped' in account
-    assert "iOS does not let an app read the clipboard in the…" in saver
+    assert "iOS does not let an app read the clipboard in…" in saver
     assert 'class="who"></span>' in saver and 'class="end"></span>' in saver
     assert "Dropped with Background saver." in alerts and "emma-claude" in alerts and "Stopped" in alerts
 
