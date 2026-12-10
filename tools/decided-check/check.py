@@ -52,10 +52,10 @@ install_slip(copy, data, keys.sign(owner, data))
 store_helper_key(copy, T.L, hk[0])
 '''
 
-LEFT = {"chose": "The calendar link in reminders", "why": "Reminders go out by text only", "over": "Reminders by text and a calendar link"}
-CHOICE = {"chose": "Text message sign-up first", "why": "Volunteers answer texts within minutes", "over": "Email link sign-up"}
-WORDS = "Add the calendar link back"
-HELPER_FOLDER, HELPER_SESSION, HELPER_TASK = "emma-claude", "1", "Text sign-up"   # the helper session as the saved example shows its helpers
+LEFT = {"chose": "Images; only text and links are saved", "why": "Images made the keyboard row slow to open", "over": "Saving every kind of copy"}
+CHOICE = {"chose": "Copies clear after 8 hours unless pinned", "why": "The Mac's own clipboard history kept copies for up to 8 hours", "over": "Keeping every copy forever"}
+WORDS = "Add images back"
+HELPER_FOLDER, HELPER_SESSION, HELPER_TASK = "emma-claude", "1", "Copy history"   # the helper session as the saved example shows its helpers
 
 
 def say(line):
@@ -197,10 +197,10 @@ def main():
                 say("== 1. a fresh team copy, the passkey, a first version with parts")
                 page.goto(base + "#/new")
                 page.wait_for_selector('[data-f="name"]')
-                page.fill('[data-f="name"]', "Shift Match")
-                page.fill('[data-f="sentence"]', "Volunteers sign up for food bank shifts in an app")
-                page.fill('[data-f="product"]', "A food bank fills its volunteer shifts in an app.")
-                for i, n in enumerate(["Sign-up", "Reminders"], 1):
+                page.fill('[data-f="name"]', "Clipboard")
+                page.fill('[data-f="sentence"]', "An app saves everything you copy, so you can paste it again later")
+                page.fill('[data-f="product"]', "Everything you copy on your iPhone is saved in one app. The app watches the clipboard and tells you each time it saves a copy; you sign in so your copies follow you to your laptop.")
+                for i, n in enumerate(["History", "Laptop link"], 1):
                     page.click('[data-nw="add"]')
                     page.fill('[data-f="at:%d"]' % i, n)
                 page.click('[data-nw="review"]')
@@ -226,7 +226,7 @@ def main():
                 graph = until(lambda: (lambda g: g if g.get("parts") else None)(api("/api/graph?version=" + first["id"])[1]), "the graph of the first version")
                 parts = sorted(it["name"] for it in graph["items"] if it["kind"] == "Choice")
                 sw = api("/api/switches")[1]
-                check(first["signer"] == "jonathan" and "Sign-up" in parts and sw.get("talk") is True and sw.get("decided") is True,
+                check(first["signer"] == "jonathan" and "History" in parts and sw.get("talk") is True and sw.get("decided") is True,
                       "1: a fresh team copy with a first version confirmed by jonathan, parts %s; /api/switches says talk %s and decided %s" % (parts, sw.get("talk"), sw.get("decided")))
                 if args.until < 2:
                     return finish(errors, out)
@@ -239,9 +239,9 @@ def main():
                 start_in = {"session_id": session, "cwd": str(folder), "hook_event_name": "SessionStart", "source": "startup"}
                 d = hooks_cmd("run", "--copy", str(laptop), "--mode", "tell", "--person", "jonathan", cwd=folder, inp=json.dumps(start_in))
                 check(d.returncode == 0, "2: the hooks recorded the helper's session (SessionStart, exit %d) %s" % (d.returncode, d.stderr.strip()[:200]))
-                part = next(it["id"] for it in graph["items"] if it["kind"] == "Choice" and it["name"] == "Sign-up")
+                part = next(it["id"] for it in graph["items"] if it["kind"] == "Choice" and it["name"] == "History")
                 d = hooks_cmd("claim", "--copy", str(laptop), "--session", session, "--folder", str(folder), "--choice", part, HELPER_TASK, cwd=folder)
-                check(d.returncode == 0 and "Recorded the task" in d.stdout, "2: `hooks claim` takes the task %r under Sign-up %s" % (HELPER_TASK, (d.stdout + d.stderr).strip()[:160]))
+                check(d.returncode == 0 and "Recorded the task" in d.stdout, "2: `hooks claim` takes the task %r under History %s" % (HELPER_TASK, (d.stdout + d.stderr).strip()[:160]))
                 for spec, extra in ((CHOICE, []), (LEFT, ["--left-out"])):
                     cmd = ["decide", "--copy", str(laptop), "--session", session, "--folder", str(folder), "--chose", spec["chose"], "--why", spec["why"], "--over", spec["over"]] + extra
                     d = hooks_cmd(*cmd, cwd=folder)
