@@ -402,6 +402,6 @@ def test_event_deadline_of_a_folder_that_is_not_a_copy_is_none(tmp_path):
     assert choose._event_deadline(tmp_path) is None
 
 
-def test_event_deadline_is_read_from_a_real_copy_with_an_event(world, clock):  # noqa: F811
-    with_event(world, clock)
-    assert choose._event_deadline(world.laptop) == DEADLINE[0] == "2026-12-12T02:00:00Z"
+def test_event_deadline_is_read_from_a_real_copy_with_an_event(event_world, clock):
+    with_event(event_world, clock)
+    assert choose._event_deadline(event_world.laptop) == DEADLINE[0] == "2026-12-12T02:00:00Z"

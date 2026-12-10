@@ -182,7 +182,7 @@ def test_control_and_direction_characters_are_refused(char):
     with pytest.raises(runchange.RunChangeError):
         runchange.check_value("test", f"make{char}test")
     with pytest.raises(runchange.RunChangeError):
-        runchange._line(f"Emma{char}", "name of who asked", 100, True)
+        runchange._line(f"Em{char}ma", "name of who asked", 100, True)
     assert runchange.check_value("test", "make test café") == "make test café"
 
 

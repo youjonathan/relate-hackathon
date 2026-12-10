@@ -112,7 +112,7 @@ def _workflows(root: Path):
         return None
     for name in names:
         text = _read(root, f".github/workflows/{name}")
-        for line in (text or "").splitlines():
+        for line in (text or "").replace("\r\n", "\n").split("\n"):   # not splitlines(): it also splits at U+0085 and U+2028
             m = _CI_RUN.match(line)
             if not m:
                 continue
