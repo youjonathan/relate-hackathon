@@ -1,0 +1,159 @@
+"""The app brings itself to the team's release, from the Python side (docs/releases.md, "The team's release"): two kit
+checkouts at two tags, cloned from a local bare repo in temporary folders; `join` from the older kit to an owner on the
+newer says `release` and exits 3, and goes through once the kit is checked out at the team's tag (what the app's update
+does); the same from newer to older; and an owner whose marker moves to a new release makes `desktop release HOME` say
+behind. No install, no network, no real key or keychain."""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from gatekeeper import invitecodes, keys, teamrelease
+from test_team_release import Team, make_home  # noqa: F401  (Team is the owner and teammate copies)
+
+REPO = Path(__file__).resolve().parent.parent
+OLD, NEW = "v1.0.0", "v1.1.0"
+KINDS_SHA = __import__("hashlib").sha256((REPO / "kinds" / "team.toml").read_bytes()).hexdigest()
+
+
+def git(cwd, *args, env):
+    return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True, env=env).stdout.strip()
+
+
+class Kits:
+    """A bare remote with two tagged commits of the kit's code, and the folders this test checks them out in."""
+
+    def __init__(self, tmp_path):
+        self.tmp = tmp_path
+        (tmp_path / "home").mkdir()
+        self.env = {"HOME": str(tmp_path / "home"), "PATH": os.environ["PATH"], "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t",
+                    "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t", "GIT_CONFIG_GLOBAL": "/dev/null",
+                    "DO_NOT_TRACK": "1"}
+        work = tmp_path / "work"
+        work.mkdir()
+        git(work, "init", "-q", "-b", "main", env=self.env)
+        shutil.copytree(REPO / "src", work / "src", ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copytree(REPO / "kinds", work / "kinds")
+        self.bare = tmp_path / "remote.git"
+        git(tmp_path, "init", "-q", "--bare", str(self.bare), env=self.env)
+        git(work, "remote", "add", "origin", str(self.bare), env=self.env)
+        for tag in (OLD, NEW):
+            (work / "VERSION").write_text(tag)
+            git(work, "add", ".", env=self.env)
+            git(work, "commit", "-q", "-m", tag, env=self.env)
+            git(work, "tag", tag, env=self.env)
+        git(work, "push", "-q", "origin", "main", "--tags", env=self.env)
+
+    def kit(self, name, tag):
+        folder = self.tmp / name
+        git(self.tmp, "clone", "-q", str(self.bare), str(folder), env=self.env)
+        self.checkout(folder, tag)
+        return folder
+
+    def checkout(self, folder, tag):
+        git(folder, "checkout", "-q", "--detach", tag, env=self.env)
+
+    def run(self, kit, module, *args, home=None):
+        env = {**self.env, "PYTHONPATH": str(kit / "src")}
+        if home is not None:
+            env["HOME"] = str(home)
+        return subprocess.run([sys.executable, "-m", module, *args], cwd=self.tmp, env=env, capture_output=True, text=True, timeout=180)
+
+
+@pytest.fixture
+def kits(tmp_path):
+    return Kits(tmp_path)
+
+
+def owner_code(release_ref):
+    """The code an owner on `release_ref` makes (the kit's own `make_code`; nothing of the owner's machine is needed)."""
+    public = keys.generate_keypair()[1]
+    return invitecodes.make_code(public, KINDS_SHA, "emma-laptop", "0123456789abcdef", None, None, release_ref, "jonathan-laptop")
+
+
+def events_of(out):
+    return [json.loads(line) for line in out.splitlines() if line.strip()]
+
+
+@pytest.mark.parametrize("have, team", [(OLD, NEW), (NEW, OLD)])
+def test_a_join_from_a_kit_on_another_release_says_release_makes_nothing_and_goes_through_after_the_update(kits, tmp_path, have, team):
+    kit = kits.kit("kit", have)
+    code = owner_code(team)
+    joiner_home = tmp_path / "emma-home"
+    joiner_home.mkdir()
+
+    # the kit is on another release: one event, exit 3, nothing made
+    first = kits.run(kit, "gatekeeper.join", code, "--events", "--no-project", home=joiner_home)
+    assert first.returncode == 3, first.stderr
+    found = events_of(first.stdout)
+    assert found == [{"event": "release", "team": team, "have": have, "words": f"Your team is on All-Nighter {team}: Update"}]
+    assert not (joiner_home / ".local").exists()
+
+    # the same words and the line that updates, for a person at a terminal
+    plain = kits.run(kit, "gatekeeper.join", code, "--no-project", home=joiner_home)
+    assert plain.returncode == 3
+    assert f"Your team is on All-Nighter {team}: Update" in plain.stdout
+    assert f"install.sh --release {team}" in plain.stdout and "Nothing was made" in plain.stdout
+    assert not (joiner_home / ".local").exists()
+
+    # the app updates the kit to the team's release (here: the checkout); the same join line goes through
+    kits.checkout(kit, team)
+    second = kits.run(kit, "gatekeeper.join", code, "--events", "--request-only", "--no-project", home=joiner_home)
+    assert second.returncode == 0, second.stdout + second.stderr
+    assert all(e["event"] != "release" for e in events_of(second.stdout))
+    assert list(joiner_home.rglob("requests/emma-laptop.json")), second.stdout   # the join made its request
+
+
+def test_a_development_copy_is_named_by_its_commit_and_a_code_without_a_release_still_joins(kits, tmp_path):
+    kit = kits.kit("kit", OLD)
+    commit = git(kit, "rev-parse", f"{NEW}^{{commit}}", env=kits.env)
+    joiner_home = tmp_path / "emma-home"
+    joiner_home.mkdir()
+    # an owner on a development copy names its full commit id; the kit at a tag is told apart from it
+    result = kits.run(kit, "gatekeeper.join", owner_code(commit), "--events", "--no-project", home=joiner_home)
+    assert result.returncode == 3
+    assert events_of(result.stdout) == [{"event": "release", "team": commit, "have": OLD,
+                                         "words": f"Your team is on a development copy ({commit[:7]}): Update"}]
+    # a code made before codes named a release goes through whatever the kit is on
+    public = keys.generate_keypair()[1]
+    old_code = invitecodes.make_code(public, KINDS_SHA, "emma-laptop", "0123456789abcdef")
+    result = kits.run(kit, "gatekeeper.join", old_code, "--events", "--request-only", "--no-project", home=joiner_home)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_a_code_with_no_release_and_other_kinds_says_the_team_is_on_another_version(kits, tmp_path):
+    kit = kits.kit("kit", OLD)
+    public = keys.generate_keypair()[1]
+    code = invitecodes.make_code(public, "f" * 64, "emma-laptop", "0123456789abcdef")
+    result = kits.run(kit, "gatekeeper.join", code, "--no-project", home=tmp_path)
+    assert result.returncode == 1
+    assert "another version of All-Nighter" in result.stderr and "new invite" in result.stderr
+    assert "same commit" not in result.stderr
+
+
+def test_an_owner_whose_marker_moves_to_a_new_release_makes_desktop_release_say_behind(kits, tmp_path):
+    kit = kits.kit("kit", OLD)
+    (tmp_path / "team").mkdir()
+    team = Team(tmp_path / "team")
+    home = make_home(team, tmp_path / "emma-home", "join")
+    owner, helper = team.copy("jonathan-laptop"), "jonathan-laptop-helper"
+
+    def ask():
+        done = kits.run(kit, "gatekeeper.desktop", "release", str(home))
+        assert done.returncode == 0, done.stderr
+        return json.loads(done.stdout)
+
+    assert ask() == {"team": None, "have": OLD, "behind": False, "quiet": True, "words": ""}
+    teamrelease.write_marker(owner, helper, team.shared, OLD)
+    now = ask()
+    assert now["team"] == OLD and now["have"] == OLD and now["behind"] is False and now["words"] == ""
+    teamrelease.write_marker(owner, helper, team.shared, NEW)   # the owner moved the project to a new release
+    now = ask()
+    assert now == {"team": NEW, "have": OLD, "behind": True, "quiet": True, "words": f"Your team is on All-Nighter {NEW}: Update"}
+    kits.checkout(kit, NEW)   # the app updated this laptop
+    assert ask()["behind"] is False

@@ -215,7 +215,7 @@ def parse_code(text: str) -> dict:
         raise JoinError("the code does not check out (a character is wrong or missing); copy it again from the "
                         "owner. Nothing was made")
     prefix, key, kinds_sha, name, invite = parts[:5]
-    invite, team_release, owner_copy = _split_release(invite)
+    invite, team_release, owner_copy = _split_release(invite, prefix == GIT_CODE_PREFIX)
     repo = branch_prefix = None
     if prefix == GIT_CODE_PREFIX:
         invite, colon, rest = invite.partition(":git:")
@@ -244,20 +244,22 @@ def parse_code(text: str) -> dict:
             "prefix": branch_prefix if repo else None, "release": team_release, "owner_copy": owner_copy}
 
 
-def _split_release(invite_part: str) -> tuple[str, str | None, str | None]:
-    """`<rest>:rel:<release, base64url>:<owner copy>` as `(rest, release, owner copy)`; a part with no `:rel:` is
+def _split_release(invite_part: str, git: bool) -> tuple[str, str | None, str | None]:
+    """`<rest>:rel:<release in hex>:<owner copy>` (an rj2 code) or `<invite id>_<release in hex>_<owner copy>` (an rj1
+    code: the installer's check lets an rj1 code hold no colon) as `(rest, release, owner copy)`; a part with neither is
     `(part, None, None)` (a code made before codes named the release). A release that is not a tag or a full commit id,
     or an owner copy that is not a copy name, makes the code unreadable."""
-    rest, colon, tail = invite_part.partition(":rel:")
+    sep = ":rel:" if git else "_"
+    rest, colon, tail = invite_part.partition(sep)
     if not colon:
         return invite_part, None, None
-    raw, _colon, owner = tail.partition(":")
+    raw, _colon, owner = tail.partition(":" if git else "_")
     try:
-        ref = base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4)).decode("ascii")
+        ref = bytes.fromhex(raw).decode("ascii")
         if not release_mod.is_ref(ref):
             raise ValueError(ref)
         return rest, ref, check_name(owner)
-    except (binascii.Error, ValueError, UnicodeDecodeError, JoinError):
+    except (ValueError, UnicodeDecodeError, JoinError):
         raise JoinError("that is not a join code; copy the whole line the owner's `join invite` printed "
                         "(it starts rj1.). Nothing was made") from None
 
@@ -317,15 +319,15 @@ def make_code(owner_public: Ed25519PublicKey, kinds_sha256: str, copy_name: str,
     parts, so a reader that knows only rj1 refuses it by its version, in plain words. A `prefix` other than
     `relate/` (the branch prefix of the team's records, `all-nighter/records/` for a new team) follows the address
     as `:<prefix, base64url>`; without it the code means `relate/`. With `release` (the owner's kit's `release.ref_of`:
-    a tag or a full commit id) and `owner_copy` (the owner's copy name) the invite part ends `:rel:<release,
-    base64url>:<owner copy>`, so the joining kit can bring itself to the team's release; a code without them still
+    a tag or a full commit id) and `owner_copy` (the owner's copy name) the invite part ends `:rel:<release in
+    hex>:<owner copy>` (an rj1 code: `_<release in hex>_<owner copy>`), so the joining kit can bring itself to the team's release; a code without them still
     reads."""
     raw = keys._raw(owner_public)
     key = base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
     if release is not None:
         if not release_mod.is_ref(release) or owner_copy is None:
             raise StartError("a release in a code is a release tag or a full commit id, and comes with the owner's copy name")
-        tail = ":rel:" + base64.urlsafe_b64encode(release.encode("ascii")).decode("ascii").rstrip("=") + ":" + check_name(owner_copy)
+        tail = (":rel:" if repo is not None else "_") + release.encode("ascii").hex() + (":" if repo is not None else "_") + check_name(owner_copy)
     else:
         tail = ""
     if repo is None:
