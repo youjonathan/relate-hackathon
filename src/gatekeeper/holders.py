@@ -49,7 +49,7 @@ ENDED = "MATCH (a:Agent)-[:ENDED]->(e:Ended) RETURN a.id AS agent, max(e.at) AS 
 LISTED = "MATCH (a:Agent)-[:LISTED_BY]->(p:Person) RETURN a.id AS agent, p.name AS by"
 LISTING_ENDED = "MATCH (a:Agent)-[:ENDED_BY]->(p:Person) RETURN a.id AS agent"
 
-HOOKED = ("claude-code", "codex")  # the programs whose helpers run the claim through our hooks on every laptop
+HOOKED = ("claude-code", "codex", "opencode")  # the programs whose helpers run the claim (OpenCode through its plugin)
 SHELLS = {"sh", "bash", "dash", "zsh", "fish", "ksh", "env", "sandbox-exec", "bwrap", "nice", "nohup", "timeout",
           "script", "stdbuf", "relate-hook", ".relate-hook"}
 _AGENT = re.compile(r"\Aagent-(.+)-(?:[0-9a-f]{16}|listed[a-z0-9]+)\Z")
@@ -133,78 +133,138 @@ def proc_path(copy_dir, agent_id: str) -> Path:
     return Path(copy_dir) / FOLDER / f"{agent_key(agent_id)}.json"
 
 
-def _proc_stat(pid: int) -> tuple[str, int, str] | None:
-    """(name, parent pid, start mark) of a running process, or None. Linux reads `/proc`; elsewhere `ps` (LC_ALL=C)."""
-    stat = Path(f"/proc/{pid}/stat")
-    if stat.parent.parent.joinpath("self").exists():
+GONE, UNKNOWN = "gone", "unknown"  # `_proc_stat`'s two answers that are not a running process
+KNOWN_PROGRAMS = {"claude", "node", "codex", "opencode", "bun", "deno"}  # what a claim may name as its program by itself
+
+
+def _proc_stat(pid: int):
+    """(name, parent pid, start mark) of a running process; `GONE` when it is certainly not running (no such process,
+    or a zombie); `UNKNOWN` when it could not be told. Linux reads `/proc`; elsewhere `ps` with LC_ALL=C and TZ=UTC
+    (the start time is printed in the local zone, which may differ between the claim's environment and `up`'s)."""
+    if Path("/proc/self/stat").exists():
         try:
-            text = stat.read_text()
+            text = Path(f"/proc/{pid}/stat").read_text()
+        except FileNotFoundError:
+            return GONE
         except OSError:
-            return None
-        name = text[text.index("(") + 1:text.rindex(")")]
-        fields = text[text.rindex(")") + 2:].split()
-        if fields[0] == "Z":
-            return None
-        return name, int(fields[1]), fields[19]
+            return UNKNOWN
+        try:
+            name = text[text.index("(") + 1:text.rindex(")")]
+            fields = text[text.rindex(")") + 2:].split()
+            if fields[0] == "Z":
+                return GONE
+            return name, int(fields[1]), fields[19]
+        except (ValueError, IndexError):
+            return UNKNOWN
     try:
-        out = subprocess.run(["ps", "-o", "stat=,ppid=,lstart=,comm=", "-p", str(pid)], capture_output=True, text=True,
-                             timeout=5, env={**os.environ, "LC_ALL": "C"}).stdout.strip()
+        done = subprocess.run(["ps", "-o", "stat=,ppid=,lstart=,comm=", "-p", str(pid)], capture_output=True, text=True,
+                              timeout=5, env={**os.environ, "LC_ALL": "C", "TZ": "UTC"})
     except (OSError, subprocess.SubprocessError):
-        return None
+        return UNKNOWN
+    out = done.stdout.strip()
+    if not out:
+        return GONE if done.returncode == 1 and not done.stderr.strip() else UNKNOWN
     words = out.split()
-    if len(words) < 8 or words[0].startswith("Z"):
-        return None
-    return " ".join(words[7:]), int(words[1]), " ".join(words[2:7])
+    if words[0].startswith("Z"):
+        return GONE
+    if len(words) < 8:
+        return UNKNOWN
+    try:
+        return " ".join(words[7:]), int(words[1]), " ".join(words[2:7])
+    except ValueError:
+        return UNKNOWN
 
 
-def program_process(start: int | None = None) -> dict | None:
-    """The program this command runs under: from the parent process up, the first that is not a shell or a wrapper
-    (Claude Code's Bash tool runs the claim in a shell; Codex runs the hook that claims). {"pid", "started"} or None."""
+def program_process(start: int | None = None, known_only: bool = False) -> dict | None:
+    """The program this command runs under: from the parent process up, the first that is not a shell or a wrapper.
+    The session-start hook is run by the program itself, so there any name counts; a claim may run under a helper's own
+    wrapper (`make`, `uv run`...), which exits at once, so with `known_only` a process counts only when its name is a
+    known helper program. {"pid", "started", "name"} or None."""
     pid = start if start is not None else os.getppid()
-    for _ in range(8):
+    for _ in range(12):
         if pid <= 1:
             return None
         st = _proc_stat(pid)
-        if st is None:
+        if not isinstance(st, tuple):
             return None
         name, parent, started = st
-        if os.path.basename(name).lstrip("-") not in SHELLS:
-            return {"pid": pid, "started": started}
-        pid = parent
+        base = os.path.basename(name).lstrip("-")
+        if base not in SHELLS and (not known_only or base in KNOWN_PROGRAMS):
+            return {"pid": pid, "started": started, "name": base}
+        pid = parent  # a shell, or (with `known_only`) a wrapper: walk on up
     return None
 
 
-def remember_process(copy_dir, agent_id: str, proc: dict | None) -> None:
-    """Keep the claiming program's process for the Agent on this laptop (best effort: a sandbox that keeps the helper
-    out of the copy folder leaves no file, and then only the record can free the part)."""
-    if not proc:
-        return
+def _kept(copy_dir, agent_id: str) -> dict:
+    try:
+        data = json.loads(proc_path(copy_dir, agent_id).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _write_kept(copy_dir, agent_id: str, data: dict) -> None:
     path = proc_path(copy_dir, agent_id)
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"agent": agent_id, **proc, "at": time.time()}), encoding="utf-8")
+        tmp.write_text(json.dumps({"agent": agent_id, **data}), encoding="utf-8")
         os.replace(tmp, path)
     except OSError:
         pass
 
 
+def remember_process(copy_dir, agent_id: str, proc: dict | None, replace: bool = True) -> None:
+    """Keep the Agent's program process on this laptop (best effort: a sandbox that keeps the helper out of the copy
+    folder leaves no file, and then only the record can free the part). The session-start hook replaces it (a resumed
+    session is a new process); a claim only fills it in when nothing is kept (`replace` False)."""
+    if not proc:
+        return
+    kept = _kept(copy_dir, agent_id)
+    if kept.get("pid") and not replace:
+        return
+    _write_kept(copy_dir, agent_id, {**kept, "pid": proc["pid"], "started": proc["started"],
+                                     "name": proc.get("name", ""), "at": time.time()})
+
+
+def remember_branch(copy_dir, agent_id: str, part: str, branch: str | None) -> None:
+    """Keep the branch the Agent's working folder was on when it claimed the part: the give-back note goes there and
+    nowhere else."""
+    kept = _kept(copy_dir, agent_id)
+    branches = kept.get("branches") if isinstance(kept.get("branches"), dict) else {}
+    branches[part] = branch or ""
+    _write_kept(copy_dir, agent_id, {**kept, "branches": branches})
+
+
+def claimed_branch(copy_dir, agent_id: str, part: str) -> str | None:
+    branches = _kept(copy_dir, agent_id).get("branches")
+    got = branches.get(part) if isinstance(branches, dict) else None
+    return got if isinstance(got, str) and got else None
+
+
 def process_gone(copy_dir, agent_id: str) -> bool:
-    """True only when this laptop kept the Agent's program process and that process is not running now (or its id now
-    belongs to a later process). No file, or a file that cannot be read, is False: never free a part on a guess."""
+    """True only when this laptop kept the Agent's program process and that process is certainly not running now (or
+    its id now belongs to a later process). No file, a file that cannot be read, or a process that cannot be looked at
+    is False: never free a part on a guess."""
+    kept = _kept(copy_dir, agent_id)
     try:
-        kept = json.loads(proc_path(copy_dir, agent_id).read_text(encoding="utf-8"))
         pid, started = int(kept["pid"]), str(kept["started"])
-    except (OSError, ValueError, KeyError, TypeError):
+    except (KeyError, ValueError, TypeError):
         return False
     st = _proc_stat(pid)
-    return st is None or st[2] != started
+    if st == GONE:
+        return True
+    return isinstance(st, tuple) and st[2] != started
 
 
 def overnight_gone(copy_dir) -> set[str]:
     """Session ids of this kit's All-Nighter helpers whose run says they are not running or whose process groups are gone
-    (`runner.stale_sessions`, read from the run folders beside the copy)."""
+    (`runner.stale_sessions`, read from the run folders beside the copy). Nothing when `ps` cannot list processes: a
+    listing that failed would make every helper look gone."""
     try:
+        listing = subprocess.run(["ps", "-ax", "-o", "pid="], capture_output=True, text=True, timeout=10)
+        if listing.returncode or not listing.stdout.strip():
+            return set()
         from .overnight import runner
         return runner.stale_sessions(Path(copy_dir).resolve().parent)
     except Exception:
@@ -231,7 +291,7 @@ def gone_reason(copy_dir, me: str, holder: dict, overnight=None) -> str | None:
 WHY_APART = ("{a} and {b} took it on two laptops whose copies had not swapped records yet, so neither claim "
              "could be turned away.")
 # stand-in words (picks page)
-WHY_NO_HOOKS = "{a} works without the claim check (a listed or OpenCode helper), so nothing turned the second take away."
+WHY_NO_HOOKS = "{a} was listed by a person and runs no claim check, so nothing turned the second take away."
 # stand-in words (picks page)
 WHY_SAME_TIME = "Both took it before either claim was checked (the check was off, or both claimed at the same moment)."
 

@@ -83,15 +83,22 @@ def ready(world, ups):
 
 
 def held_by_program(world, session, part, folder):
-    """Run the claim under a stand-in program process that stays alive (as a helper's program does while a long test
-    call runs); returns the Popen. The claim's parent process is that program."""
+    """A stand-in program process that starts the session (its session-start hook keeps this process as the session's
+    program, as Claude Code's own process is kept) and claims the part, then stays alive, as a helper's program does
+    while one long test call runs. Returns the Popen."""
+    start = json.dumps({"session_id": session, "cwd": str(folder), "hook_event_name": "SessionStart", "source": "resume"})
+    hook_cmd = [sys.executable, "-m", "gatekeeper.hooks", "run", "--copy", str(world.laptop), "--mode", "tell",
+                "--person", "jonathan"]
+    claim_cmd = [sys.executable, "-m", "gatekeeper.hooks", "claim", "--copy", str(world.laptop), "--choice", part,
+                 "--session", session, "history list"]
     script = ("import subprocess, sys, time\n"
-              f"done = subprocess.run({[sys.executable, '-m', 'gatekeeper.hooks', 'claim', '--copy', str(world.laptop), '--choice', part, '--session', session, 'history list']!r}, "
-              f"cwd={str(folder)!r}, capture_output=True)\n"
+              f"subprocess.run({hook_cmd!r}, input={start!r}, text=True, cwd={str(folder)!r}, capture_output=True)\n"
+              f"done = subprocess.run({claim_cmd!r}, cwd={str(folder)!r}, capture_output=True)\n"
               "print('claimed', done.returncode, flush=True)\n"
               "time.sleep(600)\n")
     p = subprocess.Popen([sys.executable, "-c", script], env=ENV, stdout=subprocess.PIPE, text=True, cwd=folder)
     assert p.stdout.readline().split() == ["claimed", "0"]
+    assert holders._kept(world.laptop, agent(session))["pid"] == p.pid
     return p
 
 
@@ -128,10 +135,37 @@ def test_held_by_two_says_why_in_one_line():
     c = {**a, "agent": "c", "name": "emma-claude-2"}
     assert holders.why_two([a]) is None
     assert holders.why_two([a, b]) == holders.WHY_APART.format(a="emma-claude (laptop)", b="matthew-codex-1 (cloud)")
-    assert holders.why_two([a, j]) == holders.WHY_NO_HOOKS.format(a="jonathan-opencode (laptop)")
-    assert holders.why_two([a, {**c, "listed": True}]).startswith("emma-claude-2 (laptop) works without")
+    assert holders.why_two([a, {**j, "listed": True}]) == holders.WHY_NO_HOOKS.format(a="jonathan-opencode (laptop)")
+    assert holders.why_two([a, j]) == holders.WHY_SAME_TIME  # OpenCode's plugin runs the claim check too
     assert holders.why_two([a, c]) == holders.WHY_SAME_TIME
     assert all("\n" not in w for w in (holders.WHY_APART, holders.WHY_NO_HOOKS, holders.WHY_SAME_TIME))
+
+
+def test_a_claim_keeps_no_wrapper_and_never_replaces_the_session_starts_process(tmp_path, monkeypatch):
+    a = "agent-laptop-" + "a" * 16
+    tree = {10: ("make", 9, "s10"), 9: ("bash", 8, "s9"), 8: ("claude", 1, "s8")}  # claude > bash > make > the claim
+    real = holders._proc_stat
+    monkeypatch.setattr(holders, "_proc_stat", lambda pid: tree.get(pid, holders.GONE))
+    assert holders.program_process(10)["pid"] == 10  # the session-start hook's walk takes the first non-shell
+    assert holders.program_process(10, known_only=True) == {"pid": 8, "started": "s8", "name": "claude"}
+    monkeypatch.setattr(holders, "_proc_stat", real)
+    holders.remember_process(tmp_path, a, {"pid": os.getpid(), "started": "x", "name": "claude"})
+    holders.remember_process(tmp_path, a, {"pid": 1234, "started": "y", "name": "claude"}, replace=False)
+    assert holders._kept(tmp_path, a)["pid"] == os.getpid()
+
+
+def test_a_process_that_cannot_be_looked_at_is_not_gone(tmp_path, monkeypatch):
+    a = "agent-laptop-" + "a" * 16
+    holders.remember_process(tmp_path, a, {"pid": 4242, "started": "x"})
+    monkeypatch.setattr(holders, "_proc_stat", lambda pid: holders.UNKNOWN)
+    assert holders.process_gone(tmp_path, a) is False
+    monkeypatch.setattr(holders, "_proc_stat", lambda pid: holders.GONE)
+    assert holders.process_gone(tmp_path, a) is True
+
+
+def test_no_note_goes_on_an_all_nighter_branch(tmp_path):
+    folder = repo_on_branch(tmp_path / "work", "overnight/r1/01-history")
+    assert not giveback.may_write(folder, "overnight/r1/01-history")
 
 
 def test_a_process_kept_is_gone_only_when_it_has_ended(tmp_path):
@@ -144,7 +178,7 @@ def test_a_process_kept_is_gone_only_when_it_has_ended(tmp_path):
         p.wait()
     assert holders.process_gone(tmp_path, "agent-laptop-" + "a" * 16) is True
     assert holders.process_gone(tmp_path, "agent-laptop-" + "b" * 16) is False  # nothing kept: never a guess
-    holders.remember_process(tmp_path, "agent-laptop-" + "c" * 16, {"pid": os.getpid(), "started": "not the start"})
+    holders.remember_process(tmp_path, "agent-laptop-" + "c" * 16, {"pid": os.getpid(), "started": "not the start"})  # noqa
     assert holders.process_gone(tmp_path, "agent-laptop-" + "c" * 16) is True  # the id is a later process's
 
 

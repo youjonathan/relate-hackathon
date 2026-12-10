@@ -15,7 +15,7 @@ Only an Agent with a session record (the hooks registered it) or a person's list
 
 **Never silence.** A helper's busy mark is renewed only at the start and end of a tool call, so a helper inside one long call (a test run, which the All-Nighter allows 20 minutes by default and up to 60) says nothing for that long. No silence limit is used at all: neither the busy mark (`BUSY_STALE`), nor the time since the claim, nor any heartbeat frees a part.
 
-**The process check.** A claim made on this laptop keeps the claiming program's process id and start time in `<copy>/holders/<agent key>.json` (never synced): from the claim's parent process up, the first that is not a shell or a wrapper (`sh`, `bash`, `zsh`, `sandbox-exec`, `env`, the launcher...). For Claude Code that is the `claude` process whose Bash tool ran the claim; for Codex the program whose hook ran it. The holder is gone only when that process is no longer running, or its id now belongs to a process that started later. A holder with no kept process (another laptop's, or a sandbox that kept the claim from writing the file) is gone only when the record says so. An All-Nighter helper whose run says it is not running, or whose process group is gone (`runner.stale_sessions`), counts as gone too.
+**The process check.** The session-start hook keeps the session's program process (id and start time) in `<copy>/holders/<agent key>.json` on this laptop (never synced): from the hook's parent process up, the first that is not a shell or the launcher (`sh`, `bash`, `zsh`, `sandbox-exec`, `env`...), which is Claude Code's or Codex's own process, since the program runs that hook itself. A claim fills it in only when nothing is kept, and then only with a known helper program (`claude`, `node`, `codex`, `opencode`, `bun`, `deno`), never a wrapper the helper ran the claim through (`make`, `uv run`), which exits at once. The claim also keeps the branch its folder was on. The holder is gone only when that process is certainly not running (no such process, or a zombie), or its id now belongs to a process that started later (`ps` is read with `TZ=UTC`, so two time zones never differ). A process that cannot be looked at is not gone. A holder with no kept process (another laptop's, or a sandbox that kept the hook from writing the file) is gone only when the record says so. An All-Nighter helper whose run says it is not running, or whose process group is gone (`runner.stale_sessions`), counts as gone too.
 
 ## A claim turned away
 
@@ -40,7 +40,7 @@ Two places free a gone holder and give its part back:
 
 With the `Ended` in the record every copy agrees the part is free: the plan's `taken_by` (`overnight/plan.py`) no longer names it, runner-next can give it out, and the next claim takes it.
 
-**The state note** (`giveback.py`). Once per holder and part, the program writes what the record knows as `.given-back/<part id>.md`, committed on the holder's branch (the branch checked out in the session's working folder): the part, who held it and since when, why it let go, the branch, its last commit, the last test result (the All-Nighter's result for that helper, else a demo test recorded on that commit, else "none recorded") and the files the task changed. The commit is made with git's plumbing on top of the branch's tip; no file is checked out and no repository hook runs. When the branch is checked out in a worktree, that worktree gets the same file and index entry, so it shows nothing changed. It never writes on `main`, `master`, the remote's default branch or a detached head: the note is then kept in `<copy>/holders/notes/` on this laptop. The done list is `<copy>/holders/given-back.json`.
+**The state note** (`giveback.py`). Once per holder and part, the program writes what the record knows as `.given-back/<part id>.md`, committed on the branch the holder's working folder was on when it claimed the part (never the branch checked out there now): the part, who held it and since when, why it let go, the branch, its last commit, the last test result (the All-Nighter's result for that helper, else a demo test recorded on that commit, else "none recorded") and the files the task changed. The commit is made with git's plumbing on top of the branch's tip; no file is checked out and no repository hook runs. When the branch is checked out in a worktree, that worktree gets the same file and index entry, so it shows nothing changed. It never writes on `main`, `master`, the remote's default branch, an All-Nighter run's `overnight/...` branch (the run commits, checks and sums up its own) or a detached head, nor when no branch was kept: the note is then kept in `<copy>/holders/notes/` on this laptop. The done list is `<copy>/holders/given-back.json` (trimmed by time); one give-back runs at a time (`given-back.lock`). A copy whose kinds or slip cannot record an `Ended` is asked once and not every minute after.
 
 `giveback.py` knows nothing of claims, so another give-back (a person taking a part back, a queue step) can use `note_text` and `write_on_branch` as they are.
 
@@ -51,13 +51,13 @@ A part a person handed to a laptop (a Handout in force whose `by` is a person) m
 ## What it cannot stop
 
 - **Two copies apart.** Each copy sees only its own claim until they swap records, so both are recorded.
-- **Helpers without hooks.** A listed helper's Work is written by a person's statement, not by a claim, and an OpenCode helper on a laptop with no plugin runs no check.
+- **Helpers without hooks.** A listed helper's Work is written by a person's statement, not by a claim, and an OpenCode helper on a laptop with no plugin runs no check. A listed helper holds its part until the person ends the listing, so a forgotten listing turns other claims away; end it from the AI helpers screen.
 - **Two claims at one moment** on one laptop: both read before either is written.
 
 Then the part is held by two. `python -m gatekeeper.holders DIR` shows it, and the Agents screen's "2 agents on this part" mark gets one line under it (`working_why` in `GET /api/agents`, only with the switch on), from `holders.why_two`:
 
 - two laptops: `emma-claude (laptop) and matthew-codex-1 (cloud) took it on two laptops whose copies had not swapped records yet, so neither claim could be turned away.`
-- no hooks: `jonathan-opencode (laptop) works without the claim check (a listed or OpenCode helper), so nothing turned the second take away.`
+- a listed helper: `jonathan-opencode (laptop) was listed by a person and runs no claim check, so nothing turned the second take away.`
 - else: `Both took it before either claim was checked (the check was off, or both claimed at the same moment).`
 
 ## Tests

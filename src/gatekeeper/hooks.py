@@ -3416,6 +3416,10 @@ def mark_moment(run: Run, st: State, out: dict | None, before: bool) -> None:
             st.data.pop("busy", None)
     elif not before and ev == "SessionStart" and not run.inner:
         st.data["start_done"] = now
+        if switches.is_on(SWITCH_NO_DOUBLE, run.copy):  # the program that runs this session, kept on this laptop (`holders`)
+            with contextlib.suppress(Exception):
+                from . import holders
+                holders.remember_process(run.copy, run.agent_id, holders.program_process())
 
 
 def run_hook(copy_dir, mode: str, person: str, stdin_text: str, program: str = TOOL) -> dict | None:
@@ -3740,9 +3744,11 @@ def claim_in(st, copy: Path, name: str, choice: str, title: str, base: Path, ses
         lines = [f"Recorded the task {quoted(title)} under {choice} (3 of 3 steps accepted)."]
     st.data["work"] = {"id": work_id, "title": plain(title, 200), "choice": choice, **({"option": option} if option else {})}
     st.agent("main").pop("view", None)
-    if double:  # the claiming program's process, kept on this laptop, so a holder whose program is gone lets go
-        from . import holders
-        holders.remember_process(copy, run.agent_id, holders.program_process())
+    if double:  # the branch it claimed on, and (when no session start kept one) its known program's process
+        with contextlib.suppress(Exception):
+            from . import giveback, holders
+            holders.remember_branch(copy, run.agent_id, choice, giveback.branch_of(base))
+            holders.remember_process(copy, run.agent_id, holders.program_process(known_only=True), replace=False)
     return lines
 
 

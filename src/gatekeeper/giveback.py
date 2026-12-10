@@ -11,10 +11,13 @@ them together once per holder and part (the ones done are kept in `<copy>/holder
 Branches it never writes on: `main`, `master`, the remote's default branch, a detached head. Then the note is kept in
 `<copy>/holders/notes/` on this laptop only, and the answer says so."""
 
+import contextlib
+import fcntl
 import json
 import os
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 
 NOTE_DIR = ".given-back"  # on the branch: `.given-back/<part id>.md`
@@ -79,9 +82,9 @@ def last_commit(folder, branch: str) -> str | None:
 
 
 def may_write(folder, branch: str | None) -> bool:
-    """Whether the note may go on this branch: a branch, not main, master or the remote's default."""
-    if not branch or branch in PROTECTED:
-        return False
+    """Whether the note may go on this branch: a branch, not main, master, the remote's default or an All-Nighter run's."""
+    if not branch or branch in PROTECTED or branch.startswith("overnight/"):
+        return False  # an All-Nighter helper's branch is the run's own: it commits, checks and sums it up itself
     default = _out(folder, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD")
     return not (default and default.split("/", 1)[-1] == branch)
 
@@ -178,8 +181,12 @@ def facts_for(copy_dir, holder: dict, part: str, gone: str, conn=None) -> dict:
             runs = sorting.run(conn, TESTS_QUERY)
         except Exception:
             runs = []
+    from . import holders
     folder = holder.get("folder")
-    branch = branch_of(folder) if folder and Path(folder).is_dir() else None
+    # the branch the folder was on when the helper claimed the part, never whatever it is on now
+    branch = holders.claimed_branch(copy_dir, holder["agent"], part) if folder and Path(folder).is_dir() else None
+    if branch and not _out(folder, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"):
+        branch = None
     commit = last_commit(folder, branch) if branch else None
     tests = _overnight_tests(copy_dir, holder.get("session"))
     if tests is None and commit:
@@ -221,34 +228,73 @@ def _done_path(copy_dir) -> Path:
     return Path(copy_dir) / FOLDER / DONE_FILE
 
 
-def done_keys(copy_dir) -> set[str]:
+def _done(copy_dir) -> dict:
+    """{key: the time it was done} (an older list form reads as done long ago)."""
     try:
         data = json.loads(_done_path(copy_dir).read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return set()
-    return {k for k in data if isinstance(k, str)} if isinstance(data, list) else set()
+        return {}
+    if isinstance(data, list):
+        return {k: 0 for k in data if isinstance(k, str)}
+    return {k: v for k, v in data.items() if isinstance(k, str) and isinstance(v, (int, float))} \
+        if isinstance(data, dict) else {}
+
+
+def done_keys(copy_dir) -> set[str]:
+    return set(_done(copy_dir))
+
+
+DONE_KEEP = 5000  # the newest keys kept; one is a holder and a part, so this is many nights
 
 
 def _mark_done(copy_dir, key: str) -> None:
     path = _done_path(copy_dir)
-    keys = sorted(done_keys(copy_dir) | {key})[-2000:]
+    done = _done(copy_dir)
+    done[key] = time.time()
+    keep = dict(sorted(done.items(), key=lambda kv: kv[1])[-DONE_KEEP:])  # trimmed by time, oldest first out
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(keys), encoding="utf-8")
+        tmp.write_text(json.dumps(keep), encoding="utf-8")
         os.replace(tmp, path)
     except OSError:
         pass
+
+
+@contextlib.contextmanager
+def _locked(copy_dir):
+    """One give-back at a time on this laptop (the claim's check and `up`'s look may meet)."""
+    from .holders import FOLDER
+    folder = Path(copy_dir) / FOLDER
+    folder.mkdir(parents=True, exist_ok=True)
+    fd = os.open(folder / "given-back.lock", os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
 
 
 def give_back(copy_dir, copy_name: str, holder: dict, part: str, gone: str, gate=None, conn=None) -> dict:
     """Free one gone holder of this laptop and write its note, once per holder and part. `gone` is "ended" (the record
     already frees it) or "process" (then `Ended` is written through `gate` first; nothing else is written if that
     fails). Returns {"freed": bool, "note": "branch" | "local" | None, "branch", "commit", "path"}."""
+    with _locked(copy_dir):
+        return _give_back(copy_dir, copy_name, holder, part, gone, gate, conn)
+
+
+def _give_back(copy_dir, copy_name: str, holder: dict, part: str, gone: str, gate, conn) -> dict:
+    from .hooks import sessions_allowed
     key = f"{holder['agent']}|{part}|{holder['work']}"
+    refused = f"refused|{holder['agent']}"
     out = {"freed": gone == "ended", "note": None, "branch": None, "commit": None, "path": None}
     if gone == "process":
-        if gate is None or not record_end(gate, copy_name, holder["agent"]):
+        if refused in done_keys(copy_dir) or not sessions_allowed(copy_dir):
+            return out  # this copy cannot record an end: asked once, never again every minute
+        if gate is None or getattr(gate, "down", False):
+            return out
+        if not record_end(gate, copy_name, holder["agent"]):
+            _mark_done(copy_dir, refused)
             return out
         out["freed"] = True
     if key in done_keys(copy_dir):
