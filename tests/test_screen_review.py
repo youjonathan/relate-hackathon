@@ -321,3 +321,12 @@ def test_the_diff_parser_handles_renames_deleted_and_binary_files():
     assert [(f["added"], f["removed"]) for f in files] == [(1, 1), (0, 1), (0, 0)]
     assert files[1]["deleted"] and files[2]["binary"] and not files[0]["isNew"]
     assert [r["k"] for r in files[0]["rows"]] == ["gap", "del", "add"]
+
+
+def test_an_answer_with_no_review_still_draws_the_head_and_the_foot_and_nothing_made_up():
+    d = diff_of()
+    del d["review"]
+    out = view(d=d)
+    t = lines_of(out)
+    assert "Calendar view" not in t and "Pins" in t and "rv-prom" not in out["screen"] and "checked" not in t.lower()
+    assert "See the code changes" in t and "2 files, nothing else touched." in t

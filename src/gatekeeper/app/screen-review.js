@@ -290,7 +290,7 @@
       h += '<div class="rv-big"><b>' + esc(hl.bold) + '</b>' + (hl.rest ? ' ' + esc(hl.rest) : '') + '</div><div class="rv-who">' + whoHtml(a) + '</div>';
     }
     h += '</div>' + (a ? '<div class="rv-mg">' + mergeHtml(a, false) + '</div>' : '') + '</div>';
-    if (!r) {
+    if (!d) {
       h += '<div class="note">' + esc(S.diffFail ? (a ? FAILED : NO_AGENT) : READING) + '</div>';
       return h + '</div>';
     }
@@ -300,7 +300,7 @@
       ps.forEach(function (p) { h += '<div class="rv-prom"><div class="rv-pt">' + esc(oneLine(p.text)) + '</div>' + pillHtml(p.state) + '</div>'; });
       h += '</div>';
     }
-    var ch = (r.changed || []).filter(function (t) { return oneLine(t).trim() !== ''; });
+    var ch = ((r && r.changed) || []).filter(function (t) { return oneLine(t).trim() !== ''; });
     if (ch.length) {
       h += '<div class="rv-chg"><div class="rv-lab">What it changed</div><ul>';   // stand-in words (review of a part)
       ch.forEach(function (t) { h += '<li>' + esc(oneLine(t)) + '</li>'; });
