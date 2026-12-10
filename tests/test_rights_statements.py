@@ -582,6 +582,18 @@ def test_a_flip_that_does_not_replace_the_rights_in_force_is_refused_where_it_is
     assert "does not replace" in (rights.stale_problem(rights.parse_rights(two_a), other._store.connection) or "")
 
 
+def test_a_flip_that_replaces_nothing_is_refused_where_it_is_signed_when_a_rights_is_already_signed(world):
+    laptop = world.open(world.laptop)
+    assert sign(world, laptop, rights_text(who={"taste": "ai"})).outcome == "accepted"
+    again = rights_text(R2, replaces="", who={"time": "ai"})  # drafted before R1 was signed: it replaces nothing
+    with pytest.raises(DemoError, match="does not replace the rights in force"):
+        laptop.check_person_statement(again)
+    out = sign(world, laptop, again)
+    assert out.outcome == "invalid" and "does not replace the rights in force" in out.reason, out
+    assert read(laptop, rights.in_force)["id"] == R1
+    assert sorted(kinds_in(laptop, "Rights")) == [R1]
+
+
 def test_answers_for_gives_the_latest_answer_to_each_of_an_agents_asks(world):
     laptop = with_ask(world)
     add_ask(laptop, ASK2, what="git push origin dev")

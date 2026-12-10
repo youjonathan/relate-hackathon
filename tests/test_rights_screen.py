@@ -89,10 +89,11 @@ def test_with_the_switch_off_a_rights_draft_is_not_there_to_read_challenge_or_si
     folder = off_app.world.laptop / "drafts"
     folder.mkdir(exist_ok=True)
     (folder / f"{rid}.json").write_text(json.dumps({"statement": text}), encoding="utf-8")
-    missing = "/api/drafts/rights-laptop-0000ffff0000ffff"
+    missing = "version-laptop-0000ffff0000ffff"  # an ordinary draft that is not there: the usual 404
     for path, post in ((f"/api/drafts/{rid}", False), (f"/api/drafts/{rid}/challenge", True), (f"/api/drafts/{rid}/sign", True)):
+        usual = path.replace(rid, missing)
         got = off_app.page.post(path, {}) if post else off_app.page.get(path)
-        want = off_app.page.post(path.replace(rid, missing.rsplit("/", 1)[1]), {}) if post else off_app.page.get(missing)
+        want = off_app.page.post(usual, {}) if post else off_app.page.get(usual)
         assert got[0] == 404 and got == want, (path, got, want)
 
 
