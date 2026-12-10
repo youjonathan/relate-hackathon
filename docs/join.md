@@ -37,7 +37,7 @@ join invite [--home DIR] [--key PATH] [--name COPY] [--github LOGIN --person NAM
 **On the joining machine**, in the project's folder (the project is the repo's main working folder, as `start` works it out; the project's code must be at the same commit as the owner's), or with no project (below):
 
 ```
-join CODE [--home DIR] [--person NAME (required with --github)] [--github LOGIN] [--mode record|tell|stop] [--wait-seconds N] [--no-project] [--request-only] [--events]
+join CODE [--home DIR] [--person NAME (required with --github)] [--github LOGIN] [--mode record|tell|stop] [--wait-seconds N] [--no-project] [--request-only] [--answer KEY=yes|no]... [--events]
 join --stop [--home DIR]
 ```
 
@@ -52,7 +52,9 @@ join --stop [--home DIR]
 
 **`--request-only`.** Makes the copy, the helper's key and the request, prints the key id, says "The request is made and the key id is above. Run the same command again, without --request-only, to wait for the owner's slips and finish." and stops. Nothing from the shared folder is waited for or installed. This is what the app's Way 2 runs on "Join", and the same command without the flag is what runs after "It matches".
 
-**`--events`.** For the desktop app (`desktop/joinrun.js`): stdout holds one JSON object per line and nothing else, and the command never asks a question (a person's name it cannot work out is an error that says so). Every other line the command prints becomes `{"event": "say", "text": ...}`. The events are `key_id` (`key_id`, `grouped`, `copy`, `home`, `shared`, `github`, `person`), `requested` (after `--request-only`), `waiting`, `admitted` (the owner's slips are installed), `ready` (`copy_dir`, `up_pid`, `project`, which is `null` with no project) and `error` (`text`, and `stopped_waiting`, true when a wait ran out or was interrupted: the same command carries on).
+**`--answer KEY=yes|no`** (repeatable; KEY is `opencode` or `sentences`). Where `join` would ask (the OpenCode plugin question; the standing-sentences question for `CLAUDE.md`, and for `AGENTS.md` with the same `sentences` answer) a given answer is used exactly as if the person had typed it: yes writes and records, no records the no, and nothing is asked. It is honoured with or without a terminal. Without `--answer` and without a terminal nothing is asked, as before. A bad KEY or value is refused in one line before anything is made.
+
+**`--events`.** For the desktop app (`desktop/joinrun.js`): stdout holds one JSON object per line and nothing else, and the command never asks a question (a person's name it cannot work out is an error that says so). Every other line the command prints becomes `{"event": "say", "text": ...}`. The events are `key_id` (`key_id`, `grouped`, `copy`, `home`, `shared`, `github`, `person`), `requested` (after `--request-only`), `waiting`, `admitted` (the owner's slips are installed), `offer` (`kind`, `text`, and `why` for `opencode` or `file` and `sentences` for `sentences`: what `join` did not ask in a project for lack of a terminal and no `--answer` covered; sent before `ready`, one for each item; the app asks the person and runs the same command again with `--answer`), `ready` (`copy_dir`, `up_pid`, `project`, which is `null` with no project) and `error` (`text`, and `stopped_waiting`, true when a wait ran out or was interrupted: the same command carries on).
 
 The home is `~/.local/share/relate-hackathon/<project folder name>-<8 hex of the project's path>/` as for `start`, or `--home DIR`, or the no-project home above. A home that `start` made (the owner's) is never used to join. It keeps `copy/`, `shared/`, `logs/up.log` and `join.json` (the invite's number, the names, the mode and the project, `null` with no project; no secret).
 
