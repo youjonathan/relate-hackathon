@@ -49,6 +49,14 @@ def standin(tmp_path, monkeypatch):
     return set_script, read_log
 
 
+@pytest.fixture(autouse=True)
+def plain_only(monkeypatch):
+    """This file tests the maker with the `plain` template alone, which draws with ffmpeg: the real registry's pages need a
+    browser (tests/test_video_templates.py covers them with a fake Python)."""
+    plain = templates.TEMPLATES["plain"]
+    monkeypatch.setattr(templates, "TEMPLATES", {"plain": templates.Template("plain", templates.KINDS, plain._draw)})
+
+
 @pytest.fixture
 def team(world, clock, tmp_path, monkeypatch):  # noqa: F811
     """`(project, copy)`: a project checkout with the starter rules, and a seeded copy (an idea, a demo's steps and a

@@ -7,9 +7,13 @@ script's draft is one helper call (`helpers.py`'s way of running `claude -p`); e
 `claude` has no default in any function here: a caller that has none to give gets an error, never a real `claude`.
 """
 
+import base64
 import hashlib
+import html
 import json
+import math
 import os
+import shlex
 import shutil
 import tomllib
 from datetime import datetime, timezone
@@ -17,7 +21,13 @@ from pathlib import Path
 
 from . import check as check_mod, helpers, media, rules as rules_mod, templates
 
-SCRIPT_FILE, SCRIPT_TEXT, MOMENTS_FILE = "script.toml", "script.md", "moments.toml"
+SCRIPT_FILE, SCRIPT_TEXT, MOMENTS_FILE, FILM_FILE = "script.toml", "script.md", "moments.toml", "film.toml"
+FILM_CLIPS = {"screen": 1, "split": 2}   # the kinds of moment that are filmed, and how many screens each takes
+FILM_MIN_SECONDS = 4.0
+FILM_TIMEOUT_BASE, FILM_TIMEOUT_PER = 120, 3
+PREVIEW_SECONDS = 3.0
+PREVIEW_WIDTH = 640
+FILM_PAGE = Path(__file__).resolve().parent / "film_page.py"
 STEPS = ("script", "film", "moments", "picks", "voice", "render", "notes")
 STATES = ("not started", "done", "needs a person", "failed")
 WORDS_PER_SECOND = 2.5     # a calm speaking pace: the script's length and the no-voice moments follow it
@@ -30,6 +40,7 @@ VIDEO_CRF, VOICE_BITRATE = "18", "192k"
 KINDS = templates.KINDS
 SCRIPT_HEADER = "# the script of the demo video (docs/video.md); each line is approved by a person before it is recorded"
 MOMENTS_HEADER = "# the moments of the demo video: one for each script line; a pick is the team's choice among the options"
+FILM_HEADER = "# what to film for the demo video: one entry for each screen a moment shows; fill in each address (a page that is running)"
 
 
 class MakeError(Exception):
@@ -401,6 +412,7 @@ def build_moments(project, mk: Path | None = None) -> dict:
         moments.append(m)
     data = {"script_sha256": script["sha256"], "moments": moments}
     save_moments(project, data)
+    plan_film(project, data)
     if mk:
         refresh(mk, project)
     return data
@@ -408,6 +420,261 @@ def build_moments(project, mk: Path | None = None) -> dict:
 
 def open_choices(data: dict | None) -> list[dict]:
     return [m for m in (data or {"moments": []})["moments"] if len(m["options"]) > 1 and not m["pick"]]
+
+
+# ---- step 2: filming the team's own screens -------------------------------------------------------
+
+def film_path(project) -> Path:
+    return Path(project) / rules_mod.FOLDER / FILM_FILE
+
+
+def load_film(project) -> list[dict]:
+    """`[{id, moment, address, seconds, wait_for, clicks: [{selector, at}]}]`; empty when there is no film file."""
+    path = film_path(project)
+    try:
+        data = tomllib.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return []
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as e:
+        # stand-in words (picks page)
+        raise MakeError(f"cannot read {path}: {getattr(e, 'strerror', None) or e}") from None
+    out = []
+    for e in data.get("film", []):
+        try:
+            out.append({"id": str(e["id"]), "moment": str(e["moment"]), "address": str(e.get("address", "")),
+                        "seconds": float(e.get("seconds", FILM_MIN_SECONDS)), "wait_for": str(e.get("wait_for", "")),
+                        "clicks": [{"selector": str(c["selector"]), "at": float(c["at"])} for c in e.get("clicks", [])]})
+        except (KeyError, TypeError, ValueError):
+            # stand-in words (picks page)
+            raise MakeError(f"{path} is not a film file") from None
+    return out
+
+
+def save_film(project, entries: list[dict]) -> None:
+    out = [FILM_HEADER]
+    for e in entries:
+        clicks = ", ".join(f"{{ selector = {_s(c['selector'])}, at = {float(c['at'])!r} }}" for c in e["clicks"])
+        out += ["", "[[film]]", f"id = {_s(e['id'])}", f"moment = {_s(e['moment'])}", f"address = {_s(e['address'])}",
+                f"seconds = {float(e['seconds'])!r}", f"wait_for = {_s(e['wait_for'])}", f"clicks = [{clicks}]"]
+    path = film_path(project)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    tmp.write_text("\n".join(out) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def plan_film(project, moments: dict) -> list[dict]:
+    """One entry for each screen a moment shows (`FILM_CLIPS`), written to `film.toml` with an empty address when new; an
+    entry already there stays as the team left it, and one for a moment that is gone or no longer filmed is dropped."""
+    old = load_film(project)
+    next_n = max([int(e["id"][1:]) for e in old if e["id"][1:].isdigit()] + [0]) + 1
+    entries = []
+    for m in moments["moments"]:
+        mine = [e for e in old if e["moment"] == m["id"]][:FILM_CLIPS.get(m["kind"], 0)]
+        while len(mine) < FILM_CLIPS.get(m["kind"], 0):
+            mine.append({"id": f"F{next_n}", "moment": m["id"], "address": "", "clicks": [], "wait_for": "",
+                         "seconds": float(max(FILM_MIN_SECONDS, math.ceil(m["seconds"])))})
+            next_n += 1
+        entries += mine
+    if entries or old:
+        save_film(project, entries)
+    return entries
+
+
+def clip_of(mk: Path, entry: dict) -> Path:
+    return mk / "clips" / f"{entry['id']}.mp4"
+
+
+def _film_note() -> str:
+    # stand-in words (picks page)
+    return "add the address of each screen in demo-video/film.toml (or give one address: video film DIR --address-base URL)"
+
+
+def film(project, mk: Path, address_base: str | None = None) -> list[dict]:
+    """Films every entry of `film.toml` into `clips/<id>.mp4` and `clips/<id>.png`. An empty address is filled from
+    `address_base` (the demo steps carry no page of their own, so every screen starts at that address); without one the
+    step waits for a person. A clip that fails is named with its address and the page's error."""
+    _, moments = _need_moments(project)
+    entries = plan_film(project, moments)
+    if address_base:
+        for e in entries:
+            e["address"] = e["address"] or address_base
+        save_film(project, entries)
+    try:
+        if not entries:
+            set_step(mk, "film", "done", "no moment shows a screen")
+            return entries
+        if any(not e["address"] for e in entries):
+            raise NeedsPerson(_film_note())
+        failed = []
+        for e in entries:
+            clip = clip_of(mk, e)
+            clip.parent.mkdir(parents=True, exist_ok=True)
+            for old in (clip, clip.with_suffix(".png")):
+                old.unlink(missing_ok=True)
+            args = ["--address", e["address"], "--seconds", f"{e['seconds']:.3f}", "--out", str(clip), "--still", str(clip.with_suffix(".png")),
+                    "--clicks", json.dumps(e["clicks"])]
+            if e["wait_for"]:
+                args += ["--wait-for", e["wait_for"]]
+            try:
+                templates.run_script(FILM_PAGE, args, FILM_TIMEOUT_BASE + int(e["seconds"] * FILM_TIMEOUT_PER), f"film {e['id']}")
+                if not clip.is_file() or not clip.with_suffix(".png").is_file():
+                    # stand-in words (picks page)
+                    raise media.MediaError(f"cannot film {e['id']}: {e['address']}: no clip was written")
+            except media.MediaError as err:
+                if "Playwright" in str(err):
+                    raise
+                failed.append(str(err))
+        if failed:
+            raise MakeError("; ".join(failed))
+    except NeedsPerson as e:
+        set_step(mk, "film", "needs a person", str(e))
+        raise
+    except (MakeError, media.MediaError) as e:
+        set_step(mk, "film", "failed", str(e))
+        raise
+    set_step(mk, "film", "done", f"{len(entries)} clips")
+    return entries
+
+
+def film_state(mk: Path, project, moments: dict) -> dict:
+    """The film step as the files say it is (used by `refresh`); a recorded failure stays until the next try."""
+    entries = load_film(project)
+    if not entries:
+        return {"state": "done", "reason": "no moment shows a screen"}
+    if any(not e["address"] for e in entries):
+        return {"state": "needs a person", "reason": _film_note()}
+    if all(clip_of(mk, e).is_file() for e in entries):
+        return {"state": "done", "reason": f"{len(entries)} clips"}
+    failed = load_state(mk)["steps"]["film"]
+    return failed if failed["state"] == "failed" else {"state": "not started", "reason": ""}
+
+
+def clips_for(mk: Path, project, moment_id: str) -> list[str]:
+    """The filmed clips of a moment that are there, in the order of `film.toml`."""
+    return [str(clip_of(mk, e)) for e in load_film(project) if e["moment"] == moment_id and clip_of(mk, e).is_file()]
+
+
+def template_moment(m: dict, words: str, mk: Path, project) -> dict:
+    return {"id": m["id"], "line": m["line"], "kind": m["kind"], "shows": m["shows"], "words": words,
+            "clips": clips_for(mk, project, m["id"])}
+
+
+# ---- step 4: the picks ----------------------------------------------------------------------------
+
+def pick(project, moment_id: str, option: str, mk: Path | None = None) -> None:
+    """Saves the team's pick for a moment; refuses a moment or an option that is not there."""
+    moments = load_moments(project)
+    if moments is None:
+        # stand-in words (picks page)
+        raise MakeError("there are no moments yet (video moments DIR)")
+    m = next((x for x in moments["moments"] if x["id"] == moment_id), None)
+    if m is None:
+        # stand-in words (picks page)
+        raise MakeError(f"there is no moment {moment_id} (the moments are " + ", ".join(x["id"] for x in moments["moments"]) + ")")
+    if option not in m["options"]:
+        # stand-in words (picks page)
+        raise MakeError(f"{option!r} is not an option of {moment_id} (its options are " + ", ".join(m["options"]) + ")")
+    m["pick"] = m["template"] = option
+    save_moments(project, moments)
+    if mk:
+        refresh(mk, project)
+
+
+def _data_uri(path: Path, kind: str) -> str:
+    return f"data:{kind};base64," + base64.b64encode(path.read_bytes()).decode("ascii")
+
+
+def _preview(m: dict, name: str, words: str, mk: Path, project, folder: Path, assets: dict) -> tuple[Path, Path]:
+    """A 3-second preview of one option and a picture of it, both small enough to sit inside the page."""
+    template = templates.TEMPLATES[name]
+    big, small, still = folder / f"{m['id']}-{name}.mp4", folder / f"{m['id']}-{name}-small.mp4", folder / f"{m['id']}-{name}.jpg"
+    template.draw(template_moment(m, words, mk, project), PREVIEW_SECONDS, big, assets)
+    scale = f"scale={PREVIEW_WIDTH}:-2"
+    media.run_ffmpeg(["-y", "-i", str(big), "-vf", scale, "-c:v", "libx264", "-crf", "30", "-pix_fmt", "yuv420p", "-an",
+                      "-movflags", "+faststart", str(small)], "shrink a preview")
+    media.run_ffmpeg(["-y", "-ss", f"{PREVIEW_SECONDS / 2:.2f}", "-i", str(big), "-frames:v", "1", "-vf", scale, "-q:v", "4", str(still)],
+                     "take a still of a preview")
+    return small, still
+
+
+def build_picks(copy, project, mk: Path) -> Path | None:
+    """Writes `picks.html` in the make's folder: each moment with more than one option as a row of its options side by
+    side. Returns None when no moment has a choice."""
+    media.tool("ffmpeg")
+    script, moments = _need_moments(project)
+    choices = [m for m in moments["moments"] if len(m["options"]) > 1]
+    if not choices:
+        return None
+    words = {x["id"]: x["words"] for x in script["lines"]}
+    folder = mk / "picks"
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir(parents=True)
+    assets = {"dir": mk, "warnings": []}
+    rows = []
+    for m in choices:
+        cells = []
+        for name in m["options"]:
+            clip, still = _preview(m, name, words[m["line"]], mk, project, folder, assets)
+            command = shlex.join(["python", "-m", "gatekeeper", "video", "pick", str(copy), "--project", str(project),
+                                  "--moment", m["id"], "--option", name])
+            cells.append(f'<div class="opt{" picked" if m["pick"] == name else ""}" data-moment="{html.escape(m["id"])}" data-option="{html.escape(name)}" '
+                         f'data-command="{html.escape(command)}">'
+                         f'<video muted loop playsinline preload="none" poster="{_data_uri(still, "image/jpeg")}" src="{_data_uri(clip, "video/mp4")}"></video>'
+                         f'<div class="name">{html.escape(name)}</div><button class="pick">{PICK_LABEL}</button><div class="cmd" hidden></div></div>')
+        rows.append(f'<section><h2>{html.escape(m["id"])} <span>{html.escape(m["kind"])}</span></h2><div class="row">{"".join(cells)}</div>'
+                    f'<p class="line">{html.escape(words[m["line"]])}</p></section>')
+    page = mk / "picks.html"
+    page.write_text(PICKS_PAGE.replace("@@ROWS@@", "\n".join(rows)), encoding="utf-8")
+    return page
+
+
+# stand-in words (picks page): every word of the picks page below and the label of its button
+PICK_LABEL = "Pick this"
+PICKS_PAGE = """<!doctype html>
+<meta charset="utf-8">
+<title>Pick how each moment looks</title>
+<style>
+body{margin:0;padding:40px;background:#0F1012;color:#E8E9EC;font:16px/1.4 system-ui,sans-serif}
+h1{font:600 28px/1.2 Georgia,serif;margin:0 0 6px} p.top{color:#A0A3AC;margin:0 0 32px}
+section{margin-bottom:40px} h2{font:600 18px/1.2 Georgia,serif;margin:0 0 12px} h2 span{color:#7D808A;font:400 14px system-ui,sans-serif}
+.row{display:flex;gap:20px;flex-wrap:wrap} .opt{width:400px;background:#16171B;border:1px solid #23252A;border-radius:10px;padding:12px}
+.opt.picked{border-color:#8C9EFF} video{width:100%;display:block;border-radius:6px;background:#08090A;cursor:pointer}
+.name{margin:10px 0 8px;font-weight:600} button{background:#5B6CF0;color:#fff;border:0;border-radius:6px;height:32px;padding:0 14px;font:600 13px system-ui;cursor:pointer}
+.cmd{margin-top:10px;font:12px/1.5 ui-monospace,monospace;color:#A0A3AC;word-break:break-all;user-select:all} .line{color:#A0A3AC;margin:12px 0 0;max-width:840px}
+</style>
+<h1>Pick how each moment looks</h1>
+<p class="top">Point at a picture to see it move. Press the button under the one you want.</p>
+@@ROWS@@
+<script>
+const here = location.protocol !== "file:";
+document.querySelectorAll("video").forEach((v) => {
+  v.addEventListener("mouseenter", () => v.play());
+  v.addEventListener("mouseleave", () => { v.pause(); v.currentTime = 0; });
+  v.addEventListener("click", () => (v.paused ? v.play() : v.pause()));
+});
+document.querySelectorAll(".opt").forEach((o) => {
+  o.querySelector("button").addEventListener("click", async () => {
+    if (!here) {
+      const c = o.querySelector(".cmd");
+      c.hidden = false;
+      c.textContent = o.dataset.command;
+      return;
+    }
+    const r = await fetch("pick", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({moment: o.dataset.moment, option: o.dataset.option})});
+    if (r.ok) {
+      o.parentElement.querySelectorAll(".opt").forEach((x) => x.classList.remove("picked"));
+      o.classList.add("picked");
+    } else {
+      const c = o.querySelector(".cmd");
+      c.hidden = false;
+      c.textContent = (await r.text()).slice(0, 300);
+    }
+  });
+});
+</script>
+"""
 
 
 def _not_approved() -> str:
@@ -428,6 +695,7 @@ def refresh(mk: Path, project) -> dict:
     moments = load_moments(project)
     if moments and script and moments["script_sha256"] == script["sha256"] and is_approved(script):
         steps["moments"] = {"state": "done", "reason": f"{len(moments['moments'])} moments"}
+        steps["film"] = film_state(mk, project, moments)
         choices = open_choices(moments)
         # stand-in words (picks page)
         steps["picks"] = ({"state": "needs a person", "reason": "open choices: " + ", ".join(m["id"] for m in choices)} if choices
@@ -566,7 +834,11 @@ def render(copy, project, mk: Path, *, claude: str, first_options: bool = False,
             if name not in templates.TEMPLATES or not templates.TEMPLATES[name].fits(m["kind"]):
                 # stand-in words (picks page)
                 raise MakeError(f"moment {m['id']} uses the template {name!r}, which does not fit a {m['kind']} moment")
-            wanted.append((m, templates.TEMPLATES[name]))
+            template = templates.TEMPLATES[name]
+            if isinstance(template, templates.HtmlTemplate) and len(clips_for(mk, project, m["id"])) < FILM_CLIPS.get(m["kind"], 0):
+                # stand-in words (picks page)
+                raise NeedsPerson(f"film the screen of {m['id']} first (video film DIR --address-base URL)")
+            wanted.append((m, template))
         state = load_state(mk)
         voice = state.get("voice")
         if voice and voice.get("script_sha256") != script["sha256"]:
@@ -583,11 +855,16 @@ def render(copy, project, mk: Path, *, claude: str, first_options: bool = False,
         work.mkdir(parents=True)
         assets = {"dir": mk, "warnings": []}
         words = {x["id"]: x["words"] for x in script["lines"]}
+        if any(t.name == "ending" for _, t in wanted):      # the ending shows the product's name and its one sentence
+            try:
+                plan = read_plan(copy)
+                assets.update(product=plan["idea"]["title"], sentence=plan["idea"]["sentence"] or "")
+            except MakeError:
+                pass
         pieces, audio, timeline, start = [], [], [], 0.0
         for m, template in wanted:
             piece = work / f"{m['id']}.mp4"
-            template.draw({"id": m["id"], "line": m["line"], "kind": m["kind"], "shows": m["shows"], "template": template.name,
-                           "words": words[m["line"]]}, m["seconds"], piece, assets)
+            template.draw({**template_moment(m, words[m["line"]], mk, project), "template": template.name}, m["seconds"], piece, assets)
             pieces.append(piece)
             end = start + templates.frames_for(m["seconds"]) / templates.FPS
             clip = voice["seconds"][m["line"]] if voice else len(words[m["line"]].split()) / WORDS_PER_SECOND

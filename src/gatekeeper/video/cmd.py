@@ -1,4 +1,4 @@
-"""The command `python -m gatekeeper video` (docs/video.md): `rules`, `check`, `show`, `note`, `keep` and the maker's `make`, `script`, `moments`, `voice` and `render`, behind the switch `video`.
+"""The command `python -m gatekeeper video` (docs/video.md): `rules`, `check`, `show`, `note`, `keep` and the maker's `make`, `script`, `moments`, `film`, `picks`, `pick`, `voice` and `render`, behind the switch `video`.
 
 It is split from `check` and `rules` the way `demotestscmd` is split from `demotests`: this file reads the project's
 checkout and the copy, and prints.
@@ -109,6 +109,12 @@ def _make_parsers(sub) -> None:
     sc.add_argument("--limit-seconds", metavar="N", type=float, help="the video's length limit in seconds (default: the event's)")
     helper_args(sc)
     base("moments", "make the moments from the approved script (picks already made stay)")
+    f = base("film", "film the team's own screens for the moments that show one (needs a Python with Playwright)")
+    f.add_argument("--address-base", metavar="URL", help="fill each empty address in demo-video/film.toml with this one")
+    base("picks", "draw a preview of each option of each open choice and write the picks page")
+    pk = base("pick", "pick the template of one moment")
+    pk.add_argument("--moment", metavar="ID", required=True, help="the moment, for example M2")
+    pk.add_argument("--option", metavar="NAME", required=True, help="one of the moment's options")
     v = base("voice", "give the team's voice: one take, or one clip for each line")
     g = v.add_mutually_exclusive_group(required=True)
     g.add_argument("--take", metavar="FILE", help="one recording of all the lines, with a pause between them")
@@ -328,6 +334,38 @@ def _moments(args) -> int:
     return 0
 
 
+def _film(args) -> int:
+    checkout = _checkout(args)
+    entries = make_mod.film(checkout, _mk(args), args.address_base)
+    for e in entries:
+        # stand-in words (picks page)
+        print(f"filmed {e['id']} for {e['moment']}: {e['address']} ({e['seconds']:.1f} seconds)")
+    if not entries:
+        # stand-in words (picks page)
+        print("no moment shows a screen, so there is nothing to film")
+    return 0
+
+
+def _picks(args) -> int:
+    checkout = _checkout(args)
+    page = make_mod.build_picks(args.dir, checkout, _mk(args))
+    if page is None:
+        # stand-in words (picks page)
+        print("no moment has more than one option, so there is nothing to pick")
+    else:
+        # stand-in words (picks page)
+        print(f"wrote {page}")
+    return 0
+
+
+def _pick(args) -> int:
+    checkout = _checkout(args)
+    make_mod.pick(checkout, args.moment, args.option, make_mod.newest(args.dir))
+    # stand-in words (picks page)
+    print(f"{args.moment} will use {args.option}")
+    return 0
+
+
 def _voice(args) -> int:
     checkout = _checkout(args)
     lengths = make_mod.record_voice(args.dir, checkout, _mk(args), take=args.take, clips=args.clips)
@@ -371,7 +409,7 @@ def main(argv=None) -> int:
     try:
         return {"rules": _rules, "check": _check, "show": _show, "note": _note,
                                 "keep": _keep, "make": _make, "script": _script, "moments": _moments,
-                                "voice": _voice, "render": _render}[args.sub](args)
+                                "film": _film, "picks": _picks, "pick": _pick, "voice": _voice, "render": _render}[args.sub](args)
     except (VideoError, rules_mod.RulesError, check.CheckError, media.MediaError, helpers_mod.HelperError,
             make_mod.MakeError) as e:
         print(f"error: {e}", file=sys.stderr)
