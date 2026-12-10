@@ -89,15 +89,19 @@ def test_the_tap_starts_the_run_shows_the_first_line_and_takes_the_message_away(
     assert standing(body) == [] and page.state["calls"] == 1
 
 
-def test_the_first_line_goes_once_the_runs_own_line_says_it(page):
-    reply(page, "pull:q", "pull")
-    state = talkchat.read_state(page.copy, "jonathan")
-    say = state["said"][-1]
-    assert say["id"].startswith("said:pull-") and say["text"] == STARTED[0]
-    # the runner's own line, a message of Team with the same words
-    msgs = [{"id": "x", "text": say["text"]}]
-    kept = [m for m in msgs if m["text"] == say["text"]]
-    assert kept
+def test_the_first_line_goes_once_the_runs_own_line_says_it():
+    state = talkchat.empty_state()
+    line = STARTED[0]
+    state["said"] = [{"id": "said:pull-1", "conv": "team", "at": "2026-12-10T10:00:00Z", "text": line, "note": "", "buttons": []}]
+
+    def team(extra):
+        state["said"] = state["said"][:1] + extra
+        inp = talkchat.Inputs(person="jonathan", turns=[], state=state, found=None, news=None, take=None, handed=[],
+                              people=["jonathan"], decided={"count": 0}, auto=True)
+        return [m["text"] for m in talkchat.build(inp)["team"]["messages"]]
+    assert team([]) == [line]   # until it is read, the answer's first line is the reply
+    own = {"id": "said:own", "conv": "team", "at": "2026-12-10T10:00:01Z", "text": line + " Parts: Groundwork.", "note": "", "buttons": []}
+    assert team([own]) == [own["text"]]   # the run's own line carries the same words: shown once
 
 
 @pytest.mark.parametrize("code, body, reason", [
