@@ -54,7 +54,7 @@ def test_order_makefile_then_npm_then_python_then_ci(tmp_path):
     put(tmp_path, ".github/workflows/ci.yml", "jobs:\n  t:\n    steps:\n      - run: cargo test\n")
     assert testcmd.find(tmp_path)[0] == "cargo test"
     put(tmp_path, "pytest.ini", "[pytest]\n")
-    assert testcmd.find(tmp_path)[0] == "python3 -m pytest -q"
+    assert testcmd.find(tmp_path)[0] == "PYTHONPATH=. python3 -m pytest -q"
     put(tmp_path, "package.json", json.dumps({"scripts": {"test": "jest"}}))
     assert testcmd.find(tmp_path)[0] == "npm test"
     put(tmp_path, "Makefile", "test:\n\techo\n")
@@ -72,7 +72,7 @@ def test_order_makefile_then_npm_then_python_then_ci(tmp_path):
 ])
 def test_python_sources(tmp_path, name, text, clause):
     put(tmp_path, name, text)
-    assert testcmd.find(tmp_path) == ("python3 -m pytest -q", clause)
+    assert testcmd.find(tmp_path) == ("PYTHONPATH=. python3 -m pytest -q", clause + ", with the laptop's python3")
 
 
 def test_python_without_settings_or_test_files_is_skipped(tmp_path):
@@ -82,10 +82,25 @@ def test_python_without_settings_or_test_files_is_skipped(tmp_path):
     assert testcmd.find(tmp_path) == NONE
 
 
-def test_venv_python_is_used_when_present(tmp_path):
+def test_venv_python_is_used_by_absolute_path_with_the_code_first(tmp_path):
     put(tmp_path, "pytest.ini", "[pytest]\n")
     put(tmp_path, ".venv/bin/python", "")
-    assert testcmd.find(tmp_path)[0] == ".venv/bin/python -m pytest -q"
+    command, clause = testcmd.find(tmp_path)
+    assert command == f"PYTHONPATH=. {tmp_path.resolve()}/.venv/bin/python -m pytest -q"
+    assert clause == "from pytest.ini"
+
+
+def test_src_folder_puts_src_first(tmp_path):
+    put(tmp_path, "pytest.ini", "[pytest]\n")
+    (tmp_path / "src").mkdir()
+    assert testcmd.find(tmp_path)[0] == "PYTHONPATH=src python3 -m pytest -q"
+
+
+def test_venv_path_is_quoted(tmp_path):
+    project = tmp_path / "my project"
+    put(project, "pytest.ini", "[pytest]\n")
+    put(project, ".venv/bin/python", "")
+    assert testcmd.find(project)[0] == f"PYTHONPATH=. '{project.resolve()}/.venv/bin/python' -m pytest -q"
 
 
 def test_venv_python_may_be_a_link_out_of_the_project(tmp_path):
@@ -93,7 +108,7 @@ def test_venv_python_may_be_a_link_out_of_the_project(tmp_path):
     put(project, "pytest.ini", "[pytest]\n")
     (project / ".venv" / "bin").mkdir(parents=True)
     (project / ".venv" / "bin" / "python").symlink_to(Path(sys.executable))
-    assert testcmd.find(project)[0] == ".venv/bin/python -m pytest -q"
+    assert testcmd.find(project)[0] == f"PYTHONPATH=. {project.resolve()}/.venv/bin/python -m pytest -q"
 
 
 @pytest.mark.parametrize("line,command", [
@@ -103,6 +118,8 @@ def test_venv_python_may_be_a_link_out_of_the_project(tmp_path):
     ("      - run: make test", "make test"),
     ("      - run: go test ./...", "go test ./..."),
     ("      - run: cargo test --all", "cargo test --all"),
+    ("      - run: cd app && npm test", "cd app && npm test"),
+    ("      - run: CI=1 PYTHONPATH=src pytest -q", "CI=1 PYTHONPATH=src pytest -q"),
 ])
 def test_ci_commands(tmp_path, line, command):
     put(tmp_path, ".github/workflows/ci.yaml", f"on: push\njobs:\n  t:\n    steps:\n{line}\n")
@@ -115,6 +132,27 @@ def test_ci_skips_multiline_expression_and_other_commands(tmp_path):
     assert testcmd.find(tmp_path) == NONE
     put(tmp_path, ".github/workflows/b.yml", "steps:\n  - run: go test ./...\n")
     assert testcmd.find(tmp_path) == ("go test ./...", "from the CI file b.yml")
+
+
+@pytest.mark.parametrize("command", [
+    "pip install pytest", "python -m pip install --upgrade pip pytest", "uv pip install pytest",
+    "echo run make test later", "pip install pytest && pytest", "pytest && pip install x", "sudo pytest",
+])
+def test_ci_install_and_other_lines_that_do_not_start_with_the_test_tool_are_skipped(tmp_path, command):
+    put(tmp_path, ".github/workflows/a.yml", f"steps:\n  - run: {command}\n")
+    assert testcmd.find(tmp_path) == NONE
+
+
+@pytest.mark.parametrize("char", ["\x85", "\u202e", "\u200f", "\u2066", "\u2028"])
+def test_ci_command_with_hidden_direction_or_c1_characters_is_dropped(tmp_path, char):
+    put(tmp_path, ".github/workflows/a.yml", f"steps:\n  - run: pytest {char} -x\n  - run: make test\n")
+    assert testcmd.find(tmp_path) == ("make test", "from the CI file a.yml")
+
+
+def test_a_deeply_nested_package_json_is_skipped_and_the_search_goes_on(tmp_path):
+    put(tmp_path, "package.json", "[" * 200_000 + "]" * 200_000)
+    put(tmp_path, "pytest.ini", "[pytest]\n")
+    assert testcmd.find(tmp_path) == ("PYTHONPATH=. python3 -m pytest -q", "from pytest.ini, with the laptop's python3")
 
 
 def test_ci_files_in_name_order(tmp_path):
@@ -185,5 +223,5 @@ def test_symlink_inside_the_project_is_followed(tmp_path):
 def test_this_repo_gives_the_pytest_command():
     root = Path(__file__).resolve().parent.parent
     command, clause = testcmd.find(root)
-    assert command in ("python3 -m pytest -q", ".venv/bin/python -m pytest -q")
-    assert clause == "from pyproject.toml's pytest settings"
+    assert command.startswith("PYTHONPATH=src ") and command.endswith("python -m pytest -q") or command == "PYTHONPATH=src python3 -m pytest -q"
+    assert clause.startswith("from pyproject.toml's pytest settings")

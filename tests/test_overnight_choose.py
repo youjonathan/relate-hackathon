@@ -10,6 +10,10 @@ import pytest
 
 from gatekeeper import switches
 from gatekeeper.overnight import choose, layout, slots, testcmd
+from test_demo_state import clock  # noqa: F401  (fixture)
+from test_demo_state import world as event_world  # noqa: F401  (fixture, named event_world here: this file has its own `world`)
+from test_event_state import with_event
+from test_event_statements import DEADLINE
 
 LA, TOKYO = "America/Los_Angeles", "Asia/Tokyo"
 NOW = datetime(2026, 12, 10, 20, 0, tzinfo=timezone.utc)   # 12:00 noon in Los Angeles
@@ -396,3 +400,8 @@ def test_decide_runs_codex_without_a_shell_and_with_the_environ_given(world, tmp
 
 def test_event_deadline_of_a_folder_that_is_not_a_copy_is_none(tmp_path):
     assert choose._event_deadline(tmp_path) is None
+
+
+def test_event_deadline_is_read_from_a_real_copy_with_an_event(world, clock):  # noqa: F811
+    with_event(world, clock)
+    assert choose._event_deadline(world.laptop) == DEADLINE[0] == "2026-12-12T02:00:00Z"
