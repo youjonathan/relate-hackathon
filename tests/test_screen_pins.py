@@ -220,9 +220,116 @@ def test_a_mark_opens_the_card_and_saving_posts_the_pin_without_a_drawn_copy():
     card = out["steps"][0]["screen"]
     assert 'class="pn-card' in card and 'data-field="words"' in card and "Save pin" in card
     body = [b for p, b in posts(out) if p == "/api/pins"]
-    assert body == [{"picture": PICTURE, "x": 0.25, "y": 0.5, "w": 0, "h": 0, "words": "Make this bigger", "to": ["agent-matthew"]}]
+    assert body == [{"picture": PICTURE, "x": 0.25, "y": 0.5, "w": 0, "h": 0, "words": "Make this bigger", "parts": [KEYBOARD["id"]], "to": ["agent-matthew"]}]
     assert "drawn" not in body[0]
     assert 'class="pn-card' not in out["screen"]   # the mark is gone once saved
+
+
+def mark(js="App.screenDef('pins').onAdd({x: 0.25, y: 0.5, w: 0, h: 0})"):
+    return call(js)
+
+
+def test_the_card_asks_about_which_part_and_starts_on_the_pictures_own_part():
+    out = run(answer(), [mark()], hash_="#/pins/" + PICTURE)
+    card = out["screen"][out["screen"].index('class="pn-card'):]
+    assert "About which part?" in text(card)
+    assert 'value="choice-keyboard" selected' in card and 'value="none"' in card
+    assert card.index('value="none"') > card.index('value="choice-paste"')   # "Not about one part" is the last choice
+
+
+def test_a_picture_with_no_part_makes_the_person_pick_one_before_the_pin_saves():
+    pics = [pic(parts=[])]
+    out = run(answer(pictures=pics), [mark(), field("words", "x"), press("save-pin"), sel("card-part", PASTE["id"]), press("save-pin")],
+              hash_="#/pins/" + PICTURE, extra={"/api/pins": [answer(pictures=pics), {**answer(pictures=pics), "pin": "pin-new", "n": 1, "to": []}]})
+    assert "Pick the part this is about" in text(out["steps"][2]["screen"])
+    assert [b["parts"] for p, b in posts(out) if p == "/api/pins"] == [[PASTE["id"]]]
+    card = out["steps"][0]["screen"]
+    assert 'value="" selected disabled' in card   # nothing is picked for them
+
+
+def test_not_about_one_part_is_an_explicit_choice_sends_no_parts_and_says_no_helper_hears_it():
+    pics = [pic(parts=[])]
+    saved = answer([pin("pin-new", parts=[])], pictures=pics)
+    out = run(answer(pictures=pics), [mark(), field("words", "x"), sel("card-part", "none"), press("save-pin")],
+              hash_="#/pins/" + PICTURE, extra={"/api/pins": [answer(pictures=pics), {**saved, "pin": "pin-new", "n": 1, "to": []}, saved]})
+    assert [b["parts"] for p, b in posts(out) if p == "/api/pins"] == [[]]
+    assert "No helper hears this until someone takes a part" in text(out["screen"])
+
+
+def test_an_unrouted_answer_shows_the_same_line_on_the_pin():
+    saved = answer([pin("pin-new")])
+    out = run(answer(), [mark(), field("words", "x"), press("save-pin")], hash_="#/pins/" + PICTURE,
+              extra={"/api/pins": {**saved, "pin": "pin-new", "n": 1, "to": [], "unrouted": True}})   # read and write share one answer
+    assert "No helper hears" not in text(out["steps"][0]["screen"])   # the pin has parts and no flag until the answer says so
+    assert "No helper hears this until someone takes a part" in text(out["screen"])
+    quiet = run(answer([pin("pin-a")]))
+    assert "No helper hears" not in text(quiet["screen"])
+
+
+def test_the_paste_boxs_part_picker_starts_on_nothing_and_a_part_is_needed_to_open():
+    info = {"hash": HASH2, "ext": "png", "width": 800, "height": 600}
+    out = run(answer(), [paste(PNG), press("draft-open")], extra={"/api/pictures": info})
+    first, last = out["steps"][0]["screen"], text(out["screen"])
+    assert 'value="" selected disabled' in first and 'value="none"' in first
+    assert "Pick the part this is about" in last and [p["path"] for p in out["posted"]] == ["/api/pictures"]
+    none = run(answer(), [paste(PNG), sel("draft-part", "none"), press("draft-open")],
+               extra={"/api/pictures": info, "/api/pictures/record": {"picture": PICTURE2}})
+    assert posts(none, "/api/pictures/record")[0][1] == {"hash": HASH2, "ext": "png", "source": "pasted"}
+
+
+def test_a_paste_on_a_pictures_own_address_shows_the_part_box_and_opens_the_new_picture():
+    info = {"hash": HASH2, "ext": "png", "width": 800, "height": 600}
+    after = answer([], pictures=[pic(), pic(PICTURE2, HASH2)])
+    out = run(answer(), [paste(PNG), sel("draft-part", PASTE["id"]), press("draft-open")], hash_="#/pins/" + PICTURE,
+              extra={"/api/pictures": info, "/api/pictures/record": {"picture": PICTURE2}, "/api/pins": [answer(), after]})
+    assert "Which part is it about?" in text(out["steps"][0]["screen"])
+    assert out["hash"] == "#/pins/" + PICTURE2
+
+
+def pasting(inside):
+    closest = "function (s) { return %s; }" % ("{}" if inside else "null")
+    return call("""(function () {
+      var e = { target: { closest: %s }, preventDefault: function () {}, clipboardData: { items: [{ kind: 'file', type: 'image/png', getAsFile: function () { return { type: 'image/png', size: 4 }; } }] } };
+      App.screenDef('pins').paste(e);
+      return App.screenDef('pins').state().draft && App.screenDef('pins').state().draft.status;
+    })()""" % closest)
+
+
+def test_a_paste_or_drop_inside_the_talk_dock_is_left_to_the_dock():
+    info = {"hash": HASH2, "ext": "png", "width": 800, "height": 600}
+    inside = run(answer(), [pasting(True)], extra={"/api/pictures": info})
+    assert inside["values"][-1] is None and inside["posted"] == []
+    outside = run(answer(), [pasting(False)], extra={"/api/pictures": info})
+    assert outside["values"][-1] == "uploading"
+
+
+def test_the_person_filter_lists_people_only():
+    p = pin("pin-a", replies=[{"id": "r1", "at": "x", "by": "matthew-claude", "agent": "agent-matthew", "words": "On it"}])
+    out = run(answer([p], people=["emma", "matthew-claude", "jonathan"]))
+    opts = re.findall(r'data-pn-sel="filter-person".*?</select>', out["screen"], re.S)[0]
+    assert re.findall(r'<option value="([^"]+)"', opts) == ["emma", "jonathan"]
+
+
+def test_the_card_goes_beside_the_mark_inside_the_picture_and_never_over_it():
+    cases = [({"x": 0.1, "y": 0.5, "w": 0, "h": 0}, "right"),
+             ({"x": 0.9, "y": 0.5, "w": 0, "h": 0}, "left"),
+             ({"x": 0.05, "y": 0.2, "w": 0.9, "h": 0.2}, "below"),
+             ({"x": 0.05, "y": 0.7, "w": 0.9, "h": 0.25}, "above")]
+    js = "(function () { var f = App.screenDef('pins').cardSpot; return %s.map(function (m) { return f(m, 720, 460, 264, 180); }); })()" % json.dumps([c[0] for c in cases])
+    out = run(answer(), [call(js)])
+    for (m, where), s in zip(cases, out["values"][-1]):
+        assert 0 <= s["left"] and s["left"] + 264 <= 720 and 0 <= s["top"] and s["top"] + 180 <= 460, (m, s)
+        mx, my, mw, mh = m["x"] * 720, m["y"] * 460, m["w"] * 720, m["h"] * 460
+        apart = s["left"] >= mx + mw or s["left"] + 264 <= mx or s["top"] >= my + mh or s["top"] + 180 <= my
+        assert apart, (m, s)
+        if where == "right":
+            assert s["left"] > mx
+        if where == "left":
+            assert s["left"] + 264 < mx
+        if where == "below":
+            assert s["top"] > my + mh
+        if where == "above":
+            assert s["top"] + 180 < my
 
 
 def test_saving_with_no_words_asks_for_them_and_posts_nothing():

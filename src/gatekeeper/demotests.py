@@ -251,7 +251,11 @@ def clean_output(raw: bytes, hide=()) -> str:
     return "\n".join(reversed(kept))
 
 
-STILL_MAX = 5 * 1024 * 1024   # bytes of a step's still (docs/pins.md: a picture is at most 5 MB)
+def _still_max() -> int:   # a step's still is a picture: at most `pins.MAX_PICTURE_BYTES`
+    from . import pins
+    return pins.MAX_PICTURE_BYTES
+
+
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 
 
@@ -266,16 +270,16 @@ def _environment(step_id: str, checkout, still=None) -> dict:
 
 
 def _read_still(path: Path):
-    """The bytes of the still a test left at `path`, or None unless it is a plain PNG file of at most `STILL_MAX` bytes."""
+    """The bytes of the still a test left at `path`, or None unless it is a plain PNG file of at most `pins.MAX_PICTURE_BYTES` bytes."""
     try:
         st = os.lstat(path)
-        if not stat.S_ISREG(st.st_mode) or st.st_size > STILL_MAX:
+        if not stat.S_ISREG(st.st_mode) or st.st_size > _still_max():
             return None
         with open(path, "rb") as f:
-            data = f.read(STILL_MAX + 1)
+            data = f.read(_still_max() + 1)
     except OSError:
         return None
-    return data if len(data) <= STILL_MAX and data.startswith(PNG_MAGIC) else None
+    return data if len(data) <= _still_max() and data.startswith(PNG_MAGIC) else None
 
 
 def _stop_group(proc) -> None:
@@ -529,9 +533,29 @@ def record_result(copy_dir, step_id: str, result: dict) -> str:
     return actions_[0]["item_id"]
 
 
+_STEP_PICTURE = "MATCH (p:Picture {hash: $hash})-[:OF]->(s:DemoStep {id: $step}) RETURN p.id AS id LIMIT 1"
+
+
+def _step_has_picture(copy_dir, step_id: str, digest: str) -> bool:
+    """True when the step already has a Picture with these bytes' hash. Any trouble reading answers False (the still is
+    then recorded as before)."""
+    try:
+        from pathlib import Path
+        from . import sorting
+        from .pagedata import ReadOnlyConnection
+        conn = ReadOnlyConnection(Path(copy_dir) / "graph")
+        try:
+            return bool(sorting.run(conn, _STEP_PICTURE, {"hash": digest, "step": step_id}))
+        finally:
+            conn.close()
+    except Exception:
+        return False
+
+
 def record_still(copy_dir, step_id: str, result: dict, by: str = "demo test") -> str | None:
     """With the switch `pins` on for the copy, store the still a test left (`result["still"]`, PNG bytes) and record it
-    as a Picture of the step (source `demo-step`); returns the Picture's id. Never raises and never changes the test's
+    as a Picture of the step (source `demo-step`); returns the Picture's id, or None when the step already has a Picture
+    with the same hash (nothing new is recorded, so its pins stay on the newest picture). Never raises and never changes the test's
     result: with the switch off, no still, or any trouble, it does nothing and answers None."""
     data = result.get("still") if isinstance(result, dict) else None
     if not isinstance(data, bytes):
@@ -541,6 +565,8 @@ def record_still(copy_dir, step_id: str, result: dict, by: str = "demo test") ->
         if not switches.is_on("pins", copy_dir):
             return None
         stored = pictures.store_bytes(copy_dir, data)
+        if _step_has_picture(copy_dir, step_id, stored["hash"]):
+            return None   # the same picture again: the pins on the step's picture stay on the newest one
         return pins.record_picture(copy_dir, hash=stored["hash"], ext=stored["ext"], width=stored["width"],
                                    height=stored["height"], source="demo-step", by=by, step=step_id)
     except Exception:

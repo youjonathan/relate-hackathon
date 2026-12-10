@@ -58,7 +58,7 @@ def test_a_png_the_step_leaves_comes_back_as_bytes_whatever_the_result(tmp_path)
 
 def test_a_still_that_is_not_a_png_or_is_over_five_megabytes_is_dropped_and_the_result_is_unchanged(tmp_path):
     not_png = run(tmp_path, WRITE % b"hello")
-    big = run(tmp_path, WRITE % (demotests.PNG_MAGIC + b"\x00" * demotests.STILL_MAX), "u.py")
+    big = run(tmp_path, WRITE % (demotests.PNG_MAGIC + b"\x00" * pins.MAX_PICTURE_BYTES), "u.py")
     link = run(tmp_path, "import os\nos.symlink('/etc/hosts', os.environ['DEMO_TEST_STILL'])", "v.py")
     for r in (not_png, big, link):
         assert r["result"] == "passed" and "still" not in r
@@ -83,6 +83,7 @@ def world(tmp_path, monkeypatch):
         return {"hash": digest, "ext": "png", "width": 2, "height": 3}
 
     monkeypatch.setattr(pictures, "store_bytes", store_bytes, raising=False)
+    monkeypatch.setattr(demotests, "_step_has_picture", lambda c, step, digest: False)
     monkeypatch.setattr(pins, "record_picture", lambda c, **kw: calls.append((c, kw)) or "picture-copy-0123456789abcdef")
     return copy, calls
 
@@ -95,6 +96,16 @@ def test_with_the_switch_on_the_still_becomes_a_picture_of_the_step(world, monke
     (c, kw), = calls
     assert c == copy and kw["source"] == "demo-step" and kw["step"] == STEP and kw["by"] == "demo test"
     assert kw["hash"] == hashlib.sha256(data).hexdigest() and (copy / "pictures" / (kw["hash"] + ".png")).read_bytes() == data
+
+
+def test_the_same_still_again_records_nothing_and_a_different_one_records(world, monkeypatch):
+    copy, calls = world
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "pins")
+    data = png()
+    seen = {hashlib.sha256(data).hexdigest()}
+    monkeypatch.setattr(demotests, "_step_has_picture", lambda c, step, digest: digest in seen)
+    assert record_still(copy, STEP, {"still": data}) is None and calls == []
+    assert record_still(copy, STEP, {"still": png(4, 4)}) == "picture-copy-0123456789abcdef" and len(calls) == 1
 
 
 def test_with_the_switch_off_nothing_is_stored_or_recorded(world, pins_off):

@@ -281,7 +281,8 @@
   var W = {   // stand-in words (picks page)
     pinNote: 'Pin a note', pinScreen: 'Pin this screen', addressLabel: 'Address of the page', addressHint: 'http://localhost:5173/paste',
     take: 'Take the picture', cancel: 'Cancel', taking: 'Taking the picture of the page…', failed: 'The picture was not taken: ',
-    lost: 'The server could not be reached.', noAddress: 'Type the address of the page first.', pinCount: ' pins on this picture'
+    lost: 'The server could not be reached.', noAddress: 'Type the address of the page first.', pinCount: ' pins on this picture',
+    onItsWay: 'On its way from another laptop', earlier: function (n) { return n + (n === 1 ? ' open pin' : ' open pins') + ' on an earlier picture'; }
   };
   var CAPTURE_EVERY_MS = 1000;
   function pinsOn() { return !!(window.App && App.switchOn && App.switchOn('pins')); }
@@ -294,11 +295,24 @@
     return ((S && S.pins && S.pins.pins) || []).filter(function (p) { return p.picture === picture.id; })
       .map(function (p) { return { id: p.id, n: p.n, x: p.x, y: p.y, w: p.w, h: p.h, words: p.words, state: p.state }; });
   }
+  function earlierOpen(stepId, newest) {   // the open pins on this step's older pictures: how many, and the newest of those pictures
+    var pics = ((S && S.pins && S.pins.pictures) || []).filter(function (p) { return p && p.step === stepId && newest && p.id !== newest.id; });
+    pics.sort(function (a, b) { return String(b.at || '').localeCompare(String(a.at || '')); });
+    var n = 0, first = null;
+    pics.forEach(function (p) {
+      var open = pinsOf(p).filter(function (x) { return x.state !== 'done' && x.state !== 'wont'; }).length;
+      if (open) { n += open; if (!first) first = p; }
+    });
+    return n ? { n: n, picture: first } : null;
+  }
   function hostId(stepId) { return 'dm-pn-' + String(stepId).replace(/[^A-Za-z0-9_-]/g, '_'); }
   function pinsHtml(st) {
     var pic = pictureOf(st.id), cap = S.cap && S.cap.step === st.id ? S.cap : null;
     var h = '<div class="dm-pn">';
-    if (pic) h += '<div class="dm-pn-pic" id="' + esc(hostId(st.id)) + '"></div>';
+    if (pic && pic.here === false) h += '<div class="dm-pn-away s12 t3">' + esc(W.onItsWay) + '</div>';
+    else if (pic) h += '<div class="dm-pn-pic" id="' + esc(hostId(st.id)) + '"></div>';
+    var old = pic ? earlierOpen(st.id, pic) : null;
+    if (old) h += '<div class="dm-pn-earlier s12"><span class="lk" role="link" tabindex="0" data-go="#/pins/' + esc(encodeURIComponent(old.picture.id)) + '">' + esc(W.earlier(old.n)) + '</span></div>';
     h += '<div class="acts dm-acts dm-pn-acts">';
     if (pic) h += '<span class="btn sm" data-go="#/pins/' + esc(pic.id) + '" role="button" tabindex="0">' + esc(W.pinNote) + '</span>';
     if (!cap) h += '<span class="btn sm" data-dm="pin-shot" data-id="' + esc(st.id) + '" role="button" tabindex="0">' + esc(W.pinScreen) + '</span>';
@@ -326,7 +340,7 @@
     if (fresh) dropLayers();
     (d ? d.steps : []).forEach(function (st) {
       var pic = (S.open[st.id] || (S.run && S.run.step === st.id)) ? pictureOf(st.id) : null;
-      if (pic) want[st.id] = pic;
+      if (pic && pic.here !== false) want[st.id] = pic;
     });
     Object.keys(S.layers).forEach(function (k) { if (!want[k]) { var l = S.layers[k]; if (l.handle && l.handle.destroy) l.handle.destroy(); delete S.layers[k]; } });
     Object.keys(want).forEach(function (k) {

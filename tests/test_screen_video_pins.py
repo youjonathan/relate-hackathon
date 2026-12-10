@@ -108,9 +108,19 @@ def test_with_pins_off_the_screen_is_what_it_was_and_asks_nothing_of_pins():
 
 def test_with_video_off_nothing_is_drawn_or_asked():
     out = run_app({"hash": "#/video", "answers": {"/api/video": pinned_cut(), "/api/switches": {"pins": True}, "/api/pins": {"pictures": [], "pins": []}}}, LAYER, VIDEO)
-    assert "vd-wrap" not in out["screen"] and "/api/pins" not in out["fetched"] and "/api/video" not in out["fetched"]
+    # the Graph screen the address falls back to reads /api/pins for its open-pin counts; the video screen asks for nothing
+    assert "vd-wrap" not in out["screen"] and "/api/video" not in out["fetched"]
 
 
 def test_a_cut_with_nothing_pinned_has_the_button_and_no_list():
     out = screen(cut_answer(frames=[]), pins={"pictures": [], "pins": []})["screen"]
     assert "Pin this frame" in text(out) and "Pinned frames of this cut" not in text(out)
+
+
+def test_a_pinned_frame_whose_file_is_still_syncing_says_it_is_on_its_way_and_draws_no_image():
+    away = [dict(p, here=False) for p in PICTURES]
+    out = screen(pinned_cut(), pins={"pictures": away, "pins": PINS})["screen"]
+    assert out.count("On its way from another laptop") == 2 and 'data-pl="' not in out
+    here = [dict(p, here=True) for p in PICTURES]
+    ok = screen(pinned_cut(), pins={"pictures": here, "pins": PINS})["screen"]
+    assert "On its way" not in text(ok) and 'data-pl="' + PIC + '"' in ok
