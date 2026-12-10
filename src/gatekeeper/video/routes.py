@@ -631,8 +631,14 @@ class VideoRoutes:
         entries = make.load_film(checkout)
         for e in entries:
             if e["id"] == entry:
+                changed = e["address"] != address
                 e["address"] = address
                 make.save_film(checkout, entries)
+                mk = make.newest(self.root)
+                if changed and mk is not None:   # the clip was filmed from the old address: film it again
+                    clip = make.clip_of(mk, e)
+                    for old in (clip, clip.with_suffix(".png")):
+                        old.unlink(missing_ok=True)
                 return 200, {"ok": True, "id": entry, "address": address}
         # stand-in words (picks page)
         raise WriteError(404, f"there is no film entry {entry}")
@@ -736,7 +742,7 @@ class VideoRoutes:
     def _check_note(self, note_id: str) -> dict | None:
         """The note `<check id>:<index>` of a check's report, or None."""
         check_id, _, index = note_id.rpartition(":")
-        if not check_id or not index.isdigit() or not ID.fullmatch(check_id):
+        if not check_id or not re.fullmatch(r"[0-9]{1,6}", index) or not ID.fullmatch(check_id):
             return None
         try:
             report = check.report_of(self.root, check_id)
@@ -779,9 +785,15 @@ class VideoRoutes:
         # stand-in words (picks page)
         description = f"From the check's note on the demo video at {at}: {said} The rule: {rule_words}" if rule_words \
             else f"From the team's note on the demo video at {at}: {said}"
-        raw = {"fits": True, "why_not": "", "sentence": f"Add a part for the note at {at}: {title}"[:200],
-               "reason": (f"The check noted this on the demo video at {at}: {said}" if rule_words
-                          else f"The team wrote this note on the demo video at {at}: {said}"), "product": state["product"],
+        # stand-in words (picks page)
+        sentence = f"Add a part for the note at {at}: {title}"[:200]
+        if rule_words:
+            # stand-in words (picks page)
+            reason = f"The check noted this on the demo video at {at}: {said}"
+        else:
+            # stand-in words (picks page)
+            reason = f"The team wrote this note on the demo video at {at}: {said}"
+        raw = {"fits": True, "why_not": "", "sentence": sentence, "reason": reason, "product": state["product"],
                "parts": [{"part": p["id"], "keep": True, "drop_reason": "", "quote": ""} for p in state["parts"] if p["under"] is None],
                "new_parts": [{"title": title, "description": description[:1000], "quote": ""}]}
         try:

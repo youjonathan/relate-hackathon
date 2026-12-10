@@ -195,6 +195,8 @@
 
   function scriptHtml(a) {
     var sc = a.script, body = '', off = busyAll(a);
+    // a person admitted with GitHub confirms in the desktop app, so a plain browser cannot approve (the app's own check and line)
+    var gh = !!(window.App && App.signWords && App.signWords().github);
     if (!sc || !sc.lines.length) {
       body += '<div class="t2">' + esc(W.noLines) + '</div><div class="vd-acts">' + btn(W.draft, 'step-script', '', off || !a.can_make, true) + '</div>';
     } else {
@@ -206,9 +208,10 @@
       body += '<div class="vd-acts">' + btn(W.addLine, 'line-add', ' data-id="' + esc(sc.lines[sc.lines.length - 1].id) + '"', off);
       if (!sc.approved) {
         if (S.approve) body += '<span class="vd-ask">' + esc(W.approveAsk) + ' ' + btn(W.approveYes, 'approve-yes', '', off, true) + ' ' + btn(W.approveNo, 'approve-no', '') + '</span>';
-        else body += btn(W.approve, 'approve', '', off, true);
+        else body += btn(W.approve, 'approve', '', off || gh, true);
       } else body += btn(W.redraft, 'step-redraft', '', off || !a.can_make);
       body += '</div>';
+      if (gh && !sc.approved) body += '<div class="note vd-warn">' + esc(App.BROWSER_GITHUB) + '</div>';
       body += '<div class="vd-appr t2">' + esc(sc.approved ? W.approvedBy(sc.approved_by, sc.approved_at ? clockTime(sc.approved_at) : '') : W.notApproved) + '</div>';
     }
     return section('script', W.sScript, stepOf(a, 'script'), body + foot('script'), a.running && a.running.what === 'script');

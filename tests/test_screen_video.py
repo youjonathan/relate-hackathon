@@ -166,6 +166,17 @@ def test_a_script_not_approved_shows_the_lines_in_place_and_the_approve_button_w
     assert posts(done) == [("/api/video/script", {"action": "approve"})]
 
 
+def test_a_github_person_in_a_browser_has_approve_dimmed_with_the_apps_own_line():
+    github = {"ok": True, "person": "emma", "state": "github", "github": "emma-gh"}
+    extra = {"/api/passkey": github}
+    out = video_screen(a_video(make=a_make(), script=script()), [{"eval": "App.signWords()"}, {"eval": "App.signWords()"}], extra=extra)["screen"]
+    assert re.search(r'class="btn vd-c pri off" aria-disabled="true" role="button" tabindex="0" data-vd="approve"', out)
+    assert "Not confirmed: this person confirms changes in the desktop app, not in a browser." in text(out)
+    admitted = video_screen(a_video(make=a_make(), script=script()), [{"eval": "App.signWords()"}],
+                            extra={"/api/passkey": {"ok": True, "person": "emma", "state": "admitted"}})["screen"]
+    assert not re.search(r'aria-disabled="true"[^>]*data-vd="approve"', admitted) and "desktop app, not in a browser" not in text(admitted)
+
+
 def test_nothing_is_posted_by_the_first_click_of_approve():
     a = a_video(make=a_make(), script=script())
     assert posts(video_screen(a, [vd("approve")])) == []

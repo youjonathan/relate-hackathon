@@ -383,6 +383,29 @@ def test_the_film_entries_are_read_and_one_address_is_edited(page, team):  # noq
         assert status == code and word in answer["reason"], (body, status, answer)
 
 
+def test_a_new_film_address_makes_that_entrys_clip_stale(page, team):  # noqa: F811
+    project, copy = team
+    drafted(page)
+    assert page.post("/api/video/make", {})[0] == 202 and page.idle()["ok"] is True   # the moments
+    assert page.post("/api/video/make", {})[0] == 202   # the film step plans film.toml
+    page.idle()
+    entries = make.load_film(project)
+    mk = make.newest(copy)
+    first, second = entries[0], entries[1] if len(entries) > 1 else None
+    assert page.post("/api/video/film", {"id": first["id"], "address": "http://localhost:8770/plan"})[0] == 200
+    clips = [make.clip_of(mk, e) for e in entries]
+    for clip in clips:
+        clip.parent.mkdir(parents=True, exist_ok=True)
+        clip.write_bytes(b"x")
+        clip.with_suffix(".png").write_bytes(b"x")
+    assert page.post("/api/video/film", {"id": first["id"], "address": "http://localhost:8770/plan"})[0] == 200   # the same address: still filmed
+    assert clips[0].is_file() and clips[0].with_suffix(".png").is_file()
+    assert page.post("/api/video/film", {"id": first["id"], "address": "http://localhost:8770/graph"})[0] == 200
+    assert not clips[0].exists() and not clips[0].with_suffix(".png").exists()
+    assert all(c.is_file() for c in clips[1:])   # only that entry's clip
+    assert page.get("/api/video")[1]["make"]["steps"]["film"]["state"] != "done"
+
+
 def test_a_film_address_is_not_changed_while_a_step_runs(page, tmp_path, standin):  # noqa: F811
     set_script, _ = standin
     set_script({"judge": {"default": {"sleep": 4}}})
@@ -623,8 +646,8 @@ def test_a_checks_own_note_becomes_a_drafted_part_too(plan_page, tmp_path):
     assert plan_page.post(f"/api/video/notes/{quote(note['id'], safe='')}/part", {})[0] == 201   # the screen sends the colon encoded
     part = plan_page.get(f"/api/suggestions/{answer['draft']}")[1]["suggestion"]["new_parts"][0]
     assert part["title"] == note["says"][:80] and codechecks_mmss(note["at"]) in part["description"] and note["words"] in part["description"]
-    for bad in (f"{got['id']}:999", f"{got['id']}:x", "nosuchcheck:0", f"{got['id']}:-1", ":0"):
-        assert plan_page.post(f"/api/video/notes/{bad}/part", {})[0] == 404, bad
+    for bad in (f"{got['id']}:999", f"{got['id']}:x", "nosuchcheck:0", f"{got['id']}:-1", ":0", f"{got['id']}:\u00b2", f"{got['id']}:1234567"):
+        assert plan_page.post(f"/api/video/notes/{quote(bad, safe=':')}/part", {})[0] == 404, bad
 
 
 def test_a_long_note_makes_a_title_of_at_most_80_characters_and_bad_ones_are_refused(plan_page):
