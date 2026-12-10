@@ -29,13 +29,11 @@
   var WORK_EACH = 3000;   // the most one arrangement (variant) may use, so a hard first one does not take the budget of the others
   var LIMIT = WORK_LIMIT; // the work count the arrangement being made stops its search at
   var ANNEAL_STEPS = 1500;   // the random search's steps, when the first arrangements leave an overlap
-  // the arrangements tried in turn (see build): the first ring's fraction, a turn in degrees, how the siblings start (null = the tree's own
-  // order, 'mirror', or a seed for a fixed shuffle) and whether marks may leave their sector for a label (relaxed: only ring neighbours bound them)
-  var VARIANTS = [
-    { one: 0.42, turn: 0, order: null, relaxed: false }, { one: 0.42, turn: 0, order: null, relaxed: true },
-    { one: 0.5, turn: 0, order: 4, relaxed: false }, { one: 0.5, turn: 0, order: null, relaxed: true },
-    { one: 0.42, turn: 0, order: 'mirror', relaxed: false }, { one: 0.42, turn: 6, order: 5, relaxed: false },
-    { one: 0.5, turn: -6, order: 6, relaxed: true }, { one: 0.36, turn: 0, order: 7, relaxed: true }
+  // the arrangements tried in turn (see build): the first ring's fraction, a turn in degrees, and whether marks may leave their sector for a
+  // label (relaxed: only ring neighbours bound them); none of them changes the order of the marks round the centre
+  var VARIANTS = (typeof __V !== 'undefined' && __V) || [
+    { one: 0.42, turn: 0, relaxed: false }, { one: 0.42, turn: 0, relaxed: true },
+    { one: 0.5, turn: 0, relaxed: false }, { one: 0.5, turn: 0, relaxed: true }
   ];
   var TAG_LINE = 13, TAG_CARD = 17, TAG_OFF = 4;   // a link tag stands this far (px) from every other line and from the card, and this far beside its own curve
   var OWN_MARK = 16, LINE_STEP = 3;   // a line is not counted against its own mark's label within 16 px of the mark; sample spacing
@@ -217,7 +215,7 @@
     list.forEach(function (n) { if (n.type !== 'helper') L = Math.max(L, ring[n.id]); });
     list.forEach(function (n) {
       n.ring = n.type === 'helper' ? 0 : ring[n.id];
-      n.f = n.type === 'helper' ? 1 : ringFraction(L, ring[n.id], VARIANTS[variant].one);
+      n.f = n.type === 'helper' ? 1 : ringFraction(L, ring[n.id], variant.one);
     });
     model.rings = L;
     // a crowded ring lets its marks stand a little nearer or further than the ring (df), by up to two fifths of the way to the next
@@ -346,7 +344,7 @@
       if (id in wt) return wt[id];
       var n = nodes[id], k = tree.kids[id], w = 0;
       if (k && k.length) k.forEach(function (c) { w += weight(c); });
-      else w = n.type === 'helper' ? 1 + Math.min(0.5, Math.max(0, (n.label.w - 160) / 200)) : 1.5;   // the room its label needs
+      else w = n.type === 'helper' ? (variant.hw || 1) * (1 + Math.min(0.5, Math.max(0, (n.label.w - 160) / 200))) : 1.5;   // the room its label needs
       return (wt[id] = w);
     }
     var spin = 0;   // the whole drawing's turn, chosen so that helper labels fit the frame where they can
@@ -356,7 +354,7 @@
       roots.forEach(function (id) { total += weight(id); });
       var u = Math.min(UNIT_MAX, 360 / Math.max(total + (roots.length > 1 ? roots.length * GAP_UNITS : 0), 1));
       var gap = roots.length > 1 ? (360 - total * u) / roots.length : 0;
-      var start = (roots.length > 1 ? -90 + gap / 2 : -90 - total * u / 2) + VARIANTS[variant].turn + spin;
+      var start = (roots.length > 1 ? -90 + gap / 2 : -90 - total * u / 2) + variant.turn + spin;
       function lay(id, from) {
         var n = nodes[id], at = from;
         n.angle = norm(from + weight(id) * u / 2);
@@ -372,12 +370,6 @@
 
     var groups = [roots], evals = 0;
     Object.keys(tree.kids).sort().forEach(function (k) { if (tree.kids[k].length > 1) groups.push(tree.kids[k]); });
-    var order = VARIANTS[variant].order;
-    if (order === 'mirror') groups.forEach(function (g) { g.reverse(); });
-    else if (order) groups.forEach(function (g, gi) {
-      var rand = rng(order * 104729 + gi * 7919 + g.length);
-      for (var i = g.length - 1; i > 0; i--) { var j = Math.floor(rand() * (i + 1)), t = g[i]; g[i] = g[j]; g[j] = t; }
-    });
     assign();
     var best = model.list.length > 2 ? tangle(model) : 0, left = model.crossCount;
     if (left > 0) {
@@ -409,9 +401,9 @@
       var f = arr[0].f, m = (arr[0].type === 'helper' ? MIN_PX.helper : MIN_PX.part) / (f * (model.C.rx + model.C.ry) / 2) * 180 / Math.PI;
       separate(arr, m);
       arr.sort(function (a, b) { return (norm(a.angle) - norm(b.angle)) || (a.id < b.id ? -1 : 1); });
-      ringLimits(arr, m, VARIANTS[variant].relaxed ? 30 : MOVE_MAX);
+      ringLimits(arr, m, variant.relaxed ? 30 : MOVE_MAX);
     });
-    if (!VARIANTS[variant].relaxed) model.list.forEach(function (n) {   // and never out of its own sector
+    if (!variant.relaxed) model.list.forEach(function (n) {   // and never out of its own sector
       var d = norm(n.angle - n.sector.mid);
       n.lo = Math.min(0, Math.max(n.lo, n.sector.a0 + SECTOR_EDGE - n.sector.mid - d));
       n.hi = Math.max(0, Math.min(n.hi, n.sector.a1 - SECTOR_EDGE - n.sector.mid - d));
@@ -425,12 +417,15 @@
   function build(graph, version, measure, size) {
     var best = null, cap = WORK_LIMIT;
     WORK = 0;
+    function better(m) { return !best || m.cross < best.cross || (m.cross === best.cross && (m.hard < best.hard || (m.hard === best.hard && m.overlaps < best.overlaps))); }
+    function clean() { return best.cross === 0 && best.overlaps === 0; }
     for (var v = 0; v < VARIANTS.length; v++) {
       LIMIT = Math.min(cap, WORK + WORK_EACH);
-      var m = buildVariant(graph, version, measure, size, v);
-      if (!best || m.cross < best.cross || (m.cross === best.cross && (m.hard < best.hard || (m.hard === best.hard && m.overlaps < best.overlaps)))) best = m;
+      var m = buildVariant(graph, version, measure, size, VARIANTS[v]);
+      if (global.DBG) console.log(v, m.cross, m.hard, m.overlaps, WORK);
+      if (better(m)) best = m;
       cap = Math.round(WORK_LIMIT * Math.min(1, WORK_MARKS / m.list.length));   // a step costs more the more marks there are
-      if ((best.cross === 0 && best.overlaps === 0) || WORK >= cap) break;
+      if (clean() || WORK >= cap) break;
     }
     return best;
   }
@@ -837,6 +832,7 @@
         if (countOverlaps(model, again) !== 0) n.side = old;
       });
       placed = labelled.map(function (n) { return { node: n, da: n.da, box: labelBox(n, n.side), side: n.side }; });
+      sc = countOverlaps(model, placed);
     }
     var snapO = placed.map(function (p) { return { id: p.node.id, da: p.node.da, side: p.side }; });
     var das = model.list.map(function (n) { return { id: n.id, da: n.da, df: n.df }; });
@@ -914,7 +910,7 @@
 
   function apply(model, res) {
     var nodes = model.nodes;
-    model.scale = res.scale; model.overlaps = res.score;
+    model.scale = res.scale; model.overlaps = res.score; model.hard = res.hard;
     res.das.forEach(function (d) { nodes[d.id].da = d.da; nodes[d.id].df = d.df || 0; place(model, nodes[d.id], res.scale); });
     res.snap.forEach(function (p) {
       var n = nodes[p.id], b = labelBox(n, p.side);
