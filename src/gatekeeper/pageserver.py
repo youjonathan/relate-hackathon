@@ -251,6 +251,8 @@ class Handler(BaseHTTPRequestHandler):
         if len(parts) == 5 and parts[:3] == ["", "api", "listings"] and parts[4] == "end":
             return ("end_listing", parts[3])
         if len(parts) == 5 and parts[:3] == ["", "api", "drafts"] and parts[4] in ("preview", "challenge", "sign", "drop"):
+            if parts[3].startswith("rights-") and not rights_on(self.server.data.root):
+                return None   # a rights draft is not there while the switch is off
             return (parts[4], parts[3])
         return None
 
@@ -389,6 +391,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._answer(self.server.writes.list_drafts)
             elif path == "/api/listings":
                 self._answer(self.server.writes.listings)
+            elif path.startswith("/api/drafts/rights-") and not rights_on(data.root):
+                self._json(404, {"ok": False, "reason": "not found"})
             elif path.startswith("/api/drafts/"):
                 self._answer(lambda: self.server.writes.get_draft(path[len("/api/drafts/"):]))
             elif path == "/api/demo":

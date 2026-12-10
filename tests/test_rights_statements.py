@@ -549,12 +549,37 @@ def test_in_force_is_the_newest_signed_rights_with_its_lines_in_order(world):
 
 
 def test_two_rights_that_replace_the_same_one_leave_the_newest_in_force(world):
-    laptop = world.open(world.laptop)
+    # signed apart, they meet on arrival: the fork `pick_current` settles is not refused there
+    laptop, cloud = world.open(world.laptop), world.open(world.cloud)
     assert sign(world, laptop, rights_text()).outcome == "accepted"
     assert sign(world, laptop, rights_text(R2, replaces=R1, who={"time": "ai"})).outcome == "accepted"
-    assert sign(world, laptop, rights_text(R3, replaces=R1, who={"time": "draft"})).outcome == "accepted"
-    got = read(laptop, rights.in_force)
+    for r in laptop.own_records():
+        assert cloud.receive(r).outcome == "received"
+    fork = forge(world, laptop.own_records()[-1]["seq"] + 1,
+                 rights_text(R3, replaces=R1, who={"time": "draft"}), at="2099-01-01T00:00:00Z")
+    assert cloud.receive(fork).outcome == "received"
+    got = read(cloud, rights.in_force)
     assert got["id"] == R3 and got["lines"]["time"]["who"] == "draft"
+
+
+def test_a_flip_that_does_not_replace_the_rights_in_force_is_refused_where_it_is_signed(world):
+    laptop = world.open(world.laptop)
+    first = rights_text(who={"taste": "ai"})
+    two_a, two_b = rights_text(R2, replaces=R1, who={"time": "ai"}), rights_text(R3, replaces=R1, who={"time": "draft"})
+    assert laptop.check_person_statement(first)["item"] == R1
+    assert sign(world, laptop, first).outcome == "accepted"
+    assert laptop.check_person_statement(two_a)["item"] == R2  # both drafts were made from R1
+    assert laptop.check_person_statement(two_b)["item"] == R3
+    assert sign(world, laptop, two_a).outcome == "accepted"
+    out = sign(world, laptop, two_b)  # the page server's own check is not in this path
+    assert out.outcome == "invalid" and "does not replace the rights in force" in out.reason, out
+    with pytest.raises(DemoError, match="does not replace the rights in force"):
+        laptop.check_person_statement(two_b)
+    assert read(laptop, rights.in_force)["id"] == R2
+    assert sorted(kinds_in(laptop, "Rights")) == [R1, R2]
+    # a copy with no Rights signed refuses one that names a Rights to replace
+    other = world.open(world.cloud)
+    assert "does not replace" in (rights.stale_problem(rights.parse_rights(two_a), other._store.connection) or "")
 
 
 def test_answers_for_gives_the_latest_answer_to_each_of_an_agents_asks(world):
