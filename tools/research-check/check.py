@@ -359,6 +359,18 @@ def run(args):
     return errors
 
 
+def tail_logs():
+    """After a failed start: the last lines of each log the check's own programs wrote, so the reason is in the output."""
+    for d in S.folders:
+        for dirpath, _, names in os.walk(d):
+            for n in names:
+                if n.endswith(".log"):
+                    try:
+                        S.say("--- %s\n%s" % (n, open(os.path.join(dirpath, n), errors="replace").read()[-1500:]))
+                    except OSError:
+                        pass
+
+
 def main():
     ap = argparse.ArgumentParser(description="Check the Research screen (shelf, report, Talk) on the saved example and take its stills.")
     ap.add_argument("out_dir")
@@ -375,6 +387,7 @@ def main():
         check(not console, "page console errors: %s" % ("none" if not console else "; ".join(console)[:600]))
     except S.Failure as e:
         S.say("FAIL  stopped: %s" % e)
+        tail_logs()
         code = 1
     except KeyboardInterrupt:
         S.say("Interrupted.")
