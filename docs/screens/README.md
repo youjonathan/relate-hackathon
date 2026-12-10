@@ -9,9 +9,9 @@ Pictures of the app's screens, 1440 x 900, time zone UTC. `helpers.png` and `cha
 | `helpers.png` | AI helpers, matthew-codex-1 selected: `Said back` lines under emma-claude and emma-claude-2 (the second is cut with "…" at the table's edge), nothing under the other three helpers; the side panel is open on the right with its close X | same run (`--helper NAME` selects another helper) |
 | `graph.png` | Graph | same run |
 | `notes.png` | Notes (the assistant is not connected) | same run |
+| `notes-added.png` | Notes with the lines of the example's own newest Notes edit (11:03) as added lines, Talk hidden | same run (taken on the played example at the research clock) |
 | `new-change.png` | New change, step 1 (`new.png` in the tool's output) | same run |
 | `talk-paste-standin.png` | Talk with a team chat pasted, sent and answered | `/opt/miniconda3/bin/python tools/screen-stills/stills.py OUT_DIR --assistant` |
-| `notes-added-standin.png` | Notes with the lines the assistant added, Talk hidden | same `--assistant` run |
 | `new-suggested-standin.png` | New change from a change Talk drafted, one row accepted | same `--assistant` run |
 
 The Demo screen (`#/demo`, "Can we demo right now?") and New change's "This cut breaks" review are taken by the same tool (`demo.png`, `newchange-breaks.png`, `tools/screen-stills/README.md`); no picture of them is committed here yet.
@@ -46,6 +46,10 @@ The Graph.
 
 Notes.
 
+![Notes with the assistant's added lines](notes-added.png)
+
+Notes with the lines the assistant wrote, each with a plus and a tint until seen; the times are the example's own. Taken on the played example, not from a stand-in.
+
 ![New change](new-change.png)
 
 New change.
@@ -53,10 +57,6 @@ New change.
 ![Talk with a pasted team chat answered](talk-paste-standin.png)
 
 Talk with a team chat pasted, sent and answered. From a stand-in for Anthropic.
-
-![Notes with the assistant's added lines](notes-added-standin.png)
-
-Notes with the lines the assistant added from that chat, each with a plus and a tint until seen. From a stand-in for Anthropic.
 
 ![New change filled in from a suggestion](new-suggested-standin.png)
 
