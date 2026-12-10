@@ -134,8 +134,7 @@ def test_a_resumed_subagent_on_the_same_work_is_not_finished_while_a_new_version
     assert sub in listed and change["counts"]["heard"] == 0 and change["counts"]["with_work"] == len(listed)   # the main session is listed too; neither has heard v2
     row = next(h for h in helpers["helpers"] if h["id"] == sub)
     assert row["finished"] is None
-    assert [h for h in row["heard"] if h["version"] == "version-laptop-v2"] == [
-        {"version": "version-laptop-v2", "heard": False, "at": None}]
+    assert [(h["heard"], h["at"]) for h in row["heard"] if h["version"] == "version-laptop-v2"] == [(False, None)]
     assert "0 of 1 have heard version-laptop-v2" in helpers["coverage"]
     time.sleep(1.1)
     out = inner_works(world, "inner3.py")               # resumed and running: told the new version, as a running sub-helper is

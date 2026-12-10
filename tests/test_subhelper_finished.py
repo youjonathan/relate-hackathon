@@ -140,8 +140,9 @@ def resume(laptop, agent, tag, at=LATER):
 
 def end_again(laptop, agent, tag, at=AGAIN):
     CLOCK["t"] = at
-    for action, body in [("add_item", {"kind": "Ended", "item_id": "ended-laptop-" + tag + "-2", "fields": {}}),
-                         ("add_link", {"link": "ENDED", "from_id": agent, "to_id": "ended-laptop-" + tag + "-2"})]:
+    eid = hooks.ended_item_id("laptop", agent, 1)   # the hook's own id for a second end (an id's suffix has no hyphen)
+    for action, body in [("add_item", {"kind": "Ended", "item_id": eid, "fields": {}}),
+                         ("add_link", {"link": "ENDED", "from_id": agent, "to_id": eid})]:
         assert laptop.submit(L, dict(body, action=action)).outcome == "accepted", (action, body)
 
 
@@ -272,5 +273,5 @@ def test_a_resumed_subhelper_is_counted_as_not_heard_for_a_new_version_it_has_no
     assert [h["id"] for h in change["helpers"]] == [SUB] and change["counts"]["heard"] == 0   # listed, not heard
     row = row_of(helpers, SUB)
     assert row["finished"] is None                            # running again, not finished
-    assert [h for h in row["heard"] if h["version"] == V2] == [{"version": V2, "heard": False, "at": None}]
+    assert [(h["heard"], h["at"]) for h in row["heard"] if h["version"] == V2] == [(False, None)]
     assert "0 of 1 have heard " + V2 in helpers["coverage"]    # counted among those that have not heard
