@@ -128,6 +128,7 @@
   var UNIT_MAX = 20;      // the widest angle one slot takes, in degrees (a plan with few leaves does not fill the circle)
   var GAP_UNITS = 0.7;    // the room between top-level subtrees, in slots
   var MIN_PX = { part: 34, helper: 44 };   // marks of one ring are kept this far apart along it
+  var SPIRAL_MAX = 4;     // the most a chain turns at each step in, in degrees
   var MOVE_MAX = 20;      // the furthest a mark moves along its ring for a label, in degrees
   var SWEEP_EVALS = 1500;  // how many arrangements the crossing sweeps may try
   var SECTOR_EDGE = 1;    // a mark stays this far inside its sector, in degrees
@@ -350,6 +351,12 @@
       else w = n.type === 'helper' ? variant.hw * (1 + Math.min(0.5, Math.max(0, (n.label.w - 160) / 200))) : 1.5;   // the room its label needs
       return (wt[id] = w);
     }
+    // a chain (every item below has one child) of more than two links turns a little at each step further in, ending on the sector's
+    // middle, so its links and the card's lines to it do not lie on one spoke; the last two links stay straight
+    function below(id) { var k = tree.kids[id]; return k && k.length === 1 ? 1 + below(k[0]) : 0; }
+    function spiralOf(id) { return Math.max(0, below(id) - 2); }
+    function spiralStep(id, from, width) { return Math.min(SPIRAL_MAX, Math.max(0, width / 2 - 2) / spiralOf(top(id))); }
+    function top(id) { var p = tree.parent[id]; return p != null && tree.kids[p].length === 1 && spiralOf(p) ? top(p) : id; }
     var spin = 0;   // the whole drawing's turn, chosen so that helper labels fit the frame where they can
     function assign() {
       wt = {};
@@ -360,7 +367,8 @@
       var start = (roots.length > 1 ? -90 + gap / 2 : -90 - total * u / 2) + variant.turn + spin;
       function lay(id, from) {
         var n = nodes[id], at = from;
-        n.angle = norm(from + weight(id) * u / 2);
+        var turn = spiralOf(id) ? spiralOf(id) * spiralStep(id, from, weight(id) * u) : 0;
+        n.angle = norm(from + weight(id) * u / 2 - turn);
         n.sector = { mid: from + weight(id) * u / 2, a0: from, a1: from + weight(id) * u };
         (tree.kids[id] || []).forEach(function (c) { lay(c, at); at += weight(c) * u; });
       }
