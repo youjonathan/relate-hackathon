@@ -11,6 +11,9 @@ from gatekeeper.store import Store
 
 # No test, and no process a test starts, may open a browser on the machine (start.open_in_browser).
 os.environ["RELATE_NO_BROWSER"] = "1"
+# a stand-in load reading for the switch laptop_slots: a busy test machine never makes a run take nothing; a test of the
+# load line gives its own reading (tests/test_laptop_slots.py)
+os.environ["RELATE_TEST_LOAD"] = "0"
 
 # No test, and no process a test starts, may write the demo tests' lock files into the real home: one temporary
 # folder for the whole session, set here so every `up` a test starts inherits it (test_always_on.ENV copies this
@@ -146,6 +149,12 @@ def overnight_off(monkeypatch, tmp_path_factory):
 
 
 @pytest.fixture
+def laptop_slots_off(monkeypatch, tmp_path_factory):
+    """The `laptop_slots` switch off (no slots, no load line, no clean-up after a crash), every other switch as shipped."""
+    _switches_off(monkeypatch, tmp_path_factory, "laptop_slots")
+
+
+@pytest.fixture
 def runner_next_off(monkeypatch, tmp_path_factory):
     """The `runner_next` switch off (a missing `--parts` is an error again), every other switch as the shipped file has it."""
     _switches_off(monkeypatch, tmp_path_factory, "runner_next")
@@ -203,6 +212,13 @@ def all_nighter_tests_never_read_the_real_keychain(request, monkeypatch):
     monkeypatch.setattr(claude_token, "service_name", guarded_service_name)
     yield asked  # the guard's own test reads and clears it
     never_asked_for_the_default(asked)
+
+
+@pytest.fixture
+def no_double_take_off(monkeypatch, tmp_path_factory):
+    """The `no_double_take` switch off (a second claim on a held part is recorded as before), every other switch as the
+    shipped file has it, the same way as `off` does for `talk`."""
+    _switches_off(monkeypatch, tmp_path_factory, "no_double_take")
 
 
 @pytest.fixture
@@ -280,3 +296,9 @@ def pytest_collection_modifyitems(config, items):
     if len(kept) != len(items):
         config.hook.pytest_deselected(items=[i for i in items if i not in kept])
         items[:] = kept
+
+
+@pytest.fixture
+def work_list_off(monkeypatch, tmp_path_factory):
+    """The `work_list` switch off, every other switch as the shipped file has it, the same way as `off` does for `talk`."""
+    _switches_off(monkeypatch, tmp_path_factory, "work_list")
