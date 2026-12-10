@@ -337,12 +337,12 @@ def test_start_share_git_makes_the_kit_and_the_bridge_a_second_run_changes_nothi
     assert PASSPHRASE not in json.dumps(state)
     assert sorted(state["git_config"]) == ["core.sshcommand=ssh -o StrictHostKeyChecking=yes", "http.extraheader=X-Token: s3cr3t-value"]
 
-    # the bridge: the kit's own Python, git mode, this copy, the owner's public key; its process id is kept
+    # the bridge: the bridge script under Python (ps shows the real binary behind the venv's link), git mode, this copy, the owner's public key; its process id is kept
     home = start.Home(world.home)
     pid = start.bridge_pid(home)
     assert pid is not None and json.loads(home.bridge.read_text())["pid"] == pid
     cmd = start.command_of(pid)
-    assert cmd.startswith(str(start.kit_python())) and f"git:{world.url}" in cmd and f"--mine {OWNER_COPY}" in cmd
+    assert " -u " in cmd and "shared-bridge/bridge.py" in cmd and f"git:{world.url}" in cmd and f"--mine {OWNER_COPY}" in cmd
     assert f"--git-store {world.home / 'plan.git'}" in cmd and f"--home-id {state['home_id']}" in cmd
     assert f"--owner-pub {world.copy_dir / 'owner.pub'}" in cmd
 
