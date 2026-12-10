@@ -84,8 +84,8 @@ class Side:
         """Run `command` (a list) in the background here; its process id goes in <home>/<name>.pid. Output goes to <home>/<name>.log."""
         q = shlex.join(command)
         h = shlex.quote(str(self.home))
-        self.run(f"{{ cd {shlex.quote(str(self.checkout))} && {{ echo $$ > {h}/{name}.pid; exec {q}; }}; }} "
-                 f"> {h}/{name}.log 2>&1 < /dev/null & sleep 0.5; test -s {h}/{name}.pid", timeout=60)
+        self.run(f"cd {shlex.quote(str(self.checkout))} && {{ nohup sh -c 'echo $$ > \"$1\"; shift; exec \"$@\"' sh {h}/{name}.pid {q} "
+                 f"> {h}/{name}.log 2>&1 < /dev/null & }}; sleep 0.5; test -s {h}/{name}.pid", timeout=60)
 
     def stop_all(self):
         h = shlex.quote(str(self.home))
@@ -148,7 +148,7 @@ def seed_team(work, checkout):
 def statement(i):
     from gatekeeper.changes import build_statement
     version, idea = f"version-{A_COPY}-v{i}", f"idea-{A_COPY}-i{i}"
-    adds = [(f"choice-{A_COPY}-one-{i}", version, "First part"), (f"choice-{A_COPY}-two-{i}", version, "Second part")]
+    adds = [(f"choice-{A_COPY}-one{i}", version, "First part"), (f"choice-{A_COPY}-two{i}", version, "Second part")]
     return build_statement(PERSON, A_COPY, version, idea, f"{token(i)} reaches the other laptop", "timing the sharing", "", (), (), adds,
                            f"Speed {i}")
 
@@ -210,7 +210,7 @@ def main(argv=None):
     other = Side(a.other, Path(a.other_checkout) if a.other_checkout else THIS)
     mine = Side(f"local:{tempfile.mkdtemp(prefix='records-speed-')}", THIS)
     work = Path(tempfile.mkdtemp(prefix="records-speed-team-"))
-    started, ok = [], False
+    started, ok, watcher = [], False, None
     try:
         say(f"Making a team of two laptops (this one, and the other at {other.ssh or 'this machine'}:{other.folder}) ...")
         passkey, dirs, owner_pub = seed_team(work, THIS)
@@ -284,6 +284,8 @@ def main(argv=None):
         ok = True
         watcher.wait(timeout=30)
     finally:
+        if watcher is not None and watcher.poll() is None:
+            watcher.terminate()   # over ssh the remote one ends when its pipe closes
         for side in started:
             side.stop_all()
         if not a.keep_branches:
