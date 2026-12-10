@@ -96,7 +96,7 @@ def test_accepting_a_row_is_not_an_edit(tmp_path):
 
 
 def test_a_row_the_person_added_in_a_suggested_form_is_not_marked(tmp_path):
-    st = suggested_statement(adds=["choice-jonathan-t1|version-jonathan-bbbb2222|Texts", "choice-jonathan-t2|version-jonathan-bbbb2222|Mine"])
+    st = suggested_statement(adds=["choice-jonathan-t1|version-jonathan-bbbb2222|Keyboard row", "choice-jonathan-t2|version-jonathan-bbbb2222|Mine"])
     s = suggested_review(tmp_path, st, [click("add"), type_("at:2", "Mine")])
     assert s.count(MARK) == 6
 

@@ -368,7 +368,7 @@ def test_step_two_shows_what_the_statement_holds_not_what_the_form_held(tmp_path
     assert "You are about to confirm" in s
     # the summary row: dropped (with what is nested under it), new, kept
     assert '<span class="k red">Dropped</span><span class="nw-cut" title="Background saver">Background saver,</span> <span class="nw-cut" title="Copy alerts">' in s
-    assert '<span class="k acc">New</span><span class="nw-cut" title="Keyboard row">Texts</span>' in s and "3 kept" in s
+    assert '<span class="k acc">New</span><span class="nw-cut" title="Keyboard row">Keyboard row</span>' in s and "3 kept" in s
     assert '<span class="t3">Why</span><span>Nobody opens a clipboard app in the middle of typing' in s   # the signed reason, read from the statement
     assert "Clipboard becomes: " in s and "from the keyboard." in s
     assert "Confirmed changes can’t be edited, only replaced." in s and "Confirm as Jonathan" in s and "See what it reaches" not in s

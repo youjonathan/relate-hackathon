@@ -10,7 +10,7 @@ ROUTE = "#/new/question/" + DRAFT_ID
 URL = "/api/drafts/" + DRAFT_ID
 STATEMENT = json.dumps({"what": "change of mind", "person": "jonathan", "version": DRAFT_ID,
                         "sentence": "Keyboard row is the way you paste a copy", "reason": "The team's best call, picked in Talk",
-                        "picks": ["question-1|option-2|Texts|"]})
+                        "picks": ["question-1|option-2|Keyboard row|"]})
 DRAFT = {"id": DRAFT_ID, "statement": STATEMENT, "person": "jonathan", "sentence": "Keyboard row is the way you paste a copy",
          "reason": "The team's best call, picked in Talk", "replaces": [], "idea": "Clipboard"}
 

@@ -300,7 +300,7 @@ def test_a_helper_with_two_parts_shows_a_line_each_and_its_pill_for_the_work_tha
     s = run(a)["screen"]
     now = rows_of(s, "In it now")
     keyboard_row = now[0]
-    assert 'class="nm">Texts<' in keyboard_row
+    assert 'class="nm">Keyboard row<' in keyboard_row
     assert "emma-claude-2" in keyboard_row and "Carried on" in keyboard_row and "No one is building" not in keyboard_row
     assert 'acc">new<' not in keyboard_row           # "new" only when no helper serves the part
     pins = [r for r in now if "Pinned copies stay" in r][0]
@@ -540,7 +540,7 @@ def test_handed_to_comes_from_the_field_of_talks_message_even_when_the_sentence_
     dock = "App.talkDock={state:function(){return {feed:" + json.dumps(feed) + "};}};"
     out = run(answers_after(), steps=[{"eval": dock}, {"hash": "#/product/choice-jonathan-keyboardrow"}])
     now = rows_of(out["steps"][1]["screen"], "In it now")
-    keyboard_row = [r for r in now if 'class="nm">Texts<' in r][0]
+    keyboard_row = [r for r in now if 'class="nm">Keyboard row<' in r][0]
     assert "Handed to emma-claude" in keyboard_row and "No one is building" not in keyboard_row
 
 

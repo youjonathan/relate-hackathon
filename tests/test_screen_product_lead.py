@@ -152,7 +152,7 @@ def test_the_scoring_lines_are_one_row_each_in_the_events_order_with_what_answer
     rows = re.findall(r'<div class="pl-pts">(\d+)<span class="pl-unit">pts</span></div><div class="pl-lb"><div class="pl-ln">([^<]*)</div><div class="s12 t2">([^<]*)</div>', s)
     assert rows == [("30", "Relate and connected context", "History answers it."),
                     ("25", "Functionality and completeness", "Pins and Keyboard row answer it."),
-                    ("20", "Usefulness", "Texts answers it."), ("15", "Documentation and reproducibility", "Groundwork answers it."),
+                    ("20", "Usefulness", "Keyboard row answers it."), ("15", "Documentation and reproducibility", "Groundwork answers it."),
                     ("10", "Creativity", "Laptop link answers it."), ("5", "Nobody&#39;s", "Nothing answers it.")]
     three = [line("a", "A", 7, answered=[("x", "One"), ("y", "Two"), ("z", "Three")])]
     assert "One, Two and Three answer it." in lead(event=event_with(lines=three))["screen"]

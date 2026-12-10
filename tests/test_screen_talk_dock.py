@@ -42,7 +42,7 @@ def msg(i, text, frm="agent", **over):
 def feed(team_unread=0, you_unread=0, can_ask=True, team=None, you=None, **over):
     f = {"person": "jonathan", "can_ask": can_ask, "cannot_ask": "" if can_ask else "Talk is not connected on this laptop.",
          "team": {"who": "Jonathan, Emma and Matthew see this", "unread": team_unread,
-                  "messages": team if team is not None else [msg(1, "Texts answers 3 of the 5 scoring lines."), msg(2, "Who takes Texts?")]},
+                  "messages": team if team is not None else [msg(1, "Keyboard row answers 3 of the 5 scoring lines."), msg(2, "Who takes Keyboard row?")]},
          "you": {"who": "Only you see this", "unread": you_unread,
                  "messages": you if you is not None else [msg(3, "Demo step 3 is yours.")]},
          "decided": {"count": 2, "line": "AI helpers decided 2 things without a person.", "link": "#/product"}}
@@ -127,7 +127,7 @@ def test_the_panel_has_both_tabs_the_who_line_hide_the_box_and_the_body_class(tm
 
 def test_until_talk_chat_exists_a_list_of_each_messages_text_stands_in(tmp_path):
     body = go(tmp_path, feed())["els"]["td-body"]
-    assert body.count('class="td-ph"') == 2 and "Texts answers 3 of the 5 scoring lines." in body and "Who takes Texts?" in body
+    assert body.count('class="td-ph"') == 2 and "Keyboard row answers 3 of the 5 scoring lines." in body and "Who takes Keyboard row?" in body
 
 
 def test_talk_chat_is_given_the_conversation_the_feed_and_a_reply_callback(tmp_path):
@@ -211,8 +211,8 @@ def ask_steps(text, tab=None):
 
 
 def test_ask_in_team_posts_everyone_and_in_you_posts_as_today(tmp_path):
-    out = go(tmp_path, feed(), steps=ask_steps("Who has Texts?"))
-    assert [b for p, b in posts(out) if p == "/api/talk"] == [{"asked": "Who has Texts?", "everyone": True}]
+    out = go(tmp_path, feed(), steps=ask_steps("Who has Keyboard row?"))
+    assert [b for p, b in posts(out) if p == "/api/talk"] == [{"asked": "Who has Keyboard row?", "everyone": True}]
     out = go(tmp_path, feed(), steps=ask_steps("  Change it  ", tab="you"))
     assert [b for p, b in posts(out) if p == "/api/talk"] == [{"asked": "Change it"}]
 

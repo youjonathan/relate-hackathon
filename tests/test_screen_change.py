@@ -197,7 +197,7 @@ def test_reason_line_is_the_signed_reason_and_left_out_when_empty():
 def test_summary_names_dropped_new_and_counts_kept():
     page = run_screen(spec())["screen"]
     assert re.search(r'<span class="k red">Dropped</span>Background saver, Copy alerts, Account sign-in<span class="gap"></span>'
-                     r'<span class="k acc">New</span>Texts<span class="gap"></span><span class="k">4 kept</span>'
+                     r'<span class="k acc">New</span>Keyboard row<span class="gap"></span><span class="k">4 kept</span>'
                      r'<span class="lnk ch-allp" data-ch-tab="parts">All 8 parts</span>', page)
 
 
