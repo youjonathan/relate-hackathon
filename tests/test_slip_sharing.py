@@ -306,11 +306,14 @@ def test_state_shows_the_slips_held_and_refused_and_a_round_takes_a_new_slip_in(
     pair.slips.mkdir(exist_ok=True)
     (pair.slips / "junk.toml").write_text("x")
     up = AlwaysOn(laptop, pair.shared, L, 1.0)
-    up.sync_round()
-    state = json.loads(laptop.copy.state_path.read_text())
-    assert state["slips_held"] == 2
-    assert state["slips_refused"] == [{"file": "junk.toml", "in": "shared folder",
-                                       "reason": "not a slip file name"}]
+    try:
+        up.sync_round()   # with the switch `wake` on this starts a wake thread: it must be stopped
+        state = json.loads(laptop.copy.state_path.read_text())
+        assert state["slips_held"] == 2
+        assert state["slips_refused"] == [{"file": "junk.toml", "in": "shared folder",
+                                           "reason": "not a slip file name"}]
+    finally:
+        up.stop()
     assert laptop._book.current(C) is not None
 
 

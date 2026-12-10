@@ -563,17 +563,18 @@ def test_the_wake_thread_does_not_start_with_the_switch_off_and_starts_when_it_r
     ao = AlwaysOn(gk, world.shared, "laptop-helper", 30.0)
     try:
         ao.start()
-        assert "gatekeeper-wake" not in [t.name for t in threading.enumerate()]
+        assert ao._wake_thread is None   # this AlwaysOn's own thread, not every thread in the process
         assert [t.name for t in ao._threads] == ["gatekeeper-accept", "gatekeeper-sync"]
         assert not (world.laptop / "switches-on.json").exists()  # nothing is written with every switch off
         monkeypatch.setenv("RELATE_SWITCHES_ON", "wake")  # read on at the next round
         ao.sync_round()
-        assert "gatekeeper-wake" in [t.name for t in threading.enumerate()]
+        first = ao._wake_thread
+        assert first is not None and first.is_alive() and first.name == "gatekeeper-wake"
         ao.sync_round()
-        assert [t.name for t in threading.enumerate()].count("gatekeeper-wake") == 1  # once
+        assert ao._wake_thread is first and [t.name for t in ao._threads].count("gatekeeper-wake") == 1  # once
     finally:
         ao.stop()
-    assert "gatekeeper-wake" not in [t.name for t in threading.enumerate()]
+    assert first is not None and not first.is_alive()
 
 
 # ---- round 4: a waiter whose hooks are gone ends --------------------------------------------------------------
