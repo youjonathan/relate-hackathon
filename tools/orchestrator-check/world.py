@@ -54,7 +54,12 @@ def prepare(copy_dir, helper, project):
 def tick(copy_dir, laptop):
     from gatekeeper import handoutauto
     handoutauto.client = types.SimpleNamespace(copy_name=lambda _dir: laptop)   # the only thing the tick reads from `client`
-    print(json.dumps(handoutauto.tick(Path(copy_dir))))
+    made = []
+    for _ in range(handoutauto.CONFIRM + 1):   # a pick is recorded once it has held for CONFIRM ticks in a row, in this one process
+        made = handoutauto.tick(Path(copy_dir))
+        if made:
+            break
+    print(json.dumps(made))
 
 
 if __name__ == "__main__":
