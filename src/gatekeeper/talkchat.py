@@ -68,6 +68,8 @@ HELPER_ANSWER = "Answer {name}"                    # the box's placeholder
 HELPER_SEND = "Send to {name}"
 HELPER_ANSWERED = "{who} answered: “{words}”"
 HELPER_ALSO = "{who} also answered, later: “{words}”"
+PULL_LINE = "All-Nighter can work through the plan's next ready parts tonight, choosing the stop time, spending, tests and helpers itself."  # stand-in words (picks page)
+PULL_BUTTON = "Pull an all-nighter"  # stand-in words (picks page)
 NOT_YET = "Not yet"
 LATER = "Later"
 OPEN_DEMO = "Open the demo"
@@ -139,6 +141,7 @@ class Inputs:
     rooms: list | None = None        # `PageData.rooms()`'s rows while the switch `room` is on, else None (the take item is then as it always was)
     tools: dict = field(default_factory=dict)   # helper id to its program (`claude-code`, `codex`), read with `rooms`
     auto: bool = False               # the switch `orchestrator_decides` (with `talk`): All-Nighter hands parts out itself, so Talk asks no "Who takes <part>?"
+    pull: bool = False               # the switch `orchestrator_decides`, a project with a kit and no run going on this laptop: Team ends with the standing "Pull an all-nighter" message
 
 
 # ---- small words ---------------------------------------------------------------------------------
@@ -903,6 +906,11 @@ def build(inp: Inputs) -> dict:
                     convs[conv].append(msg(item.id + ":happened", "agent", item.happened, "", to=to))
                 convs[conv].append(msg(item.id + ":q", "agent", item.text, "", to=to, note=item.note, buttons=item.buttons,
                                        edit=item.edit))
+    # the answer's first line, shown at the tap, goes once the run's own line (read by then) says the same
+    own = [m["text"] for m in convs["team"] if not m["id"].startswith("said:pull-")]
+    convs["team"] = [m for m in convs["team"] if not (m["id"].startswith("said:pull-") and any(m["text"] in t for t in own))]
+    if inp.pull:   # the standing message is no item: it never takes the one-waiting-thing slot and has no "Not yet"
+        convs["team"].append(msg("pull:q", "agent", PULL_LINE, "", buttons=[button("pull", PULL_BUTTON)]))
     out = {"person": person}
     names = [who(n) for n in inp.people]
     for c in CONVERSATIONS:

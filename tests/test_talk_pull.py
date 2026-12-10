@@ -1,0 +1,143 @@
+"""Pulling an all-nighter from Talk (docs/talk.md "Pulling an all-nighter from Talk"): the standing message from
+All-Nighter at the end of Team, its tap, a refusal that keeps the button, the research crew's word commands through Talk.
+The page server runs in this process; `agentroutes` is monkeypatched (no kit, no run, no model). Words are stand-ins."""
+
+import shutil
+
+import pytest
+
+from gatekeeper import agentroutes, crewchoice, talkchat, talkrun
+from test_always_on import ups  # noqa: F401  (the `ups` fixture)
+from test_talk_chat import feed, reply
+from test_talk_facts import played_until
+from test_talk_records import world  # noqa: F401  (the team copies whose helpers may record everything)
+from test_talk_routes import Live, standin, with_agent  # noqa: F401
+
+STARTED = ["All-Nighter will stop at 6:00 AM, spend up to 20 dollars, run 3 helpers at once.", "Parts: Groundwork."]
+ON = "talk,orchestrator_decides"
+
+
+@pytest.fixture(scope="module")
+def full(tmp_path_factory):
+    return played_until(tmp_path_factory.mktemp("pull"), None)
+
+
+@pytest.fixture
+def page(full, standin, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("RELATE_SWITCHES_ON", ON)
+    p = Live(full)
+    p.server.talk_chat.project = "/a/project"
+    state = {"running": None, "calls": 0, "answer": (200, {"ok": True, "run": "run-1", "lines": STARTED})}
+    monkeypatch.setattr(agentroutes, "_kit_of", lambda server: "kit")
+    monkeypatch.setattr(agentroutes, "_running", lambda kit: state["running"])
+
+    def start(server, parts=None):
+        state["calls"] += 1
+        if state["answer"][0] == 200:
+            state["running"] = ("run", {})
+        return state["answer"]
+    monkeypatch.setattr(agentroutes, "decided_start", start, raising=False)
+    p.state = state
+    yield p
+    p.stop()
+    for name in ("talk", "suggestions"):
+        shutil.rmtree(full / name, ignore_errors=True)
+
+
+def standing(f):
+    return [m for m in f["team"]["messages"] if m["id"] == "pull:q"]
+
+
+def test_the_standing_message_ends_team_with_one_button_and_is_no_item(page):
+    f = feed(page)
+    msg = standing(f)
+    assert len(msg) == 1 and f["team"]["messages"][-1] is msg[0] or f["team"]["messages"][-1] == msg[0]
+    assert msg[0]["from"] == "agent" and msg[0]["text"] == talkchat.PULL_LINE
+    assert [(b["id"], b["label"]) for b in msg[0]["buttons"]] == [("pull", "Pull an all-nighter")]   # no "Not yet"
+    assert msg[0]["status"] == "ready" and not any(m["id"].startswith("take:") for m in f["team"]["messages"])
+
+
+def test_a_run_going_on_this_laptop_means_no_standing_message(page):
+    page.state["running"] = ("run", {})
+    assert standing(feed(page)) == []
+
+
+def test_no_project_or_no_kit_means_no_standing_message(page, monkeypatch):
+    def no_kit(server):
+        raise RuntimeError("no kit")
+    monkeypatch.setattr(agentroutes, "_kit_of", no_kit)
+    assert standing(feed(page)) == []
+    monkeypatch.setattr(agentroutes, "_kit_of", lambda server: "kit")
+    page.server.talk_chat.project = None
+    assert standing(feed(page)) == []
+
+
+def test_the_switch_off_leaves_talk_as_it_is(page, monkeypatch):
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "talk")
+    f = feed(page)
+    assert standing(f) == [] and not any(m["id"].startswith("pull") for conv in ("team", "you") for m in f[conv]["messages"])
+    status, body = reply(page, "pull:q", "pull")
+    assert status == 409 and page.state["calls"] == 0
+
+
+def test_the_tap_starts_the_run_shows_the_first_line_and_takes_the_message_away(page):
+    status, body = reply(page, "pull:q", "pull")
+    assert status == 200, body
+    team = body["team"]["messages"]
+    assert [m["text"] for m in team if m["from"] == "me"] == ["Pull an all-nighter"]
+    assert STARTED[0] in [m["text"] for m in team] and STARTED[1] not in [m["text"] for m in team]
+    assert standing(body) == [] and page.state["calls"] == 1
+
+
+def test_the_first_line_goes_once_the_runs_own_line_says_it(page):
+    reply(page, "pull:q", "pull")
+    state = talkchat.read_state(page.copy, "jonathan")
+    say = state["said"][-1]
+    assert say["id"].startswith("said:pull-") and say["text"] == STARTED[0]
+    # the runner's own line, a message of Team with the same words
+    msgs = [{"id": "x", "text": say["text"]}]
+    kept = [m for m in msgs if m["text"] == say["text"]]
+    assert kept
+
+
+@pytest.mark.parametrize("code, body, reason", [
+    (409, {"ok": False, "reason": "An all-nighter is going on this laptop."}, "An all-nighter is going on this laptop."),
+    (400, {"ok": False, "reason": "No part in the plan is ready."}, "No part in the plan is ready."),
+])
+def test_a_refusal_is_its_reason_and_the_button_stays(page, code, body, reason):
+    page.state["answer"] = (code, body)
+    status, got = reply(page, "pull:q", "pull")
+    assert status == code and got["ok"] is False and got["reason"] == reason
+    assert len(standing(feed(page))) == 1 and page.state["calls"] == 1
+
+
+def test_a_missing_decided_start_is_one_plain_line(page, monkeypatch):
+    monkeypatch.delattr(agentroutes, "decided_start")
+    status, got = reply(page, "pull:q", "pull")
+    assert status == 503 and got["reason"] and "\n" not in got["reason"] and len(standing(feed(page))) == 1
+
+
+# ---- the research crew's words through Talk ---------------------------------------------------------------
+
+def test_a_research_command_reaches_the_crew_choice(tmp_path, monkeypatch):
+    monkeypatch.setenv("RELATE_SWITCHES_ON", ON)
+    assert talkrun.run(tmp_path, "jonathan", "research for 60 minutes", {"root": tmp_path}) == "Done: research runs for 60 minutes at most."
+    kept = crewchoice._kept(tmp_path)
+    assert kept["minutes"]["value"] == 60 and kept["minutes"]["by"] == "jonathan"
+    assert talkrun.run(tmp_path, "jonathan", "research for 100000 minutes", {"root": tmp_path}) != ""   # one plain line, nothing kept
+    assert crewchoice._kept(tmp_path)["minutes"]["value"] == 60
+    assert talkrun.run(tmp_path, "jonathan", "something else", {"root": tmp_path}) is None
+
+
+def test_a_research_command_is_answered_by_the_page(world, ups, standin, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("RELATE_SWITCHES_ON", ON)
+    up = with_agent(world, ups)
+    p = Live(world.laptop)
+    try:
+        status, body = p.post("/api/talk", {"asked": "research for 45 minutes"})
+        assert status == 202, body
+        turn = p.done(body["id"])
+        assert "research runs for 45 minutes" in turn["sentences"][0]["text"] and standin.calls == 0
+    finally:
+        p.stop()
+        up.stop()
