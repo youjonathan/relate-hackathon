@@ -158,11 +158,18 @@ def parse_args(argv):
     p.add_argument("--push-marker", metavar="PATH",
                    help="git mode: a file outside the shared folder that `up` writes after a person's change is shared; "
                         "when it is there, the next round pushes at once, whatever the wait, and removes it")
+    p.add_argument("--idle-every", type=float, default=IDLE_EVERY, metavar="SECONDS",
+                   help="git mode: seconds between looks at the remote while the team is idle (default 30; --every is the wait "
+                        "while it is active, default 5)")
+    p.add_argument("--active-window", type=float, default=ACTIVE_WINDOW, metavar="SECONDS",
+                   help="git mode: the team is active for this many seconds after a record was sent or received (default 600)")
     p.add_argument("--push-pace", type=float, default=PUSH_PACE, metavar="SECONDS",
                    help="git mode, for tests: seconds per laptop between two pushes of this laptop's branch (default 10; "
                         "a team of N laptops waits this times N)")
     p.add_argument("--visibility-every", type=float, default=600.0, metavar="SECONDS",
                    help="git mode: seconds between looks at whether a github.com repo is public (default 600)")
+    p.add_argument("--branch-prefix", default="relate/", metavar="PREFIX",
+                   help="git mode: the branches are PREFIX<copy> (default relate/; a new team's start gives all-nighter/records/)")
     p.add_argument("--log")
     p.add_argument("--once", action="store_true")
     p.add_argument("--ssh-option", action="append", default=[], metavar="OPT")
@@ -171,6 +178,8 @@ def parse_args(argv):
     bad = [c for c in a.mine if not COPY_NAME.fullmatch(c)]
     if not a.mine or bad:
         p.error("--mine needs copy names (lowercase letters, digits, hyphens, starting with a letter)")
+    if not BRANCH_PREFIX.fullmatch(a.branch_prefix):
+        p.error("--branch-prefix needs lowercase words joined by hyphens, each ending in a slash (relate/, all-nighter/records/)")
     a.git = a.remote.startswith("git:")
     if a.every is None:
         a.every = 5.0 if a.git else 2.0
@@ -183,6 +192,9 @@ def parse_args(argv):
             p.error("--home-id must be 8 to 64 letters, digits, hyphens or underscores")
         if a.visibility_every <= 0:
             p.error("--visibility-every must be above 0")
+        if a.idle_every <= 0 or a.active_window < 0:
+            # stand-in words (picks page)
+            p.error("--idle-every must be above 0 and --active-window 0 or more")
         if a.push_pace < 0:
             # stand-in words (picks page)
             p.error("--push-pace must be 0 or more")
@@ -193,10 +205,10 @@ def parse_args(argv):
                 # stand-in words (picks page)
                 p.error("--push-marker must be outside the shared folder (a marker in it would travel)")
     elif (a.git_store or a.home_id or a.owner_pub or a.python or a.git_config or a.git_config_file or a.publish_file or a.github_repo
-          or a.push_marker or a.push_pace != PUSH_PACE):
+          or a.push_marker or a.push_pace != PUSH_PACE or a.idle_every != IDLE_EVERY or a.active_window != ACTIVE_WINDOW):
         # stand-in words (picks page)
         p.error("--git-store, --home-id, --owner-pub, --python, --git-config, --git-config-file, --publish-file, --github-repo, "
-                "--push-marker and --push-pace go only with a git: REMOTE_SHARED")
+                "--push-marker, --push-pace, --idle-every and --active-window go only with a git: REMOTE_SHARED")
     if a.git_config_file:
         try:
             st = os.stat(a.git_config_file)
@@ -379,6 +391,9 @@ MAX_SIG = 1024
 MAX_SLIP_PAIRS = 200  # slip pairs read from one branch
 MAX_INVITE = HASH_LIMIT  # an invites/ file over this is not carried (the folder bridge does not compare one either)
 MAX_INVITES = 400  # invite files read from one branch, and carried from the local folder
+IDLE_EVERY = 30.0  # git mode: seconds between looks at the remote when no record was sent or received for ACTIVE_WINDOW
+ACTIVE_WINDOW = 600.0  # git mode: the team is active for this many seconds after a record was sent or received (10 minutes)
+MARKER_POLL = 0.25  # git mode: how often the wait between rounds looks for a new push marker
 PUSH_PACE = 10.0  # seconds a laptop waits between its pushes, times the number of laptops (GitHub recommends at most 6 pushes a minute)
 MAX_BRANCHES = 64  # other copies' branches read in one round (copies named in installed slips first)
 MAX_FETCHES = 16  # branches fetched in one round (the rest wait for the next round)
@@ -388,6 +403,7 @@ MAX_SLIP_CHECKS = 20  # new slip checks run in one round (results are kept on di
 MAX_TREE_CACHE = 512
 MAX_SLIP_CACHE = 4000
 SLOW_SECONDS = 30.0  # a round slower than this is reported in the state
+BRANCH_PREFIX = re.compile(r"[a-z][a-z0-9-]{0,30}/(?:[a-z][a-z0-9-]{0,30}/){0,2}")  # a branch prefix: `relate/`, `all-nighter/records/`
 REMOTE_REFS = "refs/relate-remote/"  # where the fetched relate/* branches land in the store
 OWN_REFS = "refs/relate-own/"  # the last commit this home pushed for each of its copies
 PENDING_REFS = "refs/relate-pending/"  # the commit being pushed (so a lost reply is not taken for an overwrite)
@@ -525,7 +541,7 @@ class Stopped(Exception):
 
 
 class GitBridge:
-    """Keeps a shared folder in step with the `relate/*` branches of one git repository."""
+    """Keeps a shared folder in step with the records branches (`<prefix>*`, `relate/*` by default) of one git repository."""
 
     def __init__(self, args, log):
         self.args, self.log = args, log
@@ -534,6 +550,7 @@ class GitBridge:
         self.store = os.path.abspath(args.git_store)
         self.mine = list(dict.fromkeys(args.mine))
         self.home = args.home_id
+        self.pre = args.branch_prefix  # every copy's branch is `<pre><copy>`
         self.owner_pub = os.path.abspath(args.owner_pub)
         venv = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".venv", "bin", "python")
         self.python = args.python or (venv if os.path.exists(venv) else sys.executable)
@@ -557,6 +574,9 @@ class GitBridge:
         self.fetched = False
         self.pace = args.push_pace
         self.marker = args.push_marker
+        self.now = time.monotonic  # tests replace it
+        self.last_active = self.now()  # a record sent or received (a start counts): the team is active for --active-window after it
+        self.marker_woke = None  # the marker the wait last woke for (one that stays, as the remote is down, wakes nothing again)
         self.last_push = {}  # copy -> time.monotonic() when its last push ended (kept in memory only: a new bridge pushes at once)
         self.paced = 0  # pushes held back by the wait in this round
         self.tried = False  # a push of our own was tried in this round
@@ -709,6 +729,8 @@ class GitBridge:
                         else:
                             self.state[k] = 0
                             self.log.line(event="warning", warning=f"relate-state.json: {k} was not a whole number; reset to zero")
+                if isinstance(old.get("last_push_at"), str) and len(old["last_push_at"]) <= 30:
+                    self.state["last_push_at"] = old["last_push_at"]
                 if "overwritten_by_copy" in old:
                     v = old["overwritten_by_copy"]
                     if isinstance(v, dict) and all(isinstance(a, str) and type(b) is int and b >= 0 for a, b in v.items()):
@@ -800,7 +822,7 @@ class GitBridge:
 
     def tree_of(self, name, info):
         """What is read from a fetched branch: only the three exact name patterns, plain files (100644), under the size caps."""
-        tag = f"relate/{name}"
+        tag = f"{self.pre}{name}"
         if info["commit"] in self.tree_cache:
             return self.tree_cache[info["commit"]]
         found = {"jsonl": None, "join": None, "slips": {}, "invites": {}}
@@ -967,7 +989,7 @@ class GitBridge:
                 ok = self.slip_cache.get(key)
                 if ok is None and not hashlib.sha256(toml).hexdigest().startswith(n.split(".")[2]):
                     ok, why = False, "the file name's digest is not the file's"  # no check needed: costs nothing
-                    self.warn(("badslip", key), f"relate/{x}: slips/{n} not taken: {why}")
+                    self.warn(("badslip", key), f"{self.pre}{x}: slips/{n} not taken: {why}")
                 elif ok is None:
                     if self.checks_left <= 0:
                         self.skipped["slip_checks"] = self.skipped.get("slip_checks", 0) + 1 + sum(len(v) for v in queues.values())
@@ -984,7 +1006,7 @@ class GitBridge:
                     self.slip_cache[key] = ok  # kept on disk: by file name and contents
                     self.slip_cache_dirty = True
                     if not ok:
-                        self.warn(("badslip", key), f"relate/{x}: slips/{n} not taken: {why}")
+                        self.warn(("badslip", key), f"{self.pre}{x}: slips/{n} not taken: {why}")
                 if ok and self.write_local(f"slips/{n}.sig", sig) and self.write_local(f"slips/{n}", toml):
                     taken += 1
                     done.add(n)
@@ -1099,20 +1121,19 @@ class GitBridge:
                 except OSError:
                     pass
 
-    @staticmethod
-    def push_failure(copy, r):
+    def push_failure(self, copy, r):
         why = GitBridge.err(r)
         text = r.stderr.decode("utf-8", "replace")
         if re.search(r"cannot lock ref|exists; cannot create|directory/file|file exists", text, re.I):
-            return (f"a branch named under relate/{copy}/ is in the way of relate/{copy} and could not be removed ({why}); "
+            return (f"a branch named under {self.pre}{copy}/ is in the way of {self.pre}{copy} and could not be removed ({why}); "
                     "the next round tries again")
         if re.search(r"protected|rule|force|forbid|denied|declined|non-fast|rejected|hook|archived|read-only", text, re.I):
-            return (f"the remote refused the push of relate/{copy} ({why}); a branch rule, an organisation rule against "
+            return (f"the remote refused the push of {self.pre}{copy} ({why}); a branch rule, an organisation rule against "
                     "force-pushes, or a repo frozen as read-only can do this; the next round tries again")
         if re.search(r"Could not resolve|unable to access|Connection|Could not read from remote|unreachable|early EOF|"
                      r"timed out|No route|does not appear to be a git repository", text, re.I):
             return f"cannot reach the remote ({why}); work stays local and catches up when it is back"
-        return f"push of relate/{copy} failed ({why}); the next round tries again"
+        return f"push of {self.pre}{copy} failed ({why}); the next round tries again"
 
     # ---- the remote's branches
     def list_remote(self):
@@ -1120,7 +1141,7 @@ class GitBridge:
         Only lowercase copy names are ever fetched, so two branches whose names differ only in case, or a name that is
         a folder of branches, can never collide in the store's ref files."""
         try:
-            r = self.git("ls-remote", "--heads", "--", self.url, "refs/heads/relate/*", timeout=60)
+            r = self.git("ls-remote", "--heads", "--", self.url, f"refs/heads/{self.pre}*", timeout=60)
         except subprocess.TimeoutExpired:
             self.say("fetch", "cannot reach the remote (the listing timed out); work stays local and catches up when it is back")
             return None
@@ -1134,14 +1155,14 @@ class GitBridge:
         valid, names = {}, []
         for line in r.stdout.decode("utf-8", "replace").splitlines():
             sha, _, ref = line.partition("\t")
-            if not ref.startswith("refs/heads/relate/") or not re.fullmatch(r"[0-9a-f]{40}", sha):
+            if not ref.startswith("refs/heads/" + self.pre) or not re.fullmatch(r"[0-9a-f]{40}", sha):
                 continue
-            name = ref[len("refs/heads/relate/"):]
+            name = ref[len("refs/heads/" + self.pre):]
             names.append(name)
             if COPY_NAME.fullmatch(name):
                 valid[name] = sha
             else:
-                self.warn(("odd", name, sha), f"relate/{shown(name)} is not a copy name (lowercase letters, digits, hyphens); skipped")
+                self.warn(("odd", name, sha), f"{self.pre}{shown(name)} is not a copy name (lowercase letters, digits, hyphens); skipped")
         return valid, names
 
     def permission_gone(self, r):
@@ -1198,7 +1219,7 @@ class GitBridge:
             return
         step = min(self.backoff.get(name, [0, 0])[1] * 2 or 1, 32)
         self.backoff[name] = [self.round_no + step, step]  # skipped in the next `step` rounds
-        self.warn(("backoff", name, step), f"relate/{name} could not be fetched ({why}); skipped for the next {step} round(s)")
+        self.warn(("backoff", name, step), f"{self.pre}{name} could not be fetched ({why}); skipped for the next {step} round(s)")
 
     def fetch(self, names, single=False):
         """Fetch these branches by exact name into the store; returns the ones that arrived. One that fails or times out
@@ -1208,7 +1229,7 @@ class GitBridge:
             return got
 
         def one(batch, timeout):
-            specs = [f"+refs/heads/relate/{n}:{REMOTE_REFS}{n}" for n in batch]
+            specs = [f"+refs/heads/{self.pre}{n}:{REMOTE_REFS}{n}" for n in batch]
             try:
                 return self.git("fetch", "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules", "-q", "--",
                                 self.url, *specs, timeout=timeout)
@@ -1339,6 +1360,26 @@ class GitBridge:
             return None
         return (st.st_mtime_ns, st.st_size, st.st_ino) if stat.S_ISREG(st.st_mode) else None
 
+    def next_wait(self):
+        """Seconds to wait before the next look at the remote: --every (5) while the team is active, --idle-every (30) when not."""
+        if self.now() - self.last_active < self.args.active_window:
+            return self.args.every
+        return max(self.args.idle_every, self.args.every)
+
+    def wait_next(self):
+        """Wait out `next_wait()`, but end the wait the moment `up` leaves a new push marker (a signed change is waiting to go)."""
+        end = self.now() + self.next_wait()
+        while not self.stop.is_set():
+            left = end - self.now()
+            if left <= 0:
+                return
+            seen = self.marker_seen()
+            if seen is not None and seen != self.marker_woke:
+                self.marker_woke = seen
+                self.last_active = self.now()
+                return
+            self.stop.wait(min(MARKER_POLL, left))
+
     def paced_out(self, copy, urgent):
         """True when this copy's last push was less than pace x laptops ago (a person's change, `urgent`, never waits)."""
         if urgent or copy not in self.last_push:
@@ -1362,7 +1403,7 @@ class GitBridge:
             if rsha is None:
                 if mine_ref:
                     self.state["deleted_rounds"] += 1
-                    self.log.line(event="warning", warning=f"relate/{copy} was deleted on the remote; this laptop pushes it again")
+                    self.log.line(event="warning", warning=f"{self.pre}{copy} was deleted on the remote; this laptop pushes it again")
             elif rsha in ours:
                 if ours[rsha]["tree"] == tree:
                     self.state["unchanged_skips"] += 1
@@ -1381,16 +1422,16 @@ class GitBridge:
                 if mine_ref or pend_ref:
                     overwritten = True
                     self.state["overwritten_by_copy"][copy] = self.state["overwritten_by_copy"].get(copy, 0) + 1
-                    self.log.line(event="warning", warning=f"relate/{copy} was overwritten by someone else; this laptop puts its own files back")
+                    self.log.line(event="warning", warning=f"{self.pre}{copy} was overwritten by someone else; this laptop puts its own files back")
                 m = HOME_LINE.fullmatch(info["subject"]) if info and info["commit"] == rsha else None
                 if m and m.group(1) != self.home:
                     self.state["other_home_rounds"] += 1
-                    self.log.line(event="warning", warning=f"relate/{copy}'s last commit names another home ({m.group(1)}): "
+                    self.log.line(event="warning", warning=f"{self.pre}{copy}'s last commit names another home ({m.group(1)}): "
                                   "two homes use this copy name; this laptop pushes its own files anyway")
             if self.paced_out(copy, urgent):
                 self.paced += 1  # something new to push, but the wait is not over: the next round looks again
                 continue
-            blockers = [f":refs/heads/relate/{n}" for n in names if n.startswith(copy + "/")]
+            blockers = [f":refs/heads/{self.pre}{n}" for n in names if n.startswith(copy + "/")]
             if blockers:  # a branch under relate/<copy>/ stops relate/<copy> from existing: removed in its own push
                 self.tried = True   # a deletion push is a push tried: the marker's once-only rule and the wait count it, failed or not
                 try:
@@ -1399,17 +1440,17 @@ class GitBridge:
                     r = None
                 self.last_push[copy] = time.monotonic()
                 if r is None or r.returncode != 0:
-                    self.say(f"push {copy}", f"branches under relate/{copy}/ are in the way of relate/{copy} and could not be removed "
+                    self.say(f"push {copy}", f"branches under {self.pre}{copy}/ are in the way of {self.pre}{copy} and could not be removed "
                                              f"({self.err(r) if r else 'timed out'}); the next round tries again")
                     continue
-            c = self.git("commit-tree", tree, "-m", f"relate-home {self.home}\n\nrelate/{copy}\n")
+            c = self.git("commit-tree", tree, "-m", f"relate-home {self.home}\n\n{self.pre}{copy}\n")
             if c.returncode != 0:
                 raise RuntimeError(f"could not make the commit: {self.err(c)}")
             commit = c.stdout.decode().strip()
             self.git("update-ref", PENDING_REFS + copy, commit)
             self.tried = True
             try:
-                r = self.git("push", "--force", "-q", "--no-verify", "--", self.url, f"{commit}:refs/heads/relate/{copy}", timeout=120)
+                r = self.git("push", "--force", "-q", "--no-verify", "--", self.url, f"{commit}:refs/heads/{self.pre}{copy}", timeout=120)
             except subprocess.TimeoutExpired:
                 self.last_push[copy] = time.monotonic()
                 self.say(f"push {copy}", "cannot reach the remote (the push timed out); work stays local and catches up when it is back")
@@ -1422,6 +1463,7 @@ class GitBridge:
             self.say(f"push {copy}", None)
             self.git("update-ref", OWN_REFS + copy, commit)
             self.state["pushes"] += 1
+            self.state["last_push_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())  # the app's "last sent" time
             pushed += 1
         if overwritten:
             self.state["overwritten_rounds"] += 1
@@ -1514,7 +1556,7 @@ class GitBridge:
                     self.last_attempt[name] = self.round_no
                     self.read_commit[name] = info["commit"]
                     if info["type"] != "commit" or not info["tree"]:
-                        self.warn(("notcommit", name, info["commit"]), f"relate/{name} is not a commit; skipped")
+                        self.warn(("notcommit", name, info["commit"]), f"{self.pre}{name} is not a commit; skipped")
                         continue
                     branches[name] = self.tree_of(name, info)
                 taken += self.take_slips(branches, inuse) + self.take_invites(branches) + self.take_files(branches)  # slips before records
@@ -1524,6 +1566,8 @@ class GitBridge:
             phase(first, [([n for n in need if n in inuse], False)])
             phase(others, [([n for n in need if n not in inuse and n not in self.backoff], False),
                            ([n for n in need if n not in inuse and n in self.backoff], True)])  # ones that failed before: one at a time, last
+            if taken or pushed or marked is not None:
+                self.last_active = self.now()
             secs = round(time.time() - t0, 3)
             self.log.line(event="round", pulled=taken, pushed=pushed, paced=self.paced, fetched=self.fetched, seconds=secs)
             self.state["last_round_seconds"], self.state["skipped_last_round"] = secs, dict(self.skipped)
@@ -1560,7 +1604,10 @@ def main(argv=None):
         return 1
     while not bridge.stop.is_set():
         bridge.round()
-        bridge.stop.wait(args.every)
+        if args.git:
+            bridge.wait_next()
+        else:
+            bridge.stop.wait(args.every)
     return 0
 
 

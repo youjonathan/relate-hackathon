@@ -3,6 +3,7 @@
     /opt/miniconda3/bin/modal run checks/modal_tests.py                  # the real run: every part, one after another
     /opt/miniconda3/bin/modal run checks/modal_tests.py --estimate-only  # print the split and each part's estimate, run nothing
     /opt/miniconda3/bin/modal run checks/modal_tests.py --part 2         # run only part 2 of that same split
+    /opt/miniconda3/bin/modal run checks/modal_tests.py --files "tests/test_a.py tests/test_b.py::test_x"   # chosen files only, one container
     /opt/miniconda3/bin/modal run checks/modal_tests.py --groups 3       # fix the containers per part (default: the count with the lowest estimate)
 
 The test files are split into the fewest parts whose estimates each stay at or under 60 CPU-minutes (containers x 2 CPUs x
@@ -16,6 +17,17 @@ Linux `relate` program is downloaded and checked, then pytest on the group's fil
 after each part. One output file covers the whole run (each part's estimate and reserved CPU-minutes, every group's
 line, one Totals line, the commit tested): `checks/output/full-suite-modal-<UTC date and time>.txt`. A `--part K` run
 says so in its output, its Totals cover that part only, and its file name ends `-part-K`.
+
+`--files` runs just the named test files (or `file::test` ids) from the current working tree, in one container with the same
+image, setup and pytest options, one pytest run per file so each file prints its own summary line. It refuses a file that
+does not exist or is not tracked by git (the container holds tracked files only; `git add` a new test file first), refuses a
+set whose estimate passes the CPU-minute limit, never reads or writes `checks/modal_timings.json`, writes no output file, and
+ends with `CHOSEN FILES DONE: N files, K with failures or errors` (exit code 1 if K is not 0). Single files and small sets
+use `--files`; a full run starts each `--part K` side by side.
+
+Rule for this file: nothing at module top level may depend on the local machine (no environment variable, no local path
+beyond this file's own location). Modal imports this file again inside the container; anything local is resolved inside
+`main` (the local entrypoint) and passed as an argument or baked into the image.
 
 Uses only the signed-in Modal client; no token is read, printed or written here.
 """
@@ -80,7 +92,7 @@ def _counts(line):
 
 
 @app.function(image=image, cpu=CPUS, memory=MEMORY_MB, timeout=3600)
-def run_group(index, files):
+def run_group(index, files, per_file=False):
     """One container: copy the repo, run ./setup, run pytest on `files`. Returns what happened."""
     import os
     import pwd
@@ -113,14 +125,33 @@ def run_group(index, files):
         result.update(pytest_output="", summary="setup failed", file_seconds={}, wall_seconds=time.time() - start)
         return result
 
+    def pytest(targets, junit):
+        return subprocess.run([".venv/bin/python", "-m", "pytest", "-q", "-rs", "-p", "no:cacheprovider",
+                               f"--junitxml={junit}", *targets], env=env, capture_output=True, text=True, **as_user)
+
     t = time.time()
-    run = subprocess.run([".venv/bin/python", "-m", "pytest", "-q", "-rs", "-p", "no:cacheprovider",
-                          "--junitxml=/home/tester/repo/junit.xml", *files], env=env, capture_output=True, text=True, **as_user)
-    pytest_seconds = time.time() - t
-    out = run.stdout + run.stderr
+    per_file_results = []
+    if per_file:   # one pytest run per target, so each file gets its own summary line
+        outs, codes = [], []
+        for n, target in enumerate(files):
+            r = pytest([target], f"/home/tester/repo/junit-{n}.xml")
+            o = r.stdout + r.stderr
+            outs.append(f"##### {target}\n{o}")
+            codes.append(r.returncode)
+            line = next((ln for ln in reversed(o.splitlines()) if re.search(r"\d+ (passed|failed|error|skipped|deselected)|no tests ran", ln)), "no summary line")
+            per_file_results.append((target, r.returncode, line.strip("= ")))
+        pytest_seconds = time.time() - t
+        out = "\n".join(outs)
+        run = type("R", (), {"returncode": 1 if any(c != 0 for c in codes) else 0})
+        junit = "/nonexistent"
+    else:
+        run = pytest(files, "/home/tester/repo/junit.xml")
+        pytest_seconds = time.time() - t
+        out = run.stdout + run.stderr
+        junit = "/home/tester/repo/junit.xml"
     file_seconds = {}
     try:
-        for case in ET.parse("/home/tester/repo/junit.xml").getroot().iter("testcase"):
+        for case in ET.parse(junit).getroot().iter("testcase"):
             f = case.get("classname", "").split(".")
             name = "tests/" + next((p for p in f if p.startswith("test_")), "?") + ".py"
             file_seconds[name] = file_seconds.get(name, 0.0) + float(case.get("time", 0))
@@ -129,7 +160,7 @@ def run_group(index, files):
     summary = next((ln for ln in reversed(out.splitlines()) if re.search(r"\d+ (passed|failed|error)", ln)), "no summary line")
     ru = resource.getrusage(resource.RUSAGE_CHILDREN)
     result.update(pytest_output=out, summary=summary.strip("= "), returncode=run.returncode,
-                  pytest_seconds=pytest_seconds, file_seconds=file_seconds,
+                  pytest_seconds=pytest_seconds, file_seconds=file_seconds, per_file=per_file_results,
                   cpu_used_seconds=ru.ru_utime + ru.ru_stime, wall_seconds=time.time() - start)
     return result
 
@@ -185,8 +216,45 @@ def _commit_info():
     return commit, changed
 
 
+def run_chosen(files_arg):
+    """`--files`: validate the named files, run them in one container, print each file's summary and the last line."""
+    targets = files_arg.split()
+    tracked = set(subprocess.run(["git", "ls-files", "-z"], cwd=REPO, capture_output=True, text=True,
+                                 check=True).stdout.split("\0"))
+    for target in targets:
+        path = target.split("::")[0]
+        if not (REPO / path).is_file():
+            sys.exit(f"{path} does not exist in {REPO}: stopping, nothing was run")
+        if path not in tracked:
+            sys.exit(f"{path} is not tracked by git, so the container would not have it (git add it first): "
+                     "stopping, nothing was run")
+    timings = json.loads(TIMINGS.read_text()) if TIMINGS.exists() else {}   # read only: never written in this mode
+    known = list(timings.values())
+    default = (sum(known) / len(known)) if known else 10.0
+    seconds = sum(timings.get(t.split("::")[0], default) for t in targets)
+    estimate = CPUS * (seconds + SETUP_GUESS_SECONDS) / 60
+    if estimate > BUDGET_CPU_MINUTES:
+        sys.exit(f"these files are estimated at {estimate:.0f} CPU-minutes in one container, over the "
+                 f"{BUDGET_CPU_MINUTES}: choose fewer files or run --part K: stopping, nothing was run")
+    print(f"{len(targets)} chosen files in one container; estimate {estimate:.0f} CPU-minutes (stop above {BUDGET_CPU_MINUTES})")
+    result = run_group.remote(1, targets, True)
+    if not result["setup_ok"]:
+        print(result["setup_output"])
+        sys.exit("./setup failed in the container: no tests ran")
+    bad = 0
+    for target, code, line in result["per_file"]:
+        print(f"{target}: {line}" + ("" if code == 0 else "  <-- FAILED"))
+        bad += code != 0
+    print(result["pytest_output"] if bad else "", end="")
+    print(f"CHOSEN FILES DONE: {len(targets)} files, {bad} with failures or errors")
+    if bad:
+        sys.exit(1)
+
+
 @app.local_entrypoint()
-def main(groups: int = 0, part: int = 0, estimate_only: bool = False):
+def main(groups: int = 0, part: int = 0, estimate_only: bool = False, files: str = ""):
+    if files:
+        return run_chosen(files)
     files = sorted(f"tests/{p.name}" for p in (REPO / "tests").glob("test_*.py"))
     timings = json.loads(TIMINGS.read_text()) if TIMINGS.exists() else {}
     try:

@@ -99,7 +99,7 @@ const PRELOAD = fs.readFileSync(path.join(DESKTOP, 'preload.js'), 'utf8');
 
 test('main: every relate:join-* handler answers bundled pages only', () => {
   const handlers = [...JOIN_BLOCK.matchAll(/ipcMain\.handle\('(relate:join-[a-z-]+)'/g)].map((m) => m[1]);
-  assert.deepEqual(handlers.sort(), ['relate:join-answers', 'relate:join-back', 'relate:join-choose-folder', 'relate:join-found', 'relate:join-invites', 'relate:join-line', 'relate:join-match',
+  assert.deepEqual(handlers.sort(), ['relate:join-answers', 'relate:join-back', 'relate:join-choose-folder', 'relate:join-found', 'relate:join-invites', 'relate:join-line', 'relate:join-look', 'relate:join-match',
     'relate:join-nomatch', 'relate:join-open', 'relate:join-signin', 'relate:join-state', 'relate:join-switches', 'relate:join-test-line', 'relate:join-wait-again']);
   for (const h of handlers) {
     const i = JOIN_BLOCK.indexOf(`ipcMain.handle('${h}'`);
@@ -111,10 +111,18 @@ test('main: every relate:join-* handler answers bundled pages only', () => {
 
 test('main: the only programs the join code runs are `gatekeeper.join` (the runner) and the four `gatekeeper.desktop` subcommands', () => {
   const calls = [...JOIN_BLOCK.matchAll(/python\(\[([^\]]*)\]/g)].map((m) => m[1].replace(/\s/g, ''));
-  assert.deepEqual([...new Set(calls)].sort(), ["'-m','gatekeeper.desktop','invites',who.login", "'-m','gatekeeper.desktop','parse-line'", "'-m','gatekeeper.desktop','set-aside',home", "'-m','gatekeeper.desktop','switches'"]);
+  assert.deepEqual([...new Set(calls)].sort(), ["'-m','gatekeeper.desktop','invites',who.login,...target", "'-m','gatekeeper.desktop','parse-line'", "'-m','gatekeeper.desktop','set-aside',home", "'-m','gatekeeper.desktop','switches'"]);
   assert.ok(!/execFile|execSync|spawnSync|shell\./.test(JOIN_BLOCK.replace(/shell\.openExternal/g, '')));
   assert.match(JOIN_BLOCK, /createJoinRunner\(\{ spawn: joinProgram\.spawn, python: joinProgram\.program, repo: REPO/);
   assert.ok(!fs.readFileSync(path.join(DESKTOP, 'joinrun.js'), 'utf8').includes("'gatekeeper.desktop'"));
+});
+
+test('main: the repo lookup checks its arguments, signs-in first, and passes only --project DIR or --repo ADDRESS', () => {
+  const look = JOIN_BLOCK.slice(JOIN_BLOCK.indexOf("ipcMain.handle('relate:join-look'"), JOIN_BLOCK.indexOf("ipcMain.handle('relate:join-found'"));
+  assert.match(look, /!fromBundledPage\(e\) \|\| !lib\.joinCheck\.folder\([^)]*\) \|\| !lib\.joinCheck\.repo\(/);
+  assert.match(look, /\['--repo', lib\.repoAddress\(repo\)\]/);
+  assert.match(look, /\['--project', project\]/);
+  assert.ok(look.indexOf('signedInIdentity()') < look.indexOf('lookForInvites'));
 });
 
 test('main: show() leaves an unfinished join’s page in place; only the join page’s own buttons move on', () => {
@@ -151,7 +159,7 @@ test('main: a launch brings an unfinished join back, quitting stops the join bef
 test('preload: the join calls exist only for the app’s own bundled pages (file:), never for the team page', () => {
   const setup = PRELOAD.slice(PRELOAD.indexOf("if (location.protocol === 'file:')"));
   const names = [...setup.matchAll(/^    (join\w+): /gm)].map((m) => m[1]);
-  assert.deepEqual(names.sort(), ['joinAnswers', 'joinBack', 'joinChooseFolder', 'joinFound', 'joinInvites', 'joinLine', 'joinMatch', 'joinNoMatch', 'joinOpen', 'joinSignIn', 'joinState', 'joinSwitches', 'joinTestLine', 'joinWaitAgain']);
+  assert.deepEqual(names.sort(), ['joinAnswers', 'joinBack', 'joinChooseFolder', 'joinFound', 'joinInvites', 'joinLine', 'joinLook', 'joinMatch', 'joinNoMatch', 'joinOpen', 'joinSignIn', 'joinState', 'joinSwitches', 'joinTestLine', 'joinWaitAgain']);
   assert.ok(!PRELOAD.slice(0, PRELOAD.indexOf("if (location.protocol === 'file:')")).includes('relate:join'));
   for (const n of names) assert.match(setup, new RegExp(`${n}: .*invoke\\('relate:join-`));
 });
@@ -257,9 +265,10 @@ test('the switch is on in switches.json, and the build copies keep.js and the pa
   assert.match(build, /fs\.cpSync\(path\.join\(HERE, 'pages'\), path\.join\(stage, 'pages'\)/);   // signout.html goes with the folder
 });
 
-test('signin.html: the old line stays byte for byte, and the new line shows only with keep', () => {
+test('signin.html: the static line claims nothing about the token; keep on shows the keep text, keep off says the token is not saved', () => {
   const html = PAGE('signin.html');
-  assert.ok(html.includes('<p id="why" hidden>This happens once on this Mac. The app makes a signing key, adds it to your GitHub account (you can remove it there any time) and keeps it encrypted here. It never keeps GitHub&rsquo;s access token.</p>'));
+  assert.ok(html.includes('<p id="why" hidden>This happens once on this Mac. The app makes a signing key, adds it to your GitHub account (you can remove it there any time) and keeps it encrypted here.</p>'));
+  assert.ok(!/never keeps/i.test(html));
   assert.match(html, /if \(s\.keep === true\) \$\('why'\)\.textContent = /);
   const script = /<script>([\s\S]*)<\/script>/.exec(html)[1];
   const run = (keepValue) => {
@@ -270,9 +279,9 @@ test('signin.html: the old line stays byte for byte, and the new line shows only
     return new Promise((r) => setImmediate(() => r(els.why.textContent)));
   };
   return Promise.all([run(false), run(true), run(undefined)]).then(([off, on, none]) => {
-    assert.equal(off, 'OLD');
+    assert.equal(off, 'This happens once on this Mac. The app makes a signing key, adds it to your GitHub account (you can remove it there any time) and keeps it encrypted here. It does not save GitHub\u2019s access token.');
     assert.equal(none, 'OLD');
-    assert.ok(on.includes('read and change every repository, public and private') && on.includes('Keychain') && on.includes('Sign out of GitHub') && on.includes('Settings, then Applications'));
+    assert.ok(on.includes('add a signing key to your GitHub account') && on.includes('cannot read or change your repositories') && on.includes('Keychain') && on.includes('Sign out of GitHub') && on.includes('Settings, then Applications'));
   });
 });
 

@@ -21,8 +21,10 @@ The join paths (switch `join_paths`) add four more, each printing one JSON value
   `switches`: `switches.all_on()` (no copy folder).
   `parse-line` (the pasted text on stdin, at most 4096 bytes): {"ok": true, code, github, person, copy} or
           {"ok": false, "reason"}; exit 0 either way (`invitecodes.parse_join_line`).
-  `invites LOGIN`: {"on", "shared", "invites"[, "reason"]}: the invites published in the no-project home's shared
-          folder for that GitHub login; with the switch off nothing is made and nothing is listed.
+  `invites LOGIN [--project DIR | --repo URL]`: {"on", "shared", "invites"[, "reason"]}: with `--project` (read through
+          its `origin`) or `--repo`, the invites on that repo's records branches for that GitHub login, read with this
+          laptop's own git (`shared` is null; a `reason` in plain words when the repo cannot be read); without, the invites
+          published in the no-project home's shared folder; with the switch off nothing is made and nothing is listed.
   `set-aside HOME`: for a join the person refused in the app: moves a joiner home's `copy/` and `join.json` aside
           (never deletes), only when its own helper slip is not installed and its `up` is not running.
 """
@@ -34,7 +36,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import invitecodes, sshkeys, switches
+from . import invitecodes, share, sshkeys, switches
 from .copy import Copy, CopyError, load_slipbook
 from .start import TEAM_KINDS, StartError, default_home, read_json, Home, up_pid
 
@@ -100,10 +102,19 @@ def parse_line(raw: bytes) -> dict:
     return {"ok": True, **found}
 
 
-def invites(login: str) -> dict:
-    """The invites in the no-project home's shared folder for `login`; nothing is made with the switch off."""
+def invites(login: str, project: str | None = None, repo: str | None = None) -> dict:
+    """The invites for `login`: with `project` (a folder, read through its `origin`) or `repo` (an address), the ones on
+    the records branches of that repo, read with this laptop's own git (`share.find_invites`); without, the ones in the
+    no-project home's shared folder. Nothing is made with the switch off."""
     if not switches.is_on("join_paths"):
         return {"on": False, "shared": None, "invites": []}
+    if project or repo:
+        if not sshkeys.is_login(login):
+            return {"on": True, "shared": None, "invites": [], "reason": invitecodes.LINE_WORDS["login"].format(login=login)}
+        try:
+            return {"on": True, "shared": None, "invites": share.find_invites(login, project=project, repo_url=repo)}
+        except share.ShareError as e:
+            return {"on": True, "shared": None, "invites": [], "reason": str(e)}
     home = invitecodes.projectless_home()
     shared = home / "shared"
     if not shared.is_dir():
@@ -174,13 +185,18 @@ def main(argv: list[str] | None = None) -> int:
     if argv == ["parse-line"]:
         print(json.dumps(parse_line(sys.stdin.buffer.read(invitecodes.LINE_MAX + 1))))
         return 0
-    if len(argv) == 2 and argv[0] == "invites":
-        print(json.dumps(invites(argv[1]), default=str))   # an invite's "file" is a Path
+    if len(argv) >= 2 and argv[0] == "invites":
+        rest = argv[2:]
+        if rest and not (len(rest) == 2 and rest[0] in ("--project", "--repo")):
+            print("usage: python -m gatekeeper.desktop invites LOGIN [--project DIR | --repo URL]", file=sys.stderr)
+            return 2
+        extra = {rest[0][2:]: rest[1]} if rest else {}
+        print(json.dumps(invites(argv[1], **extra), default=str))   # an invite's "file" is a Path (or text, from a repo)
         return 0
     if len(argv) == 2 and argv[0] == "set-aside":
         print(json.dumps(set_aside(argv[1])))
         return 0
-    print("usage: python -m gatekeeper.desktop homes | people COPY_DIR | switches | parse-line | invites LOGIN | set-aside HOME",
+    print("usage: python -m gatekeeper.desktop homes | people COPY_DIR | switches | parse-line | invites LOGIN [--project DIR | --repo URL] | set-aside HOME",
           file=sys.stderr)
     return 2
 
