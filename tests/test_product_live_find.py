@@ -82,7 +82,9 @@ def test_override_wins_over_everything_and_a_bad_file_is_skipped(tmp_path):
 
 def test_clipboard_template_read_in_place():
     f = pl.find(REPO / "templates" / "clipboard")
-    assert (f.kind, f.how, f.static_dir, f.subdir) == ("phone-web", "static", "dist", "templates/clipboard")
+    in_git = subprocess.run(["git", "-C", str(REPO), "rev-parse", "--show-toplevel"], capture_output=True).returncode == 0
+    assert (f.kind, f.how, f.static_dir) == ("phone-web", "static", "dist")
+    assert f.subdir == ("templates/clipboard" if in_git else "")   # a container with no .git folder has no git top
     assert f.source == "dist/index.html (Expo web build)" and f.name == "clipboard"
     assert f.native_bridge is False and f.missing == "" and f.argv == () and f.build == ()
 

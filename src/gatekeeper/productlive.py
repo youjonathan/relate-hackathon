@@ -636,7 +636,8 @@ class LiveRunner:
     """One per page server: finds the product, makes the throwaway checkout, runs a web product and keeps the one-per-laptop lock."""
 
     def __init__(self, copy_dir, project):
-        self.copy = Path(copy_dir)
+        self.copy_dir = Path(copy_dir)
+        self.copy = self.copy_dir
         self.project = Path(project)
         self._mu = threading.RLock()
         self._found = None
