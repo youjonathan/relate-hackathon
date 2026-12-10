@@ -10,7 +10,7 @@ import shutil
 
 import pytest
 
-from gatekeeper import invites, invitewrites, join, keys, start
+from gatekeeper import invites, invitewrites, join, keys, start, switches
 from test_join import World, home_is_a_temporary_folder  # noqa: F401
 from test_talk_routes import Live, example  # noqa: F401  (the saved example copy, which is not an owner's)
 
@@ -59,7 +59,8 @@ def test_owner_home_is_the_parent_of_the_copy_only_on_the_owners_laptop(world, e
 
 def test_an_invite_is_made_as_join_invite_makes_it(world):
     got = invites.make(world.oh.root, "priya-laptop")
-    assert set(got) == {"name", "code", "line", "made_at"} and got["name"] == "priya-laptop"
+    extra = {"install_line", "published"} if switches.is_on("join_paths", world.oh.copy) else set()   # the two the switch adds
+    assert set(got) == {"name", "code", "line", "made_at"} | extra and got["name"] == "priya-laptop"
     assert got["line"] == f"{join.script_line()} {got['code']}"
     parsed = join.parse_code(got["code"])
     entry = entry_of(world, "priya-laptop")
@@ -162,7 +163,8 @@ def test_on_the_routes_make_and_list(owned, monkeypatch):
     try:
         assert page.get("/api/invite") == (200, {"can_invite": True, "why": "", "invites": []})
         status, made = page.post("/api/invite", {"name": "quinn", "github": "quinn-gh"})
-        assert status == 201 and set(made) == {"name", "code", "line", "made_at"}, made
+        extra = {"install_line", "published"} if switches.is_on("join_paths", owned.oh.copy) else set()   # the two the switch adds
+        assert status == 201 and set(made) == {"name", "code", "line", "made_at"} | extra, made
         assert made["line"].endswith(" --github quinn-gh --person quinn")
         status, got = page.get("/api/invite")
         assert status == 200 and got["can_invite"] is True and got["why"] == ""
@@ -244,8 +246,9 @@ def test_the_not_owner_why_is_the_page_servers_constant(example):  # noqa: F811
 def plant_request_from(world, name, **over):
     entry = entry_of(world, name)
     _private, public = keys.generate_keypair()
-    data = {"copy": name, "helper": name + "-helper", "key": keys.public_key_b64(public), "key_id": keys.key_id(public),
+    data = {"copy": name, "helper": name + "-helper", "key": keys.public_key_b64(public),
             "kinds_sha256": entry["kinds_sha256"], "invite": entry["invite"], "made_at": "2026-12-03T00:00:00Z", **over}
+    data.setdefault("key_id", world.request_id_of(data))
     join.atomic_write(world.oh.shared / "joins" / f"{name}.json", json.dumps(data).encode())
 
 

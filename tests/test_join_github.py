@@ -81,7 +81,7 @@ class GWorld(World):
         data.update(over)
         if "key_id" not in over:   # a request whose id is the one its fields give (as the joining machine writes it)
             with contextlib.suppress(Exception):
-                data["key_id"] = join.request_id(data["key"], {f: data[f] for f in join.GITHUB_FIELDS})
+                data["key_id"] = self.request_id_of(data, {f: data[f] for f in join.GITHUB_FIELDS})
         join.atomic_write(path, json.dumps(data).encode())
         return data["key_id"]
 
@@ -309,7 +309,7 @@ def test_a_request_with_a_bad_github_or_person_key_is_refused(world_of, github, 
         path = world.request_path(name=NEW_COPY)
         data = json.loads(path.read_text())
         data["person_key"] = data["key"]   # the carrier key is the machine's own helper key
-        data["key_id"] = join.request_id(data["key"], {f: data[f] for f in join.GITHUB_FIELDS})
+        data["key_id"] = world.request_id_of(data, {f: data[f] for f in join.GITHUB_FIELDS})
         join.atomic_write(path, json.dumps(data).encode())
     else:
         world.plant_github_request(invite, **over)
@@ -393,7 +393,7 @@ def test_a_request_whose_person_key_was_swapped_shows_another_id_and_is_refused_
     path = world.request_path()
     data = json.loads(path.read_text())
     data["person_key"] = keys.public_key_b64(keys.generate_keypair()[1])
-    data["key_id"] = join.request_id(data["key"], {f: data[f] for f in join.GITHUB_FIELDS})
+    data["key_id"] = world.request_id_of(data, {f: data[f] for f in join.GITHUB_FIELDS})
     join.atomic_write(path, json.dumps(data).encode())
     inv.expect("should show the key id ")
     shown = inv.seen.split("should show the key id ")[1].split(".")[0].strip()
@@ -406,7 +406,8 @@ def test_a_request_whose_person_key_was_swapped_shows_another_id_and_is_refused_
     # a swapped key whose stated id was not changed is ignored outright
     data["key_id"] = json.loads(world.request_path(world.jh).read_text())["key_id"]
     with pytest.raises(join.JoinError):
-        join.request_problem(json.dumps(data).encode(), NEW_COPY, code.split(".")[4], KINDS_SHA)
+        join.request_problem(json.dumps(data).encode(), NEW_COPY, code.split(".")[4], KINDS_SHA,
+                             keys.public_key_b64(world.public))
 
 
 def test_github_needs_person_and_a_changed_person_name_is_a_retry_not_a_block(world_of, github):

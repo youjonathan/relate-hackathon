@@ -14,7 +14,7 @@ You need: a Mac (macOS 13 or newer, and macOS 13.5 or newer if the Mac has no No
    ```
 
    (To paste: Command and V together. This line only works once the project's page on GitHub is public. Until then, whoever sent you this guide gives you the project's folder: in Terminal type `bash ` (with a space after it), drag the folder's `install.sh` file into the Terminal window, and press Return. The script then uses that folder as it is, so nothing is downloaded from GitHub and no GitHub password is asked.)
-3. **Watch the lines scroll by.** The script prints "Step 1 of 9" and so on, each with a plain sentence of what it is doing and how many seconds have passed. You do not type anything. In steps 3 to 8 no window and no password appears.
+3. **Watch the lines scroll by.** The script prints "Step 1 of 9" and so on ("of 10" when the line has `--join`, below), each with a plain sentence of what it is doing and how many seconds have passed. You do not type anything. In steps 3 to 8 no window and no password appears.
 4. **A window from macOS may appear, only if your Mac does not have git yet** (git is a tool that downloads the project's files). It says it needs the command line developer tools. Click **Install**, then **Agree**, and wait: it takes several minutes. The Terminal window waits for it (up to 30 minutes) and carries on by itself. Most Macs that have been used for anything else already have it, and then no window appears.
 5. **Wait.** The slow parts are the downloads and the build. Nothing needs a click. If the Terminal window looks stuck for a minute or two during "Building the app", it is working.
 6. **Read the last lines.** They say "The app is at ..." with the place. If a line starts with "Stopped:", it says what went wrong and what to do (usually: check the internet and paste the same line again).
@@ -36,7 +36,7 @@ Measured on one Mac with a fast connection and git already there, on a fresh hom
 
 Opened from the Dock, the app's Talk and Notes assistant use your own Claude Code on this Mac: it must be installed and signed in once (open Terminal, run `claude`, sign in). The app starts its page server with `--claude-code`, and each answer is one `claude -p` run of your Claude Code, on your own login. The app reads and stores no login or key.
 
-The app is where you confirm changes. Three things happen once, in this order: you sign in to the app with GitHub, the project is started or joined in Terminal, and the owner checks your key with you. Terminal is the window where you type commands; the lines below are pasted into it, never typed by hand.
+The app is where you confirm changes. Three things happen once, in this order: you sign in to the app with GitHub, the project is started (by the owner) or joined (by a teammate, in one of three ways), and the owner checks your key with you. Terminal is the window where you type commands; the lines below are pasted into it, never typed by hand.
 
 ### 1. Sign in to the app with GitHub, once
 
@@ -48,24 +48,29 @@ When the project's switch `github_keep` is on, step 2 asks for more: GitHub's do
 
 GitHub sign-in in the app works only once the project's OAuth app client id is in `desktop/github-oauth.json` (a short file in the Relate folder, `~/Relate`, empty until the repo's owner has done the one-time setup at the end of this page). Until then the app says it is not set up, and the browser page that `./start` opens, with passkeys (the fingerprint or the Mac's lock sign-in), works as before: run `./start` without `--github` and sign in the browser. A passkey is tied to that page's address, so it cannot be used inside the app.
 
-### 2. Start or join the project
+### 2. Start the project (the owner) or join it (a teammate)
 
-`start` and `join` run inside your own project's folder (the folder your AI helpers work in), by the path of the script in `~/Relate`. First get Terminal into that folder: type `cd ` (with a space after it), drag your project folder from Finder onto the Terminal window (it types the folder's path), and press Return. Do this within 30 minutes of signing in above: the owner's tool only looks at keys made in the last 30 minutes.
+**The owner of the project** (the person who started it) first gets Terminal into the project's folder: type `cd ` (with a space after it), drag the project folder from Finder onto the Terminal window (it types the folder's path), and press Return. Then paste this, with their own GitHub user name in place of `LOGIN`, and press Return:
 
-- **The owner of the project** (the person who started it) pastes this, with their own GitHub user name in place of `LOGIN`, and presses Return:
+```
+~/Relate/start --github LOGIN
+```
 
-  ```
-  ~/Relate/start --github LOGIN
-  ```
+It keeps the team's page and its helper program running in the background (the app shows the page). It asks for a new passphrase twice (a password only for this team; keep it somewhere safe), then shows your key's fingerprint and asks whether it is the same as the one in your app. Compare them on your own screen, and type `yes`. For each teammate the owner then runs `~/Relate/join invite --github LOGIN --person NAME` in the same folder, with the teammate's GitHub user name and the short name the team will know them by; it prints the line to send (and, under it, the install line) and waits for the teammate.
 
-  It keeps the team's page and its helper program running in the background (the app shows the page). It asks for a new passphrase twice (a password only for this team; keep it somewhere safe), then shows your key's fingerprint and asks whether it is the same as the one in your app. Compare them on your own screen, and type `yes`.
-- **A teammate on their own Mac** does the same `cd ` and drag into their own copy of the project's folder, then pastes `~/Relate/join CODE --github LOGIN --person NAME` (your own Relate folder). `CODE` comes from the `join` line the owner sent (the path in front of it is the owner's own and does not exist on your Mac; paste the code exactly as sent), `LOGIN` is your GitHub user name and `NAME` is a short name for yourself (letters and digits, the one your team knows you by, such as `maya`). The owner sends the code to you directly, in a message or by voice, and nobody else's.
+**A teammate on their own Mac** starts in one of three ways. Each one is complete by itself and each ends in the same check by the owner (step 3). Each needs the shared folder kept in step between the two Macs (the owner sets that up; the join page shows its path on your Mac), and ways 1 and 2 need the app installed and signed in with GitHub as the login the owner invited (step 1 above).
+
+1. **A code in the app.** The owner sends you the line (or the install line under it) directly, in a message or by voice. Open the app. It says "No team copy on this Mac yet". Under "Join with a code" paste it into "The line or code your owner sent you", then press "Join". "Choose your project folder" is optional: pick the folder your AI helpers work in if you have one; with none, you join with no project. With a project folder the app then asks, once, whether to add the OpenCode plugin and the standing sentences to the project: press "Yes" or "No" for each (the plugin, the sentences for `CLAUDE.md`, and the sentences for `AGENTS.md` when it has one), then "Done". The app then lists what it wrote and where (everything the join wrote, also by an earlier round of answers or before you closed the app), which you commit yourself, and "Open your team page" opens the team page. If the line has no GitHub login in it, or is for another login than the one the app is signed in as, the app says so in one line (and offers "Sign in with GitHub" when you are not signed in).
+2. **GitHub sign-in alone.** Open the app, signed in with GitHub. When the owner has invited your login, the app finds the invite by itself (it looks every few seconds) and shows "An invite for you" with "Your owner invited you as NAME." Press "Join". Nothing is pasted or typed. The app joins with no project.
+3. **The install line.** In Terminal, paste the line the owner's `join invite` printed under the first one, which starts like the install line at the top of this page and ends in `--join CODE --github LOGIN --person NAME` (until the project's page on GitHub is public, run `bash install.sh --join CODE --github LOGIN --person NAME` from the folder you were given, which joins with no project; to join with a project, run it from your own project's folder with the path to `install.sh` in front). It installs the app as above, opens it so you can sign in with GitHub as LOGIN, then joins on its own as step 10 (in the project's folder if you ran it from one, else with no project). Paste the same line again if it stops: it carries on.
+
+In all three the app (or Terminal) then shows a **key id** of four groups of four letters and digits. In ways 1 and 3 you read it to the owner by voice or video: "Read this key id to the owner by voice or video." In way 2 the page says "Ask the owner to read you the key id they see. Press a button once they have said it." with two buttons: press **"It matches"** only after the owner has said the same key id (the owner's key and invite are part of the id, so an invite someone else put in the shared folder shows a different one); press "It does not match" if it differs, and the app puts that attempt aside and asks you to get the owner's join line instead. Only after "It matches" does the app wait for the owner's slips. Then it says "Waiting for the owner to say yes. This can take a few minutes." and, when the owner has finished, "The owner said yes. Starting your team pageâ€¦" and "Done. Opening your team pageâ€¦". If the wait runs out the page offers "Wait again".
 
 (If you installed from a folder you were given instead of `~/Relate`, type that folder's path in place of `~/Relate`.)
 
 ### 3. The owner checks your key with you
 
-When a teammate joins, the owner's Terminal reads the teammate's new key from GitHub and shows its fingerprint. The owner and the teammate compare it: the owner reads it out, and the teammate checks that it is the one their app shows. **This is done by voice, by video call or in person, never by a text message or an email**: a helper working on a computer could send a message of its own. If the two match, the owner types `yes`. If they do not match, the owner types `no` and nothing is admitted. When the owner says you are in, press "Check again" in your app (until then it says "You are signed in, but not admitted yet" and shows what the owner has to do).
+When a teammate joins, the owner's Terminal first asks whether the joining Mac shows the key id (the owner types `yes` only when it does), then reads the teammate's new key from GitHub and shows its fingerprint. The owner and the teammate compare it: the owner reads it out, and the teammate checks that it is the one their app shows. The owner's tool only looks at keys made in the last 30 minutes; if you signed in to the app longer ago, the owner's Terminal says so and the owner adds `--key-fingerprint` with the fingerprint your app shows, which you read out by voice, video or in person. **This is done by voice, by video call or in person, never by a text message or an email**: a helper working on a computer could send a message of its own. If the two match, the owner types `yes`. If they do not match, the owner types `no` and nothing is admitted. When the owner has typed the passphrase, in ways 1 and 2 the app moves on by itself; after way 3 press "Check again" in your app (until then it says "You are signed in, but not admitted yet" and shows what the owner has to do). The owner's passphrase is typed in the owner's Terminal only, never in the app.
 
 ### 4. Confirming a change
 
@@ -96,7 +101,7 @@ If the switch `github_keep` is on, first choose File, then "Sign out of GitHubâ€
 
 1. Quit the app, then drag it from Applications to the Trash.
 2. Drag the folder `Relate` in your home folder to the Trash (or the folder you installed from). That removes the project, its Python packages, the Node.js copy the script downloaded, and the build's caches (npm, Electron and uv's, all under its `.tools` folder).
-3. Your team's data is kept outside both (under `~/.local/share/relate-hackathon`, made by `./start`), so removing the app does not touch it.
+3. Your team's data is kept outside both (under `~/.local/share/relate-hackathon`, made by `./start` or `join`; a Mac that joined with no project keeps its copy in `no-project/` there), so removing the app does not touch it.
 4. The script also put a few things outside the project and outside Applications. To remove exactly those, paste this in Terminal:
 
    ```
@@ -108,7 +113,7 @@ If the switch `github_keep` is on, first choose File, then "Sign out of GitHubâ€
 
 ## For people who code: what `install.sh` does
 
-It refuses, with one line, a folder that is a git worktree or whose `.venv` or `.tools` is a link. Run it with `curl ... | bash` or from a clone with `bash install.sh [--dry] [--stop-after N]`. Run as a file from inside a git checkout of this project with `RELATE_DIR` not set, it uses that checkout as `RELATE_DIR`: step 3 downloads nothing, fetches nothing and moves nothing (so a private repository asks no password), and a checkout with local changes is built as it is, with a line saying so. `--dry` prints every step and does nothing. `--stop-after N` stops after step N (for trying the first steps without the build). It never uses `sudo`.
+It refuses, with one line, a folder that is a git worktree or whose `.venv` or `.tools` is a link. Run it with `curl ... | bash` or from a clone with `bash install.sh [--dry] [--stop-after N] [--join CODE [--github LOGIN --person NAME]]` (`curl ... | bash -s -- --join CODE ...` for the same with the curl line). Run as a file from inside a git checkout of this project with `RELATE_DIR` not set, it uses that checkout as `RELATE_DIR`: step 3 downloads nothing, fetches nothing and moves nothing (so a private repository asks no password), and a checkout with local changes is built as it is, with a line saying so. `--dry` prints every step and does nothing. `--stop-after N` stops after step N (for trying the first steps without the build). It never uses `sudo`.
 
 1. Checks this is macOS 13 or newer on arm64 or x86_64; on macOS 13.0 to 13.4 with no Node 22.12 or newer on the PATH it stops, because Node 24 needs macOS 13.5.
 2. git: if `xcode-select -p` or `git --version` fails, runs `xcode-select --install` and checks every 10 seconds, for up to 30 minutes.
@@ -119,8 +124,9 @@ It refuses, with one line, a folder that is a git worktree or whose `.venv` or `
 7. Build, with `npm_config_cache` and `electron_config_cache` set to folders under `RELATE_DIR/.tools/` (and `UV_CACHE_DIR` to `RELATE_DIR/.tools/uv-cache` for steps 4 and 5): `npm --prefix desktop ci`, then `npm --prefix desktop run build`, expecting exactly one `*.app` in `desktop/out/`. It deletes the old `desktop/out/` first. If the checked-out version has no `desktop/`, it stops.
 8. Copies the app into `RELATE_APPS_DIR` with `ditto` (to a temporary name, then renames it). An app of the same name is replaced only if its bundle id (`local.<name>.desktop`) is the built app's; otherwise it stops.
 9. Prints where the app is and the total time.
+10. Only with `--join CODE` (the total is then "of 10"): runs `$RELATE_DIR/join CODE` in the folder the line was run from when that is a git project other than the kit itself (its input is the terminal when one can be opened), else with `--no-project`; with `--github LOGIN --person NAME` it adds them, says "Open the app and sign in with GitHub as LOGIN first." and opens the app. `--join` checks the code's shape (`rj1.` and letters, digits, dots, underscores, hyphens), that `--github` and `--person` come together, the login and the name, before step 1; `--github` or `--person` without `--join` is refused. If `join` stops, the script says "Joining stopped. Read the line above, fix what it says, then paste the same line again: it carries on from here." and exits 1.
 
-It writes only in `RELATE_DIR` (including `.tools/` with Node, the npm, Electron and uv caches and `uv.log`), `RELATE_APPS_DIR`, `~/.local/bin` (uv, and the `python3.12` link `uv python install` makes there), and uv's own folders (`~/.local/share/uv/python`, `~/.config/uv/uv-receipt.json`). The build's npm, Electron and uv caches are in `RELATE_DIR/.tools/`; nothing of Electron is outside.
+It writes only in `RELATE_DIR` (including `.tools/` with Node, the npm, Electron and uv caches and `uv.log`), `RELATE_APPS_DIR`, `~/.local/bin` (uv, and the `python3.12` link `uv python install` makes there), and uv's own folders (`~/.local/share/uv/python`, `~/.config/uv/uv-receipt.json`); step 10 (`join`) also writes the team's home under `~/.local/share/relate-hackathon/` and, in a project folder, the hooks `join` installs there (`docs/join.md`). The build's npm, Electron and uv caches are in `RELATE_DIR/.tools/`; nothing of Electron is outside.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
@@ -131,5 +137,7 @@ It writes only in `RELATE_DIR` (including `.tools/` with Node, the npm, Electron
 | `RELATE_NODE_DIST` | `https://nodejs.org/dist` | where Node's releases are read from (tests) |
 | `RELATE_NODE_VERSION` | `v24.23.0` | the Node release to download (tests) |
 | `RELATE_CLT_POLL` | `10` | seconds between looks for git (tests) |
+| `RELATE_INSTALL_TTY` | `/dev/tty` | where `join` reads its input from in step 10 (tests) |
+| `RELATE_NO_BROWSER` | unset | `1`: step 10 does not open the app (tests) |
 
 Tests: `.venv/bin/python -m pytest -m quick tests/test_install_sh.py`. They run in a temporary `HOME` and download nothing.

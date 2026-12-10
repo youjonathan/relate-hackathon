@@ -993,7 +993,7 @@ class Runner:
             self.ptys.append(inv)
             inv.expect("Waiting for", 120)
             found = CODE_RE.findall(inv.seen)
-            if len(found) != 1:
+            if len(set(found)) != 1:   # the install line repeats the code: count distinct codes
                 raise RunnerError(f"`join invite` printed no single code: {inv.seen[-400:]!r}")
             code = found[0]
         else:

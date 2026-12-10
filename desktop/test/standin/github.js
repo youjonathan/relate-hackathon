@@ -2,7 +2,8 @@
 // A stand-in GitHub for the hidden self-test: `node github.js PORT` serves the device flow on
 // 127.0.0.1:PORT (github.com's two paths and api.github.com's two, on one port). The first token request
 // answers authorization_pending, the next one gives a token. It logs method, path and the key's title
-// (never a token) to stdout, and keeps the registered keys at GET /_keys.
+// (never a token) to stdout, and keeps the registered keys at GET /_keys. GET /user answers the login in the
+// environment variable RELATE_STANDIN_GITHUB_LOGIN when it is set (it wins over STANDIN_GITHUB_LOGIN).
 // Optional variables (none set: exactly as above): STANDIN_GITHUB_SCOPE (the scope the token answer names; default: what
 // the device-code request asked for, comma-separated as GitHub writes it), STANDIN_GITHUB_TOKEN (default standin-token),
 // STANDIN_GITHUB_LOGIN and STANDIN_GITHUB_ID (default maya-gh and 4242), STANDIN_GITHUB_EXPIRING=1 (the token answer adds
@@ -36,7 +37,7 @@ http.createServer((req, res) => {
       if (env.STANDIN_GITHUB_EXPIRING === '1') Object.assign(answer, { expires_in: 28800, refresh_token: 'ghr_standinrefreshtoken', refresh_token_expires_in: 15897600 });
       return send(200, answer);
     }
-    if (req.method === 'GET' && req.url === '/user') { note(`auth=${req.headers.authorization ? 'bearer' : 'none'}`); return send(200, { login, id: userId }); }
+    if (req.method === 'GET' && req.url === '/user') { note(`auth=${req.headers.authorization ? 'bearer' : 'none'}`); return send(200, { login: env.RELATE_STANDIN_GITHUB_LOGIN || login, id: userId }); }
     if (req.method === 'POST' && req.url === '/user/ssh_signing_keys') { const k = JSON.parse(body); keys.push(k); note(`title=${k.title}`); return send(201, { id: keys.length, title: k.title, key: k.key }); }
     if (req.method === 'GET' && req.url === '/_keys') return send(200, keys);
     if (req.method === 'GET' && req.url === '/_count') return send(200, { requests });
