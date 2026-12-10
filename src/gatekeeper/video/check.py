@@ -345,6 +345,18 @@ def _named_by_container(path: Path, info: dict) -> Path:
     return final
 
 
+def _cut_of(copy, file) -> dict:
+    """`{"make", "cut"}` when the file is a cut inside one of this copy's makes, so a check is matched to its cut by the make's
+    id and the cut's name together (two makes each have a `cut-1.mp4`); `{}` for any other video."""
+    if not file:
+        return {}
+    from . import make as make_mod
+    path = Path(file).resolve()
+    if path.parent.parent == make_mod.makes_dir(copy).resolve() and re.fullmatch(r"cut-[0-9]+\.mp4", path.name):
+        return {"make": path.parent.name, "cut": path.name}
+    return {}
+
+
 def run_check(copy, project, file=None, url=None, transcript=None, limit_seconds=None, product=None,
               helpers=True, claude="claude", minutes=None, cap_usd=None) -> dict:
     """One check; returns the report (also written as `report.json`). `CheckError`, `MediaError` or `HelperError` say in
@@ -378,7 +390,7 @@ def run_check(copy, project, file=None, url=None, transcript=None, limit_seconds
         on = [r for r in data["rules"] if r["on"]]
         report = {"id": rid, "at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                   "input": {"name": Path(file).name if file else Path(urllib.parse.urlsplit(url).path).name or url,
-                            "sha256": sha256(path), "seconds": info["seconds"]},
+                            "sha256": sha256(path), "seconds": info["seconds"], **_cut_of(copy, file)},
                   "limit_seconds": limit[1] if limit else None, "limit_low_seconds": limit[0] if limit else None,
                   "notes": notes, "for_a_person": [r["id"] for r in on if r["check"] == "eye"],
                   "skipped": skipped, "helpers": {"state": "not run"}, "dropped": 0}

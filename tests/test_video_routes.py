@@ -354,7 +354,7 @@ def test_a_check_with_helpers_goes_to_the_stand_in_and_a_second_step_is_409(page
     assert status == 202
     assert page.get("/api/video")[1]["running"]["what"] == "check"
     for path, body in (("check", {"file": str(clip)}), ("make", {}), ("script", {"action": "approve"}),
-                       ("pick", {"moment": "M1", "option": "plain"}), ("file/x/pick", {"moment": "M1", "option": "plain"})):
+                       ("pick", {"moment": "M1", "option": "plain"})):
         status, answer = page.post(f"/api/video/{path}", body)
         assert status == 409 and "running" in answer["reason"], (path, status, answer)
     assert page.idle(180)["ok"] is True

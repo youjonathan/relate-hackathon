@@ -487,6 +487,8 @@ def _lookup(monkeypatch, table):
     asked = []
 
     def fake(host, port, *a, **k):
+        if host.replace(".", "").isdigit():   # an address already given: the connection itself asks nothing
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (host, port or 0))]
         asked.append(host)
         ip = table.get(host)
         if ip is None:

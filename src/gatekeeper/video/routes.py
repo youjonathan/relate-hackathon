@@ -15,7 +15,7 @@ import sys
 import threading
 import time
 from pathlib import Path
-from urllib.parse import unquote
+from urllib.parse import unquote, urlsplit
 
 from .. import crew
 from ..appwrites import WriteError
@@ -177,12 +177,21 @@ class VideoRoutes:
         if report is None:
             return None
         by_id = {r["id"]: r for r in (rules_mod.load_or_starter(checkout) if checkout is not None else rules_mod.starter())["rules"]}
-        notes = [{**n, "words": by_id.get(n["rule"], {}).get("words", ""), "evidence": evidence_of(by_id.get(n["rule"]))}
-                 for n in report["notes"]]
+        notes = [{**n, "id": f"{report['id']}:{i}", "words": by_id.get(n["rule"], {}).get("words", ""),
+                  "evidence": evidence_of(by_id.get(n["rule"]))} for i, n in enumerate(report["notes"])]
         return {"id": report["id"], "at": report["at"], "input": report["input"], "limit_seconds": report.get("limit_seconds"),
                 "notes": notes, "frames": sorted({n["frame"] for n in report["notes"]}),
                 "for_a_person": [{"id": rid, "words": by_id.get(rid, {}).get("words", "")} for rid in report["for_a_person"]],
                 "skipped": report.get("skipped", {}), "helpers": report["helpers"], "dropped": report.get("dropped", 0)}
+
+    @staticmethod
+    def _film(checkout) -> list[dict]:
+        if checkout is None:
+            return []
+        try:
+            return [{"id": e["id"], "moment": e["moment"], "address": e["address"], "seconds": e["seconds"]} for e in make.load_film(checkout)]
+        except make.MakeError:
+            return []
 
     def _make_view(self, checkout) -> dict | None:
         mk = make.newest(self.root)
@@ -214,11 +223,15 @@ class VideoRoutes:
         moments = make.load_moments(checkout) if checkout is not None else None
         out["moments"] = [{**m, "words": words.get(m["line"], ""), "open": len(m["options"]) > 1 and not m["pick"]}
                           for m in (moments or {"moments": []})["moments"]]
+        out["film"] = self._film(checkout)
         out["check"] = self._report(checkout)
         out["rules"] = self._rules(checkout)
         notes = helpers.load_notes(checkout)["notes"] if checkout is not None else []
+        inputs = {r["id"]: r["input"] for r in check.reports(self.root)}   # a note belongs to the check it was written against
         out["notes"] = [{"id": n["id"], "at": n["at"], "words": n["words"], "by": n.get("by", ""), "when": n.get("when", ""),
-                         "check": n.get("check"), "kept": n.get("kept"), "rule": n.get("rule"), "proposed": n.get("proposed")}
+                         "check": n.get("check"), "kept": n.get("kept"), "rule": n.get("rule"), "proposed": n.get("proposed"),
+                         "of": ({"make": inputs[n["check"]]["make"], "cut": inputs[n["check"]]["cut"]}
+                                if "make" in inputs.get(n.get("check"), {}) else None)}
                         for n in notes]
         return out
 
@@ -338,6 +351,8 @@ class VideoRoutes:
                     # stand-in words (picks page)
                     raise WriteError(404, "there is no such make")
                 return self.pick(body, folder)
+            if parts == ["film"]:
+                return self.film(body)
             if parts == ["voice"]:
                 return self.voice(body)
             if parts == ["note"]:
@@ -549,6 +564,7 @@ class VideoRoutes:
                 # stand-in words (picks page)
                 raise WriteError(422, "this page server was started without --person, so nobody can approve the script; "
                                       "start the page server with --person NAME")
+            self._may_confirm()
             make.approve(checkout, self.person, mk)
         else:
             # stand-in words (picks page)
@@ -558,6 +574,28 @@ class VideoRoutes:
         if action == "add":
             out["added"] = new
         return 200, out
+
+    def _may_confirm(self) -> None:
+        """The app's own gate for who may confirm on this laptop (`AppWrites.passkey_state`, the same state the page reads
+        before `App.signDraft`): the page server's person must have a passkey admitted for this page. A person admitted with
+        GitHub confirms in the desktop app, which has no way to approve a script, so a browser's request is refused (403) and
+        the command line (`video script DIR --approve --person NAME`) is the way. A signature of the script file itself is not
+        asked for (docs/video.md, "A stated limit")."""
+        if self.writes is None:
+            # stand-in words (picks page)
+            raise WriteError(403, "this page server cannot tell who may confirm, so the script is not approved here")
+        try:
+            state = self.writes.passkey_state()[1]["state"]
+        except WriteError as e:
+            raise WriteError(403, e.reason) from None
+        if state == "admitted":
+            return
+        if state == "github":
+            # stand-in words (picks page)
+            raise WriteError(403, f"{self.person} confirms changes in the desktop app, not in a browser, so the words are not "
+                                  "approved here; approve them on the command line (video script DIR --approve --person NAME)")
+        # stand-in words (picks page)
+        raise WriteError(403, f"{self.person} has no admitted passkey on this page, so nothing can be confirmed here yet")
 
     def pick(self, body: dict, mk: Path | None = None) -> tuple[int, dict]:
         """`POST /api/video/pick` (also `/api/video/file/<make>/pick`, the address the picks page posts to): `{"moment",
@@ -571,19 +609,49 @@ class VideoRoutes:
         make.pick(checkout, moment, option, mk or make.newest(self.root))
         return 200, {"ok": True, "moment": moment, "option": option}
 
-    def voice(self, body: dict) -> tuple[int, dict]:
-        """`POST /api/video/voice`: `{"take": path}` (one recording) or `{"clips": folder}` (one audio file per line), on this
-        laptop; the moments are re-timed to it."""
-        _fields(body, {"take", "clips"}, "voice")
+    def film(self, body: dict) -> tuple[int, dict]:
+        """`POST /api/video/film`: `{"id", "address"}` sets the address of one entry of `film.toml` (an http or https address;
+        an empty address clears it). 409 while a step runs."""
+        _fields(body, {"id", "address"}, "film")
         checkout = self._need_checkout()
-        if ("take" in body) == ("clips" in body):
+        entry = _text(body, "id", 40)
+        address = body.get("address")
+        if not isinstance(address, str):
             # stand-in words (picks page)
-            raise WriteError(422, "give either take or clips")
+            raise WriteError(422, "address must be text")
+        address = address.strip()
+        where = urlsplit(address)
+        if address and (where.scheme not in ("http", "https") or not where.netloc or len(address) > 500
+                        or any(ord(c) < 33 for c in address)):
+            # stand-in words (picks page)
+            raise WriteError(422, "address must be an http or https address")
+        if self.running() is not None:
+            # stand-in words (picks page)
+            raise WriteError(409, f"{self._what} is running, so no address is changed now")
+        entries = make.load_film(checkout)
+        for e in entries:
+            if e["id"] == entry:
+                e["address"] = address
+                make.save_film(checkout, entries)
+                return 200, {"ok": True, "id": entry, "address": address}
+        # stand-in words (picks page)
+        raise WriteError(404, f"there is no film entry {entry}")
+
+    def voice(self, body: dict) -> tuple[int, dict]:
+        """`POST /api/video/voice`: `{"path"}` (a file is one take, a folder is one clip for each line; the route looks which),
+        or `{"take": path}` / `{"clips": folder}` to say which; on this laptop; the moments are re-timed to it."""
+        _fields(body, {"take", "clips", "path"}, "voice")
+        checkout = self._need_checkout()
+        if sum(k in body for k in ("take", "clips", "path")) != 1:
+            # stand-in words (picks page)
+            raise WriteError(422, "give one of path, take or clips")
         if self.running() is not None:
             # stand-in words (picks page)
             raise WriteError(409, f"{self._what} is running, so the voice is not changed now")
-        name = "take" if "take" in body else "clips"
+        name = next(k for k in ("take", "clips", "path") if k in body)
         path = _text(body, name, 1000)
+        if name == "path":   # a file is one take, a folder is one clip for each line: the stat decides, not the screen
+            name = "take" if Path(path).is_file() else "clips"
         if not os.path.isabs(path) or not (Path(path).is_file() if name == "take" else Path(path).is_dir()):
             # stand-in words (picks page)
             raise WriteError(422, f"there is no {'recording' if name == 'take' else 'folder'} at {path}: give the whole path")
@@ -665,6 +733,18 @@ class VideoRoutes:
             out["added"] = new
         return 200, out
 
+    def _check_note(self, note_id: str) -> dict | None:
+        """The note `<check id>:<index>` of a check's report, or None."""
+        check_id, _, index = note_id.rpartition(":")
+        if not check_id or not index.isdigit() or not ID.fullmatch(check_id):
+            return None
+        try:
+            report = check.report_of(self.root, check_id)
+        except check.CheckError:
+            return None
+        notes = report["notes"]
+        return notes[int(index)] if int(index) < len(notes) else None
+
     def note_part(self, note_id: str, body: dict) -> tuple[int, dict]:
         """`POST /api/video/notes/<note id>/part`: a drafted change that adds one part, from the note; saved as a Notes suggestion
         file (the way a Talk draft is) and answered with its id, so a person reads it in New change and confirms it there. Nothing
@@ -674,28 +754,38 @@ class VideoRoutes:
         from datetime import datetime, timezone
         import secrets
         checkout = self._need_checkout()
-        if not NOTE_ID.fullmatch(note_id):
-            # stand-in words (picks page)
-            raise WriteError(404, "there is no such note")
-        try:
-            note = helpers.find_note(helpers.load_notes(checkout), note_id)
-        except helpers.HelperError:
-            # stand-in words (picks page)
-            raise WriteError(404, "there is no such note") from None
+        note_id = unquote(note_id)
+        rule_words = ""
+        if NOTE_ID.fullmatch(note_id):
+            try:
+                note = helpers.find_note(helpers.load_notes(checkout), note_id)
+            except helpers.HelperError:
+                # stand-in words (picks page)
+                raise WriteError(404, "there is no such note") from None
+            said = note["words"]
+        else:
+            note = self._check_note(note_id)
+            if note is None:
+                # stand-in words (picks page)
+                raise WriteError(404, "there is no such note")
+            said = note["says"]
+            rule_words = {r["id"]: r["words"] for r in rules_mod.load_or_starter(checkout)["rules"]}.get(note["rule"], "")
         state = talk.state_for(self.data)
         if state is None:
             # stand-in words (picks page)
             raise WriteError(422, "there is no current version of the product, so no change can be drafted")
         at = codechecks.mmss(note["at"])
-        title = note["words"] if len(note["words"]) <= 80 else note["words"][:79].rstrip() + "…"
+        title = said if len(said) <= 80 else said[:79].rstrip() + "…"
         # stand-in words (picks page)
-        description = f"From the team's note on the demo video at {at}: {note['words']}"
+        description = f"From the check's note on the demo video at {at}: {said} The rule: {rule_words}" if rule_words \
+            else f"From the team's note on the demo video at {at}: {said}"
         raw = {"fits": True, "why_not": "", "sentence": f"Add a part for the note at {at}: {title}"[:200],
-               "reason": f"The team wrote this note on the demo video at {at}: {note['words']}", "product": state["product"],
+               "reason": (f"The check noted this on the demo video at {at}: {said}" if rule_words
+                          else f"The team wrote this note on the demo video at {at}: {said}"), "product": state["product"],
                "parts": [{"part": p["id"], "keep": True, "drop_reason": "", "quote": ""} for p in state["parts"] if p["under"] is None],
                "new_parts": [{"title": title, "description": description[:1000], "quote": ""}]}
         try:
-            change = assistant.validate(raw, state, f"{at} {note['words']}")
+            change = assistant.validate(raw, state, f"{at} {said}")
         except assistant.SuggestionError as e:
             # stand-in words (picks page)
             raise WriteError(422, f"the note cannot be drafted as a part: {e}") from None
@@ -704,6 +794,6 @@ class VideoRoutes:
         version = talk._current(self.data.changes()["changes"])[0]["id"]
         self.writes._save_suggestion({
             "id": sid, "created_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "person": self.person or "", "version": version,
-            "source": "video", "pasted": f"{at} {note['words']}", "state": state, "status": "ready", "suggestion": change,
+            "source": "video", "pasted": f"{at} {said}", "state": state, "status": "ready", "suggestion": change,
             "kind": "video", "note": note_id, "first": False})
         return 201, {"ok": True, "draft": sid, "note": note_id}
