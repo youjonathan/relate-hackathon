@@ -49,9 +49,10 @@
     anotherPath: 'Path of a video on this laptop, or the address of a video file', anotherGo: 'Check this video',
     row: function (what, state, reason) { return what + ': ' + state + (reason ? ' (' + reason + ')' : ''); },
     started: 'Started: checking our video. It takes a few minutes.', talkWait: 'Starting the check…',
-    why: 'Why: ', waiting: 'Working…'
+    why: 'Why: ', waiting: 'Working…', runningTag: 'Running', newLine: 'New line', crumbDemo: 'Demo', sMoments: 'Moments', sPicks: 'Picks', sNotesStep: 'Notes',
+    otherVideo: 'another video', theVideo: 'the video', checkOur: 'Check our video', checkKind: 'check', search: 'Search'
   };
-  var LABEL = { script: W.sScript, film: W.sFilm, moments: 'Moments', picks: 'Picks', voice: W.sVoice, render: W.sCut, notes: 'Notes' };
+  var LABEL = { script: W.sScript, film: W.sFilm, moments: W.sMoments, picks: W.sPicks, voice: W.sVoice, render: W.sCut, notes: W.sNotesStep };
 
   var S = null;                  // the shown screen's state; null when it is not shown
   var listeners = null;
@@ -103,7 +104,7 @@
     var c = a.check;
     if (c) {
       var cut = checkCut(a) || newestCut(a);
-      line += '. ' + W.cutNotes((c.notes || []).length, cut ? cutWords(cut) : 'another video', clockTime(c.at));
+      line += '. ' + W.cutNotes((c.notes || []).length, cut ? cutWords(cut) : W.otherVideo, clockTime(c.at));
     }
     return h + '<div class="vd-rl"><span class="vd-line">' + esc(line) + '</span><span class="lk vd-link" role="button" tabindex="0" data-go="#/video">' +
       esc(W.open) + '</span></div></div>';
@@ -121,7 +122,7 @@
     var said = checking[t.id];
     if (said && said.done) return '<div class="vd-offer"><div class="t2">' + esc(said.done) + '</div></div>';
     return '<div class="vd-offer"><span class="btn sm' + (said ? ' off' : '') + '" role="button" tabindex="0" data-vd="talk-check" data-turn="' + esc(t.id) +
-      '" data-make="' + esc(o.make) + '" data-cut="' + esc(o.cut) + '">' + esc(o.line || 'Check our video') + '</span>' +
+      '" data-make="' + esc(o.make) + '" data-cut="' + esc(o.cut) + '">' + esc(o.line || W.checkOur) + '</span>' +
       (said ? '<div class="t2">' + esc(W.talkWait) + '</div>' : '') + (said && said.err ? '<div class="note vd-warn">' + esc(said.err) + '</div>' : '') + '</div>';
   };
   function talkCheck(n) {
@@ -138,7 +139,7 @@
 
   // ---- the screen ----
   function tagState(st, running) {
-    if (running) return '<span class="tag vd-tag vd-run">Running</span>';
+    if (running) return '<span class="tag vd-tag vd-run">' + esc(W.runningTag) + '</span>';
     var cls = st.state === 'done' ? 'go' : st.state === 'failed' ? 'stop' : st.state === 'needs a person' ? 'attn' : '';
     return '<span class="tag vd-tag' + (cls ? ' vd-' + cls : '') + '">' + esc(st.state) + '</span>';
   }
@@ -201,7 +202,7 @@
     (a.notes || []).forEach(function (n) { items.push({ at: Number(n.at) || 0, kind: 'team', n: n }); });
     items.sort(function (x, y) { return x.at - y.at; });
     var h = '';
-    if (c) h += '<div class="vd-nh t2">' + esc(W.cutNotes((c.notes || []).length, checkCut(a) ? cutWords(checkCut(a)) : String(c.input || 'the video'), clockTime(c.at))) + '</div>';
+    if (c) h += '<div class="vd-nh t2">' + esc(W.cutNotes((c.notes || []).length, checkCut(a) ? cutWords(checkCut(a)) : String(c.input || W.theVideo), clockTime(c.at))) + '</div>';
     if (c && !(c.notes || []).length && !(a.notes || []).length) h += '<div class="t2">' + esc(W.noNotes) + '</div>';
     items.forEach(function (it) { h += it.kind === 'team' ? teamNoteHtml(a, it.n) : checkNoteHtml(a, it.n); });
     if (c && (c.for_a_person || []).length) {
@@ -263,7 +264,7 @@
       if (S.rule.open) {
         h += '<div class="vd-rf"><input class="vd-in vd-one" type="text" data-vf="rule-words" placeholder="' + esc(W.ruleWordsLabel) + '" value="' + esc(S.rule.words) + '" aria-label="' + esc(W.ruleWordsLabel) + '">' +
           '<input class="vd-in vd-one" type="text" data-vf="rule-why" placeholder="' + esc(W.ruleWhy) + '" value="' + esc(S.rule.why) + '" aria-label="' + esc(W.ruleWhy) + '">' +
-          '<select class="vd-in vd-sel" data-vf="rule-check" aria-label="check">' + CHECKS.map(function (c) { return '<option' + (c === S.rule.check ? ' selected' : '') + '>' + c + '</option>'; }).join('') + '</select>' +
+          '<select class="vd-in vd-sel" data-vf="rule-check" aria-label="' + esc(W.checkKind) + '">' + CHECKS.map(function (c) { return '<option' + (c === S.rule.check ? ' selected' : '') + '>' + c + '</option>'; }).join('') + '</select>' +
           btn(W.ruleSave, 'rule-save', '', S.busy || !S.rule.words.trim() || !S.rule.why.trim(), true) + '</div>';
       } else h += '<div class="vd-acts">' + btn(W.ruleAdd, 'rule-new', '') + '</div>';
       h += foot('rules') + '</div>';
@@ -320,7 +321,7 @@
     if (a === 'approve-yes') send('script', '/api/video/script', { action: 'approve' }, function () { S.approve = false; });
     else if (a === 'line-save') send('script', '/api/video/script', { action: 'edit', id: id, words: S.edits[id] }, function () { delete S.edits[id]; });
     else if (a === 'line-drop') send('script', '/api/video/script', { action: 'drop', id: id }, function () { delete S.edits[id]; });
-    else if (a === 'line-add') send('script', '/api/video/script', { action: 'add', id: id, words: 'New line' });
+    else if (a === 'line-add') send('script', '/api/video/script', { action: 'add', id: id, words: W.newLine });
     else if (a === 'step-script') send('script', '/api/video/make', { step: 'script' });
     else if (a === 'step-redraft') send('script', '/api/video/make', { step: 'script', redraft: true });
     else if (a === 'step-film') send('film', '/api/video/make', S.rf.film && S.rf.film.trim() ? { step: 'film', address_base: S.rf.film.trim() } : { step: 'film' });
@@ -387,7 +388,7 @@
     nav: 'demo',
     unknownWhenOff: true,   // with the switch off, its address opens what an unknown address opens
     topbar: function () {
-      return '<div class="crumb"><span class="vd-crumb" data-go="#/demo">Demo</span><span class="sep">›</span><span>' + esc(W.title) + '</span></div><span class="grow"></span>' + U.topRight('Search');
+      return '<div class="crumb"><span class="vd-crumb" data-go="#/demo">' + esc(W.crumbDemo) + '</span><span class="sep">›</span><span>' + esc(W.title) + '</span></div><span class="grow"></span>' + U.topRight(W.search);
     },
     mount: function (el) {
       S = fresh();
