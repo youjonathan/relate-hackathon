@@ -789,8 +789,7 @@
   }
   function sgEdit() {
     var d = S.sg && S.sg.data;
-    App.notesPaste = d ? d.pasted : '';
-    App.go('#/notes');
+    if (App.talkDock && App.talkDock.open) App.talkDock.open(d ? d.pasted : '');   // the paste goes back into Talk's box
   }
 
   // ---- drawing, step 2: everything is read from the statement text ----
