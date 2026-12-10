@@ -58,7 +58,7 @@ def test_the_slip_lines_are_the_design_lines_and_every_one_is_a_line_a_slip_may_
     assert talkrecords.SLIP_LINES == (
         "add TalkTurn (at, by, asked, answered, answer, rests_on, drafted, version, kind)", "link Person ASKED TalkTurn",
         *(f"link TalkTurn RESTS_ON {t}" for t in
-          ("Version", "Choice", "Agent", "Work", "ScoringLine", "RequiredItem", "TalkTurn", "ResearchReport")),
+          ("Version", "Choice", "Agent", "Work", "ScoringLine", "RequiredItem", "TalkTurn")),
         *handout.SLIP_LINES,
         "add Message (at, by, words)", "link Message SENT_TO Agent", "link Message ASKED_IN TalkTurn",
         "link Heard OF Message", "link SaidBack OF Message", "link TalkTurn FOR Person",

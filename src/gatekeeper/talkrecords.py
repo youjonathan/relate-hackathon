@@ -35,8 +35,10 @@ KINDS = ("asked", "says", "reply", "helper")
 MESSAGE = "Message"
 MESSAGE_FIELDS = ("at", "by", "words")
 WORDS_MAX = 500
-# what a turn's answer may rest on, in the order the slip lines follow
-TARGETS = ("Version", "Choice", "Agent", "Work", "ScoringLine", "RequiredItem", "TalkTurn", "ResearchReport")
+# what a turn's answer may rest on, in the order the slip lines follow; a report (docs/research-shelf.md) comes last and has its
+# own slip line in `research.SHELF_SLIP_LINES`, so a copy made before the shelf still records turns
+BASE_TARGETS = ("Version", "Choice", "Agent", "Work", "ScoringLine", "RequiredItem", "TalkTurn")
+TARGETS = (*BASE_TARGETS, "ResearchReport")
 
 ASKED_MAX = 1000
 SENTENCES_MAX = 4
@@ -69,7 +71,7 @@ NO_LINK_SLIP = "This laptop's helper slip does not allow those links yet; ./star
 SLIP_LINES = (
     f"add {KIND} ({', '.join(FIELDS)})",
     f"link Person ASKED {KIND}",
-    *(f"link {KIND} RESTS_ON {target}" for target in TARGETS),
+    *(f"link {KIND} RESTS_ON {target}" for target in BASE_TARGETS),
     *handout.SLIP_LINES,
     *MESSAGE_LINES,
     f"link {KIND} FOR Person",
@@ -259,7 +261,7 @@ def _kinds_allow(kinds) -> bool:
             and (("Person", KIND) in kinds.links.get("ASKED", ()))
             and ((KIND, "Person") in kinds.links.get("FOR", ()))
             and ((KIND, "Choice") in kinds.links.get("MENTIONS", ()))
-            and all((KIND, t) in kinds.links.get("RESTS_ON", ()) for t in TARGETS))
+            and all((KIND, t) in kinds.links.get("RESTS_ON", ()) for t in BASE_TARGETS))
 
 
 def _message_kinds_allow(kinds) -> bool:

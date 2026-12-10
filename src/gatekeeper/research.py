@@ -58,7 +58,7 @@ SHELF_SLIP_LINES = (
     "add ReportSection (at, order, heading, text)", "link ReportSection PART_OF ReportWriting",
     "link ReportSection CITES ResearchNote",
     "link ResearchReport FOLLOWS_UP ResearchReport", "link ResearchReport COMPARES ResearchReport",
-    "link ResearchReport ASKED_IN TalkTurn", "link ResearchRun ASKED_IN TalkTurn",
+    "link ResearchReport ASKED_IN TalkTurn", "link ResearchRun ASKED_IN TalkTurn", "link TalkTurn RESTS_ON ResearchReport",
     "add Quote (at, by, text, start, end, words)", "link Quote QUOTES ReportSection", "link Quote QUOTED_IN TalkTurn",
     "add Reading (at, by, until)", "link Reading READS ResearchReport")
 
