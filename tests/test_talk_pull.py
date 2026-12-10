@@ -6,7 +6,7 @@ import shutil
 
 import pytest
 
-from gatekeeper import agentroutes, crewchoice, talkchat, talkrun
+from gatekeeper import agentroutes, crewchoice, talkchat, talkchatwrites, talkrun
 from test_always_on import ups  # noqa: F401  (the `ups` fixture)
 from test_talk_chat import feed, reply
 from test_talk_facts import played_until
@@ -119,6 +119,67 @@ def test_a_missing_decided_start_is_one_plain_line(page, monkeypatch):
     monkeypatch.delattr(agentroutes, "decided_start")
     status, got = reply(page, "pull:q", "pull")
     assert status == 503 and got["reason"] and "\n" not in got["reason"] and len(standing(feed(page))) == 1
+
+
+# ---- the same start by typing the words ----------------------------------------------------------------------
+
+def typed(page, text):
+    status, body = page.post("/api/talk", {"asked": text})
+    assert status == 202, body
+    return page.done(body["id"])
+
+
+def said(turn):
+    return " ".join(s["text"] for s in turn["sentences"])
+
+
+@pytest.mark.parametrize("text", ["pull an all-nighter", "Pull an all-nighter.", "please pull an all-nighter!", "start tonight's run, please",
+                                  "Start the all-nighter", "start tonight’s run", "begin the night", "start the night", "pull an all nighter tonight"])
+def test_the_words_start_a_night_with_the_taps_function_and_answer_with_its_first_line(page, standin, text):
+    turn = typed(page, text)
+    assert said(turn) == STARTED[0] and turn["everyone"] is True and turn["asked"] == text
+    assert page.state["calls"] == 1 and standin.calls == 0
+
+
+def test_the_tap_and_the_words_reach_the_one_start_function_with_the_same_result(page, monkeypatch):
+    calls = []
+    real = page.server.talk_chat.start_night
+    monkeypatch.setattr(page.server.talk_chat, "start_night", lambda: calls.append(1) or real())
+    page.server.talk.start_night = page.server.talk_chat.start_night   # the hook the chat writes set up, re-pointed at the spy
+    status, body = reply(page, "pull:q", "pull")
+    assert status == 200 and STARTED[0] in [m["text"] for m in body["team"]["messages"]]
+    page.state["running"] = None
+    assert said(typed(page, "pull an all-nighter")) == STARTED[0]
+    assert len(calls) == 2 and page.state["calls"] == 2
+
+
+@pytest.mark.parametrize("text", ["should we pull an all-nighter?", "pull an all-nighter?", "pull an all-nighter tonight or tomorrow",
+                                  "let's pull an all-nighter", "pull an all-nighter\nand stop at 6", "start tonight's run with emma"])
+def test_a_question_or_a_longer_message_starts_nothing(page, standin, text):
+    typed(page, text)
+    assert page.state["calls"] == 0 and standin.calls == 1   # it goes to the model as any message does
+
+
+def test_the_switch_off_the_words_start_nothing(page, standin, monkeypatch, orchestrator_decides_off):
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "talk")
+    typed(page, "pull an all-nighter")
+    assert page.state["calls"] == 0 and standin.calls == 1
+
+
+@pytest.mark.parametrize("code, body, reason", [
+    (409, {"ok": False, "reason": "A run is already going: stop it or wait for it to end first."}, "A run is already going: stop it or wait for it to end first."),
+    (400, {"ok": False, "reason": "No part in the plan is ready."}, "No part in the plan is ready."),
+])
+def test_a_refused_start_by_words_is_the_taps_reason(page, code, body, reason):
+    page.state["answer"] = (code, body)
+    assert said(typed(page, "start the all-nighter")) == reason and page.state["calls"] == 1
+
+
+def test_a_start_with_no_line_and_a_missing_start_are_one_plain_line(page, monkeypatch):
+    page.state["answer"] = (200, {"ok": True, "run": "run-1", "lines": []})
+    assert said(typed(page, "pull an all-nighter")) == talkrun.STARTED_NO_LINE
+    monkeypatch.delattr(agentroutes, "decided_start")
+    assert said(typed(page, "pull an all-nighter")) == talkchatwrites.PULL_UNAVAILABLE
 
 
 # ---- the research crew's words through Talk ---------------------------------------------------------------
