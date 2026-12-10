@@ -45,8 +45,6 @@ def refuses(tree, ids=("a", "b"), frame="browser", text=""):
 
 def test_a_good_tree_comes_back_as_a_cleaned_deep_copy():
     tree = good()
-    tree["extra"] = 1 if False else None
-    del tree["extra"]
     out = validate_tree(tree, ["a", "b"], "browser")
     assert out == tree and out is not tree and out["children"] is not tree["children"]
 
@@ -159,7 +157,6 @@ def test_store_and_read_round_trip_and_the_same_tree_is_the_same_file(tmp_path):
     assert productdrawing.HASH.fullmatch(h) and productdrawing.store_tree(tmp_path, json.loads(json.dumps(tree))) == h
     data, kind = productdrawing.read_file(tmp_path, f"{h}.json")
     assert kind == "application/json" and hashlib.sha256(data).hexdigest() == h and json.loads(data) == tree
-    assert b" " not in data.replace(b"Clipboard", b"") or True
     assert data == json.dumps(tree, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
     assert productdrawing.read_file(tmp_path, f"{'0' * 64}.json") is None
     assert productdrawing.read_file(tmp_path, f"{h}.svg") is None and productdrawing.read_file(tmp_path, "../x.json") is None
@@ -278,7 +275,7 @@ def test_a_version_with_no_drawing_shows_the_plain_fallback(copy):
     assert [p["id"] for p in got["parts"]] == sorted(V2_TOP, key=str.casefold) and set(states(got).values()) == {"live"}
     assert validate_tree(got["tree"], V2_TOP, "diagram") == got["tree"]
     assert [b["text"] for b in got["tree"]["children"][1:]] == [p["title"] for p in got["parts"]]
-    assert got["can_record"] is False and "kinds" in got["can_record_why"] or "slip" in got["can_record_why"] or got["can_record_why"]
+    assert got["can_record"] is False and got["can_record_why"]   # this copy has no running gatekeeper or helper slip
     json.dumps(got)
 
 
