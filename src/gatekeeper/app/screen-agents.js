@@ -17,12 +17,14 @@
   var OUT_LINES = 60;            // the last lines of an agent's output that a card shows
   var NO_WEEK = 'Claude gave no weekly reading under this sign-in, so this run is capped in helper-hours.';
   var ASKING_WEEK = 'Asking Claude for its weekly reading.';
+  var TAKES_NEXT = 'Take the plan’s next parts itself';   // stand-in words (picks page)
+  var TAKES_NEXT_NOTE = 'It starts each ready part, handed-out ones first.';   // stand-in words (picks page)
   var NO_TEST = 'No test command, so nothing merges tonight: each branch waits for you by name in the morning.';
 
   var S = null;                  // the shown screen's state; null when it is not shown
 
   function freshPanel() {
-    return { open: false, fromStart: false, program: null, parts: {}, until: '', capKind: 'hours', cap: '', test: '', codex: false,
+    return { open: false, fromStart: false, program: null, parts: {}, next: false, until: '', capKind: 'hours', cap: '', test: '', codex: false,
       helpers: 2, busy: false, error: null, lines: null, week: null, weekReq: null };
   }
   function fresh() {
@@ -297,7 +299,7 @@
   }
   function ready() {
     var P = S.panel;
-    return !P.busy && pickedIds().length > 0 && P.until.trim() !== '' && P.cap.trim() !== '';
+    return !P.busy && (P.next || pickedIds().length > 0) && P.until.trim() !== '' && P.cap.trim() !== '';
   }
   function check(on, action, attrs, label) {
     return '<div class="ag-check' + (on ? ' on' : '') + '" role="checkbox" aria-checked="' + (on ? 'true' : 'false') + '" data-ag="' + action + '"' + attrs + '>' +
@@ -311,11 +313,16 @@
       h += '<div class="ag-lines">' + P.lines.map(function (l) { return '<div>' + esc(oneLine(l)) + '</div>'; }).join('') + '</div>';
       return h + '<div class="acts ag-pacts"><span class="btn" data-ag="done">Close</span></div></div>';
     }
-    h += '<div class="ag-lab t3">Parts to work</div>';
-    var can = pickable();
-    if (!can.length) h += '<div class="note">No part can start now.</div>';
-    can.forEach(function (p) { h += check(!!P.parts[p.id], 'pick', ' data-part="' + esc(p.id) + '"', esc(oneLine(p.title))); });
-    needHints().forEach(function (t) { h += '<div class="note ag-quiet">' + esc(t) + '</div>'; });
+    var takes = !!(ans && ans.takes_next) && !P.fromStart;   // the switch runner_next is on
+    if (takes) h += check(P.next, 'next', '', TAKES_NEXT);
+    if (takes && P.next) h += '<div class="note ag-quiet">' + TAKES_NEXT_NOTE + '</div>';
+    else {
+      h += '<div class="ag-lab t3">Parts to work</div>';
+      var can = pickable();
+      if (!can.length) h += '<div class="note">No part can start now.</div>';
+      can.forEach(function (p) { h += check(!!P.parts[p.id], 'pick', ' data-part="' + esc(p.id) + '"', esc(oneLine(p.title))); });
+      needHints().forEach(function (t) { h += '<div class="note ag-quiet">' + esc(t) + '</div>'; });
+    }
     h += '<div class="ag-lab t3">Stop time</div><input class="ag-in" type="time" data-f="until" value="' + esc(P.until) + '" aria-label="Stop time">';
     h += '<div class="ag-lab t3">Cap</div>';
     var kind = capKind();
@@ -502,7 +509,7 @@
     var P = S.panel;
     if (!ready()) return;
     P.busy = true; P.error = null;
-    var body = { parts: pickedIds(), until: P.until.trim(), cap: P.cap.trim() + (capKind() === 'percent' ? '%' : ''),
+    var body = { parts: P.next ? [] : pickedIds(), until: P.until.trim(), cap: P.cap.trim() + (capKind() === 'percent' ? '%' : ''),
       test: P.test.trim() === '' ? null : P.test.trim(), codex: !!(P.codex && S.ans && S.ans.codex), helpers: P.helpers };
     if (P.program === 'codex') { body.codex = true; body.program = 'codex'; }
     var mounted = S;
@@ -553,6 +560,7 @@
     else if (a === 'close-panel') { if (P.lines) S.panel = freshPanel(); else closeForm(); render(); }
     else if (a === 'done') { S.panel = freshPanel(); render(); }
     else if (a === 'pick') { var id = n.getAttribute('data-part'); P.parts[id] = !P.parts[id]; P.error = null; render(); }
+    else if (a === 'next') { P.next = !P.next; P.error = null; render(); }
     else if (a === 'cap-kind') { P.capKind = n.getAttribute('data-value') === 'percent' ? 'percent' : 'hours'; P.error = null; render(); }
     else if (a === 'codex') { P.codex = !P.codex; render(); }
     else if (a === 'helpers') { P.helpers = Math.max(1, Math.min(4, parseInt(n.getAttribute('data-value'), 10) || 2)); render(); }

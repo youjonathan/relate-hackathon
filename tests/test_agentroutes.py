@@ -14,12 +14,13 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from gatekeeper import agentroutes, decided, hooks, pageserver, session, sessions, trycmd
+from gatekeeper import agentroutes, decided, handout, hooks, pageserver, session, sessions, trycmd
 from gatekeeper.pagedata import PageData
 from gatekeeper.overnight import layout, procs, safety
 from test_always_on import ups, wait_for  # noqa: F401  (the `ups` fixture)
 from test_hooks import CHOICE_MATCH, world  # noqa: F401
 from test_overnight_run import SIGNIN, kitchen, merges_of, never_the_real_keychain  # noqa: F401
+from test_overnight_takes_next import leaves, next_on  # noqa: F401  (the switch `runner_next` on, the plan's leaf parts)
 
 
 # ---- the stream as plain lines ---------------------------------------------------------------------------
@@ -1035,3 +1036,49 @@ def test_a_route_with_no_kit_answers_in_screen_words(kitchen):
         assert "--project" not in answer["reason"]
     finally:
         shown.stop()
+
+
+# ---- the screen starts a run that takes the plan's next parts itself (switch `runner_next`) ----------------------
+
+def test_an_empty_parts_list_starts_a_run_that_takes_the_next_parts_itself_when_the_switch_is_on(next_on, page, kitchen):
+    code, answer = page.post("/api/agents/overnight", {"parts": [], "until": until_soon(), "cap": "6", "test": kitchen.test_cmd,
+                                                      "codex": False, "helpers": 1})
+    assert code == 200 and answer["ok"] is True, answer
+    assert any("takes the plan's next ready parts itself" in line for line in answer["lines"]), answer["lines"]
+    run = run_paths(kitchen, answer["run"])
+    data = json.loads(run.run_json.read_text())
+    assert data["settings"]["takes_next"] is True and data["settings"]["parts"] == []
+    wait_ended(page, None, "the run to take its parts and end")
+    assert json.loads(run.run_json.read_text())["stop_reason"] == "no-parts"
+    assert sorted(r["part"]["id"] for r in agentroutes.runner._records(run)) == sorted(leaves(kitchen.world.laptop))
+
+
+def test_an_empty_parts_list_is_refused_as_before_when_the_switch_is_off(runner_next_off, page, kitchen):
+    code, answer = page.post("/api/agents/overnight", {"parts": [], "until": until_soon(), "cap": "6"})
+    assert code == 400 and answer["ok"] is False and "parts is needed" in answer["reason"]
+    assert page.post("/api/agents/overnight", {"until": until_soon(), "cap": "6"})[0] == 400   # no list at all
+    assert page.post("/api/agents/overnight", {"parts": "all", "until": until_soon(), "cap": "6"})[0] == 400
+    assert kitchen.runs() == []
+
+
+def test_the_reading_says_the_switch_is_on(next_on, page):
+    assert page.get("/api/agents")[1]["takes_next"] is True
+
+
+def test_the_reading_says_the_switch_is_off(runner_next_off, page):
+    assert page.get("/api/agents")[1]["takes_next"] is False
+
+
+def test_a_part_handed_out_in_Talk_goes_first_in_a_run_the_screen_started(next_on, page, kitchen):
+    """The Who takes tap records a Handout (`handout.record`, by a person); the run the Agents screen started with
+    `parts: []` takes that part before the plan's order."""
+    last = leaves(kitchen.world.laptop)[-1]
+    handout.record(kitchen.world.laptop, last, "laptop", "Emma asked for it first", by="Emma")
+    code, answer = page.post("/api/agents/overnight", {"parts": [], "until": until_soon(), "cap": "6", "test": kitchen.test_cmd,
+                                                      "codex": False, "helpers": 1})
+    assert code == 200, answer
+    run = run_paths(kitchen, answer["run"])
+    wait_ended(page, None, "the run to end")
+    took = json.loads(run.run_json.read_text())["took"]
+    assert (took[0]["id"], took[0]["by"], took[0]["why"]) == (last, "Emma", "Emma asked for it first")
+    assert [r["part"]["id"] for r in agentroutes.runner._records(run)][0] == last
