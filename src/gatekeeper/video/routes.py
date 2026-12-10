@@ -7,17 +7,19 @@ The page server holds no key and never runs `claude` here itself, except the one
 uses the crew's own `Call`). A step runs as `python -m gatekeeper video <sub> DIR ...`, the same command a person types.
 """
 
+import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-from .. import crew
+from .. import crew, pictures, pins, switches
 from ..appwrites import WriteError
 from ..crewwrites import _ClaudeLook
 from . import check, codechecks, helpers, make, media, rules as rules_mod, templates
@@ -39,6 +41,9 @@ CHUNK = 1 << 20
 PICKS_POLICY = ("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; media-src data:; "
                 "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")   # the picks page holds its own script
 PYTHON_TTL = 60.0
+FRAMES_FILE = "frames.json"     # in the team's video home: which picture is which frame (picture id, folder, cut, name, time, hash)
+FRAME_FIELDS = {"folder", "cut", "name", "seconds"}
+STILL_EXTS = {".jpg": "jpg", ".jpeg": "jpg", ".png": "png"}
 
 
 def claude_command() -> str:
@@ -228,6 +233,8 @@ class VideoRoutes:
         out["rules"] = self._rules(checkout)
         notes = helpers.load_notes(checkout)["notes"] if checkout is not None else []
         inputs = {r["id"]: r["input"] for r in check.reports(self.root)}   # a note belongs to the check it was written against
+        if self._pins_on():
+            out["frames"] = self._frames()
         out["notes"] = [{"id": n["id"], "at": n["at"], "words": n["words"], "by": n.get("by", ""), "when": n.get("when", ""),
                          "check": n.get("check"), "kept": n.get("kept"), "rule": n.get("rule"), "proposed": n.get("proposed"),
                          "of": ({"make": inputs[n["check"]]["make"], "cut": inputs[n["check"]]["cut"]}
@@ -321,6 +328,8 @@ class VideoRoutes:
             parts = path.rstrip("/").split("/")
             if parts == ["", "api", "video"]:
                 h._json(200, self.view())
+            elif len(parts) == 6 and parts[3] == "file" and parts[5] == "pinned" and self._pins_on():
+                h._json(200, self._pinned(unquote(parts[4])))
             elif len(parts) == 6 and parts[3] == "file":
                 self._send_file(h, unquote(parts[4]), unquote(parts[5]))
             else:
@@ -363,6 +372,10 @@ class VideoRoutes:
                 return self.rules(body)
             if len(parts) == 3 and parts[0] == "notes" and parts[2] == "part":
                 return self.note_part(parts[1], body)
+            if parts == ["frame"]:
+                return self.frame(body)
+            if len(parts) == 3 and parts[0] == "file" and parts[2] == "frame":
+                return self.still(unquote(parts[1]), body)
         except (make.MakeError, rules_mod.RulesError, helpers.HelperError, check.CheckError, media.MediaError) as e:
             raise _refuse(e) from None
         # stand-in words (picks page)
@@ -809,3 +822,125 @@ class VideoRoutes:
             "source": "video", "pasted": f"{at} {said}", "state": state, "status": "ready", "suggestion": change,
             "kind": "video", "note": note_id, "first": False})
         return 201, {"ok": True, "draft": sid, "note": note_id}
+
+
+    # ---- pinning a frame (docs/pins.md; only with the switch `pins` on as well) ---------------------
+
+    def _pins_on(self) -> bool:
+        return switches.is_on("pins", self.root)
+
+    def _frames(self) -> list[dict]:
+        """The frames that were turned into pictures: `[{picture, folder, cut, name, moment, option, seconds, hash}]`."""
+        try:
+            got = json.loads((self._home() / "video" / FRAMES_FILE).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return []
+        return [f for f in got if isinstance(f, dict) and isinstance(f.get("picture"), str)] if isinstance(got, list) else []
+
+    def _pinned(self, make_id: str) -> dict:
+        """`GET /api/video/file/<make>/pinned`: `{"M1:screen": picture id}` for the stills of that make's picks page."""
+        return {f"{f['moment']}:{f['option']}": f["picture"] for f in self._frames() if f.get("folder") == make_id and f.get("moment")}
+
+    SAME_FRAME = ("folder", "cut", "name", "moment", "option", "seconds", "hash")
+
+    def _known(self, entry: dict) -> str | None:
+        """The picture already kept for the same frame (same place, time and bytes), so a second press adds no second picture."""
+        return next((f["picture"] for f in self._frames() if all(f.get(k) == entry.get(k) for k in self.SAME_FRAME)), None)
+
+    def _keep_frame(self, entry: dict) -> None:
+        path = self._home() / "video" / FRAMES_FILE
+        with self._lock:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(self._frames() + [entry], indent=1), encoding="utf-8")
+            os.replace(tmp, path)
+
+    def _make_picture(self, data: bytes, ext: str, seconds: float | None, entry: dict) -> tuple[int, dict]:
+        """Stores the image, records it as a Picture of the source `video-frame` and keeps which frame it is."""
+        if self.person is None:
+            # stand-in words (picks page)
+            raise WriteError(503, "this page server was started without --person, so a picture cannot be recorded")
+        store = getattr(pictures, "store_bytes", None)
+        if store is None:
+            return 501, {"error": "not built yet"}
+        if not data or len(data) > pins.MAX_PICTURE_BYTES:
+            # stand-in words (picks page)
+            raise WriteError(422, "the frame is empty or too big to keep")
+        try:
+            stored = store(self.root, data)
+            entry = {**entry, "seconds": seconds, "hash": stored["hash"]}
+            with self._lock:
+                known = self._known(entry)
+            if known:
+                return 200, {"picture": known}
+            picture = pins.record_picture(self.root, hash=stored["hash"], ext=stored["ext"], width=stored["width"],
+                                          height=stored["height"], source="video-frame", by=self.person,
+                                          seconds=None if seconds is None else int(round(seconds)))
+        except (pins.PinsError, ValueError) as e:
+            raise WriteError(422, str(e)) from None
+        self._keep_frame({**entry, "picture": picture})
+        return 200, {"picture": picture}
+
+    def frame(self, body: dict) -> tuple[int, dict]:
+        """`POST /api/video/frame {"folder", "cut"?, "name"?, "seconds"}`: the frame of a cut at a time (folder is the make,
+        `cut` the cut's number), or a check's own frame file (folder is the check, `name` the file), as a Picture."""
+        if not self._pins_on():
+            raise WriteError(405, "this address answers only GET")   # as an address the server does not know
+        _fields(body, FRAME_FIELDS, "a frame")
+        folder_id = _text(body, "folder", 60)
+        folder = self._folder_of(folder_id)
+        if folder is None:
+            # stand-in words (picks page)
+            raise WriteError(404, "there is no such make or check")
+        seconds = _number(body, "seconds", (0.0, 86400.0))
+        entry = {"folder": folder_id, "cut": None, "name": None, "moment": None, "option": None}
+        if "name" in body:
+            if "cut" in body:
+                # stand-in words (picks page)
+                raise WriteError(422, "give a cut or a frame's name, not both")
+            name = _text(body, "name", 120)
+            path = self._found(folder, name)
+            ext = STILL_EXTS.get(path.suffix.lower()) if path else None
+            if path is None or ext is None:
+                # stand-in words (picks page)
+                raise WriteError(404, "there is no such frame")
+            if seconds is None and re.fullmatch(r"t=[0-9.]+\.jpg", name):
+                seconds = media.frame_time(name)
+            entry["name"] = name
+            return self._make_picture(path.read_bytes(), ext, seconds, entry)
+        cut = body.get("cut")
+        if isinstance(cut, bool) or not isinstance(cut, int) or cut < 0:
+            # stand-in words (picks page)
+            raise WriteError(422, "cut must be the number of a cut")
+        if seconds is None:
+            # stand-in words (picks page)
+            raise WriteError(422, "seconds must be a number")
+        video = folder / f"cut-{cut}.mp4"
+        if folder.parent != make.makes_dir(self.root) or not video.is_file():
+            # stand-in words (picks page)
+            raise WriteError(404, f"there is no cut {cut} in that make")
+        if seconds > media.duration(video):
+            # stand-in words (picks page)
+            raise WriteError(422, "that time is past the end of the cut")
+        with tempfile.TemporaryDirectory(prefix="frame-") as tmp:
+            data = media.save_frame(video, seconds, tmp).read_bytes()
+        entry["cut"] = cut
+        return self._make_picture(data, "jpg", seconds, entry)
+
+    def still(self, make_id: str, body: dict) -> tuple[int, dict]:
+        """`POST /api/video/file/<make>/frame {"moment", "option"}`: a still on the picks page as a Picture."""
+        if not self._pins_on():
+            raise WriteError(405, "this address answers only GET")
+        _fields(body, {"moment", "option"}, "a still")
+        folder = self._folder_of(make_id)
+        if folder is None or folder.parent != make.makes_dir(self.root):
+            # stand-in words (picks page)
+            raise WriteError(404, "there is no such make")
+        moment, option = _text(body, "moment", 60), _text(body, "option", 60)
+        name = f"{moment}-{option}.jpg"
+        path = self._found(folder, name)
+        if path is None or path.parent != folder / "picks":
+            # stand-in words (picks page)
+            raise WriteError(404, "there is no such still on the picks page")
+        return self._make_picture(path.read_bytes(), "jpg", None, {"folder": make_id, "cut": None, "name": name,
+                                                                    "moment": moment, "option": option})

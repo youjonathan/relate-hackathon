@@ -69,3 +69,9 @@ textarea.vd-in{flex:1;resize:vertical}
 .vd-link{cursor:pointer}
 .vd-offer{margin-top:10px;display:flex;flex-direction:column;gap:6px}
 .vd-line-row .vd-pw{line-height:30px}
+/* pinned frames (with the switch `pins` on as well) */
+.vd-pf{margin-top:12px;display:flex;flex-direction:column;gap:10px}
+.vd-pfi{display:flex;flex-direction:column;gap:6px;max-width:480px}
+.vd-pfb{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.vd-pl{min-width:0}
+.vd-pl.vd-frame{display:block}

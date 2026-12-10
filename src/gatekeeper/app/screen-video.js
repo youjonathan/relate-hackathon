@@ -56,7 +56,9 @@
     makeBroken: 'This make cannot be read: ', lineEmpty: 'A line cannot be empty: write its words, or drop the line.',
     lineLabel: function (id) { return 'Words of line ' + id; }, filmEntry: function (id) { return 'Address to film for ' + id; },
     filmSave: 'Save the address', filmFor: function (moment, sec) { return moment + ' · ' + sec + ' s'; },
-    jumpTo: function (t) { return 'Play from ' + t; }
+    jumpTo: function (t) { return 'Play from ' + t; },
+    pinFrame: 'Pin this frame', pinWhich: function (t) { return 'Pin the frame at ' + t; }, pinned: 'Pinned frames of this cut', pinsOn: function (n) { return n + (n === 1 ? ' pin' : ' pins'); },
+    pinOpen: 'Open to pin', pinNoPlayer: 'Play the cut to the frame first.'
   };
   var LABEL = { script: W.sScript, film: W.sFilm, moments: W.sMoments, picks: W.sPicks, voice: W.sVoice, render: W.sCut, notes: W.sNotesStep };
 
@@ -65,10 +67,11 @@
   var cache = { ans: null, at: 0, busy: false, err: '', making: false, makeErr: '' };   // the row's own read of GET /api/video
   var checking = {};             // Talk turns whose check was posted: id -> the answer's line
 
+  function pinsOn() { return on() && !!(App.switchOn && App.switchOn('pins')); }   // the frames need both switches
   function on() { return !!(window.App && App.switchOn && App.switchOn('video')); }
   function fresh() {
     return { ans: null, edits: {}, approve: false, busy: false, foot: {}, rule: { open: false, words: '', why: '', check: 'frames' },
-      rulesOpen: false, rf: {}, jumped: null, noteText: '', noteAt: '', filmEdits: {}, err: '', stopped: false };
+      rulesOpen: false, rf: {}, pins: null, layers: [], jumped: null, noteText: '', noteAt: '', filmEdits: {}, err: '', stopped: false };
   }
   function fmtTime(sec) {
     var t = Math.max(0, Math.round(Number(sec) || 0)), h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), s = t % 60;
@@ -87,6 +90,36 @@
     return !!(cut && n.of && a.make && n.of.make === a.make.id && n.of.cut === cut.name);
   }
   function fileUrl(folder, name) { return '/api/video/file/' + encodeURIComponent(folder) + '/' + encodeURIComponent(name); }
+  function cutNumber(cut) { var m = cut && /^cut-(\d+)\.mp4$/.exec(cut.name || ''); return m ? Number(m[1]) : null; }
+  function pictureOf(id) { var l = S && S.pins && S.pins.pictures || []; for (var i = 0; i < l.length; i++) if (l[i].id === id) return l[i]; return null; }
+  function pinsOf(id) { return ((S && S.pins && S.pins.pins) || []).filter(function (p) { return p.picture === id; }); }
+  function framesOf(a, test) { return (a.frames || []).filter(function (f) { return test(f) && pictureOf(f.picture); }); }
+  function pinnedHtml(a, cut) {   // the pinned pictures of this cut, each with its marks and its time (a button that plays from there)
+    var n = cutNumber(cut), mk = a.make && a.make.id;
+    var list = framesOf(a, function (f) { return f.folder === mk && f.cut === n && n != null; }).sort(function (x, y) { return Number(x.seconds) - Number(y.seconds); });
+    if (!list.length) return '';
+    return '<div class="vd-pf"><div class="vd-nh t2">' + esc(W.pinned) + '</div>' + list.map(function (f) {
+      var count = pinsOf(f.picture).length;
+      return '<div class="vd-pfi"><div class="vd-pl" data-pl="' + esc(f.picture) + '"></div><div class="vd-pfb">' + atHtml(Number(f.seconds) || 0, true) +
+        ' <span class="t3">' + esc(W.pinsOn(count)) + '</span> <span class="vd-a vd-c" role="link" tabindex="0" data-go="#/pins/' + esc(encodeURIComponent(f.picture)) + '">' + esc(W.pinOpen) + '</span></div></div>';
+    }).join('') + '</div>';
+  }
+  function layerOpts(pic) {
+    var id = pic.id;
+    return { picture: { hash: pic.hash, ext: pic.ext, width: pic.width, height: pic.height }, mode: 'view', selected: null,
+      pins: pinsOf(id).map(function (p) { return { id: p.id, n: p.n, x: Number(p.x), y: Number(p.y), w: Number(p.w), h: Number(p.h), words: p.words, state: p.state }; }),
+      onSelect: function () { App.go('#/pins/' + encodeURIComponent(id)); } };
+  }
+  function mountLayers(el) {   // the pin layer draws into each placeholder the last drawing left
+    (S.layers || []).forEach(function (l) { try { l.destroy(); } catch (e) { /* already gone */ } });
+    S.layers = [];
+    if (!pinsOn() || !App.pins || !el || !el.querySelectorAll) return;
+    var nodes = el.querySelectorAll('[data-pl]');
+    for (var i = 0; i < nodes.length; i++) {
+      var pic = pictureOf(nodes[i].getAttribute('data-pl'));
+      if (pic) S.layers.push(App.pins.layer(nodes[i], layerOpts(pic)));
+    }
+  }
   function refusal(r) { return (r && r.body && (r.body.reason || r.body.error)) || (r ? W.answered(r.status) : W.unreachable); }
 
   // ---- the Demo screen's row ----
@@ -265,11 +298,16 @@
   }
   function checkNoteHtml(a, c, n, i, playable) {
     var off = busyAll(a), id = n.id || (c.id + ':' + i);
-    var pic = n.frame ? '<img class="vd-frame" alt="" loading="lazy" src="' + esc(fileUrl(c.id, n.frame)) + '">' : '';
+    var pic = n.frame ? '<img class="vd-frame" alt="" loading="lazy" src="' + esc(fileUrl(c.id, n.frame)) + '">' : '', pinBtn = '', hit;
+    if (pinsOn() && n.frame) {   // a frame that was pinned shows its marks; any frame can be pinned
+      hit = framesOf(a, function (f) { return f.folder === c.id && f.name === n.frame; })[0];
+      if (hit) pic = '<div class="vd-frame vd-pl" data-pl="' + esc(hit.picture) + '"></div>';
+      pinBtn = btn(W.pinFrame, 'pin-note', ' data-folder="' + esc(c.id) + '" data-name="' + esc(n.frame) + '" data-at="' + esc(Number(n.at) || 0) + '" data-key="' + esc(id) + '"', S.busy);
+    }
     return '<div class="vd-note">' + atHtml(n.at, playable) + pic +
       '<div class="vd-nb"><div class="vd-says">' + esc(n.says || '') + '</div><div class="vd-rule t2">' + esc(n.words || '') + '</div>' +
       (n.evidence ? '<div class="vd-ev t3">' + esc(n.evidence) + '</div>' : '') + '<div class="vd-by t3">' + esc(n.by === 'helper' ? W.byHelper : W.byCode) + '</div>' +
-      '<div class="vd-acts">' + btn(W.keepPart, 'note-part', ' data-note="' + esc(id) + '"', off) + '</div>' + foot('note:' + id) + '</div></div>';
+      '<div class="vd-acts">' + btn(W.keepPart, 'note-part', ' data-note="' + esc(id) + '"', off) + pinBtn + '</div>' + foot('note:' + id) + foot('pin:' + id) + '</div></div>';
   }
   function teamNoteHtml(a, n, playable) {
     var off = busyAll(a), p = n.proposed, asked = n.kept === true || n.kept === false;
@@ -291,6 +329,7 @@
     var mine = checkCut(a);
     if (cut) {
       body += '<div class="vd-cut"><video id="vd-player" class="vd-video" controls preload="metadata" src="' + esc(cut.url) + '"></video></div>';
+      if (pinsOn()) body += '<div class="vd-acts">' + btn(W.pinFrame, 'pin-frame', '', S.busy || cutNumber(cut) == null) + '</div>' + foot('pin') + pinnedHtml(a, cut);
       body += '<div class="vd-nf"><input class="vd-in vd-time" type="text" data-vf="note-at" placeholder="' + esc(W.noteTime) + '" value="' + esc(S.noteAt) + '" aria-label="' + esc(W.noteTime) + '">' +
         '<input class="vd-in vd-one" type="text" data-vf="note-words" placeholder="' + esc(W.noteWords) + '" value="' + esc(S.noteText) + '" aria-label="' + esc(W.noteWords) + '">' +
         btn(W.noteAt, 'note-add', '', S.busy) + '</div>' + foot('note');
@@ -340,14 +379,20 @@
   }
 
   // ---- reading ----
+  function readPins(mine) {   // the pictures and pins, asked only while both switches are on
+    if (!pinsOn()) return Promise.resolve();
+    return App.get('/api/pins').then(function (j) { if (S === mine) mine.pins = j; }, function () { /* the pins stay as they were */ });
+  }
   function poll(mine) {   // the screen's own read: a failure is told once and asked again only a period later
     if (mine.stopped) return;
     App.get('/api/video').then(function (json) { if (S === mine) { mine.ans = json; mine.err = ''; cache.ans = json; cache.err = ''; cache.at = Date.now(); } },
       function (e) { if (S === mine) mine.err = e && e.message ? String(e.message) : W.unreachable; })
+      .then(function () { return readPins(mine); })
       .then(function () { if (S === mine) App.redraw(); if (!mine.stopped) setTimeout(function () { poll(mine); }, EVERY_MS); });
   }
   function reread() {
-    return App.get('/api/video').then(function (j) { if (S) { S.ans = j; S.err = ''; } cache.ans = j; cache.err = ''; cache.at = Date.now(); }, function (e) { if (S) S.err = e && e.message ? String(e.message) : W.unreachable; });
+    return App.get('/api/video').then(function (j) { if (S) { S.ans = j; S.err = ''; } cache.ans = j; cache.err = ''; cache.at = Date.now(); }, function (e) { if (S) S.err = e && e.message ? String(e.message) : W.unreachable; })
+      .then(function () { return S ? readPins(S) : null; });
   }
 
   // ---- writes ----
@@ -379,6 +424,21 @@
       if (r.status === 202 || r.status === 200) { cache.at = 0; App.go('#/video'); } else { cache.makeErr = refusal(r); App.redraw(); }
     }, function () { cache.making = false; cache.makeErr = W.unreachable; App.redraw(); });
   }
+  // "Pin this frame": the cut's frame at the player's time, or a check note's own frame; the picture opens on the Pins screen
+  function pinFrame(n) {
+    if (!S || S.busy || !pinsOn()) return;
+    var a = n.getAttribute('data-vd'), ans = S.ans || {}, body, key;
+    if (a === 'pin-note') {
+      key = 'pin:' + n.getAttribute('data-key');
+      body = { folder: n.getAttribute('data-folder'), name: n.getAttribute('data-name'), seconds: Number(n.getAttribute('data-at')) || 0 };
+    } else {
+      var t = timeNow(), cut = newestCut(ans);
+      key = 'pin';
+      if (t == null) { S.foot.pin = W.pinNoPlayer; App.redraw(); return; }
+      body = { folder: ans.make && ans.make.id, cut: cutNumber(cut), seconds: t };
+    }
+    send(key, '/api/video/frame', body, function (b) { if (b && b.picture) App.go('#/pins/' + encodeURIComponent(b.picture)); });
+  }
   function act(n) {
     var a = n.getAttribute('data-vd'), id = n.getAttribute('data-id'), note = n.getAttribute('data-note');
     if (a === 'talk-check') return talkCheck(n);
@@ -390,6 +450,7 @@
     if (a === 'rule-new') { S.rule.open = true; App.redraw(); return; }
     if (a === 'approve') { S.approve = true; App.redraw(); return; }
     if (a === 'approve-no') { S.approve = false; App.redraw(); return; }
+    if (a === 'pin-frame' || a === 'pin-note') return pinFrame(n);
     if (off || S.busy) return;
     if (a === 'approve-yes') send('script', '/api/video/script', { action: 'approve' }, function () { S.approve = false; });
     else if (a === 'line-save') {
@@ -503,7 +564,10 @@
       if (key != null) { s0 = act0.selectionStart; s1 = act0.selectionEnd; }
       var old = el.querySelector ? el.querySelector('#vd-player') : null, same = old && old.getAttribute && out.indexOf('src="' + esc(old.getAttribute('src')) + '"') >= 0;
       var t0 = same ? old.currentTime : null, paused = same ? old.paused : true;
+      (S.layers || []).forEach(function (l) { try { l.destroy(); } catch (e4) { /* already gone */ } });
+      S.layers = [];
       U.setHtml(el, out);
+      mountLayers(el);
       var again = el.querySelector ? el.querySelector('.vd-wrap') : null;
       if (again && scroll) again.scrollTop = scroll;
       if (same) {   // the same cut: the playing element itself is put back, so a redraw never restarts it
@@ -519,12 +583,12 @@
     unmount: function () {
       (listeners || []).forEach(function (l) { document.removeEventListener(l[0], l[1]); });
       listeners = null;
-      if (S) S.stopped = true;
+      if (S) { (S.layers || []).forEach(function (l) { try { l.destroy(); } catch (e5) { /* already gone */ } }); S.stopped = true; }
       S = null;
     },
     // the plain functions, so tests can call them
     state: function () { return S; },
-    jump: jump, words: W, fmtTime: fmtTime
+    jump: jump, words: W, fmtTime: fmtTime, mountLayers: function (el) { if (S) mountLayers(el); }
   };
   Object.defineProperty(def, 'built', { get: on, enumerable: true });   // a screen whose switch is off is not built
   App.screen('video', def);
