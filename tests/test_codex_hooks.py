@@ -235,7 +235,7 @@ def test_a_session_that_comes_back_hears_at_session_start(world, ups):
 
 # ---- Stop ----------------------------------------------------------------------------------
 
-def test_stop_blocks_with_the_facts_once_and_then_says_nothing(world, ups):
+def test_stop_blocks_with_the_facts_once_and_then_says_nothing(world, ups, no_double_take_off):
     up, _ = begin(world, ups)
     assert chook(world, "Stop", extra={"stop_hook_active": False, "last_assistant_message": "done"})[0] is None  # nothing unheard
     sign(world, up, second())
@@ -268,7 +268,7 @@ def test_stop_in_record_mode_says_nothing_and_hears_nothing(world, ups):
     assert heard(world) == []  # record mode tells nothing, so nothing was heard
 
 
-def test_a_stopped_helper_whose_stop_was_heard_is_not_blocked_forever(world, ups):
+def test_a_stopped_helper_whose_stop_was_heard_is_not_blocked_forever(world, ups, no_double_take_off):
     up, _ = begin(world, ups, mode="stop", claim=CHOICE_DRAG)
     chook(world, "SessionStart", "stop", CS2, {"source": "startup"})  # a second helper, same stopped part
     assert claim_cmd(world, CHOICE_DRAG, "t", CS2).returncode == 0
@@ -284,7 +284,7 @@ def test_a_stopped_helper_whose_stop_was_heard_is_not_blocked_forever(world, ups
 
 # ---- stop mode: refuse and guard -----------------------------------------------------------
 
-def test_stop_mode_refuses_a_stopped_helper_with_the_same_reason_text_and_lets_a_kept_one_through(world, ups):
+def test_stop_mode_refuses_a_stopped_helper_with_the_same_reason_text_and_lets_a_kept_one_through(world, ups, no_double_take_off):
     up, _ = begin(world, ups, mode="stop", claim=CHOICE_DRAG)
     kept = "cdx00001-9999-9999-9999-999999999999"
     chook(world, "SessionStart", "stop", kept, {"source": "startup"})
@@ -792,7 +792,7 @@ def test_files_a_shell_call_changed_are_recorded_by_their_modification_time(worl
     assert state["shell"] == {}
 
 
-def test_a_shell_call_with_no_start_time_or_no_git_repo_records_nothing(world, ups):
+def test_a_shell_call_with_no_start_time_or_no_git_repo_records_nothing(world, ups, no_double_take_off):
     import os
     top, sub = project(world)
     up, _ = begin(world, ups)
