@@ -8,7 +8,7 @@ import re
 import pytest
 import relate
 
-from gatekeeper import endings, sorting, trycmd
+from gatekeeper import endings, hooks, sorting, trycmd
 from gatekeeper import gatekeeper as gkmod
 from gatekeeper.pagedata import PageData
 from test_listed_helpers import MATCHING, with_idea, world  # noqa: F401  (world is a fixture)
@@ -132,8 +132,9 @@ def resume(laptop, agent, tag, at=LATER):
     """The resumed sub-helper's mark, as the hook writes it (`hooks.resume_item_id`): a dated Heard of no version, linked
     HEARD from the Agent. Its Work and its TOOK link stay as they were: it works on the same Work."""
     CLOCK["t"] = at
-    for action, body in [("add_item", {"kind": "Heard", "item_id": "heard-laptop-" + tag + "-resumed", "fields": {}}),
-                         ("add_link", {"link": "HEARD", "from_id": agent, "to_id": "heard-laptop-" + tag + "-resumed"})]:
+    hid = hooks.resume_item_id("laptop", agent, 1)   # the hook's own id (its first end is written, so n is 1): `heard-laptop-` and 16 hex digits (an id's suffix has no hyphen)
+    for action, body in [("add_item", {"kind": "Heard", "item_id": hid, "fields": {}}),
+                         ("add_link", {"link": "HEARD", "from_id": agent, "to_id": hid})]:
         assert laptop.submit(L, dict(body, action=action)).outcome == "accepted", (action, body)
 
 
@@ -235,9 +236,15 @@ def test_the_screen_shows_finished_for_a_helper_out_of_the_version_and_does_not_
     h["heard"] = [{"version": hp.VER, "heard": False, "at": None}]
     h["finished"] = {"at": ENDED_AT, "out_of": [hp.VER]}
     spec = hp.spec(helpers=copy.deepcopy(hp.HELPERS) + [h], hash="#/helpers/agent-sub-1")
+    # the server leaves a finished helper out of the change's helpers and the graph's paths (`endings.finished_out`); only /api/helpers lists it
+    ans = spec["answers"]
+    ans["/api/changes/" + hp.VER] = dict(ans["/api/changes/" + hp.VER], helpers=[x for x in ans["/api/changes/" + hp.VER]["helpers"] if x["id"] != h["id"]])
+    ans["/api/graph?version=" + hp.VER] = dict(ans["/api/graph?version=" + hp.VER], paths=[x for x in ans["/api/graph?version=" + hp.VER]["paths"] if x["helper"] != h["id"]])
     out = hp.go(spec)
-    row = next(r for r in hp.rows(out["screen"]) if "sub-explore" in r["text"])
-    t = hp.text(row["text"])
+    # `hp.rows` skips a row that carries the extra `pr-gone` class, so find this one by its own class list
+    row = re.search(r'<div class="tr h6 hp-row[^"]*" data-go="#/helpers/agent-sub-1">(.*?)</div>(?=<div class="(?:tr|thd)|</div>)', out["screen"], re.S)
+    assert row, "the finished sub-helper has its row on the screen"
+    t = hp.text(row.group(1))
     assert "pr-gone" in out["screen"] and "Finished" in t and "Finished at 11:20, before it heard this change." in t
     assert "Not heard" not in t and "Waiting for its next step" not in t and "Listing ended" not in t
     panel = hp.text(hp.panel(out) or "")

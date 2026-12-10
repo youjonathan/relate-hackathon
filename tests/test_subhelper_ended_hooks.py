@@ -130,7 +130,8 @@ def test_a_resumed_subagent_on_the_same_work_is_not_finished_while_a_new_version
     assert finished_now(world) == {}                    # running again, so counted as not heard, not finished
     with PageData(world.laptop) as data:                # the page data says the same: listed, and not heard for the new version
         change, helpers = data.change("version-laptop-v2"), data.helpers()
-    assert [h["id"] for h in change["helpers"]] == [sub] and change["counts"]["heard"] == 0
+    listed = [h["id"] for h in change["helpers"]]
+    assert sub in listed and change["counts"]["heard"] == 0 and change["counts"]["with_work"] == len(listed)   # the main session is listed too; neither has heard v2
     row = next(h for h in helpers["helpers"] if h["id"] == sub)
     assert row["finished"] is None
     assert [h for h in row["heard"] if h["version"] == "version-laptop-v2"] == [
