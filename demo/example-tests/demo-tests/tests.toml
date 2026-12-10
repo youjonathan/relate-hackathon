@@ -1,7 +1,7 @@
-# The example team's demo tests file, made up for the example (docs/example.md). The example's project code
-# is not in this repo, so these commands do not run here, and the test results in the saved example are scripted
-# (demo/sessions/make_example.py), not run. The format is real: one table per demo step id, `run` is run by
-# /bin/sh -c from the checkout's top folder, `limit` is the seconds it may take.
+# The example team's demo tests file, the story's copy of `templates/clipboard/demo-tests/tests.toml` (docs/example.md).
+# The project's code is in this repo at `templates/clipboard/`, where these commands run and pass; the test results in
+# the saved example are scripted (demo/sessions/make_example.py), not run. The format is real: one table per demo step
+# id, `run` is run by /bin/sh -c from the checkout's top folder, `limit` is the seconds it may take.
 
 [steps."demostep-jonathan-s1"]
 run = "python -m pytest -q demo-tests/test_keyboard_row.py"
