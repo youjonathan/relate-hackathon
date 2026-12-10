@@ -1,6 +1,6 @@
 'use strict';
-// The app hands its kept GitHub permission to the joins it runs: `--app-permission` (joinArgs) and the child's environment
-// (permissionJoin), with the switch `github_keep` on. Nothing here runs Electron, the real Keychain or the real GitHub.
+// The joins the app runs never get `--app-permission` (joinArgs, permissionJoin), whatever the switch `github_keep` says; the
+// child's environment keeps stripping the test-only Keychain variables (permissionJoin). Nothing here runs Electron, the real Keychain or the real GitHub.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -19,24 +19,24 @@ const NAMES = ['RELATE_TEST_KEYCHAIN_PROGRAM', 'RELATE_STANDIN_KEYCHAIN', 'RELAT
 const OWN = { PATH: '/usr/bin', HOME: '/h', RELATE_STANDIN_KEYCHAIN: '/k/keychain.json', RELATE_GITHUB_GIT: 'http://127.0.0.1:5555',
   RELATE_TEST_KEYCHAIN_PROGRAM: '/somewhere/else' };
 
-test('joinArgs: --app-permission only when asked, after every other option, and without it the arguments are as before', () => {
-  assert.deepEqual(joinArgs({ code: 'rj2.x', project: '/p', appPermission: true }), [...BASE, '--app-permission']);
+test('joinArgs: never --app-permission, even when asked', () => {
+  assert.deepEqual(joinArgs({ code: 'rj2.x', project: '/p', appPermission: true }), BASE);
   assert.deepEqual(joinArgs({ code: 'rj2.x', project: '/p' }), BASE);
   assert.deepEqual(joinArgs({ code: 'rj2.x', project: '/p', appPermission: false }), BASE);
   assert.deepEqual(joinArgs({ code: 'rj2.x', project: '/p', appPermission: 'yes' }), BASE);
   assert.deepEqual(joinArgs({ code: 'rj2.x', project: null, home: '/h', github: 'g', person: 'p', requestOnly: true, waitSeconds: 5,
     answers: { opencode: 'no' }, appPermission: true }),
-  [...BASE, '--no-project', '--home', '/h', '--github', 'g', '--person', 'p', '--request-only', '--wait-seconds', '5', '--answer', 'opencode=no', '--app-permission']);
+  [...BASE, '--no-project', '--home', '/h', '--github', 'g', '--person', 'p', '--request-only', '--wait-seconds', '5', '--answer', 'opencode=no']);
 });
 
 const ask = (o) => permissionJoin({ env: OWN, isPackaged: false, keepOn: true, program: keep.REAL_SECURITY, testProgram: false, has: true, repo: REPO, ...o });
 
-test('permissionJoin: only with the switch on, a Keychain program and the item there', () => {
-  assert.equal(ask({}).appPermission, true);
-  assert.equal(ask({ keepOn: false }).appPermission, false);   // the switch off: as before
-  assert.equal(ask({ program: null }).appPermission, false);   // no Keychain program
-  assert.equal(ask({ has: false }).appPermission, false);      // no item
-  assert.equal(ask({ keepOn: false, program: null, has: false }).appPermission, false);
+test('permissionJoin: never asks for the permission, in any case', () => {
+  for (const o of [{}, { keepOn: false }, { program: null }, { has: false }, { keepOn: false, program: null, has: false }, { isPackaged: true }]) {
+    const r = ask(o);
+    assert.equal(r.appPermission, false, JSON.stringify(o));
+    assert.ok(!joinArgs({ code: 'rj2.x', project: '/p', appPermission: r.appPermission }).includes('--app-permission'));
+  }
 });
 
 test('permissionJoin: the token is in no argument and no environment value, only the item is asked about', () => {
@@ -47,7 +47,7 @@ test('permissionJoin: the token is in no argument and no environment value, only
   const everything = JSON.stringify([joinArgs({ code: 'rj2.x', appPermission: r.appPermission }), r.env]);
   for (const form of [TOKEN, Buffer.from(TOKEN).toString('base64'), Buffer.from(TOKEN).toString('base64url')]) assert.ok(!everything.includes(form));
   assert.ok(!everything.includes(fs.readFileSync(file, 'utf8')));
-  assert.equal(r.appPermission, true);
+  assert.equal(r.appPermission, false);
 });
 
 test('permissionJoin: an unpackaged run with the test Keychain program passes the three test variables', () => {
@@ -77,7 +77,7 @@ test('permissionJoin: a packaged app passes none of the three, even when they ar
   }
 });
 
-test('permissionJoin: the switch is on in the shipped file, and a file pinning it off gives no --app-permission', () => {
+test('permissionJoin: the switch is on in the shipped file, and either way the join gets no --app-permission', () => {
   const shipped = path.join(REPO, 'src', 'gatekeeper', 'app', 'switches.json');
   assert.equal(keep.switchOn('github_keep', { env: {}, file: shipped }), true);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'joinperm-'));
@@ -97,7 +97,7 @@ test('the runner starts the child with the given arguments and environment in pl
   const r = permissionJoin({ env: own, isPackaged: true, keepOn: true, program: keep.REAL_SECURITY, testProgram: false, has: true, repo: REPO });
   await runner.start({ code: 'rj2.x', project: os.tmpdir(), requestOnly: true, appPermission: r.appPermission, env: r.env });
   for (let i = 0; i < 300 && runner.state().phase !== 'requested'; i += 1) await new Promise((res) => setTimeout(res, 20));
-  assert.ok(seen[0].args.includes('--app-permission'));
+  assert.ok(!seen[0].args.includes('--app-permission'));
   assert.ok(!('RELATE_GITHUB_GIT' in seen[0].env));
   assert.equal(seen[0].env.PYTHONPATH, path.join(REPO, 'src'));
   assert.equal(seen[0].env.DO_NOT_TRACK, '1');

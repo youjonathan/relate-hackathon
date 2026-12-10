@@ -4,7 +4,7 @@
     /opt/miniconda3/bin/modal run checks/modal_tests.py --estimate-only  # print the split and each part's estimate, run nothing
     /opt/miniconda3/bin/modal run checks/modal_tests.py --part 2         # run only part 2 of that same split
     /opt/miniconda3/bin/modal run checks/modal_tests.py --files "tests/test_a.py tests/test_b.py::test_x"   # chosen files only, one container
-    /opt/miniconda3/bin/modal run checks/modal_tests.py --groups 3       # fix the containers per part (default: the count with the lowest estimate)
+    /opt/miniconda3/bin/modal run checks/modal_tests.py --containers 6   # containers per part (default 4; 0 = the count with the lowest estimate)
 
 The test files are split into the fewest parts whose estimates each stay at or under 60 CPU-minutes (containers x 2 CPUs x
 the slowest group's seconds plus setup), balanced by how long each file took last time. The split depends only on the
@@ -60,7 +60,10 @@ OUTPUT = REPO / "checks" / "output"
 CPUS = 2
 MEMORY_MB = 2048
 SETUP_GUESS_SECONDS = 90    # ./setup in a container: the venv, the pinned packages, the relate download
-BUDGET_CPU_MINUTES = 60     # the estimate may not pass this without a stop and a report
+PART_SPLIT_CPU_MINUTES = 60   # sizes the parts: the fewest parts whose one-container estimate each stays at or under this
+CONTAINERS = 4              # containers per part by default (--containers N; 0 = the count with the lowest estimate)
+BUDGET_CPU_MINUTES = 100    # a part's estimate may not pass this without a stop and a report: CONTAINERS containers each
+                            # repeat the ~90 s of setup, and the longest test file (about 10 minutes) sets the slowest container
 
 NODE_VERSION = "22.23.5"   # the nodejs.org Linux x64 tarball, checked against its published SHA-256
 NODE_SHA256 = "c54118104acc524633b5abe106bbf44a53126ec8b4e5fa105cb92b5d7de8a1a1"
@@ -230,7 +233,7 @@ def split(files, timings, n):
     default = (sum(known) / len(known)) if known else 10.0
     weight = {f: timings.get(f, default) for f in files}
     groups = [[0.0, []] for _ in range(n)]
-    for f in sorted(files, key=lambda x: -weight[x]):
+    for f in sorted(files, key=lambda x: (-weight[x], x)):
         g = min(groups, key=lambda g: g[0])
         g[0] += weight[f]
         g[1].append(f)
@@ -253,7 +256,18 @@ def best_groups(files, timings, groups=None):
     return plan, estimate
 
 
-def split_parts(files, timings, groups=None, budget=BUDGET_CPU_MINUTES):
+def check_split(part_files, plan):
+    """Every file of the part runs in exactly one container: the union of the containers' lists is the part's list, no
+    duplicates. Returns the line to print; raises ValueError if the check fails."""
+    flat = [f for _, fs in plan for f in fs]
+    dupes = sorted({f for f in flat if flat.count(f) > 1})
+    missing, extra = sorted(set(part_files) - set(flat)), sorted(set(flat) - set(part_files))
+    if dupes or missing or extra:
+        raise ValueError(f"split check failed: duplicated {dupes}, missing {missing}, extra {extra}")
+    return f"{len(plan)} containers hold {len(flat)} files; union equals the part's {len(part_files)} files, no duplicates"
+
+
+def split_parts(files, timings, groups=None, budget=PART_SPLIT_CPU_MINUTES):
     """The fewest parts whose estimates each stay at or under `budget`: a list of (estimate, plan) per part.
     Deterministic for a given set of files and timings. Raises ValueError if even one file per part is too big."""
     for k in range(1, len(files) + 1):
@@ -338,7 +352,7 @@ def run_chosen(files_arg, first_line_seconds, timeout_seconds):
 
 
 @app.local_entrypoint()
-def main(groups: int = 0, part: int = 0, estimate_only: bool = False, files: str = "",
+def main(containers: int = CONTAINERS, part: int = 0, estimate_only: bool = False, files: str = "",
          first_line_seconds: float = 180, timeout_seconds: float = 0, skip_rehearsal: bool = False):
     if not estimate_only:
         if not skip_rehearsal:
@@ -349,19 +363,29 @@ def main(groups: int = 0, part: int = 0, estimate_only: bool = False, files: str
     files = sorted(f"tests/{p.name}" for p in (REPO / "tests").glob("test_*.py"))
     timings = json.loads(TIMINGS.read_text()) if TIMINGS.exists() else {}
     try:
-        parts = split_parts(files, timings, groups or None)
+        parts = split_parts(files, timings)   # the parts' files do not depend on --containers
+        part_files = [sorted(f for _, fs in plan for f in fs) for _, plan in parts]
+        if containers:
+            plans = [split(pf, timings, min(containers, len(pf))) for pf in part_files]
+            parts = [(estimate_cpu_minutes(plan), plan) for plan in plans]
+        checks = [check_split(pf, plan) for pf, (_, plan) in zip(part_files, parts)]
+        if sorted(f for pf in part_files for f in pf) != files:
+            raise ValueError("the parts together are not exactly the test files")
+        over = [(i, e) for i, (e, _) in enumerate(parts, 1) if e > BUDGET_CPU_MINUTES]
+        if over:
+            raise ValueError(f"part {over[0][0]} is estimated at {over[0][1]:.0f} CPU-minutes, over the {BUDGET_CPU_MINUTES}")
     except ValueError as e:
         sys.exit(f"{e}: stopping, nothing was run")
     n_parts = len(parts)
     if part and not 1 <= part <= n_parts:
         sys.exit(f"--part {part} is not in 1 to {n_parts}: stopping, nothing was run")
     print(f"{len(files)} test files split into {n_parts} part{'s' if n_parts != 1 else ''}, each under "
-          f"{BUDGET_CPU_MINUTES} CPU-minutes (setup guessed at {SETUP_GUESS_SECONDS} s; test seconds from {TIMINGS.name})")
+          f"{PART_SPLIT_CPU_MINUTES} CPU-minutes of one container (setup guessed at {SETUP_GUESS_SECONDS} s; test seconds from {TIMINGS.name})")
     for i, (estimate, plan) in enumerate(parts, 1):
         slowest = max(w for w, _ in plan)
         print(f"part {i} of {n_parts}: {sum(len(fs) for _, fs in plan)} files; estimate {len(plan)} containers x {CPUS} "
               f"CPUs x {(slowest + SETUP_GUESS_SECONDS) / 60:.1f} min = {estimate:.0f} CPU-minutes "
-              f"(stop above {BUDGET_CPU_MINUTES})")
+              f"(stop above {BUDGET_CPU_MINUTES}); split check: {checks[i - 1]}")
     if estimate_only:
         return
     chosen = [(i, e, p) for i, (e, p) in enumerate(parts, 1) if not part or i == part]
@@ -373,6 +397,7 @@ def main(groups: int = 0, part: int = 0, estimate_only: bool = False, files: str
     reserved = used = 0.0
     new_timings = dict(timings)
     all_ok = True
+    failed = []
     platform = ""
     ran_files = 0
     for i, estimate, plan in chosen:
@@ -388,6 +413,8 @@ def main(groups: int = 0, part: int = 0, estimate_only: bool = False, files: str
         part_lines.append(f"  part {i} of {n_parts}: estimate {estimate:.0f} CPU-minutes, reserved {p_reserved / 60:.1f} "
                           f"CPU-minutes, used {p_used / 60:.1f}, {len(plan)} containers, {time.time() - t0:.0f} s wall clock")
         for r in results:
+            if r["setup_ok"] and r.get("returncode", 1) != 0:
+                failed.append(f"part {i} group {r['index']}: {r['summary']}")
             for k, v in _counts(r["summary"]).items():
                 totals[k] = totals.get(k, 0) + v
             new_timings.update({f: round(s, 2) for f, s in r["file_seconds"].items()})
@@ -422,3 +449,5 @@ def main(groups: int = 0, part: int = 0, estimate_only: bool = False, files: str
     path.write_text(text + "\n")
     print("\n".join(head))
     print(f"saved {path.relative_to(REPO)}")
+    if failed or not all_ok:
+        sys.exit("FAILED: " + ("; ".join(failed) if failed else "setup failed in a container"))

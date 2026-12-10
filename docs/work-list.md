@@ -1,6 +1,6 @@
 # The work list
 
-The work list (switch `work_list`, on in the shipped `switches.json`) shows every part of the current plan in one place, one row each, with where it stands. It sits beside the queue's "Your turn" list (the switch `queue`) and never replaces it: "Your turn" is what a person must decide, the work list is where the work is. With the switch off nothing a person sees changes: no side bar row, no address, no route, and the hooks and the runner do nothing new.
+The work list (switch `work_list`, on in the shipped `switches.json`) shows every part of the current plan in one place, one row each, with where it stands. It sits beside the queue's "Your turn" list and never replaces it: "Your turn" is what a person must decide, the work list is where the work is. With the switch off nothing a person sees changes: no side bar row, no address, no route, and the hooks and the runner do nothing new.
 
 ## Giving a part back, then carrying on
 
@@ -53,7 +53,7 @@ Below the parts, "Sign-ins": one row for each (laptop, tool, label, its newest r
 
 ## What stays off
 
-With `work_list` off: no `Work list` row, `#/work` opens what an unknown address opens, `GET /api/work` answers as an unknown address (404, and 405 for a POST), and the screen never asks for it. The switch is apart from `queue`. A part whose give-back is older than a Handout in force made after it, or a claim after it, shows as Held, not Given back. A copy whose kinds have no `GiveBack` or `SignIn` shows no give-backs and no sign-ins; every part is still listed.
+With `work_list` off: no `Work list` row, `#/work` opens what an unknown address opens, `GET /api/work` answers as an unknown address (404, and 405 for a POST), and the screen never asks for it. A part whose give-back is older than a Handout in force made after it, or a claim after it, shows as Held, not Given back. A copy whose kinds have no `GiveBack` or `SignIn` shows no give-backs and no sign-ins; every part is still listed.
 
 ## What is not built
 
