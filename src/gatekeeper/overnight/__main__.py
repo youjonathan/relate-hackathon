@@ -39,12 +39,14 @@ def build_parser() -> argparse.ArgumentParser:
 
     start = commands.add_parser(
         "start", help="start a run",
-        usage="%(prog)s --parts P [P ...] --until TIME --cap CAP [--test CMD] [--test-timeout MIN] [--codex] [--codex-only] "
+        usage="%(prog)s [--parts P [P ...]] --until TIME --cap CAP [--test CMD] [--test-timeout MIN] [--codex] [--codex-only] "
               "[--helpers N] [--model M] [--idea ID] [--project DIR] [--home DIR] [--claude CMD] [--codex-cmd CMD] "
               "[--modal] [--foreground] [-h]")
     # the three settings have no defaults and are required, but `cmd_start` checks them, so a missing one
     # is one `error:` line (exit 1) that says what it is, not argparse's usage text
-    start.add_argument("--parts", nargs="+", metavar="P", help="required: the parts to work, by id or exact title")
+    # stand-in words (picks page)
+    start.add_argument("--parts", nargs="+", metavar="P", help="the parts to work, by id or exact title; required unless the switch "
+                       "runner_next is on, when the run without it takes the plan's next ready parts itself")
     start.add_argument("--until", metavar="TIME", help="required: the stop time, in your local time: a time of day such as 08:00 "
                        "(the next time it comes, which can be tomorrow), or a full date and time such as 2026-12-06T08:00; at most 24 hours away")
     start.add_argument("--cap", metavar="CAP", help="required: the usage cap in helper-hours, such as 6 (all helpers together); a percent cap is possible "
