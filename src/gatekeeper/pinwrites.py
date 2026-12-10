@@ -46,7 +46,9 @@ def _need_pin(data, pin_id) -> None:
 
 
 def make_pin(copy_dir, data, person: str, body: dict) -> dict:
-    """`POST /api/pins`: answers `{"pin": id, "n", "to": [agent ids]}`. The pin goes to the helpers whose current task serves
+    """`POST /api/pins`: answers `{"pin": id, "n", "to": [agent ids]}`, plus `"unrouted": true` when the pin has no parts and no
+    helper in `to`, so no one will hear it (the screen asks for a part first; this is the safety net, and the talk box counts
+    such a pin nowhere). The pin goes to the helpers whose current task serves
     one of its parts (`pins.owners_of`) and to every helper in `to`; `parts` default to the picture's own."""
     from . import handout
     body = _body(body)
@@ -88,7 +90,10 @@ def make_pin(copy_dir, data, person: str, body: dict) -> dict:
                               drawn=body.get("drawn"))
     except pins.PinsError as e:
         raise _refused(e) from None
-    return {"pin": pin, "n": n, "to": sent}
+    answer = {"pin": pin, "n": n, "to": sent}
+    if not parts and not to:
+        answer["unrouted"] = True
+    return answer
 
 
 def reply(copy_dir, data, person: str, pin_id: str, body: dict) -> dict:

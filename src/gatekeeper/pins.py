@@ -336,6 +336,41 @@ def record_heard(copy_dir, *, agent, pin) -> str:
 
 # ---- reading -----------------------------------------------------------------------------------
 
+def _key(record, seqs) -> tuple:
+    at = record.get("at")
+    return (at if isinstance(at, str) else "", (seqs or {}).get(record["id"], 0), str(record["id"]))
+
+
+def newest(records, seqs=None) -> dict:
+    """{pin id: its newest record} from PinState rows (`pin`, `id`, `at`): the newest `at`, then the record's place in the
+    change log (`seqs`: {record id: seq}, see `tied_seqs`) when two share a second, then the id. The Pins screen, the
+    helper's hook note and the talk box all read a pin's state through this one rule."""
+    out: dict = {}
+    for r in records:
+        if r["pin"] not in out or _key(r, seqs) > _key(out[r["pin"]], seqs):
+            out[r["pin"]] = r
+    return out
+
+
+def tied_seqs(entries, records) -> dict:
+    """{id: the `seq` of the change-log record that added it} for the `records` (rows with `pin`, `id`, `at`) written by one
+    pin in the same second (`at` is whole seconds); `entries` are the log's entries. Empty when none tie. A copy numbers
+    its own records in the order it wrote them; states from different copies that tie fall back to the id."""
+    seen: dict[tuple, list] = {}
+    for s in records:
+        seen.setdefault((s["pin"], s.get("at") if isinstance(s.get("at"), str) else ""), []).append(s["id"])
+    tied = {i for ids in seen.values() if len(ids) > 1 for i in ids}
+    if not tied:
+        return {}
+    out = {}
+    for e in entries:
+        rec = e.get("record") or {}
+        act = rec.get("action") or {}
+        if act.get("action") == "add_item" and act.get("item_id") in tied and isinstance(rec.get("seq"), int):
+            out[act["item_id"]] = rec["seq"]
+    return out
+
+
 def owners_of(helpers, live, part_ids) -> list[str]:
     """The ids of the helpers whose current task serves any of `part_ids`, sorted: the same reading the talk box uses
     (`talkchat.current_tasks`: a helper's latest claim, never the talk box's or the crew's). `helpers` and `live` are
