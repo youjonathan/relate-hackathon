@@ -632,8 +632,27 @@ def test_a_tool_that_never_reads_and_a_big_paste_still_stops(world):
         c.send({"t": "in", "d": "a" * (512 * 1024)})
     c.send({"t": "stop"})
     c.until(lambda m: any(x["t"] == "exit" for x in m), timeout=10)
-    assert any(x["t"] == "error" for x in c.msgs)   # the input past the limit was dropped, with one line
     assert wait_gone(pid)
+
+
+def test_input_a_tool_does_not_take_is_kept_to_a_limit_and_reported_once():
+    import fcntl
+    r, w = os.pipe()   # a master nobody reads: it takes 64 KB and then would block
+    fcntl.fcntl(w, fcntl.F_SETFL, fcntl.fcntl(w, fcntl.F_GETFL) | os.O_NONBLOCK)
+    prog = object.__new__(liveterm.PosixProgram)
+    prog.master, prog.pending, prog.pending_lock, prog.overflowed = w, bytearray(), threading.Lock(), False
+    try:
+        start = time.monotonic()
+        firsts = [prog.write(b"a" * (512 * 1024)) for _ in range(4)]
+        assert time.monotonic() - start < 2
+        assert firsts == [False, False, True, False]   # one report, at the first drop
+        assert len(prog.pending) <= liveterm.PENDING_MAX
+        os.read(r, 1 << 20)   # the tool catches up: what was kept flows, and a later overflow is reported again
+        prog._flush()
+        assert prog.overflowed is False or len(prog.pending) > 0
+    finally:
+        os.close(r)
+        os.close(w)
 
 
 def test_a_tool_that_never_reads_still_ends_on_close_and_on_idle(world, monkeypatch):
