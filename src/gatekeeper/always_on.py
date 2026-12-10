@@ -472,6 +472,7 @@ class AlwaysOn:
             self._tests_error(f"{test.step}: {e}")
         else:
             self._tests_error(None)
+            demotests.record_still(self.copy.root, test.step, result)
             self.sync_now.set()
         self._tests_info["last"] = {"step": test.step, "result": result["result"], "at": _now(), "recorded": recorded}
         self._write_state_quietly()
