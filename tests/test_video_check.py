@@ -424,7 +424,7 @@ def test_the_byte_counter_stops_a_body_longer_than_it_said(odd, tmp_path, monkey
 
 
 def test_a_redirect_to_anything_but_http_is_refused(odd, tmp_path):
-    with pytest.raises(check.CheckError, match="not http or https"):
+    with pytest.raises(check.CheckError, match="cannot download .*file:///etc/hosts"):    # urllib's own refusal; ours is a second layer
         check.download(f"{odd}/out", tmp_path / "input")
     assert not list(tmp_path.glob("input*"))
 
@@ -464,12 +464,12 @@ def test_a_redirect_to_a_local_address_is_refused(odd, tmp_path, monkeypatch):
 
 def test_the_command_checks_and_shows(team, clips, tmp_path, capsys):
     project, copy = team
-    argv = ["video", "check", str(copy), "--project", str(project), "--file", str(clips / "repeat.mp4"),
+    argv = ["video", "check", str(copy), "--project", str(project), "--file", str(clips / "freeze.mp4"),
             "--limit-seconds", "100", "--no-helpers"]
     assert cli.main(argv) == 0
     out = capsys.readouterr().out.splitlines()
     line = next(x for x in out if "  R16  " in x)
-    assert line.startswith(("0:02  R16  ", "0:03  R16  "))
+    assert line.startswith("0:02  R16  the picture stands still for more than 0.3 seconds before the cut")
     assert '  ("' in line
     assert "for a person to look at:" in out
     assert any(line.startswith("not checked, R20: no transcript was given") for line in out)
