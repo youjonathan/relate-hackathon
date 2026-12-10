@@ -1,0 +1,11 @@
+{
+  "expo": {
+    "name": "Clipboard",
+    "slug": "clipboard",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "ios": { "supportsTablet": false },
+    "web": { "bundler": "metro", "output": "single" }
+  }
+}
