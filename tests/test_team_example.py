@@ -69,7 +69,7 @@ def test_write_example_into_relate():
         acts = example_actions()
         assert n == sum(1 for a in acts if a["action"] == "add_item")
         assert r == sum(1 for a in acts if a["action"] == "add_link")
-        row = conn.execute("MATCH (f:File {id: $id}) RETURN f.path AS p", {"id": "file-app-py"}).fetchall()[0]
+        row = conn.execute("MATCH (f:File {id: $id}) RETURN f.path AS p", {"id": "file-clipboard-py"}).fetchall()[0]
         assert row["p"] == "clipboard.py"
     finally:
         conn.close()

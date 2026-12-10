@@ -95,10 +95,10 @@ def test_paths(conn):
     assert ids("matthew-codex-1") == (
         ["version-2", "account-sign-in", "work-account-sign-in", "matthew-codex-1"], ["DROPS", "SERVES", "TOOK"])
     assert ids("emma-claude-2") == (
-        ["version-2", "account-sign-in", "work-account-sign-in", "file-app-py", "work-pins", "emma-claude-2"],
+        ["version-2", "account-sign-in", "work-account-sign-in", "file-clipboard-py", "work-pins", "emma-claude-2"],
         ["DROPS", "SERVES", "CHANGED", "CHANGED", "TOOK"])
     assert ids("jonathan-opencode") == (
-        ["version-2", "account-sign-in", "laptop-link", "work-laptoplink", "jonathan-opencode"],
+        ["version-2", "account-sign-in", "laptop-link", "work-laptop-link", "jonathan-opencode"],
         ["DROPS", "NEEDS", "SERVES", "TOOK"])
     assert ids("matthew-codex-2") == (
         ["version-2", "history", "work-history", "matthew-codex-2"], ["PART_OF", "SERVES", "TOOK"])
@@ -425,10 +425,10 @@ def test_a_needs_cycle_ends(conn):
 
 
 def test_an_agent_with_two_works_gets_the_most_serious_and_lists_both(conn):
-    x(conn, "MATCH (a:Agent {id: 'matthew-codex-2'}), (w:Work {id: 'work-laptoplink'}) CREATE (a)-[:TOOK]->(w)")
+    x(conn, "MATCH (a:Agent {id: 'matthew-codex-2'}), (w:Work {id: 'work-laptop-link'}) CREATE (a)-[:TOOK]->(w)")
     a = by_id(sorting.sort_version(conn, "version-2"))["matthew-codex-2"]
     assert a["answer"] == "warning" and a["why"][0]["way"] == "needs"
-    assert {w["id"]: w["answer"] for w in a["works"]} == {"work-history": "carry on", "work-laptoplink": "warning"}
+    assert {w["id"]: w["answer"] for w in a["works"]} == {"work-history": "carry on", "work-laptop-link": "warning"}
 
 
 def test_hand_off_helpers_on_the_same_work_are_each_sorted(conn):
@@ -451,7 +451,7 @@ def test_repeated_reasons_are_dropped(conn):
     x(conn, "MATCH (a:Agent {id: 'emma-claude-2'}), (w:Work {id: 'work-copy-alerts'}) CREATE (a)-[:TOOK]->(w)")
     a = by_id(sorting.sort_version(conn, "version-2"))["emma-claude-2"]
     assert a["answer"] == "stop"
-    assert [w["choice"] for w in a["why"]] == ["copy-alerts", "account-sign-in"]
+    assert [w["choice"] for w in a["why"]] == ["account-sign-in", "copy-alerts"]
 
 
 def test_a_fork_keeps_a_choice_live_under_either_current_version(conn):

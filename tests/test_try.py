@@ -61,7 +61,7 @@ def test_try_prints_the_example_sorting():
 
 def test_try_prints_no_line_with_sign_as_a_word():
     """Plain words (docs/app-screens.md): what ./try prints says "made" and "confirmed", never "sign", "signs",
-    "signed" or "signer". The example's own sentences ("People sign up by text", "Account sign-in") and the
+    "signed" or "signer". The example's own sentences ("You paste earlier copies from the keyboard", "Account sign-in") and the
     printed queries (the store's `SIGNED_BY`, `AS signer`) stay."""
     import re
     r = try_cmd()
@@ -104,7 +104,7 @@ def test_try_prints_the_event_section_after_the_demo_section():
     assert "Deadline Dec 11, 2026 @ 6:00pm PST (2026-12-12T02:00:00Z): 326.5 hours left." in event
     assert "Scoring lines (5):" in event and "Required items (11):" in event
     assert "    30 points, Relate and connected context: History" in event
-    assert "    25 points, Functionality and completeness: Pins, Keyboard row" in event
+    assert "    25 points, Functionality and completeness: Keyboard row, Pins" in event
     assert ("    20 points, Usefulness: Keyboard row\n      does not count: Account sign-in: Jonathan cut it "
             "at 2026-11-28T11:02:00Z") in event
     assert "    15 points, Documentation and reproducibility: Groundwork" in event
@@ -146,7 +146,7 @@ def test_the_demo_story_is_in_the_saved_example_and_signed_by_jonathan():
     emma = [json.loads(l) for l in (ROOT / "demo/sessions/example/records/emma.jsonl").read_text().splitlines()]
     new = [r for r in emma if r["at"] >= "2026-11-28T11:26:00Z"]
     assert len(new) == 7 and {r["helper"] for r in new} == {"emma-helper"}  # the helper's records go through its slip: five, then one scripted TestRun (add and link)
-    assert new[0]["action"]["item_id"] == "work-emma-pinsfilters"
+    assert new[0]["action"]["item_id"] == "work-emma-pinsearch"
 
 
 def test_whatif_with_flags_says_nothing_was_saved():
@@ -163,10 +163,10 @@ def test_whatif_with_flags_says_nothing_was_saved():
 
 
 def test_whatif_asks_by_name_or_number():
-    r = try_cmd("whatif", stdin="1, laptop-link\nno pins, no laptop-link\n")
+    r = try_cmd("whatif", stdin="5, laptop link\nno pins, no laptop link\n")
     assert r.returncode == 0
-    assert "  1. Pins" in r.stdout and "Nothing was saved" in r.stdout
-    assert "It drops: Pins, Laptop link." in r.stdout
+    assert "  5. Pins" in r.stdout and "Nothing was saved" in r.stdout
+    assert "It drops: Laptop link, Pins." in r.stdout
 
 
 def test_bad_arguments_give_one_line_and_exit_1():
@@ -197,9 +197,9 @@ def test_try_with_a_pace_shows_the_records_arrive_then_the_same_report():
     plain = try_cmd()
     paced = try_cmd("--pace", "5000")
     assert paced.returncode == 0 and paced.stderr == ""
-    head, _, report = paced.stdout.partition("Played 214 of 214 saved records")
-    assert head.count("\n") == 214 and "accepted" in head
-    assert "214 accepted, 0 refused, 0 stopped" in paced.stdout
+    head, _, report = paced.stdout.partition("Played 226 of 226 saved records")
+    assert head.count("\n") == 226 and "accepted" in head
+    assert "226 accepted, 0 refused, 0 stopped" in paced.stdout
     assert paced.stdout.endswith(plain.stdout)
     assert try_cmd("whatif", "--pace", "5000", "--drop", "pins", "--sentence", "x").returncode == 0
 
@@ -207,7 +207,7 @@ def test_try_with_a_pace_shows_the_records_arrive_then_the_same_report():
 def test_try_with_a_stretch_pace_ends_on_the_event_story():
     paced = try_cmd("--pace", "20000x until 11:02:30, 5000x")
     assert paced.returncode == 0 and paced.stderr == ""
-    records = paced.stdout.partition("Played 214 of 214")[0].splitlines()
+    records = paced.stdout.partition("Played 226 of 226")[0].splitlines()
     assert [r for r in records if r.startswith("11:08:00  matthew")] and records[-1].startswith("11:29:00  jonathan")
     assert all("accepted" in r for r in records)
 

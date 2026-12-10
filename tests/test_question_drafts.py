@@ -111,7 +111,7 @@ def test_an_ask_is_drafted_with_every_part_kept_confirmed_and_read_back(app):
     (ask,) = d["asks"]
     qid, part, title = ask.split("|", 2)
     assert qid.startswith("question-laptop-") and part == parts[1] and title == "Which paste flow?"
-    assert sorted(o.split("|", 2)[2] for o in d["options"]) == ["Menu bar paste", "Keyboard row paste"]
+    assert sorted(o.split("|", 2)[2] for o in d["options"]) == ["Keyboard row paste", "Menu bar paste"]
     assert all(o.split("|")[1] == qid for o in d["options"]) and "picks" not in d
     path = app.world.laptop / "drafts" / f"{answer['id']}.json"
     assert json.loads(path.read_text()) == {"statement": answer["statement"]}
@@ -119,7 +119,7 @@ def test_an_ask_is_drafted_with_every_part_kept_confirmed_and_read_back(app):
     q, = wait_for(lambda: questions_of(app), "the question")
     assert q["id"] == qid and q["state"] == "open" and q["under"]["id"] == parts[1] and q["asked_by"] == "jonathan"
     assert [o["title"] for o in q["options"]] == ["Keyboard row paste", "Menu bar paste"] or \
-        sorted(o["title"] for o in q["options"]) == ["Menu bar paste", "Keyboard row paste"]
+        sorted(o["title"] for o in q["options"]) == ["Keyboard row paste", "Menu bar paste"]
     assert q["asked_in"] == answer["id"]
 
 

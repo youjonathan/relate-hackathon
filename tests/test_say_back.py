@@ -57,8 +57,8 @@ def test_a_helper_that_heard_a_version_records_its_line(world, ups):
     heard_v2(world, ups)
     done = say(world, V2, "Laptop link copies go by keyboard only; I am taking the saver link out.")
     assert done.returncode == 0, done.stderr
-    assert done.stdout.strip() == ('Recorded for version-laptop-v2: "Laptop link go out by text only; I am taking '
-                                   'the calendar link out." (3 of 3 steps accepted)')
+    assert done.stdout.strip() == ('Recorded for version-laptop-v2: "Laptop link copies go by keyboard only; I am taking '
+                                   'the saver link out." (3 of 3 steps accepted)')
     [row] = said(world)
     assert row["line"] == "Laptop link copies go by keyboard only; I am taking the saver link out."
     assert row["version"] == V2 and row["at"].endswith("Z")  # the gatekeeper sets the time

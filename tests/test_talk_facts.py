@@ -78,8 +78,8 @@ def test_each_dropped_part_has_a_line_with_its_reason(opened):
     got = talk.facts(opened["early"], [])
     dropped = {f["item"]: f["line"] for f in got if "was dropped by version 2" in f["line"]}
     assert set(dropped) == {"choice-jonathan-backgroundsaver", "choice-jonathan-copyalerts", "choice-jonathan-accountsignin"}
-    assert "People no longer use an app" in dropped["choice-jonathan-backgroundsaver"]
-    assert "People are known by their phone number now" in dropped["choice-jonathan-accountsignin"]
+    assert "iOS doesn't let an app read the clipboard in the background" in dropped["choice-jonathan-backgroundsaver"]
+    assert "Copies go only between your own phone and laptop now" in dropped["choice-jonathan-accountsignin"]
     assert all(f["kind"] == "Choice" for f in got if f["item"] in dropped and "was dropped" in f["line"])
 
 

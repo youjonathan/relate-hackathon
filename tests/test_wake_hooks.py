@@ -209,7 +209,7 @@ def test_an_overturn_of_its_own_line_wakes_it_and_asks_for_one_line_with_its_com
 def test_a_session_idle_from_its_start_is_covered_at_session_start(world, ups):
     up = ot.with_task(world, ups)
     sign(world, up, second())
-    assert "People sign up" in wait(world, event="SessionStart")
+    assert "You paste earlier copies" in wait(world, event="SessionStart")
 
 
 def test_an_older_gatekeeper_still_wakes_and_its_notes_stay_out_of_the_text(world, ups, monkeypatch, capsys):
