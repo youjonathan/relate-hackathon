@@ -12,5 +12,5 @@ exit /b 1
 py %PYARG% -P -m gatekeeper.setupkit %*
 exit /b %ERRORLEVEL%
 :runpython
-python -P -m.setupkit %*
+python -P -m gatekeeper.setupkit %*
 exit /b %ERRORLEVEL%

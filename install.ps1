@@ -60,7 +60,6 @@ function Invoke-Quiet([string]$Exe, [string[]]$ArgList) {
     $old = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
     try {
-        $global:LASTEXITCODE = 0
         $out = & $Exe @ArgList 2>$null
         $code = $LASTEXITCODE
     } catch {
@@ -76,7 +75,6 @@ function Invoke-Git([string[]]$ArgList) {
     $old = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
     try {
-        $global:LASTEXITCODE = 0
         & git @ArgList 2>&1 | ForEach-Object { Write-Host "$_" }
         return ($LASTEXITCODE -eq 0)
     } finally {
@@ -133,7 +131,7 @@ function Install-Python {
         Die "the downloaded Python does not match its pinned checksum, so it was deleted and not run. Paste the line again; if it repeats, stop and tell whoever sent you this."
     }
     Say "  Checked Python against its pinned checksum. Installing it for this user only (no administrator window; about a minute)."
-    $p = Start-Process -FilePath $tmp -ArgumentList '/quiet', 'InstallAllUsers=0', 'InstallLauncherAllUsers=0', 'AssociateFiles=0', 'Shortcuts=0', 'PrependPath=0', 'Include_launcher=1', 'Include_test=0' -Wait -PassThru
+    $p = Start-Process -FilePath $tmp -ArgumentList '/quiet', 'InstallAllUsers=0', 'InstallLauncherAllUsers=0', 'AssociateFiles=0', 'Shortcuts=0', 'PrependPath=0', 'Include_launcher=0', 'Include_test=0' -Wait -PassThru
     Remove-Item $tmp -Force -ErrorAction SilentlyContinue
     if ($p.ExitCode -ne 0) { Die "Python's installer stopped with code $($p.ExitCode). Install Python 3.12 yourself from python.org, then paste the line again." }
     $own = Join-Path $env:LOCALAPPDATA 'Programs\Python\Python312\python.exe'
@@ -199,7 +197,6 @@ function Get-Repo {
 function Invoke-Setup {
     if ($State.PythonExe) { $env:PATH = (Split-Path $State.PythonExe) + ';' + $env:PATH }   # setup.cmd finds Python on the PATH when `py` is not there
     Say "  Running setup.cmd in $Dir (the project's packages and the Relate database program)."
-    $global:LASTEXITCODE = 0
     & (Join-Path $Dir 'setup.cmd')
     if ($LASTEXITCODE -ne 0) { Die "setup.cmd failed; the lines above say why. Paste the line again once that is fixed." }
 }
@@ -248,10 +245,12 @@ try {
     Write-Host ''
     Write-Host "$($_.Exception.Message)" -ForegroundColor Red
     Write-Host "Something went wrong during step $($State.Step) ($($State.StepName)). Read the lines above, fix what they say, then paste the same line again: it picks up where things are already done." -ForegroundColor Red
+} finally {
+    # Put back what this script changed in the person's session, also when Ctrl+C stops it.
+    try { if ($null -ne $oldTls) { [Net.ServicePointManager]::SecurityProtocol = $oldTls } } catch { }
+    if ($null -eq $oldDoNotTrack) { Remove-Item Env:DO_NOT_TRACK -ErrorAction SilentlyContinue } else { $env:DO_NOT_TRACK = $oldDoNotTrack }
+    $env:PATH = $oldPath
 }
-try { if ($null -ne $oldTls) { [Net.ServicePointManager]::SecurityProtocol = $oldTls } } catch { }
-if ($null -eq $oldDoNotTrack) { Remove-Item Env:DO_NOT_TRACK -ErrorAction SilentlyContinue } else { $env:DO_NOT_TRACK = $oldDoNotTrack }
-$env:PATH = $oldPath
 # Run as a file the exit code says how it went; run through `iex` it never closes the person's window.
 if ($failed -and $PSCommandPath) { exit 1 }
 }

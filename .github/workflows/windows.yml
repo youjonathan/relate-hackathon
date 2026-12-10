@@ -72,31 +72,25 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Step 2 downloads Python, checks its SHA256 and installs it quietly for this user (RELATE_TEST_NO_PYTHON forces "no Python found")
+      - name: Whole install.ps1 with no Python and no py launcher reachable (download, SHA256, quiet per-user install, git clone at this commit, setup.cmd through python on the PATH)
         shell: pwsh
         env:
           RELATE_TEST_NO_PYTHON: "1"
-          RELATE_DIR: ${{ runner.temp }}\unused-clone
-        run: |
-          .\install.ps1 -StopAfter 2
-          if ($LASTEXITCODE -ne 0 -and $null -ne $LASTEXITCODE) { exit 1 }
-          $base = Join-Path $env:LOCALAPPDATA 'Programs\Python'
-          $py = Join-Path $base 'Python312\python.exe'
-          & $py -c "import sys; print(sys.version); assert sys.version_info[:3] == (3, 12, 10)"
-          if ($LASTEXITCODE -ne 0) { throw 'the installed python.exe does not run' }
-          # install.ps1's later steps use this python.exe by its own per-user path, so they need no py launcher; the runner may already have a machine-wide one, so only report on it
-          & $py -m venv (Join-Path $env:RUNNER_TEMP 'venv-check')
-          if ($LASTEXITCODE -ne 0) { throw 'the installed python.exe cannot make a virtual environment' }
-          Write-Host "py launcher on this machine: $((Get-Command py -ErrorAction SilentlyContinue).Source)"
-          Get-ChildItem $base | Select-Object Name
-
-      - name: A real git clone into a fresh RELATE_DIR at this commit (steps 1 to 4 of install.ps1, before setup)
-        shell: pwsh
-        env:
           RELATE_DIR: ${{ runner.temp }}\clone
           RELATE_REF: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
-          .\install.ps1 -StopAfter 4
+          # Take every PATH folder that holds py.exe (the machine-wide launcher is in C:\Windows) out of PATH, so setup.cmd cannot use `py`.
+          $env:PATH = (($env:PATH -split ';') | Where-Object { $_ -and -not [IO.File]::Exists([IO.Path]::Combine($_, 'py.exe')) }) -join ';'
+          if (Get-Command py -ErrorAction SilentlyContinue) { throw 'py is still reachable' }
+          .\install.ps1
+          if ($LASTEXITCODE -ne 0 -and $null -ne $LASTEXITCODE) { exit 1 }
+          $py = Join-Path $env:LOCALAPPDATA 'Programs\Python\Python312\python.exe'
+          & $py -c "import sys; print(sys.version); assert sys.version_info[:3] == (3, 12, 10)"
+          if ($LASTEXITCODE -ne 0) { throw 'the installed python.exe does not run' }
           $head = (git -C $env:RELATE_DIR rev-parse HEAD).Trim()
-          Write-Host "clone is at $head, wanted $env:RELATE_REF"
-          if ($head -ne $env:RELATE_REF) { throw 'the clone is not at the commit asked for' }
+          if ($head -ne $env:RELATE_REF) { throw "the clone is at $head, wanted $env:RELATE_REF" }
+          Get-Content (Join-Path $env:RELATE_DIR '.venv\pyvenv.cfg')
+          if (-not (Select-String -Path (Join-Path $env:RELATE_DIR '.venv\pyvenv.cfg') -Pattern 'Programs\\Python\\Python312' -Quiet)) { throw '.venv was not made by the downloaded Python' }
+          foreach ($f in '.venv\Scripts\python.exe', '.tools\relate.exe') {
+              if (-not (Test-Path (Join-Path $env:RELATE_DIR $f))) { throw "missing $f after setup" }
+          }
