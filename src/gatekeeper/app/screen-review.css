@@ -23,6 +23,7 @@
 .rv-who .av,.rv-agent .av{width:20px;height:20px;font-size:10.5px;line-height:20px;font-weight:700}
 .rv-mg{flex:none;margin-top:36px;max-width:50%}   /* clear of the Talk opener, which floats under the top bar's right end */
 .rv-mg .btn{height:32px;padding:0 14px}
+.rv-tbm{height:28px}   /* the Merge button in the top bar of the opened view */
 .rv-proms{border-top:1px solid var(--line)}
 .rv-prom{display:grid;grid-template-columns:1fr auto;column-gap:20px;align-items:start;padding:15px 0;border-bottom:1px solid var(--line)}
 .rv-pt{font-size:15px;line-height:22px;color:var(--text);min-width:0;overflow-wrap:anywhere;text-wrap:pretty}

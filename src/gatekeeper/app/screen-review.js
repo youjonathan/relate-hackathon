@@ -241,7 +241,7 @@
     return d && d.against === 'main' ? 'Merge into main' : 'Merge into tonight’s work';   // stand-in words (review of a part)
   }
   function mergeHtml(a, small) {
-    var key = a.key, m = a.merge, sz = small ? ' sm' : '', h = '<span class="rv-merge">';
+    var key = a.key, m = a.merge, sz = small ? ' rv-tbm' : '', h = '<span class="rv-merge">';
     if ((m && m.state === 'running') || S.merging[key]) {
       h += '<span class="btn' + sz + ' off">Merging…</span>';
     } else if (m && m.state === 'done' && m.merged) {
