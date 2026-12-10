@@ -103,7 +103,7 @@ def build_parser() -> argparse.ArgumentParser:
     slot = commands.add_parser("slot", help="run one step in a slot of this laptop: a test browser or server, or a full test run")
     slot.add_argument("kind", choices=("browser", "test"), help="browser (a test browser or a server) or test (a full test run)")
     slot.add_argument("--home", required=True, metavar="DIR", help="the kit home whose slots to use")
-    slot.add_argument("step", nargs=argparse.REMAINDER, metavar="-- COMMAND", help="the command to run in the slot")
+    slot.add_argument("step", nargs="*", metavar="COMMAND", help="the command to run in the slot")
 
     inner = commands.add_parser("_run", help=argparse.SUPPRESS)
     inner.add_argument("run_dir", metavar="RUN_DIR")
@@ -114,6 +114,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 SWITCH = "overnight"
 SWITCHED_OFF = f"{DISPLAY} is switched off here (the switch {SWITCH} in src/gatekeeper/app/switches.json)"
+LAPTOP_SWITCH = "laptop_slots"
+LAPTOP_OFF = f"this laptop's limits are switched off here (the switch {LAPTOP_SWITCH} in src/gatekeeper/app/switches.json)"  # stand-in words (picks page)
 NEEDS_SWITCH = ("start", "parts", "done-when", "laptop")   # status, stop and summary keep working so a run that was started can be watched
 
 
@@ -129,6 +131,8 @@ def refuse_when_off(args) -> None:
         copy = None
     if not switches.is_on(SWITCH, copy):
         raise OvernightError(SWITCHED_OFF)
+    if args.command == "laptop" and not switches.is_on(LAPTOP_SWITCH, copy):
+        raise OvernightError(LAPTOP_OFF)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -138,8 +142,6 @@ def main(argv: list[str] | None = None) -> int:
         from . import donewhen, runner, slots, summary
         if args.command == "slot":
             step = list(args.step)
-            if step and step[0] == "--":
-                step = step[1:]
             try:
                 return slots.run_in_slot(Path(args.home), args.kind, step)
             except slots.SlotError as error:
