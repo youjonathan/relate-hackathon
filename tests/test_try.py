@@ -38,7 +38,7 @@ def test_try_prints_the_example_sorting():
     # maya-opencode is a listed helper whose program has no hooks: it cannot hear, so it is not "not heard"
     assert "NOT HEARD version 2: 0 of 5 helpers\n  nobody" in text["NOT HEARD"]
     assert "\n  maya-opencode\n" not in text["NOT HEARD"].split("CANNOT HEAR")[0]
-    assert ("CANNOT HEAR version 2: 1 of 5 helpers\n  maya-opencode: All-Nighter has no hooks for OpenCode, so it cannot hear."
+    assert ("CANNOT HEAR version 2: 1 of 5 helpers\n  maya-opencode: It is listed, so All-Nighter cannot tell it about changes."
             in text["NOT HEARD"])
     assert "4 of 5 have heard version 2; 1 cannot hear" in out
     assert "HEARD LATE version 2: 1 of 5 helpers" in text["HEARD LATE"]

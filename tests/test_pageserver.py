@@ -405,7 +405,13 @@ def test_app_js_draws_again_every_second_with_a_fresh_view():
     assert out["hasInterval"] and out["steps"][1]["renders"] == out["steps"][0]["renders"] + 1
     assert out["renders"][-2]["view"]["helpers"]["h2"]["line"] == "Not heard for 48 s"
     assert out["renders"][-1]["view"]["helpers"]["h2"]["line"] == "Not heard for 53 s"
-    assert "1 not heard for 53 s" in out["tb"]   # h3 runs OpenCode, which has no hooks: it is never late
+    assert "1 not heard for 53 s" in out["tb"]   # h3 runs aider, which has no hooks: it is never late
+    # OpenCode has hooks: an OpenCode helper that has not heard is late like any other helper with hooks
+    helpers = [{"id": "h2", "name": "emma-claude", "tool": "claude-code", "person": "emma", "laptop": "emma-laptop", "works": []},
+               {"id": "h3", "name": "jonathan-opencode", "tool": "opencode", "person": "jonathan", "laptop": "jonathan-laptop", "works": []}]
+    late = run_app({"answers": {"/api/helpers": {"helpers": helpers}}, "steps": [{"clock": 5000}, {"interval": True}]})
+    assert late["renders"][-1]["view"]["helpers"]["h3"]["line"] == "Not heard for 53 s"
+    assert "2 not heard for 53 s" in late["tb"]
 
 
 def seconds(text):
@@ -418,7 +424,7 @@ def test_app_js_pill_and_late_helper_label_show_the_same_seconds():
     # the slower poll re-reads the clock from a new copies answer
     slow = run_app({"steps": [{"clock": 5000}, {"interval": True}, {"clock": 6500}, {"fire": 2000}]})
     assert seconds(slow["tb"]) == [48] and seconds(slow["renders"][-1]["view"]["helpers"]["h2"]["line"]) == [48]
-    assert slow["renders"][-1]["view"]["helpers"]["h3"]["line"] == "Cannot hear"   # OpenCode has no hooks
+    assert slow["renders"][-1]["view"]["helpers"]["h3"]["line"] == "Cannot hear"   # aider has no hooks
 
 
 def test_app_js_asks_bloom_to_clear_its_own_area_and_never_empties_it():

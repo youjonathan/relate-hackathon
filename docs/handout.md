@@ -129,7 +129,7 @@ The line holds three things and no more: who handed it, which part and which ver
 
 **Behind `talk`.** With the `talk` switch off nothing is read, kept, shown or recorded, and a hand-off the waiter printed is not recorded heard. In `record` mode no line is shown and nothing is recorded.
 
-**Waking.** With the `wake` switch on, an unheard hand-off is a reason to wake an idle helper where wake works: Claude Code (its waiting hook prints the line, and the session's next hook that is not `SessionStart` confirms it and records it heard) and Codex (`up` queues the wake message when the hand-off is unheard and the session's state does not list it as told). OpenCode has no hooks and no wake, so it hears nothing and is not woken; a Codex or Claude Code session in `record` mode is neither told nor woken. A woken helper reads `WAKE_QUIET`: the line is information, and the helper starts nothing because of the wake.
+**Waking.** With the `wake` switch on (the default), an unheard hand-off is a reason to wake an idle helper where wake works: Claude Code (its waiting hook prints the line, and the session's next hook that is not `SessionStart` confirms it and records it heard) and Codex (`up` queues the wake message when the hand-off is unheard and the session's state does not list it as told). OpenCode (its plugin runs the same `wait` program for an idle session and sends the line as a new prompt) is woken the way Claude Code is; a listed OpenCode helper has no plugin, so it hears nothing and is not woken; a Codex, Claude Code or OpenCode session in `record` mode is neither told nor woken. A woken helper reads `WAKE_QUIET`: the line is information, and the helper starts nothing because of the wake.
 
 ## Who owns what
 

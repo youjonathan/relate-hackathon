@@ -181,15 +181,41 @@ def test_a_project_that_has_the_say_back_sentence_is_asked_about_the_note_senten
 
 # ---- `join` -------------------------------------------------------------------------------------
 
-def test_join_prints_the_note_sentence_beside_the_say_back_one_and_never_writes_the_file(tmp_path):
+def test_join_offers_the_note_sentence_beside_the_say_back_one_asks_only_on_a_terminal_and_not_when_the_file_holds_it(
+        tmp_path, monkeypatch, capsys):
     from gatekeeper import join
-    words = join.note_words(tmp_path)
-    assert NOTE in words[-1] and "this command never writes that file" in words[0]
-    assert not (tmp_path / "CLAUDE.md").exists()
-    (tmp_path / "CLAUDE.md").write_text("# Notes\n\n" + NOTE + "\n")
-    assert join.note_words(tmp_path) == [f"{tmp_path / 'CLAUDE.md'} already holds the standing sentence that "
-                                         "makes helpers save what they read as research notes."]
-    assert (tmp_path / "CLAUDE.md").read_text() == "# Notes\n\n" + NOTE + "\n"
+    from test_opencode_setup import git_project, no_terminal, terminal
+    monkeypatch.setattr(start, "processes_in", lambda folders: [])
+    monkeypatch.setattr(start.shutil, "which", lambda name: None)
+    project, _second = git_project(tmp_path)
+    claude = project / "CLAUDE.md"
+
+    # no terminal: the note sentence is printed beside the say-back one, nothing is asked, the file is not written
+    no_terminal(monkeypatch)
+    state = {"project": str(project)}
+    assert join.join_sentences(project, state) is False
+    out = capsys.readouterr().out
+    assert "Not asked (no terminal)" in out and NOTE in out and SAY_BACK in out
+    assert not claude.exists() and "note_sentence" not in state
+
+    # a terminal and yes: the file is created once, each sentence its own paragraph, and the answer is kept
+    asked = terminal(monkeypatch, ["yes"])
+    assert join.join_sentences(project, state) is True
+    assert len(asked) == 1 and asked[0].startswith(f"Create the file and add these sentences to {claude}? (yes/no)")
+    assert claude.read_text().count(NOTE) == 1 and state["note_sentence"] == "added"
+    written = claude.read_bytes()
+    assert join.join_sentences(project, state) is False and len(asked) == 1 and claude.read_bytes() == written
+
+    # the file already holds the sentences, here wrapped by hand: nothing is asked and nothing is rewritten
+    other = tmp_path / "other"
+    other.mkdir()
+    subprocess.run(["git", "init", "-q", str(other)], check=True)
+    held = "# Notes\n\n" + SAY_BACK + "\n\n" + NOTE.replace(" (a page", "\n(a page") + "\n\n" + start.DECIDED_SENTENCE + "\n"
+    (other / "CLAUDE.md").write_text(held)
+    asked = terminal(monkeypatch, [])
+    st = {"project": str(other)}
+    join.join_sentences(other, st)
+    assert asked == [] and st["note_sentence"] == "present" and (other / "CLAUDE.md").read_text() == held
 
 
 # ---- a copy made before research notes ---------------------------------------------------------
