@@ -291,7 +291,7 @@ def run(args):
     os.makedirs(out, exist_ok=True)
     errors = []
     names = ["product", "product-part", "change", "helpers", "graph", "notes", "new", "product-before", "demo", "event", "product-event", "newchange-breaks",
-             "research", "research-card", "change-based-on", "event-write-up", "research-open", "new-research", "notes-research", "event-research"]
+             "research", "research-card", "change-based-on", "event-write-up", "research-open", "new-research", "notes-research", "notes-added", "event-research"]
     from playwright.sync_api import sync_playwright
     with sync_playwright() as pw:
         exe, why = pick_browser(pw, args.browser)
@@ -455,7 +455,10 @@ def run(args):
             nap(0.4)
             page.screenshot(path=os.path.join(out, "research-open.png"))
             take(page, out, "new-research", "#/new", {"sel": [".nw-side", ".nw-r .srow"]}, port4, errors)
-            take(page, out, "notes-research", "#/notes", {"sel": [".nt-col", ".asst"]}, port4, errors, talk=False)
+            # the first visit to Notes on this copy, no seen mark: the example's own newest Notes edit (11:03) shows as added lines, in the example's times
+            take(page, out, "notes-research", "#/notes", {"sel": [".nt-col", ".asst", ".nt-doc .ln.add", ".nt-bar"]}, port4, errors, talk=False)
+            shutil.copyfile(os.path.join(out, "notes-research.png"), os.path.join(out, "notes-added.png"))
+            say("Took %s (the same visit: the example's own Notes edit as added lines, Talk hidden)." % os.path.join(out, "notes-added.png"))
             take(page, out, "event-research", "#/event", {"sel": [".ev-row[data-line]", ".ev-side"]}, port4, errors)
             context.close()
         finally:
@@ -486,9 +489,8 @@ def notes_newest(port):
 
 
 def run_assistant(args):
-    """The Talk and Notes assistant pictures, against a stand-in for Anthropic (standin_anthropic.py): Talk with a team
-    chat pasted and answered (`talk-paste-standin`), Notes with the lines the assistant added (`notes-added-standin`, the
-    chat hidden), and New change with the change Talk drafted from a chat that changes the product, one row accepted."""
+    """The Talk assistant pictures, against a stand-in for Anthropic (standin_anthropic.py): Talk with a team
+    chat pasted and answered (`talk-paste-standin`), and New change with the change Talk drafted from a chat that changes the product, one row accepted."""
     out = os.path.abspath(args.out_dir)
     os.makedirs(out, exist_ok=True)
     errors = []
@@ -546,12 +548,6 @@ def run_assistant(args):
             settled(page, {"sel": [".pr-lists"]}, "product")
             wait_until(lambda: page.query_selector(".td-head .td-tab") is not None, "the chat's tabs", 40, 0.2)
             page.click('.td-tab[data-tab="team"]')
-            # Jonathan has read Notes before the chat: leaving it marks the signed product as seen, so only the assistant's lines are new
-            talk_dock(page, False)
-            page.evaluate("(h) => { location.hash = h; }", "#/notes")
-            settled(page, {"notes": True, "sel": []}, "notes (before the chat)")
-            page.evaluate("(h) => { location.hash = h; }", "#/product")
-            settled(page, {"sel": [".pr-lists"]}, "product (after Notes)")
             talk_dock(page, True)
 
             def ask(words, done, what):
@@ -569,15 +565,6 @@ def run_assistant(args):
             page.screenshot(path=path)
             say("Took %s (#/product, Talk open on Team: the pasted team chat sent, Talk's answer showing)." % path)
             wait_until(lambda: notes_newest(port), "the assistant's first Notes edit", 90, 0.3)
-            page.evaluate("() => document.querySelector('.td-hide').click()")   # the chat redraws every few seconds, so a pointer click may never find it still
-            wait_until(lambda: not page.evaluate("() => document.body.classList.contains('td-open')"), "the chat to fold away", 20, 0.2)
-            page.evaluate("(h) => { location.hash = h; }", "#/notes")
-            settled(page, {"sel": [".nt-doc .ln.add", ".nt-bar", ".asst .msg"]}, "notes with the added lines")
-            nap(0.8)
-            path = os.path.join(out, "notes-added-standin.png")
-            page.screenshot(path=path)
-            say("Took %s (#/notes, Talk hidden, the assistant's added lines, its bar and log)." % path)
-
             # a chat that changes the product: Talk drafts the change and opens it in New change
             page.evaluate("(h) => { location.hash = h; }", "#/product")
             settled(page, {"sel": [".pr-lists"]}, "product (for the draft)")
@@ -611,7 +598,7 @@ def run_assistant(args):
             stop_children_of(server, "page server")
         finally:
             browser.close()
-    return errors, [os.path.join(out, n + ".png") for n in ("talk-paste-standin", "notes-added-standin", "new-suggested-standin")]
+    return errors, [os.path.join(out, n + ".png") for n in ("talk-paste-standin", "new-suggested-standin")]
 
 
 def run_switch(args):
@@ -679,7 +666,7 @@ def main():
     ap.add_argument("--helper", default=LATE_HELPER,
                     help="the helper selected on the AI helpers picture (default %s)" % LATE_HELPER)
     ap.add_argument("--assistant", action="store_true",
-                    help="take only the two Notes assistant pictures, against a stand-in for Anthropic")
+                    help="take only the two Talk assistant pictures (talk-paste-standin, new-suggested-standin), against a stand-in for Anthropic")
     ap.add_argument("--switch", choices=("queue", "decided"),
                     help="take only that screen's picture (queue.png or decided.png), with only its own switch on")
     ap.add_argument("--browser", help="a Chromium headless shell to launch instead of the one found in Playwright's cache")

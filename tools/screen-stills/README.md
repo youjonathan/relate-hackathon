@@ -39,6 +39,7 @@ It needs `/opt/miniconda3/bin/python` with Playwright, and the repo's `.venv` an
 | `research-open.png` | `#/research` at 8 hours left (the research server's clock is 2026-12-11 18:00 UTC), the first card's "Evidence" and "How we know" opened on the answered scoring line (with "Change my answer") |
 | `new-research.png` | `#/new`, at 8 hours left: the change in the main column, the passkey prompt and "Based on" in the right column |
 | `notes-research.png` | `#/notes`, at 8 hours left, Talk's dock hidden |
+| `notes-added.png` | `#/notes`, Talk's dock hidden, the same visit as `notes-research.png` (the first, no seen mark): the lines of the example's own newest Notes edit (11:03) as added lines (a plus and a tint), the bar and the panel's log, every time the example's own |
 | `event-research.png` | `#/event`, at 8 hours left: "Where the rules came from" and "About this event" in the right column |
 
 `stills.log` beside them says what was taken, at which session time, and any page console errors.
@@ -49,7 +50,7 @@ It needs `/opt/miniconda3/bin/python` with Playwright, and the repo's `.venv` an
 3. reads version 2, the Background saver part and matthew-codex-1 from `/api/changes`, `/api/graph` and `/api/helpers`, waits until the session clock reaches 11:02:46, and takes each picture once its screen has finished drawing (for Notes: either its "not built" line or more than 40 characters of text is on the page; for the others: its marks are on the page, no "not built" line and no "No change with this id" line; for all: the fonts are loaded and its HTML has not changed for about 0.6 s);
 4. stops that page server and play, starts a second one that holds only version 1 (`instant until 11:01:30, 0.0001x`) and takes `product-before.png`;
 5. stops that page server and play, plays every record at once (`instant`), serves it on the example's clock, and takes `demo.png`, `event.png` and `product-event.png`; then drops Pins on New change, types a sentence and a reason, presses Review and sign (a draft is made; nothing is signed) and takes `newchange-breaks.png`;
-6. serves the same played copy with another page server (at the research clock, 8 hours left) and takes `research.png`, `research-card.png`, `change-based-on.png`, `event-write-up.png`, `research-open.png`, `new-research.png`, `notes-research.png` and `event-research.png`;
+6. serves the same played copy with another page server (at the research clock, 8 hours left) and takes `research.png`, `research-card.png`, `change-based-on.png`, `event-write-up.png`, `research-open.png`, `new-research.png`, `notes-research.png`, `notes-added.png` (a copy of the same Notes visit) and `event-research.png`;
 7. prints the page's console errors, stops everything it started and removes its temporary folders.
 
 The exit code is 0 only when all twenty pictures were taken and the page console had no error.
@@ -63,12 +64,11 @@ Three plays and four page servers (the fourth, at the research clock, serves the
 - It does not check the pictures against the design: someone looks at them.
 
 ## The assistant stills (`--assistant`)
-`stills.py OUT_DIR --assistant` takes only three pictures of Talk and the Notes page (`docs/notes.md`, `docs/talk.md`), against a **stand-in** for Anthropic, never the real service:
+`stills.py OUT_DIR --assistant` takes only two pictures of Talk (`docs/talk.md`), against a **stand-in** for Anthropic, never the real service:
 
 | File | What it shows |
 | --- | --- |
 | `talk-paste-standin.png` | `#/product` with Talk docked on Team: a team chat of nine lines (Jonathan, Matthew and Emma on who Clipboard is for, images and how long copies are kept; the words are in `stills.py`, `TEAM_CHAT`) put in the box with `App.talkDock.open`, sent, and Talk's answer showing |
-| `notes-added-standin.png` | `#/notes` with Talk hidden: the lines the assistant wrote from that chat (a plus and a tint, the bar, the panel's log); the chat changes nothing in the signed product, so no draft is pending |
 | `new-suggested-standin.png` | `#/new/suggested/<id>` with the change Talk drafted from the chat in `tests/fixtures/assistant/pasted.txt`, opened from its "Open in New change" link: "From Talk" in the left column, the quoted words highlighted and numbered, one row accepted (Pins' Keep pressed, "1 of 7 accepted") |
 
 `standin_anthropic.py` is a small server on 127.0.0.1 that answers `POST /v1/messages` in the Messages API shape: a Talk question with one sentence (and, when the question holds the words of the pasted.txt chat, a drafted change: the laptop link needs no account, the new parts "Paste from keyboard" and "Pairing" (a name the played example already has, such as "Keyboard row", is refused as a copy)), a Notes request with the same Clipboard lines as `tests/talk_standin.py`, the event's paste, and a helper's question with nothing. It reads the product's parts from the request, so the part ids are the ones the page server sent. Drops follow the chat's words (Background saver, Account sign-in); the played example's version 2 has already dropped them, so none of its rows is a drop. The page server runs with `RELATE_ANTHROPIC_URL` pointing at the stand-in and a made-up `ANTHROPIC_API_KEY` (`sk-ant-stand-in-not-a-real-key`; never a real key), plus `--person jonathan`. Nothing is signed: the copy cannot sign and Review and confirm is not pressed.
