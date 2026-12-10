@@ -412,7 +412,9 @@ def run(args):
                             ["-c", SERVE_AT_CLOCK % RESEARCH_CLOCK,
                              os.path.join(folder3, "jonathan"), "--port", str(port4), "--person", "jonathan"],
                             log_path=os.path.join(folder3, "pageserver-research.log"),
-                            extra_env={"HOME": iso_home, "RELATE_NO_BROWSER": "1"})
+                            extra_env={"HOME": iso_home, "RELATE_NO_BROWSER": "1",
+                                       # a made-up key and an address nothing listens on: Notes shows the assistant as connected (no "needs Claude Code" notice); nothing is asked of it here
+                                       "ANTHROPIC_API_KEY": FAKE_KEY, "RELATE_ANTHROPIC_URL": "http://127.0.0.1:9/v1/messages"})
             def answers4():
                 if server4.poll() is not None:
                     raise Failure("The research page server stopped early.")
