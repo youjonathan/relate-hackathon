@@ -10,12 +10,17 @@ from types import SimpleNamespace
 
 import pytest
 
-from gatekeeper.overnight import checks, claude, codex, layout, procs, runner
+import test_changes
+from gatekeeper import demotests
+from gatekeeper.overnight import checks, claude, codex, layout, merge, procs, runner
 from gatekeeper.overnight.__main__ import main as overnight_main
 from test_hooks import CHOICE_MATCH, world  # noqa: F401  (world: a fixture)
 from test_overnight_codex import Standin, needs_codex
 from test_overnight_run import WRAPPER, add_list, kitchen, merges_of, one_part_night, say  # noqa: F401  (kitchen: a fixture)
 from test_always_on import ups  # noqa: F401  (the `ups` fixture)
+from test_changes import World
+from test_demo_tests_cli import CAL, S1, make_demo
+from test_overnight_checks import COMMIT, branch_with, git, make_repo
 
 ON = {"RELATE_SWITCHES_ON": "overnight,done_checks"}
 PASS_LINES = "DONE-WHEN 1: PASS - ran curl, got 200\nDONE-WHEN 2: PASS - pytest, 3 passed"
@@ -359,3 +364,84 @@ def test_a_codex_helper_is_resumed_in_the_same_thread_with_the_workspace_write_s
                     os.killpg(pid, signal.SIGTERM)
                 except ProcessLookupError:
                     pass
+
+
+# ---- a demo step's test, and the stop time on a resumed helper ------------------------------
+
+@pytest.fixture
+def demo_world(tmp_path_factory, monkeypatch):
+    """A real world with a current demo whose first step shows the part `CAL`; the demo tests switch is on."""
+    monkeypatch.setattr(test_changes, "HELPER_ALLOW", [*test_changes.HELPER_ALLOW, *demotests.SLIP_LINES])
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "demo_tests,done_checks")
+    monkeypatch.setattr(merge.safety, "stored_token", lambda: None)
+    monkeypatch.setattr(merge.safety, "key_texts", lambda copy, config=None: [])
+    w = World(tmp_path_factory.mktemp("demo"))
+    make_demo(w)
+    yield w
+    w.close_all()
+
+
+def a_merge_of_a_branch_with(tmp_path, demo_world, branch_files, tests_toml, monkeypatch):
+    """A part `CAL` on a branch `h1` of a real repo whose own `demo-tests/tests.toml` is `tests_toml`; the round the
+    run makes at the merge (`more_for`'s parts and `after_merge`), with `send_back` only recorded."""
+    repo = make_repo(tmp_path)
+    (repo / "demo-tests").mkdir()
+    (repo / "demo-tests" / "tests.toml").write_text(tests_toml)
+    git(*COMMIT, "add", ".", cwd=repo)
+    git(*COMMIT, "commit", "-qm", "tests", cwd=repo)
+    branch_with(repo, "h1", branch_files)
+    night = ResumeNight(tmp_path)
+    night.kit, night.settings = SimpleNamespace(copy=demo_world.laptop, project=repo), {"idea": None, "test": "true"}
+    asked = []
+    monkeypatch.setattr(checks, "send_back", lambda n, record, rnd: asked.append(rnd) or True)
+    record = {"n": 1, "part": {"id": CAL, "title": "Calendar"}, "branch": "h1", "checks": []}
+    plan = checks.step_plan(demo_world.laptop, repo, CAL, None, "true")
+    more = checks.More({"kind": "files", "passed": True, "named": [], "not_touched": [], "line": "ok"}, plan, 0)
+    result = merge.try_merge(repo, "h1", "true", 5, tmp_path / "t.log", more_checks=more)
+    sent = checks.after_merge(night, record, result, more)
+    return repo, record, result, sent, asked
+
+
+def test_a_failing_demo_step_test_keeps_the_merge_out_and_asks_for_a_send_back_with_its_line(tmp_path, demo_world,
+                                                                                         monkeypatch):
+    toml = f'[steps."{S1}"]\nrun = "echo no-calendar; exit 1"\nlimit = 30\n'
+    repo, record, result, sent, asked = a_merge_of_a_branch_with(tmp_path, demo_world, {"b.txt": "b\n"}, toml, monkeypatch)
+    line = "the test of demo step 1 (\u201cOpen the calendar\u201d) failed: no-calendar"
+    assert result["merged"] is False and result["reason"] == line
+    (rnd,) = record["checks"]
+    assert (rnd["round"], rnd["passed"], rnd["failing"], rnd["then"]) == (1, False, [line], "sent-back")
+    assert [r["kind"] for r in rnd["results"]] == ["tests", "files", "step"] and rnd["results"][2]["step"] == S1
+    assert sent is True and asked == [rnd]  # the helper is asked to resume with that line
+    assert not (repo / "b.txt").exists() and git("status", "--porcelain", cwd=repo).strip() == ""
+
+
+def test_a_branch_that_edits_the_demo_tests_file_does_not_change_its_own_check(tmp_path, demo_world, monkeypatch):
+    toml = f'[steps."{S1}"]\nrun = "echo still-failing; exit 1"\nlimit = 30\n'
+    edited = f'[steps."{S1}"]\nrun = "true"\nlimit = 30\n'
+    repo, record, result, sent, asked = a_merge_of_a_branch_with(
+        tmp_path, demo_world, {"b.txt": "b\n", "demo-tests/tests.toml": edited}, toml, monkeypatch)
+    (rnd,) = record["checks"]
+    assert result["merged"] is False and rnd["passed"] is False
+    assert rnd["failing"] == ["the test of demo step 1 (\u201cOpen the calendar\u201d) failed: still-failing"]
+    assert (repo / "demo-tests" / "tests.toml").read_text() == toml and asked == [rnd]
+
+
+def test_a_resumed_helper_is_stopped_by_the_stop_time_and_nothing_more_is_resumed(kitchen, capsys):
+    use_resume_wrapper(kitchen)
+    wrap = kitchen.world.tmp / "standin_claude_wrap.py"
+    held = RESUME_WRAPPER.replace('time.sleep(float(os.environ.get("STANDIN_HOLD", "0")))',
+                                  'time.sleep(float(os.environ.get("STANDIN_RESUME_HOLD", "0")) if "--resume" in args else 0)')
+    assert held != RESUME_WRAPPER
+    wrap.write_text(held)
+    add_list(kitchen, capsys)
+    until = (datetime.now() + timedelta(seconds=30)).isoformat(timespec="seconds")
+    done = kitchen.cli(*kitchen.argv("--foreground", parts=(CHOICE_MATCH,), until=until),
+                       env={**ON, "STANDIN_RESULT_EXTRA": PASS_LINES, "STANDIN_RESUME_EXTRA": PASS_LINES,
+                            "STANDIN_RESUME_HOLD": "300"})
+    assert done.returncode == 0, done.stdout + done.stderr
+    (record,) = kitchen.records()  # one helper: the part is not started again
+    assert kitchen.data()["stop_reason"] == "stop-time"
+    assert record["resumed_at"] and record["end_reason"] == "stop-time" and record["wip_commit"]
+    assert [r["then"] for r in record["checks"]] == ["sent-back"]  # no second round: nothing more was resumed
+    assert not procs.any_left(record["pid"]) and record["merge"] is None
+    assert (kitchen.run().helper(1).root / "prompt-2.md").is_file() and not (kitchen.run().helper(1).root / "prompt-3.md").exists()
