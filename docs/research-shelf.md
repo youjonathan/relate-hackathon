@@ -35,7 +35,7 @@ No name clashed with an existing link of another meaning. `READS` is new and unr
 - `follows_up` is the report this one `FOLLOWS_UP`: its `id` and `title`, and `quote` and `words` of the `Quote` the question came from (empty when none).
 - `sources` number the notes the sections cite, in the order of their first footnote mark: `n` is the footnote's number, `note_id` the `ResearchNote`.
 - `quotes` are every `Quote` on the report's sections; `section` is a `ReportSection` id and `turn` the `TalkTurn` id.
-- `readers`: one per person whose newest `Reading` of this report is not past its `until`. `open` is true while it holds; `at` is when it was written.
+- `readers`: one per person who has read this report (their newest `Reading`). `open` is true while that reading's `until` is later than now; `at` is when it was written. A person whose reading has run out stays in the list with `open` false, so the avatars can show who has read it as well as who has it open.
 - `people` lists everyone who asked, quoted or read, with `colour` the index 0 to 7 from `App.personColour(name)` (`people.js`); the server and the browser agree because the index is worked out from the name alone.
 
 Old reports have no `ReportWriting`. They still show: the report's own `text` is the short version, `sections`, `sources` and `quotes` are empty, and the title is made from its date as `Research of 9 December` (day and month name of `at`, UTC). A copy whose kinds have no `ReportWriting` answers `{"reports": [], "people": []}`.
@@ -44,7 +44,7 @@ Old reports have no `ReportWriting`. They still show: the report's own `text` is
 
 - `POST /api/research/quote` `{section, start, end, text, words, turn}` calls `research.record_quote` as the page server's person.
 - `POST /api/research/reading` `{report, until}` calls `research.record_reading`.
-- Both answer 501 with the reason while the functions raise `NotImplementedError`.
+- Both answer `{"ok": true, "quote": id}` or `{"ok": true, "reading": id}`; 400 for input that is not usable, 422 when the page server has no `--person` or the record cannot be made, and for a reading 429 when the same person's reading of the same report was recorded less than 2 seconds ago. `until` of a reading is at most 70 seconds ahead.
 - The prose is written by `research.write_report_prose(home, report_id, title, short, sections)` after a run's report is recorded.
 
 ## Browser events (on `window`)
@@ -54,7 +54,7 @@ Old reports have no `ReportWriting`. They still show: the report's own `text` is
 
 ## The Talk hand-off
 
-People ask for research in Talk. Talk calls `CrewWrites.start_from_talk(person, question, turn_id, quote_id=None, follows_up=None)`: a research pass whose new report is `ASKED_IN` the turn holding the question, and `FOLLOWS_UP` the older report when `follows_up` names one. Comparing is asked in Talk too: `CrewWrites.compare_writeup(person, report_ids, turn_id)` may write a report that `COMPARES` each of `report_ids`. Both are stubs until the hand-off piece is built.
+People ask for research in Talk. Talk calls `CrewWrites.start_from_talk(person, question, turn_id, quote_id=None, follows_up=None)`: a research pass whose new report is `ASKED_IN` the turn holding the question, and `FOLLOWS_UP` the older report when `follows_up` names one. Comparing is asked in Talk too: `CrewWrites.compare_writeup(person, report_ids, turn_id)` may write a report that `COMPARES` each of `report_ids`. Both are built (`docs/crew.md`, "Asked in Talk" and "Comparing"): each answers 202 as the crew start does, and the report appears on the shelf when the run ends. Neither takes settings.
 
 ## The honest limit
 
