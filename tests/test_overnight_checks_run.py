@@ -1,0 +1,270 @@
+"""The run's own check of a part at the merge (`gatekeeper.overnight.checks`, the switch `done_checks`): whole nights
+through the CLI with the stand-in `claude`, a stand-in that behaves differently when it is resumed, and a test command
+that fails until the resumed helper has fixed something. No model is called."""
+import json
+import os
+import subprocess
+import sys
+from datetime import datetime, timedelta
+
+import pytest
+
+from gatekeeper.overnight import checks, claude, codex, layout, procs, runner
+from gatekeeper.overnight.__main__ import main as overnight_main
+from test_hooks import CHOICE_MATCH, world  # noqa: F401  (world: a fixture)
+from test_overnight_codex import Standin, needs_codex
+from test_overnight_run import WRAPPER, add_list, kitchen, merges_of, one_part_night, say  # noqa: F401  (kitchen: a fixture)
+from test_always_on import ups  # noqa: F401  (the `ups` fixture)
+
+ON = {"RELATE_SWITCHES_ON": "overnight,done_checks"}
+PASS_LINES = "DONE-WHEN 1: PASS - ran curl, got 200\nDONE-WHEN 2: PASS - pytest, 3 passed"
+# the stand-in that is resumed: with `--resume` in its arguments it writes the file named in STANDIN_RESUME_WRITE
+# and ends with STANDIN_RESUME_EXTRA instead of STANDIN_RESULT_EXTRA
+RESUME_WRAPPER = WRAPPER.replace(
+    'extra = os.environ.get("STANDIN_RESULT_EXTRA")',
+    'extra = os.environ.get("STANDIN_RESUME_EXTRA" if "--resume" in args else "STANDIN_RESULT_EXTRA")\n'
+    'if "--resume" in args and os.environ.get("STANDIN_RESUME_WRITE"):\n'
+    '    open(os.environ["STANDIN_RESUME_WRITE"], "w").write("fixed\\n")')
+assert RESUME_WRAPPER != WRAPPER
+FAILS_UNTIL_FIXED = ('import os, sys\n'
+                     'if not os.path.exists("fixed.txt"):\n'
+                     '    print("expected 3, got 2")\n'
+                     '    sys.exit(1)\n')
+
+
+def use_resume_wrapper(kitchen, test_script=FAILS_UNTIL_FIXED):
+    wrap = kitchen.world.tmp / "standin_claude_wrap.py"
+    wrap.write_text(RESUME_WRAPPER)
+    script = kitchen.world.tmp / "check_fixed.py"
+    script.write_text(test_script)
+    kitchen.test_cmd = f"{sys.executable} {script}"
+
+
+def _night(kitchen, env, **more):
+    until = (datetime.now() + timedelta(minutes=2)).isoformat(timespec="seconds")
+    done = kitchen.cli(*kitchen.argv("--foreground", parts=(CHOICE_MATCH,), until=until, **more), env=env)
+    assert done.returncode == 0, done.stdout + done.stderr
+    return done
+
+
+def test_a_part_whose_items_pass_but_whose_test_fails_hears_the_line_and_merges_after_the_fix(kitchen, capsys):
+    use_resume_wrapper(kitchen)
+    add_list(kitchen, capsys)
+    _night(kitchen, {**ON, "STANDIN_RESULT_EXTRA": PASS_LINES + "\nCHANGED: shift-tables.txt",
+                     "STANDIN_RESUME_WRITE": "fixed.txt",
+                     "STANDIN_RESUME_EXTRA": PASS_LINES + "\nCHANGED: fixed.txt"})
+    (record,) = kitchen.records()
+    run = kitchen.run()
+    first, second = record["checks"]
+    assert (first["round"], first["passed"], first["then"]) == (1, False, "sent-back")
+    assert "expected 3, got 2" in first["failing"][0] and "expected 3, got 2" in first["results"][0]["line"]
+    assert first["results"][0]["kind"] == "tests" and first["results"][0]["passed"] is False
+    assert (second["round"], second["passed"], second["then"]) == (2, True, "merged")
+    assert [r["kind"] for r in second["results"]] == ["tests", "files"]
+    assert record["end_reason"] == "finished" and record["merge"] and record["resumed_at"]
+    # the same session, resumed, with the failing line in what it was told
+    argv = record["argv"]
+    assert "--resume" in argv and "--session-id" not in argv and argv[argv.index("--resume") + 1] == record["session"]
+    message = argv[argv.index("-p") + 1]
+    assert "expected 3, got 2" in message and message == (run.helper(1).root / "prompt-2.md").read_text().rstrip("\n")
+    assert message.startswith("The run checked your part before counting it done, and this did not pass:\n- ")
+    assert (run.helper(1).root / "exit-1.json").is_file()
+    assert len(merges_of(kitchen.repo, kitchen.data()["integration_branch"])) == 1
+    text = run.log.read_text()
+    assert "sent back once: " in text and "check failed: " in text and "checked: 2 tests passed" not in text
+    assert "checked: 1 test passed" in text
+    # the stream holds both of the helper's turns
+    assert (run.helper(1).root / "stream.txt").read_text().count('"type": "result"') == 2
+
+
+def test_a_test_that_keeps_failing_gives_the_part_back_and_it_is_not_started_again(kitchen, capsys):
+    use_resume_wrapper(kitchen)
+    add_list(kitchen, capsys)
+    _night(kitchen, {**ON, "STANDIN_RESULT_EXTRA": PASS_LINES, "STANDIN_RESUME_EXTRA": PASS_LINES})
+    (record,) = kitchen.records()  # one helper only: the part is not started again tonight
+    first, second = record["checks"]
+    assert (first["then"], second["then"]) == ("sent-back", "given-back")
+    assert second["passed"] is False and "expected 3, got 2" in second["failing"][0]
+    assert record["end_reason"] == "checks-failed" and record["merge"] is None
+    assert merges_of(kitchen.repo, kitchen.data()["integration_branch"]) == []
+    assert layout.read_jsonl(kitchen.run().merges)[-1]["merged"] is False
+    assert "given back: " in kitchen.run().log.read_text()
+
+
+def test_a_report_naming_a_file_its_branch_does_not_change_is_sent_back_with_one_line(kitchen, capsys):
+    use_resume_wrapper(kitchen, test_script="")  # the test command always passes
+    add_list(kitchen, capsys)
+    _night(kitchen, {**ON, "STANDIN_RESULT_EXTRA": PASS_LINES + "\nCHANGED: src/not_there.py",
+                     "STANDIN_RESUME_EXTRA": PASS_LINES + "\nCHANGED: shift-tables.txt"})
+    (record,) = kitchen.records()
+    first, second = record["checks"]
+    assert first["then"] == "sent-back" and first["failing"] == [
+        "your report names src/not_there.py, which your branch does not change"]
+    assert [(r["kind"], r["passed"]) for r in first["results"]] == [("tests", True), ("files", False)]
+    assert first["results"][1]["not_touched"] == ["src/not_there.py"]
+    message = (kitchen.run().helper(1).root / "prompt-2.md").read_text()
+    assert message.count("\n- ") == 1 and "- your report names src/not_there.py, which your branch does not change" in message
+    assert second["passed"] is True and second["then"] == "merged"
+    assert second["results"][-1]["kind"] == "files" and second["results"][-1]["passed"] is True
+    assert record["merge"] and record["end_reason"] == "finished"
+
+
+def test_all_passing_on_the_first_round_merges_with_one_round(kitchen, capsys):
+    add_list(kitchen, capsys)
+    _night(kitchen, {**ON, "STANDIN_RESULT_EXTRA": PASS_LINES + "\nCHANGED: shift-tables.txt"})
+    (record,) = kitchen.records()
+    (only,) = record["checks"]
+    assert (only["round"], only["passed"], only["then"], only["failing"]) == (1, True, "merged", [])
+    assert [(r["kind"], r["passed"]) for r in only["results"]] == [("tests", True), ("files", True)]
+    assert record["merge"] and "resumed_at" not in record
+    assert not (kitchen.run().helper(1).root / "prompt-2.md").exists()
+    assert "checked: 1 test passed" in kitchen.run().log.read_text()
+
+
+def test_a_report_naming_no_files_is_not_a_fail(kitchen, capsys):
+    add_list(kitchen, capsys)
+    _night(kitchen, {**ON, "STANDIN_RESULT_EXTRA": PASS_LINES})
+    (record,) = kitchen.records()
+    (only,) = record["checks"]
+    assert only["passed"] is True and only["results"][1]["passed"] is None and record["merge"]
+
+
+def test_with_the_switch_off_a_failing_test_gives_todays_result(kitchen, capsys):
+    use_resume_wrapper(kitchen)
+    add_list(kitchen, capsys)
+    one_part_night(kitchen, PASS_LINES)
+    (record,) = kitchen.records()
+    run = kitchen.run()
+    assert "checks" not in record and "resumed_at" not in record and record["merge"] is None
+    assert record["end_reason"] == "finished"
+    assert "CHANGED" not in run.helper(1).prompt.read_text()
+    assert not (run.helper(1).root / "prompt-2.md").exists()
+    assert "--resume" not in record["argv"] and kitchen.data()["settings"]["checks"] is False
+    assert layout.read_jsonl(run.merges)[-1]["merged"] is False
+    assert "check failed" not in run.log.read_text()
+
+
+def test_the_prompt_asks_for_the_changed_lines_only_with_the_switch_on(kitchen, capsys):
+    add_list(kitchen, capsys)
+    _night(kitchen, ON)
+    on_prompt = kitchen.run().helper(1).prompt.read_text()
+    assert "`CHANGED: <path>`" in on_prompt and "before it counts the part done." in on_prompt
+    assert kitchen.data()["settings"]["checks"] is True
+
+
+def test_send_back_is_refused_outside_the_runners_own_process_and_after_the_first_round(kitchen, tmp_path):
+    class Fake:
+        data = {"runner_pid": os.getpid() + 1}
+        stop_reason = None
+        environ = {}
+        settings = {}
+
+        def look_for_stop(self):
+            pass
+
+    record = {"n": 1, "part": {"id": "p", "title": "t"}, "program": "claude", "session": "s", "argv": ["x", "-p", "m"],
+              "worktree": str(tmp_path)}
+    assert checks.send_back(Fake(), record, {"round": 1, "failing": ["x"]}) is False  # not the runner's own process
+    Fake.data = {"runner_pid": os.getpid()}
+    assert checks.send_back(Fake(), record, {"round": 2, "failing": ["x"]}) is False  # only the first round
+    Fake.stop_reason = "stopped"
+    assert checks.send_back(Fake(), record, {"round": 1, "failing": ["x"]}) is False  # the run is stopping
+
+
+def test_the_claude_resume_list_changes_only_the_prompt_and_the_session_flag():
+    argv = claude.build_argv("claude", "the prompt", "sess-1", "m", "/sock", None, None, ())
+    new = checks.claude_resume_argv(argv, "the message")
+    assert new[new.index("-p") + 1] == "the message" and "--session-id" not in new
+    assert new[new.index("--resume") + 1] == "sess-1"
+    rest = [a for a in argv if a not in ("--session-id", "the prompt")]
+    assert [a for a in new if a not in ("--resume", "the message")] == rest
+    assert checks.claude_resume_argv(["claude", "--session-id", "s"], "m") is None  # no -p
+
+
+def test_the_codex_resume_list_keeps_the_no_network_flags_and_gives_the_sandbox_back_as_config(tmp_path):
+    argv = codex.build_argv("codex", "(the prompt: prompt.md)", tmp_path, "gpt-5.5", ["-c", "model_provider=\"standin\""])
+    new = checks.codex_resume_argv(argv, "thread-1", "the message")
+    at = new.index("exec")
+    assert new[at:at + 3] == ["exec", "resume", "thread-1"] and new[-1] == "the message"
+    assert "-s" not in new and "-C" not in new and "workspace-write" not in new  # `resume` takes neither
+    assert "sandbox_workspace_write.network_access=false" in new
+    assert new[new.index('sandbox_mode="workspace-write"') - 1] == "-c"
+    assert "--dangerously-bypass-hook-trust" in new and "--json" in new and "gpt-5.5" in new
+    assert "(the prompt: prompt.md)" not in new
+    assert checks.codex_resume_argv(["codex"], "t", "m") is None
+
+
+# ---- a Codex helper resumed through `codex exec resume` ---------------------------------------
+
+@needs_codex
+def test_a_codex_helper_is_resumed_in_the_same_thread_with_the_workspace_write_sandbox_and_no_network(
+        world, ups, monkeypatch):
+    import signal
+    from test_overnight_codex import REAL_CODEX, context, git, shared_repo, wait_until
+    from test_hooks import sign, start
+    from test_changes import first
+    up = start(world, ups)
+    sign(world, up, first())
+    repo = shared_repo(world)
+    wt = world.tmp / "wt"
+    git("worktree", "add", "-q", "-b", "overnight/x/part", str(wt), cwd=repo)
+    codex_home = world.tmp / "codex-home"
+    codex_home.mkdir()
+    standin = Standin(world.tmp)
+    extra_env = {"OPENAI_API_KEY": "dummy", "CODEX_HOME": str(codex_home)}
+    ctx = context(world, repo, wt, world.tmp / "run", world.tmp / "home", settings={"codex_cmd": REAL_CODEX},
+                  environ={**os.environ, **extra_env})
+    paths = ctx.run.helper(1)
+    real_env = codex.helper_env
+    monkeypatch.setattr(codex, "helper_env", lambda environ: {**real_env(environ), **extra_env})  # the stand-in's dummy key
+
+    class Night:  # what `send_back` reads of the runner's `Night`
+        data = {"runner_pid": os.getpid()}
+        stop_reason = None
+        environ = {**os.environ, **extra_env}
+        settings = {}
+        run = ctx.run
+
+        def look_for_stop(self):
+            pass
+
+        def say(self, line):
+            self.said = line
+
+    pids = []
+    try:
+        record = codex.start_with(ctx, model="gpt-5.5", extra=standin.flags(), env_extra=extra_env)
+        pids.append(record["pid"])
+        wait_until(paths.exit.is_file, "the first turn to end")
+        assert codex.end_reason(paths) == "finished"
+        record["session"] = codex.thread_id(paths)
+        record["ended_at"], record["end_reason"] = layout.utc_now(), "finished"
+        rnd = {"round": 1, "failing": ["the run's test command failed: expected 3, got 2"]}
+        night = Night()
+        assert checks.send_back(night, record, rnd) is True
+        pids.append(record["pid"])
+        assert night.said.endswith("sent back once: the run's test command failed: expected 3, got 2")
+        wait_until(paths.exit.is_file, "the resumed turn to end")
+        assert codex.end_reason(paths) == "finished", paths.stderr.read_text()
+        # the same thread: its history was sent again with the new message on the end
+        assert record["argv"][record["argv"].index("exec") + 1:record["argv"].index("exec") + 3] == ["resume", record["session"]]
+        assert record["ended_at"] is None and record["pid"] == pids[1] and record["resumed_at"]
+        assert (paths.root / "exit-1.json").is_file()
+        stream = [json.loads(line) for _, line in procs.read_stamped(paths.stream) if line.startswith("{")]
+        assert sum(e.get("type") == "turn.completed" for e in stream) == 2
+        requests = sorted(standin.out.glob("request-*.json"))
+        last = json.loads(requests[-1].read_text())
+        text = json.dumps(last)
+        assert "expected 3, got 2" in text
+        # the resumed turn was told the sandbox as the first start had it
+        assert "workspace-write" in text and "Network access is restricted" in text, text[:3000]
+        first_text = json.dumps(json.loads(requests[0].read_text()))
+        assert "workspace-write" in first_text and "Network access is restricted" in first_text
+    finally:
+        standin.stop()
+        for pid in pids:
+            if pid and procs.any_left(pid):
+                try:
+                    os.killpg(pid, signal.SIGTERM)
+                except ProcessLookupError:
+                    pass
