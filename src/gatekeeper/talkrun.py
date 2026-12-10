@@ -83,49 +83,7 @@ _TAIL = r"(?:\s*,?\s*please)?\s*[.!]*"   # outside the backticks only
 TESTS = (re.compile(r"(?:please\s+)?tests?\s*:\s*`(?P<cmd>[^`]+)`" + _TAIL, re.I),
          re.compile(r"(?:please\s+)?test\s+with\s+`(?P<cmd>[^`]+)`" + _TAIL, re.I),
          re.compile(r"(?:please\s+)?use\s+`(?P<cmd>[^`]+)`\s+for\s+tests?" + _TAIL, re.I))
-GIVE = "Done: {part} goes to {helper}."  # stand-in words (picks page)
-DONE_BACK = "Done: {part} is taken back from every laptop."  # stand-in words (picks page)
-BACK_WHY = "Asked for in Talk: “{words}”"
-BASIS = "{person} asked for this in Talk."  # stand-in words (picks page)
-
-NO_LAPTOP_NAMED = "I do not know a laptop called {name}, so nothing was changed."  # stand-in words (picks page)
-NO_PART = "I do not know a part called {name}, so nothing was changed."  # stand-in words (picks page)
-NO_HELPER = "I do not know a helper called {name}, so nothing was changed."  # stand-in words (picks page)
-TWO_HELPERS = "More than one helper is called {name}; say its id, so nothing was changed."  # stand-in words (picks page)
-NO_HELPER_LAPTOP = "{name}'s laptop is not known, so nothing was changed."  # stand-in words (picks page)
-BAD_TIME = "I could not read {text} as a time, so nothing was changed."  # stand-in words (picks page)
-TOO_SOON = "That is less than 15 minutes from now, so nothing was changed."  # stand-in words (picks page)
-TOO_FAR = "That is more than 24 hours from now, so nothing was changed."  # stand-in words (picks page)
-BAD_NUMBER = "Helpers at once must be from 1 to 4, so nothing was changed."  # stand-in words (picks page)
-NO_PLAN = "I could not read the plan just now, so nothing was changed."  # stand-in words (picks page)
-NO_HANDOUTS = handout.NO_KINDS
-
-_EVERY = {"everyone", "everybody", "every", "all", "our", "us", "the team", "team", "every laptop", "all laptops",
-          "everyone's laptop", "our laptop", "our laptops", "every laptops"}
-_FRACTIONS = {"half": 50, "a third": 33, "one third": 33, "a quarter": 25, "one quarter": 25, "a fifth": 20, "one fifth": 20,
-              "a tenth": 10, "one tenth": 10}
-_NUMBERS = {"one": 1, "two": 2, "three": 3, "four": 4}
-
-# ---- the grammar --------------------------------------------------------------------------------------
-
-_WHEN = r"(?:\s+(?:tonight|tomorrow|today))?"
-_LAP = (r"(?:\s+on\s+(?P<lap>every\s+laptop|everyone(?:'s)?(?:\s+laptop)?|all\s+laptops|our\s+laptops?"
-        r"|[a-z0-9][\w-]*(?:'s)?(?:\s+laptop)?))?")
-_NUM = r"\d+|one|two|three|four"
-_AMT = r"(?P<amt>half|(?:a|one)\s+(?:third|quarter|fifth|tenth)|\d{1,3}\s*%)"
-
-STOP = re.compile(r"(?:stop|end)(?:\s+all-?nighter)?\s+at\s+(?P<h>\d{1,2})(?::(?P<m>\d{2}))?\s*(?P<ap>[ap]\.?m\.?)?" + _WHEN, re.I)
-CODEX_OFF = re.compile(r"(?:don'?t\s+use|do\s+not\s+use|no|stop\s+using)\s+codex" + _WHEN + _LAP, re.I)
-CODEX_ON = re.compile(r"use\s+codex" + _WHEN + _LAP, re.I)
-KEEP = re.compile(r"keep\s+" + _AMT + r"\s+of\s+(?:(?P<who>[\w-]+)'s|(?P<our>our))\s+(?:weekly\s+)?(?:week|usage)", re.I)
-LEAVE = re.compile(r"leave\s+(?P<who>[\w-]+)\s+" + _AMT, re.I)
-HELPERS = re.compile(r"(?:run\s+(?P<n>" + _NUM + r")\s+helpers?(?:\s+at\s+once)?|(?P<n2>" + _NUM + r")\s+helpers?\s+at\s+once)"
-                     + _LAP, re.I)
-NO_TESTS = re.compile(r"no\s+tests?(?:\s+command)?", re.I)
-TESTS = (re.compile(r"tests?\s*:\s*`?(?P<cmd>[^`]+?)`?", re.I),
-         re.compile(r"test\s+with\s+`(?P<cmd>[^`]+)`\s*[.!]*", re.I),
-         re.compile(r"use\s+`(?P<cmd>[^`]+)`\s+for\s+tests?\s*[.!]*", re.I))
-GIVE = re.compile(r"(?:give|hand)\s+(?P<rest>.+)", re.I)
+GIVE = re.compile(r"(?:give|hand)\s+(?P<rest>.+\s+to\s+.+)", re.I)
 BACK = (re.compile(r"take\s+(?P<part>.+?)\s+back", re.I), re.compile(r"(?:don'?t|do\s+not)\s+build\s+(?P<part>.+)", re.I))
 
 
@@ -283,6 +241,7 @@ def _amount(raw: str) -> tuple[str, str]:
 
 def _change(root, person, words, setting, value, laptop) -> None:
     try:
+        runchange.check_value(setting, value)
         runchange.record(root, setting, value, laptop=laptop, by=person, why=" ".join(words.split()))
     except runchange.RunChangeError as e:
         raise Refused(str(e)) from None
