@@ -125,6 +125,55 @@ def test_the_reading_route_records_a_reading_at_most_every_two_seconds_and_refus
     assert status == 422 and "--person" in answer["reason"]
 
 
+def test_a_reading_takes_the_screens_own_time_with_milliseconds_renewals_six_minutes_ahead_and_a_closing_reading(world, ups):
+    report, _ = one_report(world, ups)
+
+    def browser(seconds):   # `new Date(Date.now() + ms).toISOString()`: milliseconds and a Z
+        return (datetime.now(timezone.utc) + timedelta(seconds=seconds)).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+    for seconds in (360, 0, -1):   # the open and renewal (6 minutes), the closing reading (now), a moment that already passed
+        until = browser(seconds)
+        research.record_reading(world.laptop, "jonathan", report, until)
+    stored = [r["until"] for r in rows(world, "MATCH (r:Reading) RETURN r.until AS until ORDER BY r.at, r.id")]
+    assert len(stored) == 3 and all(len(u) == 20 and u.endswith("Z") and "." not in u for u in stored)   # kept without milliseconds
+    research.record_reading(world.laptop, "jonathan", report, stamp(7 * 60 - 5))   # the cap is 7 minutes
+    for until in (stamp(7 * 60 + 30), browser(600), "2026-12-10T17:00:00.Z", "2026-12-10T17:00:00.1234567Z", "2026-12-10 17:00:00Z"):
+        with pytest.raises(research.BadInput):
+            research.record_reading(world.laptop, "jonathan", report, until)
+    assert rows(world, "MATCH (r:Reading) RETURN count(r) AS n")[0]["n"] == 4
+
+
+def test_a_quote_that_crosses_a_footnote_mark_is_kept_in_raw_offsets(world, ups):
+    import re
+    report, sections = one_report(world, ups)
+    turn = a_talk_turn(world)
+    sec = next(s for s in sections if re.search(r"\[\^[^\]\s]+\]", s["text"]))
+    m = re.search(r"\[\^[^\]\s]+\]", sec["text"])
+    start, end = max(0, m.start() - 6), min(len(sec["text"]), m.end() + 6)
+    raw = sec["text"][start:end]
+    assert "[^" in raw
+    seen = re.sub(r"\[\^[^\]\s]+\]", "", raw)   # what a person saw: no mark
+    quote = research.record_quote(world.laptop, "jonathan", sec["id"], start, end, seen, "", turn)
+    [q] = rows(world, "MATCH (q:Quote {id: $q}) RETURN q.start AS start, q.end AS end, q.text AS text", q=quote)
+    assert (q["start"], q["end"]) == (str(start), str(end)) and "[^" not in q["text"]
+    with pytest.raises(research.BadInput):   # a passage that is not the slice, even with marks out
+        research.record_quote(world.laptop, "jonathan", sec["id"], start, end, seen + " and more", "", turn)
+
+
+def test_the_footnotes_number_across_the_short_version_then_the_sections_and_uncited_notes_are_listed(world, ups, page):
+    report, _ = one_report(world, ups)
+    old = item(world, "ResearchReport", {"stopped_by": "compared", "text": "Old.", "suggestions": "[]", "marks": "[]"})
+    first, second = [r["id"] for r in rows(world, "MATCH (n:ResearchNote) RETURN n.id AS id ORDER BY id")[:2]]
+    loose = item(world, "ResearchNote", {"title": "A note nobody cites", "summary": "s", "address": "crew:x", "sha256": "0" * 64, "read": "2026-12-10T10:00:00Z", "at": "2026-12-10T10:00:00Z"})
+    research.write_report_prose(world.laptop, old, "Title", f"Short claim[^{second}].", [{"heading": "A", "text": f"Then[^{first}] and again[^{second}]."}])
+    shelf = page().research()["shelf"]
+    mine = next(r for r in shelf["reports"] if r["id"] == old)
+    assert [(s["n"], s["note_id"]) for s in mine["sources"]] == [(1, second), (2, first)]   # the short version's mark is number 1
+    cited = {s["note_id"] for r in shelf["reports"] for s in r["sources"]}
+    assert loose in shelf["notes_uncited"] and cited.isdisjoint(shelf["notes_uncited"])
+    body = page().research()
+    assert {n["id"] for n in body["notes"]} >= set(shelf["notes_uncited"]) | cited
+
+
 # ---- the shelf read --------------------------------------------------------------------------------
 
 def test_the_shelf_is_read_in_the_contracts_shape_for_a_report_its_follow_up_a_comparison_two_peoples_quotes_a_reading_and_an_old_report(world, ups, page):

@@ -17,7 +17,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import crew, hooks, research
+from . import crew, hooks, research, researchstate
 from .appwrites import WriteError
 from .client import GatekeeperDown, NoAnswer
 from .schema import ITEM_ID
@@ -163,7 +163,7 @@ def runs_view(root: Path, runs: list[dict]) -> list[dict]:
             r["running"] = r["report"] is None and crew.is_runner(state, copy)
             by_name = state.get("jobs") if isinstance(state.get("jobs"), dict) else {}
             jobs = []
-            for j in r["jobs"] or [{"name": n, "checklist": []} for n in by_name]:
+            for j in r["jobs"] or [{"name": n, "topic": researchstate.job_topic(n), "checklist": []} for n in by_name]:
                 live = by_name.get(j["name"])
                 if not isinstance(live, dict):
                     jobs.append(j)
@@ -172,7 +172,7 @@ def runs_view(root: Path, runs: list[dict]) -> list[dict]:
                 if status == "done" and r["running"] and (live.get("round") or 0) < (state.get("round") or 0):
                     status = "sat out"
                 checklist = [{"item": c["item"], "done": bool(c.get("done"))} for c in live.get("checklist", []) if isinstance(c, dict)]
-                jobs.append({"name": j["name"], "status": status if status in ("running", "done", "sat out", "stopped", "failed") else None,
+                jobs.append({"name": j["name"], "topic": j.get("topic") or researchstate.job_topic(j["name"]), "status": status if status in ("running", "done", "sat out", "stopped", "failed") else None,
                              "checklist": checklist or j["checklist"]})
             r["jobs"] = jobs
         out.append(r)
@@ -267,26 +267,51 @@ class CrewWrites:
                 raise WriteError(400, f"{what} is not an id")
 
     def start_from_talk(self, person: str, question: str, turn_id: str, quote_id: str | None = None,
-                        follows_up: str | None = None) -> tuple[int, dict]:
+                        follows_up: str | None = None) -> dict:
         """Start a research pass for a question asked in the Talk turn `turn_id` (the Talk research hand-off,
         docs/research-shelf.md), with the run's defaults and no settings. The run is `ASKED_IN` that turn and so is its
         report; when `follows_up` names an earlier report the new one `FOLLOWS_UP` it, and `quote_id` names the `Quote`
-        the question came from (its passage goes into what the crew is told). Answers as `start` does (202, 409, 422), and
-        400 for a question or id that is not usable."""
-        if not isinstance(person, str) or not person.strip():
-            raise WriteError(422, "there is no person to run the research for")
-        if not isinstance(question, str) or not question.strip() or len(question.strip()) > QUESTION_MAX:
-            raise WriteError(400, f"the question must be text of 1 to {QUESTION_MAX} characters")
-        self._ids(turn_id=turn_id)
-        for what, value in (("quote_id", quote_id), ("follows_up", follows_up)):
-            if value is not None:
-                self._ids(**{what: value})
-        flags = [f"--question={question.strip()}", "--asked-in", turn_id]
-        if quote_id:
-            flags += ["--quote-id", quote_id]
-        if follows_up:
-            flags += ["--follows-up", follows_up]
-        return self._spawn(person.strip(), flags, guard=True)
+        the question came from (its passage goes into what the crew is told). Answers `{"started": bool, "why": text or
+        None, "pid": runner process id or None}`: it checks every precondition it can before it starts (the question and
+        ids, the person, the kinds and the helper slip, the turn, the report and the quote in the graph, a run already
+        going or being started, the claude command) and `started` is false with `why` in one plain line when one fails;
+        it never raises for a refusal. A runner that still refuses leaves its words as `last_error`."""
+        try:
+            if not isinstance(person, str) or not person.strip():
+                raise WriteError(422, "there is no person to run the research for")
+            if not isinstance(question, str) or not question.strip() or len(question.strip()) > QUESTION_MAX:
+                raise WriteError(400, f"the question must be text of 1 to {QUESTION_MAX} characters")
+            self._ids(turn_id=turn_id)
+            for what, value in (("quote_id", quote_id), ("follows_up", follows_up)):
+                if value is not None:
+                    self._ids(**{what: value})
+            self._precheck(person.strip(), question.strip(), turn_id, quote_id, follows_up)
+            flags = [f"--question={question.strip()}", "--asked-in", turn_id]
+            if quote_id:
+                flags += ["--quote-id", quote_id]
+            if follows_up:
+                flags += ["--follows-up", follows_up]
+            status, body = self._spawn(person.strip(), flags, guard=True)
+        except WriteError as e:
+            return {"started": False, "why": str(e), "pid": None}
+        return {"started": True, "why": None, "pid": body.get("pid")}
+
+    def _precheck(self, person: str, question: str, turn_id: str, quote_id, follows_up) -> None:
+        """The refusals the runner would make, found before it starts: raises WriteError with the runner's own words."""
+        command = claude_command()
+        standin = "crew_standin" in command
+        opts = {"asked_in": turn_id, "question": question, "follows_up": follows_up, "quote_id": quote_id, "idea": None,
+                "person": person, "jobs": None, "claude": command, "standin": True}   # the claude command is looked at below, cached
+        try:
+            crew.preflight(self.root, opts)
+        except crew.CrewError as e:
+            raise WriteError(422, str(e)) from None
+        except (hooks.HooksError, OSError, ValueError) as e:
+            raise WriteError(422, f"the run could not be checked ({e})") from None
+        if not standin:
+            why = _CLAUDE.why_not(command)
+            if why:
+                raise WriteError(422, why)
 
     def compare_writeup(self, person: str, report_ids: list[str], turn_id: str) -> tuple[int, dict]:
         """Write one report that `COMPARES` each of `report_ids` (two or more), asked in the Talk turn `turn_id`

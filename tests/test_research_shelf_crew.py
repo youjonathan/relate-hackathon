@@ -7,6 +7,7 @@ Passkeys are software passkeys, so these tests show the checks work, not that a 
 import copy
 import json
 import re
+import subprocess
 
 import pytest
 
@@ -149,9 +150,8 @@ def test_start_from_talk_and_compare_refuse_what_is_not_usable(tmp_path):
     turn = "talkturn-laptop-0123456789abcdef"
     for args in (("", "q", turn), ("jonathan", "", turn), ("jonathan", "x" * 1001, turn), ("jonathan", "q", "not an id"),
                  ("jonathan", "q", turn, "bad id"), ("jonathan", "q", turn, None, "bad id")):
-        with pytest.raises(WriteError) as e:
-            w.start_from_talk(*args)
-        assert e.value.status in (400, 422), args
+        answer = w.start_from_talk(*args)   # a refusal is an answer, never an error
+        assert answer["started"] is False and answer["why"] and answer["pid"] is None, args
     r1, r2 = "researchreport-laptop-aaaaaaaa", "researchreport-laptop-bbbbbbbb"
     for args in (("jonathan", [r1], turn), ("jonathan", [r1, r1], turn), ("jonathan", [r1, "x y"], turn), ("jonathan", [r1, r2], "x y"),
                  ("jonathan", "nope", turn), ("", [r1, r2], turn)):
@@ -169,8 +169,8 @@ def test_start_from_talk_starts_a_run_with_the_defaults_and_compare_writeup_make
         monkeypatch.setenv(k, v)
     writes = crewwrites.CrewWrites(world.laptop, JONATHAN)
     turn = a_talk_turn(world)
-    status, answer = writes.start_from_talk(JONATHAN, "Is the rival really close?", turn)
-    assert status == 202 and isinstance(answer["pid"], int)
+    answer = writes.start_from_talk(JONATHAN, "Is the rival really close?", turn)
+    assert answer["started"] is True and answer["why"] is None and isinstance(answer["pid"], int)
     first = wait_for(lambda: rows(world, "MATCH (x:ResearchReport)-[:ASKED_IN]->(:TalkTurn {id: $t}) RETURN x.id AS id", t=turn), "the first report", 120)[0]["id"]
     [run] = rows(world, "MATCH (r:ResearchRun)-[:ASKED_IN]->(:TalkTurn {id: $t}) RETURN r.id AS id, r.rules AS rules", t=turn)
     rules = json.loads(run["rules"])
@@ -179,8 +179,8 @@ def test_start_from_talk_starts_a_run_with_the_defaults_and_compare_writeup_make
     turn2 = a_talk_turn(world, "And the other angle?")
     _, sections = prose_of(world, first)
     quote = research.record_quote(world.laptop, JONATHAN, sections[1]["id"], 0, 12, sections[1]["text"][:12], "", turn2)
-    status, _ = writes.start_from_talk(JONATHAN, "And the other angle?", turn2, quote_id=quote, follows_up=first)
-    assert status == 202
+    answer = writes.start_from_talk(JONATHAN, "And the other angle?", turn2, quote_id=quote, follows_up=first)
+    assert answer["started"] is True
     second = wait_for(lambda: rows(world, "MATCH (x:ResearchReport)-[:FOLLOWS_UP]->(:ResearchReport {id: $p}) RETURN x.id AS id", p=first), "the follow-up", 120)[0]["id"]
     assert (second, turn2) in links(world, "ASKED_IN", "ResearchReport")
     wait_for(lambda: not crew.running_run(world.laptop.resolve()), "the second run to end", 60)
@@ -239,3 +239,40 @@ def test_the_prose_builder_keeps_known_marks_trims_at_a_word_and_never_inside_a_
     assert cut and "[^" not in text and len(text) <= 2000
     empty, _ = crew.build_prose({}, notes, "the runner's own line", "2026-12-09T10:00:00Z")
     assert empty == {"title": "Research of 9 December", "short": "the runner's own line", "sections": []}
+
+
+# ---- R7: a refused start says why ------------------------------------------------------------------
+
+def test_start_from_talk_says_why_before_starting_for_a_missing_turn_a_run_going_and_a_missing_claude(world, ups, monkeypatch):
+    ready(world, ups)
+    for k, v in {**stand_in_env(world, FULL), "RELATE_CREW_CLAUDE": CLAUDE, "PYTHONPATH": ENV["PYTHONPATH"]}.items():
+        monkeypatch.setenv(k, v)
+    writes = crewwrites.CrewWrites(world.laptop, JONATHAN)
+    before = len(list((world.tmp / "crew").glob("runner-*.log"))) if (world.tmp / "crew").exists() else 0
+    gone = writes.start_from_talk(JONATHAN, "Is the rival really close?", "talkturn-laptop-00000000")   # a turn that is not there
+    assert gone["started"] is False and "talkturn-laptop-00000000" in gone["why"] and gone["pid"] is None
+    after = len(list((world.tmp / "crew").glob("runner-*.log"))) if (world.tmp / "crew").exists() else 0
+    assert after == before   # nothing was started to find that out
+    nobody = writes.start_from_talk("nobody", "Is the rival really close?", a_talk_turn(world))
+    assert nobody["started"] is False and "nobody" in nobody["why"]
+    sleeper = subprocess.Popen(["sleep", "60"])   # a start still under way, as `_spawn` keeps it
+    try:
+        writes._starting = sleeper
+        again = writes.start_from_talk(JONATHAN, "And again?", a_talk_turn(world, "A second question"))
+        assert again["started"] is False and "being started" in again["why"] and again["pid"] is None
+    finally:
+        sleeper.kill()
+        sleeper.wait()
+        writes._starting = None
+    # a claude command that does not run is named before anything starts
+    monkeypatch.setenv("RELATE_CREW_CLAUDE", "/nonexistent/claude")
+    crewwrites._CLAUDE._at = None
+    missing = writes.start_from_talk(JONATHAN, "Is it still close?", a_talk_turn(world, "Third"))
+    assert missing["started"] is False and "claude" in missing["why"].lower()
+
+
+def test_a_job_row_has_a_topic_in_plain_words_never_the_internal_name():
+    for name in crew.JOBS:
+        topic = researchstate.job_topic(name)
+        assert topic and name not in topic and topic != "the idea", name
+    assert researchstate.job_topic("something-new") == "the idea"

@@ -281,6 +281,21 @@ def _ids(value) -> list[str]:
     return [x for x in value if isinstance(x, str)] if isinstance(value, list) else []
 
 
+JOB_TOPICS = {   # what each crew job looks into, in the words a person reads (stand-in words (picks page))
+    "rules": "the event's rules and its judges",  # stand-in words (picks page)
+    "field": "the other entries and the ideas nobody took",  # stand-in words (picks page)
+    "problem": "what people say about the problem",  # stand-in words (picks page)
+    "review-1": "the strongest case against the idea",  # stand-in words (picks page)
+    "review-2": "a second, separate case against the idea",  # stand-in words (picks page)
+    "judge": "how the scoring lines would go",  # stand-in words (picks page)
+}
+
+
+def job_topic(name) -> str:
+    """What the crew job `name` looks into, never its internal name."""
+    return JOB_TOPICS.get(name, "the idea")  # stand-in words (picks page)
+
+
 def read_runs(conn, kinds, notes: list[dict]) -> list[dict]:
     """The crew's runs newest first, as the stored record gives them, without what only this laptop knows
     (`running`, `here`, `cost_usd`, `round` and the jobs' live states: `pagedata` adds those from the
@@ -315,7 +330,7 @@ def read_runs(conn, kinds, notes: list[dict]) -> list[dict]:
     out = []
     for r in reader(RUNS):
         rules = _json_dict(r["rules"])
-        jobs = [{"name": j["job"], "status": None, "checklist": [{"item": str(i), "done": False} for i in _ids(j.get("checklist"))]}
+        jobs = [{"name": j["job"], "topic": job_topic(j["job"]), "status": None, "checklist": [{"item": str(i), "done": False} for i in _ids(j.get("checklist"))]}
                 for j in _json_list(r["jobs"]) if isinstance(j, dict) and isinstance(j.get("job"), str)]
         report = reports.get(r["id"])
         if report is not None:
@@ -633,16 +648,17 @@ def _digits_int(value) -> int:
 
 
 def read_shelf(conn, kinds, notes: list[dict], runs: list[dict], now: str | None = None) -> dict:
-    """The research shelf (docs/research-shelf.md): `{"reports": [...], "people": [...]}`, each report as the contract's
+    """The research shelf (docs/research-shelf.md): `{"reports": [...], "people": [...], "notes_uncited": [note ids]}`, each report as the contract's
     `{id, title, at, asked_by, asked_words, follows_up, compares, short, sections, sources, quotes, readers}`.
     Reports are newest first, each follow-up right after its parent (the follow-ups of one report newest first).
     `notes` is `read_notes`'s list and `runs` is `read_runs`'s. A report with no `ReportWriting` shows its
     `text` as the short version, no sections, and a title made from its date. A copy whose kinds have no
     `ReportWriting` answers `{"reports": [], "people": []}`. `readers` has one entry for each person who has read the
     report: their newest `Reading`'s time `at`, and `open` while its `until` is later than `now` (UTC text, default the
-    clock). `sources` number the notes the sections' footnote marks name, in order of first mark."""
+    clock). `sources` number the notes the footnote marks of the short version and then the sections name, in order of first
+    mark. `notes_uncited` lists the notes no report's prose cites (the screen shows such a note itself)."""
     if not kinds_have_shelf(kinds):
-        return {"reports": [], "people": []}
+        return {"reports": [], "people": [], "notes_uncited": []}
     from datetime import datetime, timezone
     now = now or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     reader = conn if isinstance(conn, Reader) else Reader(conn)
@@ -681,8 +697,9 @@ def read_shelf(conn, kinds, notes: list[dict], runs: list[dict], now: str | None
         sections = [{"id": x["id"], "heading": x["heading"] or "", "text": x["text"] or "", "order": _digits_int(x["ord"])} for x in secs]
         sources: list[dict] = []
         seen: dict[str, int] = {}
-        for sec in sections:
-            for m in re.finditer(r"\[\^([^\]\s]+)\]", sec["text"]):
+        short = (w["short"] if w and w["short"] is not None else h["text"]) or ""
+        for text in [short] + [sec["text"] for sec in sections]:   # numbered in reading order: the short version first
+            for m in re.finditer(r"\[\^([^\]\s]+)\]", text):
                 if m.group(1) not in seen:
                     seen[m.group(1)] = len(seen) + 1
                     n = note_by_id.get(m.group(1)) or {}
@@ -699,7 +716,7 @@ def read_shelf(conn, kinds, notes: list[dict], runs: list[dict], now: str | None
             follow = {"id": parent, "title": titles.get(parent) or parent, "quote": q["text"] if q else "", "words": q["words"] if q else ""}
         built[h["id"]] = {"id": h["id"], "title": titles[h["id"]], "at": h["at"] or "", "asked_by": h["asked_by"] or "",
                           "asked_words": h["asked_words"] or "", "follows_up": follow, "compares": sorted(compares.get(h["id"], [])),
-                          "short": (w["short"] if w and w["short"] is not None else h["text"]) or "", "sections": sections,
+                          "short": short, "sections": sections,
                           "sources": sources, "quotes": quotes, "readers": readers}
     children: dict[str, list[str]] = {}
     roots = []
@@ -724,4 +741,6 @@ def read_shelf(conn, kinds, notes: list[dict], runs: list[dict], now: str | None
     reports = [built[i] for i in order]
     names = sorted({r["asked_by"] for r in reports if r["asked_by"]} | {q["by"] for r in reports for q in r["quotes"] if q["by"]}
                    | {x["by"] for r in reports for x in r["readers"] if x["by"]})
-    return {"reports": reports, "people": [{"name": n, "colour": person_colour(n)} for n in names]}
+    cited = {s["note_id"] for r in reports for s in r["sources"]}
+    return {"reports": reports, "people": [{"name": n, "colour": person_colour(n)} for n in names],
+            "notes_uncited": sorted(n["id"] for n in notes if n["id"] not in cited)}
