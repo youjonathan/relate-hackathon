@@ -177,3 +177,5 @@ da708aa76dbe749884e5e64583c12907dbd79025:web/sessions/example/replay.json:generi
 f7abd44bd6c8472437b1a05adc90cdb812f61247:web/sessions/try/story.json:generic-api-key:1
 67b63d705c2a57cfc2e4985f85f1a55b31366390:web/sessions/example/replay.json:generic-api-key:1
 67b63d705c2a57cfc2e4985f85f1a55b31366390:web/sessions/try/story.json:generic-api-key:1
+# the vendored xterm.js 6.0.0 (MIT, unchanged): minified identifiers FourKeyMap and SequencerByKey, not keys
+f62845a0e4b45fb8f9591d2a6192fb5be06b19e8:src/gatekeeper/app/vendor/xterm/xterm.js:generic-api-key:1
