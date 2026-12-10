@@ -642,7 +642,7 @@ def test_a_pick_reads_question_tap_hand_off_next_in_the_order_it_happened(fullpa
     status, body = reply(fullpage, q["id"], "helper:agent-emma-claude1")
     assert status == 200, body
     assert _shape(body) == [("agent", "Keyboard row", False), ("agent", "emma-claude ", False), ("me", "emma-claude", False),
-                            ("agent", "Handed Keybo", True), ("agent", "Next: Who ta", True)]
+                            ("agent", "Handed out 1", False), ("agent", "Next: Who ta", True)]
     msgs = body["team"]["messages"]
     assert msgs[1]["text"].endswith("Who takes Keyboard row?") and msgs[1]["answered"] is True
     assert msgs[3]["edit"] and msgs[3]["note"].startswith("Brief for the helper")      # the brief note and "Edit the brief"
@@ -656,7 +656,7 @@ def test_a_pick_then_go_on_keeps_the_next_turn_and_the_new_question_comes_last(f
     status, body = reply(fullpage, by_id(body, "team", ":step")["id"], "go")
     assert status == 200, body
     assert _shape(body) == [("agent", "Keyboard row", False), ("agent", "emma-claude ", False), ("me", "emma-claude", False),
-                            ("agent", "Handed Keybo", True), ("agent", "Next: Who ta", False), ("me", "Go on", False),
+                            ("agent", "Handed out 1", False), ("agent", "Next: Who ta", False), ("me", "Go on", False),
                             ("agent", "Groundwork a", False), ("agent", "matthew-code", True)]
     msgs = body["team"]["messages"]
     assert msgs[4]["text"].endswith("After that, 5 more things wait.")
@@ -674,7 +674,7 @@ def test_a_pick_then_later_keeps_the_next_turn_and_the_question_after_it_does_no
     assert status == 200, body
     shape = _shape(body)
     assert shape[:6] == [("agent", "Keyboard row", False), ("agent", "emma-claude ", False), ("me", "emma-claude", False),
-                         ("agent", "Handed Keybo", True), ("agent", "Next: Who ta", False), ("me", "Later", False)]
+                         ("agent", "Handed out 1", False), ("agent", "Next: Who ta", False), ("me", "Later", False)]
     assert not any(m["id"].startswith("take:choice-jonathan-groundwork:q") for m in body["team"]["messages"])
 
 
