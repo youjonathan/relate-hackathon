@@ -228,11 +228,11 @@ def run(args):
             # a helper's reply
             agent = (p1["to"] or [{}])[0].get("agent")
             rr = subprocess.run([os.path.join(REPO, ".venv/bin/python"), "-c",
-                                 "import sys; from gatekeeper import pins; print(pins.record_reply(sys.argv[1], pin=sys.argv[2], words=sys.argv[3], by=sys.argv[5], agent=sys.argv[4]))",
+                                 "import sys; from gatekeeper import pins; pins.record_heard(sys.argv[1], agent=sys.argv[4], pin=sys.argv[2]); print(pins.record_reply(sys.argv[1], pin=sys.argv[2], words=sys.argv[3], by=sys.argv[5], agent=sys.argv[4]))",
                                  copy, p1["id"], REPLY, agent or "", p1["to"][0]["name"]],
                                 cwd=REPO, env=dict(os.environ, PYTHONPATH="src", DO_NOT_TRACK="1", TZ="UTC", HOME=iso_home, RELATE_SWITCHES_ON=ENV_ON),
                                 capture_output=True, text=True)
-            step(rr.returncode == 0, "pins.record_reply for %s against the running up %s" % (agent, (rr.stdout + rr.stderr).strip()[-160:]))
+            step(rr.returncode == 0, "pins.record_heard and pins.record_reply for %s against the running up %s" % (agent, (rr.stdout + rr.stderr).strip()[-160:]))
             S.wait_until(lambda: any(r["words"] == REPLY for p in pins_of(port)["pins"] for r in p["replies"]), "the reply to show on /api/pins", 40, 0.3)
 
             # the pictures
