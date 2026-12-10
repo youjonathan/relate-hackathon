@@ -543,9 +543,15 @@ def check_facts(st: Statement, facts: RightsFacts, copy_name: str) -> None:
         for k in e.kinds:
             if k not in facts.known_kinds:
                 raise DemoError(f"the line {e.key} names {k}, which is not a kind of this copy")
-            if k in facts.signed_kinds and e.who != "person":
+            if is_fixed((k,), facts.signed_kinds) and e.who != "person":
                 raise DemoError(f"the line {e.key} covers {k}, which only a person may write, so it "
                                 f"cannot be set to {e.who}")
+
+
+def is_fixed(kinds, signed_kinds) -> bool:
+    """The floor (`check_facts` and the Rights screen share it): a line that names a kind under `[signed]` in
+    the copy's kinds can only be `person`."""
+    return any(k in signed_kinds for k in kinds)
 
 
 def starter_problem(st: Statement) -> str | None:
@@ -706,6 +712,27 @@ def in_force(conn) -> dict:
                       for r in lines},
             "classes": {r["key"]: {"who": r["who"], "line": r["line"], "bash": json.loads(r["bash"]),
                                    "tools": json.loads(r["tools"])} for r in classes}}
+
+
+def page_read(conn, signed_kinds) -> dict:
+    """What `GET /api/rights` gives: the rights in force (`in_force`), its 14 lines in the starter's order
+    (each with `fixed`, the floor's own rule) and 4 classes, and `signed_by` (the person who signed the
+    record in force; "" for the starter or when it cannot be read)."""
+    rights = in_force(conn)
+    order = line_keys()
+    lines = [{"key": k, "who": rights["lines"][k]["who"], "words": rights["lines"][k]["words"],
+              "kinds": rights["lines"][k]["kinds"], "fixed": is_fixed(rights["lines"][k]["kinds"], signed_kinds)}
+             for k in order if k in rights["lines"]]
+    classes = [{"key": k, "who": c["who"], "line": c["line"]} for k, c in rights["classes"].items()]
+    by = ""
+    if rights["source"] == "signed":
+        try:
+            rows = _rows(conn, "MATCH (:Rights {id: $r})-[:RECORDED_BY]->(p:Person) RETURN p.name AS name", {"r": rights["id"]})
+            by = rows[0]["name"] if rows else ""
+        except Exception:
+            by = ""
+    return {"source": rights["source"], "id": rights["id"], "at": rights["at"], "signed_by": by or "",
+            "lines": lines, "classes": classes}
 
 
 def answers_for(conn, agent_id: str) -> list[dict]:

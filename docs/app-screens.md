@@ -56,6 +56,7 @@ The screen comes from the hash, written with `encodeURIComponent` for each id:
 | `#/research`, `#/research/<note id>` | `research` | Research |
 | `#/graph` | `graph` | Graph |
 | `#/agents`, `#/agents/<run>/<n>` | `agents` | Agents (drawn while `overnight` is on; lit while the screen is shown); the address is unknown while `overnight` is off |
+| `#/rights` | `rights` | Rights (drawn while `team_calls` is on; lit while the screen is shown); the address is unknown while `team_calls` is off |
 
 `ctx.route` is the screen's name and `ctx.params` the decoded pieces after it (`#/helpers/` and `#/helpers` both give `params: []`, never `['']`).
 
@@ -289,6 +290,10 @@ States: no version; first version and after a change (the same panel, about the 
 ### Agents
 
 `screen-agents.js`, `#/agents` and `#/agents/<run>/<n>` (the review of one agent). The side bar's Agents row (drawn while the switch `overnight` is on) opens it; the row is lit while the screen is shown. The top bar is the crumb "Agents" (in the review, "Agents › <part title>") and the button "Pull an all-nighter". It reads `GET /api/agents` every 2 seconds and, in the review, `GET /api/agents/<run>/<n>/diff`; it writes through `POST /api/agents/start`, `/api/agents/overnight` and `/api/agents/<run>/<n>/merge`. It shows the parts of the plan, each part that can start with a "Start Claude Code" button and, when Codex is installed, a "Start Codex" button as well (no Start button while the plan has two current versions), the agents grouped by part (state, plan line, what waits on a person, Decided lines, live output, Review changes and Merge), a run strip, and a settings panel for the run's stop time, cap and optional test command. Everything about it, its states and its routes is in `docs/agents-screen.md`.
+
+### Rights
+
+`screen-rights.js` and `screen-rights.css` (class names start with `rt-`), `#/rights`. The side bar's Rights row (drawn while the switch `team_calls` is on) opens it and is lit while the screen is shown; with the switch off the address is unknown. The top bar is the crumb "Rights". The screen has a heading in the heading face (one weight), one lead line, one line saying whether the record in force is the starter or a signed one (and who signed it), then the 14 lines in order, each a row with its words (set through `esc`, never edited, cut or re-worded) and a segmented control of three buttons (person, draft, ai) with `aria-pressed`, reachable by keyboard. A fixed line has its three buttons disabled with person pressed and one line saying why. Below the lines the 4 action classes are listed read-only with their `who`. It reads `GET /api/rights` every 5 seconds; a press writes `POST /api/rights/drafts` and confirms the draft with `App.signDraft`, then reads again. While a flip is not confirmed the row shows the value in force; a refusal's line shows under that row only. `docs/rights.md`, "The Rights screen", has the routes.
 
 ### Two states of the side panel
 

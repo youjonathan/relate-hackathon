@@ -9,7 +9,7 @@ Some things are a person's to decide and some are an AI's. The team's **rights**
 
 **Not in this piece:**
 - The gatekeeper's code for the two statements (parse, checks, writes, `current` read) and the hooks' code (matching, asking, telling). Those are the next two builds, from this page.
-- The Rights screen (the three-way switch for each line) and the queue's screen (the asks, with Allow once, Always for this team, No). The screens build draws them from this page.
+- The queue's screen (the asks, with Allow once, Always for this team, No). The screens build draws it from this page. The Rights screen (the three-way switch for each line) is built: see "The Rights screen" below.
 - The page server's signing routes for the two statements (drafts, challenge, sign). The screens build adds them, from this page.
 - Anything that makes the crew, the Notes assistant or the screens read the lines' switches (cards stop for a line the team flipped to `ai`, and so on). The overnight runner and Talk read the lines' switches (`docs/overnight.md`, `docs/talk.md`). This piece defines the lines; it enforces only the floor (below) and the action classes through the hook.
 
@@ -205,6 +205,13 @@ Keys, exactly: `what` (`ask answer`), `person`, `copy`, `askanswer`, `ask`, `ans
 ```
 
 **For the screens build.** Their signing route calls `rights.facts(store, st)` and `rights.check_facts` for these two statements (and `rights.starter_problem` before a rights statement is signed), never `store.demo_facts`, which cannot read them.
+
+## The Rights screen (switch `team_calls`)
+`#/rights` (`screen-rights.js`, `docs/app-screens.md`) shows the rights in force and lets a person flip one line at a time. With the switch `team_calls` off, both routes answer as addresses the server does not know and the side bar has no Rights row.
+
+- `GET /api/rights` gives `source` (`starter` or `signed`), `id`, `at`, `signed_by` (the person who signed the record in force; empty for the starter), `lines` (the 14 lines in the starter's order, each `{key, who, words, kinds, fixed}`) and `classes` (the 4 classes, each `{key, who, line}`). `fixed` is true for a line that names a kind under `[signed]` in the copy's kinds: the floor in "Every check" lets only a person hold it, and `rights.is_fixed` is the one rule both use.
+- `POST /api/rights/drafts` takes exactly `{"line": <key>, "who": "person"|"draft"|"ai"}`. It builds a `rights` statement from the rights in force with that one line changed (`replaces` is the id in force, or `""` for the starter), checks it (the starter's kinds per line, then the gatekeeper's own checks) and saves it unsigned as `rights-...` in the copy's `drafts` folder. A fixed line, a line already set that way, an unknown key or value, a body with other fields, or a page started without a person is refused in one plain line and nothing is saved. The draft is then shown and signed by `GET /api/drafts/<id>`, `/challenge` and `/sign`; the challenge asks the gatekeeper to check the statement before any passkey is asked for, so a flip made stale by a newer record never reaches the passkey.
+- The screen lists the 14 lines with their words exactly as the record gives them, each with a switch of three buttons (person, draft, ai). A fixed line shows person, disabled, with one line saying why. A press makes the draft and confirms it with `App.signDraft`; until it is confirmed the switch shows the value in force, and a refusal shows its line under that row. After a confirm the screen reads `GET /api/rights` again. It says whether the record in force is the starter or a signed one, and who signed it. The 4 classes are shown below the lines, read-only.
 
 ## Every check
 Exactly the event, answers and judgment statements' checks, in the same order and with the same outcomes (`docs/event.md`, "Every check": `Gatekeeper._change_problem` is the one function; `_decide_person_record` locally and `_arrive_person_record` on arrival share their steps):
