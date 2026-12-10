@@ -200,7 +200,12 @@ def run(args):
             S.wait_until(lambda: js(page, PROBE)["buttons"], "the opening item's reply buttons", 40, 0.2)
             S.nap(0.8)
 
-            # 1. the question waits
+            # 1. the question waits (the dock opens on You, the first open of the day; the check goes to Team, where the question waits)
+            p0 = js(page, PROBE)
+            check(p0["open"] and p0["conv"] == "you" and p0["dotOn"] == ["team"], "opens: the first open of the day shows You, with the amber dot on Team (%s, dots on %s)" % (p0["conv"], p0["dotOn"]))
+            page.click('.td-tab[data-tab="team"]')
+            S.wait_until(lambda: js(page, PROBE)["buttons"] and js(page, PROBE)["conv"] == "team", "the Team conversation's reply buttons", 40, 0.2)
+            S.nap(1.0)
             p = js(page, PROBE)
             check(p["open"] and p["conv"] == "team" and p["activeTab"].strip().startswith("Team"), "waits: body.td-open, the Team conversation is open")
             check(p["who"].startswith("Jonathan") and p["who"].endswith(("see this", "sees this")),
@@ -214,7 +219,7 @@ def run(args):
             check(p["edits"] == 0 and p["briefAny"] == 0 and p["links"] == [], "waits: no brief box before the tap (%d boxes, %d mentions of a brief)" % (p["edits"], p["briefAny"]))
             check(any(n.endswith("more things wait after this one.") for n in p["notes"]), "waits: the note line 'N more things wait after this one.' shows (%s)" % p["notes"])
             check(p["marked"] == 0 and p["mine"] == [], "waits: no reply button is marked and nothing of Jonathan's is shown yet")
-            check(p["dots"] == 1 and p["dotOn"] == ["you"], "waits: one amber dot, on You (dots %d on %s)" % (p["dots"], p["dotOn"]))
+            check(p["dots"] == 0, "waits: Team is read once it is open and You was read first: no amber dot (dots %d on %s)" % (p["dots"], p["dotOn"]))
             check(p["hide"] == 1 and p["box"] == 1, "waits: Hide and the box at the foot are there")
             g = js(page, GAP)
             S.say("   measured, dock before any tap: %s" % json.dumps(g))
@@ -247,7 +252,7 @@ def run(args):
             check(q["buttons"] == ["Go on", "Later"], "after: the Next step has the reply pills Go on and Later (%s)" % q["buttons"])
             check(not any("emma-claude" in b and b != tap for b in q["buttons"]) and not any("emma-claude" in b for b in q["says"] if b.startswith("Next:") or "Who takes Groundwork" in b),
                   "after: emma-claude is not offered again for Groundwork")
-            check(q["dots"] <= 1 and q["dotOn"] in ([], ["you"]), "after: at most one amber dot (%d on %s)" % (q["dots"], q["dotOn"]))
+            check(q["dots"] <= 1, "after: at most one amber dot (%d on %s)" % (q["dots"], q["dotOn"]))
             shoot(page, out, "talk-after", "Product, after the tap: the summary line folded")
 
             # 2a. the line opens: one plain row, object names brighter, a chevron, no icon
