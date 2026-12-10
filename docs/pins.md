@@ -98,7 +98,7 @@ answers 503 to every pins POST. A read needs no person. A success answers 200 un
 | `GET /api/pictures/<64 hex>.<png\|jpg>` | `pictures.read_file(copy, name) -> (bytes, content_type) \| None` | | the file's bytes with that content type (`Cache-Control: no-store`, `X-Content-Type-Options: nosniff`); 404 when `None` |
 | `POST /api/pictures/record` | `pictures.record_route(copy, person, body) -> dict` | `{"hash","ext","source","part"?,"step"?,"seconds"?,"address"?}` | `{"picture": id}` |
 | `GET /api/pins` | `pinstate.read(copy, data, person) -> dict` | | see below |
-| `POST /api/pins` | `pinwrites.make_pin(copy, data, person, body) -> dict` | `{"picture","x","y","w","h","words","parts"?,"to"?,"drawn"?}` | `{"pin": id, "n", "to": [agent ids]}` |
+| `POST /api/pins` | `pinwrites.make_pin(copy, data, person, body) -> dict` | `{"picture","x","y","w","h","words","parts"?,"to"?,"drawn"?}` | `{"pin": id, "n", "to": [agent ids]}`, plus `"unrouted": true` when it has no parts and no `to` |
 | `POST /api/pins/<id>/reply` | `pinwrites.reply(copy, data, person, pin_id, body) -> dict` | `{"words"}` | `{"reply": id}` |
 | `POST /api/pins/<id>/state` | `pinwrites.set_state(copy, data, person, pin_id, body) -> dict` | `{"state"}` | `{"state": id}` |
 | `POST /api/pins/capture` | `pincapture.start(copy, data, person, project, body) -> dict` | `{"address","part"?,"step"?}` | 202 `{"id"}` |
@@ -112,7 +112,8 @@ Rules the routes keep:
 
 - `POST /api/pins`: `parts` default to the picture's parts (a demo step picture's step `SHOWS` choices, else the Picture's
   `ABOUT` part). The pin is sent to `pins.owners_of(helpers, live, parts)` plus any `to` the author names. `by` is `person`.
-  `n` is the next number on that picture (the answer's `n`).
+  `n` is the next number on that picture (the answer's `n`). A pin with no parts and no `to` reaches no one: it is recorded
+  and answered with `"unrouted": true` so the screen can say so, and the talk box counts it nowhere.
 - `POST /api/pins/capture`: only loopback addresses (`localhost`, `127.0.0.1`, `[::1]`, `*.localhost`).
 - Pictures sync: files travel through `SHARED/pictures/<hash>.<ext>`, add-only; every receiver checks the sha256 matches the
   name, PNG or JPEG only, at most 5 MB (`docs/sync.md`, "Pictures"). The file's type is read from its bytes, never from a name
@@ -137,11 +138,13 @@ Rules the routes keep:
 
 `can_record` and `why` are `pins.may_record`'s answer. Each picture has `here` (its file is in `<copy>/pictures/`; false while
 the file has not synced) and each pin `drawn_here` (the same for its drawn copy). `state` is the newest PinState (`open` when
-none; two states in the same second are ordered by their place in the change log, then the id), read as `heard` when it is
+none; two states in the same second are ordered by their place in the change log, then the id, by `pins.newest`, the one rule
+the Pins screen, the helper's hook note and the talk box all use), read as `heard` when it is
 `open`, the pin was sent to at least one helper and every helper it was sent to has heard it. `offer_done` is the rule in
-`pinstate.py`: the state is `open` or `heard`, and a helper the pin was sent to has a Heard of it and, after that Heard,
-took a Work that serves one of the pin's parts and changed at least one file (the Work's own time stands for the change; a pin
-with no parts never offers). `drawn_url` is `/api/pictures/<hash>.png` of the drawn copy, or empty. `counts` is the open
+`pinstate.py`: the state is `open` or `heard`, and a helper the pin was sent to has a Heard of it and a Work it took that
+serves one of the pin's parts has a file changed after that Heard (the time of the change log's record of the Work's `CHANGED`
+link; the Work itself is usually taken before the pin, and a file changed before the hearing does not count; a pin with no
+parts never offers). `drawn_url` is `/api/pictures/<hash>.png` of the drawn copy, or empty. `counts` is the open
 pins (`open` and `heard`) per part; `done` and `wont` are not counted.
 
 ## The app
