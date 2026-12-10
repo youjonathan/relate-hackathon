@@ -167,7 +167,8 @@ class Scenario:
         argv = ["--person", PERSON, "--key", str(self.key), "--home", str(self.home), "--port", str(self.port), "--no-open"]
         r = self.run("start", argv, self.projects["owner"])
         answers = {"New passphrase for the owner key:": PASSPHRASE, "Same passphrase again:": PASSPHRASE,
-                   "Does the page show the same fingerprint? (yes/no)": "yes", "Owner key passphrase": PASSPHRASE}
+                   "Does the page show the same fingerprint? (yes/no)": "yes", "Owner key passphrase": PASSPHRASE,
+                   "CLAUDE.md? (yes/no)": "no"}   # the standing sentences are offered once; this run says no
 
         def admit(_text):
             status, answer = post(self.port, "/api/admission", {
