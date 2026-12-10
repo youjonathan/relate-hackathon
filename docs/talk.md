@@ -138,7 +138,7 @@ Every route is on the page server, on `127.0.0.1`, and every write needs the pag
 | `POST /api/talk/next/dismiss` | `{"item"}`: sets an item aside for this person |
 | `POST /api/talk/next/seen` | no fields: the person has looked now |
 
-A change draft and a question draft also take an optional `talk_turn` (a turn id), kept only while the switch is on. The code is in `talkwrites.py`, `talkchatwrites.py` and `talknextwrites.py`.
+A change draft and a question draft also take an optional `talk_turn` (a turn id), kept only while the switch is on. The code is in `talkwrites.py`, `talkchatwrites.py` and `talknextwrites.py`. The Team chat's "Ask the team" tap (`POST /api/talk/reply`) ties its draft to the turn the same way (`talkchatwrites._ask_team` calls `note_version`).
 
 ## With the switch off
 No `/api/talk` address answers, the side bar and every screen are as before, no dock is mounted, the page asks nothing, the 30-second check does not run, and the hooks tell no helper anything new. `tests/test_talk_routes.py` (every address, GET 404 and POST 405, the listing unchanged), `tests/test_talknext_routes.py`, `tests/test_screen_talk.py` and `tests/test_talk_record.py` (the page as before and nothing asked) prove it; `tools/talk-check/` takes the same pages with the switch off beside the ones with it on (`product-off.png`, `demo-off.png`).
