@@ -303,6 +303,35 @@ def count_passed(results) -> int:
     return sum(1 for r in results or [] if r.get("kind") in ("tests", "step") and r.get("passed") is True)
 
 
+def last_round(record: dict) -> dict | None:
+    """The newest round of a record's `checks`; None when the record has none."""
+    rounds = [r for r in (record or {}).get("checks") or [] if isinstance(r, dict)]
+    return rounds[-1] if rounds else None
+
+
+def summary_view(record: dict) -> dict | None:
+    """What the morning summary keeps of a record's `checks` (None when there are none)."""
+    rounds = [r for r in (record or {}).get("checks") or [] if isinstance(r, dict)]
+    if not rounds:
+        return None
+    last = rounds[-1]
+    results = last.get("results") or []
+    return {"rounds": len(rounds), "passed": bool(last.get("passed")), "tests_passed": count_passed(results),
+            "failing": [str(x) for x in last.get("failing") or []],
+            "sent_back": any(r.get("then") == "sent-back" for r in rounds),
+            "then": last.get("then"),
+            "notes": [str(r.get("line", "")) for r in results if r.get("kind") == "note"],
+            "given_back": record.get("given_back") or None}
+
+
+def route_view(record: dict) -> dict | None:
+    """What the Agents screen's route says of a record's `checks` (None when there are none)."""
+    view = summary_view(record)
+    if view is None:
+        return None
+    return {k: view[k] for k in ("passed", "tests_passed", "failing", "given_back")}
+
+
 # ---- the runner's one place: the round made at the merge ------------------------------------
 
 class More:

@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from gatekeeper import decided
-from . import cards, donewhen, layout, merge, power, procs, safety, usage
+from . import cards, checks, donewhen, layout, merge, power, procs, safety, usage
 from .layout import Kit, RunPaths
 
 OVERTURN_NOTE = "Overturning one line is not built yet; undo the part instead."
@@ -17,6 +17,7 @@ WAITING_NOTE = "Some things wait for you below."
 NO_DEMO_STEPS = "This copy has no demo steps, so there is no demo check."
 CUT = 100
 
+STILL_WORKING = "was still working when this was read"
 PROGRAMS = {"claude": "Claude Code", "codex": "Codex"}
 HELPER_ENDS = {
     "finished": "finished its part",
@@ -29,6 +30,7 @@ HELPER_ENDS = {
     "dropped": "was stopped because its part left the plan",
     "claim-missing": "did not take its part, so it was stopped",
     "checklist-failed": "finished, but not every 'done when' item passed",
+    "checks-failed": "finished, but the run's check of its work failed, so the part was given back",  # stand-in words (picks page)
 }
 # Why no merge was tried, for each way a helper ended that is not "finished" (its own true words).
 NO_MERGE_WHY = {
@@ -480,6 +482,8 @@ def _helper_entry(run: RunPaths, record: dict, merges: list[dict], integration: 
         reason = "no test command was given, so nothing merges"
     elif record.get("end_reason") == "checklist-failed":
         reason = "not every 'done when' item passed, so no merge was tried"
+    elif record.get("end_reason") == "checks-failed":
+        reason = "the run's check of its work failed, so the part was given back"  # stand-in words (picks page)
     elif record.get("end_reason") != "finished":
         ended = record.get("end_reason")
         reason = (TAMPERED_NO_MERGE if tampered else _cap_end(record, run_json)[1] if ended == "cap" else NO_MERGE_WHY.get(ended)) or (
@@ -497,7 +501,7 @@ def _helper_entry(run: RunPaths, record: dict, merges: list[dict], integration: 
         undo = undo.removeprefix("undo this part: ")
     ended = record.get("end_reason")
     if ended is None:
-        ended_text = ("was still working when this was read" if procs.alive(record.get("pid"))
+        ended_text = (STILL_WORKING if procs.alive(record.get("pid"))
                       else "ended with no record of why")
     elif tampered and ended == "stopped":
         ended_text = TAMPERED_ENDED
@@ -549,6 +553,7 @@ def _helper_entry(run: RunPaths, record: dict, merges: list[dict], integration: 
         "merged": merged, "merge_commit": commit, "tests_passed": tests_passed, "undo": undo,
         "not_merged_reason": reason, "take_it": take, "folder": folder,
         "checklist": _checklist(record.get("done_when")),
+        "checks": checks.summary_view(record),
         "stopped_at": _where_stopped(paths.stream) if paths else None,
         "branch_state": state,
     }
@@ -926,6 +931,29 @@ def _decided_line(item: dict) -> str:
     return text + ")"
 
 
+def _checks_lines(h: dict) -> list[str]:
+    """The lines under a helper that say what the run checked of its part (none when it made no check)."""
+    seen = h.get("checks")
+    if not seen:
+        return []
+    out = []
+    if seen["passed"]:
+        n = seen["tests_passed"]
+        said = "no test was run" if not n else f"{n} test passed" if n == 1 else f"{n} tests passed"  # stand-in words (picks page)
+        out.append(f"  checked: {said}" + (", after one send-back" if seen["sent_back"] else ""))  # stand-in words (picks page)
+    else:
+        failing = seen["failing"] or ["a check failed"]  # stand-in words (picks page)
+        out.append(f"  checked: failed: {failing[0]}")  # stand-in words (picks page)
+        out += [f"    {line}" for line in failing[1:]]
+        if seen.get("then") == "sent-back" and h.get("ended_text") != STILL_WORKING:
+            out.append(f"  It was sent back once with that line, then it {h['ended_text']}.")  # stand-in words (picks page)
+    given = seen.get("given_back")
+    if given:
+        out.append(f"  Given back: its note is {given.get('note')} on {h.get('branch')}.")  # stand-in words (picks page)
+    out += [f"    {line}" for line in seen.get("notes") or []]
+    return out
+
+
 def as_text(summary: dict) -> str:
     """The summary as the plain text a person reads."""
     run = summary.get("run", {})
@@ -984,6 +1012,7 @@ def as_text(summary: dict) -> str:
             out.append(f"  Not merged: {h['not_merged_reason']}.")
             if h.get("take_it"):
                 out.append(f"  {h['take_it']}")
+        out += _checks_lines(h)
         if h.get("folder"):
             out.append(f"  Its folder: {h['folder']}")
         checklist = h.get("checklist")

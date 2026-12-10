@@ -45,7 +45,7 @@ from pathlib import Path
 
 from . import decided, hooks, sessions
 from .appwrites import WriteError
-from .overnight import cards, claude, donewhen, layout, merge, plan, procs, runner, safety, summary, workspace
+from .overnight import cards, checks, claude, donewhen, layout, merge, plan, procs, runner, safety, summary, workspace
 from .overnight.layout import OvernightError, RunPaths
 
 NO_PROJECT = "the page server was started without --project, so the Agents screen has no project"
@@ -610,7 +610,7 @@ def _agent_entry(run: RunPaths, data: dict, record: dict, ctx: dict) -> dict:
     waiting = [{"id": c.get("id"), "question": c.get("question"), "why_person": c.get("why_person"),
                 "source": c.get("source"), "call": c.get("call")}
                for c in ctx["cards"][run.root.name] if c.get("n") == n]
-    return _hide_all({
+    entry = {
         "key": f"{run.root.name}/{n}", "run": run.root.name, "n": n, "program": program,
         "program_name": PROGRAM_NAMES.get(program, program), "part": {"id": part.get("id"), "title": part.get("title")},
         "state": state, "state_text": state_text(state), "branch": record.get("branch"),
@@ -618,7 +618,10 @@ def _agent_entry(run: RunPaths, data: dict, record: dict, ctx: dict) -> dict:
         "plan": plan_line(session, str(part.get("id") or ""), reads["plan"]),
         "output": stream_to_output(program, _tail_lines(paths.stream), token or [], record.get("worktree")),
         "waiting": waiting, "decided": ctx["decided"].get(id(record), []),
-        "merge": merge_info, "can_merge": ok, "merge_why_not": why}, token)
+        "merge": merge_info, "can_merge": ok, "merge_why_not": why}
+    if (seen := checks.route_view(record)) is not None:
+        entry["checks"] = seen
+    return _hide_all(entry, token)
 
 
 def working_by_part(session_list: list[dict], stale=()) -> dict[str, list[dict]]:
