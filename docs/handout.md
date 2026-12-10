@@ -56,11 +56,11 @@ Bad input raises `ValueError` with one plain line, and nothing is guessed: a `ro
 
 Four open parts, in the plan's order: `p1`, `p2`, `p3`, `p4`. Three laptops:
 
-- `maya`: room, 40 percent left, holds nothing.
+- `jonathan`: room, 40 percent left, holds nothing.
 - `noor`: near its limit, holds `p2`.
 - `omar`: room not known, no `left`, holds nothing.
 
-`noor` takes nothing and holds `p2`, so `p2` is not handed out. The free parts are `p1`, `p3`, `p4`. `maya` ranks first (room), `omar` second (unknown). So `maya` gets `p1` and `omar` gets `p3`; `p4` stays open until a laptop frees a slot and the runner asks again. With `files_by={"p3": ["maya"]}`, `maya` gets `p3` ("p3 is open, and this laptop's helpers already changed its files.") and `omar` gets `p1`.
+`noor` takes nothing and holds `p2`, so `p2` is not handed out. The free parts are `p1`, `p3`, `p4`. `jonathan` ranks first (room), `omar` second (unknown). So `jonathan` gets `p1` and `omar` gets `p3`; `p4` stays open until a laptop frees a slot and the runner asks again. With `files_by={"p3": ["jonathan"]}`, `jonathan` gets `p3` ("p3 is open, and this laptop's helpers already changed its files.") and `omar` gets `p1`.
 
 ## The Handout record
 

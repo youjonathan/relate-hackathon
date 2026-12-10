@@ -92,16 +92,16 @@ The JSON (`--json`, and what `show` returns):
   "decided": [
     {"id": "decided-laptop-0123456789abcdef",
      "type": "left out",
-     "chose": "Left out the calendar link",
-     "why": "Reminders go out by text only",
-     "over": "Reminders by text and calendar link",
+     "chose": "Left out the phone badge",
+     "why": "Copies sync by pairing only",
+     "over": "Copies sync by pairing and phone badge",
      "at": "2026-12-05T18:04:09Z",
      "helper": {"agent": "agent-laptop-89abcdef01234567", "name": "project 1a2b3c4d",
                 "program": "claude-code", "laptop": "laptop"},
-     "task": {"work": "work-laptop-1a2b3c4d", "title": "reminder texts"}}
+     "task": {"work": "work-laptop-1a2b3c4d", "title": "laptop link pairing"}}
   ],
   "no_choices_logged": [
-    {"work": "work-laptop-5e6f7a8b", "title": "dashboard", "at": "2026-12-05T17:40:00Z", "files": 3,
+    {"work": "work-laptop-5e6f7a8b", "title": "pins", "at": "2026-12-05T17:40:00Z", "files": 3,
      "helper": {"agent": "agent-laptop-89abcdef01234567", "name": "project 1a2b3c4d",
                 "program": "claude-code", "laptop": "laptop"}}
   ],
@@ -134,7 +134,7 @@ The JSON (`--json`, and what `show` returns):
 
 **The reads.** `GET /api/decided` gives each Decided item an `overturned` (`{"id", "words", "by", "at"}` of its newest Overturn, or `null`; with `"said_back"`, the helper's one line about it ("It said back: ..."), only when the helper recorded one with `say-back --overturn`, `docs/hooks.md`, "An overturn"); `GET /api/helpers` and `GET /api/changes/<id>` give each said-back line `said_id` and `said_overturned` (`docs/page-data.md`).
 
-**The helper hears it** at its next step (the listeners build; `docs/hooks.md`, "An overturn"). Each line the helper has not been told an overturn of is told once, as facts, for its newest untold overturn only (with "This replaces Maya's earlier overturn at HH:MM." when it was told an earlier one): who overturned it and when (local time, HH:MM), the helper's own line quoted and cut short, and the person's words word for word on their own marked line. It goes in the same added context as unheard versions (newest first, the same size limits), in every mode except `record`. It is kept in the session's state, so it is told once; **no graph record is written for it** (a helper's Heard record is for versions only). The running `up` answers it in the `start` and `unheard` reads (`docs/always-on.md`); a copy whose kinds lack `Overturn` or its `OVERTURNS` pairs tells nothing.
+**The helper hears it** at its next step (the listeners build; `docs/hooks.md`, "An overturn"). Each line the helper has not been told an overturn of is told once, as facts, for its newest untold overturn only (with "This replaces Jonathan's earlier overturn at HH:MM." when it was told an earlier one): who overturned it and when (local time, HH:MM), the helper's own line quoted and cut short, and the person's words word for word on their own marked line. It goes in the same added context as unheard versions (newest first, the same size limits), in every mode except `record`. It is kept in the session's state, so it is told once; **no graph record is written for it** (a helper's Heard record is for versions only). The running `up` answers it in the `start` and `unheard` reads (`docs/always-on.md`); a copy whose kinds lack `Overturn` or its `OVERTURNS` pairs tells nothing.
 
 ## Where it comes from
 

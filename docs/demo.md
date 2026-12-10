@@ -25,9 +25,9 @@ A step id is one of two kinds:
 - **new**: `demostep-<copy>-` and then letters and digits only, free in the graph. Each part is a Choice that is live under some version of the idea, current or not (`docs/kinds.md`, "live"): which versions are current depends on what has arrived, so it is not asked.
 - **reused**: the id of a DemoStep that already exists, listed unchanged: the same words as its `title` and exactly the same parts as its `SHOWS` links (the order of the parts does not matter). A reused step may name parts that are no longer live: that is how a step stays in the list after a cut. It must be a step of a Demo of the same idea.
 
-One example, signed by Maya:
+One example, signed by Jonathan:
 ```
-{"copy":"laptop","deadline":"","demo":"demo-laptop-d1","idea":"idea-laptop-i1","person":"maya","replaces":"","steps":["demostep-laptop-s1|choice-laptop-calendar|Open the calendar and sign up for a shift","demostep-laptop-s2|choice-laptop-matching,choice-laptop-signin|Sign in with Google"],"what":"demo steps"}
+{"copy":"laptop","deadline":"","demo":"demo-laptop-d1","idea":"idea-laptop-i1","person":"jonathan","replaces":"","steps":["demostep-laptop-s1|choice-laptop-backgroundsaver|Open the background saver","demostep-laptop-s2|choice-laptop-history,choice-laptop-accountsignin|Sign in and see the history"],"what":"demo steps"}
 ```
 
 ### `demo run`
@@ -38,7 +38,7 @@ Keys, exactly: `what` (`demo run`), `person`, `copy`, `run`, `step`, `result`.
 - `result`: exactly `"worked"`.
 
 ```
-{"copy":"laptop","person":"maya","result":"worked","run":"run-laptop-r1","step":"demostep-laptop-s1","what":"demo run"}
+{"copy":"laptop","person":"jonathan","result":"worked","run":"run-laptop-r1","step":"demostep-laptop-s1","what":"demo run"}
 ```
 
 ## The action
