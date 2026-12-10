@@ -414,7 +414,7 @@ def test_a_git_worktree_or_linked_tools_folder_is_refused(tmp_path):
 def _lone_install(tmp_path):
     """install.sh copied to a folder that is no checkout, so the default install folder applies."""
     lone = tmp_path / "lone"
-    lone.mkdir()
+    lone.mkdir(exist_ok=True)
     shutil.copy(INSTALL, lone / "install.sh")
     return lone / "install.sh"
 
