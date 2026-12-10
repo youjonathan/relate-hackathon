@@ -134,7 +134,7 @@ TEAM_KINDS = {
     "Pick": ["at", "rested"],
     "Dependency": ["name"],
     "Room": ["tool", "reading", "left", "at"],
-    "Taking": ["at", "until", "helpers"],
+    "Taking": ["at", "until", "helpers", "free"],
     "Raised": ["options", "at"],
 }
 

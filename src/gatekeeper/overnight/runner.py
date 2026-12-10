@@ -551,8 +551,10 @@ class Night:
         self.usage_line = None
         self.taking_until: datetime | None = None   # the `until` of the last Taking recorded (takes-next mode only)
         self.taking_failed: float | None = None  # monotonic time of the last Taking that could not be recorded (tried again after `TAKING_RETRY`)
+        self.taking_free: int | None = None   # the free slots the last Taking recorded said
+        self.taking_said: set[str] = set()    # the Taking problems already logged (each is said once)
         self.taking_ended = False       # the ending Taking is written: no refresh may follow it
-        self.taking_lock = threading.Lock()   # the main thread and the checker thread both record
+        self.taking_lock = threading.Lock()   # the main thread and the Taking thread both record
         self.handout_said: set[str] = set()   # the hand-out problems already logged (each is said once)
         self.stale_sessions = self._stale_sessions()
 
@@ -606,39 +608,54 @@ class Night:
     def takes_next(self) -> bool:
         return bool(self.settings.get("takes_next"))
 
-    def record_taking(self, ended: bool = False) -> None:
-        """Records that this laptop takes work until the earlier of now plus `taking.FOR_SECONDS` and the run's stop time, or,
-        with `ended`, until now (its turn is over). One at a time, from either thread. A failed record is a run-log line,
-        never a stop."""
+    def free_slots(self) -> int:
+        """How many of the run's helper slots are free now: `helpers` minus the helpers running."""
+        return max(0, int(self.settings["helpers"]) - len([r for r in _records(self.run) if _is_running(r)]))
+
+    def taking_due(self) -> bool:
+        """Whether a fresh Taking is due: none yet, the free slots changed since the last one, or the last one runs out in
+        less than `taking.FOR_SECONDS - taking.EVERY_SECONDS` seconds by the wall clock (so a long merge test or the Mac
+        waking from sleep cannot let it pass), unless it already reaches the run's stop time. A failed try waits
+        `TAKING_RETRY` seconds. Called with `taking_lock` held."""
+        if self.taking_failed is not None and time.monotonic() - self.taking_failed < TAKING_RETRY:  # a failed try is not repeated every second
+            return False
+        last = self.taking_until
+        if last is None or self.free_slots() != self.taking_free:
+            return True
+        return (last < parse_utc(self.settings["until"])
+                and (last - datetime.now(timezone.utc)).total_seconds() < taking.FOR_SECONDS - taking.EVERY_SECONDS)
+
+    def record_taking(self, ended: bool = False, only_if_due: bool = False) -> None:
+        """Records that this laptop takes work until the earlier of now plus `taking.FOR_SECONDS` and the run's stop time, with
+        the free slots (`free_slots`), or, with `ended`, until now with none free (its turn is over). One at a time, from
+        any thread: with `only_if_due` the check is made again inside the lock, so two threads never write the same refresh.
+        A failed record is a run-log line, said once for each message, never a stop."""
         with self.taking_lock:
-            if self.taking_ended:
+            if self.taking_ended or (only_if_due and not self.taking_due()):
                 return
             self.taking_ended = ended   # an ending record is the last: no refresh follows it, even when it could not be written
             now = datetime.now(timezone.utc)
             until = now if ended else min(now + timedelta(seconds=taking.FOR_SECONDS), parse_utc(self.settings["until"]))
+            free = 0 if ended else self.free_slots()
             try:
-                taking.record(self.kit.copy, _stamp(until), self.settings["helpers"])
+                taking.record(self.kit.copy, _stamp(until), self.settings["helpers"], free)
             except Exception as problem:  # TakingError, or anything the gatekeeper call raises: the run goes on
                 self.taking_failed = time.monotonic()
-                self.say(f"this laptop's taking of work could not be recorded: {problem}")  # stand-in words (picks page)
+                line = f"this laptop's taking of work could not be recorded: {problem}"  # stand-in words (picks page)
+                if line not in self.taking_said:   # once for each message, as for the hand-out notes
+                    self.taking_said.add(line)
+                    self.say(line)
                 return
             self.taking_failed = None
-            self.taking_until = until
+            self.taking_until, self.taking_free = until, free
 
     def refresh_taking(self) -> None:
-        """Called every second from the checker thread (and each round): records a fresh Taking when the last one runs out
-        in less than `taking.FOR_SECONDS - taking.EVERY_SECONDS` seconds by the wall clock, so a long merge test or the Mac
-        waking from sleep cannot let it pass; none once the last one already reaches the run's stop time."""
-        if not self.takes_next or self.taking_ended:
+        """Called every second from the Taking thread of `run_loop` (and each round): records a fresh Taking when one is due
+        (`taking_due`). A call that finds the lock busy returns (the other thread is writing one), so the round of the main
+        thread never waits on a slow gatekeeper; `record_taking` looks again inside the lock."""
+        if not self.takes_next or self.taking_ended or self.taking_lock.locked():
             return
-        now = datetime.now(timezone.utc)
-        last = self.taking_until
-        if last is not None and (last >= parse_utc(self.settings["until"])
-                                 or (last - now).total_seconds() >= taking.FOR_SECONDS - taking.EVERY_SECONDS):
-            return
-        if self.taking_failed is not None and time.monotonic() - self.taking_failed < TAKING_RETRY:  # a failed try is not repeated every second
-            return
-        self.record_taking()
+        self.record_taking(only_if_due=True)
 
     # -- helpers
 
@@ -1531,16 +1548,26 @@ def run_loop(run_root: Path) -> int:
                     log(run, f"the stop check failed: {problem}")
                 except Exception:
                     pass
-            try:
-                night.refresh_taking()  # here, not in `tick`: a long merge test must not let the Taking pass
-            except Exception as problem:
-                try:
-                    log(run, f"the Taking refresh failed: {problem}")
-                except Exception:
-                    pass
 
     checker = threading.Thread(target=checks, name="stop-check", daemon=True)
     checker.start()
+    taking_said: set[str] = set()
+
+    def takings():  # its own thread: a slow gatekeeper must never delay the stop-time and cap checks, and a long merge test must not let the Taking pass
+        while not beat_stop.wait(1.0):
+            try:
+                night.refresh_taking()
+            except Exception as problem:
+                line = f"the Taking refresh failed: {problem}"  # stand-in words (picks page)
+                if line not in taking_said:   # once for each message
+                    taking_said.add(line)
+                    try:
+                        log(run, line)
+                    except Exception:
+                        pass
+
+    refresher = threading.Thread(target=takings, name="taking-refresh", daemon=True)
+    refresher.start()
     try:
         try:
             while reason is None:

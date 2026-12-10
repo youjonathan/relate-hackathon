@@ -11,6 +11,7 @@ same inputs as far as their graphs are in step.
 
 This module imports nothing heavy at load; everything else is imported inside the functions that need it."""
 
+from datetime import datetime
 from pathlib import Path
 
 # the files-first query: the Agents whose Work changed a File that some Work serving the part also changed
@@ -34,6 +35,28 @@ def acted_on(data, me: str) -> dict:
         copy = decided.laptop_of(r["agent"], me)
         if copy:
             out.setdefault(r["part"], []).append((copy, r["at"] if isinstance(r["at"], str) else ""))
+    return out
+
+
+def merged_parts(home) -> dict:
+    """{part id: the latest time one of this laptop's own runs merged it} from the run folders under the kit home
+    (`<home>/overnight/<run id>/helpers/<nn>/record.json`: the helper's `part` and its `merge`). Reads only; a folder or
+    record that cannot be read or has no time is left out."""
+    from . import layout
+    out: dict[str, datetime] = {}
+    for run in layout.list_runs(home):
+        for record in sorted((run / "helpers").glob("*/record.json")):
+            data = layout.read_json(record)
+            merge = data.get("merge") if isinstance(data, dict) else None
+            part = (data.get("part") or {}).get("id") if isinstance(data, dict) else None
+            if not part or not isinstance(merge, dict):
+                continue
+            try:
+                at = layout.parse_utc(merge["at"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            if part not in out or at > out[part]:
+                out[part] = at
     return out
 
 
@@ -81,19 +104,21 @@ def holds(the_plan: dict, me: str, running_parts) -> dict:
 
 
 def laptops(data, the_plan: dict, me: str, running_parts, now, copy_dir=None) -> dict:
-    """`assign`'s `laptops`: every other laptop whose newest `Taking` runs past `now` and that holds fewer parts than its `helpers` (none saying
-    means 1), and this laptop always (the runner asks only when a slot is free here). With the switch `room`
+    """`assign`'s `laptops`: every other laptop whose newest `Taking` runs past `now` and that is not full (its newest `free` is not 0;
+    a record with no `free` is full while it holds as many parts as its `helpers`, none saying means 1), and this laptop always (the runner asks only when a slot is free here). With the switch `room`
     on, a laptop's `room` and `left` come from its newest reading; with it off or no reading they are "unknown" and None."""
     from .. import room, switches, taking
     rows = taking.newest(data)
     helpers = {r["copy"]: r["helpers"] for r in rows}
+    free = {r["copy"]: r.get("free") for r in rows}
     names = set(taking.live(rows, now)) | {me}
     readings = room.for_assign(data.rooms()) if switches.is_on("room", copy_dir) else {}
     held = holds(the_plan, me, running_parts)
     out = {}
     for name in sorted(names):
-        if name != me and len(held.get(name, [])) >= (helpers.get(name) or 1):
-            continue   # every helper slot of that laptop is held: it is not taking work
+        if name != me and (free[name] == 0 if free.get(name) is not None
+                           else len(held.get(name, [])) >= (helpers.get(name) or 1)):
+            continue   # the laptop says no slot is free (or, saying nothing, every slot is held): it is not taking work
         seen = readings.get(name) or {}
         out[name] = {"room": seen.get("room", "unknown"), "left": seen.get("left"), "holds": held.get(name, []),
                      "lent": False}
@@ -118,17 +143,24 @@ def files_by(data, the_plan: dict, tonight: dict, me: str) -> dict:
     return {part: sorted(copies) for part, copies in out.items()}
 
 
-def mine(the_plan: dict, tonight: dict, held: dict, me: str, acted=None) -> dict | None:
-    """The part already handed to this laptop that its run has not started, finished, merged or skipped, no other live
-    session holds and none of this laptop's helpers has acted on since the Handout (`acted_on`'s answer), with a person's hand-off before the program's and then the plan's order; None for none. A part still
-    waits for its needs. Returns {"part", "handout", "why", "by", "brief", "took"}."""
+def mine(the_plan: dict, tonight: dict, held: dict, me: str, merged=None) -> dict | None:
+    """The part already handed to this laptop that its run has not started, finished, merged or skipped tonight, no other
+    live session holds and this laptop's own earlier runs have not merged since the Handout (`merged_parts`' answer;
+    a part acted on but not merged, such as one whose helper was stopped at the stop time, comes back), with a person's
+    hand-off before the program's and then the plan's order; None for none. A part still waits for its needs.
+    Returns {"part", "handout", "why", "by", "brief", "took"}."""
     from . import plan
+    from .layout import parse_utc
     parts = the_plan["parts"]
     found = []
     for rank, p in enumerate(parts):
         h = held.get(p["id"])
-        if h and h["laptop"] == me and not was_acted(h, p["id"], acted) and plan.why_not(the_plan, p, tonight, parts) is None:
-            found.append((h["by"] == "", rank, p, h))
+        if not h or h["laptop"] != me or plan.why_not(the_plan, p, tonight, parts) is not None:
+            continue
+        done = (merged or {}).get(p["id"])
+        if done is not None and done >= parse_utc(h["at"]):   # one-second steps, so a tie counts
+            continue
+        found.append((h["by"] == "", rank, p, h))
     if not found:
         return None
     _, _, part, h = min(found, key=lambda f: f[:2])
@@ -156,7 +188,7 @@ def _read_all(copy: Path, me: str, the_plan: dict, tonight: dict, running_parts,
             held = handout.current(data)
             acted = acted_on(data, me)
             names = _taking_names(data, me, now)
-            first = mine(the_plan, tonight, held, me, acted)
+            first = mine(the_plan, tonight, held, me, merged_parts(copy.parent))
             opens = open_parts(the_plan, tonight, held, names, acted)
             out = {"held": held, "acted": acted, "names": names, "first": first, "opens": opens,
                    "lapse": lapsed(held, names, acted), "taking_now": None, "by_files": None}
@@ -199,8 +231,10 @@ def next_for(copy_dir, the_plan: dict, tonight: dict, running_parts, now) -> dic
 
 def anything_left(copy_dir, the_plan: dict, tonight: dict, running_parts, now) -> bool:
     """Whether the runner may still get work from the plan: True while a part is open (`open_parts`), a Handout in force
-    hands this laptop a part it has not acted on, or a live part is held by another laptop taking work (that laptop's
-    helpers may yet merge a need or give the part back). Reads only; raises handout.HandoutError as `next_for` does."""
+    hands this laptop a part it has not been through (`mine`), a live part is claimed by a running session with no Handout
+    in force (from any laptop, this one too: it reopens when that session ends), or a program Handout in force names another
+    laptop taking work that has not acted on it (it may lapse back). A part held under a Handout that another laptop acted on
+    never comes back, so it is not waited for. Reads only; raises handout.HandoutError as `next_for` does."""
     from .. import client, handout
     copy = Path(copy_dir)
     me = client.copy_name(copy)
@@ -209,10 +243,12 @@ def anything_left(copy_dir, the_plan: dict, tonight: dict, running_parts, now) -
     got = _read_all(copy, me, the_plan, tonight, running_parts, now, False)
     if got["first"] is not None or got["opens"]:
         return True
-    others = got["names"] - {me}
-    if any(ids for copy_name, ids in holds(the_plan, me, running_parts).items() if copy_name in others):
-        return True
-    live = {p["id"] for p in the_plan["parts"]}
     gone = set(tonight.get("merged", ())) | set(tonight.get("skipped", ()))
-    return any(h["laptop"] in others and part in live and part not in gone and not was_acted(h, part, got["acted"])
-               for part, h in got["held"].items())  # a part its holder acted on never comes back (`mine`); a helper still on it is in `holds`
+    stale = set(tonight.get("stale_sessions", ()))
+    if any(p.get("taken_by") and p["taken_by"]["session"] not in stale and p["id"] not in got["held"] and p["id"] not in gone
+           for p in the_plan["parts"]):
+        return True
+    others = got["names"] - {me}
+    live = {p["id"] for p in the_plan["parts"]}
+    return any(h["laptop"] in others and h["by"] == "" and part in live and part not in gone
+               and not was_acted(h, part, got["acted"]) for part, h in got["held"].items())
