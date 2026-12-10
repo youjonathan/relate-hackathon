@@ -312,10 +312,10 @@ def test_new_change_for_a_talk_suggestion_says_it_was_written_from_talk_and_goes
     assert "Edit what I pasted" not in right and "Written from what you pasted" not in right
 
 
-def test_a_notes_suggestions_heading_is_unchanged():
+def test_a_suggestion_not_from_talk_has_no_paste_words_in_its_heading():
     right = run_new(saved("ready"))["screen"].split('<div class="np-r nw-r">')[1]
-    assert "Written from what you pasted. It can be wrong: check each line." in right
-    assert 'data-nw="sg-edit">Edit what I pasted' in right and "Back to Talk" not in right and "Written from what you asked" not in right
+    assert "It can be wrong: check each line." in right and "Written from what you pasted" not in right
+    assert "Edit what I pasted" not in right and "Back to Talk" not in right and "Written from what you asked" not in right
 
 
 # ---- a team with no plan yet: the box drafts the first plan ----

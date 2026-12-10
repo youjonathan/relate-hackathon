@@ -503,50 +503,17 @@
   var CHECK = U.ico('<path d="M3 7.5l2.5 2.5L11 4.5"/>');
   var SUG_EVERY_MS = 1000;
   function sk(w, h) { return '<span class="sk" style="width:' + w + 'px;height:' + (h || 8) + 'px"></span>'; }
-  function escRe(t) { return t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
-  function pastedLines(text) { return String(text || '').split(/\r?\n/).filter(function (l) { return l.trim() !== ''; }); }
-  function locate(quote, lines) {   // { line, start, end } of the quote's words in one line (whitespace may differ), or null
-    var words = String(quote || '').trim().split(/\s+/).filter(Boolean);
-    if (!words.length) return null;
-    var re = new RegExp(words.map(escRe).join('\\s+'));
-    for (var i = 0; i < lines.length; i++) {
-      var f = re.exec(lines[i]);
-      if (f) return { line: i, start: f.index, end: f.index + f[0].length };
-    }
-    return null;
-  }
-  // The numbers: each row (a suggested part, then a suggested new part) whose quote is in the paste gets the next number.
-  // { num: { 'p:id'|'n:key': n }, marks: { lineIndex: [{ start, end, n }] } }
-  function numbering(m, lines) {
-    var X = { num: {}, marks: {} }, n = 0;
-    function take(key, quote) {
-      var at = locate(quote, lines);
-      if (!at) return;
-      n++;
-      X.num[key] = n;
-      (X.marks[at.line] = X.marks[at.line] || []).push({ start: at.start, end: at.end, n: n });
-    }
-    m.top.forEach(function (id) { var s = S.sg.sugOf[id]; if (s) take('p:' + id, s.quote); });
-    S.adds.forEach(function (a) { if (a.sug) take('n:' + a.key, a.quote); });
-    return X;
-  }
-  function pasteHtml(lines, X) {
-    var h = '<div class="np-l nw-l"><div class="np-h hd">What you gave it</div>';
-    lines.forEach(function (ln, i) {
-      var at = 0, out = '', runs = [];
-      (X ? (X.marks[i] || []).slice().sort(function (a, b) { return a.start - b.start || a.end - b.end; }) : []).forEach(function (k) {
-        var last = runs[runs.length - 1];   // quotes that overlap are one highlight carrying every number
-        if (last && k.start < last.end) { last.end = Math.max(last.end, k.end); last.ns.push(k.n); }
-        else runs.push({ start: k.start, end: k.end, ns: [k.n] });
-      });
-      runs.forEach(function (k) {
-        out += esc(ln.slice(at, k.start)) + '<span class="hl">' + esc(ln.slice(k.start, k.end)) + '</span>' +
-          k.ns.slice().sort(function (a, b) { return a - b; }).map(function (n) { return ' <span class="ref">' + n + '</span>'; }).join('');
-        at = k.end;
-      });
-      out += esc(ln.slice(at));
-      h += '<div class="say"><span class="w">' + (i + 1) + '</span><span class="x">' + out + '</span></div>';
-    });
+  // Where a Talk draft came from, in Talk's own words: the record line (as talk-record.js draws it) and the asked lines.
+  function sgSource(d) {
+    if (!d || d.kind !== 'talk') return '';
+    var lines = String(d.pasted || '').split(/\r?\n/).filter(function (l) { return l.trim() !== ''; });
+    var first = lines.length ? lines[0].replace(/\s+/g, ' ').trim() : '';
+    var at = d.created_at ? U.clockTime(d.created_at) : '';
+    var go = typeof d.turn === 'string' && d.turn ? ' role="link" tabindex="0" data-go="#/talk/' + esc(encodeURIComponent(d.turn)) + '"' : '';
+    var h = '<div class="np-l nw-l"><div class="np-h hd">From Talk</div><div class="tr-from t3">From <span class="tr-go"' + go + '>Talk</span>: ' +
+      esc(d.person ? U.personName(d.person) : 'Someone') + ' asked' + (at ? ' at ' + esc(at) : '') + (first ? ': \u201c' +
+      esc(first.length > 200 ? first.slice(0, 199).replace(/\s+$/, '') + '\u2026' : first) + '\u201d' : '') + '</div>';
+    lines.forEach(function (ln) { h += '<div class="say"><span class="x">' + esc(ln) + '</span></div>'; });
     return h + '</div>';
   }
   function sgSeg(id, goes, sug) {
@@ -554,27 +521,26 @@
     return '<span class="seg"><span class="' + (goes ? '' : 'on' + c) + '" data-nw="sg-stays" data-id="' + esc(id) + '">Keep</span>' +
       '<span class="' + (goes ? 'on goes' + c : '') + '" data-nw="sg-goes" data-id="' + esc(id) + '">Drop</span></span>';
   }
-  function refOf(X, key) { return X.num[key] ? '<span class="ref">' + X.num[key] + '</span>' : '<span class="nw-nref"></span>'; }
   function okMark() { return '<span class="okk">' + CHECK + 'Accepted</span>'; }
-  function sgPartRows(m, id, depth, topOf, dropped, X) {
+  function sgPartRows(m, id, depth, topOf, dropped) {
     var isTop = depth === 0, nm = m.nameOf(id), goes = !!dropped, s = isTop ? S.sg.sugOf[id] : null, acc = !!S.sg.acc['p:' + id];
     var nd = goes ? null : needsControl(m, 'p:' + id, depth);
     var end = (nd ? nd.btn : '') + (!isTop ? (goes ? '<span class="q">dropped with ' + esc(m.nameOf(topOf)) + '</span>' : '')
       : s ? (acc ? okMark() : '') + sgSeg(id, goes, !acc) : seg(id, goes));
     var h = '<div class="srow' + (isTop ? '' : ' ind') + '"' + (depth > 1 ? ' style="padding-left:' + (24 * depth) + 'px"' : '') + '>' +
-      (isTop ? refOf(X, 'p:' + id) : '<span class="nw-nref"></span>') + '<span class="mk ' + (goes ? 'goes' : 'stays') + '"><i></i></span>' +
+      '<span class="mk ' + (goes ? 'goes' : 'stays') + '"><i></i></span>' +
       '<span class="nm">' + esc(nm) + '</span><span class="end">' + end + '</span></div>' + (nd ? nd.row : '');
-    (m.kids[id] || []).forEach(function (k) { h += sgPartRows(m, k, depth + 1, isTop ? id : topOf, goes, X); });
+    (m.kids[id] || []).forEach(function (k) { h += sgPartRows(m, k, depth + 1, isTop ? id : topOf, goes); });
     if (isTop && goes) {
-      h += '<div class="srow ind"><span class="nw-nref"></span><span class="t2">Why it goes</span>' + field('dw:' + id, S.dropWhy[id] || '', '', 'input') + pencil() + '</div>';
+      h += '<div class="srow ind"><span class="t2">Why it goes</span>' + field('dw:' + id, S.dropWhy[id] || '', '', 'input') + pencil() + '</div>';
     }
     return h;
   }
-  function sgAddRows(m, X) {
+  function sgAddRows(m) {
     return S.adds.map(function (a) {
       var nd = nonEmpty(a.title) ? needsControl(m, 'n:' + a.key, 0) : null;
       var acc = a.sug && !!S.sg.acc['n:' + a.key];
-      return '<div class="srow nw-add">' + (a.sug ? refOf(X, 'n:' + a.key) : '<span class="nw-nref"></span>') + '<span class="mk new"><i></i></span>' +
+      return '<div class="srow nw-add"><span class="mk new"><i></i></span>' +
         field('at:' + a.key, a.title, 'Name', 'input') + field('ad:' + a.key, a.desc, 'Description', 'input') +
         '<span class="end">' + (acc ? okMark() : '<span class="s12 acc">new</span>' +
           (a.sug ? '<span class="btn sm ghost" data-nw="sg-acc-new" data-key="' + a.key + '">Accept</span>' : '')) +
@@ -597,8 +563,7 @@
   function sgHead() {
     if (sgFromTalk()) return sgTalkHead();   // with the talk switch off it names no Talk and links to none
     return '<div class="np-h hd">Suggested change<span class="tag">Draft</span>' +
-      (sgCurrent(S.ctx) ? '<span class="n">Written from what you pasted. It can be wrong: check each line.</span><span class="grow"></span>' +
-        '<span class="btn sm ghost" data-nw="sg-edit">Edit what I pasted</span>' : '') + '</div>';
+      (sgCurrent(S.ctx) ? '<span class="n">It can be wrong: check each line.</span>' : '') + '</div>';
   }
   function sgFromTalk() { return !!(S.sg && S.sg.data && S.sg.data.kind === 'talk'); }   // a suggestion the Talk screen drafted
   function sgTalkHead() {
@@ -611,7 +576,7 @@
   }
   function sgWaiting() {
     function row(w) { return '<div class="srow">' + sk(16, 16) + sk(w) + '<span class="end">' + sk(104, 24) + '</span></div>'; }
-    return '<div class="acts nw-wait">' + SPIN + 'Reading what the team said…</div><div style="height:14px"></div>' + sk(220, 12) +
+    return '<div class="acts nw-wait">' + SPIN + 'Reading the draft…</div><div style="height:14px"></div>' + sk(220, 12) +
       '<div style="height:14px"></div>' + row(96) + row(112) + row(48) + row(80);
   }
   function sgFailBox(lead, text, buttons) {
@@ -621,7 +586,6 @@
   var SELF = '<span class="btn sm" data-nw="sg-self">Write the sentence myself</span>';
   function sgWays(m) {   // what a person can do when no usable suggestion is shown
     return (m.first ? '' : '<span class="btn sm" data-nw="sg-again">Try again</span>') +
-      '<span class="btn sm ghost" data-nw="sg-edit">Edit what I pasted</span>' +
       '<span class="btn sm ghost" data-nw="sg-self">Write the sentence myself</span>';
   }
   function offFoot(ctx) {
@@ -629,38 +593,38 @@
   }
 
   function suggested(ctx) {
-    var m = model(ctx), d = S.sg.data, lines = pastedLines(d && d.pasted);
+    var m = model(ctx), d = S.sg.data, src = sgSource(d);
     if (!m.ready) return '<div class="nw-wrap"></div>';
     if (!d) {
       return S.sg.missing
-        ? sgShell(pasteHtml([], null), sgHead() + sgFailBox('No suggestion was found.', 'It is not on this laptop.', SELF), offFoot(ctx))
-        : sgShell(pasteHtml([], null), sgHead() + sgWaiting(), offFoot(ctx));
+        ? sgShell('', sgHead() + sgFailBox('No suggestion was found.', 'It is not on this laptop.', SELF), offFoot(ctx))
+        : sgShell('', sgHead() + sgWaiting(), offFoot(ctx));
     }
-    if (d.status === 'writing') return sgShell(pasteHtml(lines, null), sgHead() + sgWaiting(), offFoot(ctx));
+    if (d.status === 'writing') return sgShell(src, sgHead() + sgWaiting(), offFoot(ctx));
     if (d.status === 'failed') {
       var again = m.first ? '' : '<span class="btn sm" data-nw="sg-again">Try again</span>';
-      return sgShell(pasteHtml(lines, null), sgHead() + sgFailBox('No suggestion could be written.', sentence(d.reason) + ' What you pasted is kept.',
+      return sgShell(src, sgHead() + sgFailBox('No suggestion could be written.', sentence(d.reason),
         again + (again ? '<span class="btn sm ghost" data-nw="sg-self">Write the sentence myself</span>' : SELF)), offFoot(ctx));
     }
     if (sgNoFit(d)) {
-      return sgShell(pasteHtml(lines, null), sgHead() + sgFailBox('No suggestion could be written.',
-        sentence(d.suggestion.why_not) + ' What you pasted is kept.', sgWays(m)), offFoot(ctx));
+      return sgShell(src, sgHead() + sgFailBox('No suggestion could be written.',
+        sentence(d.suggestion.why_not), sgWays(m)), offFoot(ctx));
     }
     if (m.first || m.ver.id !== d.version) {
       var idea = m.first ? '' : m.ver.idea;
-      return sgShell(pasteHtml(lines, null), sgHead() + sgFailBox('This suggestion is out of date.', 'It was written for an earlier version' +
-        (idea ? ' of ' + idea : '') + '. A newer one has been confirmed since. What you pasted is kept.', sgWays(m)), offFoot(ctx));
+      return sgShell(src, sgHead() + sgFailBox('This suggestion is out of date.', 'It was written for an earlier version' +
+        (idea ? ' of ' + idea : '') + '. A newer one has been confirmed since.', sgWays(m)), offFoot(ctx));
     }
-    var X = numbering(m, lines), t = sgTotals(m);
+    var t = sgTotals(m);
     var pk = passkeyFirst(ctx), h = sgHead() + pk + (pk ? '<div class="gapv"></div>' : '') + fieldBlocks(m, m.ver.idea);
     h += '<div class="hd" style="height:28px">What should change<span class="n">' + t.rows + '</span><span class="grow"></span>' +
       '<span class="btn sm" data-nw="sg-all">' + CHECK + 'Accept all</span></div>';
-    m.top.forEach(function (id) { h += sgPartRows(m, id, 0, id, !!S.drops[id], X); });
-    h += sgAddRows(m, X);
+    m.top.forEach(function (id) { h += sgPartRows(m, id, 0, id, !!S.drops[id]); });
+    h += sgAddRows(m);
     h += '<div class="srow"><span class="btn sm ghost" data-nw="add">' + U.ico(U.ICON.plus) + 'Add a part</span></div><div class="gapv"></div>';
     var foot = footText({ text: t.done + ' of ' + t.rows + ' accepted. Confirming accepts the rest.' }) + '<span class="grow"></span>' + signingAs(ctx) +
       '<span class="btn pri' + (S.busy ? ' off' : '') + '" data-nw="review">' + (S.busy ? SPIN : '') + 'Review and confirm<kbd>⌘</kbd><kbd>↵</kbd></span>';
-    return sgShell(pasteHtml(lines, X), h, foot);
+    return sgShell(src, h, foot);
   }
 
   // The suggestion's answer fills the form once: every field stays the person's to edit.
@@ -787,12 +751,6 @@
       render();
     }, function () { if (S) { S.sg.again = 'The server could not be reached.'; render(); } });
   }
-  function sgEdit() {
-    var d = S.sg && S.sg.data;
-    App.notesPaste = d ? d.pasted : '';
-    App.go('#/notes');
-  }
-
   // ---- drawing, step 2: everything is read from the statement text ----
   function parseStatement() { return JSON.parse(S.draft.statement); }
   function split(entry, n) {   // "a|b|c" cut at the first n-1 bars, the rest kept whole
@@ -1208,7 +1166,6 @@
     else if (a === 'sg-all') { sgAll(S.ctx); render(); }
     else if (a === 'sg-again') sgAgain();
     else if (a === 'sg-self') App.go('#/new');
-    else if (a === 'sg-edit') sgEdit();
     else if (a === 'qd-confirm') qdConfirm();
     else if (a === 'review') review();
     else if (a === 'discard') discard();
