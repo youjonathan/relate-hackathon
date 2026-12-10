@@ -52,7 +52,7 @@ jobs:
         run: |
           npm ci --prefix desktop
           node desktop/build-win.js
-          npx --yes electron-builder@26.18.0 --win nsis --projectDir desktop --prepackaged desktop/out/win-app --config desktop/electron-builder.json
+          npx --yes electron-builder@26.18.0 --win nsis --projectDir desktop --prepackaged out/win-app --config electron-builder.json
 
       - uses: actions/upload-artifact@v4
         with:
