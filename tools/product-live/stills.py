@@ -90,7 +90,7 @@ def serve(folder, port, project, live_dir):
                          os.path.join(folder, "jonathan"), "--port", str(port), "--person", "jonathan", "--project", project],
                         log_path=os.path.join(folder, "pageserver-%d.log" % port),
                         extra_env={"RELATE_SWITCHES_ON": "product_drawn,product_live", "RELATE_PRODUCT_LIVE_DIR": live_dir,
-                                   "HOME": iso_home, "RELATE_NO_BROWSER": "1"})
+                                   "HOME": iso_home, "RELATE_NO_BROWSER": "1", "PLAYWRIGHT_BROWSERS_PATH": base.CACHE})   # the isolated HOME hides Playwright's cache from the part measure
 
     def answers():
         if server.poll() is not None:
@@ -166,13 +166,11 @@ def scene_web(ctx, at, out):
     base.stop_one(play)
     ver = version_id(port)
     def clipboard():   # the live page is another origin (127.0.0.1), so it is read through Playwright's frame, not from the page's script
-        for f in page.frames:
-            if f.url.startswith("http://127.0.0.1:"):
-                try:
-                    return bool(f.evaluate("() => /Clipboard/.test(document.body ? document.body.innerText : '')"))
-                except Exception:
-                    return False
-        return False
+        try:
+            f = page.query_selector("iframe.pl-iframe").content_frame()
+            return bool(f and f.evaluate("() => /Clipboard/.test(document.body ? document.body.innerText : '')"))
+        except Exception:
+            return False
     base.wait_until(clipboard, "the iframe to show Clipboard's page", 60)
     settled(page, "document.querySelector('iframe.pl-iframe')", "the screen to settle")
     base.wait_until(lambda: line_of(page) == LINE_OF["web"], "the line under the frame to read %r (it reads %r)" % (LINE_OF["web"], line_of(page)), 60)
