@@ -14,14 +14,17 @@
 //   an unpackaged run whose Keychain program is the test override (`testProgram`): the repo's tests/standin_security.py, the app's own
 //   RELATE_STANDIN_KEYCHAIN and RELATE_GITHUB_GIT when it has them.
 // createJoinRunner({ spawn, python, repo, env, onChange }) -> { start(opts) -> Promise<void>, stop() -> Promise<void>, state() }
-//   state(): { phase: 'idle'|'starting'|'waiting'|'requested'|'ready'|'failed'|'stopped', keyId, grouped, copy, home, shared,
+//   state(): { phase: 'idle'|'starting'|'waiting'|'requested'|'ready'|'failed'|'stopped'|'release', keyId, grouped, copy, home, shared,
 //              admitted (true once the owner's slips are installed; `up` may still be starting), copyDir, upPid,
 //              lines (the last 50 "say" texts), error, stoppedWaiting, pid,
 //              offers (up to 4 `offer` events, each {key, kind, text, why | file + sentences}: what `join` did not ask for lack of a terminal),
+//              release ({team, have, words} once `join` said the team is on another release and made nothing (event `release`, exit 3), else null;
+//                a `release` event whose `team` is not a release name is shown as a line instead),
 //              wrote (the `text` of up to 10 `wrote` events, each cut to 500 characters: what the rerun with answers wrote where) }
 // The child's stdout is one JSON object per line (`join --events`); every value is kept as text and nothing is evaluated.
 const os = require('node:os');
 const path = require('node:path');
+const { isRelease } = require('./lib.js');
 
 const MAX_LINES = 50;
 const MAX_LINE_CHARS = 500;
@@ -72,7 +75,7 @@ function offerFrom(ev) {
 
 function freshState() {
   return { phase: 'idle', keyId: null, grouped: null, copy: null, home: null, shared: null, admitted: false,
-    copyDir: null, upPid: null, lines: [], error: null, stoppedWaiting: false, pid: null, offers: [], wrote: [] };
+    copyDir: null, upPid: null, lines: [], error: null, stoppedWaiting: false, pid: null, offers: [], wrote: [], release: null };
 }
 
 function createJoinRunner(deps) {
@@ -103,6 +106,13 @@ function createJoinRunner(deps) {
         break;
       case 'offer': if (st.offers.length < MAX_OFFERS) st.offers.push(offerFrom(ev)); break;
       case 'wrote': if (st.wrote.length < MAX_WROTE && text(ev.text)) st.wrote.push(text(ev.text).slice(0, MAX_LINE_CHARS)); break;
+      case 'release': {
+        const team = text(ev.team);
+        if (!isRelease(team)) { say(line); break; }
+        st.release = { team, have: (text(ev.have) || '').slice(0, 100) || null, words: (text(ev.words) || '').slice(0, 300) };
+        st.phase = 'release';
+        break;
+      }
       case 'waiting': st.phase = 'waiting'; break;
       case 'requested': st.phase = 'requested'; break;
       case 'admitted': st.admitted = true; break;
@@ -144,8 +154,8 @@ function createJoinRunner(deps) {
       if (finished) return;
       finished = true;
       if (buffer) { handle(buffer); buffer = ''; }
-      if (stopping && !['ready', 'requested', 'failed'].includes(st.phase)) st.phase = 'stopped';
-      else if (!['ready', 'requested', 'failed', 'stopped'].includes(st.phase)) {
+      if (stopping && !['ready', 'requested', 'failed', 'release'].includes(st.phase)) st.phase = 'stopped';
+      else if (!['ready', 'requested', 'failed', 'release', 'stopped'].includes(st.phase)) {
         st.phase = 'failed';
         // stand-in words (picks page)
         st.error = `The join stopped before it finished (${signal ? `signal ${signal}` : `exit code ${code}`}).`;
@@ -163,7 +173,7 @@ function createJoinRunner(deps) {
       });
     }
     c.on('error', (e) => {
-      if (['ready', 'requested', 'failed'].includes(st.phase)) return;
+      if (['ready', 'requested', 'failed', 'release'].includes(st.phase)) return;
       st.phase = 'failed';
       // stand-in words (picks page)
       st.error = `The join could not start (${e.message}).`;
@@ -186,7 +196,7 @@ function createJoinRunner(deps) {
     return wait.then(() => clearTimeout(timer));
   }
 
-  function state() { return { ...st, lines: [...st.lines], wrote: [...st.wrote], offers: st.offers.map((o) => ({ ...o, ...(o.sentences ? { sentences: [...o.sentences] } : {}) })) }; }
+  function state() { return { ...st, release: st.release ? { ...st.release } : null, lines: [...st.lines], wrote: [...st.wrote], offers: st.offers.map((o) => ({ ...o, ...(o.sentences ? { sentences: [...o.sentences] } : {}) })) }; }
 
   return { start, stop, state };
 }

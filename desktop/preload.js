@@ -61,6 +61,10 @@ if (location.protocol === 'file:') {
     joinOpen: () => ipcRenderer.invoke('relate:join-open'),
     joinWaitAgain: () => ipcRenderer.invoke('relate:join-wait-again'),
     joinBack: () => ipcRenderer.invoke('relate:join-back'),
+    // updating to the team's release: main checks the sender again
+    updateState: () => ipcRenderer.invoke('relate:update-state'),
+    updateRetry: () => ipcRenderer.invoke('relate:update-retry'),
+    updateBack: () => ipcRenderer.invoke('relate:update-back'),
     joinTestLine: () => ipcRenderer.invoke('relate:join-test-line'),
   });
 }

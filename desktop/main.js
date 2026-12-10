@@ -27,6 +27,8 @@ const confirm = require('./confirm.js');
 const { createSignIn } = require('./signin.js');
 const { createJoinRunner, permissionJoin } = require('./joinrun.js');
 const keep = require('./keep.js');
+const follow = require('./follow.js');
+const { createUpdater } = require('./update.js');
 
 // ---- the command line: refused before anything else -------------------------------------
 const refused = lib.refusedArgument(process.argv, process.defaultApp);
@@ -85,6 +87,7 @@ const keptRead = kept ? kept.has().then((v) => { keptHas = v; }) : Promise.resol
 const SERVER_FILE = path.join(DATA, 'server.json');
 const CHOICE_FILE = path.join(DATA, 'choice.json');
 const LOG_FILE = path.join(DATA, 'pageserver.log');
+const RESUME_FILE = path.join(DATA, follow.RESUME_NAME);   // what an update to the team's release carries over its relaunch (no secret in it)
 const JOIN_FILE = path.join(DATA, 'join-state.json');   // a join in progress (no secret in it): desktop/README.md, "Joining in the app"
 
 let win = null;
@@ -268,6 +271,7 @@ function showSignOutQueued() { showChain = showChain.then(showSignOut, showSignO
 
 async function doShow() {
   if (!win) return;
+  if (follower.active() || follower.state().phase === 'failed') return showUpdating();   // an update to the team's release keeps the screen
   if (lib.resumeDecision(joinState) !== 'none') return showJoin();   // an unfinished join keeps the screen: only its own buttons move on
   if (!skipped) {
     identity = store.identity();
@@ -303,10 +307,12 @@ async function doShow() {
     }
     home = { ...home, person: appPerson };
   }
+  currentHome = typeof home.home === 'string' ? home.home : null;
   try {
     const s = await startServer(home);
     win.setTitle(lib.windowTitle(DISPLAY, home.project));
     await win.loadURL(`http://localhost:${s.port}/`);
+    follower.check();   // once when a team shows; then every 5 minutes
   } catch (e) { fail(e.message); }
 }
 
@@ -398,9 +404,52 @@ const runner = createJoinRunner({ spawn: joinProgram.spawn, python: joinProgram.
     if (kept.length !== joinState.wrote.length) { joinState = { ...joinState, wrote: kept }; saveJoin(); }
   }
   // 'offers': the join page asks them first ("Done" runs the join again with the answers); 'wrote': it tells what the rerun wrote, its button opens the team page
+  // the team is on another release: `join` made nothing; the app gets that release, reopens and runs the join again
+  if (s.phase === 'release' && s.release && joinState.way && !joinState.finished) startJoinUpdate(s.release);
   if (lib.joinReadyStep(s, joinState) === 'finish') { joinState = lib.endedJoinState(joinState, true); saveJoin(); show(); }
 } });
 const joinIdle = () => lib.resumeDecision(joinState) === 'none';
+// ---- following the team's release (updater: the packaged app's own, or the unpackaged test stand-in; else none) -------------------
+const updaterMode = lib.updaterMode(process.env, app.isPackaged);
+let currentHome = null;      // the shown team's home folder, for `gatekeeper.desktop release HOME`
+function makeUpdater(onLine) {
+  if (updaterMode && updaterMode.kind === 'real') return createUpdater({ kitDir: REPO, onLine });
+  const node = lib.findOnPath('node', process.env.PATH, (f) => { try { return fs.statSync(f).isFile(); } catch { return false; } });
+  return follow.createScriptUpdater({ node, script: updaterMode.script, spawn, onLine });
+}
+function relaunchApp() {
+  if (app.isPackaged && !selfTestPath) app.relaunch();   // an unpackaged or self-test run never relaunches
+  else process.stderr.write('update: the app would relaunch here\n');
+  app.quit();
+}
+const resumed = follow.takeResume(RESUME_FILE);   // read once, then gone
+if (resumed && resumed.kind === 'join') { joinState = resumed.join; saveJoin(); }
+const follower = follow.createFollower({
+  makeUpdater, relaunch: relaunchApp, saveResume: (data) => follow.saveResume(RESUME_FILE, data), tried: resumed ? [resumed.release] : [],
+  readRelease: async () => (updaterMode && server && currentHome ? JSON.parse(await python(['-m', 'gatekeeper.desktop', 'release', currentHome])) : null),
+  isBusy: () => !joinIdle() || Boolean(confirmWin),
+  onChange: (s) => { if (s.phase === 'updating' && win && !onUpdatingPage()) showUpdating(); if (win) buildMenu(); } });
+const onUpdatingPage = () => Boolean(win && win.webContents.getURL().endsWith('/pages/updating.html'));
+async function showUpdating() {
+  if (!win || onUpdatingPage()) return;
+  await stopServer();
+  win.setTitle(DISPLAY);
+  return win.loadFile(path.join(__dirname, 'pages', 'updating.html'));
+}
+function startJoinUpdate(release) {
+  if (!updaterMode || follower.state().phase !== 'idle') return;
+  follower.begin(release.team, { kind: 'join', join: joinState });
+}
+const updateView = () => { const s = follower.state(); return { phase: s.phase, ref: s.ref, lines: s.lines, words: s.words, canBack: s.phase === 'failed' }; };
+ipcMain.handle('relate:update-state', (e) => (fromBundledPage(e) ? updateView() : null));
+ipcMain.handle('relate:update-retry', async (e) => { if (fromBundledPage(e)) await follower.retry(); });
+ipcMain.handle('relate:update-back', async (e) => {
+  if (!fromBundledPage(e)) return;
+  follower.cancel();
+  await runner.stop();
+  if (!joinIdle()) { joinState = lib.endedJoinState(joinState, false); saveJoin(); }
+  show();
+});
 const signedInIdentity = () => (identity && !skipped ? identity : null);
 const refuseJoin = (reason) => ({ ok: false, reason: reason || lib.JOIN_WORDS.cannotRun });
 async function joinPathsOn() {
@@ -420,6 +469,7 @@ async function runJoin() {
 async function showJoin() {
   if (!win) return;
   if (win.webContents.getURL().endsWith('/pages/join.html')) return;
+  if (follower.active()) return showUpdating();
   await stopServer();
   win.setTitle(DISPLAY);
   if (runner.state().phase === 'idle') {                // a launch with a join left unfinished: it carries on
@@ -432,7 +482,7 @@ function joinView() {
   const step = lib.joinReadyStep(s, joinState);
   return { way: joinState.way, confirmed: joinState.confirmed, github: joinState.github, person: joinState.person, project: joinState.project,
     phase: s.phase, keyId: s.keyId, grouped: s.grouped, shared: s.shared, admitted: s.admitted, lines: s.lines.slice(-5), error: s.error,
-    stoppedWaiting: s.stoppedWaiting, offers: step === 'offers' ? s.offers : [], wrote: step === 'wrote' ? lib.keptWrote(joinState, s.wrote) : [], ownFingerprint: identity ? identity.fingerprint : null, notice: joinNotice };
+    stoppedWaiting: s.stoppedWaiting, offers: step === 'offers' ? s.offers : [], wrote: step === 'wrote' ? lib.keptWrote(joinState, s.wrote) : [], ownFingerprint: identity ? identity.fingerprint : null, notice: joinNotice, release: s.release };
 }
 
 ipcMain.handle('relate:join-switches', async (e) => (fromBundledPage(e) ? { join_paths: await joinPathsOn() } : null));
@@ -637,6 +687,26 @@ async function selfTestConfirm() {
   app.quit();
 }
 
+// The menu is built again whenever the update state changes: while the team is on another release and the app cannot update by itself
+// (a helper is mid-step, or a join or a confirm is open) the File menu carries "Your team is on X: Update".
+function buildMenu() {
+  const behind = follower.state().behind;
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    { label: DISPLAY, submenu: [   // written out: the ready-made appMenu reads the app's name, which is the code name
+      { role: 'about', label: `About ${DISPLAY}` }, { type: 'separator' },
+      { role: 'services' }, { type: 'separator' },
+      { role: 'hide', label: `Hide ${DISPLAY}` }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' },
+      { role: 'quit', label: `Quit ${DISPLAY}` }] },
+    { label: 'File', submenu: [
+      ...(behind && updaterMode ? [{ label: behind.words, click: () => { follower.press(); } }, { type: 'separator' }] : []),
+      { label: 'Choose another team copy…', click: () => { fs.rmSync(CHOICE_FILE, { force: true }); show(); } },
+      // stand-in words (picks page)
+      ...(kept ? [{ label: 'Sign out of GitHub…', click: () => showSignOutQueued() }] : []),
+      { role: 'close' }] },
+    { role: 'editMenu' }, { role: 'viewMenu' }, { role: 'windowMenu' },
+  ]));
+}
+
 // ---- start and quit ----------------------------------------------------------------------
 if (!app.requestSingleInstanceLock()) {
   app.quit();
@@ -646,6 +716,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on('before-quit', (e) => {
     if (quitting) return;
     quitting = true;
+    follower.stop();
     if (win && !win.isDestroyed()) win.hide();
     e.preventDefault();
     runner.stop().catch(() => {}).then(stopServer).finally(() => app.quit());   // the join first, then the page server
@@ -654,19 +725,7 @@ if (!app.requestSingleInstanceLock()) {
     session.defaultSession.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
     await stopLeftover();
     app.setAboutPanelOptions({ applicationName: DISPLAY });   // the About panel reads the app's name too
-    Menu.setApplicationMenu(Menu.buildFromTemplate([
-      { label: DISPLAY, submenu: [   // written out: the ready-made appMenu reads the app's name, which is the code name
-        { role: 'about', label: `About ${DISPLAY}` }, { type: 'separator' },
-        { role: 'services' }, { type: 'separator' },
-        { role: 'hide', label: `Hide ${DISPLAY}` }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' },
-        { role: 'quit', label: `Quit ${DISPLAY}` }] },
-      { label: 'File', submenu: [
-        { label: 'Choose another team copy…', click: () => { fs.rmSync(CHOICE_FILE, { force: true }); show(); } },
-        // stand-in words (picks page)
-        ...(kept ? [{ label: 'Sign out of GitHub…', click: () => showSignOutQueued() }] : []),
-        { role: 'close' }] },
-      { role: 'editMenu' }, { role: 'viewMenu' }, { role: 'windowMenu' },
-    ]));
+    buildMenu();
     makeWindow();
     if (selfTestPath && !app.isPackaged && process.env.RELATE_DESKTOP_SELFTEST_CONFIRM_PORT) {
       win.loadFile(path.join(__dirname, 'pages', 'starting.html'));
@@ -682,6 +741,7 @@ if (!app.requestSingleInstanceLock()) {
         win.webContents.on('did-finish-load', watch);
       }
     }
+    if (updaterMode) follower.start();
     await show();
   });
 }
