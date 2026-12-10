@@ -34,7 +34,7 @@
     { one: 0.42, turn: 0, order: null, relaxed: false }, { one: 0.42, turn: 0, order: null, relaxed: true },
     { one: 0.5, turn: 0, order: 4, relaxed: false }, { one: 0.5, turn: 0, order: null, relaxed: true },
     { one: 0.42, turn: 0, order: 'mirror', relaxed: false }, { one: 0.42, turn: 6, order: 5, relaxed: false },
-    { one: 0.5, turn: -6, order: 6, relaxed: true, wide: 45 }, { one: 0.36, turn: 0, order: 7, relaxed: true, wide: 45 }
+    { one: 0.5, turn: -6, order: 6, relaxed: true }, { one: 0.36, turn: 0, order: 7, relaxed: true }
   ];
   var OWN_MARK = 16, LINE_STEP = 3;   // a line is not counted against its own mark's label within 16 px of the mark; sample spacing
   var MIN_SIZE = { w: 700, h: 840 }, STEP = 40;   // the smallest size the layout is made for; below it the screen scales the drawing down
@@ -130,7 +130,8 @@
   var SECTOR_EDGE = 1;    // a mark stays this far inside its sector, in degrees
   var CURVE_PAST = 0.08;  // how far past its outer mark a bend or needs curve may bulge, as a fraction of the ellipse
   var DF_MAX = 0.1;       // the furthest a mark stands from its ring for a label, as a fraction of the ellipse
-  var HELPER_MOVE = 45;   // the furthest a helper is moved round the ellipse to give its label room in the frame, in degrees
+  var FAN_DEG = 15;       // a step between marks further than this round the centre is drawn as a fan (see fanCurve)
+  var FAN_PAST = 0.25;    // how far past its outer end a fan's control point may stand, as a fraction of the ellipse
   var NAME_MAX = 168;     // a mark's name label is at most this wide (px, at its font); a longer name is cut with an ellipsis
   var CROSS_NEAR = 6;     // crossings this close to an end of either line do not count
 
@@ -307,25 +308,11 @@
     });
   }
 
-  // whether a helper's label has a place at angle a (degrees) that fits the frame: outward, or centred above or below
+  // whether a helper's label has a place, with its mark at angle a (degrees), that fits the frame: outward, or centred above or below
   function roomAt(model, n, a) {
     var C = model.C, W = model.size.w, x = C.x + C.rx * Math.cos(rad(a)), w = n.label.w, lo = SAFE.x, hi = W - SAFE.x;
     return (x > C.x ? x + 14 + w <= hi : x - 14 - w >= lo) || (x - w / 2 >= lo && x + w / 2 <= hi);
   }
-  // a helper with no such place stands at the nearest angle that has one, within HELPER_MOVE degrees (and keeps its place in the
-  // order: the nearest such angle never passes another helper's); true when any moved
-  function frameRoom(model, arr) {
-    var moved = false;
-    arr.forEach(function (n) {
-      if (!n.label.show || roomAt(model, n, n.angle)) return;
-      for (var d = 1; d <= HELPER_MOVE; d++) {
-        if (roomAt(model, n, n.angle + d)) { n.angle = norm(n.angle + d); moved = true; return; }
-        if (roomAt(model, n, n.angle - d)) { n.angle = norm(n.angle - d); moved = true; return; }
-      }
-    });
-    return moved;
-  }
-
   // the turn (degrees, in steps of 5) that gives the helper labels the most room inside the frame, 0 unless a turn clearly helps: each
   // helper's label fits outward or centred (cost 0), slanted outward (0.5) or only inward (1), by where the helper's mark stands
   function frameSpin(model) {
@@ -333,14 +320,13 @@
     function pen(t) {
       var sum = 0;
       hs.forEach(function (n) {
-        var x = C.x + C.rx * Math.cos(rad(n.angle + t)), w = n.label.w, lo = SAFE.x, hi = W - SAFE.x;
-        var right = x > C.x;
-        if ((right ? x + 14 + w <= hi : x - 14 - w >= lo) || (x - w / 2 >= lo && x + w / 2 <= hi)) return;
+        if (roomAt(model, n, n.angle + t)) return;
+        var x = C.x + C.rx * Math.cos(rad(n.angle + t)), w = n.label.w, lo = SAFE.x, hi = W - SAFE.x, right = x > C.x;
         sum += (right ? x - 6 + w <= hi : x + 6 - w >= lo) ? 0.5 : 1;
       });
       return sum;
     }
-    var base = pen(0), best = 0, bp = base; if (process.env.DBG) console.log('spin', base, hs.length, Array.from({length: 72}, function (_, i) { return pen(i * 5 - 180).toFixed(1); }).join(' '));
+    var base = pen(0), best = 0, bp = base;
     if (base === 0) return 0;
     for (var t = -180; t < 180; t += 5) {
       var v = pen(t) + Math.abs(t) * 0.0005;
@@ -419,12 +405,8 @@
       var arr = byRing[k].slice().sort(function (a, b) { return (norm(a.angle) - norm(b.angle)) || (a.id < b.id ? -1 : 1); });
       var f = arr[0].f, m = (arr[0].type === 'helper' ? MIN_PX.helper : MIN_PX.part) / (f * (model.C.rx + model.C.ry) / 2) * 180 / Math.PI;
       separate(arr, m);
-      if (arr[0].type === 'helper' && frameRoom(model, arr)) {   // helpers near straight left or right, where a label cannot fit the frame, stand further round
-        arr.sort(function (a, b) { return (norm(a.angle) - norm(b.angle)) || (a.id < b.id ? -1 : 1); });
-        separate(arr, m);
-      }
       arr.sort(function (a, b) { return (norm(a.angle) - norm(b.angle)) || (a.id < b.id ? -1 : 1); });
-      ringLimits(arr, m, VARIANTS[variant].wide && arr[0].type === 'helper' ? VARIANTS[variant].wide : VARIANTS[variant].relaxed ? 30 : MOVE_MAX);
+      ringLimits(arr, m, VARIANTS[variant].relaxed ? 30 : MOVE_MAX);
     });
     if (!VARIANTS[variant].relaxed) model.list.forEach(function (n) {   // and never out of its own sector
       var d = norm(n.angle - n.sector.mid);
@@ -440,7 +422,7 @@
   function build(graph, version, measure, size) {
     var best = null;
     WORK = 0;
-    for (var v = 0; v < (typeof process !== 'undefined' && process.env.NV ? +process.env.NV : VARIANTS.length); v++) {
+    for (var v = 0; v < VARIANTS.length; v++) {
       LIMIT = Math.min(WORK_LIMIT, WORK + WORK_EACH);
       var m = buildVariant(graph, version, measure, size, v);
       if (!best || m.cross < best.cross || (m.cross === best.cross && (m.hard < best.hard || (m.hard === best.hard && m.overlaps < best.overlaps)))) best = m;
@@ -825,7 +807,7 @@
           while (tries++ < 8 && !touching(model, labelled, n, pad)) n = model.list[Math.floor(rand() * model.list.length)];
         }
         var oda = n.da, odf = n.df, oside = n.side, before = partial(model, labelled, n, pad, fu, cardBox, model.size);
-        if (rand() < 0.65) { var span = n.type === 'helper' ? (n.hi - n.lo > 60 ? 100 : 60) : 120; n.da = clampDa(n, Math.round((rand() * span - span / 2) * 2) / 2); }
+        if (rand() < 0.65) { var span = n.type === 'helper' ? 60 : 120; n.da = clampDa(n, Math.round((rand() * span - span / 2) * 2) / 2); }
         if (rand() < 0.35) n.df = dfAt(n, Math.floor(rand() * DFS.length));
         if (n.label.show && rand() < 0.5) n.side = rand() < 0.4 ? primarySide(n) : ALLSIDES[Math.floor(rand() * ALLSIDES.length)];
         place(model, n, s); refreshLines(model, n.id);
@@ -1005,7 +987,29 @@
       return { q: { a: pa, c: { x: 2 * bend.x - mid.x, y: 2 * bend.y - mid.y }, b: pb }, bend: bend };
     }
     if (sp.link === 'NEEDS') return { q: needsCurve(model, pa, pb) };
-    return { q: curveD(pa, pb, 0.07) };
+    return { q: fanCurve(model, pa, pb) };
+  }
+  // an ordinary step: a slight curve; when the two ends are more than FAN_DEG round the centre from each other (a wide fan from a part)
+  // the control point is pushed out until the curve stays as far from the centre (in the ellipse's own distance) as its inner end
+  function fanCurve(model, a, b) {
+    var q = curveD(a, b, 0.07), C = model.C;
+    function pol(p) { var u = (p.x - C.x) / C.rx, v = (p.y - C.y) / C.ry; return { r: Math.hypot(u, v), t: Math.atan2(v, u) }; }
+    var pa = pol(a), pb = pol(b), d = pb.t - pa.t;
+    while (d > Math.PI) d -= 2 * Math.PI;
+    while (d < -Math.PI) d += 2 * Math.PI;
+    if (pa.r < 1e-6 || pb.r < 1e-6 || Math.abs(d) * 180 / Math.PI <= FAN_DEG) return q;
+    var inner = Math.min(pa.r, pb.r), outer = Math.max(pa.r, pb.r), t = pa.t + d / 2, rc = pol(q.c).r, top = outer + FAN_PAST;
+    function low(c) {
+      var m = 1e9;
+      for (var i = 1; i < 10; i++) { var p = pol(curveAt({ a: a, c: c, b: b }, i / 10)); if (p.r < m) m = p.r; }
+      return m;
+    }
+    var c = q.c;
+    while (low(c) < inner - 0.004 && rc < top) {
+      rc += 0.04;
+      c = { x: C.x + rc * Math.cos(t) * C.rx, y: C.y + rc * Math.sin(t) * C.ry };
+    }
+    return { a: a, c: c, b: b };
   }
 
   // points along a line, a few pixels apart, with their bounding box: what a label is tested against

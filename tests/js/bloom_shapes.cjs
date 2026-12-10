@@ -347,7 +347,7 @@ function doublesBack(L, graph, opts = {}) {
   const vid = typeof graph.version === 'string' ? graph.version : graph.version.id;
   const segs = Object.values((L.model && L.model.segs) || {});
   const card = { x: L.card.x + 1, y: L.card.y + 1, w: L.card.w - 2, h: L.card.h - 2 };
-  const out = [];
+  const out = [], mean = (rx + ry) / 2, away = (pt) => Math.hypot((pt.x - cx) / rx, (pt.y - cy) / ry) * mean;   // distance in the ellipse's own units, as px
   for (const p of graph.paths || []) {
     const stops = p.path.items.filter((i) => i.kind !== 'File').map((i) => i.id);
     let prev = null;
@@ -363,8 +363,7 @@ function doublesBack(L, graph, opts = {}) {
           const q = { ax: seg.q.a.x, ay: seg.q.a.y, cx: seg.q.c.x, cy: seg.q.c.y, bx: seg.q.b.x, by: seg.q.b.y };
           const pts = polyline(q, 2);
           const innerEnd = seg.a === prev.id ? { x: q.ax, y: q.ay } : { x: q.bx, y: q.by };
-          const d0 = Math.hypot(innerEnd.x - cx, innerEnd.y - cy);
-          const nearest = Math.min(...pts.map((pt) => Math.hypot(pt.x - cx, pt.y - cy)));
+          const d0 = away(innerEnd), nearest = Math.min(...pts.map(away));
           if (nearest < d0 - near) out.push(`${p.helper}: ${prev.id} to ${id} curves ${(d0 - nearest).toFixed(0)} px nearer the centre than its inner end`);
           if (pts.some((pt) => pt.x > card.x && pt.x < card.x + card.w && pt.y > card.y && pt.y < card.y + card.h)) out.push(`${p.helper}: ${prev.id} to ${id} passes through the card`);
         }
