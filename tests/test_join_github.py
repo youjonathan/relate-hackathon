@@ -70,19 +70,26 @@ class GWorld(World):
         return self.run([code, "--home", str(self.jh.root), "--person", person, "--github", login, *extra],
                         self.joiner_project)
 
-    def plant_github_request(self, invite, person_key=None, **over):
+    def plant_github_request(self, invite, person_key=None, drop=(), **over):
         """A request with the GitHub part, as a program on the owner's machine could write it; returns the
-        helper's key id. `over` replaces any field (a bad `github` or `person_key`, say)."""
-        self.plant_request(NEW_COPY, invite)
-        path = self.request_path(name=NEW_COPY)
-        data = json.loads(path.read_text())
+        helper's key id. `over` replaces any field (a bad `github` or `person_key`, say); `drop` leaves fields
+        out; `person_key="own key"` is the request's own key. The whole request is built first and written
+        once: the waiting `join invite` reads the folder at any moment, so an earlier valid write could be read."""
+        _private, public = keys.generate_keypair()
+        data = {"copy": NEW_COPY, "helper": NEW_COPY + "-helper", "key": keys.public_key_b64(public),
+                "key_id": keys.key_id(public), "kinds_sha256": KINDS_SHA, "invite": invite,
+                "made_at": "2026-12-03T00:00:00Z"}
         data.update(person=PERSON, github=LOGIN,
                     person_key=person_key or keys.public_key_b64(keys.generate_keypair()[1]))
+        if data["person_key"] == "own key":
+            data["person_key"] = data["key"]   # the carrier key is the machine's own helper key
         data.update(over)
         if "key_id" not in over:   # a request whose id is the one its fields give (as the joining machine writes it)
             with contextlib.suppress(Exception):
-                data["key_id"] = join.request_id(data["key"], {f: data[f] for f in join.GITHUB_FIELDS})
-        join.atomic_write(path, json.dumps(data).encode())
+                data["key_id"] = join.request_id(data["key"], {f: data[f] for f in join.GITHUB_FIELDS if f in data})
+        for f in drop:
+            del data[f]
+        join.atomic_write(self.request_path(name=NEW_COPY), json.dumps(data).encode())
         return data["key_id"]
 
 
@@ -304,13 +311,7 @@ def test_a_request_with_a_bad_github_or_person_key_is_refused(world_of, github, 
     inv = world.invite("--wait-seconds", "6")
     invite = world.code_of(inv).split(".")[4]
     if over.get("person_key") == "same as key":
-        over = {}
-        world.plant_github_request(invite)
-        path = world.request_path(name=NEW_COPY)
-        data = json.loads(path.read_text())
-        data["person_key"] = data["key"]   # the carrier key is the machine's own helper key
-        data["key_id"] = join.request_id(data["key"], {f: data[f] for f in join.GITHUB_FIELDS})
-        join.atomic_write(path, json.dumps(data).encode())
+        world.plant_github_request(invite, person_key="own key")
     else:
         world.plant_github_request(invite, **over)
     code, out = inv.finish(timeout=60)
@@ -324,11 +325,7 @@ def test_a_request_with_only_part_of_the_github_fields_is_refused(world_of, gith
     world.make_owner()
     inv = world.invite("--wait-seconds", "6")
     invite = world.code_of(inv).split(".")[4]
-    world.plant_github_request(invite)
-    path = world.request_path(name=NEW_COPY)
-    data = json.loads(path.read_text())
-    del data["person_key"]
-    join.atomic_write(path, json.dumps(data).encode())
+    world.plant_github_request(invite, drop=("person_key",))
     code, out = inv.finish(timeout=60)
     assert code == 1 and "some of person, person_key, github but not all" in " ".join(out.split()), out
     assert "Does it?" not in out
