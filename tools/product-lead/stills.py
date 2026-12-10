@@ -205,7 +205,7 @@ def settled(page, port, want_demo, strict, what):
     def test():
         main_ok = page.evaluate("() => { const m = document.querySelector('.main');"
                                 " return !!m && (m.innerText || '').trim().length > 40 && !!document.fonts && document.fonts.status === 'loaded'"
-                                " && !/Loading|not built yet/.test(m.innerText || '') && !!document.querySelector('.td-head, .td-opener'); }")
+                                " && !/Loading/.test(m.innerText || '') && !!document.querySelector('.td-head, .td-opener'); }")
         if not (main_ok and has("/api/event")):
             state["last"] = None
             return False

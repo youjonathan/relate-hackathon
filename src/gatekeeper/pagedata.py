@@ -858,11 +858,8 @@ class PageData:
 
     def decided(self, since: str | None = None) -> dict:
         """`GET /api/decided[?since=ISO]`: the listeners build's read (`gatekeeper.decided.show`, its JSON
-        as it is) with each item's `overturned`; the no-code answer when that module is not here."""
-        try:
-            from . import decided as decided_mod
-        except ImportError:
-            return {"no_code": True, "decided": [], "no_choices_logged": []}
+        as it is) with each item's `overturned`."""
+        from . import decided as decided_mod
         try:
             out = decided_mod.show(self.root, since)
         except decided_mod.DecidedError as e:
