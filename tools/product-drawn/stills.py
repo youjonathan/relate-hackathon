@@ -63,8 +63,8 @@ def fixed_answer(port):
             walk(c)
     walk(tree)
     names = {v: k for k, v in ids.items()}
-    parts = [{"id": pid, "title": names.get(pid, pid), "state": "dropped" if st == "dropped" else "live"}
-             for pid, st in graph["parts"].items()]
+    parts = [{"id": pid, "title": names.get(pid, pid), "state": "live"}   # a drawing of the asked version: its live parts only
+             for pid, st in graph["parts"].items() if st != "dropped"]
     return {"version": ver["id"], "shows": "drawn", "shows_line": "Drawn from the plan", "from_version": None, "frame": "phone",
             "frames": ["phone", "android", "tablet", "browser", "desktop", "terminal", "diagram"], "tree": tree, "picture": None,
             "regions": [], "parts": parts, "sketch": {"state": "done"}, "can_record": True, "can_record_why": ""}, by_tree
