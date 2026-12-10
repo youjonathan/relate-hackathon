@@ -41,7 +41,7 @@ def app(world, ups, on):  # noqa: F811
 
 
 @pytest.fixture
-def off_app(world, ups):  # noqa: F811
+def off_app(world, ups, team_calls_off):  # noqa: F811
     up, page = build(world, ups)
     try:
         yield App(world, up, page)
