@@ -41,6 +41,7 @@ INTERVAL = talkheadsup.INTERVAL
 FILE = "answers-looked.json"   # in the copy's `talk` folder, this laptop only
 TRIES = 3                      # a call or a write that fails is tried this many times in all, then the question waits
 QUESTION_MAX = 2000
+TEAM_OPTIONS_MAX = 4           # a drafted team question carries 2 (Talk's own least) to 4 options
 RECENT = 3600                  # only a question asked within this many seconds is looked at: old open ones are left to a person
 CHOSE_MAX, WHY_MAX = decided.DECIDED_MAX, decided.DECIDED_MAX
 
@@ -296,7 +297,7 @@ def draft_question(copy_dir, data, question: str, ask=None) -> dict | None:
         call = talk.validate_answer(raw, facts, state, question, False, offers, ())["team_call"]
     except Exception:   # a draft that could not be had or was not valid: only the fixed turn is recorded
         return None
-    return call if call and call["ask"] else None
+    return call if call and call["ask"] and len(call["ask"]["options"]) <= TEAM_OPTIONS_MAX else None
 
 
 def record_team(copy, name: str, q: dict, rights: str, person: str, call: dict | None, data, log) -> dict:
