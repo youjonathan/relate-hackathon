@@ -67,7 +67,7 @@
 
   function on() { return !!(window.App && App.switchOn && App.switchOn('video')); }
   function fresh() {
-    return { ans: null, watch: null, edits: {}, approve: false, busy: false, foot: {}, adding: false, rule: { open: false, words: '', why: '', check: 'frames' },
+    return { ans: null, edits: {}, approve: false, busy: false, foot: {}, rule: { open: false, words: '', why: '', check: 'frames' },
       rulesOpen: false, rf: {}, jumped: null, noteText: '', noteAt: '', filmEdits: {}, err: '', stopped: false };
   }
   function fmtTime(sec) {
