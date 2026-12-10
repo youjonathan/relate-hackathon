@@ -105,12 +105,12 @@ def people_of(copy_dir: Path) -> str:
     return run.stdout
 
 
-def joins_with(world, team_name, invite_extra=()):
+def joins_with(world):
     """The real join for her, from her own Mac: the owner makes the invite (`join invite --name NAME ...`), she runs
     `join CODE --home DIR --person NAME --github LOGIN`, the owner says yes to the key id and to the key's fingerprint, and
     the join finishes with her slip installed. Returns the owner's output."""
     world.make_owner()
-    inv = world.invite(*invite_extra)
+    inv = world.invite()
     code = world.code_of(inv)
     jn = world.gjoin(code, person=PERSON, login=LOGIN)
     jn.expect("Waiting for the owner to admit")
@@ -152,7 +152,7 @@ def test_a_second_projects_join_needs_no_github_step_and_an_old_key_needs_only_i
 
     # team 1: the owner types nothing about a key (hers is new)
     team1 = world_of()
-    inv, jn = joins_with(team1, "team 1")
+    inv, jn = joins_with(team1)
     finish_join(team1, inv, jn, fingerprint)
     slip = installed(team1.oh.copy, PERSON)
     assert slip.form == "github" and slip.is_login(LOGIN) and slip.github_key == key
@@ -172,7 +172,8 @@ def test_a_second_projects_join_needs_no_github_step_and_an_old_key_needs_only_i
     answer_question(inv, json.loads(team2.request_path(team2.jh).read_text())["key_id"])
     inv.send("yes")
     refused, out = inv.finish(timeout=60)
-    assert refused == 1 and "was made in the last 30 minutes" in " ".join(out.split()) and "--key-fingerprint" in out, out
+    flat = " ".join(out.split())
+    assert refused == 1 and "was made in the last 30 minutes" in flat and "--key-fingerprint" in flat, out
     inv = team2.invite("--key-fingerprint", fingerprint)   # exactly this, with the fingerprint her app shows
     team2.code_of(inv)
     answer_question(inv)
