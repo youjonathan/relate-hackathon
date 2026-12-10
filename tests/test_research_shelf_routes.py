@@ -1,4 +1,4 @@
-"""`POST /api/research/quote` and `/api/research/reading` (docs/research-shelf.md, "Writes") and the `shelf` key of
+"""`research.record_quote` (Talk records quotes; no route of its own), `POST /api/research/reading` (docs/research-shelf.md, "Writes") and the `shelf` key of
 `GET /api/research`, against a real running `up` and a real page server in temporary folders, with the crew's stand-in
 for `claude -p`. Ports are from 8800 up.
 Passkeys are software passkeys, so these tests show the checks work, not that a real passkey protects anyone."""
@@ -57,37 +57,40 @@ def one_report(world, ups):
     return report["id"], sections
 
 
-# ---- the quote route -------------------------------------------------------------------------------
+# ---- the quote record (Talk records it inside POST /api/talk; there is no route of its own) ----------
 
-def test_the_quote_route_records_a_quote_and_refuses_what_is_not_usable(world, ups, page):
+def test_a_quote_is_recorded_by_research_record_quote_and_what_is_not_usable_is_refused(world, ups):
     report, sections = one_report(world, ups)
     turn = a_talk_turn(world)
-    p = page()
     sec = sections[0]
-    good = {"section": sec["id"], "start": 4, "end": 24, "text": sec["text"][4:24], "words": "this feels overhyped", "turn": turn}
-    status, answer = p.call("POST", "/api/research/quote", good)
-    assert status == 200 and answer["ok"] is True and answer["quote"], answer
+    args = (world.laptop, "jonathan", sec["id"], 4, 24, sec["text"][4:24], "this feels overhyped", turn)
+    quote = research.record_quote(*args)
     [q] = rows(world, "MATCH (q:Quote) RETURN q.id AS id, q.by AS by, q.text AS text, q.start AS start, q.end AS end, q.words AS words, q.at AS at")
-    assert q["id"] == answer["quote"] and q["by"] == "jonathan" and q["text"] == sec["text"][4:24] and (q["start"], q["end"]) == ("4", "24")
+    assert q["id"] == quote and q["by"] == "jonathan" and q["text"] == sec["text"][4:24] and (q["start"], q["end"]) == ("4", "24")
     assert q["words"] == "this feels overhyped" and q["at"].endswith("Z")
     assert links(world, "QUOTES", "Quote") == [(q["id"], sec["id"])] and links(world, "QUOTED_IN", "Quote") == [(q["id"], turn)]
     # words may be left out
-    status, _ = p.call("POST", "/api/research/quote", {k: v for k, v in good.items() if k != "words"})
-    assert status == 200
+    research.record_quote(world.laptop, "jonathan", sec["id"], 4, 24, sec["text"][4:24], "", turn)
     before = rows(world, "MATCH (q:Quote) RETURN count(q) AS n")[0]["n"]
-    bad = [{**good, "section": "reportsection-laptop-00000000"}, {**good, "section": 7}, {**good, "turn": "talkturn-laptop-00000000"},
-           {**good, "turn": report}, {**good, "section": report}, {**good, "start": 24, "end": 4}, {**good, "start": 4, "end": 4},
+    good = dict(zip(("home", "person", "section_id", "start", "end", "text", "words", "turn_id"), args))
+    bad = [{**good, "section_id": "reportsection-laptop-00000000"}, {**good, "section_id": 7}, {**good, "turn_id": "talkturn-laptop-00000000"},
+           {**good, "turn_id": report}, {**good, "section_id": report}, {**good, "start": 24, "end": 4}, {**good, "start": 4, "end": 4},
            {**good, "start": "4"}, {**good, "start": -1}, {**good, "end": 99999}, {**good, "end": True}, {**good, "text": "not the passage"},
-           {**good, "text": ""}, {**good, "text": 5}, {**good, "words": "w" * 501}, {**good, "words": 5}, {**good, "words": "a\x00b"},
-           {k: v for k, v in good.items() if k != "text"}, {k: v for k, v in good.items() if k != "turn"}, {**good, "by": "emma"}, {}]
+           {**good, "text": ""}, {**good, "text": 5}, {**good, "words": "w" * 501}, {**good, "words": 5}, {**good, "words": "a\x00b"}]
     for body in bad:
-        status, answer = p.call("POST", "/api/research/quote", body)
-        assert status == 400 and answer["ok"] is False and answer["reason"] and "Traceback" not in answer["reason"], (body, status, answer)
+        with pytest.raises(research.ResearchError) as e:
+            research.record_quote(**body)
+        assert str(e.value) and "Traceback" not in str(e.value), body
     assert rows(world, "MATCH (q:Quote) RETURN count(q) AS n")[0]["n"] == before
-    # no person on the page server: nothing can be recorded in anyone's name
-    status, answer = page(person=None).call("POST", "/api/research/quote", good)
-    assert status == 422 and "--person" in answer["reason"]
-    assert p.call("POST", "/api/research/quote", good, origin=False)[0] == 403
+
+
+def test_the_page_server_has_no_quote_route(world, ups, page):
+    report, sections = one_report(world, ups)
+    sec = sections[0]
+    body = {"section": sec["id"], "start": 0, "end": 10, "text": sec["text"][:10], "words": "", "turn": a_talk_turn(world)}
+    status, _ = page().call("POST", "/api/research/quote", body)
+    assert status in (404, 405)
+    assert rows(world, "MATCH (q:Quote) RETURN count(q) AS n")[0]["n"] == 0
 
 
 # ---- the reading route -----------------------------------------------------------------------------
@@ -137,8 +140,7 @@ def test_the_shelf_is_read_in_the_contracts_shape_for_a_report_its_follow_up_a_c
     link(world, "ASKED_IN", third, turn2)
     p = page()
     sec = sections[0]
-    status, _ = p.call("POST", "/api/research/quote", {"section": sec["id"], "start": 0, "end": 10, "text": sec["text"][:10], "words": "overhyped", "turn": turn})
-    assert status == 200
+    research.record_quote(world.laptop, "jonathan", sec["id"], 0, 10, sec["text"][:10], "overhyped", turn)
     emma = item(world, "Quote", {"by": "emma", "text": sec["text"][12:20], "start": "12", "end": "20", "words": ""})
     link(world, "QUOTES", emma, sec["id"])
     link(world, "QUOTED_IN", emma, turn)
@@ -201,3 +203,15 @@ def test_the_colour_is_worked_out_from_the_trimmed_lowercased_name_and_matches_t
                           str(REPO / "src" / "gatekeeper" / "app" / "people.js"), json.dumps(names)], capture_output=True, text=True, timeout=60)
     assert out.returncode == 0, out.stderr
     assert json.loads(out.stdout) == [researchstate.person_colour(n) for n in names]
+
+
+# ---- Talk and the page server share one crew ------------------------------------------------------
+
+def test_talk_starts_research_through_the_page_servers_own_crew(world, ups):
+    from gatekeeper import pageserver
+    ready(world, ups)
+    server = pageserver.make_server(world.laptop, port=0, person="jonathan")
+    try:
+        assert server.talk.crew is server.crew and server.talk._crew() is server.crew   # one "a crew run is starting" lock for both
+    finally:
+        server.server_close()

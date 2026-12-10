@@ -307,26 +307,6 @@ class CrewWrites:
     def _bad(e: research.ResearchError) -> WriteError:
         return WriteError(400 if isinstance(e, research.BadInput) else 422, str(e))
 
-    def quote(self, body: dict) -> tuple[int, dict]:
-        """`POST /api/research/quote {"section", "start", "end", "text", "words", "turn"}`: records the page server's
-        person's quote through `research.record_quote`; answers `{"ok": true, "quote": id}`. 400 for input that is not
-        usable (a missing field, offsets that do not give the text, an unknown section or turn), 422 when the page
-        server has no person or the record cannot be made."""
-        if self.person is None:
-            raise WriteError(422, "this page server was started without --person, so a quote cannot be recorded in anyone's name; "
-                                  "start the page server with --person NAME")
-        unknown = sorted(set(body) - {"section", "start", "end", "text", "words", "turn"})
-        if unknown:
-            raise WriteError(400, "the body is {section, start, end, text, words, turn}; not " + ", ".join(unknown))
-        try:
-            quote_id = research.record_quote(self.root, self.person, body.get("section"), body.get("start"), body.get("end"),
-                                             body.get("text"), body.get("words", ""), body.get("turn"))
-        except research.ResearchError as e:
-            raise self._bad(e) from None
-        except hooks.HooksError as e:
-            raise WriteError(422, str(e)) from None
-        return 200, {"ok": True, "quote": quote_id}
-
     def reading(self, body: dict) -> tuple[int, dict]:
         """`POST /api/research/reading {"report", "until"}`: records the page server's person's reading through
         `research.record_reading`; answers `{"ok": true, "reading": id}`. At most one reading per person per report in
