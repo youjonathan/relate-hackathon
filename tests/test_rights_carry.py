@@ -173,4 +173,4 @@ def test_the_carried_lines_words_are_the_docs_words(world, ups, on):
     assert re.fullmatch(r"the team chose “Always for this team” on \d{4}-\d\d-\d\d \d\d:\d\d UTC \(Jonathan\)", line["why"]), line["why"]
     src = open(hooks.__file__, encoding="utf-8").read()
     for name in ("CARRY_WHY", "CARRY_WHO", "CARRY_WHEN_UNKNOWN", "CARRY_OVER"):
-        assert any(l.startswith(name + " =") and "# stand-in" in l for l in src.splitlines()), name
+        assert any(l.startswith(name + " =") and "# stand-in" not in l for l in src.splitlines()), name
