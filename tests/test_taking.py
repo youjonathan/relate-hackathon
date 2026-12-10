@@ -65,10 +65,10 @@ def test_the_newer_team_file_only_adds_to_the_one_before_taking():
     assert new.links["TAKES"] == {("Agent", "Taking")}
 
 
-def test_the_switch_is_shipped_off():
+def test_the_switch_is_shipped_on():
     from gatekeeper import switches
     import json
-    assert json.loads(switches.FILE.read_text(encoding="utf-8"))["runner_next"] is False
+    assert json.loads(switches.FILE.read_text(encoding="utf-8"))["runner_next"] is True
 
 
 # ---- live: pure ----------------------------------------------------------------------------------
