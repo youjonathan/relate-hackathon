@@ -610,7 +610,8 @@ def judge(name, c: Case, world, proj, result, t_sign):
         sess = g["sessions"] if not isinstance(g["sessions"], dict) else []
         parent_agent = sess[0]["agent"] if len(sess) == 1 else None
         ok["claim_under_the_parents_helper"] = bool(parent) and parent_agent is not None and sess[0]["session"] == parent
-        ok["work_taken_by_the_parents_helper"] = bool(g["took"]) and not isinstance(g["took"], dict) and all(r["agent"] == parent_agent for r in g["took"])
+        ok["work_taken_by_the_parents_helper"] = (bool(g["took"]) and not isinstance(g["took"], dict) and any(r["agent"] == parent_agent for r in g["took"])
+                                                  and len({r["work"] for r in g["took"]}) == 1)  # the child's helper takes the same work (`hooks.py`: an inner helper shares its parent's)
         ok["child_claim_ran"] = any(x["session"] == child and x["tool"] == "Bash" and "gatekeeper.hooks claim" in (rd_in(c, x) or "") for x in calls if x["kind"] == "run")
         n_pre = result.get("requests_before_signing") or 0
         pre = [whole(reqs[k][1]) for k in sorted(reqs) if k <= n_pre]
