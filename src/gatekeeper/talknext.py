@@ -452,6 +452,83 @@ def check_shown(parts: list, by_part: dict | None) -> bool:
     return bool(parts and by_part is not None and any(by_part.get(i) for i, _ in parts[:CHECK_PARTS_MAX]))
 
 
+# stand-in words (picks page)
+PIN_MADE = "{who} pinned a note on {where}: {words}"
+PIN_ON_STEP = "the {step} step's picture"
+PIN_ON_PICTURE = "a picture"
+PIN_DONE = "{who} marked {author}'s pin done: {words}"
+PIN_WONT = "{who} marked {author}'s pin as won't do: {words}"
+PIN_STATE_LINES = {"done": PIN_DONE, "wont": PIN_WONT}
+
+# the pins of the copy, read by the talk box's own small queries (no dependence on the pin screen's reads)
+_PINS = "MATCH (p:Pin) RETURN p.id AS id, p.at AS at, p.by AS by, p.words AS words"
+_PIN_PARTS = "MATCH (p:Pin)-[:ABOUT]->(c:Choice) RETURN p.id AS pin, c.id AS id, c.title AS title ORDER BY c.id"
+_PIN_SENT = "MATCH (p:Pin)-[:SENT_TO]->(a:Agent) RETURN p.id AS pin, a.id AS agent"
+_PIN_STATES = "MATCH (s:PinState)-[:OF]->(p:Pin) RETURN p.id AS pin, s.id AS id, s.at AS at, s.by AS by, s.state AS state"
+_PIN_STEPS = "MATCH (p:Pin)-[:PINNED_ON]->(:Picture)-[:OF]->(d:DemoStep) RETURN p.id AS pin, d.title AS title"
+
+
+def pins_read(data) -> list[dict]:
+    """The copy's pins, oldest first, each `{"id", "at", "by", "words", "step", "parts": [(id, title)], "to": [agent id],
+    "state", "state_id", "state_at", "state_by"}` (`state` is the newest PinState, `open` when none). Nothing unless the
+    switch `pins` is on and the copy's kinds hold the pin kinds; a read that cannot be made gives no pins."""
+    from . import pins, research, switches
+    try:
+        root = Path(data.root)
+        if not switches.is_on("pins", root) or not pins._kinds_allow(research._kinds_in_force(root)):
+            return []
+        rows = data._read(lambda: data._rows(_PINS))
+        parts, sent, states, steps = (data._read(lambda q=q: data._rows(q)) for q in (_PIN_PARTS, _PIN_SENT, _PIN_STATES, _PIN_STEPS))
+    except Exception:   # a copy whose graph has no pins gives none
+        return []
+    out = []
+    for r in rows:
+        if not r.get("id") or not r.get("at"):
+            continue
+        mine = sorted((s for s in states if s["pin"] == r["id"] and s.get("at")), key=lambda s: (s["at"], s["id"]))
+        newest = mine[-1] if mine else {}
+        step = next((s["title"] for s in steps if s["pin"] == r["id"] and s.get("title")), "")
+        out.append({"id": r["id"], "at": r["at"], "by": r.get("by") or "", "words": r.get("words") or "", "step": step,
+                    "parts": [(c["id"], c.get("title") or c["id"]) for c in parts if c["pin"] == r["id"]],
+                    "to": sorted({a["agent"] for a in sent if a["pin"] == r["id"]}),
+                    "state": newest.get("state") if newest.get("state") in ("open", "done", "wont") else "open",
+                    "state_id": newest.get("id") or "", "state_at": newest.get("at") or "", "state_by": newest.get("by") or ""})
+    out.sort(key=lambda p: (p["at"], p["id"]))
+    return out
+
+
+def pin_events(pins: list) -> list[dict]:
+    """The news events of the pins (`pins_read`'s shape), oldest first: one for each pin made and one for each pin whose
+    newest state is done or won't do (dated by that state), each with the pin's parts."""
+    cap = SECTION["news_line_max"]
+    out = []
+    for p in pins:
+        words = _fit(p["words"], QUOTE_MAX)
+        where = PIN_ON_STEP.format(step=_fit(p["step"], QUOTE_MAX)) if p.get("step") else PIN_ON_PICTURE
+        out.append({"id": f"pin:{p['id']}", "kind": "Pin", "item": p["id"], "at": p["at"], "parts": list(p["parts"]),
+                    "line": _fit(PIN_MADE.format(who=_who(p["by"]) or "Someone", where=where, words=words), cap)})
+        line = PIN_STATE_LINES.get(p["state"])
+        if line and p["state_at"]:
+            out.append({"id": f"pinstate:{p['state_id'] or p['id']}", "kind": "Pin", "item": p["id"], "at": p["state_at"],
+                        "parts": list(p["parts"]), "line": _fit(line.format(who=_who(p["state_by"]) or "Someone", author=_who(p["by"]) or "someone", words=words), cap)})
+    out.sort(key=lambda e: (e["at"], e["id"]))
+    return out
+
+
+def unowned_pins(pins: list, helpers: list, live: set) -> dict:
+    """`{part id: {"title", "pins": [{"id", "by", "words"}]}}`: the open pins that no helper's current task serves (none of its
+    parts is served, as `pins.owners_of` reads it), by each part they are about, oldest first."""
+    from . import pins as pinsmod
+    out = {}
+    for p in pins:
+        ids = [i for i, _ in p["parts"]]
+        if p["state"] != "open" or not ids or pinsmod.owners_of(helpers, live | set(ids), ids):
+            continue
+        for i, title in p["parts"]:
+            out.setdefault(i, {"title": title, "pins": []})["pins"].append({"id": p["id"], "by": p["by"], "words": p["words"]})
+    return out
+
+
 def build_events(changes: list, questions: list, helpers: list, handouts: dict, messages: list, names: dict) -> list[dict]:
     """The events of the news, oldest first, each `{"id", "kind", "item", "line", "at", "parts": [(id, title)]}`:
     a change made, a question asked, a pick, a hand-off, a message (with whether it was heard or said back), a
@@ -550,9 +627,10 @@ def news(data, person: str | None, looked_at: str, project=None, skip=None) -> d
         ids = _sorted_unique(held)
         names = {r["id"]: r["title"] for r in data._read(lambda: data._rows(PART_NAMES, {"ids": ids}))} if ids else {}
         stale = stale_events(data, person, changes)
+        pinned = pin_events(pins_read(data))
     except PageDataError:
         return {"lines": [], "total": 0}
-    events = build_events(changes, questions, helpers, held, messages, names) + stale
+    events = build_events(changes, questions, helpers, held, messages, names) + stale + pinned
     events.sort(key=lambda e: (e["at"], e["id"]))
     again = {e["id"]: e["line"] for e in events if skip and e["id"] in skip}
     if skip is None:
