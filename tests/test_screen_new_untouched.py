@@ -11,8 +11,8 @@ MARK = "Written by the AI; you have not changed it"
 
 
 def crew_statement(**over):
-    base = dict(sentence="Cut Google sign-in and reminders", reason="Nobody wants them", goes=["choice-goog", "choice-rem"],
-                stays=["choice-cal", "choice-dash"], adds=[], product=None, part_notes=[], drop_reasons=[], based_on=["note-a", "note-b"])
+    base = dict(sentence="Cut Account sign-in and Laptop link", reason="Nobody wants them", goes=["choice-acct", "choice-link"],
+                stays=["choice-bgs", "choice-pins"], adds=[], product=None, part_notes=[], drop_reasons=[], based_on=["note-a", "note-b"])
     base.update(over)
     return statement(**base)
 
@@ -38,8 +38,8 @@ def test_a_crew_suggestion_left_alone_marks_every_line_the_ai_wrote(tmp_path):
 
 
 def test_an_edited_line_carries_no_mark_and_the_count_follows(tmp_path):
-    st = crew_statement(sentence="Cut Google sign-in and drag")
-    s = crew_review(tmp_path, st, [type_("sentence", "Cut Google sign-in and drag"), type_("reason", "I say so"), click("based", id="note-a")])
+    st = crew_statement(sentence="Cut Account sign-in and alerts")
+    s = crew_review(tmp_path, st, [type_("sentence", "Cut Account sign-in and alerts"), type_("reason", "I say so"), click("based", id="note-a")])
     assert s.count(MARK) == 1 and "1 line was written by the AI and not changed: read it before you confirm." in s
     # a note the person unticked and ticked again is theirs now
     st = crew_statement(based_on=["note-a", "note-b"])
@@ -48,16 +48,16 @@ def test_an_edited_line_carries_no_mark_and_the_count_follows(tmp_path):
 
 
 def test_a_line_typed_back_to_the_same_words_is_still_the_persons_edit(tmp_path):
-    s = crew_review(tmp_path, crew_statement(), [type_("sentence", "x"), type_("sentence", "Cut Google sign-in and reminders")])
+    s = crew_review(tmp_path, crew_statement(), [type_("sentence", "x"), type_("sentence", "Cut Account sign-in and Laptop link")])
     assert s.count(MARK) == 3
 
 
 def test_a_change_typed_from_scratch_shows_no_marks(tmp_path):
     st = statement()
     text, posts = drafted(st)
-    steps = [type_("sentence", st["sentence"]), type_("reason", st["reason"]), click("drop", id="choice-cal"),
-             type_("dw:choice-cal", "Nobody opens a calendar"), click("add"), type_("at:1", "Texts"),
-             type_("ad:1", "Reply YES to take a shift"), type_("product", st["product"]), click("review")]
+    steps = [type_("sentence", st["sentence"]), type_("reason", st["reason"]), click("drop", id="choice-bgs"),
+             type_("dw:choice-bgs", "Nobody opens a saver"), click("add"), type_("at:1", "Keyboard row"),
+             type_("ad:1", "Tap a copy to paste it"), type_("product", st["product"]), click("review")]
     s = run({"steps": steps, "posts": posts}, tmp_path)["screen"]
     assert "You are about to confirm" in s and MARK not in s and "written by the AI" not in s
 
@@ -71,7 +71,7 @@ def suggested_review(tmp_path, st, steps=(), sug=None):
 
 
 def suggested_statement(**over):
-    base = {"drop_reasons": ["choice-cal|Nobody opens a calendar|"]}
+    base = {"drop_reasons": ["choice-bgs|Nobody opens a saver|"]}
     base.update(over)
     return statement(**base)
 
@@ -83,10 +83,10 @@ def test_a_notes_suggestion_marks_the_sentence_reason_product_drop_reason_added_
 
 
 def test_editing_the_drop_reason_and_the_added_parts_description_removes_their_marks(tmp_path):
-    s = suggested_review(tmp_path, suggested_statement(drop_reasons=["choice-cal|Calendars are slow|"],
-                                                       part_notes=["choice-dash|Organizers see who is coming", "choice-maya-t1|Reply NO",
-                                                                   "choice-rem|Reminders knows volunteers by phone number"]),
-                         [type_("dw:choice-cal", "Calendars are slow"), type_("ad:1", "Reply NO")])
+    s = suggested_review(tmp_path, suggested_statement(drop_reasons=["choice-bgs|Savers are slow|"],
+                                                       part_notes=["choice-pins|Pinned copies stay at the top", "choice-jonathan-t1|Tap to skip",
+                                                                   "choice-link|Laptop link follows your copies by device name"]),
+                         [type_("dw:choice-bgs", "Savers are slow"), type_("ad:1", "Tap to skip")])
     assert s.count(MARK) == 4   # sentence, reason, product, the added part's name
 
 
@@ -96,7 +96,7 @@ def test_accepting_a_row_is_not_an_edit(tmp_path):
 
 
 def test_a_row_the_person_added_in_a_suggested_form_is_not_marked(tmp_path):
-    st = suggested_statement(adds=["choice-maya-t1|version-maya-bbbb2222|Texts", "choice-maya-t2|version-maya-bbbb2222|Mine"])
+    st = suggested_statement(adds=["choice-jonathan-t1|version-jonathan-bbbb2222|Texts", "choice-jonathan-t2|version-jonathan-bbbb2222|Mine"])
     s = suggested_review(tmp_path, st, [click("add"), type_("at:2", "Mine")])
     assert s.count(MARK) == 6
 
@@ -109,7 +109,7 @@ def test_a_judgment_no_marks_only_the_notes_it_ticked_not_the_persons_own_words(
     a["/api/switches"] = {"research": True}
     a["/api/research"] = r
     st = statement(reason="Nobody would use it.", based_on=["note-a"], adds=[], part_notes=[], drop_reasons=[], goes=[],
-                   stays=["choice-cal", "choice-dash"], product=None)
+                   stays=["choice-bgs", "choice-pins"], product=None)
     text, posts = drafted(st)
     steps = [type_("sentence", st["sentence"]), click("review")]
     s = run({"hash": "#/new/judgment/judgment-9", "answers": a, "posts": posts, "steps": steps}, tmp_path)["screen"]

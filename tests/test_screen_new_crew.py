@@ -5,14 +5,14 @@ import re
 
 from test_screen_new import answers, click, drafted, drafts_posts, run, type_
 
-NOTES = [{"id": "note-a", "title": "First note", "summary": "Backs the calendar"},
-         {"id": "note-b", "title": "Second note", "summary": "Backs the text message idea"},
+NOTES = [{"id": "note-a", "title": "First note", "summary": "Backs the saver"},
+         {"id": "note-b", "title": "Second note", "summary": "Backs the keyboard idea"},
          {"id": "note-c", "title": "Third note", "summary": "Not cited"}]
-SUGS = [{"sentence": "Cut Google sign-in and reminders", "reason": "Nobody wants them",
-         "goes": [{"id": "choice-goog", "title": "Google sign-in"}, {"id": "choice-rem", "title": "Reminders"}],
+SUGS = [{"sentence": "Cut Account sign-in and Laptop link", "reason": "Nobody wants them",
+         "goes": [{"id": "choice-acct", "title": "Account sign-in"}, {"id": "choice-link", "title": "Laptop link"}],
          "based_on": [{"id": "note-b", "title": "Second note"}, {"id": "note-a", "title": "First note"}]},
         {"sentence": "Cut a part that is gone", "reason": "It is old",
-         "goes": [{"id": "choice-cal", "title": "Calendar view"}, {"id": "choice-gone", "title": "Old part"}, {"id": "choice-drag", "title": "Drag-to-swap"}],
+         "goes": [{"id": "choice-bgs", "title": "Background saver"}, {"id": "choice-gone", "title": "Old part"}, {"id": "choice-alert", "title": "Copy alerts"}],
          "based_on": [{"id": "note-zzz", "title": "A note that is not listed"}]},
         {"sentence": "Keep everything", "reason": "It works", "goes": [], "based_on": []}]
 RESEARCH = {"kinds": True, "command": "x", "notes": NOTES, "queries": [],
@@ -42,37 +42,37 @@ def flat(s):
 
 def test_the_form_opens_prefilled_with_the_picker_shown(tmp_path):
     s = run(crew(0), tmp_path)["screen"]
-    assert field_value(s, "sentence") == "Cut Google sign-in and reminders" and field_value(s, "reason") == "Nobody wants them"
+    assert field_value(s, "sentence") == "Cut Account sign-in and Laptop link" and field_value(s, "reason") == "Nobody wants them"
     assert s.count('data-nw="based"') == 3 and "Based on" in s and "Drafted from the crew" in s
     assert s.count('aria-checked="true"') == 2   # the two cited notes are ticked
-    assert s.count('<span class="on goes" data-nw="drop"') == 2 and 'data-nw="drop" data-id="choice-goog"' in s
+    assert s.count('<span class="on goes" data-nw="drop"') == 2 and 'data-nw="drop" data-id="choice-acct"' in s
     assert "no longer a live part" not in s
 
 
 def test_untouched_the_request_is_what_the_suggestion_says(tmp_path):
     body = drafts_posts(run(crew(0, [click("review")]), tmp_path))[0]["body"]
-    assert body["sentence"] == "Cut Google sign-in and reminders" and body["reason"] == "Nobody wants them"
-    assert sorted(body["goes"]) == ["choice-goog", "choice-rem"] and body["based_on"] == ["note-a", "note-b"]
-    assert body["replaces"] == "version-maya-aaaa1111" and "idea_title" not in body
+    assert body["sentence"] == "Cut Account sign-in and Laptop link" and body["reason"] == "Nobody wants them"
+    assert sorted(body["goes"]) == ["choice-acct", "choice-link"] and body["based_on"] == ["note-a", "note-b"]
+    assert body["replaces"] == "version-jonathan-aaaa1111" and "idea_title" not in body
 
 
 def test_the_draft_request_carries_exactly_what_is_shown_after_an_edit(tmp_path):
-    steps = [type_("sentence", "Cut Google sign-in and drag"), click("keep", id="choice-rem"), click("drop", id="choice-dash"),
+    steps = [type_("sentence", "Cut Account sign-in and alerts"), click("keep", id="choice-link"), click("drop", id="choice-pins"),
              click("based", id="note-a"), click("based", id="note-c"), click("review")]
     body = drafts_posts(run(crew(0, steps), tmp_path))[0]["body"]
-    assert body["sentence"] == "Cut Google sign-in and drag" and body["reason"] == "Nobody wants them"
-    assert sorted(body["goes"]) == ["choice-dash", "choice-goog"]
+    assert body["sentence"] == "Cut Account sign-in and alerts" and body["reason"] == "Nobody wants them"
+    assert sorted(body["goes"]) == ["choice-pins", "choice-acct"]
     assert body["based_on"] == ["note-b", "note-c"]
 
 
 def test_a_part_that_is_gone_or_nested_is_left_out_with_the_true_line_for_each(tmp_path):
     s = flat(run(crew(1), tmp_path)["screen"])
-    # Drag-to-swap is live but nested under Calendar view, which a change cannot drop on its own
+    # Copy alerts is live but nested under Background saver, which a change cannot drop on its own
     assert "Old part is no longer a live part of the product, so it is left out of this change." in s
-    assert "Drag-to-swap is part of Calendar view and is dropped with it, not on its own." in s
-    assert s.count("no longer a live part") == 1 and "Drag-to-swap is no longer" not in s and "Drag-to-swap are" not in s
+    assert "Copy alerts is part of Background saver and is dropped with it, not on its own." in s
+    assert s.count("no longer a live part") == 1 and "Copy alerts is no longer" not in s and "Copy alerts are" not in s
     body = drafts_posts(run(crew(1, [click("review")]), tmp_path))[0]["body"]
-    assert body["goes"] == ["choice-cal"] and "based_on" not in body   # the unlisted note is not sent
+    assert body["goes"] == ["choice-bgs"] and "based_on" not in body   # the unlisted note is not sent
 
 
 def test_one_part_missing_says_is(tmp_path):
@@ -82,9 +82,9 @@ def test_one_part_missing_says_is(tmp_path):
 
 
 def test_the_person_edits_and_signs_through_the_same_review(tmp_path):
-    st = {"what": "change of mind", "person": "maya", "copy": "maya-desk", "version": "version-maya-bbbb2222", "idea": "idea-maya-1",
-          "sentence": "Cut Google sign-in and reminders", "reason": "Nobody wants them", "replaces": "version-maya-aaaa1111",
-          "stays": ["choice-cal", "choice-dash"], "goes": ["choice-goog", "choice-rem"], "adds": [], "based_on": ["note-a", "note-b"]}
+    st = {"what": "change of mind", "person": "jonathan", "copy": "jonathan-desk", "version": "version-jonathan-bbbb2222", "idea": "idea-jonathan-1",
+          "sentence": "Cut Account sign-in and Laptop link", "reason": "Nobody wants them", "replaces": "version-jonathan-aaaa1111",
+          "stays": ["choice-bgs", "choice-pins"], "goes": ["choice-acct", "choice-link"], "adds": [], "based_on": ["note-a", "note-b"]}
     text, posts = drafted(st)
     spec = crew(0, [click("review")])
     spec["posts"] = posts
