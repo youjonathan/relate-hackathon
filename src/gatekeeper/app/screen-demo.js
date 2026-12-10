@@ -301,6 +301,8 @@
       '<span class="dm-chev"></span>' + esc(label) + '</div>' + (open ? '<div class="dm-fb">' + body + '</div>' : '') + '</div>';
   }
 
+  function videoRow() { return App.videoRow ? App.videoRow(function () { if (S) render(); }) : ''; }   // the "Demo video" row (screen-video.js): nothing while its switch is off
+
   function readHtml() {
     var d = demo(), a = S.ans;
     var steps = d.steps.slice().sort(function (x, y) { return (x.rank - y.rank) || (x.number - y.number); });
@@ -309,7 +311,7 @@
     h += '<div class="dm-answer">' + answerHtml(steps) + '</div>';
     if (dl) h += '<div class="dm-dl">' + dl + '</div>';
     if (!signer()) h += '<div class="note dm-warn dm-nosigner">No one is set to confirm changes on this laptop, so nothing here can be confirmed. <span class="lk dm-link" data-go="#/new">Open New change</span></div>';
-    h += '<div class="dm-list' + (testsOn() ? ' dm-tx' : '') + '">' + steps.map(stepHtml).join('') + '</div></div></div>';
+    h += '<div class="dm-list' + (testsOn() ? ' dm-tx' : '') + '">' + steps.map(stepHtml).join('') + '</div>' + videoRow() + '</div></div>';
     // the check's own small print, in the right column
     h += '<aside class="dm-side"><div class="dm-sh">About this check</div>';
     if (d.demo && d.demo.signer) {

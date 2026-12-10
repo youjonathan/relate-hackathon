@@ -213,7 +213,7 @@
     } else {
       h = '<div class="tk-ans t3">The plan does not say.</div>';
     }
-    h += changedHtml(t) + draftHtml(t) + handoutHtml(t) + messageHtml(t) + whoseHtml(t);
+    h += changedHtml(t) + draftHtml(t) + handoutHtml(t) + messageHtml(t) + whoseHtml(t) + (App.videoOffer ? App.videoOffer(t) : '');   // "Check our video" (screen-video.js): nothing while its switch is off
     if (t.offers_held_back === true) h += '<div class="note tk-held">' + HELD_BACK + '</div>';
     if (t.shared === false) {
       h += '<div class="note tk-keep">Kept on this laptop only' + (t.shared_reason ? ': ' + esc(t.shared_reason) : '.') + '</div>';
