@@ -235,10 +235,10 @@ def main():
             def fill_new_change():
                 go("#/new")
                 page.wait_for_selector('[data-f="name"]')
-                page.fill('[data-f="name"]', "Shift Match")
-                page.fill('[data-f="sentence"]', "Volunteers sign up for shifts in an app")
-                page.fill('[data-f="product"]', "A food bank fills its volunteer shifts in an app.")
-                for i, n in enumerate(["Calendar view", "Google sign-in", "Reminders"], 1):
+                page.fill('[data-f="name"]', "Clipboard")
+                page.fill('[data-f="sentence"]', "An app saves everything you copy, so you can paste it again later")
+                page.fill('[data-f="product"]', "Everything you copy on your iPhone is saved in one app. The app watches the clipboard and tells you each time it saves a copy; you sign in so your copies follow you to your laptop.")
+                for i, n in enumerate(["Background saver", "Account sign-in", "Laptop link"], 1):
                     page.click('[data-nw="add"]')
                     page.fill('[data-f="at:%d"]' % i, n)
                 page.click('[data-nw="review"]')
@@ -357,8 +357,8 @@ def main():
             check(event_now()["clock"]["line"] in page.inner_text(".dm-dl"), "the empty Demo screen shows the event's deadline line")
             page.click('[data-dm="start-write"]')
             page.wait_for_selector('[data-f="text:1"]')
-            words = ["Open the calendar and pick a shift", "Sign in with Google", "Turn on a reminder for the shift"]
-            picks = ["Calendar view", "Google sign-in", "Reminders"]
+            words = ["Copy a link and see the app save it", "Sign in so your copies follow you", "Something copied on the laptop shows up on the phone within five seconds."]
+            picks = ["Background saver", "Account sign-in", "Laptop link"]
             for i, (w, p) in enumerate(zip(words, picks), 1):
                 if i > 1:
                     page.click('[data-dm="ed-add"]')
@@ -471,13 +471,13 @@ def main():
             say("-- 6. marks")
             e3 = event_now()
             part_titles = {p["id"]: p["title"] for p in e3["parts"]}
-            calendar = [p["id"] for p in e3["parts"] if p["title"] == "Calendar view"][0]
+            saver = [p["id"] for p in e3["parts"] if p["title"] == "Background saver"][0]
             step1 = [s["id"] for s in e3["steps"] if s["title"] == words[0]][0]
             line1, line2 = e3["lines"][0], e3["lines"][1]
             item1, item2 = e3["items"][0], e3["items"][1]
             page.click('[data-ev="marks"]')
             page.wait_for_selector('[data-ev="mk-toggle"]')
-            page.click('[data-ev="mk-toggle"][data-thing="%s"][data-target="%s"]' % (calendar, line1["id"]))
+            page.click('[data-ev="mk-toggle"][data-thing="%s"][data-target="%s"]' % (saver, line1["id"]))
             page.click('[data-ev="mk-toggle"][data-thing="%s"][data-target="%s"]' % (step1, item1["id"]))
             check("2 marks ticked" in page.inner_text(".ev-bar"), "two marks are ticked: %s" % norm(page.inner_text(".ev-bar")))
             page.screenshot(path=str(out / "event-marks.png"))
@@ -488,19 +488,19 @@ def main():
             e4 = until(lambda: (lambda x: x if x["answers"] and len(x["answers"]["marks"]) == 2 else None)(event_now()), "the answers list on /api/event", 40)
             l1, l2 = e4["lines"][0], e4["lines"][1]
             i1, i2 = e4["items"][0], e4["items"][1]
-            check([p["title"] for p in l1["answered_by"]] == ["Calendar view"] and l2["answered_by"] == [],
-                  "/api/event: line 1 is answered by Calendar view, line 2 by nothing")
+            check([p["title"] for p in l1["answered_by"]] == ["Background saver"] and l2["answered_by"] == [],
+                  "/api/event: line 1 is answered by Background saver, line 2 by nothing")
             check([s["title"] for s in i1["shown_by"]] == [words[0]] and i1["shown_by"][0]["state"] == "never run" and i2["shown_by"] == [],
                   "/api/event: item 1 is shown by step 1 (state %s), item 2 by nothing" % i1["shown_by"][0]["state"] if i1["shown_by"] else "/api/event: item 1 has no step")
             check([l["id"] for l in e4["lines"]] == first_line_ids, "the marks kept the lines' ids")
             until(lambda: page.locator('[data-line="%s"]' % l1["id"]).count() == 1, "the read view after signing the marks")
-            until(lambda: "Calendar view" in page.inner_text('[data-line="%s"]' % l1["id"]), "line 1's row to show its part")
+            until(lambda: "Background saver" in page.inner_text('[data-line="%s"]' % l1["id"]), "line 1's row to show its part")
             r1 = page.inner_text('[data-line="%s"]' % l1["id"])
             r2 = page.inner_text('[data-line="%s"]' % l2["id"])
             c1 = page.inner_text('[data-item="%s"]' % i1["id"])
             c2 = page.inner_text('[data-item="%s"]' % i2["id"])
             c1all = page.text_content('[data-item="%s"]' % i1["id"])   # the step's name sits behind the item's fold
-            check("Calendar view answers it." in r1 and "Nothing answers it." in r2 and "Nothing answers it." not in r1,
+            check("Background saver answers it." in r1 and "Nothing answers it." in r2 and "Nothing answers it." not in r1,
                   "the read view: the marked line shows its part, the other says Nothing answers it.")
             check("Shown by" in c1all and words[0] in c1all and "never run" in c1.lower() and "Not shown yet" in c2 and I2 in c2,
                   "the read view: the shown item names its step with its state, the other says Not shown yet.")
@@ -543,8 +543,8 @@ def main():
         fin = event_now()
         check(done.returncode == 0 and fin["clock"]["line"] in o and fin["event"]["name"] in o,
               "the command prints the event's name and the same deadline line: %s" % fin["clock"]["line"])
-        check(all(l["name"] in o and ("%d points" % l["points"]) in o for l in fin["lines"]) and "Calendar view" in o and "nothing answers it" in o,
-              "the command prints each scoring line with its points and what answers it (Calendar view; nothing answers it)")
+        check(all(l["name"] in o and ("%d points" % l["points"]) in o for l in fin["lines"]) and "Background saver" in o and "nothing answers it" in o,
+              "the command prints each scoring line with its points and what answers it (Background saver; nothing answers it)")
         def item_line(i):   # the command's own line for a required item: its words, then each step that shows it with its state, or the plain "nothing" words
             by = ", ".join("step %r (%s) [%s]" % (s["title"], s["id"], s["state"] or "no demo state") for s in i["shown_by"])
             return "%s: %s" % (i["words"], by or "nothing in the record shows it yet")

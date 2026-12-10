@@ -56,7 +56,7 @@ def rows(world, statement, **params):
 
 def third():
     return build_statement(JONATHAN, "laptop", "version-laptop-v3", "idea-laptop-i1",
-                           "texts are dropped too; volunteers get a printed sheet", "the texts cost money",
+                           "the keyboard row is dropped too; copies are listed on the laptop", "the keyboard needs Full Access",
                            "version-laptop-v2", ("choice-laptop-matching",), ("choice-laptop-texts",), [])
 
 
@@ -177,14 +177,14 @@ def main(root: Path) -> int:
             except client.GatekeeperDown:
                 time.sleep(0.2)
         sign(world, first())
-        say("signed version 1 (a person, with a software passkey): volunteers use an app")
+        say("signed version 1 (a person, with a software passkey): an app saves what you copy")
         inst = subprocess.run([sys.executable, "-m", "gatekeeper.hooks", "install", str(proj), "--copy", str(world.laptop),
                                "--person", JONATHAN, "--mode", "tell"], capture_output=True, text=True, env=ENV)
         say(inst.stdout.strip())
         say(subprocess.run([sys.executable, "-m", "gatekeeper.hooks", "status", str(two)], capture_output=True, text=True,
                            env=ENV).stdout.strip())
-        a = run_session(world, proj, "folder 1", "choice-laptop-drag", "drag handles", second(), "version-laptop-v2")
-        b = run_session(world, two, "folder 2", "choice-laptop-texts", "text reminders", third(), "version-laptop-v3")
+        a = run_session(world, proj, "folder 1", "choice-laptop-drag", "alert badge", second(), "version-laptop-v2")
+        b = run_session(world, two, "folder 2", "choice-laptop-texts", "keyboard row", third(), "version-laptop-v3")
         ok = a and b
         say(f"OVERALL: {'PASS' if ok else 'FAIL'}: {int(a) + int(b)} of 2 working folders showed a real helper hearing a signed change")
     finally:

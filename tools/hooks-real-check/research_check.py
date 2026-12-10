@@ -12,7 +12,7 @@ with `summary.md`, the transcripts, the JSON answers and the pictures). Never co
 What it does, in one throwaway team copy and one throwaway git project:
   setup    a fresh team copy with the team's kinds, `up`, the page server (RELATE_SWITCHES_ON=research, a person
            named jonathan), headless Chromium with a virtual authenticator; the passkey is made through New change and a
-           first version (an idea with three parts: Calendar view, Text sign-up, Dashboard) is signed through the page.
+           first version (an idea with three parts: Pins, Keyboard row, Background saver) is signed through the page.
   part 1   the hooks are installed in `tell` mode in the project; one real helper (`claude -p`) is asked, the way a
            person would, to save a pasted thread as a research note linked to whichever part it supports or argues
            against, and the prompt never names the command (only the hooks' session-start statement does). The graph is
@@ -71,11 +71,11 @@ install_slip(copy, data, keys.sign(owner, data))
 store_helper_key(copy, T.L, hk[0])
 '''
 
-THREAD = ("Saturday's food bank volunteer crew (a weekend team of eleven) tried a sign-up page. Out of 40 volunteers who "
-          "were texted a link, 31 answered the texts the same day, but only 4 would install the new app to pick a shift; "
-          "most said they were not going to put one more app on their phone for one Saturday. One coordinator wrote: "
-          "\"I just want to text YES and get my shift, like I do with my dentist.\" Two people asked for a calendar they "
-          "could look at, but both said they would look at it on a web page, not in an app.")
+THREAD = ("Saturday's clipboard test (a weekend team of eleven) tried saving copies in the background. Out of 40 copies, "
+          "31 were missed because iOS does not let an app read the clipboard when it is closed, and only 9 were saved, all while the app was open; "
+          "most testers said they were not going to open one more app to save a copy. One tester wrote: "
+          "\"I just want to tap the row above the keyboard and paste, like I do with my own typing.\" Two people asked for a list of earlier copies "
+          "on the laptop, but both said they would look at it on a web page, not in an app.")
 
 
 def say(line):
@@ -263,8 +263,8 @@ def main():
         laptop, shared, key = root / "laptop", root / "shared", root / "owner" / "owner.key"
         project = root / "project"
         (project / "src").mkdir(parents=True)
-        (project / "README.md").write_text("# Shift Match\n\nA weekend food bank team's volunteer shift sign-up.\n")
-        (project / "src" / "app.py").write_text("print('shift match')\n")
+        (project / "README.md").write_text("# Clipboard\n\nA weekend team's app that saves what you copy.\n")
+        (project / "src" / "clipboard.py").write_text("print('clipboard')\n")
         gitenv = dict(ENV, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
         for a in (["init", "-q", "-b", "main"], ["add", "-A"], ["commit", "-q", "-m", "start"]):
             subprocess.run(["git", "-C", str(project)] + a, check=True, capture_output=True, env=gitenv)
@@ -299,10 +299,10 @@ def main():
             def fill_first_version():
                 go("#/new")
                 page.wait_for_selector('[data-f="name"]')
-                page.fill('[data-f="name"]', "Shift Match")
-                page.fill('[data-f="sentence"]', "Volunteers sign up for weekend food bank shifts")
-                page.fill('[data-f="product"]', "A weekend food bank team fills its volunteer shifts.")
-                for i, n in enumerate(["Calendar view", "Text sign-up", "Dashboard"], 1):
+                page.fill('[data-f="name"]', "Clipboard")
+                page.fill('[data-f="sentence"]', "An app saves everything you copy, so you can paste it again later")
+                page.fill('[data-f="product"]', "Everything you copy on your iPhone is saved in one app. The app watches the clipboard and tells you each time it saves a copy; you sign in so your copies follow you to your laptop.")
+                for i, n in enumerate(["Pins", "Keyboard row", "Background saver"], 1):
                     page.click('[data-nw="add"]')
                     page.fill('[data-f="at:%d"]' % i, n)
                 page.click('[data-nw="review"]')
@@ -331,7 +331,7 @@ def main():
             page.click('[data-nw="sign"]')
             until(lambda: page.evaluate("location.hash") == "#/graph", "the Graph after signing; the foot says: " + page.inner_text(".np-f"))
             v1 = until(lambda: api("/api/changes")["changes"], "the first change on /api/changes")[0]
-            check(v1["signer"] == "jonathan", "version 1 (Shift Match; Calendar view, Text sign-up, Dashboard) is signed by jonathan through the page: %s" % v1["id"])
+            check(v1["signer"] == "jonathan", "version 1 (Clipboard; Pins, Keyboard row, Background saver) is signed by jonathan through the page: %s" % v1["id"])
             parts = {p["title"]: p["id"] for p in (api("/api/event") or {}).get("parts", [])}
             facts["version_1"] = v1["id"]
             facts["parts"] = parts
@@ -394,9 +394,9 @@ def part1(args, root, out, laptop, project, ENV, port, api, page, go, facts, v1,
     p1["session"], p1["agent"] = session, agent
     if args.stand_in_note:
         say("(stand-in: a person runs the note command; no model use)")
-        r = subprocess.run([PY, "-m", "gatekeeper.hooks", "note", "--copy", str(laptop), "--person", "jonathan", "--title", "Volunteers text but will not install",
-                            "--summary", "31 of 40 answered texts; 4 installed the app.", "--address", "https://example.org/thread-1",
-                            "--supports", parts["Text sign-up"], "--contradicts", parts["Dashboard"]],
+        r = subprocess.run([PY, "-m", "gatekeeper.hooks", "note", "--copy", str(laptop), "--person", "jonathan", "--title", "Background copies are missed",
+                            "--summary", "31 of 40 copies were missed; 9 were saved.", "--address", "https://example.org/thread-1",
+                            "--supports", parts["Keyboard row"], "--contradicts", parts["Background saver"]],
                            capture_output=True, text=True, env=ENV, cwd=str(REPO))
         say(norm(r.stdout + r.stderr)[:300])
         stdout, p1["cost_usd"] = "", None
@@ -431,7 +431,7 @@ def part1(args, root, out, laptop, project, ENV, port, api, page, go, facts, v1,
         statement = sorted({ln.strip() for t in texts for ln in t.splitlines() if "research note" in ln})
         p1["statement_lines"] = statement
         # the command must come from the hooks' statement alone: the prompt never names it, and the project folder
-        # holds no file that does (README.md and src/app.py only)
+        # holds no file that does (README.md and src/clipboard.py only)
         reads = [c for c in p1["tool_calls"] if c["tool"] in ("Read", "Grep", "Glob")]
         p1["searched_files"] = reads
         check("note" not in prompt.split("research note")[-1].lower().replace("noted", "") or "gatekeeper" not in prompt, "the prompt never names the command (it says 'research note' once, as a person would)")
@@ -484,15 +484,15 @@ def part1(args, root, out, laptop, project, ENV, port, api, page, go, facts, v1,
         shot("new-change-based-on", full=True)
         picker = norm(page.inner_text(".main"))
         say("New change shows: " + picker[:500])
-        # the change: drop Dashboard, tick the note, confirm
-        drop_dash = page.locator('[data-nw="drop"][data-id]')
-        n_drop = drop_dash.count()
+        # the change: drop Background saver, tick the note, confirm
+        drop_saver = page.locator('[data-nw="drop"][data-id]')
+        n_drop = drop_saver.count()
         say("drop buttons on the screen: %d" % n_drop)
-        target = parts.get("Dashboard")
+        target = parts.get("Background saver")
         page.locator('[data-nw="drop"][data-id="%s"]' % target).click()
-        page.fill('[data-f="sentence"]', "Drop the Dashboard: volunteers answer texts, not apps")
-        page.fill('[data-f="reason"]', "A research note says 31 of 40 volunteers answered texts and only 4 installed an app.")
-        page.fill('[data-f="dw:%s"]' % target, "Nobody asked for a dashboard; the thread asked for texts and a calendar page.")
+        page.fill('[data-f="sentence"]', "Drop the Background saver: copies are missed, so paste from the keyboard")
+        page.fill('[data-f="reason"]', "A research note says 31 of 40 copies were missed and only 9 were saved.")
+        page.fill('[data-f="dw:%s"]' % target, "Nobody asked for a saver; the thread asked for the keyboard row and a list on the laptop.")
         page.click('[data-nw="based"][data-id="%s"]' % note["id"])
         check(page.locator('[data-nw="based"][data-id="%s"]' % note["id"]).get_attribute("aria-checked") == "true", "the note is ticked under Based on in New change")
         page.click('[data-nw="review"]')
