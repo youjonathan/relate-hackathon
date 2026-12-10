@@ -1,6 +1,6 @@
 # The product drawn
 
-The one contract every piece of the product drawn build works to. With the switch on, the Product screen is a 50/50 split:
+The one contract the product drawn works to. With the switch on, the Product screen is a 50/50 split:
 the text on the left (name, the product sentence, the parts in the current signed version with what each does and who builds
 it, and what was dropped and why), a drawing of the product on the right. Every live top-level part has one spot on the
 drawing. Pointing at a spot selects its part; selecting a part lights its spot and opens its pop-up. Parts nested inside a
@@ -18,7 +18,7 @@ Where the drawing comes from, in order:
    It is worked out on each read, is the same tree on every laptop and is never recorded.
 
 Where the code is: `src/gatekeeper/productdrawing.py` is the shared contract (names, limits, allow-list, slip lines,
-`record_drawing`, and the signatures the pieces fill in). Behind the switch `product_drawn` (off on main).
+`record_drawing`, the checks and the read). Behind the switch `product_drawn` (off on main).
 
 ## Records and links
 
@@ -78,29 +78,28 @@ product with more than 58 top-level parts has no fallback (`ProductDrawingError`
 Titles longer than `TEXT_MAX` are cut with an ellipsis. Parts are in plan order: by title (numbers in their numeric order),
 then id.
 
-## The module's functions and who builds each
+## The module's functions
 
-Pieces: **seam** (this build), **core** (`productdrawing.py`, checks, files, the read), **sketch** (`productsketch.py`),
-**screen** (`screen-product-drawn.js` and `.css`). A function not built raises `NotImplementedError`, which the page server
-answers 501 `{"error": "not built yet"}`.
+`productdrawing.py` holds the contract, the checks, the stored files and the read; `productsketch.py` the assistant's drawing;
+`screen-product-drawn.js` and `.css` the screen.
 
-| Function | Does | Piece |
-| --- | --- | --- |
-| `productdrawing.may_record(copy_dir) -> (bool, str)` | whether the kinds and the helper slip allow recording | seam, built |
-| `productdrawing.drawing_id(copy_name) -> str` | a new drawing id | seam, built |
-| `productdrawing.record_drawing(copy, *, version, source, frame, hash, ext, regions, by, picture=None) -> str` | writes a ProductDrawing and its links; returns its id | seam, built |
-| `productdrawing.validate_tree(tree, part_ids: list[str], frame: str) -> dict` | returns the cleaned tree; raises `ProductDrawingError` on any failure; the whole answer is refused, never partly kept | core |
-| `productdrawing.fallback_tree(frame: str, name: str, parts: list[dict]) -> dict` | deterministic labelled boxes, one per top-level part in plan order (`parts` are `{"id","title","parent"}`), nested parts as children inside their parent, no model call | core |
-| `productdrawing.store_tree(copy, tree) -> str` | keeps a validated tree at `<copy>/drawings/<hash>.json` and returns the hash | core |
-| `productdrawing.read_file(copy, name) -> (bytes, content_type) \| None` | the stored file `<hash>.json`, or None | core |
-| `productdrawing.read(copy, data, person, version_id) -> dict` | the GET answer (below) | core |
-| `productdrawing.record_picture_route(copy, data, person, body) -> dict` | the picture POST: records the drawing as `person`, returns `{"drawing": id}`, raises `WriteError` for a refusal | core |
-| `productdrawing.record_frame_route(copy, data, person, body) -> dict` | the frame POST: records a new ProductDrawing with the same tree (or the fallback tree) under the new frame, returns `{"drawing": id}` | core |
-| `productsketch.maybe_start(copy, data, person, claude_code: bool) -> None` | starts at most one background drawing per version | sketch |
-| `productsketch.status(copy, version_id) -> dict` | `{"state": "none\|running\|refused\|done"}` | sketch |
-| `productsketch.pick_frame(statement, parts) -> str` | the frame the assistant picks (its answer also carries it) | sketch |
+| Function | Does |
+| --- | --- |
+| `productdrawing.may_record(copy_dir) -> (bool, str)` | whether the kinds and the helper slip allow recording |
+| `productdrawing.drawing_id(copy_name) -> str` | a new drawing id |
+| `productdrawing.record_drawing(copy, *, version, source, frame, hash, ext, regions, by, picture=None) -> str` | writes a ProductDrawing and its links; returns its id |
+| `productdrawing.validate_tree(tree, part_ids: list[str], frame: str) -> dict` | returns the cleaned tree; raises `ProductDrawingError` on any failure; the whole answer is refused, never partly kept |
+| `productdrawing.fallback_tree(frame: str, name: str, parts: list[dict]) -> dict` | deterministic labelled boxes, one per top-level part in plan order (`parts` are `{"id","title","parent"}`), nested parts as children inside their parent, no model call |
+| `productdrawing.store_tree(copy, tree) -> str` | keeps a validated tree at `<copy>/drawings/<hash>.json` and returns the hash |
+| `productdrawing.read_file(copy, name) -> (bytes, content_type) \| None` | the stored file `<hash>.json`, or None |
+| `productdrawing.read(copy, data, person, version_id) -> dict` | the GET answer (below) |
+| `productdrawing.record_picture_route(copy, data, person, body) -> dict` | the picture POST: records the drawing as `person`, returns `{"drawing": id}`, raises `WriteError` for a refusal |
+| `productdrawing.record_frame_route(copy, data, person, body) -> dict` | the frame POST: records a new ProductDrawing with the same tree (or the fallback tree) under the new frame, returns `{"drawing": id}` |
+| `productsketch.maybe_start(copy, data, person, claude_code: bool) -> None` | starts at most one background drawing per version |
+| `productsketch.status(copy, version_id) -> dict` | `{"state": "none\|running\|refused\|done"}` |
+| `productsketch.pick_frame(statement, parts) -> str` | the frame the assistant picks (its answer also carries it) |
 
-On a new version only the changed, new or dropped parts' subtrees are redrawn (piece "sketch"'s job); the rest is kept.
+On a new version only the changed, new or dropped parts' subtrees are redrawn; the rest is kept.
 
 ## Routes
 
@@ -108,12 +107,12 @@ All in `src/gatekeeper/drawingroutes.py` (`DrawingRoutes`, built by the page ser
 
 | Route | Does |
 | --- | --- |
-| `GET /api/product/drawing?version=<id>` | `productdrawing.read(...)`; first calls `productsketch.maybe_start(copy, data, person, claudecode.enabled())`, swallowing NotImplementedError. A missing or invalid `version` is 400. |
+| `GET /api/product/drawing?version=<id>` | `productdrawing.read(...)`; first calls `productsketch.maybe_start(copy, data, person, claudecode.enabled())`, whatever it raises (a failed start is logged by its error type only; the read still answers). A missing or invalid `version` is 400. |
 | `GET /api/drawings/<64 hex>.json` | the file from `productdrawing.read_file`; 404 when not here. Headers: `Content-Type: application/json`, `Cache-Control: no-store`, `X-Content-Type-Options: nosniff` |
 | `POST /api/product/drawing/picture` | body `{"version","picture","regions":[{"part","x","y","w","h"}]}` -> `{"drawing": id}`. The page's own Origin is required (403), a page opened with no `--person` answers 503, a refusal is `{"ok": false, "reason": ...}` with its status |
 | `POST /api/product/drawing/frame` | body `{"version","frame"}` -> `{"drawing": id}`: a person switches the template from a short menu; records a new ProductDrawing with the same tree (or the fallback in that frame) under the new frame. Same Origin, person and refusal rules |
 
-The page server also calls `productsketch.maybe_start` whenever it notices a new signed version (piece "sketch" wires that).
+The page server also calls `productsketch.maybe_start` every 20 seconds through `pageserver.DrawingWatch` (`Who draws, and when`).
 
 ## The read answer
 
@@ -127,7 +126,7 @@ The page server also calls `productsketch.maybe_start` whenever it notices a new
  "frame": one of the frames,
  "frames": [the frames a person can pick from],
  "tree": the cleaned tree, or the fallback tree, or null for a picture,
- "picture": {"hash", "ext", "url", "width", "height"} or null,
+ "picture": {"hash", "ext", "url", "width", "height", "at"} or null,
  "regions": [{"part", "x", "y", "w", "h"}],
  "parts": [{"id", "title", "state": "live" | "dropped" | "being-drawn" | "not-placed", "builder": name or null, "parent": id or null}],
  "sketch": {"state": "none" | "running" | "refused" | "done"},
@@ -137,8 +136,9 @@ The page server also calls `productsketch.maybe_start` whenever it notices a new
 
 - `shows` says what is drawn. Later live values `live-website`, `live-cli`, `live-phone-web`, `live-desktop-web` are a later
   slice, not built here.
-- `shows_line` is the line under the frame: "Drawn from the plan" for drawn and plain, "Picture from <HH:MM>" for a
-  picture (`SHOWS_LINE_DRAWN`, `SHOWS_LINE_PICTURE`; stand-in words, picks page).
+- `shows_line` is the line under the frame: "Drawn from the plan" for drawn and plain, "" for a
+  picture (`SHOWS_LINE_DRAWN`; stand-in words, picks page). A picture's time is `picture.at`, ISO UTC; the screen builds "Picture from
+  HH:MM" from it in the page's own time zone, like the rest of the app.
 - `tree` is set for drawn and plain; `picture` and `regions` only for a picture (`regions` is `[]` otherwise). A picture's
   `url` is `/api/pictures/<hash>.<ext>`.
 - `from_version` is set when the drawing shown belongs to an earlier version because the asked one has none yet.
@@ -182,7 +182,7 @@ recorded, compared without regard to capitals). It starts one background run whe
 run state and the assistant has a key or `claude_code` is true; it never uses the relay, and a laptop whose person did not sign
 the version does nothing.
 
-A run's state is the file `<copy>/drawings/runs/<version>.json` (`running`, `refused` or `done`, written atomically; with its
+A run's state is the file `<copy>/drawings/runs/<version>.json` (`running`, `refused` or `done`; the first `running` is made with an exclusive create, so of two processes asking at once one starts the run; later states are written atomically; with its
 reason when refused). A running or finished run is never started again, and a refused one is not tried again. A `running`
 older than 10 minutes with no run alive in this process reads `refused`. `status(copy, version_id)` is `{"state":
 "none|running|refused|done"}`.
