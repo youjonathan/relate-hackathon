@@ -12,7 +12,7 @@ if (process.env.RELATE_DESKTOP_SELFTEST || process.defaultApp) {
   process.on('uncaughtException', crash);
   process.on('unhandledRejection', crash);
 }
-const { app, BrowserWindow, Menu, shell, session, screen, ipcMain, safeStorage } = require('electron');
+const { app, BrowserWindow, Menu, shell, session, screen, ipcMain, safeStorage, dialog } = require('electron');
 const { spawn, execFile } = require('node:child_process');
 const fs = require('node:fs');
 const http = require('node:http');
@@ -25,6 +25,8 @@ const github = require('./github.js');
 const { createKeyStore } = require('./keystore.js');
 const confirm = require('./confirm.js');
 const { createSignIn } = require('./signin.js');
+const { createJoinRunner } = require('./joinrun.js');
+const keep = require('./keep.js');
 
 // ---- the command line: refused before anything else -------------------------------------
 const refused = lib.refusedArgument(process.argv, process.defaultApp);
@@ -62,9 +64,22 @@ const oauth = (() => {
   if (!app.isPackaged && process.env.RELATE_GITHUB_CLIENT_ID) id = process.env.RELATE_GITHUB_CLIENT_ID;
   return /^[A-Za-z0-9._-]{1,100}$/.test(id) ? id : '';
 })();
+// ---- the kept GitHub permission (switch github_keep; off: none of this runs) -----------------------------
+// The Keychain program is the real one only for a person's run; a self-test or the plain test store gets the stand-in
+// (unpackaged RELATE_DESKTOP_TEST_SECURITY) or none at all, and with none the app behaves as with the switch off.
+const KEEP_ON = keep.switchOn('github_keep', { env: process.env, file: keep.switchesFile(REPO, process.env, app.isPackaged) });
+const KEEP_PROGRAM = keep.securityProgram(process.env, app.isPackaged, Boolean(TEST_STORE || process.env.RELATE_DESKTOP_SELFTEST));
+const KEEP_ENV = {};   // the stand-in's own variables, only when the program is the test override
+if (KEEP_PROGRAM && KEEP_PROGRAM !== keep.REAL_SECURITY) {
+  for (const name of ['RELATE_STANDIN_KEYCHAIN', 'RELATE_STANDIN_KEYCHAIN_LOCKED']) if (process.env[name]) KEEP_ENV[name] = process.env[name];
+}
+const kept = KEEP_ON && KEEP_PROGRAM ? keep.createKeptPermission({ service: keep.serviceName(PRODUCT), program: KEEP_PROGRAM, env: KEEP_ENV }) : null;
+let keptHas = false;   // whether the Keychain item is there (read once at start, then set by a sign-in and a sign-out); never the token
+const keptRead = kept ? kept.has().then((v) => { keptHas = v; }) : Promise.resolve();
 const SERVER_FILE = path.join(DATA, 'server.json');
 const CHOICE_FILE = path.join(DATA, 'choice.json');
 const LOG_FILE = path.join(DATA, 'pageserver.log');
+const JOIN_FILE = path.join(DATA, 'join-state.json');   // a join in progress (no secret in it): desktop/README.md, "Joining in the app"
 
 let win = null;
 let server = null;        // {child, pid, port, copy}
@@ -86,7 +101,8 @@ let appPerson = null;              // the team person whose GitHub key is the ap
 let skipped = Boolean(selfTestPath && !selfTestUntil); // "continue without GitHub", for this run only
 // a packaged self-test never signs in: it gets no client id, so no run ever starts
 const signIn = createSignIn({ fetch, base: GH.base, api: GH.api, clientId: selfTestPath && app.isPackaged ? '' : oauth, productName: PRODUCT, store,
-  onSignedIn: async (id) => { identity = id; await show(); } });
+  keep: kept, existingIdentity: () => store.identity(),
+  onSignedIn: async (id) => { identity = id; if (kept) keptHas = true; await show(); } });
 const setup = signIn.state;
 // The self-test is hidden: no dock icon, no visible window, nothing takes focus from the person at the screen.
 // Info.plist says LSUIElement, so macOS starts the app without a Dock icon; a person's launch turns it on here.
@@ -102,11 +118,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const readJson = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } };
 const writeJson = (file, data) => { fs.writeFileSync(file + '.tmp', JSON.stringify(data) + '\n'); fs.renameSync(file + '.tmp', file); };
 
-function python(args) {
+function python(args, input) {
   return new Promise((resolve, reject) => {
-    execFile(path.join(REPO, '.venv', 'bin', 'python'), args, { cwd: REPO, timeout: 60000,
+    const child = execFile(path.join(REPO, '.venv', 'bin', 'python'), args, { cwd: REPO, timeout: 60000,
       env: { ...process.env, PYTHONPATH: path.join(REPO, 'src'), DO_NOT_TRACK: '1' } },
     (err, stdout, stderr) => (err ? reject(new Error(stderr || err.message)) : resolve(stdout)));
+    if (input !== undefined) child.stdin.end(input);   // only `parse-line` reads its text from stdin
   });
 }
 
@@ -240,11 +257,16 @@ function fail(message) {
 let showChain = Promise.resolve();
 function show() { showChain = showChain.then(doShow, doShow); return showChain; }
 
+// the File menu's sign-out page goes through the same queue, so a doShow already running cannot replace it
+function showSignOutQueued() { showChain = showChain.then(showSignOut, showSignOut); return showChain; }
+
 async function doShow() {
   if (!win) return;
+  if (lib.resumeDecision(joinState) !== 'none') return showJoin();   // an unfinished join keeps the screen: only its own buttons move on
   if (!skipped) {
     identity = store.identity();
-    if (!identity) return showSignIn();
+    await keptRead;
+    if (keep.needsSignIn({ identity, keepOn: Boolean(kept), kept: keptHas })) return showSignIn();
   }
   try {
     const t0 = Date.now();
@@ -302,6 +324,13 @@ async function showSignIn() {
   return win.loadFile(path.join(__dirname, 'pages', 'signin.html'));
 }
 
+async function showSignOut() {
+  if (!win) return;
+  await stopServer();
+  win.setTitle(PRODUCT);
+  return win.loadFile(path.join(__dirname, 'pages', 'signout.html'));
+}
+
 // ---- what the pages may ask of main --------------------------------------------------------------------
 const PAGES_URL = pathToFileURL(path.join(__dirname, 'pages')).href + '/';
 // the sign-in and not-admitted pages (never the Confirm window) in the main window
@@ -315,7 +344,7 @@ ipcMain.on('relate:state', (e) => {
 ipcMain.handle('relate:setup-state', (e) => {
   if (!fromBundledPage(e)) return null;
   return { phase: setup.phase, code: setup.code, notice: setup.notice, message: setup.message,
-    identity: identity ? { login: identity.login, fingerprint: identity.fingerprint } : null };
+    identity: identity ? { login: identity.login, fingerprint: identity.fingerprint } : null, keep: Boolean(kept) };
 });
 ipcMain.handle('relate:setup-start', (e) => { if (fromBundledPage(e)) signIn.start(); });
 ipcMain.handle('relate:setup-open', (e) => {
@@ -325,11 +354,167 @@ ipcMain.handle('relate:setup-open', (e) => {
 });
 ipcMain.handle('relate:setup-skip', (e) => { if (!fromBundledPage(e)) return; signIn.cancel(); skipped = true; show(); });
 ipcMain.handle('relate:setup-recheck', (e) => { if (fromBundledPage(e)) show(); });
+// Sign out of GitHub (only with a kept permission): the page gets {ok, message} and nothing else.
+ipcMain.handle('relate:setup-signout', async (e) => {
+  if (!fromBundledPage(e) || !kept) return null;
+  const result = await signIn.signOut();
+  if (result.ok) { identity = null; keptHas = false; skipped = false; show(); }
+  else keptHas = await kept.has();   // signOut removes the Keychain item first: memory must match it
+  return { ok: result.ok === true, message: result.ok ? '' : String(result.message || '') };
+});
 // The no-copy page asks every few seconds whether `start` or `join` has made a copy yet (it then moves on by itself).
 ipcMain.handle('relate:setup-commands', (e) => (fromBundledPage(e) ? lib.noCopyCommands(identity && !skipped ? identity.login : null) : null));
 ipcMain.handle('relate:setup-has-copy', async (e) => {
   if (!fromBundledPage(e)) return false;
   try { return lib.copyAppeared(JSON.parse(await python(['-m', 'gatekeeper.desktop', 'homes']))); } catch { return false; }
+});
+
+// ---- joining in the app (Way 1: a pasted line; Way 2: an invite found in the shared folder) --------------------------------
+// The runner runs `python -m gatekeeper.join` and nothing else; the four other calls below are `gatekeeper.desktop` subcommands
+// (switches, parse-line, invites, set-aside). Every relate:join-* handler answers bundled pages only and checks its arguments.
+const joinProgram = (() => {
+  const python3 = path.join(REPO, '.venv', 'bin', 'python');
+  const script = lib.testJoinScript(process.env, app.isPackaged);
+  if (!process.env.RELATE_DESKTOP_TEST_JOIN) return { program: python3, spawn };
+  if (!script) { process.stderr.write('selftest: RELATE_DESKTOP_TEST_JOIN is ignored: it needs an unpackaged run and an absolute path to a .js file\n'); return { program: python3, spawn }; }
+  const node = lib.findOnPath('node', process.env.PATH, (f) => { try { return fs.statSync(f).isFile(); } catch { return false; } });
+  if (!node) { process.stderr.write('selftest: RELATE_DESKTOP_TEST_JOIN is refused: no node on the PATH\n'); return { program: null, spawn }; }
+  return { program: node, spawn: (prog, args, o) => spawn(prog, [script, ...args], o) };
+})();
+let joinState = lib.normalizeJoinState(readJson(JOIN_FILE));
+let joinNotice = null;       // one line shown on the join page after "It does not match"
+let lastInvite = null;       // the invite the no-copy page last showed (main's own copy: the page only names its file)
+const saveJoin = () => writeJson(JOIN_FILE, joinState);
+const runner = createJoinRunner({ spawn: joinProgram.spawn, python: joinProgram.program, repo: REPO, env: process.env, onChange: (s) => {
+  if (joinState.way && !joinState.finished && s.home && s.home !== joinState.home) { joinState = { ...joinState, home: s.home }; saveJoin(); }
+  if (joinState.way && !joinState.finished) {          // what a rerun wrote stays in join-state.json until the person opens the team page
+    const kept = lib.keptWrote(joinState, s.wrote);
+    if (kept.length !== joinState.wrote.length) { joinState = { ...joinState, wrote: kept }; saveJoin(); }
+  }
+  // 'offers': the join page asks them first ("Done" runs the join again with the answers); 'wrote': it tells what the rerun wrote, its button opens the team page
+  if (lib.joinReadyStep(s, joinState) === 'finish') { joinState = lib.endedJoinState(joinState, true); saveJoin(); show(); }
+} });
+const joinIdle = () => lib.resumeDecision(joinState) === 'none';
+const signedInIdentity = () => (identity && !skipped ? identity : null);
+const refuseJoin = (reason) => ({ ok: false, reason: reason || lib.JOIN_WORDS.cannotRun });
+async function joinPathsOn() {
+  try { return JSON.parse(await python(['-m', 'gatekeeper.desktop', 'switches'])).join_paths === true; } catch { return false; }
+}
+function isFolder(p) { try { return fs.statSync(p).isDirectory(); } catch { return false; } }
+// Starts the runner for the kept join; a start that cannot happen ends the join.
+async function runJoin() {
+  if (!joinProgram.program) throw new Error('no program');
+  try { await runner.stop(); await runner.start(lib.joinRunOptions(joinState)); } catch (e) { joinState = lib.endedJoinState(joinState, false); saveJoin(); throw e; }
+}
+async function showJoin() {
+  if (!win) return;
+  if (win.webContents.getURL().endsWith('/pages/join.html')) return;
+  await stopServer();
+  win.setTitle(PRODUCT);
+  if (runner.state().phase === 'idle') {                // a launch with a join left unfinished: it carries on
+    try { await runJoin(); } catch { return doShow(); }
+  }
+  return win.loadFile(path.join(__dirname, 'pages', 'join.html'));
+}
+function joinView() {
+  const s = runner.state();
+  const step = lib.joinReadyStep(s, joinState);
+  return { way: joinState.way, confirmed: joinState.confirmed, github: joinState.github, person: joinState.person, project: joinState.project,
+    phase: s.phase, keyId: s.keyId, grouped: s.grouped, shared: s.shared, admitted: s.admitted, lines: s.lines.slice(-5), error: s.error,
+    stoppedWaiting: s.stoppedWaiting, offers: step === 'offers' ? s.offers : [], wrote: step === 'wrote' ? lib.keptWrote(joinState, s.wrote) : [], ownFingerprint: identity ? identity.fingerprint : null, notice: joinNotice };
+}
+
+ipcMain.handle('relate:join-switches', async (e) => (fromBundledPage(e) ? { join_paths: await joinPathsOn() } : null));
+ipcMain.handle('relate:join-choose-folder', async (e) => {
+  if (!fromBundledPage(e) || selfTestPath) return null;      // a self-test never opens the picker
+  const r = await dialog.showOpenDialog(win, { properties: ['openDirectory'] });
+  return r.canceled || !r.filePaths[0] ? null : r.filePaths[0];
+});
+ipcMain.handle('relate:join-test-line', (e) => (fromBundledPage(e) && selfTestPath ? lib.selfTestJoinLine(process.env, app.isPackaged) : null));
+ipcMain.handle('relate:join-signin', (e) => { if (fromBundledPage(e)) { skipped = false; show(); } });
+ipcMain.handle('relate:join-line', async (e, line, project) => {
+  if (!fromBundledPage(e) || !lib.joinCheck.line(line) || !lib.joinCheck.folder(project === undefined ? null : project)) return refuseJoin();
+  if (!joinIdle() || !(await joinPathsOn())) return refuseJoin();
+  let parsed = null;
+  try { parsed = JSON.parse(await python(['-m', 'gatekeeper.desktop', 'parse-line'], line)); } catch { parsed = null; }
+  const verdict = lib.joinLineVerdict(parsed, signedInIdentity());
+  if (!verdict.ok) return verdict;
+  if (project && !isFolder(project)) return refuseJoin(lib.JOIN_WORDS.badFolder);
+  joinNotice = null;
+  joinState = lib.newJoinState(1, { code: verdict.code, github: verdict.github, person: verdict.person, project: project || null, copy: verdict.copy }, joinState.refused);
+  saveJoin();
+  try { await runJoin(); } catch { return refuseJoin(); }
+  show();
+  return { ok: true };
+});
+ipcMain.handle('relate:join-invites', async (e) => {
+  const none = { invite: null, shared: null, reason: null };
+  const who = signedInIdentity();
+  if (!fromBundledPage(e) || !who || !(await joinPathsOn())) return none;
+  let found = null;
+  try { found = JSON.parse(await python(['-m', 'gatekeeper.desktop', 'invites', who.login])); } catch { return none; }
+  lastInvite = lib.pickInvite(found, joinState.refused);
+  return { invite: lastInvite ? { person: lastInvite.person, owner: typeof lastInvite.owner === 'string' ? lastInvite.owner.slice(0, 200) : null, file: lastInvite.name } : null,
+    shared: typeof found.shared === 'string' ? found.shared : null, reason: typeof found.reason === 'string' ? found.reason.slice(0, 400) : null };
+});
+ipcMain.handle('relate:join-found', async (e, file) => {
+  const who = signedInIdentity();
+  if (!fromBundledPage(e) || !lib.joinCheck.fileName(file) || !joinIdle()) return refuseJoin();
+  if (!who) return refuseJoin(lib.JOIN_WORDS.noSignIn);
+  if (!lastInvite || lastInvite.name !== file || !(await joinPathsOn())) return refuseJoin(lib.JOIN_WORDS.noInvite);
+  joinNotice = null;
+  // an invite found in the shared folder always joins with no project: only the no-project home's shared/ is where it arrived
+  joinState = lib.newJoinState(2, { code: lastInvite.code, github: who.login, person: lastInvite.person, project: null, copy: lastInvite.copy, file: lastInvite.name }, joinState.refused);
+  saveJoin();
+  try { await runJoin(); } catch { return refuseJoin(); }
+  show();
+  return { ok: true };
+});
+ipcMain.handle('relate:join-state', (e) => (fromBundledPage(e) ? joinView() : null));
+// "It matches": only after the owner said so. From here the join waits for the owner and installs the owner's slips.
+ipcMain.handle('relate:join-match', async (e) => {
+  if (!fromBundledPage(e) || joinState.way !== 2 || joinState.confirmed || joinState.finished || runner.state().phase !== 'requested') return refuseJoin();
+  joinState = { ...joinState, confirmed: true }; saveJoin();
+  try { await runJoin(); } catch { return refuseJoin(); }
+  return { ok: true };
+});
+// "Done" on the offers step: the same join again in wait mode with the answers (added to the ones kept); its `ready` with nothing to ask
+// and nothing written opens the team page, and one that wrote something waits for "open" (relate:join-open) so the person reads what was written.
+ipcMain.handle('relate:join-answers', async (e, answers) => {
+  const a = lib.joinCheck.answers(answers);
+  const s = runner.state();
+  if (!fromBundledPage(e) || !a || joinState.finished || !lib.offersPending(s.offers, joinState) || s.phase !== 'ready') return refuseJoin();
+  joinState = { ...joinState, answers: { ...(joinState.answers || {}), ...a } }; saveJoin();
+  try { await runJoin(); } catch { return refuseJoin(); }
+  return { ok: true };
+});
+ipcMain.handle('relate:join-open', (e) => {
+  if (!fromBundledPage(e) || lib.joinReadyStep(runner.state(), joinState) !== 'wrote') return refuseJoin();
+  joinState = lib.endedJoinState(joinState, true); saveJoin(); show();
+  return { ok: true };
+});
+ipcMain.handle('relate:join-nomatch', async (e) => {
+  const home = joinState.home || runner.state().home;
+  if (!fromBundledPage(e) || joinState.way !== 2 || joinState.confirmed || joinState.finished || runner.state().phase !== 'requested' || !lib.joinCheck.folder(home) || !home) return refuseJoin();
+  let answer = null;
+  try { answer = JSON.parse(await python(['-m', 'gatekeeper.desktop', 'set-aside', home])); } catch { answer = null; }
+  if (!answer || answer.ok !== true) return refuseJoin(answer && typeof answer.reason === 'string' ? answer.reason.slice(0, 400) : null);
+  joinState = lib.setAsideJoinState(joinState); saveJoin();
+  joinNotice = lib.JOIN_WORDS.askForLine;
+  return { ok: true };
+});
+ipcMain.handle('relate:join-wait-again', async (e) => {
+  const s = runner.state();
+  if (!fromBundledPage(e) || joinIdle() || s.phase !== 'failed' || s.stoppedWaiting !== true) return refuseJoin();
+  try { await runJoin(); } catch { return refuseJoin(); }
+  return { ok: true };
+});
+ipcMain.handle('relate:join-back', async (e) => {
+  if (!fromBundledPage(e)) return;
+  await runner.stop();
+  if (!joinIdle()) { joinState = lib.endedJoinState(joinState, false); saveJoin(); }
+  joinNotice = null;
+  show();
 });
 
 // ---- the Confirm window: app-owned, a modal child of the main window, a bundled page (never the page server) -----------
@@ -388,7 +573,7 @@ ipcMain.handle('relate:confirm', async (e, draftId, shownText) => {
 
 // The hidden Confirm-window self-test (unpackaged only): RELATE_DESKTOP_SELFTEST_CONFIRM_PORT is a stand-in page server
 // (desktop/test/standin/pageserver.js) and RELATE_DESKTOP_SELFTEST_CONFIRM_STATEMENT the statement file it serves. It runs the
-// confirmer's whole path against it with a fixed identity (maya-gh, aaaa bbbb cccc dddd), opens the hidden offscreen
+// confirmer's whole path against it with a fixed identity (jonathan-gh, aaaa bbbb cccc dddd), opens the hidden offscreen
 // Confirm window, takes a picture of it at the top (RELATE_DESKTOP_SELFTEST, as .png) and at the end (-end.png), reads
 // whether Confirm is enabled at each point, and answers Cancel by clicking the page's Cancel button.
 async function selfTestConfirm() {
@@ -399,7 +584,7 @@ async function selfTestConfirm() {
   const shot = async (file) => { fs.writeFileSync(file, (await confirmWin.webContents.capturePage()).toPNG()); };
   const end = selfTestPath.replace(/\.png$/, '') + '-end.png';
   const c = confirm.createConfirmer({
-    state: () => ({ request: confirm.makePageClient(port), identity: { login: 'maya-gh', fingerprint: 'aaaa bbbb cccc dddd' }, person: 'maya' }),
+    state: () => ({ request: confirm.makePageClient(port), identity: { login: 'jonathan-gh', fingerprint: 'aaaa bbbb cccc dddd' }, person: 'jonathan' }),
     sign: () => { throw new Error('the self-test never signs'); },
     showConfirm: async (view) => {
       const answered = showConfirmWindow(view);
@@ -435,7 +620,7 @@ if (!app.requestSingleInstanceLock()) {
     quitting = true;
     if (win && !win.isDestroyed()) win.hide();
     e.preventDefault();
-    stopServer().finally(() => app.quit());
+    runner.stop().catch(() => {}).then(stopServer).finally(() => app.quit());   // the join first, then the page server
   });
   app.whenReady().then(async () => {
     session.defaultSession.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
@@ -444,6 +629,8 @@ if (!app.requestSingleInstanceLock()) {
       { role: 'appMenu' },
       { label: 'File', submenu: [
         { label: 'Choose another team copy…', click: () => { fs.rmSync(CHOICE_FILE, { force: true }); show(); } },
+        // stand-in words (picks page)
+        ...(kept ? [{ label: 'Sign out of GitHub…', click: () => showSignOutQueued() }] : []),
         { role: 'close' }] },
       { role: 'editMenu' }, { role: 'viewMenu' }, { role: 'windowMenu' },
     ]));

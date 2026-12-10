@@ -17,22 +17,22 @@ from gatekeeper import assistant, hooks, pageserver, talk, talkrecords, talkwrit
 from gatekeeper.pagedata import PageData
 from talk_standin import StandIn
 from test_always_on import wait_for
-from test_changes import L, MAYA, first
+from test_changes import L, JONATHAN, first
 import test_changes
 from test_hooks import hook, sign
-from test_talk_facts import AFTER_MAYA_BEFORE_THEO, played_until
+from test_talk_facts import AFTER_JONATHAN_BEFORE_MATTHEW, played_until
 from test_talk_records import turns_of, world  # noqa: F401  (the team copies whose helpers may record talk turns)
 from test_always_on import ups  # noqa: F401  (the `ups` fixture)
 
 FAKE_KEY = "sk-ant-test-0123456789-talk-not-a-real-key"
 WHO = "Who has not heard the change?"
-FOOD_BANK = "We are building a food bank volunteer app. Volunteers pick shifts by text.\n- Shift sign-up\n- Text reminders"
+CLIPBOARD_CHAT = "We are building a clipboard app. You paste earlier copies from the keyboard.\n- Keyboard row\n- Copy alerts"
 
 
 class Live:
     """One page server in this process, in a thread."""
 
-    def __init__(self, copy, person=MAYA):
+    def __init__(self, copy, person=JONATHAN):
         self.copy = copy
         self.server = pageserver.make_server(copy, 0, person)   # port 0: the system hands out one, no two runs can share it
         self.port = self.server.server_address[1]
@@ -96,8 +96,8 @@ def standin(monkeypatch):
 
 @pytest.fixture(scope="module")
 def example(tmp_path_factory):
-    """The saved example played to 11:05:00: version 2 is current and theo-codex-1 has not heard it."""
-    return played_until(tmp_path_factory.mktemp("example"), AFTER_MAYA_BEFORE_THEO)
+    """The saved example played to 11:05:00: version 2 is current and matthew-codex-1 has not heard it."""
+    return played_until(tmp_path_factory.mktemp("example"), AFTER_JONATHAN_BEFORE_MATTHEW)
 
 
 @pytest.fixture
@@ -126,7 +126,7 @@ def test_switched_off_every_talk_address_answers_like_an_unknown_address(example
     try:
         assert pageserver.switches().get("talk") is False
         for method, path, body in (("GET", "/api/talk", None), ("GET", "/api/talk/", None),
-                                   ("GET", "/api/talk/talkturn-maya-0123456789abcdef", None),
+                                   ("GET", "/api/talk/talkturn-jonathan-0123456789abcdef", None),
                                    ("GET", "/api/talk/anything", None), ("POST", "/api/talk", {"asked": WHO}),
                                    ("POST", "/api/talk/", {"asked": WHO})):
             unknown = "/api/nothing-here" + path[len("/api/talk"):]
@@ -158,17 +158,17 @@ def test_the_screens_files_are_served_under_app(page):
 
 # ---- the switch is on, the saved example at 11:05 ----------------------------------------------
 
-def test_who_has_not_heard_names_theo_codex_1_with_the_line_it_rests_on(page, standin):
+def test_who_has_not_heard_names_matthew_codex_1_with_the_line_it_rests_on(page, standin):
     first_listing = page.get("/api/talk")[1]
-    assert first_listing["person"] == MAYA and first_listing["source"] == "key" and first_listing["turns"] == []
+    assert first_listing["person"] == JONATHAN and first_listing["source"] == "key" and first_listing["turns"] == []
     assert first_listing["can_share"] is False and first_listing["why_not_shared"] == talkrecords.NOT_UP
     turn = page.ask(WHO)
     assert turn["status"] == "ready" and turn["reason"] == "" and turn["answered"] is True
-    assert turn["by"] == MAYA and turn["mine"] is True and turn["asked"] == WHO and turn["version"] == "version-maya-2"
-    sentence = next(s for s in turn["sentences"] if "theo-codex-1" in s["text"])
+    assert turn["by"] == JONATHAN and turn["mine"] is True and turn["asked"] == WHO and turn["version"] == "version-jonathan-2"
+    sentence = next(s for s in turn["sentences"] if "matthew-codex-1" in s["text"])
     rests = [turn["rests_on"][i] for i in sentence["rests"]]
-    assert any(r["kind"] == "Agent" and r["item"] == "agent-theo-codex1" and "theo-codex-1 has not heard version 2" in r["line"]
-               and r["read"] == "GET /api/changes/version-maya-2" for r in rests), rests
+    assert any(r["kind"] == "Agent" and r["item"] == "agent-matthew-codex1" and "matthew-codex-1 has not heard version 2" in r["line"]
+               and r["read"] == "GET /api/changes/version-jonathan-2" for r in rests), rests
     assert turn["drafted"] == "" and turn["draft"] is None
     # nothing could record it here: kept on this laptop only, with the reason
     assert turn["shared"] is False and turn["shared_reason"] == talkrecords.NOT_UP
@@ -195,18 +195,18 @@ def test_drop_a_part_drafts_a_change_as_a_suggestion_and_confirms_nothing(page, 
         return real(copy, turn_id, turn, person, **kw)
     monkeypatch.setattr(talkrecords, "record_turn", spy)
     before = page.get("/api/changes")
-    turn = page.ask("Drop Reminders")
+    turn = page.ask("Drop Laptop link")
     assert turn["status"] == "ready" and turn["answered"] is True
-    assert turn["drafted"] == "Drop Reminders." and turn["draft"]["status"] == "ready"
+    assert turn["drafted"] == "Drop Laptop link." and turn["draft"]["status"] == "ready"
     status, sug = page.get(f"/api/suggestions/{turn['draft']['id']}")
     assert status == 200 and sug["kind"] == "talk" and sug["status"] == "ready" and sug["turn"] == turn["id"]
-    assert sug["version"] == "version-maya-2" and sug["pasted"] == "Drop Reminders" and sug["person"] == MAYA
-    reminders = next(p["id"] for p in sug["state"]["parts"] if p["name"] == "Reminders")
-    assert sug["suggestion"]["sentence"] == "Drop Reminders." and sug["suggestion"]["fits"] is True
-    assert [p["keep"] for p in sug["suggestion"]["parts"] if p["part"] == reminders] == [False]
-    assert all(p["keep"] for p in sug["suggestion"]["parts"] if p["part"] != reminders)
+    assert sug["version"] == "version-jonathan-2" and sug["pasted"] == "Drop Laptop link" and sug["person"] == JONATHAN
+    laptoplink = next(p["id"] for p in sug["state"]["parts"] if p["name"] == "Laptop link")
+    assert sug["suggestion"]["sentence"] == "Drop Laptop link." and sug["suggestion"]["fits"] is True
+    assert [p["keep"] for p in sug["suggestion"]["parts"] if p["part"] == laptoplink] == [False]
+    assert all(p["keep"] for p in sug["suggestion"]["parts"] if p["part"] != laptoplink)
     assert page.get("/api/changes") == before
-    assert sent == [(turn["id"], "Drop Reminders")]
+    assert sent == [(turn["id"], "Drop Laptop link")]
     assert any(s["id"] == turn["draft"]["id"] for s in page.get("/api/suggestions")[1]["suggestions"])
 
 
@@ -234,7 +234,7 @@ def test_the_refusals(example, standin, monkeypatch):
             assert page.post("/api/talk", bad)[0] == 400, bad
         assert page.request("POST", "/api/talk", raw=b"[1]")[0] == 400
         assert page.request("POST", "/api/talk", raw=b"not json")[0] == 400
-        assert page.get("/api/talk/talkturn-maya-0123456789abcdef")[0] == 404
+        assert page.get("/api/talk/talkturn-jonathan-0123456789abcdef")[0] == 404
         assert page.get("/api/talk/..%2Fsecret")[0] == 404 and page.get("/api/talk/NOPE")[0] == 404
         assert standin.calls == 0 and not (example / "talk").exists()
     finally:
@@ -288,11 +288,11 @@ def test_a_failed_model_call_is_one_plain_line_and_holds_no_key(page, standin, c
 
 
 def test_a_turn_still_writing_that_no_thread_owns_is_reported_failed(page):
-    stray = page.copy / "talk" / "talkturn-maya-aaaaaaaaaaaaaaaa.json"
+    stray = page.copy / "talk" / "talkturn-jonathan-aaaaaaaaaaaaaaaa.json"
     stray.parent.mkdir(exist_ok=True)
-    stray.write_text(json.dumps({"id": "talkturn-maya-aaaaaaaaaaaaaaaa", "at": "2026-11-28T11:00:00Z", "by": MAYA,
+    stray.write_text(json.dumps({"id": "talkturn-jonathan-aaaaaaaaaaaaaaaa", "at": "2026-11-28T11:00:00Z", "by": JONATHAN,
                                  "asked": WHO, "status": "writing"}), encoding="utf-8")
-    status, turn = page.get("/api/talk/talkturn-maya-aaaaaaaaaaaaaaaa")
+    status, turn = page.get("/api/talk/talkturn-jonathan-aaaaaaaaaaaaaaaa")
     assert status == 200 and turn["status"] == "failed" and turn["reason"] == "The page server stopped before the answer came."
     assert page.get("/api/talk")[1]["turns"][0]["status"] == "failed"
 
@@ -313,7 +313,7 @@ def test_a_question_on_one_copy_shows_on_the_other_with_no_draft(world, ups, sta
     hook(world, "SessionStart", "tell", extra={"source": "startup"})
     ups(world.cloud, world.shared, test_changes.C, every="0.3").ready()
     wait_for(lambda: graph_rows(world.cloud, "MATCH (v:Version) RETURN v.id AS id"), "version 1 on the cloud copy", 60)
-    a, b = Live(world.laptop, "maya"), Live(world.cloud, "priya")
+    a, b = Live(world.laptop, "jonathan"), Live(world.cloud, "emma")
     try:
         assert a.get("/api/talk")[1]["can_share"] is True and a.get("/api/talk")[1]["why_not_shared"] == ""
         turn = a.ask("What will the weather be on Sunday?")
@@ -325,15 +325,15 @@ def test_a_question_on_one_copy_shows_on_the_other_with_no_draft(world, ups, sta
             state = talk.state_for(data)
         finally:
             data.close()
-        gone = next(p for p in state["parts"] if p["name"] == "Shift tables")
-        standin.reply = {"answered": True, "sentences": [{"text": "Shift tables would be dropped.", "facts": ["f1"]}],
+        gone = next(p for p in state["parts"] if p["name"] == "History")
+        standin.reply = {"answered": True, "sentences": [{"text": "History would be dropped.", "facts": ["f1"]}],
                          "wants_change": True,
-                         "change": {"fits": True, "why_not": "", "sentence": "Drop Shift tables.", "reason": "A person asked.",
+                         "change": {"fits": True, "why_not": "", "sentence": "Drop History.", "reason": "A person asked.",
                                     "product": state["product"] or "A product.", "new_parts": [],
                                     "parts": [{"part": p["id"], "keep": p["id"] != gone["id"],
                                                "drop_reason": "" if p["id"] != gone["id"] else "A person asked.", "quote": ""}
                                               for p in state["parts"] if p["under"] is None]}}
-        dropped = a.ask("Drop Shift tables")
+        dropped = a.ask("Drop History")
         assert dropped["status"] == "ready" and dropped["answered"] is True, dropped
         assert dropped["draft"]["status"] == "ready" and dropped["shared"] is True, dropped["shared_reason"]
         assert a.get(f"/api/suggestions/{dropped['draft']['id']}")[1]["kind"] == "talk"
@@ -346,16 +346,16 @@ def test_a_question_on_one_copy_shows_on_the_other_with_no_draft(world, ups, sta
             got = b.get("/api/talk")[1]
             return got if len(got["turns"]) == 2 else None
         theirs = wait_for(arrived, "both turns on the other copy", 60)
-        assert theirs["person"] == "priya" and theirs["source"] == "key"
+        assert theirs["person"] == "emma" and theirs["source"] == "key"
         seen = {t["id"]: t for t in theirs["turns"]}
         d = seen[dropped["id"]]
-        assert d["by"] == "maya" and d["mine"] is False and d["status"] == "ready" and d["asked"] == "Drop Shift tables"
+        assert d["by"] == "jonathan" and d["mine"] is False and d["status"] == "ready" and d["asked"] == "Drop History"
         assert d["answered"] is True and d["shared"] is True and d["draft"] is None
-        assert d["drafted"] == "Drop Shift tables." and d["sentences"] and d["rests_on"]
+        assert d["drafted"] == "Drop History." and d["sentences"] and d["rests_on"]
         assert [s["text"] for s in d["sentences"]] == [s["text"] for s in dropped["sentences"]]
         assert [r["line"] for r in d["rests_on"]] == [r["line"] for r in dropped["rests_on"]] and all("read" not in r for r in d["rests_on"])
         assert seen[turn["id"]]["answered"] is False and seen[turn["id"]]["sentences"] == []
-        assert b.get(f"/api/talk/{dropped['id']}")[1]["by"] == "maya"
+        assert b.get(f"/api/talk/{dropped['id']}")[1]["by"] == "jonathan"
         assert not (world.cloud / "talk").exists()   # nothing of it is a file on the other laptop
     finally:
         a.stop()
@@ -379,21 +379,21 @@ def test_no_version_a_first_plan_is_drafted_as_a_suggestion_and_nothing_is_confi
         assert page.get("/api/talk")[1]["has_plan"] is False
         before = page.get("/api/changes")
         assert before[0] == 200 and before[1]["changes"] == []
-        turn = page.ask(FOOD_BANK)
+        turn = page.ask(CLIPBOARD_CHAT)
         assert turn["status"] == "ready" and turn["answered"] is True and turn["version"] == ""
-        assert turn["drafted"] == "We are building a food bank volunteer app."
+        assert turn["drafted"] == "We are building a clipboard app."
         assert turn["draft"]["status"] == "ready" and turn["draft"]["first"] is True
         assert [r["line"] for r in turn["rests_on"]] == [talk.NO_PLAN]
         status, sug = page.get(f"/api/suggestions/{turn['draft']['id']}")
         assert status == 200 and sug["kind"] == "talk" and sug["first"] is True and sug["version"] == ""
-        assert sug["status"] == "ready" and sug["turn"] == turn["id"] and sug["pasted"] == FOOD_BANK
-        assert sug["person"] == MAYA and sug["state"] is None
+        assert sug["status"] == "ready" and sug["turn"] == turn["id"] and sug["pasted"] == CLIPBOARD_CHAT
+        assert sug["person"] == JONATHAN and sug["state"] is None
         plan = sug["suggestion"]
-        assert plan["idea"] == "a food bank volunteer app" and plan["reason"] == ""
-        assert plan["sentence"] == "We are building a food bank volunteer app."
-        assert plan["product"] == "We are building a food bank volunteer app. Volunteers pick shifts by text."
+        assert plan["idea"] == "a clipboard app" and plan["reason"] == ""
+        assert plan["sentence"] == "We are building a clipboard app."
+        assert plan["product"] == "We are building a clipboard app. You paste earlier copies from the keyboard."
         assert [(p["title"], p["description"], p["quote"]) for p in plan["parts"]] == [
-            ("Shift sign-up", "", ""), ("Text reminders", "", "")]
+            ("Keyboard row", "", ""), ("Copy alerts", "", "")]
         assert page.get("/api/changes") == before   # nothing confirmed
         listing = page.get("/api/talk")[1]
         assert listing["has_plan"] is False and [t["id"] for t in listing["turns"]] == [turn["id"]]
@@ -408,9 +408,9 @@ def test_no_version_a_first_plan_is_drafted_as_a_suggestion_and_nothing_is_confi
 def test_a_copy_with_a_version_drafts_no_first_plan_from_the_same_words(page, standin):
     assert page.get("/api/talk")[1]["has_plan"] is True
     before = page.get("/api/changes")
-    turn = page.ask(FOOD_BANK)
+    turn = page.ask(CLIPBOARD_CHAT)
     assert turn["status"] == "ready" and turn["answered"] is False and turn["draft"] is None
-    assert turn["drafted"] == "" and turn["version"] == "version-maya-2"
+    assert turn["drafted"] == "" and turn["version"] == "version-jonathan-2"
     assert "wants_plan" not in standin.seen[0][2]["output_config"]["format"]["schema"]["properties"]
     assert page.get("/api/changes") == before
     assert page.get("/api/suggestions")[1]["suggestions"] == []
@@ -420,7 +420,7 @@ def test_a_pasted_chat_is_kept_whole_here_and_recorded_by_its_first_1000_charact
     ups(world.laptop, world.shared, L, every="0.3").ready()
     page = Live(world.laptop)
     try:
-        chat = FOOD_BANK + "\n" + " ".join(f"chatter{i}" for i in range(1500))
+        chat = CLIPBOARD_CHAT + "\n" + " ".join(f"chatter{i}" for i in range(1500))
         assert 1000 < len(chat) <= 20000
         turn = page.ask(chat)
         assert turn["status"] == "ready" and turn["shared"] is True, turn["shared_reason"]
@@ -430,7 +430,7 @@ def test_a_pasted_chat_is_kept_whole_here_and_recorded_by_its_first_1000_charact
         recorded = next(t for t in turns_of(world.laptop)[0] if t["id"] == turn["id"])
         assert len(recorded["asked"]) <= 1000 and recorded["asked"].endswith("…") and len(recorded["asked"]) > 980
         assert chat.startswith(recorded["asked"][:-1]) and chat[len(recorded["asked"]) - 1] in " \n"
-        assert recorded["drafted"] == "We are building a food bank volunteer app."
+        assert recorded["drafted"] == "We are building a clipboard app."
         assert [r["id"] for r in graph_rows(world.laptop, "MATCH (v:Version) RETURN v.id AS id")] == []
     finally:
         page.stop()
@@ -438,11 +438,11 @@ def test_a_pasted_chat_is_kept_whole_here_and_recorded_by_its_first_1000_charact
 
 # ---- handing a part to a laptop -----------------------------------------------------------------
 
-MATCH = "choice-laptop-matching"
-HAND = "Hand Shift tables to laptop's laptop"
-LINE_HAND = "Hand “Shift tables” to laptop's laptop."
-LINE_BACK = "Take “Shift tables” back from every laptop."
-BRIEF = "Shift tables is a part of the plan. Done when it works."
+MATCH = "choice-laptop-history"
+HAND = "Hand History to laptop's laptop"
+LINE_HAND = "Hand “History” to laptop's laptop."
+LINE_BACK = "Take “History” back from every laptop."
+BRIEF = "History is a part of the plan. Done when it works."
 
 
 def handouts_in_graph(root):
@@ -472,32 +472,32 @@ def test_a_handout_is_offered_then_recorded_on_a_click_and_replaced_by_a_take_ba
         status, got = page.post(f"/api/talk/{turn['id']}/handout", {})
         assert status == 200 and got["ok"] is True and got["handout"].startswith("handout-laptop-"), got
         (row,) = handouts_in_graph(world.laptop)
-        assert (row["id"], row["laptop"], row["by"], row["part"]) == (got["handout"], "laptop", MAYA, MATCH)
+        assert (row["id"], row["laptop"], row["by"], row["part"]) == (got["handout"], "laptop", JONATHAN, MATCH)
         assert row["why"] == f"Asked for in Talk: “{HAND}”"
         shown = page.get(f"/api/talk/{turn['id']}")[1]
         assert shown["offer"] is None and shown["handout"] == {"id": got["handout"], "part": MATCH, "laptop": "laptop", "brief": BRIEF}
         assert page.get("/api/talk")[1]["turns"][0]["handout"]["id"] == got["handout"]
         listing = page.get("/api/talk")[1]["handouts"]
         assert [{k: v for k, v in h.items() if k != "at"} for h in listing] == [
-            {"part": MATCH, "name": "Shift tables", "laptop": "laptop", "by": MAYA, "why": row["why"]}]
+            {"part": MATCH, "name": "History", "laptop": "laptop", "by": JONATHAN, "why": row["why"]}]
         assert listing[0]["at"].endswith("Z")
         # used once
         status, again = page.post(f"/api/talk/{turn['id']}/handout", {})
         assert status == 409 and again["ok"] is False and len(handouts_in_graph(world.laptop)) == 1
         # the next question's facts carry the handout
         page.ask("What will the weather be on Sunday?")
-        assert f"“Shift tables” is handed to laptop's laptop: Asked for in Talk: “{HAND}” (Maya asked for it)" in last_user_message(standin)
+        assert f"“History” is handed to laptop's laptop: Asked for in Talk: “{HAND}” (Jonathan asked for it)" in last_user_message(standin)
         # a take back replaces the one in force
-        back = page.ask("take Shift tables back")
+        back = page.ask("take History back")
         assert back["offer"] == {"part": MATCH, "laptop": "", "line": LINE_BACK, "brief": ""}
         status, got2 = page.post(f"/api/talk/{back['id']}/handout", {})
         assert status == 200
         assert [r["id"] for r in handouts_in_graph(world.laptop)] == [got["handout"], got2["handout"]] or len(handouts_in_graph(world.laptop)) == 2
         assert replaces_in_graph(world.laptop) == [(got2["handout"], got["handout"])]
         (now,) = page.get("/api/talk")[1]["handouts"]
-        assert now["laptop"] == "" and now["by"] == MAYA and now["part"] == MATCH
+        assert now["laptop"] == "" and now["by"] == JONATHAN and now["part"] == MATCH
         page.ask("What will the weather be on Sunday?")
-        assert "“Shift tables” was taken back from every laptop (Maya asked for it)." in last_user_message(standin)
+        assert "“History” was taken back from every laptop (Jonathan asked for it)." in last_user_message(standin)
         assert FAKE_KEY not in everything_under(world.laptop / "talk")
         assert page.get("/api/changes")[1]["changes"][0]["id"] == "version-laptop-v1"   # nothing of the plan moved
     finally:
@@ -521,7 +521,7 @@ def test_the_click_records_the_offers_brief_or_the_persons_edit_and_an_over_long
         assert status == 200, got
         assert sorted(r["brief"] for r in handouts_in_graph(world.laptop)) == sorted([BRIEF, "My own brief.\nSecond line."])
         assert page.get(f"/api/talk/{edited['id']}")[1]["handout"]["brief"] == "My own brief.\nSecond line."
-        back = page.ask("take Shift tables back")
+        back = page.ask("take History back")
         back_id = page.post(f"/api/talk/{back['id']}/handout", {"brief": "ignored"})[1]["handout"]
         assert [r["brief"] for r in handouts_in_graph(world.laptop) if r["id"] == back_id] == [""]
     finally:
@@ -534,7 +534,7 @@ def test_a_handout_turn_on_the_laptop_that_did_not_ask_shows_no_offer_and_no_but
     hook(world, "SessionStart", "tell", extra={"source": "startup"})
     ups(world.cloud, world.shared, test_changes.C, every="0.3").ready()
     wait_for(lambda: graph_rows(world.cloud, "MATCH (v:Version) RETURN v.id AS id"), "version 1 on the cloud copy", 60)
-    a, b = Live(world.laptop, "maya"), Live(world.cloud, "priya")
+    a, b = Live(world.laptop, "jonathan"), Live(world.cloud, "emma")
     try:
         turn = a.ask(HAND)
         assert turn["offer"]["line"] == LINE_HAND and turn["shared"] is True
@@ -544,7 +544,7 @@ def test_a_handout_turn_on_the_laptop_that_did_not_ask_shows_no_offer_and_no_but
                         "the turn on the other copy", 60)
         assert seen["offer"] is None and seen["handout"] is None
         theirs = wait_for(lambda: b.get("/api/talk")[1]["handouts"] or None, "the handout on the other copy", 60)
-        assert [(h["part"], h["name"], h["laptop"], h["by"]) for h in theirs] == [(MATCH, "Shift tables", "laptop", "maya")]
+        assert [(h["part"], h["name"], h["laptop"], h["by"]) for h in theirs] == [(MATCH, "History", "laptop", "jonathan")]
         assert b.post(f"/api/talk/{turn['id']}/handout", {})[0] == 404   # the turn file is on the asking laptop only
     finally:
         a.stop()
@@ -554,15 +554,15 @@ def test_a_handout_turn_on_the_laptop_that_did_not_ask_shows_no_offer_and_no_but
 def test_the_handout_refusals_with_no_up_no_person_no_offer_and_an_unknown_turn(example, standin):
     page, nobody = Live(example), Live(example, person=None)
     try:
-        turn = page.ask("Hand Reminders to maya's laptop")
-        assert turn["offer"]["line"] == "Hand “Reminders” to maya's laptop."
+        turn = page.ask("Hand Laptop link to jonathan's laptop")
+        assert turn["offer"]["line"] == "Hand “Laptop link” to jonathan's laptop."
         status, body = page.post(f"/api/talk/{turn['id']}/handout", {})
         assert status == 503 and body["ok"] is False and "gatekeeper is not running" in body["reason"]
         assert page.get(f"/api/talk/{turn['id']}")[1]["offer"] is not None   # still open
         plain = page.ask(WHO)
         assert plain["offer"] is None and plain["handout"] is None
         assert page.post(f"/api/talk/{plain['id']}/handout", {})[0] == 409
-        assert page.post("/api/talk/talkturn-maya-0123456789abcdef/handout", {})[0] == 404
+        assert page.post("/api/talk/talkturn-jonathan-0123456789abcdef/handout", {})[0] == 404
         assert page.post("/api/talk/NOPE/handout", {})[0] == 404
         assert nobody.post(f"/api/talk/{turn['id']}/handout", {})[0] == 503
         assert page.post(f"/api/talk/{turn['id']}/handout", {"laptop": "cloud"})[0] == 400
@@ -582,10 +582,10 @@ def test_the_listing_has_handouts_and_it_is_empty_when_there_are_none(page):
 
 
 def test_a_bad_offer_from_the_model_is_dropped_and_the_answer_stands(page, standin):
-    standin.reply = {"answered": True, "sentences": [{"text": "Reminders go to theo's laptop.", "facts": ["f1"]}],
+    standin.reply = {"answered": True, "sentences": [{"text": "Laptop link go to matthew's laptop.", "facts": ["f1"]}],
                      "wants_change": False, "change": talk_empty_change(),
-                     "handout": {"wants": True, "part": "choice-maya-reminders", "laptop": "nobody-at-all", "brief": ""}}
-    turn = page.ask("Hand Reminders to nobody-at-all")
+                     "handout": {"wants": True, "part": "choice-jonathan-laptoplink", "laptop": "nobody-at-all", "brief": ""}}
+    turn = page.ask("Hand Laptop link to nobody-at-all")
     assert turn["status"] == "ready" and turn["answered"] is True and turn["offer"] is None and turn["handout"] is None
     assert page.post(f"/api/talk/{turn['id']}/handout", {})[0] == 409
 
@@ -602,7 +602,7 @@ def test_switched_off_the_handout_address_answers_like_an_unknown_address(exampl
     monkeypatch.setenv("RELATE_ANTHROPIC_URL", s.url)
     page = Live(example)
     try:
-        for path in ("/api/talk/talkturn-maya-0123456789abcdef/handout", "/api/talk/anything/handout", "/api/talk/x/handout/"):
+        for path in ("/api/talk/talkturn-jonathan-0123456789abcdef/handout", "/api/talk/anything/handout", "/api/talk/x/handout/"):
             unknown = "/api/nothing-here" + path[len("/api/talk"):]
             for method, body in (("POST", {}), ("GET", None)):
                 got, want = page.request(method, path, body), page.request(method, unknown, body)
@@ -665,14 +665,14 @@ def test_an_answer_is_for_the_asker_and_ask_everyone_records_no_for_link(world, 
     try:
         mine = page.ask(WHO)
         assert mine["shared"] is True, mine["shared_reason"]
-        assert mine["for"] == [MAYA] and mine["kind"] == "asked"
+        assert mine["for"] == [JONATHAN] and mine["kind"] == "asked"
         everyone = page.post("/api/talk", {"asked": WHO + " (everyone)", "everyone": True})
         assert everyone[0] == 202
         wide = page.done(everyone[1]["id"])
         assert wide["shared"] is True and wide["for"] == [] and wide["kind"] == "asked"
-        assert [(r["turn"], r["name"]) for r in turn_rows(world.laptop, FOR_ROWS)] == [(mine["id"], MAYA)]
+        assert [(r["turn"], r["name"]) for r in turn_rows(world.laptop, FOR_ROWS)] == [(mine["id"], JONATHAN)]
         by_id = {t["id"]: t for t in page.get("/api/talk")[1]["turns"]}
-        assert by_id[mine["id"]]["for"] == [MAYA] and by_id[wide["id"]]["for"] == []
+        assert by_id[mine["id"]]["for"] == [JONATHAN] and by_id[wide["id"]]["for"] == []
         assert all(t["kind"] == "asked" for t in by_id.values())
         assert page.get(f"/api/talk/{wide['id']}")[1]["for"] == []
         for bad in ({"asked": WHO, "everyone": "yes"}, {"asked": WHO, "everyone": 1}, {"asked": WHO, "everyone": None}):
@@ -686,30 +686,30 @@ def test_a_drafted_change_is_for_everyone_a_handout_offer_for_the_asker_and_that
     sign(world, ups(world.laptop, world.shared, L, every="0.3").ready(), first())
     page = Live(world.laptop)
     try:
-        assert page.server.talk._people_of("laptop") == [MAYA] and page.server.talk._people_of("cloud") == []
+        assert page.server.talk._people_of("laptop") == [JONATHAN] and page.server.talk._people_of("cloud") == []
         data = PageData(world.laptop)   # this copy's plan has no line that names the part, so the stand-in is told what to answer
         try:
             state = talk.state_for(data)
         finally:
             data.close()
-        gone = next(p for p in state["parts"] if p["name"] == "Shift tables")
-        standin.reply = {"answered": True, "sentences": [{"text": "Shift tables would be dropped.", "facts": ["f1"]}],
+        gone = next(p for p in state["parts"] if p["name"] == "History")
+        standin.reply = {"answered": True, "sentences": [{"text": "History would be dropped.", "facts": ["f1"]}],
                          "wants_change": True,
-                         "change": {"fits": True, "why_not": "", "sentence": "Drop Shift tables.", "reason": "A person asked.",
+                         "change": {"fits": True, "why_not": "", "sentence": "Drop History.", "reason": "A person asked.",
                                     "product": state["product"] or "A product.", "new_parts": [],
                                     "parts": [{"part": p["id"], "keep": p["id"] != gone["id"],
                                                "drop_reason": "" if p["id"] != gone["id"] else "A person asked.", "quote": ""}
                                               for p in state["parts"] if p["under"] is None]}}
-        drop = page.ask("Drop Shift tables")
+        drop = page.ask("Drop History")
         standin.reply = None
         assert drop["draft"] is not None, drop
         assert drop["shared"] is True and drop["for"] == [], drop["shared_reason"]
         hand = page.ask(HAND)
-        assert hand["offer"]["laptop"] == "laptop" and hand["shared"] is True and hand["for"] == [MAYA]
+        assert hand["offer"]["laptop"] == "laptop" and hand["shared"] is True and hand["for"] == [JONATHAN]
         rows = [(r["turn"], r["name"]) for r in turn_rows(world.laptop, FOR_ROWS)]
-        assert rows == [(hand["id"], MAYA)]
-        back = page.ask("take Shift tables back")   # a take back has no laptop: for the asker alone
-        assert back["offer"]["laptop"] == "" and back["for"] == [MAYA]
+        assert rows == [(hand["id"], JONATHAN)]
+        back = page.ask("take History back")   # a take back has no laptop: for the asker alone
+        assert back["offer"]["laptop"] == "" and back["for"] == [JONATHAN]
     finally:
         page.stop()
 
@@ -718,11 +718,11 @@ def test_the_people_who_are_not_a_person_in_the_plan_are_left_out_and_never_stop
     sign(world, ups(world.laptop, world.shared, L, every="0.3").ready(), first())
     page = Live(world.laptop)
     try:
-        monkeypatch.setattr(page.server.talk, "_people_of", lambda laptop: ["priya", MAYA, "zed"])
+        monkeypatch.setattr(page.server.talk, "_people_of", lambda laptop: ["emma", JONATHAN, "zed"])
         hand = page.ask(HAND)
         assert hand["shared"] is True, hand["shared_reason"]
-        assert hand["for"] == [MAYA]
-        assert [r["name"] for r in turn_rows(world.laptop, FOR_ROWS)] == [MAYA]
+        assert hand["for"] == [JONATHAN]
+        assert [r["name"] for r in turn_rows(world.laptop, FOR_ROWS)] == [JONATHAN]
     finally:
         page.stop()
 
@@ -731,13 +731,13 @@ def test_a_turn_mentions_each_live_part_whose_title_is_in_the_question_or_the_an
     sign(world, ups(world.laptop, world.shared, L, every="0.3").ready(), first())
     page = Live(world.laptop)
     try:
-        said = page.ask("Why is shift TABLES in the plan? Who has not heard it?")
+        said = page.ask("Why is HISTORY in the plan? Who has not heard it?")
         assert said["shared"] is True, said["shared_reason"]
         other = page.ask("What will the weather be on Sunday?")
         assert [(r["turn"], r["part"]) for r in turn_rows(world.laptop, MENTION_ROWS)] == [(said["id"], MATCH)]
         assert other["shared"] is True
         # an answer that names a part counts too
-        standin.reply = {"answered": True, "sentences": [{"text": "Shift tables is in the plan.", "facts": ["f1"]}],
+        standin.reply = {"answered": True, "sentences": [{"text": "History is in the plan.", "facts": ["f1"]}],
                          "wants_change": False, "change": talk_empty_change(),
                          "handout": {"wants": False, "part": "", "laptop": "", "brief": ""},
                          "message": {"wants": False, "agent": "", "words": ""}}
@@ -750,8 +750,8 @@ def test_a_turn_mentions_each_live_part_whose_title_is_in_the_question_or_the_an
 def test_an_older_turn_with_no_kind_reads_as_asked_and_an_older_file_reads_as_for_everyone(example, standin):
     folder = example / "talk"
     folder.mkdir(exist_ok=True)
-    old = folder / "talkturn-maya-bbbbbbbbbbbbbbbb.json"
-    old.write_text(json.dumps({"id": "talkturn-maya-bbbbbbbbbbbbbbbb", "at": "2026-11-28T11:00:00Z", "by": MAYA, "asked": WHO,
+    old = folder / "talkturn-jonathan-bbbbbbbbbbbbbbbb.json"
+    old.write_text(json.dumps({"id": "talkturn-jonathan-bbbbbbbbbbbbbbbb", "at": "2026-11-28T11:00:00Z", "by": JONATHAN, "asked": WHO,
                                "status": "ready", "answered": False, "sentences": [], "rests_on": []}), encoding="utf-8")
     page = Live(example)
     try:
@@ -766,20 +766,20 @@ def test_an_older_turn_with_no_kind_reads_as_asked_and_an_older_file_reads_as_fo
 # ---- a message to one named agent ---------------------------------------------------------------
 
 AGENT = "agent-laptop-1"
-TELL = "Tell agent-laptop-1 to check the reminder text"
-WORDS = "Please check the reminder text."
+TELL = "Tell agent-laptop-1 to check the alert text"
+WORDS = "Please check the alert text."
 MESSAGE_ROWS = ("MATCH (m:Message)-[:SENT_TO]->(a:Agent) OPTIONAL MATCH (m)-[:ASKED_IN]->(t:TalkTurn) "
                 "RETURN m.id AS id, m.by AS by, m.words AS words, a.id AS agent, t.id AS turn ORDER BY m.id")
 
 
 def with_agent(world, ups, up=None):  # noqa: F811
-    """Version 1 signed and one AI helper, working for maya, known to the copy."""
+    """Version 1 signed and one AI helper, working for jonathan, known to the copy."""
     up = up or ups(world.laptop, world.shared, L, every="0.3").ready()
     sign(world, up, first())
     assert up.submit({"action": "add_item", "kind": "Agent", "item_id": AGENT,
                       "fields": {"name": "laptop helper", "tool": "claude-code"}})["outcome"]["outcome"] == "accepted"
     assert up.submit({"action": "add_link", "link": "WORKS_FOR", "from_id": AGENT,
-                      "to_id": hooks.named_id(world.laptop, "Person", MAYA)})["outcome"]["outcome"] == "accepted"
+                      "to_id": hooks.named_id(world.laptop, "Person", JONATHAN)})["outcome"]["outcome"] == "accepted"
     return up
 
 
@@ -802,16 +802,16 @@ def test_a_message_is_offered_then_recorded_on_a_click_and_shows_where_it_stands
     try:
         turn = page.ask(TELL)
         assert turn["status"] == "ready" and turn["answered"] is True and turn["shared"] is True, turn["shared_reason"]
-        assert turn["message_offer"] == {"agent": AGENT, "name": "laptop helper", "words": "Check the reminder text"}
+        assert turn["message_offer"] == {"agent": AGENT, "name": "laptop helper", "words": "Check the alert text"}
         assert turn["message"] is None and turn["offer"] is None
         assert "message" in standin.seen[0][2]["output_config"]["format"]["schema"]["properties"]
         assert graph_rows(world.laptop, MESSAGE_ROWS) == []   # the model recorded nothing
-        assert turn["for"] == [MAYA]   # the agent's person is maya, who asked
+        assert turn["for"] == [JONATHAN]   # the agent's person is jonathan, who asked
         status, got = page.post(f"/api/talk/{turn['id']}/message", {"words": f"  {WORDS}  "})
         assert status == 200 and got["ok"] is True and got["message"].startswith("message-laptop-"), got
         (row,) = graph_rows(world.laptop, MESSAGE_ROWS)
-        assert (row["id"], row["by"], row["words"], row["agent"], row["turn"]) == (got["message"], MAYA, WORDS, AGENT, turn["id"])
-        sent = {"id": got["message"], "agent": AGENT, "name": "laptop helper", "words": WORDS, "by": MAYA,
+        assert (row["id"], row["by"], row["words"], row["agent"], row["turn"]) == (got["message"], JONATHAN, WORDS, AGENT, turn["id"])
+        sent = {"id": got["message"], "agent": AGENT, "name": "laptop helper", "words": WORDS, "by": JONATHAN,
                 "heard_at": None, "said_back": None}
         shown = page.get(f"/api/talk/{turn['id']}")[1]
         assert shown["message"] == sent and shown["message_offer"] is None
@@ -819,14 +819,14 @@ def test_a_message_is_offered_then_recorded_on_a_click_and_shows_where_it_stands
         again = page.post(f"/api/talk/{turn['id']}/message", {"words": WORDS})
         assert again[0] == 409 and again[1]["ok"] is False and len(graph_rows(world.laptop, MESSAGE_ROWS)) == 1
         # the agent hears it and says back one line: the turn shows both, and the next question's facts say so
-        hear_and_say_back(up, got["message"], "Done: the reminder text now says 7 pm.")
+        hear_and_say_back(up, got["message"], "Done: the alert text now says 7 pm.")
         done = wait_for(lambda: (m if (m := page.get(f"/api/talk/{turn['id']}")[1]["message"])["said_back"] else None),
                         "the message to show it was heard and said back", 60)
-        assert done["heard_at"].endswith("Z") and done["said_back"]["line"] == "Done: the reminder text now says 7 pm."
+        assert done["heard_at"].endswith("Z") and done["said_back"]["line"] == "Done: the alert text now says 7 pm."
         page.ask("What will the weather be on Sunday?")
         said = last_user_message(standin)
-        assert f"Maya sent laptop helper a message at " in said and f"“{WORDS}”. It heard it at " in said
-        assert "It said back: “Done: the reminder text now says 7 pm.”" in said
+        assert f"Jonathan sent laptop helper a message at " in said and f"“{WORDS}”. It heard it at " in said
+        assert "It said back: “Done: the alert text now says 7 pm.”" in said
         assert FAKE_KEY not in everything_under(world.laptop / "talk")
         assert page.get("/api/changes")[1]["changes"][0]["id"] == "version-laptop-v1"   # nothing of the plan moved
     finally:
@@ -839,7 +839,7 @@ def test_the_message_on_the_laptop_that_did_not_ask_shows_no_offer_and_no_button
     hook(world, "SessionStart", "tell", extra={"source": "startup"})
     ups(world.cloud, world.shared, test_changes.C, every="0.3").ready()
     wait_for(lambda: graph_rows(world.cloud, "MATCH (v:Version) RETURN v.id AS id"), "version 1 on the cloud copy", 60)
-    a, b = Live(world.laptop, "maya"), Live(world.cloud, "priya")
+    a, b = Live(world.laptop, "jonathan"), Live(world.cloud, "emma")
     try:
         turn = a.ask(TELL)
         assert turn["shared"] is True and turn["message_offer"]["agent"] == AGENT
@@ -849,8 +849,8 @@ def test_the_message_on_the_laptop_that_did_not_ask_shows_no_offer_and_no_button
                                       if t["id"] == turn["id"] and t["message"]), None), "the message on the other copy", 60)
         assert seen["message_offer"] is None and seen["offer"] is None and seen["mine"] is False
         assert seen["message"] == {"id": got["message"], "agent": AGENT, "name": "laptop helper", "words": WORDS,
-                                   "by": "maya", "heard_at": None, "said_back": None}
-        assert seen["for"] == ["maya"] and seen["kind"] == "asked"
+                                   "by": "jonathan", "heard_at": None, "said_back": None}
+        assert seen["for"] == ["jonathan"] and seen["kind"] == "asked"
         assert b.post(f"/api/talk/{turn['id']}/message", {"words": WORDS})[0] == 404   # the turn file is on the asking laptop only
         assert not (world.cloud / "talk").exists()
     finally:
@@ -874,7 +874,7 @@ def test_the_message_refusals(world, ups, standin):  # noqa: F811
         for bad in ({}, {"words": 5}, {"words": None}, {"words": WORDS, "agent": "x"}, {"word": WORDS}):
             assert page.post(f"/api/talk/{fresh['id']}/message", bad)[0] == 400, bad
         assert page.request("POST", f"/api/talk/{fresh['id']}/message", raw=b"not json")[0] == 400
-        assert page.post("/api/talk/talkturn-maya-0123456789abcdef/message", {"words": WORDS})[0] == 404
+        assert page.post("/api/talk/talkturn-jonathan-0123456789abcdef/message", {"words": WORDS})[0] == 404
         assert page.post("/api/talk/NOPE/message", {"words": WORDS})[0] == 404
         assert page.get(f"/api/talk/{fresh['id']}/message")[0] == 404
         assert nobody.post(f"/api/talk/{fresh['id']}/message", {"words": WORDS})[0] == 503
@@ -888,9 +888,9 @@ def test_the_message_refusals(world, ups, standin):  # noqa: F811
 def test_a_message_with_no_gatekeeper_running_is_a_503_and_the_offer_stays_open(example, standin):
     page = Live(example)
     try:
-        turn = page.ask("Tell theo-codex-1 to check the reminder text")
-        assert turn["message_offer"] == {"agent": "agent-theo-codex1", "name": "theo-codex-1", "words": "Check the reminder text"}
-        assert turn["for"] in ([MAYA], [])
+        turn = page.ask("Tell matthew-codex-1 to check the alert text")
+        assert turn["message_offer"] == {"agent": "agent-matthew-codex1", "name": "matthew-codex-1", "words": "Check the alert text"}
+        assert turn["for"] in ([JONATHAN], [])
         status, body = page.post(f"/api/talk/{turn['id']}/message", {"words": WORDS})
         assert status == 503 and body["ok"] is False and talkrecords.NOT_UP in body["reason"]
         assert page.get(f"/api/talk/{turn['id']}")[1]["message_offer"] is not None
@@ -929,7 +929,7 @@ def test_switched_off_the_message_address_answers_like_an_unknown_address_and_th
     monkeypatch.setenv("RELATE_ANTHROPIC_URL", s.url)
     page = Live(example)
     try:
-        for path in ("/api/talk/talkturn-maya-0123456789abcdef/message", "/api/talk/anything/message", "/api/talk/x/message/"):
+        for path in ("/api/talk/talkturn-jonathan-0123456789abcdef/message", "/api/talk/anything/message", "/api/talk/x/message/"):
             unknown = "/api/nothing-here" + path[len("/api/talk"):]
             for method, body in (("POST", {"words": WORDS}), ("GET", None)):
                 got, want = page.request(method, path, body), page.request(method, unknown, body)
@@ -960,9 +960,9 @@ def test_a_copy_without_messages_in_its_kinds_still_answers_with_no_message_offe
 
 # ---- the program, never the model, picks who an offer is for -------------------------------------------------------
 
-CTX = {"parts": {"choice-a": "Shift tables", "choice-b": "Reminders"},
-       "agents": {"agent-laptop-1": {"name": "laptop helper", "person": MAYA}, "agent-cloud-1": {"name": "cloud helper", "person": MAYA}},
-       "laptops": ["maya-laptop", "maya-laptop-2"]}
+CTX = {"parts": {"choice-a": "History", "choice-b": "Laptop link"},
+       "agents": {"agent-laptop-1": {"name": "laptop helper", "person": JONATHAN}, "agent-cloud-1": {"name": "cloud helper", "person": JONATHAN}},
+       "laptops": ["jonathan-laptop", "jonathan-laptop-2"]}
 
 
 def checked_with(offer=None, message=None):
@@ -983,42 +983,42 @@ def test_a_message_offer_is_kept_only_when_the_question_names_that_helper():
     assert kept("Tell the helper to check it", message=msg)["message"] is None
     assert kept("Tell cloud helper to check it", message=msg)["message"] is None   # the model chose another helper
     assert kept("Tell laptop helpers to check it", message=msg)["message"] is None   # whole words only
-    nested = {"parts": {}, "agents": {"agent-main-1": {"name": "relate abcd1234", "person": MAYA},
-                                      "agent-sub-1": {"name": "relate abcd1234 (Explore)", "person": MAYA},
-                                      "agent-p-1": {"name": "priya-claude", "person": MAYA},
-                                      "agent-p-2": {"name": "priya-claude-2", "person": MAYA}}}
+    nested = {"parts": {}, "agents": {"agent-main-1": {"name": "relate abcd1234", "person": JONATHAN},
+                                      "agent-sub-1": {"name": "relate abcd1234 (Explore)", "person": JONATHAN},
+                                      "agent-p-1": {"name": "emma-claude", "person": JONATHAN},
+                                      "agent-p-2": {"name": "emma-claude-2", "person": JONATHAN}}}
     main = {"agent": "agent-main-1", "words": "Stop."}
     assert kept("Tell relate abcd1234 to stop", nested, message=main)["message"] == main
     assert kept("Tell relate abcd1234 (Explore) to stop", nested, message=main)["message"] is None   # a longer name
     pc = {"agent": "agent-p-1", "words": "Stop."}
-    assert kept("Tell Priya-Claude to stop", nested, message=pc)["message"] == pc
-    assert kept("Tell priya-claude-2 to stop", nested, message=pc)["message"] is None
+    assert kept("Tell Emma-Claude to stop", nested, message=pc)["message"] == pc
+    assert kept("Tell emma-claude-2 to stop", nested, message=pc)["message"] is None
     assert kept("Tell agent-p-1 to stop", nested, message=pc)["message"] == pc
 
 
 def test_a_hand_off_offer_is_kept_only_when_the_question_names_the_part_and_the_laptop():
-    hand = {"part": "choice-a", "laptop": "maya-laptop", "brief": "B"}
-    assert kept("Hand shift tables to Maya-Laptop", offer=hand)["offer"] == hand
-    assert kept("Hand shift tables over", offer=hand)["offer"] is None   # no laptop named
-    assert kept("Hand shift tables to priya-laptop", offer=hand)["offer"] is None   # another laptop than the model chose
-    assert kept("Hand reminders to maya-laptop", offer=hand)["offer"] is None   # another part than the model chose
+    hand = {"part": "choice-a", "laptop": "jonathan-laptop", "brief": "B"}
+    assert kept("Hand history to Jonathan-Laptop", offer=hand)["offer"] == hand
+    assert kept("Hand history over", offer=hand)["offer"] is None   # no laptop named
+    assert kept("Hand history to emma-laptop", offer=hand)["offer"] is None   # another laptop than the model chose
+    assert kept("Hand laptop link to jonathan-laptop", offer=hand)["offer"] is None   # another part than the model chose
     back = {"part": "choice-a", "laptop": "", "brief": ""}
-    assert kept("Take Shift tables back", offer=back)["offer"] == back   # a take back needs only the part
+    assert kept("Take History back", offer=back)["offer"] == back   # a take back needs only the part
     assert kept("Take it back", offer=back)["offer"] is None
-    assert kept("Take reminders back", offer=back)["offer"] is None
-    long_parts = {"parts": {"choice-a": "Reminders", "choice-b": "Reminders email"}, "agents": {}, "laptops": CTX["laptops"]}
-    rem = {"part": "choice-a", "laptop": "maya-laptop", "brief": "B"}
-    assert kept("Hand Reminders to maya-laptop", long_parts, offer=rem)["offer"] == rem
-    assert kept("Hand Reminders email to maya-laptop", long_parts, offer=rem)["offer"] is None   # the longer title
-    assert kept("Hand Reminders to maya-laptop-2", CTX | {"parts": long_parts["parts"]}, offer=rem)["offer"] is None   # the longer laptop
-    assert kept("Hand Reminders to Maya-Laptop", CTX | {"parts": long_parts["parts"]}, offer=rem)["offer"] == rem
+    assert kept("Take laptop link back", offer=back)["offer"] is None
+    long_parts = {"parts": {"choice-a": "Laptop link", "choice-b": "Laptop link email"}, "agents": {}, "laptops": CTX["laptops"]}
+    rem = {"part": "choice-a", "laptop": "jonathan-laptop", "brief": "B"}
+    assert kept("Hand Laptop link to jonathan-laptop", long_parts, offer=rem)["offer"] == rem
+    assert kept("Hand Laptop link email to jonathan-laptop", long_parts, offer=rem)["offer"] is None   # the longer title
+    assert kept("Hand Laptop link to jonathan-laptop-2", CTX | {"parts": long_parts["parts"]}, offer=rem)["offer"] is None   # the longer laptop
+    assert kept("Hand Laptop link to Jonathan-Laptop", CTX | {"parts": long_parts["parts"]}, offer=rem)["offer"] == rem
 
 
 def test_a_question_that_does_not_name_the_helper_gets_its_sentences_and_no_message_button(world, ups, standin):  # noqa: F811
     up = with_agent(world, ups)
     page = Live(world.laptop)
     try:
-        turn = page.ask("Tell agentlaptop1 to check the reminder text")   # the stand-in picks the helper; the question does not name it
+        turn = page.ask("Tell agentlaptop1 to check the alert text")   # the stand-in picks the helper; the question does not name it
         assert turn["status"] == "ready" and turn["answered"] is True and turn["sentences"]
         assert turn["message_offer"] is None and turn["offer"] is None
         assert page.ask(TELL)["message_offer"]["agent"] == AGENT

@@ -2,7 +2,7 @@
 commits to one copy's store recorded as Cypher statements, so a browser can fill an empty
 in-memory Relate database with them (`docs/web-page.md`).
 
-    PYTHONPATH=src DO_NOT_TRACK=1 .venv/bin/python -m gatekeeper.webreplay add --session demo/sessions/example --copy maya [--name N] [--title T] [--default]
+    PYTHONPATH=src DO_NOT_TRACK=1 .venv/bin/python -m gatekeeper.webreplay add --session demo/sessions/example --copy jonathan [--name N] [--title T] [--default]
     PYTHONPATH=src DO_NOT_TRACK=1 .venv/bin/python -m gatekeeper.webreplay make
     PYTHONPATH=src DO_NOT_TRACK=1 .venv/bin/python -m gatekeeper.webreplay check
 
@@ -32,7 +32,7 @@ from .gatekeeper import Gatekeeper
 ROOT = Path(__file__).resolve().parents[2]
 FORMAT = 1
 REMAKE = "PYTHONPATH=src DO_NOT_TRACK=1 .venv/bin/python -m gatekeeper.webreplay make"
-EXAMPLE = ("example", "maya", "The scripted example")
+EXAMPLE = ("example", "jonathan", "The scripted example")
 _CYPHER_START = ("MATCH", "OPTIONAL MATCH", "UNWIND", "WITH", "RETURN", "CALL", "CREATE", "MERGE", "SHOW")
 
 

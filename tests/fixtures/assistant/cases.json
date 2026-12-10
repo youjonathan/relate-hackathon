@@ -4,51 +4,51 @@
     "suggestion": {
       "fits": true,
       "why_not": "",
-      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
-      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
-      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "sentence": "You paste earlier copies from the keyboard, so nobody has to open an app.",
+      "reason": "Nobody opens a clipboard app in the middle of typing, so you paste earlier copies from the keyboard. The laptop link was built on sign-in, so it now finds the phone by pairing.",
+      "product": "You paste earlier copies from the keyboard, not from an app. Copies you pin stay at the top and are kept in history. The laptop link works with no account, by pairing the phone and the laptop.",
       "parts": [
         {
-          "part": "calendar-view",
+          "part": "background-saver",
           "keep": false,
-          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
-          "quote": "The calendar goes too then, and the drag thing with it."
+          "drop_reason": "Nothing saves copies in the background any more.",
+          "quote": "The saver goes too then, and the alerts with it."
         },
         {
-          "part": "dashboard",
+          "part": "pins",
           "keep": true,
           "drop_reason": "",
-          "quote": "I'd keep the organizer dashboard."
+          "quote": "I'd keep the pins."
         },
         {
-          "part": "google-sign-in",
+          "part": "account-sign-in",
           "keep": false,
-          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
-          "quote": "Then we don't need Google sign-in at all."
+          "drop_reason": "Nobody signs in any more, so Account sign-in is not needed.",
+          "quote": "Then we don't need sign-in at all."
         },
         {
-          "part": "reminders",
+          "part": "laptop-link",
           "keep": true,
           "drop_reason": "",
-          "quote": "Reminders still go out, but by text."
+          "quote": "The laptop link still works, but with no account."
         },
         {
-          "part": "shift-matching",
+          "part": "history",
           "keep": true,
           "drop_reason": "",
-          "quote": "keep the dashboard and the shift tables"
+          "quote": "keep the pins and the history"
         }
       ],
       "new_parts": [
         {
-          "title": "Text replies",
-          "description": "Volunteers get a text and reply YES to take a shift.",
-          "quote": "What if volunteers just get a text and reply YES?"
+          "title": "Keyboard row",
+          "description": "A row above the keyboard shows your latest copies; tap one to paste it.",
+          "quote": "What if you just paste earlier copies from the keyboard?"
         },
         {
-          "title": "Phone number identity",
-          "description": "A volunteer is known by their phone number.",
-          "quote": "By their phone number."
+          "title": "Device pairing",
+          "description": "The laptop is known to the phone by pairing, not by an account.",
+          "quote": "By pairing the phone and the laptop."
         }
       ]
     },
@@ -84,51 +84,51 @@
     "suggestion": {
       "fits": true,
       "why_not": "",
-      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
-      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
-      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "sentence": "You paste earlier copies from the keyboard, so nobody has to open an app.",
+      "reason": "Nobody opens a clipboard app in the middle of typing, so you paste earlier copies from the keyboard. The laptop link was built on sign-in, so it now finds the phone by pairing.",
+      "product": "You paste earlier copies from the keyboard, not from an app. Copies you pin stay at the top and are kept in history. The laptop link works with no account, by pairing the phone and the laptop.",
       "parts": [
         {
-          "part": "calendar-view",
+          "part": "background-saver",
           "keep": false,
-          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
+          "drop_reason": "Nothing saves copies in the background any more.",
           "quote": "Nobody said this at all."
         },
         {
-          "part": "dashboard",
+          "part": "pins",
           "keep": true,
           "drop_reason": "",
-          "quote": "I'd keep the organizer dashboard."
+          "quote": "I'd keep the pins."
         },
         {
-          "part": "google-sign-in",
+          "part": "account-sign-in",
           "keep": false,
-          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
-          "quote": "Then we don't need Google sign-in at all."
+          "drop_reason": "Nobody signs in any more, so Account sign-in is not needed.",
+          "quote": "Then we don't need sign-in at all."
         },
         {
-          "part": "reminders",
+          "part": "laptop-link",
           "keep": true,
           "drop_reason": "",
-          "quote": "Reminders still go out, but by text."
+          "quote": "The laptop link still works, but with no account."
         },
         {
-          "part": "shift-matching",
+          "part": "history",
           "keep": true,
           "drop_reason": "",
-          "quote": "keep the dashboard and the shift tables"
+          "quote": "keep the pins and the history"
         }
       ],
       "new_parts": [
         {
-          "title": "Text replies",
-          "description": "Volunteers get a text and reply YES to take a shift.",
-          "quote": "What if volunteers just get a text and reply YES?"
+          "title": "Keyboard row",
+          "description": "A row above the keyboard shows your latest copies; tap one to paste it.",
+          "quote": "What if you just paste earlier copies from the keyboard?"
         },
         {
-          "title": "Phone number identity",
-          "description": "A volunteer is known by their phone number.",
-          "quote": "By their phone number."
+          "title": "Device pairing",
+          "description": "The laptop is known to the phone by pairing, not by an account.",
+          "quote": "By pairing the phone and the laptop."
         }
       ]
     },
@@ -143,58 +143,58 @@
     "suggestion": {
       "fits": true,
       "why_not": "",
-      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
-      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
-      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "sentence": "You paste earlier copies from the keyboard, so nobody has to open an app.",
+      "reason": "Nobody opens a clipboard app in the middle of typing, so you paste earlier copies from the keyboard. The laptop link was built on sign-in, so it now finds the phone by pairing.",
+      "product": "You paste earlier copies from the keyboard, not from an app. Copies you pin stay at the top and are kept in history. The laptop link works with no account, by pairing the phone and the laptop.",
       "parts": [
         {
-          "part": "calendar-view",
+          "part": "background-saver",
           "keep": false,
-          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
-          "quote": "The calendar goes too then, and the drag thing with it."
+          "drop_reason": "Nothing saves copies in the background any more.",
+          "quote": "The saver goes too then, and the alerts with it."
         },
         {
-          "part": "dashboard",
+          "part": "pins",
           "keep": true,
           "drop_reason": "",
-          "quote": "I'd  keep the\n organizer dashboard."
+          "quote": "I'd  keep the\n pins."
         },
         {
-          "part": "google-sign-in",
+          "part": "account-sign-in",
           "keep": false,
-          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
-          "quote": "Then we don't need Google sign-in at all."
+          "drop_reason": "Nobody signs in any more, so Account sign-in is not needed.",
+          "quote": "Then we don't need sign-in at all."
         },
         {
-          "part": "reminders",
+          "part": "laptop-link",
           "keep": true,
           "drop_reason": "",
-          "quote": "Reminders still go out, but by text."
+          "quote": "The laptop link still works, but with no account."
         },
         {
-          "part": "shift-matching",
+          "part": "history",
           "keep": true,
           "drop_reason": "",
-          "quote": "keep the dashboard and the shift tables"
+          "quote": "keep the pins and the history"
         }
       ],
       "new_parts": [
         {
-          "title": "Text replies",
-          "description": "Volunteers get a text and reply YES to take a shift.",
-          "quote": "What if volunteers just get a text and reply YES?"
+          "title": "Keyboard row",
+          "description": "A row above the keyboard shows your latest copies; tap one to paste it.",
+          "quote": "What if you just paste earlier copies from the keyboard?"
         },
         {
-          "title": "Phone number identity",
-          "description": "A volunteer is known by their phone number.",
-          "quote": "By their phone number."
+          "title": "Device pairing",
+          "description": "The laptop is known to the phone by pairing, not by an account.",
+          "quote": "By pairing the phone and the laptop."
         }
       ]
     },
     "valid": true,
     "reason_contains": "",
     "cleaned": {
-      "parts.1.quote": "I'd  keep the\n organizer dashboard."
+      "parts.1.quote": "I'd  keep the\n pins."
     }
   },
   {
@@ -202,36 +202,36 @@
     "suggestion": {
       "fits": true,
       "why_not": "",
-      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
-      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
-      "product": "Volunteers sign up for food bank shifts in an app. They sign in with Google, pick a shift on a calendar and get a reminder before it. Organizers watch the shifts on a dashboard.",
+      "sentence": "You paste earlier copies from the keyboard, so nobody has to open an app.",
+      "reason": "Nobody opens a clipboard app in the middle of typing, so you paste earlier copies from the keyboard. The laptop link was built on sign-in, so it now finds the phone by pairing.",
+      "product": "Everything you copy on your iPhone is saved in one app. The app watches the clipboard and tells you each time it saves a copy; you sign in so your copies follow you to your laptop.",
       "parts": [
         {
-          "part": "calendar-view",
+          "part": "background-saver",
           "keep": true,
           "drop_reason": "",
           "quote": ""
         },
         {
-          "part": "dashboard",
+          "part": "pins",
           "keep": true,
           "drop_reason": "",
           "quote": ""
         },
         {
-          "part": "google-sign-in",
+          "part": "account-sign-in",
           "keep": true,
           "drop_reason": "",
           "quote": ""
         },
         {
-          "part": "reminders",
+          "part": "laptop-link",
           "keep": true,
           "drop_reason": "",
           "quote": ""
         },
         {
-          "part": "shift-matching",
+          "part": "history",
           "keep": true,
           "drop_reason": "",
           "quote": ""
@@ -239,14 +239,14 @@
       ],
       "new_parts": [
         {
-          "title": "Text replies",
-          "description": "Volunteers get a text and reply YES to take a shift.",
-          "quote": "What if volunteers just get a text and reply YES?"
+          "title": "Keyboard row",
+          "description": "A row above the keyboard shows your latest copies; tap one to paste it.",
+          "quote": "What if you just paste earlier copies from the keyboard?"
         },
         {
-          "title": "Phone number identity",
-          "description": "A volunteer is known by their phone number.",
-          "quote": "By their phone number."
+          "title": "Device pairing",
+          "description": "The laptop is known to the phone by pairing, not by an account.",
+          "quote": "By pairing the phone and the laptop."
         }
       ]
     },
@@ -258,36 +258,36 @@
     "suggestion": {
       "fits": true,
       "why_not": "",
-      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
-      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
-      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "sentence": "You paste earlier copies from the keyboard, so nobody has to open an app.",
+      "reason": "Nobody opens a clipboard app in the middle of typing, so you paste earlier copies from the keyboard. The laptop link was built on sign-in, so it now finds the phone by pairing.",
+      "product": "You paste earlier copies from the keyboard, not from an app. Copies you pin stay at the top and are kept in history. The laptop link works with no account, by pairing the phone and the laptop.",
       "parts": [
         {
-          "part": "calendar-view",
+          "part": "background-saver",
           "keep": true,
           "drop_reason": "",
           "quote": ""
         },
         {
-          "part": "dashboard",
+          "part": "pins",
           "keep": true,
           "drop_reason": "",
           "quote": ""
         },
         {
-          "part": "google-sign-in",
+          "part": "account-sign-in",
           "keep": true,
           "drop_reason": "",
           "quote": ""
         },
         {
-          "part": "reminders",
+          "part": "laptop-link",
           "keep": true,
           "drop_reason": "",
           "quote": ""
         },
         {
-          "part": "shift-matching",
+          "part": "history",
           "keep": true,
           "drop_reason": "",
           "quote": ""
@@ -303,39 +303,39 @@
     "suggestion": {
       "fits": true,
       "why_not": "",
-      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
-      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
-      "product": "Volunteers sign up for food bank shifts in an app. They sign in with Google, pick a shift on a calendar and get a reminder before it. Organizers watch the shifts on a dashboard.",
+      "sentence": "You paste earlier copies from the keyboard, so nobody has to open an app.",
+      "reason": "Nobody opens a clipboard app in the middle of typing, so you paste earlier copies from the keyboard. The laptop link was built on sign-in, so it now finds the phone by pairing.",
+      "product": "Everything you copy on your iPhone is saved in one app. The app watches the clipboard and tells you each time it saves a copy; you sign in so your copies follow you to your laptop.",
       "parts": [
         {
-          "part": "calendar-view",
+          "part": "background-saver",
           "keep": false,
-          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
-          "quote": "The calendar goes too then, and the drag thing with it."
+          "drop_reason": "Nothing saves copies in the background any more.",
+          "quote": "The saver goes too then, and the alerts with it."
         },
         {
-          "part": "dashboard",
+          "part": "pins",
           "keep": true,
           "drop_reason": "",
-          "quote": "I'd keep the organizer dashboard."
+          "quote": "I'd keep the pins."
         },
         {
-          "part": "google-sign-in",
+          "part": "account-sign-in",
           "keep": false,
-          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
-          "quote": "Then we don't need Google sign-in at all."
+          "drop_reason": "Nobody signs in any more, so Account sign-in is not needed.",
+          "quote": "Then we don't need sign-in at all."
         },
         {
-          "part": "reminders",
+          "part": "laptop-link",
           "keep": false,
-          "drop_reason": "Texts replace reminders.",
-          "quote": "Reminders still go out, but by text."
+          "drop_reason": "The keyboard row replaces the laptop link.",
+          "quote": "The laptop link still works, but with no account."
         },
         {
-          "part": "shift-matching",
+          "part": "history",
           "keep": true,
           "drop_reason": "",
-          "quote": "keep the dashboard and the shift tables"
+          "quote": "keep the pins and the history"
         }
       ],
       "new_parts": []
@@ -356,51 +356,51 @@
     "suggestion": {
       "fits": "yes",
       "why_not": "",
-      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
-      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
-      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "sentence": "You paste earlier copies from the keyboard, so nobody has to open an app.",
+      "reason": "Nobody opens a clipboard app in the middle of typing, so you paste earlier copies from the keyboard. The laptop link was built on sign-in, so it now finds the phone by pairing.",
+      "product": "You paste earlier copies from the keyboard, not from an app. Copies you pin stay at the top and are kept in history. The laptop link works with no account, by pairing the phone and the laptop.",
       "parts": [
         {
-          "part": "calendar-view",
+          "part": "background-saver",
           "keep": false,
-          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
-          "quote": "The calendar goes too then, and the drag thing with it."
+          "drop_reason": "Nothing saves copies in the background any more.",
+          "quote": "The saver goes too then, and the alerts with it."
         },
         {
-          "part": "dashboard",
+          "part": "pins",
           "keep": true,
           "drop_reason": "",
-          "quote": "I'd keep the organizer dashboard."
+          "quote": "I'd keep the pins."
         },
         {
-          "part": "google-sign-in",
+          "part": "account-sign-in",
           "keep": false,
-          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
-          "quote": "Then we don't need Google sign-in at all."
+          "drop_reason": "Nobody signs in any more, so Account sign-in is not needed.",
+          "quote": "Then we don't need sign-in at all."
         },
         {
-          "part": "reminders",
+          "part": "laptop-link",
           "keep": true,
           "drop_reason": "",
-          "quote": "Reminders still go out, but by text."
+          "quote": "The laptop link still works, but with no account."
         },
         {
-          "part": "shift-matching",
+          "part": "history",
           "keep": true,
           "drop_reason": "",
-          "quote": "keep the dashboard and the shift tables"
+          "quote": "keep the pins and the history"
         }
       ],
       "new_parts": [
         {
-          "title": "Text replies",
-          "description": "Volunteers get a text and reply YES to take a shift.",
-          "quote": "What if volunteers just get a text and reply YES?"
+          "title": "Keyboard row",
+          "description": "A row above the keyboard shows your latest copies; tap one to paste it.",
+          "quote": "What if you just paste earlier copies from the keyboard?"
         },
         {
-          "title": "Phone number identity",
-          "description": "A volunteer is known by their phone number.",
-          "quote": "By their phone number."
+          "title": "Device pairing",
+          "description": "The laptop is known to the phone by pairing, not by an account.",
+          "quote": "By pairing the phone and the laptop."
         }
       ]
     },
@@ -411,51 +411,51 @@
     "name": "fits is missing",
     "suggestion": {
       "why_not": "",
-      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
-      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
-      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "sentence": "You paste earlier copies from the keyboard, so nobody has to open an app.",
+      "reason": "Nobody opens a clipboard app in the middle of typing, so you paste earlier copies from the keyboard. The laptop link was built on sign-in, so it now finds the phone by pairing.",
+      "product": "You paste earlier copies from the keyboard, not from an app. Copies you pin stay at the top and are kept in history. The laptop link works with no account, by pairing the phone and the laptop.",
       "parts": [
         {
-          "part": "calendar-view",
+          "part": "background-saver",
           "keep": false,
-          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
-          "quote": "The calendar goes too then, and the drag thing with it."
+          "drop_reason": "Nothing saves copies in the background any more.",
+          "quote": "The saver goes too then, and the alerts with it."
         },
         {
-          "part": "dashboard",
+          "part": "pins",
           "keep": true,
           "drop_reason": "",
-          "quote": "I'd keep the organizer dashboard."
+          "quote": "I'd keep the pins."
         },
         {
-          "part": "google-sign-in",
+          "part": "account-sign-in",
           "keep": false,
-          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
-          "quote": "Then we don't need Google sign-in at all."
+          "drop_reason": "Nobody signs in any more, so Account sign-in is not needed.",
+          "quote": "Then we don't need sign-in at all."
         },
         {
-          "part": "reminders",
+          "part": "laptop-link",
           "keep": true,
           "drop_reason": "",
-          "quote": "Reminders still go out, but by text."
+          "quote": "The laptop link still works, but with no account."
         },
         {
-          "part": "shift-matching",
+          "part": "history",
           "keep": true,
           "drop_reason": "",
-          "quote": "keep the dashboard and the shift tables"
+          "quote": "keep the pins and the history"
         }
       ],
       "new_parts": [
         {
-          "title": "Text replies",
-          "description": "Volunteers get a text and reply YES to take a shift.",
-          "quote": "What if volunteers just get a text and reply YES?"
+          "title": "Keyboard row",
+          "description": "A row above the keyboard shows your latest copies; tap one to paste it.",
+          "quote": "What if you just paste earlier copies from the keyboard?"
         },
         {
-          "title": "Phone number identity",
-          "description": "A volunteer is known by their phone number.",
-          "quote": "By their phone number."
+          "title": "Device pairing",
+          "description": "The laptop is known to the phone by pairing, not by an account.",
+          "quote": "By pairing the phone and the laptop."
         }
       ]
     },
@@ -485,50 +485,50 @@
     "suggestion": {
       "fits": true,
       "why_not": "",
-      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
-      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "sentence": "You paste earlier copies from the keyboard, so nobody has to open an app.",
+      "product": "You paste earlier copies from the keyboard, not from an app. Copies you pin stay at the top and are kept in history. The laptop link works with no account, by pairing the phone and the laptop.",
       "parts": [
         {
-          "part": "calendar-view",
+          "part": "background-saver",
           "keep": false,
-          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
-          "quote": "The calendar goes too then, and the drag thing with it."
+          "drop_reason": "Nothing saves copies in the background any more.",
+          "quote": "The saver goes too then, and the alerts with it."
         },
         {
-          "part": "dashboard",
+          "part": "pins",
           "keep": true,
           "drop_reason": "",
-          "quote": "I'd keep the organizer dashboard."
+          "quote": "I'd keep the pins."
         },
         {
-          "part": "google-sign-in",
+          "part": "account-sign-in",
           "keep": false,
-          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
-          "quote": "Then we don't need Google sign-in at all."
+          "drop_reason": "Nobody signs in any more, so Account sign-in is not needed.",
+          "quote": "Then we don't need sign-in at all."
         },
         {
-          "part": "reminders",
+          "part": "laptop-link",
           "keep": true,
           "drop_reason": "",
-          "quote": "Reminders still go out, but by text."
+          "quote": "The laptop link still works, but with no account."
         },
         {
-          "part": "shift-matching",
+          "part": "history",
           "keep": true,
           "drop_reason": "",
-          "quote": "keep the dashboard and the shift tables"
+          "quote": "keep the pins and the history"
         }
       ],
       "new_parts": [
         {
-          "title": "Text replies",
-          "description": "Volunteers get a text and reply YES to take a shift.",
-          "quote": "What if volunteers just get a text and reply YES?"
+          "title": "Keyboard row",
+          "description": "A row above the keyboard shows your latest copies; tap one to paste it.",
+          "quote": "What if you just paste earlier copies from the keyboard?"
         },
         {
-          "title": "Phone number identity",
-          "description": "A volunteer is known by their phone number.",
-          "quote": "By their phone number."
+          "title": "Device pairing",
+          "description": "The laptop is known to the phone by pairing, not by an account.",
+          "quote": "By pairing the phone and the laptop."
         }
       ]
     },
@@ -540,51 +540,51 @@
     "suggestion": {
       "fits": true,
       "why_not": "",
-      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
-      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
-      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "sentence": "You paste earlier copies from the keyboard, so nobody has to open an app.",
+      "reason": "Nobody opens a clipboard app in the middle of typing, so you paste earlier copies from the keyboard. The laptop link was built on sign-in, so it now finds the phone by pairing.",
+      "product": "You paste earlier copies from the keyboard, not from an app. Copies you pin stay at the top and are kept in history. The laptop link works with no account, by pairing the phone and the laptop.",
       "parts": [
         {
-          "part": "calendar-view",
+          "part": "background-saver",
           "keep": false,
-          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
-          "quote": "The calendar goes too then, and the drag thing with it."
+          "drop_reason": "Nothing saves copies in the background any more.",
+          "quote": "The saver goes too then, and the alerts with it."
         },
         {
-          "part": "dashboard",
+          "part": "pins",
           "keep": true,
           "drop_reason": "",
-          "quote": "I'd keep the organizer dashboard."
+          "quote": "I'd keep the pins."
         },
         {
-          "part": "google-sign-in",
+          "part": "account-sign-in",
           "keep": false,
-          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
-          "quote": "Then we don't need Google sign-in at all."
+          "drop_reason": "Nobody signs in any more, so Account sign-in is not needed.",
+          "quote": "Then we don't need sign-in at all."
         },
         {
-          "part": "reminders",
+          "part": "laptop-link",
           "keep": true,
           "drop_reason": "",
-          "quote": "Reminders still go out, but by text."
+          "quote": "The laptop link still works, but with no account."
         },
         {
-          "part": "shift-matching",
+          "part": "history",
           "keep": true,
           "drop_reason": "",
-          "quote": "keep the dashboard and the shift tables"
+          "quote": "keep the pins and the history"
         }
       ],
       "new_parts": [
         {
-          "title": "Text replies",
-          "description": "Volunteers get a text and reply YES to take a shift.",
-          "quote": "What if volunteers just get a text and reply YES?"
+          "title": "Keyboard row",
+          "description": "A row above the keyboard shows your latest copies; tap one to paste it.",
+          "quote": "What if you just paste earlier copies from the keyboard?"
         },
         {
-          "title": "Phone number identity",
-          "description": "A volunteer is known by their phone number.",
-          "quote": "By their phone number."
+          "title": "Device pairing",
+          "description": "The laptop is known to the phone by pairing, not by an account.",
+          "quote": "By pairing the phone and the laptop."
         }
       ],
       "thinking": "..."
@@ -598,50 +598,50 @@
       "fits": true,
       "why_not": "",
       "sentence": " ",
-      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
-      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "reason": "Nobody opens a clipboard app in the middle of typing, so you paste earlier copies from the keyboard. The laptop link was built on sign-in, so it now finds the phone by pairing.",
+      "product": "You paste earlier copies from the keyboard, not from an app. Copies you pin stay at the top and are kept in history. The laptop link works with no account, by pairing the phone and the laptop.",
       "parts": [
         {
-          "part": "calendar-view",
+          "part": "background-saver",
           "keep": false,
-          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
-          "quote": "The calendar goes too then, and the drag thing with it."
+          "drop_reason": "Nothing saves copies in the background any more.",
+          "quote": "The saver goes too then, and the alerts with it."
         },
         {
-          "part": "dashboard",
+          "part": "pins",
           "keep": true,
           "drop_reason": "",
-          "quote": "I'd keep the organizer dashboard."
+          "quote": "I'd keep the pins."
         },
         {
-          "part": "google-sign-in",
+          "part": "account-sign-in",
           "keep": false,
-          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
-          "quote": "Then we don't need Google sign-in at all."
+          "drop_reason": "Nobody signs in any more, so Account sign-in is not needed.",
+          "quote": "Then we don't need sign-in at all."
         },
         {
-          "part": "reminders",
+          "part": "laptop-link",
           "keep": true,
           "drop_reason": "",
-          "quote": "Reminders still go out, but by text."
+          "quote": "The laptop link still works, but with no account."
         },
         {
-          "part": "shift-matching",
+          "part": "history",
           "keep": true,
           "drop_reason": "",
-          "quote": "keep the dashboard and the shift tables"
+          "quote": "keep the pins and the history"
         }
       ],
       "new_parts": [
         {
-          "title": "Text replies",
-          "description": "Volunteers get a text and reply YES to take a shift.",
-          "quote": "What if volunteers just get a text and reply YES?"
+          "title": "Keyboard row",
+          "description": "A row above the keyboard shows your latest copies; tap one to paste it.",
+          "quote": "What if you just paste earlier copies from the keyboard?"
         },
         {
-          "title": "Phone number identity",
-          "description": "A volunteer is known by their phone number.",
-          "quote": "By their phone number."
+          "title": "Device pairing",
+          "description": "The laptop is known to the phone by pairing, not by an account.",
+          "quote": "By pairing the phone and the laptop."
         }
       ]
     },
@@ -653,51 +653,51 @@
     "suggestion": {
       "fits": true,
       "why_not": "",
-      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
+      "sentence": "You paste earlier copies from the keyboard, so nobody has to open an app.",
       "reason": "",
-      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "product": "You paste earlier copies from the keyboard, not from an app. Copies you pin stay at the top and are kept in history. The laptop link works with no account, by pairing the phone and the laptop.",
       "parts": [
         {
-          "part": "calendar-view",
+          "part": "background-saver",
           "keep": false,
-          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
-          "quote": "The calendar goes too then, and the drag thing with it."
+          "drop_reason": "Nothing saves copies in the background any more.",
+          "quote": "The saver goes too then, and the alerts with it."
         },
         {
-          "part": "dashboard",
+          "part": "pins",
           "keep": true,
           "drop_reason": "",
-          "quote": "I'd keep the organizer dashboard."
+          "quote": "I'd keep the pins."
         },
         {
-          "part": "google-sign-in",
+          "part": "account-sign-in",
           "keep": false,
-          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
-          "quote": "Then we don't need Google sign-in at all."
+          "drop_reason": "Nobody signs in any more, so Account sign-in is not needed.",
+          "quote": "Then we don't need sign-in at all."
         },
         {
-          "part": "reminders",
+          "part": "laptop-link",
           "keep": true,
           "drop_reason": "",
-          "quote": "Reminders still go out, but by text."
+          "quote": "The laptop link still works, but with no account."
         },
         {
-          "part": "shift-matching",
+          "part": "history",
           "keep": true,
           "drop_reason": "",
-          "quote": "keep the dashboard and the shift tables"
+          "quote": "keep the pins and the history"
         }
       ],
       "new_parts": [
         {
-          "title": "Text replies",
-          "description": "Volunteers get a text and reply YES to take a shift.",
-          "quote": "What if volunteers just get a text and reply YES?"
+          "title": "Keyboard row",
+          "description": "A row above the keyboard shows your latest copies; tap one to paste it.",
+          "quote": "What if you just paste earlier copies from the keyboard?"
         },
         {
-          "title": "Phone number identity",
-          "description": "A volunteer is known by their phone number.",
-          "quote": "By their phone number."
+          "title": "Device pairing",
+          "description": "The laptop is known to the phone by pairing, not by an account.",
+          "quote": "By pairing the phone and the laptop."
         }
       ]
     },
@@ -709,51 +709,51 @@
     "suggestion": {
       "fits": true,
       "why_not": "",
-      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
-      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
+      "sentence": "You paste earlier copies from the keyboard, so nobody has to open an app.",
+      "reason": "Nobody opens a clipboard app in the middle of typing, so you paste earlier copies from the keyboard. The laptop link was built on sign-in, so it now finds the phone by pairing.",
       "product": "",
       "parts": [
         {
-          "part": "calendar-view",
+          "part": "background-saver",
           "keep": false,
-          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
-          "quote": "The calendar goes too then, and the drag thing with it."
+          "drop_reason": "Nothing saves copies in the background any more.",
+          "quote": "The saver goes too then, and the alerts with it."
         },
         {
-          "part": "dashboard",
+          "part": "pins",
           "keep": true,
           "drop_reason": "",
-          "quote": "I'd keep the organizer dashboard."
+          "quote": "I'd keep the pins."
         },
         {
-          "part": "google-sign-in",
+          "part": "account-sign-in",
           "keep": false,
-          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
-          "quote": "Then we don't need Google sign-in at all."
+          "drop_reason": "Nobody signs in any more, so Account sign-in is not needed.",
+          "quote": "Then we don't need sign-in at all."
         },
         {
-          "part": "reminders",
+          "part": "laptop-link",
           "keep": true,
           "drop_reason": "",
-          "quote": "Reminders still go out, but by text."
+          "quote": "The laptop link still works, but with no account."
         },
         {
-          "part": "shift-matching",
+          "part": "history",
           "keep": true,
           "drop_reason": "",
-          "quote": "keep the dashboard and the shift tables"
+          "quote": "keep the pins and the history"
         }
       ],
       "new_parts": [
         {
-          "title": "Text replies",
-          "description": "Volunteers get a text and reply YES to take a shift.",
-          "quote": "What if volunteers just get a text and reply YES?"
+          "title": "Keyboard row",
+          "description": "A row above the keyboard shows your latest copies; tap one to paste it.",
+          "quote": "What if you just paste earlier copies from the keyboard?"
         },
         {
-          "title": "Phone number identity",
-          "description": "A volunteer is known by their phone number.",
-          "quote": "By their phone number."
+          "title": "Device pairing",
+          "description": "The laptop is known to the phone by pairing, not by an account.",
+          "quote": "By pairing the phone and the laptop."
         }
       ]
     },
@@ -766,50 +766,50 @@
       "fits": true,
       "why_not": "",
       "sentence": "sssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss",
-      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
-      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "reason": "Nobody opens a clipboard app in the middle of typing, so you paste earlier copies from the keyboard. The laptop link was built on sign-in, so it now finds the phone by pairing.",
+      "product": "You paste earlier copies from the keyboard, not from an app. Copies you pin stay at the top and are kept in history. The laptop link works with no account, by pairing the phone and the laptop.",
       "parts": [
         {
-          "part": "calendar-view",
+          "part": "background-saver",
           "keep": false,
-          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
-          "quote": "The calendar goes too then, and the drag thing with it."
+          "drop_reason": "Nothing saves copies in the background any more.",
+          "quote": "The saver goes too then, and the alerts with it."
         },
         {
-          "part": "dashboard",
+          "part": "pins",
           "keep": true,
           "drop_reason": "",
-          "quote": "I'd keep the organizer dashboard."
+          "quote": "I'd keep the pins."
         },
         {
-          "part": "google-sign-in",
+          "part": "account-sign-in",
           "keep": false,
-          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
-          "quote": "Then we don't need Google sign-in at all."
+          "drop_reason": "Nobody signs in any more, so Account sign-in is not needed.",
+          "quote": "Then we don't need sign-in at all."
         },
         {
-          "part": "reminders",
+          "part": "laptop-link",
           "keep": true,
           "drop_reason": "",
-          "quote": "Reminders still go out, but by text."
+          "quote": "The laptop link still works, but with no account."
         },
         {
-          "part": "shift-matching",
+          "part": "history",
           "keep": true,
           "drop_reason": "",
-          "quote": "keep the dashboard and the shift tables"
+          "quote": "keep the pins and the history"
         }
       ],
       "new_parts": [
         {
-          "title": "Text replies",
-          "description": "Volunteers get a text and reply YES to take a shift.",
-          "quote": "What if volunteers just get a text and reply YES?"
+          "title": "Keyboard row",
+          "description": "A row above the keyboard shows your latest copies; tap one to paste it.",
+          "quote": "What if you just paste earlier copies from the keyboard?"
         },
         {
-          "title": "Phone number identity",
-          "description": "A volunteer is known by their phone number.",
-          "quote": "By their phone number."
+          "title": "Device pairing",
+          "description": "The laptop is known to the phone by pairing, not by an account.",
+          "quote": "By pairing the phone and the laptop."
         }
       ]
     },
@@ -821,51 +821,51 @@
     "suggestion": {
       "fits": true,
       "why_not": "",
-      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
+      "sentence": "You paste earlier copies from the keyboard, so nobody has to open an app.",
       "reason": "rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr",
-      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "product": "You paste earlier copies from the keyboard, not from an app. Copies you pin stay at the top and are kept in history. The laptop link works with no account, by pairing the phone and the laptop.",
       "parts": [
         {
-          "part": "calendar-view",
+          "part": "background-saver",
           "keep": false,
-          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
-          "quote": "The calendar goes too then, and the drag thing with it."
+          "drop_reason": "Nothing saves copies in the background any more.",
+          "quote": "The saver goes too then, and the alerts with it."
         },
         {
-          "part": "dashboard",
+          "part": "pins",
           "keep": true,
           "drop_reason": "",
-          "quote": "I'd keep the organizer dashboard."
+          "quote": "I'd keep the pins."
         },
         {
-          "part": "google-sign-in",
+          "part": "account-sign-in",
           "keep": false,
-          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
-          "quote": "Then we don't need Google sign-in at all."
+          "drop_reason": "Nobody signs in any more, so Account sign-in is not needed.",
+          "quote": "Then we don't need sign-in at all."
         },
         {
-          "part": "reminders",
+          "part": "laptop-link",
           "keep": true,
           "drop_reason": "",
-          "quote": "Reminders still go out, but by text."
+          "quote": "The laptop link still works, but with no account."
         },
         {
-          "part": "shift-matching",
+          "part": "history",
           "keep": true,
           "drop_reason": "",
-          "quote": "keep the dashboard and the shift tables"
+          "quote": "keep the pins and the history"
         }
       ],
       "new_parts": [
         {
-          "title": "Text replies",
-          "description": "Volunteers get a text and reply YES to take a shift.",
-          "quote": "What if volunteers just get a text and reply YES?"
+          "title": "Keyboard row",
+          "description": "A row above the keyboard shows your latest copies; tap one to paste it.",
+          "quote": "What if you just paste earlier copies from the keyboard?"
         },
         {
-          "title": "Phone number identity",
-          "description": "A volunteer is known by their phone number.",
-          "quote": "By their phone number."
+          "title": "Device pairing",
+          "description": "The laptop is known to the phone by pairing, not by an account.",
+          "quote": "By pairing the phone and the laptop."
         }
       ]
     },
@@ -877,51 +877,51 @@
     "suggestion": {
       "fits": true,
       "why_not": "",
-      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
-      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
+      "sentence": "You paste earlier copies from the keyboard, so nobody has to open an app.",
+      "reason": "Nobody opens a clipboard app in the middle of typing, so you paste earlier copies from the keyboard. The laptop link was built on sign-in, so it now finds the phone by pairing.",
       "product": "ppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp",
       "parts": [
         {
-          "part": "calendar-view",
+          "part": "background-saver",
           "keep": false,
-          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
-          "quote": "The calendar goes too then, and the drag thing with it."
+          "drop_reason": "Nothing saves copies in the background any more.",
+          "quote": "The saver goes too then, and the alerts with it."
         },
         {
-          "part": "dashboard",
+          "part": "pins",
           "keep": true,
           "drop_reason": "",
-          "quote": "I'd keep the organizer dashboard."
+          "quote": "I'd keep the pins."
         },
         {
-          "part": "google-sign-in",
+          "part": "account-sign-in",
           "keep": false,
-          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
-          "quote": "Then we don't need Google sign-in at all."
+          "drop_reason": "Nobody signs in any more, so Account sign-in is not needed.",
+          "quote": "Then we don't need sign-in at all."
         },
         {
-          "part": "reminders",
+          "part": "laptop-link",
           "keep": true,
           "drop_reason": "",
-          "quote": "Reminders still go out, but by text."
+          "quote": "The laptop link still works, but with no account."
         },
         {
-          "part": "shift-matching",
+          "part": "history",
           "keep": true,
           "drop_reason": "",
-          "quote": "keep the dashboard and the shift tables"
+          "quote": "keep the pins and the history"
         }
       ],
       "new_parts": [
         {
-          "title": "Text replies",
-          "description": "Volunteers get a text and reply YES to take a shift.",
-          "quote": "What if volunteers just get a text and reply YES?"
+          "title": "Keyboard row",
+          "description": "A row above the keyboard shows your latest copies; tap one to paste it.",
+          "quote": "What if you just paste earlier copies from the keyboard?"
         },
         {
-          "title": "Phone number identity",
-          "description": "A volunteer is known by their phone number.",
-          "quote": "By their phone number."
+          "title": "Device pairing",
+          "description": "The laptop is known to the phone by pairing, not by an account.",
+          "quote": "By pairing the phone and the laptop."
         }
       ]
     },
@@ -934,50 +934,50 @@
       "fits": true,
       "why_not": "",
       "sentence": 5,
-      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
-      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "reason": "Nobody opens a clipboard app in the middle of typing, so you paste earlier copies from the keyboard. The laptop link was built on sign-in, so it now finds the phone by pairing.",
+      "product": "You paste earlier copies from the keyboard, not from an app. Copies you pin stay at the top and are kept in history. The laptop link works with no account, by pairing the phone and the laptop.",
       "parts": [
         {
-          "part": "calendar-view",
+          "part": "background-saver",
           "keep": false,
-          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
-          "quote": "The calendar goes too then, and the drag thing with it."
+          "drop_reason": "Nothing saves copies in the background any more.",
+          "quote": "The saver goes too then, and the alerts with it."
         },
         {
-          "part": "dashboard",
+          "part": "pins",
           "keep": true,
           "drop_reason": "",
-          "quote": "I'd keep the organizer dashboard."
+          "quote": "I'd keep the pins."
         },
         {
-          "part": "google-sign-in",
+          "part": "account-sign-in",
           "keep": false,
-          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
-          "quote": "Then we don't need Google sign-in at all."
+          "drop_reason": "Nobody signs in any more, so Account sign-in is not needed.",
+          "quote": "Then we don't need sign-in at all."
         },
         {
-          "part": "reminders",
+          "part": "laptop-link",
           "keep": true,
           "drop_reason": "",
-          "quote": "Reminders still go out, but by text."
+          "quote": "The laptop link still works, but with no account."
         },
         {
-          "part": "shift-matching",
+          "part": "history",
           "keep": true,
           "drop_reason": "",
-          "quote": "keep the dashboard and the shift tables"
+          "quote": "keep the pins and the history"
         }
       ],
       "new_parts": [
         {
-          "title": "Text replies",
-          "description": "Volunteers get a text and reply YES to take a shift.",
-          "quote": "What if volunteers just get a text and reply YES?"
+          "title": "Keyboard row",
+          "description": "A row above the keyboard shows your latest copies; tap one to paste it.",
+          "quote": "What if you just paste earlier copies from the keyboard?"
         },
         {
-          "title": "Phone number identity",
-          "description": "A volunteer is known by their phone number.",
-          "quote": "By their phone number."
+          "title": "Device pairing",
+          "description": "The laptop is known to the phone by pairing, not by an account.",
+          "quote": "By pairing the phone and the laptop."
         }
       ]
     },
@@ -989,51 +989,51 @@
     "suggestion": {
       "fits": true,
       "why_not": "",
-      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
+      "sentence": "You paste earlier copies from the keyboard, so nobody has to open an app.",
       "reason": "line\u0007bell",
-      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "product": "You paste earlier copies from the keyboard, not from an app. Copies you pin stay at the top and are kept in history. The laptop link works with no account, by pairing the phone and the laptop.",
       "parts": [
         {
-          "part": "calendar-view",
+          "part": "background-saver",
           "keep": false,
-          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
-          "quote": "The calendar goes too then, and the drag thing with it."
+          "drop_reason": "Nothing saves copies in the background any more.",
+          "quote": "The saver goes too then, and the alerts with it."
         },
         {
-          "part": "dashboard",
+          "part": "pins",
           "keep": true,
           "drop_reason": "",
-          "quote": "I'd keep the organizer dashboard."
+          "quote": "I'd keep the pins."
         },
         {
-          "part": "google-sign-in",
+          "part": "account-sign-in",
           "keep": false,
-          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
-          "quote": "Then we don't need Google sign-in at all."
+          "drop_reason": "Nobody signs in any more, so Account sign-in is not needed.",
+          "quote": "Then we don't need sign-in at all."
         },
         {
-          "part": "reminders",
+          "part": "laptop-link",
           "keep": true,
           "drop_reason": "",
-          "quote": "Reminders still go out, but by text."
+          "quote": "The laptop link still works, but with no account."
         },
         {
-          "part": "shift-matching",
+          "part": "history",
           "keep": true,
           "drop_reason": "",
-          "quote": "keep the dashboard and the shift tables"
+          "quote": "keep the pins and the history"
         }
       ],
       "new_parts": [
         {
-          "title": "Text replies",
-          "description": "Volunteers get a text and reply YES to take a shift.",
-          "quote": "What if volunteers just get a text and reply YES?"
+          "title": "Keyboard row",
+          "description": "A row above the keyboard shows your latest copies; tap one to paste it.",
+          "quote": "What if you just paste earlier copies from the keyboard?"
         },
         {
-          "title": "Phone number identity",
-          "description": "A volunteer is known by their phone number.",
-          "quote": "By their phone number."
+          "title": "Device pairing",
+          "description": "The laptop is known to the phone by pairing, not by an account.",
+          "quote": "By pairing the phone and the laptop."
         }
       ]
     },
@@ -1046,50 +1046,50 @@
       "fits": true,
       "why_not": "",
       "sentence": "a\tb",
-      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
-      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "reason": "Nobody opens a clipboard app in the middle of typing, so you paste earlier copies from the keyboard. The laptop link was built on sign-in, so it now finds the phone by pairing.",
+      "product": "You paste earlier copies from the keyboard, not from an app. Copies you pin stay at the top and are kept in history. The laptop link works with no account, by pairing the phone and the laptop.",
       "parts": [
         {
-          "part": "calendar-view",
+          "part": "background-saver",
           "keep": false,
-          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
-          "quote": "The calendar goes too then, and the drag thing with it."
+          "drop_reason": "Nothing saves copies in the background any more.",
+          "quote": "The saver goes too then, and the alerts with it."
         },
         {
-          "part": "dashboard",
+          "part": "pins",
           "keep": true,
           "drop_reason": "",
-          "quote": "I'd keep the organizer dashboard."
+          "quote": "I'd keep the pins."
         },
         {
-          "part": "google-sign-in",
+          "part": "account-sign-in",
           "keep": false,
-          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
-          "quote": "Then we don't need Google sign-in at all."
+          "drop_reason": "Nobody signs in any more, so Account sign-in is not needed.",
+          "quote": "Then we don't need sign-in at all."
         },
         {
-          "part": "reminders",
+          "part": "laptop-link",
           "keep": true,
           "drop_reason": "",
-          "quote": "Reminders still go out, but by text."
+          "quote": "The laptop link still works, but with no account."
         },
         {
-          "part": "shift-matching",
+          "part": "history",
           "keep": true,
           "drop_reason": "",
-          "quote": "keep the dashboard and the shift tables"
+          "quote": "keep the pins and the history"
         }
       ],
       "new_parts": [
         {
-          "title": "Text replies",
-          "description": "Volunteers get a text and reply YES to take a shift.",
-          "quote": "What if volunteers just get a text and reply YES?"
+          "title": "Keyboard row",
+          "description": "A row above the keyboard shows your latest copies; tap one to paste it.",
+          "quote": "What if you just paste earlier copies from the keyboard?"
         },
         {
-          "title": "Phone number identity",
-          "description": "A volunteer is known by their phone number.",
-          "quote": "By their phone number."
+          "title": "Device pairing",
+          "description": "The laptop is known to the phone by pairing, not by an account.",
+          "quote": "By pairing the phone and the laptop."
         }
       ]
     },
@@ -1101,51 +1101,51 @@
     "suggestion": {
       "fits": true,
       "why_not": "",
-      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
-      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
+      "sentence": "You paste earlier copies from the keyboard, so nobody has to open an app.",
+      "reason": "Nobody opens a clipboard app in the middle of typing, so you paste earlier copies from the keyboard. The laptop link was built on sign-in, so it now finds the phone by pairing.",
       "product": "One.\nTwo.",
       "parts": [
         {
-          "part": "calendar-view",
+          "part": "background-saver",
           "keep": false,
-          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
-          "quote": "The calendar goes too then, and the drag thing with it."
+          "drop_reason": "Nothing saves copies in the background any more.",
+          "quote": "The saver goes too then, and the alerts with it."
         },
         {
-          "part": "dashboard",
+          "part": "pins",
           "keep": true,
           "drop_reason": "",
-          "quote": "I'd keep the organizer dashboard."
+          "quote": "I'd keep the pins."
         },
         {
-          "part": "google-sign-in",
+          "part": "account-sign-in",
           "keep": false,
-          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
-          "quote": "Then we don't need Google sign-in at all."
+          "drop_reason": "Nobody signs in any more, so Account sign-in is not needed.",
+          "quote": "Then we don't need sign-in at all."
         },
         {
-          "part": "reminders",
+          "part": "laptop-link",
           "keep": true,
           "drop_reason": "",
-          "quote": "Reminders still go out, but by text."
+          "quote": "The laptop link still works, but with no account."
         },
         {
-          "part": "shift-matching",
+          "part": "history",
           "keep": true,
           "drop_reason": "",
-          "quote": "keep the dashboard and the shift tables"
+          "quote": "keep the pins and the history"
         }
       ],
       "new_parts": [
         {
-          "title": "Text replies",
-          "description": "Volunteers get a text and reply YES to take a shift.",
-          "quote": "What if volunteers just get a text and reply YES?"
+          "title": "Keyboard row",
+          "description": "A row above the keyboard shows your latest copies; tap one to paste it.",
+          "quote": "What if you just paste earlier copies from the keyboard?"
         },
         {
-          "title": "Phone number identity",
-          "description": "A volunteer is known by their phone number.",
-          "quote": "By their phone number."
+          "title": "Device pairing",
+          "description": "The laptop is known to the phone by pairing, not by an account.",
+          "quote": "By pairing the phone and the laptop."
         }
       ]
     },
@@ -1157,20 +1157,20 @@
     "suggestion": {
       "fits": true,
       "why_not": "",
-      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
-      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
-      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "sentence": "You paste earlier copies from the keyboard, so nobody has to open an app.",
+      "reason": "Nobody opens a clipboard app in the middle of typing, so you paste earlier copies from the keyboard. The laptop link was built on sign-in, so it now finds the phone by pairing.",
+      "product": "You paste earlier copies from the keyboard, not from an app. Copies you pin stay at the top and are kept in history. The laptop link works with no account, by pairing the phone and the laptop.",
       "parts": "all",
       "new_parts": [
         {
-          "title": "Text replies",
-          "description": "Volunteers get a text and reply YES to take a shift.",
-          "quote": "What if volunteers just get a text and reply YES?"
+          "title": "Keyboard row",
+          "description": "A row above the keyboard shows your latest copies; tap one to paste it.",
+          "quote": "What if you just paste earlier copies from the keyboard?"
         },
         {
-          "title": "Phone number identity",
-          "description": "A volunteer is known by their phone number.",
-          "quote": "By their phone number."
+          "title": "Device pairing",
+          "description": "The laptop is known to the phone by pairing, not by an account.",
+          "quote": "By pairing the phone and the laptop."
         }
       ]
     },
@@ -1182,51 +1182,51 @@
     "suggestion": {
       "fits": true,
       "why_not": "",
-      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
-      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
-      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "sentence": "You paste earlier copies from the keyboard, so nobody has to open an app.",
+      "reason": "Nobody opens a clipboard app in the middle of typing, so you paste earlier copies from the keyboard. The laptop link was built on sign-in, so it now finds the phone by pairing.",
+      "product": "You paste earlier copies from the keyboard, not from an app. Copies you pin stay at the top and are kept in history. The laptop link works with no account, by pairing the phone and the laptop.",
       "parts": [
         {
           "part": "invented-part",
           "keep": false,
-          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
-          "quote": "The calendar goes too then, and the drag thing with it."
+          "drop_reason": "Nothing saves copies in the background any more.",
+          "quote": "The saver goes too then, and the alerts with it."
         },
         {
-          "part": "dashboard",
+          "part": "pins",
           "keep": true,
           "drop_reason": "",
-          "quote": "I'd keep the organizer dashboard."
+          "quote": "I'd keep the pins."
         },
         {
-          "part": "google-sign-in",
+          "part": "account-sign-in",
           "keep": false,
-          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
-          "quote": "Then we don't need Google sign-in at all."
+          "drop_reason": "Nobody signs in any more, so Account sign-in is not needed.",
+          "quote": "Then we don't need sign-in at all."
         },
         {
-          "part": "reminders",
+          "part": "laptop-link",
           "keep": true,
           "drop_reason": "",
-          "quote": "Reminders still go out, but by text."
+          "quote": "The laptop link still works, but with no account."
         },
         {
-          "part": "shift-matching",
+          "part": "history",
           "keep": true,
           "drop_reason": "",
-          "quote": "keep the dashboard and the shift tables"
+          "quote": "keep the pins and the history"
         }
       ],
       "new_parts": [
         {
-          "title": "Text replies",
-          "description": "Volunteers get a text and reply YES to take a shift.",
-          "quote": "What if volunteers just get a text and reply YES?"
+          "title": "Keyboard row",
+          "description": "A row above the keyboard shows your latest copies; tap one to paste it.",
+          "quote": "What if you just paste earlier copies from the keyboard?"
         },
         {
-          "title": "Phone number identity",
-          "description": "A volunteer is known by their phone number.",
-          "quote": "By their phone number."
+          "title": "Device pairing",
+          "description": "The laptop is known to the phone by pairing, not by an account.",
+          "quote": "By pairing the phone and the laptop."
         }
       ]
     },
@@ -1238,42 +1238,42 @@
     "suggestion": {
       "fits": true,
       "why_not": "",
-      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
-      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
-      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "sentence": "You paste earlier copies from the keyboard, so nobody has to open an app.",
+      "reason": "Nobody opens a clipboard app in the middle of typing, so you paste earlier copies from the keyboard. The laptop link was built on sign-in, so it now finds the phone by pairing.",
+      "product": "You paste earlier copies from the keyboard, not from an app. Copies you pin stay at the top and are kept in history. The laptop link works with no account, by pairing the phone and the laptop.",
       "parts": [
         {
-          "part": "calendar-view",
+          "part": "background-saver",
           "keep": false,
-          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
-          "quote": "The calendar goes too then, and the drag thing with it."
+          "drop_reason": "Nothing saves copies in the background any more.",
+          "quote": "The saver goes too then, and the alerts with it."
         },
         {
-          "part": "dashboard",
+          "part": "pins",
           "keep": true,
           "drop_reason": "",
-          "quote": "I'd keep the organizer dashboard."
+          "quote": "I'd keep the pins."
         },
         {
-          "part": "google-sign-in",
+          "part": "account-sign-in",
           "keep": false,
-          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
-          "quote": "Then we don't need Google sign-in at all."
+          "drop_reason": "Nobody signs in any more, so Account sign-in is not needed.",
+          "quote": "Then we don't need sign-in at all."
         },
         {
-          "part": "reminders",
+          "part": "laptop-link",
           "keep": true,
           "drop_reason": "",
-          "quote": "Reminders still go out, but by text."
+          "quote": "The laptop link still works, but with no account."
         },
         {
-          "part": "shift-matching",
+          "part": "history",
           "keep": true,
           "drop_reason": "",
-          "quote": "keep the dashboard and the shift tables"
+          "quote": "keep the pins and the history"
         },
         {
-          "part": "drag-to-swap",
+          "part": "copy-alerts",
           "keep": false,
           "drop_reason": "gone",
           "quote": ""
@@ -1281,14 +1281,14 @@
       ],
       "new_parts": [
         {
-          "title": "Text replies",
-          "description": "Volunteers get a text and reply YES to take a shift.",
-          "quote": "What if volunteers just get a text and reply YES?"
+          "title": "Keyboard row",
+          "description": "A row above the keyboard shows your latest copies; tap one to paste it.",
+          "quote": "What if you just paste earlier copies from the keyboard?"
         },
         {
-          "title": "Phone number identity",
-          "description": "A volunteer is known by their phone number.",
-          "quote": "By their phone number."
+          "title": "Device pairing",
+          "description": "The laptop is known to the phone by pairing, not by an account.",
+          "quote": "By pairing the phone and the laptop."
         }
       ]
     },
@@ -1300,42 +1300,42 @@
     "suggestion": {
       "fits": true,
       "why_not": "",
-      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
-      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
-      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "sentence": "You paste earlier copies from the keyboard, so nobody has to open an app.",
+      "reason": "Nobody opens a clipboard app in the middle of typing, so you paste earlier copies from the keyboard. The laptop link was built on sign-in, so it now finds the phone by pairing.",
+      "product": "You paste earlier copies from the keyboard, not from an app. Copies you pin stay at the top and are kept in history. The laptop link works with no account, by pairing the phone and the laptop.",
       "parts": [
         {
-          "part": "calendar-view",
+          "part": "background-saver",
           "keep": false,
-          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
-          "quote": "The calendar goes too then, and the drag thing with it."
+          "drop_reason": "Nothing saves copies in the background any more.",
+          "quote": "The saver goes too then, and the alerts with it."
         },
         {
-          "part": "dashboard",
+          "part": "pins",
           "keep": true,
           "drop_reason": "",
-          "quote": "I'd keep the organizer dashboard."
+          "quote": "I'd keep the pins."
         },
         {
-          "part": "google-sign-in",
+          "part": "account-sign-in",
           "keep": false,
-          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
-          "quote": "Then we don't need Google sign-in at all."
+          "drop_reason": "Nobody signs in any more, so Account sign-in is not needed.",
+          "quote": "Then we don't need sign-in at all."
         },
         {
-          "part": "reminders",
+          "part": "laptop-link",
           "keep": true,
           "drop_reason": "",
-          "quote": "Reminders still go out, but by text."
+          "quote": "The laptop link still works, but with no account."
         },
         {
-          "part": "shift-matching",
+          "part": "history",
           "keep": true,
           "drop_reason": "",
-          "quote": "keep the dashboard and the shift tables"
+          "quote": "keep the pins and the history"
         },
         {
-          "part": "dashboard",
+          "part": "pins",
           "keep": true,
           "drop_reason": "",
           "quote": ""
@@ -1343,14 +1343,14 @@
       ],
       "new_parts": [
         {
-          "title": "Text replies",
-          "description": "Volunteers get a text and reply YES to take a shift.",
-          "quote": "What if volunteers just get a text and reply YES?"
+          "title": "Keyboard row",
+          "description": "A row above the keyboard shows your latest copies; tap one to paste it.",
+          "quote": "What if you just paste earlier copies from the keyboard?"
         },
         {
-          "title": "Phone number identity",
-          "description": "A volunteer is known by their phone number.",
-          "quote": "By their phone number."
+          "title": "Device pairing",
+          "description": "The laptop is known to the phone by pairing, not by an account.",
+          "quote": "By pairing the phone and the laptop."
         }
       ]
     },
@@ -1362,45 +1362,45 @@
     "suggestion": {
       "fits": true,
       "why_not": "",
-      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
-      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
-      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "sentence": "You paste earlier copies from the keyboard, so nobody has to open an app.",
+      "reason": "Nobody opens a clipboard app in the middle of typing, so you paste earlier copies from the keyboard. The laptop link was built on sign-in, so it now finds the phone by pairing.",
+      "product": "You paste earlier copies from the keyboard, not from an app. Copies you pin stay at the top and are kept in history. The laptop link works with no account, by pairing the phone and the laptop.",
       "parts": [
         {
-          "part": "calendar-view",
+          "part": "background-saver",
           "keep": false,
-          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
-          "quote": "The calendar goes too then, and the drag thing with it."
+          "drop_reason": "Nothing saves copies in the background any more.",
+          "quote": "The saver goes too then, and the alerts with it."
         },
         {
-          "part": "dashboard",
+          "part": "pins",
           "keep": true,
           "drop_reason": "",
-          "quote": "I'd keep the organizer dashboard."
+          "quote": "I'd keep the pins."
         },
         {
-          "part": "google-sign-in",
+          "part": "account-sign-in",
           "keep": false,
-          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
-          "quote": "Then we don't need Google sign-in at all."
+          "drop_reason": "Nobody signs in any more, so Account sign-in is not needed.",
+          "quote": "Then we don't need sign-in at all."
         },
         {
-          "part": "reminders",
+          "part": "laptop-link",
           "keep": true,
           "drop_reason": "",
-          "quote": "Reminders still go out, but by text."
+          "quote": "The laptop link still works, but with no account."
         }
       ],
       "new_parts": [
         {
-          "title": "Text replies",
-          "description": "Volunteers get a text and reply YES to take a shift.",
-          "quote": "What if volunteers just get a text and reply YES?"
+          "title": "Keyboard row",
+          "description": "A row above the keyboard shows your latest copies; tap one to paste it.",
+          "quote": "What if you just paste earlier copies from the keyboard?"
         },
         {
-          "title": "Phone number identity",
-          "description": "A volunteer is known by their phone number.",
-          "quote": "By their phone number."
+          "title": "Device pairing",
+          "description": "The laptop is known to the phone by pairing, not by an account.",
+          "quote": "By pairing the phone and the laptop."
         }
       ]
     },
@@ -1412,52 +1412,52 @@
     "suggestion": {
       "fits": true,
       "why_not": "",
-      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
-      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
-      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "sentence": "You paste earlier copies from the keyboard, so nobody has to open an app.",
+      "reason": "Nobody opens a clipboard app in the middle of typing, so you paste earlier copies from the keyboard. The laptop link was built on sign-in, so it now finds the phone by pairing.",
+      "product": "You paste earlier copies from the keyboard, not from an app. Copies you pin stay at the top and are kept in history. The laptop link works with no account, by pairing the phone and the laptop.",
       "parts": [
         {
-          "part": "calendar-view",
+          "part": "background-saver",
           "keep": false,
-          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
-          "quote": "The calendar goes too then, and the drag thing with it.",
+          "drop_reason": "Nothing saves copies in the background any more.",
+          "quote": "The saver goes too then, and the alerts with it.",
           "why": "x"
         },
         {
-          "part": "dashboard",
+          "part": "pins",
           "keep": true,
           "drop_reason": "",
-          "quote": "I'd keep the organizer dashboard."
+          "quote": "I'd keep the pins."
         },
         {
-          "part": "google-sign-in",
+          "part": "account-sign-in",
           "keep": false,
-          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
-          "quote": "Then we don't need Google sign-in at all."
+          "drop_reason": "Nobody signs in any more, so Account sign-in is not needed.",
+          "quote": "Then we don't need sign-in at all."
         },
         {
-          "part": "reminders",
+          "part": "laptop-link",
           "keep": true,
           "drop_reason": "",
-          "quote": "Reminders still go out, but by text."
+          "quote": "The laptop link still works, but with no account."
         },
         {
-          "part": "shift-matching",
+          "part": "history",
           "keep": true,
           "drop_reason": "",
-          "quote": "keep the dashboard and the shift tables"
+          "quote": "keep the pins and the history"
         }
       ],
       "new_parts": [
         {
-          "title": "Text replies",
-          "description": "Volunteers get a text and reply YES to take a shift.",
-          "quote": "What if volunteers just get a text and reply YES?"
+          "title": "Keyboard row",
+          "description": "A row above the keyboard shows your latest copies; tap one to paste it.",
+          "quote": "What if you just paste earlier copies from the keyboard?"
         },
         {
-          "title": "Phone number identity",
-          "description": "A volunteer is known by their phone number.",
-          "quote": "By their phone number."
+          "title": "Device pairing",
+          "description": "The laptop is known to the phone by pairing, not by an account.",
+          "quote": "By pairing the phone and the laptop."
         }
       ]
     },
@@ -1469,51 +1469,51 @@
     "suggestion": {
       "fits": true,
       "why_not": "",
-      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
-      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
-      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "sentence": "You paste earlier copies from the keyboard, so nobody has to open an app.",
+      "reason": "Nobody opens a clipboard app in the middle of typing, so you paste earlier copies from the keyboard. The laptop link was built on sign-in, so it now finds the phone by pairing.",
+      "product": "You paste earlier copies from the keyboard, not from an app. Copies you pin stay at the top and are kept in history. The laptop link works with no account, by pairing the phone and the laptop.",
       "parts": [
         {
-          "part": "calendar-view",
+          "part": "background-saver",
           "keep": false,
-          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
-          "quote": "The calendar goes too then, and the drag thing with it."
+          "drop_reason": "Nothing saves copies in the background any more.",
+          "quote": "The saver goes too then, and the alerts with it."
         },
         {
-          "part": "dashboard",
+          "part": "pins",
           "keep": "true",
           "drop_reason": "",
-          "quote": "I'd keep the organizer dashboard."
+          "quote": "I'd keep the pins."
         },
         {
-          "part": "google-sign-in",
+          "part": "account-sign-in",
           "keep": false,
-          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
-          "quote": "Then we don't need Google sign-in at all."
+          "drop_reason": "Nobody signs in any more, so Account sign-in is not needed.",
+          "quote": "Then we don't need sign-in at all."
         },
         {
-          "part": "reminders",
+          "part": "laptop-link",
           "keep": true,
           "drop_reason": "",
-          "quote": "Reminders still go out, but by text."
+          "quote": "The laptop link still works, but with no account."
         },
         {
-          "part": "shift-matching",
+          "part": "history",
           "keep": true,
           "drop_reason": "",
-          "quote": "keep the dashboard and the shift tables"
+          "quote": "keep the pins and the history"
         }
       ],
       "new_parts": [
         {
-          "title": "Text replies",
-          "description": "Volunteers get a text and reply YES to take a shift.",
-          "quote": "What if volunteers just get a text and reply YES?"
+          "title": "Keyboard row",
+          "description": "A row above the keyboard shows your latest copies; tap one to paste it.",
+          "quote": "What if you just paste earlier copies from the keyboard?"
         },
         {
-          "title": "Phone number identity",
-          "description": "A volunteer is known by their phone number.",
-          "quote": "By their phone number."
+          "title": "Device pairing",
+          "description": "The laptop is known to the phone by pairing, not by an account.",
+          "quote": "By pairing the phone and the laptop."
         }
       ]
     },
@@ -1525,51 +1525,51 @@
     "suggestion": {
       "fits": true,
       "why_not": "",
-      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
-      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
-      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "sentence": "You paste earlier copies from the keyboard, so nobody has to open an app.",
+      "reason": "Nobody opens a clipboard app in the middle of typing, so you paste earlier copies from the keyboard. The laptop link was built on sign-in, so it now finds the phone by pairing.",
+      "product": "You paste earlier copies from the keyboard, not from an app. Copies you pin stay at the top and are kept in history. The laptop link works with no account, by pairing the phone and the laptop.",
       "parts": [
         {
-          "part": "calendar-view",
+          "part": "background-saver",
           "keep": false,
           "drop_reason": " ",
-          "quote": "The calendar goes too then, and the drag thing with it."
+          "quote": "The saver goes too then, and the alerts with it."
         },
         {
-          "part": "dashboard",
+          "part": "pins",
           "keep": true,
           "drop_reason": "",
-          "quote": "I'd keep the organizer dashboard."
+          "quote": "I'd keep the pins."
         },
         {
-          "part": "google-sign-in",
+          "part": "account-sign-in",
           "keep": false,
-          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
-          "quote": "Then we don't need Google sign-in at all."
+          "drop_reason": "Nobody signs in any more, so Account sign-in is not needed.",
+          "quote": "Then we don't need sign-in at all."
         },
         {
-          "part": "reminders",
+          "part": "laptop-link",
           "keep": true,
           "drop_reason": "",
-          "quote": "Reminders still go out, but by text."
+          "quote": "The laptop link still works, but with no account."
         },
         {
-          "part": "shift-matching",
+          "part": "history",
           "keep": true,
           "drop_reason": "",
-          "quote": "keep the dashboard and the shift tables"
+          "quote": "keep the pins and the history"
         }
       ],
       "new_parts": [
         {
-          "title": "Text replies",
-          "description": "Volunteers get a text and reply YES to take a shift.",
-          "quote": "What if volunteers just get a text and reply YES?"
+          "title": "Keyboard row",
+          "description": "A row above the keyboard shows your latest copies; tap one to paste it.",
+          "quote": "What if you just paste earlier copies from the keyboard?"
         },
         {
-          "title": "Phone number identity",
-          "description": "A volunteer is known by their phone number.",
-          "quote": "By their phone number."
+          "title": "Device pairing",
+          "description": "The laptop is known to the phone by pairing, not by an account.",
+          "quote": "By pairing the phone and the laptop."
         }
       ]
     },
@@ -1581,51 +1581,51 @@
     "suggestion": {
       "fits": true,
       "why_not": "",
-      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
-      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
-      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "sentence": "You paste earlier copies from the keyboard, so nobody has to open an app.",
+      "reason": "Nobody opens a clipboard app in the middle of typing, so you paste earlier copies from the keyboard. The laptop link was built on sign-in, so it now finds the phone by pairing.",
+      "product": "You paste earlier copies from the keyboard, not from an app. Copies you pin stay at the top and are kept in history. The laptop link works with no account, by pairing the phone and the laptop.",
       "parts": [
         {
-          "part": "calendar-view",
+          "part": "background-saver",
           "keep": false,
-          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
-          "quote": "The calendar goes too then, and the drag thing with it."
+          "drop_reason": "Nothing saves copies in the background any more.",
+          "quote": "The saver goes too then, and the alerts with it."
         },
         {
-          "part": "dashboard",
+          "part": "pins",
           "keep": true,
           "drop_reason": "why not",
-          "quote": "I'd keep the organizer dashboard."
+          "quote": "I'd keep the pins."
         },
         {
-          "part": "google-sign-in",
+          "part": "account-sign-in",
           "keep": false,
-          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
-          "quote": "Then we don't need Google sign-in at all."
+          "drop_reason": "Nobody signs in any more, so Account sign-in is not needed.",
+          "quote": "Then we don't need sign-in at all."
         },
         {
-          "part": "reminders",
+          "part": "laptop-link",
           "keep": true,
           "drop_reason": "",
-          "quote": "Reminders still go out, but by text."
+          "quote": "The laptop link still works, but with no account."
         },
         {
-          "part": "shift-matching",
+          "part": "history",
           "keep": true,
           "drop_reason": "",
-          "quote": "keep the dashboard and the shift tables"
+          "quote": "keep the pins and the history"
         }
       ],
       "new_parts": [
         {
-          "title": "Text replies",
-          "description": "Volunteers get a text and reply YES to take a shift.",
-          "quote": "What if volunteers just get a text and reply YES?"
+          "title": "Keyboard row",
+          "description": "A row above the keyboard shows your latest copies; tap one to paste it.",
+          "quote": "What if you just paste earlier copies from the keyboard?"
         },
         {
-          "title": "Phone number identity",
-          "description": "A volunteer is known by their phone number.",
-          "quote": "By their phone number."
+          "title": "Device pairing",
+          "description": "The laptop is known to the phone by pairing, not by an account.",
+          "quote": "By pairing the phone and the laptop."
         }
       ]
     },
@@ -1637,51 +1637,51 @@
     "suggestion": {
       "fits": true,
       "why_not": "",
-      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
-      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
-      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "sentence": "You paste earlier copies from the keyboard, so nobody has to open an app.",
+      "reason": "Nobody opens a clipboard app in the middle of typing, so you paste earlier copies from the keyboard. The laptop link was built on sign-in, so it now finds the phone by pairing.",
+      "product": "You paste earlier copies from the keyboard, not from an app. Copies you pin stay at the top and are kept in history. The laptop link works with no account, by pairing the phone and the laptop.",
       "parts": [
         {
-          "part": "calendar-view",
+          "part": "background-saver",
           "keep": false,
           "drop_reason": "ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
-          "quote": "The calendar goes too then, and the drag thing with it."
+          "quote": "The saver goes too then, and the alerts with it."
         },
         {
-          "part": "dashboard",
+          "part": "pins",
           "keep": true,
           "drop_reason": "",
-          "quote": "I'd keep the organizer dashboard."
+          "quote": "I'd keep the pins."
         },
         {
-          "part": "google-sign-in",
+          "part": "account-sign-in",
           "keep": false,
-          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
-          "quote": "Then we don't need Google sign-in at all."
+          "drop_reason": "Nobody signs in any more, so Account sign-in is not needed.",
+          "quote": "Then we don't need sign-in at all."
         },
         {
-          "part": "reminders",
+          "part": "laptop-link",
           "keep": true,
           "drop_reason": "",
-          "quote": "Reminders still go out, but by text."
+          "quote": "The laptop link still works, but with no account."
         },
         {
-          "part": "shift-matching",
+          "part": "history",
           "keep": true,
           "drop_reason": "",
-          "quote": "keep the dashboard and the shift tables"
+          "quote": "keep the pins and the history"
         }
       ],
       "new_parts": [
         {
-          "title": "Text replies",
-          "description": "Volunteers get a text and reply YES to take a shift.",
-          "quote": "What if volunteers just get a text and reply YES?"
+          "title": "Keyboard row",
+          "description": "A row above the keyboard shows your latest copies; tap one to paste it.",
+          "quote": "What if you just paste earlier copies from the keyboard?"
         },
         {
-          "title": "Phone number identity",
-          "description": "A volunteer is known by their phone number.",
-          "quote": "By their phone number."
+          "title": "Device pairing",
+          "description": "The laptop is known to the phone by pairing, not by an account.",
+          "quote": "By pairing the phone and the laptop."
         }
       ]
     },
@@ -1693,39 +1693,39 @@
     "suggestion": {
       "fits": true,
       "why_not": "",
-      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
-      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
-      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "sentence": "You paste earlier copies from the keyboard, so nobody has to open an app.",
+      "reason": "Nobody opens a clipboard app in the middle of typing, so you paste earlier copies from the keyboard. The laptop link was built on sign-in, so it now finds the phone by pairing.",
+      "product": "You paste earlier copies from the keyboard, not from an app. Copies you pin stay at the top and are kept in history. The laptop link works with no account, by pairing the phone and the laptop.",
       "parts": [
         {
-          "part": "calendar-view",
+          "part": "background-saver",
           "keep": false,
-          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
-          "quote": "The calendar goes too then, and the drag thing with it."
+          "drop_reason": "Nothing saves copies in the background any more.",
+          "quote": "The saver goes too then, and the alerts with it."
         },
         {
-          "part": "dashboard",
+          "part": "pins",
           "keep": true,
           "drop_reason": "",
-          "quote": "I'd keep the organizer dashboard."
+          "quote": "I'd keep the pins."
         },
         {
-          "part": "google-sign-in",
+          "part": "account-sign-in",
           "keep": false,
-          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
-          "quote": "Then we don't need Google sign-in at all."
+          "drop_reason": "Nobody signs in any more, so Account sign-in is not needed.",
+          "quote": "Then we don't need sign-in at all."
         },
         {
-          "part": "reminders",
+          "part": "laptop-link",
           "keep": true,
           "drop_reason": "",
-          "quote": "Reminders still go out, but by text."
+          "quote": "The laptop link still works, but with no account."
         },
         {
-          "part": "shift-matching",
+          "part": "history",
           "keep": true,
           "drop_reason": "",
-          "quote": "keep the dashboard and the shift tables"
+          "quote": "keep the pins and the history"
         }
       ],
       "new_parts": {}
@@ -1738,51 +1738,51 @@
     "suggestion": {
       "fits": true,
       "why_not": "",
-      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
-      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
-      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "sentence": "You paste earlier copies from the keyboard, so nobody has to open an app.",
+      "reason": "Nobody opens a clipboard app in the middle of typing, so you paste earlier copies from the keyboard. The laptop link was built on sign-in, so it now finds the phone by pairing.",
+      "product": "You paste earlier copies from the keyboard, not from an app. Copies you pin stay at the top and are kept in history. The laptop link works with no account, by pairing the phone and the laptop.",
       "parts": [
         {
-          "part": "calendar-view",
+          "part": "background-saver",
           "keep": false,
-          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
-          "quote": "The calendar goes too then, and the drag thing with it."
+          "drop_reason": "Nothing saves copies in the background any more.",
+          "quote": "The saver goes too then, and the alerts with it."
         },
         {
-          "part": "dashboard",
+          "part": "pins",
           "keep": true,
           "drop_reason": "",
-          "quote": "I'd keep the organizer dashboard."
+          "quote": "I'd keep the pins."
         },
         {
-          "part": "google-sign-in",
+          "part": "account-sign-in",
           "keep": false,
-          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
-          "quote": "Then we don't need Google sign-in at all."
+          "drop_reason": "Nobody signs in any more, so Account sign-in is not needed.",
+          "quote": "Then we don't need sign-in at all."
         },
         {
-          "part": "reminders",
+          "part": "laptop-link",
           "keep": true,
           "drop_reason": "",
-          "quote": "Reminders still go out, but by text."
+          "quote": "The laptop link still works, but with no account."
         },
         {
-          "part": "shift-matching",
+          "part": "history",
           "keep": true,
           "drop_reason": "",
-          "quote": "keep the dashboard and the shift tables"
+          "quote": "keep the pins and the history"
         }
       ],
       "new_parts": [
         {
           "title": " ",
-          "description": "Volunteers get a text and reply YES to take a shift.",
-          "quote": "What if volunteers just get a text and reply YES?"
+          "description": "A row above the keyboard shows your latest copies; tap one to paste it.",
+          "quote": "What if you just paste earlier copies from the keyboard?"
         },
         {
-          "title": "Phone number identity",
-          "description": "A volunteer is known by their phone number.",
-          "quote": "By their phone number."
+          "title": "Device pairing",
+          "description": "The laptop is known to the phone by pairing, not by an account.",
+          "quote": "By pairing the phone and the laptop."
         }
       ]
     },
@@ -1794,51 +1794,51 @@
     "suggestion": {
       "fits": true,
       "why_not": "",
-      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
-      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
-      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "sentence": "You paste earlier copies from the keyboard, so nobody has to open an app.",
+      "reason": "Nobody opens a clipboard app in the middle of typing, so you paste earlier copies from the keyboard. The laptop link was built on sign-in, so it now finds the phone by pairing.",
+      "product": "You paste earlier copies from the keyboard, not from an app. Copies you pin stay at the top and are kept in history. The laptop link works with no account, by pairing the phone and the laptop.",
       "parts": [
         {
-          "part": "calendar-view",
+          "part": "background-saver",
           "keep": false,
-          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
-          "quote": "The calendar goes too then, and the drag thing with it."
+          "drop_reason": "Nothing saves copies in the background any more.",
+          "quote": "The saver goes too then, and the alerts with it."
         },
         {
-          "part": "dashboard",
+          "part": "pins",
           "keep": true,
           "drop_reason": "",
-          "quote": "I'd keep the organizer dashboard."
+          "quote": "I'd keep the pins."
         },
         {
-          "part": "google-sign-in",
+          "part": "account-sign-in",
           "keep": false,
-          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
-          "quote": "Then we don't need Google sign-in at all."
+          "drop_reason": "Nobody signs in any more, so Account sign-in is not needed.",
+          "quote": "Then we don't need sign-in at all."
         },
         {
-          "part": "reminders",
+          "part": "laptop-link",
           "keep": true,
           "drop_reason": "",
-          "quote": "Reminders still go out, but by text."
+          "quote": "The laptop link still works, but with no account."
         },
         {
-          "part": "shift-matching",
+          "part": "history",
           "keep": true,
           "drop_reason": "",
-          "quote": "keep the dashboard and the shift tables"
+          "quote": "keep the pins and the history"
         }
       ],
       "new_parts": [
         {
           "title": "ttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt",
-          "description": "Volunteers get a text and reply YES to take a shift.",
-          "quote": "What if volunteers just get a text and reply YES?"
+          "description": "A row above the keyboard shows your latest copies; tap one to paste it.",
+          "quote": "What if you just paste earlier copies from the keyboard?"
         },
         {
-          "title": "Phone number identity",
-          "description": "A volunteer is known by their phone number.",
-          "quote": "By their phone number."
+          "title": "Device pairing",
+          "description": "The laptop is known to the phone by pairing, not by an account.",
+          "quote": "By pairing the phone and the laptop."
         }
       ]
     },
@@ -1850,51 +1850,51 @@
     "suggestion": {
       "fits": true,
       "why_not": "",
-      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
-      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
-      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "sentence": "You paste earlier copies from the keyboard, so nobody has to open an app.",
+      "reason": "Nobody opens a clipboard app in the middle of typing, so you paste earlier copies from the keyboard. The laptop link was built on sign-in, so it now finds the phone by pairing.",
+      "product": "You paste earlier copies from the keyboard, not from an app. Copies you pin stay at the top and are kept in history. The laptop link works with no account, by pairing the phone and the laptop.",
       "parts": [
         {
-          "part": "calendar-view",
+          "part": "background-saver",
           "keep": false,
-          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
-          "quote": "The calendar goes too then, and the drag thing with it."
+          "drop_reason": "Nothing saves copies in the background any more.",
+          "quote": "The saver goes too then, and the alerts with it."
         },
         {
-          "part": "dashboard",
+          "part": "pins",
           "keep": true,
           "drop_reason": "",
-          "quote": "I'd keep the organizer dashboard."
+          "quote": "I'd keep the pins."
         },
         {
-          "part": "google-sign-in",
+          "part": "account-sign-in",
           "keep": false,
-          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
-          "quote": "Then we don't need Google sign-in at all."
+          "drop_reason": "Nobody signs in any more, so Account sign-in is not needed.",
+          "quote": "Then we don't need sign-in at all."
         },
         {
-          "part": "reminders",
+          "part": "laptop-link",
           "keep": true,
           "drop_reason": "",
-          "quote": "Reminders still go out, but by text."
+          "quote": "The laptop link still works, but with no account."
         },
         {
-          "part": "shift-matching",
+          "part": "history",
           "keep": true,
           "drop_reason": "",
-          "quote": "keep the dashboard and the shift tables"
+          "quote": "keep the pins and the history"
         }
       ],
       "new_parts": [
         {
-          "title": "Text replies",
+          "title": "Keyboard row",
           "description": "ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
-          "quote": "What if volunteers just get a text and reply YES?"
+          "quote": "What if you just paste earlier copies from the keyboard?"
         },
         {
-          "title": "Phone number identity",
-          "description": "A volunteer is known by their phone number.",
-          "quote": "By their phone number."
+          "title": "Device pairing",
+          "description": "The laptop is known to the phone by pairing, not by an account.",
+          "quote": "By pairing the phone and the laptop."
         }
       ]
     },
@@ -1906,51 +1906,51 @@
     "suggestion": {
       "fits": true,
       "why_not": "",
-      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
-      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
-      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "sentence": "You paste earlier copies from the keyboard, so nobody has to open an app.",
+      "reason": "Nobody opens a clipboard app in the middle of typing, so you paste earlier copies from the keyboard. The laptop link was built on sign-in, so it now finds the phone by pairing.",
+      "product": "You paste earlier copies from the keyboard, not from an app. Copies you pin stay at the top and are kept in history. The laptop link works with no account, by pairing the phone and the laptop.",
       "parts": [
         {
-          "part": "calendar-view",
+          "part": "background-saver",
           "keep": false,
-          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
-          "quote": "The calendar goes too then, and the drag thing with it."
+          "drop_reason": "Nothing saves copies in the background any more.",
+          "quote": "The saver goes too then, and the alerts with it."
         },
         {
-          "part": "dashboard",
+          "part": "pins",
           "keep": true,
           "drop_reason": "",
-          "quote": "I'd keep the organizer dashboard."
+          "quote": "I'd keep the pins."
         },
         {
-          "part": "google-sign-in",
+          "part": "account-sign-in",
           "keep": false,
-          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
-          "quote": "Then we don't need Google sign-in at all."
+          "drop_reason": "Nobody signs in any more, so Account sign-in is not needed.",
+          "quote": "Then we don't need sign-in at all."
         },
         {
-          "part": "reminders",
+          "part": "laptop-link",
           "keep": true,
           "drop_reason": "",
-          "quote": "Reminders still go out, but by text."
+          "quote": "The laptop link still works, but with no account."
         },
         {
-          "part": "shift-matching",
+          "part": "history",
           "keep": true,
           "drop_reason": "",
-          "quote": "keep the dashboard and the shift tables"
+          "quote": "keep the pins and the history"
         }
       ],
       "new_parts": [
         {
-          "title": "Text replies",
-          "description": "Volunteers get a text and reply YES to take a shift.",
-          "quote": "What if volunteers just get a text and reply YES?"
+          "title": "Keyboard row",
+          "description": "A row above the keyboard shows your latest copies; tap one to paste it.",
+          "quote": "What if you just paste earlier copies from the keyboard?"
         },
         {
-          "title": "text REPLIES",
-          "description": "A volunteer is known by their phone number.",
-          "quote": "By their phone number."
+          "title": "keyboard ROW",
+          "description": "The laptop is known to the phone by pairing, not by an account.",
+          "quote": "By pairing the phone and the laptop."
         }
       ]
     },
@@ -1962,51 +1962,51 @@
     "suggestion": {
       "fits": true,
       "why_not": "",
-      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
-      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
-      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "sentence": "You paste earlier copies from the keyboard, so nobody has to open an app.",
+      "reason": "Nobody opens a clipboard app in the middle of typing, so you paste earlier copies from the keyboard. The laptop link was built on sign-in, so it now finds the phone by pairing.",
+      "product": "You paste earlier copies from the keyboard, not from an app. Copies you pin stay at the top and are kept in history. The laptop link works with no account, by pairing the phone and the laptop.",
       "parts": [
         {
-          "part": "calendar-view",
+          "part": "background-saver",
           "keep": false,
-          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
-          "quote": "The calendar goes too then, and the drag thing with it."
+          "drop_reason": "Nothing saves copies in the background any more.",
+          "quote": "The saver goes too then, and the alerts with it."
         },
         {
-          "part": "dashboard",
+          "part": "pins",
           "keep": true,
           "drop_reason": "",
-          "quote": "I'd keep the organizer dashboard."
+          "quote": "I'd keep the pins."
         },
         {
-          "part": "google-sign-in",
+          "part": "account-sign-in",
           "keep": false,
-          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
-          "quote": "Then we don't need Google sign-in at all."
+          "drop_reason": "Nobody signs in any more, so Account sign-in is not needed.",
+          "quote": "Then we don't need sign-in at all."
         },
         {
-          "part": "reminders",
+          "part": "laptop-link",
           "keep": true,
           "drop_reason": "",
-          "quote": "Reminders still go out, but by text."
+          "quote": "The laptop link still works, but with no account."
         },
         {
-          "part": "shift-matching",
+          "part": "history",
           "keep": true,
           "drop_reason": "",
-          "quote": "keep the dashboard and the shift tables"
+          "quote": "keep the pins and the history"
         }
       ],
       "new_parts": [
         {
-          "title": "organizer DASHBOARD",
-          "description": "Volunteers get a text and reply YES to take a shift.",
-          "quote": "What if volunteers just get a text and reply YES?"
+          "title": "PINS",
+          "description": "A row above the keyboard shows your latest copies; tap one to paste it.",
+          "quote": "What if you just paste earlier copies from the keyboard?"
         },
         {
-          "title": "Phone number identity",
-          "description": "A volunteer is known by their phone number.",
-          "quote": "By their phone number."
+          "title": "Device pairing",
+          "description": "The laptop is known to the phone by pairing, not by an account.",
+          "quote": "By pairing the phone and the laptop."
         }
       ]
     },
@@ -2018,51 +2018,51 @@
     "suggestion": {
       "fits": true,
       "why_not": "",
-      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
-      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
-      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "sentence": "You paste earlier copies from the keyboard, so nobody has to open an app.",
+      "reason": "Nobody opens a clipboard app in the middle of typing, so you paste earlier copies from the keyboard. The laptop link was built on sign-in, so it now finds the phone by pairing.",
+      "product": "You paste earlier copies from the keyboard, not from an app. Copies you pin stay at the top and are kept in history. The laptop link works with no account, by pairing the phone and the laptop.",
       "parts": [
         {
-          "part": "calendar-view",
+          "part": "background-saver",
           "keep": false,
-          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
-          "quote": "The calendar goes too then, and the drag thing with it."
+          "drop_reason": "Nothing saves copies in the background any more.",
+          "quote": "The saver goes too then, and the alerts with it."
         },
         {
-          "part": "dashboard",
+          "part": "pins",
           "keep": true,
           "drop_reason": "",
-          "quote": "I'd keep the organizer dashboard."
+          "quote": "I'd keep the pins."
         },
         {
-          "part": "google-sign-in",
+          "part": "account-sign-in",
           "keep": false,
-          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
-          "quote": "Then we don't need Google sign-in at all."
+          "drop_reason": "Nobody signs in any more, so Account sign-in is not needed.",
+          "quote": "Then we don't need sign-in at all."
         },
         {
-          "part": "reminders",
+          "part": "laptop-link",
           "keep": true,
           "drop_reason": "",
-          "quote": "Reminders still go out, but by text."
+          "quote": "The laptop link still works, but with no account."
         },
         {
-          "part": "shift-matching",
+          "part": "history",
           "keep": true,
           "drop_reason": "",
-          "quote": "keep the dashboard and the shift tables"
+          "quote": "keep the pins and the history"
         }
       ],
       "new_parts": [
         {
-          "title": "Drag-to-swap",
-          "description": "Volunteers get a text and reply YES to take a shift.",
-          "quote": "What if volunteers just get a text and reply YES?"
+          "title": "Copy alerts",
+          "description": "A row above the keyboard shows your latest copies; tap one to paste it.",
+          "quote": "What if you just paste earlier copies from the keyboard?"
         },
         {
-          "title": "Phone number identity",
-          "description": "A volunteer is known by their phone number.",
-          "quote": "By their phone number."
+          "title": "Device pairing",
+          "description": "The laptop is known to the phone by pairing, not by an account.",
+          "quote": "By pairing the phone and the laptop."
         }
       ]
     },
@@ -2074,39 +2074,39 @@
     "suggestion": {
       "fits": true,
       "why_not": "",
-      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
-      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
-      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "sentence": "You paste earlier copies from the keyboard, so nobody has to open an app.",
+      "reason": "Nobody opens a clipboard app in the middle of typing, so you paste earlier copies from the keyboard. The laptop link was built on sign-in, so it now finds the phone by pairing.",
+      "product": "You paste earlier copies from the keyboard, not from an app. Copies you pin stay at the top and are kept in history. The laptop link works with no account, by pairing the phone and the laptop.",
       "parts": [
         {
-          "part": "calendar-view",
+          "part": "background-saver",
           "keep": false,
-          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
-          "quote": "The calendar goes too then, and the drag thing with it."
+          "drop_reason": "Nothing saves copies in the background any more.",
+          "quote": "The saver goes too then, and the alerts with it."
         },
         {
-          "part": "dashboard",
+          "part": "pins",
           "keep": true,
           "drop_reason": "",
-          "quote": "I'd keep the organizer dashboard."
+          "quote": "I'd keep the pins."
         },
         {
-          "part": "google-sign-in",
+          "part": "account-sign-in",
           "keep": false,
-          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
-          "quote": "Then we don't need Google sign-in at all."
+          "drop_reason": "Nobody signs in any more, so Account sign-in is not needed.",
+          "quote": "Then we don't need sign-in at all."
         },
         {
-          "part": "reminders",
+          "part": "laptop-link",
           "keep": true,
           "drop_reason": "",
-          "quote": "Reminders still go out, but by text."
+          "quote": "The laptop link still works, but with no account."
         },
         {
-          "part": "shift-matching",
+          "part": "history",
           "keep": true,
           "drop_reason": "",
-          "quote": "keep the dashboard and the shift tables"
+          "quote": "keep the pins and the history"
         }
       ],
       "new_parts": [
@@ -2175,39 +2175,39 @@
     "suggestion": {
       "fits": true,
       "why_not": "",
-      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
-      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
-      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "sentence": "You paste earlier copies from the keyboard, so nobody has to open an app.",
+      "reason": "Nobody opens a clipboard app in the middle of typing, so you paste earlier copies from the keyboard. The laptop link was built on sign-in, so it now finds the phone by pairing.",
+      "product": "You paste earlier copies from the keyboard, not from an app. Copies you pin stay at the top and are kept in history. The laptop link works with no account, by pairing the phone and the laptop.",
       "parts": [
         {
-          "part": "calendar-view",
+          "part": "background-saver",
           "keep": false,
-          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
-          "quote": "The calendar goes too then, and the drag thing with it."
+          "drop_reason": "Nothing saves copies in the background any more.",
+          "quote": "The saver goes too then, and the alerts with it."
         },
         {
-          "part": "dashboard",
+          "part": "pins",
           "keep": true,
           "drop_reason": "",
-          "quote": "I'd keep the organizer dashboard."
+          "quote": "I'd keep the pins."
         },
         {
-          "part": "google-sign-in",
+          "part": "account-sign-in",
           "keep": false,
-          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
-          "quote": "Then we don't need Google sign-in at all."
+          "drop_reason": "Nobody signs in any more, so Account sign-in is not needed.",
+          "quote": "Then we don't need sign-in at all."
         },
         {
-          "part": "reminders",
+          "part": "laptop-link",
           "keep": true,
           "drop_reason": "",
-          "quote": "Reminders still go out, but by text."
+          "quote": "The laptop link still works, but with no account."
         },
         {
-          "part": "shift-matching",
+          "part": "history",
           "keep": true,
           "drop_reason": "",
-          "quote": "keep the dashboard and the shift tables"
+          "quote": "keep the pins and the history"
         }
       ],
       "new_parts": [
@@ -2271,52 +2271,52 @@
     "suggestion": {
       "fits": true,
       "why_not": "",
-      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
-      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
-      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "sentence": "You paste earlier copies from the keyboard, so nobody has to open an app.",
+      "reason": "Nobody opens a clipboard app in the middle of typing, so you paste earlier copies from the keyboard. The laptop link was built on sign-in, so it now finds the phone by pairing.",
+      "product": "You paste earlier copies from the keyboard, not from an app. Copies you pin stay at the top and are kept in history. The laptop link works with no account, by pairing the phone and the laptop.",
       "parts": [
         {
-          "part": "calendar-view",
+          "part": "background-saver",
           "keep": false,
-          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
-          "quote": "The calendar goes too then, and the drag thing with it."
+          "drop_reason": "Nothing saves copies in the background any more.",
+          "quote": "The saver goes too then, and the alerts with it."
         },
         {
-          "part": "dashboard",
+          "part": "pins",
           "keep": true,
           "drop_reason": "",
-          "quote": "I'd keep the organizer dashboard."
+          "quote": "I'd keep the pins."
         },
         {
-          "part": "google-sign-in",
+          "part": "account-sign-in",
           "keep": false,
-          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
-          "quote": "Then we don't need Google sign-in at all."
+          "drop_reason": "Nobody signs in any more, so Account sign-in is not needed.",
+          "quote": "Then we don't need sign-in at all."
         },
         {
-          "part": "reminders",
+          "part": "laptop-link",
           "keep": true,
           "drop_reason": "",
-          "quote": "Reminders still go out, but by text."
+          "quote": "The laptop link still works, but with no account."
         },
         {
-          "part": "shift-matching",
+          "part": "history",
           "keep": true,
           "drop_reason": "",
-          "quote": "keep the dashboard and the shift tables"
+          "quote": "keep the pins and the history"
         }
       ],
       "new_parts": [
         {
-          "title": "Text replies",
-          "description": "Volunteers get a text and reply YES to take a shift.",
-          "quote": "What if volunteers just get a text and reply YES?",
+          "title": "Keyboard row",
+          "description": "A row above the keyboard shows your latest copies; tap one to paste it.",
+          "quote": "What if you just paste earlier copies from the keyboard?",
           "id": "x"
         },
         {
-          "title": "Phone number identity",
-          "description": "A volunteer is known by their phone number.",
-          "quote": "By their phone number."
+          "title": "Device pairing",
+          "description": "The laptop is known to the phone by pairing, not by an account.",
+          "quote": "By pairing the phone and the laptop."
         }
       ]
     },
@@ -2328,36 +2328,36 @@
     "suggestion": {
       "fits": true,
       "why_not": "",
-      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
-      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
-      "product": "  Volunteers sign up for food bank shifts in an app. They sign in with Google, pick a shift on a calendar and get a reminder before it. Organizers watch the shifts on a dashboard. ",
+      "sentence": "You paste earlier copies from the keyboard, so nobody has to open an app.",
+      "reason": "Nobody opens a clipboard app in the middle of typing, so you paste earlier copies from the keyboard. The laptop link was built on sign-in, so it now finds the phone by pairing.",
+      "product": "  Everything you copy on your iPhone is saved in one app. The app watches the clipboard and tells you each time it saves a copy; you sign in so your copies follow you to your laptop. ",
       "parts": [
         {
-          "part": "calendar-view",
+          "part": "background-saver",
           "keep": true,
           "drop_reason": "",
           "quote": ""
         },
         {
-          "part": "dashboard",
+          "part": "pins",
           "keep": true,
           "drop_reason": "",
           "quote": ""
         },
         {
-          "part": "google-sign-in",
+          "part": "account-sign-in",
           "keep": true,
           "drop_reason": "",
           "quote": ""
         },
         {
-          "part": "reminders",
+          "part": "laptop-link",
           "keep": true,
           "drop_reason": "",
           "quote": ""
         },
         {
-          "part": "shift-matching",
+          "part": "history",
           "keep": true,
           "drop_reason": "",
           "quote": ""
@@ -2373,51 +2373,51 @@
     "suggestion": {
       "fits": true,
       "why_not": "",
-      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
-      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
-      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "sentence": "You paste earlier copies from the keyboard, so nobody has to open an app.",
+      "reason": "Nobody opens a clipboard app in the middle of typing, so you paste earlier copies from the keyboard. The laptop link was built on sign-in, so it now finds the phone by pairing.",
+      "product": "You paste earlier copies from the keyboard, not from an app. Copies you pin stay at the top and are kept in history. The laptop link works with no account, by pairing the phone and the laptop.",
       "parts": [
         {
-          "part": "calendar-view",
+          "part": "background-saver",
           "keep": false,
-          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
-          "quote": "The calendar goes too then, and the drag thing with it."
+          "drop_reason": "Nothing saves copies in the background any more.",
+          "quote": "The saver goes too then, and the alerts with it."
         },
         {
-          "part": "dashboard",
+          "part": "pins",
           "keep": true,
           "drop_reason": "",
-          "quote": "I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. "
+          "quote": "I'd keep the pins. I'd keep the pins. I'd keep the pins. I'd keep the pins. I'd keep the pins. I'd keep the pins. I'd keep the pins. I'd keep the pins. I'd keep the pins. I'd keep the pins. I'd keep the pins. I'd keep the pins. I'd keep the pins. I'd keep the pins. I'd keep the pins. I'd keep the pins. I'd keep the pins. I'd keep the pins. I'd keep the pins. I'd keep the pins. I'd keep the pins. I'd keep the pins. I'd keep the pins. I'd keep the pins. I'd keep the pins. I'd keep the pins. I'd keep the pins. I'd keep the pins. I'd keep the pins. I'd keep the pins. I'd keep the pins. I'd keep the pins. I'd keep the pins. I'd keep the pins. I'd keep the pins. I'd keep the pins. I'd keep the pins. I'd keep the pins. I'd keep the pins. I'd keep the pins. "
         },
         {
-          "part": "google-sign-in",
+          "part": "account-sign-in",
           "keep": false,
-          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
-          "quote": "Then we don't need Google sign-in at all."
+          "drop_reason": "Nobody signs in any more, so Account sign-in is not needed.",
+          "quote": "Then we don't need sign-in at all."
         },
         {
-          "part": "reminders",
+          "part": "laptop-link",
           "keep": true,
           "drop_reason": "",
-          "quote": "Reminders still go out, but by text."
+          "quote": "The laptop link still works, but with no account."
         },
         {
-          "part": "shift-matching",
+          "part": "history",
           "keep": true,
           "drop_reason": "",
-          "quote": "keep the dashboard and the shift tables"
+          "quote": "keep the pins and the history"
         }
       ],
       "new_parts": [
         {
-          "title": "Text replies",
-          "description": "Volunteers get a text and reply YES to take a shift.",
-          "quote": "What if volunteers just get a text and reply YES?"
+          "title": "Keyboard row",
+          "description": "A row above the keyboard shows your latest copies; tap one to paste it.",
+          "quote": "What if you just paste earlier copies from the keyboard?"
         },
         {
-          "title": "Phone number identity",
-          "description": "A volunteer is known by their phone number.",
-          "quote": "By their phone number."
+          "title": "Device pairing",
+          "description": "The laptop is known to the phone by pairing, not by an account.",
+          "quote": "By pairing the phone and the laptop."
         }
       ]
     },
@@ -2432,51 +2432,51 @@
     "suggestion": {
       "fits": true,
       "why_not": "",
-      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
-      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
-      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "sentence": "You paste earlier copies from the keyboard, so nobody has to open an app.",
+      "reason": "Nobody opens a clipboard app in the middle of typing, so you paste earlier copies from the keyboard. The laptop link was built on sign-in, so it now finds the phone by pairing.",
+      "product": "You paste earlier copies from the keyboard, not from an app. Copies you pin stay at the top and are kept in history. The laptop link works with no account, by pairing the phone and the laptop.",
       "parts": [
         {
-          "part": "calendar-view",
+          "part": "background-saver",
           "keep": false,
-          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
-          "quote": "The calendar goes too then, and the drag thing with it."
+          "drop_reason": "Nothing saves copies in the background any more.",
+          "quote": "The saver goes too then, and the alerts with it."
         },
         {
-          "part": "dashboard",
+          "part": "pins",
           "keep": true,
           "drop_reason": "",
-          "quote": "I'd keep the organizer dashboard."
+          "quote": "I'd keep the pins."
         },
         {
-          "part": "google-sign-in",
+          "part": "account-sign-in",
           "keep": false,
-          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
-          "quote": "Then we don't need Google sign-in at all."
+          "drop_reason": "Nobody signs in any more, so Account sign-in is not needed.",
+          "quote": "Then we don't need sign-in at all."
         },
         {
-          "part": "reminders",
+          "part": "laptop-link",
           "keep": true,
           "drop_reason": "",
-          "quote": "Reminders still go out, but by text."
+          "quote": "The laptop link still works, but with no account."
         },
         {
-          "part": "shift-matching",
+          "part": "history",
           "keep": true,
           "drop_reason": "",
-          "quote": "keep the dashboard and the shift tables"
+          "quote": "keep the pins and the history"
         }
       ],
       "new_parts": [
         {
-          "title": "Text replies",
-          "description": "Volunteers get a text and reply YES to take a shift.",
+          "title": "Keyboard row",
+          "description": "A row above the keyboard shows your latest copies; tap one to paste it.",
           "quote": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
         },
         {
-          "title": "Phone number identity",
-          "description": "A volunteer is known by their phone number.",
-          "quote": "By their phone number."
+          "title": "Device pairing",
+          "description": "The laptop is known to the phone by pairing, not by an account.",
+          "quote": "By pairing the phone and the laptop."
         }
       ]
     },
@@ -2491,58 +2491,58 @@
     "suggestion": {
       "fits": true,
       "why_not": "",
-      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
-      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
-      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "sentence": "You paste earlier copies from the keyboard, so nobody has to open an app.",
+      "reason": "Nobody opens a clipboard app in the middle of typing, so you paste earlier copies from the keyboard. The laptop link was built on sign-in, so it now finds the phone by pairing.",
+      "product": "You paste earlier copies from the keyboard, not from an app. Copies you pin stay at the top and are kept in history. The laptop link works with no account, by pairing the phone and the laptop.",
       "parts": [
         {
-          "part": "calendar-view",
+          "part": "background-saver",
           "keep": false,
-          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
-          "quote": "The calendar goes too then, and the drag thing with it."
+          "drop_reason": "Nothing saves copies in the background any more.",
+          "quote": "The saver goes too then, and the alerts with it."
         },
         {
-          "part": "dashboard",
+          "part": "pins",
           "keep": true,
           "drop_reason": "",
-          "quote": "I'd\u2003keep the organizer dashboard."
+          "quote": "I'd\u2003keep the pins."
         },
         {
-          "part": "google-sign-in",
+          "part": "account-sign-in",
           "keep": false,
-          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
-          "quote": "Then we don't need Google sign-in at all."
+          "drop_reason": "Nobody signs in any more, so Account sign-in is not needed.",
+          "quote": "Then we don't need sign-in at all."
         },
         {
-          "part": "reminders",
+          "part": "laptop-link",
           "keep": true,
           "drop_reason": "",
-          "quote": "Reminders still go out, but by text."
+          "quote": "The laptop link still works, but with no account."
         },
         {
-          "part": "shift-matching",
+          "part": "history",
           "keep": true,
           "drop_reason": "",
-          "quote": "keep the dashboard and the shift tables"
+          "quote": "keep the pins and the history"
         }
       ],
       "new_parts": [
         {
-          "title": "Text replies",
-          "description": "Volunteers get a text and reply YES to take a shift.",
-          "quote": "What if volunteers just get a text and reply YES?"
+          "title": "Keyboard row",
+          "description": "A row above the keyboard shows your latest copies; tap one to paste it.",
+          "quote": "What if you just paste earlier copies from the keyboard?"
         },
         {
-          "title": "Phone number identity",
-          "description": "A volunteer is known by their phone number.",
-          "quote": "By their phone number."
+          "title": "Device pairing",
+          "description": "The laptop is known to the phone by pairing, not by an account.",
+          "quote": "By pairing the phone and the laptop."
         }
       ]
     },
     "valid": true,
     "reason_contains": "",
     "cleaned": {
-      "parts.1.quote": "I'd\u2003keep the organizer dashboard."
+      "parts.1.quote": "I'd\u2003keep the pins."
     }
   },
   {
@@ -2550,51 +2550,51 @@
     "suggestion": {
       "fits": true,
       "why_not": "",
-      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
-      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
-      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "sentence": "You paste earlier copies from the keyboard, so nobody has to open an app.",
+      "reason": "Nobody opens a clipboard app in the middle of typing, so you paste earlier copies from the keyboard. The laptop link was built on sign-in, so it now finds the phone by pairing.",
+      "product": "You paste earlier copies from the keyboard, not from an app. Copies you pin stay at the top and are kept in history. The laptop link works with no account, by pairing the phone and the laptop.",
       "parts": [
         {
-          "part": "calendar-view",
+          "part": "background-saver",
           "keep": false,
-          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
-          "quote": "The calendar goes too then, and the drag thing with it."
+          "drop_reason": "Nothing saves copies in the background any more.",
+          "quote": "The saver goes too then, and the alerts with it."
         },
         {
-          "part": "dashboard",
+          "part": "pins",
           "keep": true,
           "drop_reason": "",
-          "quote": "I'd keep\ufeff the organizer dashboard."
+          "quote": "I'd keep\ufeff the pins."
         },
         {
-          "part": "google-sign-in",
+          "part": "account-sign-in",
           "keep": false,
-          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
-          "quote": "Then we don't need Google sign-in at all."
+          "drop_reason": "Nobody signs in any more, so Account sign-in is not needed.",
+          "quote": "Then we don't need sign-in at all."
         },
         {
-          "part": "reminders",
+          "part": "laptop-link",
           "keep": true,
           "drop_reason": "",
-          "quote": "Reminders still go out, but by text."
+          "quote": "The laptop link still works, but with no account."
         },
         {
-          "part": "shift-matching",
+          "part": "history",
           "keep": true,
           "drop_reason": "",
-          "quote": "keep the dashboard and the shift tables"
+          "quote": "keep the pins and the history"
         }
       ],
       "new_parts": [
         {
-          "title": "Text replies",
-          "description": "Volunteers get a text and reply YES to take a shift.",
-          "quote": "What if volunteers just get a text and reply YES?"
+          "title": "Keyboard row",
+          "description": "A row above the keyboard shows your latest copies; tap one to paste it.",
+          "quote": "What if you just paste earlier copies from the keyboard?"
         },
         {
-          "title": "Phone number identity",
-          "description": "A volunteer is known by their phone number.",
-          "quote": "By their phone number."
+          "title": "Device pairing",
+          "description": "The laptop is known to the phone by pairing, not by an account.",
+          "quote": "By pairing the phone and the laptop."
         }
       ]
     },
@@ -2609,51 +2609,51 @@
     "suggestion": {
       "fits": true,
       "why_not": "",
-      "sentence": "Volunteers get a text.\u001c",
-      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
-      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "sentence": "You paste from the keyboard.\u001c",
+      "reason": "Nobody opens a clipboard app in the middle of typing, so you paste earlier copies from the keyboard. The laptop link was built on sign-in, so it now finds the phone by pairing.",
+      "product": "You paste earlier copies from the keyboard, not from an app. Copies you pin stay at the top and are kept in history. The laptop link works with no account, by pairing the phone and the laptop.",
       "parts": [
         {
-          "part": "calendar-view",
+          "part": "background-saver",
           "keep": false,
-          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
-          "quote": "The calendar goes too then, and the drag thing with it."
+          "drop_reason": "Nothing saves copies in the background any more.",
+          "quote": "The saver goes too then, and the alerts with it."
         },
         {
-          "part": "dashboard",
+          "part": "pins",
           "keep": true,
           "drop_reason": "",
-          "quote": "I'd keep the organizer dashboard."
+          "quote": "I'd keep the pins."
         },
         {
-          "part": "google-sign-in",
+          "part": "account-sign-in",
           "keep": false,
-          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
-          "quote": "Then we don't need Google sign-in at all."
+          "drop_reason": "Nobody signs in any more, so Account sign-in is not needed.",
+          "quote": "Then we don't need sign-in at all."
         },
         {
-          "part": "reminders",
+          "part": "laptop-link",
           "keep": true,
           "drop_reason": "",
-          "quote": "Reminders still go out, but by text."
+          "quote": "The laptop link still works, but with no account."
         },
         {
-          "part": "shift-matching",
+          "part": "history",
           "keep": true,
           "drop_reason": "",
-          "quote": "keep the dashboard and the shift tables"
+          "quote": "keep the pins and the history"
         }
       ],
       "new_parts": [
         {
-          "title": "Text replies",
-          "description": "Volunteers get a text and reply YES to take a shift.",
-          "quote": "What if volunteers just get a text and reply YES?"
+          "title": "Keyboard row",
+          "description": "A row above the keyboard shows your latest copies; tap one to paste it.",
+          "quote": "What if you just paste earlier copies from the keyboard?"
         },
         {
-          "title": "Phone number identity",
-          "description": "A volunteer is known by their phone number.",
-          "quote": "By their phone number."
+          "title": "Device pairing",
+          "description": "The laptop is known to the phone by pairing, not by an account.",
+          "quote": "By pairing the phone and the laptop."
         }
       ]
     },
@@ -2665,51 +2665,51 @@
     "suggestion": {
       "fits": true,
       "why_not": "",
-      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
+      "sentence": "You paste earlier copies from the keyboard, so nobody has to open an app.",
       "reason": "Because.\u0085 They agreed.",
-      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "product": "You paste earlier copies from the keyboard, not from an app. Copies you pin stay at the top and are kept in history. The laptop link works with no account, by pairing the phone and the laptop.",
       "parts": [
         {
-          "part": "calendar-view",
+          "part": "background-saver",
           "keep": false,
-          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
-          "quote": "The calendar goes too then, and the drag thing with it."
+          "drop_reason": "Nothing saves copies in the background any more.",
+          "quote": "The saver goes too then, and the alerts with it."
         },
         {
-          "part": "dashboard",
+          "part": "pins",
           "keep": true,
           "drop_reason": "",
-          "quote": "I'd keep the organizer dashboard."
+          "quote": "I'd keep the pins."
         },
         {
-          "part": "google-sign-in",
+          "part": "account-sign-in",
           "keep": false,
-          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
-          "quote": "Then we don't need Google sign-in at all."
+          "drop_reason": "Nobody signs in any more, so Account sign-in is not needed.",
+          "quote": "Then we don't need sign-in at all."
         },
         {
-          "part": "reminders",
+          "part": "laptop-link",
           "keep": true,
           "drop_reason": "",
-          "quote": "Reminders still go out, but by text."
+          "quote": "The laptop link still works, but with no account."
         },
         {
-          "part": "shift-matching",
+          "part": "history",
           "keep": true,
           "drop_reason": "",
-          "quote": "keep the dashboard and the shift tables"
+          "quote": "keep the pins and the history"
         }
       ],
       "new_parts": [
         {
-          "title": "Text replies",
-          "description": "Volunteers get a text and reply YES to take a shift.",
-          "quote": "What if volunteers just get a text and reply YES?"
+          "title": "Keyboard row",
+          "description": "A row above the keyboard shows your latest copies; tap one to paste it.",
+          "quote": "What if you just paste earlier copies from the keyboard?"
         },
         {
-          "title": "Phone number identity",
-          "description": "A volunteer is known by their phone number.",
-          "quote": "By their phone number."
+          "title": "Device pairing",
+          "description": "The laptop is known to the phone by pairing, not by an account.",
+          "quote": "By pairing the phone and the laptop."
         }
       ]
     },
@@ -2722,50 +2722,50 @@
       "fits": true,
       "why_not": "",
       "sentence": "\ufeff",
-      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
-      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "reason": "Nobody opens a clipboard app in the middle of typing, so you paste earlier copies from the keyboard. The laptop link was built on sign-in, so it now finds the phone by pairing.",
+      "product": "You paste earlier copies from the keyboard, not from an app. Copies you pin stay at the top and are kept in history. The laptop link works with no account, by pairing the phone and the laptop.",
       "parts": [
         {
-          "part": "calendar-view",
+          "part": "background-saver",
           "keep": false,
-          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
-          "quote": "The calendar goes too then, and the drag thing with it."
+          "drop_reason": "Nothing saves copies in the background any more.",
+          "quote": "The saver goes too then, and the alerts with it."
         },
         {
-          "part": "dashboard",
+          "part": "pins",
           "keep": true,
           "drop_reason": "",
-          "quote": "I'd keep the organizer dashboard."
+          "quote": "I'd keep the pins."
         },
         {
-          "part": "google-sign-in",
+          "part": "account-sign-in",
           "keep": false,
-          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
-          "quote": "Then we don't need Google sign-in at all."
+          "drop_reason": "Nobody signs in any more, so Account sign-in is not needed.",
+          "quote": "Then we don't need sign-in at all."
         },
         {
-          "part": "reminders",
+          "part": "laptop-link",
           "keep": true,
           "drop_reason": "",
-          "quote": "Reminders still go out, but by text."
+          "quote": "The laptop link still works, but with no account."
         },
         {
-          "part": "shift-matching",
+          "part": "history",
           "keep": true,
           "drop_reason": "",
-          "quote": "keep the dashboard and the shift tables"
+          "quote": "keep the pins and the history"
         }
       ],
       "new_parts": [
         {
-          "title": "Text replies",
-          "description": "Volunteers get a text and reply YES to take a shift.",
-          "quote": "What if volunteers just get a text and reply YES?"
+          "title": "Keyboard row",
+          "description": "A row above the keyboard shows your latest copies; tap one to paste it.",
+          "quote": "What if you just paste earlier copies from the keyboard?"
         },
         {
-          "title": "Phone number identity",
-          "description": "A volunteer is known by their phone number.",
-          "quote": "By their phone number."
+          "title": "Device pairing",
+          "description": "The laptop is known to the phone by pairing, not by an account.",
+          "quote": "By pairing the phone and the laptop."
         }
       ]
     },
@@ -2780,58 +2780,58 @@
     "suggestion": {
       "fits": true,
       "why_not": "",
-      "sentence": "\ufeff Volunteers get a text. \ufeff",
-      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
-      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "sentence": "\ufeff You paste from the keyboard. \ufeff",
+      "reason": "Nobody opens a clipboard app in the middle of typing, so you paste earlier copies from the keyboard. The laptop link was built on sign-in, so it now finds the phone by pairing.",
+      "product": "You paste earlier copies from the keyboard, not from an app. Copies you pin stay at the top and are kept in history. The laptop link works with no account, by pairing the phone and the laptop.",
       "parts": [
         {
-          "part": "calendar-view",
+          "part": "background-saver",
           "keep": false,
-          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
-          "quote": "The calendar goes too then, and the drag thing with it."
+          "drop_reason": "Nothing saves copies in the background any more.",
+          "quote": "The saver goes too then, and the alerts with it."
         },
         {
-          "part": "dashboard",
+          "part": "pins",
           "keep": true,
           "drop_reason": "",
-          "quote": "I'd keep the organizer dashboard."
+          "quote": "I'd keep the pins."
         },
         {
-          "part": "google-sign-in",
+          "part": "account-sign-in",
           "keep": false,
-          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
-          "quote": "Then we don't need Google sign-in at all."
+          "drop_reason": "Nobody signs in any more, so Account sign-in is not needed.",
+          "quote": "Then we don't need sign-in at all."
         },
         {
-          "part": "reminders",
+          "part": "laptop-link",
           "keep": true,
           "drop_reason": "",
-          "quote": "Reminders still go out, but by text."
+          "quote": "The laptop link still works, but with no account."
         },
         {
-          "part": "shift-matching",
+          "part": "history",
           "keep": true,
           "drop_reason": "",
-          "quote": "keep the dashboard and the shift tables"
+          "quote": "keep the pins and the history"
         }
       ],
       "new_parts": [
         {
-          "title": "Text replies",
-          "description": "Volunteers get a text and reply YES to take a shift.",
-          "quote": "What if volunteers just get a text and reply YES?"
+          "title": "Keyboard row",
+          "description": "A row above the keyboard shows your latest copies; tap one to paste it.",
+          "quote": "What if you just paste earlier copies from the keyboard?"
         },
         {
-          "title": "Phone number identity",
-          "description": "A volunteer is known by their phone number.",
-          "quote": "By their phone number."
+          "title": "Device pairing",
+          "description": "The laptop is known to the phone by pairing, not by an account.",
+          "quote": "By pairing the phone and the laptop."
         }
       ]
     },
     "valid": true,
     "reason_contains": "",
     "cleaned": {
-      "sentence": "\ufeff Volunteers get a text. \ufeff"
+      "sentence": "\ufeff You paste from the keyboard. \ufeff"
     }
   },
   {
@@ -2839,58 +2839,58 @@
     "suggestion": {
       "fits": true,
       "why_not": "",
-      "sentence": "\u2003\u00a0Volunteers get a text.\u3000",
-      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
-      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "sentence": "\u2003\u00a0You paste from the keyboard.\u3000",
+      "reason": "Nobody opens a clipboard app in the middle of typing, so you paste earlier copies from the keyboard. The laptop link was built on sign-in, so it now finds the phone by pairing.",
+      "product": "You paste earlier copies from the keyboard, not from an app. Copies you pin stay at the top and are kept in history. The laptop link works with no account, by pairing the phone and the laptop.",
       "parts": [
         {
-          "part": "calendar-view",
+          "part": "background-saver",
           "keep": false,
-          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
-          "quote": "The calendar goes too then, and the drag thing with it."
+          "drop_reason": "Nothing saves copies in the background any more.",
+          "quote": "The saver goes too then, and the alerts with it."
         },
         {
-          "part": "dashboard",
+          "part": "pins",
           "keep": true,
           "drop_reason": "",
-          "quote": "I'd keep the organizer dashboard."
+          "quote": "I'd keep the pins."
         },
         {
-          "part": "google-sign-in",
+          "part": "account-sign-in",
           "keep": false,
-          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
-          "quote": "Then we don't need Google sign-in at all."
+          "drop_reason": "Nobody signs in any more, so Account sign-in is not needed.",
+          "quote": "Then we don't need sign-in at all."
         },
         {
-          "part": "reminders",
+          "part": "laptop-link",
           "keep": true,
           "drop_reason": "",
-          "quote": "Reminders still go out, but by text."
+          "quote": "The laptop link still works, but with no account."
         },
         {
-          "part": "shift-matching",
+          "part": "history",
           "keep": true,
           "drop_reason": "",
-          "quote": "keep the dashboard and the shift tables"
+          "quote": "keep the pins and the history"
         }
       ],
       "new_parts": [
         {
-          "title": "Text replies",
-          "description": "Volunteers get a text and reply YES to take a shift.",
-          "quote": "What if volunteers just get a text and reply YES?"
+          "title": "Keyboard row",
+          "description": "A row above the keyboard shows your latest copies; tap one to paste it.",
+          "quote": "What if you just paste earlier copies from the keyboard?"
         },
         {
-          "title": "Phone number identity",
-          "description": "A volunteer is known by their phone number.",
-          "quote": "By their phone number."
+          "title": "Device pairing",
+          "description": "The laptop is known to the phone by pairing, not by an account.",
+          "quote": "By pairing the phone and the laptop."
         }
       ]
     },
     "valid": true,
     "reason_contains": "",
     "cleaned": {
-      "sentence": "Volunteers get a text."
+      "sentence": "You paste from the keyboard."
     }
   },
   {
@@ -2898,36 +2898,36 @@
     "suggestion": {
       "fits": true,
       "why_not": "",
-      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
-      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
-      "product": "\ufeffVolunteers sign up for food bank shifts in an app. They sign in with Google, pick a shift on a calendar and get a reminder before it. Organizers watch the shifts on a dashboard.",
+      "sentence": "You paste earlier copies from the keyboard, so nobody has to open an app.",
+      "reason": "Nobody opens a clipboard app in the middle of typing, so you paste earlier copies from the keyboard. The laptop link was built on sign-in, so it now finds the phone by pairing.",
+      "product": "\ufeffEverything you copy on your iPhone is saved in one app. The app watches the clipboard and tells you each time it saves a copy; you sign in so your copies follow you to your laptop.",
       "parts": [
         {
-          "part": "calendar-view",
+          "part": "background-saver",
           "keep": true,
           "drop_reason": "",
           "quote": ""
         },
         {
-          "part": "dashboard",
+          "part": "pins",
           "keep": true,
           "drop_reason": "",
           "quote": ""
         },
         {
-          "part": "google-sign-in",
+          "part": "account-sign-in",
           "keep": true,
           "drop_reason": "",
           "quote": ""
         },
         {
-          "part": "reminders",
+          "part": "laptop-link",
           "keep": true,
           "drop_reason": "",
           "quote": ""
         },
         {
-          "part": "shift-matching",
+          "part": "history",
           "keep": true,
           "drop_reason": "",
           "quote": ""
@@ -2943,58 +2943,58 @@
     "suggestion": {
       "fits": true,
       "why_not": "",
-      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
-      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
-      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "sentence": "You paste earlier copies from the keyboard, so nobody has to open an app.",
+      "reason": "Nobody opens a clipboard app in the middle of typing, so you paste earlier copies from the keyboard. The laptop link was built on sign-in, so it now finds the phone by pairing.",
+      "product": "You paste earlier copies from the keyboard, not from an app. Copies you pin stay at the top and are kept in history. The laptop link works with no account, by pairing the phone and the laptop.",
       "parts": [
         {
-          "part": "CALENDAR-View",
+          "part": "BACKGROUND-Saver",
           "keep": false,
-          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
-          "quote": "The calendar goes too then, and the drag thing with it."
+          "drop_reason": "Nothing saves copies in the background any more.",
+          "quote": "The saver goes too then, and the alerts with it."
         },
         {
-          "part": "dashboard",
+          "part": "pins",
           "keep": true,
           "drop_reason": "",
-          "quote": "I'd keep the organizer dashboard."
+          "quote": "I'd keep the pins."
         },
         {
-          "part": "google-sign-in",
+          "part": "account-sign-in",
           "keep": false,
-          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
-          "quote": "Then we don't need Google sign-in at all."
+          "drop_reason": "Nobody signs in any more, so Account sign-in is not needed.",
+          "quote": "Then we don't need sign-in at all."
         },
         {
-          "part": "reminders",
+          "part": "laptop-link",
           "keep": true,
           "drop_reason": "",
-          "quote": "Reminders still go out, but by text."
+          "quote": "The laptop link still works, but with no account."
         },
         {
-          "part": "shift-matching",
+          "part": "history",
           "keep": true,
           "drop_reason": "",
-          "quote": "keep the dashboard and the shift tables"
+          "quote": "keep the pins and the history"
         }
       ],
       "new_parts": [
         {
-          "title": "Text replies",
-          "description": "Volunteers get a text and reply YES to take a shift.",
-          "quote": "What if volunteers just get a text and reply YES?"
+          "title": "Keyboard row",
+          "description": "A row above the keyboard shows your latest copies; tap one to paste it.",
+          "quote": "What if you just paste earlier copies from the keyboard?"
         },
         {
-          "title": "Phone number identity",
-          "description": "A volunteer is known by their phone number.",
-          "quote": "By their phone number."
+          "title": "Device pairing",
+          "description": "The laptop is known to the phone by pairing, not by an account.",
+          "quote": "By pairing the phone and the laptop."
         }
       ]
     },
     "valid": true,
     "reason_contains": "",
     "cleaned": {
-      "parts.0.part": "calendar-view"
+      "parts.0.part": "background-saver"
     }
   },
   {
@@ -3002,51 +3002,51 @@
     "suggestion": {
       "fits": true,
       "why_not": "",
-      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
-      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
-      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "sentence": "You paste earlier copies from the keyboard, so nobody has to open an app.",
+      "reason": "Nobody opens a clipboard app in the middle of typing, so you paste earlier copies from the keyboard. The laptop link was built on sign-in, so it now finds the phone by pairing.",
+      "product": "You paste earlier copies from the keyboard, not from an app. Copies you pin stay at the top and are kept in history. The laptop link works with no account, by pairing the phone and the laptop.",
       "parts": [
         {
-          "part": "calendar-view",
+          "part": "background-saver",
           "keep": false,
-          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
-          "quote": "The calendar goes too then, and the drag thing with it."
+          "drop_reason": "Nothing saves copies in the background any more.",
+          "quote": "The saver goes too then, and the alerts with it."
         },
         {
-          "part": "CALENDAR-VIEW",
+          "part": "BACKGROUND-SAVER",
           "keep": true,
           "drop_reason": "",
-          "quote": "I'd keep the organizer dashboard."
+          "quote": "I'd keep the pins."
         },
         {
-          "part": "google-sign-in",
+          "part": "account-sign-in",
           "keep": false,
-          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
-          "quote": "Then we don't need Google sign-in at all."
+          "drop_reason": "Nobody signs in any more, so Account sign-in is not needed.",
+          "quote": "Then we don't need sign-in at all."
         },
         {
-          "part": "reminders",
+          "part": "laptop-link",
           "keep": true,
           "drop_reason": "",
-          "quote": "Reminders still go out, but by text."
+          "quote": "The laptop link still works, but with no account."
         },
         {
-          "part": "shift-matching",
+          "part": "history",
           "keep": true,
           "drop_reason": "",
-          "quote": "keep the dashboard and the shift tables"
+          "quote": "keep the pins and the history"
         }
       ],
       "new_parts": [
         {
-          "title": "Text replies",
-          "description": "Volunteers get a text and reply YES to take a shift.",
-          "quote": "What if volunteers just get a text and reply YES?"
+          "title": "Keyboard row",
+          "description": "A row above the keyboard shows your latest copies; tap one to paste it.",
+          "quote": "What if you just paste earlier copies from the keyboard?"
         },
         {
-          "title": "Phone number identity",
-          "description": "A volunteer is known by their phone number.",
-          "quote": "By their phone number."
+          "title": "Device pairing",
+          "description": "The laptop is known to the phone by pairing, not by an account.",
+          "quote": "By pairing the phone and the laptop."
         }
       ]
     },
@@ -3058,51 +3058,51 @@
     "suggestion": {
       "fits": true,
       "why_not": "",
-      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
-      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
-      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "sentence": "You paste earlier copies from the keyboard, so nobody has to open an app.",
+      "reason": "Nobody opens a clipboard app in the middle of typing, so you paste earlier copies from the keyboard. The laptop link was built on sign-in, so it now finds the phone by pairing.",
+      "product": "You paste earlier copies from the keyboard, not from an app. Copies you pin stay at the top and are kept in history. The laptop link works with no account, by pairing the phone and the laptop.",
       "parts": [
         {
-          "part": "calendar_view",
+          "part": "background_saver",
           "keep": false,
-          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
-          "quote": "The calendar goes too then, and the drag thing with it."
+          "drop_reason": "Nothing saves copies in the background any more.",
+          "quote": "The saver goes too then, and the alerts with it."
         },
         {
-          "part": "dashboard",
+          "part": "pins",
           "keep": true,
           "drop_reason": "",
-          "quote": "I'd keep the organizer dashboard."
+          "quote": "I'd keep the pins."
         },
         {
-          "part": "google-sign-in",
+          "part": "account-sign-in",
           "keep": false,
-          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
-          "quote": "Then we don't need Google sign-in at all."
+          "drop_reason": "Nobody signs in any more, so Account sign-in is not needed.",
+          "quote": "Then we don't need sign-in at all."
         },
         {
-          "part": "reminders",
+          "part": "laptop-link",
           "keep": true,
           "drop_reason": "",
-          "quote": "Reminders still go out, but by text."
+          "quote": "The laptop link still works, but with no account."
         },
         {
-          "part": "shift-matching",
+          "part": "history",
           "keep": true,
           "drop_reason": "",
-          "quote": "keep the dashboard and the shift tables"
+          "quote": "keep the pins and the history"
         }
       ],
       "new_parts": [
         {
-          "title": "Text replies",
-          "description": "Volunteers get a text and reply YES to take a shift.",
-          "quote": "What if volunteers just get a text and reply YES?"
+          "title": "Keyboard row",
+          "description": "A row above the keyboard shows your latest copies; tap one to paste it.",
+          "quote": "What if you just paste earlier copies from the keyboard?"
         },
         {
-          "title": "Phone number identity",
-          "description": "A volunteer is known by their phone number.",
-          "quote": "By their phone number."
+          "title": "Device pairing",
+          "description": "The laptop is known to the phone by pairing, not by an account.",
+          "quote": "By pairing the phone and the laptop."
         }
       ]
     },
@@ -3114,51 +3114,51 @@
     "suggestion": {
       "fits": true,
       "why_not": "",
-      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
-      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
-      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "sentence": "You paste earlier copies from the keyboard, so nobody has to open an app.",
+      "reason": "Nobody opens a clipboard app in the middle of typing, so you paste earlier copies from the keyboard. The laptop link was built on sign-in, so it now finds the phone by pairing.",
+      "product": "You paste earlier copies from the keyboard, not from an app. Copies you pin stay at the top and are kept in history. The laptop link works with no account, by pairing the phone and the laptop.",
       "parts": [
         {
-          "part": "calendar-view",
+          "part": "background-saver",
           "keep": false,
-          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
-          "quote": "The calendar goes\ttoo then"
+          "drop_reason": "Nothing saves copies in the background any more.",
+          "quote": "The saver goes\ttoo then"
         },
         {
-          "part": "dashboard",
+          "part": "pins",
           "keep": true,
           "drop_reason": "",
-          "quote": "I'd keep the organizer dashboard."
+          "quote": "I'd keep the pins."
         },
         {
-          "part": "google-sign-in",
+          "part": "account-sign-in",
           "keep": false,
-          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
-          "quote": "Then we don't need Google sign-in at all."
+          "drop_reason": "Nobody signs in any more, so Account sign-in is not needed.",
+          "quote": "Then we don't need sign-in at all."
         },
         {
-          "part": "reminders",
+          "part": "laptop-link",
           "keep": true,
           "drop_reason": "",
-          "quote": "Reminders still go out, but by text."
+          "quote": "The laptop link still works, but with no account."
         },
         {
-          "part": "shift-matching",
+          "part": "history",
           "keep": true,
           "drop_reason": "",
-          "quote": "keep the dashboard and the shift tables"
+          "quote": "keep the pins and the history"
         }
       ],
       "new_parts": [
         {
-          "title": "Text replies",
-          "description": "Volunteers get a text and reply YES to take a shift.",
-          "quote": "What if volunteers just get a text and reply YES?"
+          "title": "Keyboard row",
+          "description": "A row above the keyboard shows your latest copies; tap one to paste it.",
+          "quote": "What if you just paste earlier copies from the keyboard?"
         },
         {
-          "title": "Phone number identity",
-          "description": "A volunteer is known by their phone number.",
-          "quote": "By their phone number."
+          "title": "Device pairing",
+          "description": "The laptop is known to the phone by pairing, not by an account.",
+          "quote": "By pairing the phone and the laptop."
         }
       ]
     },
@@ -3166,7 +3166,7 @@
     "reason_contains": "",
     "cleaned": {
       "parts.0.quote": "",
-      "parts.1.quote": "I'd keep the organizer dashboard."
+      "parts.1.quote": "I'd keep the pins."
     }
   },
   {
@@ -3174,51 +3174,51 @@
     "suggestion": {
       "fits": true,
       "why_not": "",
-      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
-      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
-      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "sentence": "You paste earlier copies from the keyboard, so nobody has to open an app.",
+      "reason": "Nobody opens a clipboard app in the middle of typing, so you paste earlier copies from the keyboard. The laptop link was built on sign-in, so it now finds the phone by pairing.",
+      "product": "You paste earlier copies from the keyboard, not from an app. Copies you pin stay at the top and are kept in history. The laptop link works with no account, by pairing the phone and the laptop.",
       "parts": [
         {
-          "part": "calendar-view",
+          "part": "background-saver",
           "keep": false,
-          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
-          "quote": "The calendar goes too then, and the drag thing with it."
+          "drop_reason": "Nothing saves copies in the background any more.",
+          "quote": "The saver goes too then, and the alerts with it."
         },
         {
-          "part": "dashboard",
+          "part": "pins",
           "keep": true,
           "drop_reason": "",
-          "quote": "I'd keep the organizer dashboard."
+          "quote": "I'd keep the pins."
         },
         {
-          "part": "google-sign-in",
+          "part": "account-sign-in",
           "keep": false,
-          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
-          "quote": "Then we don't need Google sign-in at all."
+          "drop_reason": "Nobody signs in any more, so Account sign-in is not needed.",
+          "quote": "Then we don't need sign-in at all."
         },
         {
-          "part": "reminders",
+          "part": "laptop-link",
           "keep": true,
           "drop_reason": "",
-          "quote": "Reminders still go out, but by text."
+          "quote": "The laptop link still works, but with no account."
         },
         {
-          "part": "shift-matching",
+          "part": "history",
           "keep": true,
           "drop_reason": "",
-          "quote": "keep the dashboard and the shift tables"
+          "quote": "keep the pins and the history"
         }
       ],
       "new_parts": [
         {
-          "title": "Text replies",
-          "description": "Volunteers get a text and reply YES to take a shift.",
-          "quote": "What if volunteers\u0007 just get a text"
+          "title": "Keyboard row",
+          "description": "A row above the keyboard shows your latest copies; tap one to paste it.",
+          "quote": "What if you\u0007 just paste earlier copies"
         },
         {
-          "title": "Phone number identity",
-          "description": "A volunteer is known by their phone number.",
-          "quote": "By their phone number."
+          "title": "Device pairing",
+          "description": "The laptop is known to the phone by pairing, not by an account.",
+          "quote": "By pairing the phone and the laptop."
         }
       ]
     },
@@ -3226,7 +3226,7 @@
     "reason_contains": "",
     "cleaned": {
       "new_parts.0.quote": "",
-      "new_parts.1.quote": "By their phone number."
+      "new_parts.1.quote": "By pairing the phone and the laptop."
     }
   }
 ]

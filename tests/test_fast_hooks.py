@@ -16,7 +16,7 @@ from test_hooks import (CHOICE_DRAG, CHOICE_MATCH, SESSION, agent_id, claim, con
                         started, stopped_helper, world, write_tool)  # noqa: F401
 
 EXAMPLE = Path(__file__).resolve().parents[1] / "demo" / "sessions" / "example"
-MAYA = "maya"
+JONATHAN = "jonathan"
 
 
 def through_json(value):
@@ -49,8 +49,8 @@ def assert_same(root, agent, person=None):
 
 def test_the_example_reads_the_same_through_the_gatekeeper(tmp_path, ups):
     session.play(EXAMPLE, tmp_path / "play")
-    root = tmp_path / "play" / "maya"
-    ups(root, tmp_path / "shared", "maya-helper", every="3600").ready()
+    root = tmp_path / "play" / "jonathan"
+    ups(root, tmp_path / "shared", "jonathan-helper", every="3600").ready()
     versions = hooks.read_view(root, "agent-nobody", None, True)["versions"]
     assert versions and any(v["answer"] is None for v in versions.values())
     conn = ReadOnlyConnection(root / "graph")
@@ -72,7 +72,7 @@ def test_the_reviewer_cases_read_the_same_through_the_gatekeeper(world, ups, mod
     assert claim(world, CHOICE_MATCH, "matching", session=other).returncode == 0
     hook(world, "PostToolUse", mode, session=other, extra=write_tool(folder_of(world) / "shared.py"))
     for who in (agent_id(world), agent_id(world, other), agent_id(world, "nobody")):
-        assert_same(world.laptop, who, hooks.named_id(world.laptop, "Person", MAYA))
+        assert_same(world.laptop, who, hooks.named_id(world.laptop, "Person", JONATHAN))
 
 
 def test_the_hook_text_is_what_the_old_read_would_give(world, ups):
@@ -137,7 +137,7 @@ def test_a_hook_never_starts_a_relate_server(world, ups):
     up = stopped_helper(world, ups)
     code = ("import sys, json\nfrom gatekeeper import hooks\n"
             "data = {'session_id': %r, 'cwd': %r, 'hook_event_name': 'SessionStart', 'source': 'startup'}\n"
-            "print(json.dumps(hooks.run_hook(%r, 'tell', 'maya', json.dumps(data))) != 'null')\n"
+            "print(json.dumps(hooks.run_hook(%r, 'tell', 'jonathan', json.dumps(data))) != 'null')\n"
             "print('gatekeeper.pagedata' in sys.modules, 'mcp' in sys.modules, 'gatekeeper.sorting' in sys.modules)\n"
             % (SESSION, str(folder_of(world)), str(world.laptop)))
     done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=ENV,
@@ -211,7 +211,7 @@ class OlderUp:
 def run_front(world, front, event, extra=None, session=SESSION):
     data = {"session_id": session, "cwd": str(folder_of(world)), "hook_event_name": event, **(extra or {})}
     done = subprocess.run([sys.executable, "-m", "gatekeeper.hooks", "run", "--copy", str(front), "--mode", "tell",
-                           "--person", MAYA], input=json.dumps(data), capture_output=True, text=True,
+                           "--person", JONATHAN], input=json.dumps(data), capture_output=True, text=True,
                           cwd=folder_of(world), env=ENV, timeout=120)
     return (json.loads(done.stdout) if done.stdout.strip() else None), done.stderr
 
@@ -223,7 +223,7 @@ def test_an_older_up_still_tells_the_helper_and_asks_for_a_restart(world, ups):
         out, err = run_front(world, front.dir, "PostToolUse", write_tool(folder_of(world) / "x.py"))
         assert "restart `up`" in err and err.count("restart") == 1
         # the helper is told, as it is by a current `up`, and the first line says what to do
-        assert "Volunteers sign up by text message, not in an app." in context(out) and "stop:" in context(out)
+        assert "You paste earlier copies from the keyboard, not from an app." in context(out) and "stop:" in context(out)
         assert "unheard" in front.seen
         out, err = run_front(world, front.dir, "SessionStart", {"source": "startup"}, session="77777777-aaaa-0000-0000-000000000000")
         assert "restart `up`" in err and "The parts that are live now" in context(out)

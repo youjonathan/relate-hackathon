@@ -1,0 +1,7 @@
+The example team's own short summary of a real page, written for the saved example; not a copy of the page.
+Checked against the page on 9 Dec 2026.
+
+Title: Apple's keyboard guide: Full Access means keystrokes reach the developer
+Source: https://developer.apple.com/documentation/uikit/configuring-open-access-for-a-custom-keyboard (read 9 Dec 2026)
+
+Without Full Access a keyboard can't reach the network; with it, people are told their keystrokes are available to the keyboard's developer, so Apple asks developers to use it only when they must.

@@ -61,8 +61,8 @@ def test_no_parts_and_no_laptops():
 
 
 def test_why_lines_and_names():
-    ans = assign(["p1", "p2"], {"a": L(left=5), "b": L("unknown")}, {"p1": "Shift sign-up"})
-    assert ans["a"]["why"] == "Shift sign-up is the next open part in the plan, and this laptop has room."
+    ans = assign(["p1", "p2"], {"a": L(left=5), "b": L("unknown")}, {"p1": "Pin search"})
+    assert ans["a"]["why"] == "Pin search is the next open part in the plan, and this laptop has room."
     assert ans["b"]["why"] == ("p2 is the next open part in the plan, and this laptop's room is "
                                "not known, so it still takes work.")
 
@@ -110,10 +110,10 @@ FILES = "{} is open, and this laptop's helpers already changed its files."
 
 
 def test_files_by_gives_a_part_to_the_laptop_that_changed_its_files_before_the_plans_order():
-    ans = assign(["p1", "p2", "p3"], {"a": L(left=90), "b": L(left=10)}, {"p3": "Texts"},
+    ans = assign(["p1", "p2", "p3"], {"a": L(left=90), "b": L(left=10)}, {"p3": "Keyboard row"},
                  files_by={"p3": ["b"]})
     assert parts(ans) == {"a": "p1", "b": "p3"}
-    assert ans["b"]["why"] == FILES.format("Texts")
+    assert ans["b"]["why"] == FILES.format("Keyboard row")
     assert ans["a"]["why"] == "p1 is the next open part in the plan, and this laptop has room."
 
 

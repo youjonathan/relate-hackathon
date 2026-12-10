@@ -70,19 +70,26 @@ class GWorld(World):
         return self.run([code, "--home", str(self.jh.root), "--person", person, "--github", login, *extra],
                         self.joiner_project)
 
-    def plant_github_request(self, invite, person_key=None, **over):
+    def plant_github_request(self, invite, person_key=None, drop=(), **over):
         """A request with the GitHub part, as a program on the owner's machine could write it; returns the
-        helper's key id. `over` replaces any field (a bad `github` or `person_key`, say)."""
-        self.plant_request(NEW_COPY, invite)
-        path = self.request_path(name=NEW_COPY)
-        data = json.loads(path.read_text())
+        helper's key id. `over` replaces any field (a bad `github` or `person_key`, say); `drop` leaves fields
+        out; `person_key="own key"` is the request's own key. The whole request is built first and written
+        once: the waiting `join invite` reads the folder at any moment, so an earlier valid write could be read."""
+        _private, public = keys.generate_keypair()
+        data = {"copy": NEW_COPY, "helper": NEW_COPY + "-helper", "key": keys.public_key_b64(public),
+                "key_id": keys.key_id(public), "kinds_sha256": KINDS_SHA, "invite": invite,
+                "made_at": "2026-12-03T00:00:00Z"}
         data.update(person=PERSON, github=LOGIN,
                     person_key=person_key or keys.public_key_b64(keys.generate_keypair()[1]))
+        if data["person_key"] == "own key":
+            data["person_key"] = data["key"]   # the carrier key is the machine's own helper key
         data.update(over)
         if "key_id" not in over:   # a request whose id is the one its fields give (as the joining machine writes it)
             with contextlib.suppress(Exception):
-                data["key_id"] = join.request_id(data["key"], {f: data[f] for f in join.GITHUB_FIELDS})
-        join.atomic_write(path, json.dumps(data).encode())
+                data["key_id"] = self.request_id_of(data, {f: data[f] for f in join.GITHUB_FIELDS if f in data})
+        for f in drop:
+            del data[f]
+        join.atomic_write(self.request_path(name=NEW_COPY), json.dumps(data).encode())
         return data["key_id"]
 
 
@@ -116,9 +123,9 @@ def add_user(github, minutes_ago=1):
 
 def first_change(copy_name):
     version, idea = f"version-{copy_name}-a1", f"idea-{copy_name}-a"
-    return build_statement(PERSON, copy_name, version, idea, "volunteers use an app", "the first plan", "", (), (),
+    return build_statement(PERSON, copy_name, version, idea, "an app saves everything you copy", "the first plan", "", (), (),
                            [(f"choice-{copy_name}-aone", version, "One"), (f"choice-{copy_name}-atwo", version, "Two")],
-                           "Shift Match")
+                           "Clipboard")
 
 
 def installed(copy_dir, name):
@@ -278,12 +285,12 @@ def test_a_person_name_already_in_use_is_refused_before_anything_is_signed(world
     world.make_owner()
     inv = world.invite()
     invite = world.code_of(inv).split(".")[4]
-    world.plant_github_request(invite, person="maya")   # the owner's own person
+    world.plant_github_request(invite, person="jonathan")   # the owner's own person
     answer_question(inv)
     inv.send("yes")
     code, out = inv.finish(timeout=60)
     flat = " ".join(out.split())
-    assert code == 1 and "name maya is already used" in flat and "Traceback" not in out, out
+    assert code == 1 and "name jonathan is already used" in flat and "Traceback" not in out, out
     assert "Same?" not in out and "Owner key passphrase" not in out
     assert not [p for p in (world.oh.copy / "slips").glob("*") if NEW_COPY in p.name]
 
@@ -293,7 +300,7 @@ def test_a_person_name_already_in_use_is_refused_before_anything_is_signed(world
     ({"github": 7}, "not all of them as text"),
     ({"person_key": "AAAA"}, "person_key that is not usable"),
     ({"person_key": " "}, "person_key that is not usable"),
-    ({"person": "Maya M"}, "not a name a person can have"),
+    ({"person": "Jonathan M"}, "not a name a person can have"),
     ({"person": NEW_COPY}, "same as the copy or its helper"),
     ({"person_key": "same as key"}, "person_key that is not usable"),
 ])
@@ -304,13 +311,7 @@ def test_a_request_with_a_bad_github_or_person_key_is_refused(world_of, github, 
     inv = world.invite("--wait-seconds", "6")
     invite = world.code_of(inv).split(".")[4]
     if over.get("person_key") == "same as key":
-        over = {}
-        world.plant_github_request(invite)
-        path = world.request_path(name=NEW_COPY)
-        data = json.loads(path.read_text())
-        data["person_key"] = data["key"]   # the carrier key is the machine's own helper key
-        data["key_id"] = join.request_id(data["key"], {f: data[f] for f in join.GITHUB_FIELDS})
-        join.atomic_write(path, json.dumps(data).encode())
+        world.plant_github_request(invite, person_key="own key")
     else:
         world.plant_github_request(invite, **over)
     code, out = inv.finish(timeout=60)
@@ -324,11 +325,7 @@ def test_a_request_with_only_part_of_the_github_fields_is_refused(world_of, gith
     world.make_owner()
     inv = world.invite("--wait-seconds", "6")
     invite = world.code_of(inv).split(".")[4]
-    world.plant_github_request(invite)
-    path = world.request_path(name=NEW_COPY)
-    data = json.loads(path.read_text())
-    del data["person_key"]
-    join.atomic_write(path, json.dumps(data).encode())
+    world.plant_github_request(invite, drop=("person_key",))
     code, out = inv.finish(timeout=60)
     assert code == 1 and "some of person, person_key, github but not all" in " ".join(out.split()), out
     assert "Does it?" not in out
@@ -343,7 +340,7 @@ def test_a_bad_login_stops_join_and_without_github_the_request_is_todays(world_o
     out_code, out = world.gjoin(code, login="bad login").finish(timeout=60)
     assert out_code == 1 and "is not a GitHub login" in " ".join(out.split()) and "Traceback" not in out
     assert not world.jh.root.exists() or not list(world.jh.root.rglob("*.key"))
-    out_code, out = world.run([code, "--home", str(world.jh.root), "--person", "maya", "--wait-seconds", "2"],
+    out_code, out = world.run([code, "--home", str(world.jh.root), "--person", "jonathan", "--wait-seconds", "2"],
                               world.joiner_project).finish(timeout=60)
     assert out_code == 1 and "Stopped waiting" in out
     request = json.loads(world.request_path(world.jh).read_text())
@@ -387,13 +384,13 @@ def test_a_request_whose_person_key_was_swapped_shows_another_id_and_is_refused_
     jn = world.gjoin(code, "--wait-seconds", "30")
     jn.expect("Tell the owner this machine's key id: ")
     printed = jn.seen.split("Tell the owner this machine's key id: ")[1].split("\n")[0].strip()
-    assert "covers the machine's key" in jn.flat()
+    jn.expect("covers the machine's key")   # the next line: wait for it, the key id line alone may have arrived
     world.carry()
     # something that writes the shared folder swaps the person's key (and states the id its fields give)
     path = world.request_path()
     data = json.loads(path.read_text())
     data["person_key"] = keys.public_key_b64(keys.generate_keypair()[1])
-    data["key_id"] = join.request_id(data["key"], {f: data[f] for f in join.GITHUB_FIELDS})
+    data["key_id"] = world.request_id_of(data, {f: data[f] for f in join.GITHUB_FIELDS})
     join.atomic_write(path, json.dumps(data).encode())
     inv.expect("should show the key id ")
     shown = inv.seen.split("should show the key id ")[1].split(".")[0].strip()
@@ -406,7 +403,8 @@ def test_a_request_whose_person_key_was_swapped_shows_another_id_and_is_refused_
     # a swapped key whose stated id was not changed is ignored outright
     data["key_id"] = json.loads(world.request_path(world.jh).read_text())["key_id"]
     with pytest.raises(join.JoinError):
-        join.request_problem(json.dumps(data).encode(), NEW_COPY, code.split(".")[4], KINDS_SHA)
+        join.request_problem(json.dumps(data).encode(), NEW_COPY, code.split(".")[4], KINDS_SHA,
+                             keys.public_key_b64(world.public))
 
 
 def test_github_needs_person_and_a_changed_person_name_is_a_retry_not_a_block(world_of, github):
@@ -416,7 +414,7 @@ def test_github_needs_person_and_a_changed_person_name_is_a_retry_not_a_block(wo
     out_code, out = world.run([code, "--home", str(world.jh.root), "--github", LOGIN], world.joiner_project).finish(timeout=60)
     assert out_code == 1 and "--github needs --person NAME" in " ".join(out.split()) and "Traceback" not in out
     assert not world.jh.root.exists()
-    first = world.gjoin(code, "--wait-seconds", "2", person="maya").finish(timeout=60)
+    first = world.gjoin(code, "--wait-seconds", "2", person="jonathan").finish(timeout=60)
     assert first[0] == 1 and "Stopped waiting" in first[1]
     second = world.gjoin(code, "--wait-seconds", "2", person=PERSON).finish(timeout=60)   # the retry with another name
     assert second[0] == 1 and "cannot be used with it" not in second[1] and "Stopped waiting" in second[1], second
@@ -452,7 +450,7 @@ def test_a_machine_that_joined_without_github_adds_its_person_later(world_of, gi
     world.make_owner(with_up=True)
     inv = world.invite()
     code = world.code_of(inv)
-    jn = world.run([code, "--home", str(world.jh.root), "--person", "maya"], world.joiner_project)   # today's join
+    jn = world.run([code, "--home", str(world.jh.root), "--person", "jonathan"], world.joiner_project)   # today's join
     jn.expect("Waiting for the owner to admit")
     world.carry()
     answer_question(inv)
@@ -521,7 +519,7 @@ def test_an_invite_made_in_the_app_is_finished_with_join_invite_name_for_a_githu
     code = CODE_RE.findall(made["line"])[0]
     assert code == made["code"]
 
-    inv = world.invite()   # `join invite --name maya-m2`: the same invite, the request has not come yet
+    inv = world.invite()   # `join invite --name jonathan-m2`: the same invite, the request has not come yet
     inv.expect("Waiting for")
     assert code in inv.seen and f"--github {LOGIN} --person {PERSON}" in inv.flat()
     jn = world.gjoin(code)

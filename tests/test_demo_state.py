@@ -16,17 +16,17 @@ from gatekeeper import gatekeeper as gkmod
 from gatekeeper.changes import build_statement
 from gatekeeper.kinds import load as load_kinds
 from test_always_on import ups  # noqa: F401  (a fixture)
-from test_changes import C, L, MAYA, TEAM_FILE, World
+from test_changes import C, L, JONATHAN, TEAM_FILE, World
 from test_demo_statements import (DEMO1, DEMO2, IDEA, NOOR, apart, forge, nsteps, run_text,  # noqa: F401
                                   steps_text, sign, sync_both)
 
 V1, V2, V3 = "version-laptop-v1", "version-laptop-v2", "version-laptop-v3"
-CAL, SIGNIN, DRAG, SLOT = "choice-laptop-calendar", "choice-laptop-signin", "choice-laptop-drag", "choice-laptop-slot"
-MATCHING, AUTH, REPORTS, WIDGET = ("choice-laptop-matching", "choice-laptop-auth", "choice-laptop-reports",
+CAL, SIGNIN, DRAG, SLOT = "choice-laptop-backgroundsaver", "choice-laptop-accountsignin", "choice-laptop-copyalerts", "choice-laptop-slot"
+MATCHING, AUTH, REPORTS, WIDGET = ("choice-laptop-history", "choice-laptop-auth", "choice-laptop-reports",
                                    "choice-laptop-widget")
 S1, S2, S3, S4 = "demostep-laptop-s1", "demostep-laptop-s2", "demostep-laptop-s3", "demostep-laptop-s4"
-STEPS = [(S1, [CAL], "Open the calendar"), (S2, [MATCHING], "See the shift tables"),
-         (S3, [REPORTS], "Open the reports"), (S4, [DRAG], "Drag a shift")]
+STEPS = [(S1, [CAL], "Open the background saver"), (S2, [MATCHING], "See the history"),
+         (S3, [REPORTS], "Open the reports"), (S4, [DRAG], "Get a copy alert")]
 KINDS = load_kinds(TEAM_FILE)
 RUN_AT = "2026-11-28T11:20:00Z"
 RUN_EPOCH = datetime(2026, 11, 28, 11, 20, tzinfo=timezone.utc).timestamp()
@@ -58,15 +58,15 @@ HELP = "choice-laptop-help"
 
 
 def v1_text(adds=(), needs=()):
-    """Maya's first version: calendar (drag-to-swap, a slot inside it), Google sign-in, shift tables,
-    an auth part and reports (a widget in it). Shift tables need sign-in, sign-in needs auth, and the
-    slot needs auth too (a nested part's need: the calendar step shows the calendar, and a part
+    """Jonathan's first version: background saver (copy alerts, a slot inside it), Account sign-in, history,
+    an auth part and reports (a widget in it). History needs sign-in, sign-in needs auth, and the
+    slot needs auth too (a nested part's need: the background saver step shows the background saver, and a part
     inside it needing a part that goes breaks the step). `adds` and `needs` add more."""
-    base = [(CAL, V1, "Calendar view"), (SIGNIN, V1, "Google sign-in"), (DRAG, CAL, "Drag-to-swap"),
-            (SLOT, DRAG, "Slot"), (MATCHING, V1, "Shift tables"), (AUTH, V1, "Auth"),
+    base = [(CAL, V1, "Background saver"), (SIGNIN, V1, "Account sign-in"), (DRAG, CAL, "Copy alerts"),
+            (SLOT, DRAG, "Slot"), (MATCHING, V1, "History"), (AUTH, V1, "Auth"),
             (REPORTS, V1, "Reports"), (WIDGET, REPORTS, "Widget"), *adds]
-    return build_statement(MAYA, "laptop", V1, IDEA, "volunteers use an app", "the first plan", "", (), (),
-                           base, "Shift Match", needs=[(MATCHING, SIGNIN), (SIGNIN, AUTH), (SLOT, AUTH), *needs])
+    return build_statement(JONATHAN, "laptop", V1, IDEA, "an app saves everything you copy", "the first plan", "", (), (),
+                           base, "Clipboard", needs=[(MATCHING, SIGNIN), (SIGNIN, AUTH), (SLOT, AUTH), *needs])
 
 
 def scene_with(world, clock, adds=(), needs=(), **kw):
@@ -74,7 +74,7 @@ def scene_with(world, clock, adds=(), needs=(), **kw):
     return scene(world, clock, v1=v1_text(adds, needs), **kw)
 
 
-def v2_text(goes, stays=None, adds=(), needs=(), version=V2, replaces=V1, person=MAYA, copy="laptop"):
+def v2_text(goes, stays=None, adds=(), needs=(), version=V2, replaces=V1, person=JONATHAN, copy="laptop"):
     tops = (CAL, SIGNIN, MATCHING, AUTH, REPORTS)
     stays = [t for t in tops if t not in goes] if stays is None else stays
     return build_statement(person, copy, version, IDEA, "a later plan", "r", replaces, stays, goes, list(adds),
@@ -108,13 +108,13 @@ def at(gk, clock, when, fn):
 
 
 def scene(world, clock, runs=(S1, S2, S3, S4), deadline="2026-12-05T17:00:00Z", v1=None):
-    """The laptop with version 1, one agent and old work under the calendar (touching calendar.py), a
+    """The laptop with version 1, one agent and old work under the background saver (touching watcher.swift), a
     demo of four steps signed at 11:10, and a run of each step in `runs` at 11:20."""
     laptop = world.open(world.laptop)
     clock.t = "2026-11-28T11:00:00Z"
     assert world.submit(laptop, v1 or v1_text()).outcome == "accepted"
-    put(laptop, L, action="add_item", kind="Agent", item_id="agent-laptop-a1", fields={"name": "Priya", "tool": "claude-code"})
-    touch(laptop, take(laptop, 1, CAL), "calendar.py")
+    put(laptop, L, action="add_item", kind="Agent", item_id="agent-laptop-a1", fields={"name": "Emma", "tool": "claude-code"})
+    touch(laptop, take(laptop, 1, CAL), "watcher.swift")
     clock.t = "2026-11-28T11:10:00Z"
     assert sign(world, laptop, steps_text(steps=STEPS, deadline=deadline)).outcome == "accepted"
     clock.t = RUN_AT
@@ -152,9 +152,9 @@ def test_a_step_never_run_says_so_and_a_run_with_nothing_changed_says_it_worked(
                          S4: demostate.NEVER_RUN}
     assert [s["number"] for s in a["steps"]] == [1, 2, 3, 4]
     s1 = step(a, S1)
-    assert s1["run"] == {"id": "run-laptop-r1", "who": MAYA, "at": RUN_AT} and s1["changes"] == []
-    assert s1["parts"] == [{"id": CAL, "title": "Calendar view"}] and s1["text"] == "Open the calendar"
-    assert a["idea"]["id"] == IDEA and a["demo"]["id"] == DEMO1 and a["demo"]["signer"] == MAYA
+    assert s1["run"] == {"id": "run-laptop-r1", "who": JONATHAN, "at": RUN_AT} and s1["changes"] == []
+    assert s1["parts"] == [{"id": CAL, "title": "Background saver"}] and s1["text"] == "Open the background saver"
+    assert a["idea"]["id"] == IDEA and a["demo"]["id"] == DEMO1 and a["demo"]["signer"] == JONATHAN
     assert a["cannot_see"] == list(demostate.CANNOT_SEE)
 
 
@@ -205,32 +205,32 @@ def test_the_deadline_says_minutes_near_it_and_never_minus_zero_or_zero_hours(no
 def test_a_recorded_file_edited_again_in_a_worktree_after_the_run_is_run_it_again_and_names_the_folder(
         world, clock, tmp_path, monkeypatch):
     laptop = scene(world, clock)
-    main = project(tmp_path, name="main", **{"calendar.py": RUN_EPOCH - 600})
-    wt = project(tmp_path, name="wt", **{"calendar.py": RUN_EPOCH + 600})
+    main = project(tmp_path, name="main", **{"watcher.swift": RUN_EPOCH - 600})
+    wt = project(tmp_path, name="wt", **{"watcher.swift": RUN_EPOCH + 600})
     monkeypatch.setattr("gatekeeper.hooks.worktrees", lambda folder: [Path(folder).resolve(), wt.resolve()])
     a = read(laptop, project=main)
     assert states(a)[S1] == demostate.RUN_AGAIN
     [c] = step(a, S1)["changes"]
-    assert (c["file"], c["folder"], c["at"]) == ("calendar.py", str(wt.resolve()), "2026-11-28T11:30:00Z")
+    assert (c["file"], c["folder"], c["at"]) == ("watcher.swift", str(wt.resolve()), "2026-11-28T11:30:00Z")
     assert a["files"]["folders"] == [str(main.resolve()), str(wt.resolve())] and "2 working folders" in a["files"]["line"]
     # a file only the main folder has, or one edited before the run everywhere, leaves the step worked
-    (wt / "calendar.py").unlink()
+    (wt / "watcher.swift").unlink()
     assert states(read(laptop, project=main))[S1] == demostate.WORKED
     assert step(read(laptop, project=main), S1)["files_missing"] == []
 
 
 def real_worktree(tmp_path):
-    """A real temporary repo with calendar.py, and a real `git worktree add` of it: the repo's file is
+    """A real temporary repo with watcher.swift, and a real `git worktree add` of it: the repo's file is
     made older than the run, the worktree's file carries the time git made it (now, after the run)."""
     import subprocess
     main = tmp_path / "repo"
     main.mkdir()
     git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-C", str(main)]
     subprocess.run([*git, "init", "-q"], check=True)
-    (main / "calendar.py").write_text("x")
-    subprocess.run([*git, "add", "calendar.py"], check=True)
+    (main / "watcher.swift").write_text("x")
+    subprocess.run([*git, "add", "watcher.swift"], check=True)
     subprocess.run([*git, "commit", "-q", "-m", "one"], check=True)
-    os.utime(main / "calendar.py", (RUN_EPOCH - 600, RUN_EPOCH - 600))
+    os.utime(main / "watcher.swift", (RUN_EPOCH - 600, RUN_EPOCH - 600))
     wt = tmp_path / "linked"
     subprocess.run([*git, "worktree", "add", "-q", str(wt), "-b", "side"], check=True)
     return main, wt
@@ -241,28 +241,28 @@ def test_a_new_real_worktree_made_after_the_run_does_not_flip_the_steps_but_a_la
     import time
     laptop = scene(world, clock)
     main, wt = real_worktree(tmp_path)
-    assert (wt / "calendar.py").stat().st_mtime > RUN_EPOCH   # git wrote it after the run, with no edit
+    assert (wt / "watcher.swift").stat().st_mtime > RUN_EPOCH   # git wrote it after the run, with no edit
     born = demostate._worktree_born(wt.resolve())
-    assert born is not None and born >= (wt / "calendar.py").stat().st_mtime - 60
+    assert born is not None and born >= (wt / "watcher.swift").stat().st_mtime - 60
     assert demostate._worktree_born(main.resolve()) is None
     a = read(laptop, project=main)
     assert a["files"]["folders"] == [str(main.resolve()), str(wt.resolve())]
     assert states(a)[S1] == demostate.WORKED and step(a, S1)["changes"] == []
     later = time.time() + 120   # a later edit in the worktree still counts
-    os.utime(wt / "calendar.py", (later, later))
+    os.utime(wt / "watcher.swift", (later, later))
     a = read(laptop, project=main)
     assert states(a)[S1] == demostate.RUN_AGAIN
     [c] = step(a, S1)["changes"]
-    assert (c["file"], c["folder"]) == ("calendar.py", str(wt.resolve()))
+    assert (c["file"], c["folder"]) == ("watcher.swift", str(wt.resolve()))
 
 
 def test_each_file_is_looked_up_once_per_folder_for_the_whole_answer(world, clock, tmp_path, monkeypatch):
     laptop = scene(world, clock, runs=())
-    main = project(tmp_path, name="main", **{"calendar.py": RUN_EPOCH - 600})
-    wt = project(tmp_path, name="wt", **{"calendar.py": RUN_EPOCH - 600})
+    main = project(tmp_path, name="main", **{"watcher.swift": RUN_EPOCH - 600})
+    wt = project(tmp_path, name="wt", **{"watcher.swift": RUN_EPOCH - 600})
     monkeypatch.setattr("gatekeeper.hooks.worktrees", lambda folder: [Path(folder).resolve(), wt.resolve()])
     clock.t = "2026-11-28T11:15:00Z"
-    touch(laptop, take(laptop, 2, SLOT), "calendar.py")   # the calendar step and the drag step both have it under them
+    touch(laptop, take(laptop, 2, SLOT), "watcher.swift")   # the background saver step and the copy alerts step both have it under them
     clock.t = RUN_AT
     for n, st in enumerate((S1, S4), 1):
         assert sign(world, laptop, run_text(f"run-laptop-r{n}", st)).outcome == "accepted"
@@ -273,7 +273,7 @@ def test_each_file_is_looked_up_once_per_folder_for_the_whole_answer(world, cloc
     a = read(laptop, project=main)
     assert states(a)[S1] == states(a)[S4] == demostate.WORKED
     [files] = made
-    assert files.lookups == 2   # calendar.py in each of the two folders, not once per step
+    assert files.lookups == 2   # watcher.swift in each of the two folders, not once per step
 
 
 # ---- what changed since the run, by source ----------------------------------------------------
@@ -290,14 +290,14 @@ def test_new_work_under_the_step_is_new_and_names_who_and_when(world, clock):
     [c] = step(a, S1)["changes"]
     assert (c["kind"], c["source"], c["work"], c["who"], c["at"]) == (
         "new work", "the change log", "work-laptop-w2", "agent-laptop-a1", "2026-11-28T11:40:00Z")
-    assert c["part"] == {"id": CAL, "title": "Calendar view"}
-    assert (c["work_title"], c["agent_name"]) == ("task 2", "Priya")   # names beside the ids
+    assert c["part"] == {"id": CAL, "title": "Background saver"}
+    assert (c["work_title"], c["agent_name"]) == ("task 2", "Emma")   # names beside the ids
     assert states(a)[S2] == states(a)[S3] == demostate.WORKED
 
 
 def test_new_work_under_a_part_nested_two_deep_marks_the_step(world, clock):
     laptop = scene(world, clock)
-    take(laptop, 2, SLOT)  # calendar > drag-to-swap > slot
+    take(laptop, 2, SLOT)  # background saver > copy alerts > slot
     a = read(laptop)
     assert states(a)[S1] == states(a)[S4] == demostate.RUN_AGAIN
     assert states(a)[S2] == states(a)[S3] == demostate.WORKED
@@ -305,12 +305,12 @@ def test_new_work_under_a_part_nested_two_deep_marks_the_step(world, clock):
 
 def test_new_work_under_a_part_a_step_needs_two_links_away_marks_the_step(world, clock):
     laptop = scene(world, clock)
-    take(laptop, 2, AUTH)  # shift tables need sign-in, sign-in needs auth
+    take(laptop, 2, AUTH)  # history need sign-in, sign-in needs auth
     a = read(laptop)
     assert states(a)[S2] == demostate.RUN_AGAIN
     assert {u["id"]: u["how"] for u in step(a, S2)["under"]} == {
         MATCHING: "part", SIGNIN: "needed", AUTH: "needed"}
-    # the slot (inside the calendar) needs auth as well, so the calendar steps are under it too
+    # the slot (inside the background saver) needs auth as well, so the background saver steps are under it too
     assert states(a)[S1] == states(a)[S4] == demostate.RUN_AGAIN and states(a)[S3] == demostate.WORKED
 
 
@@ -323,23 +323,23 @@ def test_new_work_under_a_part_nested_in_the_steps_own_part_marks_the_step(world
 
 def test_work_under_a_part_higher_up_or_unrelated_does_not_mark_the_step(world, clock):
     laptop = scene(world, clock)
-    take(laptop, 2, CAL)  # the drag-to-swap step sits under the calendar, not above it
+    take(laptop, 2, CAL)  # the copy alerts step sits under the background saver, not above it
     take(laptop, 3, REPORTS)
     a = read(laptop)
     assert states(a) == {S1: demostate.RUN_AGAIN, S2: demostate.WORKED, S3: demostate.RUN_AGAIN,
                          S4: demostate.WORKED}
-    # never up to the calendar or a version; auth is there because the slot needs it
-    assert sorted(u["id"] for u in step(a, S4)["under"]) == [AUTH, DRAG, SLOT]
+    # never up to the background saver or a version; auth is there because the slot needs it
+    assert sorted(u["id"] for u in step(a, S4)["under"]) == sorted([AUTH, DRAG, SLOT])
 
 
 def test_a_file_touched_for_the_first_time_by_work_under_the_step_is_named(world, clock):
     laptop = scene(world, clock)
-    touch(laptop, "work-laptop-w1", "filters.py")  # the old work under the calendar
+    touch(laptop, "work-laptop-w1", "search.py")  # the old work under the background saver
     a = read(laptop)
     [c] = step(a, S1)["changes"]
     assert (c["kind"], c["source"], c["file"], c["work"], c["who"]) == (
-        "new file", "the change log", "filters.py", "work-laptop-w1", "agent-laptop-a1")
-    assert (c["work_title"], c["agent_name"]) == ("task 1", "Priya")
+        "new file", "the change log", "search.py", "work-laptop-w1", "agent-laptop-a1")
+    assert (c["work_title"], c["agent_name"]) == ("task 1", "Emma")
     assert states(a)[S2] == states(a)[S3] == demostate.WORKED
 
 
@@ -354,7 +354,7 @@ def test_a_name_the_graph_read_does_not_have_yet_comes_from_the_change_logs_own_
     changes = {c["kind"]: c for c in step(read(laptop), S1)["changes"]}
     assert changes["new file"]["file"] == "src/new.py"   # the path of the log's add_if_absent, found by its hash
     assert changes["new file"]["work_title"] == changes["new work"]["work_title"] == "task 2"
-    assert changes["new work"]["agent_name"] == "Priya"
+    assert changes["new work"]["agent_name"] == "Emma"
 
 
 def test_a_name_in_neither_the_graph_nor_the_log_is_not_shown_as_the_id(world, clock, monkeypatch, today, capsys):
@@ -388,14 +388,14 @@ def sign_v2(world, laptop, clock, text, when="2026-11-28T12:00:00Z"):
 
 
 def test_a_signed_change_that_drops_a_part_under_the_step_is_named_with_its_signer(world, clock):
-    # shift tables need sign-in; a help part nested under sign-in needs the widget (inside the
+    # history need sign-in; a help part nested under sign-in needs the widget (inside the
     # reports). The help part sits under a needed part, so it is "run it again" material, not "broken"
     laptop = scene_with(world, clock, adds=[(HELP, SIGNIN, "Sign-in help")], needs=[(HELP, WIDGET)])
     sign_v2(world, laptop, clock, v2_text((REPORTS,)))
     a = read(laptop)
     [c] = step(a, S2)["changes"]
     assert (c["kind"], c["part"]["id"], c["who"], c["at"], c["version"], c["source"]) == (
-        "part dropped", WIDGET, MAYA, "2026-11-28T12:00:00Z", V2, "the change log")
+        "part dropped", WIDGET, JONATHAN, "2026-11-28T12:00:00Z", V2, "the change log")
     assert c["cut_part"] == {"id": REPORTS, "title": "Reports"} and c["nested"] is True
     assert states(a)[S2] == demostate.RUN_AGAIN and states(a)[S3] == demostate.BROKEN
     assert states(a)[S1] == states(a)[S4] == demostate.WORKED
@@ -411,8 +411,8 @@ def test_a_dropped_part_a_step_shows_is_named_as_the_part_dropped_itself(world, 
 
 
 def test_a_part_that_needs_a_part_nested_under_a_dropped_part_breaks_the_step_not_a_quiet_worked(world, clock):
-    # the slot (inside calendar > drag-to-swap) needs the widget (inside the reports); version 2 drops
-    # the reports. The widget goes with them, so the calendar and drag steps are broken, not "worked"
+    # the slot (inside background saver > copy alerts) needs the widget (inside the reports); version 2 drops
+    # the reports. The widget goes with them, so the background saver and copy alerts steps are broken, not "worked"
     laptop = scene_with(world, clock, needs=[(SLOT, WIDGET)])
     sign_v2(world, laptop, clock, v2_text((REPORTS,)))
     a = read(laptop)
@@ -420,13 +420,13 @@ def test_a_part_that_needs_a_part_nested_under_a_dropped_part_breaks_the_step_no
     [r] = step(a, S1)["reasons"]
     assert (r["part"]["id"], r["within"]["id"], r["needed"]["id"]) == (CAL, SLOT, WIDGET)
     assert r["cut_part"] == {"id": REPORTS, "title": "Reports"} and r["nested"] is True
-    assert r["version"] == {"id": V2, "signer": MAYA, "at": "2026-11-28T12:00:00Z"}
+    assert r["version"] == {"id": V2, "signer": JONATHAN, "at": "2026-11-28T12:00:00Z"}
     [r4] = step(a, S4)["reasons"]
     assert (r4["part"]["id"], r4["within"]["id"], r4["needed"]["id"]) == (DRAG, SLOT, WIDGET)
 
 
 def test_a_need_of_a_part_nested_under_a_needed_part_is_under_the_step_and_only_run_it_again(world, clock):
-    # shift tables need sign-in; help, nested under sign-in, needs the widget (nested under the
+    # history need sign-in; help, nested under sign-in, needs the widget (nested under the
     # reports): the help part is under the step as nested under a needed part, the widget as needed by
     # a part nested under a needed part (the broken rule follows no such need)
     laptop = scene_with(world, clock, adds=[(HELP, SIGNIN, "Sign-in help")], needs=[(HELP, WIDGET)])
@@ -441,8 +441,8 @@ def test_a_signed_change_that_adds_a_part_nested_under_the_steps_parts_is_named(
     a = read(laptop)
     [c] = step(a, S1)["changes"]
     assert (c["kind"], c["part"], c["parent"], c["who"]) == (
-        "part added", {"id": "choice-laptop-new", "title": "New view"}, {"id": CAL, "title": "Calendar view"}, MAYA)
-    # the drag-to-swap step sits under the calendar: a part added higher up does not mark it
+        "part added", {"id": "choice-laptop-new", "title": "New view"}, {"id": CAL, "title": "Background saver"}, JONATHAN)
+    # the copy alerts step sits under the background saver: a part added higher up does not mark it
     assert states(a)[S4] == states(a)[S2] == states(a)[S3] == demostate.WORKED
 
 
@@ -451,8 +451,8 @@ def test_a_signed_change_that_adds_a_need_from_a_part_under_the_step_is_named(wo
     sign_v2(world, laptop, clock, v2_text((), needs=[(WIDGET, MATCHING)]))
     a = read(laptop)
     [c] = step(a, S3)["changes"]
-    assert (c["kind"], c["part"]["id"], c["needed"]["id"], c["who"]) == ("need added", WIDGET, MATCHING, MAYA)
-    assert states(a)[S2] == states(a)[S1] == demostate.WORKED  # shift tables need nothing new
+    assert (c["kind"], c["part"]["id"], c["needed"]["id"], c["who"]) == ("need added", WIDGET, MATCHING, JONATHAN)
+    assert states(a)[S2] == states(a)[S1] == demostate.WORKED  # history need nothing new
 
 
 def test_a_change_signed_before_the_run_does_not_mark_the_step(world, clock):
@@ -490,11 +490,11 @@ def project(tmp_path, name="project", **files):
 
 def test_a_recorded_file_changed_on_this_laptop_after_the_run_says_where_it_knows_it_from(world, clock, tmp_path):
     laptop = scene(world, clock)
-    root = project(tmp_path, **{"calendar.py": RUN_EPOCH + 600})
+    root = project(tmp_path, **{"watcher.swift": RUN_EPOCH + 600})
     a = read(laptop, project=root)
     [c] = step(a, S1)["changes"]
     assert (c["kind"], c["source"], c["file"], c["at"]) == (
-        "file changed on this laptop", "on this laptop, by the file's modification time", "calendar.py",
+        "file changed on this laptop", "on this laptop, by the file's modification time", "watcher.swift",
         "2026-11-28T11:30:00Z")
     assert c["folder"] == str(root.resolve()) and c["run_at"] == "2026-11-28T11:20:00Z"
     assert states(a)[S1] == demostate.RUN_AGAIN and states(a)[S2] == demostate.WORKED
@@ -503,7 +503,7 @@ def test_a_recorded_file_changed_on_this_laptop_after_the_run_says_where_it_know
 
 def test_a_file_not_changed_since_the_run_or_no_project_folder_leaves_the_step_worked(world, clock, tmp_path):
     laptop = scene(world, clock)
-    root = project(tmp_path, **{"calendar.py": RUN_EPOCH - 600})
+    root = project(tmp_path, **{"watcher.swift": RUN_EPOCH - 600})
     assert states(read(laptop, project=root))[S1] == demostate.WORKED
     # without a project folder a file's time is not read at all
     assert len(read(laptop)["other_sources"]) == 1
@@ -513,21 +513,21 @@ def test_a_recorded_file_that_is_missing_on_this_laptop_is_said_and_is_not_an_er
     laptop = scene(world, clock)
     root = project(tmp_path)
     a = read(laptop, project=root)
-    assert step(a, S1)["files_missing"] == ["calendar.py"]
+    assert step(a, S1)["files_missing"] == ["watcher.swift"]
     assert states(a)[S1] == demostate.WORKED
 
 
 def test_a_file_already_named_as_new_in_the_log_is_not_named_again_by_its_time(world, clock, tmp_path):
     laptop = scene(world, clock)
-    touch(laptop, "work-laptop-w1", "filters.py")
-    root = project(tmp_path, **{"filters.py": RUN_EPOCH + 600, "calendar.py": RUN_EPOCH - 5})
+    touch(laptop, "work-laptop-w1", "search.py")
+    root = project(tmp_path, **{"search.py": RUN_EPOCH + 600, "watcher.swift": RUN_EPOCH - 5})
     [c] = step(read(laptop, project=root), S1)["changes"]
     assert c["kind"] == "new file" and c["source"] == "the change log"
 
 
 def test_a_file_time_for_a_step_with_no_recorded_files_says_nothing(world, clock, tmp_path):
     laptop = scene(world, clock)
-    root = project(tmp_path, **{"calendar.py": RUN_EPOCH + 600})
+    root = project(tmp_path, **{"watcher.swift": RUN_EPOCH + 600})
     assert states(read(laptop, project=root))[S3] == demostate.WORKED
 
 
@@ -551,7 +551,7 @@ def test_a_dropped_part_breaks_its_step_and_names_who_cut_it_and_when(world, clo
     [r] = s3["reasons"]
     assert r["part"] == {"id": REPORTS, "title": "Reports"} and r["needed"] is None and r["nested"] is False
     assert r["cut_part"] == {"id": REPORTS, "title": "Reports"}
-    assert r["version"] == {"id": V2, "signer": MAYA, "at": "2026-11-28T12:00:00Z"}
+    assert r["version"] == {"id": V2, "signer": JONATHAN, "at": "2026-11-28T12:00:00Z"}
     assert states(a)[S1] == states(a)[S2] == states(a)[S4] == demostate.WORKED
     assert s3["run"]["id"] == "run-laptop-r3"  # the run is still shown
 
@@ -563,17 +563,17 @@ def test_a_part_nested_under_a_dropped_part_is_broken_and_names_the_part_it_was_
     assert states(a) == {S1: demostate.BROKEN, S4: demostate.BROKEN, S2: demostate.WORKED, S3: demostate.WORKED}
     [r] = step(a, S4)["reasons"]
     assert r["part"]["id"] == DRAG and r["nested"] is True
-    assert r["cut_part"] == {"id": CAL, "title": "Calendar view"} and r["version"]["signer"] == MAYA
+    assert r["cut_part"] == {"id": CAL, "title": "Background saver"} and r["version"]["signer"] == JONATHAN
 
 
 def test_a_step_whose_part_needs_a_dropped_part_is_broken_through_needs_two_links_away(world, clock):
     laptop = scene(world, clock)
     sign_v2(world, laptop, clock, v2_text((AUTH,)))
     a = read(laptop)
-    [r] = step(a, S2)["reasons"]  # shift tables need sign-in (live), which needs auth (dropped)
+    [r] = step(a, S2)["reasons"]  # history need sign-in (live), which needs auth (dropped)
     assert step(a, S2)["state"] == demostate.BROKEN
     assert (r["part"]["id"], r["needed"]["id"], [v["id"] for v in r["via"]]) == (MATCHING, AUTH, [SIGNIN])
-    assert r["cut_part"]["id"] == AUTH and r["version"] == {"id": V2, "signer": MAYA, "at": "2026-11-28T12:00:00Z"}
+    assert r["cut_part"]["id"] == AUTH and r["version"] == {"id": V2, "signer": JONATHAN, "at": "2026-11-28T12:00:00Z"}
 
 
 def test_one_link_away_through_needs_and_the_broken_steps_come_first(world, clock):
@@ -616,10 +616,10 @@ def test_two_copies_that_hold_the_same_records_give_the_same_answer_whatever_ord
     cloud = world.open(world.cloud)
     clock.t = "2026-11-28T11:00:00Z"
     assert world.submit(laptop, v1_text()).outcome == "accepted"
-    put(laptop, L, action="add_item", kind="Agent", item_id="agent-laptop-a1", fields={"name": "Priya", "tool": "claude-code"})
-    put(cloud, C, action="add_item", kind="Agent", item_id="agent-cloud-a1", fields={"name": "Theo", "tool": "codex"})
+    put(laptop, L, action="add_item", kind="Agent", item_id="agent-laptop-a1", fields={"name": "Emma", "tool": "claude-code"})
+    put(cloud, C, action="add_item", kind="Agent", item_id="agent-cloud-a1", fields={"name": "Matthew", "tool": "codex"})
     sync_both(world, laptop, cloud)
-    # while apart: the cloud's helper takes work under the calendar at 11:05, and Maya signs the
+    # while apart: the cloud's helper takes work under the background saver at 11:05, and Jonathan signs the
     # steps and a run at 11:20 without having read it
     clock.t = "2026-11-28T11:05:00Z"
     cw = take(cloud, 7, CAL, agent="agent-cloud-a1", who=C, copy="cloud")
@@ -674,7 +674,7 @@ def test_a_cut_of_a_part_breaks_a_step_that_shows_a_part_nested_under_it(world, 
 def test_a_cut_breaks_a_step_through_needs_any_number_of_links_away(world, clock):
     laptop = scene(world, clock)
     r = broken_by(cut(laptop, AUTH))
-    # shift tables need sign-in needs auth; the slot inside the calendar needs auth too (steps 1 and 4)
+    # history need sign-in needs auth; the slot inside the background saver needs auth too (steps 1 and 4)
     assert sorted(r) == [S1, S2, S4]
     [reason] = r[S2]["reasons"]
     assert (reason["part"]["id"], reason["needed"]["id"], [v["id"] for v in reason["via"]]) == (
@@ -693,7 +693,7 @@ def test_a_step_already_broken_is_said_as_already_broken_and_not_as_broken_by_th
 def test_parts_are_named_by_id_or_by_title_and_an_unknown_one_is_refused(world, clock):
     laptop = scene(world, clock)
     assert cut(laptop, "reports")["cut"] == [{"id": REPORTS, "title": "Reports"}]
-    assert cut(laptop, "Google sign-in", AUTH)["cut"] == [{"id": SIGNIN, "title": "Google sign-in"},
+    assert cut(laptop, "Account sign-in", AUTH)["cut"] == [{"id": SIGNIN, "title": "Account sign-in"},
                                                            {"id": AUTH, "title": "Auth"}]
     with pytest.raises(demostate.DemoStateError, match="not a part of the current version: Nope"):
         cut(laptop, "Nope")
@@ -701,7 +701,7 @@ def test_parts_are_named_by_id_or_by_title_and_an_unknown_one_is_refused(world, 
 
 def test_a_part_the_draft_adds_and_a_need_it_adds_are_read_with_the_cut(world, clock):
     laptop = scene(world, clock)
-    # reports are cut; a need added from the calendar to the widget (which goes with them) breaks step 1
+    # reports are cut; a need added from the background saver to the widget (which goes with them) breaks step 1
     r = broken_by(cut(laptop, REPORTS, needs=[(CAL, WIDGET)]))
     assert sorted(r) == [S1, S3]
     [reason] = r[S1]["reasons"]
@@ -727,24 +727,24 @@ def run_cli(capsys, *argv):
 def test_the_command_prints_the_deadline_each_step_and_what_it_cannot_see(world, clock, today, capsys):
     laptop = scene(world, clock)
     take(laptop, 2, CAL)
-    touch(laptop, "work-laptop-w2", "filters.py")
+    touch(laptop, "work-laptop-w2", "search.py")
     sign_v2(world, laptop, clock, v2_text((REPORTS,)))
     world.close_all()
     code, out, err = run_cli(capsys, world.laptop)
     assert code == 0 and err == ""
     lines = out.splitlines()
-    assert lines[0].startswith("Demo for 'Shift Match' (demo-laptop-d1, signed by maya at 2026-11-28T11:10:00Z)")
+    assert lines[0].startswith("Demo for 'Clipboard' (demo-laptop-d1, signed by jonathan at 2026-11-28T11:10:00Z)")
     assert lines[1] == "Deadline 2026-12-05T17:00:00Z: 24 hours left."
     assert lines[2] == "4 steps, 1 broken by a cut, shown first:"
     assert lines[3] == "3. Open the reports  [broken by a cut]"
-    assert any("broken: a part of the step, 'Reports': 'Reports' was cut by maya at 2026-11-28T12:00:00Z "
+    assert any("broken: a part of the step, 'Reports': 'Reports' was cut by jonathan at 2026-11-28T12:00:00Z "
                "(version version-laptop-v2)" in ln for ln in lines)
-    assert "1. Open the calendar  [run it again]" in lines
-    assert any("changed since the run: new work 'task 2' for 'Calendar view', taken by Priya" in ln
+    assert "1. Open the background saver  [run it again]" in lines
+    assert any("changed since the run: new work 'task 2' for 'Background saver', taken by Emma" in ln
                and ln.endswith("[the change log]") for ln in lines)
-    assert any("filters.py touched for the first time by 'task 2' (Priya)" in ln for ln in lines)
-    assert "2. See the shift tables  [worked]" in lines
-    assert any(f"last run: maya at 2026-11-28T11:20:00Z, and {WORKED_NO_PROJECT}" in ln for ln in lines)
+    assert any("search.py touched for the first time by 'task 2' (Emma)" in ln for ln in lines)
+    assert "2. See the history  [worked]" in lines
+    assert any(f"last run: jonathan at 2026-11-28T11:20:00Z, and {WORKED_NO_PROJECT}" in ln for ln in lines)
     assert "What this cannot see:" in lines
     for line in demostate.CANNOT_SEE:
         assert f"  {line}" in lines
@@ -754,12 +754,12 @@ def test_the_command_prints_the_deadline_each_step_and_what_it_cannot_see(world,
 def test_the_command_with_cut_by_title_says_which_steps_it_would_break(world, clock, today, capsys):
     scene(world, clock)
     world.close_all()
-    code, out, _ = run_cli(capsys, world.laptop, "--cut", "Calendar view", "Reports")
+    code, out, _ = run_cli(capsys, world.laptop, "--cut", "Background saver", "Reports")
     assert code == 0
-    assert "A draft that cuts 'Calendar view', 'Reports':" in out
-    assert "  would break step 1, Open the calendar" in out
-    assert "  would break step 4, Drag a shift" in out
-    assert ("a part of the step, 'Drag-to-swap': 'Drag-to-swap' is nested under 'Calendar view', "
+    assert "A draft that cuts 'Background saver', 'Reports':" in out
+    assert "  would break step 1, Open the background saver" in out
+    assert "  would break step 4, Get a copy alert" in out
+    assert ("a part of the step, 'Copy alerts': 'Copy alerts' is nested under 'Background saver', "
             "which the cut drops") in out
     assert "  would break step 3, Open the reports" in out and "step 2" not in out.split("A draft that cuts")[1]
 
@@ -768,8 +768,8 @@ def test_the_command_cut_names_a_step_already_broken(world, clock, today, capsys
     laptop = scene(world, clock)
     sign_v2(world, laptop, clock, v2_text((SIGNIN,)))
     world.close_all()
-    code, out, _ = run_cli(capsys, world.laptop, "--cut", "Shift tables")
-    assert code == 0 and "step 2, See the shift tables: already broken, not by this cut" in out
+    code, out, _ = run_cli(capsys, world.laptop, "--cut", "History")
+    assert code == 0 and "step 2, See the history: already broken, not by this cut" in out
     assert "it would break no step that works now" in out
 
 
@@ -793,12 +793,12 @@ def test_the_command_show_query_prints_each_graph_read_and_names_the_other_sourc
 def test_the_command_reports_a_file_time_when_a_project_folder_is_given(world, clock, today, capsys, tmp_path):
     scene(world, clock)
     world.close_all()
-    root = project(tmp_path, **{"calendar.py": RUN_EPOCH + 120})
+    root = project(tmp_path, **{"watcher.swift": RUN_EPOCH + 120})
     _, out, _ = run_cli(capsys, world.laptop, "--project", root)
-    assert f"changed since the run: file calendar.py was changed in {root.resolve()} at 2026-11-28T11:22:00Z, " \
+    assert f"changed since the run: file watcher.swift was changed in {root.resolve()} at 2026-11-28T11:22:00Z, " \
            "after the run at 2026-11-28T11:20:00Z [on this laptop, by the file's modification time]" in out
     _, out, _ = run_cli(capsys, world.laptop, "--project", project(tmp_path, "empty"))
-    assert "not on this laptop (not checked): calendar.py" in out
+    assert "not on this laptop (not checked): watcher.swift" in out
 
 
 def test_the_command_says_no_deadline_when_the_demo_has_none(world, clock, today, capsys):
@@ -828,7 +828,7 @@ def test_the_command_refuses_a_part_it_does_not_know_an_unknown_idea_and_a_proje
 
 def test_the_command_refuses_more_than_one_idea_without_idea_and_reads_each_with_it(world, clock, today, capsys):
     laptop = scene(world, clock)
-    other = build_statement(MAYA, "laptop", "version-laptop-v9", "idea-laptop-i2", "another app", "r", "", (), (),
+    other = build_statement(JONATHAN, "laptop", "version-laptop-v9", "idea-laptop-i2", "another app", "r", "", (), (),
                             [("choice-laptop-other", "version-laptop-v9", "Other part")], "Other idea")
     assert world.submit(laptop, other).outcome == "accepted"
     world.close_all()
@@ -836,7 +836,7 @@ def test_the_command_refuses_more_than_one_idea_without_idea_and_reads_each_with
     assert (code, out) == (1, "")
     assert err == f"error: this copy has more than one idea ({IDEA}, idea-laptop-i2): give --idea ID\n"
     code, out, _ = run_cli(capsys, world.laptop, "--idea", IDEA)
-    assert code == 0 and "1. Open the calendar  [worked]" in out
+    assert code == 0 and "1. Open the background saver  [worked]" in out
     code, _, err = run_cli(capsys, world.laptop, "--idea", "idea-laptop-i2")
     assert code == 1 and err == "error: idea idea-laptop-i2 has no demo: no demo steps have been confirmed for it\n"
 
@@ -857,7 +857,7 @@ def test_the_command_works_while_up_runs_on_the_copy(world, clock, today, capsys
     world.close_all()
     up = ups(world.laptop, world.shared, L, every="30").ready()
     code, out, err = run_cli(capsys, world.laptop)
-    assert code == 0 and "1. Open the calendar  [worked]" in out and up.proc.poll() is None
+    assert code == 0 and "1. Open the background saver  [worked]" in out and up.proc.poll() is None
 
 
 # ---- a cut names a part of a version; what else it would do ----------------------------------------
@@ -866,9 +866,9 @@ def test_a_cut_of_a_nested_part_is_refused_naming_its_parent(world, clock):
     laptop = scene(world, clock)
     with pytest.raises(demostate.DemoStateError) as e:
         cut(laptop, DRAG)
-    assert str(e.value) == ("'Drag-to-swap' is nested under 'Calendar view': cut 'Calendar view', "
+    assert str(e.value) == ("'Copy alerts' is nested under 'Background saver': cut 'Background saver', "
                             "the part a change can drop")
-    with pytest.raises(demostate.DemoStateError, match="'Slot' is nested under 'Drag-to-swap'"):
+    with pytest.raises(demostate.DemoStateError, match="'Slot' is nested under 'Copy alerts'"):
         cut(laptop, "slot")  # a title is held to the same rule as an id
 
 
@@ -882,7 +882,7 @@ def test_the_command_refuses_a_nested_part_in_one_plain_line(world, clock, today
 
 def test_a_cut_lists_separately_the_steps_it_would_only_send_to_run_it_again(world, clock):
     # sign-in help sits under the needed sign-in and needs the widget: cutting the reports drops the
-    # widget under shift tables without breaking them
+    # widget under history without breaking them
     laptop = scene_with(world, clock, adds=[(HELP, SIGNIN, "Sign-in help")], needs=[(HELP, WIDGET)])
     r = cut(laptop, REPORTS)
     assert [b["id"] for b in r["breaks"]] == [S3] and r["already_broken"] == []
@@ -891,14 +891,14 @@ def test_a_cut_lists_separately_the_steps_it_would_only_send_to_run_it_again(wor
     [d] = again["dropped"]
     assert (d["part"]["id"], d["how"], d["cut_part"]["id"], d["nested"], d["version"]) == (
         WIDGET, "needed by a part nested under a needed part", REPORTS, True, None)
-    assert r["unaffected"] == 2  # the calendar and the drag steps
+    assert r["unaffected"] == 2  # the background saver and the copy alerts steps
 
 
 def test_the_command_cut_says_which_steps_it_would_send_to_run_it_again(world, clock, today, capsys):
     scene_with(world, clock, adds=[(HELP, SIGNIN, "Sign-in help")], needs=[(HELP, WIDGET)])
     world.close_all()
     _, out, _ = run_cli(capsys, world.laptop, "--cut", "Reports")
-    assert "  would send step 2, See the shift tables, to run it again, without breaking it" in out
+    assert "  would send step 2, See the history, to run it again, without breaking it" in out
     assert "    'Widget' is nested under 'Reports', which the cut drops (needed by a part nested under a needed part)" in out
 
 
@@ -918,7 +918,7 @@ def test_the_command_says_worked_means_nothing_recorded_in_the_graph_changed(wor
     scene(world, clock)
     world.close_all()
     _, out, _ = run_cli(capsys, world.laptop)
-    assert f"   last run: maya at 2026-11-28T11:20:00Z, and {WORKED_NO_PROJECT}" in out
+    assert f"   last run: jonathan at 2026-11-28T11:20:00Z, and {WORKED_NO_PROJECT}" in out
     assert "nothing under the step has changed since" not in out
     assert "This laptop's files were not compared: no project folder was given." in out.splitlines()
     _, out, _ = run_cli(capsys, world.laptop, "--project", project(tmp_path))
@@ -934,7 +934,7 @@ def test_work_with_no_agent_recorded_as_taking_it_says_so(world, clock, today, c
     assert c["who"] is None and c["recorded_through"] == "laptop-helper"
     world.close_all()
     _, out, _ = run_cli(capsys, world.laptop)
-    assert ("new work 'untaken' for 'Calendar view', no agent recorded as taking it, "
+    assert ("new work 'untaken' for 'Background saver', no agent recorded as taking it, "
             "record written through laptop-helper, this copy's helper identity") in out
     assert "taken by laptop-helper" not in out
 

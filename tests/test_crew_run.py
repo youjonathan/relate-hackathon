@@ -19,9 +19,9 @@ from test_event_statements import LN1, LN2, PAGE, SHA
 from test_hooks import rows
 from test_research_command import ready
 
-SIGNIN = "choice-laptop-signin"
-CHOICE_DRAG = "choice-laptop-drag"
-PROJECT_FILE = "app.py"
+SIGNIN = "choice-laptop-accountsignin"
+CHOICE_DRAG = "choice-laptop-copyalerts"
+PROJECT_FILE = "clipboard.py"
 
 
 @pytest.fixture
@@ -40,14 +40,14 @@ FULL = {
     "jobs": {
         "rules": {"1": {**ALL_DONE, "notes": [note("A judge's talk", address="https://example.org/judge", concerns=[LN1])]}},
         "field": {"1": {**ALL_DONE, "notes": [note("A close rival", address="https://example.org/rival", contradicts=[CAL])]}},
-        "problem": {"1": {**ALL_DONE, "notes": [note("A volunteer says so", address="https://example.org/forum", supports=[IDEA, LN1])]}},
-        "review-1": {"1": {**ALL_DONE, "notes": [note("The calendar will not scale", argument="The calendar needs one row per person.",
+        "problem": {"1": {**ALL_DONE, "notes": [note("A user says so", address="https://example.org/forum", supports=[IDEA, LN1])]}},
+        "review-1": {"1": {**ALL_DONE, "notes": [note("The background saver will not scale", argument="The background saver needs one row per person.",
                                                       contradicts=[CAL])]}},
-        "review-2": {"1": {**ALL_DONE, "notes": [note("Sign-in is a wall", argument="Nobody signs in to sign up.", contradicts=[SIGNIN]),
-                                                 note("Tables are fine", argument="The tables are small and clear.", supports=["choice-laptop-matching"])]}},
+        "review-2": {"1": {**ALL_DONE, "notes": [note("Sign-in is a wall", argument="Nobody makes an account to paste a copy.", contradicts=[SIGNIN]),
+                                                 note("Tables are fine", argument="The tables are small and clear.", supports=["choice-laptop-history"])]}},
         "judge": {"1": {**ALL_DONE, "notes": [note("Creativity", summary="20 of 25 - one clear idea", argument="Clear and new.", supports=[LN1]),
                                               note("Polish", summary="4 of 10 - rough edges", argument="Little polish yet.", contradicts=[LN2])],
-                        "marks": [{"thing": CAL, "target": LN1, "why": "the calendar is the idea"},
+                        "marks": [{"thing": CAL, "target": LN1, "why": "the background saver is the idea"},
                                   {"thing": "choice-laptop-nothing", "target": LN1, "why": "not a part"}]}}},
     "editor": {"text": "The notes mostly back the idea; the rival is close.", "valid": 4, "nested_part": 1, "bad_note": 1, "bad_part": 1,
                "bad_mark": 1}}
@@ -139,17 +139,17 @@ def test_a_whole_run_records_notes_of_every_stance_under_each_jobs_own_agent_and
     assert len(run["rules"]) <= 2000 and len(run["jobs"]) <= 2000
     links = rows(world, "MATCH (r:ResearchRun {id: $r})-[l:RUN_OF|STARTED_BY]->(t) RETURN type(l) AS link, t.id AS id, labels(t)[0] AS kind",
                  r=run["id"])
-    assert {(r["link"], r["id"]) for r in links} == {("RUN_OF", IDEA), ("RUN_OF", V1), ("STARTED_BY", hooks.named_id(world.laptop, "Person", "maya"))}
+    assert {(r["link"], r["id"]) for r in links} == {("RUN_OF", IDEA), ("RUN_OF", V1), ("STARTED_BY", hooks.named_id(world.laptop, "Person", "jonathan"))}
 
     # every note: FOUND_IN the run, NOTED by its job's own Agent, which WORKS_FOR the person
     found = rows(world, "MATCH (n:ResearchNote)-[:FOUND_IN]->(:ResearchRun {id: $r}) MATCH (a:Agent)-[:NOTED]->(n) "
                         "MATCH (a)-[:WORKS_FOR]->(p:Person) RETURN n.title AS title, n.address AS address, n.sha256 AS sha, a.id AS agent, "
                         "p.name AS person", r=run["id"])
-    assert len(found) == 8 and {f["person"] for f in found} == {"maya"}
+    assert len(found) == 8 and {f["person"] for f in found} == {"jonathan"}
     assert len({f["agent"] for f in found}) == 6
     # the runner made each job's Agent before the job started: tool `crew`, named for the job, so the hooks found it taken
     jobs_agents = {hooks.agent_item_id("laptop", j["session"], ""): name for name, j in state(world)["jobs"].items()}
-    agents = [a for a in rows(world, "MATCH (a:Agent)-[:WORKS_FOR]->(:Person {name: 'maya'}) RETURN a.id AS id, a.name AS name, a.tool AS tool")
+    agents = [a for a in rows(world, "MATCH (a:Agent)-[:WORKS_FOR]->(:Person {name: 'jonathan'}) RETURN a.id AS id, a.name AS name, a.tool AS tool")
               if a["id"] in jobs_agents]
     assert len(agents) == 6 and {a["tool"] for a in agents} == {"crew"}, agents
     assert all(a["name"] == f"crew {jobs_agents[a['id']]}" for a in agents), agents
@@ -160,7 +160,7 @@ def test_a_whole_run_records_notes_of_every_stance_under_each_jobs_own_agent_and
     assert stances == {"SUPPORTS", "CONTRADICTS", "CONCERNS"}
     by_title = {f["title"]: f for f in found}
     assert by_title["Sign-in is a wall"]["address"] == "crew:review-2" and len(by_title["Sign-in is a wall"]["sha"]) == 64
-    assert (world.laptop / "sources" / f"{by_title['Sign-in is a wall']['sha']}.txt").read_text() == "Nobody signs in to sign up."
+    assert (world.laptop / "sources" / f"{by_title['Sign-in is a wall']['sha']}.txt").read_text() == "Nobody makes an account to paste a copy."
     assert by_title["A close rival"]["sha"] == ""
 
     # the job folders: outside the copy and the project, hooks in record mode, the two wrappers
@@ -209,10 +209,10 @@ def test_a_whole_run_records_notes_of_every_stance_under_each_jobs_own_agent_and
     assert report["text"].splitlines()[-1] == ("Checked by the runner: 3 suggestions and 1 mark kept; 6 dropped "
                                                 "(an id not in this run, or not valid).")
     suggestions = json.loads(report["suggestions"])
-    assert len(suggestions) == 3 and all(s["based_on"] and set(s["goes"]) <= {CAL, SIGNIN, "choice-laptop-matching"} for s in suggestions)  # top-level parts only
+    assert len(suggestions) == 3 and all(s["based_on"] and set(s["goes"]) <= {CAL, SIGNIN, "choice-laptop-history"} for s in suggestions)  # top-level parts only
     note_ids = {r["id"] for r in rows(world, "MATCH (n:ResearchNote) RETURN n.id AS id")}
     assert all(set(s["based_on"]) <= note_ids for s in suggestions)
-    assert json.loads(report["marks"]) == [{"thing": CAL, "target": LN1, "why": "the calendar is the idea"}]
+    assert json.loads(report["marks"]) == [{"thing": CAL, "target": LN1, "why": "the background saver is the idea"}]
     assert json.loads((folder / "report.json").read_text())["dropped"] == 6
     stopped(world)
 

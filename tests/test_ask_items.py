@@ -15,7 +15,7 @@ from gatekeeper import appwrites, hooks, keys, queuestate
 from gatekeeper.copy import Copy, install_slip
 from test_always_on import ENV, items_of, ups, wait_for  # noqa: F401  (ups is a fixture)
 from test_app_writes import App, Page, world  # noqa: F401  (world is a fixture)
-from test_changes import L, MAYA
+from test_changes import L, JONATHAN
 from test_research_notes import helper_slip_text
 
 AGENT = "agent-laptop-89abcdef01234567"
@@ -29,7 +29,7 @@ def on(monkeypatch):
     monkeypatch.setitem(ENV, "RELATE_SWITCHES_ON", "carry_over")
 
 
-def build(world, ups, person=MAYA):
+def build(world, ups, person=JONATHAN):
     data = helper_slip_text(L, "laptop", world.helper_keys[L][1], hooks.SLIP_LINES, 2)
     install_slip(Copy.open(world.laptop), data, keys.sign(world.owner, data))
     up = ups(world.laptop, world.shared, L, every="30").ready()
@@ -62,12 +62,12 @@ def submit(app, request):
 def write_ask(app, ask=ASK, what=WHAT, at_after=0):
     """An Ask the way the hook writes it: the item and `Agent ASKED Ask` (the agent once)."""
     if ask == ASK:
-        submit(app, {"action": "add_item", "kind": "Agent", "item_id": AGENT, "fields": {"name": "priya-claude-1", "tool": "claude-code"}})
+        submit(app, {"action": "add_item", "kind": "Agent", "item_id": AGENT, "fields": {"name": "emma-claude-1", "tool": "claude-code"}})
     submit(app, {"action": "add_item", "kind": "Ask", "item_id": ask,
                  "fields": {"action": "publish", "match": "npm-publish", "what": what}})
     submit(app, {"action": "add_link", "link": "ASKED", "from_id": AGENT, "to_id": ask})
     if app.page.get("/api/switches")[1].get("carry_over"):   # the page's read-only copy of the graph catches up
-        wait_for(lambda: any(f"ask:{ask}" == i["id"] and "priya-claude-1" in i["title"]
+        wait_for(lambda: any(f"ask:{ask}" == i["id"] and "emma-claude-1" in i["title"]
                              for i in app.page.get("/api/queue")[1]["items"]), "the ask in the queue")
 
 
@@ -113,7 +113,7 @@ def test_an_ask_the_hook_wrote_is_an_item_with_class_pattern_and_command(app):
     assert ids == [f"ask:{ASK}"]
     [item] = got["items"]
     assert item["kind"] == "ask" and item["helper_waiting"] is True and got["waiting"] is True
-    assert "priya-claude-1" in item["title"] and "publish something" in item["title"]
+    assert "emma-claude-1" in item["title"] and "publish something" in item["title"]
     assert "publish" in item["title"] and "npm-publish" in item["title"] and WHAT in item["title"]
     assert item["ask"] == {"action": "publish", "match": "npm-publish", "what": WHAT}
     assert "Always for this team" in item["why"] and "npm-publish" in item["why"]
@@ -122,7 +122,7 @@ def test_an_ask_the_hook_wrote_is_an_item_with_class_pattern_and_command(app):
 def test_the_chat_shows_it_first_with_the_rights_docs_three_answers(app):
     write_ask(app)
     m = chat_item(app)
-    assert m is not None and m["text"].startswith("The team’s call: priya-claude-1 wants to publish something")
+    assert m is not None and m["text"].startswith("The team’s call: emma-claude-1 wants to publish something")
     assert "npm-publish" in m["text"] and WHAT in m["text"]
     assert [(b["id"], b["label"]) for b in m["buttons"]] == [
         ("opt:once", "Allow once"), ("opt:always", "Always for this team"), ("opt:no", "No"), ("notyet", "Not yet")]
@@ -144,7 +144,7 @@ def test_each_answer_makes_an_unsigned_ask_answer_draft(app, answer):
     write_ask(app)
     status, draft = app.page.post("/api/asks/drafts", {"ask": ASK, "answer": answer, "words": "fine"})
     assert status == 201 and draft["ok"] and draft["id"].startswith("askanswer-laptop-"), draft
-    assert json.loads(draft["statement"]) == {"what": "ask answer", "person": MAYA, "copy": "laptop", "askanswer": draft["id"],
+    assert json.loads(draft["statement"]) == {"what": "ask answer", "person": JONATHAN, "copy": "laptop", "askanswer": draft["id"],
                                               "ask": ASK, "answer": answer, "words": "fine", "replaces": ""}
     assert (app.world.laptop / "drafts" / f"{draft['id']}.json").is_file()
     app.up.stop()
@@ -162,7 +162,7 @@ def test_signing_the_draft_writes_the_answer_and_the_item_goes_away(app):
     assert status == 201, draft
     assert queue_ids(app)[0] == [f"ask:{ASK}"]   # a draft alone does not answer
     shown = app.confirm(draft["id"])
-    assert shown["statement"] == draft["statement"] and shown["person"] == MAYA
+    assert shown["statement"] == draft["statement"] and shown["person"] == JONATHAN
     status, out = app.sign(draft["id"])
     assert status == 200 and out["outcome"] == "accepted", out
     wait_for(lambda: queue_ids(app)[0] == [], "the answered ask to leave the queue")
@@ -237,7 +237,7 @@ def test_a_later_ask_after_a_used_once_shows_again(app):
     write_ask(app, ask=LATER)   # the hook's next generation of the same command, written when the once was used
     ids, got = queue_ids(app)
     assert ids == [f"ask:{LATER}"] and got["items"][0]["ask"]["what"] == WHAT
-    assert chat_item(app)["text"].startswith("The team’s call: priya-claude-1 wants to publish something")
+    assert chat_item(app)["text"].startswith("The team’s call: emma-claude-1 wants to publish something")
     status, again = app.page.post("/api/asks/drafts", {"ask": LATER, "answer": "no"})
     assert status == 201, again
 
@@ -267,7 +267,7 @@ def test_a_stale_draft_is_not_confirmed_after_the_ask_was_answered(app):
 
 
 def set_dismissed_at(app, key, minutes_ago):
-    path = app.world.laptop / "talk" / "next" / f"{MAYA}.json"
+    path = app.world.laptop / "talk" / "next" / f"{JONATHAN}.json"
     state = json.loads(path.read_text(encoding="utf-8"))
     then = datetime.now(timezone.utc) - timedelta(minutes=minutes_ago)
     state["dismissed"][key] = then.strftime("%Y-%m-%dT%H:%M:%SZ")

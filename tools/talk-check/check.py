@@ -6,7 +6,7 @@ Run from the repo root:
 It plays demo/sessions/example whole into a new folder under $TMPDIR, gives the played copy a helper that may
 record (tools/talk-check/make_helper.py), runs `up` on it, the stand-in for Anthropic (tests/talk_standin.py: no
 key, no real call) and the page server on a port from 8990 up with RELATE_SWITCHES_ON=talk,questions, and opens the
-app as Maya in headless Chromium at --size (default 1440 x 900) and --scale (default 1). Every program it starts has TZ=UTC. It takes talk-waits, talk-after, talk-next,
+app as Jonathan in headless Chromium at --size (default 1440 x 900) and --scale (default 1). Every program it starts has TZ=UTC. It takes talk-waits, talk-after, talk-next,
 talk-you, talk-demo, talk-hidden, talk-wide and talk-draft (a change Talk drafted, open in New change), then product-off and demo-off from a second page server with the
 talk switch off, checks in the page's DOM what each must show, prints one line per check and exits 1 on any FAIL.
 Everything it starts is stopped by process id (tools/talk-check/README.md). It reuses tools/screen-stills/stills.py.
@@ -109,7 +109,7 @@ def run(args):
               "ANTHROPIC_API_KEY": FAKE_KEY, "RELATE_ANTHROPIC_URL": "http://127.0.0.1:%d/v1/messages" % sport}
     port = free_port_from(8991 if sport == 8990 else 8990)
     play, server, folder = S.play_and_serve("talk", S.PACE_ALL, port, extra_env=env_on, clock=CLOCK)
-    copy = os.path.join(folder, "maya")
+    copy = os.path.join(folder, "jonathan")
     S.wait_until(lambda: play.poll() is not None, "the play to end", 60, 0.2)
     helper = subprocess.run([os.path.join(REPO, ".venv/bin/python"), os.path.join(REPO, "tools/talk-check/make_helper.py"), copy, "talk-check-helper"],
                             cwd=REPO, env=dict(os.environ, PYTHONPATH="src", DO_NOT_TRACK="1", TZ="UTC"), capture_output=True, text=True)
@@ -142,7 +142,7 @@ def run(args):
     server_off = S.start("page server with talk off on port %d" % port_off,
                          ["-c", "import sys; from datetime import datetime, timezone; from gatekeeper import demostate, pageserver; "
                                 "demostate.utcnow = lambda: %s; sys.exit(pageserver.main(sys.argv[1:]))" % CLOCK,
-                          copy, "--port", str(port_off), "--person", "maya"],
+                          copy, "--port", str(port_off), "--person", "jonathan"],
                          log_path=os.path.join(folder, "pageserver-off.log"), extra_env=env_off)
     S.wait_until(lambda: _answers(port_off), "the talk-off page server", 40, 0.2)
     check(S.get_json(port_off, "/api/switches").get("talk") is False, "the second page server answers talk switched off")
@@ -172,43 +172,43 @@ def run(args):
             # 1. the question waits
             p = js(page, PROBE)
             check(p["open"] and p["conv"] == "team" and p["activeTab"].strip().startswith("Team"), "waits: body.td-open, the Team conversation is open")
-            check(p["who"].startswith("Maya") and p["who"].endswith(("see this", "sees this")),
-                  "waits: the line names the admitted people (%r; the saved example admits only Maya)" % p["who"])
+            check(p["who"].startswith("Jonathan") and p["who"].endswith(("see this", "sees this")),
+                  "waits: the line names the admitted people (%r; the saved example admits only Jonathan)" % p["who"])
             asked = [b for b in p["bubbles"] if b.startswith("Who takes") or "Who takes" in b]
-            check(len(asked) == 1 and "Texts" in asked[0], "waits: the opening item asks 'Who takes Texts?' (%r)" % (asked[:1],))
-            check(len(p["buttons"]) >= 3 and "Not yet" in p["buttons"] and any(b.startswith(("priya-claude", "theo-codex")) for b in p["buttons"]),
+            check(len(asked) == 1 and "Keyboard row" in asked[0], "waits: the opening item asks 'Who takes Keyboard row?' (%r)" % (asked[:1],))
+            check(len(p["buttons"]) >= 3 and "Not yet" in p["buttons"] and any(b.startswith(("emma-claude", "matthew-codex")) for b in p["buttons"]),
                   "waits: reply buttons for the free helpers and Not yet (%s)" % ", ".join(p["buttons"]))
             check(p["edits"] == 0 and p["briefAny"] == 0 and p["editBtn"] == [], "waits: no brief box before the tap (%d boxes, %d mentions of a brief)" % (p["edits"], p["briefAny"]))
             check(any(n.endswith("more things wait.") for n in p["notes"]), "waits: the note line 'N more things wait.' shows (%s)" % p["notes"])
-            check(p["marked"] == 0 and p["mine"] == [], "waits: no reply button is marked and nothing of Maya's is shown yet")
+            check(p["marked"] == 0 and p["mine"] == [], "waits: no reply button is marked and nothing of Jonathan's is shown yet")
             check(p["dots"] == 1 and p["dotOn"] == ["you"], "waits: one amber dot, on You (dots %d on %s)" % (p["dots"], p["dotOn"]))
             check(p["hide"] == 1 and p["box"] == 1, "waits: Hide and the box at the foot are there")
             shoot(page, out, "talk-waits", "Product, Team open, the item waiting")
 
-            # 2. Maya taps a helper's button
-            tap = next(b for b in p["buttons"] if b.startswith("priya-claude"))
+            # 2. Jonathan taps a helper's button
+            tap = next(b for b in p["buttons"] if b.startswith("emma-claude"))
             page.click('.tc-pill[data-tc-reply]:has-text("%s")' % tap)
             S.wait_until(lambda: any(b.startswith("Handed") for b in js(page, PROBE)["bubbles"]), "the agent's 'Handed' line", 40, 0.2)
             S.wait_until(lambda: any(b.startswith("Next:") for b in js(page, PROBE)["bubbles"]), "the agent's 'Next' step", 40, 0.2)
             S.nap(1.0)
             q = js(page, PROBE)
-            check(tap in q["mine"], "after: her tap shows as her own message (%s)" % q["mine"])
+            check(tap in q["mine"], "after: his tap shows as her own message (%s)" % q["mine"])
             handed = [b for b in q["bubbles"] if b.startswith("Handed")]
-            check(len(handed) == 1 and "Texts" in handed[0], "after: the agent says 'Handed Texts ...' (%r)" % (handed[:1],))
-            gone = js(page, "() => { const b = [...document.querySelectorAll('.td .tc-b')].find(x => /Who takes Texts/.test(x.textContent));"
+            check(len(handed) == 1 and "Keyboard row" in handed[0], "after: the agent says 'Handed Keyboard row ...' (%r)" % (handed[:1],))
+            gone = js(page, "() => { const b = [...document.querySelectorAll('.td .tc-b')].find(x => /Who takes Keyboard row/.test(x.textContent));"
                             " return !b || !b.closest('.tc-col').querySelector('.tc-pills'); }")
-            check(gone, "after: the Texts question's reply buttons are gone (the next item's, for Groundwork, may follow: %s)" % q["buttons"])
+            check(gone, "after: the Keyboard row question's reply buttons are gone (the next item's, for Groundwork, may follow: %s)" % q["buttons"])
             order = js(page, "() => [...document.querySelectorAll('.td .tc-b')].map(b => b.classList.contains('tc-me') || !!b.closest('.tc-me'))")
             first_me = order.index(True) if True in order else -1
             check(first_me >= 0 and any(b.startswith("Handed") for b in q["bubbles"][first_me:]), "after: the agent's line comes after her tap")
             check(q["briefAny"] == 1 and q["briefNotes"] == 1 and q["edits"] == 0 and q["editBtn"] == ["Edit the brief"],
                   "after: the brief shows once, as its grey note, with one small 'Edit the brief' button and no box (%d mentions, %d boxes, buttons %s)" % (q["briefAny"], q["edits"], q["editBtn"]))
             nxt = [b for b in q["bubbles"] if b.startswith("Next:")]
-            check(len(nxt) == 1 and nxt[0].startswith("Next: Groundwork has no builder, and theo-codex-1 is still free. After that, ") and nxt[0].endswith(" for the team."),
+            check(len(nxt) == 1 and nxt[0].startswith("Next: Groundwork has no builder, and matthew-codex-1 is still free. After that, ") and nxt[0].endswith(" for the team."),
                   "after: the agent says the Next step (%r)" % (nxt[:1],))
             check(q["buttons"] == ["Go on", "Later"], "after: the Next step has the reply pills Go on and Later (%s)" % q["buttons"])
-            check(not any("priya-claude" in b and b != tap for b in q["buttons"]) and not any("priya-claude" in b for b in q["bubbles"] if b.startswith("Next:") or "Who takes Groundwork" in b),
-                  "after: priya-claude is not offered again for Groundwork")
+            check(not any("emma-claude" in b and b != tap for b in q["buttons"]) and not any("emma-claude" in b for b in q["bubbles"] if b.startswith("Next:") or "Who takes Groundwork" in b),
+                  "after: emma-claude is not offered again for Groundwork")
             check(q["dots"] <= 1 and q["dotOn"] in ([], ["you"]), "after: at most one amber dot (%d on %s)" % (q["dots"], q["dotOn"]))
             shoot(page, out, "talk-after", "Product, after the tap")
 
@@ -217,37 +217,37 @@ def run(args):
             S.wait_until(lambda: any("Who takes Groundwork" in b for b in js(page, PROBE)["bubbles"]), "the Groundwork question", 40, 0.2)
             S.nap(1.0)
             g = js(page, PROBE)
-            check(g["buttons"] == ["theo-codex-1", "Not yet"], "next: Go on shows the full question with theo-codex-1 and Not yet only (%s)" % g["buttons"])
-            check("Go on" in g["mine"], "next: her 'Go on' shows as her own message (%s)" % g["mine"])
+            check(g["buttons"] == ["matthew-codex-1", "Not yet"], "next: Go on shows the full question with matthew-codex-1 and Not yet only (%s)" % g["buttons"])
+            check("Go on" in g["mine"], "next: his 'Go on' shows as his own message (%s)" % g["mine"])
             check(g["edits"] == 0, "next: still no brief box before the tap")
             seq = js(page, "() => [...document.querySelectorAll('.td .tc-b')].map(b => b.textContent.trim())")
 
             def at(prefix, start=0):
                 return next((i for i in range(start, len(seq)) if seq[i].startswith(prefix) or seq[i].endswith(prefix)), -1)
-            i_q = at("Who takes Texts?")
+            i_q = at("Who takes Keyboard row?")
             i_tap = at(tap, i_q + 1)
             i_handed = at("Handed", i_tap + 1)
             i_next = at("Next:", i_handed + 1)
             i_go = at("Go on", i_next + 1)
             i_gq = at("Who takes Groundwork?", i_go + 1)
             check(0 <= i_q < i_tap < i_handed < i_next < i_go < i_gq,
-                  "order: the Texts question, her tap, 'Handed', 'Next', 'Go on', the Groundwork question (at %s)" % [i_q, i_tap, i_handed, i_next, i_go, i_gq])
+                  "order: the Keyboard row question, his tap, 'Handed', 'Next', 'Go on', the Groundwork question (at %s)" % [i_q, i_tap, i_handed, i_next, i_go, i_gq])
             check(js(page, "() => { const rows = [...document.querySelectorAll('.td .tc-col')];"
                            " const has = (re) => { const r = rows.find(x => re.test(x.textContent)); return r ? r.querySelectorAll('.tc-pill').length : -1; };"
-                           " return [has(/Who takes Texts/), has(/Next: Groundwork/)]; }") == [0, 0],
-                  "order: the answered Texts question and the 'Next' turn have no live buttons")
+                           " return [has(/Who takes Keyboard row/), has(/Next: Groundwork/)]; }") == [0, 0],
+                  "order: the answered Keyboard row question and the 'Next' turn have no live buttons")
             shoot(page, out, "talk-next", "Product, after Go on")
 
-            # 3. Maya's own chat
+            # 3. Jonathan's own chat
             page.click('.td-tab[data-tab="you"]')
             S.wait_until(lambda: js(page, PROBE)["conv"] == "you", "the You conversation", 20, 0.2)
             S.nap(1.2)
             y = js(page, PROBE)
             check(y["who"] == "Only you see this", "you: the line reads 'Only you see this' (%r)" % y["who"])
-            check(y["dots"] == 0, "you: no amber dot in Maya's own chat (%d)" % y["dots"])
+            check(y["dots"] == 0, "you: no amber dot in Jonathan's own chat (%d)" % y["dots"])
             said = js(page, "() => (document.querySelector('.td-body') || {}).innerText || ''")
             check(y["open"] and "demo step" in said.lower() and "Open the demo" in said, "you: body.td-open, and the demo check lines show with 'Open the demo'")
-            shoot(page, out, "talk-you", "Maya's own chat")
+            shoot(page, out, "talk-you", "Jonathan's own chat")
 
             # 4. Demo with the chat docked
             page.click('.td-tab[data-tab="team"]')
@@ -295,7 +295,7 @@ def run(args):
             page.click('.td-tab[data-tab="team"]')   # a question asked in Team is shared, and its drafted change is shown there
             S.wait_until(lambda: js(page, PROBE)["conv"] == "team", "the Team conversation", 20, 0.2)
             links = js(page, "() => document.querySelectorAll('.td a.tc-open').length")   # an earlier turn may hold one already: the new one is the last
-            page.fill("#td-in", "Drop Dashboard")
+            page.fill("#td-in", "Drop Pins")
             page.click('[data-td="ask"]')
             S.wait_until(lambda: js(page, "() => document.querySelectorAll('.td a.tc-open').length") > links, "the drafted change's 'Open in New change' link", 60, 0.2)
             href = js(page, "() => { var a = document.querySelectorAll('.td a.tc-open'); return a[a.length - 1].getAttribute('href'); }")
@@ -306,8 +306,8 @@ def run(args):
             dr = js(page, "() => ({hash: location.hash, accept: !!document.querySelector('[data-nw=sg-all]'), review: !!document.querySelector('[data-nw=review]'),"
                           " text: (document.querySelector('.main') || {innerText: ''}).innerText})")
             after = len(S.get_json(port, "/api/changes")["changes"])
-            check(dr["hash"].startswith("#/new/suggested/") and dr["accept"] and dr["review"] and "Dashboard" in dr["text"] and after == before,
-                  "draft: the drafted cut of Dashboard waits in New change, Accept all and Review there, nothing confirmed (%s; versions %d, then %d)" % (dr["hash"], before, after))
+            check(dr["hash"].startswith("#/new/suggested/") and dr["accept"] and dr["review"] and "Pins" in dr["text"] and after == before,
+                  "draft: the drafted cut of Pins waits in New change, Accept all and Review there, nothing confirmed (%s; versions %d, then %d)" % (dr["hash"], before, after))
             shoot(page, out, "talk-draft", "New change holding the change Talk drafted, not confirmed")
             context.close()
 

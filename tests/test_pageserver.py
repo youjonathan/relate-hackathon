@@ -92,7 +92,7 @@ def test_every_address_answers(server):
         assert status == 200, (path, body)
         got[path] = json.loads(body)
         assert got[path]["coverage"], path
-    assert got["/api/copies"]["copy"] == "maya-laptop"
+    assert got["/api/copies"]["copy"] == "jonathan-laptop"
     assert [c["id"] for c in got["/api/changes"]["changes"]] == ["version-2", "version-1"]
     assert got["/api/changes/version-2"]["coverage"] == "5 of 5 helpers with work sorted; 3 of 5 have heard version-2; 1 cannot hear"
     assert got["/api/helpers"]["coverage"].startswith("5 of 5 helpers")
@@ -210,7 +210,7 @@ def test_a_route_that_sorts_answers_its_last_good_answer_when_the_store_keeps_ch
 
 
 APP = ROOT / "src" / "gatekeeper" / "app"
-SCREENS = ("graph", "product", "change", "helpers", "new", "notes", "demo", "event", "research", "talk", "question")
+SCREENS = ("graph", "product", "change", "helpers", "new", "notes", "demo", "event", "agents", "research", "talk", "question")
 STATIC = {"index.html": "text/html", "look.css": "text/css", "app.js": "text/javascript", "invite.js": "text/javascript", "invite.css": "text/css", "queue.js": "text/javascript",
           "queue.css": "text/css", "talk-next.js": "text/javascript", "talk-next.css": "text/css",
           "talk-record.js": "text/javascript", "talk-record.css": "text/css",
@@ -298,13 +298,13 @@ def test_copies_carries_person_unset_and_set(server, tmp_path):
     status, body = call(port, "/api/copies")
     assert status == 200 and json.loads(body)["person"] is None
     from gatekeeper.pageserver import make_server
-    with_person = make_server(make_copy(tmp_path / "copy"), 0, person="maya")
+    with_person = make_server(make_copy(tmp_path / "copy"), 0, person="jonathan")
     thread = threading.Thread(target=with_person.serve_forever, daemon=True)
     thread.start()
     try:
         status, body = call(with_person.server_address[1], "/api/copies")
-        assert status == 200 and json.loads(body)["person"] == "maya"
-        assert json.loads(body)["copy"] == "maya-laptop"  # the rest of the answer is as before
+        assert status == 200 and json.loads(body)["person"] == "jonathan"
+        assert json.loads(body)["copy"] == "jonathan-laptop"  # the rest of the answer is as before
     finally:
         with_person.shutdown()
         thread.join(timeout=10)
@@ -380,9 +380,9 @@ def lit(out):
 def test_app_js_side_bar_and_panel_agree_on_the_laptops_in_a_replay():
     out = run_app({"own": 0, "replay": True})
     # the replay's copy is left out; the laptop it replays is listed once, in its place, as this laptop
-    assert out["sb"].count('class="lap"') == 3 and "maya-laptop-replay" not in out["sb"]
+    assert out["sb"].count('class="lap"') == 3 and "jonathan-laptop-replay" not in out["sb"]
     assert out["sb"].count("this laptop") == 1
-    assert 'maya-laptop<span class="st">this laptop</span>' in out["sb"]
+    assert 'jonathan-laptop<span class="st">this laptop</span>' in out["sb"]
     assert "Synced across 3 laptops" in out["sb"]
     card = run_app({"own": 0, "replay": True, "verAt": "2026-11-28T12:00:40Z"})["els"]["props"]  # nobody late: the change card
     assert "3 AI helpers, 3 laptops" in card
@@ -390,14 +390,14 @@ def test_app_js_side_bar_and_panel_agree_on_the_laptops_in_a_replay():
 
 def test_app_js_lists_a_real_laptop_that_has_only_read_its_teammates_records():
     out = run_app({"own": 0})   # no records of its own, reads three others, not a replay
-    assert out["sb"].count('class="lap"') == 4 and "maya-desk" in out["sb"]
+    assert out["sb"].count('class="lap"') == 4 and "jonathan-desk" in out["sb"]
     assert "Synced across 4 laptops" in out["sb"]
 
 
 def test_app_js_version_tag_comes_from_bloom_and_is_left_out_without_it():
     assert '<span class="tag">v2</span>' in run_app()["els"]["props"]
     without = run_app({"bloom": {"versionNumber": False}})["els"]["props"]
-    assert 'class="tag"' not in without and "Volunteers sign up by text" in without
+    assert 'class="tag"' not in without and "You paste copies from the…" in without
 
 
 def test_app_js_draws_again_every_second_with_a_fresh_view():
@@ -436,9 +436,9 @@ def test_app_js_asks_bloom_to_clear_its_own_area_and_never_empties_it():
 
 def test_the_graph_names_the_signer_and_the_program_by_the_display_rules():
     card = run_app({"verAt": "2026-11-28T12:00:40Z"})["els"]["props"]
-    assert '<span class="av">M</span>Maya at 12:00' in card and "maya at" not in card
-    late = run_app()["els"]["props"]   # the late helper's panel: theo's helper runs claude-code on theo-laptop
-    assert "Claude Code, on theo-laptop" in late and "claude-code" not in late
+    assert '<span class="av">J</span>Jonathan at 12:00' in card and "jonathan at" not in card
+    late = run_app()["els"]["props"]   # the late helper's panel: matthew's helper runs claude-code on matthew-laptop
+    assert "Claude Code, on matthew-laptop" in late and "claude-code" not in late
 
 
 # ---- the frame: routes, watches, links, the foot row ----
@@ -453,12 +453,12 @@ PROBE = r"""
     draw: function (el, ctx) {
       var U = App.util;
       el.innerHTML = '<pre>' + JSON.stringify({ route: ctx.route, params: ctx.params, keys: Object.keys(ctx),
-        names: [U.personName('maya'), U.personName('McCoy'), U.personName('Maya'), U.personName('maya-two'), U.personName(null)],
+        names: [U.personName('jonathan'), U.personName('McCoy'), U.personName('Jonathan'), U.personName('jonathan-two'), U.personName(null)],
         programs: [U.programName('claude-code'), U.programName('codex'), U.programName('opencode'), U.programName('other-tool')],
         number: [U.versionNumber(ctx.versions, ctx.ver && ctx.ver.id), U.versionNumber(ctx.versions, 'nope'),
                  U.versionNumber([{ id: 'a', replaces: ['b'] }, { id: 'b', replaces: ['c'] }, { id: 'c', replaces: [] }], 'a')],
-        mine: (ctx.helpers ? ctx.helpers.helpers : []).map(function (h) { return U.isMine(h); }).concat([U.isMine({ laptop: 'maya-desk' }), U.isMine({ laptop: 'x' })]),
-        owner: [U.ownerOf({ person: 'theo' }), U.ownerOf({}), U.ownerOf(null)], letter: U.helperLetter({ person: 'theo', name: 'x' }) + U.helperLetter({ name: 'Zed' }),
+        mine: (ctx.helpers ? ctx.helpers.helpers : []).map(function (h) { return U.isMine(h); }).concat([U.isMine({ laptop: 'jonathan-desk' }), U.isMine({ laptop: 'x' })]),
+        owner: [U.ownerOf({ person: 'matthew' }), U.ownerOf({}), U.ownerOf(null)], letter: U.helperLetter({ person: 'matthew', name: 'x' }) + U.helperLetter({ name: 'Zed' }),
         person: ctx.person, thisLaptop: ctx.thisLaptop }) + '</pre>';
     }
   });
@@ -518,16 +518,16 @@ def test_an_empty_hash_opens_product_once_product_is_built(probe):
 
 
 def test_the_screen_gets_every_ctx_key_and_the_util_rules(probe):
-    out = run_app({"hash": "#/product", "person": "maya"}, probe)
+    out = run_app({"hash": "#/product", "person": "jonathan"}, probe)
     got = probed(out)
     assert got["keys"] == ["route", "params", "ver", "versions", "graph", "work", "now", "lateCount", "longestLate",
                            "copies", "helpers", "person", "thisLaptop"]
-    assert got["person"] == "maya" and got["thisLaptop"] == "maya-desk"
-    assert got["names"] == ["Maya", "McCoy", "Maya", "Maya-two", ""]
+    assert got["person"] == "jonathan" and got["thisLaptop"] == "jonathan-desk"
+    assert got["names"] == ["Jonathan", "McCoy", "Jonathan", "Jonathan-two", ""]
     assert got["programs"] == ["Claude Code", "Codex", "OpenCode", "other-tool"]
     assert got["number"] == [1, None, 3]
-    assert got["mine"] == [False, False, True, True, False]   # maya's helper; a helper with no person on this laptop
-    assert got["owner"] == ["theo", None, None] and got["letter"] == "TZ"
+    assert got["mine"] == [False, False, True, True, False]   # jonathan's helper; a helper with no person on this laptop
+    assert got["owner"] == ["matthew", None, None] and got["letter"] == "MZ"
 
 
 def test_app_watch_fetches_now_and_on_its_time_and_stops_when_the_screen_is_left(probe):
@@ -677,11 +677,11 @@ def test_each_stub_shows_the_frame_its_top_bar_and_the_not_built_line(STUBS):
 
 
 def test_the_foot_row_shows_the_person_above_the_synced_line_or_nothing():
-    out = run_app({"person": "maya"})
-    me = '<div class="me"><span class="av">M</span>Maya<span class="st">you</span></div>'
+    out = run_app({"person": "jonathan"})
+    me = '<div class="me"><span class="av">J</span>Jonathan<span class="st">you</span></div>'
     assert me in out["sb"] and out["sb"].index(me) < out["sb"].index("Synced across")
     assert 'class="me"' not in run_app()["sb"]
-    assert "Theo" in run_app({"person": "theo"})["sb"] and "you</span>" in run_app({"person": "theo"})["sb"]
+    assert "Matthew" in run_app({"person": "matthew"})["sb"] and "you</span>" in run_app({"person": "matthew"})["sb"]
 
 
 def drawn(out):
@@ -706,9 +706,9 @@ def test_the_graph_screen_leaves_its_drawing_and_the_opening_light_does_not_play
 
 def test_the_graph_keeps_its_drawing_while_the_newest_versions_graph_is_on_its_way():
     new = "version-laptop-new"
-    first = {"changes": [{"id": "version-laptop-q7x2k9ab", "sentence": "Volunteers sign up by text", "idea": "Shift Match",
-                          "signer": "maya", "at": "2026-11-28T12:00:00Z", "current": True, "replaces": []}]}
-    second = {"changes": [{"id": new, "sentence": "Sign up by app", "idea": "Shift Match", "signer": "maya",
+    first = {"changes": [{"id": "version-laptop-q7x2k9ab", "sentence": "You paste earlier copies", "idea": "Clipboard",
+                          "signer": "jonathan", "at": "2026-11-28T12:00:00Z", "current": True, "replaces": []}]}
+    second = {"changes": [{"id": new, "sentence": "Save copies in an app", "idea": "Clipboard", "signer": "jonathan",
                            "at": "2026-11-28T12:05:00Z", "current": True, "replaces": ["version-laptop-q7x2k9ab"]}] + first["changes"]}
     second["changes"][1] = dict(second["changes"][1], current=False)
     out = run_app({"answers": {"/api/changes": [first, second]}, "steps": [{"fire": 1000}, {"fire": 1000}, {"interval": True}]})
@@ -812,7 +812,7 @@ def test_sign_draft_gives_a_plain_reason_when_the_server_refuses_the_challenge(p
     out = run_app(sign_spec(challenge=refused), passkey)
     assert out["values"][0] == {"ok": False, "reason": "the steps name a part that is not live", "passkey": False}
     assert [p["path"] for p in out["posted"]] == ["/api/drafts/d%201/challenge"] and out["values"][1] == []   # no passkey asked
-    slip = {"$status": 403, "$body": {"ok": False, "reason": "no person slip for maya on this copy"}}
+    slip = {"$status": 403, "$body": {"ok": False, "reason": "no person slip for jonathan on this copy"}}
     out = run_app(sign_spec(challenge=slip), passkey)
     assert out["values"][0]["ok"] is False and out["values"][0]["passkey"] is True and out["values"][1] == []
     bare = run_app(sign_spec(challenge={"$status": 500, "$body": None}), passkey)
@@ -869,7 +869,7 @@ def test_sign_draft_in_the_desktop_app_maps_a_refusal_and_a_failure_to_its_own_s
     spec = sign_spec(pre=DESKTOP_JS + 'window.confirmAnswer = {ok: false, reason: "Not confirmed: you pressed Cancel."}')
     out = run_app(spec, passkey)
     assert out["values"][1] == {"ok": False, "reason": "Not confirmed: you pressed Cancel.", "passkey": False}
-    spec = sign_spec(pre=DESKTOP_JS + 'window.confirmAnswer = {ok: false, reason: "no person slip for maya on this copy"}')
+    spec = sign_spec(pre=DESKTOP_JS + 'window.confirmAnswer = {ok: false, reason: "no person slip for jonathan on this copy"}')
     assert run_app(spec, passkey)["values"][1]["passkey"] is True
     spec = sign_spec(pre=DESKTOP_JS + "window.confirmAnswer = null")
     assert run_app(spec, passkey)["values"][1] == {"ok": False, "reason": "Not confirmed: the app did not confirm the change.", "passkey": False}
@@ -883,7 +883,7 @@ def test_sign_draft_in_a_browser_for_a_github_person_says_to_use_the_desktop_app
     assert out["values"][0] == {"ok": False, "passkey": False,
                                 "reason": "Not confirmed: this person confirms changes in the desktop app, not in a browser."}
     assert out["posted"] == [] and out["values"][1] == []   # no challenge asked, no passkey asked
-    admitted = {"ok": True, "person": "maya", "state": "admitted", "fingerprint": "x"}
+    admitted = {"ok": True, "person": "jonathan", "state": "admitted", "fingerprint": "x"}
     out = run_app(sign_spec(answers={"/api/passkey": admitted}), passkey)
     assert out["values"][0]["ok"] is True   # the passkey as before
 

@@ -48,24 +48,24 @@ def test_five_runs_in_a_row_give_the_same_result(kind, tmp_path):
         lines: list[str] = []
         result = darkline.run_scene(root, kind, say=lines.append)
         text = "\n".join(lines)
-        # after the failure: Theo's helper is not heard (dark), every other helper is heard (lit)
+        # after the failure: Matthew's helper is not heard (dark), every other helper is heard (lit)
         after = result["points"]["during"]["helpers"]
-        assert after[darkline.WHO["theo"]]["heard"] is False and after[darkline.WHO["theo"]]["lit"] is False
-        assert [w for w, r in after.items() if w != darkline.WHO["theo"] and not (r["heard"] and r["lit"])] == []
+        assert after[darkline.WHO["matthew"]]["heard"] is False and after[darkline.WHO["matthew"]]["lit"] is False
+        assert [w for w, r in after.items() if w != darkline.WHO["matthew"] and not (r["heard"] and r["lit"])] == []
         assert "not heard, line dark" in text and "RESULT: PASS" in text
-        # after it is back: told before its next action, in Maya's words, and its line lights
-        assert result["told_has_maya_words"], result["told"]
-        assert "Volunteers sign up by text message, not in an app." in result["told"]
-        end = result["points"]["after_told"]["helpers"][darkline.WHO["theo"]]
+        # after it is back: told before its next action, in Jonathan's words, and its line lights
+        assert result["told_has_jonathan_words"], result["told"]
+        assert "You paste earlier copies from the keyboard, not from an app." in result["told"]
+        end = result["points"]["after_told"]["helpers"][darkline.WHO["matthew"]]
         assert end["heard"] is True and end["lit"] is True
-        mid = result["points"]["after_back"]["helpers"][darkline.WHO["theo"]]
+        mid = result["points"]["after_back"]["helpers"][darkline.WHO["matthew"]]
         assert mid["heard"] is False  # told only at its next step, not by the gatekeeper's return
-        theo = [w for w in result["works"] if w["who"] == darkline.WHO["theo"]]
+        matthew = [w for w in result["works"] if w["who"] == darkline.WHO["matthew"]]
         if kind == "gatekeeper":
-            meanwhile = [w for w in theo if w["files"] == ["app.py", "drag.py"]]
+            meanwhile = [w for w in matthew if w["files"] == ["alerts.swift", "clipboard.py"]]
             assert len(meanwhile) == 1 and meanwhile[0]["label"] == labels.BEFORE_HEARD
         else:
-            assert [w["label"] for w in theo] == [labels.BEFORE_CHANGE]
+            assert [w["label"] for w in matthew] == [labels.BEFORE_CHANGE]
         assert result["ok"] and all(result["checks"].values())
         # the same result every time
         if first is None:
@@ -92,8 +92,8 @@ def test_a_gatekeeper_that_fails_to_start_leaves_the_other_one_stopped(tmp_path,
     real, seen = darkline._start_up, []
 
     def start(copy, shared, helper, log, track):
-        if copy.name == "theo":
-            raise DarkLineError("Theo's gatekeeper did not start (made for this test)")
+        if copy.name == "matthew":
+            raise DarkLineError("Matthew's gatekeeper did not start (made for this test)")
         proc = real(copy, shared, helper, log, track)
         seen.append(proc)
         return proc
@@ -105,18 +105,18 @@ def test_a_gatekeeper_that_fails_to_start_leaves_the_other_one_stopped(tmp_path,
     assert processes_under(tmp_path / "scene") == []
 
 
-def test_the_dark_check_needs_theos_line_to_exist(tmp_path, monkeypatch):
+def test_the_dark_check_needs_matthews_line_to_exist(tmp_path, monkeypatch):
     real = darkline._read
 
-    def without_theo(maya, names):
-        got = real(maya, names)
-        got["helpers"].pop(darkline.WHO["theo"], None)
+    def without_matthew(jonathan, names):
+        got = real(jonathan, names)
+        got["helpers"].pop(darkline.WHO["matthew"], None)
         return got
 
-    monkeypatch.setattr(darkline, "_read", without_theo)
+    monkeypatch.setattr(darkline, "_read", without_matthew)
     lines: list[str] = []
     result = darkline.run_scene(tmp_path / "scene", "helper", say=lines.append)
-    dark = "after the failure Theo's helper is not heard (dark) on Maya's copy"
+    dark = "after the failure Matthew's helper is not heard (dark) on Jonathan's copy"
     assert result["checks"][dark] is False and result["ok"] is False
     assert "RESULT: FAIL" in "\n".join(lines)
     assert processes_under(tmp_path / "scene") == []
@@ -163,7 +163,7 @@ def real_helper(folder: Path, copy: Path) -> subprocess.Popen:
     """A helper program as the scene starts it; it waits for steps on its input."""
     return subprocess.Popen(
         [sys.executable, "-m", "gatekeeper.darkline", "helper-program", "--copy", str(copy), "--folder", str(folder),
-         "--person", "theo", "--session", "s1", "--mode", "tell"],
+         "--person", "matthew", "--session", "s1", "--mode", "tell"],
         stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=darkline.ENV)
 
 
@@ -190,15 +190,15 @@ def test_command_of_returns_a_command_line_longer_than_80_characters_whole(tmp_p
 
 
 def test_miss_helper_stops_only_the_checked_process_in_a_folder_with_spaces(tmp_path):
-    folder = tmp_path / "Application Support" / "theo"
+    folder = tmp_path / "Application Support" / "matthew"
     folder.mkdir(parents=True)
-    other = tmp_path / "Application Support" / "maya"
+    other = tmp_path / "Application Support" / "jonathan"
     other.mkdir()
     target, elsewhere = real_helper(folder, tmp_path), real_helper(other, tmp_path)
     plain = decoy("-m", "something", "else")
     # a program with the right words later on the line, not right after the program name
     sneaky = decoy("-m", "gatekeeper.darkline", "helper-program", "--copy", str(tmp_path), "--folder", str(folder),
-                   "--person", "theo", "--session", "s1", "--mode", "tell")
+                   "--person", "matthew", "--session", "s1", "--mode", "tell")
     try:
         deadline = time.monotonic() + 30
         while darkline.command_of(target.pid) is None or "helper-program" not in darkline.command_of(target.pid):
@@ -221,12 +221,12 @@ def test_miss_helper_stops_only_the_checked_process_in_a_folder_with_spaces(tmp_
 
 def test_the_up_command_line_is_matched_whole_never_split_at_spaces(tmp_path, monkeypatch):
     prog = os.path.realpath(sys.executable)
-    copy = tmp_path / "Obsidian Vault" / "theo"
+    copy = tmp_path / "Obsidian Vault" / "matthew"
     copy.mkdir(parents=True)
     shared = tmp_path / "Obsidian Vault" / "shared"
     shared.mkdir()
-    good = f"{prog} -m gatekeeper up {copy} --shared {shared} --helper theo-helper --every 30"
-    assert darkline.parse_up(good, copy) == {"copy": str(copy), "shared": str(shared), "helper": "theo-helper",
+    good = f"{prog} -m gatekeeper up {copy} --shared {shared} --helper matthew-helper --every 30"
+    assert darkline.parse_up(good, copy) == {"copy": str(copy), "shared": str(shared), "helper": "matthew-helper",
                                              "every": "30", "project": None}
     assert darkline.parse_up(f"{prog} -m gatekeeper up {copy} --shared {shared} --helper h", copy)["every"] is None
     assert darkline.parse_up(f"{prog} -m gatekeeper up {copy} --shared {shared} --helper h", copy)["project"] is None
@@ -236,10 +236,10 @@ def test_the_up_command_line_is_matched_whole_never_split_at_spaces(tmp_path, mo
     assert darkline.parse_up(every_project, copy)["every"] == "30"
     # a relative or short name is not the copy, even when it names the same folder from the current folder
     monkeypatch.chdir(copy.parent)
-    assert darkline.parse_up(f"{prog} -m gatekeeper up theo --shared {shared} --helper h", copy) is None
-    assert darkline.parse_up(f"{prog} -m gatekeeper up ../Obsidian Vault/theo --shared {shared} --helper h", copy) is None
+    assert darkline.parse_up(f"{prog} -m gatekeeper up matthew --shared {shared} --helper h", copy) is None
+    assert darkline.parse_up(f"{prog} -m gatekeeper up ../Obsidian Vault/matthew --shared {shared} --helper h", copy) is None
     # another copy's folder, the words anywhere but right after the program, a different command
-    other = tmp_path / "Obsidian Vault" / "maya"
+    other = tmp_path / "Obsidian Vault" / "jonathan"
     assert darkline.parse_up(good, other) is None
     assert darkline.parse_up(f"{prog} -c print(1) -m gatekeeper up {copy} --shared {shared} --helper h", copy) is None
     assert darkline.parse_up(f"{prog} -m gatekeeper serve {copy} --shared {shared} --helper h", copy) is None
@@ -249,7 +249,7 @@ def test_the_up_command_line_is_matched_whole_never_split_at_spaces(tmp_path, mo
 
 
 def saved_for(copy: Path, shared: Path, **over):
-    held = {"copy": str(copy.resolve()), "shared": str(shared), "helper": "theo-helper", "every": 30,
+    held = {"copy": str(copy.resolve()), "shared": str(shared), "helper": "matthew-helper", "every": 30,
             "stopped_pid": 1}
     held.update(over)
     darkline.saved_path(copy.resolve()).write_text(json.dumps(held))

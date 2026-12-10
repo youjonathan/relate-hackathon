@@ -3,8 +3,8 @@
 A helper whose task serves an Option has no sorting answer (the sorting reads parts only), so its path says `answer`
 null and the screen would never show it as heard. With the `questions` switch on, a helper that has heard gets `carry on`
 when its option is open or picked and `stop` when it was set aside, whatever the mode; before it hears, and with the
-switch off, nothing changes. The copy is the one of tests/test_question_reads.py: Priya's task is on the option picked in
-the version v3, Theo's on the option set aside. The lead sentence is read in node through tests/js/app_harness.cjs."""
+switch off, nothing changes. The copy is the one of tests/test_question_reads.py: Emma's task is on the option picked in
+the version v3, Matthew's on the option set aside. The lead sentence is read in node through tests/js/app_harness.cjs."""
 
 import socket
 
@@ -14,7 +14,7 @@ import test_always_on
 
 from gatekeeper.changes import build_statement
 from test_app_writes import Page
-from test_changes import MAYA
+from test_changes import JONATHAN
 from test_question_reads import A1, A2, T, clock, heard, picked, world  # noqa: F401
 from test_question_statements import IDEA, O1, O2, Q1, TEXTS, TOP, V3
 from test_screen_helpers import HEARD, VER, go, helper, spec, text
@@ -59,7 +59,7 @@ def paths(world, version, on):
 
 
 def test_an_option_helper_is_heard_as_go_or_stop_only_with_the_switch_on_and_only_once_it_heard(world, clock, env):
-    gk = picked(world, clock)                      # Priya (picked option) heard v3; Theo (set aside) has not
+    gk = picked(world, clock)                      # Emma (picked option) heard v3; Matthew (set aside) has not
     world.close_all()
     before = paths(world, V3, True)
     assert (before[A1]["answer"], before[A1]["lit"]) == ("carry on", True)
@@ -76,7 +76,7 @@ def test_an_option_helper_is_heard_as_go_or_stop_only_with_the_switch_on_and_onl
     gk = world.open(world.laptop)
     clock.t = "2026-12-06T11:30:00Z"
     stays = tuple(TOP) + (TEXTS,)
-    assert world.submit(gk, build_statement(MAYA, "laptop", V4, IDEA, "A small fix", "typo", V3, stays, (), ())).outcome == "accepted"
+    assert world.submit(gk, build_statement(JONATHAN, "laptop", V4, IDEA, "A small fix", "typo", V3, stays, (), ())).outcome == "accepted"
     world.close_all()
     unheard = paths(world, V4, True)
     assert {h: (p["answer"], p["lit"]) for h, p in unheard.items()} == {A1: (None, False), A2: (None, False)}
@@ -97,8 +97,8 @@ def test_the_screen_says_every_helper_has_heard_it_once_both_option_helpers_hear
     heard(gk, A2, V3, 2)
     world.close_all()
     real = list(paths(world, V3, True).values())
-    helpers = [helper(A1, "Priya", "claude-code", None, "laptop", ["Build text sign-up"], HEARD, HEARD),
-               helper(A2, "Theo", "codex", None, "laptop", ["Build email sign-up"], HEARD, HEARD)]
+    helpers = [helper(A1, "Emma", "claude-code", None, "laptop", ["Build keyboard row paste"], HEARD, HEARD),
+               helper(A2, "Matthew", "codex", None, "laptop", ["Build menu bar paste"], HEARD, HEARD)]
     s = spec(helpers=helpers)
     s["answers"]["/api/graph?version=" + VER]["paths"] = real
     t = text(go(s)["screen"])
@@ -114,8 +114,8 @@ def test_a_helper_with_a_task_on_a_part_and_one_on_a_set_aside_option_is_stop_no
     from gatekeeper import hooks, questionhooks
     from gatekeeper.pagedata import PageData
     from test_question_reads import work
-    gk = picked(world, clock)                      # Theo's task is on the option set aside in v3
-    work(gk, 3, TOP[0], A2, "Fix the calendar")    # and Theo has a task on a live part: the sorting says carry on
+    gk = picked(world, clock)                      # Matthew's task is on the option set aside in v3
+    work(gk, 3, TOP[0], A2, "Fix the background saver")    # and Matthew has a task on a live part: the sorting says carry on
     clock.t = "2026-12-06T11:04:00Z"
     heard(gk, A2, V3, 2)
     world.close_all()
@@ -140,12 +140,12 @@ def test_the_pick_and_the_change_after_it_in_the_same_second_both_helpers_first_
     from test_question_reads import NOTE1, asked, picking, put, work as work_on
     gk = asked(world, clock)                      # neither helper hears anything before the pick and the change
     put(gk, action="add_link", link="SUPPORTS", from_id=NOTE1, to_id=O1)
-    work_on(gk, 1, O1, A1, "Build text sign-up")
-    work_on(gk, 2, O2, A2, "Build email sign-up")
+    work_on(gk, 1, O1, A1, "Build keyboard row paste")
+    work_on(gk, 2, O2, A2, "Build menu bar paste")
     clock.t = T["pick"]
     assert world.submit(gk, picking(picks=((Q1, O1, TEXTS, "evidence"),), rested_on=((Q1, NOTE1),))).outcome == "accepted"
     stays = tuple(TOP) + (TEXTS,)
-    out = world.submit(gk, build_statement(MAYA, "laptop", later_id, IDEA, "A small fix to the plan", "typo", V3, stays, (), ()))
+    out = world.submit(gk, build_statement(JONATHAN, "laptop", later_id, IDEA, "A small fix to the plan", "typo", V3, stays, (), ()))
     assert out.outcome == "accepted", out
     world.close_all()
     env.setenv("RELATE_SWITCHES_ON", "questions")

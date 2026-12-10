@@ -22,18 +22,18 @@ The records in the copy's change log that were applied, its own and the received
 - `python -m gatekeeper labels DIR VERSION`: read-only; reads the copy's change log (no graph, no lock, so it works while `up` runs), prints one line per piece of work with its agent and label, then a coverage line. Exit 1 with one plain line if the version is not signed there.
 
 ## Example
-The saved example (`demo/sessions/example/`) played into a fresh copy, labelled against Maya's version 2 ("Volunteers sign up by text message, not in an app."):
+The saved example (`demo/sessions/example/`) played into a fresh copy, labelled against Jonathan's version 2 ("You paste earlier copies from the keyboard, not from an app."):
 
 ```
-work-priya-dashboard (agent-priya-claude2): built before the change
-work-priya-dashboardfilters (agent-priya-claude2): built after it heard
-work-priya-dragtoswap (agent-priya-claude1): built before the change
-work-theo-googlesignin (agent-theo-codex1): built before the change
-work-theo-googlesigninbutton (agent-theo-codex1): built before it heard
-work-theo-shiftmatching (agent-theo-codex2): built before the change
-labels for version-maya-2 from maya-replay's change log: 6 of 7 pieces of work
+work-emma-copyalerts (agent-emma-claude1): built before the change
+work-emma-pins (agent-emma-claude2): built before the change
+work-emma-pinsearch (agent-emma-claude2): built after it heard
+work-matthew-accountsignin (agent-matthew-codex1): built before the change
+work-matthew-history (agent-matthew-codex2): built before the change
+work-matthew-signinbutton (agent-matthew-codex1): built before it heard
+labels for version-jonathan-2 from jonathan-replay's change log: 6 of 7 pieces of work
 ```
 
-The listed task "Reminders" (work-maya-listedreminders, maya-opencode) is a piece of work under the idea, so it is in the total of 7 but has no label, and the run says so (`6 of 7 pieces of work`). Four were recorded before Maya signed version 2, and her copy had read each work record, so each is "built before the change", including Theo's work for Google sign-in, which version 2 drops. "Google sign-in button" was taken by theo-codex-1 at 11:04:00, two minutes after Maya signed and four before that helper hears (11:08:00). Theo's copy had read version 2 but held no Heard record for that helper and version 2 yet, so it is "built before it heard". "Dashboard filters" was taken by priya-claude-2 at 11:26, after that helper heard version 2 (11:02:07), so it is "built after it heard". It is the demo story's last step (`docs/demo-check.md`).
+The listed task "Laptop link" (work-jonathan-listedlaptoplink, jonathan-opencode) is a piece of work under the idea, so it is in the total of 7 but has no label, and the run says so (`6 of 7 pieces of work`). Four were recorded before Jonathan signed version 2, and his copy had read each work record, so each is "built before the change", including Matthew's work for Account sign-in, which version 2 drops. "Sign-in button" was taken by matthew-codex-1 at 11:04:00, two minutes after Jonathan signed and four before that helper hears (11:08:00). Matthew's copy had read version 2 but held no Heard record for that helper and version 2 yet, so it is "built before it heard". "Pin search" was taken by emma-claude-2 at 11:26, after that helper heard version 2 (11:02:07), so it is "built after it heard". It is the demo story's last step (`docs/demo-check.md`).
 
 The saved example shows all three labels. Work written after a copy has read the helper's whole Heard record (the Heard item, its `OF` link to the version and its `HEARD` link) is "built after it heard". Work written before that stays "built before it heard", and so does work written after a Heard record the copy had read only in part (the item and its `OF` link, but not the `HEARD` link). `tests/test_labels.py` has each case.

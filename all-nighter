@@ -1,0 +1,10 @@
+#!/bin/sh
+# From a project with a kit to a night of AI helpers working its team plan: ./all-nighter start --parts ... --until 08:00 --cap 6. Run it in your project's folder (docs/overnight.md).
+self=$0
+while [ -L "$self" ]; do
+    target=$(readlink "$self")
+    case "$target" in /*) self=$target ;; *) self=$(dirname "$self")/$target ;; esac
+done
+REPO=$(cd "$(dirname "$self")" && pwd -P) || exit 1
+[ -x "$REPO/.venv/bin/python" ] || { echo "all-nighter stopped: no .venv in $REPO; run ./setup there first." >&2; exit 1; }
+PYTHONPATH="$REPO/src" PYTHONSAFEPATH=1 DO_NOT_TRACK=1 exec "$REPO/.venv/bin/python" -P -m gatekeeper.overnight "$@"

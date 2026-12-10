@@ -11,16 +11,16 @@ SHA = "0123456789abcdef" * 4
 NOTE = {
     "id": "note-1", "title": "One thing working beat a pile of features", "summary": "A judge said so in a talk.",
     "address": "https://example.com/talk", "sha256": SHA, "read": "2026-12-05", "at": "2026-12-05T10:00:00Z", "saved": True,
-    "added_by": {"kind": "helper", "id": "agent-theo", "name": "theo-claude", "tool": "claude-code", "person": "theo"},
+    "added_by": {"kind": "helper", "id": "agent-matthew", "name": "matthew-claude", "tool": "claude-code", "person": "matthew"},
     "links": [
         {"id": "line-1", "kind": "ScoringLine", "name": "Usefulness", "stance": "supports", "dropped": False},
-        {"id": "c-goog", "kind": "Choice", "name": "Google sign-in", "stance": "supports", "dropped": True},
-        {"id": "c-cal", "kind": "Choice", "name": "Calendar", "stance": "contradicts", "dropped": False},
-        {"id": "idea-1", "kind": "Idea", "name": "Shift Match", "stance": "concerns", "dropped": False},
-        {"id": "version-2", "kind": "Version", "name": "Texts", "stance": "supports", "dropped": False}],
-    "cited_by": [{"version": "version-2", "signer": "maya", "at": "2026-12-05T11:02:00Z", "sentence": "Cut Google sign-in"}],
+        {"id": "c-acct", "kind": "Choice", "name": "Account sign-in", "stance": "supports", "dropped": True},
+        {"id": "c-bgs", "kind": "Choice", "name": "Background saver", "stance": "contradicts", "dropped": False},
+        {"id": "idea-1", "kind": "Idea", "name": "Clipboard", "stance": "concerns", "dropped": False},
+        {"id": "version-2", "kind": "Version", "name": "Keyboard row", "stance": "supports", "dropped": False}],
+    "cited_by": [{"version": "version-2", "signer": "jonathan", "at": "2026-12-05T11:02:00Z", "sentence": "Cut Account sign-in"}],
     "replaces": None, "replaced_by": {"id": "note-2", "title": "Newer", "read": "2026-12-06"},
-    "flags": [{"kind": "part-dropped", "words": "Google sign-in, which this note supports, was dropped by Maya at 11:02."},
+    "flags": [{"kind": "part-dropped", "words": "Account sign-in, which this note supports, was dropped by Jonathan at 11:02."},
               {"kind": "source-replaced", "words": "Read again on 2026-12-06: replaced by \"Newer\"."}]}
 QUERIES = [{"name": "Notes", "cypher": "MATCH (n:ResearchNote) RETURN n.title"}]
 ANS = {"kinds": True, "command": "python -m gatekeeper.hooks note --copy DIR --title T --summary S", "notes": [NOTE], "queries": QUERIES}
@@ -60,12 +60,12 @@ def test_the_switch_turns_the_row_on_while_the_app_runs():
 
 
 def test_a_flag_time_is_shown_as_a_time_of_day_never_as_the_raw_time():
-    flags = [{"kind": "part-dropped", "words": "Google sign-in, which this note supports, was dropped by maya.",
+    flags = [{"kind": "part-dropped", "words": "Account sign-in, which this note supports, was dropped by jonathan.",
               "at": "2026-12-05T11:02:00Z"},
-             {"kind": "part-dropped", "words": "Calendar, which this note supports, was dropped at 2026-12-05T09:30:00Z."},
+             {"kind": "part-dropped", "words": "Background saver, which this note supports, was dropped at 2026-12-05T09:30:00Z."},
              {"kind": "source-replaced", "words": "Read again on 2026-12-06: replaced by \"Newer\".", "at": None}]
     t = text(run(dict(ANS, notes=[dict(NOTE, flags=flags)]))["screen"])
-    assert "was dropped by maya at 11:02." in t and "Calendar, which this note supports, was dropped at 09:30." in t
+    assert "was dropped by jonathan at 11:02." in t and "Background saver, which this note supports, was dropped at 09:30." in t
     assert "replaced by \"Newer\"." in t
     assert not re.search(r"\d{4}-\d\d-\d\dT\d\d:\d\d", t) and "Z." not in t
 
@@ -86,9 +86,9 @@ def test_the_card_shows_everything():
     assert '<a class="lk" href="https://example.com/talk" target="_blank" rel="noopener noreferrer">' in s
     assert "read on 2026-12-05" in t and SHA in t
     assert "saved on this laptop" in t
-    assert "theo-claude, Theo’s helper" in t
-    assert 'data-go="#/change/version-2"' in s and "Maya at 11:02" in t and "Cut Google sign-in" in t
-    assert s.count('class="rs-flag"') == 2 and "dropped by Maya at 11:02." in t
+    assert "matthew-claude, Matthew’s helper" in t
+    assert 'data-go="#/change/version-2"' in s and "Jonathan at 11:02" in t and "Cut Account sign-in" in t
+    assert s.count('class="rs-flag"') == 2 and "dropped by Jonathan at 11:02." in t
     assert "How this is read" in t and "MATCH (n:ResearchNote) RETURN n.title" in s
     assert 'id="rs-crew"' in s
 
@@ -97,7 +97,7 @@ def test_links_are_grouped_by_stance():
     s = run()["screen"]
     t = text(s)
     assert t.index("Supports") < t.index("Contradicts") < t.index("About")
-    assert "scoring line Usefulness" in t and "part Google sign-in dropped" in t and "idea Shift Match" in t
+    assert "scoring line Usefulness" in t and "part Account sign-in dropped" in t and "idea Clipboard" in t
     assert "rs-dropped" in s and "rs-contra" in s
     note = copy.deepcopy(NOTE)
     note["links"] = [l for l in note["links"] if l["stance"] == "supports"]
@@ -114,8 +114,8 @@ def test_page_not_on_laptop_and_no_fingerprint():
 
 
 def test_a_person_added_it():
-    note = dict(NOTE, added_by={"kind": "person", "id": "p", "name": "maya", "tool": None, "person": None})
-    assert "Added by Maya." in text(run(dict(ANS, notes=[note]))["screen"])
+    note = dict(NOTE, added_by={"kind": "person", "id": "p", "name": "jonathan", "tool": None, "person": None})
+    assert "Added by Jonathan." in text(run(dict(ANS, notes=[note]))["screen"])
 
 
 def test_cards_come_in_the_order_served():

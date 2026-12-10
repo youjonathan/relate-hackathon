@@ -14,7 +14,7 @@ from gatekeeper import talk
 from gatekeeper.pagedata import PageData
 from talk_standin import StandIn
 from test_talk_answer import FAKE_KEY
-from test_talk_facts import AFTER_MAYA_BEFORE_THEO, played_until, turn
+from test_talk_facts import AFTER_JONATHAN_BEFORE_MATTHEW, played_until, turn
 
 PASSED = {"id": "testrun-ada-1", "result": "passed", "at": "2026-11-28T11:21:00Z", "laptop": "ada",
           "commit": "3f2a9c1aaaa", "short": "3f2a9c1", "dirty": False, "seconds": "4.0", "exit_code": 0,
@@ -56,7 +56,7 @@ class WithTests:
 
 @pytest.fixture(scope="module")
 def data(tmp_path_factory):
-    d = PageData(played_until(tmp_path_factory.mktemp("demo-tests"), AFTER_MAYA_BEFORE_THEO))
+    d = PageData(played_until(tmp_path_factory.mktemp("demo-tests"), AFTER_JONATHAN_BEFORE_MATTHEW))
     yield d
     d.close()
 

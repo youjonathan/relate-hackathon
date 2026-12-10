@@ -195,9 +195,10 @@ def main():
         subprocess.run([PY, "-c", SETUP, str(tmp)], env=ENV, cwd=str(REPO), check=True)
         laptop, shared, key = tmp / "laptop", tmp / "shared", tmp / "owner" / "owner.key"
         project = tmp / "project"
+        # the package folder is named `pantry` because the stand-in helper (tools/real-session/standin_claude.py) only writes files under `pantry/` or `tests/`
         (project / "pantry").mkdir(parents=True)
-        (project / "pantry" / "__init__.py").write_text("# Shift Match\n")
-        (project / "README.md").write_text("Shift Match: volunteers sign up for food bank shifts.\n")
+        (project / "pantry" / "__init__.py").write_text("# Clipboard\n")
+        (project / "README.md").write_text("Clipboard: an app that saves what you copy.\n")
         genv = dict(ENV, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
         git = lambda *a, cwd=project: subprocess.run(["git", "-C", str(cwd)] + list(a), check=True, capture_output=True, text=True, env=genv)
         git("init", "-q", "-b", "main")
@@ -206,7 +207,7 @@ def main():
         up_args = [PY, "-m", "gatekeeper", "up", str(laptop), "--shared", str(shared), "--helper", "laptop-helper", "--every", "1"]
         up = start(up_args, stdout=subprocess.DEVNULL, stderr=open(tmp / "up.log", "w"))
         port = free_port()
-        start([PY, "-u", "-m", "gatekeeper.pageserver", str(laptop), "--port", str(port), "--person", "maya",
+        start([PY, "-u", "-m", "gatekeeper.pageserver", str(laptop), "--port", str(port), "--person", "jonathan",
                "--project", str(project)], stdout=open(tmp / "pageserver.log", "w"), stderr=subprocess.STDOUT)
         until(lambda: "listening on" in (tmp / "pageserver.log").read_text(), "the page server's listening line")
         until(lambda: (tmp / "laptop" / "gatekeeper.sock").exists(), "up's socket")
@@ -228,14 +229,14 @@ def main():
                 "isUserVerified": True, "automaticPresenceSimulation": True}})
             base = "http://localhost:%d/" % port
 
-            # ---- 1. a first version with the part "Sign-up"; the passkey is made on the way ----
-            say("== 1. a fresh team copy, the passkey, a first version with a part Sign-up")
+            # ---- 1. a first version with the part "History"; the passkey is made on the way ----
+            say("== 1. a fresh team copy, the passkey, a first version with a part History")
             page.goto(base + "#/new")
             page.wait_for_selector('[data-f="name"]')
-            page.fill('[data-f="name"]', "Shift Match")
-            page.fill('[data-f="sentence"]', "Volunteers sign up for food bank shifts in an app")
-            page.fill('[data-f="product"]', "A food bank fills its volunteer shifts in an app.")
-            for i, n in enumerate(["Sign-up", "Calendar view"], 1):
+            page.fill('[data-f="name"]', "Clipboard")
+            page.fill('[data-f="sentence"]', "An app saves everything you copy, so you can paste it again later")
+            page.fill('[data-f="product"]', "Everything you copy on your iPhone is saved in one app. The app watches the clipboard and tells you each time it saves a copy; you sign in so your copies follow you to your laptop.")
+            for i, n in enumerate(["History", "Background saver"], 1):
                 page.click('[data-nw="add"]')
                 page.fill('[data-f="at:%d"]' % i, n)
             page.click('[data-nw="review"]')
@@ -260,57 +261,57 @@ def main():
             first = until(lambda: api("/api/changes")[1]["changes"], "the first change on /api/changes")[0]
             graph = until(lambda: (lambda g: g if g.get("parts") else None)(api("/api/graph?version=" + first["id"])[1]), "the graph of the first version")
             parts = {it["name"]: it["id"] for it in graph["items"] if it["kind"] == "Choice"}
-            check(first["signer"] == "maya" and {"Sign-up", "Calendar view"} <= set(parts),
-                  "1: the first version is confirmed by maya in the app and holds the part Sign-up: %s" % sorted(parts))
-            signup_id = parts["Sign-up"]
+            check(first["signer"] == "jonathan" and {"History", "Background saver"} <= set(parts),
+                  "1: the first version is confirmed by jonathan in the app and holds the part History: %s" % sorted(parts))
+            history_id = parts["History"]
             sw = api("/api/switches")[1]
             check(questions().get("switched_on") is True, "1: the questions switch is on for this run (GET /api/questions switched_on)")
             if args.until < 2:
                 return 0
 
             # ---- 2. asking ----
-            say("== 2. Maya asks 'Which sign-up flow?' under Sign-up")
+            say("== 2. Jonathan asks 'How long to keep?' under History")
             page.goto(base + "#/question/new")
             page.wait_for_selector('[data-jf="qu:ask-title"]')
-            page.fill('[data-jf="qu:ask-title"]', "Which sign-up flow?")
-            page.select_option('[data-jf="qu:ask-under"]', label="Sign-up")
-            page.fill('[data-jf="qu:ask-opt-0"]', "Text message sign-up")
-            page.fill('[data-jf="qu:ask-opt-1"]', "Email link sign-up")
-            page.fill('[data-jf="qu:ask-reason"]', "Volunteers sign in on their phones and we have not heard which way they want")
+            page.fill('[data-jf="qu:ask-title"]', "How long to keep?")
+            page.select_option('[data-jf="qu:ask-under"]', label="History")
+            page.fill('[data-jf="qu:ask-opt-0"]', "Clear each day")
+            page.fill('[data-jf="qu:ask-opt-1"]', "Keep every copy")
+            page.fill('[data-jf="qu:ask-reason"]', "Copies pile up in the keyboard row and we have not heard how long to keep them")
             page.screenshot(path=str(out / "question-new.png"))
             page.click('[data-qu="ask-go"]')
             q = until(lambda: (questions().get("questions") or [None])[0], "the question on GET /api/questions", 40)
             qid = q["id"]
             until(lambda: page.evaluate("location.hash") == "#/question/" + qid, "the page to open the new question's page")
             opts = {o["title"]: o for o in q["options"]}
-            check(q["title"] == "Which sign-up flow?" and q["state"] == "open" and len(q["options"]) == 2 and set(opts) == {"Text message sign-up", "Email link sign-up"}
-                  and q["asked_by"] == "maya" and (q.get("under") or {}).get("title") == "Sign-up",
-                  "2: GET /api/questions shows the question open, asked by maya under Sign-up, with two options: %s" % sorted(opts))
+            check(q["title"] == "How long to keep?" and q["state"] == "open" and len(q["options"]) == 2 and set(opts) == {"Clear each day", "Keep every copy"}
+                  and q["asked_by"] == "jonathan" and (q.get("under") or {}).get("title") == "History",
+                  "2: GET /api/questions shows the question open, asked by jonathan under History, with two options: %s" % sorted(opts))
             check(questions().get("open") == 1, "2: GET /api/questions counts one open question")
-            sms, email = opts["Text message sign-up"], opts["Email link sign-up"]
+            clear, keep = opts["Clear each day"], opts["Keep every copy"]
             qb = api("/api/queue")[1]
             items = [it for it in json.dumps(qb).split("}") if qid in it]
-            check(qid in json.dumps(qb) and "Which sign-up flow?" in json.dumps(qb), "2: GET /api/queue has an item for the question: %s" % (items[0][:200] if items else "none"))
+            check(qid in json.dumps(qb) and "How long to keep?" in json.dumps(qb), "2: GET /api/queue has an item for the question: %s" % (items[0][:200] if items else "none"))
             say("note: queue answer: " + json.dumps(qb)[:600])
             page.goto(base + "#/product")
             page.wait_for_selector(".pr-qh")
-            until(lambda: "Which sign-up flow?" in page.inner_text("body"), "Product to list the question")
+            until(lambda: "How long to keep?" in page.inner_text("body"), "Product to list the question")
             ptxt = page.inner_text("body")
-            check("Questions" in ptxt and "Which sign-up flow?" in ptxt and "2 options" in ptxt,
+            check("Questions" in ptxt and "How long to keep?" in ptxt and "2 options" in ptxt,
                   "2: Product's Questions list shows the question with 2 options")
-            check("1 open question" in page.inner_text(".pr-qmark"), "2: Product marks the part Sign-up with '1 open question'")
+            check("1 open question" in page.inner_text(".pr-qmark"), "2: Product marks the part History with '1 open question'")
             if args.until < 3:
                 return 0
 
             # ---- 3. two worktrees on option branches, hooks in each, one stand-in helper in each ----
             say("== 3. two stand-in helpers, one per option, each on its own branch")
-            qslug = "which-sign-up-flow-" + qid.split("-")[-1][:4]
+            qslug = "how-long-to-keep-" + qid.split("-")[-1][:4]
             helpers = {}
-            for key_, opt, slug, code in (("sms", sms, "text-message-sign-up", "text_signup"), ("email", email, "email-link-sign-up", "email_signup")):
+            for key_, opt, slug, code in (("clear", clear, "clear-each-day", "clear_copies"), ("keep", keep, "keep-every-copy", "keep_copies")):
                 folder = tmp / "options" / slug
                 branch = "option/%s/%s" % (qslug, slug)
                 git("worktree", "add", "-q", "-b", branch, str(folder))
-                done = gk(laptop, "install", str(folder), "--copy", str(laptop), "--person", "maya", "--mode", "tell")
+                done = gk(laptop, "install", str(folder), "--copy", str(laptop), "--person", "jonathan", "--mode", "tell")
                 check(done.returncode == 0, "3: hooks installed (tell) in the worktree of %s on branch %s" % (opt["title"], branch))
                 helpers[key_] = {"opt": opt, "folder": folder, "branch": branch, "code": code, "session": str(uuid.uuid4()),
                                  "log": tmp / ("helper-%s.log" % key_)}
@@ -318,10 +319,10 @@ def main():
             for key_, h in helpers.items():
                 claim = fresh[h["opt"]["title"]]["claim"]
                 check(bool(claim) and "--option %s" % h["opt"]["id"] in claim, "3: GET /api/questions gives %s its claim line: %s" % (h["opt"]["title"], (claim or "")[-110:]))
-                h["prompt"] = ("Build the option %s of the question Which sign-up flow? in `pantry/%s.py` and `tests/test_%s.py`.\n"
+                h["prompt"] = ("Build the option %s of the question How long to keep? in `pantry/%s.py` and `tests/test_%s.py`.\n"
                                "Another helper builds the other option on its own branch. Nothing is settled until a person picks.\n"
                                "Record your task by running exactly this command: %s\n" % (h["opt"]["title"], h["code"], h["code"], claim))
-            files_of = lambda h: [p.relative_to(h["folder"]).as_posix() for p in (h["folder"] / "pantry").glob("*_signup.py")]
+            files_of = lambda h: [p.relative_to(h["folder"]).as_posix() for p in (h["folder"] / "pantry").glob("*_copies.py")]
             for key_, h in helpers.items():
                 h["proc"] = start([PY, str(STANDIN), "-p", h["prompt"], "--session-id", h["session"], "--output-format", "stream-json", "--verbose",
                                    "--include-hook-events", "--standin-pause", "15"], cwd=h["folder"], stdout=open(h["log"], "w"), stderr=subprocess.STDOUT)
@@ -332,29 +333,29 @@ def main():
                 check(len(w) == 1 and w[0]["title"].startswith("Build") and w[0].get("agent"), "3: the option %s shows its helper's work: %s" % (h["opt"]["title"], json.dumps(w)[:200]))
             check(questions().get("can_build") is False, "3: can_build is false in step 1 of the build (the claim line stands in for the button)")
 
-            # ---- 4. a research note that supports Text message sign-up ----
-            say("== 4. Priya's interview note supports Text message sign-up")
-            (tmp / "interview.txt").write_text("Interview with a volunteer, Saturday: she never reads email on her phone, but answers a text within minutes.\n")
-            done = gk(laptop, "note", "--copy", str(laptop), "--title", "Volunteer interview: never reads email on her phone",
-                      "--summary", "One volunteer never reads email on her phone and answers texts within minutes.",
-                      "--text-file", str(tmp / "interview.txt"), "--supports", sms["id"], "--person", "maya")
+            # ---- 4. a research note that supports Clear each day ----
+            say("== 4. Emma's interview note supports Clear each day")
+            (tmp / "interview.txt").write_text("Interview with a tester, Saturday: he never scrolls past the first few copies, so older ones only get in the way.\n")
+            done = gk(laptop, "note", "--copy", str(laptop), "--title", "Tester interview: never scrolls past the first few copies",
+                      "--summary", "One tester never scrolls past the first few copies and wants old ones cleared.",
+                      "--text-file", str(tmp / "interview.txt"), "--supports", clear["id"], "--person", "jonathan")
             say("note command: exit %d: %s" % (done.returncode, (done.stdout + done.stderr).strip()[:300]))
-            check(done.returncode == 0, "4: the note command is accepted (a person who has confirmed something on this team must save it: Priya has not, so Maya saves Priya's interview)")
-            q = until(lambda: (lambda x: x if next(o for o in x["options"] if o["id"] == sms["id"])["evidence"] else None)(questions()["questions"][0]), "the note on the option's evidence")
-            ev = next(o for o in q["options"] if o["id"] == sms["id"])["evidence"]
+            check(done.returncode == 0, "4: the note command is accepted (a person who has confirmed something on this team must save it: Emma has not, so Jonathan saves Emma's interview)")
+            q = until(lambda: (lambda x: x if next(o for o in x["options"] if o["id"] == clear["id"])["evidence"] else None)(questions()["questions"][0]), "the note on the option's evidence")
+            ev = next(o for o in q["options"] if o["id"] == clear["id"])["evidence"]
             note_id = ev[0]["note"]
-            check(len(ev) == 1 and ev[0]["stance"] == "supports" and ev[0]["added_by"] == "maya" and "never reads email" in ev[0]["title"]
-                  and not next(o for o in q["options"] if o["id"] == email["id"])["evidence"],
-                  "4: Text message sign-up's evidence is the note (supports, added by %s), Email link sign-up has none" % ev[0].get("added_by"))
+            check(len(ev) == 1 and ev[0]["stance"] == "supports" and ev[0]["added_by"] == "jonathan" and "never scrolls past" in ev[0]["title"]
+                  and not next(o for o in q["options"] if o["id"] == keep["id"])["evidence"],
+                  "4: Clear each day's evidence is the note (supports, added by %s), Keep every copy has none" % ev[0].get("added_by"))
             page.goto(base + "#/question/" + qid)
             page.wait_for_selector(".qu-opt")
-            until(lambda: "never reads email" in page.inner_text(".qu-opt[data-option='%s']" % sms["id"]), "the question page to show the note under the option")
-            otxt = page.inner_text(".qu-opt[data-option='%s']" % sms["id"])
-            check("supports" in otxt and "Volunteer interview" in otxt and "never reads email" not in page.inner_text(".qu-opt[data-option='%s']" % email["id"]),
-                  "4: the question page shows the note as Text message sign-up's evidence only: %s" % " ".join(otxt.split())[:160])
+            until(lambda: "never scrolls past" in page.inner_text(".qu-opt[data-option='%s']" % clear["id"]), "the question page to show the note under the option")
+            otxt = page.inner_text(".qu-opt[data-option='%s']" % clear["id"])
+            check("supports" in otxt and "Tester interview" in otxt and "never scrolls past" not in page.inner_text(".qu-opt[data-option='%s']" % keep["id"]),
+                  "4: the question page shows the note as Clear each day's evidence only: %s" % " ".join(otxt.split())[:160])
             side = page.inner_text(".qu-side")
-            check("--option %s" % sms["id"] in side and "--option %s" % email["id"] in side, "3: the page shows each option's claim line in the right column (no button yet)")
-            check("Maya asked at" in page.inner_text(".qu-main"), "2: the question page says who asked and when")
+            check("--option %s" % clear["id"] in side and "--option %s" % keep["id"] in side, "3: the page shows each option's claim line in the right column (no button yet)")
+            check("Jonathan asked at" in page.inner_text(".qu-main"), "2: the question page says who asked and when")
             for h in helpers.values():
                 t = page.inner_text(".qu-opt[data-option='%s']" % h["opt"]["id"]).lower()
                 check("laptop" in t and "claude" in t, "3: the question page shows the helper under %s: %s" % (h["opt"]["title"], " ".join(t.split())[:140]))
@@ -369,7 +370,7 @@ def main():
             # the queue is read again with the page's slow read, so the card may count the note a few seconds late
             until(lambda: "1 note" in page.inner_text(".qp"), "the queue card to count the note", 60)
             qi = page.inner_text(".qp")
-            check("Which sign-up flow?" in qi and "waits for a pick" in qi and "1 note" in qi, "2: the queue card says the question waits for a pick, 2 options, 1 note: %s" % " ".join(qi.split())[:160])
+            check("How long to keep?" in qi and "waits for a pick" in qi and "1 note" in qi, "2: the queue card says the question waits for a pick, 2 options, 1 note: %s" % " ".join(qi.split())[:160])
             time.sleep(1.5)   # the panel slides down: the picture is taken when it has stopped
             page.screenshot(path=str(out / "queue-question.png"))
             page.click('[data-q="close"]')
@@ -377,16 +378,16 @@ def main():
             page.wait_for_selector('[data-bloom="questions"]', state="attached", timeout=20000)
             time.sleep(2)
             gtxt = " | ".join(page.evaluate("Array.from(document.querySelectorAll('div[data-bloom-q]')).map(function(e){return e.getAttribute('title')||e.textContent})"))
-            check("Which sign-up flow?" in gtxt and "Text message" in gtxt and "Email link" in gtxt, "5: the Graph draws the question and its options: %s" % " ".join(gtxt.split())[:140])
+            check("How long to keep?" in gtxt and "Clear each" in gtxt and "Keep every" in gtxt, "5: the Graph draws the question and its options: %s" % " ".join(gtxt.split())[:140])
             page.screenshot(path=str(out / "graph-question.png"))
             if args.until < 5:
                 return 0
 
             # ---- 5. the pick ----
-            say("== 5. Maya picks Text message sign-up, resting on the note")
+            say("== 5. Jonathan picks Clear each day, resting on the note")
             page.goto(base + "#/question/" + qid)
             page.wait_for_selector('[data-qu="pick-open"]')
-            page.click('[data-qu="pick-open"][data-option="%s"]' % sms["id"])
+            page.click('[data-qu="pick-open"][data-option="%s"]' % clear["id"])
             page.wait_for_selector('[data-qu="pick-go"]')
             check(page.locator('[data-qu="tick"][data-note="%s"]' % note_id).is_checked(), "5: the pick panel has the supporting note ticked")
             until(lambda: all(files_of(h) for h in helpers.values()), "both helpers to write their first file", 120)
@@ -410,13 +411,13 @@ def main():
             pick_ver = pick["version"]
             changes = api("/api/changes")[1]["changes"]
             if not args.no_extra:
-                st, made = call(port, "POST", "/api/drafts", {"replaces": head_version(api), "sentence": "Month grid under the calendar",
-                                                              "reason": "Volunteers want to see a month at a time", "add_under": [[parts["Calendar view"], "Month grid"]]})
-                check(st == 201, "6: one more small change drafted (Month grid under Calendar view): %s" % (made.get("reason") or st))
+                st, made = call(port, "POST", "/api/drafts", {"replaces": head_version(api), "sentence": "Copy alerts under the saver",
+                                                              "reason": "People want a notice each time a copy is saved", "add_under": [[parts["Background saver"], "Copy alerts"]]})
+                check(st == 201, "6: one more small change drafted (Copy alerts under Background saver): %s" % (made.get("reason") or st))
                 res = page.evaluate("(a) => App.signDraft(a[0], a[1])", [made["id"], made["statement"]])
                 check(res.get("ok") is True, "6: the small change is confirmed through the page: %s" % json.dumps(res)[:120])
             def screen_rows(txt):   # each helper's row text, cut at the next helper's name
-                at = sorted((txt.find(n), n) for n in ("email-link-sign-up", "text-message-sign-up") if txt.find(n) >= 0)
+                at = sorted((txt.find(n), n) for n in ("keep-every-copy", "clear-each-day") if txt.find(n) >= 0)
                 return {n: txt[i:(at[k + 1][0] if k + 1 < len(at) else len(txt))] for k, (i, n) in enumerate(at)}
 
             def helpers_screen(tag, png, settled=None):
@@ -441,9 +442,9 @@ def main():
                   "6: before either helper steps, /api/helpers says: %s" % before_hj.get("coverage"))
             check("0 of 2 AI helpers have heard it" in before_txt and all("Not heard yet" in r for r in rows.values()) and len(rows) == 2,
                   "6: before either helper steps, the screen says '0 of 2 AI helpers have heard it', each row Not heard yet")
-            check("Email link sign-up" in rows.get("email-link-sign-up", "") and "set aside by Maya" in rows.get("email-link-sign-up", "") and "Stop." in rows.get("email-link-sign-up", "")
-                  and "picked by Maya" in rows.get("text-message-sign-up", ""),
-                  "6: before it steps, each option helper's row says what it will hear first: set aside and Stop for Email link sign-up, picked for Text message sign-up")
+            check("Keep every copy" in rows.get("keep-every-copy", "") and "set aside by Jonathan" in rows.get("keep-every-copy", "") and "Stop." in rows.get("keep-every-copy", "")
+                  and "picked by Jonathan" in rows.get("clear-each-day", ""),
+                  "6: before it steps, each option helper's row says what it will hear first: set aside and Stop for Keep every copy, picked for Clear each day")
             for h in helpers.values():
                 os.kill(h["proc"].pid, signal.SIGCONT)
             say("note: both stand-in helpers released (SIGCONT)")
@@ -451,30 +452,30 @@ def main():
             g = until(lambda: (lambda r: r if r.get("items") else (say("note: /api/graph?version= answered %s" % json.dumps(r)[:200]) and None))(api("/api/graph?version=" + pick_ver)[1]), "the graph of the pick's change", 30)
             names = {it["id"]: it["name"] for it in g["items"] if it["kind"] == "Choice"}
             became = pick["became"]["id"]
-            check(names.get(became) == "Text message sign-up" and "Email link sign-up" not in names.values(),
-                  "5: the plan (/api/graph of the pick's change) holds Text message sign-up as a new part and not Email link sign-up: %s" % sorted(names.values()))
+            check(names.get(became) == "Clear each day" and "Keep every copy" not in names.values(),
+                  "5: the plan (/api/graph of the pick's change) holds Clear each day as a new part and not Keep every copy: %s" % sorted(names.values()))
             q = questions()["questions"][0]
             so = {o["title"]: o for o in q["options"]}
-            check(so["Text message sign-up"]["state"] == "picked" and so["Email link sign-up"]["state"] == "set aside" and len(so["Email link sign-up"]["work"]) == 1
-                  and q["pick"]["by"] == "maya",
-                  "5: Text message sign-up is picked, Email link sign-up is set aside and still lists its helper's work")
+            check(so["Clear each day"]["state"] == "picked" and so["Keep every copy"]["state"] == "set aside" and len(so["Keep every copy"]["work"]) == 1
+                  and q["pick"]["by"] == "jonathan",
+                  "5: Clear each day is picked, Keep every copy is set aside and still lists its helper's work")
             check(q["pick"]["rested"] == "evidence" and [n["note"] for n in q["pick"]["rested_on"]] == [note_id],
                   "5: the pick says it rested on the note: %s" % json.dumps(q["pick"]["rested_on"]))
             page.goto(base + "#/question/" + qid)
             until(lambda: "Picked:" in page.inner_text(".qu-main"), "the question page to say Picked")
             mt = " ".join(page.inner_text(".qu-main").split())
-            check("Picked: Text message sign-up" in mt and "Rested on" in mt and "Volunteer interview" in mt and "Set aside" in mt and "Email link sign-up" in mt,
+            check("Picked: Clear each day" in mt and "Rested on" in mt and "Tester interview" in mt and "Set aside" in mt and "Keep every copy" in mt,
                   "5: the question page says picked, rested on the note, set aside and kept: %s" % mt[:230])
             page.goto(base + "#/product")
             page.wait_for_selector(".pr-qh")
             until(lambda: "Picked" in page.inner_text("body"), "Product's list to show the pick")
             ptxt = " ".join(page.inner_text("body").split())
-            check("Text message sign-up" in ptxt and "Volunteer interview" in ptxt and "1 open question" not in ptxt, "5: Product's Questions list shows the pick, rested on the note, and no open mark: %s" % ptxt[ptxt.find("Questions"):][:200])
+            check("Clear each day" in ptxt and "Tester interview" in ptxt and "1 open question" not in ptxt, "5: Product's Questions list shows the pick, rested on the note, and no open mark: %s" % ptxt[ptxt.find("Questions"):][:200])
             page.screenshot(path=str(out / "product-picked.png"))
             page.goto(base + "#/change/" + pick_ver)
             page.wait_for_selector(".ch-ql", timeout=20000)
             cl = " ".join(page.inner_text(".ch-ql").split()) if page.locator(".ch-ql").count() else ""
-            check("Picked" in cl and "Text message sign-up" in cl and "Volunteer interview" in cl and "Set aside" in page.inner_text("body"),
+            check("Picked" in cl and "Clear each day" in cl and "Tester interview" in cl and "Set aside" in page.inner_text("body"),
                   "5: the change page of the pick shows its line: %s" % cl[:220])
             page.screenshot(path=str(out / "change-picked.png"))
             page.goto(base + "#/graph")
@@ -482,7 +483,7 @@ def main():
             time.sleep(2)
             gj = "(function(){return Array.from(document.querySelectorAll('div[data-bloom-q]')).map(function(e){return (e.getAttribute('title')||e.textContent)})})()"
             gl = page.evaluate(gj)
-            check("Which sign-up flow?" in gl and "Text message sign-up" in gl and "Email link sign-up" in gl and "Volunteer interview: never reads email on her phone" in gl
+            check("How long to keep?" in gl and "Clear each day" in gl and "Keep every copy" in gl and "Tester interview: never scrolls past the first few copies" in gl
                   and page.locator("div.gq-aside").count() >= 1 and page.locator('path[data-bloom-q^="pick"]').count() >= 1,
                   "5: the Graph draws the question, its options and the note, the set-aside option dimmed and a line to the new part: %s" % gl)
             page.screenshot(path=str(out / "graph-question-picked.png"))
@@ -520,37 +521,37 @@ def main():
                     if o.get("type") == "result":
                         return o.get("result") or ""
                 return ""
-            hs, he = heard(helpers["sms"]), heard(helpers["email"])
-            (out / "heard-text-message.txt").write_text(hs)
-            (out / "heard-email-link.txt").write_text(he)
-            m = re.search(r"Your option .{0,3}Text message sign-up.{0,3} was picked by Maya at [^.]*\.[^\n]*", hs)
-            check(m is not None and "Carry on." in hs, "6: the picked helper heard: %s" % (m.group(0)[:230] if m else "nothing like it (see heard-text-message.txt)"))
-            check("Stopped" not in result(helpers["sms"]) and "def main" in (helpers["sms"]["folder"] / "pantry" / "text_signup.py").read_text(),
-                  "6: the picked helper carried on and finished its file: %s" % result(helpers["sms"]))
-            m = re.search(r"Your option .{0,3}Email link sign-up.{0,3} was set aside by Maya at [^,]*, who picked .{0,3}Text message sign-up.{0,3}\. Leave your files and your branch as they are\. Stop\.", he)
-            check(m is not None, "6: the set-aside helper heard: %s" % (m.group(0)[:260] if m else "nothing like it (see heard-email-link.txt)"))
-            post = {f: (helpers["email"]["folder"] / f).read_text() for f in files_of(helpers["email"])}
-            check(result(helpers["email"]).startswith("Stopped") and "def main" not in "".join(post.values()),
-                  "6: the stand-in of the set-aside helper stopped before its last step: %s" % result(helpers["email"]))
+            hs, he = heard(helpers["clear"]), heard(helpers["keep"])
+            (out / "heard-clear-each-day.txt").write_text(hs)
+            (out / "heard-keep-every-copy.txt").write_text(he)
+            m = re.search(r"Your option .{0,3}Clear each day.{0,3} was picked by Jonathan at [^.]*\.[^\n]*", hs)
+            check(m is not None and "Carry on." in hs, "6: the picked helper heard: %s" % (m.group(0)[:230] if m else "nothing like it (see heard-clear-each-day.txt)"))
+            check("Stopped" not in result(helpers["clear"]) and "def main" in (helpers["clear"]["folder"] / "pantry" / "clear_copies.py").read_text(),
+                  "6: the picked helper carried on and finished its file: %s" % result(helpers["clear"]))
+            m = re.search(r"Your option .{0,3}Keep every copy.{0,3} was set aside by Jonathan at [^,]*, who picked .{0,3}Clear each day.{0,3}\. Leave your files and your branch as they are\. Stop\.", he)
+            check(m is not None, "6: the set-aside helper heard: %s" % (m.group(0)[:260] if m else "nothing like it (see heard-keep-every-copy.txt)"))
+            post = {f: (helpers["keep"]["folder"] / f).read_text() for f in files_of(helpers["keep"])}
+            check(result(helpers["keep"]).startswith("Stopped") and "def main" not in "".join(post.values()),
+                  "6: the stand-in of the set-aside helper stopped before its last step: %s" % result(helpers["keep"]))
             time.sleep(2)
-            again = {f: (helpers["email"]["folder"] / f).read_text() for f in files_of(helpers["email"])}
-            check(again == post and post and all('NAME = "email_signup"' in post[f] for f in pre["email"]) and "def main" not in "".join(post.values()),
+            again = {f: (helpers["keep"]["folder"] / f).read_text() for f in files_of(helpers["keep"])}
+            check(again == post and post and all('NAME = "keep_copies"' in post[f] for f in pre["keep"]) and "def main" not in "".join(post.values()),
                   "6: its files stay as they were after it heard (it stopped one step short: no final edit), and still hold what it wrote before the pick")
-            br = git("branch", "--list", helpers["email"]["branch"]).stdout
-            check(helpers["email"]["branch"] in br and helpers["email"]["folder"].exists(), "6: the set-aside option's branch and folder are kept: %s" % br.strip())
-            check(args.no_extra or ("Month grid" in he and "Month grid" in hs),
-                  "6: with one more change after the pick, each helper that had not yet stepped still heard its own sentence and the later change (Month grid)")
+            br = git("branch", "--list", helpers["keep"]["branch"]).stdout
+            check(helpers["keep"]["branch"] in br and helpers["keep"]["folder"].exists(), "6: the set-aside option's branch and folder are kept: %s" % br.strip())
+            check(args.no_extra or ("Copy alerts" in he and "Copy alerts" in hs),
+                  "6: with one more change after the pick, each helper that had not yet stepped still heard its own sentence and the later change (Copy alerts)")
 
             def stop_run(h):
                 data = {"session_id": h["session"], "cwd": str(h["folder"]), "hook_event_name": "PreToolUse", "tool_name": "Write",
                         "tool_input": {"file_path": str(h["folder"] / "pantry" / "late.py"), "content": "x = 1\n"}}
-                return subprocess.run([PY, "-m", "gatekeeper.hooks", "run", "--copy", str(laptop), "--mode", "stop", "--person", "maya"],
+                return subprocess.run([PY, "-m", "gatekeeper.hooks", "run", "--copy", str(laptop), "--mode", "stop", "--person", "jonathan"],
                                       input=json.dumps(data), capture_output=True, text=True, cwd=str(h["folder"]), env=ENV, timeout=120)
-            d = stop_run(helpers["email"])
+            d = stop_run(helpers["keep"])
             refused = d.returncode == 2 or '"deny"' in d.stdout
             say("note: stop-mode run for the set-aside helper: exit %d, %s" % (d.returncode, (d.stdout + d.stderr).strip()[:700]))
             check(refused and "set aside" in (d.stdout + d.stderr), "6: in stop mode the set-aside helper's next tool call is refused, with the set-aside sentence")
-            d = stop_run(helpers["sms"])
+            d = stop_run(helpers["clear"])
             check(d.returncode == 0 and '"deny"' not in d.stdout, "6: in stop mode the picked helper's next tool call is not refused")
             hp = until(lambda: (lambda w: w if all(x["heard_pick"] is True for o in w for x in o["work"]) else None)(questions()["questions"][0]["options"]),
                        "heard_pick to read true on both options' work", 60)
@@ -579,20 +580,20 @@ def main():
             if args.until < 8:
                 return 0
 
-            # ---- 7. a raised clash: a later change, the helper says it clashes, Maya asks the team ----
-            say("== 7. a later change clashes with the text-message helper's work; it raises it; Maya asks the team")
-            st, made = call(port, "POST", "/api/drafts", {"replaces": head_version(api), "sentence": "Organisers sign up by email only",
-                                                          "reason": "Organisers have said they only use email for the food bank",
-                                                          "add_under": [[parts["Calendar view"], "Organiser sign-up by email"]]})
-            check(st == 201, "7: Maya's later change 'Organisers sign up by email only' is drafted: %s" % (made.get("reason") or st))
+            # ---- 7. a raised clash: a later change, the helper says it clashes, Jonathan asks the team ----
+            say("== 7. a later change clashes with the clear-each-day helper's work; it raises it; Jonathan asks the team")
+            st, made = call(port, "POST", "/api/drafts", {"replaces": head_version(api), "sentence": "Pinned copies never clear",
+                                                          "reason": "People pin addresses they need the next morning",
+                                                          "add_under": [[parts["Background saver"], "Pin rule"]]})
+            check(st == 201, "7: Jonathan's later change 'Pinned copies never clear' is drafted: %s" % (made.get("reason") or st))
             res = page.evaluate("(a) => App.signDraft(a[0], a[1])", [made["id"], made["statement"]])
             check(res.get("ok") is True, "7: the later change is confirmed through the page: %s" % json.dumps(res)[:120])
-            late_ver = until(lambda: next((c["id"] for c in api("/api/changes")[1]["changes"] if c.get("sentence") == "Organisers sign up by email only"), None), "the later change on /api/changes")
-            h = helpers["sms"]
+            late_ver = until(lambda: next((c["id"] for c in api("/api/changes")[1]["changes"] if c.get("sentence") == "Pinned copies never clear"), None), "the later change on /api/changes")
+            h = helpers["clear"]
             hook_in = {"session_id": h["session"], "cwd": str(h["folder"]), "hook_event_name": "UserPromptSubmit", "prompt": "carry on"}
 
             def hear_again():   # the helper's next step: the hook runs as Claude Code runs it and hands back what the helper is told
-                d = subprocess.run([PY, "-m", "gatekeeper.hooks", "run", "--copy", str(laptop), "--mode", "tell", "--person", "maya"],
+                d = subprocess.run([PY, "-m", "gatekeeper.hooks", "run", "--copy", str(laptop), "--mode", "tell", "--person", "jonathan"],
                                    input=json.dumps(hook_in), capture_output=True, text=True, cwd=str(h["folder"]), env=ENV, timeout=120)
                 try:
                     return (json.loads(d.stdout or "{}").get("hookSpecificOutput") or {}).get("additionalContext") or ""
@@ -610,11 +611,11 @@ def main():
                 return subprocess.run(cmd, shell=True, capture_output=True, text=True, cwd=str(h["folder"]), env=ENV, timeout=300)
             heard_late = hear_again()
             (out / "heard-raise.txt").write_text(heard_late)
-            check(late_ver in heard_late and "Organisers sign up by email only" in heard_late and "--clash" in heard_late and "a way the team could go" in heard_late
+            check(late_ver in heard_late and "Pinned copies never clear" in heard_late and "--clash" in heard_late and "a way the team could go" in heard_late
                   and "is recorded by running:" in heard_late,
-                  "7: the text-message helper hears the later change and, after the say-back command, the sentence about --clash and --option: %s" % heard_late[-300:].replace("\n", " "))
-            line = "Organisers on email means a second sign-up flow; mine assumes one"
-            ways = ["Text message for everyone", "Email for organisers, text for volunteers"]
+                  "7: the clear-each-day helper hears the later change and, after the say-back command, the sentence about --clash and --option: %s" % heard_late[-300:].replace("\n", " "))
+            line = "Pins that never clear mean a second clearing rule; mine assumes one"
+            ways = ["Clear everything each day", "Clear each day except pins"]
             done = say_back_clash(heard_late, ways, line)
             check(done is not None and done.returncode == 0 and "Raised a clash" in done.stdout,
                   "7: the helper's say-back with --clash and two --option is accepted: %s" % ((done.stdout + done.stderr).strip()[:300] if done else "no command told"))
@@ -637,12 +638,12 @@ def main():
             ft = " ".join(page.inner_text("body").split())
             check([opt0, opt1] == ways and page.input_value('[data-jf="qu:ask-title"]') == "" and line in ft and "A helper raised a clash" in ft,
                   "7: 'Ask the team' opens the form with the helper's line above, the two ways filled in and the title empty: %s | %s" % (opt0, opt1))
-            page.fill('[data-jf="qu:ask-title"]', "Who signs up by email?")
-            page.fill('[data-jf="qu:ask-reason"]', "A helper says organisers on email clashes with its one sign-up flow")
+            page.fill('[data-jf="qu:ask-title"]', "Do pins ever clear?")
+            page.fill('[data-jf="qu:ask-reason"]', "A helper says pins that never clear clash with its one clearing rule")
             time.sleep(0.5)
             page.screenshot(path=str(out / "question-from-raised.png"))
             page.click('[data-qu="ask-go"]')
-            nq = until(lambda: next((x for x in questions()["questions"] if x["title"] == "Who signs up by email?"), None), "the new question on GET /api/questions", 40)
+            nq = until(lambda: next((x for x in questions()["questions"] if x["title"] == "Do pins ever clear?"), None), "the new question on GET /api/questions", 40)
             until(lambda: page.evaluate("location.hash") == "#/question/" + nq["id"], "the page to open the new question")
             until(lambda: "Asked from" in page.inner_text(".qu-main"), "the question page to say where it came from", 30)
             qt = " ".join(page.inner_text(".qu-main").split())
@@ -656,15 +657,15 @@ def main():
             page.goto(base + "#/helpers")
             time.sleep(4)
             ht2 = " ".join(page.inner_text("body").split())
-            # The row reads the newest change; Maya's asking change is now the newest, so the raise (on the earlier change) is no longer on the row.
+            # The row reads the newest change; Jonathan's asking change is now the newest, so the raise (on the earlier change) is no longer on the row.
             say("note: after the question was asked the AI helpers screen says (row for the newest change): %s" % ht2[ht2.find("AI helpers Mine"):][:420])
             page.screenshot(path=str(out / "helpers-after-asked.png"))
             # a second raise, with no question asked from it, for the queue card
-            st, made = call(port, "POST", "/api/drafts", {"replaces": head_version(api), "sentence": "Reminders go out by email",
-                                                          "reason": "Organisers asked for a reminder", "add_under": [[parts["Calendar view"], "Reminders"]]})
+            st, made = call(port, "POST", "/api/drafts", {"replaces": head_version(api), "sentence": "Alerts go quiet at night",
+                                                          "reason": "People asked for fewer notices", "add_under": [[parts["Background saver"], "Quiet hours"]]})
             res = page.evaluate("(a) => App.signDraft(a[0], a[1])", [made["id"], made["statement"]])
-            check(st == 201 and res.get("ok") is True, "7: a second later change 'Reminders go out by email' is confirmed")
-            done = say_back_clash(hear_again(), ["Email reminders only", "Text reminders for volunteers"], "Reminders by email leave out the volunteers my flow texts")
+            check(st == 201 and res.get("ok") is True, "7: a second later change 'Alerts go quiet at night' is confirmed")
+            done = say_back_clash(hear_again(), ["Quiet alerts only", "Alerts always on"], "Quiet alerts leave out the copies my rule clears")
             check(done is not None and done.returncode == 0, "7: the helper raises a second clash, which no question has been asked from: %s" % ((done.stdout + done.stderr).strip()[:160] if done else "no command told"))
             until(lambda: any(r["question"] is None for r in questions().get("raised") or []), "the second raise on GET /api/questions")
             page.goto(base + "#/product")
@@ -675,7 +676,7 @@ def main():
             while time.time() < end and " says a change clashes with its work" not in page.inner_text(".qp"):
                 time.sleep(0.3)
             qi = " ".join(page.inner_text(".qp").split())
-            check(" says a change clashes with its work" in qi and "Ask the team" in qi and "Not now" in qi and "Reminders by email leave out" in qi,
+            check(" says a change clashes with its work" in qi and "Ask the team" in qi and "Not now" in qi and "Quiet alerts leave out" in qi,
                   "7: the queue's Your turn panel holds the raise's card with 'Ask the team' and 'Not now': %s" % qi[:260])
             time.sleep(1.5)
             page.screenshot(path=str(out / "queue-raised.png"))

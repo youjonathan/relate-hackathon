@@ -31,7 +31,7 @@ class CPage(Page):
         self.copy, self.port = Path(copy_dir), port
         self.origin = f"http://localhost:{port}"
         args = [sys.executable, "-u", "-m", "gatekeeper.pageserver", str(copy_dir), "--port", str(port),
-                "--person", "maya"]
+                "--person", "jonathan"]
         if claude_code:
             args.append("--claude-code")
         self.proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env, cwd=ROOT)
@@ -112,11 +112,11 @@ def test_a_notes_suggestion_is_made_through_claude_code_and_saved_like_the_keys(
         done = poll(page, answer["id"])
         assert done["status"] == "ready", done
         assert set(done) == {"id", "created_at", "person", "version", "source", "pasted", "state", "status", "suggestion"}
-        assert done["source"] == "claude" and done["person"] == "maya" and done["pasted"] == PASTED.strip()
+        assert done["source"] == "claude" and done["person"] == "jonathan" and done["pasted"] == PASTED.strip()
         s = done["suggestion"]
         assert s["fits"] and [p["part"] for p in s["parts"]] == sorted(
             p["id"] for p in done["state"]["parts"] if p["under"] is None)
-        assert s["new_parts"][0]["title"] == "Text replies"
+        assert s["new_parts"][0]["title"] == "Paste row"
         (run,) = runs(env)
         assert run["argv"][run["argv"].index("--model") + 1] == MODEL
         assert "ANTHROPIC_API_KEY" not in run["env"] and PASTED.strip() in run["stdin"]

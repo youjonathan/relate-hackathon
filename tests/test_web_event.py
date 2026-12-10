@@ -1,6 +1,6 @@
 """The event answer of the judges' no-install page (`web/answers/event.js`) gives what the page server
 gives (`PageData.event`, GET /api/event for a visitor with no person and no project folder): the same
-JSON on the played `maya` copy of `demo/sessions/example` at the end of the session and at earlier times,
+JSON on the played `jonathan` copy of `demo/sessions/example` at the end of the session and at earlier times,
 played from a copy of the session cut to the records at or before that time (so "no event yet", "an event
 and no answers list yet" and "no demo yet" are compared too), and the same status and reason for an idea
 that is not there. The one field from the wall clock is `clock` (everything in it but `at`, `source` and
@@ -139,7 +139,7 @@ def results(replay, tmp_path_factory):
     on_cases = [{"at": t, "idea": None} for t in times] + [{"at": t, "idea": idea} for t in times] + [
         {"at": last, "idea": "idea-nobody-has"}]
     spec.write_text(json.dumps({"cases": cases, "on_cases": on_cases, "clock": clock,
-                                "sha": ["", "abc", "Dashboard é \U0001f600 x" * 20, "a" * 55, "a" * 56, "a" * 64]}),
+                                "sha": ["", "abc", "Pins é \U0001f600 x" * 20, "a" * 55, "a" * 56, "a" * 64]}),
                     encoding="utf-8")
     env = dict(os.environ, HOME=str(tmp_path_factory.mktemp("home")), DO_NOT_TRACK="1")
     proc = subprocess.run([NODE, str(CHECK_JS), str(REPLAY), str(spec)], capture_output=True, text=True,
@@ -158,7 +158,7 @@ def results(replay, tmp_path_factory):
         for t in times:
             cut = _cut_session(tmp_path_factory.mktemp("cut") / "example", t) if t != last else SESSION
             root = tmp_path_factory.mktemp("played")
-            graph = make.play_session(cut, "maya", root)
+            graph = make.play_session(cut, "jonathan", root)
             py[t] = _page_answers(graph.parent, t, [None, idea, "idea-nobody-has"])
             py[(t, "on")] = _page_answers(graph.parent, t, [None, idea, "idea-nobody-has"], tests=True)
         js["on_cases"] = on_cases

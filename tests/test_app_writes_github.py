@@ -8,7 +8,7 @@ import pytest
 import test_changes
 from test_always_on import ups, wait_for  # noqa: F401  (ups is a fixture)
 from test_app_writes import App, Page, free_port
-from test_changes import L, MAYA
+from test_changes import L, JONATHAN
 from test_github_slips import ANN, GWorld
 from test_githubkeys import new_ssh_key
 
@@ -106,7 +106,7 @@ def test_the_wrong_form_for_the_slip_is_a_409_and_nothing_is_signed(ann, gworld)
 
 def test_a_github_signature_for_a_passkey_person_is_a_409(gworld, ups):  # noqa: F811
     ups(gworld.laptop, gworld.shared, L, every="30").ready()
-    page = Page(gworld.laptop, gworld.port, person=MAYA)
+    page = Page(gworld.laptop, gworld.port, person=JONATHAN)
     try:
         a = App(gworld, None, page)
         draft_id, _ = a.first_draft()

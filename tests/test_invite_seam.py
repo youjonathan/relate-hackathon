@@ -25,11 +25,11 @@ def test_off_the_routes_answer_like_an_unknown_address(example, invite_off):  # 
     page = Live(example)
     try:
         assert pageserver.switches().get("invite") is False
-        for method, body in (("GET", None), ("POST", {"name": "priya"})):
+        for method, body in (("GET", None), ("POST", {"name": "emma"})):
             got = page.request(method, "/api/invite", body)
             want = page.request(method, "/api/nothing-here", body)
             assert got[0] == want[0] and got[2] == want[2], (method, got, want)
-        assert page.get("/api/invite")[0] == 404 and page.post("/api/invite", {"name": "priya"})[0] == 405
+        assert page.get("/api/invite")[0] == 404 and page.post("/api/invite", {"name": "emma"})[0] == 405
         assert page.get("/api/switches")[1]["invite"] is False
     finally:
         page.stop()
@@ -43,7 +43,7 @@ def test_on_the_routes_answer_for_a_laptop_that_is_not_the_owners(example, monke
     try:
         status, got = page.get("/api/invite")
         assert status == 200 and got["can_invite"] is False and got["invites"] == [] and got["why"] == invitewrites.NOT_OWNER_PAGE
-        status, body = page.post("/api/invite", {"name": "priya"})
+        status, body = page.post("/api/invite", {"name": "emma"})
         assert status == 409 and body["ok"] is False and body["reason"] == invites.NOT_OWNER
         assert page.get("/api/switches")[1]["invite"] is True
     finally:
@@ -53,10 +53,10 @@ def test_on_the_routes_answer_for_a_laptop_that_is_not_the_owners(example, monke
 def test_the_contract_is_built_and_refuses_what_is_not_an_owners_home(tmp_path):
     assert invites.owner_home(tmp_path / "copy") is None
     with pytest.raises(invites.InviteError):
-        invites.make(tmp_path, "priya")
+        invites.make(tmp_path, "emma")
     with pytest.raises(invites.InviteError):
         invites.state(tmp_path)
-    assert invitetalk.answer("x", "maya", "invite Priya") == {"answer": invitetalk.NOT_OWNER}
+    assert invitetalk.answer("x", "jonathan", "invite Emma") == {"answer": invitetalk.NOT_OWNER}
 
 
 def test_talk_feed_and_item_are_unchanged_by_the_stubs(example, invite_off, invite_talk_off, monkeypatch):  # noqa: F811

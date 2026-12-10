@@ -1,637 +1,1759 @@
 {
- "coverage": "all 40 items and 61 links of the team kinds; 5 of 5 helpers with a path, 4 lit and 1 dark",
+ "coverage": "all 121 items and 216 links of the team kinds; 5 of 5 helpers with a path, 4 lit and 1 dark",
  "items": [
   {
-   "id": "agent-maya-listedopencode",
+   "id": "agent-emma-claude1",
    "kind": "Agent",
-   "name": "maya-opencode"
+   "name": "emma-claude"
   },
   {
-   "id": "agent-priya-claude1",
+   "id": "agent-emma-claude2",
    "kind": "Agent",
-   "name": "priya-claude"
+   "name": "emma-claude-2"
   },
   {
-   "id": "agent-priya-claude2",
+   "id": "agent-jonathan-listedopencode",
    "kind": "Agent",
-   "name": "priya-claude-2"
+   "name": "jonathan-opencode"
   },
   {
-   "id": "agent-theo-codex1",
+   "id": "agent-matthew-codex1",
    "kind": "Agent",
-   "name": "theo-codex-1"
+   "name": "matthew-codex-1"
   },
   {
-   "id": "agent-theo-codex2",
+   "id": "agent-matthew-codex2",
    "kind": "Agent",
-   "name": "theo-codex-2"
+   "name": "matthew-codex-2"
   },
   {
-   "id": "choice-maya-calendarview",
+   "id": "answers-jonathan-a1",
+   "kind": "Answers",
+   "name": "answers-jonathan-a1"
+  },
+  {
+   "id": "card-jonathan-37a6e6b56ba8e0dd",
+   "kind": "Card",
+   "name": "card-jonathan-37a6e6b56ba8e0dd"
+  },
+  {
+   "id": "card-jonathan-b628896bb9518470",
+   "kind": "Card",
+   "name": "card-jonathan-b628896bb9518470"
+  },
+  {
+   "id": "card-jonathan-dd99df1d6a69cadd",
+   "kind": "Card",
+   "name": "card-jonathan-dd99df1d6a69cadd"
+  },
+  {
+   "id": "check-jonathan-2f86bd4aeaa51195",
+   "kind": "Check",
+   "name": "check-jonathan-2f86bd4aeaa51195"
+  },
+  {
+   "id": "check-jonathan-35311514b7399faa",
+   "kind": "Check",
+   "name": "check-jonathan-35311514b7399faa"
+  },
+  {
+   "id": "choice-jonathan-accountsignin",
    "kind": "Choice",
-   "name": "Calendar view"
+   "name": "Account sign-in"
   },
   {
-   "id": "choice-maya-dashboard",
+   "id": "choice-jonathan-backgroundsaver",
    "kind": "Choice",
-   "name": "Dashboard"
+   "name": "Background saver"
   },
   {
-   "id": "choice-maya-dragtoswap",
+   "id": "choice-jonathan-copyalerts",
    "kind": "Choice",
-   "name": "Drag-to-swap"
+   "name": "Copy alerts"
   },
   {
-   "id": "choice-maya-googlesignin",
-   "kind": "Choice",
-   "name": "Google sign-in"
-  },
-  {
-   "id": "choice-maya-groundwork",
+   "id": "choice-jonathan-groundwork",
    "kind": "Choice",
    "name": "Groundwork"
   },
   {
-   "id": "choice-maya-reminders",
+   "id": "choice-jonathan-history",
    "kind": "Choice",
-   "name": "Reminders"
+   "name": "History"
   },
   {
-   "id": "choice-maya-shiftmatching",
+   "id": "choice-jonathan-keyboardrow",
    "kind": "Choice",
-   "name": "Shift tables"
+   "name": "Keyboard row"
   },
   {
-   "id": "choice-maya-texts",
+   "id": "choice-jonathan-laptoplink",
    "kind": "Choice",
-   "name": "Texts"
+   "name": "Laptop link"
   },
   {
-   "id": "file-0b33aef4b18b18a3",
+   "id": "choice-jonathan-pins",
+   "kind": "Choice",
+   "name": "Pins"
+  },
+  {
+   "id": "decided-emma-05cbb05b98ef2555",
+   "kind": "Decided",
+   "name": "decided-emma-05cbb05b98ef2555"
+  },
+  {
+   "id": "decided-emma-4753d5c5c76bdb30",
+   "kind": "Decided",
+   "name": "decided-emma-4753d5c5c76bdb30"
+  },
+  {
+   "id": "decided-matthew-171e2fa0fc291099",
+   "kind": "Decided",
+   "name": "decided-matthew-171e2fa0fc291099"
+  },
+  {
+   "id": "decided-matthew-90df70f6ed0df03b",
+   "kind": "Decided",
+   "name": "decided-matthew-90df70f6ed0df03b"
+  },
+  {
+   "id": "demo-jonathan-d1",
+   "kind": "Demo",
+   "name": "demo-jonathan-d1"
+  },
+  {
+   "id": "demostep-jonathan-s1",
+   "kind": "DemoStep",
+   "name": "Someone copies a link and pastes it int\u2026"
+  },
+  {
+   "id": "demostep-jonathan-s2",
+   "kind": "DemoStep",
+   "name": "Someone pins an address and finds it at\u2026"
+  },
+  {
+   "id": "demostep-jonathan-s3",
+   "kind": "DemoStep",
+   "name": "Something copied on the laptop shows up\u2026"
+  },
+  {
+   "id": "demostep-jonathan-s4",
+   "kind": "DemoStep",
+   "name": "Build and start the app on a fresh lapt\u2026"
+  },
+  {
+   "id": "event-jonathan-e1",
+   "kind": "Event",
+   "name": "Relate by Neo4j Hackathon"
+  },
+  {
+   "id": "file-231117dd91faacb9",
    "kind": "File",
-   "name": "dashboard.py"
+   "name": "pins.py"
   },
   {
-   "id": "file-14d2e0d05eeb761e",
+   "id": "file-265f586811d96747",
    "kind": "File",
-   "name": "calendar.py"
+   "name": "account.py"
   },
   {
-   "id": "file-37495be56cbb8b19",
+   "id": "file-323b186b3ddfb5cb",
    "kind": "File",
-   "name": "signin.py"
+   "name": "clipboard.py"
   },
   {
-   "id": "file-568470d013cd12e4",
+   "id": "file-4f7c70f0d533a6e4",
    "kind": "File",
-   "name": "app.py"
+   "name": "notify.swift"
   },
   {
-   "id": "file-9f3d00aaac7e6ec5",
+   "id": "file-88b4d8ff5eb8c693",
    "kind": "File",
-   "name": "tables.py"
+   "name": "store.py"
   },
   {
-   "id": "file-b1ec263cc5c90e9a",
+   "id": "file-b3e3180c523f9f50",
    "kind": "File",
-   "name": "drag.py"
+   "name": "alerts.swift"
   },
   {
-   "id": "file-d8e2c971bb5296bd",
+   "id": "file-d8550864cf0583e6",
    "kind": "File",
-   "name": "dates.py"
+   "name": "watcher.swift"
   },
   {
-   "id": "heard-priya-claude1v1",
+   "id": "file-e8703cd6cf05cc52",
+   "kind": "File",
+   "name": "search.py"
+  },
+  {
+   "id": "heard-emma-claude1v1",
    "kind": "Heard",
-   "name": "heard-priya-claude1v1"
+   "name": "heard-emma-claude1v1"
   },
   {
-   "id": "heard-priya-claude1v2",
+   "id": "heard-emma-claude1v2",
    "kind": "Heard",
-   "name": "heard-priya-claude1v2"
+   "name": "heard-emma-claude1v2"
   },
   {
-   "id": "heard-priya-claude2v1",
+   "id": "heard-emma-claude2v1",
    "kind": "Heard",
-   "name": "heard-priya-claude2v1"
+   "name": "heard-emma-claude2v1"
   },
   {
-   "id": "heard-priya-claude2v2",
+   "id": "heard-emma-claude2v2",
    "kind": "Heard",
-   "name": "heard-priya-claude2v2"
+   "name": "heard-emma-claude2v2"
   },
   {
-   "id": "heard-theo-codex1v1",
+   "id": "heard-matthew-codex1v1",
    "kind": "Heard",
-   "name": "heard-theo-codex1v1"
+   "name": "heard-matthew-codex1v1"
   },
   {
-   "id": "heard-theo-codex1v2",
+   "id": "heard-matthew-codex1v2",
    "kind": "Heard",
-   "name": "heard-theo-codex1v2"
+   "name": "heard-matthew-codex1v2"
   },
   {
-   "id": "heard-theo-codex2v1",
+   "id": "heard-matthew-codex2v1",
    "kind": "Heard",
-   "name": "heard-theo-codex2v1"
+   "name": "heard-matthew-codex2v1"
   },
   {
-   "id": "heard-theo-codex2v2",
+   "id": "heard-matthew-codex2v2",
    "kind": "Heard",
-   "name": "heard-theo-codex2v2"
+   "name": "heard-matthew-codex2v2"
   },
   {
-   "id": "idea-maya-shiftapp",
+   "id": "idea-jonathan-clipboardapp",
    "kind": "Idea",
-   "name": "Shift Match"
+   "name": "Clipboard"
   },
   {
-   "id": "person-a95db5b0ac159e43",
+   "id": "item-jonathan-i1",
+   "kind": "RequiredItem",
+   "name": "item-jonathan-i1"
+  },
+  {
+   "id": "item-jonathan-i10",
+   "kind": "RequiredItem",
+   "name": "item-jonathan-i10"
+  },
+  {
+   "id": "item-jonathan-i11",
+   "kind": "RequiredItem",
+   "name": "item-jonathan-i11"
+  },
+  {
+   "id": "item-jonathan-i2",
+   "kind": "RequiredItem",
+   "name": "item-jonathan-i2"
+  },
+  {
+   "id": "item-jonathan-i3",
+   "kind": "RequiredItem",
+   "name": "item-jonathan-i3"
+  },
+  {
+   "id": "item-jonathan-i4",
+   "kind": "RequiredItem",
+   "name": "item-jonathan-i4"
+  },
+  {
+   "id": "item-jonathan-i5",
+   "kind": "RequiredItem",
+   "name": "item-jonathan-i5"
+  },
+  {
+   "id": "item-jonathan-i6",
+   "kind": "RequiredItem",
+   "name": "item-jonathan-i6"
+  },
+  {
+   "id": "item-jonathan-i7",
+   "kind": "RequiredItem",
+   "name": "item-jonathan-i7"
+  },
+  {
+   "id": "item-jonathan-i8",
+   "kind": "RequiredItem",
+   "name": "item-jonathan-i8"
+  },
+  {
+   "id": "item-jonathan-i9",
+   "kind": "RequiredItem",
+   "name": "item-jonathan-i9"
+  },
+  {
+   "id": "judgment-jonathan-j1",
+   "kind": "Judgment",
+   "name": "judgment-jonathan-j1"
+  },
+  {
+   "id": "line-jonathan-l1",
+   "kind": "ScoringLine",
+   "name": "Relate and connected context"
+  },
+  {
+   "id": "line-jonathan-l2",
+   "kind": "ScoringLine",
+   "name": "Functionality and completeness"
+  },
+  {
+   "id": "line-jonathan-l3",
+   "kind": "ScoringLine",
+   "name": "Usefulness"
+  },
+  {
+   "id": "line-jonathan-l4",
+   "kind": "ScoringLine",
+   "name": "Documentation and reproducibility"
+  },
+  {
+   "id": "line-jonathan-l5",
+   "kind": "ScoringLine",
+   "name": "Creativity"
+  },
+  {
+   "id": "linekinds-f26ae75ecf10f91247e62f8222079261",
+   "kind": "LineKinds",
+   "name": "linekinds-f26ae75ecf10f91247e62f8222079\u2026"
+  },
+  {
+   "id": "mark-33d0f59a36ce2d70edce05e5205d7077",
+   "kind": "Mark",
+   "name": "mark-33d0f59a36ce2d70edce05e5205d7077"
+  },
+  {
+   "id": "mark-3710d7dc5f6937007a1558ac424bc7ba",
+   "kind": "Mark",
+   "name": "mark-3710d7dc5f6937007a1558ac424bc7ba"
+  },
+  {
+   "id": "mark-39cbda4fa3c246464be585bd1a97ce76",
+   "kind": "Mark",
+   "name": "mark-39cbda4fa3c246464be585bd1a97ce76"
+  },
+  {
+   "id": "mark-415968e7ee4f8e11d2c2ba5ba5efad83",
+   "kind": "Mark",
+   "name": "mark-415968e7ee4f8e11d2c2ba5ba5efad83"
+  },
+  {
+   "id": "mark-5205f951746ea14f5b612c7c16c67d0f",
+   "kind": "Mark",
+   "name": "mark-5205f951746ea14f5b612c7c16c67d0f"
+  },
+  {
+   "id": "mark-998cad8f6356bddca2b10439e6784acf",
+   "kind": "Mark",
+   "name": "mark-998cad8f6356bddca2b10439e6784acf"
+  },
+  {
+   "id": "mark-a10f4d805d614acc7f6f5bdb37da543c",
+   "kind": "Mark",
+   "name": "mark-a10f4d805d614acc7f6f5bdb37da543c"
+  },
+  {
+   "id": "mark-b3d593779ac48c393fb3a5bc76f0060a",
+   "kind": "Mark",
+   "name": "mark-b3d593779ac48c393fb3a5bc76f0060a"
+  },
+  {
+   "id": "mark-c13d1450fd9ccf2a52e2a7977f2f437f",
+   "kind": "Mark",
+   "name": "mark-c13d1450fd9ccf2a52e2a7977f2f437f"
+  },
+  {
+   "id": "mark-d0fb5348dfcef7eb3bc338f73c6d9a65",
+   "kind": "Mark",
+   "name": "mark-d0fb5348dfcef7eb3bc338f73c6d9a65"
+  },
+  {
+   "id": "person-628612b803c647a7",
    "kind": "Person",
-   "name": "maya"
+   "name": "jonathan"
   },
   {
-   "id": "version-maya-1",
+   "id": "researchnote-emma-16c681701aa871b9",
+   "kind": "ResearchNote",
+   "name": "Gallery check, 4 Dec: 194 entries, 42 n\u2026"
+  },
+  {
+   "id": "researchnote-emma-21fc93aaad1e6e11",
+   "kind": "ResearchNote",
+   "name": "Which organizer ideas the gallery left\u2026"
+  },
+  {
+   "id": "researchnote-emma-4e540d1413c5ebba",
+   "kind": "ResearchNote",
+   "name": "The organizers' idea list: about 200 id\u2026"
+  },
+  {
+   "id": "researchnote-emma-60a42125030b78d8",
+   "kind": "ResearchNote",
+   "name": "iOS 27 beta: a paste button above the k\u2026"
+  },
+  {
+   "id": "researchnote-emma-6f5a3113abf7b2a5",
+   "kind": "ResearchNote",
+   "name": "This entry: the same review said its id\u2026"
+  },
+  {
+   "id": "researchnote-emma-80e809c49386cdfb",
+   "kind": "ResearchNote",
+   "name": "This entry: the same review said there\u2026"
+  },
+  {
+   "id": "researchnote-emma-83cf4f3b57c6bf0e",
+   "kind": "ResearchNote",
+   "name": "This entry: a hostile review said the e\u2026"
+  },
+  {
+   "id": "researchnote-emma-9cda07f8ca0ff3f4",
+   "kind": "ResearchNote",
+   "name": "iOS 27 shipped the paste shortcut: stil\u2026"
+  },
+  {
+   "id": "researchnote-emma-aa26e39151f44565",
+   "kind": "ResearchNote",
+   "name": "This entry: a hostile review said its p\u2026"
+  },
+  {
+   "id": "researchnote-emma-dc1cbcefa5146bd8",
+   "kind": "ResearchNote",
+   "name": "This entry: a second hostile review sai\u2026"
+  },
+  {
+   "id": "researchnote-emma-f63f2f902aebb253",
+   "kind": "ResearchNote",
+   "name": "This entry: its own records show the si\u2026"
+  },
+  {
+   "id": "researchnote-jonathan-05fc76ac91375dff",
+   "kind": "ResearchNote",
+   "name": "README template: say which Relate mode\u2026"
+  },
+  {
+   "id": "researchnote-jonathan-0d495cd23c7ed313",
+   "kind": "ResearchNote",
+   "name": "Reviewer: a copied password stays in th\u2026"
+  },
+  {
+   "id": "researchnote-jonathan-1b7f855d3256dbf6",
+   "kind": "ResearchNote",
+   "name": "Relate features Clipboard uses: a direc\u2026"
+  },
+  {
+   "id": "researchnote-jonathan-6a2ef7694ab5da41",
+   "kind": "ResearchNote",
+   "name": "People who switch to iPhone miss clipbo\u2026"
+  },
+  {
+   "id": "researchnote-jonathan-831b20351a738b39",
+   "kind": "ResearchNote",
+   "name": "PastePal: a clipboard app for Mac, iPho\u2026"
+  },
+  {
+   "id": "researchnote-jonathan-8f2db185b118e16a",
+   "kind": "ResearchNote",
+   "name": "Rules: setup instructions, and where a\u2026"
+  },
+  {
+   "id": "researchnote-jonathan-e499f022f6d65e19",
+   "kind": "ResearchNote",
+   "name": "Reviewer: pasting means switching keybo\u2026"
+  },
+  {
+   "id": "researchnote-matthew-1f3cd733e6178270",
+   "kind": "ResearchNote",
+   "name": "The Mac already keeps a clipboard histo\u2026"
+  },
+  {
+   "id": "researchnote-matthew-36f91c51825f7716",
+   "kind": "ResearchNote",
+   "name": "This entry: stand-in judges' figures on\u2026"
+  },
+  {
+   "id": "researchnote-matthew-49451fefd81005d8",
+   "kind": "ResearchNote",
+   "name": "This entry: a stand-in judge installed\u2026"
+  },
+  {
+   "id": "researchnote-matthew-510698b7f12034d3",
+   "kind": "ResearchNote",
+   "name": "The eight judges all work at Neo4j: the\u2026"
+  },
+  {
+   "id": "researchnote-matthew-5a3507ac0a9e27ff",
+   "kind": "ResearchNote",
+   "name": "This entry: stand-in judges called its\u2026"
+  },
+  {
+   "id": "researchnote-matthew-65477fb25446a70b",
+   "kind": "ResearchNote",
+   "name": "Apple's keyboard guide: Full Access mea\u2026"
+  },
+  {
+   "id": "researchnote-matthew-a175494ea2f83fe2",
+   "kind": "ResearchNote",
+   "name": "iPhone apps can't read the clipboard in\u2026"
+  },
+  {
+   "id": "researchnote-matthew-bd6818bb4c165695",
+   "kind": "ResearchNote",
+   "name": "This entry: stand-in judges said the re\u2026"
+  },
+  {
+   "id": "researchnote-matthew-e1d1a30c24233fff",
+   "kind": "ResearchNote",
+   "name": "This entry: judges moved their deductio\u2026"
+  },
+  {
+   "id": "researchnote-matthew-ebf8179fd03437c9",
+   "kind": "ResearchNote",
+   "name": "This entry: after the file fixes judges\u2026"
+  },
+  {
+   "id": "researchreport-jonathan-9d3b7f10",
+   "kind": "ResearchReport",
+   "name": "researchreport-jonathan-9d3b7f10"
+  },
+  {
+   "id": "researchrun-jonathan-5c1e0a42",
+   "kind": "ResearchRun",
+   "name": "researchrun-jonathan-5c1e0a42"
+  },
+  {
+   "id": "run-jonathan-r1",
+   "kind": "Run",
+   "name": "run-jonathan-r1"
+  },
+  {
+   "id": "run-jonathan-r2",
+   "kind": "Run",
+   "name": "run-jonathan-r2"
+  },
+  {
+   "id": "testrun-emma-t1",
+   "kind": "TestRun",
+   "name": "testrun-emma-t1"
+  },
+  {
+   "id": "testrun-jonathan-t1",
+   "kind": "TestRun",
+   "name": "testrun-jonathan-t1"
+  },
+  {
+   "id": "testrun-jonathan-t2",
+   "kind": "TestRun",
+   "name": "testrun-jonathan-t2"
+  },
+  {
+   "id": "testrun-jonathan-t3",
+   "kind": "TestRun",
+   "name": "testrun-jonathan-t3"
+  },
+  {
+   "id": "testrun-jonathan-t4",
+   "kind": "TestRun",
+   "name": "testrun-jonathan-t4"
+  },
+  {
+   "id": "version-jonathan-1",
    "kind": "Version",
-   "name": "Volunteers pick food-bank shifts on a c\u2026"
+   "name": "An app saves everything you copy, so yo\u2026"
   },
   {
-   "id": "version-maya-2",
+   "id": "version-jonathan-2",
    "kind": "Version",
-   "name": "Volunteers sign up by text message, not\u2026"
+   "name": "You paste earlier copies from the keybo\u2026"
   },
   {
-   "id": "work-maya-listedreminders",
+   "id": "work-emma-copyalerts",
    "kind": "Work",
-   "name": "Reminders"
+   "name": "Copy alerts"
   },
   {
-   "id": "work-priya-dashboard",
+   "id": "work-emma-pins",
    "kind": "Work",
-   "name": "Dashboard"
+   "name": "Pins"
   },
   {
-   "id": "work-priya-dragtoswap",
+   "id": "work-emma-pinsearch",
    "kind": "Work",
-   "name": "Drag-to-swap"
+   "name": "Pin search"
   },
   {
-   "id": "work-theo-googlesignin",
+   "id": "work-jonathan-listedlaptoplink",
    "kind": "Work",
-   "name": "Google sign-in"
+   "name": "Laptop link"
   },
   {
-   "id": "work-theo-shiftmatching",
+   "id": "work-matthew-accountsignin",
    "kind": "Work",
-   "name": "Shift tables"
+   "name": "Account sign-in"
   },
   {
-   "id": "file-fcdeb5848809a1b1",
-   "kind": "File",
-   "name": "filters.py"
-  },
-  {
-   "id": "work-priya-dashboardfilters",
+   "id": "work-matthew-history",
    "kind": "Work",
-   "name": "Dashboard filters"
+   "name": "History"
   },
   {
-   "id": "work-theo-googlesigninbutton",
+   "id": "work-matthew-signinbutton",
    "kind": "Work",
-   "name": "Google sign-in button"
+   "name": "Sign-in button"
   }
  ],
  "links": [
   {
-   "from": "agent-maya-listedopencode",
+   "from": "agent-emma-claude1",
+   "link": "HEARD",
+   "to": "heard-emma-claude1v1"
+  },
+  {
+   "from": "agent-emma-claude1",
+   "link": "HEARD",
+   "to": "heard-emma-claude1v2"
+  },
+  {
+   "from": "agent-emma-claude1",
    "link": "TOOK",
-   "to": "work-maya-listedreminders"
+   "to": "work-emma-copyalerts"
   },
   {
-   "from": "agent-priya-claude1",
+   "from": "agent-emma-claude2",
+   "link": "DECIDED",
+   "to": "decided-emma-05cbb05b98ef2555"
+  },
+  {
+   "from": "agent-emma-claude2",
+   "link": "DECIDED",
+   "to": "decided-emma-4753d5c5c76bdb30"
+  },
+  {
+   "from": "agent-emma-claude2",
    "link": "HEARD",
-   "to": "heard-priya-claude1v1"
+   "to": "heard-emma-claude2v1"
   },
   {
-   "from": "agent-priya-claude1",
+   "from": "agent-emma-claude2",
    "link": "HEARD",
-   "to": "heard-priya-claude1v2"
+   "to": "heard-emma-claude2v2"
   },
   {
-   "from": "agent-priya-claude1",
+   "from": "agent-emma-claude2",
+   "link": "NOTED",
+   "to": "researchnote-emma-16c681701aa871b9"
+  },
+  {
+   "from": "agent-emma-claude2",
+   "link": "NOTED",
+   "to": "researchnote-emma-21fc93aaad1e6e11"
+  },
+  {
+   "from": "agent-emma-claude2",
+   "link": "NOTED",
+   "to": "researchnote-emma-4e540d1413c5ebba"
+  },
+  {
+   "from": "agent-emma-claude2",
+   "link": "NOTED",
+   "to": "researchnote-emma-60a42125030b78d8"
+  },
+  {
+   "from": "agent-emma-claude2",
+   "link": "NOTED",
+   "to": "researchnote-emma-6f5a3113abf7b2a5"
+  },
+  {
+   "from": "agent-emma-claude2",
+   "link": "NOTED",
+   "to": "researchnote-emma-80e809c49386cdfb"
+  },
+  {
+   "from": "agent-emma-claude2",
+   "link": "NOTED",
+   "to": "researchnote-emma-83cf4f3b57c6bf0e"
+  },
+  {
+   "from": "agent-emma-claude2",
+   "link": "NOTED",
+   "to": "researchnote-emma-9cda07f8ca0ff3f4"
+  },
+  {
+   "from": "agent-emma-claude2",
+   "link": "NOTED",
+   "to": "researchnote-emma-aa26e39151f44565"
+  },
+  {
+   "from": "agent-emma-claude2",
+   "link": "NOTED",
+   "to": "researchnote-emma-dc1cbcefa5146bd8"
+  },
+  {
+   "from": "agent-emma-claude2",
+   "link": "NOTED",
+   "to": "researchnote-emma-f63f2f902aebb253"
+  },
+  {
+   "from": "agent-emma-claude2",
    "link": "TOOK",
-   "to": "work-priya-dragtoswap"
+   "to": "work-emma-pins"
   },
   {
-   "from": "agent-priya-claude2",
-   "link": "HEARD",
-   "to": "heard-priya-claude2v1"
-  },
-  {
-   "from": "agent-priya-claude2",
-   "link": "HEARD",
-   "to": "heard-priya-claude2v2"
-  },
-  {
-   "from": "agent-priya-claude2",
+   "from": "agent-emma-claude2",
    "link": "TOOK",
-   "to": "work-priya-dashboard"
+   "to": "work-emma-pinsearch"
   },
   {
-   "from": "agent-theo-codex1",
-   "link": "HEARD",
-   "to": "heard-theo-codex1v1"
+   "from": "agent-jonathan-listedopencode",
+   "link": "LISTED_BY",
+   "to": "person-628612b803c647a7"
   },
   {
-   "from": "agent-theo-codex1",
-   "link": "HEARD",
-   "to": "heard-theo-codex1v2"
-  },
-  {
-   "from": "agent-theo-codex1",
+   "from": "agent-jonathan-listedopencode",
    "link": "TOOK",
-   "to": "work-theo-googlesignin"
+   "to": "work-jonathan-listedlaptoplink"
   },
   {
-   "from": "agent-theo-codex2",
+   "from": "agent-matthew-codex1",
    "link": "HEARD",
-   "to": "heard-theo-codex2v1"
+   "to": "heard-matthew-codex1v1"
   },
   {
-   "from": "agent-theo-codex2",
+   "from": "agent-matthew-codex1",
    "link": "HEARD",
-   "to": "heard-theo-codex2v2"
+   "to": "heard-matthew-codex1v2"
   },
   {
-   "from": "agent-theo-codex2",
+   "from": "agent-matthew-codex1",
+   "link": "NOTED",
+   "to": "researchnote-matthew-1f3cd733e6178270"
+  },
+  {
+   "from": "agent-matthew-codex1",
    "link": "TOOK",
-   "to": "work-theo-shiftmatching"
+   "to": "work-matthew-accountsignin"
   },
   {
-   "from": "choice-maya-calendarview",
+   "from": "agent-matthew-codex1",
+   "link": "TOOK",
+   "to": "work-matthew-signinbutton"
+  },
+  {
+   "from": "agent-matthew-codex2",
+   "link": "DECIDED",
+   "to": "decided-matthew-171e2fa0fc291099"
+  },
+  {
+   "from": "agent-matthew-codex2",
+   "link": "DECIDED",
+   "to": "decided-matthew-90df70f6ed0df03b"
+  },
+  {
+   "from": "agent-matthew-codex2",
+   "link": "HEARD",
+   "to": "heard-matthew-codex2v1"
+  },
+  {
+   "from": "agent-matthew-codex2",
+   "link": "HEARD",
+   "to": "heard-matthew-codex2v2"
+  },
+  {
+   "from": "agent-matthew-codex2",
+   "link": "NOTED",
+   "to": "researchnote-matthew-36f91c51825f7716"
+  },
+  {
+   "from": "agent-matthew-codex2",
+   "link": "NOTED",
+   "to": "researchnote-matthew-49451fefd81005d8"
+  },
+  {
+   "from": "agent-matthew-codex2",
+   "link": "NOTED",
+   "to": "researchnote-matthew-510698b7f12034d3"
+  },
+  {
+   "from": "agent-matthew-codex2",
+   "link": "NOTED",
+   "to": "researchnote-matthew-5a3507ac0a9e27ff"
+  },
+  {
+   "from": "agent-matthew-codex2",
+   "link": "NOTED",
+   "to": "researchnote-matthew-65477fb25446a70b"
+  },
+  {
+   "from": "agent-matthew-codex2",
+   "link": "NOTED",
+   "to": "researchnote-matthew-a175494ea2f83fe2"
+  },
+  {
+   "from": "agent-matthew-codex2",
+   "link": "NOTED",
+   "to": "researchnote-matthew-bd6818bb4c165695"
+  },
+  {
+   "from": "agent-matthew-codex2",
+   "link": "NOTED",
+   "to": "researchnote-matthew-e1d1a30c24233fff"
+  },
+  {
+   "from": "agent-matthew-codex2",
+   "link": "NOTED",
+   "to": "researchnote-matthew-ebf8179fd03437c9"
+  },
+  {
+   "from": "agent-matthew-codex2",
+   "link": "TOOK",
+   "to": "work-matthew-history"
+  },
+  {
+   "from": "answers-jonathan-a1",
+   "link": "ANSWERS_EVENT",
+   "to": "event-jonathan-e1"
+  },
+  {
+   "from": "answers-jonathan-a1",
+   "link": "ANSWERS_IDEA",
+   "to": "idea-jonathan-clipboardapp"
+  },
+  {
+   "from": "answers-jonathan-a1",
+   "link": "RECORDED_BY",
+   "to": "person-628612b803c647a7"
+  },
+  {
+   "from": "card-jonathan-37a6e6b56ba8e0dd",
+   "link": "ASKS_ABOUT",
+   "to": "line-jonathan-l5"
+  },
+  {
+   "from": "card-jonathan-37a6e6b56ba8e0dd",
+   "link": "CARD_IN",
+   "to": "researchrun-jonathan-5c1e0a42"
+  },
+  {
+   "from": "card-jonathan-b628896bb9518470",
+   "link": "ASKS_ABOUT",
+   "to": "line-jonathan-l1"
+  },
+  {
+   "from": "card-jonathan-b628896bb9518470",
+   "link": "CARD_IN",
+   "to": "researchrun-jonathan-5c1e0a42"
+  },
+  {
+   "from": "card-jonathan-dd99df1d6a69cadd",
+   "link": "ASKS_ABOUT",
+   "to": "line-jonathan-l3"
+  },
+  {
+   "from": "card-jonathan-dd99df1d6a69cadd",
+   "link": "CARD_IN",
+   "to": "researchrun-jonathan-5c1e0a42"
+  },
+  {
+   "from": "check-jonathan-2f86bd4aeaa51195",
+   "link": "CHECKED_IN",
+   "to": "researchrun-jonathan-5c1e0a42"
+  },
+  {
+   "from": "check-jonathan-2f86bd4aeaa51195",
+   "link": "CHECKS",
+   "to": "line-jonathan-l2"
+  },
+  {
+   "from": "check-jonathan-35311514b7399faa",
+   "link": "CHECKED_IN",
+   "to": "researchrun-jonathan-5c1e0a42"
+  },
+  {
+   "from": "check-jonathan-35311514b7399faa",
+   "link": "CHECKS",
+   "to": "line-jonathan-l4"
+  },
+  {
+   "from": "choice-jonathan-accountsignin",
    "link": "PART_OF",
-   "to": "version-maya-1"
+   "to": "version-jonathan-1"
   },
   {
-   "from": "choice-maya-dashboard",
+   "from": "choice-jonathan-backgroundsaver",
    "link": "PART_OF",
-   "to": "version-maya-1"
+   "to": "version-jonathan-1"
   },
   {
-   "from": "choice-maya-dashboard",
+   "from": "choice-jonathan-copyalerts",
    "link": "PART_OF",
-   "to": "version-maya-2"
+   "to": "choice-jonathan-backgroundsaver"
   },
   {
-   "from": "choice-maya-dragtoswap",
+   "from": "choice-jonathan-groundwork",
    "link": "PART_OF",
-   "to": "choice-maya-calendarview"
+   "to": "version-jonathan-1"
   },
   {
-   "from": "choice-maya-googlesignin",
+   "from": "choice-jonathan-groundwork",
    "link": "PART_OF",
-   "to": "version-maya-1"
+   "to": "version-jonathan-2"
   },
   {
-   "from": "choice-maya-groundwork",
+   "from": "choice-jonathan-history",
    "link": "PART_OF",
-   "to": "version-maya-1"
+   "to": "version-jonathan-1"
   },
   {
-   "from": "choice-maya-groundwork",
+   "from": "choice-jonathan-history",
    "link": "PART_OF",
-   "to": "version-maya-2"
+   "to": "version-jonathan-2"
   },
   {
-   "from": "choice-maya-reminders",
+   "from": "choice-jonathan-keyboardrow",
+   "link": "PART_OF",
+   "to": "version-jonathan-2"
+  },
+  {
+   "from": "choice-jonathan-laptoplink",
    "link": "NEEDS",
-   "to": "choice-maya-googlesignin"
+   "to": "choice-jonathan-accountsignin"
   },
   {
-   "from": "choice-maya-reminders",
+   "from": "choice-jonathan-laptoplink",
    "link": "PART_OF",
-   "to": "version-maya-1"
+   "to": "version-jonathan-1"
   },
   {
-   "from": "choice-maya-reminders",
+   "from": "choice-jonathan-laptoplink",
    "link": "PART_OF",
-   "to": "version-maya-2"
+   "to": "version-jonathan-2"
   },
   {
-   "from": "choice-maya-shiftmatching",
+   "from": "choice-jonathan-pins",
    "link": "PART_OF",
-   "to": "version-maya-1"
+   "to": "version-jonathan-1"
   },
   {
-   "from": "choice-maya-shiftmatching",
+   "from": "choice-jonathan-pins",
    "link": "PART_OF",
-   "to": "version-maya-2"
+   "to": "version-jonathan-2"
   },
   {
-   "from": "choice-maya-texts",
-   "link": "PART_OF",
-   "to": "version-maya-2"
+   "from": "decided-emma-05cbb05b98ef2555",
+   "link": "ABOUT",
+   "to": "work-emma-pins"
   },
   {
-   "from": "heard-priya-claude1v1",
+   "from": "decided-emma-4753d5c5c76bdb30",
+   "link": "ABOUT",
+   "to": "work-emma-pins"
+  },
+  {
+   "from": "decided-matthew-171e2fa0fc291099",
+   "link": "ABOUT",
+   "to": "work-matthew-history"
+  },
+  {
+   "from": "decided-matthew-90df70f6ed0df03b",
+   "link": "ABOUT",
+   "to": "work-matthew-history"
+  },
+  {
+   "from": "demo-jonathan-d1",
    "link": "OF",
-   "to": "version-maya-1"
+   "to": "idea-jonathan-clipboardapp"
   },
   {
-   "from": "heard-priya-claude1v2",
-   "link": "OF",
-   "to": "version-maya-2"
-  },
-  {
-   "from": "heard-priya-claude2v1",
-   "link": "OF",
-   "to": "version-maya-1"
-  },
-  {
-   "from": "heard-priya-claude2v2",
-   "link": "OF",
-   "to": "version-maya-2"
-  },
-  {
-   "from": "heard-theo-codex1v1",
-   "link": "OF",
-   "to": "version-maya-1"
-  },
-  {
-   "from": "heard-theo-codex1v2",
-   "link": "OF",
-   "to": "version-maya-2"
-  },
-  {
-   "from": "heard-theo-codex2v1",
-   "link": "OF",
-   "to": "version-maya-1"
-  },
-  {
-   "from": "heard-theo-codex2v2",
-   "link": "OF",
-   "to": "version-maya-2"
-  },
-  {
-   "from": "version-maya-1",
-   "link": "OF",
-   "to": "idea-maya-shiftapp"
-  },
-  {
-   "from": "version-maya-1",
+   "from": "demo-jonathan-d1",
    "link": "SIGNED_BY",
-   "to": "person-a95db5b0ac159e43"
+   "to": "person-628612b803c647a7"
   },
   {
-   "from": "version-maya-2",
-   "link": "DROPS",
-   "to": "choice-maya-calendarview"
+   "from": "demostep-jonathan-s1",
+   "link": "SHOWS",
+   "to": "choice-jonathan-history"
   },
   {
-   "from": "version-maya-2",
-   "link": "DROPS",
-   "to": "choice-maya-googlesignin"
+   "from": "demostep-jonathan-s1",
+   "link": "SHOWS",
+   "to": "choice-jonathan-keyboardrow"
   },
   {
-   "from": "version-maya-2",
+   "from": "demostep-jonathan-s1",
+   "link": "STEP_OF",
+   "to": "demo-jonathan-d1"
+  },
+  {
+   "from": "demostep-jonathan-s2",
+   "link": "SHOWS",
+   "to": "choice-jonathan-pins"
+  },
+  {
+   "from": "demostep-jonathan-s2",
+   "link": "STEP_OF",
+   "to": "demo-jonathan-d1"
+  },
+  {
+   "from": "demostep-jonathan-s3",
+   "link": "SHOWS",
+   "to": "choice-jonathan-laptoplink"
+  },
+  {
+   "from": "demostep-jonathan-s3",
+   "link": "STEP_OF",
+   "to": "demo-jonathan-d1"
+  },
+  {
+   "from": "demostep-jonathan-s4",
+   "link": "SHOWS",
+   "to": "choice-jonathan-groundwork"
+  },
+  {
+   "from": "demostep-jonathan-s4",
+   "link": "STEP_OF",
+   "to": "demo-jonathan-d1"
+  },
+  {
+   "from": "event-jonathan-e1",
+   "link": "RECORDED_BY",
+   "to": "person-628612b803c647a7"
+  },
+  {
+   "from": "heard-emma-claude1v1",
    "link": "OF",
-   "to": "idea-maya-shiftapp"
+   "to": "version-jonathan-1"
   },
   {
-   "from": "version-maya-2",
+   "from": "heard-emma-claude1v2",
+   "link": "OF",
+   "to": "version-jonathan-2"
+  },
+  {
+   "from": "heard-emma-claude2v1",
+   "link": "OF",
+   "to": "version-jonathan-1"
+  },
+  {
+   "from": "heard-emma-claude2v2",
+   "link": "OF",
+   "to": "version-jonathan-2"
+  },
+  {
+   "from": "heard-matthew-codex1v1",
+   "link": "OF",
+   "to": "version-jonathan-1"
+  },
+  {
+   "from": "heard-matthew-codex1v2",
+   "link": "OF",
+   "to": "version-jonathan-2"
+  },
+  {
+   "from": "heard-matthew-codex2v1",
+   "link": "OF",
+   "to": "version-jonathan-1"
+  },
+  {
+   "from": "heard-matthew-codex2v2",
+   "link": "OF",
+   "to": "version-jonathan-2"
+  },
+  {
+   "from": "item-jonathan-i1",
+   "link": "LISTED_IN",
+   "to": "event-jonathan-e1"
+  },
+  {
+   "from": "item-jonathan-i10",
+   "link": "LISTED_IN",
+   "to": "event-jonathan-e1"
+  },
+  {
+   "from": "item-jonathan-i11",
+   "link": "LISTED_IN",
+   "to": "event-jonathan-e1"
+  },
+  {
+   "from": "item-jonathan-i2",
+   "link": "LISTED_IN",
+   "to": "event-jonathan-e1"
+  },
+  {
+   "from": "item-jonathan-i3",
+   "link": "LISTED_IN",
+   "to": "event-jonathan-e1"
+  },
+  {
+   "from": "item-jonathan-i4",
+   "link": "LISTED_IN",
+   "to": "event-jonathan-e1"
+  },
+  {
+   "from": "item-jonathan-i5",
+   "link": "LISTED_IN",
+   "to": "event-jonathan-e1"
+  },
+  {
+   "from": "item-jonathan-i6",
+   "link": "LISTED_IN",
+   "to": "event-jonathan-e1"
+  },
+  {
+   "from": "item-jonathan-i7",
+   "link": "LISTED_IN",
+   "to": "event-jonathan-e1"
+  },
+  {
+   "from": "item-jonathan-i8",
+   "link": "LISTED_IN",
+   "to": "event-jonathan-e1"
+  },
+  {
+   "from": "item-jonathan-i9",
+   "link": "LISTED_IN",
+   "to": "event-jonathan-e1"
+  },
+  {
+   "from": "judgment-jonathan-j1",
+   "link": "ANSWERS",
+   "to": "card-jonathan-dd99df1d6a69cadd"
+  },
+  {
+   "from": "judgment-jonathan-j1",
+   "link": "JUDGES",
+   "to": "line-jonathan-l3"
+  },
+  {
+   "from": "judgment-jonathan-j1",
+   "link": "RECORDED_BY",
+   "to": "person-628612b803c647a7"
+  },
+  {
+   "from": "judgment-jonathan-j1",
+   "link": "WEIGHED",
+   "to": "researchnote-jonathan-0d495cd23c7ed313"
+  },
+  {
+   "from": "judgment-jonathan-j1",
+   "link": "WEIGHED",
+   "to": "researchnote-jonathan-6a2ef7694ab5da41"
+  },
+  {
+   "from": "judgment-jonathan-j1",
+   "link": "WEIGHED",
+   "to": "researchnote-jonathan-831b20351a738b39"
+  },
+  {
+   "from": "line-jonathan-l1",
+   "link": "LISTED_IN",
+   "to": "event-jonathan-e1"
+  },
+  {
+   "from": "line-jonathan-l2",
+   "link": "LISTED_IN",
+   "to": "event-jonathan-e1"
+  },
+  {
+   "from": "line-jonathan-l3",
+   "link": "LISTED_IN",
+   "to": "event-jonathan-e1"
+  },
+  {
+   "from": "line-jonathan-l4",
+   "link": "LISTED_IN",
+   "to": "event-jonathan-e1"
+  },
+  {
+   "from": "line-jonathan-l5",
+   "link": "LISTED_IN",
+   "to": "event-jonathan-e1"
+  },
+  {
+   "from": "linekinds-f26ae75ecf10f91247e62f8222079261",
+   "link": "TAGS",
+   "to": "event-jonathan-e1"
+  },
+  {
+   "from": "mark-33d0f59a36ce2d70edce05e5205d7077",
+   "link": "MARK_IN",
+   "to": "answers-jonathan-a1"
+  },
+  {
+   "from": "mark-33d0f59a36ce2d70edce05e5205d7077",
+   "link": "MARK_TARGET",
+   "to": "item-jonathan-i4"
+  },
+  {
+   "from": "mark-33d0f59a36ce2d70edce05e5205d7077",
+   "link": "MARK_THING",
+   "to": "demostep-jonathan-s1"
+  },
+  {
+   "from": "mark-3710d7dc5f6937007a1558ac424bc7ba",
+   "link": "MARK_IN",
+   "to": "answers-jonathan-a1"
+  },
+  {
+   "from": "mark-3710d7dc5f6937007a1558ac424bc7ba",
+   "link": "MARK_TARGET",
+   "to": "line-jonathan-l2"
+  },
+  {
+   "from": "mark-3710d7dc5f6937007a1558ac424bc7ba",
+   "link": "MARK_THING",
+   "to": "choice-jonathan-keyboardrow"
+  },
+  {
+   "from": "mark-39cbda4fa3c246464be585bd1a97ce76",
+   "link": "MARK_IN",
+   "to": "answers-jonathan-a1"
+  },
+  {
+   "from": "mark-39cbda4fa3c246464be585bd1a97ce76",
+   "link": "MARK_TARGET",
+   "to": "item-jonathan-i11"
+  },
+  {
+   "from": "mark-39cbda4fa3c246464be585bd1a97ce76",
+   "link": "MARK_THING",
+   "to": "demostep-jonathan-s1"
+  },
+  {
+   "from": "mark-415968e7ee4f8e11d2c2ba5ba5efad83",
+   "link": "MARK_IN",
+   "to": "answers-jonathan-a1"
+  },
+  {
+   "from": "mark-415968e7ee4f8e11d2c2ba5ba5efad83",
+   "link": "MARK_TARGET",
+   "to": "line-jonathan-l3"
+  },
+  {
+   "from": "mark-415968e7ee4f8e11d2c2ba5ba5efad83",
+   "link": "MARK_THING",
+   "to": "choice-jonathan-keyboardrow"
+  },
+  {
+   "from": "mark-5205f951746ea14f5b612c7c16c67d0f",
+   "link": "MARK_IN",
+   "to": "answers-jonathan-a1"
+  },
+  {
+   "from": "mark-5205f951746ea14f5b612c7c16c67d0f",
+   "link": "MARK_TARGET",
+   "to": "line-jonathan-l4"
+  },
+  {
+   "from": "mark-5205f951746ea14f5b612c7c16c67d0f",
+   "link": "MARK_THING",
+   "to": "choice-jonathan-groundwork"
+  },
+  {
+   "from": "mark-998cad8f6356bddca2b10439e6784acf",
+   "link": "MARK_IN",
+   "to": "answers-jonathan-a1"
+  },
+  {
+   "from": "mark-998cad8f6356bddca2b10439e6784acf",
+   "link": "MARK_TARGET",
+   "to": "item-jonathan-i3"
+  },
+  {
+   "from": "mark-998cad8f6356bddca2b10439e6784acf",
+   "link": "MARK_THING",
+   "to": "demostep-jonathan-s4"
+  },
+  {
+   "from": "mark-a10f4d805d614acc7f6f5bdb37da543c",
+   "link": "MARK_IN",
+   "to": "answers-jonathan-a1"
+  },
+  {
+   "from": "mark-a10f4d805d614acc7f6f5bdb37da543c",
+   "link": "MARK_TARGET",
+   "to": "line-jonathan-l5"
+  },
+  {
+   "from": "mark-a10f4d805d614acc7f6f5bdb37da543c",
+   "link": "MARK_THING",
+   "to": "choice-jonathan-keyboardrow"
+  },
+  {
+   "from": "mark-b3d593779ac48c393fb3a5bc76f0060a",
+   "link": "MARK_IN",
+   "to": "answers-jonathan-a1"
+  },
+  {
+   "from": "mark-b3d593779ac48c393fb3a5bc76f0060a",
+   "link": "MARK_TARGET",
+   "to": "line-jonathan-l1"
+  },
+  {
+   "from": "mark-b3d593779ac48c393fb3a5bc76f0060a",
+   "link": "MARK_THING",
+   "to": "choice-jonathan-history"
+  },
+  {
+   "from": "mark-c13d1450fd9ccf2a52e2a7977f2f437f",
+   "link": "MARK_IN",
+   "to": "answers-jonathan-a1"
+  },
+  {
+   "from": "mark-c13d1450fd9ccf2a52e2a7977f2f437f",
+   "link": "MARK_TARGET",
+   "to": "line-jonathan-l3"
+  },
+  {
+   "from": "mark-c13d1450fd9ccf2a52e2a7977f2f437f",
+   "link": "MARK_THING",
+   "to": "choice-jonathan-accountsignin"
+  },
+  {
+   "from": "mark-d0fb5348dfcef7eb3bc338f73c6d9a65",
+   "link": "MARK_IN",
+   "to": "answers-jonathan-a1"
+  },
+  {
+   "from": "mark-d0fb5348dfcef7eb3bc338f73c6d9a65",
+   "link": "MARK_TARGET",
+   "to": "line-jonathan-l2"
+  },
+  {
+   "from": "mark-d0fb5348dfcef7eb3bc338f73c6d9a65",
+   "link": "MARK_THING",
+   "to": "choice-jonathan-pins"
+  },
+  {
+   "from": "person-628612b803c647a7",
+   "link": "NOTED",
+   "to": "researchnote-jonathan-05fc76ac91375dff"
+  },
+  {
+   "from": "person-628612b803c647a7",
+   "link": "NOTED",
+   "to": "researchnote-jonathan-8f2db185b118e16a"
+  },
+  {
+   "from": "researchnote-emma-16c681701aa871b9",
+   "link": "CONCERNS",
+   "to": "line-jonathan-l5"
+  },
+  {
+   "from": "researchnote-emma-21fc93aaad1e6e11",
+   "link": "CONCERNS",
+   "to": "line-jonathan-l5"
+  },
+  {
+   "from": "researchnote-emma-4e540d1413c5ebba",
+   "link": "CONCERNS",
+   "to": "line-jonathan-l5"
+  },
+  {
+   "from": "researchnote-emma-60a42125030b78d8",
+   "link": "CONCERNS",
+   "to": "line-jonathan-l5"
+  },
+  {
+   "from": "researchnote-emma-9cda07f8ca0ff3f4",
+   "link": "CONCERNS",
+   "to": "choice-jonathan-keyboardrow"
+  },
+  {
+   "from": "researchnote-emma-9cda07f8ca0ff3f4",
    "link": "REPLACES",
-   "to": "version-maya-1"
+   "to": "researchnote-emma-60a42125030b78d8"
   },
   {
-   "from": "version-maya-2",
+   "from": "researchnote-jonathan-05fc76ac91375dff",
+   "link": "CONCERNS",
+   "to": "line-jonathan-l1"
+  },
+  {
+   "from": "researchnote-jonathan-05fc76ac91375dff",
+   "link": "CONCERNS",
+   "to": "line-jonathan-l4"
+  },
+  {
+   "from": "researchnote-jonathan-0d495cd23c7ed313",
+   "link": "CONCERNS",
+   "to": "choice-jonathan-history"
+  },
+  {
+   "from": "researchnote-jonathan-0d495cd23c7ed313",
+   "link": "CONTRADICTS",
+   "to": "line-jonathan-l3"
+  },
+  {
+   "from": "researchnote-jonathan-0d495cd23c7ed313",
+   "link": "FOUND_IN",
+   "to": "researchrun-jonathan-5c1e0a42"
+  },
+  {
+   "from": "researchnote-jonathan-1b7f855d3256dbf6",
+   "link": "CONCERNS",
+   "to": "line-jonathan-l1"
+  },
+  {
+   "from": "researchnote-jonathan-1b7f855d3256dbf6",
+   "link": "FOUND_IN",
+   "to": "researchrun-jonathan-5c1e0a42"
+  },
+  {
+   "from": "researchnote-jonathan-6a2ef7694ab5da41",
+   "link": "FOUND_IN",
+   "to": "researchrun-jonathan-5c1e0a42"
+  },
+  {
+   "from": "researchnote-jonathan-6a2ef7694ab5da41",
+   "link": "SUPPORTS",
+   "to": "choice-jonathan-keyboardrow"
+  },
+  {
+   "from": "researchnote-jonathan-6a2ef7694ab5da41",
+   "link": "SUPPORTS",
+   "to": "line-jonathan-l3"
+  },
+  {
+   "from": "researchnote-jonathan-831b20351a738b39",
+   "link": "CONCERNS",
+   "to": "line-jonathan-l3"
+  },
+  {
+   "from": "researchnote-jonathan-831b20351a738b39",
+   "link": "CONCERNS",
+   "to": "line-jonathan-l5"
+  },
+  {
+   "from": "researchnote-jonathan-831b20351a738b39",
+   "link": "FOUND_IN",
+   "to": "researchrun-jonathan-5c1e0a42"
+  },
+  {
+   "from": "researchnote-jonathan-8f2db185b118e16a",
+   "link": "CONCERNS",
+   "to": "line-jonathan-l1"
+  },
+  {
+   "from": "researchnote-jonathan-8f2db185b118e16a",
+   "link": "CONCERNS",
+   "to": "line-jonathan-l4"
+  },
+  {
+   "from": "researchnote-jonathan-e499f022f6d65e19",
+   "link": "CONCERNS",
+   "to": "choice-jonathan-keyboardrow"
+  },
+  {
+   "from": "researchnote-jonathan-e499f022f6d65e19",
+   "link": "FOUND_IN",
+   "to": "researchrun-jonathan-5c1e0a42"
+  },
+  {
+   "from": "researchnote-matthew-1f3cd733e6178270",
+   "link": "SUPPORTS",
+   "to": "choice-jonathan-history"
+  },
+  {
+   "from": "researchnote-matthew-510698b7f12034d3",
+   "link": "CONCERNS",
+   "to": "line-jonathan-l1"
+  },
+  {
+   "from": "researchnote-matthew-510698b7f12034d3",
+   "link": "CONCERNS",
+   "to": "line-jonathan-l2"
+  },
+  {
+   "from": "researchnote-matthew-510698b7f12034d3",
+   "link": "CONCERNS",
+   "to": "line-jonathan-l3"
+  },
+  {
+   "from": "researchnote-matthew-510698b7f12034d3",
+   "link": "CONCERNS",
+   "to": "line-jonathan-l4"
+  },
+  {
+   "from": "researchnote-matthew-510698b7f12034d3",
+   "link": "CONCERNS",
+   "to": "line-jonathan-l5"
+  },
+  {
+   "from": "researchnote-matthew-65477fb25446a70b",
+   "link": "CONTRADICTS",
+   "to": "choice-jonathan-keyboardrow"
+  },
+  {
+   "from": "researchnote-matthew-a175494ea2f83fe2",
+   "link": "CONTRADICTS",
+   "to": "choice-jonathan-backgroundsaver"
+  },
+  {
+   "from": "researchreport-jonathan-9d3b7f10",
+   "link": "REPORTS_ON",
+   "to": "researchrun-jonathan-5c1e0a42"
+  },
+  {
+   "from": "researchrun-jonathan-5c1e0a42",
+   "link": "RUN_OF",
+   "to": "idea-jonathan-clipboardapp"
+  },
+  {
+   "from": "researchrun-jonathan-5c1e0a42",
+   "link": "RUN_OF",
+   "to": "version-jonathan-2"
+  },
+  {
+   "from": "researchrun-jonathan-5c1e0a42",
+   "link": "STARTED_BY",
+   "to": "person-628612b803c647a7"
+  },
+  {
+   "from": "run-jonathan-r1",
+   "link": "OF",
+   "to": "demostep-jonathan-s1"
+  },
+  {
+   "from": "run-jonathan-r1",
    "link": "SIGNED_BY",
-   "to": "person-a95db5b0ac159e43"
+   "to": "person-628612b803c647a7"
   },
   {
-   "from": "work-maya-listedreminders",
+   "from": "run-jonathan-r2",
+   "link": "OF",
+   "to": "demostep-jonathan-s2"
+  },
+  {
+   "from": "run-jonathan-r2",
+   "link": "SIGNED_BY",
+   "to": "person-628612b803c647a7"
+  },
+  {
+   "from": "testrun-emma-t1",
+   "link": "OF",
+   "to": "demostep-jonathan-s2"
+  },
+  {
+   "from": "testrun-jonathan-t1",
+   "link": "OF",
+   "to": "demostep-jonathan-s1"
+  },
+  {
+   "from": "testrun-jonathan-t2",
+   "link": "OF",
+   "to": "demostep-jonathan-s2"
+  },
+  {
+   "from": "testrun-jonathan-t3",
+   "link": "OF",
+   "to": "demostep-jonathan-s3"
+  },
+  {
+   "from": "testrun-jonathan-t4",
+   "link": "OF",
+   "to": "demostep-jonathan-s4"
+  },
+  {
+   "from": "version-jonathan-1",
+   "link": "OF",
+   "to": "idea-jonathan-clipboardapp"
+  },
+  {
+   "from": "version-jonathan-1",
+   "link": "SIGNED_BY",
+   "to": "person-628612b803c647a7"
+  },
+  {
+   "from": "version-jonathan-2",
+   "link": "BASED_ON",
+   "to": "researchnote-matthew-a175494ea2f83fe2"
+  },
+  {
+   "from": "version-jonathan-2",
+   "link": "DROPS",
+   "to": "choice-jonathan-accountsignin"
+  },
+  {
+   "from": "version-jonathan-2",
+   "link": "DROPS",
+   "to": "choice-jonathan-backgroundsaver"
+  },
+  {
+   "from": "version-jonathan-2",
+   "link": "OF",
+   "to": "idea-jonathan-clipboardapp"
+  },
+  {
+   "from": "version-jonathan-2",
+   "link": "REPLACES",
+   "to": "version-jonathan-1"
+  },
+  {
+   "from": "version-jonathan-2",
+   "link": "SIGNED_BY",
+   "to": "person-628612b803c647a7"
+  },
+  {
+   "from": "work-emma-copyalerts",
+   "link": "CHANGED",
+   "to": "file-323b186b3ddfb5cb"
+  },
+  {
+   "from": "work-emma-copyalerts",
+   "link": "CHANGED",
+   "to": "file-4f7c70f0d533a6e4"
+  },
+  {
+   "from": "work-emma-copyalerts",
+   "link": "CHANGED",
+   "to": "file-b3e3180c523f9f50"
+  },
+  {
+   "from": "work-emma-copyalerts",
+   "link": "CHANGED",
+   "to": "file-d8550864cf0583e6"
+  },
+  {
+   "from": "work-emma-copyalerts",
    "link": "SERVES",
-   "to": "choice-maya-reminders"
+   "to": "choice-jonathan-copyalerts"
   },
   {
-   "from": "work-priya-dashboard",
+   "from": "work-emma-pins",
    "link": "CHANGED",
-   "to": "file-0b33aef4b18b18a3"
+   "to": "file-231117dd91faacb9"
   },
   {
-   "from": "work-priya-dashboard",
+   "from": "work-emma-pins",
    "link": "CHANGED",
-   "to": "file-568470d013cd12e4"
+   "to": "file-323b186b3ddfb5cb"
   },
   {
-   "from": "work-priya-dashboard",
+   "from": "work-emma-pins",
    "link": "SERVES",
-   "to": "choice-maya-dashboard"
+   "to": "choice-jonathan-pins"
   },
   {
-   "from": "work-priya-dragtoswap",
+   "from": "work-emma-pinsearch",
    "link": "CHANGED",
-   "to": "file-14d2e0d05eeb761e"
+   "to": "file-e8703cd6cf05cc52"
   },
   {
-   "from": "work-priya-dragtoswap",
-   "link": "CHANGED",
-   "to": "file-568470d013cd12e4"
-  },
-  {
-   "from": "work-priya-dragtoswap",
-   "link": "CHANGED",
-   "to": "file-b1ec263cc5c90e9a"
-  },
-  {
-   "from": "work-priya-dragtoswap",
-   "link": "CHANGED",
-   "to": "file-d8e2c971bb5296bd"
-  },
-  {
-   "from": "work-priya-dragtoswap",
+   "from": "work-emma-pinsearch",
    "link": "SERVES",
-   "to": "choice-maya-dragtoswap"
+   "to": "choice-jonathan-pins"
   },
   {
-   "from": "work-theo-googlesignin",
-   "link": "CHANGED",
-   "to": "file-37495be56cbb8b19"
-  },
-  {
-   "from": "work-theo-googlesignin",
-   "link": "CHANGED",
-   "to": "file-568470d013cd12e4"
-  },
-  {
-   "from": "work-theo-googlesignin",
+   "from": "work-jonathan-listedlaptoplink",
    "link": "SERVES",
-   "to": "choice-maya-googlesignin"
+   "to": "choice-jonathan-laptoplink"
   },
   {
-   "from": "work-theo-shiftmatching",
+   "from": "work-matthew-accountsignin",
    "link": "CHANGED",
-   "to": "file-9f3d00aaac7e6ec5"
+   "to": "file-265f586811d96747"
   },
   {
-   "from": "work-theo-shiftmatching",
-   "link": "SERVES",
-   "to": "choice-maya-shiftmatching"
-  },
-  {
-   "from": "agent-priya-claude2",
-   "link": "TOOK",
-   "to": "work-priya-dashboardfilters"
-  },
-  {
-   "from": "agent-theo-codex1",
-   "link": "TOOK",
-   "to": "work-theo-googlesigninbutton"
-  },
-  {
-   "from": "work-priya-dashboardfilters",
+   "from": "work-matthew-accountsignin",
    "link": "CHANGED",
-   "to": "file-fcdeb5848809a1b1"
+   "to": "file-323b186b3ddfb5cb"
   },
   {
-   "from": "work-priya-dashboardfilters",
+   "from": "work-matthew-accountsignin",
    "link": "SERVES",
-   "to": "choice-maya-dashboard"
+   "to": "choice-jonathan-accountsignin"
   },
   {
-   "from": "work-theo-googlesigninbutton",
+   "from": "work-matthew-history",
    "link": "CHANGED",
-   "to": "file-37495be56cbb8b19"
+   "to": "file-88b4d8ff5eb8c693"
   },
   {
-   "from": "work-theo-googlesigninbutton",
+   "from": "work-matthew-history",
    "link": "SERVES",
-   "to": "choice-maya-googlesignin"
+   "to": "choice-jonathan-history"
+  },
+  {
+   "from": "work-matthew-signinbutton",
+   "link": "CHANGED",
+   "to": "file-265f586811d96747"
+  },
+  {
+   "from": "work-matthew-signinbutton",
+   "link": "SERVES",
+   "to": "choice-jonathan-accountsignin"
   }
  ],
  "parts": {
-  "choice-maya-calendarview": "dropped",
-  "choice-maya-dashboard": "kept",
-  "choice-maya-dragtoswap": "dropped",
-  "choice-maya-googlesignin": "dropped",
-  "choice-maya-groundwork": "kept",
-  "choice-maya-reminders": "kept",
-  "choice-maya-shiftmatching": "kept",
-  "choice-maya-texts": "new"
+  "choice-jonathan-accountsignin": "dropped",
+  "choice-jonathan-backgroundsaver": "dropped",
+  "choice-jonathan-copyalerts": "dropped",
+  "choice-jonathan-groundwork": "kept",
+  "choice-jonathan-history": "kept",
+  "choice-jonathan-keyboardrow": "new",
+  "choice-jonathan-laptoplink": "kept",
+  "choice-jonathan-pins": "kept"
  },
  "paths": [
   {
-   "answer": null,
-   "heard_at": null,
-   "helper": "agent-maya-listedopencode",
-   "lit": false,
-   "name": "maya-opencode",
-   "path": {
-    "items": [
-     {
-      "id": "version-maya-2",
-      "kind": "Version",
-      "name": "version-maya-2"
-     },
-     {
-      "id": "choice-maya-googlesignin",
-      "kind": "Choice",
-      "name": "Google sign-in"
-     },
-     {
-      "id": "choice-maya-reminders",
-      "kind": "Choice",
-      "name": "Reminders"
-     },
-     {
-      "id": "work-maya-listedreminders",
-      "kind": "Work",
-      "name": "Reminders"
-     },
-     {
-      "id": "agent-maya-listedopencode",
-      "kind": "Agent",
-      "name": "maya-opencode"
-     }
-    ],
-    "links": [
-     {
-      "from": "version-maya-2",
-      "link": "DROPS",
-      "to": "choice-maya-googlesignin"
-     },
-     {
-      "from": "choice-maya-reminders",
-      "link": "NEEDS",
-      "to": "choice-maya-googlesignin"
-     },
-     {
-      "from": "work-maya-listedreminders",
-      "link": "SERVES",
-      "to": "choice-maya-reminders"
-     },
-     {
-      "from": "agent-maya-listedopencode",
-      "link": "TOOK",
-      "to": "work-maya-listedreminders"
-     }
-    ]
-   }
-  },
-  {
    "answer": "stop",
    "heard_at": "2026-11-28T11:02:07Z",
-   "helper": "agent-priya-claude1",
+   "helper": "agent-emma-claude1",
    "lit": true,
-   "name": "priya-claude",
+   "name": "emma-claude",
    "path": {
     "items": [
      {
-      "id": "version-maya-2",
+      "id": "version-jonathan-2",
       "kind": "Version",
-      "name": "version-maya-2"
+      "name": "version-jonathan-2"
      },
      {
-      "id": "choice-maya-calendarview",
+      "id": "choice-jonathan-backgroundsaver",
       "kind": "Choice",
-      "name": "Calendar view"
+      "name": "Background saver"
      },
      {
-      "id": "choice-maya-dragtoswap",
+      "id": "choice-jonathan-copyalerts",
       "kind": "Choice",
-      "name": "Drag-to-swap"
+      "name": "Copy alerts"
      },
      {
-      "id": "work-priya-dragtoswap",
+      "id": "work-emma-copyalerts",
       "kind": "Work",
-      "name": "Drag-to-swap"
+      "name": "Copy alerts"
      },
      {
-      "id": "agent-priya-claude1",
+      "id": "agent-emma-claude1",
       "kind": "Agent",
-      "name": "priya-claude"
+      "name": "emma-claude"
      }
     ],
     "links": [
      {
-      "from": "version-maya-2",
+      "from": "version-jonathan-2",
       "link": "DROPS",
-      "to": "choice-maya-calendarview"
+      "to": "choice-jonathan-backgroundsaver"
      },
      {
-      "from": "choice-maya-dragtoswap",
+      "from": "choice-jonathan-copyalerts",
       "link": "PART_OF",
-      "to": "choice-maya-calendarview"
+      "to": "choice-jonathan-backgroundsaver"
      },
      {
-      "from": "work-priya-dragtoswap",
+      "from": "work-emma-copyalerts",
       "link": "SERVES",
-      "to": "choice-maya-dragtoswap"
+      "to": "choice-jonathan-copyalerts"
      },
      {
-      "from": "agent-priya-claude1",
+      "from": "agent-emma-claude1",
       "link": "TOOK",
-      "to": "work-priya-dragtoswap"
+      "to": "work-emma-copyalerts"
      }
     ]
    }
@@ -639,67 +1761,125 @@
   {
    "answer": "warning",
    "heard_at": "2026-11-28T11:02:07Z",
-   "helper": "agent-priya-claude2",
+   "helper": "agent-emma-claude2",
    "lit": true,
-   "name": "priya-claude-2",
+   "name": "emma-claude-2",
    "path": {
     "items": [
      {
-      "id": "version-maya-2",
+      "id": "version-jonathan-2",
       "kind": "Version",
-      "name": "version-maya-2"
+      "name": "version-jonathan-2"
      },
      {
-      "id": "choice-maya-googlesignin",
+      "id": "choice-jonathan-accountsignin",
       "kind": "Choice",
-      "name": "Google sign-in"
+      "name": "Account sign-in"
      },
      {
-      "id": "work-theo-googlesignin",
+      "id": "work-matthew-accountsignin",
       "kind": "Work",
-      "name": "Google sign-in"
+      "name": "Account sign-in"
      },
      {
-      "id": "file-568470d013cd12e4",
+      "id": "file-323b186b3ddfb5cb",
       "kind": "File",
-      "name": "app.py"
+      "name": "clipboard.py"
      },
      {
-      "id": "work-priya-dashboard",
+      "id": "work-emma-pins",
       "kind": "Work",
-      "name": "Dashboard"
+      "name": "Pins"
      },
      {
-      "id": "agent-priya-claude2",
+      "id": "agent-emma-claude2",
       "kind": "Agent",
-      "name": "priya-claude-2"
+      "name": "emma-claude-2"
      }
     ],
     "links": [
      {
-      "from": "version-maya-2",
+      "from": "version-jonathan-2",
       "link": "DROPS",
-      "to": "choice-maya-googlesignin"
+      "to": "choice-jonathan-accountsignin"
      },
      {
-      "from": "work-theo-googlesignin",
+      "from": "work-matthew-accountsignin",
       "link": "SERVES",
-      "to": "choice-maya-googlesignin"
+      "to": "choice-jonathan-accountsignin"
      },
      {
-      "from": "work-theo-googlesignin",
+      "from": "work-matthew-accountsignin",
       "link": "CHANGED",
-      "to": "file-568470d013cd12e4"
+      "to": "file-323b186b3ddfb5cb"
      },
      {
-      "from": "work-priya-dashboard",
+      "from": "work-emma-pins",
       "link": "CHANGED",
-      "to": "file-568470d013cd12e4"
+      "to": "file-323b186b3ddfb5cb"
      },
      {
-      "from": "agent-priya-claude2",
+      "from": "agent-emma-claude2",
       "link": "TOOK",
-      "to": "work-priya-dashboard"
+      "to": "work-emma-pins"
+     }
+    ]
+   }
+  },
+  {
+   "answer": "warning",
+   "heard_at": null,
+   "helper": "agent-jonathan-listedopencode",
+   "lit": false,
+   "name": "jonathan-opencode",
+   "path": {
+    "items": [
+     {
+      "id": "version-jonathan-2",
+      "kind": "Version",
+      "name": "version-jonathan-2"
+     },
+     {
+      "id": "choice-jonathan-accountsignin",
+      "kind": "Choice",
+      "name": "Account sign-in"
+     },
+     {
+      "id": "choice-jonathan-laptoplink",
+      "kind": "Choice",
+      "name": "Laptop link"
+     },
+     {
+      "id": "work-jonathan-listedlaptoplink",
+      "kind": "Work",
+      "name": "Laptop link"
+     },
+     {
+      "id": "agent-jonathan-listedopencode",
+      "kind": "Agent",
+      "name": "jonathan-opencode"
+     }
+    ],
+    "links": [
+     {
+      "from": "version-jonathan-2",
+      "link": "DROPS",
+      "to": "choice-jonathan-accountsignin"
+     },
+     {
+      "from": "choice-jonathan-laptoplink",
+      "link": "NEEDS",
+      "to": "choice-jonathan-accountsignin"
+     },
+     {
+      "from": "work-jonathan-listedlaptoplink",
+      "link": "SERVES",
+      "to": "choice-jonathan-laptoplink"
+     },
+     {
+      "from": "agent-jonathan-listedopencode",
+      "link": "TOOK",
+      "to": "work-jonathan-listedlaptoplink"
      }
     ]
    }
@@ -707,47 +1887,47 @@
   {
    "answer": "stop",
    "heard_at": "2026-11-28T11:08:00Z",
-   "helper": "agent-theo-codex1",
+   "helper": "agent-matthew-codex1",
    "lit": true,
-   "name": "theo-codex-1",
+   "name": "matthew-codex-1",
    "path": {
     "items": [
      {
-      "id": "version-maya-2",
+      "id": "version-jonathan-2",
       "kind": "Version",
-      "name": "version-maya-2"
+      "name": "version-jonathan-2"
      },
      {
-      "id": "choice-maya-googlesignin",
+      "id": "choice-jonathan-accountsignin",
       "kind": "Choice",
-      "name": "Google sign-in"
+      "name": "Account sign-in"
      },
      {
-      "id": "work-theo-googlesignin",
+      "id": "work-matthew-accountsignin",
       "kind": "Work",
-      "name": "Google sign-in"
+      "name": "Account sign-in"
      },
      {
-      "id": "agent-theo-codex1",
+      "id": "agent-matthew-codex1",
       "kind": "Agent",
-      "name": "theo-codex-1"
+      "name": "matthew-codex-1"
      }
     ],
     "links": [
      {
-      "from": "version-maya-2",
+      "from": "version-jonathan-2",
       "link": "DROPS",
-      "to": "choice-maya-googlesignin"
+      "to": "choice-jonathan-accountsignin"
      },
      {
-      "from": "work-theo-googlesignin",
+      "from": "work-matthew-accountsignin",
       "link": "SERVES",
-      "to": "choice-maya-googlesignin"
+      "to": "choice-jonathan-accountsignin"
      },
      {
-      "from": "agent-theo-codex1",
+      "from": "agent-matthew-codex1",
       "link": "TOOK",
-      "to": "work-theo-googlesignin"
+      "to": "work-matthew-accountsignin"
      }
     ]
    }
@@ -755,51 +1935,51 @@
   {
    "answer": "carry on",
    "heard_at": "2026-11-28T11:02:07Z",
-   "helper": "agent-theo-codex2",
+   "helper": "agent-matthew-codex2",
    "lit": true,
-   "name": "theo-codex-2",
+   "name": "matthew-codex-2",
    "path": {
     "items": [
      {
-      "id": "version-maya-2",
+      "id": "version-jonathan-2",
       "kind": "Version",
-      "name": "version-maya-2"
+      "name": "version-jonathan-2"
      },
      {
-      "id": "choice-maya-shiftmatching",
+      "id": "choice-jonathan-history",
       "kind": "Choice",
-      "name": "Shift tables"
+      "name": "History"
      },
      {
-      "id": "work-theo-shiftmatching",
+      "id": "work-matthew-history",
       "kind": "Work",
-      "name": "Shift tables"
+      "name": "History"
      },
      {
-      "id": "agent-theo-codex2",
+      "id": "agent-matthew-codex2",
       "kind": "Agent",
-      "name": "theo-codex-2"
+      "name": "matthew-codex-2"
      }
     ],
     "links": [
      {
-      "from": "choice-maya-shiftmatching",
+      "from": "choice-jonathan-history",
       "link": "PART_OF",
-      "to": "version-maya-2"
+      "to": "version-jonathan-2"
      },
      {
-      "from": "work-theo-shiftmatching",
+      "from": "work-matthew-history",
       "link": "SERVES",
-      "to": "choice-maya-shiftmatching"
+      "to": "choice-jonathan-history"
      },
      {
-      "from": "agent-theo-codex2",
+      "from": "agent-matthew-codex2",
       "link": "TOOK",
-      "to": "work-theo-shiftmatching"
+      "to": "work-matthew-history"
      }
     ]
    }
   }
  ],
- "version": "version-maya-2"
+ "version": "version-jonathan-2"
 }

@@ -13,7 +13,7 @@ import sys
 
 from gatekeeper import hooks
 from test_always_on import ups  # noqa: F401  (the `ups` fixture)
-from test_changes import MAYA, first
+from test_changes import JONATHAN, first
 from test_hooks import ENV, SESSION, agent_id, cli, git, heard_versions, rows, sign, start, world  # noqa: F401
 from test_codex_hooks import CS, agent as codex_agent
 from test_opencode_hooks import OS, agent as opencode_agent
@@ -81,7 +81,7 @@ def test_the_opencode_plugin_in_a_later_worktree_finds_the_kit_and_hears(world, 
     git("worktree", "add", "-q", "-b", "oc-later", str(later), cwd=repo)
     assert (later / PLUGIN).read_bytes() == (repo / PLUGIN).read_bytes()
     kit = hooks.read_kit(later)  # what the plugin reads: the kit file in the git common folder, found from this folder
-    assert kit and kit["RELATE_COPY"] == str(world.laptop.resolve()) and kit["RELATE_PERSON"] == MAYA
+    assert kit and kit["RELATE_COPY"] == str(world.laptop.resolve()) and kit["RELATE_PERSON"] == JONATHAN
     kit_file = hooks.common_dir(later) / hooks.KIT_NAME
     assert kit_file.is_file() and kit_file.parent == (repo / ".git").resolve()
     argv = [sys.executable, "-m", "gatekeeper.hooks", "run", "--copy", kit["RELATE_COPY"], "--mode", kit["RELATE_MODE"],

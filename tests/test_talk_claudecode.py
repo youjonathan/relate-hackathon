@@ -1,5 +1,5 @@
 """Talk, its news suggestion and "what next" through the person's own Claude Code (src/gatekeeper/claudecode.py,
-docs/talk.md): a real page server started with `--claude-code --person maya` and the stand-in `tests/claude_standin.py`
+docs/talk.md): a real page server started with `--claude-code --person jonathan` and the stand-in `tests/claude_standin.py`
 as its `claude`. No real `claude` and no real call to Anthropic is ever made."""
 
 import json
@@ -15,7 +15,7 @@ from gatekeeper import assistant, talk, talkchat, talklookback, talknext, talkwr
 from talk_standin import StandIn
 from test_assistant import FAKE_KEY, clean_env
 from test_assistant_claudecode import MODEL, STANDIN, runs, start, statuses, until
-from test_talk_facts import AFTER_MAYA_BEFORE_THEO, played_until
+from test_talk_facts import AFTER_JONATHAN_BEFORE_MATTHEW, played_until
 from test_talknext_routes import news_settled, news_world, open_question, settled
 from test_question_reads import clock, world  # noqa: F401  (fixtures)
 
@@ -24,8 +24,8 @@ WHO = "Who has not heard the change?"
 
 @pytest.fixture(scope="module")
 def example(tmp_path_factory):
-    """The saved example played to 11:05:00: version 2 is current and theo-codex-1 has not heard it."""
-    return played_until(tmp_path_factory.mktemp("example"), AFTER_MAYA_BEFORE_THEO)
+    """The saved example played to 11:05:00: version 2 is current and matthew-codex-1 has not heard it."""
+    return played_until(tmp_path_factory.mktemp("example"), AFTER_JONATHAN_BEFORE_MATTHEW)
 
 
 @pytest.fixture
@@ -69,16 +69,16 @@ def test_talk_says_source_claude_and_a_question_goes_from_writing_to_the_stand_i
     try:
         source_is(page, "claude")
         listing = page.get("/api/talk")[1]
-        assert listing["source"] == "claude" and listing["person"] == "maya" and listing["turns"] == []
+        assert listing["source"] == "claude" and listing["person"] == "jonathan" and listing["turns"] == []
         turn_id = ask(page)
         status, turn = page.get(f"/api/talk/{turn_id}")
         assert status == 200 and turn["status"] == "writing" and turn["asked"] == WHO
         assert [t["status"] for t in page.get("/api/talk")[1]["turns"]] == ["writing"]
         turn = done(page, turn_id)
         assert turn["status"] == "ready" and turn["reason"] == "" and turn["answered"] is True, turn
-        sentence = next(s for s in turn["sentences"] if "theo-codex-1" in s["text"])
+        sentence = next(s for s in turn["sentences"] if "matthew-codex-1" in s["text"])
         assert "has not heard the change yet" in sentence["text"]
-        assert any(turn["rests_on"][i]["item"] == "agent-theo-codex1" for i in sentence["rests"])
+        assert any(turn["rests_on"][i]["item"] == "agent-matthew-codex1" for i in sentence["rests"])
         (run,) = runs(env)
         argv = run["argv"]
         assert argv[argv.index("--model") + 1] == MODEL
@@ -112,8 +112,8 @@ def test_the_what_next_suggestion_is_written_through_claude_code(world, clock, e
         source_is(page, "claude")
         answer = settled(page)
         s = answer["suggestion"]
-        assert s["state"] == "ready" and s["option_title"] == "Text message sign-up", s
-        assert s["because"][0]["text"] == "The notes favour Text message sign-up."
+        assert s["state"] == "ready" and s["option_title"] == "Keyboard row paste", s
+        assert s["because"][0]["text"] == "The notes favour Keyboard row paste."
         (run,) = runs(env)
         assert run["argv"][run["argv"].index("--model") + 1] == MODEL
         assert "numbered facts:\nf1: " in run["stdin"] and "ANTHROPIC_API_KEY" not in run["env_names"]

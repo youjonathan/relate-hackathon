@@ -32,20 +32,20 @@ def answers_first():
 
 DEMO_SCREEN = "screen-demo.js"
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "product_off_1e74243a.json"
-DEMO_PATH = "/api/demo?idea=idea-maya-shiftapp"   # Product asks for the idea of the version it shows
+DEMO_PATH = "/api/demo?idea=idea-jonathan-clipboardapp"   # Product asks for the idea of the version it shows
 CLOCK = {"line": "Deadline Dec 11, 2026 @ 6:00pm PST (2026-12-12T02:00:00Z): 8 hours left.", "source": "event", "passed": False,
          "seconds_left": 28800, "span": "8 hours", "words": "Dec 11, 2026 @ 6:00pm PST", "hours_left": 8.0, "minutes_left": 480}
-# part ids as the example's helpers serve them: Reminders, Dashboard and Shift tables have a helper; Texts and Groundwork have none
-LINES = [line("l1", "Relate and connected context", 30, answered=[("choice-maya-shiftmatching", "Shift tables")]),
-         line("l2", "Functionality and completeness", 25, answered=[("choice-maya-dashboard", "Dashboard"), ("choice-maya-texts", "Texts")]),
-         line("l3", "Usefulness", 20, answered=[("choice-maya-texts", "Texts")]),
-         line("l4", "Documentation and reproducibility", 15, answered=[("choice-maya-groundwork", "Groundwork")]),
-         line("l5", "Creativity", 10, answered=[("choice-maya-reminders", "Reminders")]),
+# part ids as the example's helpers serve them: Laptop link, Pins and History have a helper; Keyboard row and Groundwork have none
+LINES = [line("l1", "Relate and connected context", 30, answered=[("choice-jonathan-history", "History")]),
+         line("l2", "Functionality and completeness", 25, answered=[("choice-jonathan-pins", "Pins"), ("choice-jonathan-keyboardrow", "Keyboard row")]),
+         line("l3", "Usefulness", 20, answered=[("choice-jonathan-keyboardrow", "Keyboard row")]),
+         line("l4", "Documentation and reproducibility", 15, answered=[("choice-jonathan-groundwork", "Groundwork")]),
+         line("l5", "Creativity", 10, answered=[("choice-jonathan-laptoplink", "Laptop link")]),
          line("l6", "Nobody's", 5)]
 ITEMS = [{"id": "i%d" % n, "name": "Item %d" % n, "shown_by": ["s"] if n < 3 else []} for n in range(11)]
-STEPS = [{"number": 2, "id": "s2", "text": "The coordinator opens the dashboard.", "state": "run it again"},
-         {"number": 1, "id": "s1", "text": "A volunteer replies YES to a text.", "state": "worked"},
-         {"number": 3, "id": "s3", "text": "A reminder goes out the day before.", "state": "broken by a cut"},
+STEPS = [{"number": 2, "id": "s2", "text": "Someone pins an address and finds it at the top of the list.", "state": "run it again"},
+         {"number": 1, "id": "s1", "text": "Someone copies a link and pastes it from the row above the keyboard.", "state": "worked"},
+         {"number": 3, "id": "s3", "text": "Something copied on the laptop shows up on the phone.", "state": "broken by a cut"},
          {"number": 4, "id": "s4", "text": "Start the app on a fresh laptop.", "state": "never run"}]
 
 
@@ -124,7 +124,7 @@ def test_the_top_reads_in_the_designs_order_and_leaves_out_the_old_top():
     out = lead()
     s = out["screen"]
     t = text(top_of(s))
-    order = ["Shift Match", "Maya made this at 11:02", "v2", "How it got here", "8 hours left.", "Deadline Dec 11, 2026 @ 6:00pm PST",
+    order = ["Clipboard", "Jonathan made this at 11:02", "v2", "How it got here", "8 hours left.", "Deadline Dec 11, 2026 @ 6:00pm PST",
              "3 of 6 scoring lines wait on a part no one is building.", "See the event", "Scoring lines out of 105 points",
              "In it now 5", "Demo 4 steps", "Open the demo", "Required submission items: 3 of 11 shown."]
     at = [t.index(w) for w in order]
@@ -142,7 +142,7 @@ def test_the_top_reads_in_the_designs_order_and_leaves_out_the_old_top():
 
 def test_the_head_links_open_the_change_the_event_and_the_demo():
     s = lead()["screen"]
-    assert '<span class="tag pr-tag" data-go="#/change/version-maya-2">v2</span>' in s
+    assert '<span class="tag pr-tag" data-go="#/change/version-jonathan-2">v2</span>' in s
     assert '<span class="lk" data-pl-scroll="pl-how">How it got here</span>' in s
     assert s.count('data-go="#/event">See the event</span>') == 2 and '<span class="lk s12 pl-shr" data-go="#/demo">Open the demo</span>' in s
 
@@ -150,10 +150,10 @@ def test_the_head_links_open_the_change_the_event_and_the_demo():
 def test_the_scoring_lines_are_one_row_each_in_the_events_order_with_what_answers_them():
     s = lead()["screen"]
     rows = re.findall(r'<div class="pl-pts">(\d+)<span class="pl-unit">pts</span></div><div class="pl-lb"><div class="pl-ln">([^<]*)</div><div class="s12 t2">([^<]*)</div>', s)
-    assert rows == [("30", "Relate and connected context", "Shift tables answers it."),
-                    ("25", "Functionality and completeness", "Dashboard and Texts answer it."),
-                    ("20", "Usefulness", "Texts answers it."), ("15", "Documentation and reproducibility", "Groundwork answers it."),
-                    ("10", "Creativity", "Reminders answers it."), ("5", "Nobody&#39;s", "Nothing answers it.")]
+    assert rows == [("30", "Relate and connected context", "History answers it."),
+                    ("25", "Functionality and completeness", "Pins and Keyboard row answer it."),
+                    ("20", "Usefulness", "Keyboard row answers it."), ("15", "Documentation and reproducibility", "Groundwork answers it."),
+                    ("10", "Creativity", "Laptop link answers it."), ("5", "Nobody&#39;s", "Nothing answers it.")]
     three = [line("a", "A", 7, answered=[("x", "One"), ("y", "Two"), ("z", "Three")])]
     assert "One, Two and Three answer it." in lead(event=event_with(lines=three))["screen"]
     assert "out of 7 points" in lead(event=event_with(lines=three))["screen"]
@@ -175,7 +175,7 @@ def count_text(out):
 
 def test_the_count_is_worked_out_from_which_parts_have_no_builder():
     assert count_text(lead()) == "3 of 6 scoring lines wait on a part no one is building. See the event"
-    built = [LINES[0], LINES[4]]   # Shift tables and Reminders both have a helper
+    built = [LINES[0], LINES[4]]   # History and Laptop link both have a helper
     assert count_text(lead(event=event_with(lines=built))) == "See the event"
     assert 'wait' not in lead(event=event_with(lines=built))["screen"].split("Scoring lines")[0]
 
@@ -196,23 +196,23 @@ def test_no_count_line_at_zero_or_with_no_lines():
 
 def test_a_part_with_a_builder_under_it_counts_as_built_by_the_same_rule_as_in_it_now():
     a = answers_after()
-    a["/api/graph?version=version-maya-2"]["links"] = a["/api/graph?version=version-maya-2"]["links"] + [
-        {"from": "choice-maya-reminders", "to": "choice-maya-texts", "link": "PART_OF"}]
-    a[EVENT_PATH] = event_with(lines=[LINES[2], LINES[3]])   # Texts (Reminders is under it, built) and Groundwork
+    a["/api/graph?version=version-jonathan-2"]["links"] = a["/api/graph?version=version-jonathan-2"]["links"] + [
+        {"from": "choice-jonathan-laptoplink", "to": "choice-jonathan-keyboardrow", "link": "PART_OF"}]
+    a[EVENT_PATH] = event_with(lines=[LINES[2], LINES[3]])   # Keyboard row (Laptop link is under it, built) and Groundwork
     a[DEMO_PATH] = demo_answer()
     out = draw(a)
     assert count_text(out) == "1 of 2 scoring lines waits on a part no one is building. See the event"
     inow = text(out["screen"].split("In it now")[1].split("Demo")[0])
-    assert "Texts Reminders maya-opencode on maya" in inow and "Groundwork No one is building this yet" in inow
+    assert "Keyboard row Laptop link jonathan-opencode on jonathan" in inow and "Groundwork No one is building this yet" in inow
 
 
 def test_a_part_only_another_current_version_has_counts_as_built_when_a_helper_serves_it():
     a = answers_after()
-    older = a["/api/graph?version=version-maya-1"]
-    older["parts"] = dict(older["parts"], **{"choice-maya-old": "decided"})   # only version 1 has it
+    older = a["/api/graph?version=version-jonathan-1"]
+    older["parts"] = dict(older["parts"], **{"choice-jonathan-old": "decided"})   # only version 1 has it
     a["/api/helpers"]["helpers"][0]["works"].append(
-        {"id": "work-maya-old", "title": "Old", "at": "2026-11-28T11:00:10Z", "choices": [{"id": "choice-maya-old", "title": "Old"}]})
-    one = line("l9", "Old part line", 10, answered=[("choice-maya-old", "Old")])
+        {"id": "work-jonathan-old", "title": "Old", "at": "2026-11-28T11:00:10Z", "choices": [{"id": "choice-jonathan-old", "title": "Old"}]})
+    one = line("l9", "Old part line", 10, answered=[("choice-jonathan-old", "Old")])
     a[EVENT_PATH] = event_with(lines=[one])
     a[DEMO_PATH] = demo_answer()
     assert count_text(draw(a)) == "See the event"   # served: not waiting
@@ -262,29 +262,29 @@ def test_no_event_and_an_unreadable_event_say_what_the_built_screen_says():
 def test_in_it_now_lists_each_part_with_its_builders_or_that_no_one_builds_it():
     s = lead()["screen"]
     rows = re.findall(r'<div class="pl-p[^"]*" data-go="([^"]*)"><div class="pl-pn">([^<]*)</div>(?:<div class="pl-who s12 t2">([^<]*)</div>)?', s)
-    assert rows == [("#/product/choice-maya-texts", "Texts", "No one is building this yet"),
-                    ("#/product/choice-maya-reminders", "Reminders", "maya-opencode on maya"),
-                    ("#/product/choice-maya-shiftmatching", "Shift tables", "theo-codex-2 on theo"),
-                    ("#/product/choice-maya-dashboard", "Dashboard", "priya-claude-2 on priya"),
-                    ("#/product/choice-maya-groundwork", "Groundwork", "No one is building this yet")]
+    assert rows == [("#/product/choice-jonathan-keyboardrow", "Keyboard row", "No one is building this yet"),
+                    ("#/product/choice-jonathan-laptoplink", "Laptop link", "jonathan-opencode on jonathan"),
+                    ("#/product/choice-jonathan-history", "History", "matthew-codex-2 on matthew"),
+                    ("#/product/choice-jonathan-pins", "Pins", "emma-claude-2 on emma"),
+                    ("#/product/choice-jonathan-groundwork", "Groundwork", "No one is building this yet")]
 
 
 def test_several_builders_are_joined_with_a_comma_and_a_pressed_part_is_lit_and_goes_back():
     a = answers_after()
-    a["/api/helpers"]["helpers"][4]["works"].append({"id": "w2", "title": "Reminders too", "at": "2026-11-28T11:05:00Z",
-                                                      "choices": [{"id": "choice-maya-reminders", "title": "Reminders"}]})
+    a["/api/helpers"]["helpers"][4]["works"].append({"id": "w2", "title": "Laptop link too", "at": "2026-11-28T11:05:00Z",
+                                                      "choices": [{"id": "choice-jonathan-laptoplink", "title": "Laptop link"}]})
     a[EVENT_PATH] = event_with()
     a[DEMO_PATH] = demo_answer()
-    s = draw(a, hash="#/product/choice-maya-reminders")["screen"]
-    assert '<div class="pl-p sel" data-go="#/product"><div class="pl-pn">Reminders</div><div class="pl-who s12 t2">maya-opencode on maya, theo-codex-2 on theo</div>' in s
+    s = draw(a, hash="#/product/choice-jonathan-laptoplink")["screen"]
+    assert '<div class="pl-p sel" data-go="#/product"><div class="pl-pn">Laptop link</div><div class="pl-who s12 t2">jonathan-opencode on jonathan, matthew-codex-2 on matthew</div>' in s
 
 
 def test_the_demo_rows_have_the_number_the_words_and_the_state_word_with_a_dot():
     s = lead()["screen"]
     rows = re.findall(r'<div class="pl-ds"><span class="pl-dn">(\d)</span><span class="pl-dt">([^<]*)</span>'
                       r'<span class="pl-dst s12 t2"><span class="dot( go)?"></span>([^<]*)</span>', s)
-    assert rows == [("1", "A volunteer replies YES to a text.", " go", "Worked"), ("2", "The coordinator opens the dashboard.", "", "Run it again"),
-                    ("3", "A reminder goes out the day before.", "", "Broken by a cut"), ("4", "Start the app on a fresh laptop.", "", "Never run")]
+    assert rows == [("1", "Someone copies a link and pastes it from the row above the keyboard.", " go", "Worked"), ("2", "Someone pins an address and finds it at the top of the list.", "", "Run it again"),
+                    ("3", "Something copied on the laptop shows up on the phone.", "", "Broken by a cut"), ("4", "Start the app on a fresh laptop.", "", "Never run")]
     assert "4 steps" in s and "3 of 11 shown" in s
     assert "1 step<" in lead(demo=demo_answer(STEPS[:1]))["screen"] and "1 steps" not in lead(demo=demo_answer(STEPS[:1]))["screen"]
 
@@ -357,10 +357,10 @@ def test_the_questions_and_the_decided_feed_come_first_below_with_their_switches
 
 
 def test_every_ai_helper_has_heard_stays_in_right_now_below_and_not_at_the_top():
-    a = answers_after(heard_theo1=True)
+    a = answers_after(heard_matthew1=True)
     for rec in a["/api/helpers"]["helpers"]:
-        rec["heard"] = [{"version": "version-maya-2", "heard": True, "at": "2026-11-28T11:02:07Z"}]
-    a["/api/changes/version-maya-2"]["helpers"] = [dict(h, heard=True) for h in a["/api/changes/version-maya-2"]["helpers"]]
+        rec["heard"] = [{"version": "version-jonathan-2", "heard": True, "at": "2026-11-28T11:02:07Z"}]
+    a["/api/changes/version-jonathan-2"]["helpers"] = [dict(h, heard=True) for h in a["/api/changes/version-jonathan-2"]["helpers"]]
     a[EVENT_PATH], a[DEMO_PATH] = event_with(), demo_answer()
     s = draw(a)["screen"]
     assert "Every AI helper has heard" not in top_of(s)
@@ -371,7 +371,7 @@ def test_the_first_version_has_no_dropped_list_and_a_part_row_for_each_part():
     a = answers_first()
     a[EVENT_PATH], a[DEMO_PATH] = event_with(), demo_answer()
     s = draw(a)["screen"]
-    assert "Dropped" not in s and "In it now 7" in text(s) and "Maya made this at 11:00" in text(s)
+    assert "Dropped" not in s and "In it now 7" in text(s) and "Jonathan made this at 11:00" in text(s)
 
 
 def test_every_scoring_row_has_pts_beside_its_number_and_the_heading_says_out_of_100_points():

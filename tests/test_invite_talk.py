@@ -18,8 +18,11 @@ def plant(home, name):
     `plant_request`): returns its key id. A second call changes the request, so the key id is another one."""
     entry = json.loads((home / "join.json").read_text())["invites"][name]
     _private, public = keys.generate_keypair()
-    data = {"copy": name, "helper": name + "-helper", "key": keys.public_key_b64(public), "key_id": keys.key_id(public),
+    data = {"copy": name, "helper": name + "-helper", "key": keys.public_key_b64(public),
             "kinds_sha256": entry["kinds_sha256"], "invite": entry["invite"], "made_at": "2026-12-03T00:00:00Z"}
+    owner_b64 = keys.public_key_b64(join.Copy.open(home / "copy").owner_public_key)
+    data["key_id"] = join.request_id(data["key"], None, owner_b64=owner_b64, invite=data["invite"], copy=name,
+                                     kinds_sha256=data["kinds_sha256"])
     (home / "shared" / "joins").mkdir(parents=True, exist_ok=True)
     join.atomic_write(home / "shared" / "joins" / f"{name}.json", json.dumps(data).encode())
     return data["key_id"]
@@ -28,24 +31,24 @@ def plant(home, name):
 # ---- the request forms -----------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("asked, want", [
-    ("invite Priya", ("priya", None)),
-    ("Invite Priya.", ("priya", None)),
-    ("  invite priya-dev  ", ("priya-dev", None)),
-    ("invite Priya @priya-dev", ("priya", "priya-dev")),
-    ("invite Priya, @priya-dev", ("priya", "priya-dev")),
-    ("please invite Priya @priya-dev", ("priya", "priya-dev")),
-    ("can you invite Priya @priya-dev?", ("priya", "priya-dev")),
-    ("could you invite Priya github login priya-dev", ("priya", "priya-dev")),
-    ("invite Priya GitHub: priya-dev", ("priya", "priya-dev")),
-    ("invite Priya github priya-dev!", ("priya", "priya-dev")),
+    ("invite Emma", ("emma", None)),
+    ("Invite Emma.", ("emma", None)),
+    ("  invite emma-dev  ", ("emma-dev", None)),
+    ("invite Emma @emma-dev", ("emma", "emma-dev")),
+    ("invite Emma, @emma-dev", ("emma", "emma-dev")),
+    ("please invite Emma @emma-dev", ("emma", "emma-dev")),
+    ("can you invite Emma @emma-dev?", ("emma", "emma-dev")),
+    ("could you invite Emma github login emma-dev", ("emma", "emma-dev")),
+    ("invite Emma GitHub: emma-dev", ("emma", "emma-dev")),
+    ("invite Emma github emma-dev!", ("emma", "emma-dev")),
 ])
 def test_the_request_forms_that_the_program_answers(asked, want):
     assert invitetalk.parse(asked) == want
 
 
 @pytest.mark.parametrize("asked", [
-    "who did we invite", "invite them to the call", "invite Priya please", "invite", "invite Priya and Sam",
-    "invite Priya @priya-dev and then say hi", "did you invite Priya", "invite Priya @-bad-", "", None, 5,
+    "who did we invite", "invite them to the call", "invite Emma please", "invite", "invite Emma and Sam",
+    "invite Emma @emma-dev and then say hi", "did you invite Emma", "invite Emma @-bad-", "", None, 5,
 ])
 def test_what_goes_to_the_model(asked):
     assert invitetalk.parse(asked) is None
@@ -54,32 +57,32 @@ def test_what_goes_to_the_model(asked):
 # ---- the program's answer --------------------------------------------------------------------------------
 
 def test_with_a_login_an_invite_is_made_and_the_answer_holds_the_line(world):  # noqa: F811
-    got = invitetalk.answer(world.oh.copy, "maya", "invite Priya @priya-dev")
+    got = invitetalk.answer(world.oh.copy, "jonathan", "invite Emma @emma-dev")
     made = invites.state(world.oh.root)
-    assert [i["name"] for i in made] == ["priya-laptop"] and made[0]["person"] == "priya"
-    assert got == {"answer": "\n".join((invitetalk.MADE.format(name="priya"), made[0]["line"],
-                                        invitetalk.MADE_NEXT.format(name="priya")))}
-    assert made[0]["line"].endswith("--github priya-dev --person priya")
+    assert [i["name"] for i in made] == ["emma-laptop"] and made[0]["person"] == "emma"
+    assert got == {"answer": "\n".join((invitetalk.MADE.format(name="emma"), made[0]["line"],
+                                        invitetalk.MADE_NEXT.format(name="emma")))}
+    assert made[0]["line"].endswith("--github emma-dev --person emma")
 
 
 def test_without_a_login_it_asks_for_one_and_makes_nothing(world):  # noqa: F811
-    got = invitetalk.answer(world.oh.copy, "maya", "invite Priya")
-    assert got == {"answer": invitetalk.NEEDS_LOGIN.format(name="priya")}
+    got = invitetalk.answer(world.oh.copy, "jonathan", "invite Emma")
+    assert got == {"answer": invitetalk.NEEDS_LOGIN.format(name="emma")}
     assert invites.state(world.oh.root) == []
 
 
 def test_a_refused_invite_is_its_one_plain_line(world):  # noqa: F811
-    invitetalk.answer(world.oh.copy, "maya", "invite Priya @priya-dev")
-    again = invitetalk.answer(world.oh.copy, "maya", "invite Priya @priya-dev")
+    invitetalk.answer(world.oh.copy, "jonathan", "invite Emma @emma-dev")
+    again = invitetalk.answer(world.oh.copy, "jonathan", "invite Emma @emma-dev")
     assert "already taken" in again["answer"] and "\n" not in again["answer"]
 
 
 def test_on_a_laptop_that_is_not_the_owners(example):  # noqa: F811
-    assert invitetalk.answer(example, "maya", "invite Priya @priya-dev") == {"answer": invitetalk.NOT_OWNER}
+    assert invitetalk.answer(example, "jonathan", "invite Emma @emma-dev") == {"answer": invitetalk.NOT_OWNER}
 
 
 def test_a_turn_that_is_not_an_invite_request_is_left_alone(world):  # noqa: F811
-    assert invitetalk.answer(world.oh.copy, "maya", "who did we invite") is None
+    assert invitetalk.answer(world.oh.copy, "jonathan", "who did we invite") is None
 
 
 def test_the_request_through_the_page_makes_the_invite_and_calls_no_model(owned, standin, monkeypatch):  # noqa: F811
@@ -121,11 +124,11 @@ def test_with_invite_on_and_invite_talk_off_a_turn_makes_no_invite_and_gets_no_p
     monkeypatch.setenv("RELATE_SWITCHES_ON", "talk,invite")
     page = Live(owned.oh.copy)
     try:
-        page.ask("invite priya @priya-gh")
+        page.ask("invite emma @emma-gh")
         assert invites.state(owned.oh.root) == [] and standin.calls >= 1
         seen = json.dumps(feed(page))
         for sentence in (invitetalk.MADE, invitetalk.MADE_NEXT, invitetalk.NEEDS_LOGIN):
-            assert sentence.format(name="priya") not in seen
+            assert sentence.format(name="emma") not in seen
         assert invitetalk.NOT_OWNER not in seen
     finally:
         page.stop()
@@ -336,7 +339,7 @@ def test_the_programs_invite_answer_is_for_the_asker_alone(owned, standin, monke
         assert any(line in (m.get("text") or "") for m in visible(page, "you"))
         assert not any(line in (m.get("text") or "") for m in visible(page, "team"))
         rec = next(p for p in (owned.oh.copy / "talk").glob("*.json") if "Quinn" in p.read_text())
-        assert json.loads(rec.read_text())["for"] == ["maya"]
+        assert json.loads(rec.read_text())["for"] == ["jonathan"]
     finally:
         page.stop()
 

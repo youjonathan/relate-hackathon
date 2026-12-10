@@ -69,12 +69,12 @@ def committed() -> dict:
 
 @pytest.fixture(scope="module")
 def fresh() -> dict:
-    return webreplay.record_session(SESSION, "maya")
+    return webreplay.record_session(SESSION, "jonathan")
 
 
 @pytest.fixture(scope="module")
 def played(tmp_path_factory) -> Path:
-    return _make_store().play_session(SESSION, "maya", tmp_path_factory.mktemp("played"))
+    return _make_store().play_session(SESSION, "jonathan", tmp_path_factory.mktemp("played"))
 
 
 # ---- the graph ----------------------------------------------------------------------
@@ -168,7 +168,7 @@ def test_the_committed_files_equal_a_fresh_export(fresh):
 
 
 def test_two_exports_are_byte_identical(fresh):
-    assert webreplay.dumps(webreplay.record_session(SESSION, "maya")) == webreplay.dumps(fresh)
+    assert webreplay.dumps(webreplay.record_session(SESSION, "jonathan")) == webreplay.dumps(fresh)
 
 
 def test_no_private_key_in_a_replay():
@@ -261,7 +261,7 @@ def test_make_with_no_index_makes_the_example(tmp_path):
     repo = _tmp_repo(tmp_path, with_web=False)
     assert webreplay.main(["--root", str(repo), "make"]) == 0
     index = {"format": 1, "default": "example", "sessions": [
-        {"name": "example", "copy": "maya", "title": webreplay.EXAMPLE[2], "note": committed["note"]}]}
+        {"name": "example", "copy": "jonathan", "title": webreplay.EXAMPLE[2], "note": committed["note"]}]}
     assert _tree(repo / "web") == {
         "sessions/example/replay.json": REPLAY.read_bytes(),
         "sessions/index.json": webreplay.dumps(index).encode("utf-8"),
@@ -272,11 +272,11 @@ def test_add_writes_the_replay_and_the_index_line(tmp_path, capsys):
     repo = _tmp_repo(tmp_path, with_web=False)
     shutil.copytree(repo / "demo" / "sessions" / "example", repo / "demo" / "sessions" / "other")
     assert webreplay.main(["--root", str(repo), "add", "--session", str(repo / "demo/sessions/other"),
-                           "--copy", "theo", "--title", "Other", "--default"]) == 0
+                           "--copy", "matthew", "--title", "Other", "--default"]) == 0
     index = json.loads((repo / "web/sessions/index.json").read_text())
     assert index["default"] == "other" and [s["name"] for s in index["sessions"]] == ["other"]
-    assert index["sessions"][0]["copy"] == "theo" and index["sessions"][0]["title"] == "Other"
-    assert json.loads((repo / "web/sessions/other/replay.json").read_text())["copy"] == "theo"
+    assert index["sessions"][0]["copy"] == "matthew" and index["sessions"][0]["title"] == "Other"
+    assert json.loads((repo / "web/sessions/other/replay.json").read_text())["copy"] == "matthew"
     assert not (repo / "web" / "queries.json").exists()
 
 
@@ -287,7 +287,7 @@ def test_add_refuses_a_session_with_no_records(tmp_path, capsys):
     for f in (folder / "records").glob("*.jsonl"):
         f.write_text("", encoding="utf-8")
     before = _tree(repo)
-    assert webreplay.main(["--root", str(repo), "add", "--session", str(folder), "--copy", "maya"]) == 1
+    assert webreplay.main(["--root", str(repo), "add", "--session", str(folder), "--copy", "jonathan"]) == 1
     out = capsys.readouterr().out
     assert len(out.splitlines()) == 1 and "no records" in out
     assert _tree(repo) == before
@@ -319,7 +319,7 @@ def test_a_late_slip_write_in_a_real_play_lands_on_the_upgrade_step(monkeypatch)
     """No saved session has a kinds upgrade with a late slip, so both are made up: one record counts as
     the upgrade, and the play then makes a write where `_install_late_slips` writes."""
     def is_upgrade(item):
-        return isinstance(item, dict) and item.get("copy") == "maya" and item.get("seq") == 3
+        return isinstance(item, dict) and item.get("copy") == "jonathan" and item.get("seq") == 3
 
     def install(late, dest, gk):
         gk._call(lambda: gk._store._conn.execute("CREATE (n:`LateWrite` {id: 'late'})"))
@@ -327,7 +327,7 @@ def test_a_late_slip_write_in_a_real_play_lands_on_the_upgrade_step(monkeypatch)
     monkeypatch.setattr(session, "_late_slips", lambda s, d: [Path("late.toml")])
     monkeypatch.setattr(session, "_install_late_slips", install)
     monkeypatch.setattr(session, "is_upgrade", is_upgrade)
-    steps = webreplay.record_session(SESSION, "maya")["steps"]
+    steps = webreplay.record_session(SESSION, "jonathan")["steps"]
     upgrade = [s["n"] for s in steps if s["entry"] and is_upgrade(s["entry"]["record"])]
     wrote = [s["n"] for s in steps if any("LateWrite" in x["q"] for x in s["statements"])]
     assert len(upgrade) == 1 and wrote == upgrade
@@ -338,7 +338,7 @@ def test_a_late_slip_write_in_a_real_play_lands_on_the_upgrade_step(monkeypatch)
 def test_add_refuses_with_one_line_and_writes_nothing(tmp_path, capsys, what):
     repo = _tmp_repo(tmp_path)
     sessions = repo / "demo" / "sessions"
-    folder, copy = sessions / "example", "maya"
+    folder, copy = sessions / "example", "jonathan"
     if what == "empty folder":
         folder = sessions / "empty"
         folder.mkdir()
@@ -350,7 +350,7 @@ def test_add_refuses_with_one_line_and_writes_nothing(tmp_path, capsys, what):
     else:
         folder = sessions / "broken"
         shutil.copytree(SESSION, folder)
-        with open(folder / "records" / "maya.jsonl", "a") as f:
+        with open(folder / "records" / "jonathan.jsonl", "a") as f:
             f.write("this is not a record\n")
     before = _tree(repo)
     assert webreplay.main(["--root", str(repo), "add", "--session", str(folder), "--copy", copy]) == 1

@@ -64,7 +64,7 @@ def node(*args, stdin="", env=None):
 
 @pytest.fixture
 def team(world, github, tmp_path):  # noqa: F811
-    """A running team (up and page server) whose person maya signs with the key the app's own code made."""
+    """A running team (up and page server) whose person jonathan signs with the key the app's own code made."""
     data = tmp_path / "app-data"
     made = node("make-key", str(data))
     github.add_user(LOGIN, 4242, relate_keys=[(made["public_key"], 1)])
@@ -89,8 +89,8 @@ def team(world, github, tmp_path):  # noqa: F811
 
 
 def new_draft(world):
-    status, answer = world.post("/api/drafts", {"idea_title": "Shift Match", "sentence": "volunteers use an app",
-                                                "reason": "", "add": ["Calendar view", "Google sign-in", "Shift tables"]})
+    status, answer = world.post("/api/drafts", {"idea_title": "Clipboard", "sentence": "an app saves everything you copy",
+                                                "reason": "", "add": ["Background saver", "Account sign-in", "History"]})
     assert status == 201, answer
     return answer["id"], answer["statement"]
 

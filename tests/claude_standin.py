@@ -42,12 +42,12 @@ def log(argv, stdin=""):
 
 def good_notes(schema):
     mains = schema["properties"]["parts"]["items"]["properties"]["part"]["enum"]
-    return {"fits": True, "why_not": "", "sentence": "Volunteers get a text and reply YES.",
-            "reason": "Nobody at the food bank will install an app.",
-            "product": "Volunteers get a text and reply YES to take a shift.",
-            "parts": [{"part": p, "keep": i != 0, "drop_reason": "" if i else "The text replaces it.",
+    return {"fits": True, "why_not": "", "sentence": "You paste earlier copies from the keyboard.",
+            "reason": "Nobody opens a clipboard app in the middle of typing.",
+            "product": "You paste earlier copies from the keyboard, not from an app.",
+            "parts": [{"part": p, "keep": i != 0, "drop_reason": "" if i else "The keyboard row replaces it.",
                        "quote": ""} for i, p in enumerate(mains)],
-            "new_parts": [{"title": "Text replies", "description": "Reply YES to a text.", "quote": ""}]}
+            "new_parts": [{"title": "Paste row", "description": "Tap a copy above the keyboard to paste it.", "quote": ""}]}
 
 
 def good_event(stdin):

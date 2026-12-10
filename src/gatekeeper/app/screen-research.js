@@ -135,14 +135,14 @@
   function noteLink(id, label) {
     return '<span class="lk rs-go" data-go="' + esc(noteRoute(id)) + '">' + label + '</span>';
   }
-  function aiBy(x) {   // " by the crew's judge (Maya's crew) at 12:00": the AI that made it, then the person it works for
+  function aiBy(x) {   // " by the crew's judge (Jonathan's crew) at 12:00": the AI that made it, then the person it works for
     var name = x && x.by ? String(x.by) : '', crew = /^crew /.test(name);
     var who = crew ? 'the crew\u2019s ' + name.slice(5) : name;
     var of = x && x.person ? ' (' + esc(U.personName(x.person)) + '\u2019s ' + (crew ? 'crew' : 'helper') + ')' : '';
     var at = x && x.at ? U.clockTime(x.at) : '';
     return (who ? ' by ' + esc(who) + of : '') + (at ? ' at ' + esc(at) : '');
   }
-  function byAt(x) {   // " by Maya at 12:00"
+  function byAt(x) {   // " by Jonathan at 12:00"
     var by = x && x.by ? U.personName(x.by) : '', at = x && x.at ? U.clockTime(x.at) : '';
     return (by ? ' by ' + esc(by) : '') + (at ? (by ? ' at ' : ' at ') + esc(at) : '');
   }

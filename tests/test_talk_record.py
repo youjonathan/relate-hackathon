@@ -19,7 +19,7 @@ from gatekeeper import kindsupgrade
 from gatekeeper.copy import Copy, install_slip
 from gatekeeper.pagedata import PageData
 from test_always_on import ups  # noqa: F401  (the `ups` fixture)
-from test_changes import MAYA, REPO, TEAM_FILE, World, first
+from test_changes import JONATHAN, REPO, TEAM_FILE, World, first
 from test_hooks import agent_id, rows, sign, started, start as start_up  # noqa: F401
 from test_research_notes import helper_slip_text
 from test_screen_change import V2, change2, spec, text
@@ -32,7 +32,7 @@ def recorded(world, ups):
     """A running laptop with version 1 confirmed and one talk turn recorded in the graph; returns (up, turn id)."""
     up, _ = started(world, ups)   # version 1 is confirmed by `started`
     tid = talkrecords.turn_id("laptop")
-    talkrecords.record_turn(world.laptop, tid, a_turn(asked="Why did we drop Google sign-in?"), MAYA)
+    talkrecords.record_turn(world.laptop, tid, a_turn(asked="Why did we drop Account sign-in?"), JONATHAN)
     return up, tid
 
 
@@ -77,8 +77,8 @@ def test_a_turn_is_linked_to_its_version_and_a_decided_line_to_its_turn_and_writ
     # a Decided line from the talk box's own Agent, found by its worked-out id
     from gatekeeper import decided
     agent = decided.talkbox_agent(world.laptop)
-    decided.record(world.laptop, agent, "Drop Google sign-in", "Judges asked for one thing working")
-    did = hooks.decided_item_id("laptop", agent, decided.CHOICE, "Drop Google sign-in", "Judges asked for one thing working", "")
+    decided.record(world.laptop, agent, "Drop Account sign-in", "Judges asked for one thing working")
+    did = hooks.decided_item_id("laptop", agent, decided.CHOICE, "Drop Account sign-in", "Judges asked for one thing working", "")
     assert talkrecords.record_link(world.laptop, "DECIDED_IN", did, tid) is True
     assert links(world, "DECIDED_IN") == [(did, tid)]
     # an item that is not there, or of the wrong kind, writes nothing
@@ -120,7 +120,7 @@ def test_link_became_says_and_writes_nothing_when_the_slip_lacks_the_link(tmp_pa
         install_slip(Copy.open(w.laptop), data, keys.sign(w.owner, data))
         up, _ = started(w, ups)
         tid = talkrecords.turn_id("laptop")
-        talkrecords.record_turn(w.laptop, tid, a_turn(), MAYA)
+        talkrecords.record_turn(w.laptop, tid, a_turn(), JONATHAN)
         (w.laptop / "talk").mkdir(exist_ok=True)
         (w.laptop / "talk" / f"{tid}.json").write_text(json.dumps({"id": tid, "became": [V1]}), encoding="utf-8")
         assert talkrecords.may_link(w.laptop) == (False, talkrecords.NO_LINK_SLIP)
@@ -138,9 +138,9 @@ def test_link_became_says_and_writes_nothing_when_the_slip_lacks_the_link(tmp_pa
 
 def test_note_version_keeps_a_draft_version_in_the_turns_file_once(world):
     root = world.laptop
-    w = talkwrites.TalkWrites(root, MAYA, None, None)
+    w = talkwrites.TalkWrites(root, JONATHAN, None, None)
     tid = "talkturn-laptop-0123456789abcdef"
-    w._save({"id": tid, "status": "ready", "by": MAYA})
+    w._save({"id": tid, "status": "ready", "by": JONATHAN})
     w.note_version(tid, "version-laptop-aaaa")
     w.note_version(tid, "version-laptop-aaaa")
     w.note_version(tid, "version-laptop-bbbb")
@@ -180,16 +180,16 @@ def test_a_version_a_turn_led_to_carries_one_fixed_line_with_who_asked_and_when(
     [line] = [f for f in got if "asked in Talk" in f["line"]]
     turn = a_turn()
     assert line["kind"] == "Version" and line["item"] == V1
-    assert line["line"] == "maya asked in Talk at 11:05 UTC: “Why did we drop Google sign-in?”" or MAYA in line["line"]
+    assert line["line"] == "jonathan asked in Talk at 11:05 UTC: “Why did we drop Account sign-in?”" or JONATHAN in line["line"]
     assert len(got) == len(before) + 1
     up.stop()
 
 
 def test_the_fixed_line_cuts_the_question_with_an_ellipsis_and_fits_a_fact_line():
-    turn = {"at": "2026-11-28T11:05:12Z", "by": "Maya", "asked": "why " * 200}
+    turn = {"at": "2026-11-28T11:05:12Z", "by": "Jonathan", "asked": "why " * 200}
     line = talk.from_talk_line(turn)
-    assert line.startswith("Maya asked in Talk at 11:05 UTC: “why why") and line.endswith("…”") and len(line) <= 200
-    assert talk.from_talk_line({**turn, "asked": "Short?\n  one line"}) == "Maya asked in Talk at 11:05 UTC: “Short? one line”"
+    assert line.startswith("Jonathan asked in Talk at 11:05 UTC: “why why") and line.endswith("…”") and len(line) <= 200
+    assert talk.from_talk_line({**turn, "asked": "Short?\n  one line"}) == "Jonathan asked in Talk at 11:05 UTC: “Short? one line”"
     assert talk.TALK["fact_line_max"] == 200 and talk.TALK["facts_max"] == 200 or talk.TALK["facts_max"]
 
 
@@ -208,15 +208,15 @@ def run_change(switch_on, turns):
     return out
 
 
-TURN = {"id": "talkturn-maya-0123456789abcdef", "at": "2026-11-28T11:02:00Z", "by": "maya", "kind": "asked",
-        "asked": "Why <b>did</b> we drop Google sign-in?", "became": [V2]}
+TURN = {"id": "talkturn-jonathan-0123456789abcdef", "at": "2026-11-28T11:02:00Z", "by": "jonathan", "kind": "asked",
+        "asked": "Why <b>did</b> we drop Account sign-in?", "became": [V2]}
 
 
 def test_a_change_from_talk_shows_who_asked_and_when_with_a_link_to_the_turn():
     out = run_change(True, [TURN])
     t = text(out["screen"])
-    assert "From Talk : Maya asked at 11:02: “Why <b>did</b> we drop Google sign-in?”" in t.replace("&lt;", "<").replace("&gt;", ">")
-    assert 'data-go="#/talk/talkturn-maya-0123456789abcdef"' in out["screen"] and "<b>did" not in out["screen"]
+    assert "From Talk : Jonathan asked at 11:02: “Why <b>did</b> we drop Account sign-in?”" in t.replace("&lt;", "<").replace("&gt;", ">")
+    assert 'data-go="#/talk/talkturn-jonathan-0123456789abcdef"' in out["screen"] and "<b>did" not in out["screen"]
     assert out["fetched"].count("/api/talk") >= 1
 
 
