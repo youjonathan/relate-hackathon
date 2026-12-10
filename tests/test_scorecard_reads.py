@@ -139,7 +139,7 @@ def test_a_line_carries_its_tag_and_an_untagged_line_counts_as_a_judgment_line(w
     assert sc["event"] == EV1 and sc["total"] is None
     assert [l["id"] for l in sc["lines"]] == [x[0] for x in LINES]   # the order the event lists them
     for l in sc["lines"]:
-        assert list(l) == ["id", "name", "points", "words", "kind", "tagged", "check", "facts", "card", "judgment", "waiting",
+        assert list(l) == ["id", "name", "points", "words", "kind", "tagged", "check", "facts", "card", "judgment", "answers", "waiting",
                            "question", "evidence"]
         assert list(l["evidence"]) == ["for", "against", "about", "rivals"]
     got = {i: (l["kind"], l["tagged"]) for i, l in by_line(sc).items()}
@@ -424,12 +424,12 @@ def test_the_real_scorecard_and_event_tags_are_what_the_screens_draw(world):
     assert sc[DOC]["check"] is None and sc[POL]["tagged"] is False and research_answer["scorecard"]["total"] is None
     ev = run_app({"hash": "#/event", "person": "jonathan", "answers": {"/api/event": event_answer, "/api/research": research_answer,
                                                                      "/api/assistant": {"source": "none", "model": "m", "relay_host": None},
-                                                                     **switches}}, EVENT_SCREEN)
+                                                                     **switches}}, EVENT_SCREEN, "people.js")
     assert "Before the write-up" in screen_text(ev["screen"])
     # the Event editor's choices are prefilled from the real line_kinds
     edit = run_app({"hash": "#/event", "person": "jonathan", "steps": [{"click": {"attrs": {"data-ev": "edit"}}}],
                     "answers": {"/api/event": event_answer, "/api/research": research_answer,
-                                "/api/assistant": {"source": "none", "model": "m", "relay_host": None}, **switches}}, EVENT_SCREEN)
+                                "/api/assistant": {"source": "none", "model": "m", "relay_host": None}, **switches}}, EVENT_SCREEN, "people.js")
     s2 = edit["steps"][-1]["screen"]
     chosen = re.findall(r'data-kind="(\w+)"[^>]*aria-checked="true"|aria-checked="true"[^>]*data-kind="(\w+)"', s2)
     assert sorted(a or b for a, b in chosen) == sorted(TAGS.values())

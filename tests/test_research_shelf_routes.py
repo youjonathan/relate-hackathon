@@ -46,7 +46,7 @@ def item(world, kind, fields):
 
 
 def link(world, name, a, b):
-    put(research._link_step(name, a, b))
+    put(world, research._link_step(name, a, b))
 
 
 def one_report(world, ups):

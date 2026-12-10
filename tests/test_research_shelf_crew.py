@@ -215,7 +215,7 @@ def test_start_from_talk_starts_a_run_with_the_defaults_and_compare_writeup_make
 
 def prose_of_or_none(world, report_id):
     found = rows(world, "MATCH (:ReportSection)-[:PART_OF]->(:ReportWriting)-[:WRITES_UP]->(:ResearchReport {id: $r}) RETURN count(*) AS n", r=report_id)
-    return found[0]["n"] == 3
+    return found[0]["n"] > 0   # the sections are counted by their own test below
 
 
 def test_the_old_title_is_the_day_and_month_of_the_reports_date():
