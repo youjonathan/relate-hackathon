@@ -44,7 +44,7 @@ def test_the_answer_to_a_tap_and_the_next_read_show_the_hand_off_and_no_live_que
     up = with_agent(world, ups)
     p = Live(world.laptop)
     try:
-        def fake_take(helpers, event, held, versions):
+        def fake_take(helpers, event, held, versions, skip=None):
             if (held.get(CAL) or {}).get("laptop"):
                 return None
             return {"part": {"id": CAL, "title": "Calendar view"}, "n": 1, "m": 1, "p": 30, "total": 30, "sig": "s",

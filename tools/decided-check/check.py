@@ -3,7 +3,7 @@ and `decided`): the real `up`, the real page server and Product in headless Chro
 and a helper session that writes its choices with `python -m gatekeeper.hooks decide`, as a helper does.
 
 Run from the repo root:
-    /opt/miniconda3/bin/python tools/decided-check/check.py OUT_DIR [--browser PATH] [--until N]
+    /opt/miniconda3/bin/python tools/decided-check/check.py OUT_DIR [--browser PATH] [--size WxH] [--scale N] [--until N]
 
 It needs Playwright in /opt/miniconda3/bin/python, `.venv` (the repo's Python) and `src/`. Everything lives in a
 temporary folder (a fresh HOME, a fresh team copy, an owner key with no passphrase); `RELATE_SWITCHES_ON=talk,decided`
@@ -15,6 +15,8 @@ import argparse, glob, http.client, json, os, re, shlex, shutil, signal, socket,
 from pathlib import Path
 
 REPO = Path(os.getcwd())
+sys.path.insert(0, str(REPO / "tools" / "screen-stills"))
+import stills as S   # noqa: E402  (the one place for the size: --size, --scale and the context's arguments)
 PY = str(REPO / ".venv" / "bin" / "python")
 ENV = dict(os.environ, PYTHONPATH=str(REPO / "src"), DO_NOT_TRACK="1", RELATE_NO_BROWSER="1", RELATE_SWITCHES_ON="talk,decided", TZ="UTC")
 for _k in ("ANTHROPIC_API_KEY", "RELATE_ANTHROPIC_URL", "RELATE_HOME", "RELATE_CONFIG", "RELATE_HOOKS_SESSION", "CODEX_COMPANION_SESSION_ID"):
@@ -53,6 +55,7 @@ store_helper_key(copy, T.L, hk[0])
 LEFT = {"chose": "The calendar link in reminders", "why": "Reminders go out by text only", "over": "Reminders by text and a calendar link"}
 CHOICE = {"chose": "Text message sign-up first", "why": "Volunteers answer texts within minutes", "over": "Email link sign-up"}
 WORDS = "Add the calendar link back"
+HELPER_FOLDER, HELPER_SESSION, HELPER_TASK = "priya-claude", "1", "Text sign-up"   # the helper session as the saved example shows its helpers
 
 
 def say(line):
@@ -150,8 +153,10 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("out_dir")
     ap.add_argument("--browser")
+    S.add_size_args(ap)
     ap.add_argument("--until", type=int, default=99, help="stop after this step (a debugging aid)")
     args = ap.parse_args()
+    S.apply_size(args)
     signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
     out = Path(args.out_dir).resolve()
     out.mkdir(parents=True, exist_ok=True)
@@ -176,7 +181,7 @@ def main():
         from playwright.sync_api import sync_playwright
         with sync_playwright() as pw:
             browser = pw.chromium.launch(headless=True, executable_path=pick_browser(args.browser))
-            ctx = browser.new_context(viewport={"width": 1440, "height": 900}, timezone_id="UTC")
+            ctx = browser.new_context(**S.context_args())
             page = ctx.new_page()
             PAGE[0] = page
             page.on("console", lambda m: errors.append("console: " + m.text + " " + str(m.location)) if m.type == "error" else None)
@@ -228,12 +233,15 @@ def main():
 
                 # ---- 2. the choices, written the way a helper writes them ----
                 say("== 2. a helper session writes two choices with `hooks decide`")
-                folder = tmp / "helper"
+                folder = tmp / HELPER_FOLDER   # the hooks name a session "<folder> <first 8 characters of its id>": "priya-claude 1", like the saved example's helpers
                 folder.mkdir()
-                session = str(uuid.uuid4())
+                session = HELPER_SESSION
                 start_in = {"session_id": session, "cwd": str(folder), "hook_event_name": "SessionStart", "source": "startup"}
                 d = hooks_cmd("run", "--copy", str(laptop), "--mode", "tell", "--person", "maya", cwd=folder, inp=json.dumps(start_in))
                 check(d.returncode == 0, "2: the hooks recorded the helper's session (SessionStart, exit %d) %s" % (d.returncode, d.stderr.strip()[:200]))
+                part = next(it["id"] for it in graph["items"] if it["kind"] == "Choice" and it["name"] == "Sign-up")
+                d = hooks_cmd("claim", "--copy", str(laptop), "--session", session, "--folder", str(folder), "--choice", part, HELPER_TASK, cwd=folder)
+                check(d.returncode == 0 and "Recorded the task" in d.stdout, "2: `hooks claim` takes the task %r under Sign-up %s" % (HELPER_TASK, (d.stdout + d.stderr).strip()[:160]))
                 for spec, extra in ((CHOICE, []), (LEFT, ["--left-out"])):
                     cmd = ["decide", "--copy", str(laptop), "--session", session, "--folder", str(folder), "--chose", spec["chose"], "--why", spec["why"], "--over", spec["over"]] + extra
                     d = hooks_cmd(*cmd, cwd=folder)
@@ -262,6 +270,8 @@ def main():
                 ov = page.locator('.pr-dec [data-ov="open"]')
                 check(ov.count() == 2 and ov.first.inner_text().strip() == "Overturn" and page.locator(".pr-dl").evaluate_all("els => els.every(e => e.querySelector('[data-ov=open]'))"),
                       "3: each of the two lines has an Overturn control (%d)" % ov.count())
+                # the dock's count is read on the page server's own connection, which follows `up` a moment late: the picture waits for it to match the feed
+                until(lambda: page.locator(".td .tc-decided").count() == 1 and "decided 2 things" in page.locator(".td .tc-decided").inner_text(), "the dock's decided line to count both choices before the picture", 60)
                 page.locator(".pr-dec").scroll_into_view_if_needed()
                 page.screenshot(path=str(out / "decided-feed.png"))
                 if args.until < 4:
@@ -271,7 +281,8 @@ def main():
                 say("== 4. the Talk dock counts the choices and links to the feed")
                 page.goto(base + "#/graph")
                 until(lambda: page.evaluate("location.hash") == "#/graph" and page.locator(".pr-dec").count() == 0, "the page to leave Product for the Graph", 30)
-                until(lambda: page.locator(".td .tc-decided").count() == 1, "the dock's decided line on the Graph", 40)
+                # the dock's count is read on the page server's own connection, which follows `up` a moment late: wait for both lines
+                until(lambda: page.locator(".td .tc-decided").count() == 1 and "decided 2 things" in page.locator(".td .tc-decided").inner_text(), "the dock's decided line on the Graph to count both choices", 60)
                 dec = page.locator(".td .tc-decided")
                 dtxt = " ".join(dec.inner_text().split())
                 link = dec.locator("a.tc-lk")
@@ -280,9 +291,10 @@ def main():
                       "4: the dock has a 'See the choice log' link whose target is %s" % (link.get_attribute("href") if link.count() else "missing"))
                 page.evaluate("window.scrollTo(0, 0); document.querySelectorAll('.scr').forEach(e => e.scrollTop = 0)")
                 link.click()
+                until(lambda: page.evaluate("location.hash") == "#/product" and page.locator(".pr-dec").count() == 1, "Product to draw the feed after the link", 30)   # the feed is drawn after the page asks /api/decided
                 time.sleep(1.2)
                 box = page.locator(".pr-dec").bounding_box() if page.locator(".pr-dec").count() else None
-                inview = bool(box) and box["y"] < 900 and box["y"] + box["height"] > 0
+                inview = bool(box) and box["y"] < S.HEIGHT and box["y"] + box["height"] > 0
                 check(page.evaluate("location.hash") == "#/product" and page.locator(".pr-dec").is_visible() and inview,
                       "4: clicking the link on the Graph moves to Product with the feed in view (hash %s, feed box %s)" % (page.evaluate("location.hash"), box))
                 page.screenshot(path=str(out / "decided-talk-link.png"))

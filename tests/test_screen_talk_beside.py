@@ -23,8 +23,25 @@ def rules(name):
     return out
 
 
+def split_selectors(sel):
+    """A selector list split on its top-level commas only (a comma inside :is(...) or :has(...) stays)."""
+    parts, depth, cur = [], 0, ""
+    for ch in sel:
+        if ch in "([":
+            depth += 1
+        elif ch in ")]":
+            depth -= 1
+        if ch == "," and depth == 0:
+            parts.append(cur.strip())
+            cur = ""
+        else:
+            cur += ch
+    parts.append(cur.strip())
+    return parts
+
+
 def open_rule(name, selector):
-    got = [d for s, d in rules(name) if s.startswith("body.td-open") and selector in [x.strip() for x in s.split(",")]]
+    got = [d for s, d in rules(name) if s.startswith("body.td-open") and selector in split_selectors(s)]
     assert got, (name, selector)
     merged = {}
     for d in got:
@@ -82,7 +99,7 @@ def test_product_screen_becomes_a_column_with_right_now_under_the_lists():
     ("screen-event.css", "body.td-open .ev-row2>.ev-wrap", "body.td-open .ev-side"),
     ("screen-research.css", "body.td-open .rs-main", "body.td-open .rs-side"),
     ("screen-question.css", "body.td-open .qu-main", "body.td-open .qu-side"),
-    ("screen-new.css", "body.td-open .np>.nw-main", "body.td-open .nw-side"),
+    ("screen-new.css", "body.td-open .nw-wrap .np:is(:has(>.nw-side),:has(>.nw-l))>:is(.nw-main,.nw-r)", "body.td-open .nw-side"),
 ])
 def test_every_other_screen_with_a_side_column_puts_it_under_the_main_column(name, main, side):
     assert open_rule(name, main)["flex"] == "none"
@@ -98,7 +115,7 @@ def test_every_new_rule_needs_the_class_and_the_base_layout_is_as_before():
             continue
         for sel, decl in rules(p.name):
             if "td-open" in sel:
-                assert all(x.strip().startswith("body.td-open") for x in sel.split(",")), (p.name, sel)
+                assert all(x.strip().startswith("body.td-open") for x in split_selectors(sel)), (p.name, sel)
     assert base_rule("screen-demo.css", ".dm-side")["width"] == "340px"
     assert base_rule("screen-demo.css", ".dm-grid")["display"] == "flex"
     assert "flex-direction" not in base_rule("screen-demo.css", ".dm-grid")

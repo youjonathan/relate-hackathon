@@ -6,16 +6,18 @@ One still picture of each of the app's screens on the saved example (`demo/sessi
 From the repo root:
 
 ```
-/opt/miniconda3/bin/python tools/screen-stills/stills.py OUT_DIR [--port N] [--browser PATH] [--helper NAME] [--assistant] [--switch queue|decided]
+/opt/miniconda3/bin/python tools/screen-stills/stills.py OUT_DIR [--port N] [--browser PATH] [--helper NAME] [--assistant] [--switch queue|decided] [--size WxH] [--scale N]
 ```
 
-`OUT_DIR` is made if missing. `--port` is the first page server's port (a free one by default). `--browser` is a Chromium headless shell to launch instead of the one found in Playwright's cache. `--helper` is the helper selected on the AI helpers picture, by the name the page shows (default `theo-codex-1`; `priya-claude-2` shows its `Said back` line in the side panel).
+`OUT_DIR` is made if missing. `--port` is the first page server's port (a free one by default). `--browser` is a Chromium headless shell to launch instead of the one found in Playwright's cache. `--helper` is the helper selected on the AI helpers picture, by the name the page shows (default `theo-codex-1`; `priya-claude-2` shows its `Said back` line in the side panel). `--size WxH` is the browser window in CSS px (default `1440x900`) and `--scale N` is Playwright's `device_scale_factor` (default 1): a picture is W x N by H x N px (`--size 1440x900 --scale 2` gives 2880 x 1800). `stills.py` keeps the one place for the size; the other two tools reuse it.
 
-`--switch queue` or `--switch decided` takes only that screen's picture, with only that switch added through `RELATE_SWITCHES_ON` (the page server's environment): the saved example played to its end at 8 hours left (the research stills' clock), `queue.png` being Product with the "Your turn" panel open (a moment may have opened it already; the tool presses the row only when it is closed) and `decided.png` being Product scrolled to its "AI decided" feed. On this code the example's record has no Decided lines (the code that writes them is not on `main`, `docs/decided.md`), so `decided.png` shows the feed's `no_code` state; the queue has its items.
+The third play's wait holds for the whole demo story: the play has ended and `/api/demo` gives the same steps twice running, whatever state each step is in (with `demo_tests` on, step 2 reads "broken (test failed)", not "run it again").
+
+`--switch queue` or `--switch decided` takes only that screen's picture, with only that switch added through `RELATE_SWITCHES_ON` (the page server's environment): the saved example played to its end at the research clock (2026-12-11 18:00 UTC, 8 hours left), `queue.png` being Product with the "Your turn" panel open (a moment may have opened it already; the tool presses the row only when it is closed) and `decided.png` being Product scrolled to its "AI decided" feed. On this code the example's record has no Decided lines (the code that writes them is not on `main`, `docs/decided.md`), so `decided.png` shows the feed's `no_code` state; the queue has its items.
 
 It needs `/opt/miniconda3/bin/python` with Playwright, and the repo's `.venv` and `src/`.
 
-## Pictures (1440 x 900, time zone UTC)
+## Pictures (1440 x 900 by default, time zone UTC)
 | File | Route |
 | --- | --- |
 | `product.png` | `#/product` |
@@ -26,7 +28,7 @@ It needs `/opt/miniconda3/bin/python` with Playwright, and the repo's `.venv` an
 | `notes.png` | `#/notes` |
 | `new.png` | `#/new`, step 1 ("Review the change"), once its Keep/Drop list is drawn; nothing is typed or sent |
 | `product-before.png` | `#/product` with only version 1 |
-| `demo.png` | `#/demo`, the Demo screen at the end of the example (every record played; the page server reads the demo against the example's clock, 11:30:00 UTC, so the deadline line is the same on every run) |
+| `demo.png` | `#/demo`, the Demo screen at the end of the example (every record played; the deadline line is the same on every run) |
 | `event.png` | `#/event`, the Event screen's read view at the end of the example (the event Maya signs at 10:58, before version 1, and her marks of 11:28; same play and clock as `demo.png`) |
 | `product-event.png` | `#/product` at the end of the example, with the event's hours-left line, name and scoring lines (each with what answers it) at the top of the left column; same play as `demo.png` |
 | `newchange-breaks.png` | `#/new`, step 2 ("Review and sign" pressed, never signed) with a drafted cut of Dashboard, showing "This cut breaks"; the same play as `demo.png` |
@@ -43,10 +45,10 @@ It needs `/opt/miniconda3/bin/python` with Playwright, and the repo's `.venv` an
 
 ## What it does
 1. plays the example into a new folder under `$TMPDIR` at the pace `instant until 11:01:30, 1x until 11:02:48, 0.0001x` (all times UTC): the records to 11:01:30 are written at once, the signing at 11:02:00 and the four hearings at 11:02:07 in real time, then so slowly that neither the 11:04:00 work of theo-codex-1 nor its 11:08:00 hearing arrives while the pictures are taken;
-2. starts every page server and play with `TZ=UTC`, the browser's own zone, so a picture never shows two clocks; serves the played copy with the page server (`--person maya`) and opens headless Chromium;
+2. starts every page server and play with `TZ=UTC`, the browser's own zone, and every page server on a fixed clock, set in the tool's own command (the example's clock, 2026-11-28 11:30:00 UTC, for every server but the research one in step 6 and the `--switch` run, which use the research clock, 2026-12-11 18:00 UTC; set the way `./try` reads it: `demostate.utcnow` is replaced in the tool's own command, the app is not changed), so Demo, Event, Product and the sky all say the same hours left (326.5 on the example's clock, 8 on the research clock) and a run on any day reads alike; serves the played copy with the page server (`--person maya`) and opens headless Chromium;
 3. reads version 2, the Calendar view part and theo-codex-1 from `/api/changes`, `/api/graph` and `/api/helpers`, waits until the session clock reaches 11:02:46, and takes each picture once its screen has finished drawing (for Notes: either its "not built" line or more than 40 characters of text is on the page; for the others: its marks are on the page, no "not built" line and no "No change with this id" line; for all: the fonts are loaded and its HTML has not changed for about 0.6 s);
 4. stops that page server and play, starts a second one that holds only version 1 (`instant until 11:01:30, 0.0001x`) and takes `product-before.png`;
-5. stops that page server and play, plays every record at once (`instant`), serves it with the demo read against 11:30:00 on the example's clock (a one-line stand-in for `demostate.utcnow` in the tool's own command, not in the repo), and takes `demo.png`, `event.png` and `product-event.png`; then drops Dashboard on New change, types a sentence and a reason, presses Review and sign (a draft is made; nothing is signed) and takes `newchange-breaks.png`;
+5. stops that page server and play, plays every record at once (`instant`), serves it on the example's clock, and takes `demo.png`, `event.png` and `product-event.png`; then drops Dashboard on New change, types a sentence and a reason, presses Review and sign (a draft is made; nothing is signed) and takes `newchange-breaks.png`;
 6. serves the same played copy with another page server (at the research clock, 8 hours left) and takes `research.png`, `research-card.png`, `change-based-on.png`, `event-write-up.png`, `research-open.png`, `new-research.png`, `notes-research.png` and `event-research.png`;
 7. prints the page's console errors, stops everything it started and removes its temporary folders.
 

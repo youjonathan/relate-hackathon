@@ -369,9 +369,9 @@ def test_step_two_shows_what_the_statement_holds_not_what_the_form_held(tmp_path
     # the summary row: dropped (with what is nested under it), new, kept
     assert '<span class="k red">Dropped</span><span class="nw-cut" title="Calendar view">Calendar view,</span> <span class="nw-cut" title="Drag-to-swap">' in s
     assert '<span class="k acc">New</span><span class="nw-cut" title="Texts">Texts</span>' in s and "3 kept" in s
-    assert '<span class="t3">Why</span> Nobody installs an app' in s   # the signed reason, read from the statement
+    assert '<span class="t3">Why</span><span>Nobody installs an app' in s   # the signed reason, read from the statement
     assert "Shift Match becomes: " in s and "by text message." in s
-    assert "Confirmed changes can’t be edited, only replaced." in s and "Confirm as Maya" in s and "See what it reaches" in s
+    assert "Confirmed changes can’t be edited, only replaced." in s and "Confirm as Maya" in s and "See what it reaches" not in s
     assert out["tb"].count("Discard") == 0
 
 
@@ -611,7 +611,7 @@ def test_step_two_shows_a_first_versions_name_and_every_signed_fact(tmp_path):
     text, posts = drafted(st, first=True)
     out = run({"answers": answers(first=True), "steps": [type_("name", "Shift Match"), type_("sentence", "x"), click("review")], "posts": posts}, tmp_path)
     s = out["screen"]
-    assert '<span class="t3">Name</span> Shift Match' in s and '<span class="t3">Why</span> the first plan' in s
+    assert '<span class="t3">Name</span><span>Shift Match' in s and '<span class="t3">Why</span><span>the first plan' in s
     assert f'title="{long}"' in s and f"{long}: Pick a day" in s
 
 

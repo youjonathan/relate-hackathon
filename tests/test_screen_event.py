@@ -108,7 +108,7 @@ def test_the_read_view_shows_the_event_the_deadline_the_sources_the_lines_and_th
     t = text(run()["screen"])
     assert "Relate Hackathon" in t and "326.5 hours left" in t
     assert "The page says: “Dec 11, 2026 @ 6:00pm PST”" in t
-    assert "https://x.example/rules, read on 2026-11-27" in t
+    assert "https://x.example/rules, read on 27 Nov" in t
     assert "Scoring lines out of 30 points" in t
     assert "20 Usefulness Calendar view answers it. The contest’s words Usefulness (20 points): How useful it is." in t
     assert t.index("10 Creativity") > t.index("20 Usefulness")
@@ -119,7 +119,7 @@ def test_what_nothing_answers_or_shows_is_said_plainly_and_marks_that_do_not_cou
     t = text(run()["screen"])
     assert t.count("Nothing answers it.") == 1
     assert t.count("Not shown yet") == 1
-    assert "A mark on “Old part” does not count: it was cut by theo at 28 Nov 2026, 11:30 (UTC+0)." in t   # the harness runs in UTC
+    assert "A mark on “Old part” does not count: it was cut by theo at 28 Nov, 11:30." in t   # the harness runs in UTC
     assert "2026-11-28T11:30:00Z" not in t
     plain = text(run(answer(lines=[dict(LINES[0], answered_by=[])], items=[dict(ITEMS[0], shown_by=[])]))["screen"])
     assert plain.count("Nothing answers it.") == 1 and plain.count("Not shown yet") == 1
@@ -166,7 +166,7 @@ def test_the_deadline_is_shown_in_the_page_words_the_utc_time_and_the_persons_ow
     out = run(answer(event_=None), [click("start-edit"), type_into("words", "Dec 11, 2026 @ 6:00pm PST"),
                                      type_into("utc", "2026-12-12T02:00:00Z")])   # the harness runs in UTC
     t = text(out["steps"][-1]["screen"])
-    assert "That is 12 Dec 2026, 02:00 (UTC+0) in your time zone." in t
+    assert "That is Dec 12, 2026 @ 2:00am UTC in your time zone." in t
     out = run(answer(event_=None), [click("start-edit"), type_into("words", "Dec 11, 2026 @ 6:00pm PST")])
     assert "the server reads the words" in text(out["steps"][-1]["screen"])
     out = run(answer(event_=None), [click("start-edit"), type_into("utc", "tomorrow")])
@@ -296,7 +296,10 @@ def test_review_shows_the_exact_statement_and_signing_goes_through_sign_draft(st
     review = out["steps"][11]["screen"]
     assert "You are about to confirm" in review and "Your passkey will confirm exactly this text:" in review
     assert re.search(r'<div class="ev-code">(.*?)</div>', review, re.S).group(1).replace("&quot;", '"').replace("&#39;", "'").replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">") == text_
-    assert "or 12 Dec 2026, 02:00 (UTC+0) in your time zone" in text(review) and "Confirm as Maya" in text(review)
+    assert "which is Dec 12, 2026 @ 2:00am UTC in your time zone" in text(review) and "Confirm as Maya" in text(review)
+    src_line = re.search(r'<div class="ev-src">.*?</span></div>', review, re.S).group(0)   # the page's line (the signed text below keeps the raw date and fingerprint)
+    assert "read 3 Dec." in text(src_line) and "sha256" not in text(src_line) and "2026-12-03" not in text(src_line)
+    assert re.search(r'<span class="ev-lt" title="sha256 [0-9a-f]{64}">', src_line)   # the fingerprint is the hover text
     assert out["values"][-2] == [["event-laptop-1", text_]]
     assert out["values"][-1] == "read"   # signed: back to the read view
 

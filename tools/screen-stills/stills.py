@@ -10,8 +10,8 @@ Maya signed version 2 (theo-codex-1 not yet heard). A second play that holds onl
 Product before the change. A third play holds every record (the event, signed at 10:58, the research from 11:01,
 the demo story, 11:20 to 11:26, the marks, 11:28, and Maya's judgment, 11:29) and gives the Demo screen (demo.png), the Event screen's read view (event.png),
 Product with the event's lines at its top (product-event.png) and New change's review of a drafted cut that
-breaks a demo step (newchange-breaks.png); its page server reads the demo and the event against the example's
-clock, 11:30:00, so the deadline line is the same on every run. It writes stills.log beside the pictures. Everything it starts is stopped
+breaks a demo step (newchange-breaks.png); every page server it starts reads the demo, the event and the hours left against the
+example's clock, 2026-11-28 11:30:00 UTC, except the research stills (and the queue and decided stills), which read 2026-12-11 18:00 UTC, 8 hours before the example event's deadline. It writes stills.log beside the pictures. Everything it starts is stopped
 by process id, also on Ctrl-C (tools/screen-stills/README.md).
 """
 import argparse
@@ -37,11 +37,13 @@ PACE_AFTER = "instant until 11:01:30, 1x until 11:02:48, 0.0001x"
 PACE_BEFORE = "instant until 11:01:30, 0.0001x"
 PACE_ALL = "instant"
 DEMO_CLOCK = "datetime(2026, 11, 28, 11, 30, tzinfo=timezone.utc)"   # the example's clock for the Demo screen (as ./try reads it)
-RESEARCH_CLOCK = "datetime(2026, 12, 11, 18, 0, tzinfo=timezone.utc)"   # the research stills' clock: 8 hours before the example event's deadline (2026-12-12T02:00Z)
+RESEARCH_CLOCK = "datetime(2026, 12, 11, 18, 0, tzinfo=timezone.utc)"   # 8 hours before the example event's deadline (2026-12-12T02:00Z); the research stills and stills8.py serve at it
+SERVE_AT_CLOCK = ("import sys; from datetime import datetime, timezone; from gatekeeper import demostate, pageserver; "
+                  "demostate.utcnow = lambda: %s; sys.exit(pageserver.main(sys.argv[1:]))")   # a page server on one fixed clock (the app is not changed)
 SESSION = "demo/sessions/example"
 MOMENT = datetime.timedelta(hours=11, minutes=2, seconds=48)   # session time of the pictures, UTC
 LIMIT = 90         # seconds any single wait may take
-WIDTH, HEIGHT = 1440, 900
+WIDTH, HEIGHT, SCALE = 1440, 900, 1   # the pictures' size in CSS px and Playwright's device_scale_factor; set once by apply_size (--size, --scale)
 CACHE = os.path.expanduser("~/Library/Caches/ms-playwright")
 SHELL_PATH = "chrome-headless-shell-mac-arm64/chrome-headless-shell"
 REPO = os.getcwd()
@@ -54,6 +56,29 @@ log_lines = []
 
 class Failure(Exception):
     pass
+
+
+def add_size_args(ap):
+    """The two size flags every picture tool takes (talk-check and decided-check call this too)."""
+    ap.add_argument("--size", default="%dx%d" % (WIDTH, HEIGHT), metavar="WxH",
+                    help="the browser window in CSS px (default %dx%d)" % (WIDTH, HEIGHT))
+    ap.add_argument("--scale", type=float, default=SCALE, metavar="N",
+                    help="Playwright's device_scale_factor: a picture is the size times N px (default %d)" % SCALE)
+
+
+def apply_size(args):
+    """Sets WIDTH, HEIGHT and SCALE from the flags; a bad value stops the tool with one line."""
+    global WIDTH, HEIGHT, SCALE
+    m = re.fullmatch(r"(\d+)x(\d+)", args.size.strip().lower())
+    if not m or int(m.group(1)) < 320 or int(m.group(2)) < 320 or not 0 < args.scale <= 4:
+        sys.exit("--size must look like 1440x900 (each side 320 or more) and --scale must be above 0 and at most 4.")
+    WIDTH, HEIGHT = int(m.group(1)), int(m.group(2))
+    SCALE = int(args.scale) if args.scale == int(args.scale) else args.scale
+
+
+def context_args():
+    """What every browser context of the picture tools is opened with."""
+    return {"viewport": {"width": WIDTH, "height": HEIGHT}, "device_scale_factor": SCALE, "timezone_id": "UTC"}
 
 
 def say(line):
@@ -179,8 +204,8 @@ def stop_children():
     return gone
 
 
-def play_and_serve(label, pace, port, extra_env=None, clock=None):
-    """Plays the example at `pace` into a new folder and serves the played copy; returns (play, page server, folder)."""
+def play_and_serve(label, pace, port, extra_env=None, clock=DEMO_CLOCK):
+    """Plays the example at `pace` into a new folder and serves the played copy on `clock` (a datetime expression; default the example's clock); returns (play, page server, folder)."""
     folder = tempfile.mkdtemp(prefix="screen-stills-", dir=os.environ.get("TMPDIR") or "/tmp")
     folders.append(folder)
     play = start("%s play (pace \"%s\")" % (label, pace),
@@ -190,10 +215,7 @@ def play_and_serve(label, pace, port, extra_env=None, clock=None):
                "the played copy's graph folder", 40)
     if play.poll() not in (None, 0):   # an instant play ends by itself, cleanly, once every record is in
         raise Failure("The %s play stopped early." % label)
-    serve = ["-m", "gatekeeper.pageserver"]
-    if clock:   # the same page server, with the demo read against the example's clock instead of the real one
-        serve = ["-c", "import sys; from datetime import datetime, timezone; from gatekeeper import demostate, pageserver; "
-                       "demostate.utcnow = lambda: %s; sys.exit(pageserver.main(sys.argv[1:]))" % clock]
+    serve = ["-c", SERVE_AT_CLOCK % clock]   # by default the example's clock, so Demo and Product say the same hours left
     server = start("%s page server on port %d" % (label, port),
                    serve + [os.path.join(folder, "maya"), "--port", str(port), "--person", "maya"],
                    log_path=os.path.join(folder, "pageserver.log"), extra_env=extra_env)
@@ -262,10 +284,10 @@ def run(args):
         exe, why = pick_browser(pw, args.browser)
         say(why)
         browser = pw.chromium.launch(headless=True, executable_path=exe)
-        say("Started headless Chromium at %dx%d, time zone UTC." % (WIDTH, HEIGHT))
+        say("Started headless Chromium at %dx%d, scale %s, time zone UTC." % (WIDTH, HEIGHT, SCALE))
         try:
             def new_page(port):
-                context = browser.new_context(viewport={"width": WIDTH, "height": HEIGHT}, timezone_id="UTC")
+                context = browser.new_context(**context_args())
                 page = context.new_page()
                 page.on("console", lambda m: errors.append("console: " + m.text) if m.type == "error" else None)
                 page.on("pageerror", lambda e: errors.append("page error: " + str(e)))
@@ -325,12 +347,17 @@ def run(args):
 
             # ---- every record: the demo story ----
             port3 = free_port()
-            play3, server3, folder3 = play_and_serve("third", PACE_ALL, port3, clock=DEMO_CLOCK)
+            play3, server3, folder3 = play_and_serve("third", PACE_ALL, port3)
 
-            def story_in():
+            story = []
+
+            def story_in():   # the whole story: the instant play has ended and /api/demo has said the same steps twice running
+                if play3.poll() is None:
+                    return False
                 steps = (get_json(port3, "/api/demo").get("demo") or {}).get("steps") or []
-                return any(s["state"] == "run it again" for s in steps)
-            wait_until(story_in, "the demo story (step 2 'run it again') in /api/demo", 60, 0.3)
+                story.append(json.dumps(steps, sort_keys=True))
+                return bool(steps) and len(story) > 1 and story[-1] == story[-2]
+            wait_until(story_in, "the whole demo story in /api/demo", 60, 0.5)
             # the review of a draft is asked of a running gatekeeper (`up`) on the copy; it signs nothing here
             shared = tempfile.mkdtemp(prefix="screen-stills-shared-", dir=os.environ.get("TMPDIR") or "/tmp")
             folders.append(shared)
@@ -368,8 +395,7 @@ def run(args):
             server3.terminate()   # the third page server, by its process id (it holds the copy's folder open no longer than needed)
             server3.wait(timeout=20)
             server4 = start("research page server on port %d" % port4,
-                            ["-c", "import sys; from datetime import datetime, timezone; from gatekeeper import demostate, pageserver; "
-                                   "demostate.utcnow = lambda: %s; sys.exit(pageserver.main(sys.argv[1:]))" % RESEARCH_CLOCK,
+                            ["-c", SERVE_AT_CLOCK % RESEARCH_CLOCK,
                              os.path.join(folder3, "maya"), "--port", str(port4), "--person", "maya"],
                             log_path=os.path.join(folder3, "pageserver-research.log"),
                             extra_env={"HOME": iso_home, "RELATE_NO_BROWSER": "1"})
@@ -402,13 +428,14 @@ def run(args):
             page.evaluate("() => document.getElementById('ev-write').scrollIntoView({block: 'start'})")
             nap(0.4)
             page.screenshot(path=os.path.join(out, "event-write-up.png"))
-            # the redesigned screens (8 hours left, research switch on): Research with its first evidence and a "How we know" opened, then New change, Notes and Event
+            # the redesigned screens (research switch on): Research with its first evidence and a "How we know" opened, then New change, Notes and Event
             take(page, out, "research-open", "#/research", {"sel": ["#rs-sc", ".rs-sc .rs-ct", "#rs-crew", ".jc-card"]}, port4, errors)
-            page.evaluate("() => { const e = document.querySelector('.jc-card .fold > summary'); if (e) e.click(); }")
+            page.locator(".jc-card .fold > summary").first.click()   # a real mouse click, as the film shows it
             settled(page, {"sel": [".jc-card .fold[open]"]}, "research (first evidence open)")
             # the "How we know" of an answered line holds "Change my answer"; the line is found again after the redraw
             page.evaluate("() => { const l = [...document.querySelectorAll('.rs-sl')].find(x => x.querySelector('[data-jc=reopen]')) || document.querySelectorAll('.rs-sl')[1];"
-                          " const e = l && l.querySelector('.fold > summary'); if (e) e.click(); }")
+                          " const e = l && l.querySelector('.fold > summary'); if (e) e.setAttribute('data-stills-open', ''); }")
+            page.locator(".rs-sl .fold > summary[data-stills-open]").click()   # a real mouse click on the summary found above
             settled(page, {"sel": [".rs-sl .fold[open] [data-jc=reopen]"]}, "research (an answered line's How we know open)")
             page.evaluate("() => { const m = document.querySelector('.rs-main'); if (m) m.scrollTop = 0; }")
             nap(0.4)
@@ -449,7 +476,7 @@ def run_assistant(args):
         exe, why = pick_browser(pw, args.browser)
         say(why)
         browser = pw.chromium.launch(headless=True, executable_path=exe)
-        say("Started headless Chromium at %dx%d, time zone UTC." % (WIDTH, HEIGHT))
+        say("Started headless Chromium at %dx%d, scale %s, time zone UTC." % (WIDTH, HEIGHT, SCALE))
         try:
             port = args.port or free_port()
             env = {"RELATE_ANTHROPIC_URL": "http://127.0.0.1:%d/v1/messages" % standin_port, "ANTHROPIC_API_KEY": FAKE_KEY}
@@ -459,7 +486,7 @@ def run_assistant(args):
             if info.get("source") != "key":
                 raise Failure("The page server does not report the key source: %s" % info)
             say("The page server's assistant source is %s (a made-up key, the stand-in's address)." % info["source"])
-            context = browser.new_context(viewport={"width": WIDTH, "height": HEIGHT}, timezone_id="UTC")
+            context = browser.new_context(**context_args())
             page = context.new_page()
             page.on("console", lambda m: errors.append("console: " + m.text) if m.type == "error" else None)
             page.on("pageerror", lambda e: errors.append("page error: " + str(e)))
@@ -496,7 +523,7 @@ def run_assistant(args):
 
 def run_switch(args):
     """The pictures of a screen that is switched off in `switches.json`, with only its own switch added through
-    RELATE_SWITCHES_ON (`--switch queue` or `--switch decided`), on the saved example played to its end at 8 hours left:
+    RELATE_SWITCHES_ON (`--switch queue` or `--switch decided`), on the saved example played to its end at the example's clock:
     `queue.png` is Product with the "Your turn" panel open, `decided.png` is Product scrolled to its "AI decided" feed."""
     out = os.path.abspath(args.out_dir)
     os.makedirs(out, exist_ok=True)
@@ -514,7 +541,7 @@ def run_switch(args):
         say(why)
         browser = pw.chromium.launch(headless=True, executable_path=exe)
         try:
-            context = browser.new_context(viewport={"width": WIDTH, "height": HEIGHT}, timezone_id="UTC")
+            context = browser.new_context(**context_args())
             page = context.new_page()
             page.on("console", lambda m: errors.append("console: " + m.text) if m.type == "error" else None)
             page.on("pageerror", lambda e: errors.append("page error: " + str(e)))
@@ -563,7 +590,9 @@ def main():
     ap.add_argument("--switch", choices=("queue", "decided"),
                     help="take only that screen's picture (queue.png or decided.png), with only its own switch on")
     ap.add_argument("--browser", help="a Chromium headless shell to launch instead of the one found in Playwright's cache")
+    add_size_args(ap)
     args = ap.parse_args()
+    apply_size(args)
     signal.signal(signal.SIGTERM, lambda *_: interrupted.append("TERM"))
     signal.signal(signal.SIGINT, lambda *_: interrupted.append("INT"))
     code = 0

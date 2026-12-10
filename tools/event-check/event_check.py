@@ -270,8 +270,9 @@ def main():
             go("#/event")
             page.wait_for_selector('[data-ev="start-edit"]')
             side = [t.strip() for t in page.locator(".ni").all_inner_texts()]
-            check(side[:2] == ["Event", "Product"] or (len(side) > 1 and side[0].startswith("Event") and side[1].startswith("Product")),
-                  "the side bar's first item is Event, above Product: %s" % side[:3])
+            names = [t.split("\n")[0].strip() for t in side]
+            check("Event" in names and "Product" in names and names.index("Event") < names.index("Product"),
+                  "the side bar lists Event above Product: %s" % names[:4])
             check("No event is set yet" in page.inner_text(".ev-empty") and event_now()["event"] is None, "with no event the screen says so and /api/event has none")
             page.screenshot(path=str(out / "event-empty.png"))
             page.click('[data-ev="start-edit"]')
@@ -313,8 +314,8 @@ def main():
             page.click('[data-ev="ed-review"]')
             page.wait_for_selector('[data-ev="ed-sign"]')
             review = page.inner_text(".ev-col")
-            check("2026-12-12T02:00:00Z" in review and "11 Dec 2026, 18:00 (UTC-8)" in review,
-                  "the review shows the UTC time 2026-12-12T02:00:00Z and the local time 11 Dec 2026, 18:00 (UTC-8)")
+            check("Dec 11, 2026 @ 6:00pm PST" in review and "in your time zone" in review and "2026-12-12T02:00:00Z" not in review.replace(page.inner_text(".ev-code"), ""),
+                  "the review shows the deadline as Dec 11, 2026 @ 6:00pm PST in the browser's time zone, and no raw UTC time outside the exact statement")
             statement = json.loads(page.inner_text(".ev-code"))
             check(statement["what"] == "event" and statement["deadline_words"] == DEADLINE and len(statement["lines"]) == 2 and statement["deadline"] == "2026-12-12T02:00:00Z",
                   "the exact statement is the event with the page's deadline words, the UTC time the server read and two lines")
@@ -329,9 +330,9 @@ def main():
             page.wait_for_selector(".ev-dl")
             until(lambda: "Deadline" in page.inner_text(".ev-dl"), "the read view's deadline line")
             rv = page.inner_text(".ev-row2")   # the main column and the right column
-            check(re.sub(r" \(\d{4}-\d\d-\d\dT[^)]*\)", "", event_now()["clock"]["line"]) in page.inner_text(".ev-dl") and "Dec 11, 2026 @ 6:00pm PST" in rv and "2026-12-12T02:00:00Z" in rv,
-                  "the read view shows the server's deadline line (its UTC time sits in the right column) and the page's words: %s" % page.inner_text(".ev-dl"))
-            check("11 Dec 2026, 18:00 (UTC-8)" in rv, "the read view shows the same moment in this browser's time zone")
+            check(re.sub(r" \(\d{4}-\d\d-\d\dT[^)]*\)", "", event_now()["clock"]["line"]) in page.inner_text(".ev-dl") and "Dec 11, 2026 @ 6:00pm PST" in rv and "2026-12-12T02:00:00Z" not in rv,
+                  "the read view shows the server's deadline line and the page's words, and no raw UTC time: %s" % page.inner_text(".ev-dl"))
+            check("Dec 11, 2026 @ 6:00pm PST" in page.inner_text(".ev-dl"), "the read view writes the deadline in this browser's time zone, as Dec 11, 2026 @ 6:00pm PST")
             first_line_ids = [l["id"] for l in e1["lines"]]
 
             # Product with an event and no version

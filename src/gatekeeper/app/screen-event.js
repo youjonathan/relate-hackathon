@@ -10,7 +10,7 @@
 (function () {
   'use strict';
 
-  var U = App.util;
+  var U = App.util, pointerMode = U.pointerMode, onPointer = U.onPointer, onAnyKey = U.onAnyKey;
   var esc = U.esc, ico = U.ico, ICON = U.ICON, plural = U.plural, personName = U.personName;
 
   var SUGGEST_EVERY_MS = 1500;      // a suggestion being written is asked about this often
@@ -36,25 +36,34 @@
 
   // ---- small helpers ----
   function pad(n) { return (n < 10 ? '0' : '') + n; }
-  function when(iso) {   // "11 Dec, 18:00" in the browser's own time zone
+  function when(iso) {   // "28 Nov, 11:02" in the browser's own time zone, as the other screens write a record's time
     var t = Date.parse(iso);
     if (isNaN(t)) return '';
     var d = new Date(t);
-    return d.getDate() + ' ' + MONTHS[d.getMonth()] + ' ' + d.getFullYear() + ', ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+    return d.getDate() + ' ' + MONTHS[d.getMonth()] + ', ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
   }
-  function zone() {      // "UTC-8" for the browser's own time zone
-    var off = -new Date().getTimezoneOffset();
-    var a = Math.abs(off), h = Math.floor(a / 60), m = a % 60;
-    return 'UTC' + (off < 0 ? '-' : '+') + h + (m ? ':' + pad(m) : '');
+  function readDate(d) {   // "2026-11-27" as "27 Nov"
+    var m = /^\d{4}-(\d\d)-(\d\d)$/.exec(String(d == null ? '' : d));
+    return m && MONTHS[+m[1] - 1] ? (+m[2]) + ' ' + MONTHS[+m[1] - 1] : String(d == null ? '' : d);
   }
-  function mine(iso) { return when(iso) + ' (' + zone() + ')'; }
+  function mine(iso) {   // "Dec 11, 2026 @ 6:00pm PST": a deadline the way the event page writes it, in the browser's own time zone
+    var t = Date.parse(iso);
+    if (isNaN(t)) return '';
+    var d = new Date(t), h = d.getHours() % 12 || 12;
+    var zone = '';
+    try {
+      var parts = new Intl.DateTimeFormat('en-US', { timeZoneName: 'short' }).formatToParts(d);
+      parts.forEach(function (p) { if (p.type === 'timeZoneName') zone = p.value; });
+    } catch (e) { /* no zone name: the time stands alone */ }
+    return MONTHS[d.getMonth()] + ' ' + d.getDate() + ', ' + d.getFullYear() + ' @ ' + h + ':' + pad(d.getMinutes()) + (d.getHours() < 12 ? 'am' : 'pm') + (zone ? ' ' + zone : '');
+  }
   // The white space eventtext.normal folds: Python's str.split() set (not JavaScript's \s, which has U+FEFF and
   // lacks U+001C to U+001F and U+0085).
   var WS = '\\t\\n\\v\\f\\r\\u001c-\\u001f \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000';
   var WS_RUN = new RegExp('[' + WS + ']+'), WS_LEAD = new RegExp('^[' + WS + ']+'), WS_TRAIL = new RegExp('[' + WS + ']+$');
   var INVISIBLE = /[\p{Cc}\p{Cf}]/u;   // a name may hold none (eventtext.name_ok)
   function localTimes(t) {   // a UTC time inside a server line is shown as the person's own time
-    return String(t == null ? '' : t).replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ/g, function (m) { return when(m) ? mine(m) : m; });
+    return String(t == null ? '' : t).replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ/g, function (m) { return when(m) || m; });
   }
   function oneLine(t) { return String(t == null ? '' : t).replace(/[\u0000-\u001f\u007f\u0085\u2028\u2029]+/g, ' '); }
   function normal(t) { return String(t == null ? '' : t).split(WS_RUN).filter(Boolean).join(' '); }
@@ -135,12 +144,12 @@
     var side = '<div class="ev-sec">Where the rules came from</div>';   // the right column: where the rules came from, the small print, what this cannot see
     (e.sources || []).forEach(function (s) {
       side += '<div class="ev-src"><span class="tag">' + esc(s.key) + '</span><span class="ev-lt">' +
-        (s.address ? esc(s.address) : 'No address given') + ', read on ' + esc(s.read) + '.</span></div>';
+        (s.address ? esc(s.address) : 'No address given') + ', read on ' + esc(readDate(s.read)) + '.</span></div>';
     });
     side += '<div class="ev-sec">About this event</div>';
     if (e.deadline_words) side += '<div class="s12 t2 ev-note">The page says: “' + esc(e.deadline_words) + '”' +
-      (e.deadline ? ' (' + esc(e.deadline) + ', which is ' + esc(mine(e.deadline)) + ')' : '') + '.</div>';
-    side += '<div class="s12 t3 ev-note">Made by ' + esc(personName(e.signed_by) || 'someone') + (e.at ? ' at ' + esc(mine(e.at)) : '') + '.</div>';
+      (e.deadline && mine(e.deadline) && mine(e.deadline).toLowerCase() !== String(e.deadline_words).toLowerCase() ? ', which is ' + esc(mine(e.deadline)) + ' in your time zone' : '') + '.</div>';
+    side += '<div class="s12 t3 ev-note">Made by ' + esc(personName(e.signed_by) || 'someone') + (e.at ? ' at ' + esc(when(e.at)) : '') + '.</div>';
     side += '<details class="ev-see"' + (S.seeOpen ? ' open' : '') + '><summary data-ev="see-toggle">What this cannot see</summary><div class="ev-seeb">';
     (a.cannot_see || []).forEach(function (t) { side += '<div class="ev-li"><span class="tk"><i></i></span><span class="ev-lt">' + esc(t) + '</span></div>'; });
     side += '</div></details>';
@@ -411,7 +420,7 @@
     if (ed.sources.length > 1 && !usedBy(ed, s.key)) h += btn('Remove this page', 'src-rm', ' data-key="' + esc(s.key) + '"', 'sm ghost');
     h += '</div>';
     if (s.paste === null) {
-      h += '<div class="s12 t2 ev-note">This page is saved on this laptop (read ' + esc(s.read) + '). Lines from it are checked by the server when you press Review and confirm.</div>' +
+      h += '<div class="s12 t2 ev-note">This page is saved on this laptop (read ' + esc(readDate(s.read)) + '). Lines from it are checked by the server when you press Review and confirm.</div>' +
         '<div class="acts">' + btn('Paste this page again', 'src-repaste', ' data-key="' + esc(s.key) + '"', 'sm') + '</div>';
     } else {
       if (s.unsaved && s.paste.trim() === '') h += '<div class="s12 t2 ev-note">This page is not saved on this laptop; paste it again to check new lines.</div>';
@@ -496,10 +505,10 @@
     if (p) {
       h += '<div class="s12 t2 ev-note"><b>' + esc(personName(p.person)) + '</b> confirms this event' + (p.replaces ? ', which replaces the one now confirmed' : '') + ':</div>';
       h += '<div class="ev-dl"><b>' + esc(p.name) + '</b></div>';
-      h += '<div class="ev-note">' + (p.deadline === '' ? 'No deadline is set.' : 'Deadline: \u201c' + esc(p.words) + '\u201d, which is ' + esc(p.deadline) + ', or ' + esc(mine(p.deadline)) + ' in your time zone.') + '</div>';
+      h += '<div class="ev-note">' + (p.deadline === '' ? 'No deadline is set.' : 'Deadline: \u201c' + esc(p.words) + '\u201d, which is ' + esc(mine(p.deadline)) + ' in your time zone.') + '</div>';
       h += '<div class="ev-sec">Pages</div>' + p.sources.map(function (s) {
-        return '<div class="ev-src"><span class="tag">' + esc(s.key) + '</span><span class="ev-lt">' + (s.address ? esc(s.address) : 'No address given') + ', read ' + esc(s.read) +
-          '. <span class="t3">sha256 ' + esc(s.sha.slice(0, 12)) + '\u2026</span></span></div>'; }).join('');
+        return '<div class="ev-src"><span class="tag">' + esc(s.key) + '</span><span class="ev-lt" title="sha256 ' + esc(s.sha) + '">' + (s.address ? esc(s.address) : 'No address given') + ', read ' + esc(readDate(s.read)) +
+          '.</span></div>'; }).join('');
       h += '<div class="ev-sec">Scoring lines</div><div class="ev-list">' + p.lines.map(function (l, i) {
         return '<div class="ev-row"><span class="ev-n">' + (i + 1) + '</span><div class="ev-b"><div class="ev-top"><span class="ev-text">' + esc(l.name) +
           '</span><span class="tag ev-pts">' + esc(l.points) + ' points</span>' + (kindOk(p.kinds[l.id]) ? '<span class="tag ev-pts">' + esc(kindName(p.kinds[l.id])) + '</span>' : '') +
@@ -581,6 +590,7 @@
     (a.parts || []).concat(a.steps || []).forEach(function (p) { if (p.id === id) out = p.title; });
     (a.lines || []).forEach(function (p) { if (p.id === id) out = p.name; });
     (a.items || []).forEach(function (p) { if (p.id === id) out = p.words; });
+    (a.lines || []).concat(a.items || []).forEach(function (r) { (r.not_counting || []).forEach(function (n) { if (n.id === id && n.title) out = n.title; }); });   // a part that is cut keeps its name here
     return out;
   }
 
@@ -884,7 +894,7 @@
       startWatch(ctx.ver && ctx.ver.idea_id ? ctx.ver.idea_id : null);
       var mounted = S;
       App.get('/api/assistant').then(function (a) { if (S === mounted) { S.key = !!a && (a.source === 'key' || a.source === 'claude'); render(); } }, function () { /* no suggest button */ });
-      listeners = [['click', onClick], ['input', onInput], ['keydown', onKey]];
+      listeners = [['click', onClick], ['input', onInput], ['keydown', onKey], ['pointerdown', onPointer], ['keydown', onAnyKey]];
       listeners.forEach(function (l) { document.addEventListener(l[0], l[1]); });
     },
     draw: function (el, ctx) {
@@ -916,6 +926,7 @@
     unmount: function () {
       (listeners || []).forEach(function (l) { document.removeEventListener(l[0], l[1]); });
       listeners = null;
+      pointerMode(false);
       if (S && S.watch) S.watch.stop();
       if (S && S.rw) S.rw.stop();
       S = null;

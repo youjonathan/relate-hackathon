@@ -38,7 +38,7 @@ kbd{display:inline-flex;align-items:center;justify-content:center;min-width:18px
 .pill{display:inline-flex;align-items:center;gap:6px;height:20px;padding:0 8px 0 6px;border:1px solid var(--line2);border-radius:12px;font:600 11px/16px var(--font-text);color:var(--text);white-space:nowrap}
 .pill.soon{border-style:dashed;color:var(--text2)}
 .pill.attn{border:1px dashed rgba(232,180,79,.7)}
-.btn{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border-radius:6px;border:1px solid var(--line2);background:var(--raised);color:var(--text);font:600 12px/16px var(--font-text);white-space:nowrap}
+.btn{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border-radius:6px;border:1px solid var(--line2);background:var(--raised);color:var(--text);font:600 12px/16px var(--font-text);white-space:nowrap}
 .btn.pri{background:var(--accent-fill);border-color:var(--accent-fill);color:#fff}
 .btn.pri kbd{border-color:rgba(255,255,255,.3);color:#fff}
 .btn.ghost{background:transparent;border-color:transparent;color:var(--text2)}
@@ -47,7 +47,9 @@ kbd{display:inline-flex;align-items:center;justify-content:center;min-width:18px
 .btn.sm:has(>.ico:first-child){padding-left:6px} .btn.sm:has(>kbd:last-child){padding-right:5px}
 .btn.hov{background:var(--overlay);border-color:#3A3D47} .btn.pri.hov{background:#6C7CF4;border-color:#6C7CF4}
 .btn.prs{background:var(--panel)} .btn.pri.prs{background:#4E5ED9;border-color:#4E5ED9}
-.btn.foc{box-shadow:0 0 0 2px var(--panel),0 0 0 4px var(--accent)} .btn.off{opacity:.4}
+.btn.foc,.btn:focus-visible{box-shadow:0 0 0 2px var(--panel),0 0 0 4px var(--accent)} .btn:focus-visible{outline:none} .btn.off{opacity:.4}
+button.btn{cursor:pointer;color:var(--text)}
+button.btn.pri{color:var(--on-fill,#fff)}
 .ib{width:28px;height:28px;border-radius:6px;display:flex;align-items:center;justify-content:center;color:var(--text2);flex:none}
 .hd{display:flex;align-items:center;gap:8px;font:600 12px/16px var(--font-text);color:var(--text3)}
 .hd .n{font-weight:400}
@@ -79,7 +81,9 @@ kbd{display:inline-flex;align-items:center;justify-content:center;min-width:18px
 .tb{height:44px;flex:none;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:8px;padding:0 12px 0 16px}
 .crumb{display:flex;align-items:center;gap:8px;font:var(--weight-heading) 13px/18px var(--font-heading)}
 .crumb .sep{color:var(--text3);font-weight:400}
-.searchbox{display:flex;align-items:center;gap:8px;width:200px;height:28px;border:1px solid var(--line);border-radius:6px;padding:0 6px 0 8px;color:var(--text3);font-size:12px;line-height:16px}
+/* a native select, one look everywhere: the app's chevron (a line icon, stroke as the icons) in place of the system arrow, on the glass and on solid navy alike */
+.screen select{appearance:none;-webkit-appearance:none;padding-right:24px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 14 14' fill='none' stroke='%23B6C0D6' stroke-width='1.3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.5 5.5L7 8l2.5-2.5'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 5px center;background-size:14px 14px;text-overflow:ellipsis}
+.tb>.crumb+.btn{margin-left:auto}   /* a screen's own buttons sit right, beside New change, with the bar's 8 px gaps */
 .chip{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 8px;border-radius:6px;color:var(--text3);font:600 12px/16px var(--font-text)}
 .chip.on{background:var(--raised);color:var(--text)}
 .split{flex:1;display:flex;min-height:0}
@@ -299,7 +303,6 @@ kbd{display:inline-flex;align-items:center;justify-content:center;min-width:18px
   --ring:#151D33;--dimline:#2A3552;--waitline:#97A3BC;
   --stop:#FF7A73;--attn:#F2BE5C;--go:#6DD6A2;--warned:#C6CEDD}
 .screen{letter-spacing:0;font-feature-settings:normal}
-.btn{height:32px;padding:0 12px}.btn.sm{height:24px;padding:0 8px}.searchbox{height:32px}
 .btn.pri{background:var(--accent-fill);border-color:var(--accent-fill);color:var(--on-fill)}.btn.pri kbd{border-color:var(--on-fill-line);color:var(--on-fill)}
 .btn.pri.hov{background:var(--accent-fill);border-color:var(--accent-fill)}.btn.pri.prs{background:#B6C0D6;border-color:#B6C0D6}
 .crow.sel,.tr.sel{box-shadow:none}

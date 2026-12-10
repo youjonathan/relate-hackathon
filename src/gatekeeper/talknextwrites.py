@@ -203,12 +203,12 @@ class TalkNextWrites:
 
     def chat_news(self, looked_at: str, data, skip) -> dict:
         """The news for the docked chat's You, a list and never a summary (no model call, no key spent): `{"lines", "more",
-        "more_at", "kept_lines", "looked_at"}`: the OLDEST `news_lines_max` lines after `looked_at` that are not in `skip`
+        "more_at", "kept_lines", "looked_at"}` (each line also says `shown`: whether a demo step shows a part it names, for "Open the demo"): the OLDEST `news_lines_max` lines after `looked_at` that are not in `skip`
         (an event at exactly `looked_at` still counts), how many newer ones wait, the time of the newest line shown
         (where "and N more" goes), and each skipped event's line as it reads now."""
         found = talknext.news(data, self.person, looked_at, self.project, skip)
         lines = found["lines"]
-        return {"lines": [{k: l[k] for k in ("id", "line", "at", "check")} for l in lines], "more": max(found["total"] - len(lines), 0),
+        return {"lines": [{**{k: l[k] for k in ("id", "line", "at", "check")}, "shown": bool(l.get("shown"))} for l in lines], "more": max(found["total"] - len(lines), 0),
                 "more_at": lines[-1]["at"] if lines and found["total"] > len(lines) else "", "kept_lines": found.get("again", {}),
                 "looked_at": looked_at}
 
