@@ -116,9 +116,9 @@ def add_user(github, minutes_ago=1):
 
 def first_change(copy_name):
     version, idea = f"version-{copy_name}-a1", f"idea-{copy_name}-a"
-    return build_statement(PERSON, copy_name, version, idea, "volunteers use an app", "the first plan", "", (), (),
+    return build_statement(PERSON, copy_name, version, idea, "an app saves everything you copy", "the first plan", "", (), (),
                            [(f"choice-{copy_name}-aone", version, "One"), (f"choice-{copy_name}-atwo", version, "Two")],
-                           "Shift Match")
+                           "Clipboard")
 
 
 def installed(copy_dir, name):
@@ -274,12 +274,12 @@ def test_a_person_name_already_in_use_is_refused_before_anything_is_signed(world
     world.make_owner()
     inv = world.invite()
     invite = world.code_of(inv).split(".")[4]
-    world.plant_github_request(invite, person="maya")   # the owner's own person
+    world.plant_github_request(invite, person="jonathan")   # the owner's own person
     answer_question(inv)
     inv.send("yes")
     code, out = inv.finish(timeout=60)
     flat = " ".join(out.split())
-    assert code == 1 and "name maya is already used" in flat and "Traceback" not in out, out
+    assert code == 1 and "name jonathan is already used" in flat and "Traceback" not in out, out
     assert "Same?" not in out and "Owner key passphrase" not in out
     assert not [p for p in (world.oh.copy / "slips").glob("*") if NEW_COPY in p.name]
 
@@ -289,7 +289,7 @@ def test_a_person_name_already_in_use_is_refused_before_anything_is_signed(world
     ({"github": 7}, "not all of them as text"),
     ({"person_key": "AAAA"}, "person_key that is not usable"),
     ({"person_key": " "}, "person_key that is not usable"),
-    ({"person": "Maya M"}, "not a name a person can have"),
+    ({"person": "Jonathan M"}, "not a name a person can have"),
     ({"person": NEW_COPY}, "same as the copy or its helper"),
     ({"person_key": "same as key"}, "person_key that is not usable"),
 ])
@@ -339,7 +339,7 @@ def test_a_bad_login_stops_join_and_without_github_the_request_is_todays(world_o
     out_code, out = world.gjoin(code, login="bad login").finish(timeout=60)
     assert out_code == 1 and "is not a GitHub login" in " ".join(out.split()) and "Traceback" not in out
     assert not world.jh.root.exists() or not list(world.jh.root.rglob("*.key"))
-    out_code, out = world.run([code, "--home", str(world.jh.root), "--person", "maya", "--wait-seconds", "2"],
+    out_code, out = world.run([code, "--home", str(world.jh.root), "--person", "jonathan", "--wait-seconds", "2"],
                               world.joiner_project).finish(timeout=60)
     assert out_code == 1 and "Stopped waiting" in out
     request = json.loads(world.request_path(world.jh).read_text())
@@ -412,7 +412,7 @@ def test_github_needs_person_and_a_changed_person_name_is_a_retry_not_a_block(wo
     out_code, out = world.run([code, "--home", str(world.jh.root), "--github", LOGIN], world.joiner_project).finish(timeout=60)
     assert out_code == 1 and "--github needs --person NAME" in " ".join(out.split()) and "Traceback" not in out
     assert not world.jh.root.exists()
-    first = world.gjoin(code, "--wait-seconds", "2", person="maya").finish(timeout=60)
+    first = world.gjoin(code, "--wait-seconds", "2", person="jonathan").finish(timeout=60)
     assert first[0] == 1 and "Stopped waiting" in first[1]
     second = world.gjoin(code, "--wait-seconds", "2", person=PERSON).finish(timeout=60)   # the retry with another name
     assert second[0] == 1 and "cannot be used with it" not in second[1] and "Stopped waiting" in second[1], second
@@ -448,7 +448,7 @@ def test_a_machine_that_joined_without_github_adds_its_person_later(world_of, gi
     world.make_owner(with_up=True)
     inv = world.invite()
     code = world.code_of(inv)
-    jn = world.run([code, "--home", str(world.jh.root), "--person", "maya"], world.joiner_project)   # today's join
+    jn = world.run([code, "--home", str(world.jh.root), "--person", "jonathan"], world.joiner_project)   # today's join
     jn.expect("Waiting for the owner to admit")
     world.carry()
     answer_question(inv)
@@ -513,7 +513,7 @@ def test_an_invite_made_in_the_app_is_finished_with_join_invite_name_for_a_githu
     code = CODE_RE.findall(made["line"])[0]
     assert code == made["code"]
 
-    inv = world.invite()   # `join invite --name maya-m2`: the same invite, the request has not come yet
+    inv = world.invite()   # `join invite --name jonathan-m2`: the same invite, the request has not come yet
     inv.expect("Waiting for")
     assert code in inv.seen and f"--github {LOGIN} --person {PERSON}" in inv.flat()
     jn = world.gjoin(code)

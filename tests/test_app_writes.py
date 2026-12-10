@@ -20,7 +20,7 @@ import pytest
 
 import test_changes
 from test_always_on import ENV, Up, ups, wait_for  # noqa: F401  (ups is a fixture)
-from test_changes import World, L, C, MAYA
+from test_changes import World, L, C, JONATHAN
 
 from gatekeeper import cli, keys, passkeys, slips
 from gatekeeper.copy import Copy
@@ -37,7 +37,7 @@ def free_port() -> int:
 class Page:
     """One page server subprocess, stopped by its process id."""
 
-    def __init__(self, copy, port, person=MAYA, project=None):
+    def __init__(self, copy, port, person=JONATHAN, project=None):
         self.copy, self.port = Path(copy), port
         self.origin = f"http://localhost:{port}"
         args = [sys.executable, "-u", "-m", "gatekeeper.pageserver", str(copy), "--port", str(port)]
@@ -105,8 +105,8 @@ class App:
         return answer["id"], answer["statement"]
 
     def first_draft(self):
-        return self.draft(idea_title="Shift Match", sentence="volunteers use an app", reason="",
-                          add=["Calendar view", "Google sign-in", "Shift tables"])
+        return self.draft(idea_title="Clipboard", sentence="an app saves everything you copy", reason="",
+                          add=["Background saver", "Account sign-in", "History"])
 
     def assertion(self, text, passkey=None):
         return (passkey or self.world.passkey).assertion(text.encode("utf-8"), self.page.origin)
@@ -141,8 +141,8 @@ class App:
 
     def second_draft(self, version, choice_ids):
         return self.draft(replaces=version, goes=[choice_ids[0]],
-                          sentence="Volunteers sign up by text message, not in an app.",
-                          reason="volunteers will not install an app", add=["Texts"])
+                          sentence="You paste earlier copies from the keyboard, not from an app.",
+                          reason="nobody opens a clipboard app in the middle of typing", add=["Texts"])
 
 
 @pytest.fixture
@@ -191,7 +191,7 @@ def test_a_change_is_drafted_previewed_confirmed_signed_and_the_other_copy_recei
         assert page.get("/api/graph")[1] == graph_before
 
         shown = a.confirm(v2)
-        assert shown["statement"] == text2 and shown["origin"] == page.origin and shown["person"] == MAYA
+        assert shown["statement"] == text2 and shown["origin"] == page.origin and shown["person"] == JONATHAN
         assert shown["credential"] == world.credential()
         import base64, hashlib
         assert shown["challenge"] == base64.urlsafe_b64encode(
@@ -200,7 +200,7 @@ def test_a_change_is_drafted_previewed_confirmed_signed_and_the_other_copy_recei
         a.signed(v2)
         wait_for(lambda: v2 in a.change_ids(), "the second change on /api/changes")
         change = next(c for c in page.get("/api/changes")[1]["changes"] if c["id"] == v2)
-        assert change["signer"] == MAYA and change["current"] and change["replaces"] == [v1]
+        assert change["signer"] == JONATHAN and change["current"] and change["replaces"] == [v1]
         wait_for(lambda: cloud.call({"op": "status"})["status"]["positions"].get("laptop") == 2,
                  "the cloud copy to hear the second change", timeout=25)
     finally:
@@ -266,7 +266,7 @@ def test_signing_twice_changes_nothing(app):
 
 def test_nothing_is_signed_for_another_person_or_without_one(app, world):
     v1, _ = app.first_draft()
-    status, answer = app.page.post("/api/drafts", {"idea_title": "x", "sentence": "s", "person": "theo"})
+    status, answer = app.page.post("/api/drafts", {"idea_title": "x", "sentence": "s", "person": "matthew"})
     assert status == 400 and "person" in answer["reason"]
     page = Page(world.laptop, free_port(), person=None)
     try:
@@ -277,19 +277,19 @@ def test_nothing_is_signed_for_another_person_or_without_one(app, world):
 
 
 def test_a_draft_naming_someone_else_is_not_confirmed_or_signed(app, world):
-    theos = Page(world.laptop, free_port(), person="theo")  # a draft that names theo, on the same copy
+    matthews = Page(world.laptop, free_port(), person="matthew")  # a draft that names matthew, on the same copy
     try:
-        status, answer = theos.post("/api/drafts", {"idea_title": "x", "sentence": "s"})
+        status, answer = matthews.post("/api/drafts", {"idea_title": "x", "sentence": "s"})
         assert status == 201, answer
         theirs = answer["id"]
     finally:
-        theos.stop()
+        matthews.stop()
     status, answer = app.page.post(f"/api/drafts/{theirs}/challenge")
-    assert status == 409 and "Theo" in answer["reason"] and MAYA.capitalize() in answer["reason"], answer
+    assert status == 409 and "Matthew" in answer["reason"] and JONATHAN.capitalize() in answer["reason"], answer
     text = app.page.get(f"/api/drafts/{theirs}")[1]["statement"]
     status, answer = app.page.post(f"/api/drafts/{theirs}/sign",
                                    {"statement": text, "assertion": app.assertion(text)})
-    assert status == 409 and "Theo" in answer["reason"], answer
+    assert status == 409 and "Matthew" in answer["reason"], answer
     assert app.change_ids() == []
 
 
@@ -406,7 +406,7 @@ def test_with_up_down_preview_and_sign_give_a_plain_error(app):
 
 def test_admission_writes_the_request_file_and_the_fingerprint_matches_slip_sign(app, world, capsys, tmp_path):
     theirs = passkeys.SoftwarePasskey()
-    body = {"name": "theo", "passkey": passkeys.b64u_encode(theirs.public_key_spki_der),
+    body = {"name": "matthew", "passkey": passkeys.b64u_encode(theirs.public_key_spki_der),
             "credential": passkeys.b64u_encode(theirs.credential_id), "origin": app.page.origin}
     status, answer = app.page.post("/api/admission", body)
     assert status == 200 and answer["ok"], answer
@@ -414,7 +414,7 @@ def test_admission_writes_the_request_file_and_the_fingerprint_matches_slip_sign
     request = Path(answer["request_file"])
     assert request.parent == world.laptop / "admission"
     assert json.loads(request.read_text()) == {k: body[k] for k in ("passkey", "credential", "origin")}
-    assert not (world.laptop / "keys" / "theo.key").exists()  # the page server makes no key
+    assert not (world.laptop / "keys" / "matthew.key").exists()  # the page server makes no key
     assert len(answer["owner_commands"]) == 3 and "person-slip" in answer["owner_commands"][0]
     assert str(request) in answer["owner_commands"][0] and "slip-sign" in answer["owner_commands"][1]
     assert app.page.post("/api/admission", body)[0] == 200  # asking again changes nothing
@@ -422,7 +422,7 @@ def test_admission_writes_the_request_file_and_the_fingerprint_matches_slip_sign
 
     # the owner's commands, run as given: person-slip --from FILE, slip-sign, slip-install
     out = world.laptop / "admission" / (request.stem + ".slip.toml")
-    assert cli.main(["person-slip", str(world.laptop), "theo", "--from", str(request), str(out)]) == 0
+    assert cli.main(["person-slip", str(world.laptop), "matthew", "--from", str(request), str(out)]) == 0
     owner_key = tmp_path / "owner.key"
     keys.save_private_key(world.owner, owner_key)
     capsys.readouterr()
@@ -446,7 +446,7 @@ def test_admission_refuses_a_key_that_is_not_p256_and_other_bad_input(app, world
             serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo))
 
     def body(**kw):
-        return {"name": "theo", "passkey": passkeys.b64u_encode(good.public_key_spki_der),
+        return {"name": "matthew", "passkey": passkeys.b64u_encode(good.public_key_spki_der),
                 "credential": cred, "origin": app.page.origin, **kw}
 
     for bad in (spki(ec.generate_private_key(ec.SECP384R1())), spki(ed25519.Ed25519PrivateKey.generate()),
@@ -455,10 +455,10 @@ def test_admission_refuses_a_key_that_is_not_p256_and_other_bad_input(app, world
         assert status == 422 and answer["ok"] is False and answer["reason"], (bad, answer)
     assert app.page.post("/api/admission", body(origin="http://localhost:1"))[0] == 422
     assert app.page.post("/api/admission", body(origin="https://example.com"))[0] == 422
-    assert app.page.post("/api/admission", body(name="Theo Smith"))[0] == 400
+    assert app.page.post("/api/admission", body(name="Matthew Smith"))[0] == 400
     assert app.page.post("/api/admission", body(name="../x"))[0] == 400
     assert app.page.post("/api/admission", body(credential=""))[0] == 422
-    assert app.page.post("/api/admission", {"name": "theo"})[0] == 400
+    assert app.page.post("/api/admission", {"name": "matthew"})[0] == 400
     assert app.page.post("/api/admission", body(extra="x"))[0] == 400
     assert not (world.laptop / "admission").exists() or not list((world.laptop / "admission").iterdir())
 

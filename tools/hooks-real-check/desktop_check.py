@@ -33,7 +33,7 @@ MAIN = Path("/Users/jonathanyou/Projects/relate-hackathon")
 PYTHON = str(MAIN / ".venv" / "bin" / "python")
 ENV = {**os.environ, "PYTHONPATH": str(MAIN / "src"), "DO_NOT_TRACK": "1"}
 WATCH_SECONDS = int(os.environ.get("WATCH_MINUTES", "30")) * 60
-CHOICE, TITLE = "choice-laptop-drag", "alert badge"
+CHOICE, TITLE = "choice-laptop-copyalerts", "alert badge"
 
 
 def say(*parts):

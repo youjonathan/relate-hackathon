@@ -15,7 +15,7 @@ import pytest
 from gatekeeper import cli, demostate, eventstate, sorting
 from test_always_on import wait_for, ups  # noqa: F401  (ups is a fixture)
 from test_app_writes import App, Page, ROOT, free_port  # noqa: F401
-from test_changes import L, MAYA, World  # noqa: F401
+from test_changes import L, JONATHAN, World  # noqa: F401
 from test_demo_state import (AUTH, CAL, DEMO2, DRAG, IDEA, MATCHING, REPORTS, RUN_AT, S1, S2, S3, S4,  # noqa: F401
                              SIGNIN, SLOT, STEPS, V1, WIDGET, clock, run_text, scene, steps_text, take,
                              sync_both, v2_text, world)  # noqa: F401  (clock and world are fixtures)
@@ -39,7 +39,7 @@ def signed(world, gk, clock, text, when):
 
 
 def with_event(world, clock, marks=None, runs=(S1, S2, S3, S4), items=None, **kw):
-    """The demo-state scene (four steps, parts nested under the calendar and the reports), then an
+    """The demo-state scene (four steps, parts nested under the background saver and the reports), then an
     event with two lines and two items, and an answers list."""
     laptop = scene(world, clock, runs=runs, **kw)
     signed(world, laptop, clock, event_text(items_=[I1, I2] if items is None else items),
@@ -113,12 +113,12 @@ def test_a_line_with_a_live_part_is_answered_and_one_with_none_says_nothing_answ
     assert a["idea"] == IDEA
     assert [ln["id"] for ln in a["lines"]] == [LN1, LN2]   # in the order the event lists them
     one = line(a, LN1)
-    assert one["answered_by"] == [{"id": CAL, "title": "Calendar view"}] and one["not_counting"] == []
+    assert one["answered_by"] == [{"id": CAL, "title": "Background saver"}] and one["not_counting"] == []
     assert (one["name"], one["points"], one["source"]) == ("Creativity", 25, "devpost")
     assert one["words"] == L1[4]
     assert line(a, LN2)["answered_by"] == [] and line(a, LN2)["not_counting"] == []
     e = a["event"]
-    assert (e["id"], e["name"], e["signed_by"]) == (EV1, "Relate Hackathon", MAYA)
+    assert (e["id"], e["name"], e["signed_by"]) == (EV1, "Relate Hackathon", JONATHAN)
     assert (e["deadline"], e["deadline_words"]) == DEADLINE
     assert e["sources"][0]["key"] == "devpost" and e["sources"][0]["address"] == "https://example.org/rules"
     assert a["answers"]["id"] == ANS1 and a["answers"]["marks"] == sorted([[CAL, LN1], [S1, IT1]])
@@ -128,14 +128,14 @@ def test_a_part_cut_after_it_was_marked_is_shown_as_not_counting_with_who_cut_it
     laptop = with_event(world, clock, marks=[(CAL, LN1), (SLOT, LN1), (REPORTS, LN2)])
     assert [p["id"] for p in line(read(laptop), LN1)["answered_by"]] == [CAL, SLOT]
     clock.t = "2026-11-28T12:00:00Z"
-    assert world.submit(laptop, v2_text((CAL,))).outcome == "accepted"   # the slot goes with the calendar
+    assert world.submit(laptop, v2_text((CAL,))).outcome == "accepted"   # the slot goes with the background saver
     a = read(laptop)
     one = line(a, LN1)
     assert one["answered_by"] == []   # only cut parts: nothing answers it
     why = {n["id"]: n["why"] for n in one["not_counting"]}
     assert sorted(why) == [CAL, SLOT]
-    assert why[CAL] == f"{MAYA.capitalize()} cut it at 2026-11-28T12:00:00Z"
-    assert why[SLOT] == (f"{MAYA.capitalize()} cut Calendar view at 2026-11-28T12:00:00Z, "
+    assert why[CAL] == f"{JONATHAN.capitalize()} cut it at 2026-11-28T12:00:00Z"
+    assert why[SLOT] == (f"{JONATHAN.capitalize()} cut Background saver at 2026-11-28T12:00:00Z, "
                          "the part it is nested under")
     assert [p["id"] for p in line(a, LN2)["answered_by"]] == [REPORTS]
     assert {p["id"] for p in a["parts"]}.isdisjoint({CAL, SLOT, DRAG})
@@ -148,7 +148,7 @@ def test_a_newer_answers_list_replaces_the_older_one(world, clock):
     a = read(laptop)
     assert a["answers"]["id"] == ANS2
     assert line(a, LN1)["answered_by"] == []
-    assert line(a, LN2)["answered_by"] == [{"id": MATCHING, "title": "Shift tables"}]
+    assert line(a, LN2)["answered_by"] == [{"id": MATCHING, "title": "History"}]
 
 
 def test_with_no_answers_list_every_line_and_item_is_unanswered(world, clock):
@@ -165,17 +165,17 @@ def test_an_item_is_shown_by_a_current_step_with_its_state_and_by_nothing_otherw
     laptop = with_event(world, clock, marks=[(S1, IT1), (S3, IT1)], runs=(S1,))
     a = read(laptop)
     assert item(a, IT1)["shown_by"] == [
-        {"id": S1, "title": "Open the calendar", "state": demostate.WORKED},
+        {"id": S1, "title": "Open the background saver", "state": demostate.WORKED},
         {"id": S3, "title": "Open the reports", "state": demostate.NEVER_RUN}]
     assert item(a, IT2)["shown_by"] == []
     assert [s["id"] for s in a["steps"]] == [S1, S2, S3, S4]
-    assert a["steps"][0] == {"id": S1, "title": "Open the calendar"}
+    assert a["steps"][0] == {"id": S1, "title": "Open the background saver"}
 
 
 def test_a_step_shows_run_it_again_or_broken_by_a_cut_as_the_demo_check_says(world, clock):
     laptop = with_event(world, clock, marks=[(S1, IT1), (S3, IT2), (S2, IT2)])
     clock.t = "2026-11-28T11:55:00Z"
-    take(laptop, 2, CAL)   # new work under the calendar: step 1 is "run it again"
+    take(laptop, 2, CAL)   # new work under the background saver: step 1 is "run it again"
     clock.t = "2026-11-28T12:00:00Z"
     assert world.submit(laptop, v2_text((REPORTS,))).outcome == "accepted"   # step 3 is broken
     a = read(laptop)
@@ -234,7 +234,7 @@ def test_the_walks_live_parts_equal_the_sortings_on_nested_cut_parts(world, cloc
     a = read(laptop)
     live, versions = live_by_sorting(laptop)
     assert versions == ["version-laptop-v2"]
-    assert live == {SIGNIN, MATCHING, AUTH}   # the nested parts went with the calendar and the reports
+    assert live == {SIGNIN, MATCHING, AUTH}   # the nested parts went with the background saver and the reports
     assert {p["id"] for p in line(a, LN1)["answered_by"]} == live
     assert {p["id"] for p in a["parts"]} == live
     assert {n["id"] for n in line(a, LN1)["not_counting"]} == set(ALL_PARTS) - live
@@ -308,17 +308,17 @@ def test_the_command_prints_the_event_the_deadline_the_lines_and_the_items(world
     code, out, err = run_event(capsys, world.laptop)
     assert code == 0 and err == ""
     lines = out.splitlines()
-    assert lines[0] == f"Relate Hackathon ({EV1}, signed by {MAYA} at 2026-11-28T11:45:00Z)"
+    assert lines[0] == f"Relate Hackathon ({EV1}, signed by {JONATHAN} at 2026-11-28T11:45:00Z)"
     assert lines[1] == "Deadline Dec 11, 2026 @ 6:00pm PST (2026-12-12T02:00:00Z): 326.5 hours left."
     assert "Scoring lines (2):" in lines
     assert "  25 points, Creativity: nothing answers it" in lines
     assert "  10 points, Polish: nothing answers it" in lines
-    assert any(l.startswith(f"    does not count: Calendar view ({CAL}): {MAYA.capitalize()} cut it at 2026-11-28T12:00:00Z")
+    assert any(l.startswith(f"    does not count: Background saver ({CAL}): {JONATHAN.capitalize()} cut it at 2026-11-28T12:00:00Z")
                for l in lines)
-    assert any(l.startswith(f"    does not count: Slot ({SLOT}): {MAYA.capitalize()} cut Calendar view")
+    assert any(l.startswith(f"    does not count: Slot ({SLOT}): {JONATHAN.capitalize()} cut Background saver")
                for l in lines)
     assert "Required items (2):" in lines
-    assert f"  {I1[2]}: step 'Open the calendar' ({S1}) [{demostate.BROKEN}]" in lines
+    assert f"  {I1[2]}: step 'Open the background saver' ({S1}) [{demostate.BROKEN}]" in lines
     assert f"  {I2[2]}: nothing in the record shows it yet" in lines
     assert "Cypher" not in out
 
@@ -360,10 +360,10 @@ def test_get_api_event_answers_through_the_real_page_server(page_world, ups):
         status, empty = page.get("/api/event")
         assert status == 200 and empty["idea"] is None and empty["event"] is None
         assert empty["lines"] == [] and empty["items"] == [] and empty["answers"] is None
-        assert empty["clock"]["line"] == "No deadline is set." and empty["person"] == MAYA
+        assert empty["clock"]["line"] == "No deadline is set." and empty["person"] == JONATHAN
         v1, parts = app.first_signed()
         calendar = parts[0]
-        draft = page.post("/api/demo/drafts", {"steps": [{"text": "Open the calendar",
+        draft = page.post("/api/demo/drafts", {"steps": [{"text": "Open the background saver",
                                                          "parts": [calendar]}]})[1]
         app.signed(draft["id"])
         step = json.loads(draft["statement"])["steps"][0].split("|")[0]
@@ -383,19 +383,19 @@ def test_get_api_event_answers_through_the_real_page_server(page_world, ups):
         assert app.sign("answers-laptop-d1")[1]["outcome"] == "accepted"
         wait_for(lambda: page.get("/api/event")[1]["answers"], "the signed answers on GET /api/event")
         status, a = page.get("/api/event?idea=" + idea_id)
-        assert status == 200 and a["ok"] is True and a["idea"] == idea_id and a["person"] == MAYA
+        assert status == 200 and a["ok"] is True and a["idea"] == idea_id and a["person"] == JONATHAN
         assert set(a) >= {"ok", "idea", "person", "event", "clock", "lines", "items", "answers", "parts",
                           "steps", "queries"}
         assert set(a["event"]) == {"id", "name", "deadline", "deadline_words", "at", "signed_by", "sources"}
-        assert a["event"]["id"] == "event-laptop-d1" and a["event"]["signed_by"] == MAYA
+        assert a["event"]["id"] == "event-laptop-d1" and a["event"]["signed_by"] == JONATHAN
         assert a["event"]["sources"] == [{"key": "devpost", "address": "https://example.org/rules",
                                           "read": "2026-12-03", "sha256": a["event"]["sources"][0]["sha256"],
                                           "saved": False}]   # put_draft saves no page in sources/
         assert a["clock"]["source"] == "event" and a["clock"]["words"] == "Dec 11, 2026 @ 6:00pm PST"
         first, second = a["lines"]
-        assert first["answered_by"] == [{"id": calendar, "title": "Calendar view"}] and first["points"] == 25
+        assert first["answered_by"] == [{"id": calendar, "title": "Background saver"}] and first["points"] == 25
         assert second["answered_by"] == [] and second["not_counting"] == []
-        assert a["items"][0]["shown_by"] == [{"id": step, "title": "Open the calendar",
+        assert a["items"][0]["shown_by"] == [{"id": step, "title": "Open the background saver",
                                               "state": demostate.NEVER_RUN}]
         assert a["items"][1]["shown_by"] == []
         assert a["answers"]["id"] == "answers-laptop-d1"
@@ -427,13 +427,13 @@ def test_the_played_example_says_its_pages_are_not_saved_on_this_laptop(tmp_path
     from gatekeeper.session import play
     root = tmp_path / "root"
     play(ROOT / "demo" / "sessions" / "example", root, out=lambda line: None)
-    with PageData(root / "maya") as data:
+    with PageData(root / "jonathan") as data:
         sources = data.event()["event"]["sources"]
     assert sources and all(s["saved"] is False for s in sources)
-    assert not (root / "maya" / "sources").exists()
+    assert not (root / "jonathan" / "sources").exists()
     # the same copy with a page saved under its hash says so for that source only
     sha = sources[0]["sha256"]
-    (root / "maya" / "sources").mkdir()
-    (root / "maya" / "sources" / f"{sha}.txt").write_text("not the page", encoding="utf-8")
-    with PageData(root / "maya") as data:
+    (root / "jonathan" / "sources").mkdir()
+    (root / "jonathan" / "sources" / f"{sha}.txt").write_text("not the page", encoding="utf-8")
+    with PageData(root / "jonathan") as data:
         assert [s["saved"] for s in data.event()["event"]["sources"]] == [False] * len(sources)

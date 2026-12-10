@@ -37,7 +37,7 @@ class Owned:
         self.key.parent.mkdir()
         self.key.write_bytes(b"not a key: the page server must never open this\n")
         start.write_json(self.oh.state, {"version": 1, "copy": "example", "copy_dir": str(self.oh.copy),
-                                         "key": str(self.key), "person": "maya"})
+                                         "key": str(self.key), "person": "jonathan"})
 
 
 @pytest.fixture
@@ -58,26 +58,26 @@ def test_owner_home_is_the_parent_of_the_copy_only_on_the_owners_laptop(world, e
 
 
 def test_an_invite_is_made_as_join_invite_makes_it(world):
-    got = invites.make(world.oh.root, "priya-laptop")
-    assert set(got) == {"name", "code", "line", "made_at"} and got["name"] == "priya-laptop"
+    got = invites.make(world.oh.root, "emma-laptop")
+    assert set(got) == {"name", "code", "line", "made_at"} and got["name"] == "emma-laptop"
     assert got["line"] == f"{join.script_line()} {got['code']}"
     parsed = join.parse_code(got["code"])
-    entry = entry_of(world, "priya-laptop")
-    assert parsed["invite"] == entry["invite"] and parsed["copy"] == "priya-laptop" and entry["admitted"] is False
+    entry = entry_of(world, "emma-laptop")
+    assert parsed["invite"] == entry["invite"] and parsed["copy"] == "emma-laptop" and entry["admitted"] is False
     assert parsed["kinds_sha256"] == entry["kinds_sha256"] and parsed["owner_b64"] == keys.public_key_b64(world.public)
     assert "github" not in entry
 
 
 def test_with_a_github_login_the_line_offers_the_person_path(world):
-    got = invites.make(world.oh.root, "priya", github="priya-gh")
-    assert got["name"] == "priya-laptop"   # named as `start` names a new person's laptop; a person cannot share her copy's name
-    assert got["line"] == f"{join.script_line()} {got['code']} --github priya-gh --person priya"
-    assert join.parse_code(got["code"])["copy"] == "priya-laptop"
-    assert entry_of(world, "priya-laptop")["github"] == "priya-gh" and entry_of(world, "priya-laptop")["person"] == "priya"
+    got = invites.make(world.oh.root, "emma", github="emma-gh")
+    assert got["name"] == "emma-laptop"   # named as `start` names a new person's laptop; a person cannot share her copy's name
+    assert got["line"] == f"{join.script_line()} {got['code']} --github emma-gh --person emma"
+    assert join.parse_code(got["code"])["copy"] == "emma-laptop"
+    assert entry_of(world, "emma-laptop")["github"] == "emma-gh" and entry_of(world, "emma-laptop")["person"] == "emma"
     with pytest.raises(invites.InviteError, match="already taken"):   # the person is now in use
-        invites.make(world.oh.root, "priya", github="priya-gh")
-    named = invites.make(world.oh.root, "priya-mac", github="priya-gh", person="priya-p")
-    assert named["name"] == "priya-mac" and named["line"].endswith(" --github priya-gh --person priya-p")
+        invites.make(world.oh.root, "emma", github="emma-gh")
+    named = invites.make(world.oh.root, "emma-mac", github="emma-gh", person="emma-p")
+    assert named["name"] == "emma-mac" and named["line"].endswith(" --github emma-gh --person emma-p")
 
 
 def test_state_goes_waiting_asked_admitted_newest_first(world):
@@ -114,12 +114,12 @@ def test_an_invite_made_while_join_invite_waits_is_kept(world):
     ("", None, None, invites.NAME_NEEDED),
     ("Not A Name!", None, None, "A name uses letters, numbers and hyphens"),
     ("a" * 24, None, None, "up to 23"),
-    ("maya-laptop", None, None, "already taken"),
-    ("priya", "-bad-", None, "isn’t a GitHub login"),
-    ("priya", "has space", None, "isn’t a GitHub login"),
-    ("priya", None, "priya-p", "needs a GitHub login too"),
-    ("priya", "priya-gh", "maya", "already taken"),
-    ("priya", "priya-gh", "Not Valid!", "can’t be a name here"),
+    ("jonathan-laptop", None, None, "already taken"),
+    ("emma", "-bad-", None, "isn’t a GitHub login"),
+    ("emma", "has space", None, "isn’t a GitHub login"),
+    ("emma", None, "emma-p", "needs a GitHub login too"),
+    ("emma", "emma-gh", "jonathan", "already taken"),
+    ("emma", "emma-gh", "Not Valid!", "can’t be a name here"),
 ])
 def test_refusals_are_one_plain_line_and_make_nothing(world, name, github, person, word):
     with pytest.raises(invites.InviteError) as e:
@@ -129,16 +129,16 @@ def test_refusals_are_one_plain_line_and_make_nothing(world, name, github, perso
 
 
 def test_a_taken_name_is_refused_once_made_or_asked(world):
-    invites.make(world.oh.root, "priya")
+    invites.make(world.oh.root, "emma")
     with pytest.raises(invites.InviteTaken, match="already taken"):
-        invites.make(world.oh.root, "priya")
+        invites.make(world.oh.root, "emma")
     world.plant_request("noor", "0123456789abcdef")
     with pytest.raises(invites.InviteTaken, match="already taken"):
         invites.make(world.oh.root, "noor")
 
 
 def test_a_laptop_that_is_not_the_owners_cannot_make_or_list(world):
-    for fn in (lambda: invites.make(world.jh.root, "priya"), lambda: invites.state(world.jh.root)):
+    for fn in (lambda: invites.make(world.jh.root, "emma"), lambda: invites.state(world.jh.root)):
         with pytest.raises(invites.InviteTaken, match=invites.NOT_OWNER):
             fn()
 
@@ -221,7 +221,7 @@ def test_a_bad_person_name_gets_the_invite_paths_own_sentence_with_no_example_na
     with pytest.raises(invites.InviteError) as e:
         invites.make(world.oh.root, "kim_x", "kim-gh")
     assert str(e.value) == invites.BAD_PERSON.format(person="kim_x", max=start.PERSON_MAX)
-    assert "for example" not in str(e.value) and "maya" not in str(e.value)
+    assert "for example" not in str(e.value) and "jonathan" not in str(e.value)
 
 
 def test_every_refusal_sentence_is_a_constant_of_the_module(world):
@@ -229,16 +229,16 @@ def test_every_refusal_sentence_is_a_constant_of_the_module(world):
         invites.make(world.oh.root, "Not A Name!")
     assert str(e.value) == invites.BAD_NAME.format(max=join.NAME_MAX)
     with pytest.raises(invites.InviteError) as e:
-        invites.make(world.oh.root, "priya", "bad login")
+        invites.make(world.oh.root, "emma", "bad login")
     assert str(e.value) == invites.NOT_LOGIN.format(github="bad login")
     with pytest.raises(invites.InviteError) as e:
-        invites.make(world.oh.root, "priya", None, "priya-p")
+        invites.make(world.oh.root, "emma", None, "emma-p")
     assert str(e.value) == invites.NEEDS_GITHUB
 
 
 def test_the_not_owner_why_is_the_page_servers_constant(example):  # noqa: F811
     from gatekeeper import invitewrites
-    assert invitewrites.InviteWrites(example, "maya").get()[1]["why"] == invitewrites.NOT_OWNER_PAGE
+    assert invitewrites.InviteWrites(example, "jonathan").get()[1]["why"] == invitewrites.NOT_OWNER_PAGE
 
 
 def plant_request_from(world, name, **over):

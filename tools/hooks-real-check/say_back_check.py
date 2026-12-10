@@ -258,8 +258,8 @@ def main(root: Path, model: str, copy_evidence: Path | None, claude_md: str | No
         inst = subprocess.run([sys.executable, "-m", "gatekeeper.hooks", "install", str(proj), "--copy", str(world.laptop),
                                "--person", JONATHAN, "--mode", "tell"], capture_output=True, text=True, env=ENV)
         say(inst.stdout.strip().replace(str(root.resolve()), "ROOT").replace(str(root), "ROOT"))
-        h1 = Helper("helper 1", proj, "choice-laptop-drag", "alert badge")
-        h2 = Helper("helper 2", two, "choice-laptop-matching", "history")
+        h1 = Helper("helper 1", proj, "choice-laptop-copyalerts", "alert badge")
+        h2 = Helper("helper 2", two, "choice-laptop-history", "history")
 
         def watch():
             end = time.monotonic() + 240

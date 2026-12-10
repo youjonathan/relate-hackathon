@@ -29,16 +29,16 @@ def link(name, a, b):
 
 
 def change(version, replaces, copy, idea_title=None):
-    text = build_statement("theo", copy, version, IDEA, "by text message", "no app", replaces,
-                           ("choice-laptop-matching",) if replaces else (), (),
-                           [] if replaces else [("choice-laptop-matching", version, "Shift tables")],
+    text = build_statement("matthew", copy, version, IDEA, "by text message", "no app", replaces,
+                           ("choice-laptop-history",) if replaces else (), (),
+                           [] if replaces else [("choice-laptop-history", version, "History")],
                            idea_title)
     return {"action": "change_of_mind", "statement": text, "assertion": {}, "credential": "x"}
 
 
 def base(extra_laptop=()):
     """Laptop: its first version (laptop 1), an agent, a piece of work serving the choice."""
-    return [rec("laptop", 1, change(V1, "", "laptop", "Shift Match"), helper="maya"),
+    return [rec("laptop", 1, change(V1, "", "laptop", "Clipboard"), helper="jonathan"),
             *extra_laptop]
 
 
@@ -46,7 +46,7 @@ def work_records(first_seq, seen=None, copy="laptop"):
     """The records that add a piece of work, its link to a choice and the agent that took it."""
     return [rec(copy, first_seq, item("Work", f"work-{copy}-w{first_seq}", title="w"), seen),
             rec(copy, first_seq + 1, link("SERVES", f"work-{copy}-w{first_seq}",
-                                          "choice-laptop-matching"), seen),
+                                          "choice-laptop-history"), seen),
             rec(copy, first_seq + 2, link("TOOK", "agent-laptop-a1", f"work-{copy}-w{first_seq}"),
                 seen)]
 
@@ -55,7 +55,7 @@ AGENT = [rec("laptop", 2, item("Agent", "agent-laptop-a1", name="a", tool="codex
 
 
 def v2(seen):
-    return rec("cloud", 1, change(V2, V1, "cloud"), seen, helper="theo")
+    return rec("cloud", 1, change(V2, V1, "cloud"), seen, helper="matthew")
 
 
 def test_built_before_the_change_the_change_had_already_seen_the_work():
@@ -128,7 +128,7 @@ def test_each_work_is_listed_with_its_agent_and_the_coverage_is_said():
 
 
 def test_a_work_with_no_record_of_its_own_is_counted_but_not_labelled():
-    log = base(AGENT) + [rec("laptop", 3, link("SERVES", "work-laptop-lost", "choice-laptop-matching")),
+    log = base(AGENT) + [rec("laptop", 3, link("SERVES", "work-laptop-lost", "choice-laptop-history")),
                          v2({})]
     # the work item itself is not in the log: it cannot be labelled, and the coverage says so
     found = labels.labels_of(log, V2)
@@ -138,7 +138,7 @@ def test_a_work_with_no_record_of_its_own_is_counted_but_not_labelled():
 
 def test_one_work_with_a_record_and_one_without_show_a_gap_in_the_coverage():
     log = base(AGENT) + work_records(3) + [
-        rec("laptop", 5, link("SERVES", "work-laptop-lost", "choice-laptop-matching")),
+        rec("laptop", 5, link("SERVES", "work-laptop-lost", "choice-laptop-history")),
         v2({"laptop": 5})]
     found = labels.labels_of(log, V2)
     assert [w.work for w in found.labels] == ["work-laptop-w3"] and found.total == 2

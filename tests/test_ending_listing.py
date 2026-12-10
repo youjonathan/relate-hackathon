@@ -21,21 +21,21 @@ from gatekeeper.demo import DemoError
 from gatekeeper.kinds import load as load_kinds
 from gatekeeper.pagedata import PageData
 from gatekeeper.store import same_snapshot
-from test_changes import L, MAYA, ORIGIN, TEAM_FILE, build_statement, kinds_in, memory_only, second, snap
+from test_changes import L, JONATHAN, ORIGIN, TEAM_FILE, build_statement, kinds_in, memory_only, second, snap
 from test_listed_helpers import (AGENT, MATCHING, WORK, listed, listing, old_copy_of, old_kinds, open_both, sign,  # noqa: F401
-                                 theo_on_cloud, with_idea, world)
+                                 matthew_on_cloud, with_idea, world)
 from gatekeeper import passkeys
 
 V2, V3 = "version-laptop-v2", "version-laptop-v3"
 
 
-def ending(agent=AGENT, person=MAYA, copy="laptop"):
+def ending(agent=AGENT, person=JONATHAN, copy="laptop"):
     return event.build_ending(person, copy, agent)
 
 
 def third(version=V3):
-    return build_statement(MAYA, "laptop", version, "idea-laptop-i1", "Volunteers see their shifts in one list.", "less to carry",
-                           V2, ("choice-laptop-matching", "choice-laptop-texts"), (), [])
+    return build_statement(JONATHAN, "laptop", version, "idea-laptop-i1", "You see your copies in one list.", "less to carry",
+                           V2, ("choice-laptop-history", "choice-laptop-keyboardrow"), (), [])
 
 
 def read(world, version=None):
@@ -57,9 +57,9 @@ def ended_flow(world):
 def test_an_ending_builds_to_canonical_text_and_parses_back():
     text = ending()
     st = event.parse_ending(text)
-    assert (st.person, st.copy, st.agent) == (MAYA, "laptop", AGENT) and st.what == "end-listing"
-    assert event.build_ending(MAYA, "laptop", AGENT) == text == event.to_text(st)
-    assert json.loads(text) == {"what": "end-listing", "person": MAYA, "copy": "laptop", "agent": AGENT}
+    assert (st.person, st.copy, st.agent) == (JONATHAN, "laptop", AGENT) and st.what == "end-listing"
+    assert event.build_ending(JONATHAN, "laptop", AGENT) == text == event.to_text(st)
+    assert json.loads(text) == {"what": "end-listing", "person": JONATHAN, "copy": "laptop", "agent": AGENT}
 
 
 def test_an_ending_with_an_extra_or_missing_key_or_a_bad_id_is_not_read():
@@ -81,24 +81,24 @@ def test_the_person_who_listed_it_ends_it_and_only_the_ending_link_is_written_as
     new = after_links - before_links
     assert len(new) == 1 and next(iter(new))[:2] == (AGENT, "ENDED_BY")       # one link, from the helper's item to the Person
     mine = laptop.own_records()[-1]
-    assert mine["helper"] == MAYA and mine["action"]["action"] == "person_statement"   # the record is the person's own
-    assert all(r["helper"] != "maya-opencode" and AGENT not in r["helper"] for r in laptop.own_records())
+    assert mine["helper"] == JONATHAN and mine["action"]["action"] == "person_statement"   # the record is the person's own
+    assert all(r["helper"] != "jonathan-opencode" and AGENT not in r["helper"] for r in laptop.own_records())
     assert kinds_in(laptop, "Heard") == kinds_in(laptop, "SaidBack") == []              # nothing says the helper heard or said anything
-    assert not (Path(world.laptop) / "keys" / "maya-opencode").exists()
+    assert not (Path(world.laptop) / "keys" / "jonathan-opencode").exists()
 
 
 def test_anyone_else_is_refused_and_nothing_is_written(world):
-    passkey = theo_on_cloud(world)
+    passkey = matthew_on_cloud(world)
     laptop, cloud = open_both(world)
     assert sign(world, laptop, listing()).outcome == "accepted"
     for rec in laptop.own_records():
         if rec["action"].get("action") == "person_statement":
             assert cloud.receive(rec).outcome == "received"
     before = snap(cloud)
-    text = ending(person="theo", copy="cloud")
-    out = sign(world, cloud, text, person="theo", assertion=passkey.assertion(text.encode(), ORIGIN),
+    text = ending(person="matthew", copy="cloud")
+    out = sign(world, cloud, text, person="matthew", assertion=passkey.assertion(text.encode(), ORIGIN),
                credential=passkeys.b64u_encode(passkey.credential_id))
-    assert out.outcome in ("invalid", "refused") and "This listing was made by Maya, so only Maya can end it." in (out.reason + out.headline), out
+    assert out.outcome in ("invalid", "refused") and "This listing was made by Jonathan, so only Jonathan can end it." in (out.reason + out.headline), out
     assert snap(cloud) == before
     assert sign(world, laptop, ending()).outcome == "accepted"      # the person who listed it can
 
@@ -140,12 +140,12 @@ def test_a_copy_that_does_not_know_the_link_refuses_the_ending_with_a_refusal_an
     text = TEAM_FILE.read_text().replace('ENDED_BY      = [["Agent", "Person"]]\n', "").replace('  ["ENDED_BY", "Agent", "Person"],\n', "")
     path = tmp_path / "team-before-ending.toml"
     path.write_text(text)
-    from test_listed_helpers import _maya_slip
+    from test_listed_helpers import _jonathan_slip
     from gatekeeper import keys
     from gatekeeper.copy import init_copy, install_slip
     root = init_copy(tmp_path / "older", "cloud", tmp_path / "owner.pub", path)
     copy = Copy.open(root)
-    install_slip(copy, _maya_slip(world), keys.sign(world.owner, _maya_slip(world)))
+    install_slip(copy, _jonathan_slip(world), keys.sign(world.owner, _jonathan_slip(world)))
     older = world.open(root)
     outcomes = [older.receive(rec) for rec in laptop.own_records()]
     assert [o.outcome for o in outcomes][-1] == "refused", outcomes[-1]
@@ -164,28 +164,28 @@ def test_after_the_ending_the_same_name_can_be_listed_again_and_before_it_cannot
     laptop = listed(world)
     again = dict(agent="agent-laptop-listed0a1b2c3e", work="work-laptop-listed2")
     out = sign(world, laptop, listing(**again))
-    assert out.outcome in ("invalid", "refused") and "a helper named maya-opencode is already here" in (out.reason + out.headline)
+    assert out.outcome in ("invalid", "refused") and "a helper named jonathan-opencode is already here" in (out.reason + out.headline)
     assert sign(world, laptop, ending()).outcome == "accepted"
     assert sign(world, laptop, listing(**again)).outcome == "accepted"
     names = sorted(i["fields"]["name"] for i in snap(laptop)["items"] if "Agent" in i["labels"])
-    assert names == ["maya-opencode", "maya-opencode"]
+    assert names == ["jonathan-opencode", "jonathan-opencode"]
     # an ordinary helper session may take the name of an ended listing too (it could not take a live listing's)
     ordinary = {"action": "add_item", "kind": "Agent", "item_id": "agent-laptop-0123456789abcdef",
-                "fields": {"name": "maya-opencode", "tool": "claude-code"}}
+                "fields": {"name": "jonathan-opencode", "tool": "claude-code"}}
     assert laptop.submit(L, ordinary).outcome == "invalid"     # the new listing holds the name now
 
 
 def test_two_copies_that_sync_the_ending_and_a_new_listing_of_the_name_agree(world):
-    passkey = theo_on_cloud(world)
+    passkey = matthew_on_cloud(world)
     laptop, cloud = open_both(world)
     again = dict(agent="agent-laptop-listed0a1b2c3e", work="work-laptop-listed2")
     cloud_agent = "agent-cloud-listed0a1b2c3d"
     assert sign(world, laptop, listing()).outcome == "accepted"
     assert sign(world, laptop, ending()).outcome == "accepted"
     assert sign(world, laptop, listing(**again)).outcome == "accepted"
-    # while apart, Theo lists the same name on the cloud copy: it knows nothing of the others yet
-    text = listing(agent=cloud_agent, work="work-cloud-listed1", copy="cloud", person="theo")
-    out = sign(world, cloud, text, person="theo", assertion=passkey.assertion(text.encode(), ORIGIN),
+    # while apart, Matthew lists the same name on the cloud copy: it knows nothing of the others yet
+    text = listing(agent=cloud_agent, work="work-cloud-listed1", copy="cloud", person="matthew")
+    out = sign(world, cloud, text, person="matthew", assertion=passkey.assertion(text.encode(), ORIGIN),
                credential=passkeys.b64u_encode(passkey.credential_id))
     assert out.outcome == "accepted", out
     for a, b in ((laptop, cloud), (cloud, laptop)):
@@ -221,7 +221,7 @@ def test_a_change_signed_after_the_ending_leaves_the_helper_out_and_an_earlier_o
         assert [h["id"] for h in still["helpers"]] == [AGENT] and still["counts"]["cannot_hear"] == 1
         assert "; 1 cannot hear" in still["coverage"]
         row = next(h for h in data.helpers()["helpers"] if h["id"] == AGENT)
-        assert row["ended"]["by"] == MAYA and row["ended"]["out_of"] == []      # not out of the current version
+        assert row["ended"]["by"] == JONATHAN and row["ended"]["out_of"] == []      # not out of the current version
         assert "; 1 cannot hear" in data.helpers()["coverage"]
     laptop = world.open(world.laptop)
     assert world.submit(laptop, third()).outcome == "accepted"
@@ -248,7 +248,7 @@ def test_the_order_is_the_change_logs_not_the_clock(world):
     recs = laptop.own_records()
     laptop.close()
     entries = [{"kind": "own", "n": i, "record": r} for i, r in enumerate(recs, 1)]
-    by = {AGENT: MAYA}
+    by = {AGENT: JONATHAN}
     ended = endings.endings(entries, by)
     assert endings.out_of(entries, V3, ended) == {AGENT} and endings.out_of(entries, V2, ended) == frozenset()
     # the clock says the opposite: the ending's record dated after the change's, but it was seen by the change
@@ -282,7 +282,7 @@ def test_try_leaves_an_ended_helper_out_of_the_report_for_a_change_signed_after_
     finally:
         conn.close()
     text = "\n".join(lines)
-    assert "CANNOT HEAR" not in text and "maya-opencode" not in text.split("DEMO")[0]
+    assert "CANNOT HEAR" not in text and "jonathan-opencode" not in text.split("DEMO")[0]
     assert "0 of 0 helpers with work sorted" in text
 
 
@@ -296,7 +296,7 @@ def test_try_still_says_cannot_hear_for_the_change_signed_before_the_ending(worl
         text = "\n".join(trycmd._answer(conn, False, [], None, input, world.laptop / "changes.jsonl"))
     finally:
         conn.close()
-    assert "CANNOT HEAR version v2: 1 of 1 helpers\n  maya-opencode: All-Nighter has no hooks for OpenCode, so it cannot hear." in text
+    assert "CANNOT HEAR version v2: 1 of 1 helpers\n  jonathan-opencode: All-Nighter has no hooks for OpenCode, so it cannot hear." in text
 
 
 # ---- the JavaScript mirror ------------------------------------------------------------------------
@@ -318,7 +318,7 @@ def _cut(src: Path, to: Path, at: str) -> Path:
 def _replay_of(folder: Path, tmp: Path) -> Path:
     from gatekeeper import webreplay
     path = tmp / "replay.json"
-    path.write_text(webreplay.dumps(webreplay.record_session(folder, "maya")), encoding="utf-8")
+    path.write_text(webreplay.dumps(webreplay.record_session(folder, "jonathan")), encoding="utf-8")
     return path
 
 
@@ -332,18 +332,18 @@ def test_the_answers_in_javascript_equal_the_page_servers_with_an_ending(wa_home
     wa._same_but_wall_clock(js, py, replay)
     wa._compare(js, py)
     rows = {h["name"]: h for h in py["helpers"]["helpers"]}
-    ended = rows["maya-opencode"]["ended"]
-    assert ended["by"] == "maya" and ended["at"] == "2026-11-28T11:30:00Z"
+    ended = rows["jonathan-opencode"]["ended"]
+    assert ended["by"] == "jonathan" and ended["at"] == "2026-11-28T11:30:00Z"
     if cut_at is None:
         assert ended["out_of"] == [ending_session.V3]
         v3 = py["change"][ending_session.V3]
-        assert [h["name"] for h in v3["helpers"]] == ["priya-claude", "priya-claude-2", "theo-codex-1", "theo-codex-2"]
+        assert [h["name"] for h in v3["helpers"]] == ["emma-claude", "emma-claude-2", "matthew-codex-1", "matthew-codex-2"]
         assert "cannot hear" not in v3["coverage"] and v3["counts"]["cannot_hear"] == 0
         assert "all 6 pieces of work labelled" in v3["coverage"]                    # the listed task is not counted for it
     else:
         assert ended["out_of"] == []
-        v2 = py["change"]["version-maya-2"]
-        assert "maya-opencode" in [h["name"] for h in v2["helpers"]] and "; 1 cannot hear" in v2["coverage"]
+        v2 = py["change"]["version-jonathan-2"]
+        assert "jonathan-opencode" in [h["name"] for h in v2["helpers"]] and "; 1 cannot hear" in v2["coverage"]
         assert "6 of 7 pieces of work labelled" in v2["coverage"]
 
 
@@ -364,24 +364,24 @@ def test_the_new_change_preview_and_change_draft_leave_an_ended_listing_out(wa_h
     from gatekeeper.gatekeeper import Gatekeeper
     folder = ending_session.build(tmp_path / "work", tmp_path / "example", version_3=False)   # the ending is the last thing in the log
     copy_dir = wa._play(folder, tmp_path / "root")
-    version = "version-maya-2"
+    version = "version-jonathan-2"
     with Gatekeeper.open(copy_dir) as gk:
         stays = gk._call(lambda: list(gk._store.top_choices(version)))
-        draft = build_statement("maya", "maya-replay", "version-maya-replay-draft", "idea-maya-shiftapp", "Texts, not an app.", "no app",
+        draft = build_statement("jonathan", "jonathan-replay", "version-jonathan-replay-draft", "idea-jonathan-clipboardapp", "The keyboard row, not an app.", "no app",
                                 version, stays, [], [])
         preview = gk.preview_change(draft)
-    assert "maya-opencode" not in [a["name"] for a in preview["agents"]]
+    assert "jonathan-opencode" not in [a["name"] for a in preview["agents"]]
     assert preview["coverage"]["with_work"] == len(preview["agents"])
-    code = cli.main(["change-draft", str(copy_dir), "--person", "maya", "--replaces", version,
-                     "--sentence", "Texts, not an app.", "--reason", "no app"])
+    code = cli.main(["change-draft", str(copy_dir), "--person", "jonathan", "--replaces", version,
+                     "--sentence", "The keyboard row, not an app.", "--reason", "no app"])
     out = capsys.readouterr().out
     assert code == 0, out
-    assert "preview, nothing saved" in out and "maya-opencode" not in out.split("preview, nothing saved")[1]
+    assert "preview, nothing saved" in out and "jonathan-opencode" not in out.split("preview, nothing saved")[1]
     # and the same preview before the ending (nothing left out) does name it: the check is not vacuous
     cut = _cut(folder, tmp_path / "cut", "2026-11-28T11:29:00Z")
     before = wa._play(cut, tmp_path / "root2")
     with Gatekeeper.open(before) as gk:
         stays = gk._call(lambda: list(gk._store.top_choices(version)))
-        draft = build_statement("maya", "maya-replay", "version-maya-replay-draft", "idea-maya-shiftapp", "Texts, not an app.", "no app",
+        draft = build_statement("jonathan", "jonathan-replay", "version-jonathan-replay-draft", "idea-jonathan-clipboardapp", "The keyboard row, not an app.", "no app",
                                 version, stays, [], [])
-        assert "maya-opencode" in [a["name"] for a in gk.preview_change(draft)["agents"]]
+        assert "jonathan-opencode" in [a["name"] for a in gk.preview_change(draft)["agents"]]

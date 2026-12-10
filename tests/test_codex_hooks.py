@@ -18,7 +18,7 @@ import pytest
 
 from gatekeeper import hooks
 from test_always_on import ENV, ups, wait_for  # noqa: F401  (the `ups` fixture)
-from test_changes import MAYA, first, second
+from test_changes import JONATHAN, first, second
 from test_hooks import (CHOICE_DRAG, CHOICE_MATCH, SESSION, cli, files_of, git, make_repo, rows, sign,  # noqa: F401
                         start, world, write_tool)
 from test_hooks import claim as claude_claim, folder_of as claude_folder, hook as claude_hook
@@ -49,7 +49,7 @@ def chook(world, event, mode="tell", session=CS, extra=None, cwd=None, program=T
     if event == "PreToolUse":
         data.pop("tool_response", None)
     argv = [sys.executable, "-m", "gatekeeper.hooks", "run", "--copy", str(world.laptop), "--mode", mode,
-            "--person", MAYA] + (["--program", "codex"] if program else [])
+            "--person", JONATHAN] + (["--program", "codex"] if program else [])
     done = subprocess.run(argv, input=json.dumps(data), capture_output=True, text=True, cwd=cwd, env={**ENV, **(env or {})}, timeout=120)
     out = json.loads(done.stdout) if done.stdout.strip() else None
     return out, done.returncode, done.stderr
@@ -117,12 +117,12 @@ def test_session_start_registers_a_codex_agent_and_names_the_claim_command_with_
     up, out = begin(world, ups, claim=None)
     me = rows(world, "MATCH (a:Agent {id: $a}) OPTIONAL MATCH (a)-[:WORKS_FOR]->(p:Person) "
                      "RETURN a.name AS name, a.tool AS tool, p.name AS person", a=agent())
-    assert me == [{"name": f"proj {CS[-8:]}", "tool": "codex", "person": MAYA}], me  # named for the git top, not the cwd
+    assert me == [{"name": f"proj {CS[-8:]}", "tool": "codex", "person": JONATHAN}], me  # named for the git top, not the cwd
     text = context(out)
     assert out["hookSpecificOutput"]["hookEventName"] == "SessionStart"
     line = [l for l in text.splitlines() if "-m gatekeeper.hooks claim" in l][0]
     assert f"--session {CS} --choice PART_ID" in line
-    assert f'{CHOICE_DRAG} "Drag-to-swap"' in text and "volunteers use an app" in text
+    assert f'{CHOICE_DRAG} "Copy alerts"' in text and "an app saves everything you copy" in text
     # the state is in the git top's `.codex/relate-hooks`, never in `.claude`
     assert list((top / ".codex" / "relate-hooks").glob("*.json"))
     assert not (top / ".claude").exists() and not (sub / ".codex").exists()
@@ -188,16 +188,16 @@ def test_a_shell_call_records_no_files(world, ups):
 
 def test_a_signed_change_is_heard_at_the_next_post_tool_use_with_the_signers_words(world, ups):
     up, _ = begin(world, ups, claim=CHOICE_DRAG)
-    chook(world, "PostToolUse", extra=patch("*** Add File: drag.py", "+x"))
+    chook(world, "PostToolUse", extra=patch("*** Add File: notify.swift", "+x"))
     sign(world, up, second())
     out, code, _ = chook(world, "PostToolUse", extra=patch("*** Add File: more.py", "+x"))
     assert code == 0
     assert out["hookSpecificOutput"]["hookEventName"] == "PostToolUse"  # a JSON answer, never plain text
     text = context(out)
-    assert text.startswith("Google sign-in was dropped by Maya at ") or "Calendar view was dropped by Maya at" in text
+    assert text.startswith("Account sign-in was dropped by Jonathan at ") or "Background saver was dropped by Jonathan at" in text
     assert "That was your task. Stop." in text or "your task" in text
-    assert 'Sentence from Maya, word for word: "Volunteers sign up by text message, not in an app."' in text
-    assert "This change drops:" in text and '"Calendar view"' in text and "stop:" in text and '"Drag-to-swap"' in text
+    assert 'Sentence from Jonathan, word for word: "You paste earlier copies from the keyboard, not from an app."' in text
+    assert "This change drops:" in text and '"Background saver"' in text and "stop:" in text and '"Copy alerts"' in text
     assert heard(world) == ["version-laptop-v1", "version-laptop-v2"]
     h = rows(world, "MATCH (a:Agent {id: $a})-[:HEARD]->(h:Heard)-[:OF]->(:Version {id: 'version-laptop-v2'}) RETURN h.at AS at",
              a=agent())
@@ -212,7 +212,7 @@ def test_a_prompt_hears_a_change_too_and_the_say_back_command_names_the_session(
     out, _, _ = chook(world, "UserPromptSubmit", extra={"prompt": "continue", "turn_id": "t2"})
     assert out["hookSpecificOutput"]["hookEventName"] == "UserPromptSubmit"
     text = context(out)
-    assert "Volunteers sign up by text message, not in an app." in text and "nothing changes for this helper's work" in text
+    assert "You paste earlier copies from the keyboard, not from an app." in text and "nothing changes for this helper's work" in text
     assert heard(world)[-1] == "version-laptop-v2"
     command = [l for l in text.splitlines() if "-m gatekeeper.hooks say-back" in l][0]
     assert f"--session {CS}" in command
@@ -228,7 +228,7 @@ def test_a_session_that_comes_back_hears_at_session_start(world, ups):
     sign(world, up, second())
     out, _, _ = chook(world, "SessionStart", extra={"source": "resume"})
     text = context(out)
-    assert "Volunteers sign up by text message, not in an app." in text and "volunteers use an app" not in text
+    assert "You paste earlier copies from the keyboard, not from an app." in text and "an app saves everything you copy" not in text
     assert heard(world) == ["version-laptop-v1", "version-laptop-v2"]
 
 
@@ -242,7 +242,7 @@ def test_stop_blocks_with_the_facts_once_and_then_says_nothing(world, ups):
     assert code == 0, err
     assert set(out) == {"decision", "reason"} and out["decision"] == "block"
     reason = out["reason"]
-    assert 'Sentence from Maya, word for word: "Volunteers sign up by text message, not in an app."' in reason
+    assert 'Sentence from Jonathan, word for word: "You paste earlier copies from the keyboard, not from an app."' in reason
     assert heard(world)[-1] == "version-laptop-v2"
     # the Heard record is what stops a loop: a second Stop, active or not, finds nothing unheard
     for active in (True, False, True, True, False):
@@ -290,16 +290,16 @@ def test_stop_mode_refuses_a_stopped_helper_with_the_same_reason_text_and_lets_a
     assert claim_cmd(world, CHOICE_MATCH, "kept task", kept).returncode == 0
     # a Claude Code helper on the same stopped part, to compare the two reasons
     claude_hook(world, "SessionStart", "stop", extra={"source": "startup"})
-    assert claude_claim(world, CHOICE_DRAG, "drag handles").returncode == 0
+    assert claude_claim(world, CHOICE_DRAG, "alert sounds").returncode == 0
     sign(world, up, second())
     out, code, _ = chook(world, "PreToolUse", "stop", extra=bash("ls"))
     assert code == 0
     spec = out["hookSpecificOutput"]
     assert spec["hookEventName"] == "PreToolUse" and spec["permissionDecision"] == "deny"
     reason = spec["permissionDecisionReason"]
-    assert reason.startswith("Google sign-in was dropped by Maya at ") or "was dropped by Maya at" in reason
-    assert 'word for word: "Volunteers sign up by text message, not in an app."' in reason
-    assert '"Calendar view"' in reason and '"Drag-to-swap"' in reason and "stops this helper" in reason
+    assert reason.startswith("Account sign-in was dropped by Jonathan at ") or "was dropped by Jonathan at" in reason
+    assert 'word for word: "You paste earlier copies from the keyboard, not from an app."' in reason
+    assert '"Background saver"' in reason and '"Copy alerts"' in reason and "stops this helper" in reason
     assert heard(world)[-1] == "version-laptop-v2"
     # the Claude Code path words the refusal the same way for the same facts
     cc = claude_hook(world, "PreToolUse", "stop", extra=write_tool(claude_folder(world) / "y.py"))[0]
@@ -334,7 +334,7 @@ def test_stop_mode_guards_the_codex_settings_the_state_and_the_copy(world, ups):
         reason = out["hookSpecificOutput"]["permissionDecisionReason"]
         assert "hook settings or the copy folder" in reason or "not one the hooks pass" in reason
     allowed = [
-        patch("*** Add File: src/app.py", "+x"),
+        patch("*** Add File: src/clipboard.py", "+x"),
         bash("pytest -q"),
         bash(f"python -m gatekeeper.hooks claim --copy {world.laptop} --session {CS} --choice {CHOICE_DRAG} \"a task\""),
         bash(f"python -m gatekeeper.hooks say-back --copy {world.laptop} --version v --session {CS} \"one line\""),
@@ -364,7 +364,7 @@ def wake_on(monkeypatch):
 
 
 def install(repo, world, mode="tell", *more):
-    return cli("install", str(repo), "--copy", str(world.laptop), "--person", MAYA, "--mode", mode, *more, cwd=repo)
+    return cli("install", str(repo), "--copy", str(world.laptop), "--person", JONATHAN, "--mode", mode, *more, cwd=repo)
 
 
 def test_codex_install_merges_does_not_double_covers_both_folders_and_adds_excludes(world, monkeypatch):
@@ -392,7 +392,7 @@ def test_codex_install_merges_does_not_double_covers_both_folders_and_adds_exclu
     handler = ours[0]["hooks"][0]
     assert handler["type"] == "command" and handler["timeout"] == 30
     assert handler["command"].startswith("PYTHONPATH=") and "DO_NOT_TRACK=1" in handler["command"]
-    assert handler["command"].endswith(f"-m gatekeeper.hooks run --copy {world.laptop.resolve()} --mode tell --person {MAYA} --program codex")
+    assert handler["command"].endswith(f"-m gatekeeper.hooks run --copy {world.laptop.resolve()} --mode tell --person {JONATHAN} --program codex")
     assert (repo / ".codex" / "hooks.json").read_text().startswith('{\n    "model"')  # its own indentation
     # the second working folder, and the Claude Code file too
     assert json.loads((other / ".codex" / "hooks.json").read_text())["hooks"]["Stop"]
@@ -421,7 +421,7 @@ def test_status_lists_codex_per_folder_and_uninstall_removes_ours_from_both_file
     assert "\n2 of 2 working folders have the hooks" in "\n" + status.stdout and "(stop mode" in status.stdout
     row = hooks.status_of(repo)
     assert row["installed"] and row["mode"] == "stop" and row["entries"] == 6  # one run entry for each of the six moments
-    assert row["codex"] == {"installed": True, "mode": "stop", "copy": str(world.laptop.resolve()), "person": MAYA, "entries": 6}
+    assert row["codex"] == {"installed": True, "mode": "stop", "copy": str(world.laptop.resolve()), "person": JONATHAN, "entries": 6}
     gone = cli("uninstall", str(repo), cwd=repo)
     assert gone.returncode == 0, gone.stderr
     assert json.loads((repo / ".codex" / "hooks.json").read_text()) == keep  # never deleted, theirs as it was
@@ -440,7 +440,7 @@ def test_codex_install_refuses_a_file_that_is_not_an_object_and_writes_nothing(w
     assert not (repo / ".codex").exists() and not (repo / ".claude").exists() and not (other / ".claude").exists()
     assert (other / ".codex" / "hooks.json").read_text() == "[]"
     # uninstall: a Codex file that cannot be read is reported and never stops the Claude Code removal
-    assert cli("install", str(repo), "--copy", str(world.laptop), "--person", MAYA, "--mode", "tell", cwd=repo).returncode == 0
+    assert cli("install", str(repo), "--copy", str(world.laptop), "--person", JONATHAN, "--mode", "tell", cwd=repo).returncode == 0
     done = cli("uninstall", str(repo), cwd=repo)
     assert done.returncode == 0 and "not a JSON object" in done.stdout and "Codex" in done.stdout, (done.stdout, done.stderr)
     assert (other / ".codex" / "hooks.json").read_text() == "[]"
@@ -495,7 +495,7 @@ def test_the_claude_code_path_gives_the_same_output_as_before(world, ups, tmp_pa
     def run(pythonpath, session, event, extra):
         data = {"session_id": session, "cwd": str(folder), "hook_event_name": event, **extra}
         done = subprocess.run([sys.executable, "-m", "gatekeeper.hooks", "run", "--copy", str(world.laptop), "--mode", "stop",
-                               "--person", MAYA], input=json.dumps(data), capture_output=True, text=True, cwd=folder,
+                               "--person", JONATHAN], input=json.dumps(data), capture_output=True, text=True, cwd=folder,
                               env={**ENV, "PYTHONPATH": str(pythonpath)}, timeout=120)
         assert done.returncode == 0, done.stderr
         out = done.stdout.replace(session, "SESSION").replace(str(pythonpath), "SRC")
@@ -523,12 +523,12 @@ def test_the_claude_code_path_gives_the_same_output_as_before(world, ups, tmp_pa
         b = run(src, theirs, event, extra)
         assert a == b, (event, a, b)
         first_outputs.append(a)
-    assert "volunteers use an app" in first_outputs[0] and '"permissionDecision": "deny"' in first_outputs[3]
+    assert "an app saves everything you copy" in first_outputs[0] and '"permissionDecision": "deny"' in first_outputs[3]
     assert "--session" not in first_outputs[0].split("claim")[1].split("PART_ID")[0]
     assert first_outputs[4] == ""  # Stop is Codex's moment only
     assert rows(world, "MATCH (a:Agent) RETURN a.tool AS t") == [{"t": "claude-code"}, {"t": "claude-code"}]
     assert (folder / ".claude" / "relate-hooks").is_dir() and not (folder / ".codex").exists()
-    assert "--program" not in hooks.hook_command(world.laptop, "stop", MAYA)
+    assert "--program" not in hooks.hook_command(world.laptop, "stop", JONATHAN)
 
 
 # ---- Codex's sandbox: the hook does the helper's claim and say-back -------------------------
@@ -550,15 +550,15 @@ def printed(out):
 @pytest.mark.parametrize("mode", ["record", "tell", "stop"])
 def test_the_hook_does_the_claim_and_rewrites_the_command_to_print_the_result(world, ups, mode):
     up, _ = begin(world, ups, mode=mode, claim=None)
-    out, code, err = chook(world, "PreToolUse", mode, extra=bash(claim_line(world, CHOICE_DRAG, "make the drag handles", CS)))
+    out, code, err = chook(world, "PreToolUse", mode, extra=bash(claim_line(world, CHOICE_DRAG, "make the alert sounds", CS)))
     assert code == 0, err
     text, rc = printed(out)
-    assert rc == 0 and "Recorded the task" in text and "make the drag handles" in text and "3 of 3 steps accepted" in text
+    assert rc == 0 and "Recorded the task" in text and "make the alert sounds" in text and "3 of 3 steps accepted" in text
     w = work_of(world)
-    assert w["title"] == "make the drag handles" and w["choice"] == CHOICE_DRAG
+    assert w["title"] == "make the alert sounds" and w["choice"] == CHOICE_DRAG
     # the next file edit hangs from that Work, from the state the hook wrote
-    chook(world, "PostToolUse", mode, extra=patch("*** Add File: drag.py", "+x"))
-    assert files_of(world, w["work"]) == ["sub/drag.py"] or files_of(world, w["work"]) == ["drag.py"]
+    chook(world, "PostToolUse", mode, extra=patch("*** Add File: notify.swift", "+x"))
+    assert files_of(world, w["work"]) == ["sub/notify.swift"] or files_of(world, w["work"]) == ["notify.swift"]
     # no --session in the command: the hook's own session is the one
     out, _, _ = chook(world, "PreToolUse", mode, extra=bash(claim_line(world, CHOICE_MATCH, "second task")))
     assert "Recorded the task" in printed(out)[0]
@@ -608,7 +608,7 @@ def test_the_hook_does_note_and_note_link_under_the_codex_agent_and_reads_a_text
         assert (rc == 0) == ok, text
     assert "outside this working folder" in text
     # --person is not run for a Codex helper, and another session is refused as for claim
-    text, rc = printed(chook(world, "PreToolUse", extra=bash(line + " --person maya"))[0])
+    text, rc = printed(chook(world, "PreToolUse", extra=bash(line + " --person jonathan"))[0])
     assert rc == 1 and "--person" in text
     out, _, _ = chook(world, "PreToolUse", extra=bash(line.replace(CS, "somebody-else")))
     assert out["hookSpecificOutput"]["permissionDecision"] == "deny"
@@ -719,7 +719,7 @@ def test_codex_context_stays_under_six_thousand_characters_and_the_rest_follows(
 
 def test_a_folder_with_the_hooks_installed_still_counts_its_sessions_right(world, ups):
     top, sub = project(world)
-    done = cli("install", str(top), "--copy", str(world.laptop), "--person", MAYA, "--mode", "tell", "--codex", cwd=top)
+    done = cli("install", str(top), "--copy", str(world.laptop), "--person", JONATHAN, "--mode", "tell", "--codex", cwd=top)
     assert done.returncode == 0, done.stderr
     assert (top / ".codex" / "relate-hooks" / "install.json").exists()
     env = {k: v for k, v in ENV.items() if k != hooks.SESSION_ENV}
@@ -860,12 +860,12 @@ def test_a_shell_call_does_not_make_git_write_the_index(world, ups):
 
 
 def _why(n):
-    return [{"way": "shared file", "file": f"src/file{i}.py", "dropped_titles": ["Drag-to-swap"]} for i in range(n)]
+    return [{"way": "shared file", "file": f"src/file{i}.py", "dropped_titles": ["Copy alerts"]} for i in range(n)]
 
 
-def entry_with(n_files, sentence="Volunteers sign up by text message."):
-    return {"id": "version-laptop-v2", "signer": "maya", "at": "2026-12-05T11:02:00Z", "sentence": sentence,
-            "heard": False, "answer": "warning", "why": _why(n_files), "dropped": [{"id": "c", "title": "Calendar view"}]}
+def entry_with(n_files, sentence="You paste earlier copies from the keyboard."):
+    return {"id": "version-laptop-v2", "signer": "jonathan", "at": "2026-12-05T11:02:00Z", "sentence": sentence,
+            "heard": False, "answer": "warning", "why": _why(n_files), "dropped": [{"id": "c", "title": "Background saver"}]}
 
 
 def test_codex_shows_at_most_five_shared_file_reasons_and_cuts_middle_facts_over_the_cap(world, monkeypatch):
@@ -882,7 +882,7 @@ def test_codex_shows_at_most_five_shared_file_reasons_and_cuts_middle_facts_over
     cut = hooks.version_facts(entry_with(40, "Words " * 100), "agent", world.laptop, CS, codex=True)
     lines = cut.splitlines()
     assert len(cut) <= 1400
-    assert lines[0] == hooks.opening_text(entry_with(40)) and lines[1].startswith("Sentence from Maya, word for word:")
+    assert lines[0] == hooks.opening_text(entry_with(40)) and lines[1].startswith("Sentence from Jonathan, word for word:")
     assert lines[-1].startswith("This helper's own reading of this change") and "A change is current" not in cut
 
 

@@ -61,8 +61,8 @@ def test_no_parts_and_no_laptops():
 
 
 def test_why_lines_and_names():
-    ans = assign(["p1", "p2"], {"a": L(left=5), "b": L("unknown")}, {"p1": "Shift sign-up"})
-    assert ans["a"]["why"] == "Shift sign-up is the next open part in the plan, and this laptop has room."
+    ans = assign(["p1", "p2"], {"a": L(left=5), "b": L("unknown")}, {"p1": "Pin search"})
+    assert ans["a"]["why"] == "Pin search is the next open part in the plan, and this laptop has room."
     assert ans["b"]["why"] == ("p2 is the next open part in the plan, and this laptop's room is "
                                "not known, so it still takes work.")
 

@@ -57,7 +57,7 @@ def rows(world, statement, **params):
 def third():
     return build_statement(JONATHAN, "laptop", "version-laptop-v3", "idea-laptop-i1",
                            "the keyboard row is dropped too; copies are listed on the laptop", "the keyboard needs Full Access",
-                           "version-laptop-v2", ("choice-laptop-matching",), ("choice-laptop-texts",), [])
+                           "version-laptop-v2", ("choice-laptop-history",), ("choice-laptop-keyboardrow",), [])
 
 
 def run_session(world, folder, label, choice, title, next_text, next_version):
@@ -183,8 +183,8 @@ def main(root: Path) -> int:
         say(inst.stdout.strip())
         say(subprocess.run([sys.executable, "-m", "gatekeeper.hooks", "status", str(two)], capture_output=True, text=True,
                            env=ENV).stdout.strip())
-        a = run_session(world, proj, "folder 1", "choice-laptop-drag", "alert badge", second(), "version-laptop-v2")
-        b = run_session(world, two, "folder 2", "choice-laptop-texts", "keyboard row", third(), "version-laptop-v3")
+        a = run_session(world, proj, "folder 1", "choice-laptop-copyalerts", "alert badge", second(), "version-laptop-v2")
+        b = run_session(world, two, "folder 2", "choice-laptop-keyboardrow", "keyboard row", third(), "version-laptop-v3")
         ok = a and b
         say(f"OVERALL: {'PASS' if ok else 'FAIL'}: {int(a) + int(b)} of 2 working folders showed a real helper hearing a signed change")
     finally:
