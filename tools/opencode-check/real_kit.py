@@ -267,10 +267,11 @@ def scenario(name, c, world):
     if name in ("wake", "oldkit"):
         return [sh(claim_of(world, TEXTS_CHOICE, "text messages")), {"text": "Task recorded. Ready (stand-in)."},
                 {"text": "Heard it (stand-in): the plan changed; I will not start new work."}]
-    if name == "child":  # replies go out in request order: the parent runs the task tool, the child claims and ends, the parent ends, the wake
+    if name == "child":  # replies go out in request order: the parent runs the task tool, the child claims, then plain texts (the child
+        # ends, the parent ends, OpenCode tells the parent the child went idle), then the wake
         return [{"tool": "subagent", "args": {"agent": "general", "description": "child job", "prompt": "take the task"}},
-                sh(claim_of(world, TEXTS_CHOICE, "text messages")), {"text": "Child done (stand-in)."},
-                {"text": "Parent done (stand-in)."}, {"text": "Heard it (stand-in): the plan changed; I will not start new work."}]
+                sh(claim_of(world)), {"text": "Done (stand-in)."}, {"text": "Done (stand-in)."}, {"text": "Done (stand-in)."},
+                {"text": "Heard it (stand-in): the plan changed; I will not start new work."}]
     raise ValueError(name)
 
 
@@ -595,22 +596,28 @@ def judge(name, c: Case, world, proj, result, t_sign):
         result["child_sessions"], result["parent_sessions"] = sorted(ids), sorted(parents)
         ok["a_child_was_seen"] = len(ids) == 1 and len(parents) == 1
         child, parent = (sorted(ids) or [""])[0], (sorted(parents) or [""])[0]
-        waits = [x for x in calls if x["kind"] == "wait"]
+        waits = [x for x in calls if x["kind"] == "wait" and "--help" not in x["argv"]]  # the plugin's own `wait --help` question is not a waiter
         result["wait_calls"] = [{k: x[k] for k in ("file", "session", "parent", "start", "end", "exit")} for x in waits]
         ok["no_waiter_for_the_child"] = bool(child) and not any(x["session"] == child for x in waits)
         ok["waiters_only_for_the_parent"] = bool(waits) and all(x["session"] == parent for x in waits)
         agents = g["agents"] if not isinstance(g["agents"], dict) else []
         result["agents"] = agents
-        ok["one_agent"] = len(agents) == 1
-        ok["no_agent_named_after_the_child"] = bool(child) and not any(child[-8:] in (a["name"] or "") or child in (a["id"] or "") for a in agents)
-        ok["agent_is_opencode_typed"] = bool(agents) and all(a["tool"] == hooks.OPENCODE_TOOL for a in agents)
+        # a child's own start gives the hook program a helper of its own under the parent (`project PARENT (CHILD6)`, by design in
+        # `hooks.py`); what must not exist is a top-level Agent named after the child (what a waiter made) or a claude-code one
+        result["child_inner_helper_agents"] = [a["name"] for a in agents if "(" in (a["name"] or "")]
+        ok["no_top_level_agent_named_after_the_child"] = bool(child) and not any(child[-8:] in (a["name"] or "") and "(" not in a["name"] for a in agents)
+        ok["no_claude_code_agent"] = bool(agents) and all(a["tool"] == hooks.OPENCODE_TOOL for a in agents)
         sess = g["sessions"] if not isinstance(g["sessions"], dict) else []
-        ok["claim_under_the_parents_helper"] = bool(parent) and len(sess) == 1 and sess[0]["session"] in (parent, parent[-8:])
+        parent_agent = sess[0]["agent"] if len(sess) == 1 else None
+        ok["claim_under_the_parents_helper"] = bool(parent) and parent_agent is not None and sess[0]["session"] == parent
+        ok["work_taken_by_the_parents_helper"] = bool(g["took"]) and not isinstance(g["took"], dict) and all(r["agent"] == parent_agent for r in g["took"])
         ok["child_claim_ran"] = any(x["session"] == child and x["tool"] == "Bash" and "gatekeeper.hooks claim" in (rd_in(c, x) or "") for x in calls if x["kind"] == "run")
-        ok["child_not_prompted_before_version_2"] = result.get("requests_before_signing") == 4
+        n_pre = result.get("requests_before_signing") or 0
+        pre = [whole(reqs[k][1]) for k in sorted(reqs) if k <= n_pre]
+        ok["child_never_prompted_before_version_2"] = bool(pre) and not any(m in body for body in pre for m in WAKE_MARKS + (WAKE_READ_WORDS,))
         ok["parent_woken_without_keystroke"] = bool(result.get("woke_without_keystroke"))
-        r5 = reqs.get(5)
-        ok["wake_request_carries_version_2"] = bool(r5) and V2_WORDS in whole(r5[1]) and hooks.WAKE_READ in whole(r5[1])
+        rw = reqs.get(n_pre + 1)
+        ok["wake_request_carries_version_2"] = bool(rw) and V2_WORDS in whole(rw[1]) and hooks.WAKE_READ in whole(rw[1])
         ok["heard_version_2"] = any(r["version"] == V2 for r in g["heard"])
     if name == "oldkit":
         probes = [x for x in calls if x["kind"] == "wait"]
