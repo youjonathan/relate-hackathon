@@ -107,24 +107,45 @@ def finished_now(world):
     return endings.finished_in(lambda statement, params: rows(world, statement, **params))
 
 
-def test_a_resumed_subagent_is_told_and_not_finished_until_it_ends_again(world, ups):
+MARKS = ("MATCH (a:Agent {id: $a})-[:HEARD]->(h:Heard) WHERE NOT EXISTS { MATCH (h)-[:OF]->() } "
+         "RETURN h.id AS id ORDER BY id")
+
+
+def test_a_resumed_subagent_on_the_same_work_is_not_finished_while_a_new_version_waits_unheard(world, ups):
     up = begin(world, ups)
     assert claim(world, CHOICE_DRAG, "drag handles").returncode == 0
-    inner_works(world)
-    sign(world, up, second())
-    time.sleep(1.1)                                     # the times are whole seconds: the activity must come after the end
+    inner_works(world)                                  # hears the first version
+    time.sleep(1.1)                                     # the times are whole seconds
     hook(world, "SubagentStop", extra=INNER)
     sub = agent(inner="sub-1")
     assert set(finished_now(world)) == {sub}
     assert [e["item"] for e in ended_of(world)] == [hooks.ended_item_id("laptop", sub)]
+    assert rows(world, MARKS, a=sub) == []              # an end alone writes no mark
     time.sleep(1.1)
-    out = inner_works(world, "inner2.py")               # resumed: a moment other than its end
+    out = inner_works(world, "inner2.py")               # resumed: a moment other than its end, on the same Work
     assert "stop:" in context(out) or "Volunteers sign up" in context(out)   # still told, as a running sub-helper is
-    assert finished_now(world) == {}                    # its end is before its latest activity
-    assert hook(world, "SubagentStop", extra=INNER)[0] is None
-    got = ended_of(world)
-    assert sorted(e["item"] for e in got) == sorted([hooks.ended_item_id("laptop", sub), hooks.ended_item_id("laptop", sub, 1)])
+    assert [r["id"] for r in rows(world, MARKS, a=sub)] == [hooks.resume_item_id("laptop", sub, 1)]
+    sign(world, up, second())                           # a new version it has not heard yet
+    assert finished_now(world) == {}                    # running again, so counted as not heard, not finished
+    assert hook(world, "SubagentStop", extra=INNER)[0] is None   # nothing printed on the second end
+    assert sorted(e["item"] for e in ended_of(world)) == sorted(
+        [hooks.ended_item_id("laptop", sub), hooks.ended_item_id("laptop", sub, 1)])
     assert set(finished_now(world)) == {sub}            # finished again, by the newer end
     assert hook(world, "SubagentStop", extra=INNER)[0] is None
     assert len(ended_of(world)) == 2                    # a repeated end with nothing in between writes nothing
+    assert len(rows(world, MARKS, a=sub)) == 1          # one mark per resume
+    up.stop()
+
+
+def test_the_resume_mark_prints_nothing_and_a_main_session_end_is_no_resume(world, ups):
+    up = begin(world, ups)
+    inner_works(world)
+    hook(world, "SubagentStop", extra=INNER)
+    sub = agent(inner="sub-1")
+    out, code, _ = hook(world, "SessionEnd", extra=INNER)   # an end-type moment is never a resume
+    assert code == 0 and out is None
+    assert rows(world, MARKS, a=sub) == []
+    time.sleep(1.1)
+    inner_works(world, "inner2.py")
+    assert len(rows(world, MARKS, a=sub)) == 1
     up.stop()

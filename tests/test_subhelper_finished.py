@@ -70,6 +70,7 @@ def test_a_finished_subhelper_that_has_not_heard_is_out_of_every_count(world):
     assert "0 of 0 have heard " + V1 in helpers["coverage"]
     assert SUB not in {p["helper"] for p in graph["paths"]} and SUB not in {i["id"] for i in graph["items"]}
     assert "1 finished sub-helper left out" in graph["coverage"]
+    assert ended_things(graph) == ([], [])         # its Ended item and the ENDED link are gone with it
     assert "helper-sub" not in try_text(world, True) and "helper-sub" not in try_text(world, False)
     assert "0 of 0 helpers with work sorted" in try_text(world, True)
 
@@ -112,9 +113,10 @@ def test_an_ended_main_session_is_counted_as_before(world):
 
 
 def resume(laptop, agent, tag, at=LATER):
-    """The sub-helper takes more work after its end, as a resumed one does."""
-    for action, body in [("add_item", {"kind": "Work", "item_id": "work-laptop-" + tag + "-again", "fields": {"title": "More", "at": at}}),
-                         ("add_link", {"link": "TOOK", "from_id": agent, "to_id": "work-laptop-" + tag + "-again"})]:
+    """The resumed sub-helper's mark, as the hook writes it (`hooks.resume_item_id`): a dated Heard of no version, linked
+    HEARD from the Agent. Its Work and its TOOK link stay as they were: it works on the same Work."""
+    for action, body in [("add_item", {"kind": "Heard", "item_id": "heard-laptop-" + tag + "-resumed", "fields": {"at": at}}),
+                         ("add_link", {"link": "HEARD", "from_id": agent, "to_id": "heard-laptop-" + tag + "-resumed"})]:
         assert laptop.submit(L, dict(body, action=action)).outcome == "accepted", (action, body)
 
 
@@ -124,7 +126,35 @@ def end_again(laptop, agent, tag, at=AGAIN):
         assert laptop.submit(L, dict(body, action=action)).outcome == "accepted", (action, body)
 
 
-def test_a_resumed_subhelper_is_counted_again_until_it_ends_again(world):
+def ended_things(graph):
+    """The Ended items and ENDED links the graph draws."""
+    return ([i["id"] for i in graph["items"] if i["kind"] == "Ended"], [e for e in graph["links"] if e["link"] == "ENDED"])
+
+
+def test_a_resumed_subhelper_on_the_same_work_has_not_heard_the_change_and_is_counted(world):
+    laptop = with_idea(world)
+    make_agent(laptop, SUB, "sub", heard=True, ended=True)   # heard v1, ended; the Work it took is the one it is still on
+    laptop.close()
+    _, helpers, _ = reads(world)
+    assert row_of(helpers, SUB)["finished"] == {"at": ENDED_AT, "out_of": []}
+    laptop = world.open(world.laptop)
+    resume(laptop, SUB, "sub")                     # resumed: no new Work, only the mark; it has not heard anything new yet
+    laptop.close()
+    change, helpers, graph = reads(world)
+    assert row_of(helpers, SUB)["finished"] is None
+    assert [h["id"] for h in change["helpers"]] == [SUB]
+    assert SUB in {p["helper"] for p in graph["paths"]}
+    assert not any("resumed" in i["id"] for i in graph["items"])        # the mark is no lone dot on the graph
+    assert not any("resumed" in e["from"] + e["to"] for e in graph["links"])
+    assert "helper-sub" in try_text(world, True)
+    laptop = world.open(world.laptop)
+    end_again(laptop, SUB, "sub")                  # its second end is the latest
+    laptop.close()
+    change, helpers, graph = reads(world)
+    assert row_of(helpers, SUB)["finished"] == {"at": AGAIN, "out_of": []}   # finished again; it heard v1, so it stays in as heard
+
+
+def test_a_resumed_subhelper_that_never_heard_is_counted_until_it_ends_again(world):
     laptop = with_idea(world)
     make_agent(laptop, SUB, "sub", ended=True)
     resume(laptop, SUB, "sub")                     # active after its end: running again
@@ -142,6 +172,8 @@ def test_a_resumed_subhelper_is_counted_again_until_it_ends_again(world):
     assert change["helpers"] == [] and row_of(helpers, SUB)["finished"] == {"at": AGAIN, "out_of": [V1]}
     assert "0 of 0 have heard " + V1 in helpers["coverage"]
     assert SUB not in {p["helper"] for p in graph["paths"]}
+    assert ended_things(graph) == ([], [])         # both Ended items and their ENDED links went with it
+    assert not any(SUB in e["from"] + e["to"] for e in graph["links"])
 
 
 def test_finished_in_compares_the_latest_end_with_the_latest_activity():
