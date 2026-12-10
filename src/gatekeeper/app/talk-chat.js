@@ -26,6 +26,7 @@
   var NOT_SENT = 'That did not go through. Try again.';
   var BRIEF = 'Brief: ';
   var REASSIGN = 'Reassign';   // stand-in words (picks page)
+  var STOP = 'Stop';   // stand-in words (picks page)
   var CHEVRON = {   // the V1 drawing's own chevrons: right (folded), down (open)
     right: '<svg class="tc-chev" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3.8 2.2L6.6 5 3.8 7.8"/></svg>',
     down: '<svg class="tc-chev" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2.2 3.8L5 6.6 7.8 3.8"/></svg>'
@@ -196,6 +197,7 @@
     var links = '';
     if (live && a.edit && a.edit.opener && !editing) links += '<button type="button" class="tc-link" data-tc-open="' + esc(a.id) + '">' + nb(a.edit.opener) + '</button>';
     if (act.reassign) links += '<button type="button" class="tc-link" data-tc-reassign="' + esc(a.id) + '">' + REASSIGN + '</button>';
+    if (act.stop) links += '<button type="button" class="tc-link" data-tc-stop="' + esc(a.id) + '">' + STOP + '</button>';
     (a.buttons || []).forEach(function (b) {
       if (b.kind === 'open' && safeHref(b.href)) links += '<a class="tc-link" href="' + esc(safeHref(b.href)) + '">' + nb(b.label) + '</a>';
     });
@@ -296,6 +298,13 @@
     try { box.setSelectionRange(words.length, words.length); } catch (x) { /* not a text field */ }
   }
 
+  // "Stop" on a running research run: the run is asked to stop (POST /api/research/crew/stop) and the feed is read again
+  function stopRun(S, id) {
+    if (!findMessage(S, id)) return;
+    var done = function () { return refreshFeed(S); };
+    App.post('/api/research/crew/stop', {}).then(done, done);
+  }
+
   function tap(S, msgId, btnId) {
     var m = findMessage(S, msgId);
     if (!m || S.pending[msgId]) return;
@@ -335,6 +344,8 @@
         if (l) { var lid = 'line:' + l.getAttribute('data-tc-line'); OPEN[lid] = !OPEN[lid]; draw(S); return; }
         var r = c('[data-tc-row]');
         if (r) { var rid = 'row:' + r.getAttribute('data-tc-row'); OPEN[rid] = !OPEN[rid]; draw(S); return; }
+        var st = c('[data-tc-stop]');
+        if (st) { stopRun(S, st.getAttribute('data-tc-stop')); return; }
         var g = c('[data-tc-reassign]');
         if (g) { reassign(S, g.getAttribute('data-tc-reassign')); return; }
         var o = c('[data-tc-open]');

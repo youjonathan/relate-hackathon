@@ -141,7 +141,7 @@
     ui.busy = true; ui.err = '';
     App.post('/api/talk', body).then(function (r) {
       ui.busy = false;
-      if (r.status === 202 && r.body && r.body.id) { ui.text = ''; ui.err = ''; ui.quote = null; ui.picked = []; reload(); }
+      if (r.status === 202 && r.body && r.body.id) { ui.text = ''; ui.err = ''; ui.quote = null; setPicked([]); reload(); }
       else ui.err = (r.body && r.body.reason) || REASONS[r.status] || 'The server answered ' + r.status + '.';
       App.redraw();
     }, function () { ui.busy = false; ui.err = 'The server could not be reached.'; App.redraw(); });
@@ -192,13 +192,21 @@
     var box = typeof document !== 'undefined' && document.getElementById ? document.getElementById('td-in') : null;
     if (box && box.focus) { try { box.focus(); } catch (x) { /* not a field */ } }
   }
+  // the chips changed: the shelf mirrors them (`relate:shelf-pick`, `{reports: [ids]}`, also when they are none); nothing is sent when they are as they were
+  function setPicked(ids) {
+    var same = ids.length === ui.picked.length && ids.every(function (x, i) { return x === ui.picked[i]; });
+    ui.picked = ids;
+    if (same) return;
+    try {
+      if (typeof CustomEvent === 'function' && typeof window !== 'undefined' && window.dispatchEvent) window.dispatchEvent(new CustomEvent('relate:shelf-pick', { detail: { reports: ids.slice() } }));
+    } catch (x) { /* the shelf is not on this screen */ }
+  }
   function takePicks(d) {
     var ids = d && Array.isArray(d.reports) ? d.reports.filter(function (i) { return typeof i === 'string' && i; }) : [];
-    if (!ids.length) return;
-    ui.picked = ids.slice(0, 6);
-    if (!isOpen()) setOpen(true);
+    setPicked(ids.slice(0, 6));   // an empty list clears the chips
+    if (ui.picked.length && !isOpen()) setOpen(true);
     App.redraw();
-    nameThe(ui.picked);
+    if (ui.picked.length) nameThe(ui.picked);
   }
 
   function footHtml() {
@@ -302,7 +310,7 @@
     else if (what === 'show') { setOpen(true); App.redraw(); }
     else if (what === 'ask') ask();
     else if (what === 'unquote') { ui.quote = null; App.redraw(); }
-    else if (what === 'unpick') { var id = t.getAttribute('data-id'); ui.picked = ui.picked.filter(function (x) { return x !== id; }); App.redraw(); }
+    else if (what === 'unpick') { var id = t.getAttribute('data-id'); setPicked(ui.picked.filter(function (x) { return x !== id; })); App.redraw(); }
   }
   function onInput(e) {
     var t = target(e);

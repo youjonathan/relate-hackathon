@@ -132,13 +132,18 @@ def test_the_stand_in_asks_for_research_follows_up_a_named_or_quoted_report_and_
 # ---- TalkWrites ----
 class FakeCrew:
     def __init__(self):
-        self.calls, self.fail = [], None
+        self.calls, self.fail, self.shared = [], None, []
+        self.answer = (202, {"started": True, "why": ""})   # `CrewWrites.start_from_talk` answers `{started, why}`
 
     def start_from_talk(self, *args):
         self.calls.append(("start", args))
         if self.fail:
             raise self.fail
-        return 202, {"ok": True, "run": None, "pid": 1}
+        return self.answer
+
+    def share(self, body):
+        self.shared.append(body)
+        return 200, {"ok": True}
 
     def compare_writeup(self, *args):
         self.calls.append(("compare", args))
@@ -301,8 +306,9 @@ def run(jobs, report="", running=True):
     return {"id": "run-1", "at": "2026-12-10T12:00:05Z", "turn": TURN, "report": report, "running": running, "jobs": jobs}
 
 
-JOBS = [{"name": "Clipboard history", "status": "running", "done": 2, "total": 4}, {"name": "Image handling", "status": "done", "done": 3, "total": 3},
-        {"name": "Copy alerts", "status": "running", "done": 0, "total": 2}]
+JOBS = [{"name": "rules", "topic": "Clipboard history", "status": "running", "done": 2, "total": 4},
+        {"name": "field", "topic": "Image handling", "status": "done", "done": 3, "total": 3},
+        {"name": "problem", "topic": "Copy alerts", "status": "running", "done": 0, "total": 2}]
 
 
 def test_the_researchers_are_one_row_each_under_one_line_that_says_how_many_and_on_what():
@@ -315,12 +321,12 @@ def test_the_researchers_are_one_row_each_under_one_line_that_says_how_many_and_
 
 
 def test_the_rows_say_how_far_along_only_while_it_runs_and_a_stopped_researcher_says_so():
-    done = talkacts.research_messages(inputs([turn()], {"reports": [], "runs": [run([{"name": "A", "status": "done", "done": 4, "total": 4}], report="report-1", running=False)]}))
+    done = talkacts.research_messages(inputs([turn()], {"reports": [], "runs": [run([{"name": "rules", "topic": "A", "status": "done", "done": 4, "total": 4}], report="report-1", running=False)]}))
     assert [m["text"] for m in done] == ["A: finished"]
-    stopped = talkacts.research_messages(inputs([turn()], {"reports": [], "runs": [run([{"name": "A", "status": "stopped", "done": 1, "total": 4}])]}))
+    stopped = talkacts.research_messages(inputs([turn()], {"reports": [], "runs": [run([{"name": "rules", "topic": "A", "status": "stopped", "done": 1, "total": 4}])]}))
     assert stopped[0]["text"] == "A: stopped"
     bare = talkacts.research_messages(inputs([turn()], {"reports": [], "runs": [run([])]}))
-    assert [m["text"] for m in bare] == ["Looking into look into images: starting"]
+    assert [m["text"] for m in bare] == ["look into images: starting"]
 
 
 def test_a_run_with_one_researcher_says_one_researcher_and_the_topic_is_cut_when_long():
@@ -428,3 +434,160 @@ def test_the_shelf_reads_parse_on_a_copy_with_the_shelfs_kinds_and_answer_nothin
 
 def test_a_report_written_before_the_shelf_is_titled_by_its_day():
     assert talkrecords._day_title("2026-12-09T10:00:00Z") == "Research of 9 December" and talkrecords._day_title("") == "Research"
+
+
+# ---- the review fixes (R4, R5, R7 to R12) ----
+def test_a_start_the_crew_says_it_did_not_make_is_one_quiet_line_and_records_no_research(tw):
+    tw.crew.answer = (200, {"started": False, "why": "a crew run of this copy is already running"})
+    done = finish(tw, "research images", want("ask", "images"))
+    assert done["research_problem"] == "Research didn't start: a crew run of this copy is already running"
+    assert "research" not in done and done["shared"] is True
+    t = tw._shown(done, True, "")
+    assert talkchat.turn_messages({**t, "answered": True}, JONATHAN)[1]["note"].endswith("Research didn't start: a crew run of this copy is already running")
+    tw.crew.answer = (202, {"started": True, "why": ""})
+    started = finish(tw, "research images", want("ask", "images"))
+    assert started["research"]["kind"] == "ask" and not started.get("research_problem")
+
+
+def test_a_run_that_never_appeared_after_the_runner_refused_is_a_quiet_line_in_the_turns_group():
+    found = {"reports": [], "runs": [], "refused": {TURN: "the claude command was not found"}}
+    made = talkacts.research_messages(inputs([turn(research={"kind": "ask", "question": "images"})], found))
+    assert [m["text"] for m in made] == ["Research didn't start: the claude command was not found"]
+    assert talkacts.fold(made)[0]["summary"] == "Research didn't start: the claude command was not found"
+    assert talkacts.research_messages(inputs([], found)) == []   # a turn this feed does not have
+
+
+def test_the_refusal_belongs_to_the_newest_asked_turn_that_has_no_run(monkeypatch, tmp_path):
+    from gatekeeper import crewwrites, talkchatwrites
+    chat = talkchatwrites.TalkChatWrites.__new__(talkchatwrites.TalkChatWrites)
+    chat.root = tmp_path
+    monkeypatch.setattr(crewwrites, "last_error", lambda root: "no claude")
+    asked = lambda i: {"id": i, "research": {"kind": "ask"}}   # noqa: E731
+    assert chat._refused([asked("a"), asked("b")], [{"turn": "a"}]) == {"b": "no claude"}
+    assert chat._refused([asked("a")], [{"turn": "a"}]) == {} and chat._refused([{"id": "c", "research": None}], []) == {}
+    monkeypatch.setattr(crewwrites, "last_error", lambda root: None)   # the runner is still starting, or left nothing
+    assert chat._refused([asked("a")], []) == {}
+
+
+def test_the_words_kept_as_a_view_are_one_line_cut_at_a_word_to_500_characters(tw):
+    long = "this feels overhyped\n\n" + "word " * 200
+    done = finish(tw, long, want("view"), quote={**QUOTE, "by": JONATHAN, "words": ""})
+    kept = tw.quotes[0][5]
+    assert "\n" not in kept and len(kept) <= 500 and kept.endswith("word…") and kept.startswith("this feels overhyped word word")
+    assert done["quote"]["words"] == kept
+    short = finish(tw, "line one\n  line two", want("view"), quote={**QUOTE, "by": JONATHAN, "words": ""})
+    assert tw.quotes[-1][5] == "line one line two" and short["quote"]["words"] == "line one line two"
+    exact = "x" * 500
+    assert talkwrites.TalkWrites._view_words(exact) == exact and talkwrites.TalkWrites._view_words("x" * 501) == "x" * 499 + "…"
+
+
+def test_a_running_run_says_when_it_stops_by_itself_and_has_a_stop_link_and_a_finished_one_has_neither():
+    running = {**run(JOBS), "rules": {"minutes": 20, "cap_usd": 5}}
+    made = talkacts.research_messages(inputs([turn()], {"reports": [], "runs": [running]}))
+    assert made and all(m["act"]["detail"] == "Stops by itself at 20 min or $5." and m["act"]["stop"] is True for m in made)
+    assert talkacts.stops_line({"minutes": 7.5, "cap_usd": 0.5}) == "Stops by itself at 7.5 min or $0.5."
+    unknown = talkacts.research_messages(inputs([turn()], {"reports": [], "runs": [run(JOBS)]}))   # rules not known: the link stays, no line
+    assert all(m["act"]["detail"] == "" and m["act"]["stop"] is True for m in unknown) and talkacts.stops_line({"minutes": None}) == ""
+    done = talkacts.research_messages(inputs([turn()], {"reports": [], "runs": [{**running, "running": False, "report": "report-1"}]}))
+    assert all(m["act"]["detail"] == "" and "stop" not in m["act"] for m in done)
+    assert talkacts.fold(made)[0]["acts"][0]["act"]["stop"] is True   # it survives folding
+
+
+def test_a_researcher_row_says_what_it_looks_into_never_the_jobs_own_name():
+    jobs = [{"name": "rules"}, {"name": "field"}, {"name": "problem"}, {"name": "judge"},
+            {"name": "review-1", "items": ["a case made on part choice-1 (Pins)", "a case made on the idea as a whole"]},
+            {"name": "review-2", "items": ["a case made on the idea as a whole"]},
+            {"name": "other", "items": ["a first checklist item"]}, {"name": "other"},
+            {"name": "rules", "topic": "  its own\ntopic "}]
+    rows = [m["text"] for m in talkacts.research_messages(inputs([turn()], {"reports": [], "runs": [run(jobs, running=False)]}))]
+    assert rows == ["the event's rules and judges: finished", "the closest entries and the ideas nobody took: finished",
+                    "first-hand accounts of the problem: finished", "evidence for each scoring line: finished", "the case for Pins: finished",
+                    "the case for the idea: finished", "a first checklist item: finished", "the question: finished", "its own topic: finished"]
+    assert not any(n in " ".join(rows) for n in ("review-1", "review-2", "judge:"))
+
+
+def test_the_feeds_jobs_carry_the_run_record_topic_the_checklist_items_and_the_rules(monkeypatch, tmp_path):
+    from gatekeeper import talkchatwrites
+    chat = talkchatwrites.TalkChatWrites.__new__(talkchatwrites.TalkChatWrites)
+    chat.person, chat.data, chat.root = JONATHAN, None, tmp_path
+    live = {"id": "run-1", "running": True, "rules": {"minutes": 20, "cap_usd": 5},
+            "jobs": [{"name": "field", "topic": "rival entries", "status": "running", "checklist": [{"item": "one", "done": True}, {"item": "two", "done": False}]}]}
+    monkeypatch.setattr(talkrecords, "read_research", lambda data: {"reports": [], "runs": [{"id": "run-1", "at": "", "turn": TURN, "report": ""}]})
+    chat.data = SimpleNamespace(research=lambda person: {"runs": [live]})
+    got = chat._research(chat.data, [{"id": TURN}])
+    assert got["runs"][0]["rules"] == {"minutes": 20, "cap_usd": 5} and got["runs"][0]["running"] is True
+    assert got["runs"][0]["jobs"] == [{"name": "field", "topic": "rival entries", "status": "running", "items": ["one", "two"], "done": 1, "total": 2}]
+
+
+def test_a_report_fact_line_has_no_footnote_marks():
+    line = talk.report_line({**REPORTS[0], "short": "Clipboard apps keep a history.[^note-1] Pins do too [^note-2].\nThey last."})
+    assert "[^" not in line and line.endswith("Clipboard apps keep a history. Pins do too. They last.")
+
+
+def local_item():
+    return {"id": "local-note:n1", "key": "k1", "kind": "local-note", "title": "Share “Praise” with the team, or keep it here",
+            "why": "It names people: shared only if you say so", "at": "", "opens": "", "parts": [], "helper_waiting": False, "note": "n1"}
+
+
+def test_a_kept_note_in_talk_has_its_own_two_actions_and_opens_nothing():
+    found = {"item": local_item(), "more": 0, "happened": "", "for": [], "question": None, "items": []}
+    item = talkchat.queue_item(SimpleNamespace(found=found))
+    assert [(b["id"], b["label"], b["kind"]) for b in item.buttons] == [("share", "Share with the team", "reply"), ("keep", "Keep it here", "reply")]
+    old = {**local_item(), "opens": "#/research"}
+    assert not any(b["kind"] == "open" for b in talkchat.queue_item(SimpleNamespace(found={**found, "item": old})).buttons)
+    other = {**local_item(), "kind": "marks", "opens": "#/event"}   # another item keeps its Open and Not yet
+    assert [b["id"] for b in talkchat.queue_item(SimpleNamespace(found={**found, "item": other})).buttons] == ["open", "notyet"]
+
+
+def test_sharing_a_kept_note_in_talk_calls_the_research_share_and_keeping_it_only_hides_the_item(monkeypatch, tmp_path):
+    from gatekeeper import talknext, talkchatwrites
+    chat = talkchatwrites.TalkChatWrites.__new__(talkchatwrites.TalkChatWrites)
+    crew = FakeCrew()
+    chat.root, chat.person, chat.data, chat.talk = tmp_path, JONATHAN, None, SimpleNamespace(_crew=lambda: crew)
+    monkeypatch.setattr(talknext, "next_thing", lambda data, person, state: {"item": local_item(), "more": 0, "question": None})
+    monkeypatch.setattr(talknext, "write_state", lambda *a: None)
+    nstate = {"dismissed": {}}
+    assert chat._next("k1", "keep", nstate) is None and crew.shared == [] and "k1" in nstate["dismissed"]
+    nstate = {"dismissed": {}}
+    assert chat._next("k1", "share", nstate) is None and crew.shared == [{"note": "n1"}] and "k1" in nstate["dismissed"]
+    with pytest.raises(WriteError) as e:
+        chat._next("k1", "other", {"dismissed": {}})
+    assert e.value.status == 404
+    with pytest.raises(WriteError) as e:   # a different item is waiting now
+        chat._next("k2", "share", {"dismissed": {}})
+    assert e.value.status == 409 and len(crew.shared) == 1
+
+
+def test_a_report_may_be_rested_on_only_where_the_helper_slip_in_force_has_the_line(monkeypatch, tmp_path):
+    from gatekeeper import copy as copymod, slips
+    kinds = SimpleNamespace(links={"RESTS_ON": {("TalkTurn", "ResearchReport")}})
+    held = [[]]
+    monkeypatch.setattr(research, "_kinds_in_force", lambda root: kinds)
+    monkeypatch.setattr(talkrecords, "_helper_name", lambda c: "helper-1")
+    monkeypatch.setattr(slips, "parse_grant", lambda line, k: SimpleNamespace(line=lambda: line))
+    monkeypatch.setattr(copymod.Copy, "open", staticmethod(lambda p: None))
+    monkeypatch.setattr(copymod, "load_slipbook", lambda c: (SimpleNamespace(current=lambda name: SimpleNamespace(grants=[SimpleNamespace(line=lambda l=l: l) for l in held[0]])), None))
+    assert talkrecords.rests_on_reports(tmp_path) is False   # the copy's kinds have the shelf, the slip is the older one
+    held[0] = [*talkrecords.SLIP_LINES]
+    assert talkrecords.rests_on_reports(tmp_path) is False
+    held[0] = [*talkrecords.SLIP_LINES, talkrecords.REPORT_REST_LINE]
+    assert talkrecords.rests_on_reports(tmp_path) is True
+    kinds.links = {"RESTS_ON": {("TalkTurn", "Version")}}   # the copy's kinds lack the link
+    assert talkrecords.rests_on_reports(tmp_path) is False
+    monkeypatch.setattr(talkrecords, "_helper_name", lambda c: None)
+    kinds.links = {"RESTS_ON": {("TalkTurn", "ResearchReport")}}
+    assert talkrecords.rests_on_reports(tmp_path) is False   # no helper running
+
+
+def test_the_facts_offer_report_lines_only_where_a_turn_may_rest_on_a_report(monkeypatch, tmp_path):
+    from test_talk_facts import played_until
+    from gatekeeper.pagedata import PageData
+    data = PageData(played_until(tmp_path, None))
+    try:
+        monkeypatch.setattr(talkrecords, "read_research", lambda d: {"reports": REPORTS, "runs": []})
+        for allowed in (False, True):
+            monkeypatch.setattr(talkrecords, "rests_on_reports", lambda root, allowed=allowed: allowed)
+            got = [f for f in talk.facts(data, []) if f["kind"] == "ResearchReport"]
+            assert [f["item"] for f in got] == (["report-1", "report-2"] if allowed else [])
+    finally:
+        data.close()

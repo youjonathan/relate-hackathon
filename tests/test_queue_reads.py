@@ -145,7 +145,7 @@ def test_a_note_kept_on_this_laptop_is_an_item_until_it_is_shared(world):
     kept_note(world)
     [n] = by_kind(ask(world))["local-note"]
     assert n["id"] == "local-note:researchnote-laptop-loc" and n["why"] == "It names people: shared only if you say so"
-    assert n["title"] == "Share “What a judge praised” with the team, or keep it here" and n["opens"] == "#/research"
+    assert n["title"] == "Share “What a judge praised” with the team, or keep it here" and n["opens"] == "" and n["note"] == "researchnote-laptop-loc"   # Talk draws its own two actions
     (world.laptop / "local-notes" / "researchnote-laptop-loc.json").unlink()   # shared: the file is gone
     assert "local-note" not in by_kind(ask(world))
 
