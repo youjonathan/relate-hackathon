@@ -106,6 +106,8 @@ PROBE = """() => {
 }"""
 
 # where the first message sits: the empty space above it, measured in the page (the body's own box, its padding, the first row, the scroll)
+DOCK_BOX = """() => { const r = document.querySelector('.td').getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; }"""
+
 MOON = """() => {
   const sky = document.body.classList.contains('sky-on') || !!document.querySelector('.sky-on');
   const b = document.querySelector('[data-tc-conv] .tc-me .tc-b');
@@ -122,7 +124,7 @@ GAP = """() => {
   const cs = getComputedStyle(body), ts = getComputedStyle(tc);
   return {gap: Math.round(fr.top - br.top), bodyTop: Math.round(br.top), bodyH: Math.round(br.height), padTop: cs.paddingTop, bodyDisplay: cs.display, bodyJustify: cs.justifyContent,
           scrollTop: Math.round(body.scrollTop), scrollH: body.scrollHeight, clientH: body.clientHeight, tcTop: Math.round(tr.top - br.top), tcH: Math.round(tr.height),
-          tcMin: ts.minHeight, tcJustify: ts.justifyContent, firstText: first.textContent.slice(0, 40), rows: tc.children.length};
+          maxRowGap: Math.round(Math.max(0, ...[...tc.children].slice(1).map((c, i) => c.getBoundingClientRect().top - tc.children[i].getBoundingClientRect().bottom))), tcMin: ts.minHeight, tcJustify: ts.justifyContent, firstText: first.textContent.slice(0, 40), rows: tc.children.length};
 }"""
 
 
@@ -130,6 +132,7 @@ def run(args):
     out = os.path.abspath(args.out_dir)
     os.makedirs(out, exist_ok=True)
     errors = []
+    boxes = {}
     iso_home = tempfile.mkdtemp(prefix="talk-check-home-", dir=os.environ.get("TMPDIR") or "/tmp")
     S.folders.append(iso_home)
     # the stand-in for Anthropic (no key, no real call)
@@ -243,7 +246,8 @@ def run(args):
                             " return !b || !b.closest('.tc-col').querySelector('.tc-pills'); }")
             check(gone, "after: the Keyboard row question's reply buttons are gone (the next item's, for Groundwork, may follow: %s)" % q["buttons"])
             pos = js(page, "() => { const all = [...document.querySelectorAll('[data-tc-conv] .tc-row')]; const f = re => all.findIndex(r => re.test(r.textContent));"
-                           " return [f(/Who takes Keyboard row/), f(/^emma-claude/), f(/Handed out/), f(/Next:/)]; }")
+                           " const mine = all.findIndex(r => r.classList.contains('tc-me') && r.textContent.trim().startsWith('emma-claude'));"
+                           " return [f(/Who takes Keyboard row/), mine, f(/Handed out/), f(/Next:/)]; }")
             check(0 <= pos[0] < pos[1] < pos[2] < pos[3], "after: the order is the question, his tap, the summary line, the 'Next' step (rows at %s)" % pos)
             check(q["briefAny"] == 0 and q["edits"] == 0 and q["links"] == [], "after: the folded line shows no brief, no box and no links (%d mentions)" % q["briefAny"])
             nxt = [b for b in q["says"] if b.startswith("Next:")]
@@ -254,6 +258,7 @@ def run(args):
                   "after: emma-claude is not offered again for Groundwork")
             check(q["dots"] <= 1, "after: at most one amber dot (%d on %s)" % (q["dots"], q["dotOn"]))
             shoot(page, out, "talk-after", "Product, after the tap: the summary line folded")
+            boxes["folded"] = js(page, DOCK_BOX)
 
             # 2a. the line opens: one plain row, object names brighter, a chevron, no icon
             page.click(".tc-sum")
@@ -277,17 +282,7 @@ def run(args):
             check(r["edits"] == 0 and r["briefAny"] == 0, "row: the brief box stays shut until 'Edit brief' (%d boxes)" % r["edits"])
             shoot(page, out, "talk-after-opened", "Product, the line opened and its first row opened: the brief, Edit brief, Reassign")
             ob = js(page, "() => { const b = document.querySelector('.tc-steps').getBoundingClientRect(); const x = document.querySelector('.td').getBoundingClientRect(); return {steps: [b.left, b.top, b.right, b.bottom], dock: [x.left, x.top, x.right, x.bottom]}; }")
-            with open(os.path.join(out, "proof-boxes.json"), "w", encoding="utf-8") as fh:
-                json.dump({"opened": ob}, fh)
-
-            # 2c. Edit brief opens the existing brief box inside the row
-            page.click('.tc-link:has-text("Edit brief")')
-            S.wait_until(lambda: js(page, PROBE)["edits"] == 1, "the brief box", 20, 0.2)
-            e = js(page, PROBE)
-            check(e["edits"] == 1 and e["briefAny"] == 1 and e["links"] == ["Reassign"], "row: 'Edit brief' opens the brief box inside the row (%d box, links %s)" % (e["edits"], e["links"]))
-            page.click('.tc-step')    # fold the row, then open it again: the box is closed with the row
-            page.click('.tc-step')
-            S.nap(0.4)
+            boxes["opened"] = js(page, DOCK_BOX)
 
             # 2d. Reassign puts its words in the Talk box
             page.click('.tc-link:has-text("Reassign")')
@@ -306,13 +301,13 @@ def run(args):
             check(g["edits"] == 0, "next: still no brief box before the tap")
             seq = js(page, "() => [...document.querySelectorAll('[data-tc-conv] .tc-row')].map(r => r.textContent.replace(/\\s+/g, ' ').trim())")
 
-            def at(prefix, start=0):
-                return next((i for i in range(start, len(seq)) if seq[i].startswith(prefix) or seq[i].endswith(prefix) or prefix in seq[i][:80]), -1)
+            def at(text, start=0, exact=False):
+                return next((i for i in range(start, len(seq)) if (seq[i] == text if exact else text in seq[i])), -1)
             i_q = at("Who takes Keyboard row?")
-            i_tap = at(tap, i_q + 1)
+            i_tap = at(tap, i_q + 1, True)
             i_handed = at("Handed out", i_tap + 1)
             i_next = at("Next:", i_handed + 1)
-            i_go = at("Go on", i_next + 1)
+            i_go = at("Go on", i_next + 1, True)
             i_gq = at("Who takes Groundwork?", i_go + 1)
             check(0 <= i_q < i_tap < i_handed < i_next < i_go < i_gq,
                   "order: the Keyboard row question, his tap, the summary line, 'Next', 'Go on', the Groundwork question (at %s)" % [i_q, i_tap, i_handed, i_next, i_go, i_gq])
@@ -322,6 +317,15 @@ def run(args):
                   "order: the answered Keyboard row question and the 'Next' turn have no live buttons")
             check(js(page, "() => document.querySelector('.tc-sum').getAttribute('aria-expanded') === 'true'"), "order: the opened line stays open across the next redraw")
             shoot(page, out, "talk-next", "Product, after Go on")
+
+            # 2c. Edit brief opens the existing brief box inside the row
+            page.click('.tc-link:has-text("Edit brief")')
+            S.wait_until(lambda: js(page, PROBE)["edits"] == 1, "the brief box", 20, 0.2)
+            e = js(page, PROBE)
+            check(e["edits"] == 1 and e["briefAny"] == 1 and e["links"] == ["Reassign"], "row: 'Edit brief' opens the brief box inside the row (%d box, links %s)" % (e["edits"], e["links"]))
+            page.click('.tc-step')    # fold the row, then open it again: the box is closed with the row
+            page.click('.tc-step')
+            S.nap(0.4)
 
             # 3. Jonathan's own chat
             page.click('.td-tab[data-tab="you"]')
@@ -376,11 +380,26 @@ def run(args):
             S.say("   measured, wide #/talk: %s" % json.dumps(g))
             check(g and g["gap"] <= 60, "wide: no large empty space above the first message (it starts %s px under the body's top edge)" % (g and g["gap"]))
             shoot(page, out, "talk-wide", "#/talk wide")
+            page.click('.td-tab[data-tab="you"]')
+            S.wait_until(lambda: js(page, PROBE)["conv"] == "you", "the You conversation (wide)", 20, 0.2)
+            S.nap(1.0)
+            gy = js(page, GAP)
+            S.say("   measured, wide #/talk, You: %s" % json.dumps(gy))
+            check(gy and gy["gap"] <= 60 and gy["maxRowGap"] <= 60, "wide: no large empty space above the first message in You either (starts %s px under the top edge, widest gap between rows %s)" % (gy and gy["gap"], gy and gy["maxRowGap"]))
+            shoot(page, out, "talk-wide-you", "#/talk wide, You")
+            page.click('.td-tab[data-tab="team"]')
+            S.wait_until(lambda: js(page, PROBE)["conv"] == "team", "the Team conversation (wide)", 20, 0.2)
+            S.nap(0.8)
+            # a person's longer message over the moon: the same bubble, wide enough to reach it, so the backing is seen where the moon is
+            page.evaluate("() => { const b = document.querySelector('[data-tc-conv] .tc-me .tc-b'); if (b) b.textContent = 'Give Keyboard row to emma-claude, and tell her the plan changed this morning'; }")
+            S.nap(0.3)
             moon = js(page, MOON)
             S.say("   the moon: %s" % json.dumps(moon))
             check(moon and moon["sky"], "wide: the sky is on, the moon is drawn behind the chat (%s)" % (moon,))
             check(moon and moon["bubbleSolid"] and moon["sumFill"], "wide: a person's bubble over the moon is solid and the summary box reads over it (%s)" % (moon,))
             shoot(page, out, "talk-wide-moon", "#/talk wide, the moon behind a person's bubble")
+            with open(os.path.join(out, "proof-boxes.json"), "w", encoding="utf-8") as fh:
+                json.dump(boxes, fh)
 
             # 7. a drafted change, opened in New change and left there (the stand-in drafts a cut for "drop <part>")
             before = len(S.get_json(port, "/api/changes")["changes"])
@@ -389,12 +408,18 @@ def run(args):
             settle_chat(page, "product (for the draft)")
             page.click('.td-tab[data-tab="team"]')   # a question asked in Team is shared, and its drafted change is shown there
             S.wait_until(lambda: js(page, PROBE)["conv"] == "team", "the Team conversation", 20, 0.2)
-            links = js(page, "() => document.querySelectorAll('.td a.tc-open').length")   # an earlier turn may hold one already: the new one is the last
+            drafts = js(page, "() => [...document.querySelectorAll('[data-tc-conv] .tc-sum')].filter(b => /drafted/i.test(b.textContent)).length")   # an earlier turn may hold one already: the new one is the last
             page.fill("#td-in", "Drop Pins")
             page.click('[data-td="ask"]')
-            S.wait_until(lambda: js(page, "() => document.querySelectorAll('.td a.tc-open').length") > links, "the drafted change's 'Open in New change' link", 60, 0.2)
-            href = js(page, "() => { var a = document.querySelectorAll('.td a.tc-open'); return a[a.length - 1].getAttribute('href'); }")
-            page.locator(".td a.tc-open").last.click()
+            S.wait_until(lambda: js(page, "() => [...document.querySelectorAll('[data-tc-conv] .tc-sum')].filter(b => /drafted/i.test(b.textContent)).length") > drafts, "the summary line 'Drafted 1 change'", 60, 0.2)
+            line = page.locator('[data-tc-conv] .tc-sum', has_text="rafted").last
+            if line.get_attribute("aria-expanded") != "true":
+                line.click()
+            page.locator('[data-tc-conv] .tc-step', has_text="Pins").last.click()   # the row opens to its link
+            link = page.locator('[data-tc-conv] a.tc-link:has-text("Open in New change")').last
+            link.wait_for(timeout=20000)
+            href = link.get_attribute("href")
+            link.click()
             S.wait_until(lambda: js(page, "() => location.hash").startswith("#/new/"), "New change to open the drafted change (the link went to %s)" % href, 60, 0.2)
             S.settled(page, {"sel": ['[data-nw="sg-all"]', '[data-nw="review"]']}, "New change (the drafted change)")
             S.nap(0.8)
