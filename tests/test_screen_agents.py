@@ -662,3 +662,38 @@ def test_the_choice_counts_for_nothing_once_the_switch_turns_off_while_it_was_ti
 def test_choosing_and_unchoosing_the_choice_keeps_a_part_tick():
     out = panel_run([pick("p-cal"), act("next"), act("next")], answer(takes_next=True))["screen"]
     assert re.search(r'ag-check on" role="checkbox" aria-checked="true" data-ag="pick" data-part="p-cal"', out)
+
+
+# ---- with the switch orchestrator_decides on: no Agents screen, only the review, reached from AI helpers ----
+
+def decided_run(hash_, files=(SCREEN,), ans=None, steps=()):
+    s = spec(ans if ans is not None else answer(agents=[agent()]), steps, hash_=hash_)
+    s["answers"]["/api/switches"] = {"overnight": True, "orchestrator_decides": True}
+    s["answers"]["/api/agents/run-1/1/diff"] = {"ok": True, "key": "run-1/1", "branch": "agent/run-1-1", "against": "allnighter/run-1",
+                                                "part": {"id": "p-cal", "title": "Calendar view", "note": "n", "done_when": None},
+                                                "files": [], "diff": "", "cut": False}
+    return run_app(s, *files)
+
+
+def test_with_the_switch_on_the_side_bar_has_no_agents_row_and_the_agents_address_opens_ai_helpers():
+    out = decided_run("#/agents", files=("screen-helpers.js", SCREEN))
+    assert 'data-go="#/agents"' not in out["sb"] and "Agents" not in text(out["sb"])
+    assert 'class="ni act" data-go="#/helpers"' in out["sb"]
+    assert "ag-wrap" not in out["screen"] and "Pull an all-nighter" not in out["tb"] + out["screen"]
+    assert text(out["tb"]).startswith("AI helpers")
+
+
+def test_with_the_switch_on_the_review_goes_back_to_ai_helpers_and_draws_no_settings_or_start():
+    out = decided_run("#/agents/run-1/1")
+    t = text(out["screen"])
+    assert "Back to AI helpers" in t and "Back to Agents" not in t
+    assert 'class="lk ag-back" data-go="#/helpers"' in out["screen"]
+    assert text(out["tb"]).startswith("AI helpers › Calendar view") and "Pull an all-nighter" not in out["tb"]
+    assert 'class="ni act" data-go="#/helpers"' in out["sb"] and 'data-go="#/agents"' not in out["sb"]
+    assert 'data-ag="start"' not in out["screen"] and "ag-panel" not in out["screen"] and "Done when" in t
+
+
+def test_with_the_switch_off_the_review_still_goes_back_to_agents():
+    out = run(answer(agents=[agent()]), hash_="#/agents/run-1/1")
+    assert "Back to Agents" in text(out["screen"]) and 'data-go="#/agents"' in out["sb"]
+    assert "Pull an all-nighter" in text(out["tb"])

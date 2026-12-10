@@ -25,6 +25,8 @@
   var busy = {};           // listing id -> true while its confirming or dropping is under way
   var said = {};           // listing id -> the plain reason the last Confirm or Drop was refused
   var ending = {};         // listed helper id -> true while its "End this listing" is waiting for the one confirm
+  var tonight = null;      // the newest GET /api/agents answer, read only while the switch orchestrator_decides is on
+  var tonightOn = false;   // the reading of it is going
   var asking = null;       // the watch on /api/questions, only while the questions switch is on (the raised clashes)
 
   function natural(a, b) { return String(a).localeCompare(String(b), undefined, { numeric: true }); }
@@ -198,6 +200,36 @@
     return '<div class="hp-lead"><div class="hp-q">' + (ver.sentence ? '“' + esc(ver.sentence) + '”' : '') + '</div><div class="hp-sub">' + esc(sub) + '</div></div>';
   }
 
+  // ---- tonight's run (switch orchestrator_decides) ----
+  // What All-Nighter chose for the newest run, its strip and the run's agents, each with the link to the review of its part.
+  // The strip, the state words and the review link come from the Agents screen's own functions (screen-agents.js).
+  function agentsDef() { return App.screenDef('agents'); }
+  function readTonight() {
+    if (tonightOn) return;
+    tonightOn = true;
+    (function again() {
+      if (!tonightOn) return;
+      fetch('/api/agents', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+        if (tonightOn && j && j.ok) { tonight = j; App.redraw(); }   // a 404 or 409 shows nothing new and no error
+      }).catch(function () { /* keep the last good answer */ }).then(function () { if (tonightOn) setTimeout(again, 4000); });
+    })();
+  }
+  function stopTonight() { tonightOn = false; tonight = null; }
+  function tonightHtml() {
+    var def = agentsDef(), run = tonight && tonight.run;
+    if (!def || !run) return '';
+    var list = (tonight.agents || []).filter(function (a) { return a.run === run.id; });
+    var line = tonight.choice && tonight.choice.line ? '<div class="hp-choice">' + esc(String(tonight.choice.line)) + '</div>' : '';
+    var h = '<div class="hp-tonight"><div class="hp-tlab">Tonight’s run</div>' + line + def.runStripHtml(run, 'hp');   // stand-in words (picks page)
+    list.slice().sort(function (a, b) { return a.n - b.n; }).forEach(function (a) {
+      h += '<div class="hp-trow"><span class="hp-tname">' + esc(String(a.name || U.programName(a.program))) + '</span>' +
+        '<span class="hp-prog hp-tprog">' + esc(U.programName(a.program)) + '</span>' +
+        '<span class="hp-tpart">' + esc(String(a.part && a.part.title || '')) + '</span>' + def.stateHtml(a) +
+        '<span class="lk hp-tgo" data-go="' + esc(def.reviewPath(a)) + '">Review changes</span></div>';   // stand-in words (picks page)
+    });
+    return h + '</div>';
+  }
+
   // ---- listings waiting to be confirmed ----
   // A person's listing of a helper that has no hooks is saved as an unsigned draft (`list-helper`). Each one is a row here
   // that says what confirming records; nothing is recorded until the person presses Confirm and uses their passkey.
@@ -311,7 +343,7 @@
 
   function tableHtml(ctx, list, selectedId) {
     var built = list.some(function (h) { return !!builtOf(ctx, h); });   // the column shows only when something is in it
-    var h = '<div class="tfull hp-table' + (built ? ' hp-hasbuilt' : '') + '"><div class="hp-col">' + leadHtml(ctx) + pendingHtml(ctx) +
+    var h = '<div class="tfull hp-table' + (built ? ' hp-hasbuilt' : '') + '"><div class="hp-col">' + leadHtml(ctx) + tonightHtml() + pendingHtml(ctx) +
       '<div class="th h6"><span>Helper</span><span>Task</span><span>What it heard</span>' + (built ? '<span>Built before it heard</span>' : '') + '</div>';
     groups(ctx, list).forEach(function (g) {
       h += '<div class="thd">' + ico(LAPTOP_ICON) + esc(g.name) + '<span class="n">' + g.list.length + '</span>' +
@@ -482,6 +514,7 @@
     ov = null;
     stopWatching();
     stopListings();
+    stopTonight();
     if (asking) asking.w.stop();
     asking = null;
     if (tb && tb.removeEventListener) tb.removeEventListener('click', onTopBar);
@@ -512,6 +545,7 @@
   }
 
   function draw(el, ctx) {
+    if (App.switchOn('orchestrator_decides')) readTonight(); else if (tonightOn) stopTonight();
     watchSorting(ctx);
     watchRaised();
     var id = ctx.params && ctx.params[0] ? ctx.params[0] : null;

@@ -560,3 +560,83 @@ def test_a_long_line_cannot_widen_the_table():
     rule = re.search(r"\.hp-told\{([^}]*)\}", css).group(1)
     assert "min-width:0" in rule and "overflow-wrap:anywhere" in rule
     assert "white-space:nowrap" not in re.search(r"\.hp-said\{([^}]*)\}", css).group(1)
+
+
+# ---- tonight's run (switch orchestrator_decides) ----
+
+CHOICE_LINE = "Building Calendar view until 7:00 AM, on 2 helpers, leaving each of you a tenth of your usage."
+TONIGHT_RUN = {"id": "run-1", "running": True, "started_at": "2026-12-05T22:00:00Z", "stopped_at": None, "stop_reason": None,
+               "ended_line": None, "until": "2026-12-06T07:00:00Z", "cap": {"kind": "hours", "value": 6}, "cap_text": "6 helper-hours",
+               "test": None, "helpers": 2, "parts": [], "usage_line": "1.5 of 6 helper-hours used", "integration_branch": "allnighter/run-1", "notes": []}
+
+
+def tonight_agent(n, run="run-1", name="emma-claude", program="claude", title="Calendar view", state="running", text_="Working"):
+    return {"key": "%s/%d" % (run, n), "run": run, "n": n, "name": name, "program": program, "program_name": "Claude Code",
+            "part": {"id": "p-%d" % n, "title": title}, "state": state, "state_text": text_}
+
+
+def tonight_spec(agents_answer, on=True, switches=None):
+    s = spec()
+    s["answers"]["/api/switches"] = switches if switches is not None else {"overnight": True, "orchestrator_decides": on}
+    s["answers"]["/api/agents"] = agents_answer
+    return s
+
+
+def tonight_answer(**kw):
+    a = {"ok": True, "run": TONIGHT_RUN, "choice": {"line": CHOICE_LINE, "why": {"helpers": "2 fit"}},
+         "agents": [tonight_agent(1), tonight_agent(2, name="matthew-codex-1", program="codex", title="Drag to swap", state="finished", text_="Finished its part"),
+                    tonight_agent(1, run="run-0", name="old", title="Old run")]}
+    a.update(kw)
+    return a
+
+
+def test_tonights_run_shows_the_choice_line_the_strip_and_a_row_for_each_agent_of_the_run():
+    out = go(tonight_spec(tonight_answer()), "screen-agents.js")
+    html = out["screen"]
+    sect = re.search(r'<div class="hp-tonight">.*?(?=<div class="th h6">)', html, re.S).group(0)
+    t = text(sect)
+    assert t.startswith("Tonight’s run " + CHOICE_LINE + " All-Nighter is running: it stops at 07:00, at the cap of 6 helper-hours. Used so far: 1.5 of 6 helper-hours used.")
+    assert "emma-claude" in t and "matthew-codex-1" in t and "Working" in t and "Finished its part" in t and "Calendar view" in t
+    assert "Old run" not in t and t.count("Review changes") == 2
+    assert 'data-go="#/agents/run-1/1"' in sect and 'data-go="#/agents/run-1/2"' in sect
+    assert "Pull an all-nighter" not in html and 'data-ag="start"' not in html and "Start Claude Code" not in html
+    assert out["fetched"].count("/api/agents") == 1
+
+
+def test_tonights_run_is_read_again_every_four_seconds_while_the_screen_is_shown():
+    out = go(dict(tonight_spec(tonight_answer()), steps=[{"fire": 4000}]), "screen-agents.js")
+    assert out["fetched"].count("/api/agents") == 2
+
+
+def test_no_run_shows_nothing_and_no_empty_box():
+    out = go(tonight_spec(tonight_answer(run=None, choice=None, agents=[])), "screen-agents.js")
+    assert "hp-tonight" not in out["screen"] and "Tonight" not in out["screen"]
+
+
+def test_an_ended_run_shows_its_ending_sentence():
+    ended = dict(TONIGHT_RUN, running=False, ended_line="All-Nighter ended at 06:40: the stop time came.")
+    t = text(go(tonight_spec(tonight_answer(run=ended)), "screen-agents.js")["screen"])
+    assert "All-Nighter ended at 06:40: the stop time came." in t and "is running" not in t
+
+
+def test_an_answer_of_404_or_409_shows_nothing_new_and_no_error():
+    for code in (404, 409):
+        out = go(tonight_spec({"$status": code, "$body": {"ok": False, "reason": "no"}}), "screen-agents.js")
+        assert "hp-tonight" not in out["screen"] and names(out["screen"])[0] == "jonathan-opencode"
+
+
+def test_a_name_from_the_server_is_text_not_markup_and_a_missing_name_shows_the_program():
+    evil = "<img src=x onerror=alert(1)>"
+    answer = tonight_answer(agents=[tonight_agent(1, name=evil), tonight_agent(2, name=None, program="codex")])
+    html = go(tonight_spec(answer), "screen-agents.js")["screen"]
+    assert evil not in html and "&lt;img" in html and "Codex" in text(html)
+
+
+def test_with_the_switch_off_nothing_about_tonight_is_asked_or_drawn():
+    out = go(tonight_spec(tonight_answer(), on=False), "screen-agents.js")
+    assert "hp-tonight" not in out["screen"] and "/api/agents" not in out["fetched"]
+
+
+def test_without_the_agents_screens_code_the_section_is_left_out():
+    out = go(tonight_spec(tonight_answer()))
+    assert "hp-tonight" not in out["screen"]

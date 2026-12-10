@@ -23,6 +23,8 @@
 
   var S = null;                  // the shown screen's state; null when it is not shown
 
+  function decides() { return App.switchOn('orchestrator_decides'); }   // All-Nighter chooses its settings: no Agents screen, only the review of a part
+
   function freshPanel() {
     return { open: false, fromStart: false, program: null, parts: {}, next: false, until: '', capKind: 'hours', cap: '', test: '', codex: false,
       helpers: 2, busy: false, error: null, lines: null, week: null, weekReq: null };
@@ -117,19 +119,21 @@
   }
 
   // ---- the run strip ----
-  function stripHtml() {
-    var run = S.ans && S.ans.run;
+  // The strip of a run: while it runs, when it stops and what it may spend; after it, the ending sentence. `pfx` is the
+  // class prefix of the screen that draws it ("ag" here, "hp" on the AI helpers screen, which draws it too).
+  function runStripHtml(run, pfx) {
     if (!run) return '';
     if (run.running) {
       var until = U.clockTime(run.until) || oneLine(run.until);
-      return '<div class="ag-strip"><span class="dot go"></span><div class="ag-strip-t"><b>All-Nighter is running: it stops at ' + esc(until) +
+      return '<div class="' + pfx + '-strip"><span class="dot go"></span><div class="' + pfx + '-strip-t"><b>All-Nighter is running: it stops at ' + esc(until) +
         ', at the cap of ' + esc(run.cap_text) + '.</b>' + (run.usage_line ? '<span class="t3">Used so far: ' + esc(oneLine(run.usage_line).replace(/\.$/, '')) + '.</span>' : '') + '</div></div>';
     }
     if (run.ended_line) {
-      return '<div class="ag-strip"><span class="dot"></span><div class="ag-strip-t"><span class="t2">' + esc(oneLine(run.ended_line)) + '</span></div></div>';
+      return '<div class="' + pfx + '-strip"><span class="dot"></span><div class="' + pfx + '-strip-t"><span class="t2">' + esc(oneLine(run.ended_line)) + '</span></div></div>';
     }
     return '';
   }
+  function stripHtml() { return runStripHtml(S.ans && S.ans.run, 'ag'); }
 
   // ---- the parts of the plan (left column) ----
   function partPill(p, fork) {
@@ -243,7 +247,7 @@
     });
     return h + '</div>';
   }
-  function stateHtml(a) {
+  function stateHtml(a) {   // the agent's state words, as a pill (the AI helpers screen draws them too)
     return a.state === 'running' ? U.pill('go', a.state_text || 'Running') :
       '<span class="pill"><span class="dot warned"></span>' + esc(oneLine(a.state_text || a.state)) + '</span>';
   }
@@ -375,7 +379,7 @@
     var a = agentByKey(key), d = S.diff, planPart = null;
     var pid = a ? a.part.id : (d && d.part ? d.part.id : null);
     plan().parts.forEach(function (p) { if (p.id === pid) planPart = p; });
-    var back = '<span class="lk ag-back" data-go="#/agents">Back to Agents</span>';
+    var back = '<span class="lk ag-back" data-go="' + (decides() ? '#/helpers' : '#/agents') + '">' + (decides() ? 'Back to AI helpers' : 'Back to Agents') + '</span>';
     var part = d && d.part ? d.part : planPart;   // the title and note; the Done when list is always the plan's own (the diff's is the run's settings)
     var doneWhen = planPart && planPart.done_when && planPart.done_when.items ? planPart.done_when.items : null;
     var left = '<div class="ag-rev-l">' + back;
@@ -413,6 +417,7 @@
     if (S.noProject) return '<div class="ag-wrap"><div class="ag-noproj note">' + esc(oneLine(S.noProject)) + '</div></div>';
     var key = reviewKey(ctx);
     if (key) return '<div class="ag-wrap"><div class="ag-body">' + reviewHtml(key) + '</div></div>';
+    if (decides()) return '';   // no Agents screen: #/agents opens AI helpers
     return '<div class="ag-wrap">' + stripHtml() + '<div class="ag-body">' + partsHtml() + mainHtml() + (S.panel.open ? panelHtml() : '') + '</div></div>';
   }
 
@@ -591,14 +596,15 @@
 
   var listeners = null;
   var def = {
-    built: true, nav: 'agents',
+    built: true,
+    get nav() { return decides() ? 'helpers' : 'agents'; },   // with the switch on the review belongs to AI helpers: there is no Agents row
     topbar: function (ctx) {
       var key = reviewKey(ctx), crumb;
       if (key) {
         var a = S ? agentByKey(key) : null, title = a ? a.part.title : (S && S.diff && S.diff.part ? S.diff.part.title : null);
-        crumb = '<div class="crumb"><span class="lk" data-go="#/agents">Agents</span><span class="sep">›</span><span>' + esc(oneLine(title == null ? key : title)) + '</span></div>';
+        crumb = '<div class="crumb"><span class="lk" data-go="' + (decides() ? '#/helpers' : '#/agents') + '">' + (decides() ? 'AI helpers' : 'Agents') + '</span><span class="sep">›</span><span>' + esc(oneLine(title == null ? key : title)) + '</span></div>';
       } else crumb = '<div class="crumb"><span>Agents</span></div>';
-      var btn = S && S.noProject ? '' : '<span class="btn pri" data-ag="open-panel">Pull an all-nighter</span>';
+      var btn = S && S.noProject || decides() ? '' : '<span class="btn pri" data-ag="open-panel">Pull an all-nighter</span>';
       return crumb + '<span class="grow"></span>' + btn;
     },
     mount: function (el) {
@@ -617,7 +623,10 @@
     },
     // the plain functions, so tests can call them
     state: function () { return S; },
-    cut: cut
+    cut: cut,
+    runStripHtml: runStripHtml,
+    stateHtml: stateHtml,
+    reviewPath: reviewPath
   };
   App.screen('agents', def);
 })();
