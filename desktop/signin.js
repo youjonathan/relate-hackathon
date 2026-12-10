@@ -28,6 +28,8 @@ function createSignIn({ fetch, base, api, clientId, productName, store, onSigned
     const mine = () => run === me && !me.cancelled;
     const sleepOrCancel = (ms) => new Promise((resolve) => { const t = setTimeout(resolve, ms); wake = () => { clearTimeout(t); resolve(); }; });
     state.message = '';
+    // stand-in words (picks page)
+    if (keep && typeof keep.wideDropped === 'function' && keep.wideDropped()) state.notice = 'All-Nighter asks GitHub for less than before. Sign in once more to keep going.';
     try {
       let token = null;
       let grant = null;   // with `keep`: everything GitHub granted; dropped as soon as it is used

@@ -26,6 +26,7 @@ async function createTeamRepo({ name, description = '', onCode, fetch = globalTh
     token = await github.pollForToken({ fetch, base, clientId, code, sleep, now, isCancelled });
   } catch (e) {
     if (e && e.code === 'denied') throw new github.SignInError('denied', 'You chose Cancel on GitHub, so no repository was made.');
+    if (e && e.code === 'expired') throw new github.SignInError('expired', 'The code ran out of time, so no repository was made. Try again.');
     throw e;
   }
   const { status, data } = await github.call(fetch, `${api}/user/repos`, { method: 'POST', token, json: { name, description: String(description).slice(0, 350), private: true } });

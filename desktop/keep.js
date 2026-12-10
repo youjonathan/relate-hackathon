@@ -87,6 +87,7 @@ function decode(value) {
 
 function createKeptPermission({ service, account = ACCOUNT, program = REAL_SECURITY, env = {}, run = defaultRun }) {
   const where = ['-s', service, '-a', account];
+  let wide = false;
   const api = {
     async save(record) {
       // stand-in words (picks page)
@@ -106,9 +107,21 @@ function createKeptPermission({ service, account = ACCOUNT, program = REAL_SECUR
       if (!r || r.code !== 0) return null;
       return decode(String(r.stdout).replace(/\r?\n$/, ''));
     },
-    async has() {
+    async exists() {
       try { return (await run(program, ['find-generic-password', ...where], '', env)).code === 0; } catch { return false; }
     },
+    // Whether a usable item is kept. An item whose granted scope includes `repo` (made under the wider permission) is
+    // removed here like Sign out removes it, and reads as not kept; wideDropped() then says so once.
+    async has() {
+      if (!(await api.exists())) return false;
+      const r = await api.read();
+      if (r && new Set(r.scope.split(/[,\s]+/).filter(Boolean)).has('repo')) {
+        try { await api.forget(); wide = true; return false; } catch { return true; }
+      }
+      return true;
+    },
+    // true once after has() removed a wider item, so the sign-in page can say why it shows
+    wideDropped() { const w = wide; wide = false; return w; },
     async forget() {
       let removed = false;
       for (let i = 0; i < 5; i++) {
@@ -116,7 +129,7 @@ function createKeptPermission({ service, account = ACCOUNT, program = REAL_SECUR
         if (r.code !== 0) break;
         removed = true;
       }
-      if (await api.has()) {
+      if (await api.exists()) {
         // stand-in words (picks page)
         throw new KeepError('the Mac\'s Keychain did not let the app remove GitHub\'s permission');
       }

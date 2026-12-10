@@ -304,3 +304,22 @@ test('with the switch off a run keeps nothing, asks GitHub only for the signing-
     assert.equal(keepMod.needsSignIn({ identity: mac.store().identity(), keepOn: false, kept: false }), false);
   });
 });
+
+test('a kept permission from the wider sign-in (repo) is removed at the next look, and the sign-in page says why', async () => {
+  await onAMac(async (mac) => {
+    const gh = await mac.github();
+    const kept = mac.kept();
+    await kept.save({ v: 1, login: 'emma-gh', id: '7001', scope: 'repo,write:ssh_signing_key', access_token: TOKEN, made_at: '2026-12-09T10:00:00.000Z' });
+    assert.equal(Object.keys(mac.items()).length, 1);
+    assert.equal(await kept.has(), false);   // as main.js reads it at start
+    assert.deepEqual(mac.items(), {});   // the Keychain item is gone, as after Sign out
+    const store = mac.store();
+    const run = createSignIn({ fetch, base: gh.base, api: gh.base, clientId: 'cid', productName: PRODUCT, store, keep: kept, existingIdentity: () => store.identity(), onSignedIn: async () => {} });
+    const started = run.start();
+    assert.equal(run.state.notice, 'All-Nighter asks GitHub for less than before. Sign in once more to keep going.');
+    await started;
+    assert.equal(run.state.phase, 'done', run.state.message);
+    assert.deepEqual((await mac.kept().read()).scope.split(/[,\s]+/).filter(Boolean), ['write:ssh_signing_key']);
+    assert.equal(run.state.notice, '');
+  });
+});
