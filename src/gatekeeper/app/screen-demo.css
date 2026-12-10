@@ -103,3 +103,5 @@ body.td-open .dm-side{width:auto;flex:none;border-left:0;border-top:1px solid va
 .dm-pn-ask{display:flex;flex-direction:column;gap:6px;max-width:560px}
 .dm-pn-in{min-height:32px}
 .dm-pn-run{display:flex;align-items:center;gap:6px}
+.dm-pn-away{display:flex;align-items:center;justify-content:center;max-width:560px;min-height:96px;padding:8px;border:1px dashed var(--line2);border-radius:8px;text-align:center}
+.dm-pn-earlier{max-width:560px}

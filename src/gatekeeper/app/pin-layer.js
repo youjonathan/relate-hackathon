@@ -25,12 +25,14 @@
   function round4(f) { return Math.round(f * 10000) / 10000; }
   function stateOf(p) { return MARK_COLOUR[p.state] ? p.state : 'open'; }
 
-  // the marks as html: a round numbered mark for a point (w = h = 0), an outlined numbered box for a box
-  function marksHtml(pins, selected) {
+  // the marks as html: a round numbered mark for a point (w = h = 0), an outline with a number tag above its top-left corner
+  // for a box (nothing inside it is covered). `faint` draws every mark but the selected one pale (a row's small picture)
+  function marksHtml(pins, selected, faint) {
     var h = '';
     (pins || []).forEach(function (p) {
       var box = num(p.w) > 0 || num(p.h) > 0;
-      var cls = 'pl2-mark ' + (box ? 'pl2-box' : 'pl2-pt') + ' pl2-s-' + stateOf(p) + (p.id === selected ? ' pl2-sel' : '');
+      var cls = 'pl2-mark ' + (box ? 'pl2-box' : 'pl2-pt') + ' pl2-s-' + stateOf(p) + (p.id === selected ? ' pl2-sel' : (faint ? ' pl2-faint' : '')) +
+        (box && num(p.y) < 0.06 ? ' pl2-tag-low' : '');
       var pos = 'left:' + pct(p.x) + ';top:' + pct(p.y) + (box ? ';width:' + pct(p.w) + ';height:' + pct(p.h) : '');
       h += '<button type="button" class="' + cls + '" data-pin="' + esc(p.id) + '" style="' + pos + '" title="' +
         esc(p.words || '') + '"><span class="pl2-n">' + esc(p.n) + '</span></button>';
@@ -64,7 +66,7 @@
 
     function draw() {
       var src = url(o.picture);
-      var key = JSON.stringify([src, o.mode || 'view', o.selected || null, o.pins || []]);
+      var key = JSON.stringify([src, o.mode || 'view', o.selected || null, !!o.faint, o.pins || []]);
       if (key === shownKey) return;
       shownKey = key;
       var add = o.mode === 'add';
@@ -75,7 +77,7 @@
         shownSrc = src;
         shell = el.querySelector ? el.querySelector('.pl2-marks') : null;
       }
-      var html = marksHtml(o.pins, o.selected);
+      var html = marksHtml(o.pins, o.selected, o.faint);
       if (shell) shell.innerHTML = html;
       else el.innerHTML = (src ? '<img class="pl2-img" alt="" src="' + esc(src) + '">' : '') + '<div class="pl2-marks">' + html + '</div>';
     }
@@ -159,13 +161,14 @@
     return null;
   }
 
-  // draws one mark on a canvas: a numbered disc for a point, an outlined box with a number tag for a box
+  // draws one mark on a canvas: a numbered disc for a point, an outlined box (empty inside) with a number disc above its
+  // top-left corner for a box
   function drawMark(c, p, W, H) {
     var colour = MARK_COLOUR[stateOf(p)];
     var r = Math.max(14, Math.round(Math.min(W, H) * 0.022));
     var x = num(p.x) * W, y = num(p.y) * H, w = num(p.w) * W, h = num(p.h) * H;
     var box = w > 0 || h > 0;
-    var cx = box ? x + r : x, cy = box ? y + r : y;
+    var cx = box ? Math.max(r + 3, x + r) : x, cy = box ? Math.max(r + 3, y - r - 3) : y;
     c.lineJoin = 'round';
     if (box) {
       c.lineWidth = Math.max(3, r * 0.3);

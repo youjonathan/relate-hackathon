@@ -57,7 +57,7 @@
     lineLabel: function (id) { return 'Words of line ' + id; }, filmEntry: function (id) { return 'Address to film for ' + id; },
     filmSave: 'Save the address', filmFor: function (moment, sec) { return moment + ' · ' + sec + ' s'; },
     jumpTo: function (t) { return 'Play from ' + t; },
-    pinFrame: 'Pin this frame', pinWhich: function (t) { return 'Pin the frame at ' + t; }, pinned: 'Pinned frames of this cut', pinsOn: function (n) { return n + (n === 1 ? ' pin' : ' pins'); },
+    onItsWay: 'On its way from another laptop', pinFrame: 'Pin this frame', pinWhich: function (t) { return 'Pin the frame at ' + t; }, pinned: 'Pinned frames of this cut', pinsOn: function (n) { return n + (n === 1 ? ' pin' : ' pins'); },
     pinOpen: 'Open to pin', pinNoPlayer: 'Play the cut to the frame first.'
   };
   var LABEL = { script: W.sScript, film: W.sFilm, moments: W.sMoments, picks: W.sPicks, voice: W.sVoice, render: W.sCut, notes: W.sNotesStep };
@@ -99,8 +99,9 @@
     var list = framesOf(a, function (f) { return f.folder === mk && f.cut === n && n != null; }).sort(function (x, y) { return Number(x.seconds) - Number(y.seconds); });
     if (!list.length) return '';
     return '<div class="vd-pf"><div class="vd-nh t2">' + esc(W.pinned) + '</div>' + list.map(function (f) {
-      var count = pinsOf(f.picture).length;
-      return '<div class="vd-pfi"><div class="vd-pl" data-pl="' + esc(f.picture) + '"></div><div class="vd-pfb">' + atHtml(Number(f.seconds) || 0, true) +
+      var count = pinsOf(f.picture).length, away = (pictureOf(f.picture) || {}).here === false;
+      return '<div class="vd-pfi">' + (away ? '<div class="vd-away s12 t3">' + esc(W.onItsWay) + '</div>' : '<div class="vd-pl" data-pl="' + esc(f.picture) + '"></div>') +
+        '<div class="vd-pfb">' + atHtml(Number(f.seconds) || 0, true) +
         ' <span class="t3">' + esc(W.pinsOn(count)) + '</span> <span class="vd-a vd-c" role="link" tabindex="0" data-go="#/pins/' + esc(encodeURIComponent(f.picture)) + '">' + esc(W.pinOpen) + '</span></div></div>';
     }).join('') + '</div>';
   }
@@ -301,7 +302,8 @@
     var pic = n.frame ? '<img class="vd-frame" alt="" loading="lazy" src="' + esc(fileUrl(c.id, n.frame)) + '">' : '', pinBtn = '', hit;
     if (pinsOn() && n.frame) {   // a frame that was pinned shows its marks; any frame can be pinned
       hit = framesOf(a, function (f) { return f.folder === c.id && f.name === n.frame; })[0];
-      if (hit) pic = '<div class="vd-frame vd-pl" data-pl="' + esc(hit.picture) + '"></div>';
+      if (hit && (pictureOf(hit.picture) || {}).here === false) pic = '<div class="vd-frame vd-away s12 t3">' + esc(W.onItsWay) + '</div>';
+      else if (hit) pic = '<div class="vd-frame vd-pl" data-pl="' + esc(hit.picture) + '"></div>';
       pinBtn = btn(W.pinFrame, 'pin-note', ' data-folder="' + esc(c.id) + '" data-name="' + esc(n.frame) + '" data-at="' + esc(Number(n.at) || 0) + '" data-key="' + esc(id) + '"', S.busy);
     }
     return '<div class="vd-note">' + atHtml(n.at, playable) + pic +

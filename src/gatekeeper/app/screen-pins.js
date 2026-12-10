@@ -27,6 +27,10 @@
     uploadFailed: 'The picture was not saved: ',
     ready: 'Picture saved. Which part is it about?',
     noPart: 'Not about one part',
+    pickPart: 'Pick a part',
+    cardPart: 'About which part?',
+    needPart: 'Pick the part this is about, or choose “Not about one part”.',
+    unrouted: 'No helper hears this until someone takes a part',
     open: 'Open the picture',
     recording: 'Opening…',
     recordFailed: 'The picture was not kept: ',
@@ -83,10 +87,12 @@
     notAPicture: 'Only a PNG or JPEG picture can be pinned.'
   };
 
+  var NONE = 'none';   // the explicit "not about one part" choice
+
   var S = null;   // the shown screen's state; null when it is not shown
 
   function fresh() {
-    return { ans: null, loaded: false, bad: false, filter: { part: '', person: '' }, vals: {}, bigId: null, mark: null, selected: null,
+    return { ans: null, loaded: false, bad: false, filter: { part: '', person: '' }, vals: {}, unrouted: {}, bigId: null, mark: null, selected: null,
       saving: false, err: '', draft: null, cap: null, busy: {}, foot: {}, layers: {} };
   }
 
@@ -132,6 +138,11 @@
       return { id: p.id, n: p.n, x: Number(p.x), y: Number(p.y), w: Number(p.w), h: Number(p.h), words: p.words, state: p.state };
     });
   }
+  function cardPart(pic) {   // the part the new pin is about: the person's pick, else the picture's own first part, else none picked yet
+    if (S.vals.cardPart != null) return S.vals.cardPart;
+    var own = list(pic.parts)[0];
+    return own ? own.id : '';
+  }
   function nextN(pictureId) {
     return pinsOn(pictureId).reduce(function (m, p) { return Math.max(m, Number(p.n) || 0); }, 0) + 1;
   }
@@ -144,8 +155,15 @@
   function people() {
     var seen = {}, out = [];
     function add(n) { if (n && !seen[n]) { seen[n] = 1; out.push(n); } }
-    list(S.ans.people).forEach(function (p) { add(typeof p === 'string' ? p : p && (p.name || p.id)); });
+    var helpers = {};   // the answer's people include whoever replied; a helper's reply names a helper, not a person
+    list(S.ans.pins).forEach(function (p) {
+      list(p.replies).forEach(function (r) { if (r.agent && r.by) helpers[r.by] = 1; });
+    });
     list(S.ans.pins).forEach(function (p) { add(p.by); });
+    list(S.ans.people).forEach(function (p) {
+      var n = typeof p === 'string' ? p : p && (p.name || p.id);
+      if (!helpers[n]) add(n);
+    });
     return out;
   }
   function shown() {
@@ -209,6 +227,7 @@
           esc(t.heard ? W.heardAt + (U.clockTime(t.heard_at) || '') : W.notHeard) + '</span>';
       }).join('') + '</div>';
     }
+    if (p.unrouted === true || S.unrouted[p.id] || (isOpen(p) && !list(p.parts).length)) h += '<div class="pn-unrouted s12 t3">' + esc(W.unrouted) + '</div>';
     if (p.offer_done && isOpen(p)) h += '<div class="pn-offer s12">' + esc(offerReason(p)) + '</div>';
     if (list(p.replies).length) {
       h += '<ul class="pn-thread">' + list(p.replies).map(function (r) {
@@ -236,18 +255,33 @@
   }
 
   // ---- adding: the paste box, the capture, the picture strip ----
-  function partOptions(value) { return options(list(S.ans.parts), value, W.noPart); }
+  function partOptions(value) { return options(list(S.ans.parts), value, W.noPart); }   // the capture's picker: no part is fine there
+  // a picture with no part reaches no helper, so the person picks one, or says "none" on purpose as the last choice
+  function pickOptions(value) {
+    var h = '<option value=""' + (value ? '' : ' selected') + ' disabled>' + esc(W.pickPart) + '</option>';
+    list(S.ans.parts).forEach(function (it) {
+      h += '<option value="' + esc(it.id) + '"' + (it.id === value ? ' selected' : '') + '>' + esc(it.title) + '</option>';
+    });
+    return h + '<option value="' + NONE + '"' + (value === NONE ? ' selected' : '') + '>' + esc(W.noPart) + '</option>';
+  }
+  // the pasted picture on its way in: uploading, then which part, then open (also shown on a picture's own address)
+  function draftHtml(d) {
+    if (d.status === 'uploading') return '<div class="pn-draft"><span class="t2">' + esc(W.uploading) + '</span></div>';
+    if (d.status === 'ready' || d.status === 'recording') {
+      return '<div class="pn-draft"><img class="pn-prev" alt="" src="' + esc(App.pins.url(d.info)) + '"><div class="pn-dcol"><div class="t2">' + esc(W.ready) + '</div>' +
+        '<select class="pn-sel" data-pn-sel="draft-part" aria-label="' + esc(W.captureAbout) + '">' + pickOptions(d.part || '') + '</select>' +
+        (d.pick ? '<div class="pn-foot s12 red" role="status">' + esc(W.needPart) + '</div>' : '') +
+        '<div class="pn-acts">' + btn(d.status === 'recording' ? W.recording : W.open, 'data-pn="draft-open"' + (d.status === 'recording' ? ' disabled' : ''), 'pri') +
+        btn(W.discard, 'data-pn="draft-drop"' + (d.status === 'recording' ? ' disabled' : '')) + '</div></div></div>';
+    }
+    return '';
+  }
   function addHtml(empty) {
     if (!canRecord()) return '<div class="pn-why note" role="status">' + esc(S.ans.why || '') + '</div>';
     var h = '<div class="pn-add">';
     var d = S.draft;
-    if (d && d.status === 'uploading') {
-      h += '<div class="pn-draft"><span class="t2">' + esc(W.uploading) + '</span></div>';
-    } else if (d && (d.status === 'ready' || d.status === 'recording')) {
-      h += '<div class="pn-draft"><img class="pn-prev" alt="" src="' + esc(App.pins.url(d.info)) + '"><div class="pn-dcol"><div class="t2">' + esc(W.ready) + '</div>' +
-        '<select class="pn-sel" data-pn-sel="draft-part" aria-label="' + esc(W.captureAbout) + '">' + partOptions(d.part || '') + '</select>' +
-        '<div class="pn-acts">' + btn(d.status === 'recording' ? W.recording : W.open, 'data-pn="draft-open"' + (d.status === 'recording' ? ' disabled' : ''), 'pri') +
-        btn(W.discard, 'data-pn="draft-drop"' + (d.status === 'recording' ? ' disabled' : '')) + '</div></div></div>';
+    if (d && draftHtml(d)) {
+      h += draftHtml(d);
     } else {
       h += '<div class="pn-drop' + (empty ? ' pn-empty' : '') + '">';
       if (empty) {
@@ -289,10 +323,10 @@
     var add = canRecord();
     h += '<div class="pn-stage"><div class="pn-lay" id="pn-big"></div>';
     if (add && S.mark) {
-      var m = S.mark, left = m.x + m.w < 0.62, up = m.y + m.h > 0.6;
-      var pos = 'left:' + (left ? (m.x + m.w) * 100 : m.x * 100) + '%;top:' + (up ? (m.y + m.h) * 100 : m.y * 100) + '%';
-      h += '<div class="pn-card' + (left ? '' : ' pn-l') + (up ? ' pn-u' : '') + '" style="' + pos + '">' +
+      h += '<div class="pn-card">' +
         '<textarea class="pn-in pn-ta" data-field="words" placeholder="' + esc(W.cardPh) + '" aria-label="' + esc(W.cardPh) + '" maxlength="500" rows="3"></textarea>' +
+        '<label class="pn-fl s12 t3">' + esc(W.cardPart) + '<select class="pn-sel" data-pn-sel="card-part" aria-label="' + esc(W.cardPart) + '">' +
+        pickOptions(cardPart(pic)) + '</select></label>' +
         '<label class="pn-fl s12 t3">' + esc(W.helperLabel) + '<select class="pn-sel" data-pn-sel="helper" aria-label="' + esc(W.helperLabel) + '">' +
         options(list(S.ans.helpers).map(function (x) { return { id: x.id, title: x.name }; }), S.vals.helper || '', W.helperNone) + '</select></label>' +
         '<div class="pn-acts">' + btn(S.saving ? W.saving : W.save, 'data-pn="save-pin"' + (S.saving ? ' disabled' : ''), 'pri') +
@@ -307,8 +341,10 @@
     var a = S.ans;
     var empty = !list(a.pictures).length && !list(a.pins).length;
     var h = '<div class="pn-wrap"><div class="pn-main"><h1 class="pn-h1">' + esc(W.heading) + '</h1><div class="pn-lead t2">' + esc(W.lead) + '</div>';
-    if (S.bigId) h += bigHtml();
-    else h += addHtml(empty);
+    if (S.bigId) {
+      if (canRecord() && S.draft) h += '<div class="pn-add">' + draftHtml(S.draft) + (S.draft.status === 'failed' ? '<div class="pn-foot s12 red" role="status">' + esc(W.uploadFailed + S.draft.why) + '</div>' : '') + '</div>';
+      h += bigHtml();
+    } else h += addHtml(empty);
     if (empty) return h + '</div></div>';
     h += toolbar();
     var rows = shown();
@@ -318,6 +354,32 @@
     if (fin.length) h += '<h2 class="pn-h2">' + esc(W.groupDone) + ' <span class="t3">' + fin.length + '</span></h2><ul class="pn-list">' + fin.map(row).join('') + '</ul>';
     if (!S.bigId) h += strip();
     return h + '</div></div>';
+  }
+
+  // ---- the new-pin card: beside the mark, inside the picture, never over the mark ----
+  var CARD_GAP = 16;
+  // where the card's top-left goes in a picture shown W by H pixels, for a card cw by ch: right of the mark when it fits, else
+  // left of it, else below or above it; clamped to the picture
+  function cardSpot(m, W, H, cw, ch) {
+    var x = m.x * W, y = m.y * H, w = m.w * W, h = m.h * H;
+    if (!w && !h) { x -= 12; y -= 12; w = 24; h = 24; }   // a point mark is a round mark of about 24 pixels
+    function clamp(v, hi) { return Math.max(0, Math.min(v, Math.max(0, hi))); }
+    var right = x + w + CARD_GAP, left = x - CARD_GAP - cw;
+    if (right + cw <= W) return { left: right, top: clamp(y, H - ch) };
+    if (left >= 0) return { left: left, top: clamp(y, H - ch) };
+    var below = y + h + CARD_GAP;
+    if (below + ch <= H) return { left: clamp(x, W - cw), top: below };
+    var above = y - CARD_GAP - ch;
+    return { left: clamp(x, W - cw), top: above >= 0 ? above : clamp(below, H - ch) };
+  }
+  function placeCard(el) {
+    var card = el.querySelector ? el.querySelector('.pn-card') : null;
+    if (!card || !S || !S.mark || !card.parentNode || !card.parentNode.getBoundingClientRect || !card.getBoundingClientRect) return;
+    var st = card.parentNode.getBoundingClientRect(), c = card.getBoundingClientRect();
+    if (!st.width || !st.height || !c.width) return;
+    var spot = cardSpot(S.mark, st.width, st.height, c.width, c.height);
+    card.style.left = Math.round(spot.left) + 'px';
+    card.style.top = Math.round(spot.top) + 'px';
   }
 
   // ---- the layers: one per picture shown, kept while its element is the same one ----
@@ -347,7 +409,7 @@
       shown().forEach(function (p) {
         var pic2 = pictureById(p.picture);
         if (!pic2 || pic2.here === false) return;
-        put('pn-th-' + domId(p.id), { picture: pic2, pins: marksOf(pinsOn(pic2.id)), mode: 'view', selected: p.id });
+        put('pn-th-' + domId(p.id), { picture: pic2, pins: marksOf(pinsOn(pic2.id)), mode: 'view', selected: p.id, faint: true });
       });
     }
     Object.keys(S.layers).forEach(function (id) {
@@ -403,11 +465,12 @@
   function openDraft() {
     var d = S && S.draft;
     if (!d || d.status !== 'ready') return;
+    if (!d.part) { d.pick = true; App.redraw(); return; }   // no part picked yet: never a silent "none"
     var mounted = S;
     d.status = 'recording';
     App.redraw();
     var body = { hash: d.info.hash, ext: d.info.ext, source: 'pasted' };
-    if (d.part) body.part = d.part;
+    if (d.part !== NONE) body.part = d.part;
     App.post('/api/pictures/record', body).then(function (r) {
       if (S !== mounted) return null;
       if (r.status === 200 && r.body && r.body.picture) {
@@ -424,8 +487,10 @@
     var pic = pictureById(S.bigId), words = String(S.vals.words || '').trim();
     if (!pic || !S.mark || S.saving) return;
     if (!words) { S.err = W.needWords; App.redraw(); return; }
+    var part = cardPart(pic);
+    if (!part) { S.err = W.needPart; App.redraw(); return; }
     var mounted = S, m = S.mark;
-    var body = { picture: pic.id, x: m.x, y: m.y, w: m.w, h: m.h, words: words };
+    var body = { picture: pic.id, x: m.x, y: m.y, w: m.w, h: m.h, words: words, parts: part === NONE ? [] : [part] };
     if (S.vals.helper) body.to = [S.vals.helper];
     var marks = marksOf(pinsOn(pic.id)).concat([{ id: 'new', n: nextN(pic.id), x: m.x, y: m.y, w: m.w, h: m.h, words: words, state: 'open' }]);
     S.saving = true; S.err = '';
@@ -439,7 +504,8 @@
       if (S !== mounted) return null;
       mounted.saving = false;
       if (r.status === 200) {
-        mounted.mark = null; mounted.vals.words = ''; mounted.vals.helper = '';
+        mounted.mark = null; mounted.vals.words = ''; mounted.vals.helper = ''; delete mounted.vals.cardPart;
+        if (r.body && r.body.pin && (r.body.unrouted === true || part === NONE)) mounted.unrouted[r.body.pin] = true;
         return read(mounted);
       }
       mounted.err = W.notSaved + reason(r);
@@ -522,7 +588,7 @@
     if (what === 'state') setState(n.getAttribute('data-pin'), n.getAttribute('data-state'));
     else if (what === 'reply') sendReply(n.getAttribute('data-pin'));
     else if (what === 'save-pin') savePin();
-    else if (what === 'cancel-mark') { S.mark = null; S.err = ''; S.vals.words = ''; App.redraw(); }
+    else if (what === 'cancel-mark') { S.mark = null; S.err = ''; S.vals.words = ''; delete S.vals.cardPart; App.redraw(); }
     else if (what === 'draft-open') openDraft();
     else if (what === 'draft-drop') { S.draft = null; App.redraw(); }
     else if (what === 'capture') startCapture();
@@ -536,7 +602,8 @@
     var v = e.target.value;
     if (sel === 'filter-part') S.filter.part = v;
     else if (sel === 'filter-person') S.filter.person = v;
-    else if (sel === 'draft-part') { if (S.draft) S.draft.part = v; }
+    else if (sel === 'draft-part') { if (S.draft) { S.draft.part = v; S.draft.pick = false; } }
+    else if (sel === 'card-part') { S.vals.cardPart = v; S.err = ''; }
     else if (sel === 'capture-part') S.vals.capturePart = v;
     else if (sel === 'helper') S.vals.helper = v;
     App.redraw();
@@ -545,12 +612,13 @@
     if (!S || !e.target || !e.target.getAttribute) return;
     var field = e.target.getAttribute('data-field');
     if (field === 'words' && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); savePin(); }
-    else if (field === 'words' && e.key === 'Escape') { S.mark = null; S.vals.words = ''; App.redraw(); }
+    else if (field === 'words' && e.key === 'Escape') { S.mark = null; S.vals.words = ''; delete S.vals.cardPart; App.redraw(); }
     else if (field && field.indexOf('reply:') === 0 && e.key === 'Enter') { e.preventDefault(); sendReply(field.slice(6)); }
     else if (field === 'address' && e.key === 'Enter') { e.preventDefault(); startCapture(); }
   }
+  function inDock(e) { return !!(e && e.target && e.target.closest && e.target.closest('.td-in-wrap')); }   // the Talk dock takes its own pastes and drops
   function onPaste(e) {
-    if (!S) return;
+    if (!S || inDock(e)) return;
     var blob = App.pins.imageFrom(e);
     if (!blob) return;   // text pastes are the field's own
     e.preventDefault();
@@ -560,7 +628,7 @@
     if (S && canRecord() && e.dataTransfer && e.preventDefault) e.preventDefault();   // lets the drop happen
   }
   function onDrop(e) {
-    if (!S) return;
+    if (!S || inDock(e)) return;
     var blob = App.pins.imageFrom(e);
     if (e.preventDefault) e.preventDefault();
     if (blob) take(blob);
@@ -586,13 +654,14 @@
     draw: function (el, ctx) {
       if (!S) return;
       var id = param(ctx);
-      if (id !== S.bigId) { S.bigId = id; S.mark = null; S.selected = null; S.err = ''; S.vals.words = ''; }
+      if (id !== S.bigId) { S.bigId = id; S.mark = null; S.selected = null; S.err = ''; S.vals.words = ''; delete S.vals.cardPart; }
       var h = html();
       var changed = el._html !== h;
       var focused = changed ? focusedField() : null;
       U.setHtml(el, h);
       if (changed) restoreFields(el, focused);
       mountLayers(el);
+      placeCard(el);
     },
     unmount: function () {
       (listeners || []).forEach(function (l) { document.removeEventListener(l[0], l[1]); });
@@ -602,7 +671,7 @@
     },
     // the plain functions, so tests can call them
     state: function () { return S; },
-    take: take, onAdd: onAdd
+    take: take, onAdd: onAdd, paste: onPaste, drop: onDrop, cardSpot: cardSpot
   };
   App.screen('pins', def);
 })();
