@@ -578,8 +578,9 @@ class Night:
                 n += 1
 
     def read_rights(self) -> dict:
-        """Reads the team's Rights in force from the copy again (the starter's when it cannot be read) and keeps it."""
+        """Reads the team's Rights in force from the copy again (the starter's when it cannot be read), keeps it and saves it in the run's folder."""
         self.rights = plan.read_rights(self.kit.copy)
+        plan.save_rights(self.run.root, self.rights)  # the summary's cards read the record the run read
         return self.rights
 
     def rights_in_force(self) -> dict:

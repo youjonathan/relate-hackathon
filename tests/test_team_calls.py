@@ -6,6 +6,7 @@ the gatekeeper the way `tests/test_rights_statements.py` does it."""
 import json
 import re
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -13,7 +14,7 @@ import test_hooks
 import test_rights_hooks
 import test_talk_whose
 from gatekeeper import hooks, rights, talk
-from gatekeeper.overnight import cards, merge, plan, prompt
+from gatekeeper.overnight import cards, merge, plan, prompt, runner as runner_mod
 from test_always_on import ups, wait_for  # noqa: F401  (the `ups` fixture)
 from test_changes import L, MAYA
 from test_demo_statements import sign as sign_statement
@@ -235,3 +236,19 @@ def test_the_merge_names_the_signin_line_and_gives_the_starters_words():
 
 def test_the_runner_reads_the_record_from_a_copy_and_falls_back_to_the_starter(tmp_path):
     assert plan.read_rights(tmp_path / "no-such-copy") == rights.starter_in_force()
+
+
+def test_the_summary_reads_the_record_the_run_read_and_falls_back_to_todays(tmp_path):
+    run_root = tmp_path / "run"
+    run_root.mkdir()
+    nowhere = tmp_path / "no-such-copy"
+    assert plan.saved_rights(run_root, nowhere) == rights.starter_in_force()   # nothing saved: today's record
+    read = flipped("public")
+    read["lines"]["public"] = {**read["lines"]["public"], "words": "What the run read."}
+    fake_run = SimpleNamespace(kit=SimpleNamespace(copy=nowhere), run=SimpleNamespace(root=run_root), rights=None)
+    got = runner_mod.Night.read_rights(fake_run)   # the runner saves what it reads where it reads the plan
+    assert got == rights.starter_in_force() and plan.saved_rights(run_root, nowhere) == got
+    plan.save_rights(run_root, read)
+    assert plan.saved_rights(run_root, nowhere) == read   # the saved record, not today's
+    (run_root / plan.RIGHTS_FILE).write_text("not json", encoding="utf-8")
+    assert plan.saved_rights(run_root, nowhere) == rights.starter_in_force()

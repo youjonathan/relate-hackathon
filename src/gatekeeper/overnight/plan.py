@@ -7,7 +7,7 @@ from pathlib import Path
 from gatekeeper import rights, sessions, sorting
 from gatekeeper.copy import Copy, CopyError
 from gatekeeper.pagedata import PageDataError, ReadOnlyConnection
-from gatekeeper.overnight.layout import OvernightError
+from gatekeeper.overnight.layout import OvernightError, read_json, write_json
 
 # Read-only questions `sorting` does not have. Each starts with MATCH, as the read-only server needs.
 IDEAS = "MATCH (i:Idea) RETURN i.id AS id, i.title AS title ORDER BY id"
@@ -234,6 +234,25 @@ def still_live(copy_dir: Path, part_id: str, idea: str | None = None) -> bool:
     a part live under any current version is still live (the fork itself keeps the run from starting
     anything; this answers only whether the part was dropped)."""
     return part_id in _read(copy_dir, idea)[1]
+
+
+RIGHTS_FILE = "rights.json"  # in the run's folder: the Rights the run last read, for the summary's cards
+
+
+def save_rights(run_root: Path, force: dict) -> None:
+    """Keep the Rights the run read in its folder, where the summary reads them; a folder that cannot be written adds nothing."""
+    try:
+        write_json(Path(run_root) / RIGHTS_FILE, force)
+    except OSError:
+        pass
+
+
+def saved_rights(run_root: Path, copy_dir: Path) -> dict:
+    """The Rights the run saved when it read them (`save_rights`); today's record in the copy when the run saved none or the file is unreadable."""
+    saved = read_json(Path(run_root) / RIGHTS_FILE)
+    if saved and isinstance(saved.get("lines"), dict) and isinstance(saved.get("classes"), dict):
+        return saved
+    return read_rights(copy_dir)
 
 
 def read_rights(copy_dir: Path) -> dict:

@@ -872,7 +872,7 @@ def _build(run: RunPaths) -> dict:
                   for h in helpers if h["branch"] and not h["merged"] and not h["did_not_start"]]
     dec = _decided_part(Path(run_json.get("copy") or "."), run_json.get("started_at"), helpers)
     usage_part = _usage_part(run, run_json, records)
-    waiting = _cards_part(run, dec, plan.read_rights(Path(run_json.get("copy") or "."))) + _draft_cards(run_json, helpers, records)
+    waiting = _cards_part(run, dec, plan.saved_rights(run.root, Path(run_json.get("copy") or "."))) + _draft_cards(run_json, helpers, records)
     demo = _demo_part(run, run_json)
     merged_any = any(h["merged"] for h in helpers)
     bring_in = None
