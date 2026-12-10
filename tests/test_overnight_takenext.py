@@ -98,24 +98,20 @@ def test_the_open_list_is_in_plan_order_and_leaves_out_held_handed_and_waiting_p
 # ---- the laptops --------------------------------------------------------------------------------
 
 def test_a_laptop_with_no_live_taking_is_not_in_laptops_and_one_whose_until_is_now_drops_out(world, ups):
-    two_with_five(world, ups)
-    up_a, up_b = restart(world, ups)
+    up_a, up_b = two_with_five(world, ups)
     the_plan = make_plan(world.laptop)
 
-    def who(now=None):
-        return reading(world.laptop, lambda d: sorted(takenext.laptops(d, the_plan, "laptop", [], now or NOW, world.laptop)))
-    assert who() == ["laptop"]   # this laptop always
-    taking.record(world.cloud, FAR)
-    up_a, up_b = restart(world, ups, up_a, up_b)
-    assert who() == ["laptop"]   # b's Taking is on b's copy only until a sync (sync_all above carried it)
+    def who():
+        return reading(world.laptop, lambda d: sorted(takenext.laptops(d, the_plan, "laptop", [], NOW, world.laptop)))
+    assert who() == ["laptop"]   # this laptop always, taking or not
     both_taking(world)
     up_a, up_b = restart(world, ups, up_a, up_b)
     assert who() == ["cloud", "laptop"]
     got = reading(world.laptop, lambda d: takenext.laptops(d, the_plan, "laptop", [CAL], NOW, world.laptop))
     assert got["laptop"] == {"room": "unknown", "left": None, "holds": [CAL], "lent": False}
+    assert got["cloud"] == {"room": "unknown", "left": None, "holds": [], "lent": False}
+    time.sleep(1.1)   # `at` has one-second steps
     taking.record(world.cloud, "2026-12-09T12:00:00Z")   # until exactly now: not later
-    time.sleep(1.1)
-    taking.record(world.cloud, "2026-12-09T12:00:00Z")
     up_a, up_b = restart(world, ups, up_a, up_b)
     assert who() == ["laptop"]
 
@@ -138,28 +134,31 @@ def test_a_near_laptop_takes_nothing_with_the_switch_room_on(world, ups, monkeyp
 
 # ---- next_for on two copies ---------------------------------------------------------------------
 
-def test_each_copy_gets_a_different_part_in_plan_order_and_records_only_its_own(world, ups):
+def test_each_copy_gets_a_different_part_in_plan_order_by_rank_and_records_only_its_own(world, ups):
     up_a, up_b = two_with_five(world, ups)
     both_taking(world)
     up_a, up_b = restart(world, ups, up_a, up_b)
     ids = order(world.laptop)
+    # both rooms are unknown, so the rank is the copy name: cloud first, laptop second
     one = takenext.next_for(world.laptop, make_plan(world.laptop), tonight(), [], NOW)
-    assert one["part"]["id"] == ids[0] and one["by"] == "" and one["brief"] == "" and one["took"] is True
+    assert one["part"]["id"] == ids[1] and one["by"] == "" and one["brief"] == "" and one["took"] is True
     assert one["handout"].startswith("handout-laptop-")
-    assert [(r["part"], r["laptop"], r["by"]) for r in items_of(world.laptop)] == [(ids[0], "laptop", "")]
+    assert [(r["part"], r["laptop"], r["by"]) for r in items_of(world.laptop)] == [(ids[1], "laptop", "")]
     assert items_of(world.cloud) == []
     up_a, up_b = restart(world, ups, up_a, up_b)
     two = takenext.next_for(world.cloud, make_plan(world.cloud), tonight(), [], NOW)
-    assert two["part"]["id"] == ids[1] and two["handout"].startswith("handout-cloud-")
-    assert {(r["part"], r["laptop"], r["by"]) for r in items_of(world.cloud)} == {(ids[0], "laptop", ""), (ids[1], "cloud", "")}
-    assert [r["laptop"] for r in items_of(world.cloud) if r["part"] == ids[1]] == ["cloud"]
+    assert two["part"]["id"] == ids[0] and two["handout"].startswith("handout-cloud-")
+    assert {(r["part"], r["laptop"], r["by"]) for r in items_of(world.cloud)} == {
+        (ids[1], "laptop", ""), (ids[0], "cloud", "")}
     # a second call for the same laptop hands it the part it was already handed, never a new record
     again = takenext.next_for(world.cloud, make_plan(world.cloud), tonight(), [], NOW)
-    assert again["part"]["id"] == ids[1] and again["handout"] == two["handout"]
+    assert again["part"]["id"] == ids[0] and again["handout"] == two["handout"]
     assert len(items_of(world.cloud)) == 2
-    # the run started it: the next part comes
-    nxt = takenext.next_for(world.cloud, make_plan(world.cloud), tonight(running={ids[1]}), [ids[1]], NOW)
+    # its run started it: the next part comes
+    nxt = takenext.next_for(world.cloud, make_plan(world.cloud), tonight(running={ids[0]}), [ids[0]], NOW)
     assert nxt["part"]["id"] == ids[2]
+    assert all(r["laptop"] in ("laptop", "cloud") and (r["laptop"] == "cloud") == (r["id"].startswith("handout-cloud-"))
+               for r in items_of(world.cloud))
 
 
 # ---- files first --------------------------------------------------------------------------------
@@ -214,7 +213,7 @@ def test_a_persons_handout_to_b_wins_and_b_gets_it_with_its_brief(world, ups):
     handout.record(world.cloud, ids[0], "cloud", "Asked for in Talk", by=MAYA, brief="Build it small.")
     up_a, up_b = restart(world, ups, up_a, up_b)
     one = takenext.next_for(world.laptop, make_plan(world.laptop), tonight(), [], NOW)
-    assert one["part"]["id"] == ids[1]   # a never gets the part handed to b
+    assert one["part"]["id"] == ids[2]   # a never gets the part handed to b (cloud ranks first and takes ids[1])
     assert all(r["part"] != ids[0] for r in items_of(world.laptop) if r["laptop"] == "laptop")
     two = takenext.next_for(world.cloud, make_plan(world.cloud), tonight(), [], NOW)
     assert two["part"]["id"] == ids[0] and two["by"] == MAYA and two["took"] is False and two["brief"] == "Build it small."

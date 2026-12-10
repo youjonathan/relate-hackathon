@@ -14,8 +14,11 @@ This module imports nothing heavy at load; everything else is imported inside th
 from pathlib import Path
 
 # the files-first query: the Agents whose Work changed a File that some Work serving the part also changed
-FILES = ("MATCH (a:Agent)-[:TOOK]->(:Work)-[:CHANGED]->(f:File)<-[:CHANGED]-(:Work)-[:SERVES]->(c:Choice) "
-         "RETURN DISTINCT a.id AS agent, c.id AS part")
+# (a link is walked once in a pattern, so a Work that serves the part itself is a query of its own)
+FILES = ("MATCH (a:Agent)-[:TOOK]->(w:Work)-[:CHANGED]->(f:File)<-[:CHANGED]-(w2:Work)-[:SERVES]->(c:Choice) "
+         "WHERE w <> w2 RETURN DISTINCT a.id AS agent, c.id AS part")
+OWN_FILES = ("MATCH (a:Agent)-[:TOOK]->(w:Work)-[:CHANGED]->(:File), (w)-[:SERVES]->(c:Choice) "
+             "RETURN DISTINCT a.id AS agent, c.id AS part")
 
 
 def open_parts(the_plan: dict, tonight: dict, held: dict) -> list[str]:
@@ -66,7 +69,8 @@ def files_by(data, the_plan: dict, tonight: dict, me: str) -> dict:
     for p in the_plan["parts"]:
         if p["needs"] and all(n in tonight.get("merged", ()) for n in p["needs"]):
             out.setdefault(p["id"], set()).add(me)
-    for r in data._read(lambda: data._rows(FILES)):
+    rows = data._read(lambda: data._rows(FILES) + data._rows(OWN_FILES))
+    for r in rows:
         copy = decided.laptop_of(r["agent"], me)
         if copy and r["part"] in ids:
             out.setdefault(r["part"], set()).add(copy)
