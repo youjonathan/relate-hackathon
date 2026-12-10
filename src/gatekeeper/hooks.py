@@ -89,6 +89,8 @@ SHARED_CODEX_COMMAND = f'"$(git rev-parse --show-toplevel)/{LAUNCHER_PATH}" code
 SHARED_STATUSLINE_COMMAND = f'"$(git rev-parse --show-toplevel)/{LAUNCHER_PATH}" claude-code statusline'  # an earlier install's status line, still known as ours
 STATUSLINE_MARK = f"-m {MODULE} statusline"  # what marks this laptop's status line command as ours
 SWITCH_ROOM = "room"  # the switch for room readings, which needs the status line
+SWITCH_WORK_LIST = "work_list"  # the switch for the shared work list: giving a part back, and a helper's sign-in (docs/work-list.md)
+SIGNIN_TOOL = {TOOL: "claude", CODEX_TOOL: "codex", OPENCODE_TOOL: "opencode"}  # a program's name for `signins`
 CODEX_APPROVE = ("Codex runs these hooks only after a person approves them: open Codex in this folder, trust "
                  "the folder when asked, then type /hooks and trust each Relate hook. A reinstall that changes "
                  "the mode, copy or person needs approving again.")
@@ -580,6 +582,12 @@ def ask_team_command(copy_dir, session: str = "SESSION_ID") -> str:
     src = Path(__file__).resolve().parents[1]
     return (f"PYTHONPATH={shlex.quote(str(src))} {shlex.quote(sys.executable)} -m {MODULE} ask-team "
             f"--copy {shlex.quote(str(copy_dir))} --session {shlex.quote(session)} \"your question\"")
+
+
+def give_back_command(copy_dir, session: str = "SESSION_ID") -> str:
+    src = Path(__file__).resolve().parents[1]
+    return (f"PYTHONPATH={shlex.quote(str(src))} {shlex.quote(sys.executable)} -m {MODULE} give-back "
+            f"--copy {shlex.quote(str(copy_dir))} --session {shlex.quote(session)} --reason near")
 
 
 def decide_command(copy_dir, session: str = "SESSION_ID") -> str:
@@ -2109,6 +2117,9 @@ SAY_BACK_FORM = lazy_re(_START + rf"say-back(?:[ \t]+{_LINE_WORD}+)*[ \t]*\Z")
 # one decide command and nothing else on the line
 DECIDE_FORM = lazy_re(_START + rf"decide(?:[ \t]+{_LINE_WORD}+)*[ \t]*\Z")
 
+# one give-back command and nothing else on the line (a Codex helper's is done by the hook only with the switch `work_list` on)
+GIVE_BACK_FORM = lazy_re(_START + rf"give-back(?:[ \t]+{_LINE_WORD}+)*[ \t]*\Z")
+
 # one note or note-link command and nothing else on the line
 NOTE_FORM = lazy_re(_START + rf"note(?:-link)?(?:[ \t]+{_LINE_WORD}+)*[ \t]*\Z")
 
@@ -2121,7 +2132,8 @@ def helper_form(cmd: str, copy_dir=None) -> bool:
     """Whether the command is exactly one `claim`, `say-back`, `decide`, `note` or `note-link` command (and
     `ask-team`, with the `talk` switch on) and nothing else."""
     return bool(CLAIM_FORM.match(cmd) or SAY_BACK_FORM.match(cmd) or DECIDE_FORM.match(cmd)
-                or NOTE_FORM.match(cmd) or (ASK_TEAM_FORM.match(cmd) and talk_on(copy_dir)))
+                or NOTE_FORM.match(cmd) or (ASK_TEAM_FORM.match(cmd) and talk_on(copy_dir))
+                or (GIVE_BACK_FORM.match(cmd) and switches.is_on(SWITCH_WORK_LIST, copy_dir)))
 
 
 # a longer command never matches the forms: the check stays quick at any length, and a hook that
@@ -2188,6 +2200,9 @@ def parse_helper_command(cmd: str):
             p.add_argument("--left-out", action="store_true")
         elif sub == "ask-team":
             p.add_argument("words")
+        elif sub == "give-back":
+            p.add_argument("--reason", required=True, choices=("near", "ended", "cap"))
+            p.add_argument("--note")
         else:
             return None
         return sub, p.parse_args(rest)
@@ -2263,6 +2278,8 @@ def perform_helper_command(run: Run) -> dict | None:
             lines = decide(run.copy, ns.chose, ns.why, ns.over, ns.left_out, run.folder, run.session)
         elif sub == "ask-team":
             lines = ask_team(run.copy, ns.words, run.folder, run.session, run.mode)
+        elif sub == "give-back":
+            lines = give_back(run.copy, ns.reason, ns.note, run.folder, run.session)
         else:
             lines = say_back(run.copy, ns.version, ns.line, run.folder, run.session, ns.overturn, ns.clash, ns.option, run.st)
     except HooksError as e:
@@ -3989,6 +4006,70 @@ def decide(copy_dir, chose: str, why: str, over: str = "", left_out: bool = Fals
                          "recorded, and nothing was noted. Check again before asking twice") from None
     said = f'"{chose}" because "{why}"' + (f', over "{over}"' if over else "")
     return [f"Recorded {'what was left out' if left_out else 'the choice'}: {said} ({len(steps)} of {len(steps)} steps accepted)"]
+
+
+def session_choice(base, session: str) -> str | None:
+    """The id of the part the session's current task serves (`work.choice` in its state file); None when it has taken no
+    task or the task is on an option rather than a part."""
+    try:
+        data = json.loads((Path(base) / state_dir_of(program_of(base, session))
+                           / f"{sha16(session)}.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    work = data.get("work") if isinstance(data, dict) else None
+    if not isinstance(work, dict) or work.get("option"):
+        return None
+    choice = work.get("choice")
+    return choice if isinstance(choice, str) and choice else None
+
+
+GIVE_BACK_OFF = "The shared work list is switched off, so the part was not given back."   # stand-in words (picks page)
+GIVE_BACK_NO_TASK = "This helper has no current task on a part, so there is no part to give back."   # stand-in words (picks page)
+GIVE_BACK_NO_BRANCH = "This working folder is not on a branch, so the part was not given back."   # stand-in words (picks page)
+GIVE_BACK_NOTE_AT = "The note must be at {path} in this working folder."   # stand-in words (picks page)
+GIVE_BACK_NO_NOTE = ("The state note is not committed on {branch} yet. Write what is finished, what is left in order "   # stand-in words (picks page)
+                     "and where the work is at {path}, commit it on this branch, then run the command again.")
+
+
+def give_back(copy_dir, reason: str, note: str | None = None, folder=None, session: str | None = None) -> list[str]:
+    """A helper gives its current part back to the open list (`giveback.record`, by `helper`): the state note it wrote at
+    `giveback.note_path(part)` must already be committed on the branch checked out in its working folder. Returns the
+    one plain line to print; raises HooksError with one plain line, nothing recorded, when the switch `work_list` is
+    off, the session has no task on a part, the folder is not on a branch, the note is missing or not committed, or the
+    give-back could not be recorded."""
+    from . import giveback
+    if not switches.is_on(SWITCH_WORK_LIST, copy_dir):
+        raise HooksError(GIVE_BACK_OFF)
+    if reason not in giveback.REASONS:
+        raise HooksError(f"the reason is one of {', '.join(giveback.REASONS)}")
+    base, session = find_session(folder, session, "the give-back", strict=True)
+    copy = Path(copy_dir)
+    name = client.copy_name(copy)
+    if name is None:
+        raise HooksError(f"{copy} is not a copy folder")
+    part = session_choice(base, session)
+    if part is None:
+        raise HooksError(GIVE_BACK_NO_TASK)
+    path = giveback.note_path(part)
+    if note is not None:
+        named = Path(os.path.realpath(os.path.expanduser(note) if os.path.isabs(os.path.expanduser(note))
+                                      else Path(base) / note))
+        if named != Path(os.path.realpath(Path(base) / path)):
+            raise HooksError(GIVE_BACK_NOTE_AT.format(path=path))
+    branch = git_out(base, "rev-parse", "--abbrev-ref", "HEAD")
+    commit = git_out(base, "rev-parse", "HEAD")
+    if not branch or branch == "HEAD" or not commit:
+        raise HooksError(GIVE_BACK_NO_BRANCH)
+    if not giveback.note_on_branch(base, branch, part):
+        raise HooksError(GIVE_BACK_NO_NOTE.format(branch=branch, path=path))
+    try:
+        giveback.record(copy, part, reason, path, branch, commit, "", by="helper", agent=agent_item_id(name, session))
+    except giveback.GiveBackError as e:
+        raise HooksError(str(e)) from None
+    except Abandon:
+        raise HooksError(f"{DISPLAY_NAME} was asked but did not answer in time; the part may or may not be "  # stand-in words (picks page)
+                         "given back, and nothing was noted. Check again before asking twice") from None
+    return [f"The part {part} is given back to the open list with its note at {path} on {branch}."]   # stand-in words (picks page)
 
 
 def installed_mode(base, program: str) -> str | None:

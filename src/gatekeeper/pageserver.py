@@ -42,7 +42,7 @@ MAX_BODY = 1_000_000  # bytes; the most a write request may carry (a record line
 ADDRESSES = ["/api/copies", "/api/changes", "/api/changes/<id>", "/api/helpers", "/api/graph",
              "/api/assistant", "/api/suggestions", "/api/suggestions/<id>", "/api/passkey", "/api/demo", "/api/event",
              "/api/event/suggest/<id>", "/api/research", "/api/queue", "/api/decided", "/api/switches", "/api/questions", "/api/listings",
-             "/api/talk", "/api/talk/next", "/api/talk/chat", "/api/talk/<id>", "/api/invite", "/api/room", "/api/rights",
+             "/api/talk", "/api/talk/next", "/api/talk/chat", "/api/talk/<id>", "/api/invite", "/api/room", "/api/rights", "/api/work",
              "/api/agents", "/api/agents/weekly/<id>", "/api/agents/<run>/<n>/diff"]
 WRITE_ADDRESSES = ["/api/drafts", "/api/drafts/<id>", "/api/drafts/<id>/preview",
                    "/api/drafts/<id>/challenge", "/api/drafts/<id>/sign", "/api/drafts/<id>/drop", "/api/listings/<id>/end", "/api/admission",
@@ -53,7 +53,7 @@ WRITE_ADDRESSES = ["/api/drafts", "/api/drafts/<id>", "/api/drafts/<id>/preview"
 APP_DIR = Path(__file__).resolve().parent / "app"
 SWITCHES_FILE = switch_file.FILE   # the one place a screen is switched on (docs/app-screens.md)
 SWITCHES_ENV = switch_file.ENV          # comma-separated names switched on for this run, over the file
-SCREENS = ("graph", "product", "change", "helpers", "new", "notes", "demo", "event", "agents", "rights", "research", "talk", "question", "video")
+SCREENS = ("graph", "product", "change", "helpers", "new", "notes", "demo", "event", "agents", "rights", "work", "research", "talk", "question", "video")
 FRAME_FILES = {"queue.js": "text/javascript", "queue.css": "text/css", "talk-next.js": "text/javascript", "talk-next.css": "text/css",
                "talk-record.js": "text/javascript", "talk-record.css": "text/css",
                "talk-chat.js": "text/javascript", "talk-chat.css": "text/css", "talk-dock.js": "text/javascript", "talk-dock.css": "text/css"}   # the queue panel and the talk box (docs/app-screens.md)
@@ -122,6 +122,12 @@ def room_on(copy_dir=None) -> bool:
     """Whether room readings are switched on (`room`), read at each request as `talk_on` reads its switch: while it is
     off `/api/room` answers exactly as an address the server does not know."""
     return switches(copy_dir).get("room") is True
+
+
+def work_on(copy_dir=None) -> bool:
+    """Whether the work list is switched on (`work_list`), read at each request as `talk_on` reads its switch: while it is
+    off `/api/work` answers exactly as an address the server does not know. Apart from `queue`, the person's own list."""
+    return switches(copy_dir).get("work_list") is True
 
 
 def video_on(copy_dir=None) -> bool:
@@ -448,6 +454,9 @@ class Handler(BaseHTTPRequestHandler):
                 self.server.video.read(self, path)
             elif path == "/api/room" and room_on(self.server.data.root):
                 self._json(200, {"rooms": data.rooms()})
+            elif path == "/api/work" and work_on(data.root):
+                from . import workstate
+                self._json(200, workstate.work_list(data, data.root))
             elif path == "/api/questions":
                 from . import questionstate
                 ideas = parse_qs(url.query).get("idea")
