@@ -12,9 +12,9 @@ import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 # stand-in words (picks page)
-GOES = {"saver": ("iOS does not let an app read the clipboard in the background.", "The saver goes too then, and the copy alerts with it."),
-        "sign-in": ("Copies go only between your own phone and laptop now, so sign-in is not needed.", "Then we don't need account sign-in at all.")}
-STAYS = {"pins": "I'd keep the pins at the top.", "history": "keep the pins and the history",
+GOES = {"saver": ("iOS does not let an app read the clipboard in the background.", "The saver goes too then, and the alerts with it."),
+        "sign-in": ("Copies go only between your own phone and laptop now, so sign-in is not needed.", "Then we don't need sign-in at all.")}
+STAYS = {"pins": "I'd keep the pins.", "history": "keep the pins and the history",
          "laptop link": "The laptop link still works, but with no account."}
 
 
@@ -36,9 +36,9 @@ def suggestion(state):
                        "and what you copy on your laptop shows up on your phone, with no account to sign in to.",
             "parts": parts,
             "new_parts": [{"title": "Keyboard row", "description": "A row above the keyboard shows your latest copies; tap one to paste it.",
-                           "quote": "What if you just paste from the keyboard?"},
-                          {"title": "Copy search", "description": "Find an earlier copy by typing a few of its words.",
-                           "quote": "By a few of its words."}]}
+                           "quote": "What if you just paste earlier copies from the keyboard?"},
+                          {"title": "Pairing", "description": "Pair the phone and the laptop so each laptop is known without an account.",
+                           "quote": "By pairing the phone and the laptop."}]}
 
 
 def event_suggestion(pasted):

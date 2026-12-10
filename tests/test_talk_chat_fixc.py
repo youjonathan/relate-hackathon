@@ -38,12 +38,12 @@ def test_a_kept_news_line_sits_among_the_persons_own_turns_by_its_time():
 
 def test_another_persons_hand_off_is_not_drawn_under_this_persons_earlier_tap():
     state = talkchat.empty_state()
-    q = {"id": "take:texts:q", "text": "emma-claude is free. Who takes Keyboard row?", "note": "", "to": ""}
+    q = {"id": "take:choice-jonathan-keyboardrow:q", "text": "emma-claude is free. Who takes Keyboard row?", "note": "", "to": ""}
     state["replies"] = [{"id": "talkturn-laptop-1", "conv": "team", "at": "2026-11-28T11:00:00Z", "text": "emma-claude", "before": [q],
-                         "after": ["handed:texts#handout-1"]}]
+                         "after": ["handed:choice-jonathan-keyboardrow#handout-1"]}]
     matthew_tap = {"id": "talkturn-matthew-2", "at": "2026-11-28T12:00:00Z", "by": "matthew", "asked": "matthew-codex-1", "kind": "reply", "for": [],
                 "status": "ready"}
-    handed = [{"part": "texts", "title": "Keyboard row", "laptop": "matthew", "helper": "matthew-codex-1", "at": "2026-11-28T12:00:00Z",
+    handed = [{"part": "choice-jonathan-keyboardrow", "title": "Keyboard row", "laptop": "matthew", "helper": "matthew-codex-1", "at": "2026-11-28T12:00:00Z",
                "by": "matthew", "brief": "", "handout": "handout-2"}]
     texts = [m["text"] for m in talkchat.build(inputs(state, [matthew_tap], handed, people=["jonathan", "matthew"]))["team"]["messages"]]
     assert texts == ["emma-claude is free. Who takes Keyboard row?", "emma-claude", "matthew-codex-1",

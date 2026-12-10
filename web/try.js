@@ -293,7 +293,7 @@ export async function startTry(api) {
     ['ask', 'Tell All-Nighter the decision'],
     ['confirm', 'Confirm it'],
     ['watch', 'Watch the helpers hear it'],
-    ['tap', 'Answer “Who takes Texts?”'],
+    ['tap', 'Answer “Who takes Keyboard row?”'],
     ['queries', 'Open Queries']
   ];
   function stateOf(id) {   // 'now', 'done' or 'next'
