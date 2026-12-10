@@ -91,7 +91,7 @@ def test_the_schema_has_both_fields_required_for_a_plan_and_neither_for_a_first_
 
 def test_a_team_call_is_kept_with_its_label_when_it_is_true_and_the_class_is_on_the_list():
     got = check(raw(call=team("taste")))
-    assert got["team_call"] == {"class": "taste", "label": "Taste", "ask": None}
+    assert got["team_call"] == {"class": "taste", "label": "Taste, shown on the real thing, and never as a verdict", "ask": None}
     assert check(raw())["team_call"] is None
 
 
@@ -292,7 +292,7 @@ def test_a_team_answer_carries_the_ask_with_the_idea_when_questions_are_on_and_w
     try:
         got = page.ask("Should the reminders look friendlier?")
         assert got["status"] == "ready" and got["decided"] is None and got["decided_problem"] == ""
-        assert got["team_call"] == {"class": "taste", "label": "Taste", "ask": {
+        assert got["team_call"] == {"class": "taste", "label": "Taste, shown on the real thing, and never as a verdict", "ask": {
             "title": "How should reminders go out?", "options": OPTIONS, "under": "", "idea": state[0]["id"]}}, got
         assert decided_rows(world) == []
     finally:
@@ -301,7 +301,7 @@ def test_a_team_answer_carries_the_ask_with_the_idea_when_questions_are_on_and_w
     page = Live(world.laptop)
     try:
         got = page.ask("Should the reminders look friendlier?")
-        assert got["team_call"] == {"class": "taste", "label": "Taste", "ask": None}
+        assert got["team_call"] == {"class": "taste", "label": "Taste, shown on the real thing, and never as a verdict", "ask": None}
     finally:
         page.stop()
 

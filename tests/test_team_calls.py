@@ -140,11 +140,10 @@ def test_a_taste_question_is_not_a_team_call_when_taste_is_ai_and_its_decided_li
 
 
 def test_talk_decides_a_flipped_line_through_a_real_up_and_writes_its_decided_line(talk_world, ups, standin):  # noqa: F811
-    up = test_talk_whose.started(talk_world, ups)
-    text = rights_text(who={"taste": "ai", "time": "ai"})
-    answer = up.call({"op": "change", "person": json.loads(text)["person"], "statement": text, "assertion": talk_world.sign(text), "credential": talk_world.credential()})
-    print(answer)
-    assert answer["outcome"]["outcome"] == "accepted", answer
+    laptop = talk_world.open(talk_world.laptop)
+    assert sign_statement(talk_world, laptop, rights_text(who={"taste": "ai", "time": "ai"})).outcome == "accepted"
+    laptop.close()
+    test_talk_whose.started(talk_world, ups)
     forced = plan.read_rights(talk_world.laptop)
     assert forced["source"] == "signed" and forced["lines"]["taste"]["who"] == "ai"
     standin.reply = test_talk_whose.reply_with(call=test_talk_whose.team("taste"), dec=test_talk_whose.decide(
