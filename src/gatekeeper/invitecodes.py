@@ -95,16 +95,16 @@ def command_of(pid) -> str | None:
     return out or None
 
 
-def bridge_pid(home: Home, command_of=command_of) -> int | None:
+def bridge_pid(home: Home, reader=None) -> int | None:
     """The git-mode bridge's process id, from `bridge.json` in the home: the file says up and `ps` shows
-    `bridge.py` with this home's git store. `command_of` is the way to read a process's command line."""
+    `bridge.py` with this home's git store. `reader` is the way to read a process's command line (`command_of`)."""
     try:
         state = read_json(home.bridge)
     except StartError:
         return None
     if not state or state.get("up") is not True:
         return None
-    cmd = command_of(state.get("pid"))
+    cmd = (reader or command_of)(state.get("pid"))
     ok = cmd and "bridge.py" in cmd and f"--git-store {home.plan} " in cmd + " "
     return state["pid"] if ok else None
 
