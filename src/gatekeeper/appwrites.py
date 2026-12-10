@@ -39,7 +39,7 @@ EVENT_DRAFT_FIELDS = {"name", "deadline_words", "deadline", "sources", "lines", 
 OVERTURN_DRAFT_FIELDS = {"target", "words"}
 ASK_DRAFT_FIELDS = {"ask", "answer", "words"}
 ASK_SENTENCE = {"once": "Allow once: {what}",
-                "always": "Always for this team: every {action} action caught by the pattern “{match}”",
+                "always": "Allow every {action} action that matches “{match}”, for this team",
                 "no": "No: {what}"}   # stand-in
 ASK_BAD_BODY = "give ask (the id of the waiting ask), answer (once, always or no) and, if wanted, words"   # stand-in
 ASK_BAD_ANSWER = "the answer is once, always or no"   # stand-in

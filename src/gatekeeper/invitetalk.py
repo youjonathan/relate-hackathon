@@ -10,18 +10,17 @@ from . import invites
 from .invitecodes import group4
 from .talkchat import NOT_YET, Item, button
 
-# ---- the words (the owner picks the shared agent's wording later) ----------------------------------
+# ---- the words ----------------------------------
 
-MADE = "The invite for {name} is made. Send {name} this line:"                        # stand-in
-MADE_NEXT = "When {name} has run it, I will show you their key to check."             # stand-in
-NEEDS_LOGIN = ("To invite {name} I need their GitHub login. Ask me again with it, for example: "
-               "invite {name} @their-login")                                          # stand-in
-NOT_OWNER = "Only the owner's laptop can invite someone."                             # stand-in
-ITEM_TEXT = ("{name} has asked to join. Their key id is {key}. Check it with {name} by voice or video: "
-             "it should be the same on both sides.")                                  # stand-in
-ITEM_NOTE = "If it matches, finish in Terminal, where you say yes and type your passphrase: {admit}"   # stand-in
-ITEM_SUBJECT = "{name} is waiting to be admitted."                                    # stand-in
-GONE = "That invite has changed; look at the chat again."                             # stand-in
+MADE = "The invite for {name} is ready. Send {name} this line to run in Terminal:"
+MADE_NEXT = "When {name} has run it, I'll show you their key id to check."
+NEEDS_LOGIN = "I need {name}'s GitHub login too. Try: invite {name} @their-login"
+NOT_OWNER = "Only the owner's laptop can invite someone."
+ITEM_TEXT = ("{name} has asked to join, with key id {key}. Check out loud with {name} that their laptop "
+             "shows the same id.")
+ITEM_NOTE = "If it matches, finish in Terminal with your passphrase: {admit}"
+ITEM_SUBJECT = "{name} has asked to join."
+GONE = "That invite has changed; look at the chat again."
 ADMIT = "~/Relate/join invite --name {name}"   # the command, if `invites.state` gives none
 
 # "invite NAME", then optionally a GitHub login as "@login", "github login X", "GitHub: X" or "GitHub X"; nothing else

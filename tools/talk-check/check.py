@@ -179,7 +179,7 @@ def run(args):
             check(len(p["buttons"]) >= 3 and "Not yet" in p["buttons"] and any(b.startswith(("emma-claude", "matthew-codex")) for b in p["buttons"]),
                   "waits: reply buttons for the free helpers and Not yet (%s)" % ", ".join(p["buttons"]))
             check(p["edits"] == 0 and p["briefAny"] == 0 and p["editBtn"] == [], "waits: no brief box before the tap (%d boxes, %d mentions of a brief)" % (p["edits"], p["briefAny"]))
-            check(any(n.endswith("more things wait.") for n in p["notes"]), "waits: the note line 'N more things wait.' shows (%s)" % p["notes"])
+            check(any(n.endswith("more things wait after this one.") for n in p["notes"]), "waits: the note line 'N more things wait after this one.' shows (%s)" % p["notes"])
             check(p["marked"] == 0 and p["mine"] == [], "waits: no reply button is marked and nothing of Jonathan's is shown yet")
             check(p["dots"] == 1 and p["dotOn"] == ["you"], "waits: one amber dot, on You (dots %d on %s)" % (p["dots"], p["dotOn"]))
             check(p["hide"] == 1 and p["box"] == 1, "waits: Hide and the box at the foot are there")
@@ -204,7 +204,7 @@ def run(args):
             check(q["briefAny"] == 1 and q["briefNotes"] == 1 and q["edits"] == 0 and q["editBtn"] == ["Edit the brief"],
                   "after: the brief shows once, as its grey note, with one small 'Edit the brief' button and no box (%d mentions, %d boxes, buttons %s)" % (q["briefAny"], q["edits"], q["editBtn"]))
             nxt = [b for b in q["bubbles"] if b.startswith("Next:")]
-            check(len(nxt) == 1 and nxt[0].startswith("Next: Groundwork has no builder, and matthew-codex-1 is still free. After that, ") and nxt[0].endswith(" for the team."),
+            check(len(nxt) == 1 and nxt[0].startswith("Next: Who takes Groundwork? matthew-codex-1 is still free. After that, ") and nxt[0].endswith(" wait."),
                   "after: the agent says the Next step (%r)" % (nxt[:1],))
             check(q["buttons"] == ["Go on", "Later"], "after: the Next step has the reply pills Go on and Later (%s)" % q["buttons"])
             check(not any("emma-claude" in b and b != tap for b in q["buttons"]) and not any("emma-claude" in b for b in q["bubbles"] if b.startswith("Next:") or "Who takes Groundwork" in b),
@@ -234,7 +234,7 @@ def run(args):
                   "order: the Keyboard row question, his tap, 'Handed', 'Next', 'Go on', the Groundwork question (at %s)" % [i_q, i_tap, i_handed, i_next, i_go, i_gq])
             check(js(page, "() => { const rows = [...document.querySelectorAll('.td .tc-col')];"
                            " const has = (re) => { const r = rows.find(x => re.test(x.textContent)); return r ? r.querySelectorAll('.tc-pill').length : -1; };"
-                           " return [has(/Who takes Keyboard row/), has(/Next: Groundwork/)]; }") == [0, 0],
+                           " return [has(/Who takes Keyboard row/), has(/Next: Who takes Groundwork/)]; }") == [0, 0],
                   "order: the answered Keyboard row question and the 'Next' turn have no live buttons")
             shoot(page, out, "talk-next", "Product, after Go on")
 

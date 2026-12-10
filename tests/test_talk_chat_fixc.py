@@ -47,11 +47,11 @@ def test_another_persons_hand_off_is_not_drawn_under_this_persons_earlier_tap():
                "by": "matthew", "brief": "", "handout": "handout-2"}]
     texts = [m["text"] for m in talkchat.build(inputs(state, [matthew_tap], handed, people=["jonathan", "matthew"]))["team"]["messages"]]
     assert texts == ["emma-claude is free. Who takes Keyboard row?", "emma-claude", "matthew-codex-1",
-                     "Handed Keyboard row to matthew's laptop, where matthew-codex-1 is free."], texts
+                     "Handed Keyboard row to matthew-codex-1 on matthew's laptop."], texts
     # the hand-off that tap did make still goes right under it
     handed[0]["handout"] = "handout-1"
     texts = [m["text"] for m in talkchat.build(inputs(state, [matthew_tap], handed, people=["jonathan", "matthew"]))["team"]["messages"]]
-    assert texts[:3] == ["emma-claude is free. Who takes Keyboard row?", "emma-claude", "Handed Keyboard row to matthew's laptop, where matthew-codex-1 is free."]
+    assert texts[:3] == ["emma-claude is free. Who takes Keyboard row?", "emma-claude", "Handed Keyboard row to matthew-codex-1 on matthew's laptop."]
 
 
 def test_a_tap_keeps_the_id_of_the_hand_off_it_made_and_a_new_brief_keeps_it_current(fullpage, monkeypatch):

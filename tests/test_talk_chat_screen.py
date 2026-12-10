@@ -56,7 +56,7 @@ def scr(step):
 
 
 def test_question_waiting_shows_bubbles_mark_once_and_pills_without_a_pick():
-    html, _, _ = draw(feed(msg("m1", "Keyboard row answers 3 of the 5 scoring lines, 55 of the 100 points, and no one is building it."), QUESTION))
+    html, _, _ = draw(feed(msg("m1", "Keyboard row answers 3 of the 5 scoring lines (55 of the 100 points), and no one is building it."), QUESTION))
     assert html.count('class="tc-mark"') == 1 and ">A</span>" in html
     assert html.count("tc-mark tc-gap") == 1          # the second agent message keeps the column, with no mark
     assert "Who takes Keyboard row?" in html
@@ -237,26 +237,26 @@ def test_loading_the_script_changes_nothing_a_person_sees():
 
 
 def test_a_brief_with_an_opener_shows_once_as_the_note_and_opens_its_box_only_from_the_small_button():
-    handed = msg("handed:p", "Handed Keyboard row to emma's laptop, where emma-claude is free.", note="Brief for the helper: Please build “Keyboard row”.",
-                 buttons=[reply_btn("brief", "Update the brief")],
-                 edit={"label": "Brief for the helper", "text": "Please build “Keyboard row”.", "max": 2000, "opener": "Edit the brief"})
+    handed = msg("handed:p", "Handed Keyboard row to emma-claude on emma's laptop.", note="Brief for the helper: Build “Keyboard row”.",
+                 buttons=[reply_btn("brief", "Save the brief")],
+                 edit={"label": "Brief for the helper", "text": "Build “Keyboard row”.", "max": 2000, "opener": "Edit the brief"})
     html, steps, _ = draw(feed(handed), steps=[
         {"click": {"attrs": {"data-tc-open": "handed:p"}, "tag": "BUTTON"}},
         {"input": {"attrs": {"data-tc-edit": "handed:p"}, "value": "A better brief."}},
         tap("handed:p", "brief"), {"eval": "window.__calls"}])
-    assert "Brief for the helper: Please build" in html and "tc-edit" not in html and "Update the brief" not in html
+    assert "Brief for the helper: Build" in html and "tc-edit" not in html and "Save the brief" not in html
     assert html.count(">Edit the brief</button>") == 1
     opened = scr(steps[0])
-    assert "<textarea" in opened and "Update the brief" in opened and "Edit the brief" not in opened
-    assert "Brief for the helper: Please build" not in opened     # the second copy is gone while the box is open
+    assert "<textarea" in opened and "Save the brief" in opened and "Edit the brief" not in opened
+    assert "Brief for the helper: Build" not in opened     # the second copy is gone while the box is open
     assert steps[3]["value"] == [["handed:p", "brief", "A better brief."]]
 
 
 def test_a_next_step_is_a_bubble_with_go_on_and_later_pills():
-    step = msg("take:g:step", "Next: Groundwork has no builder, and matthew-codex-1 is still free. After that, 5 more things wait for the team.",
+    step = msg("take:g:step", "Next: Who takes Groundwork? matthew-codex-1 is still free. After that, 5 more things wait.",
                buttons=[reply_btn("go", "Go on"), reply_btn("later", "Later")])
     html, steps, _ = draw(feed(step), steps=[tap("take:g:step", "go"), {"eval": "window.__calls"}])
-    assert "Next: Groundwork has no builder" in html and ">Go on</button>" in html and ">Later</button>" in html
+    assert "Next: Who takes Groundwork?" in html and ">Go on</button>" in html and ">Later</button>" in html
     assert "tc-edit" not in html
     assert steps[1]["value"] == [["take:g:step", "go", None]]
 

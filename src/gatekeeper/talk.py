@@ -20,8 +20,8 @@ from .eventstate import EventStateError
 from .pagedata import PageDataError, cannot_hear
 
 TALK = assistant.CONTRACT["talk"]
-NO_KEY = ("No assistant is connected: Claude Code on this laptop is not signed in. Open Terminal, run claude once "
-          "and sign in.")  # stand-in words: Jonathan's pick
+NO_KEY = ("Talk needs Claude Code on this laptop. Open Terminal, run claude once "
+          "and sign in.")
 NO_STATE = "There is no current version of the product, so no change can be drafted."
 TALK_BOX_TOOL = "talk box"   # the `tool` of the team's one agent, never a helper
 NO_PLAN = "There is no plan yet: nobody has made a first version."

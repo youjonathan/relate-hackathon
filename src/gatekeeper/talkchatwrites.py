@@ -22,8 +22,8 @@ from .pagedata import PageDataError
 OFF = "the talk box is switched off on this laptop: switches.json"
 NO_PERSON = "this page server was started without --person, so it replies for nobody"
 GONE = "that question is not waiting any more"
-ASK_DRAFTED = {"once": "Allow once for “{what}”", "always": "Always for this team: every {action} action caught by the pattern “{match}”",
-               "no": "No to “{what}”"}   # stand-in
+ASK_DRAFTED = {"once": "Allow “{what}” once", "always": "Allow every {action} action that matches “{match}”, for this team",
+               "no": "Say no to “{what}”"}
 NO_LAPTOP = "{name}'s laptop is not known, so the part cannot be handed to it"
 PENDING_FOR = 20.0       # seconds a hand-off just made is held here while the reader has not shown it yet
 FIT = 60                 # the longest part title kept in a handout's reason

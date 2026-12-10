@@ -193,11 +193,11 @@ def test_a_stand_in_that_is_not_signed_in_gives_none_and_the_plain_line(copy_dir
         assert page.get("/api/assistant") == (200, {"source": "none", "model": MODEL, "relay_host": None})
         status, answer = page.post("/api/suggestions", {"pasted": PASTED, "version": "version-2"})
         assert status == 503 and answer["ok"] is False
-        assert answer["reason"] == ("The assistant is not connected yet. It uses Claude Code on this laptop: "
-                                    "open Terminal, run claude once and sign in.")
+        assert answer["reason"] == ("The assistant needs Claude Code on this laptop. "
+                                    "Open Terminal, run claude once and sign in.")
         status, answer = page.post("/api/event/suggest", {"source": "a", "paste": RULES})
-        assert status == 503 and answer["reason"] == ("The event suggestion uses Claude Code on this laptop: "
-                                                      "open Terminal, run claude once and sign in.")
+        assert status == 503 and answer["reason"] == ("The event suggestion needs Claude Code on this laptop. "
+                                                      "Open Terminal, run claude once and sign in.")
         assert page.get("/api/suggestions")[1]["suggestions"] == []
     finally:
         page.stop()
