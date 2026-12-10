@@ -133,20 +133,21 @@ def _newest(root):
 
 
 def test_a_part_a_person_handed_to_this_laptop_goes_first_with_its_brief_in_the_prompt(next_on, kitchen, capsys):
-    add_list(kitchen, capsys, part=SIGNIN)
-    handout.record(kitchen.world.laptop, SIGNIN, "laptop", "Emma asked for it first", by="Emma", brief=BRIEF)
+    last = leaves(kitchen.world.laptop)[-1]   # the plan's last leaf part: going first shows the person's hand-off
+    add_list(kitchen, capsys, part=last)
+    handout.record(kitchen.world.laptop, last, "laptop", "Emma asked for it first", by="Emma", brief=BRIEF)
     done = kitchen.cli(*argv(kitchen, "--foreground", helpers=1))
     assert done.returncode == 0, done.stdout + done.stderr
     records = kitchen.records()
     order = leaves(kitchen.world.laptop)
-    assert SIGNIN in order and SIGNIN != order[0] and len(order) == 3   # not first in the plan, so going first shows the hand-off
-    assert [r["part"]["id"] for r in records] == [SIGNIN] + [i for i in order if i != SIGNIN]   # the person's part first, then the plan's order
+    assert order[-1] == last and len(order) == 3
+    assert [r["part"]["id"] for r in records] == [last] + [i for i in order if i != last]   # the person's part first, then the plan's order
     data = kitchen.data()
-    assert [(t["id"], t["by"]) for t in data["took"]] == [(SIGNIN, "Emma")] + [(i, "") for i in order if i != SIGNIN]
+    assert [(t["id"], t["by"]) for t in data["took"]] == [(last, "Emma")] + [(i, "") for i in order if i != last]
     assert data["took"][0]["why"] == "Emma asked for it first"
     text = kitchen.run().summary_txt.read_text()
-    signin, *others = titles(kitchen.world.laptop, [SIGNIN] + [i for i in order if i != SIGNIN])
-    assert f'- "{signin}": handed to this laptop by Emma (Emma asked for it first).' in text
+    handed, *others = titles(kitchen.world.laptop, [last] + [i for i in order if i != last])
+    assert f'- "{handed}": handed to this laptop by Emma (Emma asked for it first).' in text
     assert f'- "{others[0]}": taken by the run itself (' in text
     # the brief sits after the done-when list, under the fixed heading, quoted, with the framing line after it
     first = kitchen.run().helper(1).prompt.read_text()
