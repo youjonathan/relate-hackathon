@@ -229,7 +229,6 @@ fields = ["tool", "reading", "left", "at"]
 [kinds.Taking]
 fields = ["at", "until", "helpers", "free"]
 
-<<<<<<< HEAD
 # the prose head of a research report (docs/research-shelf.md): when (`at`, UTC), the report's `title` and `short`
 # (the short version, a few sentences). One per report, `WRITES_UP` the report. A helper's record, written through
 # the gatekeeper by the laptop's helper identity: the team's word, not a person's signature
@@ -255,7 +254,7 @@ fields = ["at", "by", "text", "start", "end", "words"]
 # team's word, not a person's signature
 [kinds.Reading]
 fields = ["at", "by", "until"]
-=======
+
 # one sign-in to one tool on one laptop (switch `work_list`): `tool` (`claude`, `codex` or `opencode`), `label` (the
 # name the person gave it, such as "personal", at most 40 characters) and `at` (UTC, set by the gatekeeper). Its id is
 # `signin-<copy>-<16 hex worked out from the tool and the label>`, so the laptop is in the id and one sign-in is one item.
@@ -272,7 +271,6 @@ fields = ["tool", "label", "at"]
 # record, written through the gatekeeper by the laptop's helper identity: the team's word, not a person's signature
 [kinds.GiveBack]
 fields = ["at", "reason", "why", "note", "branch", "commit", "tests", "by"]
->>>>>>> origin/land/cloud-3
 
 # a person's message to one named agent, sent from the talk box after the person's click: when (`at`, UTC),
 # who clicked (`by`) and the words (`words`, 1 to 500 characters). A helper's record, written through the
