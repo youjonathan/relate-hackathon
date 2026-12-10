@@ -975,7 +975,7 @@ def as_text(summary: dict) -> str:
         out += [f"- {line}" for line in summary.get("ref_changes") or []]
 
     if summary.get("took"):
-        out += ["", "Parts the run took"]
+        out += ["", "Parts the run took"]  # stand-in words (picks page)
         for t in summary["took"]:  # stand-in words (picks page)
             who = f"handed to this laptop by {t['by']}" if t["by"] else "taken by the run itself"
             out.append(f"- \"{t['title'] or t['id']}\": {who}" + (f" ({t['why']})" if t["why"] else "") + ".")
