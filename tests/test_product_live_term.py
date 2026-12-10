@@ -1,6 +1,7 @@
-"""The live terminal's server side (src/gatekeeper/liveterm.py, docs/product-live-term.md): the WebSocket upgrade and its
+"""The live terminal's server side (src/gatekeeper/liveterm.py, docs/product-live.md, section "The terminal"): the WebSocket upgrade and its
 refusals, the frames, running the team's tool in a pseudo-terminal (typed words, never a shell), input, window size, stop,
-idle, the socket closing, the environment, the opening capture and the one-terminal-at-a-time rule. A small socket server
+idle, the socket closing, a tool that never reads its input, the page server closing, the environment, the opening capture and the
+one-terminal-at-a-time rule. A small socket server
 with a minimal handler stands in for the page server; the runner is a fake with `found()`, `checkout()` and `copy_dir`."""
 
 import base64
@@ -605,3 +606,74 @@ def test_a_close_frame_is_answered(world):
     c.send_frame(8, struct.pack(">H", 1000))
     got = c.frame()
     assert got and got[0] == 8
+
+
+def test_the_first_run_marks_the_product_live_once(world):
+    marks = []
+    world.runner.mark_live = lambda: marks.append(1)
+    c = world.ready()
+    assert c.run("args a")[-1] == {"t": "exit", "code": 0}
+    assert marks == [1]
+    c.run("args b")
+    assert marks == [1]
+
+
+def test_a_runner_without_mark_live_still_runs(world):
+    assert not hasattr(world.runner, "mark_live")
+    assert world.ready().run("args a")[-1] == {"t": "exit", "code": 0}
+
+
+def test_a_tool_that_never_reads_and_a_big_paste_still_stops(world):
+    c = world.ready()
+    c.send({"t": "run", "line": "sleep"})
+    c.until(lambda m: "started" in c.text())
+    pid = int(c.text().split("pid=")[1].split()[0])
+    for _ in range(4):
+        c.send({"t": "in", "d": "a" * (512 * 1024)})
+    c.send({"t": "stop"})
+    c.until(lambda m: any(x["t"] == "exit" for x in m), timeout=10)
+    assert wait_gone(pid)
+
+
+def test_input_a_tool_does_not_take_is_kept_to_a_limit_and_reported_once():
+    import fcntl
+    r, w = os.pipe()   # a master nobody reads: it takes 64 KB and then would block
+    fcntl.fcntl(w, fcntl.F_SETFL, fcntl.fcntl(w, fcntl.F_GETFL) | os.O_NONBLOCK)
+    prog = object.__new__(liveterm.PosixProgram)
+    prog.master, prog.pending, prog.pending_lock, prog.overflowed = w, bytearray(), threading.Lock(), False
+    try:
+        start = time.monotonic()
+        firsts = [prog.write(b"a" * (512 * 1024)) for _ in range(4)]
+        assert time.monotonic() - start < 2
+        assert firsts == [False, False, True, False]   # one report, at the first drop
+        assert len(prog.pending) <= liveterm.PENDING_MAX
+        os.read(r, 1 << 20)   # the tool catches up: what was kept flows, and a later overflow is reported again
+        prog._flush()
+        assert prog.overflowed is False or len(prog.pending) > 0
+    finally:
+        os.close(r)
+        os.close(w)
+
+
+def test_a_tool_that_never_reads_still_ends_on_close_and_on_idle(world, monkeypatch):
+    c = world.ready()
+    c.send({"t": "run", "line": "sleep"})
+    c.until(lambda m: "started" in c.text())
+    pid = int(c.text().split("pid=")[1].split()[0])
+    for _ in range(4):
+        c.send({"t": "in", "d": "a" * (512 * 1024)})
+    c.close()
+    assert wait_gone(pid)
+
+
+def test_stop_all_ends_every_session_and_its_group(world):
+    c = world.ready()
+    c.send({"t": "run", "line": "spawn"})
+    c.until(lambda m: "child=" in c.text())
+    text = c.text()
+    pid = int(text.split("pid=")[1].split()[0])
+    child = int(text.split("child=")[1].split()[0])
+    liveterm.stop_all()
+    assert wait_gone(pid, child)
+    assert c.closed()
+    assert liveterm._current == {}

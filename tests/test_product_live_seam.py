@@ -1,10 +1,13 @@
 """The live frame's seam (src/gatekeeper/productlive.py, liveroutes.py, liveterm.py, docs/product-live.md): the switch is shipped
 off, switched off (or with `product_drawn` off) every live address answers like an unknown one, switched on each address reaches
 its module, the page's policy and the vendored terminal files change only with the switch, the constants are the contract, and
-the page server answers a second request while another connection is held open."""
+the page server stays one request at a time while a terminal session runs in a thread of its own and ends when the server closes."""
 
+import base64
 import json
+import os
 import socket
+import socketserver
 from pathlib import Path
 
 import pytest
@@ -161,13 +164,54 @@ def test_the_constants_are_the_contract():
     assert liveroutes.match_get("/api/product/live/term") is None
 
 
-def test_the_page_server_answers_a_second_request_while_one_connection_is_held_half_sent(on):
-    held = socket.create_connection(("127.0.0.1", on.port), timeout=10)
+def open_terminal(page):
+    """The upgrade the way the page does it; returns the socket after the 101."""
+    sock = socket.create_connection(("127.0.0.1", page.port), timeout=10)
+    key = base64.b64encode(os.urandom(16)).decode()
+    sock.sendall((f"GET /api/product/live/term HTTP/1.1\r\nHost: localhost:{page.port}\r\nOrigin: http://localhost:{page.port}\r\n"
+                  f"Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n"
+                  f"Sec-WebSocket-Protocol: an-live, an-token.{page.server.live_token}\r\n\r\n").encode())
+    head = b""
+    while b"\r\n\r\n" not in head:
+        chunk = sock.recv(4096)
+        assert chunk
+        head += chunk
+    assert head.startswith(b"HTTP/1.1 101")
+    return sock
+
+
+def test_the_page_server_is_one_request_at_a_time():
+    assert not issubclass(pageserver.PageServer, socketserver.ThreadingMixIn)
+
+
+def test_an_open_terminal_does_not_block_a_normal_request_and_ends_when_the_server_closes(copy, monkeypatch):
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "product_live,product_drawn")
+    seen = []
+
+    def serve(self):   # a session that does nothing until it is ended
+        seen.append(self)
+        self.dead.wait(30)
+
+    monkeypatch.setattr(liveterm.Session, "serve", serve)
+    page = Page(copy)
+    stopped = False
     try:
-        held.sendall(f"GET /api/switches HTTP/1.1\r\nHost: localhost:{on.port}\r\n".encode())   # no blank line: half sent
-        status, _, body = on.request("GET", "/api/switches")
+        sock = open_terminal(page)
+        status, _, body = page.request("GET", "/api/switches")   # the handler returned: the server serves on
         assert status == 200 and isinstance(body, dict)
-        held.sendall(b"\r\n")   # finishing it still gets its answer
-        assert held.recv(64).startswith(b"HTTP/1.")
+        assert len(seen) == 1 and not seen[0].dead.is_set()   # the server's own close of the request did not end it
+        page.stop()
+        stopped = True
+        assert seen[0].dead.is_set()
+        sock.settimeout(10)
+        data = b""
+        while True:
+            chunk = sock.recv(4096)
+            if not chunk:
+                break
+            data += chunk
+        assert data[:1] == bytes([0x88])   # the close frame, then the end
+        sock.close()
     finally:
-        held.close()
+        if not stopped:
+            page.stop()

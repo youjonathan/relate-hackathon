@@ -1,6 +1,8 @@
-"""The live frame's terminal socket (docs/product-live-term.md): takes over one WebSocket upgrade on
+"""The live frame's terminal socket (docs/product-live.md, section "The terminal"): takes over one WebSocket upgrade on
 `GET /api/product/live/term`, runs the team's own command-line tool in a pseudo-terminal and streams it to the page's terminal.
-Standard library only (RFC 6455 by hand); ConPTY through pywinpty on Windows. Nothing typed or printed is logged."""
+Standard library only (RFC 6455 by hand); ConPTY through pywinpty on Windows. Nothing typed or printed is logged. After the
+upgrade checks pass the session runs in a thread of its own on the connection's detached socket, so the page server's handler
+returns at once and the server keeps handling one request at a time."""
 
 import base64
 import codecs
@@ -28,6 +30,7 @@ KILL_AFTER = 5.0               # seconds between the stop signal and the kill
 CAPTURE_FILE = "cli-capture.json"
 CAPTURE_MAX = 2000             # characters of the opening run's output kept
 DEFAULT_SIZE = (80, 24)
+PENDING_MAX = 1024 * 1024      # typed or pasted input waiting for a program that is not reading; more is dropped
 
 _current = {}                  # id(runner) -> the one live Session of that page server
 _current_lock = threading.Lock()
@@ -177,8 +180,13 @@ class PosixProgram:
     def __init__(self, argv, cwd, env, cols, rows):
         import pty
         import subprocess
+        import fcntl
         master, slave = pty.openpty()
         self.master = master
+        fcntl.fcntl(master, fcntl.F_SETFL, fcntl.fcntl(master, fcntl.F_GETFL) | os.O_NONBLOCK)   # a write never waits on the tool
+        self.pending = bytearray()
+        self.pending_lock = threading.Lock()
+        self.overflowed = False
         self.set_size(cols, rows)
         try:
             self.proc = subprocess.Popen(argv, cwd=cwd, env=env, stdin=slave, stdout=slave, stderr=slave,
@@ -200,19 +208,50 @@ class PosixProgram:
             pass
 
     def read(self, timeout):
-        """Bytes, b"" at the end, None when nothing came in time."""
+        """Bytes, b"" at the end, None when nothing came in time. Waiting for the master to be writable too, it also sends the
+        input the tool has not taken yet."""
         try:
-            ready, _, _ = select.select([self.master], [], [], timeout)
+            with self.pending_lock:
+                want_write = bool(self.pending)
+            ready, writable, _ = select.select([self.master], [self.master] if want_write else [], [], timeout)
+            if writable:
+                self._flush()
             if not ready:
                 return None
             return os.read(self.master, 65536)
         except OSError:
             return b""
 
+    def _flush(self):
+        with self.pending_lock:
+            while self.pending:
+                try:
+                    n = os.write(self.master, bytes(self.pending[:65536]))
+                except BlockingIOError:
+                    return
+                except OSError:
+                    self.pending.clear()
+                    return
+                del self.pending[:n]
+            self.overflowed = False
+
     def write(self, data: bytes):
+        """Never waits: what the tool does not take now is kept (up to PENDING_MAX) and sent when it can. True when input had
+        to be dropped for the first time since the tool last caught up."""
+        with self.pending_lock:
+            room = PENDING_MAX - len(self.pending)
+            self.pending += data[:max(room, 0)]
+            dropped = len(data) > max(room, 0)
+            first = dropped and not self.overflowed
+            if dropped:
+                self.overflowed = True
+        self._flush_quietly()
+        return first
+
+    def _flush_quietly(self):
         try:
-            os.write(self.master, data)
-        except OSError:
+            self._flush()
+        except Exception:
             pass
 
     def poll(self):
@@ -327,6 +366,7 @@ class Session:
         self.dead = threading.Event()
         self.last_input = time.monotonic()
         self.first_run_done = False
+        self.thread = None
 
     # sending
     def _raw(self, data: bytes):
@@ -418,6 +458,13 @@ class Session:
             self.first_run_done = True
             self.pump = threading.Thread(target=self._pump, args=(prog, line if first else None), daemon=True)
         self.pump.start()
+        if first:
+            mark = getattr(self.runner, "mark_live", None)
+            if mark is not None:
+                try:
+                    mark()
+                except Exception:
+                    pass   # the picture's bookkeeping never stops the tool
 
     def _pump(self, prog, capture_line):
         decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
@@ -499,8 +546,8 @@ class Session:
         elif kind == "in" and isinstance(msg.get("d"), str):
             self.last_input = time.monotonic()
             prog = self.prog
-            if prog is not None:
-                prog.write(msg["d"].encode("utf-8"))
+            if prog is not None and prog.write(msg["d"].encode("utf-8")):
+                self.send({"t": "error", "line": "the tool is not reading its input, so more of it was dropped"})  # stand-in words (picks page)
         elif kind == "size":
             cols, rows = msg.get("cols"), msg.get("rows")
             if isinstance(cols, int) and isinstance(rows, int) and 1 <= cols <= 1000 and 1 <= rows <= 1000:
@@ -521,7 +568,7 @@ class Session:
             self.send({"t": "error", "line": "there is no command-line tool to run here"})  # stand-in words (picks page)
             return False
         if found.missing:
-            self.send({"t": "error", "line": found.missing})
+            self.send({"t": "error", "line": found.missing})  # stand-in words (picks page)
             return False
         if os.name == "nt" and not _windows_ok():
             self.send({"t": "error", "line": "the live terminal needs pywinpty on Windows"})  # stand-in words (picks page)
@@ -586,17 +633,25 @@ class Session:
 
 
 def handle(handler, runner, token) -> None:
-    """Take over the connection for one terminal: the upgrade, then the messages, until the socket closes."""
+    """The upgrade (the checks all come first), then the terminal runs in a daemon thread on the connection's detached
+    socket and this returns at once: the page server's own close of its request socket cannot end the session, and the server
+    keeps serving. A refused upgrade answers on the handler's connection as before."""
     conn = _upgrade(handler, token)
     if conn is None:
         return
-    session = Session(conn, runner, token)
+    sock = socket.socket(fileno=conn.detach())
+    session = Session(sock, runner, token)
     key = id(runner)
     with _current_lock:
         old = _current.get(key)
         if old is not None:
             old.end("replaced")
         _current[key] = session
+    session.thread = threading.Thread(target=_run, args=(session, key, old), daemon=True, name="product live terminal")
+    session.thread.start()
+
+
+def _run(session, key, old) -> None:
     if old is not None and old.pump is not None:
         old.pump.join(timeout=5)
     try:
@@ -606,3 +661,15 @@ def handle(handler, runner, token) -> None:
         with _current_lock:
             if _current.get(key) is session:
                 del _current[key]
+
+
+def stop_all() -> None:
+    """The page server is closing: every session ends, and its program's whole group with it."""
+    with _current_lock:
+        sessions = list(_current.values())
+    for session in sessions:
+        session.end()
+    for session in sessions:
+        for t in (session.thread, session.pump):
+            if t is not None and t is not threading.current_thread():
+                t.join(timeout=5)

@@ -20,7 +20,6 @@ import signal
 import sys
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from socketserver import ThreadingMixIn
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
@@ -533,7 +532,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         log(f"{self.command} {url.path} -> websocket")
         try:
-            liveterm.handle(self, self.server.live.runner, self.server.live_token)
+            liveterm.handle(self, self.server.live.runner, self.server.live_token)   # returns at once; the session has its own thread
         finally:
             self.close_connection = True
 
@@ -758,11 +757,9 @@ class DrawingWatch:
                 log(f"product drawing watch: {type(e).__name__}")
 
 
-class PageServer(ThreadingMixIn, HTTPServer):
-    """The page server, one thread per request (the live frame's terminal socket holds its thread for as long as it is open);
-    closing it also stops the talk box's background heads-up check and what the live frame started."""
-
-    daemon_threads = True
+class PageServer(HTTPServer):
+    """The page server, one request at a time (the live frame's terminal socket runs in a thread of its own); closing it also
+    stops the talk box's background heads-up check and what the live frame started."""
 
     def server_close(self):
         headsup = getattr(self, "headsup", None)
@@ -774,6 +771,7 @@ class PageServer(ThreadingMixIn, HTTPServer):
         watch = getattr(self, "drawing_watch", None)
         if watch is not None:
             watch.stop()
+        liveterm.stop_all()   # open terminals end before the live frame's own stop
         live = getattr(self, "live", None)
         if live is not None:
             live.close()
