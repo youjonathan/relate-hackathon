@@ -139,20 +139,23 @@ def test_switched_off_every_talk_address_answers_like_an_unknown_address(example
         assert page.get("/api/switches") == (200, pageserver.switches()) and page.get("/api/switches")[1]["talk"] is False
         for path in ("/api/changes", "/api/helpers", "/api/assistant", "/api/suggestions", "/api/event"):
             assert page.get(path)[0] == 200, path
-        for name in ("screen-talk.js", "screen-talk.css"):   # the files are always served
-            assert page.request("GET", f"/app/{name}")[0] in (200, 404)
     finally:
         page.stop()
         s.close()
 
 
-def test_the_screens_files_are_served_under_app(page):
+def test_the_dock_files_are_served_under_app_and_the_old_talk_screen_files_are_not(page):
     c = http.client.HTTPConnection("127.0.0.1", page.port, timeout=30)
-    for name, kind in (("screen-talk.js", "text/javascript"), ("screen-talk.css", "text/css")):
+    for name, kind in (("talk-chat.js", "text/javascript"), ("talk-dock.js", "text/javascript")):
         c.request("GET", f"/app/{name}", headers={"Host": f"localhost:{page.port}"})
         r = c.getresponse()
         body = r.read()
         assert r.status == 200 and r.getheader("Content-Type") == f"{kind}; charset=utf-8" and len(body) > 200, name
+    for name in ("screen-talk.js", "screen-talk.css"):
+        c.request("GET", f"/app/{name}", headers={"Host": f"localhost:{page.port}"})
+        r = c.getresponse()
+        r.read()
+        assert r.status == 404, name
     c.close()
 
 

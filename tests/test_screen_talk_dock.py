@@ -10,7 +10,7 @@ import pytest
 
 from test_pageserver import run_app
 from test_screen_product import SCREEN, answers_after
-from test_screen_talk import TALK
+from talkscreen_util import TALK
 
 DOCK = "talk-dock.js"
 APP = Path(__file__).resolve().parents[1] / "src" / "gatekeeper" / "app"

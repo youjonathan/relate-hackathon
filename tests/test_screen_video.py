@@ -1,4 +1,4 @@
-"""The Video screen, the Demo screen's "Demo video" row and Talk's "Check our video" button (src/gatekeeper/app/screen-video.js,
+"""The Video screen, the Demo screen's "Demo video" row (src/gatekeeper/app/screen-video.js,
 the switch `video`), run in node through tests/js/app_harness.cjs on made-up answers in the shape of `GET /api/video`
 (docs/page-data.md). The server's routes are tested in test_video_routes.py; no test here starts a browser or a `claude`."""
 import hashlib
@@ -8,7 +8,6 @@ from pathlib import Path
 
 from test_pageserver import run_app
 from test_screen_demo import SCREEN as DEMO, answer as demo_answer, click as dm_click, spec as demo_spec
-from test_screen_talk import TID, go as talk_go, talk, turn
 from test_video_check import no_real_claude  # noqa: F401  (autouse: no test starts a real claude)
 
 VIDEO = "screen-video.js"
@@ -482,34 +481,3 @@ def test_the_css_has_no_global_selectors_and_no_own_colours():
     for sel in re.findall(r"(?m)^([^{@/\n][^{]*)\{", css):
         for one in sel.split(","):
             assert ".vd-" in one or one.strip().startswith("@"), one
-
-
-# ---- Talk's button ----
-
-OFFER = {"make": "make-1", "cut": "cut-2.mp4", "line": "Check our video (cut-2.mp4)"}
-
-
-def test_talks_button_is_not_drawn_with_the_switch_off_or_with_no_offer():
-    for switches, t in (({"talk": True, "video": False}, turn(video_offer=OFFER)), ({"talk": True, "video": True}, turn(video_offer=None)), ({"talk": True, "video": True}, turn())):
-        out = talk_go(talk(t), extra={"/api/switches": switches}, files=(VIDEO,))
-        assert "Check our video" not in out["screen"] and 'data-vd="talk-check"' not in out["screen"]
-
-
-def test_talks_button_is_drawn_with_the_switch_on_and_an_offer():
-    out = talk_go(talk(turn(video_offer=OFFER)), extra={"/api/switches": {"talk": True, "video": True}}, files=(VIDEO,))
-    assert "Check our video (cut-2.mp4)" in text(out["screen"]) and 'data-vd="talk-check"' in out["screen"] and 'data-turn="%s"' % TID in out["screen"]
-
-
-def test_the_click_posts_the_check_and_the_answer_says_it_started():
-    steps = [{"click": {"attrs": {"data-vd": "talk-check", "data-turn": TID, "data-make": "make-1", "data-cut": "cut-2.mp4"}}}]
-    out = talk_go(talk(turn(video_offer=OFFER)), steps=steps, extra={"/api/switches": {"talk": True, "video": True}, "/api/video/check": {"$status": 202, "$body": {"ok": True}}}, files=(VIDEO,))
-    assert posts(out) == [("/api/video/check", {"make": "make-1", "cut": "cut-2.mp4"})]
-    assert "Started: checking our video." in text(out["screen"]) and 'data-vd="talk-check"' not in out["screen"]
-
-
-def test_with_the_switch_off_talk_answers_byte_for_byte_with_and_without_the_video_file():
-    for switches, t in (({"talk": True, "video": False}, turn(video_offer=OFFER)), ({"talk": True}, turn(video_offer=OFFER)), ({"talk": True, "video": True}, turn())):
-        without = talk_go(talk(t), extra={"/api/switches": switches})
-        with_file = talk_go(talk(t), extra={"/api/switches": switches}, files=(VIDEO,))
-        assert with_file["screen"] == without["screen"] and with_file["sb"] == without["sb"] and with_file["tb"] == without["tb"]
-        assert hashlib.sha256(with_file["screen"].encode()).hexdigest() == hashlib.sha256(without["screen"].encode()).hexdigest()

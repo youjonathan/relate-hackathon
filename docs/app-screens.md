@@ -277,7 +277,7 @@ States: no version: a "No changes yet" box and the panel (blank before `/api/cha
 
 ### Talk
 
-With the switch `talk` on, a chat is docked down the right side of every screen (`talk-dock.js`, `talk-chat.js`): two tabs, Team and You, an amber dot for unread, Hide, and a box to ask about the plan or ask for a change. `#/talk` draws the same chat wide in the main area (`screen-talk.js`), and a change's page shows "From Talk" for a change made from what Talk drafted. A drafted change waits in New change (`#/new/suggested/<id>`, `#/new/plan/<id>`, `#/new/question/<draft id>`) until a person confirms it. With the switch off none of it is drawn. `docs/talk.md` says all of it.
+With the switch `talk` on, a chat is docked down the right side of every screen (`talk-dock.js`, `talk-chat.js`): two tabs, Team and You, an amber dot for unread, Hide, and a box to ask about the plan or ask for a change. `#/talk` draws the same chat wide in the main area (`talk-dock.js`), and a change's page shows "From Talk" for a change made from what Talk drafted. A drafted change waits in New change (`#/new/suggested/<id>`, `#/new/plan/<id>`, `#/new/question/<draft id>`) until a person confirms it. With the switch off none of it is drawn. `docs/talk.md` says all of it.
 
 ### Video
 
