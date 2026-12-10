@@ -355,6 +355,10 @@
     return String(ans.shows_line || '');
   }
 
+  function liveOn() {   // the live frame: both switches on and its script loaded
+    return !!(window.App.switchOn && window.App.switchOn('product_live') && window.App.switchOn('product_drawn') && window.App.productLive && window.App.productLive.sync);
+  }
+
   function drawRight(model, ans) {
     var pick = S.pick;
     var holder = S.holder, foot = S.foot;
@@ -371,12 +375,22 @@
     }
     var parts = kitParts(model, ans);
     var key = JSON.stringify([ans.shows, ans.frame, ans.tree || null, ans.picture || null, ans.regions || [], parts, selected,
-      boxing ? ['box', pick.index, pick.boxes] : 0, ans.can_record, ans.can_record_why, showsLine(ans), ans.frames, pick ? [pick.stage, pick.error, pick.hint] : 0, model.rows.length, S.frameError || '']);
+      boxing ? ['box', pick.index, pick.boxes] : 0, ans.can_record, ans.can_record_why, showsLine(ans), ans.frames, pick ? [pick.stage, pick.error, pick.hint] : 0, model.rows.length, S.frameError || '',
+      S.liveOn ? window.App.productLive.key() : 0]);
     if (S.rightKey === key) return;
     S.rightKey = key;
     var kit = window.App.productKit;
-    // the holder: one element whose child is replaced (a later slice puts live content in it the same way)
-    if (boxing || (ans.shows === 'picture' && ans.picture)) {
+    // the holder: one element whose child is replaced; the live frame (product-live.js) takes it while a product runs or a picture of it shows
+    var live = S.liveOn && !boxing ? window.App.productLive : null;
+    S.liveShown = false;
+    if (live && live.wants({ ans: ans })) {
+      if (!live.holds(holder)) { destroyHandles(); clear(holder); }
+      S.liveShown = live.mount(holder, { model: model, ans: ans, selected: selected, onSelect: selectFromRegion, regionMap: regionMap,
+        titleOf: function (id) { var r = modelIndex(model)[id]; return String((r && r.title) || id); } });
+    }
+    if (S.liveShown) {
+      S.kitDrawn = false;
+    } else if (boxing || (ans.shows === 'picture' && ans.picture)) {
       destroyHandles();
       if (boxing) {
         var boxed = pick.boxes.map(function (b) { return { part: b.part, x: b.x, y: b.y, w: b.w, h: b.h }; });
@@ -422,14 +436,15 @@
     clear(foot);
     var line = el('div', 'pd-shows', '', foot);
     var acts = el('div', 'pd-acts', '', foot);
-    if (!pick) el('span', 'pd-shows-t', showsLine(ans), line);
+    var lv = !pick && S.liveOn ? window.App.productLive.foot(line, acts, { base: showsLine(ans) }) : null;   // the live frame's words and buttons, when it has any
+    if (!pick && !lv) el('span', 'pd-shows-t', showsLine(ans), line);
     if (!pick && S.frameError) el('div', 'pd-err', S.frameError, line);
     if (ans.can_record === false) {
       el('span', 'pd-why-not', String(ans.can_record_why || ''), acts);
       return;
     }
     if (pick) { pickFoot(line, acts, model); return; }
-    if (ans.shows !== 'picture') {
+    if (ans.shows !== 'picture' && (!lv || lv.menu)) {
       var names = frameNames(ans);
       if (names.length > 1) {
         var lab = el('label', 'pd-frames', '', acts);
@@ -445,7 +460,7 @@
         sel.addEventListener('change', function () { postFrame(sel.value); });
       }
     }
-    button(W.usePicture, '', function () { startPick('ask'); }, acts);
+    if (!lv || lv.picture) button(W.usePicture, '', function () { startPick('ask'); }, acts);
   }
 
   function pickFoot(line, acts, model) {
@@ -676,11 +691,13 @@
       if (S) leave(S);
       if (S && S.ro && S.ro.disconnect) S.ro.disconnect();
       S = { el: el_, verId: null, answer: null, answerVer: null, failed: false, pick: null, rightKey: null, leftKey: null, timer: null, reading: false,
-        lastDraw: 0, selected: null, model: null, kitHandle: null, kitDrawn: false, layer: null, fit: null };
+        lastDraw: 0, selected: null, model: null, kitHandle: null, kitDrawn: false, layer: null, fit: null, liveOn: false, liveShown: false };
       build(el_);
       listen();
     }
     S.lastDraw = now();
+    S.liveOn = liveOn();
+    if (S.liveOn) window.App.productLive.sync(ctx.ver.id, { redraw: function () { if (S) { S.rightKey = null; window.App.redraw(); } } });
     var selected = ctx.params && ctx.params[0] ? String(ctx.params[0]) : null;
     S.selected = selected;
     if (S.verId !== ctx.ver.id) {
