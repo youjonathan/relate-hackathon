@@ -297,9 +297,13 @@
     });
     return out;
   }
+  function takesNext() {   // the choice counts only while it is shown: the switch is on and the panel was not opened from a part's Start
+    var P = S.panel;
+    return !!(P.next && S.ans && S.ans.takes_next && !P.fromStart);
+  }
   function ready() {
     var P = S.panel;
-    return !P.busy && (P.next || pickedIds().length > 0) && P.until.trim() !== '' && P.cap.trim() !== '';
+    return !P.busy && (takesNext() || pickedIds().length > 0) && P.until.trim() !== '' && P.cap.trim() !== '';
   }
   function check(on, action, attrs, label) {
     return '<div class="ag-check' + (on ? ' on' : '') + '" role="checkbox" aria-checked="' + (on ? 'true' : 'false') + '" data-ag="' + action + '"' + attrs + '>' +
@@ -451,6 +455,7 @@
     var P = S.panel;
     P.open = true; P.lines = null; P.error = null;
     if (partId) {
+      P.next = false;
       P.fromStart = true; P.parts = {}; P.parts[partId] = true;
       P.program = program === 'codex' ? 'codex' : null;
       if (P.program === 'codex') {   // Codex has no percent cap: a cap typed as a percent is dropped
@@ -509,7 +514,7 @@
     var P = S.panel;
     if (!ready()) return;
     P.busy = true; P.error = null;
-    var body = { parts: P.next ? [] : pickedIds(), until: P.until.trim(), cap: P.cap.trim() + (capKind() === 'percent' ? '%' : ''),
+    var body = { parts: takesNext() ? [] : pickedIds(), until: P.until.trim(), cap: P.cap.trim() + (capKind() === 'percent' ? '%' : ''),
       test: P.test.trim() === '' ? null : P.test.trim(), codex: !!(P.codex && S.ans && S.ans.codex), helpers: P.helpers };
     if (P.program === 'codex') { body.codex = true; body.program = 'codex'; }
     var mounted = S;

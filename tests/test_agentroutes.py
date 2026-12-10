@@ -283,7 +283,7 @@ def test_a_weekly_post_needs_the_pages_own_origin_and_a_cross_site_one_starts_no
 def test_a_write_needs_the_pages_origin_and_a_bad_body_is_a_400(page):
     code, answer = page.post("/api/agents/start", {"part": "x", "program": "claude"}, origin=False)
     assert code == 403 and answer["ok"] is False
-    code, answer = page.post("/api/agents/overnight", {"parts": [], "until": "08:00", "cap": "6"})
+    code, answer = page.post("/api/agents/overnight", {"parts": "x", "until": "08:00", "cap": "6"})
     assert code == 400 and "parts" in answer["reason"]
     code, answer = page.post("/api/agents/overnight", {"parts": [CHOICE_MATCH], "cap": "6"})
     assert code == 400 and "until" in answer["reason"]
