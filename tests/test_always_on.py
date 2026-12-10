@@ -177,7 +177,7 @@ def test_a_second_up_on_one_copy_is_refused(world, ups):
     ups(world.laptop, world.shared, L).ready()
     second_up = ups(world.laptop, world.shared, L)
     assert second_up.proc.wait(timeout=60) == 1
-    assert "another gatekeeper" in second_up.stderr()
+    assert "another running All-Nighter" in second_up.stderr()
 
 
 # ---- 4. malformed and unknown requests, many callers, the signer -------------------------

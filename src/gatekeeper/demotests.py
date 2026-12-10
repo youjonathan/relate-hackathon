@@ -481,12 +481,12 @@ def record_result(copy_dir, step_id: str, result: dict) -> str:
         try:
             answer = client.call(copy_dir, {"op": "submit", "request": action}, timeout=15)
         except client.GatekeeperDown:
-            raise DemoTestsError("the gatekeeper stopped before the result was recorded") from None
+            raise DemoTestsError("All-Nighter stopped before the result was recorded") from None
         except client.NoAnswer as e:
-            raise DemoTestsError(f"the gatekeeper gave no answer, so the result may or may not be recorded ({e})") from None
+            raise DemoTestsError(f"All-Nighter gave no answer, so the result may or may not be recorded ({e})") from None
         outcome = answer.get("outcome") if isinstance(answer, dict) else None
         if not (isinstance(answer, dict) and answer.get("ok") is True and isinstance(outcome, dict)
                 and outcome.get("outcome") == "accepted"):
             why = (outcome or {}).get("reason") if isinstance(outcome, dict) else None
-            raise DemoTestsError(f"the gatekeeper did not take the result: {why or answer.get('error') or answer}")
+            raise DemoTestsError(f"All-Nighter did not take the result: {why or answer.get('error') or answer}")
     return actions_[0]["item_id"]

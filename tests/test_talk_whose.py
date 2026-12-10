@@ -260,7 +260,7 @@ def test_with_up_stopped_the_turn_shows_a_decided_problem_and_the_answer_still_s
         up.stop()
         got = page.ask("What colour is the paste button?")
         assert got["status"] == "ready" and got["answered"] is True and got["sentences"]
-        assert got["decided"] is None and "gatekeeper is not running" in got["decided_problem"], got
+        assert got["decided"] is None and "All-Nighter is not running" in got["decided_problem"], got
     finally:
         page.stop()
 

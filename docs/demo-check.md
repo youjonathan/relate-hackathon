@@ -66,7 +66,7 @@ With the switch `demo_tests` on, `demostate.demo_state(..., tests=True)` and `de
 - A test says what its command returned on that laptop's checkout at that commit, and no more: it is only as good as the test.
 - A result from another laptop was run on that laptop's checkout, which this laptop cannot see.
 - Uncommitted work, and work in a commit whose files no task recorded under the step, does not mark a step to test again.
-- A program on a laptop that can reach that laptop's gatekeeper can record a result it did not get, as for every helper record.
+- A program on a laptop that can reach that laptop's All-Nighter can record a result it did not get, as for every helper record.
 
 **`runner_view(conn, changes_path, project, copy_name, idea=None)`**, for the laptop's runner: for each current step in the demo's order `{"id", "number", "test", "test_again"}`, where `test` is the newest result this copy wrote only (this copy wrote both the record that added the `TestRun` and the one that linked it OF the step; the id is never read) or None, and `test_again` its reasons as above (with `project`). Read-only.
 

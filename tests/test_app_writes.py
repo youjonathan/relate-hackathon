@@ -14,6 +14,7 @@ import re
 import socket
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -45,11 +46,17 @@ class Page:
             args += ["--person", person]
         if project:
             args += ["--project", str(project)]
-        self.proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        # the server's output (its log lines and stderr) goes to a file in the test's folder, kept after the test, so a
+        # failure names the server's own reason; nothing reads a pipe that could fill
+        self.log = self.copy.parent / f"page-server-{port}.log"
+        self._log = open(self.log, "w", encoding="utf-8")
+        self.proc = subprocess.Popen(args, stdout=self._log, stderr=subprocess.STDOUT,
                                      text=True, env=ENV, cwd=ROOT)
         self.pid = self.proc.pid
-        line = self.proc.stdout.readline()
-        assert f"listening on http://localhost:{port}/" in line, line
+        deadline = time.monotonic() + 120
+        while f"listening on http://localhost:{port}/" not in self.log_tail(50):
+            assert self.proc.poll() is None and time.monotonic() < deadline, self.log_tail(50)
+            time.sleep(0.05)
 
     def request(self, method, path, body=None, *, host=None, origin="own", ctype="application/json",
                 raw=None, length=None):
@@ -71,10 +78,20 @@ class Page:
         text = r.read().decode("utf-8")
         c.close()
         assert "Traceback" not in text
+        if not 200 <= r.status < 300:
+            print(f"page server log after {method} {path} answered {r.status}:\n{self.log_tail()}")   # pytest shows it when the test fails
         try:
             return r.status, json.loads(text)
         except ValueError:
             return r.status, text
+
+    def log_tail(self, lines=8):
+        """The last lines the page server wrote to stderr."""
+        log = getattr(self, "_log", None)   # a subclass that builds its own server has no log file
+        if log is None:
+            return ""
+        log.flush()
+        return "".join(self.log.read_text(encoding="utf-8", errors="replace").splitlines(True)[-lines:])
 
     def get(self, path, **kw):
         return self.request("GET", path, **kw)
@@ -92,7 +109,8 @@ class Page:
             except subprocess.TimeoutExpired:
                 self.proc.kill()
                 self.proc.wait()
-        self.proc.stdout.close()
+        if getattr(self, "_log", None) is not None:
+            self._log.close()
 
 
 class App:
@@ -393,10 +411,10 @@ def test_with_up_down_preview_and_sign_give_a_plain_error(app):
     shown = app.confirm(v2)["statement"]
     assert app.up.stop() == 0
     status, answer = app.page.post(f"/api/drafts/{v2}/preview")
-    assert status == 503 and "no gatekeeper" in answer["reason"], answer
+    assert status == 503 and "All-Nighter (up) is not running" in answer["reason"], answer
     status, answer = app.page.post(f"/api/drafts/{v2}/sign",
                                    {"statement": shown, "assertion": app.assertion(shown)})
-    assert status == 503 and "no gatekeeper" in answer["reason"], answer
+    assert status == 503 and "All-Nighter (up) is not running" in answer["reason"], answer
     assert app.page.get("/api/changes")[0] == 200  # reads and drafts still work
     assert app.page.post("/api/drafts", {"idea_title": "x", "sentence": "s"})[0] == 201  # drafting needs no `up`
     assert app.change_ids() == [v1]

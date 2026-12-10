@@ -192,9 +192,9 @@ def test_a_repo_seen_public_with_no_kept_answer_is_not_pushed_to_but_other_copie
     assert net.branch("alpha") is None and net.branch("beta")   # nothing of alpha's was pushed
     assert (a["shared"] / "beta.jsonl").read_text() == "b1\n"   # reading goes on
     st = net.state(a)
-    assert st["pushes"] == 0 and st["repo_visibility"] == "public" and "run ~/Relate/start" in st["publish_blocked"]
+    assert st["pushes"] == 0 and st["repo_visibility"] == "public" and "run ~/All-Nighter/start" in st["publish_blocked"]
     assert "now public" in st["last_error"] and st["publish_blocked_rounds"] == 1
-    assert any("now public" in w and "~/Relate/start" in w for w in net.warnings(a))
+    assert any("now public" in w and "~/All-Nighter/start" in w for w in net.warnings(a))
     assert api.seen and all("authorization" not in h and "cookie" not in h for h in api.seen)   # an anonymous look: never a token
 
 

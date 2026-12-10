@@ -171,7 +171,7 @@ def test_hand_it_over_sends_the_edited_brief_through_the_hand_off_and_keeps_ever
     put_turn(page.copy, **{"for": ["jonathan"]},
              offer={"part": "choice-jonathan-laptoplink", "laptop": "jonathan", "line": "Hand “Laptop link” to jonathan's laptop.", "brief": "Build it."})
     status, body = reply(page, f"{TURN}:handout", "hand", "My own brief.")
-    assert status == 503 and "gatekeeper is not running" in body["reason"]   # today's guard: no `up`, nothing recorded
+    assert status == 503 and "All-Nighter is not running" in body["reason"]   # today's guard: no `up`, nothing recorded
     assert by_id(feed(page), "you", f"{TURN}:handout")["buttons"]            # the offer stays open
     seen = []
     monkeypatch.setattr("gatekeeper.talkwrites.handout.record", lambda *a, **k: seen.append((a[1:3], k)) or "handout-jonathan-0123456789abcdef")

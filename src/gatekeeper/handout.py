@@ -27,7 +27,7 @@ BRIEF_MAX = 2000
 
 NO_KINDS = "This copy's kinds have no handouts yet; ./start offers the upgrade."
 NO_SLIP = "This laptop's helper slip does not allow handouts yet; ./start offers a newer one."
-NOT_UP = "The gatekeeper is not running, so nothing was recorded."
+NOT_UP = "All-Nighter is not running, so nothing was recorded."
 
 
 class HandoutError(Exception):
@@ -322,7 +322,7 @@ def record(copy_dir, part, laptop, why, by="", replaces=None, brief="", signin=N
     try:
         answer = ctx.gate.call({"op": "ping"})
     except hooks.Abandon:
-        raise HandoutError("the gatekeeper was asked but did not answer in time; nothing was recorded") from None
+        raise HandoutError("All-Nighter was asked but did not answer in time; nothing was recorded") from None
     if ctx.gate.down or answer is None or not answer.get("ok"):
         raise HandoutError(NOT_UP)
     ok, reason = may_record(copy)

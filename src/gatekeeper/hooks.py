@@ -121,7 +121,7 @@ MESSAGES_SHOWN = 5  # the most messages one step shows a helper
 MESSAGES_VIEW = 200  # the most unheard messages the view carries (the hook cuts to MESSAGES_SHOWN after leaving out those it showed)
 MESSAGE_TEXT_MAX = 500  # a message's words and a question shown with it are cut here (a message is at most 500 characters)
 # the events this program is installed for, each in every mode
-EVENTS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", "SessionEnd")
+EVENTS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", "SessionEnd", "SubagentStop")  # (`SubagentStop` is Claude Code's only: Codex has no sub-helper moment)
 WAKE_EVENTS = ("SessionStart", "Stop")  # the moments that also arm the waiter: a session idle from its start is covered too
 WAKE_TIMEOUT = 21600  # seconds Claude Code lets the waiter live (6 hours: past one working session's idle spell, and the next Stop arms it again)
 WAKE_MARGIN = 60  # the waiter ends this long before Claude Code would cut it, and gives up its place
@@ -172,11 +172,11 @@ def __getattr__(name):
 
 def events_for(copy_dir, codex: bool = False) -> tuple[str, ...]:
     """The moments installed for this copy now: `SessionEnd` always (both programs; a session's end is recorded whatever the
-    switches say), then main's. `wake` adds Claude Code's `Stop`; `sayback_ask` adds it too (its ask comes at a turn's end)."""
+    switches say), and Claude Code's `SubagentStop` always (a sub-helper's end is recorded the same way), then main's. `wake` adds Claude Code's `Stop`; `sayback_ask` adds it too (its ask comes at a turn's end)."""
     wake = switches.is_on(SWITCH_WAKE, copy_dir)
     full = CODEX_EVENTS if codex else EVENTS
     return tuple(e for e in full if e in BASE_EVENTS or (e == "Stop" and (codex or wake or switches.is_on(SWITCH_ASK, copy_dir)))
-                 or e == "SessionEnd")
+                 or e in ("SessionEnd", "SubagentStop"))
 
 
 def kinds_allow_say_back(kinds) -> bool:
@@ -423,8 +423,15 @@ def session_item_id(copy_name: str, agent_id: str) -> str:
     return f"{actions.id_prefix('Session', copy_name)}{sha16(agent_id)}"
 
 
-def ended_item_id(copy_name: str, agent_id: str) -> str:
-    return f"{actions.id_prefix('Ended', copy_name)}{sha16(agent_id)}"
+def ended_item_id(copy_name: str, agent_id: str, n: int = 0) -> str:
+    """The end's record, worked out from its Agent; `n` is 0 for a first end and counts the later ends of a sub-helper
+    that was resumed and ended again (each its own item, so the newest end is the later one)."""
+    return f"{actions.id_prefix('Ended', copy_name)}{sha16(agent_id if not n else f'{agent_id}#{n}')}"
+
+
+def resume_item_id(copy_name: str, agent_id: str, n: int) -> str:
+    """The mark of a sub-helper resumed after its `n`th end: a `Heard` item with no `OF` link, one per end."""
+    return f"{actions.id_prefix('Heard', copy_name)}{sha16(agent_id, f'resumed#{n}')}"
 
 
 HEADLESS_WORDS = ("exec", "e", "review")  # the Codex subcommands that run without a person at a terminal (`codex exec`, its alias `e`, `codex review`)
@@ -1433,7 +1440,36 @@ class Run:
         ag = self.st.agent(self.key)
         if self.inner or ag.get("session") not in ("item", "done", "noted") or ag.get("ended"):
             return
-        eid = ended_item_id(self.copy_name, self.agent_id)
+        self.write_ended(ag)
+
+    def end_subhelper(self) -> None:
+        """A sub-helper's end (Claude Code's `SubagentStop`, an OpenCode task child's `Stop`): the same Ended item
+        and ENDED link from its inner Agent as a main agent's end, once, and only for an inner Agent that was
+        registered (or noted) and where the session records are allowed. It has no Session item and no REGISTERED
+        link: that is what tells a finished sub-helper from an ended session. No output, ever."""
+        ag = self.st.agent(self.key)
+        if not self.inner or ag.get("ended") or not (ag.get("registered") or ag.get("noted")):
+            return
+        if not self.sessions_allowed_now(True):
+            return
+        self.write_ended(ag)
+
+    def resumed(self) -> None:
+        """A sub-helper that had an end record has a moment again (it was resumed): its end no longer stands. The
+        records are only ever added, so the resume is a dated mark: a `Heard` item with no version (`resume_item_id`),
+        so its latest activity is later than its end until the next end, which writes a new `Ended` item. A repeated
+        end with nothing in between still writes nothing. No output; noted like any record when the gatekeeper is down."""
+        ag = self.st.agent(self.key)
+        if not (self.inner and ag.get("ended")):
+            return
+        ag["ended"] = False
+        hid = resume_item_id(self.copy_name, self.agent_id, ag.get("ends", 0))
+        add_item(self.gate, "Heard", hid, {})
+        add_link(self.gate, "HEARD", self.agent_id, hid)
+
+    def write_ended(self, ag: dict) -> None:
+        n = ag.get("ends", 0)   # how many ends of this Agent are written (a main session has one)
+        eid = ended_item_id(self.copy_name, self.agent_id, n)
         add = {"action": "add_item", "kind": "Ended", "item_id": eid, "fields": {}}
         link = {"action": "add_link", "link": "ENDED", "from_id": self.agent_id, "to_id": eid}
         outcome = self.gate.submit(add, note=False)
@@ -1442,6 +1478,7 @@ class Run:
             client.note(self.copy, {"op": "submit", "request": link})
             self.gate.noted += 2
             ag["ended"] = True
+            ag["ends"] = n + 1
             return
         if not (settled(outcome) or "taken" in outcome.get("reason", "")):
             return
@@ -1451,6 +1488,7 @@ class Run:
             self.gate.noted += 1
         if outcome is None or settled(outcome):
             ag["ended"] = True
+            ag["ends"] = n + 1
 
     def link_person(self, view: dict) -> None:
         ag = self.st.agent(self.key)
@@ -3362,6 +3400,8 @@ def answer_lines(run: Run) -> list[str]:
 def handle(run: Run) -> dict | None:
     """The hook's JSON answer, or None to say nothing."""
     ev = run.event
+    if run.inner and not (ev in ("SubagentStop", "SessionEnd") or (ev == "Stop" and run.opencode)):  # a moment other than its end: a sub-helper with an end record is running again
+        run.resumed()
     if ev in CONFIRMING and not run.inner:  # a wake the waiter printed is confirmed by the session's next moment
         with contextlib.suppress(Abandon):
             run.confirm_woken()
@@ -3399,7 +3439,13 @@ def handle(run: Run) -> dict | None:
         with contextlib.suppress(Abandon):
             run.end_session()
         return None
-    if ev == "Stop" and run.opencode and run.inner:  # a task child going idle: its parent session's own `Stop` tells
+    if ev == "SubagentStop":  # a sub-helper ending: the end record only, and never any output (output would keep it going)
+        with contextlib.suppress(Abandon):
+            run.end_subhelper()
+        return None
+    if ev == "Stop" and run.opencode and run.inner:  # a task child going idle (its task is done): the end record; its parent session's own `Stop` tells
+        with contextlib.suppress(Abandon):
+            run.end_subhelper()
         return None
     if ev == "Stop" and not (run.codex or run.opencode):  # Claude Code: only the ask of `sayback_ask`; nothing else is done at a turn's end
         with contextlib.suppress(Abandon):
@@ -4318,7 +4364,7 @@ def claude_hooks(copy_dir, mode: str, person: str, launcher=None) -> dict:
         # PreToolUse in every mode (the action classes); outside stop it is asked only for shell and `mcp__` tools
         matcher = "Bash|mcp__.*" if event == "PreToolUse" and mode != "stop" else "*"
         group = {"matcher": matcher, "hooks": [{"type": "command", "command": command, "timeout": event_timeout(event)}]}
-        if event in ("SessionStart", "UserPromptSubmit", "Stop", "SessionEnd"):
+        if event in ("SessionStart", "UserPromptSubmit", "Stop", "SessionEnd", "SubagentStop"):
             group = {"hooks": group["hooks"]}
         if wake and event in WAKE_EVENTS:  # in every mode; only with the `wake` switch on, so the switch off adds no launch at a turn's end
             group["hooks"].append(wake_handler(wait_command(copy_dir, mode, person, launcher)))
@@ -4526,7 +4572,7 @@ def shared_groups(codex: bool, copy_dir=None) -> list[tuple[str, dict]]:
         command = SHARED_CODEX_COMMAND if codex else (SHARED_CLAUDE_PRE_COMMAND if event == "PreToolUse" else SHARED_CLAUDE_COMMAND)
         handler = {"type": "command", "command": command, "timeout": event_timeout(event)}
         group = {"matcher": "*", "hooks": [dict(handler)]}
-        if codex or event in ("SessionStart", "UserPromptSubmit", "Stop", "SessionEnd"):
+        if codex or event in ("SessionStart", "UserPromptSubmit", "Stop", "SessionEnd", "SubagentStop"):
             group = {"hooks": [dict(handler)]}
         if wake and not codex and event in WAKE_EVENTS:
             group["hooks"].append(wake_handler(SHARED_CLAUDE_WAIT_COMMAND))

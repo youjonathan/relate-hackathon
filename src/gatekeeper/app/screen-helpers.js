@@ -123,7 +123,8 @@
   // (App.signDraft). An ended listing shows the way the app shows a part that is no longer there (`pr-gone`) and
   // the dashed grey pill of a helper that cannot hear.
   function endedAtOf(h) { return h.ended && typeof h.ended.at === 'string' ? clockTime(h.ended.at) : ''; }
-  function endedWords(h) {   // "Jonathan ended this listing at 11:20."
+  function endedWords(h) {   // "Jonathan ended this listing at 11:20."; a finished sub-helper: "Finished at 11:20, before it heard this change."
+    if (!h.ended && h.finished) { var fa = h.finished.at ? clockTime(h.finished.at) : ''; return 'Finished' + (fa ? ' at ' + fa : '') + ', before it heard this change.'; }   // stand-in words (picks page)
     return U.personName(h.ended.by) + ' ended this listing' + (endedAtOf(h) ? ' at ' + endedAtOf(h) : '') + '.';
   }
   function endHtml(h) {
@@ -293,7 +294,7 @@
       '<span class="hp-prog">' + esc(U.programName(h.tool)) + '</span>' +
       (h.listed_by ? '<span class="hp-prog hp-listed">' + esc('Listed by ' + U.personName(h.listed_by)) + '</span>' : '') + sameName(ctx, h, 'hp-prog') + '</span>' +
       '<span class="hp-task">' + esc(tasks(h)) + '</span>' +
-      '<span class="hp-told' + (late ? ' pending' : '') + '">' + (over ? U.endedPill() : row ? pillOf(row) : '') + (told ? '<span class="hp-line">' + esc(told) + '</span>' : '') +
+      '<span class="hp-told' + (late ? ' pending' : '') + '">' + (over ? U.endedPill(h) : row ? pillOf(row) : '') + (told ? '<span class="hp-line">' + esc(told) + '</span>' : '') +
       (before ? ' <span class="hp-line">' + esc(endedWords(h)) + '</span>' : '') +
       (said && !over ? '<span class="hp-said">' + esc('It said back: “' + said + '”') + '</span>' : '') +
       (raised && !over ? raisedHtml(raised) : '') + '</span>' +
@@ -347,10 +348,10 @@
     if (task) out += '<div class="pr"><span class="k">Task</span><span class="v">' + esc(task) + '</span></div>';
     var over = U.endedFor(h, ver), before = !!h.ended && !over;
     out += '<div class="pr"><span class="k">Last change</span><span class="v">' +
-      (over ? U.endedPill() : row ? pillOf(row) + secsHtml(row, ticks) : '<span class="t3">—</span>') + '</span></div>';
+      (over ? U.endedPill(h) : row ? pillOf(row) + secsHtml(row, ticks) : '<span class="t3">—</span>') + '</span></div>';
     var bare = noHooksRow(row), wait = notHeard(row);
     if (over) {
-      out += '<div class="s12 t2 hp-text" style="margin-top:12px">' + esc(endedWords(h) + ' Changes made after that do not count it.') + '</div>';
+      out += '<div class="s12 t2 hp-text" style="margin-top:12px">' + esc(endedWords(h) + (h.ended ? ' Changes made after that do not count it.' : '')) + '</div>';
     } else if (bare) {
       out += '<div class="s12 t2 hp-text" style="margin-top:12px">' + esc(U.noHooksLine(row.tool, row.listed_by)) + '</div>';
     } else if (wait) {

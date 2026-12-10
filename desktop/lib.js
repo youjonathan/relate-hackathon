@@ -88,8 +88,8 @@ function copyAppeared(homes) { return Array.isArray(homes) && homes.length > 0; 
 
 // The two Terminal lines the no-copy page shows: with a GitHub sign-in (login given) the GitHub forms, else the plain ones.
 function noCopyCommands(login) {
-  if (typeof login === 'string' && login) return { owner: `~/Relate/start --github ${login}`, teammate: `~/Relate/join CODE --github ${login} --person NAME` };
-  return { owner: '~/Relate/start', teammate: '~/Relate/join CODE' };
+  if (typeof login === 'string' && login) return { owner: `~/All-Nighter/start --github ${login}`, teammate: `~/All-Nighter/join CODE --github ${login} --person NAME` };
+  return { owner: '~/All-Nighter/start', teammate: '~/All-Nighter/join CODE' };
 }
 
 function windowTitle(productName, project) {
@@ -106,6 +106,13 @@ function dataDir(homedir, productName) {
 function productNameFrom(text) {
   const m = /^PRODUCT_NAME\s*=\s*"([^"\\\n]+)"\s*$/m.exec(text);
   if (!m) throw new Error('PRODUCT_NAME not found in name.py');
+  return m[1];
+}
+
+// The display name (what people see: the .app's name, the window title) from the text of src/gatekeeper/name.py.
+function displayNameFrom(text) {
+  const m = /^DISPLAY_NAME\s*=\s*"([^"\\\n]+)"\s*$/m.exec(text);
+  if (!m) throw new Error('DISPLAY_NAME not found in name.py');
   return m[1];
 }
 
@@ -283,4 +290,4 @@ function selfTestJoinLine(env, isPackaged) {
 }
 
 module.exports = { JOIN_WORDS, JOIN_STATE_KEYS, JOIN_WAIT_SECONDS, emptyJoinState, normalizeJoinState, resumeDecision, joinRunOptions, offersPending, joinReadyStep, keptWrote, newJoinState, setAsideJoinState, endedJoinState, joinLineVerdict, pickInvite, joinCheck, testJoinScript, findOnPath, selfTestJoinLine, selfTestUntil, ownPerson, FIRST_PORT, NEVER_PORT, MIN_WIDTH, MIN_HEIGHT, PAGE_WIDTH, PAGE_HEIGHT, firstFreePort, refusedArgument, contentSizeFor, zoomFor, leftoverPid,
-  classifyNavigation, pickFromUrl, chooseHome, copyAppeared, noCopyCommands, windowTitle, dataDir, productNameFrom };
+  classifyNavigation, pickFromUrl, chooseHome, copyAppeared, noCopyCommands, windowTitle, dataDir, productNameFrom, displayNameFrom };

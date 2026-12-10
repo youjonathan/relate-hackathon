@@ -1293,10 +1293,10 @@ class GitBridge:
             return None
         if self.good_look == "public":
             why = (f"{self.url} is now public, so this bridge is not pushing the team's plan (it still fetches and reads). "
-                   "A person must run ~/Relate/start (or the join line used here) in the project to confirm that the plan may be public")
+                   "A person must run ~/All-Nighter/start (or the join line used here) in the project to confirm that the plan may be public")
         else:
             why = (f"this bridge cannot yet tell whether {self.url} is public, so it is not pushing the team's plan (it still fetches and "
-                   "reads); it tries again every 30 seconds. A person can run ~/Relate/start (or the join line used here) in the project "
+                   "reads); it tries again every 30 seconds. A person can run ~/All-Nighter/start (or the join line used here) in the project "
                    "and agree that the plan may be public")
         self.state["publish_blocked"] = why
         self.state["publish_blocked_rounds"] += 1

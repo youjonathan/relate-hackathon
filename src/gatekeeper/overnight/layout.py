@@ -108,14 +108,15 @@ def parts_hint(errors, project=None, home=None, idea=None) -> str:
 
 def no_kit_line(project) -> str:
     """The error for a project with no kit: what the kit is, and what to run or give instead."""
-    return (f"no kit on the project in {project}. The kit is the gatekeeper and its hooks, which the kit's own start "
+    # stand-in words (picks page)
+    return (f"no kit on the project in {project}. The kit is All-Nighter and its hooks, which the kit's own start "
             f"program sets up in a project: in that folder, run {shlex.quote(str(KIT_START))}. If you meant another "
             f"project, give --project DIR or change into that project's folder first")
 
 
 def not_running_line(project) -> str:
     """The error for a project whose gatekeeper is not running."""
-    return (f"the gatekeeper (the kit's background program) is not running for the project in {project}: in that folder, "
+    return (f"All-Nighter (the kit's background program) is not running for the project in {project}: in that folder, "
             f"run the kit's own start program, {shlex.quote(str(KIT_START))} (it is not this program's start). If you meant "
             f"another project, give --project DIR or change into that project's folder first")
 

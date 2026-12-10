@@ -135,8 +135,8 @@ def test_the_newer_team_file_only_adds_to_the_one_before_handouts():
 # ---- record: each refusal in one plain line -----------------------------------------------------
 
 def test_record_is_refused_in_one_plain_line_when_up_is_not_running(world):
-    assert refused(world.laptop, CAL, "laptop", "why") == "The gatekeeper is not running, so nothing was recorded."
-    assert handout.may_record(world.laptop) == (False, "The gatekeeper is not running, so nothing was recorded.")
+    assert refused(world.laptop, CAL, "laptop", "why") == "All-Nighter is not running, so nothing was recorded."
+    assert handout.may_record(world.laptop) == (False, "All-Nighter is not running, so nothing was recorded.")
 
 
 def test_each_refusal_has_its_plain_line_and_records_nothing(world, ups):
