@@ -111,13 +111,13 @@
 
   // A scoring line that needs this person's view (a message with `judge`, docs/talk.md "Waiting things"): the line, the crew's
   // check with its proof behind "Show proof" when there is one, then App.judgeCards' own card (Yes / No / Unsure, their own words,
-  // Confirm), which drafts the judgment and signs it by the person's own signing path, so it is the same signed Judgment as ever.
+  // Confirm), which drafts the judgment and signs it by the person's own signing path, so it is the same Judgment record as ever.
   function jcards(S) {
     if (!S.jc) S.jc = App.judgeCards({ lines: function () { return messagesOf(S).filter(function (m) { return m.judge; }).map(function (m) { return m.judge; }); },
                                        redraw: function () { draw(S); }, refresh: function () { return refreshFeed(S); }, fold: true });
     return S.jc;
   }
-  function refreshFeed(S) {   // a signed answer: the feed is read at once, so the answered item leaves without waiting for the next poll
+  function refreshFeed(S) {   // a confirmed answer: the feed is read at once, so the answered item leaves without waiting for the next poll
     return App.get('/api/talk/chat').then(function (f) {
       if (!(f && f.team && f.you)) return;
       var ui = App.talkDock && App.talkDock.state ? App.talkDock.state() : null;
