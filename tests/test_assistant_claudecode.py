@@ -116,7 +116,7 @@ def test_a_notes_suggestion_is_made_through_claude_code_and_saved_like_the_keys(
         s = done["suggestion"]
         assert s["fits"] and [p["part"] for p in s["parts"]] == sorted(
             p["id"] for p in done["state"]["parts"] if p["under"] is None)
-        assert s["new_parts"][0]["title"] == "Text replies"
+        assert s["new_parts"][0]["title"] == "Paste row"
         (run,) = runs(env)
         assert run["argv"][run["argv"].index("--model") + 1] == MODEL
         assert "ANTHROPIC_API_KEY" not in run["env"] and PASTED.strip() in run["stdin"]

@@ -62,9 +62,9 @@ def test_a_valid_suggestion_comes_back_cleaned():
     valid = next(c for c in CASES if c["name"] == "a full valid suggestion")["suggestion"]
     messy = copy.deepcopy(valid)
     messy["sentence"] = "  " + messy["sentence"] + "  "
-    messy["new_parts"][0]["title"] = " Text replies "
+    messy["new_parts"][0]["title"] = " Paste row "
     out = validate(messy, STATE, PASTED)
-    assert out["sentence"] == valid["sentence"] and out["new_parts"][0]["title"] == "Text replies"
+    assert out["sentence"] == valid["sentence"] and out["new_parts"][0]["title"] == "Paste row"
     assert [p["part"] for p in out["parts"]] == [p["part"] for p in valid["parts"]]
 
 
@@ -148,9 +148,9 @@ def good_suggestion(request_body: dict) -> dict:
     return {"fits": True, "why_not": "", "sentence": "You paste earlier copies from the keyboard.",
             "reason": "Nobody opens a clipboard app in the middle of typing.",
             "product": "You paste earlier copies from the keyboard.",
-            "parts": [{"part": p, "keep": i != 0, "drop_reason": "" if i else "The text replaces it.",
+            "parts": [{"part": p, "keep": i != 0, "drop_reason": "" if i else "The keyboard row replaces it.",
                        "quote": "Let's do it." if i == 1 else "invented words"} for i, p in enumerate(mains)],
-            "new_parts": [{"title": "Text replies", "description": "Reply YES to a text.", "quote": ""}]}
+            "new_parts": [{"title": "Paste row", "description": "Tap a copy above the keyboard to paste it.", "quote": ""}]}
 
 
 def message(text: str, stop="end_turn") -> dict:
@@ -547,7 +547,7 @@ def test_a_suggestion_is_written_in_the_background_and_ends_ready(keyed, stand, 
     s = done["suggestion"]
     assert s["fits"] and [p["part"] for p in s["parts"]] == sorted(
         p["id"] for p in done["state"]["parts"] if p["under"] is None)
-    assert s["parts"][0]["quote"] == "" and s["new_parts"][0]["title"] == "Text replies"
+    assert s["parts"][0]["quote"] == "" and s["new_parts"][0]["title"] == "Paste row"
     # the list, newest first, with the first line of the paste
     status, listed = keyed.get("/api/suggestions")
     row = next(r for r in listed["suggestions"] if r["id"] == sid)

@@ -292,7 +292,7 @@ def test_team_slip_lines_parse():
 def test_team_copy_serves_team_kinds_and_refuses_shop_kinds(team):
     with Gatekeeper.open(team) as gk:
         assert gk.slip_errors == []
-        out = gk.submit(LAPTOP, add("version-laptop-1", "Version", sentence="by text", reason="r"))
+        out = gk.submit(LAPTOP, add("version-laptop-1", "Version", sentence="from the keyboard", reason="r"))
         assert out.outcome == "accepted", out
         assert gk.submit(LAPTOP, add("choice-laptop-1", "Choice", title="Laptop link",
                                      text="t")).outcome == "accepted"

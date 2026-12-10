@@ -110,10 +110,10 @@ FILES = "{} is open, and this laptop's helpers already changed its files."
 
 
 def test_files_by_gives_a_part_to_the_laptop_that_changed_its_files_before_the_plans_order():
-    ans = assign(["p1", "p2", "p3"], {"a": L(left=90), "b": L(left=10)}, {"p3": "Texts"},
+    ans = assign(["p1", "p2", "p3"], {"a": L(left=90), "b": L(left=10)}, {"p3": "Keyboard row"},
                  files_by={"p3": ["b"]})
     assert parts(ans) == {"a": "p1", "b": "p3"}
-    assert ans["b"]["why"] == FILES.format("Texts")
+    assert ans["b"]["why"] == FILES.format("Keyboard row")
     assert ans["a"]["why"] == "p1 is the next open part in the plan, and this laptop has room."
 
 

@@ -261,7 +261,7 @@ def test_graph_parts_for_version_2(data):
 def test_graph_parts_for_a_first_version_are_all_new(data):
     got = data.graph("version-1")["parts"]  # version-1 is replaced: no light, but its parts are known
     assert got and set(got.values()) == {"new"}
-    assert "texts" not in got and "background-saver" in got
+    assert "keyboard-row" not in got and "background-saver" in got
     assert data.graph()["parts"] == {}
 
 
@@ -618,7 +618,7 @@ def test_a_helper_that_took_work_after_the_change_and_before_it_heard_built_befo
     idea = "idea-laptop-i1"
 
     def change(version, replaces, copy, title=None):
-        text = build_statement("matthew", copy, version, idea, "by text message", "no app", replaces,
+        text = build_statement("matthew", copy, version, idea, "from the keyboard", "no app", replaces,
                                ("choice-laptop-history",) if replaces else (), (),
                                [] if replaces else [("choice-laptop-history", version, "History")], title)
         return {"action": "change_of_mind", "statement": text, "assertion": ASSERTION, "credential": "x"}

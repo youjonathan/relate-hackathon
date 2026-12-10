@@ -161,7 +161,7 @@ def test_the_slip_decides_the_form_not_the_record(gworld):
     out = laptop.submit_change(ANN, text, w.sign(text), w.credential())
     assert out.outcome == "refused" and out.headline == "this person signs with GitHub"
     assert "passkey" not in out.headline + out.reason
-    # Jonathan is a passkey person: a GitHub signature in her name is refused, and says passkey
+    # Jonathan is a passkey person: a GitHub signature in his name is refused, and says passkey
     mtext = first()
     out = laptop.submit_change(JONATHAN, mtext, github_sig=sig_of(w.ann_key, mtext))
     assert out.outcome == "refused" and out.headline == "this person signs with a passkey"

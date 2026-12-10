@@ -198,7 +198,7 @@ def ann_first(version="version-laptop-a1", idea="idea-laptop-a", tag="a"):
 
 def switch_slip(world, key_text, version=2, login="jonathan-gh", github_from=2):
     """Jonathan's next slip: the same carrier `key` and `copy`, the passkey lines swapped for GitHub,
-    and the cut-off: her records numbered `github_from` and later on the laptop are GitHub's."""
+    and the cut-off: his records numbered `github_from` and later on the laptop are GitHub's."""
     return world.github_slip(JONATHAN, world.carrier, key_text, login, "9001", version, github_from)
 
 
@@ -564,7 +564,7 @@ def test_a_person_with_slips_but_no_carrier_key_here_is_not_given_a_new_one(cli_
                                                                           monkeypatch, capsys):
     w = cli_world
     w.github.add_user("jonathan-gh", 9001, relate_keys=[(new_ssh_key()[1], 3)])
-    # the cloud copy holds Jonathan's slips but her carrier key is only on the laptop
+    # the cloud copy holds Jonathan's slips but his carrier key is only on the laptop
     monkeypatch.setattr("sys.stdin", io.StringIO("yes\n"))
     assert cli.main(["person-slip", str(w.cloud), JONATHAN, "--github", "jonathan-gh",
                      str(w.tmp / "jonathan2.toml")]) == 1
@@ -659,7 +659,7 @@ def test_githubadmit_plans_a_new_person_a_switch_and_a_wrong_copy(cli_world, tmp
     assert slip.key_id == keys.key_id(w.carrier.public_key()) and slip.copy == "laptop"
     assert "Sign nothing between" in githubadmit.switch_notice(JONATHAN, switch)
     assert githubadmit.switch_notice("zed", plan) is None
-    # the wrong copy: the cloud copy holds Jonathan's slips, not her carrier key
+    # the wrong copy: the cloud copy holds Jonathan's slips, not his carrier key
     with pytest.raises(githubadmit.AdmitError, match="own copy"):
         githubadmit.plan_github_slip(Copy.open(w.cloud), JONATHAN, "Jonathan-GH", "9001", key_text)
 

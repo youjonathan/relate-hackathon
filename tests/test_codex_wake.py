@@ -87,7 +87,7 @@ def calls_after(fake, n, what, timeout=40.0):
     return wait_for(lambda: len(fake.all()) >= n and fake.all(), what, timeout)
 
 
-V3 = build_statement(JONATHAN, "laptop", "version-laptop-v3", "idea-laptop-i1", "Texts only, no background saver.",
+V3 = build_statement(JONATHAN, "laptop", "version-laptop-v3", "idea-laptop-i1", "Keyboard row only, no background saver.",
                      "keep it simple", "version-laptop-v2", ("choice-laptop-history", "choice-laptop-keyboardrow"),
                      (), [("choice-laptop-extra", "version-laptop-v3", "Extra")])
 

@@ -29,7 +29,7 @@ def link(name, a, b):
 
 
 def change(version, replaces, copy, idea_title=None):
-    text = build_statement("matthew", copy, version, IDEA, "by text message", "no app", replaces,
+    text = build_statement("matthew", copy, version, IDEA, "from the keyboard", "no app", replaces,
                            ("choice-laptop-history",) if replaces else (), (),
                            [] if replaces else [("choice-laptop-history", version, "History")],
                            idea_title)

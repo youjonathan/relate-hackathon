@@ -292,7 +292,7 @@ def test_the_preview_says_nothing_of_a_demo_when_there_is_none_and_which_steps_a
     through = preview["breaks"]["break"][0]["reasons"][0]
     assert parts[1] in json.dumps(through)
     # and a draft that drops nothing a step uses leaves both steps alone
-    v4, _ = app.draft(replaces=needs, sentence="Add texts", reason="r", add=["Texts"])
+    v4, _ = app.draft(replaces=needs, sentence="Add keyboard row", reason="r", add=["Keyboard row"])
     status, preview = app.page.post(f"/api/drafts/{v4}/preview")
     assert status == 200 and preview["breaks"] == {"break": [], "run_again": [], "already_broken": []}
 

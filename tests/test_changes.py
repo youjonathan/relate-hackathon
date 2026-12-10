@@ -98,7 +98,7 @@ class World:
 
     def forge(self, seq, text, assertion=None, credential=None, helper=JONATHAN, key=None, copy="laptop",
               at="2026-11-28T10:00:00Z"):
-        """A record as Jonathan's laptop could have sent it (signed with her carrier key)."""
+        """A record as Jonathan's laptop could have sent it (signed with his carrier key)."""
         action = {"action": "change_of_mind", "statement": text,
                   "assertion": assertion or self.sign(text),
                   "credential": credential or self.credential()}
@@ -126,7 +126,7 @@ def second(version="version-laptop-v2", sentence="You paste earlier copies from 
            reason="nobody opens a clipboard app in the middle of typing", goes=("choice-laptop-backgroundsaver",
                                                               "choice-laptop-accountsignin"),
            stays=("choice-laptop-history",), adds=None, person=JONATHAN, copy="laptop"):
-    adds = [("choice-laptop-keyboardrow", version, "Texts")] if adds is None else adds
+    adds = [("choice-laptop-keyboardrow", version, "Keyboard row")] if adds is None else adds
     return build_statement(person, copy, version, "idea-laptop-i1", sentence, reason,
                            "version-laptop-v1", stays, goes, adds)
 
@@ -607,9 +607,9 @@ def test_the_cli_can_draft_an_unsigned_change(world, capsys):
     world.submit(laptop, first())
     laptop.close()
     code = cli.main(["change-draft", str(world.laptop), "--person", JONATHAN,
-                     "--replaces", "version-laptop-v1", "--sentence", "by text message",
+                     "--replaces", "version-laptop-v1", "--sentence", "from the keyboard",
                      "--reason", "no app", "--goes", "choice-laptop-backgroundsaver", "--goes",
-                     "choice-laptop-accountsignin", "--add", "Texts"])
+                     "choice-laptop-accountsignin", "--add", "Keyboard row"])
     out = capsys.readouterr().out
     assert code == 0, out
     drafts = list((Path(world.laptop) / "drafts").glob("version-laptop-*.json"))
@@ -619,7 +619,7 @@ def test_the_cli_can_draft_an_unsigned_change(world, capsys):
     st = parse_statement(text)
     assert st.replaces == "version-laptop-v1" and st.stays == ("choice-laptop-history",)
     assert st.goes == ("choice-laptop-backgroundsaver", "choice-laptop-accountsignin")
-    assert st.adds[0].title == "Texts" and st.adds[0].parent == st.version
+    assert st.adds[0].title == "Keyboard row" and st.adds[0].parent == st.version
     # the draft is unsigned: nothing was written to the copy
     laptop = world.open(world.laptop)
     assert kinds_in(laptop, "Version") == ["version-laptop-v1"]
@@ -692,7 +692,7 @@ def seed_example(world, laptop):
     stays = [by_id[c] for c in ("history", "pins", "laptop-link", "groundwork")]
     text2 = build_statement(JONATHAN, "laptop", v2, idea, ex.VERSION_2_SENTENCE,
                             "nobody opens a clipboard app in the middle of typing", v1, stays, goes,
-                            [(by_id["texts"], v2, "Texts")])
+                            [(by_id["keyboard-row"], v2, "Keyboard row")])
     assert world.submit(laptop, text2).outcome == "accepted"
     for aid, *_ in ex.AGENTS:
         if aid not in ("matthew-codex-1", "jonathan-opencode"):

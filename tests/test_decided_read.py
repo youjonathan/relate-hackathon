@@ -158,11 +158,11 @@ def test_a_said_back_line_carries_its_overturned_on_helpers_and_on_the_change(tm
         assert by["emma-claude-2"]["heard"][0]["said_id"] is None and by["emma-claude-2"]["heard"][0]["said_overturned"] is None
     c = relate.connect(str(d / "graph"))
     try:
-        overturn(c, "overturn-laptop-o1", SAID, "Say it by text and email.", "2026-12-05T19:00:00Z")
+        overturn(c, "overturn-laptop-o1", SAID, "Say it by badge and keyboard.", "2026-12-05T19:00:00Z")
     finally:
         c.close()
     with PageData(d) as pd:
-        want = {"id": "overturn-laptop-o1", "words": "Say it by text and email.", "by": "Jonathan",
+        want = {"id": "overturn-laptop-o1", "words": "Say it by badge and keyboard.", "by": "Jonathan",
                 "at": "2026-12-05T19:00:00Z"}
         by = {h["id"]: h for h in pd.helpers()["helpers"]}
         assert by["emma-claude-1"]["heard"][0]["said_overturned"] == want

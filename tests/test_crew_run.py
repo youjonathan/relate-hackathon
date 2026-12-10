@@ -43,7 +43,7 @@ FULL = {
         "problem": {"1": {**ALL_DONE, "notes": [note("A user says so", address="https://example.org/forum", supports=[IDEA, LN1])]}},
         "review-1": {"1": {**ALL_DONE, "notes": [note("The background saver will not scale", argument="The background saver needs one row per person.",
                                                       contradicts=[CAL])]}},
-        "review-2": {"1": {**ALL_DONE, "notes": [note("Sign-in is a wall", argument="Nobody signs in to sign up.", contradicts=[SIGNIN]),
+        "review-2": {"1": {**ALL_DONE, "notes": [note("Sign-in is a wall", argument="Nobody makes an account to paste a copy.", contradicts=[SIGNIN]),
                                                  note("Tables are fine", argument="The tables are small and clear.", supports=["choice-laptop-history"])]}},
         "judge": {"1": {**ALL_DONE, "notes": [note("Creativity", summary="20 of 25 - one clear idea", argument="Clear and new.", supports=[LN1]),
                                               note("Polish", summary="4 of 10 - rough edges", argument="Little polish yet.", contradicts=[LN2])],
@@ -160,7 +160,7 @@ def test_a_whole_run_records_notes_of_every_stance_under_each_jobs_own_agent_and
     assert stances == {"SUPPORTS", "CONTRADICTS", "CONCERNS"}
     by_title = {f["title"]: f for f in found}
     assert by_title["Sign-in is a wall"]["address"] == "crew:review-2" and len(by_title["Sign-in is a wall"]["sha"]) == 64
-    assert (world.laptop / "sources" / f"{by_title['Sign-in is a wall']['sha']}.txt").read_text() == "Nobody signs in to sign up."
+    assert (world.laptop / "sources" / f"{by_title['Sign-in is a wall']['sha']}.txt").read_text() == "Nobody makes an account to paste a copy."
     assert by_title["A close rival"]["sha"] == ""
 
     # the job folders: outside the copy and the project, hooks in record mode, the two wrappers

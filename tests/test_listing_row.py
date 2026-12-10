@@ -136,7 +136,7 @@ def test_a_page_server_without_a_person_cannot_drop_a_listing(app, world):
 def test_dropping_removes_only_the_draft(app):
     v1, parts = app.first_signed()
     put_draft(app.world, parts[0])
-    draft, _ = app.draft(replaces=v1, goes=[parts[0]], sentence="s", reason="r", add=["Texts"])   # a change draft stays
+    draft, _ = app.draft(replaces=v1, goes=[parts[0]], sentence="s", reason="r", add=["Keyboard row"])   # a change draft stays
     log_before = (app.world.laptop / "changes.jsonl").read_bytes()
     status, answer = app.page.post(f"/api/drafts/{AGENT}/drop")
     assert status == 200 and answer["ok"] and "nothing was recorded" in answer["note"], answer

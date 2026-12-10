@@ -451,9 +451,9 @@ BAD_PART = f"{cid('laptoppins')}|Not what Jonathan typed"
 
 
 @pytest.mark.parametrize("make", [
-    lambda: second_text(notes=[(BAD_PART, "Her description")]),
-    lambda: second_text(drops=[(BAD_PART, "What Jonathan typed as the reason", "Her words")]),
-    lambda: second_text(drops=[(cid("backgroundsaver") + "|x", "A reason", "Her words")]),
+    lambda: second_text(notes=[(BAD_PART, "His description")]),
+    lambda: second_text(drops=[(BAD_PART, "What Jonathan typed as the reason", "His words")]),
+    lambda: second_text(drops=[(cid("backgroundsaver") + "|x", "A reason", "His words")]),
     lambda: second_text(notes=[("", "x")]),
 ])
 def test_a_part_id_that_is_not_an_item_id_is_refused_when_the_statement_is_built(make):
@@ -467,9 +467,9 @@ def test_the_cli_refuses_a_bar_in_a_part_id_and_stores_nothing(world, capsys):
     base = ["change-draft", str(world.laptop), "--person", JONATHAN, "--replaces", V1,
             "--sentence", "s", "--reason", "r", "--goes", cid("backgroundsaver")]
     assert cli.main(base + ["--drop-reason", BAD_PART, "What Jonathan typed as the reason",
-                            "--words", "Her words"]) == 1
+                            "--words", "His words"]) == 1
     assert "not a valid item id" in capsys.readouterr().err
-    assert cli.main(base + ["--part-note", BAD_PART, "Her description"]) == 1
+    assert cli.main(base + ["--part-note", BAD_PART, "His description"]) == 1
     assert "not a valid item id" in capsys.readouterr().err
     assert not (Path(world.laptop) / "drafts").exists()
 
@@ -482,7 +482,7 @@ def test_the_page_server_refuses_a_bar_in_a_part_id(world):
     try:
         body = {"replaces": V1, "sentence": "s", "reason": "r", "goes": [cid("backgroundsaver")]}
         status, answer = page.post("/api/drafts", dict(
-            body, drop_reasons=[[BAD_PART, "What Jonathan typed as the reason", "Her words"]]))
+            body, drop_reasons=[[BAD_PART, "What Jonathan typed as the reason", "His words"]]))
         assert status == 422 and "not a valid item id" in answer["reason"], answer
         status, answer = page.post("/api/drafts", dict(body, part_notes=[[BAD_PART, "x"]]))
         assert status == 422 and "not a valid item id" in answer["reason"], answer

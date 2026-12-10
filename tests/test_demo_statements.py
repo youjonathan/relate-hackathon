@@ -80,7 +80,7 @@ def with_demo(world):
 
 def forge(world, seq, text, what="person_statement", seen=None, assertion=None, credential=None,
           at="2026-11-28T10:00:00Z", helper=JONATHAN, copy="laptop"):
-    """A record as Jonathan's laptop could have sent it (signed with her carrier key)."""
+    """A record as Jonathan's laptop could have sent it (signed with his carrier key)."""
     action = {"action": what, "statement": text, "assertion": assertion or world.sign(text),
               "credential": credential or world.credential()}
     return make_record(seq, copy, helper, at, action, world.carrier, seen or {})
@@ -719,7 +719,7 @@ def test_replay_refuses_a_hand_edited_demo_record(world):
     lines = log.read_text().splitlines()
     entry = json.loads(lines[1])
     rec = entry["record"]
-    action = dict(rec["action"], statement=rec["action"]["statement"].replace("sign up", "sign uq"))
+    action = dict(rec["action"], statement=rec["action"]["statement"].replace("paste it", "paste iq"))
     entry["record"] = make_record(rec["seq"], rec["copy"], rec["helper"], rec["at"], action,
                                   world.carrier, rec["seen"])
     log.write_text(lines[0] + "\n" + canonical(entry).decode() + "\n")
@@ -738,7 +738,7 @@ def test_a_hand_edited_demo_record_is_refused_on_arrival_with_a_refusal_item(wor
     laptop, cloud = world.open(world.laptop), world.open(world.cloud)
     arrive_idea(world, laptop, cloud)
     text = steps_text()
-    edited = text.replace("sign up", "sign uq")
+    edited = text.replace("paste it", "paste iq")
     # re-signed with the carrier key, so only the passkey check can catch it
     arrival = cloud.receive(forge(world, 2, edited, assertion=world.sign(text)))
     assert arrival.outcome == "refused", arrival
@@ -896,7 +896,7 @@ def test_needs_in_a_later_version_may_name_kept_nested_and_added_parts(world):
     laptop = with_idea(world)
     st = build_statement(JONATHAN, "laptop", "version-laptop-v2", IDEA, "s", "r", "version-laptop-v1",
                          ("choice-laptop-backgroundsaver", MATCHING), ("choice-laptop-accountsignin",),
-                         [(TEXTS, "version-laptop-v2", "Texts")],
+                         [(TEXTS, "version-laptop-v2", "Keyboard row")],
                          needs=[("choice-laptop-copyalerts", MATCHING),  # a nested part needs a kept one
                                 (TEXTS, "choice-laptop-backgroundsaver")])  # an added part needs a kept one
     out = world.submit(laptop, st)
@@ -909,7 +909,7 @@ def v2(needs, **kw):
     return build_statement(JONATHAN, "laptop", "version-laptop-v2", IDEA, "s", "r", "version-laptop-v1",
                            kw.get("stays", ("choice-laptop-backgroundsaver", MATCHING)),
                            kw.get("goes", ("choice-laptop-accountsignin",)),
-                           kw.get("adds", [(TEXTS, "version-laptop-v2", "Texts")]), needs=needs)
+                           kw.get("adds", [(TEXTS, "version-laptop-v2", "Keyboard row")]), needs=needs)
 
 
 def test_every_check_on_needs(world):

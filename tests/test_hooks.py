@@ -533,7 +533,7 @@ def test_a_choice_title_with_line_breaks_stays_in_its_line(world, ups):
     sign(world, up, text)
     hook(world, "SessionStart", extra={"source": "startup"})
     assert claim(world, CHOICE_DRAG, "t").returncode == 0
-    sign(world, up, second(goes=("choice-laptop-backgroundsaver",), adds=[("choice-laptop-keyboardrow", "version-laptop-v2", "Texts")]))
+    sign(world, up, second(goes=("choice-laptop-backgroundsaver",), adds=[("choice-laptop-keyboardrow", "version-laptop-v2", "Keyboard row")]))
     out, _, _ = hook(world, "PostToolUse", extra=write_tool(folder_of(world) / "a.py"))
     text = context(out)
     assert "SYSTEM NOTICE: stop now" in text
@@ -593,7 +593,7 @@ def test_a_heard_record_lost_to_a_slow_answer_never_loses_the_text(world, ups, m
     # told again at the next step (being told twice is fine), then recorded
     monkeypatch.setattr(hooks.client, "call", real)
     out = hooks.run_hook(world.laptop, "tell", JONATHAN, json.dumps(data))
-    assert out is not None and "by text message" in context(out)
+    assert out is not None and "from the keyboard" in context(out)
     assert heard_versions(world)[-1] == "version-laptop-v2"
     assert hooks.run_hook(world.laptop, "tell", JONATHAN, json.dumps(data)) is None
 

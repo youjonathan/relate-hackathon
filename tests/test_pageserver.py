@@ -702,7 +702,7 @@ def test_the_graph_keeps_its_drawing_while_the_newest_versions_graph_is_on_its_w
     new = "version-laptop-new"
     first = {"changes": [{"id": "version-laptop-q7x2k9ab", "sentence": "You paste earlier copies", "idea": "Clipboard",
                           "signer": "jonathan", "at": "2026-11-28T12:00:00Z", "current": True, "replaces": []}]}
-    second = {"changes": [{"id": new, "sentence": "Sign up by app", "idea": "Clipboard", "signer": "jonathan",
+    second = {"changes": [{"id": new, "sentence": "Save copies in an app", "idea": "Clipboard", "signer": "jonathan",
                            "at": "2026-11-28T12:05:00Z", "current": True, "replaces": ["version-laptop-q7x2k9ab"]}] + first["changes"]}
     second["changes"][1] = dict(second["changes"][1], current=False)
     out = run_app({"answers": {"/api/changes": [first, second]}, "steps": [{"fire": 1000}, {"fire": 1000}, {"interval": True}]})

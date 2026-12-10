@@ -20,8 +20,8 @@ def actions(with_crew=True, with_talkbox=False):
          _item("Version", "version-1"), _item("Version", "version-2", sentence="The keyboard row, not an app.", at="2026-12-05T10:00:00Z")]
     for v in ("version-1", "version-2"):
         a += [_link("OF", v, "idea-1"), _link("SIGNED_BY", v, "jonathan")]
-    a += [_link("REPLACES", "version-2", "version-1"), _item("Choice", "texts", title="Texts"),
-          _link("PART_OF", "texts", "version-2")]
+    a += [_link("REPLACES", "version-2", "version-1"), _item("Choice", "keyboard-row", title="Keyboard row"),
+          _link("PART_OF", "keyboard-row", "version-2")]
     agents = [("matthew-claude", "claude-code"), ("emma-codex", "codex")]
     if with_crew:
         agents += [(f"crew-{j}", research.CREW_TOOL) for j in CREW_JOBS]
@@ -29,7 +29,7 @@ def actions(with_crew=True, with_talkbox=False):
         a += [_item("Agent", "agent-jonathan-laptop-talkbox", name="talk box", tool=TALKBOX_TOOL)]
     for aid, tool in agents:
         a += [_item("Agent", aid, name=aid.replace("-", " "), tool=tool), _link("WORKS_FOR", aid, "jonathan"),
-              _item("Work", f"work-{aid}", title=f"work of {aid}"), _link("SERVES", f"work-{aid}", "texts"),
+              _item("Work", f"work-{aid}", title=f"work of {aid}"), _link("SERVES", f"work-{aid}", "keyboard-row"),
               _link("TOOK", aid, f"work-{aid}")]
         if tool != research.CREW_TOOL:  # the crew never hears
             for v in ("version-1", "version-2"):

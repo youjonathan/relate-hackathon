@@ -97,8 +97,8 @@ def test_the_screen_says_every_helper_has_heard_it_once_both_option_helpers_hear
     heard(gk, A2, V3, 2)
     world.close_all()
     real = list(paths(world, V3, True).values())
-    helpers = [helper(A1, "Emma", "claude-code", None, "laptop", ["Build text sign-up"], HEARD, HEARD),
-               helper(A2, "Matthew", "codex", None, "laptop", ["Build email sign-up"], HEARD, HEARD)]
+    helpers = [helper(A1, "Emma", "claude-code", None, "laptop", ["Build keyboard row paste"], HEARD, HEARD),
+               helper(A2, "Matthew", "codex", None, "laptop", ["Build menu bar paste"], HEARD, HEARD)]
     s = spec(helpers=helpers)
     s["answers"]["/api/graph?version=" + VER]["paths"] = real
     t = text(go(s)["screen"])
@@ -140,8 +140,8 @@ def test_the_pick_and_the_change_after_it_in_the_same_second_both_helpers_first_
     from test_question_reads import NOTE1, asked, picking, put, work as work_on
     gk = asked(world, clock)                      # neither helper hears anything before the pick and the change
     put(gk, action="add_link", link="SUPPORTS", from_id=NOTE1, to_id=O1)
-    work_on(gk, 1, O1, A1, "Build text sign-up")
-    work_on(gk, 2, O2, A2, "Build email sign-up")
+    work_on(gk, 1, O1, A1, "Build keyboard row paste")
+    work_on(gk, 2, O2, A2, "Build menu bar paste")
     clock.t = T["pick"]
     assert world.submit(gk, picking(picks=((Q1, O1, TEXTS, "evidence"),), rested_on=((Q1, NOTE1),))).outcome == "accepted"
     stays = tuple(TOP) + (TEXTS,)

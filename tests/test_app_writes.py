@@ -142,7 +142,7 @@ class App:
     def second_draft(self, version, choice_ids):
         return self.draft(replaces=version, goes=[choice_ids[0]],
                           sentence="You paste earlier copies from the keyboard, not from an app.",
-                          reason="nobody opens a clipboard app in the middle of typing", add=["Texts"])
+                          reason="nobody opens a clipboard app in the middle of typing", add=["Keyboard row"])
 
 
 @pytest.fixture
@@ -223,7 +223,7 @@ def test_a_wrong_passkey_is_refused_and_changes_nothing(app):
 def test_changed_text_is_refused_by_the_server_before_the_gatekeeper_sees_it(app):
     v1, choices = app.first_signed()
     v2, text2 = app.second_draft(v1, choices)
-    changed = text2.replace("text message", "text messagf")
+    changed = text2.replace("from the keyboard", "from the keyboars")
     assert changed != text2
     log_before = (app.world.laptop / "changes.jsonl").read_bytes()
     status, answer = app.sign(v2, text=changed, assertion=app.assertion(changed))
