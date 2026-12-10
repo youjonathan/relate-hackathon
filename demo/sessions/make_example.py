@@ -122,8 +122,8 @@ DEMO_STEPS = [
     ("demostep-jonathan-s4", ("groundwork",), "Build and start the app on a fresh laptop with the setup steps."),
 ]
 DEMO_RUNS = [("11:22:30", "run-jonathan-r1", "demostep-jonathan-s1"), ("11:24:10", "run-jonathan-r2", "demostep-jonathan-s2")]
-# The demo tests' results (docs/example.md, "The demo check in the example"), all MADE UP for the example:
-# no test ran, and the example's project code is not in this repo. Each is (laptop, time on the script's clock,
+# The demo tests' results (docs/example.md, "The demo check in the example") are scripted: no test ran for them.
+# The project's real code is at `templates/clipboard/`. Each is (laptop, time on the script's clock,
 # id, step, commit key, result, seconds, exit code, output); the commit is 40 hex made from the fixed words in
 # TEST_COMMITS, and the gatekeeper sets each record's `at` from the clock, never the script.
 TEST_COMMITS = {"c1": hashlib.sha1(b"example commit 1").hexdigest(), "c2": hashlib.sha1(b"example commit 2").hexdigest()}

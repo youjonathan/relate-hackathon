@@ -1,19 +1,19 @@
 # Screen stills
 
-One still picture of each of the app's screens on the saved example (`demo/sessions/example/`), at the moment the design draws: 48 seconds after Jonathan signed version 2, with matthew-codex-1 not yet heard. Nothing is drawn by hand: the pictures are the app's own screens served by the page server. Research, `decided` and `talk` are switched on in `src/gatekeeper/app/switches.json`, so every picture shows them; `queue` is off there, and its picture comes from a `--switch` run (below). `switches.json` is never changed by a run.
+One still picture of each of the app's screens on the saved example (`demo/sessions/example/`), at the moment the design draws: 48 seconds after Jonathan signed version 2, with matthew-codex-1 not yet heard. Nothing is drawn by hand: the pictures are the app's own screens served by the page server. Research, `decided` and `talk` are switched on in `src/gatekeeper/app/switches.json`, so every picture shows them, and `--switch decided` (below) takes the feed's own picture. `switches.json` is never changed by a run.
 
 ## Run
 From the repo root:
 
 ```
-/opt/miniconda3/bin/python tools/screen-stills/stills.py OUT_DIR [--port N] [--browser PATH] [--helper NAME] [--assistant] [--switch queue|decided] [--size WxH] [--scale N]
+/opt/miniconda3/bin/python tools/screen-stills/stills.py OUT_DIR [--port N] [--browser PATH] [--helper NAME] [--assistant] [--switch decided] [--size WxH] [--scale N]
 ```
 
 `OUT_DIR` is made if missing. `--port` is the first page server's port (a free one by default). `--browser` is a Chromium headless shell to launch instead of the one found in Playwright's cache. `--helper` is the helper selected on the AI helpers picture, by the name the page shows (default `matthew-codex-1`; `emma-claude-2` shows its `Said back` line in the side panel). `--size WxH` is the browser window in CSS px (default `1440x900`) and `--scale N` is Playwright's `device_scale_factor` (default 1): a picture is W x N by H x N px (`--size 1440x900 --scale 2` gives 2880 x 1800). `stills.py` keeps the one place for the size; the other two tools reuse it.
 
 The third play's wait holds for the whole demo story: the play has ended and `/api/demo` gives the same steps twice running, whatever state each step is in (with `demo_tests` on, step 2 reads "broken (test failed)", not "run it again").
 
-`--switch queue` or `--switch decided` takes only that screen's picture, with only that switch added through `RELATE_SWITCHES_ON` (the page server's environment): the saved example played to its end at the research clock (2026-12-11 18:00 UTC, 8 hours left), `queue.png` being Product with the "Your turn" panel open (a moment may have opened it already; the tool presses the row only when it is closed) and `decided.png` being Product scrolled to its "AI decided" feed. On this code the example's record has no Decided lines (the code that writes them is not on `main`, `docs/decided.md`), so `decided.png` shows the feed's `no_code` state; the queue has its items.
+`--switch decided` takes only that screen's picture, with only that switch added through `RELATE_SWITCHES_ON` (the page server's environment): the saved example played to its end at the research clock (2026-12-11 18:00 UTC, 8 hours left), `decided.png` being Product scrolled to its "AI decided" feed.
 
 It needs `/opt/miniconda3/bin/python` with Playwright, and the repo's `.venv` and `src/`.
 

@@ -383,7 +383,6 @@
     return S.jc;
   }
   function cutCards(st) {
-    if (st && (st.goes || []).length && S.draft && App.queue) App.queue.moment('cut', { key: S.draft.id, parts: st.goes });   // the queue opens once for this draft (queue.js)
     var sc = S.research && S.research.scorecard;
     if (!App.switchOn('research') || !st || !(st.goes || []).length || !sc || !Array.isArray(sc.lines)) return '';
     var jc = cards(), asked = U.askedLines(sc);

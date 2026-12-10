@@ -11,7 +11,7 @@ Product before the change. A third play holds every record (the event, signed at
 the demo story, 11:20 to 11:26, the marks, 11:28, and Jonathan's judgment, 11:29) and gives the Demo screen (demo.png), the Event screen's read view (event.png),
 Product with the event's lines at its top (product-event.png) and New change's review of a drafted cut that
 breaks a demo step (newchange-breaks.png); every page server it starts reads the demo, the event and the hours left against the
-example's clock, 2026-11-28 11:30:00 UTC, except the research stills (and the queue and decided stills), which read 2026-12-11 18:00 UTC, 8 hours before the example event's deadline. It writes stills.log beside the pictures. Everything it starts is stopped
+example's clock, 2026-11-28 11:30:00 UTC, except the research stills (and the decided still), which read 2026-12-11 18:00 UTC, 8 hours before the example event's deadline. It writes stills.log beside the pictures. Everything it starts is stopped
 by process id, also on Ctrl-C (tools/screen-stills/README.md).
 """
 import argparse
@@ -233,14 +233,14 @@ def play_and_serve(label, pace, port, extra_env=None, clock=DEMO_CLOCK):
 
 
 # True when the screen in the page has finished drawing: the route's own marks are there, nothing says
-# "not built" (Notes may show either its content or that line), and no loading or empty state shows.
+# "No change with this id", and no loading or empty state shows.
 READY = """(want) => {
   const main = document.querySelector('.main');
   if (!main || !document.fonts || document.fonts.status !== 'loaded') return false;
   const nb = main.querySelector('.nb');
   const text = main.innerText || '';
-  if (want.notes) return !!nb || text.trim().length > 40;
-  if (nb || /not built yet|No change with this id/.test(text)) return false;
+  if (want.notes) return text.trim().length > 40;
+  if (nb || /No change with this id/.test(text)) return false;
   if (!want.sel.every(s => !!main.querySelector(s))) return false;
   return true;
 }"""
@@ -608,8 +608,8 @@ def run_assistant(args):
 
 def run_switch(args):
     """The pictures of a screen that is switched off in `switches.json`, with only its own switch added through
-    RELATE_SWITCHES_ON (`--switch queue` or `--switch decided`), on the saved example played to its end at the example's clock:
-    `queue.png` is Product with the "Your turn" panel open, `decided.png` is Product scrolled to its "AI decided" feed."""
+    RELATE_SWITCHES_ON (`--switch decided`), on the saved example played to its end at the example's clock:
+    `decided.png` is Product scrolled to its "AI decided" feed."""
     out = os.path.abspath(args.out_dir)
     os.makedirs(out, exist_ok=True)
     errors = []
@@ -632,17 +632,9 @@ def run_switch(args):
             page.on("pageerror", lambda e: errors.append("page error: " + str(e)))
             page.goto("http://localhost:%d/#/product" % port)
             settled(page, {"sel": [".pr-lists"]}, "product")
-            if args.switch == "queue":
-                wait_until(lambda: page.query_selector('[data-q="toggle"]') is not None, "the Your turn row", 40, 0.2)
-                nap(2.5)   # a moment may open the panel by itself (docs/app-screens.md, "The queue"); pressing the row then would close it
-                if page.query_selector(".qp") is None:
-                    page.click('[data-q="toggle"]')
-                wait_until(lambda: page.query_selector(".qp .qi") is not None, "the queue panel's items", 40, 0.2)
-                name = "queue"
-            else:
-                wait_until(lambda: page.query_selector(".pr-dec") is not None, "the AI decided feed", 40, 0.2)
-                page.evaluate("() => document.querySelector('.pr-dec').scrollIntoView({block: 'center'})")
-                name = "decided"
+            wait_until(lambda: page.query_selector(".pr-dec") is not None, "the AI decided feed", 40, 0.2)
+            page.evaluate("() => document.querySelector('.pr-dec').scrollIntoView({block: 'center'})")
+            name = "decided"
             nap(0.6)
             path = os.path.join(out, name + ".png")
             page.screenshot(path=path)
@@ -672,8 +664,8 @@ def main():
                     help="the helper selected on the AI helpers picture (default %s)" % LATE_HELPER)
     ap.add_argument("--assistant", action="store_true",
                     help="take only the two Talk assistant pictures (talk-paste-standin, new-suggested-standin), against a stand-in for Anthropic")
-    ap.add_argument("--switch", choices=("queue", "decided"),
-                    help="take only that screen's picture (queue.png or decided.png), with only its own switch on")
+    ap.add_argument("--switch", choices=("decided",),
+                    help="take only that screen's picture (decided.png), with only its own switch on")
     ap.add_argument("--browser", help="a Chromium headless shell to launch instead of the one found in Playwright's cache")
     add_size_args(ap)
     args = ap.parse_args()
