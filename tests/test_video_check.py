@@ -92,7 +92,7 @@ def _check(team, clip, **kw):
     project, copy = team
     kw.setdefault("limit_seconds", 100)
     kw.setdefault("helpers", False)    # these tests measure only; the helpers have their own file
-    return check.run_check(copy, project, file=clip, **kw, helpers=False)
+    return check.run_check(copy, project, file=clip, **kw)
 
 
 def _rules_of(report):
