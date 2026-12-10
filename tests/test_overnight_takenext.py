@@ -424,7 +424,8 @@ def test_anything_left_waits_only_on_what_can_come_back(world, ups):
     held_plan["parts"][0]["taken_by"] = {"session": "mine", "agent": A_AGENT, "program": "claude"}
     assert left(held_plan)
     held_plan["parts"][0]["taken_by"] = {"session": "old", "agent": B_AGENT, "program": "claude"}
-    assert not takenext.anything_left(world.laptop, held_plan, dict(done, stale_sessions={"old"}), [], NOW)   # its session is gone
+    assert takenext.anything_left(world.laptop, held_plan, dict(done, stale_sessions={"old"}), [], NOW)   # its session is gone: the part is open again
+    assert not takenext.anything_left(world.laptop, held_plan, tonight(merged=set(ids), finished=set(ids), stale_sessions={"old"}), [], NOW)
     assert not left(held_plan, tonight(merged=set(ids), finished=set(ids)))   # nothing left in it
     # a Handout in force that hands an unacted part to this laptop
     handout.record(world.laptop, ids[0], "laptop", "Asked for in Talk", by=EMMA)
