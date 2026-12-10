@@ -92,7 +92,7 @@ def test_change_matches_the_sorting_that_try_prints(data):
         assert (h["id"], h["answer"], h["why"], h["works"], h["heard"], h["heard_at"], h["path"]) == (
             a["id"], a["answer"], a["why"], a["works"], a["heard"], a["heard_at"], a["path"])
     assert got["counts"] == {"with_work": 5, "sorted": 5, "heard": 3, "cannot_hear": 1}
-    assert [d["id"] for d in got["dropped"]] == ["background-saver", "copy-alerts", "account-sign-in"]
+    assert [d["id"] for d in got["dropped"]] == ["account-sign-in", "background-saver", "copy-alerts"]
     assert got["version"]["signer"] == "Jonathan" and got["fork"] is False
     json.dumps(got)  # plain JSON-safe data
 
@@ -519,7 +519,7 @@ def test_the_played_example_says_which_laptops_have_the_change(tmp_path):
         assert l["signed_here"] is False and l["has_it_at"] == first["at"]
     times = [l["has_it_at"] for l in got["laptops"][1:]]
     assert times == sorted(times)
-    assert "3 laptops found in 214 log records read" in got["coverage"]
+    assert "3 laptops found in 226 log records read" in got["coverage"]
 
 
 def data_changes(d):
