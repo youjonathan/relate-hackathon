@@ -77,7 +77,7 @@ def empty(tmp_path_factory):
 @pytest.fixture(scope="module")
 def seeded(tmp_path_factory):
     """Version 1 and the event, four notes (a helper's, a person's, one replacing the person's, one with
-    a page this laptop never saved), then version 2, which drops the calendar and Account sign-in and
+    a page this laptop never saved), then version 2, which drops the saver and Account sign-in and
     cites notes A and C; A is then linked to version 2 by the helper."""
     w = World(tmp_path_factory.mktemp("seeded"))
     add_helper_slip(w)
@@ -109,7 +109,7 @@ def seeded(tmp_path_factory):
 def citing_text(*notes):
     return changes.build_statement(JONATHAN, "laptop", V2, IDEA, "You paste earlier copies from the keyboard, not from an app.",
                                    "iOS does not let an app read the clipboard in the background", V1, ("choice-laptop-history",),
-                                   (CAL, SIGNIN), [("choice-laptop-keyboardrow", V2, "Texts")], based_on=notes)
+                                   (CAL, SIGNIN), [("choice-laptop-keyboardrow", V2, "Keyboard row")], based_on=notes)
 
 
 def read(w):
@@ -326,7 +326,7 @@ def test_try_prints_a_research_section_with_the_same_facts_and_queries(seeded):
 def test_try_prints_the_saved_examples_notes_and_whatif_prints_none():
     out = "\n".join(trycmd.run([]))  # the saved example holds 28 notes (docs/example.md), so there is no "none" line
     assert "RESEARCH (28 notes, newest first)" in out and "RESEARCH: none" not in out
-    assert not [l for l in trycmd.run(["whatif", "--drop", "dashboard", "--sentence", "x"]) if "RESEARCH" in l]
+    assert not [l for l in trycmd.run(["whatif", "--drop", "pins", "--sentence", "x"]) if "RESEARCH" in l]
 
 
 def test_change_draft_based_on_writes_a_draft_that_holds_the_ids(seeded, tmp_path):
@@ -412,16 +412,16 @@ def test_the_draft_route_takes_based_on_and_it_previews_signs_and_links(live):
     assert all(n["added_by"]["kind"] == "helper" and n["links"][0]["stance"] == "supports" for n in notes)
 
     # without based_on: the statement has no such key, and is the statement it always was
-    plain_id, plain = a.draft(replaces=v1, goes=[choices[0]], sentence="Texts, not an app.", reason="no app", add=["Texts"])
+    plain_id, plain = a.draft(replaces=v1, goes=[choices[0]], sentence="Keyboard row, not an app.", reason="no app", add=["Keyboard row"])
     st = changes.parse_statement(plain)
     assert "based_on" not in json.loads(plain) and changes.to_text(st) == plain and st.based_on == ()
-    same_id, same = a.draft(replaces=v1, goes=[choices[0]], sentence="Texts, not an app.", reason="no app", add=["Texts"],
+    same_id, same = a.draft(replaces=v1, goes=[choices[0]], sentence="Keyboard row, not an app.", reason="no app", add=["Keyboard row"],
                             based_on=[])
     assert "based_on" not in json.loads(same)
 
     # with it: written sorted, previewed, signed, and the version has the links
-    draft_id, text = a.draft(replaces=v1, goes=[choices[0]], sentence="Texts, based on two threads.", reason="no app",
-                             add=["Texts"], based_on=sorted(ids, reverse=True))
+    draft_id, text = a.draft(replaces=v1, goes=[choices[0]], sentence="Keyboard row, based on two threads.", reason="no app",
+                             add=["Keyboard row"], based_on=sorted(ids, reverse=True))
     assert json.loads(text)["based_on"] == sorted(ids) and changes.parse_statement(text).based_on == tuple(sorted(ids))
     status, preview = page.post(f"/api/drafts/{draft_id}/preview")
     assert status == 200 and preview["ok"], preview

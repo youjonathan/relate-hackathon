@@ -195,7 +195,7 @@ def test_a_slip_without_the_raise_lines_is_refused_naming_each_and_nothing_is_re
     w = make_world(tmp_path, [a for a in HOOK_ALLOW if a not in RAISE_LINES])
     try:
         up, _ = started(w, ups)
-        assert claim(w, CHOICE_DRAG, "drag handles").returncode == 0
+        assert claim(w, CHOICE_DRAG, "alert handles").returncode == 0
         sign(w, up, second())
         hook(w, "PostToolUse", extra=write_tool(folder_of(w) / "more.py"))
         done = raise_in(w, *TWO)
@@ -300,7 +300,7 @@ def test_the_sentence_follows_the_say_back_command_with_the_switch_on_and_is_abs
 
 def heard_unheard(world, ups):
     up, _ = started(world, ups)
-    assert claim(world, CHOICE_DRAG, "drag handles").returncode == 0
+    assert claim(world, CHOICE_DRAG, "alert handles").returncode == 0
     sign(world, up, second())
     return up
 

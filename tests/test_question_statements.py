@@ -319,7 +319,7 @@ def test_a_question_about_the_whole_product_has_no_part(world):
 def test_a_question_may_be_about_a_part_the_same_change_adds(world):
     laptop = world.open(world.laptop)
     assert world.submit(laptop, first()).outcome == "accepted"
-    out = world.submit(laptop, asking(asks=[(Q1, "choice-laptop-new", "Which paste flow?")], adds=[("choice-laptop-new", V2, "Sign-up")]))
+    out = world.submit(laptop, asking(asks=[(Q1, "choice-laptop-new", "Which paste flow?")], adds=[("choice-laptop-new", V2, "Paste")]))
     assert out.outcome == "accepted", out
     assert links_in(laptop, "ASKED_UNDER") == [(Q1, "choice-laptop-new")]
 
@@ -524,7 +524,7 @@ def test_a_pick_whose_question_has_not_arrived_waits_and_is_taken_once_it_has(tr
 
 def test_two_copies_that_pick_the_same_question_while_apart_hold_both_picks_and_agree(trio):
     start(trio)
-    trio.change("laptop", picking())  # Jonathan picks the text message flow, on the laptop
+    trio.change("laptop", picking())  # Jonathan picks the keyboard row flow, on the laptop
     trio.change("cloud", matthew_picks())  # Matthew picks the email link, on the cloud, not having seen Jonathan's
     settle(trio)
     want = sorted([questions.pick_item_id("laptop", V3, Q1), questions.pick_item_id("cloud", "version-cloud-v3", Q1)])

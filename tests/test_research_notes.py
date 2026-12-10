@@ -76,7 +76,7 @@ def citing(*notes, **kw):
     return build_statement(JONATHAN, "laptop", V2, IDEA, "You paste earlier copies from the keyboard, not from an app.",
                            "iOS does not let an app read the clipboard in the background", V1, ("choice-laptop-history",),
                            ("choice-laptop-backgroundsaver", "choice-laptop-accountsignin"),
-                           [("choice-laptop-keyboardrow", V2, "Texts")], based_on=notes, **kw)
+                           [("choice-laptop-keyboardrow", V2, "Keyboard row")], based_on=notes, **kw)
 
 
 def log_entries(root):
@@ -231,7 +231,7 @@ def test_a_change_citing_notes_is_accepted_and_writes_one_based_on_link_each(wor
     assert sorted(links_in(laptop, "BASED_ON")) == sorted([(V2, NOTE1), (V2, n2)])
     # a note nobody cites changes nothing about the plan, and a later change may cite it again
     add_note(laptop, L, "researchnote-laptop-n3", title="A third thread")
-    third = build_statement(JONATHAN, "laptop", "version-laptop-v3", IDEA, "Texts and a printed sheet.", "the sheet helps",
+    third = build_statement(JONATHAN, "laptop", "version-laptop-v3", IDEA, "Keyboard row and a printed sheet.", "the sheet helps",
                             V2, ("choice-laptop-history", "choice-laptop-keyboardrow"), (), (),
                             based_on=(NOTE1,))
     assert world.submit(laptop, third).outcome == "accepted"
@@ -296,7 +296,7 @@ def test_a_change_citing_a_note_this_copy_has_not_received_waits_and_is_taken_af
     trio.export_all()
     test_three_copies.pull(trio.gk["laptop"], trio.shared)  # the laptop reads the phone's note
     assert note in [i["id"] for i in trio.gk["laptop"].snapshot()["items"]]
-    cites = build_statement("jonathan", "laptop", "version-laptop-v2", test_three_copies.IDEA, "One calendar only.", "focus",
+    cites = build_statement("jonathan", "laptop", "version-laptop-v2", test_three_copies.IDEA, "One saver only.", "focus",
                             test_three_copies.V1, ("choice-laptop-backgroundsaver",), (), (), based_on=(note,))
     trio.change("laptop", cites)
     trio.export_all()

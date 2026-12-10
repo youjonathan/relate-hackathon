@@ -22,7 +22,7 @@ from test_changes import JONATHAN, second
 from test_hooks import SESSION, context, folder_of, heard_versions, hook, rows, sign, started, world  # noqa: F401
 from test_wake_hooks import V2, data, run_main, switched_off, wait
 
-LATER = "Kept the reminders by text and added the calendar link as well"
+LATER = "Kept the laptop link by keyboard and added the saver link as well"
 
 
 @pytest.fixture(autouse=True)

@@ -107,7 +107,7 @@ def test_with_nothing_waiting_there_is_no_item_and_nothing_to_say_for_nobody():
 
 
 def test_the_question_item_holds_each_option_with_its_notes_for_and_against():
-    notes = [{"note": "n1", "title": "Texts work", "summary": "five of five", "stance": "supports", "at": "t", "option": "q1-o1"},
+    notes = [{"note": "n1", "title": "Keyboard row work", "summary": "five of five", "stance": "supports", "at": "t", "option": "q1-o1"},
              {"note": "n2", "title": "Email is slow", "summary": "", "stance": "contradicts", "at": "t", "option": "q1-o1"},
              {"note": "n3", "title": "About email", "summary": "", "stance": "is about", "at": "t", "option": "q1-o2"}]
     q = question("q1", "2026-12-06T10:00:00Z", notes=notes)
@@ -138,8 +138,8 @@ def test_a_change_a_pick_and_a_question_each_have_their_fixed_words_and_the_newe
     assert talknext.happened(versions, []) == "Emma made a change at 2026-12-06T11:02:00Z: “Account sign-in dropped.”"
     asking = question("q1", "2026-12-06T10:30:00Z")
     assert talknext.happened([], [asking]) == "Matthew asked the team at 2026-12-06T10:30:00Z: “Question q1”"
-    picked_ = question("q2", "2026-12-06T10:00:00Z", pick={"at": "2026-12-06T10:40:00Z", "by": "jonathan", "option_title": "Texts", "version": "v9"})
-    assert talknext.happened([], [picked_]) == "Jonathan picked “Texts” for “Question q2” at 2026-12-06T10:40:00Z"
+    picked_ = question("q2", "2026-12-06T10:00:00Z", pick={"at": "2026-12-06T10:40:00Z", "by": "jonathan", "option_title": "Keyboard row", "version": "v9"})
+    assert talknext.happened([], [picked_]) == "Jonathan picked “Keyboard row” for “Question q2” at 2026-12-06T10:40:00Z"
     assert talknext.happened(versions, [asking, picked_]).startswith("Emma made a change")   # 11:02 is the newest
     older = [v("v1", "2026-12-06T10:00:00Z", "emma", "Old.")]
     assert talknext.happened(older, [asking, picked_]).startswith("Jonathan picked")
@@ -469,16 +469,16 @@ def events_of(**kw):
 
 def test_each_event_is_one_line_in_fixed_words_with_its_time_its_kind_and_its_item_oldest_first():
     cal = ("choice-backgroundsaver", "Background saver")
-    heard = {"version": "v2", "heard": True, "at": "2026-12-06T11:04:00Z", "said": "Calendar is next.", "said_at": "2026-12-06T11:07:00Z", "said_id": "said-1"}
+    heard = {"version": "v2", "heard": True, "at": "2026-12-06T11:04:00Z", "said": "Saver is next.", "said_at": "2026-12-06T11:07:00Z", "said_id": "said-1"}
     found = events_of(
         changes=[version("v2", "2026-12-06T11:02:00Z")],
         questions=[{"id": "q1", "title": "Which flow?", "at": "2026-12-06T10:30:00Z", "asked_by": "jonathan", "asked_in": "v1",
-                    "pick": {"id": "pick-1", "option_title": "Texts", "by": "matthew", "at": "2026-12-06T11:12:00Z", "version": "v3"}}],
-        helpers=[agent("a2", "emma-claude-2", [work("w1", "Text sign-up", "2026-12-06T11:05:00Z", [cal])], [heard]),
+                    "pick": {"id": "pick-1", "option_title": "Keyboard row", "by": "matthew", "at": "2026-12-06T11:12:00Z", "version": "v3"}}],
+        helpers=[agent("a2", "emma-claude-2", [work("w1", "Keyboard row", "2026-12-06T11:05:00Z", [cal])], [heard]),
                  agent("a9", "All-Nighter", [work("w9", "x", "2026-12-06T11:06:00Z")], tool="talk box")],
         handouts={"choice-backgroundsaver": {"handout": "handout-1", "laptop": "matthew", "by": "jonathan", "why": "x", "at": "2026-12-06T11:10:00Z"},
                   "choice-copyalerts": {"handout": "handout-2", "laptop": "", "by": "", "why": "x", "at": "2026-12-06T11:11:00Z"}},
-        messages=[{"id": "m1", "at": "2026-12-06T11:06:00Z", "by": "jonathan", "words": "Do the calendar next", "agent": "a2", "agent_name": "emma-claude-2",
+        messages=[{"id": "m1", "at": "2026-12-06T11:06:00Z", "by": "jonathan", "words": "Do the saver next", "agent": "a2", "agent_name": "emma-claude-2",
                    "heard_at": None, "said_back": None},
                   {"id": "m2", "at": "2026-12-06T11:08:00Z", "by": "jonathan", "words": "Stop", "agent": "a2", "agent_name": "emma-claude-2",
                    "heard_at": "2026-12-06T11:09:00Z", "said_back": {"line": "Stopped.", "at": "2026-12-06T11:09:30Z"}},
@@ -488,13 +488,13 @@ def test_each_event_is_one_line_in_fixed_words_with_its_time_its_kind_and_its_it
     assert [(e["kind"], e["item"], e["line"], e["at"]) for e in found] == [
         ("Question", "q1", "Jonathan asked the team at 2026-12-06T10:30:00Z: “Which flow?”", "2026-12-06T10:30:00Z"),
         ("Version", "v2", "Emma made a change at 2026-12-06T11:02:00Z: “Drop Account sign-in”", "2026-12-06T11:02:00Z"),
-        ("Work", "w1", "emma-claude-2 started “Text sign-up” at 2026-12-06T11:05:00Z", "2026-12-06T11:05:00Z"),
-        ("Agent", "a2", "Jonathan sent emma-claude-2 a message at 2026-12-06T11:06:00Z: “Do the calendar next”. It has not heard it yet.", "2026-12-06T11:06:00Z"),
-        ("Version", "v2", "emma-claude-2 said back at 2026-12-06T11:07:00Z: “Calendar is next.”", "2026-12-06T11:07:00Z"),
+        ("Work", "w1", "emma-claude-2 started “Keyboard row” at 2026-12-06T11:05:00Z", "2026-12-06T11:05:00Z"),
+        ("Agent", "a2", "Jonathan sent emma-claude-2 a message at 2026-12-06T11:06:00Z: “Do the saver next”. It has not heard it yet.", "2026-12-06T11:06:00Z"),
+        ("Version", "v2", "emma-claude-2 said back at 2026-12-06T11:07:00Z: “Saver is next.”", "2026-12-06T11:07:00Z"),
         ("Agent", "a2", "Jonathan sent emma-claude-2 a message at 2026-12-06T11:08:00Z: “Stop”. It said back at 2026-12-06T11:09:30Z: “Stopped.”", "2026-12-06T11:09:30Z"),
         ("Choice", "choice-backgroundsaver", "“Background saver” was handed to matthew's laptop at 2026-12-06T11:10:00Z (Jonathan asked for it)", "2026-12-06T11:10:00Z"),
         ("Choice", "choice-copyalerts", "“Copy alerts” was taken back from every laptop at 2026-12-06T11:11:00Z (the program chose it)", "2026-12-06T11:11:00Z"),
-        ("Question", "q1", "Matthew picked “Texts” for “Which flow?” at 2026-12-06T11:12:00Z", "2026-12-06T11:12:00Z"),
+        ("Question", "q1", "Matthew picked “Keyboard row” for “Which flow?” at 2026-12-06T11:12:00Z", "2026-12-06T11:12:00Z"),
         ("Agent", "a2", "Jonathan sent emma-claude-2 a message at 2026-12-06T11:13:00Z: “Hi”. It heard it at 2026-12-06T11:14:00Z.", "2026-12-06T11:14:00Z"),
     ]
     assert [e["parts"] for e in found if e["kind"] == "Work"] == [[("choice-backgroundsaver", "Background saver")]]
@@ -505,7 +505,7 @@ def test_each_event_is_one_line_in_fixed_words_with_its_time_its_kind_and_its_it
 def test_a_change_that_a_pick_or_a_question_made_is_not_told_twice_and_a_decision_is_never_news():
     found = events_of(changes=[version("v1", "2026-12-06T10:00:00Z"), version("v2", "2026-12-06T10:30:00Z"), version("v3", "2026-12-06T11:02:00Z")],
                       questions=[{"id": "q1", "title": "Which?", "at": "2026-12-06T10:30:00Z", "asked_by": "jonathan", "asked_in": "v2",
-                                  "pick": {"id": "p1", "option_title": "Texts", "by": "jonathan", "at": "2026-12-06T11:02:00Z", "version": "v3"}}])
+                                  "pick": {"id": "p1", "option_title": "Keyboard row", "by": "jonathan", "at": "2026-12-06T11:02:00Z", "version": "v3"}}])
     assert [e["item"] for e in found if e["kind"] == "Version"] == ["v1"]
     assert {e["kind"] for e in found} <= {"Version", "Question"}   # no judgment line, suggestion, mark or kept note
 

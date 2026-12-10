@@ -51,7 +51,7 @@ def test_the_facts():
     assert ("REPLACES", "version-2", "version-1") in links
     assert {t for (k, f, t) in links if k == "DROPS" and f == "version-2"} == {"background-saver", "account-sign-in"}
     assert ("PART_OF", "copy-alerts", "background-saver") in links
-    assert ("NEEDS", "reminders", "account-sign-in") in links
+    assert ("NEEDS", "laptop-link", "account-sign-in") in links
     assert {i["fields"]["tool"] for i in items.values() if i["kind"] == "Agent"} == {"claude-code", "codex", "opencode"}
     heard2 = {f for (k, f, t) in links if k == "OF" and t == "version-2" and f.startswith("heard-")}
     assert len(heard2) == 3 and all(items[h]["fields"]["at"] == "2026-11-28T11:02:07Z" for h in heard2)
@@ -70,6 +70,6 @@ def test_write_example_into_relate():
         assert n == sum(1 for a in acts if a["action"] == "add_item")
         assert r == sum(1 for a in acts if a["action"] == "add_link")
         row = conn.execute("MATCH (f:File {id: $id}) RETURN f.path AS p", {"id": "file-app-py"}).fetchall()[0]
-        assert row["p"] == "app.py"
+        assert row["p"] == "clipboard.py"
     finally:
         conn.close()

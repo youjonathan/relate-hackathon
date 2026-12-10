@@ -142,7 +142,7 @@ def weekend(trio: Trio, rng: random.Random | None, told: list):
     trio.change("laptop", first)
     extra()
     trio.item("laptop", "Agent", "agent-laptop-a1", name="Jonathan's helper", tool="claude-code")
-    trio.item("laptop", "Work", "work-laptop-w1", title="calendar")
+    trio.item("laptop", "Work", "work-laptop-w1", title="saver")
     trio.link("laptop", "SERVES", "work-laptop-w1", "choice-laptop-backgroundsaver")
     trio.link("laptop", "TOOK", "agent-laptop-a1", "work-laptop-w1")
     trio.export_all()
@@ -156,12 +156,12 @@ def weekend(trio: Trio, rng: random.Random | None, told: list):
     trio.change("cloud", build_statement(
         "matthew", "cloud", V2, IDEA, "You paste earlier copies from the keyboard, not from an app.",
         "iOS does not let an app read the clipboard in the background", V1, ["choice-laptop-history"],
-        ["choice-laptop-backgroundsaver", "choice-laptop-accountsignin"], [("choice-cloud-keyboardrow", V2, "Texts")]))
+        ["choice-laptop-backgroundsaver", "choice-laptop-accountsignin"], [("choice-cloud-keyboardrow", V2, "Keyboard row")]))
     trio.export_all()
     extra()
     forced("phone")  # the cloud's file comes first: its change waits for the laptop's version
     trio.item("phone", "Agent", "agent-phone-a1", name="Emma's helper", tool="opencode")
-    trio.item("phone", "Work", "work-phone-w1", title="Texts")
+    trio.item("phone", "Work", "work-phone-w1", title="Keyboard row")
     trio.link("phone", "SERVES", "work-phone-w1", "choice-cloud-keyboardrow")
     trio.link("phone", "TOOK", "agent-phone-a1", "work-phone-w1")
     extra()
@@ -173,8 +173,8 @@ def weekend(trio: Trio, rng: random.Random | None, told: list):
     trio.link("phone", "TOOK", "agent-phone-a1", "work-phone-w2")
     extra()
     trio.change("phone", build_statement(
-        "emma", "phone", V3, IDEA, "by text message, with a voice call for emergencies",
-        "some shifts need a person", V2, ["choice-laptop-history"], ["choice-cloud-keyboardrow"],
+        "emma", "phone", V3, IDEA, "from the keyboard, with a menu bar list for the laptop",
+        "some copies are private", V2, ["choice-laptop-history"], ["choice-cloud-keyboardrow"],
         [("choice-phone-voice", V3, "voice call")]))
     trio.export_all()
     extra()

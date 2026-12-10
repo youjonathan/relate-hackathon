@@ -18,7 +18,7 @@ from test_talk_messages_records import (CLOUD_AGENT, LAPTOP_AGENT, hear, query, 
                                         unheard, with_agents, world)
 from test_handout_records import sync_all
 
-PATH = "src/auth/login.py"
+PATH = "src/clipboard/account.py"
 SAYS = "“History” (laptop helper) and “Copy alerts” (cloud helper) both change " + PATH + "."
 TO_LAPTOP = ("Heads-up from the talk box: your part “History” and cloud helper's part "
              "“Copy alerts” both change " + PATH + ". Nothing is asked of you.")
@@ -71,7 +71,7 @@ def two_touching(world, ups):
     up_a, up_b = with_agents(world, ups)
     take(up_a, world.laptop, LAPTOP_AGENT, "work-laptop-backgroundsaver", CHOICE_MATCH)
     time.sleep(1.1)   # a work's time is kept to the second: the laptop's is plainly the earlier
-    take(up_b, world.cloud, CLOUD_AGENT, "work-cloud-signup", CHOICE_DRAG)
+    take(up_b, world.cloud, CLOUD_AGENT, "work-cloud-keyboard", CHOICE_DRAG)
     return restart(world, ups, up_a, up_b)
 
 
@@ -82,7 +82,7 @@ def test_a_pair_of_works_on_different_parts_by_different_agents_on_one_file_is_f
     for root in (world.laptop, world.cloud):
         [pair] = found(root)
         assert pair["file"] == PATH
-        assert pair["works"] == ["work-laptop-backgroundsaver", "work-cloud-signup"]   # the earlier first
+        assert pair["works"] == ["work-laptop-backgroundsaver", "work-cloud-keyboard"]   # the earlier first
         assert [p["id"] for p in pair["parts"]] == [CHOICE_MATCH, CHOICE_DRAG]
         assert [a["id"] for a in pair["agents"]] == [LAPTOP_AGENT, CLOUD_AGENT]
         assert [a["name"] for a in pair["agents"]] == ["laptop helper", "cloud helper"]
@@ -131,7 +131,7 @@ def test_each_laptop_messages_only_its_own_agent_and_one_turn_exists_after_a_syn
     assert turn["kind"] == "says" and turn["by"] == "" and turn["asked"] == "" and turn["for"] == []
     assert turn["answered"] is True and [s["text"] for s in turn["sentences"]] == [SAYS]
     assert [(r["kind"], r["item"]) for r in turn["rests_on"]] == [("Work", "work-laptop-backgroundsaver"),
-                                                                  ("Work", "work-cloud-signup")]
+                                                                  ("Work", "work-cloud-keyboard")]
     assert query(world.laptop, "MATCH (m:Message)-[:SENT_TO]->(a:Agent) RETURN a.id AS a") == [{"a": LAPTOP_AGENT}]
     [m] = sent_of(world.laptop)
     assert m["by"] == "" and m["words"] == TO_LAPTOP and m["agent"] == LAPTOP_AGENT and m["turn"] == turn["id"]
@@ -178,15 +178,15 @@ def test_the_heads_up_is_heard_until_the_agent_has_heard_it(world, ups):
 
 def test_the_words_are_fixed_and_a_long_title_is_cut_to_fit(world):
     pair = {"file": PATH, "works": ["work-laptop-a", "work-cloud-b"],
-            "parts": [{"id": "choice-a", "title": "Background saver"}, {"id": "choice-b", "title": "Text sign-up"}],
+            "parts": [{"id": "choice-a", "title": "Background saver"}, {"id": "choice-b", "title": "Keyboard row"}],
             "agents": [{"id": "agent-a", "name": "emma-claude-2"}, {"id": "agent-b", "name": "matthew-codex-1"}]}
     assert talkheadsup.words(pair) == {
-        "says": "“Background saver” (emma-claude-2) and “Text sign-up” (matthew-codex-1) both change "
-                "src/auth/login.py.",
+        "says": "“Background saver” (emma-claude-2) and “Keyboard row” (matthew-codex-1) both change "
+                "src/clipboard/account.py.",
         "messages": ["Heads-up from the talk box: your part “Background saver” and matthew-codex-1's part "
-                     "“Text sign-up” both change src/auth/login.py. Nothing is asked of you.",
-                     "Heads-up from the talk box: your part “Text sign-up” and emma-claude-2's part "
-                     "“Background saver” both change src/auth/login.py. Nothing is asked of you."]}
+                     "“Keyboard row” both change src/clipboard/account.py. Nothing is asked of you.",
+                     "Heads-up from the talk box: your part “Keyboard row” and emma-claude-2's part "
+                     "“Background saver” both change src/clipboard/account.py. Nothing is asked of you."]}
     long = {**pair, "file": "src/" + "deep/" * 60 + "file.py",
             "parts": [{"id": "x", "title": "T" * 80}, {"id": "y", "title": "U\n" * 40}],
             "agents": [{"id": "a", "name": "N" * 100}, {"id": "b", "name": "M" * 100}]}

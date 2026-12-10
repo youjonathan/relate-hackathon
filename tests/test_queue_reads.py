@@ -34,7 +34,7 @@ def report(gk, suggestions=(), marks=(), id_=REPORT):
 
 SUG = [{"sentence": "Drop Account sign-in.", "reason": "People will not use it.", "goes": [PARTS[1]], "based_on": [N["for"]]},
        {"sentence": "Say the app texts first.", "reason": "A talk said so.", "goes": [], "based_on": []}]
-MARKS = [{"thing": PARTS[0], "target": FN, "why": "The calendar is the demo."},
+MARKS = [{"thing": PARTS[0], "target": FN, "why": "The saver is the demo."},
          {"thing": PARTS[1], "target": FN, "why": "Sign-in is the first step."}]
 
 

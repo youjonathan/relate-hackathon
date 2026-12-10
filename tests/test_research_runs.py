@@ -51,13 +51,13 @@ def test_a_report_names_its_parts_notes_things_and_targets():
               "suggestions": json.dumps([{"sentence": "S", "reason": "R", "goes": ["c1", "c-gone"], "based_on": ["n1", "n-unknown"]}]),
               "marks": json.dumps([{"thing": "c1", "target": "l1", "why": "w"}, {"thing": "s1", "target": "i1", "why": "x"}, {"thing": "zz", "target": "l1"}])}
     reader = Canned({"RUNS": [run_row()], "REPORTS": [report],
-                     "PARTS": [{"id": "c1", "kind": "Choice", "name": "Calendar"}], "STEPS": [{"id": "s1", "kind": "DemoStep", "name": "Open it"}],
+                     "PARTS": [{"id": "c1", "kind": "Choice", "name": "Saver"}], "STEPS": [{"id": "s1", "kind": "DemoStep", "name": "Open it"}],
                      "LINES": [{"id": "l1", "kind": "ScoringLine", "name": "Usefulness"}], "ITEMS": [{"id": "i1", "kind": "RequiredItem", "name": "A video"}]})
     [r] = researchstate.read_runs(reader, kinds(), [{"id": "n1", "title": "A note"}])
     rep = r["report"]
-    assert rep["suggestions"] == [{"sentence": "S", "reason": "R", "goes": [{"id": "c1", "title": "Calendar"}, {"id": "c-gone", "title": "c-gone"}],
+    assert rep["suggestions"] == [{"sentence": "S", "reason": "R", "goes": [{"id": "c1", "title": "Saver"}, {"id": "c-gone", "title": "c-gone"}],
                                    "based_on": [{"id": "n1", "title": "A note"}, {"id": "n-unknown", "title": "n-unknown"}]}]
-    assert rep["marks"][0] == {"thing": {"id": "c1", "kind": "Choice", "name": "Calendar"},
+    assert rep["marks"][0] == {"thing": {"id": "c1", "kind": "Choice", "name": "Saver"},
                                "target": {"id": "l1", "kind": "ScoringLine", "name": "Usefulness"}, "why": "w"}
     assert rep["marks"][1]["thing"]["kind"] == "DemoStep" and rep["marks"][1]["target"] == {"id": "i1", "kind": "RequiredItem", "name": "A video"}
     assert rep["marks"][2]["thing"] == {"id": "zz", "kind": None, "name": "zz"} and rep["marks"][2]["why"] == ""

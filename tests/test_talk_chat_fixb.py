@@ -20,7 +20,7 @@ CAL = "choice-laptop-backgroundsaver"
 # ---- finding 2: a cut part holds nobody back ------------------------------------------------------------------
 
 def test_a_hand_off_of_a_cut_part_holds_its_laptop_back_no_longer():
-    """Texts was handed to emma's laptop and then cut from the plan; emma's helper has no claim, so it is free and
+    """Keyboard row was handed to emma's laptop and then cut from the plan; emma's helper has no claim, so it is free and
     is offered "Who takes Groundwork?"."""
     emma, matthew = helper("p", laptop="emma"), helper("t", laptop="matthew")
     held = {"texts": {"laptop": "emma", "by": "jonathan", "why": "w", "at": "2026-11-28T12:00:00Z", "brief": "", "handout": "h"}}
@@ -142,18 +142,18 @@ def test_unread_reaches_zero_after_reading_when_more_messages_than_the_state_kee
 
 def test_a_part_handed_a_second_time_shows_its_hand_off_after_the_second_tap():
     state = talkchat.empty_state()
-    q = lambda name: {"id": "take:texts:q", "text": name + " is free. Who takes Texts?", "note": "", "to": ""}
+    q = lambda name: {"id": "take:texts:q", "text": name + " is free. Who takes Keyboard row?", "note": "", "to": ""}
     state["replies"] = [
         {"id": "talkturn-laptop-1", "conv": "team", "at": "2026-11-28T11:00:00Z", "text": "emma-claude", "before": [q("emma-claude")], "after": ["handed:texts"]},
         {"id": "talkturn-laptop-2", "conv": "team", "at": "2026-11-28T12:00:00Z", "text": "matthew-codex-1", "before": [q("matthew-codex-1")], "after": ["handed:texts"]},
     ]
-    turns = [{"id": "talkturn-laptop-0", "at": "2026-11-28T11:30:00Z", "by": "jonathan", "asked": "take Texts back from emma", "kind": "asked",
-              "for": [], "status": "ready", "answered": True, "sentences": [{"text": "Texts was taken back.", "rests": []}], "rests_on": []}]
-    handed = [{"part": "texts", "title": "Texts", "laptop": "matthew", "helper": "matthew-codex-1", "at": "2026-11-28T12:00:00Z",
-               "by": "jonathan", "brief": "Please build Texts.", "handout": "handout-laptop-2"}]
+    turns = [{"id": "talkturn-laptop-0", "at": "2026-11-28T11:30:00Z", "by": "jonathan", "asked": "take Keyboard row back from emma", "kind": "asked",
+              "for": [], "status": "ready", "answered": True, "sentences": [{"text": "Keyboard row was taken back.", "rests": []}], "rests_on": []}]
+    handed = [{"part": "texts", "title": "Keyboard row", "laptop": "matthew", "helper": "matthew-codex-1", "at": "2026-11-28T12:00:00Z",
+               "by": "jonathan", "brief": "Please build Keyboard row.", "handout": "handout-laptop-2"}]
     inp = talkchat.Inputs(person="jonathan", turns=turns, state=state, found=None, news=None, take=None, handed=handed, people=["jonathan"],
                           decided={"count": 0})
     texts = [m["text"] for m in talkchat.build(inp)["team"]["messages"]]
-    assert texts[-2:] == ["matthew-codex-1", "Handed Texts to matthew's laptop, where matthew-codex-1 is free."], texts
-    assert texts.count("Handed Texts to matthew's laptop, where matthew-codex-1 is free.") == 1
-    assert texts[:2] == ["emma-claude is free. Who takes Texts?", "emma-claude"]
+    assert texts[-2:] == ["matthew-codex-1", "Handed Keyboard row to matthew's laptop, where matthew-codex-1 is free."], texts
+    assert texts.count("Handed Keyboard row to matthew's laptop, where matthew-codex-1 is free.") == 1
+    assert texts[:2] == ["emma-claude is free. Who takes Keyboard row?", "emma-claude"]

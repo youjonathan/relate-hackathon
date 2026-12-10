@@ -16,7 +16,7 @@ from test_hooks import sign
 from test_talk_records import world  # noqa: F401
 from test_talk_routes import FAKE_KEY, Live, graph_rows, standin  # noqa: F401  (the `standin` fixture)
 
-SAID = "the text-message service lets us send 50 a day"
+SAID = "the sync service lets us send 50 a day"
 EMMA_AT = "2026-12-05T22:04:00Z"
 JONATHAN_AT = "2026-12-06T05:00:00Z"
 ANY = {"words": "", "person": "", "part": "", "from": "", "to": ""}
@@ -54,11 +54,11 @@ def test_the_contract_holds_the_look_back_caps_and_the_relay_copy_is_byte_identi
 
 
 def test_words_match_case_blind_with_simple_endings():
-    look = lb([turn("t1", "emma", EMMA_AT, "We SEND texts"), turn("t2", "jonathan", EMMA_AT, "sending is slow"),
+    look = lb([turn("t1", "emma", EMMA_AT, "We SEND copies"), turn("t2", "jonathan", EMMA_AT, "sending is slow"),
                turn("t3", "jonathan", EMMA_AT, "she sends it"), turn("t4", "jonathan", EMMA_AT, "a sender")])
     assert {i for i, _ in search(look, words="Send")} == {"t1", "t2", "t3"}
-    assert [stem for stem in map(talklookback.stem, ["reminders", "sending", "sent", "added", "sends", "we"])] \
-        == ["reminder", "send", "sent", "add", "send", "we"]
+    assert [stem for stem in map(talklookback.stem, ["alerts", "sending", "sent", "added", "sends", "we"])] \
+        == ["alert", "send", "sent", "add", "send", "we"]
 
 
 def test_a_line_reads_who_said_it_and_when_and_an_answer_reads_all_nighter_answered():
@@ -73,11 +73,11 @@ def test_at_most_five_lines_each_at_most_300_characters_ranked_by_words_then_par
     got = search(lb(turns), words="send")
     assert len(got) == 5 and all(len(line) <= 300 for _, line in got)
     assert [i for i, _ in got] == ["t9", "t8", "t7", "t6", "t5"]   # equal: newest first
-    ranked = lb([turn("old2", "a", "2026-12-01T10:00:00Z", "send reminders"),   # two words
+    ranked = lb([turn("old2", "a", "2026-12-01T10:00:00Z", "send alerts"),   # two words
                  turn("new1", "a", "2026-12-05T10:00:00Z", "send now"),   # one word, newest
                  turn("link", "a", "2026-12-03T10:00:00Z", "send later", mentions=["choice-1"]),   # one word and the part
                  turn("mid1", "a", "2026-12-04T10:00:00Z", "send soon")], {"choice-1": "Laptop link"})
-    assert [i for i, _ in search(ranked, words="send reminders", part="choice-1")] == ["old2", "link", "new1", "mid1"]
+    assert [i for i, _ in search(ranked, words="send alerts", part="choice-1")] == ["old2", "link", "new1", "mid1"]
 
 
 def test_part_follows_the_mentions_and_needs_no_words():
@@ -113,7 +113,7 @@ def test_the_talk_boxs_own_lines_and_the_turns_the_facts_already_hold_are_not_se
 FACTS = [{"id": "f1", "kind": "", "item": "", "line": "The plan now is version 1.", "read": "GET /api/changes"}]
 
 
-def converse(standin, monkeypatch, look, turns, asked="why did reminders stop sending?", offers=None):
+def converse(standin, monkeypatch, look, turns, asked="why did alerts stop sending?", offers=None):
     monkeypatch.setenv("ANTHROPIC_API_KEY", FAKE_KEY)
     monkeypatch.setenv("RELATE_ANTHROPIC_URL", standin.url)
     standin.look = look
@@ -140,7 +140,7 @@ def test_a_third_look_up_is_refused_and_never_searched(standin, monkeypatch):
     real = talklookback.Lookback.search
     monkeypatch.setattr(talklookback.Lookback, "search", lambda self, args: searched.append(args) or real(self, args))
     one = {**ANY, "words": "send"}
-    raw, facts, looked = converse(standin, monkeypatch, [one, {**one, "words": "text"}, {**one, "words": "day"}],
+    raw, facts, looked = converse(standin, monkeypatch, [one, {**one, "words": "sync"}, {**one, "words": "day"}],
                                   [turn("t-old", "emma", EMMA_AT, SAID)])
     assert len(searched) == 2 and standin.calls == 4
     last = standin.seen[3][2]
@@ -174,7 +174,7 @@ def test_two_calls_in_one_request_are_both_run_and_both_results_go_back_together
     searched = []
     real = talklookback.Lookback.search
     monkeypatch.setattr(talklookback.Lookback, "search", lambda self, args: searched.append(args) or real(self, args))
-    raw, facts, looked = converse(standin, monkeypatch, [[{**ANY, "words": "reminders"}, {**ANY, "words": "send"}]],
+    raw, facts, looked = converse(standin, monkeypatch, [[{**ANY, "words": "alerts"}, {**ANY, "words": "send"}]],
                                   [turn("t-old", "emma", EMMA_AT, SAID)])
     assert len(searched) == 2 and standin.calls == 2
     uses = [b for b in standin.seen[1][2]["messages"][1]["content"] if b["type"] == "tool_use"]
@@ -254,7 +254,7 @@ def tool_text(request) -> str:
 
 SAID_LINE = f"Emma said at 22:04: \u201cHeads up: {SAID}.\u201d"
 NO_PLAN_LIMIT = ("The plan for Clipboard only says that copies are saved in an app. It says nothing about {} "
-                 "or a text-message service.")
+                 "or a sync service.")
 
 
 def what_the_real_model_said(plan_sentence):
@@ -269,15 +269,15 @@ def what_the_real_model_said(plan_sentence):
         return {"answered": True, "sentences": [
             {"text": SAID_LINE, "facts": [turn_id]},
             {"text": plan_sentence, "facts": ["f1"]},
-            {"text": "A change is drafted that adds Emma's note about the text-message service to the plan. "
+            {"text": "A change is drafted that adds Emma's note about the sync service to the plan. "
                      "Nothing changes until a person confirms it in New change.", "facts": [turn_id, "f1"]}],
             "wants_change": True,
-            "change": {"fits": True, "why_not": "", "sentence": "Add the text-message limit.",
+            "change": {"fits": True, "why_not": "", "sentence": "Add the sync limit.",
                        "reason": SAID_LINE,
-                       "product": f'{state["product"]} The text-message service lets the team send 50 a day.',
+                       "product": f'{state["product"]} The sync service lets the team send 50 a day.',
                        "parts": [{"part": p["id"], "keep": True, "drop_reason": "", "quote": ""} for p in mains],
-                       "new_parts": [{"title": "Text-message limit",
-                                      "description": "The text-message service lets the team send 50 a day.",
+                       "new_parts": [{"title": "Sync limit",
+                                      "description": "The sync service lets the team send 50 a day.",
                                       "quote": SAID}]},
             "handout": {"wants": False, "part": "", "laptop": "", "brief": ""},
             "message": {"wants": False, "agent": "", "words": ""}}
@@ -313,11 +313,11 @@ def check_the_real_models_answer(page, world, got, said, standin, first_result):
     assert [r["type"] for r in results] == ["tool_result", "tool_result"]
     assert first_result in results[0]["content"] and "Emma said at 22:04" in results[1]["content"]
     # what New change gets: a drafted change that adds the limit, and no offer or message
-    assert got["draft"]["status"] == "ready" and got["drafted"] == "Add the text-message limit."
+    assert got["draft"]["status"] == "ready" and got["drafted"] == "Add the sync limit."
     sug = page.get(f"/api/suggestions/{got['draft']['id']}")[1]
     change = sug["suggestion"]
     assert change["reason"] == SAID_LINE
-    assert [(n["title"], n["quote"]) for n in change["new_parts"]] == [("Text-message limit", SAID)]
+    assert [(n["title"], n["quote"]) for n in change["new_parts"]] == [("Sync limit", SAID)]
     assert all(p["keep"] for p in change["parts"])
     assert "Said earlier in the chat:" in sug["pasted"] and SAID_LINE in sug["pasted"]
     assert got["offers_held_back"] is False and got["offer"] is None and got["message_offer"] is None
@@ -325,12 +325,12 @@ def check_the_real_models_answer(page, world, got, said, standin, first_result):
     assert got["shared"] is True, got["shared_reason"]
 
 
-def test_emma_says_the_limit_in_chat_and_much_later_jonathan_asks_why_reminders_stopped(world, ups, standin, monkeypatch):  # noqa: F811
+def test_emma_says_the_limit_in_chat_and_much_later_jonathan_asks_why_alerts_stopped(world, ups, standin, monkeypatch):  # noqa: F811
     said, page = emma_then_sixty_turns(world, ups, monkeypatch)
-    standin.look = [[{**ANY, "words": "reminders"}, {**ANY, "words": "sending"}]]   # as the real model did
-    standin.reply = what_the_real_model_said(NO_PLAN_LIMIT.format("reminders"))
+    standin.look = [[{**ANY, "words": "alerts"}, {**ANY, "words": "sending"}]]   # as the real model did
+    standin.reply = what_the_real_model_said(NO_PLAN_LIMIT.format("alerts"))
     try:
-        got = page.ask("why did reminders stop sending?")
+        got = page.ask("why did alerts stop sending?")
         check_the_real_models_answer(page, world, got, said, standin, "No earlier turn matches.")
     finally:
         page.stop()
@@ -338,12 +338,12 @@ def test_emma_says_the_limit_in_chat_and_much_later_jonathan_asks_why_reminders_
 
 def test_what_did_emma_say_about_the_limit_finds_the_line_and_drafts_the_same_change(world, ups, standin, monkeypatch):  # noqa: F811
     said, page = emma_then_sixty_turns(world, ups, monkeypatch)
-    standin.look = [[{**ANY, "words": "text-message limit", "person": "emma"},
-                     {**ANY, "words": "text limit", "person": "emma"}]]
-    standin.reply = what_the_real_model_said(NO_PLAN_LIMIT.format("text messages").replace(
-        "or a text-message service", "or a daily limit"))
+    standin.look = [[{**ANY, "words": "sync limit", "person": "emma"},
+                     {**ANY, "words": "sync cap", "person": "emma"}]]
+    standin.reply = what_the_real_model_said(NO_PLAN_LIMIT.format("sync").replace(
+        "or a sync service", "or a daily limit"))
     try:
-        got = page.ask("What did Emma say about the text-message limit?")
+        got = page.ask("What did Emma say about the sync limit?")
         check_the_real_models_answer(page, world, got, said, standin, "Emma said at 22:04")
     finally:
         page.stop()

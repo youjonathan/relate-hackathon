@@ -20,8 +20,8 @@ from test_talk_routes import Live, standin  # noqa: F401  (the `standin` fixture
 CAL = "choice-laptop-backgroundsaver"
 SIGN = "choice-laptop-accountsignin"
 ADDS = [(CAL, "version-laptop-v1", "Background saver"), (SIGN, "version-laptop-v1", "Account sign-in")]
-OLD_NOTE = "Shows the shifts by week."
-NEW_NOTE = "Shows the shifts by month."
+OLD_NOTE = "Shows the copies by day."
+NEW_NOTE = "Shows the copies by week."
 OLD_LINE = f"Part in the plan now: Background saver. {OLD_NOTE}"
 NEW_LINE = f"Part in the plan now: Background saver. {NEW_NOTE}"
 
@@ -33,7 +33,7 @@ def v1():
 
 def v2(note=NEW_NOTE, goes=()):
     stays = tuple(p for p in (CAL, SIGN) if p not in goes)
-    return build_statement(JONATHAN, "laptop", "version-laptop-v2", "idea-laptop-i1", "the calendar shows months", "people think in months",
+    return build_statement(JONATHAN, "laptop", "version-laptop-v2", "idea-laptop-i1", "the saver shows months", "people think in months",
                            "version-laptop-v1", stays, goes, [], part_notes=[(CAL, note)] if CAL in stays else [])
 
 
@@ -65,9 +65,9 @@ def test_a_line_that_is_the_same_is_not_flagged():
 
 def test_a_changed_line_gives_the_old_and_the_new():
     turn = {"rests_on": [r("ScoringLine", "s1", "Scoring line Fit, 20 points: nothing answers it yet.")]}
-    now = [f("ScoringLine", "s1", "Scoring line Fit, 20 points: answered by Texts.")]
+    now = [f("ScoringLine", "s1", "Scoring line Fit, 20 points: answered by Keyboard row.")]
     assert talk.changed_since(turn, now) == [{"was": "Scoring line Fit, 20 points: nothing answers it yet.",
-                                              "now": "Scoring line Fit, 20 points: answered by Texts."}]
+                                              "now": "Scoring line Fit, 20 points: answered by Keyboard row."}]
 
 
 def test_an_item_that_is_gone_gives_an_empty_now():
@@ -77,11 +77,11 @@ def test_an_item_that_is_gone_gives_an_empty_now():
 
 
 def test_an_item_with_several_lines_is_unchanged_when_one_is_the_same_and_else_takes_the_likeliest():
-    now = [f("Choice", "p1", "“Calendar” is handed to jonathan's laptop: because."),
-           f("Choice", "p1", "Part in the plan now: Calendar. New note.")]
-    assert talk.changed_since({"rests_on": [r("Choice", "p1", "Part in the plan now: Calendar. New note.")]}, now) == []
-    assert talk.changed_since({"rests_on": [r("Choice", "p1", "Part in the plan now: Calendar. Old note.")]}, now) == \
-        [{"was": "Part in the plan now: Calendar. Old note.", "now": "Part in the plan now: Calendar. New note."}]
+    now = [f("Choice", "p1", "“Saver” is handed to jonathan's laptop: because."),
+           f("Choice", "p1", "Part in the plan now: Saver. New note.")]
+    assert talk.changed_since({"rests_on": [r("Choice", "p1", "Part in the plan now: Saver. New note.")]}, now) == []
+    assert talk.changed_since({"rests_on": [r("Choice", "p1", "Part in the plan now: Saver. Old note.")]}, now) == \
+        [{"was": "Part in the plan now: Saver. Old note.", "now": "Part in the plan now: Saver. New note."}]
 
 
 def test_what_someone_said_and_the_kinds_that_move_with_every_version_are_never_flagged():
@@ -112,9 +112,9 @@ def test_an_answer_that_rested_on_a_part_line_says_so_when_the_line_changes_and_
         line = next(x for x in facts if x["kind"] == "Choice" and x["item"] == CAL)
         assert line["line"] == OLD_LINE, line
         sign_in = next(x for x in facts if x["kind"] == "Version" and "was made by" in x["line"])
-        standin.reply = {"answered": True, "sentences": [{"text": "The calendar shows weeks.", "facts": [line["id"]]}],
+        standin.reply = {"answered": True, "sentences": [{"text": "The saver shows weeks.", "facts": [line["id"]]}],
                          "wants_change": False, "change": None}
-        weeks = page.ask("What does the calendar show?")
+        weeks = page.ask("What does the saver show?")
         assert weeks["status"] == "ready" and weeks["answered"] is True, weeks
         assert [x["line"] for x in weeks["rests_on"]] == [OLD_LINE]
         standin.reply = {"answered": True, "sentences": [{"text": "Version 1 was made by Jonathan.", "facts": [sign_in["id"]]}],
@@ -134,7 +134,7 @@ def test_an_answer_that_rested_on_a_part_line_says_so_when_the_line_changes_and_
 
         news = page.get("/api/talk/next")[1]["news"]["lines"]
         stale = [l for l in news if "rested on" in l["line"]]
-        assert [l["line"] for l in stale] == ["An answer to Jonathan's question “What does the calendar show?” rested on a line that has changed."]
+        assert [l["line"] for l in stale] == ["An answer to Jonathan's question “What does the saver show?” rested on a line that has changed."]
         page.post("/api/talk/next/seen", {})
         again = page.get("/api/talk/next")[1]["news"]["lines"]
         assert not [l for l in again if "rested on" in l["line"]]
@@ -153,9 +153,9 @@ def test_a_part_that_is_dropped_is_no_longer_in_the_plan(world, ups, standin):  
         finally:
             data.close()
         line = next(x for x in facts if x["kind"] == "Choice" and x["item"] == CAL and x["line"] == OLD_LINE)
-        standin.reply = {"answered": True, "sentences": [{"text": "The calendar shows weeks.", "facts": [line["id"]]}],
+        standin.reply = {"answered": True, "sentences": [{"text": "The saver shows weeks.", "facts": [line["id"]]}],
                          "wants_change": False, "change": None}
-        weeks = page.ask("What does the calendar show?")
+        weeks = page.ask("What does the saver show?")
         assert weeks["status"] == "ready", weeks
         sign(world, up, v2(goes=(CAL,)))
         v2_is_read(page)

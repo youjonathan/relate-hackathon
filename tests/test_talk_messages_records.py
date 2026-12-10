@@ -252,7 +252,7 @@ def test_a_message_to_an_agent_on_the_other_laptop_syncs_and_stays_unheard_until
     talkrecords.record_turn(world.laptop, asked, a_turn(), JONATHAN)
     m1 = talkrecords.record_message(world.laptop, CLOUD_AGENT, "  Please take History next.\nThanks.  ", JONATHAN, turn_id=asked)
     m2 = talkrecords.record_message(world.laptop, CLOUD_AGENT, "And add a test.", JONATHAN, turn_id="talkturn-laptop-notinthegraph")
-    m3 = talkrecords.record_message(world.laptop, LAPTOP_AGENT, "Stay on the calendar.", JONATHAN)
+    m3 = talkrecords.record_message(world.laptop, LAPTOP_AGENT, "Stay on the saver.", JONATHAN)
     assert m1.startswith("message-laptop-") and len({m1, m2, m3}) == 3
     assert query(world.laptop, "MATCH (m:Message)-[:SENT_TO]->(a:Agent) RETURN m.id AS m, a.id AS a ORDER BY m") == sorted(
         [{"m": m1, "a": CLOUD_AGENT}, {"m": m2, "a": CLOUD_AGENT}, {"m": m3, "a": LAPTOP_AGENT}], key=lambda r: r["m"])

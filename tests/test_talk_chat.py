@@ -25,7 +25,7 @@ TURN = "talkturn-jonathan-0123456789abcdef"
 
 @pytest.fixture(scope="module")
 def full(tmp_path_factory):
-    """The saved example played whole: Texts and Groundwork have no builder; emma-claude and matthew-codex-1 are free."""
+    """The saved example played whole: Keyboard row and Groundwork have no builder; emma-claude and matthew-codex-1 are free."""
     return played_until(tmp_path_factory.mktemp("full"), None)
 
 
@@ -73,8 +73,8 @@ def test_the_feed_for_the_example_has_the_item_in_team_and_the_news_in_you(fullp
     assert f["person"] == "jonathan" and f["can_ask"] is True and f["cannot_ask"] == ""
     assert f["team"]["who"] == "Jonathan sees this" and f["you"]["who"] == "Only you see this"
     happened, q = f["team"]["messages"]
-    assert happened["text"] == "Texts answers 3 of the 5 scoring lines, 55 of the 100 points, and no one is building it."
-    assert q["text"] == "emma-claude and matthew-codex-1 are free, since their parts were cut. Who takes Texts?"
+    assert happened["text"] == "Keyboard row answers 3 of the 5 scoring lines, 55 of the 100 points, and no one is building it."
+    assert q["text"] == "emma-claude and matthew-codex-1 are free, since their parts were cut. Who takes Keyboard row?"
     assert [(b["id"], b["label"], b["kind"]) for b in q["buttons"]] == [
         ("helper:agent-emma-claude1", "emma-claude", "reply"), ("helper:agent-matthew-codex1", "matthew-codex-1", "reply"),
         ("notyet", "Not yet", "reply")]
@@ -223,21 +223,21 @@ def test_a_tap_on_who_takes_hands_the_part_to_that_helpers_laptop_and_the_agent_
     status, body = reply(fullpage, q["id"], "helper:agent-emma-claude1")
     assert status == 200, body
     ((part, laptop, why), kw) = seen[0]
-    assert part == "choice-jonathan-keyboardrow" and laptop and why == "Chosen in Talk: emma-claude takes “Texts”"
-    assert kw == {"by": "jonathan", "replaces": None, "brief": "Please build “Texts”. No one is building it yet."}
+    assert part == "choice-jonathan-keyboardrow" and laptop and why == "Chosen in Talk: emma-claude takes “Keyboard row”"
+    assert kw == {"by": "jonathan", "replaces": None, "brief": "Please build “Keyboard row”. No one is building it yet."}
     mine = [m for m in body["team"]["messages"] if m["from"] == "me"]
     assert [m["text"] for m in mine] == ["emma-claude"]
     # with the handout in the record the item is gone and the agent says what was done; the brief stays editable
     held = {"choice-jonathan-keyboardrow": {"handout": "handout-jonathan-0123456789abcdef", "laptop": laptop, "by": "jonathan", "why": why,
-                                  "at": "2026-11-28T12:00:00Z", "brief": "Take Texts, please."}}
+                                  "at": "2026-11-28T12:00:00Z", "brief": "Take Keyboard row, please."}}
     monkeypatch.setattr(handout, "current", lambda data: held)
     body = feed(fullpage)
     assert by_id(body, "team", "take:choice-jonathan-keyboardrow:q") is None
     said = by_id(body, "team", "handed:choice-jonathan-keyboardrow")
-    assert said["text"] == f"Handed Texts to {laptop}'s laptop, where emma-claude is free."
+    assert said["text"] == f"Handed Keyboard row to {laptop}'s laptop, where emma-claude is free."
     assert said["handed_to"] == "emma-claude"   # the helper's name is its own field, which the screens read
-    assert said["edit"] == {"label": "Brief for the helper", "text": "Take Texts, please.", "max": 2000, "opener": "Edit the brief"}
-    assert said["note"] == "Brief for the helper: Take Texts, please."   # the brief shows once, as the note
+    assert said["edit"] == {"label": "Brief for the helper", "text": "Take Keyboard row, please.", "max": 2000, "opener": "Edit the brief"}
+    assert said["note"] == "Brief for the helper: Take Keyboard row, please."   # the brief shows once, as the note
     assert [b["label"] for b in said["buttons"]] == ["Update the brief"]
     seen.clear()
     status, body = reply(fullpage, said["id"], "brief", "A better brief.")
@@ -571,7 +571,7 @@ def test_after_the_tap_emma_claude_is_not_offered_again_for_the_next_part(fullpa
     laptop = fullpage.get("/api/helpers")[1]["helpers"]
     laptop = next(h["laptop"] for h in laptop if h["id"] == "agent-emma-claude1")
     held = {"choice-jonathan-keyboardrow": {"handout": "handout-jonathan-0123456789abcdef", "laptop": laptop, "by": "jonathan",
-                                  "why": "Chosen in Talk: emma-claude takes “Texts”", "at": "2026-11-28T12:00:00Z", "brief": "b"}}
+                                  "why": "Chosen in Talk: emma-claude takes “Keyboard row”", "at": "2026-11-28T12:00:00Z", "brief": "b"}}
     monkeypatch.setattr(handout, "current", lambda data: held)
     q = by_id(feed(fullpage), "team", "take:choice-jonathan-groundwork:q")
     assert q is not None and "emma-claude" not in q["text"] and "emma-claude" not in [b["label"] for b in q["buttons"]]
@@ -641,10 +641,10 @@ def test_a_pick_reads_question_tap_hand_off_next_in_the_order_it_happened(fullpa
     q = by_id(feed(fullpage), "team", ":q")
     status, body = reply(fullpage, q["id"], "helper:agent-emma-claude1")
     assert status == 200, body
-    assert _shape(body) == [("agent", "Texts answer", False), ("agent", "emma-claude", False), ("me", "emma-claude", False),
-                            ("agent", "Handed Texts", True), ("agent", "Next: Ground", True)]
+    assert _shape(body) == [("agent", "Keyboard row answer", False), ("agent", "emma-claude", False), ("me", "emma-claude", False),
+                            ("agent", "Handed Keyboard row", True), ("agent", "Next: Ground", True)]
     msgs = body["team"]["messages"]
-    assert msgs[1]["text"].endswith("Who takes Texts?") and msgs[1]["answered"] is True
+    assert msgs[1]["text"].endswith("Who takes Keyboard row?") and msgs[1]["answered"] is True
     assert msgs[3]["edit"] and msgs[3]["note"].startswith("Brief for the helper")      # the brief note and "Edit the brief"
     assert [b["label"] for b in msgs[4]["buttons"]] == ["Go on", "Later"]
     assert body["team"]["unread"] == 2                                                  # the hand-off and the next step; the kept question is not unread again
@@ -655,12 +655,12 @@ def test_a_pick_then_go_on_keeps_the_next_turn_and_the_new_question_comes_last(f
     body = reply(fullpage, by_id(feed(fullpage), "team", ":q")["id"], "helper:agent-emma-claude1")[1]
     status, body = reply(fullpage, by_id(body, "team", ":step")["id"], "go")
     assert status == 200, body
-    assert _shape(body) == [("agent", "Texts answer", False), ("agent", "emma-claude", False), ("me", "emma-claude", False),
-                            ("agent", "Handed Texts", True), ("agent", "Next: Ground", False), ("me", "Go on", False),
+    assert _shape(body) == [("agent", "Keyboard row answer", False), ("agent", "emma-claude", False), ("me", "emma-claude", False),
+                            ("agent", "Handed Keyboard row", True), ("agent", "Next: Ground", False), ("me", "Go on", False),
                             ("agent", "Groundwork a", False), ("agent", "matthew-codex-1", True)]
     msgs = body["team"]["messages"]
     assert msgs[4]["text"].endswith("After that, 5 more things wait for the team.")
-    # the count steps down with each handled item: 6 wait behind the Texts card, 5 behind the Groundwork step and its card
+    # the count steps down with each handled item: 6 wait behind the Keyboard row card, 5 behind the Groundwork step and its card
     assert msgs[-1]["note"] == "5 more things wait."
     assert [b["label"] for b in msgs[-1]["buttons"]] == ["matthew-codex-1", "Not yet"] and msgs[-1]["id"].endswith(":q")
     # asking again changes nothing: the same order, the same live buttons
@@ -673,15 +673,15 @@ def test_a_pick_then_later_keeps_the_next_turn_and_the_question_after_it_does_no
     status, body = reply(fullpage, by_id(body, "team", ":step")["id"], "later")
     assert status == 200, body
     shape = _shape(body)
-    assert shape[:6] == [("agent", "Texts answer", False), ("agent", "emma-claude", False), ("me", "emma-claude", False),
-                         ("agent", "Handed Texts", True), ("agent", "Next: Ground", False), ("me", "Later", False)]
+    assert shape[:6] == [("agent", "Keyboard row answer", False), ("agent", "emma-claude", False), ("me", "emma-claude", False),
+                         ("agent", "Handed Keyboard row", True), ("agent", "Next: Ground", False), ("me", "Later", False)]
     assert not any(m["id"].startswith("take:choice-jonathan-groundwork:q") for m in body["team"]["messages"])
 
 
 def test_not_yet_keeps_the_question_above_the_tap_and_the_next_step_after_it(fullpage):
     body = reply(fullpage, by_id(feed(fullpage), "team", ":q")["id"], "notyet")[1]
     shape = _shape(body)
-    assert shape[:3] == [("agent", "Texts answer", False), ("agent", "emma-claude", False), ("me", "Not yet", False)]
+    assert shape[:3] == [("agent", "Keyboard row answer", False), ("agent", "emma-claude", False), ("me", "Not yet", False)]
     assert shape[3][1].startswith("Next: ") and shape[3][2] is True
 
 
@@ -718,7 +718,7 @@ def test_decided_block_link_is_empty_or_the_product_route():
 
 def test_a_news_line_no_demo_step_shows_offers_no_open_the_demo_button():
     from gatekeeper import talknext
-    lines = [{"id": "a", "line": "Texts was added.", "at": "2026-11-28T11:00:00Z", "check": talknext.CHECK_NONE, "shown": False},
+    lines = [{"id": "a", "line": "Keyboard row was added.", "at": "2026-11-28T11:00:00Z", "check": talknext.CHECK_NONE, "shown": False},
              {"id": "b", "line": "Laptop link was changed.", "at": "2026-11-28T11:01:00Z", "check": "All worked.", "shown": True},
              {"id": "c", "line": "Groundwork was kept.", "at": "2026-11-28T11:02:00Z"}]
     out = {m["id"]: [b["label"] for b in m["buttons"]] for m in talkchat._live_news({"lines": lines}, [])}
@@ -727,7 +727,7 @@ def test_a_news_line_no_demo_step_shows_offers_no_open_the_demo_button():
 
 def test_a_line_about_two_parts_neither_shown_offers_no_open_the_demo_button():
     from gatekeeper import talknext
-    parts = [("t", "Texts"), ("d", "Dashboard")]
+    parts = [("t", "Keyboard row"), ("d", "Pins")]
     check = talknext.check_text(parts, {})
     assert check != talknext.CHECK_NONE and "No demo step shows it yet" in check   # the words alone cannot tell
     assert talknext.check_shown(parts, {}) is False and talknext.check_shown(parts, {"d": [{"state": "worked", "at": "t1"}]}) is True
@@ -735,5 +735,5 @@ def test_a_line_about_two_parts_neither_shown_offers_no_open_the_demo_button():
     four = [("a", "A"), ("b", "B"), ("c", "C"), ("d", "D")]      # the note names the first three only
     assert talknext.check_shown(four, {"d": [{"state": "worked", "at": "t1"}]}) is False
     assert talknext.check_shown(four, {"c": [{"state": "worked", "at": "t1"}]}) is True
-    line = {"id": "a", "line": "Texts and Dashboard changed.", "at": "2026-11-28T11:00:00Z", "check": check, "shown": talknext.check_shown(parts, {})}
+    line = {"id": "a", "line": "Keyboard row and Pins changed.", "at": "2026-11-28T11:00:00Z", "check": check, "shown": talknext.check_shown(parts, {})}
     assert [m["buttons"] for m in talkchat._live_news({"lines": [line]}, [])] == [[]]

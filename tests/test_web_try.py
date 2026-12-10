@@ -72,7 +72,7 @@ def test_typed_words_are_the_decision_only_when_they_equal_the_pick_in_case_and_
     d = js["decision"]
     assert d["pick"] and d["case"] and d["spaces"]
     assert not d["empty"] and not d["noPick"]
-    assert d["opposite"] == [False] * 6   # "Keep the app; no texts.", "No texts.", "Who takes Texts?", the opposite decision, half of it, the pick plus a word
+    assert d["opposite"] == [False] * 6   # "Keep the app; no texts.", "No texts.", "Who takes Keyboard row?", the opposite decision, half of it, the pick plus a word
 
 
 def test_links_to_missing_screens_and_replies_with_no_recording_are_left_out(js):

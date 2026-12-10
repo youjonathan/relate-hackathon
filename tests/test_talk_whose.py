@@ -18,7 +18,7 @@ from test_talk_routes import Live, graph_rows, standin  # noqa: F401  (the `stan
 
 IDS = ["taste", "judgment", "product", "words", "money", "outside", "person_step", "undo"]
 OPTIONS = ["A text", "An email"]
-ASK = {"wants": True, "title": "How should reminders go out?", "options": OPTIONS, "under": "reminders"}
+ASK = {"wants": True, "title": "How should copies reach the laptop?", "options": OPTIONS, "under": "laptop-link"}
 NO_ASK = {"wants": False, "title": "", "options": [], "under": ""}
 OFFERS = {"questions": True, "idea": "idea-laptop-x"}
 
@@ -101,8 +101,8 @@ def test_a_team_call_is_dropped_for_a_class_off_the_list_or_a_false_is_and_the_a
 
 def test_an_ask_is_kept_with_the_idea_only_when_every_rule_holds():
     got = check(raw(call=team("product", ASK)))
-    assert got["team_call"]["ask"] == {"title": "How should reminders go out?", "options": OPTIONS,
-                                       "under": "reminders", "idea": "idea-laptop-x"}
+    assert got["team_call"]["ask"] == {"title": "How should copies reach the laptop?", "options": OPTIONS,
+                                       "under": "laptop-link", "idea": "idea-laptop-x"}
     assert check(raw(call=team("product", {**ASK, "under": ""})))["team_call"]["ask"]["under"] == ""
 
 
@@ -166,13 +166,13 @@ def test_a_decided_line_is_dropped_after_a_look_up_in_the_same_answer():
 
 
 def test_a_decided_line_is_dropped_when_the_answer_drafts_a_change_a_first_plan_a_handout_or_a_message():
-    parts = {"parts": ["reminders"], "laptops": ["laptop"], "agents": ["agent-laptop-1"], "questions": True}
+    parts = {"parts": ["laptop-link"], "laptops": ["laptop"], "agents": ["agent-laptop-1"], "questions": True}
     drafting = copy.deepcopy(raw(dec=decide()))
     drafting["wants_change"] = True
     drafting["change"] = copy.deepcopy(__import__("test_talk_answer").VALID_CHANGE)
     got = talk.validate_answer(drafting, FACTS, STATE, "drop it", offers=parts)
     assert got["change"] is not None and got["decided"] is None
-    hand = raw(dec=decide(), handout={"wants": True, "part": "reminders", "laptop": "laptop", "brief": ""},
+    hand = raw(dec=decide(), handout={"wants": True, "part": "laptop-link", "laptop": "laptop", "brief": ""},
                message={"wants": False, "agent": "", "words": ""})
     got = talk.validate_answer(hand, FACTS, STATE, "Q?", offers=parts)
     assert got["offer"] is not None and got["decided"] is None
@@ -231,7 +231,7 @@ def test_a_question_that_is_ours_writes_one_line_as_the_talk_boxs_agent_and_aski
     standin.reply = reply_with(dec=decide("Answer in the box", "The question is one line", ["f1"]))
     page = Live(world.laptop)
     try:
-        got = page.ask("What colour is the sign-up button?")
+        got = page.ask("What colour is the paste button?")
         assert got["status"] == "ready" and got["decided_problem"] == "", got
         assert got["decided"]["chose"] == "Answer in the box" and got["decided"]["why"] == "The question is one line"
         assert got["decided"]["line"].startswith("Recorded the choice"), got["decided"]
@@ -254,7 +254,7 @@ def test_with_up_stopped_the_turn_shows_a_decided_problem_and_the_answer_still_s
     page = Live(world.laptop)
     try:
         up.stop()
-        got = page.ask("What colour is the sign-up button?")
+        got = page.ask("What colour is the paste button?")
         assert got["status"] == "ready" and got["answered"] is True and got["sentences"]
         assert got["decided"] is None and "gatekeeper is not running" in got["decided_problem"], got
     finally:
@@ -270,7 +270,7 @@ def test_any_other_failure_writing_the_line_gives_the_fixed_words_and_no_traceba
     monkeypatch.setattr(decided, "record", boom)
     page = Live(world.laptop)
     try:
-        got = page.ask("What colour is the sign-up button?")
+        got = page.ask("What colour is the paste button?")
         assert got["answered"] is True and got["decided"] is None
         assert got["decided_problem"] == "All-Nighter's choice could not be written down."
         assert "secret detail" not in json.dumps(got) and "Traceback" not in capsys.readouterr().out
@@ -281,22 +281,22 @@ def test_any_other_failure_writing_the_line_gives_the_fixed_words_and_no_traceba
 def test_a_team_answer_carries_the_ask_with_the_idea_when_questions_are_on_and_without_it_when_off(world, ups, standin, monkeypatch):  # noqa: F811
     started(world, ups)
     state = graph_rows(world.laptop, "MATCH (i:Idea) RETURN i.id AS id")
-    ask = {"wants": True, "title": "How should reminders go out?", "options": OPTIONS, "under": ""}
+    ask = {"wants": True, "title": "How should copies reach the laptop?", "options": OPTIONS, "under": ""}
     standin.reply = reply_with(call=team("taste", ask))
     monkeypatch.setenv("RELATE_SWITCHES_ON", "talk,questions")
     page = Live(world.laptop)
     try:
-        got = page.ask("Should the reminders look friendlier?")
+        got = page.ask("Should the alerts look friendlier?")
         assert got["status"] == "ready" and got["decided"] is None and got["decided_problem"] == ""
         assert got["team_call"] == {"class": "taste", "label": "Taste", "ask": {
-            "title": "How should reminders go out?", "options": OPTIONS, "under": "", "idea": state[0]["id"]}}, got
+            "title": "How should copies reach the laptop?", "options": OPTIONS, "under": "", "idea": state[0]["id"]}}, got
         assert decided_rows(world) == []
     finally:
         page.stop()
     monkeypatch.setenv("RELATE_SWITCHES_ON", "talk")
     page = Live(world.laptop)
     try:
-        got = page.ask("Should the reminders look friendlier?")
+        got = page.ask("Should the alerts look friendlier?")
         assert got["team_call"] == {"class": "taste", "label": "Taste", "ask": None}
     finally:
         page.stop()

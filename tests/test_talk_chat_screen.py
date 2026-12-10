@@ -24,7 +24,7 @@ def reply_btn(id, label):
     return {"id": id, "label": label, "kind": "reply", "href": ""}
 
 
-QUESTION = msg("m2", "emma-claude and matthew-codex-1 are free, since their parts were cut. Who takes Texts?",
+QUESTION = msg("m2", "emma-claude and matthew-codex-1 are free, since their parts were cut. Who takes Keyboard row?",
                buttons=[reply_btn("b-emma", "emma-claude"), reply_btn("b-matthew", "matthew-codex-1"), reply_btn("b-no", "Not yet")])
 
 
@@ -56,10 +56,10 @@ def scr(step):
 
 
 def test_question_waiting_shows_bubbles_mark_once_and_pills_without_a_pick():
-    html, _, _ = draw(feed(msg("m1", "Texts answers 3 of the 5 scoring lines, 55 of the 100 points, and no one is building it."), QUESTION))
+    html, _, _ = draw(feed(msg("m1", "Keyboard row answers 3 of the 5 scoring lines, 55 of the 100 points, and no one is building it."), QUESTION))
     assert html.count('class="tc-mark"') == 1 and ">A</span>" in html
     assert html.count("tc-mark tc-gap") == 1          # the second agent message keeps the column, with no mark
-    assert "Who takes Texts?" in html
+    assert "Who takes Keyboard row?" in html
     pills = re.findall(r'<button type="button" class="tc-pill"[^>]*>(.*?)</button>', html)
     assert [re.sub("<[^>]+>", "", p) for p in pills] == ["emma-claude", "matthew-codex-1", "Not yet"]
     assert html.count('class="tc-pill"') == 3          # every pill alike: nothing is marked or drawn differently
@@ -81,7 +81,7 @@ def test_waiting_message_is_the_reading_bubble_and_failed_is_plain():
 
 
 def test_my_message_is_on_the_right_and_another_persons_has_a_name_above():
-    html, _, _ = draw(feed(msg("a", "Who takes Texts?"), msg("b", "emma-claude", "me"), msg("c", "I would wait.", "person", by="emma")))
+    html, _, _ = draw(feed(msg("a", "Who takes Keyboard row?"), msg("b", "emma-claude", "me"), msg("c", "I would wait.", "person", by="emma")))
     assert '<div class="tc-row tc-me"><div class="tc-col"><div class="tc-b ">' in html
     assert '<div class="tc-row tc-other"><div class="tc-col"><span class="tc-by">emma</span>' in html
     assert html.count('class="tc-mark"') == 1          # only the agent's has the mark
@@ -93,7 +93,7 @@ def test_the_mark_shows_only_beside_the_first_agent_message_not_after_a_persons_
 
 
 def test_to_and_note_and_rests_on_fold():
-    m = msg("m", "Emma, Texts is yours.", to="To Emma", note="Kept on this laptop.",
+    m = msg("m", "Emma, Keyboard row is yours.", to="To Emma", note="Kept on this laptop.",
             rests_on=[{"label": "Version 2 was made by Jonathan.", "href": "#/change/v2"}, {"label": "No link here", "href": ""},
                       {"label": "Bad", "href": "javascript:alert(1)"}])
     html, _, _ = draw(feed(m))
@@ -106,7 +106,7 @@ def test_to_and_note_and_rests_on_fold():
 
 
 def test_open_buttons_are_links_and_not_taps():
-    m = msg("m", "Drafted: emma-claude takes Texts.", buttons=[{"id": "o", "label": "Open in New change", "kind": "open", "href": "#/new/suggested/s1"}])
+    m = msg("m", "Drafted: emma-claude takes Keyboard row.", buttons=[{"id": "o", "label": "Open in New change", "kind": "open", "href": "#/new/suggested/s1"}])
     html, _, _ = draw(feed(m))
     assert '<a class="tc-pill tc-open" href="#/new/suggested/s1">Open in New change</a>' in html
     assert "data-tc-reply" not in html
@@ -138,7 +138,7 @@ def test_a_failed_reply_brings_the_pills_back_with_the_one_plain_line():
 
 
 def test_a_reply_that_answers_a_whole_feed_draws_it():
-    new = feed(QUESTION, msg("m3", "emma-claude", "me"), msg("m4", "Drafted: emma-claude takes Texts.", buttons=[
+    new = feed(QUESTION, msg("m3", "emma-claude", "me"), msg("m4", "Drafted: emma-claude takes Keyboard row.", buttons=[
         {"id": "o", "label": "Open in New change", "kind": "open", "href": "#/new/suggested/s1"}]))
     new["team"]["messages"][0]["buttons"] = []
     _, steps, _ = draw(feed(QUESTION), reply="Promise.resolve(window.__feed2)",
@@ -152,7 +152,7 @@ def test_a_new_feed_on_the_same_element_replaces_the_drawing_without_a_second_se
     spec_eval = ("var h = document.getElementById('scr'); var f = window.__feed; f.team.messages = f.team.messages.slice(0, 1);"
                  "App.talkChat(h, 'team', f, window.__reply); (h.listeners.click || []).length + ':' + (h.listeners.input || []).length")
     _, steps, _ = draw(feed(msg("a", "First."), QUESTION), steps=[{"eval": spec_eval}])
-    assert steps[0]["value"] == "1:1" and "Who takes Texts?" not in scr(steps[0])
+    assert steps[0]["value"] == "1:1" and "Who takes Keyboard row?" not in scr(steps[0])
 
 
 def test_a_brief_to_edit_is_a_textarea_with_a_count_and_goes_with_the_reply():
@@ -237,9 +237,9 @@ def test_loading_the_script_changes_nothing_a_person_sees():
 
 
 def test_a_brief_with_an_opener_shows_once_as_the_note_and_opens_its_box_only_from_the_small_button():
-    handed = msg("handed:p", "Handed Texts to emma's laptop, where emma-claude is free.", note="Brief for the helper: Please build “Texts”.",
+    handed = msg("handed:p", "Handed Keyboard row to emma's laptop, where emma-claude is free.", note="Brief for the helper: Please build “Keyboard row”.",
                  buttons=[reply_btn("brief", "Update the brief")],
-                 edit={"label": "Brief for the helper", "text": "Please build “Texts”.", "max": 2000, "opener": "Edit the brief"})
+                 edit={"label": "Brief for the helper", "text": "Please build “Keyboard row”.", "max": 2000, "opener": "Edit the brief"})
     html, steps, _ = draw(feed(handed), steps=[
         {"click": {"attrs": {"data-tc-open": "handed:p"}, "tag": "BUTTON"}},
         {"input": {"attrs": {"data-tc-edit": "handed:p"}, "value": "A better brief."}},

@@ -18,7 +18,7 @@ V3 = "version-laptop-v3"
 
 def third(*notes):
     """Version 3 replaces version 2, which kept the matching table and the texts."""
-    return build_statement(JONATHAN, "laptop", V3, IDEA, "Texts only, one table.", "keep it small", V2,
+    return build_statement(JONATHAN, "laptop", V3, IDEA, "Keyboard row only, one table.", "keep it small", V2,
                            ("choice-laptop-history", "choice-laptop-keyboardrow"), (), [], based_on=notes)
 
 

@@ -251,12 +251,12 @@ def handed(gk):
 
 
 def messaged(gk):
-    put(gk, action="add_item", kind="Message", item_id="message-laptop-m1", fields={"by": "jonathan", "words": "Do the calendar next"})
+    put(gk, action="add_item", kind="Message", item_id="message-laptop-m1", fields={"by": "jonathan", "words": "Do the saver next"})
     put(gk, action="add_link", link="SENT_TO", from_id="message-laptop-m1", to_id="agent-laptop-a1")
 
 
 def said_back(gk):
-    put(gk, action="add_item", kind="SaidBack", item_id="saidback-laptop-s1", fields={"line": "Calendar first."})
+    put(gk, action="add_item", kind="SaidBack", item_id="saidback-laptop-s1", fields={"line": "Saver first."})
     put(gk, action="add_link", link="SAID", from_id="agent-laptop-a1", to_id="saidback-laptop-s1")
     put(gk, action="add_link", link="OF", from_id="saidback-laptop-s1", to_id=dstate.V1)
 
@@ -305,10 +305,10 @@ def test_the_news_lines_come_in_fixed_words_with_the_demo_check_of_the_part_they
                                            "at": STAMP % 32, "check": "No demo step shows it yet."}
     assert by_id["handout:handout-laptop-h1"]["line"] == "“Background saver” was handed to cloud's laptop at 2026-11-28T11:35:00Z (Jonathan asked for it)"
     assert by_id["handout:handout-laptop-h1"]["check"] == f"Its demo step worked at {ran}."
-    assert by_id["message:message-laptop-m1"]["line"] == "Jonathan sent Emma a message at 2026-11-28T11:36:00Z: “Do the calendar next”. It has not heard it yet."
+    assert by_id["message:message-laptop-m1"]["line"] == "Jonathan sent Emma a message at 2026-11-28T11:36:00Z: “Do the saver next”. It has not heard it yet."
     assert by_id["message:message-laptop-m1"]["check"] == ""   # a message is about no part
     said = by_id["said:saidback-laptop-s1"]
-    assert said["line"] == "Emma said back at 2026-11-28T11:37:00Z: “Calendar first.”"
+    assert said["line"] == "Emma said back at 2026-11-28T11:37:00Z: “Saver first.”"
     assert said["check"].startswith(f"“Background saver”: Its demo step worked at {ran}. ") and "“task 3”" not in said["check"]
     assert "“History”: Its demo step has not been run since its last change." in said["check"]
     assert "“Account sign-in”: No demo step shows it yet." in said["check"]

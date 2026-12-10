@@ -55,12 +55,12 @@ def heard_v2(world, ups, mode="tell"):
 
 def test_a_helper_that_heard_a_version_records_its_line(world, ups):
     heard_v2(world, ups)
-    done = say(world, V2, "Laptop link go out by text only; I am taking the calendar link out.")
+    done = say(world, V2, "Laptop link copies go by keyboard only; I am taking the saver link out.")
     assert done.returncode == 0, done.stderr
     assert done.stdout.strip() == ('Recorded for version-laptop-v2: "Laptop link go out by text only; I am taking '
                                    'the calendar link out." (3 of 3 steps accepted)')
     [row] = said(world)
-    assert row["line"] == "Laptop link go out by text only; I am taking the calendar link out."
+    assert row["line"] == "Laptop link copies go by keyboard only; I am taking the saver link out."
     assert row["version"] == V2 and row["at"].endswith("Z")  # the gatekeeper sets the time
     assert row["id"] == hooks.said_item_id("laptop", agent_id(world), V2)
 
@@ -76,7 +76,7 @@ def test_the_command_finds_its_session_from_the_environment_and_from_the_newest_
 
 def test_a_version_not_heard_gets_no_line(world, ups):
     up, _ = started(world, ups)
-    assert claim(world, CHOICE_DRAG, "drag").returncode == 0
+    assert claim(world, CHOICE_DRAG, "alerts").returncode == 0
     sign(world, up, second())  # signed, but this helper has not had a step since
     done = say(world, V2, "I think this changes little.")
     assert done.returncode == 1
@@ -276,7 +276,7 @@ def test_a_helper_that_never_writes_a_line_is_told_and_stopped_as_before(world, 
 def test_a_helpers_line_never_reaches_another_helper(world, ups):
     marker = "zq7-marker-5d1e"
     up, _ = started(world, ups)  # helper A (SESSION), version 1 signed
-    assert claim(world, CHOICE_DRAG, "drag handles").returncode == 0
+    assert claim(world, CHOICE_DRAG, "alert handles").returncode == 0
     for session, mode, choice in ((SESSION_B, "tell", CHOICE_MATCH), (SESSION_C, "stop", CHOICE_DRAG)):
         out, code, err = hook(world, "SessionStart", mode, session=session, extra={"source": "startup"})
         assert code == 0, err
@@ -284,9 +284,9 @@ def test_a_helpers_line_never_reaches_another_helper(world, ups):
     sign(world, up, second())
     out, _, _ = hook(world, "PostToolUse", "tell", extra=write_tool(folder_of(world) / "a.py"))
     assert V2 in context(out)
-    done = say(world, V2, f"My reading {marker}: calendar goes.")
+    done = say(world, V2, f"My reading {marker}: saver goes.")
     assert done.returncode == 0, done.stderr
-    assert [r["line"] for r in said(world)] == [f"My reading {marker}: calendar goes."]
+    assert [r["line"] for r in said(world)] == [f"My reading {marker}: saver goes."]
 
     outputs = []
 
@@ -333,7 +333,7 @@ def test_a_said_line_is_synced_to_the_other_copy_and_replayed_there(world, ups):
             f"allow = [\n{lines}]\n").encode()
     install_slip(Copy.open(world.cloud), data, keys.sign(world.owner, data))
     up = heard_v2(world, ups)
-    assert say(world, V2, "Laptop link by text only.").returncode == 0
+    assert say(world, V2, "Laptop link by keyboard only.").returncode == 0
     assert up.call({"op": "sync"}, timeout=120)["ok"]
     cloud = world.open(world.cloud)
     outcomes = sync(cloud, world.shared)
@@ -341,7 +341,7 @@ def test_a_said_line_is_synced_to_the_other_copy_and_replayed_there(world, ups):
     snap = cloud.snapshot()
     sid = hooks.said_item_id("laptop", agent_id(world), V2)
     [item] = [i for i in snap["items"] if i["id"] == sid]
-    assert "SaidBack" in item["labels"] and item["fields"]["line"] == "Laptop link by text only."
+    assert "SaidBack" in item["labels"] and item["fields"]["line"] == "Laptop link by keyboard only."
     links = {(a, t, b) for a, t, b, *_ in snap["links"]}
     assert (agent_id(world), "SAID", sid) in links and (sid, "OF", V2) in links
 

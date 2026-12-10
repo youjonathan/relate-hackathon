@@ -214,8 +214,8 @@ def test_the_helper_on_the_other_option_is_told_to_stop_in_the_first_line(world,
     assert claim_option(world, O2, "Build menu paste", SESSION_B).returncode == 0
     pick(world, up)
     first_line = context(prompt(world, session=SESSION_B)).splitlines()[0]
-    assert re.fullmatch(r'Your option "Menu bar paste" was set aside by Jonathan at \d\d:\d\d, who picked "Text message '
-                        r'sign-up"\. Leave your files and your branch as they are\. Stop\.', first_line), first_line
+    assert re.fullmatch(r'Your option "Menu bar paste" was set aside by Jonathan at \d\d:\d\d, who picked "Keyboard row '
+                        r'paste"\. Leave your files and your branch as they are\. Stop\.', first_line), first_line
     assert STAND_IN.search(first_line)  # the stand-in helper's own stop rule
     out, _, _ = hook(world, "SessionStart", "tell", session=SESSION_B, extra={"source": "resume"}, env=SWITCH_ON)
     assert 'which was set aside by Jonathan; its files and its branch stay as they are.' in context(out)
@@ -228,7 +228,7 @@ def test_a_helper_with_work_on_a_part_hears_the_option_sentence_before_the_openi
     ask_in_after_start(world, up)
     assert claim_option(world, O2, "Build menu paste", SESSION_B).returncode == 0
     done = subprocess.run([sys.executable, "-m", "gatekeeper.hooks", "claim", "--copy", str(world.laptop), "--choice",
-                           CHOICE_DRAG, "--session", SESSION_B, "drag"], capture_output=True, text=True,
+                           CHOICE_DRAG, "--session", SESSION_B, "alerts"], capture_output=True, text=True,
                           cwd=folder_of(world), env=ENV, timeout=120)
     assert done.returncode == 0, done.stderr
     pick(world, up)
@@ -261,7 +261,7 @@ def test_stop_mode_refuses_the_helper_whose_option_was_set_aside_and_nobody_else
     assert refusal(world, SESSION) is None and refusal(world, SESSION_C) is None  # the picked helper and a bystander pass
     # a later task does not clear it: the set-aside helper claims a part and is still refused
     assert subprocess.run([sys.executable, "-m", "gatekeeper.hooks", "claim", "--copy", str(world.laptop), "--choice",
-                           CHOICE_DRAG, "--session", SESSION_B, "drag"], capture_output=True, text=True,
+                           CHOICE_DRAG, "--session", SESSION_B, "alerts"], capture_output=True, text=True,
                           cwd=folder_of(world), env=ENV, timeout=120).returncode == 0
     assert refusal(world, SESSION_B, tool="Edit")["hookSpecificOutput"]["permissionDecision"] == "deny"
     # it was told the pick in the refusal, and so it is not told again at its next step
@@ -282,8 +282,8 @@ def test_tell_mode_a_set_aside_helper_still_hears_it_when_another_change_replace
     pick(world, up)
     later(world, up)  # the pick's version is replaced before either helper's next step
     lines = context(prompt(world, session=SESSION_B)).splitlines()
-    assert re.fullmatch(r'Your option "Menu bar paste" was set aside by Jonathan at \d\d:\d\d, who picked "Text message '
-                        r'sign-up"\. Leave your files and your branch as they are\. Stop\.', lines[0]), lines
+    assert re.fullmatch(r'Your option "Menu bar paste" was set aside by Jonathan at \d\d:\d\d, who picked "Keyboard row '
+                        r'paste"\. Leave your files and your branch as they are\. Stop\.', lines[0]), lines
     assert lines[1].startswith("A change is current: version version-laptop-v4") and sum("set aside" in l for l in lines) == 1
     picked = context(prompt(world, session=SESSION)).splitlines()[0]
     assert picked.startswith('Your option "Keyboard row paste" was picked by Jonathan at ') and picked.endswith("Carry on.")
@@ -324,10 +324,10 @@ def test_a_helper_stopped_for_a_dropped_part_and_a_set_aside_option_is_given_bot
     up = scene(world, ups, "stop")
     assert claim_option(world, O2, "Build menu paste", SESSION_B).returncode == 0
     assert subprocess.run([sys.executable, "-m", "gatekeeper.hooks", "claim", "--copy", str(world.laptop), "--choice",
-                           CHOICE_DRAG, "--session", SESSION_B, "drag"], capture_output=True, text=True,
+                           CHOICE_DRAG, "--session", SESSION_B, "alerts"], capture_output=True, text=True,
                           cwd=folder_of(world), env=ENV, timeout=120).returncode == 0
     pick(world, up)
-    later(world, up, goes=("choice-laptop-backgroundsaver",))  # the version that drops the part (drag is under it) replaces the pick's
+    later(world, up, goes=("choice-laptop-backgroundsaver",))  # the version that drops the part (copy alerts is under it) replaces the pick's
     reason = refusal(world, SESSION_B)["hookSpecificOutput"]["permissionDecisionReason"]
     aside, dropped = reason.find("was set aside by Jonathan"), reason.find("was dropped by Jonathan")
     assert 0 <= aside < dropped, reason

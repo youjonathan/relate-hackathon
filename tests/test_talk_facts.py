@@ -227,7 +227,7 @@ def test_no_handouts_means_no_handout_lines_and_the_other_facts_do_not_move(open
 
 def a_message(**over):
     m = {"id": "message-jonathan-0123456789abcdef", "at": "2026-11-28T11:06:12Z", "by": "jonathan",
-         "words": "Please check the reminder text.", "agent": "agent-matthew-codex1", "agent_name": "matthew-codex-1",
+         "words": "Please check the alert text.", "agent": "agent-matthew-codex1", "agent_name": "matthew-codex-1",
          "turn": "", "heard_at": None, "said_back": None}
     m.update(over)
     return m
@@ -241,7 +241,7 @@ def message_facts(opened, monkeypatch, *messages):
 def test_a_message_not_heard_yet_is_one_agent_line_saying_so(opened, monkeypatch):
     (line,) = message_facts(opened, monkeypatch, a_message())
     assert line["kind"] == "Agent" and line["item"] == "agent-matthew-codex1" and line["read"] == "GET /api/talk"
-    assert line["line"] == "Jonathan sent matthew-codex-1 a message at 11:06: “Please check the reminder text.”. It has not heard it yet."
+    assert line["line"] == "Jonathan sent matthew-codex-1 a message at 11:06: “Please check the alert text.”. It has not heard it yet."
 
 
 def test_a_heard_message_says_when_and_a_said_back_message_says_what(opened, monkeypatch):
@@ -249,7 +249,7 @@ def test_a_heard_message_says_when_and_a_said_back_message_says_what(opened, mon
     assert heard["line"].endswith("”. It heard it at 11:07.") and "has not heard" not in heard["line"]
     said = {"line": "Done: the text now says 7 pm.", "at": "2026-11-28T11:09:00Z"}
     (back,) = message_facts(opened, monkeypatch, a_message(heard_at="2026-11-28T11:07:30Z", said_back=said))
-    assert back["line"] == ("Jonathan sent matthew-codex-1 a message at 11:06: “Please check the reminder text.”. "
+    assert back["line"] == ("Jonathan sent matthew-codex-1 a message at 11:06: “Please check the alert text.”. "
                             "It heard it at 11:07. It said back: “Done: the text now says 7 pm.”")
     assert back["kind"] == "Agent" and back["item"] == "agent-matthew-codex1"
 

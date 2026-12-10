@@ -27,7 +27,7 @@ VALID_CHANGE = next(c for c in CASES if c["name"] == "a full valid suggestion")[
 CHAT = "We are building a clipboard app.\nYou paste earlier copies from the keyboard.\n- Keyboard row\n- Copy alerts"
 VALID_PLAN = {"idea": "Clipboard app", "sentence": "We are building a clipboard app.", "reason": "",
               "product": "A clipboard app. You paste earlier copies from the keyboard.",
-              "parts": [{"title": "Keyboard row", "description": "Pick a shift.", "quote": "- Keyboard row"},
+              "parts": [{"title": "Keyboard row", "description": "Pick a copy.", "quote": "- Keyboard row"},
                         {"title": "Copy alerts", "description": "", "quote": ""}]}
 FAKE_KEY = "sk-ant-test-0123456789-not-a-real-key"
 FACTS = [{"id": f"f{i}", "kind": "Agent" if i % 2 else "Choice", "item": f"item-{i}", "line": f"Line {i}.",
@@ -374,7 +374,7 @@ BOTH = {**OFFERS, "agents": AGENTS}
 
 
 def with_message(raw, **over):
-    return {**raw, "message": {"wants": True, "agent": "agent-matthew-codex1", "words": "Please check the reminder text.", **over}}
+    return {**raw, "message": {"wants": True, "agent": "agent-matthew-codex1", "words": "Please check the alert text.", **over}}
 
 
 def test_the_schema_has_message_only_with_agents_in_the_offers_and_only_when_there_is_a_version():
@@ -401,7 +401,7 @@ def test_the_system_prompt_says_when_to_offer_a_message_in_two_plain_sentences()
 
 def test_a_good_message_offer_is_kept_and_a_bad_one_is_dropped_with_the_answer_standing():
     good = talk.validate_answer(with_message(answer()), FACTS, STATE, "x", offers=BOTH)
-    assert good["message"] == {"agent": "agent-matthew-codex1", "words": "Please check the reminder text."}
+    assert good["message"] == {"agent": "agent-matthew-codex1", "words": "Please check the alert text."}
     assert good["offer"] is None and good["answered"] is True
     padded = talk.validate_answer(with_message(answer(), words="  Hello there.  \n"), FACTS, STATE, "x", offers=BOTH)
     assert padded["message"]["words"] == "Hello there."
@@ -447,11 +447,11 @@ def test_the_stand_in_offers_a_message_and_the_whole_path_checks_it(plans, stand
     data = plans["v2"]
     ctx = talk.handout_context(data)
     offers = {"agents": sorted(ctx["agents"])}
-    asked = "Tell matthew-codex-1 to check the reminder text"
+    asked = "Tell matthew-codex-1 to check the alert text"
     facts = talk.facts(data, [])
     state = talk.state_for(data)
     checked = talk.validate_answer(talk.ask(asked, facts, state, offers=offers), facts, state, asked, offers=offers)
-    assert checked["message"] == {"agent": "agent-matthew-codex1", "words": "Check the reminder text"}
+    assert checked["message"] == {"agent": "agent-matthew-codex1", "words": "Check the alert text"}
     assert checked["change"] is None and "Nothing is sent until a person clicks" in checked["sentences"][0]["text"]
     sent = standin.seen[-1][2]["output_config"]["format"]["schema"]["properties"]["message"]
     assert sent["properties"]["agent"]["enum"] == [*sorted(ctx["agents"]), ""]
@@ -477,11 +477,11 @@ def test_who_a_turn_is_for_follows_the_programs_rule():
 
 
 def test_a_turn_mentions_the_live_parts_whose_title_is_a_whole_word_in_the_question_or_the_answer():
-    parts = {"choice-1": "Background saver", "choice-2": "Laptop link", "choice-3": "Sign-up (email)", "choice-4": ""}
+    parts = {"choice-1": "Background saver", "choice-2": "Laptop link", "choice-3": "Pins (menu bar)", "choice-4": ""}
     assert talk.mentions(["Why was the BACKGROUND SAVER dropped?"], parts) == ["choice-1"]
     assert talk.mentions(["Who has not heard the change?", "Laptop link go to matthew."], parts) == ["choice-2"]
-    assert talk.mentions(["reminders, background saver and Sign-up (email)!"], parts) == ["choice-1", "choice-2", "choice-3"]
-    assert talk.mentions(["Our reminders2 and subLaptop link and background savers"], parts) == []
+    assert talk.mentions(["laptop link, background saver and Pins (menu bar)!"], parts) == ["choice-1", "choice-2", "choice-3"]
+    assert talk.mentions(["Our alerts2 and subKeyboard row and background savers"], parts) == []
     assert talk.mentions([], parts) == [] and talk.mentions(["Laptop link"], {}) == []
     assert talk.mentions(["a Laptop link b Laptop link"], parts) == ["choice-2"]
 
@@ -531,7 +531,7 @@ def test_who_has_not_heard_names_matthew_codex_1_and_cites_its_agent_fact(plans,
     assert turn["version"] == "version-jonathan-2" and standin.calls == 1
 
 
-def test_drop_calendar_view_gives_a_drafted_change_that_drops_it_and_nothing_else(plans, standin):
+def test_drop_background_saver_gives_a_drafted_change_that_drops_it_and_nothing_else(plans, standin):
     facts, checked, turn = run(plans["v1"], "Drop Background saver")
     change = checked["change"]
     assert change is not None and checked["draft_problem"] == ""

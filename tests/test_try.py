@@ -32,7 +32,7 @@ def test_try_prints_the_example_sorting():
     assert "STOP: 2 of 5" in text["STOP"]
     assert "emma-claude" in text["STOP"] and "matthew-codex-1" in text["STOP"]
     assert "WARNING: 2 of 5" in text["WARNING"]
-    assert "emma-claude-2" in text["WARNING"] and "app.py" in text["WARNING"]
+    assert "emma-claude-2" in text["WARNING"] and "clipboard.py" in text["WARNING"]
     assert "jonathan-opencode" in text["WARNING"] and '"Laptop link" needs "Account sign-in"' in text["WARNING"]
     assert "CARRY ON: 1 of 5" in text["CARRY ON"] and "matthew-codex-2" in text["CARRY ON"]
     # jonathan-opencode is a listed helper whose program has no hooks: it cannot hear, so it is not "not heard"
@@ -50,7 +50,7 @@ def test_try_prints_the_example_sorting():
     assert "SAID BACK version 2: 2 of 5 helpers" in text["SAID BACK"]
     said = [l for l in text["SAID BACK"].splitlines() if l.startswith("  emma-")]
     assert len(said) == 2 and said[0].startswith('  emma-claude: said at 11:02:19: "Copy alerts went with Background saver')
-    assert said[1].startswith('  emma-claude-2: said at 11:02:24: "The dashboard stays')
+    assert said[1].startswith('  emma-claude-2: said at 11:02:24: "Pins stay')
     assert not any(n in text["SAID BACK"] for n in ("matthew-", "jonathan-opencode"))
     assert "(a:Agent)-[:SAID]->(s:SaidBack)" in text["SAID BACK"]
     assert out.index("HEARD LATE") < out.index("SAID BACK") < out.index("5 of 5 helpers with work sorted")
@@ -86,8 +86,8 @@ def test_try_prints_the_demo_section_after_the_others():
     assert "broken: 'Laptop link' needs 'Account sign-in': 'Account sign-in' was cut by jonathan at 2026-11-28T11:02:00Z" in demo
     assert "last run: jonathan at 11:22:30, and no new work and no file touched for the first time under this step" in demo
     assert "last run: jonathan at 11:24:10" in demo
-    assert "changed since the run: file filters.py touched for the first time by 'Dashboard filters' (emma-claude-2)" in demo
-    assert "changed since the run: new work 'Dashboard filters' for 'Dashboard', taken by emma-claude-2" in demo
+    assert "changed since the run: file search.py touched for the first time by 'Pin search' (emma-claude-2)" in demo
+    assert "changed since the run: new work 'Pin search' for 'Pins', taken by emma-claude-2" in demo
     assert "work-emma" not in demo and "agent-emma" not in demo
     assert "choice-jonathan-pins" not in demo
     assert "1 broken by a cut, 1 never run, 1 worked, 1 broken (test failed) (of 4 steps" in demo
@@ -104,22 +104,22 @@ def test_try_prints_the_event_section_after_the_demo_section():
     assert "Deadline Dec 11, 2026 @ 6:00pm PST (2026-12-12T02:00:00Z): 326.5 hours left." in event
     assert "Scoring lines (5):" in event and "Required items (11):" in event
     assert "    30 points, Relate and connected context: History" in event
-    assert "    25 points, Functionality and completeness: Dashboard, Texts" in event
-    assert ("    20 points, Usefulness: Texts\n      does not count: Account sign-in: Jonathan cut it "
+    assert "    25 points, Functionality and completeness: Pins, Keyboard row" in event
+    assert ("    20 points, Usefulness: Keyboard row\n      does not count: Account sign-in: Jonathan cut it "
             "at 2026-11-28T11:02:00Z") in event
     assert "    15 points, Documentation and reproducibility: Groundwork" in event
-    assert "    10 points, Creativity: Texts" in event
+    assert "    10 points, Creativity: Keyboard row" in event
     shown = [l for l in event.splitlines() if "step '" in l]
     assert len(shown) == 3 and sum("[worked]" in l for l in shown) == 2 and sum("[never run]" in l for l in shown) == 1
     assert event.count("nothing in the record shows it yet") == 8
-    assert "    Demo video, 1-2 minutes. A screen share or presentation is fine.: step 'A volunteer replies YES" in event
+    assert "    Demo video, 1-2 minutes. A screen share or presentation is fine.: step 'Someone copies a link and pastes it" in event
     assert "MATCH (a:Answers {id: $a})<-[:MARK_IN]-(m:Mark)-[:MARK_THING]->(c:Choice)" in event
     assert "MATCH (a:Answers {id: $a})<-[:MARK_IN]-(m:Mark)-[:MARK_THING]->(s:DemoStep)" in event
     assert "$a = the idea's current answers list" in event and "choice-jonathan" not in event and "line-jonathan" not in event
 
 
 def test_try_whatif_has_no_demo_or_event_section():
-    out = try_cmd("whatif", "--drop", "dashboard", "--sentence", "x").stdout
+    out = try_cmd("whatif", "--drop", "pins", "--sentence", "x").stdout
     assert "DEMO" not in out and "EVENT" not in out and "RESEARCH" not in out
 
 
@@ -150,27 +150,27 @@ def test_the_demo_story_is_in_the_saved_example_and_signed_by_jonathan():
 
 
 def test_whatif_with_flags_says_nothing_was_saved():
-    r = try_cmd("whatif", "--drop", "dashboard", "--sentence", "no dashboard for now")
+    r = try_cmd("whatif", "--drop", "pins", "--sentence", "no pins for now")
     assert r.returncode == 0
-    assert 'Sentence: "no dashboard for now"' in r.stdout
+    assert 'Sentence: "no pins for now"' in r.stdout
     assert "Nothing was saved" in r.stdout
     assert "5 of 5 helpers with work sorted; 0 of 5 have heard the draft" in r.stdout
     out = r.stdout
     assert "STOP: 3 of 5" in out and "WARNING: 1 of 5" in out and "CARRY ON: 1 of 5" in out
-    assert out.count("dropped by version 2") >= 3 and 'serves "Dashboard", dropped by this draft' in out
+    assert out.count("dropped by version 2") >= 3 and 'serves "Pins", dropped by this draft' in out
     assert 'draft -REPLACES-> version 2 -DROPS-> part "Account sign-in"' in out
     assert '"Laptop link" needs "Account sign-in"' in out
 
 
 def test_whatif_asks_by_name_or_number():
-    r = try_cmd("whatif", stdin="1, reminders\nno dashboard, no reminders\n")
+    r = try_cmd("whatif", stdin="1, laptop-link\nno pins, no laptop-link\n")
     assert r.returncode == 0
-    assert "  1. Dashboard" in r.stdout and "Nothing was saved" in r.stdout
-    assert "It drops: Dashboard, Laptop link." in r.stdout
+    assert "  1. Pins" in r.stdout and "Nothing was saved" in r.stdout
+    assert "It drops: Pins, Laptop link." in r.stdout
 
 
 def test_bad_arguments_give_one_line_and_exit_1():
-    for args in (["nope"], ["whatif", "--drop", "zzz", "--sentence", "x"], ["whatif", "--drop", "dashboard"],
+    for args in (["nope"], ["whatif", "--drop", "zzz", "--sentence", "x"], ["whatif", "--drop", "pins"],
                  ["whatif", "--sentence"], ["whatif", "--what"]):
         r = try_cmd(*args)
         assert r.returncode == 1, args
@@ -201,7 +201,7 @@ def test_try_with_a_pace_shows_the_records_arrive_then_the_same_report():
     assert head.count("\n") == 214 and "accepted" in head
     assert "214 accepted, 0 refused, 0 stopped" in paced.stdout
     assert paced.stdout.endswith(plain.stdout)
-    assert try_cmd("whatif", "--pace", "5000", "--drop", "dashboard", "--sentence", "x").returncode == 0
+    assert try_cmd("whatif", "--pace", "5000", "--drop", "pins", "--sentence", "x").returncode == 0
 
 
 def test_try_with_a_stretch_pace_ends_on_the_event_story():
@@ -240,7 +240,7 @@ def test_the_said_back_section_cleans_a_line_and_prints_nobody_only_for_a_copy_w
 
 
 def test_try_with_an_event_and_no_answers_list_says_nothing_answers_each_line(tmp_path, monkeypatch, capsys):
-    """A small copy of the saved example without its last two records (jonathan's answers list and her judgment): `./try` must not crash."""
+    """A small copy of the saved example without its last two records (jonathan's answers list and his judgment): `./try` must not crash."""
     import shutil
     from gatekeeper import trycmd
     small = tmp_path / "example"

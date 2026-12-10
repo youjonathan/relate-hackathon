@@ -26,32 +26,32 @@ def own_turn(id_, at, asked, answer):
 
 def test_a_kept_news_line_sits_among_the_persons_own_turns_by_its_time():
     state = talkchat.empty_state()
-    state["news"] = [{"id": "news:old", "at": "2026-11-28T10:00:00Z", "text": "Emma claimed Texts.", "note": "", "buttons": []},
+    state["news"] = [{"id": "news:old", "at": "2026-11-28T10:00:00Z", "text": "Emma claimed Keyboard row.", "note": "", "buttons": []},
                      {"id": "news:mid", "at": "2026-11-28T14:30:00Z", "text": "A change was made.", "note": "", "buttons": []},
                      {"id": "news:late", "at": "2026-11-28T16:00:00Z", "text": "Matthew said hello.", "note": "", "buttons": []}]
     turns = [own_turn("talkturn-jonathan-1", "2026-11-28T14:00:00Z", "Who is free?", "Emma is free.")]
     texts = [m["text"] for m in talkchat.build(inputs(state, turns))["you"]["messages"]]
-    assert texts == ["Emma claimed Texts.", "Who is free?", "Emma is free.", "A change was made.", "Matthew said hello."], texts
+    assert texts == ["Emma claimed Keyboard row.", "Who is free?", "Emma is free.", "A change was made.", "Matthew said hello."], texts
 
 
 # ---- finding 3: a hand-off is drawn only under the tap that made it --------------------------------------------------
 
 def test_another_persons_hand_off_is_not_drawn_under_this_persons_earlier_tap():
     state = talkchat.empty_state()
-    q = {"id": "take:texts:q", "text": "emma-claude is free. Who takes Texts?", "note": "", "to": ""}
+    q = {"id": "take:texts:q", "text": "emma-claude is free. Who takes Keyboard row?", "note": "", "to": ""}
     state["replies"] = [{"id": "talkturn-laptop-1", "conv": "team", "at": "2026-11-28T11:00:00Z", "text": "emma-claude", "before": [q],
                          "after": ["handed:texts#handout-1"]}]
     matthew_tap = {"id": "talkturn-matthew-2", "at": "2026-11-28T12:00:00Z", "by": "matthew", "asked": "matthew-codex-1", "kind": "reply", "for": [],
                 "status": "ready"}
-    handed = [{"part": "texts", "title": "Texts", "laptop": "matthew", "helper": "matthew-codex-1", "at": "2026-11-28T12:00:00Z",
+    handed = [{"part": "texts", "title": "Keyboard row", "laptop": "matthew", "helper": "matthew-codex-1", "at": "2026-11-28T12:00:00Z",
                "by": "matthew", "brief": "", "handout": "handout-2"}]
     texts = [m["text"] for m in talkchat.build(inputs(state, [matthew_tap], handed, people=["jonathan", "matthew"]))["team"]["messages"]]
-    assert texts == ["emma-claude is free. Who takes Texts?", "emma-claude", "matthew-codex-1",
-                     "Handed Texts to matthew's laptop, where matthew-codex-1 is free."], texts
+    assert texts == ["emma-claude is free. Who takes Keyboard row?", "emma-claude", "matthew-codex-1",
+                     "Handed Keyboard row to matthew's laptop, where matthew-codex-1 is free."], texts
     # the hand-off that tap did make still goes right under it
     handed[0]["handout"] = "handout-1"
     texts = [m["text"] for m in talkchat.build(inputs(state, [matthew_tap], handed, people=["jonathan", "matthew"]))["team"]["messages"]]
-    assert texts[:3] == ["emma-claude is free. Who takes Texts?", "emma-claude", "Handed Texts to matthew's laptop, where matthew-codex-1 is free."]
+    assert texts[:3] == ["emma-claude is free. Who takes Keyboard row?", "emma-claude", "Handed Keyboard row to matthew's laptop, where matthew-codex-1 is free."]
 
 
 def test_a_tap_keeps_the_id_of_the_hand_off_it_made_and_a_new_brief_keeps_it_current(fullpage, monkeypatch):

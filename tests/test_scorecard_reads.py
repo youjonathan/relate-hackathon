@@ -103,7 +103,7 @@ def note(gk, key, adder, title, **links):
             link(gk, stance.upper(), N[key], t)
 
 
-def check(gk, id_, line, given, found="the demo runs end to end", proof="app.py lines 1 to 40"):
+def check(gk, id_, line, given, found="the demo runs end to end", proof="clipboard.py lines 1 to 40"):
     item(gk, "Check", id_, found=found, proof=proof, given=str(given))
     link(gk, "CHECKS", id_, line)
     link(gk, "CHECKED_IN", id_, RUN)
@@ -350,7 +350,7 @@ def test_a_copy_made_before_the_judgment_kinds_still_answers_with_every_line_a_j
 
 def test_the_command_and_try_print_each_line_with_its_tag_and_never_a_score_for_a_judgment_line(world):
     gk = start(world)
-    check(gk, "check-laptop-c1", FN, 24, found="the demo runs", proof="app.py lines 1 to 40")
+    check(gk, "check-laptop-c1", FN, 24, found="the demo runs", proof="clipboard.py lines 1 to 40")
     note(gk, "for", AGENT_MATTHEW, "People asked for it", supports=[USE])
     note(gk, "facts", AGENT_JUDGE, "Used for Relate features: graph", concerns=[REL])
     tick()
@@ -363,7 +363,7 @@ def test_the_command_and_try_print_each_line_with_its_tag_and_never_a_score_for_
     for l in lines:
         assert "  " + l in done.stdout
     text = "\n".join(lines)
-    assert "Functionality [checkable]" in text and "  24 of 30, found: the demo runs (proof: app.py lines 1 to 40)" in text
+    assert "Functionality [checkable]" in text and "  24 of 30, found: the demo runs (proof: clipboard.py lines 1 to 40)" in text
     assert "Documentation [checkable]\n  not checked" in text
     assert "Usefulness [judgment]\n  waiting for a person's answer\n  question: Is this actually usefulness?" in text
     assert "Creativity [judgment]\n  Jonathan answered yes: It is fresh." in text
@@ -407,7 +407,7 @@ def test_the_graph_leaves_out_the_crews_agents_and_their_links(world):
 
 def test_the_real_scorecard_and_event_tags_are_what_the_screens_draw(world):
     gk = start(world)
-    check(gk, "check-laptop-c1", FN, 24, found="the demo runs end to end", proof="app.py lines 1 to 40")
+    check(gk, "check-laptop-c1", FN, 24, found="the demo runs end to end", proof="clipboard.py lines 1 to 40")
     note(gk, "for", AGENT_MATTHEW, "People asked for it", supports=[USE])
     note(gk, "against", AGENT_MATTHEW, "Nobody asked", contradicts=[USE])
     note(gk, "rival", AGENT_FIELD, "A close rival", concerns=[USE])
@@ -420,10 +420,10 @@ def test_the_real_scorecard_and_event_tags_are_what_the_screens_draw(world):
     s = out["screen"]
     t = screen_text(s)
     assert "How we would score now" in t
-    assert "24 of 30" in t and "Found: the demo runs end to end" in t and "app.py lines 1 to 40" not in t   # the proof sits behind Show proof
+    assert "24 of 30" in t and "Found: the demo runs end to end" in t and "clipboard.py lines 1 to 40" not in t   # the proof sits behind Show proof
     opened = run_app({"hash": "#/research", "answers": {"/api/research": research_answer, **switches},
                       "steps": [{"click": {"attrs": {"data-pf": "check:" + FN}, "tag": "BUTTON"}}]}, "screen-research.js")["steps"][-1]["screen"]
-    assert "Proof" in screen_text(opened) and "app.py lines 1 to 40" in screen_text(opened)
+    assert "Proof" in screen_text(opened) and "clipboard.py lines 1 to 40" in screen_text(opened)
     assert "not checked yet" in t   # Documentation
     assert "No tag was set for this line, so it is treated as a judgment line." in t   # Polish
     assert "Your answer" in t and "Yes" in t and "It is fresh." in t   # a line with no answer says "Your answer"; the answered one shows its words under How we know

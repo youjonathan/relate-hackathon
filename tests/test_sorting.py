@@ -59,7 +59,7 @@ def test_every_read_query_starts_with_match():
 def test_current_version_and_choices(conn):
     assert [v["id"] for v in sorting.current_versions(conn)] == ["version-2"]
     live = {c["id"] for c in sorting.live_choices(conn)}
-    assert live == {"history", "dashboard", "reminders", "groundwork", "texts"}
+    assert live == {"history", "pins", "laptop-link", "groundwork", "keyboard-row"}
     assert {c["id"] for c in sorting.dropped_choices(conn, "version-2")} == {
         "background-saver", "copy-alerts", "account-sign-in"}
 
@@ -72,7 +72,7 @@ def test_the_example_answers(conn):
     assert res["version"]["sentence"] == "You paste earlier copies from the keyboard, not from an app."
     # warnings say which way and name the file or the needed choice
     why = by["emma-claude-2"]["why"]
-    assert {w["way"] for w in why} == {"shared file"} and {w["file"] for w in why} == {"app.py"}
+    assert {w["way"] for w in why} == {"shared file"} and {w["file"] for w in why} == {"clipboard.py"}
     assert {d["choice"] for w in why for d in w["dropped"]} == {"copy-alerts", "account-sign-in"}
     assert [(w["way"], w["needed"]) for w in by["jonathan-opencode"]["why"]] == [("needs", "account-sign-in")]
     assert by["emma-claude-1"]["works"][0]["title"] == "Copy alerts"
@@ -98,7 +98,7 @@ def test_paths(conn):
         ["version-2", "account-sign-in", "work-account-sign-in", "file-app-py", "work-pins", "emma-claude-2"],
         ["DROPS", "SERVES", "CHANGED", "CHANGED", "TOOK"])
     assert ids("jonathan-opencode") == (
-        ["version-2", "account-sign-in", "reminders", "work-laptoplink", "jonathan-opencode"],
+        ["version-2", "account-sign-in", "laptop-link", "work-laptoplink", "jonathan-opencode"],
         ["DROPS", "NEEDS", "SERVES", "TOOK"])
     assert ids("matthew-codex-2") == (
         ["version-2", "history", "work-history", "matthew-codex-2"], ["PART_OF", "SERVES", "TOOK"])
@@ -126,7 +126,7 @@ def test_a_replaced_version_cannot_be_sorted(conn):
 
 def test_what_if_leaves_the_graph_exactly_as_it_was(conn):
     before = snapshot(conn)
-    res = sorting.what_if(conn, "version-2", "no dashboard for now", ["dashboard"])
+    res = sorting.what_if(conn, "version-2", "no pins for now", ["pins"])
     assert snapshot(conn) == before
     assert conn.autocommit is True
     assert res["draft"] and res["version"]["id"] == sorting.DRAFT_ID
@@ -148,7 +148,7 @@ def test_what_if_leaves_the_graph_exactly_as_it_was(conn):
 def test_what_if_drops_a_nested_choice_and_rolls_back_after_an_error(conn):
     before = snapshot(conn)
     with pytest.raises(ValueError):
-        sorting.what_if(conn, "version-2", "", ["dashboard"])
+        sorting.what_if(conn, "version-2", "", ["pins"])
     with pytest.raises(ValueError):
         sorting.what_if(conn, "version-2", "x", ["no-such-choice"])
     # an error from inside the batch still rolls it back
@@ -156,11 +156,11 @@ def test_what_if_drops_a_nested_choice_and_rolls_back_after_an_error(conn):
     sorting.sort_version = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom"))
     try:
         with pytest.raises(RuntimeError):
-            sorting.what_if(conn, "version-2", "x", ["dashboard"])
+            sorting.what_if(conn, "version-2", "x", ["pins"])
     finally:
         sorting.sort_version = real
     assert snapshot(conn) == before and conn.autocommit is True
-    sorting.what_if(conn, "version-2", "x", ["reminders", "texts"])
+    sorting.what_if(conn, "version-2", "x", ["laptop-link", "keyboard-row"])
     assert snapshot(conn) == before
 
 
@@ -295,9 +295,9 @@ def test_speed_with_one_file_changed_by_every_work():
     conn = relate.connect(":memory:")
     try:
         last = _big_graph(conn)
-        conn.execute("CREATE (:File {id: 'app', path: 'app.py'})")
+        conn.execute("CREATE (:File {id: 'app', path: 'clipboard.py'})")
         conn.execute("MATCH (w:Work), (f:File {id: 'app'}) CREATE (w)-[:CHANGED]->(f)")
-        res = _timed(conn, last, "app.py changed by all 500 works, about half serving choices that are not live")
+        res = _timed(conn, last, "clipboard.py changed by all 500 works, about half serving choices that are not live")
         warned = [a for a in res["agents"] if a["answer"] == "warning"]
         assert warned and all(a["path"] for a in warned)
     finally:
@@ -370,7 +370,7 @@ def add_version(c, vid, replaces, keeps=(), drops=(), sentence="s"):
         x(c, "MATCH (ch:Choice {id: $c}), (v:Version {id: $v}) CREATE (v)-[:DROPS]->(ch)", {"c": d, "v": vid})
 
 
-KEPT = ["history", "dashboard", "reminders", "groundwork", "texts"]
+KEPT = ["history", "pins", "laptop-link", "groundwork", "keyboard-row"]
 
 
 def by_id(res):
@@ -412,7 +412,7 @@ def test_a_needs_chain_of_three_is_followed(conn):
         "version-2", "account-sign-in", "n3", "n2", "n1", "w-n1", "n-agent"]
     assert [l["link"] for l in a["path"]["links"]] == ["DROPS", "NEEDS", "NEEDS", "NEEDS", "SERVES", "TOOK"]
     assert res["needs_runs"] >= 4
-    assert {w["choice"] for w in sorting.warnings_needs(conn)} == {"n1", "n2", "n3", "reminders"}
+    assert {w["choice"] for w in sorting.warnings_needs(conn)} == {"n1", "n2", "n3", "laptop-link"}
 
 
 def test_a_needs_cycle_ends(conn):
@@ -455,10 +455,10 @@ def test_repeated_reasons_are_dropped(conn):
 
 
 def test_a_fork_keeps_a_choice_live_under_either_current_version(conn):
-    add_version(conn, "v3a", "version-2", keeps=["history", "dashboard", "reminders", "groundwork"],
-                drops=["texts"], sentence="a")
-    add_version(conn, "v3b", "version-2", keeps=["history", "reminders", "groundwork", "texts"],
-                drops=["dashboard"], sentence="b")
+    add_version(conn, "v3a", "version-2", keeps=["history", "pins", "laptop-link", "groundwork"],
+                drops=["keyboard-row"], sentence="a")
+    add_version(conn, "v3b", "version-2", keeps=["history", "laptop-link", "groundwork", "keyboard-row"],
+                drops=["pins"], sentence="b")
     add_choice(conn, "only-b", "v3b")
     add_helper(conn, "b-agent", "w-b", "only-b")
     x(conn, "MATCH (p:Person {id: 'matthew'}), (v:Version {id: 'v3b'}) CREATE (v)-[:SIGNED_BY]->(p)")
@@ -476,16 +476,16 @@ def test_a_fork_keeps_a_choice_live_under_either_current_version(conn):
 
 
 def test_what_if_in_a_fork_uses_only_that_versions_choices(conn):
-    add_version(conn, "v3a", "version-2", keeps=["history", "dashboard"], sentence="a")
-    add_version(conn, "v3b", "version-2", keeps=["reminders", "texts"], sentence="b")
+    add_version(conn, "v3a", "version-2", keeps=["history", "pins"], sentence="a")
+    add_version(conn, "v3b", "version-2", keeps=["laptop-link", "keyboard-row"], sentence="b")
     before = snapshot(conn)
     with pytest.raises(ValueError):
-        sorting.what_if(conn, "v3a", "draft", ["texts"])
-    res = sorting.what_if(conn, "v3a", "draft", ["dashboard"])
+        sorting.what_if(conn, "v3a", "draft", ["keyboard-row"])
+    res = sorting.what_if(conn, "v3a", "draft", ["pins"])
     assert snapshot(conn) == before
     assert res["fork"]
     stay = [r for r in sorting.live_choices(conn) if r["version"] == "v3a"]
-    assert {r["id"] for r in stay} == {"history", "dashboard"}
+    assert {r["id"] for r in stay} == {"history", "pins"}
     a = by_id(res)
     assert a["matthew-codex-2"]["answer"] == "carry on"      # History stays in the draft
     assert a["jonathan-opencode"]["answer"] == "warning"      # live under v3b, which still stands: not a stop
@@ -506,7 +506,7 @@ def test_an_empty_version_stops_everyone_and_names_the_version_that_dropped(conn
 
 
 def test_a_choice_both_kept_and_dropped_is_not_live(conn):
-    x(conn, "MATCH (ch:Choice {id: 'dashboard'}), (v:Version {id: 'version-2'}) CREATE (v)-[:DROPS]->(ch)")
+    x(conn, "MATCH (ch:Choice {id: 'pins'}), (v:Version {id: 'version-2'}) CREATE (v)-[:DROPS]->(ch)")
     assert by_id(sorting.sort_version(conn, "version-2"))["emma-claude-2"]["answer"] == "stop"
 
 
@@ -566,7 +566,7 @@ def test_an_agent_with_no_work_is_not_counted_and_a_work_with_no_choice_is_not_s
 # ---- tests that guard the rules (each fails when its query is cut down) ----
 
 def test_warning_b_follows_every_needs_link(conn):
-    # three links: reminders-like choice n1 needs n2 needs n3 needs a dropped choice
+    # three links: laptop-link-like choice n1 needs n2 needs n3 needs a dropped choice
     test_a_needs_chain_of_three_is_followed(conn)
 
 
@@ -759,7 +759,7 @@ def test_a_version_that_becomes_current_between_two_reads_cannot_raise(conn):
     # sort_version reads the current versions, builds the spreads, then live_choices is given them:
     # a version that became current in between is not in the spreads and must not raise.
     spreads = {v["id"]: sorting.live_under(conn, v["id"])[0] for v in sorting.current_versions(conn)}
-    add_version(conn, "late", "version-2", keeps=["dashboard"], sentence="arrived late")
+    add_version(conn, "late", "version-2", keeps=["pins"], sentence="arrived late")
     assert "late" in [v["id"] for v in sorting.current_versions(conn)]
     rows = sorting.live_choices(conn, spreads)
     assert {r["version"] for r in rows} == set(spreads)

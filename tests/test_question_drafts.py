@@ -206,7 +206,7 @@ def refused(app, body, line, status=422):
     got, answer = post(app, body)
     assert got == status and answer["ok"] is False, (got, answer)
     assert line in answer["reason"], answer
-    assert "\n" not in answer["reason"] and "sign" not in answer["reason"].lower().replace("sign-up", "")
+    assert "\n" not in answer["reason"] and "sign" not in answer["reason"].lower()
     assert drafts(app) == before
 
 
@@ -309,7 +309,7 @@ def test_the_commands_write_the_same_drafts_and_print_the_exact_text(cli_world, 
     assert out[1] == "the exact text a person confirms:" and out[2] == text
     st = changes.parse_statement(text)
     assert st.asks[0].title == "Which paste flow?" and st.asks[0].part == "choice-laptop-accountsignin" and len(st.options) == 2
-    assert st.replaces == "version-laptop-v1" and len(st.stays) == 3 and "sign" not in out[0].lower().replace("sign-up", "")
+    assert st.replaces == "version-laptop-v1" and len(st.stays) == 3 and "sign" not in out[0].lower()
 
 
 def test_the_pick_and_offer_commands(cli_world, clock, on, capsys):
@@ -322,10 +322,10 @@ def test_the_pick_and_offer_commands(cli_world, clock, on, capsys):
     assert changes.parse_statement(json.loads(path.read_text())["statement"]).options[0].title == "Share sheet paste"
     capsys.readouterr()
     assert questions.main(["pick", str(world.laptop), "--person", "jonathan", "--question", Q1, "--option", O1,
-                           "--rested-on", NOTE1, "--as", "Texts", "--reason", "the interview"]) == 0
+                           "--rested-on", NOTE1, "--as", "Keyboard row", "--reason", "the interview"]) == 0
     st = next(s for s in (changes.parse_statement(json.loads(p.read_text())["statement"]) for p in saved(world)) if s.picks)
     assert st.picks[0].option == O1 and st.picks[0].rested == "evidence" and st.rested_on[0].note == NOTE1
-    assert st.adds[0].title == "Texts" and st.adds[0].parent == st.adds[0].parent and st.sentence == "Keyboard row paste: picked for Which paste flow?"
+    assert st.adds[0].title == "Keyboard row" and st.adds[0].parent == st.adds[0].parent and st.sentence == "Keyboard row paste: picked for Which paste flow?"
     assert questions.main(["pick", str(world.laptop), "--person", "jonathan", "--question", Q1, "--option", O1,
                            "--best-call", "--reason", "our call"]) == 0
 

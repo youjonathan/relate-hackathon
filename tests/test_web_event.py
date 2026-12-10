@@ -139,7 +139,7 @@ def results(replay, tmp_path_factory):
     on_cases = [{"at": t, "idea": None} for t in times] + [{"at": t, "idea": idea} for t in times] + [
         {"at": last, "idea": "idea-nobody-has"}]
     spec.write_text(json.dumps({"cases": cases, "on_cases": on_cases, "clock": clock,
-                                "sha": ["", "abc", "Dashboard é \U0001f600 x" * 20, "a" * 55, "a" * 56, "a" * 64]}),
+                                "sha": ["", "abc", "Pins é \U0001f600 x" * 20, "a" * 55, "a" * 56, "a" * 64]}),
                     encoding="utf-8")
     env = dict(os.environ, HOME=str(tmp_path_factory.mktemp("home")), DO_NOT_TRACK="1")
     proc = subprocess.run([NODE, str(CHECK_JS), str(REPLAY), str(spec)], capture_output=True, text=True,
