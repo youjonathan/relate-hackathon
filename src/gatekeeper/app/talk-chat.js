@@ -53,8 +53,19 @@
     return out;
   }
 
-  function bubble(m, cls) {
-    return '<div class="tc-b' + (cls ? ' ' + cls : '') + '">' + nb(m.text) + '</div>';
+  function bubble(m, cls) {   // a message that quotes a report passage shows the passage above the words
+    var q = m.quote && m.quote.text ? '<div class="tc-q">' + nb(m.quote.text) + '</div>' : '';
+    return '<div class="tc-b' + (cls ? ' ' + cls : '') + '">' + q + nb(m.text) + '</div>';
+  }
+  function byName(name) {   // another person's name, in their own colour (App.personColour, people.js); the name is always written out
+    var swatch = App.personSwatch ? App.personSwatch(name) : '';
+    return '<span class="tc-by"' + (swatch ? ' style="color:' + esc(swatch) + '"' : '') + '>' + nb(name) + '</span>';
+  }
+  var CARD_ICON = '<svg class="tc-card-i" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M4 1.8h5.6L12.5 4.7v9.5H4z"/><path d="M9.4 1.8v3h3M6 8h4.5M6 10.5h4.5"/></svg>';
+  function card(c) {   // a report that came back: icon, title, "follow-up · 11:52", Open (to its place on the shelf)
+    var href = safeHref(c.href);
+    return '<a class="tc-card" href="' + esc(href) + '">' + CARD_ICON + '<span class="tc-card-t"><b>' + nb(c.title) + '</b><span>' + nb(c.meta) +
+      '</span></span><span class="tc-card-o">' + nb(c.open || 'Open') + '</span></a>';
   }
   function say(m) {   // the agent's own words: plain text, no bubble
     var wait = m.status === 'waiting', text = wait && !m.text ? READING : m.text;
@@ -116,9 +127,9 @@
     var out;
     if (mine) {
       out = '<div class="tc-row tc-' + (m.from === 'me' ? 'me' : 'other') + '"><div class="tc-col">' +
-        (m.from === 'person' && m.by ? '<span class="tc-by">' + nb(m.by) + '</span>' : '') + body + '</div></div>';
+        (m.from === 'person' && m.by ? byName(m.by) : '') + body + '</div></div>';
     } else {
-      out = '<div class="tc-row tc-agent"><div class="tc-col">' + body + '</div></div>';
+      out = '<div class="tc-row tc-agent"><div class="tc-col">' + body + (m.card ? card(m.card) : '') + '</div></div>';
     }
     if (pend) out += '<div class="tc-row tc-me"><div class="tc-col"><div class="tc-b">' + nb(pend.label) + '</div></div></div>';
     return out;

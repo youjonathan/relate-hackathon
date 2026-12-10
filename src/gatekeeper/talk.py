@@ -113,7 +113,7 @@ RESEARCH_QUESTION_MAX = 300
 RESEARCH_REPORTS_MAX = 6   # the reports one compare names, and the newest reports an answer may name
 # stand-in words (picks page): the line added to Talk's system text while the shelf has reports to name
 RESEARCH_LINE = ("The facts may hold lines about the shelf's research reports: a ResearchReport line gives a report's title and its "
-                 "short version. Set research.kind to \"ask\" with the question in research.question (and follows_up the report it "
+                 "short version, after the report's id (the id research.follows_up and research.reports take). Set research.kind to \"ask\" with the question in research.question (and follows_up the report it "
                  "builds on, when the person quotes a report passage or names a report) only when the person asks for new "
                  "research; the program then sends researchers, and nothing starts without that. Set it to \"view\" when the "
                  "person reacts to a quoted report passage with a judgment, not a change to the plan. Set it to \"compare\" "
@@ -136,7 +136,7 @@ def shelf_reports(data, also=()) -> list[dict]:
 def report_line(rep: dict) -> str:
     """One report as a fact line: its title, when it was written and its short version."""
     follows = " It follows up an earlier report." if rep.get("follows_up") else ""
-    return f'Report "{rep["title"]}", written at {_when(rep["at"])}.{follows} {rep["short"]}'.strip()
+    return f'Report {rep["id"]} "{rep["title"]}", written at {_when(rep["at"])}.{follows} {rep["short"]}'.strip()
 
 
 def system_text(calls: list[dict] | None = None, offers=None) -> str:

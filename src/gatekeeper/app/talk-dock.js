@@ -22,7 +22,10 @@
   var KEY = 'td-open';      // localStorage: '0' when the person hid the panel
   var TAB_KEY = 'td-tab-';  // localStorage: the tab the person picked by hand on a screen (this plus the screen's name)
   var DAY_KEY = 'td-day';   // localStorage: the local date of the last day the dock opened
-  var HINT = 'Ask about the plan, or ask for a change';
+  var HINT = 'Ask the team, or ask for research…';   // the final mock's words
+  var HINT_PICKED = 'Reply, or pick more reports…';   // the final mock's words, while report chips are in the box
+  var QUOTE_GONE = 'Remove the quote';   // stand-in words (picks page)
+  var CHIP_GONE = 'Leave this report out';   // stand-in words (picks page)
   var SEND = '<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 11.5V2.5M3 6.5l4-4 4 4"/></svg>';   // the V1 drawing's arrow
   var REASONS = {
     422: 'That cannot be asked. It must have words, and be at most ' + ASK_MAX + ' characters.',
@@ -31,7 +34,7 @@
   };
 
   var ui = { open: null, tab: 'team', feed: null, rev: 0, text: '', busy: false, err: '', started: false,
-    reading: {}, readDone: {}, seq: 0, newest: {}, scrolled: 0, route: '', at: null, seen: {} };
+    reading: {}, readDone: {}, seq: 0, newest: {}, scrolled: 0, route: '', at: null, seen: {}, quote: null, picked: [], titles: {} };
 
   function store() { try { return typeof localStorage !== 'undefined' ? localStorage : null; } catch (e) { return null; } }
   function isOpen() {
@@ -133,10 +136,12 @@
     if (ui.busy || q === '') return;
     var body = { asked: q };
     if (ui.tab === 'team') body.everyone = true;
+    if (ui.quote) body.quote = ui.quote;   // the passage quoted from a report: the server keeps it as a Quote of this turn
+    if (ui.picked.length) body.picked = ui.picked.slice();
     ui.busy = true; ui.err = '';
     App.post('/api/talk', body).then(function (r) {
       ui.busy = false;
-      if (r.status === 202 && r.body && r.body.id) { ui.text = ''; ui.err = ''; reload(); }
+      if (r.status === 202 && r.body && r.body.id) { ui.text = ''; ui.err = ''; ui.quote = null; ui.picked = []; reload(); }
       else ui.err = (r.body && r.body.reason) || REASONS[r.status] || 'The server answered ' + r.status + '.';
       App.redraw();
     }, function () { ui.busy = false; ui.err = 'The server could not be reached.'; App.redraw(); });
@@ -157,14 +162,54 @@
     return h;
   }
 
+  // the passage quoted from a report sits above the words: a bar on its left, the words in italic, a small cross to take it away
+  function quoteHtml() {
+    if (!ui.quote) return '';
+    return '<div class="td-quote"><span class="td-q-t">' + esc(ui.quote.text) + '</span><button type="button" class="td-x" data-td="unquote" aria-label="' +
+      esc(QUOTE_GONE) + '">×</button></div>';
+  }
+  // the reports picked on the shelf, one chip each ("Clipboard, 11:18")
+  function chipsHtml() {
+    if (!ui.picked.length) return '';
+    return '<div class="td-chips">' + ui.picked.map(function (id) {
+      return '<span class="td-chip">' + esc(ui.titles[id] || id) + '<button type="button" class="td-x" data-td="unpick" data-id="' + esc(id) + '" aria-label="' +
+        esc(CHIP_GONE) + '">×</button></span>';
+    }).join('') + '</div>';
+  }
+  function nameThe(ids) {   // the chips' words come from the shelf (GET /api/research `shelf.reports`): title, time
+    return App.get('/api/research').then(function (r) {
+      var list = (r && r.shelf && r.shelf.reports) || [];
+      list.forEach(function (x) {
+        if (ids.indexOf(x.id) >= 0) ui.titles[x.id] = x.title + (x.at && U.clockTime ? ', ' + U.clockTime(x.at) : '');
+      });
+    }, function () { /* a chip then says the report's id */ }).then(function () { App.redraw(); });
+  }
+  function takeQuote(d) {
+    if (!d || typeof d.text !== 'string' || !d.text.trim() || typeof d.report !== 'string' || typeof d.section !== 'string') return;
+    ui.quote = { report: d.report, section: d.section, start: d.start | 0, end: d.end | 0, text: d.text };
+    if (!isOpen()) setOpen(true);
+    App.redraw();
+    var box = typeof document !== 'undefined' && document.getElementById ? document.getElementById('td-in') : null;
+    if (box && box.focus) { try { box.focus(); } catch (x) { /* not a field */ } }
+  }
+  function takePicks(d) {
+    var ids = d && Array.isArray(d.reports) ? d.reports.filter(function (i) { return typeof i === 'string' && i; }) : [];
+    if (!ids.length) return;
+    ui.picked = ids.slice(0, 6);
+    if (!isOpen()) setOpen(true);
+    App.redraw();
+    nameThe(ui.picked);
+  }
+
   function footHtml() {
     var f = ui.feed;
     if (!f) return '';
     var who = f[ui.tab] && f[ui.tab].who ? '<div class="td-who">' + esc(f[ui.tab].who) + '</div>' : '';   // who sees the open conversation, small and grey under the box
     if (f.can_ask === false) return '<div class="td-cant">' + esc(f.cannot_ask || '') + '</div>' + who;
-    return '<div class="td-box"><textarea id="td-in" class="td-in" rows="1" data-td="in" placeholder="' + esc(HINT) +
-      '" aria-label="' + esc(HINT) + '">' + esc(ui.text) + '</textarea><button class="td-ask' + (ui.busy ? ' off' : '') +
-      '" data-td="ask" aria-label="' + (ui.busy ? 'Asking…' : 'Ask') + '">' + SEND + '</button></div>' + who +
+    var hint = ui.picked.length ? HINT_PICKED : HINT;
+    return '<div class="td-box">' + quoteHtml() + chipsHtml() + '<div class="td-line"><textarea id="td-in" class="td-in" rows="1" data-td="in" placeholder="' + esc(hint) +
+      '" aria-label="' + esc(hint) + '">' + esc(ui.text) + '</textarea><button class="td-ask' + (ui.busy ? ' off' : '') +
+      '" data-td="ask" aria-label="' + (ui.busy ? 'Asking…' : 'Ask') + '">' + SEND + '</button></div></div>' + who +
       (ui.err ? '<div class="td-err">' + esc(ui.err) + '</div>' : '');
   }
 
@@ -256,6 +301,8 @@
     else if (what === 'hide') { setOpen(false); App.redraw(); }
     else if (what === 'show') { setOpen(true); App.redraw(); }
     else if (what === 'ask') ask();
+    else if (what === 'unquote') { ui.quote = null; App.redraw(); }
+    else if (what === 'unpick') { var id = t.getAttribute('data-id'); ui.picked = ui.picked.filter(function (x) { return x !== id; }); App.redraw(); }
   }
   function onInput(e) {
     var t = target(e);
@@ -270,8 +317,12 @@
     document.addEventListener('input', onInput);
     document.addEventListener('keydown', onKey);
   }
+  if (typeof window !== 'undefined' && window.addEventListener) {   // the Research screen's two events (docs/research-shelf.md)
+    window.addEventListener('relate:talk-quote', function (e) { takeQuote(e && e.detail); });
+    window.addEventListener('relate:talk-pick', function (e) { takePicks(e && e.detail); });
+  }
 
-  App.talkDock = { frame: frame, off: off, state: function () { return ui; } };
+  App.talkDock = { frame: frame, off: off, state: function () { return ui; }, quote: takeQuote, pick: takePicks };
 
   // #/talk: the same chat, wide, as the main area's own screen
   App.screen('talk', {
