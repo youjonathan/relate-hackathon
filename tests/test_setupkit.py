@@ -139,7 +139,7 @@ def test_main_end_to_end_with_a_local_release(tmp_path, monkeypatch, capsys):
     assert setupkit.main(root=work) == 0
     out = capsys.readouterr().out
     assert out.startswith("setup: platform ") and f"relate file {asset}" in out
-    assert out.strip().splitlines()[-1].startswith("setup done in ") and out.strip().endswith("Run " + ("try.cmd" if os.name == "nt" else "./try"))
+    assert out.strip().splitlines()[-1].startswith("setup done in ") and (out.strip().endswith("nothing more to run yet.") if os.name == "nt" else out.strip().endswith("Run ./try"))
     assert os.environ["DO_NOT_TRACK"] == "1"
     assert setupkit.main(root=work) == 0
     assert "skipped" in capsys.readouterr().out
@@ -245,3 +245,51 @@ def test_one_real_venv_is_made_and_stamped(tmp_path, monkeypatch):
     setupkit.ensure_venv(work, python=sys.executable, version=(3, 12))
     assert setupkit.venv_python(work).exists()
     assert _stamp(work).read_text().strip() == hashlib.sha256(b"# nothing to install\n").hexdigest()
+
+
+def test_print_asset_as_the_shell_setup_does(capsys):
+    assert setupkit.main(["--print-asset", "Linux", "aarch64"]) == 0
+    assert capsys.readouterr().out == "relate-linux-arm64\n"
+    assert setupkit.main(["--print-asset", "Windows", "AMD64"]) == 0
+    assert capsys.readouterr().out == "relate-windows-amd64.exe\n"
+    assert setupkit.main(["--print-asset", "Plan9", "mips"]) == 1
+    assert capsys.readouterr().out == "unsupported\n"
+    assert setupkit.main(["--print-asset", "Linux"]) == 1
+    assert capsys.readouterr().out == "unsupported\n"
+
+
+def test_unknown_arguments_are_refused_with_one_line(tmp_path, capsys):
+    assert setupkit.main(["--frobnicate"], root=tmp_path) == 1
+    cap = capsys.readouterr()
+    assert cap.out == "" and len(cap.err.strip().splitlines()) == 1 and cap.err.startswith("setup stopped: ")
+    assert not (tmp_path / ".tools").exists()
+
+
+def test_a_program_that_cannot_be_replaced_is_one_line_and_leaves_no_part(tmp_path, monkeypatch):
+    work = _work(tmp_path)
+
+    def busy(src, dst):
+        raise PermissionError(13, "Access is denied")
+    monkeypatch.setattr(setupkit.oscompat, "replace", busy)
+    with pytest.raises(setupkit.SetupStop) as e:
+        setupkit.ensure_program(work, "relate-test", _release(tmp_path))
+    assert "could not put the new .tools/" in str(e.value) and "Access is denied" in str(e.value)
+    assert _tools_files(work) == []
+
+
+def test_a_running_program_that_cannot_be_deleted_is_one_line(tmp_path, monkeypatch):
+    work = _work(tmp_path)
+    (work / ".tools").mkdir()
+    old = setupkit.program_path(work)
+    old.write_bytes(b"an old program that does not match\n")
+    real_unlink = Path.unlink
+
+    def unlink(self, *a, **k):
+        if self == old:
+            raise PermissionError(13, "Access is denied")
+        return real_unlink(self, *a, **k)
+    monkeypatch.setattr(Path, "unlink", unlink)
+    with pytest.raises(setupkit.SetupStop) as e:
+        setupkit.ensure_program(work, "relate-test", _release(tmp_path, listed_hash="0" * 64))
+    assert "could not remove the old .tools/" in str(e.value)
+    assert old.read_bytes() == b"an old program that does not match\n" and _tools_files(work) == [old.name]

@@ -1,5 +1,4 @@
 {
-  "appId": "local.relate-hackathon.desktop",
   "directories": { "output": "out/installer" },
   "win": {
     "target": [{ "target": "nsis", "arch": ["x64"] }],

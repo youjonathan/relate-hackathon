@@ -23,6 +23,8 @@ import time
 import urllib.request
 from pathlib import Path
 
+from gatekeeper import oscompat
+
 RELATE_VERSION = "1.3.0"
 ROOT = Path(__file__).resolve().parents[2]
 IS_WINDOWS = os.name == "nt"
@@ -146,8 +148,11 @@ def ensure_program(root: Path, asset: str, release_url: str) -> None:
         say(f"{rel} is already there and matches SHA256SUMS; skipped")   # stand-in words (picks page)
         return
     say(f"downloading {asset}")   # stand-in words (picks page)
-    for p in (final, part):
-        p.unlink(missing_ok=True)
+    try:
+        for p in (final, part):
+            p.unlink(missing_ok=True)
+    except OSError as e:   # a running relate.exe on Windows
+        raise SetupStop(f"could not remove the old {rel} ({e.strerror or e}); close any program that is using it, then run setup again.")   # stand-in words (picks page)
     try:
         part.write_bytes(fetch(f"{release_url}/{asset}", 900))
     except OSError:
@@ -157,13 +162,25 @@ def ensure_program(root: Path, asset: str, release_url: str) -> None:
     if got != expected:
         part.unlink(missing_ok=True)
         raise SetupStop(f"the downloaded {asset} does not match SHA256SUMS (expected {expected}, got {got}); the download and any older {rel} were deleted.")   # stand-in words (picks page)
-    if not IS_WINDOWS:
-        part.chmod(0o755)
-    os.replace(part, final)
+    try:
+        if not IS_WINDOWS:
+            part.chmod(0o755)
+        oscompat.replace(part, final)   # on Windows it tries again for a few seconds, for a program that is still running
+    except OSError as e:   # PermissionError too: a running relate.exe cannot be replaced or deleted on Windows
+        part.unlink(missing_ok=True)
+        raise SetupStop(f"could not put the new {rel} in place ({e.strerror or e}); close any program that is using it, then run setup again. Nothing half-written was left.")   # stand-in words (picks page)
     say(f"checked the SHA256 and saved {rel}")   # stand-in words (picks page)
 
 
 def main(argv: list[str] | None = None, root: Path | None = None) -> int:
+    argv = argv or []   # __main__ passes the real arguments
+    if argv[:1] == ["--print-asset"]:   # for tests, as in `setup`: setup --print-asset Linux aarch64
+        asset = asset_for(*argv[1:3]) if len(argv) == 3 else None
+        print(asset or "unsupported")
+        return 0 if asset else 1
+    if argv:
+        print(f"setup stopped: unknown argument {argv[0]!r}; setup takes no arguments.", file=sys.stderr)   # stand-in words (picks page)
+        return 1
     root = root or ROOT
     os.environ["DO_NOT_TRACK"] = "1"
     release_url = os.environ.get("RELATE_SETUP_RELEASE_URL") or f"https://github.com/relatedb/relate/releases/download/v{RELATE_VERSION}"
@@ -180,9 +197,12 @@ def main(argv: list[str] | None = None, root: Path | None = None) -> int:
     except SetupStop as e:
         print(f"setup stopped: {e}", file=sys.stderr)   # stand-in words (picks page)
         return 1
-    print(f"setup done in {int(time.time() - start)} s. Run {'try.cmd' if IS_WINDOWS else './try'}")   # stand-in words (picks page)
+    if IS_WINDOWS:
+        print(f"setup done in {int(time.time() - start)} s. The rest of the Windows version is still being built, so there is nothing more to run yet.")   # stand-in words (picks page)
+    else:
+        print(f"setup done in {int(time.time() - start)} s. Run ./try")   # stand-in words (picks page)
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))

@@ -64,3 +64,38 @@ jobs:
           path: desktop/out/installer/*.exe
           retention-days: 7
           if-no-files-found: error
+
+  # A clean machine job: no setup-python, no node, so the Python download path of install.ps1 runs for real.
+  python-download:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Step 2 downloads Python, checks its SHA256 and installs it quietly for this user (RELATE_TEST_NO_PYTHON forces "no Python found")
+        shell: pwsh
+        env:
+          RELATE_TEST_NO_PYTHON: "1"
+          RELATE_DIR: ${{ runner.temp }}\unused-clone
+        run: |
+          .\install.ps1 -StopAfter 2
+          if ($LASTEXITCODE -ne 0 -and $null -ne $LASTEXITCODE) { exit 1 }
+          $base = Join-Path $env:LOCALAPPDATA 'Programs\Python'
+          $py = Join-Path $base 'Python312\python.exe'
+          $launcher = Join-Path $base 'Launcher\py.exe'
+          & $py -c "import sys; print(sys.version); assert sys.version_info[:3] == (3, 12, 10)"
+          if ($LASTEXITCODE -ne 0) { throw 'the installed python.exe does not run' }
+          & $launcher -3.12 -c "import sys; print(sys.executable)"
+          if ($LASTEXITCODE -ne 0) { throw 'the per-user py launcher does not run' }
+          Get-ChildItem $base | Select-Object Name
+
+      - name: A real git clone into a fresh RELATE_DIR at this commit (steps 1 to 4 of install.ps1, before setup)
+        shell: pwsh
+        env:
+          RELATE_DIR: ${{ runner.temp }}\clone
+          RELATE_REF: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          .\install.ps1 -StopAfter 4
+          $head = (git -C $env:RELATE_DIR rev-parse HEAD).Trim()
+          Write-Host "clone is at $head, wanted $env:RELATE_REF"
+          if ($head -ne $env:RELATE_REF) { throw 'the clone is not at the commit asked for' }

@@ -2,12 +2,15 @@
 #   irm https://raw.githubusercontent.com/youjonathan/relate-hackathon/main/install.ps1 | iex
 #   .\install.ps1 [-Dry] [-StopAfter N]                                                       (from a clone)
 # Run as a file from inside a git checkout of this project (and RELATE_DIR not set), it uses that checkout as it is: no download, no update.
-# Environment: RELATE_REPO_URL, RELATE_REF, RELATE_DIR; RELATE_DRY=1 and RELATE_STOP_AFTER=N do what -Dry and -StopAfter do (for the one-line form).
+# Environment: RELATE_REPO_URL, RELATE_REF, RELATE_DIR; RELATE_DRY=1 and RELATE_STOP_AFTER=N do what -Dry and -StopAfter do (for the one-line form). RELATE_TEST_NO_PYTHON=1 is for tests only: it acts as if no Python were installed.
 # It writes only inside RELATE_DIR (default $HOME\All-Nighter), Python's own per-user folder and the temp folder.
 param([switch]$Dry, [int]$StopAfter = 0)
+& {
+# Everything below runs inside & { }, so that run through `iex` it leaves nothing behind in the person's PowerShell session: the settings and variables are the block's own, and the process-wide ones (TLS, DO_NOT_TRACK, PATH) are put back at the end.
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch { }
+$oldTls = $null; $oldDoNotTrack = $env:DO_NOT_TRACK; $oldPath = $env:PATH
+try { $oldTls = [Net.ServicePointManager]::SecurityProtocol; [Net.ServicePointManager]::SecurityProtocol = $oldTls -bor [Net.SecurityProtocolType]::Tls12 } catch { }
 $env:DO_NOT_TRACK = '1'
 
 $RepoUrl = if ($env:RELATE_REPO_URL) { $env:RELATE_REPO_URL } else { 'https://github.com/youjonathan/relate-hackathon.git' }
@@ -21,11 +24,7 @@ $PythonVersion = '3.12.10'
 $PythonUrl = "https://www.python.org/ftp/python/$PythonVersion/python-$PythonVersion-amd64.exe"
 $PythonSha256 = '67b5635e80ea51072b87941312d00ec8927c4db9ba18938f7ad2d27b328b95fb'
 $TotalSteps = 6
-$script:Step = 0
-$script:StepName = ''
-$script:Clock = [Diagnostics.Stopwatch]::StartNew()
-$script:LocalCheckout = $false
-$script:PythonExe = ''
+$State = @{ Step = 0; StepName = ''; Clock = [Diagnostics.Stopwatch]::StartNew(); LocalCheckout = $false; PythonExe = '' }
 
 if (-not $env:RELATE_DIR -and $PSScriptRoot) {
     $here = $PSScriptRoot
@@ -33,24 +32,24 @@ if (-not $env:RELATE_DIR -and $PSScriptRoot) {
         $top = (& git -C $here rev-parse --show-toplevel 2>$null)
         if ($top -and ([IO.Path]::GetFullPath(($top -replace '/', '\')).TrimEnd('\') -ieq [IO.Path]::GetFullPath($here).TrimEnd('\'))) {
             $Dir = $here
-            $script:LocalCheckout = $true
+            $State.LocalCheckout = $true
         }
     }
 }
 
 function Say([string]$Text) { Write-Host $Text }
 function Die([string]$Text) { throw "Stopped: $Text" }
-function Elapsed { [int]$script:Clock.Elapsed.TotalSeconds }
+function Elapsed { [int]$State.Clock.Elapsed.TotalSeconds }
 function Start-Step([string]$Text) {
-    $script:Step++
-    $script:StepName = $Text
+    $State.Step++
+    $State.StepName = $Text
     Say ''
-    Say "Step $($script:Step) of $TotalSteps ($(Elapsed) s so far): $Text"
+    Say "Step $($State.Step) of $TotalSteps ($(Elapsed) s so far): $Text"
 }
 function Test-Stop {   # -StopAfter N: for tests and for trying the first steps without the rest
-    if ($StopAfter -gt 0 -and $script:Step -ge $StopAfter) {
+    if ($StopAfter -gt 0 -and $State.Step -ge $StopAfter) {
         Say ''
-        Say "Stopped after step $($script:Step) as asked (-StopAfter). Total time: $(Elapsed) s."
+        Say "Stopped after step $($State.Step) as asked (-StopAfter). Total time: $(Elapsed) s."
         return $true
     }
     return $false
@@ -107,6 +106,7 @@ function Find-Python([string]$Exe, [string[]]$PreArgs) {
     return ''
 }
 function Find-AnyPython {
+    if ($env:RELATE_TEST_NO_PYTHON -eq '1') { return '' }   # test-only: act as if no Python is installed, so the download branch runs
     $found = Find-Python 'py' @('-3.12')
     if (-not $found) { $found = Find-Python 'py' @('-3.13') }
     if (-not $found) { $found = Find-Python 'py' @('-3.11') }
@@ -122,7 +122,7 @@ function Find-AnyPython {
 }
 function Install-Python {
     $found = Find-AnyPython
-    if ($found) { Say "  Python is already here ($found)."; $script:PythonExe = $found; return }
+    if ($found) { Say "  Python is already here ($found)."; $State.PythonExe = $found; return }
     Say "  Downloading Python $PythonVersion from python.org (about 27 MB)."
     $tmp = Join-Path ([IO.Path]::GetTempPath()) "relate-python-$PythonVersion-amd64.exe"
     Remove-Item $tmp -Force -ErrorAction SilentlyContinue
@@ -133,13 +133,13 @@ function Install-Python {
         Die "the downloaded Python does not match its pinned checksum, so it was deleted and not run. Paste the line again; if it repeats, stop and tell whoever sent you this."
     }
     Say "  Checked Python against its pinned checksum. Installing it for this user only (no administrator window; about a minute)."
-    $p = Start-Process -FilePath $tmp -ArgumentList '/quiet', 'InstallAllUsers=0', 'PrependPath=0', 'Include_launcher=1', 'Include_test=0' -Wait -PassThru
+    $p = Start-Process -FilePath $tmp -ArgumentList '/quiet', 'InstallAllUsers=0', 'InstallLauncherAllUsers=0', 'AssociateFiles=0', 'Shortcuts=0', 'PrependPath=0', 'Include_launcher=1', 'Include_test=0' -Wait -PassThru
     Remove-Item $tmp -Force -ErrorAction SilentlyContinue
     if ($p.ExitCode -ne 0) { Die "Python's installer stopped with code $($p.ExitCode). Install Python 3.12 yourself from python.org, then paste the line again." }
     $own = Join-Path $env:LOCALAPPDATA 'Programs\Python\Python312\python.exe'
     $found = Find-Python $own @()
     if (-not $found) { Die "Python was installed but cannot be found in $env:LOCALAPPDATA\Programs\Python\Python312." }
-    $script:PythonExe = $found
+    $State.PythonExe = $found
     Say "  Python is installed ($found)."
 }
 
@@ -165,7 +165,7 @@ function Get-Repo {
         }
         if ($linked) { Die "$Dir is a git worktree, or its .venv or .tools is a link to another folder, so it was not set up (it would write into that other folder). Run install.ps1 from a normal clone, or set RELATE_DIR to a new folder." }
     }
-    if ($script:LocalCheckout) {
+    if ($State.LocalCheckout) {
         Say "  Using the project you ran this from ($Dir) as it is: nothing is downloaded or updated (to update it, run git pull in it yourself)."
         if (Get-GitText @('-C', $Dir, 'status', '--porcelain', '--untracked-files=no')) { Say "  It has changes of your own; they are set up as they are." }
         Say "  Project is at $(Get-GitText @('-C', $Dir, 'rev-parse', '--short', 'HEAD'))."
@@ -197,7 +197,7 @@ function Get-Repo {
 
 # --- 5 -----------------------------------------------------------------------
 function Invoke-Setup {
-    if ($script:PythonExe) { $env:PATH = (Split-Path $script:PythonExe) + ';' + $env:PATH }   # setup.cmd finds Python on the PATH when `py` is not there
+    if ($State.PythonExe) { $env:PATH = (Split-Path $State.PythonExe) + ';' + $env:PATH }   # setup.cmd finds Python on the PATH when `py` is not there
     Say "  Running setup.cmd in $Dir (the project's packages and the Relate database program)."
     $global:LASTEXITCODE = 0
     & (Join-Path $Dir 'setup.cmd')
@@ -234,8 +234,8 @@ function Main {
     Say ''
     if ($Dry) { Say '  (dry run: nothing was changed.)' }
     else {
-        Say "  The kit is in $Dir."
-        Say "  Next: $Dir\docs\windows.md, then run $Dir\try.cmd"
+        Say "  The kit is in $Dir, and setup is done."
+        Say "  The rest of the Windows version is still being built, so there is nothing more to run yet."   # stand-in words (picks page)
         Say "  Total time: $(Elapsed) s."
     }
 }
@@ -247,7 +247,11 @@ try {
     $failed = $true
     Write-Host ''
     Write-Host "$($_.Exception.Message)" -ForegroundColor Red
-    Write-Host "Something went wrong during step $($script:Step) ($($script:StepName)). Read the lines above, fix what they say, then paste the same line again: it picks up where things are already done." -ForegroundColor Red
+    Write-Host "Something went wrong during step $($State.Step) ($($State.StepName)). Read the lines above, fix what they say, then paste the same line again: it picks up where things are already done." -ForegroundColor Red
 }
+try { if ($null -ne $oldTls) { [Net.ServicePointManager]::SecurityProtocol = $oldTls } } catch { }
+if ($null -eq $oldDoNotTrack) { Remove-Item Env:DO_NOT_TRACK -ErrorAction SilentlyContinue } else { $env:DO_NOT_TRACK = $oldDoNotTrack }
+$env:PATH = $oldPath
 # Run as a file the exit code says how it went; run through `iex` it never closes the person's window.
 if ($failed -and $PSCommandPath) { exit 1 }
+}

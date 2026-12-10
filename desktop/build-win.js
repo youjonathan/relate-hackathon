@@ -48,6 +48,7 @@ async function main() {
 
   fs.renameSync(built, APP);
   const config = JSON.parse(fs.readFileSync(path.join(HERE, 'electron-builder.json'), 'utf8'));
+  config.appId = `local.${name}.desktop`;   // the same id build.js gives the Mac app; the name comes only from name.py
   config.productName = display;
   config.directories = { ...config.directories, output: path.join(OUT, 'installer') };
   config.win = { ...config.win, executableName: display };
