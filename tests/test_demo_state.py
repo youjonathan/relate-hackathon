@@ -329,7 +329,7 @@ def test_work_under_a_part_higher_up_or_unrelated_does_not_mark_the_step(world, 
     assert states(a) == {S1: demostate.RUN_AGAIN, S2: demostate.WORKED, S3: demostate.RUN_AGAIN,
                          S4: demostate.WORKED}
     # never up to the background saver or a version; auth is there because the slot needs it
-    assert sorted(u["id"] for u in step(a, S4)["under"]) == [AUTH, DRAG, SLOT]
+    assert sorted(u["id"] for u in step(a, S4)["under"]) == sorted([AUTH, DRAG, SLOT])
 
 
 def test_a_file_touched_for_the_first_time_by_work_under_the_step_is_named(world, clock):

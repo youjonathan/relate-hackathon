@@ -133,7 +133,7 @@ def test_a_part_cut_after_it_was_marked_is_shown_as_not_counting_with_who_cut_it
     one = line(a, LN1)
     assert one["answered_by"] == []   # only cut parts: nothing answers it
     why = {n["id"]: n["why"] for n in one["not_counting"]}
-    assert sorted(why) == [CAL, SLOT]
+    assert sorted(why) == sorted([CAL, SLOT])
     assert why[CAL] == f"{JONATHAN.capitalize()} cut it at 2026-11-28T12:00:00Z"
     assert why[SLOT] == (f"{JONATHAN.capitalize()} cut Background saver at 2026-11-28T12:00:00Z, "
                          "the part it is nested under")

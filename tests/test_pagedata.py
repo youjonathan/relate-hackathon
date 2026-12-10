@@ -305,7 +305,7 @@ def test_a_replay_copy_has_no_records_of_its_own_and_the_helpers_name_three_lapt
         got = data.copies()
         laptops = {h["laptop"] for h in data.helpers()["helpers"] if h["laptop"]}
     assert got["own_records"] == 0
-    assert sorted(o["copy"] for o in got["others"]) == ["jonathan-laptop", "emma-laptop", "matthew-laptop"]
+    assert sorted(o["copy"] for o in got["others"]) == sorted(["jonathan-laptop", "emma-laptop", "matthew-laptop"])
     assert len(laptops) == 3  # the side bar lists these three and leaves the viewing copy out (app.js)
 
 
@@ -608,7 +608,7 @@ def test_a_replaced_version_has_laptops_and_no_helpers(tmp_path):
         got = data.change("version-jonathan-1")
     assert got["current"] is False and got["helpers"] == []
     assert got["laptops"][0]["copy"] == "jonathan" and got["laptops"][0]["signed_here"] is True
-    assert sorted(l["copy"] for l in got["laptops"]) == ["jonathan", "emma", "matthew"]
+    assert sorted(l["copy"] for l in got["laptops"]) == sorted(["jonathan", "emma", "matthew"])
 
 
 def test_a_helper_that_took_work_after_the_change_and_before_it_heard_built_before_it_heard(tmp_path):

@@ -888,8 +888,8 @@ def test_a_first_version_may_state_needs_and_each_is_written_as_a_link(world):
                         ("choice-laptop-copyalerts", "choice-laptop-accountsignin")])
     out = world.submit(laptop, text)
     assert out.outcome == "accepted", out
-    assert sorted(links_in(laptop, "NEEDS")) == [("choice-laptop-copyalerts", "choice-laptop-accountsignin"),
-                                                 ("choice-laptop-accountsignin", "choice-laptop-backgroundsaver")]
+    assert sorted(links_in(laptop, "NEEDS")) == sorted([("choice-laptop-copyalerts", "choice-laptop-accountsignin"),
+                                                 ("choice-laptop-accountsignin", "choice-laptop-backgroundsaver")])
 
 
 def test_needs_in_a_later_version_may_name_kept_nested_and_added_parts(world):
@@ -901,8 +901,8 @@ def test_needs_in_a_later_version_may_name_kept_nested_and_added_parts(world):
                                 (TEXTS, "choice-laptop-backgroundsaver")])  # an added part needs a kept one
     out = world.submit(laptop, st)
     assert out.outcome == "accepted", out
-    assert sorted(links_in(laptop, "NEEDS")) == [("choice-laptop-copyalerts", MATCHING),
-                                                 (TEXTS, "choice-laptop-backgroundsaver")]
+    assert sorted(links_in(laptop, "NEEDS")) == sorted([("choice-laptop-copyalerts", MATCHING),
+                                                 (TEXTS, "choice-laptop-backgroundsaver")])
 
 
 def v2(needs, **kw):
@@ -942,8 +942,8 @@ def test_a_pair_that_is_already_a_needs_link_is_accepted_and_adds_nothing(world)
     out = world.submit(laptop, v2([(MATCHING, "choice-laptop-backgroundsaver"),
                                    ("choice-laptop-backgroundsaver", MATCHING)]))
     assert out.outcome == "accepted", out
-    assert sorted(links_in(laptop, "NEEDS")) == [("choice-laptop-backgroundsaver", MATCHING),
-                                                 (MATCHING, "choice-laptop-backgroundsaver")]
+    assert sorted(links_in(laptop, "NEEDS")) == sorted([("choice-laptop-backgroundsaver", MATCHING),
+                                                 (MATCHING, "choice-laptop-backgroundsaver")])
     # a pair listed twice in one statement is still no statement
     with pytest.raises(ChangeError, match="twice"):
         v2([(MATCHING, "choice-laptop-backgroundsaver"), (MATCHING, "choice-laptop-backgroundsaver")])

@@ -170,10 +170,10 @@ def test_a_statement_builds_to_canonical_text_and_parses_back():
 
 
 def test_a_later_statement_has_no_idea_title_and_stays_and_goes_are_sorted():
-    d = json.loads(second(goes=("choice-laptop-accountsignin", "choice-laptop-backgroundsaver"),
+    d = json.loads(second(goes=("choice-laptop-backgroundsaver", "choice-laptop-accountsignin"),
                           stays=("choice-laptop-history",)))
     assert "idea_title" not in d
-    assert d["goes"] == ["choice-laptop-backgroundsaver", "choice-laptop-accountsignin"]
+    assert d["goes"] == ["choice-laptop-accountsignin", "choice-laptop-backgroundsaver"]
     assert d["replaces"] == "version-laptop-v1"
 
 
@@ -275,8 +275,8 @@ def test_a_later_version_replaces_and_each_choice_stays_or_goes(world):
     out = world.submit(laptop, second())
     assert out.outcome == "accepted", out
     assert links_in(laptop, "REPLACES") == [("version-laptop-v2", "version-laptop-v1")]
-    assert sorted(links_in(laptop, "DROPS")) == [("version-laptop-v2", "choice-laptop-backgroundsaver"),
-                                                 ("version-laptop-v2", "choice-laptop-accountsignin")]
+    assert sorted(links_in(laptop, "DROPS")) == sorted([("version-laptop-v2", "choice-laptop-backgroundsaver"),
+                                                 ("version-laptop-v2", "choice-laptop-accountsignin")])
     assert ("choice-laptop-history", "version-laptop-v2") in links_in(laptop, "PART_OF")
     assert ("choice-laptop-keyboardrow", "version-laptop-v2") in links_in(laptop, "PART_OF")
     assert len(kinds_in(laptop, "Person")) == 1  # Jonathan is added once, not twice
@@ -618,7 +618,7 @@ def test_the_cli_can_draft_an_unsigned_change(world, capsys):
     assert text in out
     st = parse_statement(text)
     assert st.replaces == "version-laptop-v1" and st.stays == ("choice-laptop-history",)
-    assert st.goes == ("choice-laptop-backgroundsaver", "choice-laptop-accountsignin")
+    assert st.goes == ("choice-laptop-accountsignin", "choice-laptop-backgroundsaver")
     assert st.adds[0].title == "Keyboard row" and st.adds[0].parent == st.version
     # the draft is unsigned: nothing was written to the copy
     laptop = world.open(world.laptop)
