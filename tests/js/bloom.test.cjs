@@ -611,7 +611,8 @@ test('a plan with parts on no path puts every part and task on a ring in its own
 });
 
 test('the large plan lays out in under 1.5 s', () => {
-  const g = fixture('graph-large.json'), t = Date.now();
+  const g = fixture('graph-large.json'), t = process.cpuUsage();   // processor time, so a busy machine does not count
   Bloom.layout(g, { id: g.version, sentence: SENTENCE }, measure, SIZE);
-  assert.ok(Date.now() - t < 1500, `took ${Date.now() - t} ms`);
+  const used = process.cpuUsage(t), ms = Math.round((used.user + used.system) / 1000);
+  assert.ok(ms < 1500, `took ${ms} ms`);
 });
