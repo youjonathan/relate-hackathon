@@ -2,6 +2,8 @@
 
 This installs the All-Nighter desktop app on a Mac. It is optional: the browser way in the README ("Setup and run", then `./start`) does everything the app does today. The app is built on your own Mac from this project's files, so macOS shows no "unidentified developer" warning.
 
+The line installs the newest release of All-Nighter (`docs/releases.md`), not whatever is newest on `main`.
+
 You need: a Mac (macOS 13 or newer, and macOS 13.5 or newer if the Mac has no Node.js 22.12 or newer of its own, because the Node.js the script downloads needs it; it was run on macOS 26.6.2 only), an internet connection, and about 2 GB of free space. You do not need to know how to code. No password is asked.
 
 ## Install, step by step
@@ -93,7 +95,9 @@ If the app later says GitHub does not know its client id, or that sign-in is swi
 
 ## Update
 
-Paste the same line again. It updates the project in `~/All-Nighter`, rebuilds the app and replaces the old one (the copy step also removes `relate-hackathon.app` of ours from the same Applications folder, so there is one app); nothing else changes. Quit the app first if it is open. If you changed files in `~/All-Nighter` yourself, the script stops and says so rather than overwrite them. If you installed from a folder you were given, update that folder yourself (`git pull` in it), then run `bash install.sh` from it again.
+Paste the same line again. It updates the project in `~/All-Nighter` to the newest release, rebuilds the app and replaces the old one (the copy step also removes `relate-hackathon.app` of ours from the same Applications folder, so there is one app); nothing else changes. Quit the app first if it is open. If you changed files in `~/All-Nighter` yourself, the script stops and says so rather than overwrite them. If you installed from a folder you were given, update that folder yourself (`git pull` in it), then run `bash install.sh` from it again.
+
+To install a given release, older or newer than the one you have, add `--release` and its name to the line: `curl -fsSL https://raw.githubusercontent.com/youjonathan/relate-hackathon/main/install.sh | bash -s -- --release v1.2.0`. A name the project does not have stops with one line.
 
 ## Remove
 
@@ -113,11 +117,11 @@ If the switch `github_keep` is on, first choose File, then "Sign out of GitHubâ€
 
 ## For people who code: what `install.sh` does
 
-It refuses, with one line, a folder that is a git worktree or whose `.venv` or `.tools` is a link. Run it with `curl ... | bash` or from a clone with `bash install.sh [--dry] [--stop-after N] [--join CODE [--github LOGIN --person NAME]]` (`curl ... | bash -s -- --join CODE ...` for the same with the curl line). Run as a file from inside a git checkout of this project with `RELATE_DIR` not set, it uses that checkout as `RELATE_DIR`: step 3 downloads nothing, fetches nothing and moves nothing (so a private repository asks no password), and a checkout with local changes is built as it is, with a line saying so. `--dry` prints every step and does nothing. `--stop-after N` stops after step N (for trying the first steps without the build). It never uses `sudo`.
+It refuses, with one line, a folder that is a git worktree or whose `.venv` or `.tools` is a link. Run it with `curl ... | bash` or from a clone with `bash install.sh [--dry] [--stop-after N] [--release REF] [--join CODE [--github LOGIN --person NAME]]` (`curl ... | bash -s -- --join CODE ...` for the same with the curl line). Run as a file from inside a git checkout of this project with `RELATE_DIR` not set, it uses that checkout as `RELATE_DIR`: step 3 downloads nothing, fetches nothing and moves nothing (so a private repository asks no password), and a checkout with local changes is built as it is, with a line saying so. `--dry` prints every step and does nothing. `--stop-after N` stops after step N (for trying the first steps without the build). It never uses `sudo`.
 
 1. Checks this is macOS 13 or newer on arm64 or x86_64; on macOS 13.0 to 13.4 with no Node 22.12 or newer on the PATH it stops, because Node 24 needs macOS 13.5.
 2. git: if `xcode-select -p` or `git --version` fails, runs `xcode-select --install` and checks every 10 seconds, for up to 30 minutes.
-3. The project: in a local checkout (above) uses it as it is. Otherwise, with `RELATE_DIR` not set and no `~/All-Nighter`, an earlier install of this repo in `~/Relate` (a git checkout whose `origin` is `RELATE_REPO_URL`) is kept where it is and `~/All-Nighter` is made a symbolic link to it (one line says so; `~/Relate` is never moved or deleted). Otherwise clones into `RELATE_DIR` if absent. If present and its `origin` is `RELATE_REPO_URL`, fetches and fast-forwards to `RELATE_REF`, refusing if tracked files have local changes (untracked files such as build output do not count). If present and not this repo, stops.
+3. The project: in a local checkout (above) uses it as it is. Otherwise, with `RELATE_DIR` not set and no `~/All-Nighter`, an earlier install of this repo in `~/Relate` (a git checkout whose `origin` is `RELATE_REPO_URL`) is kept where it is and `~/All-Nighter` is made a symbolic link to it (one line says so; `~/Relate` is never moved or deleted). Otherwise clones into `RELATE_DIR` if absent. If present and its `origin` is `RELATE_REPO_URL`, fetches (with tags), refusing if tracked files have local changes (untracked files such as build output do not count). If present and not this repo, stops. Then it checks out, detached, the newest release tag (`vMAJOR.MINOR.PATCH`, the highest version); with `--release REF` exactly that tag or commit, older or newer than what the folder has (a REF the remote does not have stops with one line); with `RELATE_REF` that branch (fast-forward only), tag or commit; with no release tag on the remote, `main`, and one line says so.
 4. uv: if none is on the PATH or in `~/.local/bin`, installs Astral's with its official installer (`UV_NO_MODIFY_PATH=1`, so your shell files are left alone).
 5. `uv python install 3.12` (uv's output goes to `RELATE_DIR/.tools/uv.log`, named if it fails), then `./setup` in `RELATE_DIR`. `./setup` uses `--no-python-downloads`, and finds uv's own Python 3.12 because uv looks in its own folder first.
 6. Node: uses `node` on the PATH if it is 22.12 or newer (with `npm`; Electron 45 and its packager need `node >= 22.12.0`). Otherwise downloads the pinned Node.js release (v24.23.0, the 24 LTS line) for this Mac from nodejs.org, checks it against that release's `SHASUMS256.txt`, and unpacks it into `RELATE_DIR/.tools/node/`, for the build only. A mismatch deletes the download and leaves nothing unpacked.
@@ -131,7 +135,7 @@ It writes only in `RELATE_DIR` (including `.tools/` with Node, the npm, Electron
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `RELATE_REPO_URL` | `https://github.com/youjonathan/relate-hackathon.git` | where the project comes from |
-| `RELATE_REF` | `main` | branch, tag or commit to build |
+| `RELATE_REF` | unset | branch, tag or commit to build; unset means the newest release tag (`--release REF` is the same for a tag or commit, detached) |
 | `RELATE_DIR` | `$HOME/All-Nighter` | where the project goes |
 | `RELATE_APPS_DIR` | `/Applications` if writable, else `$HOME/Applications` | where the app goes |
 | `RELATE_NODE_DIST` | `https://nodejs.org/dist` | where Node's releases are read from (tests) |
@@ -140,4 +144,6 @@ It writes only in `RELATE_DIR` (including `.tools/` with Node, the npm, Electron
 | `RELATE_INSTALL_TTY` | `/dev/tty` | where `join` reads its input from in step 10 (tests) |
 | `RELATE_NO_BROWSER` | unset | `1`: step 10 does not open the app (tests) |
 
-Tests: `.venv/bin/python -m pytest -m quick tests/test_install_sh.py`. They run in a temporary `HOME` and download nothing.
+`bash install.sh --update [--dry]` is for the app's updater, which has already put the kit folder at a release: it runs five steps (uv, Python and `./setup`, Node, the build, the copy) with no download of the project and no terminal, and ends with one line `UPDATE DONE <ref> <app path>` (`docs/releases.md`).
+
+Tests: `.venv/bin/python -m pytest -m quick tests/test_install_sh.py tests/test_release.py`. They run in a temporary `HOME` and download nothing.

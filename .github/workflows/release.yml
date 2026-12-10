@@ -1,0 +1,70 @@
+# A pushed tag like v1.2.0 builds the Mac app and attaches it to the tag's GitHub release. docs/releases.md is the guide.
+name: release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: write
+
+jobs:
+  mac:
+    runs-on: macos-latest
+    env:
+      TAG: ${{ github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24.23.0"   # the version install.sh pins (NODE_VERSION)
+      - name: Build the app
+        run: |
+          npm --prefix desktop ci
+          npm --prefix desktop run build
+      - name: Zip the app and write its checksum
+        run: |
+          set -eu
+          mkdir -p dist
+          test -d desktop/out/All-Nighter.app
+          ditto -c -k --keepParent desktop/out/All-Nighter.app "dist/All-Nighter-${TAG}-mac.zip"
+          (cd dist && shasum -a 256 "All-Nighter-${TAG}-mac.zip" > "All-Nighter-${TAG}-mac.zip.sha256")
+      - name: Create the release if it is missing, then attach both files
+        run: |
+          set -eu
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --verify-tag --title "All-Nighter ${TAG}" --generate-notes
+          fi
+          gh release upload "$TAG" --clobber "dist/All-Nighter-${TAG}-mac.zip" "dist/All-Nighter-${TAG}-mac.zip.sha256"
+
+  windows:
+    # The build and upload steps run only when the Windows build's files exist; today they are skipped. The Windows planner fills in
+    # the build step and names the path each `if:` checks (desktop/windows/build.ps1 today, which does not exist yet). hashFiles is not
+    # allowed on a job's own `if:`, so the check is on each step, after the checkout.
+    runs-on: windows-latest
+    env:
+      TAG: ${{ github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+      - uses: actions/setup-node@v4
+        if: ${{ hashFiles('desktop/windows/build.ps1') != '' }}
+        with:
+          node-version: "24.23.0"
+      - name: Build the Windows installer
+        if: ${{ hashFiles('desktop/windows/build.ps1') != '' }}
+        shell: pwsh
+        run: ./desktop/windows/build.ps1
+      - name: Attach the Windows installer to the release
+        if: ${{ hashFiles('desktop/windows/build.ps1') != '' }}
+        shell: pwsh
+        run: |
+          # The mac job creates the release; wait for it if this job got here first.
+          for ($i = 0; $i -lt 30; $i++) { gh release view $env:TAG *> $null; if ($LASTEXITCODE -eq 0) { break }; Start-Sleep -Seconds 10 }
+          gh release upload $env:TAG --clobber (Get-ChildItem desktop/out/*.exe, desktop/out/*.exe.sha256).FullName
