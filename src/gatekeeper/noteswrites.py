@@ -267,7 +267,14 @@ class NotesWrites:
         edits = notesrecords.read_edits(data)
         with self._lock:
             shown = {e["id"] for e in edits}
-            for eid in [i for i in self._given if i in shown]:
+            linked = set()
+            for e in edits:   # the reader may show an edit a moment before its link to the turn
+                mine = self._given.get(e["id"])
+                if mine is not None and mine.get("turn") and not e.get("turn"):
+                    e["turn"] = mine["turn"]
+                else:
+                    linked.add(e["id"])
+            for eid in [i for i in self._given if i in linked]:
                 del self._given[eid]
             merged = edits + [e for i, e in self._given.items() if i not in shown]
         return sorted(merged, key=lambda e: (e["at"], e["id"]))
