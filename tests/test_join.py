@@ -219,7 +219,7 @@ class World:
 
     def code_of(self, r):
         r.expect("Waiting for")
-        found = CODE_RE.findall(r.seen)
+        found = sorted(set(CODE_RE.findall(r.seen)))   # with `join_paths` on the install line repeats the one code
         assert len(found) == 1, r.seen
         return found[0]
 

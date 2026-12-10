@@ -10,7 +10,7 @@ import shutil
 
 import pytest
 
-from gatekeeper import invites, invitewrites, join, keys, start
+from gatekeeper import invites, invitewrites, join, keys, start, switches
 from test_join import World, home_is_a_temporary_folder  # noqa: F401
 from test_talk_routes import Live, example  # noqa: F401  (the saved example copy, which is not an owner's)
 
@@ -59,7 +59,8 @@ def test_owner_home_is_the_parent_of_the_copy_only_on_the_owners_laptop(world, e
 
 def test_an_invite_is_made_as_join_invite_makes_it(world):
     got = invites.make(world.oh.root, "priya-laptop")
-    assert set(got) == {"name", "code", "line", "made_at"} and got["name"] == "priya-laptop"
+    extra = {"install_line", "published"} if switches.is_on("join_paths", world.oh.copy) else set()   # the two the switch adds
+    assert set(got) == {"name", "code", "line", "made_at"} | extra and got["name"] == "priya-laptop"
     assert got["line"] == f"{join.script_line()} {got['code']}"
     parsed = join.parse_code(got["code"])
     entry = entry_of(world, "priya-laptop")

@@ -513,9 +513,9 @@ def test_projectless_home_follows_home(tmp_path, monkeypatch):
 
 # ---- the switch ----------------------------------------------------------------------------------------
 
-def test_the_switch_is_shipped_off_and_last():
+def test_the_switch_is_shipped_on_and_last():
     shipped = json.loads(switches.FILE.read_text(encoding="utf-8"))
-    assert shipped["join_paths"] is False
+    assert shipped["join_paths"] is True
     assert list(shipped)[-1] == "join_paths"
     assert len((switches.FILE.read_text(encoding="utf-8")).strip().splitlines()) == 1   # the one-line form
 
@@ -529,4 +529,4 @@ def test_join_paths_off_fixture_keeps_it_off_and_the_rest_as_shipped(join_paths_
     assert os.environ.get("RELATE_SWITCHES_ON") is None
     assert switches.is_on("join_paths") is False
     shipped_others = json.loads(switches.FILE.read_text(encoding="utf-8"))
-    assert shipped_others["join_paths"] is False and shipped_others["invite"] is True
+    assert shipped_others["join_paths"] is False and shipped_others["invite"] is True   # the fixture's own file, not the shipped one
