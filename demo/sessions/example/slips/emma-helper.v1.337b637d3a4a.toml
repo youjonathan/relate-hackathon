@@ -1,7 +1,7 @@
-helper = "jonathan-helper"
+helper = "emma-helper"
 version = 1
-key = "f1yohIPPp+FFL6oYiJ5q+O+U1SXU+j3xFZPT3Rjaro8="
-copy = "jonathan"
+key = "5Is9x0Csx0sZJ2B0Wf9x8CxiXdgwPOSxwTXponNjDJc="
+copy = "emma"
 allow = [
   "add Work (title)",
   "add File (path)",
@@ -54,4 +54,7 @@ allow = [
   "link Card CARD_IN ResearchRun",
   "add TestRun (at, result, commit, dirty, seconds, exit_code, output)",
   "link TestRun OF DemoStep",
+  "add ProductDrawing (at, by, source, frame, hash, ext, regions)",
+  "link ProductDrawing DRAWS Version",
+  "link ProductDrawing DRAWN_ON Picture",
 ]

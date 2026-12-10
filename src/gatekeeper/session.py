@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import keys, records as records_mod
+from . import keys, pictures, productdrawing, records as records_mod
 from .records import is_upgrade
 from .copy import COPY_NAME, Copy, CopyError, init_copy, install_slip
 from .gatekeeper import ArrivalOutcome, Gatekeeper, GatekeeperError
@@ -309,6 +309,13 @@ def save(copy_dirs, to, *, name: str | None = None, clap=None, note: str | None 
                 data = path.read_bytes()
                 if slip_files.setdefault(path.name, data) != data:
                     raise SessionError(f"two copies hold different slips named {path.name}")
+    drawing_files: dict[str, bytes] = {}   # a drawn tree's file is named by its hash, so copies never disagree
+    for c in opened:
+        folder = productdrawing.drawings_dir(c.root)
+        for name in (sorted(p.name for p in folder.iterdir()) if folder.is_dir() and not folder.is_symlink() else ()):
+            got = productdrawing.read_file(c.root, name)
+            if got is not None:
+                drawing_files[name] = got[0]
     per_copy = {c.name: _own_records(c) for c in opened}
     if target.exists() and (not target.is_dir() or any(target.iterdir())):
         raise SessionError(f"{target} already exists and holds something; saving never "
@@ -320,6 +327,10 @@ def save(copy_dirs, to, *, name: str | None = None, clap=None, note: str | None 
         (target / "records" / f"{copy_name}.jsonl").write_text(text, encoding="utf-8", newline="")
     for fname, data in slip_files.items():
         (target / "slips" / fname).write_bytes(data)
+    if drawing_files:
+        (target / productdrawing.DIR_NAME).mkdir()
+        for fname, data in drawing_files.items():
+            (target / productdrawing.DIR_NAME / fname).write_bytes(data)
     (target / "owner.pub").write_bytes(next(iter(owner.values())))
     (target / "kinds.toml").write_bytes(next(iter(kinds)))
     lines = [f"name = {_toml_str(name)}",
@@ -359,6 +370,12 @@ def _make_copy(session: Session, dest: Path, copy: str) -> Path:
                 # signed, but it names a kind or link that only a later kinds upgrade adds:
                 # `play` tries it again after each upgrade, and says if none helps
                 continue
+        saved = session.root / productdrawing.DIR_NAME   # drawn trees saved with the session, each checked as on arrival
+        for path in sorted(saved.iterdir()) if saved.is_dir() else ():
+            got = productdrawing.read_file(session.root, path.name)
+            if got is not None:
+                productdrawing.drawings_dir(dest).mkdir(exist_ok=True)
+                pictures.write_new(productdrawing.drawings_dir(dest) / path.name, got[0])
     except (CopyError, SlipError) as e:
         raise SessionError(f"cannot make the fresh copy {copy}: {e}") from None
     return dest

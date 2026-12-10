@@ -1,29 +1,29 @@
 {
   "format_version": 5,
-  "next_node_id": 499,
-  "next_rel_id": 945,
-  "checkpoint_lsn": 280,
-  "commit_ts": 280,
+  "next_node_id": 517,
+  "next_rel_id": 998,
+  "checkpoint_lsn": 283,
+  "commit_ts": 283,
   "node_parts": [
     {
-      "path": "nodes/0-262144-b97739f20f064e6e91917bff4e4d880b.parquet",
+      "path": "nodes/0-262144-327624d2cf43f97ecf320e000f54146f.parquet",
       "id_lo": 0,
       "id_hi": 262144,
-      "rows": 499,
-      "bytes": 30764
+      "rows": 517,
+      "bytes": 31745
     }
   ],
   "rel_parts": [
     {
-      "path": "relationships/0-262144-7629a7e1022a071c85a3e3cc9d7c3ccd.parquet",
+      "path": "relationships/0-262144-10f1a6d60ed73f2e1a503885722a4c7d.parquet",
       "id_lo": 0,
       "id_hi": 262144,
-      "rows": 945,
-      "bytes": 12024
+      "rows": 998,
+      "bytes": 12542
     }
   ],
-  "bytes_per_node": 61.65130260521042,
-  "bytes_per_rel": 12.723809523809523,
+  "bytes_per_node": 61.40232108317215,
+  "bytes_per_rel": 12.567134268537075,
   "codec": "parquet",
   "indexes": [
     {
@@ -194,6 +194,11 @@
     {
       "name": "item_id_PinState",
       "label": "PinState",
+      "property": "id"
+    },
+    {
+      "name": "item_id_ProductDrawing",
+      "label": "ProductDrawing",
       "property": "id"
     },
     {
@@ -698,6 +703,17 @@
         ],
         "with_properties": []
       },
+      "item_id_ProductDrawing": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "ProductDrawing"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
       "item_id_Question": {
         "kind": "Range",
         "relationship": false,
@@ -976,6 +992,7 @@
       "item_id_Pin": {},
       "item_id_PinReply": {},
       "item_id_PinState": {},
+      "item_id_ProductDrawing": {},
       "item_id_Question": {},
       "item_id_Raised": {},
       "item_id_Refusal": {},
