@@ -212,14 +212,30 @@ def line(choice) -> str:
     return text + (" " + "; ".join(reasons) + "." if reasons else "")
 
 
-def _ctx(ctx, key):
-    return ctx[key] if isinstance(ctx, dict) else getattr(ctx, key)
+def _ctx(ctx, *keys):
+    """The first of `keys` the ctx (a dict or an object) holds, else None."""
+    for key in keys:
+        found = ctx.get(key) if isinstance(ctx, dict) else getattr(ctx, key, None)
+        if found is not None:
+            return found
+    return None
+
+
+def _done(name, value) -> str:
+    if name == "minutes":
+        return f"Done: research runs for {value:g} minutes at most."
+    if name == "dollars":
+        return f"Done: research uses {value:g} dollars at most."
+    if name == "rounds":
+        return f"Done: research runs for {value} rounds at most."
+    return f"Done: research uses the {value} model."  # stand-in words (picks page)
 
 
 def words(text, person, ctx):
     """The answer to a whole one-line message that changes the crew's rules ("research for 60 minutes", "research up to 20
-    dollars", "research for at most 6 rounds", "research with opus"), else None. `ctx` has at least `copy_dir` and `now`
-    (a dict or an object). A number outside the route's limits answers one plain line and keeps nothing."""
+    dollars", "research for at most 6 rounds", "research with opus"), else None. `ctx` (a dict or an object) holds the copy
+    folder as `copy_dir` or `root`, and may hold `now` (else the current UTC time). The answer is built before anything is
+    kept; a value outside the route's limits answers one plain line and keeps nothing."""
     from . import crewwrites
     if not isinstance(text, str) or "\n" in text.strip():
         return None
@@ -235,13 +251,11 @@ def words(text, person, ctx):
             value = raw
         else:
             value = float(raw) if name != "rounds" else int(raw)
-        copy_dir, now = _ctx(ctx, "copy_dir"), _ctx(ctx, "now")
+        copy_dir, now = _ctx(ctx, "copy_dir", "root"), _ctx(ctx, "now")
+        answer = _done(name, value)
         try:
-            set(copy_dir, name, value, person, now)
+            set(copy_dir, name, value, person, _now(now))
         except ChoiceError as e:
             return str(e)
-        return {"minutes": f"Done: research runs for {value:g} minutes at most.",
-                "dollars": f"Done: research uses {value:g} dollars at most.",
-                "rounds": f"Done: research runs for {value} rounds at most.",
-                "model": f"Done: research uses the {value} model."}[name]  # stand-in words (picks page)
+        return answer
     return None

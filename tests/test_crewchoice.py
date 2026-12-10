@@ -125,8 +125,13 @@ def test_words_set_each_rule_and_answer_one_line(copy):
     assert (c["minutes"], c["dollars"], c["rounds"], c["model"]) == (60, 20, 6, "opus")
     class Ctx:
         copy_dir, now = copy, NOW
+    class Hook:   # Talk's word hook: the copy folder is `root` and there is no `now`
+        root = copy
     assert crewchoice.words("research for 45 minutes", "Emma", Ctx).startswith("Done")
     assert pick(copy)["minutes"] == 45 and pick(copy)["why"]["minutes"].endswith("as Emma asked in Talk")
+    assert crewchoice.words("research for 50 minutes", "Emma", Hook).startswith("Done")
+    assert crewchoice.words("research for 55 minutes", "Emma", {"root": copy}).startswith("Done")
+    assert pick(copy, now=datetime.now(UTC))["minutes"] == 55
 
 
 def test_words_refuse_a_number_outside_the_limits_in_one_line_and_ignore_everything_else(copy):
