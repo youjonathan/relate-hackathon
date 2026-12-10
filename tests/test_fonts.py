@@ -47,6 +47,7 @@ def test_every_font_the_css_names_is_in_the_table_on_disk_with_a_licence():
             assert "Reserved Font Name" not in text.splitlines()[0], fam   # no family declares one; a file would then ship unmodified
         else:
             assert "ParaType" in text and "ParaType Free Font License" in text, fam
+            assert "GRANT OF LICENSE" in text and "You may not distribute modified version of the font under the Original name" in text, fam
 
 
 def test_the_font_table_holds_only_fonts_and_licences_that_are_on_disk():
@@ -96,7 +97,8 @@ def test_the_page_server_serves_no_other_name_under_fonts(server):  # noqa: F811
     _, port, _ = server
     for path in ("/app/fonts/", "/app/fonts", "/app/fonts/pt-serif-caption/", "/app/fonts/pt-serif-caption/PTSerifCaption-Regular.ttf",
                  "/app/fonts/../look.css", "/app/fonts/%2e%2e/look.css", "/app/fonts/pt-serif-caption/../doto/OFL.txt",
-                 "/app/fonts/other/OFL.txt", "/app/FONTS/pt-serif-caption/LICENSE.txt"):
+                 "/app/fonts/other/OFL.txt", "/app/FONTS/pt-serif-caption/LICENSE.txt",
+                 "/app/fonts/fraunces/Fraunces-var.woff2", "/app/fonts/shantell-sans/OFL.txt"):
         assert call_full(port, path)[0] == 404, path
 
 
@@ -119,3 +121,24 @@ def test_no_app_file_names_a_retired_face_or_pairs_a_heading_face_with_a_literal
         text = f.read_text(encoding="utf-8")
         assert not re.search(r"Fraunces|Shantell|\"SOFT\"|\"WONK\"", text), f
         assert not re.search(r"font:\s*700\s[^;}\"']*var\(--font-heading", text), f
+
+
+def test_every_rule_reading_the_heading_face_is_in_the_heading_extras_list():
+    """look.css gives the heading face its x-height, no variation settings and no faked bold in one selector list (!important, because the font shorthand resets them)."""
+    css = (APP / "look.css").read_text(encoding="utf-8")
+    extras = re.search(r"\n([^{}\n]+)\{font-variation-settings:normal !important;font-size-adjust:\.496 !important;font-synthesis-weight:none !important\}", css).group(1)
+    listed = set(extras.split(","))
+    assert '[style*="var(--font-heading)"]' in listed
+    seen = 0
+    for f in sorted(APP.glob("*.css")) + sorted((ROOT / "web").glob("*.css")):
+        text = re.sub(r"/\*.*?\*/", "", f.read_text(encoding="utf-8"), flags=re.S)
+        for sel, body in re.findall(r"([^{}]+)\{([^{}]*)\}", text):
+            if "var(--font-heading" in body and not sel.strip().startswith("@"):
+                for one in sel.split(","):
+                    seen += 1
+                    assert one.strip() in listed, (f.name, one.strip())
+    assert seen >= 30
+    # a script that writes the face inline is covered by the attribute entry, which must match what it writes
+    for f in sorted(APP.glob("*.js")) + sorted((ROOT / "web").glob("*.js")):
+        for m in re.finditer(r'style="[^"]*var\(--font-heading\)', f.read_text(encoding="utf-8")):
+            assert 'style*="var(--font-heading)"' in extras, f.name
