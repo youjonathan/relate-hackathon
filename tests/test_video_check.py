@@ -615,3 +615,16 @@ def test_format_note():
     assert cmd.format_note({**note, "rule": "T1"}, by_id).endswith('(rule: No blank screens; "the screen is blank")')
     assert cmd.format_note({**note, "rule": "T2"}, by_id).endswith("(rule: Plain)")
     assert cmd.format_note({**note, "rule": "R99"}, by_id) == "0:41  R99  the label leaves before it can be read"
+
+
+def test_a_check_of_a_cut_in_a_make_records_the_make_and_the_cut_and_any_other_video_does_not(team, clips, tmp_path):
+    from gatekeeper.video import make as make_mod
+    project, copy = team
+    folder = make_mod.makes_dir(copy) / "make-9"
+    folder.mkdir(parents=True)
+    shutil.copy(clips / "clean.mp4", folder / "cut-1.mp4")
+    inside = _check(team, folder / "cut-1.mp4")
+    assert inside["input"]["make"] == "make-9" and inside["input"]["cut"] == "cut-1.mp4" and inside["input"]["name"] == "cut-1.mp4"
+    shutil.copy(clips / "clean.mp4", tmp_path / "cut-1.mp4")   # the same name outside a make is not a cut of one
+    outside = _check(team, tmp_path / "cut-1.mp4")
+    assert "make" not in outside["input"] and "cut" not in outside["input"]

@@ -17,6 +17,7 @@ import pytest
 
 from gatekeeper import crew, pageserver
 from gatekeeper.video import check, make, rules
+from gatekeeper.video.codechecks import mmss as codechecks_mmss
 from test_always_on import wait_for
 from test_demo_state import clock, world  # noqa: F401  (fixtures)
 from test_talk_facts import played_until
@@ -45,9 +46,11 @@ def stand_in_only(monkeypatch, standin):  # noqa: F811
 class Page:
     """One page server in this process, in a thread."""
 
-    def __init__(self, copy, project, person="jonathan"):
+    def __init__(self, copy, project, person="jonathan", gate="admitted"):
         self.copy = copy
         self.server = pageserver.make_server(copy, 0, person, str(project) if project else None)
+        if gate:   # who may confirm is the app's own gate (`AppWrites.passkey_state`); the seeded copy has no slips, so it answers as given
+            self.server.writes.passkey_state = lambda: (200, {"ok": True, "state": gate})
         self.port = self.server.server_address[1]
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
@@ -272,6 +275,26 @@ def test_approving_needs_the_page_servers_person(team):  # noqa: F811
         page.stop()
 
 
+def test_approving_goes_through_the_apps_own_gate_for_who_may_confirm(team):  # noqa: F811
+    project, copy = team
+    for gate, status, word in (("admitted", 200, None), ("github", 403, "desktop app, not in a browser"), ("none", 403, "no admitted passkey"),
+                               ("waiting", 403, "no admitted passkey"), (None, 403, "no admitted passkey")):   # None: the app's real answer for a copy with no slips
+        page = Page(copy, project, gate=gate)
+        try:
+            if page.get("/api/video")[1]["script"] is None:
+                assert page.post("/api/video/make", {})[0] == 202 and page.idle()["ok"] is True
+            got, answer = page.post("/api/video/script", {"action": "approve"})
+            assert got == status, (gate, got, answer)
+            if word:
+                assert word in answer["reason"], (gate, answer)
+                assert page.get("/api/video")[1]["script"]["approved"] is False
+            else:
+                assert answer["approved"] is True
+                page.post("/api/video/script", {"action": "edit", "id": "L1", "words": "Changed " + gate})   # clears it for the next round
+        finally:
+            page.stop()
+
+
 def test_a_pick_is_saved_through_both_addresses_and_a_bad_one_is_refused(page, team):  # noqa: F811
     project, _ = team
     drafted(page)
@@ -316,16 +339,69 @@ def test_keep_makes_the_rules_file_when_the_team_has_none(page, team):  # noqa: 
     assert rules.find(rules.load(rules.rules_path(project)), "T1")["words"] == "Keep each label up long enough"
 
 
+def test_the_voice_by_path_is_a_take_for_a_file_and_clips_for_a_folder(page, tmp_path):
+    drafted(page)
+    assert page.post("/api/video/make", {})[0] == 202 and page.idle()["ok"] is True
+    status, answer = page.post("/api/video/voice", {"path": str(tones(tmp_path, 3))})
+    assert status == 200 and answer["lines"] == 3
+    for body in ({"path": "x.wav"}, {"path": str(tmp_path / "none")}, {"path": "/a", "take": "/b"}, {}):
+        assert page.post("/api/video/voice", body)[0] == 422, body
+    assert "needs one file" in page.post("/api/video/voice", {"path": str(tmp_path)})[1]["reason"]   # a folder was taken as clips
+
+
 def test_the_voice_is_given_by_path_and_refused_when_the_pieces_do_not_match(page, tmp_path):
     drafted(page)
     assert page.post("/api/video/make", {})[0] == 202 and page.idle()["ok"] is True
-    for body, word in (({}, "either take or clips"), ({"take": "x.wav"}, "whole path"), ({"take": str(tmp_path / "none.wav")}, "no recording"),
-                       ({"clips": str(tmp_path)}, "needs one file"), ({"take": "/a.wav", "clips": "/b"}, "either take or clips")):
+    for body, word in (({}, "one of path, take or clips"), ({"take": "x.wav"}, "whole path"), ({"take": str(tmp_path / "none.wav")}, "no recording"),
+                       ({"clips": str(tmp_path)}, "needs one file"), ({"take": "/a.wav", "clips": "/b"}, "one of path, take or clips")):
         status, answer = page.post("/api/video/voice", body)
         assert status == 422 and word in answer["reason"], (body, answer)
     status, answer = page.post("/api/video/voice", {"take": str(tones(tmp_path, 3))})
     assert status == 200 and answer["lines"] == 3 and answer["seconds"] > 2
     assert page.get("/api/video")[1]["make"]["voice"] is True
+
+
+def test_the_film_entries_are_read_and_one_address_is_edited(page, team):  # noqa: F811
+    project, copy = team
+    drafted(page)
+    assert page.post("/api/video/make", {})[0] == 202 and page.idle()["ok"] is True   # the moments
+    assert page.post("/api/video/make", {})[0] == 202   # the film step plans film.toml, then waits for addresses
+    page.idle()
+    film = page.get("/api/video")[1]["film"]
+    assert film and all(set(e) == {"id", "moment", "address", "seconds"} for e in film) and all(e["address"] == "" for e in film)
+    first = film[0]["id"]
+    status, answer = page.post("/api/video/film", {"id": first, "address": " http://localhost:8770/plan "})
+    assert status == 200 and answer == {"ok": True, "id": first, "address": "http://localhost:8770/plan"}
+    assert page.get("/api/video")[1]["film"][0]["address"] == "http://localhost:8770/plan"
+    assert [e["address"] for e in make.load_film(project)][0] == "http://localhost:8770/plan"
+    assert page.post("/api/video/film", {"id": first, "address": ""})[0] == 200   # an empty address clears it
+    for body, code, word in (({"id": first, "address": "ftp://x/y"}, 422, "http or https"), ({"id": first, "address": "javascript:alert(1)"}, 422, "http or https"),
+                             ({"id": first, "address": "http://a b/"}, 422, "http or https"), ({"id": first, "address": 3}, 422, "address must be text"),
+                             ({"id": "F99", "address": "http://x/"}, 404, "no film entry"), ({"id": first}, 422, "address must be text"),
+                             ({"id": first, "address": "http://x/", "stray": 1}, 422, "takes only")):
+        status, answer = page.post("/api/video/film", body)
+        assert status == code and word in answer["reason"], (body, status, answer)
+
+
+def test_a_film_address_is_not_changed_while_a_step_runs(page, tmp_path, standin):  # noqa: F811
+    set_script, _ = standin
+    set_script({"judge": {"default": {"sleep": 4}}})
+    assert page.post("/api/video/check", {"file": str(video_file(tmp_path)), "limit_seconds": 100})[0] == 202
+    status, answer = page.post("/api/video/film", {"id": "F1", "address": "http://x/"})
+    assert status == 409 and "running" in answer["reason"]
+    assert page.idle(180)["ok"] is True
+
+
+def test_a_pick_through_a_makes_address_is_409_while_a_step_runs(page, tmp_path, team, standin):  # noqa: F811
+    _, copy = team
+    drafted(page)
+    set_script, _ = standin
+    set_script({"judge": {"default": {"sleep": 4}}})
+    mk = make.newest(copy)
+    assert page.post("/api/video/check", {"file": str(video_file(tmp_path)), "limit_seconds": 100})[0] == 202
+    status, answer = page.post(f"/api/video/file/{mk.name}/pick", {"moment": "M1", "option": "plain"})
+    assert status == 409 and "running" in answer["reason"]
+    assert page.idle(180)["ok"] is True
 
 
 # ---- the check, the files, a step running ------------------------------------------------------------
@@ -448,7 +524,14 @@ def test_the_picks_page_is_served_with_its_own_policy_and_a_cut_can_be_checked_b
     assert page.raw("GET", f"/api/video/file/{mk.name}/cut-1.mp4", headers={"Range": "bytes=0-9"})[0] == 206
     status, _ = page.post("/api/video/check", {"make": mk.name, "cut": "cut-1.mp4", "no_helpers": True})
     assert status == 202 and page.idle()["ok"] is True
-    assert page.get("/api/video")[1]["check"]["input"]["name"] == "cut-1.mp4"
+    got = page.get("/api/video")[1]["check"]
+    assert got["input"]["name"] == "cut-1.mp4" and got["input"]["make"] == mk.name and got["input"]["cut"] == "cut-1.mp4"
+    assert [n["id"] for n in got["notes"]] == [f"{got['id']}:{i}" for i in range(len(got["notes"]))]
+    # a note written against that check belongs to its cut; one written against a check of another video belongs to no cut
+    assert page.post("/api/video/note", {"at": "0:01", "words": "on the cut", "check": got["id"], "ask": False})[0] == 201
+    assert page.post("/api/video/note", {"at": "0:02", "words": "no check", "ask": False})[0] == 201
+    notes = {n["words"]: n for n in page.get("/api/video")[1]["notes"]}
+    assert notes["on the cut"]["of"] == {"make": mk.name, "cut": "cut-1.mp4"} and notes["no check"]["of"] is None and notes["no check"]["check"] is None
     assert page.post("/api/video/check", {"make": mk.name, "cut": "state.json"})[0] == 422
 
 
@@ -526,6 +609,22 @@ def test_a_note_becomes_a_drafted_change_and_nothing_is_written_to_the_plan(plan
     assert all(p["keep"] for p in draft["suggestion"]["parts"]) and draft["suggestion"]["fits"] is True
     assert [s["id"] for s in plan_page.get("/api/suggestions")[1]["suggestions"]] == [answer["draft"], *[s["id"] for s in listed]]
     assert plan_page.get("/api/changes")[1] == before
+
+
+def test_a_checks_own_note_becomes_a_drafted_part_too(plan_page, tmp_path):
+    clip = video_file(tmp_path)
+    assert plan_page.post("/api/video/check", {"file": str(clip), "no_helpers": True, "limit_seconds": 1})[0] == 202
+    assert plan_page.idle()["ok"] is True
+    got = plan_page.get("/api/video")[1]["check"]
+    note = next(n for n in got["notes"] if n["rule"] == "R12")
+    status, answer = plan_page.post(f"/api/video/notes/{note['id']}/part", {})
+    assert status == 201 and answer["note"] == note["id"], answer
+    from urllib.parse import quote
+    assert plan_page.post(f"/api/video/notes/{quote(note['id'], safe='')}/part", {})[0] == 201   # the screen sends the colon encoded
+    part = plan_page.get(f"/api/suggestions/{answer['draft']}")[1]["suggestion"]["new_parts"][0]
+    assert part["title"] == note["says"][:80] and codechecks_mmss(note["at"]) in part["description"] and note["words"] in part["description"]
+    for bad in (f"{got['id']}:999", f"{got['id']}:x", "nosuchcheck:0", f"{got['id']}:-1", ":0"):
+        assert plan_page.post(f"/api/video/notes/{bad}/part", {})[0] == 404, bad
 
 
 def test_a_long_note_makes_a_title_of_at_most_80_characters_and_bad_ones_are_refused(plan_page):
