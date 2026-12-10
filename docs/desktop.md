@@ -66,7 +66,7 @@ It keeps the team's page and its helper program running in the background (the a
 
 In all three the app (or Terminal) then shows a **key id** of four groups of four letters and digits. In ways 1 and 3 you read it to the owner by voice or video: "Read this key id to the owner by voice or video." In way 2 the page says "Ask the owner to read you the key id they see. Press a button once they have said it." with two buttons: press **"It matches"** only after the owner has said the same key id (the owner's key and invite are part of the id, so an invite someone else put in the shared folder shows a different one); press "It does not match" if it differs, and the app puts that attempt aside and asks you to get the owner's join line instead. Only after "It matches" does the app wait for the owner's slips. Then it says "Waiting for the owner to say yes. This can take a few minutes." and, when the owner has finished, "The owner said yes. Starting your team page…" and "Done. Opening your team page…". If the wait runs out the page offers "Wait again".
 
-(If you installed from a folder you were given instead of `~/All-Nighter`, type that folder's path in place of `~/All-Nighter`. If you installed before the app had its name, your project is still in `~/Relate`; the install line makes `~/All-Nighter` a link to it, and `~/Relate` stays as it is.)
+(If you installed from a folder you were given instead of `~/All-Nighter`, type that folder's path in place of `~/All-Nighter`. If your project is in `~/Relate`, the install line makes `~/All-Nighter` a link to it, so either path works.)
 
 ### 3. The owner checks your key with you
 
@@ -93,7 +93,7 @@ If the app later says GitHub does not know its client id, or that sign-in is swi
 
 ## Update
 
-Paste the same line again. It updates the project in `~/All-Nighter`, rebuilds the app and replaces the old one (an earlier app of ours called `relate-hackathon` is removed, so there is one app); nothing else changes. Quit the app first if it is open. If you changed files in `~/All-Nighter` yourself, the script stops and says so rather than overwrite them. If you installed from a folder you were given, update that folder yourself (`git pull` in it), then run `bash install.sh` from it again.
+Paste the same line again. It updates the project in `~/All-Nighter`, rebuilds the app and replaces the old one (the copy step also removes `relate-hackathon.app` of ours from the same Applications folder, so there is one app); nothing else changes. Quit the app first if it is open. If you changed files in `~/All-Nighter` yourself, the script stops and says so rather than overwrite them. If you installed from a folder you were given, update that folder yourself (`git pull` in it), then run `bash install.sh` from it again.
 
 ## Remove
 

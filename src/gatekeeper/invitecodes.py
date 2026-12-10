@@ -27,6 +27,7 @@ from .schema import COPY_NAME_MAX
 
 REPO = Path(__file__).resolve().parents[2]
 JOIN_SCRIPT = REPO / "join"
+PRODUCT_FOLDER = "All-Nighter"   # the installer's default project folder under the home
 COPY_SUFFIX = "-laptop"
 HELPER_SUFFIX = "-helper"
 PERSON_MAX = COPY_NAME_MAX - len(COPY_SUFFIX)  # so that "<person>-laptop" is a copy name
@@ -241,8 +242,14 @@ def script_line(home: Path | None = None) -> str:
     the owner's home (the path is the owner's, so a teammate's own folder is what they type instead), else
     the full path."""
     home = Path.home() if home is None else home
+    join_script = JOIN_SCRIPT
     try:
-        rel = JOIN_SCRIPT.relative_to(home)
+        if (home / PRODUCT_FOLDER).resolve() == REPO:   # an old install in ~/Relate is reached through the ~/All-Nighter link
+            join_script = home / PRODUCT_FOLDER / "join"
+    except OSError:
+        pass
+    try:
+        rel = join_script.relative_to(home)
     except ValueError:
         return shlex.quote(str(JOIN_SCRIPT))
     return "~/" + shlex.quote(str(rel)) if str(rel) != "." else shlex.quote(str(JOIN_SCRIPT))

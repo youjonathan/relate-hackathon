@@ -87,8 +87,8 @@ def test_live_counts_only_rows_whose_until_is_later_than_now():
 # ---- record --------------------------------------------------------------------------------------
 
 def test_record_is_refused_in_one_plain_line_when_up_is_not_running(world):  # noqa: F811
-    assert refused(world.laptop, FAR, 1, 1) == "The gatekeeper is not running, so nothing was recorded."
-    assert taking.may_record(world.laptop) == (False, "The gatekeeper is not running, so nothing was recorded.")
+    assert refused(world.laptop, FAR, 1, 1) == "All-Nighter is not running, so nothing was recorded."
+    assert taking.may_record(world.laptop) == (False, "All-Nighter is not running, so nothing was recorded.")
 
 
 def test_record_is_refused_for_a_bad_until_and_records_nothing(world, ups):  # noqa: F811

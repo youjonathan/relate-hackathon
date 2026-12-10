@@ -23,6 +23,12 @@ def test_the_desktop_app_is_shown_as_the_display_name_and_keeps_the_code_name_fo
     assert "lib.windowTitle(DISPLAY," in main and "lib.dataDir(os.homedir(), PRODUCT)" in main
     # Electron's safeStorage names its Keychain item after the app's name: pinned to the code name, before the app is ready
     assert "app.setName(PRODUCT);" in main and main.index("app.setName(PRODUCT);") < main.index("app.whenReady()")
+    # the app menu is written out, so its items say the display name and not the app's name (the code name)
+    assert "{ role: 'appMenu' }" not in main and "{ label: DISPLAY, submenu: [" in main
+    for item in ("{ role: 'about', label: `About ${DISPLAY}` }", "{ role: 'hide', label: `Hide ${DISPLAY}` }",
+                 "{ role: 'quit', label: `Quit ${DISPLAY}` }", "{ role: 'services' }", "{ role: 'hideOthers' }", "{ role: 'unhide' }"):
+        assert item in main
+    assert "app.setAboutPanelOptions({ applicationName: DISPLAY });" in main
 
 
 def test_the_app_page_is_titled_with_the_display_name_from_the_server(server):

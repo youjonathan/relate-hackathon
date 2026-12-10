@@ -34,7 +34,7 @@ FOR_SECONDS = 900    # each refresh says "taking work until now + 15 minutes" (t
 
 NO_KINDS = "This copy's kinds have no taking-work records yet; ./start offers the upgrade."  # stand-in words (picks page)
 NO_SLIP = "This laptop's helper slip does not allow taking work yet; ./start offers a newer one."  # stand-in words (picks page)
-NOT_UP = "The gatekeeper is not running, so nothing was recorded."  # stand-in words (picks page)
+NOT_UP = "All-Nighter is not running, so nothing was recorded."  # stand-in words (picks page)
 BAD_UNTIL = "The time must be UTC text like 2026-12-08T17:00:00Z, so nothing was recorded."  # stand-in words (picks page)
 BAD_HELPERS = "The number of helpers must be digits, so nothing was recorded."  # stand-in words (picks page)
 BAD_FREE = "The number of free helper slots must be digits, so nothing was recorded."  # stand-in words (picks page)
@@ -122,7 +122,7 @@ def record(copy_dir, until: str, helpers, free) -> str:
     try:
         answer = ctx.gate.call({"op": "ping"})
     except hooks.Abandon:
-        raise TakingError("the gatekeeper was asked but did not answer in time; nothing was recorded") from None  # stand-in words (picks page)
+        raise TakingError("All-Nighter was asked but did not answer in time; nothing was recorded") from None  # stand-in words (picks page)
     if ctx.gate.down or answer is None or not answer.get("ok"):
         raise TakingError(NOT_UP)
     ok, reason = may_record(copy)

@@ -413,7 +413,7 @@ main() {
     local built=""
     if ! dry_skip; then built=$(build_app "$nodebin" | tail -n 1); fi
     stop_here
-    step "Copying the app into Applications (an app of ours with the same name, or the earlier name, is replaced)."
+    step "Copying the app into Applications (an app of ours with the same name, or the earlier name, is replaced)."   # stand-in words (picks page)
     local installed=""
     if ! dry_skip; then installed=$(install_app "$built"); fi
     stop_here

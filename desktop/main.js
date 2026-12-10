@@ -636,8 +636,13 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady().then(async () => {
     session.defaultSession.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
     await stopLeftover();
+    app.setAboutPanelOptions({ applicationName: DISPLAY });   // the About panel reads the app's name too
     Menu.setApplicationMenu(Menu.buildFromTemplate([
-      { role: 'appMenu' },
+      { label: DISPLAY, submenu: [   // written out: the ready-made appMenu reads the app's name, which is the code name
+        { role: 'about', label: `About ${DISPLAY}` }, { type: 'separator' },
+        { role: 'services' }, { type: 'separator' },
+        { role: 'hide', label: `Hide ${DISPLAY}` }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' },
+        { role: 'quit', label: `Quit ${DISPLAY}` }] },
       { label: 'File', submenu: [
         { label: 'Choose another team copy…', click: () => { fs.rmSync(CHOICE_FILE, { force: true }); show(); } },
         // stand-in words (picks page)

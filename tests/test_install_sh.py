@@ -1,6 +1,7 @@
 """install.sh: syntax, the dry run, the Node step against a fake download folder, the replace rule for the app, the repo step. HOME is a temporary folder in every test; nothing is downloaded from the internet."""
 
 import hashlib
+import os
 import platform
 import shutil
 import subprocess
@@ -445,6 +446,20 @@ def test_an_earlier_install_in_relate_is_linked_not_moved(tmp_path):
     r = _call_lone(_lone_install(tmp_path), home, "ensure_repo", {"RELATE_REPO_URL": f"file://{src}", "GIT_CONFIG_GLOBAL": "/dev/null"})
     assert r.returncode == 0, r.stderr
     assert old.exists() and not old.is_symlink()
+
+
+def test_the_repo_step_run_again_leaves_the_link_and_relate_as_they_are(tmp_path):
+    home = tmp_path / "home"
+    home.mkdir()
+    src = _source_repo(tmp_path, home)
+    old = _old_install(tmp_path, home, src)
+    env = {"RELATE_REPO_URL": f"file://{src}", "GIT_CONFIG_GLOBAL": "/dev/null"}
+    for _ in range(2):
+        r = _call_lone(_lone_install(tmp_path), home, "ensure_repo", env)
+        assert r.returncode == 0, r.stderr
+    link = home / "All-Nighter"
+    assert link.is_symlink() and link.resolve() == old.resolve() and Path(os.readlink(link)) == old
+    assert not old.is_symlink() and (old / "a.txt").read_text() == "one" and not (old / "Relate").exists()
 
 
 def test_no_earlier_install_leaves_all_nighter_to_be_made_by_the_download(tmp_path):
