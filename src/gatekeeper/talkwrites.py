@@ -26,8 +26,8 @@ from .pagedata import PageDataError
 
 TURN_ID = re.compile(r"talkturn-[a-z0-9][a-z0-9-]{0,40}-[0-9a-f]{16}")
 TURNS_AT_ONCE = 3   # turns being answered in one server process; more would only spend the key
-NO_KEY = ("no assistant is connected: Claude Code on this laptop is not signed in (open Terminal, run claude once "
-          "and sign in)")  # stand-in words: Jonathan's pick
+NO_KEY = ("Claude Code on this laptop is not signed in (open Terminal, run claude once "
+          "and sign in)")
 FAILED = "Something went wrong while answering. Try again."
 CANNOT_CHECK = "This laptop could not check whether it may share talk turns."
 BROKEN = "The question holds a character that cannot be kept."

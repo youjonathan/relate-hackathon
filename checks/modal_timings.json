@@ -82,6 +82,7 @@
  "tests/test_join_paths_answers.py": 43.92,
  "tests/test_join_paths_join.py": 26.8,
  "tests/test_join_paths_panel.py": 1.6,
+ "tests/test_join_paths_seam.py": 0.17,
  "tests/test_judgment_routes.py": 20.53,
  "tests/test_judgment_statements.py": 28.51,
  "tests/test_keys.py": 0.01,

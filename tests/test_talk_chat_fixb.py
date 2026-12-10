@@ -69,7 +69,7 @@ def test_the_answer_to_a_tap_and_the_next_read_show_the_hand_off_and_no_live_que
             ids = [m["id"] for m in answer["team"]["messages"]]
             assert f"take:{CAL}:q" not in ids, ids
             said = by_id(answer, "team", f"handed:{CAL}")
-            assert said and said["text"] == "Handed Background saver to laptop's laptop, where laptop helper is free."
+            assert said and said["text"] == "Handed Background saver to laptop helper on laptop's laptop."
             assert said["buttons"] and said["edit"]
     finally:
         p.stop()
@@ -154,6 +154,6 @@ def test_a_part_handed_a_second_time_shows_its_hand_off_after_the_second_tap():
     inp = talkchat.Inputs(person="jonathan", turns=turns, state=state, found=None, news=None, take=None, handed=handed, people=["jonathan"],
                           decided={"count": 0})
     texts = [m["text"] for m in talkchat.build(inp)["team"]["messages"]]
-    assert texts[-2:] == ["matthew-codex-1", "Handed Keyboard row to matthew's laptop, where matthew-codex-1 is free."], texts
-    assert texts.count("Handed Keyboard row to matthew's laptop, where matthew-codex-1 is free.") == 1
+    assert texts[-2:] == ["matthew-codex-1", "Handed Keyboard row to matthew-codex-1 on matthew's laptop."], texts
+    assert texts.count("Handed Keyboard row to matthew-codex-1 on matthew's laptop.") == 1
     assert texts[:2] == ["emma-claude is free. Who takes Keyboard row?", "emma-claude"]

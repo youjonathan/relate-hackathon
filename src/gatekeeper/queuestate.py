@@ -42,9 +42,9 @@ NAME_MAX = 40             # characters of a library's or file's name in a card's
 SIDE_NAMES = 2            # the most names shown for one side of a "same thing" card
 WHY_LOCAL = "It names people: shared only if you say so"
 WHY_QUESTION = "Which option the team takes is the team’s call"
-TITLE_ASK = "{who} wants to {phrase} ({action}, pattern “{match}”): {what}"   # stand-in
-WHY_ASK = ("A helper is waiting for this. Kind of action: {action}. Pattern: {match}. “Always for this team” covers every "
-           "{action} action caught by that pattern, not only this command.")   # stand-in
+TITLE_ASK = "{who} wants to {phrase}: {what} ({action}, pattern “{match}”)"
+WHY_ASK = ("A helper is waiting for this. “Always for this team” also allows every later {action} action that "
+           "matches “{match}”.")
 ASK_BUTTONS = (("once", "Allow once"), ("always", "Always for this team"), ("no", "No"))   # the rights doc's words
 WAITING_ASKS = ("MATCH (k:Ask) WHERE NOT EXISTS { MATCH (:AskAnswer)-[:ANSWERS]->(k) } "
                 "OPTIONAL MATCH (a:Agent)-[:ASKED]->(k) "

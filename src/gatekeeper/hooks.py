@@ -3229,10 +3229,10 @@ def carry_answer(run: Run, ag: dict, a: dict) -> dict:
     return {"id": ident, "who": row.get("who"), "at": a.get("at") or row.get("at"), "overturned": turned}
 
 
-CARRY_WHY = "the team answered Always for this team on {when}"   # stand-in (docs/rights.md, "A team's answer carries over")
-CARRY_WHO = " ({who})"   # stand-in
-CARRY_WHEN_UNKNOWN = "an earlier time"   # stand-in
-CARRY_OVER = "asking a person again"   # stand-in
+CARRY_WHY = "the team chose “Always for this team” on {when}"   # docs/rights.md, "A team's answer carries over"
+CARRY_WHO = " ({who})"
+CARRY_WHEN_UNKNOWN = "an unknown date"
+CARRY_OVER = "asking the team again"
 
 
 def carried_line(run: Run, a: dict, got: dict, action: str, what: str) -> None:

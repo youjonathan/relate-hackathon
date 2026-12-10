@@ -250,7 +250,7 @@ def test_with_only_the_relay_set_it_says_it_needs_your_key(monkeypatch, stand, t
     assert assistant.source() == "relay"
     with pytest.raises(SuggestionError) as e:
         assistant.suggest_event(tmp_path, RULES)
-    assert "uses Claude Code on this laptop" in str(e.value) and "\n" not in str(e.value)
+    assert "needs Claude Code on this laptop" in str(e.value) and "\n" not in str(e.value)
     assert stand.seen == [] and saved(tmp_path) == []
 
 
@@ -258,7 +258,7 @@ def test_with_nothing_set_it_says_it_uses_claude_code_on_this_laptop(monkeypatch
     monkeypatch.delenv("ANTHROPIC_API_KEY")
     with pytest.raises(SuggestionError) as e:
         assistant.suggest_event(tmp_path, RULES)
-    assert "uses Claude Code on this laptop" in str(e.value)
+    assert "needs Claude Code on this laptop" in str(e.value)
     assert saved(tmp_path) == []
 
 

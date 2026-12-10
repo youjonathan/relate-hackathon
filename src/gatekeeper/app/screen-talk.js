@@ -21,22 +21,21 @@
   var LIST_EVERY_MS = 5000;   // the whole conversation is read again this often (the team's other questions)
   var ASK_MAX = 20000;        // the longest question the server takes (room for a pasted chat)
   var BOX_HINT = 'Ask about the plan, or ask for a change';
-  var BOX_HINT_FIRST = 'What are you building? Your own words, or your team’s chat pasted';
+  var BOX_HINT_FIRST = 'Say what you’re building, or paste a chat';
   var HELD_BACK = 'This answer looked back through old chat, so it offers nothing to an AI helper. Type what you want sent in your own words.';
   var QUIET = 'Ask about the plan, or ask for a change. It answers only from what is in the plan, and a drafted change waits for someone to confirm it.';
   var QUIET_FIRST = 'Tell it what you are building, in your own words or by pasting your team’s chat, and it drafts your first plan. A person confirms it in New change.';
   var GROW_MAX = 320;         // the box grows with its words up to this many pixels, then scrolls
-  var SENT = 'What you ask, and the plan’s lines (names of people and helpers included), go to Anthropic’s Claude through this laptop’s own Claude Code (or the key this page was started with).';   // stand-in words: Jonathan's pick
-  var NO_KEY = 'Talk is not connected yet. It uses Claude Code on this laptop: open Terminal, run claude once and sign in. ' +   // stand-in words: Jonathan's pick
-    'Until then you can read what the team has asked, but you cannot ask.';
+  var SENT = 'What you ask and the plan’s lines, names included, go to Anthropic’s Claude through this laptop’s Claude Code or the key this page was started with.';
+  var NO_KEY = 'Talk needs Claude Code on this laptop. Open Terminal, run claude once and sign in. You can still read the chat.';
   var REASONS = {
     422: 'That cannot be asked. It must have words, and be at most ' + ASK_MAX + ' characters.',
     429: 'Three questions are being answered already. Wait a moment, then ask again.',
-    503: 'Talk is not connected: Claude Code on this laptop is not signed in, or no person is set.'   // stand-in words: Jonathan's pick
+    503: 'Talk needs Claude Code on this laptop. Open Terminal, run claude once and sign in, then ask again.'
   };
 
-  var CHANGED_A = 'This rested on “';        // stand-ins: the words for an answer whose line has changed
-  var CHANGED_B = '”, which has changed. Now: “';
+  var CHANGED_A = 'Out of date: this rested on “';   // the words for an answer whose line has changed
+  var CHANGED_B = '”, which now reads “';
   var GONE_B = '”, which is no longer in the plan.';
   var HAND_WAIT = 'Handing it over…';
   var HAND_FAIL = 'The part could not be handed over.';

@@ -12,9 +12,9 @@ from test_pageserver import run_app
 from test_talk_routes import Live, example  # noqa: F401  (the saved example copy)
 
 
-def test_the_switches_are_shipped_invite_on_and_talk_half_off():
+def test_the_switches_are_shipped_invite_on_and_talk_half_on():
     shipped = json.loads(switches.FILE.read_text(encoding="utf-8"))
-    assert shipped["invite"] is True and shipped["invite_talk"] is False
+    assert shipped["invite"] is True and shipped["invite_talk"] is True
 
 
 def test_the_routes_are_listed():

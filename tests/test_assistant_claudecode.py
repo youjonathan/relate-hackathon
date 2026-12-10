@@ -17,7 +17,7 @@ from test_app_writes import Page, free_port
 from test_assistant import FAKE_KEY, PASTED, ROOT, StandIn, clean_env, poll
 from test_pagedata import make_copy
 
-from gatekeeper import eventtext
+from gatekeeper import assistant, eventtext
 
 STANDIN = ROOT / "tests" / "claude_standin.py"
 RULES = (ROOT / "demo" / "event" / "relate-rules-2026-11-27.txt").read_text(encoding="utf-8")
@@ -153,7 +153,7 @@ def test_without_claude_code_the_stand_in_is_never_called_even_when_it_says_sign
         time.sleep(1.5)
         assert page.get("/api/assistant") == (200, {"source": "none", "model": MODEL, "relay_host": None})
         status, answer = page.post("/api/suggestions", {"pasted": PASTED, "version": "version-2"})
-        assert status == 503 and "not connected" in answer["reason"]
+        assert status == 503 and answer["reason"] == assistant.NOT_CONNECTED
         status, answer = page.post("/api/event/suggest", {"source": "a", "paste": RULES})
         assert status == 503 and "Claude Code on this laptop" in answer["reason"]
     finally:
@@ -193,11 +193,11 @@ def test_a_stand_in_that_is_not_signed_in_gives_none_and_the_plain_line(copy_dir
         assert page.get("/api/assistant") == (200, {"source": "none", "model": MODEL, "relay_host": None})
         status, answer = page.post("/api/suggestions", {"pasted": PASTED, "version": "version-2"})
         assert status == 503 and answer["ok"] is False
-        assert answer["reason"] == ("The assistant is not connected yet. It uses Claude Code on this laptop: "
-                                    "open Terminal, run claude once and sign in.")
+        assert answer["reason"] == ("The assistant needs Claude Code on this laptop. "
+                                    "Open Terminal, run claude once and sign in.")
         status, answer = page.post("/api/event/suggest", {"source": "a", "paste": RULES})
-        assert status == 503 and answer["reason"] == ("The event suggestion uses Claude Code on this laptop: "
-                                                      "open Terminal, run claude once and sign in.")
+        assert status == 503 and answer["reason"] == ("The event suggestion needs Claude Code on this laptop. "
+                                                      "Open Terminal, run claude once and sign in.")
         assert page.get("/api/suggestions")[1]["suggestions"] == []
     finally:
         page.stop()
