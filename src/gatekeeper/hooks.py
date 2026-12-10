@@ -89,6 +89,8 @@ SHARED_CODEX_COMMAND = f'"$(git rev-parse --show-toplevel)/{LAUNCHER_PATH}" code
 SHARED_STATUSLINE_COMMAND = f'"$(git rev-parse --show-toplevel)/{LAUNCHER_PATH}" claude-code statusline'  # an earlier install's status line, still known as ours
 STATUSLINE_MARK = f"-m {MODULE} statusline"  # what marks this laptop's status line command as ours
 SWITCH_ROOM = "room"  # the switch for room readings, which needs the status line
+SWITCH_WORK_LIST = "work_list"  # the switch for the shared work list: giving a part back, and a helper's sign-in (docs/work-list.md)
+SIGNIN_TOOL = {TOOL: "claude", CODEX_TOOL: "codex", OPENCODE_TOOL: "opencode"}  # a program's name for `signins`
 CODEX_APPROVE = ("Codex runs these hooks only after a person approves them: open Codex in this folder, trust "
                  "the folder when asked, then type /hooks and trust each Relate hook. A reinstall that changes "
                  "the mode, copy or person needs approving again.")
@@ -159,10 +161,11 @@ _HOOK_SLIP_LINES = (
 
 def __getattr__(name):
     if name == "SLIP_LINES":
-        from . import alreadybuilt, demotests, handoutheard, research, room, taking, talkrecords
+        from . import alreadybuilt, demotests, giveback, handoutheard, research, room, signins, taking, talkrecords
         lines = globals()["SLIP_LINES"] = (_HOOK_SLIP_LINES + handoutheard.SLIP_LINES + research.SLIP_LINES
                                            + talkrecords.SLIP_LINES + demotests.SLIP_LINES + alreadybuilt.SLIP_LINES
-                                           + room.SLIP_LINES + taking.SLIP_LINES)
+                                           + room.SLIP_LINES + taking.SLIP_LINES + signins.SLIP_LINES
+                                           + giveback.SLIP_LINES)
         return lines
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
@@ -586,6 +589,12 @@ def ask_team_command(copy_dir, session: str = "SESSION_ID") -> str:
     src = Path(__file__).resolve().parents[1]
     return (f"PYTHONPATH={shlex.quote(str(src))} {shlex.quote(sys.executable)} -m {MODULE} ask-team "
             f"--copy {shlex.quote(str(copy_dir))} --session {shlex.quote(session)} \"your question\"")
+
+
+def give_back_command(copy_dir, session: str = "SESSION_ID") -> str:
+    src = Path(__file__).resolve().parents[1]
+    return (f"PYTHONPATH={shlex.quote(str(src))} {shlex.quote(sys.executable)} -m {MODULE} give-back "
+            f"--copy {shlex.quote(str(copy_dir))} --session {shlex.quote(session)} --reason near")
 
 
 def decide_command(copy_dir, session: str = "SESSION_ID") -> str:
@@ -1238,6 +1247,17 @@ def ask_team_statement(copy_dir, session: str) -> str:
             "the team's answer is shown to the helper at a later step, once someone answers: " + ask_team_command(copy_dir, session))
 
 
+def give_back_statement(copy_dir, session: str, part: str | None = None) -> str:
+    """The sentence of the session opening on the give-back command (the switch `work_list`): when to use it, where the
+    state note goes, and the command."""
+    from . import giveback
+    path = giveback.note_path(part if isinstance(part, str) and part.startswith("choice-") else "PART_ID")   # a part of the plan, never an option
+    return (f"If this helper cannot finish its part (its sign-in is near its limit, or it must stop), first write a short "   # stand-in words (picks page)
+            f"state note at {path} (what is finished, what is left in order, and where the work is) and commit it on "   # stand-in words (picks page)
+            "this branch, then give the part back to the team by running the command below (--reason near, ended or "   # stand-in words (picks page)
+            "cap): " + give_back_command(copy_dir, session))   # stand-in words (picks page)
+
+
 NOTE_STATEMENT = ("Something read for this project (a page, a thread, a talk, another team's entry) is saved "
                   "for the whole team as a research note, with what it supports, contradicts or concerns, "
                   "by running the command below. Pasted or copied text is saved to a file first and the file passed "
@@ -1326,6 +1346,34 @@ class Run:
             # an inner helper works on the session's current task, which several Agents may take
             add_link(self.gate, "TOOK", self.agent_id, work["id"])
             ag["took"].append(work["id"])  # when down it is noted, once
+
+    def register_signin(self) -> None:
+        """With the switch `work_list` on, once per session and only for a session's main Agent whose own record is in
+        the plan: find the sign-in this session runs under (`signins.find`: the tool's folder in this session's own
+        environment matched against the laptop's signins file, in the kit home, the copy folder's parent) and record the
+        SignIn item and `RUNS_UNDER` from this Agent. A session that matches no sign-in records nothing and says
+        nothing, and a failure (no kinds, no slip, the gatekeeper down, an unreadable file) never reaches the helper:
+        it is tried again at the next `SessionStart` or claim. Nothing is read from a token or a key."""
+        ag = self.st.agent(self.key)
+        if self.inner or ag.get("signin") in ("done", "none") or not ag.get("registered"):
+            return
+        if not switches.is_on(SWITCH_WORK_LIST, self.copy):
+            return
+        tool = SIGNIN_TOOL.get(self.program)
+        if tool is None:
+            return
+        try:
+            from . import signins
+            entry = signins.find(Path(self.copy).parent, tool, os.environ)
+            if entry is None:
+                ag["signin"] = "none"
+                return
+            signins.runs_under(self.copy, self.agent_id, signins.ensure(self.copy, tool, entry["label"]))
+            ag["signin"] = "done"
+        except Abandon:
+            raise
+        except Exception:  # a sign-in that cannot be recorded must never stop a helper
+            return
 
     def register_session(self, ag: dict) -> None:
         """The session's own record (a Session item and the REGISTERED link), once per session and
@@ -1675,6 +1723,8 @@ class Run:
             parts[0] += f"\n{asked}" if asked else ""
         if parts and not self.inner and not stop_mode_stopped and talk_on(self.copy) and self.may_ask_team():  # one sentence on asking the team (the `talk` switch, and a copy and slip that take it)
             parts[0] += "\n" + ask_team_statement(self.copy, self.session)
+        if parts and not self.inner and not stop_mode_stopped and switches.is_on(SWITCH_WORK_LIST, self.copy):
+            parts[0] += "\n" + give_back_statement(self.copy, self.session, (self.st.data.get("work") or {}).get("choice"))
         used = len(parts[0]) if parts else 0
         told, told_o = [], []
         clash = None
@@ -2146,6 +2196,9 @@ SAY_BACK_FORM = lazy_re(_START + rf"say-back(?:[ \t]+{_LINE_WORD}+)*[ \t]*\Z")
 # one decide command and nothing else on the line
 DECIDE_FORM = lazy_re(_START + rf"decide(?:[ \t]+{_LINE_WORD}+)*[ \t]*\Z")
 
+# one give-back command and nothing else on the line (a Codex helper's is done by the hook only with the switch `work_list` on)
+GIVE_BACK_FORM = lazy_re(_START + rf"give-back(?:[ \t]+{_LINE_WORD}+)*[ \t]*\Z")
+
 # one note or note-link command and nothing else on the line
 NOTE_FORM = lazy_re(_START + rf"note(?:-link)?(?:[ \t]+{_LINE_WORD}+)*[ \t]*\Z")
 
@@ -2158,7 +2211,8 @@ def helper_form(cmd: str, copy_dir=None) -> bool:
     """Whether the command is exactly one `claim`, `say-back`, `decide`, `note` or `note-link` command (and
     `ask-team`, with the `talk` switch on) and nothing else."""
     return bool(CLAIM_FORM.match(cmd) or SAY_BACK_FORM.match(cmd) or DECIDE_FORM.match(cmd)
-                or NOTE_FORM.match(cmd) or (ASK_TEAM_FORM.match(cmd) and talk_on(copy_dir)))
+                or NOTE_FORM.match(cmd) or (ASK_TEAM_FORM.match(cmd) and talk_on(copy_dir))
+                or (GIVE_BACK_FORM.match(cmd) and switches.is_on(SWITCH_WORK_LIST, copy_dir)))
 
 
 # a longer command never matches the forms: the check stays quick at any length, and a hook that
@@ -2225,6 +2279,9 @@ def parse_helper_command(cmd: str):
             p.add_argument("--left-out", action="store_true")
         elif sub == "ask-team":
             p.add_argument("words")
+        elif sub == "give-back":
+            p.add_argument("--reason", required=True, choices=("near", "ended", "cap"))
+            p.add_argument("--note")
         else:
             return None
         return sub, p.parse_args(rest)
@@ -2300,6 +2357,8 @@ def perform_helper_command(run: Run) -> dict | None:
             lines = decide(run.copy, ns.chose, ns.why, ns.over, ns.left_out, run.folder, run.session)
         elif sub == "ask-team":
             lines = ask_team(run.copy, ns.words, run.folder, run.session, run.mode)
+        elif sub == "give-back":
+            lines = give_back(run.copy, ns.reason, ns.note, run.folder, run.session)
         else:
             lines = say_back(run.copy, ns.version, ns.line, run.folder, run.session, ns.overturn, ns.clash, ns.option, run.st)
     except HooksError as e:
@@ -3397,6 +3456,9 @@ def handle(run: Run) -> dict | None:
         return None
     with contextlib.suppress(Abandon):
         run.register()
+    if ev == "SessionStart":
+        with contextlib.suppress(Abandon):
+            run.register_signin()
     if ev == "PostToolUse":
         if run.late_ids:
             run.shell_start = run.take_shell_start()
@@ -3763,6 +3825,7 @@ def claim_in(st, copy: Path, name: str, choice: str, title: str, base: Path, ses
             if not found:
                 raise HooksError(f"no part has the id {choice}; the task was not recorded")
         run.register()
+        run.register_signin()
         work_id = f"{actions.id_prefix('Work', name)}{secrets.token_hex(4)}"
         outcomes = [add_item(gate, "Work", work_id, {"title": title}),
                     add_link(gate, "SERVES", work_id, choice),
@@ -4034,6 +4097,73 @@ def decide(copy_dir, chose: str, why: str, over: str = "", left_out: bool = Fals
                          "recorded, and nothing was noted. Check again before asking twice") from None
     said = f'"{chose}" because "{why}"' + (f', over "{over}"' if over else "")
     return [f"Recorded {'what was left out' if left_out else 'the choice'}: {said} ({len(steps)} of {len(steps)} steps accepted)"]
+
+
+def session_choice(base, session: str) -> str | None:
+    """The id of the part the session's current task serves (`work.choice` in its state file); None when it has taken no
+    task or the task is on an option rather than a part."""
+    try:
+        data = json.loads((Path(base) / state_dir_of(program_of(base, session))
+                           / f"{sha16(session)}.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    work = data.get("work") if isinstance(data, dict) else None
+    if not isinstance(work, dict) or work.get("option"):
+        return None
+    choice = work.get("choice")
+    return choice if isinstance(choice, str) and choice else None
+
+
+GIVE_BACK_OFF = "The shared work list is switched off, so the part was not given back."   # stand-in words (picks page)
+GIVE_BACK_NO_TASK = "This helper has no current task on a part, so there is no part to give back."   # stand-in words (picks page)
+GIVE_BACK_NO_BRANCH = "This working folder is not on a branch, so the part was not given back."   # stand-in words (picks page)
+GIVE_BACK_NOTE_AT = "The note must be at {path} in this working folder."   # stand-in words (picks page)
+GIVE_BACK_NO_NOTE = ("The state note is not committed on {branch} yet. Write what is finished, what is left in order "   # stand-in words (picks page)
+                     "and where the work is at {path}, commit it on this branch, then run the command again.")   # stand-in words (picks page)
+
+
+def give_back(copy_dir, reason: str, note: str | None = None, folder=None, session: str | None = None) -> list[str]:
+    """A helper gives its current part back to the open list (`giveback.record`, by `helper`): the state note it wrote at
+    `giveback.note_path(part)` must already be committed on the branch checked out in its working folder. Returns the
+    one plain line to print; raises HooksError with one plain line, nothing recorded, when the switch `work_list` is
+    off, the session has no task on a part, the folder is not on a branch, the note is missing or not committed, or the
+    give-back could not be recorded."""
+    from . import giveback
+    if not switches.is_on(SWITCH_WORK_LIST, copy_dir):
+        raise HooksError(GIVE_BACK_OFF)
+    if reason not in giveback.REASONS:
+        raise HooksError(f"the reason is one of {', '.join(giveback.REASONS)}")   # stand-in words (picks page)
+    base, session = find_session(folder, session, "the give-back", strict=True)
+    copy = Path(copy_dir)
+    name = client.copy_name(copy)
+    if name is None:
+        raise HooksError(f"{copy} is not a copy folder")
+    part = session_choice(base, session)
+    if part is None:
+        raise HooksError(GIVE_BACK_NO_TASK)
+    path = giveback.note_path(part)
+    if note is not None:
+        named = Path(os.path.realpath(os.path.expanduser(note) if os.path.isabs(os.path.expanduser(note))
+                                      else Path(base) / note))
+        if named != Path(os.path.realpath(Path(base) / path)):
+            raise HooksError(GIVE_BACK_NOTE_AT.format(path=path))
+    branch = git_out(base, "rev-parse", "--abbrev-ref", "HEAD")
+    commit = git_out(base, "rev-parse", "HEAD")
+    if not branch or branch == "HEAD" or not commit:
+        raise HooksError(GIVE_BACK_NO_BRANCH)
+    if not giveback.note_on_branch(base, branch, part):
+        raise HooksError(GIVE_BACK_NO_NOTE.format(branch=branch, path=path))
+    agent = agent_item_id(name, session)
+    try:
+        if not giveback.agent_holds(copy, agent, part):   # the session's own file says the part; the plan must agree
+            raise HooksError(giveback.NOT_HELD)
+        giveback.record(copy, part, reason, path, branch, commit, "", by="helper", agent=agent)
+    except giveback.GiveBackError as e:
+        raise HooksError(str(e)) from None
+    except Abandon:
+        raise HooksError(f"{DISPLAY_NAME} was asked but did not answer in time; the part may or may not be "  # stand-in words (picks page)
+                         "given back, and nothing was noted. Check again before asking twice") from None
+    return [f"The part {part} is given back to the open list with its note at {path} on {branch}."]   # stand-in words (picks page)
 
 
 def installed_mode(base, program: str) -> str | None:
@@ -5004,6 +5134,12 @@ def main(argv=None) -> int:
     a.add_argument("--session")
     a.add_argument("--folder")
     a.add_argument("words")
+    gb = sub.add_parser("give-back", help="give this helper's part back to the open list, with its committed state note (switch work_list)")  # stand-in words (picks page)
+    gb.add_argument("--copy", required=True)
+    gb.add_argument("--reason", required=True, choices=("near", "ended", "cap"))
+    gb.add_argument("--note", help="the state note's path (it must be the part's note path in this working folder)")  # stand-in words (picks page)
+    gb.add_argument("--session")
+    gb.add_argument("--folder")
     research.add_arguments(sub)
     i = sub.add_parser("install", help="write the hook entries into each working folder of the repo")
     i.add_argument("folder")
@@ -5070,6 +5206,10 @@ def main(argv=None) -> int:
             return 0
         if args.cmd == "ask-team":
             for out_line in ask_team(args.copy, args.words, args.folder, args.session):
+                print(out_line)
+            return 0
+        if args.cmd == "give-back":
+            for out_line in give_back(args.copy, args.reason, args.note, args.folder, args.session):
                 print(out_line)
             return 0
         if args.cmd == "decide":

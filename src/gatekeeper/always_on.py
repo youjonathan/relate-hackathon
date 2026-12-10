@@ -29,6 +29,7 @@ STOP_WAIT = 30.0  # how long a stop waits for the requests in hand
 WORKING_NAME = "pending.working.jsonl"
 PROGRESS_NAME = "pending.working.progress"
 # this laptop's own Agent's readings, newest first (the tick writes a tool again only when its newest differs)
+SIGNIN_NO_KINDS = "this copy's kinds have no sign-ins or room readings yet, so the sign-ins' room is not read; ./start offers the upgrade"   # stand-in words (picks page)
 ROOM_AGENT = "MATCH (a:Agent {id: $a}) RETURN a.id AS id"
 ROOM_NEWEST = ("MATCH (:Agent {id: $a})-[:READ_ROOM]->(r:Room) RETURN r.tool AS tool, r.reading AS reading, "
                "r.left AS left, r.at AS at ORDER BY r.at DESC")
@@ -778,12 +779,14 @@ class AlwaysOn:
         except Exception as e:  # a reading that cannot be taken must never stop `up`
             print(f"warning: room reading did not finish ({type(e).__name__}: {e})", file=sys.stderr, flush=True)
 
-    def _room_say_once(self, line: str) -> None:
-        if getattr(self, "_room_said", None) != line:
-            self._room_said = line
+    def _room_say_once(self, line: str, key: str = "_room_said") -> None:
+        """Says `line` on stderr unless it is the last line said under `key` (the sign-ins' readings keep their own, so the
+        laptop's readings and theirs do not make each other repeat)."""
+        if getattr(self, key, None) != line:
+            setattr(self, key, line)
             print(f"room: {line}", file=sys.stderr, flush=True)
 
-    def _room_transcripts(self) -> list[str]:
+    def _room_transcripts(self, config_dir=None) -> list[str]:
         """This project's Claude Code transcript folders (`<Claude config dir, CLAUDE_CONFIG_DIR or ~/.claude>/projects/
         <the project folder's path with every character that is not a letter or digit as a hyphen>`, and the same name
         with more after it, which are its worktrees). The project is `up --project`; without it the working folder as
@@ -794,11 +797,70 @@ class AlwaysOn:
         folder = getattr(self, "project", None) or hooks.find_folder(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
         if folder is None:
             return []
-        base = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude").expanduser() / "projects"
+        base = Path(config_dir or os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude").expanduser() / "projects"
         name = re.sub(r"[^A-Za-z0-9]", "-", str(folder))
         return [str(p) for p in sorted(base.glob(glob.escape(name) + "*")) if p.is_dir()]
 
     def _room_look(self) -> None:
+        try:
+            self._room_look_laptop()
+        finally:  # the sign-ins' readings are separate: a laptop reading that stops early must not hide them
+            if switches.is_on("work_list", self.copy.root):
+                try:
+                    self._room_look_signins()
+                except Exception as e:  # a reading that cannot be taken must never stop `up`
+                    print(f"warning: sign-in room reading did not finish ({type(e).__name__}: {e})",   # stand-in words (picks page)
+                          file=sys.stderr, flush=True)
+
+    def _room_look_signins(self) -> None:
+        """With both `room` and `work_list` on: one reading for each of this laptop's own sign-ins (the laptop's
+        `signins.json`, read here, never synced), written as a `Room` linked from its `SignIn` (`signins.record_room`,
+        only when it differs from the sign-in's newest reading in the plan). Each sign-in is read in its own folder:
+        Codex through `room.read_codex(folder, now)`.
+
+        Claude Code's percent comes from the status line, which writes ONE file for the whole copy
+        (`room.status_file`), not one per config folder, so that file cannot be told apart by sign-in: whichever
+        sign-in's session drew its status line last wrote it. What is chosen: the status file is used only when this
+        laptop has exactly one Claude sign-in (then it can only be that one's); with several, each reads only the
+        limit-hit entries in its own `<folder>/projects` transcripts (a sign-in that hit its limit is `near` with
+        none left) and is `unknown` otherwise. Nothing but a folder path is opened, and no path, token or file
+        content is ever written to the plan."""
+        from datetime import datetime, timezone
+        from . import signins, talkrecords
+        try:
+            entries = signins.load(self.copy.root.parent)
+        except signins.SignInError as e:
+            return self._room_say_once(f"the sign-ins could not be read: {e}", "_signin_said")   # stand-in words (picks page)
+        if not entries:   # a laptop with no sign-ins of its own: nothing to read, nothing to say
+            return None
+        kinds = self.gk.copy.kinds
+        if room.KIND not in kinds.fields or room.LINK not in kinds.links or not signins.kinds_allow(kinds):
+            return self._room_say_once(SIGNIN_NO_KINDS, "_signin_said")
+        slip = self.gk._book.current(self.helper)
+        if not (talkrecords._slip_allows(slip, kinds, room.SLIP_LINES)
+                and talkrecords._slip_allows(slip, kinds, signins.SLIP_LINES)):
+            return self._room_say_once(room.NO_SLIP, "_signin_said")
+        now = datetime.now(timezone.utc)
+        only_claude = sum(1 for e in entries if e["tool"] == "claude") == 1
+        for entry in entries:
+            if entry["tool"] == "claude":
+                status = room.status_file(self.copy.root) if only_claude else Path(entry["folder"]) / ".no-status-file"
+                reading = room.read_claude(status, self._room_transcripts(entry["folder"]), now)
+            elif entry["tool"] == "codex":
+                reading = room.read_codex(entry["folder"], now)
+            else:
+                continue  # OpenCode has no reading
+            records = room.coarse([reading] if reading else [])
+            if not records:
+                continue
+            sid = signins.signin_id(self.copy.name, entry["tool"], entry["label"])
+            ensured = self.__dict__.setdefault("_signins_ensured", set())
+            if sid not in ensured:  # the SignIn item is made once for each run of `up`; being there already counts as done
+                signins.ensure(self.copy.root, entry["tool"], entry["label"])
+                ensured.add(sid)
+            signins.record_room(self.copy.root, sid, records[0]["reading"], records[0]["left"])
+
+    def _room_look_laptop(self) -> None:
         from datetime import datetime, timezone
         from . import actions, decided, sorting, talkrecords
         kinds = self.gk.copy.kinds
