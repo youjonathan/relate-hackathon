@@ -482,7 +482,7 @@ def test_the_hook_entries_are_the_per_folder_installs_with_dash_p_after_the_pyth
     for event, groups in made.items():
         for group in groups:
             for handler in group["hooks"]:
-                assert f"{shlex.quote(sys.executable)} -P -m gatekeeper.hooks run" in handler["command"]
+                assert any(f"{shlex.quote(sys.executable)} -P {mark}" in handler["command"] for mark in (hooks.RUN_MARK, hooks.WAIT_MARK))  # the waiter too, with `wake` on
                 handler["command"] = handler["command"].replace(" -P -m", " -m")
     assert made == written
 
