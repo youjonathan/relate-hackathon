@@ -67,7 +67,6 @@ def test_the_newer_team_file_only_adds_to_the_one_before_taking():
 
 def test_the_switch_is_shipped_off():
     from gatekeeper import switches
-    assert switches.is_on("runner_next", REPO) is False or True  # the reader accepts the name
     import json
     assert json.loads(switches.FILE.read_text(encoding="utf-8"))["runner_next"] is False
 
