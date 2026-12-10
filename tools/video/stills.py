@@ -51,9 +51,10 @@ def answer(made):
     notes = [{"at": 4.0, "rule": "R1", "says": "The first spoken line starts at 7 seconds.", "frame": "f.jpg", "by": "code", "words": RULES[0]["words"], "evidence": RULES[0]["evidence"]},
              {"at": 41.0, "rule": "R2", "says": "The text in the corner is small.", "frame": "f.jpg", "by": "helper", "words": RULES[1]["words"], "evidence": RULES[1]["evidence"]},
              {"at": 55.0, "rule": "R1", "says": "The ending is quiet for 4 seconds.", "frame": "f.jpg", "by": "code", "words": RULES[0]["words"], "evidence": RULES[0]["evidence"]}]
-    out["check"] = {"id": "check-1", "at": "2026-12-09T21:40:00Z", "input": "/x/make-1/cut-2.mp4", "limit_seconds": 120, "notes": notes * 2 + notes[:1], "frames": ["f.jpg"],
+    out["film"] = [{"id": "F1", "moment": "M1", "address": "http://localhost:8770/plan", "seconds": 4.0}, {"id": "F2", "moment": "M3", "address": "", "seconds": 3.0}]
+    out["check"] = {"id": "check-1", "at": "2026-12-09T21:40:00Z", "input": {"name": "cut-2.mp4", "make": "make-1", "cut": "cut-2.mp4"}, "limit_seconds": 120, "notes": notes * 2 + notes[:1], "frames": ["f.jpg"],
                     "for_a_person": [{"id": "R9", "words": "The music suits the film."}], "skipped": {}, "helpers": {}, "dropped": 0}
-    out["notes"] = [{"id": "N1", "at": 20.0, "words": "Slow down here.", "by": "jonathan", "when": "2026-12-09T20:00:00Z", "check": None, "kept": None, "rule": None,
+    out["notes"] = [{"id": "N1", "at": 20.0, "words": "Slow down here.", "by": "jonathan", "when": "2026-12-09T20:00:00Z", "check": "check-1", "of": {"make": "make-1", "cut": "cut-2.mp4"}, "kept": None, "rule": None,
                      "proposed": {"keep": True, "words": "Hold each screen for two seconds.", "why": "x", "check": "timing"}}]
     return out
 

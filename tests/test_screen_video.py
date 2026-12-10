@@ -112,7 +112,7 @@ def test_the_row_with_no_make_offers_the_button():
 
 def test_the_row_with_no_make_and_no_way_to_make_shows_the_reason():
     out = demo_row(a_video(can_make=False, why_not="ffmpeg is not installed here"))["screen"]
-    assert 'btn pri off' in out and "ffmpeg is not installed here" in text(out)
+    assert 'btn pri vd-c off" aria-disabled="true"' in out and "ffmpeg is not installed here" in text(out)
 
 
 def test_the_button_posts_the_make_and_opens_the_video_screen():
@@ -273,7 +273,7 @@ def test_draw_the_cut_posts_the_render_step():
 def test_adding_a_note_posts_its_time_and_words_and_needs_words():
     a = cut_answer()
     out = video_screen(a, [typed("note-at", "0:41"), typed("note-words", "Cut this"), vd("note-add")])
-    assert posts(out) == [("/api/video/note", {"at": "0:41", "words": "Cut this"})]
+    assert posts(out) == [("/api/video/note", {"at": "0:41", "words": "Cut this", "check": "check-1"})]
     none = video_screen(a, [typed("note-at", "0:41"), vd("note-add")])
     assert posts(none) == [] and "Write the note" in text(none["screen"])
 
@@ -380,7 +380,7 @@ def test_team_notes_belong_to_the_cut_and_the_check_they_were_written_against():
     out = video_screen(cut_answer(check=foreign, notes=[TEAM, elsewhere]))["screen"]
     another = out[out.index("Check another video"):]
     assert "About another video" in another and "Slow down here" not in another and 'data-vd="jump"' not in another
-    assert "Slow down here" not in out[:out.index("Check another video")]
+    assert "Slow down here" in out[:out.index("Check another video")]   # it belongs to the cut it was written against, whichever check is newest
 
 
 def test_a_note_added_on_a_cut_with_a_check_sends_that_checks_id():
@@ -418,11 +418,11 @@ def test_the_row_link_is_a_link_the_keyboard_opens():
 
 
 def test_typing_does_not_draw_the_screen_or_touch_the_video_element():
-    steps = [{"eval": "window.__p = document.getElementById('vd-player'); !!window.__p"}, typed("note-words", "Slow"), typed("line:L1", "x"),
+    steps = [{"eval": "window.__p = document.getElementById('vd-player'); !!window.__p"}, typed("note-words", "Zzyzx"), typed("line:L1", "x"),
              {"eval": "document.getElementById('vd-player') === window.__p"}]
     out = video_screen(cut_answer(), steps)
     assert out["values"][0] is True and out["values"][-1] is True
-    assert "Slow" not in out["screen"]   # the field's value lives in state; nothing was drawn
+    assert "Zzyzx" not in out["screen"]   # the field's value lives in state; nothing was drawn
     out = video_screen(cut_answer(), [steps[0], vd("rules-fold"), steps[-1]])
     assert out["values"][-1] is False   # the probe does see a drawing
 
@@ -451,7 +451,7 @@ def test_dimmed_buttons_say_so_and_the_labels_are_there():
 
 def test_a_note_row_is_not_a_button_around_other_buttons_its_time_is_the_button():
     out = video_screen(cut_answer())["screen"]
-    assert not re.search(r'class="vd-note[^"]*" role=', out) and re.search(r'class="vd-at vd-c" role="button"[^>]*data-vd="jump" data-at="12.0"', out)
+    assert not re.search(r'class="vd-note[^"]*" role=', out) and re.search(r'class="vd-at vd-c" role="button"[^>]*data-vd="jump" data-at="12"', out)
 
 
 def test_the_row_shows_the_servers_refusal_to_make_and_the_makes_own_error():
