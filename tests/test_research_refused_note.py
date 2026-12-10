@@ -10,7 +10,7 @@ from gatekeeper.copy import Copy, install_slip
 from gatekeeper.gatekeeper import Gatekeeper
 from gatekeeper.store import same_snapshot
 from gatekeeper.sync import export_records, pull
-from test_changes import C, L, MAYA, World, first, kinds_in, links_in, snap
+from test_changes import C, L, JONATHAN, World, first, kinds_in, links_in, snap
 from test_research_notes import IDEA, NOTE1, V1, V2, add_note, citing, helper_slip_text
 
 V3 = "version-laptop-v3"
@@ -18,8 +18,8 @@ V3 = "version-laptop-v3"
 
 def third(*notes):
     """Version 3 replaces version 2, which kept the matching table and the texts."""
-    return build_statement(MAYA, "laptop", V3, IDEA, "Texts only, one table.", "keep it small", V2,
-                           ("choice-laptop-matching", "choice-laptop-texts"), (), [], based_on=notes)
+    return build_statement(JONATHAN, "laptop", V3, IDEA, "Keyboard row only, one table.", "keep it small", V2,
+                           ("choice-laptop-history", "choice-laptop-keyboardrow"), (), [], based_on=notes)
 
 
 @pytest.fixture
@@ -46,7 +46,7 @@ def test_a_change_citing_a_note_this_copy_refused_is_taken_and_replay_and_rebuil
     assert links_in(laptop, "BASED_ON") == [(V2, NOTE1), (V3, NOTE1)]
     arrivals = send(world, laptop, cloud)
     by_seq = {a.origin_seq: a for a in arrivals}
-    assert by_seq[1].outcome == "received"  # Maya's first version
+    assert by_seq[1].outcome == "received"  # Jonathan's first version
     note = by_seq[2]  # the helper's note, before the newer slip reached the cloud
     assert note.outcome == "refused", note
     assert [by_seq[s].outcome for s in (3, 4)] == ["received", "received"]  # the two changes that cite it

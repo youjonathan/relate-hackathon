@@ -5,7 +5,6 @@
 // "Scripted reply"; nothing is sent anywhere and every write goes to the page's in-memory store. ESM; no outside
 // library; nothing here touches the page until startTry runs, so node can import it for its tests.
 
-const HINT = 'Ask about the plan, or ask for a change';   // the dock's box words (talk-dock.js HINT): a held stand-in, blank in this mode
 const TAG = 'Scripted reply';
 const NO_SCREEN = /^#\/(demo|research)/;   // the Demo and Research screens, which this page does not have
 // A feed button Try mode leaves out: a link to a screen the page does not have, and every reply button except the recorded choices of the tap beat (`keep`),
@@ -121,7 +120,7 @@ export async function startTry(api) {
     throw new Error('Try it yourself is not ready: its story does not have the three beats (ask, confirm, tap) in that order.');
   }
   const keep = new Set((tap.choices || []).map((c) => pairOf(tap.message, c.button)));   // the reply buttons that have a recording behind them
-  const held = [...(story.held || []).map((h) => h.text), HINT].filter((t) => typeof t === 'string' && t !== '');
+  const held = [...(story.held || []).map((h) => h.text)].filter((t) => typeof t === 'string' && t !== '');
 
   const who = (story.person && story.person.display) || 'the person';   // `person` is an object: {id, name, display}
   const { signs, alsoShows, alsoText } = statementsOf(confirm);
@@ -293,7 +292,7 @@ export async function startTry(api) {
     ['ask', 'Tell All-Nighter the decision'],
     ['confirm', 'Confirm it'],
     ['watch', 'Watch the helpers hear it'],
-    ['tap', 'Answer “Who takes Texts?”'],
+    ['tap', 'Answer “Who takes Keyboard row?”'],
     ['queries', 'Open Queries']
   ];
   function stateOf(id) {   // 'now', 'done' or 'next'

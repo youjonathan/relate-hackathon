@@ -195,7 +195,7 @@ def remark(trio, copy, n="r1", text="hello"):
 def sign_version(trio, copy, version, replaces, adds=(), stays=()):
     trio.change(copy, build_statement(
         PERSON[copy], copy, version, IDEA, f"sentence of {version}", "a reason", replaces, stays, [], adds,
-        "Shift Match" if not replaces else None))
+        "Clipboard" if not replaces else None))
 
 
 def test_the_upgrade_is_an_owner_signed_record_and_the_kinds_are_in_force(trio):
@@ -493,7 +493,7 @@ def old_kinds_copy(tmp_path):
     keys.save_public_key(pub, key.parent / "owner.pub")
     home = start.Home(tmp_path / "kit")
     home.root.mkdir()
-    init_copy(home.copy, "maya-laptop", key.parent / "owner.pub", TEAM_FILE)
+    init_copy(home.copy, "jonathan-laptop", key.parent / "owner.pub", TEAM_FILE)
     newer = tmp_path / "team-newer.toml"
     newer.write_text(newer_text())
     return home, key, newer
@@ -503,7 +503,7 @@ def test_start_offers_the_upgrade_says_what_it_adds_and_yes_upgrades(tmp_path, m
     home, key, newer = old_kinds_copy(tmp_path)
     monkeypatch.setattr(start, "TEAM_KINDS", newer)
     upgrade_plan = start.pending_upgrade(home)
-    assert upgrade_plan is not None and start.check_copy(home, "maya-laptop", None) is True
+    assert upgrade_plan is not None and start.check_copy(home, "jonathan-laptop", None) is True
     asked = []
     monkeypatch.setattr(start, "need_terminal", lambda why: None)
     monkeypatch.setattr(start, "ask", lambda prompt: asked.append(prompt) or "yes")
@@ -537,7 +537,7 @@ def test_start_refuses_a_file_that_does_more_than_add_with_the_reason(tmp_path, 
                                           'fields = ["title", "text", "more"]\n\n# one version', 1))
     monkeypatch.setattr(start, "TEAM_KINDS", newer)
     with pytest.raises(start.StartError) as e:
-        start.check_copy(home, "maya-laptop", None)
+        start.check_copy(home, "jonathan-laptop", None)
     flat = " ".join(str(e.value).split())
     assert "older kinds file" in flat and "field more is added to the existing kind Idea" in flat
     assert "Nothing was changed" in flat and "new --home" in flat
@@ -550,7 +550,7 @@ def test_a_copy_that_already_has_the_repos_kinds_in_force_is_not_offered_anythin
     owner = keys.load_private_key(key, "pw")
     assert gk.upgrade_kinds(newer.read_bytes(), owner).outcome == "accepted"
     gk.close()
-    assert start.pending_upgrade(home) is None and start.check_copy(home, "maya-laptop", None) is True
+    assert start.pending_upgrade(home) is None and start.check_copy(home, "jonathan-laptop", None) is True
 
 
 # ---- a copy made before this feature existed -----------------------------------------------------
@@ -567,19 +567,19 @@ args = json.loads(sys.argv[1])
 home = start.Home(Path(args["home"]))
 owner = keys.load_private_key(Path(args["key"]), None)
 home.root.mkdir(parents=True, exist_ok=True)
-start.make_copy(home, "maya-laptop", Path(args["pub"]))           # start's own copy-making path
+start.make_copy(home, "jonathan-laptop", Path(args["pub"]))           # start's own copy-making path
 copy = copy_mod.Copy.open(home.copy)
 carrier_private, carrier_public = keys.generate_keypair()
 pk = passkeys.SoftwarePasskey()
-text = slips.person_slip_text("maya", keys.public_key_b64(carrier_public), copy.name,
+text = slips.person_slip_text("jonathan", keys.public_key_b64(carrier_public), copy.name,
         passkeys.b64u_encode(pk.public_key_spki_der), passkeys.b64u_encode(pk.credential_id),
         args["origin"], copy.kinds).encode()
 copy_mod.install_slip(copy, text, keys.sign(owner, text))
-copy_mod.store_helper_key(copy, "maya", carrier_private)
+copy_mod.store_helper_key(copy, "jonathan", carrier_private)
 with Gatekeeper.open(home.copy) as gk:
-    st = build_statement("maya", copy.name, "version-maya-laptop-v1", "idea-maya-laptop-i1", "first", "why", "", (), (),
-                         [("choice-maya-laptop-a", "version-maya-laptop-v1", "Part A")], "Shift Match")
-    out = gk.submit_change("maya", st, pk.assertion(st.encode(), args["origin"]), passkeys.b64u_encode(pk.credential_id))
+    st = build_statement("jonathan", copy.name, "version-jonathan-laptop-v1", "idea-jonathan-laptop-i1", "first", "why", "", (), (),
+                         [("choice-jonathan-laptop-a", "version-jonathan-laptop-v1", "Part A")], "Clipboard")
+    out = gk.submit_change("jonathan", st, pk.assertion(st.encode(), args["origin"]), passkeys.b64u_encode(pk.credential_id))
     assert out.outcome == "accepted", out
 pem = pk._private.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
                                serialization.NoEncryption()).decode()
@@ -633,11 +633,11 @@ def test_a_copy_made_by_the_code_before_this_feature_takes_a_newer_kinds_file_an
     slips_before = sorted(p.name for p in (copy_dir / "slips").iterdir())
     with Gatekeeper.open(copy_dir) as gk:
         before = gk.snapshot()
-        st = build_statement("maya", "maya-laptop", "version-maya-laptop-v2", "idea-maya-laptop-i1", "second", "why",
-                             "version-maya-laptop-v1", ["choice-maya-laptop-a"], [], [], None)
-        out = gk.submit_change("maya", st, pk.assertion(st.encode(), ORIGIN), passkeys.b64u_encode(pk.credential_id))
+        st = build_statement("jonathan", "jonathan-laptop", "version-jonathan-laptop-v2", "idea-jonathan-laptop-i1", "second", "why",
+                             "version-jonathan-laptop-v1", ["choice-jonathan-laptop-a"], [], [], None)
+        out = gk.submit_change("jonathan", st, pk.assertion(st.encode(), ORIGIN), passkeys.b64u_encode(pk.credential_id))
         assert out.outcome == "accepted", out
-        assert any(i["id"] == "choice-maya-laptop-a" for i in gk.snapshot()["items"])
+        assert any(i["id"] == "choice-jonathan-laptop-a" for i in gk.snapshot()["items"])
     assert sorted(p.name for p in (copy_dir / "slips").iterdir()) == slips_before
     Gatekeeper.rebuild(copy_dir)
     with Gatekeeper.open(copy_dir) as gk:
@@ -802,10 +802,10 @@ def test_the_step_rule(trio):
 def test_a_saved_session_with_a_damaged_slip_signature_fails_at_once_with_that_reason(tmp_path):
     folder = tmp_path / "saved"
     shutil.copytree(REPO / "demo" / "sessions" / "example", folder)
-    sig = next(folder.glob("slips/theo-helper.*.toml.sig"))
+    sig = next(folder.glob("slips/matthew-helper.*.toml.sig"))
     sig.write_text("AAAA" + sig.read_text()[4:])
     with pytest.raises(session.SessionError, match="slip signature does not verify against the owner's key"):
-        session.play(folder, tmp_path / "play", copy="maya")
+        session.play(folder, tmp_path / "play", copy="jonathan")
 
 
 def test_start_signs_the_next_helper_slip_version_when_the_installed_one_lists_other_lines(trio):
@@ -924,7 +924,7 @@ def test_stop_up_says_how_to_carry_on_when_the_process_is_not_that_up(tmp_path):
 def test_run_restarts_a_running_up_only_when_a_slip_was_installed_in_the_run():
     import inspect
     src = inspect.getsource(start.run)
-    assert "if up is not None and jobs:" in src and src.index("stop_up(home)") < src.index("start_up(home, copy, helper, project)")
+    assert "if up is not None and jobs:" in src and src.index("stop_up(home)") < src.index("start_up(home, copy, helper, project")
 
 
 def test_a_bigger_file_the_copy_took_from_a_teammate_is_nothing_to_do_in_start(tmp_path, monkeypatch):
@@ -935,7 +935,7 @@ def test_a_bigger_file_the_copy_took_from_a_teammate_is_nothing_to_do_in_start(t
     assert gk.upgrade_kinds(bigger.read_bytes(), keys.load_private_key(key, "pw")).outcome == "accepted"
     gk.close()
     monkeypatch.setattr(start, "TEAM_KINDS", newer)       # the repo's file is the smaller one
-    assert start.pending_upgrade(home) is None and start.check_copy(home, "maya-laptop", None) is True
+    assert start.pending_upgrade(home) is None and start.check_copy(home, "jonathan-laptop", None) is True
 
 
 def test_a_bigger_file_the_copy_took_is_already_in_force_for_the_command_and_exit_0(tmp_path, capsys):

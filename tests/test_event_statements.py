@@ -29,7 +29,7 @@ from gatekeeper.sync import sync
 from gatekeeper.tampered import TamperedGatekeeper
 from test_always_on import items_of, log_entries, wait_for, ups  # noqa: F401  (ups is a fixture)
 from test_app_writes import App, Page, free_port
-from test_changes import C, L, MAYA, ORIGIN, TEAM_FILE, World, b64, first, kinds_in, links_in, snap
+from test_changes import C, L, JONATHAN, ORIGIN, TEAM_FILE, World, b64, first, kinds_in, links_in, snap
 from test_demo_statements import (ASSERTION, CAL, IDEA, MATCHING, NOOR, S1, S2, SIGNIN, Noor, apart,
                                   arrive_idea, assert_one_graph, forge, items, old_world,
                                   kinds_without, NEWER_THAN_THE_DEMO, older_kinds, run_text, steps_text, sync_both, with_demo,
@@ -53,7 +53,7 @@ ANS1, ANS2, ANS3 = "answers-laptop-a1", "answers-laptop-a2", "answers-laptop-a3"
 DEADLINE = ("2026-12-12T02:00:00Z", "Dec 11, 2026 @ 6:00pm PST")
 
 
-def event_text(event_id=EV1, lines=None, items_=None, replaces="", person=MAYA, copy="laptop",
+def event_text(event_id=EV1, lines=None, items_=None, replaces="", person=JONATHAN, copy="laptop",
                name="Relate Hackathon", sources=None, deadline=DEADLINE):
     return build_event(
         person, copy, event_id, name, [SRC] if sources is None else sources,
@@ -61,7 +61,7 @@ def event_text(event_id=EV1, lines=None, items_=None, replaces="", person=MAYA, 
         replaces, *(deadline or ("", "")))
 
 
-def answers_text(answers=ANS1, marks=None, replaces="", event_id=EV1, idea=IDEA, person=MAYA,
+def answers_text(answers=ANS1, marks=None, replaces="", event_id=EV1, idea=IDEA, person=JONATHAN,
                  copy="laptop"):
     marks = [(CAL, LN1), (S1, IT1)] if marks is None else marks
     return build_answers(person, copy, answers, idea, event_id, marks, replaces)
@@ -86,13 +86,13 @@ def test_an_event_statement_builds_to_canonical_text_and_parses_back():
     assert passkeys.is_canonical(text.encode())
     d = json.loads(text)
     assert d == {
-        "what": "event", "person": MAYA, "copy": "laptop", "event": EV1, "replaces": "",
+        "what": "event", "person": JONATHAN, "copy": "laptop", "event": EV1, "replaces": "",
         "name": "Relate Hackathon", "deadline": DEADLINE[0], "deadline_words": DEADLINE[1],
         "sources": ["|".join(SRC)], "lines": ["|".join(L1), "|".join(L2)],
         "items": ["|".join(I1)]}
     st = demo.parse_statement(text)
     assert isinstance(st, event.EventStatement) and (st.person, st.copy, st.event) == (
-        MAYA, "laptop", EV1)
+        JONATHAN, "laptop", EV1)
     assert [e.id for e in st.lines] == [LN1, LN2] and st.lines[1].words == L2[4]
     assert st.sources[0].address == "https://example.org/rules"
     assert event.to_text(st) == text and event.parse_event(text) == st
@@ -116,7 +116,7 @@ def test_an_event_may_have_no_deadline_no_lines_and_no_items_and_an_empty_addres
 def test_an_answers_statement_builds_to_canonical_text_and_parses_back():
     text = answers_text()
     assert json.loads(text) == {
-        "what": "answers", "person": MAYA, "copy": "laptop", "answers": ANS1, "idea": IDEA,
+        "what": "answers", "person": JONATHAN, "copy": "laptop", "answers": ANS1, "idea": IDEA,
         "event": EV1, "replaces": "", "marks": [f"{CAL}|{LN1}", f"{S1}|{IT1}"]}
     st = demo.parse_statement(text)
     assert isinstance(st, event.AnswersStatement) and st.marks == ((CAL, LN1), (S1, IT1))
@@ -275,24 +275,24 @@ def test_the_sources_and_the_line_ids_must_fit_the_text_limit():
     long = "line-laptop-" + "a" * 52
     ids = [long[:-2] + f"{i:02}" for i in range(30)]
     with pytest.raises(DemoError, match="too long to keep"):
-        build_event(MAYA, "laptop", EV1, "n", [SRC], [(i, "devpost", "25", "Creativity",
+        build_event(JONATHAN, "laptop", EV1, "n", [SRC], [(i, "devpost", "25", "Creativity",
                                                       L1[4]) for i in ids], [])
     with pytest.raises(DemoError, match="too long to keep"):
-        build_event(MAYA, "laptop", EV1, "n", [(f"k{i}", "2026-12-03", SHA, "a" * 500)
+        build_event(JONATHAN, "laptop", EV1, "n", [(f"k{i}", "2026-12-03", SHA, "a" * 500)
                                                for i in range(5)], [], [])
 
 
 def test_the_builders_refuse_what_the_parser_would():
     with pytest.raises(DemoError):
-        build_event(MAYA, "laptop", EV1, "a|b", [SRC], [], [])
+        build_event(JONATHAN, "laptop", EV1, "a|b", [SRC], [], [])
     with pytest.raises(DemoError):
-        build_event(MAYA, "laptop", EV1, "n", [SRC], [(LN1, "devpost", "25", "Creativity")], [])
+        build_event(JONATHAN, "laptop", EV1, "n", [SRC], [(LN1, "devpost", "25", "Creativity")], [])
     with pytest.raises(DemoError):
-        build_event(MAYA, "laptop", EV1, "n", [SRC], [], [], deadline="soon", deadline_words="x")
+        build_event(JONATHAN, "laptop", EV1, "n", [SRC], [], [], deadline="soon", deadline_words="x")
     with pytest.raises(DemoError):
-        build_answers(MAYA, "laptop", ANS1, IDEA, EV1, [(CAL,)])
+        build_answers(JONATHAN, "laptop", ANS1, IDEA, EV1, [(CAL,)])
     with pytest.raises(DemoError):
-        build_answers(MAYA, "laptop", ANS1, IDEA, EV1, [("a|b", LN1)])
+        build_answers(JONATHAN, "laptop", ANS1, IDEA, EV1, [("a|b", LN1)])
 
 
 def test_the_demo_statements_deadline_key_is_untouched():
@@ -421,7 +421,7 @@ def test_an_event_is_written_in_one_batch(world):
     assert json.loads(e["fields"]["sources"]) == ["|".join(SRC)]
     assert json.loads(e["fields"]["line_order"]) == [LN1, LN2]
     assert json.loads(e["fields"]["item_order"]) == [IT1]
-    assert e["fields"]["at"] == laptop.own_records()[0]["at"] and e["fields"]["created_by"] == MAYA
+    assert e["fields"]["at"] == laptop.own_records()[0]["at"] and e["fields"]["created_by"] == JONATHAN
     ln = items(laptop, LN1)["fields"]
     assert (ln["name"], ln["points"], ln["words"], ln["source"]) == (
         "Creativity", "25", L1[4], "devpost")
@@ -617,7 +617,7 @@ def test_a_helper_cannot_sign_an_event_or_an_answers_list_locally(world):
 
 def test_another_persons_or_copys_statement_is_refused(world):
     laptop = with_event(world)
-    for text in (event_text(EV2, person="theo"), answers_text(person="theo")):
+    for text in (event_text(EV2, person="matthew"), answers_text(person="matthew")):
         out = sign(world, laptop, text)
         assert out.outcome == "invalid" and out.headline == "the statement names another person"
     for text in (event_text("event-cloud-e2", copy="cloud"), answers_text("answers-cloud-a2",
@@ -659,9 +659,9 @@ def test_a_person_with_no_carrier_key_on_this_copy_is_refused(world):
 def test_an_event_statement_is_not_a_change_of_mind_and_the_ops_do_not_cross(world):
     laptop = with_event(world)
     for text in (event_text(EV2), answers_text()):
-        assert laptop.submit_change(MAYA, text, world.sign(text),
+        assert laptop.submit_change(JONATHAN, text, world.sign(text),
                                     world.credential()).outcome == "invalid"
-    assert laptop.submit_person_statement(MAYA, first(), world.sign(first()),
+    assert laptop.submit_person_statement(JONATHAN, first(), world.sign(first()),
                                           world.credential()).outcome == "invalid"
 
 
@@ -673,7 +673,7 @@ def test_a_copy_made_before_the_event_kinds_refuses_both_with_one_plain_line(tmp
         for text in (event_text(), answers_text()):
             with pytest.raises(DemoError, match="this copy's kinds have no Event"):
                 gk.check_person_statement(text)
-            out = gk.submit_person_statement(MAYA, text, pk.assertion(text.encode(), ORIGIN),
+            out = gk.submit_person_statement(JONATHAN, text, pk.assertion(text.encode(), ORIGIN),
                                              passkeys.b64u_encode(pk.credential_id))
             assert out.outcome == "invalid" and "this copy's kinds have no Event" in out.reason
             assert "make the copy again" in out.reason and "\n" not in out.reason
@@ -696,7 +696,7 @@ def test_a_copy_with_no_signed_table_refuses_event_statements(tmp_path):
     root, pk = old_world(tmp_path, unsigned_team_kinds())
     with Gatekeeper.open(root, lock_attempts=2, lock_wait=0.05) as gk:
         text = event_text()
-        out = gk.submit_person_statement(MAYA, text, pk.assertion(text.encode(), ORIGIN),
+        out = gk.submit_person_statement(JONATHAN, text, pk.assertion(text.encode(), ORIGIN),
                                          passkeys.b64u_encode(pk.credential_id))
         assert out.outcome == "invalid" and "no [signed] table" in out.reason
 
@@ -740,14 +740,14 @@ def test_a_statement_too_big_to_sync_is_refused_before_it_is_signed_or_logged(wo
     laptop = world.open(world.laptop)
     from gatekeeper import records
     text = event_text()
-    assert demo.size_problem(text, MAYA, "laptop") is None
+    assert demo.size_problem(text, JONATHAN, "laptop") is None
     monkeypatch.setattr(records, "MAX_RECORD_LINE", 400)
     with pytest.raises(DemoError, match="bytes"):
         laptop.check_person_statement(event_text())
     out = sign(world, laptop, event_text())
     assert out.outcome == "invalid" and out.headline == "the record is too big to share"
     assert kinds_in(laptop, "Event") == [] and len(laptop.own_records()) == 0
-    assert "bytes" in demo.size_problem(answers_text(), MAYA, "laptop")
+    assert "bytes" in demo.size_problem(answers_text(), JONATHAN, "laptop")
 
 
 # ---- the second copy, replay and rebuild ---------------------------------------------------
@@ -819,7 +819,7 @@ def test_a_hand_edited_event_record_is_refused_on_arrival_with_a_refusal_item(wo
         assert arrival.outcome == "refused", arrival
         assert arrival.headline == "the passkey signature does not match this event or answers"
         why = cloud.why_refused(arrival.refusal_id)
-        assert why["step"] == "slip" and why["helper"] == MAYA
+        assert why["step"] == "slip" and why["helper"] == JONATHAN
     assert kinds_in(cloud, "Event") == [] and refusal_id_for("laptop", 2) in kinds_in(cloud, "Refusal")
 
 
@@ -877,7 +877,7 @@ def test_a_bad_carrier_signature_on_an_event_record_is_stopped(world):
     cloud = world.open(world.cloud)
     text = event_text()
     other_key, _ = keys.generate_keypair()
-    rec = make_record(1, "laptop", MAYA, "2026-11-28T10:00:00Z",
+    rec = make_record(1, "laptop", JONATHAN, "2026-11-28T10:00:00Z",
                       {"action": "person_statement", "statement": text,
                        "assertion": world.sign(text), "credential": world.credential()},
                       other_key, {})
@@ -910,7 +910,7 @@ def test_an_answers_list_that_arrives_before_its_event_waits_and_is_taken_in_aft
         assert sign(w, laptop, event_text()).outcome == "accepted"
         idea_rec, event_rec = laptop.own_records()
         assert [cloud.receive(r).outcome for r in (idea_rec, event_rec)] == ["received"] * 2
-        # Noor signs an answers list for Maya's event on the cloud copy, which has read both
+        # Noor signs an answers list for Jonathan's event on the cloud copy, which has read both
         text = answers_text("answers-cloud-a1", marks=[(CAL, LN1)], person=NOOR, copy="cloud")
         assert noor.sign(w, cloud, text).outcome == "accepted"
         ans_rec = cloud.own_records()[0]
@@ -983,7 +983,7 @@ def test_two_copies_that_each_sign_an_event_while_apart_keep_one_graph(world):
     def setup(laptop, cloud, noor):
         assert sign(world, laptop, event_text()).outcome == "accepted"
         sync_both(world, laptop, cloud)
-        # while apart: both replace the same event, and Maya reuses a line
+        # while apart: both replace the same event, and Jonathan reuses a line
         assert sign(world, laptop, event_text(EV2, lines=[L1], replaces=EV1)).outcome == "accepted"
         assert noor.sign(world, cloud, nevent("event-cloud-e2", EV1)).outcome == "accepted"
     laptop, cloud, _ = apart(world, setup)
@@ -1042,7 +1042,7 @@ def test_the_up_operations_sign_and_check_event_and_answers_statements(world, up
     laptop = ups(world.laptop, world.shared, L, every="30").ready()
     cloud = ups(world.cloud, world.shared, C, every="0.3").ready()
     first_text = first()
-    assert laptop.call({"op": "change", "person": MAYA, "statement": first_text,
+    assert laptop.call({"op": "change", "person": JONATHAN, "statement": first_text,
                         "assertion": world.sign(first_text), "credential": world.credential()}
                        )["outcome"]["outcome"] == "accepted"
     ev = event_text()
@@ -1050,14 +1050,14 @@ def test_the_up_operations_sign_and_check_event_and_answers_statements(world, up
         "ok": True, "checked": {"what": "event", "item": EV1}}
     bad = laptop.call({"op": "check_statement", "statement": answers_text()})
     assert bad["ok"] is False and "no event" in bad["error"]
-    answer = laptop.call({"op": "person_statement", "person": MAYA, "statement": ev,
+    answer = laptop.call({"op": "person_statement", "person": JONATHAN, "statement": ev,
                           "assertion": world.sign(ev), "credential": world.credential()})
     assert answer["ok"] and answer["outcome"]["outcome"] == "accepted", answer
     wait_for(lambda: cloud.call({"op": "status"})["status"]["positions"].get("laptop") == 2,
              "the cloud copy to hear the event", timeout=25)
     ans = answers_text(marks=[(CAL, LN1)])
     assert laptop.call({"op": "check_statement", "statement": ans})["ok"] is True
-    answer = laptop.call({"op": "person_statement", "person": MAYA, "statement": ans,
+    answer = laptop.call({"op": "person_statement", "person": JONATHAN, "statement": ans,
                           "assertion": world.sign(ans), "credential": world.credential()})
     assert answer["outcome"]["outcome"] == "accepted", answer
     wait_for(lambda: cloud.call({"op": "status"})["status"]["positions"].get("laptop") == 3,
@@ -1089,9 +1089,9 @@ def test_an_event_record_is_described_in_plain_words():
         return {"action": {"action": "person_statement", "statement": text,
                            "assertion": dict(ASSERTION), "credential": "c"}}
     assert session.describe(plain(event_text())) == \
-        f'Maya confirms the event "Relate Hackathon" (2 scoring lines, 1 required items)'
+        f'Jonathan confirms the event "Relate Hackathon" (2 scoring lines, 1 required items)'
     assert session.describe(plain(answers_text())) == \
-        "Maya marks what answers each scoring line (2 marks)"
+        "Jonathan marks what answers each scoring line (2 marks)"
     assert session.describe(plain("junk")) == "a person's statement"
 
 
@@ -1107,20 +1107,20 @@ def test_a_copy_made_with_the_old_team_kinds_takes_the_upgrade_and_then_signs_an
     root = init_copy(tmp_path / "old", "laptop", tmp_path / "owner.pub", old_file)
     copy = Copy.open(root)
     pk, (carrier, carrier_pub) = passkeys.SoftwarePasskey(), keys.generate_keypair()
-    data = (f'helper = "{MAYA}"\nversion = 1\nkey = "{b64(carrier_pub)}"\ncopy = "laptop"\n'
+    data = (f'helper = "{JONATHAN}"\nversion = 1\nkey = "{b64(carrier_pub)}"\ncopy = "laptop"\n'
             f'passkey = "{passkeys.b64u_encode(pk.public_key_spki_der)}"\n'
             f'credential = "{passkeys.b64u_encode(pk.credential_id)}"\norigin = "{ORIGIN}"\n'
             'allow = ["add Choice (text, title)"]\n').encode()
     install_slip(copy, data, keys.sign(owner, data))
-    store_helper_key(copy, MAYA, carrier)
+    store_helper_key(copy, JONATHAN, carrier)
     cred = passkeys.b64u_encode(pk.credential_id)
 
     def sign_with(gk, text):
-        return gk.submit_person_statement(MAYA, text, pk.assertion(text.encode(), ORIGIN), cred)
+        return gk.submit_person_statement(JONATHAN, text, pk.assertion(text.encode(), ORIGIN), cred)
 
     with Gatekeeper.open(root, lock_attempts=2, lock_wait=0.05) as gk:
         t1 = first()
-        assert gk.submit_change(MAYA, t1, pk.assertion(t1.encode(), ORIGIN), cred
+        assert gk.submit_change(JONATHAN, t1, pk.assertion(t1.encode(), ORIGIN), cred
                                 ).outcome == "accepted"
         ds = steps_text()
         assert sign_with(gk, ds).outcome == "accepted"  # the demo works on the old kinds
@@ -1167,9 +1167,9 @@ def test_event_and_answers_drafts_are_challenged_and_signed_as_person_statements
     try:
         app = App(w, up, page)
         v1, parts = app.first_signed()
-        calendar = parts[0]
-        draft_demo = page.post("/api/demo/drafts", {"steps": [{"text": "Open the calendar",
-                                                              "parts": [calendar]}]})[1]
+        saver = parts[0]
+        draft_demo = page.post("/api/demo/drafts", {"steps": [{"text": "Open the background saver",
+                                                              "parts": [saver]}]})[1]
         app.signed(draft_demo["id"])
         step = json.loads(draft_demo["statement"])["steps"][0].split("|")[0]
         idea_id = page.get("/api/demo")[1]["idea"]
@@ -1183,10 +1183,10 @@ def test_event_and_answers_drafts_are_challenged_and_signed_as_person_statements
         status, refused = page.post("/api/drafts/event-laptop-d1/preview")
         assert status == 422 and "no preview" in refused["reason"]
         shown = app.confirm("event-laptop-d1")
-        assert shown["statement"] == ev and shown["person"] == MAYA
+        assert shown["statement"] == ev and shown["person"] == JONATHAN
         status, out = app.sign("event-laptop-d1")
         assert status == 200 and out["outcome"] == "accepted", out
-        ans = answers_text("answers-laptop-d1", marks=[(calendar, LN1), (step, IT1)],
+        ans = answers_text("answers-laptop-d1", marks=[(saver, LN1), (step, IT1)],
                            idea=idea_id, event_id="event-laptop-d1")
         put_draft(w, ans, "answers-laptop-d1")
         status, listed = page.get("/api/drafts")
@@ -1195,7 +1195,7 @@ def test_event_and_answers_drafts_are_challenged_and_signed_as_person_statements
         status, out = app.sign("answers-laptop-d1")
         assert status == 200 and out["outcome"] == "accepted", out
         # a draft that no longer fits is refused at challenge, before any passkey
-        put_draft(w, answers_text("answers-laptop-d2", marks=[(calendar, "line-laptop-none")],
+        put_draft(w, answers_text("answers-laptop-d2", marks=[(saver, "line-laptop-none")],
                                   idea=idea_id, event_id="event-laptop-d1"), "answers-laptop-d2")
         status, refused = page.post("/api/drafts/answers-laptop-d2/challenge")
         assert status == 409 and refused["ok"] is False

@@ -1,0 +1,325 @@
+# stand-in words (picks page): the rule words, reasons and names in this file
+# Made by tools/video/make_starter.py from the mined video feedback.
+
+names_to_flag = ["John Doe", "Jane Doe", "Acme", "Lorem ipsum", "Foo Bar", "Company Name"]
+team_next = 1
+
+[[rule]]
+id = "R1"
+words = "Real-looking over drawn: real apps, real devices, real props, real images; a thing must read as what it is at first glance"
+why = "Viewers trust what looks real at first glance, and a drawn stand-in reads as fake."
+check = "frames"
+on = true
+scope = "any team"
+source = "starter"
+pieces = 38
+
+[[rule]]
+id = "R2"
+words = "Choose from drafts you can see side by side, several and contrasting, then less rough, then polish"
+why = "Seeing several different drafts side by side is how a team chooses; one draft at a time hides the choice."
+check = "eye"
+on = true
+scope = "any team"
+source = "starter"
+pieces = 37
+
+[[rule]]
+id = "R3"
+words = "The maker approves the words; once the script is final, pictures follow it word for word, and the maker's own sentences stay"
+why = "The maker owns the words, so a script that changes after approval breaks trust."
+check = "transcript"
+on = true
+scope = "any team"
+source = "starter"
+pieces = 37
+
+[[rule]]
+id = "R4"
+words = "The night sky and the moon: visible, realistic, kind, part of the brand, handing into the app"
+why = "The moon is part of the brand and has to look right and kind."
+check = "frames"
+on = false
+scope = "taste"
+source = "starter"
+pieces = 33
+
+[[rule]]
+id = "R5"
+words = "References are for borrowing elements, not copying, and each must be studied closely"
+why = "A reference gives elements to borrow, never a film to copy, and only after a close look."
+check = "eye"
+on = true
+scope = "any team"
+source = "starter"
+pieces = 32
+
+[[rule]]
+id = "R6"
+words = "Nothing may look AI-made: no default AI fonts, names, interfaces, drawings or objects"
+why = "Anything that looks AI-made makes the whole film feel cheap."
+check = "frames"
+on = true
+scope = "any team"
+source = "starter"
+pieces = 31
+
+[[rule]]
+id = "R7"
+words = "One video: script and pictures are planned together and serve one core promise"
+why = "One film with one core promise holds together; two plans pull it apart."
+check = "transcript"
+on = true
+scope = "any team"
+source = "starter"
+pieces = 30
+
+[[rule]]
+id = "R8"
+words = "A human voice: silent videos and AI voices lose the viewer"
+why = "A human voice carries the film; silence or a synthetic voice loses the viewer."
+check = "code:voice"
+on = true
+scope = "any team"
+source = "starter"
+pieces = 28
+
+[[rule]]
+id = "R9"
+words = "An intentional, restrained frame: fewer colours, sharp white, every object chosen and well placed, tidy but full"
+why = "A restrained frame looks chosen: few colours, every object placed on purpose."
+check = "frames"
+on = false
+scope = "taste"
+source = "starter"
+pieces = 27
+
+[[rule]]
+id = "R10"
+words = "One consistent typography across the whole film, distinctive and not a default face"
+why = "One distinctive typeface across the film looks designed; many default faces look assembled."
+check = "frames"
+on = true
+scope = "any team"
+source = "starter"
+pieces = 25
+
+[[rule]]
+id = "R11"
+words = "Camera and motion with intent: close on one thing then pull back, zoom to what matters, clicks like one confident hand"
+why = "Camera moves and clicks should look like one confident hand with a reason for each move."
+check = "timing"
+on = true
+scope = "any team"
+source = "starter"
+pieces = 25
+
+[[rule]]
+id = "R12"
+words = "A creative, visual launch film that still shows the real product, built around its biggest features only"
+why = "The film should be creative and still show the real product, built on the biggest features only."
+check = "code:length"
+on = true
+scope = "any team"
+source = "starter"
+pieces = 23
+
+[[rule]]
+id = "R13"
+words = "Believable, varied example content: real-sounding names, not the AI-default ones, more than one example project"
+why = "Believable, varied examples show the product works for more than one case."
+check = "transcript"
+on = true
+scope = "any team"
+source = "starter"
+pieces = 21
+
+[[rule]]
+id = "R14"
+words = "Pacing: leave text up long enough to read, start slow then speed up hard, and don't let finished things linger"
+why = "Text has to stay up long enough to read, and the film should start slow and speed up."
+check = "timing"
+on = true
+scope = "any team"
+source = "starter"
+pieces = 20
+
+[[rule]]
+id = "R15"
+words = "Polish to a professional, sleek, Apple-like finish"
+why = "A professional, sleek finish is what separates a launch film from a draft."
+check = "eye"
+on = false
+scope = "taste"
+source = "starter"
+pieces = 19
+
+[[rule]]
+id = "R16"
+words = "Seamless transitions: no pause, white flash, jump in background, or something showing through"
+why = "A pause, a white flash or a jump in the background breaks the flow between moments."
+check = "code:cuts"
+on = true
+scope = "any team"
+source = "starter"
+pieces = 18
+
+[[rule]]
+id = "R17"
+words = "Research the craft before making: how launch films are written and made, and the tools for it"
+why = "Knowing how launch films are written and made comes before making one."
+check = "eye"
+on = true
+scope = "any team"
+source = "starter"
+pieces = 17
+
+[[rule]]
+id = "R18"
+words = "Show, don't tell: each line gets a picture of the idea, not the words of it on screen"
+why = "A picture of the idea works better than the idea written on the screen."
+check = "transcript"
+on = true
+scope = "any team"
+source = "starter"
+pieces = 15
+
+[[rule]]
+id = "R19"
+words = "Do not show the same app screen over and over; each moment needs something new to look at"
+why = "The same app screen shown again and again gives the viewer nothing new to look at."
+check = "code:repeat"
+on = true
+scope = "any team"
+source = "starter"
+pieces = 13
+
+[[rule]]
+id = "R20"
+words = "Script lines must sound written by a person: whole spoken sentences, no hedges, no short choppy fragments, no formula patterns"
+why = "Lines that sound written by a person need whole sentences, no hedges and no choppy runs."
+check = "code:script"
+on = true
+scope = "any team"
+source = "starter"
+pieces = 13
+
+[[rule]]
+id = "R21"
+words = "If people are filmed: real use, no acted panic or cliché reactions, no shots too hard to film"
+why = "People on screen should be really using the thing, never acting panic or cliche reactions."
+check = "frames"
+on = true
+scope = "any team"
+source = "starter"
+pieces = 13
+
+[[rule]]
+id = "R22"
+words = "Hook the viewer in the first 30 seconds"
+why = "A viewer decides in the first 30 seconds whether to keep watching."
+check = "code:hook"
+on = true
+scope = "any team"
+source = "starter"
+pieces = 12
+
+[[rule]]
+id = "R23"
+words = "Few words and few things on screen at once; nobody reads a text-heavy frame"
+why = "Nobody reads a frame full of text, so each frame holds few words and few things."
+check = "frames"
+on = true
+scope = "any team"
+source = "starter"
+pieces = 11
+
+[[rule]]
+id = "R24"
+words = "The logo: one standalone, unique symbol rather than set text"
+why = "One standalone symbol is a logo; set text is only a name."
+check = "eye"
+on = false
+scope = "taste"
+source = "starter"
+pieces = 10
+
+[[rule]]
+id = "R25"
+words = "Tell it from a problem the maker really lived, in the maker's own framing"
+why = "A problem the maker really lived, in the maker's own framing, is more believable."
+check = "transcript"
+on = true
+scope = "any team"
+source = "starter"
+pieces = 11
+
+[[rule]]
+id = "R26"
+words = "Look at every render and frame yourself before showing it; check it against the reference"
+why = "Every render and frame gets looked at by a person before anyone is shown it."
+check = "eye"
+on = true
+scope = "any team"
+source = "starter"
+pieces = 9
+
+[[rule]]
+id = "R27"
+words = "Review like a first-time viewer: a fresh reviewer, the whole cut chunk by chunk, a list of what changed"
+why = "A fresh reviewer who knows nothing sees what the maker no longer can."
+check = "eye"
+on = true
+scope = "any team"
+source = "starter"
+pieces = 8
+
+[[rule]]
+id = "R28"
+words = "Plain words a first-time viewer understands: no product jargon, no claims nobody would believe"
+why = "A first-time viewer has to understand the words, with no product jargon or unbelievable claims."
+check = "transcript"
+on = true
+scope = "any team"
+source = "starter"
+pieces = 7
+
+[[rule]]
+id = "R29"
+words = "Same style for matching pieces (continuity)"
+why = "Matching pieces in the same style look like one film."
+check = "frames"
+on = true
+scope = "any team"
+source = "starter"
+pieces = 7
+
+[[rule]]
+id = "R30"
+words = "The app screens filmed must be finished and polished before they are filmed"
+why = "Filming a screen that is not finished puts the unfinished screen in the film."
+check = "frames"
+on = true
+scope = "any team"
+source = "starter"
+pieces = 6
+
+[[rule]]
+id = "R31"
+words = "Once it looks good, fix only what shows; light reviews"
+why = "Once it looks good, only what shows gets fixed, and reviews stay light."
+check = "eye"
+on = true
+scope = "any team"
+source = "starter"
+pieces = 3
+
+[[rule]]
+id = "R32"
+words = "Plan the music with the cut: a beat drop at the turn"
+why = "Music planned with the cut puts the beat drop at the turn of the film."
+check = "timing"
+on = true
+scope = "any team"
+source = "starter"
+pieces = 2

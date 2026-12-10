@@ -50,8 +50,8 @@ NOTES_SHOWN = 6              # the notes listed under one option on the screen
 REFUSED = "All-Nighter would not give a suggestion for this question."
 TOO_LONG = "All-Nighter ran out of room before it finished."
 COULD_NOT = "All-Nighter could not answer. Try again in a minute."
-NO_KEY = ("No assistant is connected: Claude Code on this laptop is not signed in. Open Terminal, run claude once "
-          "and sign in.")  # stand-in words: Jonathan's pick
+NO_KEY = ("Talk needs Claude Code on this laptop. Open Terminal, run claude once "
+          "and sign in.")
 _REFUSED_BY_ASSISTANT = "The assistant declined to write a suggestion for this text."
 _CUT_OFF_BY_ASSISTANT = "The assistant ran out of room before it finished."
 

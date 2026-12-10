@@ -24,15 +24,17 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from gatekeeper import hooks
+from gatekeeper import handout, hooks, switches, taking
 from gatekeeper import start as gk_start
 from gatekeeper.launcher import LAUNCHER, LAUNCHER_PATH
 
-from . import cards, checks, claude, codex, donewhen, layout, merge, plan, power, procs, prompt, safety, summary, usage, workspace
+from . import (cards, checks, claude, codex, donewhen, layout, merge, plan, power, procs, prompt, safety, summary, takenext,
+               usage, workspace)
 from .layout import (DISPLAY, HelperContext, Kit, OvernightError, RunPaths, append_jsonl, find_kit, log,
                      new_run_id, open_run, parse_utc, read_json, run_root, utc_now, write_json)
 
 STAMP = "gatekeeper.overnight.stamp"
+SWITCH_NEXT = "runner_next"
 MAX_HOURS = 24
 STOP_WAIT = 60          # seconds `stop` waits for the runner to finish
 LIVE_EVERY = 60         # seconds between checks that a running helper's part is still in the plan
@@ -182,6 +184,7 @@ def run_lock(run: RunPaths):
             fcntl.flock(held, fcntl.LOCK_UN)
 
 
+TAKING_RETRY = 10  # seconds before a Taking that could not be recorded is tried again
 STOP_TRIES = 5  # how often the checker thread tries to stop one helper's group (`finish` tries on after that)
 STOPPING_LINE = "The run is stopping, so no agent can be added now."
 TIME_UP_LINE = "The run's stop time has passed, so no agent can be added now."
@@ -266,12 +269,25 @@ def cmd_parts(args) -> int:
 
 # ---- start ---------------------------------------------------------------------------------
 
-def _need_settings(args, project, home) -> None:
-    """The three settings have no defaults: one `error:` line says what is missing, with an example."""
+def takes_next_mode(args, project, home) -> bool:
+    """True when the run takes the plan's next ready parts itself: no `--parts` and the switch `runner_next` on for the
+    kit's copy (read as the `overnight` switch is, with the copy folder the kit names)."""
+    if getattr(args, "parts", None):
+        return False
+    try:
+        copy = find_kit(project, home).copy
+    except (OvernightError, OSError):
+        copy = None
+    return switches.is_on(SWITCH_NEXT, copy)
+
+
+def _need_settings(args, project, home, takes_next: bool = False) -> None:
+    """The three settings have no defaults: one `error:` line says what is missing, with an example. With `takes_next` the
+    parts are not a setting: the run takes them itself."""
     idea = getattr(args, "idea", None)
     parts_cmd = layout.command("parts", project, home, idea)
     missing = {}
-    if not getattr(args, "parts", None):
+    if not getattr(args, "parts", None) and not takes_next:
         missing["--parts"] = ("the parts the helpers may work on, by id or exact title, "
                               f"for example --parts \"Add a greeting function\" ({parts_cmd} lists them)")
     if not getattr(args, "until", None):
@@ -291,10 +307,15 @@ def cmd_start(args) -> int:
     """`all-nighter start ...`: checks the settings, makes the run folder and detaches the runner (or
     runs it here with --foreground). Returns the exit code."""
     project, home = _where(args)
-    _need_settings(args, getattr(args, "project", None), getattr(args, "home", None))
+    takes_next = takes_next_mode(args, project, home)
+    _need_settings(args, getattr(args, "project", None), getattr(args, "home", None), takes_next)
     kit = find_kit(project, home)
     if not up_running(kit):
         raise OvernightError(layout.not_running_line(kit.project))
+    if takes_next:
+        for ok, why in (taking.may_record(kit.copy), handout.may_record(kit.copy)):
+            if not ok:
+                raise OvernightError(why)
 
     # the three settings, which have no defaults
     if getattr(args, "modal", False):
@@ -302,12 +323,15 @@ def cmd_start(args) -> int:
     the_plan = plan.read_plan(kit.copy, getattr(args, "idea", None))
     if the_plan["fork"]:
         raise OvernightError("the idea has two current versions: a person must pick a version first")
-    picked, errors = plan.pick(the_plan, list(args.parts))
-    if errors:
-        raise OvernightError("; ".join(errors) + layout.parts_hint(errors, getattr(args, "project", None),
-                                                                  getattr(args, "home", None), getattr(args, "idea", None)))
-    if not picked:
-        raise OvernightError("no part was picked")
+    if takes_next:
+        picked = []
+    else:
+        picked, errors = plan.pick(the_plan, list(args.parts))
+        if errors:
+            raise OvernightError("; ".join(errors) + layout.parts_hint(errors, getattr(args, "project", None),
+                                                                      getattr(args, "home", None), getattr(args, "idea", None)))
+        if not picked:
+            raise OvernightError("no part was picked")
     until = parse_until(args.until)
     cap = usage.parse_cap(args.cap)
     timeout_min = getattr(args, "test_timeout", 20)
@@ -372,6 +396,8 @@ def cmd_start(args) -> int:
         "claude_cmd": claude_cmd, "codex_cmd": codex_cmd, "modal": False, "claude": use_claude,
         "done_when": {p["id"]: items for p in picked if (items := donewhen.accepted_items(kit.home, p["id"]))},
         "checks": checks.on(kit.copy)}
+    if takes_next:
+        settings["takes_next"] = True
     data = {
         "id": run_id, "display_name": DISPLAY, "project": str(kit.project), "home": str(kit.home),
         "copy": str(kit.copy), "mode": kit.mode, "person": kit.person, "settings": settings,
@@ -382,15 +408,20 @@ def cmd_start(args) -> int:
         "refs_at_start": refs_of(kit.project, run_id)}
     write_json(run.run_json, data)
     write_json(run.demo_start, summary.demo_snapshot(kit, settings["idea"]))
-    log(run, f"run {run_id} made: {len(picked)} parts, stops {settings['until']}, cap {_cap_text(cap)}")
+    log(run, f"run {run_id} made: " + ("it takes the plan's next ready parts itself" if takes_next else f"{len(picked)} parts")
+        + f", stops {settings['until']}, cap {_cap_text(cap)}")  # stand-in words (picks page)
 
     # the start line
     stop_cmd = layout.command("stop", getattr(args, "project", None), getattr(args, "home", None))
-    print(f"{DISPLAY} starts now on {len(picked)} part{'' if len(picked) == 1 else 's'} "
-          f"({_names([p['title'] for p in picked])}). It stops {when_text(settings['until'])}, at the cap of "
-          f"{usage.cap_words(cap)}, or when no parts are left.")
+    if takes_next:
+        print(f"{DISPLAY} starts now and takes the plan's next ready parts itself. It stops {when_text(settings['until'])}, "
+              f"at the cap of {usage.cap_words(cap)}, or when no parts are left.")  # stand-in words (picks page)
+    else:
+        print(f"{DISPLAY} starts now on {len(picked)} part{'' if len(picked) == 1 else 's'} "
+              f"({_names([p['title'] for p in picked])}). It stops {when_text(settings['until'])}, at the cap of "
+              f"{usage.cap_words(cap)}, or when no parts are left.")
     if cap["kind"] == "hours":
-        count = min(settings["helpers"], len(picked))  # no more helpers than parts can run at once
+        count = settings["helpers"] if takes_next else min(settings["helpers"], len(picked))  # no more helpers than parts can run at once
         room = count * (until - datetime.now(timezone.utc)).total_seconds() / 3600
         if cap["value"] > room:
             about = _room_text(room)
@@ -510,6 +541,7 @@ class Night:
         self.mark_problem: int | str | None = None    # the last reason the stopping mark could not be written (logged once)
         self.check_guard = threading.Lock()  # one stop check at a time: the checker thread and the merge's own poll share it
         self.cause: str | None = None   # why a "cap" stop came: "usage-cap", "claude-limit" or "codex-limit"
+        self.rights: dict | None = None  # the team's Rights in force, as last read from the copy (`read_rights`)
         self.skipped: set[str] = set()
         self.claim_ok: set[int] = set()
         self.no_codex = False           # no Codex helper starts tonight: its limit, or its hooks check failed
@@ -519,6 +551,13 @@ class Night:
         self.skip_lines: dict[str, str] = {}
         self.last_live = time.monotonic()
         self.usage_line = None
+        self.taking_until: datetime | None = None   # the `until` of the last Taking recorded (takes-next mode only)
+        self.taking_failed: float | None = None  # monotonic time of the last Taking that could not be recorded (tried again after `TAKING_RETRY`)
+        self.taking_free: int | None = None   # the free slots the last Taking recorded said
+        self.taking_said: set[str] = set()    # the Taking problems already logged (each is said once)
+        self.taking_ended = False       # the ending Taking is written: no refresh may follow it
+        self.taking_lock = threading.Lock()   # the main thread and the Taking thread both record
+        self.handout_said: set[str] = set()   # the hand-out problems already logged (each is said once)
         self.stale_sessions = self._stale_sessions()
 
     def _stale_sessions(self) -> set[str]:
@@ -565,6 +604,61 @@ class Night:
             out.append("codex")
         return out
 
+    # -- taking work (takes-next mode only)
+
+    @property
+    def takes_next(self) -> bool:
+        return bool(self.settings.get("takes_next"))
+
+    def free_slots(self) -> int:
+        """How many of the run's helper slots are free now: `helpers` minus the helpers running."""
+        return max(0, int(self.settings["helpers"]) - len([r for r in _records(self.run) if _is_running(r)]))
+
+    def taking_due(self) -> bool:
+        """Whether a fresh Taking is due: none yet, the free slots changed since the last one, or the last one runs out in
+        less than `taking.FOR_SECONDS - taking.EVERY_SECONDS` seconds by the wall clock (so a long merge test or the Mac
+        waking from sleep cannot let it pass), unless it already reaches the run's stop time. A failed try waits
+        `TAKING_RETRY` seconds. Called with `taking_lock` held."""
+        if self.taking_failed is not None and time.monotonic() - self.taking_failed < TAKING_RETRY:  # a failed try is not repeated every second
+            return False
+        last = self.taking_until
+        if last is None or self.free_slots() != self.taking_free:
+            return True
+        return (last < parse_utc(self.settings["until"])
+                and (last - datetime.now(timezone.utc)).total_seconds() < taking.FOR_SECONDS - taking.EVERY_SECONDS)
+
+    def record_taking(self, ended: bool = False, only_if_due: bool = False) -> None:
+        """Records that this laptop takes work until the earlier of now plus `taking.FOR_SECONDS` and the run's stop time, with
+        the free slots (`free_slots`), or, with `ended`, until now with none free (its turn is over). One at a time, from
+        any thread: with `only_if_due` the check is made again inside the lock, so two threads never write the same refresh.
+        A failed record is a run-log line, said once for each message, never a stop."""
+        with self.taking_lock:
+            if self.taking_ended or (only_if_due and not self.taking_due()):
+                return
+            self.taking_ended = ended   # an ending record is the last: no refresh follows it, even when it could not be written
+            now = datetime.now(timezone.utc)
+            until = now if ended else min(now + timedelta(seconds=taking.FOR_SECONDS), parse_utc(self.settings["until"]))
+            free = 0 if ended else self.free_slots()
+            try:
+                taking.record(self.kit.copy, _stamp(until), self.settings["helpers"], free)
+            except Exception as problem:  # TakingError, or anything the gatekeeper call raises: the run goes on
+                self.taking_failed = time.monotonic()
+                line = f"this laptop's taking of work could not be recorded: {problem}"  # stand-in words (picks page)
+                if line not in self.taking_said:   # once for each message, as for the hand-out notes
+                    self.taking_said.add(line)
+                    self.say(line)
+                return
+            self.taking_failed = None
+            self.taking_until, self.taking_free = until, free
+
+    def refresh_taking(self) -> None:
+        """Called every second from the Taking thread of `run_loop` (the first call records it at the start): records a fresh Taking when one is due
+        (`taking_due`). A call that finds the lock busy returns (the other thread is writing one), so the round of the main
+        thread never waits on a slow gatekeeper; `record_taking` looks again inside the lock."""
+        if not self.takes_next or self.taking_ended or self.taking_lock.locked():
+            return
+        self.record_taking(only_if_due=True)
+
     # -- helpers
 
     def claim_number(self) -> int:
@@ -577,6 +671,20 @@ class Night:
             except FileExistsError:
                 n += 1
 
+    def read_rights(self) -> dict:
+        """Reads the team's Rights in force from the copy again (the starter's when it cannot be read), keeps it and saves it in the run's folder."""
+        self.rights = plan.read_rights(self.kit.copy)
+        plan.save_rights(self.run.root, self.rights)  # the summary's cards read the record the run read
+        return self.rights
+
+    def rights_in_force(self) -> dict:
+        """The Rights the run last read; the first call reads them."""
+        return self.rights if self.rights is not None else self.read_rights()
+
+    def person_words(self, key: str) -> str:
+        """The words of the Rights line `key` in the record the run read (the starter's when it lacks the line)."""
+        return prompt.line_words(self.rights_in_force(), key)
+
     def context(self, record: dict, version: dict | None = None) -> HelperContext:
         return HelperContext(kit=self.kit, run=self.run, n=int(record["n"]), part=dict(record.get("part") or {}),
                              version=version or {}, worktree=Path(record["worktree"]), branch=record["branch"],
@@ -587,9 +695,11 @@ class Night:
         self.skip_lines[part["id"]] = line
         self.note(f"{part['title']} is skipped tonight: {line}")
 
-    def start_helper(self, the_plan: dict, part: dict, program: str) -> dict | None:
+    def start_helper(self, the_plan: dict, part: dict, program: str, taken: dict | None = None) -> dict | None:
         """The same steps for the loop and for `start_one`: a worktree, the hooks, the helper. Returns the
-        helper's record, None when the part was skipped before a helper existed."""
+        helper's record, None when the part was skipped before a helper existed. `taken` is `takenext.next_for`'s answer
+        when the run took the part itself: its hand-off's brief goes into the helper's prompt and the part is kept in
+        `took`."""
         n = self.claim_number()
         folder = self.run.helper(n).root
         try:
@@ -608,16 +718,25 @@ class Night:
             return None
         start_commit = made.get("start_commit")
         version = (the_plan["versions"] or [{}])[0]
+        if self.takes_next and part["id"] not in (self.settings.get("done_when") or {}):
+            # no part was picked at the start: the accepted list is read now, and kept where the end check reads it
+            items = donewhen.accepted_items(self.kit.home, part["id"])
+            if items:
+                self.settings.setdefault("done_when", {})[part["id"]] = items
+                self.save()
+        rights = self.read_rights()  # read again at each start: a helper hears the record in force now
         ctx = HelperContext(
             kit=self.kit, run=self.run, n=n,
             part={"id": part["id"], "title": part["title"], "note": part.get("note", ""),
-                  "done_when": (self.settings.get("done_when") or {}).get(part["id"], []),
-                  "checks": bool(self.settings.get("checks"))},
+                  "done_when": (self.settings.get("done_when") or {}).get(part["id"], []), "rights": rights,
+                  "brief": (taken or {}).get("brief") or "", "checks": bool(self.settings.get("checks"))},
             version={"id": version.get("id"), "sentence": version.get("sentence"), "signer": version.get("signer")},
             worktree=worktree, branch=made["branch"], settings=self.settings, environ=self.environ)
         digest = self.hooks_digest(worktree) if program == "codex" else None
         git_digest = self.git_file_digest(worktree) if program == "codex" else None
         record = (codex if program == "codex" else claude).start(ctx)
+        if ctx.part["done_when"]:  # the list this helper was given stays in its own record: the end check reads it there
+            record = self.add_to_record(n, record, given_done_when=list(ctx.part["done_when"]))
         if start_commit:  # where its branch started: the safety checks start there, not at a branch it can move
             record = self.add_to_record(n, record, start_commit=start_commit)
         if digest and not record.get("end_reason"):
@@ -634,6 +753,10 @@ class Night:
                 return self.codex_hooks_failed(the_plan, part, record, line)
         else:
             log(self.run, f"helper {n:02d} ({part['title']}): started {program}, process {record['pid']}")
+        if taken is not None and record.get("pid"):
+            self.data.setdefault("took", []).append({"id": part["id"], "title": part["title"], "handout": taken["handout"],
+                                                     "why": taken["why"], "by": taken["by"]})
+            self.save()
         return record
 
     def add_to_record(self, n: int, record: dict, **fields) -> dict:
@@ -821,7 +944,8 @@ class Night:
         record["ended_at"] = ended_at or utc_now()
         record["exit_code"] = done.get("code")
         try:
-            found = (cards.from_codex if record.get("program") == "codex" else cards.from_claude)(paths.stream, part, n)
+            found = (cards.from_codex if record.get("program") == "codex" else cards.from_claude)(
+                paths.stream, part, n, self.rights_in_force())
             new = cards.save(self.run, found)
             if new:
                 self.say(f"helper {n:02d}: {len(new)} card{'' if len(new) == 1 else 's'} for a person")
@@ -843,13 +967,13 @@ class Night:
             self.say(f"helper {n:02d}: files holding the Claude token were not committed: {names}")
             cards.save(self.run, [cards._card(
                 part, n, f"Helper {n} wrote the Claude token into {names}; they were not committed. Delete them.",
-                f"files left uncommitted in {worktree}: {names}", prompt.PERSON_LIST[10], "refused-call", None)])
+                f"files left uncommitted in {worktree}: {names}", self.person_words("signin"), "refused-call", None)])
         if keyed:
             names = ", ".join(sorted(set(keyed)))
             self.say(f"helper {n:02d}: files holding a private key of the kit were not committed: {names}")
             cards.save(self.run, [cards._card(
                 part, n, f"Helper {n} wrote a private key of the kit into {names}; they were not committed. Delete them.",
-                f"files left uncommitted in {worktree}: {names}", prompt.PERSON_LIST[10], "refused-call", None)])
+                f"files left uncommitted in {worktree}: {names}", self.person_words("signin"), "refused-call", None)])
         if reason == "finished" and self.hook_tampered(record):
             reason = record["end_reason"] = "stopped"
             self.tampered_card(record)
@@ -868,7 +992,8 @@ class Night:
                                            "reason": result["reason"], "at": at})
             if result.get("card_question"):  # a branch the merge refused that a person must see
                 cards.save(self.run, [cards._card(part, n, result["card_question"], result.get("reason") or "",
-                                                  result.get("card_why") or cards.NOT_ALLOWED, "refused-call", None)])
+                                                  (self.person_words(result["card_line"]) if result.get("card_line")
+                                                   else result.get("card_why") or cards.NOT_ALLOWED), "refused-call", None)])
             if result["merged"]:
                 record["merge"] = {"commit": result["commit"], "at": at, "tests_passed": result["tests_passed"]}
             write_json(paths.record, record)
@@ -924,7 +1049,7 @@ class Night:
                         if reason == merge.KEYS_REASON
                         else f"{branch} holds the stored Claude token in its history; it is not merged. Who removes it?")
             cards.save(self.run, [cards._card(part, n, question, reason, merge.NOT_A_HELPER_CALL if hooks
-                                              else prompt.PERSON_LIST[10], "refused-call", None)])
+                                              else self.person_words("signin"), "refused-call", None)])
 
     def last_message(self, record: dict) -> str:
         """The text of the helper's last message ("" when it left none)."""
@@ -941,6 +1066,14 @@ class Night:
                 text = str(item.get("result") or "")
         return text
 
+    def given_items(self, record: dict) -> list:
+        """The 'done when' list the helper was given: the one in its own record (a Start from the Agents screen runs in
+        another process, and the runner's own copy of run.json never holds what that one saved), else the run's."""
+        given = record.get("given_done_when")
+        if isinstance(given, list) and given:
+            return given
+        return (self.settings.get("done_when") or {}).get((record.get("part") or {}).get("id")) or []
+
     def check_done_when(self, record: dict, reason: str) -> str:
         """The part's checklist for a helper that ended on its own: saves the helper's draft when the part
         has no accepted list, and when it has one and the helper finished, stores the verdict in the record
@@ -950,7 +1083,7 @@ class Night:
         part = record.get("part") or {}
         n = int(record["n"])
         try:
-            items = (self.settings.get("done_when") or {}).get(part.get("id")) or []
+            items = self.given_items(record)
             text = self.last_message(record)
             if not items:
                 found = donewhen.draft_lines(text)
@@ -963,7 +1096,7 @@ class Night:
             result = donewhen.verdict(items, donewhen.report_lines(text, len(items)))
         except Exception as error:  # a message that cannot be read must not stop the night
             self.say(f"helper {n:02d}: the 'done when' lines could not be read: {error}")
-            items = (self.settings.get("done_when") or {}).get(part.get("id")) or []
+            items = self.given_items(record)
             if items and reason == "finished":  # a verdict that cannot be read is not a pass
                 record["done_when"] = {"all_passed": False, "items": [
                     {"k": k, "item": item, "passed": None, "proof": ""} for k, item in enumerate(items, 1)]}
@@ -1218,22 +1351,25 @@ class Night:
             except OvernightError as error:
                 self.note(f"the plan could not be read: {error}")
                 return None
+            self.read_rights()  # the record is read again at each look, with the plan
+            takes_next = self.takes_next
             picked, _ = plan.pick(the_plan, [p["id"] for p in self.settings["parts"]])
             tonight = self.tonight(records)
-            ready = plan.next_parts(the_plan, picked, tonight)
+            ready = [] if takes_next else plan.next_parts(the_plan, picked, tonight)
             programs = self.programs()
             free = len(running) < self.settings["helpers"]
-            self.note_not_started(the_plan, picked, tonight, records, free and bool(programs))
+            if not takes_next:  # a takes-next run picked nothing, so there is nothing to say about a part not started
+                self.note_not_started(the_plan, picked, tonight, records, free and bool(programs))
             if not free:
                 return None
             if not programs and (self.claude_limit or self.codex_limit):
                 if running:
                     return None
                 done = tonight["merged"] | tonight["finished"]  # a usage limit left parts undone: the run ends on the cap
-                if any(p["id"] not in done for p in picked):
+                if any(p["id"] not in done for p in (the_plan["parts"] if takes_next else picked)):
                     return self.set_stop_reason("cap", "claude-limit" if self.claude_limit else "codex-limit")
                 return "no-parts"
-            if not ready:
+            if not ready and not takes_next:
                 return None if running else "no-parts"
             if not programs:
                 return None if running else "no-parts"
@@ -1241,8 +1377,33 @@ class Night:
             self.look_for_stop()  # an earlier slow step of this round (or reading the plan) may have run past the stop time or the cap
             if self.stop_reason is not None:
                 return None
+            if takes_next:
+                try:
+                    taken = takenext.next_for(self.kit.copy, the_plan, tonight, running_parts(running),
+                                              datetime.now(timezone.utc), self.kit.home)
+                except handout.HandoutError as error:
+                    if str(error) not in self.handout_said:  # once for each message, not every round
+                        self.handout_said.add(str(error))
+                        self.note(f"no part could be handed out: {error}")  # stand-in words (picks page)
+                    return None
+                if taken is None:
+                    return None if running or self.left_in_plan(the_plan, tonight, running) else "no-parts"
+                self.start_helper(the_plan, taken["part"], programs[(n - 1) % len(programs)], taken)
+                continue
             self.start_helper(the_plan, ready[0], programs[(n - 1) % len(programs)])
         return None
+
+    def left_in_plan(self, the_plan: dict, tonight: dict, running: list) -> bool:
+        """Whether a takes-next run that has nothing to start must wait: another laptop may give a part back, a need may
+        merge, a person may hand one over (`takenext.anything_left`). A problem reading is a wait, said once."""
+        try:
+            return takenext.anything_left(self.kit.copy, the_plan, tonight, running_parts(running), datetime.now(timezone.utc),
+                                       self.kit.home)
+        except handout.HandoutError as error:
+            if str(error) not in self.handout_said:
+                self.handout_said.add(str(error))
+                self.note(f"no part could be handed out: {error}")  # stand-in words (picks page)
+            return True
 
     def tick(self) -> str | None:
         """One round of the loop. Returns the reason to stop, None to go on."""
@@ -1320,6 +1481,8 @@ class Night:
             self.say_mark_problem(problem)
         tried: set[int] = set()
         self.end_running(reason, tried)
+        if self.takes_next:
+            self.record_taking(ended=True)  # this laptop's turn is over: the others stop counting it now (after the helpers are stopped: a slow gatekeeper never delays that)
         try:
             self.check_refs()
         except Exception as problem:
@@ -1351,6 +1514,11 @@ class Night:
             with merge.merge_lock(worktree):  # a merge the app's Merge click has begun finishes first
                 removed, text = workspace.remove_worktree(self.kit, worktree)
             self.say(text)
+
+
+def running_parts(records: list[dict]) -> set[str]:
+    """The ids of the parts the run's running helpers work on."""
+    return {(r.get("part") or {}).get("id") for r in records}
 
 
 def run_loop(run_root: Path) -> int:
@@ -1406,6 +1574,23 @@ def run_loop(run_root: Path) -> int:
 
     checker = threading.Thread(target=checks, name="stop-check", daemon=True)
     checker.start()
+    taking_said: set[str] = set()
+
+    def takings():  # its own thread: a slow gatekeeper must never delay the stop-time and cap checks, and a long merge test must not let the Taking pass
+        while not beat_stop.wait(1.0):
+            try:
+                night.refresh_taking()
+            except Exception as problem:
+                line = f"the Taking refresh failed: {problem}"  # stand-in words (picks page)
+                if line not in taking_said:   # once for each message
+                    taking_said.add(line)
+                    try:
+                        log(run, line)
+                    except Exception:
+                        pass
+
+    refresher = threading.Thread(target=takings, name="taking-refresh", daemon=True)
+    refresher.start()
     try:
         try:
             while reason is None:
@@ -1538,6 +1723,10 @@ def cmd_status(args) -> int:
         stop_line = f"Was set to stop at {_hm(until)}."
     print(f"Started {_hm(data.get('started_at'))}." + (f" {stop_line}" if stop_line else "") + f" Cap: {usage.cap_words(settings['cap'])}.")
     print("Usage: " + (state["usage"]["line"] or "no reading yet"))
+    if settings.get("takes_next"):
+        took = data.get("took") or []
+        print(f"It takes the plan's next ready parts itself; so far it took {len(took)}"
+              + (": " + _names([t.get("title") or t.get("id") for t in took]) if took else "") + ".")  # stand-in words (picks page)
     if not state["helpers"]:
         print("No helper has started yet.")
     for item in state["helpers"]:

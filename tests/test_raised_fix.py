@@ -16,7 +16,7 @@ def test_the_real_queue_read_carries_the_raise_nobody_asked_from(example, monkey
     world, gk = example
     world.close_all()
     with PageData(world.laptop) as data:
-        items = data.queue("maya")["items"]
+        items = data.queue("jonathan")["items"]
         direct = data._questions_for_queue()
     cards = [i for i in items if i["kind"] == "raised"]
     assert [c["id"] for c in cards] == [f"raised:{R2}"], items
@@ -28,7 +28,7 @@ def test_the_queue_has_no_raise_card_with_the_queue_switch_off(example, monkeypa
     world, gk = example
     world.close_all()
     with PageData(world.laptop) as data:
-        assert not [i for i in data.queue("maya")["items"] if i["kind"] == "raised"]
+        assert not [i for i in data.queue("jonathan")["items"] if i["kind"] == "raised"]
 
 
 def test_every_question_asked_from_one_raise_shows_asked_from(example, monkeypatch):
@@ -45,7 +45,7 @@ def test_every_question_asked_from_one_raise_shows_asked_from(example, monkeypat
         status, answer = questionstate.page_read(data, None)
     assert status == 200
     from_of = {q["id"]: q["raised_from"] for q in answer["questions"]}
-    want = {"id": R1, "line": LINE1, "agent": "Priya"}
+    want = {"id": R1, "line": LINE1, "agent": "Emma"}
     assert from_of[Q2] == want and from_of[q3] == want
 
 

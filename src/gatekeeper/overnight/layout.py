@@ -23,11 +23,13 @@ run.json:
                   "test": str|null, "test_timeout_min": int, "codex": bool, "helpers": int,
                   "model": str, "idea": str|null, "claude_cmd": str, "codex_cmd": str, "modal": bool,
                   "claude": bool (Claude helpers may start: a stored token or a stand-in),
-                  "done_when": {part id: [item]} (the accepted 'done when' list of each picked part that has one)},
+                  "done_when": {part id: [item]} (the accepted 'done when' list of each picked part that has one),
+                  "takes_next": true (only in a run with no --parts: it takes the plan's next ready parts itself)},
      "started_at", "runner_pid", "runner_started" (when that process began, as `ps` shows it: the helpers' wrappers
      stop their helper when the pair is gone), "caffeinate_pid", "base_branch", "base_commit",
      "integration_branch", "integration_worktree", "stopped_at",
      "stop_reason" (null|"stop-time"|"cap"|"no-parts"|"stopped"|"error"), "notes": [str],
+     "took": [{"id","title","handout","why","by"}] (takes-next run: the parts it took, in order; "by" is "" for the program),
      "stop_cause" (only with stop_reason "cap": "usage-cap" the person's cap, "claude-limit" or "codex-limit" a limit of the
                    program's own, as the summary says them),
      "boot_at_start" (the laptop's boot time when the run started; a helper's left-over processes are stopped only
@@ -48,6 +50,7 @@ helpers/<nn>/record.json:
      "exit_code", "argv", "wip_commit", "merge": null|{"commit","at","tests_passed"},
      "hooks_json_sha256" (a Codex helper: the hash of its worktree's `.codex/hooks.json` at start; a change stops it),
      "hooks_check_failed" (true on a Codex helper the hooks check refused: Codex is off for the night, the part is not skipped),
+     "given_done_when" ([item]: the list the helper was given, read by the end check; only when it had one),
      "done_when" (only when the part had an accepted list and the helper finished):
          {"all_passed": bool, "items": [{"k", "item", "passed": true|false|null (no line), "proof"}]},
      "drafted_done_when" (true when the helper's draft list was saved)}

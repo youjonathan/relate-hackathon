@@ -142,7 +142,7 @@ WAKE_START_GRACE = 20.0  # seconds a waiter armed at `SessionStart` leaves the s
 
 
 # the slip lines the laptop's helper needs for everything the hooks record; `hooks.SLIP_LINES` is
-# these followed by `handoutheard.SLIP_LINES`, `research.SLIP_LINES`, `talkrecords.SLIP_LINES`, `demotests.SLIP_LINES`, `alreadybuilt.SLIP_LINES` and `room.SLIP_LINES` (worked out on first use:
+# these followed by `handoutheard.SLIP_LINES`, `research.SLIP_LINES`, `talkrecords.SLIP_LINES`, `demotests.SLIP_LINES`, `alreadybuilt.SLIP_LINES`, `room.SLIP_LINES` and `taking.SLIP_LINES` (worked out on first use:
 # `research` imports this module)
 _HOOK_SLIP_LINES = (
     "add Agent (name, tool)", "add Work (title)", "add File (path)", "add Heard (at)",
@@ -159,10 +159,10 @@ _HOOK_SLIP_LINES = (
 
 def __getattr__(name):
     if name == "SLIP_LINES":
-        from . import alreadybuilt, demotests, handoutheard, research, room, talkrecords
+        from . import alreadybuilt, demotests, handoutheard, research, room, taking, talkrecords
         lines = globals()["SLIP_LINES"] = (_HOOK_SLIP_LINES + handoutheard.SLIP_LINES + research.SLIP_LINES
                                            + talkrecords.SLIP_LINES + demotests.SLIP_LINES + alreadybuilt.SLIP_LINES
-                                           + room.SLIP_LINES)
+                                           + room.SLIP_LINES + taking.SLIP_LINES)
         return lines
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
@@ -306,9 +306,21 @@ def overturn_targets(kinds) -> list[tuple]:
             and ("Agent", t[0]) in kinds.links.get(t[1], ())]
 
 
+def answer_overturns_allowed(kinds) -> bool:
+    """True when the kinds let a helper be told a person's overturn of the talk box's answer to its question (a
+    `Decided` line that is `DECIDED_IN` the `TalkTurn` the helper `ASKED_TEAM`; docs/talk.md, "Talk answers")."""
+    return ({"at", "words"} <= set(kinds.fields.get("Overturn", ()))
+            and ("Overturn", "Person") in kinds.links.get("RECORDED_BY", ())
+            and "Decided" in kinds.fields and "asked" in kinds.fields.get("TalkTurn", ())
+            and ("Overturn", "Decided") in kinds.links.get("OVERTURNS", ())
+            and ("Decided", "TalkTurn") in kinds.links.get("DECIDED_IN", ())
+            and ("Agent", "TalkTurn") in kinds.links.get("ASKED_TEAM", ()))
+
+
 def kinds_allow_overturns(kinds) -> bool:
-    """True when a helper's line can be overturned on a copy with these kinds: the helper can be told."""
-    return bool(overturn_targets(kinds))
+    """True when a helper's line, or the talk box's answer to its question, can be overturned on a copy with these
+    kinds: the helper can be told."""
+    return bool(overturn_targets(kinds)) or answer_overturns_allowed(kinds)
 
 
 def may_hear_messages(kinds, slip) -> bool:
@@ -877,8 +889,9 @@ def view_on(conn, agent_id: str, person_id: str | None, all_versions: bool, with
     if with_live:
         view["live"] = [list(x) for x in sorted({(r["id"], r["title"]) for r in sorting.live_choices(conn)})]
     targets = overturn_targets(kinds) if kinds is not None else []
-    if targets:
-        view["overturns"] = overturns_on(conn, agent_id, targets)
+    answers = kinds is not None and answer_overturns_allowed(kinds)
+    if targets or answers:
+        view["overturns"] = overturns_on(conn, agent_id, targets, answers)
     from . import questionhooks  # nothing is added to the view of a copy with no Question
     asked = questionhooks.facts(conn, agent_id, list(versions))
     for vid, found in asked.pop("versions", {}).items():
@@ -896,10 +909,12 @@ def view_on(conn, agent_id: str, person_id: str | None, all_versions: bool, with
     return view
 
 
-def overturns_on(conn, agent_id: str, targets: list[tuple]) -> list[dict]:
+def overturns_on(conn, agent_id: str, targets: list[tuple], answers: bool = False) -> list[dict]:
     """Each person's overturn of a line this Agent wrote itself, newest first: the overturn's id, kind of
     line, line id, the line as the helper wrote it, the person's name, the record's UTC time and the
-    person's words. Read-only."""
+    person's words. With `answers`, also each overturn of a `Decided` line (the talk box's, whoever wrote it) that is
+    `DECIDED_IN` a `TalkTurn` this Agent `ASKED_TEAM`: the same fields, `line` being the line's `why` (the plan line
+    it quoted) and `asked` the helper's question (the one sign that it is an answer). Read-only."""
     from . import sorting
     out = []
     for kind, link, field in targets:
@@ -910,6 +925,15 @@ def overturns_on(conn, agent_id: str, targets: list[tuple]) -> list[dict]:
                 {"a": agent_id}):
             out.append({"id": r["id"], "kind": kind, "target": r["target"], "line": r["line"], "who": r["who"],
                         "at": r["at"], "words": r["words"]})
+    if answers:   # the read above starts from the Agent's own DECIDED/SAID link, so the talk box's line never matched
+        for r in sorting.run(
+                conn, "MATCH (a:Agent {id: $a})-[:ASKED_TEAM]->(q:TalkTurn)<-[:DECIDED_IN]-(t:Decided)<-[:OVERTURNS]-(o:Overturn) "
+                      "OPTIONAL MATCH (o)-[:RECORDED_BY]->(p:Person) "
+                      "RETURN o.id AS id, o.at AS at, o.words AS words, p.name AS who, t.id AS target, t.why AS line, "
+                      "q.asked AS asked",
+                {"a": agent_id}):
+            out.append({"id": r["id"], "kind": "Decided", "target": r["target"], "line": r["line"] or "", "who": r["who"],
+                        "at": r["at"], "words": r["words"], "asked": r["asked"] or ""})
     return sorted(out, key=lambda o: (o["at"] or "", o["id"]), reverse=True)
 
 
@@ -1132,6 +1156,8 @@ def overturn_facts(o: dict, codex: bool = False, copy_dir=None, session: str = "
     signer = person_name(o["who"])
     at = local_time(o["at"])
     what = "a choice you logged" if o["kind"] == "Decided" else "a line you said back"
+    if o.get("asked"):   # stand-in words (picks page): the talk box's answer from the plan to this helper's question, overturned
+        what = f"the talk box's answer from the plan to your question {quoted(o['asked'])}"
     first = f"{signer} overturned {what}" + (f" at {at}." if at else ".")
     earlier = o.get("replaces")
     if earlier:  # the helper was told an earlier overturn of this same line
@@ -1139,7 +1165,8 @@ def overturn_facts(o: dict, codex: bool = False, copy_dir=None, session: str = "
         first += f" This replaces {person_name(earlier['who'])}'s earlier overturn" + (f" at {before}." if before else ".")
     words = sentence_text(o["words"]).replace('"', "'")  # the person's own double quotes become single, as `quoted` does
     lines = [first,
-             f"What was overturned, your own line: {quoted(o['line'])}",
+             (f"What was overturned, the plan line it quoted: {quoted(o['line'])}" if o.get("asked")  # stand-in words (picks page)
+              else f"What was overturned, your own line: {quoted(o['line'])}"),
              f"Words from {signer}, word for word: \"{words}\""]
     if copy_dir is not None:  # this helper may record its one line about it
         lines.append("Your one line about it is recorded by running: "
@@ -2980,26 +3007,34 @@ def subject_what(run: Run, subject) -> str:
 
 def fetch_rights(run: Run) -> tuple[dict | None, list]:
     """The rights in force and the answers to this helper's asks, from the running gatekeeper (kept 5
-    seconds); the starter copy and no answers when `up` is down or too old to know the operation. A gatekeeper
-    that is sent the request and does not answer in time is treated as down for the rest of this call: the rights
-    kept in the session state (else the starter copy) are used, and an Ask is noted, not sent."""
+    seconds); when `up` is down, too old to know the operation, or does not answer in time (then treated as
+    down for the rest of this call, and an Ask is noted, not sent), the rights kept in the session state (else
+    the starter copy) and the kept answers."""
+    rights, answers, _ = fetch_rights_live(run)
+    return rights, answers
+
+
+def fetch_rights_live(run: Run) -> tuple[dict | None, list, bool]:
+    """`fetch_rights` and whether the rights came from a running gatekeeper (just now or kept for 5 seconds), which
+    is the only time they say what the team's rights are."""
     ag = run.st.agent(run.key)
     kept = ag.get("rights")
-    if isinstance(kept, dict) and time.time() - kept.get("at", 0) < RIGHTS_KEEP and isinstance(kept.get("rights"), dict):
-        return kept["rights"], kept.get("answers") or []
+    has_kept = isinstance(kept, dict) and isinstance(kept.get("rights"), dict)
+    if has_kept and time.time() - kept.get("at", 0) < RIGHTS_KEEP:
+        return kept["rights"], kept.get("answers") or [], True
     try:
         answer = run.gate.call({"op": "rights", "agent": run.agent_id})
     except Abandon:
         run.gate.down = True
-        if isinstance(kept, dict) and isinstance(kept.get("rights"), dict):
-            return kept["rights"], kept.get("answers") or []
-        return starter_rights(), []
+        answer = None
     if answer is not None and answer.get("ok") and isinstance(answer.get("rights"), dict):
         rights = answer["rights"]
         answers = [a for a in answer.get("answers") or [] if isinstance(a, dict) and isinstance(a.get("ask"), str)]
         ag["rights"] = {"at": time.time(), "rights": rights, "answers": answers}
-        return rights, answers
-    return starter_rights(), []
+        return rights, answers, True
+    if has_kept:  # `up` is down or does not know the operation: what was last heard, not the starter
+        return kept["rights"], kept.get("answers") or [], False
+    return starter_rights(), [], False
 
 
 def current_answer(answers: list, ask_id: str) -> dict | None:
@@ -3194,10 +3229,10 @@ def carry_answer(run: Run, ag: dict, a: dict) -> dict:
     return {"id": ident, "who": row.get("who"), "at": a.get("at") or row.get("at"), "overturned": turned}
 
 
-CARRY_WHY = "the team answered Always for this team on {when}"   # stand-in (docs/rights.md, "A team's answer carries over")
-CARRY_WHO = " ({who})"   # stand-in
-CARRY_WHEN_UNKNOWN = "an earlier time"   # stand-in
-CARRY_OVER = "asking a person again"   # stand-in
+CARRY_WHY = "the team chose “Always for this team” on {when}"   # docs/rights.md, "A team's answer carries over"
+CARRY_WHO = " ({who})"
+CARRY_WHEN_UNKNOWN = "an unknown date"
+CARRY_OVER = "asking the team again"
 
 
 def carried_line(run: Run, a: dict, got: dict, action: str, what: str) -> None:
@@ -3220,14 +3255,14 @@ def carried_line(run: Run, a: dict, got: dict, action: str, what: str) -> None:
 
 def rights_news(run: Run, look: bool) -> list[str]:
     """What the helper is told at a moment that speaks to it, in every mode: the answers to its asks it has not
-    heard, and (at a session start or a prompt) that the team's rights changed since it last looked. Nothing in a
+    heard, and (at a session start, a prompt or the step after a tool call) that the team's rights changed since it last looked. Nothing in a
     copy that cannot take an Ask."""
     if not asks_here(run):
         return []
     lines = answer_lines(run)
     if look:
-        rights, _ = fetch_rights(run)
-        if rights:
+        rights, _, live = fetch_rights_live(run)
+        if rights and live:  # rights that did not come from a running gatekeeper neither tell nor move the baseline
             ag = run.st.agent(run.key)
             now_who = {f"{kind}:{k}": e["who"] for kind, field in (("line", "lines"), ("class", "classes"))
                        for k, e in table(rights.get(field)).items() if e.get("who")}
@@ -3326,7 +3361,7 @@ def handle(run: Run) -> dict | None:
     woken = run.codex and ev == "UserPromptSubmit" and not run.inner and run.data.get("prompt") == WAKE_PROMPT
     text = run.hear(intro=(ev == "SessionStart"), built=not woken)
     with contextlib.suppress(Abandon):
-        news = rights_news(run, ev in ("SessionStart", "UserPromptSubmit"))
+        news = rights_news(run, ev in ("SessionStart", "UserPromptSubmit", "PostToolUse"))
         if news:
             text = "\n\n".join(filter(None, [text, *news]))
     with contextlib.suppress(Abandon):
@@ -4670,6 +4705,9 @@ def install_shared(folder, copy_dir, person: str, mode: str, codex: bool, openco
             out.append(f"warning: git ignores {rel} here, so it cannot be committed; take it out of the ignore list")
     # stand-in words (picks page)
     out.append(f"commit these {len(files)} files: {', '.join(files)}")
+    # stand-in words (picks page)
+    out.append("then get them onto the remote's default branch (for example main): a working folder Claude Code makes "
+               "with --worktree starts from the remote's default branch, so until the files are there it has no hooks")
     out.append("Every working folder made from a commit that has them gets the hooks with nothing else done; "
                "a working folder on an older commit gets them when it merges that commit. A teammate without "
                "this kit is not affected: the launcher does nothing where no kit file is.")

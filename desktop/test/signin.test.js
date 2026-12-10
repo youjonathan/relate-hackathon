@@ -11,7 +11,7 @@ function gh(tokens, interval = 0.01) {
     const json = async () => {
       if (url.endsWith('/login/device/code')) return { device_code: 'D' + calls.length, user_code: 'CODE-' + calls.length, interval, expires_in: 900 };
       if (url.endsWith('/login/oauth/access_token')) return tokens.length ? tokens.shift() : { error: 'authorization_pending' };
-      if (url.endsWith('/user')) return { login: 'maya-gh', id: 7 };
+      if (url.endsWith('/user')) return { login: 'jonathan-gh', id: 7 };
       return { id: 1 };
     };
     return { status: url.endsWith('/ssh_signing_keys') ? 201 : 200, json };
@@ -28,11 +28,11 @@ test('a sign-in run shows a code, waits, registers the key and reports the ident
   let got = null;
   const s = make(g, store, async (id) => { got = id; });
   await s.start();
-  assert.equal(got.login, 'maya-gh');
+  assert.equal(got.login, 'jonathan-gh');
   assert.equal(s.state.phase, 'done');
   assert.equal(s.running(), false);
   assert.equal(store.saved, 1);
-  assert.equal(store.identity.login, 'maya-gh');
+  assert.equal(store.identity.login, 'jonathan-gh');
 });
 
 test('cancelling stops the polling at once, even in a long wait, and a fresh run starts with a new code', async () => {

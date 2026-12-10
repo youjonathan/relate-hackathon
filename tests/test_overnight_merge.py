@@ -42,8 +42,8 @@ def branch_with(repo, name, files, base="merged"):
 
 def test_commit_wip_commits_changes_and_untracked_files_and_returns_the_id(tmp_path):
     repo = make_repo(tmp_path)
-    git("config", "user.name", "Maya", cwd=repo)
-    git("config", "user.email", "maya@example.com", cwd=repo)
+    git("config", "user.name", "Jonathan", cwd=repo)
+    git("config", "user.email", "jonathan@example.com", cwd=repo)
     (repo / "ignored.log").write_text("x\n")
     (repo / ".gitignore").write_text("*.log\n")
     (repo / "new.txt").write_text("n\n")
@@ -51,7 +51,7 @@ def test_commit_wip_commits_changes_and_untracked_files_and_returns_the_id(tmp_p
     commit = merge.commit_wip(repo, "wip")
     assert commit == git("rev-parse", "HEAD", cwd=repo).strip()
     assert git("status", "--porcelain", cwd=repo).strip() == ""
-    assert git("log", "-1", "--format=%an <%ae>", cwd=repo).strip() == "Maya <maya@example.com>"
+    assert git("log", "-1", "--format=%an <%ae>", cwd=repo).strip() == "Jonathan <jonathan@example.com>"
     assert "ignored.log" not in git("show", "--stat", "--format=", "HEAD", cwd=repo)
 
 
@@ -66,21 +66,21 @@ def test_an_email_set_only_in_the_environment_is_not_overridden(tmp_path, monkey
     repo = make_repo(tmp_path)
     git("config", "--unset", "user.email", cwd=repo, check=False)
     empty = tmp_path / "empty-config"
-    empty.write_text("[user]\n\tname = Maya\n")
+    empty.write_text("[user]\n\tname = Jonathan\n")
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(empty))
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
     monkeypatch.setenv("HOME", str(tmp_path))
     for key in ("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"):
         monkeypatch.delenv(key, raising=False)
-    monkeypatch.setenv("EMAIL", "maya@example.com")
+    monkeypatch.setenv("EMAIL", "jonathan@example.com")
     (repo / "b.txt").write_text("b\n")
     assert merge.commit_wip(repo, "wip")
-    assert git("log", "-1", "--format=%an <%ae> %cn <%ce>", cwd=repo).strip() == "Maya <maya@example.com> Maya <maya@example.com>"
+    assert git("log", "-1", "--format=%an <%ae> %cn <%ce>", cwd=repo).strip() == "Jonathan <jonathan@example.com> Jonathan <jonathan@example.com>"
     monkeypatch.setenv("EMAIL", "")  # an empty one is no email
     (repo / "c.txt").write_text("c\n")
     assert merge.commit_wip(repo, "wip2")
-    assert git("log", "-1", "--format=%an <%ae>", cwd=repo).strip() == "Maya <all-nighter@localhost>"
-    monkeypatch.setenv("EMAIL", "maya@example.com")
+    assert git("log", "-1", "--format=%an <%ae>", cwd=repo).strip() == "Jonathan <all-nighter@localhost>"
+    monkeypatch.setenv("EMAIL", "jonathan@example.com")
     monkeypatch.setenv("GIT_AUTHOR_EMAIL", "author@example.com")  # these already beat the run's fallback
     (repo / "d.txt").write_text("d\n")
     assert merge.commit_wip(repo, "wip3")
@@ -92,21 +92,21 @@ def test_an_email_set_only_in_the_environment_works_under_use_config_only(tmp_pa
     branch_with(repo, "h1", {"b.txt": "b\n"})
     git("config", "--unset", "user.email", cwd=repo, check=False)
     config = tmp_path / "config"
-    config.write_text("[user]\n\tname = Maya\n\tuseConfigOnly = true\n")
+    config.write_text("[user]\n\tname = Jonathan\n\tuseConfigOnly = true\n")
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
     monkeypatch.setenv("HOME", str(tmp_path))
     for key in ("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"):
         monkeypatch.delenv(key, raising=False)
-    monkeypatch.setenv("EMAIL", "maya@example.com")
+    monkeypatch.setenv("EMAIL", "jonathan@example.com")
     (repo / "c.txt").write_text("c\n")
     problems = []
     assert merge.commit_wip(repo, "wip", problems=problems), problems
     assert problems == []
-    assert git("log", "-1", "--format=%an <%ae>", cwd=repo).strip() == "Maya <maya@example.com>"
+    assert git("log", "-1", "--format=%an <%ae>", cwd=repo).strip() == "Jonathan <jonathan@example.com>"
     got = merge.try_merge(repo, "h1", "test -f b.txt", 5, tmp_path / "t.log")
     assert got["merged"], got
-    assert git("log", "-1", "--format=%an <%ae>", cwd=repo).strip() == "Maya <maya@example.com>"
+    assert git("log", "-1", "--format=%an <%ae>", cwd=repo).strip() == "Jonathan <jonathan@example.com>"
 
 
 def test_a_failed_commit_is_told_apart_from_nothing_to_commit(tmp_path, monkeypatch):
@@ -200,11 +200,11 @@ def test_a_merge_with_no_git_identity_anywhere_uses_all_nighter_and_a_person_s_i
     assert git("log", "-1", "--format=%an <%ae>", cwd=repo).strip() == "All-Nighter <all-nighter@localhost>"
     done = merge._git(repo, "revert", "-m", "1", "--no-edit", got["commit"])  # any committing call, not only the merge
     assert done.returncode == 0, done.stderr
-    git("config", "user.name", "Maya", cwd=repo)
-    git("config", "user.email", "maya@example.com", cwd=repo)
+    git("config", "user.name", "Jonathan", cwd=repo)
+    git("config", "user.email", "jonathan@example.com", cwd=repo)
     got = merge.try_merge(repo, "h2", "test -f c.txt", 5, tmp_path / "t2.log")
     assert got["merged"], got
-    assert git("log", "-1", "--format=%an <%ae>", cwd=repo).strip() == "Maya <maya@example.com>"
+    assert git("log", "-1", "--format=%an <%ae>", cwd=repo).strip() == "Jonathan <jonathan@example.com>"
 
 
 def unboxed_note():
@@ -419,7 +419,7 @@ def test_a_branch_whose_history_holds_the_token_is_not_merged(tmp_path, monkeypa
     head = git("rev-parse", "HEAD", cwd=repo)
     got = merge.try_merge(repo, "h1", "true", 5, tmp_path / "t.log")
     assert got["merged"] is False and "token" in got["reason"] and SECRET not in str(got)
-    assert got["card_why"] == merge.prompt.PERSON_LIST[10] and got["card_why"].startswith("11.")
+    assert got["card_why"] == merge.prompt.line_words(None, "signin") and got["card_why"].startswith("Steps only")
     assert got["card_question"] and SECRET not in got["card_question"]
     assert git("rev-parse", "HEAD", cwd=repo) == head and not (tmp_path / "t.log").exists()
 
@@ -685,10 +685,10 @@ def test_with_only_an_email_configured_the_commit_keeps_it_and_takes_the_fallbac
     monkeypatch.setenv("HOME", str(tmp_path))
     for key in ("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "EMAIL"):
         monkeypatch.delenv(key, raising=False)
-    git("config", "user.email", "maya@example.com", cwd=repo)
+    git("config", "user.email", "jonathan@example.com", cwd=repo)
     (repo / "b.txt").write_text("b\n")
     assert merge.commit_wip(repo, "wip")
-    assert git("log", "-1", "--format=%an <%ae>", cwd=repo).strip() == "All-Nighter <maya@example.com>"
+    assert git("log", "-1", "--format=%an <%ae>", cwd=repo).strip() == "All-Nighter <jonathan@example.com>"
 
 
 def test_commit_wip_reports_a_failed_git_add_such_as_a_leftover_index_lock(tmp_path):

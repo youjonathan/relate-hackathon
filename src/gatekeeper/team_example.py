@@ -1,4 +1,4 @@
-"""The scripted weekend: Maya, Theo and Priya's Shift Match, as plain actions.
+"""The scripted weekend: Jonathan, Matthew and Emma's Clipboard, as plain actions.
 
 Every item and link uses only the names in `kinds/team.toml`. Every time in this file
 is part of the scripted example, not a real clock. The actions have the same form as
@@ -9,59 +9,59 @@ the team's kinds file.
 
 from .schema import IDENTIFIER, ITEM_ID
 
-IDEA = "shift-app"
-IDEA_TITLE = "Shift Match"
+IDEA = "clipboard-app"
+IDEA_TITLE = "Clipboard"
 VERSION_1 = "version-1"
 VERSION_2 = "version-2"
-# scripted: Maya signs version 2 at 11:02, and the helpers that hear it do so seven seconds later
+# scripted: Jonathan signs version 2 at 11:02, and the helpers that hear it do so seven seconds later
 VERSION_2_AT = "2026-11-28T11:02:00Z"
 HEARD_AT = "2026-11-28T11:02:07Z"
-VERSION_2_SENTENCE = "Volunteers sign up by text message, not in an app."
+VERSION_2_SENTENCE = "You paste earlier copies from the keyboard, not from an app."
 
-PEOPLE = {"maya": "Maya", "theo": "Theo", "priya": "Priya"}
+PEOPLE = {"jonathan": "Jonathan", "matthew": "Matthew", "emma": "Emma"}
 
 # (item id, name, tool, person)
 AGENTS = [
-    ("priya-claude-1", "priya-claude", "claude-code", "priya"),
-    ("priya-claude-2", "priya-claude-2", "claude-code", "priya"),
-    ("theo-codex-1", "theo-codex-1", "codex", "theo"),
-    ("theo-codex-2", "theo-codex-2", "codex", "theo"),
-    ("maya-opencode", "maya-opencode", "opencode", "maya"),
+    ("emma-claude-1", "emma-claude", "claude-code", "emma"),
+    ("emma-claude-2", "emma-claude-2", "claude-code", "emma"),
+    ("matthew-codex-1", "matthew-codex-1", "codex", "matthew"),
+    ("matthew-codex-2", "matthew-codex-2", "codex", "matthew"),
+    ("jonathan-opencode", "jonathan-opencode", "opencode", "jonathan"),
 ]
 
 # the helpers a person listed because their program has no hooks (`docs/listed-helpers.md`): agent id -> the person
 # who listed it; such a helper has no WORKS_FOR link, no Heard and no file its work changed
-LISTED = {"maya-opencode": "maya"}
+LISTED = {"jonathan-opencode": "jonathan"}
 
 # (item id, title)
 CHOICES = [
-    ("google-sign-in", "Google sign-in"),
-    ("calendar-view", "Calendar view"),
-    ("drag-to-swap", "Drag-to-swap"),
-    ("shift-matching", "Shift tables"),
-    ("dashboard", "Dashboard"),
-    ("reminders", "Reminders"),
+    ("account-sign-in", "Account sign-in"),
+    ("background-saver", "Background saver"),
+    ("copy-alerts", "Copy alerts"),
+    ("history", "History"),
+    ("pins", "Pins"),
+    ("laptop-link", "Laptop link"),
     ("groundwork", "Groundwork"),
-    ("texts", "Texts"),
+    ("keyboard-row", "Keyboard row"),
 ]
 
 # (choice, version or choice it is part of)
 PART_OF = [
-    ("google-sign-in", VERSION_1), ("calendar-view", VERSION_1), ("drag-to-swap", "calendar-view"),
-    ("shift-matching", VERSION_1), ("dashboard", VERSION_1), ("reminders", VERSION_1),
+    ("account-sign-in", VERSION_1), ("background-saver", VERSION_1), ("copy-alerts", "background-saver"),
+    ("history", VERSION_1), ("pins", VERSION_1), ("laptop-link", VERSION_1),
     ("groundwork", VERSION_1),
-    ("shift-matching", VERSION_2), ("dashboard", VERSION_2), ("reminders", VERSION_2),
-    ("groundwork", VERSION_2), ("texts", VERSION_2),
+    ("history", VERSION_2), ("pins", VERSION_2), ("laptop-link", VERSION_2),
+    ("groundwork", VERSION_2), ("keyboard-row", VERSION_2),
 ]
 
 # (work id, title, agent, choice it serves, files it changed)
 WORK = [
-    ("work-drag-to-swap", "Drag-to-swap", "priya-claude-1", "drag-to-swap",
-     ["calendar.py", "dates.py", "drag.py", "app.py"]),
-    ("work-google-sign-in", "Google sign-in", "theo-codex-1", "google-sign-in", ["signin.py", "app.py"]),
-    ("work-shift-matching", "Shift tables", "theo-codex-2", "shift-matching", ["tables.py"]),
-    ("work-dashboard", "Dashboard", "priya-claude-2", "dashboard", ["dashboard.py", "app.py"]),
-    ("work-reminders", "Reminders", "maya-opencode", "reminders", []),
+    ("work-copy-alerts", "Copy alerts", "emma-claude-1", "copy-alerts",
+     ["watcher.swift", "alerts.swift", "notify.swift", "clipboard.py"]),
+    ("work-account-sign-in", "Account sign-in", "matthew-codex-1", "account-sign-in", ["account.py", "clipboard.py"]),
+    ("work-history", "History", "matthew-codex-2", "history", ["store.py"]),
+    ("work-pins", "Pins", "emma-claude-2", "pins", ["pins.py", "clipboard.py"]),
+    ("work-laptop-link", "Laptop link", "jonathan-opencode", "laptop-link", []),
 ]
 
 
@@ -86,15 +86,15 @@ def example_actions() -> list[dict]:
     a.append(_item("Version", VERSION_2, sentence=VERSION_2_SENTENCE, at=VERSION_2_AT))
     for v in (VERSION_1, VERSION_2):
         a.append(_link("OF", v, IDEA))
-        a.append(_link("SIGNED_BY", v, "maya"))
+        a.append(_link("SIGNED_BY", v, "jonathan"))
     a.append(_link("REPLACES", VERSION_2, VERSION_1))
     for cid, title in CHOICES:
         a.append(_item("Choice", cid, title=title))
     for child, parent in PART_OF:
         a.append(_link("PART_OF", child, parent))
-    for cid in ("calendar-view", "google-sign-in"):
+    for cid in ("background-saver", "account-sign-in"):
         a.append(_link("DROPS", VERSION_2, cid))
-    a.append(_link("NEEDS", "reminders", "google-sign-in"))
+    a.append(_link("NEEDS", "laptop-link", "account-sign-in"))
     for aid, name, tool, person in AGENTS:
         a.append(_item("Agent", aid, name=name, tool=tool))
         a.append(_link("LISTED_BY" if aid in LISTED else "WORKS_FOR", aid, person))
@@ -114,7 +114,7 @@ def example_actions() -> list[dict]:
         a.append(_item("Heard", f"heard-{aid}-1"))
         a.append(_link("OF", f"heard-{aid}-1", VERSION_1))
         a.append(_link("HEARD", aid, f"heard-{aid}-1"))
-        if aid != "theo-codex-1":  # the one that hears late
+        if aid != "matthew-codex-1":  # the one that hears late
             a.append(_item("Heard", f"heard-{aid}-2", at=HEARD_AT))
             a.append(_link("OF", f"heard-{aid}-2", VERSION_2))
             a.append(_link("HEARD", aid, f"heard-{aid}-2"))

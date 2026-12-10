@@ -19,10 +19,10 @@ App.signDraft = function (id, shown) {
   return Promise.resolve(window.signAnswer || { ok: true, outcome: { ok: true } });
 };
 """
-HID = "agent-maya-opencode"
-SAID_ID = "saidback-maya-opencode-0123"
-SAID = "I will stop building the Google sign-in."
-OVERTURNED = {"id": "overturn-laptop-abc", "words": "It should carry on.", "by": "maya", "at": "2026-12-05T18:30:00Z"}
+HID = "agent-jonathan-opencode"
+SAID_ID = "saidback-jonathan-opencode-0123"
+SAID = "I will stop building the Account sign-in."
+OVERTURNED = {"id": "overturn-laptop-abc", "words": "It should carry on.", "by": "jonathan", "at": "2026-12-05T18:30:00Z"}
 
 
 @pytest.fixture
@@ -34,7 +34,7 @@ def stub(tmp_path):
 
 def draft(w="It should carry on."):
     return {"/api/overturns/drafts": {"$status": 201, "$body": {"ok": True, "id": "overturn-laptop-abc", "statement": json.dumps(
-        {"what": "overturn", "person": "maya", "copy": "laptop", "overturn": "overturn-laptop-abc", "target": SAID_ID, "words": w}, sort_keys=True)}}}
+        {"what": "overturn", "person": "jonathan", "copy": "laptop", "overturn": "overturn-laptop-abc", "target": SAID_ID, "words": w}, sort_keys=True)}}}
 
 
 def text(html):
@@ -100,7 +100,7 @@ def test_the_helpers_panel_posts_and_confirms_through_app_signdraft(stub):
 
 def test_an_overturned_said_back_line_shows_the_words_who_and_when():
     s = helpers(overturned=OVERTURNED)["screen"]
-    assert re.search(r"Overturned by Maya at \d\d:\d\d: “It should carry on\.”", text(s)) and 'data-ov="open"' not in s
+    assert re.search(r"Overturned by Jonathan at \d\d:\d\d: “It should carry on\.”", text(s)) and 'data-ov="open"' not in s
 
 
 def test_the_helpers_overturn_words_are_escaped():
@@ -148,4 +148,4 @@ def test_the_change_page_posts_confirms_and_asks_the_page_again(stub):
 
 def test_the_change_page_shows_an_overturned_line():
     s = change(overturned=OVERTURNED)["screen"]
-    assert re.search(r"Overturned by Maya at \d\d:\d\d: “It should carry on\.”", text(s)) and 'data-ov="open"' not in s
+    assert re.search(r"Overturned by Jonathan at \d\d:\d\d: “It should carry on\.”", text(s)) and 'data-ov="open"' not in s

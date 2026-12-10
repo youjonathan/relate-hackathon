@@ -1,43 +1,43 @@
 {
-  "version": "version-maya-v2",
-  "idea": "Shift Match",
-  "product": "Volunteers sign up for food bank shifts in an app. They sign in with Google, pick a shift on a calendar and get a reminder before it. Organizers watch the shifts on a dashboard.",
+  "version": "version-jonathan-v2",
+  "idea": "Clipboard",
+  "product": "Everything you copy on your iPhone is saved in one app. The app watches the clipboard and tells you each time it saves a copy; you sign in so your copies follow you to your laptop.",
   "parts": [
     {
-      "id": "calendar-view",
-      "name": "Calendar view",
-      "description": "Volunteers pick a shift on a calendar.",
+      "id": "background-saver",
+      "name": "Background saver",
+      "description": "The app watches the clipboard and saves each copy.",
       "under": null
     },
     {
-      "id": "dashboard",
-      "name": "Organizer dashboard",
-      "description": "Organizers see who is coming to each shift.",
+      "id": "pins",
+      "name": "Pins",
+      "description": "Copies you pin stay at the top and are never cleared.",
       "under": null
     },
     {
-      "id": "google-sign-in",
-      "name": "Google sign-in",
-      "description": "Volunteers sign in with their Google account.",
+      "id": "account-sign-in",
+      "name": "Account sign-in",
+      "description": "You sign in so your copies follow you between devices.",
       "under": null
     },
     {
-      "id": "reminders",
-      "name": "Reminders",
-      "description": "Volunteers get a reminder before their shift.",
+      "id": "laptop-link",
+      "name": "Laptop link",
+      "description": "What you copy on the laptop shows up on the phone.",
       "under": null
     },
     {
-      "id": "shift-matching",
-      "name": "Shift tables",
+      "id": "history",
+      "name": "History",
       "description": "",
       "under": null
     },
     {
-      "id": "drag-to-swap",
-      "name": "Drag-to-swap",
-      "description": "Drag a shift to swap it with someone.",
-      "under": "calendar-view"
+      "id": "copy-alerts",
+      "name": "Copy alerts",
+      "description": "A notice each time a copy is saved.",
+      "under": "background-saver"
     }
   ]
 }

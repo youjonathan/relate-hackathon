@@ -7,11 +7,11 @@ import re
 
 from test_screen_product import answers_after, run, text
 
-EVENT_PATH = "/api/event?idea=idea-maya-shiftapp"   # Product asks for the idea of the version it shows
+EVENT_PATH = "/api/event?idea=idea-jonathan-clipboardapp"   # Product asks for the idea of the version it shows
 SECONDS = 1175400   # 326.5 hours: 13 days and a bit
 LINE = "Deadline Dec 11, 2026 @ 6:00pm PST (2026-12-12T02:00:00Z): 326.5 hours left."
 EVENT = {"id": "event-1", "name": "Relate hackathon", "deadline": "2026-12-12T02:00:00Z", "deadline_words": "Dec 11", "at": "2026-12-01T10:00:00Z",
-         "signed_by": "maya", "sources": []}
+         "signed_by": "jonathan", "sources": []}
 
 
 def line(lid, name, points, answered=(), cut=()):
@@ -20,13 +20,13 @@ def line(lid, name, points, answered=(), cut=()):
             "not_counting": [{"id": i, "title": t, "why": w} for i, t, w in cut]}
 
 
-LINES = [line("l1", "Functionality and completeness", 25, answered=[("c1", "Texts"), ("c2", "Reminders")]),
+LINES = [line("l1", "Functionality and completeness", 25, answered=[("c1", "Keyboard row"), ("c2", "Laptop link")]),
          line("l2", "Creativity", 10),
-         line("l3", "Documentation", 20, cut=[("c3", "Calendar view", "Theo dropped it in v2")])]
+         line("l3", "Documentation", 20, cut=[("c3", "Background saver", "Matthew dropped it in v2")])]
 
 
 def event_answer(event=EVENT, lines=LINES, clock=None):
-    return {"ok": True, "idea": "idea-maya-shiftapp", "event": event, "clock": clock or {"line": LINE, "source": "event", "passed": False, "seconds_left": SECONDS},
+    return {"ok": True, "idea": "idea-jonathan-clipboardapp", "event": event, "clock": clock or {"line": LINE, "source": "event", "passed": False, "seconds_left": SECONDS},
             "lines": lines if event else [], "items": [], "answers": None, "parts": [], "steps": []}
 
 
@@ -64,7 +64,7 @@ def test_with_an_event_one_block_at_the_top_of_the_right_column():
         assert gone not in left, gone
     assert "points" not in out["screen"] and "does not count" not in out["screen"]
     assert out["errors"] == []
-    assert '<div class="ov-name">Shift Match</div>' in out["screen"] and "In it now" in out["screen"]
+    assert '<div class="ov-name">Clipboard</div>' in out["screen"] and "In it now" in out["screen"]
     assert "sign" not in t.lower()
 
 
@@ -94,7 +94,7 @@ def test_with_no_deadline_line_the_time_left_is_said_in_days_hours_or_minutes_an
 def test_an_event_with_no_deadline_says_so_in_the_servers_words_and_one_line_leaves_the_plural_off():
     none = event_answer(clock={"line": "No deadline is set.", "source": None})
     assert text(block(product(none)["screen"])) == "Relate hackathon No deadline is set. 1 of 3 scoring lines answered. See the event"
-    one = event_answer(lines=[line("l1", "Creativity", 10, answered=[("c1", "Texts")])])
+    one = event_answer(lines=[line("l1", "Creativity", 10, answered=[("c1", "Keyboard row")])])
     assert text(block(product(one)["screen"])) == "Relate hackathon " + DEADLINE_LINE + " 1 of 1 scoring line answered. See the event"
     assert text(block(product(event_answer(lines=[]))["screen"])) == "Relate hackathon " + DEADLINE_LINE + " See the event"
 
@@ -115,7 +115,7 @@ def test_when_the_event_cannot_be_read_product_still_shows_everything():
     assert "The event could not be read just now." in out["screen"]
     assert "See the event" not in out["screen"]
     shown = out["screen"].replace(block(out["screen"]), "")
-    assert "In it now" in shown and '<div class="ov-name">Shift Match</div>' in shown
+    assert "In it now" in shown and '<div class="ov-name">Clipboard</div>' in shown
     a[EVENT_PATH] = {"$fail": True}
     assert "The event could not be read just now." in run(a)["screen"]
 

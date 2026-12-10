@@ -36,10 +36,9 @@ LOCAL_KEPT = 100         # replies and said lines kept in the person's file
 BRIEF_MAX = 2000
 WORDS_MAX = 500
 
-# the words people see; each one is the screen's own constant (screen-talk.js) or the design's words.json, or a stand-in
-# marked below for Jonathan to change
-CHANGED_A = "This rested on “"
-CHANGED_B = "”, which has changed. Now: “"
+# the words people see; each one is the screen's own constant (screen-talk.js) or the design's words.json, or Jonathan's pick
+CHANGED_A = "Out of date: this rested on “"
+CHANGED_B = "”, which now reads “"
 GONE_B = "”, which is no longer in the plan."
 HELD_BACK = "This answer looked back through old chat, so it offers nothing to an AI helper. Type what you want sent in your own words."
 KEPT = "Kept on this laptop only"
@@ -47,7 +46,7 @@ NOT_SAID = "The plan does not say."
 WAITING = "Reading the plan…"
 NO_ANSWER = "No answer could be written."
 BRIEF_LABEL = "Brief for the helper"
-MESSAGE_LABEL = "Message for the helper"           # stand-in (the screen has no label over its message box)
+MESSAGE_LABEL = "Message for the helper"           # the screen has no label over its message box
 CALL = "The team’s call: "
 ASK_BUTTON = "Ask the team"
 ASKED = "Asked the team: "
@@ -72,36 +71,36 @@ HELPER_ALSO = "{who} also answered, later: “{words}”"
 NOT_YET = "Not yet"
 LATER = "Later"
 OPEN_DEMO = "Open the demo"
-OPTIONS = "Options: "                              # stand-in
+OPTIONS = "Options: "
 DRAFTED = "Drafted: {what}. It waits in New change until a person confirms it."
-MORE_WAIT = "{n} more thing{s} wait{es}."          # stand-in
+MORE_WAIT = "{n} more thing{s} wait{es} after this one."
 AND_MORE = "and {n} more"                          # the design's own words for the news's rest
-UPDATE_BRIEF = "Update the brief"                  # stand-in
-EDIT_BRIEF = "Edit the brief"                      # stand-in
+UPDATE_BRIEF = "Save the brief"
+EDIT_BRIEF = "Edit the brief"
 GO_ON = "Go on"                                    # the design's own words (2d.png)
 NEXT = "Next: {subject}"
 NEXT_FREE = " {names} {is_are} still free."
-NEXT_AFTER = " After that, {n} more thing{s} {wait} for the team."
+NEXT_AFTER = " After that, {n} more thing{s} {wait}."
 SEE_LOG = "See the choice log"
-NO_KEY = ("Talk is not connected yet. It uses Claude Code on this laptop: open Terminal, run claude once and sign in. "
-          "Until then you can read what the team has asked, but you cannot ask.")  # stand-in words: Jonathan's pick
-NO_PERSON = "Talk is not connected: no person is set for this page."  # stand-in words: Jonathan's pick
-EVERYONE_SEES = "Everyone on the team sees this"   # stand-in, when no person is admitted yet
+NO_KEY = ("Talk needs Claude Code on this laptop. Open Terminal, run claude once and sign in. "
+          "You can still read the chat.")
+NO_PERSON = "Talk needs a person for this page. Start the page server with --person NAME."
+EVERYONE_SEES = "Everyone sees this"   # when no person is admitted yet
 ONLY_YOU = "Only you see this"
 
 # the unbuilt part's item (the partner chat's wording; fixed, no model)
-TAKE_ANSWERS = "{part} answers {n} of the {m} scoring lines, {p} of the {total} points, and no one is building it."
+TAKE_ANSWERS = "{part} answers {n} of the {m} scoring lines ({p} of the {total} points), and no one is building it."
 TAKE_QUESTION = "Who takes {part}?"
-TAKE_BRIEF = "Please build “{part}”. No one is building it yet."   # stand-in for the brief's first words
+TAKE_BRIEF = "Build “{part}”. You are the only one on it."   # the brief's first words
 TAKE_WHY = "Chosen in Talk: {helper} takes “{part}”"
 TAKE_WHY_RE = re.compile(r"Chosen in Talk: (.+) takes “.*”\Z", re.S)
-# a free helper's room, said on its button while the switch `room` is on (stand-ins)
+# a free helper's room, said on its button while the switch `room` is on
 ROOM_LEFT = "{left}% left"
 ROOM_HAS = "has room"
 ROOM_NEAR = "near its limit"
 ROOM_UNKNOWN = "room unknown"
 ROOM_TOOLS = {"claude-code": "claude", "codex": "codex"}   # a helper's program to the tool its laptop's reading is for
-TAKE_HANDED = "Handed {part} to {laptop}'s laptop, where {helper} is free."
+TAKE_HANDED = "Handed {part} to {helper} on {laptop}'s laptop."
 
 
 @dataclass
@@ -562,7 +561,7 @@ def free_sentence(free: list) -> str:
     out = []
     if cut:
         out.append(f"{join_names(cut)} {'is' if len(cut) == 1 else 'are'} free, since "
-                   f"{'its part was' if len(cut) == 1 else 'their parts were'} cut.")
+                   f"{'its part was' if len(cut) == 1 else 'their parts were'} dropped.")
     if none:
         out.append(f"{join_names(none)} {'is' if len(none) == 1 else 'are'} free.")
     return " ".join(out)
@@ -613,7 +612,7 @@ def take_item(inp: Inputs) -> Item | None:
         note = " ".join(x for x in (note, "; ".join(f"{f['name']}: {room_words(r)}" for f, r in ranked) + ".") if x)
     buttons.append(button("notyet", NOT_YET))
     names = [f["name"] for f in free]
-    subject = (f"{title} has no builder, and" + NEXT_FREE.format(names=join_names(names), is_are="is" if len(names) == 1 else "are")).strip()
+    subject = (f"Who takes {title}?" + NEXT_FREE.format(names=join_names(names), is_are="is" if len(names) == 1 else "are")).strip()
     # no brief box before the tap: the brief shows once, in the agent's "Handed ..." message
     return Item(id="take:" + take["part"]["id"], text=free_sentence(free) + " " + TAKE_QUESTION.format(part=title),
                 buttons=buttons, note=note, happened=TAKE_ANSWERS.format(part=title, n=take["n"], m=take["m"], p=take["p"], total=take["total"]),
@@ -805,10 +804,10 @@ def helper_messages(asks: list, person: str | None) -> list:
             out.append(msg(f"{a['id']}:helpera", "me", ans["words"], ans.get("at") or "", by=ans["by"],
                            note=" ".join([SENT_TO.format(name=name), *notes])))
         else:
-            out.append(msg(f"{a['id']}:helpera", "agent", HELPER_ANSWERED.format(who=who(ans.get("by")), words=ans["words"]),
+            out.append(msg(f"{a['id']}:helpera", "agent", HELPER_ANSWERED.format(who=who(ans.get("by")) or DISPLAY_NAME, words=ans["words"]),
                            ans.get("at") or "", note=" ".join(notes)))
         for l in a.get("later") or []:   # each later answer, in time order, under the counted one, kept by its own id
-            out.append(msg(f"{a['id']}:helperlater:{l['id']}", "agent", HELPER_ALSO.format(who=who(l.get("by")), words=l["words"]), l.get("at") or ""))
+            out.append(msg(f"{a['id']}:helperlater:{l['id']}", "agent", HELPER_ALSO.format(who=who(l.get("by")) or DISPLAY_NAME, words=l["words"]), l.get("at") or ""))
     return sorted(out, key=lambda m: m["at"])
 
 

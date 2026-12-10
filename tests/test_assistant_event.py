@@ -95,7 +95,7 @@ def saved(tmp_path):
 # ---- a good suggestion ------------------------------------------------------------------------
 
 def test_a_good_suggestion_from_the_saved_rules_page_passes_whole(stand, tmp_path):
-    rec = assistant.suggest_event(tmp_path, RULES, person="maya")
+    rec = assistant.suggest_event(tmp_path, RULES, person="jonathan")
     assert rec["status"] == "ready", rec
     s = rec["suggestion"]
     assert s["left_out"] == []
@@ -125,12 +125,12 @@ def test_the_request_is_the_contracts_and_uses_the_persons_key(stand, tmp_path):
 
 
 def test_it_needs_no_idea_version_or_part_and_saves_the_paste_and_the_suggestion(stand, tmp_path):
-    rec = assistant.suggest_event(tmp_path, "  " + RULES + "\n\n", person="maya")
+    rec = assistant.suggest_event(tmp_path, "  " + RULES + "\n\n", person="jonathan")
     (path,) = saved(tmp_path)
     on_disk = json.loads(path.read_text(encoding="utf-8"))
     assert on_disk == rec and path.stem == rec["id"]
     assert on_disk["pasted"] == RULES.strip() and on_disk["pasted_sha256"] == eventtext.sha256_text(RULES.strip())
-    assert on_disk["person"] == "maya" and on_disk["kind"] == "event" and on_disk["source"] == "key"
+    assert on_disk["person"] == "jonathan" and on_disk["kind"] == "event" and on_disk["source"] == "key"
     assert on_disk["status"] == "ready" and on_disk["suggestion"]["scoring"]
     assert "version" not in on_disk and "state" not in on_disk
     assert FAKE_KEY not in path.read_text(encoding="utf-8")
@@ -250,7 +250,7 @@ def test_with_only_the_relay_set_it_says_it_needs_your_key(monkeypatch, stand, t
     assert assistant.source() == "relay"
     with pytest.raises(SuggestionError) as e:
         assistant.suggest_event(tmp_path, RULES)
-    assert "uses Claude Code on this laptop" in str(e.value) and "\n" not in str(e.value)
+    assert "needs Claude Code on this laptop" in str(e.value) and "\n" not in str(e.value)
     assert stand.seen == [] and saved(tmp_path) == []
 
 
@@ -258,7 +258,7 @@ def test_with_nothing_set_it_says_it_uses_claude_code_on_this_laptop(monkeypatch
     monkeypatch.delenv("ANTHROPIC_API_KEY")
     with pytest.raises(SuggestionError) as e:
         assistant.suggest_event(tmp_path, RULES)
-    assert "uses Claude Code on this laptop" in str(e.value)
+    assert "needs Claude Code on this laptop" in str(e.value)
     assert saved(tmp_path) == []
 
 
@@ -303,7 +303,7 @@ def test_the_event_section_of_the_contract_and_its_relay_copy():
 
 def test_begin_saves_a_writing_record_and_counts_it_until_finish_ends(stand, tmp_path):
     stand.hold.clear()
-    rec = assistant.begin_event(tmp_path, "  " + RULES + "\n", person="maya")
+    rec = assistant.begin_event(tmp_path, "  " + RULES + "\n", person="jonathan")
     assert rec["status"] == "writing" and rec["kind"] == "event" and assistant.event_running(rec["id"])
     assert stand.seen == []   # begin asks no one
     assert [json.loads(f.read_text())["status"] for f in saved(tmp_path)] == ["writing"]

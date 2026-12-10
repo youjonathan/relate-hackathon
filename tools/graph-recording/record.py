@@ -296,13 +296,13 @@ def run(args):
     def play_alive_or_done():
         return play.poll() is None or play.returncode == 0
 
-    wait_until(lambda: os.path.isdir(os.path.join(folder, "maya", "graph")) or not play_alive_or_done(),
+    wait_until(lambda: os.path.isdir(os.path.join(folder, "jonathan", "graph")) or not play_alive_or_done(),
                "the played copy's graph folder", 40)
     if not play_alive_or_done():
         raise Failure("The play stopped early: %s" % (log.lines[-1] if log.lines else "no output"))
     port = args.port or free_port()
     server_log = os.path.join(folder, "pageserver.log")
-    server = start("page server", ["-m", "gatekeeper.pageserver", os.path.join(folder, "maya"), "--port", str(port)],
+    server = start("page server", ["-m", "gatekeeper.pageserver", os.path.join(folder, "jonathan"), "--port", str(port)],
                    log_path=server_log)
     say("Started the page server on port %d (process %d); its output is in %s." % (port, server.pid, server_log))
 

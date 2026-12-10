@@ -16,7 +16,7 @@ from gatekeeper.assistant import SuggestionError
 from gatekeeper.pagedata import PageData
 from gatekeeper.talk import TalkError
 from talk_standin import StandIn
-from test_talk_facts import AFTER_MAYA_BEFORE_THEO, ONLY_VERSION_1, fresh_data, played_until
+from test_talk_facts import AFTER_JONATHAN_BEFORE_MATTHEW, ONLY_VERSION_1, fresh_data, played_until
 
 ROOT = Path(__file__).resolve().parent.parent
 FIX = Path(__file__).resolve().parent / "fixtures" / "assistant"
@@ -24,11 +24,11 @@ STATE = json.loads((FIX / "state.json").read_text(encoding="utf-8"))
 PASTED = (FIX / "pasted.txt").read_text(encoding="utf-8")
 CASES = json.loads((FIX / "cases.json").read_text(encoding="utf-8"))
 VALID_CHANGE = next(c for c in CASES if c["name"] == "a full valid suggestion")["suggestion"]
-CHAT = "We are building a food bank app.\nVolunteers pick shifts by text.\n- Shift sign-up\n- Text reminders"
-VALID_PLAN = {"idea": "Food bank app", "sentence": "We are building a food bank app.", "reason": "",
-              "product": "A food bank app. Volunteers pick shifts by text.",
-              "parts": [{"title": "Shift sign-up", "description": "Pick a shift.", "quote": "- Shift sign-up"},
-                        {"title": "Text reminders", "description": "", "quote": ""}]}
+CHAT = "We are building a clipboard app.\nYou paste earlier copies from the keyboard.\n- Keyboard row\n- Copy alerts"
+VALID_PLAN = {"idea": "Clipboard app", "sentence": "We are building a clipboard app.", "reason": "",
+              "product": "A clipboard app. You paste earlier copies from the keyboard.",
+              "parts": [{"title": "Keyboard row", "description": "Pick a copy.", "quote": "- Keyboard row"},
+                        {"title": "Copy alerts", "description": "", "quote": ""}]}
 FAKE_KEY = "sk-ant-test-0123456789-not-a-real-key"
 FACTS = [{"id": f"f{i}", "kind": "Agent" if i % 2 else "Choice", "item": f"item-{i}", "line": f"Line {i}.",
           "read": "GET /api/changes"} for i in range(1, 9)]
@@ -47,7 +47,7 @@ def standin(monkeypatch):
 @pytest.fixture(scope="module")
 def plans(tmp_path_factory):
     out = {name: PageData(played_until(tmp_path_factory.mktemp(name), cut))
-           for name, cut in (("v2", AFTER_MAYA_BEFORE_THEO), ("v1", ONLY_VERSION_1))}
+           for name, cut in (("v2", AFTER_JONATHAN_BEFORE_MATTHEW), ("v1", ONLY_VERSION_1))}
     yield out
     for d in out.values():
         d.close()
@@ -71,7 +71,7 @@ def answer(sentences=None, answered=True, wants=False, change=None, state=STATE)
 
 def test_the_contract_holds_the_talk_caps_and_the_relay_copy_is_byte_identical():
     t = assistant.CONTRACT["talk"]
-    assert {k: t[k] for k in t if k not in ("system", "user_template", "lookback_tool", "team_calls")} == {
+    assert {k: t[k] for k in t if k not in ("system", "user_template", "lookback_tool")} == {
         "asked_max_chars": 20000, "facts_max": 200, "fact_line_max": 200, "sentences_max": 4,
         "sentence_max": 300, "cited_max": 6, "turns_in_facts": 10, "max_tokens": 4000,
         "lookback_max_calls": 2, "lookback_max_turns": 5, "lookback_line_max": 300}
@@ -241,33 +241,33 @@ def test_an_answer_with_no_facts_at_all_cannot_cite():
 # ---- the turn ---------------------------------------------------------------------------------
 
 def test_to_turn_has_the_designs_dict_with_rests_on_in_first_cited_order():
-    checked = {"answered": True, "change": {"sentence": "Drop Calendar view."}, "draft_problem": "",
+    checked = {"answered": True, "change": {"sentence": "Drop Background saver."}, "draft_problem": "",
                "sentences": [{"text": "One.", "facts": ["f3", "f1"]}, {"text": "Two.", "facts": ["f1", "f5"]},
                              {"text": "Three.", "facts": ["f3"]}]}
-    t = talk.to_turn(checked, FACTS, "  Drop Calendar view  ", "maya", "version-maya-2", "2026-11-28T11:05:12Z")
-    assert t == {"at": "2026-11-28T11:05:12Z", "by": "maya", "asked": "Drop Calendar view", "answered": True,
+    t = talk.to_turn(checked, FACTS, "  Drop Background saver  ", "jonathan", "version-jonathan-2", "2026-11-28T11:05:12Z")
+    assert t == {"at": "2026-11-28T11:05:12Z", "by": "jonathan", "asked": "Drop Background saver", "answered": True,
                  "sentences": [{"text": "One.", "rests": [0, 1]}, {"text": "Two.", "rests": [1, 2]},
                                {"text": "Three.", "rests": [0]}],
                  "rests_on": [{"kind": "Agent", "item": "item-3", "line": "Line 3."},
                               {"kind": "Agent", "item": "item-1", "line": "Line 1."},
                               {"kind": "Agent", "item": "item-5", "line": "Line 5."}],
-                 "drafted": "Drop Calendar view.", "version": "version-maya-2"}
+                 "drafted": "Drop Background saver.", "version": "version-jonathan-2"}
 
 
 def test_to_turn_for_an_unanswered_question_holds_nothing():
     t = talk.to_turn({"answered": False, "sentences": [], "change": None, "draft_problem": ""}, FACTS,
-                     "What will the weather be?", "maya", "", "2026-11-28T11:05:12Z")
+                     "What will the weather be?", "jonathan", "", "2026-11-28T11:05:12Z")
     assert t["answered"] is False and t["sentences"] == [] and t["rests_on"] == []
     assert t["drafted"] == "" and t["version"] == ""
 
 
 # ---- a handout offered ------------------------------------------------------------------------
 
-OFFERS = {"parts": ["choice-1", "choice-2"], "laptops": ["maya", "priya"]}
+OFFERS = {"parts": ["choice-1", "choice-2"], "laptops": ["jonathan", "emma"]}
 
 
 def with_handout(raw, **over):
-    return {**raw, "handout": {"wants": True, "part": "choice-1", "laptop": "priya", "brief": "", **over}}
+    return {**raw, "handout": {"wants": True, "part": "choice-1", "laptop": "emma", "brief": "", **over}}
 
 
 def test_the_schema_has_handout_only_with_offers_and_only_when_there_is_a_version():
@@ -276,7 +276,7 @@ def test_the_schema_has_handout_only_with_offers_and_only_when_there_is_a_versio
     h = props["handout"]
     assert h["properties"]["wants"] == {"type": "boolean"} and h["required"] == ["wants", "part", "laptop", "brief"]
     assert h["properties"]["part"]["enum"] == ["choice-1", "choice-2", ""]
-    assert h["properties"]["laptop"]["enum"] == ["maya", "priya", ""] and h["additionalProperties"] is False
+    assert h["properties"]["laptop"]["enum"] == ["jonathan", "emma", ""] and h["additionalProperties"] is False
     assert list(talk.schema_for(FACTS, STATE)["properties"]) == ["answered", "sentences", "wants_change", "change", "team_call", "decided"]
     assert list(talk.schema_for(FACTS, None, offers=OFFERS)["properties"]) == ["answered", "sentences", "wants_plan", "plan"]
     assert talk.body("Hand it over", FACTS, STATE, offers=OFFERS)["output_config"]["format"]["schema"]["required"][-3] == "handout"
@@ -295,13 +295,13 @@ def test_the_schema_requires_a_brief_and_the_prompt_says_how_to_write_it():
 
 
 def test_the_offer_keeps_a_cleaned_brief_drops_a_long_one_and_a_take_back_has_none():
-    ok = talk.validate_answer(with_handout(answer(), brief="  Calendar view.\nDone when it shows a week.  "), FACTS, STATE, "x", offers=OFFERS)
-    assert ok["offer"] == {"part": "choice-1", "laptop": "priya", "brief": "Calendar view.\nDone when it shows a week."}
+    ok = talk.validate_answer(with_handout(answer(), brief="  Background saver.\nDone when it shows a week.  "), FACTS, STATE, "x", offers=OFFERS)
+    assert ok["offer"] == {"part": "choice-1", "laptop": "emma", "brief": "Background saver.\nDone when it shows a week."}
     top = talk.validate_answer(with_handout(answer(), brief="b" * 2000), FACTS, STATE, "x", offers=OFFERS)
     assert len(top["offer"]["brief"]) == 2000
     for bad in ("b" * 2001, "a\x00b", 7):
         got = talk.validate_answer(with_handout(answer(), brief=bad), FACTS, STATE, "x", offers=OFFERS)
-        assert got["offer"] == {"part": "choice-1", "laptop": "priya", "brief": ""} and got["answered"] is True, bad
+        assert got["offer"] == {"part": "choice-1", "laptop": "emma", "brief": ""} and got["answered"] is True, bad
     back = talk.validate_answer(with_handout(answer(), laptop="", brief="not wanted"), FACTS, STATE, "x", offers=OFFERS)
     assert back["offer"] == {"part": "choice-1", "laptop": "", "brief": ""}
 
@@ -323,10 +323,10 @@ def test_the_system_prompt_says_when_to_offer_a_handout_in_a_few_plain_sentences
 def test_a_good_offer_is_kept_and_a_bad_one_is_dropped_with_the_answer_standing():
     facts = FACTS
     good = talk.validate_answer(with_handout(answer()), facts, STATE, "x", offers=OFFERS)
-    assert good["offer"] == {"part": "choice-1", "laptop": "priya", "brief": ""} and good["answered"] is True
+    assert good["offer"] == {"part": "choice-1", "laptop": "emma", "brief": ""} and good["answered"] is True
     back = talk.validate_answer(with_handout(answer(), laptop=""), facts, STATE, "x", offers=OFFERS)
     assert back["offer"] == {"part": "choice-1", "laptop": "", "brief": ""}
-    for bad in (dict(wants=False), dict(part=""), dict(part="choice-9"), dict(laptop="theo"), dict(wants="yes"), dict(part=3)):
+    for bad in (dict(wants=False), dict(part=""), dict(part="choice-9"), dict(laptop="matthew"), dict(wants="yes"), dict(part=3)):
         got = talk.validate_answer(with_handout(answer(), **bad), facts, STATE, "x", offers=OFFERS)
         assert got["offer"] is None and got["answered"] is True and got["sentences"], bad
     got = talk.validate_answer({**answer(), "handout": {"wants": True, "part": "choice-1"}}, facts, STATE, "x", offers=OFFERS)
@@ -351,17 +351,17 @@ def test_the_stand_in_offers_a_handout_when_told_to_and_the_whole_path_checks_it
     data = plans["v2"]
     ctx = talk.handout_context(data)
     offers = {"parts": sorted(ctx["parts"]), "laptops": ctx["laptops"]}
-    asked = "Hand Reminders to maya's laptop"
+    asked = "Hand Laptop link to jonathan's laptop"
     facts = talk.facts(data, [], ctx)
     state = talk.state_for(data)
     checked = talk.validate_answer(talk.ask(asked, facts, state, offers=offers), facts, state, asked, offers=offers)
-    assert checked["offer"]["part"] == "choice-maya-reminders" and checked["offer"]["laptop"] == "maya" and checked["offer"]["brief"].endswith("Done when it works.")
+    assert checked["offer"]["part"] == "choice-jonathan-laptoplink" and checked["offer"]["laptop"] == "jonathan" and checked["offer"]["brief"].endswith("Done when it works.")
     assert checked["change"] is None and "Nothing is handed over until a person clicks" in checked["sentences"][0]["text"]
     sent = standin.seen[-1][2]["output_config"]["format"]["schema"]["properties"]["handout"]
     assert sent["properties"]["laptop"]["enum"] == [*ctx["laptops"], ""]
-    back = talk.validate_answer(talk.ask("take Reminders back", facts, state, offers=offers), facts, state,
-                                "take Reminders back", offers=offers)
-    assert back["offer"] == {"part": "choice-maya-reminders", "laptop": "", "brief": ""}
+    back = talk.validate_answer(talk.ask("take Laptop link back", facts, state, offers=offers), facts, state,
+                                "take Laptop link back", offers=offers)
+    assert back["offer"] == {"part": "choice-jonathan-laptoplink", "laptop": "", "brief": ""}
     plain = talk.validate_answer(talk.ask("Who has not heard the change?", facts, state, offers=offers), facts, state,
                                  "Who has not heard the change?", offers=offers)
     assert plain["offer"] is None and plain["answered"] is True
@@ -369,12 +369,12 @@ def test_the_stand_in_offers_a_handout_when_told_to_and_the_whole_path_checks_it
 
 # ---- a message to one named agent ------------------------------------------------------------
 
-AGENTS = ["agent-priya-claude2", "agent-theo-codex1"]
+AGENTS = ["agent-emma-claude2", "agent-matthew-codex1"]
 BOTH = {**OFFERS, "agents": AGENTS}
 
 
 def with_message(raw, **over):
-    return {**raw, "message": {"wants": True, "agent": "agent-theo-codex1", "words": "Please check the reminder text.", **over}}
+    return {**raw, "message": {"wants": True, "agent": "agent-matthew-codex1", "words": "Please check the alert text.", **over}}
 
 
 def test_the_schema_has_message_only_with_agents_in_the_offers_and_only_when_there_is_a_version():
@@ -401,7 +401,7 @@ def test_the_system_prompt_says_when_to_offer_a_message_in_two_plain_sentences()
 
 def test_a_good_message_offer_is_kept_and_a_bad_one_is_dropped_with_the_answer_standing():
     good = talk.validate_answer(with_message(answer()), FACTS, STATE, "x", offers=BOTH)
-    assert good["message"] == {"agent": "agent-theo-codex1", "words": "Please check the reminder text."}
+    assert good["message"] == {"agent": "agent-matthew-codex1", "words": "Please check the alert text."}
     assert good["offer"] is None and good["answered"] is True
     padded = talk.validate_answer(with_message(answer(), words="  Hello there.  \n"), FACTS, STATE, "x", offers=BOTH)
     assert padded["message"]["words"] == "Hello there."
@@ -433,13 +433,13 @@ def test_the_agents_of_the_context_are_the_helpers_never_the_talk_boxs_own(plans
     data = plans["v2"]
     real = data.helpers()
     ctx = talk.handout_context(data)
-    assert ctx["message_kinds"] is True and "agent-theo-codex1" in ctx["agents"]
-    assert ctx["agents"]["agent-theo-codex1"]["name"] == "theo-codex-1"
+    assert ctx["message_kinds"] is True and "agent-matthew-codex1" in ctx["agents"]
+    assert ctx["agents"]["agent-matthew-codex1"]["name"] == "matthew-codex-1"
     assert set(ctx["agents"]) == {h["id"] for h in real["helpers"]}
-    box = {"id": "agent-maya-talkbox", "name": "All-Nighter", "tool": "talk box", "person": None, "laptop": None, "works": []}
+    box = {"id": "agent-jonathan-talkbox", "name": "All-Nighter", "tool": "talk box", "person": None, "laptop": None, "works": []}
     monkeypatch.setattr(data, "helpers", lambda: {**real, "helpers": [*real["helpers"], box]})
     after = talk.handout_context(data)
-    assert "agent-maya-talkbox" not in after["agents"] and set(after["agents"]) == set(ctx["agents"])
+    assert "agent-jonathan-talkbox" not in after["agents"] and set(after["agents"]) == set(ctx["agents"])
     assert all(isinstance(a["person"], str) for a in after["agents"].values())
 
 
@@ -447,11 +447,11 @@ def test_the_stand_in_offers_a_message_and_the_whole_path_checks_it(plans, stand
     data = plans["v2"]
     ctx = talk.handout_context(data)
     offers = {"agents": sorted(ctx["agents"])}
-    asked = "Tell theo-codex-1 to check the reminder text"
+    asked = "Tell matthew-codex-1 to check the alert text"
     facts = talk.facts(data, [])
     state = talk.state_for(data)
     checked = talk.validate_answer(talk.ask(asked, facts, state, offers=offers), facts, state, asked, offers=offers)
-    assert checked["message"] == {"agent": "agent-theo-codex1", "words": "Check the reminder text"}
+    assert checked["message"] == {"agent": "agent-matthew-codex1", "words": "Check the alert text"}
     assert checked["change"] is None and "Nothing is sent until a person clicks" in checked["sentences"][0]["text"]
     sent = standin.seen[-1][2]["output_config"]["format"]["schema"]["properties"]["message"]
     assert sent["properties"]["agent"]["enum"] == [*sorted(ctx["agents"]), ""]
@@ -466,24 +466,24 @@ def test_the_stand_in_offers_a_message_and_the_whole_path_checks_it(plans, stand
 # ---- who a turn is for, and the parts it mentions -----------------------------------------------
 
 def test_who_a_turn_is_for_follows_the_programs_rule():
-    assert talk.audience("maya") == ["maya"]
-    assert talk.audience("maya", everyone=True) == []
-    assert talk.audience("maya", drafted=True, laptop_people=["priya"]) == []
-    assert talk.audience("maya", laptop_people=["priya", "maya", "theo"]) == ["maya", "priya", "theo"]
-    assert talk.audience("maya", agent_person="priya") == ["maya", "priya"]
-    assert talk.audience("maya", agent_person="maya") == ["maya"]
-    assert talk.audience("maya", laptop_people=["priya"], agent_person="theo") == ["maya", "priya", "theo"]
-    assert talk.audience("maya", laptop_people=[], agent_person="") == ["maya"]
+    assert talk.audience("jonathan") == ["jonathan"]
+    assert talk.audience("jonathan", everyone=True) == []
+    assert talk.audience("jonathan", drafted=True, laptop_people=["emma"]) == []
+    assert talk.audience("jonathan", laptop_people=["emma", "jonathan", "matthew"]) == ["jonathan", "emma", "matthew"]
+    assert talk.audience("jonathan", agent_person="emma") == ["jonathan", "emma"]
+    assert talk.audience("jonathan", agent_person="jonathan") == ["jonathan"]
+    assert talk.audience("jonathan", laptop_people=["emma"], agent_person="matthew") == ["jonathan", "emma", "matthew"]
+    assert talk.audience("jonathan", laptop_people=[], agent_person="") == ["jonathan"]
 
 
 def test_a_turn_mentions_the_live_parts_whose_title_is_a_whole_word_in_the_question_or_the_answer():
-    parts = {"choice-1": "Calendar view", "choice-2": "Reminders", "choice-3": "Sign-up (email)", "choice-4": ""}
-    assert talk.mentions(["Why was the CALENDAR VIEW dropped?"], parts) == ["choice-1"]
-    assert talk.mentions(["Who has not heard the change?", "Reminders go to theo."], parts) == ["choice-2"]
-    assert talk.mentions(["reminders, calendar view and Sign-up (email)!"], parts) == ["choice-1", "choice-2", "choice-3"]
-    assert talk.mentions(["Our reminders2 and subReminders and calendar views"], parts) == []
-    assert talk.mentions([], parts) == [] and talk.mentions(["Reminders"], {}) == []
-    assert talk.mentions(["a Reminders b Reminders"], parts) == ["choice-2"]
+    parts = {"choice-1": "Background saver", "choice-2": "Laptop link", "choice-3": "Pins (menu bar)", "choice-4": ""}
+    assert talk.mentions(["Why was the BACKGROUND SAVER dropped?"], parts) == ["choice-1"]
+    assert talk.mentions(["Who has not heard the change?", "Laptop link go to matthew."], parts) == ["choice-2"]
+    assert talk.mentions(["laptop link, background saver and Pins (menu bar)!"], parts) == ["choice-1", "choice-2", "choice-3"]
+    assert talk.mentions(["Our alerts2 and subKeyboard row and background savers"], parts) == []
+    assert talk.mentions([], parts) == [] and talk.mentions(["Laptop link"], {}) == []
+    assert talk.mentions(["a Laptop link b Laptop link"], parts) == ["choice-2"]
 
 
 # ---- Talk's own failure lines --------------------------------------------------------------------
@@ -516,39 +516,39 @@ def run(data, asked, standin_=None):
     facts = talk.facts(data, [])
     state = talk.state_for(data)
     checked = talk.validate_answer(talk.ask(asked, facts, state), facts, state, asked)
-    return facts, checked, talk.to_turn(checked, facts, asked, "maya", state["version"] if state else "",
+    return facts, checked, talk.to_turn(checked, facts, asked, "jonathan", state["version"] if state else "",
                                         "2026-11-28T11:05:12Z")
 
 
-def test_who_has_not_heard_names_theo_codex_1_and_cites_its_agent_fact(plans, standin):
+def test_who_has_not_heard_names_matthew_codex_1_and_cites_its_agent_fact(plans, standin):
     facts, checked, turn = run(plans["v2"], "Who has not heard the change?")
-    assert [s["text"] for s in checked["sentences"]] == ["theo-codex-1 has not heard the change yet."]
+    assert [s["text"] for s in checked["sentences"]] == ["matthew-codex-1 has not heard the change yet."]
     (cited,) = checked["sentences"][0]["facts"]
     fact = next(f for f in facts if f["id"] == cited)
-    assert fact["kind"] == "Agent" and fact["item"] == "agent-theo-codex1" and "has not heard version 2" in fact["line"]
-    assert turn["rests_on"] == [{"kind": "Agent", "item": "agent-theo-codex1", "line": fact["line"]}]
+    assert fact["kind"] == "Agent" and fact["item"] == "agent-matthew-codex1" and "has not heard version 2" in fact["line"]
+    assert turn["rests_on"] == [{"kind": "Agent", "item": "agent-matthew-codex1", "line": fact["line"]}]
     assert turn["sentences"][0]["rests"] == [0] and turn["answered"] and turn["drafted"] == ""
-    assert turn["version"] == "version-maya-2" and standin.calls == 1
+    assert turn["version"] == "version-jonathan-2" and standin.calls == 1
 
 
-def test_drop_calendar_view_gives_a_drafted_change_that_drops_it_and_nothing_else(plans, standin):
-    facts, checked, turn = run(plans["v1"], "Drop Calendar view")
+def test_drop_background_saver_gives_a_drafted_change_that_drops_it_and_nothing_else(plans, standin):
+    facts, checked, turn = run(plans["v1"], "Drop Background saver")
     change = checked["change"]
     assert change is not None and checked["draft_problem"] == ""
     state = talk.state_for(plans["v1"])
     mains = [p["id"] for p in state["parts"] if p["under"] is None]
     assert [p["part"] for p in change["parts"]] == mains
-    assert [p["part"] for p in change["parts"] if not p["keep"]] == ["choice-maya-calendarview"]
-    assert change["new_parts"] == [] and change["sentence"] == "Drop Calendar view."
+    assert [p["part"] for p in change["parts"] if not p["keep"]] == ["choice-jonathan-backgroundsaver"]
+    assert change["new_parts"] == [] and change["sentence"] == "Drop Background saver."
     assert "Nothing changes until a person confirms" in checked["sentences"][0]["text"]
-    assert turn["drafted"] == "Drop Calendar view."
+    assert turn["drafted"] == "Drop Background saver."
     (rest,) = turn["rests_on"]
-    assert "Calendar view" in rest["line"] and rest["kind"] == "Choice"
+    assert "Background saver" in rest["line"] and rest["kind"] == "Choice"
 
 
 def test_drop_a_part_of_the_current_plan_at_eleven_oh_five(plans, standin):
-    _, checked, _ = run(plans["v2"], "cut Reminders.")
-    assert [p["part"] for p in checked["change"]["parts"] if not p["keep"]] == ["choice-maya-reminders"]
+    _, checked, _ = run(plans["v2"], "cut Laptop link.")
+    assert [p["part"] for p in checked["change"]["parts"] if not p["keep"]] == ["choice-jonathan-laptoplink"]
 
 
 def test_a_question_the_plan_cannot_answer_is_answered_false(plans, standin):
@@ -626,14 +626,14 @@ def plan_with(**over) -> dict:
 
 
 def test_a_good_plan_is_kept_with_a_quote_only_when_its_words_are_in_the_question():
-    asked = "We are  building\na food bank app.  \n- Shift sign-up"
-    plan = plan_with(parts=[{"title": "Shift sign-up", "description": "d", "quote": "building a food  bank app."},
-                            {"title": "Text reminders", "description": "", "quote": "words nobody said"}])
+    asked = "We are  building\na clipboard app.  \n- Keyboard row"
+    plan = plan_with(parts=[{"title": "Keyboard row", "description": "d", "quote": "building a clipboard  app."},
+                            {"title": "Copy alerts", "description": "", "quote": "words nobody said"}])
     out = talk.validate_answer(answer(wants=True, state=None, change=plan), FACTS, None, asked)
     assert out["answered"] and out["draft_problem"] == "" and out["change"] is None
-    assert out["plan"]["parts"][0]["quote"] == "building a food  bank app."   # runs of whitespace count as one space
+    assert out["plan"]["parts"][0]["quote"] == "building a clipboard  app."   # runs of whitespace count as one space
     assert out["plan"]["parts"][1]["quote"] == ""   # not in the question: cleared, the plan stands
-    assert out["plan"]["idea"] == "Food bank app" and out["plan"]["sentence"] == VALID_PLAN["sentence"]
+    assert out["plan"]["idea"] == "Clipboard app" and out["plan"]["sentence"] == VALID_PLAN["sentence"]
 
 
 def test_wants_plan_false_ignores_the_plan_and_answered_false_drops_it():
@@ -670,8 +670,8 @@ def test_wants_plan_false_ignores_the_plan_and_answered_false_drops_it():
     ("quote not text", plan_with(parts=[{"title": "T", "description": "", "quote": None}]), "quote is missing"),
     ("same title twice", plan_with(parts=[{"title": "Alerts", "description": "", "quote": ""},
                                           {"title": "Alerts", "description": "", "quote": ""}]), "used for two parts"),
-    ("same title, other capitals", plan_with(parts=[{"title": "Shift Sign-Up", "description": "", "quote": ""},
-                                                    {"title": "shift sign-up", "description": "", "quote": ""}]),
+    ("same title, other capitals", plan_with(parts=[{"title": "Keyboard Row", "description": "", "quote": ""},
+                                                    {"title": "keyboard row", "description": "", "quote": ""}]),
      "used for two parts"),
 ])
 def test_a_plan_that_breaks_a_rule_is_not_shown_and_the_answer_stands(name, plan, words):
@@ -716,20 +716,20 @@ def test_the_first_plan_whole_path_against_the_stand_in(standin, tmp_path):
     data = fresh_data(tmp_path)
     try:
         facts = talk.facts(data, [])
-        asked = ("We are building a food bank volunteer app. Volunteers pick shifts by text.\n"
-                 "- Shift sign-up\n- Text reminders")
+        asked = ("We are building a clipboard app. You paste earlier copies from the keyboard.\n"
+                 "- Keyboard row\n- Copy alerts")
         checked = talk.validate_answer(talk.ask(asked, facts, None), facts, None, asked)
         assert checked["draft_problem"] == "" and checked["change"] is None
-        assert [p["title"] for p in checked["plan"]["parts"]] == ["Shift sign-up", "Text reminders"]
-        assert checked["plan"]["idea"] == "a food bank volunteer app"
-        assert checked["plan"]["sentence"] == "We are building a food bank volunteer app."
-        assert checked["plan"]["product"] == "We are building a food bank volunteer app. Volunteers pick shifts by text."
+        assert [p["title"] for p in checked["plan"]["parts"]] == ["Keyboard row", "Copy alerts"]
+        assert checked["plan"]["idea"] == "a clipboard app"
+        assert checked["plan"]["sentence"] == "We are building a clipboard app."
+        assert checked["plan"]["product"] == "We are building a clipboard app. You paste earlier copies from the keyboard."
         assert checked["sentences"][0]["facts"] == ["f1"] and checked["plan"]["reason"] == ""
-        turn = talk.to_turn(checked, facts, asked, "maya", "", "2026-11-28T11:05:12Z")
-        assert turn["drafted"] == "We are building a food bank volunteer app." and turn["version"] == ""
+        turn = talk.to_turn(checked, facts, asked, "jonathan", "", "2026-11-28T11:05:12Z")
+        assert turn["drafted"] == "We are building a clipboard app." and turn["version"] == ""
         assert turn["rests_on"] == [{"kind": "", "item": "", "line": talk.NO_PLAN}]
         # no bullet line: nothing to draft; not about building: nothing to draft
-        for words in ("We are building a food bank volunteer app.", "Who has not heard the change?"):
+        for words in ("We are building a clipboard app.", "Who has not heard the change?"):
             raw = talk.ask(words, facts, None)
             assert talk.validate_answer(raw, facts, None, words)["plan"] is None
         assert standin.calls == 3
@@ -747,7 +747,7 @@ def test_a_look_up_keeps_a_drafted_change_and_holds_the_offers_back():
 
 # ---- a recent TalkTurn line can hold a change's quote -------------------------------------------
 
-SAID_LINE = "Priya said at 22:04: \u201cHeads up: the text-message service lets us send 50 a day.\u201d"
+SAID_LINE = "Emma said at 22:04: \u201cHeads up: the text-message service lets us send 50 a day.\u201d"
 SAID_QUOTE = "the text-message service lets us send 50 a day"
 
 
@@ -759,7 +759,7 @@ def _said_change():
 
 def test_a_quote_found_only_in_a_cited_recent_talk_turn_is_kept_and_in_an_uncited_one_is_not():
     facts = [*FACTS, {"id": "f9", "kind": "TalkTurn", "item": "t-1", "line": SAID_LINE, "read": "GET /api/talk"}]
-    cited = answer([{"text": "Priya said it.", "facts": ["f9", "f1"]}], wants=True, change=_said_change())
+    cited = answer([{"text": "Emma said it.", "facts": ["f9", "f1"]}], wants=True, change=_said_change())
     assert talk.validate_answer(cited, facts, STATE, PASTED)["change"]["new_parts"][0]["quote"] == SAID_QUOTE
     uncited = answer(wants=True, change=_said_change())   # cites f1 only, so f9's words are not the team's source
     assert talk.validate_answer(uncited, facts, STATE, PASTED)["change"]["new_parts"][0]["quote"] == ""

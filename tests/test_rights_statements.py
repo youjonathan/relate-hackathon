@@ -20,7 +20,7 @@ from gatekeeper.store import same_snapshot
 from gatekeeper.sync import sync
 from gatekeeper.tampered import TamperedGatekeeper
 from test_always_on import ENV, ups  # noqa: F401  (the `ups` fixture)
-from test_changes import C, L, MAYA, TEAM_FILE, World, kinds_in, links_in, snap
+from test_changes import C, L, JONATHAN, TEAM_FILE, World, kinds_in, links_in, snap
 from test_demo_statements import forge, items
 from test_demo_statements import sign as sign_statement
 from test_research_notes import helper_slip_text
@@ -37,11 +37,11 @@ ASK2 = "ask-laptop-aaaa1c0be7d24a55"
 ASK_LINES = ("add Agent (name, tool)", "add Ask (action, match, what, at)", "link Agent ASKED Ask")
 
 
-def rights_text(rid=R1, replaces="", who=None, person=MAYA, copy="laptop", base=None):
+def rights_text(rid=R1, replaces="", who=None, person=JONATHAN, copy="laptop", base=None):
     return rights.build_from(person, copy, rid, base, replaces, who)
 
 
-def answer_text(aid=A1, ask=ASK1, answer="once", words="", replaces="", person=MAYA, copy="laptop"):
+def answer_text(aid=A1, ask=ASK1, answer="once", words="", replaces="", person=JONATHAN, copy="laptop"):
     return rights.build_ask_answer(person, copy, aid, ask, answer, words, replaces)
 
 
@@ -101,7 +101,7 @@ def test_a_rights_statement_builds_to_canonical_text_with_the_documented_keys_an
 def test_an_ask_answer_builds_to_the_documented_text_and_parses_back():
     text = answer_text()
     assert text == ('{"answer":"once","ask":"ask-laptop-3f9a1c0be7d24a55","askanswer":"askanswer-laptop-a1",'
-                    '"copy":"laptop","person":"maya","replaces":"","what":"ask answer","words":""}')
+                    '"copy":"laptop","person":"jonathan","replaces":"","what":"ask answer","words":""}')
     st = demo.parse_statement(text)
     assert isinstance(st, rights.AskAnswerStatement) and rights.to_text(st) == text
     assert demo.what_of(st) == "ask answer" and st.item_id == A1 and st.touches == ASK1
@@ -194,11 +194,11 @@ def test_anything_but_an_ask_answer_is_refused_by_the_parser(make):
 
 def test_the_builders_refuse_what_the_parser_would():
     with pytest.raises(DemoError):
-        rights.build_ask_answer(MAYA, "laptop", A1, ASK1, "sometimes")
+        rights.build_ask_answer(JONATHAN, "laptop", A1, ASK1, "sometimes")
     with pytest.raises(DemoError):
-        rights.build_rights(MAYA, "laptop", R1, [("idea", "person", [], "x")], [], [], [])
+        rights.build_rights(JONATHAN, "laptop", R1, [("idea", "person", [], "x")], [], [], [])
     with pytest.raises(DemoError):
-        rights.build_rights(MAYA, "laptop", R1, [("idea",)], [], [], [])
+        rights.build_rights(JONATHAN, "laptop", R1, [("idea",)], [], [], [])
 
 
 def test_an_ask_answer_may_hold_empty_words_and_the_words_may_hold_a_bar():
@@ -364,7 +364,7 @@ def test_a_helper_cannot_sign_the_rights_or_answer_an_ask(world):
 
 def test_another_persons_statement_a_wrong_copy_and_a_moved_signature_are_refused(world):
     laptop = with_ask(world)
-    for text in (rights_text(person="theo"), answer_text(person="theo")):
+    for text in (rights_text(person="matthew"), answer_text(person="matthew")):
         out = sign(world, laptop, text)
         assert out.outcome == "invalid" and out.headline == "the statement names another person"
     for text in (rights_text(copy="cloud"), answer_text(copy="cloud")):
@@ -542,19 +542,56 @@ def test_in_force_is_the_newest_signed_rights_with_its_lines_in_order(world):
     assert got["classes"]["spend"]["who"] == "draft" and got["classes"]["send"]["who"] == "person"
     assert got["classes"]["publish"]["bash"] == rights.starter_in_force()["classes"]["publish"]["bash"]
     # the in-force shape is itself a base for the next signing
-    assert sign(world, laptop, rights.build_from(MAYA, "laptop", R2, got, R1, {"time": "ai"})).outcome \
+    assert sign(world, laptop, rights.build_from(JONATHAN, "laptop", R2, got, R1, {"time": "ai"})).outcome \
         == "accepted"
     again = read(laptop, rights.in_force)
     assert again["id"] == R2 and again["lines"]["voice"]["who"] == "ai" and again["lines"]["time"]["who"] == "ai"
 
 
 def test_two_rights_that_replace_the_same_one_leave_the_newest_in_force(world):
-    laptop = world.open(world.laptop)
+    # signed apart, they meet on arrival: the fork `pick_current` settles is not refused there
+    laptop, cloud = world.open(world.laptop), world.open(world.cloud)
     assert sign(world, laptop, rights_text()).outcome == "accepted"
     assert sign(world, laptop, rights_text(R2, replaces=R1, who={"time": "ai"})).outcome == "accepted"
-    assert sign(world, laptop, rights_text(R3, replaces=R1, who={"time": "draft"})).outcome == "accepted"
-    got = read(laptop, rights.in_force)
+    for r in laptop.own_records():
+        assert cloud.receive(r).outcome == "received"
+    fork = forge(world, laptop.own_records()[-1]["seq"] + 1,
+                 rights_text(R3, replaces=R1, who={"time": "draft"}), at="2099-01-01T00:00:00Z")
+    assert cloud.receive(fork).outcome == "received"
+    got = read(cloud, rights.in_force)
     assert got["id"] == R3 and got["lines"]["time"]["who"] == "draft"
+
+
+def test_a_flip_that_does_not_replace_the_rights_in_force_is_refused_where_it_is_signed(world):
+    laptop = world.open(world.laptop)
+    first = rights_text(who={"taste": "ai"})
+    two_a, two_b = rights_text(R2, replaces=R1, who={"time": "ai"}), rights_text(R3, replaces=R1, who={"time": "draft"})
+    assert laptop.check_person_statement(first)["item"] == R1
+    assert sign(world, laptop, first).outcome == "accepted"
+    assert laptop.check_person_statement(two_a)["item"] == R2  # both drafts were made from R1
+    assert laptop.check_person_statement(two_b)["item"] == R3
+    assert sign(world, laptop, two_a).outcome == "accepted"
+    out = sign(world, laptop, two_b)  # the page server's own check is not in this path
+    assert out.outcome == "invalid" and "does not replace the rights in force" in out.reason, out
+    with pytest.raises(DemoError, match="does not replace the rights in force"):
+        laptop.check_person_statement(two_b)
+    assert read(laptop, rights.in_force)["id"] == R2
+    assert sorted(kinds_in(laptop, "Rights")) == [R1, R2]
+    # a copy with no Rights signed refuses one that names a Rights to replace
+    other = world.open(world.cloud)
+    assert "does not replace" in (rights.stale_problem(rights.parse_rights(two_a), other._store.connection) or "")
+
+
+def test_a_flip_that_replaces_nothing_is_refused_where_it_is_signed_when_a_rights_is_already_signed(world):
+    laptop = world.open(world.laptop)
+    assert sign(world, laptop, rights_text(who={"taste": "ai"})).outcome == "accepted"
+    again = rights_text(R2, replaces="", who={"time": "ai"})  # drafted before R1 was signed: it replaces nothing
+    with pytest.raises(DemoError, match="does not replace the rights in force"):
+        laptop.check_person_statement(again)
+    out = sign(world, laptop, again)
+    assert out.outcome == "invalid" and "does not replace the rights in force" in out.reason, out
+    assert read(laptop, rights.in_force)["id"] == R1
+    assert sorted(kinds_in(laptop, "Rights")) == [R1]
 
 
 def test_answers_for_gives_the_latest_answer_to_each_of_an_agents_asks(world):
@@ -667,8 +704,8 @@ def test_a_saved_session_describes_both_statements_instead_of_raising():
         return {"action": {"action": "person_statement", "statement": text,
                            "assertion": {"authenticator_data": "a", "client_data_json": "b", "signature": "c"},
                            "credential": "c"}}
-    assert session.describe(plain(rights_text())) == f"{MAYA} signs the team's rights"
-    assert session.describe(plain(answer_text(answer="no"))) == f"{MAYA} answers ask {ASK1} (no)"
+    assert session.describe(plain(rights_text())) == f"{JONATHAN} signs the team's rights"
+    assert session.describe(plain(answer_text(answer="no"))) == f"{JONATHAN} answers ask {ASK1} (no)"
 
 
 def test_once_and_no_stay_with_the_asking_agent_and_an_ended_always_does_not_reach_others(world):

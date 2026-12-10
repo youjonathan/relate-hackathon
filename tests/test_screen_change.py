@@ -13,11 +13,11 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 HARNESS = ROOT / "tests" / "js" / "app_harness.cjs"
 
-V1, V2, V3 = "version-maya-1", "version-maya-2", "version-priya-3"
+V1, V2, V3 = "version-jonathan-1", "version-jonathan-2", "version-emma-3"
 SIGNED = "2026-11-28T11:02:00Z"
 HEARD = "2026-11-28T11:02:07Z"
-PRODUCT1 = "A food bank fills its volunteer shifts in an app. Volunteers sign in with Google and pick shifts on a calendar."
-PRODUCT2 = "A food bank fills its volunteer shifts by text message."
+PRODUCT1 = "Everything you copy on your iPhone is saved in one app. You sign in so your copies follow you to your laptop."
+PRODUCT2 = "Everything you copied today is one tap away, in a row above the keyboard."
 
 
 def fill_ticks(html, els):
@@ -40,20 +40,20 @@ def run_screen(spec):
 
 
 def versions(extra=None, product2=PRODUCT2, product1=PRODUCT1):
-    v2 = {"id": V2, "sentence": "Volunteers sign up by text message, not in an app.", "idea": "Shift Match", "signer": "maya",
-          "at": SIGNED, "current": True, "replaces": [V1], "reason": "most of their volunteers are over 60",
+    v2 = {"id": V2, "sentence": "You paste earlier copies from the keyboard, not from an app.", "idea": "Clipboard", "signer": "jonathan",
+          "at": SIGNED, "current": True, "replaces": [V1], "reason": "iOS does not let an app read the clipboard in the background",
           "product": product2, "part_notes": [], "drop_reasons": []}
-    v1 = {"id": V1, "sentence": "Volunteers pick food-bank shifts on a calendar, in an app.", "idea": "Shift Match",
-          "signer": "maya", "at": "2026-11-28T11:00:00Z", "current": False, "replaces": [], "reason": "",
+    v1 = {"id": V1, "sentence": "An app saves everything you copy, so you can paste it again later.", "idea": "Clipboard",
+          "signer": "jonathan", "at": "2026-11-28T11:00:00Z", "current": False, "replaces": [], "reason": "",
           "product": product1, "part_notes": [], "drop_reasons": []}
     return {"changes": [v2, v1] + (extra or [])}
 
 
-PARTS2 = {"choice-maya-groundwork": "kept", "choice-maya-reminders": "kept", "choice-maya-texts": "new", "choice-maya-dashboard": "kept",
-          "choice-maya-shifts": "kept", "choice-maya-google": "dropped", "choice-maya-drag": "dropped", "choice-maya-calendar": "dropped"}
-NAMES = {"choice-maya-groundwork": "Groundwork", "choice-maya-reminders": "Reminders", "choice-maya-texts": "Texts",
-         "choice-maya-dashboard": "Dashboard", "choice-maya-shifts": "Shift tables", "choice-maya-google": "Google sign-in",
-         "choice-maya-drag": "Drag-to-swap", "choice-maya-calendar": "Calendar view"}
+PARTS2 = {"choice-jonathan-groundwork": "kept", "choice-jonathan-laptoplink": "kept", "choice-jonathan-keyboardrow": "new", "choice-jonathan-pins": "kept",
+          "choice-jonathan-history": "kept", "choice-jonathan-accountsignin": "dropped", "choice-jonathan-copyalerts": "dropped", "choice-jonathan-backgroundsaver": "dropped"}
+NAMES = {"choice-jonathan-groundwork": "Groundwork", "choice-jonathan-laptoplink": "Laptop link", "choice-jonathan-keyboardrow": "Keyboard row",
+         "choice-jonathan-pins": "Pins", "choice-jonathan-history": "History", "choice-jonathan-accountsignin": "Account sign-in",
+         "choice-jonathan-copyalerts": "Copy alerts", "choice-jonathan-backgroundsaver": "Background saver"}
 
 
 def graph(vid, parts):
@@ -72,45 +72,45 @@ def rec(hid, name, laptop, last_seen, person=None):
 
 
 HELPERS2 = [
-    helper("agent-priya-claude1", "priya-claude", "stop", "Drag-to-swap", HEARD),
-    helper("agent-maya-opencode", "maya-opencode", "warning", "Reminders", HEARD),
-    helper("agent-priya-claude2", "priya-claude-2", "warning", "Dashboard", HEARD),
-    helper("agent-theo-codex2", "theo-codex-2", "carry on", "Shift tables", HEARD),
-    helper("agent-theo-codex1", "theo-codex-1", "stop", "Google sign-in", None),   # the sorting answers "stop" before it has heard
+    helper("agent-emma-claude1", "emma-claude", "stop", "Copy alerts", HEARD),
+    helper("agent-jonathan-opencode", "jonathan-opencode", "warning", "Laptop link", HEARD),
+    helper("agent-emma-claude2", "emma-claude-2", "warning", "Pins", HEARD),
+    helper("agent-matthew-codex2", "matthew-codex-2", "carry on", "History", HEARD),
+    helper("agent-matthew-codex1", "matthew-codex-1", "stop", "Account sign-in", None),   # the sorting answers "stop" before it has heard
 ]
-RECS = [rec("agent-priya-claude1", "priya-claude", "priya", HEARD),
-        rec("agent-maya-opencode", "maya-opencode", "maya", HEARD),
-        rec("agent-priya-claude2", "priya-claude-2", "priya", HEARD),
-        rec("agent-theo-codex2", "theo-codex-2", "theo", HEARD),
-        rec("agent-theo-codex1", "theo-codex-1", "theo", "2026-11-28T11:00:33Z")]
-LAPTOPS2 = [{"copy": "maya", "signed_here": True, "has_it_at": SIGNED},
-            {"copy": "priya", "signed_here": False, "has_it_at": HEARD},
-            {"copy": "theo", "signed_here": False, "has_it_at": HEARD}]
+RECS = [rec("agent-emma-claude1", "emma-claude", "emma", HEARD),
+        rec("agent-jonathan-opencode", "jonathan-opencode", "jonathan", HEARD),
+        rec("agent-emma-claude2", "emma-claude-2", "emma", HEARD),
+        rec("agent-matthew-codex2", "matthew-codex-2", "matthew", HEARD),
+        rec("agent-matthew-codex1", "matthew-codex-1", "matthew", "2026-11-28T11:00:33Z")]
+LAPTOPS2 = [{"copy": "jonathan", "signed_here": True, "has_it_at": SIGNED},
+            {"copy": "emma", "signed_here": False, "has_it_at": HEARD},
+            {"copy": "matthew", "signed_here": False, "has_it_at": HEARD}]
 
 
-OPENING = "The team changed the product at 11:02: Volunteers sign up by text message, not in an app."
+OPENING = "The team changed the product at 11:02: You paste earlier copies from the keyboard, not from an app."
 
 
 def change2(helpers=None, laptops=None):
     return {"found": True, "current": True, "version": {"id": V2}, "helpers": copy.deepcopy(HELPERS2 if helpers is None else helpers),
             "laptops": copy.deepcopy(LAPTOPS2 if laptops is None else laptops), "coverage": "x",
-            "opening": {"agent-theo-codex1": OPENING}}
+            "opening": {"agent-matthew-codex1": OPENING}}
 
 
 def spec(after=48, vid=V2, changes=None, answer=None, parts=PARTS2, recs=None, hash_=None, copies_over=None, extra=None):
     """A page 'after' seconds after the signing (the session clock is the newest record's time)."""
     served = "2026-12-01T18:01:22Z"
     newest = "2026-11-28T11:%02d:%02dZ" % divmod(2 * 60 + after, 60) if after < 3600 else SIGNED
-    copies = {"copy": "maya-replay", "replay_of": "maya", "served_at": served, "own_records": 0, "person": "maya",
-              "others": [{"copy": c, "newest_record_at": newest, "last_received_at": served} for c in ("maya", "priya", "theo")]}
+    copies = {"copy": "jonathan-replay", "replay_of": "jonathan", "served_at": served, "own_records": 0, "person": "jonathan",
+              "others": [{"copy": c, "newest_record_at": newest, "last_received_at": served} for c in ("jonathan", "emma", "matthew")]}
     copies.update(copies_over or {})
     a = {"/api/copies": copies, "/api/changes": changes or versions(),
          "/api/helpers": {"helpers": copy.deepcopy(RECS if recs is None else recs)},
          "/api/changes/" + V2: answer or change2(),
          "/api/graph?version=" + V2: graph(V2, parts),
          "/api/changes/" + V1: {"found": True, "current": False, "version_id": V1, "helpers": [],
-                                "laptops": [{"copy": "maya", "signed_here": True, "has_it_at": "2026-11-28T11:00:00Z"}]},
-         "/api/graph?version=" + V1: graph(V1, {k: "new" for k in PARTS2 if k != "choice-maya-texts"})}
+                                "laptops": [{"copy": "jonathan", "signed_here": True, "has_it_at": "2026-11-28T11:00:00Z"}]},
+         "/api/graph?version=" + V1: graph(V1, {k: "new" for k in PARTS2 if k != "choice-jonathan-keyboardrow"})}
     a.update(extra or {})
     return {"defaults": False, "hash": hash_ or "#/change/" + vid, "answers": a}
 
@@ -169,9 +169,9 @@ def test_the_head_has_no_dots_button():
 
 def test_title_and_signed_line_with_a_replaced_version():
     page = run_screen(spec())["screen"]
-    assert '<h1 class="d-title">Volunteers sign up by text message, not in an app.</h1>' in page
-    assert "Maya made this at 11:02, 48 s ago, replacing v1" in text(page)
-    assert '<span class="av">M</span>' in page
+    assert '<h1 class="d-title">You paste earlier copies from the keyboard, not from an app.</h1>' in page
+    assert "Jonathan made this at 11:02, 48 s ago, replacing v1" in text(page)
+    assert '<span class="av">J</span>' in page
     assert f'<span class="tag" data-go="#/change/{V1}">v1</span>' in page
 
 
@@ -179,16 +179,16 @@ def test_signed_line_of_a_first_version_ends_after_the_time():
     ch = versions()
     ch["changes"][0].update(replaces=[])
     page = run_screen(spec(changes=ch))["screen"]
-    assert "Maya made this at 11:02, 48 s ago" in text(page) and "replacing" not in page
+    assert "Jonathan made this at 11:02, 48 s ago" in text(page) and "replacing" not in page
     assert f"#/change/{V1}" not in page.split('class="props')[0]
 
 
 def test_reason_line_is_the_signed_reason_and_left_out_when_empty():
-    assert "Maya: “most of their volunteers are over 60”" in text(run_screen(spec())["screen"])
+    assert "Jonathan: “iOS does not let an app read the clipboard in the background”" in text(run_screen(spec())["screen"])
     ch = versions()
     ch["changes"][0]["reason"] = ""
     page = run_screen(spec(changes=ch))["screen"]
-    assert "ch-said" not in page and "Maya:" not in page
+    assert "ch-said" not in page and "Jonathan:" not in page
     assert "Written from" not in page
 
 
@@ -196,8 +196,8 @@ def test_reason_line_is_the_signed_reason_and_left_out_when_empty():
 
 def test_summary_names_dropped_new_and_counts_kept():
     page = run_screen(spec())["screen"]
-    assert re.search(r'<span class="k red">Dropped</span>Calendar view, Drag-to-swap, Google sign-in<span class="gap"></span>'
-                     r'<span class="k acc">New</span>Texts<span class="gap"></span><span class="k">4 kept</span>'
+    assert re.search(r'<span class="k red">Dropped</span>Account sign-in, Background saver, Copy alerts<span class="gap"></span>'
+                     r'<span class="k acc">New</span>Keyboard row<span class="gap"></span><span class="k">4 kept</span>'
                      r'<span class="lnk ch-allp" data-ch-tab="parts">All 8 parts</span>', page)
 
 
@@ -216,13 +216,13 @@ def test_summary_leaves_out_dropped_when_nothing_dropped():
 
 def test_became_with_both_products_strikes_the_old_one():
     page = run_screen(spec())["screen"]
-    assert "What Shift Match became" in page
+    assert "What Clipboard became" in page
     assert f'<div class="was">{PRODUCT1}</div><div class="now"><span>{PRODUCT2}</span></div>' in page
 
 
 def test_became_with_only_this_products_has_no_strike_line():
     page = run_screen(spec(changes=versions(product1=None)))["screen"]
-    assert "What Shift Match became" in page and 'class="was"' not in page
+    assert "What Clipboard became" in page and 'class="was"' not in page
     assert PRODUCT2 in page
 
 
@@ -245,25 +245,25 @@ def test_groups_come_not_heard_first_then_heard_each_by_name():
     assert page.index('thd">Has not heard') < page.index('thd">Heard')
     assert re.search(r'Has not heard<span class="n">1</span>', page) and re.search(r'>Heard<span class="n">4</span>', page)
     names = re.findall(r'<span class="nm"><span class="av">\w</span><span class="ch-nm" title="[\w-]+">([\w-]+)', page)
-    assert names == ["theo-codex-1", "maya-opencode", "priya-claude", "priya-claude-2", "theo-codex-2"]
+    assert names == ["matthew-codex-1", "emma-claude", "emma-claude-2", "jonathan-opencode", "matthew-codex-2"]   # each group sorted by name
 
 
 def test_a_heard_row_has_avatar_task_pill_wait_and_link():
     page = run_screen(spec())["screen"]
-    row = re.search(r'<div class="tr g5" data-go="#/helpers/agent-priya-claude1">.*?</div>', page).group(0)
-    assert '<span class="av">P</span><span class="ch-nm" title="priya-claude">priya-claude</span>' in row and "Drag-to-swap" in row
+    row = re.search(r'<div class="tr g5" data-go="#/helpers/agent-emma-claude1">.*?</div>', page).group(0)
+    assert '<span class="av">E</span><span class="ch-nm" title="emma-claude">emma-claude</span>' in row and "Copy alerts" in row
     assert '<span class="dot stop"></span>Stopped' in row and '<span class="secs">7 s</span>' in row
     assert "yours" not in row
     assert '<span class="dot warned"></span>Warned' in page and '<span class="dot go"></span>Carried on' in page
-    assert re.search(r'agent-maya-opencode">.*?maya-opencode</span><span class="mine">yours</span>.*?Reminders.*?Warned.*?<span class="secs">7 s</span>', page)
-    assert re.search(r'agent-theo-codex2">.*?Carried on.*?<span class="secs">7 s</span>', page)
+    assert re.search(r'agent-jonathan-opencode">.*?jonathan-opencode</span><span class="mine">yours</span>.*?Laptop link.*?Warned.*?<span class="secs">7 s</span>', page)
+    assert re.search(r'agent-matthew-codex2">.*?Carried on.*?<span class="secs">7 s</span>', page)
 
 
 def test_a_task_joins_the_titles_of_its_works():
     two = copy.deepcopy(HELPERS2)
-    two[0]["works"].append({"id": "w2", "title": "Calendar view"})
+    two[0]["works"].append({"id": "w2", "title": "Background saver"})
     page = run_screen(spec(answer=change2(two)))["screen"]
-    assert "Drag-to-swap, Calendar view" in page
+    assert "Copy alerts, Background saver" in page
 
 
 def test_a_not_heard_row_is_dashed_amber_and_counts_the_wait():
@@ -280,14 +280,14 @@ def test_not_heard_row_opens_with_the_explanation_and_the_last_step():
     assert ("It will hear at its next step, and anything it builds before then is marked “built before it heard”. "
             "Nothing for you to do: if it has stopped, its owner starts it again.") in page
     assert "Copy a message for its owner" in page
-    assert f'<span class="btn sm" data-go="#/helpers/agent-theo-codex1">Open theo-codex-1</span>' in page
+    assert f'<span class="btn sm" data-go="#/helpers/agent-matthew-codex1">Open matthew-codex-1</span>' in page
 
 
 def test_the_explanation_names_the_owner_when_the_helper_has_a_person():
     recs = copy.deepcopy(RECS)
-    recs[4]["person"] = "theo"
+    recs[4]["person"] = "matthew"
     page = run_screen(spec(recs=recs))["screen"]
-    assert "if it has stopped, Theo starts it again." in page and "Copy a message for Theo" in page
+    assert "if it has stopped, Matthew starts it again." in page and "Copy a message for Matthew" in page
 
 
 def test_the_explanation_leaves_out_the_last_step_when_there_is_none():
@@ -299,9 +299,9 @@ def test_the_explanation_leaves_out_the_last_step_when_there_is_none():
 
 def test_yours_is_the_helper_on_this_laptop():
     recs = copy.deepcopy(RECS)
-    recs[0]["person"], recs[1]["person"] = "priya", "maya"
-    page = run_screen(spec(recs=recs, copies_over={"person": "priya"}))["screen"]
-    assert re.search(r'priya-claude</span><span class="mine">yours</span>', page)
+    recs[0]["person"], recs[1]["person"] = "emma", "jonathan"
+    page = run_screen(spec(recs=recs, copies_over={"person": "emma"}))["screen"]
+    assert re.search(r'emma-claude</span><span class="mine">yours</span>', page)
     assert page.count('class="mine"') == 1
 
 
@@ -310,9 +310,9 @@ def test_yours_is_the_helper_on_this_laptop():
 def test_laptops_that_have_it():
     page = run_screen(spec(48))["screen"]
     side = page.split('<aside class="props')[1]
-    assert re.search(r'<span class="k" title="maya">maya</span><span class="v">made here</span>', side)
-    assert re.search(r'<span class="k" title="priya">priya</span><span class="v"><span class="secs">7 s</span></span>', side)
-    assert re.search(r'<span class="k" title="theo">theo</span><span class="v"><span class="secs">7 s</span>'
+    assert re.search(r'<span class="k" title="jonathan">jonathan</span><span class="v">made here</span>', side)
+    assert re.search(r'<span class="k" title="emma">emma</span><span class="v"><span class="secs">7 s</span></span>', side)
+    assert re.search(r'<span class="k" title="matthew">matthew</span><span class="v"><span class="secs">7 s</span>'
                      r'<span class="attn s12">1 helper not heard</span></span>', side)
 
 
@@ -320,42 +320,42 @@ def test_a_laptop_that_has_not_it_shows_nothing_and_two_helpers_are_plural():
     lap = copy.deepcopy(LAPTOPS2)
     lap[2]["has_it_at"] = None
     two = copy.deepcopy(HELPERS2)
-    two[3].update(heard=False, heard_at=None, answer=None)  # theo-codex-2 has not heard either
+    two[3].update(heard=False, heard_at=None, answer=None)  # matthew-codex-2 has not heard either
     page = run_screen(spec(answer=change2(two, lap)))["screen"]
-    assert re.search(r'<span class="k" title="theo">theo</span><span class="v"><span class="attn s12">2 helpers not heard</span></span>', page)
+    assert re.search(r'<span class="k" title="matthew">matthew</span><span class="v"><span class="attn s12">2 helpers not heard</span></span>', page)
     lap[1]["has_it_at"] = None
     page = run_screen(spec(answer=change2(None, lap)))["screen"]
-    assert re.search(r'<span class="k" title="priya">priya</span><span class="v"></span>', page)
+    assert re.search(r'<span class="k" title="emma">emma</span><span class="v"></span>', page)
 
 
 def test_a_late_arrival_is_a_duration():
     lap = copy.deepcopy(LAPTOPS2)
     lap[1]["has_it_at"] = "2026-11-28T11:08:00Z"
     page = run_screen(spec(answer=change2(None, lap)))["screen"]
-    assert '<span class="k" title="priya">priya</span><span class="v"><span class="secs">6 min</span>' in page
+    assert '<span class="k" title="emma">emma</span><span class="v"><span class="secs">6 min</span>' in page
 
 
 def test_replaces_and_replaced_by_nothing_yet():
     side = run_screen(spec())["screen"].split('<aside class="props')[1]
-    assert f'<span class="k">Replaces</span><span class="v"><span class="tag" data-go="#/change/{V1}">v1</span><span class="t2">by Maya</span>' in side
-    assert "Volunteers pick food-bank shifts on a calendar, in an app. Confirmed at 11:00." in text(side)
+    assert f'<span class="k">Replaces</span><span class="v"><span class="tag" data-go="#/change/{V1}">v1</span><span class="t2">by Jonathan</span>' in side
+    assert "An app saves everything you copy, so you can paste it again later. Confirmed at 11:00." in text(side)
     assert '<span class="k">Replaced by</span><span class="v t3">Nothing yet</span>' in side
 
 
 def test_replaced_by_links_the_later_version():
-    v3 = {"id": V3, "sentence": "s", "idea": "Shift Match", "signer": "priya", "at": "2026-11-28T11:30:00Z",
+    v3 = {"id": V3, "sentence": "s", "idea": "Clipboard", "signer": "emma", "at": "2026-11-28T11:30:00Z",
           "current": True, "replaces": [V2], "reason": "", "product": None, "part_notes": [], "drop_reasons": []}
     ch = versions([v3])
     ch["changes"][0]["current"] = False
     side = run_screen(spec(changes=ch, answer={"found": True, "current": False, "version_id": V2, "helpers": [], "laptops": LAPTOPS2}
                            ))["screen"].split('<aside class="props')[1]
-    assert f'<span class="k">Replaced by</span><span class="v"><span class="tag" data-go="#/change/{V3}">v3</span><span class="t2">by Priya</span>' in side
+    assert f'<span class="k">Replaced by</span><span class="v"><span class="tag" data-go="#/change/{V3}">v3</span><span class="t2">by Emma</span>' in side
 
 
 def test_a_first_version_has_no_replaces_block():
     side = run_screen(spec(hash_="#/change/" + V1))["screen"].split('<aside class="props')[1]
     assert "Replaces<" not in side and "Replaced by" in side
-    assert f'data-go="#/change/{V2}">v2</span><span class="t2">by Maya' in side
+    assert f'data-go="#/change/{V2}">v2</span><span class="t2">by Jonathan' in side
 
 
 def test_foot_goes_to_the_graph():
@@ -368,10 +368,10 @@ def test_foot_goes_to_the_graph():
 def test_a_replaced_version_has_no_tabs_or_table_but_the_rest():
     page = run_screen(spec(hash_="#/change/" + V1))["screen"]
     assert 'class="tabs"' not in page and 'class="th g5"' not in page and "not heard for" not in page
-    assert "Volunteers pick food-bank shifts on a calendar, in an app." in page
-    assert "Maya made this at 11:00, 2 min ago" in text(page)
+    assert "An app saves everything you copy, so you can paste it again later." in page
+    assert "Jonathan made this at 11:00, 2 min ago" in text(page)
     assert "Replaces" not in page.split('<aside class="props')[1]
-    assert '<span class="k" title="maya">maya</span><span class="v">made here</span>' in page
+    assert '<span class="k" title="jonathan">jonathan</span><span class="v">made here</span>' in page
 
 
 def test_an_unknown_id_shows_the_frame_and_one_line():
@@ -391,15 +391,15 @@ def test_pressing_the_replaced_tag_opens_that_page_and_a_new_page_is_watched():
     out = run_screen(dict(spec(), steps=[{"click": {"attrs": {"data-go": f"#/change/{V1}"}}}]))
     last = out["steps"][-1]
     assert last["hash"] == f"#/change/{V1}"
-    assert "Volunteers pick food-bank shifts on a calendar" in last["screen"] and 'class="tabs"' not in last["screen"]
+    assert "An app saves everything you copy" in last["screen"] and 'class="tabs"' not in last["screen"]
     assert "/api/changes/" + V1 in out["fetched"] and "/api/graph?version=" + V1 in out["fetched"]
 
 
 def test_every_link_goes_where_it_is_drawn_to():
     out = run_screen(spec())
     page = out["screen"]
-    assert sorted(set(goes(page))) == sorted({f"#/change/{V1}", "#/graph", "#/helpers/agent-theo-codex1", "#/helpers/agent-priya-claude1", "#/helpers/agent-maya-opencode",
-                                              "#/helpers/agent-priya-claude2", "#/helpers/agent-theo-codex2"})
+    assert sorted(set(goes(page))) == sorted({f"#/change/{V1}", "#/graph", "#/helpers/agent-matthew-codex1", "#/helpers/agent-emma-claude1", "#/helpers/agent-jonathan-opencode",
+                                              "#/helpers/agent-emma-claude2", "#/helpers/agent-matthew-codex2"})
     assert sorted(set(goes(out["tb"]))) == ["#/new", "#/product"]
 
 
@@ -450,7 +450,7 @@ def test_names_sort_naturally():
 
 
 def test_a_long_name_is_one_line_with_its_full_name_and_yours_stays():
-    long = "maya-opencode-with-a-very-long-name-that-runs-past-its-column"
+    long = "jonathan-opencode-with-a-very-long-name-that-runs-past-its-column"
     hs = copy.deepcopy(HELPERS2)
     hs[1]["name"] = long
     page = run_screen(spec(answer=change2(hs)))["screen"]
@@ -459,9 +459,9 @@ def test_a_long_name_is_one_line_with_its_full_name_and_yours_stays():
 
 def test_a_long_laptop_name_has_its_full_name_in_a_title():
     lap = copy.deepcopy(LAPTOPS2)
-    lap[1]["copy"] = "priya-the-very-long-laptop-name"
+    lap[1]["copy"] = "emma-the-very-long-laptop-name"
     page = run_screen(spec(answer=change2(None, lap)))["screen"]
-    assert '<span class="k" title="priya-the-very-long-laptop-name">priya-the-very-long-laptop-name</span>' in page
+    assert '<span class="k" title="emma-the-very-long-laptop-name">emma-the-very-long-laptop-name</span>' in page
 
 
 def test_the_copy_button_uses_the_frames_copy_icon():
@@ -479,7 +479,7 @@ def test_no_copy_button_when_the_page_has_no_line_for_the_helper():
     ans = change2()
     ans["opening"] = {}
     page = run_screen(spec(answer=ans))["screen"]
-    assert "data-copy" not in page and "Copy a message" not in page and "Open theo-codex-1" in page
+    assert "data-copy" not in page and "Copy a message" not in page and "Open matthew-codex-1" in page
 
 
 def test_the_parts_tab_lists_the_parts_and_all_parts_opens_it():
@@ -487,13 +487,13 @@ def test_the_parts_tab_lists_the_parts_and_all_parts_opens_it():
     page = out["steps"][-1]["screen"]
     t = text(page)
     assert '<span class="tab act" data-ch-tab="parts">Parts' in page and "Has not heard" not in t
-    assert "Dropped 3 Calendar view Drag-to-swap Google sign-in New 1 Texts Kept 4" in t
+    assert "Dropped 3 Account sign-in Background saver Copy alerts New 1 Keyboard row Kept 4" in t
     assert 'class="lnk ch-allp" data-ch-tab="parts">All 8 parts' in page
 
 
 def test_yours_by_laptop_when_the_helper_has_no_person():
-    page = run_screen(spec(copies_over={"replay_of": "theo", "person": None}))["screen"]
-    assert re.findall(r'title="([\w-]+)">[\w-]+</span><span class="mine">yours', page) == ["theo-codex-1", "theo-codex-2"]
+    page = run_screen(spec(copies_over={"replay_of": "matthew", "person": None}))["screen"]
+    assert re.findall(r'title="([\w-]+)">[\w-]+</span><span class="mine">yours', page) == ["matthew-codex-1", "matthew-codex-2"]
 
 
 def test_an_unknown_id_is_asked_once_and_never_again():
@@ -513,14 +513,14 @@ def test_a_stale_answer_for_the_old_id_is_not_drawn():
         {"eval": f"window.held[1]({new}); 1"}]))
     after_stale, after_new = out["steps"][-2]["screen"], out["steps"][-1]["screen"]
     assert after_stale == "" and "d-title" not in after_stale
-    assert "Volunteers pick food-bank shifts on a calendar" in after_new and "not heard" not in after_new
+    assert "An app saves everything you copy" in after_new and "not heard" not in after_new
 
 
 # ---- say it back: the helper's own line under its row in the Heard group ----
 
 import html as htmllib
 
-LINE = "Reminders go out by text only; I am taking the calendar link out of the reminder."
+LINE = "Copies go to the laptop only; I am taking the account check out of the laptop link."
 HOSTILE = [
     "<img src=x onerror=alert(1)>",
     "</span><script>alert(1)</script>",
@@ -543,11 +543,11 @@ def saylines(html):
 
 
 def test_a_line_sits_under_its_helpers_row_in_the_heard_group():
-    out = run_screen(spec(answer=with_said({"agent-maya-opencode": LINE})))
+    out = run_screen(spec(answer=with_said({"agent-jonathan-opencode": LINE})))
     html = out["screen"]
     want = "Said back: “" + LINE + "”"
     assert saylines(html) == [(want, want)]
-    assert html.index("maya-opencode") < html.index("ch-sayline") < html.index("priya-claude-2")
+    assert html.index("emma-claude-2") < html.index("jonathan-opencode") < html.index("ch-sayline") < html.index("matthew-codex-2")
     # it belongs to the Heard group: after the Heard heading, never in Has not heard
     assert html.index("ch-sayline") > html.index('<div class="thd">Heard')
 
@@ -559,13 +559,13 @@ def test_no_line_means_nothing_under_the_row():
 
 
 def test_a_helper_that_has_not_heard_shows_no_line_even_with_one():
-    out = run_screen(spec(answer=with_said({"agent-theo-codex1": LINE})))
+    out = run_screen(spec(answer=with_said({"agent-matthew-codex1": LINE})))
     assert "Said back" not in out["screen"]
 
 
 @pytest.mark.parametrize("hostile", HOSTILE)
 def test_a_hostile_line_is_only_ever_text(hostile):
-    out = run_screen(spec(answer=with_said({"agent-maya-opencode": hostile})))
+    out = run_screen(spec(answer=with_said({"agent-jonathan-opencode": hostile})))
     html = out["screen"]
     assert "<script" not in html and "<img" not in html and "<b onmouseover" not in html
     assert not re.search(r"<(?!/?(?:div|span|aside|section|h1|svg|path|rect|circle|g|kbd|b|button)\b)", html)

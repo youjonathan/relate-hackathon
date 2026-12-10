@@ -14,14 +14,14 @@ The caps, the system prompt and the user-message template live in the `talk` sec
 import re
 import unicodedata
 
-from . import assistant, decided, handout, sorting, talkrecords
+from . import assistant, decided, handout, sorting, switches, talkrecords
 from .assistant import SuggestionError, _strip
 from .eventstate import EventStateError
 from .pagedata import PageDataError, cannot_hear
 
 TALK = assistant.CONTRACT["talk"]
-NO_KEY = ("No assistant is connected: Claude Code on this laptop is not signed in. Open Terminal, run claude once "
-          "and sign in.")  # stand-in words: Jonathan's pick
+NO_KEY = ("Talk needs Claude Code on this laptop. Open Terminal, run claude once "
+          "and sign in.")
 NO_STATE = "There is no current version of the product, so no change can be drafted."
 TALK_BOX_TOOL = "talk box"   # the `tool` of the team's one agent, never a helper
 NO_PLAN = "There is no plan yet: nobody has made a first version."
@@ -49,22 +49,72 @@ class TalkError(Exception):
     """One plain line for the person; never holds a key or a header."""
 
 
-TEAM_CALLS = TALK["team_calls"]   # [{"id", "words"}]: what is the team's, the only list there is
 ASK_TITLE_MAX, ASK_OPTIONS_MIN, ASK_OPTIONS_MAX, ASK_OPTION_MAX = 120, 2, 6, 80
 QUESTION_KINDS = ("Question", "Option")
 QUESTION_LINKS = (("ASKS", "Version", "Question"), ("ASKED_UNDER", "Question", "Choice"),
                   ("OPTION_OF", "Option", "Question"), ("OFFERS_OPTION", "Version", "Option"))
 
 
-def team_call_label(call_id: str) -> str:
-    """A team call's label: its words up to the first colon (or all of them). "" for an id not on the list."""
-    words = next((c["words"] for c in TEAM_CALLS if c["id"] == call_id), "")
-    return words.split(":", 1)[0].strip()
+# What each action class keeps for a person, for Talk's list of the team's calls (the record holds no words for
+# a class: `docs/rights.md`, the class table).
+CLASS_WORDS = {   # stand-in words (picks page)
+    "publish": "Publishing: a push to a public place, making something public, a release, a package, a deploy",
+    "send": "Sending: a post to a chat, mail, or a comment on someone else's repo",
+    "spend": "Spending: creating something that costs money, or a new account",
+    "delete": "Deleting: removing files outside the working folder, a force push, deleting a branch or a repo",
+}
 
 
-def system_text() -> str:
-    """The contract's system prompt with `{{team_calls}}` filled from the list, one line for each entry."""
-    return TALK["system"].replace("{{team_calls}}", "\n".join(f"- {c['words']}" for c in TEAM_CALLS))
+def calls_from(rights: dict | None) -> list[dict]:
+    """The team's calls for one answer, from the Rights in force (`rights.in_force`; the starter's when None):
+    `[{"id", "words"}]`, one for each line whose `who` is not `ai` (`id` the line's key, the starter's order first)
+    and one for each action class whose `who` is not `ai` (`id` is `class:<key>`, `words` from `CLASS_WORDS`)."""
+    from . import rights as _rights
+    force = rights if rights and rights.get("lines") else _rights.starter_in_force()
+    starter = _rights.starter_in_force()
+    lines = force["lines"]
+    keys = [k for k in starter["lines"] if k in lines] + [k for k in lines if k not in starter["lines"]]
+    out = [{"id": k, "words": lines[k]["words"]} for k in keys if lines[k].get("who") != "ai"]
+    classes = force.get("classes") or {}
+    keys = [k for k in starter["classes"] if k in classes] + [k for k in classes if k not in starter["classes"]]
+    out += [{"id": f"class:{k}", "words": CLASS_WORDS[k]} for k in keys
+            if k in CLASS_WORDS and classes[k].get("who") != "ai"]
+    return out
+
+
+def team_calls(data) -> list[dict]:
+    """`calls_from` the Rights in force in the copy `data` (a `PageData`) reads; the starter's when it cannot be read."""
+    from . import rights as _rights
+    try:
+        return calls_from(data._read(lambda: _rights.in_force(data.conn)))
+    except Exception:
+        return calls_from(None)
+
+
+def _calls_of(offers) -> list[dict]:
+    """The list `offers["calls"]` carries, else the starter's."""
+    given = (offers or {}).get("calls")
+    return given if given is not None else calls_from(None)
+
+
+def team_call_label(call_id: str, calls: list[dict] | None = None) -> str:
+    """A team call's label: its words up to the first colon, else up to the end of the first sentence, else all of
+    them. "" for an id not on the list."""
+    words = next((c["words"] for c in (calls if calls is not None else calls_from(None)) if c["id"] == call_id), "")
+    if ":" in words:
+        return words.split(":", 1)[0].strip()
+    return words.split(".", 1)[0].strip()
+
+
+def system_text(calls: list[dict] | None = None, offers=None) -> str:
+    """The contract's system prompt with `{{team_calls}}` filled from the list, one line for each entry; with
+    `offers["video"]` (the switch `video` is on) one more line about the demo video."""
+    calls = calls if calls is not None else calls_from(None)
+    text = TALK["system"].replace("{{team_calls}}", "\n".join(f"- {c['id']}: {c['words']}" for c in calls))
+    if offers and offers.get("video"):
+        from .video import talkbits
+        text += "\n\n" + talkbits.SYSTEM_LINE
+    return text
 
 
 def questions_allowed(kinds, copy_dir=None) -> bool:
@@ -348,6 +398,11 @@ def facts(data, turns, handouts=None) -> list[dict]:
                     if it["shown_by"] else "nothing in the record shows it yet")
             add("RequiredItem", it["id"], f'Required item ({said}): {it["words"]}', read)
 
+    if switches.is_on("video", data.root):   # the newest check of the demo video (docs/talk.md)
+        from .video import talkbits
+        for kind, item, line in talkbits.facts_for(data.root):
+            add(kind, item, line, "GET /api/video")
+
     shown = list(turns)[-TALK["turns_in_facts"]:]
     # The demo test lines come after the plan's own lines and before the earlier turns. They take only the room
     # the plan's lines leave once the earlier turns' lines are kept, so they never crowd either out; when there
@@ -464,10 +519,13 @@ def schema_for(facts_: list[dict], state, first=None, offers=None) -> dict:
             "wants": {"type": "boolean"}, "agent": {"type": "string", "enum": [*offers["agents"], ""]},
             "words": {"type": "string"}},
             "required": ["wants", "agent", "words"], "additionalProperties": False}
+    if offers is not None and not first and offers.get("video"):
+        from .video import talkbits
+        props["video"] = talkbits.SCHEMA
     if not first:
         under = [p["id"] for p in (state or {}).get("parts", [])]
         props["team_call"] = {"type": "object", "properties": {
-            "is": {"type": "boolean"}, "class": {"type": "string", "enum": [*(c["id"] for c in TEAM_CALLS), ""]},
+            "is": {"type": "boolean"}, "class": {"type": "string", "enum": [*(c["id"] for c in _calls_of(offers)), ""]},
             "ask": {"type": "object", "properties": {
                 "wants": {"type": "boolean"}, "title": {"type": "string"},
                 "options": {"type": "array", "items": {"type": "string"}},
@@ -499,7 +557,7 @@ def body(asked: str, facts_: list[dict], state, first=None, offers=None) -> dict
     """The request to Anthropic: the contract's model, prompt and limits, the facts, the product state
     (when there is one) and the question, and a schema built for these facts."""
     c = assistant.CONTRACT
-    return {"model": c["model"], "max_tokens": TALK["max_tokens"], "system": system_text(),
+    return {"model": c["model"], "max_tokens": TALK["max_tokens"], "system": system_text(_calls_of(offers), offers),
             "messages": [{"role": "user", "content": user_message(asked, facts_, state, first)}],
             "output_config": {"format": {"type": "json_schema", "schema": schema_for(facts_, state, first, offers)}}}
 
@@ -610,6 +668,7 @@ def validate_answer(raw, facts_: list[dict], state, asked: str, first=None, offe
         want |= {"team_call", "decided"}
     if isinstance(raw, dict) and offers is not None and not first:
         want |= {k for k, held in (("handout", "parts"), ("message", "agents")) if k in raw and held in offers}
+        want |= {"video"} if "video" in raw and offers.get("video") else set()
     if not isinstance(raw, dict) or set(raw) != want:
         raise _bad("it does not have the fields of an answer")
     if not isinstance(raw["answered"], bool) or not isinstance(raw[wish], bool):
@@ -617,10 +676,14 @@ def validate_answer(raw, facts_: list[dict], state, asked: str, first=None, offe
     if not isinstance(raw["sentences"], list):
         raise _bad("the sentences are not a list")
     call = None if first else _team_call(raw["team_call"], offers, state)
+    video = {}   # with the switch `video` on: whether the answer offers a check of the team's video (docs/talk.md)
+    if offers and offers.get("video") and not first:
+        from .video import talkbits
+        video = {"video": talkbits.checked(raw.get("video"), asked, looked) and raw["answered"]}
     if not raw["answered"]:
         return {"answered": False, "sentences": [], "change": None, "plan": None, "offer": None,
                 "message": None, "offers_held_back": False, "draft_problem": "", "team_call": call,
-                "decided": None if first or raw[wish] else _decided(raw["decided"], facts_, looked)}
+                "decided": None if first or raw[wish] else _decided(raw["decided"], facts_, looked), **video}
     if not 1 <= len(raw["sentences"]) <= TALK["sentences_max"]:
         raise _bad(f"an answer has 1 to {TALK['sentences_max']} sentences")
     known = {f["id"] for f in facts_}
@@ -676,7 +739,7 @@ def validate_answer(raw, facts_: list[dict], state, asked: str, first=None, offe
     drafts = raw[wish] or change is not None or plan is not None or offer is not None or message is not None
     return {"answered": True, "sentences": sentences, "change": change, "plan": plan, "offer": offer,
             "message": message, "offers_held_back": looked_back and asked_for, "draft_problem": problem,
-            "team_call": call, "decided": None if first or drafts else _decided(raw["decided"], facts_, looked)}
+            "team_call": call, "decided": None if first or drafts else _decided(raw["decided"], facts_, looked), **video}
 
 
 def _plain_text(value, limit: int):
@@ -697,9 +760,9 @@ def _team_call(raw, offers, state):
     if not isinstance(raw, dict) or set(raw) != {"is", "class", "ask"} or raw["is"] is not True:
         return None
     cls = raw["class"]
-    if not isinstance(cls, str) or cls not in {c["id"] for c in TEAM_CALLS}:
+    if not isinstance(cls, str) or cls not in {c["id"] for c in _calls_of(offers)}:
         return None
-    return {"class": cls, "label": team_call_label(cls), "ask": _ask(raw["ask"], offers, state)}
+    return {"class": cls, "label": team_call_label(cls, _calls_of(offers)), "ask": _ask(raw["ask"], offers, state)}
 
 
 def _ask(raw, offers, state):

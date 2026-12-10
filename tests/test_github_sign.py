@@ -19,7 +19,7 @@ from gatekeeper.store import refusal_id_for, same_snapshot
 from gatekeeper.sync import sync
 from gatekeeper.tampered import TamperedGatekeeper
 from test_always_on import ups, wait_for  # noqa: F401  (ups is a fixture)
-from test_changes import MAYA, first, kinds_in, memory_only, refusal_of, second, snap
+from test_changes import JONATHAN, first, kinds_in, memory_only, refusal_of, second, snap
 from test_github_slips import ANN, GWorld, ann_first, switch_slip
 from test_githubkeys import new_ssh_key, no_real_gh  # noqa: F401  (a fixture)
 
@@ -161,9 +161,9 @@ def test_the_slip_decides_the_form_not_the_record(gworld):
     out = laptop.submit_change(ANN, text, w.sign(text), w.credential())
     assert out.outcome == "refused" and out.headline == "this person signs with GitHub"
     assert "passkey" not in out.headline + out.reason
-    # Maya is a passkey person: a GitHub signature in her name is refused, and says passkey
+    # Jonathan is a passkey person: a GitHub signature in his name is refused, and says passkey
     mtext = first()
-    out = laptop.submit_change(MAYA, mtext, github_sig=sig_of(w.ann_key, mtext))
+    out = laptop.submit_change(JONATHAN, mtext, github_sig=sig_of(w.ann_key, mtext))
     assert out.outcome == "refused" and out.headline == "this person signs with a passkey"
     assert "GitHub" in out.reason  # it names the form that was sent
     # a helper's slip holds neither
@@ -175,7 +175,7 @@ def test_the_slip_decides_the_form_not_the_record(gworld):
 def test_a_change_ann_signs_for_another_person_or_copy_is_refused(gworld):
     w = gworld
     laptop = w.open(w.laptop)
-    for text in (first(person=MAYA, version="version-laptop-a1", idea="idea-laptop-a"),
+    for text in (first(person=JONATHAN, version="version-laptop-a1", idea="idea-laptop-a"),
                  first(person=ANN, copy="cloud", version="version-cloud-a1",
                        idea="idea-cloud-a", adds=[("choice-cloud-x", "version-cloud-a1", "X")])):
         out = w.gsubmit(laptop, text)
@@ -245,10 +245,10 @@ def test_a_record_of_the_other_form_or_both_forms_is_refused_on_arrival(gworld):
                                                   "credential": w.credential()}))
     assert both.outcome == "stopped" and both.headline == "not a record"  # as a bad passkey shape
     mtext = first()
-    maya_github = make_record(2, "laptop", MAYA, "2026-11-28T10:00:00Z",
+    jonathan_github = make_record(2, "laptop", JONATHAN, "2026-11-28T10:00:00Z",
                               {"action": "change_of_mind", "statement": mtext,
                                "github_sig": sig_of(w.ann_key, mtext)}, w.carrier, {})
-    three = cloud.receive(maya_github)
+    three = cloud.receive(jonathan_github)
     assert three.outcome == "refused"
     assert refusal_of(cloud, three)["headline"] == "this person signs with a passkey"
     assert kinds_in(cloud, "Version") == []
@@ -260,8 +260,8 @@ def test_a_passkey_change_still_in_transit_at_the_switch_is_taken_in_by_the_cut_
     assert w.submit(laptop, first()).outcome == "accepted"  # record 1, signed by the passkey
     record = laptop.own_records()[0]
     laptop.close()
-    maya_priv, maya_text = new_ssh_key()
-    slip = switch_slip(w, maya_text, github_from=2)  # written when record 1 was the last
+    jonathan_priv, jonathan_text = new_ssh_key()
+    slip = switch_slip(w, jonathan_text, github_from=2)  # written when record 1 was the last
     install_slip(Copy.open(w.cloud), slip, keys.sign(w.owner, slip))
     cloud = w.open(w.cloud)  # this copy had not read the change before the switch
     out = cloud.receive(record)
@@ -278,7 +278,7 @@ def test_a_passkey_change_still_in_transit_at_the_switch_is_taken_in_by_the_cut_
 def test_a_mixed_team_one_passkey_person_and_one_github_person(gworld):
     w = gworld
     laptop, cloud = w.open(w.laptop), w.open(w.cloud)
-    assert w.submit(laptop, first()).outcome == "accepted"  # Maya, by passkey
+    assert w.submit(laptop, first()).outcome == "accepted"  # Jonathan, by passkey
     assert w.gsubmit(laptop, ann_first()).outcome == "accepted"  # Ann, by GitHub
     assert w.submit(laptop, second()).outcome == "accepted"
     sync(laptop, w.shared)
@@ -330,7 +330,7 @@ def test_a_hand_edited_github_change_stops_replay(gworld):
     log = Path(w.laptop) / "changes.jsonl"
     entry = json.loads(log.read_text())
     rec = entry["record"]
-    action = dict(rec["action"], statement=rec["action"]["statement"].replace("Shift Match", "Shift Matcx"))
+    action = dict(rec["action"], statement=rec["action"]["statement"].replace("Clipboard", "Clipboarx"))
     entry["record"] = make_record(rec["seq"], rec["copy"], rec["helper"], rec["at"], action,
                                   w.ann_carrier, rec["seen"])
     log.write_text(canonical(entry).decode() + "\n")
@@ -349,7 +349,7 @@ def test_a_change_whose_form_no_slip_of_the_person_holds_stops_replay(gworld):
     log = Path(w.laptop) / "changes.jsonl"
     entry = json.loads(log.read_text())
     rec = entry["record"]
-    entry["record"] = make_record(rec["seq"], rec["copy"], MAYA, rec["at"],
+    entry["record"] = make_record(rec["seq"], rec["copy"], JONATHAN, rec["at"],
                                   dict(rec["action"], statement=first()), w.carrier, rec["seen"])
     log.write_text(canonical(entry).decode() + "\n")
     with pytest.raises(GatekeeperError):
@@ -370,9 +370,9 @@ def test_the_change_operation_takes_a_github_signature_and_the_passkey_shape(gwo
              "the cloud copy to hear the change", timeout=25)  # a change is shared at once
     # the passkey shape still works for a passkey person
     mtext = first()
-    maya = laptop.call({"op": "change", "person": MAYA, "statement": mtext,
+    jonathan = laptop.call({"op": "change", "person": JONATHAN, "statement": mtext,
                         "assertion": w.sign(mtext), "credential": w.credential()})
-    assert maya["outcome"]["outcome"] == "accepted", maya
+    assert jonathan["outcome"]["outcome"] == "accepted", jonathan
     # the wording names the right form
     more = ann_first("version-laptop-a7", "idea-laptop-g", "g")
     wrong = laptop.call({"op": "change", "person": ANN, "statement": more,

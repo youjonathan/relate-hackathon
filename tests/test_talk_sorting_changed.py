@@ -3,7 +3,7 @@ answer: Talk's own failure line for a person's question, no news and no feed err
 from gatekeeper import pageserver, sorting, talk
 from gatekeeper.pagedata import PageData, PageDataError
 from talk_standin import StandIn  # noqa: F401
-from test_talk_routes import AFTER_MAYA_BEFORE_THEO, Live, example, page, standin  # noqa: F401
+from test_talk_routes import AFTER_JONATHAN_BEFORE_MATTHEW, Live, example, page, standin  # noqa: F401
 
 
 def busy(monkeypatch):
@@ -64,7 +64,7 @@ def test_a_draft_that_carries_talk_turn_is_refused_with_the_switch_off(example, 
     page = Live(example)
     try:
         assert pageserver.switches().get("talk") is False
-        status, got, _ = page.request("POST", "/api/drafts", {"sentence": "x", "talk_turn": "talkturn-maya-0123456789abcdef"})
+        status, got, _ = page.request("POST", "/api/drafts", {"sentence": "x", "talk_turn": "talkturn-jonathan-0123456789abcdef"})
         assert status == 400 and "talk_turn" in got["reason"], (status, got)
     finally:
         page.stop()

@@ -371,7 +371,7 @@ def _paren_for(parts) -> str:
 
 
 def _mine(parts, verb_one: str, verb_many: str) -> str:
-    """`Your task, Shift tables, changes`, `Your tasks, A and B, change`, `Your work changes`."""
+    """`Your task, History, changes`, `Your tasks, A and B, change`, `Your work changes`."""
     titles = _titles(parts)
     if not titles:
         return f"Your work {verb_one}"

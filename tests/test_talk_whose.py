@@ -7,7 +7,7 @@ import json
 
 import pytest
 
-from gatekeeper import assistant, decided, talk
+from gatekeeper import assistant, decided, rights, talk
 from talk_standin import EMPTY_CHANGE
 from test_always_on import ups  # noqa: F401  (the `ups` fixture)
 from test_changes import L, first
@@ -16,9 +16,10 @@ from test_talk_answer import FACTS, STATE
 from test_talk_records import world  # noqa: F401
 from test_talk_routes import Live, graph_rows, standin  # noqa: F401  (the `standin` fixture)
 
-IDS = ["taste", "judgment", "product", "words", "money", "outside", "person_step", "undo"]
+IDS = ["idea", "judgment", "plan", "voice", "taste", "demo", "time", "money", "public", "people", "signin", "smaller",
+       "meant", "confirm", "class:publish", "class:send", "class:spend", "class:delete"]   # the starter's Rights record: 14 lines, 4 classes
 OPTIONS = ["A text", "An email"]
-ASK = {"wants": True, "title": "How should reminders go out?", "options": OPTIONS, "under": "reminders"}
+ASK = {"wants": True, "title": "How should copies reach the laptop?", "options": OPTIONS, "under": "laptop-link"}
 NO_ASK = {"wants": False, "title": "", "options": [], "under": ""}
 OFFERS = {"questions": True, "idea": "idea-laptop-x"}
 
@@ -46,25 +47,28 @@ def check(answer, offers=OFFERS, looked=(), state=STATE):
 
 # ---- the contract and the schema -------------------------------------------------------------
 
-def test_the_contract_lists_the_eight_team_calls_in_order_and_the_relay_copy_is_identical():
-    calls = assistant.CONTRACT["talk"]["team_calls"]
-    assert [c["id"] for c in calls] == IDS
-    assert calls[0]["words"] == ("Taste: how something looks or feels, and whether the product is what a judgment "
-                                 "scoring line asks for")
-    assert calls[7] == {"id": "undo", "words": "Anything that cannot be undone"}
+def test_the_contract_holds_no_team_calls_and_the_relay_copy_is_identical():
+    assert "team_calls" not in assistant.CONTRACT["talk"]
     root = assistant.CONTRACT_PATH.parent.parent.parent
     assert (root / "relay" / "src" / "contract.json").read_bytes() == assistant.CONTRACT_PATH.read_bytes()
-    assert [talk.team_call_label(i) for i in IDS] == [
-        "Taste", "Judgment", "What the product is", "The team's own words", "Money, or a new account",
-        "People outside the team", "A step only a person can take", "Anything that cannot be undone"]
-    assert talk.team_call_label("nothing") == ""
+
+
+def test_the_list_is_the_starters_14_lines_and_4_classes_and_labels_come_from_the_words():
+    calls = talk.calls_from(None)
+    assert [c["id"] for c in calls] == IDS
+    assert calls[4]["words"] == rights.starter_in_force()["lines"]["taste"]["words"]
+    assert [talk.team_call_label(i, calls) for i in ("taste", "idea", "money", "class:publish")] == [
+        "Taste, shown on the real thing, and never as a verdict",
+        "The idea and what the project is, and the contest's own facts (the event, its scoring lines, the marks)",
+        "New money and new accounts", "Publishing"]
+    assert talk.team_call_label("nothing", calls) == ""
 
 
 def test_the_prompt_has_the_list_filled_in_a_whose_section_before_the_look_back_one_and_no_em_dash():
     system = talk.system_text()
     assert "{{" not in system and "—" not in system
-    for c in assistant.CONTRACT["talk"]["team_calls"]:
-        assert f"\n- {c['words']}\n" in system
+    for c in talk.calls_from(None):
+        assert f"\n- {c['id']}: {c['words']}\n" in system
     assert system.index("\nWhose question it is\n") < system.index("\nWhen the plan does not answer\n")
     assert "decided.wants" in system and "never decide from a TalkTurn fact" in system
     assert talk.body("Q?", FACTS, STATE, offers=OFFERS)["system"] == system
@@ -87,7 +91,7 @@ def test_the_schema_has_both_fields_required_for_a_plan_and_neither_for_a_first_
 
 def test_a_team_call_is_kept_with_its_label_when_it_is_true_and_the_class_is_on_the_list():
     got = check(raw(call=team("taste")))
-    assert got["team_call"] == {"class": "taste", "label": "Taste", "ask": None}
+    assert got["team_call"] == {"class": "taste", "label": "Taste, shown on the real thing, and never as a verdict", "ask": None}
     assert check(raw())["team_call"] is None
 
 
@@ -100,10 +104,10 @@ def test_a_team_call_is_dropped_for_a_class_off_the_list_or_a_false_is_and_the_a
 
 
 def test_an_ask_is_kept_with_the_idea_only_when_every_rule_holds():
-    got = check(raw(call=team("product", ASK)))
-    assert got["team_call"]["ask"] == {"title": "How should reminders go out?", "options": OPTIONS,
-                                       "under": "reminders", "idea": "idea-laptop-x"}
-    assert check(raw(call=team("product", {**ASK, "under": ""})))["team_call"]["ask"]["under"] == ""
+    got = check(raw(call=team("idea", ASK)))
+    assert got["team_call"]["ask"] == {"title": "How should copies reach the laptop?", "options": OPTIONS,
+                                       "under": "laptop-link", "idea": "idea-laptop-x"}
+    assert check(raw(call=team("idea", {**ASK, "under": ""})))["team_call"]["ask"]["under"] == ""
 
 
 @pytest.mark.parametrize("bad", [
@@ -115,8 +119,8 @@ def test_an_ask_is_kept_with_the_idea_only_when_every_rule_holds():
     {**ASK, "options": ["Text", "Em\x00ail"]}, {**ASK, "title": "Bad\x07title"},
     {**ASK, "under": "no-such-part"}, {**ASK, "options": "Text, Email"}])
 def test_an_ask_is_dropped_for_a_bad_title_options_or_part_and_the_team_call_stands_without_it(bad):
-    got = check(raw(call=team("product", bad)))
-    assert got["team_call"] == {"class": "product", "label": "What the product is", "ask": None}
+    got = check(raw(call=team("idea", bad)))
+    assert got["team_call"] == {"class": "idea", "label": "The idea and what the project is, and the contest's own facts (the event, its scoring lines, the marks)", "ask": None}
 
 
 def test_an_ask_is_dropped_when_asking_the_team_is_not_possible_and_two_to_six_options_pass():
@@ -152,7 +156,7 @@ def test_a_decided_line_is_dropped_for_empty_or_long_text_or_an_unknown_fact_and
 
 
 def test_a_decided_line_is_dropped_when_it_rests_on_a_talk_turn_fact():
-    facts = [*FACTS, {"id": "f9", "kind": "TalkTurn", "item": "talkturn-x", "line": "Priya said at 22:04: “x”",
+    facts = [*FACTS, {"id": "f9", "kind": "TalkTurn", "item": "talkturn-x", "line": "Emma said at 22:04: “x”",
                       "read": "GET /api/talk"}]
     answer = raw(dec=decide(rests=["f1", "f9"]))
     answer["sentences"] = [{"text": "A sentence.", "facts": ["f1"]}]
@@ -166,13 +170,13 @@ def test_a_decided_line_is_dropped_after_a_look_up_in_the_same_answer():
 
 
 def test_a_decided_line_is_dropped_when_the_answer_drafts_a_change_a_first_plan_a_handout_or_a_message():
-    parts = {"parts": ["reminders"], "laptops": ["laptop"], "agents": ["agent-laptop-1"], "questions": True}
+    parts = {"parts": ["laptop-link"], "laptops": ["laptop"], "agents": ["agent-laptop-1"], "questions": True}
     drafting = copy.deepcopy(raw(dec=decide()))
     drafting["wants_change"] = True
     drafting["change"] = copy.deepcopy(__import__("test_talk_answer").VALID_CHANGE)
     got = talk.validate_answer(drafting, FACTS, STATE, "drop it", offers=parts)
     assert got["change"] is not None and got["decided"] is None
-    hand = raw(dec=decide(), handout={"wants": True, "part": "reminders", "laptop": "laptop", "brief": ""},
+    hand = raw(dec=decide(), handout={"wants": True, "part": "laptop-link", "laptop": "laptop", "brief": ""},
                message={"wants": False, "agent": "", "words": ""})
     got = talk.validate_answer(hand, FACTS, STATE, "Q?", offers=parts)
     assert got["offer"] is not None and got["decided"] is None
@@ -182,7 +186,7 @@ def test_a_decided_line_is_dropped_when_the_answer_drafts_a_change_a_first_plan_
     assert got["message"] is not None and got["decided"] is None
     plan = {"answered": True, "sentences": [{"text": "A first plan.", "facts": ["f1"]}], "wants_plan": True,
             "plan": __import__("test_talk_answer").VALID_PLAN}
-    got = talk.validate_answer(plan, FACTS, None, "We are building a food bank app.\n- Shift sign-up")
+    got = talk.validate_answer(plan, FACTS, None, "We are building a clipboard app.\n- Keyboard row")
     assert got["decided"] is None and got["team_call"] is None and got["plan"] is not None
 
 
@@ -231,7 +235,7 @@ def test_a_question_that_is_ours_writes_one_line_as_the_talk_boxs_agent_and_aski
     standin.reply = reply_with(dec=decide("Answer in the box", "The question is one line", ["f1"]))
     page = Live(world.laptop)
     try:
-        got = page.ask("What colour is the sign-up button?")
+        got = page.ask("What colour is the paste button?")
         assert got["status"] == "ready" and got["decided_problem"] == "", got
         assert got["decided"]["chose"] == "Answer in the box" and got["decided"]["why"] == "The question is one line"
         assert got["decided"]["line"].startswith("Recorded the choice"), got["decided"]
@@ -254,7 +258,7 @@ def test_with_up_stopped_the_turn_shows_a_decided_problem_and_the_answer_still_s
     page = Live(world.laptop)
     try:
         up.stop()
-        got = page.ask("What colour is the sign-up button?")
+        got = page.ask("What colour is the paste button?")
         assert got["status"] == "ready" and got["answered"] is True and got["sentences"]
         assert got["decided"] is None and "gatekeeper is not running" in got["decided_problem"], got
     finally:
@@ -270,7 +274,7 @@ def test_any_other_failure_writing_the_line_gives_the_fixed_words_and_no_traceba
     monkeypatch.setattr(decided, "record", boom)
     page = Live(world.laptop)
     try:
-        got = page.ask("What colour is the sign-up button?")
+        got = page.ask("What colour is the paste button?")
         assert got["answered"] is True and got["decided"] is None
         assert got["decided_problem"] == "All-Nighter's choice could not be written down."
         assert "secret detail" not in json.dumps(got) and "Traceback" not in capsys.readouterr().out
@@ -281,23 +285,23 @@ def test_any_other_failure_writing_the_line_gives_the_fixed_words_and_no_traceba
 def test_a_team_answer_carries_the_ask_with_the_idea_when_questions_are_on_and_without_it_when_off(world, ups, standin, monkeypatch):  # noqa: F811
     started(world, ups)
     state = graph_rows(world.laptop, "MATCH (i:Idea) RETURN i.id AS id")
-    ask = {"wants": True, "title": "How should reminders go out?", "options": OPTIONS, "under": ""}
+    ask = {"wants": True, "title": "How should copies reach the laptop?", "options": OPTIONS, "under": ""}
     standin.reply = reply_with(call=team("taste", ask))
     monkeypatch.setenv("RELATE_SWITCHES_ON", "talk,questions")
     page = Live(world.laptop)
     try:
-        got = page.ask("Should the reminders look friendlier?")
+        got = page.ask("Should the alerts look friendlier?")
         assert got["status"] == "ready" and got["decided"] is None and got["decided_problem"] == ""
-        assert got["team_call"] == {"class": "taste", "label": "Taste", "ask": {
-            "title": "How should reminders go out?", "options": OPTIONS, "under": "", "idea": state[0]["id"]}}, got
+        assert got["team_call"] == {"class": "taste", "label": "Taste, shown on the real thing, and never as a verdict", "ask": {
+            "title": "How should copies reach the laptop?", "options": OPTIONS, "under": "", "idea": state[0]["id"]}}, got
         assert decided_rows(world) == []
     finally:
         page.stop()
     monkeypatch.setenv("RELATE_SWITCHES_ON", "talk")
     page = Live(world.laptop)
     try:
-        got = page.ask("Should the reminders look friendlier?")
-        assert got["team_call"] == {"class": "taste", "label": "Taste", "ask": None}
+        got = page.ask("Should the alerts look friendlier?")
+        assert got["team_call"] == {"class": "taste", "label": "Taste, shown on the real thing, and never as a verdict", "ask": None}
     finally:
         page.stop()
 

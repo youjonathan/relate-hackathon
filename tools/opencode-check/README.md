@@ -17,7 +17,7 @@ The harness puts a run's folder at `DIR/out/<case>/` when `DIR` is `<evidence>/<
 ## The real-kit check: `modal_real.py` and `real_kit.py` (2026-12-09)
 Real OpenCode 2.5.0, the real plugin (`src/gatekeeper/opencode/relate.ts` at `.opencode/plugins/relate.ts`), the real hook program (`python -m gatekeeper.hooks run|wait --program opencode`), a real `up` and real signed versions made with this repo's own tools; only the model is a stand-in (`standin_chat.py`). Modal only: never run `opencode` on the laptop.
 
-    /opt/miniconda3/bin/modal run tools/opencode-check/modal_real.py --case CASE --out EVIDENCE_DIR      # CASE: tell | stop | wake | sayback | files | record | child | oldkit
+    /opt/miniconda3/bin/modal run tools/opencode-check/modal_real.py --case CASE --out EVIDENCE_DIR      # CASE: tell | stop | wake | sayback | files | record | child | oldkit | worktree
     /opt/miniconda3/bin/modal run tools/opencode-check/modal_real.py --cmd 'opencode --version'          # any shell line in the same container
 
 Run from the worktree, in the background with one wait; do not edit `tools/` or `src/` while a run is starting. The run ends with `<case> PASS {...}` (or `FAIL`) and `exit code N` (the container's exit code; the case result is the PASS/FAIL line). The case folder holds `result.json` (the checks), `timeline.json`, `standin/requests/` (what the model was sent), `hook-calls/` (each hook call's stdin, stdout, stderr), `graph.json`, and OpenCode's logs.
@@ -28,6 +28,7 @@ Run from the worktree, in the background with one wait; do not edit `tools/` or 
 - `files`: a file made by the `write` tool and one made by a shell command are recorded as changed files under the helper's work.
 - `child` (mode tell, `wake` on, the background service): the stand-in model runs the task tool (`subagent`); the child runs a `claim` and ends; the parent ends and sits idle; version 2 is signed. No waiter is started for the child, the child is never prompted (no extra model request before version 2), the claim is recorded under the parent's helper (one Agent, typed `opencode`, none named after the child), and the parent is woken by version 2 with `Heard` written.
 - `oldkit` (mode tell, `wake` on, the background service): the kit's python line is a wrapper that rejects `wait` (including `wait --help`) as a checkout from before the waiting hook does. The plugin asks once, starts no waiter, and no request reaches the model when version 3 is signed.
+- `worktree` (mode tell): `hooks install --shared --opencode` in a throwaway project, its files (the plugin at `.opencode/plugins/relate.ts` included) committed, THEN `git worktree add` a new folder on a new branch and real OpenCode run in that new folder; version 2 is signed while the helper is mid-task. PASS only when the helper there heard version 2 as in `tell` (a `Heard` record and the facts in its next request). The result records that the plugin came from the new folder's own committed file and the kit file from the git common folder (`found_via`, `install-shared.txt`).
 - `record` (mode record): nothing is told and nothing refused (the model is told nothing, counting only system, user and tool-result messages, not its own `claim` call); the file is recorded; no `Heard`.
 
 Results on `build/hearing-oc-e2e` (merged with `build/hearing` at 9754ef3f), evidence kept outside the repo:
@@ -41,5 +42,12 @@ Results on `build/hearing-oc-e2e` (merged with `build/hearing` at 9754ef3f), evi
 | record | PASS | `run2-record/` (`run1-record/` FAIL: harness fault, below) |
 
 Two harness faults found and fixed (the plugin was right both times): `stop` compared the refusal reason as a raw substring of the request body, which fails because the reason holds quote marks and reaches the model as JSON inside OpenCode's error wrapper (it is now compared decoded); `record` looked for the words `gatekeeper.hooks claim` anywhere in the requests, but the stand-in's own `claim` tool call is in every request after it (it now reads only system, user and tool-result messages).
+
+Results on `build/worktree-hearing`, evidence in `~/Projects/relate-hackathon-wt/.evidence/worktree-hearing/`:
+
+| case | result | folder |
+| --- | --- | --- |
+| worktree | PASS | `oc-worktree-ev/` |
+| worktree (rerun after the `real_kit.py` fix) | PASS | `oc-worktree2-ev/` |
 
 Types check: `types-2.5.0.txt` in the same evidence folder, from `@opencode/plugin@2.5.0` packed and installed inside the container only. The plugin's names `session.hook` (`"prompt"`, `"experimental.idle"`), `tool.hook` (`"execute.before"`, `"execute.after"`), `shell.hook` (`"create.before"`), `event.subscribe`, `session.prompt`/`get`/`context`, `tool.list`, `mcp.list` are all declared; the event types `session.deleted` and `session.idle` are declared in `@opencode/client`. Whether a single file directly in `.opencode/plugins/` is loaded is not in the types (the CLI is a compiled binary); the runs show it loads.

@@ -125,7 +125,7 @@ test('polling: expired_token, access_denied and running out of time each end wit
 });
 
 test('finishing: who she is, a key made, registered with the right title, and the token goes nowhere else', async () => {
-  const s = standIn([{ status: 200, json: { login: 'Maya-GH', id: 4242 } }, { status: 201, json: { id: 1 } }]);
+  const s = standIn([{ status: 200, json: { login: 'Jonathan-GH', id: 4242 } }, { status: 201, json: { id: 1 } }]);
   const saved = {};
   const id = await github.finishSignIn({ fetch: s.fetch, api: 'https://api.github.com', token: 'SECRET-TOKEN', productName: 'relate-hackathon',
     date: new Date('2026-12-05T10:20:00Z'),
@@ -137,7 +137,7 @@ test('finishing: who she is, a key made, registered with the right title, and th
   assert.equal(body.title, 'Relate relate-hackathon 2026-12-05 10:20');
   assert.equal(body.key, id.public_key);
   assert.deepEqual(Object.keys(id).sort(), ['fingerprint', 'id', 'login', 'public_key', 'title']);
-  assert.equal(id.login, 'Maya-GH');
+  assert.equal(id.login, 'Jonathan-GH');
   assert.equal(id.id, '4242');
   assert.equal(github.fingerprint(id.public_key), id.fingerprint);
   assert.equal(saved.forgot, undefined);
@@ -146,7 +146,7 @@ test('finishing: who she is, a key made, registered with the right title, and th
 });
 
 test('finishing: when GitHub refuses the key, the private key kept for it is forgotten and no identity is saved', async () => {
-  const s = standIn([{ status: 200, json: { login: 'maya-gh', id: 1 } }, { status: 422, json: { message: 'key is already in use' } }]);
+  const s = standIn([{ status: 200, json: { login: 'jonathan-gh', id: 1 } }, { status: 422, json: { message: 'key is already in use' } }]);
   const saved = {};
   await assert.rejects(github.finishSignIn({ fetch: s.fetch, api: 'a', token: 't', productName: 'p', date: new Date(),
     saveKey: () => { saved.key = true; }, saveIdentity: () => { saved.identity = true; }, forgetKey: () => { saved.forgot = true; } }), /already in use/);

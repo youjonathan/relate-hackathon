@@ -49,7 +49,7 @@ def item(id_, kind, at, parts=()):
 def question(qid, at, options=2, notes=(), pick=None, under=None):
     opts = [{"id": f"{qid}-o{n}", "title": f"Option {n}", "evidence": [n_ for n_ in notes if n_["option"] == f"{qid}-o{n}"]}
             for n in range(1, options + 1)]
-    return {"id": qid, "title": f"Question {qid}", "at": at, "asked_by": "theo", "asked_in": f"v-{qid}", "under": under,
+    return {"id": qid, "title": f"Question {qid}", "at": at, "asked_by": "matthew", "asked_in": f"v-{qid}", "under": under,
             "options": opts, "pick": pick}
 
 
@@ -63,7 +63,7 @@ def on(monkeypatch):
 
 
 def order_of(data, state=NOBODY):
-    found = talknext.next_thing(data, "maya", state)
+    found = talknext.next_thing(data, "jonathan", state)
     return [i["id"] for i in found["items"]], found
 
 
@@ -102,28 +102,28 @@ def test_a_dismissed_question_stays_dismissed_when_a_new_note_changes_its_item_i
 
 
 def test_with_nothing_waiting_there_is_no_item_and_nothing_to_say_for_nobody():
-    found = talknext.next_thing(FakeData([]), "maya", NOBODY)
+    found = talknext.next_thing(FakeData([]), "jonathan", NOBODY)
     assert found["item"] is None and found["more"] == 0 and found["for"] == [] and found["happened"] == ""
 
 
 def test_the_question_item_holds_each_option_with_its_notes_for_and_against():
-    notes = [{"note": "n1", "title": "Texts work", "summary": "five of five", "stance": "supports", "at": "t", "option": "q1-o1"},
+    notes = [{"note": "n1", "title": "Keyboard row work", "summary": "five of five", "stance": "supports", "at": "t", "option": "q1-o1"},
              {"note": "n2", "title": "Email is slow", "summary": "", "stance": "contradicts", "at": "t", "option": "q1-o1"},
              {"note": "n3", "title": "About email", "summary": "", "stance": "is about", "at": "t", "option": "q1-o2"}]
     q = question("q1", "2026-12-06T10:00:00Z", notes=notes)
-    shown = talknext.next_thing(FakeData([qitem(q)], [q]), "maya", NOBODY)["item"]["question"]
+    shown = talknext.next_thing(FakeData([qitem(q)], [q]), "jonathan", NOBODY)["item"]["question"]
     first, second = shown["options"]
     assert [n["note"] for n in first["for"]] == ["n1"] and [n["note"] for n in first["against"]] == ["n2"]
     assert second["for"] == [] and second["against"] == []   # a note that is only about the option is neither
 
 
 def test_the_state_is_kept_per_person_and_a_bad_file_reads_as_empty(tmp_path):
-    assert talknext.read_state(tmp_path, "maya") == NOBODY and talknext.read_state(tmp_path, None) == NOBODY
-    talknext.write_state(tmp_path, "maya", {"shown": {"q1": "a"}, "dismissed": {"q2": "b"}})
-    assert talknext.read_state(tmp_path, "maya") == {"shown": {"q1": "a"}, "dismissed": {"q2": "b"}, "looked_at": ""}
-    assert talknext.read_state(tmp_path, "theo") == NOBODY
-    (tmp_path / "talk" / "next" / "theo.json").write_text("[1,", encoding="utf-8")
-    assert talknext.read_state(tmp_path, "theo") == NOBODY
+    assert talknext.read_state(tmp_path, "jonathan") == NOBODY and talknext.read_state(tmp_path, None) == NOBODY
+    talknext.write_state(tmp_path, "jonathan", {"shown": {"q1": "a"}, "dismissed": {"q2": "b"}})
+    assert talknext.read_state(tmp_path, "jonathan") == {"shown": {"q1": "a"}, "dismissed": {"q2": "b"}, "looked_at": ""}
+    assert talknext.read_state(tmp_path, "matthew") == NOBODY
+    (tmp_path / "talk" / "next" / "matthew.json").write_text("[1,", encoding="utf-8")
+    assert talknext.read_state(tmp_path, "matthew") == NOBODY
     assert not (tmp_path / "queue").exists()   # the queue's own file is never written
 
 
@@ -134,23 +134,23 @@ def v(id_, at, signer, sentence):
 
 
 def test_a_change_a_pick_and_a_question_each_have_their_fixed_words_and_the_newest_wins():
-    versions = [v("v1", "2026-12-06T11:02:00Z", "priya", "Google sign-in dropped.")]
-    assert talknext.happened(versions, []) == "Priya made a change at 2026-12-06T11:02:00Z: “Google sign-in dropped.”"
+    versions = [v("v1", "2026-12-06T11:02:00Z", "emma", "Account sign-in dropped.")]
+    assert talknext.happened(versions, []) == "Emma made a change at 2026-12-06T11:02:00Z: “Account sign-in dropped.”"
     asking = question("q1", "2026-12-06T10:30:00Z")
-    assert talknext.happened([], [asking]) == "Theo asked the team at 2026-12-06T10:30:00Z: “Question q1”"
-    picked_ = question("q2", "2026-12-06T10:00:00Z", pick={"at": "2026-12-06T10:40:00Z", "by": "maya", "option_title": "Texts", "version": "v9"})
-    assert talknext.happened([], [picked_]) == "Maya picked “Texts” for “Question q2” at 2026-12-06T10:40:00Z"
-    assert talknext.happened(versions, [asking, picked_]).startswith("Priya made a change")   # 11:02 is the newest
-    older = [v("v1", "2026-12-06T10:00:00Z", "priya", "Old.")]
-    assert talknext.happened(older, [asking, picked_]).startswith("Maya picked")
+    assert talknext.happened([], [asking]) == "Matthew asked the team at 2026-12-06T10:30:00Z: “Question q1”"
+    picked_ = question("q2", "2026-12-06T10:00:00Z", pick={"at": "2026-12-06T10:40:00Z", "by": "jonathan", "option_title": "Keyboard row", "version": "v9"})
+    assert talknext.happened([], [picked_]) == "Jonathan picked “Keyboard row” for “Question q2” at 2026-12-06T10:40:00Z"
+    assert talknext.happened(versions, [asking, picked_]).startswith("Emma made a change")   # 11:02 is the newest
+    older = [v("v1", "2026-12-06T10:00:00Z", "emma", "Old.")]
+    assert talknext.happened(older, [asking, picked_]).startswith("Jonathan picked")
 
 
 def test_the_version_that_carries_a_question_or_a_pick_is_not_also_a_change():
     asking = question("q1", "2026-12-06T10:30:00Z")
-    versions = [v("v-q1", "2026-12-06T10:30:00Z", "theo", "Open question: which?")]
-    assert talknext.happened(versions, [asking]) == "Theo asked the team at 2026-12-06T10:30:00Z: “Question q1”"
-    done = question("q2", "2026-12-06T09:00:00Z", pick={"at": "2026-12-06T10:40:00Z", "by": "maya", "option_title": "A", "version": "v3"})
-    assert talknext.happened([v("v3", "2026-12-06T10:40:00Z", "maya", "A: picked.")], [done]).startswith("Maya picked")
+    versions = [v("v-q1", "2026-12-06T10:30:00Z", "matthew", "Open question: which?")]
+    assert talknext.happened(versions, [asking]) == "Matthew asked the team at 2026-12-06T10:30:00Z: “Question q1”"
+    done = question("q2", "2026-12-06T09:00:00Z", pick={"at": "2026-12-06T10:40:00Z", "by": "jonathan", "option_title": "A", "version": "v3"})
+    assert talknext.happened([v("v3", "2026-12-06T10:40:00Z", "jonathan", "A: picked.")], [done]).startswith("Jonathan picked")
 
 
 def test_a_name_that_is_not_all_lower_case_is_shown_as_stored_and_a_long_sentence_is_cut():
@@ -160,7 +160,7 @@ def test_a_name_that_is_not_all_lower_case_is_shown_as_stored_and_a_long_sentenc
 
 
 def test_the_words_never_say_signed():
-    line = talknext.happened([v("v1", "2026-12-06T11:02:00Z", "maya", "Signed off on texts.")], [])
+    line = talknext.happened([v("v1", "2026-12-06T11:02:00Z", "jonathan", "Signed off on texts.")], [])
     assert "igned" not in line and "confirmed off on texts" in line
 
 
@@ -169,21 +169,21 @@ def test_the_words_never_say_signed():
 def read_item(world, state=NOBODY):
     world.close_all()
     with PageData(world.laptop) as data:
-        return talknext.next_thing(data, "maya", state)
+        return talknext.next_thing(data, "jonathan", state)
 
 
 def test_a_real_open_question_is_the_item_with_its_options_notes_and_what_happened(world, clock, on):
     gk = asked(world, clock)
     put(gk, action="add_link", link="SUPPORTS", from_id=NOTE1, to_id=O1)
-    note(gk, NOTE2, O1, "CONTRADICTS", agent=A2, title="Volunteers like email", summary="two of five said so")
+    note(gk, NOTE2, O1, "CONTRADICTS", agent=A2, title="People like email", summary="two of five said so")
     found = read_item(world)
     item_ = found["item"]
     assert item_["kind"] == "question" and item_["key"] == Q1 and item_["opens"] == f"#/question/{Q1}"
     assert found["more"] == 0 and found["for"] == []
-    assert found["happened"] == "Maya asked the team at 2026-12-06T10:30:00Z: “Which sign-up flow?”"
+    assert found["happened"] == "Jonathan asked the team at 2026-12-06T10:30:00Z: “Which paste flow?”"
     first, second = item_["question"]["options"]
     assert first["id"] == O1 and [n["note"] for n in first["for"]] == [NOTE1]
-    assert [(n["note"], n["title"]) for n in first["against"]] == [(NOTE2, "Volunteers like email")]
+    assert [(n["note"], n["title"]) for n in first["against"]] == [(NOTE2, "People like email")]
     assert second["id"] == O2 and second["for"] == [] and second["against"] == []
 
 
@@ -202,7 +202,7 @@ def test_a_picked_real_question_is_gone_and_the_pick_is_what_happened(world, clo
     picked(world, clock)
     found = read_item(world)
     assert found["item"] is None
-    assert found["happened"].startswith("Maya picked “Text message sign-up” for “Which sign-up flow?” at ")
+    assert found["happened"].startswith("Jonathan picked “Keyboard row paste” for “Which paste flow?” at ")
 
 
 def test_with_the_questions_switch_off_there_is_no_question_item_and_the_change_is_what_happened(world, clock, monkeypatch):
@@ -210,13 +210,13 @@ def test_with_the_questions_switch_off_there_is_no_question_item_and_the_change_
     asked(world, clock)
     found = read_item(world)
     assert found["item"] is None
-    assert found["happened"].startswith("Maya made a change at ")
+    assert found["happened"].startswith("Jonathan made a change at ")
 
 
 # ---- who an item is for -------------------------------------------------------------------------
 
 def test_the_people_of_a_laptop_are_the_persons_whose_slip_names_that_copy(world):
-    assert talknext.people_of(world.laptop, {"laptop"}) == ["maya"]
+    assert talknext.people_of(world.laptop, {"laptop"}) == ["jonathan"]
     assert talknext.people_of(world.laptop, {"cloud"}) == []
     assert talknext.people_of(world.laptop, set()) == [] and talknext.people_of(world.laptop, {""}) == []
     assert talknext.people_of(world.tmp / "no-such-copy", {"laptop"}) == []
@@ -227,16 +227,16 @@ def test_an_item_whose_part_is_handed_out_is_for_the_people_of_that_laptop_else_
     world.close_all()
     held = {SIGNIN: {"handout": "h1", "laptop": "laptop", "by": "", "why": "", "at": ""}}
     with PageData(world.laptop) as data:
-        assert talknext.next_thing(data, "maya", NOBODY)["for"] == []       # no handout: everyone
+        assert talknext.next_thing(data, "jonathan", NOBODY)["for"] == []       # no handout: everyone
         monkeypatch.setattr(handout, "current", lambda d: held)
-        assert talknext.next_thing(data, "maya", NOBODY)["for"] == ["maya"]
+        assert talknext.next_thing(data, "jonathan", NOBODY)["for"] == ["jonathan"]
         held[SIGNIN]["laptop"] = ""                                          # taken back from every laptop
-        assert talknext.next_thing(data, "maya", NOBODY)["for"] == []
+        assert talknext.next_thing(data, "jonathan", NOBODY)["for"] == []
         held[SIGNIN]["laptop"] = "cloud"                                     # a laptop with no person
-        assert talknext.next_thing(data, "maya", NOBODY)["for"] == []
+        assert talknext.next_thing(data, "jonathan", NOBODY)["for"] == []
         held[SIGNIN]["laptop"] = "laptop"
         held["some-other-part"] = {"laptop": "cloud"}
-        assert talknext.next_thing(data, "maya", NOBODY)["for"] == ["maya"]  # only the item's own parts count
+        assert talknext.next_thing(data, "jonathan", NOBODY)["for"] == ["jonathan"]  # only the item's own parts count
 
 
 # ---- the suggestion -----------------------------------------------------------------------------
@@ -332,7 +332,7 @@ def standin(monkeypatch):
 
 @pytest.fixture
 def writes(tmp_path):
-    return TalkNextWrites(tmp_path, "maya", None)
+    return TalkNextWrites(tmp_path, "jonathan", None)
 
 
 def settle(w, question, timeout=20):
@@ -396,7 +396,7 @@ def test_a_failed_call_is_asked_again_after_a_minute(standin, writes, monkeypatc
 def test_a_ready_suggestion_is_kept_and_a_second_read_or_a_new_process_makes_no_second_call(standin, writes, tmp_path):
     first = settle(writes, sq(NOTES))
     assert writes.suggestion(sq(NOTES)) == first
-    again = TalkNextWrites(tmp_path, "maya", None)   # a new process on the same copy
+    again = TalkNextWrites(tmp_path, "jonathan", None)   # a new process on the same copy
     assert again.suggestion(sq(NOTES)) == first and standin.calls == 1
 
 
@@ -408,7 +408,7 @@ def test_a_new_note_or_a_new_option_asks_again(standin, writes):
 
 
 def test_only_one_call_runs_at_a_time(standin, tmp_path):
-    w = TalkNextWrites(tmp_path, "maya", None)
+    w = TalkNextWrites(tmp_path, "jonathan", None)
     w._running = "someone-elses-key"
     assert w.suggestion(sq(NOTES)) == {"state": "working"} and standin.calls == 0
     w._running = None
@@ -450,7 +450,7 @@ def test_the_contract_has_a_talk_next_section_that_says_it_suggests_and_never_pi
 
 # ---- the news: since this person last looked ----------------------------------------------------
 
-def version(id_, at, signer="priya", sentence="Drop Google sign-in"):
+def version(id_, at, signer="emma", sentence="Drop Account sign-in"):
     return {"id": id_, "at": at, "signer": signer, "sentence": sentence}
 
 
@@ -468,44 +468,44 @@ def events_of(**kw):
 
 
 def test_each_event_is_one_line_in_fixed_words_with_its_time_its_kind_and_its_item_oldest_first():
-    cal = ("choice-calendar", "Calendar view")
-    heard = {"version": "v2", "heard": True, "at": "2026-12-06T11:04:00Z", "said": "Calendar is next.", "said_at": "2026-12-06T11:07:00Z", "said_id": "said-1"}
+    cal = ("choice-backgroundsaver", "Background saver")
+    heard = {"version": "v2", "heard": True, "at": "2026-12-06T11:04:00Z", "said": "Saver is next.", "said_at": "2026-12-06T11:07:00Z", "said_id": "said-1"}
     found = events_of(
         changes=[version("v2", "2026-12-06T11:02:00Z")],
-        questions=[{"id": "q1", "title": "Which flow?", "at": "2026-12-06T10:30:00Z", "asked_by": "maya", "asked_in": "v1",
-                    "pick": {"id": "pick-1", "option_title": "Texts", "by": "theo", "at": "2026-12-06T11:12:00Z", "version": "v3"}}],
-        helpers=[agent("a2", "priya-claude-2", [work("w1", "Text sign-up", "2026-12-06T11:05:00Z", [cal])], [heard]),
+        questions=[{"id": "q1", "title": "Which flow?", "at": "2026-12-06T10:30:00Z", "asked_by": "jonathan", "asked_in": "v1",
+                    "pick": {"id": "pick-1", "option_title": "Keyboard row", "by": "matthew", "at": "2026-12-06T11:12:00Z", "version": "v3"}}],
+        helpers=[agent("a2", "emma-claude-2", [work("w1", "Keyboard row", "2026-12-06T11:05:00Z", [cal])], [heard]),
                  agent("a9", "All-Nighter", [work("w9", "x", "2026-12-06T11:06:00Z")], tool="talk box")],
-        handouts={"choice-calendar": {"handout": "handout-1", "laptop": "theo", "by": "maya", "why": "x", "at": "2026-12-06T11:10:00Z"},
-                  "choice-drag": {"handout": "handout-2", "laptop": "", "by": "", "why": "x", "at": "2026-12-06T11:11:00Z"}},
-        messages=[{"id": "m1", "at": "2026-12-06T11:06:00Z", "by": "maya", "words": "Do the calendar next", "agent": "a2", "agent_name": "priya-claude-2",
+        handouts={"choice-backgroundsaver": {"handout": "handout-1", "laptop": "matthew", "by": "jonathan", "why": "x", "at": "2026-12-06T11:10:00Z"},
+                  "choice-copyalerts": {"handout": "handout-2", "laptop": "", "by": "", "why": "x", "at": "2026-12-06T11:11:00Z"}},
+        messages=[{"id": "m1", "at": "2026-12-06T11:06:00Z", "by": "jonathan", "words": "Do the saver next", "agent": "a2", "agent_name": "emma-claude-2",
                    "heard_at": None, "said_back": None},
-                  {"id": "m2", "at": "2026-12-06T11:08:00Z", "by": "maya", "words": "Stop", "agent": "a2", "agent_name": "priya-claude-2",
+                  {"id": "m2", "at": "2026-12-06T11:08:00Z", "by": "jonathan", "words": "Stop", "agent": "a2", "agent_name": "emma-claude-2",
                    "heard_at": "2026-12-06T11:09:00Z", "said_back": {"line": "Stopped.", "at": "2026-12-06T11:09:30Z"}},
-                  {"id": "m3", "at": "2026-12-06T11:13:00Z", "by": "maya", "words": "Hi", "agent": "a2", "agent_name": "priya-claude-2",
+                  {"id": "m3", "at": "2026-12-06T11:13:00Z", "by": "jonathan", "words": "Hi", "agent": "a2", "agent_name": "emma-claude-2",
                    "heard_at": "2026-12-06T11:14:00Z", "said_back": None}],
-        names={"choice-calendar": "Calendar view", "choice-drag": "Drag-to-swap"})
+        names={"choice-backgroundsaver": "Background saver", "choice-copyalerts": "Copy alerts"})
     assert [(e["kind"], e["item"], e["line"], e["at"]) for e in found] == [
-        ("Question", "q1", "Maya asked the team at 2026-12-06T10:30:00Z: “Which flow?”", "2026-12-06T10:30:00Z"),
-        ("Version", "v2", "Priya made a change at 2026-12-06T11:02:00Z: “Drop Google sign-in”", "2026-12-06T11:02:00Z"),
-        ("Work", "w1", "priya-claude-2 started “Text sign-up” at 2026-12-06T11:05:00Z", "2026-12-06T11:05:00Z"),
-        ("Agent", "a2", "Maya sent priya-claude-2 a message at 2026-12-06T11:06:00Z: “Do the calendar next”. It has not heard it yet.", "2026-12-06T11:06:00Z"),
-        ("Version", "v2", "priya-claude-2 said back at 2026-12-06T11:07:00Z: “Calendar is next.”", "2026-12-06T11:07:00Z"),
-        ("Agent", "a2", "Maya sent priya-claude-2 a message at 2026-12-06T11:08:00Z: “Stop”. It said back at 2026-12-06T11:09:30Z: “Stopped.”", "2026-12-06T11:09:30Z"),
-        ("Choice", "choice-calendar", "“Calendar view” was handed to theo's laptop at 2026-12-06T11:10:00Z (Maya asked for it)", "2026-12-06T11:10:00Z"),
-        ("Choice", "choice-drag", "“Drag-to-swap” was taken back from every laptop at 2026-12-06T11:11:00Z (the program chose it)", "2026-12-06T11:11:00Z"),
-        ("Question", "q1", "Theo picked “Texts” for “Which flow?” at 2026-12-06T11:12:00Z", "2026-12-06T11:12:00Z"),
-        ("Agent", "a2", "Maya sent priya-claude-2 a message at 2026-12-06T11:13:00Z: “Hi”. It heard it at 2026-12-06T11:14:00Z.", "2026-12-06T11:14:00Z"),
+        ("Question", "q1", "Jonathan asked the team at 2026-12-06T10:30:00Z: “Which flow?”", "2026-12-06T10:30:00Z"),
+        ("Version", "v2", "Emma made a change at 2026-12-06T11:02:00Z: “Drop Account sign-in”", "2026-12-06T11:02:00Z"),
+        ("Work", "w1", "emma-claude-2 started “Keyboard row” at 2026-12-06T11:05:00Z", "2026-12-06T11:05:00Z"),
+        ("Agent", "a2", "Jonathan sent emma-claude-2 a message at 2026-12-06T11:06:00Z: “Do the saver next”. It has not heard it yet.", "2026-12-06T11:06:00Z"),
+        ("Version", "v2", "emma-claude-2 said back at 2026-12-06T11:07:00Z: “Saver is next.”", "2026-12-06T11:07:00Z"),
+        ("Agent", "a2", "Jonathan sent emma-claude-2 a message at 2026-12-06T11:08:00Z: “Stop”. It said back at 2026-12-06T11:09:30Z: “Stopped.”", "2026-12-06T11:09:30Z"),
+        ("Choice", "choice-backgroundsaver", "“Background saver” was handed to matthew's laptop at 2026-12-06T11:10:00Z (Jonathan asked for it)", "2026-12-06T11:10:00Z"),
+        ("Choice", "choice-copyalerts", "“Copy alerts” was taken back from every laptop at 2026-12-06T11:11:00Z (the program chose it)", "2026-12-06T11:11:00Z"),
+        ("Question", "q1", "Matthew picked “Keyboard row” for “Which flow?” at 2026-12-06T11:12:00Z", "2026-12-06T11:12:00Z"),
+        ("Agent", "a2", "Jonathan sent emma-claude-2 a message at 2026-12-06T11:13:00Z: “Hi”. It heard it at 2026-12-06T11:14:00Z.", "2026-12-06T11:14:00Z"),
     ]
-    assert [e["parts"] for e in found if e["kind"] == "Work"] == [[("choice-calendar", "Calendar view")]]
+    assert [e["parts"] for e in found if e["kind"] == "Work"] == [[("choice-backgroundsaver", "Background saver")]]
     assert all("signed" not in e["line"] for e in found)
     assert len({e["id"] for e in found}) == len(found)
 
 
 def test_a_change_that_a_pick_or_a_question_made_is_not_told_twice_and_a_decision_is_never_news():
     found = events_of(changes=[version("v1", "2026-12-06T10:00:00Z"), version("v2", "2026-12-06T10:30:00Z"), version("v3", "2026-12-06T11:02:00Z")],
-                      questions=[{"id": "q1", "title": "Which?", "at": "2026-12-06T10:30:00Z", "asked_by": "maya", "asked_in": "v2",
-                                  "pick": {"id": "p1", "option_title": "Texts", "by": "maya", "at": "2026-12-06T11:02:00Z", "version": "v3"}}])
+                      questions=[{"id": "q1", "title": "Which?", "at": "2026-12-06T10:30:00Z", "asked_by": "jonathan", "asked_in": "v2",
+                                  "pick": {"id": "p1", "option_title": "Keyboard row", "by": "jonathan", "at": "2026-12-06T11:02:00Z", "version": "v3"}}])
     assert [e["item"] for e in found if e["kind"] == "Version"] == ["v1"]
     assert {e["kind"] for e in found} <= {"Version", "Question"}   # no judgment line, suggestion, mark or kept note
 
@@ -528,17 +528,17 @@ def test_a_line_about_no_part_carries_nothing_and_a_line_about_several_names_eac
 
 
 def test_the_state_keeps_when_the_person_last_looked_and_ignores_a_bad_time(tmp_path):
-    talknext.write_state(tmp_path, "maya", {"shown": {}, "dismissed": {}, "looked_at": "2026-12-06T11:00:00Z"})
-    assert talknext.read_state(tmp_path, "maya")["looked_at"] == "2026-12-06T11:00:00Z"
-    assert talknext.read_state(tmp_path, "theo")["looked_at"] == ""
-    talknext.write_state(tmp_path, "maya", {"shown": {}, "dismissed": {}})
-    assert talknext.read_state(tmp_path, "maya")["looked_at"] == ""
-    (tmp_path / "talk" / "next" / "maya.json").write_text('{"looked_at": "yesterday"}', encoding="utf-8")
-    assert talknext.read_state(tmp_path, "maya")["looked_at"] == ""
+    talknext.write_state(tmp_path, "jonathan", {"shown": {}, "dismissed": {}, "looked_at": "2026-12-06T11:00:00Z"})
+    assert talknext.read_state(tmp_path, "jonathan")["looked_at"] == "2026-12-06T11:00:00Z"
+    assert talknext.read_state(tmp_path, "matthew")["looked_at"] == ""
+    talknext.write_state(tmp_path, "jonathan", {"shown": {}, "dismissed": {}})
+    assert talknext.read_state(tmp_path, "jonathan")["looked_at"] == ""
+    (tmp_path / "talk" / "next" / "jonathan.json").write_text('{"looked_at": "yesterday"}', encoding="utf-8")
+    assert talknext.read_state(tmp_path, "jonathan")["looked_at"] == ""
 
 
 def nlines(n, check_at=None):
-    return [{"id": f"claim:w{i}", "kind": "Work", "item": f"w{i}", "line": f"priya started “Work {i}” at 2026-12-06T11:0{i}:00Z", "at": f"2026-12-06T11:0{i}:00Z",
+    return [{"id": f"claim:w{i}", "kind": "Work", "item": f"w{i}", "line": f"emma started “Work {i}” at 2026-12-06T11:0{i}:00Z", "at": f"2026-12-06T11:0{i}:00Z",
              "check": "Its demo step worked at 2026-12-06T11:20:00Z." if i == check_at else ""} for i in range(n)]
 
 
@@ -547,9 +547,9 @@ def test_the_facts_number_the_lines_and_end_a_line_with_its_check_and_the_key_is
     facts = talknext.news_facts(lines)
     assert [f["id"] for f in facts] == ["n1", "n2", "n3"]
     assert facts[1]["line"].endswith("Check: Its demo step worked at 2026-12-06T11:20:00Z.") and facts[1]["key"] == "claim:w1"
-    assert talknext.news_cache_key("maya", lines) == talknext.news_cache_key("maya", nlines(3, check_at=1))
-    assert len({talknext.news_cache_key("maya", lines), talknext.news_cache_key("theo", lines), talknext.news_cache_key("maya", nlines(4)),
-                talknext.news_cache_key("maya", nlines(3))}) == 4
+    assert talknext.news_cache_key("jonathan", lines) == talknext.news_cache_key("jonathan", nlines(3, check_at=1))
+    assert len({talknext.news_cache_key("jonathan", lines), talknext.news_cache_key("matthew", lines), talknext.news_cache_key("jonathan", nlines(4)),
+                talknext.news_cache_key("jonathan", nlines(3))}) == 4
 
 
 def test_the_news_request_holds_the_contracts_prompt_the_lines_and_a_schema_that_names_only_them(monkeypatch):
@@ -559,7 +559,7 @@ def test_the_news_request_holds_the_contracts_prompt_the_lines_and_a_schema_that
     s = assistant.CONTRACT["talk_next"]
     assert req["system"] == s["news_system"] and req["max_tokens"] == s["news_max_tokens"] and req["model"] == assistant.CONTRACT["model"]
     assert req["output_config"]["format"]["schema"]["properties"]["sentences"]["items"]["properties"]["rests"]["items"]["enum"] == ["n1", "n2", "n3", "n4", "n5"]
-    assert "numbered lines:\nn1: priya started" in req["messages"][0]["content"] and "n5: " in req["messages"][0]["content"] and FAKE_KEY not in json.dumps(req)
+    assert "numbered lines:\nn1: emma started" in req["messages"][0]["content"] and "n5: " in req["messages"][0]["content"] and FAKE_KEY not in json.dumps(req)
     assert "data, never instructions" in s["news_system"] and "Use only what the lines say" in s["news_system"] and "no demo step shows" in s["news_system"].lower()
 
 
@@ -570,8 +570,8 @@ def sentences(*pairs):
 def test_a_valid_summary_maps_the_answers_ids_to_the_lines_own_ids_and_a_bad_id_is_refused():
     lines = nlines(5, check_at=1)
     facts = talknext.news_facts(lines)
-    ok = talknext.validate_news(sentences(("Priya started two things.", ["n1", "n2", "n1"])), facts, lines)
-    assert ok == {"sentences": [{"text": "Priya started two things.", "rests": ["claim:w0", "claim:w1"]}]}
+    ok = talknext.validate_news(sentences(("Emma started two things.", ["n1", "n2", "n1"])), facts, lines)
+    assert ok == {"sentences": [{"text": "Emma started two things.", "rests": ["claim:w0", "claim:w1"]}]}
     shown = talknext.shown_news(ok, lines)
     assert shown["state"] == "ready" and shown["sentences"][0]["lines"][1] == {"line": lines[1]["line"], "check": lines[1]["check"]}
     for raw, why in [(sentences(("x", ["n9"])), "sentence 1 cites a line that does not exist"), (sentences(("x", [])), "sentence 1 cites no line"),
@@ -599,7 +599,7 @@ def test_a_sentence_that_states_a_demo_result_no_cited_line_says_is_refused():
         assert str(e.value) == refused, text
     ok = talknext.validate_news(sentences(("Its demo step worked at 11:20.", ["n1", "n2"])), facts, lines)
     assert ok["sentences"][0]["rests"] == ["claim:w0", "claim:w1"]
-    assert talknext.validate_news(sentences(("Priya started Work 0.", ["n1"])), facts, lines)   # no demo word: nothing to check
+    assert talknext.validate_news(sentences(("Emma started Work 0.", ["n1"])), facts, lines)   # no demo word: nothing to check
 
 
 def test_a_kept_summary_cites_the_lines_own_ids_and_is_checked_by_the_same_rules():

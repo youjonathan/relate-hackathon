@@ -1,6 +1,6 @@
 # Research notes
 
-A research note is something the team read and wants its AI helpers and people to find again: a pasted thread, a reel, a judge's talk, a rival's entry. It has a short title and summary, where it was read, and links to what it is about: scoring lines, parts, signed changes and ideas. Example: Theo's AI saves "one thing working perfectly beat a pile of features" from a thread and links it to the part "Calendar view" as something that supports it; when the team cuts a part, the signed change says it is based on that note; Maya's AI reads the same note while writing the pitch. The code is in `src/gatekeeper/research.py` (the write side and the command), `changes.py`, `cypher.py` and `store.py` (a change that cites notes).
+A research note is something the team read and wants its AI helpers and people to find again: a pasted thread, a reel, a judge's talk, a rival's entry. It has a short title and summary, where it was read, and links to what it is about: scoring lines, parts, signed changes and ideas. Example: Matthew's AI saves "one thing working perfectly beat a pile of features" from a thread and links it to the part "Background saver" as something that supports it; when the team cuts a part, the signed change says it is based on that note; Jonathan's AI reads the same note while writing the pitch. The code is in `src/gatekeeper/research.py` (the write side and the command), `changes.py`, `cypher.py` and `store.py` (a change that cites notes).
 
 ## What a note is
 A `ResearchNote` (`docs/kinds.md`) has these fields:
@@ -77,7 +77,7 @@ The limit: the flag is the helper's to give. A helper that does not mark a note 
 - `total` is `{"given", "points"}` only when every line is checkable and checked: a sum of an AI's checks and a person's answers would mean nothing.
 - A copy whose kinds lack the tags, Checks, Cards or Judgments answers with those parts empty and every line a judgment line, with no error; a copy with no event answers `{"event": null, "lines": [], "total": null}`.
 
-`python -m gatekeeper research DIR` and `./try`'s RESEARCH section print each line with its tag: a checkable line `<given> of <points>, found: ... (proof: ...)`, `not checked` or `a check that could not be read`; a judgment or mixed line the person's answer and words ("Maya answered yes: ..."; a name stored in lower case starts with a capital), or `waiting for a person's answer` with the question (a mixed line first lists the facts the AI listed). Never a score for a judgment line.
+`python -m gatekeeper research DIR` and `./try`'s RESEARCH section print each line with its tag: a checkable line `<given> of <points>, found: ... (proof: ...)`, `not checked` or `a check that could not be read`; a judgment or mixed line the person's answer and words ("Jonathan answered yes: ..."; a name stored in lower case starts with a capital), or `waiting for a person's answer` with the question (a mixed line first lists the facts the AI listed). Never a score for a judgment line.
 
 ## A signed change cites notes
 A person's signed change may carry `based_on`, a sorted list of 1 to 20 ResearchNote ids (`docs/changes.md`). The gatekeeper checks every id is a ResearchNote in this copy's graph and writes one `BASED_ON` link from the new version to each, in the same transaction. `BASED_ON` is in the `[signed]` table: only a person's signed change writes it, and the person's passkey covers the list. A copy whose kinds have no ResearchNote refuses a change carrying `based_on` in one line before any passkey is asked.
@@ -87,7 +87,7 @@ A helper's refused note never holds a person's change. A change that arrives fro
 ## Flags
 Two flags are read from the graph, never written:
 
-- **Part dropped**: the note SUPPORTS a part that is no longer live under the current version of its idea. Only `SUPPORTS` links raise it; a note that contradicts or is about a dropped part raises nothing. Words like: `Google sign-in, which this note supports, was dropped by Maya at 11:02.`
+- **Part dropped**: the note SUPPORTS a part that is no longer live under the current version of its idea. Only `SUPPORTS` links raise it; a note that contradicts or is about a dropped part raises nothing. Words like: `Account sign-in, which this note supports, was dropped by Jonathan at 11:02.`
 - **Source replaced**: a newer note REPLACES it. Words like: `Read again on 2026-12-05: replaced by "<newer title>".`
 
 The reads themselves are described in the next section.

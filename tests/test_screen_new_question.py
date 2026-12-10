@@ -5,14 +5,14 @@ import json
 from test_screen_new import answers, click, run
 from test_screen_talk import text
 
-DRAFT_ID = "version-maya-aaaa1111"
+DRAFT_ID = "version-jonathan-aaaa1111"
 ROUTE = "#/new/question/" + DRAFT_ID
 URL = "/api/drafts/" + DRAFT_ID
-STATEMENT = json.dumps({"what": "change of mind", "person": "maya", "version": DRAFT_ID,
-                        "sentence": "Texts is the way volunteers take a shift", "reason": "The team's best call, picked in Talk",
-                        "picks": ["question-1|option-2|Texts|"]})
-DRAFT = {"id": DRAFT_ID, "statement": STATEMENT, "person": "maya", "sentence": "Texts is the way volunteers take a shift",
-         "reason": "The team's best call, picked in Talk", "replaces": [], "idea": "Shift Match"}
+STATEMENT = json.dumps({"what": "change of mind", "person": "jonathan", "version": DRAFT_ID,
+                        "sentence": "Keyboard row is the way you paste a copy", "reason": "The team's best call, picked in Talk",
+                        "picks": ["question-1|option-2|Keyboard row|"]})
+DRAFT = {"id": DRAFT_ID, "statement": STATEMENT, "person": "jonathan", "sentence": "Keyboard row is the way you paste a copy",
+         "reason": "The team's best call, picked in Talk", "replaces": [], "idea": "Clipboard"}
 
 
 def spec(**over):
@@ -28,7 +28,7 @@ def test_the_drafted_pick_is_shown_in_plain_words_with_a_confirm_button(tmp_path
     on["answers"]["/api/switches"] = {"talk": True}
     s = run(on, tmp_path)["screen"]
     t = text(s)
-    assert "Drafted in Talk" in t and "Texts is the way volunteers take a shift" in t and "Picks: Texts" in t
+    assert "Drafted in Talk" in t and "Keyboard row is the way you paste a copy" in t and "Picks: Keyboard row" in t
     assert 'data-nw="qd-confirm"' in s and "Review and confirm" not in s
 
 

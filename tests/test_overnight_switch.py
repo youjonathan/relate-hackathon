@@ -59,7 +59,7 @@ def test_off_status_stop_and_summary_still_answer(overnight_off, kitchen):
 
 def test_the_environment_name_turns_the_command_on_over_a_false_file(overnight_off, kitchen):
     done = kitchen.cli("parts", *kitchen.where(), env={"RELATE_SWITCHES_ON": "overnight"})
-    assert done.returncode == 0 and "Shift tables: can start" in done.stdout, done
+    assert done.returncode == 0 and "History: can start" in done.stdout, done
 
 
 def test_the_copys_switches_on_file_turns_the_command_on(overnight_off, kitchen, monkeypatch):
@@ -67,7 +67,7 @@ def test_the_copys_switches_on_file_turns_the_command_on(overnight_off, kitchen,
     assert switches.write_run(kitchen.world.laptop)   # as `up` writes it
     monkeypatch.delenv("RELATE_SWITCHES_ON")
     done = kitchen.cli("parts", *kitchen.where())
-    assert done.returncode == 0 and "Shift tables: can start" in done.stdout, done
+    assert done.returncode == 0 and "History: can start" in done.stdout, done
     switches.clear_run(kitchen.world.laptop)
     assert kitchen.cli("parts", *kitchen.where()).stderr == LINE
 

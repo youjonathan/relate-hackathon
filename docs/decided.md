@@ -6,7 +6,7 @@ An AI coding helper makes many small choices while it works: which library, whic
 
 **The switch.** `decided` is `true` in `src/gatekeeper/app/switches.json`. With it on, Product draws the "AI decided" feed with an Overturn on each line, the change page and AI helpers draw an Overturn on a said-back line, the Talk chat's line "AI helpers decided N things without a person." links "See the choice log" to `#/product`, and a helper that can say an overturn back is told the line about it (`SWITCH_DECIDED` in `hooks.py`). With it off none of these is drawn or told, and the Talk line has no link. A test of the off case uses the `decided_off` fixture in `tests/conftest.py` (with `off`, `talk` is off too) and does not rely on the file. The feed reads the record through `GET /api/decided` (`docs/page-data.md`). Until the kinds change is in force on a copy, that copy has no Decided items and the read says so ("no_kinds", below).
 
-**A source of lines: a carried-over answer.** With the `carry_over` switch on, the ask flow writes a line when a team `always` lets a call pass instead of asking a person: `over` is `asking a person again` and `why` names the answer it rests on (`docs/rights.md`, "A team's answer carries over"). Overturning it makes the next matching call ask again.
+**A source of lines: a carried-over answer.** With the `carry_over` switch on, the ask flow writes a line when a team `always` lets a call pass instead of asking a person: `over` is `asking the team again` and `why` names the answer it rests on (`docs/rights.md`, "A team's answer carries over"). Overturning it makes the next matching call ask again.
 
 ## The kind
 
@@ -92,16 +92,16 @@ The JSON (`--json`, and what `show` returns):
   "decided": [
     {"id": "decided-laptop-0123456789abcdef",
      "type": "left out",
-     "chose": "Left out the calendar link",
-     "why": "Reminders go out by text only",
-     "over": "Reminders by text and calendar link",
+     "chose": "Left out the phone badge",
+     "why": "Copies sync by pairing only",
+     "over": "Copies sync by pairing and phone badge",
      "at": "2026-12-05T18:04:09Z",
      "helper": {"agent": "agent-laptop-89abcdef01234567", "name": "project 1a2b3c4d",
                 "program": "claude-code", "laptop": "laptop"},
-     "task": {"work": "work-laptop-1a2b3c4d", "title": "reminder texts"}}
+     "task": {"work": "work-laptop-1a2b3c4d", "title": "laptop link pairing"}}
   ],
   "no_choices_logged": [
-    {"work": "work-laptop-5e6f7a8b", "title": "dashboard", "at": "2026-12-05T17:40:00Z", "files": 3,
+    {"work": "work-laptop-5e6f7a8b", "title": "pins", "at": "2026-12-05T17:40:00Z", "files": 3,
      "helper": {"agent": "agent-laptop-89abcdef01234567", "name": "project 1a2b3c4d",
                 "program": "claude-code", "laptop": "laptop"}}
   ],
@@ -134,7 +134,7 @@ The JSON (`--json`, and what `show` returns):
 
 **The reads.** `GET /api/decided` gives each Decided item an `overturned` (`{"id", "words", "by", "at"}` of its newest Overturn, or `null`; with `"said_back"`, the helper's one line about it ("It said back: ..."), only when the helper recorded one with `say-back --overturn`, `docs/hooks.md`, "An overturn"); `GET /api/helpers` and `GET /api/changes/<id>` give each said-back line `said_id` and `said_overturned` (`docs/page-data.md`).
 
-**The helper hears it** at its next step (the listeners build; `docs/hooks.md`, "An overturn"). Each line the helper has not been told an overturn of is told once, as facts, for its newest untold overturn only (with "This replaces Maya's earlier overturn at HH:MM." when it was told an earlier one): who overturned it and when (local time, HH:MM), the helper's own line quoted and cut short, and the person's words word for word on their own marked line. It goes in the same added context as unheard versions (newest first, the same size limits), in every mode except `record`. It is kept in the session's state, so it is told once; **no graph record is written for it** (a helper's Heard record is for versions only). The running `up` answers it in the `start` and `unheard` reads (`docs/always-on.md`); a copy whose kinds lack `Overturn` or its `OVERTURNS` pairs tells nothing.
+**The helper hears it** at its next step (the listeners build; `docs/hooks.md`, "An overturn"). Each line the helper has not been told an overturn of is told once, as facts, for its newest untold overturn only (with "This replaces Jonathan's earlier overturn at HH:MM." when it was told an earlier one): who overturned it and when (local time, HH:MM), the helper's own line quoted and cut short, and the person's words word for word on their own marked line. It goes in the same added context as unheard versions (newest first, the same size limits), in every mode except `record`. It is kept in the session's state, so it is told once; **no graph record is written for it** (a helper's Heard record is for versions only). The running `up` answers it in the `start` and `unheard` reads (`docs/always-on.md`); a copy whose kinds lack `Overturn` or its `OVERTURNS` pairs tells nothing. The talk box's own answer to a helper's question (the `Decided` line `talk_answers` writes, `DECIDED_IN` the question's turn; `docs/talk.md`, "Talk answers") is told the same way, to the helper that asked and to no other.
 
 ## Where it comes from
 

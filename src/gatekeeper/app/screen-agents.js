@@ -138,7 +138,7 @@
     plan().parts.forEach(function (p) { if (p.id === id) out = p.working || []; });
     return out.length >= 2 ? out : [];
   }
-  function workingLine(list) {   // "2 agents on this part: priya-claude, theo-codex-1"
+  function workingLine(list) {   // "2 agents on this part: emma-claude, matthew-codex-1"
     return plural(list.length, 'agent', 'agents') + ' on this part: ' + list.map(function (w) { return esc(oneLine(w.name)); }).join(', ');
   }
   function workingTitle(list) {   // each agent's program and laptop, as the AI helpers screen names them

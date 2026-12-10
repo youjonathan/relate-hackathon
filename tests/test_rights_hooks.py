@@ -40,6 +40,7 @@ class Fake:
         self.answers = []
         self.unknown = False
         self.slow = False
+        self.down = False
         self.asked = 0
 
     def rights(self):
@@ -62,6 +63,8 @@ def fake(monkeypatch):
     def call(copy_dir, request, timeout=2.0):
         if request.get("op") == "rights":
             f.asked += 1
+            if f.down:
+                raise client.GatekeeperDown
             if f.slow:
                 raise client.NoAnswer
             if f.unknown:
@@ -102,7 +105,7 @@ def pre(world, tool_input, mode="tell", tool="Bash", session=SESSION, program="c
         data.update(tool_name=tool, tool_input=tool_input)
     if program == "codex":
         data.update(turn_id="t1", tool_use_id="call_1")
-    return hooks.run_hook(world.laptop, mode, test_changes.MAYA, json.dumps(data), program)
+    return hooks.run_hook(world.laptop, mode, test_changes.JONATHAN, json.dumps(data), program)
 
 
 def cmd(world, text, **kw):
@@ -178,7 +181,7 @@ def test_ordinary_commands_and_tools_pass_in_every_mode(world, ups, fake):
 def test_a_helpers_own_claim_say_back_and_decide_commands_never_match(world, ups, fake):
     with_task(world, ups)
     base = f"{sys.executable} -m gatekeeper.hooks"
-    for line in (f"{base} claim --copy {world.laptop} --session {SESSION} --choice choice-laptop-matching 'publish the release notes'",
+    for line in (f"{base} claim --copy {world.laptop} --session {SESSION} --choice choice-laptop-history 'publish the release notes'",
                  f"{base} say-back --copy {world.laptop} --session {SESSION} --version v 'npm publish it'",
                  f"{base} decide --copy {world.laptop} --session {SESSION} --chose 'git push' --why 'deploy'"):
         assert cmd(world, line) is None, line
@@ -390,6 +393,31 @@ def test_a_changed_rights_is_told_once(world, ups, fake):
     assert "rights changed" not in told(prompt(world, "c"))
 
 
+@pytest.mark.parametrize("program", ["claude-code", "codex"])
+def test_a_changed_rights_is_told_at_the_helpers_next_step_once(world, ups, fake, program):
+    """An overnight helper gets one prompt: it hears a flip at the step after its next tool call."""
+    started(world, ups)
+    assert "rights changed" not in told(post(world, program=program))
+    fake.who["delete"] = "ai"
+    assert "The team's rights changed: delete: person to ai" in told(post(world, program=program))
+    assert "rights changed" not in told(post(world, program=program))
+    assert "rights changed" not in told(prompt(world, "later", program=program))
+
+
+def test_a_flip_is_heard_once_and_a_gatekeeper_that_stops_and_returns_tells_nothing_more(world, ups, fake):
+    """With `up` down the starter is not the new baseline: no false "person to ai" and no second telling when it returns."""
+    started(world, ups)
+    assert "rights changed" not in told(post(world))
+    fake.who["delete"] = "ai"
+    assert "The team's rights changed: delete: person to ai" in told(post(world))
+    fake.down = True
+    assert "rights changed" not in told(post(world))
+    assert "rights changed" not in told(post(world))
+    fake.down = False
+    assert "rights changed" not in told(post(world))
+    assert "rights changed" not in told(prompt(world, "later"))
+
+
 # ---- who: ai and draft -----------------------------------------------------------------------------------
 
 def test_an_ai_class_lets_the_call_through_and_logs_one_decided_line(world, ups, fake):
@@ -525,8 +553,8 @@ def test_the_real_up_gives_the_tables_the_hook_reads_and_the_hook_refuses_with_i
 
 
 def person_answer(world, up, ask, answer, words="", n=1):
-    text = rights.build_ask_answer(test_changes.MAYA, "laptop", f"askanswer-laptop-t{n}", ask, answer, words)
-    got = up.call({"op": "person_statement", "person": test_changes.MAYA, "statement": text,
+    text = rights.build_ask_answer(test_changes.JONATHAN, "laptop", f"askanswer-laptop-t{n}", ask, answer, words)
+    got = up.call({"op": "person_statement", "person": test_changes.JONATHAN, "statement": text,
                    "assertion": world.sign(text), "credential": world.credential()})
     assert got["ok"] and got["outcome"]["outcome"] == "accepted", got
 

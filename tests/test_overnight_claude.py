@@ -14,7 +14,7 @@ import pytest
 from gatekeeper import hooks, sessions
 from gatekeeper.overnight import claude, layout, procs
 from test_always_on import ENV, ups, wait_for  # noqa: F401  (the `ups` fixture)
-from test_changes import MAYA, first
+from test_changes import JONATHAN, first
 from test_hooks import CHOICE_MATCH, agent_id, rows, sign, start as start_up, world  # noqa: F401
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -202,19 +202,19 @@ def make_world_project(world, ups):
     wt = world.tmp / "wt"
     git("worktree", "add", "-q", "-b", "overnight/r/part", str(wt), cwd=repo)
     done = subprocess.run([sys.executable, "-m", "gatekeeper.hooks", "install", str(repo), "--copy", str(world.laptop),
-                           "--person", MAYA, "--mode", "tell"], capture_output=True, text=True, cwd=repo, env=ENV,
+                           "--person", JONATHAN, "--mode", "tell"], capture_output=True, text=True, cwd=repo, env=ENV,
                           timeout=120)
     assert done.returncode == 0, done.stderr
     return up, repo, wt
 
 
 def context_for(world, wt, run_root, claude_cmd=STANDIN):
-    kit = layout.Kit(project=world.tmp / "proj", home=world.tmp, copy=world.laptop, mode="tell", person=MAYA,
+    kit = layout.Kit(project=world.tmp / "proj", home=world.tmp, copy=world.laptop, mode="tell", person=JONATHAN,
                      python=sys.executable, src=str(ROOT / "src"), relate=None)
     settings = {"claude_cmd": claude_cmd, "model": "claude-sonnet-5-5", "test": None}
     return layout.HelperContext(kit=kit, run=layout.RunPaths(run_root), n=1,
-                                part={"id": CHOICE_MATCH, "title": "Shift tables", "note": ""},
-                                version={"id": "version-laptop-v1", "sentence": "volunteers use an app", "signer": MAYA},
+                                part={"id": CHOICE_MATCH, "title": "History", "note": ""},
+                                version={"id": "version-laptop-v1", "sentence": "you paste earlier copies from the keyboard, not from an app", "signer": JONATHAN},
                                 worktree=wt, branch="overnight/r/part", settings=settings,
                                 environ={**ENV, "STANDIN_PAUSE": "0", "PATH": os.environ["PATH"]})
 
@@ -230,7 +230,7 @@ def test_claim_records_the_task_and_a_wrong_part_is_not_recorded(world, ups, tmp
     session = "22222222-aaaa-bbbb-cccc-333333333333"
     ok, line = claude.claim(ctx, session)
     assert ok, line
-    assert work_serving(world, session) == [{"title": "Shift tables", "choice": CHOICE_MATCH}]
+    assert work_serving(world, session) == [{"title": "History", "choice": CHOICE_MATCH}]
     ctx.part = {"id": "choice-laptop-nope", "title": "x"}
     ok, line = claude.claim(ctx, "44444444-aaaa-bbbb-cccc-555555555555")
     assert not ok and "choice-laptop-nope" in line and "\n" not in line
@@ -245,7 +245,7 @@ def test_start_runs_the_stand_in_and_the_graph_shows_its_task(world, ups, tmp_pa
         assert record["program"] == "claude" and record["end_reason"] is None and isinstance(record["pid"], int)
         assert json.loads(paths.record.read_text()) == record
         assert record["branch"] == "overnight/r/part" and record["worktree"] == str(wt)
-        assert TOKEN not in json.dumps(record) and "Shift tables" in paths.prompt.read_text()
+        assert TOKEN not in json.dumps(record) and "History" in paths.prompt.read_text()
         wait_for(lambda: paths.exit.exists(), "the stand-in to end")
     finally:
         procs.stop_group(record["pid"], "gatekeeper.overnight.stamp", grace=2)
@@ -255,9 +255,9 @@ def test_start_runs_the_stand_in_and_the_graph_shows_its_task(world, ups, tmp_pa
     assert "system" in kinds and kinds[-1] == "result"
     assert json.loads(paths.exit.read_text())["code"] == 0
     assert claude.end_reason(paths) == "finished"
-    assert work_serving(world, record["session"]) == [{"title": "Shift tables", "choice": CHOICE_MATCH}]
+    assert work_serving(world, record["session"]) == [{"title": "History", "choice": CHOICE_MATCH}]
     mine = [s for s in sessions.show(world.laptop)["sessions"] if record["session"] in json.dumps(s)]
-    assert mine and "Shift tables" in json.dumps(mine), mine
+    assert mine and "History" in json.dumps(mine), mine
 
 
 def test_a_failed_claim_starts_nothing(world, ups, tmp_path):
@@ -300,7 +300,7 @@ def test_end_reason_reads_exit_and_the_last_result(tmp_path):
     stream_of(paths, {"type": "result", "subtype": "success", "is_error": False, "result": "done"}, "not json")
     assert claude.end_reason(paths) == "finished"
     stream_of(paths, {"type": "result", "subtype": "success", "is_error": False,
-                      "result": "I did the rest.\nNEEDS A PERSON: should the page say Maya or Team?"})
+                      "result": "I did the rest.\nNEEDS A PERSON: should the page say Jonathan or Team?"})
     assert claude.end_reason(paths) == "needs-person"
     stream_of(paths, {"type": "result", "subtype": "error_max_turns", "is_error": True})
     done(1)
@@ -465,7 +465,7 @@ def plain_kit(tmp_path, mode="tell"):
         relate = relate_program()
     except Exception:
         relate = None
-    return layout.Kit(project=tmp_path, home=tmp_path, copy=tmp_path / "copy", mode=mode, person=MAYA,
+    return layout.Kit(project=tmp_path, home=tmp_path, copy=tmp_path / "copy", mode=mode, person=JONATHAN,
                       python=sys.executable, src=str(ROOT / "src"), relate=relate)
 
 
@@ -488,7 +488,7 @@ def test_the_hook_entries_are_the_per_folder_installs_with_dash_p_after_the_pyth
 
 
 def test_the_hook_entries_name_the_kit_s_python_src_and_relate_program(tmp_path):
-    kit = layout.Kit(project=tmp_path, home=tmp_path, copy=tmp_path / "copy", mode="tell", person=MAYA,
+    kit = layout.Kit(project=tmp_path, home=tmp_path, copy=tmp_path / "copy", mode="tell", person=JONATHAN,
                      python="/kit/bin/python", src="/kit/src", relate="/kit/bin/relate")
     text = json.dumps(claude.hook_entries(kit))
     assert "PYTHONPATH=/kit/src" in text and "/kit/bin/python -P -m gatekeeper.hooks run" in text
@@ -528,9 +528,9 @@ def test_the_stand_in_records_its_agent_task_and_files_from_the_hooks_the_run_gi
         procs.stop_group(record["pid"], "gatekeeper.overnight.stamp", grace=2)
     written = json.loads((wt / ".claude" / "settings.local.json").read_text())["hooks"]
     assert written == claude.hook_entries(ctx.kit) and " -P -m gatekeeper.hooks run" in json.dumps(written)
-    assert work_serving(world, record["session"]) == [{"title": "Shift tables", "choice": CHOICE_MATCH}]
+    assert work_serving(world, record["session"]) == [{"title": "History", "choice": CHOICE_MATCH}]
     mine = [s for s in sessions.show(world.laptop)["sessions"] if record["session"] in json.dumps(s)]
-    assert mine and "Shift tables" in json.dumps(mine), mine
+    assert mine and "History" in json.dumps(mine), mine
     kinds = [json.loads(text).get("subtype") for _, text in procs.read_stamped(paths.stream)]
     assert "hook_started" in kinds, kinds  # the stream shows the run's hooks fired
 

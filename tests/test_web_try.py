@@ -5,7 +5,6 @@ skip where there is no `node`, as `tests/test_web_answers.py` does. The whole pa
 against this sample (it is never committed as `web/sessions/try/story.json`: the recorder writes that file)."""
 
 import json
-import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -15,7 +14,6 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 SAMPLE = ROOT / "tests" / "fixtures" / "web_story_sample.json"
 CHECK_JS = ROOT / "tests" / "js" / "web_try.test.mjs"
-DOCK = ROOT / "src" / "gatekeeper" / "app" / "talk-dock.js"
 TRY_JS = ROOT / "web" / "try.js"
 NODE = shutil.which("node")
 
@@ -54,9 +52,10 @@ def test_the_sample_is_in_the_contracts_format(story):
         assert q["label"] and q["text"]
 
 
-def test_the_dock_box_words_held_in_try_js_are_the_docks(story):
-    dock = re.search(r"var HINT = '([^']+)';", DOCK.read_text(encoding="utf-8")).group(1)
-    assert f"const HINT = '{dock}';" in TRY_JS.read_text(encoding="utf-8")
+def test_try_js_holds_no_line_of_its_own_back():
+    # the sample story (tests/fixtures) keeps a held line on purpose, to test the blanking; the real story's empty
+    # `held` is checked in tests/test_web_story.py
+    assert "const HINT" not in TRY_JS.read_text(encoding="utf-8")
 
 
 @pytest.fixture(scope="module")
@@ -72,7 +71,7 @@ def test_typed_words_are_the_decision_only_when_they_equal_the_pick_in_case_and_
     d = js["decision"]
     assert d["pick"] and d["case"] and d["spaces"]
     assert not d["empty"] and not d["noPick"]
-    assert d["opposite"] == [False] * 6   # "Keep the app; no texts.", "No texts.", "Who takes Texts?", the opposite decision, half of it, the pick plus a word
+    assert d["opposite"] == [False] * 6   # "Keep the keyboard row; no pairing.", "No pairing.", "Who takes Keyboard row?", the opposite decision, half of it, the pick plus a word
 
 
 def test_links_to_missing_screens_and_replies_with_no_recording_are_left_out(js):

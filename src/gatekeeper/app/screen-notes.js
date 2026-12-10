@@ -169,8 +169,8 @@
     var source = connected() ? assistant.source : null;
     if (!source) {   // not connected: the panel as it always was
       return '<aside class="asst"><div class="asst-h">' + ico(ICON.helpers) + 'Assistant</div><div class="asst-b">' +
-        '<div class="note">The assistant is not connected yet. It uses Claude Code on this laptop: open Terminal, run claude once and sign in.</div>' +   // stand-in words: Jonathan's pick
-        '<div class="note">Nothing here reads what you paste or writes Notes for you until then.</div>' +   // stand-in words: Jonathan's pick
+        '<div class="note">The assistant needs Claude Code on this laptop. Open Terminal, run claude once and sign in.</div>' +
+        '<div class="note">Nothing here reads what you paste or writes Notes for you until then.</div>' +
         '<div class="note">To change the product, write the change yourself.</div>' +
         '<div><span class="btn sm" data-go="#/new">' + ico(ICON.plus) + 'New change<kbd>C</kbd></span></div></div></aside>';
     }
@@ -179,7 +179,7 @@
       return h + '<div class="note">A first version is written by hand, with the New change button.</div>' +
         '<div><span class="btn sm" data-go="#/new">' + ico(ICON.plus) + 'New change<kbd>C</kbd></span></div></div></aside>';
     }
-    h += '<div class="note">What you paste is sent to Anthropic\u2019s Claude' + (source === 'relay' ? ', through Jonathan\u2019s relay,' : source === 'claude' ? ', through this laptop\u2019s own Claude Code,' : '') +   // stand-in words: Jonathan's pick
+    h += '<div class="note">What you paste goes to Anthropic\u2019s Claude' + (source === 'relay' ? ', through Jonathan\u2019s relay,' : source === 'claude' ? ', through this laptop\u2019s own Claude Code,' : '') +
       ' to write a suggestion.</div><div class="note">A suggestion can be wrong: you check every line before you confirm.</div>';
     if (sendError) h += '<div class="note nt-warn">' + esc(sendError) + '</div>';
     return h + '</div><div class="asst-in"><textarea class="nt-in" rows="4" data-nt-f="paste" placeholder="' + esc(BOX_HINT) + '">' + esc(pasted) +

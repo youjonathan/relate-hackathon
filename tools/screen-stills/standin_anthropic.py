@@ -2,7 +2,7 @@
 
 Run: python tools/screen-stills/standin_anthropic.py PORT
 It listens on 127.0.0.1 only and answers every POST /v1/messages with the same kind of suggestion, built
-from the design's team chat (tests/fixtures/assistant/pasted.txt): the calendar and Google sign-in go,
+from the design's team chat (tests/fixtures/assistant/pasted.txt): the saver and account sign-in go,
 everything else stays, and two new parts are added. It reads the product state out of the request, so the
 part ids it answers with are the ones the page server sent. No model is called and no network is used.
 """
@@ -11,10 +11,11 @@ import re
 import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
-GOES = {"calendar": ("Volunteers no longer pick a shift on a calendar.", "The calendar goes too then, and the drag thing with it."),
-        "sign-in": ("Nobody signs in any more, so Google sign-in is not needed.", "Then we don't need Google sign-in at all.")}
-STAYS = {"dashboard": "I'd keep the organizer dashboard.", "shift": "keep the dashboard and the shift tables",
-         "reminder": "Reminders still go out, but by text."}
+# stand-in words (picks page)
+GOES = {"saver": ("iOS does not let an app read the clipboard in the background.", "The saver goes too then, and the alerts with it."),
+        "sign-in": ("Copies go only between your own phone and laptop now, so sign-in is not needed.", "Then we don't need sign-in at all.")}
+STAYS = {"pins": "I'd keep the pins.", "history": "keep the pins and the history",
+         "laptop link": "The laptop link still works, but with no account."}
 
 
 def suggestion(state):
@@ -28,17 +29,16 @@ def suggestion(state):
         parts.append({"part": p["id"], "keep": goes is None, "drop_reason": goes[0] if goes else "",
                       "quote": goes[1] if goes else stays})
     return {"fits": True, "why_not": "",
-            "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
-            "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. "
-                      "Reminders were built on sign-in, so they now find out who is who by phone number.",
-            "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts "
-                       "on a dashboard and on shift tables. Reminders go out by text, and volunteers are known "
-                       "by their phone number.",
+            "sentence": "You paste earlier copies from the keyboard, not from an app.",
+            "reason": "iOS doesn't let an app read the clipboard in the background, so the app missed most copies. "
+                      "The laptop link was built on sign-in, so it now needs no account.",
+            "product": "Everything you copied today is one tap away, in a row above the keyboard. Copies you pin stay at the top, "
+                       "and what you copy on your laptop shows up on your phone, with no account to sign in to.",
             "parts": parts,
-            "new_parts": [{"title": "Text replies", "description": "Volunteers get a text and reply YES to take a shift.",
-                           "quote": "What if volunteers just get a text and reply YES?"},
-                          {"title": "Phone number identity", "description": "A volunteer is known by their phone number.",
-                           "quote": "By their phone number."}]}
+            "new_parts": [{"title": "Keyboard row", "description": "A row above the keyboard shows your latest copies; tap one to paste it.",
+                           "quote": "What if you just paste earlier copies from the keyboard?"},
+                          {"title": "Pairing", "description": "Pair the phone and the laptop so each laptop is known without an account.",
+                           "quote": "By pairing the phone and the laptop."}]}
 
 
 def event_suggestion(pasted):

@@ -16,8 +16,8 @@ const ICON = { copy: '<path d="copy"/>', plus: '<path d="plus"/>' };
 function frame(opts) {
   opts = opts || {};
   const went = [], timers = [], copied = [], fallbackCopies = [];
-  const label = { textContent: 'Copy a message for Theo', getAttribute: (k) => (k === 'data-label' ? 'Copy a message for Theo' : null) };
-  const button = { _t: null, getAttribute: (k) => (k === 'data-copy' ? opts.text || 'Theo, please stop.' : null), querySelector: (s) => (s === '.cp-l' ? label : null) };
+  const label = { textContent: 'Copy a message for Matthew', getAttribute: (k) => (k === 'data-label' ? 'Copy a message for Matthew' : null) };
+  const button = { _t: null, getAttribute: (k) => (k === 'data-copy' ? opts.text || 'Matthew, please stop.' : null), querySelector: (s) => (s === '.cp-l' ? label : null) };
   const ta = { style: {}, setAttribute() {}, select() {} };
   const document = { querySelector: opts.hidden ? () => ({}) : undefined, createElement: () => ta, body: { appendChild() {}, removeChild() {} }, execCommand: (c) => { fallbackCopies.push([c, ta.value]); return true; } };
   document.execCommand = document.execCommand.bind(document);
@@ -34,11 +34,11 @@ const tick = () => new Promise((r) => setImmediate(r));
 
 test('the copy button is a real button with the copy icon and the label, its text set as an attribute never as HTML', () => {
   const f = frame();
-  const h = f.copyButtonHtml('<b>"hi"</b> & more', 'Copy a message for <Theo>');
+  const h = f.copyButtonHtml('<b>"hi"</b> & more', 'Copy a message for <Matthew>');
   assert.match(h, /^<button type="button" class="btn sm" data-copy="/);
   assert.ok(h.includes('<svg class="ico"><path d="copy"/></svg>'));
   assert.ok(h.includes('data-copy="&lt;b&gt;&quot;hi&quot;&lt;/b&gt; &amp; more"'));
-  assert.ok(h.includes('Copy a message for &lt;Theo&gt;</span></button>'));
+  assert.ok(h.includes('Copy a message for &lt;Matthew&gt;</span></button>'));
   assert.ok(!h.includes('<b>'));
 });
 
@@ -46,11 +46,11 @@ test('a press copies the text, shows Copied, and puts the label back after 2 s',
   const f = frame();
   assert.strictEqual(press(f), true);
   await tick();
-  assert.deepStrictEqual(f.copied, ['Theo, please stop.']);
+  assert.deepStrictEqual(f.copied, ['Matthew, please stop.']);
   assert.strictEqual(f.label.textContent, 'Copied');
   assert.strictEqual(f.timers[0].ms, 2000);
   f.timers[0].f();
-  assert.strictEqual(f.label.textContent, 'Copy a message for Theo');
+  assert.strictEqual(f.label.textContent, 'Copy a message for Matthew');
 });
 
 test('with no clipboard, or one that refuses, a hidden textarea copies', async () => {
@@ -58,7 +58,7 @@ test('with no clipboard, or one that refuses, a hidden textarea copies', async (
     const f = frame(o);
     press(f);
     await tick(); await tick();
-    assert.deepStrictEqual(f.fallbackCopies, [['copy', 'Theo, please stop.']]);
+    assert.deepStrictEqual(f.fallbackCopies, [['copy', 'Matthew, please stop.']]);
     assert.strictEqual(f.label.textContent, 'Copied');
   }
 });

@@ -31,7 +31,7 @@ def test_p1_with_a_login_make_writes_the_invite_file_and_answers_the_install_lin
     path = invite_file(world, "emma-gh", got["code"])
     data = json.loads(path.read_text())
     assert data["code"] == got["code"] and data["github"] == "emma-gh" and data["person"] == "emma"
-    assert data["owner"] == "maya"   # the owner's person in the saved start.json of the test world
+    assert data["owner"] == "jonathan"   # the owner's person in the saved start.json of the test world
 
 
 def test_p1_without_a_login_nothing_is_written_and_the_install_line_has_no_github_part(world, on):  # noqa: F811
@@ -63,7 +63,7 @@ def test_p3_off_every_answer_is_exactly_todays(world, join_paths_off):  # noqa: 
     assert set(got) == OLD_MAKE_KEYS and got["line"] == f"{join.script_line()} {got['code']} --github emma-gh --person emma"
     assert not (world.oh.shared / invitecodes.INVITES_DIR).exists()
     assert all(set(d) == OLD_STATE_KEYS for d in invites.state(world.oh.root))
-    page = invitewrites.InviteWrites(world.oh.copy, "maya")
+    page = invitewrites.InviteWrites(world.oh.copy, "jonathan")
     status, listed = page.get()
     assert status == 200 and all(set(d) == OLD_STATE_KEYS for d in listed["invites"])
     status, made = page.make({"name": "matthew"})
@@ -71,7 +71,7 @@ def test_p3_off_every_answer_is_exactly_todays(world, join_paths_off):  # noqa: 
 
 
 def test_the_page_routes_carry_the_new_fields_through_whole(world, on):  # noqa: F811
-    page = invitewrites.InviteWrites(world.oh.copy, "maya")
+    page = invitewrites.InviteWrites(world.oh.copy, "jonathan")
     status, made = page.make({"name": "emma", "github": "emma-gh"})
     assert status == 201 and made["published"] is True and "--github emma-gh" in made["install_line"]
     status, listed = page.get()

@@ -23,7 +23,7 @@ from test_changes import HELPER_ALLOW, ORIGIN, b64, helper_slip
 REPO = Path(__file__).resolve().parent.parent
 TEAM_FILE = REPO / "kinds" / "team.toml"
 COPIES = ("laptop", "cloud", "phone")
-PERSON = {"laptop": "maya", "cloud": "theo", "phone": "priya"}
+PERSON = {"laptop": "jonathan", "cloud": "matthew", "phone": "emma"}
 HELPER = {"laptop": "laptop-helper", "cloud": "cloud-helper", "phone": "phone-helper"}
 
 V1, V2, V3 = "version-laptop-v1", "version-cloud-v2", "version-phone-v3"
@@ -31,7 +31,7 @@ IDEA = "idea-laptop-i1"
 
 
 class Trio:
-    """Laptop, cloud and phone copies on the team's kinds; Maya (laptop), Theo (cloud) and Priya
+    """Laptop, cloud and phone copies on the team's kinds; Jonathan (laptop), Matthew (cloud) and Emma
     (phone) each hold a software passkey; each copy holds only its own helper's key."""
 
     def __init__(self, tmp: Path):
@@ -119,7 +119,7 @@ class Trio:
 
 
 def weekend(trio: Trio, rng: random.Random | None, told: list):
-    """The same weekend on every run: Maya, Theo and Priya each sign, helpers do work and hear.
+    """The same weekend on every run: Jonathan, Matthew and Emma each sign, helpers do work and hear.
     With `rng`, extra pulls (some copy reads part of some files) happen between the steps; the
     pulls the story needs are always made."""
     def extra():
@@ -135,46 +135,46 @@ def weekend(trio: Trio, rng: random.Random | None, told: list):
 
     extra()
     first = build_statement(
-        "maya", "laptop", V1, IDEA, "volunteers use an app", "the first plan", "", (), (),
-        [("choice-laptop-calendar", V1, "Calendar view"), ("choice-laptop-signin", V1, "Google sign-in"),
-         ("choice-laptop-drag", "choice-laptop-calendar", "Drag-to-swap"),
-         ("choice-laptop-matching", V1, "Shift tables")], "Shift Match")
+        "jonathan", "laptop", V1, IDEA, "copies are saved in an app", "the first plan", "", (), (),
+        [("choice-laptop-backgroundsaver", V1, "Background saver"), ("choice-laptop-accountsignin", V1, "Account sign-in"),
+         ("choice-laptop-copyalerts", "choice-laptop-backgroundsaver", "Copy alerts"),
+         ("choice-laptop-history", V1, "History")], "Clipboard")
     trio.change("laptop", first)
     extra()
-    trio.item("laptop", "Agent", "agent-laptop-a1", name="Maya's helper", tool="claude-code")
-    trio.item("laptop", "Work", "work-laptop-w1", title="calendar")
-    trio.link("laptop", "SERVES", "work-laptop-w1", "choice-laptop-calendar")
+    trio.item("laptop", "Agent", "agent-laptop-a1", name="Jonathan's helper", tool="claude-code")
+    trio.item("laptop", "Work", "work-laptop-w1", title="saver")
+    trio.link("laptop", "SERVES", "work-laptop-w1", "choice-laptop-backgroundsaver")
     trio.link("laptop", "TOOK", "agent-laptop-a1", "work-laptop-w1")
     trio.export_all()
     extra()
     forced("cloud", ["laptop"])
-    trio.item("cloud", "Agent", "agent-cloud-a1", name="Theo's helper", tool="codex")
+    trio.item("cloud", "Agent", "agent-cloud-a1", name="Matthew's helper", tool="codex")
     trio.item("cloud", "Work", "work-cloud-w1", title="matching")
-    trio.link("cloud", "SERVES", "work-cloud-w1", "choice-laptop-matching")
+    trio.link("cloud", "SERVES", "work-cloud-w1", "choice-laptop-history")
     trio.link("cloud", "TOOK", "agent-cloud-a1", "work-cloud-w1")
     extra()
     trio.change("cloud", build_statement(
-        "theo", "cloud", V2, IDEA, "Volunteers sign up by text message, not in an app.",
-        "volunteers will not install an app", V1, ["choice-laptop-matching"],
-        ["choice-laptop-calendar", "choice-laptop-signin"], [("choice-cloud-texts", V2, "Texts")]))
+        "matthew", "cloud", V2, IDEA, "You paste earlier copies from the keyboard, not from an app.",
+        "iOS does not let an app read the clipboard in the background", V1, ["choice-laptop-history"],
+        ["choice-laptop-backgroundsaver", "choice-laptop-accountsignin"], [("choice-cloud-keyboardrow", V2, "Keyboard row")]))
     trio.export_all()
     extra()
     forced("phone")  # the cloud's file comes first: its change waits for the laptop's version
-    trio.item("phone", "Agent", "agent-phone-a1", name="Priya's helper", tool="opencode")
-    trio.item("phone", "Work", "work-phone-w1", title="Texts")
-    trio.link("phone", "SERVES", "work-phone-w1", "choice-cloud-texts")
+    trio.item("phone", "Agent", "agent-phone-a1", name="Emma's helper", tool="opencode")
+    trio.item("phone", "Work", "work-phone-w1", title="Keyboard row")
+    trio.link("phone", "SERVES", "work-phone-w1", "choice-cloud-keyboardrow")
     trio.link("phone", "TOOK", "agent-phone-a1", "work-phone-w1")
     extra()
     trio.item("phone", "Heard", "heard-phone-h1")
     trio.link("phone", "OF", "heard-phone-h1", V2)
     trio.link("phone", "HEARD", "agent-phone-a1", "heard-phone-h1")
     trio.item("phone", "Work", "work-phone-w2", title="matching again")
-    trio.link("phone", "SERVES", "work-phone-w2", "choice-laptop-matching")
+    trio.link("phone", "SERVES", "work-phone-w2", "choice-laptop-history")
     trio.link("phone", "TOOK", "agent-phone-a1", "work-phone-w2")
     extra()
     trio.change("phone", build_statement(
-        "priya", "phone", V3, IDEA, "by text message, with a voice call for emergencies",
-        "some shifts need a person", V2, ["choice-laptop-matching"], ["choice-cloud-texts"],
+        "emma", "phone", V3, IDEA, "from the keyboard, with a menu bar list for the laptop",
+        "some copies are private", V2, ["choice-laptop-history"], ["choice-cloud-keyboardrow"],
         [("choice-phone-voice", V3, "voice call")]))
     trio.export_all()
     extra()
@@ -183,7 +183,7 @@ def weekend(trio: Trio, rng: random.Random | None, told: list):
     trio.link("laptop", "OF", "heard-laptop-h1", V2)
     trio.link("laptop", "HEARD", "agent-laptop-a1", "heard-laptop-h1")
     trio.item("laptop", "Work", "work-laptop-w2", title="texts again")
-    trio.link("laptop", "SERVES", "work-laptop-w2", "choice-cloud-texts")
+    trio.link("laptop", "SERVES", "work-laptop-w2", "choice-cloud-keyboardrow")
     trio.link("laptop", "TOOK", "agent-laptop-a1", "work-laptop-w2")
     trio.export_all()
     order = list(COPIES)
@@ -277,13 +277,13 @@ def test_a_change_that_arrives_before_its_version_waits_and_is_then_taken(tmp_pa
     trio, _ = run_weekend(tmp_path / "t", 0)
     try:
         cloud = trio.gk["cloud"].own_records()
-        theo = next(r for r in cloud if r["action"]["action"] == "change_of_mind")
-        upto = [r for r in cloud if r["seq"] <= theo["seq"]]
+        matthew = next(r for r in cloud if r["action"]["action"] == "change_of_mind")
+        upto = [r for r in cloud if r["seq"] <= matthew["seq"]]
         viewer = trio.make("viewer")
         try:
             out = viewer.receive(upto[0])  # the cloud's record 1 had read laptop records
             assert out.outcome == "waiting" and out.waiting_for[0][0] == "laptop"
-            assert viewer.receive(theo).outcome == "stopped"  # behind it: the gap
+            assert viewer.receive(matthew).outcome == "stopped"  # behind it: the gap
             assert viewer.positions() == {}  # the read position did not move
             assert viewer.info()["last_change"] == 0  # and nothing is logged
             for rec in trio.gk["laptop"].own_records():
@@ -292,7 +292,7 @@ def test_a_change_that_arrives_before_its_version_waits_and_is_then_taken(tmp_pa
                 assert viewer.receive(rec).outcome == "received"
             outs = [viewer.receive(r).outcome for r in upto]
             assert outs == ["received"] * len(upto)  # the change is taken in, not refused
-            assert viewer.positions()["cloud"] == theo["seq"]
+            assert viewer.positions()["cloud"] == matthew["seq"]
         finally:
             viewer.close()
     finally:

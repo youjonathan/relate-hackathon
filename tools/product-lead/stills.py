@@ -4,7 +4,7 @@ Run from the repo root:
     /opt/miniconda3/bin/python tools/product-lead/stills.py OUT_DIR [--at 11:04,11:09] [--port N] [--browser PATH] [--strict]
 
 For each time in --at (UTC clock times on the saved example's day) it plays demo/sessions/example into a new
-folder under $TMPDIR up to that time, serves the played copy with the page server (--person maya) and takes four
+folder under $TMPDIR up to that time, serves the played copy with the page server (--person jonathan) and takes four
 1440 x 900 pictures of #/product in headless Chromium (time zone UTC): `product_lead` on and off, each with Talk's
 docked chat open and hidden. Names: on-open-1104.png, on-hidden-1104.png, off-open-1104.png, off-hidden-1104.png.
 `talk` is on in all four; both switches are set only through RELATE_SWITCHES_ON, never in switches.json. Every
@@ -172,7 +172,7 @@ def serve(label, port, switches, folder, log_name):
     server = start("%s page server on port %d" % (label, port),
                    ["-c", "import sys; from datetime import datetime, timezone; from gatekeeper import demostate, pageserver; "
                           "demostate.utcnow = lambda: %s; sys.exit(pageserver.main(sys.argv[1:]))" % CLOCK,
-                    os.path.join(folder, "maya"), "--port", str(port), "--person", "maya"],
+                    os.path.join(folder, "jonathan"), "--port", str(port), "--person", "jonathan"],
                    log_path=os.path.join(folder, log_name),
                    extra_env={"RELATE_SWITCHES_ON": switches, "HOME": iso_home, "RELATE_NO_BROWSER": "1"})
 
@@ -251,7 +251,7 @@ def run(args):
                 folders.append(folder)
                 play = start("play to %s" % at, ["-m", "gatekeeper.session", "play", SESSION, "--into", folder, "--pace", pace_for(at)])
                 PlayLog(play)
-                wait_until(lambda: os.path.isdir(os.path.join(folder, "maya", "graph")) or play.poll() is not None, "the played copy's graph folder", 40)
+                wait_until(lambda: os.path.isdir(os.path.join(folder, "jonathan", "graph")) or play.poll() is not None, "the played copy's graph folder", 40)
                 if play.poll() not in (None, 0):
                     raise Failure("The play to %s stopped early." % at)
                 for sw in ("on", "off"):

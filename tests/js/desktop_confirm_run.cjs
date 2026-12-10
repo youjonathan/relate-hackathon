@@ -20,7 +20,7 @@ async function main() {
   if (mode === 'make-key') {
     const key = github.makeKey();
     store.saveKey(key.privateDer);
-    store.saveIdentity({ login: 'maya-gh', id: '4242', public_key: key.publicKey, fingerprint: key.fingerprint, title: 'Relate test' });
+    store.saveIdentity({ login: 'jonathan-gh', id: '4242', public_key: key.publicKey, fingerprint: key.fingerprint, title: 'Relate test' });
     process.stdout.write(JSON.stringify({ public_key: key.publicKey, fingerprint: key.fingerprint }));
     return;
   }

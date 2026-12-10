@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from gatekeeper import name
+from gatekeeper import name, rights
 from gatekeeper.launcher import KIT_NAME
 from gatekeeper.overnight import layout, procs, prompt
 
@@ -202,9 +202,9 @@ def test_stop_also_stops_a_grandchild(tmp_path):
                 os.killpg(p, 9)
 
 
-def test_person_list_and_needs_lines():
-    assert len(prompt.PERSON_LIST) == 14
-    assert [line.split(".")[0] for line in prompt.PERSON_LIST] == [str(i) for i in range(1, 15)]
+def test_the_calls_for_a_person_come_from_the_record_and_needs_lines():
+    assert [line for line in prompt.words_of(None, ("person",))] == [ln["words"] for ln in rights.starter()["lines"]]
+    assert prompt.line_words(None, "signin").startswith("Steps only a person can do")
     text = "working\nNEEDS A PERSON: should the name be   changed?\nnot NEEDS A PERSON: x\nNEEDS A PERSON:\n" \
            "NEEDS A PERSON: " + "q" * 300 + "\n"
     found = prompt.needs_person_lines(text)
@@ -213,7 +213,7 @@ def test_person_list_and_needs_lines():
 
 
 PART = {"id": "p1", "title": "The title screen", "note": "keep it plain"}
-VERSION = {"id": "v1", "sentence": "A game about rest.", "signer": "Maya"}
+VERSION = {"id": "v1", "sentence": "A game about rest.", "signer": "Jonathan"}
 
 
 def test_helper_prompt_both_programs():
@@ -222,8 +222,8 @@ def test_helper_prompt_both_programs():
     for text in (claude, codex):
         assert text.count(name.DISPLAY_NAME) == 1
         assert prompt.NEEDS_PREFIX in text and "The title screen" in text and "keep it plain" in text
-        assert "A game about rest." in text and "Maya" in text and "--left-out" in text
-        assert all(item in text for item in prompt.PERSON_LIST)
+        assert "A game about rest." in text and "Jonathan" in text and "--left-out" in text
+        assert all(item in text for item in prompt.words_of(None, ("person",)))
     assert "make test" in claude and "make test" not in codex
     assert "hooks claim" in codex and "hooks claim" not in claude
     # no list: the helper may propose one
@@ -277,7 +277,7 @@ def test_parser():
         assert bad.returncode == 1 and bad.stdout == "" and bad.stderr.startswith("error: ") and "usage:" not in bad.stderr, argv
         assert len(bad.stderr.strip().splitlines()) == 1 and bad.stderr.rstrip().endswith("see --help"), argv
     usage_line = " ".join(started.stdout.split("options:")[0].split())
-    assert "--parts P [P ...] --until TIME --cap CAP [--test CMD]" in usage_line  # the three settings have no brackets
+    assert "[--parts P [P ...]] --until TIME --cap CAP [--test CMD]" in usage_line  # --until and --cap have no brackets; --parts is optional (switch runner_next)
 
 
 def test_parser_dispatch(monkeypatch):

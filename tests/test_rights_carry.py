@@ -62,9 +62,9 @@ def test_with_the_switch_on_the_answer_passes_the_other_helper_and_one_line_name
     assert cmd(world, PUBLISH, session=OTHER) is None
     [line] = lines(world)
     assert line["chose"] == f"went ahead with a publish action: {PUBLISH}"
-    assert line["over"] == "asking a person again" and line["type"] == "choice"
+    assert line["over"] == "asking the team again" and line["type"] == "choice"
     assert line["agent"] == agent_id(world, OTHER)
-    assert line["why"].startswith("the team answered Always for this team on 20") and line["why"].endswith("UTC (Maya)")
+    assert line["why"].startswith("the team chose “Always for this team” on 20") and line["why"].endswith("UTC (Jonathan)")
     assert len(line["why"]) <= 120
     assert line["id"].endswith(hooks.sha16(line["agent"], "choice", line["chose"], answer_id(world, ask), line["over"]))
     assert len(asks(world)) == 1  # nothing was asked
@@ -152,7 +152,7 @@ def test_the_line_rests_on_the_answers_own_id_even_when_the_second_read_fails(wo
     monkeypatch.setattr(hooks, "carry_facts", real)
     [line] = lines(world)
     assert line["id"].endswith(hooks.sha16(line["agent"], line["type"], line["chose"], answer_id(world, ask), line["over"]))
-    assert "the team answered Always for this team" in line["why"] and "(" not in line["why"]  # no name when the read failed
+    assert "the team chose “Always for this team”" in line["why"] and "(" not in line["why"]  # no name when the read failed
     overturn(world, up, line["id"], words="ask me first")
     assert "publish something" in denied(cmd(world, PUBLISH, session=OTHER))  # the overturn is still found
 
@@ -169,8 +169,8 @@ def test_the_carried_lines_words_are_the_docs_words(world, ups, on):
     team_always(world, up)
     assert cmd(world, PUBLISH, session=OTHER) is None
     [line] = lines(world)
-    assert line["over"] == "asking a person again"
-    assert re.fullmatch(r"the team answered Always for this team on \d{4}-\d\d-\d\d \d\d:\d\d UTC \(Maya\)", line["why"]), line["why"]
+    assert line["over"] == "asking the team again"
+    assert re.fullmatch(r"the team chose “Always for this team” on \d{4}-\d\d-\d\d \d\d:\d\d UTC \(Jonathan\)", line["why"]), line["why"]
     src = open(hooks.__file__, encoding="utf-8").read()
     for name in ("CARRY_WHY", "CARRY_WHO", "CARRY_WHEN_UNKNOWN", "CARRY_OVER"):
-        assert any(l.startswith(name + " =") and "# stand-in" in l for l in src.splitlines()), name
+        assert any(l.startswith(name + " =") and "# stand-in" not in l for l in src.splitlines()), name

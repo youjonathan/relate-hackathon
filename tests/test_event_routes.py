@@ -15,7 +15,7 @@ import pytest
 from test_always_on import ENV, wait_for, ups  # noqa: F401  (ups is a fixture)
 from test_app_writes import Page, free_port, world, ROOT  # noqa: F401  (world is a fixture)
 from test_assistant_event import StandIn
-from test_changes import L, MAYA
+from test_changes import L, JONATHAN
 from test_demo_routes import Demo
 
 from gatekeeper import eventtext
@@ -36,7 +36,7 @@ SMALL = ("Tiny Jam\nDeadline: soon-ish\nScoring\nIdeas (10 points): how good the
          "Submit\n☐ A short video of the thing.\n")
 
 
-def page_for(world, person=MAYA):
+def page_for(world, person=JONATHAN):
     page = Page(world.laptop, world.port, person=person)
     STARTED.append(page)
     return page
@@ -105,7 +105,7 @@ def test_a_good_event_from_the_saved_page_is_saved_signed_and_shown(app):
     assert draft["ok"] and draft["id"].startswith("event-laptop-")
     assert draft["deadline"] == "2026-12-12T02:00:00Z" and draft["deadline_words"] == "Dec 11, 2026 @ 6:00pm PST"
     d = json.loads(draft["statement"])
-    assert d["what"] == "event" and d["person"] == MAYA and d["replaces"] == "" and d["name"] == "Relate by Neo4j Hackathon"
+    assert d["what"] == "event" and d["person"] == JONATHAN and d["replaces"] == "" and d["name"] == "Relate by Neo4j Hackathon"
     assert [l.split("|")[3] for l in d["lines"]] == [s["name"] for s in GOOD["scoring"]]
     assert [l.split("|")[2] for l in d["lines"]] == ["30", "25", "20", "15", "10"]
     assert all(l.split("|")[0].startswith("line-laptop-") for l in d["lines"])
@@ -119,7 +119,7 @@ def test_a_good_event_from_the_saved_page_is_saved_signed_and_shown(app):
     app.sign_it(draft["id"])
     answer = wait_for(lambda: app.event()["event"] and app.event(), "the event on GET /api/event")
     ev = answer["event"]
-    assert ev["id"] == draft["id"] and ev["name"] == "Relate by Neo4j Hackathon" and ev["signed_by"] == MAYA
+    assert ev["id"] == draft["id"] and ev["name"] == "Relate by Neo4j Hackathon" and ev["signed_by"] == JONATHAN
     assert ev["sources"] == [{"key": "a", "address": ADDRESS, "read": "2026-11-27", "sha256": sha, "saved": True}]
     assert [(l["name"], l["points"]) for l in answer["lines"]] == [
         (s["name"], int(s["points"])) for s in GOOD["scoring"]]
@@ -552,7 +552,7 @@ def test_the_suggestion_route_with_no_key_is_a_503_line(world, ups, monkeypatch)
     page = page_for(world)
     try:
         status, a = page.post("/api/event/suggest", {"source": "a", "paste": RULES})
-        assert status == 503 and "uses Claude Code on this laptop" in a["reason"], a
+        assert status == 503 and "needs Claude Code on this laptop" in a["reason"], a
         assert page.get("/api/assistant")[1]["source"] == "none"
         assert not (world.laptop / "suggestions").exists() or not list((world.laptop / "suggestions").glob("*"))
     finally:

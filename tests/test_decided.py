@@ -16,7 +16,7 @@ import test_changes
 from gatekeeper import decided, hooks, kinds as kinds_mod, kindsupgrade, keys, slips
 from gatekeeper.copy import Copy, init_copy, install_slip, store_helper_key
 from test_always_on import ENV, ups  # noqa: F401  (the `ups` fixture)
-from test_changes import C, L, MAYA, TEAM_FILE, b64, first, helper_slip, second
+from test_changes import C, L, JONATHAN, TEAM_FILE, b64, first, helper_slip, second
 from test_codex_hooks import CS, bash, begin as codex_begin, chook, printed, project  # noqa: F401
 from gatekeeper.sync import sync
 from test_hooks import (CHOICE_DRAG, CHOICE_MATCH, SESSION, agent_id, claim, context, files_of, folder_of,  # noqa: F401
@@ -142,13 +142,13 @@ def test_a_choice_before_any_task_has_no_about_link_and_over_may_be_left_out(wor
 
 def test_left_out_is_its_own_type(world, ups):
     with_task(world, ups)
-    done = decide(world, "The calendar link", "Reminders go out by text only", "Text and calendar link", left_out=True)
+    done = decide(world, "The phone badge", "Copies sync by pairing only", "Pairing and phone badge", left_out=True)
     assert done.returncode == 0, done.stderr
-    assert done.stdout.startswith('Recorded what was left out: "The calendar link"')
+    assert done.stdout.startswith('Recorded what was left out: "The phone badge"')
     [row] = items(world)
     assert row["type"] == "left out"
-    assert row["id"] == hooks.decided_item_id("laptop", agent_id(world), "left out", "The calendar link",
-                                              "Reminders go out by text only", "Text and calendar link")
+    assert row["id"] == hooks.decided_item_id("laptop", agent_id(world), "left out", "The phone badge",
+                                              "Copies sync by pairing only", "Pairing and phone badge")
 
 
 def test_the_one_cleaner_is_used_and_the_limit_is_on_the_cleaned_text(world, ups):
@@ -382,7 +382,7 @@ def test_codexs_hook_performs_the_decide_command_itself(world, ups):
     assert "already recorded" in printed(chook(world, "PreToolUse", extra=bash(cmd))[0])[0]
     assert len(items(world)) == 1
     # left out, and a refusal printed with the exit code
-    left = strict_command(world, CS, '--chose "The calendar link" --why "Text only" --left-out')
+    left = strict_command(world, CS, '--chose "The phone badge" --why "Text only" --left-out')
     assert "Recorded what was left out" in printed(chook(world, "PreToolUse", extra=bash(left))[0])[0]
     text, rc = printed(chook(world, "PreToolUse", extra=bash(strict_command(world, CS, '--chose "" --why "x"')))[0])
     assert rc == 1 and "is empty" in text
@@ -451,7 +451,7 @@ def test_the_order_is_left_out_first_then_newest_then_id():
 
 def test_a_piece_of_work_that_changed_files_and_logged_nothing_shows_as_no_choices_logged(world, ups):
     with_task(world, ups)
-    hook(world, "PostToolUse", extra=write_tool(folder_of(world) / "calendar.py"))
+    hook(world, "PostToolUse", extra=write_tool(folder_of(world) / "watcher.swift"))
     data = read_json(world)
     [quiet] = data["no_choices_logged"]
     assert quiet["title"] == "matching" and quiet["files"] == 1 and quiet["helper"]["laptop"] == "laptop"

@@ -64,7 +64,7 @@ def test_shop_file_loads_as_the_schema_constants():
 def test_team_file_loads():
     team = kinds.load(REAL_TEAM_FILE)
     assert team.name == "team" and team.add_only is True
-    assert len(team.fields) == 43 and len(team.links) == 71
+    assert len(team.fields) == 44 and len(team.links) == 72
     assert team.named_by == {"File": "path", "Person": "name", "Dependency": "name"}
     assert team.signed_kinds == {"Idea", "Version", "Person", "Demo", "DemoStep", "Run", "Event",
                                  "ScoringLine", "RequiredItem", "Answers", "Mark", "LineKinds", "Judgment",
@@ -292,9 +292,9 @@ def test_team_slip_lines_parse():
 def test_team_copy_serves_team_kinds_and_refuses_shop_kinds(team):
     with Gatekeeper.open(team) as gk:
         assert gk.slip_errors == []
-        out = gk.submit(LAPTOP, add("version-laptop-1", "Version", sentence="by text", reason="r"))
+        out = gk.submit(LAPTOP, add("version-laptop-1", "Version", sentence="from the keyboard", reason="r"))
         assert out.outcome == "accepted", out
-        assert gk.submit(LAPTOP, add("choice-laptop-1", "Choice", title="Reminders",
+        assert gk.submit(LAPTOP, add("choice-laptop-1", "Choice", title="Laptop link",
                                      text="t")).outcome == "accepted"
         assert gk.submit(LAPTOP, link("PART_OF", "choice-laptop-1", "version-laptop-1")).outcome == "accepted"
         task = gk.submit(LAPTOP, add("task-laptop-1", "Task", title="x"))
@@ -303,7 +303,7 @@ def test_team_copy_serves_team_kinds_and_refuses_shop_kinds(team):
         assert wrong.outcome == "invalid"
         # a Choice's slip has no grant for a Person: refused by the slip, not invalid
         assert gk.submit(LAPTOP, {"action": "add_if_absent", "kind": "Person",
-                                  "fields": {"name": "Maya"}}).outcome == "refused"
+                                  "fields": {"name": "Jonathan"}}).outcome == "refused"
         before = gk.snapshot()
     assert {i["id"] for i in before["items"] if "Choice" in i["labels"]} == {"choice-laptop-1"}
 
@@ -408,7 +408,7 @@ def test_cli_team_copy_end_to_end(tmp_path):
 
     status = cli(home, "status", copy_dir)
     assert status.returncode == 0, status.stderr
-    assert "kinds: team, 43 kinds" in status.stdout and "Choice" in status.stdout
+    assert "kinds: team, 44 kinds" in status.stdout and "Choice" in status.stdout
     may = cli(home, "may", copy_dir, LAPTOP)
     assert may.returncode == 0, may.stderr
     assert "add choices (text, title)" in may.stdout

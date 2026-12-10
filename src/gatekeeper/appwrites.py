@@ -32,7 +32,7 @@ FIELDS = {"idea", "idea_title", "replaces", "sentence", "reason", "goes", "add",
 # a draft file whose name starts with one of these is a person's statement (demo steps, a run, an
 # event, an answers list), not a change of mind: it is signed on the `person_statement` operation
 # and is not counted in New change's "N of M"
-PERSON_DRAFTS = ("demo-", "run-", "event-", "answers-", "judgment-", "overturn-", "askanswer-", "agent-", "ending-")
+PERSON_DRAFTS = ("demo-", "run-", "event-", "answers-", "judgment-", "overturn-", "askanswer-", "agent-", "ending-", "rights-")
 DEMO_DRAFT_FIELDS = {"steps", "deadline", "idea"}
 DEMO_STEP_FIELDS = {"id", "text", "parts"}
 EVENT_DRAFT_FIELDS = {"name", "deadline_words", "deadline", "sources", "lines", "items", "line_kinds"}
@@ -44,6 +44,14 @@ ASK_SENTENCE = {"once": "Allow once: {what}",
 ASK_BAD_BODY = "give ask (the id of the waiting ask), answer (once, always or no) and, if wanted, words"   # stand-in
 ASK_BAD_ANSWER = "the answer is once, always or no"   # stand-in
 ASK_GONE = "that ask is not waiting (it was answered, or it is not in the record)"   # stand-in
+RIGHTS_DRAFT_FIELDS = {"line", "who"}
+RIGHTS_BAD_BODY = "give line (the key of one line) and who (person, draft or ai)"   # stand-in words (picks page)
+RIGHTS_NO_LINE = "there is no such line"   # stand-in words (picks page)
+RIGHTS_FIXED = "this line stays with a person"   # stand-in words (picks page)
+RIGHTS_NO_CHANGE = "the line is set that way already"   # stand-in words (picks page)
+RIGHTS_STALE = "the team's rights changed since this was drafted; nothing was confirmed. Draft it again"   # stand-in words (picks page)
+RIGHTS_NOT_A_FLIP = "this draft changes more than who holds a line, which the screen never does; nothing was confirmed"   # stand-in words (picks page)
+RIGHTS_SENTENCE = "{words} Now: {old}. After: {new}."   # stand-in words (picks page)
 JUDGMENT_DRAFT_FIELDS = {"line", "answer", "words", "evidence", "replaces", "card"}
 EVENT_SOURCE_FIELDS = {"key", "address", "read", "paste", "sha256"}
 EVENT_LINE_FIELDS = {"id", "source", "name", "points", "words", "kind"}
@@ -242,6 +250,8 @@ class AppWrites:
         a person's answer to an ask: its id, statement and person, with a `sentence` and `reason` the confirm card shows."""
         if isinstance(draft_id, str) and draft_id.startswith("askanswer-"):
             return self._get_ask_draft(draft_id)
+        if isinstance(draft_id, str) and draft_id.startswith("rights-"):
+            return self._get_rights_draft(draft_id)
         draft = self._draft(draft_id)
         st = draft.statement
         row = {"id": draft.id, "product": st.product,
@@ -269,6 +279,66 @@ class AppWrites:
                                                   match=ask.get("match") or "")
         return 200, {"id": draft.id, "statement": draft.text, "person": st.person, "sentence": sentence,
                      "reason": st.words, "replaces": st.replaces, "idea": ""}
+
+    def _get_rights_draft(self, draft_id: str) -> tuple[int, dict]:
+        """A `rights-` draft: the team's rights with one line changed. The `sentence` is that line's words and its
+        `who` now and in the draft."""
+        draft = self._demo_draft(draft_id)
+        st = draft.statement
+        if not isinstance(st, rights.RightsStatement):
+            raise WriteError(404, "there is no such draft")
+        force = self._rights_read(rights.in_force)
+        self._check_rights_flip(st, force)
+        now = force["lines"]
+        changed = [e for e in st.lines if e.key in now and e.who != now[e.key]["who"]]
+        sentence = " ".join(RIGHTS_SENTENCE.format(words=e.words, old=now[e.key]["who"], new=e.who) for e in changed)
+        return 200, {"id": draft.id, "statement": draft.text, "person": st.person, "sentence": sentence,
+                     "reason": "", "replaces": st.replaces, "idea": ""}
+
+    def _rights_read(self, read):
+        """`read(conn)` on the page's read-only connection, as a write error when it cannot answer."""
+        try:
+            return self.data._read(lambda: read(self.data.conn))
+        except PageDataError as e:
+            raise WriteError(503, f"the read-only server could not answer: {e}") from None
+
+    def get_rights(self) -> tuple[int, dict]:
+        """`GET /api/rights`: the rights in force, the 14 lines in the starter's order (each `fixed` where the copy's
+        floor lets only a person hold it), the 4 classes, and who signed the record in force."""
+        signed = self.copy.kinds.signed_kinds
+        return 200, {"ok": True, **self._rights_read(lambda conn: rights.page_read(conn, signed))}
+
+    def make_rights_draft(self, body: dict) -> tuple[int, dict]:
+        """`POST /api/rights/drafts`: the rights in force with one line's `who` changed, saved unsigned as `rights-...`
+        (docs/rights.md, "The Rights screen")."""
+        person = self._need_person()
+        if set(body) != RIGHTS_DRAFT_FIELDS or not all(isinstance(body[k], str) for k in body):
+            raise WriteError(400, RIGHTS_BAD_BODY)
+        line, who = body["line"], body["who"]
+        if who not in rights.WHO_VALUES:
+            raise WriteError(422, RIGHTS_BAD_BODY)
+        if line not in rights.line_keys():
+            raise WriteError(422, RIGHTS_NO_LINE)
+        signed = self.copy.kinds.signed_kinds
+        base = self._rights_read(rights.in_force)
+        if rights.is_fixed(base["lines"][line]["kinds"], signed):
+            raise WriteError(422, RIGHTS_FIXED)
+        if base["lines"][line]["who"] == who:
+            raise WriteError(422, RIGHTS_NO_CHANGE)
+        copy_name = self.copy.name
+        try:
+            text = rights.build_from(person, copy_name, actions.new_item_id("Rights", copy_name), base,
+                                     base["id"] or "", {line: who})
+            st = rights.parse_rights(text)
+            if (problem := rights.starter_problem(st)) is not None:
+                raise WriteError(422, problem)
+        except changes.ChangeError as e:  # a DemoError is one
+            raise WriteError(422, str(e)) from None
+        self._check_text(text)  # the gatekeeper's own checks, the floor among them, before anything is saved
+        self._save_demo_draft(text, st.rights)
+        return 201, {"ok": True, "id": st.rights, "statement": text,
+                     "note": "a draft is not a team record; it is saved unsigned in the copy's "
+                             "drafts folder"}
 
     def make_draft(self, body: dict) -> tuple[int, dict]:
         person = self._need_person()
@@ -575,9 +645,32 @@ class AppWrites:
             if not rows:
                 raise WriteError(404, ASK_GONE)
 
+    @staticmethod
+    def _check_rights_flip(st, force: dict) -> None:
+        """The confirm sentence shows only the lines' `who`, so a `rights-` draft that differs from the rights in force in
+        anything else (classes, patterns, words, kinds) is refused (422): the screen never makes one."""
+        flips = {e.key: e.who for e in st.lines if e.key in force["lines"] and e.who != force["lines"][e.key]["who"]}
+        try:
+            same = rights.parse_rights(rights.build_from(st.person, st.copy, st.rights, force, st.replaces, flips))
+        except changes.ChangeError:   # a DemoError is one
+            raise WriteError(422, RIGHTS_NOT_A_FLIP) from None
+        if same != st:
+            raise WriteError(422, RIGHTS_NOT_A_FLIP)
+
+    def _check_rights_current(self, draft) -> None:
+        """A `rights` draft replaces the record in force when it was made; if another was signed since, it is not
+        signed (409), and no passkey is asked for. A draft that is more than a flip of lines' `who` is refused too."""
+        st = getattr(draft, "statement", None)
+        if isinstance(st, rights.RightsStatement):
+            force = self._rights_read(rights.in_force)
+            if (force["id"] or "") != st.replaces:
+                raise WriteError(409, RIGHTS_STALE)
+            self._check_rights_flip(st, force)
+
     def challenge(self, draft_id: str) -> tuple[int, dict]:
         draft = self._signable(draft_id)
         self._check_ask_waiting(draft)
+        self._check_rights_current(draft)
         if isinstance(draft, DemoDraft):
             self._need_person()
             if isinstance(draft.statement, event.ListingStatement):
@@ -604,6 +697,7 @@ class AppWrites:
     def sign(self, draft_id: str, body: dict) -> tuple[int, dict]:
         draft = self._signable(draft_id)
         self._check_ask_waiting(draft)
+        self._check_rights_current(draft)
         slip = self._slip(draft)
         statement, assertion = body.get("statement"), body.get("assertion")
         sig = body.get("github_sig")
@@ -1165,7 +1259,7 @@ class AppWrites:
             raise WriteError(400, "give exactly name, passkey, credential and origin, each as text")
         name = body["name"]
         if not slips.HELPER_NAME.fullmatch(name):
-            raise WriteError(400, "the name is a lowercase name like \"maya\" (letters, digits "
+            raise WriteError(400, "the name is a lowercase name like \"jonathan\" (letters, digits "
                                   "and hyphens)")
         try:
             passkey, credential, origin, fingerprint = slips._parse_passkey_lines(

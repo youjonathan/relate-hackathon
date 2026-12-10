@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from gatekeeper import alreadybuilt as ab
-from gatekeeper import hooks, room, switches
+from gatekeeper import hooks, room, switches, taking
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 def test_the_slip_lines_are_the_three_and_hooks_carries_them():
     assert ab.SLIP_LINES == ("add Dependency (name)", "link Work ADDED Dependency", "link Work CREATED File")
-    assert hooks.SLIP_LINES[-3 - len(room.SLIP_LINES):-len(room.SLIP_LINES)] == ab.SLIP_LINES   # room's lines come last
+    assert hooks.SLIP_LINES[-3 - len(room.SLIP_LINES) - len(taking.SLIP_LINES):-len(room.SLIP_LINES) - len(taking.SLIP_LINES)] == ab.SLIP_LINES   # room's lines, then taking's, come last
     assert set(hooks._HOOK_SLIP_LINES) <= set(hooks.SLIP_LINES)
 
 
@@ -181,7 +181,7 @@ def test_package_json_gives_npm_names_from_the_four_tables():
 @pytest.mark.parametrize("path,text", [
     ("package.json", "{not json"), ("package.json", "[1,2]"), ("package.json", '{"dependencies": ["a"]}'),
     ("pyproject.toml", "[project\nname="), ("pyproject.toml", "project = 3"), ("pyproject.toml", "[project]\ndependencies = 5"),
-    ("requirements.txt", ""), ("src/app.py", "flask"), ("requirements.txt", None), ("package.json", 5)])
+    ("requirements.txt", ""), ("src/clipboard.py", "flask"), ("requirements.txt", None), ("package.json", 5)])
 def test_a_file_that_cannot_be_read_gives_no_names_and_no_error(path, text):
     assert ab.dependency_names(path, text) == []
 
@@ -258,7 +258,7 @@ def test_without_exact_input_the_baseline_stands_in():
 
 
 def test_a_file_that_is_no_manifest_or_has_no_text_adds_nothing():
-    assert ab.added_dependencies("src/app.py", "Write", {}, {"type": "create"}, "flask") == []
+    assert ab.added_dependencies("src/clipboard.py", "Write", {}, {"type": "create"}, "flask") == []
     assert ab.added_dependencies("requirements.txt", "Write", {}, {"type": "create"}, None) == []
 
 
@@ -307,42 +307,42 @@ def test_the_table_has_five_categories_with_both_wordings():
     ("src/auth/login.py", "sign-in"), ("app/sign_in.tsx", "sign-in"), ("app/Sign-Up.tsx", None),
     ("src/oauth.py", "sign-in"), ("src/db.py", "database"), ("lib/Database.ts", "database"),
     ("db/seed.sql", "database"), ("src/migrations/0001.py", "database"), ("schema.sql", "database"),
-    ("src/db_helpers.py", None), ("src/calendar_view.py", None), ("src/app.py", None), ("README.md", None),
+    ("src/db_helpers.py", None), ("src/background_saver.py", None), ("src/clipboard.py", None), ("README.md", None),
     ("src/authors.py", None), ("src/server/http.py", None)])
 def test_the_category_of_a_file(path, category):
     assert ab.category_of_file(path) == category
 
 
 @pytest.mark.parametrize("path,same_part,why", [
-    ("src/reminders_view.py", False, None), ("src/reminders_view.py", True, "same part"),
+    ("src/laptop_link_view.py", False, None), ("src/laptop_link_view.py", True, "same part"),
     ("src/db.py", False, "category"), ("src/db.py", True, "same part"),
     ("src/config.py", False, "common"), ("src/utils/strings.py", False, "common"), ("settings.py", False, "common"),
     ("src/shared/x.ts", False, "common"), ("Dockerfile", False, "common"), ("docker-compose.yml", False, "common"),
     ("web/vite.config.ts", False, "common"), ("next.config.mjs", False, "common"), ("tailwind.config.js", False, "common"),
     ("app/.env.example", False, "common"), ("tsconfig.json", False, "common"), ("Makefile", False, "common"),
-    ("src/configuration.py", False, None), ("src/calendar_view.py", False, None), ("src/auth/login.py", False, "category")])
+    ("src/configuration.py", False, None), ("src/background_saver.py", False, None), ("src/auth/login.py", False, "category")])
 def test_which_created_files_count_as_shared(path, same_part, why):
     assert ab.shared_why(path, same_part) == why
 
 
 # ---- the text --------------------------------------------------------------------------------
 
-PRIYA = {"agent": "agent-laptop-a", "agent_name": "shop-1a2b3c4d", "person": "Priya"}
+EMMA = {"agent": "agent-laptop-a", "agent_name": "shop-1a2b3c4d", "person": "Emma"}
 
 
-def dep(name="sqlalchemy", key=None, manager="pypi", parts=("Reminders",), **who):
+def dep(name="sqlalchemy", key=None, manager="pypi", parts=("Laptop link",), **who):
     return {"key": key or f"dep:dependency-{name}:agent-laptop-a", "dep": f"dependency-{name}", "name": name,
-            "manager": manager, **{**PRIYA, **who}, "parts": list(parts), "at": "2026-12-06T10:00:00Z"}
+            "manager": manager, **{**EMMA, **who}, "parts": list(parts), "at": "2026-12-06T10:00:00Z"}
 
 
-def new_file(path="src/db.py", key=None, parts=("Reminders",), **who):
-    return {"key": key or f"new:file-{path}", "file": f"file-{path}", "path": path, **{**PRIYA, **who},
+def new_file(path="src/db.py", key=None, parts=("Laptop link",), **who):
+    return {"key": key or f"new:file-{path}", "file": f"file-{path}", "path": path, **{**EMMA, **who},
             "parts": list(parts), "at": "2026-12-06T10:01:00Z", "why": "category"}
 
 
-def same_file(path="src/app.py", key=None, mine=("Shift tables",), parts=("Reminders",), **who):
+def same_file(path="src/clipboard.py", key=None, mine=("History",), parts=("Laptop link",), **who):
     return {"key": key or f"file:file-{path}:agent-laptop-a", "file": f"file-{path}", "path": path, "mine": list(mine),
-            **{**PRIYA, **who}, "parts": list(parts), "at": "2026-12-06T10:02:00Z"}
+            **{**EMMA, **who}, "parts": list(parts), "at": "2026-12-06T10:02:00Z"}
 
 
 def thing(name, kind="dependency"):
@@ -350,8 +350,8 @@ def thing(name, kind="dependency"):
 
 
 def same_kind(key="same:database:work-a|work-b", cat="database", mine=None, theirs=None):
-    mine = mine or {"work": "work-b", "things": [thing("peewee")], "parts": ["Shift tables"]}
-    theirs = theirs or {"work": "work-a", "things": [thing("sqlalchemy")], **PRIYA, "parts": ["Reminders"]}
+    mine = mine or {"work": "work-b", "things": [thing("peewee")], "parts": ["History"]}
+    theirs = theirs or {"work": "work-a", "things": [thing("sqlalchemy")], **EMMA, "parts": ["Laptop link"]}
     return {"key": key, "category": cat, "mine": mine, "theirs": theirs, "at": "2026-12-06T10:03:00Z"}
 
 
@@ -364,10 +364,10 @@ def test_the_designs_example_block_exactly():
     text, keys = ab.block(f2, [])
     assert text == (
         "From the team's other helpers since this helper last heard:\n"
-        '- Your task, Shift tables, added "peewee", and Priya\'s helper "shop-1a2b3c4d" (for Reminders) added '
+        '- Your task, History, added "peewee", and Emma\'s helper "shop-1a2b3c4d" (for Laptop link) added '
         '"sqlalchemy": both are database libraries. A person on the team is asked whether they are the same thing.\n'
-        '- Your task, Shift tables, changes "src/app.py", which Priya\'s helper "shop-1a2b3c4d" (for Reminders) also changes.\n'
-        '- "src/db.py" was created by Priya\'s helper "shop-1a2b3c4d" for Reminders.')
+        '- Your task, History, changes "src/clipboard.py", which Emma\'s helper "shop-1a2b3c4d" (for Laptop link) also changes.\n'
+        '- "src/db.py" was created by Emma\'s helper "shop-1a2b3c4d" for Laptop link.')
     # the library is said in the same-kind line, so its own fact is counted as told, with no line
     assert keys == [same_kind()["key"], same_file()["key"], new_file()["key"], dep()["key"]]
 
@@ -426,19 +426,19 @@ def test_a_long_path_is_cut_by_quoted_and_a_title_passes_through_plain():
 def test_variants_no_person_no_parts_several_parts():
     text, _ = ab.block(facts(dependencies=[dep(person=None, parts=())]), [])
     assert text.splitlines()[1] == '- "sqlalchemy", a database library, was added by the helper "shop-1a2b3c4d".'
-    text, _ = ab.block(facts(dependencies=[dep(parts=("Reminders", "Shift tables"))]), [])
-    assert text.splitlines()[1].endswith('"shop-1a2b3c4d" for Reminders and Shift tables.')
+    text, _ = ab.block(facts(dependencies=[dep(parts=("Laptop link", "History"))]), [])
+    assert text.splitlines()[1].endswith('"shop-1a2b3c4d" for Laptop link and History.')
     text, _ = ab.block(facts(dependencies=[dep(parts=("A", "B", "C"))]), [])
     assert text.splitlines()[1].endswith("for A, B and C.")
     text, _ = ab.block(facts(same_file=[same_file(mine=("A", "B"), person=None, parts=())]), [])
-    assert text.splitlines()[1] == '- Your tasks, A and B, change "src/app.py", which the helper "shop-1a2b3c4d" also changes.'
+    assert text.splitlines()[1] == '- Your tasks, A and B, change "src/clipboard.py", which the helper "shop-1a2b3c4d" also changes.'
     text, _ = ab.block(facts(same_file=[same_file(mine=())]), [])
-    assert text.splitlines()[1].startswith('- Your work changes "src/app.py", which Priya')
+    assert text.splitlines()[1].startswith('- Your work changes "src/clipboard.py", which Emma')
 
 
 def test_a_name_stored_in_lower_case_starts_with_a_capital():
-    text, _ = ab.block(facts(dependencies=[dep(person="priya")]), [])
-    assert text.splitlines()[1] == '- "sqlalchemy", a database library, was added by Priya\'s helper "shop-1a2b3c4d" for Reminders.'
+    text, _ = ab.block(facts(dependencies=[dep(person="emma")]), [])
+    assert text.splitlines()[1] == '- "sqlalchemy", a database library, was added by Emma\'s helper "shop-1a2b3c4d" for Laptop link.'
     text, _ = ab.block(facts(dependencies=[dep(person="McKay")]), [])
     assert "McKay's helper" in text
 
@@ -449,14 +449,14 @@ def test_unknown_libraries_get_the_managers_words():
 
 
 def test_a_created_file_in_an_entry_and_a_library_and_file_entry():
-    mine = {"work": "w1", "things": [thing("src/auth/login.py", "file")], "parts": ["Shift tables"]}
-    theirs = {"work": "w2", "things": [thing("src/signin.tsx", "file")], **PRIYA, "parts": []}
+    mine = {"work": "w1", "things": [thing("src/auth/login.py", "file")], "parts": ["History"]}
+    theirs = {"work": "w2", "things": [thing("src/signin.tsx", "file")], **EMMA, "parts": []}
     line = ab.block(facts(same_kind=[same_kind(cat="sign-in", mine=mine, theirs=theirs)]), [])[0].splitlines()[1]
-    assert line.startswith('- Your task, Shift tables, created "src/auth/login.py", and Priya\'s helper "shop-1a2b3c4d" '
+    assert line.startswith('- Your task, History, created "src/auth/login.py", and Emma\'s helper "shop-1a2b3c4d" '
                            'created "src/signin.tsx": both are about sign-in.')
-    lib = {"work": "w2", "things": [thing("flask-login")], **PRIYA, "parts": ["Reminders"]}
+    lib = {"work": "w2", "things": [thing("flask-login")], **EMMA, "parts": ["Laptop link"]}
     line = ab.block(facts(same_kind=[same_kind(cat="sign-in", mine=mine, theirs=lib)]), [])[0].splitlines()[1]
-    assert ('created "src/auth/login.py", and Priya\'s helper "shop-1a2b3c4d" (for Reminders) added "flask-login": '
+    assert ('created "src/auth/login.py", and Emma\'s helper "shop-1a2b3c4d" (for Laptop link) added "flask-login": '
             'both are about sign-in.') in line
     db = same_kind(cat="database")
     assert "both are database libraries" in ab.block(facts(same_kind=[db]), [])[0]
@@ -467,12 +467,12 @@ def test_a_created_file_in_an_entry_and_a_library_and_file_entry():
 
 
 def test_one_side_with_several_things_names_two_then_and_n_more():
-    mine = {"work": "w1", "things": [thing("peewee"), thing("src/db.py", "file")], "parts": ["Shift tables"]}
+    mine = {"work": "w1", "things": [thing("peewee"), thing("src/db.py", "file")], "parts": ["History"]}
     theirs = {"work": "w2", "things": [thing("sqlalchemy"), thing("alembic"), thing("pymongo"), thing("redis")],
-              **PRIYA, "parts": ["Reminders"]}
+              **EMMA, "parts": ["Laptop link"]}
     line = ab.block(facts(same_kind=[same_kind(mine=mine, theirs=theirs)]), [])[0].splitlines()[1]
-    assert line == ('- Your task, Shift tables, added "peewee" and created "src/db.py", and Priya\'s helper '
-                    '"shop-1a2b3c4d" (for Reminders) added "sqlalchemy" and "alembic" and 2 more: both are about the database. '
+    assert line == ('- Your task, History, added "peewee" and created "src/db.py", and Emma\'s helper '
+                    '"shop-1a2b3c4d" (for Laptop link) added "sqlalchemy" and "alembic" and 2 more: both are about the database. '
                     'A person on the team is asked whether they are the same thing.')
 
 
@@ -544,7 +544,7 @@ def test_the_things_on_the_other_side_of_a_same_kind_line_have_no_line_of_their_
     # the next step says nothing more about it
     assert ab.block(facts(same_kind=[sk], dependencies=[their_dep]), keys) == (None, [])
     # also when the same-kind entry is only counted in "And N more"
-    many = [same_kind(key=f"s{i}", theirs={"work": "w", "things": [thing(f"lib{i}")], **PRIYA, "parts": []})
+    many = [same_kind(key=f"s{i}", theirs={"work": "w", "things": [thing(f"lib{i}")], **EMMA, "parts": []})
             for i in range(5)]
     deps = [dep("lib4", key="dep:dependency-lib4:agent-laptop-a")]
     text, keys = ab.block(facts(same_kind=many, dependencies=deps), [])
@@ -552,7 +552,7 @@ def test_the_things_on_the_other_side_of_a_same_kind_line_have_no_line_of_their_
     assert "And 2 more: 1 pair and 1 library." in text and deps[0]["key"] in keys and "was added by" not in text
     # a created file is covered by its `new:` key
     f = new_file("src/db.py", key="new:file-src/db.py")
-    sk = same_kind(theirs={"work": "w", "things": [{"thing": "file-src/db.py", "name": "src/db.py", "kind": "file"}], **PRIYA,
+    sk = same_kind(theirs={"work": "w", "things": [{"thing": "file-src/db.py", "name": "src/db.py", "kind": "file"}], **EMMA,
                            "parts": []})
     text, keys = ab.block(facts(same_kind=[sk], files=[f]), [])
     assert "was created by" not in text and f["key"] in keys
@@ -560,7 +560,7 @@ def test_the_things_on_the_other_side_of_a_same_kind_line_have_no_line_of_their_
 
 def test_a_same_kind_line_marks_told_only_the_things_it_names_and_the_rest_are_said_in_their_own_lines():
     theirs_things = [thing("psycopg"), thing("pymongo"), thing("sqlalchemy"), thing("src/db.py", "file")]
-    sk = same_kind(theirs={"work": "w", "things": theirs_things, **PRIYA, "parts": ["Reminders"]})
+    sk = same_kind(theirs={"work": "w", "things": theirs_things, **EMMA, "parts": ["Laptop link"]})
     deps = [dep(n, key=f"dep:dependency-{n}:agent-laptop-a") for n in ("psycopg", "pymongo", "sqlalchemy")]
     f = new_file("src/db.py", key="new:file-src/db.py")
     every = facts(same_kind=[sk], dependencies=deps, files=[f])
@@ -574,7 +574,7 @@ def test_a_same_kind_line_marks_told_only_the_things_it_names_and_the_rest_are_s
     # the named two are marked told by the line, the others are not
     assert ab._covered_keys(sk) == [deps[0]["key"], deps[1]["key"]]
     # a pair only in "And N more" marks none of its things told: they are said in their own lines later
-    many = [same_kind(key=f"s{i}", theirs={"work": "w", "things": [thing(f"lib{i}")], **PRIYA, "parts": []})
+    many = [same_kind(key=f"s{i}", theirs={"work": "w", "things": [thing(f"lib{i}")], **EMMA, "parts": []})
             for i in range(5)]
     d = dep("lib4", key="dep:dependency-lib4:agent-laptop-a")
     text, keys = ab.block(facts(same_kind=many, dependencies=[d]), [], max_lines=4)
@@ -586,7 +586,7 @@ def test_a_same_kind_line_marks_told_only_the_things_it_names_and_the_rest_are_s
 
 def test_a_signup_file_is_no_file_word_and_pairing_asks_the_files_own_name_only():
     assert ab.category_of_file("app/Sign-Up.tsx") is None and ab.category_of_file("src/auth/signup.py") == "sign-in"
-    assert ab.category_of_file("src/db/reminders.py") == "database"          # folder rule: told as shared
-    assert ab.category_of_file("src/db/reminders.py", folder=False) is None  # pairing: own name only
+    assert ab.category_of_file("src/db/pins.py") == "database"          # folder rule: told as shared
+    assert ab.category_of_file("src/db/pins.py", folder=False) is None  # pairing: own name only
     assert ab.category_of_file("src/auth.py", folder=False) == "sign-in"
-    assert ab.shared_why("src/db/reminders.py", False) == "category"
+    assert ab.shared_why("src/db/pins.py", False) == "category"

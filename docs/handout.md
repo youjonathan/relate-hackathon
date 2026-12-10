@@ -56,11 +56,11 @@ Bad input raises `ValueError` with one plain line, and nothing is guessed: a `ro
 
 Four open parts, in the plan's order: `p1`, `p2`, `p3`, `p4`. Three laptops:
 
-- `maya`: room, 40 percent left, holds nothing.
+- `jonathan`: room, 40 percent left, holds nothing.
 - `noor`: near its limit, holds `p2`.
 - `omar`: room not known, no `left`, holds nothing.
 
-`noor` takes nothing and holds `p2`, so `p2` is not handed out. The free parts are `p1`, `p3`, `p4`. `maya` ranks first (room), `omar` second (unknown). So `maya` gets `p1` and `omar` gets `p3`; `p4` stays open until a laptop frees a slot and the runner asks again. With `files_by={"p3": ["maya"]}`, `maya` gets `p3` ("p3 is open, and this laptop's helpers already changed its files.") and `omar` gets `p1`.
+`noor` takes nothing and holds `p2`, so `p2` is not handed out. The free parts are `p1`, `p3`, `p4`. `jonathan` ranks first (room), `omar` second (unknown). So `jonathan` gets `p1` and `omar` gets `p3`; `p4` stays open until a laptop frees a slot and the runner asks again. With `files_by={"p3": ["jonathan"]}`, `jonathan` gets `p3` ("p3 is open, and this laptop's helpers already changed its files.") and `omar` gets `p1`.
 
 ## The Handout record
 
@@ -109,7 +109,7 @@ So every copy that holds the same records gives the same answer. A part whose Ha
 
 ## hand_out
 
-`hand_out(copy_dir, open_parts, laptops, names=None, files_by=None)` is what the runner calls when a slot frees. This laptop is the copy's own name. It leaves out of `open_parts` every part that has a Handout in force, whether handed to a laptop or taken back (`laptop` `""`), runs `assign`, and when this laptop gets a part it records a Handout for this laptop only (`by` `""`, the `why` from `assign`) and returns `{"part", "handout", "why"}`; otherwise it returns `None`. It never records a Handout for another laptop: each laptop hands out to itself, and two laptops that read different graphs can both take one part, which `current` settles the same way on both once they have synced. A part a person took back goes to a laptop again only when a person hands it through the talk box, so the program never undoes a person's word.
+`hand_out(copy_dir, open_parts, laptops, names=None, files_by=None)` is the one-call form of the rule: this laptop is the copy's own name; it leaves out of `open_parts` every part that has a Handout in force, whether handed to a laptop or taken back (`laptop` `""`), runs `assign`, and when this laptop gets a part it records a Handout for this laptop only (`by` `""`, the `why` from `assign`) and returns `{"part", "handout", "why"}`; otherwise it returns `None`. The runner does not call `hand_out`: it calls `takenext.next_for`, which uses `assign` and `record` itself (`## Who owns what`). Either way a Handout is recorded for this laptop only and only by the program (`by` `""`): each laptop hands out to itself, and two laptops that read different graphs can both take one part, which `current` settles the same way on both once they have synced. A part a person took back goes to a laptop again only when a person hands it through the talk box, so the program never undoes a person's word.
 
 ## Hearing a hand-off
 
@@ -133,4 +133,11 @@ The line holds three things and no more: who handed it, which part and which ver
 
 ## Who owns what
 
-The talk box owns `handout.py` and the Handout record, and shows who has which part. The overnight run owns the queue (the open parts), the room reading and its record, lending, and the runner. The runner starts an agent only on a part `current` hands to its own laptop, calls `hand_out` when a slot frees, and when a person's Handout moves a part away lets that agent finish its step and take nothing more of it. The helpers' claims stay the record of work started; the "two agents on one part" mark shows a double take.
+The talk box owns `handout.py` and the Handout record, and shows who has which part. The overnight run owns the queue (the open parts), the room reading and its record, lending, and the runner. With the switch `runner_next` on and no `--parts`, the runner (`overnight/runner.py`) calls `overnight/takenext.py`'s `next_for` whenever a slot frees. `next_for` answers, in this order:
+
+1. A part already handed to this laptop that its run has not started, finished, merged or skipped tonight, a person's before the program's, then the plan's order. A hand-off whose part this laptop's own earlier runs merged after the Handout's `at` is done for good (`merged_parts` reads the run folders' helper records); one a helper acted on but never merged (stopped at the stop time, failed its tests or checklist, ended needing a person) comes back to this laptop in the next run.
+2. Otherwise `handout.assign` chooses among the open parts and the laptops taking work, and `handout.record` writes the Handout for this laptop only (`by` `""`), with `replaces=` the lapsed hand-off's id when a program hand-off lapsed. The runner never writes a Handout for another laptop and never one as a person.
+
+Open parts are leaf parts only (a person may still hand a parent part). A program Handout to a laptop that is not taking work and has not acted on it (an Agent of that laptop has Work serving the part at or after the Handout's time) lapses and the part is open again; a person's Handout and a take-back always hold, and a hand-off to another laptop that did act on it does not lapse (this laptop cannot see whether it merged; a person hands it again).
+
+A runner knows which laptops take work from the `Taking` record (`taking.py`): each running runner writes one when it starts and refreshes it from a thread of its own, so a slow gatekeeper never delays the stop checks. It carries `helpers` (how many helpers the run may run at once) and `free` (`helpers` minus the helpers running); a fresh one is written whenever `free` changes and at least every five minutes, and the ending one, written when the run stops, has `free` 0. A laptop counts while its newest one runs past now, and another laptop leaves it out of the hand-out while its newest `free` is 0 (a record with no `free` falls back to the parts its Agents hold against `helpers`). The stop rule (`takenext.anything_left`): the runner stops with `no-parts` only when no part is open, none is handed to this laptop to take, no live part is claimed by a running session with no Handout in force (it reopens when that session ends), and no program hand-off to another laptop taking work is still unacted (it may lapse back). A part held under a Handout another laptop acted on never comes back and is not waited for. When a person's Handout moves a part away while this laptop's agent works on it, the agent is not stopped: it finishes and merges as usual, and the run does not start that part again. The helpers' claims stay the record of work started; the "two agents on one part" mark shows a double take.

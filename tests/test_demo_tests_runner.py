@@ -14,7 +14,7 @@ from gatekeeper import demotests
 from gatekeeper.demotests import DemoTestsError, Test, load_tests, run_test
 
 PY = sys.executable
-STEP = "demostep-maya-s1"
+STEP = "demostep-jonathan-s1"
 
 
 @pytest.fixture(autouse=True)
@@ -225,18 +225,18 @@ def test_checkout_of_is_the_git_top_folder_or_the_folder(tmp_path):
 # ---- the tests file --------------------------------------------------------------------------
 
 def test_a_good_file_loads_with_defaults(tmp_path):
-    write_tests(tmp_path, '[steps."demostep-maya-s1"]\nrun = "pytest -q"\n\n[steps."demostep-maya-s2"]\nrun = "true"\nlimit = 900\n')
+    write_tests(tmp_path, '[steps."demostep-jonathan-s1"]\nrun = "pytest -q"\n\n[steps."demostep-jonathan-s2"]\nrun = "true"\nlimit = 900\n')
     tests = load_tests(tmp_path)
-    assert tests["demostep-maya-s1"] == Test("demostep-maya-s1", "pytest -q", 120)
-    assert tests["demostep-maya-s2"].limit == 900
+    assert tests["demostep-jonathan-s1"] == Test("demostep-jonathan-s1", "pytest -q", 120)
+    assert tests["demostep-jonathan-s2"].limit == 900
 
 
 BAD = [
     ('[x]\ny = 1\n', "top-level key 'x'"),
     ('x = =', "not valid TOML"),
-    ('[steps."maya-s1"]\nrun = "true"\n', "'maya-s1' is not a demo step id"),
+    ('[steps."jonathan-s1"]\nrun = "true"\n', "'jonathan-s1' is not a demo step id"),
     ('[steps."demostep-"]\nrun = "true"\n', "is not a demo step id"),
-    ('[steps."demostep-Maya"]\nrun = "true"\n', "is not a demo step id"),
+    ('[steps."demostep-Jonathan"]\nrun = "true"\n', "is not a demo step id"),
     ('[steps."demostep-a"]\nlimit = 5\n', "step demostep-a needs run"),
     ('[steps."demostep-a"]\nrun = 5\n', "step demostep-a needs run"),
     ('[steps."demostep-a"]\nrun = "  "\n', "step demostep-a has an empty run"),

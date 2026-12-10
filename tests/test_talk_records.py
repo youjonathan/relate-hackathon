@@ -12,7 +12,7 @@ import time
 import pytest
 
 import test_changes
-from gatekeeper import handout, handoutheard, hooks, keys, research, slips, start, talkrecords
+from gatekeeper import handout, handoutheard, hooks, keys, research, slips, start, taking, talkrecords
 from gatekeeper import kinds as kinds_mod
 from gatekeeper import kindsupgrade
 from gatekeeper.copy import Copy, install_slip, load_slipbook
@@ -21,7 +21,7 @@ from gatekeeper.pagedata import PageData
 from gatekeeper.schema import MAX_TEXT
 from gatekeeper.sync import sync
 from test_always_on import ENV, ups  # noqa: F401  (the `ups` fixture)
-from test_changes import L, MAYA, REPO, TEAM_FILE, World, first
+from test_changes import L, JONATHAN, REPO, TEAM_FILE, World, first
 from test_hooks import (CHOICE_DRAG, CHOICE_MATCH, SESSION, agent_id, context, folder_of, hook,  # noqa: F401
                         rows, sign, started, start as start_up)
 from test_research_notes import helper_slip_text
@@ -29,16 +29,16 @@ from test_research_notes import helper_slip_text
 QUESTION_LINKS = {"ASKS", "ASKED_UNDER", "OPTION_OF", "OFFERS_OPTION", "PICKS", "PICK_OF", "PICKED", "BECAME", "RESTED_ON", "RAISES", "RAISED_ON", "ASKED_FROM"}   # the open questions' own (their line)
 OLD_FILE = REPO / "tests" / "fixtures" / "team-before-talk.toml"  # the team kinds before talk turns
 V1 = "version-laptop-v1"
-LINE_AGENT = "theo-codex-1 has not heard version 2 yet."
+LINE_AGENT = "matthew-codex-1 has not heard version 2 yet."
 
 
 def a_turn(**over) -> dict:
-    turn = {"at": "2026-11-28T11:05:12Z", "by": MAYA, "asked": "Who has not heard the change?", "answered": True,
+    turn = {"at": "2026-11-28T11:05:12Z", "by": JONATHAN, "asked": "Who has not heard the change?", "answered": True,
             "sentences": [{"text": LINE_AGENT, "rests": [0]},
-                          {"text": "Shift tables stays in the plan.", "rests": [1, 2]}],
+                          {"text": "History stays in the plan.", "rests": [1, 2]}],
             "rests_on": [{"kind": "Agent", "item": "agent-laptop-0123456789abcdef", "line": LINE_AGENT},
-                         {"kind": "Choice", "item": CHOICE_MATCH, "line": 'Part "Shift tables" is in the plan now.'},
-                         {"kind": "Version", "item": V1, "line": "Version 1 by maya: volunteers use an app."}],
+                         {"kind": "Choice", "item": CHOICE_MATCH, "line": 'Part "History" is in the plan now.'},
+                         {"kind": "Version", "item": V1, "line": "Version 1 by jonathan: copies are saved in an app."}],
             "drafted": "", "version": V1, "kind": "asked", "for": [], "mentions": []}
     return turn | over
 
@@ -68,11 +68,11 @@ def test_the_slip_lines_are_the_design_lines_and_every_one_is_a_line_a_slip_may_
     for line in talkrecords.SLIP_LINES:
         slips.parse_grant(line, kinds)
     assert "TalkTurn" not in kinds.signed_kinds and not any("TalkTurn" in l for l in kinds.signed_links)
-    from gatekeeper import alreadybuilt, demotests, room   # room's lines come last, the already-built lines before them, the demo test lines before those
-    own = hooks.SLIP_LINES[:-len(room.SLIP_LINES) - len(alreadybuilt.SLIP_LINES) - len(demotests.SLIP_LINES)]
+    from gatekeeper import alreadybuilt, demotests, room, taking   # taking's lines come last, room's before them, the already-built lines before those, the demo test lines before those
+    own = hooks.SLIP_LINES[:-len(taking.SLIP_LINES) - len(room.SLIP_LINES) - len(alreadybuilt.SLIP_LINES) - len(demotests.SLIP_LINES)]
     assert own[-len(talkrecords.SLIP_LINES):] == talkrecords.SLIP_LINES
     assert own[:-len(talkrecords.SLIP_LINES)] == hooks._HOOK_SLIP_LINES + handoutheard.SLIP_LINES + research.SLIP_LINES
-    assert hooks.SLIP_LINES[len(own):] == demotests.SLIP_LINES + alreadybuilt.SLIP_LINES + room.SLIP_LINES
+    assert hooks.SLIP_LINES[len(own):] == demotests.SLIP_LINES + alreadybuilt.SLIP_LINES + room.SLIP_LINES + taking.SLIP_LINES
 
 
 def test_the_ids_start_as_a_team_copy_wants_and_never_repeat():
@@ -82,11 +82,11 @@ def test_the_ids_start_as_a_team_copy_wants_and_never_repeat():
 
 
 def test_fields_round_trip():
-    turn = a_turn(drafted="Drop Calendar view")
+    turn = a_turn(drafted="Drop Background saver")
     fields = talkrecords.fields_of(turn)
     assert set(fields) == set(talkrecords.FIELDS) and all(isinstance(v, str) for v in fields.values())
-    assert fields["answered"] == "yes" and fields["drafted"] == "Drop Calendar view"
-    assert json.loads(fields["answer"]) == [[LINE_AGENT, [0]], ["Shift tables stays in the plan.", [1, 2]]]
+    assert fields["answered"] == "yes" and fields["drafted"] == "Drop Background saver"
+    assert json.loads(fields["answer"]) == [[LINE_AGENT, [0]], ["History stays in the plan.", [1, 2]]]
     assert talkrecords.parse_fields(fields) == turn
     no = a_turn(answered=False, sentences=[], rests_on=[], drafted="", version="")
     assert talkrecords.fields_of(no)["answer"] == "[]" and talkrecords.fields_of(no)["answered"] == "no"
@@ -222,25 +222,25 @@ def test_a_turn_recorded_on_one_copy_shows_on_the_other_after_both_sync(world, u
     up, _ = started(world, ups)
     agent = agent_id(world)
     turn = a_turn(rests_on=[{"kind": "Agent", "item": agent, "line": LINE_AGENT},
-                            {"kind": "Choice", "item": CHOICE_MATCH, "line": 'Part "Shift tables" is in the plan now.'},
-                            {"kind": "Version", "item": V1, "line": "Version 1 by maya: volunteers use an app."},
+                            {"kind": "Choice", "item": CHOICE_MATCH, "line": 'Part "History" is in the plan now.'},
+                            {"kind": "Version", "item": V1, "line": "Version 1 by jonathan: copies are saved in an app."},
                             {"kind": "Choice", "item": CHOICE_DRAG, "line": "wrong kind named"},
                             {"kind": "Work", "item": "work-laptop-nothere", "line": "an item that is not here"},
                             {"kind": "", "item": "", "line": "a line with no item"}],
-                  sentences=[{"text": LINE_AGENT, "rests": [0]}, {"text": "Shift tables stays.", "rests": [1, 2, 5]}])
+                  sentences=[{"text": LINE_AGENT, "rests": [0]}, {"text": "History stays.", "rests": [1, 2, 5]}])
     # the kind says Choice but the item is a Version: not linked
     turn["rests_on"][3] = {"kind": "Agent", "item": V1, "line": "wrong kind named"}
     tid = talkrecords.turn_id("laptop")
     assert talkrecords.may_record(world.laptop) == (True, "")
-    lines = talkrecords.record_turn(world.laptop, tid, turn, MAYA)
+    lines = talkrecords.record_turn(world.laptop, tid, turn, JONATHAN)
     assert lines[0] == f"Recorded talk turn {tid} (5 of 5 steps accepted)", lines
-    # on the laptop: the item, ASKED from maya, RESTS_ON to the three that are in the graph with their kind
-    person = hooks.named_id(world.laptop, "Person", MAYA)
+    # on the laptop: the item, ASKED from jonathan, RESTS_ON to the three that are in the graph with their kind
+    person = hooks.named_id(world.laptop, "Person", JONATHAN)
     assert links(world, "ASKED") == [(person, tid)]
     assert links(world, "RESTS_ON") == sorted([(tid, agent), (tid, CHOICE_MATCH), (tid, V1)])
     # the same id again: the turn is there already and nothing changes
     with pytest.raises(talkrecords.TalkRecordError, match="already recorded"):
-        talkrecords.record_turn(world.laptop, tid, turn, MAYA)
+        talkrecords.record_turn(world.laptop, tid, turn, JONATHAN)
     # a second turn, from a person the graph does not know: the turn is recorded with no ASKED link
     time.sleep(1.1)   # `at` is the record's own time, to the second
     tid2 = talkrecords.turn_id("laptop")
@@ -261,9 +261,9 @@ def test_a_turn_recorded_on_one_copy_shows_on_the_other_after_both_sync(world, u
     assert coverage == "2 talk turns read from the graph"
     assert [t["id"] for t in got] == [tid, tid2]
     first_turn = got[0]
-    assert first_turn["by"] == MAYA and first_turn["asked_by"] == MAYA and re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", first_turn["at"]) and first_turn["at"] < got[1]["at"]
+    assert first_turn["by"] == JONATHAN and first_turn["asked_by"] == JONATHAN and re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", first_turn["at"]) and first_turn["at"] < got[1]["at"]
     assert first_turn["asked"] == turn["asked"] and first_turn["answered"] is True and first_turn["version"] == V1
-    assert [s["text"] for s in first_turn["sentences"]] == [LINE_AGENT, "Shift tables stays."]
+    assert [s["text"] for s in first_turn["sentences"]] == [LINE_AGENT, "History stays."]
     assert [s["rests"] for s in first_turn["sentences"]] == [[0], [1, 2, 5]]
     assert first_turn["rests_on"] == turn["rests_on"]
     assert got[1]["asked_by"] == "" and got[1]["answered"] is False and got[1]["sentences"] == []
@@ -274,7 +274,7 @@ def test_a_turn_recorded_on_one_copy_shows_on_the_other_after_both_sync(world, u
         rests = conn._read(lambda: conn._rows("MATCH (t:TalkTurn)-[:RESTS_ON]->(x) RETURN t.id AS t, x.id AS x"))
     finally:
         conn.close()
-    assert asked == [{"p": MAYA, "t": tid}]
+    assert asked == [{"p": JONATHAN, "t": tid}]
     assert sorted((r["t"], r["x"]) for r in rests) == sorted([(tid, agent), (tid, CHOICE_MATCH), (tid, V1)])
     # the newest `limit`, oldest first
     data = PageData(world.cloud)
@@ -297,7 +297,7 @@ def test_a_recorded_turn_changes_nothing_a_helper_is_told(world, ups):
     before = [hook(world, event, extra=extra) for event, extra in steps]
     assert any(b[0] for b in before)
     tid = talkrecords.turn_id("laptop")
-    talkrecords.record_turn(world.laptop, tid, a_turn(), MAYA)
+    talkrecords.record_turn(world.laptop, tid, a_turn(), JONATHAN)
     assert links(world, "ASKED")
     after = [hook(world, event, extra=extra) for event, extra in steps]
     assert after == before
@@ -306,7 +306,7 @@ def test_a_recorded_turn_changes_nothing_a_helper_is_told(world, ups):
 
 def test_recording_is_refused_in_one_plain_line_when_up_is_not_running(world):
     with pytest.raises(talkrecords.TalkRecordError) as e:
-        talkrecords.record_turn(world.laptop, talkrecords.turn_id("laptop"), a_turn(), MAYA)
+        talkrecords.record_turn(world.laptop, talkrecords.turn_id("laptop"), a_turn(), JONATHAN)
     assert str(e.value) == "All-Nighter is not running, so nothing was recorded."
     assert talkrecords.may_record(world.laptop) == (False, "All-Nighter is not running, so nothing was recorded.")
 
@@ -314,9 +314,9 @@ def test_recording_is_refused_in_one_plain_line_when_up_is_not_running(world):
 def test_a_turn_that_breaks_a_cap_is_refused_before_anything_is_sent(world, ups):
     start_up(world, ups)
     with pytest.raises(talkrecords.TalkRecordError, match="101 characters"):
-        talkrecords.record_turn(world.laptop, talkrecords.turn_id("laptop"), a_turn(by="b" * 101), MAYA)
+        talkrecords.record_turn(world.laptop, talkrecords.turn_id("laptop"), a_turn(by="b" * 101), JONATHAN)
     with pytest.raises(talkrecords.TalkRecordError, match="id does not start with"):
-        talkrecords.record_turn(world.laptop, "talkturn-cloud-0123456789abcdef", a_turn(), MAYA)
+        talkrecords.record_turn(world.laptop, "talkturn-cloud-0123456789abcdef", a_turn(), JONATHAN)
     assert rows(world, "MATCH (t:TalkTurn) RETURN t.id AS id") == []
 
 
@@ -338,8 +338,8 @@ def test_the_newer_team_file_only_adds_to_the_one_before_talk_turns():
     old, new = kinds_mod.loads(OLD_FILE.read_bytes()), kinds_mod.load(TEAM_FILE)
     assert kindsupgrade.problems(old, new) == [] and kindsupgrade.problems(new, old) != []
     assert {"TalkTurn"} <= set(new.fields) - set(old.fields) <= {"TalkTurn", "Handout", "Message", "Question", "Option", "Pick",
-                                                                                "Session", "Ended", "Decided", "Rights", "RightsLine", "RightsClass", "Ask", "AskAnswer", "Dependency", "Raised", "TestRun", "Room"}   # room readings
-    assert {"ASKED", "RESTS_ON"} <= set(new.links) - set(old.links) <= {"ASKED", "RESTS_ON", "HANDS", "SENT_TO", "ASKED_IN", "FOR", "MENTIONS", *QUESTION_LINKS, "REGISTERED", "ENDED", "DECIDED", "ABOUT", "ADDED", "CREATED", "DECIDED_IN", "ASKED_TEAM", "LED_TO", "LISTED_BY", "ENDED_BY", "READ_ROOM"}
+                                                                                "Session", "Ended", "Decided", "Rights", "RightsLine", "RightsClass", "Ask", "AskAnswer", "Dependency", "Raised", "TestRun", "Room", "Taking"}   # room readings
+    assert {"ASKED", "RESTS_ON"} <= set(new.links) - set(old.links) <= {"ASKED", "RESTS_ON", "HANDS", "SENT_TO", "ASKED_IN", "FOR", "MENTIONS", *QUESTION_LINKS, "REGISTERED", "ENDED", "DECIDED", "ABOUT", "ADDED", "CREATED", "DECIDED_IN", "ASKED_TEAM", "LED_TO", "LISTED_BY", "ENDED_BY", "READ_ROOM", "TAKES"}
     assert new.signed_kinds - old.signed_kinds <= {"Question", "Option", "Pick", "Rights", "RightsLine", "RightsClass", "AskAnswer"}   # the open questions' own, from their line, and the rights'
     assert {l for l in new.signed_links - old.signed_links if l[0] not in QUESTION_LINKS} == {("ANSWERS", "AskAnswer", "Ask"), ("LISTED_IN", "RightsClass", "Rights"), ("LISTED_IN", "RightsLine", "Rights"),
           ("OVERTURNS", "Overturn", "Decided"), ("RECORDED_BY", "AskAnswer", "Person"), ("RECORDED_BY", "Rights", "Person"),
@@ -353,7 +353,7 @@ def test_an_old_copy_refuses_to_record_then_takes_the_upgrade_and_the_newer_slip
     ok, why = talkrecords.may_record(world.laptop)
     assert (ok, why) == (False, "This copy's kinds have no talk turns yet; ./start offers the upgrade.")
     with pytest.raises(talkrecords.TalkRecordError) as e:
-        talkrecords.record_turn(world.laptop, talkrecords.turn_id("laptop"), a_turn(), MAYA)
+        talkrecords.record_turn(world.laptop, talkrecords.turn_id("laptop"), a_turn(), JONATHAN)
     assert str(e.value) == "This copy's kinds have no talk turns yet; ./start offers the upgrade."
     assert turns_of(world.laptop) == ([], "this copy's kinds have no talk turns, so none were read")
     up.stop()
@@ -367,7 +367,7 @@ def test_an_old_copy_refuses_to_record_then_takes_the_upgrade_and_the_newer_slip
     ok, why = talkrecords.may_record(world.laptop)
     assert (ok, why) == (False, "This laptop's helper slip does not allow talk turns yet; ./start offers a newer one.")
     with pytest.raises(talkrecords.TalkRecordError) as e:
-        talkrecords.record_turn(world.laptop, talkrecords.turn_id("laptop"), a_turn(), MAYA)
+        talkrecords.record_turn(world.laptop, talkrecords.turn_id("laptop"), a_turn(), JONATHAN)
     assert str(e.value) == "This laptop's helper slip does not allow talk turns yet; ./start offers a newer one."
     assert turns_of(world.laptop) == ([], "0 talk turns read from the graph")
     up.stop()
@@ -387,6 +387,6 @@ def test_an_old_copy_refuses_to_record_then_takes_the_upgrade_and_the_newer_slip
     assert talkrecords.may_record(world.laptop) == (True, "")
     sign(world, started_again, first())
     tid = talkrecords.turn_id("laptop")
-    assert talkrecords.record_turn(world.laptop, tid, a_turn(), MAYA)[0].startswith(f"Recorded talk turn {tid}")
+    assert talkrecords.record_turn(world.laptop, tid, a_turn(), JONATHAN)[0].startswith(f"Recorded talk turn {tid}")
     got, _ = turns_of(world.laptop)
     assert [t["id"] for t in got] == [tid]

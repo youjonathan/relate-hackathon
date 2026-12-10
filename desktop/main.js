@@ -25,7 +25,7 @@ const github = require('./github.js');
 const { createKeyStore } = require('./keystore.js');
 const confirm = require('./confirm.js');
 const { createSignIn } = require('./signin.js');
-const { createJoinRunner } = require('./joinrun.js');
+const { createJoinRunner, permissionJoin } = require('./joinrun.js');
 const keep = require('./keep.js');
 
 // ---- the command line: refused before anything else -------------------------------------
@@ -404,7 +404,12 @@ function isFolder(p) { try { return fs.statSync(p).isDirectory(); } catch { retu
 // Starts the runner for the kept join; a start that cannot happen ends the join.
 async function runJoin() {
   if (!joinProgram.program) throw new Error('no program');
-  try { await runner.stop(); await runner.start(lib.joinRunOptions(joinState)); } catch (e) { joinState = lib.endedJoinState(joinState, false); saveJoin(); throw e; }
+  try {
+    await runner.stop(); await keptRead;
+    const permission = permissionJoin({ env: process.env, isPackaged: app.isPackaged, keepOn: KEEP_ON, program: KEEP_PROGRAM,
+      testProgram: Boolean(KEEP_PROGRAM && KEEP_PROGRAM !== keep.REAL_SECURITY), has: keptHas, repo: REPO });
+    await runner.start({ ...lib.joinRunOptions(joinState), appPermission: permission.appPermission, env: permission.env });
+  } catch (e) { joinState = lib.endedJoinState(joinState, false); saveJoin(); throw e; }
 }
 async function showJoin() {
   if (!win) return;
@@ -573,7 +578,7 @@ ipcMain.handle('relate:confirm', async (e, draftId, shownText) => {
 
 // The hidden Confirm-window self-test (unpackaged only): RELATE_DESKTOP_SELFTEST_CONFIRM_PORT is a stand-in page server
 // (desktop/test/standin/pageserver.js) and RELATE_DESKTOP_SELFTEST_CONFIRM_STATEMENT the statement file it serves. It runs the
-// confirmer's whole path against it with a fixed identity (maya-gh, aaaa bbbb cccc dddd), opens the hidden offscreen
+// confirmer's whole path against it with a fixed identity (jonathan-gh, aaaa bbbb cccc dddd), opens the hidden offscreen
 // Confirm window, takes a picture of it at the top (RELATE_DESKTOP_SELFTEST, as .png) and at the end (-end.png), reads
 // whether Confirm is enabled at each point, and answers Cancel by clicking the page's Cancel button.
 async function selfTestConfirm() {
@@ -584,7 +589,7 @@ async function selfTestConfirm() {
   const shot = async (file) => { fs.writeFileSync(file, (await confirmWin.webContents.capturePage()).toPNG()); };
   const end = selfTestPath.replace(/\.png$/, '') + '-end.png';
   const c = confirm.createConfirmer({
-    state: () => ({ request: confirm.makePageClient(port), identity: { login: 'maya-gh', fingerprint: 'aaaa bbbb cccc dddd' }, person: 'maya' }),
+    state: () => ({ request: confirm.makePageClient(port), identity: { login: 'jonathan-gh', fingerprint: 'aaaa bbbb cccc dddd' }, person: 'jonathan' }),
     sign: () => { throw new Error('the self-test never signs'); },
     showConfirm: async (view) => {
       const answered = showConfirmWindow(view);

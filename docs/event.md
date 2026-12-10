@@ -22,9 +22,9 @@ Keys, exactly: `what` (`event`), `person`, `copy`, `event`, `replaces`, `name`, 
 - A line or item id is **new** (`line-<copy>-` or `item-<copy>-` and then letters and digits, free in the graph) or **reused** (an existing ScoringLine or RequiredItem of some Event, listed unchanged: the same source key, points, name and words). No id is used twice in the statement.
 - The sources as saved (one JSON text), and the line ids and item ids as saved, are each at most 2,000 characters, the most one field holds; a statement that would not fit is refused when it is built ("too long to keep"). With 5 sources that carry long addresses this is the limit that bites first.
 
-One example, signed by Maya:
+One example, signed by Jonathan:
 ```
-{"copy":"laptop","deadline":"2026-12-12T02:00:00Z","deadline_words":"Dec 11, 2026 @ 6:00pm PST","event":"event-laptop-e1","items":["item-laptop-i1|devpost|Submit a two minute demo video"],"lines":["line-laptop-l1|devpost|25|Creativity|Creativity (25 points)"],"name":"Relate Hackathon","person":"maya","replaces":"","sources":["devpost|2026-12-03|b206e2dc010a088ac8b36f051540ac5036b7adf7de9cfab5250c0c8ef74905bf|https://example.org/rules"],"what":"event"}
+{"copy":"laptop","deadline":"2026-12-12T02:00:00Z","deadline_words":"Dec 11, 2026 @ 6:00pm PST","event":"event-laptop-e1","items":["item-laptop-i1|devpost|Submit a two minute demo video"],"lines":["line-laptop-l1|devpost|25|Creativity|Creativity (25 points)"],"name":"Relate Hackathon","person":"jonathan","replaces":"","sources":["devpost|2026-12-03|b206e2dc010a088ac8b36f051540ac5036b7adf7de9cfab5250c0c8ef74905bf|https://example.org/rules"],"what":"event"}
 ```
 
 ### `answers`
@@ -34,7 +34,7 @@ Keys, exactly: `what` (`answers`), `person`, `copy`, `answers`, `idea`, `event`,
 - `marks`: 0 to 100 entries `"<thing id>|<target id>"`, no pair twice. Either the thing is a Choice live under some version of the idea (current or not, exactly as a demo step's part is checked) and the target is a ScoringLine of the named event; or the thing is a DemoStep of a Demo of the idea and the target is a RequiredItem of the named event.
 
 ```
-{"answers":"answers-laptop-a1","copy":"laptop","event":"event-laptop-e1","idea":"idea-laptop-i1","marks":["choice-laptop-calendar|line-laptop-l1","demostep-laptop-s1|item-laptop-i1"],"person":"maya","replaces":"","what":"answers"}
+{"answers":"answers-laptop-a1","copy":"laptop","event":"event-laptop-e1","idea":"idea-laptop-i1","marks":["choice-laptop-backgroundsaver|line-laptop-l1","demostep-laptop-s1|item-laptop-i1"],"person":"jonathan","replaces":"","what":"answers"}
 ```
 
 A third statement, `judgment`, is carried by the same action and checked the same way; it has its own page (`docs/judgment.md`).

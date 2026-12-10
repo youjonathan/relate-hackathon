@@ -20,7 +20,7 @@ from gatekeeper.kinds import load as load_kinds
 from gatekeeper.records import parse_entry
 from gatekeeper.store import same_snapshot
 from gatekeeper.sync import sync
-from test_changes import C, HELPER_ALLOW, L, MAYA, ORIGIN, TEAM_FILE, World, b64, first, kinds_in, links_in, second, snap
+from test_changes import C, HELPER_ALLOW, L, JONATHAN, ORIGIN, TEAM_FILE, World, b64, first, kinds_in, links_in, second, snap
 from test_event_statements import LN1, event_text
 from test_demo_statements import sign as sign_statement
 from test_three_copies import Trio
@@ -29,11 +29,11 @@ REPO = Path(__file__).resolve().parent.parent
 OLD_FILE = REPO / "tests" / "fixtures" / "team-before-research-notes.toml"  # the team kinds before research notes
 V1, V2, IDEA = "version-laptop-v1", "version-laptop-v2", "idea-laptop-i1"
 NOTE1, NOTE2 = "researchnote-laptop-n1", "researchnote-cloud-n2"
-FIRST_TEXT = ('{"adds":["choice-laptop-calendar|version-laptop-v1|Calendar view","choice-laptop-signin|'
-              'version-laptop-v1|Google sign-in","choice-laptop-drag|choice-laptop-calendar|Drag-to-swap",'
-              '"choice-laptop-matching|version-laptop-v1|Shift tables"],"copy":"laptop","goes":[],"idea":'
-              '"idea-laptop-i1","idea_title":"Shift Match","person":"maya","reason":"the first plan",'
-              '"replaces":"","sentence":"volunteers use an app","stays":[],"version":"version-laptop-v1",'
+FIRST_TEXT = ('{"adds":["choice-laptop-backgroundsaver|version-laptop-v1|Background saver","choice-laptop-accountsignin|'
+              'version-laptop-v1|Account sign-in","choice-laptop-copyalerts|choice-laptop-backgroundsaver|Copy alerts",'
+              '"choice-laptop-history|version-laptop-v1|History"],"copy":"laptop","goes":[],"idea":'
+              '"idea-laptop-i1","idea_title":"Clipboard","person":"jonathan","reason":"the first plan",'
+              '"replaces":"","sentence":"an app saves everything you copy","stays":[],"version":"version-laptop-v1",'
               '"what":"change of mind"}')
 
 
@@ -73,10 +73,10 @@ def with_idea(world):
 
 
 def citing(*notes, **kw):
-    return build_statement(MAYA, "laptop", V2, IDEA, "Volunteers sign up by text message, not in an app.",
-                           "volunteers will not install an app", V1, ("choice-laptop-matching",),
-                           ("choice-laptop-calendar", "choice-laptop-signin"),
-                           [("choice-laptop-texts", V2, "Texts")], based_on=notes, **kw)
+    return build_statement(JONATHAN, "laptop", V2, IDEA, "You paste earlier copies from the keyboard, not from an app.",
+                           "iOS does not let an app read the clipboard in the background", V1, ("choice-laptop-history",),
+                           ("choice-laptop-backgroundsaver", "choice-laptop-accountsignin"),
+                           [("choice-laptop-keyboardrow", V2, "Keyboard row")], based_on=notes, **kw)
 
 
 def log_entries(root):
@@ -92,7 +92,7 @@ def test_the_newer_team_file_only_adds_to_the_one_before_research_notes():
     assert kindsupgrade.problems(new, old) != []
     later = {"LineKinds", "Check", "Card", "Judgment", "Overturn", "Session", "Ended", "Decided",
              "Rights", "RightsLine", "RightsClass", "Ask", "AskAnswer", "Dependency", "Question", "Option", "Pick", "Raised",
-             "TalkTurn", "Handout", "Message", "TestRun", "Room"}  # room readings; the rights' kinds, the judgment's kinds (docs/judgment.md) and the sessions', decided and talk box's ones come after
+             "TalkTurn", "Handout", "Message", "TestRun", "Room", "Taking"}  # room readings; the rights' kinds, the judgment's kinds (docs/judgment.md) and the sessions', decided and talk box's ones come after
     assert set(new.fields) - set(old.fields) - later == {"ResearchNote", "ResearchRun", "ResearchReport"}
     assert new.fields["ResearchNote"] == {"title", "summary", "address", "sha256", "read", "at"}
     for kind in old.fields:  # nothing on an existing kind changes
@@ -100,7 +100,7 @@ def test_the_newer_team_file_only_adds_to_the_one_before_research_notes():
     assert set(new.links) - set(old.links) - {"TAGS", "CHECKS", "CHECKED_IN", "ASKS_ABOUT", "CARD_IN", "JUDGES",
                                               "WEIGHED", "ANSWERS", "OVERTURNS", "REGISTERED", "ENDED", "DECIDED", "ABOUT", "ASKED", "ADDED", "CREATED", "ASKS", "ASKED_UNDER", "OPTION_OF", "OFFERS_OPTION", "PICKS",
                                               "PICK_OF", "PICKED", "BECAME", "RESTED_ON", "RAISES", "RAISED_ON", "ASKED_FROM", "LISTED_BY", "ENDED_BY",
-                                              "RESTS_ON", "HANDS", "SENT_TO", "ASKED_IN", "FOR", "MENTIONS", "DECIDED_IN", "ASKED_TEAM", "LED_TO", "READ_ROOM"} == {"NOTED", "SUPPORTS", "CONTRADICTS", "CONCERNS", "BASED_ON", "RUN_OF",
+                                              "RESTS_ON", "HANDS", "SENT_TO", "ASKED_IN", "FOR", "MENTIONS", "DECIDED_IN", "ASKED_TEAM", "LED_TO", "READ_ROOM", "TAKES"} == {"NOTED", "SUPPORTS", "CONTRADICTS", "CONCERNS", "BASED_ON", "RUN_OF",
                                                "STARTED_BY", "FOUND_IN", "REPORTS_ON"}
     assert new.links["REPLACES"] - old.links["REPLACES"] == {("ResearchNote", "ResearchNote"), ("Handout", "Handout")}
     assert new.links["NOTED"] == {("Agent", "ResearchNote"), ("Person", "ResearchNote")}
@@ -166,10 +166,10 @@ def test_a_statement_without_based_on_is_byte_for_byte_what_it_was():
     assert first() == FIRST_TEXT
     assert "based_on" not in json.loads(second())
     assert to_text(parse_statement(first())) == first()
-    assert build_statement(MAYA, "laptop", V1, IDEA, "volunteers use an app", "the first plan", "", (), (), [
-        ("choice-laptop-calendar", V1, "Calendar view"), ("choice-laptop-signin", V1, "Google sign-in"),
-        ("choice-laptop-drag", "choice-laptop-calendar", "Drag-to-swap"),
-        ("choice-laptop-matching", V1, "Shift tables")], "Shift Match", based_on=()) == FIRST_TEXT
+    assert build_statement(JONATHAN, "laptop", V1, IDEA, "an app saves everything you copy", "the first plan", "", (), (), [
+        ("choice-laptop-backgroundsaver", V1, "Background saver"), ("choice-laptop-accountsignin", V1, "Account sign-in"),
+        ("choice-laptop-copyalerts", "choice-laptop-backgroundsaver", "Copy alerts"),
+        ("choice-laptop-history", V1, "History")], "Clipboard", based_on=()) == FIRST_TEXT
 
 
 def test_based_on_builds_sorted_and_parses_back():
@@ -214,8 +214,8 @@ def test_twenty_notes_are_the_most_and_the_builder_refuses_what_the_parser_would
 
 def test_a_change_citing_something_that_is_not_a_research_note_is_refused(world):
     laptop = with_idea(world)
-    out = world.submit(laptop, citing("choice-laptop-calendar"))
-    assert out.outcome == "invalid" and "choice-laptop-calendar is not a research note" in out.reason, out
+    out = world.submit(laptop, citing("choice-laptop-backgroundsaver"))
+    assert out.outcome == "invalid" and "choice-laptop-backgroundsaver is not a research note" in out.reason, out
     out = world.submit(laptop, citing("researchnote-laptop-nothing"))
     assert out.outcome == "invalid" and "researchnote-laptop-nothing is not a research note" in out.reason
     assert kinds_in(laptop, "Version") == [V1]
@@ -231,8 +231,8 @@ def test_a_change_citing_notes_is_accepted_and_writes_one_based_on_link_each(wor
     assert sorted(links_in(laptop, "BASED_ON")) == sorted([(V2, NOTE1), (V2, n2)])
     # a note nobody cites changes nothing about the plan, and a later change may cite it again
     add_note(laptop, L, "researchnote-laptop-n3", title="A third thread")
-    third = build_statement(MAYA, "laptop", "version-laptop-v3", IDEA, "Texts and a printed sheet.", "the sheet helps",
-                            V2, ("choice-laptop-matching", "choice-laptop-texts"), (), (),
+    third = build_statement(JONATHAN, "laptop", "version-laptop-v3", IDEA, "Keyboard row and a printed sheet.", "the sheet helps",
+                            V2, ("choice-laptop-history", "choice-laptop-keyboardrow"), (), (),
                             based_on=(NOTE1,))
     assert world.submit(laptop, third).outcome == "accepted"
     assert len(links_in(laptop, "BASED_ON")) == 3
@@ -284,9 +284,9 @@ def trio(tmp_path, monkeypatch):
 
 
 def test_a_change_citing_a_note_this_copy_has_not_received_waits_and_is_taken_after_it_arrives(trio):
-    first_text = build_statement("maya", "laptop", test_three_copies.V1, test_three_copies.IDEA, "volunteers use an app",
-                                 "the first plan", "", (), (), [("choice-laptop-calendar", test_three_copies.V1, "Calendar view")],
-                                 "Shift Match")
+    first_text = build_statement("jonathan", "laptop", test_three_copies.V1, test_three_copies.IDEA, "copies are saved in an app",
+                                 "the first plan", "", (), (), [("choice-laptop-backgroundsaver", test_three_copies.V1, "Background saver")],
+                                 "Clipboard")
     trio.change("laptop", first_text)
     trio.export_all()
     test_three_copies.pull(trio.gk["phone"], trio.shared)
@@ -296,8 +296,8 @@ def test_a_change_citing_a_note_this_copy_has_not_received_waits_and_is_taken_af
     trio.export_all()
     test_three_copies.pull(trio.gk["laptop"], trio.shared)  # the laptop reads the phone's note
     assert note in [i["id"] for i in trio.gk["laptop"].snapshot()["items"]]
-    cites = build_statement("maya", "laptop", "version-laptop-v2", test_three_copies.IDEA, "One calendar only.", "focus",
-                            test_three_copies.V1, ("choice-laptop-calendar",), (), (), based_on=(note,))
+    cites = build_statement("jonathan", "laptop", "version-laptop-v2", test_three_copies.IDEA, "One saver only.", "focus",
+                            test_three_copies.V1, ("choice-laptop-backgroundsaver",), (), (), based_on=(note,))
     trio.change("laptop", cites)
     trio.export_all()
     laptop_records = trio.gk["laptop"].own_records()
@@ -322,7 +322,7 @@ def test_agents_and_stances_never_change_the_plan(world):
     add_note(laptop, L)
     before = {i["id"] for i in snap(laptop)["items"] if "Version" in i["labels"]}
     for stance in research.STANCES:
-        out = laptop.submit(L, {"action": "add_link", "link": stance, "from_id": NOTE1, "to_id": "choice-laptop-calendar"})
+        out = laptop.submit(L, {"action": "add_link", "link": stance, "from_id": NOTE1, "to_id": "choice-laptop-backgroundsaver"})
         assert out.outcome == "accepted", out
     assert {i["id"] for i in snap(laptop)["items"] if "Version" in i["labels"]} == before
     out = laptop.submit(L, {"action": "add_link", "link": "BASED_ON", "from_id": V1, "to_id": NOTE1})
@@ -339,16 +339,16 @@ def test_an_older_copy_refuses_based_on_in_one_plain_line_and_takes_it_after_the
     root = init_copy(tmp_path / "old", "laptop", tmp_path / "owner.pub", old_file)
     copy = Copy.open(root)
     pk, (carrier, carrier_pub) = passkeys.SoftwarePasskey(), keys.generate_keypair()
-    data = (f'helper = "{MAYA}"\nversion = 1\nkey = "{b64(carrier_pub)}"\ncopy = "laptop"\n'
+    data = (f'helper = "{JONATHAN}"\nversion = 1\nkey = "{b64(carrier_pub)}"\ncopy = "laptop"\n'
             f'passkey = "{passkeys.b64u_encode(pk.public_key_spki_der)}"\n'
             f'credential = "{passkeys.b64u_encode(pk.credential_id)}"\norigin = "{ORIGIN}"\n'
             'allow = ["add Choice (text, title)"]\n').encode()
     install_slip(copy, data, keys.sign(owner, data))
-    store_helper_key(copy, MAYA, carrier)
+    store_helper_key(copy, JONATHAN, carrier)
     cred = passkeys.b64u_encode(pk.credential_id)
 
     def sign_with(gk, text):
-        return gk.submit_change(MAYA, text, pk.assertion(text.encode(), ORIGIN), cred)
+        return gk.submit_change(JONATHAN, text, pk.assertion(text.encode(), ORIGIN), cred)
 
     line = ("this copy's kinds have no ResearchNote, so it takes no change based on research notes; "
             "take the newer kinds file")

@@ -37,6 +37,7 @@
     laptop: '<path d="M2.5 4h9M4.2 7h5.6M5.8 10h2.4"/>',
     demo: '<rect x="2.5" y="3" width="9" height="8" rx="1.5"/><path d="M6 5.6v2.8l2.4-1.4z"/>',
     research: '<path d="M3 3.5h8M3 7h8M3 10.5h5"/><circle cx="10.5" cy="10.5" r="1.6"/>',
+    rights: '<path d="M7 2.5v9M3.5 11.5h7M3 4.5h8M4.2 4.5L2.8 8h2.8L4.2 4.5zM9.8 4.5L8.4 8h2.8L9.8 4.5z"/>',
     agents: '<rect x="2.5" y="2.5" width="9" height="9" rx="2"/><path d="M5 7.2l1.5 1.5L9.2 5.6"/>',
     event: '<path d="M4 12V2.5"/><path d="M4 3h6.2l-1.4 2.3 1.4 2.3H4"/>',
     copy: '<rect x="5" y="5" width="6.5" height="6.5" rx="1.2"/>' +
@@ -63,7 +64,7 @@
   }
   function first(text) { return text ? String(text).trim().charAt(0).toUpperCase() : ''; }
   function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
-  function cutShort(text) {   // "Volunteers sign up by text…"
+  function cutShort(text) {   // "You paste earlier copies…"
     text = String(text || '').trim();
     if (text.length <= 28) return text;
     var cut = text.slice(0, 28), at = cut.lastIndexOf(' ');
@@ -314,7 +315,7 @@
   // ---- screens and routes ----
   var screens = {};
   var current = { name: null, watches: [] };
-  var ROUTE_NAMES = { product: 1, change: 1, helpers: 1, 'new': 1, notes: 1, graph: 1, demo: 1, event: 1, agents: 1, research: 1, talk: 1, question: 1 };
+  var ROUTE_NAMES = { product: 1, change: 1, helpers: 1, 'new': 1, notes: 1, graph: 1, demo: 1, event: 1, agents: 1, rights: 1, research: 1, talk: 1, question: 1, video: 1 };
 
   function screen(name, def) { screens[name] = def || {}; }
   function screenDef(name) {   // the registered definition, so a screen's plain functions can hang on it and tests reach them
@@ -333,6 +334,7 @@
     if (m && Object.prototype.hasOwnProperty.call(ROUTE_NAMES, m[1]) && screens[m[1]] &&
         (m[1] !== 'talk' || switchOn('talk')) &&   // Talk's address is unknown while its switch is off
         (m[1] !== 'agents' || switchOn('overnight')) &&   // so is Agents' while the All-Nighter's switch is off
+        (m[1] !== 'rights' || switchOn('team_calls')) &&   // and Rights' while the team calls switch is off
         !(screens[m[1]].unknownWhenOff && !screens[m[1]].built)) {   // a screen that is switched off has no address
       try {
         var rest = m[2].replace(/^\//, '').replace(/\/$/, '');   // "#/helpers/" has no params
@@ -765,6 +767,7 @@
     if (switchOn('research')) h += navItem('research', ICON.research, 'Research', '', nav === 'research');
     h += navItem('helpers', ICON.helpers, 'AI helpers', dot + (nHelpers == null ? '' : nHelpers), nav === 'helpers');
     if (switchOn('overnight')) h += navItem('agents', ICON.agents, 'Agents', '', nav === 'agents');
+    if (switchOn('team_calls')) h += navItem('rights', ICON.rights, 'Rights', '', nav === 'rights');   // stand-in words (picks page)
     h += navItem('graph', ICON.graph, 'Graph', '', nav === 'graph');
     var laptops = [];
     var c = state.copies;

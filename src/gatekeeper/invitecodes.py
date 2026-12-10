@@ -13,6 +13,7 @@ import re
 import secrets
 import shlex
 import stat
+import subprocess
 import tomllib
 from datetime import datetime, timezone
 from pathlib import Path
@@ -30,6 +31,7 @@ COPY_SUFFIX = "-laptop"
 HELPER_SUFFIX = "-helper"
 PERSON_MAX = COPY_NAME_MAX - len(COPY_SUFFIX)  # so that "<person>-laptop" is a copy name
 CODE_PREFIX = "rj1"            # "rj" and the format version
+GIT_CODE_PREFIX = "rj2"        # a code that also carries the transport (git) and the repo address
 NAME_MAX = 23                  # a copy name here: "<name>-helper" is then a name `gatekeeper.session` can play back
 GITHUB_FIELDS = ("person", "person_key", "github")   # the part of a request that asks for a GitHub person
 HEX16, HEX64 = re.compile(r"\A[0-9a-f]{16}\Z"), re.compile(r"\A[0-9a-f]{64}\Z")
@@ -52,6 +54,8 @@ class Home:
     logs = property(lambda s: s.root / "logs")
     state = property(lambda s: s.root / "start.json")
     page = property(lambda s: s.root / "pageserver.json")
+    bridge = property(lambda s: s.root / "bridge.json")   # git mode: the bridge's process id
+    plan = property(lambda s: s.root / "plan.git")        # git mode: the bridge's bare repository
 
 
 def read_json(path: Path) -> dict | None:
@@ -66,12 +70,51 @@ def read_json(path: Path) -> dict | None:
     return data
 
 
+def check_git_address(url: str) -> str:
+    """The repo address the bridge will use, or a StartError in plain words (the bridge refuses the same ones)."""
+    if not url or url.startswith("-") or re.search(r"[\s\x00-\x1f]", url):
+        raise StartError("the repo address is not one this can use (empty, or with spaces or a leading dash); "
+                         "nothing was made")
+    url = re.sub(r"(?i)\A(https?://)[^/@:]+@", r"\1", url)   # a plain username is dropped: the person's own git login is used
+    if re.match(r"(?i)(https?|git|ftp)://[^/]*@", url) or re.match(r"(?i)ssh://[^/@]*:[^/@]*@", url):
+        raise StartError("the repo address holds a password or a token (user:token@); the bridge uses "
+                         "your own git login, so set the project's origin to the plain address and run again. "
+                         "Nothing was made")
+    return url
+
+
+def command_of(pid) -> str | None:
+    """The command line of a running process, or None (a number that is not a process id, or no such process)."""
+    if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
+        return None
+    try:
+        out = subprocess.run(["ps", "-p", str(pid), "-o", "command="], capture_output=True,
+                             text=True, timeout=10).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return out or None
+
+
+def bridge_pid(home: Home, reader=None) -> int | None:
+    """The git-mode bridge's process id, from `bridge.json` in the home: the file says up and `ps` shows
+    `bridge.py` with this home's git store. `reader` is the way to read a process's command line (`command_of`)."""
+    try:
+        state = read_json(home.bridge)
+    except StartError:
+        return None
+    if not state or state.get("up") is not True:
+        return None
+    cmd = (reader or command_of)(state.get("pid"))
+    ok = cmd and "bridge.py" in cmd and f"--git-store {home.plan} " in cmd + " "
+    return state["pid"] if ok else None
+
+
 def check_person(name: str) -> str:
     if (not isinstance(name, str) or not slips.HELPER_NAME.fullmatch(name) or name == slips.OWNER
             or len(name) > PERSON_MAX):
         raise StartError(f"{name!r} is not a name this can use: lowercase letters, digits and hyphens, "
                          f"starting with a letter, at most {PERSON_MAX} characters, and not \"{slips.OWNER}\" "
-                         "(for example maya)")
+                         "(for example jonathan)")
     return name
 
 
@@ -161,13 +204,27 @@ def parse_code(text: str) -> dict:
                     "(it starts rj1.). Nothing was made")
     if len(parts) != 6 or not parts[0].startswith("rj"):
         raise bad
-    if parts[0] != CODE_PREFIX:
+    if parts[0] not in (CODE_PREFIX, GIT_CODE_PREFIX):
         raise JoinError("this code is from a different version of join; ask the owner for a new code made by "
                         "the same commit as this repo. Nothing was made")
     if parts[5] != _checksum(".".join(parts[:5])):
         raise JoinError("the code does not check out (a character is wrong or missing); copy it again from the "
                         "owner. Nothing was made")
-    _prefix, key, kinds_sha, name, invite = parts[:5]
+    prefix, key, kinds_sha, name, invite = parts[:5]
+    repo = None
+    if prefix == GIT_CODE_PREFIX:
+        invite, colon, rest = invite.partition(":git:")
+        try:
+            repo = base64.urlsafe_b64decode(rest + "=" * (-len(rest) % 4)).decode("utf-8") if colon and rest else None
+            if repo is not None:
+                check_git_address(repo)
+        except (binascii.Error, ValueError):
+            raise bad from None
+        except StartError:
+            raise JoinError("the repo address in the code is not one this can use; ask the owner for a new "
+                            "code. Nothing was made") from None
+        if repo is None:
+            raise bad
     try:
         raw = base64.urlsafe_b64decode(key + "=" * (-len(key) % 4))
         owner = Ed25519PublicKey.from_public_bytes(raw)
@@ -176,7 +233,7 @@ def parse_code(text: str) -> dict:
     if not HEX64.fullmatch(kinds_sha) or not HEX16.fullmatch(invite):
         raise bad
     return {"owner_public": owner, "owner_b64": keys.public_key_b64(owner), "kinds_sha256": kinds_sha,
-            "copy": check_name(name), "invite": invite}
+            "copy": check_name(name), "invite": invite, "transport": "git" if repo else "folder", "repo": repo}
 
 
 def script_line(home: Path | None = None) -> str:
@@ -191,12 +248,19 @@ def script_line(home: Path | None = None) -> str:
     return "~/" + shlex.quote(str(rel)) if str(rel) != "." else shlex.quote(str(JOIN_SCRIPT))
 
 
-def make_code(owner_public: Ed25519PublicKey, kinds_sha256: str, copy_name: str, invite: str) -> str:
+def make_code(owner_public: Ed25519PublicKey, kinds_sha256: str, copy_name: str, invite: str,
+              repo: str | None = None) -> str:
     """`rj1.<owner public key, base64url>.<sha256 of kinds.toml>.<new copy name>.<invite id>.<check>`:
-    plain text, nothing secret. The last four characters catch a mistyped or cut code."""
+    plain text, nothing secret. The last four characters catch a mistyped or cut code. With `repo` (git mode)
+    the code is `rj2.` and the invite part reads `<invite id>:git:<repo address, base64url>`: the same six
+    parts, so a reader that knows only rj1 refuses it by its version, in plain words."""
     raw = keys._raw(owner_public)
     key = base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
-    body = ".".join([CODE_PREFIX, key, kinds_sha256, copy_name, invite])
+    if repo is None:
+        body = ".".join([CODE_PREFIX, key, kinds_sha256, copy_name, invite])
+    else:
+        where = base64.urlsafe_b64encode(repo.encode("utf-8")).decode("ascii").rstrip("=")
+        body = ".".join([GIT_CODE_PREFIX, key, kinds_sha256, copy_name, f"{invite}:git:{where}"])
     return f"{body}.{_checksum(body)}"
 
 

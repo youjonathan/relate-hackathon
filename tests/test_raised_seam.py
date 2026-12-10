@@ -34,9 +34,9 @@ def lines_for_old_kinds(lines):
 def test_the_newer_team_file_only_adds_the_raise_to_the_one_before():
     old, new = kinds_mod.loads(OLD_FILE.read_bytes()), load_kinds(TEAM_FILE)
     assert kindsupgrade.problems(old, new) == []
-    assert set(new.fields) - set(old.fields) == {"Raised", "TalkTurn", "Handout", "Message", "TestRun", "Room"}   # room readings; the talk box's kinds come from their own lines
+    assert set(new.fields) - set(old.fields) == {"Raised", "TalkTurn", "Handout", "Message", "TestRun", "Room", "Taking"}   # room readings; the talk box's kinds come from their own lines
     assert set(new.links) - set(old.links) == {"RAISES", "RAISED_ON", "ASKED_FROM", "ASKED_IN", "ASKED_TEAM", "DECIDED_IN", "FOR", "HANDS",
-                                               "LED_TO", "MENTIONS", "RESTS_ON", "SENT_TO", "READ_ROOM"}
+                                               "LED_TO", "MENTIONS", "RESTS_ON", "SENT_TO", "READ_ROOM", "TAKES"}
     assert new.fields["Raised"] == {"options", "at"}
     assert new.links["RAISES"] == {("Raised", "SaidBack")} and new.links["RAISED_ON"] == {("Raised", "Work")}
     assert new.links["ASKED_FROM"] == {("Question", "Raised")}
@@ -59,12 +59,12 @@ def test_the_helper_slip_lines_carry_the_raise_lines_after_the_say_back_lines():
 
 
 def test_a_raise_id_is_worked_out_from_the_copy_the_helper_and_the_version():
-    one = questions.raised_item_id("priya", "agent-priya-claude1", "version-maya-1")
-    assert one == questions.raised_item_id("priya", "agent-priya-claude1", "version-maya-1")
-    assert one.startswith("raised-priya-") and len(one) == len("raised-priya-") + 16
-    assert one != questions.raised_item_id("priya", "agent-priya-claude1", "version-maya-2")
-    assert one != questions.raised_item_id("priya", "agent-priya-claude2", "version-maya-1")
-    assert one != questions.raised_item_id("theo", "agent-priya-claude1", "version-maya-1")
+    one = questions.raised_item_id("emma", "agent-emma-claude1", "version-jonathan-1")
+    assert one == questions.raised_item_id("emma", "agent-emma-claude1", "version-jonathan-1")
+    assert one.startswith("raised-emma-") and len(one) == len("raised-emma-") + 16
+    assert one != questions.raised_item_id("emma", "agent-emma-claude1", "version-jonathan-2")
+    assert one != questions.raised_item_id("emma", "agent-emma-claude2", "version-jonathan-1")
+    assert one != questions.raised_item_id("matthew", "agent-emma-claude1", "version-jonathan-1")
     assert len(questions.raised_item_id("c" * 30, "a" * 64, "v" * 64)) <= 64
 
 
