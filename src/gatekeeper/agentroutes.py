@@ -43,7 +43,7 @@ from argparse import Namespace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import decided, hooks, sessions
+from . import decided, hooks, sessions, switches
 from .appwrites import WriteError
 from .overnight import cards, claude, donewhen, layout, merge, plan, procs, prompt, runner, safety, summary, workspace
 from .overnight.layout import OvernightError, RunPaths
@@ -638,6 +638,13 @@ def working_by_part(session_list: list[dict], stale=()) -> dict[str, list[dict]]
             if len(rows) >= 2}
 
 
+def working_why(rows: list[dict]) -> str | None:
+    """The one line that says why a part is held by two or more (`holders.why_two`): the cases the claim check cannot
+    stop (switch `no_double_take`)."""
+    from . import holders
+    return holders.why_two(rows)
+
+
 def _plan_view(state: _State, kit: layout.Kit, reads: dict, running_run: tuple[RunPaths, dict] | None) -> dict:
     the_plan = reads["plan"]
     if the_plan is None:
@@ -659,6 +666,7 @@ def _plan_view(state: _State, kit: layout.Kit, reads: dict, running_run: tuple[R
     tonight["stale_sessions"] = dead - set(tonight.get("sessions") or ())
     every = the_plan.get("parts") or []
     working = working_by_part(reads["sessions"], dead)
+    why_on = switches.is_on("no_double_take", kit.copy)
     titles = {p["id"]: p["title"] for p in every}
     parts = []
     for part in every:
@@ -671,6 +679,7 @@ def _plan_view(state: _State, kit: layout.Kit, reads: dict, running_run: tuple[R
         parts.append({"id": part["id"], "title": part["title"], "note": part.get("note") or "",
                       "parent": part.get("parent"), "can_start": reason is None, "why_not": reason,
                       "working": working.get(part["id"], []),
+                      **({"working_why": working_why(working.get(part["id"], []))} if why_on else {}),
                       "needs": [{"id": n, "title": titles[n]} for n in part.get("needs") or [] if n in titles],
                       "done_when": ({"items": [str(i) for i in listed["items"]],
                                      "status": "accepted" if listed.get("status") == "accepted" else "draft"}

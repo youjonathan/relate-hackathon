@@ -890,7 +890,7 @@ class AlwaysOn:
 
     def _letgo_loop(self) -> None:
         from . import holders
-        while not self.stop_event.wait(holders.EVERY_SECONDS):
+        while not self.stop_event.wait(holders.every_seconds()):
             if switches.is_on(holders.SWITCH, self.copy.root):
                 self.letgo_tick()
 

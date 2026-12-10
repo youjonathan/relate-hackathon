@@ -28,6 +28,14 @@ SWITCH = "no_double_take"
 FOLDER = "holders"  # in the copy folder: one small file per claiming Agent of this laptop, and `given-back.json`
 DONE_FILE = "given-back.json"
 EVERY_SECONDS = 60  # how often `up` looks for holders of this laptop that have gone
+EVERY_ENV = "RELATE_HOLDERS_EVERY"  # tests only: seconds between `up`'s looks in place of `EVERY_SECONDS`
+
+
+def every_seconds() -> float:
+    try:
+        return max(0.2, float(os.environ.get(EVERY_ENV) or EVERY_SECONDS))
+    except ValueError:
+        return EVERY_SECONDS
 
 # every Work some Agent took that serves a part, with the Work's time (set by the gatekeeper)
 WORKS = ("MATCH (a:Agent)-[:TOOK]->(w:Work)-[:SERVES]->(c:Choice) "
