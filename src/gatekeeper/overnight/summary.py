@@ -25,7 +25,7 @@ HELPER_ENDS = {
     "max-turns": "ran out of turns before it finished",
     "stopped": "was stopped",
     "cap": "was stopped when a usage limit or cap was reached",
-    "usage-line": "was stopped at the usage line of its account",
+    "usage-line": "was stopped at the usage line of its account",  # stand-in words (picks page)
     "stop-time": "was stopped at the stop time",
     "dropped": "was stopped because its part left the plan",
     "claim-missing": "did not take its part, so it was stopped",
@@ -38,7 +38,7 @@ NO_MERGE_WHY = {
     "max-turns": "the helper ran out of turns before it finished, so no merge was tried",
     "stopped": "the helper was stopped before it finished, so no merge was tried",
     "cap": "the helper was stopped when a usage limit or cap was reached, before it finished, so no merge was tried",
-    "usage-line": "the helper was stopped at the usage line of its account, before it finished, so no merge was tried",
+    "usage-line": "the helper was stopped at the usage line of its account, before it finished, so no merge was tried",  # stand-in words (picks page)
     "stop-time": "the helper was stopped at the stop time before it finished, so no merge was tried",
     "dropped": "the helper was stopped because its part left the plan, so no merge was tried",
     "claim-missing": "the helper did not take its part and was stopped, so no merge was tried",
@@ -448,14 +448,14 @@ def _cap_end(record: dict, run_json: dict) -> tuple[str, str]:
     window = next((m.group(1) for m in map(LIMIT_NOTE.search, map(str, run_json.get("notes") or [])) if m), None)
     if record.get("program") == "codex":
         said = ("Codex's usage limit" if cause == "codex-limit" else "the usage cap you set" if cause == "usage-cap"
-                else "the usage line of its account" if cause == "usage-line" else None)
+                else "the usage line of its account" if cause == "usage-line" else None)  # stand-in words (picks page)
     elif window:
         said = f"Claude's {window} limit"
     elif cause == "claude-limit":
         said = "Claude's usage limit"
     else:
         said = ("the usage cap you set" if cause == "usage-cap"
-                else "the usage line of its account" if cause == "usage-line" else None)
+                else "the usage line of its account" if cause == "usage-line" else None)  # stand-in words (picks page)
     if said is None:
         return HELPER_ENDS["cap"], NO_MERGE_WHY["cap"]
     when = "at" if said.startswith(("the usage cap", "the usage line")) else "when"
@@ -707,7 +707,7 @@ def _stop_sentence(run_json: dict) -> str:
             return "It stopped because Codex's usage limit was reached."
         words = usage.cap_words(settings.get("cap"))
         if cause == "usage-line":
-            return ("It stopped because every account was down to its usage line" + (f" ({words})." if words else "."))
+            return ("It stopped because every account was down to its usage line" + (f" ({words})." if words else "."))  # stand-in words (picks page)
         return "It stopped at the usage cap you set" + (f" ({words})." if words else ".")
     return "It ended."
 

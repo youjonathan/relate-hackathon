@@ -87,6 +87,20 @@ def screen_words(text) -> str:
     return text
 
 
+ADVICE_CUT = re.compile(r"[;,.]? give (?:--until and --cap|an hours cap such as --cap 6|helper-hours such as 6)\.?$")
+TELL_TALK = 'Tell All-Nighter in Talk what to use instead, for example "stop at 6".'  # stand-in words (picks page)
+
+
+def decided_words(text) -> str:
+    """A refusal reached by a start whose settings All-Nighter decides, in the words the screen uses: the terminal advice
+    (give --until and --cap, give helper-hours) is cut, and the line ends by saying to tell All-Nighter in Talk."""
+    text = _one_line(text)
+    found = ADVICE_CUT.search(text)
+    if not found:
+        return screen_words(text)
+    return text[:found.start()].rstrip(" .;,") + ". " + TELL_TALK
+
+
 def _one_line(text) -> str:
     return " ".join(str(text if text is not None else "").split())
 
@@ -621,16 +635,18 @@ def _agent_entry(run: RunPaths, data: dict, record: dict, ctx: dict) -> dict:
     waiting = [{"id": c.get("id"), "question": c.get("question"), "why_person": c.get("why_person"),
                 "source": c.get("source"), "call": c.get("call")}
                for c in ctx["cards"][run.root.name] if c.get("n") == n]
-    return _hide_all({
+    entry = {
         "key": f"{run.root.name}/{n}", "run": run.root.name, "n": n, "program": program,
-        "name": (session or {}).get("name"),   # the name the AI helpers screen gives this helper, when its session is known
         "program_name": PROGRAM_NAMES.get(program, program), "part": {"id": part.get("id"), "title": part.get("title")},
         "state": state, "state_text": state_text(state), "branch": record.get("branch"),
         "started_at": record.get("started_at"), "ended_at": record.get("ended_at"),
         "plan": plan_line(session, str(part.get("id") or ""), reads["plan"]),
         "output": stream_to_output(program, _tail_lines(paths.stream), token or [], record.get("worktree")),
         "waiting": waiting, "decided": ctx["decided"].get(id(record), []),
-        "merge": merge_info, "can_merge": ok, "merge_why_not": why}, token)
+        "merge": merge_info, "can_merge": ok, "merge_why_not": why}
+    if ctx.get("named"):   # the switch `orchestrator_decides`: the name the AI helpers screen gives this helper, when its session is known
+        entry["name"] = (session or {}).get("name")
+    return _hide_all(entry, token)
 
 
 def working_by_part(session_list: list[dict], stale=()) -> dict[str, list[dict]]:
@@ -728,7 +744,7 @@ def get_agents(server) -> tuple[int, dict]:
     alive = {r.root.name: _runner_alive_cached(state, r, d) for r, d in runs[:1] + recent}
     newest = runs[0] if runs else None
     running_run = next(((r, d) for r, d in ([newest] if newest else []) + recent if alive.get(r.root.name)), None)
-    ctx = {"reads": reads, "alive": alive, "decided": {}, "merges": {}, "cards": {}}
+    ctx = {"reads": reads, "alive": alive, "decided": {}, "merges": {}, "cards": {}, "named": choose.is_on(kit.copy)}
     records_of = {}
     for r, d in recent:
         records_of[r.root.name] = runner._records(r)
@@ -877,7 +893,7 @@ def decided_start(server, parts=None) -> tuple[int, dict]:
         with contextlib.redirect_stdout(out):
             runner.cmd_start(args)
     except OvernightError as e:
-        return 400, {"ok": False, "reason": screen_words(e)}
+        return (409 if str(e) == runner.RUN_GOING else 400), {"ok": False, "reason": decided_words(e)}
     made = [(r, d) for r, d in _runs(kit) if r.root.name not in before]
     if not made:
         return 500, {"ok": False, "reason": "the run was started but its folder was not found"}
@@ -935,7 +951,7 @@ def _overnight(server, body: dict) -> tuple[int, dict]:
         with contextlib.redirect_stdout(out):
             runner.cmd_start(args)
     except OvernightError as e:
-        return 400, {"ok": False, "reason": screen_words(e)}
+        return (409 if str(e) == runner.RUN_GOING else 400), {"ok": False, "reason": screen_words(e)}
     made = [(r, d) for r, d in _runs(kit) if r.root.name not in before]
     if not made:
         return 500, {"ok": False, "reason": "the run was started but its folder was not found"}

@@ -25,7 +25,7 @@ from .pagedata import PageDataError
 
 def _research(text, person, ctx):
     """The research crew's word commands ("research for 60 minutes"): `crewchoice.words` wants the copy folder and the time."""
-    return crewchoice.words(text, person, {"copy_dir": ctx.get("root"), "now": datetime.now(timezone.utc)})
+    return crewchoice.words(text, person, {"copy_dir": ctx.get("copy_dir") or ctx.get("root"), "now": datetime.now(timezone.utc)})
 
 
 EXTRA: list = [_research]

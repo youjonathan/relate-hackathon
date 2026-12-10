@@ -148,8 +148,8 @@ class TalkChatWrites:
             people=self._team_people(), decided=self._decided(data), asks=asks, invites=listed), helpers, held, nstate
 
     def _the_server(self):
-        """The page server `agentroutes` reads the project, its kit and the started runs from: the one `pageserver` set,
-        else a stand-in with this page server's writes (the project and the copy are the same)."""
+        """The page server `agentroutes` reads the project, its kit and the started runs from, and whose cache it clears: the
+        one `pageserver` sets in `server`, else (in a test with no page server) a stand-in with this page server's writes."""
         if self.server is None:
             self.server = types.SimpleNamespace(writes=self.writes)
         return self.server

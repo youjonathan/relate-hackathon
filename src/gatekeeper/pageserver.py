@@ -521,6 +521,7 @@ def make_server(copy_dir, port: int = DEFAULT_PORT, person: str | None = None,
     server.talk = TalkWrites(copy_dir, person, data, server.writes)
     server.talk_next = TalkNextWrites(copy_dir, person, data, project)
     server.talk_chat = TalkChatWrites(copy_dir, person, data, server.talk, server.talk_next, server.writes, project)
+    server.talk_chat.server = server   # the tap on "Pull an all-nighter" starts its run through this server and clears its cache
     server.invite = InviteWrites(copy_dir, person)
     server.video = VideoRoutes(copy_dir, person, project, server.writes, data)
     server.person = person
