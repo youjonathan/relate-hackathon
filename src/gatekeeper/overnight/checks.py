@@ -4,14 +4,18 @@ Today a helper's `DONE-WHEN <k>: PASS - <proof>` lines are its own words. With t
 checks: the run's own test command (the one the merge runs, never a second time), the test of each demo step
 that shows the part, and the files the helper's last message names (`CHANGED: <path>` lines) against what its
 branch changed. Each check makes a result (the shapes are in the build's `common.md`; they are saved in the
-helper's `record.json` as `checks`). This half holds the switch, the readers of the report and the results the
-merge's own run and the file comparison make; `passed`, `failing_lines` and `count_passed` read a list of them."""
+helper's `record.json` as `checks`). The first half holds the switch, the readers of the report and the results the
+merge's own run and the file comparison make; the second half finds the demo steps that show a part and runs
+their tests inside the pending merge (`StepPlan`); `passed`, `failing_lines` and `count_passed` read a list of
+them."""
 from __future__ import annotations
 
 import re
+import time
+from dataclasses import dataclass, field
 from pathlib import Path
 
-from gatekeeper import switches
+from gatekeeper import demotests, switches
 
 from . import merge, safety
 
@@ -20,6 +24,7 @@ PATHS_MAX = 200
 PATH_MAX = 300
 LINE_MAX = 200
 NAMES_SHOWN = 5
+TITLE_MAX = 60
 
 _LEAD = " \t-*>`#"
 _NUMBER = re.compile(r"^\d+\s*[.)]\s*")
@@ -143,6 +148,139 @@ def tests_result(merge_result: dict, log_path: Path, timeout_min, log_start: int
         return {"kind": "tests", "passed": False,
                 "line": f"the run's test command ran past {timeout_min} minutes"}  # stand-in words (picks page)
     return None
+
+
+# ---- the demo steps that show a part -------------------------------------------------------
+
+class CheckError(Exception):
+    """One plain line saying why the demo steps of a part could not be read. `quiet` is True when the copy simply
+    has no demo (a project with no demo is normal), so the caller says nothing."""
+
+    def __init__(self, line: str, quiet: bool = False):
+        super().__init__(line)
+        self.quiet = quiet
+
+
+def demo_steps(copy_dir, part_id: str, idea: str | None) -> list[dict]:
+    """The steps of the idea's current demo that show the part, in the demo's order: `[{"id", "n", "title"}]`
+    (`n` the step's number, `title` its words). The graph is read read-only and closed. A copy whose kinds have
+    no Demo, an idea with no current demo, or a read that fails raises `CheckError`."""
+    import relate
+    from gatekeeper import demostate
+    from gatekeeper.copy import Copy, CopyError
+    try:
+        copy = Copy.open(copy_dir)
+    except CopyError as e:
+        raise CheckError(str(e)) from None
+    if not all(k in copy.kinds.fields for k in ("Demo", "DemoStep", "Run")):
+        raise CheckError(f"{copy.name} has no demo kinds", quiet=True)
+    try:
+        conn = relate.connect(str(copy.graph_dir), read_only=True)
+    except Exception as e:
+        raise CheckError(f"the demo steps could not be read ({type(e).__name__})") from None  # stand-in words (picks page)
+    try:
+        try:
+            steps = demostate._Graph(demostate.Reader(conn), idea).steps
+        except demostate.DemoStateError as e:
+            text = str(e)
+            raise CheckError(text, quiet=("has no demo" in text or "has no idea yet" in text)) from None
+        except relate.Error as e:
+            raise CheckError(f"the demo steps could not be read ({type(e).__name__})") from None  # stand-in words (picks page)
+    finally:
+        conn.close()
+    return [{"id": s["id"], "n": s["number"], "title": s["text"]} for s in steps
+            if any(p["id"] == part_id for p in s["parts"])]
+
+
+def _shown(title) -> str:
+    text = " ".join(str(title or "").split())
+    return text[:TITLE_MAX]
+
+
+def _note(line: str) -> dict:
+    return {"kind": "note", "passed": None, "line": line}
+
+
+@dataclass
+class StepPlan:
+    """What to run for a part (`runs`: each demo step that shows it and has a test, in the demo's order, as
+    `(step, Test)`) and the notes to show (`notes`). `test_cmd` is the run's test command, which a step with the
+    same command does not run again; `copy` is the kit copy whose keys the sandbox denies."""
+    runs: list = field(default_factory=list)
+    notes: list = field(default_factory=list)
+    test_cmd: str | None = None
+    copy: Path | None = None
+
+    def run(self, tree: Path, log_path: Path, poll=None) -> list[dict]:
+        """The `more_checks` callable for `merge.try_merge`: the notes first, then one `step` result for each
+        step that has a test, one test at a time, in the merged tree."""
+        results = list(self.notes)
+        for step, test in self.runs:
+            results.append(self._one(step, test, Path(tree), Path(log_path), poll))
+        return results
+
+    def _one(self, step: dict, test, tree: Path, log_path: Path, poll) -> dict:
+        n, title = step["n"], _shown(step["title"])
+        base = {"kind": "step", "step": step["id"], "n": n, "title": step["title"], "exit_code": ""}
+        if self.test_cmd and test.run.strip() == str(self.test_cmd).strip():
+            return {**base, "passed": True, "result": "same as the test command", "seconds": 0.0,
+                    "line": f"demo step {n} (\u201c{title}\u201d): its test is the run's test command, which passed"}  # stand-in words (picks page)
+        try:
+            start = log_path.stat().st_size
+        except OSError:
+            start = 0
+        began = time.monotonic()
+        ok = merge.run_boxed(test.run, tree, test.limit / 60, log_path, poll, copy=self.copy,
+                             extra_env={"DEMO_TEST_STEP": step["id"], "DEMO_TEST_CHECKOUT": str(tree),
+                                        "CI": "1", "RELATE_NO_BROWSER": "1"})
+        seconds = round(time.monotonic() - began, 1)
+        if ok is True:
+            return {**base, "passed": True, "result": "passed", "seconds": seconds,
+                    "line": f"demo step {n} (\u201c{title}\u201d): its test passed in {seconds} s"}  # stand-in words (picks page)
+        if ok is None:
+            return {**base, "passed": False, "result": "timed out", "seconds": seconds,
+                    "line": f"the test of demo step {n} (\u201c{title}\u201d) ran past its limit of {test.limit} s"}  # stand-in words (picks page)
+        why = last_line(log_path, start)
+        line = f"the test of demo step {n} (\u201c{title}\u201d) failed" + (f": {why}" if why else "")  # stand-in words (picks page)
+        return {**base, "passed": False, "result": "failed", "seconds": seconds, "line": line}
+
+
+def step_plan(copy_dir, project: Path, part_id: str, idea: str | None, test_cmd: str | None) -> StepPlan:
+    """The `StepPlan` for a part. The tests come from the project's own folder only (`demotests.load_tests`),
+    never from the helper's branch or the merged tree, so a helper cannot change its own check."""
+    plan = StepPlan(test_cmd=test_cmd, copy=Path(copy_dir))
+    if not switches.is_on(demotests.SWITCH, copy_dir):
+        plan.notes.append(_note("the demo tests are switched off here, so no demo step test was run"))  # stand-in words (picks page)
+        return plan
+    try:
+        steps = demo_steps(copy_dir, part_id, idea)
+    except CheckError as e:
+        if not e.quiet:
+            plan.notes.append(_note(str(e)[:LINE_MAX]))
+        return plan
+    if not steps:
+        return plan
+    try:
+        tests = demotests.load_tests(project)
+    except demotests.DemoTestsError as e:
+        if not tests_file_missing(project):
+            plan.notes.append(_note(str(e)[:LINE_MAX]))
+            return plan
+        for s in steps:
+            plan.notes.append(_note(f"demo step {s['n']} (\u201c{_shown(s['title'])}\u201d) shows this part but this project has no demo-tests/tests.toml, so its test was not run"))  # stand-in words (picks page)
+        return plan
+    for s in steps:
+        test = tests.get(s["id"])
+        if test is None:
+            plan.notes.append(_note(f"demo step {s['n']} (\u201c{_shown(s['title'])}\u201d) has no test in demo-tests/tests.toml"))  # stand-in words (picks page)
+        else:
+            plan.runs.append((s, test))
+    return plan
+
+
+def tests_file_missing(project) -> bool:
+    """Whether the project has no tests file at all (as against one that cannot be read)."""
+    return not demotests.tests_path(project).exists()
 
 
 # ---- reading a list of results -------------------------------------------------------------

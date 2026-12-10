@@ -21,6 +21,7 @@ HOOK_FOLDERS = (".codex/",)
 NOT_A_HELPER_CALL = "a call the run does not let a helper make"
 NO_TEST = "no test command was given, so nothing merges"
 CHANGED_STATE_QUESTION = "The test command changed the integration branch's git state, so nothing was merged."
+CHECKS_CHANGED_STATE_QUESTION = "A demo step test changed the integration branch's git state, so nothing was merged."  # stand-in words (picks page)
 REFUSED_MARKS = ("Operation not permitted", "deny(1)")  # what the sandbox's refusal looks like in a test log
 FALLBACK_IDENTITY = {"user.name": layout.DISPLAY, "user.email": "all-nighter@localhost"}
 
@@ -745,8 +746,9 @@ def _try_merge(integration_worktree: Path, branch: str, test_cmd: str | None, ti
                     "reason": f"the run's checks could not be made ({type(error).__name__}), so nothing was merged"}  # stand-in words (picks page)
         if not _git_state_kept(tree, branch_ref, before, merge_head, tip, staged):
             _restore(tree, branch_ref, before)
-            return {**_refused("the test command changed the integration branch's git state", CHANGED_STATE_QUESTION,
-                               NOT_A_HELPER_CALL), "tests_passed": tests_passed, "checks": results, **unboxed}
+            return {**_refused("a demo step test changed the integration branch's git state",  # stand-in words (picks page)
+                               CHECKS_CHANGED_STATE_QUESTION, NOT_A_HELPER_CALL),
+                    "tests_passed": tests_passed, "checks": results, **unboxed}
         if not have_test:  # a check-only try: nothing merges without a test command
             _abort(tree)
             _clean(tree)
