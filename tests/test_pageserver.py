@@ -407,8 +407,8 @@ def test_app_js_draws_again_every_second_with_a_fresh_view():
     assert out["renders"][-1]["view"]["helpers"]["h2"]["line"] == "Not heard for 53 s"
     assert "1 not heard for 53 s" in out["tb"]   # h3 runs aider, which has no hooks: it is never late
     # OpenCode has hooks: an OpenCode helper that has not heard is late like any other helper with hooks
-    helpers = [{"id": "h2", "name": "Theo helper", "tool": "claude-code", "person": "theo", "laptop": "theo-laptop", "works": []},
-               {"id": "h3", "name": "Maya helper", "tool": "opencode", "person": "maya", "laptop": "maya-laptop", "works": []}]
+    helpers = [{"id": "h2", "name": "emma-claude", "tool": "claude-code", "person": "emma", "laptop": "emma-laptop", "works": []},
+               {"id": "h3", "name": "jonathan-opencode", "tool": "opencode", "person": "jonathan", "laptop": "jonathan-laptop", "works": []}]
     late = run_app({"answers": {"/api/helpers": {"helpers": helpers}}, "steps": [{"clock": 5000}, {"interval": True}]})
     assert late["renders"][-1]["view"]["helpers"]["h3"]["line"] == "Not heard for 53 s"
     assert "2 not heard for 53 s" in late["tb"]
