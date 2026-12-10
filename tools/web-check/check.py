@@ -223,13 +223,19 @@ TRY_SCAN = """([held, keep]) => {
   document.querySelectorAll('[data-tc-reply]').forEach((b) => { const pair = b.getAttribute('data-tc-msg') + '|' + b.getAttribute('data-tc-reply'); if (!keep.includes(pair)) out.push('button:' + pair.slice(0, 60)); });
   return out;
 }"""
-# the shared agent's messages on screen: each carries the tag
+# the shared agent's replies on screen (plain text, no bubble): each carries the tag; the grey summary line of what it did is no reply and has none;
+# every reply message of the feed that has words (not an act, not a sentence of a group) is found in a tagged row
 TRY_TAGS = """() => {
   const ui = window.App.talkDock.state(); const conv = ui.feed[ui.tab];
-  const rows = [...document.querySelectorAll('.tc > .tc-row')];
-  const tagged = rows.filter((r) => r.querySelector('.tr-tag')).map((r) => (r.querySelector('.tc-b') || {}).textContent);
-  const want = conv.messages.filter((m) => m.from === 'agent' && m.text).map((m) => m.text);
-  return { want, tagged, tagTexts: [...document.querySelectorAll('.tr-tag')].map((t) => t.textContent) };
+  const rows = [...document.querySelectorAll('.tc > .tc-row.tc-agent')];
+  const says = rows.filter((r) => r.querySelector('.tc-say'));
+  const tagged = says.filter((r) => r.querySelector('.tr-tag')).map((r) => r.querySelector('.tc-say').textContent);
+  const untaggedSay = says.filter((r) => !r.querySelector('.tr-tag')).map((r) => r.querySelector('.tc-say').textContent);
+  const sumTagged = rows.filter((r) => r.querySelector('.tc-sum') && r.querySelector('.tr-tag')).length;
+  const flat = (t) => String(t).replace(/\\s+/g, ' ').trim();
+  const want = conv.messages.filter((m) => m.from === 'agent' && m.text && m.kind !== 'acts' && !m.goto).map((m) => flat(m.text));
+  const have = tagged.map(flat).join(' ');
+  return { want: want.filter((w) => !have.includes(w)), tagged: untaggedSay, tagTexts: [...document.querySelectorAll('.tr-tag')].map((t) => t.textContent), sumTagged };
 }"""
 SIGNATURE = re.compile(r"[0-9a-f]{4} [0-9a-f]{4} [0-9a-f]{4} [0-9a-f]{4}")
 # typed sentences that are not the decision (the opposite, or only a mention of it): each writes nothing
@@ -267,10 +273,10 @@ def try_checks(browser, base, out):
             page.click('[data-td="tab"][data-tab="%s"]' % tab)
             page.wait_for_timeout(300)
             got = page.evaluate(TRY_TAGS)
-            missing = [w for w in got["want"] if w not in got["tagged"]]
-            extra = [t for t in got["tagged"] if t not in got["want"]]
-            if missing or extra or any(t != "Scripted reply" for t in got["tagTexts"]):
-                tagbad.append("%s, %s tab: missing %r, extra %r" % (label, tab, missing[:1], extra[:1]))
+            missing = got["want"]          # a reply of the feed that is on no tagged row
+            extra = got["tagged"]          # a reply on screen with no tag
+            if missing or extra or got["sumTagged"] or any(t != "Scripted reply" for t in got["tagTexts"]):
+                tagbad.append("%s, %s tab: reply without a tag %r, reply not on a tagged row %r, tagged summary lines %d" % (label, tab, extra[:1], missing[:1], got["sumTagged"]))
         page.click('[data-td="tab"][data-tab="team"]')
 
     def versions():
