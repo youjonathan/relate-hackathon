@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from gatekeeper import name
+from gatekeeper import name, rights
 from gatekeeper.launcher import KIT_NAME
 from gatekeeper.overnight import layout, procs, prompt
 
@@ -202,9 +202,9 @@ def test_stop_also_stops_a_grandchild(tmp_path):
                 os.killpg(p, 9)
 
 
-def test_person_list_and_needs_lines():
-    assert len(prompt.PERSON_LIST) == 14
-    assert [line.split(".")[0] for line in prompt.PERSON_LIST] == [str(i) for i in range(1, 15)]
+def test_the_calls_for_a_person_come_from_the_record_and_needs_lines():
+    assert [line for line in prompt.words_of(None, ("person",))] == [ln["words"] for ln in rights.starter()["lines"]]
+    assert prompt.line_words(None, "signin").startswith("Steps only a person can do")
     text = "working\nNEEDS A PERSON: should the name be   changed?\nnot NEEDS A PERSON: x\nNEEDS A PERSON:\n" \
            "NEEDS A PERSON: " + "q" * 300 + "\n"
     found = prompt.needs_person_lines(text)
@@ -223,7 +223,7 @@ def test_helper_prompt_both_programs():
         assert text.count(name.DISPLAY_NAME) == 1
         assert prompt.NEEDS_PREFIX in text and "The title screen" in text and "keep it plain" in text
         assert "A game about rest." in text and "Maya" in text and "--left-out" in text
-        assert all(item in text for item in prompt.PERSON_LIST)
+        assert all(item in text for item in prompt.words_of(None, ("person",)))
     assert "make test" in claude and "make test" not in codex
     assert "hooks claim" in codex and "hooks claim" not in claude
     # no list: the helper may propose one

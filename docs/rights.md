@@ -11,7 +11,7 @@ Some things are a person's to decide and some are an AI's. The team's **rights**
 - The gatekeeper's code for the two statements (parse, checks, writes, `current` read) and the hooks' code (matching, asking, telling). Those are the next two builds, from this page.
 - The Rights screen (the three-way switch for each line) and the queue's screen (the asks, with Allow once, Always for this team, No). The screens build draws them from this page.
 - The page server's signing routes for the two statements (drafts, challenge, sign). The screens build adds them, from this page.
-- Anything that makes the crew, the Notes assistant or the screens read the lines' switches (cards stop for a line the team flipped to `ai`, and so on). This piece defines the lines; it enforces only the floor (below) and the action classes through the hook.
+- Anything that makes the crew, the Notes assistant or the screens read the lines' switches (cards stop for a line the team flipped to `ai`, and so on). The overnight runner and Talk read the lines' switches (`docs/overnight.md`, `docs/talk.md`). This piece defines the lines; it enforces only the floor (below) and the action classes through the hook.
 
 ## The four classes, and `[drafts]`
 Every kind of record has one class: **person** (only a person's confirmed statement writes it: `[signed]`), **draft** (a helper writes it; it counts for nothing until a person's statement points at it), **logged** (a helper writes it and it stands; a person sees one line and can overturn it) and **checked** (a helper writes a claim with proof a program can test).

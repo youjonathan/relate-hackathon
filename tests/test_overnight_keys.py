@@ -158,7 +158,7 @@ def test_try_merge_refuses_a_branch_whose_history_holds_a_key_and_gives_a_card(t
     got = merge.try_merge(repo, "h1", "true", 5, tmp_path / "t.log", start=head.strip())
     assert got["merged"] is False and got["reason"] == merge.KEYS_REASON
     assert "private key" in got["card_question"] and "Claude token" not in got["card_question"]
-    assert got["card_why"] == prompt.PERSON_LIST[10]
+    assert got["card_why"] == prompt.line_words(None, "signin")
     assert not any(b in json.dumps(got) for b in bodies.values())
     assert git("rev-parse", "HEAD", cwd=repo) == head and not (tmp_path / "t.log").exists()
 

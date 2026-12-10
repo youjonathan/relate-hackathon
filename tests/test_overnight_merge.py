@@ -419,7 +419,7 @@ def test_a_branch_whose_history_holds_the_token_is_not_merged(tmp_path, monkeypa
     head = git("rev-parse", "HEAD", cwd=repo)
     got = merge.try_merge(repo, "h1", "true", 5, tmp_path / "t.log")
     assert got["merged"] is False and "token" in got["reason"] and SECRET not in str(got)
-    assert got["card_why"] == merge.prompt.PERSON_LIST[10] and got["card_why"].startswith("11.")
+    assert got["card_why"] == merge.prompt.line_words(None, "signin") and got["card_why"].startswith("Steps only")
     assert got["card_question"] and SECRET not in got["card_question"]
     assert git("rev-parse", "HEAD", cwd=repo) == head and not (tmp_path / "t.log").exists()
 
