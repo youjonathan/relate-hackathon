@@ -86,6 +86,8 @@ def draw(name, words, clips, tag=None):
         res["drew"][tag] = {"ok": False, "error": str(e)[:300]}
         return
     n = frames(out / (tag + ".mp4"))
+    if not still.is_file():   # `plain` is drawn by ffmpeg and makes no still of its own: take the frame at 1 s
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", "1", "-i", str(out / (tag + ".mp4")), "-frames:v", "1", str(still)], capture_output=True)
     res["drew"][tag] = {"ok": n == 60, "frames": n, "still_bytes": still.stat().st_size if still.is_file() else 0}
 words = "Emma swaps a shift in two taps."
 for name, clips in (("screen", [clip]), ("screen-tilt", [clip]), ("split", [clip, clip]), ("words", []), ("ending", [])):
