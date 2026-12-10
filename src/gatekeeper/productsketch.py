@@ -318,9 +318,9 @@ def _run(copy, version_id: str, signer: str, request: dict, main_parts: list[str
 
 def maybe_start(copy, data, person, claude_code: bool) -> None:
     """Start at most one background drawing for the newest current version this laptop's `person` signed that has no drawing
-    and no run: only when `person` is the version's signer (the name as recorded, compared without regard to capitals) and the assistant has a key or `claude_code` is true (never the
-    relay). Returns at once. A run that is running or finished is never started again; one that ended refused is not
-    retried."""
+    and no run: only when `person` is the version's signer (the name as recorded, compared without regard to capitals) and
+    the assistant has a key or `claude_code` is true (never the relay). Returns at once. A run that is running or finished is
+    never started again; one that ended refused is not retried."""
     if not person or not (assistant._key() or claude_code):
         return
     mine = [v for v in data._versions() if v["current"] and isinstance(v["signer"], str) and v["signer"].casefold() == person.casefold()]
