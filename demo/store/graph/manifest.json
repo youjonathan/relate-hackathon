@@ -1,5 +1,6 @@
 {
   "format_version": 5,
+<<<<<<< HEAD
   "next_node_id": 572,
   "next_rel_id": 1204,
   "checkpoint_lsn": 364,
@@ -11,10 +12,24 @@
       "id_hi": 262144,
       "rows": 572,
       "bytes": 36470
+=======
+  "next_node_id": 484,
+  "next_rel_id": 932,
+  "checkpoint_lsn": 278,
+  "commit_ts": 278,
+  "node_parts": [
+    {
+      "path": "nodes/0-262144-e886c537e753be26d2ee5a14f54b7643.parquet",
+      "id_lo": 0,
+      "id_hi": 262144,
+      "rows": 484,
+      "bytes": 30335
+>>>>>>> origin/land/cloud-3
     }
   ],
   "rel_parts": [
     {
+<<<<<<< HEAD
       "path": "relationships/0-262144-f8e66f78fdb2384d1375199b071049da.parquet",
       "id_lo": 0,
       "id_hi": 262144,
@@ -24,6 +39,17 @@
   ],
   "bytes_per_node": 63.75874125874126,
   "bytes_per_rel": 12.846345514950166,
+=======
+      "path": "relationships/0-262144-d4ec31ae9118fa864355bfa505e7d00b.parquet",
+      "id_lo": 0,
+      "id_hi": 262144,
+      "rows": 932,
+      "bytes": 11861
+    }
+  ],
+  "bytes_per_node": 62.675619834710744,
+  "bytes_per_rel": 12.726394849785407,
+>>>>>>> origin/land/cloud-3
   "codec": "parquet",
   "indexes": [
     {
@@ -109,6 +135,11 @@
     {
       "name": "item_id_File",
       "label": "File",
+      "property": "id"
+    },
+    {
+      "name": "item_id_GiveBack",
+      "label": "GiveBack",
       "property": "id"
     },
     {
@@ -269,6 +300,11 @@
     {
       "name": "item_id_Session",
       "label": "Session",
+      "property": "id"
+    },
+    {
+      "name": "item_id_SignIn",
+      "label": "SignIn",
       "property": "id"
     },
     {
@@ -505,6 +541,17 @@
         "relationship": false,
         "labels": [
           "File"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "item_id_GiveBack": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "GiveBack"
         ],
         "properties": [
           "id"
@@ -863,6 +910,17 @@
         ],
         "with_properties": []
       },
+      "item_id_SignIn": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "SignIn"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
       "item_id_Slip": {
         "kind": "Range",
         "relationship": false,
@@ -959,6 +1017,7 @@
       "item_id_Event": {},
       "item_id_Field": {},
       "item_id_File": {},
+      "item_id_GiveBack": {},
       "item_id_Handout": {},
       "item_id_Heard": {},
       "item_id_Helper": {},
@@ -991,6 +1050,7 @@
       "item_id_SaidBack": {},
       "item_id_ScoringLine": {},
       "item_id_Session": {},
+      "item_id_SignIn": {},
       "item_id_Slip": {},
       "item_id_SlipLine": {},
       "item_id_Taking": {},

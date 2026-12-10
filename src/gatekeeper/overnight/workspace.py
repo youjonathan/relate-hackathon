@@ -82,19 +82,25 @@ def recorded_commit(run: RunPaths) -> str | None:
     return commit if isinstance(commit, str) and commit else None
 
 
-def make_helper_worktree(kit: Kit, run: RunPaths, run_id: str, integration_branch: str, n: int, part: dict) -> dict:
+def make_helper_worktree(kit: Kit, run: RunPaths, run_id: str, integration_branch: str, n: int, part: dict,
+                         from_commit: str | None = None) -> dict:
     """Makes branch `overnight/<run id>/<nn>-<slug>` from the commit the run recorded for its integration branch
     (`recorded_commit`: its last merge commit, before any merge its first commit), never from where the branch
     points now, since something else may have moved it, and its worktree `<nn>-<slug>` under the run folder's
     `worktrees/`. With nothing recorded (no run folder yet) the branch's head is used. Returns {"branch",
     "worktree", "start_commit"}: `start_commit` is the commit the branch is made from, read before the helper
-    exists; the runner saves it in the helper's record, which a helper cannot write, as where the branch started."""
+    exists; the runner saves it in the helper's record, which a helper cannot write, as where the branch started.
+
+    `from_commit` (the work list, a part carried on: the tip of the branch it was given back on) is where the new
+    branch's files start, so the giving-back helper's state note is a file in the new helper's folder. It changes
+    nothing of `start_commit`: that stays the run's own commit, so every commit that came in through `from_commit`
+    is still read by the safety checks, which look at everything after `start_commit`."""
     name = helper_name(n, part)
     branch = f"overnight/{run_id}/{name}"
     worktree = run.worktrees / name
     recorded = recorded_commit(run)
     start_commit = git(kit.project, "rev-parse", f"{recorded or integration_branch}^{{commit}}")
-    git(kit.project, "worktree", "add", "-b", branch, str(worktree), start_commit)
+    git(kit.project, "worktree", "add", "-b", branch, str(worktree), from_commit or start_commit)
     return {"branch": branch, "worktree": worktree, "start_commit": start_commit}
 
 

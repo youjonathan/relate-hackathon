@@ -516,6 +516,17 @@ SHELF2_TEXT = ("The crew measured what switching keyboards costs: two taps a pas
                "in a while.")  # stand-in words (picks page)
 SHELF2_EMMA_WORDS = "Agreed. One paste is quicker with the normal paste button."  # the final mock's words
 SHELF2_JONATHAN_WORDS = "Good. So we pitch it for pasting a lot at once."  # the final mock's words
+# the compare exchange (the final mock's section 3): Jonathan picks the two reports on the shelf and asks; Talk answers from the
+# reports' own lines. The pick, the "Read both reports; no new research needed" line and the offer to write it up are kept in
+# Talk's own folder, not in the graph, so what the graph holds is the turn: his words, the answer, RESTS_ON each report.
+SHELF_COMPARE_WORDS = "Research the difference between these two reports. What changed?"  # stand-in words (picks page)
+SHELF_COMPARE_ANSWER = [  # stand-in words (picks page): the mock's two paragraphs, cut into the answer's sentences
+    "The first report named switching keyboards as a risk that could sink Clipboard.",
+    "The second measured it: two taps a paste, and a chore only for people who paste once in a while.",
+    "So the risk shrinks to one group, and the pitch moves: the first said win on no account and laptop copies; the second "
+    "adds pasting a lot at once.",
+    "Nothing in the second contradicts the first.",
+]
 # the follow-up's two notes: (key, job, time, title, summary, page, stance target); made up pages, so no address
 SHELF2_NOTES = [
     ("s-guide", "review-2", "11:19:30", "Apple's keyboard guide",
@@ -907,6 +918,24 @@ def record_followup(s: "Script", ids: dict, notes: dict, idea: str, version: str
     _quote(s, "emma", "one-paste", sections["What it means for the product"], SHELF2_ONE, SHELF2_EMMA_WORDS, turn)
     s.at("11:19:56")
     _turn(s, "jonathan", "pitch-lot", SHELF2_JONATHAN_WORDS, report, SHELF2_TITLE)
+    s.at("11:19:58")
+    record_compare(s, report)
+
+
+def record_compare(s: "Script", follow_up: str) -> None:
+    """11:19:58: Jonathan picks the first report and the follow-up on the shelf and asks Talk what changed. As the Talk side
+    writes a compare answer (`talkrecords.record_turn`): one answered turn by Jonathan, RESTS_ON each report, its sentences
+    each resting on both. No new research, so no run and no report."""
+    pair = [(CREW_REPORT, SHELF_TITLE), (follow_up, SHELF2_TITLE)]
+    turn_id = _eid("TalkTurn", "jonathan", "compare")
+    fields = talkrecords.fields_of({"at": s.clock, "by": "jonathan", "asked": SHELF_COMPARE_WORDS, "answered": True,
+                                    "rests_on": [{"kind": "ResearchReport", "item": i, "line": t} for i, t in pair],
+                                    "sentences": [{"text": t, "rests": [0, 1]} for t in SHELF_COMPARE_ANSWER]})
+    s.do("jonathan", {"action": "add_item", "kind": "TalkTurn", "item_id": turn_id,
+                      "fields": {k: v for k, v in fields.items() if k != "at"}})
+    s.do("jonathan", {"action": "add_link", "link": "ASKED", "from_id": _person_id(s), "to_id": turn_id})
+    for item, _ in pair:
+        s.do("jonathan", {"action": "add_link", "link": "RESTS_ON", "from_id": turn_id, "to_id": item})
 
 
 def _crew_ctx(s: "Script") -> dict:

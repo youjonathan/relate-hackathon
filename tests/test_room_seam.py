@@ -55,7 +55,7 @@ def test_on_the_route_answers_an_empty_list(example, monkeypatch):  # noqa: F811
 def test_the_kinds_file_holds_the_kind_and_the_link():
     team = kinds.load(TEAM)
     assert set(team.fields["Room"]) == {"tool", "reading", "left", "at"}
-    assert team.links["READ_ROOM"] == {("Agent", "Room")}
+    assert team.links["READ_ROOM"] == {("Agent", "Room"), ("SignIn", "Room")}   # a sign-in's readings (switch work_list)
     assert "Room" not in team.signed_kinds
 
 
