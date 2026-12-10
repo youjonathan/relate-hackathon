@@ -282,7 +282,7 @@ def test_pressing_merge_posts_and_shows_merging_and_a_refusal_shows_its_reason()
 
 def test_review_changes_goes_to_the_review_route():
     html = run(answer(agents=[agent()]))["screen"]
-    assert 'data-go="#/agents/run-1/1"' in html and "Review changes" in html
+    assert 'data-go="#/review/run-1/1"' in html and "Review changes" in html and "#/agents/run-1/1" not in html
 
 
 # ---- start ----
@@ -496,84 +496,19 @@ def test_the_screen_never_fills_in_a_stop_time_or_cap():
     assert 'data-f="until" value=""' in out["screen"] and 'data-f="cap" value=""' in out["screen"]
 
 
-# ---- the review ----
+# ---- the review (it is its own screen, tests/test_screen_review.py) ----
 
-DIFF = {"ok": True, "key": "run-1/1", "branch": "agent/run-1-1", "against": "allnighter/run-1",
-        "part": {"id": "p-cal", "title": "Calendar view", "note": "Shows every shift on a week grid.",
-                 "done_when": ["Shifts show on the grid", "A week can be changed"]},
-        "files": [{"path": "src/cal.py", "added": 12, "removed": 3}, {"path": EVIL + ".py", "added": 1, "removed": 0}],
-        "diff": "diff --git a/src/cal.py b/src/cal.py\n@@ -1,2 +1,3 @@\n context\n-old line\n+new line\n+" + EVIL, "cut": False}
-
-
-def review(diff=None, agents=None, steps=()):
-    return run(answer(agents=[agent(waiting=[{"id": "q", "question": "Which login?", "why_person": "A product choice.", "source": "s", "call": "c"}],
-                                    can_merge=True, merge_why_not=None)] if agents is None else agents),
-               hash_="#/agents/run-1/1", steps=steps,
-               extra={"/api/agents/run-1/1/diff": DIFF if diff is None else diff})
+def test_the_old_review_address_is_sent_to_the_review_of_a_part():
+    out = run_app(spec(answer(agents=[agent()]), hash_="#/agents/run-1/1"), SCREEN, "screen-review.js")
+    assert out["hash"] == "#/review/run-1/1"
+    assert "ag-rev" not in out["screen"]
 
 
-def test_the_review_fetches_the_diff_and_shows_the_plan_part_beside_the_files_and_lines():
-    out = review()
-    assert "/api/agents/run-1/1/diff" in out["fetched"]
-    html = out["screen"]
-    assert html.index("ag-rev-l") < html.index("Shows every shift on a week grid.") < html.index("ag-rev-r") < html.index("src/cal.py")
-    t = text(html)
-    assert "Calendar view" in t and "Shifts show on the grid" in t and "A week can be changed" in t
-    assert "Waiting for you" in t and "Which login?" in t and "On the current plan" in t
-    assert "src/cal.py" in t and "+12" in t and "−3" in t
-    assert re.search(r'<div class="ag-dl ag-dp">\+new line</div>', html) and re.search(r'<div class="ag-dl ag-dn">-old line</div>', html)
-    assert 'data-go="#/agents"' in html and "Back to Agents" in t
-    assert 'data-ag="merge" data-key="run-1/1"' in html
-    assert text(out["tb"]) == "Agents › Calendar view Pull an all-nighter"
-
-
-def test_the_review_shows_the_plans_done_when_list_whatever_the_diff_carries():
-    drafted = copy.deepcopy(PLAN)
-    drafted["parts"][0]["done_when"] = {"items": ["A helper drafted this"], "status": "draft"}
-    settings = dict(DIFF, part=dict(DIFF["part"], done_when=["Only the run's settings list"]))
-    ans = answer(agents=[agent()], plan=drafted)
-    t = text(run(ans, hash_="#/agents/run-1/1", extra={"/api/agents/run-1/1/diff": settings})["screen"])
-    assert "Done when (not accepted yet)" in t and "A helper drafted this" in t and "Only the run's settings list" not in t
-    late = copy.deepcopy(PLAN)   # a list accepted after the run started: the diff has none, the plan has it
-    late["parts"][0]["done_when"] = {"items": ["Accepted later"], "status": "accepted"}
-    t = text(run(answer(agents=[agent()], plan=late), hash_="#/agents/run-1/1",
-                 extra={"/api/agents/run-1/1/diff": dict(DIFF, part=dict(DIFF["part"], done_when=[]))})["screen"])
-    assert "Accepted later" in t and "not accepted yet" not in t
-
-
-def test_the_review_of_a_running_agent_with_no_files_says_the_changes_come_when_it_ends():
-    empty = dict(DIFF, files=[], diff="")
-    line = "Its changes show here once it ends: the run commits its work when the agent stops."
-    assert line in text(review(diff=empty)["screen"]) and "No file has changed yet" not in text(review(diff=empty)["screen"])
-    done = review(diff=empty, agents=[agent(state="done")])
-    assert line not in text(done["screen"]) and "No file has changed yet." in text(done["screen"])
-    assert line not in text(review()["screen"])
-
-
-def test_the_review_shows_untrusted_diff_text_as_text_and_says_when_the_diff_is_cut():
-    html = review()["screen"]
-    assert "<img" not in html and "&lt;img src=x onerror=alert(1)&gt;" in html
-    assert "The diff is cut here" not in html
-    assert "The diff is cut here" in text(review(diff=dict(DIFF, cut=True))["screen"])
-
-
-def test_the_review_asks_for_the_diff_again_when_the_agents_state_changes():
-    out = run_app(spec(answer(agents=[agent()]), hash_="#/agents/run-1/1", steps=[{"fire": 2000}],
-                       extra={"/api/agents/run-1/1/diff": DIFF}), SCREEN)
-    assert out["fetched"].count("/api/agents/run-1/1/diff") == 1
-    both = [answer(agents=[agent()]), answer(agents=[agent(state="done")])]
-    out = run_app(spec(both, hash_="#/agents/run-1/1", steps=[{"fire": 2000}, {"fire": 2000}],
-                       extra={"/api/agents/run-1/1/diff": DIFF}), SCREEN)
-    assert out["fetched"].count("/api/agents/run-1/1/diff") == 2
-
-
-def test_entering_the_review_from_the_list_fetches_the_diff_and_the_back_link_returns():
-    out = run(answer(agents=[agent()]), steps=[{"click": {"attrs": {"data-go": "#/agents/run-1/1"}}}],
-              extra={"/api/agents/run-1/1/diff": DIFF})
-    assert out["hash"] == "#/agents/run-1/1" and "/api/agents/run-1/1/diff" in out["fetched"]
-    back = run(answer(agents=[agent()]), steps=[{"click": {"attrs": {"data-go": "#/agents/run-1/1"}}}, {"click": {"attrs": {"data-go": "#/agents"}}}],
-               extra={"/api/agents/run-1/1/diff": DIFF})
-    assert back["hash"] == "#/agents" and "Start Claude Code" in text(back["screen"])
+def test_entering_the_review_from_the_card_goes_to_the_review_route():
+    out = run_app(spec(answer(agents=[agent()]), steps=[{"click": {"attrs": {"data-go": "#/review/run-1/1"}}}],
+                       extra={"/api/agents/run-1/1/diff": {"ok": True, "branch": "b", "against": "a", "files": [], "diff": "", "cut": False}}),
+                  SCREEN, "screen-review.js")
+    assert out["hash"] == "#/review/run-1/1" and "/api/agents/run-1/1/diff" in out["fetched"]
 
 
 # ---- two agents on one part ----
