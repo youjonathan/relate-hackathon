@@ -7,7 +7,7 @@ import re
 
 from test_screen_event import ITEMS, LINES, answer, run, text
 
-WHY = "Maya cut it at 2026-11-28T11:02:00Z"
+WHY = "Jonathan cut it at 2026-11-28T11:02:00Z"
 
 
 def row(html, attr, id_):
@@ -22,17 +22,17 @@ def outside_folds(html):
 
 def with_marks():
     lines = copy.deepcopy(LINES)
-    lines[0]["not_counting"] = [{"id": "c-old", "title": "Google sign-in", "why": WHY}]
+    lines[0]["not_counting"] = [{"id": "c-old", "title": "Account sign-in", "why": WHY}]
     items = copy.deepcopy(ITEMS)
-    items[0]["not_counting"] = [{"id": "c-old", "title": "Google sign-in", "why": WHY}]
-    items[1]["not_counting"] = [{"id": "c-old", "title": "Google sign-in", "why": WHY}]
+    items[0]["not_counting"] = [{"id": "c-old", "title": "Account sign-in", "why": WHY}]
+    items[1]["not_counting"] = [{"id": "c-old", "title": "Account sign-in", "why": WHY}]
     return answer(lines=lines, items=items)
 
 
 def test_a_scoring_lines_does_not_count_line_sits_in_its_row_under_what_answers_it_not_in_the_fold():
     html = run(with_marks())["screen"]
     r = row(html, "data-line", "line-1")
-    said = 'A mark on “Google sign-in” does not count: Maya cut it at 28 Nov, 11:02.'
+    said = 'A mark on “Account sign-in” does not count: Jonathan cut it at 28 Nov, 11:02.'
     assert said in text(outside_folds(r)), text(r)
     assert r.index("answers it.") < r.index("does not count") < r.index("The contest’s words")
     folded = "".join(re.findall(r"<details.*?</details>", r, flags=re.S))
@@ -46,7 +46,7 @@ def test_a_required_items_does_not_count_line_sits_in_its_row_whatever_its_fold_
         r = row(html, "data-item", id_)
         assert "does not count" in text(outside_folds(r)), id_
         assert "does not count" not in "".join(re.findall(r"<details.*?</details>", r, flags=re.S)), id_
-    assert "Shown by “Open the calendar”, worked." in text(row(html, "data-item", "item-1"))
+    assert "Shown by “Paste from the keyboard row”, worked." in text(row(html, "data-item", "item-1"))
 
 
 def test_a_row_with_no_mark_that_does_not_count_draws_no_extra_line():

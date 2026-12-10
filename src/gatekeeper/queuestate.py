@@ -306,7 +306,7 @@ def _name(text) -> str:
 
 
 def _side_words(side: dict) -> str:
-    """`Priya's helper added "sqlalchemy" and created "src/db.py" for Reminders`."""
+    """`Emma's helper added "sqlalchemy" and created "src/db.py" for Pins`."""
     who = f"{_name(hooks.person_name(side['person']))}'s helper" if side.get("person") else "A helper"
     things = sorted(side.get("things") or [], key=lambda t: t.get("kind") != "dependency")   # libraries first
     shown, more = things[:SIDE_NAMES], max(0, len(things) - SIDE_NAMES)

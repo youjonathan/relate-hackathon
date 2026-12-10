@@ -31,6 +31,10 @@ program refused is still a call), then gives its answer. After a look-back, a lo
 not hold: one sentence citing it and, with a product state, a change that adds a part with those words, its
 reason "<Name> said at <HH:MM>: “<words>”". `reply` may be a function of the request body.
 
+A sorting of a helper's question (the user message holds `<helper_question>`) is answered with `reply` (a dict, or a
+function of the request body, so a test can make it point at chosen ids, an invalid id, a team key, nothing, or carry
+its own sentence in an extra field) and by default points at nothing: `{"plan_lines": [], "team_line": null}`.
+
 When the request's schema has `team_call` or `decided`, every answer carries them with `is` and `wants` false and
 empty fields, unless the test's `reply` holds its own.
 
@@ -245,7 +249,8 @@ class StandIn:
         if path != "/v1/messages" or not isinstance(body, dict):
             return 404, b"{}"
         content = body.get("messages", [{}])[0].get("content", "")
-        if "<asked>" not in content:
+        helper = "<helper_question>" in content   # the talk box's sorting of a helper's question (talkanswers.py)
+        if "<asked>" not in content and not helper:
             return 400, json.dumps({"type": "error", "error": {"message": "not a talk request"}}).encode()
         m = self.mode
         if m in ("401", "429", "500"):
@@ -256,7 +261,7 @@ class StandIn:
             return 200, json.dumps(message('{"answered": tr', stop="max_tokens")).encode()
         if m == "garbage":
             return 200, b"<html>"
-        step = self.look_step(body)
+        step = None if helper else self.look_step(body)
         if step is not None:
             return 200, json.dumps(step).encode()
         schema = (body.get("output_config") or {}).get("format", {}).get("schema")
@@ -264,6 +269,8 @@ class StandIn:
             answer = self.reply(body)
         elif self.reply is not None:
             answer = self.reply
+        elif helper:
+            answer = {"plan_lines": [], "team_line": None}
         else:
             answer = earlier_line(body, rules(content, schema)) if self.look else rules(content, schema)
         props = (schema or {}).get("properties") or {}

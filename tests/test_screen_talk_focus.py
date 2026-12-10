@@ -33,7 +33,7 @@ window.__el = window.__make(); window.__swallow = function () { return new Promi
 
 
 def spec_feed(*extra):
-    box = msg("h", "Theo's laptop can take Groundwork. Hand it over?", buttons=[reply_btn("go", "Hand it over")],
+    box = msg("h", "Matthew's laptop can take Groundwork. Hand it over?", buttons=[reply_btn("go", "Hand it over")],
               edit={"label": "Brief for the helper", "text": "Write the setup steps.", "max": 2000})
     return feed(box, *extra)
 

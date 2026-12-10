@@ -1,0 +1,11 @@
+helper = "jonathan"
+version = 1
+key = "xuAnk7YNO/x4iwwaktiNot7AiTlIOWpO/4eYP/6CWXQ="
+copy = "jonathan"
+passkey = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEmk-s-lsTP0OFHVMNcwfxDQL5oMnTTyV4vit9IinDEZKul_MOpwdTqlk8Ns5mLExRmCU8i1YOdwzi1WvDdQy7aQ"
+credential = "4t9a4KQqea8bma6i5dvUBw"
+origin = "http://localhost:8765"
+allow = [
+  "add Choice (text, title)",
+  "link Choice NEEDS Choice",
+]

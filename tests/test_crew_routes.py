@@ -52,7 +52,7 @@ def free_port(start=8800) -> int:
 class Page:
     """One page server subprocess on a world's copy, noted by its process id."""
 
-    def __init__(self, world, script=None, person="maya", env=None, claude=CLAUDE, project=None):
+    def __init__(self, world, script=None, person="jonathan", env=None, claude=CLAUDE, project=None):
         self.world, self.port = world, free_port()
         e = {**ENV, "HOME": str(world.tmp / "home"), "RELATE_NO_BROWSER": "1", "RELATE_CREW_CLAUDE": claude,
              **(stand_in_env(world, script) if script is not None else {}), **(env or {})}
@@ -201,17 +201,17 @@ def test_the_reasons_for_kinds_and_for_an_idea_that_cannot_be_researched(world, 
         from gatekeeper.demostate import Reader
         reader = Reader(data.conn)
         monkeypatch.setattr(crew, "kinds_allow_crew", lambda kinds: False)
-        why, _ = crewwrites._reason(world.laptop, data.kinds, reader, "maya", False)
+        why, _ = crewwrites._reason(world.laptop, data.kinds, reader, "jonathan", False)
         assert why == "this copy's kinds have no research runs, so the crew cannot run; take the newer kinds file"
         monkeypatch.undo()
         for said, expect in (("this copy has no idea yet, so there is nothing for the crew to research", "no idea yet"),
                              ("the idea i1 has no current version (nobody has confirmed one), so there is nothing for the crew to research", "no current version"),
                              ("this copy has more than one idea (a, b): give idea=ID", "crew DIR --idea ID")):
             monkeypatch.setattr(crew, "read_context", lambda reader, idea=None, said=said: (_ for _ in ()).throw(crew.CrewError(said)))
-            why, _ = crewwrites._reason(world.laptop, data.kinds, Reader(data.conn), "maya", False)
+            why, _ = crewwrites._reason(world.laptop, data.kinds, Reader(data.conn), "jonathan", False)
             assert expect in why, why
             monkeypatch.undo()
-        why, _ = crewwrites._reason(world.laptop, data.kinds, Reader(data.conn), "maya", True)
+        why, _ = crewwrites._reason(world.laptop, data.kinds, Reader(data.conn), "jonathan", True)
         assert "already running" in why
 
 
@@ -265,7 +265,7 @@ def test_a_run_through_the_routes_is_read_while_it_runs_and_then_as_a_report(wor
     ready(world, ups)
     project = world.tmp / "project"
     project.mkdir()
-    (project / "app.py").write_text("print('hi')\n")
+    (project / "clipboard.py").write_text("print('hi')\n")
     p = page(slow(FULL, 8), project=project)
     if True:
         began = time.monotonic()
@@ -276,7 +276,7 @@ def test_a_run_through_the_routes_is_read_while_it_runs_and_then_as_a_report(wor
         wait_for(lambda: list((world.tmp / "crew").glob("researchrun-*/state.json")), "the run's state file")
         state = json.loads((run_folder(world) / "state.json").read_text())
         run_id = state["run"]
-        assert state["run"] == run_id and state["pid"] == answer["pid"] and state["person"] == "maya"
+        assert state["run"] == run_id and state["pid"] == answer["pid"] and state["person"] == "jonathan"
         assert state["rules"] == {"minutes": 2.0, "cap_usd": 5.0, "rounds": 1, "saturation_rounds": 2, "model": "opus"}
         wait_for(lambda: starts(world, "judge"), "the judge's call")
         assert str(project) in starts(world, "judge")[0]["argv"] and "opus" in starts(world, "judge")[0]["argv"]
@@ -284,7 +284,7 @@ def test_a_run_through_the_routes_is_read_while_it_runs_and_then_as_a_report(wor
         live = wait_for(lambda: (lambda r: r if r["runs"] and r["runs"][0]["jobs"][0]["status"] == "done" else None)(p.research()), "a job done")
         [run] = live["runs"]
         assert run["id"] == run_id and run["running"] is True and run["here"] is True and run["report"] is None
-        assert run["idea"] == IDEA and run["version"] == V1 and run["started_by"] == "maya" and run["at"].endswith("Z")
+        assert run["idea"] == IDEA and run["version"] == V1 and run["started_by"] == "jonathan" and run["at"].endswith("Z")
         assert run["rules"] == {"minutes": 2.0, "cap_usd": 5.0, "rounds": 1, "saturation": 2, "model": "opus"}
         assert run["round"] == 1 and isinstance(run["cost_usd"], float)
         by = {j["name"]: j for j in run["jobs"]}
@@ -314,17 +314,17 @@ def test_a_run_through_the_routes_is_read_while_it_runs_and_then_as_a_report(wor
             assert all(set(g) == {"id", "title"} and g["title"] for g in sug["goes"])
             assert sug["based_on"] and all(n["title"] == notes[n["id"]] for n in sug["based_on"])
         [mark] = run["report"]["marks"]
-        assert mark["thing"] == {"id": CAL, "kind": "Choice", "name": "Calendar view"}
+        assert mark["thing"] == {"id": CAL, "kind": "Choice", "name": "Background saver"}
         assert mark["target"] == {"id": LN1, "kind": "ScoringLine", "name": "Creativity"} and mark["why"]
         out = crew_screen(done)
         t = screen_text(out["screen"])
         assert "The crew’s report" in t and "checklists done" in t and "Open in New change" in t and "Change 1: do the one thing well." in t
         # the Event screen shows the drafted marks from the same real answers
         event = p.call("GET", "/api/event")[1]
-        out = run_app({"hash": "#/event", "person": "maya", "answers": {"/api/event": event, "/api/research": done, "/api/switches": {"research": True},
+        out = run_app({"hash": "#/event", "person": "jonathan", "answers": {"/api/event": event, "/api/research": done, "/api/switches": {"research": True},
                                                                        "/api/assistant": {"source": "none", "model": "m", "relay_host": None}}, "steps": []}, EVENT_SCREEN)
         t = screen_text(out["screen"])
-        assert "Marks drafted by the crew’s judge" in t and "Calendar view" in t and "Creativity" in t and "the calendar is the idea" in t, t[-600:]
+        assert "Marks drafted by the crew’s judge" in t and "Background saver" in t and "Creativity" in t and "the background saver is the idea" in t, t[-600:]
         assert "Confirm 1 mark" in t
 
 

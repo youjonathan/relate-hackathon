@@ -1171,11 +1171,13 @@ SENTENCES = (
      "to make helpers record the choices they make"))
 
 
-def offer_sentences(project: Path, state: dict, which=SENTENCES, filename: str = "CLAUDE.md", suffix: str = "") -> bool:
+def offer_sentences(project: Path, state: dict, which=SENTENCES, filename: str = "CLAUDE.md", suffix: str = "",
+                    answer: str | None = None) -> bool:
     """Once per project and sentence (each answer kept in `state` under its key: "added", "declined" or
     "present"): show the standing sentences not yet answered and ask once to put them in the project's
     `filename` (`CLAUDE.md`, or Codex's `AGENTS.md` with `suffix` "_agents" on the keys). Only yes or y adds them, each as its own paragraph, touching nothing else. True when
-    `state` changed. Needs a terminal to ask; without one it asks nothing and keeps nothing."""
+    `state` changed. Needs a terminal to ask; without one it asks nothing and keeps nothing. An `answer` ("yes" or
+    "no") is used as if typed, with or without a terminal, and nothing is asked."""
     todo = [item for item in which if not state.get(item[0] + suffix)]
     if not todo:
         return False
@@ -1195,7 +1197,7 @@ def offer_sentences(project: Path, state: dict, which=SENTENCES, filename: str =
     todo = [item for item in todo if not state.get(item[0] + suffix)]
     if not todo:
         return changed
-    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+    if answer is None and not (sys.stdin.isatty() and sys.stdout.isatty()):
         for _key, sentence, _label, _intro, why in todo:
             say(f"Not asked (no terminal): {why}, add this sentence to {path}: {sentence}")
         return changed
@@ -1205,7 +1207,7 @@ def offer_sentences(project: Path, state: dict, which=SENTENCES, filename: str =
         say(f"  {sentence}")
     what = "these sentences" if many else "this sentence"
     verb = f"Add {what} to" if text is not None else f"Create the file and add {what} to"
-    if ask(f"{verb} {path}? (yes/no) ").lower() not in ("yes", "y"):
+    if (answer if answer is not None else ask(f"{verb} {path}? (yes/no) ")).lower() not in ("yes", "y"):
         for key, *_ in todo:
             state[key + suffix] = "declined"
         say(f"Nothing was added. To add {'them' if many else 'it'} by hand later, put "
@@ -1429,7 +1431,7 @@ def run(args) -> int:
         raise StartError(f"{home.root} belongs to the project at {saved.get('project')}; nothing was changed")
     if person is None:
         need_terminal("ask your name")
-        person = ask(f"Your name, for the signature on your changes (lowercase, like maya): ")
+        person = ask(f"Your name, for the signature on your changes (lowercase, like jonathan): ")
     person = check_person(person)
     if args.key_fingerprint is not None and args.github is None:
         raise StartError("--key-fingerprint goes with --github; nothing was changed")

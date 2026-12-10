@@ -3,40 +3,40 @@
 Two AI helpers on one team can do the same thing twice without knowing: each laptop sets up the database its own way, with its own library and its own file. This feature records what each helper adds and creates, tells the other helpers about it at their next step, and puts one question to a person when two helpers have added different things of the same kind. No helper ever drops another helper's work; a person decides. The code is in `src/gatekeeper/alreadybuilt.py` (the switch, the manifests, the categories, the text a helper hears, and the hook side that records and hears), `builtstate.py` (the read-only graph reads), `queuestate.py` (the card) and small additions in `hooks.py` and `always_on.py`.
 
 ## One story, start to end
-The team is the shop's: Priya's helper works on the part "Reminders" and Theo's helper on "Shift tables", on two laptops. The `built` switch is on.
+The team is the shop's: Emma's helper works on the part "Laptop link" and Matthew's helper on "History", on two laptops. The `built` switch is on.
 
-1. Priya's helper adds `sqlalchemy` to `requirements.txt` and creates `src/db.py`. After each of those two tool calls its hook records it under the task it took for Reminders: the work ADDED the dependency `pypi:sqlalchemy` and CREATED the file `src/db.py`.
-2. Theo's helper's next step. Its hook asks its gatekeeper what the other helpers built and adds this to what the helper reads:
+1. Emma's helper adds `sqlalchemy` to `requirements.txt` and creates `src/db.py`. After each of those two tool calls its hook records it under the task it took for Laptop link: the work ADDED the dependency `pypi:sqlalchemy` and CREATED the file `src/db.py`.
+2. Matthew's helper's next step. Its hook asks its gatekeeper what the other helpers built and adds this to what the helper reads:
 
 ```
 From the team's other helpers since this helper last heard:
-- "sqlalchemy", a database library, was added by Priya's helper "shop-1a2b3c4d" for Reminders.
-- "src/db.py" was created by Priya's helper "shop-1a2b3c4d" for Reminders.
+- "sqlalchemy", a database library, was added by Emma's helper "shop-1a2b3c4d" for Laptop link.
+- "src/db.py" was created by Emma's helper "shop-1a2b3c4d" for Laptop link.
 ```
 
-   Theo's helper uses them. It is told once; the next step says nothing more about these two.
-3. Both helpers edit `src/app.py`. The helper that edits second records it, and at their next steps each hears the other named. Theo's helper:
+   Matthew's helper uses them. It is told once; the next step says nothing more about these two.
+3. Both helpers edit `src/clipboard.py`. The helper that edits second records it, and at their next steps each hears the other named. Matthew's helper:
 
 ```
-- Your task, Shift tables, changes "src/app.py", which Priya's helper "shop-1a2b3c4d" (for Reminders) also changes.
+- Your task, History, changes "src/clipboard.py", which Emma's helper "shop-1a2b3c4d" (for Laptop link) also changes.
 ```
 
-   Priya's helper hears the same line the other way round: `Your task, Reminders, changes "src/app.py", which Theo's helper "shop-5e6f7a8b" (for Shift tables) also changes.`
-4. Theo's helper adds `peewee` anyway. At their next steps both helpers hear one line, since one pair of work is one fact. Theo's helper:
+   Emma's helper hears the same line the other way round: `Your task, Laptop link, changes "src/clipboard.py", which Matthew's helper "shop-5e6f7a8b" (for History) also changes.`
+4. Matthew's helper adds `peewee` anyway. At their next steps both helpers hear one line, since one pair of work is one fact. Matthew's helper:
 
 ```
-- Your task, Shift tables, added "peewee", and Priya's helper "shop-1a2b3c4d" (for Reminders) added "sqlalchemy" and created "src/db.py": both are about the database. A person on the team is asked whether they are the same thing.
+- Your task, History, added "peewee", and Emma's helper "shop-1a2b3c4d" (for Laptop link) added "sqlalchemy" and created "src/db.py": both are about the database. A person on the team is asked whether they are the same thing.
 ```
 
-   Priya's helper hears `Your task, Reminders, added "sqlalchemy" and created "src/db.py", and Theo's helper "shop-5e6f7a8b" (for Shift tables) added "peewee": both are about the database. A person on the team is asked whether they are the same thing.`
+   Emma's helper hears `Your task, Laptop link, added "sqlalchemy" and created "src/db.py", and Matthew's helper "shop-5e6f7a8b" (for History) added "peewee": both are about the database. A person on the team is asked whether they are the same thing.`
 5. The same moment, a card appears in the queue's "Your turn" panel for each person (kept by the queue, so each person answers or leaves it for themselves):
 
 ```
-Is this the same thing? Priya's helper added "sqlalchemy" and created "src/db.py" for Reminders, and Theo's helper added "peewee" for Shift tables. Both are about the database.
+Is this the same thing? Emma's helper added "sqlalchemy" and created "src/db.py" for Laptop link, and Matthew's helper added "peewee" for History. Both are about the database.
 ```
 
-   Its reason line is "Whether two helpers' work is the same thing is the team's call". Priya presses "Same thing: make a change", New change opens, and she writes the change that says which one stays; both helpers hear it as they hear any change. Had she pressed "Not the same", the card would have left her queue and nothing else would have changed. When both helpers had added libraries only, the card ends "Both are database libraries."
-6. A third helper, on the part "Settings page", creates `src/pages/about.py` and edits `src/ui.py`. Neither file is one Priya's or Theo's helper also touched, and neither is the kind of file all helpers share (see "Which created files count as shared"). Nobody hears anything about it, and Priya's and Theo's helpers' blocks of lines stay as they were.
+   Its reason line is "Whether two helpers' work is the same thing is the team's call". Emma presses "Same thing: make a change", New change opens, and she writes the change that says which one stays; both helpers hear it as they hear any change. Had she pressed "Not the same", the card would have left her queue and nothing else would have changed. When both helpers had added libraries only, the card ends "Both are database libraries."
+6. A third helper, on the part "Settings page", creates `src/pages/about.py` and edits `src/ui.py`. Neither file is one Emma's or Matthew's helper also touched, and neither is the kind of file all helpers share (see "Which created files count as shared"). Nobody hears anything about it, and Emma's and Matthew's helpers' blocks of lines stay as they were.
 
 ## The switch
 `src/gatekeeper/app/switches.json` has `"built": false`. `alreadybuilt.switched_on()` reads it by the rule of `pageserver.switches()`: the file's line, then every name in `RELATE_SWITCHES_ON` turned on (`RELATE_SWITCHES_ON=built`); a file that cannot be read switches nothing on. It is a copy of that rule in our own module.
@@ -61,14 +61,14 @@ After a tool call, after the hook has recorded the changed files, with the switc
 - The hook asks `up` with `{"op": "built", "agent": id, "since": n}`, once for each hook run: recording and hearing share the one answer, and only `record` mode asks with `"facts": false` and gets only whether it may record (`tell` and `stop` modes ask for the facts and share that one answer with the recording). An `up` that does not know the question gives no block and records nothing; the hook says once on stderr that `up` needs a restart. A slow or lost answer costs the hook nothing else: the block adds nothing, nothing is marked told, and the hook's other text is unchanged.
 - A block is one heading line, at most four fact lines, and at most one "And N more" line, such as `And 3 more: 2 shared files and 1 library.`. Every fact counted in the block, shown or in "And N more", is told once and never again, and a same-kind line marks as told only the things it names (at most two on a side): the other things of that pair keep lines of their own in the same block, shown or counted in "And N more", and like every fact there are told once. A pair that lands only in "And N more" names nothing, so none of its things is marked told; the keys are kept per Agent in the session state as `told_built` (the newest 2,000). No new facts, no block.
 - The order is: same kind, then same file, then libraries, then files; newest first inside each. A same-kind line is one for each pair of pieces of work and category, however many things each side added.
-- The lines state facts and give no order. Library and file names are shown cleaned to one line and cut to 40 characters, part titles as the opening sentence shows them; the time is not given. A person's name starts with a capital: "Priya's helper". Without a person the line says `the helper "x"`; without parts it drops the "for ..." words; several tasks of the listener read "Your tasks, A and B, change ...". A created file in a same-kind line reads `created "src/auth/login.py"` where a library reads `added "sqlalchemy"`; a side with several things names at most two, then "and N more". When every thing on both sides is a library the line ends "both are database libraries", else "both are about the database" (the words below).
+- The lines state facts and give no order. Library and file names are shown cleaned to one line and cut to 40 characters, part titles as the opening sentence shows them; the time is not given. A person's name starts with a capital: "Emma's helper". Without a person the line says `the helper "x"`; without parts it drops the "for ..." words; several tasks of the listener read "Your tasks, A and B, change ...". A created file in a same-kind line reads `created "src/auth/login.py"` where a library reads `added "sqlalchemy"`; a side with several things names at most two, then "and N more". When every thing on both sides is a library the line ends "both are database libraries", else "both are about the database" (the words below).
 - A helper's own work is never told to it, and an inner helper shares its session's Work, so it is not an "other" either. Neither is an Agent that works for the same person as the listener and whose Work serves a part the listener's Work serves: a person's own helpers on one part, including a new session started in the same folder after `/clear`, are that person's to sort out, and the Agents screen marks two agents on one part. An Agent with no person is never "the same person".
 
 ## Which created files count as shared
 A file another helper created is told when (a) that helper's work serves a part this helper's work serves, or (b) the file has a category, or (c) it is a file all work tends to share: its name (without the extension) or its folder's name, lower-cased with `-`, `_`, `.` and spaces removed, is one of `config`, `settings`, `constants`, `utils`, `util`, `helpers`, `common`, `shared`, `lib`, `core`, `types`; or it is `Dockerfile`, `docker-compose.yml`, `docker-compose.yaml`, `compose.yaml`, `compose.yml`, `Makefile`, `.env.example`, `tsconfig.json`, or a `vite.config.*`, `next.config.*` or `tailwind.config.*`. Any other file another helper created on another part is not told, which keeps two helpers on different parts quiet. A lock file (`package-lock.json`, `npm-shrinkwrap.json`, `yarn.lock`, `pnpm-lock.yaml`, `bun.lockb`, `bun.lock`, `poetry.lock`, `uv.lock`, `Pipfile.lock`, `pdm.lock`, `Cargo.lock`, `go.sum`) is never told as a created shared file and never as a file both changed. A file that two helpers each changed is told as "also changes", except manifests: what was added to a manifest is told as libraries, and two helpers each adding to their own `requirements.txt` is ordinary.
 
 ## The categories
-"The same kind of thing" is one table in `alreadybuilt.CATEGORIES`. A library is in a category by its name (some by prefix, shown with `*`); a created file by its name without the extension, or its folder's name, matching a file word after the lower-casing above (`src/auth/login.py` and `app/sign_in.tsx` are sign-in; `src/db_helpers.py` is nothing). Only created files get a category. The folder only decides whether a file is told as shared: `src/db/reminders.py` is told. For pairing, a created file's category comes from its own name alone, so `src/db/reminders.py` and `src/db/shifts.py` are no pair, while `src/auth.py` and `app/login.tsx` are. `signup` is no file word: login and signup are two parts of one sign-in.
+"The same kind of thing" is one table in `alreadybuilt.CATEGORIES`. A library is in a category by its name (some by prefix, shown with `*`); a created file by its name without the extension, or its folder's name, matching a file word after the lower-casing above (`src/auth/login.py` and `app/sign_in.tsx` are sign-in; `src/db_helpers.py` is nothing). Only created files get a category. The folder only decides whether a file is told as shared: `src/db/pins.py` is told. For pairing, a created file's category comes from its own name alone, so `src/db/pins.py` and `src/db/history.py` are no pair, while `src/auth.py` and `app/login.tsx` are. `signup` is no file word: login and signup are two parts of one sign-in.
 
 | Category | A helper hears | A person reads | Libraries (pypi, npm) | File words |
 | --- | --- | --- | --- | --- |

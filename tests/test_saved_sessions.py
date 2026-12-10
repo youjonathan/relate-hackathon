@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SESSIONS = ROOT / "demo" / "sessions"
 MAKE_STORE = ROOT / "demo" / "store" / "make_store.py"
 # The copy each committed store was made from; the real session's copy name is added the day it is saved.
-STORE_COPY = {"example": "maya"}
+STORE_COPY = {"example": "jonathan"}
 FOUND = sorted(p.parent.name for p in SESSIONS.glob("*/session.toml"))
 
 
@@ -91,21 +91,21 @@ def test_make_store_makes_a_store_of_any_saved_session(tmp_path):
     shutil.copytree(SESSIONS / "example", saved)
     out = tmp_path / "out" / "graph"
     before = _demo_hash()
-    run = subprocess.run([sys.executable, str(MAKE_STORE), "--session", str(saved), "--copy", "maya", "--to", str(out)],
+    run = subprocess.run([sys.executable, str(MAKE_STORE), "--session", str(saved), "--copy", "jonathan", "--to", str(out)],
                          cwd=ROOT, capture_output=True, text=True, env={**__import__("os").environ, "PYTHONPATH": str(ROOT / "src"), "DO_NOT_TRACK": "1"})
     assert run.returncode == 0, run.stdout + run.stderr
     assert not list(out.rglob(".cypherlite.writer")) and list(out.rglob(".cypherlite.lock"))
     make = _make_store()
     with tempfile.TemporaryDirectory(prefix="saved-session-") as tmp:
-        diff = differences(out, make.play_session(saved, "maya", Path(tmp)), make.dump)
+        diff = differences(out, make.play_session(saved, "jonathan", Path(tmp)), make.dump)
     assert not diff, "\n".join(diff[:6])
     assert _demo_hash() == before
 
 
 @pytest.mark.parametrize("args", [
-    ["--session", "NOPE", "--copy", "maya", "--to", "OUT"],
+    ["--session", "NOPE", "--copy", "jonathan", "--to", "OUT"],
     ["--session", "EXAMPLE", "--copy", "nobody", "--to", "OUT"],
-    ["--session", "EXAMPLE", "--copy", "maya"],
+    ["--session", "EXAMPLE", "--copy", "jonathan"],
 ])
 def test_make_store_refuses_a_bad_session_or_copy_with_one_line(args, tmp_path):
     out = tmp_path / "out"
@@ -120,7 +120,7 @@ def test_make_store_refuses_a_bad_session_or_copy_with_one_line(args, tmp_path):
 @pytest.mark.parametrize("to", ["demo/store", "demo/sessions", "demo/sessions/example", "demo", ".", "demo/store/make_store.py"])
 def test_make_store_refuses_a_to_that_holds_the_sessions_or_itself(to):
     before = _demo_hash()
-    run = _run_make_store("--session", str(SESSIONS / "example"), "--copy", "maya", "--to", to)
+    run = _run_make_store("--session", str(SESSIONS / "example"), "--copy", "jonathan", "--to", to)
     assert run.returncode == 1 and len(run.stdout.strip().splitlines()) == 1, run.stdout + run.stderr
     assert _demo_hash() == before
 
@@ -129,12 +129,12 @@ def test_make_store_refuses_a_to_that_is_not_a_relate_store(tmp_path):
     other = tmp_path / "notes"
     other.mkdir()
     (other / "keep.txt").write_text("mine")
-    run = _run_make_store("--session", str(SESSIONS / "example"), "--copy", "maya", "--to", str(other))
+    run = _run_make_store("--session", str(SESSIONS / "example"), "--copy", "jonathan", "--to", str(other))
     assert run.returncode == 1 and len(run.stdout.strip().splitlines()) == 1, run.stdout + run.stderr
     assert (other / "keep.txt").read_text() == "mine"
     afile = tmp_path / "a.txt"
     afile.write_text("x")
-    run = _run_make_store("--session", str(SESSIONS / "example"), "--copy", "maya", "--to", str(afile))
+    run = _run_make_store("--session", str(SESSIONS / "example"), "--copy", "jonathan", "--to", str(afile))
     assert run.returncode == 1 and afile.read_text() == "x"
 
 
@@ -143,7 +143,7 @@ def test_make_store_refuses_a_to_inside_a_copy_folder(tmp_path):
     (copy / "graph" / ".relate").mkdir(parents=True)
     (copy / "copy.toml").write_text("name = 'throwaway'\n")
     (copy / "graph" / ".relate" / "keep.txt").write_text("mine")
-    run = _run_make_store("--session", str(SESSIONS / "example"), "--copy", "maya", "--to", str(copy / "graph"))
+    run = _run_make_store("--session", str(SESSIONS / "example"), "--copy", "jonathan", "--to", str(copy / "graph"))
     assert run.returncode == 1 and len(run.stdout.strip().splitlines()) == 1, run.stdout + run.stderr
     assert (copy / "graph" / ".relate" / "keep.txt").read_text() == "mine"
     assert (copy / "copy.toml").exists()
@@ -152,6 +152,6 @@ def test_make_store_refuses_a_to_inside_a_copy_folder(tmp_path):
 def test_make_store_replaces_an_earlier_store(tmp_path):
     out = tmp_path / "graph"
     for _ in range(2):
-        run = _run_make_store("--session", str(SESSIONS / "example"), "--copy", "maya", "--to", str(out))
+        run = _run_make_store("--session", str(SESSIONS / "example"), "--copy", "jonathan", "--to", str(out))
         assert run.returncode == 0, run.stdout + run.stderr
         assert (out / ".relate").is_dir()

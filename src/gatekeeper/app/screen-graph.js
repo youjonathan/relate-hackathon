@@ -86,7 +86,7 @@
     if (n.go) words.push(n.go + ' carried on');
     if (n.notHeard) words.push(n.notHeard + ' not heard yet');
     if (n.cannot) words.push(n.cannot + ' cannot hear');
-    var h = '<div style="font:700 15px/20px var(--font-heading);letter-spacing:-.01em;margin:10px 0 8px">' +
+    var h = '<div style="font:var(--weight-heading) 15px/20px var(--font-heading);letter-spacing:-.01em;margin:10px 0 8px">' +
       esc(ver.sentence) + '</div>';
     if (ver.signer) {
       var signer = U.personName(ver.signer);
@@ -155,7 +155,7 @@
     var p = row.path;
     var rec = helperRecord(ctx, p.helper);
     var person = U.ownerOf(rec);
-    var h = '<div style="display:flex;align-items:center;gap:8px;font:700 15px/20px var(--font-heading);margin:10px 0 8px">' +
+    var h = '<div style="display:flex;align-items:center;gap:8px;font:var(--weight-heading) 15px/20px var(--font-heading);margin:10px 0 8px">' +
       avatar(U.helperLetter({ person: person, name: p.name })) + esc(p.name) + '</div>';
     var pill, secs = '';
     if (row.kind === 'late') {

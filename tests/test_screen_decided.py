@@ -18,12 +18,12 @@ App.signDraft = function (id, shown) {
 };
 """
 HELPER = {"agent": "agent-laptop-89abcdef01234567", "name": "project 1a2b3c4d", "program": "claude-code", "laptop": "laptop"}
-LEFT = {"id": "decided-laptop-0123456789abcdef", "type": "left out", "chose": "the calendar link", "why": "Reminders go out by text only",
-        "over": "Reminders by text and calendar link", "at": "2026-12-05T18:04:09Z", "helper": HELPER,
-        "task": {"work": "work-laptop-1a2b3c4d", "title": "reminder texts"}, "overturned": None}
+LEFT = {"id": "decided-laptop-0123456789abcdef", "type": "left out", "chose": "the account check", "why": "Copies pass to the laptop only",
+        "over": "Laptop link with an account check", "at": "2026-12-05T18:04:09Z", "helper": HELPER,
+        "task": {"work": "work-laptop-1a2b3c4d", "title": "laptop link"}, "overturned": None}
 CHOSE = {"id": "decided-laptop-fedcba9876543210", "type": "choice", "chose": "plain files", "why": "Nothing to install",
          "over": "a database", "at": "2026-12-05T17:50:00Z", "helper": HELPER, "task": None, "overturned": None}
-QUIET = {"work": "work-laptop-5e6f7a8b", "title": "dashboard", "at": "2026-12-05T17:40:00Z", "files": 3, "helper": HELPER}
+QUIET = {"work": "work-laptop-5e6f7a8b", "title": "pins", "at": "2026-12-05T17:40:00Z", "files": 3, "helper": HELPER}
 
 
 def feed(decided=(LEFT, CHOSE), quiet=(QUIET,), **kw):
@@ -44,12 +44,12 @@ def go(decided=None, on=True, steps=(), extra=None, files=(), after=None):
     if decided is not None:
         answers["/api/decided"] = decided
     answers.update(extra or {})
-    return run_app({"defaults": False, "hash": "#/product", "answers": answers, "steps": list(steps), "person": "maya"}, *files, SCREEN)
+    return run_app({"defaults": False, "hash": "#/product", "answers": answers, "steps": list(steps), "person": "jonathan"}, *files, SCREEN)
 
 
 def draft(target=LEFT["id"], w="Put the link back."):
     return {"/api/overturns/drafts": {"$status": 201, "$body": {"ok": True, "id": "overturn-laptop-abc", "statement": json.dumps(
-        {"what": "overturn", "person": "maya", "copy": "laptop", "overturn": "overturn-laptop-abc", "target": target, "words": w}, sort_keys=True)}}}
+        {"what": "overturn", "person": "jonathan", "copy": "laptop", "overturn": "overturn-laptop-abc", "target": target, "words": w}, sort_keys=True)}}}
 
 
 def open_(target):
@@ -70,7 +70,7 @@ def posts(out):
 
 def test_the_switch_off_leaves_product_exactly_as_it_is_and_never_asks():
     off = go(feed(), on=False)
-    plain = run_app({"defaults": False, "hash": "#/product", "answers": answers_after(), "person": "maya"}, SCREEN)
+    plain = run_app({"defaults": False, "hash": "#/product", "answers": answers_after(), "person": "jonathan"}, SCREEN)
     assert off["screen"] == plain["screen"] and "AI decided" not in off["screen"]
     assert "/api/decided" not in off["fetched"]
     assert "AI decided" not in go(feed(), on=False)["screen"]
@@ -81,18 +81,18 @@ def test_the_feed_is_headed_with_how_many_since_the_person_last_looked_and_lists
     s = out["screen"]
     assert "/api/decided" in out["fetched"]
     assert "AI decided, 2 since you last looked" in text(s)
-    assert s.index("Left out</span> the calendar link") < s.index("Chose plain files")
+    assert s.index("Left out</span> the account check") < s.index("Chose plain files")
     t = text(s)
-    assert "Left out the calendar link. Why: Reminders go out by text only. Asked for: Reminders by text and calendar link." in t
+    assert "Left out the account check. Why: Copies pass to the laptop only. Asked for: Laptop link with an account check." in t
     assert "Left out: " not in t   # the tag says it once
-    assert "Claude Code · reminder texts" in t and "Chose plain files. Why: Nothing to install. Over: a database." in t
+    assert "Claude Code · laptop link" in t and "Chose plain files. Why: Nothing to install. Over: a database." in t
     assert "no task" not in t and "project 1a2b3c4d" not in t   # no task: left out; a bare id never shows as the helper's name
 
 
 def test_works_with_no_choice_logged_come_after_quietly():
     s = go(feed())["screen"]
     t = text(s)
-    assert t.index("Chose plain files") < t.index("Work with no choice logged") < t.index("dashboard", t.index("Work with no choice logged"))
+    assert t.index("Chose plain files") < t.index("Work with no choice logged") < t.index("pins", t.index("Work with no choice logged"))
     assert 'class="pr-dq"' in s and "3 files" in t
     row = re.search(r'<div class="pr-dqr s12 t3">(.*?)</div>', s).group(1)
     assert re.findall(r"<span class=\"(pr-dq\w+)\"", row) == ["pr-dqp", "pr-dqh2", "pr-dqf", "pr-dqt"]   # part, helper, files, time
@@ -179,14 +179,14 @@ def test_a_person_without_a_passkey_is_told_so_and_cancel_closes_the_box(stub):
 
 
 def test_an_overturned_line_shows_the_words_who_and_when_and_no_overturn_button():
-    done = dict(LEFT, overturned={"id": "overturn-laptop-abc", "words": "Put the link back.", "by": "maya", "at": "2026-12-05T18:30:00Z"})
+    done = dict(LEFT, overturned={"id": "overturn-laptop-abc", "words": "Put the link back.", "by": "jonathan", "at": "2026-12-05T18:30:00Z"})
     s = go(feed(decided=(done, CHOSE)))["screen"]
-    assert re.search(r"Overturned by Maya at \d\d:\d\d: “Put the link back\.”", text(s))
+    assert re.search(r"Overturned by Jonathan at \d\d:\d\d: “Put the link back\.”", text(s))
     assert s.count('data-ov="open"') == 1 and 'data-target="' + LEFT["id"] + '"' not in s
 
 
 def test_the_overturned_words_are_escaped():
-    done = dict(LEFT, overturned={"id": "o", "words": "<b>hi</b>", "by": "maya", "at": "2026-12-05T18:30:00Z"})
+    done = dict(LEFT, overturned={"id": "o", "words": "<b>hi</b>", "by": "jonathan", "at": "2026-12-05T18:30:00Z"})
     s = go(feed(decided=(done,), quiet=()))["screen"]
     assert "<b>hi" not in s and "&lt;b&gt;hi&lt;/b&gt;" in s
 

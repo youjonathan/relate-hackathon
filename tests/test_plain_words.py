@@ -27,8 +27,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SESSION = ROOT / "demo" / "sessions" / "example"
 APP = ROOT / "src" / "gatekeeper" / "app"
 BANNED = re.compile(r"\b(?:sign|signs|signed|signing|signature|signatures|unsigned)\b", re.I)
-# part names (Google sign-in), the GitHub sign-in, and the example's own sentences ("Volunteers sign up by text",
-# "still signs in with Google")
+# part names (Account sign-in) and the GitHub sign-in
 ALLOWED = re.compile(r"\bsign(?:s|ed|ing)?[- ](?:in|up)s?\b", re.I)
 VERSION_ID = re.compile(r"\bversion-[\w-]+", re.I)
 ROUTES = ["#/product", "#/graph", "#/helpers", "#/notes", "#/new", "#/demo", "#/event", "#/research"]
@@ -100,8 +99,8 @@ def test_no_string_a_person_can_read_says_sign():
 def test_the_scanner_sees_strings_and_skips_comments_and_regular_expressions():
     src = "var a = 'Review and sign'; // 'not this sign'\nvar r = /['\\\\]/g; var b = \"ed-sign\"; /* sign */ var c = `x ${1} signed`;"
     assert string_literals(src) == ["Review and sign", "ed-sign", "x ${1} signed"]
-    assert banned("Google sign-in and sign in with GitHub; Volunteers sign up") == []
-    assert len(banned("Signed by Maya, signing, Unsigned, a signature")) == 4
+    assert banned("Account sign-in and sign in with GitHub; sign up for a list") == []
+    assert len(banned("Signed by Jonathan, signing, Unsigned, a signature")) == 4
 
 
 # ---- the screens' text on the saved example ------------------------------------------------------------------
@@ -115,7 +114,7 @@ def text_of(html: str) -> str:
 
 @pytest.fixture(scope="module")
 def example_server(tmp_path_factory):
-    """The page server over the played example's `maya` copy, with the research switch on and Maya as the person."""
+    """The page server over the played example's `jonathan` copy, with the research switch on and Jonathan as the person."""
     if shutil.which("node") is None:
         pytest.skip("node is not on the path here")
     from importlib import util
@@ -127,12 +126,12 @@ def example_server(tmp_path_factory):
     # run later in the same process see the HOME they started with
     with pytest.MonkeyPatch.context() as mp:
         mp.setenv("HOME", str(home))
-        graph = make.play_session(SESSION, "maya", tmp_path_factory.mktemp("played"))
+        graph = make.play_session(SESSION, "jonathan", tmp_path_factory.mktemp("played"))
         port = free_port()
         env = dict(os.environ, PYTHONPATH=str(ROOT / "src"), DO_NOT_TRACK="1", HOME=str(home), RELATE_NO_BROWSER="1",
                    RELATE_SWITCHES_ON="research")
         proc = subprocess.Popen([sys.executable, "-u", "-m", "gatekeeper.pageserver", str(graph.parent), "--port",
-                                 str(port), "--person", "maya"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                 str(port), "--person", "jonathan"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                 text=True, env=env, cwd=ROOT)
         try:
             assert f"listening on http://localhost:{port}/" in proc.stdout.readline()

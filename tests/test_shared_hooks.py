@@ -15,7 +15,7 @@ from pathlib import Path
 from gatekeeper import hooks
 from gatekeeper.launcher import KIT_NAME, LAUNCHER
 from test_always_on import ups  # noqa: F401  (the `ups` fixture)
-from test_changes import MAYA, first
+from test_changes import JONATHAN, first
 from test_hooks import ENV, SESSION, agent_id, cli, git, heard_versions, rows, sign, start, world  # noqa: F401
 from test_codex_hooks import CS, agent as codex_agent
 
@@ -42,7 +42,7 @@ def wake_on(monkeypatch):
     monkeypatch.setitem(ENV, "RELATE_SWITCHES_ON", "wake")
 
 
-def install(repo, world, mode="tell", *more, person=MAYA):
+def install(repo, world, mode="tell", *more, person=JONATHAN):
     return cli("install", str(repo), "--copy", str(world.laptop), "--person", person, "--mode", mode, *more, cwd=repo)
 
 
@@ -95,11 +95,11 @@ def test_a_working_folder_made_after_the_install_runs_both_programs_hooks(world,
     assert set(codex) == set(hooks.CODEX_EVENTS) and set(codex.values()) == {CODEX_CMD}
     for rel in (".relate-hook", ".claude/settings.json", ".codex/hooks.json"):
         text = (repo / rel).read_text()
-        for private in (str(world.laptop), sys.executable, str(repo), str(hooks.Path(hooks.__file__).parent), MAYA, "tell") + (() if rel == ".relate-hook" else ("--mode",)):
+        for private in (str(world.laptop), sys.executable, str(repo), str(hooks.Path(hooks.__file__).parent), JONATHAN, "tell") + (() if rel == ".relate-hook" else ("--mode",)):
             assert private not in text, (rel, private)
     # the kit file is in the git common folder and is not in git's list of changes
     kit = repo / ".git" / KIT_NAME
-    assert kit.is_file() and f"RELATE_MODE='tell'" in kit.read_text() and f"RELATE_PERSON='{MAYA}'" in kit.read_text()
+    assert kit.is_file() and f"RELATE_MODE='tell'" in kit.read_text() and f"RELATE_PERSON='{JONATHAN}'" in kit.read_text()
     status = git("status", "--porcelain", "--untracked-files=all", cwd=repo)
     assert sorted(line[3:] for line in status.splitlines()) == [".claude/settings.json", ".codex/hooks.json", ".relate-hook"]
     assert "commit these 3 files" in done.stdout and "older commit" in done.stdout and "no new approval" in done.stdout

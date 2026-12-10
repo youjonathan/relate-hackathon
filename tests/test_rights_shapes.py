@@ -322,7 +322,7 @@ def test_default_tool_patterns_leave_ordinary_tools_alone(tool):
 
 # ---- the statements ------------------------------------------------------------------------------
 
-def rights_statement(person="maya", copy="laptop", rights="rights-laptop-r1", replaces="", flip=None) -> dict:
+def rights_statement(person="jonathan", copy="laptop", rights="rights-laptop-r1", replaces="", flip=None) -> dict:
     """The `rights` statement a person signs from the starter, as docs/rights.md builds it."""
     flip = flip or {}
     lines = [f"{l['key']}|{flip.get(l['key'], l['who'])}|{','.join(l['kinds'])}|{l['words']}"
@@ -389,7 +389,7 @@ def test_every_line_that_names_a_signed_kind_is_a_line_the_floor_can_check():
 
 
 ASK_ANSWER_EXAMPLE = ('{"answer":"once","ask":"ask-laptop-3f9a1c0be7d24a55","askanswer":"askanswer-laptop-a1",'
-                      '"copy":"laptop","person":"maya","replaces":"","what":"ask answer","words":""}')
+                      '"copy":"laptop","person":"jonathan","replaces":"","what":"ask answer","words":""}')
 
 
 def test_the_ask_answer_example_is_canonical_and_on_the_page():

@@ -43,16 +43,16 @@ def with_tests(steps, line="2 of 4 steps have a test result: 1 passed, 1 failed,
     return a
 
 
-VERSION_DROP = {"kind": "part dropped", "source": LOG, "version": "version-kestrel-v2", "part": part("c-cal"), "who": "juniper", "at": "2026-11-28T11:02:00Z", "nested": False, "cut_part": None}
-VERSION_ADD = {"kind": "part added", "source": LOG, "version": "version-kestrel-v2", "part": part("c-drag"), "parent": part("c-cal"), "who": "juniper", "at": "2026-11-28T11:03:00Z"}
-VERSION_NEED = {"kind": "need added", "source": LOG, "version": "version-kestrel-v2", "part": part("c-match"), "needed": part("c-auth"), "who": "juniper", "at": "2026-11-28T11:04:00Z"}
-LANDED = {"kind": "work landed", "source": "this laptop's git history", "commit_from": "3f2a9c1e0000", "commit_to": "9b8d7e6f1111", "files": ["filters.py", "shifts.py"], "at": "2026-11-28T11:40:00Z"}
+VERSION_DROP = {"kind": "part dropped", "source": LOG, "version": "version-kestrel-v2", "part": part("c-bgs"), "who": "juniper", "at": "2026-11-28T11:02:00Z", "nested": False, "cut_part": None}
+VERSION_ADD = {"kind": "part added", "source": LOG, "version": "version-kestrel-v2", "part": part("c-alert"), "parent": part("c-bgs"), "who": "juniper", "at": "2026-11-28T11:03:00Z"}
+VERSION_NEED = {"kind": "need added", "source": LOG, "version": "version-kestrel-v2", "part": part("c-hist"), "needed": part("c-auth"), "who": "juniper", "at": "2026-11-28T11:04:00Z"}
+LANDED = {"kind": "work landed", "source": "this laptop's git history", "commit_from": "3f2a9c1e0000", "commit_to": "9b8d7e6f1111", "files": ["search.py", "store.py"], "at": "2026-11-28T11:40:00Z"}
 NO_RECORD = {"kind": "no record", "source": LOG, "at": "2026-11-28T11:21:00Z", "what": "x"}
 
 
 def two():
     """A worked step with a passing test and a never-run step with a failing one."""
-    return [with_test(step(1, "s1", "Open the calendar", "worked", run=RUN1), a_result("passed")),
+    return [with_test(step(1, "s1", "Paste from the keyboard row", "worked", run=RUN1), a_result("passed")),
             with_test(step(2, "s2", "Open the reports", "never run", parts=("c-auth",)),
                    a_result("failed", at="11:27", laptop="juniper", commit="9b8d7e6aaaaa", exit_code="1", output="1 failed\n"), state="broken (test failed)")]
 
@@ -79,13 +79,13 @@ def test_a_failed_test_shows_its_line_and_the_step_is_broken_test_failed():
 
 def test_a_timed_out_test_shows_its_line_and_says_so_in_the_row():
     t = a_result("timed out", seconds="60.0", output="")
-    out = opened(with_tests([with_test(step(1, "s1", "Open the calendar", "never run"), t, state="broken (test failed)")]))
+    out = opened(with_tests([with_test(step(1, "s1", "Paste from the keyboard row", "never run"), t, state="broken (test failed)")]))
     assert "Test timed out at 11:21 after 60.0 seconds on commit 3f2a9c1 on kestrel's laptop." in text(out)
     assert "Its test timed out." in text(out) and "The test printed no output." in text(out)
 
 
 def test_a_step_with_no_test_says_no_test_result_yet():
-    out = opened(with_tests([with_test(step(1, "s1", "Open the calendar", "never run"), None)]))
+    out = opened(with_tests([with_test(step(1, "s1", "Paste from the keyboard row", "never run"), None)]))
     assert "No test result yet." in text(out) and "To test again" not in text(out)
 
 
@@ -94,7 +94,7 @@ def test_a_test_with_uncommitted_changes_and_a_test_outside_git_show_the_servers
     nogit = a_result("passed", commit="", laptop="juniper")
     assert dirty["line"].endswith("on commit 3f2a9c1 with uncommitted changes on kestrel's laptop.")
     assert nogit["line"] == "Test passed at 11:21 outside git on juniper's laptop."
-    out = opened(with_tests([with_test(step(1, "s1", "Open the calendar", "never run"), dirty), with_test(step(2, "s2", "Open the reports", "never run", parts=("c-auth",)), nogit)]))
+    out = opened(with_tests([with_test(step(1, "s1", "Paste from the keyboard row", "never run"), dirty), with_test(step(2, "s2", "Open the reports", "never run", parts=("c-auth",)), nogit)]))
     t = text(out)
     assert dirty["line"] in t and nogit["line"] in t
 
@@ -102,7 +102,7 @@ def test_a_test_with_uncommitted_changes_and_a_test_outside_git_show_the_servers
 # ---- broken by a cut with a failed test ----
 
 def test_a_cut_step_with_a_failed_test_stays_broken_by_a_cut_and_still_shows_its_test():
-    st = with_test(step(3, "s3", "Drag a shift to swap it", "broken by a cut", parts=("c-drag",), reasons=[STEPS[0]["reasons"][0]]),
+    st = with_test(step(3, "s3", "See an alert for a copy", "broken by a cut", parts=("c-alert",), reasons=[STEPS[0]["reasons"][0]]),
                 a_result("failed", exit_code="2"))
     out = opened(with_tests([st]))
     row = step_rows(out)[0]
@@ -121,9 +121,9 @@ def test_the_test_failed_state_has_its_own_mark_and_label_and_no_run_button():
 
 
 def test_both_kinds_of_broken_come_first_and_are_counted_in_the_answer():
-    steps = [with_test(step(1, "s1", "Open the calendar", "worked", run=RUN1), a_result("passed")),
+    steps = [with_test(step(1, "s1", "Paste from the keyboard row", "worked", run=RUN1), a_result("passed")),
              with_test(step(2, "s2", "Open the reports", "never run", parts=("c-auth",)), a_result("failed"), state="broken (test failed)"),
-             with_test(step(3, "s3", "Drag a shift to swap it", "broken by a cut", parts=("c-drag",), reasons=[STEPS[0]["reasons"][0]]), None)]
+             with_test(step(3, "s3", "See an alert for a copy", "broken by a cut", parts=("c-alert",), reasons=[STEPS[0]["reasons"][0]]), None)]
     steps[2]["rank"] = 0
     out = run(with_tests(steps))["screen"]
     t = text(out)
@@ -133,7 +133,7 @@ def test_both_kinds_of_broken_come_first_and_are_counted_in_the_answer():
 
 
 def test_a_step_that_passes_everything_still_says_yes_only_when_every_step_worked():
-    out = run(with_tests([with_test(step(1, "s1", "Open the calendar", "worked", run=RUN1), a_result("passed"))]))["screen"]
+    out = run(with_tests([with_test(step(1, "s1", "Paste from the keyboard row", "worked", run=RUN1), a_result("passed"))]))["screen"]
     assert "Yes: every step worked." in text(out)
 
 
@@ -141,26 +141,26 @@ def test_a_step_that_passes_everything_still_says_yes_only_when_every_step_worke
 
 def test_each_reason_to_test_again_is_one_line_in_the_commands_words():
     t = a_result("passed")
-    st = with_test(step(1, "s1", "Open the calendar", "worked", run=RUN1), t, again=[VERSION_DROP, VERSION_ADD, VERSION_NEED, LANDED, NO_RECORD])
+    st = with_test(step(1, "s1", "Paste from the keyboard row", "worked", run=RUN1), t, again=[VERSION_DROP, VERSION_ADD, VERSION_NEED, LANDED, NO_RECORD])
     out = opened(with_tests([st]))
     lines = [text(x) for x in re.findall(r'<div class="dm-det dm-ta">(.*?)</div>', out)]
     assert lines == [
-        "To test again: a change dropped “Calendar view” (confirmed by Juniper at 11:02).",
-        "To test again: a change added “Drag-to-swap” under “Calendar view” (confirmed by Juniper at 11:03).",
-        "To test again: a change added a need: “Shift tables” needs “Auth” (confirmed by Juniper at 11:04).",
-        "To test again: work landed in commit 9b8d7e6: filters.py, shifts.py.",
+        "To test again: a change dropped “Background saver” (confirmed by Juniper at 11:02).",
+        "To test again: a change added “Copy alerts” under “Background saver” (confirmed by Juniper at 11:03).",
+        "To test again: a change added a need: “History” needs “Auth” (confirmed by Juniper at 11:04).",
+        "To test again: work landed in commit 9b8d7e6: search.py, store.py.",
         "To test again: the result’s own record is not in this copy’s change log, so what changed since cannot be told."]
 
 
 def test_a_reason_never_says_sign_or_shows_a_version_id():
-    st = with_test(step(1, "s1", "Open the calendar", "worked", run=RUN1), a_result("passed"), again=[VERSION_DROP])
+    st = with_test(step(1, "s1", "Paste from the keyboard row", "worked", run=RUN1), a_result("passed"), again=[VERSION_DROP])
     ans = with_tests([st])
     out = opened(ans)
     assert "version-kestrel-v2" not in out and not re.search(r"\bsign", text(out), re.I)
 
 
 def test_a_test_with_no_reasons_has_no_to_test_again_line():
-    out = opened(with_tests([with_test(step(1, "s1", "Open the calendar", "worked", run=RUN1), a_result("passed"), again=[])]))
+    out = opened(with_tests([with_test(step(1, "s1", "Paste from the keyboard row", "worked", run=RUN1), a_result("passed"), again=[])]))
     assert "To test again" not in out
 
 
@@ -195,7 +195,7 @@ def test_everything_from_a_record_is_put_on_the_page_as_text_never_html():
     t["short"] = EVIL
     reason = dict(VERSION_DROP, who=EVIL, part={"id": "p", "title": EVIL})
     landed = dict(LANDED, files=[EVIL], commit_to=EVIL)
-    st = with_test(step(1, "s1", "Open the calendar", "never run"), t, again=[reason, landed], state="broken (test failed)")
+    st = with_test(step(1, "s1", "Paste from the keyboard row", "never run"), t, again=[reason, landed], state="broken (test failed)")
     ans = with_tests([st], line=EVIL, cannot=[EVIL])
     out = run(ans, [click("step-toggle", id="s1"), click("out-toggle", id="s1"), click("see-toggle")])["screen"]
     assert "<img" not in out and "<b>" not in out and "<i>def" not in out
@@ -216,11 +216,11 @@ def test_the_tests_line_and_its_cannot_see_lines_come_with_the_answers_own_lines
 # ---- the switch off ----
 
 OFF_SHA = {
-    'closed': 'e5bd49385c9fa43dee983fcef9af67b1159e995d34021e332fda97b77685d2e0',
-    'opened': '64697b180e81804df3b7e6fd33aea4fd5c1acbb496513461645e441bc8a1c67a',
-    'see': 'a8e400ccdcd38f7d457af5e91c4f32bb479ee8c491aa16f7143b1b01660c4a99',
-    'ran': '544b427bc06b78db7a35d557c79226e831807103ddf05f5827d714636612d274',
-}   # the sha256 of the screen's HTML, made with the screen as it was before the tests part, then re-made when the answer line's counts were kept whole (spans)
+    'closed': 'c558047554827dfae3d69f42241fa70732d98a1596728ff4ea931d294de5486d',
+    'opened': 'ba61b69c59d1e08b9836a1527954fcedb5c3cb9539ed2686797559762af6fb1a',
+    'see': '80082f0fc5f70bf674c24eaf6505156433f5785c64e187a9b250b4e2bdc38161',
+    'ran': '9d9f2fdeba75f2f7f38afc73951c5b23e6a9d1f1e6905422a9db99b0fd80d919',
+}   # the sha256 of the screen's HTML, made with the screen as it was before the tests part, then re-made when the answer line's counts were kept whole (spans), then re-pinned for the Clipboard words (the drawn screen's tags and attributes are the same, only its text changed)
 
 
 def off_outputs(screen=SCREEN):

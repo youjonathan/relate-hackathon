@@ -18,7 +18,7 @@ from gatekeeper.copy import Copy, init_copy, install_slip
 from gatekeeper.team_example import write_example
 
 from test_app_writes import Page, free_port
-from test_changes import MAYA, TEAM_FILE, b64
+from test_changes import JONATHAN, TEAM_FILE, b64
 
 ORIGIN = "http://localhost:8770"
 
@@ -61,7 +61,7 @@ class Place:
                 f'origin = "{origin}"\nallow = ["add Choice (text, title)"]\n').encode()
         install_slip(Copy.open(self.copy_dir), data, keys.sign(signed_by or self.owner, data))
 
-    def writes(self, person=MAYA, origin=ORIGIN):
+    def writes(self, person=JONATHAN, origin=ORIGIN):
         return AppWrites(self.copy_dir, person, None, origin)
 
     def files(self):
@@ -80,62 +80,62 @@ def state(place, **kw):
 
 
 def test_nothing_made_yet_is_none_with_no_fingerprint(place):
-    assert state(place) == {"ok": True, "person": MAYA, "state": "none", "fingerprint": None, "slip_origin": None}
+    assert state(place) == {"ok": True, "person": JONATHAN, "state": "none", "fingerprint": None, "slip_origin": None}
 
 
 def test_a_request_with_no_slip_is_waiting_and_carries_the_keys_fingerprint(place):
-    fp = place.request(MAYA, passkeys.SoftwarePasskey())
+    fp = place.request(JONATHAN, passkeys.SoftwarePasskey())
     answer = state(place)
-    assert answer["state"] == "waiting" and answer["fingerprint"] == fp and answer["person"] == MAYA
+    assert answer["state"] == "waiting" and answer["fingerprint"] == fp and answer["person"] == JONATHAN
 
 
 def test_a_slip_for_this_page_with_a_passkey_is_admitted_with_that_keys_fingerprint(place):
     key = passkeys.SoftwarePasskey()
-    place.request(MAYA, key)
-    place.install(MAYA, key)
+    place.request(JONATHAN, key)
+    place.install(JONATHAN, key)
     answer = state(place)
     assert answer["state"] == "admitted" and answer["fingerprint"] == passkeys.key_fingerprint(key.public_key_spki_der)
 
 
 def test_a_slip_for_another_page_is_reported_and_not_admitted(place):
     key = passkeys.SoftwarePasskey()
-    place.install(MAYA, key, origin="http://localhost:9999")
+    place.install(JONATHAN, key, origin="http://localhost:9999")
     answer = state(place)
     assert answer["state"] == "none" and answer["slip_origin"] == "http://localhost:9999" and answer["fingerprint"] is None
-    fp = place.request(MAYA, passkeys.SoftwarePasskey())   # a request made on this page afterwards: waiting
+    fp = place.request(JONATHAN, passkeys.SoftwarePasskey())   # a request made on this page afterwards: waiting
     answer = state(place)
     assert answer["state"] == "waiting" and answer["fingerprint"] == fp and answer["slip_origin"] == "http://localhost:9999"
 
 
 def test_a_request_made_for_another_page_does_not_make_this_page_wait(place):
-    place.request(MAYA, passkeys.SoftwarePasskey(), origin="http://localhost:9999")
+    place.request(JONATHAN, passkeys.SoftwarePasskey(), origin="http://localhost:9999")
     assert state(place)["state"] == "none"
 
 
 def test_a_slip_the_owner_did_not_sign_is_not_installed_so_it_is_not_admitted(place):
     other, _ = keys.generate_keypair()
     key = passkeys.SoftwarePasskey()
-    place.request(MAYA, key)
+    place.request(JONATHAN, key)
     with pytest.raises(Exception):   # install_slip checks the owner's signature and writes nothing
-        place.install(MAYA, key, signed_by=other)
+        place.install(JONATHAN, key, signed_by=other)
     assert state(place)["state"] == "waiting"
 
 
 def test_other_peoples_requests_and_slips_and_stray_files_are_not_this_persons(place):
-    place.request("theo", passkeys.SoftwarePasskey())
-    place.request("maya-lee", passkeys.SoftwarePasskey())
-    place.install("theo", passkeys.SoftwarePasskey())
+    place.request("matthew", passkeys.SoftwarePasskey())
+    place.request("jonathan-lee", passkeys.SoftwarePasskey())
+    place.install("matthew", passkeys.SoftwarePasskey())
     folder = place.copy_dir / "admission"
-    (folder / "maya-0123456789abcdef.json").write_text("not json")
-    (folder / "maya-0123456789abcdee.json").write_text('{"passkey": 1}')
-    (folder / "maya-0123456789abcdef.slip.toml").write_text("x")
+    (folder / "jonathan-0123456789abcdef.json").write_text("not json")
+    (folder / "jonathan-0123456789abcdee.json").write_text('{"passkey": 1}')
+    (folder / "jonathan-0123456789abcdef.slip.toml").write_text("x")
     assert state(place)["state"] == "none"
 
 
 def test_with_two_requests_the_newest_one_is_the_fingerprint_shown(place):
-    place.request(MAYA, passkeys.SoftwarePasskey())
+    place.request(JONATHAN, passkeys.SoftwarePasskey())
     time.sleep(0.02)
-    newest = place.request(MAYA, passkeys.SoftwarePasskey())
+    newest = place.request(JONATHAN, passkeys.SoftwarePasskey())
     import os
     for p in (place.copy_dir / "admission").glob("*.json"):
         if newest.replace(" ", "") not in p.name:
@@ -144,7 +144,7 @@ def test_with_two_requests_the_newest_one_is_the_fingerprint_shown(place):
 
 
 def test_a_folder_with_no_owner_key_still_answers_from_the_request_files(place):
-    fp = place.request(MAYA, passkeys.SoftwarePasskey())
+    fp = place.request(JONATHAN, passkeys.SoftwarePasskey())
     (place.copy_dir / "owner.pub").unlink()
     assert state(place)["state"] == "waiting" and state(place)["fingerprint"] == fp
 
@@ -157,8 +157,8 @@ def test_without_a_person_it_says_so_plainly(place):
 
 def test_reading_the_state_writes_nothing(place):
     key = passkeys.SoftwarePasskey()
-    place.request(MAYA, key)
-    place.install(MAYA, key)
+    place.request(JONATHAN, key)
+    place.install(JONATHAN, key)
     before = {p: (place.copy_dir / p).stat().st_mtime_ns for p in place.files() if (place.copy_dir / p).is_file()}
     names = place.files()
     state(place)
@@ -171,28 +171,28 @@ def test_reading_the_state_writes_nothing(place):
 def test_the_route_answers_for_the_servers_person_and_ignores_a_name_in_the_request(place):
     port = free_port()
     key = passkeys.SoftwarePasskey()
-    fp = place.request(MAYA, key)
-    place.request("theo", passkeys.SoftwarePasskey())
+    fp = place.request(JONATHAN, key)
+    place.request("matthew", passkeys.SoftwarePasskey())
     page = Page(place.with_graph().copy_dir, port)
     try:
         status, answer = page.get("/api/passkey")
-        assert status == 200 and answer["person"] == MAYA and answer["state"] == "none"   # a request for another port's page
+        assert status == 200 and answer["person"] == JONATHAN and answer["state"] == "none"   # a request for another port's page
     finally:
         page.stop()
     # a request made on this very page
     port = free_port()
     page = Page(place.with_graph().copy_dir, port)
     try:
-        fp = place.request(MAYA, key, origin=page.origin)
+        fp = place.request(JONATHAN, key, origin=page.origin)
         status, answer = page.get("/api/passkey")
         assert (status, answer["state"], answer["fingerprint"]) == (200, "waiting", fp)
-        for q in ("?person=theo", "?name=theo&person=theo", "/theo"):
+        for q in ("?person=matthew", "?name=matthew&person=matthew", "/matthew"):
             status, answer = page.get("/api/passkey" + q)
             if status == 200:
-                assert answer["person"] == MAYA and answer["fingerprint"] == fp, q
+                assert answer["person"] == JONATHAN and answer["fingerprint"] == fp, q
             else:
                 assert status == 404
-        place.install(MAYA, key, origin=page.origin)
+        place.install(JONATHAN, key, origin=page.origin)
         status, answer = page.get("/api/passkey")
         assert (status, answer["state"], answer["fingerprint"]) == (200, "admitted", fp)
     finally:

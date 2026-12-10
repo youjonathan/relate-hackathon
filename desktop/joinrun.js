@@ -1,0 +1,176 @@
+'use strict';
+// Runs the repo's `join` for the app and keeps its state (desktop/README.md, "Joining in the app").
+// joinArgs(opts) -> string[]: the arguments after the python program, starting ['-u', '-m', 'gatekeeper.join', code, '--events'],
+//   then '--no-project' when opts.project is null, '--home', opts.home when given, '--github', g when opts.github, '--person', p when opts.person,
+//   '--request-only' when opts.requestOnly, '--wait-seconds', String(n) when opts.waitSeconds,
+//   then '--answer', 'opencode=yes|no', '--answer', 'sentences=yes|no' and '--answer', 'sentences_agents=yes|no' for each answer given (in that order).
+//   opts: { code, github = null, person = null, project = null (absolute folder), home = null (absolute), requestOnly = false, waitSeconds = null,
+//           answers = null ({ opencode?, sentences?, sentences_agents?: 'yes'|'no' }) }
+// createJoinRunner({ spawn, python, repo, env, onChange }) -> { start(opts) -> Promise<void>, stop() -> Promise<void>, state() }
+//   state(): { phase: 'idle'|'starting'|'waiting'|'requested'|'ready'|'failed'|'stopped', keyId, grouped, copy, home, shared,
+//              admitted (true once the owner's slips are installed; `up` may still be starting), copyDir, upPid,
+//              lines (the last 50 "say" texts), error, stoppedWaiting, pid,
+//              offers (up to 4 `offer` events, each {key, kind, text, why | file + sentences}: what `join` did not ask for lack of a terminal),
+//              wrote (the `text` of up to 10 `wrote` events, each cut to 500 characters: what the rerun with answers wrote where) }
+// The child's stdout is one JSON object per line (`join --events`); every value is kept as text and nothing is evaluated.
+const os = require('node:os');
+const path = require('node:path');
+
+const MAX_LINES = 50;
+const MAX_LINE_CHARS = 500;
+const KILL_AFTER_MS = 5000;
+const MAX_OFFERS = 4;
+const MAX_OFFER_CHARS = 2000;
+const MAX_OFFER_SENTENCES = 20;
+const MAX_WROTE = 10;
+const ANSWER_KINDS = ['opencode', 'sentences', 'sentences_agents'];
+
+function joinArgs(opts) {
+  const o = opts || {};
+  const args = ['-u', '-m', 'gatekeeper.join', o.code, '--events'];
+  if (o.project === null || o.project === undefined) args.push('--no-project');
+  if (o.home) args.push('--home', o.home);
+  if (o.github) args.push('--github', o.github);
+  if (o.person) args.push('--person', o.person);
+  if (o.requestOnly) args.push('--request-only');
+  if (o.waitSeconds !== null && o.waitSeconds !== undefined) args.push('--wait-seconds', String(o.waitSeconds));
+  for (const k of ANSWER_KINDS) {
+    const v = o.answers ? o.answers[k] : null;
+    if (v === 'yes' || v === 'no') args.push('--answer', `${k}=${v}`);
+  }
+  return args;
+}
+
+function text(v) { return v === null || v === undefined ? null : String(v); }
+
+const cut = (v) => (v === null || v === undefined ? null : String(v).slice(0, MAX_OFFER_CHARS));
+function offerFrom(ev) {
+  const o = { key: cut(ev.key) ?? '', kind: cut(ev.kind) ?? '', text: cut(ev.text) ?? '' };
+  if (ev.why !== undefined && ev.why !== null) o.why = cut(ev.why);
+  if (ev.file !== undefined && ev.file !== null) o.file = cut(ev.file);
+  if (Array.isArray(ev.sentences)) o.sentences = ev.sentences.slice(0, MAX_OFFER_SENTENCES).map((x) => cut(x) ?? '');
+  return o;
+}
+
+function freshState() {
+  return { phase: 'idle', keyId: null, grouped: null, copy: null, home: null, shared: null, admitted: false,
+    copyDir: null, upPid: null, lines: [], error: null, stoppedWaiting: false, pid: null, offers: [], wrote: [] };
+}
+
+function createJoinRunner(deps) {
+  const { spawn, python, repo, env, onChange } = deps;
+  const kill = deps.kill || process.kill.bind(process);
+  const killAfterMs = deps.killAfterMs === undefined ? KILL_AFTER_MS : deps.killAfterMs;
+  let st = freshState();
+  let child = null;
+  let exited = null;       // a promise that settles when the child has exited
+  let stopping = false;
+
+  function changed() { if (onChange) onChange(state()); }
+  function say(line) {
+    st.lines.push(String(line).slice(0, MAX_LINE_CHARS));
+    if (st.lines.length > MAX_LINES) st.lines.splice(0, st.lines.length - MAX_LINES);
+  }
+
+  function handle(line) {
+    if (!line.trim()) return;
+    let ev = null;
+    try { ev = JSON.parse(line); } catch { ev = null; }
+    if (!ev || typeof ev !== 'object' || Array.isArray(ev)) { say(line); return changed(); }
+    switch (ev.event) {
+      case 'say': say(text(ev.text) ?? ''); break;
+      case 'key_id':
+        st.keyId = text(ev.key_id); st.grouped = text(ev.grouped); st.copy = text(ev.copy);
+        st.home = text(ev.home); st.shared = text(ev.shared); st.phase = 'waiting';
+        break;
+      case 'offer': if (st.offers.length < MAX_OFFERS) st.offers.push(offerFrom(ev)); break;
+      case 'wrote': if (st.wrote.length < MAX_WROTE && text(ev.text)) st.wrote.push(text(ev.text).slice(0, MAX_LINE_CHARS)); break;
+      case 'waiting': st.phase = 'waiting'; break;
+      case 'requested': st.phase = 'requested'; break;
+      case 'admitted': st.admitted = true; break;
+      case 'ready': st.phase = 'ready'; st.copyDir = text(ev.copy_dir); st.upPid = ev.up_pid === null || ev.up_pid === undefined ? null : Number(ev.up_pid); break;
+      case 'error':
+        st.phase = 'failed'; st.error = text(ev.text) ?? ''; st.stoppedWaiting = ev.stopped_waiting === true;
+        break;
+      default: say(line);
+    }
+    changed();
+  }
+
+  function start(opts) {
+    if (child) return Promise.reject(new Error('A join is already running.'));
+    let args;
+    try {
+      args = joinArgs(opts);
+      if (typeof opts.code !== 'string' || !opts.code) throw new Error('No join code.');
+    } catch (e) { return Promise.reject(e); }
+    st = freshState();
+    st.phase = 'starting';
+    stopping = false;
+    const cwd = opts.project || os.homedir();
+    const childEnv = { ...(env || {}), PYTHONPATH: path.join(repo, 'src'), DO_NOT_TRACK: '1' };
+    let c;
+    try {
+      c = spawn(python, args, { cwd, env: childEnv, stdio: ['ignore', 'pipe', 'ignore'] });
+    } catch (e) {
+      st.phase = 'failed'; st.error = `The join could not start (${e.message}).`; changed();
+      return Promise.reject(e);
+    }
+    child = c;
+    st.pid = c.pid === undefined ? null : c.pid;
+    let buffer = '';
+    let done;
+    exited = new Promise((r) => { done = r; });
+    let finished = false;
+    const finish = (code, signal) => {
+      if (finished) return;
+      finished = true;
+      if (buffer) { handle(buffer); buffer = ''; }
+      if (stopping && !['ready', 'requested', 'failed'].includes(st.phase)) st.phase = 'stopped';
+      else if (!['ready', 'requested', 'failed', 'stopped'].includes(st.phase)) {
+        st.phase = 'failed';
+        // stand-in words (picks page)
+        st.error = `The join stopped before it finished (${signal ? `signal ${signal}` : `exit code ${code}`}).`;
+      }
+      child = null;
+      changed();
+      done();
+    };
+    if (c.stdout) {
+      c.stdout.setEncoding('utf8');
+      c.stdout.on('data', (chunk) => {
+        buffer += chunk;
+        let i;
+        while ((i = buffer.indexOf('\n')) >= 0) { const line = buffer.slice(0, i); buffer = buffer.slice(i + 1); handle(line); }
+      });
+    }
+    c.on('error', (e) => {
+      if (['ready', 'requested', 'failed'].includes(st.phase)) return;
+      st.phase = 'failed';
+      // stand-in words (picks page)
+      st.error = `The join could not start (${e.message}).`;
+      finish(null, null);
+    });
+    c.on('close', finish);
+    changed();
+    return Promise.resolve();
+  }
+
+  function stop() {
+    if (!child) return Promise.resolve();
+    const c = child;
+    const pid = c.pid;
+    const wait = exited;
+    stopping = true;
+    const timer = setTimeout(() => { try { kill(pid, 'SIGTERM'); } catch { /* already gone */ } }, killAfterMs);
+    if (timer.unref) timer.unref();
+    try { kill(pid, 'SIGINT'); } catch { /* already gone */ }
+    return wait.then(() => clearTimeout(timer));
+  }
+
+  function state() { return { ...st, lines: [...st.lines], wrote: [...st.wrote], offers: st.offers.map((o) => ({ ...o, ...(o.sentences ? { sentences: [...o.sentences] } : {}) })) }; }
+
+  return { start, stop, state };
+}
+
+module.exports = { joinArgs, createJoinRunner };

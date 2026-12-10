@@ -7,7 +7,7 @@ Each step of a demo (`docs/demo.md`) can have a test, kept in the team's own pro
 
 ```toml
 # one table per demo step, by the step's id (as `python -m gatekeeper demo DIR` shows it)
-[steps."demostep-maya-s1"]
+[steps."demostep-jonathan-s1"]
 run = "pytest -q demo-tests/test_texts.py"   # run by /bin/sh -c from the checkout's top folder
 limit = 60                                    # seconds; default 120, at most 900
 ```

@@ -7,7 +7,7 @@ import re
 from test_pageserver import run_app
 from test_screen_research import ANS, NOTE, SCREEN
 
-OPTION_LINK = {"id": "option-text", "kind": "Option", "name": "Text message sign-up", "stance": "supports", "dropped": False}
+OPTION_LINK = {"id": "option-text", "kind": "Option", "name": "Keyboard row paste", "stance": "supports", "dropped": False}
 
 
 def screen(switches, note):
@@ -24,13 +24,13 @@ def note_with(*links):
 
 def test_with_questions_on_an_option_link_shows_the_plain_word():
     t, html = screen({"research": True, "questions": True}, note_with(OPTION_LINK))
-    assert "option Text message sign-up" in t
+    assert "option Keyboard row paste" in t
     assert ">Option<" not in html
 
 
 def test_with_questions_off_an_option_link_is_left_out():
     t, _ = screen({"research": True, "questions": False}, note_with(OPTION_LINK))
-    assert "Text message sign-up" not in t and "Option" not in t
+    assert "Keyboard row paste" not in t and "Option" not in t
     assert "scoring line Usefulness" in t
 
 
@@ -38,4 +38,4 @@ def test_with_questions_off_a_note_linked_only_to_an_option_is_linked_to_nothing
     note = copy.deepcopy(NOTE)
     note["links"] = [OPTION_LINK]
     t, _ = screen({"research": True}, note)
-    assert "Text message sign-up" not in t and "Linked to nothing yet." in t
+    assert "Keyboard row paste" not in t and "Linked to nothing yet." in t

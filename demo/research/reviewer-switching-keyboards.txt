@@ -1,0 +1,4 @@
+Made up for the saved example; not a real page.
+Reviewer's argument about switching keyboards
+A custom keyboard replaces the one people type on, so every paste means
+switching to it and back. The row helps only if switching is one tap.

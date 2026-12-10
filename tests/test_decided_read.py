@@ -19,21 +19,21 @@ from gatekeeper.eventstate import EventStateError
 from gatekeeper.pagedata import PageData
 from test_always_on import items_of, ups  # noqa: F401  (ups is a fixture)
 from test_app_writes import App, Page, world  # noqa: F401  (world is a fixture)
-from test_changes import L, MAYA
+from test_changes import L, JONATHAN
 from test_pagedata import add_said, make_copy
 from test_research_notes import helper_slip_text
 
-ITEM = {"id": "decided-laptop-0123456789abcdef", "type": "left out", "chose": "Left out the calendar link",
-        "why": "Reminders go out by text only", "over": "Reminders by text and calendar link",
+ITEM = {"id": "decided-laptop-0123456789abcdef", "type": "left out", "chose": "Left out the phone badge",
+        "why": "Copies sync by pairing only", "over": "Copies sync by pairing and phone badge",
         "at": "2026-12-05T18:04:09Z",
         "helper": {"agent": "agent-laptop-89abcdef01234567", "name": "project 1a2b3c4d", "program": "claude-code",
                    "laptop": "laptop"},
-        "task": {"work": "work-laptop-1a2b3c4d", "title": "reminder texts"}}
+        "task": {"work": "work-laptop-1a2b3c4d", "title": "laptop link pairing"}}
 OTHER = {**ITEM, "id": "decided-laptop-fedcba9876543210", "type": "choice", "chose": "Used plain text",
          "at": "2026-12-05T18:00:00Z"}
-QUIET = {"work": "work-laptop-5e6f7a8b", "title": "dashboard", "at": "2026-12-05T17:40:00Z", "files": 3,
+QUIET = {"work": "work-laptop-5e6f7a8b", "title": "pins", "at": "2026-12-05T17:40:00Z", "files": 3,
          "helper": ITEM["helper"]}
-SAID = "said-priya-claude-1-version-2"
+SAID = "said-emma-claude-1-version-2"
 
 
 def page_json():
@@ -63,7 +63,7 @@ def stand_in(monkeypatch, calls=None):
     return module
 
 
-def overturn(gk_conn, oid, target, words, at, by="Maya"):
+def overturn(gk_conn, oid, target, words, at, by="Jonathan"):
     gk_conn.execute("CREATE (:Overturn {id: $id, words: $w, at: $at})", {"id": oid, "w": words, "at": at})
     gk_conn.execute("MATCH (o:Overturn {id: $o}), (t {id: $t}) CREATE (o)-[:OVERTURNS]->(t)", {"o": oid, "t": target})
     gk_conn.execute("MERGE (p:Person {id: $p}) SET p.name = $p", {"p": by})
@@ -83,8 +83,11 @@ def add_decided_nodes(d):
 
 # ---- the read ---------------------------------------------------------------------------------
 
-def test_without_the_listeners_module_the_read_says_so(tmp_path):
-    sys.modules.pop("gatekeeper.decided", None)
+def test_without_the_listeners_module_the_read_says_so(tmp_path, monkeypatch):
+    # The re-import below makes a second copy of the module; monkeypatch puts the first copy back (in
+    # sys.modules and on the package) when the test ends, so later tests and the code that imported it share one.
+    monkeypatch.setattr(sys.modules["gatekeeper"], "decided", sys.modules.get("gatekeeper.decided"), raising=False)
+    monkeypatch.delitem(sys.modules, "gatekeeper.decided", raising=False)
     try:
         import gatekeeper.decided  # noqa: F401
         pytest.skip("the listeners build's module is here: the no-code answer cannot be shown")
@@ -111,7 +114,7 @@ def test_with_the_module_its_json_is_handed_on_as_is_and_each_item_gains_overtur
         assert pd.decided()["count"] == 2 and calls[-1] == (str(d), None)
     c = relate.connect(str(d / "graph"))
     try:
-        overturn(c, "overturn-laptop-o1", ITEM["id"], "Add the calendar link.", "2026-12-05T19:00:00Z")
+        overturn(c, "overturn-laptop-o1", ITEM["id"], "Add the phone badge.", "2026-12-05T19:00:00Z")
         overturn(c, "overturn-laptop-o2", ITEM["id"], "Keep it as it is.", "2026-12-05T20:00:00Z", by="Noor")
     finally:
         c.close()
@@ -138,39 +141,39 @@ def test_a_copy_whose_kinds_have_no_overturn_gives_null_everywhere(tmp_path, mon
     d = make_copy(tmp_path / "copy")
     from test_demo_statements import kinds_without
     (d / "kinds.toml").write_text(kinds_without(tmp_path, ["Overturn"]).read_text())
-    add_said(d, "priya-claude-1", "version-2", "Reminders go out by text only.")
+    add_said(d, "emma-claude-1", "version-2", "Copies sync by pairing only.")
     with PageData(d) as pd:
         assert all(i["overturned"] is None for i in pd.decided()["decided"])
         by = {h["id"]: h for h in pd.helpers()["helpers"]}
-        assert by["priya-claude-1"]["heard"][0]["said_overturned"] is None
-        assert by["priya-claude-1"]["heard"][0]["said_id"] == SAID
+        assert by["emma-claude-1"]["heard"][0]["said_overturned"] is None
+        assert by["emma-claude-1"]["heard"][0]["said_id"] == SAID
 
 
 # ---- said-back lines --------------------------------------------------------------------------
 
 def test_a_said_back_line_carries_its_overturned_on_helpers_and_on_the_change(tmp_path):
     d = make_copy(tmp_path / "copy")
-    add_said(d, "priya-claude-1", "version-2", "Reminders go out by text only.")
+    add_said(d, "emma-claude-1", "version-2", "Copies sync by pairing only.")
     with PageData(d) as pd:
         by = {h["id"]: h for h in pd.helpers()["helpers"]}
-        assert by["priya-claude-1"]["heard"][0]["said_id"] == SAID
-        assert by["priya-claude-1"]["heard"][0]["said_overturned"] is None
-        assert by["priya-claude-2"]["heard"][0]["said_id"] is None and by["priya-claude-2"]["heard"][0]["said_overturned"] is None
+        assert by["emma-claude-1"]["heard"][0]["said_id"] == SAID
+        assert by["emma-claude-1"]["heard"][0]["said_overturned"] is None
+        assert by["emma-claude-2"]["heard"][0]["said_id"] is None and by["emma-claude-2"]["heard"][0]["said_overturned"] is None
     c = relate.connect(str(d / "graph"))
     try:
-        overturn(c, "overturn-laptop-o1", SAID, "Say it by text and email.", "2026-12-05T19:00:00Z")
+        overturn(c, "overturn-laptop-o1", SAID, "Say it by badge and keyboard.", "2026-12-05T19:00:00Z")
     finally:
         c.close()
     with PageData(d) as pd:
-        want = {"id": "overturn-laptop-o1", "words": "Say it by text and email.", "by": "Maya",
+        want = {"id": "overturn-laptop-o1", "words": "Say it by badge and keyboard.", "by": "Jonathan",
                 "at": "2026-12-05T19:00:00Z"}
         by = {h["id"]: h for h in pd.helpers()["helpers"]}
-        assert by["priya-claude-1"]["heard"][0]["said_overturned"] == want
-        assert by["priya-claude-1"]["heard"][0]["said"] == "Reminders go out by text only."
-        assert by["priya-claude-2"]["heard"][0]["said_overturned"] is None
+        assert by["emma-claude-1"]["heard"][0]["said_overturned"] == want
+        assert by["emma-claude-1"]["heard"][0]["said"] == "Copies sync by pairing only."
+        assert by["emma-claude-2"]["heard"][0]["said_overturned"] is None
         helpers = {h["id"]: h for h in pd.change("version-2")["helpers"]}
-        assert helpers["priya-claude-1"]["said_id"] == SAID and helpers["priya-claude-1"]["said_overturned"] == want
-        assert helpers["theo-codex-1"]["said_id"] is None and helpers["theo-codex-1"]["said_overturned"] is None
+        assert helpers["emma-claude-1"]["said_id"] == SAID and helpers["emma-claude-1"]["said_overturned"] == want
+        assert helpers["matthew-codex-1"]["said_id"] is None and helpers["matthew-codex-1"]["said_overturned"] is None
 
 
 # ---- the draft route and the read through the page server -------------------------------------
@@ -180,7 +183,7 @@ def app(world, ups):  # noqa: F811
     data = helper_slip_text(L, "laptop", world.helper_keys[L][1], hooks.SLIP_LINES, 2)
     install_slip(Copy.open(world.laptop), data, keys.sign(world.owner, data))
     up = ups(world.laptop, world.shared, L, every="30").ready()
-    page = Page(world.laptop, world.port, person=MAYA)
+    page = Page(world.laptop, world.port, person=JONATHAN)
     try:
         yield App(world, up, page)
     finally:
@@ -189,18 +192,18 @@ def app(world, ups):  # noqa: F811
 
 def said_line(app, said="saidback-laptop-s1"):
     out = app.up.submit({"action": "add_item", "kind": "SaidBack", "item_id": said,
-                         "fields": {"line": "Reminders go out by text only."}})
+                         "fields": {"line": "Copies sync by pairing only."}})
     assert out["outcome"]["outcome"] == "accepted", out
     return said
 
 
 def test_an_overturn_draft_is_saved_unsigned_challenged_signed_and_never_listed_in_new_change(app):
     said = said_line(app)
-    status, draft = app.page.post("/api/overturns/drafts", {"target": said, "words": "Also send a calendar link."})
+    status, draft = app.page.post("/api/overturns/drafts", {"target": said, "words": "Also show a phone badge."})
     assert status == 201 and draft["ok"] and draft["id"].startswith("overturn-laptop-"), draft
-    assert json.loads(draft["statement"]) == {"what": "overturn", "person": MAYA, "copy": "laptop",
+    assert json.loads(draft["statement"]) == {"what": "overturn", "person": JONATHAN, "copy": "laptop",
                                               "overturn": draft["id"], "target": said,
-                                              "words": "Also send a calendar link."}
+                                              "words": "Also show a phone badge."}
     assert (app.world.laptop / "drafts" / f"{draft['id']}.json").is_file()
     status, listed = app.page.get("/api/drafts")
     assert draft["id"] not in {x["id"] for x in listed["drafts"]}
@@ -208,7 +211,7 @@ def test_an_overturn_draft_is_saved_unsigned_challenged_signed_and_never_listed_
     status, refused = app.page.post(f"/api/drafts/{draft['id']}/preview")
     assert status == 422 and "no preview" in refused["reason"]
     shown = app.confirm(draft["id"])
-    assert shown["statement"] == draft["statement"] and shown["person"] == MAYA
+    assert shown["statement"] == draft["statement"] and shown["person"] == JONATHAN
     status, out = app.sign(draft["id"])
     assert status == 200 and out["outcome"] == "accepted", out
     assert app.up.stop() == 0

@@ -28,11 +28,11 @@ from gatekeeper import client, hooks, sorting  # noqa: E402
 from gatekeeper import keys  # noqa: E402
 from gatekeeper.copy import Copy, install_slip  # noqa: E402
 from gatekeeper.pagedata import ReadOnlyConnection  # noqa: E402
-from test_changes import World, first, second, b64, L, MAYA  # noqa: E402
+from test_changes import World, first, second, b64, L, JONATHAN  # noqa: E402
 import standin_anthropic as sa  # noqa: E402
 
 PYTHON = sys.executable
-CHOICE, TITLE = "choice-laptop-drag", "drag handles"
+CHOICE, TITLE = "choice-laptop-copyalerts", "alert sounds"
 V2 = "version-laptop-v2"
 FAKE_KEY = "sk-ant-api03-standin-0000000000000000000000000000000000000000000000-FAKEFAKE"
 CASES = ("prompt-idle", "start-idle", "stop-mode", "wake-off")
@@ -94,7 +94,7 @@ def git(*args, cwd):
 
 
 def sign(world, text):
-    answer = client.call(world.laptop, {"op": "change", "person": MAYA, "statement": text,
+    answer = client.call(world.laptop, {"op": "change", "person": JONATHAN, "statement": text,
                                         "assertion": world.sign(text), "credential": world.credential()}, timeout=30)
     assert answer["ok"] and answer["outcome"]["outcome"] == "accepted", answer
     return answer["outcome"]
@@ -151,7 +151,7 @@ def build_world(c: Case, mode: str, switches: str):
         time.sleep(0.2)
     sign(world, first())
     inst = subprocess.run([PYTHON, "-m", "gatekeeper.hooks", "install", str(proj), "--copy", str(world.laptop),
-                           "--person", MAYA, "--mode", mode, "--shared"], capture_output=True, text=True, env=env)
+                           "--person", JONATHAN, "--mode", mode, "--shared"], capture_output=True, text=True, env=env)
     (c.out / "install.txt").write_text(inst.stdout + inst.stderr)
     if inst.returncode:
         raise SystemExit(f"install failed: {inst.stdout} {inst.stderr}")
@@ -323,7 +323,7 @@ def run_case(name: str, out_root: Path) -> dict:
             body = json.loads((c.out / "standin" / "requests" / f"{req['n']:03d}.json").read_text())["body"]
             whole = json.dumps(body)
             result["request_carries"] = {
-                "version_2_sentence": "Volunteers sign up by text message" in whole,
+                "version_2_sentence": "You paste earlier copies from the keyboard" in whole,
                 "WAKE_READ": sa.WAKE_READ in whole, "WAKE_QUIET": sa.WAKE_QUIET in whole,
                 "say_back_command": "say-back" in whole and V2 in whole}
         else:
@@ -354,7 +354,7 @@ def run_case(name: str, out_root: Path) -> dict:
             if got:
                 req = main_requests(si)[n]
                 body = json.loads((c.out / "standin" / "requests" / f"{req['n']:03d}.json").read_text())["body"]
-                result["control_request_carries_version_2"] = "Volunteers sign up by text message" in json.dumps(body)
+                result["control_request_carries_version_2"] = "You paste earlier copies from the keyboard" in json.dumps(body)
             snap(c, ctrl, "05-control")
             result["heard_after_control"] = heard(world.laptop)
         return result

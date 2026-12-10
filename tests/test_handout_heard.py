@@ -15,7 +15,7 @@ from test_hooks import SESSION, agent_id, claim, context, folder_of, hook, rows,
 from test_hooks import world  # noqa: F401  (the `world` fixture)
 from test_research_notes import helper_slip_text
 
-TEXTS = "choice-laptop-texts"
+TEXTS = "choice-laptop-keyboardrow"
 OTHER = "other-helper"
 
 
@@ -39,7 +39,7 @@ def on(monkeypatch):
 
 
 def plan(world, up):
-    """Version 2 signed: `Texts` is a part of the plan, and version 2 is the second of its chain."""
+    """Version 2 signed: `Keyboard row` is a part of the plan, and version 2 is the second of its chain."""
     sign(world, up, second())
 
 
@@ -73,10 +73,10 @@ def two_helpers(world, ups):
 
 def test_a_tap_that_named_a_helper_reaches_that_helper_once_and_no_other(world, ups, on):
     two_helpers(world, ups)
-    hid = hand(world, why=talkchat.TAKE_WHY.format(helper=name_of(world), part="Texts"), by="Maya",
-               brief="Build the text sign-up.")
+    hid = hand(world, why=talkchat.TAKE_WHY.format(helper=name_of(world), part="Keyboard row"), by="Jonathan",
+               brief="Build the keyboard row.")
     out, _, _ = hook(world, "UserPromptSubmit", extra={"prompt": "go"})
-    assert context(out) == "Maya handed you “Texts” (version version-laptop-v2)."   # the brief is not in the line
+    assert context(out) == "Jonathan handed you “Keyboard row” (version version-laptop-v2)."   # the brief is not in the line
     assert [r["id"] for r in heard_handouts(world)] == [hid]
     assert step(world) == ""   # a later step does not repeat it
     assert step(world, OTHER) == "" and heard_handouts(world, OTHER) == []   # the other helper on the laptop hears nothing
@@ -87,7 +87,7 @@ def test_a_hand_off_with_no_named_helper_reaches_every_helper_on_the_laptop_and_
     hand(world)
     for session in (SESSION, OTHER):
         out, _, _ = hook(world, "UserPromptSubmit", session=session, extra={"prompt": "go"})
-        assert context(out) == "The program handed you “Texts” (version version-laptop-v2)."
+        assert context(out) == "The program handed you “Keyboard row” (version version-laptop-v2)."
         assert step(world, session) == ""
 
 
@@ -106,13 +106,13 @@ def test_the_version_is_named_the_way_the_helpers_other_lines_name_it(world, ups
     hand(world)
     conn = lambda s, p: rows(world, s, **p)
     [h] = handoutheard.handouts_to(conn, agent_id(world), world.laptop)
-    assert h["version"] == "version-laptop-v2" and h["title"] == "Texts" and "brief" not in h
+    assert h["version"] == "version-laptop-v2" and h["title"] == "Keyboard row" and "brief" not in h
     out, _, _ = hook(world, "UserPromptSubmit", extra={"prompt": "go"})
     text = context(out)   # the helper's first step also hears the version itself: the same id in both lines
     assert "A change is current: version version-laptop-v2," in text
-    assert "The program handed you “Texts” (version version-laptop-v2)." in text
+    assert "The program handed you “Keyboard row” (version version-laptop-v2)." in text
     # the same words as the line that tells the helper a change is current: "version <id>"
-    entry = hooks.version_entry({"id": h["version"], "signer": "maya", "at": "2026-01-01T00:00:00Z", "sentence": "x"}, False)
+    entry = hooks.version_entry({"id": h["version"], "signer": "jonathan", "at": "2026-01-01T00:00:00Z", "sentence": "x"}, False)
     assert f"version {h['version']}, made by" in hooks.version_facts(entry, "work")
     assert rows(world, "MATCH (v:Version {id: $v}) RETURN v.id AS id", v=h["version"]) == [{"id": h["version"]}]
 
@@ -122,19 +122,19 @@ def test_a_replaced_hand_off_is_heard_only_in_its_newest_form(world, ups, on):
     first_one = hand(world, brief="old words")
     newest = hand(world, brief="new words", replaces=first_one)
     out, _, _ = hook(world, "UserPromptSubmit", extra={"prompt": "go"})
-    assert context(out) == "The program handed you “Texts” (version version-laptop-v2)."
+    assert context(out) == "The program handed you “Keyboard row” (version version-laptop-v2)."
     assert [r["id"] for r in heard_handouts(world)] == [newest]
     # a heard one that a person then replaces (an edited brief) is heard again, once, in its new form
-    hand(world, brief="edited words", by="Maya", replaces=newest)
+    hand(world, brief="edited words", by="Jonathan", replaces=newest)
     out, _, _ = hook(world, "UserPromptSubmit", extra={"prompt": "go"})
-    assert context(out) == "Maya handed you “Texts” (version version-laptop-v2)."
+    assert context(out) == "Jonathan handed you “Keyboard row” (version version-laptop-v2)."
     assert step(world) == ""
 
 
 def test_a_take_back_is_heard_by_nobody(world, ups, on):
     two_helpers(world, ups)
     first_one = hand(world)
-    hand(world, laptop="", why="Taken back", by="Maya", replaces=first_one)
+    hand(world, laptop="", why="Taken back", by="Jonathan", replaces=first_one)
     for session in (SESSION, OTHER):
         assert step(world, session) == "" and heard_handouts(world, session) == []
 
@@ -187,7 +187,7 @@ def test_the_waiter_wakes_an_idle_claude_helper_for_a_hand_off_and_the_next_hook
     hook(world, "Stop")   # the helper's turn ends: it is idle
     hid = hand(world)
     text = w.wait(world)
-    assert text is not None and "The program handed you “Texts” (version version-laptop-v2)." in text and text.endswith(hooks.WAKE_QUIET)
+    assert text is not None and "The program handed you “Keyboard row” (version version-laptop-v2)." in text and text.endswith(hooks.WAKE_QUIET)
     assert heard_handouts(world) == []   # printed, not yet confirmed
     assert w.wait(world, timeout=1.0) is None   # not woken twice for it
     assert step(world) == ""   # the next hook confirms and tells nothing again
@@ -214,7 +214,7 @@ def test_the_codex_wake_counts_an_unheard_hand_off_as_a_reason(world, ups, on):
 def test_a_hand_off_that_names_no_helper_is_not_heard_once_a_helper_of_the_laptop_has_claimed_the_part(world, ups, on):
     two_helpers(world, ups)
     hand(world)
-    assert claim(world, TEXTS, "Texts", session=OTHER).returncode == 0   # the other helper takes the part after the hand-off
+    assert claim(world, TEXTS, "Keyboard row", session=OTHER).returncode == 0   # the other helper takes the part after the hand-off
     for session in (SESSION, OTHER, "opened-later"):   # the claimer, the helper that did not, and one opened afterwards
         hook(world, "SessionStart", session=session, extra={"source": "startup"})
         assert "handed you" not in step(world, session) and heard_handouts(world, session) == []
@@ -222,8 +222,8 @@ def test_a_hand_off_that_names_no_helper_is_not_heard_once_a_helper_of_the_lapto
 
 def test_a_hand_off_that_names_a_helper_is_heard_by_it_even_when_another_helper_claimed_the_part(world, ups, on):
     two_helpers(world, ups)
-    hid = hand(world, why=talkchat.TAKE_WHY.format(helper=name_of(world), part="Texts"), by="Maya")
-    assert claim(world, TEXTS, "Texts", session=OTHER).returncode == 0
+    hid = hand(world, why=talkchat.TAKE_WHY.format(helper=name_of(world), part="Keyboard row"), by="Jonathan")
+    assert claim(world, TEXTS, "Keyboard row", session=OTHER).returncode == 0
     assert "handed you" in step(world)
     assert [r["id"] for r in heard_handouts(world)] == [hid]
 
@@ -231,15 +231,15 @@ def test_a_hand_off_that_names_a_helper_is_heard_by_it_even_when_another_helper_
 def test_a_listed_helpers_claim_on_the_laptop_holds_back_an_unnamed_hand_off_as_the_team_page_says(world, ups, on):
     """A helper listed by a person (`docs/listed-helpers.md`) has an id `sessions.laptop_of` cannot read; the hook
     gives it its listing's laptop as the Team page does, so its claim counts and the hooked helpers hear nothing."""
-    from test_changes import MAYA
+    from test_changes import JONATHAN
     from test_listed_helpers import listing
     from gatekeeper.event import LISTED_ID_MARK
     from gatekeeper.pagedata import PageData
     up = two_helpers(world, ups)
     hand(world)
     listed = f"agent-laptop-{LISTED_ID_MARK}0a1b2c3d"
-    text = listing(agent=listed, work="work-laptop-listed1", title="Texts", part=TEXTS, person=MAYA)
-    answer = up.call({"op": "person_statement", "person": MAYA, "statement": text,
+    text = listing(agent=listed, work="work-laptop-listed1", title="Keyboard row", part=TEXTS, person=JONATHAN)
+    answer = up.call({"op": "person_statement", "person": JONATHAN, "statement": text,
                       "assertion": world.sign(text), "credential": world.credential()})
     assert answer["ok"] and answer["outcome"]["outcome"] == "accepted", answer
     data = PageData(world.laptop)
@@ -275,10 +275,10 @@ def test_an_inner_helper_never_hears_a_hand_off(world, ups, on):
 
 def test_the_line_holds_who_handed_it_which_part_and_which_version_and_no_brief(world, ups, on):
     two_helpers(world, ups)
-    hand(world, by="maya", brief="Secret model-drafted brief words")
+    hand(world, by="jonathan", brief="Secret model-drafted brief words")
     out, _, _ = hook(world, "UserPromptSubmit", extra={"prompt": "go"})
-    assert context(out) == "Maya handed you “Texts” (version version-laptop-v2)."   # a lowercase stored name starts with a capital
-    assert "Brief" not in handoutheard.line_text({"by": "", "title": "Texts", "version": "v", "brief": "x"})
+    assert context(out) == "Jonathan handed you “Keyboard row” (version version-laptop-v2)."   # a lowercase stored name starts with a capital
+    assert "Brief" not in handoutheard.line_text({"by": "", "title": "Keyboard row", "version": "v", "brief": "x"})
 
 
 # ---- a lost heard record ----------------------------------------------------------------------
@@ -295,13 +295,13 @@ def test_a_heard_record_the_gatekeeper_did_not_answer_is_written_at_a_later_step
         return real(copy, request, timeout)
 
     monkeypatch.setattr(hooks.client, "call", slow)
-    out = hooks.run_hook(world.laptop, "tell", "maya", json.dumps(data))
-    assert "handed you “Texts”" in context(out) and heard_handouts(world) == []
-    assert hooks.run_hook(world.laptop, "tell", "maya", json.dumps(data)) is None   # not shown twice while the record is lost
+    out = hooks.run_hook(world.laptop, "tell", "jonathan", json.dumps(data))
+    assert "handed you “Keyboard row”" in context(out) and heard_handouts(world) == []
+    assert hooks.run_hook(world.laptop, "tell", "jonathan", json.dumps(data)) is None   # not shown twice while the record is lost
     monkeypatch.setattr(hooks.client, "call", real)
-    assert hooks.run_hook(world.laptop, "tell", "maya", json.dumps(data)) is None
+    assert hooks.run_hook(world.laptop, "tell", "jonathan", json.dumps(data)) is None
     assert [r["id"] for r in heard_handouts(world)] == [hid]   # written quietly at a later step
-    assert hooks.run_hook(world.laptop, "tell", "maya", json.dumps(data)) is None
+    assert hooks.run_hook(world.laptop, "tell", "jonathan", json.dumps(data)) is None
 
 
 # ---- the switch and the mode ------------------------------------------------------------------

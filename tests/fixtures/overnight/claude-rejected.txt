@@ -1,0 +1,2 @@
+2026-12-05T18:04:12.250Z	{"type":"rate_limit_event","rate_limit_info":{"status":"allowed_warning","resetsAt":1796446800,"rateLimitType":"five_hour","utilization":0.99},"session_id":"s2"}
+2026-12-05T18:20:00.000Z	{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":1796446800,"rateLimitType":"seven_day","utilization":1.0},"session_id":"s2"}

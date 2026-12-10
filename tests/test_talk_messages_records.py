@@ -18,7 +18,7 @@ from gatekeeper.copy import Copy, install_slip, load_slipbook
 from gatekeeper.gatekeeper import Gatekeeper
 from gatekeeper.pagedata import PageData, ReadOnlyConnection
 from test_always_on import ups  # noqa: F401  (the `ups` fixture)
-from test_changes import C, L, MAYA, REPO, TEAM_FILE, World, first
+from test_changes import C, L, JONATHAN, REPO, TEAM_FILE, World, first
 from test_handout_records import OLD_FILE, sync_all, two_copies
 from test_hooks import CHOICE_DRAG, CHOICE_MATCH, rows, sign, start as start_up
 from test_research_notes import helper_slip_text
@@ -182,20 +182,20 @@ def test_a_says_turn_may_be_empty_and_a_reply_carries_no_answer_and_each_kind_is
 def test_each_kind_of_turn_for_people_and_mentions_are_recorded_and_read_back_on_both_copies(world, ups):
     up_a, up_b = with_agents(world, ups)
     asked = TID("laptop")
-    lines = talkrecords.record_turn(world.laptop, asked, a_turn(), MAYA, for_people=[MAYA, MAYA],
+    lines = talkrecords.record_turn(world.laptop, asked, a_turn(), JONATHAN, for_people=[JONATHAN, JONATHAN],
                                     mentions=[CHOICE_MATCH, CHOICE_DRAG, CHOICE_MATCH, "choice-laptop-nothere", V1])
     assert lines[0] == f"Recorded talk turn {asked} (7 of 7 steps accepted)", lines   # the item, ASKED, FOR, two parts, two RESTS_ON
-    assert any(l.startswith("  for maya") for l in lines) and f"  mentions {CHOICE_MATCH}" in lines
+    assert any(l.startswith("  for jonathan") for l in lines) and f"  mentions {CHOICE_MATCH}" in lines
     assert f"  mentions {V1}" not in lines and "  mentions choice-laptop-nothere" not in lines
     # the talk box speaks first: no asker, no words, for one person
     says = TID("laptop")
     talkrecords.record_turn(world.laptop, says, a_turn(by="", asked="", at="2026-11-28T11:06:00Z"), "", kind="says",
-                            for_people=[MAYA])
+                            for_people=[JONATHAN])
     # a reply to the turn it answers, as a RESTS_ON TalkTurn
     reply = TID("laptop")
     talkrecords.record_turn(world.laptop, reply, a_turn(asked="Option B", answered=False, sentences=[], at="2026-11-28T11:07:00Z",
                                                           rests_on=[{"kind": "TalkTurn", "item": says, "line": "Which one?"}]),
-                            MAYA, kind="reply")
+                            JONATHAN, kind="reply")
     assert query(world.laptop, "MATCH (t:TalkTurn)-[:RESTS_ON]->(u:TalkTurn) RETURN t.id AS a, u.id AS b") == [
         {"a": reply, "b": says}]
     assert query(world.laptop, "MATCH (p:Person)-[:ASKED]->(t:TalkTurn) RETURN t.id AS t ORDER BY t") == sorted(
@@ -205,8 +205,8 @@ def test_each_kind_of_turn_for_people_and_mentions_are_recorded_and_read_back_on
         got = {t["id"]: t for t in turns_of(root)}
         assert set(got) == {asked, says, reply}
         assert (got[asked]["kind"], got[says]["kind"], got[reply]["kind"]) == ("asked", "says", "reply")
-        assert got[asked]["for"] == [MAYA] and got[asked]["mentions"] == sorted([CHOICE_DRAG, CHOICE_MATCH])
-        assert got[says]["for"] == [MAYA] and got[says]["by"] == "" and got[says]["asked"] == ""
+        assert got[asked]["for"] == [JONATHAN] and got[asked]["mentions"] == sorted([CHOICE_DRAG, CHOICE_MATCH])
+        assert got[says]["for"] == [JONATHAN] and got[says]["by"] == "" and got[says]["asked"] == ""
         assert got[says]["asked_by"] == "" and got[reply]["for"] == [] and got[reply]["mentions"] == []
         assert got[reply]["answered"] is False and got[reply]["sentences"] == []
 
@@ -214,12 +214,12 @@ def test_each_kind_of_turn_for_people_and_mentions_are_recorded_and_read_back_on
 def test_a_name_that_is_not_a_person_is_refused_plainly_and_a_bad_kind_or_list_records_nothing(world, ups):
     up_a, up_b = with_agents(world, ups)
     tid = TID("laptop")
-    text = refused(talkrecords.record_turn, world.laptop, tid, a_turn(), MAYA, for_people=[MAYA, "zed"])
+    text = refused(talkrecords.record_turn, world.laptop, tid, a_turn(), JONATHAN, for_people=[JONATHAN, "zed"])
     assert text == "zed is not a person in the plan, so the turn was not recorded"
-    assert "not a kind of turn" in refused(talkrecords.record_turn, world.laptop, tid, a_turn(), MAYA, kind="x")
-    assert "must be lists of text" in refused(talkrecords.record_turn, world.laptop, tid, a_turn(), MAYA, for_people="maya")
-    assert "must be lists of text" in refused(talkrecords.record_turn, world.laptop, tid, a_turn(), MAYA, mentions=[3])
-    assert "carries no answer" in refused(talkrecords.record_turn, world.laptop, tid, a_turn(), MAYA, kind="reply")
+    assert "not a kind of turn" in refused(talkrecords.record_turn, world.laptop, tid, a_turn(), JONATHAN, kind="x")
+    assert "must be lists of text" in refused(talkrecords.record_turn, world.laptop, tid, a_turn(), JONATHAN, for_people="jonathan")
+    assert "must be lists of text" in refused(talkrecords.record_turn, world.laptop, tid, a_turn(), JONATHAN, mentions=[3])
+    assert "carries no answer" in refused(talkrecords.record_turn, world.laptop, tid, a_turn(), JONATHAN, kind="reply")
     assert "name of who asked is empty" in refused(talkrecords.record_turn, world.laptop, tid, a_turn(), "")
     assert turns_of(world.laptop) == []
 
@@ -227,39 +227,39 @@ def test_a_name_that_is_not_a_person_is_refused_plainly_and_a_bad_kind_or_list_r
 # ---- messages ---------------------------------------------------------------------------------
 
 def test_a_message_is_refused_in_one_plain_line_when_it_cannot_be_recorded(world, ups):
-    assert refused(talkrecords.record_message, world.laptop, CLOUD_AGENT, "hi", MAYA) == (
+    assert refused(talkrecords.record_message, world.laptop, CLOUD_AGENT, "hi", JONATHAN) == (
         "All-Nighter is not running, so nothing was recorded.")
     assert talkrecords.may_send(world.laptop) == (False, "All-Nighter is not running, so nothing was recorded.")
     up_a, up_b = with_agents(world, ups)
     assert talkrecords.may_send(world.laptop) == (True, "")
-    assert "is not an AI helper in the plan" in refused(talkrecords.record_message, world.laptop, "agent-laptop-nobody", "hi", MAYA)
-    assert "is not an AI helper in the plan" in refused(talkrecords.record_message, world.laptop, V1, "hi", MAYA)
-    assert "not a valid id" in refused(talkrecords.record_message, world.laptop, "not an id", "hi", MAYA)
-    assert "not a valid id" in refused(talkrecords.record_message, world.laptop, CLOUD_AGENT, "hi", MAYA, turn_id="no good")
-    assert "words is empty" in refused(talkrecords.record_message, world.laptop, CLOUD_AGENT, "  ", MAYA)
+    assert "is not an AI helper in the plan" in refused(talkrecords.record_message, world.laptop, "agent-laptop-nobody", "hi", JONATHAN)
+    assert "is not an AI helper in the plan" in refused(talkrecords.record_message, world.laptop, V1, "hi", JONATHAN)
+    assert "not a valid id" in refused(talkrecords.record_message, world.laptop, "not an id", "hi", JONATHAN)
+    assert "not a valid id" in refused(talkrecords.record_message, world.laptop, CLOUD_AGENT, "hi", JONATHAN, turn_id="no good")
+    assert "words is empty" in refused(talkrecords.record_message, world.laptop, CLOUD_AGENT, "  ", JONATHAN)
     assert "words is 501 characters, longer than the 500 allowed" in refused(
-        talkrecords.record_message, world.laptop, CLOUD_AGENT, "w" * 501, MAYA)
-    assert "character that cannot be kept" in refused(talkrecords.record_message, world.laptop, CLOUD_AGENT, "a\x00b", MAYA)
+        talkrecords.record_message, world.laptop, CLOUD_AGENT, "w" * 501, JONATHAN)
+    assert "character that cannot be kept" in refused(talkrecords.record_message, world.laptop, CLOUD_AGENT, "a\x00b", JONATHAN)
     assert "name of who sent it is empty" in refused(talkrecords.record_message, world.laptop, CLOUD_AGENT, "hi", "")
-    assert "is not a copy folder" in refused(talkrecords.record_message, world.laptop / "graph", CLOUD_AGENT, "hi", MAYA)
-    assert "message was not recorded" in refused(talkrecords.record_message, world.laptop, CLOUD_AGENT, "", MAYA)
+    assert "is not a copy folder" in refused(talkrecords.record_message, world.laptop / "graph", CLOUD_AGENT, "hi", JONATHAN)
+    assert "message was not recorded" in refused(talkrecords.record_message, world.laptop, CLOUD_AGENT, "", JONATHAN)
     assert sent_of(world.laptop) == []
 
 
 def test_a_message_to_an_agent_on_the_other_laptop_syncs_and_stays_unheard_until_it_hears(world, ups):
     up_a, up_b = with_agents(world, ups)
     asked = TID("laptop")
-    talkrecords.record_turn(world.laptop, asked, a_turn(), MAYA)
-    m1 = talkrecords.record_message(world.laptop, CLOUD_AGENT, "  Please take Shift tables next.\nThanks.  ", MAYA, turn_id=asked)
-    m2 = talkrecords.record_message(world.laptop, CLOUD_AGENT, "And add a test.", MAYA, turn_id="talkturn-laptop-notinthegraph")
-    m3 = talkrecords.record_message(world.laptop, LAPTOP_AGENT, "Stay on the calendar.", MAYA)
+    talkrecords.record_turn(world.laptop, asked, a_turn(), JONATHAN)
+    m1 = talkrecords.record_message(world.laptop, CLOUD_AGENT, "  Please take History next.\nThanks.  ", JONATHAN, turn_id=asked)
+    m2 = talkrecords.record_message(world.laptop, CLOUD_AGENT, "And add a test.", JONATHAN, turn_id="talkturn-laptop-notinthegraph")
+    m3 = talkrecords.record_message(world.laptop, LAPTOP_AGENT, "Stay on the saver.", JONATHAN)
     assert m1.startswith("message-laptop-") and len({m1, m2, m3}) == 3
     assert query(world.laptop, "MATCH (m:Message)-[:SENT_TO]->(a:Agent) RETURN m.id AS m, a.id AS a ORDER BY m") == sorted(
         [{"m": m1, "a": CLOUD_AGENT}, {"m": m2, "a": CLOUD_AGENT}, {"m": m3, "a": LAPTOP_AGENT}], key=lambda r: r["m"])
     assert query(world.laptop, "MATCH (m:Message)-[:ASKED_IN]->(t:TalkTurn) RETURN m.id AS m, t.id AS t") == [
         {"m": m1, "t": asked}]   # ASKED_IN only to a turn that is in the graph
     [row] = query(world.laptop, "MATCH (m:Message {id: $m}) RETURN m.by AS by, m.words AS words, m.at AS at", m=m1)
-    assert row["by"] == MAYA and row["words"] == "Please take Shift tables next.\nThanks." and row["at"].endswith("Z")
+    assert row["by"] == JONATHAN and row["words"] == "Please take History next.\nThanks." and row["at"].endswith("Z")
     # the laptop's own agent reads its message; the cloud's agent is not heard by the laptop
     assert [m["id"] for m in unheard(world.laptop, LAPTOP_AGENT)] == [m3]
     # oldest first by the second it was written; two written in the same second tie and come back by id, so only
@@ -274,7 +274,7 @@ def test_a_message_to_an_agent_on_the_other_laptop_syncs_and_stays_unheard_until
     got = unheard(world.cloud, CLOUD_AGENT)
     assert {m["id"] for m in got} == {m1, m2} and got[0]["at"] <= got[1]["at"]
     got = sorted(got, key=lambda m: m["id"] != m1)   # a same-second tie comes back by id: put m1 first to read both
-    assert got[0] == {"id": m1, "at": got[0]["at"], "by": MAYA, "words": "Please take Shift tables next.\nThanks.",
+    assert got[0] == {"id": m1, "at": got[0]["at"], "by": JONATHAN, "words": "Please take History next.\nThanks.",
                       "turn": asked}
     assert got[1]["turn"] == "" and set(got[0]) == {"id", "at", "by", "words", "turn"}
     # the agent hears the first: the way the listeners' hook writes it
@@ -287,11 +287,11 @@ def test_a_message_to_an_agent_on_the_other_laptop_syncs_and_stays_unheard_until
     assert sent[m1]["heard_at"] and sent[m1]["heard_at"].endswith("Z") and sent[m1]["said_back"] is None
     assert sent[m2]["heard_at"] is None and sent[m3]["heard_at"] is None
     assert sent[m1]["agent"] == CLOUD_AGENT and sent[m1]["agent_name"] == "cloud helper" and sent[m1]["turn"] == asked
-    assert sent[m1]["by"] == MAYA and sent[m1]["words"].startswith("Please take") and sent[m3]["agent_name"] == "laptop helper"
+    assert sent[m1]["by"] == JONATHAN and sent[m1]["words"].startswith("Please take") and sent[m3]["agent_name"] == "laptop helper"
     # it says one line back about the message
-    say_back(up_b, "cloud", CLOUD_AGENT, m1, "On it: Shift tables next.")
+    say_back(up_b, "cloud", CLOUD_AGENT, m1, "On it: History next.")
     again = {m["id"]: m for m in sent_of(world.cloud)}
-    assert again[m1]["said_back"] == {"line": "On it: Shift tables next.", "at": again[m1]["said_back"]["at"]}
+    assert again[m1]["said_back"] == {"line": "On it: History next.", "at": again[m1]["said_back"]["at"]}
     assert again[m1]["said_back"]["at"].endswith("Z") and again[m2]["said_back"] is None
     sync_all(world, up_a, up_b)
     assert [m["id"] for m in unheard(world.laptop, CLOUD_AGENT)] == [m2]   # the Heard travelled back
@@ -301,7 +301,7 @@ def test_a_message_to_an_agent_on_the_other_laptop_syncs_and_stays_unheard_until
 
 def test_a_say_back_of_a_version_is_not_a_say_back_of_a_message(world, ups):
     up_a, up_b = with_agents(world, ups)
-    mid = talkrecords.record_message(world.laptop, LAPTOP_AGENT, "Hello.", MAYA)
+    mid = talkrecords.record_message(world.laptop, LAPTOP_AGENT, "Hello.", JONATHAN)
     hear(up_a, "laptop", LAPTOP_AGENT, V1)   # it heard the version, not the message
     say_back(up_a, "laptop", LAPTOP_AGENT, V1, "Heard version 1.")
     assert [m["id"] for m in unheard(world.laptop, LAPTOP_AGENT)] == [mid]
@@ -311,7 +311,7 @@ def test_a_say_back_of_a_version_is_not_a_say_back_of_a_message(world, ups):
 
 def test_messages_for_works_on_the_read_only_connection_and_on_a_function(world, ups):
     up_a, up_b = with_agents(world, ups)
-    mid = talkrecords.record_message(world.laptop, CLOUD_AGENT, "Hello.", MAYA)
+    mid = talkrecords.record_message(world.laptop, CLOUD_AGENT, "Hello.", JONATHAN)
     data = PageData(world.laptop)
     try:
         assert [m["id"] for m in talkrecords.messages_for(data._rows, CLOUD_AGENT)] == [mid]
@@ -366,7 +366,7 @@ def test_an_old_copy_reads_no_messages_refuses_plainly_then_takes_the_whole_file
     sign(world, up, first())
     no_kinds = "This copy's kinds have no messages yet; ./start offers the upgrade."
     assert talkrecords.may_send(world.laptop) == (False, no_kinds)
-    assert refused(talkrecords.record_message, world.laptop, "agent-laptop-1", "hi", MAYA) == no_kinds
+    assert refused(talkrecords.record_message, world.laptop, "agent-laptop-1", "hi", JONATHAN) == no_kinds
     assert unheard(world.laptop, "agent-laptop-1") == []
     data = PageData(world.laptop)
     try:
@@ -383,7 +383,7 @@ def test_an_old_copy_reads_no_messages_refuses_plainly_then_takes_the_whole_file
     up = start_up(world, ups)
     no_slip = "This laptop's helper slip does not allow messages yet; ./start offers a newer one."
     assert talkrecords.may_send(world.laptop) == (False, no_slip)
-    assert refused(talkrecords.record_message, world.laptop, "agent-laptop-1", "hi", MAYA) == no_slip
+    assert refused(talkrecords.record_message, world.laptop, "agent-laptop-1", "hi", JONATHAN) == no_slip
     assert unheard(world.laptop, "agent-laptop-1") == []   # the kinds have Message now, and nothing was sent
     up.stop()
     copy = Copy.open(world.laptop)
@@ -397,5 +397,5 @@ def test_an_old_copy_reads_no_messages_refuses_plainly_then_takes_the_whole_file
     assert talkrecords.may_send(world.laptop) == (True, "") and talkrecords.may_record(world.laptop) == (True, "")
     assert up.submit({"action": "add_item", "kind": "Agent", "item_id": "agent-laptop-1",
                       "fields": {"name": "helper", "tool": "claude-code"}})["outcome"]["outcome"] == "accepted"
-    mid = talkrecords.record_message(world.laptop, "agent-laptop-1", "hi", MAYA)
+    mid = talkrecords.record_message(world.laptop, "agent-laptop-1", "hi", JONATHAN)
     assert [m["id"] for m in unheard(world.laptop, "agent-laptop-1")] == [mid]

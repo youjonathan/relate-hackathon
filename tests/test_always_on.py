@@ -22,7 +22,7 @@ from gatekeeper import cli, client
 from gatekeeper.client import GatekeeperDown, NoAnswer
 from gatekeeper.gatekeeper import Gatekeeper
 from gatekeeper.records import parse_entry
-from test_changes import World, first, second, L, C, MAYA
+from test_changes import World, first, second, L, C, JONATHAN
 
 REPO = Path(__file__).resolve().parent.parent
 ENV = {**os.environ, "PYTHONPATH": str(REPO / "src"), "DO_NOT_TRACK": "1"}
@@ -236,7 +236,7 @@ def test_several_callers_at_once_all_get_answers(world, ups):
 
 def test_the_signer_is_always_the_helper_identity(world, ups):
     up = ups(world.laptop, world.shared, L).ready()
-    out = up.call({"op": "submit", "helper": "cloud-helper", "person": MAYA,
+    out = up.call({"op": "submit", "helper": "cloud-helper", "person": JONATHAN,
                    "request": {"action": "add_item", "kind": "Agent", "item_id": "agent-laptop-1",
                                "fields": {"name": "a", "tool": "t"}}})["outcome"]
     assert out["outcome"] == "accepted" and out["helper"] == L
@@ -257,7 +257,7 @@ def test_a_signed_change_through_the_socket_reaches_the_other_copy(world, ups):
     laptop = ups(world.laptop, world.shared, L, every="30").ready()
     cloud = ups(world.cloud, world.shared, C, every="0.3").ready()
     text = first()
-    answer = laptop.call({"op": "change", "person": MAYA, "statement": text,
+    answer = laptop.call({"op": "change", "person": JONATHAN, "statement": text,
                           "assertion": world.sign(text), "credential": world.credential()})
     assert answer["ok"] and answer["outcome"]["outcome"] == "accepted", answer
     # the laptop's own timer is 30 s, so only "sync straight after a change" explains this
@@ -278,7 +278,7 @@ def test_a_helper_request_cannot_sign_a_change(world, ups):
     out = up.submit(action)["outcome"]
     assert out["outcome"] == "refused" and out["helper"] == L
     # naming the person as the "person" of a change with a wrong assertion is refused too
-    bad = up.call({"op": "change", "person": MAYA, "statement": text,
+    bad = up.call({"op": "change", "person": JONATHAN, "statement": text,
                    "assertion": world.sign(text, origin="http://elsewhere:1"),
                    "credential": world.credential()})
     assert bad["outcome"]["outcome"] != "accepted"
@@ -321,7 +321,7 @@ def test_notes_are_taken_in_order_and_the_file_is_set_aside(world, ups):
     client.note(world.laptop, req(1))
     client.note(world.laptop, {"op": "submit", "request": {"action": "add_item", "kind": "Nope",
                                                            "fields": {}}})
-    client.note(world.laptop, {"op": "change", "person": MAYA})  # never from a note
+    client.note(world.laptop, {"op": "change", "person": JONATHAN})  # never from a note
     client.note(world.laptop, req(2))
     with open(world.laptop / "pending.jsonl", "a") as f:
         f.write("this line cannot be read\n")
@@ -402,7 +402,7 @@ def heard_by_agent(root, version):
 def test_heard_survives_a_kill_five_times(world, ups):
     up = ups(world.laptop, world.shared, L, every="60").ready()
     text = first()
-    assert up.call({"op": "change", "person": MAYA, "statement": text,
+    assert up.call({"op": "change", "person": JONATHAN, "statement": text,
                     "assertion": world.sign(text), "credential": world.credential()}
                    )["outcome"]["outcome"] == "accepted"
     agents = [f"agent-laptop-{n}" for n in range(6)]

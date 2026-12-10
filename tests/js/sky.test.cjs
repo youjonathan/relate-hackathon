@@ -144,14 +144,14 @@ test('a redraw that drops the marks near the moon gets them back before the next
 });
 
 test('the shooting star waits for the helpers that can hear and leaves out those that cannot', () => {
-  const cannot = (id) => id === 'maya-opencode';
+  const cannot = (id) => id === 'jonathan-opencode';
   const path = (helper, lit) => ({ helper, lit });
-  const waiting = [path('priya', true), path('theo', false), path('maya-opencode', false)];
-  assert.equal(Sky.allHeard(waiting, cannot), false);            // theo can hear and has not
-  const heard = [path('priya', true), path('theo', true), path('maya-opencode', false)];
+  const waiting = [path('emma', true), path('matthew', false), path('jonathan-opencode', false)];
+  assert.equal(Sky.allHeard(waiting, cannot), false);            // matthew can hear and has not
+  const heard = [path('emma', true), path('matthew', true), path('jonathan-opencode', false)];
   assert.equal(Sky.allHeard(heard, cannot), true);               // a cannot-hear path does not block it
-  assert.equal(Sky.allHeard([path('maya-opencode', false)], cannot), false);   // nobody can hear: it never fires
-  assert.equal(Sky.allHeard([path('maya-opencode', true)], cannot), true);     // one that cannot hear but did hear counts
+  assert.equal(Sky.allHeard([path('jonathan-opencode', false)], cannot), false);   // nobody can hear: it never fires
+  assert.equal(Sky.allHeard([path('jonathan-opencode', true)], cannot), true);     // one that cannot hear but did hear counts
   assert.equal(Sky.allHeard(heard), false);                      // with no rule given, every path must be lit
   assert.equal(Sky.allHeard([], cannot), false);
 });

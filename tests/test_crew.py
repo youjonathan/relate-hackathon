@@ -27,8 +27,8 @@ REPO = Path(__file__).resolve().parent.parent
 STANDIN = REPO / "tests" / "crew_standin.py"
 CLAUDE = shlex.join([sys.executable, str(STANDIN)])
 CREW_LINES = set(research.CREW_SLIP_LINES)
-FORBIDDEN = ("Relate", "PICO", "Shift Match", "Devpost")
-CAL = "choice-laptop-calendar"
+FORBIDDEN = ("Relate", "PICO", "Clipboard", "Devpost")
+CAL = "choice-laptop-backgroundsaver"
 IDEA = "idea-laptop-i1"
 V1 = "version-laptop-v1"
 
@@ -70,11 +70,11 @@ def refused_by_crew(done, *words):
 # ---- the prompts -----------------------------------------------------------------------------------
 
 def sample_context():
-    return {"idea": {"id": IDEA, "title": "Shift Match", "text": ""},
-            "version": {"id": V1, "sentence": "volunteers use an app", "product": ""},
-            "parts": [{"id": CAL, "title": "Calendar view"}, {"id": "choice-laptop-signin", "title": "Google sign-in"},
-                      {"id": "choice-laptop-drag", "title": "Drag-to-swap"}],
-            "top_parts": [CAL, "choice-laptop-signin"],
+    return {"idea": {"id": IDEA, "title": "Clipboard", "text": ""},
+            "version": {"id": V1, "sentence": "an app saves everything you copy", "product": ""},
+            "parts": [{"id": CAL, "title": "Background saver"}, {"id": "choice-laptop-accountsignin", "title": "Account sign-in"},
+                      {"id": "choice-laptop-copyalerts", "title": "Copy alerts"}],
+            "top_parts": [CAL, "choice-laptop-accountsignin"],
             "steps": [{"id": "step-1", "title": "open the app"}],
             "event": {"id": "event-1", "name": "A Contest", "deadline": "2026-12-12T02:00:00Z", "deadline_words": "Dec 11",
                       "sources": [{"key": "rules", "address": "https://example.org/rules", "read": "2026-12-03", "sha256": "ab" * 32}],
@@ -111,7 +111,7 @@ def test_each_job_prompt_names_its_checklist_and_the_final_json_line(job):
         assert f"- [ ] {item['item']}" in text
     assert ("marks" in text) == (job == "judge")
     for word in FORBIDDEN:
-        assert word not in text.replace("Shift Match", "").replace("A Contest", "")
+        assert word not in text.replace("Clipboard", "").replace("A Contest", "")
     assert LN1 in text and CAL in text and "./note --title" in text
 
 
@@ -158,18 +158,18 @@ def test_a_report_drops_what_does_not_check_out_and_counts_it_in_the_last_line()
                   {"sentence": "bad note", "reason": "r", "goes": [], "based_on": ["nope"]},
                   {"sentence": "bad part", "reason": "r", "goes": ["nope"], "based_on": ["n1"]},
                   {"sentence": "no note", "reason": "r", "goes": [], "based_on": []}, "junk"],
-              "marks": [{"thing": CAL, "target": LN1, "why": "the calendar is the answer"},
+              "marks": [{"thing": CAL, "target": LN1, "why": "the background saver is the answer"},
                         {"thing": CAL, "target": LN1, "why": "same pair again"},
                         {"thing": "nope", "target": LN1, "why": "x"}, {"thing": CAL, "target": IT1, "why": "a part never shows an item"},
                         {"thing": "step-1", "target": IT1, "why": "the step shows the video"}, {"thing": CAL, "target": LN2, "why": ""}]}
     out = crew.build_report(editor, ctx, notes_of("n1"), [], "time box")
     assert len(json.loads(out["suggestions"])) == 3
-    nested = crew.build_report({"text": "x", "suggestions": [{"sentence": "s", "reason": "r", "goes": ["choice-laptop-drag"], "based_on": ["n1"]},
-                                                              {"sentence": "t", "reason": "r", "goes": [CAL, "choice-laptop-drag"], "based_on": ["n1"]},
+    nested = crew.build_report({"text": "x", "suggestions": [{"sentence": "s", "reason": "r", "goes": ["choice-laptop-copyalerts"], "based_on": ["n1"]},
+                                                              {"sentence": "t", "reason": "r", "goes": [CAL, "choice-laptop-copyalerts"], "based_on": ["n1"]},
                                                               {"sentence": "u", "reason": "r", "goes": [CAL], "based_on": ["n1"]}]},
                                ctx, notes_of("n1"), [], "time box")
     assert [s["sentence"] for s in json.loads(nested["suggestions"])] == ["u"] and nested["dropped"] == 2  # a nested part is a drop that cannot be signed
-    assert json.loads(out["marks"]) == [{"thing": CAL, "target": LN1, "why": "the calendar is the answer"},
+    assert json.loads(out["marks"]) == [{"thing": CAL, "target": LN1, "why": "the background saver is the answer"},
                                         {"thing": "step-1", "target": IT1, "why": "the step shows the video"}]
     last = out["text"].splitlines()[-1]
     # 8 suggestions asked: 3 kept, 5 dropped (one past the third, three invalid, one not even an entry); 6 marks: 2 kept, 4 dropped

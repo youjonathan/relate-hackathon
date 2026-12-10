@@ -36,7 +36,7 @@
     return list.slice(0, -1).join(', ') + ' and ' + list[list.length - 1];
   }
 
-  function cutDesc(text) {     // "A volunteer gets a text about an open shift…"
+  function cutDesc(text) {     // "A row above the keyboard shows your latest…"
     text = String(text || '').trim();
     if (text.length <= DESC_LIMIT) return text;
     var cut = text.slice(0, DESC_LIMIT), at = cut.lastIndexOf(' ');

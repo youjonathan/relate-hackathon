@@ -9,7 +9,7 @@ def test_a_result_from_a_worktree_ahead_of_the_main_checkout_is_not_work_landed(
     c1 = git(repo, "rev-parse", "HEAD")
     wt = tmp_path / "wt"
     git(repo, "worktree", "add", "-q", "-b", "fix", str(wt))
-    c2 = commit_change(wt, "calendar.py", "fixed\n")
+    c2 = commit_change(wt, "watcher.swift", "fixed\n")
     at(clock, "2026-11-28T11:45:00Z")
     result_of(laptop, "w1", S1, commit=c2)
     # the project folder is the main checkout, still at c1: the result's commit is ahead of it, nothing landed
@@ -25,9 +25,9 @@ def test_a_result_on_another_branch_is_not_work_landed_but_a_later_commit_on_the
     laptop = scene(tworld, clock)
     base = git(repo, "rev-parse", "HEAD")
     git(repo, "checkout", "-q", "-b", "side")
-    side = commit_change(repo, "calendar.py", "side\n")
+    side = commit_change(repo, "watcher.swift", "side\n")
     git(repo, "checkout", "-q", "-")
-    main = commit_change(repo, "calendar.py", "main\n")
+    main = commit_change(repo, "watcher.swift", "main\n")
     at(clock, "2026-11-28T11:45:00Z")
     result_of(laptop, "s1", S1, commit=side)
     assert step(tread(laptop, project=repo), S1)["test_again"] == []     # not in HEAD's history

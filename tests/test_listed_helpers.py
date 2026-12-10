@@ -1,6 +1,6 @@
 """A person lists an AI helper whose program has no hooks (docs/listed-helpers.md): the statement, each
 refusal, what a hook session may never write to a listed helper, how a listed helper is counted, a copy
-whose kinds lack LISTED_BY, and the read part B shows ("listed by Maya").
+whose kinds lack LISTED_BY, and the read part B shows ("listed by Jonathan").
 
 Every passkey here is a software passkey (`passkeys.SoftwarePasskey`): the tests show the checks work,
 not that a real passkey protects anyone."""
@@ -20,25 +20,25 @@ from gatekeeper.event import build_listing
 from gatekeeper.kinds import load as load_kinds
 from gatekeeper.pagedata import PageData
 from gatekeeper.store import same_snapshot
-from test_changes import C, L, MAYA, ORIGIN, TEAM_FILE, World, b64, first, kinds_in, memory_only, second, snap, store_helper_key
+from test_changes import C, L, JONATHAN, ORIGIN, TEAM_FILE, World, b64, first, kinds_in, memory_only, second, snap, store_helper_key
 from test_research_notes import helper_slip_text
-from test_screen_no_hooks import LEAD, LINE, helpers_spec, maya_row
+from test_screen_no_hooks import LEAD, LINE, helpers_spec, jonathan_row
 
 LISTED_LINE = "It is listed, so All-Nighter cannot tell it about changes."   # a listed OpenCode helper: OpenCode has hooks
 LISTED_LEAD = "4 of 5 AI helpers have heard it. 1 cannot hear: All-Nighter cannot tell 1 listed helper about changes."
 
 AGENT, WORK = "agent-laptop-listed0a1b2c3d", "work-laptop-listed1"
-CAL, SIGNIN, MATCHING = "choice-laptop-calendar", "choice-laptop-signin", "choice-laptop-matching"
+CAL, SIGNIN, MATCHING = "choice-laptop-backgroundsaver", "choice-laptop-accountsignin", "choice-laptop-history"
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def listing(agent=AGENT, name="maya-opencode", program="opencode", work=WORK, title="Reminders",
-            part=MATCHING, person=MAYA, copy="laptop"):
+def listing(agent=AGENT, name="jonathan-opencode", program="opencode", work=WORK, title="Laptop link",
+            part=MATCHING, person=JONATHAN, copy="laptop"):
     return build_listing(person, copy, agent, name, program, work, title, part)
 
 
 def sign(world, gk, text, **kw):
-    return gk.submit_person_statement(kw.get("person", MAYA), text, kw.get("assertion", world.sign(text)),
+    return gk.submit_person_statement(kw.get("person", JONATHAN), text, kw.get("assertion", world.sign(text)),
                                       kw.get("credential", world.credential()))
 
 
@@ -76,15 +76,15 @@ def ids(gk):
 def test_a_listing_builds_to_canonical_text_and_parses_back():
     text = listing()
     assert passkeys.is_canonical(text.encode())
-    assert json.loads(text) == {"what": "list-helper", "person": MAYA, "copy": "laptop", "agent": AGENT,
-                                "name": "maya-opencode", "program": "opencode", "work": WORK,
-                                "title": "Reminders", "part": MATCHING}
+    assert json.loads(text) == {"what": "list-helper", "person": JONATHAN, "copy": "laptop", "agent": AGENT,
+                                "name": "jonathan-opencode", "program": "opencode", "work": WORK,
+                                "title": "Laptop link", "part": MATCHING}
     st = demo.parse_statement(text)
     assert isinstance(st, event.ListingStatement) and event.to_text(st) == text
     assert demo.what_of(st) == "list-helper" and st.item_id == AGENT and st.touches is None
 
 
-@pytest.mark.parametrize("over", [{"name": "Maya Opencode"}, {"name": "maya opencode"}, {"name": ""},
+@pytest.mark.parametrize("over", [{"name": "Jonathan Opencode"}, {"name": "jonathan opencode"}, {"name": ""},
                                   {"name": "x" * 41}, {"program": "Open Code"}, {"program": ""},
                                   {"title": ""}, {"title": "a\nb"}, {"work": AGENT}, {"part": WORK}])
 def test_a_listing_that_is_not_well_formed_is_not_built(over):
@@ -107,22 +107,22 @@ def test_signing_a_listing_writes_exactly_the_four_things(world):
     out = sign(world, laptop, listing())
     assert out.outcome == "accepted", out
     items_after, links_after = ids(laptop)
-    assert items_after - items_before == {AGENT, WORK}  # the Maya Person is already there
+    assert items_after - items_before == {AGENT, WORK}  # the Jonathan Person is already there
     assert links_after - links_before == {(AGENT, "TOOK", WORK), (WORK, "SERVES", MATCHING),
                                           (AGENT, "LISTED_BY", "person-" + _person_hash())}
     agent = next(i for i in snap(laptop)["items"] if i["id"] == AGENT)
-    assert agent["fields"]["name"] == "maya-opencode" and agent["fields"]["tool"] == "opencode"
+    assert agent["fields"]["name"] == "jonathan-opencode" and agent["fields"]["tool"] == "opencode"
     work = next(i for i in snap(laptop)["items"] if i["id"] == WORK)
-    assert work["fields"]["title"] == "Reminders"
+    assert work["fields"]["title"] == "Laptop link"
     # nothing came from the listed helper: no Heard, SaidBack, note, key or other Work
     assert kinds_in(laptop, "Heard") == kinds_in(laptop, "SaidBack") == kinds_in(laptop, "ResearchNote") == []
     assert kinds_in(laptop, "Work") == [WORK]
-    assert not (Path(world.laptop) / "keys" / "maya-opencode").exists()
+    assert not (Path(world.laptop) / "keys" / "jonathan-opencode").exists()
 
 
 def _person_hash():
     import hashlib
-    return hashlib.sha256(MAYA.encode()).hexdigest()[:16]
+    return hashlib.sha256(JONATHAN.encode()).hexdigest()[:16]
 
 
 def test_the_listed_id_has_a_form_a_hook_session_cannot_make(world):
@@ -168,11 +168,11 @@ def test_the_research_crews_program_is_refused(world):
 def test_a_name_any_agent_holds_is_refused(world):
     laptop = with_idea(world)
     out = laptop.submit(L, {"action": "add_item", "kind": "Agent", "item_id": "agent-laptop-0123456789abcdef",
-                            "fields": {"name": "maya-opencode", "tool": "claude-code"}})
+                            "fields": {"name": "jonathan-opencode", "tool": "claude-code"}})
     assert out.outcome == "accepted", out
     before = snap(laptop)
     out = sign(world, laptop, listing())
-    assert out.outcome == "invalid" and "a helper named maya-opencode is already here" in out.reason
+    assert out.outcome == "invalid" and "a helper named jonathan-opencode is already here" in out.reason
     assert snap(laptop) == before
     # the refused listing left nothing behind: the copy holds the other Agent and none of the listing's
     held = ids(laptop)[0]
@@ -183,20 +183,20 @@ def test_a_listed_name_is_taken_for_a_second_listing(world):
     laptop = listed(world)
     before = snap(laptop)
     out = sign(world, laptop, listing(agent="agent-laptop-listed99999999", work="work-laptop-listed2"))
-    assert out.outcome == "invalid" and "a helper named maya-opencode is already here" in out.reason
+    assert out.outcome == "invalid" and "a helper named jonathan-opencode is already here" in out.reason
     assert snap(laptop) == before
 
 
 def test_a_part_not_in_the_current_version_is_refused(world):
     laptop = with_idea(world)
-    assert world.submit(laptop, second()).outcome == "accepted"  # drops the calendar and the sign-in
+    assert world.submit(laptop, second()).outcome == "accepted"  # drops the background saver and the sign-in
     before = snap(laptop)
     for part, why in ((CAL, f"part {CAL} is not in the current version"),
                       ("choice-laptop-nothere", "there is no part choice-laptop-nothere here")):
         out = sign(world, laptop, listing(part=part))
         assert out.outcome == "invalid" and why in out.reason, out
         assert snap(laptop) == before
-    assert sign(world, laptop, listing(part="choice-laptop-texts")).outcome == "accepted"
+    assert sign(world, laptop, listing(part="choice-laptop-keyboardrow")).outcome == "accepted"
 
 
 def test_a_signer_who_is_not_a_person_is_refused(world):
@@ -232,9 +232,9 @@ def test_a_hook_session_name_is_never_a_listed_name():
 
 
 def test_a_listed_name_is_one_word():
-    for name in ("maya-opencode", "a", "x" * 40, "agent7"):
+    for name in ("jonathan-opencode", "a", "x" * 40, "agent7"):
         assert event.LISTED_NAME.fullmatch(name)
-    for name in ("relate abcd1234", "Maya", "-x", "x" * 41, ""):
+    for name in ("relate abcd1234", "Jonathan", "-x", "x" * 41, ""):
         assert event.LISTED_NAME.fullmatch(name) is None
 
 
@@ -303,10 +303,10 @@ def test_a_listed_helper_reads_as_cannot_hear_and_never_as_waiting(world, monkey
     assert row["tool"] == "opencode" and row["tool"] in hooks.PROGRAMS  # listed, so it cannot hear whatever its program
     s = helpers_spec(monkeypatch, tool=row["tool"])
     for h in s["answers"]["/api/helpers"]["helpers"]:
-        if h["id"] == "agent-maya-opencode":   # the row `maya_row` reads: the saved example's helper, given the real read's listing
+        if h["id"] == "agent-jonathan-opencode":   # the row `jonathan_row` reads: the saved example's helper, given the real read's listing
             h["listed_by"] = row["listed_by"]
     out = hp.go(s)
-    assert LISTED_LINE in re.sub(r"\s+", " ", maya_row(out)) and LISTED_LEAD in hp.text(out["screen"])
+    assert LISTED_LINE in re.sub(r"\s+", " ", jonathan_row(out)) and LISTED_LEAD in hp.text(out["screen"])
     assert "Waiting for its next step" not in out["screen"] and "pill attn" not in out["screen"]
 
 
@@ -335,13 +335,13 @@ def test_the_new_kinds_are_an_added_only_upgrade(tmp_path):
 def old_copy_of(world, tmp_path):
     root = init_copy(tmp_path / "old", "cloud", tmp_path / "owner.pub", old_kinds(tmp_path))
     copy = Copy.open(root)
-    for data in (_maya_slip(world),):
+    for data in (_jonathan_slip(world),):
         install_slip(copy, data, keys.sign(world.owner, data))
     return world.open(root)
 
 
-def _maya_slip(world):
-    return (f'helper = "{MAYA}"\nversion = 1\nkey = "{b64(world.carrier.public_key())}"\ncopy = "laptop"\n'
+def _jonathan_slip(world):
+    return (f'helper = "{JONATHAN}"\nversion = 1\nkey = "{b64(world.carrier.public_key())}"\ncopy = "laptop"\n'
             f'passkey = "{passkeys.b64u_encode(world.passkey.public_key_spki_der)}"\n'
             f'credential = "{passkeys.b64u_encode(world.passkey.credential_id)}"\n'
             f'origin = "{ORIGIN}"\nallow = ["add Choice (text, title)"]\n').encode()
@@ -379,9 +379,9 @@ def test_the_helpers_read_says_who_listed_each_helper(world):
     laptop.close()
     with PageData(world.laptop) as data:
         rows = {h["id"]: h for h in data.helpers()["helpers"]}
-    assert rows[AGENT]["listed_by"] == MAYA and rows[AGENT]["name"] == "maya-opencode"
+    assert rows[AGENT]["listed_by"] == JONATHAN and rows[AGENT]["name"] == "jonathan-opencode"
     assert rows["agent-laptop-0123456789abcdef"]["listed_by"] is None
-    assert [w["title"] for w in rows[AGENT]["works"]] == ["Reminders"]
+    assert [w["title"] for w in rows[AGENT]["works"]] == ["Laptop link"]
 
 
 def test_the_web_copy_of_the_read_has_the_same_field():
@@ -396,14 +396,14 @@ def test_the_web_copy_of_the_read_has_the_same_field():
 def test_the_command_checks_the_listing_and_writes_an_unsigned_draft(world, capsys):
     laptop = with_idea(world)
     laptop.close()
-    base = ["list-helper", str(world.laptop), "--person", MAYA, "--name", "maya-opencode",
-            "--program", "opencode", "--task", "Reminders", "--part", MATCHING]
+    base = ["list-helper", str(world.laptop), "--person", JONATHAN, "--name", "jonathan-opencode",
+            "--program", "opencode", "--task", "Laptop link", "--part", MATCHING]
     assert cli.main(base) == 0
     said = capsys.readouterr().out
     drafts = list((Path(world.laptop) / "drafts").glob("agent-laptop-listed*.json"))
     assert len(drafts) == 1
     text = json.loads(drafts[0].read_text())["statement"]
-    assert text in said and event.parse_listing(text).name == "maya-opencode"
+    assert text in said and event.parse_listing(text).name == "jonathan-opencode"
     assert cli.main(base[:6] + ["--program", "codex"] + base[8:]) == 1
     assert "Codex has hooks" in capsys.readouterr().err
     assert cli.main(base[:-1] + ["choice-laptop-nope"]) == 1
@@ -422,7 +422,7 @@ def test_the_real_read_gives_a_listed_helper_the_laptop_its_listing_names_and_it
     laptop = listed(world)
     laptop.close()
     row = real_row(world)
-    assert row["laptop"] == "laptop" and row["person"] == row["listed_by"] == MAYA
+    assert row["laptop"] == "laptop" and row["person"] == row["listed_by"] == JONATHAN
 
 
 def test_cannot_hear_is_one_rule_listed_or_a_program_without_hooks():
@@ -440,7 +440,7 @@ def test_an_unlisted_helper_of_a_program_with_no_hooks_that_has_heard_counts_as_
     laptop = with_idea(world)
     ag, wk, hd, v1 = "agent-laptop-aider0000000001", "work-laptop-aider1", "heard-laptop-aider1", "version-laptop-v1"
     steps = [("add_item", {"kind": "Agent", "item_id": ag, "fields": {"name": "aider-1", "tool": "aider"}}),
-             ("add_item", {"kind": "Work", "item_id": wk, "fields": {"title": "Matching"}}),
+             ("add_item", {"kind": "Work", "item_id": wk, "fields": {"title": "History"}}),
              ("add_item", {"kind": "Heard", "item_id": hd, "fields": {}}),
              ("add_link", {"link": "SERVES", "from_id": wk, "to_id": MATCHING}),
              ("add_link", {"link": "TOOK", "from_id": ag, "to_id": wk}),
@@ -470,25 +470,25 @@ def test_the_screens_show_the_real_reads_listed_helper_under_its_laptop_and_in_m
     row = real_row(world)
     s = helpers_spec(monkeypatch)
     for h in s["answers"]["/api/helpers"]["helpers"]:
-        if h["id"] == "agent-maya-opencode":   # the real read's values, not hand-set ones
+        if h["id"] == "agent-jonathan-opencode":   # the real read's values, not hand-set ones
             for key in ("tool", "person", "laptop", "listed_by"):
                 h[key] = row[key]
-    s["answers"]["/api/copies"].update({"copy": "laptop", "person": MAYA})
+    s["answers"]["/api/copies"].update({"copy": "laptop", "person": JONATHAN})
     out = hp.go(s)
-    t = re.sub(r"\s+", " ", maya_row(out))
-    assert "Listed by Maya" in t and "yours" in t
+    t = re.sub(r"\s+", " ", jonathan_row(out))
+    assert "Listed by Jonathan" in t and "yours" in t
     assert any(g.startswith("laptop 1") for g in hp.groups(out["screen"]))
-    s["hash"] = "#/helpers/agent-maya-opencode"
+    s["hash"] = "#/helpers/agent-jonathan-opencode"
     assert "OpenCode, on laptop" in hp.text(hp.panel(hp.go(s)))
 
 
 def test_a_listed_helper_whose_program_has_hooks_still_cannot_hear(monkeypatch):
     s = helpers_spec(monkeypatch, tool="claude-code")
     for h in s["answers"]["/api/helpers"]["helpers"]:
-        if h["id"] == "agent-maya-opencode":
-            h["listed_by"] = "Maya"
+        if h["id"] == "agent-jonathan-opencode":
+            h["listed_by"] = "Jonathan"
     out = hp.go(s)
-    t = re.sub(r"\s+", " ", maya_row(out))
+    t = re.sub(r"\s+", " ", jonathan_row(out))
     assert "Cannot hear" in t and "Waiting for its next step" not in out["screen"]
     assert "It is listed, so All-Nighter cannot tell it about changes." in t and "has no hooks for" not in out["screen"]
     assert "1 cannot hear: All-Nighter cannot tell 1 listed helper about changes." in hp.text(out["screen"])
@@ -500,33 +500,33 @@ def test_a_listed_helper_whose_program_has_hooks_still_cannot_hear(monkeypatch):
 
 def open_both(world):
     laptop = with_idea(world)
-    store_helper_key(Copy.open(world.cloud), MAYA, world.carrier)   # Maya signs on both laptops
+    store_helper_key(Copy.open(world.cloud), JONATHAN, world.carrier)   # Jonathan signs on both laptops
     cloud = world.open(world.cloud)
     for rec in laptop.own_records():
         assert cloud.receive(rec).outcome == "received"
     return laptop, cloud
 
 
-def theo_on_cloud(world):
-    """Theo is a person on the cloud copy, with a passkey of his own; both copies hold his slip."""
+def matthew_on_cloud(world):
+    """Matthew is a person on the cloud copy, with a passkey of his own; both copies hold his slip."""
     passkey, carrier = passkeys.SoftwarePasskey(), keys.generate_keypair()[0]
-    data = (f'helper = "theo"\nversion = 1\nkey = "{keys.public_key_b64(carrier.public_key())}"\ncopy = "cloud"\n'
+    data = (f'helper = "matthew"\nversion = 1\nkey = "{keys.public_key_b64(carrier.public_key())}"\ncopy = "cloud"\n'
             f'passkey = "{passkeys.b64u_encode(passkey.public_key_spki_der)}"\n'
             f'credential = "{passkeys.b64u_encode(passkey.credential_id)}"\n'
             f'origin = "{ORIGIN}"\nallow = ["add Choice (text, title)"]\n').encode()
     for root in (world.laptop, world.cloud):
         install_slip(Copy.open(root), data, keys.sign(world.owner, data))
-    store_helper_key(Copy.open(world.cloud), "theo", carrier)
+    store_helper_key(Copy.open(world.cloud), "matthew", carrier)
     return passkey
 
 
 def test_two_copies_that_list_one_name_both_keep_both_and_agree(world):
-    passkey = theo_on_cloud(world)
+    passkey = matthew_on_cloud(world)
     laptop, cloud = open_both(world)
     cloud_agent = "agent-cloud-listed0a1b2c3d"
     assert sign(world, laptop, listing()).outcome == "accepted"
-    text = listing(agent=cloud_agent, work="work-cloud-listed1", copy="cloud", person="theo")
-    out = sign(world, cloud, text, person="theo", assertion=passkey.assertion(text.encode(), ORIGIN),
+    text = listing(agent=cloud_agent, work="work-cloud-listed1", copy="cloud", person="matthew")
+    out = sign(world, cloud, text, person="matthew", assertion=passkey.assertion(text.encode(), ORIGIN),
                credential=passkeys.b64u_encode(passkey.credential_id))
     assert out.outcome == "accepted", out      # the cloud does not hold the laptop's listing yet
     for a, b in ((laptop, cloud), (cloud, laptop)):
@@ -540,7 +540,7 @@ def test_two_copies_that_list_one_name_both_keep_both_and_agree(world):
     for root in (world.laptop, world.cloud):
         with PageData(root) as data:
             names = sorted((h["name"], h["laptop"]) for h in data.helpers()["helpers"] if h["listed_by"])
-        assert names == [("maya-opencode", "cloud"), ("maya-opencode", "laptop")]
+        assert names == [("jonathan-opencode", "cloud"), ("jonathan-opencode", "laptop")]
 
 
 def test_two_copies_that_add_one_agent_name_both_keep_both(world):
@@ -560,7 +560,7 @@ def test_an_ordinary_agent_cannot_take_a_listed_name_but_two_hook_sessions_may_s
     laptop = listed(world)
     before = snap(laptop)
     out = laptop.submit(L, {"action": "add_item", "kind": "Agent", "item_id": "agent-laptop-0123456789abcdef",
-                            "fields": {"name": "maya-opencode", "tool": "claude-code"}})
+                            "fields": {"name": "jonathan-opencode", "tool": "claude-code"}})
     assert out.outcome == "invalid" and "already here" in out.reason
     assert snap(laptop) == before
     ok = {"action": "add_item", "kind": "Agent", "item_id": "agent-laptop-0123456789abcdef",
