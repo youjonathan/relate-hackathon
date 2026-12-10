@@ -48,7 +48,7 @@ DONE_TEST = "Done: tests run `{cmd}` on this laptop."  # stand-in words (picks p
 DONE_NO_TEST = "Done: no test command runs on this laptop."  # stand-in words (picks page)
 DONE_GIVE = "Done: {part} goes to {helper}."  # stand-in words (picks page)
 DONE_BACK = "Done: {part} is taken back from every laptop."  # stand-in words (picks page)
-BACK_WHY = "Asked for in Talk: “{words}”"
+BACK_WHY = "Asked for in Talk: “{words}”"  # stand-in words (picks page)
 BASIS = "{person} asked for this in Talk."  # stand-in words (picks page)
 
 NO_LAPTOP_NAMED = "I do not know a laptop called {name}, so nothing was changed."  # stand-in words (picks page)

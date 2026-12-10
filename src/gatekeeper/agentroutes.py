@@ -883,7 +883,7 @@ def decided_start(server, parts=None) -> tuple[int, dict]:
     if parts is not None and (not isinstance(parts, list) or not parts or not all(isinstance(p, str) and p.strip() for p in parts)):
         raise WriteError(400, "parts is the ids of the parts to work on")
     if _running(kit) is not None:
-        return 409, {"ok": False, "reason": "A run is already going: stop it or wait for it to end first."}
+        return 409, {"ok": False, "reason": "A run is already going: stop it or wait for it to end first."}  # stand-in words (picks page)
     before = {r.root.name for r, _ in _runs(kit)}
     args = Namespace(project=str(kit.project), home=None, idea=None, parts=[p.strip() for p in parts] if parts else None,
                      until=None, cap=None, test=None, test_timeout=DEFAULT_TEST_TIMEOUT, codex=False, codex_only=False,
@@ -939,7 +939,7 @@ def _overnight(server, body: dict) -> tuple[int, dict]:
     if isinstance(helpers, bool) or not isinstance(helpers, int) or not 1 <= helpers <= 4:
         raise WriteError(400, "helpers is a number from 1 to 4")
     if _running(kit) is not None:
-        return 409, {"ok": False, "reason": "A run is already going: stop it or wait for it to end first."}
+        return 409, {"ok": False, "reason": "A run is already going: stop it or wait for it to end first."}  # stand-in words (picks page)
     before = {r.root.name for r, _ in _runs(kit)}
     args = Namespace(project=str(kit.project), home=None, idea=None, parts=None if takes_next else [p.strip() for p in parts],
                      until=until.strip(), cap=str(cap).strip(), test=(test or "").strip() or None,

@@ -85,8 +85,8 @@ PROBE = """() => {
     open: document.body.classList.contains('td-open'),
     conv: ((document.querySelector('.td [data-tc-conv]') || {getAttribute: () => null}).getAttribute('data-tc-conv')),
     bubbles: q('.td .tc-b').map(b => ({text: b.textContent.trim(), me: !!b.closest('.tc-me') || b.classList.contains('tc-me'),
-                                       pills: col(b) ? [...col(b).querySelectorAll('.tc-pill')].map(p => p.textContent.trim()) : []})),
-    pills: q('.td .tc-pill').filter(vis).map(p => p.textContent.trim()),
+                                       pills: col(b) ? [...col(b).querySelectorAll('.tc-pill')].map(p => p.innerText.trim()) : []})),
+    pills: q('.td .tc-pill').filter(vis).map(p => p.innerText.trim()),
     dock: (document.querySelector('.td') || {innerText: ''}).innerText,
   };
 }"""

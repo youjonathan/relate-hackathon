@@ -178,7 +178,7 @@ class TalkChatWrites:
         except WriteError:
             raise
         except Exception as e:
-            raise WriteError(503, f"All-Nighter could not start: {e}") from None
+            raise WriteError(503, f"All-Nighter could not start: {e}") from None  # stand-in words (picks page)
         if code != 200 or not isinstance(body, dict) or body.get("ok") is not True:
             reason = " ".join(str((body or {}).get("reason") or PULL_UNAVAILABLE).split()) if isinstance(body, dict) else PULL_UNAVAILABLE
             raise WriteError(code if code in (400, 409, 422, 503) else 409, reason)

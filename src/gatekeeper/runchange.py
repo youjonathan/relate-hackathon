@@ -176,7 +176,7 @@ def record(copy_dir, setting, value, laptop="", by="", why="") -> str:
             raise RunChangeError(f"the plan could not be read ({e}), so nothing was recorded") from None
         names = {known.get("copy"), *(o.get("copy") for o in known.get("others", []))}
         if laptop not in names:
-            raise RunChangeError(f"{laptop} is not a copy name the plan knows, so nothing was recorded.")
+            raise RunChangeError(f"{laptop} is not a copy name the plan knows, so nothing was recorded.")  # stand-in words (picks page)
     try:
         agent = decided.talkbox_agent(copy)
     except decided.DecidedError as e:

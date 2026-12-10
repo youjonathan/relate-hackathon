@@ -97,8 +97,8 @@ def _check(name, value):
     if name == "rounds" and value != int(value):
         raise ChoiceError("The rounds must be a whole number.")  # stand-in words (picks page)
     if not low <= value <= high:
-        raise ChoiceError({"minutes": f"Research can run for {low:g} to {high:g} minutes.",
-                           "dollars": f"Research can use {low:g} to {high:g} dollars.",
+        raise ChoiceError({"minutes": f"Research can run for {low:g} to {high:g} minutes.",  # stand-in words (picks page)
+                           "dollars": f"Research can use {low:g} to {high:g} dollars.",  # stand-in words (picks page)
                            "rounds": f"Research can run {low:g} to {high:g} rounds."}[name])  # stand-in words (picks page)
     return int(value) if name == "rounds" else float(value)
 
@@ -206,7 +206,7 @@ def choose(copy_dir, now, deadline=None, tz=None) -> dict:
 
 def line(choice) -> str:
     """The one line on the screen: the stop rules in plain words, then why for what was changed or shortened."""
-    text = (f"It stops at whichever comes first: {choice['minutes']:g} minutes, {choice['dollars']:g} dollars of your Claude "
+    text = (f"It stops at whichever comes first: {choice['minutes']:g} minutes, {choice['dollars']:g} dollars of your Claude "  # stand-in words (picks page)
             f"usage, or {choice['rounds']} rounds (model: {choice['model']}).")  # stand-in words (picks page)
     reasons = [choice["why"][n] for n in NAMES if choice.get("why", {}).get(n)]
     return text + (" " + "; ".join(reasons) + "." if reasons else "")
@@ -223,11 +223,11 @@ def _ctx(ctx, *keys):
 
 def _done(name, value) -> str:
     if name == "minutes":
-        return f"Done: research runs for {value:g} minutes at most."
+        return f"Done: research runs for {value:g} minutes at most."  # stand-in words (picks page)
     if name == "dollars":
-        return f"Done: research uses {value:g} dollars at most."
+        return f"Done: research uses {value:g} dollars at most."  # stand-in words (picks page)
     if name == "rounds":
-        return f"Done: research runs for {value} rounds at most."
+        return f"Done: research runs for {value} rounds at most."  # stand-in words (picks page)
     return f"Done: research uses the {value} model."  # stand-in words (picks page)
 
 

@@ -344,12 +344,12 @@
     if (ch) {   // the orchestrator decides: no fields, one line that says what it chose and why (a person changes it in Talk)
       var chosen = String(ch.line || '');
       if (k.confirm) {
-        h += '<div class="rs-ask"><b>Start the crew?</b> It runs on your own Claude Code login, on this laptop, and uses your Claude Code usage. ' + esc(chosen) +
+        h += '<div class="rs-ask"><b>Start the crew?</b> It runs on your own Claude Code login, on this laptop, and uses your Claude Code usage. ' + esc(chosen) +   // stand-in words (picks page)
           ' The cost is the figure Claude Code reports; on a subscription it is a measure of use, not money charged.</div>' +   // stand-in words (picks page)
           '<div class="acts rs-cb"><span class="btn pri' + (k.busy ? ' off' : '') + '" data-rs="crew-go">Start the run</span>' +
           '<span class="btn ghost' + (k.busy ? ' off' : '') + '" data-rs="crew-cancel">Cancel</span></div>';
       } else {
-        h += '<div class="acts rs-cb"><span class="btn pri" data-rs="crew-ask">' + (runs.length ? 'Research and challenge it again' : 'Research and challenge this idea') + '</span></div>' +
+        h += '<div class="acts rs-cb"><span class="btn pri" data-rs="crew-ask">' + (runs.length ? 'Research and challenge it again' : 'Research and challenge this idea') + '</span></div>' +   // stand-in words (picks page)
           '<div class="rs-cs s12 t2 rs-chosen">' + esc(chosen) + '</div>';
       }
       return h + '</div>';
@@ -362,12 +362,12 @@
     });
     h += '</div><div class="rs-cs s12 t2">' + esc(rulesLine(eff)) + '</div>';
     if (k.confirm) {
-      h += '<div class="rs-ask"><b>Start the crew?</b> It runs on your own Claude Code login, on this laptop, and uses your Claude Code usage. ' +
+      h += '<div class="rs-ask"><b>Start the crew?</b> It runs on your own Claude Code login, on this laptop, and uses your Claude Code usage. ' +   // stand-in words (picks page)
         esc(rulesLine(eff)) + ' The cost is the figure Claude Code reports; on a subscription it is a measure of use, not money charged.</div>' +
         '<div class="acts rs-cb"><span class="btn pri' + (k.busy ? ' off' : '') + '" data-rs="crew-go">Start the run</span>' +
         '<span class="btn ghost' + (k.busy ? ' off' : '') + '" data-rs="crew-cancel">Cancel</span></div>';
     } else {
-      h += '<div class="acts rs-cb"><span class="btn pri" data-rs="crew-ask">' + (runs.length ? 'Research and challenge it again' : 'Research and challenge this idea') + '</span></div>';
+      h += '<div class="acts rs-cb"><span class="btn pri" data-rs="crew-ask">' + (runs.length ? 'Research and challenge it again' : 'Research and challenge this idea') + '</span></div>';   // stand-in words (picks page)
     }
     return h + '</div>';
   }
