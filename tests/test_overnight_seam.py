@@ -277,7 +277,7 @@ def test_parser():
         assert bad.returncode == 1 and bad.stdout == "" and bad.stderr.startswith("error: ") and "usage:" not in bad.stderr, argv
         assert len(bad.stderr.strip().splitlines()) == 1 and bad.stderr.rstrip().endswith("see --help"), argv
     usage_line = " ".join(started.stdout.split("options:")[0].split())
-    assert "--parts P [P ...] --until TIME --cap CAP [--test CMD]" in usage_line  # the three settings have no brackets
+    assert "[--parts P [P ...]] --until TIME --cap CAP [--test CMD]" in usage_line  # --until and --cap have no brackets; --parts is optional (switch runner_next)
 
 
 def test_parser_dispatch(monkeypatch):

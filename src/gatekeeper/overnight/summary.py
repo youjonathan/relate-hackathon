@@ -753,6 +753,16 @@ def _not_started(run_json: dict, records: list[dict]) -> list[dict]:
     return out
 
 
+def _took(run_json: dict) -> list[dict]:
+    """The parts a takes-next run started, each as `{"id", "title", "handout", "why", "by"}`: `by` is empty for a part
+    the run took by itself and the person's name for one that person handed to this laptop."""
+    out = []
+    for item in run_json.get("took") or []:
+        if isinstance(item, dict):
+            out.append({k: " ".join(str(item.get(k) or "").split()) for k in ("id", "title", "handout", "why", "by")})
+    return out
+
+
 def _pmset_support(gap: dict) -> str | None:
     """One line from the Mac's own log for a gap: its first Sleep line, else its first line."""
     found = [f for f in gap.get("pmset") or [] if isinstance(f, dict) and f.get("line")]
@@ -905,6 +915,7 @@ def _build(run: RunPaths) -> dict:
         "gaps": _gap_entries(report),
         "helpers": helpers,
         "not_started": _not_started(run_json, records),
+        **({"took": _took(run_json)} if settings.get("takes_next") else {}),
         "not_merged": not_merged,
         "decided": {k: v for k, v in dec.items() if k not in ("left_out", "parts_by_work")},
         "cards": waiting,
@@ -963,6 +974,12 @@ def as_text(summary: dict) -> str:
         out += ["", "Notes"]
         out += [f"- {n}" + ("" if n.endswith((".", "!", "?")) else ".") for n in summary.get("notes") or []]
         out += [f"- {line}" for line in summary.get("ref_changes") or []]
+
+    if summary.get("took"):
+        out += ["", "Parts the run took"]  # stand-in words (picks page)
+        for t in summary["took"]:  # stand-in words (picks page)
+            who = f"handed to this laptop by {t['by']}" if t["by"] else "taken by the run itself"
+            out.append(f"- \"{t['title'] or t['id']}\": {who}" + (f" ({t['why']})" if t["why"] else "") + ".")
 
     out += ["", "What got done"]
     if not summary.get("helpers"):

@@ -1414,7 +1414,7 @@ def test_the_percent_range_says_75_to_100(kitchen, capsys):
     refused(kitchen, capsys, kitchen.argv(cap="50%"), "75%")
 
 
-def test_a_missing_setting_is_one_error_line_with_what_it_is_and_an_example(kitchen, capsys):
+def test_a_missing_setting_is_one_error_line_with_what_it_is_and_an_example(runner_next_off, kitchen, capsys):
     done = kitchen.cli("start", *kitchen.where())
     assert done.returncode == 1 and done.stdout == "", done.stdout
     lines = done.stderr.strip().splitlines()

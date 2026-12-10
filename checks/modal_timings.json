@@ -120,6 +120,7 @@
  "tests/test_overnight_seam.py": 3.36,
  "tests/test_overnight_summary.py": 2.74,
  "tests/test_overnight_switch.py": 23.92,
+ "tests/test_overnight_takenext.py": 271.61,
  "tests/test_overnight_usage.py": 0.11,
  "tests/test_overnight_workspace.py": 2.24,
  "tests/test_overturn_hooks.py": 63.35,

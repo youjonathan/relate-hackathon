@@ -145,6 +145,12 @@ def overnight_off(monkeypatch, tmp_path_factory):
     _switches_off(monkeypatch, tmp_path_factory, "overnight")
 
 
+@pytest.fixture
+def runner_next_off(monkeypatch, tmp_path_factory):
+    """The `runner_next` switch off (a missing `--parts` is an error again), every other switch as the shipped file has it."""
+    _switches_off(monkeypatch, tmp_path_factory, "runner_next")
+
+
 def needs_overnight_on(module_name: str) -> bool:
     """The All-Nighter's own test modules (every one but `test_overnight_switch`, which sets the switch itself) work with the
     `overnight` switch on, whatever the shipped file says."""
