@@ -1306,6 +1306,9 @@ def test_a_click_on_a_part_that_needs_a_part_in_the_run_is_not_told_it_is_outsid
         def tonight(self, records):
             return {}
 
+        def usage_check(self, records, now, write=True):
+            return runner.usage.check(self.run, self.settings, records, now, write)
+
     monkeypatch.setattr(runner, "Night", FakeNight)
     monkeypatch.setattr(runner, "up_running", lambda kit: True)
     monkeypatch.setattr(runner, "_claude_ready", lambda *a, **k: None)
