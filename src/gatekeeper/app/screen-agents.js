@@ -536,7 +536,8 @@
     },
     // the plain functions, so tests can call them
     state: function () { return S; },
-    cut: cut
+    cut: cut,
+    reviewPath: function (a) { return App.reviewHref(a.run, a.n); }   // where "Review changes" goes (the AI helpers screen draws cards too)
   };
   App.screen('agents', def);
 })();

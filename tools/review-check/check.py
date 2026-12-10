@@ -3,14 +3,15 @@
 that has a "done when" list, then the review screen photographed closed and opened, in headless Chromium.
 
 Run from the repo root (a worktree is fine):
-    /opt/miniconda3/bin/python tools/review-check/check.py [--out DIR] [--browser PATH] [--keep]
+    /opt/miniconda3/bin/python tools/review-check/check.py [--out DIR] [--browser PATH] [--design PATH] [--keep]
 
 It needs Playwright in /opt/miniconda3/bin/python, `git`, and `.venv` (the repo's Python). In a new short temporary
 folder it makes a throwaway world (owner key, copy, `up`, one idea with two parts, "Pins" and "History", a git project
 whose tests `python3 -m unittest` runs), gives "Pins" an accepted done-when list of three items through
 `./all-nighter done-when`, starts a run on "Pins" with `./all-nighter start` (the stand-in Claude is the helper), waits for
 the helper to finish and merge with its tests passed, then opens the review screen. One PASS or FAIL line per check and a
-total; exit 0 only when every line passed. Pictures go into --out (default scratch/review-check).
+total; exit 0 only when every line passed. Pictures go into --out (default scratch/review-check). With --design PATH (a designer's HTML file, never copied into the
+repo) it also photographs the two screens of option 1 (`#w1 .screen`) and saves each beside the built screen.
 
 Never opens a visible browser, never reads or writes `~/.local/share/relate-hackathon/` or `~/.config/relate-hackathon/`,
 never uses port 8770 or 8765, never reads the real Keychain (a made-up token service). Everything it starts is stopped by its
@@ -56,6 +57,7 @@ FIRST_PORT = 8830
 NEVER_PORTS = (8770, 8765)
 SEE_CODE = "See the code changes"   # stand-in words (review of a part)
 BACK = "Back to the summary"   # stand-in words (review of a part)
+HIDE_TALK = ".td-hide"   # the Talk dock's "Hide" button (talk-dock.js); the design shows Talk closed
 
 SWITCHES_ON = ",".join([n for n in os.environ.get("RELATE_SWITCHES_ON", "").split(",") if n.strip()] + ["overnight"])
 ENV = dict(os.environ, PYTHONPATH=str(REPO / "src"), DO_NOT_TRACK="1", RELATE_NO_BROWSER="1", RELATE_SWITCHES_ON=SWITCHES_ON)
@@ -315,6 +317,50 @@ def body_text(page) -> str:
     return page.evaluate("document.body.innerText")
 
 
+def close_talk(page) -> None:
+    """The design shows Talk closed: fold the dock, when it is open, so the screen gets the full width."""
+    try:
+        hide = page.locator(HIDE_TALK)
+        if hide.count() and hide.first.is_visible():
+            hide.first.click(timeout=3000)
+            page.wait_for_timeout(400)
+    except Exception:
+        pass
+
+
+def beside(left: Path, right: Path, to: Path) -> None:
+    """Design on the left, the built screen on the right, scaled to the same height, a small label over each."""
+    from PIL import Image, ImageDraw
+    a, b = Image.open(left).convert("RGB"), Image.open(right).convert("RGB")
+    h = min(a.height, b.height)
+    a, b = (im.resize((round(im.width * h / im.height), h), Image.LANCZOS) for im in (a, b))
+    gap, bar = 16, 28
+    sheet = Image.new("RGB", (a.width + gap + b.width, h + bar), (255, 255, 255))
+    sheet.paste(a, (0, bar))
+    sheet.paste(b, (a.width + gap, bar))
+    draw = ImageDraw.Draw(sheet)
+    draw.text((8, 8), "Design", fill=(0, 0, 0))
+    draw.text((a.width + gap + 8, 8), "Built", fill=(0, 0, 0))
+    sheet.save(to)
+
+
+def design_pictures(browser, design: Path, out: Path) -> None:
+    """The two screens of option 1 in the design file (#w1 .screen: first closed, second opened), at 1440 wide."""
+    page = browser.new_context(viewport={"width": 1440, "height": 900}).new_page()
+    try:
+        page.goto(design.resolve().as_uri())
+        page.wait_for_timeout(800)
+        screens = page.locator("#w1 .screen")
+        check(screens.count() >= 2, f"the design's option 1 (#w1 .screen) has a closed and an opened screen ({screens.count()})")
+        for i, name in enumerate(("closed", "opened")):
+            if screens.count() > i:
+                screens.nth(i).screenshot(path=str(out / f"design-{name}.png"))
+                beside(out / f"design-{name}.png", out / f"review-{name}.png", out / f"review-{name}-beside-design.png")
+                check((out / f"review-{name}-beside-design.png").is_file(), f"review-{name}-beside-design.png is saved")
+    finally:
+        page.close()
+
+
 def drive(page, port: int, world: dict, out: Path, run: str, n) -> None:
     base = f"http://localhost:{port}/"
     key = f"{run}/{n}"
@@ -326,6 +372,7 @@ def drive(page, port: int, world: dict, out: Path, run: str, n) -> None:
 
     page.goto(base + f"#/review/{key}")
     drawn = until(lambda: "finished Pins." in body_text(page), 25)
+    close_talk(page)
     closed = norm(body_text(page))
     page.screenshot(path=str(out / "review-closed.png"))
     check(drawn and "finished Pins." in closed, f"the closed review says \"finished Pins.\" ({closed[:140]!r})")
@@ -347,6 +394,7 @@ def drive(page, port: int, world: dict, out: Path, run: str, n) -> None:
     except Exception:
         pass
     opened_ok = until(lambda: BACK in body_text(page), 10)
+    close_talk(page)
     opened = body_text(page)
     page.screenshot(path=str(out / "review-opened.png"))
     names = [t for t in TESTS if t in opened]
@@ -373,6 +421,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Headless check of the review of a part.")
     parser.add_argument("--out", default="scratch/review-check", help="where the pictures go (default scratch/review-check)")
     parser.add_argument("--browser", help="a Chromium headless shell to launch instead of the newest one installed")
+    parser.add_argument("--design", help="a designer's HTML file: also save each screen beside option 1's (#w1 .screen)")
     parser.add_argument("--keep", action="store_true", help="keep the temporary folder")
     args = parser.parse_args()
     out = Path(args.out)
@@ -427,6 +476,11 @@ def main() -> int:
                     drive(page, port, world, out, agent["run"], agent["n"])
                 except Exception as e:   # a missing screen fails the lines, it does not stop the check
                     check(False, f"the screen could not be driven ({type(e).__name__}: {str(e)[:200]})")
+                if args.design:
+                    try:
+                        design_pictures(browser, Path(args.design), out)
+                    except Exception as e:
+                        check(False, f"the pictures beside the design could not be made ({type(e).__name__}: {str(e)[:200]})")
                 check(not errors, "the browser console has no errors" if not errors else "the browser console has errors: " + "; ".join(errors)[:300])
             finally:
                 browser.close()

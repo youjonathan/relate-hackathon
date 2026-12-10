@@ -597,3 +597,8 @@ def test_the_choice_counts_for_nothing_once_the_switch_turns_off_while_it_was_ti
 def test_choosing_and_unchoosing_the_choice_keeps_a_part_tick():
     out = panel_run([pick("p-cal"), act("next"), act("next")], answer(takes_next=True))["screen"]
     assert re.search(r'ag-check on" role="checkbox" aria-checked="true" data-ag="pick" data-part="p-cal"', out)
+
+
+def test_the_definition_gives_the_review_address_of_an_agent_for_other_screens():
+    out = run_app({"hash": "#/graph", "steps": [{"eval": "App.screenDef('agents').reviewPath({run: 'run 1', n: 2})"}]}, SCREEN)
+    assert out["values"] == ["#/review/run%201/2"]

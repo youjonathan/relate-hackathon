@@ -55,8 +55,10 @@
 .rv-s{color:var(--text3);font-size:12px;line-height:16px}
 .rv-r{flex:1;min-width:0;padding:18px 24px;overflow-y:auto;display:flex;flex-direction:column;gap:12px}
 .rv-r>*{flex:none}
-.rv-filesbar{display:flex;align-items:center;gap:14px;font-size:12.5px;line-height:17px;color:var(--text3)}
+.rv-filesbar{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;font-size:12.5px;line-height:17px;color:var(--text3)}
 .rv-filesbar .rv-t{color:var(--text2)}
+.rv-filesbar .rv-t,.rv-filesbar .rv-stat{white-space:nowrap;flex:none}
+.rv-filesbar .rv-mono{min-width:0;overflow-wrap:anywhere}
 .rv-file{border:1px solid var(--line2);border-radius:10px;overflow:hidden;background:var(--bg)}
 .rv-fh{display:flex;align-items:center;gap:10px;min-height:36px;padding:0 12px;border-bottom:1px solid var(--line);background:rgba(255,255,255,.03);font-size:12.5px;line-height:17px}
 .rv-fp{flex:1;min-width:0;color:var(--text);font-family:ui-monospace,Menlo,monospace;overflow-wrap:anywhere}

@@ -60,8 +60,8 @@
   }
   function openedOf(ctx) { return !!(ctx && ctx.params && ctx.params[2] === 'code'); }
   function codeHref(ctx) { return App.reviewHref(ctx.params[0], ctx.params[1]) + '/code'; }
-  function rootOf() {   // the screen the person came from: Agents, else AI helpers
-    return App.cameFrom && App.cameFrom() === 'agents' ? { nav: 'agents', href: '#/agents', label: 'Agents' } :
+  function rootOf() {   // the screen the person came from: Agents (only with orchestrator_decides off), else AI helpers
+    return App.cameFrom && App.cameFrom() === 'agents' && !App.switchOn('orchestrator_decides') ? { nav: 'agents', href: '#/agents', label: 'Agents' } :
       { nav: 'helpers', href: '#/helpers', label: 'AI helpers' };   // stand-in words (review of a part)
   }
   function review() { return S && S.diff && S.diff.review ? S.diff.review : null; }

@@ -90,6 +90,27 @@ def test_opened_from_the_agents_screen_the_root_is_agents_and_its_row_is_lit():
     assert 'class="ni act" data-go="#/agents"' in out["sb"]
 
 
+def test_with_orchestrator_decides_on_the_root_is_ai_helpers_even_from_the_agents_screen_and_nothing_links_to_agents():
+    on = {"overnight": True, "orchestrator_decides": True}
+    out = run_app(spec(answer(agents=[agent(state="done")]), hash_="#/agents", extra={"/api/agents/run-1/1/diff": diff_of(), "/api/switches": on},
+                       steps=[{"click": {"attrs": {"data-go": "#/review/run-1/1"}}}]), *SCREENS)
+    assert out["hash"] == "#/review/run-1/1"
+    assert text(out["tb"]) == "AI helpers / emma-claude-2 / Pins"
+    assert 'class="rv-up" data-go="#/helpers"' in out["tb"]
+    assert 'class="ni act" data-go="#/helpers"' in out["sb"]
+    for opened in ("#/review/run-1/1", "#/review/run-1/1/code"):
+        o = view(opened, switches=on)
+        assert "#/agents" not in o["tb"] + o["screen"] + o["sb"], opened
+
+
+def test_with_orchestrator_decides_off_the_root_is_still_agents_from_the_agents_screen():
+    off = {"overnight": True, "orchestrator_decides": False}
+    out = run_app(spec(answer(agents=[agent(state="done")]), hash_="#/agents", extra={"/api/agents/run-1/1/diff": diff_of(), "/api/switches": off},
+                       steps=[{"click": {"attrs": {"data-go": "#/review/run-1/1"}}}]), *SCREENS)
+    assert text(out["tb"]) == "Agents / emma-claude-2 / Pins"
+    assert 'class="ni act" data-go="#/agents"' in out["sb"]
+
+
 def test_with_the_switch_off_the_address_is_an_unknown_one():
     for off in ({"overnight": False}, {}, {"$fail": True}):
         out = view(switches=off, steps=[{"interval": True}, {"fire": 5000}])
