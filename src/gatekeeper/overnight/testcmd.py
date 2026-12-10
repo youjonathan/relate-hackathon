@@ -2,7 +2,10 @@
 import json
 import os
 import re
+import shlex
 from pathlib import Path
+
+from ..runchange import _BAD_CHAR
 
 _MAX_BYTES = 1_000_000
 _NONE_CLAUSE = "no test command was found in a Makefile, package.json, the Python settings or a CI file"  # stand-in words (picks page)
@@ -10,7 +13,8 @@ _NPM_PLACEHOLDER = re.compile(r'^\s*echo\s+["\']?Error: no test specified["\']?\
 _MAKE_TEST = re.compile(r"^test\s*:(?![=:])", re.M)
 _PYTEST_TABLE = re.compile(r"^\s*\[tool\.pytest", re.M)
 _CI_RUN = re.compile(r"^\s*(?:-\s+)?run:[ \t]+(\S.*?)\s*$")
-_CI_TEST = re.compile(r"(?<![\w.-])(?:pytest|python3? -m pytest|npm test|npm run test|make test|go test|cargo test)(?![\w-])")
+_CI_TEST = re.compile(r"(?:cd[ \t]+\S+[ \t]*&&[ \t]*)?(?:\w+=\S*[ \t]+)*(?:pytest|python3? -m pytest|npm test|npm run test|make test|go test|cargo test)(?![\w-])")
+_INSTALL = re.compile(r"\binstall\b")
 
 
 def _inside(root: Path, path: Path) -> bool:
@@ -49,7 +53,7 @@ def _has_test_file(root: Path, folder: str) -> bool:
 
 
 def _clean(command: str) -> bool:
-    return bool(command) and not any(ord(c) < 32 or ord(c) == 127 for c in command)
+    return bool(command) and not _BAD_CHAR.search(command)
 
 
 def _makefile(root: Path):
@@ -66,7 +70,7 @@ def _package_json(root: Path):
         return None
     try:
         script = json.loads(text)["scripts"]["test"]
-    except (ValueError, KeyError, TypeError):
+    except (ValueError, KeyError, TypeError, RecursionError):
         return None
     if not isinstance(script, str) or not script.strip() or _NPM_PLACEHOLDER.match(script):
         return None
@@ -92,8 +96,10 @@ def _python(root: Path):
     if source is None:
         return None
     venv = root / ".venv" / "bin" / "python"
-    python = ".venv/bin/python" if venv.exists() else "python3"
-    return f"{python} -m pytest -q", f"from {source}"  # stand-in words (picks page)
+    path = "src" if (root / "src").is_dir() else "."
+    if venv.exists():
+        return f"PYTHONPATH={path} {shlex.quote(str(venv))} -m pytest -q", f"from {source}"  # stand-in words (picks page)
+    return f"PYTHONPATH={path} python3 -m pytest -q", f"from {source}, with the laptop's python3"  # stand-in words (picks page)
 
 
 def _workflows(root: Path):
@@ -106,19 +112,19 @@ def _workflows(root: Path):
         return None
     for name in names:
         text = _read(root, f".github/workflows/{name}")
-        for line in (text or "").splitlines():
+        for line in (text or "").replace("\r\n", "\n").split("\n"):   # not splitlines(): it also splits at U+0085 and U+2028
             m = _CI_RUN.match(line)
             if not m:
                 continue
             command = m.group(1)
-            if command[0] in "|>\"'#" or "${{" in command or not _CI_TEST.search(command) or not _clean(command):
+            if command[0] in "|>\"'#" or "${{" in command or not _CI_TEST.match(command) or _INSTALL.search(command) or not _clean(command):
                 continue
             return command, f"from the CI file {name}"  # stand-in words (picks page)
     return None
 
 
 def find(project) -> tuple[str | None, str]:
-    """The test command found in the project folder and where it came from, as (command or None, one plain clause). Order: a Makefile `test` target (`make test`), a package.json `scripts.test` that is not npm's placeholder (`npm test`), Python tests (pyproject.toml with a [tool.pytest...] table, or pytest.ini, or setup.cfg [tool:pytest], or a tests/ folder of test_*.py: `<python> -m pytest -q` where <python> is the project's own .venv/bin/python when it exists, else python3), then a one-line `run:` step of a GitHub Actions workflow (.github/workflows/*.yml|yaml) that runs pytest, npm test, make test, go test or cargo test. The clause names the source, e.g. 'from the Makefile's test target'. With none: (None, 'no test command was found in a Makefile, package.json, the Python settings or a CI file')."""
+    """The test command found in the project folder and where it came from, as (command or None, one plain clause). Order: a Makefile `test` target (`make test`), a package.json `scripts.test` that is not npm's placeholder (`npm test`), Python tests (pyproject.toml with a [tool.pytest...] table, or pytest.ini, or setup.cfg [tool:pytest], or a tests/ folder of test_*.py: `PYTHONPATH=<src when the project has a src/ folder, else .> <python> -m pytest -q` where <python> is the project's own .venv/bin/python by its absolute path when it exists, else python3 and the clause says so, because the merge runs the command in a fresh copy of the code where a git-ignored .venv does not exist), then a one-line `run:` step of a GitHub Actions workflow (.github/workflows/*.yml|yaml) whose command starts with pytest, npm test, make test, go test or cargo test (after an optional `cd <dir> &&` or `X=1 `) and has no word `install`. The clause names the source, e.g. 'from the Makefile's test target'. With none: (None, 'no test command was found in a Makefile, package.json, the Python settings or a CI file')."""
     try:
         root = Path(project).resolve()
         if not root.is_dir():

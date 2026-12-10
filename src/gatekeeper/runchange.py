@@ -28,6 +28,7 @@ SLIP_LINES = (
 
 SETTINGS = ("until", "keep", "helpers", "codex", "test")
 LIFETIME_HOURS = 24
+CLOCK_SLACK_MINUTES = 5   # a row stamped later than now plus this is from a wrong clock and does not count
 BY_MAX = 100
 WHY_MAX = 300
 TEST_MAX = 500
@@ -44,7 +45,7 @@ BAD_TEST = "The test command must be text of at most 500 characters with no cont
 NO_ONE = "A run change needs the name of the person who asked, so nothing was recorded."  # stand-in words (picks page)
 
 _TIME = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
-_BAD_CHAR = re.compile(r"[\x00-\x1f\x7f]")
+_BAD_CHAR = re.compile("[\x00-\x1f\x7f-\x9f\u200e\u200f\u2028-\u202e\u2066-\u2069]")   # control, C1, line/paragraph and bidirectional marks
 
 ROWS = ("MATCH (a:Agent)-[:CHANGES_RUN]->(c:RunChange) RETURN a.id AS agent, c.id AS id, c.at AS at, "
         "c.setting AS setting, c.value AS value, c.laptop AS laptop, c.by AS by, c.why AS why")
@@ -214,21 +215,31 @@ def _newer(a: dict, b: dict) -> bool:
     return (a["at"], a["id"]) > (b["at"], b["id"])
 
 
+def own_agent(copy_name: str) -> str:
+    """The id of the Agent that writes a laptop's run changes: the laptop's own talk box (`agent-<copy>-talkbox`)."""
+    return f"agent-{copy_name}-talkbox"
+
+
 def in_force(rows, now: datetime) -> dict:
-    """{(setting, laptop): row} for the rows whose `at` is within `LIFETIME_HOURS` before `now` (a timezone-aware UTC time):
-    per (setting, laptop) the newest `at` wins, then the larger id. A row with a bad `at`, a setting not in `SETTINGS`, or
-    a value that fails `check_value` does not count. Pure."""
+    """{key: row} for the rows whose `at` is within `LIFETIME_HOURS` before `now` and not later than `now` plus
+    `CLOCK_SLACK_MINUTES` (a row from a wrong clock never wins): per (setting, laptop) the newest `at` wins, then the larger
+    id. A `test` row is kept per writer too, with the key (`"test"`, laptop, the row's `agent`), so a teammate's newer
+    row cannot hide this laptop's own (`for_laptop` takes only the laptop's own). A row with a bad `at`, a setting not in
+    `SETTINGS`, or a value that fails `check_value` does not count. Pure."""
     oldest = now - timedelta(hours=LIFETIME_HOURS)
+    newest = now + timedelta(minutes=CLOCK_SLACK_MINUTES)
     best: dict[tuple, dict] = {}
     for row in rows:
         at = _parse(row.get("at"))
-        if at is None or at <= oldest or row.get("setting") not in SETTINGS:
+        if at is None or at <= oldest or at > newest or row.get("setting") not in SETTINGS:
             continue
         try:
             check_value(row["setting"], row.get("value"))
         except RunChangeError:
             continue
         key = (row["setting"], row.get("laptop") or "")
+        if row["setting"] == "test":
+            key += (_s(row.get("agent")),)
         if key not in best or _newer(row, best[key]):
             best[key] = row
     return best
@@ -237,10 +248,17 @@ def in_force(rows, now: datetime) -> dict:
 def for_laptop(forced: dict, copy_name: str) -> dict:
     """{setting: row} for one laptop from `in_force`'s answer: for each setting the laptop's own row if any, else the row for
     every laptop (laptop ""); when both exist the newer `at` wins (then the larger id), so a later change for every laptop
-    overrides an earlier one for this laptop. Pure."""
+    overrides an earlier one for this laptop. A `test` row counts only when this laptop's own Agent wrote it
+    (`own_agent(copy_name)`), because the test command is run by the merge and put in each helper's prompt; a teammate's
+    `test` row is ignored here, and every other setting counts from any laptop. Pure."""
     out = {}
+    mine = own_agent(copy_name)
     for setting in SETTINGS:
-        own, every = forced.get((setting, copy_name)), forced.get((setting, ""))
+        if setting == "test":
+            own = forced.get((setting, copy_name, mine))
+            every = forced.get((setting, "", mine))
+        else:
+            own, every = forced.get((setting, copy_name)), forced.get((setting, ""))
         if own is not None and every is not None:
             out[setting] = own if _newer(own, every) else every
         elif own is not None or every is not None:

