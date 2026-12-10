@@ -129,6 +129,7 @@ WAKE_POLL = 5.0  # seconds between the waiter's looks at the gatekeeper: a wake 
 SWITCH_ASK = "sayback_ask"  # the switch for the ask at a turn's end
 SWITCH_DECIDED = "decided"  # the switch for the screens that show a helper's lines and a person's overturns of them (the say-back line about an overturn is shown there)
 SWITCH_WAKE = "wake"  # the switch for waking an idle Claude Code session
+SWITCH_NO_DOUBLE = "no_double_take"  # the switch for turning away a claim on a part another live helper holds (`claimcheck`)
 # what the queued message says by itself (`codexwake.TEXT`), for a session whose hook does not run (a reinstall still to be approved in
 # `/hooks`): the facts and the command come from the hook, which ends its text with `WAKE_READ` or `WAKE_QUIET`. Kept here so a
 # prompt's hook compares with it without importing `codexwake` (which imports `sessions` and `sorting`)
@@ -3523,6 +3524,10 @@ def mark_moment(run: Run, st: State, out: dict | None, before: bool) -> None:
             st.data.pop("busy", None)
     elif not before and ev == "SessionStart" and not run.inner:
         st.data["start_done"] = now
+        if switches.is_on(SWITCH_NO_DOUBLE, run.copy):  # the program that runs this session, kept on this laptop (`holders`)
+            with contextlib.suppress(Exception):
+                from . import holders
+                holders.remember_process(run.copy, run.agent_id, holders.program_process())
 
 
 def run_hook(copy_dir, mode: str, person: str, stdin_text: str, program: str = TOOL) -> dict | None:
@@ -3824,6 +3829,11 @@ def claim_in(st, copy: Path, name: str, choice: str, title: str, base: Path, ses
                 found = answer is None or bool(answer.get("found"))
             if not found:
                 raise HooksError(f"no part has the id {choice}; the task was not recorded")
+        double = option is None and switches.is_on(SWITCH_NO_DOUBLE, copy)
+        if double:
+            turned = _turned_away(gate, copy, name, run, choice, st, session, program)
+            if turned is not None:
+                raise turned
         run.register()
         run.register_signin()
         work_id = f"{actions.id_prefix('Work', name)}{secrets.token_hex(4)}"
@@ -3843,7 +3853,37 @@ def claim_in(st, copy: Path, name: str, choice: str, title: str, base: Path, ses
         lines = [f"Recorded the task {quoted(title)} under {choice} (3 of 3 steps accepted)."]
     st.data["work"] = {"id": work_id, "title": plain(title, 200), "choice": choice, **({"option": option} if option else {})}
     st.agent("main").pop("view", None)
+    if double:  # the branch it claimed on, and (when no session start kept one) its known program's process
+        with contextlib.suppress(Exception):
+            from . import holdernote, holders
+            holders.remember_branch(copy, run.agent_id, choice, holdernote.branch_of(base))
+            holders.remember_process(copy, run.agent_id, holders.program_process(known_only=True), replace=False)
     return lines
+
+
+class TurnedAway(HooksError):
+    """A claim on a part another live helper holds (switch `no_double_take`): the message is what the helper hears."""
+
+
+def _turned_away(gate, copy: Path, name: str, run, choice: str, st, session: str, program: str) -> TurnedAway | None:
+    """The claim check (`claimcheck`): None to go on, else the TurnedAway to raise, with its one line recorded. A check
+    that cannot read the graph lets the claim go on: it never blocks work on an error."""
+    from . import claimcheck
+    own = [st.data["work"]["id"]] if isinstance(st.data.get("work"), dict) and st.data["work"].get("id") else []
+    try:
+        found = claimcheck.check(copy, name, run.agent_id, choice, gate, own)
+    except Abandon:
+        raise
+    except Exception:
+        return None
+    if found is None:
+        return None
+    named = session if program in (CODEX_TOOL, OPENCODE_TOOL) else None
+    words = claimcheck.statement(found, found.get("title") or "", copy, named)
+    with contextlib.suppress(Abandon, Exception):
+        run.register()
+        claimcheck.record_turn_away(gate, copy, name, run.agent_id, found, choice, found.get("title") or "")
+    return TurnedAway(words)
 
 
 # ---- saying it back ------------------------------------------------------------------------
