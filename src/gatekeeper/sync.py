@@ -14,7 +14,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from . import keys, pictures, slips
+from . import keys, pictures, productdrawing, slips
 from .copy import COPY_NAME, install_slip
 from .gatekeeper import ArrivalOutcome, Gatekeeper
 from . import records
@@ -227,6 +227,60 @@ def _move_picture(source: Path, target: Path, name: str, where: str, state: Slip
     if state.refused.get(("pictures " + where, name), (None,))[0] != fp:
         state.refused[("pictures " + where, name)] = (fp, reason)
         warn(f"warning: picture file {name} in the {where} was not taken in: {reason}")
+
+
+def exchange_drawings(gatekeeper: Gatekeeper, shared_dir, state: SlipSharing, warn=_warn_to_stderr) -> None:
+    """Carry drawn-tree files (docs/product-drawing.md) both ways between `<copy>/drawings/` and `<shared>/drawings/`, add-only,
+    as `exchange_pictures` does. A file is taken into this copy only when it is a plain file of at most
+    `productdrawing.TREE_BYTES_MAX` bytes, hashes to its name, parses as JSON and holds only kit blocks within the caps
+    (`productdrawing.checked_bytes`; which parts a tree names cannot be known here, `productdrawing.read` checks that against
+    the version). One that is not is named once and left."""
+    copy_folder = productdrawing.drawings_dir(gatekeeper.copy.root)
+    shared_folder = Path(shared_dir) / productdrawing.DIR_NAME
+    fits = productdrawing.FILE_NAME.fullmatch
+    mine = {n for n in _listing(copy_folder) if fits(n)} if pictures._plain_dir(copy_folder) else set()
+    if not mine and not _listing(shared_folder):
+        return
+    try:
+        if shared_folder.is_symlink() or (shared_folder.exists() and not shared_folder.is_dir()):
+            warn(f"warning: {productdrawing.DIR_NAME} in the shared folder is not a folder; drawings were not exchanged")
+            return
+        shared_folder.mkdir(exist_ok=True)
+    except OSError as e:
+        warn(f"warning: could not use {productdrawing.DIR_NAME} in the shared folder ({e.strerror or type(e).__name__}); "
+             "drawings were not exchanged")
+        return
+    theirs = {n for n in _listing(shared_folder) if fits(n)}
+    for name in sorted(mine - theirs):  # publish
+        _move_drawing(copy_folder / name, shared_folder / name, name, "this copy", state, warn)
+    for name in sorted(theirs - mine):  # take in
+        if not pictures._plain_dir(copy_folder):
+            if copy_folder.is_symlink() or copy_folder.exists():
+                warn(f"warning: {productdrawing.DIR_NAME} in this copy is not a folder; drawings were not taken in")
+                return
+            copy_folder.mkdir(exist_ok=True)
+        _move_drawing(shared_folder / name, copy_folder / name, name, "shared folder", state, warn)
+
+
+def _move_drawing(source: Path, target: Path, name: str, where: str, state: SlipSharing, warn) -> None:
+    """Copy one drawing file if it passes the check; a bad one is named once."""
+    fp = _fingerprint_plain(source)
+    if state._skip("drawings " + where, name, fp):
+        return
+    data = pictures.read_plain(source, productdrawing.TREE_BYTES_MAX)
+    if data is None:
+        reason = f"not a plain file of at most {productdrawing.TREE_BYTES_MAX} bytes"
+    elif not productdrawing.checked_bytes(data, name.split(".")[0]):
+        reason = "its bytes are not a drawing of kit blocks that hashes to its name"
+    else:
+        try:
+            pictures.write_new(target, data)
+        except OSError as e:
+            warn(f"warning: could not copy drawing {name} ({e.strerror or type(e).__name__})")
+        return
+    if state.refused.get(("drawings " + where, name), (None,))[0] != fp:
+        state.refused[("drawings " + where, name)] = (fp, reason)
+        warn(f"warning: drawing file {name} in the {where} was not taken in: {reason}")
 
 
 def _fingerprint_plain(path: Path) -> tuple:
@@ -496,6 +550,7 @@ def sync(gatekeeper: Gatekeeper, shared_dir, warn=_warn_to_stderr,
     slip_state = slip_state or SlipSharing()
     exchange_slips(gatekeeper, shared_dir, slip_state, warn)
     exchange_pictures(gatekeeper, shared_dir, slip_state, warn)
+    exchange_drawings(gatekeeper, shared_dir, slip_state, warn)
     name = f"{gatekeeper.copy.name}.jsonl"
     target = Path(shared_dir) / name
     try:
