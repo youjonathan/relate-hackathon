@@ -13,7 +13,7 @@ import pytest
 from gatekeeper import eventtext, hooks, keys, research
 from gatekeeper.copy import Copy, install_slip
 from test_always_on import ENV, ups  # noqa: F401  (the `ups` fixture)
-from test_changes import C, L, MAYA, b64
+from test_changes import C, L, JONATHAN, b64
 from test_event_statements import LN1, event_text
 from test_hooks import (CHOICE_DRAG, CHOICE_MATCH, SESSION, agent_id, folder_of, rows, sign,  # noqa: F401
                         started)
@@ -40,7 +40,7 @@ def ready(world, ups):
     """`up` running, version 1 and the event signed, the session started (its Agent exists)."""
     up, _ = started(world, ups)
     text = event_text()
-    answer = up.call({"op": "person_statement", "person": MAYA, "statement": text,
+    answer = up.call({"op": "person_statement", "person": JONATHAN, "statement": text,
                       "assertion": world.sign(text), "credential": world.credential()})
     assert answer["ok"] and answer["outcome"]["outcome"] == "accepted", answer
     return up
@@ -82,8 +82,8 @@ def test_a_note_is_recorded_under_the_sessions_agent_with_each_link(world, ups):
     out = done.stdout.strip().splitlines()
     assert out[0] == f'Recorded note {nid}: "One thing working" (5 of 5 steps accepted)'
     assert any(l.strip().startswith("supports ScoringLine") and "Creativity" in l for l in out[1:])
-    assert any(l.strip().startswith("contradicts Choice") and "Drag-to-swap" in l for l in out[1:])
-    assert any(l.strip().startswith("concerns Idea") and "Shift Match" in l for l in out[1:])
+    assert any(l.strip().startswith("contradicts Choice") and "Copy alerts" in l for l in out[1:])
+    assert any(l.strip().startswith("concerns Idea") and "Clipboard" in l for l in out[1:])
     [row] = notes(world)
     assert row["id"] == nid and row["title"] == "One thing working" and row["read"] == "2026-12-04"
     assert row["address"] == "https://example.org/thread" and row["sha"] == "" and row["at"].endswith("Z")
@@ -106,10 +106,10 @@ def test_a_text_file_sets_the_fingerprint_and_is_saved_where_the_event_keeps_its
 
 def test_a_person_may_be_the_one_who_noted_it_and_an_unknown_person_is_refused(world, ups):
     ready(world, ups)
-    done = note(world, "--title", "Maya's find", "--summary", "from a talk", "--address", "x", "--person", MAYA, session=None)
+    done = note(world, "--title", "Jonathan's find", "--summary", "from a talk", "--address", "x", "--person", JONATHAN, session=None)
     assert done.returncode == 0, done.stderr
     [row] = notes(world)
-    person = hooks.named_id(world.laptop, "Person", MAYA)
+    person = hooks.named_id(world.laptop, "Person", JONATHAN)
     assert links(world, "NOTED") == [(person, row["id"])]
     err = refused(note(world, "--title", "Nobody's", "--summary", "s", "--address", "x", "--person", "zed", session=None),
                   "zed has confirmed nothing on this team yet")
@@ -126,7 +126,7 @@ def test_note_link_adds_links_to_an_existing_note_and_says_so_when_all_are_there
     assert links(world, "SUPPORTS") == sorted([(row["id"], LN1), (row["id"], CHOICE_MATCH)])
     again = note(world, "--note", row["id"], "--supports", LN1, sub="note-link")
     refused(again, "already recorded")
-    refused(note(world, "--note", "choice-laptop-calendar", "--supports", LN1, sub="note-link"), "not a research note")
+    refused(note(world, "--note", "choice-laptop-backgroundsaver", "--supports", LN1, sub="note-link"), "not a research note")
     refused(note(world, "--note", row["id"], sub="note-link"), "no id was given")
     assert len(links(world, "SUPPORTS")) == 2
 

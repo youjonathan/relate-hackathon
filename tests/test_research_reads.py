@@ -20,7 +20,7 @@ from gatekeeper.copy import Copy, init_copy, install_slip, store_helper_key
 from gatekeeper.pagedata import PageData
 from test_always_on import ENV, ups, wait_for  # noqa: F401  (ups is a fixture)
 from test_app_writes import App, Page, free_port
-from test_changes import L, MAYA, ORIGIN, World, b64, first, second, snap
+from test_changes import L, JONATHAN, ORIGIN, World, b64, first, second, snap
 from test_demo_statements import sign as sign_statement
 from test_event_statements import LN1, LN2, event_text
 from test_hooks import CHOICE_DRAG, CHOICE_MATCH, SESSION, folder_of, hook, rows
@@ -30,9 +30,9 @@ from test_screen_research import text as screen_text
 
 ROOT = Path(__file__).resolve().parent.parent
 V1, V2, IDEA = "version-laptop-v1", "version-laptop-v2", "idea-laptop-i1"
-CAL, SIGNIN = "choice-laptop-calendar", "choice-laptop-signin"
+CAL, SIGNIN = "choice-laptop-backgroundsaver", "choice-laptop-accountsignin"
 A, B, C2, D = ("researchnote-laptop-a", "researchnote-laptop-b", "researchnote-laptop-c", "researchnote-laptop-d")
-AGENT = "agent-laptop-theo"
+AGENT = "agent-laptop-matthew"
 PAGE = "A thread: one thing working perfectly beat a pile of features."
 SHA = eventtext.sha256_text(PAGE)
 OTHER_SHA = eventtext.sha256_text("a page this laptop never saved")
@@ -77,23 +77,23 @@ def empty(tmp_path_factory):
 @pytest.fixture(scope="module")
 def seeded(tmp_path_factory):
     """Version 1 and the event, four notes (a helper's, a person's, one replacing the person's, one with
-    a page this laptop never saved), then version 2, which drops the calendar and Google sign-in and
+    a page this laptop never saved), then version 2, which drops the calendar and Account sign-in and
     cites notes A and C; A is then linked to version 2 by the helper."""
     w = World(tmp_path_factory.mktemp("seeded"))
     add_helper_slip(w)
     gk = w.open(w.laptop)
     assert w.submit(gk, first()).outcome == "accepted"
     assert sign_statement(w, gk, event_text()).outcome == "accepted"
-    maya = person_id(gk)
-    put(gk, {"action": "add_item", "kind": "Agent", "item_id": AGENT, "fields": {"name": "theo-claude", "tool": "claude-code"}})
-    put(gk, {"action": "add_link", "link": "WORKS_FOR", "from_id": AGENT, "to_id": maya})
+    jonathan = person_id(gk)
+    put(gk, {"action": "add_item", "kind": "Agent", "item_id": AGENT, "fields": {"name": "matthew-claude", "tool": "claude-code"}})
+    put(gk, {"action": "add_link", "link": "WORKS_FOR", "from_id": AGENT, "to_id": jonathan})
     (w.laptop / "sources").mkdir()
     (w.laptop / "sources" / f"{SHA}.txt").write_text(PAGE, encoding="utf-8")
     add_note(gk, A, AGENT, "One thing working perfectly", "A thread: one feature done well beats many.",
              address="https://example.org/thread", sha=SHA, read="2026-12-04",
              links=[("SUPPORTS", LN1), ("SUPPORTS", SIGNIN), ("SUPPORTS", V1), ("CONTRADICTS", CHOICE_MATCH),
                     ("CONCERNS", IDEA)])
-    add_note(gk, B, maya, "Sign-in costs a day", "Maya read that sign-in screens eat the first day.",
+    add_note(gk, B, jonathan, "Sign-in costs a day", "Jonathan read that sign-in screens eat the first day.",
              address="https://example.org/signin", read="2026-12-03",
              links=[("CONTRADICTS", SIGNIN), ("CONCERNS", LN2)])
     add_note(gk, C2, AGENT, "Sign-in costs a day, again", "A newer reading of the same page.",
@@ -107,9 +107,9 @@ def seeded(tmp_path_factory):
 
 
 def citing_text(*notes):
-    return changes.build_statement(MAYA, "laptop", V2, IDEA, "Volunteers sign up by text message, not in an app.",
-                                   "volunteers will not install an app", V1, ("choice-laptop-matching",),
-                                   (CAL, SIGNIN), [("choice-laptop-texts", V2, "Texts")], based_on=notes)
+    return changes.build_statement(JONATHAN, "laptop", V2, IDEA, "You paste earlier copies from the keyboard, not from an app.",
+                                   "iOS does not let an app read the clipboard in the background", V1, ("choice-laptop-history",),
+                                   (CAL, SIGNIN), [("choice-laptop-keyboardrow", V2, "Texts")], based_on=notes)
 
 
 def read(w):
@@ -150,20 +150,20 @@ def test_every_note_has_exactly_the_contract_keys_newest_first(seeded):
 
 def test_a_helpers_note_and_a_persons_note_say_who_added_them(seeded):
     notes = by_id(read(seeded)[0])
-    assert notes[A]["added_by"] == {"kind": "helper", "id": AGENT, "name": "theo-claude", "tool": "claude-code",
-                                    "person": "maya"}
-    assert notes[B]["added_by"]["kind"] == "person" and notes[B]["added_by"]["name"] == "maya"
+    assert notes[A]["added_by"] == {"kind": "helper", "id": AGENT, "name": "matthew-claude", "tool": "claude-code",
+                                    "person": "jonathan"}
+    assert notes[B]["added_by"]["kind"] == "person" and notes[B]["added_by"]["name"] == "jonathan"
     assert notes[B]["added_by"]["tool"] is None and notes[B]["added_by"]["person"] is None
 
 
 def test_links_carry_all_three_stances_to_all_four_kinds(seeded):
     a = by_id(read(seeded)[0])[A]
     got = [(l["stance"], l["kind"], l["id"], l["name"]) for l in a["links"]]
-    assert got == [("supports", "ScoringLine", LN1, "Creativity"), ("supports", "Choice", SIGNIN, "Google sign-in"),
-                   ("supports", "Version", V1, "volunteers use an app"),
-                   ("supports", "Version", V2, "Volunteers sign up by text message, not in an app."),
-                   ("contradicts", "Choice", CHOICE_MATCH, "Shift tables"),
-                   ("concerns", "Idea", IDEA, "Shift Match")]
+    assert got == [("supports", "ScoringLine", LN1, "Creativity"), ("supports", "Choice", SIGNIN, "Account sign-in"),
+                   ("supports", "Version", V1, "copies are saved in an app"),
+                   ("supports", "Version", V2, "You paste earlier copies from the keyboard, not from an app."),
+                   ("contradicts", "Choice", CHOICE_MATCH, "History"),
+                   ("concerns", "Idea", IDEA, "Clipboard")]
     assert [l["dropped"] for l in a["links"]] == [False, True, False, False, False, False]
 
 
@@ -172,9 +172,9 @@ def test_a_note_supporting_a_dropped_part_is_flagged_and_one_contradicting_it_is
     notes = by_id(answer)
     with PageData(seeded.laptop) as data:
         [v2] = [c for c in data.changes()["changes"] if c["id"] == V2]
-    flag = {"kind": "part-dropped", "words": "Google sign-in, which this note supports, was dropped by Maya.", "at": v2["at"]}
+    flag = {"kind": "part-dropped", "words": "Account sign-in, which this note supports, was dropped by Jonathan.", "at": v2["at"]}
     assert notes[A]["flags"] == [flag]   # the words carry no time: each screen shows `at` as the person's own time of day
-    assert researchstate.flag_words(flag) == f"Google sign-in, which this note supports, was dropped by Maya at {v2['at']}."
+    assert researchstate.flag_words(flag) == f"Account sign-in, which this note supports, was dropped by Jonathan at {v2['at']}."
     assert [l["dropped"] for l in notes[B]["links"] if l["id"] == SIGNIN] == [True]
     assert [f["kind"] for f in notes[B]["flags"]] == ["source-replaced"]
     assert notes[C2]["flags"] == [] and notes[D]["flags"] == []
@@ -193,7 +193,7 @@ def test_a_note_cited_by_a_signed_change_names_the_change_and_its_signer(seeded)
     notes = by_id(read(seeded)[0])
     with PageData(seeded.laptop) as d:
         [v2] = [c for c in d.changes()["changes"] if c["id"] == V2]
-    cite = {"version": V2, "signer": "maya", "at": v2["at"], "sentence": "Volunteers sign up by text message, not in an app."}
+    cite = {"version": V2, "signer": "jonathan", "at": v2["at"], "sentence": "You paste earlier copies from the keyboard, not from an app."}
     assert notes[A]["cited_by"] == [cite] and notes[C2]["cited_by"] == [cite]
     assert notes[B]["cited_by"] == [] and notes[D]["cited_by"] == []
 
@@ -211,23 +211,23 @@ def test_saved_is_true_only_when_the_page_is_in_the_sources_folder(seeded):
 
 
 def old_copy(tmp_path):
-    """A laptop made with the kinds file before research notes, with Maya's first version signed."""
+    """A laptop made with the kinds file before research notes, with Jonathan's first version signed."""
     old_file = tmp_path / "old-team.toml"
     old_file.write_bytes(old_team_toml())
     owner, owner_pub = keys.generate_keypair()
     keys.save_public_key(owner_pub, tmp_path / "owner.pub")
     root = init_copy(tmp_path / "old", "laptop", tmp_path / "owner.pub", old_file)
     pk, (carrier, carrier_pub) = passkeys.SoftwarePasskey(), keys.generate_keypair()
-    data = (f'helper = "{MAYA}"\nversion = 1\nkey = "{b64(carrier_pub)}"\ncopy = "laptop"\n'
+    data = (f'helper = "{JONATHAN}"\nversion = 1\nkey = "{b64(carrier_pub)}"\ncopy = "laptop"\n'
             f'passkey = "{passkeys.b64u_encode(pk.public_key_spki_der)}"\n'
             f'credential = "{passkeys.b64u_encode(pk.credential_id)}"\norigin = "{ORIGIN}"\n'
             'allow = ["add Choice (text, title)"]\n').encode()
     install_slip(Copy.open(root), data, keys.sign(owner, data))
-    store_helper_key(Copy.open(root), MAYA, carrier)
+    store_helper_key(Copy.open(root), JONATHAN, carrier)
     from gatekeeper.gatekeeper import Gatekeeper
     with Gatekeeper.open(root, lock_attempts=2, lock_wait=0.05) as gk:
         text = first()
-        assert gk.submit_change(MAYA, text, pk.assertion(text.encode(), ORIGIN), passkeys.b64u_encode(pk.credential_id)).outcome == "accepted"
+        assert gk.submit_change(JONATHAN, text, pk.assertion(text.encode(), ORIGIN), passkeys.b64u_encode(pk.credential_id)).outcome == "accepted"
     return root
 
 
@@ -254,7 +254,7 @@ def test_a_change_carries_the_notes_it_cites_and_the_notes_helpers_linked_to_it(
     for n in v2["based_on"]:
         assert set(n) == {"id", "title", "summary", "address", "read", "flags"}
         assert n["flags"] == notes[n["id"]]["flags"] and n["title"] == notes[n["id"]]["title"]
-    assert v2["linked_by_helpers"] == [{"id": A, "title": "One thing working perfectly", "added_by": "theo-claude",
+    assert v2["linked_by_helpers"] == [{"id": A, "title": "One thing working perfectly", "added_by": "matthew-claude",
                                         "stance": "supports"}]
     assert v1["based_on"] == [] and v1["linked_by_helpers"] == v2["linked_by_helpers"]
 
@@ -295,10 +295,10 @@ def test_the_research_command_prints_the_same_facts_and_queries_as_the_api(seede
         assert "\n".join(researchstate.note_lines(n)) in done.stdout
     for q in answer["queries"]:
         assert q["name"] in done.stdout and q["cypher"] in done.stdout
-    assert 'supports part "Google sign-in" [dropped]' in done.stdout
+    assert 'supports part "Account sign-in" [dropped]' in done.stdout
     assert "source: https://example.org/thread, read 2026-12-04, fingerprint " + SHA[:12] + ", page saved on this laptop" in done.stdout
-    assert "added by: theo-claude, maya's helper" in done.stdout and "added by: maya (a person)" in done.stdout
-    assert f"cited by maya at " in done.stdout and "flag: Google sign-in, which this note supports, was dropped by Maya at " in done.stdout
+    assert "added by: matthew-claude, jonathan's helper" in done.stdout and "added by: jonathan (a person)" in done.stdout
+    assert f"cited by jonathan at " in done.stdout and "flag: Account sign-in, which this note supports, was dropped by Jonathan at " in done.stdout
     assert "Cypher of each graph read" not in run_cli("research", str(seeded.laptop)).stdout
 
 
@@ -333,18 +333,18 @@ def test_change_draft_based_on_writes_a_draft_that_holds_the_ids(seeded, tmp_pat
     import shutil
     work = tmp_path / "laptop"
     shutil.copytree(seeded.laptop, work)
-    done = run_cli("change-draft", str(work), "--person", MAYA, "--replaces", V2, "--sentence", "More texts.",
+    done = run_cli("change-draft", str(work), "--person", JONATHAN, "--replaces", V2, "--sentence", "More texts.",
                    "--reason", "they work", "--based-on", C2, "--based-on", A)
     assert done.returncode == 0, done.stdout + done.stderr
     [draft] = (work / "drafts").glob("*.json")
     st = changes.parse_statement(json.loads(draft.read_text())["statement"])
     assert st.based_on == (A, C2)
-    done = run_cli("change-draft", str(work), "--person", MAYA, "--replaces", V2, "--sentence", "No cite.",
+    done = run_cli("change-draft", str(work), "--person", JONATHAN, "--replaces", V2, "--sentence", "No cite.",
                    "--reason", "x")
     assert done.returncode == 0, done.stderr
     plain = [p for p in (work / "drafts").glob("*.json") if p != draft][0]
     assert "based_on" not in json.loads(json.loads(plain.read_text())["statement"])
-    bad = run_cli("change-draft", str(work), "--person", MAYA, "--replaces", V2, "--sentence", "x", "--reason", "x",
+    bad = run_cli("change-draft", str(work), "--person", JONATHAN, "--replaces", V2, "--sentence", "x", "--reason", "x",
                   "--based-on", "researchnote-laptop-nothing")
     assert bad.returncode == 1 and "is not a research note" in bad.stderr
 
@@ -362,8 +362,8 @@ def test_the_research_screen_draws_a_real_copys_answer(seeded):
     presses = [{"click": {"attrs": {"data-pf": "note:" + n["id"]}, "tag": "BUTTON"}} for n in answer["notes"] if n.get("sha256")]
     opened = run_app({"hash": "#/research", "answers": {"/api/research": answer}, "steps": presses}, "screen-research.js")["steps"][-1]["screen"]
     assert "saved on this laptop" in screen_text(opened) and "not on this laptop" in screen_text(opened)
-    assert "theo-claude, Maya’s helper" in t
-    assert "Google sign-in, which this note supports, was dropped by Maya at" in t
+    assert "matthew-claude, Jonathan’s helper" in t
+    assert "Account sign-in, which this note supports, was dropped by Jonathan at" in t
     assert "replaced by &quot;Sign-in costs a day, again&quot;" in s or 'replaced by "Sign-in costs a day, again"' in t
     assert 'data-go="#/change/' + V2 + '"' in s and "rs-dropped" in s and "rs-contra" in s
     assert "How this is read" in t
@@ -435,7 +435,7 @@ def test_the_draft_route_takes_based_on_and_it_previews_signs_and_links(live):
                for n in page.get("/api/research")[1]["notes"])
     # the research command and the API agree while `up` runs
     done = run_cli("research", str(w.laptop))
-    assert done.returncode == 0 and f"cited by maya at " in done.stdout, done.stdout + done.stderr
+    assert done.returncode == 0 and f"cited by jonathan at " in done.stdout, done.stdout + done.stderr
 
 
 @pytest.mark.parametrize("value,words", [

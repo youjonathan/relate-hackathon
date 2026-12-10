@@ -152,7 +152,7 @@ def test_a_decided_line_is_dropped_for_empty_or_long_text_or_an_unknown_fact_and
 
 
 def test_a_decided_line_is_dropped_when_it_rests_on_a_talk_turn_fact():
-    facts = [*FACTS, {"id": "f9", "kind": "TalkTurn", "item": "talkturn-x", "line": "Priya said at 22:04: “x”",
+    facts = [*FACTS, {"id": "f9", "kind": "TalkTurn", "item": "talkturn-x", "line": "Emma said at 22:04: “x”",
                       "read": "GET /api/talk"}]
     answer = raw(dec=decide(rests=["f1", "f9"]))
     answer["sentences"] = [{"text": "A sentence.", "facts": ["f1"]}]
@@ -182,7 +182,7 @@ def test_a_decided_line_is_dropped_when_the_answer_drafts_a_change_a_first_plan_
     assert got["message"] is not None and got["decided"] is None
     plan = {"answered": True, "sentences": [{"text": "A first plan.", "facts": ["f1"]}], "wants_plan": True,
             "plan": __import__("test_talk_answer").VALID_PLAN}
-    got = talk.validate_answer(plan, FACTS, None, "We are building a food bank app.\n- Shift sign-up")
+    got = talk.validate_answer(plan, FACTS, None, "We are building a clipboard app.\n- Keyboard row")
     assert got["decided"] is None and got["team_call"] is None and got["plan"] is not None
 
 

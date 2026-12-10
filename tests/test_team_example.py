@@ -46,18 +46,18 @@ def test_the_facts():
     items = {a["item_id"]: a for a in acts if a["action"] == "add_item"}
     links = {(a["link"], a["from_id"], a["to_id"]) for a in acts if a["action"] == "add_link"}
     v2 = items[team_example.VERSION_2]["fields"]
-    assert v2["sentence"] == "Volunteers sign up by text message, not in an app."
+    assert v2["sentence"] == "You paste earlier copies from the keyboard, not from an app."
     assert v2["at"] == "2026-11-28T11:02:00Z"
     assert ("REPLACES", "version-2", "version-1") in links
-    assert {t for (k, f, t) in links if k == "DROPS" and f == "version-2"} == {"calendar-view", "google-sign-in"}
-    assert ("PART_OF", "drag-to-swap", "calendar-view") in links
-    assert ("NEEDS", "reminders", "google-sign-in") in links
+    assert {t for (k, f, t) in links if k == "DROPS" and f == "version-2"} == {"background-saver", "account-sign-in"}
+    assert ("PART_OF", "copy-alerts", "background-saver") in links
+    assert ("NEEDS", "reminders", "account-sign-in") in links
     assert {i["fields"]["tool"] for i in items.values() if i["kind"] == "Agent"} == {"claude-code", "codex", "opencode"}
     heard2 = {f for (k, f, t) in links if k == "OF" and t == "version-2" and f.startswith("heard-")}
     assert len(heard2) == 3 and all(items[h]["fields"]["at"] == "2026-11-28T11:02:07Z" for h in heard2)
-    assert "heard-theo-codex-1-2" not in items and "heard-maya-opencode-2" not in items   # OpenCode has no hooks: it never hears
+    assert "heard-matthew-codex-1-2" not in items and "heard-jonathan-opencode-2" not in items   # OpenCode has no hooks: it never hears
     assert sum(1 for i in items.values() if i["kind"] == "File") == 7   # the listed helper's work changed no file
-    assert ("LISTED_BY", "maya-opencode", "maya") in links and not any(f == "maya-opencode" and k == "WORKS_FOR" for (k, f, t) in links)
+    assert ("LISTED_BY", "jonathan-opencode", "jonathan") in links and not any(f == "jonathan-opencode" and k == "WORKS_FOR" for (k, f, t) in links)
 
 
 def test_write_example_into_relate():

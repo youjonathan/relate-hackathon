@@ -16,7 +16,7 @@ from gatekeeper.gatekeeper import Gatekeeper  # noqa: F401
 from gatekeeper.store import same_snapshot  # noqa: F401
 from gatekeeper.sync import sync
 from test_always_on import ENV, ups  # noqa: F401  (the `ups` fixture)
-from test_changes import World, first, second, b64, L, C, MAYA
+from test_changes import World, first, second, b64, L, C, JONATHAN
 from test_hooks import (CHOICE_DRAG, CHOICE_MATCH, SESSION, agent_id, claim, context, folder_of, hook,  # noqa: F401
                         heard_versions, rows, sign, start, started, stopped_helper, world, write_tool)
 
@@ -55,12 +55,12 @@ def heard_v2(world, ups, mode="tell"):
 
 def test_a_helper_that_heard_a_version_records_its_line(world, ups):
     heard_v2(world, ups)
-    done = say(world, V2, "Reminders go out by text only; I am taking the calendar link out.")
+    done = say(world, V2, "Laptop link go out by text only; I am taking the calendar link out.")
     assert done.returncode == 0, done.stderr
-    assert done.stdout.strip() == ('Recorded for version-laptop-v2: "Reminders go out by text only; I am taking '
+    assert done.stdout.strip() == ('Recorded for version-laptop-v2: "Laptop link go out by text only; I am taking '
                                    'the calendar link out." (3 of 3 steps accepted)')
     [row] = said(world)
-    assert row["line"] == "Reminders go out by text only; I am taking the calendar link out."
+    assert row["line"] == "Laptop link go out by text only; I am taking the calendar link out."
     assert row["version"] == V2 and row["at"].endswith("Z")  # the gatekeeper sets the time
     assert row["id"] == hooks.said_item_id("laptop", agent_id(world), V2)
 
@@ -333,7 +333,7 @@ def test_a_said_line_is_synced_to_the_other_copy_and_replayed_there(world, ups):
             f"allow = [\n{lines}]\n").encode()
     install_slip(Copy.open(world.cloud), data, keys.sign(world.owner, data))
     up = heard_v2(world, ups)
-    assert say(world, V2, "Reminders by text only.").returncode == 0
+    assert say(world, V2, "Laptop link by text only.").returncode == 0
     assert up.call({"op": "sync"}, timeout=120)["ok"]
     cloud = world.open(world.cloud)
     outcomes = sync(cloud, world.shared)
@@ -341,7 +341,7 @@ def test_a_said_line_is_synced_to_the_other_copy_and_replayed_there(world, ups):
     snap = cloud.snapshot()
     sid = hooks.said_item_id("laptop", agent_id(world), V2)
     [item] = [i for i in snap["items"] if i["id"] == sid]
-    assert "SaidBack" in item["labels"] and item["fields"]["line"] == "Reminders by text only."
+    assert "SaidBack" in item["labels"] and item["fields"]["line"] == "Laptop link by text only."
     links = {(a, t, b) for a, t, b, *_ in snap["links"]}
     assert (agent_id(world), "SAID", sid) in links and (sid, "OF", V2) in links
 
@@ -356,12 +356,12 @@ def guard(world, cmd, mode="stop"):
 def test_punctuation_inside_a_quoted_line_passes_the_guard_and_outside_it_does_not(world, ups):
     start(world, ups)
     head = f"python -m gatekeeper.hooks say-back --copy {world.laptop} --version {V2} "
-    for line in ('"Google sign-in is gone; I am taking the (Google) button out & it is $5"'.replace("$5", "5"),
-                 '"(Google)"', "'a; b | c $x `y` (z) > w \\ q'", '"two\nlines"'):
+    for line in ('"Account sign-in is gone; I am taking the (Account) button out & it is $5"'.replace("$5", "5"),
+                 '"(Account)"', "'a; b | c $x `y` (z) > w \\ q'", '"two\nlines"'):
         assert guard(world, head + line) is None, line
         assert hooks.SAY_BACK_FORM.match(head + line), line
     for bad in (head + '"ok" ; rm x', head + '"a $(id)"', head + '"a `id`"', head + '"a \\" b"',
-                head + "(Google)", head + "a;b", head + '"ok" > f', head + "'a' | cat", head + '"ok"\nrm x'):
+                head + "(Account)", head + "a;b", head + '"ok" > f', head + "'a' | cat", head + '"ok"\nrm x'):
         out = guard(world, bad)
         assert out and out["hookSpecificOutput"]["permissionDecision"] == "deny", bad
         assert "not one the hooks pass" in out["hookSpecificOutput"]["permissionDecisionReason"]
@@ -461,7 +461,7 @@ def in_process(world, monkeypatch, event="UserPromptSubmit", mode="tell", sessio
     monkeypatch.setattr(hooks.client, "call", call)
     monkeypatch.delenv("CLAUDE_PROJECT_DIR", raising=False)
     data = {"session_id": session, "cwd": str(folder_of(world)), "hook_event_name": event, "prompt": "x", **(extra or {})}
-    out = hooks.run_hook(world.laptop, mode, MAYA, json.dumps(data))
+    out = hooks.run_hook(world.laptop, mode, JONATHAN, json.dumps(data))
     return context(out) if out else ""
 
 
@@ -600,7 +600,7 @@ def test_the_command_cleans_the_direction_marks_and_still_refuses_over_the_limit
 def test_in_stop_mode_no_statement_while_any_version_stops_this_helper(tmp_path):
     """Version A stops the helper, version B does not: B's facts carry no statement, since the
     helper is refused every call and could not run it."""
-    run = hooks.Run(tmp_path / "copy", "stop", "maya", {"session_id": "s1", "hook_event_name": "UserPromptSubmit",
+    run = hooks.Run(tmp_path / "copy", "stop", "jonathan", {"session_id": "s1", "hook_event_name": "UserPromptSubmit",
                                                        "cwd": str(tmp_path)})
 
     class St:
@@ -613,7 +613,7 @@ def test_in_stop_mode_no_statement_while_any_version_stops_this_helper(tmp_path)
     run.st.agent("main")["works_for"] = True
 
     def entry(vid, answer, heard):
-        return {"id": vid, "signer": "Maya", "at": "2026-12-03T11:00:00Z", "sentence": "s " + vid, "heard": heard,
+        return {"id": vid, "signer": "Jonathan", "at": "2026-12-03T11:00:00Z", "sentence": "s " + vid, "heard": heard,
                 "answer": answer, "why": [], "dropped": []}
 
     def view(a_answer):
@@ -636,7 +636,7 @@ def test_in_stop_mode_no_statement_while_any_version_stops_this_helper(tmp_path)
     assert "--version version-b" in run.hear()
 
 
-NEAR_MISSES = ('"The \\"Google sign-in\\" part is dropped, so I stop."', '"it costs $5"', "'it'\\''s dropped'")
+NEAR_MISSES = ('"The \\"Account sign-in\\" part is dropped, so I stop."', '"it costs $5"', "'it'\\''s dropped'")
 
 
 @pytest.mark.parametrize("sub", ("say-back", "claim"))

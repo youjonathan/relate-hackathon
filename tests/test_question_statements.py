@@ -21,7 +21,7 @@ from gatekeeper.kinds import load as load_kinds
 from gatekeeper.store import same_snapshot
 from gatekeeper.sync import sync
 from gatekeeper.tampered import TamperedGatekeeper
-from test_changes import C, HELPER_ALLOW, L, MAYA, ORIGIN, TEAM_FILE, World, b64, first, kinds_in, links_in, second, snap
+from test_changes import C, HELPER_ALLOW, L, JONATHAN, ORIGIN, TEAM_FILE, World, b64, first, kinds_in, links_in, second, snap
 from test_research_notes import FIRST_TEXT, NOTE1, add_note, helper_slip_text
 from test_three_copies import IDEA, V1, Trio
 
@@ -30,11 +30,11 @@ OLD_FILE = REPO / "tests" / "fixtures" / "team-before-questions.toml"  # the tea
 V2, V3 = "version-laptop-v2", "version-laptop-v3"
 Q1, Q2 = "question-laptop-q1", "question-laptop-q2"
 O1, O2, O3, O4 = ("option-laptop-o1", "option-laptop-o2", "option-laptop-o3", "option-laptop-o4")
-SIGNIN, CAL, SHIFT = "choice-laptop-signin", "choice-laptop-calendar", "choice-laptop-matching"
-TEXTS = "choice-laptop-texts"
+SIGNIN, CAL, SHIFT = "choice-laptop-accountsignin", "choice-laptop-backgroundsaver", "choice-laptop-history"
+TEXTS = "choice-laptop-keyboardrow"
 TOP = (CAL, SIGNIN, SHIFT)  # the top-level parts of the first version
-ASKS = [(Q1, SIGNIN, "Which sign-up flow?")]
-OPTIONS = [(O1, Q1, "Text message sign-up"), (O2, Q1, "Email link sign-up")]
+ASKS = [(Q1, SIGNIN, "Which paste flow?")]
+OPTIONS = [(O1, Q1, "Keyboard row paste"), (O2, Q1, "Menu bar paste")]
 
 
 @pytest.fixture
@@ -48,17 +48,17 @@ def world(tmp_path):
     w.close_all()
 
 
-def asking(version=V2, replaces=V1, asks=ASKS, options=OPTIONS, stays=TOP, adds=(), goes=(), person=MAYA,
+def asking(version=V2, replaces=V1, asks=ASKS, options=OPTIONS, stays=TOP, adds=(), goes=(), person=JONATHAN,
            copy="laptop", **kw):
-    return build_statement(person, copy, version, IDEA, "Open question: which sign-up flow?", "we cannot decide",
+    return build_statement(person, copy, version, IDEA, "Open question: which paste flow?", "we cannot decide",
                            replaces, stays, goes, adds, asks=asks, options=options, **kw)
 
 
 def picking(version=V3, replaces=V2, picks=((Q1, O1, TEXTS, "evidence"),), rested_on=((Q1, NOTE1),),
-            person=MAYA, copy="laptop", stays=TOP, adds=None, **kw):
-    adds = [(TEXTS, version, "Text message sign-up")] if adds is None else adds
-    return build_statement(person, copy, version, IDEA, "Text message sign-up: picked for Which sign-up flow?",
-                           "volunteers never read email on a phone", replaces, stays, (), adds, picks=picks,
+            person=JONATHAN, copy="laptop", stays=TOP, adds=None, **kw):
+    adds = [(TEXTS, version, "Keyboard row paste")] if adds is None else adds
+    return build_statement(person, copy, version, IDEA, "Keyboard row paste: picked for Which paste flow?",
+                           "people never read email on a phone", replaces, stays, (), adds, picks=picks,
                            rested_on=rested_on, **kw)
 
 
@@ -88,9 +88,9 @@ def with_key(text, key, value, drop=()):
 
 def test_a_statement_without_the_keys_is_byte_for_byte_what_it_was():
     assert first() == FIRST_TEXT
-    assert build_statement(MAYA, "laptop", V1, "idea-laptop-i1", "volunteers use an app", "the first plan", "", (), (), [
-        (CAL, V1, "Calendar view"), (SIGNIN, V1, "Google sign-in"), ("choice-laptop-drag", CAL, "Drag-to-swap"),
-        (SHIFT, V1, "Shift tables")], "Shift Match", asks=(), options=(), picks=(), rested_on=()) == FIRST_TEXT
+    assert build_statement(JONATHAN, "laptop", V1, "idea-laptop-i1", "copies are saved in an app", "the first plan", "", (), (), [
+        (CAL, V1, "Background saver"), (SIGNIN, V1, "Account sign-in"), ("choice-laptop-copyalerts", CAL, "Copy alerts"),
+        (SHIFT, V1, "History")], "Clipboard", asks=(), options=(), picks=(), rested_on=()) == FIRST_TEXT
     d = json.loads(second())
     assert not {"asks", "options", "picks", "rested_on"} & set(d)
     st = parse_statement(second())
@@ -102,14 +102,14 @@ def test_a_statement_without_the_keys_is_byte_for_byte_what_it_was():
 
 def test_the_four_keys_build_sorted_and_parse_back_equal():
     # asking, with a question about the whole product and one under a part, options given unsorted
-    text = asking(asks=[(Q2, "", "Which colour?"), (Q1, SIGNIN, "Which sign-up flow?")],
-                  options=[(O4, Q2, "Blue"), (O2, Q1, "Email link sign-up"), (O3, Q2, "Green"), (O1, Q1, "Text message sign-up")])
+    text = asking(asks=[(Q2, "", "Which colour?"), (Q1, SIGNIN, "Which paste flow?")],
+                  options=[(O4, Q2, "Blue"), (O2, Q1, "Menu bar paste"), (O3, Q2, "Green"), (O1, Q1, "Keyboard row paste")])
     d = json.loads(text)
     assert d["asks"] == sorted(d["asks"]) and d["options"] == sorted(d["options"])
-    assert d["asks"][0] == f"{Q1}|{SIGNIN}|Which sign-up flow?" and d["asks"][1] == f"{Q2}||Which colour?"
+    assert d["asks"][0] == f"{Q1}|{SIGNIN}|Which paste flow?" and d["asks"][1] == f"{Q2}||Which colour?"
     assert "picks" not in d and "rested_on" not in d
     st = parse_statement(text)
-    assert st.asks == (questions.Ask(Q1, SIGNIN, "Which sign-up flow?"), questions.Ask(Q2, "", "Which colour?"))
+    assert st.asks == (questions.Ask(Q1, SIGNIN, "Which paste flow?"), questions.Ask(Q2, "", "Which colour?"))
     assert questions.Offer(O3, Q2, "Green") in st.options
     assert to_text(st) == text
     # a pick and its notes
@@ -251,23 +251,23 @@ def test_a_copy_made_with_the_kinds_on_main_refuses_each_key_in_one_plain_line_a
     root = init_copy(tmp_path / "old", "laptop", tmp_path / "owner.pub", old_file)
     copy = Copy.open(root)
     pk, (carrier, carrier_pub) = passkeys.SoftwarePasskey(), keys.generate_keypair()
-    data = (f'helper = "{MAYA}"\nversion = 1\nkey = "{b64(carrier_pub)}"\ncopy = "laptop"\n'
+    data = (f'helper = "{JONATHAN}"\nversion = 1\nkey = "{b64(carrier_pub)}"\ncopy = "laptop"\n'
             f'passkey = "{passkeys.b64u_encode(pk.public_key_spki_der)}"\n'
             f'credential = "{passkeys.b64u_encode(pk.credential_id)}"\norigin = "{ORIGIN}"\n'
             'allow = ["add Choice (text, title)"]\n').encode()
     install_slip(copy, data, keys.sign(owner, data))
-    store_helper_key(copy, MAYA, carrier)
+    store_helper_key(copy, JONATHAN, carrier)
     cred = passkeys.b64u_encode(pk.credential_id)
 
     def sign_with(gk, text):
-        return gk.submit_change(MAYA, text, pk.assertion(text.encode(), ORIGIN), cred)
+        return gk.submit_change(JONATHAN, text, pk.assertion(text.encode(), ORIGIN), cred)
 
     with Gatekeeper.open(root, lock_attempts=2, lock_wait=0.05) as gk:
         assert "Question" not in gk.copy.kinds.fields
         assert sign_with(gk, first()).outcome == "accepted"
         lines = set()
         for text in (asking(), picking(), picking(picks=((Q1, O1, TEXTS, "best call"),), rested_on=()),
-                     build_statement(MAYA, "laptop", V2, IDEA, "s", "r", V1, TOP, (), (), options=[(O3, Q1, "x")])):
+                     build_statement(JONATHAN, "laptop", V2, IDEA, "s", "r", V1, TOP, (), (), options=[(O3, Q1, "x")])):
             with pytest.raises(ChangeError) as e:  # the page's draft and preview stop here, before any passkey is asked
                 require_fields(parse_statement(text), gk.copy.kinds)
             lines.add(str(e.value))
@@ -298,10 +298,10 @@ def test_a_change_that_asks_writes_the_questions_and_options_and_the_links(world
     assert sorted(links_in(laptop, "OPTION_OF")) == [(O1, Q1), (O2, Q1)]
     assert sorted(links_in(laptop, "OFFERS_OPTION")) == [(V2, O1), (V2, O2)]
     at = fields_of(laptop, V2)["at"]
-    assert fields_of(laptop, Q1) == {"title": "Which sign-up flow?", "at": at, "created_by": "maya"}
-    assert fields_of(laptop, O1)["title"] == "Text message sign-up" and fields_of(laptop, O1)["at"] == at
-    out = world.submit(laptop, build_statement(MAYA, "laptop", V3, IDEA, "More options.", "one more way", V2, TOP, (), (),
-                                               options=[(O3, Q1, "Phone call sign-up")]))
+    assert fields_of(laptop, Q1) == {"title": "Which paste flow?", "at": at, "created_by": "jonathan"}
+    assert fields_of(laptop, O1)["title"] == "Keyboard row paste" and fields_of(laptop, O1)["at"] == at
+    out = world.submit(laptop, build_statement(JONATHAN, "laptop", V3, IDEA, "More options.", "one more way", V2, TOP, (), (),
+                                               options=[(O3, Q1, "Share sheet paste")]))
     assert out.outcome == "accepted", out
     assert sorted(links_in(laptop, "OPTION_OF")) == [(O1, Q1), (O2, Q1), (O3, Q1)]
     assert (V3, O3) in links_in(laptop, "OFFERS_OPTION")
@@ -311,7 +311,7 @@ def test_a_change_that_asks_writes_the_questions_and_options_and_the_links(world
 def test_a_question_about_the_whole_product_has_no_part(world):
     laptop = world.open(world.laptop)
     assert world.submit(laptop, first()).outcome == "accepted"
-    out = world.submit(laptop, asking(asks=[(Q1, "", "Which sign-up flow?")]))
+    out = world.submit(laptop, asking(asks=[(Q1, "", "Which paste flow?")]))
     assert out.outcome == "accepted", out
     assert links_in(laptop, "ASKED_UNDER") == []
 
@@ -319,7 +319,7 @@ def test_a_question_about_the_whole_product_has_no_part(world):
 def test_a_question_may_be_about_a_part_the_same_change_adds(world):
     laptop = world.open(world.laptop)
     assert world.submit(laptop, first()).outcome == "accepted"
-    out = world.submit(laptop, asking(asks=[(Q1, "choice-laptop-new", "Which sign-up flow?")], adds=[("choice-laptop-new", V2, "Sign-up")]))
+    out = world.submit(laptop, asking(asks=[(Q1, "choice-laptop-new", "Which paste flow?")], adds=[("choice-laptop-new", V2, "Sign-up")]))
     assert out.outcome == "accepted", out
     assert links_in(laptop, "ASKED_UNDER") == [(Q1, "choice-laptop-new")]
 
@@ -330,11 +330,11 @@ def test_a_pick_writes_one_pick_with_its_links_and_the_note_it_rested_on(world):
     assert out.outcome == "accepted", out
     pid = questions.pick_item_id("laptop", V3, Q1)
     assert kinds_in(laptop, "Pick") == [pid]
-    assert fields_of(laptop, pid) == {"at": fields_of(laptop, V3)["at"], "rested": "evidence", "created_by": "maya"}
+    assert fields_of(laptop, pid) == {"at": fields_of(laptop, V3)["at"], "rested": "evidence", "created_by": "jonathan"}
     assert links_in(laptop, "PICKS") == [(V3, pid)] and links_in(laptop, "PICK_OF") == [(pid, Q1)]
     assert links_in(laptop, "PICKED") == [(pid, O1)] and links_in(laptop, "BECAME") == [(pid, TEXTS)]
     assert links_in(laptop, "RESTED_ON") == [(pid, NOTE1)]
-    assert fields_of(laptop, TEXTS)["title"] == "Text message sign-up"
+    assert fields_of(laptop, TEXTS)["title"] == "Keyboard row paste"
     assert links_in(laptop, "PART_OF").count((TEXTS, V3)) == 1
 
 
@@ -351,7 +351,7 @@ def test_a_pick_of_a_question_that_already_has_a_pick_is_taken_on_arrival_the_dr
     laptop = asked(world)
     assert world.submit(laptop, picking()).outcome == "accepted"
     again = picking(version="version-laptop-v4", replaces=V3, stays=(*TOP, TEXTS), picks=((Q1, O2, "choice-laptop-email", "best call"),),
-                    rested_on=(), adds=[("choice-laptop-email", "version-laptop-v4", "Email link sign-up")])
+                    rested_on=(), adds=[("choice-laptop-email", "version-laptop-v4", "Menu bar paste")])
     assert world.submit(laptop, again).outcome == "accepted"
     assert len(kinds_in(laptop, "Pick")) == 2
 
@@ -397,11 +397,11 @@ def refused(world, laptop, text, line):
 def test_the_graph_checks(world):
     laptop = asked(world)
     # an option for a question that is neither asked here nor in the graph
-    refused(world, laptop, build_statement(MAYA, "laptop", V3, IDEA, "s", "r", V2, TOP, (), (),
+    refused(world, laptop, build_statement(JONATHAN, "laptop", V3, IDEA, "s", "r", V2, TOP, (), (),
                                            options=[(O3, "question-laptop-nothing", "x")]),
             "there is no question question-laptop-nothing here to offer an option to")
     # an option id already taken
-    refused(world, laptop, build_statement(MAYA, "laptop", V3, IDEA, "s", "r", V2, TOP, (), (),
+    refused(world, laptop, build_statement(JONATHAN, "laptop", V3, IDEA, "s", "r", V2, TOP, (), (),
                                            options=[(O1, Q1, "x")]), f"id {O1} is already taken")
     # a question id already taken
     refused(world, laptop, asking(version=V3, replaces=V2, asks=[(Q1, "", "T")], options=[(O3, Q1, "a"), (O4, Q1, "b")]),
@@ -494,9 +494,9 @@ def start(trio):
     settle(trio)
 
 
-def theo_picks(option=O2, part="choice-cloud-email", version="version-cloud-v3", **kw):
-    return picking(version=version, replaces=V2, picks=((Q1, option, part, "best call"),), rested_on=(), person="theo",
-                   copy="cloud", adds=[(part, version, "Email link sign-up")], **kw)
+def matthew_picks(option=O2, part="choice-cloud-email", version="version-cloud-v3", **kw):
+    return picking(version=version, replaces=V2, picks=((Q1, option, part, "best call"),), rested_on=(), person="matthew",
+                   copy="cloud", adds=[(part, version, "Menu bar paste")], **kw)
 
 
 def test_a_pick_whose_question_has_not_arrived_waits_and_is_taken_once_it_has(trio):
@@ -504,7 +504,7 @@ def test_a_pick_whose_question_has_not_arrived_waits_and_is_taken_once_it_has(tr
     trio.change("laptop", asking())
     trio.export_all()
     trio.pull("cloud")
-    trio.change("cloud", theo_picks())  # Theo has read Maya's asking change
+    trio.change("cloud", matthew_picks())  # Matthew has read Jonathan's asking change
     trio.export_all()
     laptop_records = trio.gk["laptop"].own_records()
     cloud_records = trio.gk["cloud"].own_records()
@@ -524,8 +524,8 @@ def test_a_pick_whose_question_has_not_arrived_waits_and_is_taken_once_it_has(tr
 
 def test_two_copies_that_pick_the_same_question_while_apart_hold_both_picks_and_agree(trio):
     start(trio)
-    trio.change("laptop", picking())  # Maya picks the text message flow, on the laptop
-    trio.change("cloud", theo_picks())  # Theo picks the email link, on the cloud, not having seen Maya's
+    trio.change("laptop", picking())  # Jonathan picks the text message flow, on the laptop
+    trio.change("cloud", matthew_picks())  # Matthew picks the email link, on the cloud, not having seen Jonathan's
     settle(trio)
     want = sorted([questions.pick_item_id("laptop", V3, Q1), questions.pick_item_id("cloud", "version-cloud-v3", Q1)])
     for c in test_three_copies.COPIES:
@@ -540,9 +540,9 @@ def test_two_copies_that_pick_the_same_question_while_apart_hold_both_picks_and_
 
 def test_an_option_offered_on_one_copy_to_a_question_the_other_picked_meanwhile_is_taken_on_both(trio):
     start(trio)
-    trio.change("cloud", theo_picks())
-    trio.change("laptop", build_statement(MAYA, "laptop", V3, IDEA, "A third way.", "someone suggested a phone call", V2, TOP, (), (),
-                                          options=[(O3, Q1, "Phone call sign-up")]))
+    trio.change("cloud", matthew_picks())
+    trio.change("laptop", build_statement(JONATHAN, "laptop", V3, IDEA, "A third way.", "someone suggested a phone call", V2, TOP, (), (),
+                                          options=[(O3, Q1, "Share sheet paste")]))
     settle(trio)
     for c in ("laptop", "cloud"):
         snapshot = trio.gk[c].snapshot()

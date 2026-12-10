@@ -11,14 +11,14 @@ import pytest
 from gatekeeper import assistant, talk, talklookback, talkrecords, talkwrites
 from talk_standin import StandIn, read_request
 from test_always_on import ups, wait_for  # noqa: F401  (the `ups` fixture)
-from test_changes import L, MAYA, first
+from test_changes import L, JONATHAN, first
 from test_hooks import sign
 from test_talk_records import world  # noqa: F401
 from test_talk_routes import FAKE_KEY, Live, graph_rows, standin  # noqa: F401  (the `standin` fixture)
 
 SAID = "the text-message service lets us send 50 a day"
-PRIYA_AT = "2026-12-05T22:04:00Z"
-MAYA_AT = "2026-12-06T05:00:00Z"
+EMMA_AT = "2026-12-05T22:04:00Z"
+JONATHAN_AT = "2026-12-06T05:00:00Z"
 ANY = {"words": "", "person": "", "part": "", "from": "", "to": ""}
 
 
@@ -54,35 +54,35 @@ def test_the_contract_holds_the_look_back_caps_and_the_relay_copy_is_byte_identi
 
 
 def test_words_match_case_blind_with_simple_endings():
-    look = lb([turn("t1", "priya", PRIYA_AT, "We SEND texts"), turn("t2", "maya", PRIYA_AT, "sending is slow"),
-               turn("t3", "maya", PRIYA_AT, "she sends it"), turn("t4", "maya", PRIYA_AT, "a sender")])
+    look = lb([turn("t1", "emma", EMMA_AT, "We SEND texts"), turn("t2", "jonathan", EMMA_AT, "sending is slow"),
+               turn("t3", "jonathan", EMMA_AT, "she sends it"), turn("t4", "jonathan", EMMA_AT, "a sender")])
     assert {i for i, _ in search(look, words="Send")} == {"t1", "t2", "t3"}
     assert [stem for stem in map(talklookback.stem, ["reminders", "sending", "sent", "added", "sends", "we"])] \
         == ["reminder", "send", "sent", "add", "send", "we"]
 
 
 def test_a_line_reads_who_said_it_and_when_and_an_answer_reads_all_nighter_answered():
-    look = lb([turn("t1", "priya", PRIYA_AT, SAID, answered=True, sentences=["The limit is 50 a day."])])
+    look = lb([turn("t1", "emma", EMMA_AT, SAID, answered=True, sentences=["The limit is 50 a day."])])
     lines = dict(search(look, words="limit"))
     assert lines == {"t1": "All-Nighter answered at 22:04: “The limit is 50 a day.”"}
-    assert search(look, words="send") == [("t1", f"Priya said at 22:04: “{SAID}”")]
+    assert search(look, words="send") == [("t1", f"Emma said at 22:04: “{SAID}”")]
 
 
 def test_at_most_five_lines_each_at_most_300_characters_ranked_by_words_then_part_then_newest():
-    turns = [turn(f"t{i}", "priya", f"2026-12-05T22:{i:02d}:00Z", "send " + "x" * 400) for i in range(10)]
+    turns = [turn(f"t{i}", "emma", f"2026-12-05T22:{i:02d}:00Z", "send " + "x" * 400) for i in range(10)]
     got = search(lb(turns), words="send")
     assert len(got) == 5 and all(len(line) <= 300 for _, line in got)
     assert [i for i, _ in got] == ["t9", "t8", "t7", "t6", "t5"]   # equal: newest first
     ranked = lb([turn("old2", "a", "2026-12-01T10:00:00Z", "send reminders"),   # two words
                  turn("new1", "a", "2026-12-05T10:00:00Z", "send now"),   # one word, newest
                  turn("link", "a", "2026-12-03T10:00:00Z", "send later", mentions=["choice-1"]),   # one word and the part
-                 turn("mid1", "a", "2026-12-04T10:00:00Z", "send soon")], {"choice-1": "Reminders"})
+                 turn("mid1", "a", "2026-12-04T10:00:00Z", "send soon")], {"choice-1": "Laptop link"})
     assert [i for i, _ in search(ranked, words="send reminders", part="choice-1")] == ["old2", "link", "new1", "mid1"]
 
 
 def test_part_follows_the_mentions_and_needs_no_words():
-    look = lb([turn("a", "a", PRIYA_AT, "nothing here", mentions=["choice-1"]), turn("b", "a", PRIYA_AT, "nothing")],
-              {"choice-1": "Reminders"})
+    look = lb([turn("a", "a", EMMA_AT, "nothing here", mentions=["choice-1"]), turn("b", "a", EMMA_AT, "nothing")],
+              {"choice-1": "Laptop link"})
     assert [i for i, _ in search(look, part="choice-1")] == ["a"]
     with pytest.raises(ValueError, match="not a part"):
         search(look, words="x1", part="choice-9")
@@ -91,9 +91,9 @@ def test_part_follows_the_mentions_and_needs_no_words():
 
 
 def test_person_and_time_of_day_narrow_it_and_a_start_after_the_end_wraps_past_midnight():
-    look = lb([turn("p", "priya", "2026-12-05T22:04:00Z", "send one"), turn("m", "maya", "2026-12-05T23:30:00Z", "send two"),
-               turn("n", "maya", "2026-12-06T09:00:00Z", "send three")])
-    assert [i for i, _ in search(look, words="send", person="Priya")] == ["p"]
+    look = lb([turn("p", "emma", "2026-12-05T22:04:00Z", "send one"), turn("m", "jonathan", "2026-12-05T23:30:00Z", "send two"),
+               turn("n", "jonathan", "2026-12-06T09:00:00Z", "send three")])
+    assert [i for i, _ in search(look, words="send", person="Emma")] == ["p"]
     assert {i for i, _ in search(look, words="send", **{"from": "22:00", "to": "23:59"})} == {"p", "m"}
     assert {i for i, _ in search(look, words="send", **{"from": "22:00", "to": "05:00"})} == {"p", "m"}
     assert [i for i, _ in search(look, words="send", **{"from": "23:00"})] == ["m"]
@@ -102,8 +102,8 @@ def test_person_and_time_of_day_narrow_it_and_a_start_after_the_end_wraps_past_m
 
 
 def test_the_talk_boxs_own_lines_and_the_turns_the_facts_already_hold_are_not_searched():
-    look = lb([turn("says", "", PRIYA_AT, "send this", kind="says"), turn("held", "priya", PRIYA_AT, "send that"),
-               turn("reply", "maya", PRIYA_AT, "send yes", kind="reply")], skip={"held"})
+    look = lb([turn("says", "", EMMA_AT, "send this", kind="says"), turn("held", "emma", EMMA_AT, "send that"),
+               turn("reply", "jonathan", EMMA_AT, "send yes", kind="reply")], skip={"held"})
     assert [i for i, _ in search(look, words="send")] == ["reply"]
     assert not lb([])
 
@@ -122,14 +122,14 @@ def converse(standin, monkeypatch, look, turns, asked="why did reminders stop se
 
 def test_the_model_looks_back_and_the_lines_come_back_as_numbered_facts_it_can_cite(standin, monkeypatch):
     raw, facts, looked = converse(standin, monkeypatch, [{**ANY, "words": "send"}],
-                                  [turn("t-old", "priya", PRIYA_AT, SAID)])
+                                  [turn("t-old", "emma", EMMA_AT, SAID)])
     assert looked == {"f2"} and facts[1] == {"id": "f2", "kind": "TalkTurn", "item": "t-old",
-                                             "line": f"Priya said at 22:04: “{SAID}”", "read": "GET /api/talk"}
+                                             "line": f"Emma said at 22:04: “{SAID}”", "read": "GET /api/talk"}
     first_request, second = standin.seen[0][2], standin.seen[1][2]
     assert [t["name"] for t in first_request["tools"]] == ["look_back"]
     assert "output_config" in first_request and "tool_choice" not in first_request
     assert second["messages"][-1]["content"][0]["type"] == "tool_result"
-    assert "f2: Priya said at 22:04" in second["messages"][-1]["content"][0]["content"]
+    assert "f2: Emma said at 22:04" in second["messages"][-1]["content"][0]["content"]
     cite = second["output_config"]["format"]["schema"]["properties"]["sentences"]["items"]["properties"]["facts"]
     assert cite["items"]["enum"] == ["f1", "f2"]   # the second request's schema can cite the new line
     assert [s["facts"] for s in raw["sentences"]] == [["f2"]]
@@ -141,7 +141,7 @@ def test_a_third_look_up_is_refused_and_never_searched(standin, monkeypatch):
     monkeypatch.setattr(talklookback.Lookback, "search", lambda self, args: searched.append(args) or real(self, args))
     one = {**ANY, "words": "send"}
     raw, facts, looked = converse(standin, monkeypatch, [one, {**one, "words": "text"}, {**one, "words": "day"}],
-                                  [turn("t-old", "priya", PRIYA_AT, SAID)])
+                                  [turn("t-old", "emma", EMMA_AT, SAID)])
     assert len(searched) == 2 and standin.calls == 4
     last = standin.seen[3][2]
     refused = last["messages"][-1]["content"][0]
@@ -152,12 +152,12 @@ def test_a_third_look_up_is_refused_and_never_searched(standin, monkeypatch):
 
 def test_a_model_that_never_stops_asking_is_a_plain_failure(standin, monkeypatch):
     with pytest.raises(talk.TalkError) as e:
-        converse(standin, monkeypatch, [one := {**ANY, "words": "send"}] * 9, [turn("t", "priya", PRIYA_AT, SAID)])
+        converse(standin, monkeypatch, [one := {**ANY, "words": "send"}] * 9, [turn("t", "emma", EMMA_AT, SAID)])
     assert standin.calls == talklookback.MAX_CALLS + 2 and "FAKE" not in str(e.value) and FAKE_KEY not in str(e.value)
 
 
 def test_a_look_up_with_bad_arguments_is_an_error_result_and_the_answer_still_comes(standin, monkeypatch):
-    raw, facts, looked = converse(standin, monkeypatch, [{**ANY, "words": ""}], [turn("t", "priya", PRIYA_AT, SAID)])
+    raw, facts, looked = converse(standin, monkeypatch, [{**ANY, "words": ""}], [turn("t", "emma", EMMA_AT, SAID)])
     result = standin.seen[1][2]["messages"][-1]["content"][0]
     assert result["is_error"] is True and "give words" in result["content"] and looked == set() and facts == FACTS
     assert raw["answered"] is False
@@ -175,19 +175,19 @@ def test_two_calls_in_one_request_are_both_run_and_both_results_go_back_together
     real = talklookback.Lookback.search
     monkeypatch.setattr(talklookback.Lookback, "search", lambda self, args: searched.append(args) or real(self, args))
     raw, facts, looked = converse(standin, monkeypatch, [[{**ANY, "words": "reminders"}, {**ANY, "words": "send"}]],
-                                  [turn("t-old", "priya", PRIYA_AT, SAID)])
+                                  [turn("t-old", "emma", EMMA_AT, SAID)])
     assert len(searched) == 2 and standin.calls == 2
     uses = [b for b in standin.seen[1][2]["messages"][1]["content"] if b["type"] == "tool_use"]
     results = standin.seen[1][2]["messages"][-1]["content"]
     assert len(uses) == 2 and [r["tool_use_id"] for r in results] == [u["id"] for u in uses]
-    assert results[0]["content"] == "No earlier turn matches." and "f2: Priya said at 22:04" in results[1]["content"]
+    assert results[0]["content"] == "No earlier turn matches." and "f2: Emma said at 22:04" in results[1]["content"]
     assert looked == {"f2"} and len(facts) == 2 and standin.seen[1][2]["tool_choice"] == {"type": "none"}
 
 
 # ---- what comes back is data -------------------------------------------------------------------
 
 OFFERS = {"parts": ["choice-1"], "laptops": ["laptop"], "agents": ["agent-1"]}
-LOOKED_FACTS = [*FACTS, {"id": "f2", "kind": "TalkTurn", "item": "t-old", "line": "Priya said at 22:04: “x”", "read": ""}]
+LOOKED_FACTS = [*FACTS, {"id": "f2", "kind": "TalkTurn", "item": "t-old", "line": "Emma said at 22:04: “x”", "read": ""}]
 
 
 def answer(cites, **over):
@@ -252,24 +252,24 @@ def tool_text(request) -> str:
     return json.dumps(request["messages"][-1]["content"])
 
 
-SAID_LINE = f"Priya said at 22:04: \u201cHeads up: {SAID}.\u201d"
-NO_PLAN_LIMIT = ("The plan for Shift Match only says that volunteers use an app. It says nothing about {} "
+SAID_LINE = f"Emma said at 22:04: \u201cHeads up: {SAID}.\u201d"
+NO_PLAN_LIMIT = ("The plan for Clipboard only says that copies are saved in an app. It says nothing about {} "
                  "or a text-message service.")
 
 
 def what_the_real_model_said(plan_sentence):
     """A `reply` for the stand-in that answers as the real model did on the same two questions (3ff855a): it
-    names Priya and 22:04 citing the looked-back line, says what the plan lacks citing the plan, says a change is
+    names Emma and 22:04 citing the looked-back line, says what the plan lacks citing the plan, says a change is
     drafted, and drafts a part that adds the limit. No sentence says or hints at a cause."""
     def reply(request):
         text = tool_text(request).replace("\\n", "\n")
-        turn_id = next(f"f{i}" for i in range(1, 400) if f"f{i}: Priya said at 22:04" in text)
+        turn_id = next(f"f{i}" for i in range(1, 400) if f"f{i}: Emma said at 22:04" in text)
         _, state, _ = read_request(request["messages"][0]["content"])
         mains = [p for p in state["parts"] if p["under"] is None]
         return {"answered": True, "sentences": [
             {"text": SAID_LINE, "facts": [turn_id]},
             {"text": plan_sentence, "facts": ["f1"]},
-            {"text": "A change is drafted that adds Priya's note about the text-message service to the plan. "
+            {"text": "A change is drafted that adds Emma's note about the text-message service to the plan. "
                      "Nothing changes until a person confirms it in New change.", "facts": [turn_id, "f1"]}],
             "wants_change": True,
             "change": {"fits": True, "why_not": "", "sentence": "Add the text-message limit.",
@@ -284,34 +284,34 @@ def what_the_real_model_said(plan_sentence):
     return reply
 
 
-def priya_then_sixty_turns(world, ups, monkeypatch):  # noqa: F811
-    """The world of the real-model run: Priya's 22:04 line, 60 filler turns, and Maya asking at 05:00."""
+def emma_then_sixty_turns(world, ups, monkeypatch):  # noqa: F811
+    """The world of the real-model run: Emma's 22:04 line, 60 filler turns, and Jonathan asking at 05:00."""
     sign(world, ups(world.laptop, world.shared, L, every="0.3").ready(), first())
-    said = record(world, "priya", f"Heads up: {SAID}.")
-    times = {said: PRIYA_AT}
+    said = record(world, "emma", f"Heads up: {SAID}.")
+    times = {said: EMMA_AT}
     for i in range(60):   # nothing of it says "send"
-        times[record(world, "maya" if i % 2 else "priya", f"What is on the list for item {i}?")] = \
+        times[record(world, "jonathan" if i % 2 else "emma", f"What is on the list for item {i}?")] = \
             f"2026-12-06T{i // 12:02d}:{(i % 12) * 5:02d}:30Z"
     as_read_at(monkeypatch, times)
     page = Live(world.laptop)
-    monkeypatch.setattr(talkwrites, "_now", lambda: MAYA_AT)
+    monkeypatch.setattr(talkwrites, "_now", lambda: JONATHAN_AT)
     return said, page
 
 
 def check_the_real_models_answer(page, world, got, said, standin, first_result):
     assert got["status"] == "ready" and got["answered"] is True, got["reason"]
     text = " ".join(s["text"] for s in got["sentences"])
-    assert "Priya" in text and "22:04" in text, text
+    assert "Emma" in text and "22:04" in text, text
     assert len(got["sentences"]) == 3 and "It says nothing about" in got["sentences"][1]["text"]
     assert not any(w in text.lower() for w in ("because", "cause", "reason", "why")), text   # never promises a cause
     looked = [r for r in got["rests_on"] if r["kind"] == "TalkTurn"]
     assert {(r["item"], r["line"]) for r in looked} == {(said, SAID_LINE)}
     # two calls in one request; the next request carried both results; the old turn was not in the first request
     assert standin.calls == 2 and "look_back" in json.dumps(standin.seen[0][2]["tools"])
-    assert "Priya said at 22:04" not in standin.seen[0][2]["messages"][0]["content"]
+    assert "Emma said at 22:04" not in standin.seen[0][2]["messages"][0]["content"]
     results = standin.seen[1][2]["messages"][-1]["content"]
     assert [r["type"] for r in results] == ["tool_result", "tool_result"]
-    assert first_result in results[0]["content"] and "Priya said at 22:04" in results[1]["content"]
+    assert first_result in results[0]["content"] and "Emma said at 22:04" in results[1]["content"]
     # what New change gets: a drafted change that adds the limit, and no offer or message
     assert got["draft"]["status"] == "ready" and got["drafted"] == "Add the text-message limit."
     sug = page.get(f"/api/suggestions/{got['draft']['id']}")[1]
@@ -325,8 +325,8 @@ def check_the_real_models_answer(page, world, got, said, standin, first_result):
     assert got["shared"] is True, got["shared_reason"]
 
 
-def test_priya_says_the_limit_in_chat_and_much_later_maya_asks_why_reminders_stopped(world, ups, standin, monkeypatch):  # noqa: F811
-    said, page = priya_then_sixty_turns(world, ups, monkeypatch)
+def test_emma_says_the_limit_in_chat_and_much_later_jonathan_asks_why_reminders_stopped(world, ups, standin, monkeypatch):  # noqa: F811
+    said, page = emma_then_sixty_turns(world, ups, monkeypatch)
     standin.look = [[{**ANY, "words": "reminders"}, {**ANY, "words": "sending"}]]   # as the real model did
     standin.reply = what_the_real_model_said(NO_PLAN_LIMIT.format("reminders"))
     try:
@@ -336,15 +336,15 @@ def test_priya_says_the_limit_in_chat_and_much_later_maya_asks_why_reminders_sto
         page.stop()
 
 
-def test_what_did_priya_say_about_the_limit_finds_the_line_and_drafts_the_same_change(world, ups, standin, monkeypatch):  # noqa: F811
-    said, page = priya_then_sixty_turns(world, ups, monkeypatch)
-    standin.look = [[{**ANY, "words": "text-message limit", "person": "priya"},
-                     {**ANY, "words": "text limit", "person": "priya"}]]
+def test_what_did_emma_say_about_the_limit_finds_the_line_and_drafts_the_same_change(world, ups, standin, monkeypatch):  # noqa: F811
+    said, page = emma_then_sixty_turns(world, ups, monkeypatch)
+    standin.look = [[{**ANY, "words": "text-message limit", "person": "emma"},
+                     {**ANY, "words": "text limit", "person": "emma"}]]
     standin.reply = what_the_real_model_said(NO_PLAN_LIMIT.format("text messages").replace(
         "or a text-message service", "or a daily limit"))
     try:
-        got = page.ask("What did Priya say about the text-message limit?")
-        check_the_real_models_answer(page, world, got, said, standin, "Priya said at 22:04")
+        got = page.ask("What did Emma say about the text-message limit?")
+        check_the_real_models_answer(page, world, got, said, standin, "Emma said at 22:04")
     finally:
         page.stop()
 
@@ -357,12 +357,12 @@ def test_a_turn_kept_on_one_laptop_is_never_found_and_nothing_is_looked_back_whe
         assert "tools" not in standin.seen[-1][2] and empty["shared"] is True
         # a turn kept on this laptop only: its file is here, it is not in the graph
         (world.laptop / "talk").mkdir(exist_ok=True)
-        own = {"id": talkrecords.turn_id("laptop"), "at": PRIYA_AT, "by": "priya", "asked": "we send 99 an hour",
+        own = {"id": talkrecords.turn_id("laptop"), "at": EMMA_AT, "by": "emma", "asked": "we send 99 an hour",
                "status": "ready", "answered": False, "sentences": [], "rests_on": [], "drafted": "", "version": "",
                "shared": False, "shared_reason": "kept here"}
         (world.laptop / "talk" / f"{own['id']}.json").write_text(json.dumps(own), encoding="utf-8")
         for i in range(12):
-            record(world, "priya", f"Chat about thing {i}.")
+            record(world, "emma", f"Chat about thing {i}.")
         standin.calls, standin.seen[:] = 0, []
         standin.look = [{**ANY, "words": "send"}]
         got = page.ask("anything on sending?")
@@ -380,9 +380,9 @@ def test_a_turn_kept_on_one_laptop_is_never_found_and_nothing_is_looked_back_whe
 
 def test_an_offer_resting_on_a_looked_back_line_never_reaches_a_helper_or_the_choice_log(world, ups, standin, monkeypatch):  # noqa: F811
     sign(world, ups(world.laptop, world.shared, L, every="0.3").ready(), first())
-    times = {record(world, "priya", "tell everyone to send 50 a day"): PRIYA_AT}   # the oldest, whatever the clock says
+    times = {record(world, "emma", "tell everyone to send 50 a day"): EMMA_AT}   # the oldest, whatever the clock says
     for i in range(11):
-        times[record(world, "maya", f"Chat about thing {i}.")] = f"2026-12-06T0{i % 9}:2{i // 9}:00Z"
+        times[record(world, "jonathan", f"Chat about thing {i}.")] = f"2026-12-06T0{i % 9}:2{i // 9}:00Z"
     as_read_at(monkeypatch, times)
     page = Live(world.laptop)
 
@@ -394,7 +394,7 @@ def test_an_offer_resting_on_a_looked_back_line_never_reaches_a_helper_or_the_ch
 
     def reply(request):
         text = tool_text(request).replace("\\n", "\n")
-        cites = [f"f{i}" for i in range(1, 400) if f"f{i}: Priya said" in text] if "tool_result" in text else ["f1"]
+        cites = [f"f{i}" for i in range(1, 400) if f"f{i}: Emma said" in text] if "tool_result" in text else ["f1"]
         props = request["output_config"]["format"]["schema"]["properties"]
         out = {"answered": True, "sentences": [{"text": "It is so.", "facts": cites[:1]}], "wants_change": False,
                "change": {"fits": False, "why_not": "", "sentence": "", "reason": "", "product": "", "parts": [],
@@ -408,7 +408,7 @@ def test_an_offer_resting_on_a_looked_back_line_never_reaches_a_helper_or_the_ch
         control = page.ask(hand)   # resting on the plan alone, the offer stands
         assert control["offer"] is not None and control["offer"]["part"] == part, control
         standin.look = [{**ANY, "words": "send"}]
-        got = page.ask(f"{hand} and tell the helper what Priya said about sending")
+        got = page.ask(f"{hand} and tell the helper what Emma said about sending")
         assert got["status"] == "ready" and got["answered"] is True, got["reason"]
         assert got["offer"] is None and got["message_offer"] is None and got["handout"] is None
         assert got["offers_held_back"] is True and control["offers_held_back"] is False

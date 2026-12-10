@@ -34,13 +34,13 @@ JOBS = json.dumps([{"job": "rules", "checklist": ["a", "b"]}, {"job": "field"}])
 
 
 def run_row(id_="run-1", **kw):
-    return {"id": id_, "at": "2026-12-05T11:00:00Z", "rules": RULES, "jobs": JOBS, "idea": "idea-1", "version": "v1", "started_by": "maya", **kw}
+    return {"id": id_, "at": "2026-12-05T11:00:00Z", "rules": RULES, "jobs": JOBS, "idea": "idea-1", "version": "v1", "started_by": "jonathan", **kw}
 
 
 def test_a_run_has_its_idea_version_person_rules_jobs_and_note_count():
     reader = Canned({"RUNS": [run_row()], "RUN_NOTES": [{"run": "run-1", "note": "n1"}, {"run": "run-1", "note": "n2"}]})
     [r] = researchstate.read_runs(reader, kinds(), [])
-    assert r == {"id": "run-1", "at": "2026-12-05T11:00:00Z", "idea": "idea-1", "version": "v1", "started_by": "maya",
+    assert r == {"id": "run-1", "at": "2026-12-05T11:00:00Z", "idea": "idea-1", "version": "v1", "started_by": "jonathan",
                  "rules": {"minutes": 30.0, "cap_usd": 10.0, "rounds": 4, "saturation": 2, "model": "sonnet"},
                  "jobs": [{"name": "rules", "status": None, "checklist": [{"item": "a", "done": False}, {"item": "b", "done": False}]},
                           {"name": "field", "status": None, "checklist": []}], "notes": 2, "report": None}

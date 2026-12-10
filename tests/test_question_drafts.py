@@ -16,7 +16,7 @@ from gatekeeper import changes, hooks, keys, questions, research
 from gatekeeper.copy import Copy, install_slip
 from test_always_on import ups, wait_for  # noqa: F401  (ups is a fixture)
 from test_app_writes import App, Page
-from test_changes import L, MAYA, World
+from test_changes import L, JONATHAN, World
 from test_question_reads import asked, clock, other_idea, picked, port_from_8860, put, world as cli_world  # noqa: F401  (fixtures)
 from test_question_statements import IDEA, O1, O2, Q1, Q2, SIGNIN, TEXTS, TOP, V2, V3, asking
 from test_research_notes import NOTE1, helper_slip_text
@@ -74,7 +74,7 @@ def first_version(app):
     return version, choices
 
 
-def ask_one(app, title="Which sign-up flow?", options=("Text message sign-up", "Email link sign-up"), **extra):
+def ask_one(app, title="Which paste flow?", options=("Keyboard row paste", "Menu bar paste"), **extra):
     status, answer = post(app, {"ask": {"title": title, "options": list(options), **extra.pop("ask", {})},
                                 "reason": "we cannot decide", **extra})
     assert status == 201, answer
@@ -83,7 +83,7 @@ def ask_one(app, title="Which sign-up flow?", options=("Text message sign-up", "
 
 def add_note(app):
     out = app.up.submit({"action": "add_item", "kind": "ResearchNote", "item_id": NOTE,
-                         "fields": {"title": "Volunteer interview", "summary": "never reads email on her phone",
+                         "fields": {"title": "Reader interview", "summary": "never reads email on her phone",
                                     "address": "https://example.org/talk", "sha256": "", "read": "2026-12-06"}})
     assert out["ok"] and out["outcome"]["outcome"] == "accepted", out
 
@@ -107,19 +107,19 @@ def test_an_ask_is_drafted_with_every_part_kept_confirmed_and_read_back(app):
     assert set(answer) == {"ok", "id", "statement"}
     d = json.loads(answer["statement"])
     assert d["replaces"] == v1 and sorted(d["stays"]) == sorted(parts) and d.get("goes", []) == []
-    assert d["sentence"] == "Open question: Which sign-up flow?" and d["reason"] == "we cannot decide"
+    assert d["sentence"] == "Open question: Which paste flow?" and d["reason"] == "we cannot decide"
     (ask,) = d["asks"]
     qid, part, title = ask.split("|", 2)
-    assert qid.startswith("question-laptop-") and part == parts[1] and title == "Which sign-up flow?"
-    assert sorted(o.split("|", 2)[2] for o in d["options"]) == ["Email link sign-up", "Text message sign-up"]
+    assert qid.startswith("question-laptop-") and part == parts[1] and title == "Which paste flow?"
+    assert sorted(o.split("|", 2)[2] for o in d["options"]) == ["Menu bar paste", "Keyboard row paste"]
     assert all(o.split("|")[1] == qid for o in d["options"]) and "picks" not in d
     path = app.world.laptop / "drafts" / f"{answer['id']}.json"
     assert json.loads(path.read_text()) == {"statement": answer["statement"]}
     app.signed(answer["id"])
     q, = wait_for(lambda: questions_of(app), "the question")
-    assert q["id"] == qid and q["state"] == "open" and q["under"]["id"] == parts[1] and q["asked_by"] == "maya"
-    assert [o["title"] for o in q["options"]] == ["Text message sign-up", "Email link sign-up"] or \
-        sorted(o["title"] for o in q["options"]) == ["Email link sign-up", "Text message sign-up"]
+    assert q["id"] == qid and q["state"] == "open" and q["under"]["id"] == parts[1] and q["asked_by"] == "jonathan"
+    assert [o["title"] for o in q["options"]] == ["Keyboard row paste", "Menu bar paste"] or \
+        sorted(o["title"] for o in q["options"]) == ["Menu bar paste", "Keyboard row paste"]
     assert q["asked_in"] == answer["id"]
 
 
@@ -134,36 +134,36 @@ def test_a_question_about_the_whole_product_and_a_custom_sentence(app):
 
 def test_an_offer_adds_options_to_an_open_question(app):
     q, options, parts = settled_ask(app)
-    status, answer = post(app, {"offer": {"question": q["id"], "options": ["Phone call sign-up"]},
-                                "reason": "volunteers also call us"})
+    status, answer = post(app, {"offer": {"question": q["id"], "options": ["Share sheet paste"]},
+                                "reason": "people also call us"})
     assert status == 201, answer
     d = json.loads(answer["statement"])
-    assert d["sentence"] == "More options for: Which sign-up flow?" and "asks" not in d
-    assert [o.split("|")[1] for o in d["options"]] == [q["id"]] and d["options"][0].endswith("|Phone call sign-up")
+    assert d["sentence"] == "More options for: Which paste flow?" and "asks" not in d
+    assert [o.split("|")[1] for o in d["options"]] == [q["id"]] and d["options"][0].endswith("|Share sheet paste")
     assert sorted(d["stays"]) == sorted(parts)
     app.signed(answer["id"])
     wait_for(lambda: len(questions_of(app)[0]["options"]) == 3, "the third option")
-    assert "Phone call sign-up" in [o["title"] for o in questions_of(app)[0]["options"]]
+    assert "Share sheet paste" in [o["title"] for o in questions_of(app)[0]["options"]]
 
 
 # ---- a pick -------------------------------------------------------------------------------------
 
 def test_a_pick_on_evidence_joins_the_plan_and_settles_the_question(app):
     q, options, parts = settled_ask(app)
-    text = next(o for o in options if o["title"] == "Text message sign-up")
+    text = next(o for o in options if o["title"] == "Keyboard row paste")
     status, answer = post(app, {"pick": {"question": q["id"], "option": text["id"], "rested_on": [NOTE]},
-                                "reason": "volunteers never read email on a phone"})
+                                "reason": "people never read email on a phone"})
     assert status == 201, answer
     d = json.loads(answer["statement"])
-    assert d["sentence"] == "Text message sign-up: picked for Which sign-up flow?"
+    assert d["sentence"] == "Keyboard row paste: picked for Which paste flow?"
     qid, oid, part, rested = d["picks"][0].split("|")
     assert (qid, oid, rested) == (q["id"], text["id"], "evidence") and d["rested_on"] == [f"{q['id']}|{NOTE}"]
-    assert d["adds"] == [f"{part}|{answer['id']}|Text message sign-up"] or any(
-        a.startswith(f"{part}|") and a.endswith("|Text message sign-up") for a in d["adds"])
+    assert d["adds"] == [f"{part}|{answer['id']}|Keyboard row paste"] or any(
+        a.startswith(f"{part}|") and a.endswith("|Keyboard row paste") for a in d["adds"])
     app.signed(answer["id"])
     done = wait_for(lambda: questions_of(app)[0]["pick"], "the pick")
     assert done["option"] == text["id"] and done["rested"] == "evidence" and done["rested_on"][0]["note"] == NOTE
-    assert done["became"] == {"id": part, "title": "Text message sign-up"} and done["by"] == "maya"
+    assert done["became"] == {"id": part, "title": "Keyboard row paste"} and done["by"] == "jonathan"
     after = questions_of(app)[0]
     assert after["state"] == "picked" and sorted(o["state"] for o in after["options"]) == ["picked", "set aside"]
     mine = next(c for c in app.page.get("/api/changes")[1]["changes"] if c["id"] == answer["id"])
@@ -173,7 +173,7 @@ def test_a_pick_on_evidence_joins_the_plan_and_settles_the_question(app):
 
 def test_a_best_call_pick_takes_its_own_title_parent_and_sentence(app):
     q, options, parts = settled_ask(app)
-    email = next(o for o in options if o["title"] == "Email link sign-up")
+    email = next(o for o in options if o["title"] == "Menu bar paste")
     status, answer = post(app, {"pick": {"question": q["id"], "option": email["id"], "best_call": True, "as": "Email links",
                                          "under": parts[0]},
                                 "sentence": "Email it is.", "reason": "Our best call: nothing clear came back"})
@@ -299,16 +299,16 @@ def test_the_commands_write_the_same_drafts_and_print_the_exact_text(cli_world, 
     from test_changes import first
     assert world.submit(gk, first()).outcome == "accepted"
     world.close_all()
-    assert questions.main(["ask", str(world.laptop), "--person", "maya", "--title", "Which sign-up flow?",
-                           "--option", "Text message sign-up", "--option", "Email link sign-up",
-                           "--under", "choice-laptop-signin", "--reason", "we cannot decide"]) == 0
+    assert questions.main(["ask", str(world.laptop), "--person", "jonathan", "--title", "Which paste flow?",
+                           "--option", "Keyboard row paste", "--option", "Menu bar paste",
+                           "--under", "choice-laptop-accountsignin", "--reason", "we cannot decide"]) == 0
     out = capsys.readouterr().out.splitlines()
     (path,) = saved(world)
     assert out[0] == f"draft written to {path} (a person confirms it in the app; nothing is confirmed here)"
     text = json.loads(path.read_text())["statement"]
     assert out[1] == "the exact text a person confirms:" and out[2] == text
     st = changes.parse_statement(text)
-    assert st.asks[0].title == "Which sign-up flow?" and st.asks[0].part == "choice-laptop-signin" and len(st.options) == 2
+    assert st.asks[0].title == "Which paste flow?" and st.asks[0].part == "choice-laptop-accountsignin" and len(st.options) == 2
     assert st.replaces == "version-laptop-v1" and len(st.stays) == 3 and "sign" not in out[0].lower().replace("sign-up", "")
 
 
@@ -316,17 +316,17 @@ def test_the_pick_and_offer_commands(cli_world, clock, on, capsys):
     world = cli_world
     gk = asked(world, clock)
     world.close_all()
-    assert questions.main(["offer", str(world.laptop), "--person", "maya", "--question", Q1, "--option", "Phone call sign-up",
-                           "--reason", "volunteers call us"]) == 0
+    assert questions.main(["offer", str(world.laptop), "--person", "jonathan", "--question", Q1, "--option", "Share sheet paste",
+                           "--reason", "people call us"]) == 0
     (path,) = saved(world)
-    assert changes.parse_statement(json.loads(path.read_text())["statement"]).options[0].title == "Phone call sign-up"
+    assert changes.parse_statement(json.loads(path.read_text())["statement"]).options[0].title == "Share sheet paste"
     capsys.readouterr()
-    assert questions.main(["pick", str(world.laptop), "--person", "maya", "--question", Q1, "--option", O1,
+    assert questions.main(["pick", str(world.laptop), "--person", "jonathan", "--question", Q1, "--option", O1,
                            "--rested-on", NOTE1, "--as", "Texts", "--reason", "the interview"]) == 0
     st = next(s for s in (changes.parse_statement(json.loads(p.read_text())["statement"]) for p in saved(world)) if s.picks)
     assert st.picks[0].option == O1 and st.picks[0].rested == "evidence" and st.rested_on[0].note == NOTE1
-    assert st.adds[0].title == "Texts" and st.adds[0].parent == st.adds[0].parent and st.sentence == "Text message sign-up: picked for Which sign-up flow?"
-    assert questions.main(["pick", str(world.laptop), "--person", "maya", "--question", Q1, "--option", O1,
+    assert st.adds[0].title == "Texts" and st.adds[0].parent == st.adds[0].parent and st.sentence == "Keyboard row paste: picked for Which paste flow?"
+    assert questions.main(["pick", str(world.laptop), "--person", "jonathan", "--question", Q1, "--option", O1,
                            "--best-call", "--reason", "our call"]) == 0
 
 
@@ -334,7 +334,7 @@ def test_the_commands_refuse_in_one_error_line_and_write_nothing(cli_world, cloc
     world = cli_world
     gk = picked(world, clock)
     world.close_all()
-    base = [str(world.laptop), "--person", "maya"]
+    base = [str(world.laptop), "--person", "jonathan"]
 
     def refuse(sub, *args, line):
         assert questions.main([sub, *args]) == 1
@@ -350,7 +350,7 @@ def test_the_commands_refuse_in_one_error_line_and_write_nothing(cli_world, cloc
     refuse("ask", *base[:1], "--person", "Bad Name", "--title", "t", "--option", "a", "--option", "b", "--reason", "r",
            line="bad person name")
     refuse("pick", *base, "--question", Q1, "--option", O2, "--reason", "r", line="not both and not neither")
-    refuse("ask", "/nonexistent-copy", "--person", "maya", "--title", "t", "--option", "a", "--option", "b",
+    refuse("ask", "/nonexistent-copy", "--person", "jonathan", "--title", "t", "--option", "a", "--option", "b",
            "--reason", "r", line="")
     monkeypatch.delenv("RELATE_SWITCHES_ON")
     refuse("ask", *base, "--title", "t", "--option", "a", "--option", "b", "--reason", "r", line=OFF)
@@ -359,7 +359,7 @@ def test_the_commands_refuse_in_one_error_line_and_write_nothing(cli_world, cloc
 
 
 def pick_draft(world, capsys, *extra):
-    assert questions.main(["pick", str(world.laptop), "--person", "maya", "--question", Q1, "--option", O1,
+    assert questions.main(["pick", str(world.laptop), "--person", "jonathan", "--question", Q1, "--option", O1,
                            "--best-call", "--reason", "our call", *extra]) == 0
     capsys.readouterr()
     return changes.parse_statement(json.loads(saved(world)[-1].read_text())["statement"])
@@ -369,8 +369,8 @@ def test_a_pick_goes_under_the_version_when_the_questions_part_is_gone(cli_world
     world = cli_world
     gk = asked(world, clock)
     from gatekeeper.changes import build_statement
-    from test_changes import MAYA
-    gone = build_statement(MAYA, "laptop", V3, IDEA, "Sign-in is dropped", "not needed", V2, ("choice-laptop-calendar", "choice-laptop-matching"),
+    from test_changes import JONATHAN
+    gone = build_statement(JONATHAN, "laptop", V3, IDEA, "Sign-in is dropped", "not needed", V2, ("choice-laptop-backgroundsaver", "choice-laptop-history"),
                            (SIGNIN,), (), part_notes=(), drop_reasons=())
     assert world.submit(gk, gone).outcome == "accepted"
     world.close_all()
@@ -386,7 +386,7 @@ def test_an_idea_and_a_question_of_another_idea_are_refused_with_one_line_and_no
     gk = asked(world, clock)
     other_idea(world, gk, clock, "2026-12-06T10:45:00Z")
     world.close_all()
-    base = [str(world.laptop), "--person", "maya", "--reason", "r"]
+    base = [str(world.laptop), "--person", "jonathan", "--reason", "r"]
     for sub, args in (("offer", ["--question", Q2, "--option", "x"]),
                       ("pick", ["--question", Q2, "--option", "option-laptop-o3", "--best-call"])):
         assert questions.main([sub, *base, *args, "--idea", IDEA]) == 1
@@ -405,7 +405,7 @@ def test_a_copy_with_two_ideas_asks_with_the_idea_it_is_given(cli_world, clock, 
     gk = asked(world, clock)
     other_idea(world, gk, clock, "2026-12-06T10:45:00Z")
     world.close_all()
-    args = ["ask", str(world.laptop), "--person", "maya", "--title", "t", "--option", "a", "--option", "b", "--reason", "r"]
+    args = ["ask", str(world.laptop), "--person", "jonathan", "--title", "t", "--option", "a", "--option", "b", "--reason", "r"]
     assert questions.main(args) == 1
     assert "more than one idea" in capsys.readouterr().err
     assert questions.main([*args, "--idea", IDEA]) == 0
@@ -442,6 +442,6 @@ def test_a_copy_with_no_current_version_refuses_in_the_command(cli_world, clock,
     world = cli_world
     world.open(world.laptop)
     world.close_all()   # the graph exists, with no change in it
-    assert questions.main(["ask", str(world.laptop), "--person", "maya", "--title", "t", "--option", "a", "--option", "b",
+    assert questions.main(["ask", str(world.laptop), "--person", "jonathan", "--title", "t", "--option", "a", "--option", "b",
                            "--reason", "r"]) == 1
     assert "no plan yet" in capsys.readouterr().err
