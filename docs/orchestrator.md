@@ -11,7 +11,7 @@ Behind the switch `orchestrator_decides` (off on main). With the switch on, a pe
    - Otherwise (no event, a deadline that has passed or is 15 minutes away or less, or one more than 24 hours ahead): the next 8:00 AM local time that is at least 15 minutes from now ("there is no event deadline tonight, so it stops at 8:00 AM"; "the deadline is Friday 6:00 PM, more than a day away, so ...").
    - A stop time is never more than 24 hours after now. Times are written in words in the local zone.
 3. **Spending** (`spending`). A cap of kind `room`: each account keeps a tenth of its usage free (`keep` 10; "half" for 50, else "N%"), with `hours` 6 as the limit for a tool that gives no reading. The readings are Claude's and, when Codex is on, Codex's, from `room.read_claude`, `room.read_codex` and `room.coarse` (`docs/room.md`). A tool with no reading adds "Codex gives no usage reading here, so its helpers stop after 6 helper-hours".
-4. **Test command** (`overnight/testcmd.py`). The first of: a Makefile `test` target, a package.json `test` script, Python tests, then a test line of a CI file; the clause names which. With none, the line says so and nothing merges: each branch waits for a person by name.
+4. **Test command** (`overnight/testcmd.py`). The first of: a Makefile `test` target, a package.json `test` script, Python tests, then a test line of a CI file; the clause names which. A CI line counts only when it starts with the test tool (after an optional `cd <dir> &&` or `X=1 `) and has no word `install`. A Python command is `PYTHONPATH=src <python> -m pytest -q` (`.` when the project has no `src/` folder) with the project's own `.venv/bin/python` by its absolute path, or `python3` when there is no `.venv`, and then the clause says it uses the laptop's python3. The merge runs the command in a fresh copy of the code that has no installed dependencies (no `node_modules`, no `.venv`), so `npm test` and `make test` work only for a project whose tests need none; a project whose tests need them gets its command from a person in Talk ("tests: ..."). With none, the line says so and nothing merges: each branch waits for a person by name.
 5. **Helpers at once** (`helpers_at_once`). This laptop's own number (from the laptop's limits, `docs/overnight.md`, "This laptop's limits"; 2 when `laptop_slots` is off). When the best usage left among the tools that give a reading is under 30 percent, one helper at a time ("Claude has 20% of its usage left, so one helper at a time").
 6. **Codex** (`codex_choice`). On only when `codex --version` and `codex login status` both succeed here (10 seconds each, no shell): "Codex is installed and signed in here", "Codex is not installed here" or "Codex is installed here but not signed in".
 
@@ -30,3 +30,9 @@ A person says so in Talk in words ("Changing what All-Nighter chose" in `docs/ta
 - `test`: the command given; empty means none.
 
 A changed setting's clause says who asked: "as Jonathan asked in Talk". The choice also lists each changed setting's row under `changed`.
+
+Three rules guard the rows:
+
+- A row stamped later than 5 minutes after now comes from a wrong clock and does not count, so it cannot win for good.
+- A `test` row counts on a laptop only when that laptop's own Agent wrote it, because the merge runs the test command and every helper's prompt holds it. A teammate's `test` row is ignored here, and it never hides this laptop's own row. Every other setting counts from any laptop.
+- A value with a control character, a bidirectional mark or a line or paragraph separator is refused when recorded; a found test command that holds one is dropped.
