@@ -26,8 +26,8 @@ from test_shared_hooks import commit_all, install, repo_with_commit
 ROOT = Path(__file__).resolve().parents[1]
 NO_SUCH_SERVICE = "relate-overnight-test-no-such-service"
 REAL_STANDIN = ROOT / "tools" / "real-session" / "standin_claude.py"
-SIGNIN = "choice-laptop-signin"
-CALENDAR = "choice-laptop-calendar"
+SIGNIN = "choice-laptop-accountsignin"
+CALENDAR = "choice-laptop-backgroundsaver"
 
 # A stand-in `claude` that also writes one file named for its part (the real stand-in writes only what the
 # prompt names), that can be held (STANDIN_HOLD seconds) so a helper is still running when the run stops, and
@@ -192,16 +192,16 @@ def say(capsys) -> str:
 def test_parts_lists_the_live_parts_and_what_is_gone(kitchen, capsys):
     assert overnight_main(["parts", *kitchen.where()]) == 0
     text = say(capsys)
-    assert "Shift tables: can start" in text and "Google sign-in: can start" in text
+    assert "History: can start" in text and "Account sign-in: can start" in text
     assert "No longer in the plan" not in text
     sign(kitchen.world, kitchen.up, second())
     assert overnight_main(["parts", *kitchen.where()]) == 0
     text = say(capsys)
-    assert "Shift tables: can start" in text and "Texts: can start" in text
-    assert "No longer in the plan" in text and "Google sign-in" in text.split("No longer in the plan")[1]
+    assert "History: can start" in text and "Keyboard row: can start" in text
+    assert "No longer in the plan" in text and "Account sign-in" in text.split("No longer in the plan")[1]
     assert overnight_main(["parts", *kitchen.where(), "--json"]) == 0
     shown = json.loads(say(capsys))
-    assert {p["id"] for p in shown["parts"]} >= {CHOICE_MATCH, "choice-laptop-texts"}
+    assert {p["id"] for p in shown["parts"]} >= {CHOICE_MATCH, "choice-laptop-keyboardrow"}
     assert all(p["can_start"] for p in shown["parts"]) and not shown["fork"]
     assert not kitchen.home.exists()  # nothing is made by `parts`
 
@@ -268,7 +268,7 @@ def test_two_parts_run_finish_merge_and_the_run_stops_with_no_parts(kitchen):
     done = kitchen.cli(*kitchen.argv("--foreground", until=until))
     assert done.returncode == 0, done.stdout + done.stderr
     out = done.stdout
-    assert out.startswith("All-Nighter starts now on 2 parts (Shift tables and Google sign-in). It stops ")
+    assert out.startswith("All-Nighter starts now on 2 parts (History and Account sign-in). It stops ")
     assert re.match(r"[^\n]*It stops (at \d\d:\d\d|tomorrow at \d\d:\d\d, in \d+ minutes?), at the cap of 6h of helper time", out)  # near midnight: tomorrow
     assert "or when no parts are left." in out and "Closing the lid puts a Mac to sleep" in out
     assert f"{runner.SCRIPT} status" in out and f"{runner.SCRIPT} stop" in out and f"{runner.SCRIPT} summary" in out
@@ -282,7 +282,7 @@ def test_two_parts_run_finish_merge_and_the_run_stops_with_no_parts(kitchen):
     run, data = kitchen.run(), kitchen.data()
     assert data["stop_reason"] == "no-parts" and data["stopped_at"] and data["runner_pid"]
     records = kitchen.records()
-    assert [r["part"]["title"] for r in records] == ["Shift tables", "Google sign-in"]
+    assert [r["part"]["title"] for r in records] == ["History", "Account sign-in"]
     assert [r["end_reason"] for r in records] == ["finished", "finished"]
     assert all(r["merge"] and r["merge"]["tests_passed"] and r["wip_commit"] for r in records)
     assert len(merges_of(kitchen.repo, data["integration_branch"])) == 2
@@ -294,7 +294,7 @@ def test_two_parts_run_finish_merge_and_the_run_stops_with_no_parts(kitchen):
     assert not Path(data["integration_worktree"]).exists()
     assert len(layout.read_jsonl(run.merges)) == 2 and all(m["merged"] for m in layout.read_jsonl(run.merges))
     text = run.summary_txt.read_text()
-    assert "Shift tables" in text and "Google sign-in" in text
+    assert "History" in text and "Account sign-in" in text
     assert run.demo_start.is_file() and run.demo_end.is_file() and run.heartbeat.is_file()
     # the person's own folder and branch are untouched
     assert git("status", "--porcelain", cwd=kitchen.repo).strip() == ""
@@ -323,7 +323,7 @@ def test_the_stop_time_stops_a_held_helper_commits_its_work_and_merges_nothing(k
     assert record["end_reason"] == "stop-time" and record["merge"] is None and record["wip_commit"]
     assert not procs.any_left(record["pid"])
     assert Path(record["worktree"]).is_dir()  # not merged: its folder stays
-    assert "shift-tables.txt" in branch_log(kitchen.repo, record["branch"], "--name-only", "--format=%s", "-1")
+    assert "history.txt" in branch_log(kitchen.repo, record["branch"], "--name-only", "--format=%s", "-1")
     assert merges_of(kitchen.repo, data["integration_branch"]) == []
     assert layout.read_jsonl(run.merges) == []
     assert "stop-time" in (run.log.read_text()) and run.summary_txt.is_file()
@@ -365,7 +365,7 @@ def test_a_detached_run_shows_in_status_and_stop_ends_it_and_every_helper(kitche
     assert [h["state"] for h in state["helpers"]] == ["running", "running"]
     assert all("last_line_at" in h and h["record"]["program"] == "claude" for h in state["helpers"])
     plain = kitchen.cli("status", *kitchen.where())
-    assert "running" in plain.stdout and "Shift tables" in plain.stdout and "Waiting for you: 0" in plain.stdout
+    assert "running" in plain.stdout and "History" in plain.stdout and "Waiting for you: 0" in plain.stdout
     helper_pids = [h["record"]["pid"] for h in state["helpers"]]
     assert all(procs.any_left(p) for p in helper_pids)
     stopped = kitchen.cli("stop", *kitchen.where())
@@ -521,7 +521,7 @@ def test_a_part_with_no_list_merges_on_the_tests_alone_and_a_draft_is_saved_with
     assert saved["status"] == "draft" and saved["by"] == "ai" and saved["items"] == ["the page loads", "the test passes"]
     assert donewhen.accepted_items(kitchen.home, CHOICE_MATCH) == []
     text = kitchen.run().summary_txt.read_text()
-    assert (f"Helper 1 drafted a 'done when' list for Shift tables; accept it with: {runner.SCRIPT} "
+    assert (f"Helper 1 drafted a 'done when' list for History; accept it with: {runner.SCRIPT} "
             f"done-when {CHOICE_MATCH} --accept --project ") in text
     assert text.count("drafted a 'done when' list") == 1
     # accepted, the card goes
@@ -581,7 +581,7 @@ def test_a_part_that_cannot_start_is_named_in_not_started_and_cleared_when_it_st
     monkeypatch.setattr(runner.plan, "read_plan", taken_until_seen)
     assert foreground(kitchen, helpers=1) == 0, say(capsys)
     named = next(x for x in seen if x)
-    assert named["title"] == "Google sign-in" and named["reason"].startswith("taken: ") and named["at"]
+    assert named["title"] == "Account sign-in" and named["reason"].startswith("taken: ") and named["at"]
     data = kitchen.data()
     assert data["not_started"] == {}  # both parts ran, so nothing is left in it
     assert {r["part"]["id"] for r in kitchen.records() if r["pid"]} == {CHOICE_MATCH, SIGNIN}
@@ -601,7 +601,7 @@ def test_a_picked_part_that_never_starts_stays_named_in_not_started(kitchen, cap
     assert foreground(kitchen) == 0, say(capsys)
     entry = kitchen.data()["not_started"][SIGNIN]
     assert entry["reason"] == "blocked: it needs The old login, which is no longer in the plan"
-    assert entry["title"] == "Google sign-in" and CHOICE_MATCH not in kitchen.data()["not_started"]
+    assert entry["title"] == "Account sign-in" and CHOICE_MATCH not in kitchen.data()["not_started"]
 
 
 def test_the_heartbeat_keeps_coming_while_a_slow_test_command_runs_and_the_start_line_has_full_paths(kitchen):
@@ -718,7 +718,7 @@ def test_a_file_holding_the_claude_token_is_not_committed_and_gives_a_card(kitch
     subprocess.run(["git", "init", "-q", str(work)], check=True)
     (work / "notes.txt").write_text("fine\n")
     (work / "leak.env").write_text(f"CLAUDE_CODE_OAUTH_TOKEN={token}\n")
-    record = {"n": 7, "part": {"id": CHOICE_MATCH, "title": "Shift tables"}, "program": "claude", "pid": None,
+    record = {"n": 7, "part": {"id": CHOICE_MATCH, "title": "History"}, "program": "claude", "pid": None,
               "worktree": str(work), "branch": "x"}
     night = runner.Night(run)
     night.end_helper(record, "stopped")
@@ -741,7 +741,7 @@ def test_a_failed_work_commit_gives_a_log_line_and_a_note(kitchen, monkeypatch, 
         problems.append("fatal: unable to auto-detect email address")
 
     monkeypatch.setattr(runner.merge, "commit_wip", failing)
-    record = {"n": 7, "part": {"id": CHOICE_MATCH, "title": "Shift tables"}, "program": "claude", "pid": None,
+    record = {"n": 7, "part": {"id": CHOICE_MATCH, "title": "History"}, "program": "claude", "pid": None,
               "worktree": str(work), "branch": "x"}
     night = runner.Night(run)
     night.end_helper(record, "stopped")
@@ -772,7 +772,7 @@ def helper_branch(kitchen, tmp_path, name, files, token_commit=None):
 
 def end_unmerged(kitchen, branch, work, n, reason="stopped"):
     night = runner.Night(kitchen.run())
-    record = {"n": n, "part": {"id": CHOICE_MATCH, "title": "Shift tables"}, "program": "claude", "pid": None,
+    record = {"n": n, "part": {"id": CHOICE_MATCH, "title": "History"}, "program": "claude", "pid": None,
               "worktree": str(work), "branch": branch, "session": f"s-{n}", "started_at": layout.utc_now()}
     kitchen.run().helper(n).root.mkdir(parents=True, exist_ok=True)
     return night.end_helper(record, reason)
@@ -853,7 +853,7 @@ def test_a_branch_that_does_not_exist_is_saved_as_not_checked_and_gets_no_merge_
     kitchen.cli(*kitchen.argv("--foreground", parts=(CHOICE_MATCH,), test=False))
     night = runner.Night(kitchen.run())
     gone = f"overnight/{kitchen.data()['id']}/gone"
-    record = {"n": 11, "part": {"id": CHOICE_MATCH, "title": "Shift tables"}, "program": "claude", "pid": None,
+    record = {"n": 11, "part": {"id": CHOICE_MATCH, "title": "History"}, "program": "claude", "pid": None,
               "worktree": str(tmp_path / "no-such-folder"), "branch": gone, "session": "s-11", "wip_commit": "abc1234",
               "started_at": layout.utc_now()}
     kitchen.run().helper(11).root.mkdir(parents=True, exist_ok=True)

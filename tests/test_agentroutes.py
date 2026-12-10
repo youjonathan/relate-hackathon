@@ -303,7 +303,7 @@ def test_reading_with_no_run_and_starting_with_no_run(page):
     plan = answer["plan"]
     assert plan["version"]["id"] and plan["version"]["sentence"] and plan["fork"] is False
     parts = {p["id"]: p for p in plan["parts"]}
-    assert parts[CHOICE_MATCH]["title"] == "Shift tables" and parts[CHOICE_MATCH]["can_start"] is True
+    assert parts[CHOICE_MATCH]["title"] == "History" and parts[CHOICE_MATCH]["can_start"] is True
     assert parts[CHOICE_MATCH]["why_not"] is None and parts[CHOICE_MATCH]["done_when"] is None
     # a second read inside 5 seconds answers from what it kept, and fast
     again = time.monotonic()
@@ -343,7 +343,7 @@ def test_a_run_from_the_screen_start_one_more_the_diff_and_a_merge_click(page, k
                       "the first helper")
     assert answer["state"] == "running" and answer["state_text"] == "Working"
     assert answer["can_merge"] is False and answer["merge_why_not"] == "It is still working"
-    assert answer["part"] == {"id": CHOICE_MATCH, "title": "Shift tables"} and answer["program"] == "claude"
+    assert answer["part"] == {"id": CHOICE_MATCH, "title": "History"} and answer["program"] == "claude"
     assert answer["program_name"] == "Claude Code" and answer["merge"] is None
     run = page.get("/api/agents")[1]["run"]
     assert run["id"] == run_id and run["running"] is True and run["cap_text"] == "6h" and run["helpers"] == 1
@@ -375,8 +375,8 @@ def test_a_run_from_the_screen_start_one_more_the_diff_and_a_merge_click(page, k
     code, diff = page.get(f"/api/agents/{key}/diff")
     assert code == 200 and diff["key"] == key and diff["against"] == f"overnight/{run_id}/merged"
     assert diff["part"]["id"] == CHOICE_MATCH and diff["cut"] is False
-    assert [f["path"] for f in diff["files"]] == ["shift-tables.txt"] and diff["files"][0]["added"] == 1
-    assert "+work on Shift tables" in diff["diff"]
+    assert [f["path"] for f in diff["files"]] == ["history.txt"] and diff["files"][0]["added"] == 1
+    assert "+work on History" in diff["diff"]
 
     # nothing merges with no test command; give the ended run one, as a person would have given it at the start
     run_json = layout.RunPaths(layout.run_root(kitchen.home, run_id)).run_json
@@ -401,7 +401,7 @@ def test_a_run_from_the_screen_start_one_more_the_diff_and_a_merge_click(page, k
         "click-merge.json").read_text())["state"] == "done"
     # a merged branch's diff is what the merge brought in
     code, diff = page.get(f"/api/agents/{key}/diff")
-    assert code == 200 and "+work on Shift tables" in diff["diff"]
+    assert code == 200 and "+work on History" in diff["diff"]
     # nothing this server started stays a zombie
     wait_for(lambda: not zombies(), "no zombie child")
 
@@ -610,7 +610,7 @@ def test_a_helpers_decided_lines_are_matched_by_its_own_session_only(page, kitch
     def line(agent, chose):
         return {"id": chose, "type": "choice", "chose": chose, "why": "because", "over": "", "at": "2026-12-05T10:00:00Z",
                 "helper": {"agent": agent, "name": "claude", "program": "claude-code", "laptop": "jonathan"},
-                "task": {"work": "w", "title": "Shift tables"}}
+                "task": {"work": "w", "title": "History"}}
     monkeypatch.setattr(decided, "show", lambda copy, since=None: {
         "copy": "jonathan", "decided": [line(mine, "its own choice"), line(theirs, "a person's choice on the same part")]})
     page.server.agents_state.cache.clear()
@@ -641,7 +641,7 @@ def test_a_part_that_needs_another_part_can_start_and_says_what_it_needs(page, m
     code, answer = page.get("/api/agents")
     parts = {p["id"]: p for p in answer["plan"]["parts"]}
     assert parts[SIGNIN]["can_start"] is True and parts[SIGNIN]["why_not"] is None
-    assert parts[SIGNIN]["needs"] == [{"id": CHOICE_MATCH, "title": "Shift tables"}]
+    assert parts[SIGNIN]["needs"] == [{"id": CHOICE_MATCH, "title": "History"}]
     assert parts[CHOICE_MATCH]["needs"] == [] and parts[CHOICE_MATCH]["can_start"] is True
 
 
@@ -792,7 +792,7 @@ def test_the_stored_token_is_replaced_in_a_parts_done_when_items(page, kitchen, 
     from gatekeeper.overnight import donewhen
     token = "sk-ant-oat01-MADEUPMADEUPMADEUP"
     monkeypatch.setattr(safety, "stored_token", lambda: token)
-    donewhen.save_draft(kitchen.home, {"id": CHOICE_MATCH, "title": "Shift tables"}, [f"it prints {token}", "it passes"])
+    donewhen.save_draft(kitchen.home, {"id": CHOICE_MATCH, "title": "History"}, [f"it prints {token}", "it passes"])
     code, answer = page.get("/api/agents")
     assert code == 200
     part = next(p for p in answer["plan"]["parts"] if p["id"] == CHOICE_MATCH)
@@ -914,7 +914,7 @@ def test_a_part_of_an_ended_run_is_not_taken_by_a_helper_that_left_no_ended_reco
 def fake_session(name, part, ended=False, session_id=None, program="claude-code", laptop="emma", title="a task"):
     return {"name": name, "program": program, "laptop": laptop, "session": session_id or "s-" + name, "ended": ended,
             "task": {"work": "w-" + name, "title": title, "at": "2026-12-05T10:00:00Z",
-                     "serves": [{"id": part, "title": "Shift tables"}]}}
+                     "serves": [{"id": part, "title": "History"}]}}
 
 
 def with_sessions(monkeypatch, *found):
@@ -964,7 +964,7 @@ def test_a_dead_helper_of_the_run_that_is_going_does_not_count_on_a_part(page, k
     dead = run.helper(9)
     dead.root.mkdir(parents=True, exist_ok=True)
     dead.record.write_text(json.dumps({"n": 9, "session": "s-dead", "pid": 2 ** 30, "ended_at": None, "end_reason": None,
-                                       "part": {"id": CHOICE_MATCH, "title": "Shift tables"}}))
+                                       "part": {"id": CHOICE_MATCH, "title": "History"}}))
     with_sessions(monkeypatch, fake_session("emma-claude", CHOICE_MATCH),
                   fake_session("helper-9", CHOICE_MATCH, session_id="s-dead"))
     page.server.agents_state.cache.clear()
