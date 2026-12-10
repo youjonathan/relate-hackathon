@@ -126,7 +126,7 @@ def room_on(copy_dir=None) -> bool:
 
 def work_on(copy_dir=None) -> bool:
     """Whether the work list is switched on (`work_list`), read at each request as `talk_on` reads its switch: while it is
-    off `/api/work` answers exactly as an address the server does not know. Apart from `queue`, the person's own list."""
+    off `/api/work` answers exactly as an address the server does not know."""
     return switches(copy_dir).get("work_list") is True
 
 
