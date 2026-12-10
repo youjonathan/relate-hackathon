@@ -12,15 +12,14 @@ from . import claudecode, productdrawing, productsketch
 from .appwrites import WriteError
 from .schema import ITEM_ID
 
-FILE_NAME = re.compile(r"/api/drawings/([0-9a-f]{64}\.svg)")
+FILE_NAME = re.compile(r"/api/drawings/([0-9a-f]{64}\.json)")
 NO_PERSON = "this page was opened without a person, so nothing can be recorded; start it with --person"  # stand-in words (picks page)
 NO_VERSION = "ask for one version's drawing with ?version=<id>"  # stand-in words (picks page)
-FILE_HEADERS = (("Content-Type", "image/svg+xml"), ("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff"),
-                ("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox"))
+FILE_HEADERS = (("Content-Type", "application/json"), ("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff"))
 
 
 def match_get(path: str):
-    """`(name, argument)` of a product drawing GET address, or None. Names: `file` (argument `<hash>.svg`), `read`."""
+    """`(name, argument)` of a product drawing GET address, or None. Names: `file` (argument `<hash>.json`), `read`."""
     found = FILE_NAME.fullmatch(path)
     if found:
         return ("file", found.group(1))
@@ -30,9 +29,10 @@ def match_get(path: str):
 
 
 def match_post(path: str):
-    """`(name, argument)` of a product drawing POST address, or None. Names: `picture`."""
-    if path == "/api/product/drawing/picture":
-        return ("picture", None)
+    """`(name, argument)` of a product drawing POST address, or None. Names: `picture`, `frame`."""
+    simple = {"/api/product/drawing/picture": "picture", "/api/product/drawing/frame": "frame"}
+    if path in simple:
+        return (simple[path], None)
     return None
 
 
@@ -50,6 +50,8 @@ class DrawingRoutes:
             raise WriteError(503, NO_PERSON)
         if name == "picture":
             return 200, productdrawing.record_picture_route(self.copy, data, self.person, body)
+        if name == "frame":
+            return 200, productdrawing.record_frame_route(self.copy, data, self.person, body)
         raise WriteError(404, "not found")
 
     def get(self, name: str, argument, data):

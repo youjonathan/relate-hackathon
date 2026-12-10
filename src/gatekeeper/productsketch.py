@@ -14,3 +14,10 @@ def maybe_start(copy, data, person, claude_code: bool) -> None:
 def status(copy, version_id) -> dict:
     """Piece "sketch". `{"state": "none|running|refused|done"}` for the version's sketch on this laptop."""
     raise NotImplementedError
+
+
+def pick_frame(statement, parts) -> str:
+    """Piece "sketch". The frame (one of `productdrawing.ALL_FRAMES`) the assistant picks for a product from its statement
+    and parts; the assistant's answer also carries it. On a new version only the changed, new or dropped parts' subtrees are
+    redrawn."""
+    raise NotImplementedError

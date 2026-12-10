@@ -21,8 +21,9 @@ from test_talk_records import V1
 
 APP = Path(pageserver.__file__).parent / "app"
 HASH = "ab" * 32
-GETS = ("/api/product/drawing?version=version-laptop-v1", f"/api/drawings/{HASH}.svg")
-POSTS = (("/api/product/drawing/picture", {"version": "version-laptop-v1", "picture": "picture-laptop-1", "regions": []}),)
+GETS = ("/api/product/drawing?version=version-laptop-v1", f"/api/drawings/{HASH}.json")
+POSTS = (("/api/product/drawing/picture", {"version": "version-laptop-v1", "picture": "picture-laptop-1", "regions": []}),
+         ("/api/product/drawing/frame", {"version": "version-laptop-v1", "frame": "phone"}))
 
 
 @pytest.fixture
@@ -86,14 +87,28 @@ def test_a_read_without_a_version_is_refused_and_a_write_needs_the_pages_origin_
     assert no_person.request("POST", path, body)[0] == 503
 
 
-def test_the_drawing_file_route_names_only_a_hash_and_svg(on):
-    for path in (f"/api/drawings/{HASH}.png", "/api/drawings/abc.svg", f"/api/drawings/{HASH.upper()}.svg", f"/api/drawings/../{HASH}.svg"):
+def test_the_drawing_file_route_names_only_a_hash_and_json(on):
+    for path in (f"/api/drawings/{HASH}.svg", "/api/drawings/abc.json", f"/api/drawings/{HASH.upper()}.json", f"/api/drawings/../{HASH}.json"):
         assert on.request("GET", path)[0] == 404, path
 
 
+def test_the_kit_and_the_frames_are_the_contract():
+    assert productdrawing.FRAMES == ("phone", "browser", "desktop", "terminal", "diagram")
+    assert productdrawing.FRAMES_EXTRA == ("android", "tablet", "windows")
+    assert set(productdrawing.FRAME_BLOCKS) == set(productdrawing.ALL_FRAMES)
+    for frame, allowed in productdrawing.FRAME_BLOCKS.items():
+        assert set(allowed) <= set(productdrawing.BLOCKS), frame
+    assert "keyboard" in productdrawing.FRAME_BLOCKS["phone"] and "keyboard" not in productdrawing.FRAME_BLOCKS["browser"]
+    assert "prompt_line" in productdrawing.FRAME_BLOCKS["terminal"] and "prompt_line" not in productdrawing.FRAME_BLOCKS["phone"]
+    assert "sidebar" not in productdrawing.FRAME_BLOCKS["phone"]
+    assert (productdrawing.TEXT_MAX, productdrawing.ITEMS_MAX, productdrawing.DEPTH_MAX, productdrawing.BLOCKS_MAX,
+            productdrawing.TREE_BYTES_MAX) == (120, 12, 4, 60, 20_000)
+
+
 def test_the_stubs_say_what_they_are_for():
-    calls = (lambda: productdrawing.validate_svg("", []), lambda: productdrawing.fallback_svg("x", []),
-             lambda: productdrawing.store_svg(".", ""), lambda: productdrawing.read_file(".", "x"),
+    calls = (lambda: productdrawing.validate_tree({}, [], "phone"), lambda: productdrawing.fallback_tree("phone", "x", []),
+             lambda: productdrawing.store_tree(".", {}), lambda: productdrawing.record_frame_route(".", None, "p", {}),
+             lambda: productsketch.pick_frame("", []), lambda: productdrawing.read_file(".", "x"),
              lambda: productdrawing.read(".", None, "p", "v"), lambda: productdrawing.record_picture_route(".", None, "p", {}),
              lambda: productsketch.maybe_start(".", None, "p", False), lambda: productsketch.status(".", "v"))
     for call in calls:
@@ -104,7 +119,7 @@ def test_the_stubs_say_what_they_are_for():
 def test_the_kinds_links_and_slip_lines_are_the_contract():
     from gatekeeper import kinds, slips
     team = kinds.load(Path(__file__).resolve().parent.parent / "kinds" / "team.toml")
-    assert list(team.fields[productdrawing.DRAWING]) == list(productdrawing.DRAWING_FIELDS)
+    assert set(team.fields[productdrawing.DRAWING]) == set(productdrawing.DRAWING_FIELDS)
     assert ("ProductDrawing", "Version") in team.links["DRAWS"] and ("ProductDrawing", "Picture") in team.links["DRAWN_ON"]
     assert productdrawing.DRAWING not in team.signed_kinds and not any(productdrawing.DRAWING in l for l in team.signed_links)
     assert not {"DRAWS", "DRAWN_ON"} & set(schema.SYSTEM_LINKS)
@@ -125,8 +140,8 @@ def test_the_product_screen_hook_is_one_if_that_leaves_the_switch_off_page_alone
 
 # ---- record_drawing, through a real running gatekeeper ------------------------------------------------------------------
 
-def svg_hash(tag="a") -> str:
-    return hashlib.sha256(b"<svg>" + tag.encode()).hexdigest()
+def tree_hash(tag="a") -> str:
+    return hashlib.sha256(b"{}" + tag.encode()).hexdigest()
 
 
 @pytest.fixture
@@ -135,28 +150,28 @@ def running(world, ups):  # noqa: F811
 
 
 def refused(world, **kw):
-    args = dict(version=V1, source="sketch", hash=svg_hash(), ext="svg", regions=[CHOICE_MATCH], by=PERSON)
+    args = dict(version=V1, source="drawn", frame="phone", hash=tree_hash(), ext="json", regions=[CHOICE_MATCH], by=PERSON)
     with pytest.raises(productdrawing.ProductDrawingError) as e:
         productdrawing.record_drawing(world.laptop, **{**args, **kw})
     assert "\n" not in str(e.value) and "Traceback" not in str(e.value)
     return str(e.value)
 
 
-def test_a_sketch_is_recorded_as_a_drawing_that_draws_a_version(world, running):
+def test_a_drawn_tree_is_recorded_as_a_drawing_that_draws_a_version(world, running):
     ok, why = productdrawing.may_record(world.laptop)
     assert ok, why
-    did = productdrawing.record_drawing(world.laptop, version=V1, source="sketch", hash=svg_hash(), ext="svg",
+    did = productdrawing.record_drawing(world.laptop, version=V1, source="drawn", frame="phone", hash=tree_hash(), ext="json",
                                         regions=[CHOICE_MATCH], by=PERSON)
     assert did.startswith("productdrawing-laptop-")
     assert query(world.laptop, "MATCH (d:ProductDrawing {id: $i})-[:DRAWS]->(v:Version) RETURN v.id AS v, d.source AS s, d.hash AS h, "
-                 "d.ext AS e, d.regions AS r, d.by AS b", i=did) == [
-        {"v": V1, "s": "sketch", "h": svg_hash(), "e": "svg", "r": json.dumps([CHOICE_MATCH]), "b": PERSON}]
+                 "d.ext AS e, d.frame AS f, d.regions AS r, d.by AS b", i=did) == [
+        {"v": V1, "s": "drawn", "h": tree_hash(), "e": "json", "f": "phone", "r": json.dumps([CHOICE_MATCH]), "b": PERSON}]
 
 
 def test_a_picture_drawing_is_drawn_on_its_picture_with_its_boxes(world, running):
     pic = a_picture(world)
     boxes = [{"part": CHOICE_MATCH, "x": 0.1, "y": 0.25, "w": 0.5, "h": 0.5}]
-    did = productdrawing.record_drawing(world.laptop, version=V1, source="picture", hash=svg_hash("p"), ext="png",
+    did = productdrawing.record_drawing(world.laptop, version=V1, source="picture", frame="browser", hash=tree_hash("p"), ext="png",
                                         regions=boxes, by=PERSON, picture=pic)
     assert query(world.laptop, "MATCH (d:ProductDrawing {id: $i})-[:DRAWN_ON]->(p:Picture) RETURN p.id AS p", i=did) == [{"p": pic}]
     [row] = query(world.laptop, "MATCH (d:ProductDrawing {id: $i}) RETURN d.regions AS r", i=did)
@@ -165,17 +180,18 @@ def test_a_picture_drawing_is_drawn_on_its_picture_with_its_boxes(world, running
 
 def test_a_bad_source_link_or_value_is_refused_with_nothing_recorded(world, running):
     pic = a_picture(world)
-    assert "source is not one of sketch, picture" in refused(world, source="plain")
+    assert "source is not one of drawn, picture" in refused(world, source="plain")
+    assert "frame is not one of" in refused(world, frame="watch")
     assert "hash is not 64" in refused(world, hash="abc")
-    assert "not svg" in refused(world, ext="png")
-    assert "not png or jpg" in refused(world, source="picture", ext="svg", picture=pic, regions=[])
+    assert "not json" in refused(world, ext="png")
+    assert "not png or jpg" in refused(world, source="picture", ext="json", picture=pic, regions=[])
     assert "needs the picture" in refused(world, source="picture", ext="png", regions=[])
-    assert "not drawn on a picture" in refused(world, picture=pic)
+    assert "is not drawn on a picture" in refused(world, picture=pic)
     assert "is not a signed version" in refused(world, version=CHOICE_MATCH)
     assert "is not a picture" in refused(world, source="picture", ext="png", regions=[], picture=V1)
     assert "past the picture's edge" in refused(world, source="picture", ext="png", picture=pic,
                                                 regions=[{"part": CHOICE_MATCH, "x": 0.5, "y": 0, "w": 0.6, "h": 0.1}])
-    assert "longer than the 2000" in refused(world, regions=[f"choice-laptop-{i:060d}" for i in range(40)])
+    assert "longer than the 2000" in refused(world, regions=[f"choice-laptop-{i:040d}" for i in range(40)])
     assert query(world.laptop, "MATCH (d:ProductDrawing) RETURN d.id AS i") == []
 
 
