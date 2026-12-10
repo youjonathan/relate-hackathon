@@ -1069,7 +1069,7 @@ def test_the_plan_line_says_which_switches_are_on_and_which_are_on_in_the_file(t
     out = run_py(*base_args(tmp_path), "--dry", "--switches", "queue,built,queue")
     assert "Switches turned on for this run, on both machines: queue, built\n" in out.stdout
     out = run_py(*base_args(tmp_path), "--dry")
-    assert "Switches: none turned on by the run (on in the file itself: research, decided, wake, talk, demo_tests, invite)\n" in out.stdout
+    assert "Switches: none turned on by the run (on in the file itself: research, decided, wake, talk, demo_tests, invite, talk_answers, overnight, join_paths)\n" in out.stdout
     assert nothing_made(tmp_path)
 
 

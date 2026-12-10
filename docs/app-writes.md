@@ -106,6 +106,15 @@ Four routes serve the Notes assistant (`docs/assistant.md`). They write only fil
 
 A helper on the laptop can call these as it can call the draft routes (`docs/assistant.md` says what that does and does not allow).
 
+### The Agents screen's routes
+They serve the Agents screen (`docs/agents-screen.md`, the engine behind it `docs/overnight.md`); all need the page server's `--project` (409 without) and the guards below. The reads, `GET /api/agents` and `GET /api/agents/<run>/<n>/diff`, are in `docs/page-data.md`.
+
+- `POST /api/agents/weekly` takes `{}` and answers 202 with an id; `GET /api/agents/weekly/<id>` reads whether Claude gave its week (`docs/agents-screen.md`). It needs the page's own Origin like every write, and runs on a thread of its own.
+- `POST /api/agents/start` takes `part` and `program` (`claude` or `codex`) and starts one agent in the run that is going: 200 `started` true with the agent; 200 `started` false with `needs_settings` when no run is going; 409 with the reason when the engine refuses.
+- `POST /api/agents/overnight` takes `parts`, `until`, `cap` and optionally `test`, `codex`, `helpers` and `program` (`codex` is Codex only; any other value is a 400), and starts a run as `./all-nighter start` does, detached; 409 when a run is already going.
+- `POST /api/agents/<run>/<n>/merge` takes `{}`, answers 202 and merges the agent's branch into the run's branch in a worker process of its own (it outlives the page server and holds the run's merge lock), only when the run's test command passes.
+- The programs (`claude`, `codex`) are the server's own and never come from a request.
+
 ### After the owner has admitted a person
 The owner runs `person-slip` once, on the person's own laptop's copy (it makes the person's carrier key there and binds the slip to that copy), `slip-sign` once (wherever the owner key is) and `slip-install` on one copy. A running `up` takes the new slip in within one sync round: it reads its copy's `slips/` folder again when a new pair is there, and every `up` publishes its copy's slips to the shared folder's `slips/` and installs the others' (`docs/sync.md`, "Slips"), so the owner need not restart `up` or run `slip-install` on every laptop. A copy held by `serve` instead of `up` reads slips only when it starts. Until the round runs, that `up` has no slip for the new person: it refuses a change they sign, and a record that arrives from another laptop signed with that person's key is stopped, not logged, and the read position does not move, so once the slip is in it is read again and taken in. Admit people while no helper runs (a helper could swap a key before the slip is signed). The page server needs no restart: it reads the slip files from the copy's folder each time it makes a challenge or takes a signature.
 

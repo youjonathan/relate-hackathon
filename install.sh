@@ -1,9 +1,10 @@
 #!/bin/bash
 # One-command install of the Relate desktop app on a Mac: gets the repo, runs ./setup, builds the app from the repo on this Mac and copies it into Applications. No sudo, nothing system-wide. Safe to run twice (it rebuilds and replaces the app). Guide: docs/desktop.md.
 #   curl -fsSL https://raw.githubusercontent.com/youjonathan/relate-hackathon/main/install.sh | bash     (once the repo is public)
-#   bash install.sh [--dry] [--stop-after N]                                                                 (from a clone)
+#   bash install.sh [--dry] [--stop-after N] [--join CODE [--github LOGIN --person NAME]]                    (from a clone)
 # Run as a file from inside a git checkout of this project (and RELATE_DIR not set), it uses that checkout as it is: no download, no update.
-# Environment: RELATE_REPO_URL, RELATE_REF, RELATE_DIR, RELATE_APPS_DIR; for tests only RELATE_NODE_DIST, RELATE_NODE_VERSION, RELATE_CLT_POLL.
+# --join CODE (from the owner of a team) installs, then joins that team: in the project folder you ran this from if it is one, else with no project.
+# Environment: RELATE_REPO_URL, RELATE_REF, RELATE_DIR, RELATE_APPS_DIR; for tests only RELATE_NODE_DIST, RELATE_NODE_VERSION, RELATE_CLT_POLL, RELATE_INSTALL_TTY, RELATE_NO_BROWSER.
 set -eu
 set -o pipefail
 
@@ -29,6 +30,10 @@ MIN_MACOS_MAJOR=13
 TOTAL_STEPS=9
 DRY=0
 STOP_AFTER=0
+JOIN_CODE=""       # --join CODE: after the install, join the team the code is for
+JOIN_GITHUB=""     # --github LOGIN: the GitHub login of the person joining
+JOIN_PERSON=""     # --person NAME: the name the team knows that person by
+START_DIR="$PWD"   # the folder the line was run from, remembered before anything changes folder
 STEP=0
 STEP_NAME=""
 START_TIME=$(date +%s)
@@ -277,17 +282,68 @@ install_app() {
     echo "$dest"
 }
 
+# --- 10 (only with --join) ---------------------------------------------------
+# stand-in words (picks page): every line the join step says below and in main() for --join
+JOIN_STEP_TEXT="Joining the team (in the project folder you ran this from if it is one, else with no project)."   # stand-in words (picks page)
+JOIN_SIGN_IN_TEXT="Open the app and sign in with GitHub as"   # stand-in words (picks page)
+JOIN_STOPPED_TEXT="Joining stopped. Read the line above, fix what it says, then paste the same line again: it carries on from here."   # stand-in words (picks page)
+
+# stand-in words (picks page): the Stopped: lines below
+check_join_options() {
+    [ -n "$JOIN_CODE" ] || [ -z "$JOIN_GITHUB$JOIN_PERSON" ] || die "--github and --person only go with --join."
+    [ -n "$JOIN_CODE" ] || return 0
+    [[ "$JOIN_CODE" =~ ^rj1\.[A-Za-z0-9._-]+$ ]] || die "the --join code should start with rj1. and hold only letters, digits, dots, underscores and hyphens."
+    [ -n "$JOIN_GITHUB" ] || [ -z "$JOIN_PERSON" ] || die "--person goes with --github (both or neither)."
+    [ -z "$JOIN_GITHUB" ] || [ -n "$JOIN_PERSON" ] || die "--github goes with --person (both or neither)."
+    if [ -n "$JOIN_GITHUB" ]; then
+        { [ "${#JOIN_GITHUB}" -le 39 ] && [[ "$JOIN_GITHUB" =~ ^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$ ]]; } \
+            || die "the --github login should be 1 to 39 letters, digits and single hyphens."
+        [[ "$JOIN_PERSON" =~ ^[a-z][a-z0-9-]*$ ]] || die "the --person name should be lowercase letters, digits and hyphens, starting with a letter."
+    fi
+    TOTAL_STEPS=10
+}
+
+# join_team [APP]: runs "$DIR/join" for the team, in the project folder this line was run from when that is a project (a git repo
+# other than the kit itself), else with --no-project. Its input is the terminal when one can be opened. Returns join's own status.
+join_team() {
+    local app="${1:-}" tty="${RELATE_INSTALL_TTY:-/dev/tty}" top workdir="$START_DIR" args=("$JOIN_CODE")
+    top=$(git -C "$START_DIR" rev-parse --show-toplevel 2>/dev/null || true)
+    if [ -n "$top" ] && [ "$(cd "$top" && pwd -P)" != "$(cd "$DIR" && pwd -P)" ]; then
+        workdir="$top"
+    else
+        args+=(--no-project)
+    fi
+    [ -z "$JOIN_GITHUB" ] || args+=(--github "$JOIN_GITHUB" --person "$JOIN_PERSON")
+    if [ -n "$JOIN_GITHUB" ]; then
+        say "  $JOIN_SIGN_IN_TEXT $JOIN_GITHUB first."
+        if [ -n "$app" ] && [ "$DRY" != 1 ] && [ "${RELATE_NO_BROWSER:-0}" != 1 ]; then open "$app" || true; fi
+    fi
+    if ( exec 3<"$tty" ) 2>/dev/null; then
+        (cd "$workdir" && "$DIR/join" "${args[@]}" <"$tty")
+    else
+        (cd "$workdir" && "$DIR/join" "${args[@]}")
+    fi
+}
+
 # --- main --------------------------------------------------------------------
 main() {
     while [ $# -gt 0 ]; do
         case "$1" in
             --dry) DRY=1 ;;
             --stop-after) shift; STOP_AFTER="${1:-0}" ;;
-            -h | --help) sed -n '2,6p' "$0" 2>/dev/null || true; exit 0 ;;
+            # stand-in words (picks page): the Stopped: lines of the --join, --github and --person options
+            --join) [ $# -ge 2 ] || die "--join needs a code."; JOIN_CODE="$2"; shift ;;
+            --join=*) JOIN_CODE="${1#--join=}"; [ -n "$JOIN_CODE" ] || die "--join needs a code." ;;
+            --github) [ $# -ge 2 ] || die "--github needs a GitHub login."; JOIN_GITHUB="$2"; shift ;;
+            --github=*) JOIN_GITHUB="${1#--github=}"; [ -n "$JOIN_GITHUB" ] || die "--github needs a GitHub login." ;;
+            --person) [ $# -ge 2 ] || die "--person needs a name."; JOIN_PERSON="$2"; shift ;;
+            --person=*) JOIN_PERSON="${1#--person=}"; [ -n "$JOIN_PERSON" ] || die "--person needs a name." ;;
+            -h | --help) sed -n '2,7p' "$0" 2>/dev/null || true; exit 0 ;;
             *) die "unknown option $1" ;;
         esac
         shift
     done
+    check_join_options
     trap on_error ERR
     [ "$DRY" = 1 ] && say "Dry run: every step is listed, nothing is done."
 
@@ -326,6 +382,18 @@ main() {
         say "  macOS will not warn about it, because it was built on this Mac, not downloaded."
         say "  Next: $DIR/docs/desktop.md, \"After installing\"."
         say "  Total time: $(elapsed) s."
+    fi
+    if [ -n "$JOIN_CODE" ]; then
+        stop_here
+        step "$JOIN_STEP_TEXT"
+        if ! dry_skip; then
+            if ! join_team "$installed"; then
+                echo "" >&2
+                echo "$JOIN_STOPPED_TEXT" >&2
+                exit 1
+            fi
+        fi
+        stop_here
     fi
 }
 
