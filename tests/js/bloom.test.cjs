@@ -378,3 +378,209 @@ test('the example lays out clear and inside the area at the smallest size and at
     assert.ok(L.card.x >= 0 && L.card.x + L.card.w <= size.w && L.card.y >= 0 && L.card.y + L.card.h <= size.h, 'the card inside');
   }
 });
+
+// ---------- the layout sits cleanly for any plan shape (docs/bloom.md, "Where things go") ----------
+
+const SIZES = [{ w: 912, h: 840 }, { w: 700, h: 840 }, { w: 1280, h: 840 }];
+const LINE_RE = /^M([\d.\-]+) ([\d.\-]+)Q([\d.\-]+) ([\d.\-]+) ([\d.\-]+) ([\d.\-]+)$/;
+const DRAWN_ROLES = new Set(['route', 'heard', 'waiting', 'late', 'dim']);
+
+// a plan written short: parts [id, name, state?], tasks [id, name, serves], helpers [id, name], paths [helperId, [stop ids; 'file:x' is a File]]
+function plan({ parts = [], tasks = [], helpers = [], paths = [], extra = [] }) {
+  const items = [{ id: 'v', kind: 'Version', name: 'v' }], links = [], state = {}, kindOf = { v: 'Version' };
+  for (const [id, name, st, partOf] of parts) {
+    items.push({ id, kind: 'Choice', name }); kindOf[id] = 'Choice'; state[id] = st || 'kept';
+    links.push({ from: id, to: partOf || 'v', link: 'PART_OF' });
+  }
+  for (const [id, name, serves] of tasks) {
+    items.push({ id, kind: 'Work', name }); kindOf[id] = 'Work';
+    if (serves) links.push({ from: id, to: serves, link: 'SERVES' });
+  }
+  for (const [id, name] of helpers) { items.push({ id, kind: 'Agent', name }); kindOf[id] = 'Agent'; }
+  const out = [];
+  for (const [h, stops] of paths) {
+    const its = [{ id: 'v', kind: 'Version' }], lks = [];
+    let prev = 'v';
+    for (const s of ['v'].concat(stops, [h]).slice(1)) {
+      const file = s.startsWith('file:');
+      const kind = file ? 'File' : kindOf[s];
+      if (file && !items.some((i) => i.id === s)) items.push({ id: s, kind: 'File', name: s.slice(5) });
+      const pk = prev.startsWith('file:') ? 'File' : kindOf[prev];
+      const link = file ? 'CHANGED' : kind === 'Agent' ? 'TOOK' : kind === 'Work' ? (pk === 'Work' || pk === 'File' ? 'CHANGED' : 'SERVES') : (pk === 'Choice' ? 'NEEDS' : 'PART_OF');
+      its.push({ id: s, kind }); lks.push({ from: prev, link, to: s });
+      if (kind === 'Agent') links.push({ from: s, to: prev, link: 'TOOK' });
+      prev = s;
+    }
+    out.push({ helper: h, lit: true, path: { items: its, links: lks } });
+  }
+  return { items, links: links.concat(extra), parts: state, paths: out, version: 'v' };
+}
+const nm = (p, i, n = 8) => `${p} ${i}`.padEnd(n, 'x');
+const long = (s) => `${s} with a really long name for it`;
+const R = [...Array(5).keys()];
+const SHAPES = {
+  'deep NEEDS chain of 5 parts': plan({
+    parts: R.map((i) => [`p${i}`, `Chain part ${i + 1}`]), tasks: [['t', 'Chain task', 'p4']], helpers: [['h', 'chain-helper']],
+    paths: [['h', ['p0', 'p1', 'p2', 'p3', 'p4', 't']]],
+  }),
+  'one part with 6 helpers': plan({
+    parts: [['p', 'Busy part']], tasks: [...Array(6).keys()].map((i) => [`t${i}`, `Task ${i}`, 'p']), helpers: [...Array(6).keys()].map((i) => [`h${i}`, `helper-${i}`]),
+    paths: [...Array(6).keys()].map((i) => [`h${i}`, ['p', `t${i}`]]),
+  }),
+  '16 helpers with long names': plan({
+    parts: [...Array(4).keys()].map((i) => [`p${i}`, long(`Part ${i}`)]),
+    tasks: [...Array(16).keys()].map((i) => [`t${i}`, long(`Task ${i}`), `p${i % 4}`]),
+    helpers: [...Array(16).keys()].map((i) => [`h${i}`, long(`helper-${i}`)]),
+    paths: [...Array(16).keys()].map((i) => [`h${i}`, [`p${i % 4}`, `t${i}`]]),
+  }),
+  'a helper with no path, parts on no path': plan({
+    parts: [['p0', 'On a path'], ['p1', 'Free part one'], ['p2', 'Free part two'], ['p3', 'Free part three']],
+    tasks: [['t0', 'Task', 'p0'], ['t1', 'Free task', 'p1']], helpers: [['h0', 'helper-a'], ['h1', 'helper-b'], ['h2', 'helper-c']],
+    paths: [['h0', ['p0', 't0']], ['h1', ['p0', 't0']]],
+    extra: [{ from: 'h2', to: 't1', link: 'TOOK' }],
+  }),
+  'two paths sharing a file': plan({
+    parts: [['p0', 'First part'], ['p1', 'Second part']],
+    tasks: [['t0', 'Task one', 'p0'], ['t1', 'Task two', 'p0'], ['t2', 'Task three', 'p1'], ['t3', 'Task four', 'p1']],
+    helpers: [['h0', 'helper-a'], ['h1', 'helper-b']],
+    paths: [['h0', ['p0', 't0', 'file:shared', 't1']], ['h1', ['p1', 't2', 'file:shared', 't3']]],
+  }),
+  'a sub-part under a dropped part': plan({
+    parts: [['d', 'Dropped part', 'dropped'], ['s', 'Sub part', 'new', 'd'], ['k', 'Kept part']],
+    tasks: [['t0', 'Sub task', 's'], ['t1', 'Kept task', 'k']], helpers: [['h0', 'helper-a'], ['h1', 'helper-b']],
+    paths: [['h0', ['d', 's', 't0']], ['h1', ['k', 't1']]],
+  }),
+};
+const TREE_SHAPED = new Set(['deep NEEDS chain of 5 parts', 'one part with 6 helpers', '16 helpers with long names', 'a helper with no path, parts on no path', 'a sub-part under a dropped part']);
+
+function curves(L, view) {
+  return L.lines(view).filter((l) => DRAWN_ROLES.has(l.role)).map((l) => {
+    const m = LINE_RE.exec(l.d);
+    assert.ok(m, `line ${l.key} has an unreadable path ${l.d}`);
+    const [ax, ay, cx, cy, bx, by] = m.slice(1).map(Number), n = Math.ceil(Math.hypot(bx - ax, by - ay) / 2) + 2, pts = [];
+    for (let i = 0; i <= n; i++) { const t = i / n, u = 1 - t; pts.push({ x: u * u * ax + 2 * u * t * cx + t * t * bx, y: u * u * ay + 2 * u * t * cy + t * t * by }); }
+    return { key: l.key, role: l.role, a: { x: ax, y: ay }, b: { x: bx, y: by }, pts };
+  });
+}
+// pairs of drawn lines that cross more than 6 px from an end of either
+function crossingPairs(L, view) {
+  const cs = curves(L, view), out = [], near = (p, c) => Math.hypot(p.x - c.a.x, p.y - c.a.y) <= 6 || Math.hypot(p.x - c.b.x, p.y - c.b.y) <= 6;
+  for (let i = 0; i < cs.length; i++) for (let j = i + 1; j < cs.length; j++) {
+    const A = cs[i], B = cs[j];
+    let found = false;
+    for (let a = 0; a < A.pts.length - 1 && !found; a++) for (let b = 0; b < B.pts.length - 1 && !found; b++) {
+      const p = A.pts[a], p2 = A.pts[a + 1], q = B.pts[b], q2 = B.pts[b + 1];
+      const rx = p2.x - p.x, ry = p2.y - p.y, sx = q2.x - q.x, sy = q2.y - q.y, den = rx * sy - ry * sx;
+      if (Math.abs(den) < 1e-12) continue;
+      const t = ((q.x - p.x) * sy - (q.y - p.y) * sx) / den, u = ((q.x - p.x) * ry - (q.y - p.y) * rx) / den;
+      if (t < 0 || t > 1 || u < 0 || u > 1) continue;
+      const x = { x: p.x + t * rx, y: p.y + t * ry };
+      if (!near(x, A) && !near(x, B)) found = true;
+    }
+    if (found) out.push(`${A.key} x ${B.key}`);
+  }
+  return out;
+}
+// for each path: the normalised distance from the centre of each stop and the turn (degrees round the centre) of each step
+function pathMoves(L, graph) {
+  const at = new Map(L.marks.map((m) => [m.id, m])), c = L.center, s = L.scale, out = [];
+  const dist = (p) => Math.sqrt(((p.x - c.x) / (372 * s * L.size.w / 912)) ** 2 + ((p.y - c.y) / (318 * s * L.size.h / 840)) ** 2);
+  for (const p of graph.paths) {
+    const stops = p.path.items.filter((i) => i.kind !== 'File' && (i.id === graph.version || at.has(i.id)));
+    const pos = stops.map((i) => (i.id === graph.version ? { x: c.x, y: c.y, card: true } : at.get(i.id)));
+    for (let i = 1; i < pos.length; i++) {
+      const d0 = pos[i - 1].card ? 0 : dist(pos[i - 1]), d1 = dist(pos[i]);
+      let turn = 0;
+      if (!pos[i - 1].card) {
+        const a0 = Math.atan2(pos[i - 1].y - c.y, pos[i - 1].x - c.x), a1 = Math.atan2(pos[i].y - c.y, pos[i].x - c.x);
+        turn = Math.abs(((a1 - a0) * 180 / Math.PI + 540) % 360 - 180);
+      }
+      out.push({ helper: p.helper, from: stops[i - 1].id, to: stops[i].id, d0, d1, turn });
+    }
+  }
+  return out;
+}
+function clean(name, graph, size, tolerateLines = 0) {
+  const L = Bloom.layout(graph, { id: graph.version, sentence: SENTENCE }, measure, size), tag = `${name} at ${size.w}x${size.h}`;
+  assert.equal(L.overlaps, 0, `${tag}: overlaps`);
+  const bad = [];
+  const labelled = L.marks.filter((m) => m.label), inside = (b) => b.x >= 6 && b.y >= 52 && b.x + b.w <= size.w - 6 && b.y + b.h <= size.h - 56;
+  labelled.forEach((a, i) => {
+    if (!inside(a.label)) bad.push(`${a.name} label outside the margins`);
+    if (hit(a.label, L.card)) bad.push(`${a.name} covers the card`);
+    for (const m of L.marks) if (m !== a && hit(a.label, markBox(m))) bad.push(`${a.name} covers the mark of ${m.name}`);
+    for (const f of L.furniture) if (hit(a.label, f)) bad.push(`${a.name} covers "${f.text}"`);
+    labelled.slice(i + 1).forEach((b) => { if (hit(a.label, b.label)) bad.push(`${a.name} overlaps ${b.name}`); });
+  });
+  assert.deepEqual(bad, [], tag);
+  const through = linesThroughLabels(L, viewFor(L));
+  assert.ok(through.length <= tolerateLines, `${tag}: ${through.join('; ')}`);
+  return L;
+}
+
+for (const [name, graph] of [...cases, ...Object.entries(SHAPES)]) {
+  const shapeless = DENSE.has(name);
+  test(`${name}: lines do not cross, paths run outward without doubling back, nothing overlaps (three sizes)`, () => {
+    for (const size of SIZES) {
+      const L = clean(name, graph, size, shapeless ? LINE_LEFT_IN_DENSE : 0), tag = `${name} at ${size.w}x${size.h}`;
+      const view = viewFor(L), crossing = crossingPairs(L, view);
+      if (!shapeless) assert.deepEqual(crossing, [], `${tag}: lines cross`);
+      else assert.ok(crossing.length <= 4, `${tag}: ${crossing.length} crossings\n${crossing.join('\n')}`);
+      // the lines never cross whatever state the helpers are in
+      const waiting = {}; L.helperIds.forEach((id) => { waiting[id] = { kind: 'soon', line: 'x' }; });
+      if (!shapeless) assert.deepEqual(crossingPairs(L, { helpers: waiting }), [], `${tag}: lines cross while waiting`);
+      const moves = pathMoves(L, graph);
+      assert.ok(moves.length > 0, tag);
+      for (const mv of moves) {
+        if (shapeless) continue;
+        assert.ok(mv.d1 > mv.d0 + 1e-6, `${tag}: ${mv.helper} steps ${mv.from} -> ${mv.to} does not move outward (${mv.d0.toFixed(2)} -> ${mv.d1.toFixed(2)})`);
+        assert.ok(mv.turn <= 60, `${tag}: ${mv.helper} steps ${mv.from} -> ${mv.to} turns ${mv.turn.toFixed(0)} degrees round the centre`);
+      }
+    }
+  });
+}
+
+test('the same plan laid out twice gives the same marks, labels and lines', () => {
+  for (const [name, graph] of [...cases.slice(0, 2), ...Object.entries(SHAPES)]) {
+    const a = Bloom.layout(graph, { id: graph.version, sentence: SENTENCE }, measure, SIZE), b = Bloom.layout(graph, { id: graph.version, sentence: SENTENCE }, measure, SIZE);
+    assert.deepEqual(a.marks, b.marks, name);
+    assert.deepEqual(a.lines({}), b.lines({}), name);
+  }
+});
+
+test('adding a helper keeps the order of the other marks on each ring', () => {
+  const base = SHAPES['a helper with no path, parts on no path'];
+  const more = { ...base, items: base.items.concat([{ id: 'h9', kind: 'Agent', name: 'helper-new' }]) };
+  const order = (g) => {
+    const L = Bloom.layout(g, { id: g.version, sentence: SENTENCE }, measure, SIZE), by = {};
+    for (const m of L.marks) {
+      const f = m.type === 'helper' ? 1 : Math.round(m.f * 1000), a = Math.atan2(m.y - L.center.y, m.x - L.center.x);
+      (by[f] = by[f] || []).push({ id: m.id, a });
+    }
+    return Object.fromEntries(Object.entries(by).map(([f, list]) => [f, list.sort((p, q) => p.a - q.a).map((e) => e.id).filter((id) => id !== 'h9')]));
+  };
+  const rotate = (ids) => { const k = ids.indexOf(ids.slice().sort()[0]); return ids.slice(k).concat(ids.slice(0, k)); };
+  const before = order(base), after = order(more);
+  for (const f of Object.keys(before)) assert.deepEqual(rotate(after[f]), rotate(before[f]), `ring ${f}`);
+  // a helper added to the saved example keeps the others where they were in order too
+  const g = fixture('graph-example.json'), g2 = { ...g, items: g.items.concat([{ id: 'agent-new', kind: 'Agent', name: 'new-helper' }]) };
+  const o1 = order(g), o2 = Object.fromEntries(Object.entries(order(g2)).map(([f, l]) => [f, l.filter((id) => id !== 'agent-new')]));
+  for (const f of Object.keys(o1)) assert.deepEqual(rotate(o2[f]), rotate(o1[f]), `example ring ${f}`);
+});
+
+test('a plan with parts on no path puts every part and task on a ring in its own order, helpers on the full ellipse', () => {
+  for (const [name, graph] of Object.entries(SHAPES)) {
+    const L = Bloom.layout(graph, { id: graph.version, sentence: SENTENCE }, measure, SIZE), c = L.center;
+    for (const m of L.marks.filter((x) => x.type === 'helper')) {
+      const e = ((m.x - c.x) / (372 * L.scale)) ** 2 + ((m.y - c.y) / (318 * L.scale)) ** 2;
+      assert.ok(Math.abs(e - 1) < 0.01, `${name}: ${m.name} is off the ring`);
+    }
+    assert.ok(L.marks.every((m) => Number.isFinite(m.x) && Number.isFinite(m.y)), name);
+  }
+});
+
+test('the large plan lays out in under 1.5 s', () => {
+  const g = fixture('graph-large.json'), t = Date.now();
+  Bloom.layout(g, { id: g.version, sentence: SENTENCE }, measure, SIZE);
+  assert.ok(Date.now() - t < 1500, `took ${Date.now() - t} ms`);
+});

@@ -25,7 +25,8 @@
   var SECOND_LINES = ['Not heard yet', 'Cannot hear', 'Not heard for 99 h 59 min', 'Heard it, stopped after 99 h 59 min', 'Heard it, warned after 99 h 59 min', 'Heard it, carried on after 99 h 59 min'];
   var DOT_W = 13;   // the 8 px dot and its 5 px gap before the second line
   var WORK = 0;          // search steps taken so far in this layout; the search stops starting new tries past WORK_LIMIT
-  var WORK_LIMIT = 150000;
+  var WORK_LIMIT = 40000;
+  var VARIANTS = 8, ROTATE = [0, 0, 6, -6, 0, 6, -6, 0], RING_ONE = [0.42, 0.42, 0.42, 0.42, 0.5, 0.5, 0.5, 0.36];   // the arrangements tried in turn (see build)
   var LINES_ON = true;   // whether lines count against labels in the search (see solve)
   var OWN_MARK = 16, LINE_STEP = 3;   // a line is not counted against its own mark's label within 16 px of the mark; sample spacing
   var MIN_SIZE = { w: 700, h: 840 }, STEP = 40;   // the smallest size the layout is made for; below it the screen scales the drawing down
@@ -36,11 +37,6 @@
   function assign(a, b) { for (var k in b) a[k] = b[k]; return a; }
   function f1(n) { return (Math.round(n * 10) / 10).toString(); }
   function norm(a) { a = a % 360; if (a > 180) a -= 360; if (a <= -180) a += 360; return a; }
-  function meanAngle(list) {
-    var sx = 0, sy = 0;
-    list.forEach(function (a) { sx += Math.cos(rad(a)); sy += Math.sin(rad(a)); });
-    return Math.atan2(sy, sx) * 180 / Math.PI;
-  }
 
   // ---------- the data, read into what is drawn ----------
 
@@ -61,8 +57,8 @@
   }
 
   function readGraph(graph, version) {
-    var items = {}, order = [];
-    (graph.items || []).forEach(function (it) { items[it.id] = it; order.push(it); });
+    var items = {}, order = [], index = {};
+    (graph.items || []).forEach(function (it) { items[it.id] = it; index[it.id] = order.length; order.push(it); });
     var vid = (version && version.id) || (typeof graph.version === 'string' ? graph.version : graph.version && graph.version.id);
     var links = graph.links || [];
     var parts = graph.parts || {};
@@ -110,57 +106,275 @@
       if (l.link === 'TOOK') (tookBy[l.to] = tookBy[l.to] || []).push(l.from);
     });
     return { items: items, vid: vid, number: number, helpers: helpers, parts: parts, paths: paths, links: links,
-             serves: serves, tookBy: tookBy, ofKind: ofKind, drawnKind: drawnKind };
+             serves: serves, tookBy: tookBy, ofKind: ofKind, drawnKind: drawnKind, index: index };
   }
 
-  // ---------- where each mark goes (angles and rings) ----------
+  // ---------- where each mark goes: a tree of sectors, rings by depth ----------
+  // The drawn plan is a tree rooted at the card. Every leaf (a helper, or a part or task with nothing below it) takes one slot
+  // on the outer ordering, walked depth first; a subtree owns the sector of its slots and each item stands at the middle of its
+  // sector, on the ring its depth gives. A mark moves along its ring (spacing, the label search) only between its ring neighbours.
 
-  function spread(list, f, minPx, size) {
-    // keep marks of one ring apart: list of {angle}; pushes neighbours apart along the ring
-    if (list.length < 2) return;
-    var r = f * (size.rx + size.ry) / 2;
-    var min = minPx / r * 180 / Math.PI;
-    if (min * list.length > 340) min = 340 / list.length;
-    for (var it = 0; it < 40; it++) {
-      list.sort(function (p, q) { return norm(p.angle) - norm(q.angle); });
+  var UNIT_MAX = 20;      // the widest angle one slot takes, in degrees (a plan with few leaves does not fill the circle)
+  var GAP_UNITS = 0.7;    // the room between top-level subtrees, in slots
+  var MIN_PX = { part: 34, helper: 44 };   // marks of one ring are kept this far apart along it
+  var MOVE_MAX = 20;      // the furthest a mark moves along its ring for a label, in degrees
+  var SWEEP_EVALS = 1500;  // how many arrangements the crossing sweeps may try
+  var SECTOR_EDGE = 1;    // a mark stays this far inside its sector, in degrees
+  var CROSS_NEAR = 6;     // crossings this close to an end of either line do not count
+
+  function ringFraction(L, r, one) {
+    if (L <= 1) return one;
+    var top = L <= 3 ? 0.72 : Math.min(0.84, 0.72 + 0.05 * (L - 3));
+    return one + (top - one) * (r - 1) / (L - 1);
+  }
+
+  // each drawn item's parent: the stop before it on the first path that reaches it (paths in graph order); items on no path hang
+  // from what their links join them to (the part they are PART_OF, the part a task SERVES, the task a helper TOOK), else the card
+  function planTree(model) {
+    var D = model.D, nodes = model.nodes, list = model.list, parent = {}, seen = {}, tick = 0;
+    D.helpers.forEach(function (h) {
+      var p = D.paths[h.id], prev = null;
+      if (!p) return;
+      p.stops.forEach(function (id) {
+        if (id === D.vid) { prev = null; return; }
+        if (!nodes[id]) return;
+        if (!(id in seen)) seen[id] = tick++;
+        if (!(id in parent) && id !== prev) parent[id] = prev;
+        prev = id;
+      });
+    });
+    function under(from, id) { var c = from, guard = 0; while (c != null && guard++ < 1000) { if (c === id) return true; c = parent[c]; } return false; }
+    list.forEach(function (n) {
+      if (n.id in parent) return;
+      var cand = null;
+      if (n.type === 'task') { if (nodes[D.serves[n.id]]) cand = D.serves[n.id]; }
+      else D.links.some(function (l) {
+        var want = n.type === 'part' ? 'PART_OF' : 'TOOK';
+        if (l.link !== want || l.from !== n.id || !nodes[l.to] || l.to === n.id) return false;
+        if (n.type === 'part' && nodes[l.to].type !== 'part') return false;
+        if (n.type === 'helper' && nodes[l.to].type !== 'task') return false;
+        cand = l.to; return true;
+      });
+      if (cand != null && under(cand, n.id)) cand = null;
+      parent[n.id] = cand;
+      if (!(n.id in seen)) seen[n.id] = 1e6 + (D.index[n.id] || 0);
+    });
+    var kids = {}, roots = [];
+    list.forEach(function (n) {
+      var p = parent[n.id];
+      if (p == null) roots.push(n.id); else (kids[p] = kids[p] || []).push(n.id);
+    });
+    function byAppearance(a, b) { return (seen[a] - seen[b]) || (a < b ? -1 : a > b ? 1 : 0); }
+    roots.sort(byAppearance);
+    Object.keys(kids).forEach(function (k) { kids[k].sort(byAppearance); });
+    model.tree = { parent: parent, kids: kids, roots: roots };
+  }
+
+  // the ring of each part and task: one further out than anything before it on any path or hanging link, so every path moves
+  // strictly outward; tasks stand beyond the parts; helpers are on the full ellipse
+  function ringsOf(model, variant) {
+    var D = model.D, nodes = model.nodes, list = model.list, tree = model.tree, preds = {};
+    function edge(a, b) {
+      if (!nodes[b] || nodes[b].type === 'helper' || a === b) return;
+      if (a != null && a !== D.vid && (!nodes[a] || nodes[a].type === 'helper')) return;
+      (preds[b] = preds[b] || []).push(a === D.vid ? null : a);
+    }
+    list.forEach(function (n) { if (n.type !== 'helper') edge(tree.parent[n.id], n.id); });
+    Object.keys(D.paths).forEach(function (h) { D.paths[h].steps.forEach(function (st) { edge(st.a, st.b); }); });
+    function depths(floorOf) {
+      var memo = {}, on = {};
+      function r(id) {
+        if (id in memo) return memo[id];
+        if (on[id]) return 0;   // a loop in the links: its closing step is ignored
+        on[id] = 1;
+        var best = 0;
+        (preds[id] || []).forEach(function (a) { if (a != null) best = Math.max(best, r(a)); });
+        on[id] = 0;
+        return (memo[id] = Math.max(floorOf(nodes[id]), best + 1));
+      }
+      list.forEach(function (n) { if (n.type !== 'helper') r(n.id); });
+      return memo;
+    }
+    var first = depths(function () { return 1; }), partDepth = 1;
+    list.forEach(function (n) { if (n.type === 'part') partDepth = Math.max(partDepth, first[n.id]); });
+    var ring = depths(function (n) { return n.type === 'task' ? partDepth + 1 : 1; }), L = 0;
+    list.forEach(function (n) { if (n.type !== 'helper') L = Math.max(L, ring[n.id]); });
+    list.forEach(function (n) {
+      n.ring = n.type === 'helper' ? 0 : ring[n.id];
+      n.f = n.type === 'helper' ? 1 : ringFraction(L, ring[n.id], RING_ONE[variant]);
+    });
+    model.rings = L;
+  }
+
+  // how many pairs of drawn lines cross, with every mark at its place on the full-size ellipse (crossings within CROSS_NEAR px of an
+  // end of either line do not count)
+  function crossings(model) {
+    model.list.forEach(function (n) { n.da = 0; place(model, n, 1); });
+    var cs = model.specs.map(function (sp) {
+      var q = geometry(model, sp).q, pts = [], x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+      for (var i = 0; i <= 8; i++) {
+        var p = curveAt(q, i / 8);
+        pts.push(p);
+        if (p.x < x0) x0 = p.x; if (p.x > x1) x1 = p.x; if (p.y < y0) y0 = p.y; if (p.y > y1) y1 = p.y;
+      }
+      return { a: q.a, b: q.b, pts: pts, x0: x0, y0: y0, x1: x1, y1: y1 };
+    });
+    function near(p, c) { return Math.hypot(p.x - c.a.x, p.y - c.a.y) <= CROSS_NEAR || Math.hypot(p.x - c.b.x, p.y - c.b.y) <= CROSS_NEAR; }
+    function cross(c, d) {
+      if (c.x1 < d.x0 || d.x1 < c.x0 || c.y1 < d.y0 || d.y1 < c.y0) return false;
+      for (var i = 0; i < 8; i++) for (var j = 0; j < 8; j++) {
+        var p = c.pts[i], p2 = c.pts[i + 1], q = d.pts[j], q2 = d.pts[j + 1];
+        var rx = p2.x - p.x, ry = p2.y - p.y, sx = q2.x - q.x, sy = q2.y - q.y, den = rx * sy - ry * sx;
+        if (Math.abs(den) < 1e-9) continue;
+        var t = ((q.x - p.x) * sy - (q.y - p.y) * sx) / den, u = ((q.x - p.x) * ry - (q.y - p.y) * rx) / den;
+        if (t <= 0 || t >= 1 || u <= 0 || u >= 1) continue;
+        var x = { x: p.x + t * rx, y: p.y + t * ry };
+        if (!near(x, c) && !near(x, d)) return true;
+      }
+      return false;
+    }
+    var n = 0;
+    for (var i = 0; i < cs.length; i++) for (var j = i + 1; j < cs.length; j++) if (cross(cs[i], cs[j])) n++;
+    model.crossCount = n;
+    return n;
+  }
+  // what the sweeps lower: the crossings first, then how far round the centre the lines run (so linked marks come together)
+  function tangle(model) {
+    var n = crossings(model) * 360, nodes = model.nodes;
+    model.specs.forEach(function (sp) {
+      if (sp.a === model.D.vid || !nodes[sp.a] || !nodes[sp.b]) return;
+      n += Math.abs(norm(nodes[sp.a].angle - nodes[sp.b].angle));
+    });
+    return n;
+  }
+
+  // keeps the cyclic order of one ring (sorted by angle) while pushing neighbours apart to at least m degrees
+  function separate(arr, m) {
+    var n = arr.length, i;
+    if (n < 2) return;
+    if (m * n > 340) m = 340 / n;
+    function gap(a, b) { return ((b.angle - a.angle) % 360 + 360) % 360; }
+    var cut = 0, widest = -1;
+    for (i = 0; i < n; i++) { var g = gap(arr[i], arr[(i + 1) % n]); if (g > widest) { widest = g; cut = (i + 1) % n; } }
+    var seq = [], pos = [];
+    for (i = 0; i < n; i++) {
+      seq.push(arr[(cut + i) % n]);
+      pos.push(i ? pos[i - 1] + gap(seq[i - 1], seq[i]) : seq[0].angle);
+    }
+    for (var pass = 0; pass < 300; pass++) {
       var moved = false;
-      for (var i = 0; i < list.length; i++) {
-        var a = list[i], b = list[(i + 1) % list.length];
-        var gap = norm(b.angle) - norm(a.angle);
-        if (gap <= 0) gap += 360;
-        if (list.length === 1) break;
-        if (gap < min - 0.01) {
-          var d = (min - gap) / 2;
-          a.angle = norm(a.angle - d); b.angle = norm(b.angle + d); moved = true;
-        }
+      for (i = 0; i < n; i++) {
+        var j = (i + 1) % n, d = pos[j] - pos[i] + (j === 0 ? 360 : 0);
+        if (d < m - 1e-6) { var h = (m - d) / 2; pos[i] -= h; pos[j] += h; moved = true; }
       }
       if (!moved) break;
     }
+    seq.forEach(function (c, k) { c.angle = norm(pos[k]); });
   }
 
-  function fillGaps(placed, count) {
-    // widest free gaps among the angles already placed
-    var out = [], angles = placed.slice();
-    if (!angles.length) {
-      for (var i = 0; i < count; i++) out.push(norm(-90 + 360 * i / Math.max(count, 1)));
-      return out;
+  // how far each mark may move along its ring for its label without passing a ring neighbour (half of the room beside it)
+  function ringLimits(arr, m) {
+    var n = arr.length;
+    if (m * n > 340) m = 340 / n;
+    arr.forEach(function (a, i) {
+      if (n < 2) { a.lo = -MOVE_MAX; a.hi = MOVE_MAX; return; }
+      var prev = arr[(i + n - 1) % n], next = arr[(i + 1) % n];
+      var gp = ((a.angle - prev.angle) % 360 + 360) % 360, gn = ((next.angle - a.angle) % 360 + 360) % 360;
+      a.lo = -Math.min(MOVE_MAX, Math.max(0, gp - m) / 2); a.hi = Math.min(MOVE_MAX, Math.max(0, gn - m) / 2);
+    });
+  }
+
+  // the angle of every mark: sectors by subtree weight, then (when lines still cross) subtrees moved among their siblings where
+  // that lowers the crossings, then spacing on each ring that keeps the ring's order
+  function arrange(model, variant) {
+    var tree = model.tree, nodes = model.nodes, wt = {};
+    function weight(id) {
+      if (id in wt) return wt[id];
+      var n = nodes[id], k = tree.kids[id], w = 0;
+      if (k && k.length) k.forEach(function (c) { w += weight(c); });
+      else w = n.type === 'helper' ? 1 + Math.min(0.5, Math.max(0, (n.label.w - 160) / 200)) : 1.5;   // the room its label needs
+      return (wt[id] = w);
     }
-    for (var k = 0; k < count; k++) {
-      var s = angles.map(norm).sort(function (p, q) { return p - q; });
-      var best = -1, at = 0;
-      for (var j = 0; j < s.length; j++) {
-        var nx = j + 1 < s.length ? s[j + 1] : s[0] + 360;
-        var gap = nx - s[j];
-        if (s.length === 1) gap = 360;
-        if (gap > best) { best = gap; at = s[j] + gap / 2; }
+    var roots = tree.roots, total = 0;
+    roots.forEach(function (id) { total += weight(id); });
+    var u = Math.min(UNIT_MAX, 360 / Math.max(total + (roots.length > 1 ? roots.length * GAP_UNITS : 0), 1));
+    var gap = roots.length > 1 ? (360 - total * u) / roots.length : 0;
+    var start = (roots.length > 1 ? -90 + gap / 2 : -90 - total * u / 2) + ROTATE[variant];
+    function lay(id, from) {
+      var n = nodes[id], at = from;
+      n.angle = norm(from + weight(id) * u / 2);
+      n.sector = { mid: from + weight(id) * u / 2, a0: from, a1: from + weight(id) * u };
+      (tree.kids[id] || []).forEach(function (c) { lay(c, at); at += weight(c) * u; });
+    }
+    function assign() {
+      var at = start;
+      roots.forEach(function (id) { lay(id, at); at += weight(id) * u + gap; });
+    }
+    assign();
+
+    var groups = [roots], evals = 0;
+    Object.keys(tree.kids).sort().forEach(function (k) { if (tree.kids[k].length > 1) groups.push(tree.kids[k]); });
+    if (variant === 1) groups.forEach(function (g) { g.reverse(); });   // the second variant is the mirror image
+    else if (variant) groups.forEach(function (g, gi) {   // the later ones start from another order of the siblings
+      var rand = rng(variant * 104729 + gi * 7919 + g.length);
+      for (var i = g.length - 1; i > 0; i--) { var j = Math.floor(rand() * (i + 1)), t = g[i]; g[i] = g[j]; g[j] = t; }
+    });
+    assign();
+    var best = model.list.length > 2 ? tangle(model) : 0, left = model.crossCount;
+    if (left > 0) {
+      for (var pass = 0; pass < 6 && evals < SWEEP_EVALS && left > 0; pass++) {
+        var changed = false;
+        groups.forEach(function (g) {
+          for (var i = 0; i < g.length && left > 0; i++) {
+            var id = g[i], at = i, keep = g.slice();
+            for (var j = 0; j < keep.length && evals < SWEEP_EVALS && left > 0; j++) {
+              if (j === at) continue;
+              var order = keep.slice(); order.splice(at, 1); order.splice(j, 0, id);
+              g.splice(0, g.length); order.forEach(function (x) { g.push(x); });
+              assign(); evals++;
+              var c = tangle(model);
+              if (c < best - 1e-6) { best = c; left = model.crossCount; changed = true; keep = order; at = j; }
+            }
+            g.splice(0, g.length); keep.forEach(function (x) { g.push(x); });
+            assign();
+          }
+        });
+        if (!changed) break;
       }
-      at = norm(at);
-      out.push(at); angles.push(at);
+      assign();
     }
-    return out;
+    var byRing = {};
+    model.list.forEach(function (n) { (byRing[n.f] = byRing[n.f] || []).push(n); });
+    Object.keys(byRing).forEach(function (k) {
+      var arr = byRing[k].slice().sort(function (a, b) { return (norm(a.angle) - norm(b.angle)) || (a.id < b.id ? -1 : 1); });
+      var f = arr[0].f, m = (arr[0].type === 'helper' ? MIN_PX.helper : MIN_PX.part) / (f * (model.C.rx + model.C.ry) / 2) * 180 / Math.PI;
+      separate(arr, m);
+      arr.sort(function (a, b) { return (norm(a.angle) - norm(b.angle)) || (a.id < b.id ? -1 : 1); });
+      ringLimits(arr, m);
+    });
+    model.list.forEach(function (n) {   // and never out of its own sector
+      var d = norm(n.angle - n.sector.mid);
+      n.lo = Math.min(0, Math.max(n.lo, n.sector.a0 + SECTOR_EDGE - n.sector.mid - d));
+      n.hi = Math.max(0, Math.min(n.hi, n.sector.a1 - SECTOR_EDGE - n.sector.mid - d));
+    });
+    model.cross = model.list.length > 2 ? crossings(model) : 0;
+    model.list.forEach(function (n) { n.da = 0; });
   }
 
+
+  // the layout: the first arrangement of the tree that comes out clear (no crossing, nothing overlapping); when the first cannot be
+  // made clear the next of a fixed list is tried, and the arrangement with the fewest crossings, then overlaps, is kept
   function build(graph, version, measure, size) {
+    var best = null;
+    for (var v = 0; v < VARIANTS; v++) {
+      var m = buildVariant(graph, version, measure, size, v);
+      if (!best || m.cross < best.cross || (m.cross === best.cross && (m.hard < best.hard || (m.hard === best.hard && m.overlaps < best.overlaps)))) best = m;
+      if (best.cross === 0 && best.overlaps === 0) break;
+    }
+    return best;
+  }
+
+  function buildVariant(graph, version, measure, size, variant) {
     size = size || { w: 912, h: 840 };
     var D = readGraph(graph, version);
     var W = size.w, H = size.h;
@@ -168,69 +382,12 @@
     var nodes = {}, list = [];
 
     function nodeOf(id, type) {
-      var n = { id: id, type: type, name: (D.items[id] || {}).name || id, angle: 0, f: 1, da: 0, x: 0, y: 0 };
+      var n = { id: id, type: type, name: (D.items[id] || {}).name || id, angle: 0, f: 1, da: 0, lo: -MOVE_MAX, hi: MOVE_MAX, ring: 0, x: 0, y: 0 };
       nodes[id] = n; list.push(n); return n;
     }
     D.ofKind('Choice').forEach(function (c) { nodeOf(c.id, 'part'); });
     D.ofKind('Work').forEach(function (c) { nodeOf(c.id, 'task'); });
     D.helpers.forEach(function (c) { nodeOf(c.id, 'helper'); });
-
-    // helpers around the outer ring, helpers whose paths share a first part together, a gap between groups
-    var groups = [], gIndex = {};
-    D.helpers.forEach(function (h) {
-      var p = D.paths[h.id];
-      var key = '~' + h.id;
-      if (p && p.stops[1] && D.items[p.stops[1]] && D.items[p.stops[1]].kind === 'Choice') key = p.stops[1];
-      if (!(key in gIndex)) { gIndex[key] = groups.length; groups.push([]); }
-      groups[gIndex[key]].push(h.id);
-    });
-    var gapUnits = groups.length > 1 ? 0.9 : 0;
-    var U = D.helpers.length + groups.length * gapUnits;
-    var cur = gapUnits / 2;
-    groups.forEach(function (g) {
-      g.forEach(function (id) { nodes[id].angle = norm(-90 + 360 * (cur + 0.5) / U); cur += 1; });
-      cur += gapUnits;
-    });
-    list.filter(function (n) { return n.type === 'helper'; }).forEach(function (n) { n.f = 1; });
-
-    // which helpers each part and task is on the way to
-    var onWay = {};
-    Object.keys(D.paths).forEach(function (h) {
-      D.paths[h].stops.forEach(function (id) { (onWay[id] = onWay[id] || []).push(h); });
-    });
-    function direct(id) {
-      return D.links.some(function (l) { return (l.from === id && l.to === D.vid) || (l.to === id && l.from === D.vid); });
-    }
-    function underPart(id) {
-      return D.links.some(function (l) { return l.from === id && l.link === 'PART_OF' && D.items[l.to] && D.items[l.to].kind === 'Choice'; });
-    }
-    list.forEach(function (n) {
-      if (n.type === 'part') n.f = (!direct(n.id) && underPart(n.id)) ? 0.58 : 0.42;
-    });
-    list.forEach(function (n) {
-      if (n.type !== 'task') return;
-      var part = nodes[D.serves[n.id]];
-      n.f = part && part.f === 0.58 ? 0.78 : 0.72;
-    });
-    var free = [];
-    list.forEach(function (n) {
-      if (n.type === 'helper') return;
-      var hs = n.type === 'task' && D.tookBy[n.id] ? D.tookBy[n.id].filter(function (h) { return nodes[h]; }) : [];
-      if (!hs.length) hs = (onWay[n.id] || []).filter(function (h) { return nodes[h]; });
-      if (hs.length) n.angle = meanAngle(hs.map(function (h) { return nodes[h].angle; }));
-      else free.push(n);
-    });
-    // marks on no helper's path: the widest free gaps of their ring
-    [0.42, 0.58, 0.72, 0.78].forEach(function (f) {
-      var onRing = list.filter(function (n) { return n.type !== 'helper' && n.f === f; });
-      var fixed = onRing.filter(function (n) { return free.indexOf(n) < 0; }).map(function (n) { return n.angle; });
-      var need = onRing.filter(function (n) { return free.indexOf(n) >= 0; });
-      var at = fillGaps(fixed, need.length);
-      need.forEach(function (n, i) { n.angle = at[i]; });
-    });
-    [0.42, 0.58, 0.72, 0.78, 1].forEach(function (f) {
-      spread(list.filter(function (n) { return n.f === f; }), f, f === 1 ? 44 : 34, C);
-    });
 
     // part marks: kept / dropped / new
     list.forEach(function (n) {
@@ -275,7 +432,10 @@
     var card = { x: C.x - 88, y: C.y - cardH / 2, w: 176, h: cardH, sentence: sentence, number: D.number };
 
     var model = { D: D, C: C, size: size, nodes: nodes, list: list, card: card, measure: measure };
+    planTree(model);
+    ringsOf(model, variant);
     curveSpecs(model);
+    arrange(model, variant);
     solve(model);
     segments(model);
     return model;
@@ -521,6 +681,8 @@
     return t;
   }
 
+  function clampDa(n, da) { return Math.max(n.lo, Math.min(n.hi, da)); }
+
   function rng(seed) {
     return function () { seed = (seed + 0x6D2B79F5) | 0; var t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
   }
@@ -538,6 +700,7 @@
     function search(n) {
       var bestC = 1e9, pick = null;
       for (var ni = 0; ni < NUDGES.length; ni++) {
+        if (NUDGES[ni] < n.lo || NUDGES[ni] > n.hi) continue;
         n.da = NUDGES[ni]; place(model, n, s); refreshLines(model, n.id);
         var mc = markFits(model, n, placed, pad);
         if (mc && ni > 0) continue;
@@ -573,7 +736,7 @@
           while (tries++ < 8 && !touching(model, labelled, n, pad)) n = model.list[Math.floor(rand() * model.list.length)];
         }
         var oda = n.da, oside = n.side, before = partial(model, labelled, n, pad, fu, cardBox, model.size);
-        if (rand() < 0.65) { var span = n.type === 'helper' ? 60 : 120; n.da = Math.round((rand() * span - span / 2) * 2) / 2; }
+        if (rand() < 0.65) { var span = n.type === 'helper' ? 60 : 120; n.da = clampDa(n, Math.round((rand() * span - span / 2) * 2) / 2); }
         if (n.label.show && rand() < 0.5) n.side = rand() < 0.4 ? primarySide(n) : ALLSIDES[Math.floor(rand() * ALLSIDES.length)];
         place(model, n, s); refreshLines(model, n.id);
         var c = cur - before + partial(model, labelled, n, pad, fu, cardBox, model.size);
@@ -619,11 +782,11 @@
         var sides = n.label.show ? ALLSIDES : [oside];
         for (var a = 0; a < span.length; a++) {
           var da = n.type === 'helper' ? oda + span[a] / 2 : oda + span[a];
-          n.da = da; place(model, n, s); refreshLines(model, n.id);
+          n.da = clampDa(n, da); place(model, n, s); refreshLines(model, n.id);
           for (var k = 0; k < sides.length; k++) {
             n.side = sides[k];
             var c = partial(model, labelled, n, pad, fu, cardBox, model.size);
-            if (c < bestC - 1e-6) { bestC = c; bda = da; bside = sides[k]; }
+            if (c < bestC - 1e-6) { bestC = c; bda = n.da; bside = sides[k]; }
           }
         }
         n.da = bda; n.side = bside; place(model, n, s); refreshLines(model, n.id);
