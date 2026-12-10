@@ -45,11 +45,49 @@ Other `fcntl`-shaped or POSIX-only uses the survey found (nothing here handles t
     The callers' own filters (outside the folder, ".", too long) stay with the callers.
     `local_path` is the inverse: the recorded text back to a `Path` under `root` on this machine.
 
+`ipc_address(sock_path)` and the pipe (`IpcServer`, `ipc_call`, `IpcConn`)
+    Today `always_on.py` serves a Unix socket (`gatekeeper.sock`, mode 0600, one JSON object per line, lines up
+    to MAX_LINE, an idle timeout per connection) and `client.py:call` talks to it (connect, one line out, read to
+    the first newline, a deadline). POSIX is left to those callers: nothing here wraps the socket code, so Mac
+    behaviour cannot change; `IpcServer` and `ipc_call` raise `RuntimeError` there. On Windows they carry the
+    same bytes (the whole line, newline included, is one pipe message) over `multiprocessing.connection`
+    (`AF_PIPE`), named by `ipc_address`: `\\\\.\\pipe\\<PRODUCT_NAME>-<16 hex of sha256 of the absolute, case-folded
+    socket path>`, so two copies on one machine never share a pipe. A pipe that does not exist fails at once with
+    `FileNotFoundError`, an `OSError` like the missing socket the callers already handle as "not listening". A
+    pipe that is busy or silent fails with `TimeoutError` (also an `OSError`, as `socket.timeout` is). Who may
+    open it: the server relies on the default pipe security, whose access list gives full control to the
+    creating user, administrators and the system, and only read access to everyone else (a client needs write
+    access to send, so another user cannot talk to it); the first instance of the name is created with
+    `FILE_FLAG_FIRST_PIPE_INSTANCE`, so another program cannot squat the name before `up` starts.
+    `IpcConn` has the pieces of a socket the server loop uses: `settimeout`, `readline(limit)`, `sendall`,
+    `close`, and works as a context manager. `IpcServer.accept()` raises `OSError` after `close()`, as an
+    accept on a closed socket does.
+
+Helpers for the non-socket points above: `O_NONBLOCK` and `O_NOFOLLOW` (the real flags on POSIX, 0 on Windows),
+and `refuse_link(path)` (no-op on POSIX, where `O_NOFOLLOW` does it; on Windows raises `OSError` with
+`ELOOP` for a symbolic link or junction, so call it before the `os.open`).
+
+Process groups (`popen_group`, `kill_group`, `group_alive`, `group_id`)
+    Survey: every helper is started with `start_new_session=True`, stopped with `os.killpg(pgid, sig)`, and
+    asked "anyone left?" with `os.killpg(pgid, 0)` (procs.py:96, safety.py:160/171, merge.py:179/188,
+    runner.py:801/849, claudecode.py:185-223, demotests.py:260-374). On POSIX the functions are exactly those
+    calls. On Windows the child starts suspended in a new process group, is put into a job object with
+    KILL_ON_JOB_CLOSE (nothing outlives this process), then resumed, so no grandchild escapes. The job is kept in
+    a table keyed by the child's pid. `kill_group(pid, sig)` stops the whole job for any `sig` except 0, which only
+    checks: both raise `ProcessLookupError` when nothing is left (or no job is known), as `os.killpg` does.
+
 `IS_WINDOWS` is `os.name == "nt"`.
 """
+import errno
+import hashlib
 import os
+import signal
+import subprocess
+import threading
 import time
 from pathlib import Path
+
+from .name import PRODUCT_NAME
 
 IS_WINDOWS = os.name == "nt"
 
@@ -71,7 +109,6 @@ if not IS_WINDOWS:
     def _slashes(text: str) -> str:
         return text
 else:
-    import errno
     import msvcrt
 
     LOCK_SH = 1   # the same numbers `fcntl` uses
@@ -141,3 +178,295 @@ def record_path(path, root) -> str:
 def local_path(recorded: str, root) -> Path:
     """The inverse of `record_path`: the recorded text as a path on this machine, under `root`."""
     return Path(root).joinpath(*[part for part in recorded.split("/") if part])
+
+
+# -- the non-socket POSIX points --
+
+O_NONBLOCK = getattr(os, "O_NONBLOCK", 0)
+O_NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
+
+
+def refuse_link(path) -> None:
+    """Windows has no `O_NOFOLLOW`: refuse a symbolic link (or junction) before opening. No-op on POSIX."""
+    if IS_WINDOWS and (os.path.islink(path) or (hasattr(os.path, "isjunction") and os.path.isjunction(path))):
+        raise OSError(errno.ELOOP, "refusing to follow a link", str(path))
+
+
+# -- talking to `up` --
+
+def _pipe_name(sock_path) -> str:
+    key = os.path.abspath(os.fspath(sock_path)).casefold()
+    return f"\\\\.\\pipe\\{PRODUCT_NAME}-{hashlib.sha256(key.encode('utf-8')).hexdigest()[:16]}"
+
+
+def ipc_address(sock_path) -> str:
+    """Where `up` is reached: the socket path itself on POSIX, a pipe name on Windows."""
+    return os.fspath(sock_path) if not IS_WINDOWS else _pipe_name(sock_path)
+
+
+if IS_WINDOWS:
+    from multiprocessing.connection import Client, Listener
+
+    def _connect(address: str, timeout: float):
+        """`Client` with a deadline: a missing pipe raises `FileNotFoundError` at once; a busy one waits up to
+        `timeout` seconds, then `TimeoutError`."""
+        box: dict = {}
+
+        def work():
+            try:
+                box["conn"] = Client(address, family="AF_PIPE")
+            except BaseException as e:  # carried to the caller
+                box["error"] = e
+            if box.get("abandoned") and "conn" in box:
+                box["conn"].close()
+
+        t = threading.Thread(target=work, daemon=True, name="ipc-connect")
+        t.start()
+        t.join(timeout)
+        if t.is_alive():
+            box["abandoned"] = True
+            raise TimeoutError("the pipe did not accept the connection in time")
+        if "error" in box:
+            raise box["error"]
+        return box["conn"]
+
+    class IpcConn:
+        """One end of a connection, with the socket pieces the server loop and the client use."""
+
+        def __init__(self, conn, max_message: int):
+            self._conn = conn
+            self._timeout: float | None = None
+            self._max = max_message
+
+        def settimeout(self, seconds: float | None) -> None:
+            self._timeout = seconds
+
+        def readline(self, limit: int) -> bytes:
+            """The next message (one line, newline included). `b""` when the other end closed. A message longer
+            than `limit` comes back as `limit + 1` bytes not ending in a newline, as a socket reader sees it."""
+            if self._timeout is not None and not self._conn.poll(self._timeout):
+                raise TimeoutError("no message within the time allowed")
+            try:
+                data = self._conn.recv_bytes(self._max)
+            except EOFError:
+                return b""
+            if len(data) > limit:
+                return data[:limit] + b"\0"
+            return data
+
+        def sendall(self, data: bytes) -> None:
+            self._conn.send_bytes(data)
+
+        def close(self) -> None:
+            self._conn.close()
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc) -> None:
+            self.close()
+
+    class IpcServer:
+        """The server end: `accept()` blocks for the next client. `close()` wakes a blocked `accept`."""
+
+        def __init__(self, address: str, max_message: int = 8_000_000):
+            self.address = address
+            self._max = max_message
+            self._closed = False
+            self._listener = Listener(address, family="AF_PIPE")
+
+        def accept(self) -> IpcConn:
+            if self._closed:
+                raise OSError(errno.EBADF, "the pipe is closed")
+            conn = self._listener.accept()
+            if self._closed:
+                conn.close()
+                raise OSError(errno.EBADF, "the pipe is closed")
+            return IpcConn(conn, self._max)
+
+        def close(self) -> None:
+            if self._closed:
+                return
+            self._closed = True
+            try:   # a blocked accept only wakes when somebody connects
+                _connect(self.address, 2.0).close()
+            except OSError:
+                pass
+            self._listener.close()
+
+    def ipc_call(address: str, data: bytes, timeout: float, max_answer: int) -> bytes:
+        """Send one line and return the answer line (to the first newline, `max_answer` at most). Raises
+        `FileNotFoundError` when no pipe of that name exists, `TimeoutError` when no answer comes in `timeout`
+        seconds, `OSError` for a broken pipe: the exceptions `client.call` maps from a socket."""
+        deadline = time.monotonic() + timeout
+        conn = IpcConn(_connect(address, timeout), max_answer)
+        try:
+            conn.sendall(data)
+            conn.settimeout(max(deadline - time.monotonic(), 0.0))
+            answer = conn.readline(max_answer)
+            if answer == b"":
+                raise OSError(errno.EPIPE, "the channel closed without answering")
+            return answer.split(b"\n", 1)[0] + b"\n"
+        finally:
+            conn.close()
+else:
+    def IpcServer(*args, **kwargs):
+        raise RuntimeError("POSIX serves a Unix socket directly (always_on.py); there is no pipe server")
+
+    def ipc_call(*args, **kwargs):
+        raise RuntimeError("POSIX calls the Unix socket directly (client.py); there is no pipe client")
+
+
+# -- helpers and everything they start --
+
+def group_id(pid: int) -> int:
+    """The group a started helper belongs to: `os.getpgid(pid)` on POSIX, the pid itself on Windows."""
+    return os.getpgid(pid) if not IS_WINDOWS else pid
+
+
+if not IS_WINDOWS:
+    def popen_group(argv, **kwargs) -> subprocess.Popen:
+        return subprocess.Popen(argv, start_new_session=True, **kwargs)
+
+    def kill_group(pid: int, sig) -> None:
+        os.killpg(pid, sig)
+
+    def group_alive(pid: int) -> bool:
+        try:
+            os.killpg(pid, 0)
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            return True
+        return True
+else:
+    import ctypes
+    from ctypes import wintypes
+
+    _k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    _nt = ctypes.WinDLL("ntdll", use_last_error=True)
+
+    _CREATE_SUSPENDED = 0x00000004
+    _CREATE_NEW_PROCESS_GROUP = 0x00000200
+    _PROCESS_SET_QUOTA = 0x0100
+    _PROCESS_TERMINATE = 0x0001
+    _PROCESS_SUSPEND_RESUME = 0x0800
+    _KILL_ON_JOB_CLOSE = 0x2000
+    _EXTENDED_LIMIT_INFORMATION = 9
+    _BASIC_ACCOUNTING_INFORMATION = 1
+
+    class _BasicLimit(ctypes.Structure):
+        _fields_ = [("PerProcessUserTimeLimit", ctypes.c_int64), ("PerJobUserTimeLimit", ctypes.c_int64),
+                    ("LimitFlags", wintypes.DWORD), ("MinimumWorkingSetSize", ctypes.c_size_t),
+                    ("MaximumWorkingSetSize", ctypes.c_size_t), ("ActiveProcessLimit", wintypes.DWORD),
+                    ("Affinity", ctypes.c_size_t), ("PriorityClass", wintypes.DWORD),
+                    ("SchedulingClass", wintypes.DWORD)]
+
+    class _IoCounters(ctypes.Structure):
+        _fields_ = [(n, ctypes.c_uint64) for n in ("ReadOps", "WriteOps", "OtherOps", "ReadBytes", "WriteBytes",
+                                                   "OtherBytes")]
+
+    class _ExtendedLimit(ctypes.Structure):
+        _fields_ = [("BasicLimitInformation", _BasicLimit), ("IoInfo", _IoCounters),
+                    ("ProcessMemoryLimit", ctypes.c_size_t), ("JobMemoryLimit", ctypes.c_size_t),
+                    ("PeakProcessMemoryUsed", ctypes.c_size_t), ("PeakJobMemoryUsed", ctypes.c_size_t)]
+
+    class _Accounting(ctypes.Structure):
+        _fields_ = [("TotalUserTime", ctypes.c_int64), ("TotalKernelTime", ctypes.c_int64),
+                    ("ThisPeriodTotalUserTime", ctypes.c_int64), ("ThisPeriodTotalKernelTime", ctypes.c_int64),
+                    ("TotalPageFaultCount", wintypes.DWORD), ("TotalProcesses", wintypes.DWORD),
+                    ("ActiveProcesses", wintypes.DWORD), ("TotalTerminatedProcesses", wintypes.DWORD)]
+
+    _k32.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
+    _k32.CreateJobObjectW.restype = wintypes.HANDLE
+    _k32.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+    _k32.SetInformationJobObject.restype = wintypes.BOOL
+    _k32.QueryInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD,
+                                               ctypes.c_void_p]
+    _k32.QueryInformationJobObject.restype = wintypes.BOOL
+    _k32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+    _k32.AssignProcessToJobObject.restype = wintypes.BOOL
+    _k32.TerminateJobObject.argtypes = [wintypes.HANDLE, wintypes.UINT]
+    _k32.TerminateJobObject.restype = wintypes.BOOL
+    _k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    _k32.OpenProcess.restype = wintypes.HANDLE
+    _k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    _k32.CloseHandle.restype = wintypes.BOOL
+    _nt.NtResumeProcess.argtypes = [wintypes.HANDLE]
+    _nt.NtResumeProcess.restype = ctypes.c_long
+
+    _jobs: dict[int, int] = {}   # pid -> job handle
+    _jobs_lock = threading.Lock()
+
+    def _fail(what: str):
+        raise ctypes.WinError(ctypes.get_last_error())
+
+    def popen_group(argv, **kwargs) -> subprocess.Popen:
+        kwargs["creationflags"] = kwargs.get("creationflags", 0) | _CREATE_SUSPENDED | _CREATE_NEW_PROCESS_GROUP
+        proc = subprocess.Popen(argv, **kwargs)
+        job = handle = None
+        try:
+            job = _k32.CreateJobObjectW(None, None)
+            if not job:
+                _fail("CreateJobObjectW")
+            info = _ExtendedLimit()
+            info.BasicLimitInformation.LimitFlags = _KILL_ON_JOB_CLOSE
+            if not _k32.SetInformationJobObject(job, _EXTENDED_LIMIT_INFORMATION, ctypes.byref(info),
+                                                ctypes.sizeof(info)):
+                _fail("SetInformationJobObject")
+            handle = _k32.OpenProcess(_PROCESS_SET_QUOTA | _PROCESS_TERMINATE | _PROCESS_SUSPEND_RESUME, False,
+                                      proc.pid)
+            if not handle:
+                _fail("OpenProcess")
+            if not _k32.AssignProcessToJobObject(job, handle):
+                _fail("AssignProcessToJobObject")
+            if _nt.NtResumeProcess(handle) != 0:
+                raise OSError("NtResumeProcess failed")
+        except BaseException:
+            proc.kill()
+            proc.wait()
+            if job:
+                _k32.CloseHandle(job)
+            raise
+        finally:
+            if handle:
+                _k32.CloseHandle(handle)
+        with _jobs_lock:
+            old = _jobs.pop(proc.pid, None)
+            _jobs[proc.pid] = job
+        if old:
+            _k32.CloseHandle(old)
+        return proc
+
+    def _active(job: int) -> int:
+        info = _Accounting()
+        if not _k32.QueryInformationJobObject(job, _BASIC_ACCOUNTING_INFORMATION, ctypes.byref(info),
+                                              ctypes.sizeof(info), None):
+            _fail("QueryInformationJobObject")
+        return info.ActiveProcesses
+
+    def _forget(pid: int, job: int) -> None:
+        with _jobs_lock:
+            if _jobs.get(pid) == job:
+                del _jobs[pid]
+                _k32.CloseHandle(job)
+
+    def group_alive(pid: int) -> bool:
+        with _jobs_lock:
+            job = _jobs.get(pid)
+        if job is None:
+            return False
+        if _active(job) > 0:
+            return True
+        _forget(pid, job)
+        return False
+
+    def kill_group(pid: int, sig) -> None:
+        with _jobs_lock:
+            job = _jobs.get(pid)
+        if job is None or not group_alive(pid):
+            raise ProcessLookupError(errno.ESRCH, "no such process group", pid)
+        if sig == 0:
+            return
+        if not _k32.TerminateJobObject(job, 1):
+            _fail("TerminateJobObject")
