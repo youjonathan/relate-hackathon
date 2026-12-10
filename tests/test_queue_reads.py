@@ -80,7 +80,7 @@ def test_each_waiting_judgment_and_mixed_line_is_one_item_with_its_why_and_a_che
                           "Is this actually polish?"}
     use = names["Is this actually usefulness?"]
     assert list(use) == ["id", "kind", "title", "why", "at", "opens", "parts", "helper_waiting", "line"]
-    assert (use["kind"], use["opens"], use["helper_waiting"]) == ("judgment", "#/event/ask/" + USE, False)
+    assert (use["kind"], use["opens"], use["helper_waiting"]) == ("judgment", "#/talk/ask/" + USE, False)
     assert use["id"] == f"judgment:{USE}:{N['for']}" and use["at"].endswith("Z")   # the newest evidence note names the ask
     assert use["why"] == "Taste: whether it is usefulness is the team's call"
     assert names["Is this actually relate features?"]["why"] == ("Judgment: the AI listed the facts; whether it is relate "

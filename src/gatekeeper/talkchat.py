@@ -124,6 +124,7 @@ class Item:
     rests_on: list = field(default_factory=list)
     subject: str = ""                # what "Next: ..." says about this item
     after: int = 0                   # how many more things wait after it
+    judge: dict | None = None        # a scoring line that needs this person's view: the screen draws its answer form (`App.judgeCards`)
 
 
 @dataclass
@@ -680,11 +681,31 @@ def with_stop(text: str) -> str:
     return text if text and text[-1] in ".?!" else text + "."
 
 
+JUDGE_CALL = "Your view on "   # stand-in words (picks page)
+
+
+def judge_item(found: dict, item: dict) -> Item:
+    """A scoring line that needs this person's view (docs/judgment.md, "Where a person answers"): the line, the crew's
+    check with its proof when there is one, Yes / No / Unsure and their own words. The message carries the line as `judge`;
+    the answer is signed by the same route as ever (`POST /api/judgments/drafts`), not by a button here."""
+    line = item["line"]
+    more = found["more"]
+    tail = MORE_WAIT.format(n=more, s="" if more == 1 else "s", es="s" if more == 1 else "") if more else ""
+    why = str(item.get("why") or "")
+    note = " ".join(x for x in ((with_stop(why) if why else ""), tail) if x)
+    name = str(line.get("name") or item.get("title") or "")
+    return Item(id="next:" + item["key"], text=JUDGE_CALL + name + ": " + str(item.get("title") or ""),   # stand-in words (picks page)
+                buttons=[button("notyet", NOT_YET)], note=note, happened=plain_times(found.get("happened") or ""),
+                for_people=found.get("for") or [], subject=with_stop(str(item.get("title") or "")), after=more, judge=line)
+
+
 def queue_item(inp: Inputs) -> Item | None:
     found = inp.found
     if not found or not found["item"]:
         return None
     item = found["item"]
+    if item.get("kind") == "judgment" and isinstance(item.get("line"), dict):
+        return judge_item(found, item)
     q = item.get("question")
     buttons = []
     if q and q.get("options"):
@@ -967,8 +988,10 @@ def build(inp: Inputs) -> dict:
             else:
                 if item.happened:
                     convs[conv].append(msg(item.id + ":happened", "agent", item.happened, "", to=to))
-                convs[conv].append(msg(item.id + ":q", "agent", item.text, "", to=to, note=item.note, buttons=item.buttons,
-                                       edit=item.edit))
+                question = msg(item.id + ":q", "agent", item.text, "", to=to, note=item.note, buttons=item.buttons, edit=item.edit)
+                if item.judge is not None:
+                    question["judge"] = item.judge   # the screen draws the line's answer form under the words
+                convs[conv].append(question)
     for c in CONVERSATIONS:
         convs[c] = talkacts.fold(convs[c])   # each run's actions become one group, before unread is counted
     out = {"person": person}

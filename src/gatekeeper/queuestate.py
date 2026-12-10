@@ -152,7 +152,7 @@ def _judgment_items(research: dict, person: str | None = None) -> list[dict]:
         name = str(line.get("name") or "good").lower()
         why = (WHY_MIXED if line["kind"] == "mixed" else WHY_JUDGMENT).format(name=name)
         item = _item(f"judgment:{line['id']}:{newest}", "judgment", line.get("question") or f"Is this actually {name}?",
-                     why, at, f"#/event/ask/{quote(str(line['id']), safe='')}")
+                     why, at, f"#/talk/ask/{quote(str(line['id']), safe='')}")
         item["line"] = {"id": line["id"], "name": line.get("name"), "points": line.get("points"), "words": line.get("words"),
                         "kind": line["kind"], "question": item["title"], "card": line.get("card"), "evidence": line.get("evidence") or {},
                         "check": line.get("check"), "facts": line.get("facts"), "judgment": mine or (None if isinstance(line.get("answers"), list) else line.get("judgment")),

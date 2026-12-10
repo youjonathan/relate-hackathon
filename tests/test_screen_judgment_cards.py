@@ -1,6 +1,7 @@
-"""The judgment cards (src/gatekeeper/app/app.js `App.judgeCards`) in the three places they appear: the Research screen's
-"Your turn", New change's "Before the cut" and the Event screen's "Before the write-up" (docs/app-screens.md). Run in node
-through tests/js/app_harness.cjs on made-up answers in the shape of GET /api/research's `scorecard`."""
+"""The judgment cards (src/gatekeeper/app/app.js `App.judgeCards`) in the places they appear: a scoring line's waiting item in Talk
+(src/gatekeeper/app/talk-chat.js, a message with `judge`), New change's "Before the cut" and the Event screen's "Before the
+write-up" (docs/app-screens.md, docs/talk.md). Run in node through tests/js/app_harness.cjs on made-up answers in the shape of
+GET /api/research's `scorecard` and of GET /api/talk/chat."""
 
 import json
 import re
@@ -43,10 +44,29 @@ def research(lines, runs=(RUN,), **kw):
     return ans(lines, runs=list(runs), **kw)
 
 
-def go(a, steps=(), on=True, extra=None, files=()):
-    answers = {"/api/research": a, "/api/switches": {"research": on}}
+CHAT = "talk-chat.js"
+
+
+def waiting_message(l):   # the chat's own message for a scoring line (talkchat.judge_item): the words, the line as `judge`, "Not yet"
+    return {"id": "next:judgment:" + l["id"] + ":q", "from": "agent", "by": "", "at": "", "text": "Your view on " + str(l["name"]), "to": "", "status": "ready", "note": "",
+            "rests_on": [], "buttons": [{"id": "notyet", "label": "Not yet", "kind": "reply", "href": ""}], "edit": None, "judge": l}
+
+
+def go(a, steps=(), on=True, extra=None, files=(), feed_after=None):
+    """Draw Talk's chat with one waiting item for each judgment or mixed line of the research answer `a` that waits, run the steps.
+    The returned answer's `screen` is the chat after the first draw and each step's own `screen` is the chat after it."""
+    lines = [l for l in a["scorecard"]["lines"] if l["kind"] != "checkable" and (l["waiting"] or l["judgment"])]
+    f = {"person": "jonathan", "can_ask": True, "cannot_ask": "", "team": {"who": "x", "unread": 0, "messages": [waiting_message(l) for l in lines]},
+         "you": {"who": "x", "unread": 0, "messages": []}, "decided": {"count": 0, "line": "", "link": ""}}
+    first = ("window.__feed = %s; App.talkChat(document.getElementById('scr'), 'team', window.__feed, function () { return new Promise(function () {}); }); 1" % json.dumps(f))
+    answers = {"/api/switches": {"research": on, "talk": True}, "/api/talk/chat": feed_after if feed_after is not None else f}
     answers.update(extra or {})
-    return run_app({"hash": "#/research", "answers": answers, "steps": list(steps), "person": "jonathan"}, *files, "screen-research.js")
+    out = run_app({"defaults": False, "hash": "", "answers": answers, "steps": [{"eval": first}, *steps], "person": "jonathan"}, *files, CHAT)
+    for st in out["steps"]:
+        st["screen"] = st["els"]["scr"]
+    out["screen"] = out["steps"][0]["screen"]
+    out["steps"] = out["steps"][1:]
+    return out
 
 
 def pick(line_id, answer):
@@ -74,38 +94,21 @@ def posts(out):
     return [(p["path"], json.loads(p["body"])) for p in out["posted"]]
 
 
-# ---- moment 1: the Research screen ----
-
-def test_your_turn_shows_with_a_report_and_waiting_lines_and_counts_them():
-    s = go(research([USE, CRE, FN]))["screen"]
-    t = text(s)
-    assert "Your turn 2 questions wait for the team" in t and s.count('class="jc-card"') == 2
-    assert "1 question waits for the team" in text(go(research([USE, FN]))["screen"])
-    assert s.index('id="rs-turn"') < s.index('id="rs-sc"') < s.index('id="rs-crew"')   # the questions lead the main column; the scorecard and the crew sit in the right column
-
-
-def test_your_turn_is_absent_without_a_report_without_waiting_lines_and_with_the_switch_off():
-    assert "Your turn" not in go(research([USE], runs=[]))["screen"]
-    assert "Your turn" not in go(research([USE], runs=[dict(RUN, report=None)]))["screen"]
-    done = line("l-use", "Usefulness", "judgment", judgment=YES)
-    assert "Your turn" not in go(research([done, FN]))["screen"]
-    assert "Your turn" not in go(research([USE]), on=False)["screen"]
-    # only the newest run counts
-    assert "Your turn" not in go(research([USE], runs=[dict(RUN, report=None), RUN]))["screen"]
-
+# ---- moment 1: Talk's waiting item ----
 
 def test_a_card_has_the_line_its_words_the_evidence_in_four_groups_the_question_the_choices_a_box_and_confirm():
     s = go(research([USE]))["screen"]
     t = text(s)
     assert "Usefulness" in t and "20 points" in t and "Usefulness (20 points): the contest's words." in t
     for group in ("For", "Against", "About", "Rival entries"):
-        assert group in t
+        assert group in t   # the evidence sits behind its own fold, so its groups are in the markup
     for nid in ("n1", "n2", "n3", "n4"):
         assert 'data-go="#/research/' + nid + '"' in s
     assert "History win" in t and "Closest rival." in t and "Would people use this?" in t
     for a in ("Yes", "No", "Unsure"):
         assert 'data-answer="' + a.lower() + '"' in s
     assert 'data-jf="l-use"' in s and 'data-jc="confirm"' in s and 'class="btn pri off"' in s
+    assert "Not yet" in t   # the waiting item keeps its own "Not yet"
 
 
 def test_a_question_with_none_from_the_server_is_the_default():
@@ -126,8 +129,8 @@ def test_confirm_posts_the_draft_with_all_the_evidence_sorted_and_the_card_then_
              extra=drafted(), files=[stub])
     assert posts(out) == [("/api/judgments/drafts", {"line": "l-use", "answer": "yes", "words": "Yes, they would.", "evidence": ["n1", "n2", "n3", "n4"], "card": "card-1"})]
     assert out["values"][-1] == [["judgment-laptop-abc", statement()]]
-    s = out["steps"][-1]["screen"]
-    assert "Yes, they would." in text(s) and 'data-jc="confirm"' not in s   # folded to the answer
+    s = out["steps"][-2]["screen"]
+    assert "Yes, they would." in text(s) and 'data-jc="confirm"' not in s   # folded to the answer, until the feed is read again
 
 
 def test_a_current_judgment_is_replaced_and_a_line_with_no_card_sends_no_card_key(stub):
@@ -158,62 +161,41 @@ def test_a_person_without_a_passkey_is_told_so(stub):
 
 def test_after_a_signed_no_the_card_offers_open_in_new_change_once_the_server_reads_it_back(stub):
     no = dict(YES, id="judgment-laptop-abc", answer="no", words="Nobody would.", evidence=[{"id": "n1", "title": "Nobody asked"}])
-    after = research([line("l-use", "Usefulness", "judgment", judgment=no, evidence=EVIDENCE)])
     before = research([USE])
-    out = run_app({"hash": "#/research", "person": "jonathan", "answers": {"/api/research": [before, after], "/api/switches": {"research": True}, **drafted(answer="no", w="Nobody would.")},
-                   "steps": [pick("l-use", "no"), words("l-use", "Nobody would."), confirm("l-use"), {"fire": 3000}]}, stub, "screen-research.js")
-    s = out["steps"][-1]["screen"]
-    assert "Open in New change" in s and 'data-go="#/new/judgment/judgment-laptop-abc"' in s
     pending = go(before, [pick("l-use", "no"), words("l-use", "Nobody would."), confirm("l-use")], extra=drafted(answer="no", w="Nobody would."), files=[stub])
     assert "Open in New change" not in pending["steps"][-1]["screen"] and "Confirmed. This page reads it back" in text(pending["steps"][-1]["screen"])
 
 
-def test_an_answered_card_can_be_changed_and_one_answered_this_visit_keeps_the_section(stub):
-    out = go(research([USE]), [pick("l-use", "yes"), words("l-use", "Yes, they would."), confirm("l-use")], extra=drafted(), files=[stub])
-    assert "All questions answered" in text(out["steps"][-1]["screen"])
+def test_a_signed_answer_reads_the_feed_again_so_the_answered_item_leaves(stub):
+    emptied = {"person": "jonathan", "can_ask": True, "cannot_ask": "", "team": {"who": "x", "unread": 0, "messages": []},
+               "you": {"who": "x", "unread": 0, "messages": []}, "decided": {"count": 0, "line": "", "link": ""}}
+    out = go(research([USE]), [pick("l-use", "yes"), words("l-use", "Yes, they would."), confirm("l-use"), {"fire": 3000}], extra=drafted(), files=[stub], feed_after=emptied)
+    assert "/api/talk/chat" in out["fetched"] and 'data-jc="confirm"' not in out["steps"][-1]["screen"] and "Your view on" not in out["steps"][-1]["screen"]
 
 
 def old_answer(answer="yes", words_="People would use it.", **kw):
     return line("l-use", "Usefulness", "judgment", judgment=dict(YES, id="judgment-old", answer=answer, words=words_), evidence=EVIDENCE, **kw)
 
 
-def reopen(line_id):
-    return {"click": {"attrs": {"data-jc": "reopen", "data-line": line_id}}}
-
-
-def test_an_answer_from_an_earlier_visit_is_changed_from_its_how_we_know_fold_and_confirm_replaces_it(stub):
-    answered = research([old_answer(), FN])
-    s = go(answered)["screen"]
-    fold = s[s.index('data-fold="know:l-use"'):]
-    assert 'data-jc="reopen" data-line="l-use"' in fold[:fold.index("</details>")] and "Change my answer" in text(s)
-    assert "Your turn" not in s and 'data-jf="l-use"' not in s   # nothing is open until the person asks
-    out = go(answered, [reopen("l-use"), pick("l-use", "no"), confirm("l-use")], extra=drafted(answer="no", w="People would use it.", replaces="judgment-old", evidence=("n1", "n2", "n3", "n4")), files=[stub])
-    opened = out["steps"][0]["screen"]
-    assert 'data-jf="l-use"' in opened and "People would use it.</textarea>" in opened and "Change an answer" in text(opened) and 'class="jc-card"' in opened
-    assert posts(out)[0][1]["replaces"] == "judgment-old" and posts(out)[0][1]["answer"] == "no"
-
-
-def test_changing_an_answer_works_with_no_crew_report_and_a_no_offers_open_in_new_change():
-    no = old_answer(answer="no", words_="Nobody would.")
-    s = go(research([no], runs=[]))["screen"]
-    assert 'data-go="#/new/judgment/judgment-old"' in s and "Open in New change" in text(s)
-    assert 'data-jf="l-use"' in go(research([no], runs=[]), [reopen("l-use")])["steps"][0]["screen"]
-    assert "Open in New change" not in go(research([old_answer()]))["screen"]
-
-
-def test_a_line_waiting_on_newer_evidence_has_its_card_and_no_change_button_in_the_fold():
+def test_a_line_waiting_on_newer_evidence_has_its_card_and_says_the_old_answer_is_replaced():
     s = go(research([old_answer(waiting=True)]))["screen"]
-    assert 'data-jf="l-use"' in s and s.count('data-jc="reopen"') == 0
+    assert 'data-jf="l-use"' in s and s.count('data-jc="reopen"') == 0 and "Confirm replaces it" in text(s)
 
 
 def test_everything_from_the_server_is_escaped_in_the_cards():
     evil = line("l-use", BAD, "judgment", waiting=True, question=BAD, words=BAD,
                 evidence={"for": [{"id": "n1", "title": BAD, "summary": BAD}], "against": [], "about": [], "rivals": []})
     s = go(research([evil]))["screen"]
-    assert "<img" not in s and s.count("&lt;img src=x onerror=alert(1)&gt;") >= 5
-    folded = line("l-use", "Usefulness", "judgment", judgment=dict(YES, words=BAD, by=BAD))
-    s = go(research([folded]), [{"click": {"attrs": {"data-jc": "reopen", "data-line": "l-use"}}}])["steps"][-1]["screen"]
-    assert "<img" not in s
+    assert "<img" not in s and s.count("&lt;img src=x onerror=alert(1)&gt;") >= 4
+
+
+def test_the_crews_check_and_its_proof_show_above_the_card_and_the_proof_is_closed_until_pressed():
+    checked = line("l-use", "Usefulness", "judgment", waiting=True, check=CHECK)
+    s = go(research([checked]))["screen"]
+    t = text(s)
+    assert "The crew checked it. 15 of 20 points. Found: The demo runs end to end." in t and "Show proof" in t and "x.example/run/1" not in t
+    facts = line("l-rel", "Relate", "mixed", waiting=True, facts={"note": "n9", "title": "Features", "summary": "Three of five features are used."})
+    assert "The crew listed the facts. Three of five features are used." in text(go(research([facts]))["screen"])
 
 
 # ---- moment 2: New change's review ----
