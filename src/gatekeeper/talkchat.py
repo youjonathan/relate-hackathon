@@ -68,6 +68,8 @@ HELPER_ANSWER = "Answer {name}"                    # the box's placeholder
 HELPER_SEND = "Send to {name}"
 HELPER_ANSWERED = "{who} answered: “{words}”"
 HELPER_ALSO = "{who} also answered, later: “{words}”"
+PULL_LINE = "All-Nighter can work through the plan's next ready parts tonight, choosing the stop time, spending, tests and helpers itself."  # stand-in words (picks page)
+PULL_BUTTON = "Pull an all-nighter"  # stand-in words (picks page)
 NOT_YET = "Not yet"
 LATER = "Later"
 OPEN_DEMO = "Open the demo"
@@ -93,7 +95,9 @@ TAKE_ANSWERS = "{part} answers {n} of the {m} scoring lines ({p} of the {total} 
 TAKE_QUESTION = "Who takes {part}?"
 TAKE_BRIEF = "Build “{part}”. You are the only one on it."   # the brief's first words
 TAKE_WHY = "Chosen in Talk: {helper} takes “{part}”"
-TAKE_WHY_RE = re.compile(r"Chosen in Talk: (.+) takes “.*”\Z", re.S)
+TAKE_WHY_RE = re.compile(r"(?:Chosen in Talk|Handed by All-Nighter): (.+?) takes “.*?”(?:: .*)?\Z", re.S)   # the helper's name, from a tap's reason or the program's own
+AUTO_WHY_RE = re.compile(r"Handed by All-Nighter: .+? takes “(.*?)”: (.*)\Z", re.S)   # the part's name and the reason, from the program's own hand-off
+AUTO_HANDED = "Handed {part} to {helper}: {reason}"   # stand-in words (picks page)
 # a free helper's room, said on its button while the switch `room` is on
 ROOM_LEFT = "{left}% left"
 ROOM_HAS = "has room"
@@ -136,6 +140,8 @@ class Inputs:
     invites: list = field(default_factory=list)   # `invites.state`, filled only while the switch `invite_talk` is on and this laptop is the owner's
     rooms: list | None = None        # `PageData.rooms()`'s rows while the switch `room` is on, else None (the take item is then as it always was)
     tools: dict = field(default_factory=dict)   # helper id to its program (`claude-code`, `codex`), read with `rooms`
+    auto: bool = False               # the switch `orchestrator_decides` (with `talk`): All-Nighter hands parts out itself, so Talk asks no "Who takes <part>?"
+    pull: bool = False               # the switch `orchestrator_decides`, a project with a kit and no run going on this laptop: Team ends with the standing "Pull an all-nighter" message
 
 
 # ---- small words ---------------------------------------------------------------------------------
@@ -594,7 +600,7 @@ def room_order(free: list, rooms: list, tools: dict) -> list:
 
 def take_item(inp: Inputs) -> Item | None:
     take = inp.take
-    if not take:
+    if not take or inp.auto:
         return None
     title = take["part"]["title"] or take["part"]["id"]
     more = 0
@@ -675,8 +681,10 @@ def handed_messages(handed: list) -> list:
     editable by the person who handed it."""
     out = []
     for h in handed:
-        m = msg(f"handed:{h['part']}", "agent", TAKE_HANDED.format(part=h["title"], laptop=h["laptop"], helper=h["helper"]), h["at"],
-                note=(BRIEF_LABEL + ": " + h["brief"]) if h["brief"] else "")
+        text = TAKE_HANDED.format(part=h["title"], laptop=h["laptop"], helper=h["helper"])
+        if h.get("reason"):   # the program's own hand-off: one line built from its record, never changing after
+            text = AUTO_HANDED.format(part=h["title"], helper=h["helper"], reason=h["reason"])
+        m = msg(f"handed:{h['part']}", "agent", text, h["at"], note=(BRIEF_LABEL + ": " + h["brief"]) if h["brief"] else "")
         m["handed_to"] = h["helper"]   # the helper's name as its own field: the screens read this, never the sentence
         m["_by"], m["_brief"], m["_handout"] = h["by"], h["brief"], h["handout"]
         out.append(m)
@@ -688,8 +696,10 @@ def handed_of(handouts: dict, titles: dict) -> list:
     for part, h in handouts.items():
         found = TAKE_WHY_RE.match(h.get("why") or "")
         if found and h.get("laptop") and part in titles:
-            out.append({"part": part, "title": titles[part], "laptop": h["laptop"], "helper": found.group(1), "at": h["at"],
-                        "by": h["by"], "brief": h["brief"], "handout": h["handout"]})
+            auto = None if h["by"] else AUTO_WHY_RE.match(h["why"])
+            out.append({"part": part, "title": auto.group(1) if auto else titles[part], "laptop": h["laptop"], "helper": found.group(1),
+                        "at": h["at"], "by": h["by"], "brief": h["brief"], "handout": h["handout"],
+                        **({"reason": auto.group(2)} if auto else {})})
     return sorted(out, key=lambda h: (h["at"], h["part"]))
 
 
@@ -896,6 +906,11 @@ def build(inp: Inputs) -> dict:
                     convs[conv].append(msg(item.id + ":happened", "agent", item.happened, "", to=to))
                 convs[conv].append(msg(item.id + ":q", "agent", item.text, "", to=to, note=item.note, buttons=item.buttons,
                                        edit=item.edit))
+    # the answer's first line, shown at the tap, goes once the run's own line (read by then) says the same
+    own = [m["text"] for m in convs["team"] if not m["id"].startswith("said:pull-")]
+    convs["team"] = [m for m in convs["team"] if not (m["id"].startswith("said:pull-") and any(m["text"] in t for t in own))]
+    if inp.pull:   # the standing message is no item: it never takes the one-waiting-thing slot and has no "Not yet"
+        convs["team"].append(msg("pull:q", "agent", PULL_LINE, "", buttons=[button("pull", PULL_BUTTON)]))
     out = {"person": person}
     names = [who(n) for n in inp.people]
     for c in CONVERSATIONS:

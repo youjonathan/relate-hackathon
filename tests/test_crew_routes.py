@@ -409,3 +409,48 @@ def test_last_error_is_null_while_the_runner_still_starts_and_for_a_start_that_m
     finally:
         sleeper.kill()
         sleeper.wait()
+
+
+# ---- the orchestrator decides (switch `orchestrator_decides`) ----
+
+ON = {"RELATE_SWITCHES_ON": "orchestrator_decides"}
+
+
+def test_with_the_switch_on_the_crew_block_has_the_choice_and_its_line_and_off_it_has_none(world, ups, page):
+    from gatekeeper import crewchoice
+    ready(world, ups)
+    assert "choice" not in page().research()["crew"]
+    crewchoice.set(world.laptop, "rounds", 2, "Jonathan", crewchoice._now(None))
+    p = page(env=ON)
+    c = p.research()["crew"]["choice"]
+    assert set(c) == {"minutes", "dollars", "rounds", "model", "why", "line"}
+    assert c["rounds"] == 2 and c["dollars"] == 10 and c["model"] == "sonnet" and c["why"]["rounds"] == "2 rounds, as Jonathan asked in Talk"
+    assert "or 2 rounds (model: sonnet)." in c["line"] and "as Jonathan asked in Talk" in c["line"]
+    shown = screen_text(crew_screen(p.research(), [], extra={"/api/switches": {"research": True, "orchestrator_decides": True}})["screen"])
+    assert c["line"] in shown and "Usage cap" not in shown
+
+
+def test_with_the_switch_on_an_empty_start_runs_with_the_choice_and_a_body_is_still_checked(world, ups, page):
+    from gatekeeper import crewchoice
+    ready(world, ups)
+    for name, value in (("minutes", 2), ("dollars", 5), ("rounds", 1), ("model", "opus")):
+        crewchoice.set(world.laptop, name, value, "Jonathan", crewchoice._now(None))
+    p = page(slow(FULL, 8), env=ON)
+    status, answer = p.call("POST", "/api/research/crew", {"minutes": 0})
+    assert status == 422 and answer["ok"] is False
+    status, answer = p.call("POST", "/api/research/crew", {})
+    assert status == 202 and crew.command_of(answer["pid"]), answer
+    wait_for(lambda: list((world.tmp / "crew").glob("researchrun-*/state.json")), "the run's state file")
+    state = json.loads((run_folder(world) / "state.json").read_text())
+    assert state["rules"] == {"minutes": 2.0, "cap_usd": 5.0, "rounds": 1, "saturation_rounds": 2, "model": "opus"}
+
+
+def test_with_the_switch_off_an_empty_start_uses_the_crews_own_defaults(world, ups, page):
+    from gatekeeper import crewchoice
+    ready(world, ups)
+    crewchoice.set(world.laptop, "rounds", 1, "Jonathan", crewchoice._now(None))   # kept, but the switch is off
+    p = page(slow(FULL, 8))
+    status, answer = p.call("POST", "/api/research/crew", {})
+    assert status == 202
+    wait_for(lambda: list((world.tmp / "crew").glob("researchrun-*/state.json")), "the run's state file")
+    assert json.loads((run_folder(world) / "state.json").read_text())["rules"]["rounds"] == crew.DEFAULT_ROUNDS

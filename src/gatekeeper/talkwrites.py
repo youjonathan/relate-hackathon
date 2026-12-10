@@ -20,7 +20,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import assistant, client, decided, handout, hooks, invitetalk, research, switches, talk, talklookback, talkrecords
+from . import assistant, client, decided, handout, hooks, invitetalk, research, switches, talk, talklookback, talkrecords, talkrun
 from .appwrites import STOPPED, WriteError
 from .pagedata import PageDataError
 
@@ -256,6 +256,9 @@ class TalkWrites:
             kept = self._invite_turn(asked)
             if kept is not None:
                 return kept
+        kept = talkrun.turn(self, asked)   # the switch `orchestrator_decides`: a message that is wholly a command is done by the program
+        if kept is not None:
+            return kept
         if not assistant.connected():
             raise WriteError(503, NO_KEY)
         asked = self._check_asked(asked)
