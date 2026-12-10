@@ -35,7 +35,7 @@
 
   var S = null;   // the shown screen's state; null when it is not shown
 
-  function fresh() { return { ans: null, loaded: false, bad: false, busy: {}, foot: {} }; }
+  function fresh() { return { ans: null, loaded: false, bad: false, busy: {}, foot: {}, focus: null }; }
 
   function reason(r) {
     var b = r && r.body;
@@ -115,7 +115,7 @@
     var line = lineOf(key);
     if (!S || !line || line.fixed || line.who === who || S.busy[key]) return;
     var mounted = S;
-    S.busy[key] = true; S.foot[key] = null;
+    S.busy[key] = true; S.foot[key] = null; S.focus = [key, who];   // the press's button is focused again when the row is drawn again
     App.redraw();
     function fail(t) { mounted.foot[key] = t; }
     App.post('/api/rights/drafts', { line: key, who: who }).then(function (r) {
@@ -147,7 +147,15 @@
       listeners.forEach(function (l) { document.addEventListener(l[0], l[1]); });
       poll(S);
     },
-    draw: function (el) { if (S) U.setHtml(el, html()); },
+    draw: function (el) {
+      if (!S) return;
+      U.setHtml(el, html());
+      if (S.focus && !S.busy[S.focus[0]] && el.querySelector) {
+        var b = el.querySelector('[data-line="' + S.focus[0] + '"][data-who="' + S.focus[1] + '"]');
+        S.focus = null;
+        if (b && !b.disabled && b.focus) b.focus();
+      }
+    },
     unmount: function () {
       (listeners || []).forEach(function (l) { document.removeEventListener(l[0], l[1]); });
       listeners = null;

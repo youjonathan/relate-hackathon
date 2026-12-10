@@ -49,6 +49,7 @@ RIGHTS_BAD_BODY = "give line (the key of one line) and who (person, draft or ai)
 RIGHTS_NO_LINE = "there is no such line"   # stand-in words (picks page)
 RIGHTS_FIXED = "this line stays with a person"   # stand-in words (picks page)
 RIGHTS_NO_CHANGE = "the line is set that way already"   # stand-in words (picks page)
+RIGHTS_STALE = "the team's rights changed since this was drafted; nothing was confirmed. Draft it again"   # stand-in words (picks page)
 RIGHTS_SENTENCE = "{words} Now: {old}. After: {new}."   # stand-in words (picks page)
 JUDGMENT_DRAFT_FIELDS = {"line", "answer", "words", "evidence", "replaces", "card"}
 EVENT_SOURCE_FIELDS = {"key", "address", "read", "paste", "sha256"}
@@ -641,9 +642,17 @@ class AppWrites:
             if not rows:
                 raise WriteError(404, ASK_GONE)
 
+    def _check_rights_current(self, draft) -> None:
+        """A `rights` draft replaces the record in force when it was made; if another was signed since, it is not
+        signed (409), and no passkey is asked for."""
+        st = getattr(draft, "statement", None)
+        if isinstance(st, rights.RightsStatement) and (self._rights_read(rights.in_force)["id"] or "") != st.replaces:
+            raise WriteError(409, RIGHTS_STALE)
+
     def challenge(self, draft_id: str) -> tuple[int, dict]:
         draft = self._signable(draft_id)
         self._check_ask_waiting(draft)
+        self._check_rights_current(draft)
         if isinstance(draft, DemoDraft):
             self._need_person()
             if isinstance(draft.statement, event.ListingStatement):
@@ -670,6 +679,7 @@ class AppWrites:
     def sign(self, draft_id: str, body: dict) -> tuple[int, dict]:
         draft = self._signable(draft_id)
         self._check_ask_waiting(draft)
+        self._check_rights_current(draft)
         slip = self._slip(draft)
         statement, assertion = body.get("statement"), body.get("assertion")
         sig = body.get("github_sig")

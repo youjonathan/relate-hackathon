@@ -87,7 +87,7 @@ def test_with_the_switch_off_the_routes_answer_as_addresses_the_server_does_not_
 
 def test_a_copy_with_nothing_signed_gives_the_starters_14_lines_byte_for_byte_and_the_floors_fixed_lines(app):
     got = current(app)
-    assert got["source"] == "starter" and got["id"] is None or got["id"] == "" and got["signed_by"] == ""
+    assert got["source"] == "starter" and got["id"] == "" and got["signed_by"] == ""
     assert [ln["key"] for ln in got["lines"]] == LINE_KEYS and len(got["lines"]) == 14
     signed = Copy.open(app.world.laptop).kinds.signed_kinds
     assert signed
@@ -195,7 +195,7 @@ def test_a_stale_flip_is_refused_at_the_challenge_before_any_passkey_is_asked(ap
     newer = flip(app, "time", "ai")
     app.signed(newer["id"])
     wait_for(lambda: current(app)["source"] == "signed", "the newer record")
-    # the first draft replaces nothing, but a record is now in force: the gatekeeper refuses it at the challenge
+    # the first draft replaces nothing, but a record is now in force: the challenge refuses it
     status, answer = app.page.post(f"/api/drafts/{old['id']}/challenge")
     assert status == 409 and answer["ok"] is False and "challenge" not in answer, answer
     app.up.stop()
