@@ -40,8 +40,13 @@ Results on `build/hearing-oc-e2e` (merged with `build/hearing` at 9754ef3f), evi
 | sayback | PASS | `run1-sayback/` |
 | files | PASS | `run1-files/` |
 | record | PASS | `run2-record/` (`run1-record/` FAIL: harness fault, below) |
-| worktree | PASS | Modal 2026-12-09, a helper in a git worktree hears a signed change; evidence (scratch, a full path) `/private/tmp/claude-501/s/880195619012/scratchpad/worktree-hearing/oc-worktree-ev` |
 
 Two harness faults found and fixed (the plugin was right both times): `stop` compared the refusal reason as a raw substring of the request body, which fails because the reason holds quote marks and reaches the model as JSON inside OpenCode's error wrapper (it is now compared decoded); `record` looked for the words `gatekeeper.hooks claim` anywhere in the requests, but the stand-in's own `claim` tool call is in every request after it (it now reads only system, user and tool-result messages).
+
+Results on `build/worktree-hearing`, evidence in `~/Projects/relate-hackathon-wt/.evidence/worktree-hearing/`:
+
+| case | result | folder |
+| --- | --- | --- |
+| worktree | PASS | `oc-worktree-ev/` |
 
 Types check: `types-2.5.0.txt` in the same evidence folder, from `@opencode/plugin@2.5.0` packed and installed inside the container only. The plugin's names `session.hook` (`"prompt"`, `"experimental.idle"`), `tool.hook` (`"execute.before"`, `"execute.after"`), `shell.hook` (`"create.before"`), `event.subscribe`, `session.prompt`/`get`/`context`, `tool.list`, `mcp.list` are all declared; the event types `session.deleted` and `session.idle` are declared in `@opencode/client`. Whether a single file directly in `.opencode/plugins/` is loaded is not in the types (the CLI is a compiled binary); the runs show it loads.

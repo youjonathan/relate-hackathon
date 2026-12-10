@@ -828,3 +828,28 @@ def test_an_invite_made_in_the_app_without_a_login_is_finished_with_join_invite_
     jn.send("no")
     jn.expect("Ready.")
     assert jn.finish()[0] == 0
+
+
+def test_start_and_join_notes_tell_the_person_to_push_the_files_too(tmp_path, capsys, wake_off):
+    """The note both `start` (hooks_step) and `join` (join_hooks) show is start.commit_note: it says to push as well."""
+    from gatekeeper import join as join_mod
+
+    def git(*a, cwd):
+        return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@e.com", *a], cwd=cwd, check=True,
+                              capture_output=True, text=True).stdout
+    copy_dir = tmp_path / "copy"
+    copy_dir.mkdir()
+    (copy_dir / "copy.toml").write_text('name = "emma-m2"\n')
+    bare = tmp_path / "clipboard"
+    bare.mkdir()
+    git("init", "-q", "-b", "main", cwd=bare)
+    (bare / "a.txt").write_text("a\n")
+    git("add", ".", cwd=bare)
+    git("commit", "-q", "-m", "one", cwd=bare)
+    capsys.readouterr()
+    join_mod.join_hooks(bare, copy_dir, "emma", "tell")
+    flat = " ".join(capsys.readouterr().out.split())
+    assert flat.count("Push the files too: a working folder Claude Code makes with --worktree starts from the pushed copy") == 1
+    assert "Commit these files in" in flat and "Nothing is committed for you." in flat
+    note = start.commit_note(bare, [hooks.LAUNCHER_PATH])   # start's own run says the same, from the same function
+    assert len(note) == 1 and "Push the files too" in note[0]

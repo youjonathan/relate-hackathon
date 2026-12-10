@@ -2,9 +2,10 @@
 
 `claude --worktree NAME` puts the new folder at `<repo>/.claude/worktrees/NAME` on branch `worktree-NAME`; the Codex app
 makes folders with a detached head; OpenCode's plugin finds the kit file in the git common folder from wherever it
-runs. Each hook is the exact committed command run through `sh -c` (or, for OpenCode, the plugin's JSON fed to
-`hooks run --program opencode` with the kit read from that folder), against a real running `up`. A folder made from a
-commit before the shared files has no hooks and says nothing."""
+runs. Each hook is the exact committed command run through `sh -c` (or, for OpenCode, the `hooks run --program opencode`
+command built in Python, with the kit read from that folder by `hooks.read_kit`), against a real running `up`. The real
+OpenCode plugin is run in a worktree by the Modal case `tools/opencode-check/` `worktree`. A folder made from a commit
+before the shared files has no hooks and says nothing."""
 
 import json
 import subprocess

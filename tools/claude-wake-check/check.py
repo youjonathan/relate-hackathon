@@ -2,6 +2,7 @@
 
     check.py CASE OUT_DIR        CASE: prompt-idle | start-idle | stop-mode | wake-off | all
                                        | worktree | cc-worktree | cc-worktree-unpushed
+                                       | cc-worktree-branch
 
 Does an idle, interactive Claude Code hear a signed change without a keystroke, through the waiting hook of the switch
 `wake` (`python -m gatekeeper.hooks wait`, `asyncRewake`)? The model is `standin_anthropic.py`; no key, no model use.
@@ -10,10 +11,12 @@ shared hooks installed (`hooks install --shared`), Claude Code in a pseudo-termi
 then version 2 signed while the session sits idle. Saved to OUT_DIR/CASE/: the stand-in's request bodies, the timeline,
 the session's hook state, screen dumps at each step, the installed settings, `up`'s log, and result.json.
 
-The three worktree cases (`all` does not run them) start Claude Code in a working folder made AFTER the shared install:
+The four worktree cases (`all` does not run them) start Claude Code in a working folder made AFTER the shared install:
 `worktree` (`git worktree add` on a new branch), `cc-worktree` (Claude Code's own `claude --worktree NAME`, project with a
 local bare `origin` that has the shared-files commit) and `cc-worktree-unpushed` (the same with the shared-files commit
-only local: a finding, printed as INFO). The session in the new folder must hear version 2 (the graph's `Heard` for that
+only local: a finding, printed as INFO) and `cc-worktree-branch` (the person is on branch `clipboard-feature`, whose
+shared-files commit is pushed to `origin/clipboard-feature`, while `origin/main` has no shared files: a finding, INFO).
+The session in the new folder must hear version 2 (the graph's `Heard` for that
 session's Agent, and the text in the request the stand-in got).
 """
 import json
@@ -43,7 +46,9 @@ CHOICE, TITLE = "choice-laptop-drag", "drag handles"
 V2 = "version-laptop-v2"
 FAKE_KEY = "sk-ant-api03-standin-0000000000000000000000000000000000000000000000-FAKEFAKE"
 CASES = ("prompt-idle", "start-idle", "stop-mode", "wake-off")
-WORKTREE_CASES = ("worktree", "cc-worktree", "cc-worktree-unpushed")
+WORKTREE_CASES = ("worktree", "cc-worktree", "cc-worktree-unpushed", "cc-worktree-branch")
+SHORT_WAIT_CASES = ("cc-worktree-unpushed", "cc-worktree-branch")   # hooks may be absent: wait less
+FEATURE_BRANCH = "clipboard-feature"
 WT_NAME = "later-helper"
 SETTLE = 8            # seconds an idle session sits before version 2 is signed
 WAKE_WAIT = 150       # seconds to wait for a request that no keystroke caused
@@ -422,7 +427,7 @@ def worktrees_of(proj: Path):
 
 
 def run_worktree_case(name: str, out_root: Path) -> dict:
-    """worktree | cc-worktree | cc-worktree-unpushed: the session runs in a working folder made after the shared install."""
+    """worktree | cc-worktree | cc-worktree-unpushed | cc-worktree-branch: the session runs in a working folder made after the shared install."""
     c = Case(name, out_root)
     result = {"case": name, "mode": "tell", "wake_switch": "on"}
     si = drv = None
@@ -443,16 +448,22 @@ def run_worktree_case(name: str, out_root: Path) -> dict:
             git("remote", "add", "origin", str(origin), cwd=proj)
             git("push", "-q", "-u", "origin", "main", cwd=proj)  # commit one only: the shared files are not committed yet
             git("remote", "set-head", "origin", "main", cwd=proj)
+            if name == "cc-worktree-branch":   # origin/main stays without the shared files; the feature branch is pushed
+                git("checkout", "-q", "-b", FEATURE_BRANCH, cwd=proj)
             git("add", *shared, cwd=proj)
             git("commit", "-qm", "the shared hook files", cwd=proj)
             if name == "cc-worktree":
                 git("push", "-q", "origin", "main", cwd=proj)
+            elif name == "cc-worktree-branch":
+                git("push", "-q", "-u", "origin", FEATURE_BRANCH, cwd=proj)
+                facts["origin_feature_branch"] = git("rev-parse", f"origin/{FEATURE_BRANCH}", cwd=proj).strip()
+                facts["upstream"] = git("rev-parse", "--abbrev-ref", "@{upstream}", cwd=proj).strip()
             facts["local_head"] = git("rev-parse", "HEAD", cwd=proj).strip()
             facts["origin_head"] = git("rev-parse", "origin/HEAD", cwd=proj).strip()
             facts["origin_head_names"] = git("symbolic-ref", "refs/remotes/origin/HEAD", cwd=proj).strip()
             facts["bare_origin_main"] = git("rev-parse", "main", cwd=origin).strip()
             wt = proj / ".claude" / "worktrees" / WT_NAME  # where Claude Code puts it (checked below)
-            c.mark("origin made; shared-files commit " + ("pushed" if name == "cc-worktree" else "kept local"), **facts)
+            c.mark("origin made; shared-files commit " + {"cc-worktree": "pushed", "cc-worktree-branch": f"pushed to origin/{FEATURE_BRANCH}"}.get(name, "kept local"), **facts)
         claim = hooks.claim_command(world.laptop).replace("PART_ID", CHOICE).replace("task title", TITLE)
         si = sa.StandIn(0, c.out / "standin", claim)
         env = claude_files(c, proj, also=(wt,))
@@ -485,7 +496,7 @@ def run_worktree_case(name: str, out_root: Path) -> dict:
         result["trust_dialogs_shown"] = len(dialogs)
         result["input_ready"] = ready
         if name != "worktree":
-            made = wait_for(lambda: bool(worktrees_of(proj)), 30)
+            wait_for(lambda: bool(worktrees_of(proj)), 30)
             lst = worktrees_of(proj)
             result["claude_made_worktrees"] = lst
             if lst:
@@ -495,6 +506,8 @@ def run_worktree_case(name: str, out_root: Path) -> dict:
                 facts["worktree_head"] = lst[0].get("HEAD") or git("rev-parse", "HEAD", cwd=wt).strip()
                 facts["based_on_local_head"] = facts["worktree_head"] == facts["local_head"]
                 facts["based_on_origin_head"] = facts["worktree_head"] == facts["origin_head"]
+                if "origin_feature_branch" in facts:
+                    facts["based_on_origin_feature_branch"] = facts["worktree_head"] == facts["origin_feature_branch"]
                 facts["commits_behind_local_head"] = git("rev-list", "--count", f"{facts['worktree_head']}..{facts['local_head']}", cwd=proj).strip()
                 c.mark("Claude Code made the worktree", **facts)
         facts["has_relate_hook"] = (wt / ".relate-hook").is_file()
@@ -510,9 +523,9 @@ def run_worktree_case(name: str, out_root: Path) -> dict:
         time.sleep(2)
         drive(c, ctrl, "send " + json.dumps("\r"))
         c.mark("prompt sent")
-        wait_for(lambda: any(e["answered"] == "text after tool result" for e in si.events), 90 if name != "cc-worktree-unpushed" else 45)
+        wait_for(lambda: any(e["answered"] == "text after tool result" for e in si.events), 90 if name not in SHORT_WAIT_CASES else 45)
         result["claimed"] = bool(rows(world.laptop, "MATCH (w:Work) RETURN w.id AS id"))
-        armed = wait_for(lambda: bool(waiters()), 60 if name != "cc-worktree-unpushed" else 20)
+        armed = wait_for(lambda: bool(waiters()), 60 if name not in SHORT_WAIT_CASES else 20)
         result["waiter_armed"] = armed
         before = waiters()
         c.mark("waiter armed" if armed else "NO waiter process", waiters=before)
@@ -540,11 +553,15 @@ def run_worktree_case(name: str, out_root: Path) -> dict:
         result["session"] = session_agent_heard(world.laptop, wt)
         result["heard_version_2"] = V2 in result["session"]["heard"]
         result["new_folder_facts"] = facts
+        reqs = sorted((c.out / "standin" / "requests").glob("*.json"))   # the session's own folder is named in what it sent
+        result["session_folder_is_the_new_worktree"] = any(str(wt.resolve()) in f.read_text() or str(wt) in f.read_text() for f in reqs)
         carries = result.get("request_carries", {}).get("version_2_sentence", False)
         ok = bool(result["heard_version_2"] and carries and woke)
         if name == "worktree":
             ok = ok and facts["settings_local_hook_entries"] == 0 and facts["has_relate_hook"]
-        result["verdict"] = "INFO" if name == "cc-worktree-unpushed" else ("PASS" if ok else "FAIL")
+        if name == "cc-worktree":
+            ok = ok and result["session_folder_is_the_new_worktree"]
+        result["verdict"] = "INFO" if name in SHORT_WAIT_CASES else ("PASS" if ok else "FAIL")
         return result
     finally:
         result["requests_total"] = len(si.events) if si else 0
@@ -587,7 +604,7 @@ def main():
     for n, r in allr.items():
         if n in WORKTREE_CASES:
             brief = {k: r[k] for k in ("verdict", "woke_without_keystroke", "heard_version_2", "request_carries", "trust_dialogs_shown",
-                                       "new_folder_facts", "error", "stopped") if k in r}
+                                       "session_folder_is_the_new_worktree", "new_folder_facts", "error", "stopped") if k in r}
             print(n, r.get("verdict", "FAIL"), json.dumps(brief, default=str), flush=True)
             continue
         keep = ("settings", "waiter_armed", "woke_without_keystroke", "seconds_from_accepted_signature_to_request",

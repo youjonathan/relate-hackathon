@@ -570,7 +570,8 @@ def judge(name, c: Case, world, proj, result, t_sign):
         ok["plugin_committed_in_the_new_folder"] = bool(git("ls-files", ".opencode/plugins/relate.ts", cwd=proj).strip())
         ok["kit_file_in_the_git_common_folder"] = (main / ".git" / "relate-kit.env").is_file() and not (proj / "relate-kit.env").exists()
         ok["new_folder_is_a_worktree_not_the_main_folder"] = (proj / ".git").is_file() and proj != main
-        ok["hook_calls_ran_in_the_new_folder"] = bool(calls_run) and all(str(proj) in (rd_in(c, x) or "") for x in calls_run if x["event"] == "SessionStart")
+        starts = [x for x in calls_run if x["event"] == "SessionStart"]
+        ok["hook_calls_ran_in_the_new_folder"] = bool(starts) and all(str(proj) in (rd_in(c, x) or "") for x in starts)
         ok["session_registered_in_the_new_folder"] = bool(g["sessions"]) and not isinstance(g["sessions"], dict)
         ok["no_state_folder_in_main_status"] = "relate-hooks" not in git("status", "--porcelain", "--untracked-files=all", cwd=main)
         result["found_via"] = {"plugin": str(proj / ".opencode/plugins/relate.ts"), "kit": str(main / ".git" / "relate-kit.env"),

@@ -27,8 +27,16 @@ It runs on Modal only. Never start Claude Code on the laptop for this.
 | `stop-mode` | `stop` mode; the ending must be `WAKE_QUIET`. |
 | `wake-off` | `wake` off: no `Stop` and no waiting entry installed, nothing wakes; a control keystroke afterwards shows version 2 reaching the helper at its next step. |
 | `worktree` | The shared install (version 1 signed), the shared files committed, then `git worktree add` on a new branch; Claude Code started in the new folder; version 2 signed while it sits idle. Passes only if the session's own Agent has a `Heard` for version 2, the text reached the model, and the new folder has no per-folder `settings.local.json` hook entries (the shared files did it). |
-| `cc-worktree` | The throwaway project has a local bare repo as `origin` (`origin/HEAD` set) with the shared-files commit pushed. Claude Code makes the worktree itself (`claude --worktree NAME`) after setup; same judging. Saves the path Claude Code made, its branch and which commit it was based on (against local HEAD and `origin/HEAD`). |
+| `cc-worktree` | The throwaway project has a local bare repo as `origin` (`origin/HEAD` set) with the shared-files commit pushed. Claude Code makes the worktree itself (`claude --worktree NAME`) after setup; same judging, and the session's folder must be the worktree Claude Code made. Saves the path Claude Code made, its branch and which commit it was based on (against local HEAD and `origin/HEAD`). |
 | `cc-worktree-unpushed` | As `cc-worktree`, but the shared-files commit is local only (origin has the commit before it). A finding, not a pass/fail: whether the new worktree has the shared files and whether the session heard; printed as `cc-worktree-unpushed INFO {...}`. |
+| `cc-worktree-branch` | The local bare `origin` has `main` (`origin/HEAD` set) without the shared files. The person is on branch `clipboard-feature`, whose shared-files commit is pushed to `origin/clipboard-feature` with its upstream set; then `claude --worktree later-helper`. A finding, not a pass/fail, printed as `cc-worktree-branch INFO {...}`: which commit the new worktree was based on (against local HEAD, `origin/clipboard-feature` and `origin/HEAD`), whether the new folder has `.relate-hook` and the shared settings, and whether version 2 was heard. Shorter waits, as in `cc-worktree-unpushed`. |
+
+Worktree results on `build/worktree-hearing`, evidence in `~/Projects/relate-hackathon-wt/.evidence/worktree-hearing/`:
+
+- `worktree`: PASS (`worktree-ev/`)
+- `cc-worktree`: PASS (`cc-worktree-ev/`)
+- `cc-worktree-unpushed`: INFO, no hooks in the new folder and never heard (`cc-worktree-unpushed-ev/`)
+- `cc-worktree-branch`: result pending
 
 Saved per case in `EVIDENCE_DIR/<case>/`: `result.json` (the answers above), `timeline.json`, `standin/requests/NNN.json` (every request body, key header left out) and `standin/requests.jsonl`, `state-*.json` (the session's hook state: waiter place, woken, told), `screen-*.txt` (the terminal at each step), `installed-settings.json`, `relate-kit.env`, `claude-debug.log`, `up.log`, `pty-driver.log`.
 
