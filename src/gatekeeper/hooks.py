@@ -426,6 +426,11 @@ def ended_item_id(copy_name: str, agent_id: str, n: int = 0) -> str:
     return f"{actions.id_prefix('Ended', copy_name)}{sha16(agent_id if not n else f'{agent_id}#{n}')}"
 
 
+def resume_item_id(copy_name: str, agent_id: str, n: int) -> str:
+    """The mark of a sub-helper resumed after its `n`th end: a `Heard` item with no `OF` link, one per end."""
+    return f"{actions.id_prefix('Heard', copy_name)}{sha16(agent_id, f'resumed#{n}')}"
+
+
 HEADLESS_WORDS = ("exec", "e", "review")  # the Codex subcommands that run without a person at a terminal (`codex exec`, its alias `e`, `codex review`)
 VALUE_OPTIONS = {"-c", "--config", "-m", "--model", "-C", "--cd", "-p", "--profile", "-s", "--sandbox", "-a",
                  "--ask-for-approval", "-i", "--image", "--add-dir", "--local-provider", "--enable", "--disable",
@@ -1402,11 +1407,17 @@ class Run:
         self.write_ended(ag)
 
     def resumed(self) -> None:
-        """A sub-helper that had an end record has a moment again (it was resumed): its end no longer stands, so the
-        next end writes a new `Ended` item with a later time. A repeated end with nothing in between still writes nothing."""
+        """A sub-helper that had an end record has a moment again (it was resumed): its end no longer stands. The
+        records are only ever added, so the resume is a dated mark: a `Heard` item with no version (`resume_item_id`),
+        so its latest activity is later than its end until the next end, which writes a new `Ended` item. A repeated
+        end with nothing in between still writes nothing. No output; noted like any record when the gatekeeper is down."""
         ag = self.st.agent(self.key)
-        if self.inner and ag.get("ended"):
-            ag["ended"] = False
+        if not (self.inner and ag.get("ended")):
+            return
+        ag["ended"] = False
+        hid = resume_item_id(self.copy_name, self.agent_id, ag.get("ends", 0))
+        add_item(self.gate, "Heard", hid, {})
+        add_link(self.gate, "HEARD", self.agent_id, hid)
 
     def write_ended(self, ag: dict) -> None:
         n = ag.get("ends", 0)   # how many ends of this Agent are written (a main session has one)
@@ -3322,7 +3333,7 @@ def answer_lines(run: Run) -> list[str]:
 def handle(run: Run) -> dict | None:
     """The hook's JSON answer, or None to say nothing."""
     ev = run.event
-    if run.inner and not (ev == "SubagentStop" or (ev == "Stop" and run.opencode)):  # a moment other than its end: a sub-helper with an end record is running again
+    if run.inner and not (ev in ("SubagentStop", "SessionEnd") or (ev == "Stop" and run.opencode)):  # a moment other than its end: a sub-helper with an end record is running again
         run.resumed()
     if ev in CONFIRMING and not run.inner:  # a wake the waiter printed is confirmed by the session's next moment
         with contextlib.suppress(Abandon):

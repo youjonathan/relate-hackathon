@@ -901,7 +901,7 @@ class PageData:
                                {r["agent"]: r["by"] for r in self._rows(ENDED)})
 
     def _finished(self) -> dict[str, str | None]:
-        """{Agent id: the time of its end} for each finished sub-helper (`endings.finished_in`); empty when the copy's
+        """{Agent id: the time of its latest end} for each finished sub-helper (`endings.finished_in`); empty when the copy's
         kinds lack the ENDED or REGISTERED link or the Ended item (an older copy): then nobody is finished."""
         if not ("ENDED" in self.kinds.links and "REGISTERED" in self.kinds.links and "Ended" in self.kinds.fields):
             return {}
@@ -1016,6 +1016,12 @@ class PageData:
                   "name": _display(r["props"], r["id"])} for r in item_rows]
         edges = [{"from": r["from_id"], "to": r["to_id"], "link": r["link"]}
                  for r in link_rows if r["from_id"] in known and r["to_id"] in known]
+        # a Heard of nothing is a resumed sub-helper's mark (`hooks.resume_item_id`), not something heard: no lone dot
+        of = {e["from"] for e in edges if e["link"] == "OF"}
+        marks = {i["id"] for i in items if i["kind"] == "Heard" and i["id"] not in of}
+        if marks:
+            items = [i for i in items if i["id"] not in marks]
+            edges = [e for e in edges if e["from"] not in marks and e["to"] not in marks]
         out = {"items": items, "links": edges, "version": version_id, "paths": [], "parts": {},
                "coverage": f"all {_plural(len(items), 'item')} and {_plural(len(edges), 'link')} "
                            f"of the {self.kinds.name} kinds"}

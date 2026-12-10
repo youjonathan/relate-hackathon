@@ -994,6 +994,13 @@
     });
     var edges = linkRows.filter(function (r) { return known.has(r.from_id) && known.has(r.to_id); })
       .map(function (r) { return { from: r.from_id, to: r.to_id, link: r.link }; });
+    // a Heard of nothing is a resumed sub-helper's mark (hooks.resume_item_id), not something heard: no lone dot
+    var of = new Set(edges.filter(function (e) { return e.link === 'OF'; }).map(function (e) { return e.from; }));
+    var marks = new Set(items.filter(function (i) { return i.kind === 'Heard' && !of.has(i.id); }).map(function (i) { return i.id; }));
+    if (marks.size) {
+      items = items.filter(function (i) { return !marks.has(i.id); });
+      edges = edges.filter(function (e) { return !marks.has(e.from) && !marks.has(e.to); });
+    }
     var out = {
       items: items, links: edges, version: versionId, paths: [], parts: {},
       coverage: 'all ' + plural(items.length, 'item') + ' and ' + plural(edges.length, 'link') + ' of the ' + kinds.name + ' kinds'
