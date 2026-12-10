@@ -12,7 +12,7 @@ from gatekeeper.copy import Copy, install_slip
 from gatekeeper.overnight import plan
 from test_always_on import ENV, items_of, ups, wait_for  # noqa: F401  (ups is a fixture)
 from test_app_writes import App, Page, world  # noqa: F401  (world is a fixture)
-from test_changes import L, MAYA
+from test_changes import L, JONATHAN
 from test_research_notes import helper_slip_text
 from test_team_calls import LINE_KEYS, STARTER, decide_block, helper_prompt, person_block
 
@@ -24,7 +24,7 @@ def on(monkeypatch):
     monkeypatch.setitem(ENV, "RELATE_SWITCHES_ON", "team_calls")
 
 
-def build(world, ups, person=MAYA):
+def build(world, ups, person=JONATHAN):
     data = helper_slip_text(L, "laptop", world.helper_keys[L][1], hooks.SLIP_LINES, 2)
     install_slip(Copy.open(world.laptop), data, keys.sign(world.owner, data))
     up = ups(world.laptop, world.shared, L, every="30").ready()
@@ -82,7 +82,7 @@ def test_with_the_switch_off_the_routes_answer_as_addresses_the_server_does_not_
 
 def test_with_the_switch_off_a_rights_draft_is_not_there_to_read_challenge_or_sign(off_app):
     rid = "rights-laptop-ffff0000ffff0000"
-    text = rights.build_from(MAYA, "laptop", rid, None, "", {"taste": "ai"})
+    text = rights.build_from(JONATHAN, "laptop", rid, None, "", {"taste": "ai"})
     folder = off_app.world.laptop / "drafts"
     folder.mkdir(exist_ok=True)
     (folder / f"{rid}.json").write_text(json.dumps({"statement": text}), encoding="utf-8")
@@ -118,16 +118,16 @@ def test_a_draft_flipping_taste_signs_and_the_runner_talk_and_a_helper_follow_it
     assert draft["id"].startswith("rights-laptop-")
     assert (app.world.laptop / "drafts" / f"{draft['id']}.json").is_file()
     st = json.loads(draft["statement"])
-    assert st["what"] == "rights" and st["person"] == MAYA and st["replaces"] == ""
+    assert st["what"] == "rights" and st["person"] == JONATHAN and st["replaces"] == ""
     assert [ln for ln in st["lines"] if ln.startswith("taste|")][0].startswith("taste|ai|")
     status, card = app.page.get(f"/api/drafts/{draft['id']}")   # what the confirm card reads
-    assert status == 200 and card["statement"] == draft["statement"] and card["person"] == MAYA
+    assert status == 200 and card["statement"] == draft["statement"] and card["person"] == JONATHAN
     assert STARTER["lines"][LINE_KEYS.index("taste")]["words"] in card["sentence"] and "ai" in card["sentence"]
     assert current(app)["source"] == "starter"   # a draft alone changes nothing
     assert app.signed(draft["id"])["outcome"] == "accepted"
     wait_for(lambda: current(app)["source"] == "signed", "the signed record to be read")
     got = current(app)
-    assert lines_of(got)["taste"]["who"] == "ai" and got["id"] == st["rights"] and got["signed_by"] == MAYA
+    assert lines_of(got)["taste"]["who"] == "ai" and got["id"] == st["rights"] and got["signed_by"] == JONATHAN
     assert [ln["who"] for ln in got["lines"] if ln["key"] != "taste"] == [
         ln["who"] for ln in STARTER["lines"] if ln["key"] != "taste"]
     assert [ln["words"] for ln in got["lines"]] == [ln["words"] for ln in STARTER["lines"]]
@@ -178,7 +178,7 @@ def test_a_hand_written_draft_that_changes_more_than_a_line_s_who_is_refused_at_
     for n, which in enumerate(("lines", "classes")):
         rid = f"rights-laptop-aaaa0000bbbb000{n}"
         use = {**rights.starter_in_force(), which: base[which]}
-        text = rights.build_from(MAYA, "laptop", rid, use, "", {"taste": "ai"})
+        text = rights.build_from(JONATHAN, "laptop", rid, use, "", {"taste": "ai"})
         (folder / f"{rid}.json").write_text(json.dumps({"statement": text}), encoding="utf-8")
         for got in (app.page.get(f"/api/drafts/{rid}"), app.page.post(f"/api/drafts/{rid}/challenge")):
             assert got[0] == 422 and got[1]["ok"] is False and "more than who holds a line" in got[1]["reason"], got

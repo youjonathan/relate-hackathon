@@ -16,7 +16,7 @@ import test_talk_whose
 from gatekeeper import hooks, rights, talk
 from gatekeeper.overnight import cards, merge, plan, prompt, runner as runner_mod
 from test_always_on import ups, wait_for  # noqa: F401  (the `ups` fixture)
-from test_changes import L, MAYA
+from test_changes import L, JONATHAN
 from test_demo_statements import sign as sign_statement
 from test_hooks import world as hooks_world  # noqa: F401  (the hooks' world, under its own name)
 from test_rights_hooks import fake, prompt as prompt_hook, told  # noqa: F401
@@ -183,7 +183,7 @@ def test_a_stand_in_helper_hears_a_signed_flip_from_the_running_up_at_its_next_s
     up, _ = test_hooks.started(hooks_world, ups)
     assert "rights changed" not in told(test_rights_hooks.post(hooks_world))   # the helper looked: the starter
     text = rights_text(who={"taste": "ai", "time": "ai"})
-    answer = up.call({"op": "person_statement", "person": MAYA, "statement": text,
+    answer = up.call({"op": "person_statement", "person": JONATHAN, "statement": text,
                       "assertion": hooks_world.sign(text), "credential": hooks_world.credential()})
     assert answer["ok"] and answer["outcome"]["outcome"] == "accepted", answer
     wait_for(lambda: up.call({"op": "rights", "agent": "agent-laptop-x"})["rights"]["source"] == "signed",
