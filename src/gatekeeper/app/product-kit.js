@@ -494,7 +494,7 @@
   function anchorOf(e) {
     var a = e;
     for (var n = e.parentNode; n && n.getAttribute; n = n.parentNode) if (n.getAttribute('data-part') != null) a = n;
-    while (a.parentNode && a.parentNode.getAttribute && !isColumn(a.parentNode) && a.parentNode.className.indexOf('pk-stage') < 0) a = a.parentNode;
+    for (var c = a; c.parentNode && c.parentNode.getAttribute; c = c.parentNode) if (c.parentNode.getAttribute('data-frame') != null || isColumn(c.parentNode)) return isColumn(c.parentNode) ? c : a;
     return a;
   }
 
