@@ -184,6 +184,7 @@ def run_lock(run: RunPaths):
             fcntl.flock(held, fcntl.LOCK_UN)
 
 
+TAKING_RETRY = 10  # seconds before a Taking that could not be recorded is tried again
 STOP_TRIES = 5  # how often the checker thread tries to stop one helper's group (`finish` tries on after that)
 STOPPING_LINE = "The run is stopping, so no agent can be added now."
 TIME_UP_LINE = "The run's stop time has passed, so no agent can be added now."
@@ -312,9 +313,9 @@ def cmd_start(args) -> int:
     if not up_running(kit):
         raise OvernightError(layout.not_running_line(kit.project))
     if takes_next:
-        ok, why = taking.may_record(kit.copy)
-        if not ok:
-            raise OvernightError(why)
+        for ok, why in (taking.may_record(kit.copy), handout.may_record(kit.copy)):
+            if not ok:
+                raise OvernightError(why)
 
     # the three settings, which have no defaults
     if getattr(args, "modal", False):
@@ -548,7 +549,11 @@ class Night:
         self.skip_lines: dict[str, str] = {}
         self.last_live = time.monotonic()
         self.usage_line = None
-        self.last_taking = None         # monotonic time of the last Taking record (takes-next mode only)
+        self.taking_until: datetime | None = None   # the `until` of the last Taking recorded (takes-next mode only)
+        self.taking_failed: float | None = None  # monotonic time of the last Taking that could not be recorded (tried again after `TAKING_RETRY`)
+        self.taking_ended = False       # the ending Taking is written: no refresh may follow it
+        self.taking_lock = threading.Lock()   # the main thread and the checker thread both record
+        self.handout_said: set[str] = set()   # the hand-out problems already logged (each is said once)
         self.stale_sessions = self._stale_sessions()
 
     def _stale_sessions(self) -> set[str]:
@@ -603,20 +608,37 @@ class Night:
 
     def record_taking(self, ended: bool = False) -> None:
         """Records that this laptop takes work until the earlier of now plus `taking.FOR_SECONDS` and the run's stop time, or,
-        with `ended`, until now (its turn is over). A failed record is a run-log line, never a stop."""
-        if ended and self.last_taking is not None:  # records are ordered by their second: an ending one is never in the same second as the one before
-            time.sleep(max(0.0, 1.1 - (time.monotonic() - self.last_taking)))
-        self.last_taking = time.monotonic()
-        now = datetime.now(timezone.utc)
-        until = now if ended else min(now + timedelta(seconds=taking.FOR_SECONDS), parse_utc(self.settings["until"]))
-        try:
-            taking.record(self.kit.copy, _stamp(until), self.settings["helpers"])
-        except Exception as problem:  # TakingError, or anything the gatekeeper call raises: the run goes on
-            self.say(f"this laptop's taking of work could not be recorded: {problem}")  # stand-in words (picks page)
+        with `ended`, until now (its turn is over). One at a time, from either thread. A failed record is a run-log line,
+        never a stop."""
+        with self.taking_lock:
+            if self.taking_ended:
+                return
+            self.taking_ended = ended   # an ending record is the last: no refresh follows it, even when it could not be written
+            now = datetime.now(timezone.utc)
+            until = now if ended else min(now + timedelta(seconds=taking.FOR_SECONDS), parse_utc(self.settings["until"]))
+            try:
+                taking.record(self.kit.copy, _stamp(until), self.settings["helpers"])
+            except Exception as problem:  # TakingError, or anything the gatekeeper call raises: the run goes on
+                self.taking_failed = time.monotonic()
+                self.say(f"this laptop's taking of work could not be recorded: {problem}")  # stand-in words (picks page)
+                return
+            self.taking_failed = None
+            self.taking_until = until
 
     def refresh_taking(self) -> None:
-        if self.takes_next and (self.last_taking is None or time.monotonic() - self.last_taking >= taking.EVERY_SECONDS):
-            self.record_taking()
+        """Called every second from the checker thread (and each round): records a fresh Taking when the last one runs out
+        in less than `taking.FOR_SECONDS - taking.EVERY_SECONDS` seconds by the wall clock, so a long merge test or the Mac
+        waking from sleep cannot let it pass; none once the last one already reaches the run's stop time."""
+        if not self.takes_next or self.taking_ended:
+            return
+        now = datetime.now(timezone.utc)
+        last = self.taking_until
+        if last is not None and (last >= parse_utc(self.settings["until"])
+                                 or (last - now).total_seconds() >= taking.FOR_SECONDS - taking.EVERY_SECONDS):
+            return
+        if self.taking_failed is not None and time.monotonic() - self.taking_failed < TAKING_RETRY:  # a failed try is not repeated every second
+            return
+        self.record_taking()
 
     # -- helpers
 
@@ -679,6 +701,8 @@ class Night:
         digest = self.hooks_digest(worktree) if program == "codex" else None
         git_digest = self.git_file_digest(worktree) if program == "codex" else None
         record = (codex if program == "codex" else claude).start(ctx)
+        if ctx.part["done_when"]:  # the list this helper was given stays in its own record: the end check reads it there
+            record = self.add_to_record(n, record, given_done_when=list(ctx.part["done_when"]))
         if start_commit:  # where its branch started: the safety checks start there, not at a branch it can move
             record = self.add_to_record(n, record, start_commit=start_commit)
         if digest and not record.get("end_reason"):
@@ -1003,6 +1027,14 @@ class Night:
                 text = str(item.get("result") or "")
         return text
 
+    def given_items(self, record: dict) -> list:
+        """The 'done when' list the helper was given: the one in its own record (a Start from the Agents screen runs in
+        another process, and the runner's own copy of run.json never holds what that one saved), else the run's."""
+        given = record.get("given_done_when")
+        if isinstance(given, list) and given:
+            return given
+        return (self.settings.get("done_when") or {}).get((record.get("part") or {}).get("id")) or []
+
     def check_done_when(self, record: dict, reason: str) -> str:
         """The part's checklist for a helper that ended on its own: saves the helper's draft when the part
         has no accepted list, and when it has one and the helper finished, stores the verdict in the record
@@ -1012,7 +1044,7 @@ class Night:
         part = record.get("part") or {}
         n = int(record["n"])
         try:
-            items = (self.settings.get("done_when") or {}).get(part.get("id")) or []
+            items = self.given_items(record)
             text = self.last_message(record)
             if not items:
                 found = donewhen.draft_lines(text)
@@ -1025,7 +1057,7 @@ class Night:
             result = donewhen.verdict(items, donewhen.report_lines(text, len(items)))
         except Exception as error:  # a message that cannot be read must not stop the night
             self.say(f"helper {n:02d}: the 'done when' lines could not be read: {error}")
-            items = (self.settings.get("done_when") or {}).get(part.get("id")) or []
+            items = self.given_items(record)
             if items and reason == "finished":  # a verdict that cannot be read is not a pass
                 record["done_when"] = {"all_passed": False, "items": [
                     {"k": k, "item": item, "passed": None, "proof": ""} for k, item in enumerate(items, 1)]}
@@ -1310,14 +1342,27 @@ class Night:
                     taken = takenext.next_for(self.kit.copy, the_plan, tonight, running_parts(running),
                                               datetime.now(timezone.utc))
                 except handout.HandoutError as error:
-                    self.note(f"no part could be handed out: {error}")  # stand-in words (picks page)
+                    if str(error) not in self.handout_said:  # once for each message, not every round
+                        self.handout_said.add(str(error))
+                        self.note(f"no part could be handed out: {error}")  # stand-in words (picks page)
                     return None
                 if taken is None:
-                    return None if running else "no-parts"
+                    return None if running or self.left_in_plan(the_plan, tonight, running) else "no-parts"
                 self.start_helper(the_plan, taken["part"], programs[(n - 1) % len(programs)], taken)
                 continue
             self.start_helper(the_plan, ready[0], programs[(n - 1) % len(programs)])
         return None
+
+    def left_in_plan(self, the_plan: dict, tonight: dict, running: list) -> bool:
+        """Whether a takes-next run that has nothing to start must wait: another laptop may give a part back, a need may
+        merge, a person may hand one over (`takenext.anything_left`). A problem reading is a wait, said once."""
+        try:
+            return takenext.anything_left(self.kit.copy, the_plan, tonight, running_parts(running), datetime.now(timezone.utc))
+        except handout.HandoutError as error:
+            if str(error) not in self.handout_said:
+                self.handout_said.add(str(error))
+                self.note(f"no part could be handed out: {error}")  # stand-in words (picks page)
+            return True
 
     def tick(self) -> str | None:
         """One round of the loop. Returns the reason to stop, None to go on."""
@@ -1394,10 +1439,10 @@ class Night:
             self.mark_stopping(reason)  # no lock: a Start already building its helper is waited for below
         except Exception as problem:  # the mark must never keep the helpers from being stopped and the summary written
             self.say_mark_problem(problem)
-        if self.takes_next:
-            self.record_taking(ended=True)  # this laptop's turn is over: the others stop counting it now
         tried: set[int] = set()
         self.end_running(reason, tried)
+        if self.takes_next:
+            self.record_taking(ended=True)  # this laptop's turn is over: the others stop counting it now (after the helpers are stopped: a slow gatekeeper never delays that)
         try:
             self.check_refs()
         except Exception as problem:
@@ -1484,6 +1529,13 @@ def run_loop(run_root: Path) -> int:
             except Exception as problem:
                 try:
                     log(run, f"the stop check failed: {problem}")
+                except Exception:
+                    pass
+            try:
+                night.refresh_taking()  # here, not in `tick`: a long merge test must not let the Taking pass
+            except Exception as problem:
+                try:
+                    log(run, f"the Taking refresh failed: {problem}")
                 except Exception:
                     pass
 
