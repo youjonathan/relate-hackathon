@@ -288,6 +288,7 @@ JOIN_STEP_TEXT="Joining the team (in the project folder you ran this from if it 
 JOIN_SIGN_IN_TEXT="Open the app and sign in with GitHub as"   # stand-in words (picks page)
 JOIN_STOPPED_TEXT="Joining stopped. Read the line above, fix what it says, then paste the same line again: it carries on from here."   # stand-in words (picks page)
 
+# stand-in words (picks page): the Stopped: lines below
 check_join_options() {
     [ -n "$JOIN_CODE" ] || [ -z "$JOIN_GITHUB$JOIN_PERSON" ] || die "--github and --person only go with --join."
     [ -n "$JOIN_CODE" ] || return 0
@@ -330,6 +331,7 @@ main() {
         case "$1" in
             --dry) DRY=1 ;;
             --stop-after) shift; STOP_AFTER="${1:-0}" ;;
+            # stand-in words (picks page): the Stopped: lines of the --join, --github and --person options
             --join) [ $# -ge 2 ] || die "--join needs a code."; JOIN_CODE="$2"; shift ;;
             --join=*) JOIN_CODE="${1#--join=}"; [ -n "$JOIN_CODE" ] || die "--join needs a code." ;;
             --github) [ $# -ge 2 ] || die "--github needs a GitHub login."; JOIN_GITHUB="$2"; shift ;;
