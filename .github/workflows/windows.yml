@@ -1,0 +1,62 @@
+name: Windows
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  DO_NOT_TRACK: "1"
+  PYTHONUTF8: "1"
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      # A later piece replaces this step with the repo's own install.ps1.
+      - name: Install Python requirements into .venv
+        shell: pwsh
+        run: |
+          python -m venv .venv
+          .venv\Scripts\python -m pip install -r requirements.txt
+
+      # --noconftest: tests/conftest.py imports modules that are not Windows-ready yet.
+      - name: Windows tests
+        shell: pwsh
+        run: .venv\Scripts\python -m pytest -q -p no:cacheprovider --noconftest -rs tests/test_oscompat.py tests/test_secretstore.py
+
+      - name: Build the unsigned Windows installer
+        shell: pwsh
+        run: |
+          npm ci --prefix desktop
+          node desktop/build-win.js
+          npx --yes electron-builder@26.18.0 --win nsis --prepackaged desktop/out/win-app --config desktop/electron-builder.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer
+          path: desktop/out/installer/*.exe
+          retention-days: 7
+          if-no-files-found: error
