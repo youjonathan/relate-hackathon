@@ -19,7 +19,7 @@ import threading
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import changes, codexwake, demo, demostate, demotests, handoutheard, room, switches
+from . import changes, codexwake, demo, demostate, demotests, handoutauto, handoutheard, room, switches
 from . import sync as sync_mod
 from .client import MAX_LINE, PENDING_LOCK_NAME, socket_address
 from .gatekeeper import Gatekeeper, GatekeeperError, Outcome
@@ -93,6 +93,7 @@ class AlwaysOn:
         self._wake_thread: threading.Thread | None = None  # started when the switch `wake` is first read on
         self._wake_lock = threading.Lock()
         self._room_thread: threading.Thread | None = None  # started when the switch `room` is first read on
+        self._handout_thread: threading.Thread | None = None  # started when the switch `orchestrator_decides` is first read on (with `talk`)
         # the demo tests' re-run (docs/always-on.md, "Running a demo test again"): `project` comes only from this
         # laptop's own command line, never from a record; the room reading (`_room_transcripts`) finds Claude Code's
         # transcript folders from it too
@@ -265,6 +266,7 @@ class AlwaysOn:
                                "brought": counts, "arrivals": sum(counts.values())}
             self._ensure_wake_thread()
             self._ensure_room_thread()
+            self._ensure_handout_thread()
             self.wake_now.set()
             self._ensure_tests_thread()
             self.tests_now.set()
@@ -763,6 +765,7 @@ class AlwaysOn:
             self._threads.append(t)
         self._ensure_wake_thread()
         self._ensure_room_thread()
+        self._ensure_handout_thread()
         self._ensure_tests_thread()
         self.tests_now.set()
 
@@ -854,6 +857,29 @@ class AlwaysOn:
             t.start()
             self._threads.append(t)
 
+    def handout_tick(self) -> None:
+        """One round of All-Nighter handing parts to free helpers itself (`handoutauto.tick`, docs/handout.md), run by
+        the `gatekeeper-handout` thread every `handoutauto.EVERY_SECONDS` after the room tick and only with the switches
+        `orchestrator_decides` and `talk` on. A failure logs one line and never stops `up`."""
+        try:
+            handoutauto.tick(self.copy.root, _now(), self.project)
+        except Exception as e:
+            print(f"warning: handing parts out did not finish ({type(e).__name__}: {e})", file=sys.stderr, flush=True)
+
+    def _handout_loop(self) -> None:
+        while not self.stop_event.wait(handoutauto.EVERY_SECONDS):
+            if handoutauto.enabled(self.copy.root):
+                self.handout_tick()
+
+    def _ensure_handout_thread(self) -> None:
+        with self._wake_lock:
+            if self._handout_thread is not None or self.stop_event.is_set() or not handoutauto.enabled(self.copy.root):
+                return
+            t = threading.Thread(target=self._handout_loop, name="gatekeeper-handout", daemon=True)
+            self._handout_thread = t
+            t.start()
+            self._threads.append(t)
+
     def stop(self) -> None:
         """Finish the requests in hand, close the gatekeeper cleanly, remove the socket and
         write the state file once more with `up` false."""
@@ -871,7 +897,7 @@ class AlwaysOn:
         with self._cond:
             self._cond.wait_for(lambda: self._busy == 0, STOP_WAIT)
         for t in self._threads:
-            if t.name in ("gatekeeper-sync", "gatekeeper-wake", "gatekeeper-room", "gatekeeper-demo-tests"):
+            if t.name in ("gatekeeper-sync", "gatekeeper-wake", "gatekeeper-room", "gatekeeper-handout", "gatekeeper-demo-tests"):
                 t.join(STOP_WAIT)
         error = None
         try:

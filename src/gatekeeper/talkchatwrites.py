@@ -15,7 +15,7 @@ import threading
 import time
 from datetime import datetime, timezone
 
-from . import assistant, client, decided, handout, invites, invitetalk, questiondraft, queuestate, switches, talknext, talkchat, talkrecords
+from . import assistant, client, decided, handout, handoutauto, invites, invitetalk, questiondraft, queuestate, switches, talknext, talkchat, talkrecords
 from .appwrites import WriteError
 from .pagedata import PageDataError
 
@@ -139,7 +139,7 @@ class TalkChatWrites:
             except Exception:   # a reading that cannot be read leaves the order as it was, with every reading unknown
                 rooms = []
         return talkchat.Inputs(
-            rooms=rooms, tools={h["id"]: h.get("tool") for h in helpers},
+            rooms=rooms, tools={h["id"]: h.get("tool") for h in helpers}, auto=handoutauto.enabled(self.root),
             person=self.person, turns=turns, state=cstate, found=found, news=news,
             take=talkchat.take_part(helpers, event, held, versions, cstate["held"]), handed=talkchat.handed_of(held, titles),
             people=self._team_people(), decided=self._decided(data), asks=asks, invites=listed), helpers, held, nstate
