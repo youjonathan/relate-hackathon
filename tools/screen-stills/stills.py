@@ -566,6 +566,9 @@ def run_assistant(args):
             say("Took %s (#/product, Talk open on Team: the pasted team chat sent, Talk's answer showing)." % path)
             wait_until(lambda: notes_newest(port), "the assistant's first Notes edit", 90, 0.3)
             # a chat that changes the product: Talk drafts the change and opens it in New change
+            # the stills copy has no passkey made for this address, so New change would open on its "Make a passkey" box; the picture shows the screen
+            # as it is for a person already admitted (nothing is signed)
+            page.route("**/api/passkey", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps({"person": "jonathan", "state": "admitted"})))
             page.evaluate("(h) => { location.hash = h; }", "#/product")
             settled(page, {"sel": [".pr-lists"]}, "product (for the draft)")
             talk_dock(page, True)   # the chat is open already after the first ask; this opens it only if a screen change folded it away
