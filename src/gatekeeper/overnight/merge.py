@@ -567,7 +567,7 @@ def _recover_half_merge(tree: Path) -> str | None:
 
 def try_merge(integration_worktree: Path, branch: str, test_cmd: str | None, timeout_min: int, log_path: Path,
               locked: bool = False, start: str | None = None, expected_token: bool | None = None,
-              shallow_file: str | None = None, poll=None, copy=None) -> dict:
+              shallow_file: str | None = None, poll=None, copy=None, test_slot=None) -> dict:
     """`_try_merge` under `merge_lock` (blocking, held for the whole merge), so two merges into one run's
     branch (the runner's and the app's Merge click) never overlap. With `locked=True` the caller already
     holds `merge_lock` for that worktree and it is not taken again. Once the lock is held, a merge left half
@@ -591,7 +591,7 @@ def try_merge(integration_worktree: Path, branch: str, test_cmd: str | None, tim
             return moved
         try:
             result = _try_merge(tree, branch, test_cmd, timeout_min, log_path, start, bool(expected_token), shallow_file,
-                                poll, copy)
+                                poll, copy, test_slot)
         finally:  # the test log is a file a helper can read
             if log_path:
                 safety.hide_in_file(log_path, copy or safety._kit_copy(tree))
@@ -609,7 +609,8 @@ def try_merge(integration_worktree: Path, branch: str, test_cmd: str | None, tim
 
 
 def _try_merge(integration_worktree: Path, branch: str, test_cmd: str | None, timeout_min: int, log_path: Path,
-               start: str | None = None, expected_token: bool = False, shallow_file: str | None = None, poll=None, copy=None) -> dict:
+               start: str | None = None, expected_token: bool = False, shallow_file: str | None = None, poll=None, copy=None,
+               test_slot=None) -> dict:
     """Merges `branch` (the commit it points at when the checks begin: it is looked up by name once, that commit
     is checked, and that same commit, never the name again, is merged) with --no-ff --no-commit, runs `test_cmd` (through the shell, in its own process
     group, with the time limit, under macOS's `sandbox-exec` when this computer has it; output to `log_path`),
@@ -629,7 +630,9 @@ def _try_merge(integration_worktree: Path, branch: str, test_cmd: str | None, ti
     command ran without `sandbox-exec` (then the reason says so), plus "card_question" and "card_why" when
     the refusal is one a person must look at: "card_why" is the words of the team's Rights line that applies
     (the token or a key in the history: the line `signin`, named in "card_line" so the run can use its own record's words) or "a call the run does not let a helper make" (the hooks' own
-    files changed), and "card_question" is one plain question."""
+    files changed), and "card_question" is one plain question. `test_slot` (switch `laptop_slots`), when given, is called
+    before the merge begins and returns a held full-test-run slot (`slots.take`), or None when the run stopped while it
+    waited: then nothing is merged; the slot is freed when the test command ends."""
     tree = Path(integration_worktree)
     if not test_cmd or not str(test_cmd).strip():
         return {"merged": False, "commit": None, "tests_passed": None, "reason": NO_TEST}
@@ -656,6 +659,23 @@ def _try_merge(integration_worktree: Path, branch: str, test_cmd: str | None, ti
         return _refused(TOKEN_REASON,
                         f"{branch} holds the stored Claude token in its history; it is not merged. Who removes it?",
                         _person_line("signin"), "signin")
+    slot = None
+    if test_slot is not None:
+        slot = test_slot()   # waits, with one blocking wait, while this laptop's full test runs are all going
+        if slot is None:
+            return {"merged": False, "commit": None, "tests_passed": None,
+                    "reason": SLOT_STOPPED}
+    try:
+        return _merge_and_test(tree, branch, tip, test_cmd, timeout_min, log_path, poll, copy)
+    finally:
+        if slot is not None:
+            slot.release()
+
+
+SLOT_STOPPED = "the run stopped while this merge waited for a free full-test-run slot, so nothing was merged"  # stand-in words (picks page)
+
+
+def _merge_and_test(tree: Path, branch: str, tip: str, test_cmd, timeout_min, log_path, poll, copy) -> dict:
     branch_ref = _git(tree, "symbolic-ref", "-q", "HEAD").stdout.strip() or None
     before = _head(tree)
     done = _git(tree, "merge", "--no-ff", "--no-commit", tip)

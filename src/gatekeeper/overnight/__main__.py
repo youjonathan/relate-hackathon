@@ -55,7 +55,9 @@ def build_parser() -> argparse.ArgumentParser:
     start.add_argument("--test-timeout", type=int, default=20, metavar="MIN", help="minutes the test command may take (default 20)")
     start.add_argument("--codex", action="store_true", help="also start Codex helpers")
     start.add_argument("--codex-only", action="store_true", help="only Codex helpers tonight (implies --codex; no Claude is needed)")
-    start.add_argument("--helpers", type=int, default=2, choices=range(1, 5), metavar="N", help="helpers at once, 1 to 4 (default 2)")
+    start.add_argument("--helpers", type=int, default=None, choices=range(1, 5), metavar="N",
+                       help="helpers at once, 1 to 4 (default 2; with the switch laptop_slots on, this laptop's own number, "
+                            "which is also the most a run may have)")
     start.add_argument("--model", default="claude-sonnet-5-5", metavar="M", help="the Claude model (default claude-sonnet-5-5)")
     start.add_argument("--idea", metavar="ID", help="the idea to read, when the project has more than one (default: the only one)")
     add_where(start)
@@ -86,6 +88,23 @@ def build_parser() -> argparse.ArgumentParser:
     done.add_argument("--idea", metavar="ID", help="the idea to read, when the project has more than one (default: the only one)")
     add_where(done)
 
+    # stand-in words (picks page)
+    laptop = commands.add_parser("laptop", help="show or set what helpers may use of this laptop (switch laptop_slots)")
+    laptop.add_argument("--helpers", type=int, metavar="N", help="helpers at once, 1 to 4 (default 2)")
+    laptop.add_argument("--browsers", type=int, metavar="N",
+                        help="helpers that may run a test browser or a server at once, 1 to 8 (default 2)")
+    laptop.add_argument("--test-runs", type=int, metavar="N", help="full test runs at once, 1 to 4 (default 1)")
+    laptop.add_argument("--load-line", type=float, metavar="X",
+                        help="the load line: the one-minute load average per core over which this laptop takes nothing new "
+                             "(default 1.5)")
+    add_where(laptop)
+
+    # stand-in words (picks page)
+    slot = commands.add_parser("slot", help="run one step in a slot of this laptop: a test browser or server, or a full test run")
+    slot.add_argument("kind", choices=("browser", "test"), help="browser (a test browser or a server) or test (a full test run)")
+    slot.add_argument("--home", required=True, metavar="DIR", help="the kit home whose slots to use")
+    slot.add_argument("step", nargs=argparse.REMAINDER, metavar="-- COMMAND", help="the command to run in the slot")
+
     inner = commands.add_parser("_run", help=argparse.SUPPRESS)
     inner.add_argument("run_dir", metavar="RUN_DIR")
     # a suppressed help still lists the name in some Python versions; drop its help line
@@ -95,7 +114,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 SWITCH = "overnight"
 SWITCHED_OFF = f"{DISPLAY} is switched off here (the switch {SWITCH} in src/gatekeeper/app/switches.json)"
-NEEDS_SWITCH = ("start", "parts", "done-when")   # status, stop and summary keep working so a run that was started can be watched
+NEEDS_SWITCH = ("start", "parts", "done-when", "laptop")   # status, stop and summary keep working so a run that was started can be watched
 
 
 def refuse_when_off(args) -> None:
@@ -116,9 +135,19 @@ def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     try:
-        from . import donewhen, runner, summary
+        from . import donewhen, runner, slots, summary
+        if args.command == "slot":
+            step = list(args.step)
+            if step and step[0] == "--":
+                step = step[1:]
+            try:
+                return slots.run_in_slot(Path(args.home), args.kind, step)
+            except slots.SlotError as error:
+                raise OvernightError(str(error)) from None
         if args.command in NEEDS_SWITCH:
             refuse_when_off(args)
+        if args.command == "laptop":
+            return runner.cmd_laptop(args)
         if args.command == "parts":
             return runner.cmd_parts(args)
         if args.command == "start":

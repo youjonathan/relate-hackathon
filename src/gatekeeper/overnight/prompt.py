@@ -59,6 +59,26 @@ def needs_person_lines(text: str) -> list[str]:
     return out
 
 
+# stand-in words (picks page)
+SLOT_BROWSER = ("This laptop runs only a few test browsers and servers at once. Start every test browser and every server "
+                "through this command, which waits for a free slot, runs your command and frees the slot when it ends "
+                "(put your own command after it):")
+SLOT_HEADLESS = ("Start every browser headless, never as a visible window: no --headed flag, no headless=False, "
+                 "and never `open` a browser app.")
+SLOT_TEST = ("This laptop runs only one full test run at a time. Run the whole test command through this command, "
+             "which waits for its turn (a single test file you may run directly):")
+
+
+def slot_lines(slot_words: dict, test_command: str | None) -> list[str]:
+    """What a helper hears about this laptop's slots (switch `laptop_slots`): the browser command and the test command."""
+    out: list[str] = []
+    if slot_words.get("browser"):
+        out += [SLOT_BROWSER, slot_words["browser"] + " <your command>", SLOT_HEADLESS]
+    if slot_words.get("test"):
+        out += [SLOT_TEST, slot_words["test"] + " " + (test_command or "<the test command>")]
+    return out
+
+
 def helper_prompt(part: dict, version: dict, program: str, claim_command: str | None,
                   test_command: str | None, done_when: list[str] | None = None,
                   rights: dict | None = None) -> str:
@@ -87,6 +107,9 @@ def helper_prompt(part: dict, version: dict, program: str, claim_command: str | 
     ]
     if test_command:
         lines.append(f"Check your work with this command before you end: {test_command}")
+    slot_words = part.get("slots") or {}
+    if slot_words.get("browser") or slot_words.get("test"):
+        lines += ["", *slot_lines(slot_words, test_command)]
     if claim_command:
         lines += ["", "First, before anything else, run this command exactly as written. It records that you are working on this part:",
                   claim_command]
