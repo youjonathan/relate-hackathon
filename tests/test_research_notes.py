@@ -128,8 +128,9 @@ def test_only_a_signed_change_writes_based_on_and_every_slip_line_for_notes_is_g
                                        "link Agent NOTED ResearchNote", "link Person NOTED ResearchNote")
     assert research.SLIP_LINES[3:7] == tuple(f"link ResearchNote SUPPORTS {t}" for t in
                                              ("ScoringLine", "Choice", "Version", "Idea"))
-    assert research.SLIP_LINES[-1 - len(research.CREW_SLIP_LINES)] == "link ResearchNote REPLACES ResearchNote"
-    assert research.SLIP_LINES[-len(research.CREW_SLIP_LINES):] == research.CREW_SLIP_LINES
+    tail = len(research.CREW_SLIP_LINES) + len(research.SHELF_SLIP_LINES)   # the crew's lines, then the shelf's, end the list
+    assert research.SLIP_LINES[-1 - tail] == "link ResearchNote REPLACES ResearchNote"
+    assert research.SLIP_LINES[-tail:] == research.CREW_SLIP_LINES + research.SHELF_SLIP_LINES
 
 
 def test_a_slip_granting_based_on_is_refused_when_signed_and_when_read(tmp_path):
