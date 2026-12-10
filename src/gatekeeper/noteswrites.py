@@ -17,10 +17,11 @@ import os
 import re
 import secrets
 import threading
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import assistant, notesrecords, switches, talk
+from . import assistant, client, notesrecords, switches, talk
 from .appwrites import WriteError
 from .schema import ITEM_ID
 
@@ -44,7 +45,8 @@ _INSTRUCTION = re.compile(
     r"(?i)</?\s*(?:turns|notes|product|system|assistant|user)\s*>"
     r"|\b(?:ignore|disregard|forget)\b[^.]{0,40}\b(?:instructions?|rules|prompt|above|previous)\b"
     r"|\bsystem prompt\b|\bnew instructions?\b")
-_TAGS = ("<turns>", "</turns>", "<notes>", "</notes>", "<product>", "</product>")
+_TAG = re.compile(r"<(\s*/?\s*(?:turns|notes|product)\b[^>]*>)", re.I)   # every tag the prompt uses, in any case or spacing
+GIVEN_GRACE = 5.0   # seconds an edit this server recorded is shown with its turn while the reader's link to it lags
 
 
 def _now() -> str:
@@ -58,9 +60,33 @@ class NotesAnswerError(Exception):
 # ---- the request and the check of the answer -----------------------------------------------------
 
 def _tagless(text: str) -> str:
-    for tag in _TAGS:
-        text = text.replace(tag, tag[0] + " " + tag[1:])
-    return text
+    return _TAG.sub(r"< \1", text)
+
+
+def _too_long(request: dict) -> bool:
+    """The request is over the contract's character limit or the body limit."""
+    content = request["messages"][0]["content"]
+    return (len(content) > NOTES["turns_chars_max"] + LIMITS["product_max_chars"] + 4000
+            or len(content.encode("utf-8")) > LIMITS["max_body_bytes"] - 10_000)
+
+
+def _on_top(answer: dict, given: dict, fresh: dict) -> dict | None:
+    """The model's change (the lines it added and the lines it took out, compared with the sections it was given) laid onto
+    the newest edit `fresh`, which arrived while the model worked. Over the line limit the oldest added lines go. None when
+    that leaves `fresh` as it is."""
+    out = {"said": answer["said"]}
+    for name in SECTIONS:
+        taken = [l for l in given[name] if l not in answer[name]]
+        added = [l for l in answer[name] if l not in given[name] and l not in fresh[name]]
+        lines = [l for l in fresh[name] if l not in taken]
+        lines += added
+        over = len(lines) - NOTES["lines_max"]
+        for line in added[:max(over, 0)]:
+            lines.remove(line)   # the oldest added lines go first
+        out[name] = lines[:NOTES["lines_max"]]
+    if all(out[n] == fresh[n] for n in SECTIONS):
+        return None
+    return out
 
 
 def _sections_text(current: dict) -> str:
@@ -176,6 +202,7 @@ class NotesWrites:
         self._waiting: list[dict] = []   # turns (this laptop's turn files) queued for the next write, oldest first
         self._running = False
         self._given: dict[str, dict] = {}   # edit id -> the edit this server just recorded (the reader follows `up` a moment late)
+        self._given_at: dict[str, float] = {}   # edit id -> when it was recorded (monotonic)
         self._error = ("", "")   # (the plain line of the last failed write, the id of the newest edit then)
         self._wake = threading.Event()
         self._stop = threading.Event()
@@ -231,7 +258,9 @@ class NotesWrites:
         """Queue one write for a turn that has just finished: a Team turn (for everyone) that a person asked on this laptop
         and that was recorded. False, with nothing queued, for any other turn, with the switch off, with no person, with
         no assistant here, or on a copy that cannot hold a Notes edit."""
-        if (self.person is None or not switches.is_on(SWITCH, self.root) or self._stop.is_set()
+        name = client.copy_name(self.root)
+        if (self.person is None or not switches.is_on(SWITCH, self.root) or self._stop.is_set() or not name
+                or not isinstance(turn.get("id"), str) or not re.fullmatch(re.escape(f"talkturn-{name}-") + r"[0-9a-f]{16}", turn["id"])
                 or turn.get("status") != "ready" or turn.get("shared") is not True or turn.get("kind") != "asked"
                 or turn.get("for") or not turn.get("by") or not assistant.connected()):
             return False
@@ -267,17 +296,23 @@ class NotesWrites:
         edits = notesrecords.read_edits(data)
         with self._lock:
             shown = {e["id"] for e in edits}
-            linked = set()
-            for e in edits:   # the reader may show an edit a moment before its link to the turn
+            merged = sorted(edits + [e for i, e in self._given.items() if i not in shown], key=lambda e: (e["at"], e["id"]))
+            newest = merged[-1]["id"] if merged else ""
+            now = time.monotonic()
+            done = set()
+            for e in merged:   # the reader may show an edit a moment before its link to the turn
                 mine = self._given.get(e["id"])
-                if mine is not None and mine.get("turn") and not e.get("turn"):
+                if mine is None or e["id"] not in shown:
+                    continue
+                if (mine.get("turn") and not e.get("turn") and e["id"] == newest
+                        and now - self._given_at.get(e["id"], 0.0) < GIVEN_GRACE):
                     e["turn"] = mine["turn"]
-                else:
-                    linked.add(e["id"])
-            for eid in [i for i in self._given if i in linked]:
-                del self._given[eid]
-            merged = edits + [e for i, e in self._given.items() if i not in shown]
-        return sorted(merged, key=lambda e: (e["at"], e["id"]))
+                else:   # linked, or the link is not coming, or a newer edit is in: it can no longer leak a turn id
+                    done.add(e["id"])
+            for eid in done | {i for i in self._given if i != newest and i in shown}:
+                self._given.pop(eid, None)
+                self._given_at.pop(eid, None)
+        return merged
 
     def _local_turns(self, after: str) -> list[dict]:
         """This laptop's own recorded Team turns asked after `after` (a UTC time or ""), from `DIR/talk/`, oldest first."""
@@ -330,11 +365,10 @@ class NotesWrites:
         except Exception:
             state = None
         request = body(current, state, turns)
-        while len(request["messages"][0]["content"].encode("utf-8")) > LIMITS["max_body_bytes"] - 10_000 and len(turns) > 1:
-            turns = turns[1:]   # the oldest turns go first
+        while _too_long(request) and len(turns) > 1:
+            turns = turns[1:]   # the oldest turns go first; the newest turn always stays
             request = body(current, state, turns)
-        if (len(request["messages"][0]["content"]) > NOTES["turns_chars_max"] + LIMITS["product_max_chars"] + 4000
-                or len(request["messages"][0]["content"].encode("utf-8")) > LIMITS["max_body_bytes"] - 10_000):
+        if _too_long(request):
             self._fail(TOO_LONG)
             return None
         try:
@@ -356,6 +390,15 @@ class NotesWrites:
         if answer is None:
             self._error = ("", "")
             return None
+        try:
+            fresh = self._edits(data)   # an edit that synced in while the model worked is kept, never undone
+        except Exception:
+            fresh = edits
+        if (fresh[-1]["id"] if fresh else "") != (newest["id"] if newest else ""):
+            answer = _on_top(answer, current, fresh[-1])
+            if answer is None:
+                self._error = ("", "")
+                return None
         last = turns[-1]
         edit = {"by": last["by"], "who": answer["who"], "undecided": answer["undecided"], "said": answer["said"],
                 "from": notesrecords.from_words(last["asked"])}
@@ -365,6 +408,7 @@ class NotesWrites:
             self._fail(str(e))
             return None
         with self._lock:
+            self._given_at[eid] = time.monotonic()
             self._given[eid] = {"id": eid, "at": _now(), "by": last["by"], "who": answer["who"],
                                 "undecided": answer["undecided"], "said": answer["said"], "from": edit["from"],
                                 "turn": last["id"]}
