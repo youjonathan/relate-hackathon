@@ -25,8 +25,15 @@
   var SECOND_LINES = ['Not heard yet', 'Cannot hear', 'Not heard for 99 h 59 min', 'Heard it, stopped after 99 h 59 min', 'Heard it, warned after 99 h 59 min', 'Heard it, carried on after 99 h 59 min'];
   var DOT_W = 13;   // the 8 px dot and its 5 px gap before the second line
   var WORK = 0;          // search steps taken so far in this layout; the search stops starting new tries past WORK_LIMIT
-  var WORK_LIMIT = 40000;
-  var VARIANTS = 8, ROTATE = [0, 0, 6, -6, 0, 6, -6, 0], RING_ONE = [0.42, 0.42, 0.42, 0.42, 0.5, 0.5, 0.5, 0.36];   // the arrangements tried in turn (see build)
+  var WORK_LIMIT = 30000;
+  // the arrangements tried in turn (see build): the first ring's fraction, a turn in degrees, how the siblings start (null = the tree's own
+  // order, 'mirror', or a seed for a fixed shuffle) and whether marks may leave their sector for a label (relaxed: only ring neighbours bound them)
+  var VARIANTS = [
+    { one: 0.42, turn: 0, order: null, relaxed: false }, { one: 0.42, turn: 0, order: null, relaxed: true },
+    { one: 0.5, turn: 0, order: 4, relaxed: false }, { one: 0.5, turn: 0, order: null, relaxed: true },
+    { one: 0.42, turn: 0, order: 'mirror', relaxed: false }, { one: 0.42, turn: 6, order: 5, relaxed: false },
+    { one: 0.5, turn: -6, order: 6, relaxed: true }, { one: 0.36, turn: 0, order: 7, relaxed: true }
+  ];
   var LINES_ON = true;   // whether lines count against labels in the search (see solve)
   var OWN_MARK = 16, LINE_STEP = 3;   // a line is not counted against its own mark's label within 16 px of the mark; sample spacing
   var MIN_SIZE = { w: 700, h: 840 }, STEP = 40;   // the smallest size the layout is made for; below it the screen scales the drawing down
@@ -201,15 +208,15 @@
     list.forEach(function (n) { if (n.type !== 'helper') L = Math.max(L, ring[n.id]); });
     list.forEach(function (n) {
       n.ring = n.type === 'helper' ? 0 : ring[n.id];
-      n.f = n.type === 'helper' ? 1 : ringFraction(L, ring[n.id], RING_ONE[variant]);
+      n.f = n.type === 'helper' ? 1 : ringFraction(L, ring[n.id], VARIANTS[variant].one);
     });
     model.rings = L;
   }
 
   // how many pairs of drawn lines cross, with every mark at its place on the full-size ellipse (crossings within CROSS_NEAR px of an
   // end of either line do not count)
-  function crossings(model) {
-    model.list.forEach(function (n) { n.da = 0; place(model, n, 1); });
+  function crossings(model, final) {
+    if (!final) model.list.forEach(function (n) { n.da = 0; place(model, n, 1); });
     var cs = model.specs.map(function (sp) {
       var q = geometry(model, sp).q, pts = [], x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
       for (var i = 0; i <= 8; i++) {
@@ -273,14 +280,14 @@
   }
 
   // how far each mark may move along its ring for its label without passing a ring neighbour (half of the room beside it)
-  function ringLimits(arr, m) {
+  function ringLimits(arr, m, max) {
     var n = arr.length;
     if (m * n > 340) m = 340 / n;
     arr.forEach(function (a, i) {
-      if (n < 2) { a.lo = -MOVE_MAX; a.hi = MOVE_MAX; return; }
+      if (n < 2) { a.lo = -max; a.hi = max; return; }
       var prev = arr[(i + n - 1) % n], next = arr[(i + 1) % n];
       var gp = ((a.angle - prev.angle) % 360 + 360) % 360, gn = ((next.angle - a.angle) % 360 + 360) % 360;
-      a.lo = -Math.min(MOVE_MAX, Math.max(0, gp - m) / 2); a.hi = Math.min(MOVE_MAX, Math.max(0, gn - m) / 2);
+      a.lo = -Math.min(max, Math.max(0, gp - m) / 2); a.hi = Math.min(max, Math.max(0, gn - m) / 2);
     });
   }
 
@@ -299,7 +306,7 @@
     roots.forEach(function (id) { total += weight(id); });
     var u = Math.min(UNIT_MAX, 360 / Math.max(total + (roots.length > 1 ? roots.length * GAP_UNITS : 0), 1));
     var gap = roots.length > 1 ? (360 - total * u) / roots.length : 0;
-    var start = (roots.length > 1 ? -90 + gap / 2 : -90 - total * u / 2) + ROTATE[variant];
+    var start = (roots.length > 1 ? -90 + gap / 2 : -90 - total * u / 2) + VARIANTS[variant].turn;
     function lay(id, from) {
       var n = nodes[id], at = from;
       n.angle = norm(from + weight(id) * u / 2);
@@ -314,9 +321,10 @@
 
     var groups = [roots], evals = 0;
     Object.keys(tree.kids).sort().forEach(function (k) { if (tree.kids[k].length > 1) groups.push(tree.kids[k]); });
-    if (variant === 1) groups.forEach(function (g) { g.reverse(); });   // the second variant is the mirror image
-    else if (variant) groups.forEach(function (g, gi) {   // the later ones start from another order of the siblings
-      var rand = rng(variant * 104729 + gi * 7919 + g.length);
+    var order = VARIANTS[variant].order;
+    if (order === 'mirror') groups.forEach(function (g) { g.reverse(); });
+    else if (order) groups.forEach(function (g, gi) {
+      var rand = rng(order * 104729 + gi * 7919 + g.length);
       for (var i = g.length - 1; i > 0; i--) { var j = Math.floor(rand() * (i + 1)), t = g[i]; g[i] = g[j]; g[j] = t; }
     });
     assign();
@@ -350,14 +358,13 @@
       var f = arr[0].f, m = (arr[0].type === 'helper' ? MIN_PX.helper : MIN_PX.part) / (f * (model.C.rx + model.C.ry) / 2) * 180 / Math.PI;
       separate(arr, m);
       arr.sort(function (a, b) { return (norm(a.angle) - norm(b.angle)) || (a.id < b.id ? -1 : 1); });
-      ringLimits(arr, m);
+      ringLimits(arr, m, VARIANTS[variant].relaxed ? 30 : MOVE_MAX);
     });
-    model.list.forEach(function (n) {   // and never out of its own sector
+    if (!VARIANTS[variant].relaxed) model.list.forEach(function (n) {   // and never out of its own sector
       var d = norm(n.angle - n.sector.mid);
       n.lo = Math.min(0, Math.max(n.lo, n.sector.a0 + SECTOR_EDGE - n.sector.mid - d));
       n.hi = Math.max(0, Math.min(n.hi, n.sector.a1 - SECTOR_EDGE - n.sector.mid - d));
     });
-    model.cross = model.list.length > 2 ? crossings(model) : 0;
     model.list.forEach(function (n) { n.da = 0; });
   }
 
@@ -366,7 +373,7 @@
   // made clear the next of a fixed list is tried, and the arrangement with the fewest crossings, then overlaps, is kept
   function build(graph, version, measure, size) {
     var best = null;
-    for (var v = 0; v < VARIANTS; v++) {
+    for (var v = 0; v < VARIANTS.length; v++) {
       var m = buildVariant(graph, version, measure, size, v);
       if (!best || m.cross < best.cross || (m.cross === best.cross && (m.hard < best.hard || (m.hard === best.hard && m.overlaps < best.overlaps)))) best = m;
       if (best.cross === 0 && best.overlaps === 0) break;
@@ -438,6 +445,7 @@
     arrange(model, variant);
     solve(model);
     segments(model);
+    model.cross = model.list.length > 2 ? crossings(model, true) : 0;
     return model;
   }
 
