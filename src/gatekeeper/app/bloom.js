@@ -29,11 +29,14 @@
   var WORK_EACH = 3000;   // the most one arrangement (variant) may use, so a hard first one does not take the budget of the others
   var LIMIT = WORK_LIMIT; // the work count the arrangement being made stops its search at
   var ANNEAL_STEPS = 1500;   // the random search's steps, when the first arrangements leave an overlap
-  // the arrangements tried in turn (see build): the first ring's fraction, a turn in degrees, and whether marks may leave their sector for a
-  // label (relaxed: only ring neighbours bound them); none of them changes the order of the marks round the centre
-  var VARIANTS = (typeof __V !== 'undefined' && __V) || [
-    { one: 0.42, turn: 0, relaxed: false }, { one: 0.42, turn: 0, relaxed: true },
-    { one: 0.5, turn: 0, relaxed: false }, { one: 0.5, turn: 0, relaxed: true }
+  // the arrangements tried in turn (see build): the first ring's fraction, a turn in degrees, whether marks may leave their sector for a label
+  // (relaxed: only ring neighbours bound them) and how much of the outer ring a helper's slot takes (more room for the wide labels); none of
+  // them changes the order of the marks round the centre
+  var VARIANTS = [
+    { one: 0.42, turn: 0, relaxed: false, hw: 1 }, { one: 0.42, turn: 0, relaxed: true, hw: 1 },
+    { one: 0.5, turn: -12, relaxed: true, hw: 2 }, { one: 0.5, turn: -6, relaxed: true, hw: 1.4 },
+    { one: 0.5, turn: 0, relaxed: false, hw: 1 }, { one: 0.42, turn: -12, relaxed: true, hw: 2 },
+    { one: 0.42, turn: 12, relaxed: true, hw: 1.4 }, { one: 0.5, turn: 132, relaxed: true, hw: 1 }
   ];
   var TAG_LINE = 13, TAG_CARD = 17, TAG_OFF = 4;   // a link tag stands this far (px) from every other line and from the card, and this far beside its own curve
   var OWN_MARK = 16, LINE_STEP = 3;   // a line is not counted against its own mark's label within 16 px of the mark; sample spacing
@@ -344,7 +347,7 @@
       if (id in wt) return wt[id];
       var n = nodes[id], k = tree.kids[id], w = 0;
       if (k && k.length) k.forEach(function (c) { w += weight(c); });
-      else w = n.type === 'helper' ? (variant.hw || 1) * (1 + Math.min(0.5, Math.max(0, (n.label.w - 160) / 200))) : 1.5;   // the room its label needs
+      else w = n.type === 'helper' ? variant.hw * (1 + Math.min(0.5, Math.max(0, (n.label.w - 160) / 200))) : 1.5;   // the room its label needs
       return (wt[id] = w);
     }
     var spin = 0;   // the whole drawing's turn, chosen so that helper labels fit the frame where they can
@@ -422,7 +425,6 @@
     for (var v = 0; v < VARIANTS.length; v++) {
       LIMIT = Math.min(cap, WORK + WORK_EACH);
       var m = buildVariant(graph, version, measure, size, VARIANTS[v]);
-      if (global.DBG) console.log(v, m.cross, m.hard, m.overlaps, WORK);
       if (better(m)) best = m;
       cap = Math.round(WORK_LIMIT * Math.min(1, WORK_MARKS / m.list.length));   // a step costs more the more marks there are
       if (clean() || WORK >= cap) break;
@@ -1151,7 +1153,7 @@
       marks.push({ id: n.id, type: n.type, name: n.name, x: n.x, y: n.y, f: n.f, part: n.part || null,
                    label: n.label.show ? { text: n.label.text, x: n.label.box.x, y: n.label.box.y, w: n.label.box.w, h: n.label.box.h, side: n.label.side, tag: n.label.tagText || null } : null });
     });
-    return { size: m.size, center: m.C, scale: m.scale, overlaps: m.overlaps, work: WORK, card: m.card, marks: marks, model: m,
+    return { size: m.size, center: m.C, scale: m.scale, overlaps: m.overlaps, hard: m.hard, work: WORK, card: m.card, marks: marks, model: m,
              lines: function (view) { return lines(m, view); }, furniture: m.furniture, helperIds: m.D.helpers.map(function (h) { return h.id; }) };
   }
 

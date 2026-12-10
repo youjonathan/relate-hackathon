@@ -84,6 +84,7 @@ for (const [name, graph] of cases) {
   test(`${name}: no label overlaps and nothing outside the area`, () => {
     const L = laid(graph);
     if (!DENSE.has(name)) assert.equal(L.overlaps, 0);
+    else assert.equal(L.hard, 0, 'overlaps of every kind but lines through labels');   // the dense plan may keep dim lines through labels, nothing else
     const labelled = L.marks.filter((m) => m.label);
     const edge = { x: 0, y: 0, w: SIZE.w, h: SIZE.h };
     const inside = (b) => b.x >= 0 && b.y >= 0 && b.x + b.w <= SIZE.w && b.y + b.h <= SIZE.h;
@@ -106,7 +107,10 @@ for (const [name, graph] of cases) {
 
   test(`${name}: no line runs through a label`, () => {
     const L = laid(graph), found = linesThroughLabels(L, viewFor(L));
-    if (DENSE.has(name)) assert.ok(found.length <= LINE_LEFT_IN_DENSE, found.join('\n'));
+    if (DENSE.has(name)) {   // up to six dim ("not affected") lines may pass through a label; a bright line (route, heard, waiting, late) never
+      assert.deepEqual(found.filter((f) => !f.startsWith('dim ')), []);
+      assert.ok(found.length <= LINE_LEFT_IN_DENSE, found.join('\n'));
+    }
     else assert.deepEqual(found, []);
     // the lines are drawn as they were when the layout counted them, in every state
     const all = {}; L.helperIds.forEach((id) => { all[id] = { kind: 'soon', line: 'x' }; });
@@ -533,7 +537,8 @@ function pathMoves(L, graph) {
 }
 function clean(name, graph, size, tolerateLines = 0) {
   const L = Bloom.layout(graph, { id: graph.version, sentence: SENTENCE }, measure, size), tag = `${name} at ${size.w}x${size.h}`;
-  assert.equal(L.overlaps, 0, `${tag}: overlaps`);
+  if (tolerateLines) assert.equal(L.hard, 0, `${tag}: overlaps of every kind but lines through labels`);
+  else assert.equal(L.overlaps, 0, `${tag}: overlaps`);
   const bad = [];
   const labelled = L.marks.filter((m) => m.label), inside = (b) => b.x >= 6 && b.y >= 52 && b.x + b.w <= size.w - 6 && b.y + b.h <= size.h - 56;
   labelled.forEach((a, i) => {
@@ -545,6 +550,7 @@ function clean(name, graph, size, tolerateLines = 0) {
   });
   assert.deepEqual(bad, [], tag);
   const through = linesThroughLabels(L, viewFor(L));
+  if (tolerateLines) assert.deepEqual(through.filter((f) => !f.startsWith('dim ')), [], `${tag}: a bright line through a label`);
   assert.ok(through.length <= tolerateLines, `${tag}: ${through.join('; ')}`);
   return L;
 }
@@ -588,7 +594,8 @@ test('adding a helper keeps the order of the other marks on each ring', () => {
       const f = m.type === 'helper' ? 1 : Math.round(m.f * 1000), a = Math.atan2(m.y - L.center.y, m.x - L.center.x);
       (by[f] = by[f] || []).push({ id: m.id, a });
     }
-    return Object.fromEntries(Object.entries(by).map(([f, list]) => [f, list.sort((p, q) => p.a - q.a).map((e) => e.id).filter((id) => id !== 'h9')]));
+    // rings are told apart by their rank (which ring), not by their fraction, which an arrangement may change
+    return Object.fromEntries(Object.keys(by).sort((p, q) => p - q).map((f, k) => [k, by[f].sort((p, q) => p.a - q.a).map((e) => e.id).filter((id) => id !== 'h9')]));
   };
   const rotate = (ids) => { const k = ids.indexOf(ids.slice().sort()[0]); return ids.slice(k).concat(ids.slice(0, k)); };
   const before = order(base), after = order(more);
