@@ -1,1 +1,90 @@
-/* The product drawn (docs/product-drawing.md): the 50/50 split on the Product screen. Piece "screen" fills this in. */
+/* The product drawn (docs/product-drawing.md): the 50/50 split on the Product screen, the text on the left and the drawing on the right.
+   Class names start with pd-. Colours and faces come from look.css; the amber is --attn, the selected look is --accent. */
+.pd{flex:1;display:grid;grid-template-columns:1fr 1fr;min-width:0;min-height:0;container-type:inline-size}
+
+/* ---- the left half ---- */
+.pd-text{padding:40px 36px 0 52px;display:flex;flex-direction:column;min-width:0;min-height:0;overflow-y:auto}
+.pd-name{font:var(--weight-heading) 34px/42px var(--font-heading);letter-spacing:-.012em;color:#F4F5FA}
+.pd-sent{font:var(--weight-heading) 21px/32px var(--font-heading);font-size-adjust:.496;color:#E9EBF3;margin-top:14px;text-wrap:pretty;max-width:34em}
+.pd-ver{font-size:12.5px;line-height:18px;color:var(--text3);margin-top:8px}
+.pd-lk{color:var(--text2);text-decoration:underline;text-decoration-color:rgba(166,171,186,.45);text-underline-offset:3px;cursor:pointer}
+.pd-lk:hover{color:var(--text)}
+.pd-lab{font:600 12px/16px var(--font-text);letter-spacing:.02em;color:var(--text3);margin:24px 0 6px}
+.pd-rows{display:flex;flex-direction:column}
+.pd-pr{display:grid;grid-template-columns:1fr auto;column-gap:16px;padding:11px 12px;margin:0 -12px;border-radius:9px;border:1px solid transparent;cursor:pointer;outline:none}
+.pd-pr:hover{background:rgba(255,255,255,.03)}
+.pd-pr:focus-visible{border-color:var(--accent)}
+.pd-t{font:600 14.5px/20px var(--font-text);color:#F1F3FA}
+.pd-d{font-size:13px;line-height:19px;color:var(--text2);margin-top:2px;text-wrap:pretty}
+.pd-w{display:flex;align-items:center;gap:7px;font-size:12.5px;line-height:18px;color:var(--text2);white-space:nowrap;align-self:start;padding-top:1px}
+.pd-av{display:inline-block;flex:none;width:20px;height:20px;border-radius:50%;background:#262a3a;color:var(--text2);font:700 10px/20px var(--font-text);text-align:center}
+.pd-pr.pd-on{background:rgba(91,108,240,.13);border-color:rgba(140,158,255,.45)}
+.pd-pr.pd-gap{border:1px dashed rgba(232,180,79,.6)}
+.pd-pr.pd-gap.pd-on{background:rgba(91,108,240,.13);border:1px dashed rgba(232,180,79,.85)}
+.pd-gapt{color:#F0C978;font-weight:600}
+.pd-nd{display:inline-block;flex:none;width:7px;height:7px;border-radius:50%;border:1.5px solid #F0C978}
+.pd-state{margin-left:8px;font:400 12px/16px var(--font-text);color:var(--text3)}
+.pd-pr.pd-wait .pd-t{color:var(--text2)}
+.pd-quiet{font-size:12.5px;line-height:19px;color:var(--text3);margin-top:auto;padding:14px 0 22px;border-top:1px solid var(--line);flex:none}
+.pd-quiet b{color:var(--text2);font-weight:600}
+.pd-quiet .pd-gapt{font-weight:400}
+.pd-qp{cursor:pointer}
+.pd-qp:hover,.pd-qp.pd-on{color:var(--accent)}
+.pd-dropped{color:var(--text3)}
+.pd-gone{text-decoration:line-through;text-decoration-color:rgba(125,128,138,.7);color:var(--text3)}
+.pd-top{flex:none}
+.pd-rows{flex:none}
+.pd-quiet:first-child{margin-top:auto}
+
+/* ---- the right half ---- */
+.pd-draw{display:flex;flex-direction:column;min-width:0;min-height:0;border-left:1px solid var(--line);position:relative;
+  background:radial-gradient(ellipse at 50% 55%,rgba(91,108,240,.10),transparent 65%)}
+.pd-stage{flex:1;min-height:0;display:flex;padding:28px 28px 8px}
+.pd-holder{flex:1;min-width:0;min-height:0;display:flex;align-items:center;justify-content:center;position:relative}
+.pd-quietmsg{font-size:13px;line-height:19px;color:var(--text3)}
+.pd-foot{flex:none;min-height:58px;padding:6px 28px 18px;display:flex;align-items:center;justify-content:space-between;gap:16px;font-size:12px;line-height:17px;color:var(--text3)}
+.pd-shows{min-width:0;display:flex;flex-direction:column;gap:3px}
+.pd-shows-t{color:var(--text3)}
+.pd-boxing{color:var(--text);font-size:13px;line-height:18px}
+.pd-boxing b{font-weight:600}
+.pd-count{color:var(--text3)}
+.pd-err{color:var(--stop)}
+.pd-acts{display:flex;align-items:center;gap:8px;flex:none}
+.pd-why-not{max-width:320px;text-align:right}
+.pd-frames{display:flex;align-items:center;gap:6px;color:var(--text3)}
+.pd-frame{height:24px;border-radius:6px;border:1px solid var(--line2);background-color:var(--raised);color:var(--text2);font:600 12px/16px var(--font-text);padding-left:8px}
+.pd-frame:focus-visible{outline:none;box-shadow:0 0 0 2px var(--panel),0 0 0 4px var(--accent)}
+.pd-draw:has(.pd-pic) .pd-stage{padding-top:20px}
+
+/* a person's picture, the boxes laid over it, and the parts not placed beside it */
+.pd-picwrap{display:flex;align-items:center;justify-content:center;gap:20px;width:100%;height:100%;min-height:0}
+.pd-picframe{position:relative;flex:none;max-width:100%;max-height:100%;border-radius:6px;box-shadow:0 18px 40px rgba(2,4,16,.45);width:100%;height:auto}
+.pd-pic{display:block;width:100%;height:100%}
+.pd-pic.pl2-wrap{display:block}
+.pd-pic .pl2-img{width:100%;height:100%;max-width:none}
+.pd-regions{position:absolute;inset:0;pointer-events:none}
+.pd-box{position:absolute;border:2px solid rgba(140,158,255,.55);border-radius:4px;pointer-events:auto;cursor:pointer;outline:none}
+.pd-box:hover{border-color:rgba(140,158,255,.9)}
+.pd-box-gap{border:2px dashed rgba(232,180,79,.9);background:rgba(232,180,79,.16)}
+.pd-box-on,.pd-box-on:hover{border:2px solid var(--accent);background:rgba(91,108,240,.2);box-shadow:0 0 0 4px var(--accentbg),0 0 22px rgba(140,158,255,.45)}
+.pd-box-gone{border-color:rgba(125,128,138,.7);border-style:dotted;background:rgba(0,0,0,.3);filter:grayscale(1)}
+.pd-regions-quiet{pointer-events:none}
+.pd-box-quiet{pointer-events:none;border-color:rgba(140,158,255,.8);background:rgba(91,108,240,.12)}
+.pd-btag{position:absolute;left:-2px;bottom:calc(100% + 6px);white-space:nowrap;font:600 10.5px/14px var(--font-text);color:#fff;background:var(--accent-fill);border-radius:6px;padding:3px 7px;box-shadow:0 4px 12px rgba(0,0,0,.35)}
+.pd-btag-gap{background:var(--attn);color:#1A1405}
+.pd-np{flex:none;width:150px;display:flex;flex-direction:column;gap:6px}
+.pd-nph{font:600 12px/16px var(--font-text);color:var(--text3)}
+.pd-npi{padding:8px 10px;border:1.5px dashed var(--line2);border-radius:8px;font-size:12.5px;line-height:17px;color:var(--text2);cursor:pointer}
+.pd-npi:hover{border-color:rgba(140,158,255,.5)}
+.pd-npi.pd-on{border-style:solid;border-color:var(--accent);background:rgba(91,108,240,.13);color:var(--text)}
+
+/* the Talk dock narrows the screen: the type steps down, the halves stay equal */
+@container (max-width:780px){
+  .pd-text{padding:28px 22px 0 28px}
+  .pd-name{font-size:28px;line-height:34px}
+  .pd-sent{font-size:17px;line-height:26px}
+  .pd-pr{grid-template-columns:1fr;row-gap:6px}
+  .pd-stage{padding:20px 14px 6px}
+  .pd-foot{padding:6px 16px 14px;flex-wrap:wrap}
+  .pd-np{width:110px}
+}
