@@ -9,10 +9,35 @@
   #fp { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
   button { font: inherit; padding: 0.55em 1.1em; border-radius: 8px; border: 1px solid #999; background: #f4f4f4; color: inherit; cursor: pointer; }
   [hidden] { display: none !important; }
-  @media (prefers-color-scheme: dark) { body { background: #1c1c1e; color: #eee; } code { background: #333; } button { background: #333; border-color: #666; } }
+  h2 { font-size: 18px; margin: 1em 0 0.3em; }
+  input[type=text] { font: inherit; width: 100%; box-sizing: border-box; padding: 0.5em 0.6em; border-radius: 8px; border: 1px solid #999; background: #fff; color: inherit; }
+  button.main { background: #0b5fd9; border-color: #0b5fd9; color: #fff; }
+  .small { font-size: 13px; color: #666; overflow-wrap: anywhere; }
+  .warn { color: #a05a00; }
+  #found { border: 1px solid #999; border-radius: 8px; padding: 0.2em 1em; margin: 1em 0; }
+  @media (prefers-color-scheme: dark) { body { background: #1c1c1e; color: #eee; } code { background: #333; } button { background: #333; border-color: #666; } button.main { background: #2a76e8; border-color: #2a76e8; } input[type=text] { background: #2a2a2c; border-color: #666; } .small { color: #aaa; } .warn { color: #ffb347; } }
 </style>
 <h1>No team copy on this Mac yet</h1>
 <p id="who" hidden></p>
+<!-- Joining in the app: shown only when the switch join_paths is on. stand-in words (picks page) for every line in this block. -->
+<div id="joinpaths" hidden>
+  <div id="found" hidden>
+    <h2>An invite for you</h2>
+    <p id="foundwho"></p>
+    <p id="foundowner" class="small"></p>
+    <p><button id="foundjoin" class="main">Join</button></p>
+    <p id="foundshared" class="small"></p>
+    <p id="foundlink" class="small"></p>
+    <p id="foundmsg" class="warn" hidden></p>
+  </div>
+  <h2>Join with a code</h2>
+  <p><label for="line">The line or code your owner sent you</label><br><input id="line" type="text" autocomplete="off" spellcheck="false"></p>
+  <p><button id="choose">Choose your project folder</button> <span id="folder" class="small"></span></p>
+  <p class="small">The project folder is optional: pick it if your AI helpers work in a folder.</p>
+  <p><button id="join" class="main">Join</button> <button id="signin" hidden>Sign in with GitHub</button></p>
+  <p id="joinmsg" class="warn" hidden></p>
+  <h2>Or use Terminal</h2>
+</div>
 <p>This app shows your team&rsquo;s page, but it finds no team copy on this Mac. In Terminal, stand in your team&rsquo;s project folder (the folder your AI helpers work in; type <code>cd </code> and drag the folder onto the window) and paste one of these:</p>
 <ul>
   <li>if you are the one who started the project: <code id="owner">~/Relate/start</code></li>
@@ -24,6 +49,64 @@
 <p>The steps for both are in <code>docs/desktop.md</code> in the Relate folder.</p>
 <script>
   const api = window.relateSetup;
+  const $ = (id) => document.getElementById(id);
+  // Joining in the app. stand-in words (picks page): each entry, until the owner picks the wording.
+  const WORDS = {
+    // stand-in words (picks page)
+    empty: 'Paste the line or the code the owner sent.',
+    // stand-in words (picks page)
+    failed: 'The app could not start the join. Try again.',
+    // stand-in words (picks page)
+    invitedAs: (name) => 'Your owner invited you as ' + name + '.',
+    // stand-in words (picks page)
+    ownerSays: 'From the invite, in the owner\u2019s own words: ',
+    // stand-in words (picks page)
+    link: 'Your owner links this folder to the team\u2019s folder, so the invite can reach you.',
+    // stand-in words (picks page)
+    noFolder: 'No folder chosen.',
+  };
+  let project = null;
+  let invite = null;
+  const say = (id, text) => { $(id).textContent = text || ''; $(id).hidden = !text; };
+  async function submit() {
+    const line = $('line').value.trim();
+    if (!line) { say('joinmsg', WORDS.empty); return; }
+    let r = null;
+    try { r = await api.joinLine(line, project); } catch (e) { r = null; }
+    if (r && r.ok === true) return;               // main shows the join page
+    say('joinmsg', (r && typeof r.reason === 'string' && r.reason) || WORDS.failed);
+    $('signin').hidden = !(r && r.signIn === true);
+  }
+  function paintInvite(r) {
+    invite = r && r.invite && typeof r.invite.file === 'string' ? r.invite : null;
+    $('found').hidden = !invite;
+    if (!invite) return;
+    $('foundwho').textContent = WORDS.invitedAs(String(invite.person));
+    say('foundowner', invite.owner ? WORDS.ownerSays + '\u201c' + String(invite.owner) + '\u201d' : '');
+    $('foundshared').textContent = r.shared || '';
+    $('foundlink').textContent = WORDS.link;
+  }
+  async function pollInvites() { try { paintInvite(await api.joinInvites()); } catch (e) {} setTimeout(pollInvites, 4000); }
+  async function startJoinPaths() {
+    let on = null;
+    try { on = await api.joinSwitches(); } catch (e) { on = null; }
+    if (!on || on.join_paths !== true) return;     // with the switch off the page is exactly as it was
+    $('joinpaths').hidden = false;
+    $('folder').textContent = WORDS.noFolder;
+    $('choose').onclick = async () => { try { const p = await api.joinChooseFolder(); if (typeof p === 'string' && p) { project = p; $('folder').textContent = p; } } catch (e) {} };
+    $('join').onclick = submit;
+    $('signin').onclick = () => api.joinSignIn();
+    $('foundjoin').onclick = async () => {
+      let r = null;
+      try { r = invite ? await api.joinFound(invite.file) : null; } catch (e) { r = null; }
+      if (!r || r.ok !== true) say('foundmsg', (r && typeof r.reason === 'string' && r.reason) || WORDS.failed);
+    };
+    let test = null;
+    try { test = await api.joinTestLine(); } catch (e) { test = null; }
+    if (typeof test === 'string' && test) { $('line').value = test; submit(); }
+    pollInvites();
+  }
+  startJoinPaths();
   api.state().then((s) => {
     const id = s.identity;
     if (!id) return;

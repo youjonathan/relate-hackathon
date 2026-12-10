@@ -321,7 +321,7 @@ def person_slip_text(name: str, key_b64: str, copy: str, passkey: str, credentia
     person signs on, the passkey lines, and only what a person adds beside a signed change.
     Parsed here, so a text that no copy could use is never returned (SlipError)."""
     if not isinstance(name, str) or not HELPER_NAME.fullmatch(name):
-        raise SlipError("a person's name here is a lowercase name like \"maya\" (letters, "
+        raise SlipError("a person's name here is a lowercase name like \"jonathan\" (letters, "
                         "digits and hyphens)")
     for value in (key_b64, copy, passkey, credential, origin):
         if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9_=:/.+-]*", value):
@@ -345,7 +345,7 @@ def github_slip_text(name: str, key_b64: str, copy: str, login: str, github_id: 
     carrier `key` and `copy` of the person's version N, switches an existing passkey person.
     Parsed here, so a text that no copy could use is never returned (SlipError)."""
     if not isinstance(name, str) or not HELPER_NAME.fullmatch(name):
-        raise SlipError("a person's name here is a lowercase name like \"maya\" (letters, "
+        raise SlipError("a person's name here is a lowercase name like \"jonathan\" (letters, "
                         "digits and hyphens)")
     for value in (key_b64, copy, login, github_id, github_key):
         if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9_=:/.+ -]*", value):

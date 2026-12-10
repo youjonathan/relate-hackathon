@@ -43,9 +43,9 @@ def answers(res):
 
 
 EXPECTED = {
-    "priya-claude-1": "stop", "theo-codex-1": "stop",
-    "priya-claude-2": "warning", "maya-opencode": "warning",
-    "theo-codex-2": "carry on",
+    "emma-claude-1": "stop", "matthew-codex-1": "stop",
+    "emma-claude-2": "warning", "jonathan-opencode": "warning",
+    "matthew-codex-2": "carry on",
 }
 
 
@@ -59,27 +59,27 @@ def test_every_read_query_starts_with_match():
 def test_current_version_and_choices(conn):
     assert [v["id"] for v in sorting.current_versions(conn)] == ["version-2"]
     live = {c["id"] for c in sorting.live_choices(conn)}
-    assert live == {"shift-matching", "dashboard", "reminders", "groundwork", "texts"}
+    assert live == {"history", "pins", "laptop-link", "groundwork", "keyboard-row"}
     assert {c["id"] for c in sorting.dropped_choices(conn, "version-2")} == {
-        "calendar-view", "drag-to-swap", "google-sign-in"}
+        "background-saver", "copy-alerts", "account-sign-in"}
 
 
 def test_the_example_answers(conn):
     res = sorting.sort_version(conn, "version-2")
     assert answers(res) == EXPECTED
     by = {a["id"]: a for a in res["agents"]}
-    assert res["version"]["signer"] == "Maya"
-    assert res["version"]["sentence"] == "Volunteers sign up by text message, not in an app."
+    assert res["version"]["signer"] == "Jonathan"
+    assert res["version"]["sentence"] == "You paste earlier copies from the keyboard, not from an app."
     # warnings say which way and name the file or the needed choice
-    why = by["priya-claude-2"]["why"]
-    assert {w["way"] for w in why} == {"shared file"} and {w["file"] for w in why} == {"app.py"}
-    assert {d["choice"] for w in why for d in w["dropped"]} == {"drag-to-swap", "google-sign-in"}
-    assert [(w["way"], w["needed"]) for w in by["maya-opencode"]["why"]] == [("needs", "google-sign-in")]
-    assert by["priya-claude-1"]["works"][0]["title"] == "Drag-to-swap"
+    why = by["emma-claude-2"]["why"]
+    assert {w["way"] for w in why} == {"shared file"} and {w["file"] for w in why} == {"clipboard.py"}
+    assert {d["choice"] for w in why for d in w["dropped"]} == {"copy-alerts", "account-sign-in"}
+    assert [(w["way"], w["needed"]) for w in by["jonathan-opencode"]["why"]] == [("needs", "account-sign-in")]
+    assert by["emma-claude-1"]["works"][0]["title"] == "Copy alerts"
     # heard
-    assert {a["id"] for a in res["agents"] if not a["heard"]} == {"theo-codex-1", "maya-opencode"}   # OpenCode has no hooks: it never hears
-    assert by["theo-codex-2"]["heard_at"] == "2026-11-28T11:02:07Z"
-    assert by["theo-codex-1"]["heard_at"] is None
+    assert {a["id"] for a in res["agents"] if not a["heard"]} == {"matthew-codex-1", "jonathan-opencode"}   # OpenCode has no hooks: it never hears
+    assert by["matthew-codex-2"]["heard_at"] == "2026-11-28T11:02:07Z"
+    assert by["matthew-codex-1"]["heard_at"] is None
     assert res["coverage"] == {"with_work": 5, "sorted": 5, "heard": 3}
 
 
@@ -89,32 +89,32 @@ def test_paths(conn):
     def ids(a):
         return [i["id"] for i in by[a]["path"]["items"]], [l["link"] for l in by[a]["path"]["links"]]
 
-    assert ids("priya-claude-1") == (
-        ["version-2", "calendar-view", "drag-to-swap", "work-drag-to-swap", "priya-claude-1"],
+    assert ids("emma-claude-1") == (
+        ["version-2", "background-saver", "copy-alerts", "work-copy-alerts", "emma-claude-1"],
         ["DROPS", "PART_OF", "SERVES", "TOOK"])
-    assert ids("theo-codex-1") == (
-        ["version-2", "google-sign-in", "work-google-sign-in", "theo-codex-1"], ["DROPS", "SERVES", "TOOK"])
-    assert ids("priya-claude-2") == (
-        ["version-2", "google-sign-in", "work-google-sign-in", "file-app-py", "work-dashboard", "priya-claude-2"],
+    assert ids("matthew-codex-1") == (
+        ["version-2", "account-sign-in", "work-account-sign-in", "matthew-codex-1"], ["DROPS", "SERVES", "TOOK"])
+    assert ids("emma-claude-2") == (
+        ["version-2", "account-sign-in", "work-account-sign-in", "file-clipboard-py", "work-pins", "emma-claude-2"],
         ["DROPS", "SERVES", "CHANGED", "CHANGED", "TOOK"])
-    assert ids("maya-opencode") == (
-        ["version-2", "google-sign-in", "reminders", "work-reminders", "maya-opencode"],
+    assert ids("jonathan-opencode") == (
+        ["version-2", "account-sign-in", "laptop-link", "work-laptop-link", "jonathan-opencode"],
         ["DROPS", "NEEDS", "SERVES", "TOOK"])
-    assert ids("theo-codex-2") == (
-        ["version-2", "shift-matching", "work-shift-matching", "theo-codex-2"], ["PART_OF", "SERVES", "TOOK"])
+    assert ids("matthew-codex-2") == (
+        ["version-2", "history", "work-history", "matthew-codex-2"], ["PART_OF", "SERVES", "TOOK"])
     # every link is drawn in its real direction
-    first = by["priya-claude-1"]["path"]["links"]
-    assert (first[1]["from"], first[1]["to"]) == ("drag-to-swap", "calendar-view")
+    first = by["emma-claude-1"]["path"]["links"]
+    assert (first[1]["from"], first[1]["to"]) == ("copy-alerts", "background-saver")
 
 
 def test_several_works_take_the_most_serious_answer(conn):
-    conn.execute("MATCH (a:Agent {id: 'theo-codex-2'}) CREATE (a)-[:TOOK]->(:Work {id: 'extra', title: 'extra'})"
+    conn.execute("MATCH (a:Agent {id: 'matthew-codex-2'}) CREATE (a)-[:TOOK]->(:Work {id: 'extra', title: 'extra'})"
                  "-[:SERVES]->(:Choice {id: 'x'})")
-    conn.execute("MATCH (w:Work {id: 'extra'}), (c:Choice {id: 'google-sign-in'}) CREATE (w)-[:SERVES]->(c)")
+    conn.execute("MATCH (w:Work {id: 'extra'}), (c:Choice {id: 'account-sign-in'}) CREATE (w)-[:SERVES]->(c)")
     res = sorting.sort_version(conn, "version-2")
-    a = {x["id"]: x for x in res["agents"]}["theo-codex-2"]
+    a = {x["id"]: x for x in res["agents"]}["matthew-codex-2"]
     assert a["answer"] == "stop"
-    assert {w["id"] for w in a["works"]} == {"work-shift-matching", "extra"}
+    assert {w["id"] for w in a["works"]} == {"work-history", "extra"}
 
 
 def test_a_replaced_version_cannot_be_sorted(conn):
@@ -126,20 +126,20 @@ def test_a_replaced_version_cannot_be_sorted(conn):
 
 def test_what_if_leaves_the_graph_exactly_as_it_was(conn):
     before = snapshot(conn)
-    res = sorting.what_if(conn, "version-2", "no dashboard for now", ["dashboard"])
+    res = sorting.what_if(conn, "version-2", "no pins for now", ["pins"])
     assert snapshot(conn) == before
     assert conn.autocommit is True
     assert res["draft"] and res["version"]["id"] == sorting.DRAFT_ID
     assert answers(res) == {
-        "priya-claude-1": "stop", "theo-codex-1": "stop", "priya-claude-2": "stop",
-        "maya-opencode": "warning", "theo-codex-2": "carry on"}
+        "emma-claude-1": "stop", "matthew-codex-1": "stop", "emma-claude-2": "stop",
+        "jonathan-opencode": "warning", "matthew-codex-2": "carry on"}
     by = {x["id"]: x for x in res["agents"]}
-    assert by["priya-claude-1"]["why"][0]["fate"] == {"kind": "dropped", "version": "version-2"}
-    assert by["priya-claude-2"]["why"][0]["fate"] == {"kind": "dropped", "version": sorting.DRAFT_ID}
-    assert [(w["way"], w["needed"]) for w in by["maya-opencode"]["why"]] == [("needs", "google-sign-in")]
-    assert [i["id"] for i in by["theo-codex-1"]["path"]["items"]] == [
-        sorting.DRAFT_ID, "version-2", "google-sign-in", "work-google-sign-in", "theo-codex-1"]
-    assert [l["link"] for l in by["theo-codex-1"]["path"]["links"]] == ["REPLACES", "DROPS", "SERVES", "TOOK"]
+    assert by["emma-claude-1"]["why"][0]["fate"] == {"kind": "dropped", "version": "version-2"}
+    assert by["emma-claude-2"]["why"][0]["fate"] == {"kind": "dropped", "version": sorting.DRAFT_ID}
+    assert [(w["way"], w["needed"]) for w in by["jonathan-opencode"]["why"]] == [("needs", "account-sign-in")]
+    assert [i["id"] for i in by["matthew-codex-1"]["path"]["items"]] == [
+        sorting.DRAFT_ID, "version-2", "account-sign-in", "work-account-sign-in", "matthew-codex-1"]
+    assert [l["link"] for l in by["matthew-codex-1"]["path"]["links"]] == ["REPLACES", "DROPS", "SERVES", "TOOK"]
     assert res["coverage"] == {"with_work": 5, "sorted": 5, "heard": 0}
     # still usable, and the real answers are unchanged
     assert answers(sorting.sort_version(conn, "version-2")) == EXPECTED
@@ -148,7 +148,7 @@ def test_what_if_leaves_the_graph_exactly_as_it_was(conn):
 def test_what_if_drops_a_nested_choice_and_rolls_back_after_an_error(conn):
     before = snapshot(conn)
     with pytest.raises(ValueError):
-        sorting.what_if(conn, "version-2", "", ["dashboard"])
+        sorting.what_if(conn, "version-2", "", ["pins"])
     with pytest.raises(ValueError):
         sorting.what_if(conn, "version-2", "x", ["no-such-choice"])
     # an error from inside the batch still rolls it back
@@ -156,11 +156,11 @@ def test_what_if_drops_a_nested_choice_and_rolls_back_after_an_error(conn):
     sorting.sort_version = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom"))
     try:
         with pytest.raises(RuntimeError):
-            sorting.what_if(conn, "version-2", "x", ["dashboard"])
+            sorting.what_if(conn, "version-2", "x", ["pins"])
     finally:
         sorting.sort_version = real
     assert snapshot(conn) == before and conn.autocommit is True
-    sorting.what_if(conn, "version-2", "x", ["reminders", "texts"])
+    sorting.what_if(conn, "version-2", "x", ["laptop-link", "keyboard-row"])
     assert snapshot(conn) == before
 
 
@@ -295,9 +295,9 @@ def test_speed_with_one_file_changed_by_every_work():
     conn = relate.connect(":memory:")
     try:
         last = _big_graph(conn)
-        conn.execute("CREATE (:File {id: 'app', path: 'app.py'})")
+        conn.execute("CREATE (:File {id: 'app', path: 'clipboard.py'})")
         conn.execute("MATCH (w:Work), (f:File {id: 'app'}) CREATE (w)-[:CHANGED]->(f)")
-        res = _timed(conn, last, "app.py changed by all 500 works, about half serving choices that are not live")
+        res = _timed(conn, last, "clipboard.py changed by all 500 works, about half serving choices that are not live")
         warned = [a for a in res["agents"] if a["answer"] == "warning"]
         assert warned and all(a["path"] for a in warned)
     finally:
@@ -315,7 +315,7 @@ def test_speed_with_a_layered_needs_graph():
         conn.execute("UNWIND $ids AS i MATCH (ch:Choice {id: i}), (v:Version {id: 'version-2'}) "
                      "CREATE (ch)-[:PART_OF]->(v)", {"ids": flat})
         pairs = [{"a": a, "b": b} for k in range(layers - 1) for a in ids[k] for b in ids[k + 1]]
-        pairs += [{"a": a, "b": "google-sign-in"} for a in ids[-1]]
+        pairs += [{"a": a, "b": "account-sign-in"} for a in ids[-1]]
         conn.execute("UNWIND $p AS r MATCH (a:Choice {id: r.a}), (b:Choice {id: r.b}) CREATE (a)-[:NEEDS]->(b)",
                      {"p": pairs})
         conn.execute("CREATE (:Agent {id: 'top', name: 'Top'})-[:TOOK]->(:Work {id: 'w-top', title: 'top'})")
@@ -323,7 +323,7 @@ def test_speed_with_a_layered_needs_graph():
         res = _timed(conn, "version-2", f"12 layers of 2 choices, each needing both on the next ({len(pairs)} NEEDS links)")
         top = {a["id"]: a for a in res["agents"]}["top"]
         assert top["answer"] == "warning"
-        assert top["why"][0]["needed"] == "google-sign-in" and top["why"][0]["through"] == 11
+        assert top["why"][0]["needed"] == "account-sign-in" and top["why"][0]["through"] == 11
         assert [l["link"] for l in top["path"]["links"]].count("NEEDS") == 12
         assert res["needs_runs"] == 13
     finally:
@@ -370,7 +370,7 @@ def add_version(c, vid, replaces, keeps=(), drops=(), sentence="s"):
         x(c, "MATCH (ch:Choice {id: $c}), (v:Version {id: $v}) CREATE (v)-[:DROPS]->(ch)", {"c": d, "v": vid})
 
 
-KEPT = ["shift-matching", "dashboard", "reminders", "groundwork", "texts"]
+KEPT = ["history", "pins", "laptop-link", "groundwork", "keyboard-row"]
 
 
 def by_id(res):
@@ -378,117 +378,117 @@ def by_id(res):
 
 
 def test_a_nested_choice_dropped_while_its_parent_stays(conn):
-    add_version(conn, "v3", "version-2", keeps=KEPT + ["calendar-view"], drops=["drag-to-swap"])
-    add_helper(conn, "cal", "w-cal", "calendar-view")
+    add_version(conn, "v3", "version-2", keeps=KEPT + ["background-saver"], drops=["copy-alerts"])
+    add_helper(conn, "cal", "w-cal", "background-saver")
     res = sorting.sort_version(conn, "v3")
     a = by_id(res)
     assert a["cal"]["answer"] == "carry on"
-    assert a["priya-claude-1"]["answer"] == "stop"
-    assert a["priya-claude-1"]["why"][0]["fate"] == {"kind": "dropped", "version": "v3"}
-    assert "calendar-view" in {c["id"] for c in sorting.live_choices(conn)}
-    assert "drag-to-swap" not in {c["id"] for c in sorting.live_choices(conn)}
+    assert a["emma-claude-1"]["answer"] == "stop"
+    assert a["emma-claude-1"]["why"][0]["fate"] == {"kind": "dropped", "version": "v3"}
+    assert "background-saver" in {c["id"] for c in sorting.live_choices(conn)}
+    assert "copy-alerts" not in {c["id"] for c in sorting.live_choices(conn)}
 
 
 def test_a_choice_two_levels_under_a_dropped_one(conn):
-    add_choice(conn, "grand", "drag-to-swap")
+    add_choice(conn, "grand", "copy-alerts")
     add_helper(conn, "g", "w-grand", "grand")
     a = by_id(sorting.sort_version(conn, "version-2"))["g"]
     assert a["answer"] == "stop"
     assert [i["id"] for i in a["path"]["items"]] == [
-        "version-2", "calendar-view", "drag-to-swap", "grand", "w-grand", "g"]
+        "version-2", "background-saver", "copy-alerts", "grand", "w-grand", "g"]
 
 
 def test_a_needs_chain_of_three_is_followed(conn):
     for cid in ("n1", "n2", "n3"):
         add_choice(conn, cid, "version-2")
-    for a, b in (("n1", "n2"), ("n2", "n3"), ("n3", "google-sign-in")):
+    for a, b in (("n1", "n2"), ("n2", "n3"), ("n3", "account-sign-in")):
         x(conn, "MATCH (a:Choice {id: $a}), (b:Choice {id: $b}) CREATE (a)-[:NEEDS]->(b)", {"a": a, "b": b})
     add_helper(conn, "n-agent", "w-n1", "n1")
     res = sorting.sort_version(conn, "version-2")
     a = by_id(res)["n-agent"]
     assert a["answer"] == "warning"
-    assert (a["why"][0]["way"], a["why"][0]["needed"], a["why"][0]["through"]) == ("needs", "google-sign-in", 2)
+    assert (a["why"][0]["way"], a["why"][0]["needed"], a["why"][0]["through"]) == ("needs", "account-sign-in", 2)
     assert [i["id"] for i in a["path"]["items"]] == [
-        "version-2", "google-sign-in", "n3", "n2", "n1", "w-n1", "n-agent"]
+        "version-2", "account-sign-in", "n3", "n2", "n1", "w-n1", "n-agent"]
     assert [l["link"] for l in a["path"]["links"]] == ["DROPS", "NEEDS", "NEEDS", "NEEDS", "SERVES", "TOOK"]
     assert res["needs_runs"] >= 4
-    assert {w["choice"] for w in sorting.warnings_needs(conn)} == {"n1", "n2", "n3", "reminders"}
+    assert {w["choice"] for w in sorting.warnings_needs(conn)} == {"n1", "n2", "n3", "laptop-link"}
 
 
 def test_a_needs_cycle_ends(conn):
     for cid in ("c1", "c2"):
         add_choice(conn, cid, "version-2")
     x(conn, "MATCH (a:Choice {id: 'c1'}), (b:Choice {id: 'c2'}) CREATE (a)-[:NEEDS]->(b), (b)-[:NEEDS]->(a)")
-    x(conn, "MATCH (a:Choice {id: 'c2'}), (b:Choice {id: 'google-sign-in'}) CREATE (a)-[:NEEDS]->(b)")
+    x(conn, "MATCH (a:Choice {id: 'c2'}), (b:Choice {id: 'account-sign-in'}) CREATE (a)-[:NEEDS]->(b)")
     add_helper(conn, "cy", "w-cy", "c1")
     assert by_id(sorting.sort_version(conn, "version-2"))["cy"]["answer"] == "warning"
 
 
 def test_an_agent_with_two_works_gets_the_most_serious_and_lists_both(conn):
-    x(conn, "MATCH (a:Agent {id: 'theo-codex-2'}), (w:Work {id: 'work-reminders'}) CREATE (a)-[:TOOK]->(w)")
-    a = by_id(sorting.sort_version(conn, "version-2"))["theo-codex-2"]
+    x(conn, "MATCH (a:Agent {id: 'matthew-codex-2'}), (w:Work {id: 'work-laptop-link'}) CREATE (a)-[:TOOK]->(w)")
+    a = by_id(sorting.sort_version(conn, "version-2"))["matthew-codex-2"]
     assert a["answer"] == "warning" and a["why"][0]["way"] == "needs"
-    assert {w["id"]: w["answer"] for w in a["works"]} == {"work-shift-matching": "carry on", "work-reminders": "warning"}
+    assert {w["id"]: w["answer"] for w in a["works"]} == {"work-history": "carry on", "work-laptop-link": "warning"}
 
 
 def test_hand_off_helpers_on_the_same_work_are_each_sorted(conn):
     x(conn, "CREATE (:Agent {id: 'aaa-handoff', name: 'Hand-off helper', tool: 'codex'}), "
             "(:Agent {id: 'zzz-handoff', name: 'Late hand-off helper', tool: 'codex'})")
-    x(conn, "MATCH (a:Agent {id: 'aaa-handoff'}), (w:Work {id: 'work-drag-to-swap'}) CREATE (a)-[:TOOK]->(w)")
-    x(conn, "MATCH (a:Agent {id: 'zzz-handoff'}), (w:Work {id: 'work-google-sign-in'}) CREATE (a)-[:TOOK]->(w)")
+    x(conn, "MATCH (a:Agent {id: 'aaa-handoff'}), (w:Work {id: 'work-copy-alerts'}) CREATE (a)-[:TOOK]->(w)")
+    x(conn, "MATCH (a:Agent {id: 'zzz-handoff'}), (w:Work {id: 'work-account-sign-in'}) CREATE (a)-[:TOOK]->(w)")
     res = sorting.sort_version(conn, "version-2")
     a = by_id(res)
     assert a["aaa-handoff"]["answer"] == "stop" and a["zzz-handoff"]["answer"] == "stop"
-    assert [w["id"] for w in a["aaa-handoff"]["works"]] == ["work-drag-to-swap"]
-    assert [w["id"] for w in a["priya-claude-1"]["works"]] == ["work-drag-to-swap"]
+    assert [w["id"] for w in a["aaa-handoff"]["works"]] == ["work-copy-alerts"]
+    assert [w["id"] for w in a["emma-claude-1"]["works"]] == ["work-copy-alerts"]
     assert a["aaa-handoff"]["path"]["items"][-1]["id"] == "aaa-handoff"
     assert res["coverage"] == {"with_work": 7, "sorted": 7, "heard": 3}
     assert [r["agent"] for r in sorting.stops(conn)].count("aaa-handoff") == 1
 
 
 def test_repeated_reasons_are_dropped(conn):
-    x(conn, "MATCH (a:Agent {id: 'priya-claude-2'}), (w:Work {id: 'work-google-sign-in'}) CREATE (a)-[:TOOK]->(w)")
-    x(conn, "MATCH (a:Agent {id: 'priya-claude-2'}), (w:Work {id: 'work-drag-to-swap'}) CREATE (a)-[:TOOK]->(w)")
-    a = by_id(sorting.sort_version(conn, "version-2"))["priya-claude-2"]
+    x(conn, "MATCH (a:Agent {id: 'emma-claude-2'}), (w:Work {id: 'work-account-sign-in'}) CREATE (a)-[:TOOK]->(w)")
+    x(conn, "MATCH (a:Agent {id: 'emma-claude-2'}), (w:Work {id: 'work-copy-alerts'}) CREATE (a)-[:TOOK]->(w)")
+    a = by_id(sorting.sort_version(conn, "version-2"))["emma-claude-2"]
     assert a["answer"] == "stop"
-    assert [w["choice"] for w in a["why"]] == ["drag-to-swap", "google-sign-in"]
+    assert [w["choice"] for w in a["why"]] == ["account-sign-in", "copy-alerts"]
 
 
 def test_a_fork_keeps_a_choice_live_under_either_current_version(conn):
-    add_version(conn, "v3a", "version-2", keeps=["shift-matching", "dashboard", "reminders", "groundwork"],
-                drops=["texts"], sentence="a")
-    add_version(conn, "v3b", "version-2", keeps=["shift-matching", "reminders", "groundwork", "texts"],
-                drops=["dashboard"], sentence="b")
+    add_version(conn, "v3a", "version-2", keeps=["history", "pins", "laptop-link", "groundwork"],
+                drops=["keyboard-row"], sentence="a")
+    add_version(conn, "v3b", "version-2", keeps=["history", "laptop-link", "groundwork", "keyboard-row"],
+                drops=["pins"], sentence="b")
     add_choice(conn, "only-b", "v3b")
     add_helper(conn, "b-agent", "w-b", "only-b")
-    x(conn, "MATCH (p:Person {id: 'theo'}), (v:Version {id: 'v3b'}) CREATE (v)-[:SIGNED_BY]->(p)")
+    x(conn, "MATCH (p:Person {id: 'matthew'}), (v:Version {id: 'v3b'}) CREATE (v)-[:SIGNED_BY]->(p)")
     assert [v["id"] for v in sorting.current_versions(conn)] == ["v3a", "v3b"]
     res = sorting.sort_version(conn, "v3a")
     a = by_id(res)
     assert res["fork"] and len(res["current_versions"]) == 2
     assert a["b-agent"]["answer"] == "carry on"          # live under v3b
-    assert a["priya-claude-2"]["answer"] == "warning"    # live under v3a though v3b drops it: not a stop
-    assert a["priya-claude-1"]["answer"] == "stop"
+    assert a["emma-claude-2"]["answer"] == "warning"    # live under v3a though v3b drops it: not a stop
+    assert a["emma-claude-1"]["answer"] == "stop"
     assert a["b-agent"]["path"]["items"][0]["id"] == "v3b"
     text = "\n".join(trycmd.report(res))
     assert text.startswith("FORK: this idea has 2 current versions")
-    assert "A person must pick one" in text and "made by Theo" in text
+    assert "A person must pick one" in text and "made by Matthew" in text
 
 
 def test_what_if_in_a_fork_uses_only_that_versions_choices(conn):
-    add_version(conn, "v3a", "version-2", keeps=["shift-matching", "dashboard"], sentence="a")
-    add_version(conn, "v3b", "version-2", keeps=["reminders", "texts"], sentence="b")
+    add_version(conn, "v3a", "version-2", keeps=["history", "pins"], sentence="a")
+    add_version(conn, "v3b", "version-2", keeps=["laptop-link", "keyboard-row"], sentence="b")
     before = snapshot(conn)
     with pytest.raises(ValueError):
-        sorting.what_if(conn, "v3a", "draft", ["texts"])
-    res = sorting.what_if(conn, "v3a", "draft", ["dashboard"])
+        sorting.what_if(conn, "v3a", "draft", ["keyboard-row"])
+    res = sorting.what_if(conn, "v3a", "draft", ["pins"])
     assert snapshot(conn) == before
     assert res["fork"]
     stay = [r for r in sorting.live_choices(conn) if r["version"] == "v3a"]
-    assert {r["id"] for r in stay} == {"shift-matching", "dashboard"}
+    assert {r["id"] for r in stay} == {"history", "pins"}
     a = by_id(res)
-    assert a["theo-codex-2"]["answer"] == "carry on"      # Shift tables stays in the draft
-    assert a["maya-opencode"]["answer"] == "warning"      # live under v3b, which still stands: not a stop
+    assert a["matthew-codex-2"]["answer"] == "carry on"      # History stays in the draft
+    assert a["jonathan-opencode"]["answer"] == "warning"      # live under v3b, which still stands: not a stop
 
 
 def test_an_empty_version_stops_everyone_and_names_the_version_that_dropped(conn):
@@ -496,18 +496,18 @@ def test_an_empty_version_stops_everyone_and_names_the_version_that_dropped(conn
     res = sorting.sort_version(conn, "empty")
     a = by_id(res)
     assert {x_["answer"] for x_ in res["agents"]} == {"stop"}
-    assert a["theo-codex-1"]["why"][0]["fate"] == {"kind": "dropped", "version": "version-2"}
-    assert a["theo-codex-2"]["why"][0]["fate"] == {"kind": "left out", "version": "empty"}
-    assert [i["id"] for i in a["theo-codex-2"]["path"]["items"]] == [
-        "empty", "version-2", "shift-matching", "work-shift-matching", "theo-codex-2"]
-    assert [l["link"] for l in a["theo-codex-2"]["path"]["links"]] == ["REPLACES", "PART_OF", "SERVES", "TOOK"]
+    assert a["matthew-codex-1"]["why"][0]["fate"] == {"kind": "dropped", "version": "version-2"}
+    assert a["matthew-codex-2"]["why"][0]["fate"] == {"kind": "left out", "version": "empty"}
+    assert [i["id"] for i in a["matthew-codex-2"]["path"]["items"]] == [
+        "empty", "version-2", "history", "work-history", "matthew-codex-2"]
+    assert [l["link"] for l in a["matthew-codex-2"]["path"]["links"]] == ["REPLACES", "PART_OF", "SERVES", "TOOK"]
     text = "\n".join(trycmd.report(res))
     assert "left out of empty" in text and "dropped by version 2" in text and "(no path found)" not in text
 
 
 def test_a_choice_both_kept_and_dropped_is_not_live(conn):
-    x(conn, "MATCH (ch:Choice {id: 'dashboard'}), (v:Version {id: 'version-2'}) CREATE (v)-[:DROPS]->(ch)")
-    assert by_id(sorting.sort_version(conn, "version-2"))["priya-claude-2"]["answer"] == "stop"
+    x(conn, "MATCH (ch:Choice {id: 'pins'}), (v:Version {id: 'version-2'}) CREATE (v)-[:DROPS]->(ch)")
+    assert by_id(sorting.sort_version(conn, "version-2"))["emma-claude-2"]["answer"] == "stop"
 
 
 def test_a_choice_the_new_version_leaves_out_stops_its_helper(conn):
@@ -566,19 +566,19 @@ def test_an_agent_with_no_work_is_not_counted_and_a_work_with_no_choice_is_not_s
 # ---- tests that guard the rules (each fails when its query is cut down) ----
 
 def test_warning_b_follows_every_needs_link(conn):
-    # three links: reminders-like choice n1 needs n2 needs n3 needs a dropped choice
+    # three links: laptop-link-like choice n1 needs n2 needs n3 needs a dropped choice
     test_a_needs_chain_of_three_is_followed(conn)
 
 
 def test_warning_a_is_measured_against_what_is_live_not_this_versions_drops(conn):
-    # version 3 drops nothing itself; Google sign-in went out with version 2
+    # version 3 drops nothing itself; Account sign-in went out with version 2
     add_version(conn, "v3", "version-2", keeps=KEPT)
     res = sorting.sort_version(conn, "v3")
     a = by_id(res)
-    assert a["priya-claude-2"]["answer"] == "warning"
-    assert {d["choice"] for w in a["priya-claude-2"]["why"] for d in w["dropped"]} == {"drag-to-swap", "google-sign-in"}
-    assert a["maya-opencode"]["answer"] == "warning"
-    assert a["theo-codex-1"]["answer"] == "stop" and a["priya-claude-1"]["answer"] == "stop"
+    assert a["emma-claude-2"]["answer"] == "warning"
+    assert {d["choice"] for w in a["emma-claude-2"]["why"] for d in w["dropped"]} == {"copy-alerts", "account-sign-in"}
+    assert a["jonathan-opencode"]["answer"] == "warning"
+    assert a["matthew-codex-1"]["answer"] == "stop" and a["emma-claude-1"]["answer"] == "stop"
     assert res["dropped"] == []
 
 
@@ -759,7 +759,7 @@ def test_a_version_that_becomes_current_between_two_reads_cannot_raise(conn):
     # sort_version reads the current versions, builds the spreads, then live_choices is given them:
     # a version that became current in between is not in the spreads and must not raise.
     spreads = {v["id"]: sorting.live_under(conn, v["id"])[0] for v in sorting.current_versions(conn)}
-    add_version(conn, "late", "version-2", keeps=["dashboard"], sentence="arrived late")
+    add_version(conn, "late", "version-2", keeps=["pins"], sentence="arrived late")
     assert "late" in [v["id"] for v in sorting.current_versions(conn)]
     rows = sorting.live_choices(conn, spreads)
     assert {r["version"] for r in rows} == set(spreads)

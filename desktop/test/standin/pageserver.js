@@ -14,7 +14,7 @@ const server = http.createServer((req, res) => {
     process.stdout.write(`${req.method} ${req.url} origin=${req.headers.origin || '-'}\n`);
     if (req.method !== 'GET' && req.headers.origin !== `http://localhost:${port}`) return send(403, { ok: false, reason: 'a write needs the page’s own Origin' });
     if (req.url === '/api/graph') return send(200, { items: [{ id: 'event-2026', kind: 'Event', name: 'Relate hackathon' }] });
-    if (req.url === '/api/drafts/d1/challenge') return send(200, { ok: true, id: 'd1', statement, person, form: 'github', github: 'maya-gh', github_key_fingerprint: 'aaaa bbbb cccc dddd' });
+    if (req.url === '/api/drafts/d1/challenge') return send(200, { ok: true, id: 'd1', statement, person, form: 'github', github: 'jonathan-gh', github_key_fingerprint: 'aaaa bbbb cccc dddd' });
     if (req.url === '/api/drafts/d1/sign') return send(200, { ok: true, outcome: 'accepted' });
     send(404, { ok: false, reason: 'not found' });
   });

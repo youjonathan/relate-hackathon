@@ -18,7 +18,7 @@ from test_demo_state import CAL, MATCHING, v1_text
 from test_demo_statements import IDEA, sign, steps_text
 
 S1, S2 = "demostep-laptop-s1", "demostep-laptop-s2"
-STEPS = [(S1, [CAL], "Open the calendar"), (S2, [MATCHING], "See the shift tables")]
+STEPS = [(S1, [CAL], "Open the background saver"), (S2, [MATCHING], "See the history")]
 PASS_CMD = "echo out-$((1+1))"
 FAIL_CMD = "echo bad-$((2+2)); exit 7"
 TESTS = (f'[steps."{S1}"]\nrun = "{PASS_CMD}"\nlimit = 30\n\n'
@@ -186,8 +186,8 @@ def test_list_shows_each_step_with_its_test_or_none(world, project, capsys, on):
     (project / "demo-tests" / "tests.toml").write_text(f'[steps."{S2}"]\nrun = "pytest -q"\nlimit = 60\n', encoding="utf-8")
     code, out, err = cmd(capsys, world.laptop, "--project", project, "--list")
     assert (code, err) == (0, "")
-    assert out.splitlines() == ["step 1: Open the calendar", "   no test",
-                                "step 2: See the shift tables", "   run: pytest -q (limit 60 s)"]
+    assert out.splitlines() == ["step 1: Open the background saver", "   no test",
+                                "step 2: See the history", "   run: pytest -q (limit 60 s)"]
 
 
 def test_init_writes_the_file_and_the_template_and_refuses_to_overwrite(world, tmp_path, capsys, on):
@@ -197,7 +197,7 @@ def test_init_writes_the_file_and_the_template_and_refuses_to_overwrite(world, t
     code, out, err = cmd(capsys, world.laptop, "--project", proj, "--init")
     assert (code, err) == (0, "") and "tests.toml" in out and "web_step.py" in out
     text = (proj / "demo-tests" / "tests.toml").read_text(encoding="utf-8")
-    assert f'# [steps."{S1}"]' in text and "# step 2: See the shift tables" in text and '# run = "..."' in text
+    assert f'# [steps."{S1}"]' in text and "# step 2: See the history" in text and '# run = "..."' in text
     assert "# limit = 120" in text
     assert demotests.load_tests(proj) == {}  # every table is commented out: valid, and nothing to run
     copied = proj / "demo-tests" / "web_step.py"

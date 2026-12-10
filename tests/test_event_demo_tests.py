@@ -8,7 +8,7 @@ import copy as copylib
 import json
 
 from gatekeeper import demostate, eventstate
-from test_changes import MAYA
+from test_changes import JONATHAN
 from test_demo_state import CAL, REPORTS, S1, S2, S3, S4, clock, sign_v2, v2_text, world  # noqa: F401
 from test_demo_test_state import at, result_of, tworld  # noqa: F401  (a fixture)
 from test_event_state import IT1, IT2, LN1, NOW, with_event
@@ -88,7 +88,7 @@ def test_a_signed_change_after_a_result_is_a_test_again_reason(tworld, clock):
     # the change dropped the reports (under step 3), so step 1's result has nothing to test again; step 3's has it
     assert again == []
     reasons = step_of(a, S3)["test_again"]
-    assert reasons and {r["kind"] for r in reasons} == {"part dropped"} and reasons[0]["who"] == MAYA
+    assert reasons and {r["kind"] for r in reasons} == {"part dropped"} and reasons[0]["who"] == JONATHAN
     assert a["tests"]["to_test_again"] == 1
 
 

@@ -5,7 +5,9 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
+const vm = require('node:vm');
 const lib = require('../lib.js');
+const keep = require('../keep.js');
 
 const DESKTOP = path.join(__dirname, '..');
 const MAIN = fs.readFileSync(path.join(DESKTOP, 'main.js'), 'utf8');
@@ -59,7 +61,7 @@ test('an error while loading is caught: one line on stderr, exit 3, no hang', ()
 test('the build copies every file the app loads by require("./...")', () => {
   const build = fs.readFileSync(path.join(DESKTOP, 'build.js'), 'utf8');
   const listed = new Set(/for \(const f of \[([^\]]*)\]/.exec(build)[1].split(',').map((x) => x.trim().replace(/'/g, '')));
-  for (const f of ['main.js', 'lib.js', 'github.js', 'keystore.js', 'confirm.js', 'signin.js', 'preload.js']) {
+  for (const f of ['main.js', 'lib.js', 'github.js', 'keystore.js', 'confirm.js', 'signin.js', 'joinrun.js', 'preload.js']) {
     const text = fs.readFileSync(path.join(DESKTOP, f), 'utf8');
     for (const m of text.matchAll(/require\('\.\/([^']+)'\)/g)) if (m[1] !== 'package.json') assert.ok(listed.has(m[1]), `${f} requires ${m[1]}, which the build does not copy`);
     assert.ok(listed.has(f), `${f} is not copied`);
@@ -89,4 +91,227 @@ test('the Confirm window: app-owned modal child, sandboxed, not navigable, answe
 test('the shared guard lives in the one confirmer main builds, and main answers through it', () => {
   assert.match(MAIN, /const confirmer = confirm\.createConfirmer\(/);
   assert.match(MAIN, /return confirmer\.run\(draftId, shownText\)/);
+});
+
+// ---- joining in the app (B2-3): what main may run, who may ask, what show() leaves alone ----
+const JOIN_BLOCK = MAIN.slice(MAIN.indexOf('// ---- joining in the app'), MAIN.indexOf('// ---- the Confirm window'));
+const PRELOAD = fs.readFileSync(path.join(DESKTOP, 'preload.js'), 'utf8');
+
+test('main: every relate:join-* handler answers bundled pages only', () => {
+  const handlers = [...JOIN_BLOCK.matchAll(/ipcMain\.handle\('(relate:join-[a-z-]+)'/g)].map((m) => m[1]);
+  assert.deepEqual(handlers.sort(), ['relate:join-answers', 'relate:join-back', 'relate:join-choose-folder', 'relate:join-found', 'relate:join-invites', 'relate:join-line', 'relate:join-match',
+    'relate:join-nomatch', 'relate:join-open', 'relate:join-signin', 'relate:join-state', 'relate:join-switches', 'relate:join-test-line', 'relate:join-wait-again']);
+  for (const h of handlers) {
+    const i = JOIN_BLOCK.indexOf(`ipcMain.handle('${h}'`);
+    const body = JOIN_BLOCK.slice(i, JOIN_BLOCK.indexOf('\nipcMain.handle', i + 10) > 0 ? JOIN_BLOCK.indexOf('\nipcMain.handle', i + 10) : undefined);
+    assert.match(body, /fromBundledPage\(e\)/, h);
+  }
+  assert.ok(!MAIN.includes("ipcMain.on('relate:join"));
+});
+
+test('main: the only programs the join code runs are `gatekeeper.join` (the runner) and the four `gatekeeper.desktop` subcommands', () => {
+  const calls = [...JOIN_BLOCK.matchAll(/python\(\[([^\]]*)\]/g)].map((m) => m[1].replace(/\s/g, ''));
+  assert.deepEqual([...new Set(calls)].sort(), ["'-m','gatekeeper.desktop','invites',who.login", "'-m','gatekeeper.desktop','parse-line'", "'-m','gatekeeper.desktop','set-aside',home", "'-m','gatekeeper.desktop','switches'"]);
+  assert.ok(!/execFile|execSync|spawnSync|shell\./.test(JOIN_BLOCK.replace(/shell\.openExternal/g, '')));
+  assert.match(JOIN_BLOCK, /createJoinRunner\(\{ spawn: joinProgram\.spawn, python: joinProgram\.program, repo: REPO/);
+  assert.ok(!fs.readFileSync(path.join(DESKTOP, 'joinrun.js'), 'utf8').includes("'gatekeeper.desktop'"));
+});
+
+test('main: show() leaves an unfinished join’s page in place; only the join page’s own buttons move on', () => {
+  const doShow = MAIN.slice(MAIN.indexOf('async function doShow()'), MAIN.indexOf('async function selfTest()'));
+  assert.ok(doShow.indexOf("lib.resumeDecision(joinState) !== 'none'") < doShow.indexOf('store.identity()'));   // before the sign-in and the home choice
+  assert.match(doShow, /return showJoin\(\)/);
+  assert.match(JOIN_BLOCK, /if \(win\.webContents\.getURL\(\)\.endsWith\('\/pages\/join\.html'\)\) return;/);
+  // the buttons that end or advance a join
+  assert.match(JOIN_BLOCK, /joinReadyStep\(s, joinState\) === 'finish'\) \{ joinState = lib\.endedJoinState\(joinState, true\); saveJoin\(\); show\(\)/);
+});
+
+test('main: a found invite never passes a project; a refused one is kept by file name; Way 2 waits only after "It matches"', () => {
+  const found = JOIN_BLOCK.slice(JOIN_BLOCK.indexOf("ipcMain.handle('relate:join-found'"), JOIN_BLOCK.indexOf("ipcMain.handle('relate:join-state'"));
+  assert.match(found, /lib\.newJoinState\(2, \{[^}]*project: null,/);
+  assert.ok(!/project: (project|joinState)/.test(found));
+  assert.match(JOIN_BLOCK, /lib\.pickInvite\(found, joinState\.refused\)/);
+  assert.match(JOIN_BLOCK, /lib\.setAsideJoinState\(joinState\)/);
+  const match = JOIN_BLOCK.slice(JOIN_BLOCK.indexOf("ipcMain.handle('relate:join-match'"), JOIN_BLOCK.indexOf("ipcMain.handle('relate:join-nomatch'"));
+  assert.match(match, /runner\.state\(\)\.phase !== 'requested'/);
+  assert.ok(match.indexOf('confirmed: true') < match.indexOf('runJoin()'));
+});
+
+test('main: a launch brings an unfinished join back, quitting stops the join before the page server, self-test overrides are unpackaged only', () => {
+  assert.match(JOIN_BLOCK, /joinState = lib\.normalizeJoinState\(readJson\(JOIN_FILE\)\)/);
+  assert.match(JOIN_BLOCK, /if \(runner\.state\(\)\.phase === 'idle'\) \{[^}]*await runJoin\(\)/);
+  assert.match(MAIN, /runner\.stop\(\)\.catch\(\(\) => \{\}\)\.then\(stopServer\)/);
+  assert.match(JOIN_BLOCK, /lib\.testJoinScript\(process\.env, app\.isPackaged\)/);
+  assert.match(JOIN_BLOCK, /RELATE_DESKTOP_TEST_JOIN is refused: no node on the PATH/);
+  assert.match(JOIN_BLOCK, /if \(!fromBundledPage\(e\) \|\| selfTestPath\) return null;      \/\/ a self-test never opens the picker/);
+  assert.match(JOIN_BLOCK, /fromBundledPage\(e\) && selfTestPath \? lib\.selfTestJoinLine\(process\.env, app\.isPackaged\)/);
+  assert.match(JOIN_BLOCK, /properties: \['openDirectory'\]/);
+});
+
+test('preload: the join calls exist only for the app’s own bundled pages (file:), never for the team page', () => {
+  const setup = PRELOAD.slice(PRELOAD.indexOf("if (location.protocol === 'file:')"));
+  const names = [...setup.matchAll(/^    (join\w+): /gm)].map((m) => m[1]);
+  assert.deepEqual(names.sort(), ['joinAnswers', 'joinBack', 'joinChooseFolder', 'joinFound', 'joinInvites', 'joinLine', 'joinMatch', 'joinNoMatch', 'joinOpen', 'joinSignIn', 'joinState', 'joinSwitches', 'joinTestLine', 'joinWaitAgain']);
+  assert.ok(!PRELOAD.slice(0, PRELOAD.indexOf("if (location.protocol === 'file:')")).includes('relate:join'));
+  for (const n of names) assert.match(setup, new RegExp(`${n}: .*invoke\\('relate:join-`));
+});
+
+// ---- Y2: the offers step (the yes for the OpenCode plugin and the standing sentences) ----
+test('main: relate:join-answers answers bundled pages only, checks the answers’ shape, and runs the join again only after offers were shown', () => {
+  assert.ok(JOIN_BLOCK.includes("ipcMain.handle('relate:join-answers'"));
+  const i = JOIN_BLOCK.indexOf("ipcMain.handle('relate:join-answers'");
+  const body = JOIN_BLOCK.slice(i, JOIN_BLOCK.indexOf('\nipcMain.handle', i + 10));
+  assert.match(body, /fromBundledPage\(e\)/);
+  assert.match(body, /lib\.joinCheck\.answers\(answers\)/);
+  assert.match(body, /!a \|\|/);                                            // no valid answers: refused
+  assert.match(body, /lib\.offersPending\(s\.offers, joinState\)/);          // only while offers wait
+  assert.ok(body.indexOf("answers: {") < body.indexOf('saveJoin()') && body.indexOf('saveJoin()') < body.indexOf('runJoin()'));   // kept in join-state.json before the rerun
+  assert.match(PRELOAD, /joinAnswers: \(answers\) => ipcRenderer\.invoke\('relate:join-answers', answers\)/);
+});
+
+test('main: the end of a join is decided by lib.joinReadyStep (tested in lib.test.js): only `finish` ends it, and the page is shown what the step says', () => {
+  const onChange = JOIN_BLOCK.slice(JOIN_BLOCK.indexOf('onChange: (s) =>'), JOIN_BLOCK.indexOf('const joinIdle'));
+  assert.match(onChange, /lib\.joinReadyStep\(s, joinState\) === 'finish'\) \{ joinState = lib\.endedJoinState\(joinState, true\)/);
+  assert.ok(!/offersPending/.test(onChange));
+  assert.match(JOIN_BLOCK, /offers: step === 'offers' \? s\.offers : \[\], wrote: step === 'wrote' \? lib\.keptWrote\(joinState, s\.wrote\) : \[\]/);
+  assert.match(onChange, /const kept = lib\.keptWrote\(joinState, s\.wrote\);[^]*joinState = \{ \.\.\.joinState, wrote: kept \}; saveJoin\(\)/);   // kept before the step is read
+  assert.ok(onChange.indexOf('keptWrote') < onChange.indexOf('joinReadyStep'));
+});
+
+test('main: relate:join-open ends the join only while a rerun’s written lines wait, and relate:join-answers adds to the kept answers', () => {
+  const i = JOIN_BLOCK.indexOf("ipcMain.handle('relate:join-open'");
+  const body = JOIN_BLOCK.slice(i, JOIN_BLOCK.indexOf('\nipcMain.handle', i + 10));
+  assert.match(body, /lib\.joinReadyStep\(runner\.state\(\), joinState\) !== 'wrote'\) return refuseJoin\(\)/);
+  assert.match(body, /lib\.endedJoinState\(joinState, true\)/);
+  assert.match(JOIN_BLOCK, /answers: \{ \.\.\.\(joinState\.answers \|\| \{\}\), \.\.\.a \}/);
+  assert.match(PRELOAD, /joinOpen: \(\) => ipcRenderer\.invoke\('relate:join-open'\)/);
+});
+
+// ---- the kept GitHub permission (switch github_keep) ----------------------------------------------------
+const NAME_PY = fs.readFileSync(path.join(DESKTOP, '..', 'src', 'gatekeeper', 'name.py'), 'utf8');
+const DISPLAY_NAME = /^DISPLAY_NAME = "([^"]+)"/m.exec(NAME_PY)[1];
+const PAGE = (n) => fs.readFileSync(path.join(DESKTOP, 'pages', n), 'utf8');
+
+test('main.js: the Keychain program is chosen by securityProgram, and a self-test or the plain test store never gets the real one', () => {
+  assert.match(MAIN, /keep\.switchOn\('github_keep', \{ env: process\.env, file: keep\.switchesFile\(REPO, process\.env, app\.isPackaged\) \}\)/);
+  assert.match(MAIN, /keep\.securityProgram\(process\.env, app\.isPackaged, Boolean\(TEST_STORE \|\| process\.env\.RELATE_DESKTOP_SELFTEST\)\)/);
+  assert.match(MAIN, /const kept = KEEP_ON && KEEP_PROGRAM \? keep\.createKeptPermission\(\{ service: keep\.serviceName\(PRODUCT\), program: KEEP_PROGRAM, env: KEEP_ENV \}\) : null/);
+  // the stand-in's variables reach the program only when it is not the real one; nothing else is passed
+  assert.match(MAIN, /if \(KEEP_PROGRAM && KEEP_PROGRAM !== keep\.REAL_SECURITY\)/);
+  assert.match(MAIN, /\['RELATE_STANDIN_KEYCHAIN', 'RELATE_STANDIN_KEYCHAIN_LOCKED'\]/);
+  assert.match(MAIN, /keep: kept, existingIdentity: \(\) => store\.identity\(\)/);
+  // the same rule, run: never the real program in a test run, and a packaged app ignores the test override
+  const real = keep.REAL_SECURITY;
+  assert.equal(keep.securityProgram({}, false, true), null);
+  assert.equal(keep.securityProgram({}, true, true), null);
+  assert.equal(keep.securityProgram({}, false, false), real);
+  assert.equal(keep.securityProgram({ RELATE_DESKTOP_TEST_SECURITY: path.join(DESKTOP, 'test', 'standin', 'security.js') }, true, false), real);
+});
+
+test('main.js: doShow asks needsSignIn with the Keychain item, and the item is read once and never the token', () => {
+  assert.match(MAIN, /keep\.needsSignIn\(\{ identity, keepOn: Boolean\(kept\), kept: keptHas \}\)/);
+  assert.match(MAIN, /const keptRead = kept \? kept\.has\(\)\.then\(\(v\) => \{ keptHas = v; \}\) : Promise\.resolve\(\)/);
+  assert.ok(!/kept\.read\(/.test(MAIN), 'main never reads the token');
+  assert.match(MAIN, /onSignedIn: async \(id\) => \{ identity = id; if \(kept\) keptHas = true; await show\(\); \}/);
+  assert.ok(!MAIN.includes('showMessageBox'));
+});
+
+test('main.js: the File menu sign-out page goes through the showChain queue', () => {
+  assert.match(MAIN, /function showSignOutQueued\(\) \{ showChain = showChain\.then\(showSignOut, showSignOut\); return showChain; \}/);
+  assert.match(MAIN, /click: \(\) => showSignOutQueued\(\) \}/);
+  assert.doesNotMatch(MAIN, /click: \(\) => showSignOut\(\)/);
+});
+
+test('main.js: relate:setup-state adds only keep; the sign-out handler answers only the bundled pages and only {ok, message}', () => {
+  const state = /ipcMain\.handle\('relate:setup-state'[\s\S]*?\n\}\);/.exec(MAIN)[0];
+  assert.match(state, /identity: identity \? \{ login: identity\.login, fingerprint: identity\.fingerprint \} : null, keep: Boolean\(kept\) \}/);
+  assert.deepEqual([...state.matchAll(/(\w+): /g)].map((m) => m[1]).filter((k) => ['phase', 'code', 'notice', 'message', 'identity', 'keep', 'login', 'fingerprint'].includes(k)),
+    ['phase', 'code', 'notice', 'message', 'identity', 'login', 'fingerprint', 'keep']);
+  const out = /ipcMain\.handle\('relate:setup-signout'[\s\S]*?\n\}\);/.exec(MAIN)[0];
+  assert.match(out, /if \(!fromBundledPage\(e\) \|\| !kept\) return null;/);
+  assert.match(out, /await signIn\.signOut\(\)/);
+  assert.match(out, /identity = null; keptHas = false; skipped = false; show\(\)/);
+  assert.match(out, /return \{ ok: result\.ok === true, message: result\.ok \? '' : String\(result\.message \|\| ''\) \};/);
+  assert.match(out, /else keptHas = await kept\.has\(\);/);
+  const preload = fs.readFileSync(path.join(DESKTOP, 'preload.js'), 'utf8');
+  assert.match(preload, /signOut: \(\) => ipcRenderer\.invoke\('relate:setup-signout'\),/);
+  assert.equal([...preload.matchAll(/^    (\w+): \(\) =>/gm)].map((m) => m[1]).join(), 'state,start,openGitHub,continueWithout,recheck,signOut,commands,hasCopy,joinSwitches,joinChooseFolder,joinSignIn,joinInvites,joinState,joinMatch,joinNoMatch,joinOpen,joinWaitAgain,joinBack,joinTestLine');   // the join methods are the join_paths switch's
+});
+
+test('main.js: the Sign out menu entry exists only when the permission is kept, and the token goes nowhere', () => {
+  assert.match(MAIN, /\.\.\.\(kept \? \[\{ label: 'Sign out of GitHub…', click: \(\) => showSignOutQueued\(\) \}\] : \[\]\)/);
+  assert.equal(MAIN.match(/label: 'Sign out of GitHub/g).length, 1);
+  assert.match(MAIN, /win\.loadFile\(path\.join\(__dirname, 'pages', 'signout\.html'\)\)/);
+  // no log line, stderr line, title or answer names the record or the program's output
+  for (const m of MAIN.matchAll(/process\.(stderr|stdout)\.write\(([^\n]*)\)/g)) assert.ok(!/kept|keep\.|token/i.test(m[2]), m[0]);
+  assert.ok(!/console\.log/.test(MAIN));
+  // the page server child's environment is unchanged
+  assert.equal(MAIN.match(/env: \{ \.\.\.process\.env, PYTHONPATH: path\.join\(REPO, 'src'\), DO_NOT_TRACK: '1' \}/g).length, 2);
+});
+
+test('the switch is off in switches.json, and the build copies keep.js and the pages folder', () => {
+  const switches = JSON.parse(fs.readFileSync(path.join(DESKTOP, '..', 'src', 'gatekeeper', 'app', 'switches.json'), 'utf8'));
+  assert.equal(switches.github_keep, false);
+  const build = fs.readFileSync(path.join(DESKTOP, 'build.js'), 'utf8');
+  assert.match(build, /'keep\.js'/);
+  assert.match(build, /fs\.cpSync\(path\.join\(HERE, 'pages'\), path\.join\(stage, 'pages'\)/);   // signout.html goes with the folder
+});
+
+test('signin.html: the old line stays byte for byte, and the new line shows only with keep', () => {
+  const html = PAGE('signin.html');
+  assert.ok(html.includes('<p id="why" hidden>This happens once on this Mac. The app makes a signing key, adds it to your GitHub account (you can remove it there any time) and keeps it encrypted here. It never keeps GitHub&rsquo;s access token.</p>'));
+  assert.match(html, /if \(s\.keep === true\) \$\('why'\)\.textContent = /);
+  const script = /<script>([\s\S]*)<\/script>/.exec(html)[1];
+  const run = (keepValue) => {
+    const els = {};
+    const el = (id) => (els[id] ||= { hidden: true, textContent: id === 'why' ? 'OLD' : '' });
+    const ctx = vm.createContext({ document: { getElementById: el }, window: { relateSetup: { start() {}, openGitHub() {}, continueWithout() {}, state: async () => ({ phase: 'code', code: 'ABCD-1234', notice: '', message: '', keep: keepValue }) } }, setTimeout: () => 0 });
+    vm.runInContext(script, ctx);
+    return new Promise((r) => setImmediate(() => r(els.why.textContent)));
+  };
+  return Promise.all([run(false), run(true), run(undefined)]).then(([off, on, none]) => {
+    assert.equal(off, 'OLD');
+    assert.equal(none, 'OLD');
+    assert.ok(on.includes('read and change every repository, public and private') && on.includes('Keychain') && on.includes('Sign out of GitHub') && on.includes('Settings, then Applications'));
+  });
+});
+
+test('signout.html: Sign out asks main once, shows a failure message, and Cancel only re-checks', async () => {
+  const script = /<script>([\s\S]*)<\/script>/.exec(PAGE('signout.html'))[1];
+  const make = (answer) => {
+    const els = { out: { disabled: false }, cancel: { disabled: false }, message: { hidden: true, textContent: '' } };
+    const calls = [];
+    const api = { signOut: async () => { calls.push('signOut'); return answer; }, recheck: () => calls.push('recheck') };
+    vm.runInContext(script, vm.createContext({ document: { getElementById: (id) => els[id] }, window: { relateSetup: api } }));
+    return { els, calls };
+  };
+  const bad = make({ ok: false, message: 'Signing out did not finish on this Mac, so you are still signed in. Try again.' });
+  await bad.els.out.onclick();
+  assert.deepEqual(bad.calls, ['signOut']);
+  assert.equal(bad.els.message.hidden, false);
+  assert.match(bad.els.message.textContent, /still signed in/);
+  assert.equal(bad.els.out.disabled, false);
+  const good = make({ ok: true, message: '' });
+  await good.els.out.onclick();
+  assert.equal(good.els.message.hidden, true);
+  const cancel = make(null);
+  cancel.els.cancel.onclick();
+  assert.deepEqual(cancel.calls, ['recheck']);
+  const html = PAGE('signout.html');
+  assert.match(html, /default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'/);
+  assert.ok(!/(src|href)="https?:/.test(html));
+});
+
+test('the app is called by its display name in every new line, never Relate', () => {
+  assert.equal(DISPLAY_NAME, 'All-Nighter');
+  const lines = {
+    'signin.html': PAGE('signin.html').split('\n').filter((l) => l.includes('s.keep === true')).join('\n'),
+    'signout.html': PAGE('signout.html').replace(/<style>[\s\S]*?<\/style>/, ''),
+    'github.js scope line': fs.readFileSync(path.join(DESKTOP, 'github.js'), 'utf8').split('\n').filter((l) => l.includes("SignInError('scope'")).join('\n'),
+  };
+  for (const [where, text] of Object.entries(lines)) {
+    assert.ok(text.includes(DISPLAY_NAME), `${where} names the app`);
+    assert.ok(!/\bRelate\b/.test(text), `${where} must not say Relate`);
+  }
+  assert.ok(!/\bRelate\b/.test(MAIN.split('\n').filter((l) => l.includes("label: 'Sign out of GitHub")).join('\n')));
 });

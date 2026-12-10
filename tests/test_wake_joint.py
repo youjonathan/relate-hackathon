@@ -18,11 +18,11 @@ import test_overturn_hooks as ot
 import test_wake_hooks as tw
 from gatekeeper import codexwake, hooks
 from test_always_on import ENV, ups  # noqa: F401  (the `ups` fixture)
-from test_changes import MAYA, second
+from test_changes import JONATHAN, second
 from test_hooks import SESSION, context, folder_of, heard_versions, hook, rows, sign, started, world  # noqa: F401
 from test_wake_hooks import V2, data, run_main, switched_off, wait
 
-LATER = "Kept the reminders by text and added the calendar link as well"
+LATER = "Kept the laptop link by keyboard and added the saver link as well"
 
 
 @pytest.fixture(autouse=True)
@@ -121,12 +121,12 @@ def test_a_waiter_that_prints_into_a_closed_pipe_leaves_the_record_unheard_and_t
     monkeypatch.setattr(hooks, "WAKE_TIMEOUT", 1.5)
     monkeypatch.setattr(sys, "stdin", __import__("io").StringIO(json.dumps(data(world))))
     monkeypatch.setattr(sys, "stderr", ClosedPipe())
-    assert hooks.main(["wait", "--copy", str(world.laptop), "--mode", "tell", "--person", MAYA]) == 0
+    assert hooks.main(["wait", "--copy", str(world.laptop), "--mode", "tell", "--person", JONATHAN]) == 0
     monkeypatch.undo()
     assert V2 not in heard_versions(world)  # nobody got it: not heard
     assert state_of(world)["agents"]["main"]["woken"] == [V2] and V2 not in state_of(world)["agents"]["main"]["told"]
     out, code, err = hook(world, "SessionStart", extra={"source": "resume"})  # the session is resumed: told again
-    assert code == 0 and "Volunteers sign up by text message" in context(out), err
+    assert code == 0 and "You paste earlier copies from the keyboard" in context(out), err
     assert V2 in heard_versions(world) and state_of(world)["agents"]["main"]["woken"] == []
 
 
@@ -171,7 +171,7 @@ def test_already_built_news_never_wakes_the_claude_waiter_and_is_told_at_the_nex
     text = wait(world)
     assert V2 in text and "BUILT NEWS" not in text and calls == []  # a wake for a version does not carry it either
     sent = json.dumps(data(world, event="UserPromptSubmit", prompt="go on"))
-    told = hooks.run_hook(world.laptop, "tell", MAYA, sent)
+    told = hooks.run_hook(world.laptop, "tell", JONATHAN, sent)
     assert told["hookSpecificOutput"]["additionalContext"] == "BUILT NEWS" and calls == ["UserPromptSubmit"]
 
 
@@ -184,7 +184,7 @@ def test_already_built_news_is_not_in_a_woken_codex_prompt_either(world, ups, mo
     monkeypatch.setattr(alreadybuilt, "hear", lambda run, view, used, limit, stopped=False: calls.append(run.event) or "BUILT NEWS")
 
     def prompt(text):
-        return hooks.run_hook(world.laptop, "tell", MAYA, json.dumps(
+        return hooks.run_hook(world.laptop, "tell", JONATHAN, json.dumps(
             {"session_id": CS, "cwd": str(sub), "hook_event_name": "UserPromptSubmit", "prompt": text, "turn_id": "t-1",
              "model": "gpt-5.5", "permission_mode": "default"}), "codex")
     got = prompt(codexwake.TEXT)
@@ -204,7 +204,7 @@ def test_the_local_waiting_entry_of_a_checkout_without_wait_exits_0_never_2(worl
     folder = tmp_path / "work"
     folder.mkdir()
     subprocess.run(["git", "init", "-q", str(folder)], check=True)
-    hooks.install_one(folder, world.laptop, MAYA, "tell")
+    hooks.install_one(folder, world.laptop, JONATHAN, "tell")
     command = waiter_entry(folder)["command"]
     old = tmp_path / "old" / "gatekeeper"
     old.mkdir(parents=True)
@@ -229,7 +229,7 @@ def test_install_replaces_an_unguarded_waiting_entry_and_uninstall_removes_the_g
     folder = tmp_path / "work"
     folder.mkdir()
     subprocess.run(["git", "init", "-q", str(folder)], check=True)
-    hooks.install_one(folder, world.laptop, MAYA, "tell")
+    hooks.install_one(folder, world.laptop, JONATHAN, "tell")
     path = folder / hooks.SETTINGS
     text = path.read_text()
     guarded = waiter_entry(folder)["command"]
@@ -237,7 +237,7 @@ def test_install_replaces_an_unguarded_waiting_entry_and_uninstall_removes_the_g
     assert guarded != unguarded and "--help" in guarded
     path.write_text(text.replace(json.dumps(guarded)[1:-1], json.dumps(unguarded)[1:-1]))
     assert "--help" not in path.read_text()
-    hooks.install_one(folder, world.laptop, MAYA, "tell")  # install recognises the old entry and replaces it
+    hooks.install_one(folder, world.laptop, JONATHAN, "tell")  # install recognises the old entry and replaces it
     again = json.loads(path.read_text())
     waits = [h for e in again["hooks"].values() for g in e for h in g["hooks"] if hooks.is_wait(h)]
     assert len(waits) == 2 and all("--help" in h["command"] for h in waits)
@@ -250,14 +250,14 @@ def test_install_replaces_an_unguarded_waiting_entry_and_uninstall_removes_the_g
 def test_a_running_waiter_ends_when_the_kit_file_names_another_mode(world, ups, monkeypatch, tmp_path):
     started(world, ups)
     kit = tmp_path / "relate-kit.env"
-    kit.write_text("RELATE_MODE='tell'\nRELATE_PERSON='Maya'\n")
+    kit.write_text("RELATE_MODE='tell'\nRELATE_PERSON='Jonathan'\n")
     monkeypatch.setenv(hooks.KIT_ENV, str(kit))
     got = []
     t = threading.Thread(target=lambda: got.append(wait(world, timeout=60)))
     t.start()
     time.sleep(1.0)
     assert t.is_alive()  # the same mode: it stays
-    kit.write_text("RELATE_MODE='record'\nRELATE_PERSON='Maya'\n")
+    kit.write_text("RELATE_MODE='record'\nRELATE_PERSON='Jonathan'\n")
     t0 = time.monotonic()
     t.join(30)
     assert got == [None] and time.monotonic() - t0 < 10
@@ -267,13 +267,13 @@ def test_a_running_waiter_ends_when_the_kit_file_names_another_mode(world, ups, 
 def test_a_running_waiter_ends_when_the_local_entry_is_installed_in_another_mode(world, ups, monkeypatch):
     monkeypatch.delenv(hooks.KIT_ENV)  # no kit file: the folder's own waiting entry is the one in force
     started(world, ups)
-    hooks.install_one(folder_of(world), world.laptop, MAYA, "tell")
+    hooks.install_one(folder_of(world), world.laptop, JONATHAN, "tell")
     got = []
     t = threading.Thread(target=lambda: got.append(wait(world, timeout=60)))
     t.start()
     time.sleep(1.0)
     assert t.is_alive()
-    hooks.install_one(folder_of(world), world.laptop, MAYA, "stop")
+    hooks.install_one(folder_of(world), world.laptop, JONATHAN, "stop")
     t0 = time.monotonic()
     t.join(30)
     assert got == [None] and time.monotonic() - t0 < 10
@@ -440,14 +440,14 @@ def test_with_the_switches_off_the_installed_events_are_main_s_and_switch_on_add
     folder = tmp_path / "work"
     folder.mkdir()
     subprocess.run(["git", "init", "-q", str(folder)], check=True)
-    hooks.install_one(folder, world.laptop, MAYA, "tell")
+    hooks.install_one(folder, world.laptop, JONATHAN, "tell")
     assert installed_events(folder / hooks.SETTINGS) == {e: 0 for e in MAIN_EVENTS}  # no `Stop`, no waiting entry; the end is there
     assert hooks.uninstall_one(folder).endswith("removed 6 hook entries")
     assert [e for e, _ in hooks.shared_groups(False)] == list(e for e in hooks.EVENTS if e in MAIN_EVENTS)
     assert all(len(g["hooks"]) == 1 for _, g in hooks.shared_groups(False))
     assert "Stop" in [e for e, _ in hooks.shared_groups(True)] and "SessionEnd" in [e for e, _ in hooks.shared_groups(True)]  # Codex: `Stop` and the end
     monkeypatch.setenv("RELATE_SWITCHES_ON", "wake")
-    hooks.install_one(folder, world.laptop, MAYA, "tell")
+    hooks.install_one(folder, world.laptop, JONATHAN, "tell")
     assert installed_events(folder / hooks.SETTINGS) == {"SessionStart": 1, "UserPromptSubmit": 0, "PreToolUse": 0, "PostToolUse": 0,
                                                          "Stop": 1, "SessionEnd": 0, "SubagentStop": 0}
 
@@ -457,7 +457,7 @@ def test_the_sayback_ask_alone_adds_a_stop_entry_and_no_waiter(world, monkeypatc
     folder = tmp_path / "work"
     folder.mkdir()
     subprocess.run(["git", "init", "-q", str(folder)], check=True)
-    hooks.install_one(folder, world.laptop, MAYA, "tell")
+    hooks.install_one(folder, world.laptop, JONATHAN, "tell")
     assert installed_events(folder / hooks.SETTINGS) == {**{e: 0 for e in MAIN_EVENTS}, "Stop": 0}
 
 
@@ -467,17 +467,17 @@ def test_a_change_of_the_switch_puts_the_entries_in_and_takes_them_out_through_t
     repo.mkdir()
     subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True)
     shared = repo / hooks.SHARED_SETTINGS
-    hooks.install_shared(repo, world.laptop, MAYA, "tell", False)
+    hooks.install_shared(repo, world.laptop, JONATHAN, "tell", False)
     off = shared.read_text()
     assert set(json.loads(off)["hooks"]) == MAIN_EVENTS and "wait" not in off
     assert hooks.shared_current(repo, hooks.SHARED_SETTINGS, False, world.laptop)
     monkeypatch.setenv("RELATE_SWITCHES_ON", "wake")
     assert not hooks.shared_current(repo, hooks.SHARED_SETTINGS, False, world.laptop)  # `start` and `join` see the files are not this run's
-    hooks.install_shared(repo, world.laptop, MAYA, "tell", False)  # what `start` runs
+    hooks.install_shared(repo, world.laptop, JONATHAN, "tell", False)  # what `start` runs
     assert installed_events(shared) == {"SessionStart": 1, "UserPromptSubmit": 0, "PreToolUse": 0, "PostToolUse": 0, "Stop": 1, "SessionEnd": 0, "SubagentStop": 0}
     assert hooks.shared_current(repo, hooks.SHARED_SETTINGS, False, world.laptop)
     monkeypatch.delenv("RELATE_SWITCHES_ON", raising=False)
-    hooks.install_shared(repo, world.laptop, MAYA, "tell", False)
+    hooks.install_shared(repo, world.laptop, JONATHAN, "tell", False)
     assert shared.read_text() == off  # taken out again: the bytes are what they were
 
 
@@ -582,7 +582,7 @@ def test_the_wake_thread_does_not_start_with_the_switch_off_and_starts_when_it_r
 def test_a_running_waiter_ends_when_the_kit_file_is_gone(world, ups, monkeypatch, tmp_path):
     started(world, ups)
     kit = tmp_path / "relate-kit.env"
-    kit.write_text("RELATE_MODE='tell'\nRELATE_PERSON='Maya'\n")
+    kit.write_text("RELATE_MODE='tell'\nRELATE_PERSON='Jonathan'\n")
     monkeypatch.setenv(hooks.KIT_ENV, str(kit))
     got = []
     t = threading.Thread(target=lambda: got.append(wait(world, timeout=60)))
@@ -640,7 +640,7 @@ def test_a_prompt_with_the_switch_off_imports_no_wake_module(world, tmp_path, wa
         "from gatekeeper import hooks\n"
         "d = json.loads(sys.argv[3])\n"
         "for prompt in ('hello', hooks.WAKE_PROMPT):\n"
-        "    hooks.run_hook(sys.argv[1], 'tell', 'maya', json.dumps({**d, 'prompt': prompt}), 'codex')\n"
+        "    hooks.run_hook(sys.argv[1], 'tell', 'jonathan', json.dumps({**d, 'prompt': prompt}), 'codex')\n"
         "print(json.dumps(sorted(m for m in sys.modules if m in ('gatekeeper.codexwake', 'gatekeeper.sessions', 'gatekeeper.sorting'))))\n"
     )
     folder = tmp_path / "w"

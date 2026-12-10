@@ -62,9 +62,9 @@ def test_a_valid_suggestion_comes_back_cleaned():
     valid = next(c for c in CASES if c["name"] == "a full valid suggestion")["suggestion"]
     messy = copy.deepcopy(valid)
     messy["sentence"] = "  " + messy["sentence"] + "  "
-    messy["new_parts"][0]["title"] = " Text replies "
+    messy["new_parts"][0]["title"] = " Paste row "
     out = validate(messy, STATE, PASTED)
-    assert out["sentence"] == valid["sentence"] and out["new_parts"][0]["title"] == "Text replies"
+    assert out["sentence"] == valid["sentence"] and out["new_parts"][0]["title"] == "Paste row"
     assert [p["part"] for p in out["parts"]] == [p["part"] for p in valid["parts"]]
 
 
@@ -91,22 +91,22 @@ def test_the_schema_obeys_the_api_limits_and_lists_only_main_parts():
             assert node["required"] == list(node["properties"])
     part = schema["properties"]["parts"]["items"]["properties"]["part"]
     assert part == {"type": "string",
-                    "enum": ["calendar-view", "dashboard", "google-sign-in", "reminders", "shift-matching"]}
-    assert "drag-to-swap" not in json.dumps(schema)
+                    "enum": ["background-saver", "pins", "account-sign-in", "laptop-link", "history"]}
+    assert "copy-alerts" not in json.dumps(schema)
     assert set(schema["properties"]) == {"fits", "why_not", "sentence", "reason", "product", "parts", "new_parts"}
 
 
 def test_the_request_body_follows_the_contract():
-    body = assistant.anthropic_body(STATE, "Maya: {{state}} stays as typed")
+    body = assistant.anthropic_body(STATE, "Jonathan: {{state}} stays as typed")
     assert body["model"] == "claude-opus-5-5" and body["max_tokens"] == 8000
     assert body["system"] == assistant.CONTRACT["system"]
     assert set(body) == {"model", "max_tokens", "system", "messages", "output_config"}
     (msg,) = body["messages"]
     assert msg["role"] == "user" and len(body["messages"]) == 1  # no prefill
-    assert "Maya: {{state}} stays as typed" in msg["content"]  # pasted words are not a template
+    assert "Jonathan: {{state}} stays as typed" in msg["content"]  # pasted words are not a template
     assert json.dumps(STATE, indent=2) in msg["content"]
     assert body["output_config"]["format"]["type"] == "json_schema"
-    assert "{{" not in msg["content"].replace("Maya: {{state}} stays as typed", "")
+    assert "{{" not in msg["content"].replace("Jonathan: {{state}} stays as typed", "")
 
 
 def test_the_model_is_named_in_one_file_of_src():
@@ -145,12 +145,12 @@ def good_suggestion(request_body: dict) -> dict:
     """A valid suggestion for the product named in the request: the first part goes, one is added."""
     schema = request_body["output_config"]["format"]["schema"]
     mains = schema["properties"]["parts"]["items"]["properties"]["part"]["enum"]
-    return {"fits": True, "why_not": "", "sentence": "Volunteers get a text and reply YES.",
-            "reason": "Nobody at the food bank will install an app.",
-            "product": "Volunteers get a text and reply YES to take a shift.",
-            "parts": [{"part": p, "keep": i != 0, "drop_reason": "" if i else "The text replaces it.",
+    return {"fits": True, "why_not": "", "sentence": "You paste earlier copies from the keyboard.",
+            "reason": "Nobody opens a clipboard app in the middle of typing.",
+            "product": "You paste earlier copies from the keyboard.",
+            "parts": [{"part": p, "keep": i != 0, "drop_reason": "" if i else "The keyboard row replaces it.",
                        "quote": "Let's do it." if i == 1 else "invented words"} for i, p in enumerate(mains)],
-            "new_parts": [{"title": "Text replies", "description": "Reply YES to a text.", "quote": ""}]}
+            "new_parts": [{"title": "Paste row", "description": "Tap a copy above the keyboard to paste it.", "quote": ""}]}
 
 
 def message(text: str, stop="end_turn") -> dict:
@@ -396,7 +396,7 @@ def test_the_relay_gets_utf8_not_escapes_and_a_too_big_body_is_one_plain_line(mo
         seen.append(data)
         return real(url, data=data, **kw)
     monkeypatch.setattr(assistant.urllib.request, "Request", spy)
-    assistant.suggest(STATE, "Maya: \u4e2d\u6587 \U0001f600 stays")
+    assistant.suggest(STATE, "Jonathan: \u4e2d\u6587 \U0001f600 stays")
     assert "\u4e2d\u6587".encode("utf-8") in seen[0] and b"\\u4e2d" not in seen[0]
     with pytest.raises(SuggestionError, match="too long to send"):
         assistant.ask_relay(STATE, "\x01" * 60000)
@@ -426,12 +426,12 @@ def test_a_quote_longer_than_the_paste_is_cleared_never_a_refusal():
 
 def test_a_part_id_in_other_capitals_is_matched_only_when_unambiguous():
     state = copy.deepcopy(STATE)
-    state["parts"].append({"id": "Calendar-View", "name": "Other", "description": "", "under": None})
+    state["parts"].append({"id": "Background-Saver", "name": "Other", "description": "", "under": None})
     s = copy.deepcopy(CASES[0]["suggestion"])
-    s["parts"].append({"part": "Calendar-View", "keep": True, "drop_reason": "", "quote": ""})
-    s["parts"][0]["part"] = "calendar-view"
-    assert validate(s, state, PASTED)["parts"][0]["part"] == "calendar-view"  # the exact id wins
-    s["parts"][0]["part"] = "CALENDAR-VIEW"  # two ids differ only by capitals: refused
+    s["parts"].append({"part": "Background-Saver", "keep": True, "drop_reason": "", "quote": ""})
+    s["parts"][0]["part"] = "background-saver"
+    assert validate(s, state, PASTED)["parts"][0]["part"] == "background-saver"  # the exact id wins
+    s["parts"][0]["part"] = "BACKGROUND-SAVER"  # two ids differ only by capitals: refused
     with pytest.raises(SuggestionError, match="not one of the product's main parts"):
         validate(s, state, PASTED)
 
@@ -441,7 +441,7 @@ def test_a_part_id_in_other_capitals_is_matched_only_when_unambiguous():
 class SPage(Page):
     """A page server with this test's own environment (`Page` takes the module's)."""
 
-    def __init__(self, copy_dir, port, env, person="maya"):
+    def __init__(self, copy_dir, port, env, person="jonathan"):
         self.copy, self.port = Path(copy_dir), port
         self.origin = f"http://localhost:{port}"
         args = [sys.executable, "-u", "-m", "gatekeeper.pageserver", str(copy_dir), "--port", str(port)]
@@ -540,19 +540,19 @@ def test_a_suggestion_is_written_in_the_background_and_ends_ready(keyed, stand, 
     assert done["status"] == "ready", done
     assert set(done) == {"id", "created_at", "person", "version", "source", "pasted", "state", "status",
                          "suggestion"}
-    assert done["person"] == "maya" and done["source"] == "key" and done["version"] == "version-2"
+    assert done["person"] == "jonathan" and done["source"] == "key" and done["version"] == "version-2"
     assert done["pasted"] == PASTED.strip() and done["state"]["version"] == "version-2"
     ids = [p["id"] for p in done["state"]["parts"]]
-    assert {"shift-matching", "dashboard", "reminders", "groundwork", "texts"} <= set(ids)
+    assert {"history", "pins", "laptop-link", "groundwork", "keyboard-row"} <= set(ids)
     s = done["suggestion"]
     assert s["fits"] and [p["part"] for p in s["parts"]] == sorted(
         p["id"] for p in done["state"]["parts"] if p["under"] is None)
-    assert s["parts"][0]["quote"] == "" and s["new_parts"][0]["title"] == "Text replies"
+    assert s["parts"][0]["quote"] == "" and s["new_parts"][0]["title"] == "Paste row"
     # the list, newest first, with the first line of the paste
     status, listed = keyed.get("/api/suggestions")
     row = next(r for r in listed["suggestions"] if r["id"] == sid)
     assert status == 200 and row["status"] == "ready" and row["version"] == "version-2"
-    assert row["first_line"].startswith("Maya: Nobody at the food bank")
+    assert row["first_line"].startswith("Jonathan: Nobody opens a clipboard app in the middle of typing")
     assert [r["created_at"] for r in listed["suggestions"]] == sorted(
         (r["created_at"] for r in listed["suggestions"]), reverse=True)
     # nothing but suggestions/ changed: nothing for `up`, nothing in graph/ or drafts/
@@ -589,7 +589,7 @@ def test_the_write_guards_and_the_fields(keyed, stand):
     assert keyed.request("POST", "/api/assistant", {})[0] == 405
     assert keyed.request("POST", "/api/suggestions/suggestion-20260101000000-abcdef01", {})[0] == 405
     seen = len(stand.seen)
-    status, answer = keyed.post("/api/suggestions", {**body, "person": "theo"})
+    status, answer = keyed.post("/api/suggestions", {**body, "person": "matthew"})
     assert status == 400 and "person" in answer["reason"]  # the person comes from --person only
     assert keyed.post("/api/suggestions", {"pasted": PASTED})[0] == 400
     assert keyed.post("/api/suggestions", {"pasted": 5, "version": "version-2"})[0] == 400
@@ -609,17 +609,17 @@ def test_reading_one_suggestion_refuses_what_is_not_an_id(keyed, copy_dir):
 
 def test_a_suggestion_left_writing_by_a_stopped_server_reads_as_failed(keyed, copy_dir):
     sid = "suggestion-20260101000000-abcdef01"
-    record = {"id": sid, "created_at": "2026-01-01T00:00:00Z", "person": "maya", "version": "version-2",
-              "source": "key", "pasted": "Maya: hello\nTheo: hi", "state": STATE, "status": "writing"}
+    record = {"id": sid, "created_at": "2026-01-01T00:00:00Z", "person": "jonathan", "version": "version-2",
+              "source": "key", "pasted": "Jonathan: hello\nMatthew: hi", "state": STATE, "status": "writing"}
     (copy_dir / "suggestions").mkdir(exist_ok=True)
     path = copy_dir / "suggestions" / f"{sid}.json"
     path.write_text(json.dumps(record), encoding="utf-8")
     status, answer = keyed.get(f"/api/suggestions/{sid}")
     assert status == 200 and answer["status"] == "failed"
     assert answer["reason"] == "The page server stopped before the answer came."
-    assert answer["pasted"] == "Maya: hello\nTheo: hi"
+    assert answer["pasted"] == "Jonathan: hello\nMatthew: hi"
     row = next(r for r in keyed.get("/api/suggestions")[1]["suggestions"] if r["id"] == sid)
-    assert row["status"] == "failed" and row["first_line"] == "Maya: hello"
+    assert row["status"] == "failed" and row["first_line"] == "Jonathan: hello"
     assert json.loads(path.read_text())["status"] == "writing"  # reading changes nothing
 
 

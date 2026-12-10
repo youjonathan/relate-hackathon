@@ -19,7 +19,7 @@ import pytest
 
 from gatekeeper import hooks
 from test_always_on import ENV, ups, wait_for  # noqa: F401  (the `ups` fixture)
-from test_changes import MAYA, first, second
+from test_changes import JONATHAN, first, second
 from test_hooks import (CHOICE_DRAG, CHOICE_MATCH, cli, files_of, rows, sign, start, world)  # noqa: F401
 from test_hooks import git
 
@@ -54,7 +54,7 @@ def ohook(world, event, mode="tell", session=OS, extra=None, cwd=None, env=None,
     cwd = cwd or project(world)
     data = {"hook_event_name": event, "session_id": session, "cwd": str(cwd), **(extra or {})}
     argv = [sys.executable, "-m", "gatekeeper.hooks", "run", "--copy", str(world.laptop), "--mode", mode,
-            "--person", MAYA, "--program", program]
+            "--person", JONATHAN, "--program", program]
     done = subprocess.run(argv, input=json.dumps(data), capture_output=True, text=True, cwd=cwd,
                           env={**ENV, **(env or {})}, timeout=120)
     out = json.loads(done.stdout) if done.stdout.strip() else None
@@ -144,12 +144,12 @@ def test_session_start_registers_an_opencode_agent_and_tells_the_facts_with_no_s
     assert code == 0, err
     me = rows(world, "MATCH (a:Agent {id: $a}) OPTIONAL MATCH (a)-[:WORKS_FOR]->(p:Person) "
                      "RETURN a.name AS name, a.tool AS tool, p.name AS person", a=agent())
-    assert me == [{"name": f"proj {OS[-8:]}", "tool": "opencode", "person": MAYA}], me  # the git top's name, the last 8 characters
+    assert me == [{"name": f"proj {OS[-8:]}", "tool": "opencode", "person": JONATHAN}], me  # the git top's name, the last 8 characters
     text = context(out)
     assert out["hookSpecificOutput"]["hookEventName"] == "SessionStart"
     line = [l for l in text.splitlines() if "-m gatekeeper.hooks claim" in l][0]
     assert "--session" not in line and "--choice PART_ID" in line  # the helper's shell has the variable instead
-    assert f'{CHOICE_DRAG} "Drag-to-swap"' in text and "volunteers use an app" in text
+    assert f'{CHOICE_DRAG} "Copy alerts"' in text and "an app saves everything you copy" in text
     assert list((top / ".opencode" / "relate-hooks").glob("*.json"))
     assert not (top / ".claude").exists() and not (top / ".codex").exists() and not (top / "sub" / ".opencode").exists()
     reach = rows(world, "MATCH (:Agent {id: $a})-[:REGISTERED]->(s:Session) RETURN s.reach AS reach, s.session AS session",
@@ -167,9 +167,9 @@ def test_claim_say_back_and_decide_find_the_session_from_the_variable_alone(worl
     top = project(world)
     (top / "sub").mkdir()
     up, _ = begin(world, ups, claim=None)
-    done = claim_cmd(world, CHOICE_DRAG, "make the drag handles", cwd=top / "sub")  # from a sub folder: found upward
+    done = claim_cmd(world, CHOICE_DRAG, "make the alert sounds", cwd=top / "sub")  # from a sub folder: found upward
     assert done.returncode == 0 and "3 of 3 steps accepted" in done.stdout, done.stderr
-    assert work_of(world)["title"] == "make the drag handles"
+    assert work_of(world)["title"] == "make the alert sounds"
     assert rows(world, "MATCH (a:Agent {id: $a}) RETURN a.tool AS t", a=agent()) == [{"t": "opencode"}]
     assert hooks.program_of(top, OS) == "opencode"
     sign(world, up, second())
@@ -203,8 +203,8 @@ def test_a_signed_change_is_told_to_a_prompt_with_the_signers_words(world, ups):
     out, code, _ = ohook(world, "UserPromptSubmit", extra={"prompt": "\"Please make hello.txt\""})
     assert code == 0 and out["hookSpecificOutput"]["hookEventName"] == "UserPromptSubmit"
     text = context(out)
-    assert f'Sentence from {hooks.person_name(MAYA)}, word for word: "Volunteers sign up by text message, not in an app."' in text
-    assert "This change drops:" in text and '"Calendar view"' in text and '"Drag-to-swap"' in text
+    assert f'Sentence from {hooks.person_name(JONATHAN)}, word for word: "You paste earlier copies from the keyboard, not from an app."' in text
+    assert "This change drops:" in text and '"Background saver"' in text and '"Copy alerts"' in text
     assert "say-back --copy" in text
     assert heard(world)[-1] == V2
     assert ohook(world, "UserPromptSubmit", extra={"prompt": "again"})[0] is None  # given once
@@ -212,11 +212,11 @@ def test_a_signed_change_is_told_to_a_prompt_with_the_signers_words(world, ups):
 
 def test_a_change_after_a_tool_call_is_given_once(world, ups):
     up, _ = begin(world, ups, claim=CHOICE_DRAG)
-    ohook(world, "PostToolUse", extra=write_call(project(world) / "drag.py", response="Wrote file successfully."))
+    ohook(world, "PostToolUse", extra=write_call(project(world) / "notify.swift", response="Wrote file successfully."))
     sign(world, up, second())
     out, code, _ = ohook(world, "PostToolUse", extra=write_call(project(world) / "more.py", response="Wrote file successfully."))
     assert code == 0 and out["hookSpecificOutput"]["hookEventName"] == "PostToolUse"
-    assert "Volunteers sign up by text message" in context(out)
+    assert "You paste earlier copies from the keyboard" in context(out)
     for event, extra in (("PostToolUse", write_call(project(world) / "more2.py", response="ok")),
                          ("UserPromptSubmit", {"prompt": "go on"}),
                          ("PreToolUse", write_call(project(world) / "more3.py")), ("Stop", {"stop_hook_active": False})):
@@ -282,7 +282,7 @@ def test_a_shell_calls_workdir_is_where_git_status_and_the_other_checks_look(wor
     (inner / "g").write_text("x")
     ohook(world, "PostToolUse", extra=bash("touch g", "(no output)", workdir="pkg"))
     assert files_of(world, work) == ["pkg/g"]
-    run = hooks.Run(world.laptop, "tell", MAYA, {"session_id": OS, "cwd": str(top), "tool_name": "Bash",
+    run = hooks.Run(world.laptop, "tell", JONATHAN, {"session_id": OS, "cwd": str(top), "tool_name": "Bash",
                                                  "tool_input": {"command": "ls", "workdir": str(other)}}, "opencode")
     assert run.cwd == other.resolve() and run.folder == top.resolve()
 
@@ -302,7 +302,7 @@ def test_an_apply_patch_call_is_recorded_from_its_patch_text(world, ups):
 
 def stopped_helper(world, ups, mode="stop"):
     up, _ = begin(world, ups, mode=mode, claim=CHOICE_DRAG)
-    ohook(world, "PostToolUse", mode, extra=write_call(project(world) / "drag.py", response="ok"))
+    ohook(world, "PostToolUse", mode, extra=write_call(project(world) / "notify.swift", response="ok"))
     sign(world, up, second())
     return up
 
@@ -315,7 +315,7 @@ def test_stop_mode_refuses_every_tool_call_of_a_helper_a_current_version_stops(w
     spec = out["hookSpecificOutput"]
     assert spec["hookEventName"] == "PreToolUse" and spec["permissionDecision"] == "deny"
     reason = spec["permissionDecisionReason"]
-    assert 'word for word: "Volunteers sign up by text message, not in an app."' in reason and "stops this helper" in reason
+    assert 'word for word: "You paste earlier copies from the keyboard, not from an app."' in reason and "stops this helper" in reason
     for call in (tool("Read", {"filePath": "x", "file_path": str(top / "x")}), bash("ls"), tool("Glob", {"pattern": "*"}),
                  tool("todowrite", {"todos": []}), tool("Task", {"prompt": "p"}), tool("mcp__srv__lookup", {"q": 1}),
                  tool("apply_patch", {"patchText": "*** Begin Patch\n*** Add File: z.py\n+x\n*** End Patch"})):
@@ -363,7 +363,7 @@ def test_stop_mode_guards_the_plugin_the_config_the_state_and_the_copy(world, up
         out, code, _ = ohook(world, "PreToolUse", "stop", extra=extra)
         assert code == 0 and out["hookSpecificOutput"]["permissionDecision"] == "deny", extra
         assert "hook settings or the copy folder" in out["hookSpecificOutput"]["permissionDecisionReason"], extra
-    allowed = [write_call(top / "src" / "app.py"), write_call(top / "opencode-notes.md"), bash("pytest -q"), bash("opencode run hi"),
+    allowed = [write_call(top / "src" / "clipboard.py"), write_call(top / "opencode-notes.md"), bash("pytest -q"), bash("opencode run hi"),
                tool("apply_patch", {"patchText": "*** Begin Patch\n*** Add File: ok.py\n+x\n*** End Patch"}),
                bash(f"{sys.executable} -m gatekeeper.hooks claim --copy {world.laptop} --choice {CHOICE_DRAG} \"a task\"")]
     for extra in allowed:
@@ -381,7 +381,7 @@ def test_stop_blocks_with_the_facts_once_and_a_clean_stop_answers_nothing(world,
     out, code, err = ohook(world, "Stop", extra={"stop_hook_active": False})
     assert code == 0, err
     assert set(out) == {"decision", "reason"} and out["decision"] == "block"
-    assert f'Sentence from {hooks.person_name(MAYA)}, word for word: "Volunteers sign up by text message, not in an app."' in out["reason"]
+    assert f'Sentence from {hooks.person_name(JONATHAN)}, word for word: "You paste earlier copies from the keyboard, not from an app."' in out["reason"]
     assert heard(world)[-1] == V2
     for active in (True, False, True):  # the Heard record stops a loop
         assert ohook(world, "Stop", extra={"stop_hook_active": active})[0] is None
@@ -437,7 +437,7 @@ def test_a_task_child_is_an_inner_helper_of_its_parent_session(world, ups):
     assert files_of(world, work_of(world)["work"]) == ["child.py"]
     sign(world, up, second())
     out, _, _ = ohook(world, "PostToolUse", session=CHILD, extra={"parent_session_id": OS, **write_call(top / "c2.py", response="ok")})
-    assert "Volunteers sign up by text message" in context(out)
+    assert "You paste earlier copies from the keyboard" in context(out)
     assert heard(world, OS, CHILD)[-1] == V2 and V2 not in heard(world)
     # a child going idle is not answered, but its task is done: its inner Agent gets an end record (no Session);
     # its deleted session writes none; the parent's own Stop still tells
@@ -458,7 +458,7 @@ def owait(world, session=OS, event="Stop", mode="tell", extra=None, env=None, ti
     kit = Path(ENV[hooks.KIT_ENV])
     kit.write_text(f"RELATE_MODE='{mode}'\n", encoding="utf-8")
     argv = [sys.executable, "-m", "gatekeeper.hooks", "wait", "--copy", str(world.laptop), "--mode", mode,
-            "--person", MAYA, "--program", "opencode"]
+            "--person", JONATHAN, "--program", "opencode"]
     done = subprocess.run(argv, input=json.dumps(data), capture_output=True, text=True, cwd=cwd,
                           env={**ENV, **(env or {})}, timeout=timeout)
     return done.stdout, done.stderr, done.returncode
@@ -473,7 +473,7 @@ def test_the_waiter_wakes_an_idle_session_with_the_facts_and_the_next_prompt_wri
     sign(world, up, second())
     out, err, code = owait(world)
     assert code == 2 and out == ""
-    assert f'Sentence from {hooks.person_name(MAYA)}, word for word: "Volunteers sign up by text message, not in an app."' in err
+    assert f'Sentence from {hooks.person_name(JONATHAN)}, word for word: "You paste earlier copies from the keyboard, not from an app."' in err
     assert err.rstrip().endswith(hooks.WAKE_READ) and f"--version {V2}" in err
     assert V2 not in heard(world)  # printed, not yet confirmed: the waiter writes no Heard
     assert ohook(world, "UserPromptSubmit", extra={"prompt": "\"go on\""})[0] is None  # confirms, tells nothing again
@@ -489,7 +489,7 @@ def inproc(world, monkeypatch, session=OS, event="Stop", mode="tell", timeout=1.
     monkeypatch.setattr(hooks, "WAKE_START_GRACE", 0.5)
     Path(ENV[hooks.KIT_ENV]).write_text(f"RELATE_MODE='{mode}'\n", encoding="utf-8")
     data = {"hook_event_name": event, "session_id": session, "cwd": str(project(world)), **more}
-    return hooks.wait_for(world.laptop, mode, MAYA, data, timeout=timeout, program="opencode")
+    return hooks.wait_for(world.laptop, mode, JONATHAN, data, timeout=timeout, program="opencode")
 
 
 def test_the_waiter_waits_while_the_session_is_busy_and_never_for_a_child_or_in_record_mode(world, ups, monkeypatch):
@@ -519,7 +519,7 @@ def test_a_waiter_ends_when_the_mode_in_the_kit_file_is_no_longer_its_own(world,
     monkeypatch.setenv(hooks.KIT_ENV, ENV[hooks.KIT_ENV])
     Path(ENV[hooks.KIT_ENV]).write_text("RELATE_MODE='stop'\n", encoding="utf-8")  # the person switched the mode after this waiter began
     data = {"hook_event_name": "Stop", "session_id": OS, "cwd": str(project(world))}
-    assert hooks.wait_for(world.laptop, "tell", MAYA, data, timeout=1.5, program="opencode") is None
+    assert hooks.wait_for(world.laptop, "tell", JONATHAN, data, timeout=1.5, program="opencode") is None
     assert V2 not in heard(world)
 
 
@@ -529,7 +529,7 @@ def test_the_waiter_ignores_the_claude_code_attended_variable_and_ends_with_the_
     ohook(world, "Stop", extra={"stop_hook_active": False})
     sign(world, up, second())
     out, err, code = owait(world, env={"CLAUDE_CODE_SESSION_ATTENDED": "0"})  # an OpenCode started from a Claude Code helper
-    assert code == 2 and "Volunteers sign up by text message" in err
+    assert code == 2 and "You paste earlier copies from the keyboard" in err
     ohook(world, "UserPromptSubmit", extra={"prompt": "go"})
     sign(world, up, first(version="version-laptop-w1", idea="idea-laptop-j1", sentence="Another idea.",
                           adds=[("choice-laptop-c1", "version-laptop-w1", "c1")]))

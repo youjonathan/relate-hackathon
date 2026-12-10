@@ -163,7 +163,7 @@ def test_a_long_list_marks_asked_only_the_versions_it_named(world, ups, monkeypa
     names = [f"version-laptop-h{n:02d}" for n in range(30)]
     with hooks.State(folder_of(world), SESSION) as st:
         st.agent("main")["told"] = names
-    run = hooks.Run(world.laptop, "tell", "Maya", {"session_id": SESSION, "cwd": str(folder_of(world)), "hook_event_name": "Stop"})
+    run = hooks.Run(world.laptop, "tell", "Jonathan", {"session_id": SESSION, "cwd": str(folder_of(world)), "hook_event_name": "Stop"})
     with hooks.State(folder_of(world), SESSION) as st:
         run.st = st
         monkeypatch.setenv(switches.ENV, "sayback_ask")

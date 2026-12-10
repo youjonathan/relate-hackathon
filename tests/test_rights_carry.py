@@ -64,7 +64,7 @@ def test_with_the_switch_on_the_answer_passes_the_other_helper_and_one_line_name
     assert line["chose"] == f"went ahead with a publish action: {PUBLISH}"
     assert line["over"] == "asking a person again" and line["type"] == "choice"
     assert line["agent"] == agent_id(world, OTHER)
-    assert line["why"].startswith("the team answered Always for this team on 20") and line["why"].endswith("UTC (Maya)")
+    assert line["why"].startswith("the team answered Always for this team on 20") and line["why"].endswith("UTC (Jonathan)")
     assert len(line["why"]) <= 120
     assert line["id"].endswith(hooks.sha16(line["agent"], "choice", line["chose"], answer_id(world, ask), line["over"]))
     assert len(asks(world)) == 1  # nothing was asked
@@ -170,7 +170,7 @@ def test_the_carried_lines_words_are_the_docs_words(world, ups, on):
     assert cmd(world, PUBLISH, session=OTHER) is None
     [line] = lines(world)
     assert line["over"] == "asking a person again"
-    assert re.fullmatch(r"the team answered Always for this team on \d{4}-\d\d-\d\d \d\d:\d\d UTC \(Maya\)", line["why"]), line["why"]
+    assert re.fullmatch(r"the team answered Always for this team on \d{4}-\d\d-\d\d \d\d:\d\d UTC \(Jonathan\)", line["why"]), line["why"]
     src = open(hooks.__file__, encoding="utf-8").read()
     for name in ("CARRY_WHY", "CARRY_WHO", "CARRY_WHEN_UNKNOWN", "CARRY_OVER"):
         assert any(l.startswith(name + " =") and "# stand-in" in l for l in src.splitlines()), name

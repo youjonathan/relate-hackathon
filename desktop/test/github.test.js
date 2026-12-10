@@ -125,7 +125,7 @@ test('polling: expired_token, access_denied and running out of time each end wit
 });
 
 test('finishing: who she is, a key made, registered with the right title, and the token goes nowhere else', async () => {
-  const s = standIn([{ status: 200, json: { login: 'Maya-GH', id: 4242 } }, { status: 201, json: { id: 1 } }]);
+  const s = standIn([{ status: 200, json: { login: 'Jonathan-GH', id: 4242 } }, { status: 201, json: { id: 1 } }]);
   const saved = {};
   const id = await github.finishSignIn({ fetch: s.fetch, api: 'https://api.github.com', token: 'SECRET-TOKEN', productName: 'relate-hackathon',
     date: new Date('2026-12-05T10:20:00Z'),
@@ -137,7 +137,7 @@ test('finishing: who she is, a key made, registered with the right title, and th
   assert.equal(body.title, 'Relate relate-hackathon 2026-12-05 10:20');
   assert.equal(body.key, id.public_key);
   assert.deepEqual(Object.keys(id).sort(), ['fingerprint', 'id', 'login', 'public_key', 'title']);
-  assert.equal(id.login, 'Maya-GH');
+  assert.equal(id.login, 'Jonathan-GH');
   assert.equal(id.id, '4242');
   assert.equal(github.fingerprint(id.public_key), id.fingerprint);
   assert.equal(saved.forgot, undefined);
@@ -146,11 +146,139 @@ test('finishing: who she is, a key made, registered with the right title, and th
 });
 
 test('finishing: when GitHub refuses the key, the private key kept for it is forgotten and no identity is saved', async () => {
-  const s = standIn([{ status: 200, json: { login: 'maya-gh', id: 1 } }, { status: 422, json: { message: 'key is already in use' } }]);
+  const s = standIn([{ status: 200, json: { login: 'jonathan-gh', id: 1 } }, { status: 422, json: { message: 'key is already in use' } }]);
   const saved = {};
   await assert.rejects(github.finishSignIn({ fetch: s.fetch, api: 'a', token: 't', productName: 'p', date: new Date(),
     saveKey: () => { saved.key = true; }, saveIdentity: () => { saved.identity = true; }, forgetKey: () => { saved.forgot = true; } }), /already in use/);
   assert.deepEqual(saved, { key: true, forgot: true });
   const bad = standIn([{ status: 401, json: {} }]);
   await assert.rejects(github.finishSignIn({ fetch: bad.fetch, api: 'a', token: 't', productName: 'p', date: new Date(), saveKey() { throw new Error('not reached'); }, saveIdentity() {}, forgetKey() {} }), (e) => e.code === 'github');
+});
+
+// ---- keeping the permission (switch github_keep) ----------------------------------------------
+
+const TOKEN = 'ghu_SECRETSECRETSECRET';
+const fakeKeep = (over = {}) => { const k = { saved: [], forgot: 0, order: [] }; return Object.assign(k, { async save(r) { k.order.push('keep.save'); k.saved.push(r); }, async forget() { k.order.push('keep.forget'); k.forgot++; return true; } }, over); };
+const fakeStore = (order, over = {}) => ({ saved: 0, forgot: 0, identity: null,
+  saveKey() { order.push('saveKey'); this.saved++; }, saveIdentity(i) { order.push('saveIdentity'); this.identity = i; }, forgetKey() { order.push('forgetKey'); this.forgot++; }, ...over });
+const GRANT = { accessToken: TOKEN, scope: 'repo,write:ssh_signing_key', refreshToken: null, expiresIn: null, refreshTokenExpiresIn: null };
+const DATE = new Date('2026-12-09T10:00:00Z');
+const finish = (s, keep, store, extra = {}) => github.finishSignIn({ fetch: s.fetch, api: 'https://api.github.com', token: TOKEN, productName: 'p', date: DATE,
+  saveKey: (d) => store.saveKey(d), saveIdentity: (i) => store.saveIdentity(i), forgetKey: () => store.forgetKey(), keep, grant: GRANT, existing: null, ...extra });
+
+test('the device code asks for the signing key by default and with KEEP_SCOPE also for repo', async () => {
+  const answer = { status: 200, json: { device_code: 'DC', user_code: 'ABCD-1234', expires_in: 900, interval: 5 } };
+  const a = standIn([answer]);
+  await github.requestDeviceCode({ fetch: a.fetch, base: 'b', clientId: 'CID' });
+  assert.equal(new URLSearchParams(a.calls[0].body).get('scope'), 'write:ssh_signing_key');
+  const b = standIn([answer]);
+  await github.requestDeviceCode({ fetch: b.fetch, base: 'b', clientId: 'CID', scope: github.KEEP_SCOPE });
+  assert.equal(new URLSearchParams(b.calls[0].body).get('scope'), 'write:ssh_signing_key repo');
+  assert.equal(github.KEEP_SCOPE, 'write:ssh_signing_key repo');
+});
+
+test('pollForGrant reads a plain token answer and an expiring one', async () => {
+  const plain = standIn([{ status: 200, json: { access_token: 'T1', token_type: 'bearer', scope: 'repo,write:ssh_signing_key' } }]);
+  assert.deepEqual(await github.pollForGrant({ fetch: plain.fetch, base: 'b', clientId: 'x', code: CODE, sleep: noSleep() }),
+    { accessToken: 'T1', scope: 'repo,write:ssh_signing_key', refreshToken: null, expiresIn: null, refreshTokenExpiresIn: null });
+  const expiring = standIn([{ status: 200, json: { access_token: 'T2', token_type: 'bearer', scope: 'repo', expires_in: 28800, refresh_token: 'ghr_R', refresh_token_expires_in: 15897600 } }]);
+  assert.deepEqual(await github.pollForGrant({ fetch: expiring.fetch, base: 'b', clientId: 'x', code: CODE, sleep: noSleep() }),
+    { accessToken: 'T2', scope: 'repo', refreshToken: 'ghr_R', expiresIn: 28800, refreshTokenExpiresIn: 15897600 });
+  const odd = standIn([{ status: 200, json: { access_token: 'T3', expires_in: -1, refresh_token: '', refresh_token_expires_in: 'soon' } }]);
+  assert.deepEqual(await github.pollForGrant({ fetch: odd.fetch, base: 'b', clientId: 'x', code: CODE, sleep: noSleep() }),
+    { accessToken: 'T3', scope: '', refreshToken: null, expiresIn: null, refreshTokenExpiresIn: null });
+});
+
+test('grantedScopes reads the comma form GitHub writes and the space form', () => {
+  assert.deepEqual([...github.grantedScopes('repo,write:ssh_signing_key')].sort(), ['repo', 'write:ssh_signing_key']);
+  assert.deepEqual([...github.grantedScopes('write:ssh_signing_key repo')].sort(), ['repo', 'write:ssh_signing_key']);
+  assert.equal(github.grantedScopes('').size, 0);
+  assert.equal(github.grantedScopes(undefined).size, 0);
+  assert.equal(github.grantedScopes('write:ssh_signing_key').has('repo'), false);
+});
+
+test('permissionRecord has exactly the fields keep.js expects, the expiring ones only when GitHub gave them', () => {
+  const who = { login: 'emma-gh', id: '77' };
+  assert.deepEqual(github.permissionRecord({ who, grant: GRANT, date: DATE }),
+    { v: 1, login: 'emma-gh', id: '77', scope: 'repo,write:ssh_signing_key', access_token: TOKEN, made_at: '2026-12-09T10:00:00.000Z' });
+  const rec = github.permissionRecord({ who, grant: { ...GRANT, refreshToken: 'ghr_R', expiresIn: 28800, refreshTokenExpiresIn: 15897600 }, date: DATE });
+  assert.equal(rec.refresh_token, 'ghr_R');
+  assert.equal(rec.expires_at, '2026-12-09T18:00:00.000Z');
+  assert.equal(rec.refresh_token_expires_at, new Date(DATE.getTime() + 15897600 * 1000).toISOString());
+});
+
+test('finishing with keep, a new person: the permission is saved before the key is made, and the record is complete', async () => {
+  const s = standIn([{ status: 200, json: { login: 'emma-gh', id: 77 } }, { status: 201, json: { id: 1 } }]);
+  const keep = fakeKeep(); const store = fakeStore(keep.order);
+  const id = await finish(s, keep, store, { grant: { ...GRANT, refreshToken: 'ghr_R', expiresIn: 28800, refreshTokenExpiresIn: 15897600 } });
+  assert.deepEqual(keep.order, ['keep.save', 'saveKey', 'saveIdentity']);
+  assert.equal(keep.saved.length, 1);
+  const r = keep.saved[0];
+  assert.deepEqual(Object.keys(r).sort(), ['access_token', 'expires_at', 'id', 'login', 'made_at', 'refresh_token', 'refresh_token_expires_at', 'scope', 'v']);
+  assert.equal(r.access_token, TOKEN);
+  assert.equal(r.login, 'emma-gh'); assert.equal(r.id, '77'); assert.equal(r.v, 1);
+  assert.equal(id.login, 'emma-gh');
+  assert.equal(keep.forgot, 0);
+  // the token is in the record and nowhere else that comes back
+  assert.ok(!JSON.stringify(id).includes(TOKEN));
+  assert.ok(!JSON.stringify(store.identity).includes(TOKEN));
+});
+
+test('finishing with keep and no expiring fields: the record has none either', async () => {
+  const s = standIn([{ status: 200, json: { login: 'emma-gh', id: 77 } }, { status: 201, json: { id: 1 } }]);
+  const keep = fakeKeep();
+  await finish(s, keep, fakeStore(keep.order));
+  assert.deepEqual(Object.keys(keep.saved[0]).sort(), ['access_token', 'id', 'login', 'made_at', 'scope', 'v']);
+});
+
+test('finishing with keep when repo was not granted: an error, nothing kept, no key, no registration', async () => {
+  const s = standIn([{ status: 200, json: { login: 'emma-gh', id: 77 } }]);
+  const keep = fakeKeep(); const store = fakeStore(keep.order);
+  await assert.rejects(finish(s, keep, store, { grant: { ...GRANT, scope: 'write:ssh_signing_key' } }), (e) => e.code === 'scope' && !e.message.includes(TOKEN));
+  assert.deepEqual(keep.order, []);
+  assert.equal(s.calls.length, 1);
+});
+
+test('finishing with keep for the person already signed in: permission saved, key and identity unchanged, no registration', async () => {
+  const s = standIn([{ status: 200, json: { login: 'emma-gh', id: 77 } }]);
+  const keep = fakeKeep(); const store = fakeStore(keep.order);
+  const existing = { login: 'emma-gh', id: '77', public_key: 'ssh-ed25519 AAAA', fingerprint: 'aaaa bbbb cccc dddd', title: 'Relate p 2026-12-01 09:00' };
+  const id = await finish(s, keep, store, { existing });
+  assert.equal(id, existing);
+  assert.deepEqual(keep.order, ['keep.save']);
+  assert.equal(s.calls.length, 1);   // only /user: no key registration
+});
+
+test('finishing with keep for another person than the one signed in: refused, nothing kept', async () => {
+  const s = standIn([{ status: 200, json: { login: 'matthew-gh', id: 88 } }]);
+  const keep = fakeKeep(); const store = fakeStore(keep.order);
+  const existing = { login: 'emma-gh', id: '77', public_key: 'k', fingerprint: 'f', title: 't' };
+  await assert.rejects(finish(s, keep, store, { existing }), (e) => e.code === 'other-account' && e.message.includes('emma-gh') && e.message.includes('matthew-gh') && /File menu/.test(e.message) && !e.message.includes(TOKEN));
+  assert.deepEqual(keep.order, []);
+});
+
+test('finishing with keep when GitHub refuses the key: the permission and the key are both forgotten', async () => {
+  const s = standIn([{ status: 200, json: { login: 'emma-gh', id: 77 } }, { status: 422, json: { message: 'key is already in use' } }]);
+  const keep = fakeKeep(); const store = fakeStore(keep.order);
+  await assert.rejects(finish(s, keep, store), /already in use/);
+  assert.equal(keep.saved.length, 1);
+  assert.equal(keep.forgot, 1);
+  assert.ok(store.forgot >= 1);
+  assert.equal(store.identity, null);
+});
+
+test('finishing with keep when the permission cannot be kept: an error with its plain message, no key made', async () => {
+  const s = standIn([{ status: 200, json: { login: 'emma-gh', id: 77 } }]);
+  const keep = fakeKeep({ async save() { throw new Error('the Keychain is locked'); } }); const store = fakeStore(keep.order);
+  await assert.rejects(finish(s, keep, store), (e) => e.code === 'keep' && e.message === 'the Keychain is locked');
+  assert.equal(store.saved, 0);
+  assert.equal(s.calls.length, 1);
+});
+
+test('finishing without keep never calls keep, whatever else is passed', async () => {
+  const s = standIn([{ status: 200, json: { login: 'emma-gh', id: 77 } }, { status: 201, json: { id: 1 } }]);
+  const order = []; const store = fakeStore(order);
+  const id = await finish(s, null, store, { grant: GRANT, existing: { login: 'x', id: '1' } });
+  assert.deepEqual(order, ['saveKey', 'saveIdentity']);
+  assert.equal(id.login, 'emma-gh');
 });

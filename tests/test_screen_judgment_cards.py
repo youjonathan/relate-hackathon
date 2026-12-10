@@ -19,12 +19,12 @@ App.signDraft = function (id, shown) {
 };
 """
 VER = "version-laptop-q7x2k9ab"
-EVIDENCE = {"for": [{"id": "n2", "title": "Shift tables win", "summary": "One thing working beat a pile."}],
-            "against": [{"id": "n1", "title": "Nobody asked", "summary": "No volunteer wanted it."}],
+EVIDENCE = {"for": [{"id": "n2", "title": "History win", "summary": "One thing working beat a pile."}],
+            "against": [{"id": "n1", "title": "Nobody asked", "summary": "No one wanted it."}],
             "about": [{"id": "n4", "title": "A talk", "summary": "A judge's talk."}],
             "rivals": [{"id": "n3", "title": "Rival entry", "summary": "Closest rival."}]}
-USE = line("l-use", "Usefulness", "judgment", waiting=True, evidence=EVIDENCE, card={"id": "card-1", "question": "Would volunteers use this?", "at": "2026-12-05T11:00:00Z"},
-           question="Would volunteers use this?")
+USE = line("l-use", "Usefulness", "judgment", waiting=True, evidence=EVIDENCE, card={"id": "card-1", "question": "Would people use this?", "at": "2026-12-05T11:00:00Z"},
+           question="Would people use this?")
 CRE = line("l-cre", "Creativity", "judgment", points=10, waiting=True, question="Is this actually creative?")
 REL = line("l-rel", "Relate", "mixed", waiting=True)
 FN = line("l-fn", "Functionality", "checkable", check=CHECK)
@@ -46,7 +46,7 @@ def research(lines, runs=(RUN,), **kw):
 def go(a, steps=(), on=True, extra=None, files=()):
     answers = {"/api/research": a, "/api/switches": {"research": on}}
     answers.update(extra or {})
-    return run_app({"hash": "#/research", "answers": answers, "steps": list(steps), "person": "maya"}, *files, "screen-research.js")
+    return run_app({"hash": "#/research", "answers": answers, "steps": list(steps), "person": "jonathan"}, *files, "screen-research.js")
 
 
 def pick(line_id, answer):
@@ -62,7 +62,7 @@ def confirm(line_id):
 
 
 def statement(line_id="l-use", answer="yes", w="Yes, they would.", evidence=("n1", "n2", "n3", "n4"), replaces=""):
-    return json.dumps({"what": "judgment", "person": "maya", "copy": "laptop", "judgment": "judgment-laptop-abc", "line": line_id, "answer": answer,
+    return json.dumps({"what": "judgment", "person": "jonathan", "copy": "laptop", "judgment": "judgment-laptop-abc", "line": line_id, "answer": answer,
                        "words": w, "evidence": list(evidence), "replaces": replaces}, sort_keys=True)
 
 
@@ -102,7 +102,7 @@ def test_a_card_has_the_line_its_words_the_evidence_in_four_groups_the_question_
         assert group in t
     for nid in ("n1", "n2", "n3", "n4"):
         assert 'data-go="#/research/' + nid + '"' in s
-    assert "Shift tables win" in t and "Closest rival." in t and "Would volunteers use this?" in t
+    assert "History win" in t and "Closest rival." in t and "Would people use this?" in t
     for a in ("Yes", "No", "Unsure"):
         assert 'data-answer="' + a.lower() + '"' in s
     assert 'data-jf="l-use"' in s and 'data-jc="confirm"' in s and 'class="btn pri off"' in s
@@ -160,7 +160,7 @@ def test_after_a_signed_no_the_card_offers_open_in_new_change_once_the_server_re
     no = dict(YES, id="judgment-laptop-abc", answer="no", words="Nobody would.", evidence=[{"id": "n1", "title": "Nobody asked"}])
     after = research([line("l-use", "Usefulness", "judgment", judgment=no, evidence=EVIDENCE)])
     before = research([USE])
-    out = run_app({"hash": "#/research", "person": "maya", "answers": {"/api/research": [before, after], "/api/switches": {"research": True}, **drafted(answer="no", w="Nobody would.")},
+    out = run_app({"hash": "#/research", "person": "jonathan", "answers": {"/api/research": [before, after], "/api/switches": {"research": True}, **drafted(answer="no", w="Nobody would.")},
                    "steps": [pick("l-use", "no"), words("l-use", "Nobody would."), confirm("l-use"), {"fire": 3000}]}, stub, "screen-research.js")
     s = out["steps"][-1]["screen"]
     assert "Open in New change" in s and 'data-go="#/new/judgment/judgment-laptop-abc"' in s
@@ -173,7 +173,7 @@ def test_an_answered_card_can_be_changed_and_one_answered_this_visit_keeps_the_s
     assert "All questions answered" in text(out["steps"][-1]["screen"])
 
 
-def old_answer(answer="yes", words_="Volunteers would use it.", **kw):
+def old_answer(answer="yes", words_="People would use it.", **kw):
     return line("l-use", "Usefulness", "judgment", judgment=dict(YES, id="judgment-old", answer=answer, words=words_), evidence=EVIDENCE, **kw)
 
 
@@ -187,9 +187,9 @@ def test_an_answer_from_an_earlier_visit_is_changed_from_its_how_we_know_fold_an
     fold = s[s.index('data-fold="know:l-use"'):]
     assert 'data-jc="reopen" data-line="l-use"' in fold[:fold.index("</details>")] and "Change my answer" in text(s)
     assert "Your turn" not in s and 'data-jf="l-use"' not in s   # nothing is open until the person asks
-    out = go(answered, [reopen("l-use"), pick("l-use", "no"), confirm("l-use")], extra=drafted(answer="no", w="Volunteers would use it.", replaces="judgment-old", evidence=("n1", "n2", "n3", "n4")), files=[stub])
+    out = go(answered, [reopen("l-use"), pick("l-use", "no"), confirm("l-use")], extra=drafted(answer="no", w="People would use it.", replaces="judgment-old", evidence=("n1", "n2", "n3", "n4")), files=[stub])
     opened = out["steps"][0]["screen"]
-    assert 'data-jf="l-use"' in opened and "Volunteers would use it.</textarea>" in opened and "Change an answer" in text(opened) and 'class="jc-card"' in opened
+    assert 'data-jf="l-use"' in opened and "People would use it.</textarea>" in opened and "Change an answer" in text(opened) and 'class="jc-card"' in opened
     assert posts(out)[0][1]["replaces"] == "judgment-old" and posts(out)[0][1]["answer"] == "no"
 
 
@@ -219,11 +219,11 @@ def test_everything_from_the_server_is_escaped_in_the_cards():
 # ---- moment 2: New change's review ----
 
 def new_answers(lines, on=True, notes=()):
-    graph = {"version": VER, "items": [{"id": "c1", "name": "Google sign-in", "kind": "Choice"}], "parts": {"c1": "kept"},
+    graph = {"version": VER, "items": [{"id": "c1", "name": "Account sign-in", "kind": "Choice"}], "parts": {"c1": "kept"},
              "links": [{"link": "PART_OF", "from": "c1", "to": VER}], "paths": []}
-    st = {"what": "change", "person": "maya", "sentence": "Cut it", "reason": "Why", "replaces": VER, "goes": ["c1"], "stays": [], "adds": []}
+    st = {"what": "change", "person": "jonathan", "sentence": "Cut it", "reason": "Why", "replaces": VER, "goes": ["c1"], "stays": [], "adds": []}
     return {"/api/research": research(lines, notes=list(notes)), "/api/switches": {"research": on},
-            "/api/graph?version=" + VER: graph, "/api/passkey": {"person": "maya", "state": "admitted", "fingerprint": None, "slip_origin": None},
+            "/api/graph?version=" + VER: graph, "/api/passkey": {"person": "jonathan", "state": "admitted", "fingerprint": None, "slip_origin": None},
             "/api/drafts": {"$status": 201, "$body": {"id": "draft-1", "statement": json.dumps(dict(st, **({} if on else {})))}},
             "/api/drafts/draft-1/preview": {"$status": 200, "$body": {"preview": {"agents": []}}}}
 
@@ -236,19 +236,19 @@ def drop_steps(goes=True):
 
 
 def new(a, steps, files=()):
-    return run_app({"hash": "#/new", "person": "maya", "answers": a, "steps": steps}, *files, "screen-new.js")
+    return run_app({"hash": "#/new", "person": "jonathan", "answers": a, "steps": steps}, *files, "screen-new.js")
 
 
 def test_before_the_cut_shows_the_cards_when_the_draft_drops_a_part_and_one_waits():
     out = new(new_answers([USE, CRE, FN]), drop_steps())
     s = out["screen"]
     assert "You are about to confirm" in s and "Before the cut" in text(s) and s.count('class="jc-card"') == 2
-    assert "Would volunteers use this?" in text(s) and 'data-nw="sign"' in s   # signing is not blocked
+    assert "Would people use this?" in text(s) and 'data-nw="sign"' in s   # signing is not blocked
 
 
 def test_before_the_cut_is_absent_when_nothing_is_dropped_nothing_waits_or_the_switch_is_off():
     a = new_answers([USE])
-    a["/api/drafts"]["$body"]["statement"] = json.dumps({"what": "change", "person": "maya", "sentence": "x", "reason": "y", "replaces": VER, "goes": [], "stays": ["c1"], "adds": []})
+    a["/api/drafts"]["$body"]["statement"] = json.dumps({"what": "change", "person": "jonathan", "sentence": "x", "reason": "y", "replaces": VER, "goes": [], "stays": ["c1"], "adds": []})
     assert "Before the cut" not in new(a, drop_steps(goes=False))["screen"]
     done = line("l-use", "Usefulness", "judgment", judgment=YES)
     assert "Before the cut" not in new(new_answers([done, FN]), drop_steps())["screen"]
@@ -266,9 +266,9 @@ def test_a_card_in_the_review_signs_without_touching_the_change(stub):
 
 def test_open_in_new_change_prefills_the_reason_and_ticks_the_evidence_notes():
     no = dict(YES, id="judgment-9", answer="no", words="Nobody would use it.", evidence=[{"id": "n1", "title": "Nobody asked"}])
-    notes = [{"id": "n1", "title": "Nobody asked", "summary": "No volunteer wanted it."}, {"id": "n2", "title": "Other", "summary": "s"}]
+    notes = [{"id": "n1", "title": "Nobody asked", "summary": "No one wanted it."}, {"id": "n2", "title": "Other", "summary": "s"}]
     a = new_answers([line("l-use", "Usefulness", "judgment", judgment=no)], notes=notes)
-    out = run_app({"hash": "#/new/judgment/judgment-9", "person": "maya", "answers": a}, "screen-new.js")
+    out = run_app({"hash": "#/new/judgment/judgment-9", "person": "jonathan", "answers": a}, "screen-new.js")
     s = out["screen"]
     assert ">Nobody would use it.</textarea>" in s and "Started from your “no” on Usefulness" in text(s)
     assert s.count('aria-checked="true"') == 1 and "Nobody asked" in s and 'data-nw="based"' in s
@@ -278,9 +278,9 @@ def test_open_in_new_change_prefills_the_reason_and_ticks_the_evidence_notes():
 def test_a_judgment_that_is_not_a_no_or_not_there_says_so_and_fills_nothing():
     yes = dict(YES, id="judgment-9")
     a = new_answers([line("l-use", "Usefulness", "judgment", judgment=yes)])
-    s = run_app({"hash": "#/new/judgment/judgment-9", "person": "maya", "answers": a}, "screen-new.js")["screen"]
+    s = run_app({"hash": "#/new/judgment/judgment-9", "person": "jonathan", "answers": a}, "screen-new.js")["screen"]
     assert "not in the research record any more" in text(s)
-    off = run_app({"hash": "#/new/judgment/judgment-9", "person": "maya", "answers": new_answers([line("l-use", "Usefulness", "judgment", judgment=dict(YES, id="judgment-9", answer="no"))], on=False)}, "screen-new.js")["screen"]
+    off = run_app({"hash": "#/new/judgment/judgment-9", "person": "jonathan", "answers": new_answers([line("l-use", "Usefulness", "judgment", judgment=dict(YES, id="judgment-9", answer="no"))], on=False)}, "screen-new.js")["screen"]
     assert "Started from your" not in off and "not in the research record" not in off
 
 
@@ -290,7 +290,7 @@ def event_run(lines, steps=(), on=True, extra=None, files=()):
     answers = {"/api/event": event_answer(), "/api/assistant": {"source": "none", "model": "m", "relay_host": None},
                "/api/research": research(lines), "/api/switches": {"research": on}}
     answers.update(extra or {})
-    return run_app({"hash": "#/event", "person": "maya", "answers": answers, "steps": list(steps)}, *files, "screen-event.js")
+    return run_app({"hash": "#/event", "person": "jonathan", "answers": answers, "steps": list(steps)}, *files, "screen-event.js")
 
 
 def test_before_the_write_up_is_one_line_that_points_to_research_and_counts_the_waiting_questions():

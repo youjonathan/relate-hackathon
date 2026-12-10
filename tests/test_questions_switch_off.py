@@ -77,7 +77,7 @@ def shown(tmp_path_factory):
         gk = picked(world, clock)                       # the first question: asked, noted, built on, picked, heard
         other_idea(world, gk, clock, "2026-12-06T10:45:00Z")   # a second question, still open, on its own idea
         clock.t = "2026-12-06T10:50:00Z"
-        note(gk, NOTE2, O3, "SUPPORTS", title="Blue is calm", summary="a volunteer said so")
+        note(gk, NOTE2, O3, "SUPPORTS", title="Blue is calm", summary="a person said so")
         world.close_all()
         out = {"copy": world.laptop}
         for key, on in (("off", False), ("on", True)):
@@ -213,7 +213,7 @@ def test_drafting_a_question_an_offer_and_a_pick_answers_409_with_one_line_and_w
 
 def test_the_ask_command_refuses_with_one_line_and_writes_nothing(shown):
     folder = Path(shown["copy"])
-    run = subprocess.run([sys.executable, "-m", "gatekeeper.questions", "ask", str(folder), "--person", "maya",
+    run = subprocess.run([sys.executable, "-m", "gatekeeper.questions", "ask", str(folder), "--person", "jonathan",
                           "--title", "Which colour?", "--option", "Blue", "--option", "Green", "--reason", "r"],
                          capture_output=True, text=True, env=test_always_on.ENV, cwd=ROOT, timeout=120)
     assert run.returncode == 1 and run.stdout == ""
@@ -224,8 +224,8 @@ def test_the_ask_command_refuses_with_one_line_and_writes_nothing(shown):
 def test_the_command_function_refuses_the_same_way_for_offer_and_pick(shown, capsys, monkeypatch):
     monkeypatch.delenv(switches.ENV, raising=False)
     folder = str(shown["copy"])
-    for argv in (["offer", folder, "--person", "maya", "--question", Q2, "--option", "Red", "--reason", "r"],
-                 ["pick", folder, "--person", "maya", "--question", Q2, "--option", O3, "--best-call", "--reason", "r"]):
+    for argv in (["offer", folder, "--person", "jonathan", "--question", Q2, "--option", "Red", "--reason", "r"],
+                 ["pick", folder, "--person", "jonathan", "--question", Q2, "--option", O3, "--best-call", "--reason", "r"]):
         assert questions.main(argv) == 1
         assert capsys.readouterr().err == f"error: {OFF_LINE}\n"
 

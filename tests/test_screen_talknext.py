@@ -23,26 +23,26 @@ def note(nid, title):
 
 
 def item(**over):
-    i = {"id": f"question:{Q}:researchnote-laptop-n1", "key": Q, "kind": "question", "title": "‘Which sign-up flow?’ waits for a pick: 2 options, 1 note",
+    i = {"id": f"question:{Q}:researchnote-laptop-n1", "key": Q, "kind": "question", "title": "‘Which paste flow?’ waits for a pick: 2 options, 1 note",
          "why": "Which option the team takes is the team’s call", "at": "2026-12-06T10:30:00Z", "opens": f"#/question/{Q}", "parts": [],
          "helper_waiting": False,
-         "question": {"id": Q, "title": "Which sign-up flow?", "options": [
-             option("o1", "Text message sign-up", for_=[("researchnote-laptop-n1", "Texts work")], against=[("researchnote-laptop-n2", "Slow to arrive")]),
-             option("o2", "Email link sign-up")]}}
+         "question": {"id": Q, "title": "Which paste flow?", "options": [
+             option("o1", "Keyboard row paste", for_=[("researchnote-laptop-n1", "Keyboards work")], against=[("researchnote-laptop-n2", "Slow to arrive")]),
+             option("o2", "Share sheet paste")]}}
     i.update(over)
     return i
 
 
 def suggestion(**over):
-    s = {"state": "ready", "option": "o1", "option_title": "Text message sign-up", "reason": "",
-         "because": [{"text": "Volunteers read texts first.", "rests": ["f4"], "lines": ["The note “Texts work” supports option o1."]},
-                     {"text": "Email arrives late.", "rests": ["f5"], "lines": ["The note “Slow to arrive” contradicts option o1."]}]}
+    s = {"state": "ready", "option": "o1", "option_title": "Keyboard row paste", "reason": "",
+         "because": [{"text": "People paste from the keyboard first.", "rests": ["f4"], "lines": ["The note “Keyboards work” supports option o1."]},
+                     {"text": "Share sheet arrives late.", "rests": ["f5"], "lines": ["The note “Slow to arrive” contradicts option o1."]}]}
     s.update(over)
     return s
 
 
 def nxt(**over):
-    a = {"ok": True, "item": item(), "more": 2, "happened": "Maya asked the team at 2026-12-06T10:30:00Z: “Which sign-up flow?”",
+    a = {"ok": True, "item": item(), "more": 2, "happened": "Jonathan asked the team at 2026-12-06T10:30:00Z: “Which paste flow?”",
          "for": [], "suggestion": suggestion()}
     a.update(over)
     return a
@@ -62,11 +62,11 @@ def test_the_block_shows_what_happened_the_call_each_option_with_its_notes_the_p
     out = go(nxt())
     html = block(out)
     said = text(html)
-    assert said.startswith("Maya asked the team at 10:30: “Which sign-up flow?” The team’s call: Which sign-up flow?")
-    assert "Text message sign-up For Texts work Against Slow to arrive Email link sign-up" in said
+    assert said.startswith("Jonathan asked the team at 10:30: “Which paste flow?” The team’s call: Which paste flow?")
+    assert "Keyboard row paste For Keyboards work Against Slow to arrive Share sheet paste" in said
     assert 'data-go="#/research/researchnote-laptop-n1"' in html and 'data-go="#/research/researchnote-laptop-n2"' in html
-    assert ("All-Nighter would pick “Text message sign-up”, because Volunteers read texts first. 1 Email arrives late. 2" in said)
-    assert 'title="The note “Texts work” supports option o1."' in html
+    assert ("All-Nighter would pick “Keyboard row paste”, because People paste from the keyboard first. 1 Share sheet arrives late. 2" in said)
+    assert 'title="The note “Keyboards work” supports option o1."' in html
     assert 'data-go="#/question/question-laptop-q1">Open the question<' in html and ">Not now<" in html
     assert said.endswith("2 more things wait.")
     assert "/api/talk/next" in out["fetched"]
@@ -83,12 +83,12 @@ def test_with_no_item_the_block_shows_nothing_at_all():
 
 
 def test_an_ask_is_left_to_the_chats_own_buttons_and_is_not_drawn_here_as_a_question():
-    ask = item(id="ask:ask-laptop-3f9a1c0be7d24a55", key="ask:ask-laptop-3f9a1c0be7d24a55", kind="ask", title="priya-claude-1 wants to publish something",
+    ask = item(id="ask:ask-laptop-3f9a1c0be7d24a55", key="ask:ask-laptop-3f9a1c0be7d24a55", kind="ask", title="emma-claude-1 wants to publish something",
                why="A helper is waiting for this. Kind of action: publish.", opens="#/talk", helper_waiting=True,
                question={"id": "ask:x", "title": "t", "options": [{"id": "once", "title": "Allow once", "for": [], "against": []}]})
     html = block(go(nxt(item=ask, more=0, suggestion=None)))
     assert "Allow once" not in html and "Open the question" not in html and "waiting for this" not in html
-    assert text(block(go(nxt(item=ask, more=0, suggestion=None, news={"lines": [{"line": "Maya asked.", "check": ""}], "more": 0, "summary": None})))).startswith("Since you last looked")
+    assert text(block(go(nxt(item=ask, more=0, suggestion=None, news={"lines": [{"line": "Jonathan asked.", "check": ""}], "more": 0, "summary": None})))).startswith("Since you last looked")
 
 
 def test_another_kind_of_item_shows_its_title_why_and_its_own_link_and_no_option_or_pick():
@@ -96,7 +96,7 @@ def test_another_kind_of_item_shows_its_title_why_and_its_own_link_and_no_option
              "at": "t", "opens": "#/research", "parts": [], "helper_waiting": False}
     out = go(nxt(item=other, suggestion={"state": "none"}))
     html = block(out)
-    assert text(html).startswith("Maya asked the team") and "The team’s call: Is this actually clear? Taste: whether it is clear is the team’s call" in text(html)
+    assert text(html).startswith("Jonathan asked the team") and "The team’s call: Is this actually clear? Taste: whether it is clear is the team’s call" in text(html)
     assert 'data-go="#/research">Open it<' in html and "would pick" not in html and "tn-opt" not in html
 
 
@@ -123,12 +123,12 @@ def test_every_text_from_the_server_is_escaped():
 
 
 def test_times_in_the_words_are_shown_as_the_persons_own_time_of_day():
-    out = go(nxt(happened="Priya made a change at 2026-12-06T11:02:00Z: “Google sign-in dropped.”"))
-    assert text(block(out)).startswith("Priya made a change at 11:02: “Google sign-in dropped.”")
+    out = go(nxt(happened="Emma made a change at 2026-12-06T11:02:00Z: “Account sign-in dropped.”"))
+    assert text(block(out)).startswith("Emma made a change at 11:02: “Account sign-in dropped.”")
 
 
 def test_not_now_posts_the_items_id_and_the_next_thing_replaces_it():
-    after = nxt(item=None, more=0, happened="Maya asked the team", suggestion={"state": "none"})
+    after = nxt(item=None, more=0, happened="Jonathan asked the team", suggestion={"state": "none"})
     out = go(nxt(), steps=[click_dismiss(f"question:{Q}:researchnote-laptop-n1")], extra={"/api/talk/next/dismiss": after})
     assert [(p["path"], json.loads(p["body"])) for p in out["posted"]] == [("/api/talk/next/dismiss", {"item": f"question:{Q}:researchnote-laptop-n1"})]
     assert block(out) == ""
@@ -159,7 +159,7 @@ MOUNT = ("(function () { window.__el = { innerHTML: '' }; App.talkNext(window.__
 
 
 def bare(steps, answers):
-    return run_app({"defaults": False, "hash": "#/product", "answers": {**answers_after(), **answers}, "steps": steps, "person": "maya"}, SCREEN, NEXT)
+    return run_app({"defaults": False, "hash": "#/product", "answers": {**answers_after(), **answers}, "steps": steps, "person": "jonathan"}, SCREEN, NEXT)
 
 
 def test_it_stops_reading_when_its_element_is_no_longer_on_the_page_and_never_asked_before_it_was_mounted():
@@ -179,9 +179,9 @@ def test_with_the_talk_switch_off_the_block_is_never_asked_for():
     answers = dict(answers_after())
     answers["/api/switches"] = {}
     answers["/api/talk/next"] = nxt()
-    out = run_app({"defaults": False, "hash": "#/product", "answers": answers, "person": "maya", "meta": {"display-name": "All-Nighter"}}, SCREEN, NEXT, TALK)
+    out = run_app({"defaults": False, "hash": "#/product", "answers": answers, "person": "jonathan", "meta": {"display-name": "All-Nighter"}}, SCREEN, NEXT, TALK)
     assert "/api/talk/next" not in out["fetched"]
-    off = run_app({"defaults": False, "hash": "#/talk", "answers": answers, "person": "maya"}, SCREEN, NEXT, TALK)
+    off = run_app({"defaults": False, "hash": "#/talk", "answers": answers, "person": "jonathan"}, SCREEN, NEXT, TALK)
     assert "/api/talk/next" not in off["fetched"] and "tn-" not in off["screen"]
 
 
@@ -204,22 +204,22 @@ def news(lines, summary=None, more=0, looked_at=""):
     return {"lines": lines, "summary": summary, "more": more, "looked_at": looked_at}
 
 
-NEWS = news([nline("change:v2", "Priya made a change at 2026-12-06T11:02:00Z: “Drop Google sign-in”", "2026-12-06T11:02:00Z"),
-             nline("claim:w1", "priya-claude-2 started “Text sign-up” at 2026-12-06T11:05:00Z",
+NEWS = news([nline("change:v2", "Emma made a change at 2026-12-06T11:02:00Z: “Drop Account sign-in”", "2026-12-06T11:02:00Z"),
+             nline("claim:w1", "emma-claude-2 started “Keyboard paste” at 2026-12-06T11:05:00Z",
                    check="Its demo step worked at 2026-12-06T11:20:00Z.")])
 
 
 def test_since_you_last_looked_shows_each_line_with_its_check_above_the_decision_and_a_seen_button():
     html = block(go(nxt(news=NEWS)))
     said = text(html)
-    assert said.startswith("Since you last looked Priya made a change at 11:02: “Drop Google sign-in” "
-                           "priya-claude-2 started “Text sign-up” at 11:05 Its demo step worked at 11:20. Seen Maya asked the team")
+    assert said.startswith("Since you last looked Emma made a change at 11:02: “Drop Account sign-in” "
+                           "emma-claude-2 started “Keyboard paste” at 11:05 Its demo step worked at 11:20. Seen Jonathan asked the team")
     assert html.index("Since you last looked") < html.index("The team’s call") and ">Seen<" in html
     assert 'data-tn="seen"' in html and "and " not in said.split("Seen")[0].split("11:20.")[1]
 
 
 def test_more_than_four_shows_and_n_more_and_a_working_summary_says_so():
-    lines = [nline(f"claim:w{i}", f"priya-claude-2 started “Work {i}” at 2026-12-06T11:0{i}:00Z") for i in range(5, 9)]
+    lines = [nline(f"claim:w{i}", f"emma-claude-2 started “Work {i}” at 2026-12-06T11:0{i}:00Z") for i in range(5, 9)]
     html = block(go(nxt(news=news(lines, {"state": "working"}, more=3))))
     assert "and 3 more" in text(html) and "All-Nighter is writing it up…" in text(html) and "Work 8" in text(html)
     failed = block(go(nxt(news=news(lines, {"state": "failed", "reason": "Anthropic is busy. Try again in a minute."}, more=3))))
@@ -228,22 +228,22 @@ def test_more_than_four_shows_and_n_more_and_a_working_summary_says_so():
 
 def test_a_ready_summary_shows_its_sentences_with_marks_and_the_checks_of_the_lines_it_cites_and_not_the_lines():
     summary = {"state": "ready", "reason": "", "sentences": [
-        {"text": "Priya started Text sign-up at 2026-12-06T11:05:00Z and its demo step worked.", "rests": ["claim:w1"],
-         "lines": [{"line": "priya-claude-2 started “Text sign-up” at 2026-12-06T11:05:00Z", "check": "Its demo step worked at 2026-12-06T11:20:00Z."}]},
-        {"text": "Maya asked for the calendar.", "rests": ["message:m1"], "lines": [{"line": "Maya sent a message", "check": ""}]}]}
+        {"text": "Emma started Keyboard paste at 2026-12-06T11:05:00Z and its demo step worked.", "rests": ["claim:w1"],
+         "lines": [{"line": "emma-claude-2 started “Keyboard paste” at 2026-12-06T11:05:00Z", "check": "Its demo step worked at 2026-12-06T11:20:00Z."}]},
+        {"text": "Jonathan asked for the saver.", "rests": ["message:m1"], "lines": [{"line": "Jonathan sent a message", "check": ""}]}]}
     lines = [nline(f"claim:w{i}", f"line {i}") for i in range(4)]
     html = block(go(nxt(news=news(lines, summary, more=6))))
     said = text(html)
-    assert said.startswith("Since you last looked Priya started Text sign-up at 11:05 and its demo step worked. 1 Its demo step worked at 11:20. Maya asked for the calendar. 1 Seen")
+    assert said.startswith("Since you last looked Emma started Keyboard paste at 11:05 and its demo step worked. 1 Its demo step worked at 11:20. Jonathan asked for the saver. 1 Seen")
     assert "line 1" not in said and "more" not in said.split("Seen")[0]
-    assert 'title="priya-claude-2 started “Text sign-up” at 11:05 Its demo step worked at 11:20."' in html
+    assert 'title="emma-claude-2 started “Keyboard paste” at 11:05 Its demo step worked at 11:20."' in html
 
 
 def test_with_no_news_nothing_of_this_part_shows_and_news_alone_shows_when_no_decision_waits():
     assert "Since you last looked" not in block(go(nxt(news=news([]))))
     assert "Since you last looked" not in block(go(nxt()))
     alone = block(go(nxt(item=None, more=0, happened="", suggestion={"state": "none"}, news=NEWS)))
-    assert text(alone).startswith("Since you last looked Priya made a change") and "team’s call" not in alone and ">Seen<" in alone
+    assert text(alone).startswith("Since you last looked Emma made a change") and "team’s call" not in alone and ">Seen<" in alone
 
 
 def test_seen_posts_to_seen_and_the_answer_replaces_the_block():
@@ -256,7 +256,7 @@ def test_seen_posts_to_seen_and_the_answer_replaces_the_block():
 def test_a_refused_seen_says_so_and_keeps_the_news():
     refused = {"$status": 500, "$body": {"ok": False, "reason": "what you saw could not be kept (Disk full)"}}
     out = go(nxt(news=NEWS), steps=[{"click": {"attrs": {"data-tn": "seen"}}}], extra={"/api/talk/next/seen": refused})
-    assert "Priya made a change" in block(out) and "what you saw could not be kept (Disk full)" in text(block(out))
+    assert "Emma made a change" in block(out) and "what you saw could not be kept (Disk full)" in text(block(out))
 
 
 def test_every_news_text_is_escaped():

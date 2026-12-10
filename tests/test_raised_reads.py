@@ -24,9 +24,9 @@ from test_question_statements import IDEA, O3, O4, Q1, Q2, SIGNIN, TOP, V2, V3, 
 REPO = Path(__file__).resolve().parent.parent
 FIXTURE = json.loads((REPO / "tests/fixtures/raised-answers.json").read_text(encoding="utf-8"))
 OLD_FILE = REPO / "tests" / "fixtures" / "team-before-raised.toml"
-LINE1 = "Organisers on email means a second sign-up flow; mine assumes one"
-LINE2 = "Reminders by text need a phone number we do not collect yet"
-WAYS = ["Text message for everyone", "Email for organisers, text for volunteers"]
+LINE1 = "A menu bar list means a second paste flow; mine assumes one"
+LINE2 = "Laptop link needs an account we do not have yet"
+WAYS = ["Keyboard row for everyone", "Menu bar for laptops, keyboard row for phones"]
 LAPTOPS = {A1: "laptop", A2: "laptop"}
 R1, R2 = (questions.raised_item_id("laptop", A1, V2), questions.raised_item_id("laptop", A2, V2))
 
@@ -46,14 +46,14 @@ def raise_(gk, agent, version, line, options, at, work=None):
 
 def ask_from(world, gk, raised):
     out = world.submit(gk, asking(version=V3, replaces=V2, asks=[(Q2, "", "Who signs up by email?")],
-                                  options=[(O3, Q2, "Organisers only"), (O4, Q2, "Everyone")], asked_from=[(Q2, raised)]))
+                                  options=[(O3, Q2, "Menu bar only"), (O4, Q2, "Everyone")], asked_from=[(Q2, raised)]))
     assert out.outcome == "accepted", out
 
 
 @pytest.fixture
 def example(reads_world, clock):
-    """The design's running example: Priya's helper raises with two ways on work that serves a part, Theo's helper
-    raises with none and no work; a question is asked from Priya's raise."""
+    """The design's running example: Emma's helper raises with two ways on work that serves a part, Matthew's helper
+    raises with none and no work; a question is asked from Emma's raise."""
     world = reads_world
     gk = asked(world, clock)
     work = dstate.take(gk, 1, SIGNIN, agent=A1)
@@ -75,11 +75,11 @@ def test_the_read_answers_each_raise_newest_first_with_the_helper_the_part_the_w
     got = raised_of(gk, laptops=LAPTOPS)
     assert got == [
         {"id": R2, "line": LINE2, "options": [], "at": "2026-12-06T11:20:00Z",
-         "agent": {"id": A2, "name": "Theo", "tool": "codex", "laptop": "laptop"}, "version": V2, "idea": IDEA,
+         "agent": {"id": A2, "name": "Matthew", "tool": "codex", "laptop": "laptop"}, "version": V2, "idea": IDEA,
          "part": None, "work": None, "question": None},
         {"id": R1, "line": LINE1, "options": WAYS, "at": "2026-12-06T10:35:00Z",
-         "agent": {"id": A1, "name": "Priya", "tool": "claude-code", "laptop": "laptop"}, "version": V2, "idea": IDEA,
-         "part": {"id": SIGNIN, "title": "Google sign-in"}, "work": "work-laptop-w1", "question": Q2}]
+         "agent": {"id": A1, "name": "Emma", "tool": "claude-code", "laptop": "laptop"}, "version": V2, "idea": IDEA,
+         "part": {"id": SIGNIN, "title": "Account sign-in"}, "work": "work-laptop-w1", "question": Q2}]
     assert raised_of(gk)[0]["agent"]["laptop"] is None   # a helper not in `laptops` has no laptop
 
 
@@ -94,7 +94,7 @@ def test_the_answer_has_exactly_the_fixtures_names_types_and_nulls(example):
         {p for p in used if p.startswith("raised") or ".raised_from" in p}
     q1, q2 = (next(q for q in real["questions"] if q["id"] == i) for i in (Q1, Q2))
     assert q1["raised_from"] is None
-    assert q2["raised_from"] == {"id": R1, "line": LINE1, "agent": "Priya"}
+    assert q2["raised_from"] == {"id": R1, "line": LINE1, "agent": "Emma"}
 
 
 def test_a_question_has_every_key_of_the_fixtures_question(example):
@@ -175,9 +175,9 @@ def test_get_questions_carries_raised_with_the_switch_on_and_leaves_it_out_with_
         assert status == 200 and on["switched_on"] is True
         assert [(r["id"], r["line"], r["options"], r["question"], r["part"], r["work"]) for r in on["raised"]] == \
             [(r["id"], r["line"], r["options"], r["question"], r["part"], r["work"]) for r in want]
-        assert [r["agent"]["name"] for r in on["raised"]] == ["Theo", "Priya"]
+        assert [r["agent"]["name"] for r in on["raised"]] == ["Matthew", "Emma"]
         assert all(r["agent"]["laptop"] in (None, "laptop") for r in on["raised"])
-        assert next(q for q in on["questions"] if q["id"] == Q2)["raised_from"]["agent"] == "Priya"
+        assert next(q for q in on["questions"] if q["id"] == Q2)["raised_from"]["agent"] == "Emma"
         assert "raised" in on["queries"]
         graph = page.get("/api/graph")[1]
         assert not {i["kind"] for i in graph["items"]} & {"Raised"}

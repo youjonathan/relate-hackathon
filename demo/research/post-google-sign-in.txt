@@ -1,6 +1,0 @@
-Made up for the saved example; not a real page.
-Post: why we let volunteers sign in with Google
-A food bank in another city moved its volunteers to Google sign-in and saw fewer
-forgotten passwords at the front desk. The sign-in screen was one button.
-The organizers said the volunteers they lost were the ones who did not have a
-Google account to begin with.

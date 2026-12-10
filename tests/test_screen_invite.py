@@ -36,7 +36,7 @@ def go(answer=None, on=True, steps=(), extra=None):
     if answer is not None:
         answers["/api/invite"] = answer
     answers.update(extra or {})
-    return run_app({"defaults": False, "hash": "#/product", "answers": answers, "steps": list(steps), "person": "maya",
+    return run_app({"defaults": False, "hash": "#/product", "answers": answers, "steps": list(steps), "person": "jonathan",
                     "meta": {"display-name": "All-Nighter"}}, SCREEN, INVITE)
 
 
@@ -54,7 +54,7 @@ def posts(out):
 
 def test_the_switch_off_draws_nothing_and_never_asks():
     plain = run_app({"defaults": False, "hash": "#/product", "answers": dict(answers_after(), **{"/api/switches": {}}),
-                     "person": "maya", "meta": {"display-name": "All-Nighter"}}, SCREEN)
+                     "person": "jonathan", "meta": {"display-name": "All-Nighter"}}, SCREEN)
     out = go(listing(inv()), on=False, steps=[OPEN])
     assert out["sb"] == plain["sb"] and "iv" not in out["sb"].replace("div", "")
     assert "/api/invite" not in out["fetched"] and out["posted"] == []
@@ -71,7 +71,7 @@ def test_opened_the_form_has_two_boxes_a_button_and_close():
     sb = out["steps"][0]["sb"]
     assert 'data-iv-f="name"' in sb and 'data-iv-f="github"' in sb and "Make invite" in sb and ">Close<" in sb
     assert 'placeholder="Their name"' in sb and 'placeholder="Their login"' in sb
-    assert "priya" not in (APP / INVITE).read_text(encoding="utf-8")
+    assert "emma" not in (APP / INVITE).read_text(encoding="utf-8")
     shut = go(listing(), steps=[OPEN, OPEN])["steps"][1]["sb"]
     assert "iv-panel" not in shut
 

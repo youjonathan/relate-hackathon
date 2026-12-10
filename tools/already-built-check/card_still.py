@@ -4,10 +4,10 @@
 Run from the repo root (a worktree is fine):
     /opt/miniconda3/bin/python tools/already-built-check/card_still.py [--out DIR] [--browser PATH]
 
-The story: Priya's helper, on Reminders, added `pypi:sqlalchemy` and created `src/db.py`; Theo's helper, on Shift tables,
+The story: Emma's helper, on Laptop link, added `pypi:sqlalchemy` and created `src/db.py`; Matthew's helper, on History,
 added `pypi:peewee`. The records are written through the gatekeeper (a software passkey makes each person's first change,
 so the parts and the people exist; the helper's own records go in as a helper's hooks write them), then `up` and the
-page server (`--person priya`, `RELATE_SWITCHES_ON=queue,built`) start on a port from 8970 up, and the check opens
+page server (`--person emma`, `RELATE_SWITCHES_ON=queue,built`) start on a port from 8970 up, and the check opens
 "Your turn" and saves `same-thing-card.png` (the panel with the card) and `same-thing-open.png` (New change, after
 "Same thing: make a change") into --out (default `scratch/already-built-check`). Every process runs with `HOME` a fresh
 temporary folder and `RELATE_NO_BROWSER=1`; nothing touches port 8770 or the owner's own folders. Every process it
@@ -35,30 +35,30 @@ import test_changes as T
 from test_built_reads import Team, WA, WB, A, B
 from test_research_notes import helper_slip_text
 root = Path(sys.argv[1])
-T.MAYA = "priya"   # the first person on the copy, named for the story
+T.JONATHAN = "emma"   # the first person on the copy, named for the story
 w = T.World(root)
 data = helper_slip_text(T.L, "laptop", w.helper_keys[T.L][1], hooks.SLIP_LINES)
 install_slip(Copy.open(w.laptop), data, keys.sign(w.owner, data))
-# Theo: a second person on this laptop, with a passkey of his own
-theo_pk = passkeys.SoftwarePasskey()
+# Matthew: a second person on this laptop, with a passkey of his own
+matthew_pk = passkeys.SoftwarePasskey()
 carrier, carrier_pub = keys.generate_keypair()
-slip = ('helper = "theo"\nversion = 1\nkey = "%s"\ncopy = "laptop"\npasskey = "%s"\ncredential = "%s"\norigin = "%s"\n'
-        'allow = ["add Choice (text, title)"]\n' % (T.b64(carrier_pub), passkeys.b64u_encode(theo_pk.public_key_spki_der),
-                                                    passkeys.b64u_encode(theo_pk.credential_id), T.ORIGIN)).encode()
+slip = ('helper = "matthew"\nversion = 1\nkey = "%s"\ncopy = "laptop"\npasskey = "%s"\ncredential = "%s"\norigin = "%s"\n'
+        'allow = ["add Choice (text, title)"]\n' % (T.b64(carrier_pub), passkeys.b64u_encode(matthew_pk.public_key_spki_der),
+                                                    passkeys.b64u_encode(matthew_pk.credential_id), T.ORIGIN)).encode()
 install_slip(Copy.open(w.laptop), slip, keys.sign(w.owner, slip))
-store_helper_key(Copy.open(w.laptop), "theo", carrier)
+store_helper_key(Copy.open(w.laptop), "matthew", carrier)
 gk = w.open(w.laptop)
-P1, P2 = "choice-laptop-reminders", "choice-laptop-shifts"
-one = T.first("version-laptop-v1", "idea-laptop-i1", "volunteers get reminders", "the first plan", "priya",
-              adds=[(P1, "version-laptop-v1", "Reminders")])
-two = T.second("version-laptop-v2", "Shift tables are added to the plan.", "managers need shift tables", goes=(), stays=(P1,),
-               adds=[(P2, "version-laptop-v2", "Shift tables")], person="theo")
-assert w.submit(gk, one, person="priya").outcome == "accepted"
-assert w.submit(gk, two, person="theo", assertion=w.sign(two, theo_pk), credential=w.credential(theo_pk)).outcome == "accepted"
+P1, P2 = "choice-laptop-laptoplink", "choice-laptop-history"
+one = T.first("version-laptop-v1", "idea-laptop-i1", "copies follow you to your laptop", "the first plan", "emma",
+              adds=[(P1, "version-laptop-v1", "Laptop link")])
+two = T.second("version-laptop-v2", "History is added to the plan.", "people want to see earlier copies", goes=(), stays=(P1,),
+               adds=[(P2, "version-laptop-v2", "History")], person="matthew")
+assert w.submit(gk, one, person="emma").outcome == "accepted"
+assert w.submit(gk, two, person="matthew", assertion=w.sign(two, matthew_pk), credential=w.credential(matthew_pk)).outcome == "accepted"
 t = Team.__new__(Team)
 t.world, t.gk = w, gk
 who = lambda name: t.read("MATCH (p:Person {name: $n}) RETURN p.id AS id", n=name)[0]["id"]
-for agent, name, person in ((A, "shop-1a2b3c4d", "priya"), (B, "shop-5e6f7a8b", "theo")):
+for agent, name, person in ((A, "shop-1a2b3c4d", "emma"), (B, "shop-5e6f7a8b", "matthew")):
     t.agent(agent, name, person=False)
     t.link("WORKS_FOR", agent, who(person))
 t.work(WA, P1, A)
@@ -155,7 +155,7 @@ def main():
         start([PY, "-m", "gatekeeper", "up", str(laptop), "--shared", str(shared), "--helper", "laptop-helper", "--every", "1"],
               env, stdout=subprocess.DEVNULL, stderr=open(tmp / "up.log", "w"))
         port = free_port()
-        start([PY, "-u", "-m", "gatekeeper.pageserver", str(laptop), "--port", str(port), "--person", "priya"], env,
+        start([PY, "-u", "-m", "gatekeeper.pageserver", str(laptop), "--port", str(port), "--person", "emma"], env,
               stdout=open(tmp / "pageserver.log", "w"), stderr=subprocess.STDOUT)
         until(lambda: "listening on" in (tmp / "pageserver.log").read_text(), "the page server's listening line")
         card = until(lambda: [i for i in call(port, "/api/queue").get("items", []) if i["kind"] == "same-thing"], "the card in /api/queue")[0]

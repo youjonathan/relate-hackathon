@@ -308,7 +308,7 @@ def crafted(steps):
             output="\x1b[31mred\x1b[0m\x00bell\x07 ok\nnext\tcell"),
         row(id="testrun-ann-2", step=s2, result=5),
         row(id="testrun-ann-3", step=s2, result="failed\x1b]0;x\x07", at="2026-12-01T10:05:00Z"),
-        row(id="testrun-maya-zz", step=s3, result="failed", at="2026-12-01T10:06:00Z", exit_code="1", commit="9b8d7e6aa"),
+        row(id="testrun-jonathan-zz", step=s3, result="failed", at="2026-12-01T10:06:00Z", exit_code="1", commit="9b8d7e6aa"),
         row(id="testrun-ann-4", step=s3, result="timed out", at="2026-12-01T10:01:00Z", seconds="60.0", commit="ABCDEF1"),
         row(id="testrun-cy-5", step=s4, result="failed", at="2026-12-01T10:07:00Z", exit_code="12345"),
         row(id="testrun-ann-6", step=s4, result="passed", at="2026-12-01T10:02:00Z"),
@@ -318,7 +318,7 @@ def crafted(steps):
     entries = [
         added("ann", 1, "testrun-ann-1"), linked("ann", 2, "testrun-ann-1", s1),
         linked("bob", 3, "testrun-ann-1", s4),                                  # bob's link of ann's result: ignored
-        added("mallory", 4, "testrun-maya-zz"), linked("mallory", 5, "testrun-maya-zz", s3),
+        added("mallory", 4, "testrun-jonathan-zz"), linked("mallory", 5, "testrun-jonathan-zz", s3),
         added("ann", 6, "testrun-ann-4"), linked("ann", 7, "testrun-ann-4", s3),
         added("ann", 8, "testrun-ann-6"), linked("bob", 9, "testrun-ann-6", s4),  # only bob linked it: ignored
         added("cy", 10, "testrun-cy-5"),                                         # no link record in the log: shown
@@ -332,7 +332,7 @@ def test_the_judges_page_reads_the_same_made_up_rows_and_entries_as_python(tmp_p
     replay = require_fresh(REPLAY, SESSION)
     last = replay["last_at"]
     make = _make_store()
-    graph = make.play_session(SESSION, "maya", tmp_path_factory.mktemp("played"))
+    graph = make.play_session(SESSION, "jonathan", tmp_path_factory.mktemp("played"))
     with pytest.MonkeyPatch.context() as mp, pagedata.PageData(graph.parent) as pd:
         mp.setenv("RELATE_SWITCHES_ON", "demo_tests")
         real = eventstate.event_state(demostate.Reader(pd.conn), pd.root / "changes.jsonl", None, now=last, tests=True)
@@ -357,8 +357,8 @@ def test_the_judges_page_reads_the_same_made_up_rows_and_entries_as_python(tmp_p
     assert by[steps[0]]["test"]["id"] == "testrun-ann-7" and by[steps[0]]["test"]["laptop"] == "ann"
     # step 2: no row there is a result
     assert by[steps[1]]["test"] is None
-    # step 3: the id says maya, the record says mallory
-    assert by[steps[2]]["test"]["id"] == "testrun-maya-zz" and by[steps[2]]["test"]["laptop"] == "mallory"
+    # step 3: the id says jonathan, the record says mallory
+    assert by[steps[2]]["test"]["id"] == "testrun-jonathan-zz" and by[steps[2]]["test"]["laptop"] == "mallory"
     # step 4: bob's links are ignored; cy's result has no link record in the log: shown
     t4 = by[steps[3]]["test"]
     assert t4["id"] == "testrun-cy-5" and t4["laptop"] == "cy" and t4["exit_code"] == ""

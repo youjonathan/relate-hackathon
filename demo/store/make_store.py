@@ -4,7 +4,7 @@
     PYTHONPATH=src DO_NOT_TRACK=1 .venv/bin/python demo/store/make_store.py --session FOLDER --copy NAME --to FOLDER
 
 With no arguments: plays demo/sessions/example/ the way `./try` does (gatekeeper.trycmd) into a
-temporary folder and copies the Relate store of the `maya` copy to demo/store/graph/, replacing what
+temporary folder and copies the Relate store of the `jonathan` copy to demo/store/graph/, replacing what
 is there. With `--session`, `--copy` and `--to` (all three or none): plays that saved session and
 writes that copy's store to the `--to` folder, replacing it. Nothing else is written. Commit the
 result; tests/test_committed_store.py fails until you do. A bad session folder or copy name, or a `--to` that exists and is not a Relate store (or holds the

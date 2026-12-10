@@ -75,21 +75,21 @@ const VER = 'version-laptop-q7x2k9ab';
 const served = Date.parse('2026-11-28T12:01:00Z');
 function defaults() {
   const a = {
-    '/api/changes': { changes: spec.noChange ? [] : [{ id: VER, sentence: 'Volunteers sign up by text',
-      idea: 'Shift Match', signer: 'maya', at: spec.verAt || '2026-11-28T12:00:00Z', current: true, replaces: [] }] },
+    '/api/changes': { changes: spec.noChange ? [] : [{ id: VER, sentence: 'You paste copies from the keyboard',
+      idea: 'Clipboard', signer: 'jonathan', at: spec.verAt || '2026-11-28T12:00:00Z', current: true, replaces: [] }] },
     ['/api/graph?version=' + VER]: { version: VER, items: [], links: [], parts: {},
       paths: [
-        { helper: 'h1', name: 'Priya helper', answer: 'stop', lit: true, heard_at: '2026-11-28T12:00:07Z', path: { items: [], links: [] } },
-        { helper: 'h2', name: 'Theo helper', answer: null, lit: false, heard_at: null,
-          path: { items: [{ kind: 'Version', id: VER }, { kind: 'Agent', id: 'h2', name: 'Theo helper' }], links: [] } },
-        { helper: 'h3', name: 'Maya helper', answer: null, lit: false, heard_at: null, path: { items: [], links: [] } }] },
+        { helper: 'h1', name: 'Emma helper', answer: 'stop', lit: true, heard_at: '2026-11-28T12:00:07Z', path: { items: [], links: [] } },
+        { helper: 'h2', name: 'Matthew helper', answer: null, lit: false, heard_at: null,
+          path: { items: [{ kind: 'Version', id: VER }, { kind: 'Agent', id: 'h2', name: 'Matthew helper' }], links: [] } },
+        { helper: 'h3', name: 'Jonathan helper', answer: null, lit: false, heard_at: null, path: { items: [], links: [] } }] },
     '/api/helpers': { helpers: [
-      { id: 'h1', name: 'Priya helper', tool: 'codex', person: 'priya', laptop: 'priya-laptop', works: [] },
-      { id: 'h2', name: 'Theo helper', tool: 'claude-code', person: 'theo', laptop: 'theo-laptop', works: [] },
-      { id: 'h3', name: 'Maya helper', tool: 'aider', person: 'maya', laptop: 'maya-laptop', works: [] }] },
-    '/api/copies': { copy: spec.replay ? 'maya-laptop-replay' : 'maya-desk', replay_of: spec.replay ? 'maya-laptop' : null,
+      { id: 'h1', name: 'Emma helper', tool: 'codex', person: 'emma', laptop: 'emma-laptop', works: [] },
+      { id: 'h2', name: 'Matthew helper', tool: 'claude-code', person: 'matthew', laptop: 'matthew-laptop', works: [] },
+      { id: 'h3', name: 'Jonathan helper', tool: 'aider', person: 'jonathan', laptop: 'jonathan-laptop', works: [] }] },
+    '/api/copies': { copy: spec.replay ? 'jonathan-laptop-replay' : 'jonathan-desk', replay_of: spec.replay ? 'jonathan-laptop' : null,
       served_at: new Date(served).toISOString(), own_records: spec.own || 0, person: spec.person || null,
-      others: ['maya-laptop', 'priya-laptop', 'theo-laptop'].map((c) => ({ copy: c, newest_record_at: '2026-11-28T12:00:48Z',
+      others: ['jonathan-laptop', 'emma-laptop', 'matthew-laptop'].map((c) => ({ copy: c, newest_record_at: '2026-11-28T12:00:48Z',
         last_received_at: new Date(served).toISOString() })) },
   };
   return a;

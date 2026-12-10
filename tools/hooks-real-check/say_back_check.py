@@ -34,7 +34,7 @@ os.environ["DO_NOT_TRACK"] = "1"
 from gatekeeper import client, hooks, keys, sorting  # noqa: E402
 from gatekeeper.copy import Copy, install_slip  # noqa: E402
 from gatekeeper.pagedata import ReadOnlyConnection  # noqa: E402
-from test_changes import World, first, second, b64, L, MAYA  # noqa: E402
+from test_changes import World, first, second, b64, L, JONATHAN  # noqa: E402
 
 ENV = {**os.environ, "PYTHONPATH": str(REPO / "src"), "DO_NOT_TRACK": "1"}
 VERSION_2 = "version-laptop-v2"
@@ -51,7 +51,7 @@ def git(*args, cwd):
 
 
 def sign(world, text):
-    answer = client.call(world.laptop, {"op": "change", "person": MAYA, "statement": text,
+    answer = client.call(world.laptop, {"op": "change", "person": JONATHAN, "statement": text,
                                         "assertion": world.sign(text), "credential": world.credential()}, timeout=30)
     assert answer["ok"] and answer["outcome"]["outcome"] == "accepted", answer
     return answer["outcome"]
@@ -254,12 +254,12 @@ def main(root: Path, model: str, copy_evidence: Path | None, claude_md: str | No
             except client.GatekeeperDown:
                 time.sleep(0.2)
         sign(world, first())
-        say("signed version 1: volunteers use an app")
+        say("signed version 1: an app saves what you copy")
         inst = subprocess.run([sys.executable, "-m", "gatekeeper.hooks", "install", str(proj), "--copy", str(world.laptop),
-                               "--person", MAYA, "--mode", "tell"], capture_output=True, text=True, env=ENV)
+                               "--person", JONATHAN, "--mode", "tell"], capture_output=True, text=True, env=ENV)
         say(inst.stdout.strip().replace(str(root.resolve()), "ROOT").replace(str(root), "ROOT"))
-        h1 = Helper("helper 1", proj, "choice-laptop-drag", "drag handles")
-        h2 = Helper("helper 2", two, "choice-laptop-matching", "shift tables")
+        h1 = Helper("helper 1", proj, "choice-laptop-copyalerts", "alert badge")
+        h2 = Helper("helper 2", two, "choice-laptop-history", "history")
 
         def watch():
             end = time.monotonic() + 240

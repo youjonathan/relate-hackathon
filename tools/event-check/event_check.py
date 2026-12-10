@@ -6,7 +6,7 @@ Run from the repo root (a worktree is fine):
 
 It needs Playwright in /opt/miniconda3/bin/python, `git`, and `.venv` (the repo's Python). In a temporary
 folder it makes a fresh team copy and an owner key (--no-passphrase), a small git project, starts `up` and the
-page server (`--person maya --project <the project>`), makes the passkey through the page, signs the event from
+page server (`--person jonathan --project <the project>`), makes the passkey through the page, signs the event from
 the saved example's two pages through the Event screen's own controls, a first version and three demo steps, corrects the
 event, tries the suggestion path against a stand-in for Anthropic (a made-up key), signs marks, reads Product and
 the `event` command, saves pictures into --out, prints one line per check, and stops every process it started by its
@@ -202,7 +202,7 @@ def main():
         up_args = [PY, "-m", "gatekeeper", "up", str(laptop), "--shared", str(shared), "--helper", "laptop-helper", "--every", "1"]
         up = start(up_args, stdout=subprocess.DEVNULL, stderr=open(tmp / "up.log", "w"))
         port = free_port()
-        serve_args = lambda p: [PY, "-u", "-m", "gatekeeper.pageserver", str(laptop), "--port", str(p), "--person", "maya", "--project", str(project)]
+        serve_args = lambda p: [PY, "-u", "-m", "gatekeeper.pageserver", str(laptop), "--port", str(p), "--person", "jonathan", "--project", str(project)]
         server = start(serve_args(port), stdout=open(tmp / "pageserver.log", "w"), stderr=subprocess.STDOUT)
         until(lambda: "listening on" in (tmp / "pageserver.log").read_text(), "the page server's listening line")
         until(lambda: (tmp / "laptop" / "gatekeeper.sock").exists(), "up's socket")
@@ -235,10 +235,10 @@ def main():
             def fill_new_change():
                 go("#/new")
                 page.wait_for_selector('[data-f="name"]')
-                page.fill('[data-f="name"]', "Shift Match")
-                page.fill('[data-f="sentence"]', "Volunteers sign up for shifts in an app")
-                page.fill('[data-f="product"]', "A food bank fills its volunteer shifts in an app.")
-                for i, n in enumerate(["Calendar view", "Google sign-in", "Reminders"], 1):
+                page.fill('[data-f="name"]', "Clipboard")
+                page.fill('[data-f="sentence"]', "An app saves everything you copy, so you can paste it again later")
+                page.fill('[data-f="product"]', "Everything you copy on your iPhone is saved in one app. The app watches the clipboard and tells you each time it saves a copy; you sign in so your copies follow you to your laptop.")
+                for i, n in enumerate(["Background saver", "Account sign-in", "Laptop link"], 1):
                     page.click('[data-nw="add"]')
                     page.fill('[data-f="at:%d"]' % i, n)
                 page.click('[data-nw="review"]')
@@ -322,7 +322,7 @@ def main():
             page.click('[data-ev="ed-sign"]')
             e1 = until(lambda: event_now()["event"] and event_now(), "the signed event on /api/event", 40)
             ev1 = e1["event"]
-            check(ev1["name"] == NAME and ev1["deadline_words"] == DEADLINE and ev1["deadline"] == "2026-12-12T02:00:00Z" and ev1["signed_by"] == "maya",
+            check(ev1["name"] == NAME and ev1["deadline_words"] == DEADLINE and ev1["deadline"] == "2026-12-12T02:00:00Z" and ev1["signed_by"] == "jonathan",
                   "GET /api/event holds the event: %s, words %r, %s, signed by %s" % (ev1["name"], ev1["deadline_words"], ev1["deadline"], ev1["signed_by"]))
             check([l["words"] for l in e1["lines"]] == [L1, L2] and [l["points"] for l in e1["lines"]] == [30, 25] and [l["name"] for l in e1["lines"]] == [N1, N2],
                   "both scoring lines are held with the page's exact words, names and points")
@@ -351,14 +351,14 @@ def main():
             page.click('[data-nw="sign"]')
             until(lambda: page.evaluate("location.hash") == "#/graph", "the Graph after signing; the foot says: " + page.inner_text(".np-f"))
             first = until(lambda: api("/api/changes")["changes"], "the first change on /api/changes")[0]
-            check(first["signer"] == "maya", "the first version is signed by maya in the app")
+            check(first["signer"] == "jonathan", "the first version is signed by jonathan in the app")
             go("#/demo")
             page.wait_for_selector('[data-dm="start-write"]')
             check(event_now()["clock"]["line"] in page.inner_text(".dm-dl"), "the empty Demo screen shows the event's deadline line")
             page.click('[data-dm="start-write"]')
             page.wait_for_selector('[data-f="text:1"]')
-            words = ["Open the calendar and pick a shift", "Sign in with Google", "Turn on a reminder for the shift"]
-            picks = ["Calendar view", "Google sign-in", "Reminders"]
+            words = ["Copy a link and see the app save it", "Sign in so your copies follow you", "Something copied on the laptop shows up on the phone within five seconds."]
+            picks = ["Background saver", "Account sign-in", "Laptop link"]
             for i, (w, p) in enumerate(zip(words, picks), 1):
                 if i > 1:
                     page.click('[data-dm="ed-add"]')
@@ -471,13 +471,13 @@ def main():
             say("-- 6. marks")
             e3 = event_now()
             part_titles = {p["id"]: p["title"] for p in e3["parts"]}
-            calendar = [p["id"] for p in e3["parts"] if p["title"] == "Calendar view"][0]
+            saver = [p["id"] for p in e3["parts"] if p["title"] == "Background saver"][0]
             step1 = [s["id"] for s in e3["steps"] if s["title"] == words[0]][0]
             line1, line2 = e3["lines"][0], e3["lines"][1]
             item1, item2 = e3["items"][0], e3["items"][1]
             page.click('[data-ev="marks"]')
             page.wait_for_selector('[data-ev="mk-toggle"]')
-            page.click('[data-ev="mk-toggle"][data-thing="%s"][data-target="%s"]' % (calendar, line1["id"]))
+            page.click('[data-ev="mk-toggle"][data-thing="%s"][data-target="%s"]' % (saver, line1["id"]))
             page.click('[data-ev="mk-toggle"][data-thing="%s"][data-target="%s"]' % (step1, item1["id"]))
             check("2 marks ticked" in page.inner_text(".ev-bar"), "two marks are ticked: %s" % norm(page.inner_text(".ev-bar")))
             page.screenshot(path=str(out / "event-marks.png"))
@@ -488,19 +488,19 @@ def main():
             e4 = until(lambda: (lambda x: x if x["answers"] and len(x["answers"]["marks"]) == 2 else None)(event_now()), "the answers list on /api/event", 40)
             l1, l2 = e4["lines"][0], e4["lines"][1]
             i1, i2 = e4["items"][0], e4["items"][1]
-            check([p["title"] for p in l1["answered_by"]] == ["Calendar view"] and l2["answered_by"] == [],
-                  "/api/event: line 1 is answered by Calendar view, line 2 by nothing")
+            check([p["title"] for p in l1["answered_by"]] == ["Background saver"] and l2["answered_by"] == [],
+                  "/api/event: line 1 is answered by Background saver, line 2 by nothing")
             check([s["title"] for s in i1["shown_by"]] == [words[0]] and i1["shown_by"][0]["state"] == "never run" and i2["shown_by"] == [],
                   "/api/event: item 1 is shown by step 1 (state %s), item 2 by nothing" % i1["shown_by"][0]["state"] if i1["shown_by"] else "/api/event: item 1 has no step")
             check([l["id"] for l in e4["lines"]] == first_line_ids, "the marks kept the lines' ids")
             until(lambda: page.locator('[data-line="%s"]' % l1["id"]).count() == 1, "the read view after signing the marks")
-            until(lambda: "Calendar view" in page.inner_text('[data-line="%s"]' % l1["id"]), "line 1's row to show its part")
+            until(lambda: "Background saver" in page.inner_text('[data-line="%s"]' % l1["id"]), "line 1's row to show its part")
             r1 = page.inner_text('[data-line="%s"]' % l1["id"])
             r2 = page.inner_text('[data-line="%s"]' % l2["id"])
             c1 = page.inner_text('[data-item="%s"]' % i1["id"])
             c2 = page.inner_text('[data-item="%s"]' % i2["id"])
             c1all = page.text_content('[data-item="%s"]' % i1["id"])   # the step's name sits behind the item's fold
-            check("Calendar view answers it." in r1 and "Nothing answers it." in r2 and "Nothing answers it." not in r1,
+            check("Background saver answers it." in r1 and "Nothing answers it." in r2 and "Nothing answers it." not in r1,
                   "the read view: the marked line shows its part, the other says Nothing answers it.")
             check("Shown by" in c1all and words[0] in c1all and "never run" in c1.lower() and "Not shown yet" in c2 and I2 in c2,
                   "the read view: the shown item names its step with its state, the other says Not shown yet.")
@@ -543,8 +543,8 @@ def main():
         fin = event_now()
         check(done.returncode == 0 and fin["clock"]["line"] in o and fin["event"]["name"] in o,
               "the command prints the event's name and the same deadline line: %s" % fin["clock"]["line"])
-        check(all(l["name"] in o and ("%d points" % l["points"]) in o for l in fin["lines"]) and "Calendar view" in o and "nothing answers it" in o,
-              "the command prints each scoring line with its points and what answers it (Calendar view; nothing answers it)")
+        check(all(l["name"] in o and ("%d points" % l["points"]) in o for l in fin["lines"]) and "Background saver" in o and "nothing answers it" in o,
+              "the command prints each scoring line with its points and what answers it (Background saver; nothing answers it)")
         def item_line(i):   # the command's own line for a required item: its words, then each step that shows it with its state, or the plain "nothing" words
             by = ", ".join("step %r (%s) [%s]" % (s["title"], s["id"], s["state"] or "no demo state") for s in i["shown_by"])
             return "%s: %s" % (i["words"], by or "nothing in the record shows it yet")

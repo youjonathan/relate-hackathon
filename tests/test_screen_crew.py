@@ -12,10 +12,10 @@ BAD = "<img src=x onerror=alert(1)>"
 DEFAULTS = {"minutes": 30, "cap_usd": 10, "rounds": 4, "saturation": 2, "model": "sonnet"}
 CREW = {"can_start": True, "why_not": None, "defaults": DEFAULTS, "jobs": ["rules", "field", "problem", "review-1", "review-2", "judge"]}
 REPORT = {"id": "report-1", "at": "2026-12-05T12:10:00Z", "stopped_by": "saturation", "text": "The idea holds up.\nThe judge scored it 14 of 20.",
-          "suggestions": [{"sentence": "Cut Google sign-in", "reason": "Nobody wants it", "goes": [{"id": "c-goog", "title": "Google sign-in"}],
+          "suggestions": [{"sentence": "Cut Account sign-in", "reason": "Nobody wants it", "goes": [{"id": "c-acct", "title": "Account sign-in"}],
                            "based_on": [{"id": "note-1", "title": "A note"}]},
                           {"sentence": "Keep it small", "reason": "", "goes": [], "based_on": []}],
-          "marks": [{"thing": {"id": "c-cal", "kind": "Choice", "name": "Calendar"}, "target": {"id": "line-1", "kind": "ScoringLine", "name": "Usefulness"},
+          "marks": [{"thing": {"id": "c-bgs", "kind": "Choice", "name": "Background saver"}, "target": {"id": "line-1", "kind": "ScoringLine", "name": "Usefulness"},
                      "why": "It is the main screen."}]}
 JOBS = [{"name": "rules", "status": "done", "checklist": [{"item": "The event's pages read", "done": True}, {"item": "Each judge looked up", "done": True}]},
         {"name": "field", "status": "running", "checklist": [{"item": "The gallery read", "done": False}]},
@@ -24,7 +24,7 @@ JOBS = [{"name": "rules", "status": "done", "checklist": [{"item": "The event's 
 
 
 def a_run(**kw):
-    r = {"id": "run-1", "at": "2026-12-05T11:00:00Z", "idea": "idea-1", "version": "version-1", "started_by": "maya",
+    r = {"id": "run-1", "at": "2026-12-05T11:00:00Z", "idea": "idea-1", "version": "version-1", "started_by": "jonathan",
          "rules": dict(DEFAULTS), "running": False, "here": True, "cost_usd": None, "round": None, "jobs": [], "notes": 3, "report": None}
     r.update(kw)
     return r
@@ -153,10 +153,10 @@ def test_the_running_view_follows_the_answers_as_the_app_refreshes():
 
 
 def test_a_run_from_another_laptop_shows_its_state_with_no_stop():
-    other = a_run(here=False, running=False, started_by="theo", notes=2)
+    other = a_run(here=False, running=False, started_by="matthew", notes=2)
     s = run(ans([other]))["screen"]
     t = text(s)
-    assert "A run started on another laptop" in t and "Theo started it" in t and "2 notes saved" in t
+    assert "A run started on another laptop" in t and "Matthew started it" in t and "2 notes saved" in t
     assert 'data-rs="crew-stop"' not in s
     both = a_run(here=False, running=True, round=1, jobs=JOBS)
     assert 'data-rs="crew-stop"' not in run(ans([both]))["screen"]
@@ -173,7 +173,7 @@ def test_a_report_shows_its_text_the_rule_that_stopped_it_and_each_suggestion():
     s = run(ans([a_run(report=REPORT)]))["screen"]
     t = text(s)
     assert "The crew’s report" in t and "The idea holds up." in t and "It stopped on: saturation" in t
-    assert "Cut Google sign-in" in t and "Nobody wants it" in t and "Drops: Google sign-in" in t and "Based on 1 note" in t
+    assert "Cut Account sign-in" in t and "Nobody wants it" in t and "Drops: Account sign-in" in t and "Based on 1 note" in t
     assert s.count("Open in New change") == 2
     assert 'data-go="#/new/crew/report-1/0"' in s and 'data-go="#/new/crew/report-1/1"' in s
     assert "Review the drafted marks" in s and 'data-go="#/event"' in s and "drafted 1 mark" in t

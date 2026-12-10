@@ -10,7 +10,7 @@ from gatekeeper import demo, event
 from gatekeeper.demo import DemoError
 from gatekeeper.event import build_event
 from gatekeeper.store import same_snapshot
-from test_changes import MAYA, first, kinds_in, links_in, snap
+from test_changes import JONATHAN, first, kinds_in, links_in, snap
 from test_demo_statements import items, sync_both
 from test_demo_statements import sign as sign_statement
 from test_demo_statements import world  # noqa: F401  (world is a fixture)
@@ -20,7 +20,7 @@ TAGS = {LN1: "judgment", LN2: "checkable"}
 
 
 def tagged(event_id=EV1, tags=TAGS, replaces="", lines=None):
-    return build_event(MAYA, "laptop", event_id, "Relate Hackathon", [SRC], [L1, L2] if lines is None else lines,
+    return build_event(JONATHAN, "laptop", event_id, "Relate Hackathon", [SRC], [L1, L2] if lines is None else lines,
                        [I1], replaces, *DEADLINE, line_kinds=tags)
 
 
@@ -35,7 +35,7 @@ def test_a_statement_without_tags_is_byte_for_byte_as_before():
     assert plain == ('{"copy":"laptop","deadline":"2026-12-12T02:00:00Z","deadline_words":"Dec 11, 2026 @ 6:00pm PST",'
                      '"event":"event-laptop-e1","items":["item-laptop-i1|devpost|A two minute demo video"],'
                      '"lines":["' + "|".join(L1) + '","' + "|".join(L2) + '"],"name":"Relate Hackathon",'
-                     '"person":"maya","replaces":"","sources":["' + "|".join(SRC) + '"],"what":"event"}')
+                     '"person":"jonathan","replaces":"","sources":["' + "|".join(SRC) + '"],"what":"event"}')
 
 
 def test_tags_build_sorted_and_parse_back():
