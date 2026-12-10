@@ -17,7 +17,14 @@ valid slip), as {person, form, github, github_id, github_key, fingerprint}: `for
 (`githubkeys.key_fingerprint` for a GitHub key, the passkey's for a passkey). The app starts its page
 server as the person whose `github_key` is the app's own key. Nothing is written.
 
-`release HOME` (below) is always on. The join paths (switch `join_paths`) add four more, each printing one JSON value:
+    PYTHONPATH=src DO_NOT_TRACK=1 .venv/bin/python -m gatekeeper.desktop release HOME
+
+prints one JSON object, {"team", "have", "behind", "quiet", "words"}, for a home folder (`teamrelease.status`): `team` is
+the owner laptop's release marker (null when there is none that checks), `have` this kit's release, `behind` is team set
+and not `have`, `quiet` is true when no AI helper is mid-step on this laptop, `words` is "Your team is on ...: Update"
+when behind, else "". Nothing is written. Always on.
+
+The join paths (switch `join_paths`) add four more, each printing one JSON value:
   `switches`: `switches.all_on()` (no copy folder).
   `parse-line` (the pasted text on stdin, at most 4096 bytes): {"ok": true, code, github, person, copy} or
           {"ok": false, "reason"}; exit 0 either way (`invitecodes.parse_join_line`).
@@ -25,10 +32,6 @@ server as the person whose `github_key` is the app's own key. Nothing is written
           its `origin`) or `--repo`, the invites on that repo's records branches for that GitHub login, read with this
           laptop's own git (`shared` is null; a `reason` in plain words when the repo cannot be read); without, the invites
           published in the no-project home's shared folder; with the switch off nothing is made and nothing is listed.
-  `release HOME`: {"team", "have", "behind", "quiet", "words"} for a home folder (`teamrelease.status`): `team` is the owner
-          laptop's release marker (null when there is none that checks), `have` this kit's release, `behind` is team
-          set and not `have`, `quiet` is true when no AI helper is mid-step on this laptop, `words` is
-          "Your team is on ...: Update" when behind, else "". Nothing is written.
   `set-aside HOME`: for a join the person refused in the app: moves a joiner home's `copy/` and `join.json` aside
           (never deletes), only when its own helper slip is not installed and its `up` is not running.
 """
