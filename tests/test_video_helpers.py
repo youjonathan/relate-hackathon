@@ -16,7 +16,7 @@ import pytest
 
 from gatekeeper import cli
 from gatekeeper.video import check, helpers, rules, sheets
-from test_video_check import clips, team  # noqa: F401  (fixtures)
+from test_video_check import clips, no_real_claude, team  # noqa: F401  (fixtures; the last one is autouse)
 
 pytestmark = pytest.mark.skipif(not (shutil.which("ffmpeg") and shutil.which("ffprobe")),
                                 reason="ffmpeg and ffprobe are not installed here, so the video check has nothing to run")

@@ -3,6 +3,7 @@
 import functools
 import http.server
 import json
+import shlex
 import shutil
 import time
 import subprocess
@@ -15,6 +16,23 @@ from gatekeeper import cli
 from gatekeeper.video import check, cmd, codechecks, media, rules
 from test_demo_state import clock, world  # noqa: F401  (fixtures)
 from test_event_state import with_event
+
+@pytest.fixture(autouse=True)
+def no_real_claude(monkeypatch):
+    """No test in the video files may start the person's own `claude`: a command that resolves to a real program and is
+    not the stand-in stops the test (a command that does not exist is fine: that is how a missing `claude` is tested)."""
+    from gatekeeper import crew
+    from gatekeeper.video import helpers
+    real_start, real_preflight = crew.Call.start, helpers.preflight
+
+    def refuse(command):
+        words = shlex.split(command) if isinstance(command, str) else list(command)
+        if words and shutil.which(words[0]) and "video_standin" not in " ".join(words):
+            raise AssertionError(f"a test is about to start a real {words[0]!r}; give it the stand-in (tests/video_standin.py)")
+
+    monkeypatch.setattr(crew.Call, "start", lambda self: (refuse(self.argv), real_start(self))[1])
+    monkeypatch.setattr(helpers, "preflight", lambda claude: (refuse(claude), real_preflight(claude))[1])
+
 
 pytestmark = pytest.mark.skipif(not (shutil.which("ffmpeg") and shutil.which("ffprobe")),
                                 reason="ffmpeg and ffprobe are not installed here, so the video check has nothing to run")
@@ -73,7 +91,8 @@ def team(tmp_path, monkeypatch):
 def _check(team, clip, **kw):
     project, copy = team
     kw.setdefault("limit_seconds", 100)
-    return check.run_check(copy, project, file=clip, **kw)
+    kw.setdefault("helpers", False)    # these tests measure only; the helpers have their own file
+    return check.run_check(copy, project, file=clip, **kw, helpers=False)
 
 
 def _rules_of(report):
@@ -275,14 +294,14 @@ def test_a_project_with_no_rules_file_uses_the_starter_list(team, clips, tmp_pat
     _, copy = team
     bare = tmp_path / "bare"
     bare.mkdir()
-    report = check.run_check(copy, bare, file=clips / "silent.mp4", limit_seconds=100)
+    report = check.run_check(copy, bare, file=clips / "silent.mp4", limit_seconds=100, helpers=False)
     assert [n["rule"] for n in report["notes"]] == ["R8"]
-    assert check.run_check(copy, None, file=clips / "silent.mp4", limit_seconds=100)["notes"] == report["notes"]
+    assert check.run_check(copy, None, file=clips / "silent.mp4", limit_seconds=100, helpers=False)["notes"] == report["notes"]
     assert not (bare / "demo-video").exists()
     (bare / "demo-video").mkdir()
     (bare / "demo-video" / "rules.toml").write_text("not = [valid", encoding="utf-8")
     with pytest.raises(rules.RulesError, match="not valid TOML"):
-        check.run_check(copy, bare, file=clips / "silent.mp4", limit_seconds=100)
+        check.run_check(copy, bare, file=clips / "silent.mp4", limit_seconds=100, helpers=False)
 
 
 def test_the_copy_folder_is_resolved_so_dot_inside_a_copy_writes_nothing_in_it(team, clips, monkeypatch, capsys):
@@ -353,7 +372,7 @@ def local_ok(monkeypatch):
 
 def test_a_link_to_a_video_file_is_downloaded(team, served, local_ok):
     project, copy = team
-    report = check.run_check(copy, project, url=f"{served}/clean.mp4", limit_seconds=100)
+    report = check.run_check(copy, project, url=f"{served}/clean.mp4", limit_seconds=100, helpers=False)
     assert report["input"]["name"] == "clean.mp4" and report["notes"] == []
     assert (check.checks_dir(copy) / report["id"] / "input.mp4").is_file()
 
@@ -361,15 +380,15 @@ def test_a_link_to_a_video_file_is_downloaded(team, served, local_ok):
 def test_links_that_are_refused(team, served, monkeypatch, local_ok):
     project, copy = team
     with pytest.raises(check.CheckError, match="http or https"):
-        check.run_check(copy, project, url="ftp://example.com/a.mp4")
+        check.run_check(copy, project, url="ftp://example.com/a.mp4", helpers=False)
     monkeypatch.setattr(check.shutil, "which", lambda name: "/usr/bin/" + name if name in ("ffmpeg", "ffprobe") else None)
     with pytest.raises(check.CheckError, match="a page link needs yt-dlp"):
-        check.run_check(copy, project, url="https://www.youtube.com/watch?v=abc")
+        check.run_check(copy, project, url="https://www.youtube.com/watch?v=abc", helpers=False)
     monkeypatch.setattr(check, "MAX_DOWNLOAD", 1000)
     with pytest.raises(check.CheckError, match="larger than 500 MB"):
-        check.run_check(copy, project, url=f"{served}/clean.mp4")
+        check.run_check(copy, project, url=f"{served}/clean.mp4", helpers=False)
     with pytest.raises(check.CheckError, match="cannot download"):
-        check.run_check(copy, project, url=f"{served}/nothing.mp4")
+        check.run_check(copy, project, url=f"{served}/nothing.mp4", helpers=False)
     assert check.latest(copy) is None
 
 
