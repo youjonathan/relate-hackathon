@@ -16,6 +16,7 @@ import stat
 import subprocess
 import sys
 import threading
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -24,6 +25,7 @@ from . import sync as sync_mod
 from .client import MAX_LINE, PENDING_LOCK_NAME, socket_address
 from .gatekeeper import Gatekeeper, GatekeeperError, Outcome
 
+LETGO_ENDED_BACK = 3600  # a session the record says ended up to this long before `up` started is still given back
 IDLE_SECONDS = 300  # a connection that sends nothing for this long is closed
 STOP_WAIT = 30.0  # how long a stop waits for the requests in hand
 WORKING_NAME = "pending.working.jsonl"
@@ -93,6 +95,8 @@ class AlwaysOn:
         self._wake_thread: threading.Thread | None = None  # started when the switch `wake` is first read on
         self._wake_lock = threading.Lock()
         self._room_thread: threading.Thread | None = None  # started when the switch `room` is first read on
+        self._letgo_thread: threading.Thread | None = None  # started when the switch `no_double_take` is first read on
+        self._started_at = time.time()
         # the demo tests' re-run (docs/always-on.md, "Running a demo test again"): `project` comes only from this
         # laptop's own command line, never from a record; the room reading (`_room_transcripts`) finds Claude Code's
         # transcript folders from it too
@@ -265,6 +269,7 @@ class AlwaysOn:
                                "brought": counts, "arrivals": sum(counts.values())}
             self._ensure_wake_thread()
             self._ensure_room_thread()
+            self._ensure_letgo_thread()
             self.wake_now.set()
             self._ensure_tests_thread()
             self.tests_now.set()
@@ -763,6 +768,7 @@ class AlwaysOn:
             self._threads.append(t)
         self._ensure_wake_thread()
         self._ensure_room_thread()
+        self._ensure_letgo_thread()
         self._ensure_tests_thread()
         self.tests_now.set()
 
@@ -854,6 +860,53 @@ class AlwaysOn:
             t.start()
             self._threads.append(t)
 
+    # -- a holder that has gone lets go (docs/holders.md, switch `no_double_take`) --
+
+    def letgo_tick(self) -> list:
+        """One look for holders of this laptop that have gone (their session ended, or their program's process is gone):
+        each is freed (`Ended`, when only the process says so) and its part given back with a state note on its branch
+        (`giveback.sweep`). Never on silence; never raises."""
+        from . import giveback
+
+        class _Gate:
+            down = False
+
+            def submit(gate_self, request, note=False):
+                return self._submit(request).to_dict()
+        since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(self._started_at - LETGO_ENDED_BACK))
+        try:
+            done = giveback.sweep(self.copy.root, self.copy.name, _Gate(), ended_since=since)
+        except Exception as e:  # a look that cannot be taken must never stop `up`
+            print(f"warning: the look for holders that have gone did not finish ({type(e).__name__}: {e})",
+                  file=sys.stderr, flush=True)
+            return []
+        for d in done:
+            where = (f"a note on {d['branch']}" if d.get("note") == "branch" else
+                     "a note on this laptop" if d.get("note") == "local" else "no note")
+            print(f"let go: {d['agent']} no longer holds {d['part']} ({d['gone']}); {where}", file=sys.stderr, flush=True)
+        if any(d.get("freed") and d.get("gone") == "process" for d in done):
+            self.sync_now.set()
+        return done
+
+    def _letgo_loop(self) -> None:
+        from . import holders
+        while not self.stop_event.wait(holders.EVERY_SECONDS):
+            if switches.is_on(holders.SWITCH, self.copy.root):
+                self.letgo_tick()
+
+    def _ensure_letgo_thread(self) -> None:
+        """Start the `gatekeeper-letgo` thread once the switch `no_double_take` is read on (at the start and after each
+        sync round); with the switch off no thread is made."""
+        from . import holders
+        with self._wake_lock:
+            if (self._letgo_thread is not None or self.stop_event.is_set()
+                    or not switches.is_on(holders.SWITCH, self.copy.root)):
+                return
+            t = threading.Thread(target=self._letgo_loop, name="gatekeeper-letgo", daemon=True)
+            self._letgo_thread = t
+            t.start()
+            self._threads.append(t)
+
     def stop(self) -> None:
         """Finish the requests in hand, close the gatekeeper cleanly, remove the socket and
         write the state file once more with `up` false."""
@@ -871,7 +924,7 @@ class AlwaysOn:
         with self._cond:
             self._cond.wait_for(lambda: self._busy == 0, STOP_WAIT)
         for t in self._threads:
-            if t.name in ("gatekeeper-sync", "gatekeeper-wake", "gatekeeper-room", "gatekeeper-demo-tests"):
+            if t.name in ("gatekeeper-sync", "gatekeeper-wake", "gatekeeper-room", "gatekeeper-demo-tests", "gatekeeper-letgo"):
                 t.join(STOP_WAIT)
         error = None
         try:
