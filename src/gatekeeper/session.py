@@ -312,10 +312,10 @@ def save(copy_dirs, to, *, name: str | None = None, clap=None, note: str | None 
     drawing_files: dict[str, bytes] = {}   # a drawn tree's file is named by its hash, so copies never disagree
     for c in opened:
         folder = productdrawing.drawings_dir(c.root)
-        for name in (sorted(p.name for p in folder.iterdir()) if folder.is_dir() and not folder.is_symlink() else ()):
-            got = productdrawing.read_file(c.root, name)
+        for file_name in (sorted(p.name for p in folder.iterdir()) if folder.is_dir() and not folder.is_symlink() else ()):
+            got = productdrawing.read_file(c.root, file_name)
             if got is not None:
-                drawing_files[name] = got[0]
+                drawing_files[file_name] = got[0]
     per_copy = {c.name: _own_records(c) for c in opened}
     if target.exists() and (not target.is_dir() or any(target.iterdir())):
         raise SessionError(f"{target} already exists and holds something; saving never "
