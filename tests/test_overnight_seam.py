@@ -289,7 +289,7 @@ def test_parser_dispatch(monkeypatch):
     assert cli.main(["start", "--parts", "a", "b", "--until", "08:00", "--cap", "80%"]) == 7
     args = seen["start"]
     assert (args.parts, args.test_timeout, args.helpers, args.model, args.claude, args.codex_cmd) == (
-        ["a", "b"], 20, 2, "claude-sonnet-5-5", "claude", "codex")
+        ["a", "b"], 20, None, "claude-sonnet-5-5", "claude", "codex")   # None: `start` gives 2, or the laptop's number
     assert cli.main(["summary", "--json"]) == 4
     monkeypatch.setattr(donewhen, "cmd_done_when", lambda a: seen.setdefault("done", a) and 5)
     assert cli.main(["done-when", "Shifts", "--add", "a", "b", "--idea", "i1"]) == 5
@@ -416,7 +416,10 @@ def test_a_bad_command_error_does_not_list_the_inner_command(capsys):
         main(["nosuchcommand"])
     assert stopped.value.code == 1
     err = capsys.readouterr().err
-    assert "invalid choice: 'nosuchcommand'" in err and "choose from parts, start, status, stop, summary, done-when" in err
+    # Python 3.12.8 and later quote each choice ('parts', ...); earlier versions do not
+    assert "invalid choice: 'nosuchcommand'" in err
+    choices = err.split("(choose from ", 1)[1].split(")", 1)[0].replace("'", "")
+    assert choices == "parts, start, status, stop, summary, done-when, laptop, slot"
     assert "_run" not in err
 
 
