@@ -26,7 +26,6 @@ REPO = os.getcwd()
 sys.path.insert(0, os.path.join(REPO, "tools", "screen-stills"))
 import stills as S   # noqa: E402  (the play, the page server clock, the waits, the browser choice and the stop are this tool's too)
 
-CLOCK = S.RESEARCH_CLOCK
 FAKE_KEY = "sk-ant-orchestrator-check-made-up"
 HELPER = "orchestrator-check-helper"
 LAPTOP = "emma"            # the laptop whose All-Nighter does the hand-out round: emma-claude (free in the example) is on it
@@ -133,6 +132,8 @@ def run(args):
     out = os.path.abspath(args.out_dir)
     os.makedirs(out, exist_ok=True)
     errors = []
+    now = datetime.datetime.now(datetime.timezone.utc).replace(second=0, microsecond=0)   # the page server's and the browser's clock: what the gatekeeper signs later is stamped after it
+    clock = "datetime(%d, %d, %d, %d, %d, tzinfo=timezone.utc)" % (now.year, now.month, now.day, now.hour, now.minute)
     tmp = os.environ.get("TMPDIR") or "/tmp"
     iso_home = tempfile.mkdtemp(prefix="od-check-home-", dir=tmp)
     shared = tempfile.mkdtemp(prefix="od-check-shared-", dir=tmp)
@@ -166,7 +167,7 @@ def run(args):
         raise S.Failure("The gatekeeper (up) stopped early: " + open(os.path.join(folder, "up.log")).read()[-300:])
     port = free_port_from(sport + 1)
     server = S.start("page server on port %d" % port,
-                     ["-c", S.SERVE_AT_CLOCK % CLOCK, copy, "--port", str(port), "--person", "jonathan", "--project", project],
+                     ["-c", S.SERVE_AT_CLOCK % clock, copy, "--port", str(port), "--person", "jonathan", "--project", project],
                      log_path=os.path.join(folder, "pageserver.log"), extra_env=env_page)
     S.wait_until(lambda: server.poll() is not None or listening(port), "the page server to listen", 40, 0.2)
     S.wait_until(lambda: _answers(port), "the page server to answer /api/changes", 40, 0.2)
@@ -183,7 +184,7 @@ def run(args):
         S.say("Started headless Chromium at %dx%d, scale %s, time zone UTC." % (S.WIDTH, S.HEIGHT, S.SCALE))
         try:
             context = browser.new_context(**S.context_args())
-            context.clock.set_fixed_time(datetime.datetime(2026, 12, 11, 18, 0, tzinfo=datetime.timezone.utc))   # the page server's clock
+            context.clock.set_fixed_time(now)
             page = context.new_page()
             page.on("console", lambda m: errors.append("console: " + m.text) if m.type == "error" and "Failed to load resource" not in m.text else None)
             page.on("pageerror", lambda e: errors.append("page error: " + str(e)))
@@ -203,6 +204,7 @@ def run(args):
                       "one standing message from All-Nighter with the one button 'Pull an all-nighter' (%r)" % [b["text"][:60] for b in msg])
             pic.check(p["bubbles"][-1] is not None and p["bubbles"][-1]["pills"] == [pull_label], "it is the last message of Team, and has no 'Not yet'")
             pic.check("Who takes" not in p["dock"], "no 'Who takes ...?' question in Team")
+            S.say("  note  the button's text, as the page holds it: %r" % js(page, "() => { const b = [...document.querySelectorAll('.tc-pill')].find(x => /all-nighter/.test(x.textContent)); const c = getComputedStyle(b); return [b.textContent, b.innerHTML, c.wordSpacing, c.letterSpacing, c.fontFamily.slice(0, 40)]; }"))
             shoot(page, out, "talk-pull")
             pic.end("Team with the standing message and its button")
 
@@ -238,17 +240,20 @@ def run(args):
             pic = Pic("talk-overruled")
             pic.check(texts.count(said) == 1 and [b["me"] for b in p["bubbles"] if b["text"] == said] == [True], "the person's line %r shows as theirs, once" % said)
             pic.check(texts.count(done_line) == 1, "the program's answer %r shows once" % done_line)
-            i_h = next((i for i, t in enumerate(texts) if t.startswith("Handed ")), -1)
             i_s, i_d = (texts.index(said) if said in texts else -1), (texts.index(done_line) if done_line in texts else -1)
-            pic.check(0 <= i_h < i_s < i_d, "in order: All-Nighter's hand-out, the person's line, the answer (at %s)" % [i_h, i_s, i_d])
-            pic.check(all(b["pills"] == [] for b in p["bubbles"][i_h:i_d + 1] if not b["text"].startswith("Pull")), "no button on any of the three")
+            pic.check(0 <= i_s < i_d, "the person's line comes before the answer (at %s)" % [i_s, i_d])
+            now_line = [b for b in p["bubbles"] if b["text"].startswith("Handed %s to %s" % (part, OVERRULE_TO))]
+            pic.check(len(now_line) == 1 and "on matthew's laptop" in now_line[0]["text"],
+                      "the hand-out in force now reads as the person's: %r" % [b["text"] for b in now_line])
+            pic.check(not any("it answers" in t and t.startswith("Handed ") for t in texts), "All-Nighter's own line for the part is replaced by it, not shown twice")
+            pic.check(not any(b["pills"] and b["text"].startswith(("Done:", "give ")) for b in p["bubbles"]), "no button on the person's line or the answer")
             pic.check("Who takes" not in p["dock"], "no 'Who takes ...?' question")
             shoot(page, out, "talk-overruled")
-            pic.end("Team with the hand-out, the person's overrule in words and the program's 'Done' answer")
+            pic.end("Team with the person's overrule in words, the program's 'Done' answer and the hand-out now in force")
 
             # 3. the side bar and the AI helpers screen
             page.evaluate("(h) => { location.hash = h; }", "#/agents")
-            S.wait_until(lambda: js(page, SIDE)["hash"] == "#/helpers" or "helpers" in js(page, SIDE)["hash"], "#/agents to open AI helpers", 20, 0.2)
+            S.wait_until(lambda: [a[:10] for a in js(page, SIDE)["act"]] == ["AI helpers"], "#/agents to open AI helpers", 20, 0.2)
             page.evaluate("(h) => { location.hash = h; }", "#/helpers")
             S.settled(page, {"sel": [".hp-name"]}, "AI helpers")
             S.nap(1.5)
