@@ -1,0 +1,60 @@
+{
+  "type": "group",
+  "children": [
+    {
+      "type": "nav_bar",
+      "text": "Trailhead"
+    },
+    {
+      "type": "sidebar",
+      "text": "Trips",
+      "items": [
+        "Weekend in the Sierra",
+        "Coast loop",
+        "Desert in spring",
+        "Archive"
+      ]
+    },
+    {
+      "type": "toolbar",
+      "items": [
+        "New trip",
+        "Invite",
+        "Print"
+      ]
+    },
+    {
+      "type": "group",
+      "children": [
+        {
+          "type": "list",
+          "part": "gear",
+          "text": "Packing list",
+          "items": [
+            "Tent and ground sheet",
+            "Water filter",
+            "Stove and fuel"
+          ]
+        },
+        {
+          "type": "card",
+          "part": "forecast",
+          "text": "Saturday, clear",
+          "items": [
+            "High 61, low 38",
+            "Wind 8 mph from the west"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "chat_thread",
+      "part": "crew",
+      "items": [
+        "< Who is bringing the stove?",
+        "> I am, and the fuel"
+      ],
+      "text": "Message the group"
+    }
+  ]
+}
