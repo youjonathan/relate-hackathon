@@ -26,8 +26,9 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const net = require('node:net');
 const isFree = (port) => new Promise((resolve) => { const s = net.createServer(); s.once('error', () => resolve(false)); s.listen(port, '127.0.0.1', () => s.close(() => resolve(true))); });
 
-async function answers(port) {
-  try { const r = await fetch(`http://127.0.0.1:${port}/_count`); return r.ok; } catch { return false; }
+// True only when the server on the port is the child with this process id (not another test file's stand-in that won the port).
+async function answers(port, pid) {
+  try { const r = await fetch(`http://127.0.0.1:${port}/_pid`); return r.ok && (await r.json()).pid === pid; } catch { return false; }
 }
 
 // Starts `node github.js PORT` on the first free port from 8900 up; resolves {port, pid, base, stdout(), stop()}.
@@ -39,8 +40,8 @@ async function startGithub(env = {}) {
     child.stdout.on('data', (b) => { out += b.toString('utf8'); });
     let exited = false;
     const gone = new Promise((resolve) => child.on('exit', () => { exited = true; resolve(); }));
-    for (let i = 0; i < 100 && !exited && !(await answers(port)); i++) await sleep(50);
-    if (exited || !(await answers(port))) { if (!exited) { process.kill(child.pid); await gone; } continue; }   // the port was taken
+    for (let i = 0; i < 100 && !exited && !(await answers(port, child.pid)); i++) await sleep(50);
+    if (exited || !(await answers(port, child.pid))) { if (!exited) { process.kill(child.pid); await gone; } continue; }   // the port was taken
     const base = `http://127.0.0.1:${port}`;
     const get = async (p) => (await fetch(base + p)).json();
     return {

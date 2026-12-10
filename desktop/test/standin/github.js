@@ -8,7 +8,7 @@
 // the device-code request asked for, comma-separated as GitHub writes it), STANDIN_GITHUB_TOKEN (default standin-token),
 // STANDIN_GITHUB_LOGIN and STANDIN_GITHUB_ID (default jonathan-gh and 4242), STANDIN_GITHUB_EXPIRING=1 (the token answer adds
 // expires_in, refresh_token and refresh_token_expires_in). GET /_scopes answers the scope of each device-code request, GET /_repos the repos made by POST /user/repos (a name used twice answers 422). GET /_count answers {requests: N}: the requests so far other
-// than the /_ ones, so a test can prove a step made no GitHub request.
+// than the /_ ones, so a test can prove a step made no GitHub request. GET /_pid answers {pid}: the stand-in's own process id.
 const http = require('node:http');
 const port = Number(process.argv[2]);
 const env = process.env;
@@ -51,6 +51,7 @@ http.createServer((req, res) => {
     if (req.method === 'GET' && req.url === '/_scopes') return send(200, scopes);
     if (req.method === 'GET' && req.url === '/_repos') return send(200, repos);
     if (req.method === 'GET' && req.url === '/_keys') return send(200, keys);
+    if (req.method === 'GET' && req.url === '/_pid') return send(200, { pid: process.pid });   // lets a test tell its own child from another one on the same port
     if (req.method === 'GET' && req.url === '/_count') return send(200, { requests });
     note('unknown'); send(404, { message: 'not found' });
   });
