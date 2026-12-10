@@ -71,6 +71,7 @@ class TalkChatWrites:
         self._lock = threading.Lock()
         self.server = None            # the page server, when `pageserver` sets it: the tap on "Pull an all-nighter" starts its run through it
         self._pending: dict = {}      # part -> (when, the hand-off just recorded): the live reader lags `up` by a moment
+        talk.start_night = self.start_night   # `talkrun` starts a night from the words "pull an all-nighter" through this same function
 
     # ---- what the feed is built from -------------------------------------------------------------
 
@@ -166,9 +167,10 @@ class TalkChatWrites:
         except Exception:   # no kit, a kit of another copy, a run folder that cannot be read: no standing message
             return False
 
-    def _pull(self, state):
-        """The tap on "Pull an all-nighter": All-Nighter starts a run with every setting decided by itself. The answer's
-        first line (what it chose) is shown as the reply until the run's own line is read; a refusal is its reason."""
+    def start_night(self) -> str:
+        """Starts a run whose every setting All-Nighter decides, the one start the tap on "Pull an all-nighter" and the words
+        "pull an all-nighter" in Team both make. Returns the first line of its answer (what it chose; "" when it said none);
+        a refusal is a WriteError with its plain reason."""
         from . import agentroutes
         start = getattr(agentroutes, "decided_start", None)
         if start is None:
@@ -183,7 +185,12 @@ class TalkChatWrites:
             reason = " ".join(str((body or {}).get("reason") or PULL_UNAVAILABLE).split()) if isinstance(body, dict) else PULL_UNAVAILABLE
             raise WriteError(code if code in (400, 409, 422, 503) else 409, reason)
         lines = body.get("lines") or []
-        line = str(lines[0]) if lines else ""
+        return str(lines[0]) if lines else ""
+
+    def _pull(self, state):
+        """The tap on "Pull an all-nighter": `start_night`. The answer's first line (what it chose) is shown as the reply
+        until the run's own line is read; a refusal is its reason."""
+        line = self.start_night()
         if not line:
             return None
         return {"text": line, "note": "", "buttons": [], "draft": "pull-" + _now().replace(":", "").replace("-", "")}

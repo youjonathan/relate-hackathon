@@ -1,6 +1,6 @@
 # What All-Nighter decides for a night
 
-Behind the switch `orchestrator_decides` (off on main). With the switch on, a person does not fill a form to start a night: All-Nighter decides the settings itself, says what it chose in one line, and a person who wants something else says so in Talk. The code is `src/gatekeeper/overnight/choose.py`; `decide` gathers the inputs on this laptop and returns the choice, and `line` writes the one sentence.
+Behind the switch `orchestrator_decides` (on in the shipped file). With the switch on, a person does not fill a form to start a night: All-Nighter decides the settings itself, says what it chose in one line, and a person who wants something else says so in Talk. The code is `src/gatekeeper/overnight/choose.py`; `decide` gathers the inputs on this laptop and returns the choice, and `line` writes the one sentence.
 
 ## The six things it decides
 

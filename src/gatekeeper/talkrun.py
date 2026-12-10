@@ -21,6 +21,7 @@ from datetime import datetime, timedelta, timezone
 from . import client, crewchoice, handout, runchange, switches, talk, talkchat, talkrecords
 from .appwrites import WriteError
 from .pagedata import PageDataError
+from .talkchatwrites import PULL_UNAVAILABLE
 
 
 def _research(text, person, ctx):
@@ -49,6 +50,7 @@ DONE_NO_TEST = "Done: no test command runs on this laptop."  # stand-in words (p
 DONE_GIVE = "Done: {part} goes to {helper}."  # stand-in words (picks page)
 DONE_BACK = "Done: {part} is taken back from every laptop."  # stand-in words (picks page)
 BACK_WHY = "Asked for in Talk: “{words}”"  # stand-in words (picks page)
+STARTED_NO_LINE = "All-Nighter started tonight's run."  # stand-in words (picks page)
 BASIS = "{person} asked for this in Talk."  # stand-in words (picks page)
 
 NO_LAPTOP_NAMED = "I do not know a laptop called {name}, so nothing was changed."  # stand-in words (picks page)
@@ -89,6 +91,8 @@ _TAIL = r"(?:\s*,?\s*please)?\s*[.!]*"   # outside the backticks only
 TESTS = (re.compile(r"(?:please\s+)?tests?\s*:\s*`(?P<cmd>[^`]+)`" + _TAIL, re.I),
          re.compile(r"(?:please\s+)?test\s+with\s+`(?P<cmd>[^`]+)`" + _TAIL, re.I),
          re.compile(r"(?:please\s+)?use\s+`(?P<cmd>[^`]+)`\s+for\s+tests?" + _TAIL, re.I))
+PULL = re.compile(r"(?:pull\s+an?\s+all[-\s]?nighter|(?:start|begin|kick\s+off)\s+(?:tonight'?s|the|our|an?)\s+(?:all[-\s]?nighter|run|night)"
+                  r"|start\s+(?:tonight|the\s+night))(?:\s+tonight)?", re.I)
 GIVE = re.compile(r"(?:give|hand)\s+(?P<rest>.+\s+to\s+.+)", re.I)
 BACK = (re.compile(r"take\s+(?P<part>.+?)\s+back", re.I), re.compile(r"(?:don'?t|do\s+not)\s+build\s+(?P<part>.+)", re.I))
 
@@ -119,6 +123,8 @@ def grammar(text) -> tuple | None:
             return "test", {"cmd": m["cmd"].strip()}
     if NO_TESTS.fullmatch(t):
         return "test", {"cmd": ""}
+    if _whole(PULL, t):
+        return "pull", {}
     if (m := _whole(STOP, t)):
         return "stop", m.groupdict()
     if (m := _whole(CODEX_OFF, t)):
@@ -307,6 +313,18 @@ def _give(root, person, words, kind, parts, ctx) -> str:
     return said
 
 
+def _pull(ctx) -> str:
+    """The words "pull an all-nighter": the start the tap makes (`TalkChatWrites.start_night`), answered with its first line
+    (what All-Nighter chose) or its refusal's one plain line."""
+    start = ctx.get("start_night")
+    if start is None:
+        raise Refused(PULL_UNAVAILABLE)
+    try:
+        return start() or STARTED_NO_LINE
+    except WriteError as e:
+        raise Refused(e.reason) from None
+
+
 def run(root, person, text, ctx, now: datetime | None = None) -> str | None:
     """The program's answer to `text`, or None when it is not wholly one of the commands (and no `EXTRA` grammar takes
     it). Does the change before it answers. A refusal is its one plain line; nothing is recorded then."""
@@ -321,6 +339,8 @@ def run(root, person, text, ctx, now: datetime | None = None) -> str | None:
         return None
     kind, parts = found
     try:
+        if kind == "pull":
+            return _pull(ctx)
         if kind == "stop":
             until = stop_time(parts, now)
             _change(root, person, text, "until", until.strftime("%Y-%m-%dT%H:%M:%SZ"), "")
@@ -373,7 +393,9 @@ def turn(writes, asked) -> tuple[int, dict] | None:
     if not isinstance(asked, str) or (grammar(asked) is None and not EXTRA):
         return None
     ctx = context(writes)
-    if ctx is None:   # a message that is no plan command still reaches the grammars that need no plan
+    if (found := grammar(asked)) is not None and found[0] == "pull":   # starting a night needs no plan
+        answer = run(writes.root, writes.person, asked, {**(ctx or {}), "root": writes.root, "start_night": getattr(writes, "start_night", None)})
+    elif ctx is None:   # a message that is no plan command still reaches the grammars that need no plan
         answer = NO_PLAN if grammar(asked) is not None else run(writes.root, writes.person, asked, {"root": writes.root})
     else:
         answer = run(writes.root, writes.person, asked, ctx)

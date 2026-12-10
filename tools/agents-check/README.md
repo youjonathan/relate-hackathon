@@ -1,6 +1,6 @@
 # Agents check
 
-A headless-browser check of the Agents screen (`#/agents`, `docs/agents-screen.md`): the real `up`, the real page server, the real screen and routes, a stand-in Claude (`tools/real-session/standin_claude.py`: no model, no login, no cost) and headless Chromium.
+A headless-browser check of the Agents screen as it is with the switch `orchestrator_decides` off (with it on there is no Agents screen; `tools/orchestrator-check/` checks that case) (`#/agents`, `docs/agents-screen.md`): the real `up`, the real page server, the real screen and routes, a stand-in Claude (`tools/real-session/standin_claude.py`: no model, no login, no cost) and headless Chromium.
 
 ## Run
 From the repo root:
