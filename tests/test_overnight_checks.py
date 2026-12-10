@@ -244,6 +244,7 @@ def test_a_check_that_raises_merges_nothing_and_leaves_no_half_merge(tmp_path):
         raise ValueError("no")
 
     got = merge.try_merge(repo, "h1", "true", 5, tmp_path / "t.log", more_checks=boom)
+    got.pop("tests_sandboxed", None)  # present only where the computer has no `sandbox-exec` (Modal's Linux)
     assert got == {"merged": False, "commit": None, "tests_passed": True, "checks": [],
                    "reason": "the run's checks could not be made (ValueError), so nothing was merged"}
     assert git("rev-parse", "HEAD", cwd=repo).strip() == before

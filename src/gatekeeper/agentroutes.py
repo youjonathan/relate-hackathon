@@ -909,6 +909,8 @@ def _click_merge(run: RunPaths, data: dict, n: int) -> dict:
     with merge.merge_lock(tree):
         record = layout.read_json(paths.record) or {}
         part = record.get("part") or {}
+        if not record.get("ended_at"):  # sent back and running again (the run holds this lock to start it): nothing is merged
+            return {"merged": False, "commit": None, "tests_passed": None, "reason": "It is still working"}
         known = _merge_view(layout.read_jsonl(run.merges), record, None)
         if known and known["merged"]:
             return {"merged": True, "commit": known["commit"], "tests_passed": known["tests_passed"],

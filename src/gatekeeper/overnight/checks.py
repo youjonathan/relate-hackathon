@@ -11,6 +11,7 @@ runner's one place: `more_for` before the merge and `after_merge` after it make 
 let the part count as done, send it back to the same helper once (`send_back`) or give it back (`give_back`)."""
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import time
@@ -400,7 +401,7 @@ def after_merge(night, record: dict, result: dict, more: More) -> bool:
     rnd = {"round": len(checks) + 1, "at": layout.utc_now(), "passed": passed(results), "results": results,
            "failing": failing_lines(results), "then": "merged" if result.get("merged") else "not-merged"}
     checks.append(rnd)
-    label = f"helper {n:02d} ({part.get('title', '')})"
+    label = f"helper {n:02d} ({part.get('title', '')})"  # stand-in words (picks page)
     if rnd["passed"]:
         night.say(f"{label}: checked: {_count_text(count_passed(results))}")  # stand-in words (picks page)
         layout.write_json(paths.record, record)
@@ -527,6 +528,9 @@ def give_back(night, record: dict, rnd: dict) -> None:
     """The part goes back to the team: it ends `checks-failed` and is not started again tonight. Its work stays on
     its branch with a note file saying what failed; a card goes to the morning summary and one line to Talk."""
     n, part = int(record["n"]), record.get("part") or {}
+    with _merge_held(night):
+        if _merged_meanwhile(night.run.helper(n), record, rnd):  # a person's merge is never given back or wiped
+            return
     headline = rnd["failing"][0] if rnd.get("failing") else "a check failed"  # stand-in words (picks page)
     rnd["then"] = "given-back"
     record["end_reason"] = "checks-failed"
@@ -541,8 +545,12 @@ def give_back(night, record: dict, rnd: dict) -> None:
     if commit:
         record["wip_commit"] = commit
     record["given_back"] = {"note": note, "commit": commit, "line": headline}
-    layout.write_json(night.run.helper(n).record, record)
-    label = f"helper {n:02d} ({part.get('title', '')})"
+    with _merge_held(night):  # read, then update: a merge written to the disk record meanwhile stays
+        on_disk = layout.read_json(night.run.helper(n).record) or {}
+        if on_disk.get("merge"):
+            record["merge"] = on_disk["merge"]
+        layout.write_json(night.run.helper(n).record, record)
+    label = f"helper {n:02d} ({part.get('title', '')})"  # stand-in words (picks page)
     night.say(f"{label}: given back: {headline}")  # stand-in words (picks page)
     title, branch = part.get("title", ""), record.get("branch", "")
     question = f"“{title}” was given back: the run's check of its work failed ({headline}). Who takes it?"  # stand-in words (picks page)
@@ -591,27 +599,68 @@ def codex_resume_argv(argv: list[str], thread: str, message: str) -> list[str] |
     return [*argv[:at], "exec", "resume", thread, *flags, "-c", 'sandbox_mode="workspace-write"', message]
 
 
+def _merge_held(night):
+    """The run's merge lock (the one `Night.end_helper` passes to `merge.try_merge` and the Agents screen's Merge
+    click takes), for a short step that reads or writes the helper's record. The runner never holds it when
+    `send_back` or `give_back` is called. A night with no integration worktree has nothing to wait for."""
+    tree = (getattr(night, "data", None) or {}).get("integration_worktree")
+    return merge.merge_lock(Path(tree)) if tree else contextlib.nullcontext()
+
+
+def _merged_meanwhile(paths, record: dict, rnd: dict) -> bool:
+    """True when the record on disk holds a `merge` (the Agents screen's Merge click won): the part is done, so
+    the round's `then` is `merged`, the record in memory takes that `merge`, and the record on disk keeps it with
+    this round's `checks`. The caller holds `_merge_held`."""
+    on_disk = layout.read_json(paths.record) or {}
+    if not on_disk.get("merge"):
+        return False
+    record["merge"] = on_disk["merge"]
+    rnd["then"] = "merged"
+    layout.write_json(paths.record, {**on_disk, "checks": record.get("checks") or on_disk.get("checks")})
+    return True
+
+
+def _off_reason(night, program: str) -> str:
+    """Why the helper's program cannot be started again: its own usage limit only when that program's limit flag
+    is set, else the run's settings, else Codex being off for another reason."""
+    if getattr(night, f"{program}_limit", False):
+        return "the helper's program hit its usage limit"  # stand-in words (picks page)
+    if not night.settings.get(program, program == "claude"):
+        return f"the run's settings do not use {program.capitalize()}"  # stand-in words (picks page)
+    if program == "codex" and night.no_codex:
+        return "Codex helpers are off for the rest of the night"  # stand-in words (picks page)
+    return "the helper's program is not available"  # stand-in words (picks page)
+
+
 def send_back(night, record: dict, rnd: dict) -> bool:
     """Resumes the same helper once with the failing lines. Only for the first round, while the run is not
     stopping, in the run's own runner (a `stop` on a dead run or a page server never starts a process), for
     a helper whose program can still be started (not one at its usage limit, not Codex when its hooks or settings
-    changed) and whose branch no person has merged meanwhile. Returns False when it did not; the reason is then
-    in `rnd["not_sent_back"]` (the caller gives the part back), or `rnd["then"]` is `merged` (nothing is given back)."""
+    changed) and whose branch no person has merged meanwhile. The record is read from disk first, and again under
+    the merge lock together with the start, so the Agents screen's Merge click either finishes before the start
+    (the part is done, nothing is started) or finds the helper running and refuses. Returns False when it did not;
+    the reason is then in `rnd["not_sent_back"]` (the caller gives the part back), or `rnd["then"]` is `merged`
+    (nothing is given back)."""
     if rnd.get("round") != 1:
         return False
+    n, part = int(record["n"]), record.get("part") or {}
+    paths = night.run.helper(n)
+    with _merge_held(night):
+        if _merged_meanwhile(paths, record, rnd):
+            return False
     if night.data.get("runner_pid") != os.getpid():
         return _not_sent(rnd, "this is not the run's own process")  # stand-in words (picks page)
     night.look_for_stop()
     if night.stop_reason is not None:
         return _not_sent(rnd, "the run is stopping")  # stand-in words (picks page)
-    n, part = int(record["n"]), record.get("part") or {}
     program = record.get("program") or "claude"
     if program not in night.programs():
-        return _not_sent(rnd, "the helper's program hit its usage limit")  # stand-in words (picks page)
-    paths = night.run.helper(n)
+        return _not_sent(rnd, _off_reason(night, program))
     message = resume_message(rnd["failing"])
     worktree = Path(record["worktree"])
     try:
+        if not worktree.is_dir():
+            return _not_sent(rnd, "its folder is gone")  # stand-in words (picks page)
         if program == "codex":
             ok, _line = codex.verify_hooks(night.kit, worktree)
             if not ok or night.hook_tampered(record):
@@ -628,30 +677,27 @@ def send_back(night, record: dict, rnd: dict) -> bool:
             env = claude.helper_env(night.environ, night.settings.get("claude_cmd") or "claude")
         if argv is None:
             return _not_sent(rnd, "its first start cannot be resumed")  # stand-in words (picks page)
-        if not worktree.is_dir():
-            return _not_sent(rnd, "its folder is gone")  # stand-in words (picks page)
-        (paths.root / "prompt-2.md").write_text(message + "\n", encoding="utf-8")
-        on_disk = layout.read_json(paths.record) or {}
-        if on_disk.get("merge"):  # the Merge click on the Agents screen won the race: the part is done
-            record["merge"] = on_disk["merge"]
-            rnd["then"] = "merged"
-            layout.write_json(paths.record, {**on_disk, "checks": record.get("checks") or on_disk.get("checks")})
-            return False
-        old = paths.root / "exit-1.json"  # the new process's end is read from a fresh exit.json
-        if paths.exit.exists():
-            os.replace(paths.exit, old)
-        try:
-            pid = procs.spawn_stamped(argv, worktree, env, paths)
-        except Exception:
-            if old.exists() and not paths.exit.exists():
-                os.replace(old, paths.exit)
-            raise
+        with _merge_held(night):  # the start and the record that marks it running are one step for a Merge click
+            if _merged_meanwhile(paths, record, rnd):  # the Merge click won the race: the part is done
+                return False
+            (paths.root / "prompt-2.md").write_text(message + "\n", encoding="utf-8")
+            old = paths.root / "exit-1.json"  # the new process's end is read from a fresh exit.json
+            if paths.exit.exists():
+                os.replace(paths.exit, old)
+            try:
+                pid = procs.spawn_stamped(argv, worktree, env, paths)
+            except Exception:
+                if old.exists() and not paths.exit.exists():
+                    os.replace(old, paths.exit)
+                (paths.root / "prompt-2.md").unlink(missing_ok=True)
+                raise
+            shown = [("(the prompt: prompt-2.md)" if a == message else a) for a in argv] if program == "codex" else argv  # stand-in words (picks page)
+            fields = dict(pid=pid, ended_at=None, end_reason=None, exit_code=None, argv=shown, resumed_at=layout.utc_now())
+            record.update(fields)
+            layout.write_json(paths.record, {**(layout.read_json(paths.record) or record), **fields,
+                                             "checks": record.get("checks")})
     except Exception as error:  # a helper that cannot be resumed is given back, never a stopped night
         return _not_sent(rnd, f"it could not be started again ({type(error).__name__})")  # stand-in words (picks page)
-    shown = [("(the prompt: prompt-2.md)" if a == message else a) for a in argv] if program == "codex" else argv
-    fields = dict(pid=pid, ended_at=None, end_reason=None, exit_code=None, argv=shown, resumed_at=layout.utc_now())
-    record.update(fields)
-    layout.write_json(paths.record, {**(layout.read_json(paths.record) or record), **fields, "checks": record.get("checks")})
     night.say(f"helper {n:02d} ({part.get('title', '')}): sent back once: "  # stand-in words (picks page)
               f"{rnd['failing'][0] if rnd['failing'] else 'a check failed'}")  # stand-in words (picks page)
     return True

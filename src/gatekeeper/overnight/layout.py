@@ -57,8 +57,9 @@ helpers/<nn>/record.json:
     "checklist-failed": the helper finished but an item of its part's 'done when' list failed or had no
     line; the branch is not merged and the part is not tried again that night.
     "checks-failed": the run's own check of the part (`checks.py`, the switch `done_checks`) failed twice, or failed
-    once while the run was stopping, so the part was given back: the branch is not merged and the part is not tried
-    again that night. The rounds are in `checks`; `resumed_at` is when the helper was sent back once.
+    once and the helper could not be sent back (the round's `not_sent_back` says why), so the part was given back:
+    the branch is not merged and the part is not tried again that night. The rounds are in `checks`; `resumed_at`
+    is when the helper was sent back once.
     `argv` never holds a token.
 
 helpers/<nn>/stream.txt: one line per stdout line of the helper: `<UTC with milliseconds>\\t<the raw line>`.

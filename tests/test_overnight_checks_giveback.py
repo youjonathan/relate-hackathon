@@ -164,3 +164,30 @@ def test_giving_back_again_writes_no_second_note_and_moves_no_branch(tmp_path, o
     assert git(repo, "rev-parse", "overnight/x/part").strip() == first
     assert git(repo, "rev-list", "--count", "overnight/x/part").strip() == "2"
     assert json.loads(night.run.helper(1).record.read_text())["given_back"]["commit"] == first
+
+
+def test_giving_back_a_part_whose_disk_record_holds_a_merge_keeps_the_merge_and_gives_nothing_back(tmp_path):
+    night, record = FakeNight(tmp_path, tmp_path, tmp_path), a_record(tmp_path)
+    rnd = {**ROUND, "then": "given-back"}
+    record["checks"] = [rnd]
+    night.run.helper(1).root.mkdir(parents=True)
+    layout.write_json(night.run.helper(1).record, {"n": 1, "merge": {"commit": "abc", "at": "t"}})
+    checks.give_back(night, record, rnd)
+    saved = layout.read_json(night.run.helper(1).record)
+    assert saved["merge"]["commit"] == "abc" and "given_back" not in saved and saved.get("end_reason") is None
+    assert saved["checks"][0]["then"] == "merged" and record["merge"]["commit"] == "abc"
+    assert cards.load(night.run) == [] and night.skipped == set() and night.said == []
+
+
+def test_a_merge_written_to_the_disk_record_while_the_note_is_made_is_kept(tmp_path, monkeypatch):
+    night, record = FakeNight(tmp_path, tmp_path, tmp_path), a_record(tmp_path)
+    night.run.helper(1).root.mkdir(parents=True)
+    layout.write_json(night.run.helper(1).record, {"n": 1})
+
+    def note(night, record, rnd):  # a person's Merge click lands while the note is committed
+        layout.write_json(night.run.helper(1).record, {"n": 1, "merge": {"commit": "abc", "at": "t"}})
+        return "all-nighter-notes/x.md", None, None
+
+    monkeypatch.setattr(checks, "write_note", note)
+    checks.give_back(night, record, dict(ROUND))
+    assert layout.read_json(night.run.helper(1).record)["merge"]["commit"] == "abc"

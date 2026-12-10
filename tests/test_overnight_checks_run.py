@@ -1,18 +1,21 @@
 """The run's own check of a part at the merge (`gatekeeper.overnight.checks`, the switch `done_checks`): whole nights
 through the CLI with the stand-in `claude`, a stand-in that behaves differently when it is resumed, and a test command
 that fails until the resumed helper has fixed something. No model is called."""
+import fcntl
 import json
 import os
+import shutil
 import subprocess
 import sys
+import threading
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
 
 import test_changes
-from gatekeeper import demotests
-from gatekeeper.overnight import checks, claude, codex, layout, merge, procs, runner
+from gatekeeper import agentroutes, demotests
+from gatekeeper.overnight import cards, checks, claude, codex, layout, merge, procs, runner
 from gatekeeper.overnight.__main__ import main as overnight_main
 from test_hooks import CHOICE_MATCH, world  # noqa: F401  (world: a fixture)
 from test_overnight_codex import Standin, needs_codex
@@ -160,6 +163,7 @@ def test_the_prompt_asks_for_the_changed_lines_only_with_the_switch_on(kitchen, 
 
 def test_send_back_is_refused_outside_the_runners_own_process_and_after_the_first_round(kitchen, tmp_path):
     class Fake:
+        run = layout.RunPaths(tmp_path / "run")
         data = {"runner_pid": os.getpid() + 1}
         stop_reason = None
         environ = {}
@@ -183,8 +187,10 @@ class ResumeNight:
     def __init__(self, tmp, programs=("claude",), stop=None, tampered=False):
         self.run = layout.RunPaths(tmp / "run")
         self.run.helper(1).root.mkdir(parents=True, exist_ok=True)
-        self.data, self.stop_reason, self.environ, self.settings = {"runner_pid": os.getpid()}, stop, {}, {}
+        self.data, self.stop_reason, self.environ, self.settings = {"runner_pid": os.getpid(), "integration_worktree": str(tmp / "integration")}, stop, {}, {}
         self.kit, self.said, self.tampered, self._programs = SimpleNamespace(copy=tmp, project=tmp), [], tampered, list(programs)
+        self.claude_limit = self.codex_limit = self.no_codex = False
+        self.skipped = set()
 
     def look_for_stop(self):
         pass
@@ -205,12 +211,26 @@ def a_resumable(tmp, program="claude"):
             "argv": ["claude", "--session-id", "s", "-p", "m"], "worktree": str(tmp / "wt"), "branch": "b", "checks": []}
 
 
-def test_a_helper_whose_program_hit_its_usage_limit_is_not_sent_back(tmp_path, monkeypatch):
+LIMIT = "the helper's program hit its usage limit"
+
+
+@pytest.mark.parametrize("program, programs, flags, settings, reason", [
+    ("claude", (), {"claude_limit": True}, {}, LIMIT),
+    ("codex", ("claude",), {"codex_limit": True, "no_codex": True}, {"codex": True}, LIMIT),
+    ("codex", ("claude",), {"no_codex": True}, {"codex": True}, "Codex helpers are off for the rest of the night"),
+    ("codex", ("claude",), {}, {}, "the run's settings do not use Codex"),
+    ("claude", (), {}, {"claude": False}, "the run's settings do not use Claude"),
+])
+def test_a_helper_whose_program_is_off_is_not_sent_back_and_the_reason_is_true(tmp_path, monkeypatch, program, programs,
+                                                                           flags, settings, reason):
     started = []
     monkeypatch.setattr(checks.procs, "spawn_stamped", lambda *a, **k: started.append(a) or 1)
-    night, rnd = ResumeNight(tmp_path, programs=("codex",)), {"round": 1, "failing": ["x"]}
-    assert checks.send_back(night, a_resumable(tmp_path), rnd) is False
-    assert rnd["not_sent_back"] == "the helper's program hit its usage limit" and started == []
+    night, rnd = ResumeNight(tmp_path, programs=programs), {"round": 1, "failing": ["x"]}
+    night.settings.update(settings)
+    for name, value in flags.items():
+        setattr(night, name, value)
+    assert checks.send_back(night, a_resumable(tmp_path, program), rnd) is False
+    assert rnd["not_sent_back"] == reason and started == []
 
 
 def test_a_codex_helper_whose_hooks_or_settings_changed_is_not_sent_back(tmp_path, monkeypatch):
@@ -225,6 +245,10 @@ def test_a_codex_helper_whose_hooks_or_settings_changed_is_not_sent_back(tmp_pat
     rnd2 = {"round": 1, "failing": ["x"]}
     assert checks.send_back(ResumeNight(tmp_path, programs=("codex",), tampered=True), record, rnd2) is False
     assert rnd2["not_sent_back"] == "the helper's hooks or Codex settings changed" and started == []
+    shutil.rmtree(tmp_path / "wt")  # a Codex helper whose folder is gone is refused for that, not for its hooks
+    rnd3 = {"round": 1, "failing": ["x"]}
+    assert checks.send_back(ResumeNight(tmp_path, programs=("codex",)), record, rnd3) is False
+    assert rnd3["not_sent_back"] == "its folder is gone" and started == []
 
 
 def test_a_branch_merged_on_disk_meanwhile_is_not_resumed_and_not_given_back(tmp_path, monkeypatch):
@@ -241,6 +265,83 @@ def test_a_branch_merged_on_disk_meanwhile_is_not_resumed_and_not_given_back(tmp
     assert started == [] and gave == []
     saved = layout.read_json(night.run.helper(1).record)
     assert saved["merge"]["commit"] == "abc" and saved["checks"][0]["then"] == "merged"
+
+
+def test_a_merge_click_that_finished_before_the_send_back_is_not_given_back_and_keeps_its_merge(tmp_path, monkeypatch):
+    """The real click's order: `merge` written to the disk record and the helper's folder removed."""
+    started = []
+    monkeypatch.setattr(checks.procs, "spawn_stamped", lambda *a, **k: started.append(a) or 1)
+    monkeypatch.setattr(checks.claude, "helper_env", lambda environ, cmd: {})  # no Keychain read here
+    night = ResumeNight(tmp_path)
+    record = a_resumable(tmp_path)
+    layout.write_json(night.run.helper(1).record, {**record, "checks": [], "merge": {"commit": "abc", "at": "t"}})
+    shutil.rmtree(tmp_path / "wt")
+    result = {"merged": False, "commit": None, "tests_passed": None, "reason": "r"}
+    more = checks.More({"kind": "files", "passed": False, "line": "gone"}, checks.StepPlan(), 0)
+    assert checks.after_merge(night, record, result, more) is False
+    assert started == [] and cards.load(night.run) == []  # no note commit, no card
+    assert not any("given back" in line or "Talk" in line for line in night.said), night.said
+    saved = layout.read_json(night.run.helper(1).record)
+    assert saved["merge"]["commit"] == "abc" and saved["checks"][0]["then"] == "merged"
+    assert "given_back" not in saved and saved.get("end_reason") != "checks-failed" and night.skipped == set()
+    assert not (night.run.helper(1).root / "prompt-2.md").exists()
+
+
+def _click_data(tmp):
+    return {"project": str(tmp), "home": str(tmp), "integration_branch": "main", "settings": {"test": "true"},
+            "integration_worktree": str(tmp / "integration")}
+
+
+def test_the_send_back_holds_the_merge_lock_while_it_starts_the_helper_and_a_click_then_refuses(tmp_path, monkeypatch):
+    held = []
+    lock_file = tmp_path / "integration.lock"
+
+    def spawn(argv, cwd, env, paths):
+        with open(lock_file, "a") as other:  # a second open file: blocked while the send-back holds the lock
+            try:
+                fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                held.append(False)
+                fcntl.flock(other, fcntl.LOCK_UN)
+            except BlockingIOError:
+                held.append(True)
+        return 4242
+
+    monkeypatch.setattr(checks.procs, "spawn_stamped", spawn)
+    monkeypatch.setattr(checks.claude, "helper_env", lambda environ, cmd: {})
+    monkeypatch.setattr(agentroutes.layout, "find_kit", lambda project, home: SimpleNamespace(copy=tmp_path))
+    night, record = ResumeNight(tmp_path), a_resumable(tmp_path)
+    layout.write_json(night.run.helper(1).record, {**record, "ended_at": "t", "end_reason": "finished", "checks": []})
+    rnd = {"round": 1, "failing": ["x"]}
+    assert checks.send_back(night, record, rnd) is True
+    assert held == [True]
+    saved = layout.read_json(night.run.helper(1).record)
+    assert saved["ended_at"] is None and saved["pid"] == 4242
+    # the click that comes next sees the helper running again and merges nothing
+    result = agentroutes._click_merge(night.run, _click_data(tmp_path), 1)
+    assert result == {"merged": False, "commit": None, "tests_passed": None, "reason": "It is still working"}
+    assert not night.run.merges.exists() and layout.read_json(night.run.helper(1).record) == saved
+    assert (tmp_path / "wt").is_dir()
+
+
+def test_a_click_that_holds_the_merge_lock_first_and_merges_stops_the_send_back_from_starting_the_helper(tmp_path, monkeypatch):
+    started = []
+    monkeypatch.setattr(checks.procs, "spawn_stamped", lambda *a, **k: started.append(a) or 1)
+    monkeypatch.setattr(checks.claude, "helper_env", lambda environ, cmd: {})
+    night, record = ResumeNight(tmp_path), a_resumable(tmp_path)
+    paths = night.run.helper(1)
+    layout.write_json(paths.record, {**record, "ended_at": "t", "end_reason": "finished", "checks": []})
+    rnd, out = {"round": 1, "failing": ["x"]}, []
+    thread = threading.Thread(target=lambda: out.append(checks.send_back(night, record, rnd)))
+    with merge.merge_lock(tmp_path / "integration"):
+        thread.start()
+        thread.join(1.0)
+        assert thread.is_alive()  # the send-back waits for the click's lock
+        layout.write_json(paths.record, {**layout.read_json(paths.record), "merge": {"commit": "abc", "at": "t"}})
+        shutil.rmtree(tmp_path / "wt")
+    thread.join(30)
+    assert not thread.is_alive() and out == [False]
+    assert started == [] and rnd["then"] == "merged" and record["merge"]["commit"] == "abc"
+    assert layout.read_json(paths.record)["merge"]["commit"] == "abc"
 
 
 def test_a_merge_refused_for_safety_is_not_sent_back(tmp_path, monkeypatch):
@@ -432,9 +533,14 @@ def test_a_resumed_helper_is_stopped_by_the_stop_time_and_nothing_more_is_resume
     held = RESUME_WRAPPER.replace('time.sleep(float(os.environ.get("STANDIN_HOLD", "0")))',
                                   'time.sleep(float(os.environ.get("STANDIN_RESUME_HOLD", "0")) if "--resume" in args else 0)')
     assert held != RESUME_WRAPPER
+    before = held
+    held = held.replace('time.sleep(float(os.environ.get("STANDIN_RESUME_HOLD", "0")) if "--resume" in args else 0)',
+                        'open("resumed-work.txt", "w").write("written by the resumed helper\\n") if "--resume" in args else None\n'
+                        'time.sleep(float(os.environ.get("STANDIN_RESUME_HOLD", "0")) if "--resume" in args else 0)')
+    assert held != before  # the resumed helper writes a file of its own before it holds
     wrap.write_text(held)
     add_list(kitchen, capsys)
-    until = (datetime.now() + timedelta(seconds=30)).isoformat(timespec="seconds")
+    until = (datetime.now() + timedelta(seconds=75)).isoformat(timespec="seconds")  # round 1 and its merge need time on a slow machine
     done = kitchen.cli(*kitchen.argv("--foreground", parts=(CHOICE_MATCH,), until=until),
                        env={**ON, "STANDIN_RESULT_EXTRA": PASS_LINES, "STANDIN_RESUME_EXTRA": PASS_LINES,
                             "STANDIN_RESUME_HOLD": "300"})
@@ -443,5 +549,11 @@ def test_a_resumed_helper_is_stopped_by_the_stop_time_and_nothing_more_is_resume
     assert kitchen.data()["stop_reason"] == "stop-time"
     assert record["resumed_at"] and record["end_reason"] == "stop-time" and record["wip_commit"]
     assert [r["then"] for r in record["checks"]] == ["sent-back"]  # no second round: nothing more was resumed
+    # the stop-time end committed the resumed helper's own work: a second commit that round 1's commit cannot hold
+    branch, last = record["branch"], git("rev-parse", record["branch"], cwd=kitchen.repo).strip()
+    assert record["wip_commit"] == last
+    assert git("show", f"{last}:resumed-work.txt", cwd=kitchen.repo) == "written by the resumed helper\n"
+    first = git("rev-parse", f"{last}^", cwd=kitchen.repo).strip()
+    assert first != last and subprocess.run(["git", "-C", str(kitchen.repo), "cat-file", "-e", f"{first}:resumed-work.txt"]).returncode != 0
     assert not procs.any_left(record["pid"]) and record["merge"] is None
     assert (kitchen.run().helper(1).root / "prompt-2.md").is_file() and not (kitchen.run().helper(1).root / "prompt-3.md").exists()
