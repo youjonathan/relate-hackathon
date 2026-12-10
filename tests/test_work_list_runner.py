@@ -124,7 +124,7 @@ def test_a_note_the_helper_committed_itself_is_recorded_as_the_helpers_and_the_p
     assert record["gave_back"]["by"] == "helper"
 
 
-def test_with_the_switch_off_the_cap_gives_nothing_back_and_the_part_is_skipped_as_before(next_only, kitchen):
+def test_with_the_switch_off_the_cap_gives_nothing_back_and_the_part_is_skipped_as_before(work_list_off, next_only, kitchen):
     with_prefix(kitchen)
     done = kitchen.cli(*argv(kitchen, "--foreground", helpers=1), env=one_helper_env(
         kitchen, STANDIN_REJECT="five_hour", STANDIN_HOLD="300"))
@@ -258,7 +258,7 @@ def test_a_sign_in_of_a_tool_that_does_not_start_tonight_is_one_line_and_no_sign
     assert night.signin_for({"signin": entry}) is None and [n for n in night.data["notes"] if "school" in n] == said   # each line once
 
 
-def test_with_the_switch_off_the_pieces_do_nothing(next_only, kitchen):
+def test_with_the_switch_off_the_pieces_do_nothing(work_list_off, next_only, kitchen):
     night = finished_night(kitchen)
     night.settings["takes_next"] = True
     entry = {"id": "signin-laptop-0123456789abcdef", "tool": "claude", "label": "school", "folder": "/x", "helpers": 1}

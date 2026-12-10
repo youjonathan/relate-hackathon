@@ -222,7 +222,7 @@ def args(part=CAL, **kw):
     return base
 
 
-def test_every_record_is_refused_with_the_switch_off(world, ups):
+def test_every_record_is_refused_with_the_switch_off(work_list_off, world, ups):
     one_copy(world, ups)
     assert refused(giveback.record, world.laptop, **args()) == giveback.OFF
     assert giveback.may_record(world.laptop) == (False, giveback.OFF)

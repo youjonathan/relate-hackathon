@@ -171,9 +171,9 @@ def seams(monkeypatch, opens=None, rows=None, agents=None, current=None):
     monkeypatch.setattr(handout, "current", lambda data: current or {})
 
 
-def test_the_switch_is_shipped_off_and_apart_from_queue():
+def test_the_switch_is_shipped_on_and_apart_from_queue():
     shipped = json.loads(switches.FILE.read_text(encoding="utf-8"))
-    assert shipped["work_list"] is False and "queue" in shipped and shipped["queue"] is False
+    assert shipped["work_list"] is True and "queue" in shipped and shipped["queue"] is False
 
 
 def test_the_route_is_listed_and_not_a_write():
@@ -181,7 +181,7 @@ def test_the_route_is_listed_and_not_a_write():
     assert "work" in pageserver.SCREENS and "screen-work.js" in pageserver.APP_FILES and "screen-work.css" in pageserver.APP_FILES
 
 
-def test_off_the_route_answers_like_an_unknown_address(example, monkeypatch):  # noqa: F811
+def test_off_the_route_answers_like_an_unknown_address(work_list_off, example, monkeypatch):  # noqa: F811
     monkeypatch.delenv("RELATE_SWITCHES_ON", raising=False)
     page = Live(example)
     try:
@@ -194,7 +194,7 @@ def test_off_the_route_answers_like_an_unknown_address(example, monkeypatch):  #
         page.stop()
 
 
-def test_the_queue_switch_alone_does_not_turn_the_work_list_on(example, monkeypatch):  # noqa: F811
+def test_the_queue_switch_alone_does_not_turn_the_work_list_on(work_list_off, example, monkeypatch):  # noqa: F811
     monkeypatch.setenv("RELATE_SWITCHES_ON", "queue")
     page = Live(example)
     try:

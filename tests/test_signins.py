@@ -264,7 +264,7 @@ def one_copy(world, ups):
     return up
 
 
-def test_every_record_is_refused_in_one_plain_line_with_the_switch_off(world, ups):
+def test_every_record_is_refused_in_one_plain_line_with_the_switch_off(work_list_off, world, ups):
     one_copy(world, ups)
     sid = signins.signin_id("laptop", "claude", "school")
     assert refused(signins.ensure, world.laptop, "claude", "school") == signins.OFF

@@ -59,7 +59,7 @@ def note(folder, part, text="Done: the sounds. Left: the volume. Where: work.txt
 
 # ---- the command ----------------------------------------------------------------------------
 
-def test_with_the_switch_off_the_command_is_refused_and_the_opening_says_nothing_of_it(world, ups):
+def test_with_the_switch_off_the_command_is_refused_and_the_opening_says_nothing_of_it(work_list_off, world, ups):
     working_repo(world)
     up, out = started(world, ups)
     assert "give-back" not in context(out) and "given-back" not in context(out)
@@ -114,7 +114,7 @@ def test_a_detached_head_gives_nothing_back(world, ups, switch_on):
 
 # ---- Codex: the hook does the command --------------------------------------------------------
 
-def test_the_command_has_a_codex_form_only_with_the_switch_on(world, monkeypatch):
+def test_the_command_has_a_codex_form_only_with_the_switch_on(work_list_off, world, monkeypatch):
     cmd = hooks.give_back_command(world.laptop, CS).replace("--reason near", "--reason cap")
     monkeypatch.delenv("RELATE_SWITCHES_ON", raising=False)
     assert not hooks.helper_form(cmd, world.laptop)
@@ -197,7 +197,7 @@ def test_a_broken_signins_file_never_stops_the_hook(world, ups, switch_on, tmp_p
     assert rows(world, SIGNIN_ROWS) == []
 
 
-def test_with_the_switch_off_no_sign_in_is_recorded(world, ups, tmp_path):
+def test_with_the_switch_off_no_sign_in_is_recorded(work_list_off, world, ups, tmp_path):
     personal, school = sign_ins(world, tmp_path)
     up = start(world, ups)
     sign(world, up, first())

@@ -156,7 +156,7 @@ def test_no_path_token_or_key_reaches_the_plan(world, readers, tmp_path):
     assert str(tmp_path) not in text and "claude-personal" not in text and ".claude" not in text
 
 
-def test_with_work_list_off_only_the_laptops_own_readings_are_made(world, readers, tmp_path, monkeypatch):
+def test_with_work_list_off_only_the_laptops_own_readings_are_made(work_list_off, world, readers, tmp_path, monkeypatch):
     monkeypatch.setenv("RELATE_SWITCHES_ON", "room")
     sign_ins(world, tmp_path)
     tick(world)

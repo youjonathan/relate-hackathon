@@ -123,7 +123,7 @@ def test_a_handout_to_a_sign_in_and_one_that_carries_a_give_back_are_recorded_an
     assert [r["laptop"] for r in items_of(world.laptop)] == ["laptop", "laptop"]
 
 
-def test_the_new_arguments_are_refused_in_one_plain_line(world, ups, on, kit, monkeypatch):
+def test_the_new_arguments_are_refused_in_one_plain_line(work_list_off, world, ups, on, kit, monkeypatch):
     two_with_five(world, ups)
     ids = order(world.laptop)
     sign_ins(world, kit, ("school", 7))
@@ -220,7 +220,7 @@ def test_a_program_give_back_is_told_as_the_program_and_the_note_text_is_never_i
     assert any("The program handed you" in t and "The program started it" in t for t in texts)
 
 
-def test_with_the_switch_off_the_plain_line_is_heard_and_a_returned_part_still_counts_as_held(world, ups, on, kit, monkeypatch):
+def test_with_the_switch_off_the_plain_line_is_heard_and_a_returned_part_still_counts_as_held(work_list_off, world, ups, on, kit, monkeypatch):
     ids, gid, hid = given_back_world(world, ups, kit)
     monkeypatch.setenv("RELATE_SWITCHES_ON", "")
     for who in (A_PERSONAL, A_SCHOOL, A_PLAIN):
@@ -242,7 +242,7 @@ def test_a_part_handed_without_a_give_back_is_heard_as_it_always_was(world, ups,
 
 # ---- takenext with sign-ins ---------------------------------------------------------------------
 
-def test_with_the_switch_off_or_no_file_the_choice_is_as_it_was(world, ups, kit, monkeypatch):
+def test_with_the_switch_off_or_no_file_the_choice_is_as_it_was(work_list_off, world, ups, kit, monkeypatch):
     two_with_five(world, ups)
     signins.add(kit, "claude", "school", str(kit / "folder-school"), 7)
     one = takenext.next_for(world.laptop, make_plan(world.laptop), tonight(), [], NOW, kit)   # switch off, a file
