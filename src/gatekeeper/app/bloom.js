@@ -126,8 +126,9 @@
   var MOVE_MAX = 20;      // the furthest a mark moves along its ring for a label, in degrees
   var SWEEP_EVALS = 1500;  // how many arrangements the crossing sweeps may try
   var SECTOR_EDGE = 1;    // a mark stays this far inside its sector, in degrees
-  var SLOT_MAX = 50;      // the widest turn between two leaves, in degrees
-  var DF_MAX = 0.06;      // the furthest a mark stands from its ring for a label, as a fraction of the ellipse
+  var TURN_MAX = 55;      // the most a path turns round the centre from one mark to the next, in degrees (moves for a label keep it)
+  var CURVE_PAST = 0.08;  // how far past its outer mark a bend or needs curve may bulge, as a fraction of the ellipse
+  var DF_MAX = 0.1;       // the furthest a mark stands from its ring for a label, as a fraction of the ellipse
   var CROSS_NEAR = 6;     // crossings this close to an end of either line do not count
 
   function ringFraction(L, r, one) {
@@ -219,8 +220,8 @@
     fs.sort(function (a, b) { return a - b; });
     list.forEach(function (n) {
       var at = fs.indexOf(n.f), prev = at > 0 ? fs[at - 1] : 0.2, next = at < fs.length - 1 ? fs[at + 1] : 1;
-      n.dlo = -Math.min(DF_MAX, (n.f - prev) / 3);
-      n.dhi = n.type === 'helper' ? 0 : Math.min(DF_MAX, (next - n.f) / 3);
+      n.dlo = n.type === 'helper' ? 0 : -Math.min(DF_MAX, (n.f - prev) * 0.4);
+      n.dhi = n.type === 'helper' ? 0 : Math.min(DF_MAX, (next - n.f) * 0.4);
       n.df = 0;
     });
   }
@@ -306,66 +307,29 @@
   // the angle of every mark: sectors by subtree weight, then (when lines still cross) subtrees moved among their siblings where
   // that lowers the crossings, then spacing on each ring that keeps the ring's order
   function arrange(model, variant) {
-    var tree = model.tree, nodes = model.nodes, roots = tree.roots, C = model.C;
-    // the turn from one leaf to the next that keeps their labels (and, on one ring, their marks) apart, where they stand
-    function boxOf(n) { return n.label.show ? labelBox(n, primarySide(n)) : markBox(n); }
-    function slotStep(a, b) {
-      var m = Math.max(1, (a.f === b.f ? Math.max(MIN_PX.part, a.type === 'helper' || b.type === 'helper' ? MIN_PX.helper : 0) : 0) / (b.f * (C.rx + C.ry) / 2) * 180 / Math.PI);
-      place(model, a, 1);
-      var ba = boxOf(a), ma = markBox(a);
-      for (var d = m; d <= SLOT_MAX; d += 0.5) {
-        b.angle = a.angle + d; place(model, b, 1);
-        var bb = boxOf(b), mb = markBox(b);
-        if (!hit(ba, bb, 4) && !hit(ma, bb, 2) && !hit(mb, ba, 2)) return d;
-      }
-      return SLOT_MAX;
+    var tree = model.tree, nodes = model.nodes, roots = tree.roots, wt = {};
+    function weight(id) {
+      if (id in wt) return wt[id];
+      var n = nodes[id], k = tree.kids[id], w = 0;
+      if (k && k.length) k.forEach(function (c) { w += weight(c); });
+      else w = n.type === 'helper' ? 1 + Math.min(0.5, Math.max(0, (n.label.w - 160) / 200)) : 1.5;   // the room its label needs
+      return (wt[id] = w);
     }
-    function leafOrder() {
-      var out = [];
-      function walk(id, r) { var k = tree.kids[id]; if (k && k.length) k.forEach(function (c) { walk(c, r); }); else out.push({ id: id, r: r }); }
-      roots.forEach(function (id, r) { walk(id, r); });
-      return out;
-    }
-    function nodeSpan(id) {   // the first and last leaf under a node, as indices into the leaf order
-      var k = tree.kids[id];
-      if (!(k && k.length)) return { a: leafAt[id], b: leafAt[id] };
-      var lo = 1e9, hi = -1;
-      k.forEach(function (c) { var s = nodeSpan(c); lo = Math.min(lo, s.a); hi = Math.max(hi, s.b); });
-      return { a: lo, b: hi };
-    }
-    var leafAt = {};
     function assign() {
-      var L = leafOrder(), i, d = [0], sum = 0, big = 0;
-      leafAt = {};
-      L.forEach(function (l, j) { leafAt[l.id] = j; });
-      // the least turns, with the leaves laid along the top (where each stands changes what it needs, so they are asked where they stand)
-      var at = -90;
-      nodes[L[0].id].angle = at;
-      for (i = 1; i < L.length; i++) {
-        var b = nodes[L[i].id];
-        b.angle = nodes[L[i - 1].id].angle;
-        d.push(slotStep(nodes[L[i - 1].id], b));
-        b.angle = nodes[L[i - 1].id].angle + d[i];
-        sum += d[i]; big = Math.max(big, d[i]);
+      wt = {};
+      var total = 0;
+      roots.forEach(function (id) { total += weight(id); });
+      var u = Math.min(UNIT_MAX, 360 / Math.max(total + (roots.length > 1 ? roots.length * GAP_UNITS : 0), 1));
+      var gap = roots.length > 1 ? (360 - total * u) / roots.length : 0;
+      var start = (roots.length > 1 ? -90 + gap / 2 : -90 - total * u / 2) + VARIANTS[variant].turn;
+      function lay(id, from) {
+        var n = nodes[id], at = from;
+        n.angle = norm(from + weight(id) * u / 2);
+        n.sector = { mid: from + weight(id) * u / 2, a0: from, a1: from + weight(id) * u };
+        (tree.kids[id] || []).forEach(function (c) { lay(c, at); at += weight(c) * u; });
       }
-      var rootGap = roots.length > 1 ? GAP_UNITS * (sum / Math.max(L.length - 1, 1)) : 0, gaps = [];
-      for (i = 0; i < L.length; i++) gaps.push(i && L[i].r !== L[i - 1].r ? rootGap : 0);
-      var span = sum + rootGap * (roots.length - 1), closing = roots.length > 1 ? rootGap : sum / Math.max(L.length - 1, 1);
-      var k = Math.max(0.2, Math.min(360 / (span + closing), L.length > 1 ? UNIT_MAX * (L.length - 1) / Math.max(sum, 1) : 1e9));
-      var turn = VARIANTS[variant].turn, th = [];
-      var t0 = -90 - k * span / 2 + turn;
-      for (i = 0; i < L.length; i++) th.push(i ? th[i - 1] + k * (d[i] + gaps[i]) : t0);
-      var edge = [];
-      for (i = 0; i <= L.length; i++) {
-        if (i === 0) edge.push(th[0] - (L.length > 1 ? (th[1] - th[0]) / 2 : 10));
-        else if (i === L.length) edge.push(th[L.length - 1] + (L.length > 1 ? (th[L.length - 1] - th[L.length - 2]) / 2 : 10));
-        else edge.push((th[i - 1] + th[i]) / 2);
-      }
-      Object.keys(nodes).forEach(function (id) {
-        var n = nodes[id], sp = nodeSpan(id);
-        n.angle = norm((th[sp.a] + th[sp.b]) / 2);
-        n.sector = { mid: (edge[sp.a] + edge[sp.b + 1]) / 2, a0: edge[sp.a], a1: edge[sp.b + 1] };
-      });
+      var at = start;
+      roots.forEach(function (id) { lay(id, at); at += weight(id) * u + gap; });
     }
     assign();
 
@@ -588,13 +552,26 @@
     var dx = p.x - model.C.x, dy = p.y - model.C.y, d = Math.hypot(dx, dy) || 1;
     return { x: dx / d, y: dy / d };
   }
+  // a control point kept between the two marks' angles round the centre and no nearer the centre than the inner mark (outward of the
+  // parent), and no further out than a little past the outer mark, so a curve stays in its own sector and never swings round a neighbour
+  function within(model, a, b, p) {
+    var C = model.C;
+    function pol(q) { var u = (q.x - C.x) / C.rx, v = (q.y - C.y) / C.ry; return { r: Math.hypot(u, v), t: Math.atan2(v, u) }; }
+    function turn(d) { while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return d; }
+    var pa = pol(a), pb = pol(b), pp = pol(p);
+    if (pa.r < 1e-6) pa.t = pb.t;
+    if (pb.r < 1e-6) pb.t = pa.t;
+    var d = turn(pb.t - pa.t), e = Math.max(Math.min(0, d), Math.min(Math.max(0, d), turn(pp.t - pa.t)));
+    var r = Math.max(Math.min(pa.r, pb.r), Math.min(Math.max(pa.r, pb.r) + CURVE_PAST, pp.r)), t = pa.t + e;
+    return { x: C.x + r * Math.cos(t) * C.rx, y: C.y + r * Math.sin(t) * C.ry };
+  }
   function bendPoint(model, a, b, h) {
     var mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, o = outward(model, mid);
-    return { x: mid.x + o.x * h, y: mid.y + o.y * h };
+    return within(model, a, b, { x: mid.x + o.x * h, y: mid.y + o.y * h });
   }
   function needsCurve(model, a, b) {
     var mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, o = outward(model, mid);
-    return { a: a, c: { x: mid.x + o.x * 44, y: mid.y + o.y * 44 }, b: b };
+    return { a: a, c: within(model, a, b, { x: mid.x + o.x * 44, y: mid.y + o.y * 44 }), b: b };
   }
   function curveAt(q, t) {
     var u = 1 - t;
@@ -715,6 +692,19 @@
   }
 
   function clampDa(n, da) { return Math.max(n.lo, Math.min(n.hi, da)); }
+  // a move along the ring is kept from turning a path more than TURN_MAX degrees round the centre between a mark and the one before
+  // or after it (a turn it already had, it keeps)
+  function turnOk(model, n, da) {
+    var t = model.tree, ids = (t.kids[n.id] || []).slice(), a = n.angle + da;
+    if (t.parent[n.id] != null) ids.push(t.parent[n.id]);
+    for (var i = 0; i < ids.length; i++) {
+      var m = model.nodes[ids[i]];
+      if (!m) continue;
+      var diff = Math.abs(norm(a - (m.angle + m.da)));
+      if (diff > TURN_MAX && diff > Math.abs(norm(n.angle - m.angle)) + 0.01) return false;
+    }
+    return true;
+  }
 
   function rng(seed) {
     return function () { seed = (seed + 0x6D2B79F5) | 0; var t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
@@ -728,7 +718,7 @@
   function search(model, n, placed, pad) {
     var bestC = 1e9, pick = null;
     for (var ni = 0; ni < NUDGES.length; ni++) {
-      if (NUDGES[ni] < n.lo || NUDGES[ni] > n.hi) continue;
+      if (NUDGES[ni] < n.lo || NUDGES[ni] > n.hi || !turnOk(model, n, NUDGES[ni])) continue;
       var tried = [];
       for (var dk = 0; dk < DFS.length; dk++) {
         var df = dfAt(n, dk);
@@ -783,7 +773,7 @@
           while (tries++ < 8 && !touching(model, labelled, n, pad)) n = model.list[Math.floor(rand() * model.list.length)];
         }
         var oda = n.da, odf = n.df, oside = n.side, before = partial(model, labelled, n, pad, fu, cardBox, model.size);
-        if (rand() < 0.65) { var span = n.type === 'helper' ? 60 : 120; n.da = clampDa(n, Math.round((rand() * span - span / 2) * 2) / 2); }
+        if (rand() < 0.65) { var span = n.type === 'helper' ? 60 : 120; n.da = clampDa(n, Math.round((rand() * span - span / 2) * 2) / 2); if (!turnOk(model, n, n.da)) n.da = oda; }
         if (rand() < 0.35) n.df = dfAt(n, Math.floor(rand() * DFS.length));
         if (n.label.show && rand() < 0.5) n.side = rand() < 0.4 ? primarySide(n) : ALLSIDES[Math.floor(rand() * ALLSIDES.length)];
         place(model, n, s); refreshLines(model, n.id);
@@ -831,7 +821,9 @@
         for (var a = 0; a < span.length; a++) {
           var da = n.type === 'helper' ? oda + span[a] / 2 : oda + span[a];
           for (var dk = 0; dk < DFS.length; dk++) {
-            n.da = clampDa(n, da); n.df = dfAt(n, dk); place(model, n, s); refreshLines(model, n.id);
+            n.da = clampDa(n, da);
+            if (!turnOk(model, n, n.da)) n.da = oda;
+            n.df = dfAt(n, dk); place(model, n, s); refreshLines(model, n.id);
             for (var k = 0; k < sides.length; k++) {
               n.side = sides[k];
               var c = partial(model, labelled, n, pad, fu, cardBox, model.size);
