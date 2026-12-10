@@ -449,9 +449,10 @@ def cmd_invite(args) -> int:
             "or typed in). Whoever controls the code chooses which owner the new machine trusts, so a code that "
             "came from anywhere else must not be used.")
         if git_url is not None:
+            # stand-in words (picks page)
             say(f"The code also holds the repo address ({git_url}); the machine must run this in a clone of that "
-                f"repo. Everything else travels on the branches relate/* of that repo, by the bridge (it keeps "
-                f"{home.shared} in step).")
+                f"repo, or with no project folder (--no-project; the install line does). Everything else travels on the "
+                f"branches relate/* of that repo, by the bridge (it keeps {home.shared} in step).")
         else:
             say(f"Everything else travels through the shared folder ({home.shared}), by the bridge or any synced folder.")
         say(f"Waiting for {name}'s request. Press Ctrl-C to stop; `join invite --name {name}` carries on.")
@@ -790,6 +791,38 @@ def join_sentences(project: Path, state: dict, answers: dict | None = None, offe
     return changed
 
 
+# What git and ssh say when this laptop's git has no sign-in that reaches the host (it is checked first), and when it is
+# signed in but the repo is not found or refused for that sign-in (the person is not added to the repo yet).
+NOT_SIGNED_IN = ("permission denied (publickey", "could not read username", "could not read password",
+                 "authentication failed", "terminal prompts disabled", "host key verification failed",
+                 "invalid username or password", "bad credentials")
+NOT_ADDED = ("repository not found", "returned error: 403", "returned error: 404", "access denied",
+             "does not appear to be a git repository", "' not found")
+
+
+def check_repo_sign_in(url: str) -> None:
+    """Before anything is made: this laptop's git (its own sign-in: credential helpers, ssh keys; nothing is printed or
+    kept) must reach the repo. A JoinError, one plain line, when it cannot: the first when git has no sign-in that
+    reaches the host (also when the two cannot be told apart), the second when it is signed in but the repo is not
+    found or refused for that sign-in."""
+    try:
+        done = subprocess.run(["git", "ls-remote", "--heads", "--", url, "refs/heads/relate/*"], capture_output=True,
+                              timeout=60, stdin=subprocess.DEVNULL, env=start.git_env())
+    except (OSError, subprocess.SubprocessError):
+        done = None
+    if done is not None and done.returncode == 0:
+        return
+    said = "" if done is None else done.stderr.decode("utf-8", "replace").lower()
+    if said and not any(x in said for x in NOT_SIGNED_IN) and any(x in said for x in NOT_ADDED):
+        # stand-in words (picks page)
+        raise JoinError(f"git on this laptop is signed in, but {url} was not found or was refused for that sign-in: "
+                        "you may not have been added to the repo yet. Ask the owner to add you to the repo, then run the "
+                        "same join line again. Nothing was made")
+    # stand-in words (picks page)
+    raise JoinError(f"git on this laptop has no sign-in that reaches {url}. Sign in to GitHub on this laptop once with "
+                    "`gh auth login`, then run the same join line again. Nothing was made")
+
+
 def cmd_join(args) -> int:
     start.check_wait_seconds(args.wait_seconds)
     answers = parse_answers(args.answer)
@@ -807,12 +840,11 @@ def cmd_join(args) -> int:
         no_project = True
         if not git:
             say(WORDS["no_repo"])
-    if git and no_project:   # piece 2b: a laptop with no project folder in git mode
-        # stand-in words (picks page)
-        raise JoinError("this code is for a repo, so run join in a clone of it (joining with no project folder in git mode is not built yet). Nothing was made")
     project = None if no_project else start.project_of(Path.cwd())
     git_url = None
-    if git:   # the code is for the owner's repo: the project here must be a clone of it
+    if git and project is None:   # no project folder: the code's own address, this laptop's own git sign-in
+        git_url = code["repo"]
+    elif git:   # the code is for the owner's repo: the project here must be a clone of it
         try:
             origin = start.project_origin(project)
         except StartError:
@@ -848,8 +880,11 @@ def cmd_join(args) -> int:
     if git:   # fetch first: a copy name another home already uses on the remote is refused, before anything is made
         home_id = (saved or {}).get("home_id") or start.new_home_id()
         git_url = (saved or {}).get("git_url") or git_url   # a rerun keeps the address it first used
-        git_config = start.git_settings_step(project, saved)   # read once, shown, kept; later runs keep them
+        # read once, shown, kept; later runs keep them (no project folder: none, git's own settings are used)
+        git_config = (list((saved or {}).get("git_config") or []) if project is None
+                      else start.git_settings_step(project, saved))
         if saved is None:   # only the run that makes the copy
+            check_repo_sign_in(git_url)   # before anything is made: git must be signed in and allowed to read the repo
             start.check_copy_name_free(git_url, name, home_id,
                                        "If it is not yours, stop here and ask the owner for a new code with another --name.")
         publish = start.publish_step(git_url, (saved or {}).get("publish"), start.bridge_blocked(home),

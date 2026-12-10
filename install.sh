@@ -3,7 +3,7 @@
 #   curl -fsSL https://raw.githubusercontent.com/youjonathan/relate-hackathon/main/install.sh | bash     (once the repo is public)
 #   bash install.sh [--dry] [--stop-after N] [--join CODE [--github LOGIN --person NAME]]                    (from a clone)
 # Run as a file from inside a git checkout of this project (and RELATE_DIR not set), it uses that checkout as it is: no download, no update.
-# --join CODE (from the owner of a team) installs, then joins that team: in the project folder you ran this from if it is one, else with no project.
+# --join CODE (from the owner of a team) installs, then joins that team: in the project folder you ran this from if it is one (an rj2 code: if it is a clone of the code's repo), else with no project.
 # Environment: RELATE_REPO_URL, RELATE_REF, RELATE_DIR, RELATE_APPS_DIR; for tests only RELATE_NODE_DIST, RELATE_NODE_VERSION, RELATE_CLT_POLL, RELATE_INSTALL_TTY, RELATE_NO_BROWSER.
 set -eu
 set -o pipefail
@@ -292,7 +292,8 @@ JOIN_STOPPED_TEXT="Joining stopped. Read the line above, fix what it says, then 
 check_join_options() {
     [ -n "$JOIN_CODE" ] || [ -z "$JOIN_GITHUB$JOIN_PERSON" ] || die "--github and --person only go with --join."
     [ -n "$JOIN_CODE" ] || return 0
-    [[ "$JOIN_CODE" =~ ^rj1\.[A-Za-z0-9._-]+$ ]] || die "the --join code should start with rj1. and hold only letters, digits, dots, underscores and hyphens."
+    { [[ "$JOIN_CODE" =~ ^rj1\.[A-Za-z0-9._-]+$ ]] || [[ "$JOIN_CODE" =~ ^rj2\.[A-Za-z0-9._:-]+$ ]]; } \
+        || die "the --join code should start with rj1. or rj2. and hold only letters, digits, dots, underscores, hyphens and (after rj2.) colons."
     [ -n "$JOIN_GITHUB" ] || [ -z "$JOIN_PERSON" ] || die "--person goes with --github (both or neither)."
     [ -z "$JOIN_GITHUB" ] || [ -n "$JOIN_PERSON" ] || die "--github goes with --person (both or neither)."
     if [ -n "$JOIN_GITHUB" ]; then
@@ -303,12 +304,35 @@ check_join_options() {
     TOTAL_STEPS=10
 }
 
+# code_repo_key CODE: for an rj2 code, the owner/repo the code carries (lowercase, no .git), read from the code's repo address (the
+# last part of its fifth field, base64url); empty for any other code. repo_key_of ADDRESS: the same two names of a git address.
+repo_key_of() {
+    local a="${1%/}"; a="${a%.git}"; a="${a%/}"
+    a=$(printf '%s' "$a" | tr 'A-Z' 'a-z')
+    [[ "$a" == */*/* || "$a" =~ ^[^/]+:[^/]+/[^/]+$ ]] || return 0
+    printf '%s' "$a" | awk -F'[/:]' '{ print $(NF-1) "/" $NF }'
+}
+code_repo_key() {
+    local part where
+    [[ "$1" == rj2.* ]] || return 0
+    part=$(printf '%s' "$1" | cut -d. -f5)
+    where="${part##*:git:}"
+    [ "$where" != "$part" ] && [ -n "$where" ] || return 0
+    where=$(printf '%s' "$where" | tr '_-' '/+')
+    while [ $(( ${#where} % 4 )) -ne 0 ]; do where="$where="; done
+    repo_key_of "$(printf '%s' "$where" | { base64 -D 2>/dev/null || base64 -d 2>/dev/null; })"
+}
+
 # join_team [APP]: runs "$DIR/join" for the team, in the project folder this line was run from when that is a project (a git repo
-# other than the kit itself), else with --no-project. Its input is the terminal when one can be opened. Returns join's own status.
+# other than the kit itself; for an rj2 code, a clone of the code's repo), else with --no-project. Its input is the terminal when one can be opened. Returns join's own status.
 join_team() {
     local app="${1:-}" tty="${RELATE_INSTALL_TTY:-/dev/tty}" top workdir="$START_DIR" args=("$JOIN_CODE")
     top=$(git -C "$START_DIR" rev-parse --show-toplevel 2>/dev/null || true)
-    if [ -n "$top" ] && [ "$(cd "$top" && pwd -P)" != "$(cd "$DIR" && pwd -P)" ]; then
+    local repo_key origin_key
+    repo_key=$(code_repo_key "$JOIN_CODE")
+    origin_key=$([ -z "$top" ] || repo_key_of "$(git -C "$top" remote get-url origin 2>/dev/null || true)")
+    if [ -n "$top" ] && [ "$(cd "$top" && pwd -P)" != "$(cd "$DIR" && pwd -P)" ] \
+            && { [ -z "$repo_key" ] || [ "$repo_key" = "$origin_key" ]; }; then   # an rj2 code: only a clone of the code's repo
         workdir="$top"
     else
         args+=(--no-project)
