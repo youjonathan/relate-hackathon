@@ -1,4 +1,4 @@
-// The live frame (docs/product-live-screen.md): shows the team's running product inside the Product screen's drawn frame, only while
+// The live frame (docs/product-live.md, section "The screen"): shows the team's running product inside the Product screen's drawn frame, only while
 // the switches `product_live` and `product_drawn` are on. The screen (screen-product-drawn.js) calls `sync` on every draw, then
 // `wants` / `mount` for the holder on the right and `foot` for the line and buttons under it. A running web product is an iframe in
 // the kit's empty frame; a command-line tool is an xterm.js terminal in the kit's terminal frame that talks to the page server's
@@ -38,6 +38,7 @@
     notRunning: ", the product isn't running",
     noPlace: 'Picture',   // stand-in words (picks page)
     notPlacedHead: 'Not placed yet',   // stand-in words (picks page)
+    elsewhere: 'another All-Nighter on this laptop is running a product; stop it there first',   // stand-in words (picks page)
     unreached: 'The server could not be reached.'   // stand-in words (picks page)
   };
 
@@ -94,7 +95,7 @@
       if (a.measure === 'done' && (st.wait.saw || (stampOf(a) && stampOf(a) > st.wait.at0))) { st.wait = null; st.hidden = false; }
       else if (a.measure === 'failed') { st.wait = null; st.measureFailed = true; }
     }
-    if (f && !a.needs_click && !f.missing && !a.running && !a.starting && !a.error && !st.runPosted && f.kind !== 'cli') {   // a static build runs no team code: it shows at once
+    if (f && !a.needs_click && !f.missing && !a.running && !a.starting && !a.error && !a.elsewhere && !st.runPosted && f.kind !== 'cli') {   // a static build runs no team code: it shows at once
       st.runPosted = true;
       postRun(st);
     }
@@ -534,10 +535,10 @@
     else if (mode === 'pic') text = pictureLine(a.picture && a.picture.at);
     else if (mode === 'term') text = pictureLine(a.capture && a.capture.at);
     else text = o && o.base != null ? o.base : '';
-    var reason = f.missing || a.error || st.runError || (st.measureFailed ? W.measureFailed : '');
+    var reason = f.missing || a.error || st.runError || (a.elsewhere && !active ? W.elsewhere : '') || (st.measureFailed ? W.measureFailed : '');
     el('span', 'pd-shows-t', text, line);
     if (reason) el('span', 'pd-shows-t pl-why', ' · ' + reason, line);
-    var canRun = !f.missing && !active && !a.starting && (a.needs_click || st.runPosted || cli);
+    var canRun = !f.missing && !active && !a.starting && (a.needs_click || st.runPosted || a.elsewhere || cli);
     if (cli) {
       if (active) {
         button(st.showDrawing ? W.showLive : W.showDrawing, '', function () { st.showDrawing = !st.showDrawing; changed(st); }, acts);
