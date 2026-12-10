@@ -86,7 +86,7 @@ def add_decided_nodes(d):
 def test_without_the_listeners_module_the_read_says_so(tmp_path, monkeypatch):
     # The re-import below makes a second copy of the module; monkeypatch puts the first copy back (in
     # sys.modules and on the package) when the test ends, so later tests and the code that imported it share one.
-    monkeypatch.setattr(gatekeeper, "decided", sys.modules.get("gatekeeper.decided"), raising=False)
+    monkeypatch.setattr(sys.modules["gatekeeper"], "decided", sys.modules.get("gatekeeper.decided"), raising=False)
     monkeypatch.delitem(sys.modules, "gatekeeper.decided", raising=False)
     try:
         import gatekeeper.decided  # noqa: F401
