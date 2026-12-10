@@ -37,6 +37,7 @@
     { one: 0.42, turn: 0, order: 'mirror', relaxed: false }, { one: 0.42, turn: 6, order: 5, relaxed: false },
     { one: 0.5, turn: -6, order: 6, relaxed: true }, { one: 0.36, turn: 0, order: 7, relaxed: true }
   ];
+  var TAG_LINE = 13, TAG_CARD = 17, TAG_OFF = 4;   // a link tag stands this far (px) from every other line and from the card, and this far beside its own curve
   var OWN_MARK = 16, LINE_STEP = 3;   // a line is not counted against its own mark's label within 16 px of the mark; sample spacing
   var MIN_SIZE = { w: 700, h: 840 }, STEP = 40;   // the smallest size the layout is made for; below it the screen scales the drawing down
   var SAFE = { x: 6, top: 52, bottom: 56 };   // the frame's tools sit above and below the area
@@ -1053,6 +1054,55 @@
       segs[sp.key] = { key: sp.key, a: sp.a, b: sp.b, q: g.q, d: qd(g.q), bend: g.bend || null, link: sp.link, step: sp.step, last: sp.last, helper: sp.helper, helpers: sp.helpers, file: sp.file };
     });
     model.segs = segs; model.dim = dim; model.furniture = furniture(model);
+    settleTags(model);
+  }
+
+  // the tags ("shares a file") and "needs" texts take the clearest place along their own curve: each place from 0.25 to 0.75 of the
+  // way along it, on either side, is scored by its distance to every other line, and a place is clear only when it is TAG_LINE from
+  // every other line, TAG_CARD from the card, off every label and mark and every tag already placed, and inside the frame. A tag with
+  // no clear place is not drawn: its words become the `title` of its own curve.
+  function settleTags(model) {
+    var shown = [], placed = [], obst = [], size = model.size, cd = model.card, hidden = {};
+    var cardBox = { x: cd.x - TAG_CARD, y: cd.y - TAG_CARD, w: cd.w + 2 * TAG_CARD, h: cd.h + 2 * TAG_CARD };
+    model.list.forEach(function (n) { obst.push(markBox(n)); if (n.label.show) obst.push(n.label.box); });
+    function gap(p, b) { var dx = Math.max(b.x - p.x, 0, p.x - b.x - b.w), dy = Math.max(b.y - p.y, 0, p.y - b.y - b.h); return Math.hypot(dx, dy); }
+    model.fur.forEach(function (f) {
+      var own = null;
+      Object.keys(model.segs).forEach(function (k) {
+        var sg = model.segs[k];
+        if (!own && !sg.last && [sg.a, sg.b].sort().join('|') === f.key) own = sg;
+      });
+      if (!own) { f.own = null; shown.push(f); return; }
+      f.own = own.key;
+      var best = null;
+      for (var ti = 0; ti <= 10; ti++) {
+        var t = 0.25 + ti * 0.05, P = curveAt(own.q, t), u = 1 - t;
+        var tx = 2 * u * (own.q.c.x - own.q.a.x) + 2 * t * (own.q.b.x - own.q.c.x), ty = 2 * u * (own.q.c.y - own.q.a.y) + 2 * t * (own.q.b.y - own.q.c.y);
+        var tl = Math.hypot(tx, ty) || 1, nx = -ty / tl, ny = tx / tl, d = Math.abs(nx) * f.w / 2 + Math.abs(ny) * f.h / 2 + TAG_OFF;
+        for (var sd = -1; sd <= 1; sd += 2) {
+          var box = { x: P.x + sd * nx * d - f.w / 2, y: P.y + sd * ny * d - f.h / 2, w: f.w, h: f.h };
+          if (outside(box, size) || hit(box, cardBox, 0)) continue;
+          var bad = false, i;
+          for (i = 0; i < obst.length && !bad; i++) if (hit(box, obst[i], 3)) bad = true;
+          for (i = 0; i < placed.length && !bad; i++) if (hit(box, placed[i], 3)) bad = true;
+          if (bad) continue;
+          var near = 1e9, g;
+          for (i = 0; i < model.specs.length && near >= TAG_LINE; i++) {
+            var sp = model.specs[i];
+            if (sp.key === own.key || (sp.dim && sp.key === 'dim:' + f.key)) continue;
+            var bb = sp.bb;
+            if (bb.x1 < box.x - TAG_LINE || bb.x0 > box.x + box.w + TAG_LINE || bb.y1 < box.y - TAG_LINE || bb.y0 > box.y + box.h + TAG_LINE) continue;
+            for (var j = 0; j < sp.pts.length; j++) { g = gap(sp.pts[j], box); if (g < near) near = g; }
+          }
+          if (near < TAG_LINE) continue;
+          var sc = Math.min(near, 40) - 30 * Math.abs(t - 0.5);
+          if (!best || sc > best.sc) best = { sc: sc, box: box };
+        }
+      }
+      if (best) { f.x = best.box.x; f.y = best.box.y; placed.push(best.box); shown.push(f); }
+      else { own.title = f.text; hidden[f.key] = 1; }
+    });
+    model.furniture = shown;
   }
 
   // what each line is, given what each helper has heard: the pure part the tests read
@@ -1071,7 +1121,7 @@
     Object.keys(model.segs).forEach(function (k) {
       var s = model.segs[k], inFocus = !!focusKeys[k];
       if (!s.last) {
-        out.push({ key: k, role: 'route', d: s.d, step: s.step, focus: inFocus, helpers: s.helpers });
+        out.push({ key: k, role: 'route', d: s.d, step: s.step, focus: inFocus, helpers: s.helpers, title: s.title || null });
         return;
       }
       var v = hv[s.helper] || {};
@@ -1543,6 +1593,11 @@
     sync(L.wait, wait, st, { fade: fade });
     var litHook = { fade: fade, each: function (el, sp, created) {
       var s = sp.sp; if (!s) return;
+      if (s.title) {   // a link tag with no clear place on its curve is a hover text on the curve
+        el.setAttribute('pointer-events', 'stroke');
+        if (!el.__title) { el.__title = document.createElementNS(SVGNS, 'title'); el.appendChild(el.__title); }
+        if (el.__title.textContent !== s.title) el.__title.textContent = s.title;
+      } else if (el.__title) { el.removeChild(el.__title); el.__title = null; el.removeAttribute('pointer-events'); }
       if (intro && created && s.step != null) runLight(el, SIGNIN_STEP_MS, s.step * SIGNIN_STEP_MS);
       else if (created && fill[s.key] && !reduced) runLight(el, FILL_MS, 0);
     } };

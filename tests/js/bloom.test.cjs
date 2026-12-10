@@ -616,3 +616,26 @@ test('the large plan lays out in under 1.5 s', () => {
   const used = process.cpuUsage(t), ms = Math.round((used.user + used.system) / 1000);
   assert.ok(ms < 1500, `took ${ms} ms`);
 });
+
+// the Graph screen's drawing area at the film's windows (the properties panel is about 290 px wide, the Talk dock about 420):
+// 1440 x 900 and 1920 x 1080 with the dock closed, and with it open
+const FILM_AREAS = { '1440x900 dock closed': { w: 920, h: 840 }, '1920x1080 dock closed': { w: 1360, h: 1000 }, '1920x1080 dock open': { w: 960, h: 1000 }, '1440x900 dock open': { w: 490, h: 838 } };
+test('the example at the film sizes: link tags clear of every other line and of the card, no knot of lines beside the card', () => {
+  const g = fixture('graph-example.json');
+  for (const [name, area] of Object.entries(FILM_AREAS)) {
+    const a = Bloom.areaSize(area), L = S.layoutOf(Bloom, g, { w: a.w, h: a.h }), view = S.viewFor(L);
+    assert.deepEqual(S.tagProblems(L, view), [], `${name}: tags`);
+    assert.deepEqual(S.knotProblems(L, view), [], `${name}: knot`);
+    assert.deepEqual(S.labelProblems(L, view), [], `${name}: labels`);
+    assert.equal(S.crossings(L, view).all, 0, `${name}: crossings`);
+  }
+});
+
+test('a link tag that has no clear place is not drawn and its words are the title of its curve', () => {
+  const g = fixture('graph-example.json');
+  for (const size of [{ w: 1280, h: 840 }, { w: 700, h: 1200 }, SIZE]) {
+    const L = S.layoutOf(Bloom, g, size), view = S.viewFor(L), drawn = new Set(L.furniture.map((f) => f.text));
+    const titled = L.lines(view).filter((l) => l.title).map((l) => l.title);
+    for (const t of ['shares a file', 'needs']) assert.ok(drawn.has(t) !== titled.includes(t), `${t}: drawn or titled, not both and not neither`);
+  }
+});

@@ -394,6 +394,48 @@ function labelProblems(L, view) {
       if (pts.some((p) => p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h && Math.hypot(p.x - mk.x, p.y - mk.y) >= 16)) out.push(`${l.role} ${l.key} through ${mk.name}`);
     }
   }
+  return out.concat(tagProblems(L, view));
+}
+
+// distance from a point to a box (0 inside)
+function boxGap(p, b) { const dx = Math.max(b.x - p.x, 0, p.x - (b.x + b.w)), dy = Math.max(b.y - p.y, 0, p.y - (b.y + b.h)); return Math.hypot(dx, dy); }
+const TAG_LINE_GAP = 12, TAG_CARD_GAP = 16, KNOT_NEAR = 40;
+// the link tags ("needs", "shares a file"): none within 12 px of a line other than its own curve and none within 16 px of the card (a
+// tag with no clear place is not in L.furniture: its words are the `title` of its curve)
+function tagProblems(L, view) {
+  const out = [], lines = L.lines(view).filter((l) => l.role !== 'half').map((l) => ({ key: l.key, role: l.role, pts: polyline(parseLine(l), 2), q: parseLine(l) }));
+  const cardBox = { x: L.card.x, y: L.card.y, w: L.card.w, h: L.card.h };
+  for (const f of L.furniture) {
+    const box = { x: f.x, y: f.y, w: f.w, h: f.h };
+    if (hit(box, { x: cardBox.x - TAG_CARD_GAP, y: cardBox.y - TAG_CARD_GAP, w: cardBox.w + 2 * TAG_CARD_GAP, h: cardBox.h + 2 * TAG_CARD_GAP })) out.push(`"${f.text}" is within ${TAG_CARD_GAP} px of the card`);
+    for (const l of lines) {
+      if (f.own && l.key === f.own) continue;
+      if (l.pts.some((p) => boxGap(p, box) < TAG_LINE_GAP)) out.push(`"${f.text}" is within ${TAG_LINE_GAP} px of ${l.role} ${l.key}`);
+    }
+  }
+  return out;
+}
+// no knot beside the card: no two lines other than the card's own outgoing lines cross within 40 px of the card's box
+function knotProblems(L, view) {
+  const out = [], lines = L.lines(view).filter((l) => l.role !== 'half').map((l) => ({ key: l.key, role: l.role, pts: polyline(parseLine(l), 2), q: parseLine(l) }));
+  const cardBox = { x: L.card.x, y: L.card.y, w: L.card.w, h: L.card.h };
+  const outer = lines.filter((l) => {
+    const e = [{ x: l.q.ax, y: l.q.ay }, { x: l.q.bx, y: l.q.by }];
+    return !e.some((p) => boxGap(p, { x: cardBox.x - 12, y: cardBox.y - 12, w: cardBox.w + 24, h: cardBox.h + 24 }) === 0);
+  });
+  for (let i = 0; i < outer.length; i++) {
+    for (let j = i + 1; j < outer.length; j++) {
+      const a = outer[i].pts, b = outer[j].pts;
+      let found = false;
+      for (let s = 1; s < a.length && !found; s++) {
+        for (let t = 1; t < b.length; t++) {
+          const x = segCross(a[s - 1], a[s], b[t - 1], b[t]);
+          if (x && boxGap(x, cardBox) < KNOT_NEAR) { found = true; break; }
+        }
+      }
+      if (found) out.push(`${outer[i].key} crosses ${outer[j].key} within ${KNOT_NEAR} px of the card`);
+    }
+  }
   return out;
 }
 
@@ -431,7 +473,7 @@ function orderOnRings(L) {
 
 module.exports = {
   SENTENCE, KINDS, SIZES, MARGIN, measure, make, shapes, awkward, fixtures, withExtraHelper, stats, drawnEdges,
-  layoutOf, viewFor, crossings, doublesBack, labelProblems, outOfFrame, orderOnRings, orderOf, markBox, rng
+  layoutOf, viewFor, crossings, doublesBack, labelProblems, tagProblems, knotProblems, outOfFrame, orderOnRings, orderOf, markBox, rng
 };
 
 // `node bloom_shapes.cjs <seed> | <awkward name>` prints that graph as JSON (the stills tool reads it)
