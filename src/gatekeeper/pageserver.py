@@ -47,7 +47,7 @@ ADDRESSES = ["/api/copies", "/api/changes", "/api/changes/<id>", "/api/helpers",
 WRITE_ADDRESSES = ["/api/drafts", "/api/drafts/<id>", "/api/drafts/<id>/preview",
                    "/api/drafts/<id>/challenge", "/api/drafts/<id>/sign", "/api/drafts/<id>/drop", "/api/listings/<id>/end", "/api/admission",
                    "/api/suggestions", "/api/demo/drafts", "/api/demo/runs", "/api/event/suggest",
-                   "/api/event/drafts", "/api/answers/drafts", "/api/judgments/drafts", "/api/overturns/drafts", "/api/asks/drafts", "/api/rights/drafts", "/api/research/crew", "/api/research/crew/stop", "/api/research/share", "/api/queue/seen", "/api/talk", "/api/talk/<id>/handout", "/api/talk/<id>/message", "/api/talk/<id>/answer", "/api/talk/next/dismiss", "/api/talk/next/seen", "/api/talk/reply", "/api/talk/chat/read",
+                   "/api/event/drafts", "/api/answers/drafts", "/api/judgments/drafts", "/api/overturns/drafts", "/api/asks/drafts", "/api/rights/drafts", "/api/research/crew", "/api/research/crew/stop", "/api/research/share", "/api/research/quote", "/api/research/reading", "/api/queue/seen", "/api/talk", "/api/talk/<id>/handout", "/api/talk/<id>/message", "/api/talk/<id>/answer", "/api/talk/next/dismiss", "/api/talk/next/seen", "/api/talk/reply", "/api/talk/chat/read",
                    "/api/questions/drafts", "/api/questions/<id>/build", "/api/invite",
                    "/api/agents/start", "/api/agents/overnight", "/api/agents/weekly", "/api/agents/<run>/<n>/merge"]
 APP_DIR = Path(__file__).resolve().parent / "app"
@@ -237,6 +237,10 @@ class Handler(BaseHTTPRequestHandler):
             return ("crew_stop", None)
         if path == "/api/research/share":
             return ("research_share", None)
+        if path == "/api/research/quote":
+            return ("research_quote", None)
+        if path == "/api/research/reading":
+            return ("research_reading", None)
         if path == "/api/queue/seen":
             return ("queue_seen", None)
         if path == "/api/talk" and talk_on(self.server.data.root):
@@ -345,6 +349,8 @@ class Handler(BaseHTTPRequestHandler):
                  "rights_draft": lambda: w.make_rights_draft(body),
                  "crew_start": lambda: self.server.crew.start(body), "crew_stop": lambda: self.server.crew.stop(body),
                  "research_share": lambda: self.server.crew.share(body),
+                 "research_quote": lambda: self.server.crew.quote(body),
+                 "research_reading": lambda: self.server.crew.reading(body),
                  "queue_seen": lambda: self.server.queue.seen(body),
                  "talk_ask": lambda: self.server.talk.ask(body),
                  "talk_handout": lambda: self.server.talk.hand_over(draft_id, body),

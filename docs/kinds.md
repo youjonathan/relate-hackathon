@@ -113,6 +113,10 @@ Every build can add kinds, so a copy made earlier must be able to take a newer f
 | Handout | at, laptop, by, why, brief | one part of the plan handed to one laptop: when (UTC), `laptop` (the copy name it goes to, or empty for "taken back from every laptop"), `by` (the person who asked for it through the talk box, or empty when the program chose it), `why` (one plain line, at most 300 characters) and `brief` (the helper's brief, at most 2000 characters, empty when none); a helper's record, signed by the laptop's helper identity: the team's word, not a person's signature |
 | Room | tool, reading, left, at | how much room one laptop's own sign-in to one tool has left, a coarse reading (`docs/room.md`): `tool` (`claude` or `codex`), `reading` (`room`, `near` or `unknown`), `left` (0 to 100 in steps of 10, or empty when not known) and `at` (UTC, set by the gatekeeper when it is written, so the time of the reading); it never holds a sign-in, token, key, path or file content; a helper's record, signed by the laptop's helper identity: the team's word, not a person's signature |
 | Taking | at, until, helpers, free | one laptop saying it is taking work until a time (`until`, UTC; `at` is set by the gatekeeper when it is written) with how many helpers its run may run at once (`helpers`, digits as text) and how many of those slots are free now (`free`, digits as text). A laptop is taking work while its newest one's `until` is later than now. A helper's record: the team's word, not a signature; never a sign-in, token, key or path |
+| ReportWriting | at, title, short | the prose head of a research report (`docs/research-shelf.md`): when (UTC), its `title` and `short` (the short version); one per report; a helper's record, signed by the laptop's helper identity: the team's word, not a person's signature |
+| ReportSection | at, order, heading, text | one section of a report's prose: `order` (digits as text, from 1), `heading` and `text` (at most 2000 characters; a footnote mark in it is `[^<ResearchNote id>]`); a helper's record, not signed |
+| Quote | at, by, text, start, end, words | a passage a person quoted from a report's section into the talk: who (`by`), the passage (`text`), `start` and `end` (character offsets in the section's text, digits as text) and `words` (their reaction, may be empty); a helper's record, written after the person's click: the team's word, not a person's signature |
+| Reading | at, by, until, start, end | a person having a report open until a time (`until`, UTC) and, when they have text selected, `start` and `end` in one section (both empty when none); the newest one per person wins, as a `Taking` does; a helper's record, not signed |
 | Message | at, by, words | a person's message to one named agent: when (UTC), `by` (the person who clicked to send it) and `words` (1 to 500 characters); a helper's record, signed by the laptop's helper identity after the person's click: the team's word, not a person's signature |
 | Question | title, at | what the team has not decided yet, asked by a person's signed change (`asks`, `docs/changes.md`); open until a Pick names it; `at` is the record's time |
 | Option | title, at | one answer the team might give to a question; helpers may build several side by side until a person picks; `at` is the record's time |
@@ -134,6 +138,7 @@ Every build can add kinds, so a copy made earlier must be able to take a newer f
 | REPLACES | Version | Version | the new version replaces an earlier one |
 | PART_OF | Choice | Version | the part is part of the version |
 | PART_OF | Choice | Choice | the part is nested under another part |
+| PART_OF | ReportSection | ReportWriting | the section is part of that report's prose |
 | DROPS | Version | Choice | the version drops the part |
 | NEEDS | Choice | Choice | the part needs another part |
 | SERVES | Work | Choice or Option | the work is done for the part, or for the option |
@@ -201,9 +206,17 @@ Every build can add kinds, so a copy made earlier must be able to take a newer f
 | RECORDED_BY | Overturn | Person | the person who signed the overturn (signed) |
 | OVERTURNS | Overturn | Decided, SaidBack | the decided or said-back line the person overturns (signed) |
 | ASKED | Person | TalkTurn | the person who asked (made only when that person is in the graph) |
-| RESTS_ON | TalkTurn | Version, Choice, Agent, Work, ScoringLine, RequiredItem or TalkTurn | a line of the plan the answer rests on |
+| RESTS_ON | TalkTurn | Version, Choice, Agent, Work, ScoringLine, RequiredItem, TalkTurn or ResearchReport | a line of the plan the answer rests on |
 | SENT_TO | Message | Agent | the agent the message is for (not `TO`: that name is the permission layer's) |
-| ASKED_IN | Message | TalkTurn | the talk turn the message was offered in (made only when that turn is in the graph) |
+| ASKED_IN | Message, ResearchReport or ResearchRun | TalkTurn | the talk turn the message was offered in, or the question a research pass answers was asked in (made only when that turn is in the graph) |
+| WRITES_UP | ReportWriting | ResearchReport | the prose is this report's |
+| CITES | ReportSection | ResearchNote | the section marks this note as a footnote |
+| FOLLOWS_UP | ResearchReport | ResearchReport | the new report follows up the older one |
+| COMPARES | ResearchReport | ResearchReport | the report compares this report (one link per compared report) |
+| QUOTES | Quote | ReportSection | the passage is in this section |
+| QUOTED_IN | Quote | TalkTurn | the talk turn that carries the quote |
+| READS | Reading | ResearchReport | the person has this report open |
+| SELECTS | Reading | ReportSection | the section the person has text selected in |
 | FOR | TalkTurn | Person | a person the turn is for; a turn with no `FOR` link is for everyone |
 | MENTIONS | TalkTurn | Choice | a live part of the plan the turn's question or answer names |
 | LED_TO | TalkTurn | Version | the change a person confirmed from what the turn drafted (a helper's link, written by the laptop that recorded the turn) |

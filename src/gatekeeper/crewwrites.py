@@ -284,3 +284,35 @@ class CrewWrites:
         except hooks.HooksError as e:
             raise WriteError(422, str(e)) from None
         return 200, {"ok": True, "note": body["note"], "lines": lines}
+
+    def start_from_talk(self, person: str, question: str, turn_id: str, quote_id: str | None = None,
+                        follows_up: str | None = None) -> tuple[int, dict]:
+        """Start a research pass for a question asked in the Talk turn `turn_id` (the Talk research hand-off,
+        docs/research-shelf.md). The new report is `ASKED_IN` that turn; when `follows_up` names an earlier report the
+        new one `FOLLOWS_UP` it, and `quote_id` names the `Quote` the question came from. Answers as `start` does."""
+        raise NotImplementedError("start_from_talk is built by the hand-off piece of the research shelf")
+
+    def compare_writeup(self, person: str, report_ids: list[str], turn_id: str) -> tuple[int, dict]:
+        """Write one report that `COMPARES` each of `report_ids` (two or more), asked in the Talk turn `turn_id`
+        (docs/research-shelf.md); `ASKED_IN` that turn. Answers as `start` does."""
+        raise NotImplementedError("compare_writeup is built by the hand-off piece of the research shelf")
+
+    def quote(self, body: dict) -> tuple[int, dict]:
+        """`POST /api/research/quote {"section", "start", "end", "text", "words", "turn"}`: records the page server's
+        person's quote through `research.record_quote`. 501 until that is built."""
+        try:
+            research.record_quote(self.root, self.person, body.get("section"), body.get("start"), body.get("end"),
+                                  body.get("text"), body.get("words", ""), body.get("turn"))
+        except NotImplementedError as e:
+            raise WriteError(501, str(e)) from None
+        return 200, {"ok": True}
+
+    def reading(self, body: dict) -> tuple[int, dict]:
+        """`POST /api/research/reading {"report", "until", "section"?, "start"?, "end"?}`: records the page server's
+        person's reading through `research.record_reading`. 501 until that is built."""
+        try:
+            research.record_reading(self.root, self.person, body.get("report"), body.get("until"),
+                                    body.get("section"), body.get("start"), body.get("end"))
+        except NotImplementedError as e:
+            raise WriteError(501, str(e)) from None
+        return 200, {"ok": True}

@@ -36,7 +36,7 @@ MESSAGE = "Message"
 MESSAGE_FIELDS = ("at", "by", "words")
 WORDS_MAX = 500
 # what a turn's answer may rest on, in the order the slip lines follow
-TARGETS = ("Version", "Choice", "Agent", "Work", "ScoringLine", "RequiredItem", "TalkTurn")
+TARGETS = ("Version", "Choice", "Agent", "Work", "ScoringLine", "RequiredItem", "TalkTurn", "ResearchReport")
 
 ASKED_MAX = 1000
 SENTENCES_MAX = 4

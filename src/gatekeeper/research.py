@@ -50,13 +50,25 @@ CREW_SLIP_LINES = (
     "add Check (at, found, proof, given)", "link Check CHECKS ScoringLine", "link Check CHECKED_IN ResearchRun",
     "add Card (at, question)", "link Card ASKS_ABOUT ScoringLine", "link Card CARD_IN ResearchRun")
 
+# the slip lines for a report's prose, its follow-up and compare links and where it was asked, and for what a person
+# does with a report: a quote and a reading (docs/research-shelf.md). Kept apart from `CREW_SLIP_LINES`, so a slip
+# made before the shelf still runs the crew
+SHELF_SLIP_LINES = (
+    "add ReportWriting (at, title, short)", "link ReportWriting WRITES_UP ResearchReport",
+    "add ReportSection (at, order, heading, text)", "link ReportSection PART_OF ReportWriting",
+    "link ReportSection CITES ResearchNote",
+    "link ResearchReport FOLLOWS_UP ResearchReport", "link ResearchReport COMPARES ResearchReport",
+    "link ResearchReport ASKED_IN TalkTurn", "link ResearchRun ASKED_IN TalkTurn",
+    "add Quote (at, by, text, start, end, words)", "link Quote QUOTES ReportSection", "link Quote QUOTED_IN TalkTurn",
+    "add Reading (at, by, until, start, end)", "link Reading READS ResearchReport", "link Reading SELECTS ReportSection")
+
 # the slip lines the laptop's helper needs to record notes, then the crew's
 SLIP_LINES = (
     "add ResearchNote (title, summary, address, sha256, read, at)",
     "link Agent NOTED ResearchNote", "link Person NOTED ResearchNote",
     *(f"link ResearchNote {stance} {target}" for stance in STANCES for target in TARGETS),
     "link ResearchNote REPLACES ResearchNote",
-    *CREW_SLIP_LINES)
+    *CREW_SLIP_LINES, *SHELF_SLIP_LINES)
 
 LOCAL_DIR = "local-notes"  # a note that names people stays here, on this laptop (docs/research.md)
 
@@ -519,6 +531,34 @@ def note_link(copy_dir, *, note_id, supports=(), contradicts=(), concerns=(), se
 
 
 # ---- the command line -----------------------------------------------------------------------
+
+# ---- the report shelf (docs/research-shelf.md) -------------------------------------------------
+
+def write_report_prose(home, report_id: str, title: str, short: str, sections) -> list[str]:
+    """Record the prose head of a report: a `ReportWriting` (`title`, `short`) with `WRITES_UP` the `ResearchReport`
+    `report_id`, and one `ReportSection` per entry of `sections` (a list of `{heading, text}` in reading order; `order`
+    is 1, 2, ...; each `text` at most 2000 characters), each `PART_OF` the writing and `CITES` each note whose
+    `[^<ResearchNote id>]` mark is in its text. Through the running gatekeeper as the laptop's helper. Returns the
+    plain lines to print; raises ResearchError, one plain line, with nothing recorded when it cannot."""
+    raise NotImplementedError("write_report_prose is built by the report-writing piece of the research shelf")
+
+
+def record_quote(home, person: str, section_id: str, start: int, end: int, text: str, words: str, turn_id: str) -> str:
+    """Record that `person` quoted `text` (the characters `start` to `end` of the `ReportSection` `section_id`'s text)
+    into the talk turn `turn_id`: a `Quote` (`words` is their reaction, 0 to 500 characters, may be empty), `QUOTES` the
+    section and `QUOTED_IN` the turn. Returns the quote's id; raises ResearchError, one plain line, with nothing
+    recorded when it cannot."""
+    raise NotImplementedError("record_quote is built by the quote piece of the research shelf")
+
+
+def record_reading(home, person: str, report_id: str, until: str, section_id: str | None = None,
+                   start: int | None = None, end: int | None = None) -> str:
+    """Record that `person` has the report `report_id` open until `until` (UTC, as `Taking`'s): a `Reading` that
+    `READS` the report and, when `section_id` is given, `SELECTS` that section with the character offsets `start` and
+    `end` (all three empty when nothing is selected). Returns the reading's id; raises ResearchError, one plain line,
+    with nothing recorded when it cannot."""
+    raise NotImplementedError("record_reading is built by the readers piece of the research shelf")
+
 
 def add_arguments(sub) -> None:
     """The two sub-commands on an argparse sub-parser set, for `hooks.py` to share."""

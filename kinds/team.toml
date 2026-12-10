@@ -229,6 +229,32 @@ fields = ["tool", "reading", "left", "at"]
 [kinds.Taking]
 fields = ["at", "until", "helpers", "free"]
 
+# the prose head of a research report (docs/research-shelf.md): when (`at`, UTC), the report's `title` and `short`
+# (the short version, a few sentences). One per report, `WRITES_UP` the report. A helper's record, written through
+# the gatekeeper by the laptop's helper identity: the team's word, not a person's signature
+[kinds.ReportWriting]
+fields = ["at", "title", "short"]
+
+# one section of a report's prose: `order` (digits as text, from 1), `heading` and `text` (up to 2000 characters;
+# a footnote mark in it is `[^<ResearchNote id>]`). `PART_OF` its ReportWriting, `CITES` each note it marks. A helper's
+# record, written through the gatekeeper by the laptop's helper identity: the team's word, not a person's signature
+[kinds.ReportSection]
+fields = ["at", "order", "heading", "text"]
+
+# a passage a person quoted from a section into the talk: who (`by`), the passage (`text`), `start` and `end` (character
+# offsets in the section's text, digits as text) and `words` (their reaction, may be empty). `QUOTES` the section,
+# `QUOTED_IN` the talk turn that carries it. A helper's record, written through the gatekeeper by the laptop's helper
+# identity after the person's click: the team's word, not a person's signature
+[kinds.Quote]
+fields = ["at", "by", "text", "start", "end", "words"]
+
+# a person having a report open: `by`, `until` (UTC, the time the reading holds to) and, when they have text selected, `start` and
+# `end` (character offsets in one section, both empty when nothing is selected). `READS` the report, `SELECTS` the
+# section. Written every few seconds while the report is open, newest wins, as a `Taking` is. A helper's record, written
+# through the gatekeeper by the laptop's helper identity: the team's word, not a person's signature
+[kinds.Reading]
+fields = ["at", "by", "until", "start", "end"]
+
 # a person's message to one named agent, sent from the talk box after the person's click: when (`at`, UTC),
 # who clicked (`by`) and the words (`words`, 1 to 500 characters). A helper's record, written through the
 # gatekeeper by the laptop's helper identity: the team's word, not a person's signature. It changes no plan
@@ -268,7 +294,7 @@ OF        = [["Version", "Idea"], ["Heard", "Version"], ["SaidBack", "Version"],
              ["Run", "DemoStep"], ["Heard", "Message"], ["SaidBack", "Message"],
              ["SaidBack", "Overturn"], ["Heard", "Handout"], ["TestRun", "DemoStep"]]  # SaidBack-Overturn: a helper's one line about an overturn of its own line; Heard-Handout: a helper heard the hand-off of a part to its laptop; TestRun-DemoStep: the step a test result is for
 REPLACES  = [["Version", "Version"], ["Demo", "Demo"], ["ResearchNote", "ResearchNote"], ["Handout", "Handout"]]
-PART_OF   = [["Choice", "Version"], ["Choice", "Choice"]]
+PART_OF   = [["Choice", "Version"], ["Choice", "Choice"], ["ReportSection", "ReportWriting"]]
 DROPS     = [["Version", "Choice"]]
 NEEDS     = [["Choice", "Choice"]]
 SERVES    = [["Work", "Choice"], ["Work", "Option"]]
@@ -318,12 +344,20 @@ ANSWERS       = [["Judgment", "Card"], ["AskAnswer", "Ask"]]
 OVERTURNS     = [["Overturn", "Decided"], ["Overturn", "SaidBack"]]
 ASKED         = [["Agent", "Ask"], ["Person", "TalkTurn"]]
 RESTS_ON      = [["TalkTurn", "Version"], ["TalkTurn", "Choice"], ["TalkTurn", "Agent"], ["TalkTurn", "Work"],
-                 ["TalkTurn", "ScoringLine"], ["TalkTurn", "RequiredItem"], ["TalkTurn", "TalkTurn"]]
+                 ["TalkTurn", "ScoringLine"], ["TalkTurn", "RequiredItem"], ["TalkTurn", "TalkTurn"], ["TalkTurn", "ResearchReport"]]
 HANDS         = [["Handout", "Choice"]]
 READ_ROOM     = [["Agent", "Room"]]
 TAKES         = [["Agent", "Taking"]]
 SENT_TO       = [["Message", "Agent"]]
-ASKED_IN      = [["Message", "TalkTurn"]]
+ASKED_IN      = [["Message", "TalkTurn"], ["ResearchReport", "TalkTurn"], ["ResearchRun", "TalkTurn"]]
+WRITES_UP     = [["ReportWriting", "ResearchReport"]]
+CITES         = [["ReportSection", "ResearchNote"]]
+FOLLOWS_UP    = [["ResearchReport", "ResearchReport"]]
+COMPARES      = [["ResearchReport", "ResearchReport"]]
+QUOTES        = [["Quote", "ReportSection"]]
+QUOTED_IN     = [["Quote", "TalkTurn"]]
+READS         = [["Reading", "ResearchReport"]]
+SELECTS       = [["Reading", "ReportSection"]]
 FOR           = [["TalkTurn", "Person"]]
 MENTIONS      = [["TalkTurn", "Choice"]]
 DECIDED_IN    = [["Decided", "TalkTurn"]]

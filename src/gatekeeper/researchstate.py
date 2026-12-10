@@ -557,3 +557,12 @@ def scorecard_lines(card: dict) -> list[str]:
     if card["total"]:
         out.append(f"Total: {card['total']['given']} of {card['total']['points']}")
     return out
+
+
+def read_shelf(conn, kinds, notes: list[dict], runs: list[dict]) -> dict:
+    """The research shelf (docs/research-shelf.md): `{"reports": [...], "people": [...]}`, each report as the contract's
+    `{id, title, at, asked_by, asked_words, follows_up, compares, short, sections, sources, quotes, readers}`, newest
+    first. `notes` is `read_notes`'s list and `runs` is `read_runs`'s. A report with no `ReportWriting` shows its
+    `text` as the short version, no sections, and a title made from its date. A copy whose kinds have no
+    `ReportWriting` answers `{"reports": [], "people": []}`."""
+    raise NotImplementedError("read_shelf is built by the shelf-read piece of the research shelf")

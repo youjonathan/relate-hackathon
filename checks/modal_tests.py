@@ -4,6 +4,7 @@
     /opt/miniconda3/bin/modal run checks/modal_tests.py --estimate-only  # print the split and each part's estimate, run nothing
     /opt/miniconda3/bin/modal run checks/modal_tests.py --part 2         # run only part 2 of that same split
     /opt/miniconda3/bin/modal run checks/modal_tests.py --groups 3       # fix the containers per part (default: the count with the lowest estimate)
+    /opt/miniconda3/bin/modal run checks/modal_tests.py --files tests/test_a.py,tests/test_b.py   # only those files, as the fewest parts; modal_timings.json is not written
 
 The test files are split into the fewest parts whose estimates each stay at or under 60 CPU-minutes (containers x 2 CPUs x
 the slowest group's seconds plus setup), balanced by how long each file took last time. The split depends only on the
@@ -186,8 +187,13 @@ def _commit_info():
 
 
 @app.local_entrypoint()
-def main(groups: int = 0, part: int = 0, estimate_only: bool = False):
-    files = sorted(f"tests/{p.name}" for p in (REPO / "tests").glob("test_*.py"))
+def main(groups: int = 0, part: int = 0, estimate_only: bool = False, files: str = ""):
+    every = sorted(f"tests/{p.name}" for p in (REPO / "tests").glob("test_*.py"))
+    chosen_files = sorted({f.strip() for f in files.split(",") if f.strip()})
+    unknown = [f for f in chosen_files if f not in every]
+    if unknown:
+        sys.exit(f"--files names no such test file: {', '.join(unknown)}: stopping, nothing was run")
+    files = chosen_files or every   # --files runs only those; the timings file stays as it is
     timings = json.loads(TIMINGS.read_text()) if TIMINGS.exists() else {}
     try:
         parts = split_parts(files, timings, groups or None)
@@ -237,14 +243,15 @@ def main(groups: int = 0, part: int = 0, estimate_only: bool = False):
             bodies += [f"===== part {i} group {r['index']} files: {' '.join(r['files'])}", "--- ./setup output",
                        r["setup_output"].rstrip(), "--- pytest output", r["pytest_output"].rstrip(), ""]
         if all(r["setup_ok"] for r in results):
-            TIMINGS.write_text(json.dumps(dict(sorted(new_timings.items())), indent=1) + "\n")
+            if not chosen_files:
+                TIMINGS.write_text(json.dumps(dict(sorted(new_timings.items())), indent=1) + "\n")
         else:
             all_ok = False
     elapsed = time.time() - started
 
     scope = f"part {part} of {n_parts} only" if part else f"all {n_parts} part{'s' if n_parts != 1 else ''}"
     head = [
-        f"Full test suite on Modal, {stamp:%Y-%m-%d %H:%M:%S} UTC" + (f", part {part} of {n_parts}" if part else ""),
+        f"{'Chosen test files' if chosen_files else 'Full test suite'} on Modal, {stamp:%Y-%m-%d %H:%M:%S} UTC" + (f", part {part} of {n_parts}" if part else ""),
         f"Commit tested: {commit}" + (" (tracked files had uncommitted changes)" if changed else " (tracked files clean)"),
         f"Machine per group: {CPUS} CPUs, {MEMORY_MB} MB, {platform}; parts run: {len(chosen)} of {n_parts}",
         f"Totals: {', '.join(f'{v} {k}' for k, v in totals.items())} across {ran_files} of {len(files)} test files"
@@ -257,7 +264,7 @@ def main(groups: int = 0, part: int = 0, estimate_only: bool = False):
         head.insert(1, "WARNING: setup failed in at least one group; modal_timings.json was not updated from it")
     text = "\n".join(head + bodies)
     OUTPUT.mkdir(exist_ok=True)
-    suffix = f"-part-{part}" if part else ""
+    suffix = ("-files" if chosen_files else "") + (f"-part-{part}" if part else "")
     path = OUTPUT / f"full-suite-modal-{stamp:%Y-%m-%d-%H%M%S}Z{suffix}.txt"
     path.write_text(text + "\n")
     print("\n".join(head))
