@@ -1082,3 +1082,69 @@ def test_a_part_handed_out_in_Talk_goes_first_in_a_run_the_screen_started(next_o
     took = json.loads(run.run_json.read_text())["took"]
     assert (took[0]["id"], took[0]["by"], took[0]["why"]) == (last, "Emma", "Emma asked for it first")
     assert [r["part"]["id"] for r in agentroutes.runner._records(run)][0] == last
+
+
+# ---- All-Nighter decides (switch `orchestrator_decides`): no settings are taken ----------------------------------------
+
+@pytest.fixture
+def decides_on(monkeypatch):
+    """The switch `orchestrator_decides` on in this process and in the environment of every program a test starts, with the
+    choice made up (so no usage reading is made) and the line it is said in. A test asks for it before `kitchen`."""
+    from test_always_on import ENV
+    from test_overnight_decides import LINE, choice
+    from gatekeeper import talkrecords
+    from gatekeeper.overnight import choose, runner
+    for env in (ENV, os.environ):
+        names = [n for n in env.get("RELATE_SWITCHES_ON", "").split(",") if n.strip()]
+        monkeypatch.setitem(env, "RELATE_SWITCHES_ON", ",".join(names + ["orchestrator_decides"]))
+    monkeypatch.setattr(choose, "decide", lambda kit, now, **k: choice())
+    monkeypatch.setattr(choose, "line", lambda c, now, tz=None, parts=None: LINE)
+    monkeypatch.setattr(runner, "run_changes_now", lambda kit, now: {})
+    monkeypatch.setattr(talkrecords, "record_turn", lambda *a, **k: [])
+    monkeypatch.setenv("STANDIN_HOLD", "30")
+    return LINE
+
+
+def test_with_the_switch_on_an_empty_body_starts_a_decided_run_and_the_reading_gives_its_choice(decides_on, page, kitchen):
+    assert page.get("/api/agents")[1]["choice"] is None   # no run yet
+    code, answer = page.post("/api/agents/overnight", {})
+    assert code == 200 and answer["ok"] is True, answer
+    assert answer["lines"][0] == decides_on
+    data = json.loads(run_paths(kitchen, answer["run"]).run_json.read_text())
+    assert data["settings"]["decided"] is True and data["settings"]["takes_next"] is True
+    got = page.get("/api/agents")[1]
+    assert got["choice"] == {"line": decides_on, "why": data["settings"]["choice"]["why"]} and got["choice"]["why"]["helpers"] == "3 fit"
+    code, again = page.post("/api/agents/overnight", {})
+    assert code == 409 and again["ok"] is False and "already going" in again["reason"]
+
+
+def test_with_the_switch_on_named_parts_are_taken_and_decided_start_answers_like_the_route(decides_on, page, kitchen):
+    code, answer = agentroutes.decided_start(page.server, [CHOICE_MATCH])
+    assert code == 200 and answer["lines"][0] == decides_on
+    data = json.loads(run_paths(kitchen, answer["run"]).run_json.read_text())
+    assert [p["id"] for p in data["settings"]["parts"]] == [CHOICE_MATCH] and "takes_next" not in data["settings"]
+    assert agentroutes.decided_start(page.server)[0] == 409
+
+
+def test_with_the_switch_on_a_body_with_a_setting_is_refused_and_starts_nothing(decides_on, page, kitchen):
+    said = "All-Nighter chooses this itself; say what you want changed in Talk."
+    for body in ({"until": until_soon()}, {"cap": "6"}, {"test": "pytest"}, {"codex": True}, {"helpers": 2},
+                 {"parts": [CHOICE_MATCH], "until": until_soon(), "cap": "6"}):
+        code, answer = page.post("/api/agents/overnight", body)
+        assert (code, answer["reason"]) == (400, said), body
+    assert page.post("/api/agents/overnight", {"parts": "all"})[0] == 400
+    assert kitchen.runs() == []
+
+
+def test_with_the_switch_on_a_start_with_no_run_going_starts_a_decided_run_on_that_part(decides_on, page, kitchen):
+    code, answer = page.post("/api/agents/start", {"part": CHOICE_MATCH, "program": "claude"})
+    assert code == 200 and answer["ok"] is True and answer["started"] is True and "needs_settings" not in answer, answer
+    data = json.loads(run_paths(kitchen, answer["run"]).run_json.read_text())
+    assert data["settings"]["decided"] is True and [p["id"] for p in data["settings"]["parts"]] == [CHOICE_MATCH]
+
+
+def test_with_the_switch_off_the_reading_has_no_choice_and_a_start_still_needs_settings(page):
+    assert "choice" not in page.get("/api/agents")[1]
+    code, answer = page.post("/api/agents/start", {"part": CHOICE_MATCH, "program": "claude"})
+    assert code == 200 and answer["needs_settings"] is True
+    assert agentroutes.decided_start(page.server)[0] == 409
