@@ -148,8 +148,7 @@ def test_words_refuse_a_number_outside_the_limits_in_one_line_and_ignore_everyth
     assert not (copy / "research").exists()
 
 
-def test_the_switch_is_off_in_the_shipped_file_and_on_by_name(monkeypatch, copy):
-    monkeypatch.delenv("RELATE_SWITCHES_ON", raising=False)
+def test_the_switch_is_on_in_the_shipped_file_off_by_its_fixture_and_on_by_name(monkeypatch, copy, orchestrator_decides_off):
     assert crewchoice.is_on(copy) is False
     monkeypatch.setenv("RELATE_SWITCHES_ON", "orchestrator_decides")
     assert crewchoice.is_on(copy) is True

@@ -36,9 +36,9 @@ def utc(*args):
 # ---- the switch ------------------------------------------------------------------------------
 
 def test_switch_on_and_off(monkeypatch, orchestrator_decides_off):
-    assert choose.is_on() is True
-    monkeypatch.delenv("RELATE_SWITCHES_ON")
     assert choose.is_on() is False
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "orchestrator_decides")
+    assert choose.is_on() is True
 
 
 # ---- stop_time -------------------------------------------------------------------------------
