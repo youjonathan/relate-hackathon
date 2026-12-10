@@ -691,7 +691,6 @@
     if (!App.switchOn('research') || S.mode !== 'read' || !sc || !Array.isArray(sc.lines)) return '';
     var asked = U.askedLines(sc);
     if (!asked.length) return '';
-    if (sc.event && App.queue) App.queue.moment('writeup', { key: sc.event });   // the queue opens once for this event (queue.js; goes with the panel)
     var mine = S.queue && Array.isArray(S.queue.items) ? S.queue.items.filter(function (i) { return i.kind === 'judgment' && i.line; }) : null;   // this person's own waiting things
     var waiting = mine ? mine.length : asked.filter(function (l) { return l.waiting; }).length;
     var first = mine && mine.length ? mine[0].line.id : (asked.filter(function (l) { return l.waiting; })[0] || {}).id;

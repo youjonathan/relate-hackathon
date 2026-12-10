@@ -211,8 +211,8 @@ def test_a_route_that_sorts_answers_its_last_good_answer_when_the_store_keeps_ch
 
 APP = ROOT / "src" / "gatekeeper" / "app"
 SCREENS = ("graph", "product", "change", "helpers", "new", "notes", "demo", "event", "agents", "rights", "research", "question", "video")
-STATIC = {"index.html": "text/html", "look.css": "text/css", "app.js": "text/javascript", "invite.js": "text/javascript", "invite.css": "text/css", "queue.js": "text/javascript",
-          "queue.css": "text/css", "talk-record.js": "text/javascript", "talk-record.css": "text/css",
+STATIC = {"index.html": "text/html", "look.css": "text/css", "app.js": "text/javascript", "invite.js": "text/javascript", "invite.css": "text/css",
+          "talk-record.js": "text/javascript", "talk-record.css": "text/css",
           "talk-chat.js": "text/javascript", "talk-chat.css": "text/css", "talk-dock.js": "text/javascript", "talk-dock.css": "text/css",
           **{f"screen-{n}.js": "text/javascript" for n in SCREENS},
           **{f"screen-{n}.css": "text/css" for n in SCREENS if n != "graph"}}
@@ -498,7 +498,7 @@ def test_each_hash_shows_its_screen_and_lights_its_row(STUBS):
         assert lit(out) == ([row] if row else []), (hash_, lit(out))
         assert ('class="split"' in out["screen"]) == (screen == "graph"), hash_
         if screen != "graph":
-            assert "This screen is not built yet." in out["screen"], hash_
+            assert out["screen"] == "", hash_
     names = {"#/product": "Product", "#/change/v": "How it got here", "#/helpers": "AI helpers",
              "#/new": "New change", "#/notes": "Notes"}
     for hash_, word in names.items():
@@ -650,7 +650,7 @@ def test_an_answer_may_be_a_list_used_one_per_fetch_and_post_paths_answer_with_a
 def test_a_data_go_click_navigates_and_the_stub_shows_its_screen(STUBS):
     out = run_app({"steps": [{"click": "#/notes"}]}, *STUBS)
     assert out["hash"] == "#/notes" and lit(out) == ["#/notes"]
-    assert "This screen is not built yet." in out["screen"]
+    assert out["screen"] == ""
     out = run_app({"hash": "#/notes", "steps": [{"click": "#/graph"}]}, *STUBS)
     assert out["hash"] == "#/graph" and lit(out) == ["#/graph"] and 'class="split"' in out["screen"]
 
@@ -672,14 +672,14 @@ def test_top_rights_new_change_goes_to_new_on_every_screen(STUBS):
     assert out["hash"] == "#/new" and lit(out) == ["#/notes"] and "Notes" in out["tb"] and "New change" in out["tb"]
 
 
-def test_each_stub_shows_the_frame_its_top_bar_and_the_not_built_line(STUBS):
+def test_each_stub_shows_the_frame_its_top_bar_and_an_empty_screen(STUBS):
     tops = {"#/product": "Product", "#/change/v": "How it got here", "#/helpers": "AI helpers",
             "#/new": "New change", "#/notes": "Notes"}
     for hash_, word in tops.items():
         out = run_app({"hash": hash_}, *STUBS)
         assert 'class="ws"' in out["sb"] and "Synced across" in out["sb"], hash_   # the frame
         assert f"<span>{word}</span>" in out["tb"], hash_
-        assert out["screen"] == '<div class="nb note">This screen is not built yet.</div>', hash_
+        assert out["screen"] == "", hash_
     assert "Notes</span><span class=\"sep\">›</span><span>New change</span>" in run_app({"hash": "#/new"}, *STUBS)["tb"]
 
 

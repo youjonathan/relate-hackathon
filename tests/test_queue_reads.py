@@ -273,7 +273,6 @@ def test_the_page_server_answers_the_queue_and_keeps_the_seen_mark(world):
         assert page.post("/api/queue/seen", {"dismiss": f"suggestion:{REPORT}:0"})[1]["count"] == 4
         assert page.post("/api/queue/seen", {"dismiss": f"suggestion:{REPORT}:0"})[0] == 404
         assert page.post("/api/queue/seen", {"moment": "later", "key": "x"})[0] == 400
-        assert page.get("/app/queue.js")[0] == 200 and page.get("/app/queue.css")[0] == 200
     finally:
         page.stop()
     quiet = Page(world.laptop, free_port(), person=None)

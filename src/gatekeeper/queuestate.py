@@ -7,7 +7,7 @@ not yet confirmed, a note kept on this laptop because it names people. Nothing h
 
 Writing: the little a person's own answers need is kept per person on this laptop in `DIR/queue/<person>.json`
 (never a record, never synced): when they last looked, which items were asked, which they dismissed or opened, and
-which moments already opened the panel. `QueueWrites.seen` is the one write (`POST /api/queue/seen`).
+which moments were already kept. `QueueWrites.seen` is the one write (`POST /api/queue/seen`).
 """
 
 import hashlib
@@ -247,9 +247,9 @@ def _question_items(questions: dict | None, copy_dir) -> list[dict]:
 
 def _raised_items(questions: dict | None, copy_dir) -> list[dict]:
     """One item for each raised clash nobody has asked a question from (`questions` is `questionstate.read`'s answer,
-    its `raised` list), only with the `queue` and the `questions` switches both on. Its id names the raise."""
+    its `raised` list), only with the `questions` switch on. Its id names the raise."""
     from . import switches
-    if not questions or not (switches.on("questions", copy_dir) and switches.on("queue", copy_dir)):
+    if not questions or not switches.on("questions", copy_dir):
         return []
     out = []
     for r in questions.get("raised") or []:
@@ -394,7 +394,7 @@ class QueueWrites:
     def seen(self, body: dict) -> tuple[int, dict]:
         """The body is any of: `{}` or `{"seen": true}` (they have looked now: the time and the items asked are kept),
         `{"dismiss": id}` (leave the item for good), `{"opened": id}` (they opened where it is answered), or
-        `{"moment": name, "key": text}` (the moment opened the panel: `event` and `report` keep the newest event or
+        `{"moment": name, "key": text}` (a moment, kept once: `event` and `report` keep the newest event or
         report id, `cut` and `writeup` add a draft or an event id). Answers 200 with the queue's new answer."""
         from .appwrites import WriteError   # here, not at the top: appwrites reads through pagedata, which imports this module
         if self.person is None:
