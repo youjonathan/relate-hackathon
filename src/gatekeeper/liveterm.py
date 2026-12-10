@@ -337,11 +337,19 @@ class Session:
         except Closed:
             pass
 
-    def close_socket(self, code=1000):
+    def close_socket(self, code=1000, drain=False):
         try:
             self._raw(frame(8, struct.pack(">H", code)))
         except Closed:
             pass
+        if drain:   # let the sender finish, so the close frame is not lost to a reset
+            try:
+                self.conn.shutdown(socket.SHUT_WR)
+                end = time.monotonic() + 2
+                while time.monotonic() < end and select.select([self.conn], [], [], 0.2)[0] and self.conn.recv(65536):
+                    pass
+            except (OSError, ValueError):
+                pass
         self.dead.set()
         try:
             self.conn.shutdown(socket.SHUT_RDWR)
@@ -560,7 +568,7 @@ class Session:
                         if isinstance(msg, dict):
                             self.message(msg)
         except Protocol as e:
-            self.close_socket(e.code)
+            self.close_socket(e.code, drain=True)
 
     def finish(self):
         self.end()

@@ -137,7 +137,10 @@ class Client:
             head += bytes([0x80 | 126]) + struct.pack(">H", n)
         else:
             head += bytes([0x80 | 127]) + struct.pack(">Q", n)
-        self.sock.sendall(head + mask + bytes(b ^ mask[i % 4] for i, b in enumerate(payload)))
+        try:
+            self.sock.sendall(head + mask + bytes(b ^ mask[i % 4] for i, b in enumerate(payload)))
+        except OSError:
+            pass   # the server may close on the header of a refused frame
 
     def send(self, obj):
         self.send_frame(1, json.dumps(obj).encode())
