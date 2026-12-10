@@ -94,7 +94,7 @@ def ran(marker) -> list[str]:
 
 def scene_tested(tworld, clock, steps=(S1, S2), cloud_steps=(), change=True):
     """The laptop with a demo of four steps; this laptop has a result for each of `steps`, the cloud copy one for
-    each of `cloud_steps`; then (with `change`) a signed change adds a part under the calendar, the shift tables and
+    each of `cloud_steps`; then (with `change`) a signed change adds a part under the background saver, the history and
     the reports, so each of those three steps has a reason to be tested again. Every copy is closed."""
     laptop = scene(tworld, clock, runs=())
     cloud = tworld.open(tworld.cloud)
@@ -230,7 +230,7 @@ def test_a_change_signed_while_up_runs_runs_the_test_straight_away(tworld, clock
     time.sleep(1.0)
     assert ran(marker) == []  # nothing has changed under any step
     text = v2_text((), adds=[(NEW, CAL, "New view")])
-    answer = up.call({"op": "change", "person": test_changes.MAYA, "statement": text,
+    answer = up.call({"op": "change", "person": test_changes.JONATHAN, "statement": text,
                       "assertion": tworld.sign(text), "credential": tworld.credential()})
     assert answer["outcome"]["outcome"] == "accepted", answer
     wait_for(lambda: ran(marker), "the test to run after the change (the timer is 60 s)", timeout=25)
@@ -259,7 +259,7 @@ def test_a_result_that_cannot_be_recorded_does_not_run_the_test_again_until_a_ne
     # a new reason: another signed change under the step
     text = v2_text((), adds=[("choice-laptop-new4", CAL, "Yet another view")], version="version-laptop-v3",
                    replaces="version-laptop-v2")
-    answer = up.call({"op": "change", "person": test_changes.MAYA, "statement": text,
+    answer = up.call({"op": "change", "person": test_changes.JONATHAN, "statement": text,
                       "assertion": tworld.sign(text), "credential": tworld.credential()})
     assert answer["outcome"]["outcome"] == "accepted", answer
     wait_for(lambda: len(ran(marker)) == 2, "the test to run for the new reason")
@@ -413,7 +413,7 @@ def test_with_two_ideas_each_with_a_current_demo_the_tests_of_both_run(tworld, c
     scene_tested(tworld, clock, steps=(S1,), change=False)
     laptop = tworld.open(tworld.laptop)
     clock.t = "2026-11-28T11:41:00Z"
-    other = build_statement(test_changes.MAYA, "laptop", "version-laptop-v9", "idea-laptop-i2", "another app", "r", "", (), (),
+    other = build_statement(test_changes.JONATHAN, "laptop", "version-laptop-v9", "idea-laptop-i2", "another app", "r", "", (), (),
                             [(OTHER, "version-laptop-v9", "Other part")], "Other idea")
     assert tworld.submit(laptop, other).outcome == "accepted"
     steps = steps_text(demo_id="demo-laptop-d9", steps=[(T1, [OTHER], "Open the other part")], idea="idea-laptop-i2")
@@ -423,7 +423,7 @@ def test_with_two_ideas_each_with_a_current_demo_the_tests_of_both_run(tworld, c
     clock.t = "2026-11-28T12:00:00Z"
     text = v2_text((), adds=[(NEW, CAL, "New view")])
     assert tworld.submit(laptop, text).outcome == "accepted"
-    more = build_statement(test_changes.MAYA, "laptop", "version-laptop-v10", "idea-laptop-i2", "another app", "r", "version-laptop-v9",
+    more = build_statement(test_changes.JONATHAN, "laptop", "version-laptop-v10", "idea-laptop-i2", "another app", "r", "version-laptop-v9",
                            ["choice-laptop-other"], (), [("choice-laptop-other2", OTHER, "More of it")])
     assert tworld.submit(laptop, more).outcome == "accepted"
     tworld.close_all()

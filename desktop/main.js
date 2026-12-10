@@ -573,7 +573,7 @@ ipcMain.handle('relate:confirm', async (e, draftId, shownText) => {
 
 // The hidden Confirm-window self-test (unpackaged only): RELATE_DESKTOP_SELFTEST_CONFIRM_PORT is a stand-in page server
 // (desktop/test/standin/pageserver.js) and RELATE_DESKTOP_SELFTEST_CONFIRM_STATEMENT the statement file it serves. It runs the
-// confirmer's whole path against it with a fixed identity (maya-gh, aaaa bbbb cccc dddd), opens the hidden offscreen
+// confirmer's whole path against it with a fixed identity (jonathan-gh, aaaa bbbb cccc dddd), opens the hidden offscreen
 // Confirm window, takes a picture of it at the top (RELATE_DESKTOP_SELFTEST, as .png) and at the end (-end.png), reads
 // whether Confirm is enabled at each point, and answers Cancel by clicking the page's Cancel button.
 async function selfTestConfirm() {
@@ -584,7 +584,7 @@ async function selfTestConfirm() {
   const shot = async (file) => { fs.writeFileSync(file, (await confirmWin.webContents.capturePage()).toPNG()); };
   const end = selfTestPath.replace(/\.png$/, '') + '-end.png';
   const c = confirm.createConfirmer({
-    state: () => ({ request: confirm.makePageClient(port), identity: { login: 'maya-gh', fingerprint: 'aaaa bbbb cccc dddd' }, person: 'maya' }),
+    state: () => ({ request: confirm.makePageClient(port), identity: { login: 'jonathan-gh', fingerprint: 'aaaa bbbb cccc dddd' }, person: 'jonathan' }),
     sign: () => { throw new Error('the self-test never signs'); },
     showConfirm: async (view) => {
       const answered = showConfirmWindow(view);

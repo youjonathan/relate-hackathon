@@ -6,7 +6,7 @@ import re
 from test_screen_product import text
 from test_screen_talk import TID, go, click, posts, talk, turn
 
-ASK = {"title": "Which sign-up way first?", "options": ["Text", "Email"], "under": "", "idea": "idea-maya-1"}
+ASK = {"title": "Which paste way first?", "options": ["Keyboard", "Share sheet"], "under": "", "idea": "idea-jonathan-1"}
 CALL = {"class": "taste", "label": "Taste", "ask": ASK}
 QPATH = "/api/questions/drafts"
 DRAFT = {"$status": 201, "$body": {"ok": True, "id": "version-laptop-draft", "statement": json.dumps({"what": "change"})}}
@@ -26,8 +26,8 @@ def test_each_part_shows_when_its_key_is_set_and_not_otherwise():
             assert w not in s
     s = text(screen(team_call={"class": "taste", "label": "Taste", "ask": None}))
     assert "The team’s call: Taste." in s and "Ask the team" not in s
-    s = text(screen(decided={"chose": "Text first", "why": "Most volunteers have phones.", "line": "x"}))
-    assert "Decided by All-Nighter: Text first. Anyone on the team can overturn it." in s and "Why: Most volunteers have phones." in s
+    s = text(screen(decided={"chose": "Keyboard first", "why": "Most people paste while typing.", "line": "x"}))
+    assert "Decided by All-Nighter: Keyboard first. Anyone on the team can overturn it." in s and "Why: Most people paste while typing." in s
     s = text(screen(decided_problem="The log is full."))
     assert "All-Nighter’s choice could not be written down: The log is full." in s
 
@@ -35,7 +35,7 @@ def test_each_part_shows_when_its_key_is_set_and_not_otherwise():
 def test_the_ask_block_shows_title_options_and_button():
     s = screen(team_call=CALL)
     t = text(s)
-    assert "Which sign-up way first?" in t and "Text" in t and "Email" in t and s.count('data-tk="askteam"') == 1
+    assert "Which paste way first?" in t and "Keyboard" in t and "Share sheet" in t and s.count('data-tk="askteam"') == 1
     assert "Ask the team" in t
 
 
@@ -45,11 +45,11 @@ def test_the_click_posts_the_draft_confirms_it_and_shows_the_success_line():
              steps=[SIGN_OK, click("askteam", turn=TID), GET_SIGNED])
     assert posts(out)[0][0] == QPATH
     body = [b for p, b in posts(out) if p == QPATH][0]
-    assert body == {"talk_turn": TID, "ask": {"title": ASK["title"], "options": ASK["options"], "under": ""}, "idea": "idea-maya-1",
+    assert body == {"talk_turn": TID, "ask": {"title": ASK["title"], "options": ASK["options"], "under": ""}, "idea": "idea-jonathan-1",
                     "sentence": "Open question: " + ASK["title"], "reason": "Asked in Talk: “" + "Q" * 200 + "”"}
     assert out["steps"][-1]["value"][0][0] == "version-laptop-draft"
     s = out["screen"]
-    assert "Asked the team: “Which sign-up way first?”." in text(s) and 'data-tk="askteam"' not in s
+    assert "Asked the team: “Which paste way first?”." in text(s) and 'data-tk="askteam"' not in s
 
 
 def test_a_422_shows_the_servers_line_and_the_button_comes_back():

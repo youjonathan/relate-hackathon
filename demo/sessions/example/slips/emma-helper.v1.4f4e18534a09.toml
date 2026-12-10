@@ -1,7 +1,7 @@
-helper = "priya-helper"
+helper = "emma-helper"
 version = 1
-key = "/LtTu3BNP2WyO8Ao6SRBq3U1TmBzx7DOllQER+vxX4o="
-copy = "priya"
+key = "5Is9x0Csx0sZJ2B0Wf9x8CxiXdgwPOSxwTXponNjDJc="
+copy = "emma"
 allow = [
   "add Work (title)",
   "add File (path)",
@@ -17,6 +17,9 @@ allow = [
   "link Agent SAID SaidBack",
   "link SaidBack OF Version",
   "link Agent WORKS_FOR Person",
+  "add Decided (chose, why, over, type, at)",
+  "link Agent DECIDED Decided",
+  "link Decided ABOUT Work",
   "add ResearchNote (title, summary, address, sha256, read, at)",
   "link Agent NOTED ResearchNote",
   "link Person NOTED ResearchNote",

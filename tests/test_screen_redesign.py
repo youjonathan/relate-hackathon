@@ -78,7 +78,7 @@ def test_the_events_rule_sources_and_small_print_are_in_the_right_column():
     s = run_app(event_spec(), "screen-event.js")["screen"]
     main, side = s.split('<aside class="ev-side">')
     t_side, t_main = text(side), text(main)
-    assert "Where the rules came from" in t_side and "About this event" in t_side and "Made by Maya" in t_side and "The page says" in t_side
+    assert "Where the rules came from" in t_side and "About this event" in t_side and "Made by Jonathan" in t_side and "The page says" in t_side
     assert "Where the rules came from" not in t_main and "Made by" not in t_main and "Scoring lines" in t_main
 
 

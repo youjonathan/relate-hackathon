@@ -29,7 +29,7 @@ def person_env(tmp_path):
     home = tmp_path / "home"
     home.mkdir()
     (home / ".gitconfig").write_text("[credential]\n\thelper = store\n")
-    (home / ".git-credentials").write_text("http://maya:hunter2@127.0.0.1\n")
+    (home / ".git-credentials").write_text("http://jonathan:hunter2@127.0.0.1\n")
     return {"PATH": "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin", "HOME": str(home), "GIT_CONFIG_NOSYSTEM": "1",
             "SSH_AUTH_SOCK": "/tmp/agent.sock", "GH_TOKEN": "g1", "GITHUB_TOKEN": "g2", "GH_ENTERPRISE_TOKEN": "g3",
             "GITHUB_ENTERPRISE_TOKEN": "g4", "GIT_ASKPASS": "/bin/true", "SSH_ASKPASS": "/bin/true"}
@@ -106,7 +106,7 @@ def make_repo(folder, env):
 def test_a_push_over_the_web_fails_without_asking_and_sends_no_password(person_env, tmp_path, web_remote):
     url, seen = web_remote
     host = url.split("//")[1].split("/")[0]
-    (tmp_path / "home" / ".git-credentials").write_text(f"http://maya:hunter2@{host}\n")
+    (tmp_path / "home" / ".git-credentials").write_text(f"http://jonathan:hunter2@{host}\n")
     make_repo(tmp_path / "repo", person_env)
     # the control: the person's own environment does send the stored password
     run_git("push", url, "main", cwd=tmp_path / "repo", env=person_env)

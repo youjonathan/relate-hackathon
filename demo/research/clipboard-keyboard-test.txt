@@ -1,0 +1,8 @@
+Made up for the saved example; not a real page.
+Test run of Clipboard's keyboard row (made-up output for the saved example)
+$ python -m pytest tests/test_keyboard.py -v
+tests/test_keyboard.py::test_row_shows_the_latest_three_copies PASSED
+tests/test_keyboard.py::test_tap_pastes_the_copy PASSED
+tests/test_keyboard.py::test_pinned_copy_stays_first PASSED
+3 passed in 0.41s
+There is no test file for the laptop link (tests/test_laptop_link.py does not exist).

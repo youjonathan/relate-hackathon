@@ -189,9 +189,9 @@ Keys, exactly: `what` (`rights`), `person`, `copy`, `rights`, `replaces`, `lines
 - `bash`: 0 to 30 entries `"<class key>|<name>|<test>|<regex>"` (the regex is what follows the third bar and may hold `|`); `tools`: 0 to 30 entries `"<class key>|<name>|<regex>"`. The class key is one of the four. A name is 1 to 40 characters of `a-z`, `0-9` and `-`, and is used once in its class across both lists. `test` is `""`, `remote-public`, `other-repo` or `outside-folder`. A regex is as the matching section says (compiles, 1 to 300 characters, not matching the empty string).
 - As saved: a RightsClass's `bash` is a JSON text of its `[name, test, regex]` entries in the statement's order, and its `tools` of its `[name, regex]` entries; each at most 2,000 characters, or the statement is refused when built ("too long to keep"). `line_order` and `class_order` are JSON texts of the new ids.
 
-**Canonical text.** Build it from a starter copy or from the rights in force with the person's changes. Keys are sorted by `canonical_statement`, so the text starts `{"bash":[...],"classes":[...],"copy":"laptop","lines":[...],"person":"maya","replaces":"","rights":"rights-laptop-r1","tools":[...],"what":"rights"}`. A short statement showing the shape (the real one always holds all 14 lines and all 4 classes; this one is cut for the page, and the real shape is checked by `tests/test_rights_shapes.py`):
+**Canonical text.** Build it from a starter copy or from the rights in force with the person's changes. Keys are sorted by `canonical_statement`, so the text starts `{"bash":[...],"classes":[...],"copy":"laptop","lines":[...],"person":"jonathan","replaces":"","rights":"rights-laptop-r1","tools":[...],"what":"rights"}`. A short statement showing the shape (the real one always holds all 14 lines and all 4 classes; this one is cut for the page, and the real shape is checked by `tests/test_rights_shapes.py`):
 ```
-{"bash":["send|mail-command||(?:mail|mailx|sendmail|msmtp|mutt|swaks)\\b"],"classes":["publish|person|public","send|ai|public","spend|person|money","delete|person|"],"copy":"laptop","lines":["idea|person|Idea,Event,ScoringLine,RequiredItem,LineKinds,Answers,Mark|The idea and what the project is, and the contest's own facts ...","judgment|person|Judgment|The judgment lines of the rubric ..."],"person":"maya","replaces":"","rights":"rights-laptop-r1","tools":["send|mcp-send|mcp__[\\w-]*?(?:slack|discord)[\\w-]*?__(?:send|post)\\w*"],"what":"rights"}
+{"bash":["send|mail-command||(?:mail|mailx|sendmail|msmtp|mutt|swaks)\\b"],"classes":["publish|person|public","send|ai|public","spend|person|money","delete|person|"],"copy":"laptop","lines":["idea|person|Idea,Event,ScoringLine,RequiredItem,LineKinds,Answers,Mark|The idea and what the project is, and the contest's own facts ...","judgment|person|Judgment|The judgment lines of the rubric ..."],"person":"jonathan","replaces":"","rights":"rights-laptop-r1","tools":["send|mcp-send|mcp__[\\w-]*?(?:slack|discord)[\\w-]*?__(?:send|post)\\w*"],"what":"rights"}
 ```
 
 ### `ask answer`
@@ -201,7 +201,7 @@ Keys, exactly: `what` (`ask answer`), `person`, `copy`, `askanswer`, `ask`, `ans
 - Nobody but a person writes it: an AI never answers an ask, and the screen's three buttons are the whole of the writing. Nothing in this piece lets a helper answer.
 
 ```
-{"answer":"once","ask":"ask-laptop-3f9a1c0be7d24a55","askanswer":"askanswer-laptop-a1","copy":"laptop","person":"maya","replaces":"","what":"ask answer","words":""}
+{"answer":"once","ask":"ask-laptop-3f9a1c0be7d24a55","askanswer":"askanswer-laptop-a1","copy":"laptop","person":"jonathan","replaces":"","what":"ask answer","words":""}
 ```
 
 **For the screens build.** Their signing route calls `rights.facts(store, st)` and `rights.check_facts` for these two statements (and `rights.starter_problem` before a rights statement is signed), never `store.demo_facts`, which cannot read them.

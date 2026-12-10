@@ -4,37 +4,37 @@
   {
    "id": "agent-big-00",
    "kind": "Agent",
-   "name": "maya-opencode"
+   "name": "jonathan-opencode"
   },
   {
    "id": "agent-big-01",
    "kind": "Agent",
-   "name": "priya-claude"
+   "name": "emma-claude"
   },
   {
    "id": "agent-big-02",
    "kind": "Agent",
-   "name": "priya-claude-2"
+   "name": "emma-claude-2"
   },
   {
    "id": "agent-big-03",
    "kind": "Agent",
-   "name": "theo-codex-1"
+   "name": "matthew-codex-1"
   },
   {
    "id": "agent-big-04",
    "kind": "Agent",
-   "name": "theo-codex-2"
+   "name": "matthew-codex-2"
   },
   {
    "id": "agent-big-05",
    "kind": "Agent",
-   "name": "Dana's Claude Code helper for texts"
+   "name": "Dana's Claude Code helper for paste"
   },
   {
    "id": "agent-big-06",
    "kind": "Agent",
-   "name": "Dana's second Claude Code helper (texts)"
+   "name": "Dana's second Claude Code helper (paste)"
   },
   {
    "id": "agent-big-07",
@@ -64,42 +64,42 @@
   {
    "id": "choice-p01",
    "kind": "Choice",
-   "name": "Calendar view"
+   "name": "Copy catching"
   },
   {
    "id": "choice-p02",
    "kind": "Choice",
-   "name": "Drag-to-swap"
+   "name": "Copy pop-ups"
   },
   {
    "id": "choice-p03",
    "kind": "Choice",
-   "name": "Google sign-in"
+   "name": "Sign in by key"
   },
   {
    "id": "choice-p04",
    "kind": "Choice",
-   "name": "Reminders"
+   "name": "Sync link"
   },
   {
    "id": "choice-p05",
    "kind": "Choice",
-   "name": "Shift tables"
+   "name": "Copy history"
   },
   {
    "id": "choice-p06",
    "kind": "Choice",
-   "name": "Dashboard"
+   "name": "Pin board"
   },
   {
    "id": "choice-p07",
    "kind": "Choice",
-   "name": "Texts"
+   "name": "Paste"
   },
   {
    "id": "choice-p08",
    "kind": "Choice",
-   "name": "Text reply handling for volunteers"
+   "name": "Tap to paste a copy from the panel"
   },
   {
    "id": "choice-p09",
@@ -109,52 +109,52 @@
   {
    "id": "choice-p10",
    "kind": "Choice",
-   "name": "Food bank partner list"
+   "name": "List of linked devices"
   },
   {
    "id": "choice-p11",
    "kind": "Choice",
-   "name": "Weekly email digest for organizers"
+   "name": "Weekly email digest of past copies"
   },
   {
    "id": "choice-p12",
    "kind": "Choice",
-   "name": "Sign-up form for first-time volunteers"
+   "name": "Setup screen for first-time copy users"
   },
   {
    "id": "choice-p13",
    "kind": "Choice",
-   "name": "Car pool matching"
+   "name": "Share your copies"
   },
   {
    "id": "choice-p14",
    "kind": "Choice",
-   "name": "Phone number checks"
+   "name": "No passwords needed"
   },
   {
    "id": "choice-p15",
    "kind": "Choice",
-   "name": "Shift swap by text"
+   "name": "Pin using the keys"
   },
   {
    "id": "choice-p16",
    "kind": "Choice",
-   "name": "Volunteer hours report for the school"
+   "name": "Weekly report of what you have copied"
   },
   {
    "id": "choice-p17",
    "kind": "Choice",
-   "name": "Map of the food bank rooms"
+   "name": "Menu-bar list on a Macbook"
   },
   {
    "id": "choice-p18",
    "kind": "Choice",
-   "name": "Shared calendar export"
+   "name": "Export history to file"
   },
   {
    "id": "choice-p19",
    "kind": "Choice",
-   "name": "Language choice (English and Spanish)"
+   "name": "Dark mode for the keyboard row window"
   },
   {
    "id": "choice-p20",
@@ -162,19 +162,19 @@
    "name": "Backups"
   },
   {
-   "id": "file-app.py",
+   "id": "file-clipboard.py",
    "kind": "File",
-   "name": "app.py"
+   "name": "clipboard.py"
   },
   {
-   "id": "file-dates.py",
+   "id": "file-copied.py",
    "kind": "File",
-   "name": "dates.py"
+   "name": "copied.py"
   },
   {
-   "id": "file-texts.py",
+   "id": "file-keyboard.swift",
    "kind": "File",
-   "name": "texts.py"
+   "name": "keyboard.swift"
   },
   {
    "id": "heard-big-00",
@@ -239,12 +239,12 @@
   {
    "id": "idea-big",
    "kind": "Idea",
-   "name": "Shift Match"
+   "name": "Clipboard"
   },
   {
    "id": "person-big",
    "kind": "Person",
-   "name": "maya"
+   "name": "jonathan"
   },
   {
    "id": "version-big-4",
@@ -259,62 +259,62 @@
   {
    "id": "work-big-00",
    "kind": "Work",
-   "name": "Calendar view"
+   "name": "Copy catching"
   },
   {
    "id": "work-big-01",
    "kind": "Work",
-   "name": "Drag-to-swap"
+   "name": "Copy pop-ups"
   },
   {
    "id": "work-big-02",
    "kind": "Work",
-   "name": "Dashboard"
+   "name": "Pin board"
   },
   {
    "id": "work-big-03",
    "kind": "Work",
-   "name": "Google sign-in"
+   "name": "Sign in by key"
   },
   {
    "id": "work-big-04",
    "kind": "Work",
-   "name": "Shift tables"
+   "name": "Copy history"
   },
   {
    "id": "work-big-05",
    "kind": "Work",
-   "name": "Texts"
+   "name": "Paste"
   },
   {
    "id": "work-big-06",
    "kind": "Work",
-   "name": "Text reply handling for volunteers"
+   "name": "Tap to paste a copy from the panel"
   },
   {
    "id": "work-big-07",
    "kind": "Work",
-   "name": "Shift swap by text"
+   "name": "Pin using the keys"
   },
   {
    "id": "work-big-08",
    "kind": "Work",
-   "name": "Reminders"
+   "name": "Sync link"
   },
   {
    "id": "work-big-09",
    "kind": "Work",
-   "name": "Volunteer hours report for the school"
+   "name": "Weekly report of what you have copied"
   },
   {
    "id": "work-big-10",
    "kind": "Work",
-   "name": "Sign-up form for first-time volunteers"
+   "name": "Setup screen for first-time copy users"
   },
   {
    "id": "work-big-11",
    "kind": "Work",
-   "name": "Language choice (English and Spanish)"
+   "name": "Dark mode for the keyboard row window"
   },
   {
    "id": "work-big-x0",
@@ -324,7 +324,7 @@
   {
    "id": "work-big-x1",
    "kind": "Work",
-   "name": "Map of the food bank rooms"
+   "name": "Menu-bar list on a Macbook"
   }
  ],
  "links": [
@@ -761,7 +761,7 @@
   {
    "from": "work-big-02",
    "link": "CHANGED",
-   "to": "file-app.py"
+   "to": "file-clipboard.py"
   },
   {
    "from": "work-big-03",
@@ -771,7 +771,7 @@
   {
    "from": "work-big-03",
    "link": "CHANGED",
-   "to": "file-app.py"
+   "to": "file-clipboard.py"
   },
   {
    "from": "work-big-04",
@@ -786,7 +786,7 @@
   {
    "from": "work-big-05",
    "link": "CHANGED",
-   "to": "file-texts.py"
+   "to": "file-keyboard.swift"
   },
   {
    "from": "work-big-06",
@@ -801,7 +801,7 @@
   {
    "from": "work-big-07",
    "link": "CHANGED",
-   "to": "file-texts.py"
+   "to": "file-keyboard.swift"
   },
   {
    "from": "work-big-08",
@@ -816,7 +816,7 @@
   {
    "from": "work-big-09",
    "link": "CHANGED",
-   "to": "file-dates.py"
+   "to": "file-copied.py"
   },
   {
    "from": "work-big-10",
@@ -826,7 +826,7 @@
   {
    "from": "work-big-10",
    "link": "CHANGED",
-   "to": "file-dates.py"
+   "to": "file-copied.py"
   },
   {
    "from": "work-big-11",
@@ -872,7 +872,7 @@
    "heard_at": "2026-11-28T11:02:07Z",
    "helper": "agent-big-00",
    "lit": true,
-   "name": "maya-opencode",
+   "name": "jonathan-opencode",
    "path": {
     "items": [
      {
@@ -883,17 +883,17 @@
      {
       "id": "choice-p01",
       "kind": "Choice",
-      "name": "Calendar view"
+      "name": "Copy catching"
      },
      {
       "id": "work-big-00",
       "kind": "Work",
-      "name": "Calendar view"
+      "name": "Copy catching"
      },
      {
       "id": "agent-big-00",
       "kind": "Agent",
-      "name": "maya-opencode"
+      "name": "jonathan-opencode"
      }
     ],
     "links": [
@@ -920,7 +920,7 @@
    "heard_at": "2026-11-28T11:02:07Z",
    "helper": "agent-big-01",
    "lit": true,
-   "name": "priya-claude",
+   "name": "emma-claude",
    "path": {
     "items": [
      {
@@ -931,22 +931,22 @@
      {
       "id": "choice-p01",
       "kind": "Choice",
-      "name": "Calendar view"
+      "name": "Copy catching"
      },
      {
       "id": "choice-p02",
       "kind": "Choice",
-      "name": "Drag-to-swap"
+      "name": "Copy pop-ups"
      },
      {
       "id": "work-big-01",
       "kind": "Work",
-      "name": "Drag-to-swap"
+      "name": "Copy pop-ups"
      },
      {
       "id": "agent-big-01",
       "kind": "Agent",
-      "name": "priya-claude"
+      "name": "emma-claude"
      }
     ],
     "links": [
@@ -978,7 +978,7 @@
    "heard_at": "2026-11-28T11:02:07Z",
    "helper": "agent-big-02",
    "lit": true,
-   "name": "priya-claude-2",
+   "name": "emma-claude-2",
    "path": {
     "items": [
      {
@@ -989,27 +989,27 @@
      {
       "id": "choice-p03",
       "kind": "Choice",
-      "name": "Google sign-in"
+      "name": "Sign in by key"
      },
      {
       "id": "work-big-03",
       "kind": "Work",
-      "name": "Google sign-in"
+      "name": "Sign in by key"
      },
      {
-      "id": "file-app.py",
+      "id": "file-clipboard.py",
       "kind": "File",
-      "name": "app.py"
+      "name": "clipboard.py"
      },
      {
       "id": "work-big-02",
       "kind": "Work",
-      "name": "Dashboard"
+      "name": "Pin board"
      },
      {
       "id": "agent-big-02",
       "kind": "Agent",
-      "name": "priya-claude-2"
+      "name": "emma-claude-2"
      }
     ],
     "links": [
@@ -1026,12 +1026,12 @@
      {
       "from": "work-big-03",
       "link": "CHANGED",
-      "to": "file-app.py"
+      "to": "file-clipboard.py"
      },
      {
       "from": "work-big-02",
       "link": "CHANGED",
-      "to": "file-app.py"
+      "to": "file-clipboard.py"
      },
      {
       "from": "agent-big-02",
@@ -1046,7 +1046,7 @@
    "heard_at": null,
    "helper": "agent-big-03",
    "lit": false,
-   "name": "theo-codex-1",
+   "name": "matthew-codex-1",
    "path": {
     "items": [
      {
@@ -1057,17 +1057,17 @@
      {
       "id": "choice-p03",
       "kind": "Choice",
-      "name": "Google sign-in"
+      "name": "Sign in by key"
      },
      {
       "id": "work-big-03",
       "kind": "Work",
-      "name": "Google sign-in"
+      "name": "Sign in by key"
      },
      {
       "id": "agent-big-03",
       "kind": "Agent",
-      "name": "theo-codex-1"
+      "name": "matthew-codex-1"
      }
     ],
     "links": [
@@ -1094,7 +1094,7 @@
    "heard_at": "2026-11-28T11:02:07Z",
    "helper": "agent-big-04",
    "lit": true,
-   "name": "theo-codex-2",
+   "name": "matthew-codex-2",
    "path": {
     "items": [
      {
@@ -1105,17 +1105,17 @@
      {
       "id": "choice-p05",
       "kind": "Choice",
-      "name": "Shift tables"
+      "name": "Copy history"
      },
      {
       "id": "work-big-04",
       "kind": "Work",
-      "name": "Shift tables"
+      "name": "Copy history"
      },
      {
       "id": "agent-big-04",
       "kind": "Agent",
-      "name": "theo-codex-2"
+      "name": "matthew-codex-2"
      }
     ],
     "links": [
@@ -1142,7 +1142,7 @@
    "heard_at": "2026-11-28T11:02:07Z",
    "helper": "agent-big-05",
    "lit": true,
-   "name": "Dana's Claude Code helper for texts",
+   "name": "Dana's Claude Code helper for paste",
    "path": {
     "items": [
      {
@@ -1153,27 +1153,27 @@
      {
       "id": "choice-p15",
       "kind": "Choice",
-      "name": "Shift swap by text"
+      "name": "Pin using the keys"
      },
      {
       "id": "work-big-07",
       "kind": "Work",
-      "name": "Shift swap by text"
+      "name": "Pin using the keys"
      },
      {
-      "id": "file-texts.py",
+      "id": "file-keyboard.swift",
       "kind": "File",
-      "name": "texts.py"
+      "name": "keyboard.swift"
      },
      {
       "id": "work-big-05",
       "kind": "Work",
-      "name": "Texts"
+      "name": "Paste"
      },
      {
       "id": "agent-big-05",
       "kind": "Agent",
-      "name": "Dana's Claude Code helper for texts"
+      "name": "Dana's Claude Code helper for paste"
      }
     ],
     "links": [
@@ -1190,12 +1190,12 @@
      {
       "from": "work-big-07",
       "link": "CHANGED",
-      "to": "file-texts.py"
+      "to": "file-keyboard.swift"
      },
      {
       "from": "work-big-05",
       "link": "CHANGED",
-      "to": "file-texts.py"
+      "to": "file-keyboard.swift"
      },
      {
       "from": "agent-big-05",
@@ -1210,7 +1210,7 @@
    "heard_at": null,
    "helper": "agent-big-06",
    "lit": false,
-   "name": "Dana's second Claude Code helper (texts)",
+   "name": "Dana's second Claude Code helper (paste)",
    "path": {
     "items": [
      {
@@ -1221,22 +1221,22 @@
      {
       "id": "choice-p07",
       "kind": "Choice",
-      "name": "Texts"
+      "name": "Paste"
      },
      {
       "id": "choice-p08",
       "kind": "Choice",
-      "name": "Text reply handling for volunteers"
+      "name": "Tap to paste a copy from the panel"
      },
      {
       "id": "work-big-06",
       "kind": "Work",
-      "name": "Text reply handling for volunteers"
+      "name": "Tap to paste a copy from the panel"
      },
      {
       "id": "agent-big-06",
       "kind": "Agent",
-      "name": "Dana's second Claude Code helper (texts)"
+      "name": "Dana's second Claude Code helper (paste)"
      }
     ],
     "links": [
@@ -1279,12 +1279,12 @@
      {
       "id": "choice-p15",
       "kind": "Choice",
-      "name": "Shift swap by text"
+      "name": "Pin using the keys"
      },
      {
       "id": "work-big-07",
       "kind": "Work",
-      "name": "Shift swap by text"
+      "name": "Pin using the keys"
      },
      {
       "id": "agent-big-07",
@@ -1327,17 +1327,17 @@
      {
       "id": "choice-p03",
       "kind": "Choice",
-      "name": "Google sign-in"
+      "name": "Sign in by key"
      },
      {
       "id": "choice-p04",
       "kind": "Choice",
-      "name": "Reminders"
+      "name": "Sync link"
      },
      {
       "id": "work-big-08",
       "kind": "Work",
-      "name": "Reminders"
+      "name": "Sync link"
      },
      {
       "id": "agent-big-08",
@@ -1385,22 +1385,22 @@
      {
       "id": "choice-p12",
       "kind": "Choice",
-      "name": "Sign-up form for first-time volunteers"
+      "name": "Setup screen for first-time copy users"
      },
      {
       "id": "work-big-10",
       "kind": "Work",
-      "name": "Sign-up form for first-time volunteers"
+      "name": "Setup screen for first-time copy users"
      },
      {
-      "id": "file-dates.py",
+      "id": "file-copied.py",
       "kind": "File",
-      "name": "dates.py"
+      "name": "copied.py"
      },
      {
       "id": "work-big-09",
       "kind": "Work",
-      "name": "Volunteer hours report for the school"
+      "name": "Weekly report of what you have copied"
      },
      {
       "id": "agent-big-09",
@@ -1422,12 +1422,12 @@
      {
       "from": "work-big-10",
       "link": "CHANGED",
-      "to": "file-dates.py"
+      "to": "file-copied.py"
      },
      {
       "from": "work-big-09",
       "link": "CHANGED",
-      "to": "file-dates.py"
+      "to": "file-copied.py"
      },
      {
       "from": "agent-big-09",
@@ -1453,12 +1453,12 @@
      {
       "id": "choice-p12",
       "kind": "Choice",
-      "name": "Sign-up form for first-time volunteers"
+      "name": "Setup screen for first-time copy users"
      },
      {
       "id": "work-big-10",
       "kind": "Work",
-      "name": "Sign-up form for first-time volunteers"
+      "name": "Setup screen for first-time copy users"
      },
      {
       "id": "agent-big-10",
@@ -1501,17 +1501,17 @@
      {
       "id": "choice-p12",
       "kind": "Choice",
-      "name": "Sign-up form for first-time volunteers"
+      "name": "Setup screen for first-time copy users"
      },
      {
       "id": "choice-p19",
       "kind": "Choice",
-      "name": "Language choice (English and Spanish)"
+      "name": "Dark mode for the keyboard row window"
      },
      {
       "id": "work-big-11",
       "kind": "Work",
-      "name": "Language choice (English and Spanish)"
+      "name": "Dark mode for the keyboard row window"
      },
      {
       "id": "agent-big-11",

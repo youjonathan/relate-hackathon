@@ -35,7 +35,7 @@ def pk():
 
 @pytest.fixture
 def statement():
-    return canonical_statement({"person": "maya", "sentence": "Drop email login", "goes": ["a", "b"]})
+    return canonical_statement({"person": "jonathan", "sentence": "Drop email login", "goes": ["a", "b"]})
 
 
 def hand_made(pk, statement, *, client=None, auth=None, flags=0x05, rp="localhost"):
@@ -70,7 +70,7 @@ def test_good_assertion_passes(pk, statement):
 
 def test_another_statement_refused(pk, statement):
     a = pk.assertion(statement, ORIGIN)
-    other = canonical_statement({"person": "maya", "sentence": "Keep email login", "goes": ["a", "b"]})
+    other = canonical_statement({"person": "jonathan", "sentence": "Keep email login", "goes": ["a", "b"]})
     refused(other, a, pk, "challenge")
 
 

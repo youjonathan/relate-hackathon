@@ -52,10 +52,10 @@ install_slip(copy, data, keys.sign(owner, data))
 store_helper_key(copy, T.L, hk[0])
 '''
 
-LEFT = {"chose": "The calendar link in reminders", "why": "Reminders go out by text only", "over": "Reminders by text and a calendar link"}
-CHOICE = {"chose": "Text message sign-up first", "why": "Volunteers answer texts within minutes", "over": "Email link sign-up"}
-WORDS = "Add the calendar link back"
-HELPER_FOLDER, HELPER_SESSION, HELPER_TASK = "priya-claude", "1", "Text sign-up"   # the helper session as the saved example shows its helpers
+LEFT = {"chose": "Images; only text and links are saved", "why": "Images made the keyboard row slow to open", "over": "Saving every kind of copy"}
+CHOICE = {"chose": "Copies clear after 8 hours unless pinned", "why": "The Mac's own clipboard history kept copies for up to 8 hours", "over": "Keeping every copy forever"}
+WORDS = "Add images back"
+HELPER_FOLDER, HELPER_SESSION, HELPER_TASK = "emma-claude", "1", "Copy history"   # the helper session as the saved example shows its helpers
 
 
 def say(line):
@@ -172,7 +172,7 @@ def main():
         up_args = [PY, "-m", "gatekeeper", "up", str(laptop), "--shared", str(shared), "--helper", "laptop-helper", "--every", "1"]
         up = start(up_args, stdout=subprocess.DEVNULL, stderr=open(tmp / "up.log", "w"))
         port = free_port()
-        start([PY, "-u", "-m", "gatekeeper.pageserver", str(laptop), "--port", str(port), "--person", "maya"],
+        start([PY, "-u", "-m", "gatekeeper.pageserver", str(laptop), "--port", str(port), "--person", "jonathan"],
               stdout=open(tmp / "pageserver.log", "w"), stderr=subprocess.STDOUT)
         until(lambda: "listening on" in (tmp / "pageserver.log").read_text(), "the page server's listening line")
         until(lambda: (tmp / "laptop" / "gatekeeper.sock").exists(), "up's socket")
@@ -197,10 +197,10 @@ def main():
                 say("== 1. a fresh team copy, the passkey, a first version with parts")
                 page.goto(base + "#/new")
                 page.wait_for_selector('[data-f="name"]')
-                page.fill('[data-f="name"]', "Shift Match")
-                page.fill('[data-f="sentence"]', "Volunteers sign up for food bank shifts in an app")
-                page.fill('[data-f="product"]', "A food bank fills its volunteer shifts in an app.")
-                for i, n in enumerate(["Sign-up", "Reminders"], 1):
+                page.fill('[data-f="name"]', "Clipboard")
+                page.fill('[data-f="sentence"]', "An app saves everything you copy, so you can paste it again later")
+                page.fill('[data-f="product"]', "Everything you copy on your iPhone is saved in one app. The app watches the clipboard and tells you each time it saves a copy; you sign in so your copies follow you to your laptop.")
+                for i, n in enumerate(["History", "Laptop link"], 1):
                     page.click('[data-nw="add"]')
                     page.fill('[data-f="at:%d"]' % i, n)
                 page.click('[data-nw="review"]')
@@ -226,22 +226,22 @@ def main():
                 graph = until(lambda: (lambda g: g if g.get("parts") else None)(api("/api/graph?version=" + first["id"])[1]), "the graph of the first version")
                 parts = sorted(it["name"] for it in graph["items"] if it["kind"] == "Choice")
                 sw = api("/api/switches")[1]
-                check(first["signer"] == "maya" and "Sign-up" in parts and sw.get("talk") is True and sw.get("decided") is True,
-                      "1: a fresh team copy with a first version confirmed by maya, parts %s; /api/switches says talk %s and decided %s" % (parts, sw.get("talk"), sw.get("decided")))
+                check(first["signer"] == "jonathan" and "History" in parts and sw.get("talk") is True and sw.get("decided") is True,
+                      "1: a fresh team copy with a first version confirmed by jonathan, parts %s; /api/switches says talk %s and decided %s" % (parts, sw.get("talk"), sw.get("decided")))
                 if args.until < 2:
                     return finish(errors, out)
 
                 # ---- 2. the choices, written the way a helper writes them ----
                 say("== 2. a helper session writes two choices with `hooks decide`")
-                folder = tmp / HELPER_FOLDER   # the hooks name a session "<folder> <first 8 characters of its id>": "priya-claude 1", like the saved example's helpers
+                folder = tmp / HELPER_FOLDER   # the hooks name a session "<folder> <first 8 characters of its id>": "emma-claude 1", like the saved example's helpers
                 folder.mkdir()
                 session = HELPER_SESSION
                 start_in = {"session_id": session, "cwd": str(folder), "hook_event_name": "SessionStart", "source": "startup"}
-                d = hooks_cmd("run", "--copy", str(laptop), "--mode", "tell", "--person", "maya", cwd=folder, inp=json.dumps(start_in))
+                d = hooks_cmd("run", "--copy", str(laptop), "--mode", "tell", "--person", "jonathan", cwd=folder, inp=json.dumps(start_in))
                 check(d.returncode == 0, "2: the hooks recorded the helper's session (SessionStart, exit %d) %s" % (d.returncode, d.stderr.strip()[:200]))
-                part = next(it["id"] for it in graph["items"] if it["kind"] == "Choice" and it["name"] == "Sign-up")
+                part = next(it["id"] for it in graph["items"] if it["kind"] == "Choice" and it["name"] == "History")
                 d = hooks_cmd("claim", "--copy", str(laptop), "--session", session, "--folder", str(folder), "--choice", part, HELPER_TASK, cwd=folder)
-                check(d.returncode == 0 and "Recorded the task" in d.stdout, "2: `hooks claim` takes the task %r under Sign-up %s" % (HELPER_TASK, (d.stdout + d.stderr).strip()[:160]))
+                check(d.returncode == 0 and "Recorded the task" in d.stdout, "2: `hooks claim` takes the task %r under History %s" % (HELPER_TASK, (d.stdout + d.stderr).strip()[:160]))
                 for spec, extra in ((CHOICE, []), (LEFT, ["--left-out"])):
                     cmd = ["decide", "--copy", str(laptop), "--session", session, "--folder", str(folder), "--chose", spec["chose"], "--why", spec["why"], "--over", spec["over"]] + extra
                     d = hooks_cmd(*cmd, cwd=folder)
@@ -302,7 +302,7 @@ def main():
                     return finish(errors, out)
 
                 # ---- 5. Overturn the left out line, through the page's own sign step ----
-                say("== 5. Maya overturns the left out line")
+                say("== 5. Jonathan overturns the left out line")
                 line = page.locator(".pr-dleft")
                 line.locator('[data-ov="open"]').click()
                 page.wait_for_selector(".pr-dleft .ovt-in")
@@ -317,8 +317,8 @@ def main():
                            "the overturn on /api/decided", 20) if not FAILS else api("/api/decided")[1]
                 byid = {x["id"]: x for x in oj["decided"]}
                 o = byid[left_id].get("overturned")
-                check(bool(o) and o.get("words") == WORDS and o.get("by") == "maya",
-                      "5: GET /api/decided shows the left out line overturned with the words %r by maya: %s" % (WORDS, o))
+                check(bool(o) and o.get("words") == WORDS and o.get("by") == "jonathan",
+                      "5: GET /api/decided shows the left out line overturned with the words %r by jonathan: %s" % (WORDS, o))
                 check(byid[choice_id].get("overturned") is None, "5: the other line is not overturned")
                 time.sleep(1)
                 dl = " ".join(page.locator(".pr-dleft").inner_text().split())
@@ -333,14 +333,14 @@ def main():
                 # ---- 6. the helper hears it ----
                 say("== 6. the helper's next step is told the overturn")
                 nxt = {"session_id": session, "cwd": str(folder), "hook_event_name": "UserPromptSubmit", "prompt": "carry on"}
-                d = hooks_cmd("run", "--copy", str(laptop), "--mode", "tell", "--person", "maya", cwd=folder, inp=json.dumps(nxt))
+                d = hooks_cmd("run", "--copy", str(laptop), "--mode", "tell", "--person", "jonathan", cwd=folder, inp=json.dumps(nxt))
                 try:
                     heard = (json.loads(d.stdout or "{}").get("hookSpecificOutput") or {}).get("additionalContext") or ""
                 except ValueError:
                     heard = ""
                 (out / "heard-overturn.txt").write_text(heard)
-                check(d.returncode == 0 and WORDS in heard and "Maya overturned a choice you logged" in heard,
-                      "6: the helper's next step is told the overturn, with Maya's words (heard-overturn.txt): %s" % " ".join(heard.split())[:260])
+                check(d.returncode == 0 and WORDS in heard and "Jonathan overturned a choice you logged" in heard,
+                      "6: the helper's next step is told the overturn, with Jonathan's words (heard-overturn.txt): %s" % " ".join(heard.split())[:260])
             finally:
                 try:
                     browser.close()

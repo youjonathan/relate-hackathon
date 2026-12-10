@@ -233,7 +233,7 @@ TRY_TAGS = """() => {
 }"""
 SIGNATURE = re.compile(r"[0-9a-f]{4} [0-9a-f]{4} [0-9a-f]{4} [0-9a-f]{4}")
 # typed sentences that are not the decision (the opposite, or only a mention of it): each writes nothing
-OPPOSITES = ["Keep the app; no texts.", "No texts.", "Who takes Texts?", "Volunteers sign up in an app, not by text message.", "What is the weather in Paris?"]
+OPPOSITES = ["Keep the app; no keyboard.", "No keyboard row.", "Who takes Keyboard row?", "You paste earlier copies from an app, not from the keyboard.", "What is the weather in Paris?"]
 
 
 def try_checks(browser, base, out):
@@ -305,10 +305,10 @@ def try_checks(browser, base, out):
             page.wait_for_timeout(400)
             assert "one scripted story" in dock() and pick in page.inner_text(".td-err") and "Pick it" in page.inner_text(".td-err"), "no plain line with the decision for %r: %r" % (sentence, dock()[-200:])
             bubbles = page.evaluate("[...document.querySelectorAll('.tc-b')].map((b) => b.textContent)")
-            assert pick not in bubbles and sentence not in bubbles, "a bubble shows words she did not type for %r" % sentence
+            assert pick not in bubbles and sentence not in bubbles, "a bubble shows words he did not type for %r" % sentence
             assert versions() == n0 and not page.query_selector('a.tc-open[href*="#/new/"]') and page.inner_text("#tr-panel") == panel0, "%r wrote something" % sentence
         scan("after the off-story lines")
-    check("Try ask: %d sentences that are not the decision (the opposite, a mention of texts) get one plain line and write nothing" % len(OPPOSITES), off_story)
+    check("Try ask: %d sentences that are not the decision (the opposite, a mention of the keyboard row) get one plain line and write nothing" % len(OPPOSITES), off_story)
 
     def the_start():
         page.click('[data-td="tab"][data-tab="team"]')
@@ -503,7 +503,7 @@ def main():
     last_n = len(replay["steps"]) - 1
     n_at = lambda sec: max(s["n"] for s in replay["steps"] if s["at"] and int(round(time_ms(s["at"]) / 1000)) - first <= sec)
     all_agents = [m.group(1) for s in replay["steps"] for m in [re.match(r'add Agent "([^"]+)"', s["what"])] if m]
-    # a helper a person lists (`list-helper`: one with no hooks, like the example's maya-opencode) is an Agent in the
+    # a helper a person lists (`list-helper`: one with no hooks, like the example's jonathan-opencode) is an Agent in the
     # database too, added by that person's signed statement and not by an add step
     all_agents += [st["name"] for s in replay["steps"]
                    if s.get("entry") and s["entry"]["record"]["action"].get("action") == "person_statement"

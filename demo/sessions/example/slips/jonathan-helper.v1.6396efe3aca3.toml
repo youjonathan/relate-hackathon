@@ -1,7 +1,7 @@
-helper = "theo-helper"
+helper = "jonathan-helper"
 version = 1
-key = "zMAHPUD2d00dOwB0TxZJD1Ek0pE7LI4yrOkOiP61qx8="
-copy = "theo"
+key = "f1yohIPPp+FFL6oYiJ5q+O+U1SXU+j3xFZPT3Rjaro8="
+copy = "jonathan"
 allow = [
   "add Work (title)",
   "add File (path)",
@@ -17,6 +17,9 @@ allow = [
   "link Agent SAID SaidBack",
   "link SaidBack OF Version",
   "link Agent WORKS_FOR Person",
+  "add Decided (chose, why, over, type, at)",
+  "link Agent DECIDED Decided",
+  "link Decided ABOUT Work",
   "add ResearchNote (title, summary, address, sha256, read, at)",
   "link Agent NOTED ResearchNote",
   "link Person NOTED ResearchNote",

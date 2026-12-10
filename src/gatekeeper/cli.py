@@ -1432,7 +1432,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp = add("person-slip", cmd_person_slip,
              "admit a person: make their carrier key in the copy and write their unsigned slip")
     sp.add_argument("dir")
-    sp.add_argument("name", metavar="NAME", help="the person's name, such as maya")
+    sp.add_argument("name", metavar="NAME", help="the person's name, such as jonathan")
     sp.add_argument("--passkey", metavar="B64URL",
                     help="the passkey's public key (SubjectPublicKeyInfo DER, base64url); write "
                          "it as --passkey=VALUE, since base64url can start with '-'")

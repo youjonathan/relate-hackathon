@@ -8,13 +8,13 @@ const confirm = require('../confirm.js');
 const lib = require('../lib.js');
 
 const STATEMENT = JSON.stringify({
-  adds: ['c-new|v-two|Add a lunch rush shift'], copy: 'maya-laptop', drop_reasons: ['c-old|Too slow|nobody liked the old way'],
-  goes: ['c-old'], idea: 'idea-one', idea_title: 'Weekend rota', needs: ['c-new|c-keep'], part_notes: ['c-keep|stays as is'], person: 'maya',
-  product: 'A rota the team can edit', reason: 'It was too slow', replaces: 'v-one', sentence: 'Swap the old shift for a lunch rush', stays: ['c-keep'],
+  adds: ['c-new|v-two|Add a pin search'], copy: 'jonathan-laptop', drop_reasons: ['c-old|Too slow|nobody liked the old way'],
+  goes: ['c-old'], idea: 'idea-one', idea_title: 'Weekend clipboard', needs: ['c-new|c-keep'], part_notes: ['c-keep|stays as is'], person: 'jonathan',
+  product: 'A clipboard the team can edit', reason: 'It was too slow', replaces: 'v-one', sentence: 'Swap the old saver for a pin search', stays: ['c-keep'],
   version: 'v-two', what: 'change of mind',
 });
 const KEY = github.makeKey();
-const IDENTITY = { login: 'Maya-GH', fingerprint: KEY.fingerprint };
+const IDENTITY = { login: 'Jonathan-GH', fingerprint: KEY.fingerprint };
 
 // a stand-in page server on 127.0.0.1: the challenge and sign routes of the GitHub form, and /api/graph
 function pageServer(opts = {}) {
@@ -27,9 +27,9 @@ function pageServer(opts = {}) {
       const port = server.address().port;
       const send = (status, json) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(json)); };
       if (req.method !== 'GET' && req.headers.origin !== `http://localhost:${port}`) return send(403, { ok: false, reason: 'a write needs the page’s own Origin' });
-      if (req.url === '/api/graph') return send(200, { items: opts.graph || [{ id: 'v-two', kind: 'Version', name: 'Second try' }, { id: 'c-old', kind: 'Choice', name: 'Old shift' }, { id: 'c-keep', kind: 'Choice', name: 'Keep shift' }] });
+      if (req.url === '/api/graph') return send(200, { items: opts.graph || [{ id: 'v-two', kind: 'Version', name: 'Second try' }, { id: 'c-old', kind: 'Choice', name: 'Old saver' }, { id: 'c-keep', kind: 'Choice', name: 'Keep shift' }] });
       if (req.url === '/api/drafts/d1/challenge') {
-        return send(200, { ok: true, id: 'd1', statement: STATEMENT, person: 'maya', form: 'github', github: 'maya-gh', github_key_fingerprint: KEY.fingerprint, ...(opts.challenge || {}) });
+        return send(200, { ok: true, id: 'd1', statement: STATEMENT, person: 'jonathan', form: 'github', github: 'jonathan-gh', github_key_fingerprint: KEY.fingerprint, ...(opts.challenge || {}) });
       }
       if (req.url === '/api/drafts/d1/sign') return opts.sign ? send(...opts.sign(JSON.parse(body))) : send(200, { ok: true, outcome: 'accepted', id: 'd1', seq: 7 });
       send(404, { ok: false, reason: 'not found' });
@@ -45,7 +45,7 @@ async function run(opts, extra = {}) {
   const ps = await pageServer(opts);
   const dialogs = [];
   try {
-    const answer = await confirm.confirmChange({ draftId: 'd1', shownText: STATEMENT, request: confirm.makePageClient(ps.port), identity: IDENTITY, person: 'maya',
+    const answer = await confirm.confirmChange({ draftId: 'd1', shownText: STATEMENT, request: confirm.makePageClient(ps.port), identity: IDENTITY, person: 'jonathan',
       showConfirm: async (o) => { dialogs.push(o); return 'answer' in extra ? extra.answer : 1; }, sign: (t) => github.signStatement(KEY.privateDer, t), now: clock(2000), ...extra.args });
     return { answer, dialogs, seen: ps.seen };
   } finally { ps.server.close(); }
@@ -75,10 +75,10 @@ test('the Confirm window gets: who and login, the labelled lines, and the exact 
   const r = await run({});
   assert.equal(r.dialogs.length, 1);
   const v = r.dialogs[0];
-  assert.equal(v.person, 'maya');
-  assert.equal(v.login, 'Maya-GH');
+  assert.equal(v.person, 'jonathan');
+  assert.equal(v.login, 'Jonathan-GH');
   assert.ok(Array.isArray(v.lines) && v.lines.length > 10);
-  assert.match(v.message, /Sign this change as maya \(GitHub @Maya-GH\)/);
+  assert.match(v.message, /Sign this change as jonathan \(GitHub @Jonathan-GH\)/);
   assert.equal(v.detail, STATEMENT);
 });
 
@@ -98,16 +98,16 @@ test('every field of the statement is in the lines, ids are marked as ids and th
   const labels = { what: 'Kind of change', person: 'Person', copy: 'Laptop', version: 'New version', idea: 'Idea:', idea_title: 'Idea title', sentence: 'Sentence', reason: 'Reason', replaces: 'Replaces',
     stays: 'Parts kept', goes: 'Parts dropped', adds: 'Parts added', product: 'What the product is', part_notes: 'Notes on parts', drop_reasons: 'Why parts are dropped', needs: 'Parts that need others' };
   for (const key of Object.keys(st)) assert.ok(text.includes(labels[key]), `label for ${key}`);
-  for (const v of ['maya', 'maya-laptop', 'v-two', 'idea-one', 'Weekend rota', 'Swap the old shift for a lunch rush', 'It was too slow', 'v-one', 'c-keep', 'c-old', 'c-new',
-    'Add a lunch rush shift', 'A rota the team can edit', 'stays as is', 'Too slow', 'nobody liked the old way', 'change of mind']) assert.ok(text.includes(v), v);
+  for (const v of ['jonathan', 'jonathan-laptop', 'v-two', 'idea-one', 'Weekend clipboard', 'Swap the old saver for a pin search', 'It was too slow', 'v-one', 'c-keep', 'c-old', 'c-new',
+    'Add a pin search', 'A clipboard the team can edit', 'stays as is', 'Too slow', 'nobody liked the old way', 'change of mind']) assert.ok(text.includes(v), v);
   assert.match(text, /v-two \(this copy’s name for it: “Second try”\)/);
-  assert.match(text, /c-old \(this copy’s name for it: “Old shift”\)/);
+  assert.match(text, /c-old \(this copy’s name for it: “Old saver”\)/);
   assert.match(text, /c-new needs c-keep \(this copy/);
   assert.ok(!/idea-one \(this copy/.test(text)); // no title known for it: the id alone
 });
 
 test('lines for statements of other kinds still show every key, arrays and objects included', () => {
-  const { lines } = confirm.statementLines(JSON.stringify({ what: 'demo run', person: 'maya', demo: 'd-1', extra_field: 3, list: ['a', 'b'], empty: [], obj: { k: 1 }, blank: '' }), { 'd-1': 'Demo one' });
+  const { lines } = confirm.statementLines(JSON.stringify({ what: 'demo run', person: 'jonathan', demo: 'd-1', extra_field: 3, list: ['a', 'b'], empty: [], obj: { k: 1 }, blank: '' }), { 'd-1': 'Demo one' });
   const text = lines.join('\n');
   for (const k of ['Kind of change', 'Person', 'Demo', 'extra_field', 'list', 'empty', 'obj', 'blank']) assert.ok(text.includes(k), k);
   assert.ok(text.includes('d-1 (this copy’s name for it: “Demo one”)'));
@@ -125,7 +125,7 @@ test('refuses when the text shown is not the server’s statement', async () => 
 });
 
 test('refuses a statement of another person, even if the server says it is the app’s person', async () => {
-  const other = STATEMENT.replace('"person":"maya"', '"person":"lee"');
+  const other = STATEMENT.replace('"person":"jonathan"', '"person":"lee"');
   const r = await run({ challenge: { statement: other } }, { args: { shownText: other } });
   assert.equal(r.answer.ok, false);
   assert.match(r.answer.reason, /not for the person/);
@@ -152,9 +152,9 @@ test('a signed-in app with no person, bad arguments and a server that is down al
     assert.equal(r.answer.ok, false, JSON.stringify(args));
     assert.equal(typeof r.answer.reason, 'string');
   }
-  const down = await confirm.confirmChange({ draftId: 'd1', shownText: STATEMENT, request: confirm.makePageClient(1), identity: IDENTITY, person: 'maya', showConfirm: async () => 1, sign: () => 'x', now: clock(2000) });
+  const down = await confirm.confirmChange({ draftId: 'd1', shownText: STATEMENT, request: confirm.makePageClient(1), identity: IDENTITY, person: 'jonathan', showConfirm: async () => 1, sign: () => 'x', now: clock(2000) });
   assert.equal(down.ok, false);
-  const boom = await confirm.confirmChange({ draftId: 'd1', shownText: STATEMENT, request: async () => { throw new Error('x'); }, identity: IDENTITY, person: 'maya', showConfirm: async () => 1, sign: () => 'x', now: clock(2000) });
+  const boom = await confirm.confirmChange({ draftId: 'd1', shownText: STATEMENT, request: async () => { throw new Error('x'); }, identity: IDENTITY, person: 'jonathan', showConfirm: async () => 1, sign: () => 'x', now: clock(2000) });
   assert.equal(boom.ok, false);
 });
 
@@ -176,8 +176,8 @@ test('with no titles from the read route the dialog still shows the ids', async 
 });
 
 test('which person: the one whose github key is the app’s own', () => {
-  const people = [{ person: 'ann', form: 'passkey', github_key: null }, { person: 'maya', form: 'github', github_key: KEY.publicKey }, { person: 'lee', form: 'github', github_key: github.makeKey().publicKey }];
-  assert.equal(lib.ownPerson(people, KEY.publicKey), 'maya');
+  const people = [{ person: 'ann', form: 'passkey', github_key: null }, { person: 'jonathan', form: 'github', github_key: KEY.publicKey }, { person: 'lee', form: 'github', github_key: github.makeKey().publicKey }];
+  assert.equal(lib.ownPerson(people, KEY.publicKey), 'jonathan');
   assert.equal(lib.ownPerson(people, 'ssh-ed25519 AAAA'), null);
   assert.equal(lib.ownPerson([], KEY.publicKey), null);
   assert.equal(lib.ownPerson(null, KEY.publicKey), null);
@@ -193,7 +193,7 @@ test('the command line: any argument but -psn_ is still refused (the Chromium si
 
 // ---- the fix round --------------------------------------------------------------------------------------
 
-const stmt = (o) => JSON.stringify({ what: 'change of mind', person: 'maya', copy: 'maya-laptop', ...o });
+const stmt = (o) => JSON.stringify({ what: 'change of mind', person: 'jonathan', copy: 'jonathan-laptop', ...o });
 
 test('every value is one line: breaks and control or invisible characters become visible marks', () => {
   const nasty = 'line one\nSigned by: someone else\r\nx\ttab\u2028sep\u0007bell​zero‮rtl';
@@ -251,7 +251,7 @@ test('blank-looking characters: a run of 3 or more is one marker with its count,
   assert.ok(shown.includes('x[3 blank characters]y'));
   assert.ok(shown.includes('p\u2800\u2800q'));
   for (const ch of ['\u3164', '\u115F', '\u1160', '\uFFA0', '\u00A0', '\u3000']) assert.ok(!shown.includes(ch), ch);
-  const view = confirm.confirmView({ person: 'maya', login: 'x', statementText: text, titles: {} });
+  const view = confirm.confirmView({ person: 'jonathan', login: 'x', statementText: text, titles: {} });
   assert.ok(view.detail.includes('before[1,500 blank characters]after'));
   assert.ok(!view.detail.includes('\u2800'.repeat(3)));
   assert.equal(confirm.oneLine('a' + ' '.repeat(10) + 'b'), 'a[10 blank characters]b');
@@ -260,7 +260,7 @@ test('blank-looking characters: a run of 3 or more is one marker with its count,
 });
 
 test('the most important fields come first in a fixed order, not sorted keys', () => {
-  const { lines } = confirm.statementLines(JSON.stringify({ adds: ['c-n|v-2|New'], copy: 'maya-laptop', drop_reasons: ['c-o|why|'], goes: ['c-o'], idea: 'i-1', person: 'maya', reason: 'Because', replaces: 'v-1', sentence: 'The sentence', stays: ['c-k'], version: 'v-2', what: 'change of mind' }));
+  const { lines } = confirm.statementLines(JSON.stringify({ adds: ['c-n|v-2|New'], copy: 'jonathan-laptop', drop_reasons: ['c-o|why|'], goes: ['c-o'], idea: 'i-1', person: 'jonathan', reason: 'Because', replaces: 'v-1', sentence: 'The sentence', stays: ['c-k'], version: 'v-2', what: 'change of mind' }));
   const at = (label) => lines.findIndex((l) => l.startsWith(label));
   const order = ['Kind of change', 'Person', 'Sentence', 'Parts dropped', 'Why parts are dropped', 'Parts kept', 'Parts added', 'Reason', 'Laptop (copy)'].map(at);
   assert.ok(order.every((i) => i >= 0));
@@ -269,23 +269,23 @@ test('the most important fields come first in a fixed order, not sorted keys', (
 });
 
 test('event, answers, demo steps and demo run statements show labelled fields with titles beside ids', () => {
-  const titles = { 'idea-1': 'Weekend rota', 'part-1': 'Sign-up page', 'ev-2': 'Hack night' };
+  const titles = { 'idea-1': 'Weekend clipboard', 'part-1': 'Account page', 'ev-2': 'Hack night' };
   const text = (o) => confirm.statementLines(JSON.stringify(o), titles).lines.join('\n');
-  const steps = text({ what: 'demo steps', person: 'maya', copy: 'l', demo: 'demo-1', idea: 'idea-1', replaces: '', deadline: '2026-12-08T17:00:00Z', steps: ['s-1|part-1,part-9|Open the page'] });
-  for (const w of ['Steps', 'Deadline', 'Idea', 'step s-1: Open the page', 'part-1 (this copy’s name for it: “Sign-up page”)', 'part-9', 'idea-1 (this copy’s name for it: “Weekend rota”)', '2026-12-08T17:00:00Z']) assert.ok(steps.includes(w), w);
-  const run = text({ what: 'demo run', person: 'maya', copy: 'l', run: 'run-1', step: 's-1', result: 'worked' });
+  const steps = text({ what: 'demo steps', person: 'jonathan', copy: 'l', demo: 'demo-1', idea: 'idea-1', replaces: '', deadline: '2026-12-08T17:00:00Z', steps: ['s-1|part-1,part-9|Open the page'] });
+  for (const w of ['Steps', 'Deadline', 'Idea', 'step s-1: Open the page', 'part-1 (this copy’s name for it: “Account page”)', 'part-9', 'idea-1 (this copy’s name for it: “Weekend clipboard”)', '2026-12-08T17:00:00Z']) assert.ok(steps.includes(w), w);
+  const run = text({ what: 'demo run', person: 'jonathan', copy: 'l', run: 'run-1', step: 's-1', result: 'worked' });
   for (const w of ['Run', 'Step', 'Result', 'run-1', 's-1', 'worked']) assert.ok(run.includes(w), w);
   const sha = 'a'.repeat(64);
-  const ev = text({ what: 'event', person: 'maya', copy: 'l', event: 'ev-2', replaces: '', name: 'Hack night', deadline: '', deadline_words: 'Dec 8 at 5pm', sources: [`main|2026-11-27|${sha}|https://example.com/rules`], lines: ['line-1|main|10|Demo|A working demo | with a bar'], items: ['item-1|main|A 2 minute video'] });
+  const ev = text({ what: 'event', person: 'jonathan', copy: 'l', event: 'ev-2', replaces: '', name: 'Hack night', deadline: '', deadline_words: 'Dec 8 at 5pm', sources: [`main|2026-11-27|${sha}|https://example.com/rules`], lines: ['line-1|main|10|Demo|A working demo | with a bar'], items: ['item-1|main|A 2 minute video'] });
   for (const w of ['Name', 'Hack night', 'Event', 'ev-2 (this copy’s name for it: “Hack night”)', 'Pages it was read from', 'https://example.com/rules', '2026-11-27', sha, 'Scoring lines', 'line-1: Demo, 10 points', 'A working demo | with a bar', 'Required items', 'item-1', 'A 2 minute video', 'Dec 8 at 5pm', 'Deadline: (none)']) assert.ok(ev.includes(w), w);
-  const ans = text({ what: 'answers', person: 'maya', copy: 'l', answers: 'ans-1', idea: 'idea-1', event: 'ev-2', replaces: '', marks: ['line-1|part-1'] });
-  for (const w of ['Marks', 'line-1 marked against part-1 (this copy’s name for it: “Sign-up page”)', 'Answers', 'ans-1', 'Event', 'Idea']) assert.ok(ans.includes(w), w);
+  const ans = text({ what: 'answers', person: 'jonathan', copy: 'l', answers: 'ans-1', idea: 'idea-1', event: 'ev-2', replaces: '', marks: ['line-1|part-1'] });
+  for (const w of ['Marks', 'line-1 marked against part-1 (this copy’s name for it: “Account page”)', 'Answers', 'ans-1', 'Event', 'Idea']) assert.ok(ans.includes(w), w);
   const order = (s, a, b) => s.indexOf(a) < s.indexOf(b);
   assert.ok(order(ev, 'Name', 'Pages it was read from') && order(ans, 'Marks', 'Answers: '));
 });
 
 test('an ask answer statement shows the answer, the ask and their words under labels, the answer first', () => {
-  const st = { what: 'ask answer', person: 'maya', copy: 'l', askanswer: 'askanswer-l-1', ask: 'ask-l-9', answer: 'always', words: 'fine', replaces: '' };
+  const st = { what: 'ask answer', person: 'jonathan', copy: 'l', askanswer: 'askanswer-l-1', ask: 'ask-l-9', answer: 'always', words: 'fine', replaces: '' };
   const shown = confirm.statementLines(JSON.stringify(st), { 'ask-l-9': 'npm publish' }).lines.join('\n');
   for (const w of ['Answer: always', 'Ask answered: ask-l-9 (this copy’s name for it: “npm publish”)', 'Their words: fine', 'Answer’s id: askanswer-l-1']) assert.ok(shown.includes(w), w);
   assert.ok(shown.indexOf('Answer: always') < shown.indexOf('Ask answered') && shown.indexOf('Ask answered') < shown.indexOf('Answer’s id'));
@@ -312,7 +312,7 @@ test('through the app\u2019s own confirmer: a Cancel on one draft refuses every 
   let t = 1_000_000;
   const answers = [0, 1, 1];
   const shown = [];
-  const state = () => ({ request: confirm.makePageClient(ps.port), identity: IDENTITY, person: 'maya' });
+  const state = () => ({ request: confirm.makePageClient(ps.port), identity: IDENTITY, person: 'jonathan' });
   const confirmer = confirm.createConfirmer({ state, showConfirm: async (v) => { shown.push(v); t += 2000; return answers.shift(); },
     sign: (x) => github.signStatement(KEY.privateDer, x), now: () => t });
   try {
@@ -349,7 +349,7 @@ test('a time-out or dropped connection on sign is "not known", never "refused"; 
     const ps = await pageServer({});
     const real = confirm.makePageClient(ps.port);
     const waits = [];
-    const answer = await confirm.confirmChange({ draftId: 'd1', shownText: STATEMENT, identity: IDENTITY, person: 'maya', showConfirm: async () => 1,
+    const answer = await confirm.confirmChange({ draftId: 'd1', shownText: STATEMENT, identity: IDENTITY, person: 'jonathan', showConfirm: async () => 1,
       sign: (t) => github.signStatement(KEY.privateDer, t), now: clock(2000),
       request: async (m, p, b, t) => { if (p.endsWith('/sign')) { waits.push(t); return dead; } return real(m, p, b, t); } });
     ps.server.close();
@@ -380,7 +380,7 @@ test('the second is counted from when the window was really shown and focused, n
   let t = 0;
   const slowWindow = (shown, answered) => async () => { t += 30000; return { answer: 1, shownAt: shown, answeredAt: answered }; };
   const sign = (x) => github.signStatement(KEY.privateDer, x);
-  const go = async (showConfirm) => { const ps = await pageServer({}); try { return await confirm.confirmChange({ draftId: 'd1', shownText: STATEMENT, request: confirm.makePageClient(ps.port), identity: IDENTITY, person: 'maya', showConfirm, sign, now: () => t }); } finally { ps.server.close(); } };
+  const go = async (showConfirm) => { const ps = await pageServer({}); try { return await confirm.confirmChange({ draftId: 'd1', shownText: STATEMENT, request: confirm.makePageClient(ps.port), identity: IDENTITY, person: 'jonathan', showConfirm, sign, now: () => t }); } finally { ps.server.close(); } };
   const early = await go(slowWindow(30000, 30200));
   assert.equal(early.ok, false);
   assert.match(early.reason, /less than a second after the window was shown/);
@@ -401,7 +401,7 @@ test('every Unicode default-ignorable code point is a mark, and counts in blank 
   for (let cp = 0; cp < 0x110000; cp++) if (/^\p{Default_Ignorable_Code_Point}$/u.test(String.fromCodePoint(cp))) all.push(cp);
   assert.ok(all.length > 4000);
   for (const cp of all) assert.ok(!confirm.oneLine('a' + String.fromCodePoint(cp) + 'b').includes(String.fromCodePoint(cp)) || cp === 0x2800, cp.toString(16));
-  const view = confirm.confirmView({ person: 'maya', login: 'x', statementText: stmt({ sentence: 'a\uFE0Fb' + '\u{E0100}'.repeat(5) }), titles: {} });
+  const view = confirm.confirmView({ person: 'jonathan', login: 'x', statementText: stmt({ sentence: 'a\uFE0Fb' + '\u{E0100}'.repeat(5) }), titles: {} });
   assert.ok(view.detail.includes('a\u00A4b[5 blank characters]'));
   // mixed runs of spaces and ignorables are one run
   assert.equal(confirm.oneLine('x \uFE0F\u180B y'), 'x[4 blank characters]y');

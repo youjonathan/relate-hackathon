@@ -1,8 +1,8 @@
 """Writes the two graph fixtures the Bloom tests read.
 
-  graph-example.json  the example's real /api/graph?version=version-maya-2 answer, plus `parts`
-                      (the data does not carry it yet): dropped = Calendar view, Drag-to-swap, Google sign-in;
-                      new = Texts; kept = the rest.
+  graph-example.json  the example's real /api/graph?version=version-jonathan-2 answer, plus `parts`
+                      (the data does not carry it yet): dropped = Background saver, Copy alerts, Account sign-in;
+                      new = Keyboard row; kept = the rest.
   graph-short.json    the example with its helpers renamed to 5-8 characters ("Codex 2"), so a helper's second line is
                       wider than its name
   graph-large.json    a larger graph in the same shape: 12 helpers, 20 parts, tasks under them, names up to 40
@@ -25,11 +25,11 @@ def example():
     with tempfile.TemporaryDirectory() as tmp:
         subprocess.run([sys.executable, "-m", "gatekeeper.session", "play", str(ROOT / "demo/sessions/example"),
                         "--into", tmp + "/play"], check=True, capture_output=True)
-        with PageData(tmp + "/play/maya") as pd:
-            g = pd.graph("version-maya-2")
+        with PageData(tmp + "/play/jonathan") as pd:
+            g = pd.graph("version-jonathan-2")
     names = {i["id"]: i["name"] for i in g["items"] if i["kind"] == "Choice"}
-    dropped = {"Calendar view", "Drag-to-swap", "Google sign-in"}
-    g["parts"] = {cid: ("dropped" if n in dropped else "new" if n == "Texts" else "kept") for cid, n in names.items()}
+    dropped = {"Background saver", "Copy alerts", "Account sign-in"}
+    g["parts"] = {cid: ("dropped" if n in dropped else "new" if n == "Keyboard row" else "kept") for cid, n in names.items()}
     return g
 
 
@@ -64,31 +64,31 @@ def large():
 
     item(V, "Version", "version-big-5")
     item(OLD, "Version", "version-big-4")
-    item("idea-big", "Idea", "Shift Match")
-    item("person-big", "Person", "maya")
+    item("idea-big", "Idea", "Clipboard")
+    item("person-big", "Person", "jonathan")
     link(V, OLD, "REPLACES"); link(V, "idea-big", "OF"); link(OLD, "idea-big", "OF")
     link(V, "person-big", "SIGNED_BY"); link(OLD, "person-big", "SIGNED_BY")
 
     parts = [  # id, name, state, parent (a part it sits under), needs (a part it needs)
-        ("p01", "Calendar view", "dropped", None, None),
-        ("p02", "Drag-to-swap", "dropped", "p01", None),
-        ("p03", "Google sign-in", "dropped", None, None),
-        ("p04", "Reminders", "kept", None, "p03"),
-        ("p05", "Shift tables", "kept", None, None),
-        ("p06", "Dashboard", "kept", None, None),
-        ("p07", "Texts", "new", None, None),
-        ("p08", "Text reply handling for volunteers", "new", "p07", None),
+        ("p01", "Copy catching", "dropped", None, None),
+        ("p02", "Copy pop-ups", "dropped", "p01", None),
+        ("p03", "Sign in by key", "dropped", None, None),
+        ("p04", "Sync link", "kept", None, "p03"),
+        ("p05", "Copy history", "kept", None, None),
+        ("p06", "Pin board", "kept", None, None),
+        ("p07", "Paste", "new", None, None),
+        ("p08", "Tap to paste a copy from the panel", "new", "p07", None),
         ("p09", "Groundwork", "kept", None, None),
-        ("p10", "Food bank partner list", "kept", None, None),
-        ("p11", "Weekly email digest for organizers", "dropped", None, None),
-        ("p12", "Sign-up form for first-time volunteers", "kept", None, None),
-        ("p13", "Car pool matching", "dropped", None, None),
-        ("p14", "Phone number checks", "new", "p07", None),
-        ("p15", "Shift swap by text", "new", None, "p07"),
-        ("p16", "Volunteer hours report for the school", "kept", None, None),
-        ("p17", "Map of the food bank rooms", "kept", None, None),
-        ("p18", "Shared calendar export", "dropped", None, None),
-        ("p19", "Language choice (English and Spanish)", "kept", None, None),
+        ("p10", "List of linked devices", "kept", None, None),
+        ("p11", "Weekly email digest of past copies", "dropped", None, None),
+        ("p12", "Setup screen for first-time copy users", "kept", None, None),
+        ("p13", "Share your copies", "dropped", None, None),
+        ("p14", "No passwords needed", "new", "p07", None),
+        ("p15", "Pin using the keys", "new", None, "p07"),
+        ("p16", "Weekly report of what you have copied", "kept", None, None),
+        ("p17", "Menu-bar list on a Macbook", "kept", None, None),
+        ("p18", "Export history to file", "dropped", None, None),
+        ("p19", "Dark mode for the keyboard row window", "kept", None, None),
         ("p20", "Backups", "kept", None, None),
     ]
     state = {}
@@ -105,24 +105,24 @@ def large():
         link(cid, OLD, "PART_OF")
         if needs:
             link(cid, "choice-" + needs, "NEEDS")
-    files = ["app.py", "dates.py", "texts.py"]
+    files = ["clipboard.py", "copied.py", "keyboard.swift"]
     for f in files:
         item("file-" + f, "File", f)
 
     # (helper name, tool, part id, work name, extra)  extra: None, ("file", other helper index) or ("needs", needed part)
     helpers = [
-        ("maya-opencode", "p01", "Calendar view", None),
-        ("priya-claude", "p02", "Drag-to-swap", None),
-        ("priya-claude-2", "p06", "Dashboard", ("file", 3)),
-        ("theo-codex-1", "p03", "Google sign-in", None),
-        ("theo-codex-2", "p05", "Shift tables", None),
-        ("Dana's Claude Code helper for texts", "p07", "Texts", ("file", 7)),
-        ("Dana's second Claude Code helper (texts)", "p08", "Text reply handling for volunteers", None),
-        ("Omar's Cursor helper", "p15", "Shift swap by text", None),
-        ("Omar's second Cursor helper", "p04", "Reminders", ("needs", "p03")),
-        ("Lena's Codex helper for the report", "p16", "Volunteer hours report for the school", ("file", 10)),
-        ("Lena's second Codex helper", "p12", "Sign-up form for first-time volunteers", None),
-        ("Sam's Claude Code helper", "p19", "Language choice (English and Spanish)", ("needs", "p12")),
+        ("jonathan-opencode", "p01", "Copy catching", None),
+        ("emma-claude", "p02", "Copy pop-ups", None),
+        ("emma-claude-2", "p06", "Pin board", ("file", 3)),
+        ("matthew-codex-1", "p03", "Sign in by key", None),
+        ("matthew-codex-2", "p05", "Copy history", None),
+        ("Dana's Claude Code helper for paste", "p07", "Paste", ("file", 7)),
+        ("Dana's second Claude Code helper (paste)", "p08", "Tap to paste a copy from the panel", None),
+        ("Omar's Cursor helper", "p15", "Pin using the keys", None),
+        ("Omar's second Cursor helper", "p04", "Sync link", ("needs", "p03")),
+        ("Lena's Codex helper for the report", "p16", "Weekly report of what you have copied", ("file", 10)),
+        ("Lena's second Codex helper", "p12", "Setup screen for first-time copy users", None),
+        ("Sam's Claude Code helper", "p19", "Dark mode for the keyboard row window", ("needs", "p12")),
     ]
     works = {}
     for i, (hname, pid, wname, extra) in enumerate(helpers):
@@ -134,10 +134,10 @@ def large():
         hid = "heard-big-%02d" % i
         item(hid, "Heard", hid); link(aid, hid, "HEARD"); link(hid, V, "OF")
     # two more tasks that no helper took
-    for k, (pid, wname) in enumerate([("p09", "Groundwork"), ("p17", "Map of the food bank rooms")]):
+    for k, (pid, wname) in enumerate([("p09", "Groundwork"), ("p17", "Menu-bar list on a Macbook")]):
         item("work-big-x%d" % k, "Work", wname); link("work-big-x%d" % k, "choice-" + pid, "SERVES")
     # files shared by pairs of work
-    for a, b, f in ((2, 3, "app.py"), (5, 7, "texts.py"), (9, 10, "dates.py")):
+    for a, b, f in ((2, 3, "clipboard.py"), (5, 7, "keyboard.swift"), (9, 10, "copied.py")):
         for i in (a, b):
             link(works[i][0], "file-" + f, "CHANGED")
 
@@ -167,7 +167,7 @@ def large():
             ow, ocid = works[extra[1]]
             pid2 = ocid[len("choice-"):]
             its, lks = first_stops(pid2)
-            f = {2: "app.py", 5: "texts.py", 9: "dates.py"}.get(i) or {3: "app.py", 7: "texts.py", 10: "dates.py"}[i]
+            f = {2: "clipboard.py", 5: "keyboard.swift", 9: "copied.py"}.get(i) or {3: "clipboard.py", 7: "keyboard.swift", 10: "copied.py"}[i]
             its = its + [ow, "file-" + f, wid]
             lks = lks + [{"link": "SERVES", "from": ow, "to": ocid}, {"link": "CHANGED", "from": ow, "to": "file-" + f},
                          {"link": "CHANGED", "from": wid, "to": "file-" + f}]

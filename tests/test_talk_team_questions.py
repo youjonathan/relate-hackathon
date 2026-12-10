@@ -12,7 +12,7 @@ import pytest
 import talk_standin
 from gatekeeper import questiondraft, talk, talkanswers
 from test_ask_team import QUESTION
-from test_changes import MAYA
+from test_changes import JONATHAN
 from test_hooks import agent_id
 from test_talk_answers import asked, helper_message, messages, name_of, shown
 from test_talk_chat import by_id, feed, reply
@@ -54,7 +54,7 @@ def test_with_questions_on_the_team_sees_a_fixed_turn_and_a_drafted_question_and
     page = Live(world.laptop)
     try:
         shown(page)
-        done, logged = look(world, person=MAYA)
+        done, logged = look(world, person=JONATHAN)
         assert done == [f"Looked at {turn['id']}: team"] and logged == []
         assert messages(world) == [] and decided_rows(world) == []   # nothing to the helper, no choice line
         [says] = says_turns(world)
@@ -84,7 +84,7 @@ def test_with_questions_on_the_team_sees_a_fixed_turn_and_a_drafted_question_and
         [drafted] = [m for m in got["team"]["messages"] if m["id"].startswith("said:")]   # kept in the tap's conversation
         assert drafted["text"].startswith(f"Drafted: “{ASK['title']}”")
         assert by_id(got, "team", f"{says['id']}:ask")["buttons"] == []   # asked once
-        assert look(world, person=MAYA) == ([], []) and len(says_turns(world)) == 1   # looked at once
+        assert look(world, person=JONATHAN) == ([], []) and len(says_turns(world)) == 1   # looked at once
     finally:
         page.stop()
 
@@ -97,7 +97,7 @@ def test_the_talk_screens_button_ties_the_question_draft_to_the_turn(world, ups,
     page = Live(world.laptop)
     try:
         shown(page)
-        look(world, person=MAYA)
+        look(world, person=JONATHAN)
         [says] = says_turns(world)
         path = world.laptop / "talk" / f"{says['id']}.json"
         rec = json.loads(path.read_text())
@@ -119,7 +119,7 @@ def test_with_questions_off_only_the_fixed_turn_is_recorded_and_the_question_wai
     page = Live(world.laptop)
     try:
         shown(page)
-        done, _ = look(world, person=MAYA)
+        done, _ = look(world, person=JONATHAN)
         assert done == [f"Looked at {turn['id']}: team"]
         [says] = says_turns(world)
         f = feed(page)
@@ -144,7 +144,7 @@ def test_a_malformed_draft_leaves_only_the_fixed_turn(world, ups, standin, on, l
     page = Live(world.laptop)
     try:
         shown(page)
-        done, logged = look(world, person=MAYA)
+        done, logged = look(world, person=JONATHAN)
         assert done == [f"Looked at {turn['id']}: team"] and logged == [], label
         [says] = says_turns(world)
         assert talkanswers.result(world.laptop, turn["id"])["offered"] is False
@@ -158,7 +158,7 @@ def test_a_model_answer_that_breaks_talks_shape_leaves_only_the_fixed_turn(world
     turn = asked(world, ups)
     standin.reply = lambda body: (pointing(team="money") if "<helper_question>" in body["messages"][0]["content"]
                                   else {"answered": "yes"})
-    done, logged = look(world, person=MAYA)
+    done, logged = look(world, person=JONATHAN)
     assert done == [f"Looked at {turn['id']}: team"] and len(says_turns(world)) == 1
     assert talkanswers.result(world.laptop, turn["id"])["offered"] is False
 

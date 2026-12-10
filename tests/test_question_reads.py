@@ -21,7 +21,7 @@ from gatekeeper import gatekeeper as gkmod
 from gatekeeper.changes import build_statement
 from gatekeeper.copy import Copy, install_slip
 from test_app_writes import Page
-from test_changes import C, L, MAYA, World, first
+from test_changes import C, L, JONATHAN, World, first
 from test_question_statements import IDEA, O1, O2, O3, Q1, Q2, SIGNIN, TEXTS, TOP, V2, V3, asking, picking
 from test_research_notes import NOTE1, add_note, helper_slip_text
 
@@ -96,8 +96,8 @@ def asked(world, clock):
     """The laptop with the first version at 10:00, two helpers, a note at 10:05 and the question asked at 10:30."""
     gk = world.open(world.laptop)
     assert world.submit(gk, first()).outcome == "accepted"
-    put(gk, action="add_item", kind="Agent", item_id=A1, fields={"name": "Priya", "tool": "claude-code"})
-    put(gk, action="add_item", kind="Agent", item_id=A2, fields={"name": "Theo", "tool": "codex"})
+    put(gk, action="add_item", kind="Agent", item_id=A1, fields={"name": "Emma", "tool": "claude-code"})
+    put(gk, action="add_item", kind="Agent", item_id=A2, fields={"name": "Matthew", "tool": "codex"})
     clock.t = T["note"]
     add_note(gk, L, NOTE1)
     clock.t = T["ask"]
@@ -117,25 +117,25 @@ def test_an_open_question_reads_with_its_title_part_options_and_no_pick(world, c
     answer = read(gk)
     assert answer["open"] == 1 and answer["settled"] == 0
     q, = answer["questions"]
-    assert (q["id"], q["title"], q["at"], q["asked_by"], q["asked_in"]) == (Q1, "Which sign-up flow?", T["ask"], "maya", V2)
-    assert q["under"] == {"id": SIGNIN, "title": "Google sign-in"} and q["idea"] == IDEA
+    assert (q["id"], q["title"], q["at"], q["asked_by"], q["asked_in"]) == (Q1, "Which paste flow?", T["ask"], "jonathan", V2)
+    assert q["under"] == {"id": SIGNIN, "title": "Account sign-in"} and q["idea"] == IDEA
     assert q["state"] == "open" and q["pick"] is None and q["picks"] == 0
     assert [(o["id"], o["title"], o["state"], o["offered_in"]) for o in q["options"]] == [
-        (O1, "Text message sign-up", "open", V2), (O2, "Email link sign-up", "open", V2)]
+        (O1, "Keyboard row paste", "open", V2), (O2, "Menu bar paste", "open", V2)]
     assert all(o["evidence"] == [] and o["work"] == [] for o in q["options"])
 
 
 def test_a_question_about_the_whole_product_has_no_part(world, clock):
     gk = world.open(world.laptop)
     assert world.submit(gk, first()).outcome == "accepted"
-    assert world.submit(gk, asking(asks=[(Q1, "", "Which sign-up flow?")])).outcome == "accepted"
+    assert world.submit(gk, asking(asks=[(Q1, "", "Which paste flow?")])).outcome == "accepted"
     assert read(gk)["questions"][0]["under"] is None
 
 
 def test_notes_of_each_stance_are_listed_newest_first_and_a_replaced_note_is_left_out(world, clock):
     gk = asked(world, clock)
     put(gk, action="add_link", link="SUPPORTS", from_id=NOTE1, to_id=O1)
-    note(gk, NOTE2, O1, "CONTRADICTS", agent=A2, title="Volunteers like email", summary="two of five said so")
+    note(gk, NOTE2, O1, "CONTRADICTS", agent=A2, title="People like email", summary="two of five said so")
     note(gk, NOTE3, O2, "CONCERNS", title="Old inbox note")
     clock.t = T["late note"]
     note(gk, NOTE4, O2, "CONCERNS", title="Newer inbox note")
@@ -143,24 +143,24 @@ def test_notes_of_each_stance_are_listed_newest_first_and_a_replaced_note_is_lef
     q = read(gk)["questions"][0]
     first_, second = q["options"]
     assert [(n["note"], n["stance"], n["added_by"]) for n in first_["evidence"]] == [
-        (NOTE2, "contradicts", "Theo"), (NOTE1, "supports", None)]
+        (NOTE2, "contradicts", "Matthew"), (NOTE1, "supports", None)]
     n2 = first_["evidence"][0]
-    assert n2["title"] == "Volunteers like email" and n2["summary"] == "two of five said so" and n2["about_people"] is False
+    assert n2["title"] == "People like email" and n2["summary"] == "two of five said so" and n2["about_people"] is False
     assert [(n["note"], n["stance"]) for n in second["evidence"]] == [(NOTE4, "is about")]   # NOTE3 is replaced by NOTE4
 
 
 def test_helpers_work_on_an_option_shows_the_helper_the_files_and_the_laptop(world, clock):
     gk = asked(world, clock)
     clock.t = T["work"]
-    work(gk, 1, O1, A1, "Build text sign-up", "a.py")
+    work(gk, 1, O1, A1, "Build row paste", "a.py")
     dstate.touch(gk, "work-laptop-w1", "b.py")
-    work(gk, 2, O2, A2, "Build email sign-up")
+    work(gk, 2, O2, A2, "Build menu paste")
     q = read(gk, laptops={A1: "laptop"})["questions"][0]
     w1, = q["options"][0]["work"]
-    assert w1 == {"work": "work-laptop-w1", "title": "Build text sign-up", "agent": A1, "agent_name": "Priya",
+    assert w1 == {"work": "work-laptop-w1", "title": "Build row paste", "agent": A1, "agent_name": "Emma",
                   "program": "claude-code", "laptop": "laptop", "files": 2, "heard_pick": None, "heard_at": None}
     w2, = q["options"][1]["work"]
-    assert (w2["agent_name"], w2["program"], w2["files"], w2["laptop"]) == ("Theo", "codex", 0, None)
+    assert (w2["agent_name"], w2["program"], w2["files"], w2["laptop"]) == ("Matthew", "codex", 0, None)
 
 
 # ---- a pick -------------------------------------------------------------------------------------
@@ -169,8 +169,8 @@ def picked(world, clock, picks=((Q1, O1, TEXTS, "evidence"),), rested_on=((Q1, N
     gk = asked(world, clock)
     put(gk, action="add_link", link="SUPPORTS", from_id=NOTE1, to_id=O1)
     clock.t = T["work"]
-    work(gk, 1, O1, A1, "Build text sign-up")
-    work(gk, 2, O2, A2, "Build email sign-up")
+    work(gk, 1, O1, A1, "Build row paste")
+    work(gk, 2, O2, A2, "Build menu paste")
     clock.t = T["pick"]
     out = world.submit(gk, picking(picks=picks, rested_on=rested_on))
     assert out.outcome == "accepted", out
@@ -186,12 +186,12 @@ def test_a_pick_with_evidence_settles_the_question_and_sets_the_other_option_asi
     q = answer["questions"][0]
     pid = questions.pick_item_id("laptop", V3, Q1)
     assert q["state"] == "picked" and q["picks"] == 1
-    assert q["pick"] == {"id": pid, "option": O1, "option_title": "Text message sign-up",
-                         "became": {"id": TEXTS, "title": "Text message sign-up"}, "rested": "evidence",
-                         "rested_on": [{"note": NOTE1, "title": "One thing working perfectly"}], "by": "maya",
+    assert q["pick"] == {"id": pid, "option": O1, "option_title": "Keyboard row paste",
+                         "became": {"id": TEXTS, "title": "Keyboard row paste"}, "rested": "evidence",
+                         "rested_on": [{"note": NOTE1, "title": "One thing working perfectly"}], "by": "jonathan",
                          "at": T["pick"], "version": V3}
     assert [(o["id"], o["state"]) for o in q["options"]] == [(O1, "picked"), (O2, "set aside")]
-    # who heard the pick: Priya did, Theo did not
+    # who heard the pick: Emma did, Matthew did not
     assert q["options"][0]["work"][0]["heard_pick"] is True and q["options"][0]["work"][0]["heard_at"] == T["heard"]
     assert q["options"][1]["work"][0]["heard_pick"] is False and q["options"][1]["work"][0]["heard_at"] is None
 
@@ -205,8 +205,8 @@ def test_a_best_call_pick_rests_on_no_notes(world, clock):
 def test_two_picks_for_one_question_show_the_newest_and_count_both(world, clock):
     gk = picked(world, clock)
     clock.t = T["second pick"]
-    again = build_statement(MAYA, "laptop", "version-laptop-v4", IDEA, "Email link sign-up: picked", "second thoughts", V3,
-                            (*TOP, TEXTS), (), [("choice-laptop-email", "version-laptop-v4", "Email link sign-up")],
+    again = build_statement(JONATHAN, "laptop", "version-laptop-v4", IDEA, "Menu bar paste: picked", "second thoughts", V3,
+                            (*TOP, TEXTS), (), [("choice-laptop-email", "version-laptop-v4", "Menu bar paste")],
                             picks=((Q1, O2, "choice-laptop-email", "best call"),))
     assert world.submit(gk, again).outcome == "accepted"
     q = read(gk)["questions"][0]
@@ -217,8 +217,8 @@ def test_two_picks_for_one_question_show_the_newest_and_count_both(world, clock)
 def test_every_pick_is_listed_newest_first_with_the_newest_as_the_pick(world, clock):
     gk = picked(world, clock)
     clock.t = T["second pick"]
-    again = build_statement(MAYA, "laptop", "version-laptop-v4", IDEA, "Email link sign-up: picked", "second thoughts", V3,
-                            (*TOP, TEXTS), (), [("choice-laptop-email", "version-laptop-v4", "Email link sign-up")],
+    again = build_statement(JONATHAN, "laptop", "version-laptop-v4", IDEA, "Menu bar paste: picked", "second thoughts", V3,
+                            (*TOP, TEXTS), (), [("choice-laptop-email", "version-laptop-v4", "Menu bar paste")],
                             picks=((Q1, O2, "choice-laptop-email", "best call"),))
     assert world.submit(gk, again).outcome == "accepted"
     q = read(gk)["questions"][0]
@@ -237,11 +237,11 @@ def test_an_open_question_has_no_picks_listed(world, clock):
 def test_a_helper_that_heard_a_later_version_that_replaces_the_pick_heard_the_pick(world, clock):
     gk = picked(world, clock)
     clock.t = "2026-12-06T11:10:00Z"
-    later = build_statement(MAYA, "laptop", "version-laptop-v4", IDEA, "A small tweak", "after the pick", V3,
+    later = build_statement(JONATHAN, "laptop", "version-laptop-v4", IDEA, "A small tweak", "after the pick", V3,
                             (*TOP, TEXTS), (), [("choice-laptop-tweak", "version-laptop-v4", "Tweak")])
     assert world.submit(gk, later).outcome == "accepted"
     clock.t = "2026-12-06T11:12:00Z"
-    heard(gk, A2, "version-laptop-v4", 2)     # Theo heard only the change that followed the pick
+    heard(gk, A2, "version-laptop-v4", 2)     # Matthew heard only the change that followed the pick
     q = read(gk)["questions"][0]
     one, two = q["options"][0]["work"][0], q["options"][1]["work"][0]
     assert (one["heard_pick"], one["heard_at"]) == (True, T["heard"])
@@ -262,7 +262,7 @@ def test_each_option_carries_the_exact_claim_line_and_the_hook_guard_passes_it(w
     folder = world.laptop.resolve()
     answer = gk._call(lambda: questionstate.read(gk._store._conn, copy_dir=folder))
     src = Path(hooks.__file__).resolve().parents[1]
-    for o, title in zip(answer["questions"][0]["options"], ("Text message sign-up", "Email link sign-up")):
+    for o, title in zip(answer["questions"][0]["options"], ("Keyboard row paste", "Menu bar paste")):
         want = (f"PYTHONPATH={shlex.quote(str(src))} {shlex.quote(sys.executable)} -m gatekeeper.hooks claim "
                 f"--copy {shlex.quote(str(folder))} --option {o['id']} \"Build {title}\"")
         assert o["claim"] == want
@@ -286,9 +286,9 @@ def test_the_claim_line_of_an_awkward_title_is_still_accepted_by_the_guard(tmp_p
 
 def test_the_command_says_a_pick_rested_on_notes_this_laptop_does_not_hold():
     pick = {"id": "pick-x", "option": O1, "option_title": "Text", "became": {"id": TEXTS, "title": "Text"},
-            "rested": "evidence", "rested_on": [], "by": "maya", "at": T["pick"], "version": V3}
+            "rested": "evidence", "rested_on": [], "by": "jonathan", "at": T["pick"], "version": V3}
     state = {"open": 0, "settled": 1, "queries": {}, "questions": [{
-        "id": Q1, "title": "Which?", "asked_by": "maya", "asked_in": V2, "under": None, "state": "picked", "options": [],
+        "id": Q1, "title": "Which?", "asked_by": "jonathan", "asked_in": V2, "under": None, "state": "picked", "options": [],
         "pick": pick, "picks": 1}]}
     lines = questionstate._lines(state)
     assert "  Rested on notes this laptop does not hold" in lines
@@ -301,10 +301,10 @@ def test_the_command_says_a_pick_rested_on_notes_this_laptop_does_not_hold():
 
 def other_idea(world, gk, clock, at, question=Q2, options=((O3, "Blue"), ("option-laptop-o4", "Green"))):
     clock.t = at
-    one = build_statement(MAYA, "laptop", "version-laptop-w1", "idea-laptop-i2", "Another idea", "", "", (), (),
+    one = build_statement(JONATHAN, "laptop", "version-laptop-w1", "idea-laptop-i2", "Another idea", "", "", (), (),
                           [("choice-laptop-x2", "version-laptop-w1", "Thing")], "Other idea")
     assert world.submit(gk, one).outcome == "accepted"
-    ask = build_statement(MAYA, "laptop", "version-laptop-w2", "idea-laptop-i2", "Open question: colour", "undecided",
+    ask = build_statement(JONATHAN, "laptop", "version-laptop-w2", "idea-laptop-i2", "Open question: colour", "undecided",
                           "version-laptop-w1", ("choice-laptop-x2",), (), (), asks=[(question, "", "Which colour?")],
                           options=[(o, question, t) for o, t in options])
     assert world.submit(gk, ask).outcome == "accepted"
@@ -332,7 +332,7 @@ def test_a_settled_question_list_has_the_newest_pick_first(world, clock):
     clock.t = T["pick"]
     assert world.submit(gk, picking()).outcome == "accepted"
     clock.t = T["second pick"]
-    pick2 = build_statement(MAYA, "laptop", "version-laptop-w3", "idea-laptop-i2", "Blue: picked", "it is our colour",
+    pick2 = build_statement(JONATHAN, "laptop", "version-laptop-w3", "idea-laptop-i2", "Blue: picked", "it is our colour",
                             "version-laptop-w2", ("choice-laptop-x2",), (), [("choice-laptop-blue", "version-laptop-w3", "Blue")],
                             picks=((Q2, O3, "choice-laptop-blue", "best call"),))
     assert world.submit(gk, pick2).outcome == "accepted"
@@ -357,13 +357,13 @@ def test_the_command_prints_plain_lines_json_and_the_queries(world, clock, capsy
     out = capsys.readouterr().out
     lines = out.splitlines()
     assert lines[0] == "0 open, 1 settled"
-    assert "'Which sign-up flow?' (question-laptop-q1): picked, asked by maya in version-laptop-v2, about 'Google sign-in' (choice-laptop-signin)" in lines
-    assert "  option 'Text message sign-up' (option-laptop-o1): picked" in lines
-    assert "  option 'Email link sign-up' (option-laptop-o2): set aside" in lines
+    assert "'Which paste flow?' (question-laptop-q1): picked, asked by jonathan in version-laptop-v2, about 'Account sign-in' (choice-laptop-accountsignin)" in lines
+    assert "  option 'Keyboard row paste' (option-laptop-o1): picked" in lines
+    assert "  option 'Menu bar paste' (option-laptop-o2): set aside" in lines
     assert "    note 'One thing working perfectly' (researchnote-laptop-n1): supports" in lines
-    assert any(l.startswith("    helper Priya (agent-laptop-a1) on 'Build text sign-up', 0 files, heard the pick") for l in lines)
-    assert any(l.startswith("    helper Theo (agent-laptop-a2) on 'Build email sign-up', 0 files, has not heard the pick") for l in lines)
-    assert any(l.startswith("  Picked 'Text message sign-up' (option-laptop-o1) by maya at 2026-12-06T11:02:00Z") for l in lines)
+    assert any(l.startswith("    helper Emma (agent-laptop-a1) on 'Build row paste', 0 files, heard the pick") for l in lines)
+    assert any(l.startswith("    helper Matthew (agent-laptop-a2) on 'Build menu paste', 0 files, has not heard the pick") for l in lines)
+    assert any(l.startswith("  Picked 'Keyboard row paste' (option-laptop-o1) by jonathan at 2026-12-06T11:02:00Z") for l in lines)
     assert "  Rested on: 'One thing working perfectly' (researchnote-laptop-n1)" in lines
     assert questions.main(["show", str(world.laptop), "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["questions"][0]["pick"]["option"] == O1
@@ -417,13 +417,13 @@ def test_get_questions_answers_the_read_with_the_switch_the_build_flag_the_folde
         # a branch record written by a test shows on its option
         folder = world.laptop.parent / "options" / Q1
         folder.mkdir(parents=True)
-        (folder / f"{O2}.json").write_text(json.dumps({"question": Q1, "option": O2, "branch": "option/which-1a2b/email-link-sign-up",
-                                                       "folder": str(folder / "email-link-sign-up")}))
+        (folder / f"{O2}.json").write_text(json.dumps({"question": Q1, "option": O2, "branch": "option/which-1a2b/menu-bar-paste",
+                                                       "folder": str(folder / "menu-bar-paste")}))
         (folder / f"{O1}.json").write_text("{not json")
         q = page.get("/api/questions")[1]["questions"][0]
         assert (q["options"][0]["branch"], q["options"][0]["folder"]) == (None, None)
-        assert q["options"][1]["branch"] == "option/which-1a2b/email-link-sign-up"
-        assert q["options"][1]["folder"] == str(folder / "email-link-sign-up")
+        assert q["options"][1]["branch"] == "option/which-1a2b/menu-bar-paste"
+        assert q["options"][1]["folder"] == str(folder / "menu-bar-paste")
     finally:
         page.stop()
     monkeypatch.setitem(test_always_on.ENV, "RELATE_SWITCHES_ON", "questions")

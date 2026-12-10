@@ -36,7 +36,7 @@ _VERSION_ID = re.compile(r"version-[a-z][a-z0-9-]*-([a-z0-9]+)")
 
 
 def _label(version_id: str) -> str:
-    """A version as a plain name: `version-maya-2` (made on Maya's copy) is "version 2"."""
+    """A version as a plain name: `version-jonathan-2` (made on Jonathan's copy) is "version 2"."""
     m = _VERSION_ID.fullmatch(version_id)
     return f"version {m.group(1)}" if m else version_id.replace("-", " ")
 

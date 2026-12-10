@@ -125,9 +125,9 @@ def test_the_working_folder_is_a_fresh_empty_one_that_is_gone_after(standin):
 
 
 def test_the_structured_answer_is_read_and_so_is_a_result_that_holds_it_as_text(standin, monkeypatch):
-    assert claudecode.ask(REQUEST)["new_parts"][0]["title"] == "Text replies"
+    assert claudecode.ask(REQUEST)["new_parts"][0]["title"] == "Paste row"
     monkeypatch.setenv("CLAUDE_STANDIN_FAIL", "text_result")
-    assert claudecode.ask(REQUEST)["new_parts"][0]["title"] == "Text replies"
+    assert claudecode.ask(REQUEST)["new_parts"][0]["title"] == "Paste row"
 
 
 def test_the_program_folder_is_first_on_the_child_path(standin, tmp_path, monkeypatch):

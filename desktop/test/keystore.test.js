@@ -22,7 +22,7 @@ test('the key is saved encrypted, the identity beside it, and a statement signed
   const key = github.makeKey();
   store.saveKey(key.privateDer);
   assert.equal(store.identity(), null); // the identity is written only after GitHub took the key
-  const identity = { login: 'maya-gh', id: '4242', public_key: key.publicKey, fingerprint: key.fingerprint, title: 't' };
+  const identity = { login: 'jonathan-gh', id: '4242', public_key: key.publicKey, fingerprint: key.fingerprint, title: 't' };
   store.saveIdentity(identity);
   assert.deepEqual(store.identity(), identity);
   const onDisk = fs.readFileSync(path.join(dir, KEY_FILE));

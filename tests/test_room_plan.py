@@ -163,8 +163,8 @@ def free(*specs):
 
 def take_inputs(helpers, rooms, tools):
     take = {"part": {"id": "g", "title": "Groundwork"}, "n": 1, "m": 5, "p": 15, "total": 100, "free": helpers, "sig": "s"}
-    return talkchat.Inputs(person="maya", turns=[], state=talkchat.empty_state(), found=None, news=None, take=take, handed=[],
-                           people=["maya"], decided={"count": 0}, rooms=rooms, tools=tools)
+    return talkchat.Inputs(person="jonathan", turns=[], state=talkchat.empty_state(), found=None, news=None, take=take, handed=[],
+                           people=["jonathan"], decided={"count": 0}, rooms=rooms, tools=tools)
 
 
 ROWS = [{"copy": "one", "tool": "claude", "reading": "room", "left": 60, "at": "t"},
@@ -264,7 +264,7 @@ def test_the_graph_leaves_the_room_readings_out(world, readers):
 def test_tapping_a_helper_records_the_bare_name_never_a_reading(fullpage, monkeypatch):
     from gatekeeper import talkrecords
     monkeypatch.setenv("RELATE_SWITCHES_ON", "talk,room")
-    monkeypatch.setattr("gatekeeper.talkchatwrites.handout.record", lambda *a, **k: "handout-maya-0123456789abcdef")
+    monkeypatch.setattr("gatekeeper.talkchatwrites.handout.record", lambda *a, **k: "handout-jonathan-0123456789abcdef")
     recorded = []
     monkeypatch.setattr(talkrecords, "record_turn", lambda root, rid, turn, *a, **k: recorded.append(turn["asked"]))
     q = by_id(feed(fullpage), "team", ":q")

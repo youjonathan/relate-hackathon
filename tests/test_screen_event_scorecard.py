@@ -17,13 +17,13 @@ def test_each_scoring_line_has_its_points_large_at_the_left_and_what_answers_it_
     s = run()["screen"]
     assert s.count('class="ev-big"') == 2 and ">20</span>" in s and ">10</span>" in s
     t = text(s)
-    assert "Scoring lines out of 30 points" in t and "Calendar view answers it." in t and "Nothing answers it." in t
+    assert "Scoring lines out of 30 points" in t and "Background saver answers it." in t and "Nothing answers it." in t
     assert 'class="tag ev-pts"' not in s
 
 
 def test_two_answering_parts_are_named_in_one_plain_sentence():
-    lines = [dict(LINES[0], answered_by=[{"id": "a", "title": "Dashboard"}, {"id": "b", "title": "Texts"}])]
-    assert "Dashboard and Texts answer it." in text(run(answer(lines=lines))["screen"])
+    lines = [dict(LINES[0], answered_by=[{"id": "a", "title": "Pins"}, {"id": "b", "title": "Keyboard row"}])]
+    assert "Pins and Keyboard row answer it." in text(run(answer(lines=lines))["screen"])
 
 
 def test_the_contests_words_open_with_the_shared_fold_and_stay_open_after_a_redraw():

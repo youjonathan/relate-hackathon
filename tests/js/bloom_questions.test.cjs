@@ -9,7 +9,7 @@ const Bloom = require('../../src/gatekeeper/app/bloom.js');
 const fixture = (n) => JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'fixtures', n), 'utf8'));
 const measure = (text, font) => text.length * 0.6 * parseFloat(/(\d+(?:\.\d+)?)px/.exec(font)[1]);
 const SIZE = { w: 912, h: 840 };
-const SENTENCE = 'Volunteers sign up by text message, not in an app.';
+const SENTENCE = 'You paste earlier copies from the keyboard, not from an app.';
 const answers = fixture('questions-answers.json');
 const hit = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
@@ -127,9 +127,9 @@ for (const name of Object.keys(FIX)) {
 
 test('a question with no part is drawn beside the card', () => {
   const L = laid(FIX['graph-example.json']), Q = Bloom.questionsLayout(L, answers.questions, measure);
-  const box = Q.items.find((i) => i.key === 'q:question-maya-9c0d1e2f');
+  const box = Q.items.find((i) => i.key === 'q:question-jonathan-9c0d1e2f');
   assert.ok(box);
-  assert.ok(Q.lines.some((l) => l.key === 'ask:question-maya-9c0d1e2f'));
+  assert.ok(Q.lines.some((l) => l.key === 'ask:question-jonathan-9c0d1e2f'));
 });
 
 // ---- render against a small made-up page ----
@@ -201,13 +201,13 @@ test('render: every text is set as text, a title holding markup shows as it was 
     const wrap = new dom.Node('div'), g = fixture('graph-example.json');
     draw(wrap, g, { questions: answers.questions });
     const els = wrap.all().filter((n) => 'data-bloom-q' in n.attrs && n.tag === 'div');
-    const q = els.find((n) => n.attrs['data-bloom-q'] === 'q:question-maya-5e6f7a8b');
-    assert.equal(q.textContent, 'Which <b>calendar</b> to use?');
-    assert.equal(q.attrs['data-go'], '#/question/question-maya-5e6f7a8b');
+    const q = els.find((n) => n.attrs['data-bloom-q'] === 'q:question-jonathan-5e6f7a8b');
+    assert.equal(q.textContent, 'Which <b>store</b> to use?');
+    assert.equal(q.attrs['data-go'], '#/question/question-jonathan-5e6f7a8b');
     assert.ok(els.every((n) => !n.firstChild));   // no child markup was made from any text
-    const note = els.find((n) => n.attrs['data-bloom-q'].startsWith('n:option-maya-aaaa0001'));
-    assert.equal(note.attrs['data-go'], '#/research/researchnote-priya-1');
-    const aside = els.find((n) => n.attrs['data-bloom-q'] === 'o:option-maya-bbbb0002');
+    const note = els.find((n) => n.attrs['data-bloom-q'].startsWith('n:option-jonathan-aaaa0001'));
+    assert.equal(note.attrs['data-go'], '#/research/researchnote-emma-1');
+    const aside = els.find((n) => n.attrs['data-bloom-q'] === 'o:option-jonathan-bbbb0002');
     assert.match(aside.attrs.style, /opacity:\.45/);
     draw(wrap, g);   // the switch is off again: no questions given
     assert.ok(!wrap.all().some((n) => 'data-bloom-q' in n.attrs));

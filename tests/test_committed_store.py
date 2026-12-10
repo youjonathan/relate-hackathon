@@ -63,7 +63,7 @@ def test_an_altered_store_fails_with_the_remake_line(tmp_path):
     import relate
     conn = relate.connect(str(altered))
     try:
-        conn.execute("MATCH (v:Version {id: 'version-maya-2'}) SET v.sentence = 'changed'")
+        conn.execute("MATCH (v:Version {id: 'version-jonathan-2'}) SET v.sentence = 'changed'")
     finally:
         conn.close()
     diff = _check(altered)

@@ -163,7 +163,7 @@ def test_fingerprints_look_like_the_passkeys_do():
 
 
 @pytest.mark.parametrize("make", [
-    lambda t: t + " maya@laptop",  # a comment
+    lambda t: t + " jonathan@laptop",  # a comment
     lambda t: t.replace(" ", "  "),  # two spaces
     lambda t: t + "\n",
     lambda t: " " + t,
@@ -189,9 +189,9 @@ def test_a_key_of_another_type_inside_the_text_is_refused():
 
 
 @pytest.mark.parametrize("login,ok", [
-    ("maya", True), ("maya-gh", True), ("A", True), ("a1-b2-c3", True), ("x" * 39, True),
-    ("x" * 40, False), ("", False), ("-maya", False), ("maya-", False), ("ma--ya", False),
-    ("ma_ya", False), ("ma ya", False), ("maya/..", False), (None, False),
+    ("jonathan", True), ("jonathan-gh", True), ("A", True), ("a1-b2-c3", True), ("x" * 39, True),
+    ("x" * 40, False), ("", False), ("-jonathan", False), ("jonathan-", False), ("ma--ya", False),
+    ("ma_ya", False), ("ma ya", False), ("jonathan/..", False), (None, False),
 ])
 def test_what_a_github_login_may_be(login, ok):
     assert githubkeys.is_login(login) is ok
@@ -200,9 +200,9 @@ def test_what_a_github_login_may_be(login, ok):
 # ---- reading GitHub --------------------------------------------------------------------------
 
 def test_read_user_gives_the_login_as_github_spells_it_and_the_numeric_id(github):
-    github.add_user("Maya-GH", 4242)
-    user = githubkeys.read_user("maya-gh")
-    assert (user.login, user.id) == ("Maya-GH", "4242")
+    github.add_user("Jonathan-GH", 4242)
+    user = githubkeys.read_user("jonathan-gh")
+    assert (user.login, user.id) == ("Jonathan-GH", "4242")
 
 
 def test_read_user_for_a_login_that_is_not_there_is_one_plain_error(github):
@@ -216,10 +216,10 @@ def test_only_keys_titled_relate_count_and_the_newest_comes_first(github):
     _, a = new_ssh_key()
     _, b = new_ssh_key()
     _, other = new_ssh_key()
-    github.add_user("maya", 7, relate_keys=[(a, 100), (b, 5)],
+    github.add_user("jonathan", 7, relate_keys=[(a, 100), (b, 5)],
                     others=[(other, 1, "my laptop"), (new_ssh_key()[1], 2, "relate lower"),
                             (new_ssh_key()[1], 3, "Relate")])
-    found = githubkeys.read_relate_keys("maya")
+    found = githubkeys.read_relate_keys("jonathan")
     assert [k.key for k in found] == [b, a]
     assert [k.title for k in found] == ["Relate Desk 2", "Relate Desk 1"]
     assert found[0].fingerprint == githubkeys.key_fingerprint(b)
@@ -228,18 +228,18 @@ def test_only_keys_titled_relate_count_and_the_newest_comes_first(github):
 
 def test_a_comment_after_the_key_is_dropped_and_a_key_of_another_type_is_skipped(github):
     _, plain = new_ssh_key()
-    github.add_user("maya", 7, relate_keys=[(plain + " from-the-app", 3)])
-    github.signing["maya"].append({"id": 9, "key": "ssh-rsa AAAAB3Nza", "title": "Relate RSA",
+    github.add_user("jonathan", 7, relate_keys=[(plain + " from-the-app", 3)])
+    github.signing["jonathan"].append({"id": 9, "key": "ssh-rsa AAAAB3Nza", "title": "Relate RSA",
                                    "created_at": iso(1)})
-    found = githubkeys.read_relate_keys("maya")
+    found = githubkeys.read_relate_keys("jonathan")
     assert [k.key for k in found] == [plain]
 
 
 def test_pages_are_followed_to_the_end(github):
     github.page_size = 2
     texts = [new_ssh_key()[1] for _ in range(5)]
-    github.add_user("maya", 7, relate_keys=[(t, 50 - n) for n, t in enumerate(texts)])
-    found = githubkeys.read_relate_keys("maya")
+    github.add_user("jonathan", 7, relate_keys=[(t, 50 - n) for n, t in enumerate(texts)])
+    found = githubkeys.read_relate_keys("jonathan")
     assert sorted(k.key for k in found) == sorted(texts)
     pages = [p for p, _ in github.requests if "ssh_signing_keys" in p]
     assert len(pages) == 3 and pages[0].endswith("per_page=100")
@@ -247,18 +247,18 @@ def test_pages_are_followed_to_the_end(github):
 
 def test_a_next_page_at_another_address_is_not_followed(github, monkeypatch):
     github.page_size = 1
-    github.add_user("maya", 7, relate_keys=[(new_ssh_key()[1], 3), (new_ssh_key()[1], 2)])
+    github.add_user("jonathan", 7, relate_keys=[(new_ssh_key()[1], 3), (new_ssh_key()[1], 2)])
     monkeypatch.setattr(github, "url", "http://example.invalid", raising=False)
     with pytest.raises(GitHubError, match="another address"):
-        githubkeys.read_relate_keys("maya")
+        githubkeys.read_relate_keys("jonathan")
 
 
 @pytest.mark.parametrize("status", [403, 429, 500, 502, 503])
 def test_a_limit_or_a_server_error_is_one_plain_error(github, status):
-    github.add_user("maya", 7)
-    github.fail["/users/maya/ssh_signing_keys"] = status
+    github.add_user("jonathan", 7)
+    github.fail["/users/jonathan/ssh_signing_keys"] = status
     with pytest.raises(GitHubError) as e:
-        githubkeys.read_relate_keys("maya")
+        githubkeys.read_relate_keys("jonathan")
     assert str(e.value).startswith("GitHub could not be read: ")
     assert str(status) in str(e.value)
 
@@ -266,7 +266,7 @@ def test_a_limit_or_a_server_error_is_one_plain_error(github, status):
 def test_no_answer_at_all_is_the_same_plain_error(monkeypatch):
     monkeypatch.setenv("RELATE_GITHUB_API", "http://127.0.0.1:9")  # nothing listens on the discard port
     with pytest.raises(GitHubError, match="GitHub could not be read"):
-        githubkeys.read_user("maya")
+        githubkeys.read_user("jonathan")
 
 
 @pytest.mark.parametrize("raw", [
@@ -289,22 +289,22 @@ def test_an_answer_cut_off_half_way_is_the_same_plain_error(monkeypatch, raw):
     monkeypatch.setenv("RELATE_GITHUB_API", f"http://127.0.0.1:{server.getsockname()[1]}")
     try:
         with pytest.raises(GitHubError, match="GitHub could not be read"):
-            githubkeys.read_user("maya")
+            githubkeys.read_user("jonathan")
     finally:
         server.close()
 
 
 def test_a_redirect_is_not_followed(github):
-    github.add_user("maya", 7)
-    github.fail["/users/maya"] = 301
+    github.add_user("jonathan", 7)
+    github.fail["/users/jonathan"] = 301
     with pytest.raises(GitHubError, match="GitHub could not be read: HTTP 301"):
-        githubkeys.read_user("maya")
+        githubkeys.read_user("jonathan")
 
 
 def test_without_gh_the_requests_carry_no_token(github):
-    github.add_user("maya", 7, relate_keys=[(new_ssh_key()[1], 1)])
-    githubkeys.read_user("maya")
-    githubkeys.read_relate_keys("maya")
+    github.add_user("jonathan", 7, relate_keys=[(new_ssh_key()[1], 1)])
+    githubkeys.read_user("jonathan")
+    githubkeys.read_relate_keys("jonathan")
     assert github.requests and all(auth is None for _, auth in github.requests)
 
 
@@ -312,13 +312,13 @@ def test_the_token_goes_only_to_githubs_own_address_and_is_never_printed(github,
                                                                         monkeypatch, capsys):
     token = "ghp_FAKE_TOKEN_FOR_TESTS"
     fake_gh(tmp_path / "empty-bin", token)
-    github.add_user("maya", 7, relate_keys=[(new_ssh_key()[1], 1)])
+    github.add_user("jonathan", 7, relate_keys=[(new_ssh_key()[1], 1)])
     github.add_user("other", 8)
     github.fail["/users/other"] = 403
     # a stand-in address (RELATE_GITHUB_API set): no token at all, though `gh` is logged in
     assert githubkeys.gh_token() is None
-    githubkeys.read_user("maya")
-    githubkeys.read_relate_keys("maya")
+    githubkeys.read_user("jonathan")
+    githubkeys.read_relate_keys("jonathan")
     assert github.requests and all(auth is None for _, auth in github.requests)
     with pytest.raises(GitHubError) as e:
         githubkeys.read_relate_keys("other")
@@ -330,19 +330,19 @@ def test_the_token_goes_only_to_githubs_own_address_and_is_never_printed(github,
 
     def fake_get(url, tok):
         seen.append((url, tok))
-        return {"login": "maya", "id": 7}, None
+        return {"login": "jonathan", "id": 7}, None
 
     monkeypatch.setattr(githubkeys, "_get", fake_get)
-    githubkeys.read_user("maya")
-    assert seen == [("https://api.github.com/users/maya", token)]
+    githubkeys.read_user("jonathan")
+    assert seen == [("https://api.github.com/users/jonathan", token)]
     out = capsys.readouterr()
     assert token not in out.out + out.err
 
 
 def test_gh_not_logged_in_means_no_token(github, tmp_path):
     fake_gh(tmp_path / "empty-bin", token="")
-    github.add_user("maya", 7)
-    githubkeys.read_user("maya")
+    github.add_user("jonathan", 7)
+    githubkeys.read_user("jonathan")
     assert github.requests[0][1] is None
 
 
@@ -356,15 +356,15 @@ def test_the_request_times_out_in_ten_seconds():
                                          ("500", None)])
 def test_repo_access_by_gh(tmp_path, monkeypatch, access, want):
     fake_gh(tmp_path / "empty-bin", access=access)
-    assert githubkeys.check_repo_access("maya", "owner/repo") is want
+    assert githubkeys.check_repo_access("jonathan", "owner/repo") is want
 
 
 def test_repo_access_is_unknown_without_gh_or_with_a_bad_name(tmp_path):
-    assert githubkeys.check_repo_access("maya", "owner/repo") is None
+    assert githubkeys.check_repo_access("jonathan", "owner/repo") is None
     fake_gh(tmp_path / "empty-bin")
     assert githubkeys.check_repo_access("-bad-", "owner/repo") is None
-    assert githubkeys.check_repo_access("maya", "owner/repo; rm -rf") is None
-    assert githubkeys.check_repo_access("maya", "no-slash") is None
+    assert githubkeys.check_repo_access("jonathan", "owner/repo; rm -rf") is None
+    assert githubkeys.check_repo_access("jonathan", "no-slash") is None
 
 
 # ---- the signature -----------------------------------------------------------------------------

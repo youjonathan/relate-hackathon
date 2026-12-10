@@ -33,7 +33,7 @@ def kit_keys(tmp_path, monkeypatch):
     """A copy with two helper keys and a config folder with `owner.key`, the project's kit pointing at the copy."""
     copy = tmp_path / "kitcopy"
     config = tmp_path / "kitconfig"
-    bodies = {"helper": new_key(copy / "keys" / "maya-helper.key"), "other": new_key(copy / "keys" / "other.key"),
+    bodies = {"helper": new_key(copy / "keys" / "jonathan-helper.key"), "other": new_key(copy / "keys" / "other.key"),
               "owner": new_key(config / "owner.key")}
     monkeypatch.setattr(safety, "config_folder", lambda: config)
     monkeypatch.setattr(merge.layout.hooks, "read_kit", lambda folder: {"RELATE_COPY": str(copy)})
@@ -69,7 +69,7 @@ def test_commit_wip_leaves_a_file_holding_a_key_uncommitted_and_names_it(tmp_pat
     copy, config, bodies = kit_keys
     repo = make_repo(tmp_path)
     (repo / "notes.txt").write_text("fine\n")
-    (repo / "whole.txt").write_text((copy / "keys" / "maya-helper.key").read_text())
+    (repo / "whole.txt").write_text((copy / "keys" / "jonathan-helper.key").read_text())
     (repo / "bodyonly.txt").write_text(bodies["other"] + "\n")
     (repo / "owner.copy").write_text((config / "owner.key").read_text())
     rewrapped = bodies["helper"][:20] + "\n" + bodies["helper"][20:]  # wrapped on shorter lines (each 32+ long)
@@ -118,7 +118,7 @@ def test_unsafe_check_flags_a_branch_whose_history_holds_a_key_or_only_its_body(
     copy, config, bodies = kit_keys
     repo = make_repo(tmp_path)
     start_at = git("rev-parse", "merged", cwd=repo).strip()
-    leaky_branch(repo, "whole", (copy / "keys" / "maya-helper.key").read_text())
+    leaky_branch(repo, "whole", (copy / "keys" / "jonathan-helper.key").read_text())
     leaky_branch(repo, "body", f"key = {bodies['other']}\n")
     leaky_branch(repo, "owner", (config / "owner.key").read_text(), remove=False)
     branch_with(repo, "clean", {"b.txt": "b\n"})
@@ -365,8 +365,8 @@ def test_claude_helpers_may_not_read_the_saved_key(tmp_path, monkeypatch):
 
 def test_the_stamped_stream_shows_a_printed_key_as_key(tmp_path):
     src = str(Path(__file__).resolve().parents[1] / "src")
-    body = new_key(tmp_path / "keys" / "maya.key")
-    key_file = tmp_path / "keys" / "maya.key"
+    body = new_key(tmp_path / "keys" / "jonathan.key")
+    key_file = tmp_path / "keys" / "jonathan.key"
     texts = safety.key_texts(tmp_path, tmp_path / "no-config") + safety.key_texts(None, tmp_path / "keys")
     read_end, write_end = os.pipe()
     out, err, ex = tmp_path / "stream.txt", tmp_path / "err", tmp_path / "exit.json"
@@ -406,7 +406,7 @@ def _kit_with_a_saved_key(tmp_path, monkeypatch):
     monkeypatch.setattr(safety, "config_folder", lambda: config)
     bodies = {"owner": new_key(config / "owner.key")}
     copy = tmp_path / "kithome" / "copy"
-    bodies["helper"] = new_key(copy / "keys" / "maya.key")
+    bodies["helper"] = new_key(copy / "keys" / "jonathan.key")
     saved = tmp_path / "usb" / "mine.key"
     bodies["saved"] = new_key(saved)
     (copy.parent / "start.json").write_text(json.dumps({"key": str(saved)}))
@@ -428,7 +428,7 @@ def test_the_merge_test_command_cannot_read_a_kit_key_or_leave_one_in_an_ignored
     if by_kit_file:  # what the merge does: it names no copy, the project's kit file does
         monkeypatch.setattr(safety, "_kit_copy", lambda worktree: copy)
     named = {} if by_kit_file else {"copy": copy}
-    for source in (config / "owner.key", copy / "keys" / "maya.key", saved):  # one at a time: a refused read hides no other
+    for source in (config / "owner.key", copy / "keys" / "jonathan.key", saved):  # one at a time: a refused read hides no other
         argv = safety.sandboxed_command(f"mkdir -p cache && cat {source} > cache/k", repo, home=home, temp=temp, **named)
         subprocess.run(argv, cwd=repo, capture_output=True, text=True)
         git("clean", "-fdq", cwd=repo)  # what try_merge does after the tests
@@ -516,7 +516,7 @@ def test_the_merge_tests_log_shows_a_key_the_test_command_printed_as_key(tmp_pat
     head = git("rev-parse", "HEAD", cwd=repo).strip()
     branch_with(repo, "h1", {"b.txt": "two\n"})
     log = tmp_path / "t.log"
-    got = merge.try_merge(repo, "h1", f"cat {copy / 'keys' / 'maya-helper.key'}; echo {bodies['other']}", 5, log,
+    got = merge.try_merge(repo, "h1", f"cat {copy / 'keys' / 'jonathan-helper.key'}; echo {bodies['other']}", 5, log,
                           start=head, copy=copy if named else None)
     text = log.read_text()
     assert got["merged"] is True

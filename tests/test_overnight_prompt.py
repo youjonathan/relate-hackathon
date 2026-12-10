@@ -1,11 +1,11 @@
 """What a helper is told, per program."""
 from gatekeeper.overnight import prompt
 
-PART = {"id": "p1", "title": "Shift tables"}
+PART = {"id": "p1", "title": "History"}
 
 
 def text(program):
-    return prompt.helper_prompt(PART, {"sentence": "x", "signer": "Maya"}, program, "claim p1", "pytest -q", [])
+    return prompt.helper_prompt(PART, {"sentence": "x", "signer": "Jonathan"}, program, "claim p1", "pytest -q", [])
 
 
 def test_a_claude_helper_is_told_about_the_registries_and_web_pages():

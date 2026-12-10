@@ -30,7 +30,7 @@ from gatekeeper.copy import Copy
 REPO = Path(__file__).resolve().parent.parent
 JOIN = REPO / "join"
 PASSPHRASE = "test passphrase for join"
-OWNER_COPY, NEW_COPY = "maya-laptop", "maya-m2"
+OWNER_COPY, NEW_COPY = "jonathan-laptop", "jonathan-m2"
 ENV = {**os.environ, "DO_NOT_TRACK": "1"}
 KINDS_SHA = hashlib.sha256((REPO / "kinds" / "team.toml").read_bytes()).hexdigest()
 CODE_RE = re.compile(r"rj1\.[A-Za-z0-9_.-]+")
@@ -190,14 +190,14 @@ class World:
         helper = OWNER_COPY + "-helper"
         passkey = passkeys.SoftwarePasskey()
         texts = [start.helper_slip_text(helper, start.carrier_public_b64(copy, helper), copy.name, hooks.SLIP_LINES),
-                 slips.person_slip_text("maya", start.carrier_public_b64(copy, "maya"), copy.name,
+                 slips.person_slip_text("jonathan", start.carrier_public_b64(copy, "jonathan"), copy.name,
                                         passkeys.b64u_encode(passkey.public_key_spki_der),
                                         passkeys.b64u_encode(passkey.credential_id), "http://localhost:8799",
                                         copy.kinds)]
         for text in texts:
             data = text.encode() if isinstance(text, str) else text
             copy_mod.install_slip(copy, data, keys.sign(self.private, data))
-        start.write_json(oh.state, {"version": 1, "project": str(self.owner_project), "person": "maya",
+        start.write_json(oh.state, {"version": 1, "project": str(self.owner_project), "person": "jonathan",
                                     "copy": OWNER_COPY, "helper": helper, "port": 8799, "key": str(self.key),
                                     "mode": "tell", "home": str(oh.root), "copy_dir": str(oh.copy),
                                     "shared": str(oh.shared)})
@@ -210,7 +210,7 @@ class World:
         return self.run(argv, self.owner_project)
 
     def join(self, code, *extra):
-        return self.run([code, "--home", str(self.jh.root), "--person", "maya", *extra], self.joiner_project)
+        return self.run([code, "--home", str(self.jh.root), "--person", "jonathan", *extra], self.joiner_project)
 
     def run(self, argv, cwd):
         r = Run(argv, cwd, self.fake_home)
@@ -404,11 +404,11 @@ def test_invite_join_yes_both_up_running_records_travel_run_twice_and_stop(world
     assert json.dumps(hooks.SHARED_CLAUDE_COMMAND)[1:-1] in settings and str(world.jh.copy) not in settings and "--mode" not in settings
     assert (world.joiner_project / hooks.LAUNCHER_PATH).is_file()
     kit = hooks.read_kit(world.joiner_project)
-    assert kit["RELATE_COPY"] == str(world.jh.copy.resolve()) and kit["RELATE_MODE"] == "tell" and kit["RELATE_PERSON"] == "maya"
+    assert kit["RELATE_COPY"] == str(world.jh.copy.resolve()) and kit["RELATE_MODE"] == "tell" and kit["RELATE_PERSON"] == "jonathan"
     assert " ".join(out.split()).count("Commit these files in") == 1   # the project has no committed shared files yet
     book, errors = copy_mod.load_slipbook(joiner_copy)
     assert errors == [] and book.current(NEW_COPY + "-helper") is not None
-    assert book.current(OWNER_COPY + "-helper") is not None and book.current("maya").is_person
+    assert book.current(OWNER_COPY + "-helper") is not None and book.current("jonathan").is_person
     assert PASSPHRASE not in out and not (world.jh.root / "join.json").read_text().count("PRIVATE")
 
     # the owner's running up takes the new slip in by itself (no restart): its own up is the one running
@@ -521,7 +521,7 @@ def test_a_rerun_with_the_same_name_carries_on_with_the_same_code(world):
     first = world.invite("--wait-seconds", "2")
     code = world.code_of(first)
     out = first.finish(timeout=60)[1]
-    assert "`join invite --name maya-m2` again" in " ".join(out.split())
+    assert "`join invite --name jonathan-m2` again" in " ".join(out.split())
     saved = (world.oh.root / "join.json").read_bytes()
     second = world.invite("--wait-seconds", "2")
     assert world.code_of(second) == code
@@ -534,10 +534,10 @@ def test_a_rerun_with_the_same_name_carries_on_with_the_same_code(world):
 
 def test_the_default_name_is_the_person_m2_then_m3(world):
     world.make_owner()
-    (world.oh.shared / "maya-m2.jsonl").write_text("")   # taken
+    (world.oh.shared / "jonathan-m2.jsonl").write_text("")   # taken
     inv = world.invite("--wait-seconds", "2", name=None)
     inv.expect("Waiting for")
-    assert ".maya-m3." in inv.seen
+    assert ".jonathan-m3." in inv.seen
     inv.finish(timeout=60)
 
 
@@ -566,14 +566,14 @@ def test_a_name_in_use_or_too_long_stops_invite(world, how):
         (world.oh.shared / "slips" / "x.v1.toml").write_text(f'helper = "{name}-helper"\nversion = 1\nallow = []\n')
     elif how == "copy slip":
         name = OWNER_COPY + "-helper"   # the owner's own helper's slip names it, and so does the copy's own name
-        name = "maya"                   # the person's slip's name
+        name = "jonathan"                   # the person's slip's name
     elif how == "too long":
-        name = "maya-" + "x" * 19
+        name = "jonathan-" + "x" * 15
         assert len(name) == 24
     elif how == "own copy":
         name = OWNER_COPY
     else:
-        name = "Maya_M2"
+        name = "Jonathan_M2"
     before = tree(world.oh.root)
     code, out = world.invite(name=name).finish(timeout=60)
     flat = " ".join(out.split())
@@ -610,11 +610,11 @@ def test_a_damaged_code_stops_join_before_anything_is_made(world, damage):
 
 def test_the_code_round_trips_and_holds_nothing_but_the_five_things():
     private, public = keys.generate_keypair()
-    text = join.make_code(public, KINDS_SHA, "maya-m2", "0123456789abcdef")
+    text = join.make_code(public, KINDS_SHA, "jonathan-m2", "0123456789abcdef")
     parts = text.split(".")
-    assert parts[0] == "rj1" and parts[2] == KINDS_SHA and parts[3] == "maya-m2" and parts[4] == "0123456789abcdef"
+    assert parts[0] == "rj1" and parts[2] == KINDS_SHA and parts[3] == "jonathan-m2" and parts[4] == "0123456789abcdef"
     back = join.parse_code(text)
-    assert back["owner_b64"] == keys.public_key_b64(public) and back["copy"] == "maya-m2"
+    assert back["owner_b64"] == keys.public_key_b64(public) and back["copy"] == "jonathan-m2"
     assert back["invite"] == "0123456789abcdef" and back["kinds_sha256"] == KINDS_SHA
     assert len(parts) == 6 and not any(s in text for s in (" ", "\n"))
 
@@ -629,8 +629,8 @@ def test_a_home_that_holds_a_copy_of_another_team_is_refused(world):
     code, out = world.join(a_code(world, public=other_team), "--wait-seconds", "2").finish(timeout=60)
     assert code == 1 and "different team" in " ".join(out.split())
     assert tree(world.jh.root) == before
-    code, out = world.join(a_code(world, name="maya-m3"), "--wait-seconds", "2").finish(timeout=60)   # same team, another name
-    assert code == 1 and "holds the copy 'maya-m2'" in " ".join(out.split())
+    code, out = world.join(a_code(world, name="jonathan-m3"), "--wait-seconds", "2").finish(timeout=60)   # same team, another name
+    assert code == 1 and "holds the copy 'jonathan-m2'" in " ".join(out.split())
     assert tree(world.jh.root) == before
 
 
@@ -685,7 +685,7 @@ def test_a_clone_that_already_has_the_committed_shared_files_gets_only_its_kit_f
                               capture_output=True, text=True).stdout
     copy_dir = tmp_path / "copy"
     copy_dir.mkdir()
-    (copy_dir / "copy.toml").write_text('name = "maya-m2"\n')
+    (copy_dir / "copy.toml").write_text('name = "jonathan-m2"\n')
     other = tmp_path / "other-copy"
     other.mkdir()
     (other / "copy.toml").write_text('name = "owner-m1"\n')
@@ -701,13 +701,13 @@ def test_a_clone_that_already_has_the_committed_shared_files_gets_only_its_kit_f
     clone = tmp_path / "clone"
     git("clone", "-q", str(first), str(clone), cwd=tmp_path)
     committed = {rel: (clone / rel).read_bytes() for rel in (hooks.LAUNCHER_PATH, hooks.SHARED_SETTINGS)}
-    assert not start.hooks_in_place(clone, copy_dir, "maya", "tell")   # no kit file in this clone yet
-    assert start.install_hooks(clone, copy_dir, "maya", "tell") == []   # no shared file written or changed
+    assert not start.hooks_in_place(clone, copy_dir, "jonathan", "tell")   # no kit file in this clone yet
+    assert start.install_hooks(clone, copy_dir, "jonathan", "tell") == []   # no shared file written or changed
     assert {rel: (clone / rel).read_bytes() for rel in committed} == committed
     assert git("status", "--porcelain", cwd=clone).strip() == ""
     kit = hooks.read_kit(clone)
-    assert kit["RELATE_COPY"] == str(copy_dir.resolve()) and kit["RELATE_PERSON"] == "maya"
-    assert start.hooks_in_place(clone, copy_dir, "maya", "tell")
+    assert kit["RELATE_COPY"] == str(copy_dir.resolve()) and kit["RELATE_PERSON"] == "jonathan"
+    assert start.hooks_in_place(clone, copy_dir, "jonathan", "tell")
     assert start.commit_note(clone, []) == []   # so nothing is said about committing
 
 
@@ -726,7 +726,7 @@ def test_join_never_changes_committed_hook_files_that_are_older_than_the_code(tm
                               capture_output=True, text=True).stdout
     copy_dir = tmp_path / "copy"
     copy_dir.mkdir()
-    (copy_dir / "copy.toml").write_text('name = "maya-m2"\n')
+    (copy_dir / "copy.toml").write_text('name = "jonathan-m2"\n')
     other = tmp_path / "other-copy"
     other.mkdir()
     (other / "copy.toml").write_text('name = "owner-m1"\n')
@@ -747,11 +747,11 @@ def test_join_never_changes_committed_hook_files_that_are_older_than_the_code(tm
     git("clone", "-q", str(first), str(clone), cwd=tmp_path)
     committed = {rel: (clone / rel).read_bytes() for rel in (hooks.LAUNCHER_PATH, hooks.SHARED_SETTINGS)}
     capsys.readouterr()
-    join_mod.join_hooks(clone, copy_dir, "maya", "tell")
+    join_mod.join_hooks(clone, copy_dir, "jonathan", "tell")
     out = capsys.readouterr().out
     assert {rel: (clone / rel).read_bytes() for rel in committed} == committed   # not touched
     assert git("status", "--porcelain", cwd=clone).strip() == ""
-    assert hooks.read_kit(clone)["RELATE_PERSON"] == "maya"
+    assert hooks.read_kit(clone)["RELATE_PERSON"] == "jonathan"
     assert JOIN_MISMATCH in out
     assert "Commit these files" not in out
     # a clone with no shared files at all gets them written, with the note
@@ -761,7 +761,7 @@ def test_join_never_changes_committed_hook_files_that_are_older_than_the_code(tm
     (bare / "a.txt").write_text("a\n")
     git("add", ".", cwd=bare)
     git("commit", "-q", "-m", "one", cwd=bare)
-    join_mod.join_hooks(bare, copy_dir, "maya", "tell")
+    join_mod.join_hooks(bare, copy_dir, "jonathan", "tell")
     out = capsys.readouterr().out
     assert (bare / hooks.LAUNCHER_PATH).is_file() and hooks.shared_current(bare, hooks.SHARED_SETTINGS, False)
     assert "Commit these files" in out
@@ -776,7 +776,7 @@ def test_join_says_the_same_line_when_the_committed_files_have_more_moments_than
                               capture_output=True, text=True).stdout
     copy_dir = tmp_path / "copy"
     copy_dir.mkdir()
-    (copy_dir / "copy.toml").write_text('name = "maya-m2"\n')
+    (copy_dir / "copy.toml").write_text('name = "jonathan-m2"\n')
     other = tmp_path / "other-copy"
     other.mkdir()
     (other / "copy.toml").write_text('name = "owner-m1"\n')
@@ -796,7 +796,7 @@ def test_join_says_the_same_line_when_the_committed_files_have_more_moments_than
     committed = {rel: (clone / rel).read_bytes() for rel in (hooks.LAUNCHER_PATH, hooks.SHARED_SETTINGS)}
     monkeypatch.delenv("RELATE_SWITCHES_ON")
     capsys.readouterr()
-    join_mod.join_hooks(clone, copy_dir, "maya", "tell")
+    join_mod.join_hooks(clone, copy_dir, "jonathan", "tell")
     out = capsys.readouterr().out
     assert {rel: (clone / rel).read_bytes() for rel in committed} == committed
     assert JOIN_MISMATCH in out
@@ -833,3 +833,32 @@ def test_an_invite_made_in_the_app_without_a_login_is_finished_with_join_invite_
     jn.send("no")
     jn.expect("Ready.")
     assert jn.finish()[0] == 0
+
+
+def test_a_join_request_is_written_in_one_step_by_a_temporary_file_in_its_folder(tmp_path, monkeypatch):
+    """What a waiting `join invite` can see: the request path holds nothing, or the whole request; the whole request is
+    in a temporary file in the same folder when `os.replace` puts it in place."""
+    folder = tmp_path / "shared" / "joins"
+    path = folder / "m2.json"
+    data = json.dumps({"copy": "m2", "key": "k" * 40}).encode()
+    seen = []
+    real = os.replace
+
+    def watching(src, dst):
+        seen.append((Path(src).parent, Path(src).read_bytes(), Path(dst), Path(dst).exists()))
+        real(src, dst)
+    monkeypatch.setattr(os, "replace", watching)
+    join.atomic_write(path, data)
+    assert seen == [(folder, data, path, False)]
+    assert path.read_bytes() == data and [p.name for p in folder.iterdir()] == ["m2.json"]
+    seen.clear()
+    join.atomic_write(path, data + b" ")   # a rewrite is one replace of a whole file too, never a write into the request itself
+    assert seen == [(folder, data + b" ", path, True)] and path.read_bytes() == data + b" "
+
+
+def test_no_code_writes_into_a_join_request_except_by_atomic_write():
+    root = Path(join.__file__).parent
+    for name in ("join.py", "invitecodes.py", "invites.py"):
+        for n, line in enumerate((root / name).read_text().splitlines(), 1):
+            if "requests" in line:
+                assert not re.search(r"write_(text|bytes)|open\(|\.touch|shutil\.", line), f"{name}:{n} writes a request by itself: {line}"
