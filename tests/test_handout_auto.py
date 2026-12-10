@@ -67,6 +67,8 @@ class Plan:
         monkeypatch.setattr(handout, "record", self.record)
         monkeypatch.setattr(client, "copy_name", lambda d: plan.me)
         self.dir = tmp_path / me   # a laptop's own folder: the picks it saw at its last tick are its own
+        for memory in (handoutauto._RECENT, handoutauto._SEEN, handoutauto._WAIT):   # a new Plan is a new run of the laptop
+            memory.clear()
 
     def record(self, copy_dir, part, laptop, why, by="", replaces=None, brief=""):
         hid = f"handout-{laptop}-{len(self.calls):016x}"
