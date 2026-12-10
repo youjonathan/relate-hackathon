@@ -1,6 +1,6 @@
-Maya: Nobody at the food bank is going to install an app. What if volunteers just get a text and reply YES?
-Theo: Then we don't need Google sign-in at all.
-Priya: The calendar goes too then, and the drag thing with it. I'd keep the organizer dashboard.
-Maya: Yes, keep the dashboard and the shift tables. Reminders still go out, but by text.
-Theo: Reminders was built on sign-in though. How do we know who is who now?
-Maya: By their phone number. Let's do it.
+Jonathan: Nobody opens a clipboard app in the middle of typing. What if you just paste earlier copies from the keyboard?
+Matthew: Then we don't need sign-in at all.
+Emma: The saver goes too then, and the alerts with it. I'd keep the pins.
+Jonathan: Yes, keep the pins and the history. The laptop link still works, but with no account.
+Matthew: The laptop link was built on sign-in though. How do we know whose laptop is whose now?
+Jonathan: By pairing the phone and the laptop. Let's do it.

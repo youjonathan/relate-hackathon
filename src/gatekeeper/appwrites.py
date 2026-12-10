@@ -1165,7 +1165,7 @@ class AppWrites:
             raise WriteError(400, "give exactly name, passkey, credential and origin, each as text")
         name = body["name"]
         if not slips.HELPER_NAME.fullmatch(name):
-            raise WriteError(400, "the name is a lowercase name like \"maya\" (letters, digits "
+            raise WriteError(400, "the name is a lowercase name like \"jonathan\" (letters, digits "
                                   "and hyphens)")
         try:
             passkey, credential, origin, fingerprint = slips._parse_passkey_lines(
