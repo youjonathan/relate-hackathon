@@ -37,7 +37,7 @@ def suggestion(state):
             "product": "Everything you copied today is one tap away, in a row above the keyboard. Copies you pin stay at the top, "
                        "and what you copy on your laptop shows up on your phone, with no account to sign in to.",
             "parts": parts,
-            "new_parts": [{"title": "Keyboard row", "description": "A row above the keyboard shows your latest copies; tap one to paste it.",
+            "new_parts": [{"title": "Paste from keyboard", "description": "Earlier copies paste from the keyboard itself, with no app to open first.",
                            "quote": "What if you just paste earlier copies from the keyboard?"},
                           {"title": "Pairing", "description": "Pair the phone and the laptop so each laptop is known without an account.",
                            "quote": "By pairing the phone and the laptop."}]}
