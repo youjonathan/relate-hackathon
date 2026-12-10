@@ -519,11 +519,32 @@ def _context(data, version_id) -> dict:
             rows = []
         return live, older, rows
     live, older, rows = data._read(ask)
+    rows = [r for r in rows if r["source"] in SOURCES]
+    seqs = _tied_seqs(data, rows)
+    key = lambda r: (r["at"] or "", seqs.get(r["id"], -1), r["id"])
     newest: dict[str, dict] = {}
     for r in rows:
-        if r["source"] in SOURCES and (r["version"] not in newest or (r["at"] or "", r["id"]) > (newest[r["version"]]["at"] or "", newest[r["version"]]["id"])):
+        if r["version"] not in newest or key(r) > key(newest[r["version"]]):
             newest[r["version"]] = r
     return {"version": versions[version_id], "live": live, "ancestors": ancestors, "older": older, "drawings": newest}
+
+
+def _tied_seqs(data, rows) -> dict[str, int]:
+    """`{drawing id: its record's seq in the change log}` for drawings of one version written in the same second (`at` is whole
+    seconds): this copy numbers its own records in the order it wrote them, so the later click wins. The log is read only when
+    two tie; drawings from different copies that tie fall back to the id."""
+    seen: dict[tuple, list] = {}
+    for r in rows:
+        seen.setdefault((r["version"], r["at"]), []).append(r["id"])
+    tied = {i for ids in seen.values() if len(ids) > 1 for i in ids}
+    out: dict[str, int] = {}
+    if tied:
+        for e in data._log_entries()[0]:
+            rec = e.get("record") or {}
+            act = rec.get("action") or {}
+            if act.get("action") == "add_item" and act.get("item_id") in tied and isinstance(rec.get("seq"), int):
+                out[act["item_id"]] = rec["seq"]
+    return out
 
 
 def _top_ids(live: dict, version_id: str) -> list[str]:

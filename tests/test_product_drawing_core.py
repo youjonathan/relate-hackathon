@@ -26,6 +26,18 @@ V1_TOP = ["account-sign-in", "background-saver", "groundwork", "history", "lapto
 V2_TOP = ["groundwork", "history", "keyboard-row", "laptop-link", "pins"]                         # and version-2
 
 
+@pytest.fixture(autouse=True)
+def no_sketch(monkeypatch):
+    """The sketch piece is built apart: here it answers nothing, so the read's own rules are what is tested."""
+    from gatekeeper import productsketch
+
+    def not_built(*a, **k):
+        raise NotImplementedError
+    monkeypatch.setattr(productsketch, "status", not_built)
+    monkeypatch.setattr(productsketch, "pick_frame", not_built)
+    monkeypatch.setattr(productsketch, "maybe_start", lambda *a, **k: None)
+
+
 def parts_of(*ids):
     return [{"id": i, "title": i.title(), "parent": None} for i in ids]
 
@@ -83,7 +95,7 @@ def test_the_caps_are_kept():
     refuses({"type": "group", "children": [deep]}, ids=(), text="4 levels")
     refuses({"type": "group", "children": [{"type": "text"}] * 60}, ids=(), text="60 blocks")
     validate_tree({"type": "group", "children": [{"type": "text"}] * 59}, [], "browser")
-    wide = {"type": "group", "children": [{"type": "group", "children": [{"type": "text", "text": "é" * 120}] * 10} for _ in range(5)]}
+    wide = {"type": "group", "children": [{"type": "group", "children": [{"type": "text", "text": "\U0001d11e" * 120}] * 10} for _ in range(5)]}
     refuses(wide, ids=(), text="bytes allowed")
 
 
@@ -358,6 +370,16 @@ def test_a_plan_change_with_a_picture_marks_the_new_parts_and_unknown_versions_a
     with PageData(copy) as data, pytest.raises(WriteError) as e:
         productdrawing.read(copy, data, "jonathan", "version-99")
     assert e.value.status == 404
+
+
+def test_the_plain_fallbacks_frame_is_the_assistants_pick_when_it_is_built(copy, monkeypatch):
+    from gatekeeper import productsketch
+    seen = []
+    monkeypatch.setattr(productsketch, "pick_frame", lambda statement, parts: seen.append((statement, [p["id"] for p in parts])) or "terminal")
+    got = read(copy, "version-2")
+    assert got["frame"] == "terminal" and got["tree"]["children"][0]["type"] == "prompt_line" and seen[0][1][0] == "groundwork"
+    monkeypatch.setattr(productsketch, "pick_frame", lambda statement, parts: "hologram")   # not a frame: the diagram
+    assert read(copy, "version-2")["frame"] == "diagram"
 
 
 # ---- the two POST routes ------------------------------------------------------------------------
