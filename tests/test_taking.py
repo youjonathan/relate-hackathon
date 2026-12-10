@@ -54,14 +54,15 @@ def test_the_slip_lines_are_the_contract_lines_and_a_slip_may_hold_each():
     for line in taking.SLIP_LINES:
         slips.parse_grant(line, kinds)
     assert "Taking" not in kinds.signed_kinds and not any("Taking" in l for l in kinds.signed_links)
-    assert hooks.SLIP_LINES[-len(taking.SLIP_LINES):] == taking.SLIP_LINES
+    from gatekeeper import runchange   # run changes' lines come last
+    assert hooks.SLIP_LINES[-len(taking.SLIP_LINES) - len(runchange.SLIP_LINES):-len(runchange.SLIP_LINES)] == taking.SLIP_LINES
 
 
 def test_the_newer_team_file_only_adds_to_the_one_before_taking():
     old, new = kinds_mod.loads(OLD_FILE.read_bytes()), kinds_mod.load(TEAM_FILE)
     assert kindsupgrade.problems(old, new) == [] and kindsupgrade.problems(new, old) != []
-    assert set(new.fields) - set(old.fields) == {"Taking"}
-    assert set(new.links) - set(old.links) == {"TAKES"}
+    assert set(new.fields) - set(old.fields) == {"Taking", "RunChange"}
+    assert set(new.links) - set(old.links) == {"TAKES", "CHANGES_RUN"}
     assert new.links["TAKES"] == {("Agent", "Taking")}
 
 
@@ -142,7 +143,8 @@ def old_world(tmp_path, monkeypatch):
     assert b"Taking" not in OLD_FILE.read_bytes()
     monkeypatch.setattr(test_changes, "TEAM_FILE", OLD_FILE)
     w = World(tmp_path)
-    lines = [x for x in hooks.SLIP_LINES if x not in taking.SLIP_LINES]
+    from gatekeeper import runchange
+    lines = [x for x in hooks.SLIP_LINES if x not in taking.SLIP_LINES + runchange.SLIP_LINES]
     data = helper_slip_text(L, "laptop", w.helper_keys[L][1], lines, 2)
     install_slip(Copy.open(w.laptop), data, keys.sign(w.owner, data))
     yield w

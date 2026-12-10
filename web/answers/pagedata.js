@@ -23,8 +23,8 @@
   var NOT_DRAWN_KINDS = ['SaidBack'];
   var NOT_DRAWN_LINKS = ['SAID'];
   // the room readings are not drawn either (pagedata.ROOM_KINDS, ROOM_LINKS)
-  var ROOM_KINDS = ['Room'];
-  var ROOM_LINKS = ['READ_ROOM'];
+  var ROOM_KINDS = ['Room', 'Taking', 'RunChange'];
+  var ROOM_LINKS = ['READ_ROOM', 'TAKES', 'CHANGES_RUN'];
   // the open questions are not drawn either (pagedata.QUESTION_KINDS, QUESTION_LINKS)
   var QUESTION_KINDS = ['Question', 'Option', 'Pick', 'Raised'];
   var QUESTION_LINKS = ['ASKS', 'ASKED_UNDER', 'OPTION_OF', 'OFFERS_OPTION', 'PICKS', 'PICK_OF', 'PICKED', 'BECAME', 'RESTED_ON', 'RAISES', 'RAISED_ON', 'ASKED_FROM'];

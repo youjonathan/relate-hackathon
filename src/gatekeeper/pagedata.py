@@ -87,9 +87,9 @@ READ_QUERIES = {"changes": CHANGES, "agents": AGENTS, "work_times": WORK_TIMES,
 NOT_DRAWN_KINDS = ("SaidBack",)
 NOT_DRAWN_LINKS = ("SAID",)
 # the room readings (switch `room`) are read by `rooms()` and Talk, never drawn as loose dots on the Graph
-# and so are the taking-work records (switch `runner_next`): which laptops take work is for the runners, not a picture
-ROOM_KINDS = ("Room", "Taking")
-ROOM_LINKS = ("READ_ROOM", "TAKES")
+# and so are the taking-work records (switch `runner_next`) and the run changes (switch `orchestrator_decides`): which laptops take work and what a person changed tonight are for the runners, not a picture
+ROOM_KINDS = ("Room", "Taking", "RunChange")
+ROOM_LINKS = ("READ_ROOM", "TAKES", "CHANGES_RUN")
 # the Graph screen draws questions from `GET /api/questions` (its overlay, switch on only), so `graph()` leaves them out:
 # every link that touches one of these kinds goes with it (a link is read only between two drawn kinds)
 QUESTION_KINDS = ("Question", "Option", "Pick", "Raised")

@@ -135,6 +135,7 @@ TEAM_KINDS = {
     "Dependency": ["name"],
     "Room": ["tool", "reading", "left", "at"],
     "Taking": ["at", "until", "helpers", "free"],
+    "RunChange": ["at", "setting", "value", "laptop", "by", "why"],
     "Raised": ["options", "at"],
 }
 
@@ -215,6 +216,7 @@ TEAM_LINKS = {
     "CREATED": {("Work", "File")},
     "READ_ROOM": {("Agent", "Room")},
     "TAKES": {("Agent", "Taking")},
+    "CHANGES_RUN": {("Agent", "RunChange")},
     "RAISES": {("Raised", "SaidBack")},
     "RAISED_ON": {("Raised", "Work")},
     "ASKED_FROM": {("Question", "Raised")},
