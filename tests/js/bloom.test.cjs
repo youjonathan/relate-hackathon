@@ -8,7 +8,7 @@ const Bloom = require('../../src/gatekeeper/app/bloom.js');
 const fixture = (n) => JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'fixtures', n), 'utf8'));
 const measure = (text, font) => text.length * 0.6 * parseFloat(/(\d+(?:\.\d+)?)px/.exec(font)[1]);
 const SIZE = { w: 912, h: 840 };
-const SENTENCE = 'Volunteers sign up by text message, not in an app.';
+const SENTENCE = 'You paste earlier copies from the keyboard, not from an app.';
 
 // the large graph is the dense stress case (12 helpers, 20 parts, names of 40 characters): it must have no label overlap of any
 // kind except possibly a few lines through labels, counted separately below
@@ -190,7 +190,7 @@ test('example: a task named like its part has no label; a lone version is v1', (
   const items = Object.fromEntries(g.items.map((i) => [i.id, i]));
   const serves = Object.fromEntries(g.links.filter((l) => l.link === 'SERVES').map((l) => [l.from, l.to]));
   const tasks = L.marks.filter((x) => x.type === 'task');
-  for (const m of tasks) {   // only a task named exactly like its part goes without a label ("Dashboard filters" under "Dashboard" keeps one)
+  for (const m of tasks) {   // only a task named exactly like its part goes without a label ("Pin search" under "Pins" keeps one)
     const same = items[serves[m.id]].name.trim().toLowerCase() === m.name.trim().toLowerCase();
     assert.equal(m.label === null, same, m.name);
   }
@@ -235,12 +235,12 @@ test('the layout key does not change when helpers are heard, and does when somet
 
 test('versionNumber counts along REPLACES, and is null when it cannot be worked out', () => {
   const g = fixture('graph-example.json');
-  assert.equal(Bloom.versionNumber(g, 'version-maya-1'), 1);
-  assert.equal(Bloom.versionNumber(g, 'version-maya-2'), 2);
+  assert.equal(Bloom.versionNumber(g, 'version-jonathan-1'), 1);
+  assert.equal(Bloom.versionNumber(g, 'version-jonathan-2'), 2);
   assert.equal(Bloom.versionNumber(g, 'version-nobody-9'), null);
   assert.equal(Bloom.versionNumber(g, null), null);
-  assert.equal(Bloom.versionNumber(null, 'version-maya-2'), null);
-  assert.equal(Bloom.versionNumber(g, 'agent-maya-opencode'), null);
+  assert.equal(Bloom.versionNumber(null, 'version-jonathan-2'), null);
+  assert.equal(Bloom.versionNumber(g, 'agent-jonathan-opencode'), null);
   assert.equal(laid(g).card.number, Bloom.versionNumber(g, g.version));
 });
 
