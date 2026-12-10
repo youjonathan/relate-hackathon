@@ -1,0 +1,104 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Joining the team</title>
+<style>
+  body { font: 16px/1.5 -apple-system, system-ui, sans-serif; max-width: 36em; margin: 9vh auto; padding: 0 1.5em; color: #222; }
+  #keyid { font: 700 40px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0.06em; text-align: center; margin: 0.4em 0; user-select: all; }
+  #own { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  button { font: inherit; padding: 0.55em 1.1em; margin: 0.3em 0.5em 0.3em 0; border-radius: 8px; border: 1px solid #999; background: #f4f4f4; color: inherit; cursor: pointer; }
+  button.main { background: #0b5fd9; border-color: #0b5fd9; color: #fff; }
+  .small { font-size: 13px; color: #666; overflow-wrap: anywhere; }
+  #lines { white-space: pre-wrap; font-size: 12px; color: #666; }
+  #step { font-weight: 600; }
+  [hidden] { display: none !important; }
+  @media (prefers-color-scheme: dark) { body { background: #1c1c1e; color: #eee; } button { background: #333; border-color: #666; } button.main { background: #2a76e8; border-color: #2a76e8; } .small, #lines { color: #aaa; } }
+</style>
+<h1>Joining the team</h1>
+<div id="keyblock" hidden>
+  <p id="keyhead"></p>
+  <div id="keyid"></div>
+  <p id="own" hidden></p>
+</div>
+<p id="step">One moment&hellip;</p>
+<p id="note" hidden></p>
+<p>
+  <button id="match" class="main" hidden></button>
+  <button id="nomatch" hidden></button>
+  <button id="again" class="main" hidden></button>
+  <button id="back" hidden></button>
+</p>
+<p id="shared" class="small" hidden></p>
+<p id="lines" hidden></p>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const api = window.relateSetup;
+  // stand-in words (picks page): every line below, until the owner picks the wording
+  const WORDS = {
+    // stand-in words (picks page)
+    keyHead: 'Read this key id to the owner by voice or video.',
+    // stand-in words (picks page)
+    ownKey: 'Your app’s own key fingerprint: ',
+    // stand-in words (picks page)
+    starting: 'Starting…',
+    // stand-in words (picks page)
+    waiting: 'Waiting for the owner to say yes. This can take a few minutes.',
+    // stand-in words (picks page)
+    admitted: 'The owner said yes. Starting your team page…',
+    // stand-in words (picks page)
+    compare: 'Ask the owner to read you the key id they see. Press a button once they have said it.',
+    // stand-in words (picks page)
+    stopped: 'The join was stopped.',
+    // stand-in words (picks page)
+    failed: 'The join stopped.',
+    // stand-in words (picks page)
+    ready: 'Done. Opening your team page…',
+    // stand-in words (picks page)
+    matches: 'It matches',
+    // stand-in words (picks page)
+    noMatch: 'It does not match',
+    // stand-in words (picks page)
+    waitAgain: 'Wait again',
+    // stand-in words (picks page)
+    back: 'Back',
+  };
+  const show = (id, on) => { $(id).hidden = !on; };
+  const text = (id, t) => { $(id).textContent = t || ''; show(id, Boolean(t)); };
+  function stepLine(s) {
+    if (s.phase === 'failed') return s.error || WORDS.failed;
+    if (s.phase === 'stopped') return WORDS.stopped;
+    if (s.phase === 'ready') return WORDS.ready;
+    if (s.admitted) return WORDS.admitted;
+    if (s.phase === 'requested') return s.way === 2 && !s.confirmed ? WORDS.compare : WORDS.waiting;
+    if (s.phase === 'waiting') return WORDS.waiting;
+    return WORDS.starting;
+  }
+  function paint(s) {
+    if (!s || typeof s !== 'object') return;
+    const noted = Boolean(s.notice);
+    const hasKey = Boolean(s.grouped) && !noted;
+    show('keyblock', hasKey);
+    if (hasKey) {
+      $('keyhead').textContent = WORDS.keyHead;
+      $('keyid').textContent = String(s.grouped);
+      text('own', s.ownFingerprint ? WORDS.ownKey + s.ownFingerprint : '');
+    }
+    text('note', noted ? s.notice : '');
+    $('step').textContent = noted ? '' : stepLine(s);
+    show('step', !noted);
+    const choosing = !noted && s.way === 2 && !s.confirmed && s.phase === 'requested';
+    $('match').textContent = WORDS.matches; show('match', choosing);
+    $('nomatch').textContent = WORDS.noMatch; show('nomatch', choosing);
+    $('again').textContent = WORDS.waitAgain; show('again', !noted && s.phase === 'failed' && s.stoppedWaiting === true);
+    $('back').textContent = WORDS.back; show('back', noted || s.phase === 'failed' || s.phase === 'stopped');
+    text('shared', s.shared ? String(s.shared) : '');
+    text('lines', Array.isArray(s.lines) && !noted ? s.lines.slice(-5).map(String).join('\n') : '');
+  }
+  async function tick() { try { paint(await api.joinState()); } catch (e) {} setTimeout(tick, 500); }
+  const press = (fn) => async () => { try { await fn(); } catch (e) {} try { paint(await api.joinState()); } catch (e) {} };
+  $('match').onclick = press(() => api.joinMatch());
+  $('nomatch').onclick = press(() => api.joinNoMatch());
+  $('again').onclick = press(() => api.joinWaitAgain());
+  $('back').onclick = () => api.joinBack();
+  tick();
+</script>

@@ -99,3 +99,105 @@ test('title, data folder, product name', () => {
   assert.equal(lib.productNameFrom('# c\nPRODUCT_NAME = "abc-d"\n'), 'abc-d');
   assert.throws(() => lib.productNameFrom('nothing'));
 });
+
+// ---- joining in the app (B2-3) ----
+test('join-state.json: the shape, and a missing or damaged file is the empty, finished state', () => {
+  const empty = lib.emptyJoinState();
+  assert.deepEqual(Object.keys(empty).sort(), [...lib.JOIN_STATE_KEYS].sort());
+  assert.equal(empty.finished, true);
+  for (const bad of [null, undefined, 'x', [], 7, {}, { way: 3, code: 'c' }, { way: 1 }, { way: 1, code: '' }]) assert.deepEqual(lib.normalizeJoinState(bad), empty, JSON.stringify(bad));
+  const kept = lib.normalizeJoinState({ way: 2, code: 'rj1.x', github: 'jonathan-gh', person: 'jonathan-opencode', project: null, home: '/h/no-project', copy: 'clipboard',
+    file: 'jonathan-gh.x.json', confirmed: true, finished: false, refused: ['a.json', 7, 'a.json', '', 'b.json'], extra: 'dropped', token: 'dropped' });
+  assert.deepEqual(kept, { way: 2, code: 'rj1.x', github: 'jonathan-gh', person: 'jonathan-opencode', project: null, home: '/h/no-project', copy: 'clipboard',
+    file: 'jonathan-gh.x.json', confirmed: true, finished: false, refused: ['a.json', 'b.json'] });
+  assert.equal(lib.normalizeJoinState({ way: 1, code: 'c', confirmed: 'yes', finished: 1 }).confirmed, false);   // only a real true counts
+  assert.equal(lib.normalizeJoinState({ refused: ['k.json'] }).refused[0], 'k.json');                           // refused survives a cleared join
+  assert.equal(lib.normalizeJoinState({ refused: Array.from({ length: 500 }, (_, i) => `f${i}.json`) }).refused.length, 200);
+});
+
+test('resume decision: nothing, wait mode again, or the key id and two buttons again', () => {
+  const run = (o) => lib.newJoinState(o.way, { code: 'rj1.x', github: 'jonathan-gh', person: 'jonathan-opencode', project: o.project || null }, []);
+  assert.equal(lib.resumeDecision(null), 'none');
+  assert.equal(lib.resumeDecision(lib.emptyJoinState()), 'none');
+  assert.equal(lib.resumeDecision(run({ way: 1 })), 'wait');
+  assert.equal(lib.resumeDecision(run({ way: 2 })), 'request');
+  assert.equal(lib.resumeDecision({ ...run({ way: 2 }), confirmed: true }), 'wait');
+  assert.equal(lib.resumeDecision({ ...run({ way: 1 }), finished: true }), 'none');
+  assert.equal(lib.resumeDecision(lib.endedJoinState(run({ way: 1 }), true)), 'none');
+  assert.deepEqual(lib.endedJoinState(lib.newJoinState(1, { code: 'c' }, ['r.json']), false), lib.emptyJoinState(['r.json']));
+});
+
+test('the runner’s options for a kept join: Way 1 keeps its project, Way 2 never has one and is request-only until confirmed', () => {
+  const w1 = lib.newJoinState(1, { code: 'rj1.x', github: 'jonathan-gh', person: 'jonathan-opencode', project: '/p/clipboard' }, []);
+  assert.deepEqual(lib.joinRunOptions(w1), { code: 'rj1.x', github: 'jonathan-gh', person: 'jonathan-opencode', project: '/p/clipboard', home: null, requestOnly: false, waitSeconds: 1200 });
+  assert.equal(lib.joinRunOptions({ ...w1, project: null }).project, null);
+  const w2 = lib.newJoinState(2, { code: 'rj1.y', github: 'jonathan-gh', person: 'jonathan-codex', project: '/never/used', file: 'f.json' }, []);
+  assert.equal(lib.joinRunOptions(w2).project, null);          // a found invite never passes a project, whatever the state holds
+  assert.equal(lib.joinRunOptions(w2).requestOnly, true);
+  assert.equal(lib.joinRunOptions({ ...w2, confirmed: true }).requestOnly, false);
+});
+
+test('set-aside clears the join and adds its invite file to refused (once)', () => {
+  const w2 = { ...lib.newJoinState(2, { code: 'rj1.y', github: 'g', person: 'p', file: 'f.json' }, ['old.json']), home: '/h' };
+  const cleared = lib.setAsideJoinState(w2);
+  assert.deepEqual(cleared, lib.emptyJoinState(['old.json', 'f.json']));
+  assert.deepEqual(lib.setAsideJoinState({ ...w2, refused: ['f.json', 'old.json'] }).refused, ['old.json', 'f.json']);
+  assert.equal(lib.resumeDecision(cleared), 'none');
+});
+
+test('a refused invite file is not offered again; the newest of the rest is', () => {
+  const inv = (name, made, person = 'jonathan-codex') => ({ code: `rj1.${name}`, github: 'jonathan-gh', person, owner: null, made_at: made, file: `/h/no-project/shared/invites/${name}.json` });
+  const found = { on: true, shared: '/h/no-project/shared', invites: [inv('c', '2026-12-09T12:00:00Z'), inv('b', '2026-12-09T11:00:00Z'), inv('a', '2026-12-09T10:00:00Z')] };
+  assert.equal(lib.pickInvite(found, []).name, 'c.json');
+  assert.equal(lib.pickInvite(found, ['c.json']).name, 'b.json');
+  assert.equal(lib.pickInvite(found, ['c.json', 'b.json', 'a.json']), null);
+  assert.equal(lib.pickInvite({ invites: [] }, []), null);
+  assert.equal(lib.pickInvite({ on: false, shared: null, invites: [] }, []), null);
+  assert.equal(lib.pickInvite(null, []), null);
+  assert.equal(lib.pickInvite({ invites: [{ code: 5, file: 'x', person: 'p' }, null, 'x'] }, []), null);   // malformed entries are skipped
+  assert.equal(lib.pickInvite({ invites: [inv('a', '2026-12-09T10:00:00Z'), inv('z', '2026-12-09T10:00:00Z')] }, []).name, 'a.json'); // a tie keeps the order given
+});
+
+test('a pasted line: a refusal keeps its line; GitHub login and person are required; the login is the app’s own (any case)', () => {
+  const ok = { ok: true, code: 'rj1.x', github: 'Jonathan-GH', person: 'jonathan-opencode', copy: 'clipboard' };
+  const me = { login: 'jonathan-gh' };
+  assert.deepEqual(lib.joinLineVerdict({ ok: false, reason: 'That is too long.' }, me), { ok: false, reason: 'That is too long.' });
+  assert.match(lib.joinLineVerdict({ ...ok, github: null, person: null }, me).reason, /Ask the owner for an invite made with your GitHub login, or run the line in Terminal/);
+  assert.equal(lib.joinLineVerdict({ ...ok, person: null }, me).ok, false);
+  const out = lib.joinLineVerdict(ok, me);
+  assert.deepEqual(out, { ok: true, code: 'rj1.x', github: 'jonathan-gh', person: 'jonathan-opencode', copy: 'clipboard' });
+  const signedOut = lib.joinLineVerdict(ok, null);
+  assert.equal(signedOut.ok, false); assert.equal(signedOut.signIn, true);
+  const other = lib.joinLineVerdict({ ...ok, github: 'emma-gh' }, me);
+  assert.equal(other.ok, false); assert.equal(other.signIn, undefined); assert.match(other.reason, /emma-gh.*jonathan-gh/);
+  assert.equal(lib.joinLineVerdict(undefined, me).ok, false);
+});
+
+test('the IPC argument checks: types, lengths, absolute folders, plain file names', () => {
+  const c = lib.joinCheck;
+  assert.ok(c.line('rj1.x --github a --person b')); assert.ok(!c.line('')); assert.ok(!c.line(5)); assert.ok(!c.line('x'.repeat(4097))); assert.ok(!c.line('a\0b'));
+  assert.ok(c.folder(null)); assert.ok(c.folder('/Users/jonathan/Clipboard')); assert.ok(!c.folder('rel/dir')); assert.ok(!c.folder('')); assert.ok(!c.folder({})); assert.ok(!c.folder('/a\0b'));
+  assert.ok(c.fileName('jonathan-gh.abc_1.json')); for (const bad of ['../x.json', 'a/b.json', '', '..', '.', 'a b.json', 7, null, 'x'.repeat(301)]) assert.ok(!c.fileName(bad), String(bad));
+});
+
+test('the self-test overrides work only unpackaged and are ignored when packaged', () => {
+  assert.equal(lib.testJoinScript({ RELATE_DESKTOP_TEST_JOIN: '/r/desktop/test/standin/join.js' }, false), '/r/desktop/test/standin/join.js');
+  assert.equal(lib.testJoinScript({ RELATE_DESKTOP_TEST_JOIN: '/r/desktop/test/standin/join.js' }, true), null);
+  for (const bad of [undefined, '', 'join.js', '/r/join.py', '/r/a\0.js']) assert.equal(lib.testJoinScript({ RELATE_DESKTOP_TEST_JOIN: bad }, false), null, String(bad));
+  const env = { RELATE_DESKTOP_SELFTEST: '/x.png', RELATE_DESKTOP_SELFTEST_JOIN_LINE: 'rj1.x --github jonathan-gh --person jonathan-opencode' };
+  assert.equal(lib.selfTestJoinLine(env, false), env.RELATE_DESKTOP_SELFTEST_JOIN_LINE);
+  assert.equal(lib.selfTestJoinLine(env, true), null);
+  assert.equal(lib.selfTestJoinLine({ RELATE_DESKTOP_SELFTEST_JOIN_LINE: env.RELATE_DESKTOP_SELFTEST_JOIN_LINE }, false), null);   // not a self-test
+  assert.equal(lib.selfTestJoinLine({ ...env, RELATE_DESKTOP_SELFTEST_JOIN_LINE: '' }, false), null);
+  const until = { RELATE_DESKTOP_SELFTEST: '/x.png' };
+  assert.equal(lib.selfTestUntil({ ...until, RELATE_DESKTOP_SELFTEST_UNTIL: 'join.html' }, false), 'join.html');
+  assert.equal(lib.selfTestUntil({ ...until, RELATE_DESKTOP_SELFTEST_UNTIL: 'none.html' }, false), 'none.html');
+  assert.equal(lib.selfTestUntil({ ...until, RELATE_DESKTOP_SELFTEST_UNTIL: 'join.html' }, true), null);
+});
+
+test('node is found on a PATH string by an injected file test; relative entries are skipped', () => {
+  const have = new Set(['/opt/bin/node']);
+  assert.equal(lib.findOnPath('node', '/usr/bin:/opt/bin', (f) => have.has(f)), '/opt/bin/node');
+  assert.equal(lib.findOnPath('node', '/usr/bin:bin:', (f) => have.has(f)), null);
+  assert.equal(lib.findOnPath('node', undefined, () => true), null);
+});

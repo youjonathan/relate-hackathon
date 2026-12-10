@@ -90,22 +90,218 @@ function render(page) {
   return `title: ${title ? title[1] : ''}\n${out.join('\n')}\n`;
 }
 
-const NONE_API = (identity) => ({
+const NONE_API = (identity, switchOn = false) => ({
   state: async () => ({ identity }),
-  commands: async () => (identity ? lib.noCopyCommands(identity.login) : lib.noCopyCommands(null)),
+  commands: async () => lib.noCopyCommands(identity ? identity.login : null),
   hasCopy: async () => false,
+  joinSwitches: async () => ({ join_paths: switchOn }),
 });
+const ME = { login: 'jonathan-gh', fingerprint: 'aaaa bbbb cccc dddd' };
 
 async function renderNone(identity, extra = {}) {
   const page = makePage('none.html', { ...NONE_API(identity), ...extra });
   await page.settle();
-  return render(page);
+  await page.advance(9000);
+  return { text: render(page), page };
 }
 
-// B2-2: with `join_paths` off the no-copy page is exactly what it was at the seam (fixtures/none-before.txt)
-async function noneBefore() {
-  return `== signed out\n${await renderNone(null)}== signed in\n${await renderNone({ login: 'jonathan-gh', fingerprint: 'aaaa bbbb cccc dddd' })}`;
+// B2-2: with `join_paths` off the no-copy page shows exactly what it showed at the seam (fixtures/none-before.txt, rendered from
+// the page before this build changed it) and asks main for no invite
+test('with join_paths off the no-copy page is exactly as it was at the seam, and looks for no invite', async () => {
+  const a = await renderNone(null);
+  const b = await renderNone(ME);
+  assert.equal(`== signed out\n${a.text}== signed in\n${b.text}`, fs.readFileSync(FIXTURE, 'utf8'));
+  for (const r of [a, b]) {
+    assert.deepEqual(r.page.called('joinInvites'), []);
+    assert.deepEqual(r.page.called('joinTestLine'), []);
+    assert.equal(r.page.els.joinpaths.hidden, true);
+  }
+});
+
+// a stand-in for `parse-line`: three kinds of pasted text
+const parseLine = (text) => {
+  if (text === 'junk') return { ok: false, reason: 'That is not a line the owner’s invite makes.' };
+  const g = /--github (\S+)/.exec(text); const p = /--person (\S+)/.exec(text);
+  return { ok: true, code: 'rj1.abc', github: g ? g[1] : null, person: p ? p[1] : null, copy: 'clipboard-copy' };
+};
+const joinLineVia = (identity, started) => async (line, project) => {
+  const v = lib.joinLineVerdict(parseLine(line), identity);
+  if (v.ok) started.push({ line, project });
+  return v;
+};
+
+async function onePage(identity, extra = {}) {
+  const started = [];
+  const page = makePage('none.html', { ...NONE_API(identity, true), joinInvites: async () => ({ invite: null, shared: null, reason: null }), joinTestLine: async () => null,
+    joinLine: joinLineVia(identity, started), ...extra });
+  await page.settle();
+  return { page, started };
 }
-if (process.env.RELATE_WRITE_NONE_FIXTURE) {
-  noneBefore().then((t) => { fs.writeFileSync(FIXTURE, t); });
+const paste = async (page, text) => { page.els.line.value = text; page.els.join.onclick(); await page.settle(); };
+
+// B2-1: Way 1 on the no-copy page
+test('Way 1: a refused paste shows its one line; an empty box asks for the line; nothing starts', async () => {
+  const { page, started } = await onePage(ME);
+  assert.equal(page.els.joinpaths.hidden, false);
+  await paste(page, 'junk');
+  assert.equal(page.els.joinmsg.hidden, false);
+  assert.equal(page.els.joinmsg.textContent, 'That is not a line the owner’s invite makes.');
+  await paste(page, '   ');
+  assert.match(page.els.joinmsg.textContent, /Paste the line/);
+  assert.deepEqual(started, []);
+});
+
+test('Way 1: a line without --github is refused in one line that says to ask for an invite or use Terminal', async () => {
+  const { page, started } = await onePage(ME);
+  await paste(page, '~/Relate/join rj1.abc');
+  assert.match(page.els.joinmsg.textContent, /no GitHub login/);
+  assert.match(page.els.joinmsg.textContent, /invite made with your GitHub login/);
+  assert.match(page.els.joinmsg.textContent, /Terminal/);
+  assert.deepEqual(started, []);
+});
+
+test('Way 1: the GitHub login must be the app’s own (case does not matter); not signed in offers the sign-in; another login is refused', async () => {
+  let r = await onePage(ME);
+  await paste(r.page, '~/Relate/join rj1.abc --github Jonathan-GH --person jonathan-opencode');
+  assert.equal(r.page.els.joinmsg.hidden, true);
+  assert.deepEqual(r.started, [{ line: '~/Relate/join rj1.abc --github Jonathan-GH --person jonathan-opencode', project: null }]);
+  r = await onePage(ME);
+  await paste(r.page, '~/Relate/join rj1.abc --github emma-gh --person emma-claude');
+  assert.match(r.page.els.joinmsg.textContent, /emma-gh/);
+  assert.match(r.page.els.joinmsg.textContent, /signed in as jonathan-gh/);
+  assert.equal(r.page.els.signin.hidden, true);
+  assert.deepEqual(r.started, []);
+  r = await onePage(null);
+  await paste(r.page, '~/Relate/join rj1.abc --github jonathan-gh --person jonathan-opencode');
+  assert.match(r.page.els.joinmsg.textContent, /Sign in to GitHub in this app as jonathan-gh/);
+  assert.equal(r.page.els.signin.hidden, false);
+  r.page.els.signin.onclick();
+  assert.equal(r.page.called('joinSignIn').length, 1);
+  assert.deepEqual(r.started, []);
+});
+
+test('Way 1: the chosen project folder is shown and passed; none chosen passes null', async () => {
+  const { page, started } = await onePage(ME, { joinChooseFolder: async () => '/Users/jonathan/Clipboard' });
+  assert.equal(page.els.folder.textContent, 'No folder chosen.');
+  await page.els.choose.onclick(); await page.settle();
+  assert.equal(page.els.folder.textContent, '/Users/jonathan/Clipboard');
+  await paste(page, 'rj1.abc --github jonathan-gh --person jonathan-opencode');
+  assert.equal(started[0].project, '/Users/jonathan/Clipboard');
+});
+
+test('Way 1: a self-test line is submitted by the page itself', async () => {
+  const { page, started } = await onePage(ME, { joinTestLine: async () => 'rj1.abc --github jonathan-gh --person jonathan-opencode' });
+  assert.equal(page.els.line.value, 'rj1.abc --github jonathan-gh --person jonathan-opencode');
+  assert.equal(started.length, 1);
+});
+
+// B2-1: Way 2, the invite finder
+const INVITES = [
+  { code: 'rj1.old', github: 'jonathan-gh', person: 'jonathan-opencode', owner: 'Matthew', made_at: '2026-12-08T10:00:00Z', file: '/h/no-project/shared/invites/jonathan-gh.old.json' },
+  { code: 'rj1.new', github: 'jonathan-gh', person: 'jonathan-codex', owner: '<img src=x onerror=alert(1)>', made_at: '2026-12-09T10:00:00Z', file: '/h/no-project/shared/invites/jonathan-gh.new.json' },
+];
+test('Way 2: the newest invite shows its person, the owner’s own words as text, the shared folder path and the Join button', async () => {
+  const found = { on: true, shared: '/h/no-project/shared', invites: INVITES };
+  const asked = [];
+  const { page } = await onePage(ME, { joinInvites: async () => { asked.push(1); const i = lib.pickInvite(found, []); return { invite: { person: i.person, owner: i.owner, file: i.name }, shared: found.shared, reason: null }; },
+    joinFound: async (file) => { asked.push(file); return { ok: true }; } });
+  await page.advance(0);
+  assert.equal(page.els.found.hidden, false);
+  assert.equal(page.els.foundwho.textContent, 'Your owner invited you as jonathan-codex.');
+  assert.equal(page.els.foundowner.textContent, 'From the invite, in the owner’s own words: “<img src=x onerror=alert(1)>”');
+  assert.equal(page.els.foundshared.textContent, '/h/no-project/shared');
+  assert.match(page.els.foundlink.textContent, /links this folder/);
+  await page.els.foundjoin.onclick(); await page.settle();
+  assert.deepEqual(asked.slice(-1), ['jonathan-gh.new.json']);
+  const before = asked.length;
+  await page.advance(4100);
+  assert.ok(asked.length > before, 'it looks again every 4 seconds');
+});
+
+test('Way 2: no invite hides the block; a refused start shows its line under the invite', async () => {
+  const { page } = await onePage(ME);
+  await page.advance(0);
+  assert.equal(page.els.found.hidden, true);
+  const two = await onePage(ME, { joinInvites: async () => ({ invite: { person: 'jonathan-codex', owner: null, file: 'a.json' }, shared: '/s', reason: null }), joinFound: async () => ({ ok: false, reason: 'That invite is not there any more. Look again.' }) });
+  await two.page.advance(0);
+  assert.equal(two.page.els.foundowner.hidden, true);
+  await two.page.els.foundjoin.onclick(); await two.page.settle();
+  assert.equal(two.page.els.foundmsg.textContent, 'That invite is not there any more. Look again.');
+});
+
+// B2-1: the join page
+const STATE = { way: 1, confirmed: false, github: 'jonathan-gh', person: 'jonathan-opencode', project: null, phase: 'waiting', keyId: 'abcd1234efgh5678', grouped: 'abcd 1234 efgh 5678',
+  shared: '/h/no-project/shared', admitted: false, lines: [], error: null, stoppedWaiting: false, ownFingerprint: 'aaaa bbbb cccc dddd', notice: null };
+async function joinPage(state, extra = {}) {
+  const box = { state };
+  const page = makePage('join.html', { joinState: async () => box.state, joinMatch: async () => ({ ok: true }), joinNoMatch: async () => ({ ok: true }), joinWaitAgain: async () => ({ ok: true }), joinBack: async () => {}, ...extra });
+  await page.settle();
+  page.box = box;
+  page.next = async (patch) => { box.state = { ...box.state, ...patch }; await page.advance(600); };
+  return page;
 }
+const buttons = (page) => ['match', 'nomatch', 'again', 'back'].filter((id) => !page.els[id].hidden);
+
+test('join page: the key id shows grouped, with the line to read it by voice, the app’s own fingerprint, the step and the shared folder', async () => {
+  const page = await joinPage(STATE);
+  assert.equal(page.els.keyblock.hidden, false);
+  assert.equal(page.els.keyid.textContent, 'abcd 1234 efgh 5678');
+  assert.equal(page.els.keyhead.textContent, 'Read this key id to the owner by voice or video.');
+  assert.equal(page.els.own.textContent, 'Your app’s own key fingerprint: aaaa bbbb cccc dddd');
+  assert.match(page.els.step.textContent, /Waiting for the owner/);
+  assert.equal(page.els.shared.textContent, '/h/no-project/shared');
+  assert.deepEqual(buttons(page), []);                       // Way 1 waits by itself: no buttons
+  await page.next({ admitted: true });
+  assert.match(page.els.step.textContent, /The owner said yes/);
+});
+
+test('join page, Way 2: both buttons only after `requested`; It matches runs the wait-mode join; It does not match calls set-aside and shows the one line', async () => {
+  const page = await joinPage({ ...STATE, way: 2, phase: 'waiting' });
+  assert.deepEqual(buttons(page), []);                       // not yet requested: nothing to press
+  await page.next({ phase: 'requested' });
+  assert.deepEqual(buttons(page), ['match', 'nomatch']);
+  assert.equal(page.els.match.textContent, 'It matches');
+  assert.equal(page.els.nomatch.textContent, 'It does not match');
+  await page.els.match.onclick(); await page.settle();
+  assert.equal(page.called('joinMatch').length, 1);
+  assert.equal(page.called('joinNoMatch').length, 0);
+  await page.next({ confirmed: true, phase: 'waiting' });
+  assert.deepEqual(buttons(page), []);                       // confirmed: back to waiting
+  const other = await joinPage({ ...STATE, way: 2, phase: 'requested' });
+  await other.els.nomatch.onclick(); await other.settle();
+  assert.equal(other.called('joinNoMatch').length, 1);
+  assert.equal(other.called('joinMatch').length, 0);
+  await other.next({ way: null, notice: 'Ask the owner for the join line and paste it on the first page instead.' });
+  assert.equal(other.els.note.textContent, 'Ask the owner for the join line and paste it on the first page instead.');
+  assert.deepEqual(buttons(other), ['back']);
+  assert.equal(other.els.keyblock.hidden, true);
+});
+
+test('join page: a join that stopped waiting offers Wait again; any other failure shows its line and Back only', async () => {
+  const page = await joinPage({ ...STATE, phase: 'failed', error: 'The owner did not answer in time.', stoppedWaiting: true });
+  assert.equal(page.els.step.textContent, 'The owner did not answer in time.');
+  assert.deepEqual(buttons(page), ['again', 'back']);
+  assert.equal(page.els.again.textContent, 'Wait again');
+  await page.els.again.onclick(); await page.settle();
+  assert.equal(page.called('joinWaitAgain').length, 1);
+  const other = await joinPage({ ...STATE, phase: 'failed', error: 'The join stopped before it finished (exit code 1).', stoppedWaiting: false });
+  assert.deepEqual(buttons(other), ['back']);
+  other.els.back.onclick();
+  assert.equal(other.called('joinBack').length, 1);
+});
+
+test('every value a child or the server supplies is set as text, never as markup', async () => {
+  const bad = '<img src=x onerror=alert(1)>';
+  const page = await joinPage({ ...STATE, way: 2, phase: 'requested', grouped: bad, ownFingerprint: bad, shared: bad, lines: [bad, bad], error: bad });
+  for (const id of ['keyid', 'own', 'shared', 'lines']) assert.ok(page.els[id].textContent.includes(bad), id);
+  await page.next({ phase: 'failed' });
+  assert.equal(page.els.step.textContent, bad);
+  assert.equal(page.els.lines.textContent, `${bad}\n${bad}`);
+  // the stand-in document throws on any innerHTML write, so reaching here means none happened; and the scripts never name it
+  for (const f of ['none.html', 'join.html']) assert.ok(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write/.test(fs.readFileSync(path.join(PAGES, f), 'utf8')), f);
+});
+
+test('join page: only the last few lines show', async () => {
+  const page = await joinPage({ ...STATE, lines: ['1', '2', '3', '4', '5', '6', '7'] });
+  assert.equal(page.els.lines.textContent, '3\n4\n5\n6\n7');
+});
