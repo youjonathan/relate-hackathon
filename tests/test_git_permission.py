@@ -397,9 +397,9 @@ class Hub(World):
         logger.chmod(0o755)
         self.global_config = self.base / "emma-global.gitconfig"
         # Emma's laptop also has askpass programs (GIT_ASKPASS, SSH_ASKPASS, core.askPass) that would answer a credential with
-        # Jonathan's token (it is on the repo's list): signing out must still cut access, so none may ever be asked
+        # Jonathan's token (it is on the repo's list; the stops of a laptop with no sign-in leave them out): signing out must still cut access, so none may ever be asked
         self.askpass, self.askpass_calls = askpass_standin(self.base, token)
-        self.global_config.write_text(f"[credential]\n\thelper = {logger}\n[core]\n\taskPass = {self.askpass}\n")
+        self.global_config.write_text(f"[credential]\n\thelper = {logger}\n")
         self.snapshots = self.base / "snapshots"
         self.snapshots.mkdir()
         self.program = self.base / "keychain-program.sh"
@@ -435,20 +435,21 @@ class Hub(World):
         return ["--person", self.person, "--key", str(self.key), "--home", str(self.home), "--port", str(self.port),
                 "--no-open", "--share", "git"]
 
-    def emma_env(self, keychain_program=None):
+    def emma_env(self, keychain_program=None, askpass=True):
         env = {k: v for k, v in os.environ.items()
                if not k.startswith(("GIT_", "SSH_", "RELATE_STANDIN", "RELATE_TEST_KEYCHAIN", "RELATE_GITHUB"))}
         env.update(HOME=str(self.emma_home), GIT_CONFIG_GLOBAL=str(self.global_config), GIT_CONFIG_NOSYSTEM="1", RELATE_NO_BROWSER="1",
                    DO_NOT_TRACK="1", RELATE_STANDIN_KEYCHAIN=str(self.keychain), RELATE_GITHUB_GIT=self.server.url,
                    RELATE_TEST_KEYCHAIN_PROGRAM=str(keychain_program or self.program),
-                   GIT_ASKPASS=str(self.askpass), SSH_ASKPASS=str(self.askpass))
+                   **({"GIT_ASKPASS": str(self.askpass), "SSH_ASKPASS": str(self.askpass), "GIT_CONFIG_COUNT": "1",
+                      "GIT_CONFIG_KEY_0": "core.askPass", "GIT_CONFIG_VALUE_0": str(self.askpass)} if askpass else {}))
         return env
 
     def invite_for(self, name):
         return self.run(args=["invite", "--home", str(self.home), "--key", str(self.key), "--name", name], script=JOIN)
 
-    def emma(self, code, home, *extra, program=None):
-        r = EmmaRun(JOIN, [code, "--home", str(home), "--person", "emma", "--no-project", *extra], self.base, self.emma_env(program))
+    def emma(self, code, home, *extra, program=None, askpass=True):
+        r = EmmaRun(JOIN, [code, "--home", str(home), "--person", "emma", "--no-project", *extra], self.base, self.emma_env(program, askpass))
         self.runs.append(r)
         self.emma_runs.append(r)
         return r
@@ -699,7 +700,7 @@ def test_a_permission_that_cannot_reach_the_repo_is_the_ask_the_owner_line(clipb
 
 def test_without_the_option_the_ask_the_owner_line_has_no_organisation_clause(clipboard):
     w = clipboard
-    code_, out = w.emma(code_for(w), w.base / "emma-home").finish(timeout=90)
+    code_, out = w.emma(code_for(w), w.base / "emma-home", askpass=False).finish(timeout=90)
     assert "organisation" not in out, out   # only the kept permission's line carries it
 
 
@@ -721,7 +722,7 @@ def test_a_global_address_rewrite_stops_join_with_a_line_naming_it(clipboard):
 def test_without_the_option_the_laptops_own_sign_in_is_used_and_it_has_none(clipboard):
     w = clipboard
     home = w.base / "emma-home"
-    code_, out = w.emma(code_for(w), home).finish(timeout=90)
+    code_, out = w.emma(code_for(w), home, askpass=False).finish(timeout=90)
     assert code_ == 1 and "has no sign-in that reaches" in out and "`gh auth login`" in out, out
     made_nothing(w, home)
     assert keychain_calls(w.keychain) == [] and w.server.by_user == {}   # the app's permission is not read unless asked for
