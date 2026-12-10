@@ -298,8 +298,10 @@ def main(argv=None):
         for side in started:
             side.stop_all()
         if not a.keep_branches:
+            work.mkdir(exist_ok=True)   # git push needs a repository to run in
+            subprocess.run(["git", "init", "-q", str(work)], capture_output=True)
             for c in (A_COPY, B_COPY):
-                subprocess.run(["git", "push", "-q", a.remote, f":refs/heads/{PREFIX}{c}"], capture_output=True, timeout=120)
+                subprocess.run(["git", "push", "-q", a.remote, f":refs/heads/{PREFIX}{c}"], capture_output=True, timeout=120, cwd=work)
         for side in (mine, other):
             with_ = f"rm -rf {shlex.quote(str(side.home))}"
             try:

@@ -726,8 +726,11 @@ def made_nothing(w, home):
 
 def sign_emma_in(w):
     """Emma's laptop has a git sign-in of its own for the stand-in server (her token, a credential setting of her global config)."""
+    script = w.base / "emma-own-helper.sh"
+    script.write_text(f"#!/bin/sh\ncat >/dev/null\n[ \"$1\" = get ] && {{ echo username=emma-gh; echo password={EMMA_TOKEN}; }}\nexit 0\n")
+    script.chmod(0o755)
     with open(w.global_config, "a") as f:
-        f.write(f'[credential "{w.server.url}"]\n\thelper = !f() {{ cat >/dev/null; test "$1" = get && {{ echo username=emma-gh; echo password={EMMA_TOKEN}; }}; true; }}; f\n')
+        f.write(f'[credential "{w.server.url}"]\n\thelper = {script}\n')
 
 
 def test_the_option_is_still_accepted_and_records_use_the_persons_own_git_access(clipboard):
