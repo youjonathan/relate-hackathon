@@ -1184,7 +1184,11 @@ class Gatekeeper:
         if (why := rights.starter_problem(st) if rights.is_statement(st) else None) is not None:
             return out("invalid", helper, "the rights drop a kind the starter names", why,
                        item_id=item, slip_version=version)
-        if (why := rights.stale_problem(st, self._store.connection) if rights.is_statement(st) else None) is not None:
+        if rights.is_statement(st) and self._facts_fit(st):  # the facts first, so a statement that does not fit says that (as `_check_person_statement` does)
+            why = rights.stale_problem(st, self._store.connection)
+        else:
+            why = None
+        if why is not None:
             return out("invalid", helper, "the rights in force changed", why,
                        item_id=item, slip_version=version)
         if (big := self._size_problem(helper, actions.to_dict(action))) is not None:
@@ -1198,6 +1202,15 @@ class Gatekeeper:
         outcome, _ = self._record_own(helper, private, actions.to_dict(action), at,
                                       result.detail, item, version)
         return outcome
+
+    def _facts_fit(self, st) -> bool:
+        """Whether a rights statement fits this copy's graph (`rights.check_facts`); the apply step
+        that follows says why when it does not."""
+        try:
+            rights.check_facts(st, rights.facts(self._store, st), self.copy.name)
+        except demo.DemoError:
+            return False
+        return True
 
     def _change_problem(self, helper, copy_name, action, st, slip,
                         cut_problem=None) -> tuple[str, str, str] | None:
