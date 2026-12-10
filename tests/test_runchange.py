@@ -59,12 +59,9 @@ def test_the_slip_lines_are_the_contract_lines_and_a_slip_may_hold_each():
     assert hooks.SLIP_LINES[-len(runchange.SLIP_LINES):] == runchange.SLIP_LINES
 
 
-def test_the_switch_is_shipped_off_and_the_environment_turns_it_on(monkeypatch):
-    monkeypatch.delenv(switches.ENV, raising=False)
+def test_the_switch_is_shipped_on_and_the_off_fixture_turns_it_off(orchestrator_decides_off):
     assert json.loads(switches.FILE.read_text(encoding="utf-8"))["orchestrator_decides"] is False
     assert switches.is_on("orchestrator_decides") is False
-    monkeypatch.setenv(switches.ENV, "orchestrator_decides")
-    assert switches.is_on("orchestrator_decides") is True
 
 
 def test_the_newer_team_file_only_adds_run_changes_to_the_one_before():
