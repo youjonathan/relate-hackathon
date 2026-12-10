@@ -52,6 +52,7 @@ if (location.protocol === 'file:') {
     joinLine: (line, project) => ipcRenderer.invoke('relate:join-line', String(line), project === null || project === undefined ? null : String(project)),
     joinSignIn: () => ipcRenderer.invoke('relate:join-signin'),
     joinInvites: () => ipcRenderer.invoke('relate:join-invites'),
+    joinLook: (project, repo) => ipcRenderer.invoke('relate:join-look', project === null || project === undefined ? null : String(project), repo === null || repo === undefined ? null : String(repo)),
     joinFound: (file) => ipcRenderer.invoke('relate:join-found', String(file)),
     joinState: () => ipcRenderer.invoke('relate:join-state'),
     joinMatch: () => ipcRenderer.invoke('relate:join-match'),

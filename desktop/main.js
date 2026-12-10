@@ -458,15 +458,32 @@ ipcMain.handle('relate:join-line', async (e, line, project) => {
   show();
   return { ok: true };
 });
-ipcMain.handle('relate:join-invites', async (e) => {
+// One look for invites: `target` is [] (the shared folder on this Mac), ['--project', DIR] or ['--repo', ADDRESS]. Only the newest look sets `lastInvite`.
+let inviteLook = 0;
+async function lookForInvites(who, target) {
+  const mine = ++inviteLook;
   const none = { invite: null, shared: null, reason: null };
-  const who = signedInIdentity();
-  if (!fromBundledPage(e) || !who || !(await joinPathsOn())) return none;
   let found = null;
-  try { found = JSON.parse(await python(['-m', 'gatekeeper.desktop', 'invites', who.login])); } catch { return none; }
-  lastInvite = lib.pickInvite(found, joinState.refused);
-  return { invite: lastInvite ? { person: lastInvite.person, owner: typeof lastInvite.owner === 'string' ? lastInvite.owner.slice(0, 200) : null, file: lastInvite.name } : null,
+  try { found = JSON.parse(await python(['-m', 'gatekeeper.desktop', 'invites', who.login, ...target])); } catch { return none; }
+  const invite = lib.pickInvite(found, joinState.refused);
+  if (mine === inviteLook) lastInvite = invite;
+  return { invite: invite ? { person: invite.person, owner: typeof invite.owner === 'string' ? invite.owner.slice(0, 200) : null, file: invite.name } : null,
     shared: typeof found.shared === 'string' ? found.shared : null, reason: typeof found.reason === 'string' ? found.reason.slice(0, 400) : null };
+}
+ipcMain.handle('relate:join-invites', async (e) => {
+  const who = signedInIdentity();
+  if (!fromBundledPage(e) || !who || !(await joinPathsOn())) return { invite: null, shared: null, reason: null };
+  return lookForInvites(who, []);
+});
+// Way 2 through the team's own repo: the page names a project folder or a repo, never both.
+ipcMain.handle('relate:join-look', async (e, project, repo) => {
+  if (!fromBundledPage(e) || !lib.joinCheck.folder(project === undefined ? null : project) || !lib.joinCheck.repo(repo === undefined ? null : repo)) return { invite: null, shared: null, reason: lib.JOIN_WORDS.cannotRun };
+  const who = signedInIdentity();
+  if (!who) return { invite: null, shared: null, reason: lib.JOIN_WORDS.noSignIn };
+  if (!(await joinPathsOn())) return { invite: null, shared: null, reason: lib.JOIN_WORDS.cannotRun };
+  if (repo) return lookForInvites(who, ['--repo', lib.repoAddress(repo)]);
+  if (project && isFolder(project)) return lookForInvites(who, ['--project', project]);
+  return { invite: null, shared: null, reason: project ? lib.JOIN_WORDS.badFolder : lib.JOIN_WORDS.pickWhere };
 });
 ipcMain.handle('relate:join-found', async (e, file) => {
   const who = signedInIdentity();

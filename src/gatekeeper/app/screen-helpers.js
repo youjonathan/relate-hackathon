@@ -311,7 +311,7 @@
 
   function tableHtml(ctx, list, selectedId) {
     var built = list.some(function (h) { return !!builtOf(ctx, h); });   // the column shows only when something is in it
-    var h = '<div class="tfull hp-table' + (built ? ' hp-hasbuilt' : '') + '"><div class="hp-col">' + leadHtml(ctx) + pendingHtml(ctx) +
+    var h = '<div class="tfull hp-table' + (built ? ' hp-hasbuilt' : '') + '"><div class="hp-col">' + (App.connection ? App.connection.html() : '') + leadHtml(ctx) + pendingHtml(ctx) +
       '<div class="th h6"><span>Helper</span><span>Task</span><span>What it heard</span>' + (built ? '<span>Built before it heard</span>' : '') + '</div>';
     groups(ctx, list).forEach(function (g) {
       h += '<div class="thd">' + ico(LAPTOP_ICON) + esc(g.name) + '<span class="n">' + g.list.length + '</span>' +
@@ -469,6 +469,7 @@
     stopWatching();
     lastPicked = null;
     stopListings();
+    if (App.connection) App.connection.mount();
     listing = App.watch('/api/listings', 3000, function (json) { pending = json && json.listings ? json.listings : []; });
     tb = document.getElementById('tb');
     if (tb) tb.addEventListener('click', onTopBar);
@@ -482,6 +483,7 @@
     ov = null;
     stopWatching();
     stopListings();
+    if (App.connection) App.connection.unmount();
     if (asking) asking.w.stop();
     asking = null;
     if (tb && tb.removeEventListener) tb.removeEventListener('click', onTopBar);
