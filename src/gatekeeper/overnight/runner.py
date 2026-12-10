@@ -810,6 +810,7 @@ class Night:
         paths = self.run.helper(n)
         part = record.get("part") or {}
         done = read_json(paths.exit) or {}
+        ended_before = bool(record.get("ended_at"))
         if leftovers:
             self.stop_leftovers(record)
         record["end_reason"] = reason
@@ -828,7 +829,7 @@ class Night:
         keyed: list[str] = []
         record["wip_commit"] = (merge.commit_wip(
             worktree, f"{DISPLAY}: {part.get('title', '')} (helper {n}, {reason})", held,
-            failed, keyed) if worktree.is_dir() else None) or record.get("wip_commit")  # an end done twice keeps the first one's commit
+            failed, keyed) if worktree.is_dir() else None) or (record.get("wip_commit") if ended_before else None)  # an end done twice keeps the first one's commit
         if failed:
             log(self.run, f"helper {n:02d}: its work could not be committed: {failed[0]}")
             self.note(f"Helper {n}'s work could not be committed ({failed[0]}); it stays uncommitted in its folder, "

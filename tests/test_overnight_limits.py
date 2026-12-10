@@ -682,6 +682,7 @@ def test_a_helper_ended_twice_keeps_the_work_in_progress_commit_of_the_first_end
     record = hand_helper(run, 1, seconds=1)
     try:
         record["wip_commit"] = "abc123"  # nothing is left to commit now: the worktree does not exist
+        record["ended_at"] = "2026-01-01T00:00:00Z"  # it was ended once already
         ended = night.end_helper(record, "stopped")
         assert ended["wip_commit"] == "abc123"
     finally:
