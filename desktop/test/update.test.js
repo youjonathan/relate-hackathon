@@ -101,7 +101,7 @@ test('install failure: one plain line, the kit is back on the version it had (a 
 
 test('an installer that ends without UPDATE DONE is a failure too', async () => {
   const k = makeKit(); git(k.kit, 'checkout', '-q', '--detach', 'v1.0.0');
-  const run = async (file, args, o) => (file === 'bash' ? { code: 0, out: 'Step 1 of 1: x\n', err: '' } : require('../update.js') && realRun(file, args, o));
+  const run = async (file, args, o) => (file === 'bash' ? { code: 0, out: 'Step 1 of 1: x\n', err: '' } : realRun(file, args, o));
   const realRun = (file, args, o) => new Promise((res) => {
     try { res({ code: 0, out: execFileSync(file, args, { cwd: o && o.cwd, encoding: 'utf8', env: o && o.env }), err: '' }); } catch (e) { res({ code: e.status || 1, out: String(e.stdout || ''), err: String(e.stderr || '') }); }
   });
@@ -153,16 +153,16 @@ test('a second update while one runs is turned away', async () => {
 });
 
 test('Windows: downloads the release asset, runs it with the silent flags, relaunches, cleans up', async () => {
-  const urls = []; const runs = []; let sawFile = null;
+  const urls = []; const runs = []; let sawFile = null; let runDir = null;
   const fetch = async (url) => { urls.push(url); return { ok: true, arrayBuffer: async () => new TextEncoder().encode('MZ-installer').buffer }; };
-  const run = async (file, args, o) => { runs.push([path.basename(file), args]); sawFile = fs.readFileSync(file, 'utf8'); runs.dir = path.dirname(file); return { code: 0, out: '', err: '' }; };
+  const run = async (file, args, o) => { runs.push([path.basename(file), args]); sawFile = fs.readFileSync(file, 'utf8'); runDir = path.dirname(file); return { code: 0, out: '', err: '' }; };
   const lines = [];
   const r = await createUpdater({ kitDir: 'C:\\kit', platform: 'win32', fetch, run, onLine: (l) => lines.push(l) }).update('v2.0.0');
   assert.deepEqual(r, { ok: true, relaunch: true });
   assert.deepEqual(urls, [`https://github.com/youjonathan/relate-hackathon/releases/download/v2.0.0/${WINDOWS_ASSET}`]);
   assert.deepEqual(runs, [[WINDOWS_ASSET, WINDOWS_FLAGS]]);
   assert.equal(sawFile, 'MZ-installer');
-  assert.equal(fs.existsSync(runs.dir), false);
+  assert.equal(fs.existsSync(runDir), false);
   assert.equal(lines[0], 'Getting All-Nighter v2.0.0, the version your team uses');
   assert.ok(!WINDOWS_FLAGS.some((f) => /runas|admin/i.test(f)));
 });
