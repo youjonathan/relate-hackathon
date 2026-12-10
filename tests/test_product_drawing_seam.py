@@ -70,13 +70,15 @@ def test_switched_off_every_drawing_address_answers_like_an_unknown_one(copy, pr
         page.stop()
 
 
-def test_switched_on_every_route_reaches_its_stub_and_answers_501(on):
+def test_switched_on_every_route_reaches_its_module(on):
+    """The core piece is built: an unknown version or file is its plain 404 and a write for one is refused 404 (the sketch
+    piece's functions are the stubs that remain)."""
     for path in GETS:
         status, _, body = on.request("GET", path)
-        assert (status, body) == (501, {"error": "not built yet"}), path
+        assert status == 404 and body != {"error": "not built yet"}, path
     for path, body in POSTS:
         status, _, answer = on.request("POST", path, body)
-        assert (status, answer) == (501, {"error": "not built yet"}), path
+        assert status == 404 and answer["ok"] is False and answer["reason"], path
 
 
 def test_a_read_without_a_version_is_refused_and_a_write_needs_the_pages_origin_and_a_person(on, no_person):
@@ -106,11 +108,8 @@ def test_the_kit_and_the_frames_are_the_contract():
 
 
 def test_the_stubs_say_what_they_are_for():
-    calls = (lambda: productdrawing.validate_tree({}, [], "phone"), lambda: productdrawing.fallback_tree("phone", "x", []),
-             lambda: productdrawing.store_tree(".", {}), lambda: productdrawing.record_frame_route(".", None, "p", {}),
-             lambda: productsketch.pick_frame("", []), lambda: productdrawing.read_file(".", "x"),
-             lambda: productdrawing.read(".", None, "p", "v"), lambda: productdrawing.record_picture_route(".", None, "p", {}),
-             lambda: productsketch.maybe_start(".", None, "p", False), lambda: productsketch.status(".", "v"))
+    calls = (lambda: productsketch.pick_frame("", []), lambda: productsketch.maybe_start(".", None, "p", False),
+             lambda: productsketch.status(".", "v"))
     for call in calls:
         with pytest.raises(NotImplementedError):
             call()
