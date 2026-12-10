@@ -14,8 +14,8 @@ import test_rights_hooks
 import test_talk_whose
 from gatekeeper import hooks, rights, talk
 from gatekeeper.overnight import cards, merge, plan, prompt
-from test_always_on import ups  # noqa: F401  (the `ups` fixture)
-from test_changes import L
+from test_always_on import ups, wait_for  # noqa: F401  (the `ups` fixture)
+from test_changes import L, MAYA
 from test_demo_statements import sign as sign_statement
 from test_hooks import world as hooks_world  # noqa: F401  (the hooks' world, under its own name)
 from test_rights_hooks import fake, prompt as prompt_hook, told  # noqa: F401
@@ -173,6 +173,23 @@ def test_a_stand_in_helper_hears_that_taste_and_time_went_to_ai(hooks_world, ups
         return force
     fake.rights = now
     assert "The team's rights changed: taste: person to ai; time: person to ai" in told(prompt_hook(hooks_world, "b"))
+
+
+def test_a_stand_in_helper_hears_a_signed_flip_from_the_running_up_at_its_next_step(hooks_world, ups, monkeypatch):  # noqa: F811
+    """End to end: the Rights is signed through the running `up`, whose `rights` answer the hook reads (no made-up answer)."""
+    monkeypatch.setattr(hooks, "RIGHTS_KEEP", 0)   # the rights are read at every moment here
+    monkeypatch.delenv("CLAUDE_PROJECT_DIR", raising=False)
+    up, _ = test_hooks.started(hooks_world, ups)
+    assert "rights changed" not in told(test_rights_hooks.post(hooks_world))   # the helper looked: the starter
+    text = rights_text(who={"taste": "ai", "time": "ai"})
+    answer = up.call({"op": "person_statement", "person": MAYA, "statement": text,
+                      "assertion": hooks_world.sign(text), "credential": hooks_world.credential()})
+    assert answer["ok"] and answer["outcome"]["outcome"] == "accepted", answer
+    wait_for(lambda: up.call({"op": "rights", "agent": "agent-laptop-x"})["rights"]["source"] == "signed",
+             "the running up to read the signed Rights")
+    heard = told(test_rights_hooks.post(hooks_world))   # the step after a tool call, not a prompt
+    assert "The team's rights changed: taste: person to ai; time: person to ai" in heard
+    assert "rights changed" not in told(test_rights_hooks.post(hooks_world))   # once
 
 
 # ---- an unsigned flip changes nothing ----------------------------------------------------------------
