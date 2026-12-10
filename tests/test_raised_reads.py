@@ -46,7 +46,7 @@ def raise_(gk, agent, version, line, options, at, work=None):
 
 def ask_from(world, gk, raised):
     out = world.submit(gk, asking(version=V3, replaces=V2, asks=[(Q2, "", "Who signs up by email?")],
-                                  options=[(O3, Q2, "Organisers only"), (O4, Q2, "Everyone")], asked_from=[(Q2, raised)]))
+                                  options=[(O3, Q2, "Menu bar only"), (O4, Q2, "Everyone")], asked_from=[(Q2, raised)]))
     assert out.outcome == "accepted", out
 
 

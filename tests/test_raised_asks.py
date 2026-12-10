@@ -45,7 +45,7 @@ def raise_through_up(app, version, line=LINE1, options=WAYS):
 
 def from_raise(version, raised, question=Q2, copy="laptop", person=JONATHAN, replaces=V2, **kw):
     return asking(version=version, replaces=replaces, asks=[(question, "", "Who signs up by email?")],
-                  options=[(f"option-{copy}-{question[-2:]}a", question, "Organisers only"),
+                  options=[(f"option-{copy}-{question[-2:]}a", question, "Menu bar only"),
                            (f"option-{copy}-{question[-2:]}b", question, "Everyone")],
                   asked_from=[(question, raised)], person=person, copy=copy, **kw)
 

@@ -83,7 +83,7 @@ def ask_one(app, title="Which paste flow?", options=("Keyboard row paste", "Menu
 
 def add_note(app):
     out = app.up.submit({"action": "add_item", "kind": "ResearchNote", "item_id": NOTE,
-                         "fields": {"title": "Reader interview", "summary": "never reads email on her phone",
+                         "fields": {"title": "Reader interview", "summary": "never opens a clipboard app while typing",
                                     "address": "https://example.org/talk", "sha256": "", "read": "2026-12-06"}})
     assert out["ok"] and out["outcome"]["outcome"] == "accepted", out
 

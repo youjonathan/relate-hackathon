@@ -236,13 +236,13 @@ def test_the_codex_hook_does_a_guarded_say_back_with_clash_and_options(world, up
     context_ = codex_context(chook(world, "UserPromptSubmit", env=SWITCH_ON, extra={"prompt": "go"})[0])
     assert V2 in context_
     line = (f"{sys.executable} -m gatekeeper.hooks say-back --copy {world.laptop} --version {V2} --session {CS} "
-            f"--clash --option \"Text for everyone\" --option \"Email for organisers\" \"it needs a second flow\"")
+            f"--clash --option \"Sound for everyone\" --option \"Banner for pinned copies\" \"it needs a second flow\"")
     assert hooks.SAY_BACK_FORM.match(line)
     out = chook(world, "PreToolUse", env=SWITCH_ON, extra=bash(line))[0]
     text, rc = printed(out)
     assert rc == 0 and f'Recorded for {V2}: "it needs a second flow"' in text and "Raised a clash" in text, text
     [r] = raised(world)
-    assert json.loads(r["options"]) == ["Text for everyone", "Email for organisers"]
+    assert json.loads(r["options"]) == ["Sound for everyone", "Banner for pinned copies"]
     assert len(raises(world)) == 1 and len(raised_on(world)) == 1  # the Codex session had a task
     # a refused form is told the reason and records no more
     bad = chook(world, "PreToolUse", env=SWITCH_ON, extra=bash(line.replace("--clash ", "")))[0]
@@ -267,7 +267,7 @@ def test_the_codex_hook_refuses_clash_flags_with_overturn_and_records_nothing(wo
     sign(world, up, second())
     chook(world, "UserPromptSubmit", env=SWITCH_ON, extra={"prompt": "go"})
     line = (f"{sys.executable} -m gatekeeper.hooks say-back --copy {world.laptop} --overturn overturn:x --session {CS} "
-            f"--clash --option \"Text for everyone\" \"it needs a second flow\"")
+            f"--clash --option \"Sound for everyone\" \"it needs a second flow\"")
     text, rc = printed(chook(world, "PreToolUse", env=SWITCH_ON, extra=bash(line))[0])
     assert rc == 1 and "--clash and --option go with --version only" in text and "no line was recorded" in text, text
     assert text.strip().count("\n") == 0

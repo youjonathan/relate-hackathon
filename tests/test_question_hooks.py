@@ -612,7 +612,7 @@ def test_the_codex_text_keeps_the_question_lines_when_it_is_cut_to_the_cap(world
 
 def note_cmd(world, *args, session=SESSION, env=SWITCH_ON):
     return subprocess.run([sys.executable, "-m", "gatekeeper.hooks", "note", "--copy", str(world.laptop), "--session",
-                           session, "--title", "Reader interview", "--summary", "never reads email on her phone",
+                           session, "--title", "Reader interview", "--summary", "never opens a clipboard app while typing",
                            "--address", "https://example.org/interview", *args],
                           capture_output=True, text=True, cwd=folder_of(world), env={**ENV, **env}, timeout=120)
 
